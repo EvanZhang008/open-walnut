@@ -507,6 +507,23 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
       await both()
       expect(JSON.stringify(await stored())).toContain('rp-00000000d002')
     })
+    it('a dry run back never parses two copies in one turn of the loop, however many a node has', async () => {
+      steps.before = true
+      await lay(three())
+      for (const step of NAMES) await both({ step })
+      const texts = new Map<string, string>()
+      let copies = 0
+      for (const name of (await fsp.readdir(copy(''))).filter((x) => /^bed-\w(\.\d+)?\.json$/.test(x))) { texts.set(await fsp.readFile(copy(name), 'utf8'), name); copies++ }
+      expect([...texts.values()].filter((x) => x.startsWith('bed-a')).length).toBeGreaterThanOrEqual(2)
+      let turn = 0, on = true
+      const parsed: Array<[string, number]> = [], real = JSON.parse, next = (): void => { turn++; if (on) setImmediate(next) }
+      setImmediate(next)
+      const spy = vi.spyOn(JSON, 'parse').mockImplementation((text, reviver) => { const name = texts.get(String(text)); if (name) parsed.push([name, turn]); return real(text, reviver) })
+      const dry = await takeOneShapeBack('all', { dryRun: true }).finally(() => { on = false; spy.mockRestore() })
+      expect(dry.written_down).toMatchObject({ copies, failed: [] })
+      expect(new Set(parsed.map(([name]) => name))).toEqual(new Set(texts.values()))
+      expect(new Set(parsed.map(([, at]) => at)).size).toBe(parsed.length)
+    })
     it('a copy whose way back is not written down: named, refused, and no step is made to know it', async () => {
       await lay(three())
       await both()

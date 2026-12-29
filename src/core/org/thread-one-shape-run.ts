@@ -321,12 +321,12 @@ const stagesOf = (w: Pick<Worked, 'stored' | 'made'>, steps: readonly string[]):
   return steps.map((step) => ({ step, threads: Object.fromEntries(w.made.flatMap(({ is }, i) => is.stages.filter((s) => s.step === step).map(({ made, joined }) => [keys[i]!, { made, joined }]))) }));
 };
 
-/** The hash of a copy's bytes, hashOf's of what it holds, for `copied` writes JSON.stringify's own: null at another length, undefined for no such file. Read in pieces, never parsed. */
-async function copyFileHash(file: string, bytes: number): Promise<string | null | undefined> {
+/** The hash of a copy's bytes, hashOf's of what it holds, for `copied` writes JSON.stringify's own: null at another length (`bytes`, when told), undefined for no such file. Read in pieces, never parsed. */
+async function copyFileHash(file: string, bytes?: number): Promise<string | null | undefined> {
   const is = await fs.stat(file).catch((err: NodeJS.ErrnoException) => { if (err.code === 'ENOENT') return undefined; throw err; });
   if (!is) return undefined;
   if (!is.isFile()) throw new Error(`${file} is no file.`);
-  if (is.size !== bytes) return null;
+  if (bytes !== undefined && is.size !== bytes) return null;
   const h = crypto.createHash('sha256');
   for await (const piece of createReadStream(file)) h.update(piece as Buffer);
   return h.digest('hex');
@@ -743,12 +743,13 @@ interface Back { threads: Map<string, Raw>; undos: (key: string) => Undo[] }
  */
 async function writtenDown(kept: Kept): Promise<{ counts: BackReport['written_down']; nodes: string[]; of: (node: string, name: string) => Promise<Back> }> {
   const counts: BackReport['written_down'] = { nodes: 0, copies: 0, failed: [] }, nodes: string[] = [];
-  const stagesAt = async (node: string, name: string): Promise<{ stored: unknown; stages: Stage[] }> => {
-    const stored = await readJsonFile<unknown>(path.join(dir(), name), null, { readErrors: 'throw' });
-    if (!threadsIn(stored).length) throw new Error(`The copy ${name} cannot be read: ${node} is as it was.`);
-    const stages = await readStages(dir(), name, hashOf(stored)), not = madeOn(kept.nodes[node]!, name).steps.filter((s) => !stages?.some((x) => x.step === s));
+  // Known by its bytes, never parsed for it: a text that is another one, or cut short, is not the one written down.
+  const stagesAt = async (node: string, name: string, hash?: string | null): Promise<Stage[]> => {
+    hash ??= await copyFileHash(path.join(dir(), name));
+    if (!hash) throw new Error(`The copy ${name} cannot be read: ${node} is as it was.`);
+    const stages = await readStages(dir(), name, hash), not = madeOn(kept.nodes[node]!, name).steps.filter((s) => !stages?.some((x) => x.step === s));
     if (!stages || not.length) throw new ShapeRefused(409, 'not_written_down', `What ${not.join(', ')} made of the copy ${name} is not written down: ${node} is as it was.`);
-    return { stored, stages };
+    return stages;
   };
   for (const [node, d] of Object.entries(kept.nodes)) {
     if (d.undone || !d.copies.length) continue;
@@ -759,7 +760,12 @@ async function writtenDown(kept: Kept): Promise<{ counts: BackReport['written_do
   return { counts, nodes, of: async (node, name) => {
     // A step taken back is in the file still: the next step on the same copy was made on the copy, not on what that one left.
     // So was a step made by its name: when an earlier one stands on the same copy, its change was gone from the text again.
-    const { stored, stages } = await stagesAt(node, name), { steps } = madeOn(kept.nodes[node]!, name), threads = new Map(keyed(threadsIn(stored)).filter(([, t]) => isRaw(t)));
+    // The bytes the way back is known by are the ones that are parsed.
+    const bytes = await fs.readFile(path.join(dir(), name)), stages = await stagesAt(node, name, crypto.createHash('sha256').update(bytes).digest('hex')), { steps } = madeOn(kept.nodes[node]!, name);
+    await yieldLoopTurn();
+    const stored = JSON.parse(bytes.toString('utf8')) as unknown;
+    if (!threadsIn(stored).length) throw new Error(`The copy ${name} cannot be read: ${node} is as it was.`);
+    const threads = new Map(keyed(threadsIn(stored)).filter(([, t]) => isRaw(t)));
     return { threads, undos: (key) => { 
       const t = threads.get(key), its = stages.filter((s) => steps.includes(s.step));
       return t ? [undosOf(t, key, its.filter((s) => !isByName(s.step))), ...its.filter((s) => isByName(s.step)).map((s) => undosOf(t, key, [s]))].flat() : [];
@@ -804,7 +810,9 @@ async function shapeBack(which: readonly string[] | 'all', o: ShapeBack): Promis
   for (const n of down.nodes) {
     let today: unknown;
     try { today = (await storedThreads(n)).stored; } catch { out.written_down.failed.push(n); out.written_down.nodes--; continue; }
-    const copies = await Promise.all(kept.nodes[n]!.copies.map((name) => down.of(n, name))), now = keyed(threadsIn(today)), there = messagesIn(now.map(([, t]) => t));
+    const copies: Back[] = [];
+    for (const name of kept.nodes[n]!.copies) { copies.push(await down.of(n, name)); await yieldLoopTurn(); }
+    const now = keyed(threadsIn(today)), there = messagesIn(now.map(([, t]) => t));
     await sliced(now, ([key, t]) => {
       if (!isRaw(t)) return;
       const its = copies.flatMap((c) => { const k = c.threads.get(key); return k ? [{ kept: k, undos: c.undos(key) }] : []; });
@@ -840,11 +848,11 @@ async function shapeBack(which: readonly string[] | 'all', o: ShapeBack): Promis
     }
     left.steps = d.steps.filter((s) => !back.includes(s) || (written !== undefined && Object.values(left.made!).some((m) => m.steps.includes(s))));
     let moved = { back: 0, kept: 0 }, gone = 0, counts = { before: NO_COUNTS, after: NO_COUNTS };
-    const undo = (stored: unknown): Rewritten | null => {
+    const undoing = (stored: unknown) => {
       moved = { back: 0, kept: 0 }; counts = { before: NO_COUNTS, after: NO_COUNTS };
       const now = keyed(threadsIn(stored)), there = new Set(now.map(([key]) => key)), ids = new Set<string>();
       gone = [...had].filter((key) => !there.has(key)).length;
-      const threads = now.map(([key, t]) => {
+      return { now, ids, one: ([key, t]: [string, Raw]): Raw => {
         if (!isRaw(t)) return t;
         let thread = t, stays = 0;
         for (const u of undos.flatMap((of) => of(key))) { const r = takenBack(thread, u.was, u.made, u.joined); if (r.back) { thread = u.step === 'one_request' ? newStayKept(r.thread, thread, u.was, u.made) : r.thread; ids.add(idOf(t)); } moved.back += r.back; stays = Math.max(stays, r.kept); }
@@ -852,10 +860,11 @@ async function shapeBack(which: readonly string[] | 'all', o: ShapeBack): Promis
         const before = countThread(t, readBy(read, t), t0);
         counts = { before: added(counts.before, before), after: added(counts.after, thread === t ? before : countThread(thread, readBy(read, thread), t0)) };
         return thread;
-      });
-      return ids.size ? { file: { ...(stored as object), threads }, ids } : null;
+      } };
     };
-    if (o.dryRun) undo(isNow); else {
+    // A dry run holds no lock, so it lets the loop go between two threads; the write is made in one go, under the node's lock.
+    const undo = (stored: unknown): Rewritten | null => { const { now, ids, one } = undoing(stored), threads = now.map(one); return ids.size ? { file: { ...(stored as object), threads }, ids } : null; };
+    if (o.dryRun) { const { now, one } = undoing(isNow); await sliced(now, one); } else {
       await rewriteThreads(n, undo);
       // One write whose change a later one covers is still to be taken back, once that later one is.
       if (written === undefined || !moved.kept) kept.nodes[n] = left.steps.length || left.copies.length ? left : { ...d, undone: at };
