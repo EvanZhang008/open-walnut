@@ -39,7 +39,7 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { addTask, listTasksByIds } from '../../src/core/task-manager.js'
 import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
-import { getQueue, sendMessageToSession } from '../../src/core/session-message-queue.js'
+import { getQueue, markProcessing, removeProcessed, sendMessageToSession } from '../../src/core/session-message-queue.js'
 import { prepareHintedSend } from '../../src/core/hints/hint-send.js'
 import { buildLetterDeliveryText } from '../../src/core/human-inbox/letter-ops.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
@@ -95,6 +95,12 @@ async function takeFromChat(text: string, title: string): Promise<{ thread: OrgT
   })
   expect(res.status, await res.clone().text()).toBe(201)
   return res.json() as Promise<{ thread: OrgThread; words: string; open_threads?: string[] }>
+}
+
+/** The lead's session takes what waits in its queue, as its CLI does before it answers: no turn runs in this file, and words written before the lead has his line answer nothing. */
+async function leadReads(): Promise<void> {
+  const rows = await markProcessing(LEAD_SID)
+  await removeProcessed(LEAD_SID, rows.map((r) => r.id))
 }
 
 /** The lead answers him on a thread: only then is there something of its to acknowledge. */
@@ -224,6 +230,7 @@ describe('Org Threads', () => {
     // His follow-up has no answer yet: nothing to acknowledge, and it stays open.
     const early = await patch(first.id, { close: 'acked' })
     expect([early.status, ((await early.json()) as { error?: { code?: string } }).error?.code]).toEqual([409, 'no_answer'])
+    await leadReads()
     await leadAnswers(first.id, 'The Threads view is there, one row per request, with its pictures.')
     expect((await patch(first.id, { close: 'acked' })).status).toBe(200)
     expect((await threads())[0].closed).toMatchObject({ how: 'acked', by: 'human' })
@@ -354,6 +361,7 @@ describe('Org Threads', () => {
     // Bad input is refused.
     const bad = await fetch(`${base}/api/v1/tasks/${leadId}/threads/open`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'x', text: 'y', from: 'fax' }) })
     expect(bad.status).toBe(400)
+    await leadReads()
     await leadAnswers(opened.id, 'Confirmed the slot with the meetup.')
     expect((await patch(opened.id, { close: 'acked' })).status).toBe(200)
     // This case supplies its own closed thread, independent of earlier cases.
