@@ -25,8 +25,10 @@
 .focus-ticks .focus-tick-label { overflow-wrap: anywhere; }
 .focus-ticks .focus-tick-detail { font-size: var(--font-size-sm); font-weight: 400; color: var(--fg-muted); overflow-wrap: anywhere; }
 .focus-app-row { display: flex; align-items: center; gap: 8px; }
-/* Past the answer row's own rule for its buttons (ask-card.css), which sends them to the end. */
-.focus-form .focus-ticks .focus-app-row > .org-answer-check { order: 0; flex: 1 1 0; min-width: 0; }
+/* Past the answer row's own rule for its buttons (ask-card.css), which sends them to the end. The
+   row itself already has the answer row's 4 px above and below, as every tick of the lists over it:
+   the tick in it adds none (2026-12-29: the app ticks stood 16 px apart, the project ticks 8). */
+.focus-form .focus-ticks .focus-app-row > .org-answer-check { order: 0; flex: 1 1 0; min-width: 0; margin-block: 0; }
 .focus-length { margin-block: 0; flex-wrap: nowrap; }
 .focus-length .org-answer-check { flex: 1 1 0; justify-content: center; }
 
