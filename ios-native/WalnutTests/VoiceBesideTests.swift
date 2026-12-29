@@ -224,8 +224,9 @@ final class VoiceBesideTests: XCTestCase {
         XCTAssertFalse(p.room.said.contains(beside))
         XCTAssertEqual(p.besideShown.count, 0)
         // Its answer covers the one that was never said, and only the next does.
-        await waitUntil("asked again") { p.besideUnsaid.count == 2 }
-        XCTAssertEqual(p.besideUnsaid, [nil, "to \(p.besideAsked[0])"])
+        // The first words went out before the step, and were asked about too.
+        await waitUntil("asked again") { p.besideUnsaid.count == 3 }
+        XCTAssertEqual(p.besideUnsaid, [nil, nil, "to \(p.besideAsked[1])"])
     }
 
     /// A newer sentence, Stop and voice mode off end the wait for the one before.

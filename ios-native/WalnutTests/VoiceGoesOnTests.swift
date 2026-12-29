@@ -68,11 +68,19 @@ final class VoiceGoesOnTests: XCTestCase {
 
     /// They go on just as the voice begins: a short word that is half before it is in neither's hands.
     func testAShortWordAsTheAnswerBeginsIsSent() async {
-        for (early, roomDB): (Double, Float) in [(0.05, -65), (0.1, -65), (0.15, -65), (0.1, -44)] {
+        // Once it knows its own voice, however late they begin; before that, long enough to be told from its start.
+        for (early, roomDB, known): (Double, Float, Bool) in [
+            (0.05, -65, true), (0.1, -65, true), (0.1, -44, true), (0.2, -65, false), (0.2, -44, false),
+        ] {
             let p = SilentPhone(store: VoiceRecordingStore(baseDir: tempDir.appendingPathComponent(UUID().uuidString, isDirectory: true)))
             p.hearsHowLong = true
             p.room.noiseDB = roomDB
             p.room.synthesisDelay = .seconds(early)
+            if known {
+                var leaks = VoiceLeaks.kept()
+                leaks.learn(-38, output: p.room.output.port, volume: p.room.output.volume)
+                leaks.keep()
+            }
             p.voice.begin()
             await waitUntil("listening") { p.voice.phase == .listening }
             p.room.talk(SilentRoom.words(seconds: 1))
