@@ -382,12 +382,14 @@ export class PageFindController {
    * or shorter than the match's end): a StaticRange does not follow edits.
    * Called from the owner's MutationObserver, which runs before the next frame
    * is painted; the recount comes later (throttled on a long chat), and until
-   * then the engine would paint highlights past the end of their text.
+   * then the engine would paint highlights past the end of their text. The chosen
+   * one is given up by its number (`lostNum`), so the recount chooses it again.
    */
   dropStale(): void {
     const ok = rangeFits;
     const a = this.active >= 0 ? this.ranges[this.active] : undefined;
     if (this.painted.every(ok) && (!a || ok(a))) return;
+    if (a && !ok(a)) this.lostNum = this.active;
     this.painted = this.painted.filter(ok);
     this.ranges = this.ranges.filter(ok);
     this.active = a && ok(a) ? this.ranges.indexOf(a) : -1;

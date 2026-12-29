@@ -397,6 +397,18 @@ test('a Notes search hit opens with the word found, painted, and the hit\'s matc
   await expect(findInput(page)).toBeFocused()
   await shot(page, 'from-search')
 
+  // Its text is drawn anew (another writer made it bold): the same copy stays chosen. Links that draw
+  // just after the note opens do this too.
+  const chosenBold = page.locator(`${NOTE} strong`, { hasText: 'violet' })
+  await put(page, kiteNote(), kiteBody().replace('violet kite', '**violet** kite'))
+  await expect(chosenBold).toBeVisible({ timeout: 15_000 })
+  await expect.poll(() => paint(page)).toMatchObject({ find: total, active: 1 })
+  await expect(label(page)).toHaveText('3/3')
+  await put(page, kiteNote(), kiteBody())
+  await expect(chosenBold).toHaveCount(0, { timeout: 15_000 })
+  await expect.poll(() => paint(page)).toMatchObject({ find: total, active: 1 })
+  await expect(findInput(page)).toBeFocused()
+
   // Enter moves on from there (wrapping), in the bar, never typing into the note.
   const before = await page.locator(NOTE).innerText()
   await page.keyboard.press('Enter')
