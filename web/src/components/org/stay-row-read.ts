@@ -14,7 +14,8 @@
  * a reconnect too: no change of the node's Threads tells of either): news on it
  * ends the grey, his presses are judged on it, and it leaves with the stay at the timer. A read
  * answered with another thread (merged) or none drops what was read of it and names it `away`: a card
- * held only for its place then leaves (ack-stay-draw.ts placeLost).
+ * held only for its place then leaves (ack-stay-draw.ts placeLost). A read with no answer says nothing of
+ * it: the card stays as last read, and any change reads it again.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchOrgThread, type OrgThread } from '@/api/org-threads';
@@ -75,8 +76,22 @@ export function foldReads(was: StayReads, got: ReadonlyArray<readonly [string, O
 }
 
 /**
+ * `was` as the card `id`, held anew as `held`, may be drawn while no read of it is answered. What is left of a hold
+ * before says nothing where he pressed on newer words since (they are the stay's), and a card he pressed is not gone. Pure.
+ */
+export function leftOfBefore(was: StayReads, id: string, held: OrgThread | undefined): StayReads {
+  const row = was.rows.get(id);
+  const older = !!row && !!held && held.updatedAt > row.updatedAt;
+  if (!older && !was.away.has(id)) return was;
+  const rows = new Map(was.rows), away = new Set(was.away);
+  if (older) rows.delete(id);
+  away.delete(id);
+  return { rows, away };
+}
+
+/**
  * Whether a change of the node's Threads (`org-threads:changed`) may be of a held card of a task below, `owner`
- * the task its last read found it on (undefined: not read yet, being read, or read away: any change may be of it).
+ * the task its last read found it on (undefined: not read yet, being read, read away or not answered: any change may be of it).
  * A change below names the one task it is on, a move telling both; a turn's count of written lines
  * (`cards-read`) and a turn's marks change no card; any other may (what the node carries of it, a merge).
  * 2026-12-28, his page: 124 of these reads in 85 minutes, each held card at each change of any task below. Pure.
@@ -107,6 +122,10 @@ export function useStayRows(node: string, live: OrgThread[] | null, m: AckStays)
   const want = missing.join('\n');
   // The cards whose read is out, by the node they are read for: `true` once one is asked for again meanwhile.
   const out = useRef<{ node: string; asked: Map<string, boolean> }>({ node, asked: new Map() });
+  /** What each card's task said when it was last heard of (taskSays), by the card's id. */
+  const said = useRef(new Map<string, string>());
+  /** The cards whose last read got no answer, and those held anew with no read answered since (leftOfBefore). */
+  const unsure = useRef(new Set<string>()), before = useRef(new Set<string>());
   const readNow = useLeanCallback((ids: readonly string[]): void => {
     if (out.current.node !== node) out.current = { node, asked: new Map() };
     const { asked } = out.current;
@@ -119,34 +138,40 @@ export function useStayRows(node: string, live: OrgThread[] | null, m: AckStays)
       if (out.current.asked !== asked) return;
       const again = asked.get(id);
       asked.delete(id);
-      // A read that brought none (it failed, or there is none) says nothing once a newer change was heard: the next one does.
-      if (t || !again) {
-        const was = lastReads();
-        const reads = foldReads(was, [[id, t]]);
-        // Judged before the set: React runs the component once even for a set that gives the same state back.
-        if (reads !== was) setRead(last.current = { node, reads });
+      const was = lastReads();
+      let reads = was;
+      if (t === undefined) {
+        // Nor was what its task said then read.
+        unsure.current.add(id); said.current.delete(id);
+        if (before.current.has(id)) reads = leftOfBefore(was, id, m.stays.get(id)?.row);
+      } else if (t || !again) {
+        // None is not taken once a newer change was heard: the next read says.
+        unsure.current.delete(id); before.current.delete(id);
+        reads = foldReads(was, [[id, t]]);
       }
+      // Judged before the set: React runs the component once even for a set that gives the same state back.
+      if (reads !== was) setRead(last.current = { node, reads });
       if (again) readNow([id]);
     });
   }, [node]);
-  /** What each card's task said when it was last heard of (taskSays), by the card's id. */
-  const said = useRef(new Map<string, string>());
+  /** Read whatever their task said: said the same again after it (done, then opened again), it is read again. */
+  const readAfresh = (ids: readonly string[]): void => { for (const id of ids) said.current.delete(id); readNow(ids); };
   // Read once when a held card's row goes missing: that card alone, the others missing before it were read.
   const had = useRef<{ node: string; ids: readonly string[] }>({ node, ids: [] });
   useEffect(() => {
     const ids = want ? want.split('\n') : [];
-    const before = had.current.node === node ? had.current.ids : [];
+    const were = had.current.node === node ? had.current.ids : [];
     had.current = { node, ids };
-    const fresh = ids.filter((id) => !before.includes(id));
+    const fresh = ids.filter((id) => !were.includes(id));
     // What its task said before it went missing (or on the node shown before) may have moved unheard.
-    for (const id of fresh) said.current.delete(id);
+    for (const id of fresh) { said.current.delete(id); before.current.add(id); }
     readNow(fresh);
   }, [want, node, readNow]);
   const reads = read.node === node ? read.reads : NO_READS;
   useEvent('org-threads:changed', (data) => {
     if (!want || (data as { taskId?: string } | null)?.taskId !== node) return;
     const { rows } = lastReads(), beingRead = (id: string) => out.current.node === node && out.current.asked.has(id);
-    readNow(want.split('\n').filter((id) => mayTouch(data, beingRead(id) ? undefined : rows.get(id)?.owner?.task_id)));
+    readNow(want.split('\n').filter((id) => mayTouch(data, beingRead(id) || unsure.current.has(id) ? undefined : rows.get(id)?.owner?.task_id)));
   });
   /** The held cards of task `task`, as last read or as at his press. */
   const cardsOf = (task: string | undefined): string[] => (!want || !task ? [] : want.split('\n')
@@ -155,12 +180,12 @@ export function useStayRows(node: string, live: OrgThread[] | null, m: AckStays)
     const d = data as { task?: Task | null; taskIds?: string[] } | null;
     if (!want || !d) return;
     // Many tasks at once: those it names, or any.
-    if (!d.task) { readNow(d.taskIds ? [...new Set(d.taskIds.flatMap(cardsOf))] : want.split('\n')); return; }
+    if (!d.task) { readAfresh(d.taskIds ? [...new Set(d.taskIds.flatMap(cardsOf))] : want.split('\n')); return; }
     const now = cardsOf(d.task.id), says = now.length ? taskSays(d.task) : '';
     readNow(now.filter((id) => said.current.get(id) !== says && said.current.set(id, says)));
   });
-  useEvent('task:completed', (data) => readNow(cardsOf((data as { task?: Task } | null)?.task?.id)));
-  useEvent('task:deleted', (data) => readNow(cardsOf(deletedTaskId(data))));
+  useEvent('task:completed', (data) => readAfresh(cardsOf((data as { task?: Task } | null)?.task?.id)));
+  useEvent('task:deleted', (data) => readAfresh(cardsOf(deletedTaskId(data))));
   // What was told while the page was off the server is never told again, of a card or of its task.
   useEvent('_ws:reconnected', () => {
     said.current.clear();

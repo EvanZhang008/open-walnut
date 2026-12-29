@@ -1,4 +1,6 @@
+import { ApiError } from './api-error';
 import { apiGet } from './client';
+import { errorBodyCode } from './coming-back-codes';
 import { keepWrite, type KeptOpts } from './kept-writes';
 import { draftKey } from '@/utils/drafts';
 import { ownerField } from './thread-owner';
@@ -329,13 +331,17 @@ export function forgetHeldThreads(taskId?: string): void {
   else held.delete(taskId);
 }
 
-/** One thread as the node `taskId` lists it (a thread of a task below included, read where it lives); null when the node holds it no more. */
-export async function fetchOrgThread(taskId: string, threadId: string): Promise<OrgThread | null> {
+/**
+ * One thread as the node `taskId` lists it (a thread of a task below included, read where it lives); null when the
+ * server says the node holds it no more (`no_thread`). Undefined with no such answer: the network gone, a timeout,
+ * a server starting or away, half a body, the node itself not found. That says nothing of the thread.
+ */
+export async function fetchOrgThread(taskId: string, threadId: string): Promise<OrgThread | null | undefined> {
   try {
     const res = await apiGet<{ thread?: OrgThread }>(`${base(taskId)}/${encodeURIComponent(threadId)}`, undefined, { quietStatuses: [404, 409, 501], timeoutMs: 15_000 });
     // In as the list's own rows are (listedRow): what only the list says of it is no change of the card.
-    return res.thread ?  listedRow(res.thread) as OrgThread : null;
-  } catch { return null; }
+    return res.thread?.id ?  listedRow(res.thread) as OrgThread : undefined;
+  } catch (err) { return err instanceof ApiError && err.status === 404 && errorBodyCode(err.body) === 'no_thread' ? null : undefined; }
 }
 
 /** How long his Snooze of one message lasts (his design: Snooze 10 min). */

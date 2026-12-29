@@ -14,15 +14,16 @@ import { parseHTML } from 'linkedom'
 import { createElement as h, act, useEffect, useRef } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
-const server = vi.hoisted(() => ({ rows: new Map<string, object | null>(), asked: [] as string[], hold: null as Promise<void> | null, holds: new Map<string, Promise<void>>() }))
+const server = vi.hoisted(() => ({ rows: new Map<string, object | null>(), asked: [] as string[], hold: null as Promise<void> | null, holds: new Map<string, Promise<void>>(), fails: new Map<string, () => unknown>() }))
 vi.mock('@/api/client', () => ({
   apiGet: async (path: string) => {
     const id = decodeURIComponent(path.split('/').pop()!)
     server.asked.push(id)
-    const thread = server.rows.get(id)
+    const thread = server.rows.get(id), fail = server.fails.get(id)
     const hold = server.holds.get(id) ?? server.hold
     if (hold) await hold
-    if (!thread) throw new Error('404')
+    if (fail) return fail()
+    if (!thread) throw new ApiError(404, `No thread ${id} on this node.`, { error: { code: 'no_thread', message: `No thread ${id} on this node.` } })
     return JSON.parse(JSON.stringify({ thread }))
   },
 }))
@@ -40,6 +41,8 @@ vi.mock('@/hooks/useWebSocket', () => ({
   },
 }))
 
+const { ApiError } = await import('../../web/src/api/api-error')
+const { settleStays } = await import('../../web/src/components/org/ack-stay-draw')
 const { useStayRows } = await import('../../web/src/components/org/stay-row-read')
 type Thread = import('../../web/src/api/org-threads').OrgThread
 type Stays = import('../../web/src/components/org/ack-stay').AckStays
@@ -81,6 +84,7 @@ beforeEach(async () => {
   bus.clear()
   server.hold = null
   server.holds.clear()
+  server.fails.clear()
   saidAway.clear()
   server.rows = new Map([A, B, C].map((t) => [t.id, t]))
   root = createRoot(document.createElement('div'))
@@ -148,7 +152,7 @@ describe('no news is missed', () => {
     expect(words(C.id)).toBe('Moved, then answered.')
   })
 
-  it('a card whose read failed or found none is read at the next change of any task', async () => {
+  it('a card whose read found none is gone, and is read at the next change of any task', async () => {
     server.rows.set(C.id, null)
     await below(POND)
     expect(out.away.has(C.id)).toBe(true)
@@ -287,5 +291,152 @@ describe('no news is missed: off the server, slow, failed, overtaken', () => {
     await below(SHED)
     expect((await cost(async () => { server.holds.clear(); moving.open(); await settled() })).asked).toEqual([C.id])
     expect(words(C.id)).toBe('Moved, then answered.')
+  })
+})
+
+/** Every way the page gets no answer of a thread: none of them says the thread is gone. */
+const refuse = (status: number, code: string) => () => { throw new ApiError(status, code, { error: { code, message: code } }) }
+const NO_ANSWER: Array<[string, () => unknown]> = [
+  ['the network is gone', () => { throw new TypeError('Failed to fetch') }],
+  ['it took too long', () => { throw new DOMException('signal timed out', 'TimeoutError') }],
+  ['the read was cut off', () => { throw new DOMException('The operation was aborted.', 'AbortError') }],
+  ['a 500', refuse(500, 'internal')],
+  ['a 502 with no words', () => { throw new ApiError(502, 'Bad Gateway') }],
+  ['a 503 of a copy whose Mac is away', refuse(503, 'primary_only')],
+  ['a 401', refuse(401, 'token_expired')],
+  ['a 404 of the node, not of the thread', refuse(404, 'not_found')],
+  ['a 404 of a server that has no such route yet', () => { throw new ApiError(404, 'Not found', { error: 'Not found: GET /api/v1' }) }],
+  ['a 409, Threads turned off', refuse(409, 'threads_off')],
+  ['half an answer', () => { throw new SyntaxError('Unexpected end of JSON input') }],
+  ['an empty answer', () => ({})],
+  ['no body', () => undefined],
+  ['a thread with no id', () => ({ thread: {} })],
+]
+
+describe('a read that got no answer', () => {
+  const CAME = 'Came while it was held.'
+  /** The card held for its place alone, as the list judges it (ack-stay-draw.ts placeLost). */
+  const placeKept = () => settleStays({ stays: new Map([[C.id, { row: C, base: '', filed: true, done: false, whole: false, boxes: new Set(), place: true }]]), deadline: null, presses: new Map() } as unknown as Stays, out.rows, new Set(), true, out.away).stays.has(C.id)
+  beforeEach(async () => {
+    server.rows.set(C.id, card(3, POND, CAME, { updatedAt: '2026-12-28T09:30:00.000Z' }))
+    await below(POND)
+    expect(words(C.id)).toBe(CAME)
+  })
+
+  it.each(NO_ANSWER)('%s, at a reconnect: the card stays with its words, and the next change of any task reads it', async (_why, fail) => {
+    server.fails.set(C.id, fail)
+    expect(await cost(() => hear('_ws:reconnected'))).toEqual({ asked: [A.id, B.id, C.id], draws: 0 })
+    expect(words(C.id)).toBe(CAME)
+    expect([...saidAway]).toEqual([])
+    expect(placeKept()).toBe(true)
+    server.fails.clear()
+    server.rows.set(C.id, card(3, POND, 'Finished while you were away.'))
+    expect((await below(SHED)).asked).toEqual([C.id])
+    expect(words(C.id)).toBe('Finished while you were away.')
+    // Answered: its own task's changes alone are its own again.
+    expect(await below(SHED)).toEqual(NOTHING)
+  })
+
+  it('the thread is gone only when the server says that thread is: then its place is let go', async () => {
+    server.rows.set(C.id, null)
+    await cost(() => hear('_ws:reconnected'))
+    expect([...out.away]).toEqual([C.id])
+    expect(words(C.id)).toBeUndefined()
+    expect(placeKept()).toBe(false)
+  })
+
+  it('a card never read yet stays as at his press', async () => {
+    const D = card(4, SHED)
+    server.fails.set(D.id, NO_ANSWER[0]![1])
+    await show(holding(A, B, C, D))
+    expect(out.rows!.map((t) => t.id)).toEqual([A.id, B.id, C.id])
+    expect([...saidAway]).toEqual([])
+    server.fails.clear()
+    server.rows.set(D.id, D)
+    expect((await below(HEDGE)).asked).toEqual([A.id, B.id, D.id])
+    expect(words(D.id)).toBe('It is fine.')
+  })
+
+  it('what its task said at that read is told again: the same task:updated reads it', async () => {
+    const said = { task: { id: POND, title: POND, session_id: 's-pond', user_status: { state: 'working' } } }
+    server.fails.set(C.id, NO_ANSWER[0]![1])
+    await cost(() => hear('task:updated', said))
+    server.fails.clear()
+    expect((await cost(() => hear('task:updated', said))).asked).toEqual([C.id])
+    expect(await cost(() => hear('task:updated', said))).toEqual(NOTHING)
+  })
+
+  it('let go while its read is out, that read failing: held again, it has its words and is read anew', async () => {
+    const cut = gate()
+    server.holds.set(C.id, cut.held)
+    server.fails.set(C.id, NO_ANSWER[0]![1])
+    await below(POND)
+    await show(holding(A, B))
+    await cost(async () => { cut.open(); await settled() })
+    expect([...saidAway]).toEqual([])
+    // Still no answer: what it said last stays.
+    await show(holding(A, B, C))
+    expect(words(C.id)).toBe(CAME)
+    expect([...saidAway]).toEqual([])
+    server.holds.clear(); server.fails.clear()
+    server.rows.set(C.id, card(3, POND, 'Finished.'))
+    await below(SHED)
+    expect(words(C.id)).toBe('Finished.')
+  })
+
+  it('held again by a press on newer words, its read failing: the words of his press, never the older read of the hold before', async () => {
+    await show(holding(A, B))
+    const newer = card(3, POND, 'What he pressed on.', { updatedAt: '2026-12-28T10:00:00.000Z' })
+    server.fails.set(C.id, NO_ANSWER[0]![1])
+    await show(holding(A, B, newer))
+    // No row of its own: the stay draws the card as at his press.
+    expect(words(C.id)).toBeUndefined()
+    expect([...saidAway]).toEqual([])
+  })
+
+  it('the same, its first read finding none and overtaken by a change, the next one failing', async () => {
+    await show(holding(A, B))
+    const none = gate()
+    server.holds.set(C.id, none.held)
+    server.rows.set(C.id, null)
+    await show(holding(A, B, card(3, POND, 'What he pressed on.', { updatedAt: '2026-12-28T10:00:00.000Z' })))
+    await below(POND)
+    await cost(async () => { server.fails.set(C.id, NO_ANSWER[0]![1]); server.holds.clear(); none.open(); await settled() })
+    expect(words(C.id)).toBeUndefined()
+    expect([...saidAway]).toEqual([])
+  })
+
+  it('gone in the hold before, listed and held again, its read failing: not gone', async () => {
+    server.rows.set(C.id, null)
+    await below(POND)
+    expect(out.away.has(C.id)).toBe(true)
+    await show(holding(A, B))
+    server.fails.set(C.id, NO_ANSWER[0]![1])
+    await show(holding(A, B, C))
+    expect(out.away.has(C.id)).toBe(false)
+    expect(placeKept()).toBe(true)
+  })
+})
+
+describe('a task done and opened again while its card is held', () => {
+  const pond = { task: { id: POND, title: POND, session_id: 's-pond', user_status: { state: 'working' } } }
+  const CHOICES = [{ label: 'Drain it' }, { label: 'Leave it' }]
+  it.each([
+    ['done', () => hear('task:completed', pond)],
+    ['deleted and brought back', () => hear('task:deleted', { id: POND, task: pond.task })],
+    ['among many changed at once', () => hear('task:updated', { task: null, taskIds: [POND] })],
+    ['a change of many that names none', () => hear('task:updated', { task: null })],
+  ])('%s: the task:updated after it reads the card, whatever was heard before', async (_how, step) => {
+    server.rows.set(C.id, card(3, POND, 'Which one?', { options: CHOICES }))
+    await cost(() => hear('task:updated', pond))
+    expect(out.rows![2]).toHaveProperty('options')
+    // The row of a completed task has no choices (thread-popup.ts poppedOne).
+    server.rows.set(C.id, card(3, POND, 'Which one?', { above: ['reply_unread'] }))
+    await cost(step)
+    expect(out.rows![2]).not.toHaveProperty('options')
+    server.rows.set(C.id, card(3, POND, 'Which one?', { options: CHOICES }))
+    expect((await cost(() => hear('task:updated', pond))).asked).toEqual([C.id])
+    expect(out.rows![2]).toHaveProperty('options')
+    expect(await cost(() => hear('task:updated', pond))).toEqual(NOTHING)
   })
 })
