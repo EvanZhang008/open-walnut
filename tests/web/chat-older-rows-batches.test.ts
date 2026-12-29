@@ -2,15 +2,17 @@
  * A chat opened on a long talk draws the rows above its first ones in few batches.
  *
  * Its first rows come at once, the older ones a batch a frame (SessionChatHistory.tsx
- * WINDOW_STEP_ROWS). Every batch that puts rows on the page costs a layout and a draw of every
- * fold already there, whatever it brings, so many small batches cost more than fewer large ones.
+ * WINDOW_STEP_ROWS). Every batch that puts rows on the page renders and lays out the whole chat
+ * again, whatever it brings (the folds already there are drawn once more; which part costs most is
+ * not profiled), so many small batches cost more than fewer large ones.
  * 2026-12-28, measured on a talk of forty messages a turn with no step in them: the words of a turn
  * stand in the open from the first batch that reaches them (they waited in a shut fold for the
  * whole turn before), so 30 batches drew rows where 12 had, and the last row came 0.5 to 2 s later.
  *
  * What is counted is batches and draws, never a time: how many batches changed what is on the page,
- * how often a fold was drawn, and that no batch brings more than a turn's rows, which is what one
- * brought before. Real: SessionPanel and SessionChatHistory on a DOM (helpers/panel-rig.ts).
+ * how often a fold was drawn, and that no batch brings more than half a turn's rows (a whole turn
+ * is what one brought before). The bound of 20 batches is a line between the 15 this draws and the
+ * 30 a dozen rows a batch drew, not a measured cost. Real: SessionPanel and SessionChatHistory on a DOM (helpers/panel-rig.ts).
  */
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { countBodyRuns } from './helpers/commit-read'
@@ -54,7 +56,7 @@ afterAll(async () => {
   vi.useRealTimers()
 })
 
-it('the older rows of a talk with no steps come in few batches, none larger than a turn', async () => {
+it('the older rows of a talk with no steps come in few batches, none larger than half a turn', async () => {
   addSession(SID, SID)
   net.histories.set(SID, Array.from({ length: ROWS }, (_, k): FakeRow => ({ role: k % TURN === 0 ? 'user' : 'assistant', msgId: `${SID}-m${k}`, timestamp: at(k), text: said(k), rawText: said(k) })))
   /** The rows in the open after each batch, the first ones first. */

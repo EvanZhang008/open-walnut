@@ -726,7 +726,8 @@ const FOLLOW_TRIM_MIN_SLACK = 40;
 /** What the render window draws when nobody asked for the rows (render-window.ts `growth`): a
  *  fresh view's first draw, as many rows as the server's first screen (HISTORY_OPEN_SCREEN_ROWS),
  *  then a step a frame up to the turn window, two dozen rows at a time. Not fewer: whatever a step
- *  brings, it lays the chat out and draws every fold already there once more. At a dozen, a talk of
+ *  brings, it renders and lays out the whole chat again (which part of that costs most is not
+ *  profiled). At a dozen, a talk of
  *  long turns with no steps drew its last row later than when each turn waited in a shut fold for
  *  its first row and came whole, forty rows at once (2026-12-28: 30 batches against 12). */
 const WINDOW_FIRST_ROWS = 40;
