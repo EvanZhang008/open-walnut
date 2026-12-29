@@ -234,9 +234,12 @@ describe('turnDecisions', () => {
     const out = turnDecisions(mine, [c], [thread], () => saw, answered, (r) => { told.push(r.reason) })
     return { out: out.map((x) => x.decision ?? 'as it is'), answered: answered.length, told: told.length }
   }
-  it('his press the reply never saw: the same question is dropped in silence; words he typed, or another question, are told', () => {
+  it('his press the reply never saw: the question this turn put up is dropped in silence; one from before it, words he typed, or another question, are told', () => {
     const typed = (text: string, more: object = {}) => t({ messages: [{ id: 'tm-00000000ab02', at: '2026-12-23T10:05:00.000Z', text, ...more }] as OrgThread['messages'] })
     expect(run(typed('The first dry day', { took: { ask: ASK, options: [{ id: 'a', label: 'The first dry day' }, { id: 'b', label: 'The second dry day' }] } }), card(ASK))).toEqual({ out: [], answered: 1, told: 0 })
+    // Put to him in an earlier turn, pressed while this one ran, and asked again after: both ways of the line are told.
+    const before = { asked: new Set<string>(), early: new Map<string, string>() }, pressed = typed('The first dry day', { took: { ask: ASK, options: [{ id: 'a', label: 'The first dry day' }, { id: 'b', label: 'The second dry day' }] } })
+    for (const c of [card(ASK), card(ASK, { decision: 'same' })]) expect(run(pressed, c, false, before)).toEqual({ out: [], answered: 1, told: 1 })
     // A question back leaves it open: the session must know it is off the card, or nobody asks him again.
     expect(run(typed('Why not in October?'), card(ASK))).toEqual({ out: [], answered: 1, told: 1 })
     expect(run(t({}), card('Who waters them?'))).toEqual({ out: [], answered: 1, told: 1 })

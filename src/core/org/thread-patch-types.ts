@@ -21,8 +21,8 @@ export interface ThreadPatch {
    * are no longer his to read (thread-covered.ts). Alone: the reply that stands holds them.
    */
   covers?: string;
-  /** Back to needs, or new choices while in needs, on a thread that asked before: the same decision or a new one. */
-  decision?: 'same' | 'new';
+  /** Back to needs, or new choices while in needs, on a thread that asked before: the same decision or a new one; an id: that question of the card (threads-model.ts askedById). */
+  decision?: 'same' | 'new' | `ask-${string}`;
   /** Asks of the writer's task this one replaces (th-..., lt-...): they leave his Needs you (thread-supersede.ts). */
   supersedes?: string[];
   /** With branch_of: why it is a separate piece of work (thread-followup-joins.ts). */

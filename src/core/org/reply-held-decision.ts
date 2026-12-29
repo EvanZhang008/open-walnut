@@ -36,7 +36,7 @@ function settledSince(t: OrgThread, at: string | undefined, unread: (m: ThreadMe
  * The decision lines a turn's end writes, of `needs`, over `threads` as they are. One his thread asked before this end
  * (this turn stored it early, `mine.early`, or its question is the thread's own) that he settled in words the reply never
  * saw is not asked again: its thread goes to `answered`. A line that asks in other words, which may be another decision, is
- * told to the session, and so is the same one where he typed: only his press is known to decide it, and words that did not
+ * told to the session, and so is the same one he pressed before the turn came to it, or where he typed: only his press is known to decide it, and words that did not
  * (a question back) would leave him with no question and the session sure that it asks. One stored early that still waits, asked in other words, is that same one: the session
  * was never told it is up. A new decision has a thread of its own. Pure but for `answered` and `refuse`.
  */
@@ -50,7 +50,8 @@ export function turnDecisions(mine: { asked: ReadonlySet<string>; early?: Readon
     if (!his.length) return [c];
     answered.push(t.id);
     if (same && !his.every((m) => pressOf(t, m))) refuse(refusal.needs(c, new Error(`he wrote on ${t.id} while this turn ran, so this question was not put to him again: read his words first, and ask it again if they leave it open`)));
-    if (!same) refuse(refusal.needs(c, new Error(`he answered the decision on ${t.id} while this turn ran, so this one was not put to him: read his answer first, and ask again only when it is another decision`)));
+    // His press on one this turn put up is that one's answer, and no news. Pressed before the line was written, the line asked for nothing, and the session is told as for any other.
+    else if (!same || !early) refuse(refusal.needs(c, new Error(`he answered the decision on ${t.id} while this turn ran, so this one was not put to him: read his answer first, and ask again only when it is another decision`)));
     return [];
   });
 }

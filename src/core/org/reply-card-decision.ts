@@ -11,6 +11,7 @@
  *    through thread_create's own path (threads-store.ts openNodeThread, `supersedes` naming the old
  *    one), so no tool call is asked of a session whose one send-back a turn is a card line.
  */
+import { keptById } from './undecided.js';
 import { withNumbers } from './request-by-id.js';
 import { cutEnd } from '../text-cut.js';
 import type { CardRead, CardTag } from '../../lib/card-tag.js';
@@ -388,7 +389,9 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
   const before = file.threads.find((t) => t.id === card.thread)!;
   const report = (await (await import('../task-manager.js')).getTask(taskId).catch(() => null))?.status_report;
   const by = `task:${taskId}` as const;
-  const patch = needsPatch(before, card, op);
+  const asOwn = needsPatch(before, card, op);
+  // It names a question left open beside the card's own: what the line leaves out is that one's (threads-model.ts askedById).
+  const patch: ThreadPatch = keptById(before, card.decisionId) ? { ...asOwn, ...(namesNoQuestion(card) ? { ask: undefined } : {}), decision: card.decisionId as `ask-${string}` } : asOwn;
   const spoke = speaksThere(before, card, turn);
   const lack = returnLack(before, patch, by, patchHandsToUser(before, patch), spoke);
   const [asks, cards] = await Promise.all([import('./thread-report-ask.js'), import('./card-decision.js')]);

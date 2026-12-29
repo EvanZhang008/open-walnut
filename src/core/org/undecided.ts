@@ -75,3 +75,6 @@ export function endsUndecided(t: AskingThread, m: { re?: string; reReplies?: rea
   const kept = keptDecisions(t);
   return m.re || m.inBox ? kept.some((r) => !!m.reReplies?.includes(r.name)) : kept.length === 1;
 }
+
+/** The question left open on `t` beside its own whose id is `id` (one a merge brought, say): what a write that names it asks again. Pure. */
+export const keptById = (t: AskingThread, id: string | undefined): ThreadReply | undefined => (id && id !== t.askId ? keptDecisions(t).reverse().find((r) => r.askId === id) : undefined);

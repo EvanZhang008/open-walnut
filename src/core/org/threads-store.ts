@@ -1066,10 +1066,10 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     const out = by !== 'human' && now?.branchOf ? takenOut(why, id, now.branchOf, by, at) : why;
     return { file: out, out: out.threads.find((t) => t.id === id) ?? next };
   }, {
-    ...(rest.decision ? { decides: new Map([[id, rest.decision]]) } : {}),
+    ...(rest.decision === 'same' || rest.decision === 'new' ? { decides: new Map([[id, rest.decision]]) } : {}),
     ...(coverMod ? { covers: (file: ThreadsFile, now: string) => coveredMod!.withCovered(file, { thread: id, upTo: rest.covers!, ...(summary ? { summary } : {}) }, now) } : {}),
     ...(summary ? { file: { thread: id, put: (e: Edit) => { besideFiled = coveredMod!.putSummary(e, summary, rest.covers ?? '') && !rest.covers; } } } : {}),
-    ...pressActs(id, rest, by, at, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : door.last ? { last: door.last } : {}), ...(said ? { said } : {}), saidOut: places, ...(by !== 'human' && rest.reply?.trim() ? { spoke: new Set([id]) } : {}), ...(readTo && !door.said ? { readTo } : {}), ...(door.decision ? { decision: { on: id, id: door.decision } } : {}), ...(door.reader ? { reader: door.reader } : {}), ...(door.items ? { items: door.items } : {}),
+    ...pressActs(id, rest, by, at, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : door.last ? { last: door.last } : {}), ...(said ? { said } : {}), saidOut: places, ...(by !== 'human' && rest.reply?.trim() ? { spoke: new Set([id]) } : {}), ...(readTo && !door.said ? { readTo } : {}), ...(door.decision ? { decision: { on: id, id: door.decision } } : isDecisionId(rest.decision) ? { decision: { on: id, id: () => rest.decision! } } : {}), ...(door.reader ? { reader: door.reader } : {}), ...(door.items ? { items: door.items } : {}),
     // Walnut's own write never makes his held chat a card: only the agent's or his (review 2026-12-20 C14).
     ...(by === 'agent' ? { keepsChatOnly: true as const } : {}),
     ...(by === 'human' ? { his: true as const } : {}),

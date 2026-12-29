@@ -116,7 +116,9 @@ import { hadOn, lastReactionAt, reactedSince } from './thread-reacted.js';
 export { fileAnswer, letterAnswerMissing, setAnswers, THREAD_ANSWER_MAX, verifiedSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
 // A reply he wrote himself, and one still on its way: one rule each, kept with the answer facts (thread-answer-facts.ts personsReply, deliveryOpen).
 export { deliveryOpen, personsReply } from './thread-answer-facts.js';
-import { keptDecisions } from './undecided.js';
+import { keptById, keptDecisions } from './undecided.js';
+import { choicesOf } from './thread-ask-choices.js';
+import { withoutAsk } from './thread-text-stands.js';
 import { endsOnQuestion, reopenSettled, settledByWalnut } from './thread-settle.js';
 import { endedInHisWords } from './his-ended-words.js';
 import { closedByHim, closedUpdate, closeGivesWay, reopened, reopenedState } from './thread-closed-by.js';
@@ -1393,7 +1395,7 @@ function checkPatch(p: ThreadPatch): void {
   if (p.close && p.reopen) throw new ThreadError('bad_input', 400, 'close and reopen cannot go together.');
   if (p.snooze !== undefined && typeof p.snooze !== 'string') throw new ThreadError('bad_input', 400, 'snooze must be an ISO datetime, a duration like "4h", or "".');
   if (p.close && p.snooze) throw new ThreadError('bad_input', 400, 'close and snooze cannot go together.');
-  if (p.decision !== undefined && p.decision !== 'same' && p.decision !== 'new') throw new ThreadError('bad_input', 400, 'decision must be "same" or "new".');
+  if (p.decision !== undefined && p.decision !== 'same' && p.decision !== 'new') throw new ThreadError('bad_input', 400, 'decision must be "same", "new" or the id of a question that waits on this card.');
   if (p.watch !== undefined && typeof p.watch !== 'boolean') throw new ThreadError('bad_input', 400, 'watch must be true or false.');
   if (p.watch && p.close) throw new ThreadError('bad_input', 400, 'watch and close cannot go together.');
   if (p.watch_at !== undefined && !(typeof p.watch_at === 'string' && Number.isFinite(Date.parse(p.watch_at)))) throw new ThreadError('bad_input', 400, 'watch_at must be an ISO datetime.');
@@ -1641,10 +1643,28 @@ function withItsChoices(t: OrgThread, patch: ThreadPatch, by: ThreadWriter): Thr
 export const lineEndedAsk = (t: Pick<OrgThread, 'needsAt' | 'lineState'>): boolean => !!t.needsAt && (t.lineState ?? '') > t.needsAt;
 
 /**
+ * `patch` where it names the question it asks by id: the card's own reads as "same"; one left open beside it (a merge brought it) is put again
+ * with what it stands with, where the write gives nothing else, and takes its own earlier asking alone (thread-requests-replies.ts
+ * askedHere), so every other question of the card waits on. null: it names none that waits here. Pure.
+ */
+function askedById(t: OrgThread, patch: ThreadPatch): ThreadPatch | null {
+  const { decision: id, ...rest } = patch;
+  if (!id || id === 'same' || id === 'new') return null;
+  if (id === t.askId) return { ...rest, decision: 'same' };
+  const r = keptById(t, id);
+  if (!r) return null;
+  const stands = { ask: r.ask, ...(withoutAsk(r.text, r.ask) ? { reply: r.text } : {}), ...(choicesOf(r).length ? { options: choicesOf(r) } : {}) };
+  const given = Object.fromEntries(Object.entries(rest).filter(([k, v]) => v !== undefined && !(k === 'reply' && !v))) as ThreadPatch;
+  return { ...stands, ...given, state: given.state ?? 'needs' };
+}
+
+/**
  * `source`: the writer's own session as Walnut verified it (ThreadTextSource); absent for the user
  * and for a caller Walnut could not place, whose summary then reads as written by an unknown session.
  */
 export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, by: ThreadWriter, at: string, source?: ThreadTextSource, opts: UpdateOpts = {}): { file: ThreadsFile; thread: OrgThread } {
+  const named = askedById(find(file, id), patch);
+  if (named) return updateThread(file, id, named, by, at, source, opts); // its id is the store's to give (threads-store.ts underItsId)
   checkPatch(patch);
   patch = withItsChoices(find(file, id), withoutOldQuestion(find(file, id), patch, by), by);
   file = stampLegacyReplyAt(file);

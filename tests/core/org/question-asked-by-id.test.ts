@@ -1,0 +1,94 @@
+/**
+ * Two questions wait on one card (a merge brought the second): the one put again by its id takes the place of its own older
+ * message, and the other waits on. Named by nothing but its text it would stand twice, for the same text may be another
+ * matter ("Shall I go on?"). Through thread_update and a card line, on both stores. Garden data.
+ */
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import fsp from 'node:fs/promises'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-question-asked-by-id'))
+
+import { WALNUT_HOME } from '../../../src/constants.js'
+import { updateConfig } from '../../../src/core/config-manager.js'
+import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
+import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
+import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
+import * as store from '../../../src/core/org/threads-store.js'
+import { applyReplyCards, resetHeldCards } from '../../../src/core/org/reply-card.js'
+import { resetToldRefusals } from '../../../src/core/org/reply-card-told.js'
+import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
+import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
+import { messageStatus, statusItemsOf } from '../../../src/core/org/thread-status5.js'
+import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
+import type { ThreadPatch } from '../../../src/core/org/thread-patch-types.js'
+
+let NODE = '', n = 0
+const SID = '5e55104a-0000-4000-8000-0000000a5c06'
+const NOW = Date.parse('2026-12-28T12:00:00.000Z')
+const ago = (min: number) => new Date(NOW - min * 60_000).toISOString()
+const ASK = 'Shall I order the seed?', WHOLE = 'The seed comes in small bags and two bags cover the bed.', LAMP = 'The lamp is round and lights the whole bed.', LAMP_ASK = 'Which lamp shall I buy?', NEW = 'The shop has both, and the tall one is brighter.'
+const read = async (id: string) => (await store.readThreads(NODE)).threads.find((t) => t.id === id)!
+const line = (id: string, more = ` ask="${ASK}"`) => `<walnut-card thread="${id}" needs="you" options="Order it; Not yet" kind="spending" why="It is a choice about the garden." latest="Seed: order it or not"${more}/>`
+const ends = (reply: string, prev: number, min: number) => {
+  vi.setSystemTime(NOW - min * 60_000)
+  return applyReplyCards({ task: { id: NODE, title: 'Garden', threads_on: true } as never, sessionId: SID, reply, replies: [reply], endedAt: ago(min), prevEndedAt: ago(prev), turn: { after: ago(prev), upTo: ago(min) } as never })
+}
+const writes = async (text: string, min: number, threadId?: string) => { vi.setSystemTime(NOW - min * 60_000); return store.fileThreadMessage(NODE, { text, via: 'chat', at: ago(min), ...(threadId ? { threadId } : {}) }) }
+
+afterAll(async () => {
+  vi.useRealTimers(); setAnswerBeforeAsk(false)
+  _resetThreadsBackendForTesting(undefined); closeThreadsDb()
+  await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
+})
+
+describe.each([['JSON files', false], ['the Threads database', true]] as const)('on %s', (_, db) => {
+  let id = '', lampId = ''
+  /** What asks him on the card: each question with the words it stands with, by its text. */
+  const waits = async () => statusItemsOf(await read(id) as never).flatMap((x) => (messageStatus(x.item, Date.now()) === 'decide' && x.reply ? [[x.reply.r.ask, x.reply.r.text.replace(x.reply.r.ask!, '').trim()]] : [])).sort((a, b) => (a[0]! < b[0]! ? -1 : 1))
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: NOW })
+    NODE = `node-asked-by-id-${++n}`
+    closeThreadsDb(); resetHeldCards(); resetToldRefusals()
+    await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
+    await fsp.mkdir(WALNUT_HOME, { recursive: true })
+    _resetThreadsBackendForTesting(db)
+    _forgetNumberMarks()
+    await updateConfig({ experimental: LIVE_THREADS_FLAGS } as never); await refreshPromptInputs(); setAnswerBeforeAsk(true)
+    id = (await writes('How is the seed bed?', 60)).thread.id
+    await ends(`${WHOLE}\n\n${line(id)}`, 70, 50)
+    const b = (await writes('What of the lamp?', 45)).thread.id
+    await ends(`${LAMP}\n\n<walnut-card thread="${b}" needs="you" ask="${LAMP_ASK}" options="The tall one; The low one" kind="spending" why="It is a choice about the garden." latest="Lamp"/>`, 46, 42)
+    lampId = (await read(b)).askId!
+    await store.mergeThread(NODE, b, id, `task:${NODE}` as never, { sameDecision: true } as never)
+    expect(await waits()).toEqual([[ASK, WHOLE], [LAMP_ASK, LAMP]])
+  })
+
+  const op = (more: object) => { vi.setSystemTime(NOW - 30 * 60_000); return store.patchThread(NODE, id, { state: 'needs', user_kind: 'spending', user_kind_why: 'It is a choice about the garden.', ...more } as ThreadPatch, `task:${NODE}`, { sid: SID } as never, { author: true }) }
+  const lamp = (more: string) => `<walnut-card thread="${id}" needs="you" options="The tall one; The low one" kind="spending" why="It is a choice about the garden." latest="Lamp" decision="${lampId}"${more}/>`
+
+  it.each<[string, string, string, () => Promise<unknown>]>([
+    ['a thread_update with new words', LAMP_ASK, NEW, () => op({ decision: lampId, ask: LAMP_ASK, reply: NEW, options: [{ label: 'The tall one' }, { label: 'The low one' }] })],
+    ['a thread_update that gives its id alone', LAMP_ASK, LAMP, () => op({ decision: lampId })],
+    ['a thread_update that puts it in another text', 'Tall lamp or low lamp?', NEW, () => op({ decision: lampId, ask: 'Tall lamp or low lamp?', reply: NEW })],
+    ['a card line with new words', LAMP_ASK, NEW, () => ends(`${NEW}\n\n${lamp(` ask="${LAMP_ASK}"`)}`, 38, 30)],
+    ['a card line that gives its id alone', LAMP_ASK, LAMP, () => ends(lamp(''), 38, 30)],
+  ])('%s: one message for it, and the other question waits as it stood', async (_n, ask, words, write) => {
+    await write()
+    expect(await waits()).toEqual([[ASK, WHOLE], [ask, words]].sort((a, b) => (a[0]! < b[0]! ? -1 : 1)))
+    expect(await read(id)).toMatchObject({ state: 'needs', ask, askId: lampId, options: [{ label: 'The tall one' }, { label: 'The low one' }] })
+    // Each is his to answer still, by itself.
+    vi.setSystemTime(NOW - 20 * 60_000)
+    await store.fileThreadMessage(NODE, { text: 'The tall one', via: 'follow-up', at: ago(20), threadId: id } as never)
+    expect((await waits()).map(([q]) => q)).toContain(ASK)
+  })
+
+  it('its own question by its id is that question in new words; an id that waits nowhere on the card is refused, and nothing changes', async () => {
+    const own = (await read(id)).askId!
+    await op({ decision: own, reply: NEW })
+    expect(await waits()).toEqual([[ASK, NEW], [LAMP_ASK, LAMP]])
+    const before = await read(id)
+    await expect(op({ decision: 'ask-zzzz99', reply: WHOLE })).rejects.toMatchObject({ status: 400, message: expect.stringContaining('the id of a question that waits on this card') })
+    expect(await read(id)).toEqual(before)
+  })
+})

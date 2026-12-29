@@ -26,6 +26,7 @@
  * status question lists it, askedOnThreads), and the two are one. A miss shows a decision twice; a guess hid one. A teammate's fold reads the certain
  * id (thread-held-decision.ts, through threadDecisionsOf). Pure.
  */
+import { keptById } from './undecided.js';
 import { threadsOnNow } from './keeps-threads.js';
 import type { StatusReport } from '../user-status.js';
 import type { Task } from '../types.js';
@@ -117,6 +118,8 @@ export function cardDecision(
   const mem = own ?? last;
   if (own && declaresTaskDecision(card, own)) return { id: own.id, how: 'certain' };
   if (mem && isDecisionId(mem.id) && lineExactly(mem, card) && !hadByAnother(others, mem.id)) return { id: mem.id, how: 'certain' };
+  // A question left open beside the card's own, named by its id.
+  if (before && keptById(before, card.decisionId)) return { id: card.decisionId!, how: 'certain' };
   if (before && isDecisionId(before.askId) && asksItsOwnAgain(before, card)) return { id: before.askId, how: askIdHow(before) };
   return { id: mintAskId(), how: 'certain' };
 }
