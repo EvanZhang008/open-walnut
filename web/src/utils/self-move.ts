@@ -7,24 +7,27 @@
  * hidden: 54 times a day, and each time the list the reader came back to stood at its top. So:
  *  - a page in view never reloads itself, however long nobody touches it: no input is not nobody
  *    reading. It says a newer build is there (StaleBuildPill), and the reload is the reader's press;
- *  - a hidden one does only after AWAY_MS hidden without a break, at most once in GAP_MS, with nothing
- *    typed, recorded, spoken or open on it that a reload would end (self-move-page.ts `holds`), and
- *    only when the server answers right then that it serves another build;
- *  - the reader's place is written down before (`look`) and read again once he is back. A row he read that
+ *  - a hidden one does only after AWAY_MS hidden without a break, with nothing typed, recorded, spoken
+ *    or open on it that a reload would end (self-move-page.ts `holds`), and only when the server answers
+ *    right then that it serves another build. That is the one limit in time: a page counts its own time
+ *    hidden, so a tab nobody looks at moves again after AWAY_MS at the soonest, and follows each deploy;
+ *  - a reload for a build that brought the old one again is not made a second time for that build: nothing
+ *    else ends that loop. Another build served, or one that comes with the reader's own reload, ends the wait;
+ *  - the reader's place is written down before (`look`) and read again once he is back. Moved again before
+ *    he was, the place written down first is the one judged: the page in between was drawn only in part,
+ *    and nobody saw it. A row he read that
  *    is on the page and stands elsewhere turns this off in this browser for the build that did it: the
  *    notice is all that is left, until his own reload brings a newer build. What only changed meanwhile
  *    (the row is gone, another window left the full screen) is no fault of the move and turns nothing off.
  *
  * To turn it on again by hand: `localStorage.removeItem('walnut.selfMove.off')`. There is no other switch.
  *
- * Any doubt means no move: storage that cannot keep the time of the last move, the note or the off
+ * Any doubt means no move: storage that cannot keep what the last move was, the note or the off
  * mark, a server that does not answer, a timer that ran out while the machine slept.
  */
 
 /** Hidden this long without a break before the page may move. */
 export const AWAY_MS = 10 * 60_000;
-/** At most one move in this long, in one tab. */
-export const GAP_MS = 2 * 60 * 60_000;
 /** Held back by something, it looks again this much later while still hidden. */
 export const RETRY_MS = 60_000;
 /** A timer this late slept with the machine: the reader may be opening the lid, so it waits once more. */
@@ -37,14 +40,17 @@ export const CHECK_EVERY_MS = 200;
  * takes its late lines only then: at once, every place still stood where the restore put it.
  */
 export const SETTLE_MS = 2_000;
-/** A reload that did not happen in this long never will: its note is of no move. */
+/** A reload that did not happen in this long never will: the note is again what it was before. */
 export const NEVER_LEFT_MS = 30_000;
 
 /** localStorage: `{ at, why, build }` once the check failed on `build`. It holds while a page runs that build. */
 export const SELF_MOVE_OFF_KEY = 'walnut.selfMove.off';
-/** sessionStorage: when this tab moved last. */
+/** sessionStorage: `{ from, to }`, the builds of this tab's last move, until a page of it runs another than `from`. */
 export const SELF_MOVE_LAST_KEY = 'walnut.selfMove.last';
-/** sessionStorage: what was on screen as this tab moved, until it is checked. */
+/**
+ * sessionStorage: `{ at, from, to, look }`, what was on screen as this tab moved, until it is checked.
+ * Over several moves nobody looked between, `at`, `from` and `look` are the first one's and `to` the last one's.
+ */
 export const SELF_MOVE_NOTE_KEY = 'walnut.selfMove.note';
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -104,6 +110,15 @@ function keep(store: () => Store, key: string, value: string): boolean {
 function drop(store: () => Store, key: string): void {
   try { store().removeItem(key); } catch { /* storage off: nothing is kept there */ }
 }
+/** Undoes `wrote`, unless the key holds something else by now: a note checked meanwhile stays gone. */
+function putBack(store: () => Store, key: string, wrote: string, before: string | null): void {
+  try { if (store().getItem(key) !== wrote) return; } catch { return; }
+  if (before === null || !keep(store, key, before)) drop(store, key);
+}
+/** The fields of a kept value; none of what is no JSON. */
+function parsed(raw: string | null): Record<string, unknown> {
+  try { return (JSON.parse(raw ?? 'null') as Record<string, unknown> | null) ?? {}; } catch { return {}; }
+}
 
 export interface SelfMove {
   /** The server serves another build than `running`. */
@@ -118,6 +133,8 @@ export function createSelfMove(d: SelfMoveDeps): SelfMove {
   let hiddenSince: number | null = d.hidden() ? d.now() : null;
   let timer: unknown = null;
   let trying = false;
+  /** The wait for a reload under way: no other is begun beside it. */
+  let leaving: unknown = null;
   let stopped = false;
   /** The reason said last: a page held for hours by one draft says so once. */
   let said: string | null = null;
@@ -132,23 +149,22 @@ export function createSelfMove(d: SelfMoveDeps): SelfMove {
       void attempt();
     }, ms);
   };
-  /** The wait still to go, from how long it has been hidden. */
-  const plan = () => {
-    if (stopped || running === null || hiddenSince === null || trying) return;
-    arm(Math.max(0, AWAY_MS - (d.now() - hiddenSince)));
+  /** The wait still to go, from how long it has been hidden, and `atLeast` this long. */
+  const plan = (atLeast = 0) => {
+    if (stopped || running === null || hiddenSince === null || trying || leaving !== null) return;
+    arm(Math.max(atLeast, AWAY_MS - (d.now() - hiddenSince)));
   };
 
-  /** Everything but the server's word. */
-  const whyNot = (): string | null => {
+  /** Everything but the server's word; with it (`to`, the build it serves), whether that one was tried. */
+  const whyNot = (to?: string): string | null => {
     if (stopped || running === null) return 'no newer build';
     if (!d.hidden() || hiddenSince === null) return 'in view';
     if (d.now() - hiddenSince < AWAY_MS) return 'hidden too short';
     if (selfMoveOff(d.local, running) !== null) return 'turned off';
     let last: string | null;
     try { last = d.session().getItem(SELF_MOVE_LAST_KEY); } catch { return 'storage'; }
-    // A time ahead of the clock (it was set back) is no time to wait for.
-    const since = last === null ? null : d.now() - Number(last);
-    if (since !== null && since >= 0 && since < GAP_MS) return 'moved lately';
+    const { from, to: tried } = parsed(last);
+    if (to !== undefined && from === running && tried === to) return 'the last move to it changed nothing';
     return d.page.holds();
   };
   const heldBy = (why: string) => {
@@ -161,6 +177,7 @@ export function createSelfMove(d: SelfMoveDeps): SelfMove {
     if (trying) return;
     trying = true;
     let why: string | null = null;
+    let undo = () => {};
     try {
       why = whyNot();
       if (why) return;
@@ -169,16 +186,21 @@ export function createSelfMove(d: SelfMoveDeps): SelfMove {
       if (!served) { why = 'the server does not answer'; return; }
       if (served === from) { why = 'no newer build'; return; }
       // The reader may have come back, or a dictation begun, while the server answered.
-      why = whyNot();
+      why = whyNot(served);
       if (why) return;
-      if (!keep(d.session, SELF_MOVE_NOTE_KEY, JSON.stringify({ at: d.now(), from, to: served, look: d.page.look() }))) { why = 'storage'; return; }
-      if (!keep(d.session, SELF_MOVE_LAST_KEY, String(d.now())) || d.count() !== 'reload') { drop(d.session, SELF_MOVE_NOTE_KEY); why = 'storage'; return; }
+      const before = d.session().getItem(SELF_MOVE_NOTE_KEY);
+      const unchecked = parsed(before);
+      const note = JSON.stringify(unchecked.look !== undefined ? { ...unchecked, to: served } : { at: d.now(), from, to: served, look: d.page.look() });
+      if (!keep(d.session, SELF_MOVE_NOTE_KEY, note)) { why = 'storage'; return; }
+      undo = () => putBack(d.session, SELF_MOVE_NOTE_KEY, note, before);
+      if (d.count() !== 'reload' || !keep(d.session, SELF_MOVE_LAST_KEY, JSON.stringify({ from, to: served }))) { undo(); why = 'storage'; return; }
       d.say('warn', 'this hidden page moves itself to the build served', { from, to: served, hiddenMs: d.now() - hiddenSince! });
       d.reload();
-      timer = d.setTimeout(() => { timer = null; drop(d.session, SELF_MOVE_NOTE_KEY); }, NEVER_LEFT_MS);
+      // Another build may have been served meanwhile. Not at once: this timer too may have slept with the machine.
+      leaving = d.setTimeout(() => { leaving = null; undo(); plan(RETRY_MS); }, NEVER_LEFT_MS);
     } catch (err) {
       // A look that failed: it stays as it is.
-      drop(d.session, SELF_MOVE_NOTE_KEY);
+      undo();
       why = `failed: ${String((err as Error)?.message ?? err)}`;
     } finally {
       trying = false;
@@ -199,7 +221,7 @@ export function createSelfMove(d: SelfMoveDeps): SelfMove {
       if (first || timer === null) plan();
     },
     current: () => { running = null; said = null; disarm(); },
-    stop: () => { stopped = true; disarm(); offVisibility(); },
+    stop: () => { stopped = true; disarm(); if (leaving !== null) d.clearTimeout(leaving); offVisibility(); },
   };
 }
 
@@ -212,6 +234,11 @@ export interface CheckDeps extends Pick<SelfMoveDeps, 'hidden' | 'onVisibility' 
 
 /** On the page a self-move loaded: once it is in view, whether it stands as the page before did. Returns the stop. */
 export function checkSelfMove(d: CheckDeps): () => void {
+  // The last move brought another build: it is no reason against one, if the tab ever runs the old one again.
+  try {
+    const last = d.session().getItem(SELF_MOVE_LAST_KEY), running = d.running();
+    if (last !== null && running !== null && parsed(last).from !== running) drop(d.session, SELF_MOVE_LAST_KEY);
+  } catch { /* storage off: the move reads it too, and does not move */ }
   let note: { from: string; to: string; look: unknown };
   try {
     const raw = d.session().getItem(SELF_MOVE_NOTE_KEY);

@@ -7,8 +7,8 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
-  AWAY_MS, CHECK_MS, GAP_MS, NEVER_LEFT_MS, RETRY_MS, SELF_MOVE_LAST_KEY, SELF_MOVE_NOTE_KEY, SELF_MOVE_OFF_KEY, SETTLE_MS, WOKE_MS,
-  checkSelfMove, createSelfMove, selfMoveOff,
+  AWAY_MS, CHECK_MS, NEVER_LEFT_MS, RETRY_MS, SELF_MOVE_LAST_KEY, SELF_MOVE_NOTE_KEY, SELF_MOVE_OFF_KEY, SETTLE_MS, WOKE_MS,
+  checkSelfMove, createSelfMove, selfMoveOff, type CheckDeps, type SelfMove, type SelfMoveDeps,
 } from '../../web/src/utils/self-move'
 
 function storage(refuses = false) {
@@ -21,14 +21,14 @@ function storage(refuses = false) {
   }
 }
 
-/** A page over a clock: `pass` runs each timer at its time, letting what it starts settle. */
-function page() {
+/** A page over a clock: `pass` runs each timer at its time, letting what it starts settle. `before`: the page its tab showed until now, whose clock and storage it goes on with. */
+function page(before?: Page): Page {
   const at = {
-    t: 1_700_000_000_000, hidden: false, served: 'NEW' as string | null | Error, holds: null as string | null,
+    t: before?.at.t ?? 1_700_000_000_000, hidden: before?.at.hidden ?? false, served: 'NEW' as string | null | Error, holds: null as string | null,
     look: 'card 7' as string, budget: 'reload' as 'reload' | 'give-up' | 'uncounted', reloads: 0,
     asked: 0, whileAsked: () => {}, running: 'NEW', gone: false,
   }
-  const session = storage(), local = storage()
+  const session = before?.session ?? storage(), local = before?.local ?? storage()
   const lines: Array<{ level: string; line: string; data?: Record<string, unknown> }> = []
   const timers = new Map<number, { fn: () => void; due: number }>()
   const visibility = new Set<() => void>(), inputs = new Set<() => void>()
@@ -68,7 +68,18 @@ function page() {
     input: () => { for (const cb of [...inputs]) cb() },
   }
 }
-type Page = ReturnType<typeof page>
+interface Page {
+  at: {
+    t: number; hidden: boolean; served: string | null | Error; holds: string | null; look: string
+    budget: 'reload' | 'give-up' | 'uncounted'; reloads: number; asked: number; whileAsked: () => void; running: string; gone: boolean
+  }
+  session: ReturnType<typeof storage>; local: ReturnType<typeof storage>
+  lines: Array<{ level: string; line: string; data?: Record<string, unknown> }>
+  timers: Map<number, { fn: () => void; due: number }>
+  visibility: Set<() => void>; inputs: Set<() => void>
+  deps: SelfMoveDeps & CheckDeps
+  settle: () => Promise<void>; pass: (ms: number) => Promise<void>; show: (hidden: boolean) => void; input: () => void
+}
 /** Behind, then hidden: nothing but time is missing. */
 function leaving(change: (p: Page) => void = () => {}): Page {
   const p = page()
@@ -77,6 +88,36 @@ function leaving(change: (p: Page) => void = () => {}): Page {
   p.show(true)
   return p
 }
+/** A page as the app starts it, running `runs`: it checks the move that loaded it and may make the next. `before`: the page that was in its tab. */
+function load(runs: string, before?: Page): Page & { move: SelfMove } {
+  const p = page(before)
+  p.at.running = runs
+  const move = createSelfMove(p.deps)
+  checkSelfMove(p.deps)
+  return Object.assign(p, { move })
+}
+/** The server serves `build`, and the page hears of it. */
+function deploy(p: Page & { move: SelfMove }, build: string): void {
+  p.at.served = build
+  p.move.behind(p.at.running)
+}
+/** A page on OLD, hidden until it moved itself to NEW with `look` on its screen: the page that reload brought, running `runs`. */
+async function moved(runs: string, look = 'card 7'): Promise<Page & { move: SelfMove }> {
+  const first = load('OLD')
+  first.at.look = look
+  deploy(first, 'NEW')
+  first.show(true)
+  await first.pass(AWAY_MS)
+  expect(first.at.reloads).toBe(1)
+  return load(runs, first)
+}
+/** Minute by minute until it moves itself: a page that did not leave gives its reload up soon after. */
+async function untilItMoves(p: Page): Promise<void> {
+  for (let i = 0; i < 24 * 60 && p.at.reloads === 0; i++) await p.pass(60_000)
+  expect(p.at.reloads).toBe(1)
+}
+const noteOf = (p: Page): unknown => JSON.parse(p.session.held.get(SELF_MOVE_NOTE_KEY) ?? 'null')
+const DAY = 24 * 60 * 60_000
 
 describe('a hidden page moves itself to the build served', () => {
   it('ten minutes hidden, with nothing in the way: once, and what was on screen is written down first', async () => {
@@ -87,7 +128,7 @@ describe('a hidden page moves itself to the build served', () => {
     expect(p.at.reloads).toBe(1)
     expect(p.at.asked, 'the server is asked right then').toBe(1)
     expect(JSON.parse(p.session.held.get(SELF_MOVE_NOTE_KEY)!)).toEqual({ at: p.at.t, from: 'OLD', to: 'NEW', look: 'card 7' })
-    expect(p.session.held.get(SELF_MOVE_LAST_KEY)).toBe(String(p.at.t))
+    expect(p.session.held.get(SELF_MOVE_LAST_KEY)).toBe(JSON.stringify({ from: 'OLD', to: 'NEW' }))
   })
 
   it('in view it never does: not after a day without an input, whatever was deployed', async () => {
@@ -160,11 +201,54 @@ describe('a hidden page moves itself to the build served', () => {
     expect(p.at.asked).toBe(0)
   })
 
-  it('at most once in two hours', async () => {
+  it('hidden all along, it moves to each of three builds served half an hour apart', async () => {
+    let tab = load('BUILD0')
+    tab.show(true)
+    for (const build of ['BUILD1', 'BUILD2', 'BUILD3']) {
+      await tab.pass(30 * 60_000)
+      deploy(tab, build)
+      await tab.pass(RETRY_MS)
+      expect(tab.at.reloads, build).toBe(1)
+      tab = load(build, tab)
+    }
+  })
+
+  it('the page a move loaded waits its own ten minutes before the next', async () => {
+    const second = await moved('NEW')
+    deploy(second, 'NEWER')
+    await second.pass(AWAY_MS - 1)
+    expect(second.at.reloads).toBe(0)
+    await second.pass(1)
+    expect(second.at.reloads).toBe(1)
+  })
+
+  it('a reload that brought the same old build is not made again for the build it was for, only for another', async () => {
+    const second = await moved('OLD')
+    deploy(second, 'NEW')
+    await second.pass(DAY)
+    expect(second.at.reloads, 'no loop').toBe(0)
+    expect(second.lines.map((l) => l.data?.why), 'said once').toEqual(['the last move to it changed nothing'])
+    deploy(second, 'NEWER')
+    await second.pass(RETRY_MS)
+    expect(second.at.reloads).toBe(1)
+    const third = load('OLD', second)
+    deploy(third, 'NEWER')
+    await third.pass(DAY)
+    expect(third.at.reloads, 'nor for that one').toBe(0)
+  })
+
+  it('a move that brought its build is no reason later: taken back to the old one, the tab moves to it again', async () => {
+    const second = await moved('NEW')
+    // The build is taken back, the reader reloads onto the old one, and then it is served again.
+    const third = load('OLD', second)
+    deploy(third, 'NEW')
+    await third.pass(AWAY_MS)
+    expect(third.at.reloads).toBe(1)
+  })
+
+  it('what an older build kept as its last move, a time, stops nothing', async () => {
     const p = leaving((x) => { x.session.held.set(SELF_MOVE_LAST_KEY, String(x.at.t)) })
-    await p.pass(GAP_MS - 1)
-    expect(p.at.reloads).toBe(0)
-    await p.pass(RETRY_MS)
+    await p.pass(AWAY_MS)
     expect(p.at.reloads).toBe(1)
   })
 
@@ -226,6 +310,24 @@ describe('a hidden page moves itself to the build served', () => {
     await p.pass(AWAY_MS)
     await p.pass(NEVER_LEFT_MS)
     expect(p.session.held.has(SELF_MOVE_NOTE_KEY)).toBe(false)
+    // Nor when he came back before it was given up: what he scrolls from then on is his.
+    const back = leaving()
+    await back.pass(AWAY_MS)
+    back.show(false)
+    await back.pass(NEVER_LEFT_MS)
+    expect(back.session.held.has(SELF_MOVE_NOTE_KEY)).toBe(false)
+  })
+
+  it('a build served while a reload is still under way is moved to once that one is given up', async () => {
+    const p = load('OLD')
+    deploy(p, 'NEW')
+    p.show(true)
+    await p.pass(AWAY_MS)
+    deploy(p, 'NEWER')
+    await p.pass(NEVER_LEFT_MS)
+    expect(p.at.reloads, 'one reload at a time').toBe(1)
+    await p.pass(RETRY_MS)
+    expect(p.at.reloads).toBe(2)
   })
 
   it('stopped, it holds no timer and hears nothing', () => {
@@ -288,7 +390,7 @@ describe('once it is looked at again, it checks that everything stands where it 
     createSelfMove(p.deps).behind('NEW')
     p.show(true)
     p.at.served = 'NEWER'
-    await p.pass(GAP_MS + AWAY_MS)
+    await p.pass(DAY)
     expect(p.at.reloads).toBe(0)
   })
 
@@ -301,7 +403,7 @@ describe('once it is looked at again, it checks that everything stands where it 
     p.at.served = 'NEWEST'
     createSelfMove(p.deps).behind('NEWER')
     p.show(true)
-    await p.pass(GAP_MS + AWAY_MS)
+    await p.pass(AWAY_MS)
     expect(p.at.reloads).toBe(1)
   })
 
@@ -340,5 +442,82 @@ describe('once it is looked at again, it checks that everything stands where it 
     await p.pass(CHECK_MS)
     expect(p.lines).toEqual([])
     expect(p.timers.size + p.visibility.size + p.inputs.size).toBe(0)
+  })
+})
+
+// Never looked at in between, the page a move loaded is drawn only in part: what is on it is no place of the reader's.
+describe('moved again before anyone looked, it is judged by what the reader saw last', () => {
+  /** OLD moved to NEW with 'card 7' on screen, and NEW to NEWER while its page stood at the top: the page of NEWER. */
+  async function twice(look: string): Promise<Page> {
+    const second = await moved('NEW')
+    second.at.look = 'the top of the list'
+    deploy(second, 'NEWER')
+    await untilItMoves(second)
+    const third = load('NEWER', second)
+    third.at.look = look
+    return third
+  }
+
+  it('the note keeps the first place and the build it was seen on, and names the build moved to last', async () => {
+    const third = await twice('card 7')
+    expect(noteOf(third)).toEqual({ at: page().at.t + AWAY_MS, from: 'OLD', to: 'NEWER', look: 'card 7' })
+  })
+
+  it('at the first place: everything stands, and the move stays on', async () => {
+    const third = await twice('card 7')
+    third.show(false)
+    await third.pass(CHECK_MS)
+    expect(third.lines).toHaveLength(1)
+    expect(third.lines[0]).toMatchObject({ level: 'info', data: { from: 'OLD', to: 'NEWER' } })
+    expect(third.lines[0]!.line).toContain('everything stands where it stood')
+    expect(selfMoveOff(third.deps.local, 'NEWER')).toBeNull()
+  })
+
+  it('where the page in between stood: lost, and turned off for the build it runs', async () => {
+    const third = await twice('the top of the list')
+    third.show(false)
+    await third.pass(CHECK_MS)
+    expect(third.lines.map((l) => [l.level, l.data?.moved])).toEqual([['error', 'thread card']])
+    expect(selfMoveOff(third.deps.local, 'NEWER')).toBe('thread card')
+  })
+
+  it('once it was checked, the next move writes down what is on screen then', async () => {
+    const second = await moved('NEW')
+    second.show(false)
+    await second.pass(CHECK_MS)
+    second.at.look = 'card 9'
+    deploy(second, 'NEWER')
+    second.show(true)
+    await untilItMoves(second)
+    expect(noteOf(second)).toEqual({ at: second.at.t, from: 'NEW', to: 'NEWER', look: 'card 9' })
+  })
+
+  it('a second move that does not happen leaves the first one to be checked', async () => {
+    const first = { at: expect.any(Number), from: 'OLD', to: 'NEW', look: 'card 7' }
+    const spent = await moved('NEW')
+    spent.at.look = 'the top of the list'
+    spent.at.budget = 'give-up'
+    deploy(spent, 'NEWER')
+    await spent.pass(DAY)
+    expect(spent.at.reloads).toBe(0)
+    expect(noteOf(spent), 'no reload left').toEqual(first)
+
+    const stuck = await moved('NEW')
+    stuck.at.look = 'the top of the list'
+    deploy(stuck, 'NEWER')
+    await untilItMoves(stuck)
+    await stuck.pass(NEVER_LEFT_MS)
+    expect(noteOf(stuck), 'the page never left').toEqual(first)
+  })
+
+  it('the first one checked while the second reload is under way: given up, it leaves nothing to check', async () => {
+    const second = await moved('NEW')
+    deploy(second, 'NEWER')
+    await untilItMoves(second)
+    second.show(false)
+    await second.pass(SETTLE_MS)
+    expect(second.lines.at(-1)!.line).toContain('everything stands where it stood')
+    await second.pass(NEVER_LEFT_MS)
+    expect(noteOf(second)).toBeNull()
   })
 })

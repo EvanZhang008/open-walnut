@@ -35,16 +35,18 @@ export async function hidesOnDemand(page: Page): Promise<void> {
   })
 }
 
-/** The server names another build than the page runs. After preparePage: of two routes for the config the later one answers, so this one carries the page's flags too. */
-export async function serveAnotherBuild(page: Page, flags: Record<string, boolean>): Promise<void> {
+/** The server names another build than the page runs, and the one the returned function is given from then on. After preparePage: of two routes for the config the later one answers, so this one carries the page's flags too. */
+export async function serveAnotherBuild(page: Page, flags: Record<string, boolean>): Promise<(bundle: string) => void> {
+  let bundle = 'another-build'
   await page.route('**/api/config', async (route) => {
     if (route.request().method() !== 'GET') return route.continue()
     try {
       const response = await route.fetch()
       const body = await response.json() as { config?: { experimental?: Record<string, boolean> } }
-      await route.fulfill({ response, json: { ...body, config: { ...body.config, experimental: { ...body.config?.experimental, ...flags } }, webAssets: { bundle: 'another-build' } } })
+      await route.fulfill({ response, json: { ...body, config: { ...body.config, experimental: { ...body.config?.experimental, ...flags } }, webAssets: { bundle } } })
     } catch (e) { if (!/closed|disposed/.test(String(e))) throw e }
   })
+  return (next) => { bundle = next }
 }
 
 export const setHidden = (page: Page, hidden: boolean): Promise<void> => page.evaluate((h) => {

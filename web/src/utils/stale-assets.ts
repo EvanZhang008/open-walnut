@@ -42,9 +42,9 @@
  * six deploys earlier all evening and rendered new wire formats wrong.
  *
  * Telling was not enough either: on 2026-12-28 a window ran one build through 46 deploys. A page that
- * has been hidden for ten minutes with nothing going on in it moves itself, at most once in two hours,
- * and checks that it came back where it was: self-move.ts holds that rule, whole; this file only tells
- * it what the server serves. The Mac app's shells load nothing for a newer build
+ * has been hidden for ten minutes with nothing going on in it moves itself, never twice for a build its
+ * reload did not bring, and checks that it came back where it was: self-move.ts holds that rule, whole;
+ * this file only tells it what the server serves. The Mac app's shells load nothing for a newer build
  * (desktop/WebContentPolicy.swift, desktop/electron/src/page-rules.ts). One exception stands: the Mac
  * app on WebKit loads the console again in its open page when a server it owns restarts
  * (desktop/main.swift loadWebUI).

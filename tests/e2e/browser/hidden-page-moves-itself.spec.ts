@@ -34,12 +34,12 @@ test.beforeAll(async ({ request }) => { test.setTimeout(10 * MIN); s = await see
 test.afterAll(async ({ request }) => { await cleanPlaces(request, s) })
 
 /** Home with the task's chat and its Threads pane, the long chat beside it, both read away from their ends. */
-async function reading(page: Page): Promise<{ list: Scope; before: Awaited<ReturnType<typeof read>>; chat: ChatPlace }> {
+async function reading(page: Page): Promise<{ list: Scope; before: Awaited<ReturnType<typeof read>>; chat: ChatPlace; deploy: (bundle: string) => void }> {
   lines = []
   page.on('console', (m) => { lines.push(m.text()) })
   await hidesOnDemand(page)
   await preparePage(page, WIDE, ALL_FLAGS)
-  await serveAnotherBuild(page, Object.fromEntries(ALL_FLAGS.map((f) => [f, true])))
+  const deploy = await serveAnotherBuild(page, Object.fromEntries(ALL_FLAGS.map((f) => [f, true])))
   await seedColumnsOnce(page, [s!.pane.sid, PLACE_SESSION])
   await loadHome(page)
   // The chat first: opened, the Threads pane takes the full screen and lies over it.
@@ -55,7 +55,7 @@ async function reading(page: Page): Promise<{ list: Scope; before: Awaited<Retur
   const chat = await chatPlace(page)
   expect(chat.fromEnd, 'the chat is read away from its end').toBeGreaterThan(200)
   await markFirstPage(page)
-  return { list, before, chat }
+  return { list, before, chat, deploy }
 }
 
 interface ChatPlace { id: string; top: number; fromEnd: number }
@@ -85,11 +85,38 @@ test('hidden ten minutes it moves itself, and the Threads list, its card and the
   await expect.poll(() => lines.filter((l) => l.includes('moved to a newer build by itself')).join('\n'), { timeout: 20_000, message: 'the page checked that itself' }).toContain('everything stands where it stood')
   expect(await page.evaluate((k) => localStorage.getItem(k), OFF_KEY)).toBeNull()
 
-  // Two hours are not over: hidden again, still behind (the build served is not the one it can load here), it stays.
+  // Hidden again, still behind (its reload cannot bring the build named here), it stays: that build was tried.
   await markFirstPage(page)
   await setHidden(page, true)
   for (let i = 0; i < 6; i++) await page.clock.fastForward(10 * MIN)
-  expect(await isFirstPage(page), 'once in two hours').toBe(true)
+  expect(await isFirstPage(page), 'not twice for a build its reload did not bring').toBe(true)
+})
+
+test('two builds served while nobody looks: it moves to each, and all stands where he left it before the first', async ({ page }) => {
+  const { list, before, chat, deploy } = await reading(page)
+  await findsTheBuild(page, lines)
+  await movesItself(page)
+  await expect(page.locator(list.root)).toBeVisible({ timeout: 60_000 })
+  const note = () => page.evaluate((k) => JSON.parse(sessionStorage.getItem(k) ?? 'null') as { at: number; from: string; to: string; look: unknown } | null, NOTE_KEY)
+  const first = await note()
+  expect(first?.to).toBe('another-build')
+
+  // Never shown, the page the first move loaded has drawn no frame.
+  await markFirstPage(page)
+  deploy('third-build')
+  await movesItself(page)
+  await expect(page.locator(list.root)).toBeVisible({ timeout: 60_000 })
+  expect(await note(), 'what he saw last is still what will be judged').toEqual({ ...first, to: 'third-build' })
+  expect(lines.filter((l) => l.includes('this hidden page moves itself')), 'once for each build').toHaveLength(2)
+  expect(lines.filter((l) => l.includes('moved to a newer build by itself')), 'hidden, it judges nothing').toEqual([])
+  await setHidden(page, false)
+
+  const { now, diff } = await back(page, list, 'list', before)
+  expect(now.id).toBe(before.id)
+  expect(diff).toBeLessThanOrEqual(1)
+  await expect.poll(async () => { const at = await chatPlace(page); return at.id === chat.id && Math.abs(at.top - chat.top) <= 4 }, { timeout: 15_000, message: 'the chat is at the row he read' }).toBe(true)
+  await expect.poll(() => lines.filter((l) => l.includes('moved to a newer build by itself')).join('\n'), { timeout: 20_000, message: 'the page checked that itself' }).toContain('everything stands where it stood')
+  expect(await page.evaluate((k) => localStorage.getItem(k), OFF_KEY)).toBeNull()
 })
 
 test('words in a composer keep it, and are still there', async ({ page }) => {

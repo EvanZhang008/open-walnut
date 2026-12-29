@@ -7,8 +7,10 @@
  * its reader keeps open on one old build all day, through 46 deploys, with none of the day's fixes. So
  * the web page alone may now move itself, while hidden, on the conditions of web/src/utils/self-move.ts:
  * ten minutes hidden without a break, nothing on it a reload would end, the server answering with
- * another build right then, at most once in two hours; and it checks that it came back where it was,
- * turning itself off in that browser for that build when it did not. Those last two are what the old reload lacked.
+ * another build right then, never a second time for a build whose reload brought the old one again; and it
+ * checks that it came back where the reader last saw it, turning itself off in that browser for that build
+ * when it did not. No time between two moves is asked for beyond those ten minutes, which each page counts
+ * anew: a window whose reader is away through several deploys has the newest build when he is back.
  * This holds that there is one such place, that each condition is in it, and that none has an opt-out;
  * what each condition does is held in tests/web/self-move.test.ts.
  *
@@ -58,16 +60,22 @@ describe('a newer build never loads a page again under its reader', () => {
     const rule = code('web/src/utils/self-move.ts')
     expect(count(rule, /\breload\(\)/g), 'one reload, after every condition').toBe(1)
     expect(rule).toMatch(/AWAY_MS = 10 \* 60_000/)
-    expect(rule).toMatch(/GAP_MS = 2 \* 60 \* 60_000/)
     const whyNot = rule.slice(rule.indexOf('const whyNot'), rule.indexOf('const heldBy'))
     // In view comes first, before anything a later rule may add.
     expect(whyNot.indexOf("'in view'")).toBeGreaterThan(0)
-    for (const later of ["'hidden too short'", "'turned off'", "'moved lately'", 'd.page.holds()']) expect(whyNot.indexOf(later), later).toBeGreaterThan(whyNot.indexOf("'in view'"))
-    // Asked again after the server answered, and the note of what was on screen is kept before the page goes.
+    for (const later of ["'hidden too short'", "'turned off'", "'the last move to it changed nothing'", 'd.page.holds()']) expect(whyNot.indexOf(later), later).toBeGreaterThan(whyNot.indexOf("'in view'"))
+    // What stops a loop is the pair of builds, not a time: what the last move was from and to, against what runs and what is served.
+    expect(whyNot).toMatch(/from === running && tried === to\)/)
+    expect(whyNot.match(/d\.now\(\)/g), 'the one time asked about is how long it has been hidden').toHaveLength(1)
+    // Asked again after the server answered, with its answer, and the note of what was on screen and what the
+    // move is are kept before the page goes.
     const attempt = rule.slice(rule.indexOf('const attempt'), rule.indexOf('const offVisibility'))
-    expect(count(attempt, /whyNot\(\)/g)).toBe(2)
-    expect(attempt.indexOf('d.served()')).toBeLessThan(attempt.lastIndexOf('whyNot()'))
-    expect(attempt.indexOf('SELF_MOVE_NOTE_KEY')).toBeLessThan(attempt.indexOf('d.reload()'))
+    expect(count(attempt, /whyNot\(/g)).toBe(2)
+    expect(attempt.indexOf('d.served()')).toBeLessThan(attempt.indexOf('whyNot(served)'))
+    for (const kept of ['keep(d.session, SELF_MOVE_NOTE_KEY', 'keep(d.session, SELF_MOVE_LAST_KEY']) {
+      expect(attempt.indexOf(kept), kept).toBeGreaterThan(attempt.indexOf('whyNot(served)'))
+      expect(attempt.indexOf(kept), kept).toBeLessThan(attempt.indexOf('d.reload()'))
+    }
     // Nothing of it is a file asked for at the move: beside a restart that fetch fails, and the recovery takes over.
     for (const f of ['stale-assets', 'self-move', 'self-move-page']) expect(code(`web/src/utils/${f}.ts`), f).not.toMatch(/import\(\s*['"][^'"]*self-move/)
     expect(stale).toMatch(/import \{ selfMovePage \} from '\.\/self-move-page'/)
