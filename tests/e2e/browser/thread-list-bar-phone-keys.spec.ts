@@ -57,7 +57,7 @@ const keysOf = (page: Page) => page.evaluate((rail) => {
   const probe = (el: Element) => {
     const r = el.getBoundingClientRect()
     const x = r.left + r.width / 2, y = r.top + r.height / 2
-    const hit = (dy: number) => { const at = document.elementFromPoint(x, y + dy); return !!at && (at === el || el.contains(at)) }
+    const hit = (dy: number) => { const at = document.elementFromPoint(x, y + dy); return !!at && (at === el || el.contains(at)) || `${at?.tagName}.${at?.getAttribute('class')}` }
     return { above: hit(-21), middle: hit(0), below: hit(21) }
   }
   // What a key draws: its box, less the padding its ground does not paint (a ground clipped to the

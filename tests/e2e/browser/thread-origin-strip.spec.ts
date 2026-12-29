@@ -109,7 +109,7 @@ const fingers = (page: Page) => page.evaluate((chips) => {
     strip.scrollLeft = Math.max(0, c.offsetLeft - (strip.clientWidth - c.offsetWidth) / 2)
     const r = c.getBoundingClientRect()
     const x = r.left + r.width / 2, y = r.top + r.height / 2
-    const hit = (dy: number) => { const at = document.elementFromPoint(x, y + dy); return !!at && (at === c || c.contains(at)) }
+    const hit = (dy: number) => { const at = document.elementFromPoint(x, y + dy); return !!at && (at === c || c.contains(at)) || `${at?.tagName}.${at?.getAttribute('class')}` }
     return { chip: (c.textContent ?? '').trim(), width: Math.round(r.width), above: hit(-21), middle: hit(0), below: hit(21) }
   })
   strip.scrollLeft = was

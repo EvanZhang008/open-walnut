@@ -92,7 +92,7 @@ async function holdWrites(page: Page): Promise<Writes> {
     const method = route.request().method()
     if (method === 'GET') return route.continue()
     await new Promise((r) => setTimeout(r, w.delay))
-    if (w.failPatch) return route.fulfill({ status: 500, json: { error: { code: 'test', message: 'refused by the test' } } })
+    if (w.failPatch) return route.fulfill({ status: 400, json: { error: { code: 'test', message: 'refused by the test' } } })
     return route.continue()
   })
   await page.routeWebSocket(/\/ws(\?.*)?$/, (ws) => {

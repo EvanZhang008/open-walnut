@@ -178,10 +178,10 @@ test('every kind draws the one card look: one blue key at most, keys and box 34 
 
 test('a reply that fails keeps its words in the box, and the box is its own', async ({ page }) => {
   await openNeeds(page)
-  // The server refuses the letter's reply once: the row comes back with the reason and the words.
+  // The server refuses the letter's reply once (a server that fails is asked again by itself, kept-writes.ts): the row comes back with the reason and the words.
   let refused = 0
   await page.route('**/api/v1/human-inbox/*/human-reply', async (route) => {
-    if (refused++ === 0) await route.fulfill({ status: 500, body: '{"error":"down"}', contentType: 'application/json' })
+    if (refused++ === 0) await route.fulfill({ status: 400, body: '{"error":"refused"}', contentType: 'application/json' })
     else await route.continue()
   })
   const letter = () => page.locator('[data-testid="action-item"][data-kind="letter"]').first()

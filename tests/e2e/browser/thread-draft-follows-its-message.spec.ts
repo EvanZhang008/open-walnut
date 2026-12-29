@@ -279,8 +279,8 @@ test('8. words at a card\'s end stand on the white of its own field, and stay in
   await expect(left).toHaveValue('Plant one more', { timeout: 30_000 })
   const fill = (el: Element) => getComputedStyle(el.closest('.wn-input')!).backgroundColor
   expect(await left.evaluate(fill)).toBe(await kept.locator('.is-card-field textarea').evaluate(fill))
-  // Its messages have no title, so the card's key counts none of them (f8c8100048, 2026-12-26).
-  await kept.getByRole('button', { name: 'Acknowledge all', exact: true }).click()
+  // The first post is a Request of its own (e6cb507dd2, 2026-12-29), so the key that reads them all is its key.
+  await kept.getByRole('button', { name: /^Acknowledge all/ }).first().click()
   await expect(kept).toHaveAttribute('data-ack-stay', '')
   await expect(left).toBeVisible()
   await expect(left).toHaveValue('Plant one more')

@@ -385,10 +385,11 @@ for (const w of WIDTHS) {
     await expect(cardN(card, 4)).not.toHaveAttribute('data-folded', '')
     await expect(cardN(card, 4)).toContainText('No reply yet')
     await expect(first.getByTestId('org-request-asks')).toHaveText('Why does the heater stop at night?')
-    // His words both times; the answer he read is one line in its place, the one he has not stands whole.
-    await expect(first.getByTestId('org-request-asked')).toHaveCount(2)
+    // The first time he asked and the answer he read are one line, which he opens; the second and the one he has not read stand whole.
+    await expect(first.getByTestId('org-request-asked')).toHaveCount(1)
     await expect(first).not.toContainText('At 2 AM the pump')
     await first.getByTestId('org-request-read').click()
+    await expect(first.getByTestId('org-request-asked')).toHaveCount(2)
     await expect(first.getByTestId('org-request-asked').nth(0)).toContainText('At 2 AM the pump')
     await expect(first.getByTestId('org-request-asked').nth(1)).toContainText('One switch carries 3000 watts')
     await expect(first.getByTestId('org-thread-entry-ack')).toHaveCount(1)

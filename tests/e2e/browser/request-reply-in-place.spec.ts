@@ -314,10 +314,7 @@ for (const s of FOOTED) {
     expect(end.end < 1 || Math.abs(end.top) <= 1, `the card's end moved ${end.end} px with ${end.top} px of room`).toBe(true)
     const both = [`Mind the ladder ${s.w}`, `Then the rope ${s.w}`]
     card = await openCard(page, s)
-    // Nobody answered yet: the last he said stands in sight, what came before it is one line, which he opens.
-    await expect(card.getByText(both[1]!)).toHaveCount(1)
-    await expect(card.getByText(both[0]!)).toHaveCount(0)
-    await cardN(card, 7).getByTestId('org-request-read').click()
+    // Nobody answered either yet, so both stand in sight.
     for (const words of both) { await expect(cardN(card, 7).locator('.org-request-said').filter({ hasText: words })).toHaveCount(1); await expect(card.getByText(words)).toHaveCount(1) }
     await expect(card.locator('[data-request]')).toHaveCount(7)
     await still(page, '6-foot-reload', s)

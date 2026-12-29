@@ -187,14 +187,14 @@ test('each page is answered on its own: an answered page stays marked, paging aw
   await expect(at).toHaveText(codeAt!)
   await expect(block).toHaveAttribute('data-pages', '3')
 
-  // The pick of three plans: its first send fails late, while he is on another page. He stays
+  // The pick of three plans: its first send is refused late (a server that fails is asked again by itself, kept-writes.ts), while he is on another page. He stays
   // there, the place says "1 not sent", and the page shows its reason when he goes back.
   const plan = await pageToAsk(block, pageOf(block, PLAN))
   await expect(plan.getByTestId('org-answer-option')).toHaveCount(3)
   const planAt = (await at.textContent())!
   await page.route('**/api/v1/human-inbox/*/answer', async (route) => {
     await new Promise((r) => setTimeout(r, 1500))
-    await route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"down"}' })
+    await route.fulfill({ status: 400, contentType: 'application/json', body: '{"error":"refused"}' })
   })
   await plan.getByRole('button', { name: 'Water at dawn', exact: true }).click()
   await expect(pageOf(block, PLAN).getByTestId('action-answered')).toBeVisible()

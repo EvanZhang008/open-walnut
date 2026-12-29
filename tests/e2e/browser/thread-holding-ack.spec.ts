@@ -325,15 +325,12 @@ test('on: each shape with words in the results group with its Acknowledge, never
   }
 })
 
-/** A card whose words only tell how the work goes (core/org/reply-said.ts): in `group`, his message one folded line (handled), the words behind it, and nothing in the card asks him anything. */
+/** A card whose words only tell how the work goes (core/org/reply-said.ts): in `group`, his message in sight with the words under it (nobody answered it yet), and nothing in the card asks him anything. */
 async function asksNothing(root: Locator, id: string, words: string, group: 'working' | 'waiting', name: string): Promise<void> {
   await openGroup(root, group)
   const c = await whole(cardIn(groupIn(root, group), id))
-  const line = c.getByTestId('org-thread-box-line')
-  await expect(line).toHaveCount(1)
-  await expect(line).toHaveAttribute('aria-expanded', 'false')
-  await line.click()
   await expect(c.getByTestId('org-thread-boxes')).toContainText(words)
+  await expect(c.getByTestId('org-thread-box-line')).toHaveCount(0)
   await expect(c.getByTestId('org-thread-entry-ack')).toHaveCount(0)
   await expect(c.getByTestId('org-thread-state').first()).toHaveText(group === 'working' ? 'WIP' : 'Snoozed')
   await expect(c.getByTestId('org-conversation-status').filter({ hasText: 'Needs you' })).toHaveCount(0)

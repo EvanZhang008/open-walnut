@@ -93,7 +93,7 @@ test('a read with nothing new is answered unchanged; a changed thread comes and 
   // 1. The first read asked for a digest and got the whole list.
   await expect.poll(async () => { await Promise.all(pending); return reads.length }, { timeout: 15_000 }).toBeGreaterThan(0)
   expect(reads[0]).toMatchObject({ known: '', unchanged: false })
-  expect(reads[0].digest).toMatch(/^d\d+\.[0-9A-Za-z_-]+$/)
+  expect(reads[0].digest).toMatch(/^d\d+\.[0-9A-Za-z_-]+~\d+\.[0-9A-Za-z_-]+$/)
   expect(reads[0].titles).toContain(`The apples ${STAMP}`)
   const held = reads[reads.length - 1].digest
 
