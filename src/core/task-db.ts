@@ -161,10 +161,23 @@ export function getDb(): DatabaseType | null {
   }
 }
 
+/**
+ * This process is a server (openOffLoop). A plugin's bundle holds a copy of this module of its own, which nobody
+ * put in server mode: on 2026-12-28 and 12-29 it scanned every task row at its open and read them all on the
+ * server's loop, up to 0.8 s at a time. The mark is the process's, so such a copy starts as the server's own did.
+ */
+const SERVER_PROCESS = Symbol.for('open-walnut.taskStoreServerProcess');
+const markOf = globalThis as { [SERVER_PROCESS]?: true };
+
+/** A server put its task store in server mode in this process, this copy of the module's or another's. */
+export function inServerProcess(): boolean {
+  return markOf[SERVER_PROCESS] === true;
+}
+
 /** A server's start (openOffLoop): its first open leaves the row repairs owed, for repairOwedRows. */
-let openOffLoopOn = false;
+let openOffLoopOn = inServerProcess();
 /** The next open is a server start's first: it defers the repairs. A reopen in a running server repairs in place. */
-let deferNextOpen = false;
+let deferNextOpen = openOffLoopOn;
 let rowRepairsOwed = false;
 /** The rows the deferred repairs still have to rewrite, by repair (null: not scanned yet). */
 let repairsLeft: { timestamps: number | null; tags: number | null } = { timestamps: null, tags: null };
@@ -194,6 +207,7 @@ export const START_WORKER_DEADLINE_MS = 10_000;
  * src/hooks/shared.ts, and repairs nothing).
  */
 export function openOffLoop(): void {
+  markOf[SERVER_PROCESS] = true;
   openOffLoopOn = true;
   if (!db) deferNextOpen = true;
 }
@@ -392,6 +406,7 @@ export function closeDb(): void {
 
 /** Tests: back to repairs at the open, none owed (a server's start set it in an earlier case). */
 export function _resetRowRepairsForTesting(): void {
+  delete markOf[SERVER_PROCESS];
   openOffLoopOn = false;
   deferNextOpen = false;
   rowRepairsOwed = false;

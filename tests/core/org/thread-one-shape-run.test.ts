@@ -267,6 +267,22 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect((await fsp.readdir(copy(''))).filter((x) => x.startsWith('bed-b'))).toEqual(['bed-b.json'])
   })
 
+  it('the copies of runs before are told by their bytes and never parsed: another text stays as it is, the same text is used again', async () => {
+    await lay(made(10))
+    const old = await stored(), text = JSON.stringify(old['bed-b']), dry = await runOneShape({ dryRun: true })
+    // Neither is JSON, so whoever parses one stops the run: one of another length, one as long as this node's own text.
+    const before = { 'bed-b.json': 'not JSON', 'bed-b.2.json': 'x'.repeat(Buffer.byteLength(text)), 'bed-b.3.json': text }
+    await fsp.mkdir(copy(''), { recursive: true })
+    for (const [name, body] of Object.entries(before)) await fsp.writeFile(copy(name), body)
+    const wrote = await runOneShape({ dryRunAt: dry.at })
+    expect(wrote).toMatchObject({ nodes: { written: 4, refused: 0 } })
+    for (const [name, body] of Object.entries(before)) expect(await fsp.readFile(copy(name), 'utf8')).toBe(body)
+    expect((await fsp.readdir(copy(''))).filter((x) => /^bed-b(\.\d+)?\.json$/.test(x)).sort()).toEqual(Object.keys(before).sort())
+    expect(JSON.parse(await fsp.readFile(copy('bed-a.json'), 'utf8'))).toEqual(old['bed-a'])
+    await undo()
+    expect(await stored()).toEqual(old)
+  })
+
   it('a node with one more for him to read after it than before is not written', async () => {
     await lay(made(13))
     const old = await stored(), t = lastWords('bed-c')

@@ -51,7 +51,7 @@ import {
   type TaskQuerySort,
 } from './task-query.js';
 import { registry } from './integration-registry.js';
-import { _resetRowRepairsForTesting, dbGeneration, getDb, CHANGE_LOG_TRIGGERS_SQL, changeLogTriggersOf, taskChangeLogEnabled, inCopyApply, repairOwedRows, rowRepairsLeft, openOffLoop, openOffLoopArmed, truncateWalBeforeOpen, rowToTask, taskToFullRow, taskToRow, TASK_COLUMNS, transaction as dbTransaction, TASK_DB_PATH } from './task-db.js';
+import { _resetRowRepairsForTesting, dbGeneration, getDb, inServerProcess, CHANGE_LOG_TRIGGERS_SQL, changeLogTriggersOf, taskChangeLogEnabled, inCopyApply, repairOwedRows, rowRepairsLeft, openOffLoop, openOffLoopArmed, truncateWalBeforeOpen, rowToTask, taskToFullRow, taskToRow, TASK_COLUMNS, transaction as dbTransaction, TASK_DB_PATH } from './task-db.js';
 import { readOffThread } from '../lib/sqlite-read-worker.js';
 import { rowChanges, setClauseOf } from '../lib/sqlite-row-pad.js';
 import { runMigrationIfNeeded } from './task-db-migration.js';
@@ -1151,6 +1151,8 @@ export function enterTaskStoreServerMode(): void {
   // WALNUT_TASK_CHANGE_LOG=0: a reload reads every row (through the worker), never only the changed ones.
   if (reloadsOffLoop && taskChangeLogEnabled() && !isHostReplica()) changeLogOn = true;
 }
+// A plugin's own copy of this module in a server's process (task-db.ts SERVER_PROCESS): it reads as the server's does.
+if (inServerProcess()) enterTaskStoreServerMode();
 
 /**
  * The store's next full load, whoever asks for it first, reads its rows on a worker thread (the boot

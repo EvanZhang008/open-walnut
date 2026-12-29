@@ -54,6 +54,7 @@
  *   a message no reader takes stays as it is, and is named.
  */
 import crypto from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import path from 'node:path';
 import { WALNUT_HOME } from '../../constants.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
@@ -320,17 +321,33 @@ const stagesOf = (w: Pick<Worked, 'stored' | 'made'>, steps: readonly string[]):
   return steps.map((step) => ({ step, threads: Object.fromEntries(w.made.flatMap(({ is }, i) => is.stages.filter((s) => s.step === step).map(({ made, joined }) => [keys[i]!, { made, joined }]))) }));
 };
 
-/** The node as stored, kept beside the store: the name of the copy, one that was there with the same text or a new one. */
+/** The hash of a copy's bytes, hashOf's of what it holds, for `copied` writes JSON.stringify's own: null at another length, undefined for no such file. Read in pieces, never parsed. */
+async function copyFileHash(file: string, bytes: number): Promise<string | null | undefined> {
+  const is = await fs.stat(file).catch((err: NodeJS.ErrnoException) => { if (err.code === 'ENOENT') return undefined; throw err; });
+  if (!is) return undefined;
+  if (!is.isFile()) throw new Error(`${file} is no file.`);
+  if (is.size !== bytes) return null;
+  const h = crypto.createHash('sha256');
+  for await (const piece of createReadStream(file)) h.update(piece as Buffer);
+  return h.digest('hex');
+}
+
+/**
+ * The node as stored, kept beside the store: the name of the copy, one that was there with the same text or a new one.
+ * Its copies before are told by their length first. 2026-12-29: each was read, parsed and hashed whole on the event loop at
+ * every write, 42 of 5.6 MB for one node, and all of Walnut stood still for half a second at a time.
+ */
 async function copied(node: string, stored: unknown, hash: string): Promise<string> {
+  const text = JSON.stringify(stored), bytes = Buffer.byteLength(text);
   for (let n = 1; ; n++) {
     const name = n === 1 ? `${node}.json` : `${node}.${n}.json`, file = path.join(dir(), name);
     // Any error but "no such file" stops the run: a copy that cannot be read just now is a copy, never written over.
-    const there = await readJsonFile<unknown>(file, undefined, { readErrors: 'throw' });
-    if (there !== undefined && hashOf(there) !== hash) continue;
+    const there = await copyFileHash(file, bytes);
+    if (there !== undefined && there !== hash) continue;
     if (there === undefined) {
       await fs.mkdir(dir(), { recursive: true });
-      await writeTextFile(file, JSON.stringify(stored), { durable: true });
-      if (hashOf(await readJsonFile<unknown>(file, undefined, { readErrors: 'throw' })) !== hash) throw new Error(`The copy of ${node} does not read back as it was.`);
+      await writeTextFile(file, text, { durable: true });
+      if (await copyFileHash(file, bytes) !== hash) throw new Error(`The copy of ${node} does not read back as it was.`);
     }
     return name;
   }
