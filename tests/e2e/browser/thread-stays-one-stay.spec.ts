@@ -23,6 +23,9 @@ const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const OUT = process.env.STAYS_OUT ?? 'test-results/thread-stays'
 const WALKS = (process.env.STAYS_WALKS ?? 'foot,box,unread,clear,part').split(',')
 const WIDTHS = (process.env.STAYS_WIDTHS ?? '1560').split(',').map(Number)
+/** The `part` walk's two unread messages: of another Request, and of the decision's own. */
+const SUN = 'Yes: it gets six hours of sun.', STOCK = 'The shop has both kinds in stock.'
+let unread = { other: '', own: '' }
 const made: string[] = []
 let restore: RestoreServerFlags | null = null
 const walks = new Map<string, { project: string; lead: string; sid: string; pot: string; hose: string }>()
@@ -62,8 +65,18 @@ test.beforeAll(async ({ request }) => {
       decision(hose, 'Garden hose', 'A long hose or two short ones for the beds?', 'One long hose', 'Two short hoses', 20),
       decision(`th-${`0e${i.toString(16)}a3`.padStart(12, '0')}`, 'Seed trays', 'Peat trays or plastic ones for the seedlings?', 'Peat trays', 'Plastic trays', 30),
     ]
-    // The `part` walk: an answer he has not read stands above the decision, a box with its own Acknowledge.
-    if (walk.startsWith('part')) (threads[0] as { messages: unknown[] }).messages = [{ id: `tm-${`0e${i.toString(16)}b1`.padStart(12, '0')}`, at: at(40), text: 'Is the sill sunny enough for basil?', by: 'human', via: 'follow-up', answer: { text: 'Yes: it gets six hours of sun.', at: at(35) } }]
+    // The `part` walk: the decision under an update in its own Request, and an answer in another one, neither read.
+    if (walk.startsWith('part')) {
+      const n = (k: string) => `${`0e${i.toString(16)}${k}`.padStart(12, '0')}`
+      const mine = (id: string, minAgo: number, req: number, text: string, replies: unknown[]) => ({ id: `tm-${id}`, at: at(minAgo), text, by: 'human', via: 'chat', req, round: 'AB'[req - 1], readsNothing: true, asks: text, replies })
+      const said = (id: string, name: string, minAgo: number, kind: string, text: string, more = {}) => ({ name, id: `rp-${id}`, at: at(minAgo), filedAt: at(minAgo), placed: true, kind, from: kind === 'ask' ? 'ask' : 'answer', text, ...more })
+      const { opener: _o, ...t } = threads[0]!, askId = `ask-${n('d1')}`
+      threads[0] = { ...t, createdAt: at(45), askId, messages: [
+        mine(n('b1'), 40, 1, 'Is the sill sunny enough for basil?', [said(n('c1'), 'A1', 35, 'answer', SUN)]),
+        mine(n('b2'), 30, 2, 'Which pots does the shop have?', [said(n('c2'), 'B1', 25, 'update', STOCK), said(n('c3'), 'B2', 10, 'ask', t.ask, { ask: t.ask, askId, options: t.options.map((o) => o.label) })]),
+      ] } as never
+      unread = { other: `rp-${n('c1')}`, own: `rp-${n('c2')}` }
+    }
     fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, JSON.stringify({ version: 1, taskId: lead, threads }))
     await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead })
     walks.set(walk, { project, lead, sid: '', pot, hose })
@@ -335,16 +348,18 @@ for (const WIDTH of WIDTHS) if (WALKS.includes('clear')) test(`clear at ${WIDTH}
   await expect(rail.getByTestId('thread-ack-stay-clear'), 'nothing greyed is left to clear').toHaveCount(0)
 })
 
-for (const WIDTH of WIDTHS) if (WALKS.includes('part')) test(`part at ${WIDTH} px: his choice on a card with an answer he has not read greys the decision's box alone, and the card stays his to read where it is`, async ({ page }) => {
-  // The whole card greys only when nothing on it is unread by him (2026-12-24). Before, his choice greyed the card
-  // whole, hid the unread answer's Acknowledge and read it for him, and the head said nothing till Clear all.
+for (const WIDTH of WIDTHS) if (WALKS.includes('part')) test(`part at ${WIDTH} px: his choice reads what stood over it in its Request, and an answer he has not read in another Request keeps the card his where it is`, async ({ page }) => {
+  // The whole card greys only when nothing on it is unread by him (2026-12-24). His pick reads every message that stood
+  // before him in the decision's own Request (2026-12-29), and nothing of another one.
   const { rail, w } = await open(page, `part@${WIDTH}`, WIDTH)
   const card = await openCard(page, w.pot)
-  const answer = card.locator('[data-testid="org-thread-entry"][data-kind="answer"]')
-  const decision = card.locator('[data-testid="org-thread-entry"][data-kind="decision"]')
+  const requestOf = (words: string) => card.locator('[data-testid="org-thread-entry"][data-request]').filter({ hasText: words })
+  const answer = requestOf(SUN), own = requestOf(STOCK)
+  const decision = card.locator('[data-decision-box]')
   const head = card.getByTestId('org-thread-state').first()
   const at = () => card.evaluate((el) => ({ top: Math.round(el.getBoundingClientRect().top - document.querySelector('[data-testid="org-rail"] [data-testid="org-thread-groups"]')!.getBoundingClientRect().top), group: el.closest<HTMLElement>('[data-testid="org-thread-group"]')?.dataset.group ?? null }))
-  await expect(answer.getByTestId('org-thread-entry-ack'), 'the answer above the decision is unread, with its own Acknowledge').toBeVisible()
+  await expect(answer.getByTestId('org-thread-entry-ack'), 'the answer of the other Request is unread, with its own Acknowledge').toBeVisible()
+  await expect(own.getByTestId('org-thread-entry-ack'), 'so is the update over the decision').toBeVisible()
   await expect(head).toContainText('Needs you')
   const was = await at()
   await shot(page, `part-${WIDTH}-1-before`)
@@ -352,7 +367,9 @@ for (const WIDTH of WIDTHS) if (WALKS.includes('part')) test(`part at ${WIDTH} p
   await decision.getByTestId('org-answer-option').first().click()
   await expect(decision, 'the decision box greys').toHaveAttribute('data-ack-stay-box', '')
   await expect(card, 'never the card whole').not.toHaveAttribute('data-ack-stay', '')
-  await expect(card.locator('[data-ack-stay-box]'), 'no other box greys').toHaveCount(1)
+  await expect(own.getByTestId('org-thread-entry-ack'), 'the update over it asks him nothing more').toHaveCount(0)
+  await expect(answer.locator('[data-ack-stay-box]'), 'nothing of the other Request greys').toHaveCount(0)
+  await expect(answer).not.toHaveAttribute('data-ack-stay-box', '')
   await expect(head, 'the head says what is left for him, at his press').toContainText('Needs you')
   await expect(head).toBeVisible()
   await expect(answer.getByTestId('org-thread-entry-ack'), 'the unread answer keeps its own Acknowledge').toBeVisible()
@@ -360,8 +377,10 @@ for (const WIDTH of WIDTHS) if (WALKS.includes('part')) test(`part at ${WIDTH} p
   await still(page, w.pot, 4)
   expect.soft(await at(), 'the card where it was at his choice').toEqual(was)
   await expect(answer.getByTestId('org-thread-entry-ack'), 'his choice read nothing else: still unread once the server filed it').toBeVisible()
+  const { status5 } = await threadOf(page.request, w.lead, w.pot) as { status5: { thread: string; messages: Record<string, string> } }
+  expect([status5.thread, status5.messages[unread.own], status5.messages[unread.other]], 'the server says the same').toEqual(['read', 'acknowledged', 'read'])
   await shot(page, `part-${WIDTH}-2-chose`)
-  // His Clear all puts away the greyed box only.
+  // His Hide all puts away what is greyed only.
   await rail.getByTestId('thread-ack-stay-clear').first().click()
   await expect(card.locator('[data-ack-stay-box]'), 'the greyed box is put away').toHaveCount(0)
   await expect(rail.getByTestId('thread-ack-stay-clear')).toHaveCount(0)
