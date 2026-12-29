@@ -236,7 +236,7 @@ describe.each(['list', 'by conversation'] as const)('%s: what came after his cho
     await later()
   }
 
-  it('its Acknowledge reads that one alone, with an Undo of its own, and his choice still says itself', async () => {
+  it('its Acknowledge reads it, with an Undo of its own, and his choice still says itself', async () => {
     await chosen()
     await result(RESULT)
     await draw(await served())
@@ -245,16 +245,13 @@ describe.each(['list', 'by conversation'] as const)('%s: what came after his cho
     if (where === 'list') expect(words(picture!), 'the choice he made').not.toMatch(/Needs you/)
     const keyOf = (x: string) => (saying(x)[0]!.querySelector(KEYS) ?? saying(x)[0]!.closest('[data-testid="org-thread-entry"]')!.querySelector(KEYS)) as HTMLElement
     await act(async () => { keyOf(RESULT).click() })
-    await vi.waitFor(async () => expect(unreadOf(await served())).toEqual([FITS]))
+    // His pick read what stood before the question in its Request (request-replied.ts): this one was all that was left.
+    await vi.waitFor(async () => expect(unreadOf(await served())).toEqual([]))
     await draw(await served())
-    expect(sees(FITS), words(host)).toEqual(SEEN)
     expect(words(host).split(RESULT)).toHaveLength(2)
     expect(words(host)).toMatch(/Chose On Monday/)
     expect(host.querySelectorAll('[data-testid="thread-ack-stay-undo"]').length, words(host)).toBeGreaterThan(0)
-    await act(async () => { keyOf(FITS).click() })
-    await vi.waitFor(async () => expect(unreadOf(await served())).toEqual([]))
-    await draw(await served())
-    expect(words(saying(FITS)[0]), 'nothing he acknowledged asks him again').not.toMatch(/Needs you/)
+    expect(words(saying(FITS)[0]), 'nothing before his pick asks him again').not.toMatch(/Needs you/)
     expect(words(saying(RESULT)[0])).not.toMatch(/Needs you/)
   })
 
