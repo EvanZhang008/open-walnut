@@ -35,6 +35,12 @@ export async function sessionDeliveryWait(sessionId: string): Promise<{ reason: 
   return (await runner()).deliveryWait(sessionId);
 }
 
+/** Why a parked row waits, as its reader is told: a stop's names who stopped the session (stopped-queue-words.ts). */
+async function parkReasonOf(row: { sessionId: string; status: string; parkedReason?: string; parkedAt?: string }): Promise<{ reason?: string }> {
+  const [shown] = await (await import('./stopped-queue-words.js')).withStopWords([row], row.sessionId);
+  return shown?.parkedReason ? { reason: shown.parkedReason } : {};
+}
+
 /** Where one queued row stands, wherever its queue moved; null once it left (delivered, or deleted). */
 export async function deliveryWaitOf(messageId: string): Promise<DeliveryWait | null> {
   const row = await findQueuedMessage(messageId);
@@ -52,7 +58,7 @@ export async function deliveryWaitOf(messageId: string): Promise<DeliveryWait | 
   const { presentFolderWait } = await import('./folder-wait.js');
   const coming = presentFolderWait(row);
   if (coming.heldReason) return { state: 'waiting', messageId, sessionId, reason: coming.heldReason };
-  if (row.status === 'parked') return { state: 'parked', messageId, sessionId, ...(row.parkedReason ? { reason: row.parkedReason } : {}) };
+  if (row.status === 'parked') return { state: 'parked', messageId, sessionId, ...await parkReasonOf(row) };
   const r = await runner();
   // The row's own note, else the session's clock: while it runs, every pending row goes
   // out with its next try (a row taken by a try that failed again can lose its note).
@@ -111,7 +117,7 @@ export async function sendQueuedNow(input: {
     }, ['session-runner'], { source: input.source });
     return { sent: true, sessionId: row.sessionId };
   }
-  if (row.status === 'parked' && !input.unpark) return { sent: false, why: 'parked', ...(row.parkedReason ? { reason: row.parkedReason } : {}) };
+  if (row.status === 'parked' && !input.unpark) return { sent: false, why: 'parked', ...await parkReasonOf(row) };
   const unparked = row.status === 'parked' ? await unparkMessage(row.sessionId, row.id) : false;
   log.web.info('send now: re-draining the queued row (no duplicate enqueue)', {
     sessionId: row.sessionId, messageId: row.id, unparked, source: input.source,

@@ -170,7 +170,8 @@ describe('a message the user set aside', () => {
     const out = await api<{ error?: { code?: string }; parkedReason?: string }>('POST', `/messages/${row.id}/send-now`, {}, asker.sid)
     expect(out.status).toBe(409)
     expect(out.json.error?.code).toBe('parked')
-    expect(out.json.parkedReason).toBe(STOP_PARKED_REASON)
+    // Nothing on the record says who stopped it, so the answer names nobody.
+    expect(out.json.parkedReason).toBe('Session stopped; retry explicitly to send')
     resetCache()
     expect((await getQueue(target.sid)).find((m) => m.id === row.id)?.status).toBe('parked')
     const read = getOp('request_get')!.mapResult!({ body: { request: { id: 'rq-aaaaaa', status: 'pending' }, delivery: { state: 'parked', reason: STOP_PARKED_REASON } }, args: {} } as never) as { outcome: string }

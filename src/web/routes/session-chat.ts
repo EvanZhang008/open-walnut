@@ -672,7 +672,9 @@ export function registerSessionChatRpc(): void {
     // Read after the rows: a row taken and answered in between is still listed and
     // reads waiting for this one read (queue-row-view.ts liveLineWordsOf).
     const [live, retries] = [await liveLineWordsOf(sid), await retryTimesOf(sid, rows)]
-    const messages = presentColdHolds(rows.map((r) => presentFolderWait(presentAfterTurn(r)))).map((m) => {
+    // A row a stop set aside names who stopped the session (stopped-queue-words.ts).
+    const { withStopWords } = await import('../../core/sessions/stopped-queue-words.js')
+    const messages = presentColdHolds((await withStopWords(rows, sid)).map((r) => presentFolderWait(presentAfterTurn(r)))).map((m) => {
       const why = held?.get(m.id)
       const holds = why !== undefined && (m.status === 'processing' || (m.status === 'pending' && why === PROMPT_HOLD_REASON))
       // An App's AI-only brief riding the row shows its fold (lib/ai-only-envelope.ts); an edit keeps the real one (editMessage).

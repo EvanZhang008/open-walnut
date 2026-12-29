@@ -517,7 +517,8 @@ async function gateRequest(
       // A park that cannot say whether the line ran (the CLI never acknowledged it) is no proof.
       if (parkMeansNeverRan(row.parkedReason) || parkByStop(row.parkedReason)) {
         // Told it was not delivered: a row that waited on its folder is never sent by itself after.
-        const why = await (await import('./folder-wait.js')).noteToldUndelivered(row);
+        const [said] = await (await import('./stopped-queue-words.js')).withStopWords([row], row.sessionId);
+        const why = parkByStop(row.parkedReason) ? said?.parkedReason : await (await import('./folder-wait.js')).noteToldUndelivered(row);
         undelivered = { why: why || 'the message could not be delivered', stillQueued: false };
       }
     } else if (row) {

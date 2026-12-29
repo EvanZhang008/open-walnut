@@ -20036,7 +20036,7 @@ export class SessionRunner {
     if (stopped) {
       this.cancelHeldSendRetry(sessionId)
       this.cancelBudgetRetry(sessionId)
-      const parked = await parkIfQueued(msgs, 'Session stopped by user; retry explicitly to send').catch(() => [])
+      const parked = await parkIfQueued(msgs, STOP_PARKED_REASON).catch(() => [])
       if (parked.length > 0) reportBatchFailed(sessionId, parked.map((m) => m.id), 'Stopped before delivery was confirmed; retry to send')
       return
     }
