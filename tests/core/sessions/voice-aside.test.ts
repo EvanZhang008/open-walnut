@@ -204,6 +204,12 @@ describe('answerBeside', () => {
 })
 
 describe('the notice', () => {
+  it('never reads a line meant for Walnut aloud', async () => {
+    const s = session(['It is running.\n\n<walnut-turn status="agent-ack"/>', '<walnut-turn status="agent-ack"/>'], { u1: 200, u2: 300 })
+    expect(await s.say('u1', 'Where are you?')).toEqual({ words: 'It is running.' })
+    expect(await s.say('u2', 'And now?')).toEqual({ why: 'nothing' })
+  })
+
   it('is the session\'s own words to every reader of the transcript', () => {
     const row = { role: 'user', text: saidAloudNote('Part <two> of "three" & on.', 'Where "are" you?') }
     expect(saidAloudOnly(parseSessionEnvelopes(row.text))).toBe('Part <two> of "three" & on.')

@@ -28,6 +28,7 @@ import { log } from '../../logging/index.js';
 import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
 import { goneIdsOf } from '../session-channel/held-gone.js';
 import { noteVoiceCut } from './voice-cut.js';
+import { stripTurnMarker } from '../../lib/turn-end-marker.js';
 import { SAID_ALOUD_OUTCOME } from '../../lib/history-session-envelope.js';
 
 const besideFlag = experimentCache('voice_answer_beside');
@@ -74,9 +75,9 @@ export function saidAloudNote(words: string, asked: string): string {
   return buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut', outcome: SAID_ALOUD_OUTCOME, note }, body: words });
 }
 
-/** One line of plain words, or null when the answer is nothing to say. */
+/** One line of plain words, or null when the answer is nothing to say. Lines meant for Walnut go first: on one line with the words no client can tell them. */
 function speakable(answer: string): string | null {
-  const words = answer.replace(/\s+/g, ' ').trim();
+  const words = stripTurnMarker(answer).replace(/\s+/g, ' ').trim();
   return words && words.length <= WORDS_MAX ? words : null;
 }
 

@@ -339,6 +339,7 @@ final class MessageAboutTagTests: XCTestCase {
             "Timeline/TimelineLayoutActor.swift": [],
             "Views/Chat/MessageRow.swift": ["LiveMarkdownBody(text: TimelineTurnMarker.stripLive(message.text, listHidden: ServerClientSettings.shared.listHidden)",
                                             "ChatMarkdownBody(text: TimelineTurnMarker.strip(message.text, listHidden: ServerClientSettings.shared.listHidden))"],
+            "Stores/VoiceModeController+Beside.swift": ["SpokenText.prepare(TimelineTurnMarker.strip(answer.words, listHidden: ServerClientSettings.shared.listHidden))"],
             "Stores/VoiceModeController.swift": ["SpokenText.prepare(TimelineTurnMarker.strip(row.text, listHidden: ServerClientSettings.shared.listHidden))"],
         ]
         var found: Set<String> = []

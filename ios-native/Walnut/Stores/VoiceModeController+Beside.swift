@@ -65,7 +65,8 @@ extension VoiceModeController {
     func sayBeside() {
         guard let answer = besideWaits else { return }
         let answering = streamTurn.map { !$0.over && $0.read } ?? false
-        guard !isClosed, !notAloud, awaitingAnswer, !answering, let prepared = SpokenText.prepare(answer.words) else {
+        guard !isClosed, !notAloud, awaitingAnswer, !answering,
+              let prepared = SpokenText.prepare(TimelineTurnMarker.strip(answer.words, listHidden: ServerClientSettings.shared.listHidden)) else {
             leaveBesideUnsaid()
             return
         }
