@@ -41,7 +41,7 @@ import { useAckStaysOf } from './ack-stay-store';
 import { foldHeld, readHeld } from './ack-stay';
 import { useKeysBelow } from './keys-below';
 import { useLightCard } from './light-card';
-import { cardFolds, isShown, noteShown, startAnew, useDrawnAnew, useDrawnOpen } from './drawn-open';
+import { cardFolds, isShown, noteShown, startAnew, useDrawingOf, useDrawnAnew, useDrawnOpen } from './drawn-open';
 import { DrawnSinceContext, InTimeContext } from './thread-by-time';
 import { treeBadgeOf, type HeadStatus } from './conversation-status';
 import { AtPressRoot, FoldedStayLabel } from './stay-label';
@@ -135,6 +135,7 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   const treeRow = useTreeRow();
   const group = byState ? foldGroupOf(badge) : badge.group;
   const below = useKeysBelow();
+  const drawing = useDrawingOf(t.id);
   // His press holds it in its list's stay: read here from the store its data-ack-stay reads (FoldPlace `stay`).
   const pressHeld = useAckStaysOf((m) => m.stays.has(t.id));
   const starts = byState ? !line && cardStartsFolded(badge, place, pressHeld, below ? status : null) : undefined;
@@ -151,9 +152,9 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   const [, drawShown] = useState(0);
   // With threads_keys_below, in any view, for the drawing he opened it in (drawn-open.ts): grey, it is its line again once out of his sight, after a reload, and at his Clear all.
   const stills = below && on && !treeRow && !place?.approval;
-  const before = !!starts && !fold.folded && (visit ? !visit.opened.has(t.id) : stills && !isShown(t.id));
+  const before = !!starts && !fold.folded && (visit ? !visit.opened.has(t.id) : stills && !isShown(drawing));
   const byDefault = fold.byDefault || before;
-  const show = useLeanCallback(() => { fold.show(); noteShown(t.id); visit?.opened.add(t.id); drawShown((n) => n + 1); }, [fold.show, visit, t.id]);
+  const show = useLeanCallback(() => { fold.show(); noteShown(drawing); visit?.opened.add(t.id); drawShown((n) => n + 1); }, [fold.show, visit, t.id, drawing]);
   // Open while he writes its title or description, whatever its word becomes.
   const writing = useWordsWritten(t.id);
   const folded = (fold.folded || before) && !stayHeld && !writing;
@@ -174,11 +175,11 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   const byRule = folded && !held && !wrote;
   // With threads_keys_below a card drawn open stays open whatever its word becomes: only he folds it (drawn-open.ts).
   const still = below && !!id && !treeRow && !place?.approval;
-  useDrawnOpen(still ? id : '', true);
-  useDrawnAnew(still ? id : '', useLeanCallback(() => { visit?.opened.delete(t.id); drawShown((n) => n + 1); }, [visit, t.id]));
+  useDrawnOpen(still ? drawing : '', true);
+  useDrawnAnew(still ? drawing : '', useLeanCallback(() => { visit?.opened.delete(t.id); drawShown((n) => n + 1); }, [visit, t.id]));
   const since = visit?.drawn ?? came;
-  if (since && still && !since.has(id)) { since.add(id); startAnew(id); }
-  const drawnFolded = still ? cardFolds(id, byRule, !byDefault) : byRule;
+  if (since && still && !since.has(id)) { since.add(id); startAnew(drawing); }
+  const drawnFolded = still ? cardFolds(drawing, byRule, !byDefault) : byRule;
   // Kept as it is drawn (as useStayHeld): from an effect the whole card was drawn once more for it, each time it folded.
   // One pass settles it: `drawnFolded` reads `was` only in a turn that does not open the card.
   if ((opens || !holding) && was !== drawnFolded) setWas(drawnFolded);

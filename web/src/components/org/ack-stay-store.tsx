@@ -26,8 +26,9 @@ import { NO_STAYS, cardGreyed, type AckStays, type Stay } from './ack-stay';
 
 export interface AckStaysStore { get: () => AckStays; subscribe: (fn: () => void) => () => void }
 
-const NONE: AckStaysStore = { get: () => NO_STAYS, subscribe: () => () => {} };
-export const AckStaysStoreContext = createContext<AckStaysStore>(NONE);
+/** Outside a list. */
+export const NO_LIST: AckStaysStore = { get: () => NO_STAYS, subscribe: () => () => {} };
+export const AckStaysStoreContext = createContext<AckStaysStore>(NO_LIST);
 
 /** A list's greyed set with what it is of: the node it shows, and the read whose taken cards it greyed (`left`: useAckStay.tsx). */
 export interface StaysHeld { key: string; m: AckStays; left?: OrgThread[] | null }

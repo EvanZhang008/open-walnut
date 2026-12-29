@@ -11,21 +11,36 @@
  * ends with it, so nothing is left to stand open (2026-12-28, the user: "grey already, why does it not hide? I press Clear all, it does
  * not clear"; each reason was kept in a place of its own, and each of these ends knew some of them). Words he did not send keep their own box open.
  *
- * Kept by thread, as long as one card of it is on the page: a card that moves to another group is drawn anew
- * there in the same commit, and keeps this.
+ * Kept by thread in its list (`drawingOf`), as long as one card of it is there: a card that moves to another group is drawn anew
+ * there in the same commit, and keeps this. The same thread in another list (its card in a chat, a pane he opens) is another drawing: until
+ * 2026-12-29 the list he entered went on with what stood open in the chat, grey and whole.
  */
 import { useEffect } from 'react';
 import { clearedAt, releasedAt, releasedBoxAt } from './ack-stay-release';
 import { sendOf } from './sent-in-place';
+import { useAckStaysList, NO_LIST, type AckStaysStore } from './ack-stay-store';
 
 /** What he turned in one drawing: each line he opened or folded (ALL_LINES: Expand all), and which handled messages stand in a line. */
 export interface Held { turns: Map<string, boolean>; read: Map<string, boolean>; /** It stands again after another one (an Undo, a fold taken back): each message as it was. */ again?: boolean; /** Something he is done with stands open in it; none, and the next drawing goes on with it, so no row is drawn again for nothing. */ open?: boolean }
 export const heldNow = (): Held => ({ turns: new Map(), read: new Map() });
 
 /** A card's messages as first drawn: the ones that started as a line, those behind Load earlier, and the Request each stands in (request-runs.ts). */
-export interface FirstDrawn { held: Held; lines: Set<string>; past: Set<string>; runs: Map<string, string>; /** The Request each message of his stood in. */ said: ReadonlyMap<string, string>; /** What came since is not yet drawn as the next drawing would: one done with since, or filed in another Request. */ behind?: boolean; /** His answers to decisions of the card, and whether each waited for a reply (answeredInFront, waitedAsDrawn). */ answers?: ReadonlyMap<string, boolean>; /** His messages that waited for a reply: one that waits no more folds nothing till the next drawing. */ waits?: ReadonlySet<string>; /** The rows of his presses on decisions whose pictures an older drawing had (thread-decided.ts): the thread says them now. */ over?: ReadonlySet<object> }
+export interface FirstDrawn { held: Held; lines: Set<string>; past: Set<string>; runs: Map<string, string>; /** The Request each message of his stood in. */ said: ReadonlyMap<string, string>; /** What came since is not yet drawn as the next drawing would: one done with since, or filed in another Request. */ behind?: boolean; /** His answers to decisions of the card, and whether each waited for a reply (answeredInFront, waitedAsDrawn). */ answers?: ReadonlyMap<string, boolean>; /** The Requests he was done with as it started, by their keys, and the boxes each had: each is a line. */ done?: ReadonlyMap<string, ReadonlySet<string>>; /** The rows of his presses on decisions whose pictures an older drawing had (thread-decided.ts): the thread says them now. */ over?: ReadonlySet<object> }
 /** `folds`: the line each Request he is done with stands behind, by its key; `foldsOf`: the drawing they were made for (null: made anew with the next). */
 interface Drawn { /** Its rule folds it now, and it stands open since it was drawn so. */ outlived?: boolean | undefined; /** He opened the card itself from its line. */ shown?: boolean | undefined; /** The release (his Clear all, a clock's) this drawing was made for. */ released?: number | undefined; /** What the next drawing goes on with. */ next?: Held | undefined; cards: number; /** Of those, the cards themselves: an open one counts its boxes too. */ whole: number; open: boolean; first: FirstDrawn | null; folds: Map<string, string>; foldsOf: FirstDrawn | null; /** Requests in his view as those were asked to be made anew: each stays by itself. */ apart?: ReadonlySet<string> | undefined }
+
+const lists = new WeakMap<AckStaysStore, number>();
+let count = 0;
+/** What the drawing of thread `id` in `list` is kept by, everywhere below; outside a list, the thread's own id. */
+export function drawingOf(list: AckStaysStore, id: string): string {
+  if (!id || list === NO_LIST) return id;
+  const n = lists.get(list) ?? ++count;
+  lists.set(list, n);
+  return `${n}\n${id}`;
+}
+export const useDrawingOf = (id: string): string => drawingOf(useAckStaysList(), id);
+/** The thread of a drawing: what a press, a Clear all and a send are kept by. */
+const threadOf = (drawing: string): string => drawing.slice(drawing.indexOf('\n') + 1);
 
 const drawn = new Map<string, Drawn>();
 const of = (id: string): Drawn => drawn.get(id) ?? drawn.set(id, { cards: 0, whole: 0, open: false, first: null, folds: new Map(), foldsOf: null }).get(id)!;
@@ -50,7 +65,7 @@ export function startAnew(id: string): void {
 /** Whether card `id` is drawn folded: `folds` as the rule says now, `own` when by his own fold. Drawn open once, its word no longer folds it (see the header). */
 export function cardFolds(id: string, folds: boolean, own: boolean): boolean {
   const d = of(id);
-  d.outlived = folds && !own && d.open && releasedAt([id]) === null;
+  d.outlived = folds && !own && d.open && releasedAt([threadOf(id)]) === null;
   if (d.outlived) return false;
   d.open = !folds;
   // Folded, it is drawn anew as he opens it again.
@@ -114,10 +129,12 @@ export function drawnAtClear(ids: Iterable<string>): void {
 /** Boxes `keys` of card `id`, done with by no press of his while he looks (the agent, his phone), are lines from now. Only where he does not see them; the Requests he does see (`seen`) stay as they are drawn. Returns the way back. */
 export function foldBoxes(id: string, keys: readonly string[], seen: ReadonlySet<string> = new Set()): () => void {
   const d = of(id), { first, folds, foldsOf } = d, added = keys.filter((k) => first && !first.lines.has(k));
+  const were = first?.done;
   for (const k of added) first!.lines.add(k);
+  if (first && added.length) { const done = new Map(were); for (const k of added) { const run = first.runs.get(k); if (run !== undefined) done.set(run, new Set([...(done.get(run) ?? []), k])); } first.done = done; }
   d.foldsOf = null;
   d.apart = seen;
-  return () => { for (const k of added) first!.lines.delete(k); Object.assign(d, { folds, foldsOf }); };
+  return () => { for (const k of added) first!.lines.delete(k); if (first && added.length) { if (were) first.done = were; else delete first.done; } Object.assign(d, { folds, foldsOf }); };
 }
 
 /** The one line of the lighter card's foot (thread-light-foot.tsx). */
@@ -179,7 +196,7 @@ export function firstDrawn<B extends Placed & { ackId?: string; messages?: Reado
   const boxes = [...open, ...earlier];
   const quiet = new Set([...open.filter((b) => isQuiet(b, false)), ...earlier.filter((b) => isQuiet(b, true))].map((b) => b.key));
   // Once for each release: he may open a line of it right after his press.
-  const at = [clearedAt(id), releasedAt([id]), ...boxes.map((b) => (b.ackId ? releasedBoxAt(id, b.ackId) : null))].reduce<number>((x, y) => Math.max(x, y ?? 0), 0);
+  const at = [clearedAt(threadOf(id)), releasedAt([threadOf(id)]), ...boxes.map((b) => (b.ackId ? releasedBoxAt(threadOf(id), b.ackId) : null))].reduce<number>((x, y) => Math.max(x, y ?? 0), 0);
   if (!d.first || at > (d.released ?? 0)) {
     d.released = at || d.released;
     d.first = { held: (!d.first && d.next) || heldNow(), lines: quiet, past: new Set(), runs: new Map(boxes.map((b) => [runBox(b), runOf(b)])), said: new Map(boxes.flatMap((b) => (b.messages ?? []).map((m) => [m.id, runOf(b)] as const))) };
@@ -187,7 +204,7 @@ export function firstDrawn<B extends Placed & { ackId?: string; messages?: Reado
     d.first.past = new Set(past());
   } else {
     const { runs, said } = d.first;
-    const sentIn = (b: B) => b.messages?.map((m) => sendOf(id, m)?.run).find((run) => run !== undefined);
+    const sentIn = (b: B) => b.messages?.map((m) => sendOf(threadOf(id), m)?.run).find((run) => run !== undefined);
     // Cut from words before it that an agent said ask nothing: all that is left of the Request it stood in, so it stands there till the next drawing.
     const stood = (b: B) => { const was = b.messages?.map((m) => said.get(m.id)).find((run) => run !== undefined); return was !== undefined && boxes.every((x) => runs.get(runBox(x)) !== was || (!!x.messages?.length && x.messages.every((m) => m.asksNothing))) ? was : undefined; };
     for (const b of boxes) if (!runs.has(runBox(b))) runs.set(runBox(b), sentIn(b) ?? stood(b) ?? runOf(b));

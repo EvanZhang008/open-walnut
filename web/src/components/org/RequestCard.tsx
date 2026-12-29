@@ -34,7 +34,7 @@ import { COLLAPSE, doneOpen, RunFold, requestLine, useHeld, useInLine, useLine, 
 import { withoutPick } from './ConversationStatus';
 import { ownPart, type RequestHead } from './request-runs';
 import { answeredAtWords } from './request-answered-words';
-import { answeredInFront, waitedAsDrawn } from './drawn-open';
+import { answeredInFront, useDrawingOf, waitedAsDrawn } from './drawn-open';
 import { besideOwn, ownWords } from './request-more-answers';
 import { lastWaits, waitsOn } from './waits-on';
 import { acksOf } from './request-one-answer';
@@ -639,14 +639,15 @@ const isThrough = (x: Piece): boolean => x.each.status === 'acknowledged' || !!x
  * `owes`: his answer to it waits for a reply. With a place of its own (`place`) that alone stays out of the line, till the next drawing at least; with none, both stand whole.
  */
 function useReadAsDrawn(threadId: string, pieces: readonly Piece[], holds: boolean, greyed: (x: Piece) => boolean, owes: (x: Piece) => boolean, place: (x: Piece) => boolean = NOT_READ): Record<'folded' | 'apart', (x: Piece) => boolean> {
+  const drawing = useDrawingOf(threadId);
   const line = useInLine(), by = (x: Piece) => x.each.own?.id ?? x.key;
   const news = (x: Piece): boolean => greyed(x) || !!x.gave || didOf(x.each).none === true || isAnswered(x);
-  const waited = (x: Piece): boolean => !!x.p.answered?.some((m) => waitedAsDrawn(threadId, m.id)), whole = (x: Piece): boolean => owes(x) && !place(x);
+  const waited = (x: Piece): boolean => !!x.p.answered?.some((m) => waitedAsDrawn(drawing, m.id)), whole = (x: Piece): boolean => owes(x) && !place(x);
   for (const x of pieces) {
     const at = by(x), read = `pressed ${at}`, alone = `apart ${at}`;
     // Words of his thread's older shape get a name with the first thing he does there: drawn already, they fold for that no more than any (2026-12-29). Two that say the same are two.
     const same = line.has(at) ? '' : `words ${flat(x.p.text ?? '')}`, was = line.drawn && line.has(same) && !pieces.some((y) => y !== x && line.has(by(y)) && `words ${flat(y.p.text ?? '')}` === same) ? line.get(same) : null;
-    if (!line.has(at)) { line.set(at, was !== null ? was && isThrough(x) : holds && isThrough(x) && !whole(x) && (place(x) || !waited(x)) && !(line.drawn && news(x)) && !x.p.answered?.some((m) => answeredInFront(threadId, m.id))); line.set(read, greyed(x)); line.set(alone, line.get(at) && place(x) && (owes(x) || waited(x))); if (x.p.text) line.set(same, line.get(at)); }
+    if (!line.has(at)) { line.set(at, was !== null ? was && isThrough(x) : holds && isThrough(x) && !whole(x) && (place(x) || !waited(x)) && !(line.drawn && news(x)) && !x.p.answered?.some((m) => answeredInFront(drawing, m.id))); line.set(read, greyed(x)); line.set(alone, line.get(at) && place(x) && (owes(x) || waited(x))); if (x.p.text) line.set(same, line.get(at)); }
     // His press reads it in this drawing (he had marked it unread, in a line he opened): it greys where it stands.
     else if (greyed(x) && !line.get(read)) line.set(at, false);
   }
