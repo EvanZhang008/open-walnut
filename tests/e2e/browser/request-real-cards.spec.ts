@@ -104,11 +104,11 @@ for (const width of WIDTHS) for (const view of VIEWS) test(`${width}, ${view}: c
   // Both are read across on one line, never one under the other.
   const middles = await through.evaluate((el) => ['Acknowledged', 'Chose On Monday'].map((words) => {
     const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), range = document.createRange()
-    while (walk.nextNode()) if (walk.currentNode.textContent!.includes(words)) { range.selectNodeContents(walk.currentNode); const r = range.getBoundingClientRect(); return { at: r.top + r.height / 2, high: r.height } }
+    while (walk.nextNode()) if (walk.currentNode.textContent!.includes(words)) { range.selectNodeContents(walk.currentNode); const r = range.getBoundingClientRect(); return { mid: r.top + r.height / 2, high: r.height } }
     return null
   }))
   expect(middles.every(Boolean), JSON.stringify(middles)).toBe(true)
-  expect(Math.abs(middles[0]!.at - middles[1]!.at), 'on one line').toBeLessThan(6)
+  expect(Math.abs(middles[0]!.mid - middles[1]!.mid), 'on one line').toBeLessThan(6)
   for (const m of middles) expect(m!.high, 'each in one row').toBeLessThan(30)
   await expect(message(chose, 'It is dug.')).toContainText('Needs you')
 

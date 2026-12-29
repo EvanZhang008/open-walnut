@@ -154,8 +154,8 @@ for (const width of WIDTHS) {
     await expect(asks).toHaveCount(1, { timeout: 30_000 })
     await framesDrawn(page, 10)
     await shot(page, at(page, 'org-threads').first(), `answers-asked-${width}`)
-    const now = (await answer.boundingBox())!
-    expect(Math.abs(now.y - stood.y) + Math.abs(now.height - stood.height), 'nothing of what he reads moved').toBeLessThan(2)
+    const stands = (await answer.boundingBox())!
+    expect(Math.abs(stands.y - stood.y) + Math.abs(stands.height - stood.height), 'nothing of what he reads moved').toBeLessThan(2)
     await expect(order).toHaveCount(1)
     const inTurn = await tops([first, answer, asks])
     expect(inTurn, 'the decision he answered, its answer, the next decision').toEqual([...inTurn].sort((a, b) => a - b))
