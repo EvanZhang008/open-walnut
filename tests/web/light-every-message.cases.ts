@@ -268,6 +268,15 @@ SHAPES[UNDER_ANSWER] = { t: () => ({ id: ID, title: 'Garden access', titled: tru
       rp('D4', '28T16:33', 'ask', 'Four accounts are left.', { ask: 'Ask D?', askId: 'ask-d', ...opts('Agent asks', 'Do it later') })] },
   ] }) } as never
 
+// 2026-12-29: all five were drawn nowhere, the one he had not read among them.
+for (const beside of ['a Request of his', 'nothing']) SHAPES[`the agent raised with a question that is over, five more kept with it, beside ${beside}`] = { t: () => ({ id: ID, title: 'Garden bench', titled: true, by: 'agent', state: 'needs', createdAt: D('01T21:42'), updatedAt: D('28T16:33'), latest: 'Waits', ask: 'Which bench goes?', askId: 'ask-d', needsAt: D('28T16:33'), reply: 'It stands in the way.', replyAt: D('28T16:33'),
+  options: [{ id: 'o1', label: 'Agent asks' }, { id: 'o2', label: 'Do it later' }],
+  opener: { id: 'op-1', text: 'Paint the fence?', at: D('01T21:42'), from: 'node', by: BY, req: 1, round: 'A', replies: [
+    rp('A1', '01T21:42', 'ask', 'Paint the fence?', { ask: 'Paint the fence?', askId: 'ask-a', ...opts('Yes', 'No'), ...ack('02T21:42', 'done') }), rp('A2', '03T10:00', 'ask', 'The hedge is high.', { ask: 'Trim the hedge?', askId: 'ask-b', ...opts('Trim', 'Leave'), ...ack('04T21:42', 'done') }),
+    rp('A3', '05T10:00', 'update', 'The gate has a new lock.'), rp('A4', '06T10:00', 'update', 'On my way to the shed.', { told: true, said: true, ...ack('06T10:00', 'told') }), rp('A5', '07T10:00', 'answer', 'The well is clean.', ack('08T10:00')),
+    rp('A6', '28T16:33', 'ask', 'It stands in the way.', { ask: 'Which bench goes?', askId: 'ask-d', ...opts('Agent asks', 'Do it later') })] },
+  messages: beside === 'nothing' ? [] : [{ id: 'tm-9', at: D('24T17:08'), text: 'and what about the shed', via: 'follow-up', inBox: true, notLive: true, readsNothing: true, req: 692, round: 'B', n: 9, asks: 'See to the shed', readAt: D('24T17:29'), replies: [rp('B1', '24T17:09', 'answer', 'The shed is dry.', ack('24T18:00'))] }] }) } as never
+
 /** The shape `name` in view `v`, drawn for the first time. */
 async function show(v: View, name: string, over: (t: Raw) => Raw = (t) => t, /** What this browser kept of his, once the thread has its id. */ kept?: () => void): Promise<Raw> {
   await clear(); localStorage.clear(); view = v
@@ -388,8 +397,13 @@ describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as cons
 it.each(['the List', 'By conversation'] as const)('%s: a decision asked under words that answered another question is drawn in their Request, with what he handled there in one line', async (v) => {
   await show(v, UNDER_ANSWER)
   const box = [...host.querySelectorAll('[data-testid="org-thread-entry"]')].find((x) => words(x.querySelector('[data-testid="org-request-asks"]')) === 'Find the access to be cleaned')!
-  expect(words(box), words(host)).toMatch(/11 handled.*Ask D\?.*Agent asks.*Do it later/)
+  expect(words(box), words(host)).toMatch(/12 handled.*Ask D\?.*Agent asks.*Do it later/)
   expect(says('I am looking.')).toBe(0)
+  // The twelfth is his own answer to the frozen one: a result came between the two, so his words stand at their own time, once (2026-12-29).
+  await openAll()
+  const order = ['Ask C4?', 'It is scheduled.', 'ask when the freeze ends and do it then', 'It goes on the 28th.', 'Ask D?']
+  expect(order.map(says), words(host)).toEqual([1, 1, 1, 1, 1])
+  expect(order.map((x) => words(host).indexOf(x)), words(host)).toEqual(order.map((x) => words(host).indexOf(x)).sort((x, y) => x - y))
 })
 
 /** What he is done with that stands open: marked so (request-folds.tsx doneOpen), or a line's key turned. */

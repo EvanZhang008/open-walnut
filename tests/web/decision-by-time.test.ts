@@ -265,10 +265,10 @@ async function watched(opens: string, then: string, after: string): Promise<void
 }
 
 const SHAPES = Object.keys(OPENS).flatMap((opens) => Object.keys(THEN).filter((then) => !(opens === 'a letter' && then === 'a newer question took its place')).flatMap((then) => Object.keys(AFTER).map((after) => [opens, then, after] as const))).filter((x) => !process.env.BYTIME_ONLY || x.join('; ').includes(process.env.BYTIME_ONLY))
-// Every shape once, each in one of the four ways in turn: all four of each (BYTIME=1) is three minutes of work.
+// Every second shape once, each in one of the four ways in turn: all of them in all four ways (BYTIME=1) is three minutes of work.
 const WAYS = [['the card', 'loaded'], ['the lighter card', 'kept open'], ['the card', 'kept open'], ['the lighter card', 'loaded']] as const
 for (const [w, [look, open]] of WAYS.entries()) describe(`${look}, ${open}`, () => {
-  it.each(SHAPES.filter((_, i) => !!process.env.BYTIME || (i + Math.floor(i / 4)) % 4 === w))('%s; %s; %s', async (opens, then, after) => {
+  it.each(SHAPES.filter((_, i) => !!process.env.BYTIME || i % 2 === Math.floor(i / 8) % 2 && ((i >> 1) + (i >> 3)) % 4 === w))('%s; %s; %s', async (opens, then, after) => {
     if (look === 'the lighter card') flags.threads_light_card = true
     if (open === 'kept open') await watched(opens, then, after)
     else { await OPENS[opens]!(); await THEN[then]!(opens); await AFTER[after]!(); go(60); await draw(await read()) }

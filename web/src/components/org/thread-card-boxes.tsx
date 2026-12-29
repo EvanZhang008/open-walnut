@@ -730,9 +730,10 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const line = compact ? compactLineOf(counts.others, counts.earlier, fresh, newestOnly && open[0] !== boxed[boxed.length - 1]) : null;
   const descriptionRow = !describedAbove && (description || ((formal || below) && !compact && !ownDescriptionOf(t))) ? <ThreadDescriptionRow t={t} state={state} description={description} source={threadSummarySource(t)} /> : null;
   if (!drawn.length && !before.length && !foot) return descriptionRow;
-  // Its room is there from the start: the key comes with the first he is done with, under his own press.
-  // A box that holds only his answer to a decision that stands greyed here is no Request to open: its room came over what he reads as the reply did.
-  const all = inPlace && !atFoot && inLine.some((x) => x.b.kind !== 'decision' && (!pictures.length || standingIn(x.b).length > 0) && !!headOfBox(heads, x.b)) ? lines.key || <></> : null;
+  // Its room is there from the start: the key comes with the first he is done with, under his own press. A decision is in a Request from the start
+  // too: with room only for the other boxes, a reply under it, and then his own sentence, moved it by the row (2026-12-29).
+  // Drawn alone, it is no Request, nor is a box beside it that holds only his answer to it.
+  const all = inPlace && !atFoot && inLine.some((x) => (x.b.kind === 'decision' ? joins : (joins || !pictures.length || standingIn(x.b).length > 0) && !!headOfBox(heads, x.b))) ? lines.key || <></> : null;
   const main = rows(inLine), through = handled.flat();
   if (holdsMore.current === null) holdsMore.current = main.length > 0 || !handled.length;
   const showsHandled = turned !== !holdsMore.current;

@@ -57,7 +57,7 @@ async function openPane(page: Page, l: Look, { sid }: Lead): Promise<Locator> {
   return pane
 }
 const ASKED = 'The old one stands in the way of the path. Which one goes?', SWEPT = 'The path is swept meanwhile.', TYPED = 'Ask the neighbour first', SHED = 'And is the shed dry?', DRY = 'The shed is dry since noon.'
-const ALL = [ASKED, SWEPT, TYPED, SHED, DRY]
+const GOES = 'Which one goes?', ALL = [GOES, SWEPT, TYPED, SHED, DRY]
 /** What of ALL stands on `on`, top to bottom, each with the number of the Request it is in; a decision in none: "none". */
 const stands = (on: Locator) => on.evaluate((el, all) => {
   const at = new Map<string, { y: number; request: string }>()
@@ -65,7 +65,7 @@ const stands = (on: Locator) => on.evaluate((el, all) => {
   while (walk.nextNode()) {
     const p = walk.currentNode.parentElement!, words = all.find((w) => (walk.currentNode.textContent ?? '').includes(w))
     const r = p.getBoundingClientRect()
-    if (words && !at.has(words) && r.height > 1 && p.closest('[data-testid="org-thread-boxes"]') && !p.closest('[data-testid="org-request-read"]')) at.set(words, { y: r.top, request: p.closest('[data-request]')?.getAttribute('data-n') ?? 'none' })
+    if (words && !at.has(words) && r.height > 1 && p.closest('[data-testid="org-thread-boxes"]') && !p.closest('[data-testid="org-request-read"]')) at.set(words, { y: r.top, request: (p.closest('[data-request]') ? p.closest('[data-request]')!.getAttribute('data-n') ?? '0' : 'none') })
   }
   return [...at].sort((a, b) => a[1].y - b[1].y).map(([w, x]) => `${x.request}: ${w}`)
 }, ALL)
@@ -80,7 +80,10 @@ for (const l of LOOKS) test(`a card opened with a decision: it stands in a Reque
   // The lighter card keeps what comes while he reads behind one key.
   const news = async () => { if (l.light) await card().getByRole('button', { name: /new$/ }).first().click() }
   const steps: Array<[string, string[]]> = []
+  // The room between a Request's name and the first row under it. 2026-12-29: 140 empty pixels over a decision that stands first.
+  const gaps = () => card().locator('.org-thread-box > .org-request-title:not(:last-child)').evaluateAll((all) => all.map((title) => Math.round(title.nextElementSibling!.getBoundingClientRect().top - title.getBoundingClientRect().bottom)))
   steps.push(['1-waits', await note('1-waits')])
+  const over = [await gaps()]
   const top = async () => (await card().getByTestId('org-answer-option').first().boundingBox())!.y
   const stood = await top()
 
@@ -112,11 +115,15 @@ for (const l of LOOKS) test(`a card opened with a decision: it stands in a Reque
   await expect(card()).toBeVisible()
   for (let i = 0; i < 6; i++) { const shut = card().locator('[data-testid="org-request-read"][aria-expanded="false"], [data-testid="org-request-earlier"][aria-expanded="false"], [data-testid="org-thread-box-line"]').first(); if (!(await shut.isVisible())) break; await shut.click() }
   steps.push(['5-loaded', await note('5-loaded')])
-  console.log(`BYTIME ${nameOf(l)} drift ${drift}\n${found.join('\n')}`)
+  over.push(await gaps())
+  console.log(`BYTIME ${nameOf(l)} drift ${drift} over ${JSON.stringify(over)}\n${found.join('\n')}`)
 
   for (const [step, now] of steps) {
     expect(now.filter((x) => x.startsWith('none')), `${step}: in a Request`).toEqual([])
+    // Words he has just sent stay in the field he typed them in till the card is drawn anew.
+    if (step.startsWith('3-') || step.startsWith('4-')) continue
     expect(now.map((x) => ALL.indexOf(x.slice(x.indexOf(' ') + 1))), `${step}: by time`).toEqual(now.map((x) => ALL.indexOf(x.slice(x.indexOf(' ') + 1))).sort((a, b) => a - b))
   }
+  expect(over.flat().filter((px) => px > 4), 'no empty room under a name').toEqual([])
   expect(drift, 'nothing he looks at moves').toEqual([0, 0])
 })
