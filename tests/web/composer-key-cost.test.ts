@@ -186,7 +186,7 @@ describe('what an owner is told of the text', () => {
   const say = async (el: HTMLTextAreaElement, type: string, more: object = {}) => {
     const { Event } = page.doc.defaultView as unknown as { Event: typeof globalThis.Event }
     // A landing that waited for an input method comes in a task of its own.
-    await act(async () => { el.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), more)); await new Promise((r) => setTimeout(r, 5)) })
+    await act(async () => { el.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), more)); await new Promise((r) => setTimeout(r, 0)) })
   }
   const enter = (el: HTMLTextAreaElement) => say(el, 'keydown', { key: 'Enter', keyCode: 13 })
 

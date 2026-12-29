@@ -412,7 +412,8 @@ interface ChatInputProps {
    *  to react to it (e.g. enabling a "save as task" button once something is typed).
    *  This does NOT make the input controlled, it only reports, as the box is written: every
    *  text put in it (a key, a draft restore, a prefill, dictated words, the words of a send
-   *  that did not go) and every emptying; a send's own once its handler has returned. The same text is
+   *  that did not go) and every emptying; a send's own once its handler has returned, and
+   *  words that came from another box or window once what brought them is done. The same text is
    *  not told twice in a row, and it is told trimmed, so a space added at the end tells nothing. */
   onValueChange?: (text: string) => void;
   /** Plain "@Name" spans drawn as pills (a topic's members, TopicComposer); keep it stable (useMemo). */
@@ -616,15 +617,21 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     toldRef.current = text;
     onValueChangeRef.current?.(text);
   }, []);
+  // Words that reach the box from elsewhere (its draft in another box or window, another box's send taking them) are
+  // told once the code that brought them is done, as the box then stands. A send brings them before its own handler
+  // runs, to every box of the draft and, its last letters not stored yet, to this one too: an owner that hears "empty"
+  // clears what goes with the words (words-begun.ts, thread-light-reply.tsx), which that handler still has to read.
+  const tellSoon = useLeanCallback(() => { queueMicrotask(() => { if (aliveRef.current) tellValue(valueRef.current, tableRef.current); }); }, []);
 
   /**
    * The ONE normalizer every text-mutating path goes through: any ref tag in the
    * candidate text becomes an inline token and the table learns what it stands
    * for. Pass `keepRefs: false` for paths that replace the whole composer
    * (switching sessions, a replacing prefill, a restore after a failed send):
-   * there the standing table belongs to the text being thrown away.
+   * there the standing table belongs to the text being thrown away. `elsewhere`: the
+   * words came to the box, nobody put them in it here (tellSoon).
    */
-  const applyText = useCallback((candidate: string, opts?: { keepRefs?: boolean }): InlineRefSplit => {
+  const applyText = useCallback((candidate: string, opts?: { keepRefs?: boolean; elsewhere?: boolean }): InlineRefSplit => {
     const split = inlineRefs(candidate, opts?.keepRefs === false ? new Map() : tableRef.current);
     tableRef.current = split.table;
     if (opts?.keepRefs === false) pickedFilesRef.current = new Set(fileRefsIn(split.body));
@@ -635,7 +642,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     const el = textareaRef.current;
     if (el && el.value !== split.body) el.value = split.body;
     setValue(split.body);
-    tellValue(split.body, split.table);
+    if (opts?.elsewhere) tellSoon(); else tellValue(split.body, split.table);
     return split;
   }, []);
 
@@ -872,11 +879,11 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     // box mounted in place of the one that sent it): an untouched box shows what it holds now.
     const now = shownDraft(draftKey);
     const shown = composeDraft(valueRef.current, tableRef.current);
-    if (!pendingDraftRef.current && shown === loadedRef.current && now !== shown) { loadedRef.current = now; applyText(now, { keepRefs: false }); }
+    if (!pendingDraftRef.current && shown === loadedRef.current && now !== shown) { loadedRef.current = now; applyText(now, { keepRefs: false, elsewhere: true }); }
     return subscribeDraft(draftKey, (remote) => {
       if (pendingDraftRef.current || document.activeElement === textareaRef.current) return;
       if (remote === composeDraft(valueRef.current, tableRef.current)) return;
-      applyText(remote, { keepRefs: false });
+      applyText(remote, { keepRefs: false, elsewhere: true });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftKey]);
@@ -896,7 +903,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
       if (shown.trim() !== n.text.trim()) return;
       clearTimeout(draftTimerRef.current);
       pendingDraftRef.current = null;
-      applyText('', { keepRefs: false });
+      applyText('', { keepRefs: false, elsewhere: true });
       if (retry) attachments.clear();
       if (textareaRef.current) textareaRef.current.style.height = 'auto';
       return;
@@ -906,7 +913,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     // whatever the box held (a box emptied during the send, or holding only a picked file, too).
     const held = n.held !== undefined && !(own && shown.trim()) ? n.held : shown;
     const next = refusedInFront(n.text, held);
-    if (next !== shown) applyText(next, { keepRefs: false });
+    if (next !== shown) applyText(next, { keepRefs: false, elsewhere: true });
     if (readDraft(n.key) !== next) { saveDraft(next); flushDraft(); }
     // The box that keeps the draft's attachments takes back the ones the send carried.
     if (keepsKeyRef.current) attachments.restore(readKeptAttachments(n.key));
