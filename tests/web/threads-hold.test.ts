@@ -402,7 +402,7 @@ describe('the place of the card he reads, once that card leaves it', () => {
   it('the hook asks for it in a box with `reading` only: the card before the read one first, away the one after; the row he reads, or a stand-in, stays until he moves, scrolls or leaves', () => {
     const hook = fs.readFileSync(`${process.cwd()}/web/src/hooks/useScrollAnchor.ts`, 'utf8')
     // Away, only a row that is gone: one that only moved in the order (his leaving lets it follow) is let go.
-    expect(hook).toContain('const near = !held || !readingRef.current ? [] : held.read ? [prev!, next!] : drawn(held.el) ? [] : [next!, prev!];')
+    expect(hook).toContain('const near = !held || !readingRef.current ? [] : held.read ? [prev!, next!] : drawn(held.el) ? [] : held.foot !== undefined ? [prev!, next!] : [next!, prev!];')
     expect(hook).toContain('if (!mine && anchor.current) anchor.current.stand = false;')
     // 2026-11-25: a commit read a still pointer again, picked the card above his, and the next line pushed his 38px.
     // readNow: the card his own jump brought into view while it holds (scroll-jump-hold.test.ts), else the owner's `reading`.

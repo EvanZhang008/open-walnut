@@ -31,7 +31,7 @@ import { atRest, endGlides, glideOn, rowsTop } from './room-glide';
 import { jumpHoldOf, jumpInput } from './scroll-jump';
 import { aboveChanged, drawn, edgeRoom, followRedrawn, inOneLook, partSeen, pickAnchor, pickLine, pressedParts, readAnchor, rowsAbove, stillInOrder, type Anchor, type PartLook, type RowKey } from './scroll-anchor-rows';
 import { caretHold, fieldMoved, fieldOf, hasWords, type CaretHold } from './scroll-anchor-field';
-import { hisActKeep, watchHisAct, watchRowChanges, watchScrollInput } from './scroll-anchor-changes';
+import { HIS_ACT_EVENTS, hisActKeep, watchHisAct, watchRowChanges, watchScrollInput } from './scroll-anchor-changes';
 
 // The row pickers live beside the hook (scroll-anchor-rows.ts); their callers import them from here too.
 export { edgeRoom, firstReaching, firstWhole, followRedrawn, type Anchor, type RowKey } from './scroll-anchor-rows';
@@ -91,6 +91,9 @@ function framesDrawn(ask: boolean): number {
   return frames;
 }
 
+/** A list just opened, not scrolled yet, draws its cards whole and its pictures in this time, its top in view. */
+const SETTLES_MS = 3000;
+
 export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string, paused = false, reading?: () => Element | null, rowKey?: RowKey, onRow?: () => boolean, still = false, parts?: string, topFree?: () => boolean, lines?: string, sight?: () => { top: number; bottom: number }): void {
   const anchor = useRef<Anchor | null>(null);
   const attached = useRef<Attached | null>(null);
@@ -127,7 +130,11 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   // The field he types in holds by its own place (scroll-anchor-field.ts): of a field's own keys (Send) none is a way into one.
   const caret = useRef<CaretHold | null>(null);
   caret.current ??= caretHold(() => !!acts.current?.act() && !(pressed.current[0] && partsRef.current && fieldOf(pressed.current[0], partsRef.current)));
-  const look = (): PartLook | undefined => (partsRef.current ? { parts: partsRef.current, pressed: pressed.current, asked: asked.current, field: caret.current!.field() } : undefined);
+  // The line at the middle holds while he does nothing: a press of his lays out from the row at the top, as before (the head he
+  // pressed stays under his finger, what it opens goes below), and a list just opened stays at its top as it settles.
+  const settled = useRef(false);
+  const middle = (): boolean => stillRef.current && !acts.current?.act() && (settled.current || (ref.current?.scrollTop ?? 0) > 0);
+  const look = (): PartLook | undefined => (partsRef.current ? { parts: partsRef.current, pressed: pressed.current, asked: asked.current, middle: middle(), field: caret.current!.field() } : undefined);
   // Away (Home held behind another route): nothing scrolls there, and the page's layout is skipped
   // (content-visibility, off WebKit), so every read laid the whole of Home out again (2026-12-10: about 490 ms
   // of one Org node pick on the user's page weight). Nothing is read or held while away; once the
@@ -282,11 +289,11 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     if (held) followRedrawn(held, box, rowsRef.current, rowKeyRef.current);
     // The held row; for a row that left its place in a box with `reading`, a neighbour: the row being
     // read, the one before it, else after it; the top of the view, gone (drawn again in another group),
-    // the one after it (still in view), else before. The top of the view only moved in the order (his
+    // the one after it (still in view), else before; the one before it for the row across the middle. The top of the view only moved in the order (his
     // leaving lets the order follow) is let go, as before: holding a neighbour scrolled the list away.
     const prev = held ? { el: held.prev, top: held.prevTop, ok: drawn(held.prev) } : null;
     const next = held ? { el: held.next, top: held.nextTop, ok: drawn(held.next) } : null;
-    const near = !held || !readingRef.current ? [] : held.read ? [prev!, next!] : drawn(held.el) ? [] : [next!, prev!];
+    const near = !held || !readingRef.current ? [] : held.read ? [prev!, next!] : drawn(held.el) ? [] : held.foot !== undefined ? [prev!, next!] : [next!, prev!];
     const place = held ? heldPlace([{ el: held.el, top: held.top, ok: drawn(held.el) && stillInOrder(held) }, ...near]) : null;
     // Where this keep means to put the held row (its mark, less his own scroll since): carriedTop below.
     let wanted: number | null = null;
@@ -317,7 +324,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
       const at = copyHeld(held, place) ? shrunkCopyTop(place.top, held.height, now, box.clientHeight)
         : held.asked && place.el === held.el ? place.top - (partSeen(held, box.getBoundingClientRect().top, box.clientHeight)?.moved ?? 0)
         : inField !== undefined ? place.top - inField
-        : held.read && place.el === held.el ? cutReadTop(place.top, held.height, now, box.clientHeight, hisStill(held), partSeen(held, box.getBoundingClientRect().top, box.clientHeight)) : place.top;
+        : (held.read || held.foot !== undefined) && place.el === held.el ? cutReadTop(place.top, held.height, now, box.clientHeight, hisStill(held), partSeen(held, box.getBoundingClientRect().top, box.clientHeight)) : place.top;
       const mark = { top: at, scrollTop: held.scrollTop - pull };
       wanted = mark.top - (box.scrollTop - mark.scrollTop);
       if (readingRef.current) {
@@ -527,6 +534,15 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
       const inField = e.type === 'keydown' && e.target instanceof Element && isTypingField(e.target);
       input.current = stepScrollInput(input.current, { type: e.type, buttons: (e as MouseEvent).buttons, key: (e as KeyboardEvent).key, inField }, performance.now());
     };
+    const repick = () => { if (!away()) atRest(glides.current, () => { anchor.current = pick(box); }); };
+    // What his act changes is laid out from the row at the top (`middle`); once it is, the line at the middle holds again.
+    const onAct = () => {
+      const held = anchor.current;
+      if (!stillRef.current || !partsRef.current || !held || !acts.current?.act()) return;
+      if (!held.read && held.foot !== undefined) repick();
+      requestAnimationFrame(() => setTimeout(() => { if (anchor.current && !acts.current?.act()) repick(); }, 0));
+    };
+    const settling = setTimeout(() => { settled.current = true; if (stillRef.current && anchor.current) repick(); }, SETTLES_MS);
     const onCaret = (e: Event) => { if (partsRef.current) caret.current!.focused(e.target); };
     // He writes: the field holds from here if it did not (he had sent from it). Its last word out is his doing, no send.
     const onWords = (e: Event) => {
@@ -542,6 +558,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     acts.current = readingRef.current ? watchHisAct() : null;
     if (readingRef.current) {
       for (const t of SCROLL_INPUT_EVENTS) window.addEventListener(t, onInput, { capture: true, passive: true });
+      for (const t of HIS_ACT_EVENTS) window.addEventListener(t, onAct, { capture: true, passive: true });
     }
     box.addEventListener('scroll', onScroll, { passive: true });
     box.addEventListener('focusin', onCaret, { capture: true, passive: true });
@@ -628,6 +645,9 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
         box.removeEventListener(SCROLL_HOLD_EVENT, onHold);
         jumped.current = null;
         for (const t of SCROLL_INPUT_EVENTS) window.removeEventListener(t, onInput, true);
+        for (const t of HIS_ACT_EVENTS) window.removeEventListener(t, onAct, true);
+        clearTimeout(settling);
+        settled.current = false;
         acts.current?.stop();
         acts.current = null;
         ro?.disconnect();

@@ -97,7 +97,9 @@ export function shrunkCopyTop(top: number, was: number | undefined, now: number,
  * 53 px). Pure.
  */
 export function cutReadTop(top: number, was: number | undefined, now: number, view: number, his: boolean, seen?: { moved: number | undefined; foot: boolean }): number {
-  if (his || was === undefined || top >= -ANCHOR_SLOP_PX) return top;
+  if (his || was === undefined) return top;
+  // Its top in view: the part he looks at holds when the reader of the row knows it (PartLook `middle`), else the top.
+  if (top >= -ANCHOR_SLOP_PX) return top - (seen?.moved ?? 0);
   const bottom = top + was;
   if (bottom <= 0) return top;
   if (seen?.moved !== undefined) return top - seen.moved;

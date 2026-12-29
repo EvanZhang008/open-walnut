@@ -44,6 +44,8 @@ const COAST_MS = 1500;
 let inputAt = -Infinity;
 let actAt = -Infinity;
 let touchAt = -Infinity;
+/** What he scrolled by the wheel in all, and how often a finger moved: a move right after a press may be his own scroll. */
+let wheeled = 0, dragged = 0;
 /** A pointer is held down: a scrollbar drag tells of nothing but the scrolling, and often not of its end. */
 let down = false;
 let listening = false;
@@ -59,6 +61,8 @@ function listen(): void {
     const letter = e.type === 'keydown' && types(e as KeyboardEvent);
     if (!letter || !inProse(e.target)) actAt = now;
     if (e.type.startsWith('touch')) touchAt = now;
+    if (e.type === 'wheel') wheeled += (e as WheelEvent).deltaY;
+    if (e.type === 'touchmove') dragged++;
     if (e.type === 'pointerdown') down = true;
     if (e.type === 'pointerup') down = false;
     if (!letter) inputAt = now;
@@ -235,7 +239,7 @@ export function watchStill(box: HTMLElement, { name, of, rows, follows, far }: S
     pressed = undefined;
     pressWrites = [];
     if (!(e.target instanceof Element)) return;
-    const r = box.getBoundingClientRect(), at = performance.now(), from = box.scrollTop, tall = box.scrollHeight;
+    const r = box.getBoundingClientRect(), at = performance.now(), from = box.scrollTop, tall = box.scrollHeight, wheel = wheeled, finger = dragged;
     const key = e.target.closest('[data-testid]')?.getAttribute('data-testid') ?? nameOf(e.target);
     const lines = [e.clientY, r.top + r.height * 0.2, r.top + r.height * 0.5, r.top + r.height * 0.8].map((y) => document.elementFromPoint(r.left + r.width * 0.4, y)).filter((el): el is Element => !!el && el !== box && box.contains(el))
       .map((el) => ({ el, row: el.closest(ROW), top: el.getBoundingClientRect().top }));
@@ -243,7 +247,7 @@ export function watchStill(box: HTMLElement, { name, of, rows, follows, far }: S
       pressed = undefined;
       if (stopped || inputAt > at + PRESS_MS / 3 || follows?.()) return;
       const by = lines.map(({ el, row, top }) => ({ row: idOf(row), y: Math.round(top - r.top), by: el.isConnected ? Math.round(el.getBoundingClientRect().top - top) : null }));
-      if (by.some((l) => l.by === null || Math.abs(l.by) > PRESS_PX)) log.info('still', `${name}: what his press moved`, { of, key, by, scroll: [Math.round(from), Math.round(box.scrollTop)], height: [tall, box.scrollHeight], writes: pressWrites });
+      if (by.some((l) => l.by === null || Math.abs(l.by) > PRESS_PX)) log.info('still', `${name}: what his press moved`, { of, key, by, scroll: [Math.round(from), Math.round(box.scrollTop)], his: [Math.round(wheeled - wheel), dragged - finger], height: [tall, box.scrollHeight], writes: pressWrites });
     }), PRESS_MS);
   };
   box.addEventListener('pointerdown', onPress, { capture: true, passive: true });

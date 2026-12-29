@@ -142,6 +142,11 @@ export function pickAnchor(box: HTMLElement, rows: string, hint: Element | null,
   if (box.scrollTop <= 0 && !still) return null;
   const edge = box.getBoundingClientRect().top;
   const height = box.clientHeight;
+  if (still && look?.middle) {
+    const row = acrossMiddle(rowsIn(box, rows), edge + height / 2, hint);
+    const held = row && readAnchor(box, rows, row, look);
+    if (held) return { ...held, read: false };
+  }
   let found: { el: Element; top: number; prev: Element | null; next: Element | null } | null = null;
   let scope: Element = box;
   for (;;) {
@@ -159,6 +164,18 @@ export function pickAnchor(box: HTMLElement, rows: string, hint: Element | null,
   if (!found) return null;
   const topOf = (row: Element | null) => (row && hasBox(row) ? row.getBoundingClientRect().top - edge : undefined);
   return { el: found.el, top: found.top, scrollTop: box.scrollTop, prev: found.prev, next: found.next, prevTop: topOf(found.prev), nextTop: topOf(found.next) };
+}
+
+/** The innermost row of `list` across `y` on the screen, looked for from `hint`, the row held before; null in a gap or past the rows. */
+function acrossMiddle(list: Element[], y: number, hint: Element | null): Element | null {
+  const i = firstReaching(list, y, hint ? Math.max(0, list.indexOf(hint)) : 0);
+  if (i < 0 || list[i]!.getBoundingClientRect().top > y) return null;
+  let row = list[i]!;
+  for (let j = i + 1; j < list.length && row.contains(list[j]!); j++) {
+    const r = list[j]!.getBoundingClientRect();
+    if (r.height > 0 && r.top <= y && r.bottom > y) row = list[j]!;
+  }
+  return row;
 }
 
 /**
@@ -191,7 +208,7 @@ export function readAnchor(box: HTMLElement, rows: string, el: Element, look?: P
   const prev = i > 0 ? list[i - 1] : null;
   const next = i >= 0 ? list[i + 1] ?? null : null;
   const topOf = (row: Element | null) => (row && hasBox(row) ? row.getBoundingClientRect().top - edge : undefined);
-  const seen = look && (look.asked || r.top - edge < -ANCHOR_SLOP_PX) ? lookedPart(el, look, edge, box.clientHeight) : null;
+  const seen = look && (look.asked || look.middle || r.top - edge < -ANCHOR_SLOP_PX) ? lookedPart(el, look, edge, box.clientHeight) : null;
   const field = look?.field && el.contains(look.field) ? readField(box, el, look.field) : null;
   return { el, read: true, top: r.top - edge, height: r.height, scrollTop: box.scrollTop, prev, next, prevTop: topOf(prev), nextTop: topOf(next), ...(field ? { field } : {}), ...(seen ? { holds: seen.holds, foot: seen.foot, asked: look!.asked } : {}) };
 }
@@ -208,6 +225,9 @@ export interface PartLook {
   asked?: boolean;
   /** The field his caret is in (scroll-anchor-field.ts caretHold). */
   field?: Element | null;
+  /** The part he looks at holds wherever the row's top is, and with no row of his the row across the middle of the view is his (2026-12-28,
+   *  the user's own page: news drawn into the card he read, over his line and under the card's head, moved that line 166 px and 54 px). */
+  middle?: boolean;
 }
 
 /** The parts (`parts`) `target` is in, the innermost first: what his press was on (PartLook). */
@@ -256,6 +276,12 @@ export function lookedPart(row: Element, look: PartLook, edge: number, view: num
   // card he typed in by what came in above it (2026-12-23: 54 px at 800, his Follow up). Another holds.
   while (i >= 0 && r.bottom > edge + view && pinnedBelow(list[i]!, row)) { drop(i); i = looked(); }
   const part = i >= 0 ? list[i]! : null;
+  // While he does nothing, the line at the middle of the view comes first: what grows in the part over that line moves it by
+  // nothing, and it is found again by its words when the part is drawn anew (drawnAgain).
+  if (part && look.middle && !at[i]!.pressed && at[i]!.top < view / 2) {
+    const line = topLineIn(part, edge + view / 2, edge + view);
+    if (line && !line.node.parentElement?.closest(`[${OPENS_ABOVE}]`)) holds.push({ node: line.node, offset: line.offset, top: line.top - r.top });
+  }
   if (part) add(i);
   // His field holds for the words he writes in it. Sent, or with none in it, what he reads holds, and his message and
   // its answer grow below that (2026-12-23, "this page must be static": they pushed the words above it up 118, then 168 px).
@@ -322,6 +348,24 @@ function footOf(row: Element): Element | null {
 }
 
 /**
+ * What stands in `row` now for `gone`, a line or a part of it drawn anew: the one with the very same words. None for a word or two,
+ * or when two say it: either could be the wrong place. Without it the card held its top, and what opened over the line he read in
+ * the same drawing pushed that line down by all of its height (2026-12-29, his page: 3,913 px).
+ */
+export function drawnAgain(gone: Node, row: Element): Node | null {
+  const words = gone.textContent ?? '';
+  if (words.trim().length < 12) return null;
+  let found: Node | null = null;
+  const text = gone.nodeType === Node.TEXT_NODE, of = row.ownerDocument.createTreeWalker(row, text ? NodeFilter.SHOW_TEXT : NodeFilter.SHOW_ELEMENT);
+  for (let n = of.nextNode(); n; n = of.nextNode()) {
+    if (n.nodeName !== gone.nodeName || (!text && (n as Element).className !== (gone as Element).className) || n.textContent !== words) continue;
+    if (found && !found.contains(n)) return null;
+    found ??= n;
+  }
+  return found;
+}
+
+/**
  * What `held` saw of itself (lookedPart) as cutReadTop reads it: how far the first of its holdings still drawn in it moved in it since it was read (undefined once none is), and whether its part was in its foot. Undefined when its parts are not known.
  * `edge` and `view` (the box's top edge and height): read before the scroll is put back, so the row may
  * stand where the change left it. While it ends below the view, a holding pinned at the box's bottom (or
@@ -335,11 +379,12 @@ export function partSeen(held: Pick<Anchor, 'el' | 'holds' | 'foot'>, edge = -In
   const row = held.el.getBoundingClientRect();
   const below = row.bottom > edge + view;
   for (const h of held.holds ?? []) {
-    if (!h.node.isConnected || !held.el.contains(h.node) || (h.node.nodeType === 1 && !drawn(h.node as Element))) continue;
-    if (h.typed && !(h.node as Element).querySelector('textarea')?.value) continue;
-    const el = h.node.nodeType === 1 ? (h.node as Element) : h.node.parentElement;
+    const node = h.node.isConnected ? h.node : h.typed ? null : drawnAgain(h.node, held.el);
+    if (!node || !held.el.contains(node) || (node.nodeType === 1 && !drawn(node as Element))) continue;
+    if (h.typed && !(node as Element).querySelector('textarea')?.value) continue;
+    const el = node.nodeType === 1 ? (node as Element) : node.parentElement;
     if (below && el && pinnedBelow(el, held.el)) continue;
-    const at = lineTopOf(h.node, h.offset);
+    const at = lineTopOf(node, h.offset);
     if (at !== null) return { moved: at - row.top - h.top, foot: held.foot };
   }
   return { moved: undefined, foot: held.foot };

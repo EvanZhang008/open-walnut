@@ -1,0 +1,138 @@
+/**
+ * He stopped to read in a session chat and touches nothing: whatever comes in, the line he looks at stays where it is
+ * on the screen in every painted frame (2026-12-28, the user, of a chat that went 3,217 px up by itself as a turn's
+ * rows were saved: nothing new may disturb what he reads). Every kind of update a running turn sends is played while
+ * he stands in the middle of the chat, then a scroll no part of the page owns: a writer added later is held to the
+ * same rule in one place (web/src/utils/still-watch.ts `far`), so it needs no entry here.
+ *
+ * And what must move still does: following the newest message, older rows drawn above him, and a jump of his own.
+ */
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { createEnvelopeKit } from '../../../src/core/peers/envelope-kit'
+import { MOCK_SESSION_ID as SID, injectEvent, mockSession, open, streamTools, waitForStream, waitForWs } from './mock-session-harness'
+import { at, pinExperiment } from './chat-late-growth-helpers'
+
+type Row = Record<string, unknown>
+const kit = createEnvelopeKit()
+const para = (k: string, n: number) => Array.from({ length: n }, (_, i) => `RS ${k}.${i} the seedlings are up and the netting holds against the birds until the end of the month, so nothing moves before then.`).join('\n\n')
+let n = 0
+const ask = (): Row => ({ role: 'user', text: `RS_ASK ${++n} which bed is next?`, msgId: `u${n}`, timestamp: at(n) })
+const said = (len: number): Row => ({ role: 'assistant', text: para(`t${++n}`, len), msgId: `a${n}`, timestamp: at(n) })
+const call = (): Row => ({ role: 'assistant', text: '', msgId: `c${++n}`, timestamp: at(n), tools: [{ name: 'Bash', toolUseId: `toolu_rs_${n}`, input: { command: `echo ${n}` }, result: `out ${n}` }] })
+const note = (): Row => ({ role: 'user', msgId: `n${++n}`, timestamp: at(n), text: kit.buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut', 'about-task': 'abcd1234', outcome: 'status', title: `RS note ${n}` }, body: para(`n${n}`, 3) }) })
+const ack = (): Row => ({ role: 'assistant', msgId: `k${++n}`, timestamp: at(n), text: '<walnut-turn status="agent-ack"/>' })
+
+async function stream(page: Page, r: Row) {
+  for (const t of (r.tools ?? []) as { toolUseId: string; input: { command: string }; result: string }[]) await streamTools(page, [[t.toolUseId, t.input.command, t.result]])
+  if (r.text) await injectEvent(page, 'session:text-delta', { sessionId: SID, delta: r.text, msgId: r.msgId })
+}
+const saved = (page: Page) => injectEvent(page, 'session:batch-completed', { sessionId: SID, count: 1 })
+
+/**
+ * Watches the line at the middle of the chat in every frame, from now on: where it stood, and the farthest it was painted
+ * from there. Read where a frame ends (a ResizeObserver made last, told of a speck that changes size every frame), after
+ * the chat's own observers: a frame callback runs before them and sees what they put back before it is painted.
+ */
+const watch = (hist: Locator) => hist.evaluate((b) => {
+  const w = window as unknown as { __rs?: { frames: number; far: number; line: string; stop: boolean } }
+  if (w.__rs) w.__rs.stop = true
+  const r = b.getBoundingClientRect()
+  const line = [...b.querySelectorAll('p')].find((p) => p.getBoundingClientRect().bottom > r.top + r.height / 2)!
+  const words = line.textContent!, stood = line.getBoundingClientRect().top
+  const s = w.__rs = { frames: 0, far: 0, line: words.slice(0, 12), stop: false }
+  const speck = document.body.appendChild(document.createElement('i'))
+  speck.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;visibility:hidden'
+  const look = () => {
+    if (s.stop) { ro.disconnect(); speck.remove(); return }
+    s.frames++
+    const p = line.isConnected ? line : [...b.querySelectorAll('p')].find((x) => x.textContent === words)
+    const by = p ? p.getBoundingClientRect().top - stood : 9999
+    if (Math.abs(by) > Math.abs(s.far)) s.far = by
+    requestAnimationFrame(() => { speck.style.width = `${1 + (s.frames % 2)}px` })
+  }
+  const ro = new ResizeObserver(look)
+  ro.observe(speck)
+})
+const seen = (page: Page) => page.evaluate(() => { const s = (window as unknown as { __rs: { frames: number; far: number } }).__rs; return { frames: s.frames, far: Math.round(s.far) } })
+/** After `frames` more frames, the line was painted nowhere else. */
+async function stood(page: Page, what: string, frames = 60) {
+  const from = (await seen(page)).frames
+  await expect.poll(async () => (await seen(page)).frames, { timeout: 60_000 }).toBeGreaterThan(from + frames)
+  expect(Math.abs((await seen(page)).far), `${what}: the line he reads was painted elsewhere (px)`).toBeLessThanOrEqual(1)
+}
+
+async function reading(page: Page) {
+  test.setTimeout(240_000)
+  await pinExperiment(page, true, { chat_render_window_bound: true })
+  const rows: Row[] = []
+  for (let t = 0; t < 10; t++) rows.push(ask(), call(), said(7), note(), call(), ack())
+  rows.push(ask())
+  await mockSession(page, rows, 'running')
+  const hist = await open(page)
+  await waitForWs(page)
+  await waitForStream(page)
+  await expect(hist).toContainText('RS_ASK', { timeout: 60_000 })
+  const b = (await hist.boundingBox())!
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
+  const fromEnd = () => hist.evaluate((e) => e.scrollHeight - e.scrollTop - e.clientHeight)
+  await expect.poll(async () => { await page.mouse.wheel(0, -500); return fromEnd() }, { timeout: 30_000 }).toBeGreaterThan(2200)
+  // The middle of the chat stands on the fifth line of a message: what lands at that message's top lands above his line.
+  await hist.evaluate((b) => {
+    const mid = b.getBoundingClientRect().top + b.clientHeight / 2
+    const off = (p: Element) => p.getBoundingClientRect().top + 8 - mid
+    const line = [...b.querySelectorAll('p')].filter((p) => /^RS t\d+\.4 /.test(p.textContent ?? '')).sort((x, y) => Math.abs(off(x)) - Math.abs(off(y)))[0]!
+    b.dispatchEvent(new Event('walnut:reader-scroll'))
+    b.scrollTop += off(line)
+  })
+  // His last input is over: from here on nothing on the page is his doing (still-watch.ts ACT_MS).
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 3800)))
+  await watch(hist)
+  return { hist, rows, fromEnd }
+}
+
+test('he reads mid chat: no update of a running turn moves the line he looks at, in any frame', async ({ page }) => {
+  const { rows } = await reading(page)
+  const live: Row[] = []
+  const go = async (r: Row) => { live.push(r); await stream(page, r) }
+  await go(call()); await go(said(3)); await stood(page, 'a call and words stream in')
+  rows.push(...live.splice(0)); await saved(page); await stood(page, 'the rows are saved mid turn')
+  await go(call()); await go(call()); rows.push(live.shift()!); await saved(page); await stood(page, 'a part of the rows is saved')
+  await go(said(5)); rows.push(...live.splice(0)); await injectEvent(page, 'session:result', { sessionId: SID, result: 'done', isError: false }); await saved(page); await stood(page, 'the turn ends')
+  rows.push(note()); await saved(page); await go(call()); await go(ack()); rows.push(...live.splice(0)); await injectEvent(page, 'session:result', { sessionId: SID, result: 'done', isError: false }); await saved(page); await stood(page, 'a quiet turn of another task')
+})
+
+test('he reads mid chat: a row above him that grows, shrinks or goes, and a scroll no part owns, leave his line', async ({ page }) => {
+  const { hist } = await reading(page)
+  await hist.evaluate((b) => { (b.children[2] as HTMLElement).style.paddingBottom = '240px' }); await stood(page, 'a row above grows')
+  await hist.evaluate((b) => { (b.children[2] as HTMLElement).style.paddingBottom = '' }); await stood(page, 'and shrinks')
+  await hist.evaluate((b) => {
+    const mid = b.getBoundingClientRect().top + b.clientHeight / 2
+    const line = [...b.querySelectorAll('p')].find((p) => p.getBoundingClientRect().bottom > mid)!
+    line.parentElement!.prepend(Object.assign(document.createElement('div'), { style: 'height:300px' }))
+  }); await stood(page, 'a picture lands in the message he reads, above his line')
+  await hist.evaluate((b) => { b.scrollTop -= 1700 }); await stood(page, 'a writer nobody listed scrolls up')
+  await hist.evaluate((b) => { b.scrollTop = b.scrollHeight }); await stood(page, 'and one to the end')
+  // He types on as he reads: a letter in the composer takes no hold away.
+  await page.locator('.main-page-session-column textarea').first().focus()
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 3800)))
+  await watch(hist)
+  await page.keyboard.press('a')
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 900)))
+  await hist.evaluate((b) => { b.scrollTop -= 1700 }); await stood(page, 'a writer while he types')
+})
+
+test('what must move still moves: his wheel, and the newest message once he is back at the end', async ({ page }) => {
+  const { hist, rows, fromEnd } = await reading(page)
+  // A find or a jump whose rows came slowly says so first, and lands however late.
+  const first = await fromEnd()
+  await hist.evaluate((b) => { b.dispatchEvent(new Event('walnut:reader-scroll')); b.scrollTop += 400 })
+  const was = await fromEnd()
+  expect(was).toBeLessThan(first - 390)
+  await page.mouse.wheel(0, 300)
+  await expect.poll(fromEnd).toBeLessThan(was - 200)
+  await expect.poll(async () => { await page.mouse.wheel(0, 1500); return fromEnd() }, { timeout: 30_000 }).toBeLessThan(3)
+  const r = said(6)
+  await stream(page, r); rows.push(r); await saved(page)
+  await expect(hist).toContainText(`RS t${n}.5`)
+  await expect.poll(fromEnd, { timeout: 20_000 }).toBeLessThan(3)
+})
