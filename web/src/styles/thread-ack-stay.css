@@ -342,7 +342,7 @@ html .wn-notice.wn-notice.is-stay.is-stay { background: var(--ack-stay-ground); 
    room meanwhile, and the foot keeps its height (one small key tall, as before). So the label is never
    drawn over the box's time: the row lays them side by side at every width, and no key is ever cut or
    pushed to a second line. In a foot under 380 px the label's word gives way to its check mark, bare (the word
-   is still said to a screen reader). 380 px: the widest label ("Acknowledged", Undo, Clear all: 243 px)
+   is still said to a screen reader). 380 px: the widest label ("Acknowledged", Undo, Hide all: 243 px)
    beside a time and sender of 125 px. The time line is laid out as on the live box. A label drawn at his
    press ([data-at-press]) keeps its own place: its inline style wins. Only a list's card (.org-thread):
    a thread card drawn in the chat has its own seat (chat-thread-card.css). */
@@ -361,6 +361,8 @@ html .wn-notice.wn-notice.is-stay.is-stay { background: var(--ack-stay-ground); 
 /* What Clear all clears is said where the row holds it: a side rail at its narrowest has 219 px, and with it the box's
    time broke in two and the key stood past the card's edge (2026-12-23). The key's name says it at every width. */
 @container thread-list (max-width: 387.98px) { .thread-ack-stay-more { display: none; } }
+/* With "Acknowledged" beside the keys (the card without its keys below) the label is 317 px since the key says what it hides: beside a time and sender of 125 px, in a list of 442, the time was cut (2026-12-29). */
+@container thread-list (max-width: 519.98px) { .org-thread:not(.is-keys-below) .thread-ack-stay-more { display: none; } }
 @container stay-foot (max-width: 379.98px) {
   .thread-ack-stay-label.is-slot.is-end .thread-ack-stay-said {
     position: absolute;
