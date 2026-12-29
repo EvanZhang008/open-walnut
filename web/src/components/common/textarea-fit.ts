@@ -62,17 +62,6 @@ export function fitTextarea(el: HTMLTextAreaElement): void {
   });
 }
 
-/**
- * Only ever taller, for a box that got narrower (its lines can only wrap more). It never sets the
- * height to auto first: that collapse clamps the transcript beside the composer when it sits at
- * its end, and when the height then comes back the same, nothing resized for its pin to answer,
- * so the newest row stayed 73px under the composer (the scrollbar a full box shows narrows it).
- */
-export function growTextarea(el: HTMLTextAreaElement): void {
-  if (el.scrollHeight <= el.clientHeight) return;
-  setHeight(el, el.scrollHeight, maxHeightOf(el));
-}
-
 /** A box's own rules: its most height (read with the sizes), and whether it scrolls only past it. */
 export interface FitRules { max: (el: HTMLTextAreaElement) => number; overflow: boolean }
 const COMPOSER: FitRules = { max: maxHeightOf, overflow: true };
@@ -148,7 +137,14 @@ function modeOf(asks: Asks): FitMode {
   return modes.includes('fit') ? 'fit' : 'grow';
 }
 
-/** Every box asked, in phases: modes (their reads), autos (writes), sizes (reads), heights (writes). */
+/**
+ * Every box asked, in phases: modes (their reads), autos (writes), sizes (reads), heights (writes).
+ *
+ * A box that only grows is never set to auto first: that collapse clamps the transcript beside the
+ * composer when it sits at its end, and when the height then comes back the same, nothing resized for
+ * its pin to answer, so the newest row stayed 73px under the composer (the scrollbar a full box shows
+ * narrows it).
+ */
 export function fitDue(due: Queue = afterCommit): void {
   const jobs = [...due].filter(([el]) => el.isConnected);
   due.clear();

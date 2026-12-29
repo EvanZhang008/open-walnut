@@ -68,6 +68,7 @@ import { SESSION_NOTE_LABEL, SIDE_CHAT_LABEL } from './composer-words';
 import { dropFitNextFrame, fitAfterCommit, fitAsked, fitNextFrame, fitTextarea, keptBoxFit, maxHeightOf, type FitRules } from '@/components/common/textarea-fit';
 import { keyFit, styleKeeper } from './key-fit';
 import { useSteadyProps } from './steady-props';
+import { AfterSlotsDraw, ComposerSlotsProvider, slotsApart } from './composer-slots';
 import { keptFitKey, useKeptFit } from '@/components/common/kept-fit';
 import { afterLayout } from '@/utils/after-layout';
 import { typingOutside } from '@/utils/focus-unless-typing';
@@ -409,9 +410,10 @@ interface ChatInputProps {
   };
   /** READ-ONLY mirror of the composed text, for `controlsSlot` controls that need
    *  to react to it (e.g. enabling a "save as task" button once something is typed).
-   *  This does NOT make the input controlled — it only reports. Fired from an effect
-   *  on `value`, so every mutation path is covered (draft restore, prefill, mention
-   *  rewrite, voice insert, post-send reset), not just typing. */
+   *  This does NOT make the input controlled, it only reports: from the key itself, once a
+   *  send's own handler has returned, and from an effect on `value` for every other path (draft
+   *  restore, prefill, mention rewrite, voice insert). The same text is not told twice in a row, and it
+   *  is told trimmed, so a key that only adds a space at the end tells nothing. */
   onValueChange?: (text: string) => void;
   /** Plain "@Name" spans drawn as pills (a topic's members, TopicComposer); keep it stable (useMemo). */
   namedPills?: NamedSpans;
@@ -470,11 +472,15 @@ interface ChatInputProps {
 /** The message box keeps its own crash: the conversation above it and the rest of
  *  the page stay, and Retry mounts it again (its draft is kept under draftKey). */
 export function ChatInput(props: ChatInputProps) {
-  // Its owner draws for what the box does not show (a task written, a card around it): the box then does not (steady-props.ts).
-  const steady = useSteadyProps(props);
+  // Its owner draws for what the box does not show (a task written, a card around it): the box then does not
+  // (steady-props.ts), and a node the owner puts in it draws in its own place (composer-slots.tsx).
+  const { nodes, rest } = slotsApart(props);
+  const steady = useSteadyProps(rest);
   return (
     <RegionErrorBoundary region="composer" compact ids={{ draftKey: props.draftKey }} resetKey={props.draftKey}>
-      <ComposerBody {...steady} />
+      <ComposerSlotsProvider nodes={nodes}>
+        <ComposerBody {...steady} />
+      </ComposerSlotsProvider>
     </RegionErrorBoundary>
   );
 }
@@ -684,6 +690,10 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   // rows would have no label and nothing to press.
   const addMenuRowIds = !addMenuControls?.handleRef.current ? [] : addMenuControls.ids.filter((id) =>
     (id !== 'note' && id !== 'btw') || !!addMenuControls.handleRef.current?.folded(id));
+  // Open, the menu draws again when the controls row says something else: that row draws without this box.
+  const [, drawMenu] = useState(0);
+  const controlsSay = () => addMenuControls?.ids.map((id) => `${addMenuControls.handleRef.current?.state(id)} ${addMenuControls.handleRef.current?.folded(id)}`).join('\n');
+  const menuDrawnFor = plusOpen ? controlsSay() : undefined;
 
   // Draft persistence: debounce save to localStorage
   const draftTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -1078,13 +1088,14 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     };
   }, [boxKeeper]);
 
-  // Report the composed text upward (read-only mirror — see onValueChange). ONE
-  // effect on `value` instead of calls inside the handlers: the value also changes
-  // from paths no handler sees (localStorage draft restore, prefill, mention
-  // rewrite, post-send reset), and each of those must reach the consumer too.
+  // Report the composed text upward (read-only mirror, see onValueChange), from three places:
+  // - its key (handleChange), so an owner that keeps the text draws with this box, once: told from
+  //   the effect alone, each key drew the owner and this box a second time;
+  // - a send, once its handler has returned (dispatchSend): words that land and go in one batch
+  //   leave `value` as it was, so no effect runs for them;
+  // - the effect on `value`, for the paths no handler sees (a stored draft, a prefill, a mention rewrite).
+  // The same composed text is told once, and it is trimmed: a space added at the end tells nothing.
   // Ref-mirrored so a fresh arrow from the parent doesn't re-fire the effect.
-  // A typed text is told from its key (handleChange), so an owner that keeps it draws with this box,
-  // once: told from the effect alone, each key drew the owner and this box a second time.
   const onValueChangeRef = useRef(onValueChange);
   onValueChangeRef.current = onValueChange;
   const toldRef = useRef<string | null>(null);
@@ -1453,6 +1464,9 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
       if (sentKey && restored) draftSentBack(sentKey, text, sentMark, keeperRef.current);
     };
     const result = cb(message, imgs.length > 0 ? imgs : undefined, origin);
+    // The owner hears of the emptied box here, and only once its handler has run: a handler takes what goes
+    // with the words while they are still in the box as the owner knows it (card-field-lock.ts).
+    tellValue(valueRef.current, tableRef.current);
     if (result instanceof Promise) {
       result.then((ok) => {
         if (ok) { clearSentDraft(sentKey, text, sentMark); settleAttachments(); accepted(); }
@@ -2562,6 +2576,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
           </button>
           {plusOpen && (
             <div ref={plusMenuRef} className="chat-plus-menu wn-overlay wn-menu" role="menu" onPointerDown={(event) => event.stopPropagation()} style={menuPlacementStyle(plusPlacement)}>
+              <AfterSlotsDraw then={() => { if (controlsSay() !== menuDrawnFor) drawMenu((n) => n + 1); }} />
               <button
                 className="chat-plus-menu-item"
                 onClick={handleAttachClick}

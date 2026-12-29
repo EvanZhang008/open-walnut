@@ -574,6 +574,9 @@ export const SessionPanel = memo(function SessionPanel(props: SessionPanelProps)
 
 /** The composer controls a plain chat (the browser side panel) shows: the mode and the model pill (its effort inside). */
 const PLAIN_CHAT_CONTROLS: ReadonlySet<string> = new Set(['mode', 'model']);
+/** The composer controls the "+" menu lists; the note's own while there is no note. Fixed lists: a new one at each
+ *  draw of the panel would draw its message box too (components/chat/steady-props.ts). */
+const ADD_MENU_IDS = ['output', 'btw', 'note'], ADD_MENU_IDS_NOTED = ['output', 'btw'];
 
 /**
  * The title a replaced session's panel showed, by the session that replaced it: the new session's
@@ -3460,7 +3463,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // Main's page beside a question's: the panel's full composer controls (see ownComposerLight).
   const mainFullComposer = session && !plainChat && ownComposerLight ? {
     controlsSlot: <ComposerControlsBar className="session-mode-bar" sessionId={sessionId} controls={composerControls({ openNonce: modelPickerRequest })} handleRef={composerControlsRef} />,
-    addMenuControls: { handleRef: composerControlsRef, ids: ['output', 'btw', ...(noteState.hasNote ? [] : ['note'])] },
+    addMenuControls: { handleRef: composerControlsRef, ids: noteState.hasNote ? ADD_MENU_IDS_NOTED : ADD_MENU_IDS },
     plusMenuActions: plusActions,
     ...(toggleSessionMode ? { onToggleMode: toggleSessionMode } : {}),
   } : undefined;
@@ -3877,7 +3880,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             promptRecallKey={sessionId}
             sendBlocked={macSessionAway}
             plusMenuActions={engineSettingsEntry.plusMenuActions}
-            addMenuControls={{ handleRef: planComposerControlsRef, ids: ['output', 'btw', ...(noteState.hasNote ? [] : ['note'])] }}
+            addMenuControls={{ handleRef: planComposerControlsRef, ids: noteState.hasNote ? ADD_MENU_IDS_NOTED : ADD_MENU_IDS }}
             controlsSlot={session ? (
               <ComposerControlsBar className="session-mode-bar" sessionId={sessionId} controls={planComposerControls} handleRef={planComposerControlsRef} />
             ) : undefined}
@@ -4796,7 +4799,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
                 )}
               </>
             ) : undefined}
-            addMenuControls={plainChat ? undefined : { handleRef: composerControlsRef, ids: ['output', 'btw', ...(noteState.hasNote ? [] : ['note'])] }}
+            addMenuControls={plainChat ? undefined : { handleRef: composerControlsRef, ids: noteState.hasNote ? ADD_MENU_IDS_NOTED : ADD_MENU_IDS }}
             // The note is the composer card's top band, always shown once a note exists
             // (and while composing a new one from the pill or the kebab).
             noteSlot={<SessionNotesBar

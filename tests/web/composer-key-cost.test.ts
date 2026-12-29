@@ -17,7 +17,9 @@ import { taskRefTag } from '../../web/src/utils/entity-ref-tags'
 
 const drew = vi.hoisted(() => ({ n: 0 }))
 vi.mock('../../web/src/utils/render-count', async (own) => ({ ...(await own<object>()), countRender: (what: string) => { if (what === 'ChatInput') drew.n++ } }))
-vi.mock('../../web/src/components/common/MicButton', () => ({ MicButton: () => null }))
+/** What the box handed its mic: a test speaks through it. */
+const mic = vi.hoisted(() => ({ onTranscribe: (_words: string) => {} }))
+vi.mock('../../web/src/components/common/MicButton', () => ({ MicButton: (p: typeof mic) => { mic.onTranscribe = p.onTranscribe; return null } }))
 vi.mock('../../web/src/components/chat/MentionPalette', () => ({ MentionPalette: () => null }))
 vi.mock('../../web/src/components/chat/FileMentionPopup', () => ({ FileMentionPopup: () => null }))
 vi.mock('../../web/src/components/chat/CommandPalette', () => ({ CommandPalette: () => null }))
@@ -172,5 +174,69 @@ describe('what he sees is as it was', () => {
     const { Event } = page.doc.defaultView as unknown as { Event: typeof globalThis.Event }
     await act(async () => { el.dispatchEvent(Object.assign(new Event('keydown', { bubbles: true }), { key: 'Enter', keyCode: 13 })) })
     expect(sent).toEqual(['second: water'])
+  })
+})
+
+describe('what an owner is told of the text', () => {
+  /** What the owner heard, in order: each text it was told, and each send as its handler began. */
+  let heard: string[] = []
+  const listening = (taken: () => void | Promise<boolean> = () => {}, more: object = {}) => (draftKey: string) =>
+    h(ChatInput, { onSend: (t: string) => { heard.push(`send: ${t}`); return taken() }, onValueChange: (t: string) => { heard.push(`told: ${t}`) }, draftKey, ...more } as never)
+  const mounted = async (of: (key: string) => unknown, text = '') => { const el = await mount(of, text); heard = []; return el }
+  const say = async (el: HTMLTextAreaElement, type: string, more: object = {}) => {
+    const { Event } = page.doc.defaultView as unknown as { Event: typeof globalThis.Event }
+    // A landing that waited for an input method comes in a task of its own.
+    await act(async () => { el.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), more)); await new Promise((r) => setTimeout(r, 5)) })
+  }
+  const enter = (el: HTMLTextAreaElement) => say(el, 'keydown', { key: 'Enter', keyCode: 13 })
+
+  it('a send: the box is empty, told once, after the handler began; the same first letter is told again', async () => {
+    const el = await mounted(listening())
+    await key(el, 'w')
+    await enter(el)
+    await key(el, 'w')
+    expect(heard).toEqual(['told: w', 'send: w', 'told: ', 'told: w'])
+  })
+
+  it('an owner that keeps the text draws with the box at a send too: no second draw to be told', async () => {
+    const el = await mount((draftKey) => h(Keeps, { draftKey }), 'water')
+    const alone = await mount(BOXES['a chat\'s composer']!, 'water')
+    drew.n = 0
+    await enter(alone)
+    const own = drew.n
+    drew.n = 0; told.length = 0
+    await enter(el)
+    expect(told).toEqual([''])
+    expect(drew.n).toBe(own)
+  })
+
+  it('a refused send: told empty, then the words that came back', async () => {
+    let answer = (_ok: boolean) => {}
+    const el = await mounted(listening(() => new Promise<boolean>((done) => { answer = done })), 'water the beds')
+    await enter(el)
+    expect(heard).toEqual(['send: water the beds', 'told: '])
+    await act(async () => { answer(false) })
+    expect(el.value).toBe('water the beds')
+    expect(heard).toEqual(['send: water the beds', 'told: ', 'told: water the beds'])
+  })
+
+  it('dictated words: told as they land, once', async () => {
+    const el = await mounted(listening(), 'water')
+    await act(async () => { mic.onTranscribe('the beds') })
+    expect(el.value).toBe('water the beds')
+    expect(heard).toEqual(['told: water the beds'])
+  })
+
+  it('dictated words that land and go in one moment, their send having waited for an input method: told empty at the end', async () => {
+    const el = await mounted(listening(undefined, { allowEmptySend: true }))
+    // Send can be pressed over an empty box (a picture is in it, or its owner allows it).
+    // A page with no composition events of its own: React reads them from the input method's keys.
+    await say(el, 'keydown', { key: 'Process', keyCode: 229 })
+    await act(async () => { mic.onTranscribe('water the beds') })
+    await say(page.doc.querySelector('.chat-send-btn-icon') as unknown as HTMLTextAreaElement, 'click')
+    expect(heard).toEqual([])
+    await say(el, 'keyup', { key: ' ', keyCode: 32 })
+    expect(el.value).toBe('')
+    expect(heard).toEqual(['told: water the beds', 'send: water the beds', 'told: '])
   })
 })
