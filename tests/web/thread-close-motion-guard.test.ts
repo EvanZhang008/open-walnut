@@ -421,6 +421,7 @@ describe('what his own acknowledge draws below its copy waits until the copy lea
       'web/src/components/org/ThreadCompactBox.tsx',
       'web/src/components/org/ThreadGroupHead.tsx',
       'web/src/components/org/ThreadTriageGroup.tsx',
+      'web/src/components/org/card-late.tsx',
       'web/src/components/org/thread-card-boxes.tsx',
       'web/src/components/org/thread-exchange.tsx',
       'web/src/components/org/thread-fold.tsx',

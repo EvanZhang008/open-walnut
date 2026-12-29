@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { fullTime } from '@/utils/time';
 import { Ago } from './card-clock';
+import { LateLine } from './card-late';
 import type { ThreadDescription } from './thread-description';
 import { ThreadDescriptionRow } from './thread-description-row';
 import { threadSummarySource } from './thread-text-source';
@@ -30,8 +31,6 @@ interface Props {
   back?: { from: string; word: string; why: string } | null;
   /** The thread it asks again about. */
   follows?: string | undefined;
-  /** That its agent let it wait too long, whole: a narrow card says the short of it (LightOverdue). */
-  late?: string | undefined;
   /** It says which node it came here from. */
   moved?: boolean;
   /** Its tasks, else all but those its `words` name already. */
@@ -40,12 +39,7 @@ interface Props {
 
 const DOT = ' \u00b7 ';
 
-/** "Nothing new from Garden on this \u00b7 last activity 3 days ago" (core/org/thread-view.ts overdueParts); on a narrow card "Nothing new \u00b7 3 days ago", one line for three (2026-12-28), and what its latest line opens has it whole. */
-export function LightOverdue({ parts: [what, whose, since, woke] }: { parts: readonly string[] }) {
-  return <>{what}<span className="light-wide">{whose}</span><span className="light-narrow" aria-hidden="true">{DOT}</span>{since}<span className="light-wide">{woke}</span></>;
-}
-
-export function LightDetails({ id, t, state, now, all, node, description, from, at, writer, watched, back, follows, moved, late, tasks, words }: Props) {
+export function LightDetails({ id, t, state, now, all, node, description, from, at, writer, watched, back, follows, moved, tasks, words }: Props) {
   return (
     <div id={id} className="thread-light-details" data-testid="org-thread-details">
       <ThreadDescriptionRow t={t} state={state} description={description} source={threadSummarySource(t)} whole />
@@ -57,7 +51,7 @@ export function LightDetails({ id, t, state, now, all, node, description, from, 
         {follows && <>{DOT}<span>Follow-up to {'\u201c'}{follows}{'\u201d'}</span></>}
         {moved && t.movedFrom && <>{DOT}<span data-testid="org-thread-moved-from" title={t.movedFrom.why}>Moved here from {t.movedFrom.title}</span></>}
       </p>
-      {late && <p className="thread-light-line light-narrow" data-testid="org-thread-overdue-whole">{late}</p>}
+      <LateLine whole />
       {all && <ThreadParentLine t={t} all={all} state={state} node={node} />}
       <TaskChips t={t} state={state} node={node} {...(tasks ? { ids: tasks } : words !== undefined ? { words } : {})} />
       <ThreadIdMark id={t.id} node={node} />

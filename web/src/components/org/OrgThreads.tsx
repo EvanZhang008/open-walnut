@@ -126,7 +126,7 @@ import { boxesBesideSent, standingOf, useSends } from './sent-in-place';
 import { KEYS_BELOW_CARD, KeysBelowPlace, useKeysBelow } from './keys-below';
 import { LIGHT_CARD, ToolsInHead, useLightCard } from './light-card';
 import { bringBack } from './RequestCard';
-import { LightDetails, LightOverdue } from './thread-light-details';
+import { LightDetails } from './thread-light-details';
 import { useOneAnswer } from './thread-light-count';
 import { NewsLaterOf, useLiveLater, useNewsLater } from './useNewsLater';
 import { LightAckAll } from './thread-light-foot';
@@ -202,7 +202,8 @@ import { useNeedsHim } from './thread-needs-him';
 import { ThreadsFound } from './threads-found';
 import { sameItemProps, sameMinute } from './thread-item-same';
 import { sameListProps } from './thread-list-same';
-import { Ago, CardClockContext, overdueWords } from './card-clock';
+import { Ago, CardClockContext } from './card-clock';
+import { LateLine, LateWords } from './card-late';
 import { useCardsState } from './cards-state';
 import { useAckStayAttrs, useAckStaysOf } from './ack-stay-store';
 import '@/styles/org-threads.css';
@@ -391,7 +392,9 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
     else if (!open) { onHead(); requestAnimationFrame(() => goToHim(card)); } else if (!goToHim(card)) onHead();
   };
   // With the switch on the summary is the description, whole, and the answer it is is not among the new answers again.
-  const card = useMemo(() => cardView(t, shared, replyCard ? { reply: true } : undefined), [t, shared, replyCard]);
+  // A message let go a day after it came joins the card by the clock alone (thread-view.ts uncheckedJoin).
+  const onCard = cardMessages(t), letGo = onCard.length;
+  const card = useMemo(() => cardView(t, shared, replyCard ? { reply: true } : undefined), [t, shared, replyCard, letGo]); // eslint-disable-line react-hooks/exhaustive-deps -- letGo: what cardView reads of the clock
   const desc = replyCard && card.summary.whole ? card.summary : null;
   const latest = replyCard ? latestLine(t, desc) : null;
   const rowCard = useMemo(() => (rows ? cardView(rows.t, shared, replyCard ? { reply: true } : undefined) : card), [rows, shared, replyCard, card]);
@@ -500,10 +503,6 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const standIn = card.summary.from && card.summary.from !== 'none' && summaryShown.trim() ? standInNote(card.summary.from, name, replyTag) : null;
   // It sat too long with nothing from the node: the card says so (core/org/thread-view.ts threadOverdue).
   const quietAck = doneKind(t);
-  // A question handed on to a task that works keeps no clock: the card's row alone says where it is (thread-view.ts threadOverdue).
-  const overdueNow = closed || snoozed ? null : overdueWords(t, tasks, name, now);
-  // Under his own press none comes in: his answer to a question of yesterday's grew the lighter card by a line (2026-12-28).
-  const overdueHeld = useStayHeld(t.id, overdueNow), overdue = light ? overdueHeld : overdueNow;
   // The tasks the summary already shows as pills get no second chip.
   const inWords = useTasksNamed(desc ? desc.text : t.reply);
   const chips = useMemo(() => {
@@ -522,7 +521,6 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   heldIn.current = drawn ? exchanges.flatMap((x) => [...(x.opener ? [OPENER_KEY] : []), ...x.messages.map((m) => m.id)]) : undefined;
   const follows = t.follows ? all.find((x) => x.id === t.follows) : undefined;
   // A message joined only for its timing is not on the card until the node checked it (thread-view.ts uncheckedJoin).
-  const onCard = cardMessages(t);
   const last = onCard[onCard.length - 1] ?? t.opener;
   const count = drawn ? exchanges.reduce((n, x) => n + (x.opener ? 1 : x.messages.length), 0) : onCard.length + (t.opener ? 1 : 0);
   // With entries drawn, the answers he acknowledged one by one are in Earlier: its line says so (U6), so a gap in the numbers reads.
@@ -570,6 +568,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // Its head's line, handed to every reply and answer drawn in it (CardHeadLine), around the card so its rows stay its own children.
   return (
     <ToolsInHead.Provider value={lightHead}>
+    <LateWords t={t} tasks={tasks} name={name} now={now} off={closed || snoozed} light={light}>
     <CardHeadLine.Provider value={headLine}>
     <CardEarlierOpen.Provider value={earlier}>
     <li ref={copy ? copy.setNodeRef : fold.cardRef} style={copy?.style} className={`org-thread${closed ? ' is-closed' : ''}${open ? ' is-open' : ''}${snoozed ? ' is-snoozed' : ''}${watched ? ' is-watched' : ''}${copy?.dragging ? ' is-dragging' : ''}${focused ? ' is-focused' : ''}${known ? ' is-known' : ''}${close ? ' has-close' : ''}${boxed ? ' is-boxed' : ''}${below ? ` ${KEYS_BELOW_CARD}` : ''}${light ? ` ${LIGHT_CARD}` : ''}`} data-testid="org-thread" data-thread-id={t.id} data-owner={t.owner?.task_id} data-focused={focused ? 'true' : undefined} data-state={closed ? 'closed' : head.state} data-asks={asksHim(t) ? '' : undefined} data-group={badge.group} data-acked-at-work={known ? 'true' : undefined} data-back-from-known={back ? 'true' : undefined} data-snoozed={snoozed ? 'true' : undefined} data-watched={watched ? 'true' : undefined} data-copy={copy ? 'watching' : undefined} data-folded={folded ? 'true' : undefined} data-asked-in={asked ? t.askedIn!.task : undefined} data-held-ask={held ? held.id : undefined} {...stayAttrs} {...sweepFrameAttrs(sweepOn)}>
@@ -617,7 +616,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {!lightHead && <ThreadIdMark id={t.id} node={owner?.id} />}
       {lightHead && details && (
         <LightDetails id={detailsId} t={t} state={state} all={all} node={owner?.id} description={description} tasks={known ? NO_CHIPS : chips} from={<span data-testid="org-thread-from" data-origin={origin.from} title={origin.hover}>{origin.words}</span>}
-          at={lastAt} writer={writer} now={now} watched={!watched || copy ? null : t.watched!.by === 'human' ? 'Watching' : `Watched by ${name}`} back={back} follows={follows?.title} moved={!closed && !movedSaid} late={overdue?.replaceAll('\n', '')} />
+          at={lastAt} writer={writer} now={now} watched={!watched || copy ? null : t.watched!.by === 'human' ? 'Watching' : `Watched by ${name}`} back={back} follows={follows?.title} moved={!closed && !movedSaid} />
       )}
       {/* In Watching a card is one line (its state, title and time) until a click opens it in place. */}
       {!folded && (<>
@@ -633,7 +632,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {/* A task named as the thread is named so, never by the title a second time on the card. */}
       {closed && t.movedTo && <p className="org-thread-follows" data-testid="org-thread-moved-to" title={t.movedTo.why}>Moved to {sameWords(t.movedTo.title, t.title) ? 'the task of the same name' : t.movedTo.title}</p>}
       {ackSays && <p className="org-thread-follows org-thread-ack-line" data-testid="org-thread-ack-line">{ackSays}</p>}
-      {overdue && <p className="org-thread-overdue" data-testid="org-thread-overdue">{light ? <LightOverdue parts={overdue.split('\n')} /> : overdue.replaceAll('\n', '')}</p>}
+      <LateLine light={light} />
       {/* Its agent flagged its words as no longer holding (threads_organize): one line of why; nothing closes by itself. */}
       <ThreadOutdated t={t} />
       {asked && <AskedIn a={t.askedIn!} />}
@@ -759,6 +758,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
     </li>
     </CardEarlierOpen.Provider>
     </CardHeadLine.Provider>
+    </LateWords>
     </ToolsInHead.Provider>
   );
 }

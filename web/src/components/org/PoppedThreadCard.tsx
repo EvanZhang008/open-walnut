@@ -98,7 +98,7 @@ import { withUnreadDrawn } from './drawn-keys';
 import { poppedCardAck } from './thread-card-ack';
 import { heldDecisionOf } from './thread-decision-words';
 import type { DecisionParts } from './thread-decision-box';
-import { cardView, decidesHere, isInterim, replyIsCardIn, unreadReplyAbove } from '@open-walnut/thread-view';
+import { cardMessages, cardView, decidesHere, isInterim, replyIsCardIn, unreadReplyAbove } from '@open-walnut/thread-view';
 import { replyUnreadOn } from './thread-group-folds';
 import { useExperimental, useExperimentalFlags } from '@/hooks/useExperimental';
 import { ThreadUndoLine } from './ThreadUndoLine';
@@ -181,14 +181,16 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // threads_reply_is_card in force: the body the node's own cards draw (thread-reply-body.tsx), never the raw summary.
   const replyCard = replyIsCardIn(useExperimentalFlags());
   const foldByState = useExperimental('threads_fold_by_state');
-  const card = useMemo(() => (replyCard && !t.heldAsk ? cardView(t, NO_SHARED, { reply: true }) : null), [t, replyCard]);
+  // A message let go a day after it came joins the card by the clock alone (thread-view.ts uncheckedJoin).
+  const letGo = cardMessages(t).length;
+  const card = useMemo(() => (replyCard && !t.heldAsk ? cardView(t, NO_SHARED, { reply: true }) : null), [t, replyCard, letGo]); // eslint-disable-line react-hooks/exhaustive-deps -- letGo: what cardView reads of the clock
   // Holding its task's ask, its boxes are the thread's as stored, the ask the question above them:
   // turning into a decision changes no box, and its summary is never drawn flat (2026-12-07).
   const storedThread = useMemo(() => (t.heldAsk ? storedOfHeld(t, heldWords?.boxReply ?? null) : t), [t, heldWords?.boxReply]);
   // What he sends from its own field is a message of the thread at once (foot-sent.ts).
   const fieldSlot = useCardFieldSlot(), { slot, sent: inPlace } = fieldSlot;
   const boxThread = useFootSent(storedThread, inPlace), justSaid = boxThread !== storedThread;
-  const boxCard = useMemo(() => (replyCard && (t.heldAsk || justSaid) ? cardView(boxThread, NO_SHARED, { reply: true }) : card), [t.heldAsk, justSaid, replyCard, boxThread, card]);
+  const boxCard = useMemo(() => (replyCard && (t.heldAsk || justSaid) ? cardView(boxThread, NO_SHARED, { reply: true }) : card), [t.heldAsk, justSaid, replyCard, boxThread, card, letGo]); // eslint-disable-line react-hooks/exhaustive-deps -- as `card`
   // A stack of boxes, one per follow-up of his (threads_card_boxes): the body the node's own cards draw; its choices stay in its answer row.
   const boxed = useExperimental('threads_card_boxes') && !!boxCard;
   // Its messages' keys at their bottom, and its field at the card's end, a decision's too (keys-below.ts).

@@ -34,8 +34,8 @@ import { approvalsSnapshot } from '@/components/approvals/approvals-store';
 import { approvalsOn } from '@/components/approvals/thread-approvals';
 import { experimentalOn } from '@/hooks/useExperimental';
 import { sameJson } from '@/utils/same-json';
-import { threadTaskIds } from '@open-walnut/thread-groups';
-import { clockRules } from './card-clock';
+import { backingNode, threadTaskIds } from '@open-walnut/thread-groups';
+import { clockRules, type RuleReads } from './card-clock';
 import { taskNamed, threadTaskWords } from './thread-tasks';
 import { linesOf } from './ThreadParentLine';
 import type { ThreadItem } from './OrgThreads';
@@ -49,9 +49,29 @@ const same = <T,>(a: T, b: T): boolean => Object.is(a, b);
 export const sameMinute = (a: number, b: number): boolean => Math.floor(a / 60_000) === Math.floor(b / 60_000);
 
 const dayOf = (now: number): string => new Date(now).toDateString();
-/** The clock moved nothing this card draws: none of its rules (card-clock.tsx clockRules), and not the day ("today", "yesterday"). Its ages draw themselves. */
+interface RulesAt extends RuleReads { now: number; says: string }
+/** What each row's rules said lately, by the row (an update is a new one). */
+const rulesKept = new WeakMap<OrgThread, RulesAt[]>();
+/**
+ * The card's rules at `now`, kept with its row: a card kept over many minutes is asked again at every draw of the list, two
+ * or three of them a click (2026-12-29: 9 to 22 ms each for 42 cards, on a busy machine). `lately`: any answer of that minute
+ * will do, for the list draws again at each next one; else at that very time, for a card drawn a moment before a limit has it to come.
+ */
+function rulesAt({ t, listed = true, owner, shared: all, working: own }: ItemProps, now: number, lately = false): string {
+  const node = backingNode(owner), shared = t.owner ? undefined : all, working = own ?? undefined;
+  const kept = rulesKept.get(t) ?? [];
+  const known = kept.find((k) => (lately ? k.now <= now && sameMinute(k.now, now) : k.now === now) && k.listed === listed && k.node === node && sameSets(k.shared, shared) && sameSets(k.working, working));
+  if (known) return known.says;
+  const says = clockRules(t, { listed, node, shared, working }, now);
+  // Two times a card, and a thread may stand on the page twice (Watching, the search).
+  rulesKept.set(t, [{ now, listed, node, shared, working, says }, ...kept].slice(0, 6));
+  return says;
+}
+const sameSets = (a: ReadonlySet<string> | undefined, b: ReadonlySet<string> | undefined): boolean => a === b || (!!a && !!b && sameSet(a, b));
+
+/** The clock moved nothing this card draws: none of its rules (card-clock.tsx clockRules), and not the day ("today", "yesterday"). Its ages, and the line that says what is late, draw themselves. */
 function sameClock(a: number, b: number, _prev: ItemProps, next: ItemProps): boolean {
-  return sameMinute(a, b) || (dayOf(a) === dayOf(b) && clockRules(next, a) === clockRules(next, b));
+  return sameMinute(a, b) || (dayOf(a) === dayOf(b) && rulesAt(next, a) === rulesAt(next, b, true));
 }
 
 function sameSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {

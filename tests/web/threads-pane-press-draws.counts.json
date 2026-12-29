@@ -20,6 +20,8 @@
         "FoldStayHead": 2,
         "HisOwnWords": 2,
         "KeepReading": 2,
+        "LateLine": 2,
+        "LateWords": 2,
         "LeftReplies": 2,
         "LightAckAll": 2,
         "LightAnswer": 2,
@@ -105,6 +107,8 @@
         "FoldStayHead": 2,
         "HisOwnWords": 2,
         "KeepReading": 2,
+        "LateLine": 2,
+        "LateWords": 2,
         "LeftReplies": 2,
         "LightAckAll": 2,
         "LightAnswer": 2,
@@ -209,6 +213,8 @@
         "DisclosureChevron": 1,
         "FoldStayHead": 1,
         "KeepReading": 1,
+        "LateLine": 1,
+        "LateWords": 1,
         "LightAckAll": 1,
         "LightFoot": 1,
         "LightHead": 1,
@@ -285,6 +291,8 @@
         "FoldStayHead": 1,
         "HisOwnWords": 1,
         "KeepReading": 1,
+        "LateLine": 1,
+        "LateWords": 1,
         "LeftReplies": 1,
         "LightAckAll": 1,
         "LightAnswer": 1,
@@ -2466,6 +2474,54 @@
       "from": 0,
       "to": 1,
       "why": "the eye beside the card's name (threads_watch_bar): drawn with that name, as often as ThreadTitle and no more, on the pressed card alone"
+    },
+    {
+      "at": "acknowledge a card's last box > card > LateWords",
+      "from": 0,
+      "to": 2,
+      "why": "what is late on a card is worked out around it by the list's clock, so its age moves with no draw of the card (card-late.tsx): one small part per card"
+    },
+    {
+      "at": "acknowledge a card's last box > card > LateLine",
+      "from": 0,
+      "to": 2,
+      "why": "the line of what is late draws itself where the card had it, and nothing when nothing is late (card-late.tsx): one small part per card"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > LateWords",
+      "from": 0,
+      "to": 2,
+      "why": "what is late on a card is worked out around it by the list's clock, so its age moves with no draw of the card (card-late.tsx): one small part per card"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > LateLine",
+      "from": 0,
+      "to": 2,
+      "why": "the line of what is late draws itself where the card had it, and nothing when nothing is late (card-late.tsx): one small part per card"
+    },
+    {
+      "at": "acknowledge all of a card > card > LateWords",
+      "from": 0,
+      "to": 1,
+      "why": "what is late on a card is worked out around it by the list's clock, so its age moves with no draw of the card (card-late.tsx): one small part per card"
+    },
+    {
+      "at": "acknowledge all of a card > card > LateLine",
+      "from": 0,
+      "to": 1,
+      "why": "the line of what is late draws itself where the card had it, and nothing when nothing is late (card-late.tsx): one small part per card"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > LateWords",
+      "from": 0,
+      "to": 1,
+      "why": "what is late on a card is worked out around it by the list's clock, so its age moves with no draw of the card (card-late.tsx): one small part per card"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > LateLine",
+      "from": 0,
+      "to": 1,
+      "why": "the line of what is late draws itself where the card had it, and nothing when nothing is late (card-late.tsx): one small part per card"
     }
   ]
 }
