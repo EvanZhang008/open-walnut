@@ -826,7 +826,7 @@ describe('the hook (useVoiceConversation.ts)', () => {
     // The third: a take with no voice in it (a low, short "stop" has as little as a knock) is let go only when its words are not the stop.
     expect(effect).toContain('const saysStop = !!soon && await onlyAsksToStop(take, soon.text, true);\n            if (clip && noVoice && !saysStop) {');
     expect(effect).toContain('const stop = await onlyAsksToStop(take, text, !!cutBy || saysStop);');
-    expect(effect.match(/type: 'transcribed', take(: effect\.take)?, text[ ,]/g)).toHaveLength(3);
+    expect(effect.match(/type: 'transcribed', take, text[ ,]/g)).toHaveLength(2);
     expect(effect).toContain("dispatch({ type: 'transcribed', take, text, stop: true });");
     expect(effect.indexOf('if (stop) {')).toBeLessThan(effect.indexOf("dispatch({ type: 'transcribed', take, text });"));
   });
