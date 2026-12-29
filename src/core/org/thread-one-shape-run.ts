@@ -41,7 +41,7 @@
  * - `message_ids` is named alone too: a first post's copy stored with no id gets the post's (thread-message-ids.ts).
  * - `merges_said` is named alone too: a merge made before each wrote its message gets it, at its own time and handled (thread-merges-said.ts).
  * - `read_by_time` is named alone too: words only the time of a later message of his calls read get a mark that says so (thread-read-by-time.ts).
- * - `read_unseen` is named alone too, and only counts: what his words or his press marked read that he had put aside, or that had just come (thread-read-unseen.ts).
+ * - `read_unseen` is named alone too, and only counts: what his words or his press marked read that he had put aside, or that had just come (thread-read-unseen.ts), with what his typed answers did not mark read and the decisions stored as plain messages (thread-missed.ts).
  * - `decision_pairs` is named alone too: a decision and the answer beside it that were one block of one turn are one message (thread-decision-pairs.ts).
  * - `last_word_id` is named alone too: a card gets the id of the message its words are (thread-last-id.ts); its dry run also counts the cards whose id and words no longer agree.
  * - A run can be given what it leaves out (`skip`): a task's threads are not read at all, a thread is passed by as it is and in no number. The dry
@@ -83,6 +83,7 @@ import { lastReportOf, type LastReport } from './thread-last-id.js';
 import type { MergesSaid } from './thread-merges-said.js';
 import type { IdsGiven } from './thread-message-ids.js';
 import type { ReadBy } from './thread-one-shape-once.js';
+import type { LostDecision, Missed, TypedMissed } from './thread-missed.js';
 import { BANDS, type UnseenRead } from './thread-read-unseen.js';
 import { advanceNumberMarks, keepNumberMarks, loadNumberMarks, numberMarksNow } from './thread-numbers.js';
 import type { NumberMarks } from './thread-requests-write.js';
@@ -155,7 +156,7 @@ export interface ShapeReport {
   /** What was lost by merges, as this run looked for it (the dry run of `merged_replies` alone), and what of it is put back. */
   lost?: LostReport; back?: BackPut;
   /** Of the list given to `settled`: those handled now, those made one with another, those his to read again, and those refused with why; of a thread no node has, too. */
-  settled?: { marked: MessageRef[]; folded: Array<MessageRef & { gone: string }>; unread: MessageRef[]; refused: Array<Partial<ThreadRef> & { reply: string; why: string; also_unread?: string[] }> };
+  settled?: { marked: MessageRef[]; folded: Array<MessageRef & { gone: string }>; unread: MessageRef[]; /** Questions again. */ asks: MessageRef[]; refused: Array<Partial<ThreadRef> & { reply: string; why: string; also_unread?: string[] }> };
   /** Of the list given to `answered_by`: his messages a reply under another request answers, those that asked for nothing, and those refused with why. */
   answered_by?: { answers: Array<ThreadRef & { message: string; reply: string }>; no_answer: Array<ThreadRef & { message: string }>; /** The mark that it asks for nothing went; `waits`: thread-answered-list.ts. */ did_ask: Array<ThreadRef & { message: string; reply?: string; waits?: 'now' | 'by_meaning' | 'once_numbered' }>; /** `reply` is no answer to it any more; `again`: what waits again with that. */ not_by: Array<ThreadRef & { message: string; reply?: string; again?: string[] }>; /** Replies that still stand as the answer to what he asked after them, on open and closed threads: what `not_by` takes. */ early: Listed<ThreadRef & EarlyAnswer & { closed?: true }>; /** His messages that would wait for an answer if no reader went by their words, those on open threads first: what `no_answer` takes; `open`: how many of them. */ by_words: Listed<ThreadRef & ByWords> & { open: number }; refused: Array<Partial<ThreadRef> & { message: string; reply?: string; why: string }> };
   /** Of the list given to `question_given`: the decisions whose question is stored, `card` where the card took it too, and those refused with why. */
@@ -201,6 +202,9 @@ export interface ShapeReport {
    * seconds), each by id. `within`: how many came in the 10, 60 and 300 seconds before it, the shorter times in the longer.
    */
   read_unseen?: { aside: UnseenAt[]; after: UnseenAt[]; within: { s10: number; s60: number; s300: number } };
+  /** Named by the same step: what an answer he typed in a decision's field did not mark read though his card had drawn it, and decisions stored as plain messages (thread-missed.ts). */
+  typed_missed?: Array<ThreadRef & TypedMissed & { closed?: true }>;
+  lost_decisions?: Array<ThreadRef & LostDecision & { closed?: true }>;
   decision_pairs?: PairsReport;
   /** First posts' `copies` that `message_ids` gave the post's id; `unnamed`: other messages without one, which the next write of their card names. `left`: threads that stay as they are, with why. */
   ids?: { threads: number; copies: number; unnamed: number; left: Listed<ThreadRef & { why: NonNullable<IdsGiven['left']> }> };
@@ -567,7 +571,7 @@ async function shapeRun(o: ShapeRun): Promise<ShapeReport> {
   if (asked.includes('asks_filed')) out.asks = asksOf(threads);
   if (asked.includes('merges_said')) out.merges = mergesOf(threads);
   if (asked.includes('read_by_time')) out.read_by_time = readByTimeOf(threads);
-  if (asked.includes('read_unseen')) out.read_unseen = unseenOf(threads);
+  if (asked.includes('read_unseen')) { out.read_unseen = unseenOf(threads); out.typed_missed = missedOf(threads, 'typed'); out.lost_decisions = missedOf(threads, 'lost'); }
   if (asked.includes('decision_pairs')) out.decision_pairs = pairsReportOf(threads);
   if (asked.includes('message_ids')) out.ids = idsOf(threads);
   if (asked.includes('last_word_id')) out.last_word_id = lastReportOf(threads);
@@ -611,6 +615,7 @@ const settledOf = (threads: Worked['made'], nowhere: readonly SettleItem[]): Non
   marked: threads.flatMap(({ at, is }) => (is.settled?.marked ?? []).map((reply) => ({ reply, ...at }))),
   folded: threads.flatMap(({ at, is }) => (is.settled?.joined ?? []).map((j) => ({ reply: j.into, gone: j.gone, ...at }))),
   unread: threads.flatMap(({ at, is }) => (is.settled?.unread ?? []).map((reply) => ({ reply, ...at }))),
+  asks: threads.flatMap(({ at, is }) => (is.settled?.asks ?? []).map((reply) => ({ reply, ...at }))),
   refused: [...nowhere.map((x) => ({ thread: x.thread, reply: x.reply, why: 'no_thread' })), ...threads.flatMap(({ at, is }) => (is.settled?.refused ?? []).map((x) => ({ ...at, ...x })))],
 });
 
@@ -664,6 +669,9 @@ function mergesOf(threads: Worked['made']): NonNullable<ShapeReport['merges']> {
     left: listed(its.flatMap(({ at, m }) => (m.left ? [{ ...at, why: m.left }] : []))),
   };
 }
+
+const missedOf = <K extends keyof Missed>(threads: Worked['made'], k: K): Array<ThreadRef & Missed[K][number] & { closed?: true }> =>
+  threads.flatMap(({ at, is }) => ((is.missed?.[k] ?? []) as Array<Missed[K][number]>).map((x) => ({ ...at, ...x, ...(isRaw(is.made.closed) ? { closed: true as const } : {}) })));
 
 /** What `read_unseen` found on these threads: every one to be given back by name, so none is cut from the list. */
 function unseenOf(threads: Worked['made']): NonNullable<ShapeReport['read_unseen']> {

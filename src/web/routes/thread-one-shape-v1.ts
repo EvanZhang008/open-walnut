@@ -22,7 +22,8 @@
  *                                                by id (`in`: the newer reply that says it again; `same`: one of the same
  *                                                words to be made one with), then with dry_run_at marked handled. An item
  *                                                { thread, reply, unread: true } is his to read again: one an old rule
- *                                                marked read, never one he pressed on
+ *                                                marked read, never one he pressed on; { thread, reply, asks: true } is the
+ *                                                question its card waits on, stored as plain words, a question again
  *     { step: "questions", dry_run: true, history?: path }   what is gone of the decisions he settled: the question his pick
  *                                                was on, the detail of its choices; looked for and counted (minutes), then
  *                                                with dry_run_at added. `history` as above
@@ -77,7 +78,9 @@
  *                                                on this machine (cache/threads-before-wip-here). { counts_only: true, restore:
  *                                                "all" } takes back all it wrote
  *     { step: "read_unseen", dry_run: true }     only counted, by id: what his words or his press marked read that he had put aside until
- *                                                later, or that came at most a minute before; `settled` with unread gives it back
+ *                                                later, or that came at most a minute before; `settled` with unread gives it back.
+ *                                                Its `typed_missed` (settled marks each) and `lost_decisions` (asks: true where it
+ *                                                `waits`): core/org/thread-missed.ts
  *     { dry_run: true, step?, skip: [ids] }      what the run leaves out, by id or its first 8 characters or more: a task's threads
  *                                                are not read, a thread is passed by. The write keeps to the list of its dry
  *                                                run; `left_out` says how many of each it was. 404 unknown_skip: a
@@ -149,8 +152,9 @@ function badList(b: Record<string, unknown>): string | null {
   const dryOf = (step: string): boolean => b.step === step && b.dry_run === true && b.restore === undefined
   // One that is to be unread again names nothing beside the reply: on a closed thread it would open it.
   const plain = Array.isArray(b.settle) ? b.settle.map((x: unknown) => {
-    const { unread, closed, ...rest } = (x ?? {}) as Record<string, unknown>
-    if (![unread, closed].every((v) => v === undefined || v === true)) return null
+    const { unread, asks, closed, ...rest } = (x ?? {}) as Record<string, unknown>
+    if (![unread, asks, closed].every((v) => v === undefined || v === true)) return null
+    if (asks) return unread === undefined && closed === undefined && !('in' in rest) && !('same' in rest) ? rest : null
     return unread === undefined || (closed === undefined && rest.reply !== 'opener' && !('in' in rest) && !('same' in rest)) ? rest : null
   }) : b.settle
   if ((b.settle !== undefined || dryOf('settled')) && !(dryOf('settled') && named(plain, ['thread', 'reply'], ['in', 'same']))) return 'settle'
