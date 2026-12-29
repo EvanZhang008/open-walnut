@@ -2,7 +2,7 @@
  * What Walnut added to a person's message besides its notes in front: the context
  * blocks it put first. The phone's transcript rows carry them (`added`,
  * `textWithoutContext`), as the web chat shows them. Message hints are never among
- * them, nor in a CLI-injected row (2026-11-01, the user: "just remove this").
+ * them, nor in a CLI-injected row.
  */
 import { describe, expect, it } from 'vitest';
 import { cliAddedOf, hookContextText, walnutAddedOf } from '../../src/lib/walnut-added.js';

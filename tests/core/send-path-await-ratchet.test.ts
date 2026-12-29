@@ -2,8 +2,8 @@
  * Send-path await ratchet: nothing before SESSION_SEND waits on a host, the
  * daemon, the network or a model.
  *
- * 2026-11-09, the user: messages must send instantly; Walnut's own share of a send
- * must be near zero. Production logs that day put it at 12 ms p50 from the RPC to
+ * Walnut's own share of the time a send takes must stay close to zero, so that a send
+ * has no noticeable delay. Production logs of 2026-11-09 put it at 12 ms p50 from the RPC to
  * the row being stored. Everything sendMessageToSession (src/core/session-message-queue.ts)
  * awaits before it emits SESSION_SEND is on that path for EVERY send (a person's, a
  * task's, a trigger's), so one awaited host read there, a model call, a lock held

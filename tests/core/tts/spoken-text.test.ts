@@ -30,7 +30,7 @@ describe('spoken part', () => {
   })
 
   // The class: whatever stands above the rule, a reply with words in it is never met with silence.
-  // 2026-12-21, the user, by voice: with voice mode on, the question must be answered in what is read aloud.
+  // With voice mode on, the part that is read aloud must carry the answer to the question.
   it.each([
     ['only a table', '| a | b |\n|---|---|\n| 1 | 2 |'],
     ['only a picture', '![chart](/tmp/chart.png)'],

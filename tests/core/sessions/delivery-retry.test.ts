@@ -1,7 +1,7 @@
 /**
  * A message a delivery failure parked goes back in line by itself, for as long as it fails
- * (src/core/sessions/delivery-retry.ts; 2026-11-23, the user: "我们任何时候不应该造成这个 message
- * loss，而且有有 error 的话一直会 retry"). Pinned here:
+ * (src/core/sessions/delivery-retry.ts; decided 2026-11-23): a message must never be lost, and
+ * delivery keeps being retried for as long as it fails with an error. Pinned here:
  *  - a park a retry can fix is tried again on a clock that grows (1, 2, 5, 10, 30 min, then every
  *    hour) with no limit on tries, and the runner is asked to send it;
  *  - never a park a person or a hold decided (a Stop, a cold hold, a move, a running turn, start

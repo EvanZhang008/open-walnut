@@ -2,7 +2,7 @@
  * A hand-back with nothing asked waits HANDBACK_SETTLE_MS before the stored user status reads
  * Needs you (src/core/user-status-sync.ts). 2026-10-28: 134 of 519 moves into NEED_ACTION were
  * undone by a new turn within 30 s, and each one turned the task red on the Org page for a few
- * seconds ("the ORG webpage is really flaky, flashing"). A real ask (a letter) is never held.
+ * seconds, so the page flickered. A real ask (a letter) is never held.
  */
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'

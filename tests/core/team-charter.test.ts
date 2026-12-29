@@ -207,8 +207,8 @@ describe('every system-prompt site is accounted for', () => {
 })
 
 /**
- * 2026-11-09 org reflection: the user set at most 3 review rounds ("Rate max 3 round, why this like 17
- * round"), and two tasks reached rounds 9 and 12 under a lead's brief that still said 6. The cap lives in
+ * 2026-11-09 org reflection: review is limited to 3 rounds (one had run to about 17), yet
+ * two tasks reached rounds 9 and 12 under a lead's brief that still said 6. The cap lives in
  * the charter alone; this scan fails when any other default text Walnut ships (source strings, shipped
  * skills) names a round limit of its own, since a second number is how the old 6 got frozen in.
  */

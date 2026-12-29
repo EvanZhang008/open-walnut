@@ -1,6 +1,6 @@
 /**
  * Guard: which bullets of the team charter a plain worker task reads (team-charter.ts CHARTER_BULLETS;
- * 2026-12-11, the user: "do not put what is not needed into the context"). The charter's bullets for a
+ * since 2026-12-11 a prompt carries only the bullets its task needs). The charter's bullets for a
  * task that leads others are sent only to such a task (org/leads-others.ts: Main, a VP, a task with an open
  * subtask, made a Director or a Pure leader) and to an ask; every other bullet is in every task's prompt.
  * Whether a task leads others is read from the task row and the store's rows, never passed by hand: the

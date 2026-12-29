@@ -1,8 +1,8 @@
 /**
  * GUARD: a mail arrival never lands in the Inbox Triage state or in a triage batch again.
  *
- * Decided 2026-11-14 (Evan): "my architecture is mailbox straight to the router... the router
- * itself does the triage, why open a separate triage?" Every mailbox is bound to a mail router,
+ * Decided 2026-11-14: new mail goes only to its mail router, which also does the triage, so a
+ * second triage step for mail is redundant. Every mailbox is bound to a mail router,
  * which owns each new mail end to end (src/integrations/mail/router-intake.ts). Until that day the
  * old hourly batch also read mail ("Triage · 20:13 · 4 items" tasks in "Ask Inbox Triage"), so the
  * same mail was handled twice. If this file fails, mail has found its way back into the old batch:

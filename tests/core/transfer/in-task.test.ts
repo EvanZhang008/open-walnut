@@ -1,5 +1,5 @@
 /**
- * Every transfer keeps its task (2026-12-18, the user: "the trasnfer shoudl always be the same task").
+ * Every transfer keeps its task.
  * transferInTask maps each pick of the Transfer dialog onto a path inside the task; the paths
  * themselves (the move, the switch, the live controls) are stubbed and record what they were asked.
  *

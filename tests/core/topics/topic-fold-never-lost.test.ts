@@ -1,6 +1,6 @@
 /**
- * A member never loses a topic post (2026-11-23, the user: no message is ever lost, and an error
- * keeps retrying). src/core/topics/topic-delivery.ts folds a post that does not wake a member into
+ * A member never loses a topic post, and a step that fails is tried again until it works.
+ * src/core/topics/topic-delivery.ts folds a post that does not wake a member into
  * a held notice for its next message and moves its readUpto at once, so:
  *  - the fold is `whole`: no age limit (HOLD_MAX_MS) or fold cap (FOLD_PARTS_MAX) drops it;
  *  - a member session gone with none going on gives its folds back to the topic before the sweep

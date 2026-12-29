@@ -1,8 +1,8 @@
 /**
  * The one user-facing status (src/core/user-status.ts): the state is the task's own phase, and
- * the facts and the session's report only give the words. 2026-10-26, the user: one surface said
+ * the facts and the session's report only give the words. 2026-10-26: one surface said
  * 5 "need you" while the tasks' phases said 1, from letters, Board choices and reports read on
- * their own ("it is a mess"); "task has status, we already have good task system".
+ * their own. The task system already holds a status, so every surface reads that one.
  */
 import { describe, it, expect, vi } from 'vitest'
 // The words a Mac server writes ("this Mac"), on any machine the test runs on (src/core/own-machine.ts).
@@ -32,7 +32,7 @@ describe('the state is the phase', () => {
       }
     }
   })
-  // 2026-11-19, the user: "如果这个东西需要人去 respond，他就不应该放在 wait": an open ask of the user is
+  // A task that needs a person's answer must not read Waiting (2026-11-19): an open ask of the user is
   // Needs you in every phase, whatever watches or workers it holds (user-status-ask-first.test.ts).
   it('needs you in every open phase while it asks the user, whatever watches, letters or workers it holds', () => {
     const noisy: Partial<UserStatusInput> = {
@@ -54,7 +54,7 @@ describe('the state is the phase', () => {
     expect(deriveUserStatus({ phase: 'IN_PROGRESS', status: 'done' }, NOW).state).toBe('done')
   })
 
-  // 2026-10-31, the user: "working 就是他现在必须正在 working ... 这个在任何地方都是这样"; 2026-11-02: its own
+  // Working means the task is being worked on right now, on every surface. Since 2026-11-02 its own
   // work going on without a turn (a background job, its build) is Working too (working-means-own-work.test.ts).
   it('in progress is working while a turn runs or its own work goes on, else says on whom it waits', () => {
     expect(deriveUserStatus({ phase: 'IN_PROGRESS', hasSession: true, processStatus: 'running' }, NOW).state).toBe('working')
@@ -139,14 +139,14 @@ describe('the words say why', () => {
       .toMatchObject({ state: 'waiting', kind: 'lead', waitingOn: expect.stringContaining('Its lead, to retry it') })
     // No lead: its turn is there for the user to read, with nothing asked.
     expect(deriveUserStatus({ ...base, hasLeader: false }, NOW)).toMatchObject({ state: 'read', toRead: 'turn' })
-    // A lead (or Main) with no ask of its own is never a bare Needs you (2026-10-31, the user: "u can
-    // show VP sure, but u need to show what are actually waiting"): it waits on the user's next message.
+    // A lead (or Main) with no ask of its own is never a bare Needs you: the status must say what is
+    // actually waited for, so it waits on the user's next message.
     expect(deriveUserStatus({ ...base, isLead: true }, NOW)).toMatchObject({ state: 'waiting', kind: 'you' })
     expect(deriveUserStatus({ ...base, hasLeader: false, isMain: true, processStatus: 'idle' }, NOW)).toMatchObject({ state: 'waiting', kind: 'you' })
     // A turn that only ended (its process alive between turns), with no ask: its lead's, too.
     expect(deriveUserStatus({ ...base, processStatus: 'idle' }, NOW)).toMatchObject({ state: 'waiting', kind: 'lead', waitingOn: expect.stringContaining('without asking you') })
-    // A lead with an ask of its own is never Needs you (2026-10-31, the user: Needs you is only ever
-    // an individual task): its question stays in its chat, on the user there.
+    // A lead with an ask of its own is never Needs you, a state only an individual task can have:
+    // its question stays in its chat, on the user there.
     expect(deriveUserStatus({ ...base, isLead: true, report: report({ state: 'needs', ask: 'Pick A or B?' }) }, NOW))
       .toMatchObject({ state: 'waiting', kind: 'you', waitingOn: expect.stringContaining('"Pick A or B?"') })
   })
@@ -352,8 +352,8 @@ describe('a message that never reached the session', () => {
   })
 })
 
-// 2026-11-06, the user: a start that did not start is an error. Its reason is on the row, so its
-// lead and the user see it, until a session runs.
+// A failed start is an error. Its reason is on the row, so its lead and the user see it, until a
+// session runs.
 describe('a start that did not start', () => {
   it('says why on the row while no session runs; a session, or a person\'s mark, takes over', () => {
     const startFailed = 'Did not start: clouddev has no room (all 24 slots taken).'
@@ -364,8 +364,8 @@ describe('a start that did not start', () => {
   })
 })
 
-// 2026-11-05: "show on the task what it waits for and where it will run". A start queued for a
-// free slot on a host (sessions/start-queue.ts) says so on every surface that reads the status.
+// A start queued for a free slot on a host (sessions/start-queue.ts) names the host and the reason
+// for the wait on every surface that reads the status.
 describe('a start queued for a free host slot', () => {
   it('says where it will run and why it waits, while no session runs it', () => {
     const startQueue = { host: 'clouddev', reason: 'all 24 slots taken' }

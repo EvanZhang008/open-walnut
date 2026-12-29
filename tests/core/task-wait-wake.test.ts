@@ -1,7 +1,7 @@
 /**
  * The note the wait_until clock sends when it runs out (src/core/task-wait-wake.ts).
  *
- * 2026-10-05, the user: a trigger may be wrong or miss the event, so the clock is
+ * Since 2026-10-05: a trigger may be wrong or miss the event, so the clock is
  * short and running out is a check on the trigger. The note names each trigger
  * on the task with its state and last check, and asks the session to look at the
  * thing itself before it parks again.

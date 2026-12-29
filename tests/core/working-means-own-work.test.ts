@@ -1,9 +1,7 @@
 /**
- * Waiting is only a real wait; a task's own build is Working; a finished result is To read
- * (2026-11-02, the user, on a task parked on its own build: "look htis one is runing why it is in
- * wait? wait is not waintg wait is just acutally waitng, if it is runnig it shoud be i progress
- * right?", then "it is not finish it is working right, the implementaiton is working"; on the
- * Waiting section: "this is not waiting looks kike they are waiting for my input").
+ * Waiting is only a real wait; a task's own build is Working; a finished result is To read.
+ * On 2026-11-02 a task parked on its own build read Waiting although its implementation was still
+ * running, and the Waiting section held rows that looked like they needed the user's input.
  *
  * Guards for the class:
  *  - every report that says the task's own work goes on (FOR_USER_STATE working, or a wait of kind
@@ -207,7 +205,6 @@ describe('the states every surface reads', () => {
 })
 
 describe('every row under Needs you says what to do with it (2026-11-03)', () => {
-  // The user: "I love ur idea of give more category, I guess, read, makde decison, review, see if can closed".
   it('each status under Needs you has a category, from facts only', () => {
     const cases: Array<[Parameters<typeof needsCategoryOf>[0], boolean, string]> = [
       [{ state: 'read', toRead: 'result' }, false, 'close'],

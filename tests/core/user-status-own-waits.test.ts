@@ -96,7 +96,7 @@ describe('a handed-back worker that waits on a task of its own reads Waiting on 
   })
 })
 
-// 2026-11-23, the user: "I don't even know if they are actually working or stopped". A task whose
+// 2026-11-23: the status did not show whether a task was really working or had stopped. A task whose
 // own CLI sat idle read Working ("its own work goes on") only because its report said working while
 // its subtasks ran: the work going on is its team's. It reads Waiting on them, the same with its CLI
 // idle or stopped, in progress or parked; with no subtask at work, only work outliving its turn carries it.
