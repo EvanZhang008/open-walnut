@@ -210,7 +210,9 @@ for (const w of WIDTHS) {
     await framesDrawn(page, 60)
     const was = await parts(c, askOf(w, 'reloaded')), asked = await said(c, askOf(w, 'reloaded')), before = (await c.boundingBox())!
     await shot('1-drawn-anew')
-    expect(Object.values(was).every((y) => y >= 0), JSON.stringify(was)).toBe(true)
+    // Answered, the question is one line once the card is drawn anew (2026-12-29); his own words stand out of it till somebody replies.
+    expect([was.question! >= 0, was.his! > was.question!], JSON.stringify(was)).toEqual([true, true])
+    expect([was.why, was.south, was.north], 'its explanation and its options are in that line').toEqual([-1, -1, -1])
     const res = await request.patch(`/api/v1/tasks/${lead}/threads/${id}`, { data: { reply: REPLY, state: 'answered', latest: 'Planted' }, headers: { 'x-walnut-caller-sid': sid } })
     expect(res.status(), await res.text()).toBe(200)
     await expect(reply).toHaveCount(1, { timeout: 30_000 })
@@ -218,7 +220,7 @@ for (const w of WIDTHS) {
     await shot('2-replied')
     const after = (await c.boundingBox())!
     console.log(`=== ${w} reloaded replied: ${Math.round(before.height)} to ${Math.round(after.height)} px`, JSON.stringify(was), JSON.stringify(await parts(c, askOf(w, 'reloaded'))))
-    expect.soft(await parts(c, askOf(w, 'reloaded')), 'the question, its choices and his words stand').toEqual(was)
+    expect.soft(await parts(c, askOf(w, 'reloaded')), 'the line of the question and his words stand').toEqual(was)
     expect.soft(Math.abs(after.y - before.y), 'and the card does').toBeLessThanOrEqual(1)
     expect.soft(await said(c, askOf(w, 'reloaded')), 'each said once').toEqual(asked)
     await expect.soft(his).toHaveCount(1)

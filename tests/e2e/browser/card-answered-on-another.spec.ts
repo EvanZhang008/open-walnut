@@ -80,7 +80,8 @@ for (const width of [1568, 390] as const) for (const view of ['list', 'thread'] 
     }).toPass({ timeout: 60_000 })
     await shot(page, there, `${view}-${width}-${name}`)
     await expect(there.getByTestId('org-thread-state').first()).toContainText('Done')
-    await expect(there.getByRole('button', { name: /^Acknowledge/ }).filter({ visible: true })).toHaveCount(0)
+    // Its key, with or without a count: never the line "Acknowledged" that what he is through with is folded in, which is a button too.
+    await expect(there.getByRole('button', { name: /^Acknowledge(?!d)/ }).filter({ visible: true })).toHaveCount(0)
   }
   await noKey('2-after-his-pick')
   // The page keeps the view he chose, and the way in reads the List.
