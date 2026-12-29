@@ -287,8 +287,10 @@ export type OfflineRecord =
    * either: the task reads open everywhere until the server ran the close with its own checks.
    * `since`: on a held close, when the server last confirmed this host's copy (its own clock): what
    * the session shipped from then to the call is what the server reads before it runs the close.
+   * `forTask`, `newThread`: on a held thread op (threadMarks), the task it is for, and the id the thread
+   * it opens gets. Beside `args`, never in them: no caller can name one.
    */
-  | { seq: number; at: number; online?: true; kind: 'op'; op: string; args: Record<string, unknown>; callerSid: string; base?: string; trigger?: OfflineTrigger; callId?: string; armed?: boolean; held?: true; closes?: string; since?: number }
+  | { seq: number; at: number; online?: true; kind: 'op'; op: string; args: Record<string, unknown>; callerSid: string; base?: string; trigger?: OfflineTrigger; callId?: string; armed?: boolean; held?: true; closes?: string; since?: number; forTask?: string; newThread?: string }
   /**
    * A model, effort or permission mode the cloud companion applied to a live
    * session here while it led (leader.settings, leader.control): the server
@@ -4102,11 +4104,23 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
           args.task = me.taskId
         }
       }
-      return appendHeld(home, callerSid, name, args, payload.callId, opIdWithoutCall, note)
+      return appendHeld(home, callerSid, name, args, payload.callId, opIdWithoutCall, note, threadMarks(home, callerSid, name, args))
     } catch (err) {
       deps.log('warn', 'offline host: a write could not be held', { home, error: (err as Error).message })
       return null
     }
+  }
+
+  /**
+   * What a held thread op's record says beside its call, for this host's own reads meanwhile
+   * (src/replica/threads-overlay.ts): the task it is for, and for one that opens a thread the id it gets,
+   * where the server opens it under that id (it drains `held-thread-id`), so its session can write on it at once.
+   */
+  function threadMarks(home: string, callerSid: string, name: string, args: Record<string, unknown>): { forTask?: string; newThread?: string } {
+    if (name.indexOf('thread_') !== 0) return {}
+    const forTask = typeof args.task === 'string' && args.task.trim() ? args.task.trim() : callerIdentity(home, callerSid).taskId
+    const opens = name === 'thread_create' && !args.into && drainsKind(home, 'held-thread-id')
+    return { ...(forTask ? { forTask } : {}), ...(opens ? { newThread: `th-${deps.randomHex(6)}` } : {}) }
   }
 
   /**
@@ -4151,7 +4165,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    * follower's memory folder note: followerCall). Needs a Mac that drains `held-op`. `note`: words
    * the answer adds of what was left out of the record (a trigger's park).
    */
-  function appendHeld(home: string, callerSid: string, name: string, args: Record<string, unknown>, rawCallId: unknown, opIdWithoutCall?: string, note = '', extra: { closes?: string; since?: number } = {}): GatewayResult {
+  function appendHeld(home: string, callerSid: string, name: string, args: Record<string, unknown>, rawCallId: unknown, opIdWithoutCall?: string, note = '', extra: { closes?: string; since?: number; forTask?: string; newThread?: string } = {}): GatewayResult {
     // The caller's call id (src/lib/op-call-id.ts) keys the record: a retry of the same call is
     // answered from the first one, never written twice. Without one, each call is its own.
     const callId = typeof rawCallId === 'string' && /^oc-[A-Za-z0-9_-]{8,48}$/.test(rawCallId) ? rawCallId : ''
@@ -4166,14 +4180,14 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     // The caller's own call id rides along, verbatim: the Mac replays under it, so the caller's
     // retry of the same call after the server is back meets the replay instead of running again.
     // `closes`: the task a held close completes (holdOwnClose), so a second close of it is found; `since`: see holdOwnClose.
-    const saved = append(home, { kind: 'op', op: name, args, callerSid, ...(callId ? { callId } : {}), held: true, ...(extra.closes ? { closes: extra.closes } : {}), ...(extra.since ? { since: extra.since } : {}) }, false, {
+    const saved = append(home, { kind: 'op', op: name, args, callerSid, ...(callId ? { callId } : {}), held: true, ...(extra.closes ? { closes: extra.closes } : {}), ...(extra.since ? { since: extra.since } : {}), ...(extra.forTask ? { forTask: extra.forTask } : {}), ...(extra.newThread ? { newThread: extra.newThread } : {}) }, false, {
       ...(stable ? { opId: `held-${stable}` } : opIdWithoutCall ? { opId: opIdWithoutCall } : {}), limit: true, admit: () => admitWrite(callerSid) ?? roomFor(home),
     })
     const no = refusal(saved)
     if (no || !saved.ok) return no ?? fail('internal', 'not saved')
     deps.log('info', 'offline host: write held for the server', { home, op: name, callerSid, seq: saved.seq, opId: saved.opId, duplicate: saved.duplicate === true })
     // A duplicate answers the saved record's own message id (a regenerated one would name nothing).
-    const rec = (saved.duplicate ? journal.byOpId(home, saved.opId) : undefined) ?? { seq: saved.seq, opId: saved.opId, args, ...(extra.closes ? { closes: extra.closes } : {}) }
+    const rec = (saved.duplicate ? journal.byOpId(home, saved.opId) : undefined) ?? { seq: saved.seq, opId: saved.opId, args, ...extra }
     return ok(heldAnswerOf(home, name, rec, saved.duplicate === true, note))
   }
 
@@ -4223,10 +4237,12 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     }
     // A write of the caller's own work (HELD_WHEN `held-own-task`): the same, once, as this session.
     if (!message && name !== 'agent_memory_write') {
-      // The id of a thread it makes is the server's to give.
-      const newThread = name === 'thread_create' || name === 'thread_split' ? ' The new thread\'s id is known once it is back (thread_list).' : ''
+      // The id of a thread it makes is the server's to give, unless this host gave it one (threadMarks).
+      const given = (rec as { newThread?: unknown }).newThread
+      const newThread = typeof given === 'string' && given ? ` Its thread is ${given}: thread_get and thread_update take that id now, and it keeps it.`
+        : name === 'thread_create' || name === 'thread_split' ? ' The new thread\'s id is known once it is back (thread_list).' : ''
       return {
-        ...head,
+        ...head, ...(typeof given === 'string' && given ? { threadId: given } : {}),
         outcome: `Held on this host: the Walnut server is away. Nothing to redo: when it is back it runs it once (${name}), as this session, and tells this session if it refuses it.${newThread} ${offlineNote(home)} Do NOT resend.`,
         next: 'Nothing else is required.',
       }

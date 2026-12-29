@@ -2533,7 +2533,8 @@ export function openThread(file: ThreadsFile, input: OpenThreadInput, by: Thread
   // The first post's writer: its verified session (never one the input names), none for the user.
   const s = by === 'human' ? undefined : verifiedSource(source);
   const thread: OrgThread = {
-    id: input.id && THREAD_ID_RE.test(input.id) ? input.id : newThreadId(),
+    // An id given (a decision's own, a host's for a thread opened there) that another thread has is not used twice.
+    id: input.id && THREAD_ID_RE.test(input.id) && !file.threads.some((t) => t.id === input.id) ? input.id : newThreadId(),
     title: clip(credentialFreeTitle(input.title, text), THREAD_TITLE_MAX), titled: true, state: quiet ? 'pending' : input.state ?? 'needs', messages: [],
     opener: {
       text: clip(text, THREAD_ANSWER_MAX), at, from: input.from, by,

@@ -560,6 +560,7 @@ describe('every path that tells an ask changed compares the decision', () => {
     const PRIMITIVES = /\b(statusMark|briefMark|briefLineMark|lineMoved|needsChanges|briefFreshness|briefSnapshot|seenOf|rideNotice|rideLine|nextRecheckCount|updateThread|askCheckedAtOf|recordWatch)\(/
     const callers = filesWith(PRIMITIVES).filter((f) => !Object.hasOwn(PATHS, f))
     const READ_ONLY: Record<string, string> = {
+      'src/replica/threads-overlay.ts': 'a host\'s read of what its sessions wrote while the leader is away, made on a copy in memory: nothing is stored or told',
       'src/core/org/threads-store.ts': 'writes the threads file through updateThread, which keeps a reworded ask quiet',
       'src/core/org/ask-explained.ts': 'writes what a report says under a question its card asks already in place (report-said.ts): the ask itself, its time and its place do not change',
       'src/core/org/thread-reply.ts': 'rides a line telling the owner his reply answers an older ask, no ask of the user',

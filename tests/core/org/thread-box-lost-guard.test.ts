@@ -215,6 +215,8 @@ const NOT_A_BOX_HOP: Record<string, { n: number; why: string }> = {
   'src/core/org/reflection/pains.ts': { n: 2, why: 'evidence for a reflection; nothing is sent' },
   'src/integrations/mail/service-dto.ts': { n: 1, why: 'an email\'s own thread id in the mail plugin, no Walnut thread' },
   'src/core/sessions/standing-asks.ts': { n: 1, why: 'a task\'s mark of the place it left its decision to: which card asks it now, or holds the pick it was told of; no words of his are in it and nothing is sent by it' },
+  'src/providers/offline-host-core.ts': { n: 1, why: 'the id a host gave the thread a session opened there, in the answer of that held open; no words of his are sent by it' },
+  'src/core/offline-merge/held-replay-mark.ts': { n: 1, why: 'that same id, handed to the open route by the drain that replays the open; no send' },
   'src/ops/human-inbox.ts': { n: 1, why: 'the thread a letter was filed into, read back from the filing; nothing is sent' },
 }
 

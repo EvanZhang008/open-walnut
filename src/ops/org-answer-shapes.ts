@@ -67,9 +67,10 @@ export function receiptBase(result: unknown, keep: readonly string[] = []): Obj 
  * as words after its outcome; '' for the leader's own answer.
  */
 export function copyWords(result: unknown): string {
-  const c = objOf(result).copy as { as_of?: string; absent?: string[] } | undefined
+  const c = objOf(result).copy as { as_of?: string; absent?: string[]; pending_writes?: unknown[] } | undefined
   if (!c) return ''
   return ` The leader is away: this is this host's copy${c.as_of ? ` as of ${c.as_of}` : ''}.`
+    + (c.pending_writes?.length ? ` ${c.pending_writes.length} write(s) made here since are not shown on the threads: pending_writes lists them.` : '')
     + (c.absent?.length ? ` Too large to be in it, read them once the leader is back: ${c.absent.join(', ')}.` : '')
 }
 
@@ -158,6 +159,8 @@ export function threadReceipt(t: ThreadLike | undefined): Obj | undefined {
     state: t.closed ? 'closed' : t.state,
     ...(t.closed ? { closed: t.closed.how } : {}),
     messages: messages.length,
+    // Written on this host while the leader is away, not taken by it yet (web/routes/threads-copy-read.ts).
+    ...((t as { pending?: boolean }).pending ? { pending: true } : {}),
     ...(t.watched && !t.closed ? { watched: t.watched.by === 'human' ? 'by the user' : 'by you' } : {}),
     ...(t.snoozed && !t.closed && future(t.snoozed.until) ? { snoozed_until: t.snoozed.until } : {}),
     ...(t.askedIn?.task ? { asked_in: t.askedIn.task } : {}),

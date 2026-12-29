@@ -597,6 +597,22 @@ here, and a thread no copied node holds, answer `needs_leader` with `threads_nee
 never "no thread". Every other read of the store on a host still finds no Threads
 (`src/core/org/threads-copy-scope.ts`), so no sweep or push acts on a copy.
 
+What those sessions write to their Threads meanwhile is held whole as before (HELD_WHEN) and run once by
+the leader; a read on the host shows it at once. `src/replica/threads-overlay.ts` makes each held write on
+the copied node with the store's own pure functions (`threads-model.ts` openThread, updateThread), never
+through the write route: a title, words, one line, description, state, question, options and tasks show on
+their thread, marked `pending: true`, and everything else (a close, a snooze, a merge, a split, a move, a
+filing) is listed in `copy.pending_writes` with its op, time and words. A thread opened away has an id its
+session uses at once: the host puts it on the held record beside the call (`newThread`; the call's
+arguments never carry it), and the drain hands it to the open route through its replay mark
+(`held-replay-mark.ts` heldThreadIdOf), so no other caller can name one; an id another thread has is not
+used twice. The Mac must drain `held-thread-id` for a host to give one. A task with Threads off opens its
+ask through the report, under an id of the leader's own. A held write stays over the copy until the first
+whole round of the `threads` copy after the leader took it (`overlay.ts` threadWrites). Tests:
+`tests/replica/threads-overlay.test.ts`, `tests/web/routes/threads-copy-read.test.ts`,
+`tests/e2e/held-thread-id-replay-e2e.test.ts`, and with real processes
+`tests/e2e/replica-cluster-threads-e2e.test.ts`.
+
 **An approval ask nothing can take while the leader is away is kept as a note of its step, never as
 the ask** (2026-12-11: a push's `walnut approve` on a host ended "not approved" while the Mac slept, a
 second run could not ask at all, and when the Mac was back nobody told the session). For a Mac that

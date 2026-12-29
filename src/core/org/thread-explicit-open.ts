@@ -45,6 +45,8 @@ export interface ChatOpenInput {
   title: string; tldr: string; description?: string;
   /** Opened beside open threads with a separate_reason: kept as the node's word that it is apart from them (OrgThread.apart), so no read of Walnut's proposes joining them. */
   apart?: { reason: string; from: string[] };
+  /** The id its host gave it while the leader was away (offline-merge/held-replay-mark.ts heldThreadIdOf). */
+  id?: string;
 }
 
 /** What the open did: the thread, his messages it took (oldest first), and his messages of the turn it left held as chat. */
@@ -246,6 +248,13 @@ export async function attachChat(taskId: string, intoId: string, by: ThreadWrite
   return { thread: now, took, left: chosen.left.flatMap((t) => t.messages) };
 }
 
+/** A thread for his chat that holds no message of his: its first post is the description, opened by the session. Pure. */
+export const freshForChat = (input: ChatOpenInput, by: ThreadWriter, at: string, source: { sid: string; host?: string } | undefined, id: string): OrgThread => ({
+  id, title: input.title, titled: true, state: 'working', messages: [],
+  opener: { text: clipTo(input.description?.trim() || input.tldr.trim() || input.title, THREAD_DESCRIPTION_MAX), at, from: 'node', by, ...(source ? { sid: source.sid, ...(source.host ? { host: source.host } : {}) } : {}) },
+  createdAt: at, updatedAt: at, by,
+} as OrgThread);
+
 /**
  * Open it in the store, as the calling session (`source`: its verified session; none for an outside
  * caller, and `replay` for a held call the drain replays after its turn: neither takes his messages).
@@ -256,12 +265,7 @@ export async function openChatThread(taskId: string, input: ChatOpenInput, by: T
   const sid = source && !replay ? source.sid : null;
   const waiting = await notForThisOpen(sid, !!pick?.length);
   const at = new Date().toISOString();
-  // A thread holding no message of his: its first post is the description, opened by the session.
-  const fresh = (): OrgThread => ({
-    id: model.newThreadId(), title: input.title, titled: true, state: 'working', messages: [],
-    opener: { text: clipTo(input.description?.trim() || input.tldr.trim() || input.title, THREAD_DESCRIPTION_MAX), at, from: 'node', by, ...(source ? { sid: source.sid, ...(source.host ? { host: source.host } : {}) } : {}) },
-    createdAt: at, updatedAt: at, by,
-  } as OrgThread);
+  const fresh = (): OrgThread => freshForChat(input, by, at, source, input.id ?? model.newThreadId());
   return store.writeThreadsFor(taskId, (cur) => {
     const chosen = sid ? chatTakes(cur.threads, takenByOpen(cur.threads, sid, waiting), pick) : { takes: [], left: [] };
     if ('refusal' in chosen) throw new model.ThreadError('bad_input', 409, chosen.refusal);

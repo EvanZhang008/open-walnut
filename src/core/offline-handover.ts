@@ -1516,7 +1516,7 @@ async function applyRecord(
         // Marked as this drain's replay (held-replay-mark.ts): a chat open then takes none of his messages.
         const { asHeldReplay } = await import('./offline-merge/held-replay-mark.js');
         const { callId } = recordCall(host, record);
-        const r = await asHeldReplay(callId, record.callerSid, () => executeOp(record.op, args, { callerSid: record.callerSid, callerHost: host, origin: hostOrigin(host), ...(callId ? { callId } : {}) }));
+        const r = await asHeldReplay(callId, record.callerSid, () => executeOp(record.op, args, { callerSid: record.callerSid, callerHost: host, origin: hostOrigin(host), ...(callId ? { callId } : {}) }), { threadId: record.newThread });
         // A held send the server refuses as the very message it took moments ago (the same caller, target,
         // words and message id: its earlier copy in this journal, held twice while the leader was away).
         // That copy was admitted, so this one is taken as done: never tried again or lettered

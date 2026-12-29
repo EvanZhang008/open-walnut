@@ -26,13 +26,16 @@
  * Kinds and keys: task-fields, task-create, task-move and the v1 gateway `op`
  * records key the task (`tasks`); board records key the Board's task
  * (`boards`); device-revoke keys the device (`devices`); a request's `row` and
- * `settle` records key the request (`requests`). Awaiting entries are
+ * `settle` records key the request (`requests`); a thread op held whole for the Mac keys the task
+ * it is for (`thread-writes`): no copy's row is held for it, and it waits for the first whole round
+ * of the `threads` copy after its ack (threadWrites; threads-overlay.ts shows it). Awaiting entries are
  * kept in `cache/replica-overlay.json` (0600), so a restart keeps the marks.
  */
 
 import fs from 'node:fs'
 import path from 'node:path'
 import { withValues } from './write-port.js'
+import type { HeldThreadWrite } from './threads-overlay.js'
 import { foldAwayStart, foldTaskRecord, type AwayStart } from '../core/offline-merge/task-row-fold.js'
 
 /** How long an acked write keeps its overlay and mark when no copy round stored it. */
@@ -58,7 +61,7 @@ export function watchMaxAgeMs(entries: ReadonlyArray<Pick<OverlayEntry, 'state'>
 }
 
 export type SyncMark = 'pending' | 'awaiting'
-export type OverlayKind = 'tasks' | 'boards' | 'devices' | 'sessions' | 'requests'
+export type OverlayKind = 'tasks' | 'boards' | 'devices' | 'sessions' | 'requests' | 'thread-writes'
 
 export interface OverlayEntry {
   opId: string
@@ -92,6 +95,8 @@ export interface OverlayDeps {
    * (ask-launch.ts rows: session-tracker.ts awaySessionsOfTask). Absent: none (tests).
    */
   awayStarts?(taskId: string): AwayStart[]
+  /** The leader's clock at this host's last whole round of its threads copy, or null: it keeps none. Absent: none (tests). */
+  threadsAsOf?(): number | null
 }
 
 /** The kind and key a record overlays, or null (a record no reader shows: settle, delivery, ...). */
@@ -120,6 +125,7 @@ export function keyOfRecord(r: Record<string, unknown>): { kind: OverlayKind; id
     const id = (r.args as Record<string, unknown> | undefined)?.id
     if ((op === 'task_update' || op === 'task_complete') && r.held !== true && typeof id === 'string' && id) return { kind: 'tasks', id }
     // A Board write held whole for the leader (offline-host-core.ts holdWrite) changed no copy here.
+    if (op.startsWith('thread_') && r.held === true) return { kind: 'thread-writes', id: typeof r.forTask === 'string' ? r.forTask : '' }
     if (op.startsWith('board_') && r.held !== true) {
       const task = (r.args as Record<string, unknown> | undefined)?.task
       return typeof task === 'string' && task ? { kind: 'boards', id: task } : null
@@ -146,6 +152,8 @@ function same(a: unknown, b: unknown): boolean {
 export interface Overlay {
   /** Ask the daemon again (at most once per `maxAgeMs`; a failed ask keeps what is known). */
   refresh(maxAgeMs?: number): Promise<void>
+  /** Ask the daemon now, never by an ask that began before this one: what a session wrote a moment ago is in the answer. */
+  refreshNow(): Promise<void>
   /** A write the daemon just took (write-port.ts): held and shown at once. */
   noteWritten(e: { opId: string; seq: number; rev: number; kind: string; at: number; record: Record<string, unknown>; actor?: unknown }): void
   /** Entries of every state, in seq order (tests, the report). */
@@ -175,6 +183,8 @@ export interface Overlay {
   moves(): Array<{ taskId: string; anchor: { after?: string; before?: string } | null; tier?: string }>
   /** Board records of a task, in seq order (applied by the caller with the board kit). */
   boardRecords(taskId: string): Array<Record<string, unknown> & { seq: number; at: number }>
+  /** The thread ops held for the Mac, or taken by it and not yet in this host's copy, in seq order. */
+  threadWrites(): HeldThreadWrite[]
   /** Device ids revoked here and not yet gone from the copy. */
   revokedDevices(): string[]
   /** Stop the timers; drop the state (tests). */
@@ -246,6 +256,15 @@ export function createOverlay(deps: OverlayDeps): Overlay {
     return gone
   }
 
+  /** Thread writes the Mac took and the threads copy holds now go; a host that keeps no such copy waits for none. */
+  function settleThreadWrites(): void {
+    const asOf = deps.threadsAsOf?.() ?? null
+    for (const [op, e] of [...byOp]) {
+      if (e.state !== 'awaiting' || keyed(e)?.kind !== 'thread-writes') continue
+      if (asOf === null || asOf > (e.ackLeaderAt ?? e.ackAt ?? 0)) release(op, asOf === null ? 'no copy' : 'copy')
+    }
+  }
+
   function release(op: string, why: string): { kind: OverlayKind; id: string } | null {
     const e = byOp.get(op)
     if (!e) return null
@@ -298,6 +317,7 @@ export function createOverlay(deps: OverlayDeps): Overlay {
     }
     changed.push(...expire())
     if (changed.length) { save(); tell(changed) }
+    settleThreadWrites()
   }
 
   /** The journal's next seq when the last ask was answered (its liveSeqs cover every seq below it). */
@@ -376,6 +396,7 @@ export function createOverlay(deps: OverlayDeps): Overlay {
 
   return {
     refresh,
+    async refreshNow() { if (inflight) await inflight; await refresh(0) },
     noteWritten(e) {
       let prev = byOp.get(e.opId)
       if (prev && prev.state === 'pending' && prev.rev >= e.rev) return
@@ -450,6 +471,17 @@ export function createOverlay(deps: OverlayDeps): Overlay {
     boardRecords(taskId) {
       return [...byOp.values()].filter((e) => { const k = keyed(e); return k?.kind === 'boards' && k.id === taskId }).sort((a, b) => a.seq - b.seq)
         .map((e) => ({ ...e.record, kind: e.kind, seq: e.seq, at: e.at }))
+    },
+    threadWrites() {
+      settleThreadWrites()
+      return [...byOp.values()].filter((e) => keyed(e)?.kind === 'thread-writes').sort((a, b) => a.seq - b.seq).map((e) => {
+        const r = e.record as { op?: unknown; args?: unknown; forTask?: unknown; newThread?: unknown; callerSid?: unknown }
+        return {
+          opId: e.opId, seq: e.seq, at: e.at, op: String(r.op), args: (r.args ?? {}) as Record<string, unknown>, state: e.state,
+          ...(typeof r.forTask === 'string' ? { forTask: r.forTask } : {}), ...(typeof r.newThread === 'string' ? { newThread: r.newThread } : {}),
+          ...(typeof r.callerSid === 'string' ? { callerSid: r.callerSid } : {}),
+        }
+      })
     },
     revokedDevices() {
       return [...byOp.values()].filter((e) => e.kind === 'device-revoke' && typeof e.record.deviceId === 'string').map((e) => e.record.deviceId as string)

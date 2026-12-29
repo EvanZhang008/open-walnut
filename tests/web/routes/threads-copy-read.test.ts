@@ -103,3 +103,39 @@ it('a phone or a browser is answered as before', async () => {
     expect(r.body.error?.code ?? r.body.code).toBe('primary_only')
   }
 })
+
+it('what a session wrote here since: on its thread and on one it opened, marked; what cannot be shown is listed', async () => {
+  const MADE = 'th-aaaaaaaaaaaa', at = Date.parse('2026-12-29T09:00:00.000Z')
+  const { installHeldThreadWrites } = await import('../../../src/replica/threads-overlay.js')
+  const w = (seq: number, op: string, args: Record<string, unknown>, more: Record<string, unknown> = {}) => ({ opId: `held-${seq}`, seq, at: at + seq * 1_000, op, args, forTask: mine, callerSid: 's-acme-1', state: 'pending' as const, ...more })
+  installHeldThreadWrites(async () => [
+    w(1, 'thread_update', { id: FIRST, reply: 'The north hall is imported.', state: 'done' }),
+    w(2, 'thread_create', { title: 'South hall rows', text: 'They have no prices.', from: 'node', state: 'wip' }, { newThread: MADE }),
+    w(3, 'thread_update', { id: MADE, tldr: 'No prices yet' }),
+    // Its task named by a shorter id, as a route takes one.
+    w(6, 'thread_create', { title: 'East hall rows', text: 'Not looked at.', from: 'node', state: 'wip', task: mine.slice(0, -1) }, { newThread: 'th-bbbbbbbbbbbb', forTask: mine.slice(0, -1) }),
+    w(4, 'thread_split', { id: FIRST, title: 'The prices' }),
+    w(5, 'thread_update', { id: 'th-444444444444', reply: 'x' }, { forTask: elsewhere }),
+  ])
+  try {
+    const list = await get(`/tasks/${mine}/threads`)
+    expect(list.status, JSON.stringify(list.body)).toBe(200)
+    const row = (id: string) => list.body.threads.find((t: { id: string }) => t.id === id)
+    expect(row(FIRST)).toMatchObject({ pending: true, state: 'answered', reply: 'The north hall is imported.' })
+    expect(row(MADE)).toMatchObject({ pending: true, title: 'South hall rows', latest: 'No prices yet' })
+    expect(row('th-bbbbbbbbbbbb')).toMatchObject({ pending: true, title: 'East hall rows' })
+    expect(list.body.copy.pending_writes).toEqual([{ op: 'thread_split', at: '2026-12-29T09:00:04.000Z', thread: FIRST, words: 'The prices' }])
+    const one = await get(`/tasks/${mine}/threads/${MADE}`)
+    expect(one.status, JSON.stringify(one.body)).toBe(200)
+    expect(one.body.thread).toMatchObject({ id: MADE, pending: true })
+    expect(one.body.copy.pending_writes).toBeUndefined()
+    // A node with no copy here still needs the leader, and says what is kept for it.
+    const other = await get(`/tasks/${elsewhere}/threads`)
+    expect(other.status).toBe(503)
+    expect(JSON.stringify(other.body)).toContain('1 thread write made here for it since is kept')
+  } finally { installHeldThreadWrites(null) }
+  // With nothing held the copy reads as it is.
+  const after = await get(`/tasks/${mine}/threads`)
+  expect(after.body.threads.map((t: { id: string }) => t.id)).toEqual([FIRST])
+  expect(JSON.stringify(after.body)).not.toContain('"pending"')
+})

@@ -111,7 +111,9 @@ describe('every write that asks the user is checked', () => {
 
   it('a Thread handed to the user: only the store writes one', () => {
     const writers = filesWith(/\b(openThread|updateThread)\(/)
-    expect(writers).toEqual(['src/core/org/thread-ack.ts', 'src/core/org/threads-model.ts', 'src/core/org/threads-store.ts'])
+    // threads-overlay.ts: a host's read of what its sessions wrote away, made on a copy in memory; the leader's store checks each when it runs it.
+    expect(writers).toEqual(['src/core/org/thread-ack.ts', 'src/core/org/threads-model.ts', 'src/core/org/threads-store.ts', 'src/replica/threads-overlay.ts'])
+    expect(code('src/replica/threads-overlay.ts')).not.toMatch(/threads-store|writeFile|writeCopyFile|\bemit\(/)
     // His Acknowledge kept open (ack_means_known) writes only pending, as him: it never hands a thread to him.
     const ack = [...code('src/core/org/thread-ack.ts').matchAll(/\bupdateThread\(([^;]*)\);/g)].map((m) => m[1])
     expect(ack.length).toBe(1)

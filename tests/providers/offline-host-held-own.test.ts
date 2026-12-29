@@ -97,7 +97,7 @@ describe('offline host: own-task writes held for the leader', () => {
     expect((ops(h)[0]!.args as Record<string, unknown>).task).toBeUndefined()
   })
 
-  it('answers that nothing is to be redone, once as this session; a new thread\'s id is known once the Mac is back', () => {
+  it('answers that nothing is to be redone, once as this session; a new thread\'s id is this host\'s where the Mac keeps it, else known once the Mac is back', () => {
     const h = host()
     const upd = (hold(h, 'thread_update', ANY_SAMPLES.thread_update!, 'nobody_leads') as { result: Record<string, unknown> }).result
     expect(String(upd.outcome)).toMatch(/^Held on this host/)
@@ -106,10 +106,21 @@ describe('offline host: own-task writes held for the leader', () => {
     expect(String(upd.outcome)).toContain('tells this session if it refuses it')
     expect(String(upd.outcome)).toContain('Do NOT resend')
     expect(String(upd.outcome)).not.toContain('thread_list')
-    for (const name of ['thread_create', 'thread_split']) {
-      const r = (hold(h, name, ANY_SAMPLES[name]!, 'nobody_leads') as { result: Record<string, unknown> }).result
-      expect(String(r.outcome), name).toContain('thread_list')
-    }
+    const split = (hold(h, 'thread_split', ANY_SAMPLES.thread_split!, 'nobody_leads') as { result: Record<string, unknown> }).result
+    expect(String(split.outcome)).toContain('thread_list')
+    // The id is beside the call on the record, never in it; a retry of the call hears the same one.
+    const made = (hold(h, 'thread_create', ANY_SAMPLES.thread_create!, 'nobody_leads', 'oc-samethread_0001') as { result: Record<string, unknown> }).result
+    expect(made.threadId).toMatch(/^th-[a-f0-9]{12}$/)
+    expect(String(made.outcome)).toContain(`Its thread is ${String(made.threadId)}`)
+    expect(ops(h).at(-1)).toMatchObject({ args: ANY_SAMPLES.thread_create, newThread: made.threadId, forTask: 'mtaskaaa-0001' })
+    expect((hold(h, 'thread_create', ANY_SAMPLES.thread_create!, 'nobody_leads', 'oc-samethread_0001') as { result: Record<string, unknown> }).result).toMatchObject({ duplicate: true, threadId: made.threadId })
+    // With `into` it opens none, and an older Mac would open it under an id of its own: no id is said.
+    const into = (hold(h, 'thread_create', { from: 'chat', title: 'x', into: 'th-111111111111' }, 'nobody_leads') as { result: Record<string, unknown> }).result
+    const older = host(MAC_DRAINS.filter((k) => k !== 'held-thread-id'))
+    const old = (hold(older, 'thread_create', ANY_SAMPLES.thread_create!, 'nobody_leads') as { result: Record<string, unknown> }).result
+    for (const r of [into, old]) expect(r.threadId).toBeUndefined()
+    expect(String(old.outcome)).toContain('thread_list')
+    expect(ops(older).at(-1)!.newThread).toBeUndefined()
     // A retry of the same call answers the first record.
     const a = hold(h, 'board_card_set', ANY_SAMPLES.board_card_set!, 'nobody_leads', 'oc-samecard_0001') as { result: Record<string, unknown> }
     const b = hold(h, 'board_card_set', ANY_SAMPLES.board_card_set!, 'nobody_leads', 'oc-samecard_0001') as { result: Record<string, unknown> }

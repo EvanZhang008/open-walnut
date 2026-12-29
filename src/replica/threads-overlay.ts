@@ -1,0 +1,187 @@
+/**
+ * What this host's sessions wrote to their Threads while the leader is away, shown over the host's copy
+ * (web/routes/threads-copy-read.ts). The writes stay where they are: held whole in the journal, run once
+ * by the leader when it is back (offline-host-core.ts holdWrite, core/offline-handover.ts). Here they are
+ * only read: the store's own pure functions (threads-model.ts openThread, updateThread) make each one on
+ * the copied node, so a read shows the words where the leader will put them.
+ *
+ *   shown     a new thread (under the id the host gave it, the record's `newThread`) and a thread_update's
+ *             title, words, one line, description, state, question, options and tasks. Its thread is marked
+ *             `pending: true` in the answer.
+ *   listed    everything this cannot show exactly (a close, a snooze, a merge, a split, a move, a filing,
+ *             a field that is not one of those, a write the store would refuse): a `pending_writes` item
+ *             with its op, time and words. Nothing held is ever left out unsaid.
+ *
+ * A write waits here until the copy's first whole round after the leader took it (overlay.ts threadWrites),
+ * so a read in between never goes back to the state before it. Until then the copy may hold it already:
+ * a thread that says what its last write says is left as it is.
+ */
+import type { SyncMark } from './overlay.js'
+import type { OrgThread, ThreadsFile } from '../core/org/thread-types.js'
+import type { ThreadPatch } from '../core/org/thread-patch-types.js'
+import { openThread, updateThread, type OpenThreadInput } from '../core/org/threads-model.js'
+import { freshForChat, openForChat } from '../core/org/thread-explicit-open.js'
+import { openOfCreate, patchOfUpdate } from '../ops/thread-write-args.js'
+
+/** A held thread op as the journal keeps it. */
+export interface HeldThreadWrite {
+  opId: string
+  seq: number
+  /** When it was made, this host's clock (ms). */
+  at: number
+  op: string
+  args: Record<string, unknown>
+  /** The task it is for, its whole id: the one it names, else its caller's own. */
+  forTask?: string
+  /** The id a new thread has, given by the host that held its thread_create. */
+  newThread?: string
+  callerSid?: string
+  state: SyncMark
+}
+
+/** A held write a read cannot show in place. */
+export interface PendingThreadWrite {
+  op: string
+  at: string
+  thread?: string
+  words?: string
+  /** What it changes, where only a part of it is not shown. */
+  fields?: string[]
+}
+
+export interface ThreadsOverlayResult {
+  file: ThreadsFile
+  /** The threads a held write shows on. */
+  pending: ReadonlySet<string>
+  unshown: PendingThreadWrite[]
+}
+
+const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
+/** What a thread_update shows here; anything else it carries is listed. */
+const SHOWN_UPDATE: ReadonlySet<string> = new Set([
+  'title', 'reply', 'latest', 'description', 'state', 'ask', 'options', 'news', 'since_you_wrote', 'tasks', 'add_tasks', 'drop_tasks',
+  'user_kind', 'user_kind_why', 'user_kind_words', 'user_kind_about',
+])
+/** What a thread_create shows here. Its reason to stand apart is a word to the leader, not on the card. */
+const SHOWN_CREATE: ReadonlySet<string> = new Set([
+  'title', 'text', 'reply', 'from', 'tldr', 'description', 'ref', 'state', 'options', 'ask', 'tasks', 'separate_reason',
+  'user_kind', 'user_kind_why', 'user_kind_words', 'user_kind_about',
+])
+
+/** The words of a listed write, at most: the journal holds them whole. */
+const WORDS_MAX = 2_000
+
+/** The thread a held op names. */
+const threadOf = (w: HeldThreadWrite): string | undefined => text(w.args.id) || text(w.args.thread) || (w.op === 'thread_create' ? w.newThread : undefined) || undefined
+/** The words of a held op, for a reader of the list. */
+function wordsOf(w: HeldThreadWrite): string | undefined {
+  const { args } = w
+  return [args.reply, args.text, args.tldr, args.title, args.close_why, args.description, args.words].map(text).find(Boolean)
+}
+
+function listed(w: HeldThreadWrite, fields?: string[]): PendingThreadWrite {
+  const thread = threadOf(w), words = wordsOf(w)
+  return { op: w.op, at: new Date(w.at).toISOString(), ...(thread ? { thread } : {}), ...(words ? { words: words.length > WORDS_MAX ? `${words.slice(0, WORDS_MAX)}…` : words } : {}), ...(fields?.length ? { fields } : {}) }
+}
+
+const pick = (o: Record<string, unknown>, keys: ReadonlySet<string>): Record<string, unknown> => Object.fromEntries(Object.entries(o).filter(([k, v]) => v !== undefined && keys.has(k)))
+const beyond = (o: Record<string, unknown>, keys: ReadonlySet<string>): string[] => Object.keys(o).filter((k) => o[k] !== undefined && !keys.has(k))
+
+/** The input a held thread_create opens its thread with, as the route reads it (org-threads-v1.ts POST open). */
+function openInput(w: HeldThreadWrite, open: Record<string, unknown>): OpenThreadInput {
+  const shown = pick(open, SHOWN_CREATE)
+  const id = w.newThread
+  return { ...shown, title: text(open.title), text: text(open.text) || text(open.reply), from: text(open.from) || 'node', id } as OpenThreadInput
+}
+
+/** Whether the thread already says all this update says: the copy took it before this host heard so. */
+function says(t: OrgThread, w: HeldThreadWrite): boolean {
+  try {
+    const patch = patchOfUpdate(w.args)
+    const keys = Object.keys(patch).filter((k) => patch[k] !== undefined && k !== 'news')
+    return keys.length > 0 && keys.every((k) => SAID.has(k) && text(t[k as keyof OrgThread]) === text(patch[k]))
+  } catch { return false }
+}
+const SAID: ReadonlySet<string> = new Set(['title', 'reply', 'latest', 'description', 'ask', 'state'])
+
+/** The writes of one node, in the order they were made, over its copied threads. Pure. */
+export function foldHeldThreadWrites(file: ThreadsFile, writes: readonly HeldThreadWrite[]): ThreadsOverlayResult {
+  let cur = file
+  const pending = new Set<string>()
+  const unshown: PendingThreadWrite[] = []
+  // A thread's last write is in the copy already: so are the ones before it.
+  const last = new Map(writes.filter((w) => w.op === 'thread_update').map((w) => [threadOf(w), w]))
+  const settled = new Set(file.threads.filter((t) => { const w = last.get(t.id); return w && says(t, w) }).map((t) => t.id))
+  for (const w of writes) {
+    const by = `task:${w.forTask ?? file.taskId}` as const
+    const at = new Date(w.at).toISOString()
+    const source = w.callerSid ? { sid: w.callerSid } : undefined
+    const id = threadOf(w)
+    try {
+      if (w.op === 'thread_create' && w.newThread) {
+        // The leader opened it already: this copy came before the word that it did.
+        if (cur.threads.some((t) => t.id === w.newThread)) continue
+        const open = openOfCreate(w.args)
+        // With `into` it opens nothing: his messages go to a thread that is there.
+        if (text(open.into)) { unshown.push(listed(w)); continue }
+        const id = w.newThread
+        // From his chat it opens on its title alone; which of his messages it takes is the leader's to say.
+        const chat = { title: text(open.title), tldr: text(open.tldr), ...(text(open.description) ? { description: text(open.description) } : {}) }
+        cur = open.from === 'chat' ? openForChat(cur, chat, undefined, by, at, () => freshForChat(chat, by, at, source, id)).file
+          : openThread(cur, openInput(w, open), by, at, source).file
+        pending.add(w.newThread)
+        const rest = beyond(open, SHOWN_CREATE)
+        if (rest.length) unshown.push(listed(w, rest))
+        continue
+      }
+      if (w.op === 'thread_update' && id && cur.threads.some((t) => t.id === id)) {
+        if (settled.has(id)) continue
+        const patch = patchOfUpdate(w.args)
+        const shown = pick(patch, SHOWN_UPDATE), rest = beyond(patch, SHOWN_UPDATE)
+        if (Object.keys(shown).length) {
+          // `done` is the older word for answered with nothing for him (the route maps it the same way).
+          const done = shown.state === 'done' ? { state: 'answered', done: true } : {}
+          cur = updateThread(cur, id, { ...shown, ...done } as ThreadPatch, by, at, source).file
+          pending.add(id)
+        }
+        if (rest.length) unshown.push(listed(w, rest))
+        continue
+      }
+    } catch { /* the store refuses it as it stands: the leader says so when it runs it; listed until then */ }
+    unshown.push(listed(w))
+  }
+  return { file: cur, pending, unshown }
+}
+
+/**
+ * The held writes of a node: made for it, or on one of its threads (a session writes a thread of a task
+ * under its own by id). One whose task no record says is every node's to list, never left out.
+ */
+export function writesOfNode(file: ThreadsFile, writes: readonly HeldThreadWrite[]): HeldThreadWrite[] {
+  const here = new Set(file.threads.map((t) => t.id))
+  for (const w of writes) if (w.newThread && w.forTask === file.taskId) here.add(w.newThread)
+  return writes.filter((w) => !w.forTask || w.forTask === file.taskId || here.has(threadOf(w) ?? ''))
+}
+
+// --- What the routes ask ---
+
+/** The held writes now, in seq order (away-wiring.ts installs the overlay's). */
+type Source = () => Promise<HeldThreadWrite[]>
+let source: Source | null = null
+export function installHeldThreadWrites(s: Source | null): void { source = s }
+export async function heldThreadWrites(): Promise<HeldThreadWrite[]> { return source ? source() : [] }
+
+const made = new WeakMap<ThreadsFile, { sig: string; result: ThreadsOverlayResult }>()
+/** One text for the writes on a node: another one, another answer. */
+export const writesSig = (writes: readonly HeldThreadWrite[]): string => writes.map((w) => `${w.opId}@${w.seq}`).join(',')
+
+/** `foldHeldThreadWrites` for a node, the same object while neither its copy nor its writes changed. */
+export function withHeldThreadWrites(file: ThreadsFile, all: readonly HeldThreadWrite[]): ThreadsOverlayResult {
+  const writes = writesOfNode(file, all)
+  const sig = writesSig(writes)
+  const had = made.get(file)
+  if (had?.sig === sig) return had.result
+  const result = writes.length ? foldHeldThreadWrites(file, writes) : { file, pending: new Set<string>(), unshown: [] }
+  made.set(file, { sig, result })
+  return result
+}

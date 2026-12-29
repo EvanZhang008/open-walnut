@@ -14,7 +14,7 @@ import { CONTENT_MAX_CHARS, agentAnswer } from './answer.js'
 import type { OpCall } from './core.js'
 import { THREADS_OPTIONS_RULE, THREADS_MOVE_RULE } from '../core/org/thread-rules.js'
 import { ASK_OPTIONS_MAX } from '../core/user-status.js'
-import { LINE_STATES, NEEDS_WORDS, olderState } from '../lib/card-line-words.js'
+import { LINE_STATES, NEEDS_WORDS } from '../lib/card-line-words.js'
 import { THREAD_DESCRIPTION_MAX, THREAD_STATES, THREAD_TITLE_MAX } from '../core/org/threads-model-facts.js'
 import { THREAD_ANSWER_MAX } from '../core/org/thread-answer-max.js'
 import { LATEST_MAX } from '../lib/thread-latest.js'
@@ -27,6 +27,7 @@ import { OwnRefusalError, badInput } from './own-refusal.js'
 import { CLOSE_WHY_FIELD, closeWhyOf } from '../core/org/thread-node-close.js'
 import { DESCRIPTION_FIELD } from '../core/org/thread-label-check.js'
 import { callArgs, withCorrectedCall } from './thread-corrected-call.js'
+import { openOfCreate, patchOfUpdate } from './thread-write-args.js'
 
 /**
  * What a thread op says about Threads. The rules for keeping them (what a card holds, when an
@@ -121,14 +122,6 @@ const keysOf = (input: Record<string, unknown>): string[] => Object.keys(input)
 /** The older words stay taken, unsaid: a session of before writes them (lib/card-line-words.ts). */
 const stateArg = (older: readonly string[]) => z.enum([...new Set([...LINE_STATES, ...older])] as [string, ...string[]]).optional()
 const NEEDS_ARG = z.enum(NEEDS_WORDS).optional().describe('"you": he reads or chooses; "nothing": only a step of the work, or what he picked or acknowledged')
-/** The two facts as the one state the store takes, in the one mapping a card line has. */
-function olderStateIn(patch: Record<string, unknown>): void {
-  if (patch.state === undefined && patch.needs === undefined) return
-  const r = olderState({ state: String(patch.state ?? ''), needs: patch.needs as string | undefined, asks: patch.ask !== undefined || patch.options !== undefined, ends: patch.user_words !== undefined && patch.close !== undefined }, false)
-  if ('error' in r) throw new OwnRefusalError('bad_state', r.error, { status: 400 })
-  delete patch.needs
-  patch.state = r.state
-}
 
 /** Thread_list's answer to an agent: as many of the page's short rows (threadRow) as fit, the next page named. */
 function threadListAnswer(result: unknown, args: Record<string, unknown>, cap: number): unknown {
@@ -395,15 +388,8 @@ defineOp({
   input: UPDATE_INPUT,
   handler: async (args, call) => {
     const id = await ownTask(args, call)
-    const { task: _t, id: threadId, ...patch } = args as Record<string, unknown>
-    if (patch.known === true) patch.known = 'all'
-    // Words while the work goes on are his to read unless it says needs "nothing", as on a card line (core/org/reply-said.ts).
-    const { state: stands, needs } = patch
-    olderStateIn(patch)
-    if (['wip', 'snoozed', 'working', 'waiting', 'pending'].includes(String(stands)) && !patch.ask && !patch.options && needs !== 'nothing' && String(patch.reply ?? '').trim()) { patch.news = true; patch.state = stands === 'wip' || stands === 'working' ? 'working' : 'pending' }
-    if (patch.state === 'waiting') patch.state = 'pending'
-    // The thread's one line is stored as its latest line (core/org/thread-latest-write.ts applyLatest).
-    if (patch.tldr !== undefined) { patch.latest = patch.tldr; delete patch.tldr }
+    const threadId = args.id
+    const patch = patchOfUpdate(args as Record<string, unknown>)
     const given = Object.keys(patch).filter((k) => patch[k] !== undefined)
     // A merge removes this thread: anything else asked of it would be written and then lost.
     // user_words ride a merge: his words asking to combine the threads; decision "same": the two cards
@@ -503,10 +489,7 @@ defineOp({
   input: CREATE_INPUT,
   handler: async (args, call) => {
     const id = await ownTask(args, call)
-    const { task: _t, ...open } = args as Record<string, unknown>
-    olderStateIn(open)
-    if (open.state === 'waiting') open.state = 'pending'
-    else if (open.state === 'done') open.state = 'answered'
+    const open = openOfCreate(args as Record<string, unknown>)
     let body: { thread: ThreadView; open_threads?: string[]; same_matter?: string } & CardRead
     try {
       body = await call('POST', `/tasks/${encodeURIComponent(id)}/threads/open`, open) as typeof body

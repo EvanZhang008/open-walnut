@@ -59,6 +59,12 @@ export const COMPANION_ONLY_V2_KINDS = ['start-dropped'] as const;
 /** How many drained kinds a host server before 2026-12-17 keeps of a configure (leader-core.ts drainsOf). */
 export const LEGACY_HOST_DRAINS_CAP = 32;
 
+/**
+ * Kinds only a host made after that cap rose writes: no host that keeps the first LEGACY_HOST_DRAINS_CAP
+ * knows them, so they go after every kind such a host may write, and it loses nothing by dropping them.
+ */
+export const NEWER_HOST_KINDS = ['held-thread-id'] as const;
+
 export const APPLIED_V2_KINDS = ['task-fields', 'task-create', 'task-move', 'board', 'device-revoke', 'note', 'session', 'session-meta', 'inbox-state', 'chat-turn', 'memory', 'note-move', 'note-attachment', 'conversation-edit', 'letter', 'inbox-reply', 'inbox-reply-pictures', 'inbox-reply-direct', 'agent-memory', 'start-asked', 'start-dropped', 'session-send-direct', 'approval-state'] as const;
 
 /**
@@ -192,7 +198,9 @@ export async function drainedV2Kinds(journal?: string): Promise<string[]> {
  * offline-merge/held-close.ts; with an older Mac a close goes as before), plus `held-ask` (an approval ask a
  * host kept as a note of its step while no leader could take it: held here as a held ask and its session
  * told to take the step again, nothing of it run: approvals/away-asks.ts; with an older Mac the host
- * answers the ask as before), plus `plugin-job-actor` (a record a
+ * answers the ask as before), plus `held-thread-id` (a held thread_create's record carries the id its host
+ * gave the thread, and the replay opens it under that id: held-replay-mark.ts; with an older Mac the
+ * host gives none), plus `plugin-job-actor` (a record a
  * plugin's job made on its host, its actor's rules in journal-actor.ts) and `task-start` (a `session`
  * record with `run: 'task'` is adopted as a plain session of a task the host's journal created:
  * apply-session.ts; a host starts one only for a Mac that says so). Without the kinds of
@@ -202,6 +210,7 @@ export async function drainedV2Kinds(journal?: string): Promise<string[]> {
 export const MAC_DRAINS = [
   ...APPLIED_V2_KINDS.filter((k) => !(k in SWITCHED_V2_KINDS) && !(COMPANION_ONLY_V2_KINDS as readonly string[]).includes(k)),
   'device-actor', 'routine-run', 'trigger-create', 'trigger-update', 'held-op', 'held-setup', 'held-own-task', 'held-close', 'held-ask', 'plugin-job-actor', 'task-start',
+  ...NEWER_HOST_KINDS,
   // Last: a host server before the drains cap rose keeps only the first LEGACY_HOST_DRAINS_CAP kinds it is told
   // (leader-core.ts drainsOf; 2026-12-17: 'start-dropped' pushed 'task-start' out and every host refused its
   // away starts). Only kinds no host writes go past it (tests/core/offline-merge/mac-drains-cap.test.ts).

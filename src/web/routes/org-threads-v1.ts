@@ -865,10 +865,13 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', leaderOnly, route(async (req,
   const b = body(req)
   if (askOnly) { await openAskOnly(req, res, task, b); return }
   const { by, source } = await callerOf(req)
+  // The replay of an open made on a host while this server was away: under the id its session has used since.
+  const awayOpen = await (await import('../../core/org/held-thread-open.js')).awayOpenOf(task.id, req.headers['x-walnut-op-id'], source?.sid)
+  if (awayOpen.made) { res.status(201).json({ task_id: task.id, thread: await projected(task.id, awayOpen.made) }); return }
   // A thread for his chat, opened by one call with its title, latest line and description (core/org/thread-explicit-open.ts).
   if (b.from === 'chat') {
     if (by === 'human') throw new RouteError(400, 'bad_request', 'from "chat" opens a thread for his chat only for a session: name where it came from (mail, task, letter, trigger, node).')
-    await openForHisChat(res, task.id, b, by, source, req.headers['x-walnut-op-id'])
+    await openForHisChat(res, task.id, b, by, source, req.headers['x-walnut-op-id'], awayOpen.id)
     return
   }
   // A node's new thread keeps the description it gives; one missing is said in the answer, never refused (thread-label-check.ts).
@@ -879,6 +882,7 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', leaderOnly, route(async (req,
   const under = branchTo && !notUnder ? { branchUnder: await threadIdNowOrBelow(task.id, branchTo) } : {}
   const input: OpenThreadInput = {
     // Its summary alone is its one message: nobody has to write a first post beside it.
+    ...(awayOpen.id ? { id: awayOpen.id } : {}),
     title: str(b, 'title') ?? '', text: str(b, 'text')?.trim() ? str(b, 'text')! : str(b, 'reply') ?? '', from: (str(b, 'from') ?? 'node') as ThreadSource,
     ...(described && str(b, 'tldr') ? { tldr: str(b, 'tldr') } : {}),
     ...(described && str(b, 'description') ? { description: str(b, 'description') } : {}),
@@ -915,7 +919,7 @@ function chatPick(raw: unknown): number[] | undefined {
   return nos
 }
 
-async function openForHisChat(res: Response, taskId: string, b: Record<string, unknown>, by: ThreadWriter, source: ThreadCaller['source'], opId: unknown): Promise<void> {
+async function openForHisChat(res: Response, taskId: string, b: Record<string, unknown>, by: ThreadWriter, source: ThreadCaller['source'], opId: unknown, heldId?: string): Promise<void> {
   const [open, { isHeldReplay }, { labelNote }] = await Promise.all([
     import('../../core/org/thread-explicit-open.js'), import('../../core/offline-merge/held-replay-mark.js'), import('../../core/org/thread-label-check.js'),
   ])
@@ -945,7 +949,7 @@ async function openForHisChat(res: Response, taskId: string, b: Record<string, u
   const reasoned = open.separateReasonGiven(b.separate_reason)
   const choices = open.chatOpenChoices((await readThreads(taskId)).threads)
   const apart = reasoned && choices.length ? { apart: { reason: str(b, 'separate_reason')!, from: choices.map((t) => t.id) } } : {}
-  const opened = await writtenByTurn(turn, () => open.openChatThread(taskId, { ...input, ...apart }, by, sid, replay, pick))
+  const opened = await writtenByTurn(turn, () => open.openChatThread(taskId, { ...input, ...apart, ...(heldId ? { id: heldId } : {}) }, by, sid, replay, pick))
   log.task.info('org thread opened for his chat', { taskId, threadId: opened.thread.id, took: opened.took.map((m) => m.id), ...(pick ? { named: pick } : {}), replay })
   // The other open threads, the same lines a list gave, so it judges itself whether the new one repeats one.
   const others = choices.filter((t) => t.id !== opened.thread.id)
