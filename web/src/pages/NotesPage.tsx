@@ -191,6 +191,22 @@ function notePathsOf(nodes: NoteTreeNode[], out = new Set<string>()): Set<string
   return out;
 }
 
+/** Whether the reader pressed a key or a button since `watchReader`. */
+interface ReaderActs { acted: boolean; stop: () => void }
+function watchReader(): ReaderActs {
+  const onAct = () => { reader.acted = true; };
+  const reader: ReaderActs = {
+    acted: false,
+    stop: () => {
+      document.removeEventListener('keydown', onAct, true);
+      document.removeEventListener('pointerdown', onAct, true);
+    },
+  };
+  document.addEventListener('keydown', onAct, true);
+  document.addEventListener('pointerdown', onAct, true);
+  return reader;
+}
+
 /**
  * Find the first candidate needle in the rendered editor DOM and return the
  * innermost BLOCK element containing it.
@@ -495,7 +511,8 @@ export function NotesPage() {
   // Jump-to-match request state: {path, needles} of the search hit to scroll
   // to (set by handleSelect below); the nonce re-fires the effect when the
   // target note is ALREADY open (content/path unchanged → effect wouldn't rerun).
-  const pendingJumpRef = useRef<{ path: string; needles: string[]; findQueries: string[] } | null>(null);
+  const pendingJumpRef = useRef<{ path: string; needles: string[]; findQueries: string[]; reader: ReaderActs } | null>(null);
+  useEffect(() => () => pendingJumpRef.current?.reader.stop(), []);
   const [jumpNonce, setJumpNonce] = useState(0);
 
   // ── Jump-to-match: after a search-result open renders, scroll to the hit. ──
@@ -532,22 +549,19 @@ export function NotesPage() {
     // The find's own reveal then brings the chosen match into view (and keeps
     // it there through the editor's autofocus), so the block is not scrolled.
     const finds = pending.findQueries.length > 0;
-    // The reader moved on (clicked or typed) while the note loaded: never open
-    // the bar over them then, it would take their keys.
-    let acted = false;
-    const onAct = () => { acted = true; };
+    // The reader moved on (clicked or typed) since the pick: never open the bar
+    // over them then, it would take their keys.
+    const { reader } = pending;
     // Focus moving into another field (the search box, by any means) counts too;
     // the note's own editor taking focus as it loads does not.
     const onFocusIn = (e: FocusEvent) => {
       const t = e.target;
       if (!(t instanceof HTMLElement) || primaryDoc()?.contains(t)) return;
-      if (t.matches('input, textarea, [contenteditable="true"]') && !t.closest('.page-find')) acted = true;
+      if (t.matches('input, textarea, [contenteditable="true"]') && !t.closest('.page-find')) reader.acted = true;
     };
-    document.addEventListener('keydown', onAct, true);
-    document.addEventListener('pointerdown', onAct, true);
     document.addEventListener('focusin', onFocusIn, true);
     const openFind = (doc: Element | null, near: HTMLElement | null) => {
-      if (!finds || acted) return;
+      if (!finds || reader.acted) return;
       requestPageFind({ queries: pending.findQueries, near, doc, context: pending.needles[0] });
     };
     const tryJump = () => {
@@ -580,8 +594,7 @@ export function NotesPage() {
     setTimeout(tryJump, 80);
     return () => {
       cancelled = true;
-      document.removeEventListener('keydown', onAct, true);
-      document.removeEventListener('pointerdown', onAct, true);
+      reader.stop();
       document.removeEventListener('focusin', onFocusIn, true);
     };
   }, [activeNotePath, content, jumpNonce]);
@@ -688,7 +701,8 @@ export function NotesPage() {
   const handleSelect = useCallback((path: string, opts?: { newTab?: boolean; scrollToText?: string | string[]; findQueries?: string[] }) => {
     const needles = (Array.isArray(opts?.scrollToText) ? opts.scrollToText : [opts?.scrollToText])
       .filter((t): t is string => !!t && !!t.trim());
-    pendingJumpRef.current = needles.length ? { path, needles, findQueries: opts?.findQueries ?? [] } : null;
+    pendingJumpRef.current?.reader.stop();
+    pendingJumpRef.current = needles.length ? { path, needles, findQueries: opts?.findQueries ?? [], reader: watchReader() } : null;
     if (needles.length) setJumpNonce((n) => n + 1);
     // A search hit: a bar left open from before goes now, not once the note
     // loaded (it would search the new note for the old word meanwhile); the

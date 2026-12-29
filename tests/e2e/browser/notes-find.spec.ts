@@ -425,6 +425,65 @@ test('a Notes search hit opens with the word found, painted, and the hit\'s matc
   await expect(findInput(page)).toHaveValue(NEEDLE, { timeout: 10_000 })
   await expect(label(page)).toHaveText(new RegExp(`^\\d+/${await inNote(page, NEEDLE)}$`))
 
+  // The reader presses in the note just after the page asked for the bar: the keys stay in the note.
+  // The bar took the focus in a later turn, over that press (2026-12-28).
+  const openHit = async (words: string, name: string, marker: string) => {
+    await input.click()
+    await input.fill(words)
+    const row = page.locator('.notes-search-results .notes-search-result', { hasText: name })
+    await expect(row.first()).toBeVisible({ timeout: 20_000 })
+    await row.first().click()
+    await expect(page.locator(NOTE)).toContainText(marker, { timeout: 20_000 })
+  }
+  await page.evaluate((sel) => {
+    const onRequest = (e: Event) => {
+      if (!(e as CustomEvent<{ queries: string[] }>).detail.queries.length) return
+      window.removeEventListener('walnut:page-find-request', onRequest)
+      void Promise.resolve().then(() => {
+        const note = document.querySelector<HTMLElement>(sel)!
+        note.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+        note.focus()
+        ;(window as unknown as { __pressed: boolean }).__pressed = true
+      })
+    }
+    window.addEventListener('walnut:page-find-request', onRequest)
+  }, NOTE)
+  await openHit('violet kite', 'violet kite', 'Kite log')
+  await page.waitForFunction(() => (window as unknown as { __pressed?: boolean }).__pressed)
+  await expect(page.locator('.page-find')).toBeVisible()
+  await page.keyboard.type('typed at once ')
+  await expect(page.locator(NOTE)).toContainText('typed at once')
+  expect(await findInput(page).inputValue()).not.toContain('typed')
+
+  // A key pressed while the note was still on its way: the reader moved on, no bar opens over them.
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => { answer = resolve })
+  const heron = `**/api/notes-v2/content/${heronNote()}.md*`
+  await page.route(heron, async (route) => { await held; await route.fallback() })
+  await put(page, heronNote(), heronBody())
+  await input.click()
+  await input.fill('heron')
+  const late = page.locator('.notes-search-results .notes-search-result', { hasText: 'heron' }).first()
+  await expect(late).toBeVisible({ timeout: 20_000 })
+  await late.click()
+  await expect.poll(() => new URL(page.url()).searchParams.get('path')).toBe(`${heronNote()}.md`)
+  await page.keyboard.press('ArrowDown')
+  // Written down as it is put on: the editor may draw that paragraph anew right after.
+  await page.evaluate(() => {
+    const flashed = new MutationObserver((records) => {
+      if (!records.some((r) => (r.target as Element).classList.contains('notes-jump-flash'))) return
+      flashed.disconnect()
+      ;(window as unknown as { __flashed: boolean }).__flashed = true
+    })
+    flashed.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] })
+  })
+  answer()
+  await page.waitForFunction(() => (window as unknown as { __flashed?: boolean }).__flashed, undefined, { timeout: 20_000 })
+  await expect(page.locator('.page-find')).toHaveCount(0)
+  await page.unroute(heron)
+  await openHit(NEEDLE, 'ledger', 'Lantern ledger')
+  await expect(findInput(page)).toBeFocused()
+
   // Escape right after a hit gives the caret back to the note, not to nothing.
   await page.keyboard.press('Escape')
   await expect(page.locator('.page-find')).toHaveCount(0)

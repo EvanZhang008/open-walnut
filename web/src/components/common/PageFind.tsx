@@ -21,7 +21,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiError } from '@/api/client';
 import { findInSessionHistory, type SessionFindResult } from '@/api/sessions';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { FileSearchBar } from '@/components/common/FileSearchBar';
 import { READER_SCROLL_EVENT } from '@/components/sessions/phone-session-layer';
 import { installFindPointerTracking, isFindChord, lastPointerTarget, panelHistoryOf } from '@/utils/find-scope';
@@ -779,20 +779,24 @@ export function PageFind() {
       const next: Scope = { root, kind: 'doc' };
       // Escape later goes back to the document, where the reader came to read.
       restoreFocusRef.current = editableIn(root);
-      applyScope(next);
-      const ctrl = ctrlRef.current!;
-      const cs = latest.current.caseSensitive;
-      // The first query the document holds (the typed words, else the word
-      // the search marked); none: the typed words, counting "No results".
-      const q = queries.find((x) => ctrl.setQuery(x, cs).count > 0) ?? queries[0] ?? '';
-      // Counted here, so the debounced count below finds it done and keeps the pick.
-      // The typed words were not found as typed: the copy next to the rest of them.
-      const others = q === queries[0] ? [] : otherWords(queries[0] ?? '', q);
-      apply(ctrl.setQueryNear(q, cs, req.near ?? null, req.context, others));
-      setQuery(q);
-      setOpen(true);
-      // The field takes the keys (Enter = next match, never a newline in the note).
-      setFocusTick((n) => n + 1);
+      // The field takes the keys (Enter = next match, never a newline in the note), and before this returns:
+      // whoever asks has just looked whether the reader moved on. Taken in a later turn, the keys were taken
+      // from a reader who had pressed in the note between the two (2026-12-28).
+      flushSync(() => {
+        applyScope(next);
+        const ctrl = ctrlRef.current!;
+        const cs = latest.current.caseSensitive;
+        // The first query the document holds (the typed words, else the word
+        // the search marked); none: the typed words, counting "No results".
+        const q = queries.find((x) => ctrl.setQuery(x, cs).count > 0) ?? queries[0] ?? '';
+        // Counted here, so the debounced count below finds it done and keeps the pick.
+        // The typed words were not found as typed: the copy next to the rest of them.
+        const others = q === queries[0] ? [] : otherWords(queries[0] ?? '', q);
+        apply(ctrl.setQueryNear(q, cs, req.near ?? null, req.context, others));
+        setQuery(q);
+        setOpen(true);
+        setFocusTick((n) => n + 1);
+      });
       log.info('page-find', 'open', { scope: 'doc', from: 'request' });
     };
     window.addEventListener(PAGE_FIND_REQUEST, onRequest);
