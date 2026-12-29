@@ -1,6 +1,6 @@
 /**
- * One subject shows once on his lead's Threads (2026-11-24, the user, on his Walnut VP: "why the
- * fuck there are so many dupciated thread"; src/core/org/thread-subject-pairs.ts subjectPairs).
+ * One subject shows once on his lead's Threads (2026-11-24: the Walnut VP's Threads showed the same
+ * subject on two cards; src/core/org/thread-subject-pairs.ts subjectPairs).
  *
  * His VP's card was his own request with the designs' result on it (Done), beside the card of the
  * task it was handed to, which asked him to pick: both were up on the VP's Threads; he answered on

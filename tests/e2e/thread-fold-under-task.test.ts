@@ -1,6 +1,6 @@
 /**
- * One subject shows once on his lead's Threads (2026-11-24, the user: "why the fuck there are so
- * many dupciated thread"). His VP's card was his own request with the designs' result on it (Done),
+ * One subject shows once on the user's lead's Threads. On 2026-11-24 one subject was seen as two
+ * cards: his VP's card was his own request with the designs' result on it (Done),
  * beside the card of the task it was handed to, which asked him to pick; he answered on the VP's
  * and the task's kept waiting.
  *
