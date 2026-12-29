@@ -83,6 +83,7 @@ const UNWRAPPED: Record<string, [number, string]> = {
   'src/core/org/thread-reply-follow.ts updateReplyDeliveries': [2, BOOK],
   'src/core/org/thread-handoff-run.ts patchThread': [1, PLACE],
   'src/core/org/reply-card-decision.ts patchThread': [3, INSIDE_CARDS],
+  'src/core/org/ask-beside-reply.ts patchThread': [1, INSIDE_CARDS],
   'src/core/org/reply-card-decision.ts writeThreadsFor': [1, 'quiet: names the question of a card the turn\'s own op put up with none; the op, inside writtenByTurn, linked the reply, and no word of the card changes but that question'],
   'src/core/org/reply-card-decision.ts openNodeThreadChecks': [1, INSIDE_CARDS],
   'src/core/org/reply-card-decision.ts openNodeThread': [1, INSIDE_CARDS],
