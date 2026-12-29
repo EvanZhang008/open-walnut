@@ -24,9 +24,10 @@
  *  4. the focus after the bar's own line leaves: after Undo of "Acknowledged n older cards" it is on
  *     the older line's "Acknowledge all before" key; after an Undo that brought nothing back, and
  *     after the Dismiss of the line that says so, it is on the count key.
- *  6. a decision beside an update he has not read (2026-12-25): after his pick the card's head still says
- *     "Needs you" for the update, so the count keeps the card, at his press and after a reload, the count
- *     key stops at it, and its Acknowledge takes it out.
+ *  6. a decision on a card with an update of another Request he has not read (2026-12-25): his pick reads what stood
+ *     over it in its own Request (2026-12-29) and nothing of the other, so the card's head still says "Needs you",
+ *     the count keeps the card, at his press and after a reload, the count key stops at it, and the update's
+ *     Acknowledge takes it out.
  * A page of its own per scenario; 3 and 4 run in order on one lead's cards.
  * Condition waits only, but for the sweep's own settle time (`settle`: the time, then on while the
  * card says its keys are arming). Never production.
@@ -79,10 +80,11 @@ const STAKES = [
 const PROJECT4 = `Garden vines ${STAMP}`
 const C = { keep: `th-${hx(0xc9c1)}`, need: [1, 2].map((n) => `th-${hx(0xc9d0 + n)}`) }
 const VINES = ['Grape vine', 'Hop vine']
-/** The fifth lead (6): a decision beside one update he has not read, both stored replies under his one message, and one result. */
+/** The fifth lead (6): a decision under an update of its own Request, an update of another Request of the same card, none of them read, and one result. */
 const PROJECT5 = `Garden frames ${STAMP}`
 const D = { keep: `th-${hx(0xd9c1)}`, need: `th-${hx(0xd9d1)}` }
 const FRAME_NEWS = 'The cold frame lid is mended and shuts flat.'
+const FRAME_STANDS = 'The frame stands level on its bricks.'
 
 const made: string[] = []
 const lead = { task: '' }
@@ -148,8 +150,11 @@ test.beforeAll(async ({ request }) => {
   const min = (n: number) => new Date(Date.now() - n * 60_000).toISOString()
   fs.writeFileSync(fileOf(lead4.task), JSON.stringify({ version: 1, taskId: lead4.task, threads: [
     { ...base(D.need, 'Cold frame lid', 'needs', 10), needsAt: min(10), ask: 'How is the frame held open?', askId: 'ask-frame', options: STAKES, messages: [
-      { ...asked(`tm-${D.need.slice(3)}`, 40, 'See to the cold frame.'), req: 1, round: 'A', replies: [
+      { ...asked(`tm-${hx(0xd9e3)}`, 45, 'Is the lid mended?'), req: 1, round: 'A', asks: 'Is the lid mended?', replies: [
         { name: 'A1', n: 1, id: `rp-${hx(0xd9e1)}`, at: min(30), filedAt: min(30), kind: 'update', from: 'summary', text: FRAME_NEWS },
+      ] },
+      { ...asked(`tm-${D.need.slice(3)}`, 40, 'See to the cold frame.'), req: 2, round: 'A', asks: 'Set up the cold frame', replies: [
+        { name: 'A1', n: 1, id: `rp-${hx(0xd9e4)}`, at: min(20), filedAt: min(20), kind: 'update', from: 'summary', text: FRAME_STANDS },
         { name: 'A2', n: 2, id: `rp-${hx(0xd9e2)}`, at: min(10), filedAt: min(10), kind: 'ask', from: 'ask', text: 'How is the frame held open?', ask: 'How is the frame held open?', askId: 'ask-frame', options: STAKES.map((o) => o.label) },
       ] },
     ] },
@@ -460,12 +465,13 @@ test('the focus after a line of the bar leaves: the older line\'s key after Undo
   await framesDrawn(p, 4)
 })
 
-test('his pick beside an update he has not read keeps the card in the count, at his press and after a reload, until he acknowledges the update', async ({ page: p, request }) => {
+test('his pick reads the update over it in its Request, and one he has not read in another Request keeps the card in the count, at his press and after a reload, until he acknowledges it', async ({ page: p, request }) => {
   // As in daily use: each stored reply is a message of its own on the card (threads_request_response), so the update has its own Acknowledge.
   const STATUS = ['threads_conversation_status', 'threads_requests', 'threads_card_boxes', 'threads_choice_reads_box', 'threads_holding_ack', 'threads_keys_below', 'threads_request_response', 'threads_reply_said', 'threads_leave_at_once']
   const release = await holdServerFlags(request, home, Object.fromEntries(STATUS.map((f) => [f, true])))
   try {
-    const status = async () => ((await (await request.get(`/api/v1/tasks/${lead4.task}/threads`)).json()) as { threads?: Array<{ id: string; status5?: { thread: string } }> }).threads?.find((t) => t.id === D.need)?.status5?.thread
+    const status5 = async () => ((await (await request.get(`/api/v1/tasks/${lead4.task}/threads`)).json()) as { threads?: Array<{ id: string; status5?: { thread: string; messages: Record<string, string> } }> }).threads?.find((t) => t.id === D.need)?.status5
+    const status = async () => (await status5())?.thread
     await expect.poll(status, { timeout: 30_000 }).toBe('decide')
     const load = async () => { await preparePage(p, V, [...ON, ...STATUS]); await openLead(p, PROJECT5, D.keep); await expect(key(p)).toBeVisible({ timeout: 30_000 }) }
     const head = card(p, D.need).getByTestId('org-thread-state').first()
@@ -474,6 +480,7 @@ test('his pick beside an update he has not read keeps the card in the count, at 
     await expect(key(p)).toHaveText('2 need you')
     await expect(options(p, D.need)).toHaveCount(3, { timeout: 90_000 })
     await expect(card(p, D.need)).toContainText(FRAME_NEWS)
+    await expect(card(p, D.need)).toContainText(FRAME_STANDS)
     // Every text the count key has from the press on: it never says one card fewer, not for a moment.
     await key(p).evaluate((k) => {
       const w = window as unknown as { keySaid: string[] }
@@ -484,6 +491,8 @@ test('his pick beside an update he has not read keeps the card in the count, at 
     await options(p, D.need).first().click()
     await expect.poll(() => choseOn(request, lead4.task, D.need, label), { timeout: 30_000 }).toBe(true)
     await expect.poll(status, { timeout: 30_000 }).toBe('read')
+    const messages = (await status5())!.messages
+    expect([messages[`rp-${hx(0xd9e4)}`], messages[`rp-${hx(0xd9e1)}`]], 'his pick reads what stood over it in its Request, and nothing of the other').toEqual(['acknowledged', 'read'])
     await expect(head).toContainText('Needs you')
     await expect(key(p)).toHaveText('2 need you')
     expect(await p.evaluate(() => [...new Set((window as unknown as { keySaid: string[] }).keySaid)])).toEqual(['2 need you'])
