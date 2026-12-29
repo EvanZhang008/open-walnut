@@ -238,6 +238,34 @@ describe('createClientBudgets', () => {
     expect(h.stats()?.send?.n).toBe(1);
   });
 
+  it('drops a measure that began while the page was hidden: its frame comes only once the person is back', () => {
+    const h = harness();
+    h.hide(true);
+    h.setTime(2_000);
+    const m = h.b.start('send');
+    h.setTime(2_031);
+    m.mark('rpc');
+    m.done();
+    h.hide(false);
+    h.frame(149_140); // the first frame of the page back in front, minutes later
+    // One the page is shown again before its answer: it began unseen all the same.
+    h.hide(true);
+    h.setTime(150_000);
+    const late = h.b.start('send');
+    h.hide(false);
+    h.setTime(150_400);
+    late.done();
+    h.frame(150_410);
+    expect(h.notes).toEqual([]);
+    expect(h.stats()).toBeUndefined();
+    // On a page in front that draws no frame as long, it is the person's wait: kept, over the budget.
+    h.setTime(151_000);
+    h.b.start('send').done();
+    h.frame(153_000);
+    expect(h.stats()?.send).toMatchObject({ n: 1, over: 1, max: 2_004 });
+    expect(h.notes).toEqual([{ message: 'send over budget', data: expect.objectContaining({ ms: 2_004 }) }]);
+  });
+
   it('records a finished sample and sends the window once per flush, nothing when empty', () => {
     const h = harness();
     h.b.flush('live');

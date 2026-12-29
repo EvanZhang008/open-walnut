@@ -23,7 +23,8 @@
  * and Chromium. The browser's own reports of a frame (Event Timing, Long Animation Frames:
  * frame-timing.ts) time no measure: each engine has a different part of them, so they only add
  * detail to an over-budget line. A measure
- * the page was hidden during is dropped: a hidden page draws no frames, so its time is the hiding.
+ * the page was hidden during is dropped, one that began while it was hidden too (`start`): a hidden
+ * page draws no frames, so its time is the hiding.
  * No network per sample: a sample is a few array writes.
  */
 import { BudgetWindow, CLIENT_BUDGETS, MAX_REPORT_N, type BudgetName, type BudgetReport, type ClickPart } from '../../../src/core/usage-watch/client-budgets';
@@ -269,6 +270,10 @@ export function createClientBudgets(overrides: Partial<ClientBudgetDeps> = {}): 
     afterPaint: (then) => deps.raf(() => { const frameAt = deps.now(); deps.task(() => then(deps.now(), frameAt)); }),
     start(name, startedAt, detail) {
       const t0 = startOf(startedAt);
+      // Began in a hidden page (a voice mode sentence, a send that waited for its dictation): the frame it
+      // waits for comes only when the person is back, so its time is how long he was away (found 2026-12-29,
+      // looking for sends of minutes answered in 31 ms). `hiddenSince` alone misses it: the page hid before t0.
+      const unseen = deps.hidden();
       const cause = deps.cause(t0);
       let ended = false;
       const steps: Array<[string, number]> = [];
@@ -279,7 +284,7 @@ export function createClientBudgets(overrides: Partial<ClientBudgetDeps> = {}): 
           if (ended) return;
           deps.raf(() => { (deps.nextTask ?? deps.task)(() => { drew[field] = Math.round(deps.now() - t0); }); });
         },
-        done() { if (!ended) { ended = true; finish(name, t0, steps, cause, (painted, frameAt) => ({ ...drew, ...detail?.(painted, frameAt) })); } },
+        done() { if (!ended) { ended = true; if (!unseen) finish(name, t0, steps, cause, (painted, frameAt) => ({ ...drew, ...detail?.(painted, frameAt) })); } },
       };
     },
     until(name, startedAt, ready, stages) {
