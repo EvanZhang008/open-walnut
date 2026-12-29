@@ -259,11 +259,12 @@ describe('acts: the one way a reply is read', () => {
       const f = write(card(), (x) => put(x, withAnswer(get(x, T), [Q], 'By the pond, not the wall.', 9)), M, 9).file
       expect(acts(press(f, Q, 5))).toMatchObject({ 'By the pond, not the wall.': null })
     })
-    it('an answer another thread shares stands there: no card of this one could read it, so it is read here', () => {
+    it('an answer another card holds too has its own Acknowledge here: a press on another box leaves it, its own reads it', () => {
       const S = 'tm-g00093'
       let f = write(file([]), (x) => put(x, thread(T, 1, [msg(S, 1, 'And the crocus?'), msg(Q, 2, 'Where do the tulips go?')]))).file
       f = write(f, (x) => put(put(x, withAnswer(withAnswer(answeredOn(get(x, T)), [S], 'Both in the bed.', 5), [Q], ANSWER, 6)), withAnswer(answeredOn(thread('th-ffffff000010', 3, [msg('tm-g00094', 3, 'The crocus bed?')])), ['tm-g00094'], 'Both in the bed.', 5)), M, 6).file
-      expect(acts(press(f, Q, 6))).toEqual({ 'Both in the bed.': 'ack', [ANSWER]: 'ack' })
+      expect(acts(press(f, Q, 6))).toEqual({ 'Both in the bed.': null, [ANSWER]: 'ack' })
+      expect(acts(press(f, S, 5))).toEqual({ 'Both in the bed.': 'ack', [ANSWER]: null })
     })
     it('two questions of one request answered in one turn, at one time: each reads its own answer, and one said first as the update too', () => {
       const P = 'tm-g00095', POND = 'The pond net goes on in October.'
