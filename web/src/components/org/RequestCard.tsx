@@ -26,6 +26,7 @@ import { EachResponse } from './EachResponse';
 import { EarlierVersions } from './EarlierVersions';
 import { earlierAsksOf } from '../../../../src/core/org/ask-earlier';
 import { AskedHere, useAnsweredHere, type AnsweredHere } from './KeptAnswer';
+import { useKeptKeys } from './request-piece-keys';
 import { StandReadyContext } from './card-field-slot';
 import { answeredLine, answeredShort, askedLine, isAnswered } from './answered-line';
 import { besidePick, isLastSaid, saidWith, standingIn } from './decision-answer';
@@ -217,7 +218,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const greys = useAckStaysOf((all) => reads.filter((b) => boxGreyed(all, t.id, b.ack!.id, b.ack!.at)).map((b) => b.key).join('\n')).split('\n');
   const greyed = (b: Box) => greys.includes(b.key);
   // Each Response by itself: those he has not read, less what a press of this visit greyed.
-  const answers = useAnsweredHere(), parts = run.map(({ b }) => piecesOf(t, b).map(answers.held));
+  const answers = useAnsweredHere(), withKeys = useKeptKeys(), parts = run.map(({ b }) => withKeys(piecesOf(t, b)).map(answers.held));
   const segs = inTime(run, parts, (b) => answeredAtWords(b, t, heads, h.id, now)?.words, inside?.map((d) => d.at));
   const readThere = useAckStaysOf((all) => !!readWith && boxGreyed(all, t.id, readWith.id, readWith.at));
   // Words of his on their way take no Reply yet: the last message there is.

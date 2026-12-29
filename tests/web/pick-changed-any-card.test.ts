@@ -138,3 +138,25 @@ it('once the agent wrote after his pick, no option is a key', async () => {
   await show()
   expect(option('Clay').filter((el) => !el.hasAttribute('disabled'))).toEqual([])
 })
+
+// 2026-12-29: the question he answered became the words of its box, and all its messages were drawn anew: his pick was not marked, and its options looked his to press.
+it('of two decisions under one message, his pick on the older one stays marked and greyed while the newer one waits', async () => {
+  const t = card(RAKE, HOOKS, []), [m] = t.messages
+  let file: Loose = { version: 1, taskId: 'garden', threads: [{ ...t, messages: [{ ...m, replies: [said(1, 'A1', 120, 'The beds are dug over.'), said(3, 'A2', 60, `About it: ${TUB}`, question(TUB, POTS, 'ask-old', LEFT)), { ...m.replies[0], name: 'A3' }] }] }] }
+  const filing = (text: string, box: Loose) => {
+    const next = fileMessage(file, { text, via: 'follow-up', at: at(19), threadId: t.id, re: box.re, reReplies: box.replies } as never) as Loose
+    file = (withRequests(file, next.file, { node: 'garden', marks: { req: 9, thread: 9 }, at: at(19) } as never) as Loose).file
+  }
+  const show = async () => { await act(async () => { root.render(createElement(MemoryRouter, null, createElement(List, { t: { ...file.threads[0], status5: status5Of(file.threads[0], NOW) }, filing } as never))); await tick() }) }
+  const looks = (labels: string[]) => labels.map((p) => option(p).map((el) => [el.hasAttribute('disabled'), el.getAttribute('data-chosen')]))
+  await show()
+  expect(looks([...POTS, ...HOOKS])).toEqual([...POTS, ...HOOKS].map(() => [[false, null]]))
+  const [zinc] = option('Zinc')
+  await press('Zinc')
+  for (const when of ['at his press', 'filed']) {
+    expect(looks(POTS), when).toEqual([[[true, 'true']], [[true, null]], [[true, null]]])
+    expect(option('Zinc')[0], `${when}: the same key, never one drawn anew`).toBe(zinc)
+    expect(looks(HOOKS), when).toEqual(HOOKS.map(() => [[false, null]]))
+    await show()
+  }
+})
