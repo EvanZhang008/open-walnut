@@ -17,7 +17,7 @@ import { useTaskLinkClickFallback } from '@/hooks/useTaskLinkClickFallback';
 import { useHidesHighlights } from '@/hooks/useHidesHighlights';
 import { useAgentLinkClickFallback, useOpenLetterRequests } from '@/utils/open-anywhere';
 import { navigateToTarget } from '@/utils/open-session';
-import { rememberLocation } from '@/utils/last-location';
+import { useFocusAppPlace } from '@/focus-spaces/useFocusAppPlace';
 import { pageKeyForPath, recordVisit } from '@/api/page-visits';
 import { PLUGIN_STORE_PATH, peekPendingInstall, subscribeOpenLinks, subscribeOpenTargets, takePendingTarget } from '@/utils/open-link';
 import { StaleBuildPill } from '@/components/common/StaleBuildPill';
@@ -62,7 +62,7 @@ function PopoutApp() {
     return subscribeOpenTargets(go);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useEffect(() => { rememberLocation(location); }, [location]);
+  useFocusAppPlace();
   useEffect(() => { recordVisit(pageKeyForPath(location.pathname)); }, [location.pathname]);
   // Home is not mounted here, so no chat's marks are on another page; App passes the same.
   useHidesHighlights(true);

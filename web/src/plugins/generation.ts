@@ -5,6 +5,7 @@ import { createWebPluginApi } from './host-api'
 import { WebPluginContext, disposable } from './disposable'
 import { pluginUiRegistry } from './registry'
 import { removeLinkHandlersOf } from './link-handlers'
+import { appKeyPrefix } from '@/focus-spaces/app-space'
 import type { Disposable, PluginWebModuleDescriptor, WalnutWebApiHost } from './types'
 
 /** `cause`: the plain reason, when `error` wraps it in loader wording (a skipped build). */
@@ -38,6 +39,8 @@ interface Generation {
 }
 
 interface LoadedPlugin extends Generation {
+  /** The focus space's key prefix it was activated for ('' : Main's), fixed for its life. */
+  focusPrefix: string
   context: WebPluginContext
   ownerToken: number
 }
@@ -93,6 +96,12 @@ export function loadedPluginIds(): string[] {
 
 export function loadedHash(pluginId: string): string | undefined {
   return loaded.get(pluginId)?.descriptor.hash
+}
+
+/** Running with another focus space's keys than the person is in now: it is to be activated again. */
+export function isForAnotherSpace(pluginId: string): boolean {
+  const plugin = loaded.get(pluginId)
+  return !!plugin && plugin.focusPrefix !== appKeyPrefix(pluginId)
 }
 
 export function isLoaded(pluginId: string): boolean {
@@ -294,17 +303,18 @@ async function activateGeneration(generation: Generation): Promise<ActivationOut
   const { descriptor, prepared } = generation
   const context = new WebPluginContext()
   const ownerToken = claimOwner(descriptor.id)
+  const focusPrefix = appKeyPrefix(descriptor.id)
   // Registered before the await, so an activation that throws or hangs still runs deactivate().
   if (prepared.deactivate) context.own(disposable(prepared.deactivate))
   const outcome = await activateWithDeadline(
     prepared.activate,
-    createWebPluginApi(descriptor.id, descriptor.name, context),
+    createWebPluginApi(descriptor.id, descriptor.name, context, focusPrefix),
     descriptor.id,
     context,
   )
   if (outcome.kind === 'done') {
     if (outcome.value) context.own(outcome.value)
-    return { ok: true, plugin: { descriptor, prepared, context, ownerToken } }
+    return { ok: true, plugin: { descriptor, prepared, context, ownerToken, focusPrefix } }
   }
   const report = await context.disposeWithin(cleanupBudgetMs)
   for (const failure of report.errors) {
@@ -400,7 +410,7 @@ export async function swapPlugin(
     if (pendingWork.has(descriptor.id)) return true
   }
 
-  if (loadedHash(descriptor.id) === descriptor.hash) return false
+  if (loadedHash(descriptor.id) === descriptor.hash && !isForAnotherSpace(descriptor.id)) return false
   if (skippedBuild.get(descriptor.id) === descriptor.hash) {
     const cause = skippedCause.get(descriptor.id)
     errors.push({
@@ -408,6 +418,9 @@ export async function swapPlugin(
       error: `Web Plugin "${descriptor.id}" build ${descriptor.hash} failed to start${cause ? ` (${cause})` : ''}, so it is skipped until a new build arrives`,
       ...(cause ? { cause } : {}),
     })
+    // The older build still runs: it moves to the space the person is in now.
+    const running = loaded.get(descriptor.id)
+    if (running && isForAnotherSpace(descriptor.id) && await retire(descriptor.id, errors)) await restoreGeneration(running, errors)
     return false
   }
 

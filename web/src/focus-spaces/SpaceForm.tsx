@@ -14,7 +14,7 @@ import { createFocusSpace, deleteFocusSpace, enterFocus, updateFocusSpace, useFo
 import { focusAppMode } from '@open-walnut/focus-scope'
 import { MicInput, type BoxMicHandle } from '@/components/common/BoxMic'
 import { useSendAfterDictation, dictationWaitProps } from '@/hooks/useSendAfterDictation'
-import { Checkbox } from '@/components/controls'
+import { Checkbox, SegmentedControl } from '@/components/controls'
 
 const NO_TASKS: readonly Task[] = []
 
@@ -23,6 +23,8 @@ function keepEnter(e: { key: string; preventDefault(): void }): void {
   if (e.key === 'Enter') e.preventDefault()
 }
 const MAX_MATCHES = 6
+/** What a shown app that keeps a state per space is here (fresh is the default). */
+const APP_STATE_CHOICES = [{ value: 'isolated', label: 'Starts fresh' }, { value: 'inherit', label: 'Same as Main' }] as const
 /** More projects than this: a box to find one by name. */
 const PROJECT_FIND_AT = 8
 
@@ -147,11 +149,20 @@ export function SpaceForm({ space, length, onDone }: {
             {apps.map((a) => {
               const mode = focusAppMode(appModes[a.pluginId], a.declared)
               const shown = mode !== 'off'
-              const detail = !shown ? 'Hidden here' : mode === 'inherit' ? 'Same as Main' : 'Starts fresh here'
+              const choice = shown && a.declared === 'scoped'
+              // The two choices beside a shown app say how it starts.
+              const detail = !shown ? 'Hidden here' : choice ? undefined : 'Same as Main'
+              const setMode = (next: FocusAppMode) => setAppModes((m) => ({ ...m, [a.pluginId]: next }))
               return (
-                <Tick key={a.pluginId} on={shown} label={a.name} detail={detail} testId={`focus-form-app-${a.pluginId}`}
-                  // Shown: a fresh one when the app can keep a state per space, else Main's.
-                  onToggle={() => setAppModes((m) => ({ ...m, [a.pluginId]: shown ? 'off' : a.declared === 'scoped' ? 'isolated' : 'inherit' }))} />
+                <div key={a.pluginId} className="focus-app-row">
+                  <Tick on={shown} label={a.name} detail={detail} testId={`focus-form-app-${a.pluginId}`}
+                    // Shown: a fresh one when the app can keep a state per space, else Main's.
+                    onToggle={() => setMode(shown ? 'off' : a.declared === 'scoped' ? 'isolated' : 'inherit')} />
+                  {choice && (
+                    <SegmentedControl<FocusAppMode> size="sm" value={mode} options={APP_STATE_CHOICES} onChange={setMode}
+                      aria-label={`${a.name} in this space`} data-testid={`focus-form-app-state-${a.pluginId}`} />
+                  )}
+                </div>
               )
             })}
           </div></div>

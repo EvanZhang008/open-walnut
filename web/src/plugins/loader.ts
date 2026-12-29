@@ -4,9 +4,12 @@ import { PLUGINS_CHANGED_EVENT, PLUGIN_REFRESH_GROUP } from '@/utils/plugin-even
 import { coalesceRefresh } from '@/utils/coalesce-refresh'
 import { log } from '@/utils/log'
 import { refreshAppsCatalogue } from '@/hooks/useApps'
+import { onFocusChange, whenFocusLoaded } from '@/focus-spaces/focus-store'
 import {
+  isForAnotherSpace,
   isLoaded,
   loadedHash,
+  loadedPluginIds,
   managedPluginIds,
   setGenerationRefreshHandler,
   resetGenerationsForTesting,
@@ -36,7 +39,11 @@ export {
 } from './generation'
 
 let initialized = false
+let stopFocusWatch: () => void = () => undefined
 let operationTail: Promise<void> = Promise.resolve()
+/** The focus space the person is in is known (or did not answer in time): an app activates for it. */
+let focusKnown: Promise<void> = Promise.resolve()
+const FOCUS_WAIT_MS = 3_000
 
 /**
  * Backoff for a failed refresh, and why every failure retries.
@@ -94,6 +101,7 @@ function scheduleRefreshRetry(kind: 'runtime' | 'module' | 'catalogue'): void {
 const RELOADING_STATES = new Set(['activating', 'disposing'])
 
 async function refreshNow(): Promise<void> {
+  await focusKnown
   const previous = getWebPluginRuntimeSnapshot()
   publish({ loading: true })
   const errors: RefreshError[] = []
@@ -142,7 +150,7 @@ async function refreshNow(): Promise<void> {
     }
 
     for (const descriptor of modules) {
-      if (loadedHash(descriptor.id) === descriptor.hash) continue
+      if (loadedHash(descriptor.id) === descriptor.hash && !isForAnotherSpace(descriptor.id)) continue
       if (await swapPlugin(descriptor, errors)) moduleRetryWanted = true
     }
 
@@ -226,6 +234,11 @@ export async function refreshWebPluginsWithCommands(changedAt?: number): Promise
 export function initWebPlugins(): Promise<void> {
   if (initialized) return operationTail
   initialized = true
+  focusKnown = whenFocusLoaded(FOCUS_WAIT_MS)
+  // Entering or leaving a space where a running app starts fresh activates that app again.
+  stopFocusWatch = onFocusChange(() => {
+    if (loadedPluginIds().some(isForAnotherSpace)) void refreshWebPlugins()
+  })
   // A plugin came, went, or reloaded — its commands/skills changed with it. One update
   // announces itself several times within a second (a WS event per reloaded plugin, then
   // the client's own plugins-changed); they collapse into one catalogue read (N2-10).
@@ -266,6 +279,8 @@ export function initWebPlugins(): Promise<void> {
 export async function disposeWebPluginsForTesting(): Promise<void> {
   await resetGenerationsForTesting()
   initialized = false
+  stopFocusWatch()
+  focusKnown = Promise.resolve()
   cancelRefreshRetry()
   firstRefreshSettled = false
   runtimeRetries = 0

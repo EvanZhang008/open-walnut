@@ -115,6 +115,19 @@ export function focusSnapshot(): FocusSnapshot {
   return state
 }
 
+/** For code outside React: told on every change, and the first load is started. */
+export const onFocusChange = subscribe
+
+/** Resolves once the first load answered, or after `timeoutMs` without an answer. */
+export function whenFocusLoaded(timeoutMs: number): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => { clearTimeout(timer); stop(); resolve() }
+    const timer = setTimeout(done, timeoutMs)
+    const stop = subscribe(() => { if (state.loaded) done() })
+    if (state.loaded) done()
+  })
+}
+
 /** The state, live. Reading it starts the first load. */
 export function useFocusSnapshot(): FocusSnapshot {
   return useSyncExternalStore(subscribe, focusSnapshot, focusSnapshot)

@@ -16,10 +16,16 @@
  * section is `/apps/<id>` and sub-paths are remembered. Home (`/`) stays mounted
  * and keeps its own state, so it is never recorded.
  *
+ * In a focus space where an app starts fresh, its section is remembered with that space's own key
+ * (focus-spaces/app-space.ts), so the space opens the app at its front door the first time and
+ * Main's place in it stays.
+ *
  * Pure logic against a Storage-shaped store; tests in tests/web/last-location.test.ts.
  */
 
 import { legacyPluginTarget } from '@/components/settings/settings-legacy-links';
+import { appIdOfPath, appKeyPrefix, prefixedStorage } from '@/focus-spaces/app-space';
+import { focusSnapshot } from '@/focus-spaces/focus-store';
 
 export const LS_LAST_LOCATION = 'walnut-app-last-location';
 
@@ -30,6 +36,14 @@ export interface KeyStore {
 
 function safeStore(): KeyStore | null {
   try { return typeof localStorage === 'undefined' ? null : localStorage; } catch { return null; }
+}
+
+/** Where the section of `path` is remembered. An app's place waits until the focus is known. */
+function storeOf(path: string): KeyStore | null {
+  const base = safeStore();
+  const appId = appIdOfPath(path);
+  if (!base || !appId) return base;
+  return focusSnapshot().loaded ? prefixedStorage(appKeyPrefix(appId), () => localStorage) : null;
 }
 
 /** The section key for a pathname, or null when the location is not remembered. */
@@ -66,7 +80,7 @@ function readAll(store: KeyStore | null): Record<string, string> {
  */
 export function rememberLocation(
   loc: { pathname: string; search: string; hash: string },
-  store: KeyStore | null = safeStore(),
+  store: KeyStore | null = storeOf(loc.pathname),
 ): void {
   const section = sectionFor(loc.pathname);
   if (!section) return;
@@ -92,7 +106,7 @@ function movedAway(remembered: string): boolean {
 }
 
 /** Where a link to `path` should go: the remembered location, else `path` itself. */
-export function linkTargetFor(path: string, store: KeyStore | null = safeStore()): string {
+export function linkTargetFor(path: string, store: KeyStore | null = storeOf(path)): string {
   const section = sectionFor(path);
   if (!section) return path;
   const remembered = readAll(store)[section];

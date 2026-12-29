@@ -121,6 +121,7 @@ Walnut loads built files, never your TypeScript sources. A published plugin pack
 - **`build`**: the source entries `walnut-plugin build` compiles, plus an optional `external` list for the server bundle.
 - **`configSchema`** and **`uiHints`**: optional generated Settings form for `plugins.<id>`.
 - **`settingsIn`**: where that form is drawn. `'plugins'` (the default) is the Settings section of your plugin's page on the Apps page. `'app'` means your own App renders it through `walnut.ui.views.PluginSettingsView`, and that section's button takes the person to your App instead of showing a second copy of the form, so a plugin whose page is mostly its settings has one home, not two. Draw the view on your page even when it fails to load its own data, or the settings have no way in.
+- **`focusSpaces`**: optional, how your App works in a focus space (a workspace that shows only a few projects or tasks). `"scoped"`: it starts fresh in each space, and the person can still choose **Same as Main** there. `"shared"`: it is the same as in Main. Leave it out and your App is hidden in a space until the person shows it. Say `"scoped"` only when what you keep really is per space (see [Focus spaces: a fresh App per space](#focus-spaces-a-fresh-app-per-space)).
 - **`category`**: optional group the Apps page lists your plugin under. One of `"communication"` (shown as "Mail & chat"), `"tasks"` ("Tasks & sync"), `"time"` ("Time & focus"), `"developer"` ("Developer") or `"other"` ("More"). Without it, Walnut picks one from what the plugin does: a plugin with the `sync` capability goes under Tasks & sync, a mail plugin (id `mail` or `mail-…`, or one that depends on `mail`) under Mail & chat, anything else under More. A catalog entry may also name a category; the manifest's own value wins. The host drops any other word, and `walnut-plugin validate` reports it as an error.
 - **A plugin that is part of another**: give it an id that extends the other plugin's id, such as `acme-mcp` beside `acme`, or `mail-acme` for a mail account. While both are installed, the Apps page shows it on the other plugin's page under **Parts of Acme**, with its own switch and a link to its own settings, and gives it no card of its own.
 - **`taskVisibility`**: optional `"everywhere"` (the default) or `"plugin"`: where the tasks your plugin's agents run in show (see [Tasks only your plugin shows](#tasks-only-your-plugin-shows)). Leave it out when the work is useful beyond your plugin, as it is for ticket handling, notes or any lookup: the tasks are ordinary tasks on the board. Say `"plugin"` when an agent exists only inside your App, such as a practice partner: its tasks then show only in your own view. Any other value reads as the default, and `walnut-plugin validate` reports it as an error.
@@ -1354,6 +1355,15 @@ Text the user is typing (code, a note, an answer) is no view: keep it with `waln
 Each tab of the browser shows its own `useView` values too: when the user has your App open in two tabs, a pick in one shows in the other the next time that view mounts there (a reload, the page visited again), never while it is in use, so nothing in the other tab is remounted under the user's hands.
 
 `walnut-plugin validate` (and `build`, `dev`, `publish-check`) warns on a view choice your web code keeps in `useState`, and on a draft kept anywhere but `useDraft` (in `useState`, in `useView`, or in a `localStorage` key of your own), naming the file and line. `useView` is optional on an older host: feature-detect it.
+
+### Focus spaces: a fresh App per space
+
+With `"focusSpaces": "scoped"` in the manifest, your App starts fresh in each focus space: what the person had open in Main stays in Main, and each space comes back as it was left. Walnut keeps the browser side apart for you: entering or leaving a space activates your web half again, `useView` and `useDraft` then keep that space's own values, and the App opens at the place it was left at there. Two things are yours:
+
+- What you put in `localStorage` or `sessionStorage` yourself: use `walnut.focus?.storage('local') ?? window.localStorage` for the state of the App (what is open, what is folded). In Main it is the plain storage, so nothing you kept moves. Leave what belongs to the account or the machine in the plain storage.
+- What your server keeps that is a session (an AI partner, a chat): key it by `(await walnut.focus?.current())`: with `mode: 'isolated'` and a `spaceId`, use a record of that space.
+
+Accounts and their data stay one copy: a message, an event or a practice record is the same in every space.
 
 ### Content: Talk to CEO and New task
 

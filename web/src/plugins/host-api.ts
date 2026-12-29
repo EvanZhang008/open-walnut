@@ -16,6 +16,7 @@ import { usePluginExperimental } from './use-experimental'
 import { createPluginViews } from './views'
 import { createPluginUseView } from './use-view'
 import { createPluginUseDraft } from './use-draft'
+import { prefixedStorage } from '@/focus-spaces/app-space'
 import type {
   PluginEvent,
   PluginFetchInit,
@@ -219,6 +220,8 @@ export function createWebPluginApi(
   pluginId: string,
   pluginName: string,
   context: WebPluginContext,
+  /** `ws.<space id>.` when this activation is for a focus space the App starts fresh in. */
+  focusPrefix = '',
 ): WalnutWebApiHost {
   const pluginLog = loggerFor(pluginId)
   let unsafeWarned = false
@@ -231,6 +234,10 @@ export function createWebPluginApi(
     walnutVersion: getAppInfo()?.version ?? 'unknown',
     signal: context.signal,
     log: pluginLog,
+    focus: {
+      spaceId: focusPrefix ? focusPrefix.slice('ws.'.length, -1) : null,
+      storage: (kind) => prefixedStorage(focusPrefix, () => (kind === 'session' ? window.sessionStorage : window.localStorage)),
+    },
     events: {
       on(prefixInput, handler) {
         const prefixes = Array.isArray(prefixInput) ? prefixInput : [prefixInput]
@@ -391,8 +398,8 @@ export function createWebPluginApi(
         return own(disposable(() => { style.remove() }))
       },
       views: createPluginViews(pluginId),
-      useView: createPluginUseView(pluginId),
-      useDraft: createPluginUseDraft(pluginId),
+      useView: createPluginUseView(pluginId, focusPrefix),
+      useDraft: createPluginUseDraft(pluginId, focusPrefix),
       useExperimental: usePluginExperimental,
     },
     get unsafe() {

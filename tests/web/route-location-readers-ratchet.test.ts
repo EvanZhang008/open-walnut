@@ -48,6 +48,7 @@ const READERS: Record<string, string> = {
   'hooks/useFullscreen.tsx': 'on a branch (`use`), in a sheet that asks for its page with no pathname provider above it (a test\'s bare router): tests/web/session-panel-readers.test.ts holds the count',
   'hooks/useSearchParamsNow.ts': 'route pages only (Org, Memory, Calendar, Apps, popout notes)',
   'components/layout/AppShell.tsx': 'the shell, above Home',
+  'focus-spaces/useFocusAppPlace.ts': 'in the shell (App, PopoutShell), above Home: keeps where each page was left, per focus space',
   'components/layout/Sidebar.tsx': 'the shell, above Home',
   'components/layout/PageSideBar.tsx': 'beside other pages, not under Home',
   'components/notes/GlobalNotesPopup.tsx': 'the Scratchpad sheet, in AppShell (ScratchpadHost), not under Home',

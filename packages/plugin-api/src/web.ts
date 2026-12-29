@@ -744,6 +744,19 @@ export interface SttService {
   transcribe(audio: Blob, options?: { format?: string; language?: string; signal?: AbortSignal }): Promise<SttTranscript>
 }
 
+/**
+ * The focus space your App is in, when it starts fresh there (manifest `focusSpaces: "scoped"`).
+ * Entering or leaving such a space activates your web half again, so a module-level cache starts
+ * empty and these answers never change under a running activation. `useView` and `useDraft` are
+ * the space's own already; use `storage` for what you keep in the browser yourself.
+ */
+export interface WebFocusService {
+  /** null in Main, and in a space where your App is the same as Main's. */
+  readonly spaceId: string | null
+  /** localStorage or sessionStorage with this space's own keys; in Main, the plain keys. */
+  storage(kind: 'local' | 'session'): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+}
+
 export interface WalnutWebApi {
   readonly pluginId: string
   readonly pluginName: string
@@ -759,6 +772,8 @@ export interface WalnutWebApi {
     fetch(url: string, init?: PluginFetchInit): Promise<PluginFetchResponse>
   }
   readonly ui: WebUiService
+  /** Absent on an older Walnut: `walnut.focus?.storage('local') ?? window.localStorage`. */
+  readonly focus?: WebFocusService
   /**
    * Share what this App shows with the AI working on a task (see the server
    * `AppStateService`): the latest JSON object wins, and the next message into the

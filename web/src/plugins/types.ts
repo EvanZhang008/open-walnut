@@ -400,6 +400,11 @@ export interface WalnutWebApiHost {
   readonly walnutVersion: string
   readonly signal: AbortSignal
   readonly log: PluginLogger
+  /** The focus space this activation is for (focus-spaces/app-space.ts). */
+  readonly focus: {
+    readonly spaceId: string | null
+    storage(kind: 'local' | 'session'): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+  }
   readonly events: {
     on(prefixes: string | string[], handler: (event: PluginEvent) => void | Promise<void>): Disposable
     emit(name: string, data: unknown): void
