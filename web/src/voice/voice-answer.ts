@@ -126,6 +126,8 @@ export class VoiceAnswer {
   private ending: Turn | null = null;
   /** What the session said last beside a running step (`sayBeside`): a voice of its own, muted with the turn. */
   private beside: Turn | null = null;
+  /** The message those words answer, until they begin to be read (`reads`). */
+  private besideOf: string | null = null;
   private chain: Promise<void> = Promise.resolve();
   /** What came while the server is asked what was missed (`reconnected`), in order. */
   private late: Late[] | null = null;
@@ -184,6 +186,7 @@ export class VoiceAnswer {
     this.turn = null;
     this.ending = null;
     this.beside = null;
+    this.besideOf = null;
     this.hold = new LiveReplyHold();
     this.late = null;
     this.heldId = undefined;
@@ -299,14 +302,35 @@ export class VoiceAnswer {
   /**
    * What the session said beside its running step to what the person just said (api/voice.ts voiceAside).
    * The turn itself goes on: its words are read after these, and its result is matched against its own words
-   * only. False: they are not read (the turn is over or stopped, or the person is talking again).
+   * only. False: they are not read (the turn is over or stopped, or the conversation is paused). Words that
+   * come while a sound has the floor wait for what it was, as a piece of any answer does: a noise, and they are
+   * read then (until 2026-12-29 they were dropped, and after the noise nobody answered); more words of the
+   * person's, and they are let go (`unsaidBeside`). `of`: the message they answer.
    */
-  sayBeside(words: string): boolean {
+  sayBeside(words: string, of: string): boolean {
     const phase = this.host.state()?.phase;
-    if (!this.turn || this.stopped || (phase !== 'waiting' && phase !== 'speaking')) return false;
+    if (!this.turn || this.stopped || !phase || phase === 'paused') return false;
     this.beside = newTurn();
+    this.besideOf = of;
     this.release(this.beside, [words], true);
     return true;
+  }
+
+  /** The speaker begins to read these words. */
+  reads(text: string): void {
+    // (A reply is read in pieces, and pieces kept while the person had the floor are read as one.)
+    if (this.beside?.said.some((r) => r.text.includes(text) || text.includes(r.text))) this.besideOf = null;
+  }
+
+  /**
+   * The person said more, or left: the message whose words beside the step were never begun, if there is one
+   * (held for after a take, behind other words, or still loading). They are not said any more.
+   */
+  unsaidBeside(): string | null {
+    const of = this.besideOf;
+    this.besideOf = null;
+    if (of) this.beside?.reader.mute();
+    return of;
   }
 
   /** `session:reply-sent-back`: the held reply is never said. */

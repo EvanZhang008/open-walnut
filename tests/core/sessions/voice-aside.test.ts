@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bus, EventNames } from '../../../src/core/event-bus.js'
 import { setExperimentConfigReader } from '../../../src/core/experimental-cache.js'
-import { answerBeside, saidAloudNote, sideQuestionFor, startVoiceAsideWatch, type AsideDeps } from '../../../src/core/sessions/voice-aside.js'
+import { answerBeside, neverSaid, saidAloudNote, sideQuestionFor, startVoiceAsideWatch, turnBegan, type AsideDeps } from '../../../src/core/sessions/voice-aside.js'
 import { pendingVoiceCut } from '../../../src/core/sessions/voice-cut.js'
 import { rowRides } from '../../../src/core/sessions/wake-policy.js'
 import { transcriptSentBy } from '../../../src/core/sessions/transcript-sent-by.js'
@@ -123,6 +123,38 @@ describe('answerBeside', () => {
     v.state.told = () => { store('u2', 300); more.abort() }
     expect(await v.say('u1', 'Hi', more.signal)).toEqual({ why: 'gone' })
     expect(pendingVoiceCut(sid)).toBeNull()
+  })
+
+  it('words the page never got to say answer nothing: the next question asks for that message too', async () => {
+    const s = session(['Part two.', 'Both.', 'Third.', 'All.'], { u1: 200, u2: 300, u3: 400, u4: 500 })
+    await s.say('u1', 'Where are you?')
+    neverSaid(sid, uid('u1'))
+    neverSaid(sid, 'some-other-message')
+    expect(await s.say('u2', 'How long still?')).toEqual({ words: 'Both.' })
+    expect(s.asked[1]).toBe(sideQuestionFor('How long still?', [{ id: 'u1', asked: 'Where are you?' }]))
+    expect(s.asked[1]).not.toContain('Part two.')
+    expect(s.asked[1]).toContain('answer it too')
+    // That answer was for both: the first is not asked for once more...
+    await s.say('u3', 'And then?')
+    expect(s.asked[2]).toContain('Where are you?')
+    expect(s.asked[2]).not.toContain('answer it too')
+    // ...unless that one was not said either.
+    neverSaid(sid, uid('u2')); neverSaid(sid, uid('u3'))
+    await s.say('u4', 'Hello?')
+    expect(s.asked[3]!.match(/answer it too/g)).toHaveLength(3)
+  })
+
+  // 2026-12-29, his first real use: the host's server was replaced in the middle of a turn of 25 minutes, and none of the
+  // 26 messages of the rest of it was answered beside it.
+  it('a turn no message of this server began is a running turn: one that ran before it, and one the CLI began itself', () => {
+    const runner = (live: { turnStartedAt?: number } | undefined, delivered: boolean, inTurn: boolean | null) =>
+      ({ findByClaudeId: () => live, isTurnRunning: () => delivered, isInTurn: () => inTurn })
+    expect(turnBegan(runner({ turnStartedAt: 100 }, true, true), sid)).toBe(100)
+    expect(turnBegan(runner({ turnStartedAt: 100 }, false, true), sid)).toBe(100)
+    expect(turnBegan(runner({}, false, true), sid)).toBe(0)
+    // Between turns, and with no process at all.
+    expect(turnBegan(runner({ turnStartedAt: 100 }, false, false), sid)).toBeNull()
+    expect(turnBegan(runner(undefined, false, null), sid)).toBeNull()
   })
 
   it('a later message of the same step is asked with what was said before it and what was answered', async () => {

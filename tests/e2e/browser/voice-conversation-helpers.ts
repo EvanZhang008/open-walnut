@@ -1157,6 +1157,56 @@ export function registerVoiceConversationScenarios(): void {
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 20_000 })
   })
 
+  // 2026-12-29, his first real use: words beside the step that came while a sound had the floor were dropped, and after the noise nobody answered.
+  test('words beside a running step that come under a noise are read once it gives way; ones they talk past are let go, and the next answer covers that message too', async ({ page }) => {
+    const captured = await setup(page, { serverVoice: true, beside: true })
+    const asked: Array<{ userUuid: string; unsaid?: string }> = []
+    const cuts: string[] = []
+    let answerNow = (_words: string) => {}
+    await page.route('**/voice/aside', async (route) => {
+      asked.push(route.request().postDataJSON())
+      const words = await new Promise<string>((r) => { answerNow = r })
+      // (A newer message ends the wait for the one before it: that request is gone by then.)
+      await route.fulfill({ json: { words } }).catch(() => {})
+    })
+    await page.route('**/voice/cut', (route) => { cuts.push((route.request().postDataJSON() as { heard: string }).heard); return route.fulfill({ json: { ok: true } }) })
+    const bar = page.getByTestId('voice-bar')
+    await openVoice(page)
+    await talkAndPause(page)
+    await expect(bar).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    await expect.poll(() => asked.length, { timeout: 10_000 }).toBe(1)
+    // The session's context is compacted meanwhile: the keys say why nothing moves.
+    const compacts = (progress: boolean) => injectEvent(page, 'session:system-event', { sessionId: MOCK_SESSION_ID, variant: 'compact', message: progress ? 'Compacting context...' : 'Context compacted', progress })
+    await compacts(true)
+    await expect(page.getByTestId('voice-status')).toHaveText('Compacting context')
+    await compacts(false)
+    await expect(page.getByTestId('voice-status')).toHaveText('Working on it')
+    // A noise takes the floor, and the words come under it.
+    await quietOnceListening(page)
+    await micGain(page, LOUD)
+    await expect(bar).toHaveAttribute('data-phase', 'listening', { timeout: 5_000 })
+    const first = 'Still on the second part, nothing failed so far.'
+    answerNow(first)
+    await expect.poll(() => captured.speaks, { timeout: 20_000 }).toEqual([first])
+    expect(cuts).toEqual([])
+    await expect(bar).toHaveAttribute('data-phase', 'waiting', { timeout: 15_000 })
+    // They say more; the words for it come while they say the next thing.
+    await talkAndPause(page)
+    await expect.poll(() => asked.length, { timeout: 20_000 }).toBe(2)
+    expect(asked[1]!.unsaid).toBeUndefined()
+    await expect(bar).toHaveAttribute('data-phase', 'waiting', { timeout: 15_000 })
+    await micGain(page, LOUD)
+    await expect(page.getByTestId('voice-status')).toHaveAttribute('title', 'Hearing you, pause to send', { timeout: 8_000 })
+    answerNow('About one more minute.')
+    await page.waitForResponse((r) => r.url().includes('/voice/spoken'), { timeout: 5_000 }).catch(() => {})
+    await micGain(page, QUIET)
+    await expect.poll(() => asked.length, { timeout: 20_000 }).toBe(3)
+    expect(asked[2]!.unsaid).toBe(asked[1]!.userUuid)
+    expect(cuts).toEqual([''])
+    answerNow('One more minute, and then the review.')
+    await expect.poll(() => captured.speaks, { timeout: 15_000 }).toEqual([first, 'One more minute, and then the review.'])
+  })
+
   // 2026-12-21, the user: "any time I start talking, it should start taking my message", while it works too.
   test('talking while the session works is heard: a take opens, and what is said is sent behind the running turn', async ({ page }, testInfo) => {
     const captured = await setup(page, { serverVoice: true })

@@ -58,7 +58,9 @@ const TALKS_MAX = 50;
 export interface Exchange { id: string; asked: string; said?: string }
 
 export function sideQuestionFor(asked: string, before: readonly Exchange[] = []): string {
-  const earlier = before.map((x) => `They said: ${JSON.stringify(x.asked)} ${x.said ? `You answered aloud: ${JSON.stringify(x.said)}` : 'You have not answered that yet: answer it too.'}`);
+  // An answer covers what was said before it as well (it was asked for all of that), so only what came after the last one is open.
+  const answered = before.map((x) => !!x.said).lastIndexOf(true);
+  const earlier = before.map((x, i) => `They said: ${JSON.stringify(x.asked)}${x.said ? ` You answered aloud: ${JSON.stringify(x.said)}` : i > answered ? ' You have not answered that yet: answer it too.' : ''}`);
   return (earlier.length
     ? `The user is talking to you by voice while your current step runs. Your conversation does not show this yet:\n${earlier.join('\n')}\nNow they said: ${JSON.stringify(asked)}\n`
     : `The user is talking to you by voice and just said, while your current step is still running: ${JSON.stringify(asked)}\n`)
@@ -160,12 +162,31 @@ async function askBeside(sessionId: string, question: string, timeoutMs: number)
   return session.askSideQuestion(question, timeoutMs, true);
 }
 
+/** What of the runner a running turn is read from. */
+interface TurnRunner {
+  findByClaudeId(sessionId: string): { turnStartedAt?: number } | undefined;
+  isTurnRunning(sessionId: string): boolean;
+  isInTurn(sessionId: string): boolean | null;
+}
+
+/**
+ * When the turn that runs now began; null when none runs. `isTurnRunning` knows only the turns begun by a
+ * message its server delivered. One the CLI began itself (background work came back), or one that already ran
+ * when the server was replaced, only the CLI's own state shows (`isInTurn`): until 2026-12-29 no message was
+ * answered beside those, 26 in a row in one long turn.
+ */
+export function turnBegan(runner: TurnRunner, sessionId: string): number | null {
+  const live = runner.findByClaudeId(sessionId);
+  if (!live || !(runner.isTurnRunning(sessionId) || runner.isInTurn(sessionId))) return null;
+  // No start seen: it ran before this server looked, so before any message of now.
+  return live.turnStartedAt ?? 0;
+}
+
 const liveDeps: AsideDeps = {
   async turnSince(sessionId) {
     const { sessionRunner } = await import('../../providers/claude-code-session.js');
     // Only a process already there: this never starts or attaches one.
-    if (!sessionRunner.isTurnRunning(sessionId)) return null;
-    return sessionRunner.findByClaudeId(sessionId)?.turnStartedAt ?? null;
+    return turnBegan(sessionRunner, sessionId);
   },
   ask: askBeside,
   async tell(sessionId, note, wanted) {
@@ -179,6 +200,16 @@ const liveDeps: AsideDeps = {
     }
   },
 };
+
+/**
+ * The words made for this message were never said: the person spoke again before the page could begin them. The
+ * next question must not take them for said, or what they answered is never answered.
+ */
+export function neverSaid(sessionId: string, messageId: string): void {
+  const row = sentUnder(messageId)?.rowId;
+  const exchange = talks.get(sessionId)?.exchanges.find((x) => x.id === row);
+  if (exchange) delete exchange.said;
+}
 
 /** What was said in each session and is not read yet, the message asked last, and the question under way. */
 const talks = new Map<string, { exchanges: Exchange[]; newest: string; asking: Promise<void> }>();

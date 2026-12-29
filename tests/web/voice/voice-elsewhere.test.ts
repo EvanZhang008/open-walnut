@@ -471,11 +471,11 @@ describe('the card\'s words', () => {
 })
 
 /** A conversation as useVoiceConversation hands it over, in `phase` (null: the microphone is still opening). */
-function conversation(phase: VoicePhase | null, over: { reading?: boolean; hearingMore?: boolean; unheard?: boolean; stopWordOff?: boolean; stop?: () => void } = {}): VoiceConversation {
+function conversation(phase: VoicePhase | null, over: { reading?: boolean; hearingMore?: boolean; unheard?: boolean; stopWordOff?: boolean; compacting?: boolean; stop?: () => void } = {}): VoiceConversation {
   return {
     open: true,
     state: phase ? { phase, heard: false, lastHeard: null, lastSpoken: null, error: null, take: 1 } as unknown as VoiceState : null,
-    level: 0, hearingMore: !!over.hearingMore, unheard: !!over.unheard, stopWordOff: !!over.stopWordOff, engine: null, engineNote: null, micError: null, micWarning: null, liveText: null,
+    level: 0, hearingMore: !!over.hearingMore, compacting: !!over.compacting, unheard: !!over.unheard, stopWordOff: !!over.stopWordOff, engine: null, engineNote: null, micError: null, micWarning: null, liveText: null,
     reading: over.reading ? { text: 'The border is planned.', at: 4 } : null, stoppedReading: null,
     start: () => {}, stop: over.stop ?? (() => {}), tap: () => {}, replay: () => {}, stoppedRun: () => {},
     asides: [], asideKeep: () => {}, asideRetry: () => {}, asideDismiss: () => {},
@@ -540,6 +540,11 @@ describe('the word for where the conversation is', () => {
     expect(voiceStatusWord(conversation('speaking'))).toBe('Working on it')
     // They talk on while the take before is sent: it listens.
     expect(voiceStatusWord(conversation('transcribing', { hearingMore: true }))).toBe('Listening')
+    // The session compacts: the wait says so, and only the wait.
+    expect(voiceStatusWord(conversation('waiting', { compacting: true }))).toBe('Compacting context')
+    expect(voiceStatusWord(conversation('waiting', { compacting: true, hearingMore: true }))).toBe('Listening')
+    expect(voiceStatusWord(conversation('speaking', { compacting: true, reading: true }))).toBe('Speaking')
+    expect(voiceStatusWord(conversation('listening', { compacting: true }))).toBe('Listening')
   })
 })
 

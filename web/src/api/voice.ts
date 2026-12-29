@@ -87,9 +87,10 @@ export function voiceCut(sessionId: string, heard: string): Promise<{ ok: boolea
 /**
  * What the session says now to a voice message it cannot read before its running step ends (an experiment,
  * off by default), or null: it answers the message itself. Best effort: an older server has no such route.
+ * `unsaid`: the message before it whose words came too late to be said, so this answer covers that one too.
  */
-export async function voiceAside(sessionId: string, text: string, userUuid: string, signal: AbortSignal): Promise<string | null> {
-  return (await apiPost<{ words?: string | null }>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/voice/aside`, { text: text.slice(0, 4000), userUuid }, { timeoutMs: 25_000, signal })).words ?? null;
+export async function voiceAside(sessionId: string, text: string, userUuid: string, signal: AbortSignal, unsaid?: string | null): Promise<string | null> {
+  return (await apiPost<{ words?: string | null }>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/voice/aside`, { text: text.slice(0, 4000), userUuid, ...(unsaid ? { unsaid } : {}) }, { timeoutMs: 25_000, signal })).words ?? null;
 }
 
 export function voiceStatus(): Promise<VoiceStatus> {

@@ -159,6 +159,8 @@ export interface VoiceConversation {
   level: number;
   /** Someone talks on while the take before is being sent or worked on: the recording that stands by holds their voice. */
   hearingMore: boolean;
+  /** The session's CLI compacts its context now. */
+  compacting: boolean;
   /** A short sound under the answer was not read just now (the stop word's listener: the engine refused it or was too slow): if it was "stop", nothing came of it. */
   unheard: boolean;
   /**
@@ -244,6 +246,7 @@ export function useVoiceConversation(
   const [state, setState] = useState<VoiceState | null>(null);
   const [level, setLevel] = useState(0);
   const [hearingMore, setHearingMore] = useSetOnChange(false);
+  const [compacting, setCompacting] = useSetOnChange(false);
   const [unheard, setUnheard] = useSetOnChange(false);
   const unheardTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [stopWordOff, setStopWordOff] = useSetOnChange(false);
@@ -339,6 +342,10 @@ export function useVoiceConversation(
   const cutReportRef = useRef<Promise<void> | null>(null);
   /** The answer beside a running step that is waited for (`answeredBeside`). */
   const besideRef = useRef<AbortController | null>(null);
+  /** The message whose words beside the step they talked past before those began: the next answer covers it (`answeredBeside`). */
+  const unsaidRef = useRef<string | null>(null);
+  /** A cut was told since the last message went out. */
+  const cutToldRef = useRef(false);
   const answerRef = useRef<VoiceAnswer | null>(null);
   /** Since when the room was quiet with a recording standing by and the session at work; null while someone may be talking. */
   const standbyQuietRef = useRef<number | null>(null);
@@ -462,6 +469,7 @@ export function useVoiceConversation(
     if (event.type === 'tap') ahead().drop();
     // A dictation ended: what was said to its box is in no recording that begins from here on.
     if (current.dictating && !step.state.dictating) micRef.current?.forgetHeard();
+    if (step.effects.some((effect) => effect.type === 'send')) unsaidRef.current = answer().unsaidBeside() ?? unsaidRef.current;
     for (const effect of step.effects) runEffect(effect, mayHold, current.phase === 'listening' && current.heard, event.type === 'end-of-speech');
     // The turn ended with nothing more of it read, or left to read: it was cut there.
     if (event.type === 'reply' && !step.state.turn && !step.state.pending) tellHeldCut();
@@ -936,6 +944,8 @@ export function useVoiceConversation(
       }
       case 'send': {
         tellHeldCut();
+        if (unsaidRef.current) unheardCut();
+        cutToldRef.current = false;
         lastReadRef.current = null;
         speakerRef.current?.forget();
         // The local voice leaves memory after ten quiet minutes: it loads while the answer is thought out.
@@ -1046,10 +1056,16 @@ export function useVoiceConversation(
     heldCutRef.current = { sessionId: sessionRef.current, heard: speakerRef.current?.heard() ?? '' };
     if (!goesOn) tellHeldCut();
   };
+  /** Words the session was told are being read were not begun: it learns what was heard, which ends before them. (A cut told already says that.) */
+  const unheardCut = () => {
+    if (cutToldRef.current) return;
+    reportCut();
+  };
   const tellHeldCut = () => {
     if (!heldCutRef.current) return;
     const { sessionId, heard } = heldCutRef.current;
     heldCutRef.current = null;
+    cutToldRef.current = true;
     log.info('voice', 'the reading was cut short', { sessionId, heardChars: heard.length });
     const report = voiceCut(sessionId, heard).then(() => {}, (err) => log.warn('voice', 'the cut was not recorded', { sessionId, error: err instanceof Error ? err.message : String(err) }));
     cutReportRef.current = report;
@@ -1065,11 +1081,13 @@ export function useVoiceConversation(
     const wait = new AbortController();
     besideRef.current = wait;
     const sessionId = sessionRef.current;
+    const unsaid = unsaidRef.current;
+    unsaidRef.current = null;
     try {
-      const words = await voiceAside(sessionId, text, userUuid, wait.signal);
+      const words = await voiceAside(sessionId, text, userUuid, wait.signal, unsaid);
       if (!words || wait.signal.aborted || genRef.current !== gen) return;
       // The session was told its words are being read: when they are not, it is told that too.
-      if (!answer().sayBeside(words)) void voiceCut(sessionId, '').catch(() => {});
+      if (!answer().sayBeside(words, userUuid)) void voiceCut(sessionId, '').catch(() => {});
     } catch (err) {
       if (!wait.signal.aborted) log.warn('voice', 'no answer beside the step', { sessionId, error: err instanceof Error ? err.message : String(err) });
     }
@@ -1099,7 +1117,9 @@ export function useVoiceConversation(
     const speaker = speakerRef.current;
     // In the middle of the answer: the session learns what was heard of it, as after any other cut.
     if (s && speaker && !speaker.idle && (s.phase === 'speaking' || s.hold)) reportCut();
-    else tellHeldCut();
+    else if (heldCutRef.current) tellHeldCut();
+    else if (s && answer().unsaidBeside()) unheardCut();
+    unsaidRef.current = null;
     // In the middle of a take: what was said is not dropped. One already being heard goes on to its words.
     if (s?.phase === 'listening') leaveTake(micRef.current, s.heard || takeHoldsSound() || bySoundRef.current === s.take, toKeyboard ? 'box' : 'elsewhere', s.heard);
     // (Only a conversation that was open ends a take here: the keeper is the page's one, and another panel's take may be going on.)
@@ -1193,7 +1213,11 @@ export function useVoiceConversation(
         },
         onNoVoice: () => { if (genRef.current === gen) setEngineNote(NO_VOICE_NOTE); },
         // Something is read again: the note was about what came before it.
-        onRead: () => { if (genRef.current === gen && !lostRef.current) setEngineNote(withoutReadingNote); },
+        onRead: (_read, text) => {
+          if (genRef.current !== gen) return;
+          answer().reads(text);
+          if (!lostRef.current) setEngineNote(withoutReadingNote);
+        },
         ...(dips ? { duck: true } : {}),
       });
       let mic: VoiceMic | null;
@@ -1450,16 +1474,25 @@ export function useVoiceConversation(
   // The call only begins: the sentence before it is said now, not once the whole call is written (1 to 3 s later).
   useEvent('session:tool-starting', (data) => answer().onToolUse(data));
   useEvent('session:result', (data) => {
+    if ((data as { sessionId?: string }).sessionId === sessionRef.current) setCompacting(false);
     answer().onResult(data);
   });
   useEvent('session:reply-sent-back', (data) => answer().onSentBack(data));
+  // The CLI compacts: the keys say so while the person waits. (Its row in the chat ends the same way.)
+  useEvent('session:system-event', (data) => {
+    const ev = data as { sessionId?: string; variant?: string; progress?: boolean };
+    if (ev.sessionId === sessionRef.current && ev.variant === 'compact') setCompacting(ev.progress === true);
+  });
   // The socket was down (usually a restart of the server): the answer goes on without what it missed left out.
   useEvent('_ws:reconnected', (data) => {
     // A take said while it was away goes to its recordings now, voice mode open or not.
     void unheardTakes.save();
     void unheardTakes.takeUp().then(tellLeftBehind);
     // A page back in front asks every store to read again (`resync`): nothing was dropped for that.
-    if (!stateRef.current || (data as { resync?: unknown } | null)?.resync) return;
+    if ((data as { resync?: unknown } | null)?.resync) return;
+    // (Its end may be among what was missed.)
+    setCompacting(false);
+    if (!stateRef.current) return;
     void answer().reconnected(() => runningTexts(sessionRef.current, sentRef.current));
   });
   // A turn that ended while the server was away may never announce it: the session goes idle instead.
@@ -1483,6 +1516,7 @@ export function useVoiceConversation(
     sessionRef.current = sessionId;
     return () => close(false);
   }, [sessionId, close]);
+  useEffect(() => { setCompacting(false); }, [sessionId, setCompacting]);
 
-  return { open: state !== null || opening, state, level, hearingMore, unheard, stopWordOff, engine, engineNote, micError, micWarning, liveText, reading, stoppedReading, start, stop, tap, replay, stoppedRun, asides, asideKeep, asideRetry, asideDismiss };
+  return { open: state !== null || opening, state, level, hearingMore, compacting, unheard, stopWordOff, engine, engineNote, micError, micWarning, liveText, reading, stoppedReading, start, stop, tap, replay, stoppedRun, asides, asideKeep, asideRetry, asideDismiss };
 }

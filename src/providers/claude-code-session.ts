@@ -1213,6 +1213,10 @@ export async function streamPathsOf(sessionId: string, host: string | undefined)
 /** The runner's read positions in its stream file (ClaudeCodeSession._forgetStreamPositionsPast). */
 interface StreamPositions { readOffset: number; lineStart: number; heldFrom: number | undefined; saidUpTo: number | undefined; followupSaidV: number }
 
+/** How long the CLI takes to start a side question's copy, with room for a busy host: at 0 ms the copy still compacted, at 400 ms it did not (2.1.356). */
+export const SIDE_QUESTION_STARTS_MS = 1_500
+const AUTO_COMPACT_BACK_AGAIN_MS = 30_000
+
 export class ClaudeCodeSession {
   private readonly _ccsId: number = ++__ccsIdCounter
   /** DUP-DEBUG: count of jsonl lines this instance has ingested. */
@@ -3171,6 +3175,9 @@ export class ClaudeCodeSession {
    *  memory note claude_code_stream_json_control_protocol.md.
    *  Transport: writeRaw(json) → daemon sendRaw → CLI FIFO stdin — the SAME pipe the
    *  permission control_response already uses (no new daemon plumbing, no new flag). */
+  /** Side questions whose copy is just starting (`withoutCompaction`): the last of them gives auto-compact back. */
+  private _sideQuestionsStarting = 0
+  private _autoCompactGivenBack = false
   private _pendingSideQuestions = new Map<string, {
     /** The CLI's own words in place of an answer are an error to this asker (askSideQuestion `ownWords`). */
     ownWords?: boolean
@@ -12198,7 +12205,8 @@ export class ClaudeCodeSession {
    * memory note claude_code_stream_json_control_protocol.md.
    *
    * `ownWords`: only the model's own answer will do. The CLI marks a sentence of its own that
-   * stands in for one ("No answer available...") `synthetic`; that then rejects.
+   * stands in for one ("No answer available...") `synthetic`; that then rejects. It is asked by somebody
+   * who waits for it now, so its copy of the conversation is not compacted first (`withoutCompaction`).
    *
    * Live-verified against shipped binary 2.1.170 in Walnut's exact multi-turn
    * stream-json mode (Bedrock, Opus 4.8): round-trips and recalls cross-turn context.
@@ -12221,7 +12229,8 @@ export class ClaudeCodeSession {
         reject(new Error('side question timed out'))
       }, timeoutMs)
       this._pendingSideQuestions.set(requestId, { ownWords, resolve, reject, timer })
-      Promise.resolve(this._transport!.writeRaw(envelope)).then((ok) => {
+      const ask = () => this._transport!.writeRaw(envelope)
+      Promise.resolve(ownWords ? this.withoutCompaction(ask) : ask()).then((ok) => {
         if (!ok) {
           const pending = this._pendingSideQuestions.get(requestId)
           if (pending) {
@@ -12239,6 +12248,50 @@ export class ClaudeCodeSession {
         }
       })
     })
+  }
+
+  /**
+   * Writes one line with the CLI's auto-compact off for it. A side question runs on a copy of the
+   * conversation, and past the auto-compact line the CLI compacts that copy before it answers (checked on
+   * 2.1.356 in its debug log: `Forked agent [side_question]` after a `reactive-compact`): 70 s at 467K
+   * tokens, so from that line until the session's own compaction had ended every answer came too late.
+   * The copy looks at the setting as it starts, so it is off for SIDE_QUESTION_STARTS_MS and no longer. The
+   * session's own check, should it fall in that moment, runs again at its next step. In memory only, never a file.
+   */
+  private async withoutCompaction(ask: () => Promise<boolean> | boolean): Promise<boolean> {
+    // (Not awaited: the CLI takes its lines in order, and an older one that refuses the setting answers as before.)
+    this._sideQuestionsStarting++
+    this.switchAutoCompact(false)
+    try {
+      return await ask()
+    } finally {
+      setTimeout(() => { if (--this._sideQuestionsStarting === 0) this.switchAutoCompact(null) }, SIDE_QUESTION_STARTS_MS)
+    }
+  }
+
+  /** `null` takes back only what was set here: the person's own choice stands. */
+  private switchAutoCompact(value: false | null, again = true): void {
+    if (!this._transport) return
+    this.sendFlagSettings(`sqc-${crypto.randomBytes(6).toString('hex')}`, { autoCompactEnabled: value }, 10_000)
+      .catch((err) => { log.session.warn('auto-compact was not switched for a side question', { sessionId: this.claudeSessionId, value, error: err instanceof Error ? err.message : String(err) })
+        // (A link lost in that moment: it is back by then, or the session's next question gives it back.)
+        if (value === null && again) setTimeout(() => { if (this._sideQuestionsStarting === 0) this.switchAutoCompact(null, false) }, AUTO_COMPACT_BACK_AGAIN_MS)
+      })
+  }
+
+  /**
+   * The CLI says auto-compact is off. A server replaced in the moment a side question starts
+   * never gave it back (`withoutCompaction`), and the CLI outlives it: it is given back here and the CLI
+   * asked again, once for each object, since a person's own choice reads the same and stands. True: this
+   * answer may be about our switch, so it says nothing about the settings.
+   */
+  private autoCompactOffIsOurs(): boolean {
+    if (this._sideQuestionsStarting > 0) return true
+    if (this._autoCompactGivenBack) return false
+    this._autoCompactGivenBack = true
+    this.switchAutoCompact(null)
+    this.seedCliContextWindow('auto-compact given back')
+    return true
   }
 
   /**
@@ -13620,7 +13673,7 @@ export class ClaudeCodeSession {
       // The CLI's own answer on auto-compact (settings, legacy file and environment alike): with it
       // off, the readout below is measured against the hard stop (2026-11-05: get_settings left the
       // legacy switch and the environment out, and the badge read 89% at the stop).
-      if (typeof cu?.autoCompactEnabled === 'boolean') {
+      if (typeof cu?.autoCompactEnabled === 'boolean' && (cu.autoCompactEnabled || !this.autoCompactOffIsOurs())) {
         const off = !cu.autoCompactEnabled
         if (off !== this._autoCompactOff) {
           log.session.info('auto-compact setting read from the CLI', {

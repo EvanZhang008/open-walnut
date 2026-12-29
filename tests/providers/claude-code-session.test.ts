@@ -29,7 +29,7 @@ import { createMockConstants } from '../helpers/mock-constants.js';
 // ── Mock constants (isolate file I/O to temp dir) ──
 vi.mock('../../src/constants.js', () => createMockConstants());
 
-import { ClaudeCodeSession, SessionRunner, shellQuote, outputFileCheckResult, stripCliStartupNoise, isBenignSshStderr, reconcileMcpMountStatus } from '../../src/providers/claude-code-session.js';
+import { ClaudeCodeSession, SessionRunner, SIDE_QUESTION_STARTS_MS, shellQuote, outputFileCheckResult, stripCliStartupNoise, isBenignSshStderr, reconcileMcpMountStatus } from '../../src/providers/claude-code-session.js';
 import { bus, EventNames } from '../../src/core/event-bus.js';
 import { resetContextWindowCaches, rememberModelWindow, recallModelWindow } from '../../src/providers/context-window.js';
 import { log } from '../../src/logging/index.js';
@@ -2051,6 +2051,59 @@ describe('ClaudeCodeSession.askSideQuestion', () => {
     // The main conversation text must be untouched by the side answer.
     expect(session.fullText).toBe(before);
     expect(session.fullText).not.toContain('a side answer');
+  });
+
+  // 2026-12-29: past the auto-compact line the CLI compacts a side question's own copy before it answers (70 s at 467K
+  // tokens), so a voice message got no answer from that line on until the session's own compaction had ended.
+  it('for somebody who waits now, auto-compact is off while the question starts, and given back after', async () => {
+    vi.useFakeTimers();
+    try {
+      const { session, writes } = makeSessionWithStubTransport();
+      const sent = () => writes.map((w) => JSON.parse(w).request as { subtype: string; settings?: unknown });
+      const off = { subtype: 'apply_flag_settings', settings: { autoCompactEnabled: false } };
+      const back = { subtype: 'apply_flag_settings', settings: { autoCompactEnabled: null } };
+      session.askSideQuestion('q', 60_000, true).catch(() => {});
+      await vi.advanceTimersByTimeAsync(SIDE_QUESTION_STARTS_MS - 1);
+      expect(sent()).toEqual([off, { subtype: 'side_question', question: 'q' }]);
+      // Two that overlap: the last to start gives it back.
+      session.askSideQuestion('r', 60_000, true).catch(() => {});
+      await vi.advanceTimersByTimeAsync(SIDE_QUESTION_STARTS_MS - 1);
+      expect(sent()).toHaveLength(4);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(sent().at(-1)).toEqual(back);
+      expect(sent().filter((r) => JSON.stringify(r) === JSON.stringify(back))).toHaveLength(1);
+      // Any other asker leaves the session's settings alone.
+      writes.length = 0;
+      session.askSideQuestion('s').catch(() => {});
+      await vi.advanceTimersByTimeAsync(SIDE_QUESTION_STARTS_MS * 2);
+      expect(sent()).toEqual([{ subtype: 'side_question', question: 's' }]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  // The server replaced, or the link lost, in that moment: the CLI lives on with auto-compact off.
+  it('auto-compact left off by a server that is gone is given back at the next read of the CLI, which is then asked again', async () => {
+    const { session, writes } = makeSessionWithStubTransport();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const s = session as any;
+    const reads = [false, false, true];
+    s.getContextUsage = () => Promise.resolve({ autoCompactEnabled: reads.shift() });
+    const tick = () => new Promise((r) => setTimeout(r, 5));
+    // While a question starts, "off" is our own switch.
+    s._sideQuestionsStarting = 1;
+    s.seedCliContextWindow('test');
+    await tick();
+    expect(writes).toEqual([]);
+    s._sideQuestionsStarting = 0;
+    s.seedCliContextWindow('test');
+    await tick();
+    expect(writes.map((w) => JSON.parse(w).request)).toEqual([{ subtype: 'apply_flag_settings', settings: { autoCompactEnabled: null } }]);
+    expect(s._autoCompactOff).toBe(false);
+    // Still off after that: the person's own choice, left alone.
+    reads.push(false);
+    s.seedCliContextWindow('test');
+    await tick();
+    expect(writes).toHaveLength(1);
+    expect(s._autoCompactOff).toBe(true);
   });
 
   it('rejects on an error control_response', async () => {

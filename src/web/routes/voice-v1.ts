@@ -16,9 +16,10 @@
  *                                     X-Walnut-Tts-Speed (the speed it is heard at: `tts.speed`, read at every piece)
  *   POST /sessions/:id/voice/cut { heard }
  *                                   → { ok: true }: the person cut the reading of this session's answer short
- *   POST /sessions/:id/voice/aside { text, messageId | userUuid }
+ *   POST /sessions/:id/voice/aside { text, messageId | userUuid, unsaid? }
  *                                   → { words } | { words: null, why }: what the session says now to a voice message it cannot
- *                                     read before its running step ends (an experiment: src/core/sessions/voice-aside.ts)
+ *                                     read before its running step ends (an experiment: src/core/sessions/voice-aside.ts);
+ *                                     `unsaid`: the earlier message whose words the page never got to say
  *
  * The first words heard are the session's own (src/core/sessions/voice-reply.ts). Until 2026-12-28 a small
  * model wrote them (`voice/ack`); `ack: false` tells an app installed before that to ask for none.
@@ -92,7 +93,7 @@ import { enginesFor, isTtsError, speakWithFallback, ttsStatus, voiceUsed, PIN_EN
 import { SPEED_MAX, SPEED_MIN, voiceSpeed } from '../../core/tts/speed.js'
 import { kickLocalVoice } from '../../core/tts/local-voice.js'
 import { VOICE_CUT_HEARD_MAX, noteVoiceCut } from '../../core/sessions/voice-cut.js'
-import { answerBeside } from '../../core/sessions/voice-aside.js'
+import { answerBeside, neverSaid } from '../../core/sessions/voice-aside.js'
 import type { Config } from '../../core/types.js'
 import { isFollower } from '../../core/server-role.js'
 import { emitConfigChanged } from '../../core/config-broadcast.js'
@@ -321,10 +322,11 @@ voiceV1Router.post('/sessions/:id/voice/cut', async (req: Request, res: Response
 voiceV1Router.post('/sessions/:id/voice/aside', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const sessionId = String(req.params.id ?? '')
-    const { text, userUuid, messageId = userUuid } = (req.body ?? {}) as { text?: unknown; userUuid?: unknown; messageId?: unknown }
+    const { text, userUuid, messageId = userUuid, unsaid } = (req.body ?? {}) as { text?: unknown; userUuid?: unknown; messageId?: unknown; unsaid?: unknown }
     if (!SID_RE.test(sessionId)) { sendError(res, 400, 'bad_request', 'Invalid session id'); return }
     if (typeof text !== 'string' || !text.trim() || text.length > VOICE_CUT_HEARD_MAX) { sendError(res, 400, 'bad_request', `text (1 to ${VOICE_CUT_HEARD_MAX} characters) is required`); return }
     if (typeof messageId !== 'string' || !SID_RE.test(messageId)) { sendError(res, 400, 'bad_request', 'messageId, or userUuid (the uuid the message was sent under), is required'); return }
+    if (typeof unsaid === 'string') neverSaid(sessionId, unsaid)
     const gone = new AbortController()
     res.on('close', () => { if (!res.writableEnded) gone.abort() })
     try {

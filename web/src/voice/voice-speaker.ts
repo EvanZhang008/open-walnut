@@ -140,8 +140,8 @@ export interface PieceRead {
 export interface SpeakerOptions {
   /** The session being read, for the log. */
   sessionId?: () => string;
-  /** Every piece as its reading starts. */
-  onRead?: (read: PieceRead) => void;
+  /** Every piece as its reading starts, and its words (never logged). */
+  onRead?: (read: PieceRead, text: string) => void;
   /** The local voice stopped part way through an answer: the rest is not read (the caller says so on screen). */
   onCutOff?: (cut: { text: string; begun: boolean }) => void;
   /** The answer waits (it goes on, or `onCutOff` follows): the caller says why it is silent. `loading`: nothing of it was read yet. */
@@ -710,7 +710,7 @@ export class VoiceSpeaker {
     const read: PieceRead = { turn: item.turn, engine, voice, chars: item.text.length };
     const sessionId = this.opts.sessionId?.();
     log.info('voice', 'piece read', { ...(sessionId ? { sessionId } : {}), ...read });
-    this.opts.onRead?.(read);
+    this.opts.onRead?.(read, item.text);
   }
 
   /**

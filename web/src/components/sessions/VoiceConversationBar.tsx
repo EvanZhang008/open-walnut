@@ -20,6 +20,8 @@ const STATUS: Record<VoicePhase, { title: string; hint: string; button: string }
 };
 
 const GETTING_READY = { ...STATUS.speaking, title: STATUS.waiting.title };
+// The session makes room in its context, a minute or more: its step stands still meanwhile, so the wait says why.
+const COMPACTING = { ...STATUS.waiting, title: 'Compacting context' };
 const HEARING_HINT = 'Hearing you, pause to send';
 // While the engine reads the words before: what they add is recorded, and is sent only if they are still talking
 // when it is done (else it is kept and shown as not sent), so this line promises no send.
@@ -79,7 +81,7 @@ export function VoiceTalkButton({ onClick, disabled, keysRef }: { onClick: () =>
 }
 
 /** What of a conversation its status is read from. */
-export type VoiceStatusOf = Pick<VoiceConversation, 'state' | 'reading' | 'hearingMore' | 'unheard' | 'stopWordOff'>;
+export type VoiceStatusOf = Pick<VoiceConversation, 'state' | 'reading' | 'hearingMore' | 'unheard' | 'stopWordOff'> & Partial<Pick<VoiceConversation, 'compacting'>>;
 
 /** Where the conversation is, as the keys say it: the one reading of it, for the keys and for the card on the other pages. */
 function voiceStatus(voice: VoiceStatusOf) {
@@ -97,7 +99,8 @@ function voiceStatus(voice: VoiceStatusOf) {
   const status = gettingReady ? GETTING_READY : dictating ? DICTATING
     : hearingMore ? { ...STATUS[phase], title: STATUS.listening.title, hint: HEARING_MORE_HINT }
       : stopWordOff ? { ...STATUS[phase], ...STOP_WORD_OFF }
-        : unheard ? { ...STATUS[phase], ...UNHEARD } : STATUS[phase];
+        : unheard ? { ...STATUS[phase], ...UNHEARD }
+          : voice.compacting && phase === 'waiting' ? COMPACTING : STATUS[phase];
   return { phase, gettingReady, hearingMore, status, title: voice.state ? status.title : 'Opening the microphone' };
 }
 

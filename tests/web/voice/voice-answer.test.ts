@@ -660,7 +660,7 @@ describe('words said beside a step that still runs', () => {
   it('are read at once, and the turn\'s own answer is read whole after them', async () => {
     const { answer, events, delta, result } = setup()
     answer.sent()
-    expect(answer.sayBeside('Still on the second part.')).toBe(true)
+    expect(answer.sayBeside('Still on the second part.', 'u1')).toBe(true)
     await settle()
     expect(events).toEqual([{ type: 'piece', spoken: 'Still on the second part.' }])
     delta('All three parts passed.')
@@ -672,22 +672,58 @@ describe('words said beside a step that still runs', () => {
   it('leave an answer whose stream was missed to be read whole', async () => {
     const { answer, events, result } = setup()
     answer.sent()
-    answer.sayBeside('Still on the second part.')
+    answer.sayBeside('Still on the second part.', 'u1')
     await settle()
     result('All three parts passed.')
     await settle()
     expect(events.at(-1)).toMatchObject({ type: 'reply', spoken: 'All three parts passed.' })
   })
 
-  it('are refused once nobody waits for them: no turn, a stopped one, the person talking again', async () => {
+  it('are refused once nobody waits for them: no turn, a stopped one, a paused conversation', async () => {
     const { answer, events, set } = setup()
-    expect(answer.sayBeside('Nobody asked.')).toBe(false)
+    expect(answer.sayBeside('Nobody asked.', 'u1')).toBe(false)
+    answer.sent()
+    set({ phase: 'paused' })
+    expect(answer.sayBeside('Paused.', 'u1')).toBe(false)
+    set({ phase: 'waiting' })
+    answer.runStopped()
+    expect(answer.sayBeside('Stopped.', 'u1')).toBe(false)
+    await settle()
+    expect(events).toEqual([])
+  })
+
+  // 2026-12-29, his first real use: a noise had the floor as the words came; they were dropped, and nobody answered.
+  it('come while a sound has the floor: handed on to be held, and unsaid only when the person said more before they began', async () => {
+    const { answer, events, set } = setup()
     answer.sent()
     set({ phase: 'listening', heard: true })
-    expect(answer.sayBeside('They are talking.')).toBe(false)
-    set({ phase: 'waiting', heard: false })
-    answer.runStopped()
-    expect(answer.sayBeside('Stopped.')).toBe(false)
+    expect(answer.sayBeside('Still on the second part.', 'u1')).toBe(true)
+    await settle()
+    expect(events).toEqual([{ type: 'piece', spoken: 'Still on the second part.' }])
+    // Held for after the take, and the take was words.
+    expect(answer.unsaidBeside()).toBe('u1')
+    expect(answer.unsaidBeside()).toBeNull()
+    // Handed to the speaker is not begun: they load, or stand behind other words.
+    set({ phase: 'speaking', heard: false })
+    answer.sayBeside('Nearly done.', 'u2')
+    await settle()
+    answer.reads('The turn\'s own words.')
+    expect(answer.unsaidBeside()).toBe('u2')
+    // Begun: said, or cut in the middle, which the cut itself tells.
+    answer.sayBeside('Two more to go.', 'u3')
+    await settle()
+    answer.reads('Two more to go.')
+    expect(answer.unsaidBeside()).toBeNull()
+  })
+
+  it('that were not even cleaned yet when the person said more are never said', async () => {
+    const { answer, events } = setup()
+    answer.sent()
+    let open = () => {}
+    gate = new Promise<void>((r) => { open = r })
+    answer.sayBeside('Too late.', 'u1')
+    expect(answer.unsaidBeside()).toBe('u1')
+    open()
     await settle()
     expect(events).toEqual([])
   })
@@ -697,7 +733,7 @@ describe('words said beside a step that still runs', () => {
     answer.sent()
     let open = () => {}
     gate = new Promise<void>((r) => { open = r })
-    answer.sayBeside('Still on the second part.')
+    answer.sayBeside('Still on the second part.', 'u1')
     answer.mute()
     open()
     await settle()
