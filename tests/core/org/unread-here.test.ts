@@ -72,15 +72,17 @@ describe.each([['files', false], ['the database', true]] as const)('what he has 
     expect(Object.entries(s5.messages).filter(([id, s]) => id.startsWith('rp-') && s === 'read').map(([id]) => id).filter((id) => id !== 'rp-00000000f001').sort()).toEqual(ids.filter((id) => id.startsWith('rp-')).sort())
     expect(pileOf(t as never, Date.now())?.n ?? 0).toBe(ids.length >= 3 ? ids.length : 0)
     await patchThread(N, ID, { reply: 'All of it, once.', covers: coversNow(t as never, Date.now()) } as never, BY as never, { sid: SID, host: '__local__' }, { author: true })
+    // A write names the first post's copy by the post's own id: one message, one id.
+    const copy = (t.opener?.replies as Raw[] | undefined)?.find((r) => r.from === 'opener')?.id, isNow = (id: string): string => (id === copy ? t.opener.id : id)
     const after = await now(), left = unreadHere(after as never, Date.now()).read
     expect(left.map((x) => x.text)).toEqual(['All of it, once.'])
     // What he put aside is still aside, and comes back at its time.
     const s5After = status5Of(after as never, Date.now()).messages as Raw
-    expect(aside.map((id) => [id, s5After[id]])).toEqual(aside.map((id) => [id, 'wait']))
+    expect(aside.map((id) => [id, s5After[isNow(id)]])).toEqual(aside.map((id) => [id, 'wait']))
     // Settled by this very summary: the ones that were unread, and no other.
     const settled = [after.opener, ...after.messages].flatMap((m: Raw) => validReplies(m?.replies) as Raw[]).filter((r) => r.acted?.how === 'done' && r.acted.in === left[0]!.at)
-    expect(settled.map((r) => r.id).sort()).toEqual(expect.arrayContaining(ids.filter((id) => id.startsWith('rp-')).sort()))
-    expect(settled.filter((r) => !ids.includes(r.id)).map((r) => r.text)).toEqual([])
+    expect(settled.map((r) => r.id).sort()).toEqual(expect.arrayContaining(ids.filter((id) => id.startsWith('rp-')).map(isNow).sort()))
+    expect(settled.filter((r) => !ids.map(isNow).includes(r.id)).map((r) => r.text)).toEqual([])
   })
 
   it('a first post he put aside is so for every writer that marks replies: the sweep leaves the card, and a question beside it names other replies alone', async () => {
