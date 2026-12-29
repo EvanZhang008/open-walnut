@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
-  foldPlace, holdAfterScroll, joinedRows, keysOfElement, readReaderView, restoreReaderRow, rowKeysAttr, rowsAsDrawn,
+  foldPlace, holdAfterScroll, joinedRows, keysOfElement, letOut, readReaderView, restoreReaderRow, rowKeysAttr, rowsAsDrawn,
   type HeldBefore, type ReaderView,
 } from '@/components/sessions/fold-reader-hold'
 
@@ -219,5 +219,18 @@ describe('keys on the DOM', () => {
   it('with no row on screen the hold stays as it was', () => {
     const hold = { key: 'm:p', top: 1150 }
     expect(holdAfterScroll(box([]), hold)).toBe(hold)
+  })
+
+  it('a row that came out of a fold is told, by its id, as a full read brings each row anew', () => {
+    const ids = (r: { id: string }) => [r.id]
+    const fold = (...of: string[]) => new Set(of.map((id) => ({ id })))
+    const before = new Map([['turn', fold('step-90', 'words-90', 'step-91')]])
+    expect(letOut(before, new Map([['turn', fold('step-90')], ['after', fold('step-91')]]), ids), 'the words stand in the open now').toBe(true)
+    expect(letOut(before, new Map([['turn', fold('step-90', 'words-90')], ['after', fold('step-91')]]), ids), 'one fold became two').toBe(false)
+    expect(letOut(before, new Map([['turn', fold('step-89', 'step-90', 'words-90', 'step-91')]]), ids), 'one more joined').toBe(false)
+    expect(letOut(new Map(), before, ids), 'nothing was folded').toBe(false)
+    let read = 0
+    expect(letOut(before, new Map([['turn', new Set(before.get('turn'))]]), (r) => { read++; return [r.id] }), 'the same rows').toBe(false)
+    expect(read, 'a render that changed no fold reads no id').toBe(0)
   })
 })

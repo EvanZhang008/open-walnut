@@ -143,7 +143,7 @@ import { cardRowsOf, liveCardKeys } from './kept-cards';
 import { windowFromId } from './written-replies-model';
 import { HiddenOnlyReply } from './hidden-card-lines';
 import { HiddenAsides } from './hidden-asides';
-import { foldPlace, holdAfterScroll, joinedRows, readReaderView, restoreReaderRow, rowKeysAttr, rowsAsDrawn, type HeldBefore, type ReaderHold, type ReaderView } from './fold-reader-hold';
+import { foldPlace, holdAfterScroll, joinedRows, letOut, readReaderView, restoreReaderRow, rowKeysAttr, rowsAsDrawn, type HeldBefore, type ReaderHold, type ReaderView } from './fold-reader-hold';
 import { lastRowOfTurn, shapeTurns, turnRows, watchedTurn, type PagedTurnShape as TurnShape } from '@/utils/turn-shape';
 import { noActionRows, stripTurnMarker } from '@/utils/turn-end-marker';
 import { detectOutboundCalls, hasOutboundCalls, walnutToolView, type OutboundSend } from './session-outbound';
@@ -6609,6 +6609,10 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       };
     }
   }
+  // A row that came out of a fold moves what is under it as one taken in does: the row the reader reads is held
+  // (a step of the window puts its own place back).
+  const idsOfRow = (m: SessionHistoryMessage) => [m.msgId ?? m.walnutMessageId, ...(m.tools ?? []).map((t) => t.toolUseId)].filter((id): id is string => !!id);
+  if (!isAtBottom.current && !stepPlace.current && letOut(committedFoldRows.current, foldRowsNow, idsOfRow)) readerHold.at ??= viewNow()?.anchor ?? null;
   // Before paint: what is on screen now becomes last commit's, and a held row
   // goes back where the reader saw it (a scroll write, so a reader at the bottom,
   // whom the follow-bottom paths keep there, is left alone).

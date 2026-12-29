@@ -136,6 +136,25 @@ export function joinedRows<R>(rows: ReadonlySet<R>, before: ReadonlySet<R> | und
 }
 
 /**
+ * Whether a row a fold held last commit is in no fold now: it stands in the open, and pushes down what is under it. The full
+ * read of a chat brings the turn's own first row, and the words that answer it come out of the fold in that commit, with no
+ * step of the window to keep the row he reads (2026-12-29: 380 px). By id: a read brings its rows as new objects.
+ */
+export function letOut<R>(before: ReadonlyMap<string, ReadonlySet<R>>, now: ReadonlyMap<string, ReadonlySet<R>>, idsOf: (row: R) => readonly string[]): boolean {
+  // Every render asks, a letter typed included: the same rows still folded are seen without reading an id.
+  const left: R[] = [];
+  const folds = [...now.values()];
+  for (const [key, rows] of before) {
+    const same = now.get(key);
+    for (const r of rows) if (!same?.has(r) && !folds.some((f) => f.has(r))) left.push(r);
+  }
+  if (left.length === 0) return false;
+  const held = new Set<string>();
+  for (const rows of now.values()) for (const r of rows) for (const id of idsOf(r)) held.add(id);
+  return left.some((r) => idsOf(r).some((id) => !held.has(id)));
+}
+
+/**
  * What last commit drew, for rowsAsDrawn: the keys its rows and stream blocks
  * wore, and each history row it drew at its index then. Only the drawn window:
  * rows above it were never on screen.
