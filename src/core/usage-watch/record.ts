@@ -210,18 +210,20 @@ export { BAD_ARGS_CODE, BAD_ARGS_CODES, NO_SESSION_SID }
  * Calls the gateway refused for their arguments, kept so the session hook reading the same refusal
  * afterwards is told once: matched by session, op, client and code (the bad-arguments codes as one)
  * within NO_ANSWER_MATCH_MS, each once, so two real refusals stay two. A call no session made has
- * no hook to match. At most GATEWAY_ROWS_PER_FLUSH rows a minute come from the gateway, so a script's
- * flood leaves the rest of the minute's room (MAX_EVENTS_PER_FLUSH) to other failures; past it the
- * calls are still counted (the op's badArgs), not listed one by one.
+ * no hook to match. At most GATEWAY_ROWS_PER_CALLER rows a minute are one caller's, so a script's flood
+ * leaves the rest of the minute's room (MAX_EVENTS_PER_FLUSH) to other failures and never takes
+ * another session's rows, which the wrong-call alarm counts by (2026-12-29 review); past it the calls
+ * are still counted (the op's badArgs), not listed one by one.
  */
-const GATEWAY_ROWS_PER_FLUSH = 100
-let gatewayRows = 0
+const GATEWAY_ROWS_PER_CALLER = 100
+let gatewayRows = new Map<string, number>()
 let gatewayTold: Array<{ key: string; at: number; matched: boolean }> = []
 const gatewayKey = (r: ToolErrorRow): string => `${r.sid}\t${r.op}\t${r.client}\t${BAD_ARGS_CODES.has(r.code) ? BAD_ARGS_CODE : r.code}`
 
 function noteGatewayRow(row: ToolErrorRow): boolean {
-  if (gatewayRows >= GATEWAY_ROWS_PER_FLUSH) return false
-  gatewayRows++
+  const rows = gatewayRows.get(row.sid) ?? 0
+  if (rows >= GATEWAY_ROWS_PER_CALLER) return false
+  gatewayRows.set(row.sid, rows + 1)
   if (row.sid === NO_SESSION_SID) return true
   gatewayTold = gatewayTold.filter((e) => row.at - e.at <= NO_ANSWER_MATCH_MS).slice(-1_000)
   gatewayTold.push({ key: gatewayKey(row), at: row.at, matched: false })
@@ -488,7 +490,7 @@ export function flushUsage(now = Date.now()): void {
   events = []
   const errs = toolErrors
   toolErrors = []
-  gatewayRows = 0
+  gatewayRows = new Map()
   const pageRows = takePageUses()
   if (rowSink) {
     rowSink(rows)
@@ -581,7 +583,7 @@ export function _resetUsageRecorderForTesting(on = true, started = 0, sink: type
   _resetPageUsesForTesting()
   events = []
   toolErrors = []
-  gatewayRows = 0
+  gatewayRows = new Map()
   gatewayTold = []
   noAnswerSeen = []
   clientIdsTold = new Map()

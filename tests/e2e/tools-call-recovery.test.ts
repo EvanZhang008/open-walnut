@@ -35,19 +35,19 @@ afterEach(() => {
   else process.env.WALNUT_AGENT_SOCKET = savedSocket;
 });
 
-// The refused call sends a list where the op takes one comma-separated string (2026-11-06, then
-// search's types; search takes a list since 2026-11-21, task_list's phases still take one string).
+// The refused call names a phase there is none of (2026-11-06 it sent a list where one comma-separated
+// string went; search takes a list since 2026-11-21, every comma list key since 2026-12-29).
 describe('tools call against the real server', () => {
   it('shows the real reason, then a corrected read works on the same server', async () => {
     const before = await fetch(`${root}/api/tasks`).then((r) => r.json());
-    await runTools(['call', 'task_list', '{"phases":["TODO","IN_PROGRESS"]}', '--json'], {});
+    await runTools(['call', 'task_list', '{"phases":["TODO","DOING"]}', '--json'], {});
     expect(process.exitCode).toBe(1);
     expect(errors).toEqual([]);
     expect(output).toHaveLength(1);
     const failure = JSON.parse(output[0]);
     expect(failure.ok).toBe(false);
     expect(failure.error.code).toBe('invalid_arguments');
-    expect(failure.error.message).toContain('"TODO,IN_PROGRESS", not a list');
+    expect(failure.error.message).toContain('phases: no such value: "DOING"; it takes TODO, WAITING, IN_PROGRESS');
     output = [];
     process.exitCode = 0;
     await runTools(['call', 'task_list', '{"phases":"TODO,IN_PROGRESS"}', '--json'], {});
@@ -60,13 +60,13 @@ describe('tools call against the real server', () => {
   });
 
   it('default stderr keeps the real reason and a corrected call keeps the successful result shape', async () => {
-    await runTools(['call', 'task_list', '{"phases":["TODO","IN_PROGRESS"]}'], {});
+    await runTools(['call', 'task_list', '{"phases":["TODO","DOING"]}'], {});
     expect(process.exitCode).toBe(1);
     expect(output).toEqual([]);
     expect(errors).toHaveLength(1);
     const failure = JSON.parse(errors[0]);
     expect(failure.error.code).toBe('invalid_arguments');
-    expect(failure.error.message).toContain('"TODO,IN_PROGRESS", not a list');
+    expect(failure.error.message).toContain('phases: no such value: "DOING"; it takes TODO, WAITING, IN_PROGRESS');
     errors = [];
     process.exitCode = 0;
     await runTools(['call', 'task_list', '{"phases":"TODO,IN_PROGRESS"}'], {});

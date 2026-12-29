@@ -39,7 +39,7 @@ function wrongCallCodes(op: string, since: number, unsure: boolean): Set<string>
 
 /**
  * The calls of `op` refused for their arguments since `since`, by session (no session's left out). The
- * tool counts every such call; its caller is kept for at most 100 a minute (record.ts noteGatewayRow).
+ * tool counts every such call; one caller's are kept for at most 100 a minute (record.ts noteGatewayRow).
  */
 export function wrongCallsBySession(op: string, since: number, unsure = false): Map<string, ToolErrorRow[]> {
   const codes = wrongCallCodes(op, since, unsure)
@@ -54,9 +54,10 @@ export function wrongCallsBySession(op: string, since: number, unsure = false): 
 
 /**
  * Of `calls` made by sessions, `bad` of them refused for their arguments, what the alarm's share is
- * read from: each session's wrong calls up to ONE_SESSION_COUNTS, the rest as if never made. With no
- * caller kept there is nothing to tell a loop by, and every call counts, as does a code that may be a
- * wrong call's: the alarm is never quieter for what is not known.
+ * read from: each session's wrong calls up to ONE_SESSION_COUNTS, the rest as if never made (a call
+ * whose caller was not kept is one of a flood, past its session's 100 in that minute). With no caller
+ * kept at all there is nothing to tell a loop by, and every call counts, as does a code that may be a
+ * wrong call's.
  */
 export function wrongCallsCounted(op: string, since: number, made: { calls: number; bad: number }): { calls: number; bad: number } {
   const by = wrongCallsBySession(op, since, true)

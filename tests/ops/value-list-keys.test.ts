@@ -98,11 +98,33 @@ describe('a comma list of set words', () => {
     expect(keys).toEqual(expect.arrayContaining(['task_list.phases', 'task_list.ids', 'task_list.projects', 'task_list.tags_any', 'health_daily.metrics']))
   })
 
+  // The review of 2026-12-29: `ids: []`, a script's search that found none, answered the whole board.
+  it('an empty list names nothing and is refused, never read as all, on every op that has such a key', () => {
+    const op = getOp('task_list')!
+    for (const key of ['ids', 'projects', 'tags_any', 'tags_all', 'focus_tier', 'phases', 'completion', 'priorities']) {
+      for (const none of [[], [''], [' ', '']]) {
+        const r = parseOpArgs(op, { [key]: none })
+        expect(r.ok ? 'taken' : r.message, `${key} ${JSON.stringify(none)}`).toContain(`${key}: an empty list names nothing; leave the key out for all`)
+      }
+    }
+    for (const [name, key] of [['health_daily', 'metrics'], ['day_review', 'sections']] as const) {
+      const r = parseOpArgs(getOp(name)!, { [key]: [] })
+      expect(r.ok ? 'taken' : r.message, name).toContain('an empty list names nothing')
+    }
+  })
+
   it('a list reads as its text, and one value with a comma in it is refused, never read as two', () => {
     const op = getOp('task_list')!
     const r = parseOpArgs(op, { ids: ['a', 'b'], projects: ['Inbox'], completion: ['done', 'todo'], phase: ['TODO'] })
     expect(r).toMatchObject({ ok: true, args: { ids: 'a,b', projects: 'Inbox', completion: 'complete,todo', phases: 'TODO' } })
     const two = parseOpArgs(op, { projects: ['Home, garden', 'Work'] })
-    expect(two.ok ? '' : two.message).toContain('"Home, garden" holds a comma')
+    expect(two.ok ? '' : two.message).toContain('"Home, garden" holds a comma, which divides the values here: ask for it alone, as project "Home, garden"')
+    // What it says to do works.
+    expect(parseOpArgs(op, { project: 'Home, garden' }).ok).toBe(true)
+    // A value of neither form is told both, never a bare "Invalid input".
+    for (const key of ['phases', 'ids', 'fields']) {
+      const wrong = parseOpArgs(op, { [key]: 3 })
+      expect(wrong.ok ? '' : wrong.message, key).toContain(`${key}: expected values as one text with commas ("a,b") or as a list of texts`)
+    }
   })
 })

@@ -14,16 +14,29 @@
 import { z } from 'zod'
 import { LIST_MAX } from '../lib/zod-rules.js'
 
-/** One text with commas, or a list. */
-const textOrList = (max: number) => z.union([z.string().max(max), z.array(z.string().max(max)).max(LIST_MAX)])
+/** One text with commas, or a list. Anything else is told both forms (a union alone says "Invalid input"). */
+export const textOrList = (max: number) => z.union([z.string().max(max), z.array(z.string().max(max)).max(LIST_MAX)], {
+  error: `expected values as one text with commas ("a,b") or as a list of texts (["a","b"]), each at most ${max} characters`,
+})
 
-/** A comma list of open values (ids, names, tags), read as the one comma-separated text its route takes. */
-export function commaList(max = 20_000) {
+/**
+ * An empty list names nothing, while the key left out means all: read as that, a script whose ids came
+ * to none would get the whole board as the tasks it asked for (2026-12-29 review). Refused.
+ */
+const EMPTY = 'an empty list names nothing; leave the key out for all'
+const isEmptyList = (given: string | string[]): boolean => Array.isArray(given) && !given.some((v) => v.trim())
+
+/**
+ * A comma list of open values (ids, names, tags), read as the one comma-separated text its route
+ * takes. `one`: the op's key that takes a single value whole, for a value with a comma in it.
+ */
+export function commaList(max = 20_000, one?: string) {
   return textOrList(max).transform((given, ctx): string => {
+    if (isEmptyList(given)) { ctx.addIssue({ code: 'custom', message: EMPTY }); return z.NEVER }
     if (typeof given === 'string') return given
     const holds = given.find((v) => v.includes(','))
     if (holds === undefined) return given.join(',')
-    ctx.addIssue({ code: 'custom', message: `${JSON.stringify(holds)} holds a comma, which divides the values here: ask for it in a call of its own` })
+    ctx.addIssue({ code: 'custom', message: `${JSON.stringify(holds)} holds a comma, which divides the values here${one ? `: ask for it alone, as ${one} ${JSON.stringify(holds)}` : ''}` })
     return z.NEVER
   })
 }
@@ -34,6 +47,7 @@ const EVERY = new Set(['all', 'any', '*'])
 export function valueList(values: readonly string[], same: Readonly<Record<string, string>> = {}) {
   const known = new Map([...values.map((v) => [v.toLowerCase(), v] as const), ...Object.entries(same)])
   return textOrList(500).transform((given, ctx): string | undefined => {
+    if (isEmptyList(given)) { ctx.addIssue({ code: 'custom', message: EMPTY }); return z.NEVER }
     const words = String(given).split(',').map((w) => w.trim()).filter(Boolean)
     const wrong = words.filter((w) => !EVERY.has(w.toLowerCase()) && !known.has(w.toLowerCase()))
     if (wrong.length) {

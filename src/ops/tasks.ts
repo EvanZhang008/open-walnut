@@ -16,7 +16,7 @@ import { awayAnswer, dispatchHint, withOutcome } from './outcome.js'
 import { startFailureKind, startFailureOf, startNeedsLeaderWords, startRefusedByDesign, startRunsOnMacWords, startTask, TASK_START_INPUT, taskView, type StartFailure } from './task-execution.js'
 import { PHASE_ORDER } from '../core/phase-order.js'
 import { VALID_PRIORITIES } from '../core/types.js'
-import { commaList, valueList } from './value-list.js'
+import { commaList, textOrList, valueList } from './value-list.js'
 import { KEPT_ENTRIES_HEADER, NOTE_LEFT_OUT_FILE, splitNote } from '../core/note-sections.js'
 import { NOTE_REORG_CAP } from '../core/note-budget.js'
 import { isInboxProject } from '../core/inbox-project.js'
@@ -296,13 +296,13 @@ defineOp({
     completion: valueList(['todo', 'in_progress', 'complete'], { done: 'complete', completed: 'complete' }).optional().describe('Comma list of todo | in_progress | complete (in_progress includes NEED_ACTION); leave out for all'),
     phases: valueList(PHASE_ORDER).optional().describe(`Comma list of exact phases: ${PHASE_ORDER.join(' | ')}`),
     project: z.string().optional().describe('Project name (exact, case-insensitive); "Inbox" (or "") for the Inbox'),
-    projects: commaList().optional().describe('Comma list of project names'),
+    projects: commaList(20_000, 'project').optional().describe('Comma list of project names'),
     priorities: valueList(VALID_PRIORITIES).optional().describe('Comma list of immediate | important | backlog | none'),
     source: z.string().optional().describe('Task source (exact), e.g. "local"'),
     sprint: z.string().optional().describe('Sprint name (exact)'),
     tag: z.string().optional().describe('Exact tag match (single). Tags are key:value (a plain word means label:<word>); created:YYYY-MM-DD / updated:YYYY-MM-DD match the task\'s own dates'),
-    tags_any: commaList().optional().describe('Comma list — match tasks carrying ANY of these tags'),
-    tags_all: commaList().optional().describe('Comma list — match tasks carrying ALL of these tags'),
+    tags_any: commaList(20_000, 'tag').optional().describe('Comma list — match tasks carrying ANY of these tags'),
+    tags_all: commaList(20_000, 'tag').optional().describe('Comma list — match tasks carrying ALL of these tags'),
     pinned: z.boolean().optional().describe('Filter pinned/unpinned tasks'),
     focus_tier: commaList().optional().describe('Comma list of pin tiers: focus | satellite | wait (Parked) | a custom ct_* id. Only pinned tasks match; satellite = pinned with no stored tier'),
     working_set: z.boolean().optional().describe('Shortcut: the WHOLE pinned board (all tiers, completed pins included) sorted by pin_order — no default limit, so the board is never silently cut'),
@@ -323,7 +323,7 @@ defineOp({
     // page size — but working_set means "the whole board", and a zod default
     // would cap it before the handler could tell the two apart.
     limit: z.number().int().min(1).max(200).optional().describe(`Max rows (1-200), applied after sort. Default ${DEFAULT_TASK_LIST_LIMIT}, EXCEPT working_set=true which returns the whole board unless you pass a limit`),
-    fields: z.union([z.string().min(1).max(1_000), z.array(z.string().min(1)).max(LIST_MAX)]).default('list')
+    fields: textOrList(1_000).default('list')
       .describe('list = slim rows (default); full = every field including note (heavy — combine with ids or a small limit); or only the fields you name beside the id, e.g. ["title","execution"] (more rows fit)'),
     scope: z.enum(['folder', 'project', 'all']).optional().describe('How far around the caller to look: folder, project, or all (the whole board). From inside a task the DEFAULT is folder (project when your task has no folder); pass all for the board. A lookup (q, tag, tags_any, tags_all) with no hit there widens by itself to your project, then the board. Elsewhere the default is the whole board'),
   },
@@ -339,7 +339,8 @@ defineOp({
     // answer, not a small one. An explicit limit is still honored.
     const { scope: askedScope, ...effective } = args
     const named = namedRowFields(args.fields)
-    effective.fields = named ? (named.every((f) => LEAN_ROW_FIELDS.has(f)) ? 'list' : 'full') : askedFields(args.fields)?.[0] ?? 'list'
+    if (named) effective.fields = named.every((f) => LEAN_ROW_FIELDS.has(f)) ? 'list' : 'full'
+    else if (Array.isArray(args.fields)) effective.fields = askedFields(args.fields)?.[0] ?? 'list'
     let scope = askedScope
     let me: CallerMe | undefined
     // From inside a task, "list tasks" means the work beside you: the folder
@@ -425,13 +426,13 @@ defineOp({
     // fields=full is the escape hatch and passes the route's row through intact.
     const whole = (t: unknown) => t && typeof t === 'object' && !Array.isArray(t) ? taskView(t as Record<string, unknown>) : t
     const rows = named ? tasks.map((t) => namedTaskRow(t, named, whole)) : effective.fields === 'full' ? tasks.map(whole) : tasks.map(leanTaskRow)
-    // A name no task has is said once: an empty column must not read as "none set".
+    // A name no row carries is said once: a missing column must not read as "none set" (task_get adds some itself: children, deliverable).
     const unknown = named && tasks.length ? named.filter((f) => !LEAN_ROW_FIELDS.has(f) && !tasks.some((t) => (whole(t) as Record<string, unknown> | null)?.[f] !== undefined)) : []
     // q matches title words only: the open tasks search finds by meaning (any language) that q missed.
     const byMeaning = typeof args.q === 'string' && args.q.trim() ? await openTasksByMeaning(call, args.q.trim(), rows) : []
     const hints = [
       scopeNote ?? '',
-      unknown.length ? `No task here has ${unknown.map((f) => `"${f}"`).join(', ')}: a row's fields are ${[...LEAN_ROW_FIELDS].join(', ')}, and those of task_get.` : '',
+      unknown.length ? `No row here carries ${unknown.map((f) => `"${f}"`).join(', ')}: unset on these tasks, or a field only task_get answers (task_get {"id":"<id>","fields":${JSON.stringify(unknown)}}).` : '',
       body?.visibility_note ?? '',
       byMeaning.length
         ? `q matches title words only; by_meaning lists ${byMeaning.length} open task(s) search finds by meaning (any language) that q missed, each with its deliverable: `

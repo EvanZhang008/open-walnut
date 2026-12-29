@@ -11,15 +11,15 @@ import { spyCliStreams } from '../../helpers/cli-streams.js'
 
 const REPO = path.resolve(__dirname, '../../..')
 // The 2026-11-06 call sent a list for a comma-separated string (search's types). Since 2026-11-21 search
-// takes that list, so the same refusal is made with task_list's phases, which still takes one string.
+// takes that list, and since 2026-12-29 every comma list key does: the call refused here names a phase there is none of.
 const REPRO_OP = 'task_list'
-const REPRO = '{"phases":["TODO","IN_PROGRESS"]}'
+const REPRO = '{"phases":["TODO","DOING"]}'
 const REPRO_REFUSAL = {
   ok: false,
   error: {
     code: 'internal',
-    message: 'Invalid arguments for task_list: phases: Invalid input: expected string, received array; '
-      + 'phases takes one comma-separated string, e.g. "TODO,IN_PROGRESS", not a list',
+    message: 'Invalid arguments for task_list: phases: no such value: "DOING"; '
+      + 'it takes TODO, WAITING, IN_PROGRESS, NEED_ACTION, COMPLETE (several with commas; leave it out for all)',
   },
 }
 
@@ -105,7 +105,7 @@ describe('the in-session CLI (wn-cli.ts)', () => {
     expect(r.out).toBe('')
     const f = failureIn(r.err)
     expect(f.error.code).toBe('invalid_arguments')
-    expect(f.error.message).toContain('phases takes one comma-separated string, e.g. "TODO,IN_PROGRESS"')
+    expect(f.error.message).toContain('phases: no such value: "DOING"; it takes TODO, WAITING')
 
     const both = await runCli(['tools', 'call', REPRO_OP, REPRO], REPRO_REFUSAL, { shell2to1: true })
     expect(both.code).toBe(1)
@@ -124,7 +124,7 @@ describe('the in-session CLI (wn-cli.ts)', () => {
       expect(r.err, argv.join(' ')).toBe('')
       expect(failureIn(r.out).error.code).toBe('invalid_arguments')
       // The payload went out as written.
-      expect(JSON.parse(r.received.trim()).args).toMatchObject({ name: REPRO_OP, args: { phases: ['TODO', 'IN_PROGRESS'] } })
+      expect(JSON.parse(r.received.trim()).args).toMatchObject({ name: REPRO_OP, args: { phases: ['TODO', 'DOING'] } })
     }
   }, 90_000)
 

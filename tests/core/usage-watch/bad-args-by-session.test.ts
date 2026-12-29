@@ -187,6 +187,16 @@ describe('how agents use a tool is read from the calls sessions made', () => {
     expect(await share()).toBe(Math.round((11 / 51) * 1000) / 10)
   })
 
+  // The review of 2026-12-29: 100 rows a minute were kept for all callers together, so another
+  // session's loop took the rows of twelve sessions' slips and their tool stopped ringing.
+  it('one session\'s flood takes no other session\'s place in the count', async () => {
+    for (let i = 0; i < 150; i++) recordGatewayCall('task_list', 'cli', REFUSED, 1, false, false, { ...agent, sid: 'loop' })
+    for (let s = 0; s < 12; s++) calls(1, REFUSED, { ...agent, sid: `session-${s}` })
+    await settle()
+    expect(shareOf('thread_create')).toBe(100)
+    expect(shareOf('task_list')).toBeNull()
+  })
+
   // 2026-12-27, 03:05 UTC: task_list rang as "Agents often call a tool wrong", and 14 of its 15 wrong
   // calls were one session's, 12 of them one shell loop of 2.5 seconds.
   describe('the alarm says whose calls they were', () => {

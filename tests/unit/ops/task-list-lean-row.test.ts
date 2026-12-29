@@ -18,6 +18,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { getOp } from '../../../src/ops/index.js'
+import { agentAnswer } from '../../../src/ops/answer.js'
 
 /** One row shaped like what GET /api/tasks?fields=list actually returns. */
 const FAT_ROW = {
@@ -149,9 +150,15 @@ describe('task_list lean row', () => {
     expect(lean.hint).toBeUndefined()
     // The text form reads the same; a field only the whole task has asks the route for it.
     expect((await run('title, source')).tasks).toEqual([{ id: FAT_ROW.id, title: FAT_ROW.title, source: 'local' }])
-    expect((await run(['no_such_field'])).hint).toContain('No task here has "no_such_field"')
+    expect((await run(['no_such_field'])).hint).toContain('No row here carries "no_such_field": unset on these tasks, or a field only task_get answers (task_get {"id":"<id>","fields":["no_such_field"]})')
     expect((await run(['full'])).tasks[0]).toHaveProperty('has_note', true)
     expect(asked).toEqual(['list', 'full', 'full', 'full'])
+    // What an agent reads is shaped once more: a bookkeeping field asked for by name stays, a long note is cut.
+    const row = { id: 't1', field_at: { title: 'x' }, note: 'n'.repeat(5_000) }
+    const shaped = agentAnswer(getOp('task_list')!, { fields: ['field_at', 'note'] }, { count: 1, total: 1, tasks: [row] }, false, 'mcp') as { tasks: Record<string, unknown>[] }
+    expect(shaped.tasks[0].field_at).toEqual({ title: 'x' })
+    expect(shaped.tasks[0]).not.toHaveProperty('omitted')
+    expect(String(shaped.tasks[0].note).length).toBeLessThan(1_000)
   })
 
   it('leaves a non-object row alone instead of projecting garbage', async () => {

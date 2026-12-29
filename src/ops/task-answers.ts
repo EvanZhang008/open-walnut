@@ -467,9 +467,10 @@ const ROW_TEXT_MAX = { note: 600, description: 300, summary: 300 } as const
 
 const taskListShape: Shape = ({ result, args, max }) => {
   if (!isObj(result) || !Array.isArray(result.tasks)) return result
-  // Named fields may hold a long text (note): cut as a full row's is.
-  const lean = (askedFields(args.fields) ?? ['list']).join() === 'list'
-  const rows = result.tasks.map((row) => (!isObj(row) ? row : lean ? leanRowView(row) : args.fields === 'full' ? compactTaskView(row, ROW_TEXT_MAX, max) : leanRowView(compactTaskView(row, ROW_TEXT_MAX, max))))
+  const full = (askedFields(args.fields) ?? []).join() === 'full'
+  // A field asked for by name is answered, bookkeeping or not; only its long texts are cut, as a full row's are.
+  const texts = (row: Obj): Obj => compactTaskView(Object.fromEntries(['id', 'note', 'description', 'summary'].filter((k) => k in row).map((k) => [k, row[k]])), ROW_TEXT_MAX, max)
+  const rows = result.tasks.map((row) => (!isObj(row) ? row : full ? compactTaskView(row, ROW_TEXT_MAX, max) : leanRowView({ ...row, ...texts(row) })))
   return fitRows(result, 'tasks', rows, max,
     (left) => `narrow the filters, read them with task_get_bulk {"ids":${JSON.stringify(idsOf(left).slice(0, 50))}}, or repeat with "_full": true.`)
 }
