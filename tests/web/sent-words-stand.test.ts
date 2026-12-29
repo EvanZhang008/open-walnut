@@ -459,15 +459,15 @@ describe.each(CARDS)('a sentence from the foot of %s stands at once where a relo
     expect([times(SAID, at), times(SAID)]).toEqual([1, 1])
   })
   // 2026-12-25: its Request was one line, "No reply yet", as he sent from the foot, and his sentence went in behind it.
-  it('its Request folded to one line, the newest message there still unanswered: it opens for his sentence', async () => {
+  it('the newest message of its Request still waits: that Request stands whole as drawn, the other stays its one line, and his sentence goes in it', async () => {
     const waits = { id: 'tm-0c0000000019', at: iso(-1), text: 'And the far row?', via: 'follow-up', re: WATERED, sameAs: WATERED, req: 2, round: 'A', readsNothing: true }
     const read = row({ state: 'answered', messages: MESSAGES.map((m) => ({ ...m, ackedAt: iso(-1), replies: (m as unknown as { replies: object[] }).replies.map((r) => ({ ...r, acted: { how: 'ack', at: iso(-1) } })) })).concat(waits as never) } as never)
     await draw(read)
-    // One line of its own, or behind the one line of all he is done with (drawn-open.ts foldsOf).
+    // 2026-12-29: a Request whose last words of his wait stands whole (waits-on.ts lastWaits); the one he is done with is a line.
     const whole = (n: number) => host.querySelectorAll(`[data-request][data-n="${n}"]:not([data-folded])`).length
-    expect([whole(1), whole(2)], 'neither whole as drawn').toEqual([0, 0])
+    expect([whole(1), whole(2)], 'as drawn').toEqual([0, 1])
     await say(SAID)
-    expect([whole(1), whole(2)], 'the one that takes it opens, and no other').toEqual([0, 1])
+    expect([whole(1), whole(2)], 'the other has not opened').toEqual([0, 1])
     expect(times(SAID, request(2)), 'whole, with his sentence').toBe(1)
   })
   it('one that did not go is no message of the card', async () => {
