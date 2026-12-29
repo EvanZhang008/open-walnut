@@ -124,6 +124,7 @@ struct VoiceModeBar: View {
         case .listening:
             return voice.takeHeardSpeech
                 ? "Listening \(Self.clock(voice.recorder.elapsed)). Pause and it sends."
+                : voice.takeHeardSoftVoice ? "Heard a soft voice. Was it you? Tap to send."
                 : working && voice.beside?.isOn() == true ? VoiceWorks.line : "Listening. Just talk."
         case .transcribing:
             return "Sending what you said…"
@@ -277,13 +278,13 @@ struct VoiceModeBar: View {
     private var micGlyph: String {
         guard voice.phase == .listening else { return "mic.fill" }
         // Hands-free before any words: the key pauses listening.
-        return voice.handsFree && !voice.takeHeardSpeech ? "pause.fill" : "arrow.up"
+        return voice.handsFree && !voice.takeHeardSpeech && !voice.takeHeardSoftVoice ? "pause.fill" : "arrow.up"
     }
 
     private var micLabel: String {
         guard voice.phase == .listening else { return "Talk" }
         // Any words the detector missed are still sent (`handsFreeMicTapped`).
-        return voice.handsFree && !voice.takeHeardSpeech ? "Stop listening, sending any words" : "Send what you said"
+        return voice.handsFree && !voice.takeHeardSpeech && !voice.takeHeardSoftVoice ? "Stop listening, sending any words" : "Send what you said"
     }
 
     @ViewBuilder

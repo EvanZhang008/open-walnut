@@ -41,7 +41,7 @@ extension VoiceModeController {
 
     /// Something in the take was louder than its room, in two readings (0.1 s): a key's click is one.
     var takeRoseOverRoom: Bool {
-        detector.hasSpeech || detector.floorDB.map { detector.steadyLoudestDB >= max(Self.quietestSoundDB, $0 + Self.overRoomDB) } ?? false
+        detector.hasSpeech || detector.heardSoftVoice || detector.floorDB.map { detector.steadyLoudestDB >= max(Self.quietestSoundDB, $0 + Self.overRoomDB) } ?? false
     }
 
     /// The same, or near speech at all: the floor may have learned a soft voice that started at
@@ -52,11 +52,11 @@ extension VoiceModeController {
     }
 
     /// One that stood by while the session worked gives way after nearly every answer, and any street has sounds in
-    /// it: there only one in which somebody may just have begun to talk is kept. In a quiet room a soft voice
+    /// it: there only one in which somebody talks softly or may just have begun to is kept. In a quiet room a soft voice
     /// stands out, and is kept as ever.
     private var takeIsWorthKeeping: Bool {
         guard takeStandsBy else { return takeHeldASound }
-        return detector.mayJustHaveBegun || detector.isInAQuietRoom && takeRoseOverRoom
+        return detector.mayJustHaveBegun || detector.heardSoftVoice || detector.isInAQuietRoom && takeRoseOverRoom
     }
 
     /// The take gives way (an answer to read, a card to announce, a mic that opened too late, voice

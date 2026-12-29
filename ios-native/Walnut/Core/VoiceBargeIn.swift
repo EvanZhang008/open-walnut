@@ -276,7 +276,11 @@ enum VoicePitch {
     private static let size = 512, least = rate / 400, most = rate / 80
     static let samples = size + most
 
-    static func isIn(_ x: [Float]) -> Bool {
+    /// How much of it repeats. A voice only 5 dB over its room is a quarter noise, and never reaches `sure`.
+    static let sure: Float = 0.8
+    static let soft: Float = 0.6
+
+    static func isIn(_ x: [Float], repeats: Float = sure) -> Bool {
         guard x.count >= samples else { return false }
         let a = x.count - samples
         var own: Float = 0
@@ -287,7 +291,7 @@ enum VoicePitch {
                 both += x[i] * x[i + lag]
                 later += x[i + lag] * x[i + lag]
             }
-            if both > 0.8 * (own * later + 1e-12).squareRoot() { return true }
+            if both > repeats * (own * later + 1e-12).squareRoot() { return true }
         }
         return false
     }

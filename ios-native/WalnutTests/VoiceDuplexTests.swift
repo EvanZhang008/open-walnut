@@ -79,6 +79,11 @@ final class VoiceDuplexTests: XCTestCase {
                 for i in 0..<n { voice[i] += Float(sin(Double(i) * step)) * 0.01 / Float(overtone) }
             }
             XCTAssertTrue(VoicePitch.isIn(voice), "\(hz) Hz")
+            // The same 5 dB over the noise around it.
+            let power = voice.reduce(0) { $0 + $1 * $1 } / Float(n)
+            let around = (3 * power / pow(10, 0.5)).squareRoot()
+            let soft = voice.map { $0 + Float.random(in: -around...around) }
+            XCTAssertTrue(VoicePitch.isIn(soft, repeats: VoicePitch.soft), "\(hz) Hz, soft")
         }
         var seed: UInt32 = 42
         for _ in 0..<20 {
@@ -86,7 +91,7 @@ final class VoiceDuplexTests: XCTestCase {
                 seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5
                 return Float(seed) / Float(UInt32.max) - 0.5
             }
-            XCTAssertFalse(VoicePitch.isIn(noise))
+            XCTAssertFalse(VoicePitch.isIn(noise, repeats: VoicePitch.soft))
         }
         XCTAssertFalse(VoicePitch.isIn([]))
         XCTAssertFalse(VoicePitch.isIn([Float](repeating: 0, count: n)))

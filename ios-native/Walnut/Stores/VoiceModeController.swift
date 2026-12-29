@@ -164,6 +164,8 @@ final class VoiceModeController {
     var listensOnItsOwn = false
     /// The take being recorded has heard speech (a tap then sends it, not pauses).
     var takeHeardSpeech = false
+    /// Someone talks in it too softly to be sent by a pause: a tap sends it.
+    var takeHeardSoftVoice = false
 
     // Hands-free state (VoiceModeController+HandsFree.swift).
     @ObservationIgnored var detector = TalkPauseDetector()

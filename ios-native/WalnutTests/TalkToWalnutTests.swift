@@ -1549,13 +1549,13 @@ final class TalkPauseDetectorTests: XCTestCase {
         XCTAssertEqual(run(&soft, [(40, -45)]).0, .tooLong, "sound that never counted as speech was given up on")
     }
 
-    private func run(_ detector: inout TalkPauseDetector, _ pattern: [(seconds: Double, db: Float)], step: Double = 0.1) -> (TalkPauseDetector.Decision, Double) {
+    private func run(_ detector: inout TalkPauseDetector, _ pattern: [(seconds: Double, db: Float)], step: Double = 0.1, voiced: Bool = false) -> (TalkPauseDetector.Decision, Double) {
         var time = 0.0
         for (seconds, db) in pattern {
             let end = time + seconds
             while time < end - 1e-9 {
                 time += step
-                let decision = detector.feed(level: db, at: time)
+                let decision = detector.feed(level: db, at: time) { voiced }
                 if decision != .keepListening { return (decision, time) }
             }
         }
@@ -1593,6 +1593,54 @@ final class TalkPauseDetectorTests: XCTestCase {
         var detector = pausing()
         let (decision, _) = run(&detector, [(0.5, -32), (4, -14), (4, -32)])
         XCTAssertEqual(decision, .pauseAfterSpeech)
+    }
+
+    /// On a street their voice drops under what counts as speech (a floor of -42 makes it -30).
+    func testASoftVoiceOnAStreetKeepsTheirTakeOpen() {
+        let fades: [(seconds: Double, db: Float)] = [(0.5, -42), (2, -27), (3, -34), (1, -27)]
+        var heard = pausing()
+        XCTAssertEqual(run(&heard, fades, voiced: true).0, .keepListening)
+        var steps = pausing()
+        XCTAssertEqual(run(&steps, fades).0, .pauseAfterSpeech, "no voice in it: the street, not them")
+    }
+
+    func testASoftVoiceOnAStreetSendsNothingButIsTold() {
+        var detector = pausing()
+        detector.noSpeechTimeout = 60
+        XCTAssertEqual(run(&detector, [(1, -42), (1, -34)], voiced: true).0, .keepListening)
+        XCTAssertTrue(detector.heardSoftVoice)
+        XCTAssertFalse(detector.hasSpeech, "anyone passing by is as loud")
+        var gone = pausing()
+        gone.noSpeechTimeout = 60
+        _ = run(&gone, [(1, -42), (1, -34), (9, -42)], voiced: true)
+        XCTAssertFalse(gone.heardSoftVoice, "said long ago")
+        var bits = pausing()
+        bits.noSpeechTimeout = 60
+        _ = run(&bits, (0..<8).flatMap { _ in [(2, -42), (0.1, -34)] as [(TimeInterval, Float)] }, voiced: true)
+        XCTAssertFalse(bits.heardSoftVoice, "bits of a street")
+    }
+
+    /// People near them chat on after a short "yes", or after words from before the take: it goes all the same.
+    func testChatterDoesNotHoldAShortWordBack() {
+        for before in [false, true] {
+            var detector = pausing()
+            detector.pauseToSend = 1.2
+            if before { detector.noteSpeechBefore() }
+            let (decision, time) = run(&detector, [(0.5, -42)] + (before ? [] : [(0.4, -26)]) + [(20, -33)], voiced: true)
+            XCTAssertEqual(decision, .pauseAfterSpeech)
+            XCTAssertLessThan(time, 5.5)
+        }
+    }
+
+    func testAQuietRoomHasNoSoftVoiceRule() {
+        var detector = pausing()
+        XCTAssertEqual(run(&detector, [(0.5, -65), (2, -30), (5, -52)], voiced: true).0, .pauseAfterSpeech)
+        XCTAssertFalse(detector.heardSoftVoice)
+        // Others talk as the take opens: it was quiet before.
+        var among = pausing()
+        among.roomDB = -65
+        _ = run(&among, [(1, -42), (1, -34)], voiced: true)
+        XCTAssertFalse(among.heardSoftVoice)
     }
 
     /// Someone passes by after he stopped: far louder than the street, far softer than he is.

@@ -99,38 +99,20 @@ final class VoiceGoesOnTests: XCTestCase {
         XCTAssertNil(p.voice.keptNote)
     }
 
-    /// Measured once, not a check: what is heard of the words they go on with, before and after.
-    func testMeasureWhatIsHeardOfThem() async {
-        for answered in [false, true] {
-            for gap in [1.3, 1.6, 2.0, 3.0, 4.5] {
-                var phones: [(String, SilentPhone)] = []
-                for (roomDB, watched): (Float, Bool) in [(-65, false), (-65, true), (-44, false), (-44, true)] {
-                    let p = SilentPhone(store: VoiceRecordingStore(baseDir: tempDir.appendingPathComponent(UUID().uuidString, isDirectory: true)))
-                    p.hearsHowLong = true
-                    p.hearsAfter = .milliseconds(1_160)
-                    p.besideSays = .some(nil)
-                    p.room.noiseDB = roomDB
-                    if !watched { p.voice.goesOnWithin = 0 }
-                    p.voice.begin()
-                    phones.append(("room \(roomDB) \(watched ? "after" : "before")", p))
-                }
-                await waitUntil("listening") { phones.allSatisfy { $0.1.voice.phase == .listening } }
-                let quiet = [Float](repeating: 0, count: Int(gap * SilentRoom.rate))
-                for (_, p) in phones {
-                    p.room.talk(SilentRoom.words(seconds: 1) + quiet + SilentRoom.words(seconds: 0.6))
-                    guard answered else { continue }
-                    Task {
-                        while p.sent.isEmpty, !p.voice.isClosed { try? await Task.sleep(for: .milliseconds(20)) }
-                        try? await Task.sleep(for: .seconds(1.5))
-                        p.answer("The lights are on. The heating is set to come on at seven. The door is shut, and nobody is home yet.")
-                    }
-                }
-                try? await Task.sleep(for: .seconds(gap + 6.5))
-                for (name, p) in phones {
-                    print("goes-on \(answered ? "answered 1.5 s later" : "no answer yet") | \(name) | gap \(gap) | sent \(p.sent) | kept \(p.voice.keptNote ?? "none") | said \(p.room.said.count)")
-                    p.end()
-                }
-            }
-        }
+    /// Too soft on a street to be taken for them, but told, and a tap sends it.
+    func testASoftVoiceOnAStreetIsToldAndATapSendsIt() async {
+        let p = SilentPhone(store: VoiceRecordingStore(baseDir: tempDir))
+        defer { p.end() }
+        p.room.noiseDB = -42
+        p.voice.begin()
+        await waitUntil("listening") { p.voice.phase == .listening }
+        p.room.talk([Float](repeating: 0, count: Int(SilentRoom.rate)) + SilentRoom.words(seconds: 3, db: -34))
+        await waitUntil("told") { p.voice.takeHeardSoftVoice }
+        XCTAssertFalse(p.voice.takeHeardSpeech)
+        XCTAssertEqual(p.sent, [])
+        await waitUntil("said") { !p.room.personTalks }
+        await p.voice.micTapped()
+        await waitUntil("sent") { p.sent == ["turn on the lights"] }
+        XCTAssertFalse(p.voice.takeHeardSoftVoice)
     }
 }

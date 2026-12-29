@@ -96,6 +96,37 @@ struct TalkPauseDetector {
     /// Anything above the quietest speech was heard, speech or not.
     var heardSomething: Bool { loudestDB >= minSpeechDB }
 
+    /// On a street a soft voice hides under what counts as speech. With a voice's pitch this little over the
+    /// room is one: it keeps a take open that has speech in it, for `softVoiceHolds` after the last of that,
+    /// as anyone passing by is as loud. It opens none for the same reason, but the person is told
+    /// (`heardSoftVoice`).
+    static let voicedMarginDB: Float = 5
+    static let softVoiceReadings = 3
+    static let softVoiceWithin: TimeInterval = 1
+    static let softVoiceStays: TimeInterval = 8
+    static let softVoiceHolds: TimeInterval = 3
+    /// How loud the room was before the take: one that opens as others talk has not heard how quiet it is.
+    var roomDB: Float?
+    private var loudAt: TimeInterval = 0
+    private var softReadings: [TimeInterval] = []
+    private var softVoiceAt: TimeInterval?
+
+    /// Somebody talks, too softly to be taken for the person.
+    var heardSoftVoice: Bool {
+        guard !hasSpeech, let at = softVoiceAt, let now = lastTime else { return false }
+        return now - at <= Self.softVoiceStays
+    }
+
+    private func isSoftVoice(_ reading: Float, _ voiced: () -> Bool) -> Bool {
+        guard let floorDB, min(floorDB, roomDB ?? floorDB) > quietRoomDB, reading < thresholdDB else { return false }
+        return reading >= max(minSpeechDB, floorDB + Self.voicedMarginDB) && voiced()
+    }
+
+    private mutating func noteSoftVoice(at time: TimeInterval) {
+        softReadings = softReadings.suffix(Self.softVoiceReadings - 1) + [time]
+        if softReadings.count == Self.softVoiceReadings, time - softReadings[0] <= Self.softVoiceWithin { softVoiceAt = time }
+    }
+
     /// The take began with speech already heard, in its pre-roll.
     mutating func noteSpeechBefore() { heardSpeech = max(heardSpeech, minSpeech) }
 
@@ -110,8 +141,8 @@ struct TalkPauseDetector {
         return quietSince.map { now - $0 < 1 } ?? true
     }
 
-    /// One reading: `level` in dBFS at `time` seconds into the take.
-    mutating func feed(level: Float, at time: TimeInterval) -> Decision {
+    /// One reading: `level` in dBFS at `time` seconds into the take. `voiced`: what was heard has a voice's pitch.
+    mutating func feed(level: Float, at time: TimeInterval, voiced: () -> Bool = { false }) -> Decision {
         let step = lastTime.map { max(0, min(time - $0, 0.5)) } ?? 0
         lastTime = time
         let reading = level.isFinite ? max(level, -160) : -160
@@ -124,8 +155,14 @@ struct TalkPauseDetector {
         } else {
             floorDB = reading
         }
+        let isSoft = isSoftVoice(reading, voiced)
+        if isSoft { noteSoftVoice(at: time) }
+        if reading >= thresholdDB { loudAt = time }
+        let isHeldOpen = isSoft && hasSpeech && time - loudAt < Self.softVoiceHolds
         if reading >= thresholdDB {
             heardSpeech += step
+            quietSince = nil
+        } else if isHeldOpen {
             quietSince = nil
         } else if quietSince == nil {
             quietSince = time
@@ -136,7 +173,7 @@ struct TalkPauseDetector {
         } else if stillSince == nil {
             stillSince = time
         }
-        if reading >= calmLevelDB || step > 0.25 {
+        if isHeldOpen || reading >= calmLevelDB || step > 0.25 {
             calmSince = nil
         } else if calmSince == nil {
             calmSince = time

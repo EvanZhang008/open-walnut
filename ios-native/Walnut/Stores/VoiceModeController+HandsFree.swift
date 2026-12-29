@@ -105,7 +105,7 @@ extension VoiceModeController {
                 // The detector heard nothing, but it only reads loudness: the engine
                 // decides. Words are sent; none, and the tap paused listening.
                 logTakeEnd("tap, nothing heard", seconds: ran)
-                await finishTake(pausesIfEmpty: true)
+                await finishTake(pausesIfEmpty: !detector.heardSoftVoice)
             } else if takePreRoll >= Self.bargeInPreRoll {
                 // Opened by talking over the voice: the words are in its pre-roll.
                 logTakeEnd("tap after talking over", seconds: ran)
@@ -262,6 +262,7 @@ extension VoiceModeController {
         detector.sendsOnPause = true
         detector.pauseToSend = pauseToSendSeconds
         detector.noSpeechTimeout = quietPauseSeconds
+        detector.roomDB = duplex?.roomDB
         // What was heard before a talk-over's take began is speech: a short "stop" may be all
         // of it, and its pause sends it too.
         if spokeBefore { detector.noteSpeechBefore() }
@@ -334,7 +335,8 @@ extension VoiceModeController {
                 }
                 unread = 0
                 let elapsed = Date().timeIntervalSince(since)
-                let decision = self.detector.feed(level: level, at: elapsed)
+                let decision = self.detector.feed(level: level, at: elapsed) { self.duplex?.isSoftlyVoiced == true }
+                if self.detector.heardSoftVoice != self.takeHeardSoftVoice { self.takeHeardSoftVoice = self.detector.heardSoftVoice }
                 if self.detector.hasSpeech != self.takeHeardSpeech {
                     self.takeHeardSpeech = self.detector.hasSpeech
                     if self.takeHeardSpeech { self.noteSpokeAfterStop() }
@@ -409,6 +411,7 @@ extension VoiceModeController {
         takeStartedAt = nil
         takeFromTap = false
         if takeHeardSpeech { takeHeardSpeech = false }
+        if takeHeardSoftVoice { takeHeardSoftVoice = false }
     }
 
     /// The speaker was asked to read: listen again once it is quiet.

@@ -295,6 +295,12 @@ final class VoiceDuplex {
     /// The microphone's loudness now, in dBFS.
     var level: Float { input.level }
 
+    /// How loud the room is when nobody talks, once it was heard.
+    var roomDB: Float? { bargeIn.roomDB }
+
+    /// What it heard last has a voice's pitch, though hardly over its room.
+    var isSoftlyVoiced: Bool { input.isVoiced(repeats: VoicePitch.soft) }
+
     private var now: Date { standIn?.now ?? Date() }
 
     /// The person is talking and nothing records them: how much of what the microphone heard
@@ -358,7 +364,7 @@ final class VoiceDuplex {
                 }
                 wasPlaying = playing
                 if self.bargeIn.feed(level: self.input.level, playing: playing, sounding: self.speaker.sounds,
-                                     own: self.speaker.ownLevel, at: self.now, voiced: { self.input.isVoiced }) {
+                                     own: self.speaker.ownLevel, at: self.now, voiced: { self.input.isVoiced() }) {
                     AppLog.info("voice-mode", "the person talked over the voice", self.levels)
                     self.onBargeIn?()
                 }
@@ -393,7 +399,7 @@ final class DuplexInput: @unchecked Sendable {
     var takeBeingWritten: Int? { lock.withLock { file == nil ? nil : takeID } }
 
     /// What it heard last has a voice's pitch.
-    var isVoiced: Bool {
+    func isVoiced(repeats: Float = VoicePitch.sure) -> Bool {
         var heard: [Float] = []
         lock.withLock {
             for buffer in recent.reversed() where heard.count < VoicePitch.samples {
@@ -401,7 +407,7 @@ final class DuplexInput: @unchecked Sendable {
                 heard.insert(contentsOf: (0..<Int(buffer.frameLength)).map { Float(samples[$0]) / 32_768 }, at: 0)
             }
         }
-        return VoicePitch.isIn(heard)
+        return VoicePitch.isIn(heard, repeats: repeats)
     }
 
     func prepare(format: AVAudioFormat) {
