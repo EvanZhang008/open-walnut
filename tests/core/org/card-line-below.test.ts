@@ -1,7 +1,7 @@
 /**
  * A card line for a thread another node holds, any node, is written where it lives
- * (src/core/org/card-line-below.ts; 2026-12-18, the user: "anyone can append to task"; 2026-12-19:
- * "every task can change the thread status"): its state, words and TL;DR, a close on his words, a
+ * (src/core/org/card-line-below.ts; since 2026-12-18 anyone may append to a task, and since 2026-12-19
+ * any task may set the thread's status): its state, words and TL;DR, a close on the user's words, a
  * merge into another thread of the same holder. What every writer meets still holds: a closed thread,
  * one waiting on his decision, a TL;DR that is none, and a decision line goes by thread_update. An id
  * no node holds is left for the own-thread write, which refuses it. Made-up garden data.
