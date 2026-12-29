@@ -21,6 +21,7 @@ vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: ()
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { status5Of } = await import('../../src/core/org/thread-status5')
+const { endsDrawing } = await import('../../web/src/components/org/drawn-open')
 const { ThreadDecisionOnly } = await import('../../web/src/components/org/ThreadDecisionOnly')
 const { heldOn } = await import('../../src/core/org/held-ask-view')
 const { sayOnPlace } = await import('../../src/core/org/report-said')
@@ -54,17 +55,26 @@ beforeEach(() => {
   document.body.appendChild(host)
   root = createRoot(host)
 })
+/**
+ * Takes the card off the page and waits till the page has let go of how it was drawn (drawn-open.ts keeps that a moment, for a card
+ * that only moves to another group). Drawn again sooner, it is no new drawing, and the words he is done with stand open.
+ */
+const leavesThePage = async () => {
+  await act(async () => { root!.unmount() })
+  root = null
+  await vi.waitFor(() => expect(endsDrawing(CARD)).toBe(true))
+}
 afterEach(async () => {
-  if (root) { await act(async () => { root!.unmount() }); root = null }
+  if (root) await leavesThePage()
   document.body.innerHTML = ''
   requestSwitches(false)
   for (const k of Object.keys(flags)) delete flags[k]
 })
 
-const ID = 'ask-0c1b2c', OPTIONS = ['Larch', 'Oak'].map((label, i) => ({ id: `o${i + 1}`, label }))
+const CARD = 'th-0c1b2c3d4e5f', ID = 'ask-0c1b2c', OPTIONS = ['Larch', 'Oak'].map((label, i) => ({ id: `o${i + 1}`, label }))
 /** The card Walnut opened for its task's question, as the store has it; and once the report said other words under it. */
 const made = (): Loose => ({
-  id: 'th-0c1b2c3d4e5f', title: ASK, titled: true, state: 'pending', by: 'agent', createdAt: at(50), updatedAt: at(50), askThread: { id: ID, at: at(50) },
+  id: CARD, title: ASK, titled: true, state: 'pending', by: 'agent', createdAt: at(50), updatedAt: at(50), askThread: { id: ID, at: at(50) },
   reportAsk: { id: ID, at: at(50), ask: ASK, options: ['Larch', 'Oak'], explained: FIRST }, messages: [],
   opener: { id: 'tm-0c1b2c3d4e5f', text: FIRST, at: at(50), from: 'task', by: 'agent', req: 1, round: 'A', n: 1, replies: [{ name: 'A1', id: 'rp-0c1b2c3d4e5f', n: 2, at: at(50), filedAt: at(50), kind: 'ask', from: 'ask', text: FIRST, ask: ASK, askId: ID, options: ['Larch', 'Oak'] }] },
 })
@@ -93,14 +103,14 @@ it.each(SURFACES)('the same question with another explanation while he looks: %s
   await draw(card(served(now, NEW, owner)))
   expect([times('Oak lasts twice'), times('no oak before Monday'), boxes()], host.textContent!).toEqual([0, 1, beside])
   // Drawn anew, the older words are behind one line, never in sight, never in the decision.
-  await act(async () => { root!.unmount() }); await new Promise((r) => { setTimeout(r, 0) }); root = createRoot(host)
+  await anewPage()
   await draw(card(served(now, NEW, owner)))
   expect([times('Oak lasts twice'), times('no oak before Monday')], host.textContent!).toEqual([0, 1])
 })
 
 const openLines = async () => { for (const b of [...host.querySelectorAll('[data-testid="org-request-read"]')] as Loose[]) if (b.getAttribute('aria-expanded') !== 'true') { await act(async () => { b.dispatchEvent(new (window as Loose).Event('click', { bubbles: true })) }); await act(async () => { await new Promise((r) => { setTimeout(r, 20) }) }) } }
 const lines = (): string[] => [...host.querySelectorAll('[data-testid="org-request-fold"]')].map((x: Loose) => `${x.querySelector('[data-testid="org-request-read"] .wn-disclosure-label').textContent.trim()} (${x.getAttribute('data-holds')})`)
-const anewPage = async () => { await act(async () => { root!.unmount() }); await new Promise((r) => { setTimeout(r, 0) }); root = createRoot(host) }
+const anewPage = async () => { await leavesThePage(); root = createRoot(host) }
 
 it('the line of replaced words says what every folded line says, and opens to each once', async () => {
   const card = SURFACES[0]![2]
