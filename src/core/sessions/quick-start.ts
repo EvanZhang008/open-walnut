@@ -609,6 +609,8 @@ export async function quickStartSession(params: QuickStartParams): Promise<Task>
     // The words are escaped already, and the suffix (voice mode's block) closes the message, after the hints.
     if (asked) sessionMessage = await requestedHintBlocks(sessionMessage, asked, { escaped: true, ...(suffix ? { last: [suffix] } : {}) });
     else if (suffix) sessionMessage = `${sessionMessage}\n\n${suffix}`;
+  } else {
+    sessionMessage = (await import('../hints/hint-format.js')).escapeHintTags(sessionMessage);
   }
   if (messagePrefix) {
     sessionMessage = messagePrefix + sessionMessage;

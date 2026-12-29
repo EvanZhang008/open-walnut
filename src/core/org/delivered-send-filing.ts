@@ -91,7 +91,7 @@ export async function fileDeliveredSend(input: DeliveredSend): Promise<'filed' |
   if (left) await (await import('./follow-up-answer.js')).tellPicturesLeftDecision(input.sessionId, input.messageId, left);
   const { prepareUserAskCapture } = await import('../sessions/user-asks.js');
   const filing = await capture();
-  const ask = await prepareUserAskCapture({ task, message: words, inChat: true, key: input.messageId, sid: input.sessionId, now: input.at });
+  const ask = await prepareUserAskCapture({ task, message: words, inChat: true, key: input.messageId, sid: input.sessionId, now: input.at, thread: { id: input.threadId, ask: input.press?.ask } });
   if (!filing && !ask) return 'none';
   await filing?.commit({ told: false });
   await ask?.commit();

@@ -164,7 +164,7 @@ export function createAloneApi(deps: AloneApiDeps) {
     // The daemon's message id shape (offline-host-core.ts messageId); another one gets a fresh id there.
     const messageId = typeof body.messageId === 'string' && /^qm-[A-Za-z0-9-]{1,64}$/.test(body.messageId) ? body.messageId : undefined
     // Escaped as the server's queue would (hints/hint-format.ts): the host delivers it as it is.
-    const words = text.startsWith('/') ? text : escapeHintTags(text)
+    const words = escapeHintTags(text)
     // A session this host judges: its runner watches the CLI before the line goes in (host-judged-lines.ts).
     await attachJudgeFirst(sid, 'alone.message')
     // A person's words are kept for the leader's Threads and make the task his (offline-host-core.ts deliverHuman).

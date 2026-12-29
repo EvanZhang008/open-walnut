@@ -30,6 +30,20 @@ describe('the user asks a task owes', () => {
     expect(openAsks(later.file).map((a) => a.id)).toEqual(['ua-aaaa', 'ua-dddd'])
   })
 
+  it('one button on three cards within a moment is three asks; the same card pressed again is one', () => {
+    let f = emptyUserAsks('t1')
+    const press = (id: string, card: string | undefined, afterMs: number) => addAsk(f, { id, at: iso(T0 + afterMs), text: 'Yes, plant it', via: 'chat', key: `qm-${id}`, ...(card ? { card } : {}) })
+    for (const [id, card] of [['ua-a', 'th-0a1b2c3d4e5f ask-1'], ['ua-b', 'th-5f4e3d2c1b0a ask-1'], ['ua-c', 'th-5f4e3d2c1b0a ask-2']] as const) {
+      const r = press(id, card, 1_000)
+      expect(r.added, id).toBe(true)
+      f = r.file
+    }
+    expect(press('ua-d', 'th-5f4e3d2c1b0a ask-2', 5_000).added).toBe(false)
+    // One record of a send that did not say its card is still the same send.
+    expect(press('ua-e', undefined, 5_000).added).toBe(false)
+    expect(openAsks(f).map((a) => a.id)).toEqual(['ua-a', 'ua-b', 'ua-c'])
+  })
+
   it('the status answer closes what it answered, keeps what it still owes, and leaves an ask it was not shown', () => {
     const f = withAsks(3)
     const shown = asksToJudge(f).slice(0, 2).map((a) => a.id)

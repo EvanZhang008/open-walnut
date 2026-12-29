@@ -114,8 +114,8 @@ given (`prepareQueuedHintedSend`; a caller that already composed its text passes
 `hinted`), and so do a session's first message (`quick-start.ts`), an edit of a
 queued message (`replaceHintedText`, which keeps the row's own blocks), a row
 parked behind a permission prompt, and a host's own deliveries (peer notes and a
-person's message while the host is alone, `escapeSenderWords`). A slash command is
-the one text left byte-exact. A message composed upstream (the companion's voice
+person's message while the host is alone, `escapeSenderWords`). A slash command
+carries no block; it is escaped too, which leaves one that types no such tag byte-exact. A message composed upstream (the companion's voice
 block on a phone send) keeps only the exact blocks the receiver renders itself;
 any other block in it is the sender's words.
 

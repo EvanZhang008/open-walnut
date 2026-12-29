@@ -398,6 +398,7 @@ async function captureUserAsk(record: HintRecord | null | undefined, task: Task 
     return await prepareUserAskCapture({
       task: node, message, inChat: opts.inChat ?? opts.sentBy === 'person',
       ...(opts.threadKey ? { key: opts.threadKey } : {}),
+      ...(opts.threadId ? { thread: { id: opts.threadId, ask: opts.threadPress?.ask } } : {}),
       ...(record.claudeSessionId ? { sid: record.claudeSessionId } : {}),
       ...(opts.now ? { now: opts.now() } : {}),
     });
@@ -627,10 +628,10 @@ export async function withSentFromNet(text: string, from: SentFrom | null = requ
 
 /**
  * The message with no hint and nothing recorded, still escaped so the structural
- * rule holds (a slash command is the one text left byte-exact).
+ * rule holds. A slash command too: one that types no hint tag comes out byte-exact.
  */
 function escapedOnly(message: string): PreparedHintedSend {
-  const enqueueText = message.startsWith('/') ? message : composeHinted(message, { before: [], after: [] });
+  const enqueueText = composeHinted(message, { before: [], after: [] });
   return { enqueueText, displayText: message, changed: enqueueText !== message, hints: [], commit: async () => {} };
 }
 

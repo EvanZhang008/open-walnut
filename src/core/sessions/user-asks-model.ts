@@ -49,6 +49,8 @@ export interface UserAsk {
   sid?: string;
   /** The send's own id, so a retry of it is filed once. */
   key?: string;
+  /** The card it was sent from (its thread, and the question a press answers): the same words on another card are another answer. */
+  card?: string;
   state: 'open' | 'closed';
   /** The last turn-end status that named it still owed. */
   owedAt?: string;
@@ -140,14 +142,19 @@ export interface AddAskInput {
   about?: string;
   sid?: string;
   key?: string;
+  card?: string;
 }
 
-/** One more message of his; a retry of one already filed (its key, or the same words just now) adds nothing. */
+/**
+ * One more message of his; a retry of one already filed (its key, or the same words just now) adds
+ * nothing. The same words on two cards are no retry: three cards offered one button on 2026-12-29,
+ * and the ones pressed after the first were owed by no one.
+ */
 export function addAsk(file: UserAsksFile, input: AddAskInput): { file: UserAsksFile; added: boolean } {
   const at = Date.parse(input.at);
   const words = flat(input.text);
   const dup = file.asks.some((a) => (input.key && a.key === input.key)
-    || (flat(a.text) === words && Math.abs(Date.parse(a.at) - at) < SAME_WORDS_MS && (a.images ?? []).join() === (input.images ?? []).join()));
+    || (flat(a.text) === words && !(input.card && a.card && a.card !== input.card) && Math.abs(Date.parse(a.at) - at) < SAME_WORDS_MS && (a.images ?? []).join() === (input.images ?? []).join()));
   if (dup) return { file, added: false };
   const told = input.via === 'question';
   const ask: UserAsk = {
@@ -158,6 +165,7 @@ export function addAsk(file: UserAsksFile, input: AddAskInput): { file: UserAsks
     ...(input.about ? { about: input.about.slice(0, 200) } : {}),
     ...(input.sid ? { sid: input.sid } : {}),
     ...(input.key ? { key: input.key } : {}),
+    ...(input.card ? { card: input.card } : {}),
   };
   // An answer to the session's own question is no request, so the rework count leaves it out.
   return { file: prune({ ...file, asks: [...file.asks, ask], filed: filedCount(file) + (told ? 0 : 1) }, at), added: true };

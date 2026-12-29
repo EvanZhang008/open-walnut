@@ -55,7 +55,7 @@ import { composeLine, inLineOrder, personRowsFirst } from './sessions/person-wor
 import { spokenStop } from './sessions/person-stop.js';
 import { notePersonRow } from './sessions/ack-on-person-rows.js';
 import { ambientTestRun } from './test-run.js';
-import { dropRepeatedHintBlocks, foldTidyIntoThreads, hintBlocksIn, replaceHintedText } from './hints/hint-format.js';
+import { dropRepeatedHintBlocks, escapeHintTags, foldTidyIntoThreads, hintBlocksIn, replaceHintedText } from './hints/hint-format.js';
 import { noteUserActivity } from './self-update/idle-gate.js';
 import { endQuietTurn, isHeldNotesRowId, isKeptQuietRowId, isQuietRowId, isRidingQuietRowId, noteQuietTurnDelivery, noteSessionSend as noteQuietTurnSend, quietTurnRow } from './sessions/quiet-turn.js';
 import { aiOnlyEnvelopes, hasAiOnly, keepAiOnly, withoutAiOnly } from '../lib/ai-only-envelope.js';
@@ -1159,13 +1159,13 @@ export async function editMessage(
     if (opts?.onlyUnsent && (msg.lineUuid || msg.lineTries || msg.lineInDoubt)) return false;
 
     // Its hint blocks stay (their state is already recorded); the new words are escaped.
-    // A slash command stays byte-exact (the CLI reads a command only at the start).
+    // A slash command takes no block and stays byte-exact unless it types a hint tag (the CLI reads a command only at the start).
     // An App's AI-only brief on the row stays as it was: the editor saw its fold (lib/ai-only-envelope.ts).
     // Its pictures, files and Walnut's notices in front stay too: the queue card shows only the words
     // (sessions/queue-edit-frame.ts).
     const priorMessage = msg.message;
     if (newText.startsWith('/') && hasAiOnly(msg.message)) droppedBrief = !handOnBrief(queue, msg, queue.indexOf(msg));
-    msg.message = newText.startsWith('/') ? newText
+    msg.message = newText.startsWith('/') ? escapeHintTags(newText)
       : noticeKeptLast(msg.message, replaceHintedText(msg.message, keepAiOnly(msg.message, keepWalnutFrame(msg.message, newText))));
     // Whose words go now decides how a hold's release sends them (send-sent-by.ts releasedRowSource,
     // cold-hold.ts coldSend.source). A stand-in's edit makes the row its own; anyone else's edit of
