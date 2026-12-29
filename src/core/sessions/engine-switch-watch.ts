@@ -249,7 +249,7 @@ async function resumeOne(task: Pick<Task, 'id'>, sw: EngineSwitchState): Promise
       }
       const { retargetRequestsToSession } = await import('../session-requests.js');
       await retargetRequestsToSession(sw.from_session_id, to).catch(() => 0);
-      await landHeldRows(to, [], sw.id, { release: !!sw.move });
+      await landHeldRows(to, [], sw.id, { release: true });
       const [{ takeoverPlace }, { normalizeHost }] = await Promise.all([import('./engine-switch-place.js'), import('../transfer/planner.js')]);
       const holder = await getSessionByClaudeId(to).catch(() => null);
       await updateTaskRaw(task.id, (cur) => ({
@@ -294,7 +294,7 @@ async function resumeOne(task: Pick<Task, 'id'>, sw: EngineSwitchState): Promise
     // Messages held for the move stay held while it runs again, and go with it: given back to the old
     // session they would start a turn there, and the move would wait for it. One that does not run gives them back.
     if (live) {
-      if (old && sw.move) await releaseToOldSession(task.id, old.claudeSessionId);
+      if (old) await releaseToOldSession(task.id, old.claudeSessionId);
       const error = `A restart cut this ${sw.move ? 'move' : 'switch'} short, and the session it was starting could not be stopped (${live}), so it did not run again. The task stays on its session; stop that session, then ask again.`;
       log.session.warn('engine switch: a cut start may still run; the switch does not run again', { taskId: task.id, switchId: sw.id, why: live });
       await updateTaskRaw(task.id, { engine_switch: { ...sw, state: 'failed', error, held_rows: undefined, resume_session_id: undefined, resume_message: undefined, interrupted: undefined } }, { source: 'engine-switch', emitEvent: true });

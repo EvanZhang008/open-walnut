@@ -280,6 +280,23 @@ describe('engine switch inside a task', () => {
     expect(edges.starts[0]).toMatchObject({ engine: 'gemini', mode: 'default' });
   });
 
+  it('a switch that resumes the earlier session delivers what a move cut before it had held there', async () => {
+    const { MOVE_HELD_REASON } = await import('../../../src/core/relay-fates.js');
+    const { taskId, sid } = await taskOn('claude');
+    const first = await requestEngineSwitch({ taskId, engine: 'codex', message: 'Continue on Codex.', source: 'ui' });
+    edges.history[first.sessionId!] = [
+      { role: 'user', text: 'Continue on Codex.', timestamp: '2026-10-20T11:00:00Z' },
+      { role: 'assistant', text: 'Codex ran the suite: green.', timestamp: '2026-10-20T11:05:00Z' },
+    ];
+    // Held for a move that waits to run again; the user picks another engine first.
+    await mutateStore((st) => { st.queues[first.sessionId!] = [{ id: 'qm-held', sessionId: first.sessionId!, message: 'HERON', enqueuedAt: Date.now(), status: 'parked', parkedReason: MOVE_HELD_REASON } as never]; }, false, true);
+    const back = await requestEngineSwitch({ taskId, engine: 'claude', message: 'Back to Claude Code.', source: 'ui' });
+    expect(back).toMatchObject({ state: 'done', sessionId: sid, resumed: true });
+    const row = ((await getStore()).queues[sid] ?? []).find((r) => r.id === 'qm-held');
+    expect(row).toMatchObject({ status: 'pending' });
+    expect(row).not.toHaveProperty('parkedReason');
+  });
+
   it('a round trip back to Claude Code resumes the first session with only the turns it missed', async () => {
     const { taskId, sid } = await taskOn('claude');
     const first = await requestEngineSwitch({ taskId, engine: 'codex', message: 'Continue on Codex.', source: 'ui' });

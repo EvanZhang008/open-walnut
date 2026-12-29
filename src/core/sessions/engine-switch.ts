@@ -837,6 +837,9 @@ async function handOver(
 ): Promise<EngineSwitchResult> {
   const tm = await import('../task-manager.js');
   const tracker = await import('../session-tracker.js');
+  // What was held for a move is deliverable where it lands, in a new session or an earlier one resumed: a
+  // switch that took the place of a move waiting to run again carries such rows too.
+  held = held.map(releaseMoveHeld);
   if (prepared.resume) {
     const resumed = await resumeEarlier(taskId, state, old, prepared.resume, prepared.transcriptPath, held).catch(async (err: unknown) => {
       log.session.warn('engine switch: resuming the earlier session failed, starting a new one', {
@@ -921,10 +924,7 @@ async function handOver(
   await tracker.updateSessionRecord(old.claudeSessionId, { supersededBy: sessionId }).catch(() => {});
   const { retargetRequestsToSession } = await import('../session-requests.js');
   const movedRequests = await retargetRequestsToSession(old.claudeSessionId, sessionId).catch(() => 0);
-  // Messages that came during a move (or before a restart cut an earlier try of it) were held
-  // on the old session: they go too, deliverable again.
-  // (A switch that took the place of a move waiting to run again carries them just so.)
-  held = held.map(releaseMoveHeld);
+  // Messages that came during a move (or before a restart cut an earlier try of it) are on the old session: they go too.
   if (state.move) {
     // From here a message waits for the move and goes to the new session (carryLateRows takes
     // one that resolved to the old session before this).
