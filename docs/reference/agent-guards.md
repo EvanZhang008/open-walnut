@@ -75,7 +75,7 @@ _Moved from the root `AGENTS.md` on 2026-11-11; the root file keeps a one-line s
   Until 2026-12-23 a hook program (sh and awk, on five hook events) scanned every reply and every message for words of
   a claim ("because", "merged", a number, "the rule you set") and held it until the session had read something. Of 214
   holds of one day read one by one, 44 were right; it held an answer that quoted what the user had said a minute
-  before. The user: "the real way is a prompt", "do not build these very dumb rules", "think about the root cause".
+   before. Matching words cannot judge meaning, so the rule belongs in the prompt, where the model can apply it.
   The program, its word lists and the copies of the rule in each role's instructions and in the ops that write to him
   were deleted, with no switch left behind. Old transcripts hold its notes: the readers in `src/lib/hidden-from-chat.ts`
   stay so those chats open as before. `tests/providers/no-hook-reads-words.test.ts` runs every hook a session gets on
