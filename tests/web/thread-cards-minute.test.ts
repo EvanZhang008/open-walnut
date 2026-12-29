@@ -8,8 +8,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import { createElement, act } from '../../web/node_modules/react/index.js'
-import { createRoot } from '../../web/node_modules/react-dom/client.js'
-import { flags, api, minute, NODE, NOW, at, OWNER, CROPS, cardsDrawn, listDraws, rig, ALL_OPEN, Pane, settle, emit, replyOn, mountPane, byTestId, cardOf, SWITCHES, applyApprovalEvent, makeTaskRowsForTests } from './helpers/threads-pane-rig'
+import { flags, api, minute, NODE, NOW, at, OWNER, CROPS, cardsDrawn, listDraws, rig, ALL_OPEN, Pane, atRest, emit, replyOn, mountPane, mountNew, byTestId, cardOf, SWITCHES, applyApprovalEvent, makeTaskRowsForTests } from './helpers/threads-pane-rig'
 
 const { clockRulesWorked } = await import('../../web/src/components/org/card-clock')
 
@@ -53,7 +52,7 @@ for (const [label, set] of SWITCHES) {
         const row = (id: string) => ({ id, title: `Bed work ${id.slice(-4)}`, status: 'in_progress', phase: 'IN_PROGRESS', session_ids: [], updated_at: ago(next() * HOUR), user_status: { state: next() < 0.5 ? 'waiting' : 'working', at: ago(next() * HOUR) } })
         rig.store = makeTaskRowsForTests([{ ...row(NODE), ...OWNER }, ...(api.list as OrgThread[]).flatMap((t) => (t.tasks ?? []).map(row))] as never, false, null)
       })
-      const turn = async (ms: number) => { rig.clock = noon + ms; vi.setSystemTime(rig.clock); await act(async () => { minute.at = rig.clock; for (const cb of [...minute.told]) cb(); rig.root!.render(createElement(Pane)) }); await settle() }
+      const turn = async (ms: number) => { rig.clock = noon + ms; vi.setSystemTime(rig.clock); await act(async () => { minute.at = rig.clock; for (const cb of [...minute.told]) cb(); rig.root!.render(createElement(Pane)) }); await atRest() }
 
       /** A card as drawn, less the ages that draw themselves. */
       const drawnAs = (id: string): string => {
@@ -83,19 +82,17 @@ for (const [label, set] of SWITCHES) {
       const says = () => [...rig.host.querySelectorAll('[data-testid="org-thread"], [data-testid="org-thread-folded"]')].map((el) => [el.getAttribute('data-thread-id'), el.getAttribute('data-group'), el.getAttribute('data-snoozed'), el.textContent].join(' | '))
       /** Each time in turn: the list as it kept its cards says what a list drawn new at that time says. */
       const sameAsNew = async (mins: readonly number[]) => {
-        await mountPane()
+        await mountNew()
         for (const min of mins) {
           await turn(min * MIN)
           const kept = says()
-          await act(async () => { rig.root!.unmount() })
-          rig.root = createRoot(rig.host)
-          await mountPane()
+          await mountNew()
           expect(kept, `${min} minutes on`).toEqual(says())
         }
       }
 
       /** Each limit the clock passes on a card, five and a half minutes from now: the thread, and the task it reads. */
-      const LIMITS: Record<string, { over: Record<string, unknown>; task?: Record<string, unknown>; shows?: RegExp }> = {
+      const LIMITS: Record<string, { over: Record<string, unknown>; task?: Record<string, unknown>; shows?: RegExp; /** The lighter card says it already before: only what a stale card says besides is wrong there. */ stands?: true }> = {
         'its snooze ends': { over: { state: 'needs', snoozed: { until: ago(-5.5), at: ago(1), by: 'human' } } },
         'it was closed a day ago': { over: { state: 'answered', closed: { at: ago(24 * HOUR - 5.5), by: 'human' } } },
         'its time in Pending triage ends': { over: { state: 'working', tasks: [], reply: undefined, replyAt: undefined, forNow: ago(24.5), messages: [{ id: 'tm-triage', at: ago(24.5), text: 'And the pots?', via: 'chat' }] } },
@@ -106,6 +103,7 @@ for (const [label, set] of SWITCHES) {
         'a message joined by its time alone is let go after a day': { over: { state: 'answered', replyAt: ago(25 * HOUR), updatedAt: ago(25 * HOUR), messages: [{ id: 'tm-first', at: ago(26 * HOUR), text: 'How deep a hole?', via: 'chat', answer: { text: 'A hand deep.', at: ago(25 * HOUR) } }, { id: 'tm-joined', at: ago(24 * HOUR - 5.5), text: 'And how wide a hole?', via: 'chat', joined: 'recent' }] }, shows: /And how wide a hole\?|Conversation \u00b7 2 messages/ },
         'such a message of a thread from a task below': { over: { state: 'answered', replyAt: ago(25 * HOUR), updatedAt: ago(25 * HOUR), owner: { task_id: 'task-bed-0004', title: 'Hedge work' }, messages: [{ id: 'tm-first', at: ago(26 * HOUR), text: 'How deep a hole?', via: 'chat', answer: { text: 'A hand deep.', at: ago(25 * HOUR) } }, { id: 'tm-joined', at: ago(24 * HOUR - 5.5), text: 'And how wide a hole?', via: 'chat', joined: 'recent' }] }, task: { id: 'task-bed-0004', parent_task_id: NODE }, shows: /And how wide a hole\?|Conversation \u00b7 2 messages/ },
         'the snooze of a thread from a task below ends': { over: { state: 'needs', owner: { task_id: 'task-bed-0004', title: 'Hedge work' }, snoozed: { until: ago(-5.5), at: ago(1), by: 'human' } }, task: { id: 'task-bed-0004', parent_task_id: NODE } },
+        'such a message of a thread from a task below that holds its ask': { over: { state: 'needs', owner: { task_id: 'task-bed-0004', title: 'Hedge work' }, ask: 'Hazel or bamboo?', reply: 'Hazel or bamboo?', heldAsk: { id: 'ask-hedge', ask: 'Hazel or bamboo?', reply: 'The stakes are in.', was: 'answered' }, replyAt: ago(25 * HOUR), updatedAt: ago(25 * HOUR), messages: [{ id: 'tm-first', at: ago(26 * HOUR), text: 'How deep a hole?', via: 'chat', answer: { text: 'A hand deep.', at: ago(25 * HOUR) } }, { id: 'tm-joined', at: ago(24 * HOUR - 5.5), text: 'And how wide a hole?', via: 'chat', joined: 'recent' }] }, task: { id: 'task-bed-0004', parent_task_id: NODE }, stands: true },
       }
       const moved = (x: unknown, by: number): unknown => (typeof x === 'string' && /^\d{4}-\d\d-\d\dT/.test(x) ? new Date(Date.parse(x) + by * MIN).toISOString()
         : Array.isArray(x) ? x.map((y) => moved(y, by)) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, moved(v, by)])) : x)
@@ -131,15 +129,13 @@ for (const [label, set] of SWITCHES) {
         const kept = says(), drawn = cardsDrawn()
         // Not green with a limit no card reads: each of these cards says something else after its own.
         const line = (list: string[], id: string) => list.find((x) => x.startsWith(id))?.replace(/\d+[mh] ago/g, '')
-        expect(of.map((t, i) => (line(before, t.id) && line(before, t.id) !== line(kept, t.id) ? '' : what[i])).filter(Boolean), 'limits that changed nothing on their card').toEqual([])
+        expect(of.map((t, i) => ((line(before, t.id) && line(before, t.id) !== line(kept, t.id)) || (flags.threads_light_card && LIMITS[what[i]!]!.stands) ? '' : what[i])).filter(Boolean), 'limits that changed nothing on their card').toEqual([])
         for (const [i, w] of what.entries()) {
           const { shows } = LIMITS[w]!, id = of[i]!.id
           if (shows) expect([before, kept].map((list) => shows.test(line(list, id) ?? '')), `${w}: his message before it and after`).toEqual([false, true])
         }
         expect(drawn.filter((id) => !of.some((t) => t.id === id)), 'cards drawn with no limit passed').toEqual([])
-        await act(async () => { rig.root!.unmount() })
-        rig.root = createRoot(rig.host)
-        await mountPane()
+        await mountNew()
         expect(kept).toEqual(says())
       })
 
@@ -149,8 +145,6 @@ for (const [label, set] of SWITCHES) {
         api.list = slim(10).map((t, i) => (i % 5 ? limited(t, what[i % what.length]!, Math.floor(next() * 60)) : t))
         await mountPane()
         for (const k of [...rig.host.querySelectorAll('[data-testid="org-thread-details-key"]')].slice(0, 4)) await act(async () => { (k as HTMLElement).click() })
-        await act(async () => { rig.root!.unmount() })
-        rig.root = createRoot(rig.host)
         await sameAsNew([...Array.from({ length: 3 }, () => Math.floor(next() * 70)).sort((x, y) => x - y), 11 * HOUR, 26 * HOUR])
       })
 
@@ -176,8 +170,7 @@ for (const [label, set] of SWITCHES) {
         expect([0, 1, 2, 4, 5, 7].map((k) => rest[k]), `again in the same minute ${all}`).toEqual([0, 0, 0, 0, 0, 0])
       })
 
-      it('a card whose answer waits behind its key still moves the age of what is late on it', async () => {
-        if (!flags.threads_light_card) return
+      it('what is late on a card moves its age, on a lighter one whose answer waits behind its key too', async () => {
         const H = 60, asks = (n: number, at: string, text: string) => ({ id: `rp-0000000000a${n}`, name: `A${n}`, at, filedAt: at, kind: 'ask', text, from: 'answer', placed: true })
         const hinge = { id: 'tm-0000000000b1', at: ago(47 * H), text: 'Is the hinge on?', asks: 'Is the hinge on?', via: 'chat', req: 1, round: 'A' }
         /** His to decide before and after, so its card stays in its group and he sees the answer come. */
@@ -196,13 +189,16 @@ for (const [label, set] of SWITCHES) {
           const late = () => byTestId(cardOf(gate.id), 'org-thread-overdue')?.textContent ?? ''
           expect(late()).toContain('1d ago')
           await turn(10 * MIN)
-          api.list = [gateWith(ago(-10), first, asks(2, ago(-10), 'Or the blue one?')), ...api.list.slice(1)]
-          await emit('org-threads:changed', { taskId: NODE })
-          await settle()
-          expect(cardOf(gate.id).textContent, 'its answer waits').toContain('1 new')
-          expect(late()).toContain('1d ago')
+          // The look that ships has no such key.
+          if (flags.threads_light_card) {
+            api.list = [gateWith(ago(-10), first, asks(2, ago(-10), 'Or the blue one?')), ...api.list.slice(1)]
+            await emit('org-threads:changed', { taskId: NODE })
+            await atRest()
+            expect(cardOf(gate.id).textContent, 'its answer waits').toContain('1 new')
+          }
+          expect(late(), 'ten minutes on').toContain('1d ago')
           await turn(2 * H * MIN)
-          expect(cardOf(gate.id).textContent, 'its answer waits').toContain('1 new')
+          if (flags.threads_light_card) expect(cardOf(gate.id).textContent, 'its answer still waits').toContain('1 new')
           expect(late(), 'two hours on').toContain('2d ago')
         } finally {
           Object.assign(proto, { getClientRects, getBoundingClientRect })
@@ -215,18 +211,18 @@ for (const [label, set] of SWITCHES) {
         const first = await mountPane()
         const [holds, target] = ['th-garden0004', 'th-garden0002']
         await act(async () => { applyApprovalEvent({ id: 'ap-hose', what: 'Open the main tap', digest: 'd', mode: 'click', requester: { host: 'shed', taskId: 'task-bed-0004' }, createdAt: ago(1), expiresAt: ago(-60), status: 'pending' } as never) })
-        await settle()
+        await atRest()
         expect(first).toContain(holds)
         expect(cardOf(holds).textContent).toContain('Open the main tap')
         cardsDrawn()
         replyOn(target, 'The bed is mulched and watered.')
         await emit('org-threads:changed', { taskId: NODE })
-        await settle()
+        await atRest()
         expect(cardsDrawn().filter((id) => id !== holds)).toEqual([target])
         // A newer thread takes the task that asks: the approval goes with it, off the card that showed it.
         api.list = (api.list as OrgThread[]).map((t) => (t.id === target ? { ...t, tasks: ['task-bed-0004'], updatedAt: new Date(Date.now() + 1_000).toISOString() } as OrgThread : t))
         await emit('org-threads:changed', { taskId: NODE })
-        await settle()
+        await atRest()
         expect(cardOf(holds).textContent).not.toContain('Open the main tap')
         expect(cardOf(target).textContent).toContain('Open the main tap')
       })
@@ -247,7 +243,7 @@ for (const [label, set] of SWITCHES) {
           return { ...t, createdAt: ago(age + 3 * 1440), updatedAt: ago(age), replyAt: ago(age), messages: t.messages.map((m) => ({ ...m, at: ago(age + 2 * 1440), answer: { ...m.answer!, at: ago(age) } })) } as OrgThread
         })
       })
-      const turn = async (ms: number) => { rig.clock = noon + ms; vi.setSystemTime(rig.clock); await act(async () => { minute.at = rig.clock; for (const cb of [...minute.told]) cb(); rig.root!.render(createElement(Pane)) }); await settle() }
+      const turn = async (ms: number) => { rig.clock = noon + ms; vi.setSystemTime(rig.clock); await act(async () => { minute.at = rig.clock; for (const cb of [...minute.told]) cb(); rig.root!.render(createElement(Pane)) }); await atRest() }
 
       it('a minute draws only the cards whose age it moves', async () => {
         const first = await mountPane()
@@ -268,9 +264,7 @@ for (const [label, set] of SWITCHES) {
         for (const min of [1, 2, 3, 31, 62, 24 * 60, 24 * 60 + 40, 9 * 1440]) {
           await turn(min * MIN)
           const kept = rig.host.textContent
-          await act(async () => { rig.root!.unmount() })
-          rig.root = createRoot(rig.host)
-          await mountPane()
+          await mountNew()
           expect(kept, `${min} minutes on`).toBe(rig.host.textContent)
         }
       })

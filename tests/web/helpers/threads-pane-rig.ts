@@ -31,6 +31,8 @@ vi.mock('@/api/client', async (orig) => {
     },
   }
 })
+/** The reads being answered now (none of one that `api.hold` keeps out). */
+const reading = vi.hoisted(() => new Set<Promise<unknown>>())
 type RealApi = { fetchOrgThreads: (node: string) => Promise<unknown>; forgetHeldThreads: () => void }
 const realApi = () => vi.importActual<RealApi>('@/api/org-threads')
 vi.mock('@/api/org-threads', () => ({
@@ -39,7 +41,9 @@ vi.mock('@/api/org-threads', () => ({
   fetchOrgThreads: async (node: string) => {
     api.calls++
     if (api.hold) await api.hold
-    return frozen(api.server ? await (await realApi()).fetchOrgThreads(node) : JSON.parse(JSON.stringify(api.list)))
+    const read = (async () => frozen(api.server ? await (await realApi()).fetchOrgThreads(node) : JSON.parse(JSON.stringify(api.list))))()
+    reading.add(read)
+    try { return await read } finally { reading.delete(read) }
   },
   forgetHeldThreads: () => undefined,
   fetchOrgThread: async () => null,
@@ -158,7 +162,18 @@ function Pane() {
   const page = createElement(MemoryRouter, null, rig.found ? createElement(ThreadsFoundContext.Provider, { value: rig.found }, list) : list)
   return rig.store ? createElement(TaskRowsProviderForTests, { value: rig.store }, page) : page
 }
-const settle = async (ms = 40, rounds = 8) => { for (let i = 0; i < rounds; i++) await act(async () => { await new Promise((r) => setTimeout(r, ms)) }) }
+/**
+ * The page at rest after what was done: every read asked for is answered, and the page's own waits (its cards a frame at a
+ * time, its delays) ran, by the fake clock (beforeEach): no wait of real time, so a busy host changes nothing.
+ */
+const atRest = async (ms = 40, rounds = 8) => { for (let i = 0; i < rounds; i++) await act(async () => { await vi.advanceTimersByTimeAsync(ms); await Promise.all(reading) }) }
+/** `work` that waits on the page's own clock (a write goes out once his press is painted), to its end. */
+async function through(work: () => Promise<unknown>): Promise<void> {
+  let over = false, done!: Promise<unknown>
+  await act(async () => { done = work(); done.then(() => { over = true }, () => { over = true }) })
+  while (!over) await atRest(20, 1)
+  await done
+}
 const emit = async (name: string, data: unknown) => { await act(async () => { for (const h of bus.get(name) ?? []) h(data) }) }
 
 beforeAll(() => {
@@ -183,10 +198,9 @@ beforeAll(() => {
   g.fetch = async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
 })
 beforeEach(() => {
-  // Each case starts a second into a wall minute, the clock moving at its real pace: a case that crossed
-  // a minute drew every card by design (thread-item-same.ts sameMinute), so it failed now and then on a
-  // loaded host (seen in a full run: 46 other cards drew on one update).
-  vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true, now: Math.ceil(Date.now() / 60_000) * 60_000 + 1_000 })
+  // Each case starts a second into a wall minute, and time passes by `atRest` alone: a case that crossed a minute by itself
+  // drew cards for the minute (seen on a loaded host: 46 other cards drew on one update).
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'], now: Math.ceil(Date.now() / 60_000) * 60_000 + 1_000 })
   rig.owner = OWNER
   ;(globalThis as { __walnutRenderCounts?: Record<string, number> }).__walnutRenderCounts = {}
   resetOrgThreadsForTest()
@@ -204,6 +218,8 @@ beforeEach(() => {
 })
 afterEach(async () => {
   await act(async () => { rig.root?.unmount() })
+  // What the page still had to do as it goes, or the next case has what it kept (drawn-open.ts).
+  await act(async () => { await vi.runOnlyPendingTimersAsync() })
   vi.useRealTimers()
   rig.root = undefined
   rig.state = null
@@ -223,17 +239,24 @@ function replyOn(id: string, words: string) {
 
 async function mountPane(): Promise<string[]> {
   await act(async () => { rig.root!.render(createElement(Pane)) })
-  await settle()
-  // The pane draws its cards a few at a time, the ones furthest down last. On a loaded host the last of them came after this
-  // and were read as drawn by the update (2026-12-25: "of 57", then the 3 missing ones): wait till a round draws none.
+  await atRest()
+  // The pane draws its cards a few at a time, the ones furthest down last, and one read as drawn by the update is wrong: till a round draws none.
   const all = new Set(cardsDrawn())
   for (let quiet = 0; quiet < 2;) {
-    await settle(40, 2)
+    await atRest(40, 2)
     const more = cardsDrawn()
     quiet = more.length ? 0 : quiet + 1
     for (const id of more) all.add(id)
   }
   return [...all].sort()
+}
+
+/** The list drawn new: the one on the page goes, and with it what the page keeps of its cards a moment longer (drawn-open.ts). */
+async function mountNew(): Promise<string[]> {
+  await act(async () => { rig.root!.unmount() })
+  await atRest(40, 1)
+  rig.root = createRoot(rig.host)
+  return mountPane()
 }
 
 /** The bed the made-up thread's work is about: a task:updated of it reads the node again. */
@@ -257,4 +280,4 @@ const SWITCHES: Array<[string, () => void]> = [
   ['every experiment on', () => { for (const f of EXPERIMENTAL_FEATURES) flags[f.id] = true }],
 ]
 
-export { flags, api, minute, NODE, NOW, at, OWNER, CROPS, counts, cardsDrawn, listDraws, rig, ALL_OPEN, Pane, settle, emit, replyOn, mountPane, taskOf, byTestId, cardOf, fire, typeIn, SWITCHES, exchangesWorkedOut, applyApprovalEvent, makeTaskRowsForTests, OrgThreads, useOrgThreads, realApi }
+export { flags, api, minute, NODE, NOW, at, OWNER, CROPS, counts, cardsDrawn, listDraws, rig, ALL_OPEN, Pane, atRest, emit, through, replyOn, mountPane, mountNew, taskOf, byTestId, cardOf, fire, typeIn, SWITCHES, exchangesWorkedOut, applyApprovalEvent, makeTaskRowsForTests, OrgThreads, useOrgThreads, realApi }

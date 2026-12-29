@@ -17,7 +17,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import { EXPERIMENTAL_FEATURES } from '../../src/core/experimental'
 import { createElement, act } from '../../web/node_modules/react/index.js'
-import { flags, api, NODE, at, OWNER, counts, cardsDrawn, listDraws, rig, Pane, settle, emit, replyOn, mountPane, taskOf, byTestId, cardOf, fire, typeIn, SWITCHES, exchangesWorkedOut, makeTaskRowsForTests, OrgThreads, useOrgThreads, realApi } from './helpers/threads-pane-rig'
+import { flags, api, NODE, at, OWNER, counts, cardsDrawn, listDraws, rig, Pane, atRest, emit, through, replyOn, mountPane, taskOf, byTestId, cardOf, fire, typeIn, SWITCHES, exchangesWorkedOut, makeTaskRowsForTests, OrgThreads, useOrgThreads, realApi } from './helpers/threads-pane-rig'
 
 /**
  * Every way the page learns of one thread's change. The events are the hook's own (each useEvent
@@ -43,7 +43,7 @@ const WAYS: Record<string, (target: string) => Promise<void>> = {
     expect(ack, 'the card has an Acknowledge').toBeTruthy()
     await fire(ack!, 'click')
   },
-  'his Snooze': async (t) => { await act(async () => { await rig.state!.update(t, { snooze: new Date(Date.now() + 86_400_000).toISOString() }) }) },
+  'his Snooze': (t) => through(() => rig.state!.update(t, { snooze: new Date(Date.now() + 86_400_000).toISOString() })),
   // His Follow up as the page hears it once it went (useLeaveCard.ts words: state.heard). The send itself
   // cannot be pressed in this DOM (the chat input's editor takes no typed words here: its Send never
   // went, so a press-only case drew nothing and proved nothing); the browser specs press it for real.
@@ -99,12 +99,12 @@ describe('a node whose first read has not come', () => {
     let open!: () => void
     api.hold = new Promise<void>((r) => { open = r })
     await act(async () => { rig.root!.render(createElement(Pane)) })
-    await settle(10, 3)
+    await atRest(10, 3)
     expect(rig.state!.threads, 'no list before the first read').toBeNull()
     expect(rig.host.querySelector('[data-testid="org-thread"]')).toBeNull()
     expect(cardsDrawn()).toEqual([])
     await act(async () => { open() })
-    await settle()
+    await atRest()
     expect(rig.state!.threads!.length).toBe(api.list.length)
     const c = counts()
     const draws = Object.entries(c).filter(([k]) => k.startsWith('ThreadCard@'))
@@ -114,7 +114,7 @@ describe('a node whose first read has not come', () => {
     // A read after it with nothing changed keeps the list, so no card draws again.
     const before = rig.state!.threads
     await emit('_ws:reconnected', {})
-    await settle()
+    await atRest()
     expect(rig.state!.threads).toBe(before)
     expect(cardsDrawn()).toEqual([])
   })
@@ -140,7 +140,7 @@ for (const [label, set] of SWITCHES) {
         // An answered thread, so every action has its control.
         const target = first.find((id) => Number(id.slice(-4)) % 5 === 2)!
         await run(target)
-        await settle()
+        await atRest()
         const drawn = cardsDrawn()
         expect(drawn.filter((id) => id !== target), `other cards drawn, of ${first.length}`).toEqual([])
         // Not green by drawing nothing: a change of its thread draws its card (a key typed draws only the field).
@@ -157,7 +157,7 @@ for (const [label, set] of SWITCHES) {
       const [asker, child] = [list[6]!.id as string, list[7]!.id as string]
       api.list = (api.list as OrgThread[]).map((t) => (t.id === parent ? { ...t, title: 'Net the strawberry rows', updatedAt: new Date().toISOString() } as OrgThread : t))
       await emit('org-threads:changed', { taskId: NODE })
-      await settle()
+      await atRest()
       // On a lighter card both are behind its latest line.
       for (const id of [asker, child]) { const more = byTestId(cardOf(id), 'org-thread-details-key'); if (more) await act(async () => { more.click() }) }
       expect(cardOf(asker).textContent).toContain('Follow-up to \u201cNet the strawberry rows\u201d')
@@ -174,7 +174,7 @@ for (const [label, set] of SWITCHES) {
       const target = hits[2]!.id
       replyOn(target, 'The bed is mulched and watered.')
       await emit('org-threads:changed', { taskId: NODE })
-      await settle()
+      await atRest()
       expect(cardsDrawn(), 'only the changed thread\'s cards drew, in the list and in the layer').toEqual([target])
       const foundCard = slot.querySelector(`[data-found-thread="${target}"] [data-testid="org-thread"]`)
       expect(foundCard?.textContent).toContain('The bed is mulched and watered.')
@@ -191,7 +191,7 @@ for (const [label, set] of SWITCHES) {
         change()
         cardsDrawn()
         await emit('org-threads:changed', { taskId: NODE, kind: 'cards-read' })
-        await settle(40, 4)
+        await atRest(40, 4)
         expect(api.calls - calls, 'the node was read').toBe(1)
         return cardsDrawn()
       }
@@ -237,12 +237,12 @@ for (const [label, set] of SWITCHES) {
         await act(async () => { store.put(new Map([[A, { thread: A, words: 'Mulched', writing: false }]])) })
         seen.length = 0
       }
-      const read = async () => { await emit('org-threads:changed', { taskId: NODE, kind: 'cards-read' }); await settle(20, 3) }
+      const read = async () => { await emit('org-threads:changed', { taskId: NODE, kind: 'cards-read' }); await atRest(20, 3) }
       ;(await realApi()).forgetHeldThreads()
       api.server = true
       counted(1)
       await act(async () => { rig.root!.render(createElement(Node)) })
-      await settle(20, 3)
+      await atRest(20, 3)
       const was = (api.list as OrgThread[]).find((t) => t.id === A)!.reply
       expect(seen.at(-1)).toBe(`the stored card, ${was}`)
       // The turn answers this thread: its answer and the count come in one list.
@@ -266,7 +266,7 @@ for (const [label, set] of SWITCHES) {
       const target = first[3]!
       replyOn(target, 'The bed is mulched and watered.')
       await emit('org-threads:changed', { taskId: NODE })
-      await settle()
+      await atRest()
       expect(cardsDrawn()).toContain(target)
       expect(rig.host.textContent).toContain('The bed is mulched and watered.')
     })
@@ -277,7 +277,7 @@ for (const [label, set] of SWITCHES) {
       const target = before[5]!.id
       replyOn(target, 'Netting is up over the peas.')
       await emit('org-threads:changed', { taskId: NODE })
-      await settle()
+      await atRest()
       const after = rig.state!.threads!
       expect(after.filter((t) => t.id !== target).every((t) => before.includes(t))).toBe(true)
       expect(after.find((t) => t.id === target)).not.toBe(before.find((t) => t.id === target))
@@ -292,7 +292,7 @@ for (const [label, set] of SWITCHES) {
       let was = exchangesWorkedOut()
       replyOn(target, 'Now three litres a day.')
       await emit('org-threads:changed', { taskId: NODE })
-      await settle()
+      await atRest()
       expect(cardsDrawn(), 'the update came').toContain(target)
       // Its row, and the few cuts of it its own card makes for its boxes.
       expect.soft(exchangesWorkedOut() - was, `threads read again, of ${first.length}`).toBeLessThan(10)
@@ -301,7 +301,7 @@ for (const [label, set] of SWITCHES) {
       listDraws()
       rig.clock = Date.now()
       await act(async () => { rig.root!.render(createElement(Pane)) })
-      await settle()
+      await atRest()
       expect(listDraws(), 'the list drew').toBeGreaterThan(0)
       expect(exchangesWorkedOut() - was, 'a draw with nothing new').toBe(0)
     })
@@ -313,12 +313,12 @@ for (const [label, set] of SWITCHES) {
       listDraws()
       rig.owner = { ...OWNER, updated_at: new Date().toISOString(), user_status: { state: 'waiting', now: 'Reading', threads: { needs: 12, answered: 35 } } }
       await act(async () => { rig.root!.render(createElement(Pane)) })
-      await settle()
+      await atRest()
       expect(listDraws(), 'the status alone').toBe(0)
       // Not green by never drawing: its name is on the cards.
       rig.owner = { ...rig.owner, title: 'Kitchen garden' }
       await act(async () => { rig.root!.render(createElement(Pane)) })
-      await settle()
+      await atRest()
       expect(listDraws(), 'its title').toBeGreaterThan(0)
     })
 
@@ -328,7 +328,7 @@ for (const [label, set] of SWITCHES) {
       const row = (id: string, over: Record<string, unknown> = {}) => ({ id, title: `Bed work ${id.slice(-4)}`, status: 'in_progress', phase: 'IN_PROGRESS', session_ids: [], user_status: { state: 'waiting', at: at(30) }, ...over })
       const write = async (id: string, over: Record<string, unknown>) => {
         await act(async () => { rig.store!.latest = rig.store!.latest.map((t) => (t.id === id ? { ...t, ...over } as never : t)); for (const l of [...rig.store!.listeners]) l() })
-        await settle()
+        await atRest()
       }
       beforeEach(async () => {
         // The task each thread is with, the node's own, and one no thread is with; every reply says which task wrote it.
@@ -348,7 +348,7 @@ for (const [label, set] of SWITCHES) {
         expect(rig.host.querySelectorAll('textarea').length, 'fields on the page').toBeGreaterThan(2)
         delete counts().ChatInput
         await act(async () => { rig.store!.latest = rig.store!.latest.map((t) => (t.id === NODE ? { ...t, phase: 'NEED_ACTION' } as never : t)); for (const l of [...rig.store!.listeners]) l() })
-        await settle()
+        await atRest()
         expect(counts().ChatInput ?? 0).toBe(0)
         expect(cardsDrawn().length, 'not green by drawing nothing').toBeGreaterThan(20)
       })
