@@ -237,9 +237,9 @@ describe('the Threads route on a real-size board', () => {
   // threads_one_card: a client reads `one_card` off each thread (org/one-card.ts). It was set by a
   // copy of every row made (6 ms of Main's read on his data); now each row is made with it, the last
   // field as before, so the bytes a client reads (the phone, a page not reloaded) are the same. Only
-  // what a client's read draws (drawnSummary: the summary's earlier note in its own field) comes
-  // after it, as it did.
-  const DRAWN_AFTER = new Set(['replyEarlier', 'replyKey', 'seenNote'])
+  // what a client's read draws comes after it, as it did: the summary's earlier note in its own field
+  // (drawnSummary), and how far the card served goes (drawn_to, request-replied.ts drawnTo).
+  const DRAWN_AFTER = new Set(['replyEarlier', 'replyKey', 'seenNote', 'drawn_to'])
   it('each listed row carries one_card, once, as its last field', async () => {
     for (const q of ['', '?lines=1', '?answer_max=400&lines=1']) {
       const res = await fetch(`http://127.0.0.1:${port}/api/v1/tasks/${ids.main}/threads${q}`)
