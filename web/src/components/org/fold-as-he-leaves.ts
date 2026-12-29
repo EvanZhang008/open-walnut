@@ -1,10 +1,11 @@
 /**
  * What he is done with folds the moment he leaves the page, never while he looks (2026-12-29, the user: "any time that page is
  * gone, switched out and back, what is grayed out goes back to hidden"). He leaves as another page of Walnut covers Home, or as the
- * window or its tab is hidden: nothing of it is on the screen then, so no row moves under his eyes, and the row nearest the middle
- * of his view that is still there stands where it stood as he comes back. A list taken off the page is drawn anew as it returns.
+ * window or its tab is hidden: nothing of it is on the screen then, so no row moves under his eyes, and what he read
+ * nearest the middle of his view stands where it stood as he comes back. A list taken off the page is drawn anew as it returns.
  */
-import { holdInBox, scrollerOf } from '@/hooks/scroll-jump';
+import { flushSync } from 'react-dom';
+import { holdInBox, keepAt, placeInList, scrollerOf, type Place } from '@/hooks/scroll-jump';
 import { insideAwayHome } from '@/utils/home-away';
 
 /** What a thread is drawn as: its card, or an item of By conversation. */
@@ -26,44 +27,78 @@ export function heldRows(card: Element, view: DOMRect, folding: readonly Element
   return rows.sort((a, b) => rank(a) - rank(b));
 }
 
-interface Leaving { /** It holds something to fold, and he does not type or speak in it. */ ends: () => boolean; /** Folds it, `rows` held where they stand where no keeper of the list does. */ fold: (rows: readonly HTMLElement[]) => void }
-const cards = new Map<HTMLElement, Leaving>();
+interface Leaving { /** It holds something to fold, and he does not type or speak in it. */ ends: () => boolean; fold: () => void }
+/** What folds as he leaves: a card, or a list of items, by its element. */
+const folds = new Map<HTMLElement, Leaving>();
 const homes = new WeakMap<Element, true>();
 
-/** What to hold in `box` as cards of it fold: the row nearest the middle of his view that no fold takes, else a card whose head he sees, else the one across the middle. */
-function toHold(box: HTMLElement | null): HTMLElement | undefined {
-  const view = (box ?? document.documentElement).getBoundingClientRect(), mid = (view.top + view.bottom) / 2;
-  const places = [...(box ?? document).querySelectorAll<HTMLElement>(CARDS)].map((x) => ({ x, r: x.getBoundingClientRect() })).filter(({ r }) => r.height > 0 && r.bottom > view.top && r.top < view.bottom);
-  const off = (x: Element) => { const r = x.getBoundingClientRect(); return r.top > mid ? r.top - mid : Math.max(0, mid - r.bottom); };
-  const rows = places.flatMap(({ x }) => heldRows(x, view)).filter(standsAsHeFolds).sort((a, b) => off(a) - off(b));
-  return rows[0] ?? places.find(({ r }) => r.top >= view.top)?.x ?? places.find(({ r }) => r.bottom > mid)?.x;
+/** One thing that may stand still, and the place it stands at. `id`: the thread of a card, which may be drawn anew as its one line. */
+interface Hold { el: HTMLElement; at: Place; id?: string | undefined }
+/** Answers and decisions he has not dealt with, and Requests that hold one: no fold takes them. */
+const STANDS = '.org-thread-boxes > li, .org-request-response[data-needs-him], [data-decision-box]';
+
+/**
+ * What to hold in `box`, best first: what he read nearest the middle of his view that no fold takes, then a card whose head he sees. With
+ * none of those what filled his view folds, and its place is gone: the nearest of that card that stands, then its line, come into his view.
+ */
+function toHold(box: HTMLElement | null): Hold[] {
+  const view = (box ?? document.documentElement).getBoundingClientRect(), mid = (view.top + view.bottom) / 2, low = view.top + (view.bottom - view.top) * 0.4;
+  const off = (r: DOMRect) => (r.top > mid ? r.top - mid : Math.max(0, mid - r.bottom)), sees = (r: DOMRect) => r.height > 0 && r.bottom > view.top && r.top < view.bottom;
+  const cards = [...(box ?? document).querySelectorAll<HTMLElement>(CARDS)].map((el) => ({ el, r: el.getBoundingClientRect() })).filter(({ r }) => sees(r)).sort((a, b) => off(a.r) - off(b.r));
+  const rows = cards.flatMap(({ el }) => [...el.querySelectorAll<HTMLElement>(STANDS)].filter((x) => (x.matches('li') ? standsAsHeFolds(x) : true))).map((el) => ({ el, r: el.getBoundingClientRect() })).filter(({ r }) => r.height > 0);
+  // Of two as near, the smaller: more of its card may fold over it inside the larger.
+  const near = rows.filter(({ r }) => sees(r)).sort((a, b) => off(a.r) - off(b.r) || a.r.height - b.r.height), heads = cards.filter(({ r }) => r.top >= view.top), over = cards[0];
+  const beside = over ? rows.filter(({ el, r }) => !sees(r) && over.el.contains(el)).sort((a, b) => off(a.r) - off(b.r)).slice(0, 2) : [];
+  const hold = ({ el, r }: { el: HTMLElement; r: DOMRect }, top = r.top): Hold => ({ el, at: placeInList(el, top), id: el.matches(CARDS) ? el.dataset.threadId : undefined });
+  return [...near.slice(0, 6).map((x) => hold(x)), ...heads.slice(0, 2).map((x) => hold(x)), ...beside.map((x) => hold(x, Math.min(Math.max(x.r.top, view.top + 8), low))), ...(over ? [hold(over, view.top + 8)] : [])];
 }
 
-function leave(of: (card: HTMLElement) => boolean): void {
-  const held = new Map<HTMLElement | null, HTMLElement | undefined>(), folds: Array<() => void> = [];
-  // Every place is read before the first card folds, and one row is held for all of them, by the list's keeper where it has one: two that
-  // each wrote the scroll took him 3,913 px down (2026-12-29).
-  for (const [card, x] of cards) {
-    if (!of(card) || !card.getClientRects().length || !x.ends()) continue;
-    const box = scrollerOf(card);
-    if (!held.has(box)) { const el = toHold(box); held.set(box, el && box && holdInBox(box, { el }) ? undefined : el); }
-    folds.push(() => { const el = held.get(box); x.fold(el ? [el] : []); });
+type Held = ReadonlyMap<HTMLElement | null, readonly Hold[]>;
+function leave(of: (el: HTMLElement) => boolean): Held | null {
+  const held = new Map<HTMLElement | null, Hold[]>(), go: Leaving[] = [];
+  // Every place is read before the first of them folds.
+  for (const [el, x] of folds) {
+    if (!of(el) || !el.getClientRects().length || !x.ends()) continue;
+    const box = scrollerOf(el);
+    if (!held.has(box)) held.set(box, toHold(box));
+    go.push(x);
   }
-  for (const fold of folds) fold();
+  if (!go.length) return null;
+  // Drawn now, not a moment later: he may be back by then, and it would move under his eyes.
+  flushSync(() => { for (const x of go) x.fold(); });
+  return held;
 }
 
-const hidden = (): void => { if (document.visibilityState === 'hidden') leave(() => true); };
+/** One write of the scroll for all that folded, then the list's keeper goes on from there: each card for itself beside the keeper took him 3,913 px down (2026-12-29). */
+function stand(held: Held): void {
+  for (const [box, all] of held) {
+    for (const h of all) {
+      const el = h.el.isConnected ? h.el : h.id ? (box ?? document).querySelector<HTMLElement>(`:is(${CARDS})[data-thread-id="${CSS.escape(h.id)}"]`) : null;
+      if (!el) continue;
+      keepAt(el, h.at);
+      if (box) holdInBox(box, { el });
+      break;
+    }
+  }
+}
 
-/** Folds `card` as he leaves the page it is on. The returned undo ends that. */
-export function onLeaving(card: HTMLElement, x: Leaving): () => void {
-  if (!cards.size) document.addEventListener('visibilitychange', hidden);
-  cards.set(card, x);
-  // Home behind another page keeps its boxes and their places: its class says so.
-  const home = card.closest('.main-page-wrapper');
+const hidden = (): void => { const held = document.visibilityState === 'hidden' ? leave(() => true) : null; if (held) stand(held); };
+
+/** Folds what is done with in `el`, a card or a list, as he leaves the page it is on. The returned undo ends that. */
+export function onLeaving(el: HTMLElement, x: Leaving): () => void {
+  if (!folds.size) document.addEventListener('visibilitychange', hidden);
+  folds.set(el, x);
+  // Home behind another page: its class says so. Its layout is skipped meanwhile and no keeper reads it, so what he read is put back as it shows, before that frame is drawn.
+  const home = el.closest('.main-page-wrapper');
   if (home && !homes.has(home) && typeof MutationObserver !== 'undefined') {
     homes.set(home, true);
-    let away = insideAwayHome(home);
-    new MutationObserver(() => { const was = away; away = insideAwayHome(home); if (away && !was) leave((c) => home.contains(c)); }).observe(home, { attributes: true, attributeFilter: ['class'] });
+    let away = insideAwayHome(home), held: Held | null = null;
+    new MutationObserver(() => {
+      const was = away;
+      away = insideAwayHome(home);
+      if (away === was) return;
+      if (away) held = leave((c) => home.contains(c)); else if (held) { stand(held); held = null; }
+    }).observe(home, { attributes: true, attributeFilter: ['class'] });
   }
-  return () => { if (cards.get(card) === x) cards.delete(card); if (!cards.size) document.removeEventListener('visibilitychange', hidden); };
+  return () => { if (folds.get(el) === x) folds.delete(el); if (!folds.size) document.removeEventListener('visibilitychange', hidden); };
 }

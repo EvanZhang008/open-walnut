@@ -48,6 +48,7 @@ import { useAckStaysNow, useAckStaysOf } from './ack-stay-store';
 import { useAtWork } from './at-work-hooks';
 import { BoxAloneContext } from './stay-label';
 import { onClearAll } from './ack-stay-release';
+import { onLeaving } from './fold-as-he-leaves';
 import { MIC_AT_WORK } from './stay-writing';
 import { doneOpen, useStandsDone } from './request-folds';
 import { AckStayDrawnContext } from './useAckStay';
@@ -341,7 +342,10 @@ export function ConversationList({ threads: given, root, handle, from, name, wai
   useEffect(() => onClearAll(() => foldOut()), [foldOut]);
   // Words of his nobody answered are nothing he is done with: their line would not say so (2026-12-28).
   owes.current = new Set([...drawn, ...under].filter((c) => c.his).map((c) => c.id));
+  const openDone = useRef('');
+  useEffect(() => (root.current ? onLeaving(root.current, { ends: () => !!openDone.current, fold: () => foldOut() }) : undefined), [root, foldOut]);
   const doneOpenNow = [...drawn, ...under].filter((c) => c.b && !c.his && (c.read || greyed.has(c.id)) && (opened.has(c.id) || whole.current.has(c.id))).map((c) => c.id).join('\n');
+  openDone.current = doneOpenNow;
   useEffect(() => {
     if (!doneOpenNow || typeof IntersectionObserver === 'undefined') return undefined;
     const seen = new Set<string>();

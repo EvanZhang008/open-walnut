@@ -146,5 +146,6 @@ export async function shot(page: Page, target: Locator, name: string, pad = 8): 
   const r = (await target.boundingBox())!
   const vp = page.viewportSize()!
   const x = Math.max(0, r.x - pad), y = Math.max(0, r.y - pad)
+  if (y >= vp.height || r.y + r.height + pad <= y) return // no part of it is in the window
   await page.screenshot({ path: `${SHOTS}/${PHASE}-${name}.png`, clip: { x, y, width: Math.min(1280, r.x + r.width + pad - x, vp.width - x), height: Math.min(r.y + r.height + pad - y, vp.height - y) } })
 }

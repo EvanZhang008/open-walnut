@@ -189,8 +189,8 @@ const busy = (card: Element): boolean => (!!document.activeElement?.matches(FIEL
 /** What he says goes with its field. */
 const speaks = (card: Element | null | undefined): boolean => !!card?.querySelector(MIC_AT_WORK);
 
-/** Folds what `how` says of a card (none: all he is done with); the first of `rows` still there after it is held where it is. `must`: with none left, or none that holds, nothing folds. `unseen`: he does not see the page, so it folds all the same, held as near as it goes. */
-type Fold = (rows: readonly Element[], how?: () => () => void, must?: boolean, unseen?: boolean) => void;
+/** Folds what `how` says of a card (none: all he is done with); the first of `rows` still there after it is held where it is. `must`: with none left, or none that holds, nothing folds. */
+type Fold = (rows: readonly Element[], how?: () => () => void, must?: boolean) => void;
 
 /**
  * Whether what he is done with folds by itself, out of his sight or as he comes back to the page. Off since 2026-12-29: a fold that did
@@ -206,12 +206,12 @@ export const FOLDS_BY_ITSELF: boolean = false;
  */
 export function useFoldAway(id: string, ground: RefObject<HTMLElement | null>, on: boolean, of: { ends: () => boolean; anew: () => () => void } = { ends: () => drawsOther(id), anew: () => drawAnew(id) }): Fold {
   const [turn, redraw] = useState(0);
-  const held = useRef<{ rows: { el: Element; at: Place; top: number }[]; undo: () => void; must: boolean; unseen: boolean } | null>(null);
+  const held = useRef<{ rows: { el: Element; at: Place; top: number }[]; undo: () => void; must: boolean } | null>(null);
   const drawn = useRef(of);
   drawn.current = of;
-  const fold = useLeanCallback((rows: readonly Element[], how: () => () => void = () => drawn.current.anew(), must = false, unseen = false) => {
+  const fold = useLeanCallback((rows: readonly Element[], how: () => () => void = () => drawn.current.anew(), must = false) => {
     const undo = how();
-    held.current = rows.length ? { rows: rows.map((el) => ({ el, at: placeInList(el), top: el.getBoundingClientRect().top })), undo, must, unseen } : null;
+    held.current = rows.length ? { rows: rows.map((el) => ({ el, at: placeInList(el), top: el.getBoundingClientRect().top })), undo, must } : null;
     redraw((n) => n + 1);
   }, [id]);
   useLayoutEffect(() => {
@@ -219,10 +219,10 @@ export function useFoldAway(id: string, ground: RefObject<HTMLElement | null>, o
     held.current = null;
     if (!h) return;
     const stands = h.rows.find((x) => x.el.isConnected);
-    if (!stands && (!h.must || h.unseen)) return;
+    if (!stands && !h.must) return;
     if (stands) {
       keepAt(stands.el, stands.at);
-      if (h.unseen || Math.abs(stands.el.getBoundingClientRect().top - stands.top) <= 1) return;
+      if (Math.abs(stands.el.getBoundingClientRect().top - stands.top) <= 1) return;
     }
     h.undo();
     redraw((n) => n + 1);
@@ -231,7 +231,7 @@ export function useFoldAway(id: string, ground: RefObject<HTMLElement | null>, o
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `ground` is a ref
   useEffect(() => (on ? onClearAll(() => { if (drawn.current.ends() && !speaks(ground.current?.closest(CARDS))) fold([]); }) : undefined), [on, fold]);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `ground` is a ref
-  useEffect(() => { const card = ground.current?.closest<HTMLElement>(CARDS); return on && card ? onLeaving(card, { ends: () => drawn.current.ends() && !busy(card), fold: (rows) => fold(rows, undefined, false, true) }) : undefined; }, [on, fold]);
+  useEffect(() => { const card = ground.current?.closest<HTMLElement>(CARDS); return on && card ? onLeaving(card, { ends: () => drawn.current.ends() && !busy(card), fold: () => fold([]) }) : undefined; }, [on, fold]);
   useEffect(() => {
     const card = ground.current?.closest<HTMLElement>(CARDS);
     if (!FOLDS_BY_ITSELF || !on || !card || typeof IntersectionObserver === 'undefined') return undefined;
