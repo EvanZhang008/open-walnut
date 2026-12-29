@@ -414,6 +414,7 @@ export const REARMING: Record<string, Clock[]> = {
   'src/providers/claude-code-session.ts': [
     ['gated', 'Team-idle check re-arms itself; its callback returns at once when homeWritesStopped() (claude-code-session.ts:2370).'],
     ['none', 'a one-shot settle before an unread line is parked, armed only by a host\'s exit event, which handleFrame drops once the switch stop began'],
+    ['none', 'Gives the CLI its auto-compact back 30 s after a lost link swallowed that line, once (switchAutoCompact); one control line to the CLI, writes no file.'],
     ['stopped', 'Safety timer re-arms while a turn runs; sessionRunner.destroy() clears activeProcessing and its timers and fire() returns when the entry is gone.', 'sessionRunner.destroy()'],
     ['stopped', 'Retry of a delivery that threw (queue writes via processNext), 8 tries; arming is refused once acpDestroyed, set by sessionRunner.destroy().', 'sessionRunner.destroy()'],
     ['stopped', 'Held-send retry (re-delivers queue rows); sessionRunner.destroy() cancels every held retry and sets acpDestroyed, which retryHeldSend checks.', 'sessionRunner.destroy()'],

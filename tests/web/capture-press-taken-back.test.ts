@@ -97,7 +97,7 @@ vi.mock('@/voice/voice-speaker', () => ({
 }))
 vi.mock('@/voice/live-words', () => ({ LiveWords: class { clear() {} tick() {} } }))
 vi.mock('@/voice/voice-answer', () => ({
-  VoiceAnswer: class { reset() {} last() { return null } onDelta() {} onToolUse() {} onResult() {} onSentBack() {} runStopped() {} },
+  VoiceAnswer: class { reset() {} last() { return null } onDelta() {} onToolUse() {} onResult() {} onSentBack() {} runStopped() {} unsaidBeside() { return null } },
 }))
 vi.mock('@/hooks/useWebSocket', () => ({ useEvent: () => {} }))
 
