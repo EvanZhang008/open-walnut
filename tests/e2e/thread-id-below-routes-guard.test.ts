@@ -478,6 +478,7 @@ const NO_CARD_WRITE: Record<string, string> = {
   'GET /thread-states': 'the state of each node asked for, over its own file: no thread named',
   'GET /threads-kept': 'which nodes keep Threads: no thread named',
   'GET /tasks/:id/threads': 'the whole list: no thread named',
+  'GET /tasks/:id/threads-watched': 'the threads of the tasks below that he watches: no thread named, nothing written',
   'POST /tasks/:id/threads/open': 'opens a new thread; its branch_of is read by threadIdNowOrBelow and nothing is written on that thread',
 }
 

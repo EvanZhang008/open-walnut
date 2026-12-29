@@ -2,12 +2,10 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { createMockConstants } from '../helpers/mock-constants.js';
+import { localDaemonNeverStarts } from '../helpers/local-daemon-never-starts.js';
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-external-import', { IS_EPHEMERAL: true }));
-vi.mock('../../src/providers/local-daemon.js', () => ({
-  // otherServiceHolding: the boot asks it while the daemon runs in process (in_process_daemon, on by default since 2026-11-24).
-  localDaemon: { ensureRunning: async () => {}, stopIfIsolated: async () => {}, otherServiceHolding: async () => null, port: 0 },
-}));
+vi.mock('../../src/providers/local-daemon.js', (importOriginal) => localDaemonNeverStarts(importOriginal));
 
 import { WALNUT_HOME } from '../../src/constants.js';
 import { startServer, stopServer } from '../../src/web/server.js';
