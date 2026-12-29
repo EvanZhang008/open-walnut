@@ -847,7 +847,7 @@ describe('the hook (useVoiceConversation.ts)', () => {
     expect(hook.match(/stop-word-listener/g)).toHaveLength(2); // the import below and a comment that names the file
     expect(body).toContain("const { StopWordListener } = await import('../voice/stop-word-listener');");
     expect(hook).not.toMatch(/^import .*stop-word-listener/m);
-    expect(hook).not.toMatch(/^import .*(?:stop-word\.worker|stop-word\.worklet|echo-subtract)/m);
+    expect(hook).not.toMatch(/^import .*(?:stop-word\.worker|stop-word\.worklet|echo-subtract|echo-delay)/m);
   });
 
   it('is asked for wherever a microphone is handed to the conversation, after it was', () => {

@@ -15,7 +15,7 @@ import ts from 'typescript';
 export const HEARING_FILES = {
   'voice-activity': ['voice-activity'],
   'answer-duck': ['answer-duck'],
-  'echo-subtract': ['echo-subtract'],
+  'echo-subtract': ['echo-subtract', 'echo-delay'],
   'stop-word': ['stop-word', 'stop-word-reader', 'stop-word-listener', 'stop-word.worker', 'stop-word.worklet'],
 } as const;
 export type HearingModule = keyof typeof HEARING_FILES;

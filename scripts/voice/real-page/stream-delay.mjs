@@ -14,7 +14,7 @@ const OUT = process.argv[2]
 if (!OUT || !fs.existsSync(path.join(OUT, 'results.jsonl'))) { console.error('usage: bun stream-delay.mjs <work>/out/<name> (a run made with --dump-streams)'); process.exit(2) }
 const RATE = 16000
 const MAX_LAG = RATE * 0.6
-/** The filter's reach around the delay it reports, in ms (echo-subtract.ts: LAG_GUARD 32 samples, 512 taps). */
+/** The filter's reach around the delay it reports, in ms (echo-delay.ts: LAG_GUARD 32 samples; echo-subtract.ts: 512 taps). */
 const UNDER_MS = 2.5
 const OVER_MS = 30.5
 /** A real delay that moved by more than this from one second to another has changed (the search steps by 1/16 ms). */

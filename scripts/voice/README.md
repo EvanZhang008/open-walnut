@@ -31,7 +31,7 @@ What it does not measure: whether the words are right, and how alike two voices 
 A change of what voice mode hears while it reads an answer aloud ships only after it was tried
 **a silent way**, with the runs on record. "What it hears" is the code of
 `web/src/voice/voice-activity.ts` and `answer-duck.ts` (talking over the answer) and of
-`echo-subtract.ts`, `stop-word.ts` and the stop word's reader, listener, worker and worklet (a lone "stop"):
+`echo-subtract.ts`, `echo-delay.ts`, `stop-word.ts` and the stop word's reader, listener, worker and worklet (a lone "stop"):
 a threshold, a time, a filter step, a stop phrase, a condition, a statement.
 `tests/web/voice/heard-self-test-guard.test.ts` fails until the steps below are done for the changed
 code, and names the declarations that changed. A comment, the layout, an import, a type or a

@@ -1,6 +1,6 @@
 /**
  * With headphones nothing of the answer is in the mic, and that is told from the mic staying at the
- * room's level (web/src/voice/echo-subtract.ts `staysAtRoom`), not only from six looks for a delay
+ * room's level (web/src/voice/echo-delay.ts `staysAtRoom`), not only from six looks for a delay
  * that find none. The class this guards: clips are cut from the first second of the first answer on
  * with headphones, after the waiting cue too, and a speaker whose sound stands out of the room within the
  * 600 ms looked through is not taken for them, nor for them on the word of a softer sound before.
