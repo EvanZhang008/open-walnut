@@ -126,7 +126,7 @@ describe('what a soft sound taught is not kept for a much louder one after it', 
     const { states } = heard(played, mic);
     const known = states.findIndex((s) => s.lagMs !== null);
     expect(known).toBeGreaterThan(-1);
-    expect(states[known]!.at - lead).toBeLessThan(0.7 * RATE);
+    expect(states[known]!.at - lead).toBeLessThan(0.7 * RATE); // wall-clock-ok: places in the made-up sound, counted in its samples; no clock is read
     expect(states.slice(known).every((s) => s.lagMs === 101)).toBe(true);
   });
 });
