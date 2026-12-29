@@ -138,6 +138,9 @@ function showsWords(child: ts.Node): boolean {
 /** A <button> a reader gets no words for: no text, no aria-label, no title. */
 function isUnnamedIconButton(n: ts.JsxElement | ts.JsxSelfClosingElement): boolean {
   if (tagName(n) !== 'button') return false;
+  // The room kept for a key that comes later: empty, disabled and hidden from readers, so there is nothing to name.
+  const bare = (name: string) => attrsOf(n).some((a) => ts.isJsxAttribute(a) && a.name.getText() === name && !a.initializer);
+  if (ts.isJsxSelfClosingElement(n) && bare('disabled') && bare('aria-hidden')) return false;
   for (const a of attrsOf(n)) {
     if (ts.isJsxSpreadAttribute(a)) return false; // its name may come with the spread
     const name = a.name.getText();

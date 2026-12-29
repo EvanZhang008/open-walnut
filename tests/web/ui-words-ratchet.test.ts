@@ -58,6 +58,11 @@ describe('UI standard: plain words', () => {
     expect(kinds('const a = <button onClick={f}><svg /></button>;')).toEqual(['iconOnly']);
     expect(kinds('const a = <button onClick={f}><CloseIcon /></button>;')).toEqual(['iconOnly']);
     expect(kinds('const X = <svg />; const a = <button onClick={f}>{X}</button>;')).toEqual(['iconOnly']);
+    // Room kept for a key is empty, disabled and hidden from readers, all three; an icon in it is a key again.
+    expect(kinds('const a = <button className="btn" disabled aria-hidden />;')).toEqual([]);
+    expect(kinds('const a = <button aria-hidden />;')).toEqual(['iconOnly']);
+    expect(kinds('const a = <button disabled={busy} aria-hidden />;')).toEqual(['iconOnly']);
+    expect(kinds('const a = <button disabled aria-hidden><svg /></button>;')).toEqual(['iconOnly']);
     expect(kinds('const a = <button title="Close" onClick={f}><svg /></button>;')).toEqual([]);
     expect(kinds('const a = <button aria-label="Close"><svg /></button>;')).toEqual([]);
     expect(kinds('const T = "Not right?"; const a = <button>{T}</button>;')).toEqual([]);
