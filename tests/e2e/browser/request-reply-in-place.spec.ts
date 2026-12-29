@@ -419,6 +419,8 @@ for (const s of IN_A_ROW) {
       expect(await inSight(), `${i + 1} sent`).toEqual(SAID.slice(0, i + 1))
       await still(page, `10-${s.view}-sent-${i + 1}`, s)
       if (i < SAID.length - 1) {
+        // His next letter comes before the server has the answer (List), and after it (Time): the field stands the same (2026-12-29: 80 px lower after it).
+        if (!i && s.view === 'time') await expect(box.getByText('Sent', { exact: true })).toBeVisible({ timeout: 30_000 })
         await page.keyboard.type('.')
         const field = await typing()
         expect(Math.abs(field.top - was.top), `the field he types on in, after ${i + 1}`).toBeLessThan(1)

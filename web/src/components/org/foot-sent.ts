@@ -104,10 +104,25 @@ export function replyStays(el: Element | null | undefined): FieldStays | null {
   return list ? { el, was: { ...placeInList(el, el.getBoundingClientRect().bottom), end: true }, unread: unreadInSight(list).filter((x) => !el.contains(x)) } : null;
 }
 
-/** The same for `field`, which comes in for what he types on with after a send from another one, `from`: it stands where that one stands, or he would look for his next letter lower down (2026-12-26: 94 px at 1568, 130 px at 390). Null: that one is not drawn any more. */
-export function fieldStays(field: Element, from: Element | null): FieldStays | null {
-  const list = from?.getClientRects().length ? scrollerOf(field) : null;
-  return list && { el: field, was: placeInList(from!), unread: unreadInSight(list).filter((x) => !x.contains(field)) };
+/** The field he sent from, and how far down its message it stands: found there once the field is drawn no more. */
+export interface SentFrom { field: Element; message: Element | null; down: number }
+export function sentFrom(field: Element | null): SentFrom | null {
+  const message = field?.closest(MESSAGE) ?? null;
+  return field && { field, message, down: message ? field.getBoundingClientRect().top - message.getBoundingClientRect().top : 0 };
+}
+/** Where that field stands on the screen, or stood before the server had his words and only they are drawn there. Null: nor is its message. */
+function placeOfSent({ field, message, down }: SentFrom): Place | null {
+  if (field.getClientRects().length) return placeInList(field);
+  return message?.getClientRects().length ? placeInList(message, message.getBoundingClientRect().top + down) : null;
+}
+
+/**
+ * The same for `field`, which comes in for what he types on with after a send from another one, `from`: it stands where that one stands, or he would look for his next letter
+ * lower down (2026-12-26: 94 px at 1568, 130 px at 390), and where it stood, when the server was faster than his next letter (2026-12-29: 80 px). Null: neither it nor its message is drawn any more.
+ */
+export function fieldStays(field: Element, from: SentFrom | null): FieldStays | null {
+  const was = from && placeOfSent(from), list = was && scrollerOf(field);
+  return list ? { el: field, was, unread: unreadInSight(list).filter((x) => !x.contains(field)) } : null;
 }
 
 /** About a line of his words, in px: that much of a message in sight is his words in sight. */

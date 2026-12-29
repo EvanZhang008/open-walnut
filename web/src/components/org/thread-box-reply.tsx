@@ -49,7 +49,7 @@ import { MESSAGE_KEYS } from './message-keys';
 import { useHeldState } from '@/hooks/held-state';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useAnsweredStands } from './card-foot-field';
-import { fieldStays, keepField, replyStays, type FieldStays } from './foot-sent';
+import { fieldStays, keepField, replyStays, sentFrom, type FieldStays, type SentFrom } from './foot-sent';
 import { sendPick } from './last-pick';
 import { filedAs, saidInPlace, sentNow, settle, type SentInPlace } from './sent-in-place';
 import { FollowUp } from './thread-card-answer';
@@ -201,8 +201,8 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   useLayoutEffect(() => { sentNowRef.current = sent; }, [sent]);
   // The focus is in the field under his sent words (`stays`): he may type on. Once he left it, and they are taken, it closes.
   const [stays, setStays] = useState(false);
-  const [ready, setReady] = useState(false), readyFrom = useRef<HTMLTextAreaElement | null>(null);
-  const standReady = useLeanCallback((from: HTMLTextAreaElement | null) => { readyFrom.current = from; setReady(!!from); }, []);
+  const [ready, setReady] = useState(false), readyFrom = useRef<SentFrom | null>(null);
+  const standReady = useLeanCallback((from: HTMLTextAreaElement | null) => { readyFrom.current = sentFrom(from); setReady(!!from); }, []);
   // What he sent from here before the one in the field's room, in order: it stands here for as long as he is on the card, a message in a Request, else in a line over the field.
   const [before, setBefore] = useState<readonly SentInPlace[]>([]);
   // The field is his again: what stood in its room stands with those before it (2026-12-26: on a decision he answered it was dropped

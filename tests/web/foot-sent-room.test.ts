@@ -5,7 +5,7 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { parseHTML } from 'linkedom'
 
-const { roomOver, unreadInSight, seesMessage } = await import('../../web/src/components/org/foot-sent')
+const { fieldStays, roomOver, sentFrom, unreadInSight, seesMessage } = await import('../../web/src/components/org/foot-sent')
 let doc: Document
 beforeAll(() => {
   const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
@@ -71,6 +71,38 @@ describe('how far the list goes up for a sentence of his', () => {
     tall(card.querySelector('.org-thread-head')!, name)
     tall(card.querySelector('.org-request-title')!, title)
     expect(roomOverUnread(ul as HTMLElement)).toBe(room)
+  })
+})
+
+describe('the field that comes in for his next words after an answer in a decision\'s own field', () => {
+  // 2026-12-29: the server had his words before his next letter, the field he sent from was drawn no more, and the next one came in 80 px lower.
+  it.each([
+    ['still drawn: where it stands', true, 0, 320],
+    ['drawn no more: where it stood in its message', false, 0, 320],
+    ['drawn no more, and he scrolled since: as far down its message', false, -50, 270],
+  ] as const)('%s', (_name, drawn, scrolled, top) => {
+    const ul = list([200, false])
+    const at = (el: Element, y: number, shown = true) => { el.getBoundingClientRect = () => ({ top: shown ? y : 0, bottom: y + 30 }) as DOMRect; el.getClientRects = () => (shown ? [{}] : []) as never }
+    const [message] = Array.from(ul.children), old = doc.createElement('textarea'), next = doc.createElement('textarea')
+    message!.append(old)
+    ul.append(next)
+    at(message!, 200); at(old, 320); at(next, 400)
+    Object.defineProperty(ul, 'scrollHeight', { value: 900 }); Object.defineProperty(ul, 'clientHeight', { value: 400 })
+    const from = sentFrom(old)
+    at(message!, 200 + scrolled); at(old, 320 + scrolled, drawn)
+    if (!drawn) old.remove()
+    expect(fieldStays(next, from)?.was?.top).toBe(top)
+  })
+  it('its message is drawn no more either: it stays where it comes in', () => {
+    const ul = list([200, false]), old = doc.createElement('textarea'), next = doc.createElement('textarea')
+    const [message] = Array.from(ul.children)
+    message!.append(old)
+    ul.append(next)
+    const from = sentFrom(old)
+    for (const el of [message!, old]) el.getClientRects = () => [] as never
+    message!.remove()
+    expect(fieldStays(next, from)).toBeNull()
+    expect(fieldStays(next, sentFrom(null))).toBeNull()
   })
 })
 
