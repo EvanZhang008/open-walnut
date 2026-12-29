@@ -47,7 +47,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { startFront, type Front, type Hit, type Kind } from './failing-front'
 import { RETURNING_VISITOR_FOLDS } from './pw-storage'
 import { onShownPage } from './shown-page-helpers'
-import { servedBuildDir } from './test-spa'
+import { moduleUrl, servedBuildDir } from './test-spa'
 
 test.use({ viewport: { width: 1440, height: 900 } })
 test.setTimeout(240_000)
@@ -90,13 +90,24 @@ const OUT = process.env.BOOT_MATRIX_OUT ? path.resolve(process.cwd(), process.en
 const SHOTS = process.env.BOOT_MATRIX_SHOTS ? path.resolve(process.cwd(), process.env.BOOT_MATRIX_SHOTS) : null
 const STORED = [{ name: 'walnut-todo-panel-design', value: 'project' }, ...RETURNING_VISITOR_FOLDS]
 
+/**
+ * The chunk that holds the session panel, which App imports, or its stylesheet: asked of the build
+ * (test-spa.ts moduleUrl) when a case runs. App shares that chunk with other screens, so the bundler
+ * names it after whichever module it likes: it was SessionPanel-*, then DraftSessionPanel-*.
+ */
+const panelFile = (ext: 'js' | 'css'): RegExp => {
+  const chunk = /^\/assets\/([\w-]+)-[0-9a-f]{12}\.js$/.exec(moduleUrl('/src/components/sessions/SessionPanel.tsx'))?.[1]
+  if (!chunk) throw new Error('the build names the session panel\'s chunk another way')
+  return new RegExp(`^/assets/${chunk}-[0-9a-f]{12}\\.${ext}$`)
+}
+
 const FILES = {
   'global stylesheet': { re: /^\/assets\/global-styles-[0-9a-f]{12}\.css$/, css: true },
   'App stylesheet': { re: /^\/assets\/App-[0-9a-f]{12}\.css$/, css: true },
-  'a stylesheet App imports': { re: /^\/assets\/SessionPanel-[0-9a-f]{12}\.css$/, css: true },
+  'a stylesheet App imports': { get re() { return panelFile('css') }, css: true },
   'main stylesheet': { re: /^\/assets\/main-[0-9a-f]{12}\.css$/, css: true },
   'App code': { re: /^\/assets\/App-[0-9a-f]{12}\.js$/, css: false },
-  'a chunk App imports': { re: /^\/assets\/SessionPanel-[0-9a-f]{12}\.js$/, css: false },
+  'a chunk App imports': { get re() { return panelFile('js') }, css: false },
   'main code': { re: /^\/assets\/main-[0-9a-f]{12}\.js$/, css: false },
   'plugin loader code': { re: /^\/assets\/loader-[0-9a-f]{12}\.js$/, css: false },
   'entry script': { re: null, css: false },
