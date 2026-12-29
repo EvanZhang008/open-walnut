@@ -41,6 +41,8 @@ final class SilentPhone {
     /// someone talks in; nil: the server gives previews only.
     var hearsAhead: ((Double) async throws -> String?)?
     var heardAhead: [Double] = []
+    /// It hears how long someone talks in a take, and writes that: "1.0".
+    var hearsHowLong = false
     var cuts: [String] = []
     /// How many of the next takes get no answer from the server.
     var loses = 0
@@ -95,16 +97,23 @@ final class SilentPhone {
                 throw URLError(.networkConnectionLost)
             }
             if let after = self?.hearsAfter, after > .zero { try await Task.sleep(for: after) }
+            if self?.hearsHowLong == true { return Self.howLong(data) }
             guard let self, !self.hears.isEmpty else { return "turn on the lights" }
             return self.hears.removeFirst()
         }
     }
 
     private func hear(soFar wav: Data) async throws -> String? {
+        if hearsHowLong { return Self.howLong(wav) }
         guard let hearsAhead else { return nil }
         let seconds = Double(wav.count - VoiceLiveWords.wavHeaderBytes) / 32_000
         heardAhead.append(seconds)
         return try await hearsAhead(Self.talked(in: wav))
+    }
+
+    private static func howLong(_ wav: Data) -> String {
+        let seconds = talked(in: wav)
+        return seconds < 0.1 ? "" : String(format: "%.1f", seconds)
     }
 
     /// Seconds of the take as loud as someone near: 20 ms at a time.

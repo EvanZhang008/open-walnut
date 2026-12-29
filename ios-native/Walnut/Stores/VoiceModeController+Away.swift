@@ -146,6 +146,11 @@ extension VoiceModeController {
     /// in front, where the page says it.
     func sayFromBehind(_ line: String, chinese: String, said words: String? = nil) -> Bool {
         guard !isAppActive(), goesOnAway else { return false }
+        // Not over them: said once what they say now is sent.
+        guard recorder.state != .recording, !takeOpens else {
+            olderNotSent = true
+            return true
+        }
         // With no network and wind on the microphone, not after every gust. Never out loud with the earphones
         // out: the page has the words with why.
         guard !notAloud, Date() >= troubleSaidAgainFrom else {

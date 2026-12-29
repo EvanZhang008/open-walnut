@@ -68,6 +68,8 @@ struct TalkPauseDetector {
     /// How loud their voice is on average, once 5 readings told it.
     private var voiceDB: Float?
     private var voiceReadings: Float = 0
+    /// The same, with nothing learned from a far sound.
+    private var talkerDB: Float?
     private var onlyFarSince: TimeInterval?
 
     /// How long nothing at all was heard, not even a sound softer than speech; nil right after
@@ -98,6 +100,9 @@ struct TalkPauseDetector {
     mutating func noteSpeechBefore() { heardSpeech = max(heardSpeech, minSpeech) }
 
     var isInAQuietRoom: Bool { floorDB.map { $0 <= quietRoomDB } ?? false }
+
+    /// As loud as whoever talked in this take: a passer-by, whose sound let it end, is not.
+    var nearDB: Float { isInAQuietRoom ? thresholdDB : max(thresholdDB, talkerDB.map { $0 - underVoiceDB } ?? thresholdDB) }
 
     /// A sound as loud as speech within the last second, too short so far to be taken for it.
     var mayJustHaveBegun: Bool {
@@ -156,5 +161,6 @@ struct TalkPauseDetector {
         voiceReadings += 1
         let voice = voiceDB ?? reading
         voiceDB = min(loudestVoiceDB, voice + (reading - voice) * max(1 / voiceReadings, isFar ? 0.015 : 0.05))
+        if !isFar { talkerDB = voiceDB }
     }
 }

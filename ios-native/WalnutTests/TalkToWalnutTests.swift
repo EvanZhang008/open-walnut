@@ -1607,6 +1607,13 @@ final class TalkPauseDetectorTests: XCTestCase {
         XCTAssertEqual(time, 3.5 + 0.1 + 2, accuracy: 0.15)
     }
 
+    /// Nor is its sound taken for them going on (`VoiceGoesOnTests`).
+    func testAPasserByIsNotAsNearAsTheyWere() {
+        var detector = pausing()
+        _ = run(&detector, passerBy(over: -54))
+        XCTAssertGreaterThan(detector.nearDB, -35)
+    }
+
     func testASofterVoiceInAQuietRoomKeepsTheTakeOpen() {
         var detector = pausing()
         XCTAssertEqual(run(&detector, passerBy(over: -65)).0, .keepListening)

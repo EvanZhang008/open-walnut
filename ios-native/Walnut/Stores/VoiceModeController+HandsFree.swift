@@ -159,19 +159,35 @@ extension VoiceModeController {
         return true
     }
 
-    /// The answer is about to be read on: a word said before the voice sounds stops it again, at the room's
-    /// own level, as there is no voice in the microphone yet.
-    func listenUntilItSounds() {
-        let level = detector.thresholdDB
-        Task { [weak self] in
-            while let self, let duplex = self.duplex, self.speakingSoon || self.speaker.isSpeaking, !duplex.speaker.sounds {
-                if self.speaker.isSpeaking, duplex.heardSinceTheTake(over: level) {
-                    return self.bargeIn(from: DuplexInput.keepSeconds)
+    /// They paused, their words are on the way, and nothing records them until the session is quiet or was
+    /// read: when they go on meanwhile, another take opens from where the last one ended. No longer than a
+    /// moment, and not once the voice sounds: talking over it is `bargeIn`'s, with its echo in the microphone.
+    func listenForMore() {
+        mayGoOn = duplex != nil && goesOnWithin > 0
+        goesOnWatch?.cancel()
+        let until = Date().addingTimeInterval(goesOnWithin)
+        goesOnWatch = Task { [weak self] in
+            while !Task.isCancelled, let self, self.mayGoOn {
+                guard Date() < until || self.retrying, !self.isClosed, self.listensOnItsOwn, self.recorder.state != .recording,
+                      self.duplex?.speaker.sounds != true else {
+                    self.mayGoOn = false
+                    return
+                }
+                if self.recorder.state == .idle, !self.takeOpens, !self.retrying, self.waitingCards.isEmpty, self.wentOn {
+                    if self.speaker.isSpeaking {
+                        self.bargeIn(from: DuplexInput.keepSeconds)
+                    } else if !self.speakingSoon {
+                        self.speechBeforeTake = true
+                        await self.startTake(fromTap: true)
+                    }
                 }
                 try? await Task.sleep(for: .milliseconds(30))
             }
         }
     }
+
+    /// As loud as their words were, since that take, and in no take.
+    private var wentOn: Bool { mayGoOn && duplex?.heardSinceTheTake(over: detector.nearDB) == true }
 
     /// What a take that began over the voice turned out to hold. Nothing, or only the voice's own
     /// words: it stopped itself. Told to the detector, and to the log without a word of either.
@@ -191,7 +207,9 @@ extension VoiceModeController {
     /// `byPerson`: the person opened this take to talk (a tap of the mic, talking over the
     /// voice), so nothing arriving makes it give way (`takeMayHoldWords`).
     private func startTake(fromTap: Bool, byPerson: Bool = true, preRoll: TimeInterval = 0.2, answerWaits: Bool = false) async {
-        let spokeBefore = speechBeforeTake
+        let goesOn = wentOn
+        let spokeBefore = speechBeforeTake || goesOn
+        let preRoll = goesOn ? DuplexInput.keepSeconds : preRoll
         speechBeforeTake = false
         let over = saidOver
         saidOver = nil
@@ -219,7 +237,7 @@ extension VoiceModeController {
         // The turn is read on once it says more, and the speaker reads no more of what it was stopped in.
         if !standsBy { speaker.stop(handoff: true) }
         AppLog.info("voice-mode", "listening", [
-            "source": preRoll >= Self.bargeInPreRoll ? "talked over the voice" : fromTap ? "tap" : standsBy ? "while it works" : "on its own",
+            "source": goesOn ? "they went on" : preRoll >= Self.bargeInPreRoll ? "talked over the voice" : fromTap ? "tap" : standsBy ? "while it works" : "on its own",
         ])
         let started = await openMic(preRoll: preRoll)
         takePreRoll = duplex != nil ? preRoll : 0
@@ -236,7 +254,8 @@ extension VoiceModeController {
             yieldTake(reason: "opened too late")
             return
         }
-        takeStandsBy = standsBy
+        // What the session said meanwhile is told as unheard once these words go out.
+        takeStandsBy = standsBy || goesOn && answerIsDue
         // Standing by, the first word wakes it.
         if !isQuiet, !standsBy { WalnutAPI.wakeVoiceEngine() }
         var detector = TalkPauseDetector()
@@ -336,7 +355,7 @@ extension VoiceModeController {
                         "seconds": String(Int(elapsed)), "source": decision == .tooLong ? "max-duration" : "pause",
                     ])
                     self.logTakeEnd(decision == .tooLong ? "max duration" : "pause", seconds: elapsed)
-                    Task { await self.finishTake() }
+                    Task { await self.finishTake(byPause: true) }
                 case .noSpeech where level >= self.detector.thresholdDB:
                     // Someone may be starting to talk: the next take would lack their first word.
                     continue

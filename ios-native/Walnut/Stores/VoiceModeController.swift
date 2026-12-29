@@ -205,6 +205,11 @@ final class VoiceModeController {
     /// otherwise, and empty when a tap stopped the voice.
     @ObservationIgnored var saidOver: String?
     @ObservationIgnored var takeSaidOver: String?
+    /// A pause ended the last take, and the voice has not sounded since (`listenForMore`).
+    @ObservationIgnored var mayGoOn = false
+    @ObservationIgnored var goesOnWatch: Task<Void, Never>?
+    /// How long after their words are heard that is watched for.
+    @ObservationIgnored var goesOnWithin: TimeInterval = 4
     @ObservationIgnored var stopsOnAPhrase: () -> Bool = { ServerClientSettings.shared.isOn(StopPhrase.experiment) }
     /// The person opened this take (a tap, or talking over the voice): it may hold words
     /// the detector cannot hear, so nothing on its way gives way over it.
@@ -434,8 +439,9 @@ final class VoiceModeController {
     }
 
     /// `pausesIfEmpty`: the person tapped a take the detector heard nothing in; if the
-    /// engine finds no words either, the tap meant pause.
-    func finishTake(pausesIfEmpty: Bool = false) async {
+    /// engine finds no words either, the tap meant pause. `byPause`: they only stopped for a moment, and
+    /// may go on.
+    func finishTake(pausesIfEmpty: Bool = false, byPause: Bool = false) async {
         // Background time from Stop to the send's answer: the person may lock the
         // phone or switch apps right after tapping send. The recorder's own
         // assertion ends with the transcription, before the words go out.
@@ -455,6 +461,7 @@ final class VoiceModeController {
                 await hearAhead.claim(takeURL: url, level: stillLevel, calmLevel: calmLevel, takesWords: takesWords)
             } : nil)
             let nobodyAnswered = await hanging?.end() ?? false
+            if byPause { listenForMore() }
             guard let text = heard else {
                 // The recorder kept the audio (or there was nothing to keep) and set
                 // its own sentence; the notice rows show it with Retry.
@@ -466,10 +473,7 @@ final class VoiceModeController {
                     if recorder.lastTakeHadNoWords { noteNoWords(take: takeID, heldASound: heldASound) }
                     if !pausesIfEmpty, recorder.lastTakeHadNoWords {
                         if over?.isEmpty == false, hearWhatCameSince(over: over) { return }
-                        if readWhatTheSoundStopped() {
-                            listenUntilItSounds()
-                            return
-                        }
+                        if readWhatTheSoundStopped() { return }
                     }
                     cutHeldAnswer()
                     if pausesIfEmpty {
