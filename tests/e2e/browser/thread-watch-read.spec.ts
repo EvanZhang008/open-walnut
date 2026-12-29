@@ -369,7 +369,7 @@ test('more than the card has room for: the dot stays until the newest was in sig
   const float = page.getByTestId('thread-watch-card'), row = (n: number) => float.getByTestId('org-request-response').filter({ hasText: `Row ${n} is laid.` }).last()
   // Its first line stands in the card's head, so the message itself is the last one, not one with those words.
   const newest = float.getByTestId('org-request-response').last()
-  for (let n = 1; n <= 6; n++) await nodeSays(request, look!.lead, TILES, { state: 'answered', reply: `Row ${n} is laid. ${PARA.repeat(6)}` })
+  for (let n = 1; n <= 9; n++) await nodeSays(request, look!.lead, TILES, { state: 'answered', reply: `Row ${n} is laid. ${PARA.repeat(6)}` })
   await expect.poll(() => lit(page, TILES)).toBe(true)
   await openAt(page, 1568, TILES, 'Lay the tiles')
   await expect(row(1), 'from the first of them').toBeInViewport()
