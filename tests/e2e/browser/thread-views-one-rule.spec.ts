@@ -186,7 +186,9 @@ for (const width of WIDTHS) {
     await card(page, HEATER[width]).getByTestId('thread-ack-stay-clear').filter({ visible: true }).first().click()
     await framesDrawn(page, 30)
     await expect(box.getByTestId('org-request-fold')).toHaveCount(1)
-    await expect(box.getByTestId('org-request-fold')).toContainText(/Acknowledged\s*\u00b7\s*1/)
+    // The line says the word alone, no number: what it holds is its own mark, his question and the answer he read.
+    await expect(box.getByTestId('org-request-fold')).toHaveText(/^\W*Acknowledged\s*$/)
+    await expect(box.getByTestId('org-request-fold')).toHaveAttribute('data-holds', '2')
     await expect(box.getByText('Bench 9:'), 'what he read is folded').toBeHidden()
     await expect(acks(box), 'what he has not read stays').toHaveCount(1)
     await box.getByTestId('org-request-fold').scrollIntoViewIfNeeded()
