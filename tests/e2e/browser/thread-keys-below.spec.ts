@@ -648,7 +648,9 @@ for (const width of WIDTHS) {
       const box = boxOf(card, msg(width, HEAD, part))
       await bring(box)
       await box.getByTestId('org-thread-entry-ack').click()
-      await expect(box, `${part} greys in place`).toHaveAttribute('data-ack-stay-box', /.*/)
+      // The last one leaves nothing on the card for him, so once the server took it the card is grey whole, and no box of it by itself.
+      if (part === parts.at(-1)) await expect(card, `${part} greys in place, with the card`).toHaveAttribute('data-ack-stay', '')
+      else await expect(box, `${part} greys in place`).toHaveAttribute('data-ack-stay-box', '')
     }
     // Every one acknowledged, one snoozed: the greyed card still stands there, and its head says it waits.
     await expect(card).toBeVisible()
