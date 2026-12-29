@@ -37,7 +37,7 @@ vi.mock('@/contexts/TasksContext', () => ({ useTaskStoreActions: () => null }))
 vi.mock('@/hooks/useExperimental', () => ({ useExperimental: () => false, experimentalOn: () => false }))
 vi.mock('@/utils/log', () => ({ log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} } }))
 
-const { useOrgThreads, useOrgThreadsShown, resetOrgThreadsForTest } = await import('../../web/src/components/org/useOrgThreads')
+const { useOrgThreads, useOrgThreadsShown, useOrgThreadsTitle, resetOrgThreadsForTest } = await import('../../web/src/components/org/useOrgThreads')
 
 const NODE = 'vp-node-1'
 const thread = (title: string): OrgThread => ({
@@ -188,5 +188,17 @@ describe('the number on the chat, where time alone moves it', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(90_000) })
     expect(said, 'its read is still on its way').toBe(1)
     expect(draws, 'the list draws for none of it').toBe(list)
+  })
+
+  it('names the card that came back on top within a minute with no read, for a hover title', async () => {
+    let title: string | undefined
+    const pill = createRoot(document.createElement('div'))
+    await act(async () => { pill.render(createElement(() => { title = useOrgThreadsTitle(NODE); return null })) })
+    const older = { ...thread('Older answer'), id: 'th-d4e5f6', state: 'answered', reply: 'The shed is locked.', replyAt: '2026-12-10T00:00:00.000Z', createdAt: '2026-12-10T00:00:00.000Z', updatedAt: '2026-12-10T00:00:00.000Z' } as unknown as OrgThread
+    await emit('_ws:reconnected'); await answerAll([...back(90_000), older])
+    expect(title).toBe('Older answer')
+    await act(async () => { await vi.advanceTimersByTimeAsync(150_100) })
+    expect(title, 'its read is still on its way').toBe('Back soon')
+    await act(async () => { pill.unmount() })
   })
 })

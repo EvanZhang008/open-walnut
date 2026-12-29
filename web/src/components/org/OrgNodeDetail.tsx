@@ -43,7 +43,7 @@ import { TaskBoardPane } from '@/components/board/TaskBoardPane';
 import { LiveActivityLine } from '@/components/board/LiveActivityLine';
 import { useFirstLiveTask } from '@/stores/live-activity-store';
 import { useSessionSend } from '@/hooks/useSessionSend';
-import { useOrgThreads, useOrgThreadsShown, useThreadsSource } from './useOrgThreads';
+import { useOrgThreads, useOrgThreadsShown, useOrgThreadsTitle, useThreadsSource } from './useOrgThreads';
 import { useNeedsHimCount } from './thread-needs-him';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { timeAgo } from '@/utils/time';
@@ -375,10 +375,11 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
   useEffect(() => { if (threadsShown && threadsId && threadsNews) markThreadsSeen(threadsId, threadsNews); }, [threadsShown, threadsId, threadsNews]);
   const threadsNew = !threadsShown && !!threadsId && threadsUnread(threadsId, threadsNews);
   // The live list when it is read here, else the node's own status (the count every surface shows).
-  // Counted again when the minute moves how many show, as the chat's chip is.
+  // Counted again when the minute moves how many show, as the chat's chip is, or which card the pill's hover title names.
   const shownNow = useOrgThreadsShown(threadsId);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- shownNow stands for the clock the count reads
-  const threadsCounted = useMemo<ThreadCounts | undefined>(() => (threads.threads ? threadCounts(threads.threads) : row.threads), [threads.threads, row.threads, shownNow]);
+  const titleNow = useOrgThreadsTitle(threadsId);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- shownNow and titleNow stand for the clock the count reads
+  const threadsCounted = useMemo<ThreadCounts | undefined>(() => (threads.threads ? threadCounts(threads.threads) : row.threads), [threads.threads, row.threads, shownNow, titleNow]);
   // With the sweep on, the cards that still need him: the number the list's bar, chips and group heads say (thread-needs-him.ts).
   const needsCount = useNeedsHimCount(threadsId, threads.threads);
   const threadsCount = needsCount ?? threadsCounted?.shown ?? 0;

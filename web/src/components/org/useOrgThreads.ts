@@ -12,7 +12,7 @@ import { useTaskStoreActions } from '@/contexts/TasksContext';
 import { statusWithThreads } from '@/hooks/status-prediction';
 import { useExperimental } from '@/hooks/useExperimental';
 import { threadCounts } from '@open-walnut/thread-groups';
-import { sharedAnswers } from '@open-walnut/thread-view';
+import { sharedAnswers, type ThreadCounts } from '@open-walnut/thread-view';
 import { log } from '@/utils/log';
 import { runWhenVisible } from '@/utils/page-visibility';
 import { pageRests, runNowOrWhenShown } from '@/utils/page-rests';
@@ -401,24 +401,30 @@ export function orgThreadsNow(taskId: string | undefined): readonly OrgThread[] 
   return taskId ? nodes.get(taskId)?.drawn ?? null : null;
 }
 
-const shownOf = new WeakMap<readonly OrgThread[], { minute: number; n: number }>();
+const countsOf = new WeakMap<readonly OrgThread[], { minute: number; counts: ThreadCounts }>();
 /** The threads' news and the page's minute, for a count that time alone can move (a snooze's end, a message held back a day). */
 const subscribeTimed = (fn: () => void) => { const offs = [subscribe(fn), subscribeMinute(fn)]; return () => { for (const off of offs) off(); }; };
+/** A node's counts from what the page last drew, counted once a minute for all who ask (null: not read yet). */
+function countsNow(taskId: string | undefined): ThreadCounts | null {
+  const drawn = taskId ? nodes.get(taskId)?.drawn : null;
+  if (!drawn) return null;
+  const minute = minuteNow();
+  let said = countsOf.get(drawn);
+  // By the clock itself, not the minute's start: a list drawn at a snooze's end counts that card at once.
+  if (said?.minute !== minute) { said = { minute, counts: threadCounts(drawn) }; countsOf.set(drawn, said); }
+  return said.counts;
+}
 /**
  * How many of a node's threads show for him now (threadCounts `shown`), from what the page last drew, counted again each minute.
  * Starts no read: whatever shows the node's threads reads them (useOrgThreads). A count that did not
  * move draws nothing, so a chip with this count stays still while a thread's title or state changes.
  */
 export function useOrgThreadsShown(taskId: string | undefined): number {
-  return useSyncExternalStore(subscribeTimed, () => {
-    const drawn = taskId ? nodes.get(taskId)?.drawn : null;
-    if (!drawn) return 0;
-    const minute = minuteNow();
-    let said = shownOf.get(drawn);
-    // By the clock itself, not the minute's start: a list drawn at a snooze's end counts that card at once.
-    if (said?.minute !== minute) { said = { minute, n: threadCounts(drawn).shown }; shownOf.set(drawn, said); }
-    return said.n;
-  });
+  return useSyncExternalStore(subscribeTimed, () => countsNow(taskId)?.shown ?? 0);
+}
+/** The card those counts name (threadCounts `title`), for a hover title: time alone can put another card there while the number stays. */
+export function useOrgThreadsTitle(taskId: string | undefined): string | undefined {
+  return useSyncExternalStore(subscribeTimed, () => countsNow(taskId)?.title);
 }
 
 /** Test seam: forget every node (a module store outlives a test's page). */

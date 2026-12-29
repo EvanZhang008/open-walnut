@@ -31,6 +31,24 @@ describe('the page\'s Threads door on a served card that asks the question it ke
     expect(t).toEqual(stored)
     expect(keptQuestionOf(t)?.ask).toBe('Larch or oak?')
   })
+  // Each word the list alone says (LIST_SAYS), left on a row, makes it differ from a write's answer: a press draws the whole list again.
+  it.each([
+    ['stands', { stands: 'working' }],
+    ['atWork', { atWork: true }],
+    ['a named group', { group: 'read' }],
+  ])('%s comes home from neither the list nor one thread', async (_what, said) => {
+    answers.next = { threads: [{ ...stored, ...said }], digest: 'd1' }
+    expect((await fetchOrgThreads('t-1'))[0]).toEqual(stored)
+    answers.next = { thread: { ...stored, ...said } }
+    expect(await fetchOrgThread('t-1', stored.id)).toEqual(stored)
+  })
+  it('the stored mark of a named parent thread stays on the row in both', async () => {
+    const parent = { ...stored, group: true }
+    answers.next = { threads: [parent], digest: 'd1' }
+    expect((await fetchOrgThreads('t-1'))[0]).toEqual(parent)
+    answers.next = { thread: parent }
+    expect(await fetchOrgThread('t-1', stored.id)).toEqual(parent)
+  })
   it('an answer that brings only what changed is read back too', async () => {
     answers.next = { threads: [{ ...stored, id: 'th-000000000002' }, { ...stored, title: 'Before' }], digest: 'd1' }
     await fetchOrgThreads('t-1')

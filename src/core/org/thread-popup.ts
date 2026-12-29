@@ -32,6 +32,7 @@ import { aboveOn, DONE_TASK_REASONS, mayListAbove, sharedAnswers, watchedNow, ty
 import { switchEpoch } from '../switch-epoch.js';
 import { freezeReadForTests } from './frozen-read.js';
 import { isReadOnlyThread, markReadOnly } from './thread-kept.js';
+import { newestChangeFirst } from './thread-order.js';
 import type { NodeViewReader } from './node-view-readers.js';
 
 export { setThreadsPopUp, stampAskIds, threadsPopUpNow, threadsPopUpOn } from './thread-popup-rules.js';
@@ -258,7 +259,7 @@ export async function poppedIndex(opts: { all?: readonly Task[]; onlyViewer?: st
       byViewer.set(v, list);
     }
   }
-  for (const list of byViewer.values()) list.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  for (const [v, list] of byViewer) byViewer.set(v, newestChangeFirst(list));
   return { byViewer, owners: owners.map((o) => o.id) };
 }
 
