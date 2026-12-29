@@ -11,7 +11,9 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-thread-la
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { coversNow } from '../../../src/core/org/thread-keep-one.js'
+import { beforeMerge, noteLeft } from '../../../src/core/org/thread-merge-left.js'
 import { splitBack } from '../../../src/core/org/thread-merge-back.js'
+import { undoThreadChange } from '../../../src/core/org/thread-change-undo.js'
 import { requestsOf, validReplies } from '../../../src/core/org/thread-requests.js'
 import { descriptionOf } from '../../../src/core/org/thread-said.js'
 import { standsIn } from '../../../src/core/org/thread-text-stands.js'
@@ -87,6 +89,25 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       }
     }
     expect(wrong).toEqual([])
+  })
+  // The split took the message of the merge's words along, so the kept card filed them once more as its own last word.
+  it.each([['the merge first', true], ['the split first', false]] as const)('a merge and then a split, taken back with %s, leave no message of the merge\'s words', async (_what, mergeFirst) => {
+    const node = `garden-back-${onDb ? 'd' : 'f'}${mergeFirst ? 1 : 2}`, by = `task:${node}` as Any, at = (min: number) => new Date(T0 - min * 60_000).toISOString()
+    vi.setSystemTime(T0)
+    const card = (id: string, title: string, k: number) => ({ id, title, titled: true, state: 'answered', createdAt: at(300), updatedAt: at(60), reply: `${title}: where it stands.`, replyAt: at(70), reply_by: 'agent',
+      messages: [1, 2].map((i) => ({ id: `tm-${id.slice(3)}0${i}`, at: at(280 - k - i * 20), text: `${title}, question ${i}`, via: 'chat', readsNothing: true, answer: { text: `${title}, answer ${i}`, at: at(278 - k - i * 20) } })) })
+    await store.writeThreadsFor(node, () => ({ file: { version: 1, taskId: node, threads: [card('th-00000000ca01', 'Fence', 5), card('th-00000000ca02', 'Compost', 0)] } as Any, out: null }))
+    const said = async () => Object.fromEntries((await store.readThreads(node)).threads.filter((t) => !t.mergedInto).map((t: Any) => [t.id, [t.reply, [t.opener, ...t.messages].flatMap((m: Any) => (m ? [m.text, ...validReplies(m.replies).map((r) => r.text)] : []))]]))
+    for (const t of ['Fence', 'Compost']) await store.patchThread(node, t === 'Fence' ? 'th-00000000ca01' : 'th-00000000ca02', { title: `${t} now` } as Any, by)
+    const was = await said(), text = (x: Any) => JSON.stringify(x)
+    const left = 'The heap is still wet.', { from } = await beforeMerge({ writer: node, id: 'th-00000000ca02', into: 'th-00000000ca01', by, left, opts: {} })
+    await store.mergeThread(node, 'th-00000000ca02', 'th-00000000ca01', by)
+    await noteLeft({ node, into: 'th-00000000ca01', from, left, by })
+    const { thread: apart } = await store.splitThread(node, 'th-00000000ca01', 'tm-00000000ca0202', by) as Any
+    expect(text((await said())['th-00000000ca01']).split(left).length - 1, 'its last word is in a message of its own').toBe(2)
+    const merge = () => splitBack(node, 'th-00000000ca01', 'th-00000000ca02', 'human'), split = async () => undoThreadChange(node, apart.id, { kind: 'split', at: (await store.readThreads(node)).threads.find((t) => t.id === apart.id)!.splitFrom!.at } as Any, 'human')
+    for (const back of mergeFirst ? [merge, split] : [split, merge]) { vi.setSystemTime(Date.now() + 60_000); await back() }
+    expect(await said()).toEqual(was)
   })
   it('and every kind of write went through, many times', () => {
     expect(cards).toBeGreaterThan(1_000)

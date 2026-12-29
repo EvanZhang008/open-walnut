@@ -121,6 +121,8 @@ function withoutMergeNote(file: ThreadsFile, record: OrgThread | undefined, into
   if (!record || (!note && !notesOff.length && !own.length)) return { file, said: [] };
   const gone = new Set([...(note?.replies ?? []), ...own]), said = [...notesOff], changed = fieldsKept(note);
   for (const t of file.threads) for (const h of [t.opener, ...t.messages] as Array<WithReplies | undefined>) for (const r of h?.replies ?? []) if (r.id && r.text && (gone.has(r.id) || changed[`reply/${r.id}/text`])) said.push(r.text);
+  // Its message went along with a split, and the kept thread filed the same words again as its own last word (thread-requests-write.ts summariesSaid): that one goes with them.
+  for (const t of file.threads) if (t.id === intoId) for (const h of [t.opener, ...t.messages] as Array<WithReplies | undefined>) for (const r of h?.replies ?? []) if (r.id && r.text && (r as { carried?: unknown }).carried === intoId && said.includes(r.text)) gone.add(r.id);
   const here = new Set(file.threads.flatMap((t) => [t.opener, ...t.messages] as Array<WithReplies | undefined>).flatMap((h) => (h?.replies ?? []).flatMap((r) => r.id ?? [])));
   const filed = [...gone].filter((id) => !here.has(id));
   // A reply it changed that is not on the kept thread now: as it was, wherever it is, or when it comes back to this node.
