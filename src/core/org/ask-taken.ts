@@ -186,6 +186,14 @@ async function heSpokeSince(taskId: string, taken: AskTaken, reportAt: string, t
   return spokeTimes(await getSessionsForTask(taskId), threads, reportQuestionIds(taken.ask)).some((at) => inputAnswers(taken, at, reportAt));
 }
 
+/** His word on `taken` names it (on one of its cards, by its id, in its box): what a refused close left him ends by no other (sessions/hold-items.ts). */
+async function heNamedIt(taskId: string, taken: AskTaken, all: readonly AskTaken[], threads: readonly OrgThread[], reportAt: string): Promise<boolean> {
+  const card = threads.find((t) => t.id === taken.thread), since = Date.parse(taken.asked_at ?? reportAt);
+  if ((card && wroteSinceNeeds(card)) || threads.some((t) => wasAnsweredThere(t, taken.ask.ask_id, since)) || hisWordOn(taken, all, threads, card, since)) return true;
+  const { getSessionsForTask } = await import('../session-tracker.js');
+  return spokeTimes(await getSessionsForTask(taskId), threads, reportQuestionIds(taken.ask), true).some((at) => inputAnswers(taken, at, reportAt));
+}
+
 /**
  * The asks cards took off the task's report, judged one by one, oldest first (takenAskHeld): the
  * oldest nothing holds off is asked again, one at a time (the report then asks it, so the others wait
@@ -200,7 +208,7 @@ export async function askAgainIfCardLeft(task: TakenTask, threads?: readonly Org
   try {
     const list = threads ?? (await (await import('./threads-store.js')).readThreads(task.id)).threads;
     let back: AskTaken | null = null;
-    const settled: AskTaken[] = [];
+    const settled: AskTaken[] = [], unnamed: AskTaken[] = [];
     for (const taken of all) {
       let held = takenAskHeld(task, list, taken);
       if (held === 'none' || held === 'ended' || held === 'asks') return false;
@@ -208,9 +216,11 @@ export async function askAgainIfCardLeft(task: TakenTask, threads?: readonly Org
       if (held === null && await heSpokeSince(task.id, taken, was.at, list)) held = 'his_word';
       if (held === 'his_word' || held === 'his_close') settled.push(taken);
       else if (held === null) back ??= taken;
+      // A line of his that names nothing takes it off the report, not off what a close left him: that asks it from now on.
+      if (held === 'his_word' && !(await heNamedIt(task.id, taken, all, list, was.at))) unnamed.push(taken);
     }
     if (!back && !settled.length) return false;
-    const changed = await askTakenBack(task.id, was, back, settled);
+    const changed = await askTakenBack(task.id, was, back, settled, unnamed);
     if (changed && back) log.task.info('task ask: the card that took its question stopped asking without his answer, asked again on the task', { taskId: task.id, threadId: back.thread, decision: back.ask.ask_id, stillTaken: all.length - settled.length - 1 });
     if (changed && settled.length) log.task.info('task ask: taken questions his word or his close answered leave the report', { taskId: task.id, threads: settled.map((t) => t.thread) });
     return changed;

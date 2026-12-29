@@ -3,8 +3,10 @@
  * minutes later it wrote where the work stood, asking nothing, and Walnut closed the card of the question with no reason,
  * so it was gone and nobody told him why). THE rule for when the question a task's report asks is over, for both writers of
  * a report (sessions/report-set.ts, sessions/status-question.ts):
- *  1. he answered: a pick or words on its card, a message of his in the task's chat since it was asked, an answer given
- *     for him, or his own close of its card (thread-report-ask.ts closedOnHisWord, as for a question a card took);
+ *  1. he answered: a pick or words on its card or in its box, a message of his in the task's chat since it was asked, an answer
+ *     given for him, or his own close of its card (thread-report-ask.ts closedOnHisWord, as for a question a card took).
+ *     A message in the chat that names no question ends it here alone (ASK_OVER.chat): where a refused close left it to him, it
+ *     is asked there from then on (sessions/hold-items.ts heldAfterReport);
  *  2. the agent says it is over and why (`close_why`, org/thread-node-close.ts closeWhyOf: the one field for that);
  *  3. a new question replaces it (the report asks something itself), or he set the task's line himself.
  * Else the new report keeps it as it was asked, every field of it (what he put aside stays so: its id does not move), beside the new report's own words, so the task
@@ -25,7 +27,7 @@ import { besideQuestion } from './turn-said.js';
 import { closeWhyOf } from './org/thread-node-close.js';
 
 /** What he did about the open question since it was asked. */
-export interface AskFacts { /** A card of the task's own holds it now. */ onOwnCard?: boolean; onCard?: boolean; inChat?: boolean; /** He closed its card. */ closed?: boolean; /** Who answered it for him. */ forHim?: string }
+export interface AskFacts { /** A card of the task's own holds it now. */ onOwnCard?: boolean; /** On its card, or in words that name it. */ onCard?: boolean; inChat?: boolean; /** He closed its card. */ closed?: boolean; /** Who answered it for him. */ forHim?: string }
 
 /** The report asks him a question that can be lost: never a line he wrote himself. Pure. */
 export function openQuestion(r: StatusReport | null | undefined): r is StatusReport & { ask: string } {
@@ -83,12 +85,13 @@ export async function askFactsOf(task: Pick<Task, 'id' | 'session_id' | 'session
   const file = await readThreads(task.id).catch(() => null), threads = file?.threads ?? [];
   // What he typed on a card reaches the session too, about that card: only the chat's own input counts as said in the chat.
   const sessions = await listSessionsForTasks(new Set([task.id]), new Set([task.session_id, ...(task.session_ids ?? [])].filter((x): x is string => !!x))).catch(() => []);
+  const spoke = (named: boolean): boolean => spokeTimes(sessions, threads, reportQuestionIds(prev), named).some((at) => Date.parse(at) > Date.parse(since));
   return {
     // Unread, it is kept: asked twice at worst, never nowhere.
     onOwnCard: !file || threads.some((t) => !!t.reportAsk && t.reportAsk.id === prev.ask_id && !t.movedTo),
-    onCard: threads.some((t) => (t.reportAsk?.id === prev.ask_id && repliedSinceAsk(t, since)) || t.messages.some((m) => !!m.answers && m.answers.ask_id === prev.ask_id && !m.answers.stale && !m.delivery?.withdrawn && m.at > since)),
+    onCard: threads.some((t) => (t.reportAsk?.id === prev.ask_id && repliedSinceAsk(t, since)) || t.messages.some((m) => !!m.answers && m.answers.ask_id === prev.ask_id && !m.answers.stale && !m.delivery?.withdrawn && m.at > since)) || spoke(true),
     // A press on a card goes through his chat too: it says only what it answers, there (sessions/person-inputs.ts).
-    inChat: spokeTimes(sessions, threads, reportQuestionIds(prev)).some((at) => Date.parse(at) > Date.parse(since)),
+    inChat: spoke(false),
     closed: threads.some((t) => isCardOfAsk(t, prev.ask_id) && !t.movedTo && closedOnHisWord(t) && t.closed!.at > since),
     ...(given ? { forHim: given.byTitle || 'another task' } : {}),
   };

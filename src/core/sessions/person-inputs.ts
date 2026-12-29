@@ -28,6 +28,9 @@ export const reportQuestionIds = (r: Pick<StatusReport, 'ask_id' | 'ask'>): Arra
 
 const among = (to: readonly string[], ids: Ids): boolean => to.some((x) => ids.some((id) => id?.toLowerCase() === x.toLowerCase()));
 
+/** The report `r` asks him the question that goes by `id`. Pure. */
+export const asksByName = (r: StatusReport | null | undefined, id: string): r is StatusReport => r?.state === 'needs' && among([id], reportQuestionIds(r));
+
 /** His message `m` on card `t` speaks to the decision that goes by one of `ids`, or to every question. Pure. */
 export function speaksTo(t: OrgThread, m: OrgThread['messages'][number], ids: Ids): boolean {
   const to = spokeOf(t, m, askMarkId(t));
@@ -36,18 +39,19 @@ export function speaksTo(t: OrgThread, m: OrgThread['messages'][number], ids: Id
 
 /**
  * When he wrote to these sessions in words that speak to the decision that goes by one of `ids` (none known: only what speaks to
- * every question). `threads`: the task's own, where his messages are filed. Pure.
+ * every question). `threads`: the task's own, where his messages are filed. `named`: only words that name it, as those typed in
+ * its own box or on its card do; a line in the chat is about it for all Walnut knows, and ends nothing a close left him. Pure.
  */
-export function spokeTimes(recs: readonly InputRecord[], threads: readonly OrgThread[], ids: Ids): string[] {
+export function spokeTimes(recs: readonly InputRecord[], threads: readonly OrgThread[], ids: Ids, named = false): string[] {
   // His words on that very question, where they are filed: they count however many inputs came since.
   const out = threads.flatMap((t) => t.messages.filter((m) => hisOwnMessage(m) && among(spokeOf(t, m, askMarkId(t)) ?? [], ids)).map((m) => m.at));
   for (const rec of recs) {
     const kept = rec.personInputs ?? [], last = rec.chatInputAt;
-    if (last && last > (kept.at(-1)?.at ?? '')) out.push(last);
+    if (!named && last && last > (kept.at(-1)?.at ?? '')) out.push(last);
     for (const { at, row, chat, to } of kept) {
       if (to) { if (chat && among([to], ids)) out.push(at); continue; }
       const said = row ? threads.flatMap((t) => [...t.messages.filter((m) => wentAs(m, row)).map((m) => spokeOf(t, m, askMarkId(t))), ...(t.movedTo?.said ?? []).filter((s) => s.rows.includes(row)).map((s) => s.to)]) : [];
-      if (said.length ? said.some((asks) => (asks ? among(asks, ids) : chat)) : chat) out.push(at);
+      if (said.length ? said.some((asks) => (asks ? among(asks, ids) : chat && !named)) : chat && !named) out.push(at);
     }
   }
   return out;
@@ -59,14 +63,14 @@ export const spokeAt = (...args: Parameters<typeof spokeTimes>): string | undefi
 /** Whether what these sessions keep of his inputs (since `since`) needs the task's threads to be read. Pure. */
 export const namesRows = (recs: readonly InputRecord[], since = ''): boolean => recs.some((r) => r.personInputs?.some((i) => i.row && i.at >= since));
 
-/** When he last wrote in `task`, over all its sessions; `ids`: in words that speak to that decision (spokeTimes). What cannot be read tells nothing. */
-export async function personInputAtOf(task: Pick<Task, 'id' | 'session_id' | 'session_ids'>, ids?: readonly (string | undefined)[]): Promise<string | undefined> {
+/** When he last wrote in `task`, over all its sessions; `ids`: in words that speak to that decision, `named`: that name it (spokeTimes). What cannot be read tells nothing. */
+export async function personInputAtOf(task: Pick<Task, 'id' | 'session_id' | 'session_ids'>, ids?: readonly (string | undefined)[], named = false): Promise<string | undefined> {
   try {
     const { listSessionsForTasks } = await import('../session-tracker.js');
     const recs = await listSessionsForTasks(new Set([task.id]), new Set([task.session_id, ...(task.session_ids ?? [])].filter((x): x is string => !!x)));
     if (!ids) return recs.map((r) => r.humanInputAt).filter((at): at is string => !!at).sort().pop();
     const threads = namesRows(recs) ? (await (await import('../org/threads-store.js')).readThreads(task.id).catch(() => ({ threads: [] }))).threads : [];
-    return spokeAt(recs, threads, ids);
+    return spokeAt(recs, threads, ids, named);
   } catch {
     return undefined;
   }

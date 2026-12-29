@@ -232,7 +232,8 @@ export interface StatusReport {
    *  `told_at` when the task was told he replied there (sessions/card-answered.ts).
    *  `standing`: the mark it gives way by (sessions/standing-pointer.ts), another
    *  team's place; `quiet` when that place's title may not be told.
-   *  `unanswered`, beside `told_at`: what it was told is that the place ended with no answer of his (sessions/letter-answered.ts).
+   *  `unanswered`, beside `told_at`: what it was told is that the place ended with no answer of his (sessions/letter-answered.ts),
+   *  or, of a task, with a line in its chat that names no question (decision-owner.ts overByALine).
    *  `letter`: the open letter it points at (sessions/letter-pointer.ts), its id in `taskId` too, so an
    *  older Walnut finds no such task and shows the ask; `machine`: the one whose sign-in it waits for.
    *  `apart`, `answered_at`: written by an older Walnut. `apart`: the task it names asked him something else,

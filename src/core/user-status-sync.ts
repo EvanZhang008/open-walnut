@@ -54,7 +54,7 @@ import { holderThreadsOf, holdsOnThread, repliedOnThread, threadRelatives, type 
 import type { OutlivingSource } from './sessions/outliving-work.js';
 import { snoozedUntil } from './snooze.js';
 import { isQuietTurn } from './sessions/quiet-turn.js';
-import { namesRows, reportQuestionIds, spokeAt } from './sessions/person-inputs.js';
+import { asksByName, namesRows, reportQuestionIds, spokeAt } from './sessions/person-inputs.js';
 import type { InputRecord } from './sessions/person-input-stamp.js';
 import { workspaceHoldAsk } from './workspaces/decisions.js';
 import { orgEnabledCached } from './org/org-enabled.js';
@@ -67,7 +67,7 @@ import { briefOffNow, setBriefOff } from './org/brief-off.js';
 import { threadsPopUpNow as popUpNow } from './org/thread-popup-rules.js';
 import { isChoiceThread } from './boards/choice-threads.js';
 import { applyActions, ownItemOf, withLeftToo, wordsItemId, type ActionItem } from './action-needed.js';
-import { askedBeside, cut, heldPlain, heldWords, isHeldItem } from './sessions/hold-items.js';
+import { askedBeside, cut, heldItems, heldPlain, heldWords, isHeldItem } from './sessions/hold-items.js';
 import { placeOf, quietLetters } from './sessions/hold-places.js';
 import { takenAsksOf } from './org/ask-taken-report.js';
 import { taskLines, withLineSince } from './task-lines.js';
@@ -226,7 +226,7 @@ export interface StatusFacts {
   personInputAt?: Map<string, string>;
   /** The same tasks -> when he last wrote there in words that speak to that decision (sessions/person-inputs.ts), by its id; none known: the time above. */
   spokeThere?: (taskId: string, decision?: string) => string | undefined;
-  /** Task id -> when he last wrote to it in words that speak to its report's question; undefined in it: he only spoke to other ones. Only the tasks whose inputs name rows. */
+  /** Task id -> when he last wrote to it in words that speak to its report's question; undefined in it: he only spoke to other ones. Only the tasks whose inputs name rows, and those a close left that question for him. */
   spokeToReport?: Map<string, string | undefined>;
   /** Every task's matter (ask-matter.ts) and the asks shown now, for a fold across teams by matter. */
   matter?: MatterIndex;
@@ -963,7 +963,8 @@ export async function readStatusFacts(tasks: readonly Task[], allIds: readonly s
 
 /**
  * When he last spoke to the question each task's report asks him, for the tasks he wrote to since: his answer to another
- * question of the task, on its card, is no word on this one (sessions/person-inputs.ts).
+ * question of the task, on its card, is no word on this one (sessions/person-inputs.ts). A question a close left for him is
+ * answered only by words that name it: a line in the chat about anything leaves it asked as it is.
  */
 async function readSpokeToReport(tasks: readonly Task[], sessionsOf: StatusFacts['sessionsOf'], sessions: StatusFacts['sessions']): Promise<Map<string, string | undefined>> {
   const out = new Map<string, string | undefined>();
@@ -971,10 +972,11 @@ async function readSpokeToReport(tasks: readonly Task[], sessionsOf: StatusFacts
     const r = t.status_report;
     if (!r || t.phase === 'COMPLETE' || t.status === 'done' || !(reportAsksUser(r) || reportWaitsOnUser(r))) continue;
     const recs = (sessionsOf.get(t.id) ?? []).flatMap((sid) => { const s = sessions.get(sid); return s?.inputs && !s.archived ? [s.inputs] : []; });
-    if (!namesRows(recs, r.at)) continue;
+    const held = leftQuestion(t);
+    if (!held && !namesRows(recs, r.at)) continue;
     // Unreadable threads: the time alone, as for an input that names nothing.
     const rows = await nodeThreadRows(t);
-    if (rows) out.set(t.id, spokeAt(recs, rows, reportQuestionIds(r)));
+    if (rows || held) out.set(t.id, spokeAt(recs, rows ?? [], reportQuestionIds(r), held));
   }
   return out;
 }
@@ -1025,7 +1027,8 @@ function workEndedOf(own: ReturnType<typeof ownSessionsOf>): number | undefined 
 /**
  * What a close left for him that is asked nowhere else on this task, and THE one reader of how each thing shows: the status
  * and the hold both go by it, so nothing is asked twice or by neither. Not the question its report asks, or a card took off
- * that report, which is his there while it waits and is over once he answered it. A letter is left to its own item
+ * that report, which is his there while it waits and is over once he answered it, unless it was left to a task where he only wrote
+ * a line that names no question (`unanswered`). A letter is left to its own item
  * (letterItems) only while that is listed or a card holds it: one that asks him still with neither (quietLetters) is asked
  * here, in the hold's words. A Board choice is asked as the choice it is while it waits (choiceInput, askedToo), unless a
  * card holds it. Each is over with that letter or choice. Null: nothing.
@@ -1033,7 +1036,8 @@ function workEndedOf(own: ReturnType<typeof ownSessionsOf>): number | undefined 
 function heldForHim(task: Task, facts: StatusFacts): UserStatusInput['owedHold'] {
   const owed = owedToHim(task.result_report);
   if (!owed) return null;
-  const beside = askedBeside(task.status_report, takenAsksOf(task.status_report)), choices = facts.choices.get(task.id) ?? [];
+  const r = task.status_report, left = r?.decision_owner;
+  const beside = askedBeside(isTaskPointer(left) && left.unanswered ? undefined : r, takenAsksOf(r)), choices = facts.choices.get(task.id) ?? [];
   const letters = (facts.letterItems?.get(task.id) ?? []).map((l) => ({ id: l.id, subject: l.summary }));
   const items = owed.items.filter((i) => !beside.some((q) => isHeldItem(owed, i, q))).flatMap((item): HeldLine[] => {
     const place = placeOf(owed, item, { letters, choices }), box = owed.item_ids?.[item], line = { words: heldWords(item), plain: cut(heldPlain(item)) };
@@ -1501,13 +1505,25 @@ function markLeft(s: UserStatus, input: UserStatusInput): UserStatus {
   return { ...s, actions: s.actions.map((i) => { const l = lineOf(i); return l ? { ...i, left: true as const, ...(l.box && i.kind === 'ask' ? { hold: l.box } : {}) } : i; }) };
 }
 
+/** The question of the task's report is one of the things a close left for him. */
+function leftQuestion(task: Task): boolean {
+  const r = task.status_report;
+  return r?.state === 'needs' && heldItems(openOwed(task.result_report), { ask: r.ask, id: r.ask_id }).length > 0;
+}
+
+/** That question, by the id its box sends with his words where no card holds it: a line that names nothing does not answer it. */
+function nameLeftQuestion(s: UserStatus, task: Task): UserStatus {
+  if (!s.actions?.length || !leftQuestion(task)) return s;
+  return { ...s, actions: s.actions.map((i) => (i.kind === 'ask' && !i.hold && asksByName(task.status_report, i.id) ? { ...i, hold: i.id } : i)) };
+}
+
 function withActions(task: Task, facts: StatusFacts, status: UserStatus, nowMs: number, input: UserStatusInput): UserStatus {
   // A team the user stopped, or a task he snoozed by its start date (a working one carries no
   // `snoozed` mark): its items ride along and raise nothing until it is resumed or wakes.
   const held = facts.teamStopped?.has(task.id) || !!snoozedUntil(task, facts.tasksById, nowMs);
   // ask_threads: the status as it reads off, its ask item naming the thread that holds it (withAskThreads).
   const places = facts.askPlaces?.get(task.id);
-  const out = withAskThreads(markLeft(applyActions(status, [...actionItemsOf(task, facts), ...askedToo(input, status)], task.action_snoozes, { orgNode: !!task.org_role, held, sessionId: task.session_id, nowMs }), input), places, places?.size ? standingAskId(status, task.status_report) : undefined);
+  const out = withAskThreads(nameLeftQuestion(markLeft(applyActions(status, [...actionItemsOf(task, facts), ...askedToo(input, status)], task.action_snoozes, { orgNode: !!task.org_role, held, sessionId: task.session_id, nowMs }), input), task), places, places?.size ? standingAskId(status, task.status_report) : undefined);
   // Its lines (task-lines.ts), only with two or more: one line is what its row already says. Under
   // the experiment task_threads every line is a thread of the task's own (org/line-threads.ts), so
   // one is kept too.

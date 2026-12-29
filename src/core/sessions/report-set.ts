@@ -230,7 +230,7 @@ export async function movePointer(taskId: string, from: DecisionPointer, to: Dec
     const r = cur.status_report;
     if (!r?.decision_owner || JSON.stringify(r.decision_owner) !== was) return null;
     const told = to.told_at ?? from.told_at;
-    return { status_report: { ...r, same_as: to.taskId, decision_owner: to }, ...(told && to.told_at !== from.told_at ? heldTold(cur, r, told, !to.told_at) : {}) };
+    return { status_report: { ...r, same_as: to.taskId, decision_owner: to }, ...(told && !to.unanswered && to.told_at !== from.told_at ? heldTold(cur, r, told, !to.told_at) : {}) };
   }, { push: false, emitEvent: true, source: 'card-answered' });
   return moved.changed;
 }

@@ -7,10 +7,10 @@
  */
 import type { Task } from './types.js';
 import type { StatusReport, UserStatus } from './user-status.js';
-import { askKey, foldOf, FOLDABLE_SOURCES, withdrawnAtOf, type SameAskFold } from './same-ask.js';
+import { answersOf, askKey, foldOf, FOLDABLE_SOURCES, withdrawnAtOf, type SameAskFold } from './same-ask.js';
 import { leadsOver, tasksByIdOf, treeAround } from './same-ask-tree.js';
 import { sameTaskArea } from './router/same-area.js';
-import { reportDecision } from './ask-decision.js';
+import { ASK_OVER, reportDecision } from './ask-decision.js';
 import { THREAD_ID_RE, threadIdNow, type OrgThread } from './org/threads-model.js';
 import { decisionsAsked } from './org/ask-alike.js';
 import { askThreadsServed } from './org/ask-threads.js';
@@ -170,10 +170,24 @@ export const foldKept = (s: UserStatus | undefined, ask: string | undefined): Sa
   return fold && (fold.ask ?? ask) ? { ...fold, ask: fold.ask ?? ask! } : undefined;
 };
 
+/**
+ * The question left to the task `ref` names is over there by a line of his in that task's chat alone, which names no question:
+ * the asker is told, and what its own close left him of it stands (sessions/hold-items.ts).
+ */
+export async function overByALine(owner: Task | undefined, ref: DecisionPointer): Promise<boolean> {
+  const over = owner?.status_report?.last_ask?.over, last = owner?.status_report?.last_ask, us = owner?.user_status, since = ref.at ?? '';
+  if (!owner || us?.answeredFor || us?.sameAsk?.answered || answersOf(owner).some((a) => a.at >= since)) return false;
+  if (over && last?.id === ref.decisionId) return over.why === ASK_OVER.chat;
+  const { personInputAtOf } = await import('./sessions/person-inputs.js');
+  const at = (named: boolean) => personInputAtOf(owner, [ref.decisionId], named);
+  return ((await at(false)) ?? '') >= since && !(((await at(true)) ?? '') >= since);
+}
+
 /** He answered the question `report` asks at the place it left it to: as the status holds it, or as that place reads now. A place where he only wrote is none. */
 export async function answeredWhereLeft(task: Task, report: StatusReport | null | undefined): Promise<boolean> {
   const ref = report?.state === 'needs' ? report.decision_owner : undefined, fold = foldKept(task.user_status, task.status_report?.ask);
-  if (!ref || ref.apart) return false;
+  if (!ref || ref.apart || (isTaskPointer(ref) && ref.unanswered)) return false;
+  if (isTaskPointer(ref) && !ref.told_at && await overByALine(await (await import('./task-manager.js')).getTask(ref.taskId).catch(() => undefined), ref)) return false;
   if ((ref.told_at && !ref.letter && !ref.unanswered) || (fold?.answered && !fold.spoke && fold.id === ref.taskId && fold.key === askKey(report!.ask))) return true;
   const all = await (await import('./task-manager.js')).taskStoreSnapshot(), chain = ownerChain(ref.taskId, tasksByIdOf(all));
   const [held, lettersOf] = await Promise.all([pointedThreads(chain), readPointedLetters([...pointedLettersOf(chain), ...(ref.letter ? [ref] : [])])]);

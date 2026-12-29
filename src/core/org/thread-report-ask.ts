@@ -558,11 +558,11 @@ export async function endAskPlacedLate(taskId: string, id: string): Promise<void
 
 /**
  * One of the asks cards took off the report asked again as it was (`back`), and the ones his word or
- * his close settled taken off it (`settled`); ask-taken.ts askAgainIfCardLeft decides which, in one
- * write that checks the report is still the one they were judged on, asking nothing of its own and
+ * his close settled taken off it (`settled`; `unnamed`: of those, the ones no word of his named); ask-taken.ts
+ * askAgainIfCardLeft decides which, in one write that checks the report is still the one they were judged on, asking nothing of its own and
  * still holding `back`. Throws only what the write throws; true when the report changed.
  */
-export async function askTakenBack(taskId: string, was: StatusReport, back: AskTaken | null, settled: readonly AskTaken[] = []): Promise<boolean> {
+export async function askTakenBack(taskId: string, was: StatusReport, back: AskTaken | null, settled: readonly AskTaken[] = [], unnamed: readonly AskTaken[] = []): Promise<boolean> {
   if (!back && !settled.length) return false;
   const { updateTaskRaw } = await import('../task-manager.js');
   const { changed } = await updateTaskRaw(taskId, (cur) => {
@@ -571,7 +571,7 @@ export async function askTakenBack(taskId: string, was: StatusReport, back: AskT
     if (cur.phase === 'COMPLETE' || cur.status === 'done' || !now || now.at !== was.at || !askTakenOf(now) || asksOwnAsk(now) || (back && !stillTaken(now, back))) return null;
     const at = new Date().toISOString(), over = { at, by: 'human', note: ASK_OVER.card };
     // What he settled there is off what the task left him at its refused close too (sessions/hold-items.ts).
-    const held = settled.reduce<HoldChange>((h, t) => ({ ...h, ...endHeld((h.result_report ?? cur.result_report), { ask: t.ask.ask, id: t.ask.ask_id }, over) }), {});
+    const held = settled.filter((t) => !unnamed.includes(t)).reduce<HoldChange>((h, t) => ({ ...h, ...endHeld((h.result_report ?? cur.result_report), { ask: t.ask.ask, id: t.ask.ask_id }, over) }), {});
     return { status_report: takenAskedBack(now, back, settled, at), ...held };
   }, { emitEvent: true, source: 'status-report' });
   return changed;

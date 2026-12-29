@@ -12,7 +12,7 @@
  */
 import type { DecisionPointer } from '../org/card-pointer.js';
 import { onceAsked } from '../org/card-pointer.js';
-import { foldKept, isTaskPointer } from '../decision-owner.js';
+import { foldKept, isTaskPointer, overByALine } from '../decision-owner.js';
 import type { SameAskFold } from '../same-ask.js';
 import type { Task } from '../types.js';
 import { sendPointerNote, sessionToTell } from './card-answered.js';
@@ -61,7 +61,7 @@ export async function tellOwnerAnswered(task: Task, ref: DecisionPointer, all: r
   if (ref.told_at || finished(task) || task.plugin_only) return false;
   const to = await sessionToTell(task, all);
   if (!to) return false;
-  const told = { ...ref, told_at: new Date().toISOString() };
+  const told = { ...ref, told_at: new Date().toISOString(), ...(await overByALine(all.find((t) => t.id === ref.taskId), ref) ? { unanswered: true as const } : {}) };
   if (!(await movePointer(task.id, ref, told))) return false;
   if (await sendPointerNote(task, to.sid, { from: 'Walnut', note: 'your ask was answered in a teammate', body }, { holder: ref.taskId, end: 'answered' })) return true;
   await movePointer(task.id, told, ref);

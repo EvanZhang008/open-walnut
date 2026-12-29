@@ -73,7 +73,7 @@ export interface ActionItem {
   board?: string;
   /** Snoozed by the user until this time (ISO); absent when it is not. */
   snoozedUntil?: string;
-  /** A thing a close left for him (sessions/hold-box.ts): the id his words in its box name, so they speak to it alone. */
+  /** A thing a close left for him (sessions/hold-box.ts), the question of its report too: the id his words in its box name, so they speak to it alone. */
   hold?: string;
   /** A close left it for him (the letter or the Board choice it is included): what the task asks beside its own question (wholeAskOf). */
   left?: true;
@@ -167,7 +167,7 @@ export const withoutLeftToo = (words: string | undefined, also: readonly string[
   (words && also?.length ? words.replace(leftTooLine(also), '').trim() || undefined : words);
 /**
  * A status whose own question waits, with what else a close left for him to read beside it, and no box for those: his words from
- * a box that names nothing (the phone, an older page) are a line in the chat, and one there answers the question (sessions/person-inputs.ts). Pure.
+ * a box that names nothing (the phone, an older page) are a line in the chat, which ends none of them (sessions/hold-items.ts). Pure.
  */
 export function withLeftToo(s: UserStatus, also: readonly string[]): UserStatus {
   if (!also.length || !s.actions?.some((i) => i.kind === 'ask')) return s;

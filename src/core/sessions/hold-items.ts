@@ -1,9 +1,10 @@
 /**
  * The items of a close hold (result_report.owed, owed-to-user.ts), each ended on its own. A task left him one or more things
  * when its close was refused; one of them may be the question its report asks. That one is asked where every question of a
- * report is, and ends when it ends there: he answered it on its card, in the task's chat, on the card or the task the report
- * left it to, a lead answered it in his place, its session said why it is over, or its report asks another question. The rest
- * of the hold stays before him, and the hold ends with its last item.
+ * report is, and ends when it ends there: he answered it on its card, in its own box, on the card or the task the report
+ * left it to, a lead answered it in his place, its session said why it is over, or its report asks another question. A line of
+ * his in the task's chat that names no question ends the report's, and not this: the hold then asks it itself. The rest of the
+ * hold stays before him, and the hold ends with its last item.
  *
  * An item is a question by the decision id both hold; where one side has none (an older hold, a step of a note), by the same
  * words within the one task (same-ask.ts askedInWords), never by close ones. Pure.
@@ -136,7 +137,8 @@ export function endedByHim(ends: readonly HeldItemEnd[], item: { text: string; i
 /**
  * The hold once the report `next` takes the place of `prev`: the question `prev` asked is over where `next` says how it ended
  * (`last_ask.over`), where he answered it at the place it was left to (`answered`), and where `next` asks another one. One
- * that a card of the task took, or that still waits at another place, is not.
+ * that a card of the task took, or that still waits at another place, is not; nor one that ended with a line of his in the
+ * chat, which may be about anything.
  */
 export function heldAfterReport(report: TaskResultReport | undefined, prev: Asked | null | undefined, next: Asked, answered: boolean): HoldChange {
   if (!openOwed(report) || prev?.state !== 'needs' || !prev.ask) return {};
@@ -144,7 +146,7 @@ export function heldAfterReport(report: TaskResultReport | undefined, prev: Aske
   if (asks && sameHeld(q, questionOf(next))) return {};
   const last = next.last_ask, over = !asks && last?.over && sameHeld(q, last) ? last.over : undefined;
   const at = new Date().toISOString();
-  if (over) return endHeld(report, q, { at, ...(over.by ? { by: over.by } : {}), note: over.why });
+  if (over && over.why !== ASK_OVER.chat) return endHeld(report, q, { at, ...(over.by ? { by: over.by } : {}), note: over.why });
   if (answered) return endHeld(report, q, { at, by: 'human', note: ANSWERED_THERE });
   return asks ? endHeld(report, q, { at, note: ASK_OVER.replaced }) : {};
 }

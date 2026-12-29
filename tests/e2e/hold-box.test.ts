@@ -231,14 +231,16 @@ describe('the box of one held thing', () => {
     expect(await owes(endive)).toEqual([])
     expect((await getTask(endive.id)).result_report?.owed?.settled).toMatchObject({ by: 'human', how: 'taken' })
   })
-  it('he answers the question in the chat, and the turn it starts ends with no report: the other things are his to answer then', async () => {
-    const D: Decision = { ask: 'Which bed for the parsnip?', picks: ['The north bed', 'The south bed'] }
+  it.each([['answers the question in its own box, which no card holds', true], ['writes about something else', false]])('he %s, and the turn that starts ends with no report', async (_where, named) => {
+    const D: Decision = { ask: `Which bed for the ${named ? 'parsnip' : 'skirret'}?`, picks: ['The north bed', 'The south bed'] }
     const parsnip = await node('Parsnip')
     await refused(parsnip, D, true)
     // Asked a while ago: a report seconds older than the turn counts as that turn's.
     const asked = new Date(Date.now() - 3_600_000).toISOString()
     await updateTaskRaw(parsnip.id, (cur) => ({ status_report: { ...cur.status_report!, at: asked, turn_ended_at: asked, own_write_at: asked }, phase_changed_at: asked }) as never, { source: 'test' })
-    await send(parsnip, `Answer to "${D.ask}": The north bed`)
+    await allPasses(parsnip)
+    if (named) await inBox(parsnip, D.ask, 'The north bed')
+    else await send(parsnip, 'The gate squeaks again, by the way.')
     await updateTaskRaw(parsnip.id, { phase: 'IN_PROGRESS' } as never, { source: 'test' })
     await updateSessionRecord(parsnip.sid, { process_status: 'running', provider: 'sdk' } as never)
     await syncUserStatuses(new Set([parsnip.id]))
@@ -248,12 +250,13 @@ describe('the box of one held thing', () => {
     await vi.waitFor(async () => expect((await getTask(parsnip.id)).phase).toBe('NEED_ACTION'), SOON)
     await allPasses(parsnip)
     expect(await statusOf(parsnip)).toMatchObject({ state: 'needs' })
-    expect(await onHim(parsnip)).toEqual([`${LEFT}${NETTING}`])
-    // Nor does the answered question come back once the task reports again.
+    // Answered, the other thing is his to answer then; a line that names nothing leaves him the question itself.
+    expect(await onHim(parsnip)).toEqual([named ? `${LEFT}${NETTING}` : D.ask])
     await works(parsnip)
     await allPasses(parsnip)
-    expect(await onHim(parsnip)).toEqual([`${LEFT}${NETTING}`])
-    expect(await owes(parsnip)).toEqual([`[WAIT] You: ${NETTING}`])
+    // Nor does the answered question come back once the task reports again.
+    expect(new Set(await onHim(parsnip))).toEqual(new Set([`${LEFT}${NETTING}`, ...(named ? [] : [D.ask])]))
+    expect(new Set(await owes(parsnip))).toEqual(new Set([`[WAIT] You: ${NETTING}`, ...(named ? [] : [D.ask])]))
   })
   it('words with no id, as an older page and the phone send them, end nothing of the hold', async () => {
     const chives = await twoSteps('Chives')
@@ -286,6 +289,107 @@ describe('the box of one held thing', () => {
     went(await call('DELETE', `/api/v1/sessions/${mint.sid}/queue/${row}`))
     await vi.waitFor(async () => expect(await owes(mint)).toHaveLength(2), SOON)
     await vi.waitFor(async () => expect(await onHim(mint)).toEqual([expect.stringContaining(NETTING), expect.stringContaining('oil the hinge')]), SOON)
+  })
+})
+
+describe('a line in the chat about something else ends nothing a close left him', () => {
+  const LINE = 'The gate squeaks again, by the way.'
+  const close = (w: Node): Promise<Answer> => call('POST', `/api/v1/tasks/${w.id}/complete`, {}, w.sid)
+  /** A task whose close was refused over its question and two steps of its note. */
+  async function asksAndTwo(name: string): Promise<{ w: Node; D: Decision }> {
+    const D: Decision = { ask: `Which bed for the ${name.toLowerCase()}?`, picks: ['The north bed', 'The south bed'] }
+    const w = await node(name)
+    went(await reportAsks(w, D))
+    await vi.waitFor(async () => expect(await statusOf(w)).toMatchObject({ state: 'needs', ask: D.ask }), SOON)
+    await notes(w, NETTING, 'oil the hinge')
+    await refusedClose(w)
+    await reportCard(w, D)
+    return { w, D }
+  }
+  /** He does the two steps, each in its own box, and the task says once more that it works. */
+  async function bothStepsDone(w: Node): Promise<void> {
+    await works(w)
+    await allPasses(w)
+    for (const about of [NETTING, 'hinge']) {
+      await inBox(w, about, 'It is done.')
+      await allPasses(w)
+    }
+    await works(w)
+    await allPasses(w)
+  }
+  it('the question he did not answer is before him once, in a box of its own, and holds the close until he answers it there', async () => {
+    const { w, D } = await asksAndTwo('Radishes')
+    await send(w, LINE)
+    await allPasses(w)
+    expect(await onHim(w)).toEqual([D.ask])
+    await bothStepsDone(w)
+    expect(await onHim(w)).toEqual([D.ask])
+    const r = await close(w)
+    expect(r.status, r.text.slice(0, 300)).toBe(409)
+    expect(await owes(w)).toEqual([D.ask])
+    expect(await onHim(w)).toEqual([D.ask])
+    // A second line ends it no more than the first did.
+    await send(w, LINE)
+    await works(w)
+    await allPasses(w)
+    expect((await close(w)).status).toBe(409)
+    await inBox(w, D.ask, 'The north bed')
+    await allPasses(w)
+    expect(await onHim(w)).toEqual([])
+    expect((await close(w)).status).toBe(200)
+  })
+  it.each([['words he typed in its own box', 'The north bed, beside the fence'], ['a choice he pressed there', 'The north bed']])('%s end the question and what the close kept of it', async (_what, words) => {
+    const { w, D } = await asksAndTwo(words === 'The north bed' ? 'Beets' : 'Carrots')
+    await says(w, (await reportCard(w, D)).id, words)
+    await send(w, LINE)
+    await bothStepsDone(w)
+    expect(await onHim(w)).toEqual([])
+    const r = await close(w)
+    expect(r.status, r.text.slice(0, 300)).toBe(200)
+  })
+  it('the task asks it again after that line: one question, and his answer in its box ends it', async () => {
+    const { w, D } = await asksAndTwo('Fennel')
+    await send(w, LINE)
+    await works(w)
+    await allPasses(w)
+    went(await reportAsks(w, D))
+    await allPasses(w)
+    expect(await onHim(w)).toEqual([D.ask])
+    await says(w, (await reportCard(w, D)).id, D.picks[1]!)
+    await bothStepsDone(w)
+    expect((await close(w)).status).toBe(200)
+  })
+  it('it was all the close left him: its row names it where no card holds it, and that line does not end it', async () => {
+    const D: Decision = { ask: 'Which bed for the celery?', picks: ['The north bed', 'The south bed'] }
+    const w = await node('Celery')
+    await refused(w, D)
+    await allPasses(w)
+    const [item] = await items(w)
+    expect(item).toMatchObject({ summary: D.ask, hold: item!.id })
+    await send(w, LINE)
+    await works(w)
+    await allPasses(w)
+    expect(await onHim(w)).toEqual([D.ask])
+    expect((await close(w)).status).toBe(409)
+  })
+  it('a task that left its question to another keeps it when he writes about something else there', async () => {
+    const D: Decision = { ask: 'Which post holds the vine?', picks: ['The oak post', 'The ash post'] }
+    const shed = await node('Shed'), post = await node('Post', shed.id), vine = await node('Vine', shed.id)
+    await refused(vine, D, true)
+    went(await reportAsks(post, D))
+    await reportCard(post, D)
+    went(await reportAsks(vine, D, { same_as: post.id }))
+    await allPasses(post, vine)
+    expect((await statusOf(vine))?.heldFold).toMatchObject({ id: post.id })
+    await send(post, LINE)
+    await works(post)
+    await allPasses(post, vine)
+    // Told that nothing more comes from there, and before its next report too: the question is his here.
+    expect(await onHim(vine)).toContain(D.ask)
+    await works(vine)
+    await allPasses(post, vine)
+    expect(await owes(vine)).toContain(D.ask)
+    expect(await onHim(vine)).toContain(D.ask)
   })
 })
 
