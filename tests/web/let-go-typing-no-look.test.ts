@@ -14,7 +14,7 @@ import { createElement as h, act, useRef } from '../../web/node_modules/react/in
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
 const page = vi.hoisted(() => ({ live: '' }))
-vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: () => true, experimentalOn: () => false }))
+vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: (id: string) => id !== 'threads_ack_clear', experimentalOn: () => false }))
 vi.mock('../../web/src/hooks/useSessionStatus', () => ({ useSessionStatusOf: (_sid: unknown, select: (s: unknown) => unknown) => select(null) }))
 vi.mock('../../web/src/components/org/card-stream', async (original) => ({ ...(await original<Record<string, unknown>>()), useLiveForKey: () => page.live, useCardStreamSession: () => undefined }))
 

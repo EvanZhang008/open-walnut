@@ -115,6 +115,42 @@ test('a decision in a reply the stop check held offers its choices while the tur
   expect(await stateOf(taskId), 'the turn end writes no second decision').toEqual([[id, 'needs']])
 })
 
+// 2026-12-29, the user's own page: the next reply began with a card of the thread, his choices left the card he read (233 px), and
+// what he chose came once that reply was filed (223 px back).
+test('he answers a decision in the chat: its choices stay on the card he answered till the next reply is filed, and nothing he reads moves', async ({ page }) => {
+  test.setTimeout(300_000)
+  const { cards, open, say, panel } = await gardenChat(page, 'Tulips')
+  await say(['<walnut-card open="{thread}"/>', 'Which day do we plant the tulips? The soil is ready on both.', '<walnut-card thread="{thread}" state="needs" ask="Which day do we plant the tulips?" options="Saturday morning; Sunday morning" kind="user_own" why="only you know your free days" title="Tulips" latest="One day to pick"/>'], await open('ta'), 'which day for the tulips?')
+  const card = cards.first(), choices = card.getByTestId('org-answer-option').filter({ visible: true })
+  await expect(choices).toHaveCount(2, { timeout: 90_000 })
+  const id = (await card.getAttribute('data-thread-id'))!
+  const last = await open('tb', false)
+  await say([`<walnut-card open="${id}"/>`, HOSE, `<walnut-card thread="${id}" state="working" words="Sunday morning it is" latest="Planted on Sunday"/>`, '', `Next [[gate]] ${REST}`], last, 'Sunday morning it is')
+  await expect(cards).toHaveCount(2, { timeout: 90_000 })
+  // He reads the card he answered: its foot at the middle of the chat.
+  await card.evaluate((el) => {
+    const w = window as unknown as { __at: number[]; __tall: number[] }
+    let box: HTMLElement = el.parentElement!
+    while (!/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement!
+    const words = [...el.querySelectorAll('p')].find((p) => p.getClientRects().length)!
+    w.__at = []; w.__tall = []
+    const look = () => {
+      const at = Math.round(words.getBoundingClientRect().top), tall = Math.round(el.getBoundingClientRect().height)
+      if (words.isConnected && w.__at.at(-1) !== at) w.__at.push(at)
+      if (w.__tall.at(-1) !== tall) w.__tall.push(tall)
+      requestAnimationFrame(look)
+    }
+    look()
+  })
+  await holdsStill(page, async () => expect(await choices.count(), 'his choices stay while the reply is written').toBe(2), 4_000)
+  fs.writeFileSync(last, 'open')
+  await expect(panel.locator('.session-history')).toContainText(REST, { timeout: 60_000 })
+  await holdsStill(page, async () => undefined, 6_000)
+  const seen = await page.evaluate(() => { const w = window as unknown as { __at: number[]; __tall: number[] }; return { at: w.__at, tall: w.__tall } })
+  console.log('[answered-in-chat]', JSON.stringify(seen))
+  expect(Math.max(...seen.tall) - Math.min(...seen.tall), `the card he answered, its height: ${seen.tall.join(' ')}`).toBeLessThanOrEqual(40)
+})
+
 test('he chooses while the turn still goes on: the card says what he chose, and its end does not ask him again', async ({ page }) => {
   test.setTimeout(300_000)
   const { card, cards, choices, end, id, taskId, open, say } = await heldDecision(page, 'Planting', 'p')

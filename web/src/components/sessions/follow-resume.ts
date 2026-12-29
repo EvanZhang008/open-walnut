@@ -46,9 +46,15 @@ export const READER_DOWN_MS = 500;
  * end left following off for good, so the transcript stopped keeping its tail
  * above a growing composer (2026-11-04, composer-in-flow.webkit.spec.ts, every
  * run after 5d9ea90b1), and on a trackpad a small nudge up did the same.
+ *
+ * `atCard`: a card he acted on turned following off (holdAtCard), and he has not
+ * moved the view since. A scroll is not his then: the card above the chat left
+ * as he chose, the chat got taller, the browser moved it to its new end, and
+ * that scroll took following back, so his own row pushed the card he had pressed
+ * up 109 px (2026-12-29).
  */
-export function followResumes(leave: FollowLeave | null, scrollTop: number, gap: number, readerDown = false): boolean {
-  if (!leave) return true;
+export function followResumes(leave: FollowLeave | null, scrollTop: number, gap: number, readerDown = false, atCard = false): boolean {
+  if (!leave) return !atCard || readerDown;
   if (scrollTop > leave.leftAt + 0.5) return true;
   if (gap > 2) return false;
   return readerDown || leave.highestSinceLeft < leave.leftAt - RETURN_FROM_ABOVE_PX;

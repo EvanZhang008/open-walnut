@@ -19,6 +19,14 @@ describe('followResumes', () => {
     expect(followResumes(null, 3000, 40)).toBe(true)
   })
 
+  // 2026-12-29: he chose on a card at the chat's end, the card above the chat left, the chat got taller and the browser moved it
+  // to its new end: that scroll took following back, and his own row then pushed the card he had pressed up 109 px.
+  it('a card he acted on turned it off: only his own way down resumes it, never a scroll the page made', () => {
+    expect(followResumes(null, 564, 0, false, true)).toBe(false)
+    expect(followResumes(null, 564, 0, true, true)).toBe(true)
+    expect(followResumes({ leftAt: 500, highestSinceLeft: 400 }, 564, 0, false, true), 'he left and came back since').toBe(true)
+  })
+
   it('a scroll that did not bring the view down never resumes', () => {
     // The echo of the app's own write, delivered after the touch: no movement, still at the end.
     expect(followResumes({ leftAt: LEFT, highestSinceLeft: LEFT }, LEFT, 0)).toBe(false)
@@ -90,7 +98,7 @@ describe('the timeline scroll handler', () => {
     expect(effect.length).toBeGreaterThan(0)
     const calls = effect.match(/followResumes\([^\n]*/g) ?? []
     expect(calls.length).toBeGreaterThanOrEqual(1)
-    for (const c of calls) expect(c, c).toMatch(/,\s*readerDownNow\(\)\)/)
+    for (const c of calls) expect(c, c).toMatch(/,\s*readerDownNow\(\), !!atCard\.current\)/)
     // The input itself, at the end, decides through the end-only rule.
     expect(effect).toContain('downInputResumesAtEnd(leave,')
   })
@@ -170,6 +178,9 @@ describe("a card's hold on following", () => {
     const ons = hold.split('\n').filter((l) => /isAtBottom\.current\s*=\s*true/.test(l))
     expect(ons.length).toBe(1)
     expect(ons[0]).toContain('giveCardHold(')
+    // His choice has no row that closes: counted as one, it kept every row after it from giving following back.
+    expect(hold).toMatch(/if \(stands\) \{[^}]*atCard\.current = 'choice'; return/)
+    expect(readFileSync(join(__dirname, '..', '..', 'web/src/components/sessions/chat-thread-card.tsx'), 'utf8')).toContain('holdAtCard?.(true)')
     const leaves = src.slice(src.indexOf('const readerLeaves = () => {'), src.indexOf('let readerDownAt = 0'))
     expect(leaves).toContain('readerLeftSeq.current++')
   })

@@ -41,7 +41,11 @@ const greys = new Set<Greys>();
 export interface GreysStay { but: ReadonlySet<string>; his: boolean }
 interface Greys { /** It holds a grey it can let go. */ any: (stay: GreysStay) => boolean; letGo: (stay: GreysStay) => void }
 /** `of` lets go of its greys as he leaves the page. The returned undo ends that. */
-export function greysTillHeLeaves(of: Greys): () => void { greys.add(of); return () => { greys.delete(of); }; }
+export function greysTillHeLeaves(of: Greys): () => void {
+  listen(document.querySelector('.main-page-wrapper'));
+  greys.add(of);
+  return () => { greys.delete(of); unlisten(); };
+}
 
 /** One thing that may stand still, and the place it stands at. `id`: the thread of a card, which may be drawn anew as its one line. */
 interface Hold { el: HTMLElement; at: Place; id?: string | undefined; /** The group it stood in: gone to another one, its place is no more. */ group?: string | undefined }
@@ -109,7 +113,7 @@ const hidden = (): void => {
   const was = gone;
   gone = document.visibilityState === 'hidden';
   if (gone && !was) left = Date.now();
-  if (gone || was) for (const kind of TOUCHES) document[!gone && folds.size ? 'addEventListener' : 'removeEventListener'](kind, touches, true);
+  if (gone || was) for (const kind of TOUCHES) document[!gone && (folds.size || greys.size) ? 'addEventListener' : 'removeEventListener'](kind, touches, true);
   back = was && !gone ? { left, at: Date.now(), read: new Set(), touched: new Set() } : gone ? null : back;
   const held = gone || was ? leave(() => true) : null;
   if (held) stand(held);
@@ -139,12 +143,10 @@ export function foldsWithFirstRead(node: string, asked: number): void {
   });
 }
 
-/** Folds what is done with in `el`, a card or a list, as he leaves the page it is on. The returned undo ends that. */
-export function onLeaving(el: HTMLElement, x: Leaving): () => void {
-  if (!folds.size) document.addEventListener('visibilitychange', hidden);
-  folds.set(x, el);
+/** Hears him leave, for whatever goes then: the window or tab hidden, and `home` behind another page. Before the first of them is kept. */
+function listen(home: Element | null): void {
+  if (!folds.size && !greys.size) document.addEventListener('visibilitychange', hidden);
   // Home behind another page: its class says so. Its layout is skipped meanwhile and no keeper reads it, so what he read is put back as it shows, before that frame is drawn.
-  const home = el.closest('.main-page-wrapper');
   if (home && !homes.has(home) && typeof MutationObserver !== 'undefined') {
     homes.set(home, true);
     let away = insideAwayHome(home), held: Held | null = null;
@@ -159,5 +161,13 @@ export function onLeaving(el: HTMLElement, x: Leaving): () => void {
       held = null;
     }).observe(home, { attributes: true, attributeFilter: ['class'] });
   }
-  return () => { folds.delete(x); if (!folds.size) document.removeEventListener('visibilitychange', hidden); };
+}
+/** After the last of them is gone. */
+function unlisten(): void { if (!folds.size && !greys.size) document.removeEventListener('visibilitychange', hidden); }
+
+/** Folds what is done with in `el`, a card or a list, as he leaves the page it is on. The returned undo ends that. */
+export function onLeaving(el: HTMLElement, x: Leaving): () => void {
+  listen(el.closest('.main-page-wrapper'));
+  folds.set(x, el);
+  return () => { folds.delete(x); unlisten(); };
 }

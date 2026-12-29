@@ -128,7 +128,7 @@ function MoveNote({ m, onShow, onDone, said, kept = false }: { m: ThreadMove; on
     return () => window.clearTimeout(id);
   }, [m.id, count, leave, kept]);
   return (
-    <li ref={ref} className="org-thread-move-note" data-testid="org-thread-move-note" data-moved-id={m.id} data-to={m.to} {...(m.ids ? { 'data-count': m.ids.length } : {})} role="status">
+    <li ref={ref} className="org-thread-move-note" data-testid="org-thread-move-note" data-moved-id={m.id} data-to={m.to} data-no-clock={kept || undefined} {...(m.ids ? { 'data-count': m.ids.length } : {})} role="status">
       {/* Where it is now first: a long title gives way, never the group. Many finished closes at once: one line, their count (thread-moves.ts foldMoves). */}
       {/* What happened, when the list knows (movesSaid: a Snooze), else where it went. */}
       <span className="org-thread-move-to">{m.ids ? `${m.ids.length} moved to ${groupLabel(m.to)}` : said ? `${said.word}${said.name ? ` ${said.name}` : ''}` : `Moved to ${groupLabel(m.to)}`}</span>

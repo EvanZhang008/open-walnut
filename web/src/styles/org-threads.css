@@ -336,6 +336,8 @@
   border: 1px dashed var(--border); border-radius: var(--radius-sm); font-size: var(--font-size-sm); color: var(--fg-muted);
   animation: org-thread-move-note-fade 6s linear forwards;
 }
+/* One that no clock takes away (threads_ack_clear) never fades: its place stood blank for the rest of the visit (2026-12-29). */
+.org-thread-move-note[data-no-clock] { animation: none; }
 .org-thread-move-to { flex: none; color: var(--fg-secondary); }
 .org-thread-move-words { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .org-thread-move-note .org-thread-link { flex: none; }

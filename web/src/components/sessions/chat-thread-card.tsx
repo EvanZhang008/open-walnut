@@ -104,7 +104,7 @@ import { lostChoiceOf, takenBackOf } from '@/components/org/lost-choice';
 import { markCardSeenHere, unmarkCardSeenHere, useCardSeenMarks, useCardSeenSince } from './chat-card-seen';
 import { HUMAN_BY, SEEN_UNDO_MS, seenMarkOf, type CardRef } from '../../../../src/core/org/card-seen';
 import { STAY_GREYED } from '@/utils/stay-live';
-import { DrawnCardsContext, TurnRunningContext, cardAsksOf, cardFolds, drawnAtOf, foldsUnder, liveStandingOf, pressHolds, usePutDrawnCard, useReplyStay, useThreadCardsHeard } from './chat-card-fold';
+import { DrawnCardsContext, TurnRunningContext, cardAsksOf, cardFolds, drawnAtOf, foldsUnder, liveStandingOf, newerSpeaks, pressHolds, usePutDrawnCard, useReplyStay, useThreadCardsHeard } from './chat-card-fold';
 import { useRowDisclosure } from './row-disclosure';
 import { LIGHT_CARD, useLightCard } from '@/components/org/light-card';
 import { LighterChatCard, lighterGreyOf, lighterSaysOf } from './chat-card-lighter';
@@ -231,7 +231,9 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, rowThr
   // With a newer card of its thread below, its head says what it said then, never the thread's state and line
   // now over older words (2026-12-23: a read answer read "Needs you" once the thread asked him something later).
   // So it is too where another card of the same reply says the thread's state (rowPlacesOf).
-  const past = headElsewhere || cardsDrawn.newer.some((c) => !c.light);
+  // `decided`: it asked here on this page, and stays while it says what he chose, whatever the turn does.
+  const decided = useSyncExternalStore(askedHere.subscribe, () => askedHere.has(askKey));
+  const past = headElsewhere || newerSpeaks(cardsDrawn.newer, decided);
   const badgeNow = useHeadBadge(fullBadge, useHeadStatus(bare ? undefined : t));
   // Until the turn's end stores this part, the thread's state and line are those of the reply before: its head
   // says neither, from its opening line on (2026-12-23: "Need you to read" over a new question, with nothing to
@@ -240,8 +242,6 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, rowThr
   // once the thread asks this part's own question, the card offers its choices at once.
   const askStored = !!t && piece.closed && piece.tag?.state === 'needs' && offersDecision(t) && sameWords(piece.tag.ask, t.ask)
     && (piece.tag.options ?? []).join('\n') === (t.options ?? []).map((o) => o.label).join('\n');
-  // `decided`: it asked here on this page, and stays while it says what he chose, whatever the turn does.
-  const decided = useSyncExternalStore(askedHere.subscribe, () => askedHere.has(askKey));
   const chosen = useSyncExternalStore(chosenHere.subscribe, () => chosenHere.has(askKey));
   const going = !!t && inTurn && !bare && !standing?.foot && !askStored && !decided;
   const goingLong = useAfter(GOING_AFTER_MS, going && piece.closed && !!running);
@@ -391,7 +391,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, rowThr
     if (chose === undefined) return;
     if (!lookIsKept) { if (chosenLook.size >= CHOSEN_LOOK_MAX) chosenLook.clear(); chosenLook.set(askKey, lookNow.current); }
     if (chosenHere.has(askKey)) return;
-    holdAtCard?.();
+    holdAtCard?.(true);
     chosenHere.add(askKey);
   }, [chose, askKey, holdAtCard, lookIsKept]);
   // Nor under a light row of its thread while it asks, or says what he chose.

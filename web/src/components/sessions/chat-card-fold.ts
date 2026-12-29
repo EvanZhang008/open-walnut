@@ -53,6 +53,14 @@ export function newerCardsOf(cards: Iterable<DrawnCard>, own: { thread: string; 
   return out.sort((x, y) => x.at - y.at);
 }
 
+/**
+ * Whether a newer card of its thread (`newer`) says the thread's state from here on, and this one only what it said then. One still
+ * being written that asks nothing does not, on a card that put its question to him here (`asksHim`): what he answered is on the thread
+ * once that reply is filed, so the choices left the card he read and what he chose came a moment later (2026-12-29: 233 px down, 223 back). Pure.
+ */
+export const newerSpeaks = (newer: readonly DrawnCard[], asksHim: boolean): boolean =>
+  newer.some((c) => !c.light && !(asksHim && c.at === Number.POSITIVE_INFINITY && !c.ask));
+
 /** Whether a card of `own.thread` with its end line is drawn below `own` (a later row). Pure. */
 export function newerCardDrawn(cards: Iterable<DrawnCard>, own: { thread: string; at: number }): boolean {
   return newerCardsOf(cards, own).length > 0;

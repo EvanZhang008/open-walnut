@@ -19,17 +19,25 @@
  *                                             node's next change of it (nodeChanged: a close after its
  *                                             answer): a stored group that differs (a reply that ends
  *                                             Working) moves then, never under his press (2026-12-12 reviews)
+ *   the same with threads_ack_clear        --> still where it was drawn until he leaves the page, his Hide all acknowledged
+ *                                             or a reload, as all he is done with (fold-as-he-leaves.ts): no input of his in the
+ *                                             list and no write of the node moves it (2026-12-29: he pressed the next card, and
+ *                                             every card went up 200 px)
  *   a stay held it and let it go at his    --> where its row puts it, at once: nothing above holds it a second time
  *   Clear all (threads_ack_clear)              (freedByStay, taken off all of them in one place), wherever his
  *                                             pointer rests or his press landed
  */
 import { useEffect, useMemo, useState } from 'react';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { THREAD_GROUPS, type ThreadGroup } from '@open-walnut/thread-groups';
 import type { OrgThread } from '@/api/org-threads';
 import { useCardStreamSession, useLiveForKey } from './card-stream';
 import { inTurn, keptMarkOf, keptStep } from './thread-fold-default';
 import { useSessionRunning } from './thread-fold';
+import { onClearAll } from './ack-stay-release';
+import { greysTillHeLeaves } from './fold-as-he-leaves';
 import { useLetGoOnInput } from './let-go-input';
+import { cardsWithWords } from './stay-writing';
 import { useExperimental } from '@/hooks/useExperimental';
 
 /** The cards held past their turn: '' while in it, then the card's keptMarkOf as it ended. */
@@ -99,8 +107,10 @@ const samePast = (a: Past, b: Past): boolean => a === b || (a.size === b.size &&
  * their grey: ack-stay-draw.ts placedIds), drawn live: each stays in its group and at its index as
  * drawn before the news, till his next input lets it go (useAckStay.tsx letPlacesGo; 2026-12-12: the
  * answer to his reply took the card from Needs you to the end of the list, 7,870 px under him).
+ * `shown`: the groups open on the page. A card in a folded one stands nowhere he sees, so no turn holds it there: one that
+ * comes to need him goes to Needs you at once.
  */
-export function useTurnGroups(groups: Groups<OrgThread> | null, all: readonly OrgThread[] | null, placed: ReadonlySet<string> = NO_IDS, back: ReadonlySet<string> = NO_IDS): Groups<OrgThread> | null {
+export function useTurnGroups(groups: Groups<OrgThread> | null, all: readonly OrgThread[] | null, placed: ReadonlySet<string> = NO_IDS, back: ReadonlySet<string> = NO_IDS, shown?: ReadonlySet<ThreadGroup>): Groups<OrgThread> | null {
   const liveKey = useLiveForKey(all);
   const sid = useCardStreamSession();
   const running = useSessionRunning(sid);
@@ -126,7 +136,7 @@ export function useTurnGroups(groups: Groups<OrgThread> | null, all: readonly Or
   // also ends at his input elsewhere (letPlacesGo), which must not take a card its session still writes on.
   const clearOn = useExperimental('threads_ack_clear');
   // Every card in a turn, past one or just written on: all that holds a card here but a stay. What his Clear all freed is taken off it here, once, for whatever reason it is in it.
-  const wanted = useMemo(() => heldPast(past, now, all, fresh), [past, now, all, fresh]);
+  const wanted = useMemo(() => heldPast(past, now, all, fresh, clearOn), [past, now, all, fresh, clearOn]);
   const freed = useMemo(() => (clearOn ? freedByStay(stays.freed, stays.seen, placed, wanted) : NO_IDS), [clearOn, stays, placed, wanted]);
   // By what they hold, not by the set: a caller may hand a new set of the same cards at each render.
   if (stays.freed !== freed || stays.seen.size !== placed.size || [...placed].some((id) => !stays.seen.has(id))) {
@@ -137,13 +147,28 @@ export function useTurnGroups(groups: Groups<OrgThread> | null, all: readonly Or
   const held = useMemo(() => heldBut(wanted, freed, past), [wanted, freed, past]);
   useEffect(() => { if (held !== past) setPast(held); }, [held, past]);
   // Waits through the turn too, so a press begun in it is known at its end; an input lets go only what is past its turn (pastLetGo).
-  useLetGoOnInput(past.size > 0, (inside) => { if (pastLetGo(held, now, inside) !== held) setPast((p) => pastLetGo(p, now, inside)); }, () => pastLetGo(held, now, NO_IDS) !== held);
-  const turn = useMemo((): ReadonlySet<string> => (held.size || placed.size ? new Set([...held.keys(), ...placed]) : NO_IDS), [held, placed]);
+  // With the Clear all key no input of his does: he looks at the list still.
+  useLetGoOnInput(past.size > 0 && !clearOn, (inside) => { if (pastLetGo(held, now, inside) !== held) setPast((p) => pastLetGo(p, now, inside)); }, () => pastLetGo(held, now, NO_IDS) !== held);
+  const afterLeave = useLeanCallback((of: Past): Past => pastLetGo(of, now, cardsWithWords(of.keys())), []);
+  const canGo = useLeanCallback(() => afterLeave(held) !== held, []);
+  const letGo = useLeanCallback(() => setPast(afterLeave), []);
+  useEffect(() => {
+    if (!clearOn) return undefined;
+    // `his`: the first read after he is back lets go of what others did, never of his own.
+    const left = greysTillHeLeaves({ any: ({ his }) => !his && canGo(), letGo: ({ his }) => { if (!his) letGo(); } });
+    const cleared = onClearAll(letGo);
+    return () => { left(); cleared(); };
+  }, [clearOn, canGo, letGo]);
+  const turn = useMemo((): ReadonlySet<string> => {
+    const seen = [...held.keys()].filter((id) => { const at = was.get(id); return !at || !shown || shown.has(at.group); });
+    return seen.length || placed.size ? new Set([...seen, ...placed]) : NO_IDS;
+  }, [held, placed, was, shown]);
   const kept = useMemo(() => (groups ? keepTurnGroups(groups, was, turn, placed) : null), [groups, was, turn, placed]);
-  // After each commit: where every card not in a turn is drawn; a card in a turn keeps where it was.
+  // After each commit: where every card not in a turn is drawn; a card in a turn keeps where it was, or, first drawn in it
+  // (the page opened mid-turn), where it stands now: without a place nothing would hold it later.
   useEffect(() => {
     if (!kept) return;
-    const next = new Map([...drawnAt(kept)].filter(([id]) => !turn.has(id)));
+    const next = new Map([...drawnAt(kept)].map(([id, at]) => [id, (turn.has(id) && was.get(id)) || at] as const));
     for (const id of turn) { const at = was.get(id); if (at) next.set(id, at); }
     if (!sameDrawn(next, was)) places.was = next;
   }, [kept, turn, was, places]);
@@ -179,10 +204,11 @@ export function freshAsks(asks: string, asked: string, was: ReadonlyMap<string, 
 /**
  * `past` one step on: every card in a turn now is held (''), one whose turn ended keeps its
  * keptMarkOf as it ended (keptStep), one he just wrote on (`fresh`: freshAsks) is kept the same way before
- * its turn, and one the node changed since (or gone from `all`) is let go. `past` itself when nothing
+ * its turn, and one the node changed since (or gone from `all`) is let go; not where he has the Clear all key
+ * (`stays`): what the node writes next is no act of his, and the card stands till he leaves. `past` itself when nothing
  * moved. Pure.
  */
-export function heldPast(past: Past, now: ReadonlySet<string>, all: readonly OrgThread[] | null, fresh: ReadonlySet<string> = NO_IDS): Past {
+export function heldPast(past: Past, now: ReadonlySet<string>, all: readonly OrgThread[] | null, fresh: ReadonlySet<string> = NO_IDS, stays = false): Past {
   if (!past.size && !now.size && !fresh.size) return past;
   const byId = new Map((all ?? []).map((t) => [t.id, t]));
   const out = new Map<string, string>();
@@ -191,7 +217,7 @@ export function heldPast(past: Past, now: ReadonlySet<string>, all: readonly Org
     const t = byId.get(id);
     if (now.has(id) || !t) continue;
     // keptStep: the answer to his message that waited as the turn ended is that turn's own write, not the node's next change.
-    const next = mark === '' ? keptMarkOf(t) : keptStep(mark, t);
+    const next = mark === '' ? keptMarkOf(t) : keptStep(mark, t) ?? (stays ? keptMarkOf(t) : null);
     if (next !== null) out.set(id, next);
   }
   for (const id of fresh) { const t = byId.get(id); if (t && !out.has(id)) out.set(id, keptMarkOf(t)); }

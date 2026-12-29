@@ -1771,6 +1771,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const scrollIntentAt = useRef(0);
   /** How many times the reader turned following off (readerLeaves): a card's hold reads whether he left while its row was open. */
   const readerLeftSeq = useRef(0);
+  /** What turned following off on a card he acted on, his choice or a row he opened, while he has not moved the view since (holdAtCard, follow-resume.ts `atCard`). */
+  const atCard = useRef<false | 'choice' | 'row'>(false);
 
   // A scroll write was suppressed for an active selection. While the gap is
   // still small, keep isAtBottom=true (seamless resume). Once the suppressed
@@ -2897,9 +2899,11 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     // else). Following comes back only when the reader brings the view back down
     // (follow-resume.ts), never on a scroll that did not.
     let leave: FollowLeave | null = null;
+    atCard.current = false;
     const readerLeaves = () => {
       if (isAtBottom.current || !leave) leave = { leftAt: el.scrollTop, highestSinceLeft: el.scrollTop };
       isAtBottom.current = false;
+      atCard.current = false;
       readerLeftSeq.current++;
     };
     // The reader's own input moving the view DOWN (a wheel down, a finger moving
@@ -2992,7 +2996,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       // Only a key the scroller itself takes: on a button, a link, a field or a
       // widget the same key acts on that control and scrolls nothing.
       const t = e.target as HTMLElement | null;
-      if (t && t !== el && (t.isContentEditable || t.closest('button, a, summary, input, textarea, select, [contenteditable], [role]'))) return;
+      // End and Page Down are no key of a button or a link: the chat scrolls by them from there too (a choice he pressed keeps the focus).
+      const down = e.key === 'End' || e.key === 'PageDown';
+      if (t && t !== el && (t.isContentEditable || t.closest(down ? 'input, textarea, select, [contenteditable], [role]' : 'button, a, summary, input, textarea, select, [contenteditable], [role]'))) return;
       if (!e.ctrlKey && !e.metaKey && !e.altKey && ['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End', ' '].includes(e.key)) scrollIntentAt.current = Date.now();
       if (e.key === 'End' || e.key === 'PageDown' || e.key === 'ArrowDown' || (e.key === ' ' && !e.shiftKey)) readerMovesDown();
     };
@@ -3051,7 +3057,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       if (!nearBottom) readerLeaves();
       // A jump on its way starts from the end: its first frames there are not his return to it.
       else if (jumping.current?.onWay()) { /* not his */ }
-      else if (prev || followResumes(leave, el.scrollTop, el.scrollHeight - el.scrollTop - el.clientHeight, readerDownNow())) { isAtBottom.current = true; leave = null; }
+      else if (prev || followResumes(leave, el.scrollTop, el.scrollHeight - el.scrollTop - el.clientHeight, readerDownNow(), !!atCard.current)) { isAtBottom.current = true; atCard.current = false; leave = null; }
       // Log only on transitions (not every scroll tick)
       if (isAtBottom.current !== lastLoggedAtBot) {
         lastLoggedAtBot = isAtBottom.current;
@@ -3441,15 +3447,19 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
    *  The release gives back only what the hold turned off (giveCardHold): never a following he turned
    *  off himself, before the row opened or while it was open. */
   const cardHold = useRef(noCardHold());
-  const holdAtCard = useLeanCallback((): (() => void) => {
+  const holdAtCard = useLeanCallback((stands = false): (() => void) => {
+    // His choice on a card: nothing closes that would give following back, so no row counts it (a Reply's row after it gives back its own).
+    if (stands) { isAtBottom.current = false; atCard.current = 'choice'; return () => {}; }
     takeCardHold(cardHold.current, isAtBottom.current, readerLeftSeq.current, containerRef.current?.scrollHeight ?? 0);
     isAtBottom.current = false;
+    atCard.current ||= 'row';
     let given = false;
     return () => {
       if (given) return;
       given = true;
       const el = containerRef.current;
       const nearEnd = !!el && windowEnd.below.current === 0 && heldNearEnd(cardHold.current, el.scrollHeight - el.scrollTop - el.clientHeight, el.scrollHeight, NEAR_BOTTOM_PX);
+      if (atCard.current === 'row' && cardHold.current.open <= 1) atCard.current = false;
       if (giveCardHold(cardHold.current, readerLeftSeq.current, nearEnd)) isAtBottom.current = true;
     };
   }, []);

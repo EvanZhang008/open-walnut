@@ -13,7 +13,7 @@ import { parseHTML } from 'linkedom'
 import { createElement as h, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 import { renderToStaticMarkup } from '../../web/node_modules/react-dom/server.node.js'
-import { foldsUnder, cardAsksOf, cardFolds, drawnAtOf, drawnCardsStore, newerCardDrawn, useNewerCardDrawn, type DrawnCard, type DrawnCards } from '../../web/src/components/sessions/chat-card-fold'
+import { foldsUnder, cardAsksOf, cardFolds, drawnAtOf, drawnCardsStore, newerCardDrawn, newerSpeaks, useNewerCardDrawn, type DrawnCard, type DrawnCards } from '../../web/src/components/sessions/chat-card-fold'
 import { SEEN_UNDO_MS } from '../../src/core/org/card-seen'
 import { UPDATED_WORDS, type PartFoot } from '../../web/src/components/sessions/chat-thread-card-model'
 
@@ -119,6 +119,14 @@ describe('whether a newer card of the thread is drawn below', () => {
     expect(drawnAtOf(new Date(T0).toISOString(), true)).toBe(Number.POSITIVE_INFINITY)
     expect(drawnAtOf(new Date(T1).toISOString(), false)).toBe(T1)
     expect(newerCardDrawn([card(BED, drawnAtOf(new Date(T0 - 60_000).toISOString(), true))], { thread: BED, at: T0 })).toBe(true)
+  })
+  // 2026-12-29: he answered in the chat, the next reply began with a card of the thread, and his choices left the card he read till it was filed.
+  it('one still being written leaves the question on the card that put it to him, unless it asks him itself', () => {
+    const written = card(BED, Number.POSITIVE_INFINITY)
+    expect(newerSpeaks([written], true)).toBe(false)
+    expect(newerSpeaks([written], false), 'a card that asked nothing says what it said then').toBe(true)
+    expect(newerSpeaks([{ ...written, ask: 'Which bed next?' }], true), 'it asks him itself').toBe(true)
+    expect(newerSpeaks([card(BED, T1)], true), 'its reply is filed').toBe(true)
   })
 
   it('a row with no time folds nothing and is never folded', () => {

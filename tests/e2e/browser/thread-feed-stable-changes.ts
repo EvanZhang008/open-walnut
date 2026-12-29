@@ -105,8 +105,8 @@ const gone = (c: Ctx, id: string) => async () => (await c.page.locator(sel(c.box
  * change is in, and the cell judges that nothing he sees moved.
  */
 const left = (c: Ctx, id: string) => async () => (await greyed(c, id)()) || (await gone(c, id)())
-/** The list as dense as before: his Clear all takes what stands greyed, and another card comes for it. */
-const refill = async (c: Ctx) => { await clearAll(c); await nodeThread(c.request, c.node, 'answered'); await releaseHeld(c.page, c.box) }
+/** The list as dense as before: his Clear all takes what stands greyed, his return what stands past its turn, and another card comes for it. */
+const refill = async (c: Ctx) => { await clearAll(c); await leavesAndReturns(c.page); await nodeThread(c.request, c.node, 'answered'); await releaseHeld(c.page, c.box) }
 type Reply = { id?: string; name?: string }
 type Head = { id?: string; req?: number; reqNode?: string; replies?: Reply[] }
 type Stored = { opener?: Head; messages: Head[]; status5?: { messages: Record<string, string> } }
@@ -135,7 +135,15 @@ async function asksOnly(c: Ctx, id: string): Promise<void> {
  * A card another's write takes out of what waits on him goes nowhere (threads_ack_stays): it stays where it stood,
  * greyed, until his Clear all (gone-stay.ts goneBetween). So nothing at all may move in his view (Run `kept`).
  */
-const greyed = (c: Ctx, id: string) => async () => (await c.page.locator(`${sel(c.box, id)}[data-ack-gone]`).count()) === 1
+const greyed = (c: Ctx, id: string) => async () => (await c.page.locator(`${sel(c.box, id)}:is([data-ack-gone], [data-state="closed"])`).count()) === 1
+/** He looks at another window and comes back: what stood in its place past its turn goes to its group (turn-groups.ts). */
+async function leavesAndReturns(page: Page): Promise<void> {
+  for (const state of ['hidden', 'visible']) {
+    await page.evaluate((v) => { Object.defineProperty(document, 'visibilityState', { value: v, configurable: true }); document.dispatchEvent(new Event('visibilitychange')) }, state)
+    await sleep(page, 200)
+  }
+  await page.evaluate(() => { delete (document as unknown as Record<string, unknown>).visibilityState })
+}
 /**
  * His Clear all, on whichever card offers it: what stands greyed leaves the list. A card another's write took has no such key (its
  * one key takes it back), so with only those greyed he presses the Organize menu's (2026-12-24, 8b9d994bf9).
@@ -149,8 +157,6 @@ const clearAll = async (c: Ctx) => {
   await c.page.keyboard.press('Escape')
   await expect(c.page.getByTestId('thread-organize-menu')).toHaveCount(0)
 }
-/** An input of his in the list on no card (a wheel over its bar): what the list keeps in its place past its turn goes (let-go-input.ts). */
-const inputElsewhere = async (c: Ctx) => { await c.page.locator(`${c.box} [data-thread-list-bar]`).hover(); await c.page.mouse.wheel(0, 1) }
 /**
  * Every card for him asks his decision alone. A card with words he has not read stays his to read whatever its state
  * says, so none would leave; which card is above the middle is read again after this.
@@ -181,10 +187,10 @@ export async function restoreIn(c: Ctx, id: string, group: string | null): Promi
 }
 async function ackHim(c: Ctx, id: string) {
   await patchThread(c, id, { close: 'acked' }, true)
-  // One he wrote on stands where it was past its turn, saying Done, till his next input (turn-groups.ts useTurnGroups).
+  // One he wrote on stands where it was past its turn, saying Done, till he leaves or his Hide all (turn-groups.ts useTurnGroups).
   const card = c.page.locator(`${c.box} [data-testid="org-thread"][data-thread-id="${id}"]`)
   await expect.poll(() => card.evaluateAll((els) => els.every((el) => (el as HTMLElement).dataset.state === 'closed')), { timeout: 15_000 }).toBe(true)
-  if (await card.count()) await inputElsewhere(c)
+  if (await card.count()) await leavesAndReturns(c.page)
   // One that stands greyed in its place leaves by his Clear all, never by itself (the first card of the list, 2026-12-26).
   await expect.poll(async () => { if (await card.count()) await clearAll(c); return card.count() }, { timeout: 15_000, message: 'the closed card has left the list' }).toBe(0)
 }

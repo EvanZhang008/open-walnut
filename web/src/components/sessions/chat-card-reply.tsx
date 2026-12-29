@@ -40,8 +40,8 @@ import { repliedOn } from './chat-thread-card-grey';
 export const ChatCardTimesContext = createContext<ReadonlyMap<string, readonly number[]> | null>(null);
 /** What he said in this chat's own rows, and under which card each stands (chat-card-reply-model.ts chatSaidKept), given by the chat history. */
 export const ChatOwnWordsContext = createContext<ChatSaid | null>(null);
-/** The chat history's hold on following its end while he acts on a card (SessionChatHistory holdAtCard): the row opens under the card and never moves it. */
-export const ChatCardHoldContext = createContext<(() => () => void) | null>(null);
+/** The chat history's hold on following its end while he acts on a card (SessionChatHistory holdAtCard): the row opens under the card and never moves it. `stands`: his choice on a card, which has no row that closes. */
+export const ChatCardHoldContext = createContext<((stands?: boolean) => () => void) | null>(null);
 
 const ROW = '[data-testid="chat-thread-card-reply-row"]';
 

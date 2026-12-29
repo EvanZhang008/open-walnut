@@ -278,11 +278,18 @@ export function lookedPart(row: Element, look: PartLook, edge: number, view: num
   const part = i >= 0 ? list[i]! : null;
   // While he does nothing, the line at the middle of the view comes first: what grows in the part over that line moves it by
   // nothing, and it is found again by its words when the part is drawn anew (drawnAgain).
-  if (part && look.middle && !at[i]!.pressed && at[i]!.top < view / 2) {
-    const line = topLineIn(part, edge + view / 2, edge + view);
+  const addMiddle = (k: number): void => {
+    const line = at[k]!.top < view / 2 ? topLineIn(list[k]!, edge + view / 2, edge + view) : null;
     if (line && !line.node.parentElement?.closest(`[${OPENS_ABOVE}]`)) holds.push({ node: line.node, offset: line.offset, top: line.top - r.top });
+    add(k);
+  };
+  if (part) { if (look.middle && !at[i]!.pressed) addMiddle(i); else add(i); }
+  // What he pressed leaves when something newer folds over it: what stands at the middle holds then, not the card's top, which
+  // took the words he read up by the height of what left (2026-12-29, 125 px).
+  if (part && look.middle && at[i]!.pressed && !fieldOf(part, look.parts)) {
+    const k = heldPartIndex(at.map((p) => ({ top: p.top, bottom: p.bottom })), r.top - edge, r.bottom - edge, view);
+    if (k >= 0 && k !== i) addMiddle(k);
   }
-  if (part) add(i);
   // His field holds for the words he writes in it. Sent, or with none in it, what he reads holds, and his message and
   // its answer grow below that (2026-12-23, "this page must be static": they pushed the words above it up 118, then 168 px).
   if (part && fieldOf(part, look.parts)) {

@@ -4,7 +4,8 @@
  * moved a card he looked at to Working while it wrote on it, the card stayed greyed in Needs you, and his Clear
  * all, pressed on the card's own key, did not take it: the press was inside the card, which keeps a card past
  * its turn, so it stood drawn live in Needs you while the other greyed card of the list went). A card past its
- * turn that no stay held keeps its place at a press inside it, as before. Invented garden data.
+ * turn that no stay held keeps its place whatever he does in the list, until he leaves the page or at his Hide all
+ * (2026-12-29: his press on the next card moved every card under it up 200 px); without that key, until his press elsewhere. Invented garden data.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
@@ -16,6 +17,7 @@ vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: ()
 vi.mock('../../web/src/hooks/useSessionStatus', () => ({ useSessionStatusOf: (_sid: unknown, select: (s: unknown) => unknown) => select(null) }))
 vi.mock('../../web/src/components/org/card-stream', async (original) => ({ ...(await original<Record<string, unknown>>()), useLiveForKey: () => page.live, useCardStreamSession: () => page.sid }))
 
+const { foldAll } = await import('../../web/src/components/org/ack-stay-release')
 const { useTurnGroups, freedByStay, placesLeft } = await import('../../web/src/components/org/turn-groups')
 type Thread = import('../../web/src/api/org-threads').OrgThread
 
@@ -32,9 +34,11 @@ const flush = () => { for (const f of frames.splice(0)) f() }
 const run = async (f: () => void) => { await act(async () => { f() }) }
 
 let shown: Record<string, string[]> = {}
+/** The groups open on the page; Working is folded as the list starts. */
+let open: ReadonlySet<string> = new Set(['needs'])
 function List({ rows, placed }: { rows: Thread[]; placed: ReadonlySet<string> }) {
   const groups = { needs: rows.filter((t) => t.state === 'needs'), read: [], working: rows.filter((t) => t.state === 'working'), waiting: [], known: [], finished: [], done: [], archived: [] }
-  const kept = useTurnGroups(groups as never, rows, placed) as unknown as Record<string, Thread[]>
+  const kept = useTurnGroups(groups as never, rows, placed, undefined, open as never) as unknown as Record<string, Thread[]>
   shown = Object.fromEntries(Object.entries(kept).filter(([, l]) => l.length).map(([k, l]) => [k, l.map((t) => t.id)]))
   return null
 }
@@ -120,17 +124,62 @@ describe('his Hide all on a card the node moved while it wrote on it', () => {
     expect(await draw([WORKS, CHIVES_WORKS], NONE, live), 'still in its turn: where it was drawn').toEqual(BOTH_IN_NEEDS)
   })
 
-  it('a card past its turn that no stay held keeps its group at a press inside it, and goes at a press in another card', async () => {
-    expect(await draw([ASKS, CHIVES], NONE)).toEqual(BOTH_IN_NEEDS)
-    expect(await draw([ASKS, CHIVES], NONE, ASKS.id)).toEqual(BOTH_IN_NEEDS)
+  /** The card's turn is over: its row is Working, and it stands in Needs you, where he saw it. */
+  const pastItsTurn = async () => {
+    await draw([ASKS, CHIVES], NONE)
+    await draw([ASKS, CHIVES], NONE, ASKS.id)
     expect(await draw([WORKS, CHIVES], NONE, ASKS.id), 'written to Working in its turn').toEqual(BOTH_IN_NEEDS)
     expect(await draw([WORKS, CHIVES], NONE), 'the turn over').toEqual(BOTH_IN_NEEDS)
+    return cardsOf(ASKS.id, CHIVES.id)
+  }
+  const GONE = { needs: [CHIVES.id], working: [ASKS.id] }
+  it('a card in a folded group stands nowhere he sees: one that comes to need him in its turn is in Needs you at once', async () => {
+    const asks = { ...ASKS, latest_at: iso(3), updatedAt: iso(3) } as unknown as Thread
+    await draw([WORKS, CHIVES], NONE)
+    expect(await draw([WORKS, CHIVES], NONE, ASKS.id), 'its turn begins').toEqual(GONE)
+    for (const live of [ASKS.id, '']) expect(await draw([asks, CHIVES], NONE, live), live ? 'in its turn' : 'after it').toEqual(BOTH_IN_NEEDS)
+  })
+  it('a card first drawn in its turn (the page opened mid-turn) is held in its place like any other', async () => {
+    expect(await draw([ASKS, CHIVES], NONE, ASKS.id), 'the page opens while its session writes').toEqual(BOTH_IN_NEEDS)
+    expect(await draw([WORKS, CHIVES], NONE, ASKS.id), 'written to Working in that turn').toEqual(BOTH_IN_NEEDS)
     const keys = cardsOf(ASKS.id, CHIVES.id)
+    expect(await draw([WORKS, CHIVES], NONE), 'the turn over').toEqual(BOTH_IN_NEEDS)
+    await pressOn(keys[CHIVES.id]!)
+    expect(await draw([WORKS, CHIVES], NONE), 'his press on another card').toEqual(BOTH_IN_NEEDS)
+  })
+  it('the same card with its group open before him stays where he sees it', async () => {
+    const asks = { ...ASKS, latest_at: iso(3), updatedAt: iso(3) } as unknown as Thread
+    open = new Set(['needs', 'working'])
+    await draw([WORKS, CHIVES], NONE)
+    await draw([WORKS, CHIVES], NONE, ASKS.id)
+    expect(await draw([asks, CHIVES], NONE, ASKS.id)).toEqual(GONE)
+    open = new Set(['needs'])
+  })
+  it('without the key, a card past its turn that no stay held keeps its group at a press inside it, and goes at a press in another card', async () => {
+    page.clear = false
+    const keys = await pastItsTurn()
     await pressOn(keys[ASKS.id]!)
     expect(await draw([WORKS, CHIVES], NONE), 'his press inside it').toEqual(BOTH_IN_NEEDS)
     await pressOn(keys[CHIVES.id]!)
-    expect(await draw([WORKS, CHIVES], NONE), 'his press in another card').toEqual({ needs: [CHIVES.id], working: [ASKS.id] })
+    expect(await draw([WORKS, CHIVES], NONE), 'his press in another card').toEqual(GONE)
   })
+  for (const [how, go] of [
+    ['he leaves the page', () => { Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true }); document.dispatchEvent(new (document.defaultView as unknown as { Event: typeof Event }).Event('visibilitychange')) }],
+    ['his Hide all', () => foldAll()],
+  ] as const) {
+    it(`with it, no press, key or wheel of his in the list moves such a card: it goes as ${how}`, async () => {
+      const keys = await pastItsTurn()
+      await pressOn(keys[CHIVES.id]!)
+      for (const kind of ['keyup', 'wheel', 'touchmove']) await fire(keys[CHIVES.id]!, kind)
+      await run(flush)
+      expect(await draw([WORKS, CHIVES], NONE), 'his input in another card').toEqual(BOTH_IN_NEEDS)
+      const more = { ...WORKS, latest: 'the bark is on its way', latest_at: iso(2), replyAt: iso(2), updatedAt: iso(2) } as unknown as Thread
+      expect(await draw([more, CHIVES], NONE), 'the node writes on it once more').toEqual(BOTH_IN_NEEDS)
+      await run(go)
+      expect(await draw([more, CHIVES], NONE), how).toEqual(GONE)
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+    })
+  }
 })
 
 /**

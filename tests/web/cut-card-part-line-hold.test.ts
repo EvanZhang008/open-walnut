@@ -131,6 +131,22 @@ describe('the part he looks at, itself cut by the list\'s top edge, holds by its
     expect(cutReadTop(-900, 1200, 1260, 400, false, partSeen(held))).toBe(-900)
   })
 
+  // 2026-12-29: his card's top in view, the part he had pressed folded away by a newer one, and the words at the middle went up 125 px.
+  it('the part he pressed leaves: the words at the middle of the view hold, wherever the card\'s top is', () => {
+    const card = el('div', 'org-thread', 48, 340)
+    const pressed = el('div', 'org-thread-entry', 60, 117)
+    const read = el('div', 'org-thread-entry', 185, 143)
+    card.append(pressed, read)
+    const box = list(card)
+    const held = readAnchor(box, ROWS, card, { parts: PARTS, pressed: [pressed], middle: true })!
+    expect(partSeen(held), 'as long as it stands, his press holds').toEqual({ moved: 0, foot: false })
+    pressed.remove()
+    read.at.top = 60
+    card.at.height = 303
+    expect(partSeen(held)).toEqual({ moved: -125, foot: false })
+    expect(cutReadTop(48, 340, 303, 400, false, partSeen(held)), 'the card comes down by what left').toBe(173)
+  })
+
   // 2026-12-23, 800 px: his Follow up filed his words above the field he typed them in, pinned at the list's
   // bottom, and holding that field scrolled his card 54 px up.
   it('a field pinned at the bottom of the view is no part to hold, the box above it is; at its own place, the card ending in view, it is', () => {

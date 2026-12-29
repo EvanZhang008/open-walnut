@@ -818,54 +818,74 @@ test('after he typed in a card and clicked in the chat beside the list, at the v
   expect(await cardIds(page, `${box} [data-testid="org-thread"]:not([data-copy])`)).toEqual([fresh, ...order])
 })
 
-// His reply moves the card he wrote in to Working about half a second later and a "Moved to Working"
-// line takes its place: his own move, which the list draws at once. The line stays for the visit
-// (his x takes it away). What is judged starts after his move: the line, then the next new card.
-test('after his Send in the card he wrote in, at the very top: the line it left stays with no clock, and the next new card for him moves nothing and shows the top dot', async ({ page, request }) => {
+// His reply makes the card he wrote in Working about half a second later. It stands where he wrote, whatever he does in the list,
+// and goes to its group as he leaves the page (2026-12-29: his press on the next card took it, and the cards under it went up
+// 200 px). The line it leaves ("Moved to WIP") stays for the visit, there to read: his x takes it away.
+test('after his Send in the card he wrote in, at the very top: the card stays there whatever he presses, the next new card for him moves nothing and waits behind a dot, and his goes to its group as he leaves the page', async ({ page, request }) => {
   await repliesToRead(request)
   for (const id of needsMade.splice(0)) await ackHim(request, lead, id)
+  // The first card of the list is a short one, so another card stands in view under it whichever cases ran before.
+  await nodeThread(request, lead, 'answered')
   const box = await openOnly(page, request)
   await expect(needsGroup(page, box)).toHaveCount(1)
   await page.locator(box).evaluate((el) => { el.scrollTop = 0 })
   await settled(page, box)
   const [mine] = await inView(page, box) as [string]
-  const field = await typeIn(page, box, mine, 'Mulch them after the frost')
-  const groupOf = () => page.locator(sel(box, mine)).first().getAttribute('data-group', { timeout: 1_000 }).catch(() => null)
-  const group = await groupOf()
+  await typeIn(page, box, mine, 'Mulch them after the frost')
   // The most ordinary flow: he answers one card with its own Send key, then watches for the next.
   await page.locator(`${sel(box, mine)} [data-testid$="follow-send"]`).first().click()
-  // The card stays where he wrote, its field with his caret (keys typed straight on after a send are kept), till he presses
-  // elsewhere: that ends his writing, and his next press lets the card go (turn-groups.ts, 43fbd673ca).
+  // The card stays where he wrote, its field with his caret (keys typed straight on after a send are kept), till he presses elsewhere.
   await expect(page.locator(`${sel(box, mine)} [data-testid="reply-composer"] textarea:focus`)).toHaveCount(1)
   const inNeeds = page.locator(`${box} [data-testid="org-thread-group"][data-group="needs"] [data-testid="org-thread"][data-thread-id="${mine}"]:not([data-copy])`)
-  await expect.poll(groupOf, { timeout: 20_000, message: 'the card he answered is no longer his to act on' }).not.toBe(group)
-  await expect(inNeeds, 'and stands where he wrote on it').toHaveCount(1)
-  const beside = (await inView(page, box)).find((id) => id !== mine)!
+  await expect.poll(async () => (await (await request.get(`/api/v1/tasks/${lead.task}/threads?limit=200`)).json() as { threads: Array<{ id: string; state: string }> }).threads.find((t) => t.id === mine)?.state, { timeout: 20_000, message: 'the card he answered is no longer his to act on' }).toBe('working')
+  await settled(page, box)
+  const shown = await inView(page, box)
+  expect(shown[0], 'his card is the first he sees').toBe(mine)
+  const beside = shown.find((id) => id !== mine)!
+  const moves = worstMove(page, box, shown, 8_000)
   for (let press = 0; press < 2; press++) { await page.locator(sel(box, beside)).first().click({ position: { x: 4, y: 4 } }); await framesDrawn(page, 4) }
   await page.mouse.move(5, 5)
-  // His own move is over first: the card he answered has left its group (to Working).
-  await expect(inNeeds, 'the card he answered leaves its group').toHaveCount(0, { timeout: 20_000 })
-  // The line it left in its place ("Moved to Working") goes by no clock with threads_ack_clear on
-  // (thread-moves.ts MOVE_NOTE_MS, 6 s, with it off: the cards below went up 38 px by themselves):
-  // past that time it still stands and no
-  // card he sees has moved, read every frame.
-  const note = page.locator(`${box} [data-testid="org-thread-move-note"]`)
+  expect(await moves, 'his presses on the next card, and 8 s after them: no card he sees moves').toBeLessThanOrEqual(TOLERANCE)
+  await expect(inNeeds, 'the card stands where he wrote on it').toHaveCount(1)
+  const fresh = await waitsAtPlace(page, box, shown, () => nodeThread(request, lead, 'needs'))
+  needsMade.push(fresh)
+  await still(page, box, 'after-own-send-new-card-dot')
+  const go = (name: string) => page.locator('#primary-sidebar').getByRole('link', { name, exact: true }).click()
+  await go('Settings')
+  // Home stays drawn behind the page he went to (main-page-wrapper-hidden).
+  const away = page.locator('.main-page-wrapper-hidden').filter({ has: page.locator(box) })
+  await expect(away).toHaveCount(1)
+  await go('Home')
+  await expect(away).toHaveCount(0)
+  await expect(inNeeds, 'he is back: the card is in its own group').toHaveCount(0, { timeout: 20_000 })
+  const note = page.locator(`${box} [data-testid="org-thread-move-note"][data-moved-id="${mine}"]`)
   await expect(note).toHaveCount(1, { timeout: 15_000 })
   await settled(page, box)
-  const rest = (await inView(page, box)).filter((id) => id !== mine)
-  expect(await worstMove(page, box, rest, 8_000), 'the line he left stays: nothing moves 6 s after his Send').toBeLessThanOrEqual(TOLERANCE)
-  await expect(note).toHaveCount(1)
-  // The cards he sees but the one he wrote in (its own move to Working is his, and is no new card's).
-  const shown = (await inView(page, box)).filter((id) => id !== mine)
-  expect(shown.length).toBeGreaterThan(0)
-  // His Send left the list a line further down (the scroll that held the cards as his card became one
-  // line), so the group's head is under the pane's header: no row he sees stands above the new card's
-  // place, and it is drawn above the view with the top dot, not behind a dot under the head.
-  expect(await page.locator(box).evaluate((el) => el.scrollTop), 'the list is no longer at its very top').toBeGreaterThan(1)
-  const fresh = await arrivesUnseen(page, box, shown, () => nodeThread(request, lead, 'needs'))
-  needsMade.push(fresh)
-  await still(page, box, 'after-own-send-new-card-top-dot')
+  expect(await worstMove(page, box, (await inView(page, box)).filter((id) => id !== mine), 8_000), 'its line stays: nothing moves').toBeLessThanOrEqual(TOLERANCE)
+  await expect(note, 'and is there to read: faded out it left a blank place').toHaveCSS('opacity', '1')
 })
+
+type Stood = { top: number; height: number; group: string } | null
+/**
+ * What the node's write to the card `at` moved, the cards of `ids` read before it (`t0`) and after (`t1`). The line at the middle of
+ * his view holds, and the card's height follows its words: it keeps its top when it stands under that line, what is under it keeps its
+ * place when it stands over the line, and across the line it goes up by no more than it grew. Every other card goes with it.
+ */
+async function middleHeld(page: Page, box: string, ids: string[], at: number, t0: Stood[], t1: Stood[]): Promise<number> {
+  const was = t0[at]!, now = t1[at]!, grew = now.height - was.height, by = now.top - was.top
+  const middle = await page.locator(box).evaluate((el) => { const v = el.getBoundingClientRect(); return (v.top + v.bottom) / 2 })
+  console.log('[middle-held]', JSON.stringify({ grew, by, middle, t0, t1 }))
+  expect(now.group, 'in the group it stood in').toBe(was.group)
+  if (was.top > middle) expect(Math.abs(by), 'under the middle it keeps its top').toBeLessThanOrEqual(1)
+  else if (was.top + was.height < middle) expect(Math.abs(by + grew), 'over the middle, what is under it keeps its place').toBeLessThanOrEqual(1)
+  else expect(Math.abs(by + grew / 2), 'across the middle it goes up by no more than it grew').toBeLessThanOrEqual(Math.abs(grew) / 2 + 1)
+  ids.forEach((id, k) => {
+    if (k === at) return
+    expect(t1[k], `card ${id} is still drawn`).not.toBeNull()
+    expect(Math.abs(t1[k]!.top - t0[k]!.top - by - (t0[k]!.top > was.top ? grew : 0)), `card ${id} at the node's write (that card's height changed by ${grew} px)`).toBeLessThanOrEqual(1)
+  })
+  return grew
+}
 
 // The tester's finding on the live build (2026-12-23): while he is away the node answers a card in
 // his view that waited on his decision; at his return the card vanished from its place and the next
@@ -873,7 +893,7 @@ test('after his Send in the card he wrote in, at the very top: the line it left 
 // threads_ack_clear) the card keeps its place through the node's write, whether the page is shown,
 // hidden or its window unfocused: it is drawn there with the node's answer, which he is to read,
 // in the group it stood in. Its own height follows its words (the decision's keys went, the answer
-// came), so the cards below it move by exactly that and the cards above it not at all; and from
+// came), the line at the middle of his view held (middleHeld); and from
 // then on nothing moves: not at his return, not seven minutes of the page's clock later.
 for (const where of ['mid-list', 'at the very top'] as const) {
   for (const away of ['the page hidden then shown', 'the window unfocused then focused'] as const) {
@@ -936,18 +956,9 @@ for (const where of ['mid-list', 'at the very top'] as const) {
         await write()
         await page.evaluate(() => { delete (document as unknown as Record<string, unknown>).hasFocus; window.dispatchEvent(new Event('focus')) })
       }
-      // The node's write, while he was away: the card stands where it stood, in the group it stood in.
+      // The node's write, while he was away.
       expect(t1[at], 'the answered card is still drawn').not.toBeNull()
-      expect(Math.abs(t1[at]!.top - t0[at]!.top), 'the answered card keeps its place').toBeLessThanOrEqual(1)
-      expect(t1[at]!.group).toBe(t0[at]!.group)
-      // Its own height follows its words; the cards below it moved by exactly that, the cards above it not at all.
-      const grew = t1[at]!.height - t0[at]!.height
-      shown.forEach((id, k) => {
-        if (k === at) return
-        expect(t1[k], `card ${id} is still drawn`).not.toBeNull()
-        const moved = t1[k]!.top - t0[k]!.top
-        expect(Math.abs(moved - (t0[k]!.top > t0[at]!.top ? grew : 0)), `card ${id} at the node's write (the answered card's height changed by ${grew} px)`).toBeLessThanOrEqual(1)
-      })
+      await middleHeld(page, box, shown, at, t0, t1)
       // His return: nothing he sees moves.
       await settled(page, box)
       const t2 = await read()
@@ -1069,20 +1080,11 @@ for (const away of ['he looks at the list', 'the page hidden then shown', 'the w
     } else await write()
     // The node's write: the card stands where it stood, in the group it stood in, greyed, saying where it went.
     expect(t1[at], 'the moved card is still drawn').not.toBeNull()
-    expect(Math.abs(t1[at]!.top - t0[at]!.top), 'the moved card keeps its place').toBeLessThanOrEqual(1)
-    expect(t1[at]!.group).toBe(t0[at]!.group)
     await expect(card.locator('.thread-ack-stay-label').first()).toContainText('Moved to')
     await expect(page.locator(`${box} [data-testid="org-thread-move-note"]`), 'no line in its place while it stays').toHaveCount(0)
-    // Its own height follows what it draws (the keys of a card that waits on him went, its label came); the
-    // cards below it moved by exactly that, the cards above it not at all.
-    const grew = t1[at]!.height - t0[at]!.height
+    // Its own height follows what it draws (the keys of a card that waits on him went, its label came).
+    const grew = await middleHeld(page, box, shown, at, t0, t1)
     test.info().annotations.push({ type: 'moved-card-height-change-px', description: String(grew) })
-    shown.forEach((id, k) => {
-      if (k === at) return
-      expect(t1[k], `card ${id} is still drawn`).not.toBeNull()
-      const by = t1[k]!.top - t0[k]!.top
-      expect(Math.abs(by - (t0[k]!.top > t0[at]!.top ? grew : 0)), `card ${id} at the node's write (the moved card's height changed by ${grew} px)`).toBeLessThanOrEqual(1)
-    })
     // His return, then seven minutes of the page's clock on (what a stay's clock reads): nothing he sees moves or leaves.
     await settled(page, box)
     const t2 = await read()

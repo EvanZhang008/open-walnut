@@ -34,11 +34,11 @@ const words = (k: string, lines: number) => Array.from({ length: lines }, (_, i)
 /** What the agent that keeps the cards writes on one. */
 const agent = (request: APIRequestContext, id: string, data: unknown) => call(request, 'patch', `/api/v1/tasks/${ids.task}/threads/${id}`, data, ids.sid)
 /** A thread of three messages of his, each answered with some lines. */
-async function thread(request: APIRequestContext): Promise<string> {
+async function thread(request: APIRequestContext, more: readonly string[] = ['second', 'third']): Promise<string> {
   const k = ++n
   const { thread: t } = await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${ids.task}/threads`, { text: `How is bed ${k} doing ${STAMP}?` })
   await agent(request, t.id, { title: `Garden bed ${k} ${STAMP}`, latest: `Bed ${k} is up`, reply: words(`Bed ${k} first`, 4), state: 'answered' })
-  for (const q of ['second', 'third']) {
+  for (const q of more) {
     await call(request, 'post', `/api/v1/tasks/${ids.task}/threads`, { text: `And its ${q} row?`, thread: t.id })
     await agent(request, t.id, { reply: words(`Bed ${k} ${q}`, 4), state: 'answered' })
   }
@@ -454,3 +454,62 @@ test('he stands at the end of the chat as the card above it changes: the newest 
   }
   expect(await page.evaluate(() => (window as unknown as { __end: { far: number } }).__end.far), 'the farthest the chat stood from its end (px)').toBeLessThanOrEqual(3)
 })
+
+// 2026-12-29: he answered in the first card of the list, and it left for WIP as he pressed the next one: every card under it went up
+// 200 px. It stays where he wrote, whatever he does in the list, until he leaves the page; then it stands in its own group.
+for (const where of ['at the very top', 'down the list'] as const) {
+  test(`he writes in a card ${where} and sends, then presses another, scrolls and types on: nothing moves but by his own words, and the card goes to its group as he leaves`, async ({ page, request }) => {
+    // Each of one short answer, so his words are all that is new on his and it is no longer his to act on: it would leave the group.
+    for (let k = 0; k < 6; k++) ids.threads.push(await thread(request, []))
+    await open(page)
+    const top = where === 'at the very top'
+    const cards = page.locator(`${BOX()} ${CARD}`), at = top ? 0 : 3
+    const id = (await cards.nth(at).getAttribute('data-thread-id'))!, next = (await cards.nth(at + 1).getAttribute('data-thread-id'))!
+    const card = page.locator(`${BOX()} ${CARD}[data-thread-id="${id}"]`), beside = page.locator(`${BOX()} ${CARD}[data-thread-id="${next}"]`)
+    const field = card.getByTestId('org-thread-follow-input').last()
+    const groupOf = () => card.first().evaluate((e) => e.closest<HTMLElement>('[data-testid="org-thread-group"]')?.dataset.group, undefined, { timeout: 3_000 }).catch(() => 'a folded group')
+    /** The top of each card and of each group's head in the list, from the list's own top; `h` the height of his card. */
+    const places = () => page.evaluate(({ box, card, id }) => {
+      const b = document.querySelector<HTMLElement>(box)!, y = b.getBoundingClientRect().top
+      const of = (sel: string, name: (e: HTMLElement) => string) => [...b.querySelectorAll<HTMLElement>(sel)].filter((e) => e.getClientRects().length).map((e) => [name(e), Math.round(e.getBoundingClientRect().top - y)] as const)
+      return { cards: Object.fromEntries(of(card, (e) => e.dataset.threadId!)), heads: Object.fromEntries(of('[data-testid="org-thread-group-head"]', (e) => e.closest<HTMLElement>('[data-group]')?.dataset.group ?? '')), h: Math.round(b.querySelector(`${card}[data-thread-id="${id}"]`)!.getBoundingClientRect().height), scroll: b.scrollTop }
+    }, { box: BOX(), card: CARD, id })
+    const moved = (a: Record<string, number>, b: Record<string, number>) => Object.entries(a).filter(([k]) => k in b).map(([k, y]) => [k === id ? 'his card' : k === next ? 'the next card' : k, b[k]! - y] as const).filter(([, by]) => Math.abs(by) > 1)
+    if (!top) await page.evaluate(({ box, card, id }) => { const b = document.querySelector<HTMLElement>(box)!, c = b.querySelector(`${card}[data-thread-id="${id}"]`)!; b.scrollTop += c.getBoundingClientRect().bottom - b.getBoundingClientRect().top - b.clientHeight * 0.7 }, { box: BOX(), card: CARD, id })
+    await field.click()
+    await page.keyboard.type('Mulch them after the frost')
+    await rests(page, 1000)
+    const before = await places(), group = await groupOf(), y = (await field.boundingBox())!.y
+    await page.keyboard.press('Enter')
+    await expect(card).toContainText('Mulch them after the frost')
+    // While its session works, the card is held for that; what is judged is after it. It begins within these moments, if it does.
+    await rests(page, 3000)
+    await expect.poll(async () => ((await (await request.get(`/api/sessions/${ids.sid}`)).json()) as { session?: { process_status?: string } }).session?.process_status, { timeout: 60_000 }).not.toBe('running')
+    await rests(page, 2500)
+    const sent = await places()
+    console.log('[his-send]', where, JSON.stringify({ card: moved(before.cards, sent.cards), heads: moved(before.heads, sent.heads), grew: sent.h - before.h, field: Math.round((await field.boundingBox())!.y - y), scroll: [before.scroll, sent.scroll] }))
+    expect.soft(Math.abs((await field.boundingBox())!.y - y), 'the field he types on in, after his send (px)').toBeLessThanOrEqual(1)
+    // On a spot of it he sees: a press on one he does not would scroll there first.
+    const [b, view] = [(await beside.boundingBox())!, (await page.locator(BOX()).boundingBox())!]
+    const spot = b.y > view.y ? b.y + 5 : b.y + b.height - 5
+    expect(spot, 'the next card is in view').toBeLessThan(view.y + view.height)
+    await page.mouse.click(b.x + 5, spot)
+    await rests(page, 1500)
+    const pressed = await places()
+    console.log('[his-press]', where, JSON.stringify({ cards: moved(sent.cards, pressed.cards), heads: moved(sent.heads, pressed.heads), group: [group, await groupOf()] }))
+    expect.soft(moved(sent.cards, pressed.cards), 'his press on another card: the cards that moved (px)').toEqual([])
+    expect.soft(await groupOf(), 'the card he wrote in stands in the group he wrote in').toBe(group)
+    const list = (await page.locator(BOX()).boundingBox())!
+    await page.mouse.move(list.x + list.width * 0.35, list.y + list.height / 2)
+    for (const by of [120, -120]) { await page.mouse.wheel(0, by); await rests(page, 700) }
+    const wheeled = await places()
+    expect.soft(moved(pressed.cards, wheeled.cards), 'his wheel down and up again: the cards that moved (px)').toEqual([])
+    const link = (name: string) => page.locator('#primary-sidebar').getByRole('link', { name, exact: true })
+    await link('Settings').click()
+    await rests(page, 1500)
+    await link('Home').click()
+    await rests(page, 1500)
+    console.log('[his-return]', where, JSON.stringify({ group: await groupOf() }))
+    expect(await groupOf(), 'he is back: the card stands in its own group').not.toBe(group)
+  })
+}
