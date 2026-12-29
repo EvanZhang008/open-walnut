@@ -55,7 +55,7 @@ final class SilentRoom: DuplexStandIn {
     private var heardFrom: Date?
     private var heardUntil: Date?
     private var pump: Task<Void, Never>?
-    private var writing = false
+    private var takeHeard: Int?
     /// What was played and has not come back yet.
     private var played: [Float] = []
     private(set) var now = Date()
@@ -141,7 +141,7 @@ final class SilentRoom: DuplexStandIn {
               (try? engine.renderOffline(AVAudioFrameCount(count), to: out)) == .success else { return false }
         let now = Date()
         noteVoice(DuplexInput.dBFS(out) > -40, at: now)
-        noteListening(input.writing)
+        noteListening(input.takeBeingWritten)
         mic.frameLength = AVAudioFrameCount(count)
         let echo = pow(10, (echoDB - Self.voiceDB) / 20)
         let noise = Self.amplitude(noiseDB)
@@ -191,9 +191,10 @@ final class SilentRoom: DuplexStandIn {
                                         userInfo: [AVAudioSessionRouteChangeReasonKey: why.rawValue])
     }
 
-    private func noteListening(_ now: Bool) {
-        defer { writing = now }
-        guard now, !writing, !personTalks, !turns.isEmpty else { return }
+    /// One take may follow the last between two pieces of sound.
+    private func noteListening(_ take: Int?) {
+        defer { takeHeard = take }
+        guard take != nil, take != takeHeard, !personTalks, !turns.isEmpty else { return }
         // A breath first, as after "Listening" shows.
         talk([Float](repeating: 0, count: Int(0.8 * Self.rate)) + turns.removeFirst())
     }

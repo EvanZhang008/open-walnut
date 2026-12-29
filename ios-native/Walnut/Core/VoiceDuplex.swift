@@ -389,7 +389,8 @@ final class DuplexInput: @unchecked Sendable {
     var level: Float { lock.withLock { _level } }
     private var _pieceMs = 0
     var pieceMs: Int { lock.withLock { _pieceMs } }
-    var writing: Bool { lock.withLock { file != nil } }
+    var writing: Bool { takeBeingWritten != nil }
+    var takeBeingWritten: Int? { lock.withLock { file == nil ? nil : takeID } }
 
     /// What it heard last has a voice's pitch.
     var isVoiced: Bool {
