@@ -54,7 +54,8 @@ const api = vi.hoisted(() => ({ list: [] as unknown[], patches: [] as unknown[] 
 const fresh = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T
 vi.mock('@/api/org-threads', () => ({
   // Every read answers fresh objects, as a JSON body does.
-  fetchOrgThreads: async () => fresh(api.list),
+  // In the order the server lists them (node-view.ts nodeView).
+  fetchOrgThreads: async () => fresh((await import('../../src/core/org/thread-order')).sortedThreads(api.list as never)),
   forgetHeldThreads: () => undefined,
   fetchOrgThread: async () => null,
   // The server files his action as the page predicts it (thread-drawn-now.ts optimistic), by its own clock.

@@ -33,7 +33,7 @@ import { threadsWorkBegin } from './threads-work';
 import type { UndoableChange } from '../../../../src/core/org/thread-undoable';
 import { CHANGED_WORDS, ELSEWHERE_WORDS, failureOfPatch, failureWords, KEPT_WORDS, takeBackWords, UNDO_LINE, wroteElsewhere } from './thread-write-failure';
 import { actedOn, onRefusedLate, refusedLate } from './kept-press';
-import { withRecord } from './thread-row-merge';
+import { inServedOrder, withRecord } from './thread-row-merge';
 import { readNothing, type LeaveSettle, type LeftFailure, type OrgThreadsState, type WriteOpts } from './org-threads-state';
 import { markThreadsReadOnly } from '../../../../src/core/org/thread-kept';
 import { marksOnly } from '../../../../src/lib/threads-change';
@@ -588,6 +588,8 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
       if (mark && readNone) dropLeft(node, threadId, mark);
       if (mark && readNone && !opts?.quiet) { node.failures.set(threadId, failureOfPatch(patch, CHANGED_WORDS, opts?.box)); notifyLeft(); }
       if (mine() && node.read) node.read = node.read.map((t) => (t.id === threadId ? (undone ?? (kept ? keptOpen(t, kept) : shut ? withRecord(optimistic(t, patch, node.read!), shut) : optimistic(t, patch, node.read!))) : t));
+      // Where the read after this puts it: that read then brings nothing new, and draws nothing.
+      if (saved && node.read) node.read = inServedOrder(node.read);
       // The record itself shows his action: the page's mark over it ends here, never by one more draw at the read after it.
       if (mark && shut && node.read && overtaken(new Map([[threadId, mark]]), node.read).length) dropLeft(node, threadId, mark);
       done();

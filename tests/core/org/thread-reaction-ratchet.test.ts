@@ -260,9 +260,10 @@ describe('a reaction is durable news provenance, not a state', () => {
       // putSnoozes writes `snoozed` alone (a wait with no time gets one: no word, state or read mark moves).
       // withHisWordsFrom files a copy of his message, at the time he wrote it, under the thread his words close or combine (another node's write): as carryHisWords.
       // withHisMessage is that copy alone, also for the words the agent said answer a decision there (answer-said.ts): his message in its place by time, no read mark or clock.
+      // sortedThreads (thread-order.ts) is no write and names no thread type: the page puts its own rows in that order too.
       'addMovedMessages', 'carryHisWords', 'closeQuoteOf', 'credentialFreeTitles', 'emptyThreads', 'enteredNeeds', 'fileMessage', 'keepMergedIds', 'lastReactionAt', 'lastUserAt', 'linesNow', 'markClosesTold',
       'markRechecked', 'markSnoozesEnded', 'mergeThreads', 'moveThreadIn', 'moveThreadOut', 'normalizeThreads', 'openThread', 'putSnoozes',
-      'reactedSince', 'relocateThreadOut', 'sentToSession', 'setAnswers', 'sortedThreads', 'splitMessageInto', 'splitThreadMessage',
+      'reactedSince', 'relocateThreadOut', 'sentToSession', 'setAnswers', 'splitMessageInto', 'splitThreadMessage',
       'stampLegacyReplyAt', 'sweepClosed', 'threadIdNow', 'updateThread', 'withHisMessage', 'withHisWordsFrom',
     ].sort());
   });

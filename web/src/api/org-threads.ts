@@ -265,10 +265,28 @@ function wholeFrom(res: ThreadsAnswer, kept: { digest: string; threads: OrgThrea
   return whole.every((t) => t !== undefined) ? whole as OrgThread[] : null;
 }
 
+/**
+ * What the list alone says of a row for readers with no rules of their own (the phone, the CLI): its group, why and the ids unread, whether
+ * it is shown and counted, the time it sorts by, the one-card switch. The page judges all of it itself, so it takes the row
+ * in without them (OrgThread names none): a write's answer has none either, and the read after each press of his
+ * drew the whole list again for these alone (2026-12-29). The list's `group` is a name; `group: true` is the stored mark of a
+ * named parent thread (core thread-types.ts) and stays on the row.
+ */
+const LIST_SAYS = ['shown', 'counted', 'group', 'why', 'unread', 'unreadTotal', 'changedAt', 'one_card'] as const;
+type ListSaid = Partial<Record<(typeof LIST_SAYS)[number], unknown>>;
+const listSays = (row: ListSaid, k: (typeof LIST_SAYS)[number]): boolean => k in row && (k !== 'group' || typeof row.group === 'string');
+function listedRow(t: object): object {
+  const row = asStored(t as OrgThread);
+  if (!LIST_SAYS.some((k) => listSays(row as ListSaid, k))) return row;
+  const own: ListSaid & OrgThread = { ...row };
+  for (const k of LIST_SAYS) if (listSays(row as ListSaid, k)) delete own[k];
+  return own;
+}
+
 /** Every read of a node's Threads list on this page (guard: tests/web/org-threads-known-digest.test.ts). */
 export async function fetchOrgThreads(taskId: string): Promise<OrgThread[]> {
   const kept = held.get(taskId);
-  const ask = async (known: string) => onThreads(await apiGet<ThreadsAnswer>(base(taskId), { known, delta: '1', each: '1' }, { quietStatuses: [404, 409, 501] }), asStored);
+  const ask = async (known: string) => onThreads(await apiGet<ThreadsAnswer>(base(taskId), { known, delta: '1', each: '1' }, { quietStatuses: [404, 409, 501] }), listedRow);
   let res = await ask(kept?.digest ?? '');
   if (res.unchanged) {
     if (kept && res.digest === kept.digest) {

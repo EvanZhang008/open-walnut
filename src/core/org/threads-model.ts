@@ -727,12 +727,7 @@ export function liftLegacyWatch(t: OrgThread): OrgThread {
   return t;
 }
 
-/** Open threads first (newest change first), then closed ones (newest close first). */
-export function sortedThreads(threads: readonly OrgThread[]): OrgThread[] {
-  const open = threads.filter(isOpen).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  const closed = threads.filter((t) => !isOpen(t)).sort((a, b) => (b.closed!.at).localeCompare(a.closed!.at));
-  return [...open, ...closed];
-}
+export { sortedThreads } from './thread-order.js';
 
 /** Drop the closed threads past their week (and past the cap), as of `at`. */
 function prune(threads: OrgThread[], at: string): OrgThread[] {

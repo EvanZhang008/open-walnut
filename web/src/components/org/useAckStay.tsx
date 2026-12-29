@@ -181,7 +181,8 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   const keepName = useRef(opts?.keep);
   const [model] = useState(() => staysModel({ key, m: (opts?.keep && keptStays.get(opts.keep)) || NO_STAYS }, keepUnder(keepName)));
   const { set: setHeld, press: setPressed, latest, drawn } = model;
-  const held = useSyncExternalStore(model.held.subscribe, model.held.get);
+  useSyncExternalStore(model.held.subscribe, model.held.asked);
+  const held = model.held.get();
   // His answers the server did not take, by thread, in order: what a list that moved on after one goes back to (top-onward.tsx).
   const [refused, setRefused] = useState<readonly string[]>([]);
   const base = on && held.key === key ? held.m : NO_STAYS;
@@ -215,9 +216,11 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     return next;
   }, [base, left, given.threads, live, away, minute, every, clearOn, rests]);
   // Drawn once more only where the draw above read less than `m` asks for: a card to read on its own (useStayRows), the minute (useMinuteNow), a card answered on another (asSeenTill).
+  // The last grey ended asks for none: the draw above is without it already, and the minute is let go at the next one.
   useLayoutEffect(() => {
+    model.held.drew(held);
     if (held.key === key && m === base) return;
-    model.settled(held, { key, m, left: given.threads }, !!m.stays.size !== !!base.stays.size || anyUntold(m, base) || missingStays(m, given.threads).join() !== missingStays(base, given.threads).join());
+    model.settled(held, { key, m, left: given.threads }, (!!m.stays.size && !base.stays.size) || anyUntold(m, base) || missingStays(m, given.threads).join() !== missingStays(base, given.threads).join());
   });
   useLayoutEffect(() => { lastRead.current = { key, rows: given.threads }; });
   const keep = opts?.keep;

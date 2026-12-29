@@ -34,8 +34,9 @@ export interface StaysHeld { key: string; m: AckStays; left?: OrgThread[] | null
 
 /** Where one list keeps its greyed set. Every reader of it, the list and its cards, reads this. */
 export interface StaysModel {
-  /** What the list draws from. */
-  held: { get: () => StaysHeld; subscribe: (fn: () => void) => () => void };
+  /** What the list draws from (`get`), told when it is to draw again (`asked`: a count, a new one each time). `drew`: what it drew. A settle
+   *  it drew already moves `get` alone: read as the store's own value, that drew the whole list once more after each answer (2026-12-29). */
+  held: { get: () => StaysHeld; asked: () => number; drew: (h: StaysHeld) => void; subscribe: (fn: () => void) => () => void };
   /** What the cards read their part of. */
   cards: AckStaysStore;
   /** The set as it is now, for a handler. */
@@ -55,11 +56,12 @@ export interface StaysModel {
 /** A list's model, `first` its set at the start. Built here, so it holds no render of the list (useLeanCallback.ts).
  *  `kept`: told the set at his press, before any frame: a card taken down in that frame comes back greyed (AckStayOpts.keep). */
 export function staysModel(first: StaysHeld, kept?: (m: AckStays) => void): StaysModel {
-  let now = first, drawn = first.m;
+  let now = first, drawn = first.m, listDrew = first, asked = 0;
   // React draws a change told in this turn before a microtask asked for after it.
   const noteDrawn = () => queueMicrotask(() => { drawn = now.m; });
   const cards = new Set<() => void>(), lists = new Set<() => void>();
   const tell = (whom: Set<() => void>) => { for (const fn of [...whom]) fn(); };
+  const askList = () => { if (listDrew !== now) asked++; tell(lists); };
   const change = (f: (h: StaysHeld) => StaysHeld): boolean => {
     const next = f(now);
     if (next.key === now.key && next.m === now.m && next.left === now.left) return false;
@@ -72,15 +74,15 @@ export function staysModel(first: StaysHeld, kept?: (m: AckStays) => void): Stay
   const soon = (act?: () => void) => {
     if (acts) { if (act) acts.push(act); return; }
     acts = act ? [act] : [];
-    writeAfterPaint(() => { const due = acts ?? []; acts = null; for (const fn of due) fn(); tell(lists); });
+    writeAfterPaint(() => { const due = acts ?? []; acts = null; for (const fn of due) fn(); askList(); });
   };
   const listen = (whom: Set<() => void>) => (fn: () => void) => { whom.add(fn); return () => { whom.delete(fn); }; };
   return {
-    held: { get: () => now, subscribe: listen(lists) },
+    held: { get: () => now, asked: () => asked, drew: (h) => { listDrew = h; }, subscribe: listen(lists) },
     cards: { get: () => now.m, subscribe: listen(cards) },
     latest: { get current() { return now.m; } },
     drawn: { get current() { return drawn; } },
-    set: (f) => { if (change(f)) tell(lists); },
+    set: (f) => { if (change(f)) askList(); },
     press: (f) => { if (change(f)) { kept?.(now.m); soon(); } },
     afterPress: (act) => new Promise((done) => soon(() => done(act()))),
     settled: (from, to, again) => {
@@ -88,7 +90,7 @@ export function staysModel(first: StaysHeld, kept?: (m: AckStays) => void): Stay
       const news = now.m !== to.m;
       now = to;
       if (news) { tell(cards); noteDrawn(); }
-      if (again) tell(lists);
+      if (again) askList(); else listDrew = to;
     },
   };
 }
