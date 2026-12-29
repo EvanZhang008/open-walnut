@@ -7,6 +7,7 @@
       "HELD_TAKE_OPTIONS": "a6c9aeda94fa",
       "WAITING_OPTIONS": "d6003a40f191",
       "CANCELLED_WAITING_OPTIONS": "35df280bf274",
+      "HELD_OFTEN_OPTIONS": "f7f5866a357e",
       "talkOverOptions": "1f2ff648ed78",
       "ECHO_KEEP": "c343003e7ac8",
       "CUE_KEEP": "cb8728acaae3",
@@ -36,7 +37,7 @@
       "SOUND_MIN_SAMPLES": "39c549f2fbc6",
       "STILL_MAX_RMS": "988ad9ce5c5b",
       "STILL_MAX_STEP_MS": "a6aa9a02a461",
-      "VoiceActivity": "e059e156cd22",
+      "VoiceActivity": "ea4a3bb28c53",
       "floatRms": "6a71af3155e8"
     },
     "answer-duck": {
@@ -969,6 +970,90 @@
       "heard": 0,
       "date": "2026-12-28",
       "commit": "4f58a4170e"
+    },
+    {
+      "what": "the answer with nobody talking (voice_answer_dip on, voice_stop_word on)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "voice-activity",
+        "answer-duck",
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 8,
+      "heard": 0,
+      "date": "2026-12-29",
+      "commit": "521a71f05b"
+    },
+    {
+      "what": "a sentence said near the microphone, over the answer (voice_answer_dip on, voice_stop_word on)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "voice-activity",
+        "answer-duck"
+      ],
+      "said": true,
+      "takes": 9,
+      "heard": 9,
+      "date": "2026-12-29",
+      "commit": "521a71f05b"
+    },
+    {
+      "what": "a quick lone \"Stop.\" said close by in a made-up room, 6 s into the first answer (voice_answer_dip on, voice_stop_word on)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 8,
+      "heard": 6,
+      "date": "2026-12-29",
+      "commit": "521a71f05b"
+    },
+    {
+      "what": "a quick lone \"Stop.\" said 1 m away in a made-up room, 12 s into the first answer (voice_answer_dip on, voice_stop_word on)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 9,
+      "heard": 9,
+      "date": "2026-12-29",
+      "commit": "521a71f05b"
+    },
+    {
+      "what": "a cough near the microphone, over the answer (voice_answer_dip on, voice_stop_word on)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "voice-activity",
+        "answer-duck",
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 9,
+      "heard": 0,
+      "date": "2026-12-29",
+      "commit": "521a71f05b"
+    },
+    {
+      "what": "keys typed near the microphone, over the answer (voice_answer_dip on, voice_stop_word on)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "voice-activity",
+        "answer-duck",
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 9,
+      "heard": 0,
+      "date": "2026-12-29",
+      "commit": "521a71f05b"
     }
   ],
   "notTested": [
@@ -985,6 +1070,8 @@
     "a delay between playing and hearing that moves faster than 0.3 ms a second: at 1 ms a second on the Linux loop a lone \"Stop.\" stopped the answer in 4 of 9 takes (1 of 7 before the delay follower)",
     "a delay that falls back between two answers, or has moved on over a pause of a minute: the follower does not carry over it and the filter learns again as it did before (simulated, the delay falling back at the start of the second answer by what it had grown over the first: a lone \"Stop.\" a third as loud as the answer read in 5 of 16 takes; 0 of 16 before the follower)",
     "a wireless speaker for real: how fast its delay moves is not known until the numbers of the closing log line (\"stop word listening ended\": lagLeastMs, lagMostMs, answerLeft) are read from real use",
-    "a voice further than about a metre with the speaker on"
+    "a voice further than about a metre with the speaker on",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on)\": the audio fell behind the clock by 272 ms",
+    "1 take left out of \"a quick lone \"Stop.\" said close by in a made-up room, 6 s into the first answer (voice_answer_dip on, voice_stop_word on)\": the audio fell behind the clock by 35 ms (the answer stopped in 0)"
   ]
 }
