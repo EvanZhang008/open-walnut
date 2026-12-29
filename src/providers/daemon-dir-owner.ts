@@ -76,7 +76,7 @@ export function dirStartRefusal(s: DirStart, recorded: OwnerHomeRecord | null = 
 }
 
 /** Records an allowed start. A visit by the default data dir leaves another one's record as it is. */
-export function recordOwnerHome(s: DirStart): void {
+export function recordOwnerHome(s: DirStart, noteWrite?: (file: string, bytes: number) => void): void {
   if (!s.production || !s.home) return
   const had = readOwnerHome(s.dir)
   const home = path.resolve(s.home)
@@ -84,8 +84,10 @@ export function recordOwnerHome(s: DirStart): void {
   if (had && !s.service && real(home) === real(s.defaultHome) && real(had.home) !== real(home) && fs.existsSync(had.home)) return
   const file = path.join(s.dir, OWNER_HOME_FILE)
   const record: OwnerHomeRecord = { home, ...(s.service ? { service: true as const } : {}) }
+  const text = `${JSON.stringify(record)}\n`
   try {
-    fs.writeFileSync(`${file}.${process.pid}.tmp`, `${JSON.stringify(record)}\n`, { mode: 0o600 })
+    fs.writeFileSync(`${file}.${process.pid}.tmp`, text, { mode: 0o600 })
+    noteWrite?.(file, Buffer.byteLength(text))
     fs.renameSync(`${file}.${process.pid}.tmp`, file)
   } catch { /* the next start writes it; until then the dir reads as unrecorded */ }
 }

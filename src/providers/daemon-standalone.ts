@@ -7996,7 +7996,7 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
     return { kind: 'existing', port: String(lock.owner.wsPort) }
   }
   daemonInstanceLock = await withSharedDirLock(lock)
-  recordOwnerHome(dirStart)
+  recordOwnerHome(dirStart, options.noteDiskWrite)
   bootStep('lock')
   if (SERVICE_MODE) {
     fs.mkdirSync(DAEMON_STATE_DIR!, { recursive: true, mode: 0o700 })

@@ -38,6 +38,7 @@ import { daemonUpdateOverdue } from './daemon-update-behind.js'
 import { fenceDaemonFileChanges } from './daemon-file-fence.js'
 import { OVER_BUSY_FLAG } from './daemon-over-busy.js'
 import { DAEMON_BINARIES_DIR, IMAGES_DIR, WALNUT_HOME } from '../constants.js'
+import { noteDiskWrite } from '../core/observability/disk-writes.js'
 import { parseServes, thisWalnutSharedVerdict, REPLACE_BREAKER_MS, type DaemonServes } from './daemon-shared.js'
 import { daemonServiceConfigFiles, serviceConfigGovernsDir } from './daemon-service-config.js'
 import { resolveClaudeCliExecutable } from '../core/claude-cli-detect.js'
@@ -1111,7 +1112,7 @@ export class LocalDaemon {
 
   private adoptSpawned(port: number, expectedVersion: string | null): number {
     // A program is started without its server's data dir in its env, so its server keeps the record.
-    recordOwnerHome(this.dirStart())
+    recordOwnerHome(this.dirStart(), noteDiskWrite)
     this._port = port
     this._wsUrl = `ws://localhost:${port}`
     // Pick up instance id from hello (spawnDaemon did one) or fall back to file
