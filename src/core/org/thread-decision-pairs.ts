@@ -32,7 +32,8 @@ import { isCallId } from '../../lib/op-call-id.js';
 import { answerMark } from './answer-mark.js';
 import { askSaidKey } from './ask-in-words.js';
 import { sameDoor, sameEnd, twoTurns, type FromWrite } from './one-reply.js';
-import { isPointerThread, requestKey } from './thread-requests.js';
+import { isPointerThread, requestKey, requestsOf } from './thread-requests.js';
+import { unansweredOf, type Status5Thread } from './thread-status5.js';
 import { opened, outlastsNextWrite, seenAlike, seesOf, type Sees } from './thread-step-check.js';
 import { standsIn } from './thread-text-stands.js';
 import { isRaw, refOf, repliesIn, same, withHeads, type Joined, type Raw } from './thread-one-shape.js';
@@ -199,6 +200,16 @@ export function decisionsHold(kept: Raw, made: Raw, done: readonly PairJoined[])
       && (['ask', 'options', 'choices', 'acted', 'at', 'keptOpen'] as const).every((k) => same(was.r[k], is.r[k])) && [was, copy].some(({ r }) => !!r.askId === !!is.r.askId && same(r.askId, is.r.askId))
       && (copy.r.noAnswer ? [] : [copy.head.req, ...numbers(copy.r.for)]).every((n) => n === is.head.req || numbers(is.r.for).includes(n as number));
   });
+}
+
+/**
+ * How many Requests of `is` say WIP and did not on `was` though a message in another Request answers them (ThreadRequestView.shared), no message of
+ * his there is unanswered, and no question was put in them whose result may be still to come.
+ */
+export function backToWip(was: Status5Thread | undefined, is: Status5Thread | undefined): number {
+  if (!was || !is) return 0;
+  const before = new Map(requestsOf(was).map((r) => [r.no === undefined ? r.messageIds[0] : requestKey(r.no, r.node), r.status])), owed = new Set(unansweredOf(is));
+  return requestsOf(is).filter((r) => r.status === 'working' && before.get(r.no === undefined ? r.messageIds[0] : requestKey(r.no, r.node)) !== 'working' && !!r.shared?.length && !r.replies.some((x) => x.kind === 'ask') && !r.messageIds.some((id) => owed.has(id))).length;
 }
 
 const times = (xs: readonly string[]): Record<string, number> => { const n: Record<string, number> = {}; for (const x of xs) n[x] = (n[x] ?? 0) + 1; return n; };

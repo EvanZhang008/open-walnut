@@ -565,7 +565,8 @@ export function requestsOf(t: RequestThread): ThreadRequestView[] {
       const other = byNo.get(keyOf(no, v.node));
       if (!other || other === v) continue;
       (other.shared ??= []).push({ no: v.no!, name: r.name });
-      (sharedIn.get(other) ?? sharedIn.set(other, []).get(other)!).push(r);
+      // A question put under another Request that he is through with is what answered this one: what comes of his choice is said there.
+      (sharedIn.get(other) ?? sharedIn.set(other, []).get(other)!).push(r.kind === 'ask' && r.acted && !askStands(r, t) ? { ...r, kind: 'answer' } : r);
     }
   }
   out.forEach((v, i) => {

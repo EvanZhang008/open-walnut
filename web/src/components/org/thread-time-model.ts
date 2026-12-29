@@ -160,7 +160,8 @@ export function itemsOfThread(t: OrgThread, shared: ReadonlySet<string>, now: nu
       said: b.kind !== 'waiting' ? news : by === 'asks' ? latest(...(b.more ?? []).map((r) => r.at)) : '',
       read,
       // One the store moved the answer of to another message of his may still hold a message he has to read.
-      his: by !== 'asks' && (b.kind === 'waiting' || owed(b) || (by === 'works' && !read)),
+      // One answered by a message in another Request waits for nothing, though no words stand under it here.
+      his: by !== 'asks' && ((b.kind === 'waiting' && b.waits !== false) || owed(b) || (by === 'works' && !read)),
       ...(!read && (t.closed || (b.kind === 'decision' && says === 'through' && !readsWait(t, b))) ? { rests: true as const } : {}),
       ...(facts.aside && conv?.of && cardBoxStatus(conv, { decision: null, open: [box] }, box, { earlier: false, below: true })?.status === 'wait' ? { aside: true as const } : {}),
     };

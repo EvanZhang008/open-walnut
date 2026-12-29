@@ -16,6 +16,7 @@ import { runOneShape, takeOneShapeBack } from '../../../src/core/org/thread-one-
 import { inShape } from '../../../src/core/org/thread-one-shape-steps.js'
 import { answerMark } from '../../../src/core/org/answer-mark.js'
 import { askSaidKey } from '../../../src/core/org/ask-in-words.js'
+import { requestsOf } from '../../../src/core/org/thread-requests.js'
 import { storedReplies } from '../../../src/core/org/thread-one-shape.js'
 import { afterNextWrite, seesOf } from '../../../src/core/org/thread-step-check.js'
 import { normalizeThreads } from '../../../src/core/org/threads-model.js'
@@ -183,7 +184,7 @@ it('many made-up cards: every number adds up, each goes back, no word is lost, n
   let n = 7
   const rnd = () => ((n = (n * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff), any = <X,>(xs: readonly X[]): X => xs[Math.floor(rnd() * xs.length)]!
   const TEXTS = [WORDS, WORDS, WORDS, PART, MORE, OTHER], ACTS = [{}, {}, ack, { acted: { at: at(60), how: 'told' }, told: true }, { acted: { at: at(75), how: 'done' } }], PICKS = [{}, {}, pick, { acted: { at: at(75), how: 'done' } }, ack]
-  const count = { joined: 0, unread: 0, longer: 0 }, why = new Set<string>()
+  const count = { joined: 0, unread: 0, longer: 0, elsewhere: 0 }, why = new Set<string>()
   for (let i = 0; i < 1500; i++) {
     const door = any([[{}, {}], [atEnd, byCall], [{ write: undefined, msgId: undefined }, { at: at(60), write: undefined }], [{ write: undefined }, { write: undefined }]] as const)
     const a = said(A, { ...door[0], text: any(TEXTS), ...any(ACTS), ...(rnd() < 0.2 ? { noAnswer: true } : {}) }), d = decision({ ...door[1], text: any(TEXTS), ...any(PICKS), ...(rnd() < 0.2 ? { for: [3] } : {}) })
@@ -208,8 +209,13 @@ it('many made-up cards: every number adds up, each goes back, no word is lost, n
     // The next write files the answer a second time on none.
     expect(replies(afterNextWrite(is, Date.now())).filter((r) => !replies(is).some((o) => o.id === r.id) && r.text === a.text), `card ${i} after a write`).toEqual([])
     expect(inShape(x.made, readOne, Date.now(), [step], { named: new Set() }).changes, `card ${i} again`).toBe(false)
+    const work = (q: Raw) => requestsOf(q).filter((v) => v.status === 'working' && v.shared?.length && !v.replies.length).length
+    expect(work(is), `card ${i} answered elsewhere`).toBe(work(was))
+    count.elsewhere += requestsOf(is).filter((v) => v.status === 'done' && v.shared?.length && !v.replies.length).length
     count.joined++; count.unread += p.done.filter((y) => y.unread).length; count.longer += p.done.filter((y) => y.words === 'answer').length
   }
+  // Its answer is the decision under another message now: it is done as it was, and the step says so where it is not.
+  expect(count.elsewhere).toBeGreaterThan(50)
   expect(count.joined).toBeGreaterThan(300); expect(count.unread).toBeGreaterThan(100); expect(count.longer).toBeGreaterThan(30)
   expect([...why]).toEqual(expect.arrayContaining(['other_words', 'still_to_read']))
 })

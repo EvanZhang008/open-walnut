@@ -11,7 +11,7 @@ import { copiesApart, copiesJoined, type CopiesJoined, type CopyApart } from './
 import { textsSaid, type TextsSaid } from './thread-text-said.js';
 import { askSaid, type AskSaid } from './thread-ask-said.js';
 import { marksReadByTime, type ReadByTime } from './thread-read-by-time.js';
-import { decisionPairs, decisionsHold, type DecisionPairs } from './thread-decision-pairs.js';
+import { backToWip, decisionPairs, decisionsHold, type DecisionPairs } from './thread-decision-pairs.js';
 import { mergesSaid, type MergesSaid } from './thread-merges-said.js';
 import { readUnseen, type ReadUnseen } from './thread-read-unseen.js';
 import { idsGiven, type IdsGiven } from './thread-message-ids.js';
@@ -195,7 +195,8 @@ export function inShape(kept: Raw, read: ReadBy, now: number, steps: readonly st
     const p = out.decided = decisionPairs(out.made, read, now, named), was = out.after, from = out.made;
     if (p.done.length) {
       const want = { ...was, messages: was.messages - p.done.length, characters: was.characters - p.characters, unread: was.unread - p.done.filter((x) => x.unread).length, decisions: was.decisions - p.done.filter((x) => x.waited).length };
-      took('decision_pairs', p.made, (after) => [...unlike(want, after, ['requests_wip']), ...(decisionsHold(from, p.made, p.done) ? [] : [{ what: 'a text of a message' }])], p.joined);
+      const wip = backToWip(read(from) as never, read(p.made) as never);
+      took('decision_pairs', p.made, (after) => [...unlike(want, after, ['requests_wip']), ...(decisionsHold(from, p.made, p.done) ? [] : [{ what: 'a text of a message' }]), ...(wip ? [{ what: 'a Request back to WIP', before: 0, after: wip }] : [])], p.joined);
       out.joined.push(...p.joined);
     }
   }
