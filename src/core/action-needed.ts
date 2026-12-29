@@ -158,6 +158,8 @@ export function detailOf(words: string | null | undefined, summary: string, max 
   return d && same(d) !== same(summary.replace(/\s+/g, ' ')) ? { detail: d } : {};
 }
 
+/** What a thing a close left for him begins with, read by itself. */
+export const LEFT_FOR_YOU = 'Left for you when this task was closed: ';
 /** What else a close left for him, as one line. Pure. */
 export const leftTooLine = (also: readonly string[]): string => `Also left for you when this task was closed: ${also.join('; ')}`;
 /** `words` (an item's detail, or what a card says for it) without the line of what else was left, for a place that draws that line itself. Pure. */
@@ -174,8 +176,23 @@ export function withLeftToo(s: UserStatus, also: readonly string[]): UserStatus 
 
 /** What a status asks him beside its `ask`: the open things a close left for him. Pure. */
 export function leftBeside(s: Pick<UserStatus, 'ask' | 'actions'> | null | undefined): string[] {
-  const out = openActions(s).flatMap((i) => [...(i.left && i.summary !== s?.ask ? [i.summary] : []), ...(i.also ?? [])]);
+  let said = !!s?.ask?.startsWith(LEFT_FOR_YOU);
+  const out = openActions(s).flatMap((i) => [...(i.left && i.summary !== s?.ask ? [i.summary] : []), ...(i.also ?? [])]).map((words) => {
+    if (!words.startsWith(LEFT_FOR_YOU)) return words;
+    // Where they come from is said once for the list.
+    const plain = said ? words.slice(LEFT_FOR_YOU.length) : words;
+    said = true;
+    return plain;
+  });
   return [...new Set(out)];
+}
+/** As many of them as the status of a task above carries, each at most as long as an ask of the hold; the rest is a number. */
+export const LEFT_BELOW_MAX = 8;
+const LEFT_BELOW_WORDS = 300;
+/** leftBeside for the status of a task above, which every task up the tree stores again. Pure. */
+export function leftBelow(s: Pick<UserStatus, 'ask' | 'actions'>): string[] {
+  const all = leftBeside(s).map((t) => { const chars = Array.from(t); return chars.length > LEFT_BELOW_WORDS ? `${chars.slice(0, LEFT_BELOW_WORDS - 1).join('')}\u2026` : t; });
+  return all.length > LEFT_BELOW_MAX ? [...all.slice(0, LEFT_BELOW_MAX), `and ${all.length - LEFT_BELOW_MAX} more`] : all;
 }
 /** All a status asks him, for whoever says it in words: its `ask`, then what a close left for him beside it. Its `ask` alone is one of them, the one shown first. Pure. */
 export const wholeAskOf = (s: Pick<UserStatus, 'ask' | 'actions'> | null | undefined): string => [s?.ask ?? '', ...leftBeside(s)].filter((x) => x.trim()).join('; ');

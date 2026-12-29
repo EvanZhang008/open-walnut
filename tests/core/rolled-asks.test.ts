@@ -5,6 +5,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { rollUpAsks, ROLLED_ASKS_MAX, type UserStatus } from '../../src/core/user-status.js'
+import { LEFT_BELOW_MAX, LEFT_FOR_YOU } from '../../src/core/action-needed.js'
 import { leanTaskRow } from '../../src/ops/tasks.js'
 
 const needs = (ask: string, extra: Partial<UserStatus> = {}): UserStatus => ({ state: 'needs', source: 'session', ask, checkedAt: '2026-10-31T10:00:00.000Z', unverified: true, ...extra }) as UserStatus
@@ -33,6 +34,19 @@ describe('rollUpAsks', () => {
     expect(below).toMatchObject({ ask: 'Order the netting', also: ['Oil the hinge'] })
     expect((leanTaskRow({ id: 'lead', title: 'Lead', phase: 'IN_PROGRESS', project: 'Garden', user_status: { state: 'working', asks: [below] } }) as { asks_below: unknown }).asks_below)
       .toEqual([{ id: 'w1', title: 'Shed', ask: 'Order the netting; Oil the hinge' }])
+  })
+
+  it('says once where the things a close left come from, cuts each, and counts those past the cap', () => {
+    const steps = Array.from({ length: LEFT_BELOW_MAX + 3 }, (_, i) => `${LEFT_FOR_YOU}${i === 1 ? 'x'.repeat(900) : `step ${i}`}`)
+    const [below] = rollUpAsks([{ id: 'w1', title: 'Shed', user_status: needs(steps[0]!, { actions: steps.map((summary, i) => ({ kind: 'ask', id: `s${i}`, summary, left: true })) } as never) }])
+    expect(below!.ask).toBe(steps[0])
+    expect(below!.also).toHaveLength(LEFT_BELOW_MAX + 1)
+    expect(below!.also![0]).toHaveLength(300)
+    expect(below!.also!.slice(1, 3)).toEqual(['step 2', 'step 3'])
+    expect(below!.also!.at(-1)).toBe('and 2 more')
+    // A question first: the list after it opens with where it comes from.
+    const [asked] = rollUpAsks([{ id: 'w2', title: 'Pots', user_status: needs('Which pots?', { actions: steps.slice(2, 4).map((summary, i) => ({ kind: 'ask', id: `s${i}`, summary, left: true })) } as never) }])
+    expect(asked!.also).toEqual([`${LEFT_FOR_YOU}step 2`, 'step 3'])
   })
 
   it('never carries its own ask back up a parent loop, never one twice, and at most the cap', () => {

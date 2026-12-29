@@ -354,7 +354,7 @@ describe('who leads the task reads every one of them', () => {
     expect(briefNeedsAsks(await getTask(shed.id), await listTasks())[okra.id]).toBe(`${D.ask}; ${NETTING}; oil the hinge`)
     await says(okra, (await reportCard(okra, D)).id, D.picks[0]!)
     await works(okra)
-    expect(await rolled()).toMatchObject([{ ask: `${LEFT}${NETTING}`, also: [`${LEFT}oil the hinge`] }])
+    expect(await rolled()).toMatchObject([{ ask: `${LEFT}${NETTING}`, also: ['oil the hinge'] }])
   })
 })
 

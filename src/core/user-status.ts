@@ -48,7 +48,7 @@ import type { JoinMark, MergeMark, StatusThreadLine, StatusThreadNew, StatusThre
 import { reportDecision, type AskMemory, type StatusDecision } from './ask-decision.js';
 import type { ActionItem } from './action-needed.js';
 // The web reads Action needed through this module's alias (@open-walnut/user-status).
-import { leftBeside } from './action-needed.js';
+import { leftBelow } from './action-needed.js';
 export { ACTION_KINDS, ACTION_KIND_LABELS, leftTooLine, openActions, ownLineIsItem, promptKind, wholeAskOf, withoutLeftToo, type ActionItem, type ActionKind } from './action-needed.js';
 import { ERROR_OWNER_WORDS, USER_ERROR_WORDS, errorOwnerOf, usersErrorKind } from './sessions/session-error-owner.js';
 import { clockTime } from './time-words.js';
@@ -644,7 +644,7 @@ export interface RolledAsk {
   via?: string;
   /** The decision it is (ask-decision.ts). */
   decision?: StatusDecision;
-  /** What else that task asks him: the things its close left for him, each in its words (action-needed.ts leftBeside). */
+  /** What else that task asks him: the things its close left for him, each in its words (action-needed.ts leftBelow). */
   also?: string[];
 }
 
@@ -684,7 +684,7 @@ export function rollUpAsks(
     const s = c.user_status;
     if (c.phase === 'COMPLETE' || c.status === 'done' || !s || s.snoozed) continue;
     if (askRollsUp(s)) {
-      const also = leftBeside(s);
+      const also = leftBelow(s);
       push({
         id: c.id, title: c.title, ask: s.ask.trim(), ...(s.askForm ? { form: s.askForm } : {}),
         ...(s.checkedAt ? { checkedAt: s.checkedAt } : {}), ...(s.decision ? { decision: s.decision } : {}), ...(also.length ? { also } : {}),
