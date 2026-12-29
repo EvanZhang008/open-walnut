@@ -34,6 +34,17 @@ import { setOutwardDoorChecker, setOutwardSender, setRegisteredOpKinds, type Kno
 import { FIRE_OPS_PER_TRY, triggerFireOpId } from '../../../src/core/cron/trigger-apply.js'
 import { enqueueMessage, getQueue, noteTakenOnce, takeLinesForHost, takenOnce } from '../../../src/core/session-message-queue.js'
 import { leaderOpsView, readRedeliveredOps, redeliveredWords, writeUnresolvedOps } from '../../../src/core/leader/switch/records.js'
+// What a fire and its notice load on first use. Loaded here, before any case: compiling them took 6 to 9 s of the first
+// case that met them, against a case's 10 s limit (2026-12-28, 2 of 4 runs timed out on a busy machine).
+import '../../../src/core/routines/trigger-health.js'
+import '../../../src/core/sessions/status-push.js'
+import '../../../src/core/sessions/session-send-core.js'
+import '../../../src/core/sessions/task-input-clock.js'
+import '../../../src/core/session-tracker.js'
+import '../../../src/core/task-manager.js'
+import '../../../src/core/task-wait-resume.js'
+import '../../../src/core/task-wait-until.js'
+import '../../../src/providers/daemon-connection.js'
 
 let counter = 0
 let delivered: string[]
