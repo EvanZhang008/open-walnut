@@ -14,9 +14,10 @@ export const RELEASE_FILES = ['package.json', 'CHANGELOG.md']
 
 export const releaseBranchVersion = (branch) => /^release\/(\d+\.\d+\.\d+)$/.exec(branch ?? '')?.[1] ?? null
 
-/** Whether `sha` only rolls a release: the CHANGELOG, and of package.json the version alone. */
-function isReleaseRoll(git, sha) {
-  const files = git(['diff-tree', '--no-commit-id', '--name-only', '-r', '-m', sha]).split('\n').filter(Boolean)
+/** Whether `sha` only rolls a release: one parent, the CHANGELOG, and of package.json the version alone. */
+export function isReleaseRoll(git, sha) {
+  if (git(['rev-list', '--parents', '-n', '1', sha]).split(' ').length !== 2) return false
+  const files = git(['diff-tree', '--no-commit-id', '--name-only', '-r', sha]).split('\n').filter(Boolean)
   if (!files.length || !files.every((f) => RELEASE_FILES.includes(f))) return false
   if (!files.includes('package.json')) return true
   const rest = (rev) => JSON.stringify({ ...JSON.parse(git(['show', `${rev}:package.json`])), version: '' })
