@@ -1,10 +1,9 @@
 /**
  * Guard: a click on a task reference has ONE action, wherever the reference is drawn.
  *
- * 2026-11-13, the user: "why I clcik the taskroute to it jump this task detail I want it direct
- * to go task, can we make sure it is coded like this we find so many same issue, We want to clcik
- * go to taht sesison in home that is it"; then "in this task detail I clcik the session, the panle
- * shoujdl be gone and jump to that task directly". The same chip opened a second details popup in
+ * Until 2026-11-13 a click on a task reference could open the task's details instead of its session
+ * on Home, and a session clicked in a task's details left the details panel open over it. The same
+ * chip opened a second details popup in
  * a task's details, an Org side panel on the Org page, a column beside the Board, a preview in a
  * full-screen session. The class: a task-open callback threaded through props (`onTaskClick`,
  * `onOpenTask`, `onFocusChild`, `onOpenTaskId`, `chatTaskClick`, ...). Whoever hosted a surface
@@ -13,8 +12,7 @@
  * Every member now calls the function `useOpenTask()` returns (web/src/hooks/useOpenTask.ts), which
  * is `openTaskHere` (web/src/utils/open-session.ts): on the Org page the task opens beside the page,
  * in Org's own columns; on every other page, Home, the task's session open, every details popup
- * closed (2026-11-15, the user: "if we click in te org seciton the taks need ot open in org that is
- * only difference, all other page go to home"). This test reads every web/src source file with the
+ * closed. Org is the only exception (decided 2026-11-15). This test reads every web/src source file with the
  * TypeScript parser and fails on:
  *   1. a name of the callback family anywhere (a prop, a parameter, a property, a variable);
  *   2. a task pill (`className` with `task-link`) whose own onClick opens something else;

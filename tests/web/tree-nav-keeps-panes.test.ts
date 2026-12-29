@@ -1,8 +1,7 @@
 /**
- * Tree Mode keeps its pages through every move (2026-11-04, the user: "in tree
- * mode i use comment it fallback to regular mode", "after click here it go to
- * single panel mode, what? tree mode is already multi panel", "nonon even
- * comment stay the same tree mode").
+ * Tree Mode keeps its pages through every move, commenting included. Until
+ * 2026-11-04 commenting in Tree Mode dropped the reader back to Conversation
+ * Mode, and a click could collapse the split to a single page.
  *
  * The class: an action in Tree Mode that navigates the question stack, or
  * changes how many pages the split shows, as a side effect. Three ratchets:

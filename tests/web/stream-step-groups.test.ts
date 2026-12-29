@@ -66,8 +66,8 @@ describe('sends', () => {
   });
 });
 
-// 2026-11-12, the user, of a live turn whose words and subagent sat between two folds:
-// "If they are togter they need ot be collpesed". Every pair of step kinds is one fold.
+// Until 2026-11-12 a live turn's words and subagent could sit between two folds.
+// Steps next to each other collapse together: every pair of step kinds is one fold.
 describe('words and agents are steps of the turn', () => {
   it('words on the way, with a step after them, stay words; the last words are the answer so far', () => {
     expect(settleWords(K('wsw'))).toEqual(K('wso'));

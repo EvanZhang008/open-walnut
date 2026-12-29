@@ -1,7 +1,7 @@
 /**
  * His words on a card of a thread below are read from the thread's record, never from the card's
- * own memory (web/src/components/org/ThreadSentWords.tsx; 2026-11-20: his reply on a card vanished
- * after a redraw while the card stayed, "where is the fucking history").
+ * own memory (web/src/components/org/ThreadSentWords.tsx; 2026-11-20: a reply sent on a card
+ * vanished after a redraw while the card stayed, so the card lost its history).
  *
  * Guard: fails when PoppedThreadCard draws a reply it sent from anything but ThreadSentWords (a
  * card-local echo comes back), or when the selector drops a reply still on its way.

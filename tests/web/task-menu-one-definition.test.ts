@@ -1,8 +1,8 @@
 /**
- * Every task ⋮ menu draws its task rows from ONE definition, TaskMenuRows (2026-11-02, the
- * user: "make the drop down consistent for both on the side bar or in session"; the board's
- * row menu and the session panel's menu each listed the rows themselves, in two orders, and
- * a change to one never reached the other).
+ * Every task ⋮ menu draws its task rows from ONE definition, TaskMenuRows, so the sidebar and
+ * session menus stay the same (until 2026-11-02 the board's row menu and the session panel's
+ * menu each listed the rows themselves, in two orders, and a change to one never reached the
+ * other).
  *
  * The scan finds every file under web/src that renders a task-menu row component. Only
  * TaskMenuRows may, plus the few listed below, each with why. A new menu that lists the rows
@@ -92,7 +92,7 @@ describe('task menus share one row definition', () => {
     }
   });
 
-  it('each kind of setting is its own group: Pin to, Dates, a plugin\'s fields (the user: "pin is pin, not mix with date")', () => {
+  it('each kind of setting is its own group: Pin to, Dates, a plugin\'s fields (pin rows are not mixed with dates)', () => {
     const rows = files.find((f) => f.rel === ROWS_FILE)!.src;
     const groupOf = (label: string) => {
       const at = rows.indexOf(`label="${label}"`);

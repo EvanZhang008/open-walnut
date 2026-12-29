@@ -3,8 +3,8 @@
  * same way, as a pill with the task's current title (web/src/utils/bare-task-ids.ts,
  * web/src/stores/entity-label-store.ts resolveTaskToken).
  *
- * 2026-10-31, the user: "make all the task if it is reference in the chat output
- * all name so that user can click". The first fix (2026-09-29) reached the
+ * Every task referenced in chat output must show its name and be clickable
+ * (2026-10-31). The first fix (2026-09-29) reached the
  * renderers it knew; the user bubble of the Personal AI chat, its one-line
  * summaries and the Board's messages each had their own renderer and kept raw
  * ids. The class is "a place that turns text into HTML". This test lists every

@@ -1,8 +1,8 @@
 /**
  * Guard: with threads_card_boxes on, no surface draws a thread card's old numbered rows (his words
  * numbered with a "Follow up" tag, "You asked", the conversation's numbered exchanges), and every
- * kind of thread card draws the one box component (2026-12-05, the user: no numbers, no "You asked",
- * no "Follow up" tag, one box per follow-up). The fold and inner-scroll half of the rule (no box
+ * kind of thread card draws the one box component: one box per follow-up, with no numbers, no
+ * "You asked" and no "Follow up" tag. The fold and inner-scroll half of the rule (no box
  * part folds or scrolls inside) is tests/web/thread-card-whole-text.test.ts, which lists the box parts.
  *
  * The class, read from the source of the web (review round 1, S7: no hand-kept surface list, no

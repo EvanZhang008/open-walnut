@@ -1,7 +1,7 @@
 /**
  * Every row kind the session timeline draws has a row in the measuring spec
  * (tests/e2e/browser/step-row-lines.spec.ts), so the one-line-or-two rule is
- * checked on it (2026-11-11, the user: "same for all the tools box"). The kinds
+ * checked on all of them, tool boxes included. The kinds
  * come from web/src/components/sessions/step-row-kinds.ts, whose tool and envelope
  * lists are typed over their unions: a new card or envelope kind does not
  * type-check until it is listed there, and this test fails until the spec draws it.

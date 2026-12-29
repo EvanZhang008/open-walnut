@@ -1,8 +1,8 @@
 /**
  * A tool call folds into a "Ran 3 commands" run, or stands as its own card, the
- * same way while it streams and once its saved row takes over (2026-11-01, the
- * user: streaming and finished must look exactly the same, "no change of
- * format"). The live rule (group-blocks.ts) and the saved rule (SessionMessage)
+ * same way while it streams and once its saved row takes over, so the format
+ * does not shift when a turn finishes. Until 2026-11-01 it could:
+ * the live rule (group-blocks.ts) and the saved rule (SessionMessage)
  * kept a list each: a message to another session folded into the live run and
  * stood as a card in the saved one. Both now read stream/tool-merge.ts; this
  * checks every tool shape gives one answer on both sides, running and finished,

@@ -1,9 +1,9 @@
 /**
  * A status control shows ONE state: the icon and the picked option are the state its label names,
- * never the bare phase beside it. 2026-11-23, the user, on a task parked (phase WAITING) on its four
- * running workers whose menu read "Status: Working" with an hourglass and a lit Waiting option:
- * "Waiting 就是 waiting，working 就是 working。有 sub agent，它也就是 working 啊". Three surfaces
- * had it: the task menu's Status row and the detail badge (TaskStatusControl), the phone's status
+ * never the bare phase beside it. Until 2026-11-23 a task parked (phase WAITING) on its four
+ * running workers had a menu that read "Status: Working" with an hourglass and a lit Waiting option.
+ * A task whose sub-agents are running is Working, not Waiting. Three surfaces
+ * had the bug: the task menu's Status row and the detail badge (TaskStatusControl), the phone's status
  * sheet (PhonePhaseSheet) and StatusBadge.
  */
 import fs from 'node:fs'

@@ -2,12 +2,12 @@
  * Wherever a task is drawn with its leader or its workers, the way out of the team is there too,
  * shown at rest.
  *
- * 2026-12-01, the user, on a worker's Team list of 37 rows that had no unlink at all: "it shodl
- * show clealrly unlink icon in current task also in leader of the workder so that I can unlink".
+ * On 2026-12-01 a worker's Team list of 37 rows had no unlink at all. The icon must be plain to see
+ * on the task's own row and on its leader's row, so the worker can be unlinked from either.
  * The leader's list had the icon, drawn at 45 % of the muted grey until the row was pointed at.
- * 2026-12-02, the lead's ruling on those words: every place that shows a team in a worker's or a
- * leader's context can unlink (the workers line under a session's chat, every row of a worker's
- * list, a task's details); the Org page's list stays minimal, as he set it earlier.
+ * Decided 2026-12-02: every place that shows a team in a worker's or a leader's context can unlink
+ * (the workers line under a session's chat, every row of a worker's list, a task's details); the
+ * Org page's list stays minimal.
  *
  * This fails when:
  *  - a source under web/src reads a team (a task's leader or its workers) and is in none of the

@@ -4,7 +4,7 @@
  *
  * A typed symbol is drawn by whatever font holds it on that machine, so the same mark changes size,
  * weight and height from one machine to the next (2026-11-03: the typed kebab sat 2 px high on
- * Linux; the user, 2026-11-23: "why they are not even consistent").
+ * Linux).
  *
  * 2026-12-08, the UI audit, twice:
  * - 56 controls drew their cross as a character, `×` (U+00D7), `✕` (U+2715), `&times;` or

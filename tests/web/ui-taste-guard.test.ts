@@ -4,8 +4,8 @@
  * its box is rounded and never square, and a one-line box is never an oval pill.
  *
  * 2026-11-22: a task unifying the input boxes turned every round key square and every box to 8 px;
- * the user: "It should be round instead of square for our UI". On 2026-11-21 he had called the oval
- * Threads reply box ugly. These numbers are his, so a change that moves them fails here first.
+ * that broke the round key rule. On 2026-11-21 the Threads reply box was an oval, which is wrong
+ * too. These numbers are requirements, so a change that moves them fails here first.
  */
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
@@ -65,8 +65,8 @@ describe('the user\'s taste: round, not square, never a pill', () => {
 });
 
 /**
- * SKILL.md rule 20: an empty message box stays empty. 2026-11-23, the user, of the session box's
- * "Send a message to this session... (/ for commands)": "remove this too ugly", "clean simple".
+ * SKILL.md rule 20: an empty message box stays empty, to keep it uncluttered. Until 2026-11-23 the
+ * session box showed "Send a message to this session... (/ for commands)".
  * Three more boxes still said "(/ for commands)" four days later (UI audit, 2026-11-27).
  */
 describe('an empty message box carries no long hint text', () => {

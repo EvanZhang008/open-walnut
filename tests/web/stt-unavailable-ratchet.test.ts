@@ -1,8 +1,8 @@
 /**
  * Every place the web app decides "voice is not working" goes through one rule.
  *
- * 2026-10-31, the user on the Mac app: "while I talk it suddenly says not
- * available, and two seconds later it is available". Two members of that class
+ * On 2026-10-31 the Mac app showed voice as unavailable in the middle of
+ * speech, then as available again two seconds later. Two members of that class
  * were live: the no-sound warning fired on a few seconds of pipeline stall
  * after speech, and a status blip mid-recording could dim the mic and turn the
  * stop click into a jump to Settings. The rules now live in mic-health.ts and

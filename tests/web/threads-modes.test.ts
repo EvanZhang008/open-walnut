@@ -1,6 +1,6 @@
 /**
- * The three Threads modes of the + menu's Threads row (experiment threads_modes; 2026-11-30, the
- * user: "off ... on hybrid ... thread only mode"): the web reads Threads only by the server's own
+ * The three Threads modes of the + menu's Threads row (experiment threads_modes, 2026-11-30):
+ * Off, On (chat and Threads together) and Threads only. The web reads Threads only by the server's own
  * rule (src/core/org/keeps-threads.ts threadsOnlyFor), and the bottom box of Threads only files every
  * message by subject, naming no thread (threads-only-sends.ts; tests/web/thread-send-explicit-guard.test.ts).
  */
@@ -91,7 +91,7 @@ describe('the bottom box of Threads only', () => {
   })
 })
 
-describe('Pending triage (2026-12-01, the user: "put it first in pending triage not in working")', () => {
+describe('Pending triage: a new thread waits there before it is placed, not in Working', () => {
   const now = Date.parse('2026-12-01T10:00:00Z')
   const base = { id: 'th-a', title: 'Book the car', state: 'new', messages: [{ id: 'tm-1', text: 'Book the car', at: '2026-12-01T09:59:00Z', via: 'chat' }], createdAt: '2026-12-01T09:59:00Z', updatedAt: '2026-12-01T09:59:00Z' }
   it('a thread his message opened and the agent has not placed waits in Pending triage, its card saying so', () => {
@@ -133,7 +133,7 @@ describe('Pending triage (2026-12-01, the user: "put it first in pending triage 
     expect(inPendingTriage(merged, [merged, into], now)).toBe(true)
     resetTriageMemoryForTest()
   })
-  // 2026-12-23, the user: "if already acked, why still show?"
+  // An item that is already acknowledged must no longer show (2026-12-23).
   it('a thread he acknowledged never waits in Pending triage, placed or not', () => {
     const acked = { ...base, state: 'pending', ackedAt: '2026-12-01T09:59:30Z' }
     expect(inPendingTriage(acked, [acked], now)).toBe(false)
@@ -142,11 +142,11 @@ describe('Pending triage (2026-12-01, the user: "put it first in pending triage 
   it('Pending triage is folded at first, its click kept, and his unfiled message stands above the fold', () => {
     // The list's folds live in one hook (useThreadListFolds.ts) since 2026-12-06.
     const view = fs.readFileSync(`${process.cwd()}/web/src/components/org/useThreadListFolds.ts`, 'utf8')
-    // 2026-12-02, the user: "this need ot auto collpes also".
+    // This one must collapse automatically as well.
     expect(view).toMatch(/usePageView\('org', 'threads\.showTriage', false, isBoolean\)/)
     expect(view).toMatch(/keptGroup\('triage', keptTriage\)/)
     const group = fs.readFileSync(`${process.cwd()}/web/src/components/org/ThreadTriageGroup.tsx`, 'utf8')
-    // His message before Walnut filed it is never inside the fold (2026-12-01: "it shoud immediately show up"),
+    // His message before Walnut filed it is never inside the fold, so it is visible as soon as it is sent,
     // unless every group folds (threads_fold_by_state): then a send opens the fold for the visit
     // (tests/web/thread-group-folds.test.ts).
     expect(group).toMatch(/const pendingList = pending && <ul[^>]*data-show="triage-pending"/)
@@ -154,7 +154,7 @@ describe('Pending triage (2026-12-01, the user: "put it first in pending triage 
     expect(group).toMatch(/\{open && count > 0 && <ul/)
   })
   it('both layouts draw Pending triage after the cards for him and before In progress', () => {
-    // 2026-12-03, the user: "should be after the need before inprogress".
+    // Order (decided 2026-12-03): below Needs you and above In progress.
     const at = (src: string, re: RegExp) => { const m = re.exec(src); expect(m, String(re)).not.toBeNull(); return m!.index }
     const threads = fs.readFileSync(`${process.cwd()}/web/src/components/org/OrgThreads.tsx`, 'utf8')
     const render = threads.slice(at(threads, /<InTimeContext\.Provider value=/))

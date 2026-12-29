@@ -1,7 +1,7 @@
 /**
  * A question card's live answer is the element its stored reply becomes
- * (2026-11-01, the user: streaming and finished must look exactly the same,
- * "no flash"). The live reply is drawn under its msgId in the same children
+ * (a reply must not change in look or flicker when it goes from streaming to
+ * stored). The live reply is drawn under its msgId in the same children
  * array as the turn's stored replies, so when the stored twin lands React keeps
  * that element: nothing inside it mounts again (a script block's iframe would
  * reload). SessionMessage is replaced by a stub that counts its mounts.

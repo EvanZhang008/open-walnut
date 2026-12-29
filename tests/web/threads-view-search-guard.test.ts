@@ -16,8 +16,8 @@
  * Off a phone layout the field always shows (2026-12-16): whether it shows is read through the
  * model's helpers in every step of the search, never from the kept `open` itself.
  *
- * And the hits are the list's own thread cards (2026-12-16, the user: "keep the card, only show the
- * relevant ones, and have a rank"): drawn through the one component (threads-found.tsx ThreadsFound),
+ * And the hits are the list's own thread cards (2026-12-16), matches only and in ranked order:
+ * drawn through the one component (threads-found.tsx ThreadsFound),
  * rendered by the cards list alone, into the slot the search's host hands it. No view draws found
  * cards of its own, the list itself never reads the search (a landed answer draws the found cards,
  * not the whole list), and the searched words are painted on the cards by one module that never

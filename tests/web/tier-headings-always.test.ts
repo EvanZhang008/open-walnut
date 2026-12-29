@@ -2,8 +2,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-// 2026-11-12, the user after a demo where a colleague's new board showed every pin in one
-// block: "All it si in Pinned, there is no focus satellight". The old rule (spec 5.10) kept
+// 2026-11-12: in a demo, a colleague's new board showed every pin in one block under Pinned,
+// with no Focus or Satellite heading. The old rule (spec 5.10) kept
 // tier names off a board until the user picked a tier once, and kept a flag for it.
 const root = resolve(import.meta.dirname, '../..');
 const webFiles = (readdirSync(resolve(root, 'web/src'), { recursive: true }) as string[])

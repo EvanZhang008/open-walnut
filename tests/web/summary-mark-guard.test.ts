@@ -1,6 +1,6 @@
 /**
  * Every native fold (`<details><summary>`) wears the shared chevron, never the browser's own filled
- * triangle (2026-11-23, the user: "所有东西都应该统一啊", everything should be one; the first-run setup
+ * triangle, so all folds look the same (until 2026-11-23 the first-run setup
  * card's "Other ways to connect" still showed the browser's triangle after every other fold took
  * DisclosureChevron). The summaries drew their mark four ways: the native triangle (most of them), a
  * per-site --wn-chevron mask, a DisclosureChevron inside, or nothing (the marker hidden, no chevron).

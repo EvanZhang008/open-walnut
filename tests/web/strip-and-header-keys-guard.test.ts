@@ -1,8 +1,8 @@
 /**
  * Two ways a pane's top rows go wrong, each found from the source.
  *
- * 2026-11-29, the user, of the Notes page's top rows (a screenshot with two red boxes): "UI is so
- * bad". Measured: the open note's tab sat at the tab strip's top edge, 8 px above the "+" and the AI
+ * Measured on the Notes page's top rows, 2026-11-29:
+ * the open note's tab sat at the tab strip's top edge, 8 px above the "+" and the AI
  * key beside it, because the strip (42 px high on that page) stretched its children and the 26 px
  * tab does not stretch; and the Open in new window key floated over the note's header row
  * (`position: absolute`), drawn over the last letters of the time.

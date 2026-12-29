@@ -6,11 +6,11 @@
  * "Acknowledged" only names the group a card waits in while the AI decides where it goes, and
  * "Done" only names a result waiting on its card, never a thread he closed.
  *
- * 2026-11-20, the user, on chips that read All / Needs you / To read / Waiting / Done: "why there
- * is to read, why ... known", "why the done here means close", then "No Need you, Done, waiting /
- * snoozed, Acknowlegde, closed, archived", and of Acknowledge: "if I ack and ai should determine if
- * it should go to closed or wait or wip", "keep Acknowledged, simpler" (the group a card passes
- * through while the AI decides).
+ * As of 2026-11-20 the chips read All / Needs you / To read / Waiting / Done. "To read" and
+ * "known" had no clear meaning as states, and "Done" was used for closed. The states to tell
+ * apart are Needs you, Done, Waiting (or snoozed), Acknowledged, Closed and Archived. After an
+ * Acknowledge the AI decides whether the thread goes to closed, waiting or work in progress. The
+ * group a card passes through while the AI decides is called Acknowledged, to keep it simple.
  *
  * The class: every web and iOS source file that renders an org thread (it names the thread type
  * or its API), found from the source, so a new card, list or header joins by itself. A string

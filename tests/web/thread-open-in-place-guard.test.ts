@@ -1,7 +1,6 @@
 /**
- * A thread clicked anywhere opens where he clicked (experiment threads_ref_cards; 2026-12-22, the
- * user: "if I click the thread, it should open in the same place I open it, instead of go to the
- * child"). The one way that leaves for the owning task is useOpenThread (org/open-thread.ts), so every
+ * A thread clicked anywhere opens where he clicked, not in the child task that owns it (experiment
+ * threads_ref_cards; 2026-12-22). The one way that leaves for the owning task is useOpenThread (org/open-thread.ts), so every
  * file that calls it says here why: it opens in place first (openThreadHere), or it only ever names a
  * thread of the task he is in, or it is the global search, which has no place of its own to open in.
  */

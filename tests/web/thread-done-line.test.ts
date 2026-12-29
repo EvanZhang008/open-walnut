@@ -1,7 +1,7 @@
 /**
  * A card's messages are one line by time and its status word alone says what is behind Load earlier
- * (web/src/components/org/thread-card-boxes-model.ts doneLineOf; 2026-12-24, the user: "if you do not put the
- * acknowledged ones there, what is Load earlier for?"). Every place a done message can stand is walked, so a rule by
+ * (web/src/components/org/thread-card-boxes-model.ts doneLineOf). Acknowledged messages belong behind Load
+ * earlier, since holding them is its purpose. Every place a done message can stand is walked, so a rule by
  * kind or place that keeps one in view fails here.
  */
 import { describe, expect, it } from 'vitest'

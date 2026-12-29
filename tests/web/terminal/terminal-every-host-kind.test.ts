@@ -1,7 +1,7 @@
 /**
- * Class guard: a terminal opens on EVERY kind of host, whatever the connection
- * (the user, 2026-11-18: "it should always have ... no matter what connection,
- * connection is an abstraction"). 2026-11-18: two hosts moved from SSH to the host
+ * Class guard: a terminal opens on EVERY kind of host, whatever the connection:
+ * the transport is an abstraction, so no feature of a host may depend on which one
+ * it uses. 2026-11-18: two hosts moved from SSH to the host
  * network and every session there lost its Terminal, because a terminal was an
  * `ssh -tt` and nothing else.
  *

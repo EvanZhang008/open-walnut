@@ -22,8 +22,8 @@ const levelAt = (n: cue.CueVoicing['notes'][number], s: number) => {
 it('finds the voicings', () => expect(VOICINGS.map((v) => v[0]).sort()).toEqual(['ONE_NOTE', 'SWELL']))
 
 describe.each(VOICINGS)('%s', (_name, voicing) => {
-  // 2026-12-22, the user: the first cue (two notes going up every 1.8 s, at full level in 0.03 s) was "very fast"
-  // and "makes one anxious". What made it so, held off for every voicing.
+  // The first cue (two notes going up every 1.8 s, at full level in 0.03 s) sounded rushed and stressful.
+  // What made it so is held off for every voicing.
   it('stays calm: it starts late and softly, sits low, never climbs, and mostly leaves silence', () => {
     expect(voicing.firstMs).toBeGreaterThanOrEqual(1_500)
     const lasts = Math.max(...voicing.notes.map((n) => n.at + n.attackS + n.fallS * 3))

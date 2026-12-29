@@ -1,7 +1,7 @@
 /**
- * A Working task's status glyph breathes, and stops under reduced motion (2026-11-21, the user: a
- * working task should blink). One stylesheet, web/src/styles/working-pulse.css, owns the motion for
- * every working glyph; no other stylesheet animates one of them on its own.
+ * A Working task's status glyph breathes, and stops under reduced motion (since 2026-11-21).
+ * One stylesheet, web/src/styles/working-pulse.css, owns the motion for every working glyph; no
+ * other stylesheet animates one of them on its own.
  */
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';

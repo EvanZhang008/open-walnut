@@ -107,8 +107,8 @@ describe('how many pages sit side by side', () => {
     expect(splitShown({ cap: 3, width: 1400, depth: 0 })).toBe(false);
     expect(splitShown({ cap: 1, width: 1400, depth: 2 })).toBe(false);
   });
-  it('his wide window (a 1568px chat area): Main | 1 | 1.1 when he is on 1.1', () => {
-    // 2026-11-16, the user: "3 veirficle pannel" (two-page builds showed 1 | 1.1 only).
+  it('a wide window (a 1568px chat area) shows Main | 1 | 1.1 when the reader is on 1.1', () => {
+    // Three pages side by side since 2026-11-16 (two-page builds showed 1 | 1.1 only).
     const path = [ROOT_THREAD_KEY, 'k1', 'k11'];
     const n = paneCount({ cap: paneCap(NO_TREE_SPLIT), width: 1568, pathLength: path.length });
     expect(n).toBe(3);
@@ -135,7 +135,7 @@ describe('how many pages sit side by side', () => {
     const close = hook.slice(hook.indexOf('const closePane = useCallback'), hook.indexOf('const openSplit = useCallback'));
     expect(close).not.toMatch(/trailHeadsOf|\.\.\.prev, trail/);
   });
-  it('the x on one page of a split column closes that page only (2026-11-16: "only close the one I cloed, not all")', () => {
+  it('the x on one page of a split column closes that page only and leaves the others open (2026-11-16)', () => {
     const paneKeys = [ROOT_THREAD_KEY, 'k1', 'k2'];
     // The right column holds 2 under its sibling 1: closing 2 leaves 1 as the page there.
     expect(paneCloseMove({ paneKeys: [ROOT_THREAD_KEY, 'k2'], key: 'k2', shownIndex: 1, panes: 2, above: 'k1' })).toEqual({ kind: 'half', to: 'k1' });

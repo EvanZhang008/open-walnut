@@ -1,7 +1,7 @@
 /**
  * During a focus block nothing pops up outside Walnut's window, and when it ends ONE notice
- * says what waited (web/src/contexts/notifications/system-notice.ts). 2026-11-17, the user:
- * "why it even send me notification even I am in focus mode".
+ * says what waited (web/src/contexts/notifications/system-notice.ts). Until 2026-11-17
+ * notifications were still sent during focus mode.
  *
  *  - quiet holds every notice outside the window, asks included (a permission ask still
  *    toasts inside the window while quiet allows it; that is notify()'s);

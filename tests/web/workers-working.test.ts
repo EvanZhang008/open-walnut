@@ -36,7 +36,7 @@ describe('workersWorkingOf', () => {
   })
 
   it('is drawn from the workers alone: the lead reading Needs you or Waiting on its report keeps it', () => {
-    // 2026-11-25, the user: "它刚才显示了之后又突然消失": it went whenever the lead itself read otherwise.
+    // Bug seen 2026-11-25: the line was dropped whenever the lead itself read otherwise.
     for (const user_status of [{ state: 'needs', ask: 'Approve it?' }, { state: 'waiting', kind: 'lead' }, undefined]) {
       const lead = [{ ...parent, user_status } as Task, ...tasks.slice(1)]
       expect(workersWorkingOf(lead, 'sid-lead')).toHaveLength(2)
@@ -55,8 +55,8 @@ describe('workersWorkingOf', () => {
 })
 
 describe('the workers line starts folded at every count', () => {
-  // 2026-11-25, the user: "defualt collapes bro." One to three workers were drawn as chips with no
-  // toggle, and a list he once opened stayed open under the old view id.
+  // Folded is the starting state at any count (2026-11-25). Before, one to three workers were drawn as
+  // chips with no toggle, and a list opened once stayed open under the old view id.
   const src = fs.readFileSync(path.resolve(import.meta.dirname, '../../web/src/components/sessions/SessionWorkingIndicator.tsx'), 'utf-8')
   const row = src.slice(src.indexOf('function WorkersWorkingRow'))
   it('open only once he opened it, and the toggle is always drawn', () => {
@@ -65,8 +65,8 @@ describe('the workers line starts folded at every count', () => {
     // No count decides whether it folds or whether the toggle shows.
     expect(row.slice(0, row.indexOf('{open && ('))).not.toMatch(/workers\.length\s*[<>]=?|\?\s*<DisclosureButton/)
   })
-  // 2026-12-22, the user, on eleven workers drawn as wrapping chips: "this should list in a vertical
-  // clean way". In a real page: tests/e2e/browser/session-workers-narrow.spec.ts.
+  // Seen 2026-12-22: eleven workers were drawn as wrapping chips. The open list stacks them instead,
+  // one worker per row. In a real page: tests/e2e/browser/session-workers-narrow.spec.ts.
   it('open, it is a list of the team rows, one worker an item, never chips', () => {
     expect(row).toMatch(/<ul className="session-workers-list"/)
     expect(row).toMatch(/workers\.map\(\(w\) => \(\s*<li key=\{w\.id\} className="leader-sub-item"/)

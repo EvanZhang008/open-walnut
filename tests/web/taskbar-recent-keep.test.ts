@@ -1,8 +1,6 @@
 /**
- * A Recent session moved onto the chips, by its key or a drag (2026-12-17, the user: "have a
- * button for the renct to move to minimized bar, and can also drag them"), and the blue look of a
- * panel whose session keeps its minimized state (2026-12-17: "the minimized if marked, like save
- * the minized state shoudl be high lighted, liek idk manybe wiht some blue").
+ * A Recent session moved onto the chips, by its key or a drag, and the blue look of a
+ * panel whose session keeps its minimized state, so that a kept state is visible.
  */
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';

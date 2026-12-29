@@ -1,8 +1,8 @@
 /**
- * Every task row renames from its title, through the one hook (2026-11-03, the user, on a row
- * under Watching: "whhy the preivosu avaiible text edit cna't be done here?"; the status section
+ * Every task row renames from its title, through the one hook. Until 2026-11-03 a row under
+ * Watching could not be renamed in place: the status section
  * rows drew a plain title while the list row, the Recent card and the Focus card each kept their
- * own copy of the editor).
+ * own copy of the editor.
  *
  * Guard for the class: every element in web/src that draws a task title (`todo-item-title` or
  * `todo-pinned-title`) spreads the props of `useInlineTitleEdit`, unless it is listed below with

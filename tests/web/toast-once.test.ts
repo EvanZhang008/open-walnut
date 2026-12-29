@@ -1,7 +1,7 @@
 /**
  * Once per problem until it heals (web/src/contexts/notifications/toast-once.ts, read by
- * notify() for the server's errors). 2026-11-17, the user: "if it show once don't show it so
- * many times". The same problem reported N times toasts once; healed and broken again, once more.
+ * notify() for the server's errors). Since 2026-11-17 a repeated problem must not repeat its
+ * toast. The same problem reported N times toasts once; healed and broken again, once more.
  */
 import { beforeEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'

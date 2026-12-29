@@ -1,7 +1,7 @@
 /**
  * What Walnut tells the model for the person rides as a message hint, never inside the person's
- * words (2026-11-04, the user: the side panel's "You can act in this tab..." was "some automatic
- * thing", not his; it went into his message, so it read as his and `sentBy: "person"` carried it).
+ * words (2026-11-04: the side panel's "You can act in this tab..." went into the person's message,
+ * so it read as theirs and `sentBy: "person"` carried it).
  *
  * Two ways the web put Walnut's words into a message, each guarded here:
  * - a launch whose message folded the object's context in front of the question (AskObjectDrawer,

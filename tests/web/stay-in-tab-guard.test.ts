@@ -1,7 +1,7 @@
 /**
- * The home task panel never changes the tab by itself (2026-11-04, the user: "if I click the
- * project name in one pin group, should keep in the same pin group, people can go to all if they
- * need, we don't auto go to all"). The tab changes only where the user picks one: the tab bar,
+ * The home task panel never changes the tab by itself (decided 2026-11-04): a click on a project
+ * name inside a pin group stays in that pin group and never switches to All, which the user can
+ * open when needed. The tab changes only where the user picks one: the tab bar,
  * the Display menu's view list, and the button of the note on a task opened from outside that
  * the tab does not draw (OffViewNote). A project name click filters the tab it came from.
  *

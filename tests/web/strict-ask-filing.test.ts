@@ -328,8 +328,8 @@ describe('strict questions are answered by their tag alone', () => {
   });
 });
 
-// 2026-11-16, the user: a send from a question page "should have info for the ai to
-// reply the message in correct format". The page's line names the question's id
+// A send from a question page carries what the model needs to format its reply so
+// that it files on that question's branch. The page's line names the question's id
 // (src/lib/composed-framing.ts), the hint on the same send names the tag with that
 // id, and the reply files by the id in its tag alone: on its own branch, never on
 // another one, never by the line's prose.

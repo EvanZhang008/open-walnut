@@ -1,7 +1,7 @@
 /**
- * An approval its work waits on shows on the thread's card (2026-11-29, the user: "在这个 thread
- * 里面直接 hyperlink 这个 approval ... 我也可以在这里面 approve，那也可以在正常的 approval 里面
- * approve，都可以"): web/src/components/approvals/thread-approvals.ts picks the card, and
+ * An approval its work waits on shows on the thread's card, linked from the thread, and can be
+ * approved there as well as in the regular approvals view:
+ * web/src/components/approvals/thread-approvals.ts picks the card, and
  * ThreadApprovals.tsx draws the same request body as the corner card. The phone's twin:
  * ios-native/WalnutTests/OrgThreadApprovalsTests.swift.
  */

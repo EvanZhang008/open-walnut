@@ -10,8 +10,8 @@
  *  - a read that caught the pane up (opened again, a reconnect) draws no line: he never saw those moves;
  *  - a line on show always names where its card is now: a card that moves on out of sight renames
  *    it, one back where it left or gone from the list takes it away;
- *  - his own Acknowledge leaves no line, from any screen (2026-11-25, the user: "直接消失就好了"):
- *    read from the card (ackedAt, or closed acked by him), so every way he acknowledges is covered.
+ *  - his own Acknowledge leaves no line, from any screen (since 2026-11-25): the card just goes.
+ *    Read from the card (ackedAt, or closed acked by him), so every way he acknowledges is covered.
  *  - the line is drawn in the commit its card leaves (a layout effect), never one later: the focus
  *    the card held is handed on in the next frame and must find the line there (2026-11-25: stepped
  *    in a passive effect, the frame often came first and a group's head took the focus).

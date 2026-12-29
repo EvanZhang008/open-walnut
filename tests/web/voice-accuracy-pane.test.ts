@@ -83,7 +83,7 @@ describe('Voice Accuracy: the takes never scroll sideways', () => {
     // The lowest rate is named in words, not only by the tag's colour.
     expect(html).toContain('In use 0.0% · 2.3 s · Lowest')
     expect(html).toContain('Recordings')
-    // The user's word is "recordings" (the code's ids may still say take).
+    // The page says "recordings", never "take" (the code's ids may still say take).
     expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/\btakes?\b/i)
   })
 })

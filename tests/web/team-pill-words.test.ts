@@ -1,6 +1,6 @@
 /**
- * The team pills say their word, never a task's title (2026-11-23, the user: "if it's a worker,
- * don't show its name, it's too long; just show Worker, and when I click it show who it is").
+ * The team pills say their word, never a task's title: a title is too long for a pill, so who the
+ * worker or leader is shows on click (decided 2026-11-23).
  * The Worker pill (SubtaskPill.tsx) reads "Worker" and the Leader pill (LeaderPill.tsx) reads
  * "Leader · N"; the leader's or a worker's title lives only in the hover text (an attribute of the
  * trigger, allowed) and in the team flyout a click opens.

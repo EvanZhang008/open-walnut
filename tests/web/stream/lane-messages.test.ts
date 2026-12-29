@@ -2,8 +2,8 @@
  * A running subagent's lane is drawn as the transcript its agent will save
  * (`laneMessagesFromStream`, web/src/components/sessions/LaneTimeline.tsx), so
  * the saved transcript takes over the rows the stream drew when the agent
- * finishes (2026-11-01, the user: streaming and finished must look exactly the
- * same, "no flash"). Pins: one message per model message, calls with the words
+ * finishes: a lane must look identical while streaming and once finished, with
+ * no flicker at the switch. Pins: one message per model message, calls with the words
  * before them, nothing for blocks that draw nothing, a nested agent's lane under
  * its call, the same row key as the saved message, and an unchanged message
  * kept as the same object while the lane streams (its row's memo holds).

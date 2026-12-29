@@ -2,7 +2,8 @@
  * web/src/stream/chat-order.ts: where a sent message sits in a live chat, and
  * which question the words after it answer.
  *
- * 2026-10-31 (the user, Ask here card): "my own input jumped above the answer".
+ * 2026-10-31, Ask here card: the user's own message was drawn above the answer
+ * it should have followed.
  * A background agent kept one turn open across several CLI turns, so every
  * follow-up bubble was drawn before the live answer; and the answer to a line
  * typed in the main conversation opened with the `[Q6]` tag the model saw last,

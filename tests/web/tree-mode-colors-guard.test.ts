@@ -1,7 +1,6 @@
 /**
- * Tree Mode paints with the same few colours as Conversation Mode (2026-11-10,
- * the user: "in tree model every line color is different not necessary keep it
- * simple few standard color like conversation model"). It used to give every
+ * Tree Mode paints with the same few standard colours as Conversation Mode; a
+ * separate colour per line is not needed. Until 2026-11-10 it gave every
  * branch its own hue: the passage marks, the sliver bars beside a page, the
  * quote head, the status dots, the question list rows.
  *

@@ -1,9 +1,8 @@
 /**
  * Words and the calls written with them in ONE message: the words stay on
  * screen and the calls fold as a step right after them, whatever the calls are
- * (2026-11-09, the user, of a send card standing open between two paragraphs of
- * an answer: "the message should also be auto collapsed ... like send message 1,
- * etc instead of just show this").
+ * (2026-11-09: a send card stood open between two paragraphs of an answer, where
+ * it should fold by default to a short step line that counts the sends).
  *
  * The class: an assistant row with words and calls. The history builder splits
  * it into its words and its calls only through `isTextPlusMergeableTools`
@@ -94,7 +93,7 @@ describe('words with calls: the calls fold after the words exactly when they are
     // ...nor the row's hidden lines again: its words' row draws them (2026-12-05).
     expect(src).toContain('{...(part.toolsAfter ? { noActions: true, noHiddenLines: true } : {})}')
     // A lone send is always a fold, never its card on its own. Since 2026-11-12 every lone
-    // step is (the user: "event one shoudol be collpesed"): no lone-row path is left at all.
+    // step is folded too: no lone-row path is left at all.
     expect(src).not.toMatch(/items\.length === 1 && !answerThinking/)
   })
 })

@@ -59,9 +59,9 @@ describe('waitingBadgeTitle', () => {
 describe('taskNeedsAction (2026-08-14 red-tint regression)', () => {
   // The whole-row red tint used to be phase-driven; the unread rework moved it
   // onto task.unread, which clears the moment the task is OPENED — so a task
-  // still sitting at NEED_ACTION went visually quiet after one glance
-  // ("Task 是 Agent Complete 为什么没有提醒"). taskNeedsAction pins the tint
-  // back to the PHASE: it must ignore the unread marker entirely.
+  // still sitting at NEED_ACTION went visually quiet after one glance.
+  // taskNeedsAction pins the tint back to the PHASE: it must ignore the
+  // unread marker entirely.
   const base = { id: 't1', title: 'x', status: 'in_progress', created_at: '', updated_at: '' } as never;
 
   it('NEED_ACTION needs action even when already read (the regression shape)', () => {

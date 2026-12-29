@@ -1,7 +1,6 @@
 /**
- * Guard: every step of a session turn is the same row (2026-11-11, the user picked
- * design 1 of the session chat designs: "I want them to be unified", "the message
- * send and receive also as one of new type", "no line needed").
+ * Guard: every step of a session turn is the same row (design 1 of the session chat
+ * designs, 2026-11-11), messages sent and received included, with no divider line.
  *
  * The class is "a row a turn's step renders as": a tool call, a command, a run of
  * calls, reasoning, a runtime line, injected context, a message sent, a message
@@ -147,8 +146,7 @@ describe('every kind of step is one row with its own line icon', () => {
     expect(bash).toContain('chat-tool-block-command')
     // Inside a list of steps the reader opened, a thought is its step row: the icon, the
     // word, its first line. On its own it is the line every fold is, "> Thinking": the
-    // chevron and the word, no icon, no words of the thought (2026-11-20, the user:
-    // "collpe like > Thinking ... not even icon icon isinside te collpes").
+    // chevron and the word, no step icon, no words of the thought.
     const thought = html(createElement(InStepList.Provider, { value: true }, createElement(SessionThinking, { text: '**Checking** the fold\nsecond line' })))
     expect(firstIcon(thought)).toBe('thought')
     expect(thought).toContain('Checking the fold')

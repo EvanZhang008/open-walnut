@@ -1,8 +1,8 @@
 /**
  * Plain-text URL tokenizing + Slack-style shortening.
  *
- * Contract under test (the 2026-07-29 report — "the link inside the session note
- * needs to be clickable, and reduce in size, it is too long, like this in Slack"):
+ * Contract under test (until 2026-07-29 a URL in a session note was not clickable and
+ * was shown at full length, which took too much room):
  *   - A URL inside plain typed text is found as its own token so the renderer can
  *     make it a real anchor (the note surface previously rendered it as dead text).
  *   - Trailing sentence punctuation stays with the PROSE, but a bracket that the

@@ -1,7 +1,7 @@
 /**
  * Tree Mode's sibling page (web/src/utils/tree-sibling.ts): which sibling sits
- * above a page on screen (every column, 2026-11-16), at most one of them (2026-11-04, the user: "only show
- * the max 2, if there are 10 still show the current one and previous"), and a
+ * above a page on screen (every column, 2026-11-16), at most one of them (2026-11-04: a column
+ * holds two pages at most, the current one and the previous one, even with 10 siblings), and a
  * swap trading the two places.
  */
 import { describe, expect, it } from 'vitest'

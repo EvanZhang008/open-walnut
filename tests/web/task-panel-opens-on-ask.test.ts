@@ -1,9 +1,9 @@
 /**
  * Guard: the Home task panel opens only when the person asks.
  *
- * 2026-12-14, the user: "when task is clciked, or compelte the side bar will always show the task
- * pannel, I don't wnat it, if I close the side bar it keep closed until I open it, or click the
- * thing like locate task right, other shouldn't auto open this". The class: any code path that
+ * Until 2026-12-14 a click on a task, or completing one, always showed the task panel, even after
+ * the person had closed it. A closed panel must stay closed until the person opens it or presses a
+ * control that needs it, such as locate task. The class: any code path that
  * writes the panel's flag to shown on its own. Its members then: a task link (`openTaskHere`), the
  * next task after a completion and its Undo (both through the locate handler), a task saved from a
  * draft, a details popup for a task outside the list, a transfer's result, and an effect that wrote

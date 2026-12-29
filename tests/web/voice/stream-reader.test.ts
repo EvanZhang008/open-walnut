@@ -128,7 +128,7 @@ describe('stream reader', () => {
     expect(r.cut).toBe(true)
   })
 
-  // 2026-12-21, the user: with voice mode on, the question must be answered in what is read aloud.
+  // In voice mode the part read aloud has to carry the answer to the question.
   describe('a message that leads with something that cannot be said', () => {
     const WORDS = 'The build passed. Two warnings remain.'
     const leads: [string, string][] = [

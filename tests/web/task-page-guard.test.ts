@@ -1,8 +1,7 @@
 /**
  * Guard: there is no task page. A click on a task, from anywhere, opens it on Home.
  *
- * 2026-11-02, the user: "why I click task it open this page, nonono it should always,
- * anywhere, go to home page ... don't have this stupid page ... for ever". The separate
+ * Until 2026-11-02 a click on a task could open a separate page instead of Home. That
  * `/tasks/:id` page (TaskDetailPage) was reached from 30-odd places that each built the
  * path by hand (`navigate(\`/tasks/${id}\`)`, `window.open('/tasks/…', '_self')`, an
  * `href`), and every one of them dropped the user out of Home.

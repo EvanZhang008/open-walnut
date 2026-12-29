@@ -1,6 +1,6 @@
 /**
- * What a box of a boxed card draws (threads_card_boxes; 2026-12-05, the user: "every follow-up has a
- * question I asked and its answer, that is all"; one reply is one thing, point 7): his messages, one
+ * What a box of a boxed card draws (threads_card_boxes): a follow-up shows only its question and its
+ * answer, and one reply is one thing (point 7). So a box holds the user's messages, one
  * answer, its keys (its Acknowledge, its "...", the tasks it handed on to) and its time line, with a
  * quiet label on a box of the node's own words. Nothing else: the summary a newer one replaced was
  * drawn inside a box as "Earlier summary" beside the answer, a second copy of a reply on the card;

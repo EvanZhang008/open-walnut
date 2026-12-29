@@ -1,9 +1,9 @@
 /**
  * Guard: no "nothing here" state of the home task panel stands over a task row it draws.
  *
- * 2026-11-29, the user, on the Focus tab with a Project chip: "No tasks match these filters" over a
- * "Needs you (1)" row of the task he had open (a row shown past the chips, spec 5.12): "why does it
- * say no tasks, and then there is one below?". Every state that can share the list with such a row
+ * 2026-11-29: on the Focus tab with a Project chip, "No tasks match these filters" stood over a
+ * "Needs you (1)" row of the open task (a row shown past the chips, spec 5.12), so the panel
+ * contradicted itself. Every state that can share the list with such a row
  * takes `beside` and turns into one line saying why the row is there.
  *
  * This test enumerates every empty, loading and unavailable state the panel's files draw. Each

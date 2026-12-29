@@ -1,15 +1,15 @@
 /**
  * Guard: every Threads card says where its thread came from (web/src/components/org/thread-origin.ts;
- * 2026-11-23, the user, on a leader's Threads holding the threads of the tasks below it: each thread
- * must say whether it is this task's own or which task it came from, "those are two different
- * things"). The card he looked at read "Opened by <its own title>", and one filed from his own
- * message said nothing at all.
+ * since 2026-11-23). A leader's Threads also holds the threads of the tasks below it, so each card
+ * must tell this task's own threads from those of a task below, and name that task. Before, a card
+ * could read "Opened by <its own title>", and one filed from the user's own message said nothing
+ * at all.
  *
  *  - The words: this task's own reads "You asked this task" (his message) or "Opened by this task"
  *    (its agent's first post), never the node's name, which a task below could share in look; a
  *    thread of a task below reads "From <that task>", however deep that task is.
- *  - The filter by origin (ThreadOriginFilter.tsx; the user: "there can be a filter by ... by
- *    default, at least all"): All, This task, then each task below with a thread in the list, each
+ *  - The filter by origin (ThreadOriginFilter.tsx): All (the default), This task, then each task
+ *    below with a thread in the list, each
  *    counting what the view lists for him; none when every thread is the node's own; a kept pick
  *    whose task left the list reads All.
  *  - The class: every web file that draws a thread card's head or its ask card (found from the

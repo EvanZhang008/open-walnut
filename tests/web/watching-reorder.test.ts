@@ -1,5 +1,5 @@
 /**
- * Watching's drag order (2026-11-09, the user: "I want this watch to be able to reorder by drag").
+ * Watching's drag order (2026-11-09): the rows of the watch can be reordered by drag.
  * The order is each task's own `watched_at`, so every surface that lists the watch (Home on every
  * device, the Org page, the phone) follows a drag with no list of its own. watchReorder writes the
  * moved row a time between its new neighbours; a new watch, stamped now, lands at the bottom.

@@ -1,6 +1,6 @@
 /**
- * Task rows show a task by its display name, never its raw stored title (2026-11-07, the user:
- * "Ask walnut should be rename as quick question, also main task should be name as CEO").
+ * Task rows show a task by its display name, never its raw stored title (2026-11-07): the
+ * "Ask Walnut" task reads "Quick question" and the Main task reads "CEO".
  * orgDisplayTitle (src/core/org/org-tree.ts) already named an ask filed under its agent's project
  * "Quick question" and Main "CEO", but the Home pinned card, the list row, the detail pane and the
  * other task surfaces each drew `task.title` themselves, so the Mac app still read "Ask Walnut".
