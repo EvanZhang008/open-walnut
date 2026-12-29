@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-// Which of these stops the press is being measured (`TaskPageDragUITests`, on a simulator only); none is on in
+// Which of these stops the press is being measured (on a simulator only, at d68984b6bb); none is on in
 // a build anyone installs. The one that works stays, for every panel, and the rest of this block goes.
 extension View {
     @ViewBuilder func pressGuardOfThePanel() -> some View {
