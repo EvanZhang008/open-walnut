@@ -152,6 +152,16 @@ for (const where of ['his pointer on the card', 'his pointer in the chat', 'writ
     await stood(page, 'and at the very top of it')
     await page.evaluate(() => { (window as unknown as { __ts: Watch }).__ts.line.before(Object.assign(document.createElement('div'), { style: 'height:70px' })) })
     await stood(page, 'words come over his line in the very part he reads')
+    // A line comes over the list, and goes (2026-12-29): useHeldInWindow.ts holds the list for it, once.
+    const over = (px: number) => page.locator(BOX()).evaluate((b, px) => {
+      document.getElementById('over')?.remove()
+      if (px) b.before(Object.assign(document.createElement('div'), { id: 'over', style: `height:${px}px;flex:none` }))
+      return Math.round(b.getBoundingClientRect().top)
+    }, px)
+    const was = await over(0)
+    expect(await over(41), 'the list itself went down').toBe(was + 41)
+    await stood(page, 'a line comes over the list')
+    await over(0); await stood(page, 'and goes')
     // A Request over his line opens and all of his card is drawn anew in one go (2026-12-29, his page: 3,913 px down).
     await page.evaluate(() => {
       const card = (window as unknown as { __ts: Watch }).__ts.line.closest('[data-thread-id]')!
