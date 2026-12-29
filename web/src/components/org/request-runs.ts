@@ -96,16 +96,21 @@ export function runsOf<X extends { b: { key: string; card?: string } }>(line: re
   return [...at.values()].map((run) => { const own = run.findIndex((x) => !x.b.card); return own > 0 ? [run[own]!, ...run.filter((_, i) => i !== own)] : run; });
 }
 
-/** When a run stands on the card's time line: its question's asking, else when its words came; a decision put before that, when that was. Pure. */
-const runAt = <X extends { b: { kind?: string; at: string; asked?: string; messages: ReadonlyArray<{ at: string }> } }>(run: readonly X[]): string =>
-  [...run.filter(({ b }) => b.kind !== 'decision').slice(0, 1).map(({ b }) => b.messages[0]?.at ?? b.asked ?? b.at), ...run.flatMap(({ b }) => (b.kind === 'decision' ? [b.at] : []))].reduce((a, b) => (b < a ? b : a));
+/**
+ * When a run stands on the card's time line: its question's asking, else when its words came; his answer to a decision there (`card`), or a
+ * decision, said before that, when that was. Pure.
+ */
+const runAt = <X extends { b: { kind?: string; card?: string; at: string; asked?: string; messages: ReadonlyArray<{ at: string }> } }>(run: readonly X[]): string => {
+  const said = (b: X['b']): string => b.messages[0]?.at ?? b.asked ?? b.at, first = run.find(({ b }) => b.kind !== 'decision');
+  return run.flatMap((x) => (x.b.kind === 'decision' ? [x.b.at] : x === first || x.b.card ? [said(x.b)] : [])).reduce((a, b) => (b < a ? b : a));
+};
 
 /**
  * A card's runs in the order they read, "Request 1" before "Request 2": a Request by when it was first asked, words of the
  * node and a decision by when they came. By the answer's time (the boxes' own order) an older question answered late stood under a newer
  * one, and moved as its answer came; neither of these times ever changes. Pure.
  */
-export function inAskedOrder<X extends { b: { kind?: string; at: string; asked?: string; messages: ReadonlyArray<{ at: string }> } }>(runs: readonly X[][]): X[][] {
+export function inAskedOrder<X extends { b: { kind?: string; card?: string; at: string; asked?: string; messages: ReadonlyArray<{ at: string }> } }>(runs: readonly X[][]): X[][] {
   return runs.map((run, i) => ({ run, i, at: runAt(run) })).sort((a, b) => a.at.localeCompare(b.at) || a.i - b.i).map((x) => x.run);
 }
 
