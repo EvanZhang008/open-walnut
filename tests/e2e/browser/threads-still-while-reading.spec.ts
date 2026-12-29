@@ -91,7 +91,8 @@ const watch = (page: Page) => page.evaluate(({ box }) => {
     if (s.stop) { ro.disconnect(); speck.remove(); return }
     s.frames++
     if (!s.line.isConnected) s.line = lines().find((p) => p.textContent === s.words) ?? s.line
-    const by = s.line.isConnected ? s.line.getBoundingClientRect().top - stood : 9999
+    // Off the screen as another page covers it: only what he sees counts.
+    const by = b.closest('.main-page-wrapper-hidden') || document.visibilityState === 'hidden' ? 0 : s.line.isConnected ? s.line.getBoundingClientRect().top - stood : 9999
     if (Math.abs(by) > Math.abs(s.far)) s.far = by
     requestAnimationFrame(() => { speck.style.width = `${1 + (s.frames % 2)}px` })
   })
@@ -169,6 +170,45 @@ for (const where of ['his pointer on the card', 'his pointer in the chat', 'writ
       card.prepend(Object.assign(document.createElement('div'), { style: 'height:3900px' }))
     })
     await stood(page, 'a Request over his line opens as his card is drawn anew')
+  })
+}
+
+const rests = (page: Page, ms: number) => page.evaluate((x) => new Promise((done) => setTimeout(done, x)), ms)
+// 2026-12-29, the user: "any time that page is gone, switched out and back, what is grayed out goes back to hidden". It folds as he
+// leaves, where he sees none of it, and the line he read stands where it was in every frame he sees once he is back.
+for (const way of ['another page of Walnut', 'the window hidden'] as const) {
+  test(`he leaves by ${way} and comes back: what he is done with is folded, and the line he read has not moved`, async ({ page }) => {
+    await open(page)
+    const cards = page.locator(`${BOX()} ${CARD}`), at = way === 'the window hidden' ? 5 : 2
+    const his = cards.nth(at), over = cards.nth(at - 1)
+    const [id, overId] = [await his.getAttribute('data-thread-id'), await over.getAttribute('data-thread-id')]
+    const [mine, above] = [id, overId].map((x) => page.locator(`${BOX()} ${CARD}[data-thread-id="${x}"]`)) as [typeof his, typeof his]
+    const key = (card: typeof his) => card.getByRole('button', { name: /^Acknowledge( all \d+)?$/ }).filter({ visible: true })
+    while (await key(above).count()) { await key(above).last().click(); await rests(page, 400) }
+    await key(mine).first().click()
+    await rests(page, 800)
+    const tall = (card: typeof his) => card.evaluate((x) => Math.round(x.getBoundingClientRect().height))
+    const grey = [await tall(above), await tall(mine)]
+    await page.evaluate(({ box, id }) => {
+      const b = document.querySelector<HTMLElement>(box)!, r = b.getBoundingClientRect()
+      const lines = [...b.querySelectorAll<HTMLElement>(`[data-thread-id="${id}"] [data-needs-him] p`)].filter((p) => p.getClientRects().length)
+      b.scrollTop += lines[lines.length - 3]!.getBoundingClientRect().top - r.top - r.height / 2
+    }, { box: BOX(), id })
+    await rests(page, 1200)
+    expect((await watch(page)).card, 'he reads his card').toBe(id)
+    await rests(page, 3000)
+    expect([await tall(above), await tall(mine)], 'nothing folds while he looks').toEqual(grey)
+    const turn = async (gone: boolean) => {
+      if (way === 'the window hidden') await page.evaluate((v) => { Object.defineProperty(document, 'visibilityState', { value: v, configurable: true }); document.dispatchEvent(new Event('visibilitychange')) }, gone ? 'hidden' : 'visible')
+      else await page.locator('#primary-sidebar').getByRole('link', { name: gone ? 'Settings' : 'Home', exact: true }).click()
+      await rests(page, 1500)
+    }
+    await turn(true)
+    await turn(false)
+    await stood(page, 'he is back')
+    const now = [await tall(above), await tall(mine)]
+    expect(now[0], `the card he is done with, ${grey[0]} px before`).toBeLessThan(grey[0]! / 2)
+    expect(now[1], `what he is done with in his card, ${grey[1]} px before`).toBeLessThan(grey[1]! - 100)
   })
 }
 

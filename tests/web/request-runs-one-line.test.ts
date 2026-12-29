@@ -193,6 +193,44 @@ it('one done with elsewhere while the card is open stays as he sees it, out of h
   end()
 })
 
+// 2026-12-29, the user: "any time that page is gone, switched out and back, what is grayed out goes back to hidden".
+describe('as he leaves the page', () => {
+  const shows = (state: 'hidden' | 'visible') => act(async () => { Object.defineProperty(document, 'visibilityState', { value: state, configurable: true }); document.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('visibilitychange')) })
+  afterEach(() => { Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true }) })
+  it('what he is done with folds as the window is hidden, whoever opened it, and not as he comes back', async () => {
+    const { end } = watched()
+    await draw(row(2))
+    await draw(row(2, { last: { how: 'legacy', at: at(1) } }))
+    expect(host.textContent, 'he looks').toContain('Bed 2 is planted.')
+    await shows('hidden')
+    expect(host.textContent, 'gone').not.toContain('Bed 2 is planted.')
+    await shows('visible')
+    expect(host.textContent, 'back').not.toContain('Bed 2 is planted.')
+    await click(line())
+    await click(card(1).querySelector('[data-testid="org-thread-box-line"]')!)
+    expect(host.textContent, 'he opened it').toContain('Bed 1 is planted.')
+    await shows('visible')
+    expect(host.textContent, 'it stands while he looks').toContain('Bed 1 is planted.')
+    await shows('hidden')
+    expect(host.textContent, 'gone again').not.toContain('Bed 1 is planted.')
+    end()
+  })
+  it('what he has not read stays, and so does a card he types in', async () => {
+    const { end } = watched()
+    await draw(row(2))
+    expect(host.textContent).toContain('Bed 2 is planted.')
+    await shows('hidden')
+    expect(host.textContent, 'not read').toContain('Bed 2 is planted.')
+    await draw(row(2, { last: { how: 'legacy', at: at(1) } }))
+    const field = host.querySelector('textarea')!
+    Object.defineProperty(document, 'activeElement', { value: field, configurable: true })
+    await shows('hidden')
+    delete (document as unknown as { activeElement?: unknown }).activeElement
+    expect(host.textContent, 'he types here').toContain('Bed 2 is planted.')
+    end()
+  })
+})
+
 it('words he types in a Request inside the open line keep their field, and close with none of it hidden', async () => {
   await draw(row(5))
   await click(line())
