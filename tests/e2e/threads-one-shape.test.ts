@@ -86,9 +86,9 @@ it('counts, writes only what was counted, and takes it back', async () => {
   // The list of his messages that were answered elsewhere: for its own dry run alone, each named in full.
   for (const o of [{ answers: [] }, { answers: [{ thread: 'th-1', message: 'tm-1' }] }, { no_answer: [{ thread: 'th-1', message: 'tm-1', reply: 'rp-1' }] }, { dry_run: false, no_answer: [{ thread: 'th-1', message: 'tm-1' }] }, { step: 'settled', answers: [{ thread: 'th-1', message: 'tm-1', reply: 'rp-1' }] }]) expect((await call('POST', SHAPE, { dry_run: true, step: 'answered_by', ...o })).body.error.code, JSON.stringify(o)).toBe('bad_input')
   // With no list it only looks.
-  expect((await call('POST', SHAPE, { dry_run: true, step: 'answered_by' })).body).toMatchObject({ dry_run: true, nodes: { to_write: 0 }, answered_by: { early: { count: 0 } } })
+  expect((await call('POST', SHAPE, { dry_run: true, step: 'answered_by' })).body).toMatchObject({ dry_run: true, nodes: { to_write: 0 }, answered_by: { early: { count: 0 }, by_words: { count: 0, open: 0 } } })
   const nobody = await call('POST', SHAPE, { dry_run: true, step: 'answered_by', answers: [{ thread: 'th-1', message: 'tm-1', reply: 'rp-1' }], no_answer: [{ thread: 'th-1', message: 'tm-2' }] })
-  expect([nobody.status, nobody.body.answered_by]).toEqual([200, { answers: [], no_answer: [], did_ask: [], not_by: [], early: { count: 0, first: [], more: 0 }, refused: [{ thread: 'th-1', message: 'tm-1', reply: 'rp-1', why: 'no_thread' }, { thread: 'th-1', message: 'tm-2', why: 'no_thread' }] }])
+  expect([nobody.status, nobody.body.answered_by]).toEqual([200, { answers: [], no_answer: [], did_ask: [], not_by: [], early: { count: 0, first: [], more: 0 }, by_words: { count: 0, first: [], more: 0, open: 0 }, refused: [{ thread: 'th-1', message: 'tm-1', reply: 'rp-1', why: 'no_thread' }, { thread: 'th-1', message: 'tm-2', why: 'no_thread' }] }])
   // The list of words to put otherwise: at most 50, each named in full, for its own dry run alone.
   const word = { thread: 'th-1', reply: 'rp-1', from: 'a pear', to: 'a plum' }
   for (const o of [{}, { reword: [] }, { reword: [{ ...word, to: '' }] }, { reword: [{ ...word, at: 'now' }] }, { reword: Array.from({ length: 51 }, () => word) }, { dry_run: false, reword: [word] }, { step: 'settled', reword: [word] }]) {

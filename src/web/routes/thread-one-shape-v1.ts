@@ -43,7 +43,9 @@
  *                                                `did_ask`: marked as asking for nothing and it does ask, so the mark goes,
  *                                                and `reply` answers it; `waits` says which then wait for an answer.
  *                                                `not_by`: that reply was said before it, so it is its answer no more.
- *                                                With no list it writes nothing, and `answered_by.early` names those
+ *                                                With no list it writes nothing, and `answered_by.early` names those, and
+ *                                                `answered_by.by_words` his messages only their plain words keep from
+ *                                                waiting for an answer: `no_answer` takes each, and marks it so
  *     { step: "old_texts", dry_run: true }       first posts and answers no message says, by the message each gets; then with
  *                                                dry_run_at each gets it, to the letter, as old as it is, where nothing he
  *                                                sees changes. `texts.left` names those left as they are, with why, and

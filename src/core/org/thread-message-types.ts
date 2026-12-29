@@ -184,9 +184,10 @@ export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
   /**
    * It asked for nothing (thanks, half a sentence), found when it was read again later and no answer was ever due
    * (thread-answered-list.ts): it no longer reads as one nobody answered yet (thread-status5.ts `unanswered`), and that is
-   * all. `act` is not it: that one also lets the thread close by itself. Additive: an older release keeps it unread.
+   * all. `act` is not it: that one also lets the thread close by itself. Who marked it and when; `true` on one marked before
+   * 2026-12-29. An older release keeps `true` unread and drops the other: it reads the words then.
    */
-  asksNothing?: true;
+  asksNothing?: true | { by: string; at: string };
   /**
    * Only an answer in its own Request stands for it (request-groups.ts answerStands): written on every message of his filed
    * while threads_request_response is on, so one stored before that rule reads as it did, until an answer comes while it still

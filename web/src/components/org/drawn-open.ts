@@ -174,7 +174,7 @@ const runBox = (b: Placed): string => (b.kind === 'decision' ? `${b.key}\n${b.at
  * that one (sent-in-place.ts `run`): his own press put it there. One drawn already whose Request the agent says later stays
  * where it stands, and goes into it the next time the card is drawn anew.
  */
-export function firstDrawn<B extends Placed & { ackId?: string; messages?: ReadonlyArray<{ id: string; text: string; asksNothing?: true }> }>(id: string, { open, earlier }: { open: readonly B[]; earlier: readonly B[] }, isQuiet: (b: B, earlier: boolean) => boolean, past: () => readonly string[], runOf: (b: B) => string = (b) => b.key): FirstDrawn {
+export function firstDrawn<B extends Placed & { ackId?: string; messages?: ReadonlyArray<{ id: string; text: string; asksNothing?: unknown }> }>(id: string, { open, earlier }: { open: readonly B[]; earlier: readonly B[] }, isQuiet: (b: B, earlier: boolean) => boolean, past: () => readonly string[], runOf: (b: B) => string = (b) => b.key): FirstDrawn {
   const d = of(id);
   const boxes = [...open, ...earlier];
   const quiet = new Set([...open.filter((b) => isQuiet(b, false)), ...earlier.filter((b) => isQuiet(b, true))].map((b) => b.key));
