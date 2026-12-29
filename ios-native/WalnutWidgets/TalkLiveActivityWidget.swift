@@ -104,8 +104,8 @@ struct TalkLockScreenView: View {
 }
 
 /// Send now / Cancel, run in the app's process (LiveActivityIntent). Send is the
-/// big one, easy to hit without looking (the user, 2026-11-07: "a button that is
-/// very easy to press"); Cancel is small, so it is not hit by mistake.
+/// big one, so it can be hit without looking; Cancel is small, so it is not hit
+/// by mistake.
 struct TalkButtons: View {
     /// A dictation: the big button reads Done, and its page then offers Send and Copy.
     var copy = false

@@ -19,12 +19,12 @@ import SwiftUI
 ///
 /// This look has been round the loop three times and the third round is the one
 /// to read, because it reverses the second. Round 1 was cards and was rejected:
-/// "那个框是方形的,根本就不 elegant" — the box is a square, it isn't elegant.
+/// its square-cornered boxes looked crude.
 /// Round 2 (V1) concluded the CONTAINER was the problem and threw every box away
-/// for one edge-to-edge sheet of `systemBackground`. Round 3 is the user pointing
-/// at this app's OTHER task surface — the inset-grouped page every non-board
-/// filter draws, rounded white sections on grouped grey — and saying they prefer
-/// THAT: "我发现我更喜欢这个 style". So the diagnosis in round 2 was half right.
+/// for one edge-to-edge sheet of `systemBackground`. Round 3 takes the look of
+/// this app's OTHER task surface, the inset-grouped page every non-board
+/// filter draws: rounded white sections on grouped grey, preferred over the
+/// edge-to-edge sheet. So the diagnosis in round 2 was half right.
 /// A square box is ugly; a ROUNDED card on a grouped background is the platform's
 /// own idiom and the one the rest of the app already speaks.
 ///
@@ -823,10 +823,10 @@ struct BoardRowGestures: ViewModifier {
 }
 
 // The right-edge letter rail is GONE (2026-08-29, T84). It was one glyph per band
-// pinned to the trailing edge, tapped to teleport to that heading. The user threw
-// it out in the same breath as the card look: "不应该是一个侧面的一个东西" — the
-// band switcher should not be a thing off to the SIDE, it belongs across the top
-// where a thumb already is. That is now `BoardBandBar`, which does strictly more
+// pinned to the trailing edge, tapped to teleport to that heading. It was removed
+// along with the card look: switching bands belongs across the top of the board,
+// where a thumb already is, not on a side edge.
+// That is now `BoardBandBar`, which does strictly more
 // (it filters the board, it shows counts, it shows which band you are in) in a
 // place the user can read.
 //

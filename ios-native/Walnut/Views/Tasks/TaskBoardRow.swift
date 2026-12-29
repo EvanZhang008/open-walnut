@@ -4,14 +4,13 @@ import SwiftUI
 ///
 /// # Why the board went back to cards (R29)
 ///
-/// V1 was one edge-to-edge sheet of `systemBackground` with no boxes at all, and it was
-/// built to answer a complaint about the boxes ("那个框是方形的,根本就不 elegant").
-/// The user then pointed at the app's OTHER task surface — the inset-grouped page with
-/// rounded white sections on grouped grey (`TasksView`'s non-board filters: the quick-add
-/// capsule, `Active Sessions`, `Pinned`) — and said they prefer THAT style. The box was
-/// never the problem; a SQUARE box was. A rounded inset-grouped card on a grouped
-/// background is the platform's own answer and the one the rest of this app already
-/// speaks, so the board now speaks it too.
+/// V1 was one edge-to-edge sheet of `systemBackground` with no boxes at all, built to
+/// get rid of square boxes that looked clumsy. The board now follows the app's OTHER
+/// task surface instead: the inset-grouped page with rounded white sections on grouped
+/// grey (`TasksView`'s non-board filters: the quick-add capsule, `Active Sessions`,
+/// `Pinned`). The box was never the problem; a SQUARE box was. A rounded inset-grouped
+/// card on a grouped background is the platform's own answer and the one the rest of
+/// this app already speaks, so the board now speaks it too.
 ///
 /// # Two colours, and the delta between them is the whole point
 ///
@@ -147,9 +146,9 @@ enum BoardBandCard {
 ///
 /// A row waiting on a human used to paint its whole card cell red (0.16 over light paper,
 /// 0.30 over dark), after a 3pt capsule and an 0.08 desktop wash had both been rejected.
-/// The user retired the wash too ("no red highlight"): the web's hollow red dot in
-/// the leading gutter (`TaskBoardRow.gutterMark`) says the same thing without making the
-/// list look alarmed. So a row's paper no longer says anything about its task's state.
+/// The wash is retired too, because it made the list look alarmed: the web's hollow red
+/// dot in the leading gutter (`TaskBoardRow.gutterMark`) says the same thing without
+/// that. So a row's paper no longer says anything about its task's state.
 ///
 /// # Inside a card (R29), the tint has to be OPAQUE
 ///
@@ -211,7 +210,7 @@ enum BoardRowSurface {
 /// One board row. A row, and nothing else: a dot in the leading gutter (unread, or
 /// waiting on you), the done ring, the title, and the project in grey when the band
 /// heading does not already say it. Under Needs you, one more grey line: what it needs from
-/// the user (2026-11-03, the user: "thridline cna show what need u ... in one line").
+/// the user, kept to a single line.
 ///
 /// TAP GOES STRAIGHT INTO THE SESSION. There is no expansion. The first version
 /// of this row grew an inline panel on tap (session header, host/model/count

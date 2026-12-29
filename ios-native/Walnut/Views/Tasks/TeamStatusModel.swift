@@ -5,9 +5,9 @@ import Foundation
 /// `src/core/user-status.ts`), in the same order and with the same counts as the web
 /// Board, the Org page and the task list. Pure: unit-pinned in `TeamStatusModelTests`.
 ///
-/// `read` (To read, 2026-11-02) is decoded but never drawn as its own group (2026-11-03, the
-/// user: "I dont wnat serpeate to read"): a To read task is shown and counted under Needs you,
-/// its third line saying what there is to read (`needLine`). `shown` is that fold.
+/// `read` (To read, 2026-11-02) is decoded but never drawn as its own group (since 2026-11-03):
+/// a To read task is shown and counted under Needs you, its third line saying what there is to
+/// read (`needLine`). `shown` is that fold.
 enum UserState: String, CaseIterable {
     case needs, read, working, waiting, done
 
@@ -89,7 +89,7 @@ struct TeamStatusBoard: Equatable {
     var ownerIncluded = true
     /// The task leads now: one open direct subtask at least (the web's openSubtasksOf). A team whose work all finished
     /// is not a lead's any more, so the section goes, like the web's Board tab
-    /// (web/src/components/sessions/board-tab-model.ts; 2026-11-19, the user: "only show if it is leader").
+    /// (web/src/components/sessions/board-tab-model.ts; since 2026-11-19).
     var isLeading: Bool { open.contains { $0.depth == 1 } }
 
     func rows(_ s: UserState) -> [TeamStatusRow] {
@@ -204,8 +204,8 @@ enum TeamStatusModel {
     }
 
     /// Not started: a task nobody started (never run, marked in progress with no session, a start
-    /// that failed) and not snoozed, the web's `isNotStartedStatus` (2026-11-09, the owner: it is
-    /// "completeli differnet" from wait and snooze). A snoozed one sleeps under Waiting / snoozed.
+    /// that failed) and not snoozed, the web's `isNotStartedStatus` (since 2026-11-09): a different
+    /// state from waiting and snoozed. A snoozed one sleeps under Waiting / snoozed.
     static let notStartedLabel = "Not started"
     static func isNotStarted(_ s: WalnutUserStatus?) -> Bool {
         guard let s else { return false }
@@ -286,10 +286,9 @@ enum TeamStatusModel {
         var line: String { "\(category.label): \(text)" }
     }
 
-    /// A Needs you row's third line (2026-11-03, the user: "thridline cna show what need u ... in
-    /// one line", then "give more category ... read, makde decison, review, see if can closed"):
-    /// what kind of thing it needs, then its ask, else (To read) what there is to read. Nil when
-    /// it has no words: no line is invented.
+    /// A Needs you row's third line (since 2026-11-03), one line that says what the row needs:
+    /// what kind of thing it needs (its category), then its ask, else (To read) what there is to
+    /// read. Nil when it has no words: no line is invented.
     static func needLine(_ s: WalnutUserStatus?) -> NeedLine? {
         let ask = (s?.ask ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let text = !ask.isEmpty ? ask : isToRead(s) ? readLine(s) : nil

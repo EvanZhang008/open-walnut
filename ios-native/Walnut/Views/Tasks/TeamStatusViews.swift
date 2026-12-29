@@ -449,10 +449,10 @@ struct TeamStatusRowView: View {
         .contentShape(Rectangle())
     }
 
-    /// One line under the title, what the user reads at a glance: what it needs from him,
-    /// else what it does now, else on whom it waits (2026-11-04, the user on the phone's
-    /// team list: too long; no command lines, Partial lists or Next lines here, the task's
-    /// own page has them).
+    /// One line under the title, what the user reads at a glance: what it needs from the user,
+    /// else what it does now, else on whom it waits. Until 2026-11-04 the phone's team list
+    /// was too long, so no command lines, Partial lists or Next lines here; the task's own
+    /// page has them.
     @ViewBuilder
     private var details: some View {
         let s = row.status
@@ -562,8 +562,8 @@ enum TeamStatusChip: String, CaseIterable {
     static let allOpenRaw = "open"
 
     /// The chip a team's rows show (nil = All open): the one picked, else Needs you while something
-    /// needs the user, else All open, never an empty list (2026-11-23, the user: the Board's
-    /// "default ... 只受这个 needs you"; the web's defaultStatusFilter).
+    /// needs the user, else All open, never an empty list (since 2026-11-23; the web's
+    /// defaultStatusFilter).
     static func shown(raw: String, board: TeamStatusBoard) -> TeamStatusChip? {
         if raw == allOpenRaw { return nil }
         if let picked = TeamStatusChip(rawValue: raw) { return picked }

@@ -118,8 +118,8 @@ struct TaskTagPills: View {
     }
 
     /// The tags without the links to files that are gone: such a link draws no pill, shown or
-    /// hidden, and a task left with none draws no Tags row (2026-10-26, the user: "if a file is
-    /// removed please don't show the tag"). It comes back with the file, on the next detail read.
+    /// hidden, and a task left with none draws no Tags row. It comes back with the file, on the
+    /// next detail read.
     static func withoutGoneLinks(_ tags: [String], links: [LinkTagView]) -> [String] {
         let gone = Set(links.filter { $0.gone == true }.map { key($0.tag) })
         return gone.isEmpty ? tags : tags.filter { !gone.contains(key($0)) }

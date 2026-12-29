@@ -9,10 +9,10 @@ struct TaskOpenTarget: Identifiable, Equatable {
 
 /// Where a tapped task goes, decided from what the phone already knows (pure, tested).
 ///
-/// A task and its session are one thing (2026-11-04, the user: "always jump straight to the
-/// session"), so every task tap outside the Tasks tab opens the task's conversation; only a
-/// task that has never had a session opens its task page. The Tasks tab routes the same way
-/// (`TaskSessionRouter`), and its sessionless task opens this sheet too.
+/// A task and its session are one thing, so every task tap outside the Tasks tab opens the
+/// task's conversation; only a task that has never had a session opens its task page. The
+/// Tasks tab routes the same way (`TaskSessionRouter`), and its sessionless task opens this
+/// sheet too.
 enum TaskOpenModel {
     enum Step: Equatable {
         /// The session list carries the task's session: open it now.

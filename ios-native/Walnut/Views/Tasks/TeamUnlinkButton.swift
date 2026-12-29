@@ -31,9 +31,9 @@ struct BrokenLinkShape: Shape {
 /// The unlink key at the end of a row of a team: every worker's row in a leader's Team section
 /// and Workers list, and the Leader row on a worker's page. One tap releases the worker from
 /// its leader; it keeps running on its own (`TasksStore.releaseFromLeader`). Shown at rest in
-/// the quiet grey: never hidden until touched (2026-12-01, the user: "it
-/// shodl show clealrly unlink icon in current task also in leader of the workder so that I can
-/// unlink"). `tests/ios/team-unlink-guard.test.ts` holds every team list on the phone to it.
+/// the quiet grey, never hidden until touched, so that both the leader's page and the worker's
+/// page make it plain the link can be undone there. `tests/ios/team-unlink-guard.test.ts` holds
+/// every team list on the phone to it.
 struct TeamUnlinkButton: View {
     /// Its accessibility id: `task.team.unlink.<id>` in the Team section,
     /// `task.relative.unlink.<id>` in the task page's Leader and Workers lists.

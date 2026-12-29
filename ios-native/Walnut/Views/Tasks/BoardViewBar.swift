@@ -88,7 +88,7 @@ enum BoardViewBarModel {
 
     /// The fold-everything chip. Unlike the two above it names what a tap DOES, because it
     /// is an action rather than a mode: there is no third state for it to be "in" between
-    /// every group open and every group folded (the user: one key folds them all).
+    /// every group open and every group folded.
     static func collapse(allCollapsed: Bool) -> BoardViewChipSpec {
         allCollapsed
             ? BoardViewChipSpec(
@@ -122,10 +122,10 @@ extension BoardFilterChoice {
 /// by side, on the bar rather than one tap inside a menu, and the collapse-all chip at the
 /// trailing edge.
 ///
-/// # Why it exists, in the user's words
+/// # Why it exists
 ///
-/// "它不是在一个菜单里面,它就是在那个 bar 里面" — the two controls are not menu rows, they
-/// are chips you can see and tap. This is the phone's copy of the desktop's own
+/// The two controls have to be reachable without opening a menu, so they are not menu rows:
+/// they are chips you can see and tap. This is the phone's copy of the desktop's own
 /// `tier-view-bar` (`TodoPanel.tsx`): exactly two chips, each showing the ACTIVE value,
 /// each cycling on tap, no menu and no submenu. Structure and affordance ported; nothing
 /// about the desktop's CSS is (they are the family's chip, so the board has one control

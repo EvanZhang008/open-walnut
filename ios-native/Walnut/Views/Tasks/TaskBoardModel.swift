@@ -492,7 +492,7 @@ enum BoardModel {
     // it fetched, joined, filtered, sorted and COUNTED the whole task store on
     // every body pass, and the chip row advertised the result as "All 3,175".
     //
-    // The user's question retired it: "已经有 pin 了,为什么还会有 all task" — the
+    // That band was retired because pinning already decides what belongs here: the
     // board IS the pinned working set, so a task that is not pinned has no row
     // here. `All` now means the whole PINNED board, and its count is the board's
     // own row count. Everything else is reachable through search, which is a
@@ -500,8 +500,8 @@ enum BoardModel {
     //
     // The completeness guarantee that mattered SURVIVES, one scope smaller, and
     // this is the line to keep reading before touching `boardTier`: a PINNED task
-    // can never be missing from this board. That was the original bug ("I created
-    // a task in Pinned and it just disappeared"), and every way a pin can be known
+    // can never be missing from this board. That was the original bug (a task created
+    // in Pinned vanished from the board), and every way a pin can be known
     // — the tier map, the tier ORDER arrays, the projection's own `pinned` flag —
     // puts the task in a band. A tier decides WHICH band, never WHETHER.
 
@@ -1689,8 +1689,8 @@ enum BoardModel {
     /// # What this fixes
     ///
     /// The board used to sort the folders that HAVE ROWS by label and render them as one
-    /// flat list, so a subfolder appeared as a sibling of its own parent ("你现在完完全是同
-    /// 一个 level"). The data has always carried `parent_id`; only the rendering was flat.
+    /// flat list, so a subfolder appeared as a sibling of its own parent. The data has
+    /// always carried `parent_id`; only the rendering was flat.
     ///
     /// # Two rules, and both exist to keep rows on screen
     ///
@@ -1817,8 +1817,7 @@ enum BoardModel {
     // every body pass, including the ones a scroll publishes. The `All` chip counted
     // that sum, which is where "All 3,175" came from.
     //
-    // Why it is not replaced by a PAGED version: the user's question was not "page
-    // it", it was "已经有 pin 了,为什么还会有 all task" — the board IS the pinned
+    // Why it is not replaced by a PAGED version: the board IS the pinned
     // working set, so the complement is not a band with a paging problem, it is a
     // band with no reason to exist. Unpinned work is reachable by SEARCH: a server
     // query over the whole store (`GlobalSearchSection`) plus the local open-task
