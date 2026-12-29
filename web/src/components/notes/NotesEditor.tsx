@@ -243,6 +243,8 @@ export function NotesEditor({ content, readOnly = false, onDirty, placeholder, c
    * updates but setContent() is skipped since we already have correct content.
    */
   const isSourceRef = useRef(false);
+  /** The person pressed a key or wrote in this editor. */
+  const typedInRef = useRef(false);
   const [slashState, setSlashState] = useState<SlashCommandState & { atBlockStart?: boolean }>({ phase: 'closed' });
   const [wikiLinkState, setWikiLinkState] = useState<WikiLinkState>({ phase: 'closed' });
   const [tagState, setTagState] = useState<TagTriggerState>({ phase: 'closed' });
@@ -401,7 +403,9 @@ export function NotesEditor({ content, readOnly = false, onDirty, placeholder, c
       // edit. Counting it saved the editor's re-serialization on mere open: a mail task's
       // `<sender@host>` came back as a mailto link or `&lt;…&gt;`, and the old task page sat on
       // "Saving..." (2026-11-02).
-      if (!editor.isInitialized) return;
+      // Unless a key came first: a busy page takes one before that tick, and its letter was then shown and
+      // never saved (2026-12-29, a note just made).
+      if (!editor.isInitialized && !typedInRef.current) return;
       // Mark this editor as the source — prevents save-sync loop
       isSourceRef.current = true;
       onDirty(editor);
@@ -411,7 +415,8 @@ export function NotesEditor({ content, readOnly = false, onDirty, placeholder, c
         // ProseMirror's own key fallback preventDefaults every Escape it sees, so a sheet
         // around the editor (the Files full screen) read it as taken and stayed open. The
         // editor binds nothing to Escape: let it go on untouched, as CodeMirror does.
-        keydown: (_view, event) => event.key === 'Escape' && !event.isComposing,
+        keydown: (_view, event) => { typedInRef.current = true; return event.key === 'Escape' && !event.isComposing; },
+        beforeinput: () => { typedInRef.current = true; return false; },
         ...(noDragEdits ? {
           // No text leaves the doc by a drag: the press makes a new selection instead.
           dragstart: (_view: unknown, event: DragEvent) => { event.preventDefault(); return true; },

@@ -152,6 +152,28 @@ test('New note opens an Untitled note at once, ready to type, and the file takes
 
     // Each of these loses his words in its own way: all are looked at, whichever fails.
     const soft = expect.configure({ soft: true })
+    await test.step('a letter typed before the new editor had its first tick is saved, with no other key after it', async () => {
+      const at = `Quick key ${STAMP}.md`
+      made.add(at)
+      await page.keyboard.press('ControlOrMeta+k')
+      await page.locator('.notes-cmdk input').fill(`Quick key ${STAMP}`)
+      await expect(page.locator('.notes-cmdk-create')).toBeVisible()
+      // A busy page: a key comes before the timers that are due. The editor counts itself as made in one.
+      await page.evaluate(() => {
+        const real = window.setTimeout
+        const due: Array<() => void> = []
+        window.setTimeout = ((fn: () => void, ms?: number, ...rest: unknown[]) => (ms ? real(fn, ms, ...rest) : (due.push(fn), 0))) as typeof window.setTimeout
+        ;(window as unknown as { __tick: () => void }).__tick = () => { window.setTimeout = real; due.splice(0).forEach((fn) => fn()) }
+      })
+      await page.locator('.notes-cmdk-create').click()
+      await expect.poll(() => openPath(page)).toBe(at)
+      await expect(editor(page)).toBeFocused()
+      await page.keyboard.press('q')
+      await expect(editor(page)).toHaveText('q')
+      await page.evaluate(() => (window as unknown as { __tick: () => void }).__tick())
+      await soft.poll(() => readNote(request, at), { timeout: 20_000 }).toMatch(/q\s*$/)
+    })
+
     const tab = (label: string) => page.locator('.notes-tab-strip .notes-tab').filter({ has: page.locator('.notes-tab-label', { hasText: label }) }).first()
     /** The note stays open in its own tab, and another one is opened beside it. */
     const elsewhere = async () => {
