@@ -3,7 +3,8 @@
  * no time: "a decision is just a message; it should always sort by time"). The agent opens a card with the decision itself; it
  * writes again while the decision waits; he answers in words of his own; he writes once more in that Request, and is answered. After each step the
  * decision is in a Request, over what came after it, and at none of them does it move on the screen; so it is once the page is
- * loaded again, By conversation, and on the lighter card. Real server and real clicks; the CLI is the mock. Invented garden data.
+ * loaded again, By conversation, and on the lighter card. And of two Requests with a decision each, the one he answers is whole in an item of its own
+ * By conversation, never his first words alone in the other's. Real server and real clicks; the CLI is the mock. Invented garden data.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
@@ -11,7 +12,7 @@ import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
-import { nodeOpens, nodeSays, removeTask, send, startNode } from './thread-reply-card-helpers'
+import { nodeOpens, nodeSays, numberThreads, removeTask, send, startNode, writeLeadThreads } from './thread-reply-card-helpers'
 import { PROD } from './thread-leave-stay-helpers'
 import { TIME_SERVER_ON } from './thread-time-helpers'
 import { shot } from './thread-look-helpers'
@@ -26,12 +27,13 @@ const nameOf = (l: Look) => `${l.w}${l.light ? '-lighter' : ''}`
 
 type Lead = { task: string; sid: string }
 const leads = new Map<string, Lead>(), made: string[] = []
-let release: RestoreServerFlags | undefined
+let release: RestoreServerFlags | undefined, home = ''
 test.setTimeout(240_000)
 test.beforeAll(async ({ request }) => {
   test.setTimeout(400_000)
   if (PORT === 3456) throw new Error('never production')
-  release = await holdServerFlags(request, (await discoverBrowserFixture(PORT)).walnutHome, SERVER_ON)
+  home = (await discoverBrowserFixture(PORT)).walnutHome
+  release = await holdServerFlags(request, home, SERVER_ON)
   for (const l of LOOKS) {
     const project = `Bench ${nameOf(l)} ${STAMP}`
     made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: 'Bench', project, source: 'local' })).task.id)
@@ -51,7 +53,8 @@ async function openPane(page: Page, l: Look, { sid }: Lead): Promise<Locator> {
   await seedColumns(page, [sid])
   await loadHome(page)
   const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`).getByTestId('threads-only-view')
-  const cards = pane.locator('[data-testid="org-thread"]'), group = pane.getByRole('button', { name: /^WIP/ }).first()
+  // It comes back in the view he left it in: By conversation has items.
+  const cards = pane.locator('[data-testid="org-thread"], [data-testid="thread-time-item"]'), group = pane.getByRole('button', { name: /^WIP/ }).first()
   await expect(cards.or(group).filter({ visible: true }).first()).toBeVisible({ timeout: 60_000 })
   if (!(await cards.first().isVisible())) await group.click()
   return pane
@@ -127,6 +130,52 @@ for (const l of LOOKS) test(`a card opened with a decision: it stands in a Reque
   expect(over.flat().filter((px) => px > 4), 'no empty room under a name').toEqual([])
   // The first sentence of a decision goes from the card's line into its words as a reply comes: the same room to a pixel.
   expect(drift.filter((px) => Math.abs(px) > 1), 'nothing he looks at moves').toEqual([])
+})
+
+/** Two Requests of his with a decision each, both open: the first put again as kept when the second was asked. */
+const BENCH = 'Which bench goes?', GATE = 'Which gate goes?', PAINTED = 'The gate is painted.', TWO = 'th-0d2c10000001'
+const twoDecisions = (task: string) => {
+  const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString(), by = `task:${task}`
+  const said = (n: number, name: string, min: number, more: object) => ({ id: `rp-0d2c1000000${n}`, name, at: ago(min), filedAt: ago(min), placed: true, n: n + 3, by, ...more })
+  const choices = (a: string, b: string) => ({ options: [a, b], choices: [{ id: 'a', label: a }, { id: 'b', label: b }] })
+  const his = (n: number, round: string, min: number, text: string, asks: string, replies: object[]) => ({ id: `tm-0d2c1000000${n}`, at: ago(min), text, via: 'chat', by: 'human', ownAnswer: true, notLive: true, readsNothing: true, req: n, round, n, asks, replies })
+  return { id: TWO, title: 'The garden', titled: true, state: 'needs', by: 'agent', tno: 90, nextN: 9, createdAt: ago(60), updatedAt: ago(20), reply: 'Both would fit.', replyAt: ago(20), ask: GATE, askId: 'ask-gate', needsAt: ago(20), options: choices('The oak one', 'The iron one').choices, user_kind: 'user_own', user_kind_why: 'The test plays a decision only the user makes',
+    messages: [
+      his(1, 'A', 60, 'Please look at the path.', 'The path', [said(1, 'A1', 50, { kind: 'ask', from: 'ask', text: 'One stands in the way.', ask: BENCH, askId: 'ask-bench', ...choices('The old bench', 'The green bench'), undecided: true, keptOpen: ago(40) })]),
+      his(2, 'B', 40, 'Please look at the gate.', 'The gate', [said(2, 'B1', 30, { kind: 'answer', from: 'summary', text: PAINTED, acted: { how: 'ack', at: ago(29) } }), said(3, 'B2', 20, { kind: 'ask', from: 'ask', text: 'Both would fit.', ask: GATE, askId: 'ask-gate', ...choices('The oak one', 'The iron one') })]),
+    ] }
+}
+for (const l of LOOKS) test(`two Requests with a decision each: By conversation the one he answered is whole in its own item, ${nameOf(l)}`, async ({ page, request }) => {
+  const lead = leads.get(nameOf(l))!
+  writeLeadThreads(home, lead.task, [twoDecisions(lead.task)])
+  await numberThreads(request, lead.task, TWO)
+  const conversations = async () => {
+    const pane = await openPane(page, l, lead)
+    await pane.getByTestId('org-threads-view-time').first().click()
+    const way = pane.getByTestId('thread-time-way').first(), wide = pane.getByTestId('org-threads-time-conversation').first()
+    await expect(way.or(wide).filter({ visible: true }).first()).toBeVisible()
+    if (await wide.isVisible()) await wide.click()
+    else { await way.click(); await page.getByTestId('thread-time-way-menu').getByText('By conversation').click() }
+    await expect(pane.getByTestId('thread-time-item').first()).toBeVisible()
+    return pane
+  }
+  let pane = await conversations()
+  const items = () => pane.getByTestId('thread-time-item'), of = (request: 1 | 2) => pane.locator(`[data-testid="thread-time-item"][data-group$="/tm-0d2c1000000${request}"]`)
+  await shot(page, pane, `byconv-${nameOf(l)}-1-both-wait`)
+  await of(2).getByTestId('org-answer-option').filter({ hasText: 'The oak one' }).click()
+  await expect.poll(async () => JSON.stringify(await (await request.get(`/api/v1/tasks/${lead.task}/threads`)).json())).toContain('"how":"choice"')
+  await nodeSays(request, lead.task, TWO, { state: 'answered', reply: DRY })
+  pane = await conversations()
+  await expect(of(2)).toContainText(DRY)
+  await shot(page, pane, `byconv-${nameOf(l)}-2-loaded-anew`)
+  /** The Requests each item draws, by their number. An item is found by its Request: the lighter one's first line quotes the newest reply on its thread. */
+  const drawn = () => items().evaluateAll((all) => all.map((el) => [...el.querySelectorAll('[data-request]')].map((r) => r.getAttribute('data-n'))))
+  expect((await drawn()).map((x) => x.length), 'one Request an item').toEqual([1, 1])
+  for (let i = 0; i < 6; i++) { const shut = of(2).locator('[data-testid="org-request-read"][aria-expanded="false"], [data-testid="org-request-earlier"][aria-expanded="false"]').first(); if (!(await shut.isVisible())) break; await shut.click() }
+  for (const words of ['Please look at the gate.', PAINTED, GATE, DRY]) await expect(of(2), words).toContainText(words)
+  await expect(of(1)).toContainText(BENCH)
+  await expect(of(1)).not.toContainText('Please look at the gate.')
+  await shot(page, pane, `byconv-${nameOf(l)}-3-every-line-open`)
 })
 
 // 2026-12-29: the last row of the Request stood over all choices but the first, as if there were no other.
