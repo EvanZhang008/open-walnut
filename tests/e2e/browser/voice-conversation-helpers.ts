@@ -241,7 +241,7 @@ async function takesTranscribeTo(page: Page, said: { text: string; asked: number
 }
 
 /** The mic goes quiet the moment a take opens: a noise just long enough to pass for the start of words. */
-async function quietOnceListening(page: Page) {
+async function quietOnceListening(page: Page, room = QUIET) {
   await page.evaluate((quiet) => {
     const w = window as unknown as { __micGain?: (g: number) => void }
     const seen = new MutationObserver(() => {
@@ -250,7 +250,7 @@ async function quietOnceListening(page: Page) {
       seen.disconnect()
     })
     seen.observe(document.body, { attributes: true, subtree: true, attributeFilter: ['data-phase'] })
-  }, QUIET)
+  }, room)
 }
 
 /** Notes when the wait begins each time, on the page's own clock (a poll from here can be a second late). */
@@ -550,7 +550,9 @@ export function registerVoiceConversationScenarios(): void {
   })
 
   // 2026-12-28, two of six recorded "Stop."s: said low, a short one holds no more voice than a knock does.
-  test('through a mic that hears the speaker, a "Stop." with no voice to be found in it still stops the answer: it does not go on, and nothing is sent', async ({ page }) => {
+  // (With a hum in the room no sample is still, so the engine has not begun on the take by the time it ends. And a recorder
+  // may hand over a clip that lacks the end of the take, whose words are not believed.)
+  for (const [where, room, lacksEnd] of [['', QUIET, false], [' in a room with a hum', SOFT, false], [' when the clip read ahead lacks its end', QUIET, true]] as const) test(`through a mic that hears the speaker, a "Stop." with no voice to be found in it still stops the answer${where}: it does not go on, and nothing is sent`, async ({ page }) => {
     // The engine gets half a second to say what a take with no voice holds (STOP_READ_MS, the one timer that hands on null).
     // On a busy host its stand-in here can need longer, and the answer rightly goes on until the word is read: not what this tries.
     await page.addInitScript(() => {
@@ -561,17 +563,23 @@ export function registerVoiceConversationScenarios(): void {
     const said = { text: 'What is on today?', asked: [] as number[] }
     await takesTranscribeTo(page, said)
     // (An engine that hears a take ahead of its pause, from the first one on.)
-    await page.route('**/api/stt/draft', (route) => route.fulfill({ json: { text: route.request().postDataJSON().final ? said.text : '', durationMs: 300, audioMs: 60_000 } }))
+    let short = false
+    await page.route('**/api/stt/draft', (route) => {
+      const final = !!route.request().postDataJSON().final, audioMs = final && short ? 1 : 60_000
+      if (final) short = false
+      return route.fulfill({ json: { text: final ? said.text : '', durationMs: 300, audioMs } })
+    })
     await page.route('**/api/stt/save', (route) => route.fulfill({ json: { recordingId: 'rec-stop', debugAudioPath: '' } }))
     await openVoice(page)
     await talkAndPause(page)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
     said.text = 'Stop.'
+    short = lacksEnd
     await answer(page, LONG_ANSWER)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 20_000 })
     await expect.poll(async () => (await page.getByTestId('voice-reading-said').textContent())?.length ?? 0, { timeout: 5_000 }).toBeGreaterThan(0)
     const asked = captured.speaks.length
-    await quietOnceListening(page)
+    await quietOnceListening(page, room)
     await micGain(page, LOUD)
     await expect.poll(() => captured.cuts.length, { timeout: 15_000 }).toBe(1)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening')

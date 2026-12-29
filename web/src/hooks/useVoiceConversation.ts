@@ -690,9 +690,9 @@ export function useVoiceConversation(
    * whatever comes of it, and no words found is said. Otherwise it only may hold words (a sound over the
    * room): it is heard by the pass that keeps nothing, so a cough or a minute of the room leaves no
    * recording, kept with its words when it has some, let go when it has none. Not heard at all, either
-   * kind stays kept and the line says so.
+   * kind stays kept and the line says so. `reading`: the engine is on it already.
    */
-  const hearAside = (clip: Take, where: TakeGoes, spoke: boolean, sessionId: string, acted?: (words: string) => Promise<boolean>) => {
+  const hearAside = (clip: Take, where: TakeGoes, spoke: boolean, sessionId: string, acted?: (words: string) => Promise<boolean>, reading?: Promise<Heard | null>) => {
     // The line's session: the one it was said in, or none when the person left it.
     const lineIn = where === 'line' ? sessionId : null;
     const kept = unheardTakes.add(clip);
@@ -710,7 +710,7 @@ export function useVoiceConversation(
           tell((result.text ?? '').trim(), NO_WORDS_NOTE);
           return;
         }
-        const heard = await unheardTakes.keepBack(kept, hearTake(clip, new AbortController().signal));
+        const heard = await unheardTakes.keepBack(kept, reading ?? hearTake(clip, new AbortController().signal));
         if (!heard) throw new Error('too long for the pass that keeps nothing');
         const words = heard.text.trim();
         if (words) void unheardTakes.during(kept, () => keepTake(clip, heard)).catch((err) => log.warn('voice', 'the recording of a take was not kept', { sessionId, error: err instanceof Error ? err.message : String(err) }));
@@ -846,8 +846,10 @@ export function useVoiceConversation(
             // A speech start stands against a take that could not be decoded to its end.
             const whole = voice && voice.voicedMs !== null && (voice.heardMs ?? 0) >= clip!.ms - NOISE_OVER_MS;
             const noVoice = !!voice && !voice.spoke && (whole || !!cutBy);
-            // A "stop" said low and short has as little voice as a knock. The engine began on the take while it was quiet: it gets a moment to say so.
-            const soon = noVoice && claimed ? await Promise.race([claimed.catch(() => null), new Promise<null>((resolve) => setTimeout(resolve, STOP_READ_MS, null))]) : null;
+            // A "stop" said low and short has as little voice as a knock: the engine gets a moment to say so. It has read the
+            // take ahead of its end, or reads it now (a hum in the room, or a clip that lacked its end, left nothing read ahead).
+            const reading = noVoice ? (claimed ?? Promise.resolve(null)).catch(() => null).then((heard) => heard ?? hearTake(clip!, new AbortController().signal)) : undefined;
+            const soon = reading ? await Promise.race([reading.catch(() => null), new Promise<null>((resolve) => setTimeout(resolve, STOP_READ_MS, null))]) : null;
             const saysStop = !!soon && await onlyAsksToStop(take, soon.text, true);
             if (clip && noVoice && !saysStop) {
               // Read aside all the same: a later "stop" still stops the answer that goes on.
@@ -858,7 +860,7 @@ export function useVoiceConversation(
                 if (genRef.current !== gen || is?.take !== take || !(is.phase === 'speaking' || (is.phase === 'waiting' && is.turn && is.streamed)) || answerSeqRef.current !== over) return false;
                 dispatch({ type: 'stop-word' });
                 return true;
-              });
+              }, reading);
               if (genRef.current === gen) nothingSaid();
               return;
             }
@@ -900,7 +902,7 @@ export function useVoiceConversation(
             };
             const hearWhole = () => unheardTakes.hear(mine);
             const keepHeard = (heard: Heard) => unheardTakes.during(mine, () => keepTake(clip, heard)).catch((err) => log.warn('voice', 'the recording of a take was not kept', { sessionId: sessionRef.current, error: err instanceof Error ? err.message : String(err) }));
-            const early = claimed ? await unheardTakes.keepBack(mine, claimed) : null;
+            const early = saysStop ? soon : claimed ? await unheardTakes.keepBack(mine, claimed) : null;
             if (genRef.current !== gen) {
               if (early) { closed(early.text); void keepHeard(early); }
               else void hearWhole().then((result) => closed(result.text), () => closed(null, MAY_HOLD_WORDS_NOTE));
