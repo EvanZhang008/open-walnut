@@ -14,6 +14,9 @@ import { usageReport } from '../../../src/core/usage-watch/report.js'
 import { _resetUsageRecorderForTesting, STALL_KIND, flushUsage, recordConfirmedCut, recordHttp, recordOpCall, recordPageError } from '../../../src/core/usage-watch/record.js'
 import { PAGE_REQUEST_HOWS, TemplateMatcher, agentCutChars, failureClass, pageErrorKind, pageKindIsPagesOwn, pageRequestOf, registeredTemplate, walnutOpOfToolCall, type PageRequestHow } from '../../../src/core/usage-watch/normalize.js'
 import { judgeWatch, newWatch, putWatch, listWatches, armedWatchesFor, targetCovers } from '../../../src/core/usage-watch/watches.js'
+import { stateIsOver } from '../../../src/core/health-monitor/index.js'
+import { USAGE_ALARMS } from '../../../src/core/health-monitor/usage-alarms.js'
+import type { AlarmDef } from '../../../src/core/health-monitor/types.js'
 import { BATCH_GAP_MS, _sendsForTesting, noteText, routeUsageAlarm, sendDueNotes, type RouteDeps } from '../../../src/core/usage-watch/route.js'
 import { recordShip, shipFailed, shipOfCommand } from '../../../src/core/usage-watch/ships.js'
 import { noteClosedUnwatched } from '../../../src/core/usage-watch/closed-unwatched.js'
@@ -470,6 +473,7 @@ function fakeDeps(over: Partial<RouteDeps> & { tasks?: Record<string, { title: s
       if (taskId === 'own' && over.tasks && !tasks.own) return { ok: false, detail: 'the task is gone', gone: true }
       sent.push({ taskId, text, rowId }); return { ok: true, detail: 'told' }
     },
+    over: async () => false,
     fileTask: async (t) => { filed.push(t); return `filed-${filed.length}` },
     now: () => clock.now,
     ...over,
@@ -653,6 +657,45 @@ describe('where an alarm goes', () => {
     await sendDueNotes(deps)
     expect(sent).toHaveLength(2)
     expect(new Set(sent.map((s) => s.rowId)).size).toBe(2)
+  })
+
+  it('an alarm that ended while its note waited wakes nobody, and keeps no later alarm waiting', async () => {
+    const ended = new Set<string>()
+    const { deps, sent, clock } = fakeDeps({ tasks: { vp: { title: 'Walnut VP' } }, over: async (id) => ended.has(id) })
+    const share = (name: string) => routeUsageAlarm({ ...cutAlarm(clock.now), alarmId: `usage.bad_args{op=${name}}`, name, title: 'A tool is often called wrong' }, deps)
+    await routeUsageAlarm(cutAlarm(), deps)
+    clock.now = T0 + H
+    await share('y')
+    await share('z')
+    ended.add('usage.bad_args{op=y}')
+    clock.now = T0 + BATCH_GAP_MS
+    await sendDueNotes(deps)
+    expect(sent).toHaveLength(2)
+    expect(sent[1]!.text).toContain('Real use: an alarm rang.')
+    expect(sent[1]!.text).toContain(': z.')
+    expect(sent[1]!.text).not.toContain(': y.')
+
+    clock.now += H
+    await share('w')
+    ended.add('usage.bad_args{op=w}')
+    clock.now = T0 + 2 * BATCH_GAP_MS
+    await sendDueNotes(deps)
+    expect(sent).toHaveLength(2)
+    expect(_sendsForTesting().at(-1)).toMatchObject({ state: 'sent', detail: 'over before it was sent' })
+    // The last note anyone read went 4 hours ago: this one goes now.
+    expect(await share('v')).toMatchObject({ delivered: true })
+    expect(sent).toHaveLength(3)
+  })
+
+  it('only a state that is known to have ended is over: what an alarm counts did happen', () => {
+    const inst = (def: AlarmDef, state: string, more = {}) => ({ alarms: { x: { id: 'x', defId: def.id, state, ...more } } }) as never
+    // A new alarm that reads a gauge says here that it is a state: its note is dropped once it ends.
+    expect(USAGE_ALARMS.filter((def) => stateIsOver('x', inst(def, 'OK'))).map((def) => def.id)).toEqual(['usage.bad_args'])
+    const share = USAGE_ALARMS.find((d) => d.id === 'usage.bad_args')!
+    for (const state of ['ALARM', 'INSUFFICIENT_DATA']) expect(stateIsOver('x', inst(share, state)), state).toBe(false)
+    expect(stateIsOver('x', inst(share, 'OK', { heldSince: T0 })), 'over its line again').toBe(false)
+    expect(stateIsOver('unknown', inst(share, 'OK'))).toBe(false)
+    expect(stateIsOver('x', null)).toBe(false)
   })
 
   it('a failed send is tried again every 10 minutes, 6 times; then its note is filed as a task, once', async () => {

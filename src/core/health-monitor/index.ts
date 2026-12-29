@@ -45,6 +45,16 @@ export function alarmRinging(defId: string, m: Pick<HealthMonitor, 'alarms' | 'o
     && !overrideHolds(effectiveOverride(m.overrides, i.id, i.defId), now))
 }
 
+/**
+ * Is this alarm instance a state (a gauge) that has ended? False for one that counts events, which did
+ * happen, for one the monitor does not know, and for one over its line again and held at OK for now
+ * (transitions.ts flapHeld).
+ */
+export function stateIsOver(id: string, m: Pick<HealthMonitor, 'alarms'> | null = running): boolean {
+  const inst = m?.alarms[id]
+  return inst?.state === 'OK' && inst.heldSince === undefined && defOf(inst)?.kind === 'gauge'
+}
+
 /** Isolated servers act only when asked. */
 export async function healthActionsOn(env: NodeJS.ProcessEnv = process.env): Promise<boolean> {
   if (env.WALNUT_HEALTH_ACTIONS === '1') return true

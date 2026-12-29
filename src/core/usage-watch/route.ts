@@ -12,7 +12,7 @@
  * every 10 minutes, 6 times, then its note is filed as a task (tried for a day); rows survive a restart, and a resend
  * uses the row's id, so a row is never delivered twice. A row waits up to 4 hours, so its recipient is
  * read again as it is sent: one that completed or was deleted meanwhile hands its items to who hears
- * them now (handOn).
+ * them now (handOn), and an alarm that is a state and has ended wakes nobody (RouteDeps.over).
  */
 import { randomUUID } from 'node:crypto'
 import { log } from '../../logging/index.js'
@@ -53,6 +53,12 @@ export interface RouteDeps {
   leadOf: (project: string) => Promise<{ id: string; title: string } | null>
   /** `gone`: there is no such task any more (never said for a task that could not be read). */
   deliver: (taskId: string, text: string, rowId: string) => Promise<{ ok: boolean; detail: string; gone?: boolean }>
+  /**
+   * This alarm (its instance id) is a state, not something that happened, and has ended: a share of
+   * wrong calls back under its line. Its note is not sent. A count's (cuts, errors) always is: its
+   * calls did fail, however quiet the hour since. Never said when it is not known.
+   */
+  over: (alarmId: string) => Promise<boolean>
   /** Keeps an alarm's note nobody is there to hear on that alarm's one task, filed if it has none (nothing runs); its id. */
   fileTask: (t: { alarmId: string; title: string; brief: string }) => Promise<string>
   now?: () => number
@@ -67,6 +73,11 @@ function dayOf(t: number): string {
 }
 
 interface SendRow { id: string; recipient: string; day: string; seq: number; dueAt: number; items: NoteItem[]; state: 'pending' | 'sent' | 'failed'; tries: number; sentAt?: number; detail?: string }
+
+/** How a row whose every alarm had ended says that nobody was told (the Real Use page reads it). */
+const ALL_OVER = 'over before it was sent'
+
+const alarmIdOf = (i: NoteItem): string => i.key.slice(0, i.key.lastIndexOf('@'))
 
 function readRows(recipient: string, day: string): SendRow[] {
   return usageDb([], (d) => (d.prepare('SELECT * FROM sends WHERE recipient = ? AND day = ? ORDER BY seq').all(recipient, day) as Array<Record<string, unknown>>).map(toRow))
@@ -107,9 +118,11 @@ function enqueue(recipient: string, item: NoteItem, now: number): SendRow {
     return open
   }
   const last = rows[rows.length - 1]
+  // A note that went to nobody is no reason to wait.
+  const before = rows.filter((r) => r.detail !== ALL_OVER).pop()
   const row: SendRow = {
     id: `us-${randomUUID().slice(0, 12)}`, recipient, day, seq: (last?.seq ?? 0) + 1,
-    dueAt: last ? Math.max(now, (last.sentAt ?? last.dueAt) + BATCH_GAP_MS) : now,
+    dueAt: before ? Math.max(now, (before.sentAt ?? before.dueAt) + BATCH_GAP_MS) : now,
     items: [item], state: 'pending', tries: 0,
   }
   writeRow(row)
@@ -184,9 +197,16 @@ async function sendRow(listed: SendRow, deps: RouteDeps, now: number): Promise<b
     if (row.state !== 'pending') return row.state === 'sent'
     let r: { ok: boolean; detail: string }
     try {
-      const was = await deps.taskInfo(row.recipient)
-      const told = was?.complete ? null : await deps.deliver(row.recipient, noteText(row.items), row.id)
-      r = told && !told.gone ? told : await handOn(row, was, deps, now)
+      const ended = new Set<string>()
+      for (const i of row.items) if (await deps.over(alarmIdOf(i))) ended.add(i.key)
+      row.items = row.items.filter((i) => !ended.has(i.key))
+      if (!row.items.length) r = { ok: true, detail: ALL_OVER }
+      else {
+        const was = await deps.taskInfo(row.recipient)
+        const told = was?.complete ? null : await deps.deliver(row.recipient, noteText(row.items), row.id)
+        r = told && !told.gone ? told : await handOn(row, was, deps, now)
+        if (r.ok && ended.size) r = { ok: true, detail: `${r.detail}; ${ended.size} left out, over by then` }
+      }
     } catch (err) {
       r = { ok: false, detail: err instanceof Error ? err.message : String(err) }
     }
@@ -240,7 +260,7 @@ async function handOn(row: SendRow, was: { title: string } | null, deps: RouteDe
  */
 async function fileNotes(items: readonly NoteItem[], deps: RouteDeps): Promise<string> {
   const ids = new Set<string>()
-  for (const i of items) ids.add(await deps.fileTask({ alarmId: i.key.slice(0, i.key.lastIndexOf('@')), title: `Real use: ${i.title}: ${i.name}`, brief: filedText(i) }))
+  for (const i of items) ids.add(await deps.fileTask({ alarmId: alarmIdOf(i), title: `Real use: ${i.title}: ${i.name}`, brief: filedText(i) }))
   return [...ids].join(', ')
 }
 

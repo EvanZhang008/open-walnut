@@ -57,6 +57,7 @@ export const routeDeps: RouteDeps = {
     }), { source: FIX_SEND_SOURCE, taskId: task.id, messageId: `qm-usage-${rowId}` })
     return { ok: true, detail: `told "${task.title}"` }
   },
+  over: async (alarmId) => (await import('../health-monitor/index.js')).stateIsOver(alarmId),
   fileTask: async (t) => {
     const health = (await import('../health-monitor/index.js')).runningHealthMonitor()
     if (!health) throw new Error('Walnut Health is not running')

@@ -218,6 +218,8 @@ describe('notes', () => {
     expect(noteStatus({ state: 'sent', dueAt: due, tries: 1, detail: 'told "Walnut VP"' }, NOW).text).toBe('Sent')
     expect(noteStatus({ state: 'sent', dueAt: due, tries: 1, detail: '"X" is complete: handed to t2' }, NOW).text).toBe('Passed on')
     expect(noteStatus({ state: 'sent', dueAt: due, tries: 6, detail: '"X" has no session to tell: filed as t3' }, NOW).text).toBe('Filed as a task')
+    expect(noteStatus({ state: 'sent', dueAt: due, tries: 1, detail: 'over before it was sent' }, NOW).text).toBe('Not sent: over by then')
+    expect(noteStatus({ state: 'sent', dueAt: due, tries: 1, detail: 'told "Walnut VP"; 1 left out, over by then' }, NOW).text).toBe('Sent without 1 over by then')
     expect(noteStatus({ state: 'pending', dueAt: due, tries: 0 }, NOW)).toEqual({ tone: 'live', text: `Next ${pointInTime(due, { now: NOW })}` })
     expect(noteStatus({ state: 'failed', dueAt: due, tries: 6, detail: '"Fix it" has no session to tell' }, NOW))
       .toEqual({ tone: 'error', text: 'Not delivered after 6 tries: "Fix it" has no session to tell' })
@@ -229,6 +231,7 @@ describe('whom a note went to', () => {
   it('its title, else the name the send recorded, else its id', () => {
     expect(noteRecipientName({ recipient: 't1', recipientTitle: 'Walnut VP', detail: 'told "Old name"' })).toBe('Walnut VP')
     expect(noteRecipientName({ recipient: 't1', recipientTitle: null, detail: 'told "Walnut VP"' })).toBe('Walnut VP')
+    expect(noteRecipientName({ recipient: 't1', recipientTitle: null, detail: 'told "Walnut VP"; 1 left out, over by then' })).toBe('Walnut VP')
     expect(noteRecipientName({ recipient: 't1', recipientTitle: null, detail: '"X" has no session to tell' })).toBe('t1')
   })
 })

@@ -70,7 +70,9 @@ page failures. Their action is `route` (`usage-watch/route.ts`): the armed watch
 latest owns the target; a complete owner's project lead hears it instead (an automated note never
 reopens a task), the Walnut project's when that project has none; with no watch, the Walnut project's lead; with no lead, the fix-task way. A
 recipient gets the day's first note at once and the rest at most every 4 hours, each note row
-written before it is sent and marked sent only after the session took it. Who hears a note is asked
+written before it is sent and marked sent only after the session took it. An alarm that is a state
+(the share of bad arguments) and has ended while its note waited is left out of it, and a note with
+nothing left is not sent; one that counts failures is always told. Who hears a note is asked
 again as it is sent, for its task may have completed while it waited; one nobody hears, or whose
 reader could not be reached 6 times in an hour, is kept on that alarm's one fix task (Walnut Health's
 `fileUntold`: the last one, reopened when it closed, else a new one in the Walnut project). It runs

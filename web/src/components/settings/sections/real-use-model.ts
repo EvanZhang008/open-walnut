@@ -222,7 +222,7 @@ export function watchWhen(w: Pick<UsageWatch, 'state' | 'checkAt' | 'checkedAt'>
  */
 export function noteRecipientName(n: Pick<UsageNote, 'recipient' | 'recipientTitle' | 'detail'>): string {
   if (n.recipientTitle) return n.recipientTitle;
-  const told = /^told "(.+)"$/.exec(n.detail ?? '');
+  const told = /^told "(.+)"(?:; \d+ left out, over by then)?$/.exec(n.detail ?? '');
   return told ? told[1]! : n.recipient;
 }
 
@@ -230,7 +230,9 @@ export function noteStatus(n: Pick<UsageNote, 'state' | 'dueAt' | 'tries' | 'det
   // Its task never read it: whoever hears that alarm now has it in a note of their own, or a task holds it.
   if (n.state === 'sent' && / handed to /.test(n.detail ?? '')) return { tone: 'ok', text: 'Passed on' };
   if (n.state === 'sent' && / filed as /.test(n.detail ?? '')) return { tone: 'ok', text: 'Filed as a task' };
-  if (n.state === 'sent') return { tone: 'ok', text: 'Sent' };
+  if (n.state === 'sent' && n.detail === 'over before it was sent') return { tone: 'ok', text: 'Not sent: over by then' };
+  const leftOut = /; (\d+) left out, over by then$/.exec(n.detail ?? '');
+  if (n.state === 'sent') return { tone: 'ok', text: leftOut ? `Sent without ${leftOut[1]} over by then` : 'Sent' };
   if (n.state === 'pending') return { tone: 'live', text: `Next ${pointInTime(n.dueAt, { now })}` };
   const tries = `${n.tries} ${n.tries === 1 ? 'try' : 'tries'}`;
   return { tone: 'error', text: `Not delivered after ${tries}${n.detail ? `: ${n.detail}` : ''}` };
