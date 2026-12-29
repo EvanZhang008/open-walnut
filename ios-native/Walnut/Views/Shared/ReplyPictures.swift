@@ -4,8 +4,8 @@ import PhotosUI
 import AVFoundation
 
 /// Pictures for a box that writes to an AI outside the chat composer: a letter's
-/// reply, a decision letter's note, a question's "Other" answer (2026-11-03, the
-/// user: every box he types to an AI in "should be able to copy pictures").
+/// reply, a decision letter's note, a question's "Other" answer. Every box that
+/// writes to an AI must accept pasted pictures (2026-11-03).
 ///
 /// The same sources and limits as the chat composer: Photos, Take Photo and Paste
 /// all go through `ComposerBar.attach` (the 5-image ceiling and the total size

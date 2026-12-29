@@ -3,8 +3,8 @@ import SwiftUI
 /// Walnut's two actions on one piece of content, the phone's twin of the web's
 /// `ContentActionButtons`: Talk to CEO opens a box for the person's own words (`CeoNoteSheet`)
 /// and sends them with the content attached, New task opens the new-session draft with it filled
-/// in. Nothing is sent or made on the server until the person sends (2026-11-02, the user: "talk
-/// to ceo, and create a new task ... I can put init prompt").
+/// in, where the person can write the initial prompt. Nothing is sent or made on the server until
+/// the person sends.
 struct ContentActionButtons: View {
     let item: ContentItem
     /// The phone's own rendering of `item.at`, for the draft's Sent line.

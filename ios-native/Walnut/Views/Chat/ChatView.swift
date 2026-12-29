@@ -7,8 +7,8 @@ import UIKit
 /// that switches agent or conversation lives behind ONE control at the top-left:
 /// `chat.menu` slides in `ChatDrawer` from the leading edge, pushing the chat
 /// aside, and an edge swipe does the same thing interactively. The centre is a
-/// plain, non-interactive title. The top-right is EMPTY — the mode badge is gone
-/// from this tab on purpose ("I don't even know what replica means"), and the
+/// plain, non-interactive title. The top-right is EMPTY: the mode badge is gone
+/// from this tab on purpose (its "replica" label meant nothing to a reader), and the
 /// only server state a chat actually needs, being offline, is still announced by
 /// the banner under the bar. Stop moved onto the composer's own send button,
 /// where the thumb already is.
@@ -31,7 +31,7 @@ struct ChatView: View {
     ///
     /// One page at most over the sidebar, never a history: the chats in the drawer are peers, so
     /// opening the CEO from an ask puts the CEO in the ask's place and Back goes to the sidebar
-    /// (2026-11-09, the owner: "这俩是平级 没有什么回去上一个的"). An item destination given a new
+    /// (decided 2026-11-09). An item destination given a new
     /// value while one was shown pushed the second over the first.
     private var openedAskSession: WalnutSession? {
         get { chatPath.last }
@@ -251,9 +251,9 @@ struct ChatView: View {
                     // Another session is another page (`presentOnRequest` swaps one for another
                     // by taking the first down before the next goes up).
                     .id(session.id)
-                    // A peer of the chat, not a page above it (2026-11-09, the owner: "当然是回去
-                    // side bar啊 这俩是平级"): no Back, the sidebar button instead, and the left
-                    // edge opens the sidebar (`edgeDrag`).
+                    // A peer of the chat, not a page above it (decided 2026-11-09): no Back,
+                    // the sidebar button instead, and the left edge opens the sidebar
+                    // (`edgeDrag`).
                     .navigationBarBackButtonHidden(true)
                     .environment(\.orgPagePlace, .chat)
                     .environment(\.recordsSessionOpen, session.id != restoredAtLaunch)

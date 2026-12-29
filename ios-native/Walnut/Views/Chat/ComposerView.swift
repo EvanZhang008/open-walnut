@@ -1248,9 +1248,9 @@ struct ComposerBar: View {
             // The send button joins it once there's something to send.
             micButton
             // Beside send, not among the launch settings on the left: it is the
-            // text's other exit (the web draft's rule, user 2026-10-03). Always on
+            // text's other exit (the same rule as the web draft). Always on
             // screen, dimmed until there are words to save: a button that appears
-            // only after typing is one nobody finds ("can't find how to make a todo").
+            // only after typing is hard to discover.
             if let secondaryAction {
                 secondaryButton(secondaryAction)
             }
@@ -1433,8 +1433,8 @@ struct ComposerBar: View {
     /// row (model pill) or in the row's own buttons (mic, send), and everything that
     /// is a fact about the session stays in the session menu. Anything that wants in
     /// here has to argue that it is an INPUT to the message being composed, which is
-    /// exactly what Take Photo is: the user's report was "I can only pick a photo, I
-    /// can't take one", and a camera shot is the same attachment from the other source.
+    /// exactly what Take Photo is: with only the photo picker there was no way to
+    /// take a new picture, and a camera shot is the same attachment from the other source.
     private var plusButton: some View {
         Button {
             openChoiceRow = nil

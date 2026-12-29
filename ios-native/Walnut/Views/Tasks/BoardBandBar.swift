@@ -396,11 +396,10 @@ struct BoardBandBarLayout: Equatable {
 /// The board's band bar: one chip per band with its count, plus the grouping/date
 /// filters in a detached control at its trailing edge.
 ///
-/// # Why it exists, in the user's words
+/// # Why it exists
 ///
-/// "Focus Satellite 应该做一个在最上面的,不应该是一个侧面的,在上面我可以直接选" —
-/// the band switcher belongs across the TOP where it can be picked directly. It
-/// replaced the right-edge letter rail (deleted; see the tombstone in
+/// The band switcher belongs across the TOP, not down the side, so a band can be
+/// picked directly. It replaced the right-edge letter rail (deleted; see the tombstone in
 /// `TaskBoardList.swift`) and the old `BoardFilterBar` row, whose segmented controls
 /// scrolled away with the content.
 ///

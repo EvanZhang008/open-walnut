@@ -180,8 +180,8 @@ struct LetterReaderView: View {
     /// the screen between the navigation bar and the reply box. A short letter
     /// and its box share one screen, so nothing needs scrolling.
     ///
-    /// Two panes split by a bar used to share the screen (2026-10-26, the user:
-    /// "so ugly"), and before that one scroll held both, which put a long
+    /// Until 2026-10-26 two panes split by a bar shared the screen, which looked
+    /// poor, and before that one scroll held both, which put a long
     /// document between the reader and the newest reply (2026-10-25).
     @ViewBuilder
     private var panes: some View {
