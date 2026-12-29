@@ -30,9 +30,10 @@ import type { OrgThread } from '../../../src/core/org/threads-model.js'
 
 const NODE = 'node-garden-left', FROM = 'th-00000000cf01', INTO = 'th-00000000cf02'
 const AT = '2026-12-20T08:00:00.000Z', BY = `task:${NODE}` as const, LINE = `Merged in: [Bean poles](thread:${FROM})`
-const card = (id: string, title: string, m: string) => ({
+const FILE = path.join(WALNUT_HOME, 'org', 'threads', `${NODE}.json`)
+const card = (id: string, title: string, m: string, says = `The ${title.toLowerCase()} stand.`) => ({
   id, title, titled: true, state: 'answered', createdAt: AT, updatedAt: AT,
-  messages: [{ id: m, at: AT, text: `How are the ${title.toLowerCase()}?`, via: 'chat', readsNothing: true, answer: { text: `The ${title.toLowerCase()} stand.`, at: '2026-12-20T08:05:00.000Z' } }],
+  messages: [{ id: m, at: AT, text: `How are the ${title.toLowerCase()}?`, via: 'chat', readsNothing: true, answer: { text: says, at: '2026-12-20T08:05:00.000Z' } }],
 }) as unknown as OrgThread
 /** The merge's messages on the kept card: its words, and how it was read. */
 const said = (t: OrgThread) => t.messages.flatMap((m) => (m as { replies?: ThreadReply[] }).replies ?? []).filter((r) => r.mergeOf).map((r) => [r.text, r.acted?.how])
@@ -46,7 +47,7 @@ describe.each([['files', false], ['the database', true]] as const)('the words of
     await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
     await fsp.mkdir(path.join(WALNUT_HOME, 'org', 'threads'), { recursive: true })
     await updateConfig({ experimental: { threads_reply_is_card: true } })
-    await fsp.writeFile(path.join(WALNUT_HOME, 'org', 'threads', `${NODE}.json`), storedThreads({ version: 1, taskId: NODE, threads: [card(FROM, 'Bean poles', 'tm-0000000000a1'), card(INTO, 'Pea nets', 'tm-0000000000b1')] }))
+    await fsp.writeFile(FILE, storedThreads({ version: 1, taskId: NODE, threads: [card(FROM, 'Bean poles', 'tm-0000000000a1'), card(INTO, 'Pea nets', 'tm-0000000000b1')] }))
   })
   afterAll(async () => {
     closeThreadsDb()
@@ -71,5 +72,14 @@ describe.each([['files', false], ['the database', true]] as const)('the words of
     const back = await kept()
     expect(said(back)).toEqual([])
     expect(JSON.stringify(back)).not.toContain('Merged in:')
+  })
+
+  it('one reply the two cards both hold, not read: the merge has its Undo, and each card holds it unread again', async () => {
+    const answers = async () => (await store.readThreads(NODE)).threads.filter((t) => !t.mergedInto).map((t) => [t.id, t.messages.map((m) => [m.answer?.text, m.answer?.at, m.readAt])])
+    await fsp.writeFile(FILE, storedThreads({ version: 1, taskId: NODE, threads: [card(FROM, 'Bean poles', 'tm-0000000000a1', 'All of it stands.'), card(INTO, 'Pea nets', 'tm-0000000000b1', 'All of it stands.')] }))
+    const before = await answers()
+    await store.mergeThread(NODE, FROM, INTO, BY, {})
+    await splitBack(NODE, INTO, FROM, 'human')
+    expect(await answers()).toEqual(before)
   })
 })

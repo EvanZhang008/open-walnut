@@ -33,11 +33,6 @@ describe('a part is never shared', () => {
     expect([...shared]).toEqual([])
     for (const t of [gates, paint]) expect(cardView(t, shared, { reply: true }).entries!.map((e) => e.text)).toEqual([SAME])
   })
-
-  it('a whole reply filed under both, as before parts, is still shared', () => {
-    const strip = (t: typeof gates) => ({ ...t, messages: t.messages.map((m) => ({ ...m, answer: { text: m.answer!.text, at: m.answer!.at } })) })
-    expect([...sharedAnswers([strip(gates), strip(paint)])].sort()).toEqual(['tm-g', 'tm-p'])
-  })
 })
 
 describe('a holding part is not an answer', () => {

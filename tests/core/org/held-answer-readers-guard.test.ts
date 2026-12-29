@@ -133,7 +133,6 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/thread-settle.ts > settleVerdict': 'the settled rule reads the exchanges after waitsOnHim, which keeps every card with a held question',
   'src/core/org/thread-view.ts > carriedNoteText': 'takes the words an answer already says out of the earlier note: holding or not, they are drawn as that answer',
   'src/core/org/thread-view.ts > newsAt': 'the time of the newest thing on the card',
-  'src/core/org/thread-view.ts > sharedAnswers': 'a part (holding or not) is never shared: the check skips it by its part mark',
   'src/core/org/thread-view.ts > summaryOwed': 'an answer newer than the summary, for a summary gone stale',
   'src/core/org/thread-view.ts > supersededBySummary': 'whether a summary covers an answer: holding words are words a summary may cover',
   'src/core/org/threads-model.ts > afterAllSaid': 'his message came after everything the node said, holding words included',

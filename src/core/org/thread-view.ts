@@ -823,23 +823,13 @@ export function supersededBySummary(t: ViewThread, x: Pick<ThreadExchange, 'mess
   return s > asked && Date.parse(x.answer.at) - Date.parse(s) <= SUMMARY_COVERS_MS;
 }
 
-/** The messages whose answer is one reply that also sits under a message of another thread. */
-export function sharedAnswers(threads: ReadonlyArray<{ id: string; messages: readonly ViewMessage[] }>): Set<string> {
-  const byReply = new Map<string, { threads: Set<string>; messages: string[] }>();
-  for (const t of threads) {
-    for (const m of t.messages) {
-      // A reply's part is this thread's own words, whoever got the same ones.
-      if (!m.answer || m.answer.part) continue;
-      const key = `${m.answer.at}\n${answerTo(m)!.text}`;
-      let g = byReply.get(key);
-      if (!g) byReply.set(key, (g = { threads: new Set(), messages: [] }));
-      g.threads.add(t.id);
-      g.messages.push(m.id);
-    }
-  }
-  const out = new Set<string>();
-  for (const g of byReply.values()) if (g.threads.size > 1) for (const id of g.messages) out.add(id);
-  return out;
+/**
+ * No answer: one reply under messages of two threads is his to read on each, until he acts on that one (2026-12-29). It was
+ * counted on neither (2026-11-01, when a reply was filed whole under every message of its turn), so with threads_conversation_status off a result he never read asked him nowhere, and
+ * the Undo of a merge of two such cards was refused as if it read it.
+ */
+export function sharedAnswers(_threads: ReadonlyArray<{ id: string; messages: readonly ViewMessage[] }>): Set<string> {
+  return new Set();
 }
 
 /**

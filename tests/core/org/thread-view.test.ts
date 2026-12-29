@@ -4,7 +4,7 @@
  * first one to the ninth, so why still show the first to the eighth?").
  */
 import { describe, it, expect } from 'vitest'
-import { newsAt, sharedAnswers, shownToHim, cardView, exchangesOf, unreactedAnswers, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view.js'
+import { listedForHim, newsAt, sharedAnswers, shownToHim, cardView, exchangesOf, unreactedAnswers, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view.js'
 
 const at = (min: number, sec = 0) => new Date(Date.UTC(2026, 10, 1, 4, min, sec)).toISOString()
 const msg = (id: string, min: number, text: string, answer?: { min: number; text: string }): ViewMessage => ({
@@ -93,26 +93,23 @@ describe('one reply that covered messages of different threads', () => {
   const tracker = { id: 'th-a', messages: [msg('tm-1', 20, 'who pushed this to the tracker?', reply)] }
   const local = { id: 'th-b', messages: [msg('tm-2', 22, 'also in create new task UI, a source button', reply)] }
 
-  it('is found across threads, never within one (two asks in one thread answered at once are one exchange)', () => {
-    expect([...sharedAnswers([tracker, local])].sort()).toEqual(['tm-1', 'tm-2'])
-    expect(sharedAnswers([fiveAsks() as ViewThread & { id: string }].map((t) => ({ ...t, id: 'th-c' }))).size).toBe(0)
-    expect(sharedAnswers([tracker, { id: 'th-b', messages: [msg('tm-2', 22, 'x', { min: 31, text: reply.text })] }]).size).toBe(0)
-  })
-
-  it('stays off both cards (Walnut cannot tell which part answers which) and his message is not left waiting', () => {
+  it('is his to read on each card, and counts there until he reads it on that one', () => {
+    const answered = (t: typeof tracker) => ({ ...t, state: 'answered' })
     const shared = sharedAnswers([tracker, local])
     for (const t of [tracker, local]) {
-      expect(cardView(t, shared).unread).toEqual([])
+      expect(cardView(t, shared).unread).toHaveLength(1)
       expect(cardView(t, shared).waiting).toEqual([])
-      // Without the other thread it is that thread's own answer again.
-      expect(cardView(t).unread).toHaveLength(1)
     }
+    const now = Date.parse(at(60))
+    expect(listedForHim([answered(tracker), answered(local)], now).map((t) => t.id)).toEqual(['th-a', 'th-b'])
+    const read = { ...answered(tracker), messages: tracker.messages.map((m) => ({ ...m, readAt: at(50) })) }
+    expect(listedForHim([read, answered(local)], now).map((t) => t.id)).toEqual(['th-b'])
   })
 
   it('a later answer of its own in the thread still shows', () => {
     const t = { id: 'th-b', messages: [...local.messages, msg('tm-3', 40, 'and the button label?', { min: 41, text: 'Source.' })] }
     const card = cardView(t, sharedAnswers([tracker, t]))
-    expect(card.unread.map((x) => x.answer?.text)).toEqual(['Source.'])
+    expect(card.unread.map((x) => x.answer?.text)).toContain('Source.')
   })
 })
 

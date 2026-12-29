@@ -78,12 +78,11 @@ describe('the entries of a card', () => {
     const gates = thread([msg('tm-1', 0, 'Which gates?', [whole, 5])], { id: 'th-g', reply: 'Gates: two hinges.', replyAt: at(5), replyIs: 'reply' })
     const paint = thread([msg('tm-9', 1, 'Did the paint come?', [whole, 5])], { id: 'th-p', reply: 'Paint: both tins came.', replyAt: at(5), replyIs: 'reply' })
     const shared = sharedAnswers([gates, paint])
-    expect(shared.size).toBe(2)
     const g = cardView(gates, shared, { reply: true }).entries!
     expect(g.map((e) => [e.kind, e.text, e.described])).toEqual([['exchange', 'Gates: two hinges.', true]])
-    // A whole shared reply that is no part of the description stays off, as before.
+    // On a card with no part of it, the whole is his to read.
     const other = thread([msg('tm-5', 0, 'Which gates?', [whole, 5])], { id: 'th-o' })
-    expect(cardView(other, shared.add('tm-5'), { reply: true }).entries).toEqual([])
+    expect(cardView(other, shared, { reply: true }).entries!.map((e) => e.text)).toEqual([whole])
   })
 
   it('read answers are not entries; an opener the node posted is, under its own kind', () => {
