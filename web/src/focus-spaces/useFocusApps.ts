@@ -7,7 +7,7 @@
 import { useMemo } from 'react'
 import type { FocusAppMode } from '@open-walnut/focus-scope'
 import { useFocusSnapshot } from './focus-store'
-import { appKeyPrefixIn, appModeIn } from './app-space'
+import { appKeyPrefixIn, appModeIn, focusIdOf } from './app-space'
 import { useFocusOn } from './useFocusView'
 
 /** null = no focus; else the mode of each plugin's App, by plugin id, read on demand. */
@@ -15,6 +15,19 @@ export function useFocusAppModes(): ((pluginId: string) => FocusAppMode) | null 
   const on = useFocusOn()
   const snap = useFocusSnapshot()
   return useMemo(() => (on && snap.active ? appModeIn.bind(null, snap) : null), [on, snap])
+}
+
+type FocusApp = Parameters<typeof focusIdOf>[0]
+
+function hiddenIn(modes: ((pluginId: string) => FocusAppMode) | null, app: FocusApp): boolean {
+  const id = modes && focusIdOf(app)
+  return !!id && modes(id) === 'off'
+}
+
+/** Is this App hidden in the focus the person is in? Never in Main. */
+export function useHiddenInFocus(): (app: FocusApp) => boolean {
+  const modes = useFocusAppModes()
+  return useMemo(() => hiddenIn.bind(null, modes), [modes])
 }
 
 /**

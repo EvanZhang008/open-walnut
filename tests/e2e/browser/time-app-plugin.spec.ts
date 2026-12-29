@@ -217,7 +217,7 @@ async function openAppsTab(page: Page): Promise<void> {
 }
 
 /** The routes the quick bar and the space menu press, so a press never waits on a menu here. */
-async function spaces(page: Page, method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<{ space?: { id: string } }> {
+async function spaces(page: Page, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<{ space?: { id: string } }> {
   const answer = await page.request.fetch(`http://127.0.0.1:${fixture!.port}/api/v1/focus-spaces${path}`, { method, ...(body ? { data: body } : {}) })
   expect(answer.ok(), `${method} ${path}: ${answer.status()}`).toBe(true)
   return await answer.json() as { space?: { id: string } }
@@ -259,6 +259,40 @@ for (const { where, phone } of FOCUS_WINDOWS) {
     }
   })
 }
+
+test('a view picked in a focus space on the computer is the one the phone shows there, and an app hidden there is not on the phone', async ({ page, browser }) => {
+  const view = (at: Page, name: string) => at.getByTestId(`time-app-view-${name}`)
+  const { space } = await spaces(page, 'POST', '', { name: 'Travelling', projects: ['Console'] })
+  const context = await browser.newContext({ viewport: { width: 390, height: 780 } })
+  try {
+    await spaces(page, 'PUT', '/active', { spaceId: space!.id })
+    await openTimeApp(page)
+    await page.getByTestId('time-app-tab-timeline').click()
+    const sent = page.waitForResponse((r) => r.url().includes('/api/ui-prefs') && r.request().method() === 'PUT'
+      && !!r.request().postData()?.includes(`open-walnut-time-app-view:ws.${space!.id}.`))
+    await view(page, 'lanes').click()
+    expect((await sent).ok()).toBe(true)
+
+    const phone = await context.newPage()
+    await phone.goto(`http://127.0.0.1:${fixture!.port}/popout?view=phone-apps`)
+    const row = phone.getByTestId('phone-apps-row-walnut-time:main')
+    await row.click()
+    await phone.getByTestId('time-app-tab-timeline').click()
+    await expect(view(phone, 'lanes')).toHaveAttribute('aria-checked', 'true')
+
+    await phone.goBack()
+    await expect(row).toBeVisible()
+    await spaces(page, 'PATCH', `/${space!.id}`, { apps: { 'walnut-time': 'off' } })
+    await expect(row).toHaveCount(0)
+    await expect(phone.getByTestId('phone-apps-empty')).toContainText('No apps in this focus space')
+    await spaces(page, 'DELETE', '/active')
+    await expect(row).toBeVisible()
+  } finally {
+    await context.close()
+    await spaces(page, 'DELETE', '/active')
+    await spaces(page, 'DELETE', `/${space!.id}`)
+  }
+})
 
 test.beforeAll(async () => {
   // A hook does NOT inherit the file's test timeout: it gets the config default (30s),

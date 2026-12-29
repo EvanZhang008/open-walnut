@@ -99,8 +99,8 @@ describe('an app that starts fresh in a focus space', () => {
     expect(apis.fresh![2]!.focus.spaceId).toBeNull()
     expect(localStorage.getItem('open')).toBe('main doc')
     expect(localStorage.getItem('left-at')).toBe('run 1')
-    expect(localStorage.getItem('ws.fs-0a1b2c3d.open')).toBe('space doc')
-    expect(localStorage.getItem('ws.fs-0a1b2c3d.left-at')).toBe('run 2')
+    expect(localStorage.getItem('open:ws.fs-0a1b2c3d.')).toBe('space doc')
+    expect(localStorage.getItem('left-at:ws.fs-0a1b2c3d.')).toBe('run 2')
   })
 
   it('asks the server for nothing on the way, and evaluates the bundle anew', async () => {

@@ -40,6 +40,26 @@ afterEach(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true });
 });
 
+describe('PUT /api/ui-prefs past its size', () => {
+  it('drops removed values, then what is kept for a focus space, before Main\'s own', async () => {
+    const rows = (n: number, name: (i: number) => string, v: string | null) =>
+      Object.fromEntries(Array.from({ length: n }, (_, i) => [name(i), { v, ts: 1 }]))
+    await fs.mkdir(path.dirname(UI_PREFS_FILE), { recursive: true })
+    await fs.writeFile(UI_PREFS_FILE, JSON.stringify({
+      ...rows(990, (i) => `open-walnut-main-${i}`, 'x'),
+      ...rows(6, (i) => `open-walnut-view-${i}:ws.fs-0a1b2c3d.`, 'x'),
+      ...rows(4, (i) => `open-walnut-gone-${i}`, null),
+    }))
+    const app = createApp()
+    expect((await request(app).put('/api/ui-prefs').send({ prefs: rows(7, (i) => `open-walnut-new-${i}`, 'x') })).status).toBe(200)
+    const kept = Object.keys((await request(app).get('/api/ui-prefs')).body.prefs)
+    expect(kept.filter((k) => k.startsWith('open-walnut-main-'))).toHaveLength(990)
+    expect(kept.filter((k) => k.startsWith('open-walnut-new-'))).toHaveLength(7)
+    expect(kept.filter((k) => k.startsWith('open-walnut-gone-'))).toHaveLength(0)
+    expect(kept.filter((k) => k.includes('ws.fs-'))).toHaveLength(3)
+  })
+})
+
 describe('GET /api/ui-prefs', () => {
   it('returns empty prefs when none saved', async () => {
     const res = await request(createApp()).get('/api/ui-prefs');

@@ -37,6 +37,7 @@ import { usePhoneOverlay } from '@/hooks/usePhoneOverlayHistory';
 import { CalendarToolbar, type CalendarViewKind } from '@/components/calendar/CalendarToolbar';
 import { usePageView } from '@/utils/view-memory';
 import { useAppKeyPrefix, useAppPageName } from '@/focus-spaces/useFocusApps';
+import { spaceKey } from '@/focus-spaces/space-keys';
 import { CalendarTaskList, TaskListChip } from '@/components/calendar/CalendarTaskList';
 import { MonthView } from '@/components/calendar/MonthView';
 import { TimeGrid, type DropPreview, type GridMetrics } from '@/components/calendar/TimeGrid';
@@ -101,8 +102,7 @@ function CalendarView() {
   );
 
   const space = useAppKeyPrefix('calendar');
-  // The space comes after the name: a kept setting is synced by how its key begins (ui-prefs-sync.ts).
-  const railKey = space ? `${LS_RAIL_KEY}:${space}` : LS_RAIL_KEY;
+  const railKey = spaceKey(space, LS_RAIL_KEY);
   const [railOpen, setRailOpen] = useState(() => localStorage.getItem(railKey) !== 'false');
   const toggleRail = useCallback(() => {
     setRailOpen((prev) => {

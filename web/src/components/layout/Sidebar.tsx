@@ -10,8 +10,7 @@ import { useAppActivity, useAppCatalog } from '@/apps/hooks';
 import { appPathMatches } from '@/apps/registry';
 import { useRailItemsShown } from '@/apps/rail-items';
 import { QuickBarRailButton } from '@/components/quickbar/QuickBarRailButton';
-import { focusIdOf } from '@/focus-spaces/app-space';
-import { useFocusAppModes } from '@/focus-spaces/useFocusApps';
+import { useHiddenInFocus } from '@/focus-spaces/useFocusApps';
 import { AgendaIcon, ChatBubbleIcon, OrgChartIcon, PuzzleIcon, ScratchpadIcon, TaskPanelIcon } from '@/apps/icons';
 import {
   hideApp,
@@ -100,7 +99,7 @@ export function Sidebar({
   const { hasIssues, health, loading: healthLoading } = useSystemHealth();
   const apps = useAppCatalog();
   // In a focus space: a plugin App hidden there leaves the rail (focus-spaces/useFocusApps.ts).
-  const focusAppModes = useFocusAppModes();
+  const hiddenInFocus = useHiddenInFocus();
   // Experiment apps_stay_open: apps opened from anywhere, kept here until closed (empty when off).
   const activity = useAppActivity(apps);
   const appsStayOpen = useExperimental('apps_stay_open');
@@ -466,7 +465,7 @@ export function Sidebar({
             (declared by its plugin, or chosen in an older build) has no row here;
             it opens from the Apps page until the user switches it on there. */}
         {railShown.org && orgEntry}
-        {apps.sidebar.filter((app) => !(phone && isDesktopOnlyApp(app)) && !(focusAppModes && focusIdOf(app) && focusAppModes(focusIdOf(app)!) === 'off')).map((app) => {
+        {apps.sidebar.filter((app) => !(phone && isDesktopOnlyApp(app)) && !hiddenInFocus(app)).map((app) => {
           const link = appLink(app);
           return app.path === '/' ? (
             <Fragment key={`${app.key}:${app.generation}`}>

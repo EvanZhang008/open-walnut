@@ -354,7 +354,11 @@ function applyUiPrefsPatch(prefs: Record<string, PrefEntry>, patch: object): voi
   // Size backstop: a runaway writer can't grow the file without bound.
   const keys = Object.keys(prefs)
   if (keys.length > MAX_KEYS) {
-    for (const k of keys.filter((name) => name !== HUMAN_SINCE_KEY && name !== HUMAN_BACKUP_KEY).slice(0, keys.length - MAX_KEYS)) delete prefs[k]
+    // Removed values go first, then what an app keeps for a focus space (`ws.<space id>.`,
+    // web/src/focus-spaces/space-keys.ts), then the oldest: Main's own last.
+    const rank = (k: string) => (prefs[k]!.v === null ? 0 : k.includes('ws.fs-') ? 1 : 2)
+    const droppable = keys.filter((name) => name !== HUMAN_SINCE_KEY && name !== HUMAN_BACKUP_KEY)
+    for (const k of droppable.sort((a, b) => rank(a) - rank(b)).slice(0, keys.length - MAX_KEYS)) delete prefs[k]
   }
 }
 

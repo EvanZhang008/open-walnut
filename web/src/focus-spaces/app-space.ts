@@ -1,7 +1,7 @@
 /**
  * An app's own state in a focus space, the one place every app gets it from. In a space where an
  * app starts fresh (scope.ts `focusAppMode` says `isolated`) each key it keeps carries the space
- * (`ws.<space id>.<key>`): its view choices, drafts, stored prefs and the place it was left at.
+ * (`ws.<space id>.`): its view choices, drafts, stored prefs and the place it was left at.
  * In Main, and where the app is the same as Main's, the prefix is '' and every key is as it was,
  * so nothing Main shows moves. Accounts and their data (messages, mail, events, practice records)
  * are never keyed by this: they are one copy everywhere.
@@ -11,7 +11,7 @@
  */
 import { FOCUS_BUILTIN_PAGES, focusAppMode, type FocusAppMode } from '@open-walnut/focus-scope'
 import { focusSnapshot, type FocusSnapshot } from './focus-store'
-import { spaceKeyPrefix } from './space-keys'
+import { spaceKey, spaceKeyPrefix } from './space-keys'
 
 /** The mode of `appId`'s App (its plugin id) in the current focus. */
 export function appModeIn(snap: FocusSnapshot, appId: string): FocusAppMode {
@@ -42,9 +42,9 @@ export function everySpacePrefix(): string[] {
 /** The part of Storage an app keeps its state with. */
 export type AppStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 
-/** `base` with every key under `prefix` ('' : `base`'s own keys). Throws where `base` throws. */
+/** `base` with every key the space's own (`spaceKey`; '' : `base`'s own keys). Throws where `base` throws. */
 export function prefixedStorage(prefix: string | (() => string), base: () => AppStorage): AppStorage {
-  const under = (key: string) => (typeof prefix === 'string' ? prefix : prefix()) + key
+  const under = (key: string) => spaceKey(typeof prefix === 'string' ? prefix : prefix(), key)
   return {
     getItem: (key) => base().getItem(under(key)),
     setItem: (key, value) => { base().setItem(under(key), value) },

@@ -7,11 +7,13 @@
  * no phone code of its own: the same module, the same server routes and ops the console uses.
  * The phone's Back goes from an App to this list (the web view's own history); its Done closes
  * the page. Rows come from the App Registry (phone-apps-model.ts), so a plugin turned off or
- * uninstalled is gone from here too.
+ * uninstalled is gone from here too, and so is an App hidden in the focus space the person is in.
  */
 import { useNavigate } from 'react-router-dom';
 import { useEffect } from 'react';
 import { useAppCatalog } from '@/apps/hooks';
+import { useFocusSnapshot } from '@/focus-spaces/focus-store';
+import { useHiddenInFocus } from '@/focus-spaces/useFocusApps';
 import { useWebPluginRuntime } from '@/plugins/runtime-store';
 import { AppGlyph } from '@/components/apps-page/app-bits';
 import { EmptyState, LoadingState } from '@/components/common/EmptyState';
@@ -25,16 +27,22 @@ export function PopoutPhoneApps() {
   const navigate = useNavigate();
   useEffect(() => { document.title = 'Apps · Walnut'; }, []);
 
-  const rows = phoneAppRows(catalog.all);
-  const loading = !runtime.ready || runtime.loading || catalog.loadingWebviews;
+  const hiddenInFocus = useHiddenInFocus();
+  // Until the focus is known no row shows: one hidden there would flash and could be tapped.
+  const focusUnknown = !useFocusSnapshot().loaded;
+  const all = phoneAppRows(catalog.all);
+  const rows = focusUnknown ? [] : all.filter((row) => !hiddenInFocus(row.app));
+  const loading = focusUnknown || !runtime.ready || runtime.loading || catalog.loadingWebviews;
 
   if (rows.length === 0) {
     if (loading) return <LoadingState size="pane" title="Loading apps…" testId="phone-apps-loading" />;
     return (
       <EmptyState
         size="pane"
-        title="No plugin apps yet"
-        hint="Add one on your computer: Walnut, Apps. It shows up here by itself."
+        title={all.length ? 'No apps in this focus space' : 'No plugin apps yet'}
+        hint={all.length
+          ? 'Show one on your computer: Settings, Focus. It shows up here by itself.'
+          : 'Add one on your computer: Walnut, Apps. It shows up here by itself.'}
         testId="phone-apps-empty"
       />
     );

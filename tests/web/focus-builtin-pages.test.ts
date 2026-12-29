@@ -102,7 +102,7 @@ describe('built-in pages in a focus space', () => {
     await goToMailSpace('')
     expect(getMailSnapshot().selected).toEqual(selected)
     expect(kept.get('k')).toBe('main')
-    expect(kept.get(`${S}k`)).toBe('space')
+    expect(kept.get(`k:${S}`)).toBe('space')
   })
 
   it('a mail being written is saved before the space changes, and is open again in the space it was written in', async () => {
