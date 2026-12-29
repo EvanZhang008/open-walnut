@@ -22,7 +22,7 @@ import path from 'node:path';
 import fsp from 'node:fs/promises';
 import { WALNUT_HOME } from '../../constants.js';
 import { log } from '../../logging/index.js';
-import { fallbackUserState, stateWord, storedUserState, workStatusOf, type UserStatus } from '../user-status.js';
+import { fallbackUserState, stateWord, storedUserState, wholeAskOf, workStatusOf, type UserStatus } from '../user-status.js';
 import type { Task } from '../types.js';
 
 /** One open subtask as a notice names it. */
@@ -56,7 +56,7 @@ function stateOf(t: Task): OpenSibling['state'] {
 function whyOf(t: Task, state: OpenSibling['state']): string | undefined {
   const s = t.user_status;
   if (!s || s.state !== state) return undefined;
-  const raw = state === 'needs' ? s.ask : state === 'waiting' || state === 'read' ? s.waitingOn : undefined;
+  const raw = state === 'needs' ? wholeAskOf(s) : state === 'waiting' || state === 'read' ? s.waitingOn : undefined;
   const text = raw?.replace(/\s+/g, ' ').trim().replace(/[.;:]+$/, '');
   if (!text) return undefined;
   const chars = Array.from(text);

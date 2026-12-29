@@ -18,6 +18,7 @@
  * note, description or list never replaces the whole one.
  */
 import type { OpAnswer } from './answer.js'
+import { wholeAskOf, type ActionItem } from '../core/action-needed.js'
 import { cutText, isObj, jsonChars, jsonSize as size, type Obj } from './answer-text.js'
 
 type Shape = NonNullable<OpAnswer['shape']>
@@ -45,7 +46,7 @@ function shortStatus(us: unknown): Obj | undefined {
   if (!isObj(us) || typeof us.state !== 'string') return undefined
   return {
     state: us.state,
-    ...(typeof us.ask === 'string' && us.ask ? { ask: cutText(us.ask, 300) } : {}),
+    ...(typeof us.ask === 'string' && us.ask ? { ask: cutText(wholeAskOf({ ask: us.ask, ...(Array.isArray(us.actions) ? { actions: us.actions as ActionItem[] } : {}) }), 300) } : {}),
     ...(typeof us.waitingOn === 'string' && us.waitingOn ? { waitingOn: cutText(us.waitingOn, 200) } : {}),
     ...(typeof us.until === 'string' && us.until ? { until: us.until } : {}),
     ...(isObj(us.work) ? { work: { ...us.work, ...(typeof us.work.waitingOn === 'string' ? { waitingOn: cutText(us.work.waitingOn, 200) } : {}) } } : {}),

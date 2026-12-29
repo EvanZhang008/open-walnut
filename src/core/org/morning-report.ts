@@ -16,7 +16,7 @@ import { readJsonFile, updateJsonFile } from '../../utils/fs.js';
 import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
 import type { LetterRecord } from '../human-inbox/types.js';
-import { briefTeam } from '../user-status.js';
+import { briefTeam, wholeAskOf } from '../user-status.js';
 import { ORG_REPORT } from '../human-inbox/walnut-letters/org-report.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
 import { briefAsksUser, briefSectionOf, briefToRead } from '../sessions/brief-structure.js';
@@ -104,7 +104,7 @@ export function buildMorningReport(owner: Task, tasks: readonly Task[], letters:
       const form = s?.askForm;
       return {
         title: flat(t.title, 120),
-        ...(s?.ask ? { ask: flat(form?.summary ?? s.ask) } : {}),
+        ...(s?.ask ? { ask: flat(wholeAskOf({ ...s, ask: form?.summary ?? s.ask })) } : {}),
         ...(s?.checkedAt ? { checked: hhmm(Date.parse(s.checkedAt)), unverified: !!s.unverified } : {}),
         ...(form?.kind === 'yes_no' ? { yesNo: true } : form?.options?.length ? { options: form.options.map((o) => o.label) } : {}),
         ...(letter ? { letter: subjectOf(letter, 120) } : {}),

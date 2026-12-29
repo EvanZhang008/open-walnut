@@ -13,7 +13,7 @@
  */
 
 import type { TaskPhase } from '../types.js';
-import { fallbackUserState, needsLineText, type UserState, type UserStatus } from '../user-status.js';
+import { fallbackUserState, needsLineText, wholeAskOf, type UserState, type UserStatus } from '../user-status.js';
 
 export interface TeamNewsTask {
   id: string;
@@ -60,7 +60,7 @@ const PLAIN_WAITS: ReadonlySet<string> = new Set(['you', 'lead', 'not-started', 
  *  when that names something (another task, a watch, a clock, the machine, being stuck). */
 export function statusWords(s: TeamNewsTask['user_status'], state: UserState): string {
   if (!s || s.state !== state) return '';
-  if (state === 'needs') return clean(s.ask || s.now);
+  if (state === 'needs') return clean(wholeAskOf(s) || s.now);
   // What to do with it: "Can close: The result is ready" (needsLineText, 2026-11-03).
   if (state === 'read') return clean(needsLineText(s as UserStatus));
   const waits = state === 'waiting' && !PLAIN_WAITS.has(s.kind ?? '') ? s.waitingOn : '';

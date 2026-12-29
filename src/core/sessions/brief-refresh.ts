@@ -24,7 +24,7 @@
  */
 import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
-import { agoWords, needsLineText, storedUserState } from '../user-status.js';
+import { agoWords, needsLineText, storedUserState, wholeAskOf } from '../user-status.js';
 import { briefFreshness, type BriefFreshness, type BriefRefreshRecord } from './brief-fresh.js';
 import { briefNeedsAsks, briefNeedsDecisions } from './brief.js';
 import { sameAskReworded } from '../same-ask.js';
@@ -85,7 +85,7 @@ export function refreshBody(owner: Task, fresh: BriefFreshness, tasks: readonly 
       const s = byId.get(id)?.user_status;
       // A result or an answer for the user is no ask of them (it reads under Needs you all the same).
       if (s && storedUserState(s) === 'read') return `- ${name(id)} now has something for the user to look at: "${needsLineText(s).slice(0, 200)}" (not in your Brief)`;
-      return `- ${name(id)} now asks the user: "${(s?.ask ?? '').replace(/\s+/g, ' ').slice(0, 200)}" (not in your Brief)`;
+      return `- ${name(id)} now asks the user: "${wholeAskOf(s).replace(/\s+/g, ' ').slice(0, 200)}" (not in your Brief)`;
     }),
     ...(fresh.newAsks.length > 8 ? [`- and ${fresh.newAsks.length - 8} more new asks`] : []),
     ...needsLines(changes, name, (id) => byId.get(id)?.user_status?.decision?.new),

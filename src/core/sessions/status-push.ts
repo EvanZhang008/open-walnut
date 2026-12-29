@@ -27,7 +27,7 @@ import { tasksByIdOf } from '../task-tree-index.js';
 import { log } from '../../logging/index.js';
 import { bus, EventNames, type BusEvent } from '../event-bus.js';
 import { isProgramRunTask, type SessionRecord, type Task } from '../types.js';
-import { approvalAtWork, fallbackUserState, stateWord, type UserState, type UserStatus } from '../user-status.js';
+import { approvalAtWork, fallbackUserState, stateWord, wholeAskOf, type UserState, type UserStatus } from '../user-status.js';
 import { statusMark } from './brief-fresh.js';
 import { decisionMoved, statusDecision, type StatusDecision } from '../ask-decision.js';
 import { loadRiding, pendingRiding, pruneRiding, pushBody, rideLine, statusText, stopRiding } from './status-riding.js';
@@ -85,7 +85,7 @@ export function seenOf(task: Pick<Task, 'phase' | 'status' | 'user_status'>): Se
   // An approval asked while its turn runs (action-needed.ts) is the person's yes, shown with its
   // buttons on his own screens: for the task's leader it still works, no news up the org.
   const state: UserState = done ? 'done' : approvalAtWork(s) ? 'working' : s?.state ?? fallbackUserState(task.phase, task.status);
-  const words = state === 'needs' ? clip(s?.ask) : state === 'waiting' || state === 'read' ? clip(s?.waitingOn) : '';
+  const words = state === 'needs' ? clip(wholeAskOf(s)) : state === 'waiting' || state === 'read' ? clip(s?.waitingOn) : '';
   const onWhom = (w: Pick<UserStatus, 'state' | 'kind'> | undefined) => (w?.state === 'waiting' && w.kind && w.kind !== 'other' ? ` (${w.kind === 'you' ? 'on you' : w.kind === 'task' ? 'on another task' : w.kind === 'lead' ? 'on its lead' : w.kind})` : '');
   // A question to the user kept past its turn's report hides no move of the work (turn-said.ts). A wait on its machine is Walnut's own (isNews).
   const work = state === 'needs' && s?.work?.kind !== 'machine' ? s?.work : undefined;

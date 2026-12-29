@@ -175,14 +175,14 @@ export function leanTaskRow(row: unknown): unknown {
   for (const key of TASK_LIST_ALWAYS) out[key] = key === 'project' ? (src.project ?? '') : src[key]
   // What the user reads (src/core/user-status.ts), the one answer to "does it need them": a
   // snoozed NEED_ACTION task reads waiting, so a list of asks never names it.
-  const us = src.user_status as { state?: string; snoozed?: { until?: string }; asks?: Array<{ id: string; title: string; ask: string }> } | undefined
+  const us = src.user_status as { state?: string; snoozed?: { until?: string }; asks?: Array<{ id: string; title: string; ask: string; also?: string[] }> } | undefined
   // Its live status, cut to what it asks now and since when (agentStatusView), never its summary.
   const live = agentStatusView(src)
   out.user_state = live.state
   if (us?.snoozed?.until) out.snoozed_until = us.snoozed.until
   // The asks of the subtasks below it (user_status.asks, rolled up through each leader): a VP or
   // Main reads its teams' questions from its direct reports' rows.
-  if (us?.asks?.length) out.asks_below = us.asks.map((a) => ({ id: a.id, title: a.title, ask: a.ask }))
+  if (us?.asks?.length) out.asks_below = us.asks.map((a) => ({ id: a.id, title: a.title, ask: [a.ask, ...(a.also ?? [])].join('; ') }))
   out.user_status = live
   // pinned is a flag, not a value: always answer it, as a real boolean.
   out.execution = taskView(src).execution

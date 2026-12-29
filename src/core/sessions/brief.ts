@@ -13,7 +13,7 @@
  * task it names with its live status dot.
  */
 import {
-  BRIEF_SECTIONS, COMPLETE_IS_VERIFIED, agoWords, briefTeam, resultIsPartial,
+  BRIEF_SECTIONS, COMPLETE_IS_VERIFIED, agoWords, briefTeam, resultIsPartial, wholeAskOf,
 } from '../user-status.js';
 import type { Task } from '../types.js';
 import { statusDecision } from '../ask-decision.js';
@@ -42,7 +42,7 @@ export function briefNeedsAsks(owner: Task, tasks: readonly Task[]): Record<stri
   const org = sameAreaTasks(owner, main ? tasks.filter((t) => !t.plugin_only && t.id !== owner.id) : briefTeam(owner, tasks));
   const out: Record<string, string> = {};
   for (const t of org) {
-    if (briefAsksUser(t)) out[t.id] = (t.user_status?.ask ?? 'needs the user').replace(/\s+/g, ' ').trim().slice(0, 200);
+    if (briefAsksUser(t)) out[t.id] = (wholeAskOf(t.user_status) || 'needs the user').replace(/\s+/g, ' ').trim().slice(0, 200);
   }
   return out;
 }
@@ -84,7 +84,7 @@ export function briefSectionLines(owner: Task, tasks: readonly Task[], now = Dat
         : !Number.isFinite(checked) ? (s.unverified ? 'NOT VERIFIED: never checked, the user may have done it already' : 'never checked')
           : s.unverified ? `NOT VERIFIED: last checked ${agoWords(now - checked)}, the user may have done it already`
             : `checked ${agoWords(now - checked)} ${by}`;
-      words = `${s?.ask ? `"${flat(s.ask).slice(0, 200)}"` : 'needs the user'} (${when})`;
+      words = `${s?.ask ? `"${flat(wholeAskOf(s)).slice(0, 200)}"` : 'needs the user'} (${when})`;
     } else if (section === 'waiting') {
       // Snoozed (src/core/snooze.ts, on the status itself): its date, and the ask it holds back.
       const snoozed = (s as { snoozed?: { until?: string; ask?: string } } | undefined)?.snoozed;

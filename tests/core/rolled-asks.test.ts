@@ -25,6 +25,16 @@ describe('rollUpAsks', () => {
     expect(asks[0]).not.toHaveProperty('unverified')
   })
 
+  it('carries everything a close left him: not one he put aside, nor a letter, which is asked at its own place', () => {
+    const line = (summary: string, more: object = {}) => ({ kind: 'ask', id: `w1#${summary}`, summary, ...more })
+    const [below] = rollUpAsks([{ id: 'w1', title: 'Shed', user_status: needs('Order the netting', { actions: [
+      line('Order the netting', { left: true }), line('Oil the hinge', { left: true }), line('A letter of its own', { kind: 'letter' }), line('Name the gate', { left: true, snoozedUntil: '2126-01-01T00:00:00.000Z' }),
+    ] } as never) }])
+    expect(below).toMatchObject({ ask: 'Order the netting', also: ['Oil the hinge'] })
+    expect((leanTaskRow({ id: 'lead', title: 'Lead', phase: 'IN_PROGRESS', project: 'Garden', user_status: { state: 'working', asks: [below] } }) as { asks_below: unknown }).asks_below)
+      .toEqual([{ id: 'w1', title: 'Shed', ask: 'Order the netting; Oil the hinge' }])
+  })
+
   it('never carries its own ask back up a parent loop, never one twice, and at most the cap', () => {
     const loop = rollUpAsks([{ id: 'b', title: 'B', user_status: { ...needs('B?'), asks: [{ id: 'a', title: 'A', ask: 'A?' }, { id: 'b', title: 'B', ask: 'B?' }] } }], 'a')
     expect(loop.map((x) => x.id)).toEqual(['b'])
