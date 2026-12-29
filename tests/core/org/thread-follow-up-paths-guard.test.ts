@@ -379,14 +379,23 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
   it('every carrier that skips the leader tells the session the card, and the words kept for the leader stay as he sent them', () => {
     // One writer of the note, called once by each carrier on the text it delivers.
     expect(callCounts(/(?<!function )\bwithCardNote\(/), 'a new carrier of his words: it adds the note once, on the delivered text').toEqual({
-      'src/core/session-channel/companion-host-ops.ts': 1, 'src/core/sessions/direct-host-send.ts': 1, 'src/providers/offline-host-core.ts': 1,
+      'src/core/session-channel/companion-host-ops.ts': 1, 'src/core/sessions/direct-host-send.ts': 1,
+    })
+    // The process manager's own is handed to its factory, which reads nothing its module imports.
+    expect(callCounts(/\bdeps\.cardNote\?\.\(/)).toEqual({ 'src/providers/offline-host-core.ts': 1 })
+    expect(callCounts(/\bcardNote: (?:deps\.cardNote \?\? )?withCardNote\b/), 'both builders of the offline host hand it the note').toEqual({ 'src/providers/daemon-standalone.ts': 1, 'src/providers/offline-host-core.ts': 1 })
+    // Words written into a host's session over its bridge go through the one direct carrier: a new raw write is a new carrier.
+    expect(callCounts(/bridgeRequest(?:Prepared)?\(\s*[^,()]+,\s*['"`](?:send|bridgeResume)['"`]/), 'a raw write into a session: send it through deliverDirectToHost, or add the card\'s note').toEqual({
+      'src/core/sessions/direct-host-send.ts': 2,
+      // The leader's own transport to a host it reaches only through the companion: its text went through the leader's send path.
+      'src/web/routes/bridge-send.ts': 1,
     })
     // The card is a required argument: a new caller that leaves it out does not compile.
     expect(read('src/core/session-channel/companion-host-ops.ts')).toMatch(/export async function sendViaHost\([^\n]*; card: CardSent \| undefined \}/)
     expect(read('src/core/sessions/direct-host-send.ts')).toMatch(/export interface DirectSendInput \{[\s\S]*?\n  card: CardSent \| undefined;/)
     const core = read('src/providers/offline-host-core.ts')
     const human = core.slice(core.indexOf('async function deliverHuman('))
-    expect(human).toMatch(/words: body,[^\n]*\n[^\n]*\n\s*const told = withCardNote\(body, sender\)/)
+    expect(human).toMatch(/words: body,[^\n]*\n[^\n]*\n\s*const told = deps\.cardNote\?\.\(body, sender\) \?\? body/)
     expect(human).toMatch(/resumeWithTaskRouting\(home, sid, told, mid,/)
     expect(human).toMatch(/deliverWithTaskRouting\(home, sid, told, mid,/)
   })

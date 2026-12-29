@@ -34,7 +34,7 @@ import type { PeerHandOff, SendRules } from '../core/sessions/send-rules.js'
 import { createOfflineJournal } from './offline-journal-core.js'
 import { hostActsOf, hostActsWords } from './away-host-answers-core.js'
 import { followUpWire } from '../core/org/box-ref.js'
-import { withCardNote } from '../core/org/card-note.js'
+import { withCardNote, type CardSent } from '../core/org/card-note.js'
 import type { BoardOffline, OfflineSliceBoard } from './offline-board-core.js'
 import type { StateFileWriter } from './state-file-writer-core.js'
 import type { HostReplica } from './host-replica-core.js'
@@ -553,6 +553,8 @@ export interface OfflineHostDeps {
    * such a call takes the plain "needs the server" path, as before this rule.
    */
   hostActs?: { of: typeof hostActsOf; words: typeof hostActsWords }
+  /** A person's words with the note of the card they came from (core/org/card-note.ts), given as hostActs is. Absent: the words alone, as before. */
+  cardNote?(text: string, sent: CardSent): string
   /** The label of a test run's call (lib/test-run-label.ts), given as hostActs is. Absent: any value is one. */
   testRunLabel?: typeof parseTestRunLabel
   /** The request id a message names (src/lib/op-call-id.ts), given as hostActs is. Absent: a fresh id, as before. */
@@ -5220,7 +5222,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       // With the thread, the box of its card it was typed in (threads_box_input), so the server files it reading nothing more.
       const heard = keep ? { person: true as const, words: body, ...(typeof thread === 'string' && /^th-[a-f0-9]{6,32}$/.test(thread) ? { threadId: thread, ...followUpWire(sender) } : {}) } : {}
       // The session is told the card with the words; the record keeps the words as he sent them (org/card-note.ts).
-      const told = withCardNote(body, sender)
+      const told = deps.cardNote?.(body, sender) ?? body
       // A session's task start that continued a session here (replica/away-starts.ts): the work it hands
       // on rides the record, named by the session that started it, a session of this Walnut here, so the
       // server hands its thread on when it drains it, as its start route does (handOffOfHostDelivery).
@@ -5649,6 +5651,7 @@ export function createOfflineHost(deps: OfflineHostDeps) {
     watches: deps.watches ?? createTriggerWatches(),
     triggerTarget: deps.triggerTarget ?? pickHostTriggerTarget,
     hostActs: deps.hostActs ?? { of: hostActsOf, words: hostActsWords },
+    cardNote: deps.cardNote ?? withCardNote,
     testRunLabel: deps.testRunLabel ?? parseTestRunLabel,
     requestIdOf: deps.requestIdOf ?? requestIdOfMessage,
     openedRequests: deps.openedRequests ?? createOpenedRequests,

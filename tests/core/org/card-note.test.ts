@@ -33,14 +33,26 @@ describe('the note of a card', () => {
     expect(threadOfHints(hints)).toEqual({ id: SOUTH })
   })
 
-  it('a button with words of his after it, words in the decision\'s own field, and plain words on a card', () => {
+  it('a button with words of his after it, and plain words on a card', () => {
     expect(cardNoteText(`${LABEL}\nbut after the rain`, press(SOUTH))).toContain(`opens with the button "${LABEL}"`)
-    // Words the button does not open: the page says he pressed it, so it is still named.
-    expect(cardNoteText('Answer to "Who plants it?": the agent', press(SOUTH))).toContain('pressed this button')
-    expect(cardNoteText('ask me tomorrow', { person: true, threadId: SOUTH, threadAsk: 'ask-1' })).toContain('they pressed no button')
     const plain = cardNoteText('how deep?', { person: true, threadId: SOUTH })
     expect(plain).toContain(SOUTH)
     expect(plain).not.toMatch(/button|decision/)
+  })
+
+  it('a press whose message does not open with the button: named, and his other words are never called the button\'s', () => {
+    // A card answer that quotes its question (user-status.ts askAnswerText), and a direct send's picture header.
+    for (const text of [`Answer to "Who plants it?": ${LABEL}. but only after Friday`, `[Images attached by user]\n- /tmp/pot.png\n\n${LABEL}\nbut use this pot`]) {
+      const note = cardNoteText(text, press(SOUTH))
+      expect(note).toContain(`The user pressed the button "${LABEL}" on the decision card on this thread; any other words in the message are their own.`)
+      expect(note).not.toContain('did not type')
+    }
+  })
+
+  it('an answer with no button named (words, or several ticked at once): the decision, and no claim how he answered', () => {
+    const note = cardNoteText('Roses, Basil', { person: true, threadId: SOUTH, threadAsk: 'ask-1' })
+    expect(note).toContain('It answers the decision on that card.')
+    expect(note).not.toMatch(/button|own words|type/)
   })
 
   it('the part of the card he typed in', () => {

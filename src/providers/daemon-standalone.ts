@@ -83,6 +83,7 @@ import { requestIdOfMessage } from '../lib/op-call-id.js'
 import { createOpenedRequests } from './opened-requests-core.js'
 import { parseTestRunLabel } from '../lib/test-run-label.js'
 import { awayCardRecordAnswer, hostActsOf, hostActsWords, isCardRecordCall } from './away-host-answers-core.js'
+import { withCardNote } from '../core/org/card-note.js'
 import { WAIT_HANDED_LINE, claimTakesWaits, movesWithTheLead } from './wait-hand-core.js'
 import { trimServiceLogs } from './service-log-trim.js'
 import { LEADER_LINKS_FILE_NAME, LEADER_RESTART_LOOK_MS, createLeaderStopMarks, heldCallStep, leaderDropGraceMs, leaderLinksAtStart, leaderLinksText, leaderRestartHoldMs, leaderTakesCalls, linkDropHoldMs, restartHoldUntil } from './leader-restart-hold.js'
@@ -3054,6 +3055,7 @@ const hostJournal = createHostJournal({
     replica: hostReplica,
     // A command or a copy on a host, answered here at once (the factory reads nothing at module scope).
     hostActs: { of: hostActsOf, words: hostActsWords },
+    cardNote: withCardNote,
     // Which calls are a test run's: the server's own reading of the label.
     testRunLabel: parseTestRunLabel,
     requestIdOf: requestIdOfMessage,

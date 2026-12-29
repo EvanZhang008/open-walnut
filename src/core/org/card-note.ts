@@ -8,7 +8,8 @@
  *
  * The same hint, in the same words a reader knows (reply-thread.ts HEAD_RE), saying only what the send
  * itself carries: the thread, the button pressed, the part of the card he typed in. The thread's title
- * and its other buttons are the leader's alone, so they are left out, never guessed. It goes on the
+ * and its other buttons are the leader's alone, so they are left out, never guessed; a send with no
+ * button named may still hold ticked ones, so it is not called typed either. It goes on the
  * delivered text only: the words kept for the leader's Threads stay as he sent them, or the leader
  * would file Walnut's line as his.
  *
@@ -32,10 +33,10 @@ export function cardNoteText(text: string, sent: CardSent | undefined): string {
   const box = boxOfWire(sent), press = pressOfWire(sent);
   if (box && box.re !== WHOLE_THREAD) out += ` It is about ${PLACE[box.re] ?? `message ${box.re}`} there.`;
   if (press?.pick !== undefined) {
-    const said = buttonsIn(parseHinted(text).text, [press.pick]) ?? { picked: [press.pick] };
+    const said = buttonsIn(parseHinted(text).text, [press.pick]) ?? { picked: [press.pick], beside: true as const };
     out += ` ${pressedButtonLine({ on: 'decision card', options: [{ label: press.pick }], onlyPicked: true, ...said })}`;
-  } else if (press) out += ' It answers the decision on that card in their own words; they pressed no button.';
-  return `${out} If you no longer have that card's question, read the thread before you act on this.`;
+  } else if (press) out += ' It answers the decision on that card.';
+  return `${out} If you no longer have that card's question, read the thread before you act on this; while it cannot be read, wait for the server or ask which question it was, never guess.`;
 }
 
 /** A voice block closes a message, so it overrides the output style for its reply (hint-send.ts appendBeforeVoice): the note goes before it. */
