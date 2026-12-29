@@ -16,7 +16,9 @@
  *
  *   bun scripts/ci-gate.mjs commit <rev>      green | pending | red | none, exit 0 only on green
  *   bun scripts/ci-gate.mjs release <rev>     the gate for a release tag: a commit that only
- *                                              touches the release files is judged by its parent
+ *                                              touches the release files is judged by its parent,
+ *                                              and all it holds must be main's (a release branch
+ *                                              takes main's fixes, scripts/lib/release-branch.mjs)
  *   bun scripts/ci-gate.mjs last-green [branch]  the newest commit on the branch both passed (empty if none)
  */
 import { execFileSync } from 'node:child_process'
@@ -24,7 +26,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isTransientGhFailure } from './lib/gh-transient.mjs'
 import { MAIN_RUN_EVENTS, isMainRun } from './lib/main-runs.mjs'
-import { RELEASE_FILES, releaseBranchVersion } from './lib/release-branch.mjs'
+import { RELEASE_FILES, onlyOnBranch, releaseBranchVersion } from './lib/release-branch.mjs'
 import { allJobs, jobsPage } from './lib/run-jobs.mjs'
 
 export const CI_WORKFLOW = 'ci.yml'
@@ -177,6 +179,13 @@ function git(...args) {
   return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 << 20 }).trim()
 }
 
+/** The commits of `sha` that main does not hold. The release job checks out two commits: main and the history are fetched here. */
+function notOnMain(sha) {
+  const deepen = git('rev-parse', '--is-shallow-repository') === 'true' ? ['--unshallow'] : []
+  git('fetch', '--quiet', '--no-tags', ...deepen, 'origin', '+refs/heads/main:refs/remotes/origin/main')
+  return onlyOnBranch((args) => git(...args), sha, 'refs/remotes/origin/main')
+}
+
 function main() {
   const [mode, arg] = process.argv.slice(2)
   if (mode === 'last-green') {
@@ -200,6 +209,12 @@ function main() {
   process.stdout.write(`${verdict}\n`)
   process.stderr.write(`${workflow ? `CI passed, the binary matrix (${workflow})` : 'CI'} on ${sha.slice(0, 8)}: ${verdict}${url ? ` (${url})` : ''}\n`)
   if (verdict !== 'green') process.exit(1)
+  if (mode === 'release') {
+    const extra = notOnMain(sha)
+    if (extra.length === 0) return
+    process.stderr.write(`main does not hold ${extra.length} commit(s) of ${sha.slice(0, 8)}, so it is not released: ${extra.slice(0, 10).join(' ')}\n`)
+    process.exit(1)
+  }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main()

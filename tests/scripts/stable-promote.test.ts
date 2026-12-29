@@ -100,6 +100,12 @@ describe('generatedNotes', () => {
 })
 
 describe('planRelease', () => {
+  it('never ships a commit again under the next version after a stable was cut from it', () => {
+    const written = EMPTY_UNRELEASED.replace('## [Unreleased]\n', '## [Unreleased]\n\n### Fixed\n\n- A fault.\n')
+    const again = planRelease(deps({ commitsSince: () => [], changelogAt: () => written }))
+    expect(again).toMatchObject({ publish: false, reason: expect.stringContaining('holds nothing') })
+  })
+
   it('releases nothing before STABLE_HOLD_UNTIL and promotes as usual from that moment on', () => {
     const ciVerdict = vi.fn(() => 'green')
     const before = new Date(NOW.getTime() + 60_000).toISOString()

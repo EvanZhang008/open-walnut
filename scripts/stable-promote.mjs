@@ -28,7 +28,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { commitVerdict, gh } from './ci-gate.mjs'
-import { onlyOnBranch } from './lib/release-branch.mjs'
+import { carriesRelease } from './lib/release-branch.mjs'
 import { releaseInFlight, releaseInFlightNow } from './lib/release-in-flight.mjs'
 import { launcherManifest } from './npm-packages.mjs'
 import { nextVersion, setManifestVersion } from './release.mjs'
@@ -142,6 +142,8 @@ export function planRelease({ packument, now, soakHours = SOAK_HOURS, minGapHour
   if (candidate.sha === lastStableSha) return { publish: false, reason: `${candidate.version} is the code ${latest} already ships` }
   if (!isAncestor(lastStableSha, candidate.sha)) return { publish: false, reason: `${candidate.sha.slice(0, 8)} does not descend from ${latest}` }
   const commits = commitsSince(lastStableSha, candidate.sha)
+  // A stable cut from this very commit is its child (the release commit), so the shas differ.
+  if (commits.length === 0) return { publish: false, reason: `${candidate.version} holds nothing ${latest} does not already ship` }
   const written = releaseNotes(changelogAt(candidate.sha), 'Unreleased')
   const bump = bumpFor(commits, latest) ?? (written ? 'patch' : null)
   if (!bump) return { publish: false, reason: `nothing a user would notice since ${latest} (${commits.length} commits)` }
@@ -207,14 +209,6 @@ export function rollReleased(text, notes, version, date) {
  */
 export function allowedScripts(pkg) {
   return [pkg.name, ...Object.entries(pkg.allowScripts ?? {}).filter(([, v]) => v === true).map(([k]) => k)]
-}
-
-/**
- * Whether `candidate` goes on after a stable cut on a release branch: every commit of that stable
- * is in it, itself or as the same patch. An older nightly lacks main's own commits before the branch.
- */
-export function carriesRelease(git, stable, candidate) {
-  try { return onlyOnBranch(git, stable, candidate).length === 0 } catch { return false }
 }
 
 function git(root, args) {
