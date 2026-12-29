@@ -410,10 +410,10 @@ interface ChatInputProps {
   };
   /** READ-ONLY mirror of the composed text, for `controlsSlot` controls that need
    *  to react to it (e.g. enabling a "save as task" button once something is typed).
-   *  This does NOT make the input controlled, it only reports: from the key itself, once a
-   *  send's own handler has returned, and from an effect on `value` for every other path (draft
-   *  restore, prefill, mention rewrite, voice insert). The same text is not told twice in a row, and it
-   *  is told trimmed, so a key that only adds a space at the end tells nothing. */
+   *  This does NOT make the input controlled, it only reports, as the box is written: every
+   *  text put in it (a key, a draft restore, a prefill, dictated words, the words of a send
+   *  that did not go) and every emptying; a send's own once its handler has returned. The same text is
+   *  not told twice in a row, and it is told trimmed, so a space added at the end tells nothing. */
   onValueChange?: (text: string) => void;
   /** Plain "@Name" spans drawn as pills (a topic's members, TopicComposer); keep it stable (useMemo). */
   namedPills?: NamedSpans;
@@ -601,6 +601,22 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     if (mode) fitAfterCommit(el, mode, boxFit.rules);
   }, [boxFit]);
 
+  // Report the composed text upward (read-only mirror, see onValueChange), from where the box is written: applyText
+  // puts every text in it, resetInput empties it, and there is no third. Never from an effect on `value`: words that
+  // come and go in one batch, or go and come back (a send that waited, refused at once), leave `value` as it was
+  // drawn, no effect runs, and the owner keeps a text the box does not hold (2026-12-29: "empty", over a note's words).
+  // Told in the same batch, an owner that keeps the text also draws with this box, not once more after it.
+  // Ref-mirrored: an old handler of this box tells the owner's latest.
+  const onValueChangeRef = useRef(onValueChange);
+  onValueChangeRef.current = onValueChange;
+  const toldRef = useRef<string | null>(null);
+  const tellValue = useLeanCallback((body: string, table: RefTable) => {
+    const text = composeRefs(body, table);
+    if (text === toldRef.current) return;
+    toldRef.current = text;
+    onValueChangeRef.current?.(text);
+  }, []);
+
   /**
    * The ONE normalizer every text-mutating path goes through: any ref tag in the
    * candidate text becomes an inline token and the table learns what it stands
@@ -619,6 +635,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     const el = textareaRef.current;
     if (el && el.value !== split.body) el.value = split.body;
     setValue(split.body);
+    tellValue(split.body, split.table);
     return split;
   }, []);
 
@@ -1088,24 +1105,8 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     };
   }, [boxKeeper]);
 
-  // Report the composed text upward (read-only mirror, see onValueChange), from three places:
-  // - its key (handleChange), so an owner that keeps the text draws with this box, once: told from
-  //   the effect alone, each key drew the owner and this box a second time;
-  // - a send, once its handler has returned (dispatchSend): words that land and go in one batch
-  //   leave `value` as it was, so no effect runs for them;
-  // - the effect on `value`, for the paths no handler sees (a stored draft, a prefill, a mention rewrite).
-  // The same composed text is told once, and it is trimmed: a space added at the end tells nothing.
-  // Ref-mirrored so a fresh arrow from the parent doesn't re-fire the effect.
-  const onValueChangeRef = useRef(onValueChange);
-  onValueChangeRef.current = onValueChange;
-  const toldRef = useRef<string | null>(null);
-  const tellValue = useLeanCallback((body: string, table: RefTable) => {
-    const text = composeRefs(body, table);
-    if (text === toldRef.current) return;
-    toldRef.current = text;
-    onValueChangeRef.current?.(text);
-  }, []);
-  useEffect(() => { tellValue(value, tableRef.current); }, [value]);
+  // The text the box opens with is told once it stands; every later one is told as it is written.
+  useEffect(() => { tellValue(valueRef.current, tableRef.current); }, []);
 
   // Re-fit when the textarea's WIDTH changes (panel resize / composer overlay
   // reflow re-wraps lines). Width-guarded so our own height writes don't loop.
@@ -1306,7 +1307,8 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
 
   // Clear the input UI. By default the persisted draft is cleared too, but callers
   // that send asynchronously pass keepDraft=true so the draft survives until the
-  // send is confirmed successful (otherwise a failed send loses the user's text).
+  // send is confirmed successful (otherwise a failed send loses the user's text), and
+  // tell the owner the box is empty themselves, once the send's handler has run.
   const resetInput = (keepDraft = false) => {
     setValue('');
     valueRef.current = '';
@@ -1327,6 +1329,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
     }
+    if (!keepDraft) tellValue('', tableRef.current);
   };
 
   // Restore the input box to the given text + images after a failed send, and make
@@ -1463,19 +1466,22 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
       // Every other box of the key (the one drawn in place of a card that left) shows them again.
       if (sentKey && restored) draftSentBack(sentKey, text, sentMark, keeperRef.current);
     };
-    const result = cb(message, imgs.length > 0 ? imgs : undefined, origin);
-    // The owner hears of the emptied box here, and only once its handler has run: a handler takes what goes
-    // with the words while they are still in the box as the owner knows it (card-field-lock.ts).
-    tellValue(valueRef.current, tableRef.current);
-    if (result instanceof Promise) {
-      result.then((ok) => {
-        if (ok) { clearSentDraft(sentKey, text, sentMark); settleAttachments(); accepted(); }
-        else failed();
-      }).catch(failed);
-    } else {
-      clearSentDraft(sentKey, text, sentMark);
-      settleAttachments();
-      accepted();
+    try {
+      const result = cb(message, imgs.length > 0 ? imgs : undefined, origin);
+      if (result instanceof Promise) {
+        result.then((ok) => {
+          if (ok) { clearSentDraft(sentKey, text, sentMark); settleAttachments(); accepted(); }
+          else failed();
+        }).catch(failed);
+      } else {
+        clearSentDraft(sentKey, text, sentMark);
+        settleAttachments();
+        accepted();
+      }
+    } finally {
+      // The owner hears of the emptied box here, however its handler ends, and only once it has run: a handler takes
+      // what goes with the words while they are still in the box as the owner knows it (card-field-lock.ts).
+      tellValue(valueRef.current, tableRef.current);
     }
   };
 
@@ -1919,7 +1925,6 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     // another surface arrives through here) becomes its inline token.
     const split = applyText(newValue);
     saveComposed(split.body, split.table);
-    tellValue(split.body, split.table);
     if (split.body !== newValue) {
       // The text just moved under every span the detectors below rely on, so
       // stop here: caret to the end of the prose, popups closed.

@@ -23,7 +23,9 @@ export function ComposerSlotsProvider({ nodes, children }: { nodes: Nodes; child
 function Outlet({ slot }: { slot: Slot }) { return <>{useContext(ComposerSlots)[slot]}</>; }
 const OUTLETS = Object.fromEntries(SLOTS.map((s) => [s, <Outlet key={s} slot={s} />])) as Record<Slot, ReactNode>;
 
-/** Calls `then` once a draw of the owner stands in the page: for a part of the box that reads what a slot shows. */
+/** Calls `then` once a draw of the owner stands in the page: for a part of the box that reads what a slot shows.
+ *  It stands before the controls row, so where the row's handle is made again in that draw it is not there yet:
+ *  the box then draws once more, finds it, and stops. */
 export function AfterSlotsDraw({ then }: { then: () => void }) { useContext(ComposerSlots); useLayoutEffect(then); return null; }
 
 /** The owner's nodes, and its props with an outlet in the place of each. An empty slot, or one the box calls

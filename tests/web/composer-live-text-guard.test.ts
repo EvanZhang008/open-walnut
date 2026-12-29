@@ -21,7 +21,6 @@ const RENDER_READS: Record<string, string> = {
   'const valueRef = useRef(value);': 'the mirror itself, read only through liveText',
   'valueRef.current = value;': 'the mirror that liveText falls back to when no box is mounted',
   '}, [value, fitForText, draftKey, boxKeeper]);': 'the fit effect is keyed on it; it reads the box itself',
-  'useEffect(() => { tellValue(value, tableRef.current); }, [value]);': 'reports the rendered text upward, read-only, and is keyed on it',
   'value,': 'the pill layer draws the rendered text',
   'const hasInput = !!(value.trim() || hasAttachments);': 'draws the send button state',
   'const untouched = !!recallRef.current && recallRef.current.text === value && !hasAttachments;': 'draws the recall menu row',
@@ -50,6 +49,20 @@ describe('composer handlers read the live text', () => {
   it('the list names only reads that still exist', () => {
     const reads = new Set(valueReads(readFileSync(FILE, 'utf8')))
     expect(Object.keys(RENDER_READS).filter((l) => !reads.has(l))).toEqual([])
+  })
+
+  it('the box is written in two places, and each tells the owner', () => {
+    // Told anywhere else (an effect on `value`, each handler), one way out is missed and the owner holds a text the box
+    // does not: tests/web/composer-owner-told.test.ts.
+    const src = readFileSync(FILE, 'utf8')
+    const from = (name: string) => { const at = src.indexOf(`  const ${name} = `); return src.slice(at, src.indexOf('\n  }', at)) }
+    const places = [from('applyText'), from('resetInput')]
+    expect(src.split('setValue(').length - 1, 'writes of the drawn text').toBe(2)
+    for (const body of places) expect(body.split('setValue(').length - 1).toBe(1)
+    expect(places.map((body) => body.includes('tellValue('))).toEqual([true, true])
+    // The one emptying that does not tell is a send's: dispatchSend tells once the handler has run, however it ends.
+    expect(src.split('resetInput(true)').length - 1).toBe(1)
+    expect(from('dispatchSend')).toMatch(/resetInput\(true\);[\s\S]*\n    try \{\n      const result = cb\([\s\S]*\n    \} finally \{[\s\S]*?\n      tellValue\(valueRef\.current, tableRef\.current\);\n    \}$/)
   })
 
   it('the handlers that splice text read liveText', () => {
