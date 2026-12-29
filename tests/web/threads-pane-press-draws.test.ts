@@ -29,6 +29,11 @@
  * a higher one, or one newly named in a step the main line has, needs an entry under "raised"
  * ({"at": "<step> > card|others|page > <component>" or "<step> > otherCards", "from", "to", "why"});
  * a step the main line has and this file has not needs one under "retired" ({"at": "<step>", "why"}).
+ * A place raised twice has an entry for each raise, the second from where the first ended. A count
+ * lowered under what its entry names has that entry rewritten to the count it has now, or taken out
+ * once nothing of the raise is left: the land compares with the commit before it, the deep test with
+ * an older one, and an entry that ends above the count answered the first and failed the second
+ * (2026-12-29: two bar parts lowered from 3 to 2, their entries left at 3).
  *
  * Not here (no layout on this DOM): what a draw costs in style, layout and paint; the browser member
  * is tests/e2e/browser/click-draws-heavy.spec.ts. Invented garden data.
@@ -283,12 +288,45 @@ function numbersOf(line: Line): Map<string, number> {
 }
 const MIN_WHY = 20
 const reasoned = (why: unknown): boolean => typeof why === 'string' && why.trim().length >= MIN_WHY
+/** Every count of the file by its place, `<step> > card|others|page > <component>` or `<step> > otherCards`. */
+function placesOf(file: CountsFile): Map<string, number> {
+  const out = new Map<string, number>()
+  for (const [stepName, line] of Object.entries(file.steps)) for (const [place, n] of numbersOf(line)) out.set(`${stepName}${SEP}${place}`, n)
+  return out
+}
+/** Is the way from `had` up to `n` named at `at`: one entry, or several, each from where the last ended. */
+function named(raised: readonly Raised[], at: string, had: number, n: number): boolean {
+  let reach = had
+  while (reach < n) {
+    const next = raised.find((e) => e.at === at && e.from === reach && e.to > reach && reasoned(e.why))
+    if (!next) return false
+    reach = next.to
+  }
+  return reach === n
+}
+/**
+ * The entries under "raised" that say more than the file holds, with no base to compare with: one that
+ * ends above the count its place has now. Such an entry is true against the commit before the change
+ * that lowered the count and false against any older one, so the land passed and the deep test failed.
+ */
+function saysMore(now: CountsFile): string[] {
+  const has = placesOf(now)
+  const top = new Map<string, Raised>()
+  for (const e of now.raised ?? []) if (typeof e.at === 'string' && (top.get(e.at)?.to ?? -1) < e.to) top.set(e.at, e)
+  const faults: string[] = []
+  for (const [at, e] of top) {
+    const n = has.get(at) ?? 0
+    if (n < e.to) faults.push(`${at}: ${n} now, and its entry under "raised" ends at ${e.to}. A count lowered since it was named: ${n > e.from ? `write ${n} as the entry's "to"` : `take the entry out, nothing of the raise from ${e.from} is left`}`)
+  }
+  return faults
+}
 /** `now` against `base` (the file where this change started): the numbers that went up and the steps that are gone, each with no entry that says why. */
 function wentUp(base: CountsFile | null, now: CountsFile): string[] {
   const faults: string[] = []
   for (const entry of [...(now.raised ?? []), ...(now.retired ?? [])]) {
     if (typeof entry.at !== 'string' || !reasoned(entry.why)) faults.push(`an entry under "raised" or "retired" names its place ("at") and gives a reason of ${MIN_WHY} letters or more ("why"): ${JSON.stringify(entry)}`)
   }
+  faults.push(...saysMore(now))
   if (!base) return faults
   for (const [stepName, line] of Object.entries(now.steps)) {
     const was = base.steps[stepName]
@@ -298,7 +336,7 @@ function wentUp(base: CountsFile | null, now: CountsFile): string[] {
     for (const [place, n] of numbersOf(line)) {
       const had = before.get(place) ?? 0
       const at = `${stepName}${SEP}${place}`
-      if (n > had && !(now.raised ?? []).some((e) => e.at === at && e.from === had && e.to === n && reasoned(e.why))) faults.push(`${at}: ${n}, ${had} on the main line. A count only goes down: find what draws it again, or name it under "raised" (from ${had}, to ${n}) with why`)
+      if (n > had && !named(now.raised ?? [], at, had, n)) faults.push(`${at}: ${n}, ${had} on the main line. A count only goes down: find what draws it again, or name it under "raised" (from ${had}, to ${n}) with why`)
     }
   }
   for (const stepName of Object.keys(base.steps)) {
@@ -600,6 +638,30 @@ describe('the counts', () => {
     expect(wentUp(base, { steps: { press: base.steps.press! } })).toEqual(['read: a step of the main line, and not in this file. Put it back, or name it under "retired" with why'])
     expect(wentUp(base, { steps: { press: base.steps.press! }, retired: [{ at: 'read', why: WHY }] })).toEqual([])
     expect(wentUp(null, { steps: { press: { card: { Card: 9 } } } }), 'nothing to compare with').toEqual([])
+  })
+
+  it('the rule catches an entry that ends above the count its place has now, with any base or none, and follows two raises of one place', () => {
+    const WHY = 'the head was split out of the list: the same work under two names'
+    const base: CountsFile = { steps: { press: { card: { Card: 2 }, others: {}, otherCards: 0, page: { List: 3 } } } }
+    const raised = (from: number, to: number) => ({ at: 'press > card > Card', from, to, why: WHY })
+    // Lowered from 5 to 4 after the raise to 5 was named: green against the commit before, red against the base of the raise.
+    const lowered: CountsFile = { steps: { press: { card: { Card: 4 }, page: { List: 3 } } }, raised: [raised(2, 5)] }
+    const said = 'press > card > Card: 4 now, and its entry under "raised" ends at 5. A count lowered since it was named: write 4 as the entry\'s "to"'
+    expect(wentUp({ steps: { press: { card: { Card: 5 }, page: { List: 3 } } } }, lowered), 'against the commit before').toEqual([said])
+    expect(wentUp(null, lowered), 'with nothing to compare with').toEqual([said])
+    expect(wentUp(base, lowered), 'against the base of the raise').toEqual([said, 'press > card > Card: 4, 2 on the main line. A count only goes down: find what draws it again, or name it under "raised" (from 2, to 4) with why'])
+    expect(wentUp(base, { ...lowered, raised: [raised(2, 4)] }), 'its entry rewritten').toEqual([])
+    // Lowered to where it was, or gone: nothing of the raise is left.
+    for (const card of [{ Card: 2 }, {}]) {
+      expect(wentUp(base, { steps: { press: { card, page: { List: 3 } } }, raised: [raised(2, 5)] })).toEqual([`press > card > Card: ${'Card' in card ? 2 : 0} now, and its entry under "raised" ends at 5. A count lowered since it was named: take the entry out, nothing of the raise from 2 is left`])
+    }
+    // Raised twice: an entry for each, the second from where the first ended, read against either base.
+    const twice: CountsFile = { steps: { press: { card: { Card: 5 }, page: { List: 3 } } }, raised: [raised(2, 3), raised(3, 5)] }
+    expect(wentUp(base, twice), 'against the older base').toEqual([])
+    expect(wentUp({ steps: { press: { card: { Card: 3 }, page: { List: 3 } } } }, twice), 'against the commit before the second').toEqual([])
+    expect(wentUp(base, { ...twice, raised: [raised(2, 3), raised(4, 5)] }), 'a raise from 3 to 4 nobody named').toEqual(['press > card > Card: 5, 2 on the main line. A count only goes down: find what draws it again, or name it under "raised" (from 2, to 5) with why'])
+    // A count back up after it was lowered needs its own entry: the first raise does not cover it.
+    expect(wentUp({ steps: { press: { card: { Card: 4 }, page: { List: 3 } } } }, { steps: { press: { card: { Card: 5 }, page: { List: 3 } } }, raised: [raised(2, 4)] })).toEqual(['press > card > Card: 5, 4 on the main line. A count only goes down: find what draws it again, or name it under "raised" (from 4, to 5) with why'])
   })
 })
 
