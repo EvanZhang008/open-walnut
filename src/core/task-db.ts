@@ -12,6 +12,7 @@
  */
 
 import Database, { walCheckpointsOffLoopOn, type Database as DatabaseType } from '../lib/sqlite.js';
+import { _resetServerProcessForTesting, inServerProcess, markServerProcess } from '../lib/server-process.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -161,19 +162,8 @@ export function getDb(): DatabaseType | null {
   }
 }
 
-/**
- * This process is a server (openOffLoop). A plugin's bundle holds a copy of this module of its own, which nobody
- * put in server mode: on 2026-12-28 and 12-29 it scanned every task row at its open and read them all on the
- * server's loop, up to 0.8 s at a time. The mark is the process's, so such a copy starts as the server's own did.
- */
-const SERVER_PROCESS = Symbol.for('open-walnut.taskStoreServerProcess');
-const markOf = globalThis as { [SERVER_PROCESS]?: true };
-
-/** A server put its task store in server mode in this process, this copy of the module's or another's. */
-export function inServerProcess(): boolean {
-  return markOf[SERVER_PROCESS] === true;
-}
-
+/** A plugin's own copy of this module in a server (lib/server-process.ts): it starts in server mode, and the WAL is the server's own copy's to empty. */
+const secondCopy = inServerProcess();
 /** A server's start (openOffLoop): its first open leaves the row repairs owed, for repairOwedRows. */
 let openOffLoopOn = inServerProcess();
 /** The next open is a server start's first: it defers the repairs. A reopen in a running server repairs in place. */
@@ -207,7 +197,7 @@ export const START_WORKER_DEADLINE_MS = 10_000;
  * src/hooks/shared.ts, and repairs nothing).
  */
 export function openOffLoop(): void {
-  markOf[SERVER_PROCESS] = true;
+  markServerProcess();
   openOffLoopOn = true;
   if (!db) deferNextOpen = true;
 }
@@ -220,7 +210,7 @@ export function openOffLoopArmed(): boolean {
 /**
  * A server's start, before its first open of this file (openOffLoop): the open's
  * `wal_checkpoint(TRUNCATE)` on a worker's connection, when there is a WAL to empty. Nothing in this
- * process has the file open yet, so only another process's connection can make it wait (5 s at
+ * process has the file open yet (a second copy of this module leaves the WAL alone), so only another process's connection can make it wait (5 s at
  * most, as at the open). Busy (another connection still reads the WAL's end) counts as done for this
  * start: what is left waits for the periodic checkpoint or the next start, never a second wait on
  * the loop. A failed worker, or one past START_WORKER_DEADLINE_MS, counts the same way: its native
@@ -228,7 +218,7 @@ export function openOffLoopArmed(): boolean {
  * 5 s) and then copy what is left in one call; the WAL is emptied by a later checkpoint.
  */
 export async function truncateWalBeforeOpen(): Promise<void> {
-  if (!openOffLoopOn || !deferNextOpen || db || walTruncatedBeforeOpen || isHostReplica()) return;
+  if (!openOffLoopOn || !deferNextOpen || db || secondCopy || walTruncatedBeforeOpen || isHostReplica()) return;
   const wal = fs.statSync(`${TASK_DB_PATH}-wal`, { throwIfNoEntry: false });
   // No WAL, or an empty one: nothing to move, and the open's own TRUNCATE has no frame to copy.
   if (!wal || wal.size === 0 || !fs.existsSync(TASK_DB_PATH)) return;
@@ -323,7 +313,7 @@ function openShared(): DatabaseType {
       // a worker just before (truncateWalBeforeOpen).
       if (truncatedBefore) {
         checkpoint = truncatedBefore;
-      } else if (!walLeftAtOpen(TASK_DB_PATH)) {
+      } else if (!secondCopy && !walLeftAtOpen(TASK_DB_PATH)) {
         try {
           checkpoint = handle.pragma('wal_checkpoint(TRUNCATE)');
         } catch (err) {
@@ -406,7 +396,7 @@ export function closeDb(): void {
 
 /** Tests: back to repairs at the open, none owed (a server's start set it in an earlier case). */
 export function _resetRowRepairsForTesting(): void {
-  delete markOf[SERVER_PROCESS];
+  _resetServerProcessForTesting();
   openOffLoopOn = false;
   deferNextOpen = false;
   rowRepairsOwed = false;

@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { startWalOverOffLoop } from './sqlite-wal-checkpoint.js';
+import { inServerProcess, markServerProcess } from '../lib/server-process.js';
 import fs from 'node:fs/promises';
 import { SESSIONS_DIR, WALNUT_HOME } from '../constants.js';
 import { isSessionProcessAlive } from '../utils/session-liveness.js';
@@ -848,10 +849,10 @@ function scanInPlace(db: NonNullable<ReturnType<typeof getDb>>): void {
 // connection's commit or too many rows to patch reads again; past SESSION_LOAD_DEADLINE_MS of
 // reads the first reader scans in place, its pages in the OS cache by then.
 
-/** enterSessionStoreServerMode was called (a server's start): full loads go through a worker. */
-let serverMode = false;
 /** WALNUT_SESSION_LOAD_OFF_LOOP=0: every load in place, as before (an instant revert). */
 const LOAD_OFF_LOOP = process.env.WALNUT_SESSION_LOAD_OFF_LOOP !== '0';
+/** enterSessionStoreServerMode was called (a server's start), or this is a plugin's own copy of the module in a server: full loads go through a worker. */
+let serverMode = LOAD_OFF_LOOP && STORE_CACHE_ENABLED && inServerProcess();
 /** Drops of the snapshot (invalidateSessionStoreCache): one during a worker's read means read again. */
 let storeDrops = 0;
 /** The load under way: the rows written meanwhile, patched in after it is applied. `failed`: it gave up, and its readers scan in place. */
@@ -862,6 +863,7 @@ const LOAD_PATCH_MAX = 100;
 
 /** A server's start (server.ts): from here every full load of the store reads its rows off the loop thread. */
 export function enterSessionStoreServerMode(): void {
+  markServerProcess();
   if (LOAD_OFF_LOOP && STORE_CACHE_ENABLED) serverMode = true;
   // Not on a host replica: its apply connection's writes wait for the lock inside SQLite, on the loop, and
   // give up after 5 s (asCopyWriter), where a slow disk's sync could outlast them.

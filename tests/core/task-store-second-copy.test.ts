@@ -8,6 +8,7 @@
  */
 import fsp from 'node:fs/promises'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { inServerProcess } from '../../src/lib/server-process.js'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-task-store-second-copy'))
@@ -16,6 +17,8 @@ type Copy = {
   tasks: typeof import('../../src/core/task-manager.js')
   db: typeof import('../../src/core/task-db.js')
   links: typeof import('../../src/core/task-remote-links.js')
+  sessions: typeof import('../../src/core/session-tracker.js')
+  sessionDb: typeof import('../../src/core/session-db.js')
 }
 const copies: Copy[] = []
 
@@ -26,13 +29,20 @@ async function newCopy(): Promise<Copy> {
     tasks: await import('../../src/core/task-manager.js'),
     db: await import('../../src/core/task-db.js'),
     links: await import('../../src/core/task-remote-links.js'),
+    sessions: await import('../../src/core/session-tracker.js'),
+    sessionDb: await import('../../src/core/session-db.js'),
   }
+  // Its hourly full compare would open the file again after a case closed it.
+  copy.tasks._setFullCompareForTesting(null)
   copies.push(copy)
   return copy
 }
 
 async function clear(): Promise<void> {
-  for (const c of copies.splice(0)) { c.db.closeDb(); c.tasks._resetForTesting(); c.db._resetRowRepairsForTesting() }
+  for (const c of copies.splice(0)) {
+    c.db.closeDb(); c.tasks._resetForTesting(); c.db._resetRowRepairsForTesting()
+    c.sessionDb.closeDb(); c.sessions._resetSessionTrackerForTesting()
+  }
   const { WALNUT_HOME } = await import('../../src/constants.js')
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
@@ -57,7 +67,7 @@ describe('a second copy of the task store in one process', () => {
 
   it('in a server: its open repairs nothing on the loop, its first load goes through a worker, and it reads what the server wrote since from the change log', async () => {
     const own = await firstCopy(true), second = await newCopy()
-    expect(second.db.inServerProcess()).toBe(true)
+    expect(inServerProcess()).toBe(true)
     // As the plugin's first use of the store was: a look at a remote link, which opens the file with no init.
     expect(second.links.isRemoteIdBlocked('jira', 'GARDEN-1')).toBe(false)
     expect(unrepaired(second)).toBe(1)
@@ -69,6 +79,10 @@ describe('a second copy of the task store in one process', () => {
     expect(await titles(second)).toEqual(['Mend the fence', 'Paint the gate', 'Water the beds'])
     expect(second.tasks._storeStatsForTesting()).toMatchObject({ inPlaceLoads: 0, offThreadLoads: 1, catchUps: 1 })
 
+    // The session store's copy reads its rows on a worker too.
+    await second.sessions.listSessions()
+    expect(second.sessions._sessionStoreStatsForTesting()).toMatchObject({ offThreadLoads: 1 })
+
     // And the other way: what the plugin writes is what the server reads.
     await second.tasks.addTask({ title: 'Sow the peas', project: 'Garden' })
     expect(await titles(own)).toEqual(['Mend the fence', 'Paint the gate', 'Sow the peas', 'Water the beds'])
@@ -78,7 +92,7 @@ describe('a second copy of the task store in one process', () => {
   it('in a process that is no server: its open repairs the rows and it loads in place, as before', async () => {
     await firstCopy(false)
     const second = await newCopy()
-    expect(second.db.inServerProcess()).toBe(false)
+    expect(inServerProcess()).toBe(false)
     expect(unrepaired(second)).toBe(0)
     expect(await titles(second)).toEqual(['Paint the gate', 'Water the beds'])
     expect(second.tasks._storeStatsForTesting()).toMatchObject({ inPlaceLoads: 1, offThreadLoads: 0 })
