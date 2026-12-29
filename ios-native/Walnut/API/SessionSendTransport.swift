@@ -49,7 +49,7 @@ protocol SessionSendTransport {
     func interruptSession(id: String) async throws -> SessionInterruptResult
     /// Voice mode: the person cut a reading short after hearing `heard` (best effort; a
     /// server that predates it answers 404). See `WalnutAPI.reportVoiceCut`.
-    func reportVoiceCut(id: String, heard: String) async throws
+    func reportVoiceCut(id: String, heard: String, unheard: String?) async throws
     /// What the session says beside its running step to the voice message `messageId`; nil when it says nothing.
     /// `unsaid`: the message before it whose words were never begun, so this answer covers that one too.
     func voiceAnswerBeside(id: String, text: String, messageId: String, unsaid: String?) async throws -> String?
@@ -99,7 +99,7 @@ extension SessionSendTransport {
     }
 
     /// A transport with no voice channel has nowhere to say it.
-    func reportVoiceCut(id: String, heard: String) async throws {}
+    func reportVoiceCut(id: String, heard: String, unheard: String?) async throws {}
 
     func voiceAnswerBeside(id: String, text: String, messageId: String, unsaid: String?) async throws -> String? { nil }
 }
