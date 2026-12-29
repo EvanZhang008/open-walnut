@@ -141,6 +141,27 @@ describe('Walnut in use holds restarts apart', () => {
     expect(urgent(base, 'HEAD')).toBe(`${git('rev-parse', '--short', fix)} a data fix`)
     expect(urgent(fix, 'HEAD')).toBe('')
     expect(urgent('', 'HEAD')).toBe('')
+    // One message lets one deploy through: what production holds a commit for already goes with the batch.
+    commit('fix(list): it opens', 'Deploy-Urgent: asked m-1')
+    const asked = git('rev-parse', 'HEAD')
+    expect(urgent(fix, 'HEAD')).toBe(`${git('rev-parse', '--short', asked)} asked m-1`)
+    commit('fix(list): and closes', 'Deploy-Urgent: asked m-1')
+    expect(urgent(asked, 'HEAD')).toBe('')
+    commit('fix(menu): it opens', 'Deploy-Urgent: asked m-2')
+    const second = git('rev-parse', 'HEAD')
+    expect(urgent(asked, 'HEAD')).toBe(`${git('rev-parse', '--short', second)} asked m-2`)
+    commit('fix(store): keep the rows again', 'Deploy-Urgent: a data fix')
+    expect(urgent(second, 'HEAD')).toBe(`${git('rev-parse', '--short', 'HEAD')} a data fix`)
+    // Several trailers in one commit are each judged; one that names no message waits.
+    const third = git('rev-parse', 'HEAD')
+    commit('fix(a): two', 'Deploy-Urgent: asked m-2\nDeploy-Urgent: asked m-3')
+    expect(urgent(third, 'HEAD')).toBe(`${git('rev-parse', '--short', 'HEAD')} asked m-3`)
+    const both = git('rev-parse', 'HEAD')
+    commit('fix(b): again', 'Deploy-Urgent: asked m-3')
+    commit('fix(c): none named', 'Deploy-Urgent: asked')
+    expect(urgent(both, 'HEAD')).toBe('')
+    commit('fix(d): rows', 'Deploy-Urgent: asked m-2\nDeploy-Urgent: lost rows; and more')
+    expect(urgent(both, 'HEAD')).toBe(`${git('rev-parse', '--short', 'HEAD')} lost rows; and more`)
   })
 
   it('defaults: one restart per 10 minutes, 5 once nobody uses Walnut, 10 minutes without input is out of use; dev-prod.sh checks again right before its stop (2026-12-11)', () => {

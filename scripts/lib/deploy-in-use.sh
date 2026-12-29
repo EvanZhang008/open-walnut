@@ -331,10 +331,20 @@ dq_quiet_recheck() {
 
 # "<short commit> <why>" of the first commit in $1..$2 with a Deploy-Urgent trailer, else nothing. One whose
 # why starts "asked" (the user waits for it in a chat) only when no other is there: it still waits for a pause.
+# One message lets one deploy through: a commit asked by a message that production ($1) already holds a commit for
+# goes with the batch, as any follow-up does, and so does one that names no message (2026-12-28: six commits of one message restarted it six times).
+DQ_ASKED_BACK=600
 dq_urgent() {
   [[ -n "${1:-}" && -n "${2:-}" ]] || return 0
-  git -C "$SERVE_ROOT" log --format='%h %(trailers:key=Deploy-Urgent,valueonly,separator=%x3B )' "$1..$2" 2>/dev/null \
-    | awk 'NF > 1 && $2 != "asked" { print; f = 1; exit } NF > 1 && !a { a = $0 } END { if (!f && a) print a }' || true
+  local t='%x1F%(trailers:key=Deploy-Urgent,valueonly,separator=%x1F)'
+  { git -C "$SERVE_ROOT" log -n "$DQ_ASKED_BACK" --format="served$t" "$1"; git -C "$SERVE_ROOT" log --format="%h$t" "$1..$2"; } 2>/dev/null \
+    | awk -F "$(printf '\037')" '{ for (i = 2; i <= NF; i++) {
+        split($i, w, " ")
+        if (w[1] == "") continue
+        if ($1 == "served") { if (w[1] == "asked") had[w[2]] = 1; continue }
+        if (w[1] != "asked") { print $1 " " $i; f = 1; exit }
+        if (w[2] != "" && !(w[2] in had) && !a) a = $1 " " $i
+      } } END { if (!f && a) print a }' || true
 }
 # $1, as dq_urgent says it, is a fix the user waits for in a chat: it skips the gap, never a pause in what they
 # type, and a restart that lacks it does not hurry for it.
