@@ -66,13 +66,18 @@ DQ_GAP="${WALNUT_DEPLOY_MIN_GAP_SECS:-600}"
 # median of 381 in a day). No shorter: a build takes about 5 minutes and may begin 125 s after a restart,
 # so the build, not this gap, sets the pace. The runner picks one of the two each round (dq_gap_pick);
 # someone who comes back while a build runs gets the whole gap again (dq_hold_in_use).
-# WALNUT_DEPLOY_MIN_GAP_SECS alone sets both.
+# That is the first deploy after they left. The ones after it, while still nobody is there, come at least
+# DQ_AWAY_NEXT apart (2026-12-29: 10 of 14 restarts of one evening came with nobody there, 5 to 8 minutes
+# apart; nobody waits then, and each costs the sessions and the machine). A dq_urgent of a named kind keeps the shorter one.
+# WALNUT_DEPLOY_MIN_GAP_SECS alone sets them all.
 DQ_GAP_WHOLE=$DQ_GAP
 DQ_AWAY_GAP="${WALNUT_DEPLOY_AWAY_GAP_SECS:-${WALNUT_DEPLOY_MIN_GAP_SECS:-300}}"
 [[ "$DQ_AWAY_GAP" =~ ^[0-9]+$ ]] && DQ_AWAY_GAP=$(( 10#$DQ_AWAY_GAP )) || DQ_AWAY_GAP=300
 (( DQ_AWAY_GAP <= DQ_GAP )) || DQ_AWAY_GAP=$DQ_GAP
-dq_gap_pick() { # $1 = 1: nobody uses Walnut
-  if [[ "${1:-}" == 1 ]]; then DQ_GAP=$DQ_AWAY_GAP; else DQ_GAP=$DQ_GAP_WHOLE; fi
+DQ_AWAY_NEXT="${WALNUT_DEPLOY_AWAY_NEXT_GAP_SECS:-${WALNUT_DEPLOY_AWAY_GAP_SECS:-${WALNUT_DEPLOY_MIN_GAP_SECS:-1200}}}"
+[[ "$DQ_AWAY_NEXT" =~ ^[0-9]+$ ]] && DQ_AWAY_NEXT=$(( 10#$DQ_AWAY_NEXT )) || DQ_AWAY_NEXT=1200
+dq_gap_pick() { # $1 = 1: nobody uses Walnut; 2: and nobody did at the last restart either
+  case "${1:-}" in 1) DQ_GAP=$DQ_AWAY_GAP ;; 2) DQ_GAP=$DQ_AWAY_NEXT ;; *) DQ_GAP=$DQ_GAP_WHOLE ;; esac
 }
 # After any deploy attempt (dev-prod.sh's own 120 s cooldown answers sooner). WALNUT_DEPLOY_ATTEMPT_GAP_SECS
 # for tests, whose stub has no cooldown.
@@ -136,7 +141,7 @@ if [[ -f "$(dirname "${BASH_SOURCE[0]}")/deploy-in-use.sh" ]]; then
   . "$(dirname "${BASH_SOURCE[0]}")/deploy-in-use.sh"
 else
   DQ_USE_GAP=0; DQ_USE_GAP_ANY=0; DQ_USE_IDLE=0; DQ_USE_SETTLE=0; DQ_USE_FLOOR=0; DQ_USE_MAX=0; DQ_QUIET=0; DQ_QUIET_MAX=0; DQ_QUIET_SETTLE=0
-  dq_in_use() { :; }; dq_use_read() { DQ_USE_NOW=; DQ_USE_MAC=0; }; dq_urgent() { :; }; dq_asked() { return 1; }; dq_hold_in_use() { :; }; dq_wait_quiet() { :; }; dq_quiet_recheck() { :; }; dq_quiet_back() { return 1; }
+  dq_in_use() { :; }; dq_use_read() { DQ_USE_NOW=; DQ_USE_MAC=0; }; dq_urgent() { :; }; dq_asked() { return 1; }; dq_left_before() { return 1; }; dq_hold_in_use() { :; }; dq_wait_quiet() { :; }; dq_quiet_recheck() { :; }; dq_quiet_back() { return 1; }
 fi
 DQ_BUSY_LOAD="${WALNUT_DEPLOY_BUSY_LOAD:-4}"
 [[ "$DQ_BUSY_LOAD" =~ ^[0-9]+(\.[0-9]+)?$ ]] || DQ_BUSY_LOAD=4
@@ -418,7 +423,7 @@ dq_hold_gap() {
   [[ "$poll" =~ ^[0-9]+$ ]] && (( poll > 0 )) || poll=5
   at="$(dq_num "$(dq_dir)/stop-at")"
   # Begun with nobody there (the runner's note): the last restart asks for the shorter gap here too.
-  [[ ! -f "$(dq_dir)/stop-away" ]] || dq_gap_pick 1
+  [[ ! -f "$(dq_dir)/stop-away" ]] || dq_gap_pick "$(dq_num "$(dq_dir)/stop-away")"
   now="$(date +%s)"
   dq_build_took "$now"
   # A restart since the runner wrote stop-at (the Mac app's update during the build) moves it later.
@@ -426,7 +431,7 @@ dq_hold_gap() {
   (( at > now && at - now <= DQ_GAP )) || return 0
   local per="at most one restart per $(( DQ_GAP / 60 )) min"
   [[ ! -f "$(dq_dir)/stop-in-use" ]] || per="at most one restart per $(( DQ_USE_GAP / 60 )) min while Walnut is in use"
-  [[ ! -f "$(dq_dir)/stop-away" ]] || per="at most one restart per $(( DQ_AWAY_GAP / 60 )) min while nobody uses Walnut"
+  [[ ! -f "$(dq_dir)/stop-away" ]] || per="at most one restart per $(( DQ_GAP / 60 )) min while nobody uses Walnut"
   dq_log "the build is ready: production stops at $(dq_clock "$at"), once the gap since the last restart is over ($per)"
   dq_hold_set "for the gap since the last restart to end at $(dq_utc "$at") ($per)"
   # Never longer than a gap by this shell's own clock, whatever the wall clock does meanwhile.
@@ -916,6 +921,7 @@ dq_runner() {
     ! dq_asked "$urgent" || DQ_ASKED=1
     dq_use_read; use="$DQ_USE_NOW"; [[ -z "$use" || "$DQ_USE_MAC" == 1 ]] || { use_seen=$now; use_where="${use%%,*}"; }   # this Mac's own idle time needs no settling
     away=0; [[ -n "$use" ]] || (( ${use_seen:-0} + DQ_USE_SETTLE > now )) || away=1
+    (( away == 0 )) || ! dq_left_before "$last" || away=2
     [[ -z "$urgent" || "$DQ_ASKED" == 1 ]] || away=1   # one of a named kind: the shortest gap, whoever is there
     dq_gap_pick "$away"
     dq_prebuild_fit
@@ -923,7 +929,9 @@ dq_runner() {
     (( at + DQ_ATTEMPT_GAP - now > wait )) && wait=$(( at + DQ_ATTEMPT_GAP - now ))
     if [[ "$nogap" != "1" ]] && (( wait > 0 )); then
       dq_put "$q/next-at" "$(( now + wait ))"
-      # no held_at: this wait ends inside the busy stretch (DQ_BUSY_GAP), counted from the same restart
+      # The longer gap of a user who left before it ends past the memory's hold (DQ_MEM_GAP): held_at gives that its window.
+      (( away != 2 )) || held_at=$(( now + (wait < 10 ? wait : 10) ))
+      # no held_at: with anyone else this wait ends inside the busy stretch (DQ_BUSY_GAP), counted from the same restart
       sleep $(( wait < 10 ? wait : 10 ))
       continue
     fi
@@ -1146,7 +1154,7 @@ dq_runner() {
     rm -f "$q/stop-at"
     stop=$(( last + DQ_GAP )); (( inuse == 0 || use_end <= stop )) || stop=$use_end
     rm -f "$q/stop-in-use" "$q/stop-away"; (( inuse == 0 )) || dq_put "$q/stop-in-use" "1"
-    (( away == 0 || inuse == 1 )) || dq_put "$q/stop-away" "1"
+    (( away == 0 || inuse == 1 )) || dq_put "$q/stop-away" "$away"
     [[ "$nogap" == "1" ]] || (( stop <= $(date +%s) )) || dq_put "$q/stop-at" "$stop"
     # Nobody used Walnut as the build began (and nothing urgent waits), or the gap of its use was over:
     # who is at it by its stop is read again there (dq_hold_in_use), and a person back at this Mac has the
@@ -1302,7 +1310,7 @@ dq_request() {
   dq_put "$q/requests/$id" "$sha"
   dq_start_runner "$q"
   if [[ "${WALNUT_DEPLOY_NO_WAIT:-0}" == "1" ]]; then
-    echo "Deploy queued: ${sha:0:12} goes out with the next deploy (at most one restart per $(( DQ_GAP / 60 )) min); not waiting. State: $q"
+    echo "Deploy queued: ${sha:0:12} goes out with the next deploy (at most one restart per gap); not waiting. State: $q"
     return 0
   fi
   # The default wait covers a busy Mac's longer gap, a move's hold and the wait for a pause in the
@@ -1353,7 +1361,7 @@ dq_request() {
       line="Deploy queued: the data disk is nearly full ($disk, under $DQ_MIN_FREE_GB GiB) and a build would pause every Walnut write; the next deploy goes once there is room, at $(dq_clock "$next") at the latest, with the newest commit then, which includes ${sha:0:12}."
     elif [[ -f "$q/next-at" ]]; then
       next="$(dq_num "$q/next-at")"
-      line="Deploy queued: production restarted recently, and restarts at most once per $(( DQ_GAP / 60 )) min; the next deploy builds from $(dq_clock "$next") with the newest commit then, which includes ${sha:0:12}, and goes live once that gap is over."
+      line="Deploy queued: production restarted recently, and restarts at most once per gap; the next deploy builds from $(dq_clock "$next") with the newest commit then, which includes ${sha:0:12}, and goes live once that gap is over."
     fi
     if [[ -n "$line" && "$line" != "$said" ]]; then echo "$line"; said="$line"; fi
     now="$(date +%s)"

@@ -644,6 +644,19 @@ describe.concurrent('the deploy queue', () => {
       await runnerGone(f)
     }, 120_000)
 
+    it('with nobody there the first deploy goes on the short gap, and the next ones keep the least time in use', async () => {
+      const env = { ...knobs, WALNUT_DEPLOY_AWAY_NEXT_GAP_SECS: '25', WALNUT_DEPLOY_PREBUILD_SECS: '5' }
+      const first = fixture(), later = fixture()
+      const t0 = Math.floor(Date.now() / 1000)
+      fs.writeFileSync(path.join(first.tmp, 'open-walnut-dev-prod.last-success'), String(t0 - 10)); stampNow(later)
+      const runs = [call(first, { ...env, WALNUT_DEPLOY_MAC_IDLE_TEST: at(first, 602) }), call(later, { ...env, WALNUT_DEPLOY_MAC_IDLE_TEST: at(later, 5000) })]
+      for (const r of await Promise.all(runs.map((c) => c.done))) expect(r.code, r.stderr).toBe(0)
+      const stop = (f: Fixture) => deploys(f).find((d) => d.kind === 'stop')!.at
+      expect(stop(first)).toBeLessThan(stop(later))
+      expect(stop(later)).toBeGreaterThanOrEqual(t0 + 24)
+      await runnerGone(first); await runnerGone(later)
+    }, 120_000)
+
     it('a fix for a broken production does not wait the hour when production answers nothing', async () => {
       const f = fixture()
       fs.mkdirSync(f.queue, { recursive: true })
@@ -1271,7 +1284,7 @@ echo "$bundle" > "$here/.walnut-web-swap-bundle"
     await nextRound()
     expect(runnerPid(f)).toBe(pid)
     expect(log()).not.toMatch(/starts again/)
-    write(`${src}\nDQ_GAP=1 DQ_GAP_WHOLE=1 DQ_AWAY_GAP=1\n`)
+    write(`${src}\nDQ_GAP=1 DQ_GAP_WHOLE=1 DQ_AWAY_GAP=1 DQ_AWAY_NEXT=1\n`)
     const r = await waits.done
     expect(r.code, r.stderr).toBe(0)
     expect(r.stdout).toMatch(/production serves it now/)

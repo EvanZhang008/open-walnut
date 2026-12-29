@@ -177,20 +177,21 @@ describe('Walnut in use holds restarts apart', () => {
     expect(urgent(last, 'HEAD')).toBe(`${git('rev-parse', '--short', 'HEAD')} security: a door stood open`)
   })
 
-  it('defaults: one restart per 20 minutes while someone uses Walnut, 10 as a base, 5 once nobody does, 10 minutes without input is out of use; dev-prod.sh checks again right before its stop (2026-12-11)', () => {
+  it('defaults: one restart per 20 minutes while someone uses Walnut, 10 as a base, 5 once nobody does and 20 after that first one, 10 minutes without input is out of use; dev-prod.sh checks again right before its stop (2026-12-11)', () => {
     const src = fs.readFileSync(path.join(SCRIPTS, 'lib', 'deploy-in-use.sh'), 'utf8')
     expect(src).toMatch(/^DQ_USE_GAP="\$\{WALNUT_DEPLOY_IN_USE_GAP_SECS:-1200\}"$/m)
     expect(src).toMatch(/\|\| DQ_USE_GAP=1200$/m)
     expect(src).toMatch(/^DQ_USE_IDLE="\$\{WALNUT_DEPLOY_IN_USE_IDLE_SECS:-600\}"$/m)
     expect(src).toMatch(/\|\| DQ_USE_IDLE=600$/m)
-    const out = spawnSync('bash', ['-c', `source "${LIB}"; echo "$DQ_USE_GAP $DQ_USE_IDLE $DQ_GAP $DQ_USE_FLOOR $DQ_USE_MAX"; dq_gap_pick 1; dq_prebuild_fit; echo "$DQ_GAP $DQ_PREBUILD $DQ_BUSY_GAP"; dq_gap_pick 0; dq_prebuild_fit; echo "$DQ_GAP $DQ_PREBUILD $DQ_BUSY_GAP"`], {
+    const out = spawnSync('bash', ['-c', `source "${LIB}"; echo "$DQ_USE_GAP $DQ_USE_IDLE $DQ_GAP $DQ_USE_FLOOR $DQ_USE_MAX"; dq_gap_pick 1; dq_prebuild_fit; echo "$DQ_GAP $DQ_PREBUILD $DQ_BUSY_GAP"; dq_gap_pick 0; dq_prebuild_fit; echo "$DQ_GAP $DQ_PREBUILD $DQ_BUSY_GAP"; dq_gap_pick 2; echo "$DQ_GAP"`], {
       encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: os.tmpdir() },
     })
-    const [first, away, back] = out.stdout.trim().split('\n')
+    const [first, away, back, next] = out.stdout.trim().split('\n')
     const [gap, idle, base, floor, max] = first!.split(' ').map(Number)
     // The shorter gap: a build begins once dev-prod.sh's cooldown is over, and a busy Mac still holds it 55 s.
     expect([away, back]).toEqual(['300 175 180', '600 475 180'])
     expect([gap, idle, floor, max]).toEqual([1200, 600, 0, 2400])
+    expect(next).toBe('1200')
     expect(gap).toBeGreaterThanOrEqual(base)
     // Right after the gap's hold and before the server is stopped, never on a forced deploy.
     const dp = fs.readFileSync(path.join(SCRIPTS, 'dev-prod.sh'), 'utf8')
@@ -203,6 +204,13 @@ describe('Walnut in use holds restarts apart', () => {
     expect(stopAt).toBeGreaterThan(useAt)
     expect(dp.match(/dq_hold_in_use; fi/g)).toHaveLength(1)
     expect(dp.slice(lastWait, useAt + 80)).toMatch(/if \[\[ "\$\{WALNUT_DEVPROD_FORCE:-0\}" != "1" \]\] && declare -F dq_hold_in_use/)
+  })
+  it('tells the first deploy after they left from the ones that follow, by the newest of the Mac and Walnut input (2026-12-29)', () => {
+    const left = (mac: string, use: string, ago: number) => spawnSync('bash', ['-c', `source "${LIB}"; dq_left_before $(( $(date +%s) - ${ago} ))`], { env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: home(), WALNUT_DEPLOY_MAC_IDLE_TEST: mac, WALNUT_DEPLOY_IN_USE_TEST: use } }).status === 0
+    expect(left('900', 'idle', 700)).toBe(false)
+    expect(left('2000', 'idle', 700)).toBe(true)
+    expect(left('2000', '900 ios', 700)).toBe(false)
+    expect(left('', 'idle', 700)).toBe(true)
   })
   it('a build begun with nobody there stops at the shorter gap, and whoever comes back before the switch, or a restart since, gets the whole one (2026-12-24)', () => {
     const h = home()

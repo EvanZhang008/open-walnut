@@ -131,6 +131,15 @@ dq_tracked_age() {
   printf '%s %s\n' $(( now - end )) "$src"
 }
 
+# Nobody had used Walnut or this Mac for DQ_USE_IDLE when production last restarted ($1): a deploy went
+# out since they left, so the next one is not the first (dq_gap_pick 2).
+dq_left_before() {
+  local mac age now; mac="$(dq_mac_idle)"; age="$(dq_input_age)"; age="${age%% *}"
+  [[ -n "$age" ]] && { [[ -z "$mac" ]] || (( age < mac )); } || age="$mac"
+  now="$(date +%s)"
+  (( ${1:-0} > 0 )) && { [[ -z "$age" ]] || (( now - age + DQ_USE_IDLE <= $1 )); }
+}
+
 # Where a person's input reached Walnut in the last DQ_USE_IDLE seconds, "<where>, <n> min ago", else
 # nothing (dq_input_age).
 dq_input_where() { if [[ "$1" == dictation ]]; then printf 'a dictation'; elif [[ "$1" == ios ]]; then printf 'input in the phone app'; elif [[ "$1" == remote ]]; then printf 'use from a phone or a remote page'; elif [[ "$1" == test ]]; then printf 'input'; else printf 'input in the web console or the Mac app'; fi; }
