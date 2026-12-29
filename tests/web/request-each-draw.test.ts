@@ -324,7 +324,7 @@ describe.each([['one look', false], ['the lighter card', true]] as const)('a Req
     await load(row(150, [done], { decided: [picked], picks: [picked] }))
     expect([options(), times('The first bed is dug.'), times('The first bed is planted.')], words(host)).toEqual([0, 0, 0])
   })
-  it('it folds as the card is next drawn, never under his eyes, and neither do his words once somebody replies', async () => {
+  it('it folds as the card is next drawn, never under his eyes; his words stay while what is right after them is not handled', async () => {
     const mine = () => Array.from(host.querySelectorAll('.org-request-said')).map(words).filter((x) => x.includes('same')).length
     await load(STEPS[0]![1])
     await draw(STEPS[1]![1], true)
@@ -334,9 +334,9 @@ describe.each([['one look', false], ['the lighter card', true]] as const)('a Req
     expect([options(), mine()], 'after Hide all').toEqual([0, 1])
     await draw(STEPS[2]![1], true)
     expect([options(), mine(), times(WAITS)], 'replied to as he looks').toEqual([0, 1, 0])
-    expect(drawsOther(ID)).toBe(true)
+    expect(drawsOther(ID), 'nothing more to fold').toBe(false)
     await act(async () => { foldAll() })
-    expect([options(), mine()], 'and hidden').toEqual([0, 0])
+    expect([options(), mine()], 'and Hide all pressed').toEqual([0, 1])
     expect(words(host), 'what waits for him never is').toContain('Leeks in the third bed too?')
   })
 })

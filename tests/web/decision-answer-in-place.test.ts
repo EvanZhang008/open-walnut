@@ -160,10 +160,12 @@ describe.each([['the agent opened the thread with', true], ['asked under words o
       expect([count(said), count('No reply yet'), host.querySelectorAll('[data-testid="org-thread-decided-options"]').length], host.textContent!).toEqual([1, 1, 1])
     })
 
-    it('is one line over the reply he has not read, which stands whole; pressed, it is whole again with the reply right after his answer', async () => {
+    it('is one line over his answer and the reply he has not read, which stand whole; pressed, the question is whole again over them', async () => {
       await draw(new Thread(post).answers(sent, 30).replies(NEWS, 20))
-      expect(answered(), host.textContent!).toEqual([[ASK, pick ? `Chose ${pick}: ${said}` : `Replied: ${said}`]])
-      expect([entries(WORDS).length, count(NEWS), count('No reply yet')], host.textContent!).toEqual([0, 1, 0])
+      expect(answered(), host.textContent!).toEqual([[ASK, pick ? `Chose ${pick}` : 'Replied']])
+      // The reply says what it answers: his words right over it, until he read it.
+      expect([entries(WORDS).length, count(said), count(NEWS), count('No reply yet')], host.textContent!).toEqual([0, 1, 1, 0])
+      expect(host.textContent!.indexOf(NEWS), host.textContent!).toBeGreaterThan(host.textContent!.indexOf(said))
       expect(host.querySelectorAll('[data-testid="org-thread-decided-options"]').length).toBe(0)
       await openLines()
       const text = together(ASK, said).textContent!
@@ -240,12 +242,12 @@ describe('of several he answered all are in one line with none of his words, and
     expect(count('No reply yet'), host.textContent!).toBe(1)
     expect(ends(), host.textContent!).toEqual(BOTH)
   })
-  it('its reply is unread: one line for the three, that reply whole, and it opens each', async () => {
+  it('its reply is unread: one line for the three, his last answer and that reply whole, and it opens each', async () => {
     await draw(three().replies(NEWS, 30))
     expect(ends(), host.textContent!).toEqual([0])
-    expect([count(NEWS), wholes()], host.textContent!).toEqual([1, []])
+    expect([count(LAST), count(NEWS), wholes()], host.textContent!).toEqual([1, 1, []])
     await act(async () => { host.querySelector('[data-testid="org-request-read"]')!.dispatchEvent(new (window as Loose).Event('click', { bubbles: true })) })
-    expect(wholes()).toEqual(['mine to the first', 'mine to the second', LAST])
+    expect([wholes(), count(LAST)]).toEqual([['mine to the first', 'mine to the second'], 1])
   })
   it('what comes while he looks folds nothing: the line is there when the card is drawn anew', async () => {
     const x = three()
@@ -258,7 +260,11 @@ describe('of several he answered all are in one line with none of his words, and
     expect([wholes(), count(LAST), count(NEWS), ends().length], host.textContent!).toEqual([[], 1, 1, 1])
     noteCleared([x.id], [], [])
     await draw(x)
-    expect([wholes(), count(LAST), count(NEWS), ends().length], 'his Hide all: ' + host.textContent!).toEqual([[], 0, 1, 1])
+    expect([wholes(), count(LAST), count(NEWS), ends().length], 'his Hide all, the reply unread: ' + host.textContent!).toEqual([[], 1, 1, 1])
+    x.read(20)
+    noteCleared([x.id], [], [])
+    await draw(x)
+    expect(count(LAST), 'the reply read: ' + host.textContent!).toBe(0)
   })
   // Which answer a reply is for is what the store kept, never only when it came.
   const FIRST = 'mine to the first', SECOND = 'mine to the second'

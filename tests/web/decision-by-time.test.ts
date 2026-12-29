@@ -84,6 +84,7 @@ const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { useAckStay } = await import('../../web/src/components/org/useAckStay')
 const { clock } = await import('../../web/src/components/org/thread-card-text')
+const { drawsOther } = await import('../../web/src/components/org/drawn-open')
 const { setAnswerBeforeAsk } = await import('../../src/core/org/answer-before-ask-switch.js')
 const { setChoiceReads } = await import('../../src/core/org/choice-reads-switch.js')
 await import('../../web/src/components/org/reads-nothing-switch')
@@ -272,6 +273,22 @@ function lost(t: Row, opened: boolean): string[] {
   return [...new Set(mine)].filter((w) => w.split(/(?<=[.?]) /).some((x) => !shown.includes(flat(x)))).map((w) => `${opened ? 'nowhere on the card' : 'his to read, and not in sight'}: ${w}`)
 }
 
+/** The minutes said in the open in each Request, no line of what he handled among them: what such a line says of him is not his words. */
+const inSight = (): Set<number> => new Set([...host.querySelectorAll('[data-testid="org-thread-boxes"] [data-request]:not([data-folded])')].flatMap((li) => {
+  const own = li.cloneNode(true) as Element
+  for (const line of [...own.querySelectorAll('[data-testid="org-request-read"]')]) line.remove()
+  return minutes(own.textContent ?? '')
+}))
+/**
+ * His own words fold with what he handled, but where the message right before or right after them, in their Request, is not handled yet (2026-12-29:
+ * his typed answer was in the line, and the reply to it, unread, stood alone). Asked with every line open; `seen`: what stood in the open before.
+ */
+function hidden(t: Row, seen: ReadonlySet<number>): string[] {
+  const his = new Set((t.messages as Array<{ text: string }>).flatMap((m) => minutes(m.text)))
+  const open = new Set(statusItemsOf(t as never).filter((x) => ['read', 'decide'].includes(messageStatus(x.item, Date.now()) as string)).flatMap((x) => { const r = (x as { reply?: { r: { text: string; ask?: string } } }).reply?.r; return minutes(`${r?.text ?? ''} ${r?.ask ?? ''}`) }))
+  return stands().flatMap(({ said }) => { const by = [...new Set(said)].sort((a, b) => a - b); return by.filter((m, i) => his.has(m) && !seen.has(m) && (open.has(by[i - 1]!) || open.has(by[i + 1]!))) }).map((m) => `his words in a line, beside what he has not handled: w${m}`)
+}
+
 beforeAll(() => { setReadsNothingRead(() => true); setAnswerBeforeAsk(true); setChoiceReads(true); vi.useFakeTimers({ toFake: ['Date'] }) })
 afterAll(async () => { vi.useRealTimers(); setReadsNothingRead(() => false); setAnswerBeforeAsk(false); setChoiceReads(false); _resetThreadsBackendForTesting(undefined); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
 beforeEach(async () => {
@@ -317,10 +334,10 @@ for (const [w, [look, open]] of WAYS.entries()) describe(`${look}, ${open}`, () 
     const waits = (then === 'it waits' || then === 'he put it off') && (after === 'nothing' || after === 'a reply'), shut = breaks(false, waits), name = `${look}, ${open}; ${opens}; ${then}; ${after}`
     if (process.env.BYTIME_HTML?.split('|').includes(name)) console.log(`HTML\t${name}\t${host.innerHTML.replace(/\n/g, ' ')}\nJSON\t${JSON.stringify(await read())}`)
     const t = await read(), gone = lost(t, false)
-    const before = stands().map((b) => `${b.request ? '' : 'OUT'}[${b.said}]`).join(' ')
+    const before = stands().map((b) => `${b.request ? '' : 'OUT'}[${b.said}]`).join(' '), seen = inSight()
     await openAll()
     if (process.env.BYTIME_HTML?.split('|').includes(name)) console.log(`OPEN\t${name}\t${host.innerHTML.replace(/\n/g, ' ')}`)
-    const broken = [...new Set([...shut, ...gone, ...breaks(true, waits), ...lost(t, true)])]
+    const broken = [...new Set([...shut, ...gone, ...breaks(true, waits), ...lost(t, true), ...(open === 'loaded' ? hidden(t, seen) : [])])]
     if (process.env.BYTIME) console.log(`SHAPE\t${look}, ${open}\t${opens}\t${then}\t${after}\t${before}\t${stands().map((b) => `${b.request ? '' : 'OUT'}[${b.said}]`).join(' ')}\t${JSON.stringify(broken)}`)
     expect(broken).toEqual([])
   })
@@ -355,5 +372,31 @@ describe.each(['the card', 'the lighter card'] as const)('%s, two Requests with 
     expect([...new Set([...shut, ...breaks(true), ...lost(t, true)])]).toEqual([])
     expect(waits).toEqual(open.map((q) => [q === BENCH ? '1' : '2', q]))
     expect([home(BENCH), home(GATE)]).toEqual([['1'], ['2']])
+  })
+})
+
+// 2026-12-28, the user: his own words fold with what he handled, but where the message right beside them is not handled yet.
+describe.each(['the card', 'the lighter card'] as const)('%s, his typed answer beside the reply to it', (look) => {
+  const HIS = 'Ask the neighbour first, w20.', REPLY = 'The path is swept, w30.'
+  /** How often his words, the reply and the question stand in the open, no line of what he handled among them. */
+  const inOpen = () => {
+    const own = host.querySelector('[data-testid="org-thread-boxes"]')!.cloneNode(true) as Element
+    for (const line of [...own.querySelectorAll('[data-testid="org-request-read"]')]) line.remove()
+    return [HIS, REPLY, 'Which bench goes, w10?'].map((words) => (own.textContent ?? '').split(words).length - 1)
+  }
+  it('stands while the reply is unread, the question in its line; read as he looks, nothing moves; the next drawing folds it', async () => {
+    if (look === 'the lighter card') flags.threads_light_card = true
+    await he(1, 'The path'); await asks(10); await answered('', HIS); await says(30)
+    go(60)
+    await draw(await read())
+    expect(inOpen(), 'unread, loaded anew').toEqual([1, 1, 0])
+    expect(drawsOther(id), 'a new drawing is the same one').toBe(false)
+    const under = (await read()).messages.find((m: any) => (m.replies ?? []).some((r: any) => r.text === REPLY))!.id
+    await store.patchThread(NODE, id, { ack_answer: under, ack_answer_at: at(30) } as never, 'human')
+    await draw(await read(), false)
+    expect(inOpen(), 'read as he looks').toEqual([1, 1, 0])
+    expect(drawsOther(id), 'a new drawing folds it').toBe(true)
+    await draw(await read())
+    expect(inOpen()[0], 'read, loaded anew').toBe(0)
   })
 })

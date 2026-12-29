@@ -12,6 +12,9 @@ import type { RequestHead } from './request-runs';
 /** One thing of a Request in the order it was said: a sentence of his by its id, or an answer, and whether that is put away. */
 export interface SaidAt { id: string; his: boolean; /** Nothing answered this sentence of his yet. */ waits?: boolean; away?: boolean }
 
+/** Whether what is right over or under the thing at `i` is in sight and not his: it is what a sentence of his there is about. Pure. */
+export const besideOpen = (all: readonly SaidAt[], i: number): boolean => [all[i - 1], all[i + 1]].some((x) => !!x && !x.his && !x.away);
+
 /**
  * Which sentences of his are put away with what he is done with (2026-12-28, the user: "only when what is right over or under it is
  * not acknowledged does it show"): all but the one right by something in sight, which is what that is about. As the card first drew
@@ -19,10 +22,10 @@ export interface SaidAt { id: string; his: boolean; /** Nothing answered this se
  * answer, nor what he just said here. The first of a Request with no title is no other (2026-12-29: it stood alone between two folded lines). Pure but for that record.
  */
 export function useSaidAway(all: readonly SaidAt[], holds: boolean): (id: string) => boolean {
-  const line = useInLine(), shows = (x: SaidAt | undefined): boolean => !!x && !x.his && !x.away;
+  const line = useInLine();
   all.forEach((x, i) => {
     if (!x.his) return;
-    const goes = holds && !x.waits && !shows(all[i - 1]) && !shows(all[i + 1]);
+    const goes = holds && !x.waits && !besideOpen(all, i);
     if (!line.has(x.id)) line.set(x.id, goes && !(line.drawn && i === all.length - 1));
     // What stands beside it changed since: the next drawing is another one.
     if (line.get(x.id) !== goes) line.held.open = true;

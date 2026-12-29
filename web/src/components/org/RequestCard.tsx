@@ -67,7 +67,7 @@ import { LightAnswer } from './thread-light-answer';
 import { LightOpening } from './thread-light-opening';
 import { messageOf, useUnopened } from './long-answer';
 import { LeftReplies } from './thread-light-left';
-import { LightTitle, useBegunHere, useEarlier, useSaidAway, type SaidAt } from './thread-light-request';
+import { besideOpen, LightTitle, useBegunHere, useEarlier, useSaidAway, type SaidAt } from './thread-light-request';
 import { LightSaid, LightTime } from './thread-light-words';
 import { placeInside, type Inside } from './light-request';
 
@@ -193,7 +193,7 @@ export function RequestRow({ rests, done, ...card }: RequestRowProps) {
 export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave, tasks, status, grey: isGrey, readWith, words, onShow, reply: to, snooze, fold, opened, doneHere, late, inside }: RequestCardProps) {
   const beside = useChatBeside();
   const titleRef = useRef<HTMLDivElement>(null);
-  const light = useLightCard();
+  const light = useLightCard(), held = useHeld();
   usePinnedTitle(titleRef, !light);
   // A message in it unread again takes the Collapse key from beside its name, which wraps anew: it keeps the height it had, or all under it comes up (2026-12-29: 20 px at 390).
   const keyed = useRef(false), tall = useRef<number | undefined>(undefined), isKey = !!fold && !!opened;
@@ -258,12 +258,28 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   // So does his answer to one after which something else was said before it: under the decision it would stand over that (2026-12-29).
   const times = [...run.flatMap(({ b }) => b.messages.map((m) => m.at)), ...all.map((x) => x.p.at), ...(inside ?? []).map((d) => d.at)];
   const between = new Map(all.flatMap((x) => { const m = given(x); return m && hasPlace(m) && !waiting.has(m.id) && times.some((at) => at > x.p.at && at < m.at) ? [[m.id, m] as const] : []; }));
-  const under = (x: Piece): OrgThreadMessage | null => { const m = given(x); return m && !waiting.has(m.id) && !between.has(m.id) ? m : null; };
-  const doneIn = puts && all.some((x) => isThrough(x) && !stands(x) && (!folded(x) || (apart(x) && !owes(x))) && !!x.p.text?.trim());
+  // His answers that stand by themselves. One whose decision is in a line does as long as what is right beside it is not handled, as his other words do
+  // (useSaidAway): the reply he had not read stood alone, and said nothing of what it answers (2026-12-29).
+  const alones = new Map([...waiting, ...between]), behind = new Map(all.flatMap((x) => { const m = folded(x) && isThrough(x) ? given(x) : null; return m && hasPlace(m) && !alones.has(m.id) ? [[m.id, m] as const] : []; }));
+  // His sentence, drawn where he sent it from, in its place by time, or as his answer under a decision here; else in the decision's own field, and a part with nothing else takes no room here.
+  const inTimeHere = (b: Box, m: OrgThreadMessage): boolean => !!sentAs(m) || alones.has(m.id) || (!saidThere(m) && !b.inDecision?.includes(m.id));
+  // The lighter card: what he is through with behind one key by the name, each answer with its own keys, no row at the end (thread-light-request.tsx).
+  // A decision asked in it stands among them by its time, never put away: his words over it stay with it.
+  const placed = placeInside<Item, Seg>(segs, inside, itemAt);
+  const inOrder = placed.flatMap((g): SaidAt[] => ('node' in g ? [{ id: g.key, his: false }] : g.items.flatMap((x): SaidAt[] => ('m' in x ? (inTimeHere(g.b, x.m) || behind.has(x.m.id) ? [{ id: x.m.id, his: true, waits: waits(x.m) || !!sentAs(x.m) || waiting.has(x.m.id) }] : []) : x.pieces.map((y) => ({ id: y.key, his: false, away: folded(y) && isThrough(y) }))))));
+  // What he chose stays in sight, his words under it, till something is said after it: put away, the card said nothing of his choice (2026-12-28).
+  const end = inOrder.filter((x) => !behind.has(x.id)).pop(), chosen = light && end?.away ? all.find((x) => x.key === end.id && !!x.p.answered?.length) : undefined;
+  if (chosen) end!.away = false;
+  const saidAway = useSaidAway(inOrder, puts);
+  for (const m of behind.values()) if (!saidAway(m.id) && chosen?.p.answered![0]!.id !== m.id) alones.set(m.id, m);
+  const line = inOrder.filter((x) => !behind.has(x.id) || alones.has(x.id));
+  const under = (x: Piece): OrgThreadMessage | null => { const m = given(x); return m && !alones.has(m.id) ? m : null; };
+  // One that waited as the card was drawn and is over since: the next drawing folds it, once nothing beside it is for him.
+  const waitedOut = (x: Piece): boolean => { const m = apart(x) && !owes(x) ? given(x) : null; return !!m && !besideOpen(inOrder, inOrder.findIndex((y) => y.id === m.id)); };
+  if (puts && all.some((x) => isThrough(x) && waitedOut(x))) held.open = true;
+  const doneIn = puts && all.some((x) => isThrough(x) && !stands(x) && (!folded(x) || waitedOut(x)) && !!x.p.text?.trim());
   useStandsDone(!!doneHere || doneIn);
   const answer = (x: Piece): ReactNode => { const m = under(x); return m ? <AnswerGiven m={m} pick={x.p.chose?.pick} t={t} now={now} heads={heads} onShow={beside ? (y) => onShow(y, x.b) : null} /> : null; };
-  // His sentence, drawn where he sent it from, in its place by time, or as his answer under a decision here; else in the decision's own field, and a part with nothing else takes no room here.
-  const inTimeHere = (b: Box, m: OrgThreadMessage): boolean => !!sentAs(m) || waiting.has(m.id) || between.has(m.id) || (!saidThere(m) && !b.inDecision?.includes(m.id));
   const drawnHere = (m: OrgThreadMessage): boolean => !run.some(({ b }) => saidWith(b).includes(m)) || run.some(({ b }) => b.messages.includes(m) && inTimeHere(b, m)) || all.some((x) => under(x)?.id === m.id);
   const empty = ({ b, items }: Seg): boolean => items.every((x) => 'm' in x && !inTimeHere(b, x.m));
   // The Request's one status, beside its name: what asks him to read it says so there, whatever the thread's own head says.
@@ -303,17 +319,9 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
     {label}
     {!done && <button type="button" className={MESSAGE_KEYS.ack} data-testid="org-thread-entry-ack" onClick={() => void leave.patch(ackAnswersPatch(acks), mark!.id)}>{left.length > 1 ? `Acknowledge all ${left.length}` : 'Acknowledge'}</button>}
   </> : null;
-  // The lighter card: what he is through with behind one key by the name, each answer with its own keys, no row at the end (thread-light-request.tsx).
-  // A decision asked in it stands among them by its time, never put away: his words over it stay with it.
-  const placed = placeInside<Item, Seg>(segs, inside, itemAt);
-  const line = placed.flatMap((g): SaidAt[] => ('node' in g ? [{ id: g.key, his: false }] : empty(g) ? [] : g.items.flatMap((x): SaidAt[] => ('m' in x ? (inTimeHere(g.b, x.m) ? [{ id: x.m.id, his: true, waits: waits(x.m) || !!sentAs(x.m) || waiting.has(x.m.id) }] : []) : x.pieces.map((y) => ({ id: y.key, his: false, away: folded(y) && isThrough(y) }))))));
-  // What he chose stays in sight till something is said after it: put away, the card said nothing of his choice (2026-12-28).
-  const end = line[line.length - 1];
-  if (light && end?.away && all.some((x) => x.key === end.id && !!x.p.answered?.length)) end.away = false;
   // One he began a reply under stays in sight, whatever he does with the key.
   const draftOf = (x: Piece) => answerDraftKey(t.id, x.p, x.each.reply), begun = useBegunHere(new Map(light ? all.map((x) => [x.key, draftOf(x)]) : []));
   useState(() => { if (light) for (const x of all) takeAnswerDraft(t.id, x.p, x.each.reply); return null; });
-  const saidAway = useSaidAway(line, puts);
   const away = (x: SaidAt, opened = false) => (x.his ? light && saidAway(x.id) : !!x.away && (opened || !begun(x.id))), earlier = useEarlier(t.id, id, (opened) => (light ? line.filter((x) => away(x, opened)).length : 0), () => all.flatMap((x) => (line.some((y) => y.id === x.key && away(y)) ? [x.each.own?.id] : [])));
   const seen = line.filter((x) => earlier.open || !away(x)), shows = new Set(seen.map((x) => x.id));
   // What stands right under an answer or a decision in sight has a line over it.
@@ -326,7 +334,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   // The other look: what he is done with side by side is one line, whichever boxes it came in (2026-12-28, the user, over three such lines in a row: "this is unnecessary").
   const [, turned] = useReducer((n: number) => n + 1, 0), isOpen = useLineOpen();
   const runs = light ? [] : handledRuns(placed.flatMap((g): Entry[] => ('node' in g ? [{ key: g.key, node: g.node }] : g.items.flatMap((x): Entry[] => ('m' in x ? (inTimeHere(g.b, x.m) ? [{ key: x.m.id, g, m: x.m }] : []) : x.pieces.map((y) => ({ key: y.key, g, x: y })))))), t.id, (e, line) => (e.m ? saidAway(e.m.id) : !!e.x && folded(e.x) && (isThrough(e.x) || isOpen(line))));
-  const saidHere = (g: Seg, m: OrgThreadMessage): ReactNode => (sentAs(m) ? <SentHere key={m.id} s={sentAs(m)!} m={m} {...said} /> : <RequestAsked key={m.id} bubbles={[waiting.get(m.id) ?? between.get(m.id) ?? m]} heads={heads} shown={waiting.has(m.id) || between.has(m.id) ? heads.get(m.id)?.id : h.id} t={t} now={now} onShow={beside ? (y) => onShow(y, g.b) : null} />);
+  const saidHere = (g: Seg, m: OrgThreadMessage): ReactNode => (sentAs(m) ? <SentHere key={m.id} s={sentAs(m)!} m={m} {...said} /> : <RequestAsked key={m.id} bubbles={[alones.get(m.id) ?? m]} heads={heads} shown={alones.has(m.id) ? heads.get(m.id)?.id : h.id} t={t} now={now} onShow={beside ? (y) => onShow(y, g.b) : null} />);
   const answersHere = (g: Seg, pieces: readonly Piece[], key = pieces[0]!.key): ReactNode => <Responses key={key} b={g.b} at={answeredAtWords(g.b, t, heads, h.id, now)?.words} pieces={pieces} light={lightAnswer} answer={answer} t={t} now={now} tasks={tasks} words={words} title={h.title} leave={leave} read={readAs} menus={all.length > 1} only={(y) => (inRow(y) ? ackKey : null)} apart={left.length > 0} to={to} onGave={answers.onGave} />;
   const part = (g: Seg, key: string, children: ReactNode, last = g.last): ReactElement => <Asked key={key} b={g.b} earlier={g.earlier} last={last} t={t} state={state} read={!light && (open || asking) && greyed(g.b)}>{children}</Asked>;
   // A box's newest words are in its last part alone, whichever line that is in.
@@ -628,7 +636,7 @@ const isThrough = (x: Piece): boolean => x.each.status === 'acknowledged' || !!x
  * (2026-12-25: what he had just acknowledged folded, its Undo gone, the moment another answer came). One he did nothing on, or a
  * decision he answered, that comes while he looks stands whole till the card is drawn anew: it is news to him, or his own answer in front of him. In the
  * next drawing (drawn-open.ts: his Clear all, or back from out of his sight) every one he is done with is in a line, his press of this visit on it or not.
- * `owes`: his answer to it waits for a reply. With a place of its own (`place`) that alone stays out of the line, till the next drawing too; with none, both stand whole.
+ * `owes`: his answer to it waits for a reply. With a place of its own (`place`) that alone stays out of the line, till the next drawing at least; with none, both stand whole.
  */
 function useReadAsDrawn(threadId: string, pieces: readonly Piece[], holds: boolean, greyed: (x: Piece) => boolean, owes: (x: Piece) => boolean, place: (x: Piece) => boolean = NOT_READ): Record<'folded' | 'apart', (x: Piece) => boolean> {
   const line = useInLine(), by = (x: Piece) => x.each.own?.id ?? x.key;
@@ -643,6 +651,6 @@ function useReadAsDrawn(threadId: string, pieces: readonly Piece[], holds: boole
     else if (greyed(x) && !line.get(read)) line.set(at, false);
   }
   // Done with, and whole all the same: the next drawing is another one.
-  if (holds && pieces.some((x) => isThrough(x) && !whole(x) && (!line.get(by(x)) || (line.get(`apart ${by(x)}`) && !owes(x))))) line.held.open = true;
+  if (holds && pieces.some((x) => isThrough(x) && !whole(x) && !line.get(by(x)))) line.held.open = true;
   return { folded: (x) => line.get(by(x)), apart: (x) => line.get(by(x)) && line.get(`apart ${by(x)}`) };
 }
