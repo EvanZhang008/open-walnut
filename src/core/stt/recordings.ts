@@ -23,6 +23,7 @@
 import { mkdir, writeFile, readFile, readdir, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { TMP_DIR } from '../../constants.js';
+import { VOICE_CONVERSATION_SOURCE } from './open-mics.js';
 import type { SttResult } from './types.js';
 
 // Computed lazily (not at module load) so a test that redirects WALNUT_HOME
@@ -147,6 +148,7 @@ function metaOf(id: string, raw: Partial<RecordingMeta>): RecordingMeta {
     result: raw.result ?? undefined,
     error: raw.error ?? undefined,
     secondary: raw.secondary ?? undefined,
+    surface: raw.surface ?? undefined,
   };
 }
 
@@ -160,7 +162,15 @@ export async function getRecordingMeta(id: string): Promise<RecordingMeta | null
   }
 }
 
-/** List recent recordings, newest first. */
+/** The share of a list that voice mode's recordings with no words may take while there are others: every noise over a spoken answer leaves one. */
+const WORDLESS_SHARE = 0.5;
+/** No more files than this are read for each place in the list. */
+const READ_PER_PLACE = 10;
+
+/** Heard in voice mode, whose mic is always open, and no word found in it: a noise, or someone not understood. (A dictation is somebody who meant to speak.) */
+const wordless = (meta: RecordingMeta) => meta.surface === VOICE_CONVERSATION_SOURCE && !meta.error && !!meta.result && !meta.result.text.trim() && !meta.secondary?.text?.trim();
+
+/** List recent recordings, newest first. Voice mode's with no words never take more than half of it from the others. */
 export async function listRecordings(limit = 20): Promise<RecordingMeta[]> {
   let files: string[];
   try {
@@ -169,14 +179,20 @@ export async function listRecordings(limit = 20): Promise<RecordingMeta[]> {
     return [];
   }
   // JSON basenames are ISO timestamps → lexicographic sort == chronological.
-  const jsonFiles = files.filter(f => f.endsWith('.json')).sort().reverse().slice(0, limit);
-  const out: RecordingMeta[] = [];
+  const jsonFiles = files.filter(f => f.endsWith('.json')).sort().reverse().slice(0, limit * READ_PER_PLACE);
+  const most = Math.ceil(limit * WORDLESS_SHARE);
+  const out: RecordingMeta[] = [], more: RecordingMeta[] = [];
+  let noWords = 0;
   for (const jf of jsonFiles) {
+    if (out.length === limit) break;
     // Unreadable metadata is skipped.
     const meta = await getRecordingMeta(jf.slice(0, -5));
-    if (meta) out.push(meta);
+    if (!meta) continue;
+    if (wordless(meta) && ++noWords > most) more.push(meta);
+    else out.push(meta);
   }
-  return out;
+  // Too few with words to fill the list: it is as long as ever.
+  return [...out, ...more.slice(0, limit - out.length)].sort((a, b) => (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
 }
 
 /** Where a recording's audio file is, with its format, or null. */

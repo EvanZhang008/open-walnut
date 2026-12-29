@@ -64,6 +64,26 @@ describe('stt recordings store', () => {
     expect(succeeded?.result?.text).toBe('hello');
   });
 
+  // 2026-12-29: a noise over a spoken answer is kept too, for it may have been a whisper.
+  it('voice mode\'s recordings with no words never crowd out what was said, and fill the list when little was', async () => {
+    const add = (n: number, text: string, error?: string, surface = 'voice-conversation') => writeRecordingResult(`2026-01-01T00-00-00-${String(n).padStart(3, '0')}Z`, {
+      format: 'webm', language: 'auto', audioSizeBytes: 1, surface, ...(error ? { error } : { result: { text, durationMs: 1 } }),
+    });
+    for (let i = 0; i < 6; i++) await add(i, `said ${i}`);
+    for (let i = 10; i < 30; i++) await add(i, ' ');
+    const names = async (limit: number) => (await listRecordings(limit)).map((r) => (r.error ? 'failed' : r.result!.text.trim() || 'noise'));
+    expect(await names(8)).toEqual(['noise', 'noise', 'noise', 'noise', 'said 5', 'said 4', 'said 3', 'said 2']);
+    // Six with words in all: the rest of twenty is the newest noises, newest first.
+    const all = await listRecordings(20);
+    expect(all.map((r) => r.id.slice(-4, -1))).toEqual([...Array.from({ length: 14 }, (_, i) => `0${29 - i}`), '005', '004', '003', '002', '001', '000']);
+    // One that failed is somebody's words nobody has read yet.
+    await add(40, '', 'engine exploded');
+    expect(await names(4)).toEqual(['failed', 'noise', 'noise', 'said 5']);
+    // A dictation that came back empty is somebody who meant to speak: it counts with the words.
+    await add(9, '', undefined, 'session-panel');
+    expect((await listRecordings(4)).map((r) => r.id.slice(-4, -1))).toEqual(['040', '029', '028', '009']);
+  });
+
   it('audio survives even when transcription result is never written (lost response)', async () => {
     const { id } = await saveRecordingAudio(Buffer.from('lost').toString('base64'), 'mp4');
     // No writeRecordingResult — simulates engine hang / dropped response

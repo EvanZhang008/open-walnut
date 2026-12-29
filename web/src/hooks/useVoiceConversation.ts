@@ -706,8 +706,11 @@ export function useVoiceConversation(
    * room): it is heard by the pass that keeps nothing, so a cough or a minute of the room leaves no
    * recording, kept with its words when it has some, let go when it has none. Not heard at all, either
    * kind stays kept and the line says so. `reading`: the engine is on it already.
+   *
+   * `overAnswer` (what its words may still do): a loud sound over the answer opened it. With no words it leaves no
+   * line, but its recording is kept to be heard again: a whisper is not told from a knock (until 2026-12-29 it was gone).
    */
-  const hearAside = (clip: Take, where: TakeGoes, spoke: boolean, sessionId: string, acted?: (words: string) => Promise<boolean>, reading?: Promise<Heard | null>) => {
+  const hearAside = (clip: Take, where: TakeGoes, spoke: boolean, sessionId: string, overAnswer?: (words: string) => Promise<boolean>, reading?: Promise<Heard | null>) => {
     // The line's session: the one it was said in, or none when the person left it.
     const lineIn = where === 'line' ? sessionId : null;
     const kept = unheardTakes.add(clip);
@@ -728,9 +731,9 @@ export function useVoiceConversation(
         const heard = await unheardTakes.keepBack(kept, reading ?? hearTake(clip, new AbortController().signal));
         if (!heard) throw new Error('too long for the pass that keeps nothing');
         const words = heard.text.trim();
-        if (words) void unheardTakes.during(kept, () => keepTake(clip, heard)).catch((err) => log.warn('voice', 'the recording of a take was not kept', { sessionId, error: err instanceof Error ? err.message : String(err) }));
+        if (words || overAnswer) void unheardTakes.during(kept, () => keepTake(clip, heard)).catch((err) => log.warn('voice', 'the recording of a take was not kept', { sessionId, error: err instanceof Error ? err.message : String(err) }));
         else unheardTakes.letGo(kept);
-        if (!(words && await acted?.(words))) tell(words, null);
+        if (!(words && await overAnswer?.(words))) tell(words, null);
       } catch (err) {
         log.warn('voice', 'a take that was not sent could not be heard aside: its recording is kept', { sessionId, takeMs: Math.round(clip.ms), error: err instanceof Error ? err.message : String(err) });
         if (where === 'box') afterClose(sessionId, null, MAY_HOLD_WORDS_NOTE);

@@ -566,6 +566,35 @@ export function registerVoiceConversationScenarios(): void {
     expect(await sends(page)).toHaveLength(1)
   })
 
+  // Until 2026-12-29 a short whisper over the answer went this way too, and was gone: no line, no recording.
+  test('through a mic that hears the speaker, a loud noise the engine finds no word in leaves no line, and its recording is kept', async ({ page }) => {
+    await noTakeLacksSound(page)
+    await setup(page, { serverVoice: true, hearsSpeaker: true, noVoice: true })
+    await openVoice(page)
+    await talkAndPause(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    const kept: { text: string; audio: string; error?: string }[] = []
+    await takesHoldNoWords(page)
+    await page.route('**/api/stt/draft', (route) => route.fulfill({ json: { text: '', durationMs: 300 } }))
+    await page.route('**/api/stt/save', (route) => { kept.push(route.request().postDataJSON()); return route.fulfill({ json: { recordingId: 'rec-aside', debugAudioPath: '' } }) })
+    await trackReading(page)
+    await answer(page, LONG_ANSWER)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 20_000 })
+    await expect.poll(async () => (await page.getByTestId('voice-reading-said').textContent())?.length ?? 0, { timeout: 5_000 }).toBeGreaterThan(0)
+    await micGain(page, LOUD)
+    await expect(page.getByTestId('voice-status')).toHaveAttribute('title', 'Hearing you, pause to send', { timeout: 10_000 })
+    await micGain(page, QUIET)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 10_000 })
+    await expect.poll(() => kept.length, { timeout: 20_000 }).toBe(1)
+    expect(kept[0]!.text).toBe('')
+    expect(kept[0]!.error).toBeUndefined()
+    expect(kept[0]!.audio.length).toBeGreaterThan(1000)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 30_000 })
+    await expect(page.getByTestId('voice-aside')).toHaveCount(0)
+    expect(kept).toHaveLength(1)
+    expect(await sends(page)).toHaveLength(1)
+  })
+
   // 2026-12-28, two of six recorded "Stop."s: said low, a short one holds no more voice than a knock does.
   // (With a hum in the room no sample is still, so the engine has not begun on the take by the time it ends. And a recorder
   // may hand over a clip that lacks the end of the take, whose words are not believed.)
