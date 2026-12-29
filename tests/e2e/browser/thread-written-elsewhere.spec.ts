@@ -73,7 +73,8 @@ function message(id: string, req: number, minAgo: number, text: string, answer: 
 }
 /**
  * The decision card holds nothing he has not read, its question alone: since 2026-12-24 (900176bcba) a task's
- * snooze puts aside only what he has read, so a card with an unread answer would stay his to read. Nor does a split take
+ * snooze puts aside only what he has read, so a card with an unread answer would stay his to read, and since 2026-12-28 no
+ * question that still asks him: the other task takes it back in the same write. Nor does a split take
  * a card away while a message left on it is unread (28527c3bc8, 2026-12-25), so he has read the one that stays.
  */
 /** The card another task closes: he has read both answers, for over one he has not read no task closes a card (4877ff083c). What is left to read is news of the work, which holds no close. */
@@ -258,7 +259,7 @@ for (const w of WALKS) {
 
     // 3. Each way out of the list: the card stays where it is. A press where its Acknowledge was reaches no other card.
     const ways: Array<{ c: Card; data: Record<string, unknown>; tail?: string; words: RegExp; state: string; key: string }> = [
-      { c: 'decide', data: { snooze: '3d' }, words: plain(`Snoozed until <when> by ${by}`), state: 'Snoozed', key: 'Unsnooze' },
+      { c: 'decide', data: { state: 'pending', snooze: '3d' }, words: plain(`Snoozed until <when> by ${by}`), state: 'Snoozed', key: 'Unsnooze' },
       { c: 'move', data: { to: BESIDE, why: 'It is about the glass house' }, tail: '/move', words: plain(`Moved to <when> by ${by}`), state: 'Moved', key: 'Show' },
       { c: 'close', data: { close: 'acked', close_why: 'The tap is in and holds water; nothing is left to do here before spring.' }, words: plain(`Closed by ${by}: The tap is in and holds water; nothing is left to do here before spring. Moved to Done`), state: 'Done', key: 'Reopen' },
       { c: 'split', data: { message: msgId(w, 'split', 2) }, tail: '/split', words: plain(`Split by ${by}. Moved to Closed`), state: 'Done', key: 'Reopen' },
@@ -291,13 +292,14 @@ for (const w of WALKS) {
       it = card(view, w, c)
       await it.getByTestId('thread-stay-gone-key').click()
       await expect(it).not.toHaveAttribute('data-ack-stay', '', { timeout: 15_000 })
+      // The decision was taken back with the snooze: his Unsnooze makes its newest answer his to read again (thread-back-to-him.ts).
       await expect(it.getByTestId('org-thread-state')).toHaveText('Needs you')
     }
     await still(view, 'back')
-    // Taken a second time, it is greyed a second time.
-    await write(request, w, 'decide', { snooze: '3d' })
-    await expect(card(view, w, 'decide')).toHaveAttribute('data-ack-gone', '', { timeout: 15_000 })
-    await expect(card(view, w, 'decide').getByTestId('thread-stay-gone-key')).toHaveText('Unsnooze')
+    // Taken a second time, it is greyed a second time (the one he unsnoozed has an answer to read again, which no other task's snooze hides).
+    await write(request, w, 'close', { close: 'acked', close_why: 'The tap is fitted' })
+    await expect(card(view, w, 'close')).toHaveAttribute('data-ack-gone', '', { timeout: 15_000 })
+    await expect(card(view, w, 'close').getByTestId('thread-stay-gone-key')).toHaveText('Reopen')
     it = card(view, w, 'merge')
     await it.getByTestId('thread-stay-gone-key').click()
     await expect(card(view, w, 'into')).toHaveAttribute('data-focused', 'true')
@@ -311,7 +313,7 @@ for (const w of WALKS) {
   })
 }
 
-test('a decision of a task below that another task snoozes leaves the lead\'s list with its row: it stays in its place, saying who did it, and Unsnooze brings it back', async ({ page, request }) => {
+test('a decision of a task below that another task snoozes leaves the lead\'s list with its row: it stays in its place, saying who did it, and after his Unsnooze that it is in this list no more', async ({ page, request }) => {
   const view = await openList(page, WALKS[0])
   const it = view.locator(`[data-testid="org-thread"][data-thread-id="${BELOW}"]`)
   await expect(it).toHaveCount(1, { timeout: 15_000 })
@@ -320,7 +322,7 @@ test('a decision of a task below that another task snoozes leaves the lead\'s li
   await it.evaluate((el) => el.scrollIntoView({ block: 'start' }))
   await afterRest(page)
   const before = (await it.boundingBox())!
-  const res = await request.patch(`/api/v1/tasks/${lead.below}/threads/${BELOW}`, { data: { snooze: '3d' }, headers: { 'x-walnut-caller-sid': other.sid } })
+  const res = await request.patch(`/api/v1/tasks/${lead.below}/threads/${BELOW}`, { data: { state: 'pending', snooze: '3d' }, headers: { 'x-walnut-caller-sid': other.sid } })
   expect(res.ok(), await res.text()).toBe(true)
   await expect(it.getByTestId('thread-ack-stay-label')).toHaveText(plain(`Snoozed until <when> by ${WRITER}`), { timeout: 15_000 })
   await expect(it.getByTestId('org-thread-state')).toHaveText('Snoozed')
@@ -330,8 +332,10 @@ test('a decision of a task below that another task snoozes leaves the lead\'s li
   await afterRest(page)
   await shot(view, 'below-snooze-1440-light')
   await it.getByTestId('thread-stay-gone-key').click()
-  await expect(it).not.toHaveAttribute('data-ack-stay', '', { timeout: 15_000 })
-  await expect(it.getByTestId('org-thread-state')).toHaveText('Needs you')
+  // A lead's list lists a card of a task below for its question alone, and that was taken back: the card stays where he pressed, and says so.
+  await expect(it.getByRole('status', { name: 'No longer in this list', exact: true })).toBeVisible({ timeout: 15_000 })
+  await expect(it.getByTestId('thread-stay-gone-key')).toHaveCount(0)
+  expect(Math.abs((await it.boundingBox())!.y - before.y), 'it stands where he pressed').toBeLessThanOrEqual(1)
 })
 
 for (const w of TOPS) {
@@ -345,7 +349,7 @@ for (const w of TOPS) {
     const above = page.locator(`.main-page-session-column .session-panel[data-session-id="${top.sid}"]`).getByTestId('top-thread')
     await expect(above).toBeVisible({ timeout: 30_000 })
     const ways = [
-      { c: 'decide', data: { snooze: '3d' }, words: plain(`Snoozed until <when> by ${by}`), key: 'Unsnooze' },
+      { c: 'decide', data: { state: 'pending', snooze: '3d' }, words: plain(`Snoozed until <when> by ${by}`), key: 'Unsnooze' },
       { c: 'close', data: { close: 'acked', close_why: 'The tap is in and holds water; nothing is left to do here before spring.' }, words: plain(`Closed by ${by}: The tap is in and holds water; nothing is left to do here before spring. Moved to Done`), key: 'Reopen' },
     ] as const
     for (const { c, data, words, key } of ways) {
