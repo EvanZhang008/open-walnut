@@ -534,7 +534,8 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
       const inField = e.type === 'keydown' && e.target instanceof Element && isTypingField(e.target);
       input.current = stepScrollInput(input.current, { type: e.type, buttons: (e as MouseEvent).buttons, key: (e as KeyboardEvent).key, inField }, performance.now());
     };
-    const repick = () => { if (!away()) atRest(glides.current, () => { anchor.current = pick(box); }); };
+    // By a keep: what moved since the last one is put back first. A row standing in, or a copy still in the box, holds on.
+    const repick = () => { const held = anchor.current; if (held && !held.stand && !copyHeld(held, held)) keep(box); };
     // What his act changes is laid out from the row at the top (`middle`); once it is, the line at the middle holds again.
     const onAct = () => {
       const held = anchor.current;

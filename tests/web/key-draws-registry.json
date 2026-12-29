@@ -278,7 +278,8 @@
    {"sites": 1, "key": "no-draw", "what": "a hidden box's motion held from the next frame: styles of the page"}
   ],
   "hooks/useScrollAnchor.ts": [
-   {"sites": 1, "key": "no-draw", "what": "a count of frames drawn, kept outside React"}
+   {"sites": 1, "key": "no-draw", "what": "a count of frames drawn, kept outside React"},
+   {"sites": 3, "key": "no-draw", "what": "the line at the middle of his list held again, once his press is laid out (a frame and the task after it) and 3 s after the list opened: it reads rows and may set the list's scroll, outside React"}
   ],
   "hooks/useToolbarFit.ts": [
    {"sites": 1, "key": "no-draw", "what": "the toolbar's fold worked out a frame after a resize and written on the row itself"}
