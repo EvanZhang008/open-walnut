@@ -4,9 +4,11 @@
    the stay's word, over the field's kept room, so the card never gets shorter. Nothing in it is hidden
    with its room kept but the field under his words (2026-12-11: a blank of about 170 px over the stay's
    word and 140 px under it, where the options and the field were). */
-:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-thread-box-choices:has(> .thread-stay-field[data-held]) {
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-thread-box-choices:has(> :is(.thread-stay-field[data-held], .org-thread-letter, .org-thread-choice)) {
   visibility: visible;
 }
+/* A letter's and a Board choice's stand one level in. */
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-thread-box-choices > :is(.org-thread-letter, .org-thread-choice, .org-answer-inline) .thread-stay-field[data-held] { visibility: visible; }
 /* org-threads.css hides each part of a greyed card's answer row; in a held decision its options and
    his words are drawn (only the field under his words keeps its room unseen: .thread-stay-under). */
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-thread-box-choices:has(> .thread-stay-field[data-held]) > .org-answer-options,
