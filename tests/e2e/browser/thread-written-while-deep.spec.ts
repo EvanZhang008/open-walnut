@@ -187,8 +187,9 @@ for (const w of WIDTHS) {
       await state('Needs you')(it)
       await expect(it).not.toHaveAttribute('data-ack-stay', '')
     })
-    // A decision with nothing left to read on it is put aside at once, in its place.
-    await step('decide', () => write(request, w, 'decide', { snooze: '3d' }), state('Snoozed'))
+    // A decision taken back in the same write, with nothing left to read on it, is put aside at once, in its place; asking him
+    // still it would stay (2026-12-28, thread-view.ts snoozedNow).
+    await step('decide', () => write(request, w, 'decide', { state: 'pending', snooze: '3d' }), state('Snoozed'))
     await step('move', () => write(request, w, 'move', { to: BESIDE, why: 'It is about the glass house' }, '/move'), state('Moved'))
     await step('merge', () => write(request, w, 'merge', { merge_into: threadId(w, 'into'), left_open: 'none' }), state('Merged'))
     // A decision's one-line summary alone: the head names the task that wrote it.

@@ -78,7 +78,8 @@ function resultCard(id: string, title: string, min: number) {
 
 /**
  * A decision with nothing on it left to read. Since 2026-12-24 (a session's wait is a snooze with a time) a task's own
- * snooze puts away only what he has read (thread-view.ts snoozedNow), so this is what another task's snooze can take.
+ * snooze puts away only what he has read, and since 2026-12-28 no question that still asks him (thread-view.ts snoozedNow),
+ * so another task takes this one with its question taken back in the same write.
  */
 function decideCard(id: string, title: string, min: number) {
   const c = readCard(id, title, min)
@@ -275,7 +276,7 @@ for (const w of WALKS) {
     await atWidth(page, w)
     const ways: Array<{ g: Gone; data: Record<string, unknown>; tail?: string; words: RegExp; key: string | null }> = [
       { g: 'close', data: { close: 'acked', close_why: 'Every bed has its label' }, words: plain(`Closed by ${WRITER}: Every bed has its label. Moved to Done`), key: 'Reopen' },
-      { g: 'snooze', data: { snooze: '3d' }, words: plain(`Snoozed until <when> by ${WRITER}`), key: 'Unsnooze' },
+      { g: 'snooze', data: { state: 'pending', snooze: '3d' }, words: plain(`Snoozed until <when> by ${WRITER}`), key: 'Unsnooze' },
       { g: 'merge', data: { merge_into: goneId(w, 'into'), left_open: 'none' }, words: plain(`Merged into \u201c${TITLES.into}\u201d by ${WRITER}`), key: null },
       { g: 'move', data: { to: BESIDE, why: 'It is about the seed trays' }, tail: '/move', words: plain(`Moved to <when> by ${WRITER}`), key: null },
     ]
