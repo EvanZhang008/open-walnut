@@ -1,16 +1,17 @@
 /**
- * What he opened by hand in a Threads card is there again after a reload of the page
+ * What he opened by hand in a Threads card and is not done with is there again after a reload of the page
  * (web/src/components/org/card-opens.ts), and only then: a card drawn again on the same page starts
  * folded, as it always did. Covered: what is written and when, what the next page's cards take, a
- * list still being read when the page reloads again, storage that refuses, and that both kinds of
- * card keep every one of their opens this way.
+ * list still being read when the page reloads again, storage that refuses, that no part kept this way can
+ * draw what he is done with (2026-12-29: grey messages he had opened stood open after every reload), and
+ * that both kinds of card keep the parts that are his to go on with.
  */
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { createElement } from '../../web/node_modules/react/index.js'
 import { renderToStaticMarkup } from '../../web/node_modules/react-dom/server.node.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { CARD_OPENS_KEY, CARD_OPENS_MAX, cardOpenKey, cardOpens, parseOpens, type Opened } from '../../web/src/components/org/card-opens'
+import { CARD_OPENS_KEY, CARD_OPENS_MAX, cardOpenKey, cardOpens, parseOpens } from '../../web/src/components/org/card-opens'
 
 function fakeStorage(start: Record<string, string> = {}) {
   const held = new Map(Object.entries(start))
@@ -21,38 +22,38 @@ function fakeStorage(start: Record<string, string> = {}) {
     removeItem: (k: string) => { held.delete(k) },
   }
 }
-const KEY = cardOpenKey('chat-pane/node-a', 'th-1', 'open')
-const AT = cardOpenKey('chat-pane/node-a', 'th-1', 'at')
+const KEY = cardOpenKey('chat-pane/node-a', 'th-1', 'replies')
+const NEW = cardOpenKey('chat-pane/node-a', 'th-1', 'unfolded')
 
 describe('what was open is kept over a reload', () => {
   it('written as the page goes, taken by the same card on the next page, once', () => {
     const storage = fakeStorage()
     const page = cardOpens(() => storage)
     page.hold(KEY, () => true)
-    page.hold(AT, () => 'tm-7')
-    page.hold(cardOpenKey('chat-pane/node-a', 'th-2', 'open'), () => null)
+    page.hold(NEW, () => true)
+    page.hold(cardOpenKey('chat-pane/node-a', 'th-2', 'replies'), () => false)
     expect(storage.held.size, 'nothing is written as he opens one').toBe(0)
     page.write()
 
     const next = cardOpens(() => storage)
     expect(next.left(KEY)).toBe(true)
-    expect(next.left(AT)).toBe('tm-7')
-    expect(next.left(cardOpenKey('chat-pane/node-a', 'th-2', 'open'))).toBeUndefined()
-    expect(next.left(cardOpenKey('org-rail/node-a', 'th-1', 'open')), 'the same thread in another list is another card').toBeUndefined()
+    expect(next.left(NEW)).toBe(true)
+    expect(next.left(cardOpenKey('chat-pane/node-a', 'th-2', 'replies'))).toBe(false)
+    expect(next.left(cardOpenKey('org-rail/node-a', 'th-1', 'replies')), 'the same thread in another list is another card').toBe(false)
     // It is on the page now: gone and drawn again, it starts folded.
     const release = next.hold(KEY, () => true)
     release()
-    expect(next.left(KEY)).toBeUndefined()
+    expect(next.left(KEY)).toBe(false)
   })
 
   it('a card folded again, or gone from the page, is not written', () => {
     const storage = fakeStorage()
     const page = cardOpens(() => storage)
-    let open: Opened | null = true
+    let open = true
     page.hold(KEY, () => open)
     page.write()
     expect(storage.held.has(CARD_OPENS_KEY)).toBe(true)
-    open = null
+    open = false
     page.write()
     expect(storage.held.has(CARD_OPENS_KEY)).toBe(false)
   })
@@ -71,8 +72,9 @@ describe('what was open is kept over a reload', () => {
     const refusing = cardOpens(() => { throw new Error('storage is off') })
     refusing.hold(KEY, () => true)
     expect(() => refusing.write()).not.toThrow()
-    expect(refusing.left(KEY)).toBeUndefined()
-    for (const raw of [null, '', 'x', '{}', '[1, null, ["a"], [2, true], ["b", false], ["c", ""]]']) expect(parseOpens(raw).size, String(raw)).toBe(0)
+    expect(refusing.left(KEY)).toBe(false)
+    // The pairs are what the build before 2026-12-29 wrote, the grey parts among them: none is taken.
+    for (const raw of [null, '', 'x', '{}', '[1, null, "", ["a", true], ["b", "tm-7"]]']) expect(parseOpens(raw).size, String(raw)).toBe(0)
   })
 
   it('keeps the last ones only', () => {
@@ -90,36 +92,49 @@ describe('what was open is kept over a reload', () => {
 describe('a card draws what the page before had open', () => {
   afterEach(() => { vi.unstubAllGlobals(); vi.resetModules() })
 
-  it('in its first draw, marked as come back, and only in its own list', async () => {
-    vi.stubGlobal('sessionStorage', fakeStorage({ [CARD_OPENS_KEY]: JSON.stringify([[KEY, true], [AT, 'tm-7']]) }))
+  it('in its first draw, and only in its own list', async () => {
+    vi.stubGlobal('sessionStorage', fakeStorage({ [CARD_OPENS_KEY]: JSON.stringify([KEY]) }))
     vi.resetModules()
     const { CardListName, useKeptOpen } = await import('../../web/src/components/org/card-opens')
     function Card() {
-      const [open, , back] = useKeptOpen('th-1', 'open', false)
-      const [at] = useKeptOpen<string | null>('th-1', 'at', null)
-      return createElement('p', null, JSON.stringify([open, back, at]))
+      const [replies] = useKeptOpen('th-1', 'replies')
+      const [unfolded] = useKeptOpen('th-1', 'unfolded')
+      return createElement('p', null, JSON.stringify([replies, unfolded]))
     }
-    const drawIn = (list: string) => renderToStaticMarkup(createElement(CardListName.Provider, { value: list }, createElement(Card))).replace(/&quot;/g, '"')
-    expect(drawIn('chat-pane/node-a')).toBe('<p>[true,true,"tm-7"]</p>')
-    expect(drawIn('org-rail/node-a')).toBe('<p>[false,false,null]</p>')
+    const drawIn = (list: string) => renderToStaticMarkup(createElement(CardListName.Provider, { value: list }, createElement(Card)))
+    expect(drawIn('chat-pane/node-a')).toBe('<p>[true,false]</p>')
+    expect(drawIn('org-rail/node-a')).toBe('<p>[false,false]</p>')
   })
 })
 
-describe('every open of a card is kept this way', () => {
-  const read = (f: string) => readFileSync(join(__dirname, '../../web/src/components/org', f), 'utf8')
-  // The class: a card's own "opened by hand" state in useState is lost by a reload.
-  it.each([
-    ['OrgThreads.tsx', ['open', 'at', 'unfolded', 'copy', 'replies', 'earlier']],
-    ['PoppedThreadCard.tsx', ['replies', 'earlier']],
-  ])('%s', (file, parts) => {
-    const source = read(file)
-    for (const part of parts) expect(source, part).toMatch(new RegExp(`useKeptOpen(<[^>]*>)?\\([^,]+, '${part}'`))
-    expect(source.match(/\[(open|openAt|unfolded|copyOpen|replies|earlierOpen), set\w+\] = useState/g)).toBeNull()
+/** Every part of a card kept open over a reload, and why it can never draw what he is done with (grey). A part that can is plain useState. */
+const NEVER_GREY: Record<string, string> = {
+  replies: 'the reply field: it draws what he writes, and no message of the thread',
+  unfolded: 'the answers he has not seen: one he is done with leaves that list, and with none left it is not drawn',
+}
+
+describe('only what he is not done with is kept', () => {
+  const web = join(__dirname, '../../web/src')
+  const read = (f: string) => readFileSync(join(web, 'components/org', f), 'utf8')
+
+  it('no part that can draw what he is done with is kept over a reload', () => {
+    const calls = (readdirSync(web, { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f) && !f.endsWith('card-opens.ts'))
+      .flatMap((f) => readFileSync(join(web, f), 'utf8').split('\n').flatMap((line, i) => [...line.matchAll(/\buseKeptOpen\s*[<(](?:[^'\n]*?,\s*'([^']*)')?/g)].map((m) => ({ at: `${f}:${i + 1}`, part: m[1] ?? 'not said in words' }))))
+    expect(calls.length, 'the calls are found').toBeGreaterThan(0)
+    expect(calls.filter((c) => !(c.part in NEVER_GREY)), 'a part kept over a reload comes back open: name it in NEVER_GREY with why it never draws what he is done with, or make it useState').toEqual([])
+    expect(Object.keys(NEVER_GREY).filter((part) => !calls.some((c) => c.part === part)), 'a reason for a part no card keeps').toEqual([])
   })
 
-  it('the list names itself to its cards, and a card come back open does not scroll the list', () => {
-    const source = read('OrgThreads.tsx')
-    expect(source).toContain('<CardListName.Provider value={listKeyOf(')
-    expect(source).toContain('useOpenAtNewest(conversationRef, open && !(openBack && inList), openAt)')
+  it.each([
+    ['OrgThreads.tsx', ['unfolded', 'replies'], ['open', 'openAt', 'copyOpen', 'earlierOpen']],
+    ['PoppedThreadCard.tsx', ['replies'], ['earlierOpen']],
+  ])('%s: what he goes on with is kept, what he looks back at is not', (file, kept, plain) => {
+    const source = read(file)
+    for (const part of kept) expect(new RegExp(`useKeptOpen\\([^,]+, '${part}'\\)`).test(source), part).toBe(true)
+    for (const state of plain) expect(new RegExp(`\\[${state}, set\\w+\\] = useState`).test(source), state).toBe(true)
+  })
+
+  it('the list names itself to its cards', () => {
+    expect(read('OrgThreads.tsx')).toContain('<CardListName.Provider value={listKeyOf(')
   })
 })

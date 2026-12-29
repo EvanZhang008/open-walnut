@@ -102,6 +102,7 @@ const BUDGET_TESTS_IN: Record<string, readonly string[]> = {
 const NOT_SPEED: Record<string, string> = {
   'request-reply-reads-all.spec.ts': 'what the page shows before the server answered: which messages read, never how fast or how often',
   'chat-card-reply-reads.spec.ts': 'reads is which answer a Reply counts as read by him, not a count of requests',
+  'grey-opens-fold-after-reload.spec.ts': 'a build is the newer one the hidden page moves to: it checks which parts of a card are open after, never how fast',
   'hidden-page-moves-itself.spec.ts': 'moves is the hidden page going to the newer build by itself: it checks where the list, the card and the chat stand after, never how fast',
   'ledger-cost-probe.spec.ts': 'cost is money: a session ledger probe',
   'pinned-drag-storm.spec.ts': 'storm is a burst of task updates during a drag: a regression test of a crash',

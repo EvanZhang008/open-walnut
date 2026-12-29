@@ -305,18 +305,17 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // took the place of the decision's own words until they were stored (2026-12-24). They come under his question when the hold ends.
   const liveNow = useLiveFor(t), liveSid = useCardStreamSession(), live = useLiveLater(t.id, useStayLive(t.id, useLiveShown(t, liveNow && replyCard && !t.closed ? liveNow : null, liveSid, owner?.id)));
   const rows = useLiveRowsThread(t, live, liveSid);
-  // What he opens in it is there again after a reload of the page (card-opens.ts); a Watching copy is a card of its own.
+  // Its reply and the answers he has not seen, opened, are there again after a reload of the page (card-opens.ts); a Watching copy is a card of its own.
   const cardName = `${t.id}${copy ? '-watching' : ''}`;
-  /** The whole conversation shown, in place of what the card keeps. */
-  const [open, setOpen, openBack] = useKeptOpen(cardName, 'open', false);
+  /** The whole conversation shown, in place of what the card keeps. What he is done with is in it, so a reload folds it. */
+  const [open, setOpen] = useState(false);
   // Opened, it shows its newest message (in its own box above the chat, else brought into view in the list).
   const conversationRef = useRef<HTMLOListElement>(null);
   // Opened from the You asked line (threads_reply_is_card): at that message, else at the newest.
-  const [openAt, setOpenAt] = useKeptOpen<string | null>(cardName, 'at', null);
-  // Open again after a reload, a list's card moves nothing: the list goes back to the card he read (thread-cards-tree.tsx).
-  useOpenAtNewest(conversationRef, open && !(openBack && inList), openAt);
+  const [openAt, setOpenAt] = useState<string | null>(null);
+  useOpenAtNewest(conversationRef, open, openAt);
   /** The answers he has not seen, unfolded under the summary (folded by default). */
-  const [unfolded, setUnfolded] = useKeptOpen(cardName, 'unfolded', false);
+  const [unfolded, setUnfolded] = useKeptOpen(cardName, 'unfolded');
   const closed = !!t.closed;
   const watched = watchedNow(t);
   const inBar = useWatchBar(), watchKey = inBar && !closed && !copy ? <WatchKey t={t} state={state} /> : null;
@@ -380,7 +379,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const elsewhere = useContext(SeenElsewhere);
   const origin = threadOrigin(t, name, elsewhere);
   // In a bound room a click on its title reads it whole elsewhere (onReadWhole); in a list, it unfolds in place. In Watching, one line that opens the card in place, so a few watched threads never push Needs you down.
-  const [copyOpen, setCopyOpen] = useKeptOpen(cardName, 'copy', false);
+  const [copyOpen, setCopyOpen] = useState(false);
   const folded = !!copy && !copyOpen;
   const toggleOpen = () => { setOpenAt(null); setOpen(!open); };
   const onHead = () => (copy ? setCopyOpen(!copyOpen) : onReadWhole ? onReadWhole() : toggleOpen());
@@ -475,7 +474,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // The boxes' own props, the decision's aside (thread-card-decision.tsx gives those).
   // `holds`: in a Threads list his press on its decision holds the boxes above the box he pressed in (thread-box-held-above.ts).
   // The lighter card's foot (thread-light-foot.tsx): a reply to the thread, and one Acknowledge for every answer.
-  const [replies, setReplies] = useKeptOpen(cardName, 'replies', false), oneAnswer = useOneAnswer(t, boxes);
+  const [replies, setReplies] = useKeptOpen(cardName, 'replies'), oneAnswer = useOneAnswer(t, boxes);
   const lightFoot = light ? {
     reply: boxInput ? <LightReply t={asks} owner={owner} leave={leave} boxes={boxes} asks={decides} slot={fieldSlot} now={now} reply={boxReply} post={(text, images, box, press) => onFollowUp!(t.id, text, images, box, undefined, undefined, press)} open={replies} onOpen={setReplies} one={oneAnswer} /> : null,
     ack: closed ? null : <LightAckAll t={t} boxes={boxes} onAck={(p, some) => (decides || some ? ackEachBox(leave, p) : void leave.patch(p))} />,
@@ -541,7 +540,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // threads_fold_by_state: it starts folded by its word, never while its answer is on its way (thread-fold.tsx).
   const fold = useThreadFold(t, badge, foldable && !copy, { focused, place: foldPlace, live: !!liveNow, sid: liveSid, latest: latest?.from === 'latest', inList, status: headStatus?.status, boxKeys: useMemo(() => boxKeysOf(boxed ? boxes : null), [boxed, boxes]) });
   // Its boxes behind Load earlier, open or not: kept here, so its head counts them only while they show (thread-card-text.tsx CardEarlierOpen).
-  const [earlierOpen, setEarlierOpen] = useKeptOpen(cardName, 'earlier', false);
+  const [earlierOpen, setEarlierOpen] = useState(false);
   const earlier = useMemo(() => [earlierOpen, setEarlierOpen] as const, [earlierOpen]);
   // Every whole text the card draws besides its title: its head's line is none of them whole (thread-tldr.ts drawnOnNodeCard).
   // Folded in Watching it draws its head alone; its latest line counts only while the head draws it.

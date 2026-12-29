@@ -48,7 +48,7 @@ const KNOWN: Record<string, 'client' | 'raw' | 'local'> = {
   'components/sessions/useReadingPlace.ts': 'local', // the reading place it still owed goes to localStorage (reading-place.ts flushPlaces)
   // Where each Threads list was read, still owed to this tab's sessionStorage: nothing goes to the server.
   'components/org/thread-place-store.ts': 'local',
-  'components/org/card-opens.ts': 'local', // what he opened by hand in a card goes to the tab's sessionStorage in one write
+  'components/org/card-opens.ts': 'local', // the reply and the unseen answers he had open in a card go to the tab's sessionStorage in one write
   // The folds' last action goes into localStorage; its server copy rides ui-prefs-sync's keepalive
   // flush, which carries it because the same write runs at visibilitychange to hidden, before pagehide.
   'components/tasks/useFoldStore.ts': 'local',

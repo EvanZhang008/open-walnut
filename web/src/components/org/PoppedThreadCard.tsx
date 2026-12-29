@@ -345,8 +345,8 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const fieldNote = goneLine ? { text: goneLine } : saidLine;
   const underField = keysBelow ? <FieldLine to={{ task_id: owner.task_id, title: below.title }} note={fieldNote} /> : goesTo;
   // The lighter card's foot (thread-light-foot.tsx), as on the node's own cards.
-  // Opened by hand, both are there again after a reload of the page, as on the node's own cards (card-opens.ts).
-  const [replies, setReplies] = useKeptOpen(t.id, 'replies', false), oneAnswer = useOneAnswer(t, boxes), toThread = lightCard && !!boxReply;
+  // Opened by hand, its reply is there again after a reload of the page, as on the node's own cards (card-opens.ts).
+  const [replies, setReplies] = useKeptOpen(t.id, 'replies'), oneAnswer = useOneAnswer(t, boxes), toThread = lightCard && !!boxReply;
   const lightFoot = lightCard ? {
     reply: toThread ? <LightReply t={asks} owner={undefined} leave={leave} boxes={boxes} asks={decidesHere(asks)} slot={fieldSlot} now={now} reply={boxReply} open={replies} onOpen={setReplies} one={oneAnswer} post={async (text, images, box, press) => { await post(text, images, { ...(box ? { box } : {}), ...(press ? { press } : {}) }); return true; }} /> : null,
     ack: t.closed || carriedAck ? null : <LightAckAll t={t} boxes={boxes} onAck={(p, some) => (decides || some ? ackEachBox(leave, p) : void leave.patch(p))} />,
@@ -377,7 +377,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const replyBody = !boxed && replyCard && !!card && ((card.entries?.length ?? 0) > 0 || card.waiting.some(isInterim) || card.summary.whole);
   const entriesDrawn = replyBody && card ? entryWords(card.entries ?? [], card.waiting.filter(isInterim)) : null;
   // Its boxes behind Load earlier, open or not: kept here, so its head counts them only while they show (thread-card-text.tsx CardEarlierOpen).
-  const [earlierOpen, setEarlierOpen] = useKeptOpen(t.id, 'earlier', false);
+  const [earlierOpen, setEarlierOpen] = useState(false);
   const earlier = useMemo(() => [earlierOpen, setEarlierOpen] as const, [earlierOpen]);
   const question = t.heldAsk?.ask || asks.ask?.trim() || t.title;
   const headDrawn = drawnOnPoppedCard(boxed ? { ask: decides ? null : askRow, detail: heldWords?.detail, boxes, earlierOpen, questions: questionsDrawn(t, decides && !t.heldAsk, decides ? t.heldAsk?.ask : undefined), description: description?.text } : { ask: askRow, detail: detailShown, summary: card?.summary.whole ? card.summary.text : null, entries: entriesDrawn });
