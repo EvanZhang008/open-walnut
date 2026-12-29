@@ -16,7 +16,7 @@ export const PARTS_MAX = 8;
  * The parts of a view kept with its place: those that show between `edge` and `end`, nearest its middle first. One that holds others
  * (`holds`: a Request with its answers) comes after all of those: what is inside it may fold, and its own top says nothing of them. Pure.
  */
-export function partsRead<T extends { top: number; bottom: number; holds?: boolean }>(parts: readonly T[], edge: number, end: number): T[] {
+export function nearestParts<T extends { top: number; bottom: number; holds?: boolean }>(parts: readonly T[], edge: number, end: number): T[] {
   const mid = (edge + end) / 2;
   const off = (p: T): number => Math.max(0, p.top - mid, mid - p.bottom);
   return parts.filter((p) => p.bottom > edge + 1 && p.top < end - 1)
@@ -60,7 +60,7 @@ export function partsIn(rows: readonly PlaceRow[], by: NonNullable<ViewPlace['ro
     .flatMap((row) => [...row.el.querySelectorAll<HTMLElement>(PARTS)].map((el) => { const { top, bottom } = el.getBoundingClientRect(); return { row, key: partKey(el), top, bottom, holds: !!el.querySelector(PARTS) }; }))
     .filter((p) => p.bottom > p.top);
   // Two of one name in a card: neither is known by it as he comes back.
-  const seen = partsRead(parts, below, end), alone = (p: (typeof seen)[number]) => parts.every((x) => x === p || x.row !== p.row || x.key !== p.key);
+  const seen = nearestParts(parts, below, end), alone = (p: (typeof seen)[number]) => parts.every((x) => x === p || x.row !== p.row || x.key !== p.key);
   return seen.filter(alone).map((p) => named(p.row, p.key, p.top - edge));
 }
 

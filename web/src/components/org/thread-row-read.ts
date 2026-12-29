@@ -5,7 +5,8 @@
  * that came back right read as lost (2026-12-28, a review: the card cut by the top edge, folded meanwhile).
  */
 import { barEndOf, firstShown, rowReadIn } from './thread-list-read';
-import type { PlacedView, ViewPlace } from './thread-cards-tree-model';
+import type { PlacedPart, PlacedView, ViewPlace } from './thread-cards-tree-model';
+import { partsIn, standsNow, type PlaceRow } from './view-place-parts';
 
 /**
  * Every row of the list `root` that is a thread's card, title or folded line, in the order drawn:
@@ -43,6 +44,15 @@ export function rowRead(view: PlacedView, root: Element, edge: number, end: numb
   const from = firstShown(rows, below);
   return row ? { id: row.id, offset: row.top - edge, ...(row.owner ? { owner: row.owner } : {}), ...(from && from !== row ? { from: from.id } : {}) } : null;
 }
+
+/** The rows of the view with what each is known by; none in the Tree, whose rows are lines with nothing in them. */
+const placeRows = (view: PlacedView, root: Element): PlaceRow[] => (view === 'tree' ? [] : READ_BY[view].rows(root).map((el) => ({ el, id: el.getAttribute(READ_BY[view].id)!, owner: ownerOfRow(el) })));
+
+/** What he sees inside the cards of `view` with `row` the one he reads (view-place-parts.ts): a list drawn anew comes back by it before the row. */
+export const partsRead = (view: PlacedView, root: Element, edge: number, end: number, row: NonNullable<ViewPlace['row']>): PlacedPart[] => partsIn(placeRows(view, root), row, barEndOf(root) ?? edge, edge, end);
+
+/** Where the part it comes back by stands from `edge` now (`top`), and where it is to stand (`offset`); null: none of them is drawn. */
+export const partStands = (view: PlacedView, root: Element, edge: number, height: number, parts: readonly PlacedPart[]): { top: number; offset: number } | null => standsNow(parts, root, placeRows(view, root), edge, height);
 
 /** How far `row`'s top stands from `edge` in the list `root` now; null: it is not on the page. */
 export function rowOffset(view: PlacedView, root: Element, edge: number, row: NonNullable<ViewPlace['row']>): number | null {

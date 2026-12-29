@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it, expect } from 'vitest'
 import { PLACES_MAX, enteringNow, restoredTop } from '../../web/src/components/org/thread-cards-tree-model'
-import { PARTS_MAX, partsRead, standingPart } from '../../web/src/components/org/view-place-parts'
+import { PARTS_MAX, nearestParts, standingPart } from '../../web/src/components/org/view-place-parts'
 import { isHisScrollOf } from '../../web/src/hooks/scroll-jump'
 import { PLACES_KEY, PLACES_WRITE_MS, listKeyOf, parsePlaces, placeStore, placesText } from '../../web/src/components/org/thread-place-store'
 
@@ -215,11 +215,11 @@ describe('the place taken again after a reload', () => {
 describe('what he saw inside a card, as the list is drawn again', () => {
   const at = (top: number, bottom: number, key = `${top}`) => ({ key, top, bottom })
   it('keeps what shows, nearest the middle first, a few at most', () => {
-    expect(partsRead([at(-400, 90), at(90, 300), at(300, 700), at(700, 1500), at(1500, 1600)], 100, 900).map((p) => p.key)).toEqual(['300', '90', '700'])
-    expect(partsRead(Array.from({ length: 40 }, (_, i) => at(i * 20, i * 20 + 20)), 0, 900)).toHaveLength(PARTS_MAX)
+    expect(nearestParts([at(-400, 90), at(90, 300), at(300, 700), at(700, 1500), at(1500, 1600)], 100, 900).map((p) => p.key)).toEqual(['300', '90', '700'])
+    expect(nearestParts(Array.from({ length: 40 }, (_, i) => at(i * 20, i * 20 + 20)), 0, 900)).toHaveLength(PARTS_MAX)
   })
   it('a Request that holds answers comes after them all: what is inside it may fold', () => {
-    expect(partsRead([{ ...at(-900, 1500, 'request'), holds: true }, at(-900, 90, 'one'), at(90, 500, 'two'), at(520, 1400, 'three')], 0, 900).map((p) => p.key)).toEqual(['two', 'three', 'one', 'request'])
+    expect(nearestParts([{ ...at(-900, 1500, 'request'), holds: true }, at(-900, 90, 'one'), at(90, 500, 'two'), at(520, 1400, 'three')], 0, 900).map((p) => p.key)).toEqual(['two', 'three', 'one', 'request'])
   })
   const parts = [{ id: 't', key: 'a', offset: -300 }, { id: 't', key: 'b', offset: 420 }, { id: 'u', key: 'c', offset: 800 }]
   const drawn = (now: Record<string, { top: number; line: boolean }>) => standingPart(parts, (p) => now[p.key] ?? null, 900)

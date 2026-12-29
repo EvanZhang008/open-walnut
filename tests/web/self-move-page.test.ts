@@ -102,10 +102,10 @@ describe('what keeps a hidden page from moving itself', () => {
 })
 
 describe('what counts as having come back', () => {
-  interface Card { id: string; y: number; h?: number }
+  interface Card { id: string; y: number; h?: number; /** A Request in it, by its top. */ entry?: number }
   interface Shape { top?: number; full?: number; cards?: Card[]; view?: string; soon?: boolean; chat?: { top?: number; full?: number; rows: Card[] } | null; tools?: string; panel?: string; more?: string }
   const row = (kind: 'card' | 'row') => (c: Card) => (kind === 'card'
-    ? `<li class="org-thread" data-thread-id="${c.id}" data-y="${c.y}" data-h="${c.h ?? 100}"></li>`
+    ? `<li class="org-thread" data-thread-id="${c.id}" data-y="${c.y}" data-h="${c.h ?? 100}">${c.entry === undefined ? '' : `<div data-testid="org-thread-entry" data-entry="e-${c.id}" data-y="${c.entry}" data-h="300"></div>`}</li>`
     : `<p data-message-id="${c.id}" data-y="${c.y}" data-h="${c.h ?? 100}"></p>`)
   const THREADS = '<button data-header-id="threads" aria-pressed="true"></button>'
   /** Home with one session: its chat and its Threads list, both read away from their ends. t1 is cut by the list's top edge; t2 is the card he reads. */
@@ -169,6 +169,13 @@ describe('what counts as having come back', () => {
     ['panel view', { tools: '<button data-header-id="threads" aria-pressed="false"></button>' }],
   ])('put back elsewhere, the %s is lost', (part, now) => {
     expect(judged(before(), now)).toEqual({ part, lost: true })
+  })
+
+  it('a card that got shorter over what he reads in it is judged by that, as the list comes back by it', () => {
+    const was = before({ cards: [{ id: 't1', y: -900, h: 1400, entry: 100 }] })
+    expect(was.lists['n1@s1']!.parts).toEqual([{ id: 't1', key: 'e-t1', offset: 100 }])
+    expect(judged(was, { cards: [{ id: 't1', y: -200, h: 700, entry: 100 }] })).toBeNull()
+    expect(judged(was, { cards: [{ id: 't1', y: -900, h: 1400, entry: 400 }] })).toEqual({ part: 'thread card', lost: true })
   })
 
   it('a loss is said over what is not known beside it, and another page is lost', () => {

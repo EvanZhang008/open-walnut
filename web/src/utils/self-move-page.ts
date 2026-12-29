@@ -14,7 +14,7 @@ import { captureRunning } from './dictation-live';
 import { insideAwayHome } from './home-away';
 import { STAND_IN } from '@/components/org/thread-list-read';
 import type { PlacedView, ViewPlace } from '@/components/org/thread-cards-tree-model';
-import { rowOffset, rowRead } from '@/components/org/thread-row-read';
+import { partStands, partsRead, rowOffset, rowRead } from '@/components/org/thread-row-read';
 import { PLACE_BOTTOM_PX, placeDrift, readPlace, type ReadingPlace } from '@/components/sessions/reading-place';
 import { scrollBoxOf } from './scroll-box';
 import { hasUnsentWords, listUnsavedWork } from './unsaved-work';
@@ -38,8 +38,8 @@ const INSIDE = '[data-message-id], li[data-thread-id], textarea, .chat-input-con
 /** This near is the same place: a row laid out anew may round differently. */
 export const SAME_PX = 8;
 
-/** A Threads list's place: its view, and the row he reads as the list itself keeps it (null: it stands at its start). */
-export interface ListPlace { view: string; row: ViewPlace['row'] | null }
+/** A Threads list's place: its view, and the row he reads as the list itself keeps it (null: it stands at its start), with what he saw inside the cards. */
+export interface ListPlace { view: string; row: ViewPlace['row'] | null; parts?: ViewPlace['parts'] }
 export interface PageLook {
   path: string;
   full: string | null;
@@ -67,7 +67,8 @@ export function lookAt(doc: Document = document, path: string = location.pathnam
   for (const [key, list] of listsIn(doc)) {
     const box = scrollBoxOf(list) ?? list;
     const { top, bottom } = box.getBoundingClientRect();
-    look.lists[key] = { view: viewIn(list), row: box.scrollTop > 0.5 ? rowRead(rowsOf(list), list, top, bottom) : null };
+    const row = box.scrollTop > 0.5 ? rowRead(rowsOf(list), list, top, bottom) : null, parts = row ? partsRead(rowsOf(list), list, top, bottom, row) : [];
+    look.lists[key] = { view: viewIn(list), row, ...(parts.length ? { parts } : {}) };
   }
   return look;
 }
@@ -101,6 +102,9 @@ function listMoved(was: ListPlace, list: HTMLElement): Moved | null {
   const box = scrollBoxOf(list) ?? list;
   // Titles that wait for their cards: every row under them still moves.
   if (all(list, STAND_IN).length > 0) return unknown('thread card');
+  // As the list itself comes back: at what he read inside a card, whose own top moves as what is over it folds.
+  const part = was.parts && partStands(rowsOf(list), list, box.getBoundingClientRect().top, box.clientHeight, was.parts);
+  if (part) return shifted(box, part.top - part.offset, 'thread card');
   const at = rowOffset(rowsOf(list), list, box.getBoundingClientRect().top, was.row);
   if (at !== null) return shifted(box, at - was.row.offset, 'thread card');
   // The card is gone, and he is not where he was in the list either: thrown to its start (2026-12-24).
