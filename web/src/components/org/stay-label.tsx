@@ -8,6 +8,7 @@ import { ICON_CHECK } from '@/components/common/Icons';
 import { ACK_WORD, CHOSE_WORD, CLEAR_ALL_PARTS, FOLDED_WORD, REPLIED_WORD, NO_UNDO_WORDS, UNDONE_WORD, UNDO_WORD, clearAllName } from './stay-words';
 import { DECISION_BOX, boxFollowed, boxGreyed, cardGreyed, cardLabelBox, choseWordOf, foldHeld, endsAt, lastPress, pressFinal, pressNaming, readBefore, readBy, snoozeHeld, takenBy, undoOf, type AckStays } from './ack-stay';
 import { CARD_ROWS, ENTRY_ROWS } from './leave-motion-parts';
+import { boxAround, DECISION_ROWS } from './leave-motion-names';
 import { AckTakeBackContext, AckUndoContext, StayWritersContext, useStayClear } from './useAckStay';
 import { useAckStaysFor, useAckStaysOf } from './ack-stay-store';
 import type { StayClear } from './ack-stay-release';
@@ -296,8 +297,6 @@ export function DecisionStayLabel({ threadId, place = 'start' }: { threadId: str
   return <StayLabel on={boxGreyed(m, threadId, DECISION_BOX)} scope={ENTRY_ROWS} roots={DECISION_ROOTS} place={place} clear={clear} final={!!last && pressFinal(m, threadId, DECISION_BOX)} {...(word ? { word } : {})} />;
 }
 
-/** The root of a decision box (thread-decision-box.tsx DecisionBox), whose slot its label is drawn in at his press. */
-export const DECISION_ROWS = '[data-decision-box]';
 /** A decision's label at his press: in its box's slot, else (a card not drawn as boxes: thread-card-answer.tsx) the card's (review ov6 r2 m4). */
 const DECISION_ROOTS = [DECISION_ROWS, CARD_ROWS] as const;
 
@@ -327,7 +326,7 @@ export function StayLabel({ on, scope, within, roots, place, word = ACK_WORD, sh
   const presses = useContext(StayKeysInViewContext);
   useLayoutEffect(() => {
     // A decision drawn with no card around it (the chat's, a conversation's): its own box.
-    const around = ref.current?.closest<HTMLElement>(scope) ?? ref.current?.closest<HTMLElement>(DECISION_ROWS);
+    const around = boxAround(ref.current, scope);
     const host = within ? around?.querySelector<HTMLElement>(within) : around;
     return host ? quietControls(host) : undefined;
   }, [on, scope, within]);
@@ -388,7 +387,7 @@ export function StayLabel({ on, scope, within, roots, place, word = ACK_WORD, sh
   // draw and each change of size (stay-label-clear.ts; at his press placeAtPress does the same). The field of a card another's write took is off (replyOff): nothing to keep clear of.
   useLayoutEffect(() => {
     const el = ref.current;
-    const host = on && !moved && !went ? el?.closest<HTMLElement>(scope) : null;
+    const host = on && !moved && !went ? boxAround(el, scope) : null;
     if (!el || !host) return;
     let frame = 0;
     const clear = () => { frame = 0; clearOfFields(el, host, true); };

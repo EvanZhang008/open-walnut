@@ -24,6 +24,10 @@ export const drawnAs = (q: string): string => [
  * (tests/web/thread-close-motion-guard.test.ts reads every such button from the source).
  */
 export const ENTRY_ROWS = '[data-entry][data-ack-id]';
+/** The root of a decision box (thread-decision-box.tsx DecisionBox). */
+export const DECISION_ROWS = '[data-decision-box]';
+/** The box around `el`: the row `scope` names, or the decision it is in when that one is nearer (2026-12-29: a decision stands inside its Request, and his pick there turned off the Acknowledge of every other message of that Request). */
+export const boxAround = (el: Element | null | undefined, scope: string): HTMLElement | null => el?.closest<HTMLElement>(scope === ENTRY_ROWS ? `${scope}, ${DECISION_ROWS}` : scope) ?? el?.closest<HTMLElement>(DECISION_ROWS) ?? null;
 /** One message of a Request (EachResponse.tsx): his press on it quiets its own controls, never the other messages' beside it. */
 export const EACH_ROWS = '.org-request-response';
 /** The entry `ack` of thread `t` (both escaped) drawn live in a card, its copies too. */

@@ -4,6 +4,7 @@
  * never to another card at his press, never a scroll.
  */
 import { CARD_ROWS, ENTRY_ROWS, wholeIn } from './leave-motion-parts';
+import { boxAround } from './leave-motion-names';
 import { isLocalWords } from './thread-drawn-now';
 import { viewOf } from '@/utils/clip-ancestors';
 import { isTypingPlace } from '@/utils/focus-unless-typing';
@@ -283,7 +284,7 @@ export function focusThroughUndo(threadId: string, o?: FocusOnward): () => void 
   const row = was.matches(TIME_ROW) ? `${TIME_ROW}[data-group="${cssValue(was.dataset.group ?? '')}"]` : `${CARD_ROWS}[data-thread-id="${cssValue(threadId)}"]`;
   const copy = was.hasAttribute('data-copy');
   const cardNow = () => (was.isConnected ? was : Array.from(root.querySelectorAll<HTMLElement>(row)).find((c) => c.hasAttribute('data-copy') === copy && !c.closest('[inert]')));
-  const part = partKey(pressed.closest<HTMLElement>(ENTRY_ROWS) ?? undefined);
+  const box = boxAround(pressed, ENTRY_ROWS), part = partKey(box?.matches(ENTRY_ROWS) ? box : undefined);
   let moved = false;
   // A second press on the key itself (a double click) moves nothing of his.
   const his = (e: Event) => { if (e.type === 'pointerdown' ? !from.contains(e.target as Node | null) : (e as KeyboardEvent).key === 'Tab' || (e as KeyboardEvent).key === 'Escape') moved = true; };
