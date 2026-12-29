@@ -29,7 +29,7 @@ import { claimPrefKey } from '@/utils/ui-prefs-sync';
 import { usePhoneNoteLayer, replaceUrlKeepingState } from '@/components/notes/usePhoneNoteLayer';
 import { lastPopIsPhoneOverlayLanding } from '@/hooks/usePhoneOverlayHistory';
 import { NoteMissingState } from '@/components/notes/NoteMissingState';
-import type { FollowOptions } from '@/components/notes/wiki-link/useFollowWikiLink';
+import { isIdleKey, type FollowOptions } from '@/components/notes/wiki-link/useFollowWikiLink';
 import { hasHeldText } from '@/hooks/useNoteGone';
 import { moveUnsavedText, unsavedNotesUnder } from '@/components/notes/departed-note-save';
 import { primaryDoc, requestPageFind } from '@/utils/find-doc';
@@ -39,7 +39,6 @@ import { dropUnsavedEdits, moveUnsavedEdits } from '@/components/notes/locked-no
 import { isLockablePath, useLockNote } from '@/components/notes/useLockNote';
 import { useNoteAutoName } from '@/hooks/useNoteAutoName';
 import { fileBaseFromTitle, followAutoName, forgetAutoName, markAutoNamed, pickUntitledPath } from '@/components/notes/note-auto-name';
-import { isIdleKey } from '@/components/notes/wiki-link/useFollowWikiLink';
 import { keptChatKey, useKeptChatScrollers } from '@/components/common/KeptBox';
 
 const LS_WIDTH_KEY = 'open-walnut-notes-tree-width';
