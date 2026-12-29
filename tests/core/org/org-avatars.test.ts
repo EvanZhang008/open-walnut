@@ -91,7 +91,7 @@ describe('who wears which', () => {
   })
 
   it('only the CEO, VPs, routers, leaders and Directors wear one; a plain task wears none', () => {
-    // 2026-11-23, the user: "只有 leader、director、VP 和 CEO 需要 icon，其他的 task 是不需要 icon 的".
+    // Only a leader, a director, a VP and the CEO have an icon; every other task has none.
     const tasks = org([
       { id: 'dir', title: 'Made a Director by hand', director: 'yes', created_at: '2026-01-10' },
       { id: 'not-dir', title: 'A leader that is no Director', director: 'no', created_at: '2026-01-11' },
