@@ -231,13 +231,14 @@ describe("the quick bar's HTTP send: every answer Walnut never confirmed is one 
 });
 
 describe('every surface that resends by itself follows this one rule', () => {
-  it('the chat hook and the quick bar, and nothing else imports it', () => {
+  it('the chat hook and the quick bar, and nothing else imports it but for what a failed connection is', () => {
     const files: string[] = [];
+    const RULE = /import \{([^}]*)\} from '(?:\.\/|@\/hooks\/)send-auto-retry'/;
     const walk = (dir: string) => {
       for (const name of fs.readdirSync(path.join(ROOT, dir))) {
         const rel = path.join(dir, name);
         if (fs.statSync(path.join(ROOT, rel)).isDirectory()) walk(rel);
-        else if (/\.tsx?$/.test(name) && /from '(?:\.\/|@\/hooks\/)send-auto-retry'/.test(read(rel))) files.push(rel);
+        else if (/\.tsx?$/.test(name) && (RULE.exec(read(rel))?.[1] ?? '').split(',').some((n) => n.trim() && n.trim() !== 'isConnectionFailure')) files.push(rel);
       }
     };
     walk('web/src');

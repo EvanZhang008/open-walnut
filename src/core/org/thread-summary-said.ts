@@ -17,7 +17,8 @@ import { fileSummary, hisOwnWords } from './thread-requests-replies.js';
 import { isPointerThread } from './thread-requests.js';
 import { summaryUnsaid, type Status5Thread } from './thread-status5.js';
 import { outlastsNextWrite, seenAlike, seesOf } from './thread-step-check.js';
-import { newReplyId, type OrgThread } from './threads-model.js';
+import { newReplyId } from './thread-reply-id.js';
+import type { OrgThread } from './threads-model.js';
 
 export interface SummarySaid {
   made: Raw;

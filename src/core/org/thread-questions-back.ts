@@ -16,7 +16,7 @@ import type { ReadBy } from './thread-one-shape-once.js';
 import { choseOn, pickAdded } from './thread-picked.js';
 import { nextPlace, type ThreadReply } from './thread-requests.js';
 import { standsIn } from './thread-text-stands.js';
-import { newReplyId } from './threads-model.js';
+import { newReplyId } from './thread-reply-id.js';
 
 /** A question as a source has it. `id`, `head`: its message then and the one it stood under, when it had one. */
 export interface Asked { ask_id?: string; at?: string; ask?: string; text?: string; choices: AskChoice[]; id?: string; head?: string }

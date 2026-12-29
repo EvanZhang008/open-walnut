@@ -10,7 +10,8 @@ import { repliesIn, storedReplies, withHeads, type Raw } from './thread-one-shap
 import type { ReadBy } from './thread-one-shape-once.js';
 import type { RequestFields } from './thread-requests.js';
 import { fewerWithAsk, outlastsNextWrite, sees, seesOf } from './thread-step-check.js';
-import { newReplyId, type OrgThread } from './threads-model.js';
+import { newReplyId } from './thread-reply-id.js';
+import type { OrgThread } from './threads-model.js';
 
 /** `under`: `opener`, or his message whose Request it was asked in. */
 export interface AskPut { reply: string; under: string; choices: number; characters: number; /** Its words were counted unread as the card's summary too. */ fewer: 0 | 1 }

@@ -29,7 +29,8 @@ import { answerMark } from './answer-mark.js';
 import { nextPlace } from './thread-requests.js';
 import { norm } from './thread-text-stands.js';
 import { fileAnswer } from './thread-answer-write.js';
-import { newReplyId, type ThreadAnswer, type ThreadMessage } from './threads-model.js';
+import { newReplyId } from './thread-reply-id.js';
+import type { ThreadAnswer, ThreadMessage } from './threads-model.js';
 
 /** `at`: the time of the agent's chat message that answered `message`. */
 export interface ChatAnswerItem { thread: string; message: string; at: string }

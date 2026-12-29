@@ -31,7 +31,8 @@
  * A malformed field (a hand edit, a bad sync) is dropped, never thrown on. Pure but for the ids.
  */
 import { NO_REPLY } from './box-ref.js';
-import { newReplyId, type OrgThread, type ThreadsFile, type ThreadWriter } from './threads-model.js';
+import { newReplyId } from './thread-reply-id.js';
+import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
 import { FIRST_ROUND, actedOn, decisionSettled, askStands, postAsk, postReplies, saysAsKept, standingAsk, type ThreadReply } from './thread-requests.js';
 import { fileCarried, fileMergedWords, wasAsked } from './thread-requests-replies.js';
 import { postInAsk, postInReply } from './thread-first-post-filed.js';

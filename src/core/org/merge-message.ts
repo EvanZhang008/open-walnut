@@ -12,7 +12,7 @@
  * takes the message off again (thread-unmerge.ts). Pure.
  */
 import { Edit } from './thread-requests-edit.js';
-import { newReplyId } from './threads-model.js';
+import { newReplyId } from './thread-reply-id.js';
 import { saidUnder } from './merge-wrote.js';
 import { FIRST_ROUND, requestKey, validReplies, type RequestFields, type ThreadReply } from './thread-requests.js';
 import { answerTo } from './thread-said.js';

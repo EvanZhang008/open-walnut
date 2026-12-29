@@ -46,7 +46,7 @@ function doorsOf(sources: readonly string[]): Doors {
 /** The text of each write call of `src` (its arguments). */
 function writeCalls(src: string): string[] {
   const out: string[] = []
-  for (const m of src.matchAll(/\bapi(?:Post|Patch|Put|Delete)(?:<[^(]*>)?\(|\bfetch\(/g)) {
+  for (const m of src.matchAll(/\b(?:api(?:Post|Patch|Put|Delete)|keepWrite)(?:<[^(]*>)?\(|\bfetch\(/g)) {
     let depth = 1
     let i = m.index! + m[0].length
     const from = i
@@ -113,6 +113,8 @@ describe('only the AI merges, splits and moves threads', () => {
     const caught: Record<string, string> = {
       split: `${base}await apiPost<{ thread: T }>(\`\${base(task)}/\${enc(id)}/split\`, { message });`,
       'split into another': `${base}await apiPost(\`\${base(task)}/\${id}/split\`, { message, within, merge_into: to });`,
+      // Kept in the browser until the server took it (web/src/api/kept-writes.ts): a write all the same.
+      'a kept split': `${base}await keepWrite<{ thread: T }>({ method: 'POST', path: \`\${base(task)}/\${enc(id)}/split\`, body: { message }, node: task });`,
       move: `${base}await apiPost(\`\${base(task)}/\${id}/move\`, { to });`,
       'a named parent': "await apiPost(`/api/v1/tasks/${task}/thread-parents`, { name, threads });",
       'merge by field': 'void state.update(t.id, { merge_into: other });',

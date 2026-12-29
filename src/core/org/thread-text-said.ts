@@ -29,7 +29,8 @@ import { fewerWithAsk, opened, outlastsNextWrite, seenAlike, sees } from './thre
 import { says, standsIn } from './thread-text-stands.js';
 import { unrecordedOf, type Unrecorded } from './thread-unrecorded.js';
 import { exchangesOf, hisOpener } from './thread-view.js';
-import { newReplyId, type OrgThread } from './threads-model.js';
+import { newReplyId } from './thread-reply-id.js';
+import type { OrgThread } from './threads-model.js';
 
 /** `opener`, his message's id, or `summary` for his own words on the card: where the text stands. */
 export interface TextPut { reply: string; under: string; unread: boolean; open: boolean; characters: number; /** Counted unread this many times before, once for each message of his it stood under. */ was: number; /** Read with no mark of his own on it: by what came after it (`rule`), by a newer message that took its place (`newer`), or drawn with no status and counted nowhere, under a press of his (`no_status`). `his`: words of his own, stored as his. */ by?: 'rule' | 'newer' | 'no_status' | 'his' }

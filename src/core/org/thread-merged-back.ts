@@ -22,7 +22,8 @@ import { countThread, isRaw, refOf, repliesIn, storedReplies, withHeads, type Ra
 import { norm } from './thread-text-stands.js';
 import type { ReadBy } from './thread-one-shape-once.js';
 import { saysSummary, statusItemsOf, type Status5Thread } from './thread-status5.js';
-import { newReplyId, type OrgThread } from './threads-model.js';
+import { newReplyId } from './thread-reply-id.js';
+import type { OrgThread } from './threads-model.js';
 
 /** A reply under the first post of `gone` before that thread was merged, as a source has it. `first`: the id of that first post. */
 export interface LostPut { gone: string; first?: string; merged_at: string; source: string; version_at: string; reply: Raw }
