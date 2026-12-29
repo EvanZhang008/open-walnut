@@ -115,6 +115,8 @@ export interface ThreadReply extends ReplyItemFields {
    * the node's own word on where the thread stands (a state other than needs), which takes it back.
    */
   keptOpen?: string;
+  /** Its words hold its question (`ask`): the key of the two (ask-in-words.ts), so a client is served no question beside them. Over by itself once either is another. */
+  askSaid?: string;
   /**
    * A write of the agent would have ended this decision, which he had not made (undecided.ts): with `keptOpen` it stands past
    * later answers and another question of the thread, until he answers it, the agent says it is void, or asks another in its

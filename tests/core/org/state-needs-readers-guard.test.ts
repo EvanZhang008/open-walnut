@@ -42,6 +42,8 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/ask-beside-reply.ts': [1, 'own'],
   // When the question it asks now was put: a press kept through an outage is judged against it.
   'src/core/org/held-press.ts': [1, 'own'],
+  // Whether the card itself asks now: only then does it take the question of the decision it asks.
+  'src/core/org/thread-question-given.ts': [1, 'own'],
   'src/core/org/ask-taken-report.ts': [1, 'task'],
   'src/core/org/card-decision.ts': [1, 'move'],
   'src/core/org/asked-answer.ts': [2, 'own'],

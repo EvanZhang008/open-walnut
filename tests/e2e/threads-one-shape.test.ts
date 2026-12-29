@@ -171,6 +171,14 @@ it('counts, writes only what was counted, and takes it back', async () => {
   const two2 = { restore: 'all', step: 'one_request', written: oneNow.body.at }
   expect((await call('POST', SHAPE, { ...two2, dry_run_at: (await call('POST', SHAPE, { ...two2, dry_run: true })).body.at })).status).toBe(200)
   expect(await drawn()).toEqual(apartNow)
+  // The question of a waiting decision, stored where only its words hold it: each named in full, for its own dry run alone.
+  const unasked = { thread: 'th-1', reply: 'rp-1', ask: 'Now?' }
+  for (const o of [{}, { asks: [] }, { asks: [{ thread: 'th-1', reply: 'rp-1' }] }, { asks: [{ ...unasked, ask: '' }] }, { asks: [{ ...unasked, card: 'x' }] }, { dry_run: false, asks: [unasked] }, { step: 'placed', asks: [unasked] }]) {
+    const r = await call('POST', SHAPE, { dry_run: true, step: 'question_given', ...o })
+    expect([r.status, r.body.error.code], JSON.stringify(o)).toEqual([400, 'bad_input'])
+  }
+  const asked = await call('POST', SHAPE, { dry_run: true, step: 'question_given', asks: [unasked] })
+  expect([asked.status, asked.body.given]).toEqual([200, { stored: [], refused: [{ thread: 'th-1', reply: 'rp-1', why: 'no_thread' }] }])
   for (const history of ['/', 'aside', path.dirname(WALNUT_HOME)]) expect((await call('POST', SHAPE, { dry_run: true, step: 'merged_replies', history })).body.error.code).toBe('bad_input')
   expect((await call('POST', SHAPE, { dry_run: true, history: WALNUT_HOME })).body.error.code).toBe('bad_input')
   expect((await call('POST', SHAPE, { dry_run: true, step: 'questions', history: '/' })).body.error.code).toBe('bad_input')

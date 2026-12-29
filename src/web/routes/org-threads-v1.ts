@@ -125,6 +125,7 @@ import { carriedRows, elsewhereThread, poppedIndex, poppedOne, threadsPopUpOn, t
 import { checkRequestCalls, requestCallOf, requestDone, writeRequestCalls } from '../../core/org/request-call.js'
 import { requestResponseNow } from '../../core/org/request-response-switch.js'
 import { requestsField } from '../../core/org/requests-served.js'
+import { withoutSaidAsk } from '../../core/org/ask-in-words.js'
 import { livesOn, namedPlace, refuseMergedWords, threadIdNowOrBelow } from '../../core/org/thread-id-place.js'
 import { withKnownAwaits } from '../../core/org/thread-ack.js'
 import { callerSidOrOutside } from './changed-by.js'
@@ -205,13 +206,13 @@ export function route(fn: (req: Request, res: Response) => Promise<void>) {
   }
 }
 
-/** A read's `thread` and each of its `threads` as a client draws them (drawnSummary, requestsField). Copies only what changes. */
+/** A read's `thread` and each of its `threads` as a client draws them (drawnSummary, withoutSaidAsk, requestsField). Copies only what changes. */
 function drawnBody(body: unknown): unknown {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return body
   const b = body as { thread?: unknown; threads?: unknown }
   const one = (t: unknown) => {
     if (!t || typeof t !== 'object') return t
-    const drawn = typeof (t as Described).reply === 'string' ? drawnSummary(t as Described) : t
+    const drawn = withoutSaidAsk(typeof (t as Described).reply === 'string' ? drawnSummary(t as Described) : t)
     const named = requestsField(drawn)
     return named.requests ? { ...drawn, ...named } : drawn
   }
