@@ -18,6 +18,7 @@ import { accountDoorsGuarded, assertOutwardDoor, replicaSendPathInstalled } from
 import type { IntegrationSync } from '../integration-types.js';
 import type { Task } from '../types.js';
 import { matchPrivateWords } from './private-words.js';
+import { tasksByIdOf } from '../tasks-by-id.js';
 import { acceptedWords, checkPushText, isNeutralText, type PushText } from './push-check.js';
 import { carryPluginWrites, exitMaskedTask, exitMaskedText, exitMasksFor, snapshotSent, type SentSnapshot } from './sync-exit-mask.js';
 import { noteFrozenWriteError, pluginTaskCopy, STORE_FREEZE_ENABLED } from '../task-cache-rows.js';
@@ -153,6 +154,7 @@ async function check(pluginId: string, method: string, args: unknown[]): Promise
   // The text that goes out: the whole task, or the one field (an emptied or neutral field
   // carries nothing of the task).
   if (!full && isNeutralText(fieldText!)) return;
+  await refuseWhenHeldNow(pluginId, method, task.id);
   // A provider whose check is off (provider-rules.ts): nothing is checked. A task Walnut keeps
   // local is still refused above, whatever the provider.
   const { getConfig } = await import('../config-manager.js');
@@ -182,12 +184,26 @@ async function check(pluginId: string, method: string, args: unknown[]): Promise
   const opts = { service: await serviceName(pluginId), target: pluginId, rule: rules.aiRule };
   let verdict = m === 'updateConversationLog' ? { ok: true as const } : await checkPushText(task, outgoing, opts);
   if (verdict.ok && talk !== undefined) verdict = await checkPushText(task, outgoing, { ...opts, log: talk });
-  if (verdict.ok) return;
+  // The model took seconds, and another push of the task may have been stopped in them.
+  if (verdict.ok) return refuseWhenHeldNow(pluginId, method, task.id);
   // Which plugin and call it was, and the task's own service: a push to a plugin that is not
   // the task's service, or to one whose check is off, is a bug this line names.
   log.task.warn('private tasks: a push was stopped by the AI rule', { pluginId, method, taskId: task.id, taskSource: task.source, state: verdict.state });
   onStop(task, { state: verdict.state, by: 'model', reason: verdict.reason, ...(verdict.misses ? { misses: verdict.misses } : {}) });
   throw new PrivateTaskBlockedError(task.id, 'model');
+}
+
+/**
+ * Refuse a push of a task that is kept local by now: the caller's copy was read before, while it
+ * still synced. A hold that only a move between projects made (`via`) lets the old copy be marked
+ * as moved.
+ */
+async function refuseWhenHeldNow(pluginId: string, method: string, taskId: string): Promise<void> {
+  const { taskStoreSnapshot } = await import('../task-manager.js');
+  const hold = tasksByIdOf(await taskStoreSnapshot()).get(taskId)?.sync_hold;
+  if (!hold || hold.via === 'project') return;
+  log.task.warn('private tasks: a push of a task kept local meanwhile was refused', { pluginId, method, taskId });
+  throw new PrivateTaskBlockedError(taskId, 'local');
 }
 
 /** The field updates whose text argument is masked at the exit (sync-exit-mask.ts EXIT_MASKED_FIELDS). */

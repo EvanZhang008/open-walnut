@@ -475,6 +475,27 @@ describe('private tasks against a sync plugin', () => {
       expect(sync.createTask).not.toHaveBeenCalled();
     });
 
+    it('a push already on its way stops when the task is kept local meanwhile, before or while its text is judged', async () => {
+      const { task } = await addTask({ title: 'Fix the cache', project: PROJECT });
+      await settleSyncGates();
+      await settleBackgroundPushes();
+      const t = await getTask(task.id);
+      expect(t.source).toBe(PLUGIN);
+      const plugin = registry.get(PLUGIN)!;
+      const local = () => makeTaskLocal(t.id, { state: 'private', by: 'model', reason: 'a private matter', at: new Date().toISOString() });
+      // Judged work, but kept local while the model read it (another push of it was stopped).
+      verdict = async () => { await local(); return { private: false, reason: 'team work' }; };
+      await expect(plugin.sync.updateNote(t, 'evict on write')).rejects.toSatisfy(isPrivateTaskBlocked);
+      // Read before it was kept local, sent after.
+      judged.length = 0;
+      await expect(plugin.sync.updateNote(t, 'evict on read')).rejects.toSatisfy(isPrivateTaskBlocked);
+      expect(judged).toHaveLength(0);
+      expect(sentTexts(sync)).not.toContain('evict');
+      // Its old copy can still be emptied.
+      await plugin.sync.updateNote(t, '');
+      expect(sync.updateNote).toHaveBeenCalledTimes(1);
+    });
+
     it('a model that did not answer once is asked again before a push is stopped', async () => {
       const { task } = await addTask({ title: 'Fix the cache', project: PROJECT });
       await settleSyncGates();
