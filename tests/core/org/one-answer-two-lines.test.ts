@@ -32,7 +32,8 @@ import { bus } from '../../../src/core/event-bus.js'
 import { opTurn, writtenByTurn } from '../../../src/core/org/turn-wrote.js'
 import * as store from '../../../src/core/org/threads-store.js'
 
-const START = Date.now()
+/** When the test began: a line a row is known for by its words must be as old as that row, to 2 minutes, and the whole file can run longer. */
+let START = Date.now()
 const ago = (min: number) => new Date(START - min * 60_000).toISOString()
 const T = 'th-00000000be01', ANSWER = 'The near bed is two feet deep, and stony.'
 let n = 0
@@ -47,7 +48,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   describe.each([['the writer\'s own card', true], ['a card another task holds', false]] as const)('%s', (_whose, own) => {
     let writer = '', holder = ''
     beforeEach(async () => {
-      closeThreadsDb()
+      START = Date.now(); closeThreadsDb()
       await fsp.rm(WALNUT_HOME, { recursive: true, force: true }); await fsp.mkdir(path.join(WALNUT_HOME, 'org', 'threads'), { recursive: true })
       _resetThreadsBackendForTesting(db); _forgetNumberMarks(); _forgetThreadHoldersForTesting(); resetHeldCards(); resetCache(); resetLinesTold()
       await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS } } as never); await refreshPromptInputs()
