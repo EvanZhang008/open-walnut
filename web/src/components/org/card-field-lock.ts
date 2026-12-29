@@ -78,7 +78,7 @@ export function joinedWords<W extends { lock: FieldLock; n: number }>(a: W, b: W
  * `open`: the decision open on the card now. `had`: what he has before him now (words-begun.ts noteBegun).
  * `bare`: what words an earlier version kept with no lock were for.
  */
-export function useFieldLock(id: string, open: OpenDecision | null, had: () => { box: Parameters<typeof noteBegun>[2]; card?: Parameters<typeof noteBegun>[3] }, bare: FieldLock) {
+export function useFieldLock(id: string, open: OpenDecision | null, had: () => { box: Parameters<typeof noteBegun>[2]; card?: Parameters<typeof noteBegun>[3]; drewTo?: string | undefined }, bare: FieldLock) {
   const me = useRef({}).current;
   const now = useRef({ open, had });
   now.current = { open, had };
@@ -140,11 +140,11 @@ export function useFieldLock(id: string, open: OpenDecision | null, had: () => {
       // Emptied: free again. Another drawing that empties late, or starts empty, ends no words of this one.
       if (!has) { if (was && g.now && ![...(all?.values() ?? [])].some(Boolean)) put(id, { ...g, now: null }); return; }
       if (g.now) return;
-      const { box, card } = now.current.had(), draft = cardDraftKey(id);
+      const { box, card, drewTo } = now.current.had(), draft = cardDraftKey(id);
       // Beside words on their way what is stored is theirs.
       const lock = (g.out.length ? null : storedLock(id)) ?? beginsFor(g, now.current.open);
       if (g.out.length) forgetBegun(draft);
-      noteBegun(draft, value, box, card);
+      noteBegun(draft, value, box, card, drewTo);
       put(id, { ...g, now: { lock, seen: begunWith(draft), n: ++serial } });
     },
     /** Sends the words in the field: they are on their way till `run` says whether they were taken. Not taken, they are the field's again. */

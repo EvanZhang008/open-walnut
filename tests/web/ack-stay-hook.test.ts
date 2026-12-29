@@ -385,7 +385,7 @@ describe('his words from a box\'s own field (threads_box_input)', () => {
   it('from the last unread box: never greyed whole; its box greys "Replied", the card in its place drawn live, and the timer lets it go', async () => {
     await draw([read1])
     await words()
-    expect(heard).toHaveBeenCalledWith(PLOT.id, undefined, 'Is the mint up too?', BOX2)
+    expect(heard).toHaveBeenCalledWith(PLOT.id, undefined, 'Is the mint up too?', BOX2, undefined)
     const s = greyed().stays.get(PLOT.id)!
     expect(s.whole, 'never the card greyed whole').toBe(false)
     expect(s.kept, 'kept in its place').toBe(true)

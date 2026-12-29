@@ -120,6 +120,9 @@ describe('what the card shows after his Reply', () => {
     expect(shown(t, newest)).toEqual([])
     // What the card's part is on the thread says that reply, and his next Reply names it.
     expect(replyTargetOf(t, EMPTY, NOW, null, older.replies)).toEqual({ threadId: T_ID, box: { re: 'tm-00000000dd11', at: ROW_AT, reply: 'rp-drip' } })
+    // It says how far that card went, not how far the thread goes now: the newer reply is his to read.
+    expect(replyTargetOf({ ...t, drawn_to: at(15) }, EMPTY, NOW, null, older.replies, ROW_AT).box).toEqual({ re: 'tm-00000000dd11', at: ROW_AT, reply: 'rp-drip', drewTo: ROW_AT })
+    expect(replyTargetOf({ ...t, drawn_to: at(15) }, EMPTY, NOW, 'tm-00000000dd11', [], ROW_AT).box?.drewTo).toBe(ROW_AT)
   })
 
   it('words he typed in the chat itself: the chat draws them as his own row, never under a card; nor his pick on a decision', () => {
@@ -482,9 +485,9 @@ describe('his Reply on a card whose words are no whole reply of the thread, afte
     return cards.flatMap((c, k) => (sentRepliesOf(t, { box: null, ...c }, `card-${k}`, new Map()).length ? [k] : []))
   }
 
-  it('names the card he pressed it on by its time, beside the name no reply holds', () => {
+  it('names the card he pressed it on by its time, beside the name no reply holds, and says it showed nothing later', () => {
     const t = thread('th-00000000dd01', [ASKED])
-    expect(replyTargetOf(t, EMPTY, NOW, null, [], FIRST).box).toEqual({ re: 'tm-00000000dd11', at: FIRST, replies: ['A0'] })
+    expect(replyTargetOf(t, EMPTY, NOW, null, [], FIRST).box).toEqual({ re: 'tm-00000000dd11', at: FIRST, drewTo: FIRST, replies: ['A0'] })
   })
 
   it('stands under that card alone, never under the one his time falls in', () => {

@@ -137,7 +137,7 @@ describe('his reply under a child\'s card, typed in the lead\'s Threads', () => 
     await expect.poll(async () => (await getQueue(CHILD_SID)).map((m) => m.message).find((m) => m.includes(words)) ?? '', { timeout: 15_000 }).toContain('It follows his question "Do the pears need it too?".')
   })
 
-  it('a Reply on one reply of the task\'s card names it by its id (threadReply): that one is read, whatever its box; the decision stands', async () => {
+  it('a Reply on one reply of the task\'s card names it by its id (threadReply): that one is read, whatever its box; the decision waiting in its Request is ended by his words, and the task is told', async () => {
     const shears = (await readThreads(childId)).threads.find((t) => t.id === DECISION)!.messages[1]!.replies!.find((r) => r.kind !== 'ask')!
     const words = 'Are they sharp enough?'
     const res = await fetch(`${base}/api/v1/tasks/${leadId}/threads`, {
@@ -147,6 +147,8 @@ describe('his reply under a child\'s card, typed in the lead\'s Threads', () => 
     expect(res.status, await res.clone().text()).toBeLessThan(300)
     const card = (await readThreads(childId)).threads.find((t) => t.id === DECISION)!
     expect(card.messages.find((m) => m.text === words)).toMatchObject({ re: OLDER, replyTo: { thread: DECISION, id: shears.id } })
-    expect([card.state, !!card.messages[1]!.readAt]).toEqual(['needs', true])
+    // The decision that waited in that Request is behind him by his words (2026-12-28), and its task hears so: it answers him, and asks again if it still must.
+    expect([card.state, !!card.messages[1]!.readAt]).toEqual(['working', true])
+    await expect.poll(async () => (await getQueue(CHILD_SID)).map((m) => m.message).find((m) => m.includes(words)) ?? '', { timeout: 15_000 }).toContain('It ended the decision that waited there: "Saturday or Sunday?"')
   })
 })

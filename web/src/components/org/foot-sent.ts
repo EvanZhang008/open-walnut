@@ -32,7 +32,7 @@ import { sentLine, type SentLine } from './thread-sending';
 const NOT_FILED = () => undefined;
 
 /** The box his send names. */
-const boxOf = (s: SentInPlace): HeardBox | undefined => (s.re ? { re: s.re, ...(s.replies ? { replies: s.replies } : {}), ...(s.reply ? { reply: s.reply } : {}), seen: null, ...(s.images || s.pictures ? { pictures: true as const } : {}) } : undefined);
+const boxOf = (s: SentInPlace): HeardBox | undefined => (s.re ? { re: s.re, ...(s.replies ? { replies: s.replies } : {}), ...(s.reply ? { reply: s.reply } : {}), ...(s.drewTo ? { drewTo: s.drewTo } : {}), seen: null, ...(s.images || s.pictures ? { pictures: true as const } : {}) } : undefined);
 /** `t` with what he sent from the card's foot and it does not hold yet, and with what his words from a message's Reply read, till it holds those. `t` itself with none. */
 export function withFootSent(t: OrgThread, sent: readonly SentInPlace[]): OrgThread {
   pairSends(t.id, t.messages);
@@ -54,7 +54,7 @@ export function withFootSent(t: OrgThread, sent: readonly SentInPlace[]): OrgThr
  * by the message alone his line was drawn in the Request of that message, and left it once filed (2026-12-27).
  */
 export function footSent(t: OrgThread, words: string, images: readonly ImageAttachment[] | undefined, to: CardBox<OrgThreadMessage> | null): SentInPlace {
-  const ref: ThreadBox | undefined = to ? boxReplyRef(t, to) ?? wordsRefOf(t, to) : undefined, s = sentNow(t, words, { from: 'foot', images, ...(ref ? { re: ref.re, replies: ref.replies, reply: ref.reply } : {}) });
+  const ref: ThreadBox | undefined = to ? boxReplyRef(t, to) ?? wordsRefOf(t, to) : undefined, s = sentNow(t, words, { from: 'foot', images, ...(ref ? { re: ref.re, replies: ref.replies, reply: ref.reply, drewTo: ref.drewTo } : {}) });
   s.run = (ref && askedOn(t, ref).sameAs && drawnRun(t.id, to!)) || s.key;
   return s;
 }

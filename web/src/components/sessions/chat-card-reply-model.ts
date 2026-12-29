@@ -65,7 +65,8 @@ export function replyTargetOf(t: OrgThread, shared: ReadonlySet<string>, now: nu
   const own = box ? [...boxes.open, ...boxes.earlier].find((b) => b.key === box && named(b)) : undefined;
   const newest = takesBoxInput(t) ? [...boxes.open].reverse().find(named) : undefined;
   const ref = own ? boxReplyRef(t, own) : (replies[0] && replyRefBox(t, replies[0])) || (newest && boxUnread(newest.ackId, rowAt));
-  return { threadId: t.id, ...(ref ? { box: ref } : {}) };
+  // A chat card shows nothing written after it, whichever way names its box.
+  return { threadId: t.id, ...(ref ? { box: { ...ref, ...(rowAt ? { drewTo: rowAt } : {}) } } : {}) };
 }
 
 /** What the host's Reply field (ReplyThreadHost.replyField) is given: the card's thread now, where it files, its row, and the close. */

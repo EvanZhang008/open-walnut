@@ -14,7 +14,7 @@ import { optionWithWords } from './option-words';
 import { DecidedPick, useDecisionField } from './card-field-slot';
 import { keptQuestionOf } from './kept-question';
 import { decisionOf } from './card-field-target';
-import { forgetBegun, noteBegun } from './words-begun';
+import { forgetBegun, hadTo, noteBegun } from './words-begun';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { useOpenTask } from '@/hooks/useOpenTask';
 import { useExperimental } from '@/hooks/useExperimental';
@@ -299,12 +299,13 @@ export function useThreadChoice(t: OrgThread, onAnswer: OnAnswer, state: OrgThre
     setFailed(false);
     // What he had before him as he began is what his words read (words-begun.ts): what came as he typed stays his to read.
     const seen = seenNow(draft);
+    const drewTo = hadTo(t, draft), had = drewTo ? { drewTo } : {};
     let why: string | undefined;
     const ok = await leave.words(how, text, async () => {
-      const r = await onAnswer(t.id, text, images, kept?.box, undefined, kept ? undefined : seen, kept || !t.askId ? undefined : { ask: t.askId, ...(pick === undefined ? {} : { pick }) }).catch((e: unknown): WordsSent => ({ ok: false, ...(e instanceof FollowUpRefused ? { why: e.message } : {}) }));
+      const r = await onAnswer(t.id, text, images, kept && { ...kept.box, ...had }, undefined, kept ? undefined : seen, kept || !t.askId ? undefined : { ask: t.askId, ...(pick === undefined ? {} : { pick }), ...had }).catch((e: unknown): WordsSent => ({ ok: false, ...(e instanceof FollowUpRefused ? { why: e.message } : {}) }));
       if (typeof r !== 'boolean') why = r.why;
       return r;
-    }, images?.length ?? 0);
+    }, images?.length ?? 0, drewTo);
     if (ok) setSentFor(t.updatedAt);
     return ok || { why };
   };
@@ -391,7 +392,7 @@ export function DecisionChoices({ t, onFollowUp, state, field }: { t: OrgThread;
       <ThreadOptions thread={t} onAnswer={choice.answer} />
       {field && (<>
         <HeldField t={t} draft={draft} field={
-          <OwnWords key={draft} asking={!choiceHeld} threadId={t.id} title={t.title} owner={field.owner} failure={leave.failure} placeholder={ownField} draft={draft} held={choiceHeld} answers={ALWAYS} onWords={(v) => noteBegun(draft, v, null, choice.seenNow())} onSend={typed} />
+          <OwnWords key={draft} asking={!choiceHeld} threadId={t.id} title={t.title} owner={field.owner} failure={leave.failure} placeholder={ownField} draft={draft} held={choiceHeld} answers={ALWAYS} onWords={(v) => noteBegun(draft, v, null, choice.seenNow(), hadTo(t))} onSend={typed} />
         } />
         {goesTo && <GoesTo to={goesTo} />}
       </>)}

@@ -53,6 +53,7 @@ export interface SentWithoutLeader {
   /** What his press answers (org/box-ref.ts PressRef). */
   threadAsk?: string
   threadPick?: string
+  threadDrewTo?: string
   /** When the phone's send reached the companion (ms, this box's clock). */
   madeAt: number
   /** Which way it went: the host's direct path, or the host that judges the session. */

@@ -634,13 +634,13 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     }
   }, [taskId, load]);
 
-  const heard = useLeanCallback((threadId: string, saved?: OrgThread, words?: string, box?: HeardBox): void => {
+  const heard = useLeanCallback((threadId: string, saved?: OrgThread, words?: string, box?: HeardBox, drewTo?: string): void => {
     if (!taskId) return;
     const node = nodeOf(taskId);
     // A read out now started before his reply was filed: its answer must not draw the card back.
     node.seq++;
     const shared = box && node.read ? sharedAnswers(node.read) : undefined;
-    if (node.read) node.read = node.read.map((t) => (t.id === threadId ? heardOn(t, saved, words, undefined, box, shared) : t));
+    if (node.read) node.read = node.read.map((t) => (t.id === threadId ? heardOn(t, saved, words, undefined, box, shared, undefined, drewTo) : t));
     // His answer moves the card now: the hold of the field he typed it in (thread-reply-held.ts) kept it where it was for 2 s more
     // (2026-12-24). From a box's own Reply the hold stays: he may type on there, and the card is still his to read.
     if (!box) letGoOf([threadId]);
@@ -648,7 +648,7 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     void load('write');
   }, [taskId, load]);
 
-  const leave = useLeanCallback((threadId: string, how: LeaveHow, words?: string, card?: string): LeaveSettle => {
+  const leave = useLeanCallback((threadId: string, how: LeaveHow, words?: string, card?: string, _pictures?: number, drewTo?: string): LeaveSettle => {
     if (!taskId) return () => {};
     const node = nodeOf(taskId);
     // Drawn as the server files his words: working, its held ask answered (heardOn). Its cards go now;
@@ -656,7 +656,7 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     // Drawn at every redraw while the mark holds, over the server's record once it answered: timed at
     // his press, so the guess goes the moment that record holds his words (heardOn, filedFor).
     const at = new Date().toISOString();
-    const mark = markLeft(taskId, threadId, how, (t) => heardOn(t, undefined, words, at), card);
+    const mark = markLeft(taskId, threadId, how, (t) => heardOn(t, undefined, words, at, undefined, undefined, undefined, drewTo), card);
     mark.out = true;
     void afterPaint().then(() => { if (nodes.get(taskId) === node) redraw(taskId); });
     // His words out until the server's answer is drawn (threads-work.ts).

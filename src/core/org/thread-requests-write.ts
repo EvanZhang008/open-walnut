@@ -35,7 +35,7 @@ import { decisionPick } from './choice-reads.js';
 import { heldAskSeen } from './held-marks.js';
 import { choicesAsked, withChoices } from './thread-ask-choices.js';
 import { pickedIn, settledBy } from './thread-picked.js';
-import { handledBy, stoodAt } from './request-replied.js';
+import { hadBefore, handledBy } from './request-replied.js';
 import { mayAnswer, personsReply } from './thread-answer-facts.js';
 import { judged } from './asked-answer.js';
 import { sameQuestion } from './thread-said-twice.js';
@@ -431,6 +431,7 @@ function readWithDecision(e: Edit, before: OrgThread | undefined, cur: ThreadsFi
   if (!e.changed || !before || isPointerThread(before) || before.closed) return;
   const acted = decisionEnded(e, before);
   if (!acted) return;
+  const by = e.msgs.find((m) => m.at === acted.at && m.drewTo !== undefined && !before.messages.some((x) => x.id === m.id));
   const card = cardView(before, sharedAnswers(cur.threads), { reply: true });
   const repeats = repeatsDecision(before, card);
   // The answer under his message that the decision's box is drawn from.
@@ -445,7 +446,7 @@ function readWithDecision(e: Edit, before: OrgThread | undefined, cur: ThreadsFi
     const head = e.head(key);
     const replies = head?.replies();
     if (!head || !replies?.length) continue;
-    const mine = (r: ThreadReply) => !actedOn(r) && r.kind !== 'ask' && r.at <= acted.at &&
+    const mine = (r: ThreadReply) => !actedOn(r) && r.kind !== 'ask' && r.at <= acted.at && (!by || hadBefore(before as never, r, by)) &&
       ((asked?.key === key && asked.r.name === r.name) || ofItem(r) || (isOpenerCopy(r) ? repeats('opener', r.text) : r.from === 'summary' ? repeats('description', r.text) : ownKeys.includes(key) && flat(r.text) === flat(own!.text)));
     const { pick: _asked, ended: _his, ...read } = acted;
     if (replies.some(mine)) head.set({ replies: replies.map((r) => (mine(r) ? { ...r, acted: read } : r)) });
@@ -844,14 +845,14 @@ function boxKey(e: Edit, box: string): string | null {
 const ownWords = (r: ThreadReply): string => flat(splitEarlier(r.text).head || r.text);
 
 /**
- * His new words typed in a box: every reply of that Request said by then is read (request-replied.ts handledBy). Where they
+ * His new words typed in a box: every reply of that Request he had before him is read (request-replied.ts handledBy). Where they
  * reply to no Request (his thanks, a Branch out, the summary's box), the one they name (readsNamed), else the words the box says (actOn).
  */
 function boxReplies(e: Edit, before: OrgThread | undefined, curMsgs: ReadonlySet<string>, shared: () => ReadonlySet<string>, chosen: ReadonlySet<string>): void {
   for (const m of e.msgs) {
     if (curMsgs.has(m.id) || (m.reactsTo && !chosen.has(m.id))) continue;
     const { reads, ends } = before ? handledBy(before, m) : { reads: [], ends: [] };
-    for (const q of reads) { const key = requestKey(q.no!, q.node); readsReplies(e, key, new Set((e.head(key)?.replies() ?? []).flatMap((r) => (stoodAt(r, m.at) && !askStands(r, before!) ? [r.name] : []))), m.at, 'reply'); }
+    for (const q of reads) { const key = requestKey(q.no!, q.node); readsReplies(e, key, new Set((e.head(key)?.replies() ?? []).flatMap((r) => (hadBefore(before!, r, m) && !askStands(r, before!) ? [r.name] : []))), m.at, 'reply'); }
     // Typed in the card's own field with threads_answer_before_ask off, only a choice ends one.
     if (m.re || answerBeforeAskNow()) for (const { q, r } of ends) actOnAskReply(e, requestKey(q.no!, q.node), r.name, m);
     // The one he names he has seen, whatever its clock says, and under an option he typed there too.
@@ -868,7 +869,7 @@ function readsNamed(e: Edit, m: Msg, how: 'reply' | 'reaction'): boolean {
   const one = to ? e.keys().find((k) => e.head(k)?.replies().some((r) => r.id === to)) : undefined;
   const key = one ?? (m.reReplies?.length && m.re ? boxKey(e, m.re) : null);
   if (!key) return !!m.reReplies?.length;
-  readsReplies(e, key, new Set(one ? e.head(one)!.replies().flatMap((r) => (r.id === to && !askStands(r, e.t) ? [r.name] : [])) : m.reReplies), m.at, how);
+  readsReplies(e, key, new Set(one ? e.head(one)!.replies().flatMap((r) => (r.id === to && !askStands(r, e.t) ? [r.name] : [])) : m.drewTo === undefined ? m.reReplies : (e.head(key)?.replies() ?? []).flatMap((r) => (m.reReplies!.includes(r.name) && hadBefore(e.t as never, r, m) ? [r.name] : []))), m.at, how);
   return true;
 }
 

@@ -6,16 +6,17 @@
  * What the words do on a card that is open:
  *  - a decision waits there: they answer it.
  *  - they stand in a message that answered one there already (the same line again, two turns at once): nothing changes.
+ *  - they ended the one it names with another of their Request, and nobody said which they answer: this one, so its twins end too.
  *  - its newest question holds an answer from his chat, and these are newer: they take that answer's place (he changed his mind).
  *    Not on a "done" line that names no decision: "close that card" after his answer closes it, and his answer stays what it was.
  *  - else they answer nothing (`none`), and a line's state="done" closes the card as he asked.
- * In the first three a line never closes the card, whatever state it gives: he may have a reply there to read.
+ * In the first four a line never closes the card, whatever state it gives: he may have a reply there to read.
  */
 import { ambientAnswerBy } from '../../lib/answer-by.js';
 import { log } from '../../logging/index.js';
 import type { CardTag } from '../../lib/card-tag.js';
 import { ANSWER_RETURN_MS } from '../fast-model-call.js';
-import { answeredWith, chatAnswered, waitingOnCard, whichDecision, type Waiting } from './asked-answer.js';
+import { answeredWith, chatAnswered, endedBeside, waitingOnCard, whichDecision, type Waiting } from './asked-answer.js';
 import { settleSameDecision } from './one-decision-answered.js';
 import { personsReply } from './thread-answer-facts.js';
 import { hisWordsOn, type HisWords } from './thread-elsewhere.js';
@@ -31,7 +32,7 @@ function answering(t: OrgThread, decision?: string): (m: ThreadMessage) => boole
   return (m) => (decision ? m.answers?.ask_id.toLowerCase() === decision.toLowerCase() : !!m.answers || at.has(m.at));
 }
 
-/** The line's words are about a decision of its thread `t` (the first three above): it closes nothing. Never a merge's words. Pure. */
+/** The line's words are about a decision of its thread `t` (the first four above): it closes nothing. Never a merge's words. Pure. */
 export const answersNow = (t: OrgThread, c: Pick<CardTag, 'words' | 'merge' | 'state' | 'answersId'>): boolean => !!c.words && !c.merge && !t.closed
   && (waitingOnCard(t).length > 0 || t.messages.some((m) => m.quoted && quotesHim(m.text, c.words)) || ((c.state !== 'done' || !!c.answersId) && !!chatAnswered(t, c.answersId)));
 
@@ -49,6 +50,8 @@ function aboutOn(file: ThreadsFile, threadId: string, words: string, decision?: 
   const hit = whichDecision(t, decision);
   if ('w' in hit) return { t, w: hit.w };
   if (t.messages.some((m) => answering(t, decision)(m) && quotesHim(m.text, words))) return null;
+  const beside = decision ? endedBeside(t, decision) : undefined;
+  if (beside && quotesHim(beside.by.text, words)) return { t, w: beside.w, was: beside.by };
   const last = hit.none || decision ? chatAnswered(t, decision) : undefined;
   return last ? { t, w: last.w, was: last.by } : hit;
 }

@@ -115,6 +115,12 @@ export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
    */
   pressedReply?: true;
   /**
+   * How far the card before him went when he wrote or pressed this: the time the server filed the newest message it drew (box-ref.ts
+   * BoxRef.drewTo). What was filed after it is his to read (request-replied.ts hadBefore). Absent (the phone, a page from before,
+   * words typed in no card): what stood there at `at` counts as seen. Additive: an older release keeps it unread.
+   */
+  drewTo?: string;
+  /**
    * Beside `reReplies` NO_REPLY (box-ref.ts): when the chat card he pressed Reply on was written, the time of its row.
    * That card's words are no whole reply of the thread (an earlier part of one, or words it holds no more), so no reply
    * names the card, and this does: his words stand under it after a reload too (web chat-card-reply-model.ts

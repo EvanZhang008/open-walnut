@@ -30,7 +30,7 @@ import { useCardGreyed, useCardStaying, useHoldsPresses } from './useAckStay';
 import { noteOf, useFieldSaid } from './thread-sending';
 import { useFootSends } from './foot-sent';
 import { useSeenAtPress } from './stay-seen';
-import { lineBoxOf } from './words-begun';
+import { hadTo, lineBoxOf } from './words-begun';
 
 interface CardFieldProps {
   t: OrgThread; owner: Task | undefined; leave: CardLeave; onFollowUp: NonNullable<OnFollowUp>;
@@ -60,7 +60,7 @@ function Field({ t, owner, leave, onFollowUp, boxes, asks, slot, asMessages = fa
   const cardNow = useSeenAtPress(t.id);
   // What the words in it were begun for, kept beside the draft, so a reload and another window keep it (card-field-lock.ts).
   // Words under the card's key with no lock: an older version's Follow up kept them there, a follow-up.
-  const field = useFieldLock(t.id, null, () => ({ box: replyBoxOf(drawnOr()), card: cardNow() }), lockOf(null));
+  const field = useFieldLock(t.id, null, () => ({ box: replyBoxOf(drawnOr()), card: cardNow(), drewTo: hadTo(t) }), lockOf(null));
   const { lock, words } = field;
   // The line his last send showed, its room kept (hidden) while the card stays where his press left it
   // (greyed whole, then live and held in its place after news till he lets it go), so nothing below

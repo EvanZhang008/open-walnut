@@ -91,7 +91,7 @@ import { unreadHere } from '../../core/org/unread-here.js'
 import { beforeMerge, leftSaid, noteLeft } from '../../core/org/thread-merge-left.js'
 import type { MergeOf } from '../../core/org/merge-message.js'
 import { movedAway, ThreadError, THREAD_ID_RE, THREAD_MESSAGE_ID_RE, sortedThreads, type OpenThreadInput, type OrgThread, type ThreadPatch, type ThreadSource, type ThreadState, type ThreadWriter } from '../../core/org/threads-model.js'
-import { boxRefOf, QUESTION_CHANGED } from '../../core/org/box-ref.js'
+import { boxRefOf, drewToOf, QUESTION_CHANGED } from '../../core/org/box-ref.js'
 import { mergedAway, mergedEnd, mergedWords } from '../../core/org/thread-merged-record.js'
 import { CHANGE_KINDS, type UndoableChange } from '../../core/org/thread-undoable.js'
 import { isLineThreadId, lineThreads } from '../../core/org/line-threads.js'
@@ -140,6 +140,7 @@ import { cardStreamNow } from '../../core/org/card-stream-switch.js'
 import { turnCardsRead } from '../../core/org/turn-cards-read.js'
 import { queuedOnThreads, queuedServed, queuedSessionsOf } from '../../core/org/turn-queued.js'
 import { withEarlierAsks } from '../../core/org/ask-earlier.js'
+import { drawnTo } from '../../core/org/request-replied.js'
 import { onThreads, servedAsking } from '../../core/org/kept-served.js'
 import { newestWords } from '../../core/org/thread-one-wording.js'
 import { saidNewest } from '../../core/org/report-said.js'
@@ -177,7 +178,8 @@ function shapeAnswer(req: Request, res: Response, work: Work5): void {
   const drawn = !header(req, 'x-walnut-caller-sid') && (!kind || kind === 'person')
   // One reply is one text to him, its newest (thread-one-wording.ts): said so before its Requests are made of it and it is judged.
   // And its task's question says what the report said last under it, on a card an older version left with the words before (report-said.ts).
-  const worded = (body: unknown) => (his ? onThreads(body, (t) => newestWords(saidNewest(t as OrgThread))) : body)
+  // How far the card goes (request-replied.ts drawnTo): a client sends it back with what he does on the card, so what came after it stays his to read.
+  const worded = (body: unknown) => (his ? onThreads(body, (t) => ({ ...newestWords(saidNewest(t as OrgThread)), drawn_to: drawnTo(t as OrgThread) })) : body)
   res.json = (body: unknown) => json(drawn ? drawnBody(withoutOwnMarks(worded(body))) : withoutOwnMarks(worded(body)))
 }
 
@@ -774,9 +776,11 @@ orgThreadsV1Router.post('/tasks/:id/threads', leaderOnly, route(async (req, res)
     const notLive = Date.now() - Date.parse(atIso) > LIVE_SEND_MS
     // `threadRe`, `threadReAt` (additive): the box of the card he typed in (core/org/box-ref.ts): his words follow that box and never answer the decision.
     // `threadReplies`: the decision whose pick he changes, his alone to change (core/org/thread-repick.ts). `threadReply`: the id of the one reply he pressed Reply on.
-    const box = boxRefOf(b.threadRe, b.threadReAt, by === 'human' ? b.threadReplies : undefined, by === 'human' ? b.threadReply : undefined)
+    const box = boxRefOf(b.threadRe, b.threadReAt, by === 'human' ? b.threadReplies : undefined, by === 'human' ? b.threadReply : undefined, b.threadDrewTo)
+    // How far his card went, with a box or a press on an option (`threadDrewTo`, additive).
+    const { drewTo } = drewToOf(b.threadDrewTo);
     const boxed = box ? await (await import('../../core/org/thread-capture.js')).boxFields({ threadId: thread!, box, ...(notLive ? { fileOnly: true } : {}) }) : {}
-    const r = await replyOnThread({ viewer: task.id, node: there.node, threadId: thread!, text, images, by, at: atIso, ...(notLive ? { notLive: true as const } : {}), ...boxed, ...(str(b, 'ask_id') ? { askId: str(b, 'ask_id') } : {}), ...(str(b, 'threadPick') ? { pick: str(b, 'threadPick') } : {}), ...(str(b, 'key') ? { key: str(b, 'key') } : {}) })
+    const r = await replyOnThread({ viewer: task.id, node: there.node, threadId: thread!, text, images, by, at: atIso, ...(notLive ? { notLive: true as const } : {}), ...boxed, ...(str(b, 'ask_id') ? { askId: str(b, 'ask_id') } : {}), ...(str(b, 'threadPick') ? { pick: str(b, 'threadPick') } : {}), ...(drewTo ? { drewTo } : {}), ...(str(b, 'key') ? { key: str(b, 'key') } : {}) })
     const owner = (await poppedOne({ node: r.node, thread: r.thread })).owner
     res.status(r.created ? 201 : 200).json({ task_id: task.id, thread: await inItsTree(r.node, r.thread), message: r.message, created: r.created, duplicate: r.duplicate, owner, delivery: r.message.delivery })
     return

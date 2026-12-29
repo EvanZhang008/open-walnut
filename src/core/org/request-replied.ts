@@ -1,7 +1,8 @@
 /**
  * What his words typed in a box of a card reply to: the whole Request that box is in, as the card draws it
  * (request-groups.ts), never only the message they name (2026-12-28, the user: "everything should auto acknowledge, because
- * I replied already"). Each message of the node that stood there when he sent is read by them, each decision that waits there
+ * I replied already"). Each message of the node he had before him there is read by them (hadBefore: never one filed after his card
+ * was drawn, nor one he put aside until later), each decision that waits there
  * is answered by them as by words typed in its own field (the one whose option they name holds that pick), and what came after his
  * words is his to read. Another Request of the thread is not touched. A press on an option, and words that are only the name of
  * one, reply to the whole Request too, but answer that question alone: another decision there waits on (2026-12-29: he chose, and
@@ -17,13 +18,14 @@ import { BRANCH_OUT } from './box-ref.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
 import { requestGroups } from './request-groups.js';
 import { actMarked, personsReply } from './thread-answer-facts.js';
+import { asideNow, isOpenerCopy } from './thread-message-fields.js';
 import type { ThreadMessage } from './thread-message-types.js';
 import { choicesOf } from './thread-ask-choices.js';
 import { pickedIn } from './thread-picked.js';
 import { pickedAlone } from './thread-repick.js';
-import { askStands, requestsOf, standingAsk, type RequestThread, type ThreadReply, type ThreadRequestView } from './thread-requests.js';
+import { askStands, requestsOf, standingAsk, validReplies, type RequestThread, type ThreadReply, type ThreadRequestView } from './thread-requests.js';
 
-type Said = Pick<ThreadMessage, 'at' | 'text' | 'via' | 'images' | 'delivery' | 're' | 'reReplies' | 'replyTo' | 'chose' | 'act' | 'onQuestion' | 'beside'>;
+type Said = Pick<ThreadMessage, 'at' | 'text' | 'via' | 'images' | 'delivery' | 're' | 'reReplies' | 'replyTo' | 'chose' | 'act' | 'onQuestion' | 'beside' | 'drewTo'>;
 type On = RequestThread & { state?: string; askId?: string };
 
 /** `m` is one option of `r`, and nothing more. */
@@ -50,10 +52,10 @@ function wholeOf(t: On, all: readonly ThreadRequestView[], home: ThreadRequestVi
   return all.filter((q) => q === home || q.messageIds.some((id) => ids.has(id)));
 }
 
-/** What his answer at `at` to the question stored as reply `ask` reads with it: every other message of its Request that stood there and is not a question. Pure. */
-export function readWithAnswer(t: On, ask: string, at: string): string[] {
+/** What his answer `by` to the question stored as reply `ask` reads with it: every other message of its Request he had before him that is not a question, by its id (the first post's copy has none of its own: the post's). Pure. */
+export function readWithAnswer(t: On, ask: string, by: HisAct): string[] {
   const all = requestsOf(t).filter((q) => q.no !== undefined), home = all.find((q) => q.replies.some((r) => r.id === ask));
-  return home ? wholeOf(t, all, home).flatMap((q) => q.replies.flatMap((r) => (r.id && r.kind !== 'ask' && !r.acted && stoodAt(r, at) ? [r.id] : []))) : [];
+  return home ? wholeOf(t, all, home).flatMap((q) => q.replies.flatMap((r) => { const id = r.id ?? (isOpenerCopy(r) ? (t.opener as { id?: string } | undefined)?.id : undefined); return id && r.kind !== 'ask' && !r.acted && hadBefore(t, r, by) ? [id] : []; })) : [];
 }
 
 /** The question `id` and its request, the newest asking of it. */
@@ -64,19 +66,47 @@ function askNamed(all: readonly ThreadRequestView[], id: string | undefined): { 
 /** A decision that waits on him; `own`: the one the thread itself waits on, not another left open on it. */
 export interface WaitingAsk { q: ThreadRequestView; r: ThreadReply; own: boolean }
 
-/** `r` stood on the card when he sent at `at`: said by then, and there by then (a turn's end is filed later than it was said). */
-export const stoodAt = (r: Pick<ThreadReply, 'at' | 'filedAt'>, at: string): boolean => r.at <= at && r.filedAt <= at;
+/** His words or his press: when, how far the card before him went (ThreadMessage.drewTo), and the message he pressed Reply on. */
+export type HisAct = Pick<ThreadMessage, 'at' | 'drewTo' | 'replyTo'>;
 
-/** The decisions that wait in `its` and stood there at `at`: the thread's own first, then the newest. */
-function decisionsIn(its: readonly ThreadRequestView[], t: On, at?: string): WaitingAsk[] {
-  const waits = its.flatMap((q) => q.replies.flatMap((r) => (askStands(r, t) && (!at || stoodAt(r, at)) && (r === standingAsk(q.replies, t) || (r.undecided && r.keptOpen)) ? [{ q, r, own: t.state === 'needs' && (r.askId ?? null) === (t.askId ?? null) }] : [])));
+/** When the server had all of `r`: a reply whose turn said more goes on in place, its first filing kept and its time later. */
+const wholeAt = (r: Pick<ThreadReply, 'at' | 'filedAt'>): string => (r.at > r.filedAt ? r.at : r.filedAt);
+
+/**
+ * He had `r`, a message of `t`, before him when he did `by`, so his act may read it: the one rule of both doors, words typed in a
+ * Request and a press on an option, and of the page's own drawing before the server answers. Newer than all his
+ * card drew, it is his to read (2026-12-29: an update that came between the drawing and his press was marked read, unseen). A
+ * client that says nothing of its card (the phone): what was said and filed by then, by the server's clock. One he put aside until
+ * later stays aside, but for the one he wrote on. Pure.
+ */
+export function hadBefore(t: On, r: ThreadReply, by: HisAct): boolean {
+  if (r.id && r.id === by.replyTo?.id) return true;
+  return wholeAt(r) <= (by.drewTo ?? by.at) && !asideNow(r, t.opener, Date.parse(by.at));
+}
+
+/**
+ * How far the card of `t` goes: the time of its newest message. The server says it on each card it serves (`drawn_to`), and a
+ * client sends back what the card before him said, with his words or his press (box-ref.ts BoxRef.drewTo): no client works it out. Pure.
+ */
+export function drawnTo(t: { opener?: unknown; messages: readonly unknown[]; replyAt?: string; needsAt?: string; createdAt?: string }): string | undefined {
+  let last = [t.replyAt, t.needsAt].filter((x): x is string => !!x).sort().at(-1);
+  for (const h of [t.opener, ...t.messages] as Array<{ at?: string; from?: string; answer?: { at: string; filedAt?: string }; replies?: unknown } | undefined>) {
+    for (const r of [...validReplies(h?.replies), ...(h?.answer ? [{ at: h.answer.at, filedAt: h.answer.filedAt ?? h.answer.at }] : []), ...(h === t.opener && h?.at ? [{ at: h.at, filedAt: h.at }] : [])]) if (!last || wholeAt(r) > last) last = wholeAt(r);
+  }
+  // Nothing of the node's yet: what comes first is news all the same.
+  return last ?? t.createdAt;
+}
+
+/** The decisions that wait in `its` and he had before him when he did `by`: the thread's own first, then the newest. */
+function decisionsIn(its: readonly ThreadRequestView[], t: On, by?: HisAct): WaitingAsk[] {
+  const waits = its.flatMap((q) => q.replies.flatMap((r) => (askStands(r, t) && (!by || hadBefore(t, r, by)) && (r === standingAsk(q.replies, t) || (r.undecided && r.keptOpen)) ? [{ q, r, own: t.state === 'needs' && (r.askId ?? null) === (t.askId ?? null) }] : [])));
   return waits.sort((a, b) => Number(b.own) - Number(a.own) || b.r.at.localeCompare(a.r.at));
 }
 
 /** What his message `m` does in the Request it was typed in, the card as it was before it. `reads`: its requests, all read. `ends`: the decisions it answers. `several`: two of them offer the option it names, and his box says neither, so it is the pick of none (OnQuestion.several). */
 export interface Handled { reads: ThreadRequestView[]; ends: WaitingAsk[]; several?: true }
 export function handledBy(t: On, m: Said): Handled {
-  const { its, field, press } = repliedTo(t, m), waits = decisionsIn(its, t, m.at);
+  const { its, field, press } = repliedTo(t, m), waits = decisionsIn(its, t, m);
   if (press) return { reads: its, ends: [] };
   const pressed = waits.filter(({ r }) => alone(r, m)), named = waits.filter(({ r }) => pickedIn(r, m));
   // Typed in the field of another, it answers that one too, in words.

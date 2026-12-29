@@ -287,7 +287,7 @@ export function registerSessionChatRpc(): void {
     // (ws/rpc-caller.ts): the one judgment every arrival makes (core/org/follow-up-answer.ts).
     // Before the retry branch: a Retry or a resend after a lost receipt finds the same answer.
     const namedThread = followUpThreadOf(data.threadId)
-    const namedBox = namedThread ? boxRefOf(data.threadRe, data.threadReAt, data.threadReplies, data.threadReply) : undefined
+    const namedBox = namedThread ? boxRefOf(data.threadRe, data.threadReAt, data.threadReplies, data.threadReply, data.threadDrewTo) : undefined
     const namedPress = namedThread ? pressOfWire(data) : undefined
     // One id for a thread send, made of its line's uuid, the same every time it is asked: a host that took it while this server
     // was away files his words, and answers the question, under it too (org/delivered-send-filing.ts), so they stand once.

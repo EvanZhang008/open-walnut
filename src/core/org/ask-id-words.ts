@@ -178,6 +178,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/reply-card-asks.ts#saysSame': { how: 'own', why: 'whether the line names the very decision its own card asks now' },
   'src/core/org/asked-answer.ts#waitingOnCard': { how: 'own', why: 'the ids of the decisions that wait on one card, for the agent to name one by' },
   'src/core/org/asked-answer.ts#chatAnswered': { how: 'own', why: 'which question of the same card the agent named, whose answer newer words of his may take the place of' },
+  'src/core/org/asked-answer.ts#endedBeside': { how: 'own', why: 'which decision of the same card, ended with others by one sentence of his, the agent says he answered' },
   'src/core/org/asked-answer.ts#answeredWith': { how: 'own', why: 'which reply of the same card asks the decision his words were said to answer' },
   'src/core/org/undecided-write.ts#keepMoved': { how: 'own', why: 'the card a message left asks the very question that message holds' },
   'src/core/org/undecided-write.ts#alike': { how: 'own', why: 'whether the card\'s own id was given by likeness of words, so its question is no other card\'s' },

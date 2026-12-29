@@ -30,8 +30,8 @@ import type { ApprovalPress } from '@/components/approvals/ApprovalPrompts';
 export type WordsSent = boolean | { ok: boolean; saved?: OrgThread; why?: string };
 
 export interface CardLeave {
-  /** His words went from the card: it leaves now, `send` is the write. Resolves whether it was taken. */
-  words: (how: Extract<LeaveHow, 'follow-up' | 'reply' | 'choice'>, words: string, send: () => Promise<WordsSent>, pictures?: number) => Promise<boolean>;
+  /** His words went from the card: it leaves now, `send` is the write. Resolves whether it was taken. `drewTo`: how far the card went for him, as the send says it (box-ref.ts). */
+  words: (how: Extract<LeaveHow, 'follow-up' | 'reply' | 'choice'>, words: string, send: () => Promise<WordsSent>, pictures?: number, drewTo?: string) => Promise<boolean>;
   /**
    * Acknowledge, Snooze (and every other patch of the card's own controls); `box`: the box whose own
    * Acknowledge sent it; `saved`: told the thread as the server answered (what a press's Undo names).
@@ -81,12 +81,12 @@ interface LeaveCardParts { state: OrgThreadsState; threadId: string; owner?: str
 /** What useLeaveCard hands a card. Built here, so it holds these parts and no render of the card. */
 function leaveCardOf({ state, threadId, owner, on, motion, card, failure }: LeaveCardParts): CardLeave {
   return {
-    words: async (how, words, send, pictures) => {
+    words: async (how, words, send, pictures, drewTo) => {
       // His own close (threads_close_motion, leave-motion.ts): never held for a card under the pointer.
       const undo = noteOwnLeave(threadId, motion);
-      const settle = on ? state.leave!(threadId, how, words, card, pictures) : null;
+      const settle = on ? state.leave!(threadId, how, words, card, pictures, drewTo) : null;
       // Off: a list that holds its cards greys this one for the stay all the same (useAckStay.tsx hold).
-      const held = settle ? undefined : state.hold?.(threadId, how, words, pictures);
+      const held = settle ? undefined : state.hold?.(threadId, how, words, pictures, drewTo);
       // The send re-renders the chat (its bubble): after the frame that shows the card gone.
       if (settle) await paintedBeforeWrite();
       const r = await send().catch((): WordsSent => false);
@@ -97,7 +97,7 @@ function leaveCardOf({ state, threadId, owner, on, motion, card, failure }: Leav
       held?.(ok);
       if (settle) settle(ok, saved, typeof r === 'boolean' ? undefined : r.why);
       // Off: a reply on a card waiting on him was drawn once it went; a plain Follow up waited for the server.
-      else if (ok && how !== 'follow-up') state.heard(threadId, saved, words);
+      else if (ok && how !== 'follow-up') state.heard(threadId, saved, words, undefined, drewTo);
       return ok;
     },
     patch: (patch, box, saved) => patchCard(state, threadId, patch, motion, card, box, saved, owner),

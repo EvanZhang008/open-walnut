@@ -144,6 +144,7 @@ export interface QueuedSessionSend {
   threadReply?: string;
   threadAsk?: string;
   threadPick?: string;
+  threadDrewTo?: string;
   /**
    * The route judged the words the person's own (core/sessions/send-sent-by.ts routeIsPerson): only
    * then does a direct delivery of the row save them for the leader's Threads. Rows from older
@@ -171,6 +172,7 @@ export interface BankOptions {
   threadReply?: string;
   threadAsk?: string;
   threadPick?: string;
+  threadDrewTo?: string;
   person?: true;
   sentFrom?: string;
 }

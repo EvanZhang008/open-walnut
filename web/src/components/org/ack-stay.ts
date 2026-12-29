@@ -107,7 +107,7 @@ export const ACK_STAY_MS = 300_000;
  * `gave`: the questions of it, not its decision, he answered on another card, or here (gaveOf): drawn greyed where they asked him, whatever else the stay holds (kept-question.ts withGave).
  * `back`: his Undo of a Clear all brought it back, so it stands where it stood before (turn-groups.ts placesLeft).
  */
-export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean; box: string }; lastBox?: string; choseReads?: readonly string[]; word?: string; said?: true; taken?: readonly FiledPress[]; snoozed?: { was: string }; folded?: true; place?: true; answered?: ReadonlyMap<string, string>; gone?: OrgThread; sent?: StaySent; pressWords?: readonly string[]; ownClose?: true; undone?: true; undoOut?: true; undoing?: true; news?: true; drawn?: true; decided?: true; there?: true; gave?: Gave; back?: true }
+export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean; box: string }; lastBox?: string; choseReads?: readonly string[]; word?: string; said?: true; taken?: readonly FiledPress[]; snoozed?: { was: string }; folded?: true; place?: true; answered?: ReadonlyMap<string, string>; gone?: OrgThread; sent?: StaySent; /** How far the card went for him at his answer to its decision (box-ref.ts BoxRef.drewTo). */ drewTo?: string; pressWords?: readonly string[]; ownClose?: true; undone?: true; undoOut?: true; undoing?: true; news?: true; drawn?: true; decided?: true; there?: true; gave?: Gave; back?: true }
 
 /**
  * One press of his as the server filed it (OrgThread.ackUndo): its time and the boxes it named.
@@ -262,13 +262,13 @@ const withoutChoseWord = (s: Stay): Stay => { const { word: _w, ...rest } = s; r
  * reads too (words that only say the decision again): the server files them with it, so they grey with it and never go
  * on saying "Needs you" (2026-12-25). Pure.
  */
-export function stayChose(m: AckStays, row: OrgThread, now: number, word: string, owed: boolean, words?: string, reads: readonly AckSeen[] = []): AckStays {
+export function stayChose(m: AckStays, row: OrgThread, now: number, word: string, owed: boolean, words?: string, reads: readonly AckSeen[] = [], drewTo: string | undefined = row.drawn_to): AckStays {
   const deadline = now + ACK_STAY_MS;
   const stays = new Map(m.stays);
   const was = stays.get(row.id);
   const pressed = pressWordsWith(was, words);
   if (!owed) {
-    stays.set(row.id, { ...held(row, true, was?.boxes ?? NO_BOXES), word, said: true, ...pressed, ...gaveOf(was) });
+    stays.set(row.id, { ...held(row, true, was?.boxes ?? NO_BOXES), word, said: true, ...(drewTo !== undefined ? { drewTo } : {}), ...pressed, ...gaveOf(was) });
     return recordPress(m, stays, row.id, pressKey(row.id), deadline);
   }
   // Drawn as at his choice, never as at an earlier box press (2026-12-09 review M2): the boxes he
@@ -276,7 +276,7 @@ export function stayChose(m: AckStays, row: OrgThread, now: number, word: string
   const base: Stay = was ? { ...was, ...held(row, false, was.boxes) } : held(row, false, NO_BOXES);
   const beside = reads.filter((r) => !base.boxes.has(r.id));
   const greys = beside.length ? { choseReads: beside.map((r) => r.id), seen: new Map([...(base.seen ?? []), ...beside.map((r) => [r.id, r.at] as const)]) } : {};
-  stays.set(row.id, { ...base, boxes: new Set([...base.boxes, DECISION_BOX, ...beside.map((r) => r.id)]), ...greys, kept: true, word, said: true, ...pressed });
+  stays.set(row.id, { ...base, boxes: new Set([...base.boxes, DECISION_BOX, ...beside.map((r) => r.id)]), ...greys, kept: true, word, said: true, ...(drewTo !== undefined ? { drewTo } : {}), ...pressed });
   return recordPress(m, stays, row.id, pressKey(row.id, [DECISION_BOX]), deadline);
 }
 
@@ -338,8 +338,8 @@ export function othersWait(m: AckStays, id: string, acks: readonly { id: string;
  * which as soon as it is sent. Counted as the whole box read, his next press found nothing left and greyed the card whole,
  * "Snoozed" at its head, with a message in it still unread (2026-12-25). Pure.
  */
-export const greyedOn = (s: Pick<Stay, 'boxes' | 'said' | 'seen' | 'followed' | 'there'> | undefined): Press[] =>
-  s ? [...new Set([...[...s.boxes].filter((id) => !s.followed?.has(id)), ...(s.said ? [DECISION_BOX] : [])])].map((id) => { const at = s.seen?.get(id); return { id, ...(at ? { at } : {}), ...(s.there && id === DECISION_BOX ? { there: true as const } : {}) }; }) : [];
+export const greyedOn = (s: Pick<Stay, 'boxes' | 'said' | 'seen' | 'followed' | 'there' | 'drewTo'> | undefined): Press[] =>
+  s ? [...new Set([...[...s.boxes].filter((id) => !s.followed?.has(id)), ...(s.said ? [DECISION_BOX] : [])])].map((id) => { const at = s.seen?.get(id); return { id, ...(at ? { at } : {}), ...(s.there && id === DECISION_BOX ? { there: true as const } : {}), ...(id === DECISION_BOX && s.drewTo !== undefined ? { drewTo: s.drewTo } : {}) }; }) : [];
 
 /**
  * Something on the card `id` besides what he presses now (`pressing`) is still his to read or to decide. The one

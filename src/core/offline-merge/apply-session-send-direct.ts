@@ -7,6 +7,7 @@
  * run he wrote to is his. Idempotent by the message id. Nothing is delivered. Logs name ids and lengths only.
  */
 import { log } from '../../logging/index.js';
+import type { BoxWireIn, PressWireIn } from '../org/box-ref.js';
 import { RefusedWrite, WaitsApart } from './patch-check.js';
 import type { V2Context, V2Record } from './apply-v2.js';
 
@@ -27,7 +28,7 @@ export async function applySessionSendDirect(ctx: V2Context, record: V2Record): 
   const thread = followUpThreadOf(threadId);
   // The box of its card it was typed in (org/box-ref.ts): it never reads more than that box.
   const { boxOfWire, pressOfWire } = await import('../org/box-ref.js');
-  const box = thread ? boxOfWire(record as { threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown; threadReply?: unknown }) : undefined, press = thread ? pressOfWire(record as { threadAsk?: unknown; threadPick?: unknown }) : undefined;
+  const box = thread ? boxOfWire(record as BoxWireIn) : undefined, press = thread ? pressOfWire(record as PressWireIn) : undefined;
   const at = typeof madeAt === 'number' && Number.isFinite(madeAt) && madeAt > 0 ? madeAt + ctx.offset : ctx.at;
   // First, so a filing that fails leaves the task his. A session not known here yet is no task's: asked again below.
   const { personMessageDelivered } = await import('../sessions/person-delivery.js');

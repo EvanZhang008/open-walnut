@@ -2,8 +2,9 @@
  * A message of a card says on the page what the served status of it says, from his pick on: words that only say the
  * decision again are read with his answer (src/core/org/choice-reads-seen.ts repeatsSeen), so their box greys with the
  * decision, right after the press, once the server has answered, and on a page opened anew. 2026-12-25: the first update
- * went on saying "Needs you" with its Acknowledge, the card ungreyed, under a head that said WIP. An update that says
- * something else keeps its "Needs you". The real card in its list's stay (useAckStay.tsx), drawn from a thread the store
+ * went on saying "Needs you" with its Acknowledge, the card ungreyed, under a head that said WIP. Since 2026-12-29 his pick
+ * reads every other message of its Request his card had drawn too (request-replied.ts), and leaves another
+ * Request's to him. The real card in its list's stay (useAckStay.tsx), drawn from a thread the store
  * serves, a real pick filed in it. Invented garden data.
  */
 import fsp from 'node:fs/promises'
@@ -74,7 +75,7 @@ const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { useAckStay } = await import('../../web/src/components/org/useAckStay')
 const { boxGreyed, cardGreyed } = await import('../../web/src/components/org/ack-stay')
 const { status5Of } = await import('../../src/core/org/thread-status5')
-const { setReadsNothingRead } = await import('../../src/core/org/thread-view')
+const { setChoiceReadsRead, setReadsNothingRead } = await import('../../src/core/org/thread-view')
 const { WALNUT_HOME } = await import('../../src/constants.js')
 const { updateConfig } = await import('../../src/core/config-manager.js')
 const { refreshPromptInputs } = await import('../../src/core/sessions/prompt-inputs.js')
@@ -113,8 +114,8 @@ const clear = async () => {
   if (root) { await act(async () => { root!.unmount() }); root = null }
   document.body.innerHTML = ''
 }
-beforeAll(() => setReadsNothingRead(() => true))
-afterAll(() => setReadsNothingRead(() => false))
+beforeAll(() => { setReadsNothingRead(() => true); setChoiceReadsRead(() => true) })
+afterAll(() => { setReadsNothingRead(() => false); setChoiceReadsRead(() => false) })
 beforeEach(async () => {
   localStorage.clear()
   Object.assign(flags, { threads: true }, {
@@ -162,7 +163,7 @@ describe('a decision with an unread update beside it, once he picks', () => {
     await fsp.writeFile(`${WALNUT_HOME}/org/threads/${NODE}.json`, JSON.stringify({ version: 1, taskId: NODE, threads: [{ id: ID, title: 'Bulbs', titled: true, createdAt: at(90), updatedAt: at(10), ...asks, ...card }] }))
     const before = await served()
     await draw(before)
-    expect(says(), 'before his pick the update asks to be read').toMatchObject({ whole: false, head: NEEDS, read: expect.arrayContaining(['opener']), keys: expect.arrayContaining(['opener']) })
+    expect(says(), 'before his pick the update asks to be read').toMatchObject({ whole: false, head: NEEDS, read: expect.arrayContaining(['opener', ...left]), keys: expect.arrayContaining(['opener', ...left]) })
     const said = { whole: !left.length, head: left.length ? NEEDS : 'WIP', read: [...left], keys: [...left] }
     let settle: ((ok?: boolean) => void) | undefined
     await act(async () => { settle = list!.state.hold!(ID, 'choice', PICK) })
@@ -176,7 +177,7 @@ describe('a decision with an unread update beside it, once he picks', () => {
     await store.fileThreadMessage(NODE, { text: PICK, via: 'follow-up', threadId: ID, at: new Date().toISOString() } as never)
     const after = await served()
     expect(after.status5.thread).toBe(left.length ? 'read' : 'wip')
-    expect(after.status5.messages[POST]).toBe(left.includes('opener') ? 'read' : 'acknowledged')
+    expect(after.status5.messages[POST]).toBe('acknowledged')
     await act(async () => { settle!(true) })
     await draw(after)
     expect(says(), 'once the server answered').toEqual(said)

@@ -48,6 +48,7 @@ export interface DirectContext {
   threadReply?: string
   threadAsk?: string
   threadPick?: string
+  threadDrewTo?: string
   /** The words are the person's own (send-sent-by.ts routeIsPerson): only then journaled. */
   person?: boolean
   /** Hold this send (cloud-session-send.ts); false = it could not be stored. */

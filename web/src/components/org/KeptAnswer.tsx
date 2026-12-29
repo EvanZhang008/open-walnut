@@ -29,6 +29,7 @@ import { pickPlaceOn, usePickChange } from './pick-change';
 import { flat, type CardBox } from './thread-card-boxes-model';
 import { LIGHT_CHOICES, LightOptionsPlace, useOwnAnswerField } from './light-options';
 import { useLightCard } from './light-card';
+import { forgetBegun, hadTo, noteBegun } from './words-begun';
 
 const ALWAYS = () => true;
 
@@ -66,7 +67,9 @@ function KeptAnswer({ t, live, to, onGave }: { t: OrgThread; live: OrgThread; to
     setGave(now);
     onGave(true);
     let ok = false;
-    try { ok = await to.answer(box, text, images); return ok; } finally { if (ok) setGave({ ...now, typed: typed && { ...typed, accepted: true } }); else { setGave(undefined); onGave(false); standReady?.(null); } }
+    // Words of his own read what stood before him as he began them, a press what stands now (words-begun.ts).
+    const drewTo = hadTo(t, pick ? undefined : draft);
+    try { ok = await to.answer({ ...box, ...(drewTo ? { drewTo } : {}) }, text, images); if (ok) forgetBegun(draft); return ok; } finally { if (ok) setGave({ ...now, typed: typed && { ...typed, accepted: true } }); else { setGave(undefined); onGave(false); standReady?.(null); } }
   };
   const typed = withOption(fields, (text, images) => send(text, images));
   // Another option is his pick while the agent has written nothing since, as in the decision's own box: marked from his press, the one before it again when it did not go.
@@ -85,7 +88,7 @@ function KeptAnswer({ t, live, to, onGave }: { t: OrgThread; live: OrgThread; to
           options={options.map((o) => ({ value: o.id, label: o.label, ...(o.detail ? { title: o.detail } : {}) }))}
           onPick={(id, words, images) => { const { label } = options.find((o) => o.id === id)!; return send(optionWithWords(label, words), images, label, words).catch(() => false); }} /></DecidedPick.Provider></LightOptionsPlace>}
         <StayInRow.Provider value><div className="org-thread-box-field"><HeldField t={t} draft={draft} kept={{ held: !!gave, words: gave?.typed }} field={
-          <FollowUp threadId={t.id} title={t.title} owner={to.owner} cardOwner={t.owner} placeholder={ownField} draft={draft} held={!!gave} answers={ALWAYS} onSend={typed} />
+          <FollowUp threadId={t.id} title={t.title} owner={to.owner} cardOwner={t.owner} placeholder={ownField} draft={draft} held={!!gave} answers={ALWAYS} onWords={(v) => { if (!gave) noteBegun(draft, v, null, undefined, hadTo(t)); }} onSend={typed} />
         } /></div></StayInRow.Provider>
       </div>
     </AnswerFieldsContext.Provider>

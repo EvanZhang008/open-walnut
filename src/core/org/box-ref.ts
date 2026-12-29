@@ -3,7 +3,7 @@
  * a send names it and as every hop carries it to the leader that files it: the console's and the
  * phone's send (session-chat.ts, session-send-v1.ts), the companion's relay frame and its held send,
  * a delivery saved for the leader (sessions/sent-without-leader.ts), a replica's send to its leader.
- * On the wire and in a stored record it is flat fields, `threadRe`, `threadReAt`, `threadReplies` and `threadReply`, beside the
+ * On the wire and in a stored record it is flat fields, `threadRe`, `threadReAt`, `threadReplies`, `threadReply` and `threadDrewTo`, beside the
  * `threadId` they belong to; an older hop drops them and the leader files the send as before.
  * No imports: every hop's module reads it.
  */
@@ -58,8 +58,10 @@ export function boxHopRefusal(hostName: string): string {
  * `reply`: the id (rp-...) of the one reply he pressed Reply on, checked against the thread as it is filed and stored as
  * the message's `replyTo` (2026-12-25): it goes before the names, the time and the box, so nothing is guessed. One the
  * thread does not hold is left out, never refused.
+ * `drewTo`: how far the card before him went, as the time the server filed the newest message it drew (request-replied.ts
+ * drawnTo): what was filed after it he has not seen, so his words read none of it, whatever the two clocks say.
  */
-export interface BoxRef { re: string; at?: string; replies?: string[]; reply?: string }
+export interface BoxRef { re: string; at?: string; replies?: string[]; reply?: string; drewTo?: string }
 
 /** The node's own boxes, named by kind (thread-card-boxes-model.ts: the opener's and the summary's ack id). */
 export const BOX_NODE_RE: ReadonlySet<string> = new Set(['opener', 'description']);
@@ -103,33 +105,36 @@ function replyNamesOf(v: unknown): string[] | undefined {
 }
 const ISO = (v: unknown): v is string => typeof v === 'string' && v.length <= 40 && Number.isFinite(Date.parse(v));
 
+/** How far the card before him went, as sent: an ISO time, or none. Pure. */
+export const drewToOf = (v: unknown): { drewTo?: string } => (ISO(v) ? { drewTo: new Date(v).toISOString() } : {});
+
 /**
- * A send's box as sent (`threadRe`, `threadReAt`, `threadReplies`, `threadReply`), or none: an id of his
+ * A send's box as sent (`threadRe`, `threadReAt`, `threadReplies`, `threadReply`, `threadDrewTo`), or none: an id of his
  * message (tm-...) or a node box's kind; a time only as an ISO time, or "" for a node box drawn with
  * no time; replies only as reply names joined by commas (REPLY_NAME); the reply only as a reply's id. Anything else is ignored, never
  * refused (the send still goes). Pure.
  */
-export function boxRefOf(re: unknown, at: unknown, replies?: unknown, reply?: unknown): BoxRef | undefined {
+export function boxRefOf(re: unknown, at: unknown, replies?: unknown, reply?: unknown, drewTo?: unknown): BoxRef | undefined {
   if (typeof re !== 'string' || !(MESSAGE_ID.test(re) || BOX_NODE_RE.has(re))) return undefined;
   const time = ISO(at) || (at === '' && BOX_NODE_RE.has(re)) ? { at: at as string } : {};
   const names = replyNamesOf(replies);
-  return { re, ...time, ...(names ? { replies: names } : {}), ...(typeof reply === 'string' && REPLY_ID.test(reply) ? { reply } : {}) };
+  return { re, ...time, ...(names ? { replies: names } : {}), ...(typeof reply === 'string' && REPLY_ID.test(reply) ? { reply } : {}), ...drewToOf(drewTo) };
 }
 
 /** A box as a frame or a record carries it. */
-export interface BoxWire { threadRe?: string; threadReAt?: string; threadReplies?: string; threadReply?: string }
+export interface BoxWire { threadRe?: string; threadReAt?: string; threadReplies?: string; threadReply?: string; threadDrewTo?: string }
 
 /** `b` as the wire's fields ({} for none). Pure. */
 export function boxWire(b: BoxRef | undefined): BoxWire {
-  return b ? { threadRe: b.re, ...(b.at !== undefined ? { threadReAt: b.at } : {}), ...(b.replies?.length ? { threadReplies: b.replies.join(',') } : {}), ...(b.reply ? { threadReply: b.reply } : {}) } : {};
+  return b ? { threadRe: b.re, ...(b.at !== undefined ? { threadReAt: b.at } : {}), ...(b.replies?.length ? { threadReplies: b.replies.join(',') } : {}), ...(b.reply ? { threadReply: b.reply } : {}), ...(b.drewTo ? { threadDrewTo: b.drewTo } : {}) } : {};
 }
 
 /** What a frame or a record carries a box in. */
-export type BoxWireIn = { threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown; threadReply?: unknown } | null | undefined;
+export type BoxWireIn = { threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown; threadReply?: unknown; threadDrewTo?: unknown } | null | undefined;
 
 /** The box a frame or a record carries, checked (boxRefOf). Pure. */
 export function boxOfWire(x: BoxWireIn): BoxRef | undefined {
-  return x ? boxRefOf(x.threadRe, x.threadReAt, x.threadReplies, x.threadReply) : undefined;
+  return x ? boxRefOf(x.threadRe, x.threadReAt, x.threadReplies, x.threadReply, x.threadDrewTo) : undefined;
 }
 
 /**
@@ -137,19 +142,20 @@ export function boxOfWire(x: BoxWireIn): BoxRef | undefined {
  * pressed, whatever words he sent with it. The server credits that question alone (picked-question.ts; 2026-12-27: a page that
  * still drew the question before sent "Oak", and it was stored as his answer to the one that had taken its place). On the wire
  * `threadAsk` and `threadPick`, beside `threadId`; a hop that drops them leaves the words, read as an older page's are.
+ * `drewTo` as a box's (BoxRef), in the same field of the wire.
  */
-export interface PressRef { ask: string; pick?: string }
-export interface PressWire { threadAsk?: string; threadPick?: string }
-export type PressWireIn = { threadAsk?: unknown; threadPick?: unknown } | null | undefined;
+export interface PressRef { ask: string; pick?: string; drewTo?: string }
+export interface PressWire { threadAsk?: string; threadPick?: string; threadDrewTo?: string }
+export type PressWireIn = { threadAsk?: unknown; threadPick?: unknown; threadDrewTo?: unknown } | null | undefined;
 const LABEL_MAX = 400;
 
 /** A press as sent, or none: an id with no space in it, and a label. Anything else is ignored, never refused. Pure. */
-export function pressRefOf(ask: unknown, pick?: unknown): PressRef | undefined {
+export function pressRefOf(ask: unknown, pick?: unknown, drewTo?: unknown): PressRef | undefined {
   if (typeof ask !== 'string' || !/^\S{1,200}$/.test(ask)) return undefined;
-  return { ask, ...(typeof pick === 'string' && pick.trim() && pick.length <= LABEL_MAX ? { pick } : {}) };
+  return { ask, ...(typeof pick === 'string' && pick.trim() && pick.length <= LABEL_MAX ? { pick } : {}), ...drewToOf(drewTo) };
 }
-export const pressWire = (p: PressRef | undefined): PressWire => (p ? { threadAsk: p.ask, ...(p.pick !== undefined ? { threadPick: p.pick } : {}) } : {});
-export const pressOfWire = (x: PressWireIn): PressRef | undefined => (x ? pressRefOf(x.threadAsk, x.threadPick) : undefined);
+export const pressWire = (p: PressRef | undefined): PressWire => (p ? { threadAsk: p.ask, ...(p.pick !== undefined ? { threadPick: p.pick } : {}), ...(p.drewTo ? { threadDrewTo: p.drewTo } : {}) } : {});
+export const pressOfWire = (x: PressWireIn): PressRef | undefined => (x ? pressRefOf(x.threadAsk, x.threadPick, x.threadDrewTo) : undefined);
 /** All a Follow up says beside its thread, box and press, from one frame or record onto the next. Pure. */
 export const followUpWire = (x: BoxWireIn & PressWireIn): BoxWire & PressWire => ({ ...boxWire(boxOfWire(x)), ...pressWire(pressOfWire(x)) });
 

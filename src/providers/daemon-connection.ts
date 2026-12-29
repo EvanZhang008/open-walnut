@@ -4783,7 +4783,7 @@ export class DaemonConnection {
     const message = (event as unknown as { message?: unknown }).message
     const messageId = (event as unknown as { messageId?: unknown }).messageId
     const stopFence = (event as unknown as { stopFence?: unknown }).stopFence ?? null
-    const framed = event as unknown as { threadId?: unknown; person?: unknown; threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown; threadReply?: unknown; threadAsk?: unknown; threadPick?: unknown; sentFrom?: unknown; sentAt?: unknown }
+    const framed = event as unknown as { threadId?: unknown; person?: unknown; threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown; threadReply?: unknown; threadAsk?: unknown; threadPick?: unknown; threadDrewTo?: unknown; sentFrom?: unknown; sentAt?: unknown }
     if (typeof relayId !== 'number') return
     const revoked = this.revokedReach('message-request')
     if (revoked) { try { await this.send('message-result', { relayId, error: revoked, errorKind: 'host_revoked' }) } catch { /* the daemon times it out */ } return }
@@ -4831,7 +4831,7 @@ export class DaemonConnection {
   /** The decision for one valid relayed message (the caller holds its lock and answers errors). */
   private async enqueueRelayedMessage(
     relayId: number, sessionId: string, message: string, messageId: string, stopFence: string | null,
-    framed: { threadId?: unknown; person?: unknown; threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown; threadReply?: unknown; threadAsk?: unknown; threadPick?: unknown; sentFrom?: unknown; sentAt?: unknown } = {},
+    framed: { threadId?: unknown; person?: unknown; threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown; threadReply?: unknown; threadAsk?: unknown; threadPick?: unknown; threadDrewTo?: unknown; sentFrom?: unknown; sentAt?: unknown } = {},
   ): Promise<Record<string, unknown>> {
     let reply: Record<string, unknown>
     // A frame this Mac slept on for longer than a fate is kept: whether its words ran or were given up

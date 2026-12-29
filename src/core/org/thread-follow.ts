@@ -231,7 +231,7 @@ export async function deliverMovedFollowUp(input: {
     // task below `from`, an answer he has not read keeps it listed there (review F4). Delivered and told.
     const at = input.at ?? new Date().toISOString();
     const typedIn = input.fileOnly ? { delivery: { state: 'delivered' as const, at, via: input.from, told: true } } : {};
-    if (words) await store.fileThreadMessage(input.node, { text: words.text, images: words.images, via: 'follow-up', threadId: input.threadId, key: input.key, at, ...typedIn, ...(input.fileOnly ? { notLive: true as const } : {}), ...(input.fileOnly && input.filedLate ? { filedLate: {} } : {}), ...(input.box ? { re: input.box.re } : {}), ...(input.press ? { press: input.press } : {}) });
+    if (words) await store.fileThreadMessage(input.node, { text: words.text, images: words.images, via: 'follow-up', threadId: input.threadId, key: input.key, at, ...typedIn, ...(input.fileOnly ? { notLive: true as const } : {}), ...(input.fileOnly && input.filedLate ? { filedLate: {} } : {}), ...(input.box ? { re: input.box.re, ...(input.box.drewTo ? { drewTo: input.box.drewTo } : {}) } : {}), ...(input.press ? { press: input.press } : {}) });
   };
   if (input.fileOnly) {
     await fileOnly().catch((err) => log.task.warn('org threads: moved follow-up not filed', { threadId: input.threadId, node: input.node, error: err instanceof Error ? err.message : String(err) }));

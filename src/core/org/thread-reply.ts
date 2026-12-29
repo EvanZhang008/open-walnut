@@ -87,6 +87,8 @@ export interface ThreadReplyInput {
   reReplies?: string[];
   /** With `re`: the one reply he pressed Reply on (threads-model.ts FileMessageInput.reReply). */
   reReply?: { id: string; at?: string };
+  /** How far the card before him went (ThreadMessage.drewTo). */
+  drewTo?: string;
   /** The time of the chat card he pressed Reply on (ThreadMessage.fromCard). */
   fromCard?: string;
   /** The time its Acknowledge drew at his press: read with his words; and the switch off, the box refused (thread-capture.ts boxFields). */
@@ -113,7 +115,7 @@ export async function replyOnThread(input: ThreadReplyInput): Promise<FileMessag
   const delivery: ThreadDelivery = { state: 'pending', at: input.at, via: input.viewer, ...(input.by !== 'human' ? { by: input.by } : {}), ...(from ? { from: sentFromArg(from) } : {}), ...(standIn ? { standIn } : {}) };
   const res = await store.fileThreadMessage(input.node, {
     text: input.text, images: input.images ?? [], via: 'follow-up', threadId: input.threadId, at: input.at,
-    key: input.key ?? `pr-${crypto.randomBytes(6).toString('hex')}`, delivery, ...(input.notLive ? { notLive: true as const } : {}), ...(input.re ? { re: input.re } : {}), ...(input.reReplies ? { reReplies: input.reReplies } : {}), ...(input.reReply ? { reReply: input.reReply } : {}), ...(input.fromCard ? { fromCard: input.fromCard } : {}), ...(input.reAt !== undefined ? { reAt: input.reAt } : {}), ...(input.boxOff ? { boxOff: true as const } : {}),
+    key: input.key ?? `pr-${crypto.randomBytes(6).toString('hex')}`, delivery, ...(input.notLive ? { notLive: true as const } : {}), ...(input.drewTo ? { drewTo: input.drewTo } : {}), ...(input.re ? { re: input.re } : {}), ...(input.reReplies ? { reReplies: input.reReplies } : {}), ...(input.reReply ? { reReply: input.reReply } : {}), ...(input.fromCard ? { fromCard: input.fromCard } : {}), ...(input.reAt !== undefined ? { reAt: input.reAt } : {}), ...(input.boxOff ? { boxOff: true as const } : {}),
     ...(input.askId ? { answers: { ask_id: input.askId, ...(stale ? { stale: true } : {}) }, press: { ask: input.askId, ...(input.pick ? { pick: input.pick } : {}) } } : {}),
   });
   if (!res.duplicate) {
@@ -297,19 +299,20 @@ async function sendRepliesTimed(s: SessionRecord, owner: string, going: Array<{ 
   const { attachmentHeaderBlock } = await import('../../lib/attachment-headers.js');
   const header = (paths: readonly string[]) => attachmentHeaderBlock('images', paths);
   // Several at once: the note names the first alone, so each says the question of his it follows.
-  const { boxWords } = await import('./thread-capture.js');
+  const { boxWords, endedByWords } = await import('./thread-capture.js');
   const { boxQuestionOf } = await import('./thread-box-follow-up.js');
   const follows = (g: { thread: OrgThread; message: ThreadMessage }) => { const b = g.message.re ? boxQuestionOf(g.thread, g.message.re) : null; return b ? `${boxWords(b).trim()}\n` : ''; };
-  // The note says the first one's press (thread-capture.ts): each other one of his says its own.
+  // The note says the first one's press and what it ended (thread-capture.ts): each other one of his says its own.
   const { pressOf } = await import('./thread-pressed.js');
   const { pressedButtonLine } = await import('../pressed-button.js');
   const pressedIn = (g: { thread: OrgThread; message: ThreadMessage }) => {
     const p = human && g !== going[0] ? pressOf(g.thread, g.message) : undefined;
     return p ? `${pressedButtonLine(p)}\n` : '';
   };
+  const endedIn = (g: { thread: OrgThread; message: ThreadMessage }) => { const e = human && g !== going[0] ? endedByWords(g.thread, g.message) : ''; return e ? `${e}\n` : ''; };
   const body = going.length === 1
     ? wordsOf(going[0].message, header)
-    : going.map((g) => `In thread ${g.thread.id} ${q(g.thread.title)}:\n${follows(g)}${pressedIn(g)}${wordsOf(g.message, header)}`).join('\n\n');
+    : going.map((g) => `In thread ${g.thread.id} ${q(g.thread.title)}:\n${follows(g)}${pressedIn(g)}${endedIn(g)}${wordsOf(g.message, header)}`).join('\n\n');
   const { rideLine } = await import('../sessions/status-riding.js');
   const { waitingDecision } = await import('./kept-served.js');
   for (const g of going) {

@@ -157,7 +157,7 @@ describe('every writer of a card\'s Follow up passes the box through', () => {
     const boxed = found.flatMap((x) => x.followUps.filter(passesBox).map(() => x.f))
     // The card's one field, and his Reply from any box (thread-box-reply.tsx, sent by the card, or by the one box the Time view draws).
     // A choice and his own answer beside it are sent in one place (thread-card-answer.tsx useThreadChoice) and name a box only for a question kept open while the agent is at work again (kept-question.ts): the server knows it by nothing else.
-    expect(read('web/src/components/org/thread-card-answer.tsx').match(/onAnswer\(t\.id, text, images, kept\?\.box, /g)).toHaveLength(1)
+    expect(read('web/src/components/org/thread-card-answer.tsx').match(/onAnswer\(t\.id, text, images, kept && \{ \.\.\.kept\.box, \.\.\.had \}, /g)).toHaveLength(1)
     // The lighter card's "Reply to thread" (threads_light_card) names the whole thread: on a card (OrgThreads) and at the end of a conversation.
     expect(boxed).toEqual(['web/src/components/org/OrgThreads.tsx', 'web/src/components/org/OrgThreads.tsx', 'web/src/components/org/ThreadDecisionOnly.tsx', 'web/src/components/org/ThreadTimeList.tsx', 'web/src/components/org/thread-card-field.tsx', 'web/src/components/org/thread-light-conversation.tsx'])
   })

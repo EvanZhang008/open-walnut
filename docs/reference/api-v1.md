@@ -3894,7 +3894,7 @@ Each execution host's daemon dials OUT to the cloud companion over
 can talk to live sessions even when the primary box is asleep. On the
 primary box the same endpoints serve directly — no bridge involved.
 
-- `POST /api/v1/sessions/:id/messages` body `{ "text": "...", "images"?, "messageId"?, "voice"?, "threadId"?, "threadRe"?, "threadReAt"?, "threadReply"?, "threadAsk"?, "threadPick"?, "savedClaim"? }` →
+- `POST /api/v1/sessions/:id/messages` body `{ "text": "...", "images"?, "messageId"?, "voice"?, "threadId"?, "threadRe"?, "threadReAt"?, "threadReply"?, "threadAsk"?, "threadPick"?, "threadDrewTo"?, "savedClaim"? }` →
   `202 { "messageId" }`. The message is delivered into the running CLI
   session (mid-turn sends are fine — the session reads them between turns).
   - `deliveredTo` (additive, 2026-11): the session the message went to, when it is not
@@ -3924,7 +3924,11 @@ primary box the same endpoints serve directly — no bridge involved.
     the box is kept too (2026-12-07): his question about that box, never the decision's answer, so
     the thread stays waiting with its options and the held ask stays on its card. A box the thread
     does not hold, or the experiment off: the box is not kept and the message reads nothing (it
-    never reads the whole card). `threadReply` (additive, 2026-12-25, optional), beside them: the id
+    never reads the whole card). `threadDrewTo` (additive, 2026-12-29, optional), with a box or with `threadAsk`: the
+    `drawn_to` of the card he had before him, as the server served it (when he began to type, for typed words). His words and
+    his press read and answer nothing newer in that Request. Left out, the time of the message counts. Either way a message
+    he put aside until later stays aside, but for the one he writes on.
+    `threadReply` (additive, 2026-12-25, optional), beside them: the id
     (`rp-...`) of the one reply he pressed Reply on. It goes before `threadReplies`, the time and the box:
     the message names it (`replyTo`) and reads it alone. `threadReAt` is then that reply's own `at` as
     drawn; a reply that says more since is not read. A decision's id (answered or

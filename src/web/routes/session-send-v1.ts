@@ -65,7 +65,7 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
     // Anything else is ignored, never refused.
     const namedThread = followUpThreadOf(req.body?.threadId)
     // `threadReplies` (additive): a Reply from one card names its replies, as the web send does (session-chat.ts); `threadReply`: the id of the one reply he pressed Reply on.
-    const namedBox = namedThread ? boxRefOf(req.body?.threadRe, req.body?.threadReAt, req.body?.threadReplies, req.body?.threadReply) : undefined
+    const namedBox = namedThread ? boxRefOf(req.body?.threadRe, req.body?.threadReAt, req.body?.threadReplies, req.body?.threadReply, req.body?.threadDrewTo) : undefined
     const namedPress = namedThread ? pressOfWire(req.body) : undefined
     // A saved message (Save for later) sent under its claim (`savedClaim` {id, token}, additive):
     // once the send is accepted, the saved one goes too, so a lost answer or a failed removal on the

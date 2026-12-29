@@ -62,7 +62,7 @@ import { CardEarlierOpen, CardHeadLine } from './thread-card-text';
 import { ThreadChoiceAnswer, answersChoice } from './ThreadChoiceAnswer';
 import { ThreadLetterAnswer, answersLetter, useAnswersLetter } from './ThreadLetterAnswer';
 import { useSeenAtPress } from './stay-seen';
-import { lineBoxOf } from './words-begun';
+import { hadTo, lineBoxOf } from './words-begun';
 import { ThreadSentWords } from './ThreadSentWords';
 import { TaskChips } from './ThreadTaskChips';
 import { THREAD_CLOSE_LABEL, ThreadFoldedItem, useThreadFold } from './thread-fold';
@@ -271,7 +271,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // so the server reads that one alone and every other keeps its Acknowledge. It never answers a decision: that has its own.
   // What he had before him as he began is what his words there read (words-begun.ts). A send on its way owns it.
   const drawnBoxes = () => ({ open: slot.drawn.current ?? boxes.open });
-  const words = useFieldLock(t.id, null, () => ({ box: replyBoxOf(drawnBoxes()), card: seenNow() }), lockOf(null));
+  const words = useFieldLock(t.id, null, () => ({ box: replyBoxOf(drawnBoxes()), card: seenNow(), drewTo: hadTo(t) }), lockOf(null));
   const foot = useFootSends(t, fieldSlot, words.key, asRequests);
   const fieldSend: WordsSend = async (text, images) => {
     const box = followBox();
@@ -304,7 +304,8 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const followBox = () => { const to = boxReply && lineBoxOf(words.key, { ...drawnBoxes(), decision: boxes.decision }, decides); return to && !t.closed && boxReplyRef(t, to) ? to : null; };
   const followSend = async (text: string, images: ImageAttachment[] | undefined, box: ReturnType<typeof followBox>, said: boolean): Promise<boolean> => {
     setFailed(null);
-    if (!box) return leave.words('follow-up', text, async () => { const r = await sayBelow(text, images, { seen: seenNow() }, text.trim()); if (r.why) setFailed(r.why); return r; }, images?.length ?? 0);
+    const drewTo = hadTo(t, words.key), press = t.ask_id ? { press: { ask: t.ask_id, ...(drewTo ? { drewTo } : {}) } } : {};
+    if (!box) return leave.words('follow-up', text, async () => { const r = await sayBelow(text, images, { seen: seenNow(), ...press }, text.trim()); if (r.why) setFailed(r.why); return r; }, images?.length ?? 0, drewTo);
     // Drawn as at his answer, the card holds no new message: these words stay said under it as sent. Else only while they are on their way.
     const says = said ? undefined : { says: text.trim(), box: !(choiceHeld && !cardHeld) };
     try {

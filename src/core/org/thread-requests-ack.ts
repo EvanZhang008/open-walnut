@@ -22,7 +22,7 @@ import { isOpenerCopy, reworded } from './thread-message-fields.js';
 import { heldForHisAct } from './thread-view.js';
 import { askInWords } from './thread-status5.js';
 import { sameEnd } from './one-reply.js';
-import { stoodAt } from './request-replied.js';
+import { hadBefore, type HisAct } from './request-replied.js';
 import { splitEarlier } from './thread-reply-view.js';
 import { norm } from './thread-text-stands.js';
 import type { NamedReply } from './thread-requests-write.js';
@@ -137,9 +137,9 @@ export function repliedSeen(t: OrgThread, ns: readonly NamedReply[], shared?: Re
   return seen.filter((s, i) => seen.findIndex((x) => x.id === s.id && x.at === s.at) === i);
 }
 
-/** The old entries to read with every reply of the requests `its` said by `at`: his words there reply to them all (request-replied.ts). Pure. */
-export const requestSeen = (t: OrgThread, its: readonly ThreadRequestView[], at: string, shared?: ReadonlySet<string>): Array<Required<AckSeen>> =>
-  repliedSeen(t, its.flatMap((q) => q.replies.flatMap((r) => (stoodAt(r, at) ? [{ req: q.no!, ...(q.node ? { node: q.node } : {}), name: r.name }] : []))), shared);
+/** The old entries to read with every reply of the requests `its` he had before him when he wrote `by`: his words there reply to them all (request-replied.ts). Pure. */
+export const requestSeen = (t: OrgThread, its: readonly ThreadRequestView[], by: HisAct, shared?: ReadonlySet<string>): Array<Required<AckSeen>> =>
+  repliedSeen(t, its.flatMap((q) => q.replies.flatMap((r) => (hadBefore(t as never, r, by) ? [{ req: q.no!, ...(q.node ? { node: q.node } : {}), name: r.name }] : []))), shared);
 
 /**
  * The one reply the box `box` drew on his card when its Acknowledge read `at`: his words from there reply to it, and read it

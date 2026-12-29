@@ -19,6 +19,7 @@ import { STAY_LIVE } from '@/utils/stay-live';
 import { jumpTo } from '@/hooks/scroll-jump';
 import { WHOLE_THREAD, type PressRef } from '../../../../src/core/org/box-ref';
 import { useFieldLock } from './card-field-lock';
+import { hadTo } from './words-begun';
 import type { useCardFieldSlot } from './card-field-slot';
 import { decisionOf, lockOf, type OpenDecision } from './card-field-target';
 import { asAsked } from './kept-question';
@@ -86,7 +87,7 @@ const named = (asked: OpenDecision | null): string => (asked ? `${asked.id}\n${a
 function Field({ t, owner, leave, boxes, asks, slot, reply, now, post, open, onOpen }: LightReplyProps) {
   const root = useRef<HTMLDivElement>(null), draft = cardDraftKey(t.id), asked = asks ? decisionOf(asAsked(t)) : null;
   const drawn = () => ({ open: slot.slot.drawn.current ?? boxes.open }), seen = useSeenAtPress(t.id);
-  const field = useFieldLock(t.id, null, () => ({ box: replyBoxOf(drawn()), card: seen() }), lockOf(null));
+  const field = useFieldLock(t.id, null, () => ({ box: replyBoxOf(drawn()), card: seen(), drewTo: hadTo(t) }), lockOf(null));
   const sent = slot.sent.filter((s) => s.from === 'thread'), [, taller] = useReducer((n: number) => n + 1, 0);
   // He goes on: the field stands again, under what he sent. Till then it is there unseen, with the caret in it.
   const [again, setAgain] = useState(false), unseen = sent.length > 0 && !again, box = () => root.current?.querySelector('textarea') ?? null;
@@ -117,7 +118,7 @@ function Field({ t, owner, leave, boxes, asks, slot, reply, now, post, open, onO
         }}
         onSend={async (text, images) => {
           const answers = !!asked && readDraftJson<string>(forKey(draft)) === named(asked);
-          if (answers) return field.send(() => leave.words('reply', text, () => post(text, images, undefined, t.askId ? { ask: t.askId } : undefined), images?.length ?? 0));
+          if (answers) return field.send(() => { const drewTo = hadTo(t, field.key); return leave.words('reply', text, () => post(text, images, undefined, t.askId ? { ask: t.askId, ...(drewTo ? { drewTo } : {}) } : undefined), images?.length ?? 0, drewTo); });
           if (t.closed) return field.send(() => leave.words('follow-up', text, () => post(text, images, undefined, undefined)));
           const said = sentNow(t, text, { from: 'thread', height: box()?.closest('.light-foot-next')?.getBoundingClientRect().height ?? 0, images });
           setAgain(false);

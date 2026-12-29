@@ -56,7 +56,7 @@ import { FollowUp } from './thread-card-answer';
 import { boxRefOf, replyBoxOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import type { ThreadBox } from './thread-follow-up-send';
 import type { CardLeave } from './useLeaveCard';
-import { asBegun, forgetBegun, moveBegun, noteBegun, type AsBegun } from './words-begun';
+import { asBegun, forgetBegun, hadTo, moveBegun, noteBegun, type AsBegun } from './words-begun';
 
 type Box = CardBox<OrgThreadMessage>;
 
@@ -88,15 +88,15 @@ export interface BoxReplyTo {
 export function replyFromBox(leave: CardLeave, t: OrgThread, b: Box & AsBegun, text: string, send: (box?: ThreadBox) => Promise<boolean>): Promise<boolean> {
   const ref = boxReplyRef(t, b);
   return ref
-    ? leave.boxWords({ re: ref.re, ...(ref.replies ? { replies: ref.replies } : {}), ...(ref.reply ? { reply: ref.reply } : {}), seen: readsNone(ref) || (ref.at === undefined && !ref.replies?.length) ? null : b.ack, key: b.key }, text, () => send(ref))
+    ? leave.boxWords({ re: ref.re, ...(ref.replies ? { replies: ref.replies } : {}), ...(ref.reply ? { reply: ref.reply } : {}), ...(ref.drewTo ? { drewTo: ref.drewTo } : {}), seen: readsNone(ref) || (ref.at === undefined && !ref.replies?.length) ? null : b.ack, key: b.key }, text, () => send(ref))
     : leave.words('follow-up', text, () => send());
 }
 
 /** Every way his words go from a box of the card `t`; `post` sends them, with what they name. */
 export const sendsFrom = (leave: CardLeave, t: OrgThread, post: (text: string, images?: ImageAttachment[], box?: ThreadBox) => Promise<boolean>): Pick<BoxReplyTo, 'send' | 'pick' | 'answer'> => ({
   send: (b, text, images) => replyFromBox(leave, t, b, text, (box) => post(text, images, box)),
-  pick: (at, label, stands) => sendPick(`${t.id}\n${at.re}\n${at.replies?.join(' ') ?? ''}`, label, stands, () => post(label, undefined, at)),
-  answer: (box, text, images) => leave.boxWords({ re: box.re, answers: true, seen: null }, text, () => post(text, images, box)),
+  pick: (at, label, stands) => sendPick(`${t.id}\n${at.re}\n${at.replies?.join(' ') ?? ''}`, label, stands, () => post(label, undefined, { ...at, drewTo: hadTo(t) })),
+  answer: (box, text, images) => leave.boxWords({ re: box.re, answers: true, seen: null }, text, () => post(text, images, box && { ...box, drewTo: box.drewTo ?? hadTo(t) })),
 });
 
 /** All the height `el` takes in a column, its margins too. */
@@ -266,11 +266,11 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   const again = () => { const field = fieldIn(root.current); if (!field || (open && !sent)) return; const at = open ? null : fieldStays(field, readyFrom.current); flushSync(() => { makeRoom(); setOpen(true); }); keepField(at); jumpTo(field, { block: 'nearest' }); };
   const onWords = (value: string) => {
     if (value) { makeRoom(); went.current = false; }
-    if (!onWay.current) noteBegun(draft, value, at);
+    if (!onWay.current) noteBegun(draft, value, at, undefined, hadTo(t));
   };
   const send = async (text: string, images?: ImageAttachment[]): Promise<boolean> => {
     // Its exact height: a rounded one moved what is under it by a pixel (390 px wide).
-    const mine = (below || to.stays) && root.current ? sentNow(t, text, { from: 'reply', height: asMessage ? roomOf(root.current) : root.current.getBoundingClientRect().height, images, re: boxReplyRef(t, asBegun(draft, at, !!wrote))?.re, run: request ?? to.request ?? `reply ${b.key} ${b.at}` }) : null;
+    const mine = (below || to.stays) && root.current ? sentNow(t, text, { from: 'reply', drewTo: hadTo(t, draft), height: asMessage ? roomOf(root.current) : root.current.getBoundingClientRect().height, images, re: boxReplyRef(t, asBegun(draft, at, !!wrote))?.re, run: request ?? to.request ?? `reply ${b.key} ${b.at}` }) : null;
     if (mine) { makeRoom(); setSent(mine); }
     const inside = () => !!root.current?.contains(document.activeElement);
     went.current = true;
@@ -280,7 +280,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
     onWay.current++;
     const ok = await to.send(asBegun(draft, at, !!wrote), text, images).catch((e: unknown) => { back(); throw e; }).finally(() => { onWay.current--; });
     if (ok && mine) settle(mine, 'taken');
-    if (ok) { forgetBegun(draft); noteBegun(draft, fieldIn(root.current)?.value ?? '', at); }
+    if (ok) { forgetBegun(draft); noteBegun(draft, fieldIn(root.current)?.value ?? '', at, undefined, hadTo(t)); }
     // Words he typed while it was on its way stay, in the open field; so does the field he is in and typed nothing in yet, unseen under what he sent.
     if (!ok) back(); else if (holds()) makeRoom(mine); else if (!inside() && !onWay.current) setOpen(false);
     return ok;

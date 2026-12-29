@@ -95,7 +95,7 @@ const BOX_WORDS: Record<string, { n: number; why: string }> = {
 }
 /** The calls of `heard` that carry his box, by file. */
 const HEARD_WITH_BOX: Record<string, { n: number; why: string }> = {
-  'web/src/components/org/useLeaveCard.ts': { n: 1, why: 'boxWords: the box read once the send was taken, the card drawn as the server files it' },
+  'web/src/components/org/useLeaveCard.ts': { n: 2, why: 'boxWords: the box read once the send was taken, the card drawn as the server files it; and `words`, which names no box and says how far the card went' },
   'web/src/components/org/useAckStay.tsx': { n: 1, why: 'the list\'s hold passes his words on to the store after greying the box (stayFollowed)' },
 }
 

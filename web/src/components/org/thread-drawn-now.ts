@@ -14,7 +14,7 @@ import { boxFollowUpOn } from '../../../../src/core/org/thread-box-follow-up';
 import { withRecord } from './thread-row-merge';
 import { ackAnswerOn } from '../../../../src/core/org/thread-answer-ack';
 import { requestToBe, typedAt } from '../../../../src/core/org/same-question';
-import { handledBy, stoodAt } from '../../../../src/core/org/request-replied';
+import { hadBefore, handledBy, type HisAct } from '../../../../src/core/org/request-replied';
 import { withReplies } from '../../../../src/core/org/thread-picked';
 import { choiceReadsRead } from '../../../../src/core/org/reads-nothing';
 
@@ -23,7 +23,7 @@ import { choiceReadsRead } from '../../../../src/core/org/reads-nothing';
  * reads (none: it draws none), and its key on the page (`key`: thread-card-boxes.tsx `data-entry`;
  * where the focus follows from, ack-stay-focus.ts boxPressOf).
  */
-export interface HeardBox { re: string; /** They answer a question of its own field, which says them (KeptAnswer.tsx): no message of theirs is drawn beside it on the way. */ answers?: true; /** The replies of it his words name (box-ref.ts BoxRef). */ replies?: readonly string[]; /** The one reply his send names by its id (box-ref.ts BoxRef). */ reply?: string; seen: AckSeen | null; key?: string; /** Pictures went with his words, or alone. */ pictures?: true }
+export interface HeardBox { re: string; /** They answer a question of its own field, which says them (KeptAnswer.tsx): no message of theirs is drawn beside it on the way. */ answers?: true; /** The replies of it his words name (box-ref.ts BoxRef). */ replies?: readonly string[]; /** The one reply his send names by its id (box-ref.ts BoxRef). */ reply?: string; /** How far the card went for him, as his send says it. */ drewTo?: string; seen: AckSeen | null; key?: string; /** Pictures went with his words, or alone. */ pictures?: true }
 
 /** The id of his words drawn before the server files them (heardOn): never a message of the server's. */
 const LOCAL_WORDS = 'local-';
@@ -52,11 +52,11 @@ export function filedFor(messages: readonly OrgThread['messages'][number][], wor
 export const guessFiled = (m: OrgThread['messages'][number], messages: readonly OrgThread['messages'][number][]): boolean =>
   isLocalWords(m) && !!filedFor(messages, m.text, m.at);
 
-type TypedIn = Pick<HeardBox, 're' | 'replies' | 'reply'>;
+type TypedIn = Pick<HeardBox, 're' | 'replies' | 'reply' | 'drewTo'>;
 type On = Pick<OrgThread, 'id' | 'messages'>;
 /** What his send from `box` names, as the server keeps it on his message, so its own rule reads both alike (same-question.ts typedAt, joinsAfter). */
-const namedIn = (t: On, { re, replies, reply }: TypedIn): Pick<OrgThreadMessage, 're' | 'reReplies' | 'replyTo' | 'pressedReply'> & { re: string } =>
-  ({ re, ...(replies?.length ? { reReplies: [...replies] } : {}), ...(reply ? { replyTo: { thread: t.id, id: reply }, pressedReply: true } : {}) });
+const namedIn = (t: On, { re, replies, reply, drewTo }: TypedIn): Pick<OrgThreadMessage, 're' | 'reReplies' | 'replyTo' | 'pressedReply' | 'drewTo'> & { re: string } =>
+  ({ re, ...(replies?.length ? { reReplies: [...replies] } : {}), ...(reply ? { replyTo: { thread: t.id, id: reply }, pressedReply: true } : {}), ...(drewTo ? { drewTo } : {}) });
 
 /** The question of his he typed in the box of, whose Request his words are part of: as the server files them (thread-requests-write.ts askedIn). None for a box of the node's own words, and for words of it that answer none of his. */
 export const askedOn = (t: On, box: TypedIn): { sameAs?: string } => {
@@ -77,9 +77,10 @@ const inRequest = (t: On, box: TypedIn) => {
  * (core/org/thread-box-follow-up.ts boxFollowUpOn; `shared`: the node's answers shared between
  * threads). `at`: his press; a row that already holds the message filed for it (filedFor: a read
  * came first, or the server's answer is laid under a mark drawn by this) gets no guess (`filed`: a card that knows
- * which message its send is asks that instead: the same words sent twice are two, foot-sent.ts). Pure.
+ * which message its send is asks that instead: the same words sent twice are two, foot-sent.ts). `drewTo`: how far the card went
+ * for him, fixed at his press: `t` may hold more by the time this is drawn again. Pure.
  */
-export function heardOn(t: OrgThread, saved?: OrgThread, words?: string, at: string = new Date().toISOString(), box?: HeardBox, shared: ReadonlySet<string> = new Set(), filed: typeof filedFor = filedFor): OrgThread {
+export function heardOn(t: OrgThread, saved?: OrgThread, words?: string, at: string = new Date().toISOString(), box?: HeardBox, shared: ReadonlySet<string> = new Set(), filed: typeof filedFor = filedFor, drewTo?: string): OrgThread {
   if (t.closed) return saved ? withRecord(t, saved) : t;
   const { heldAsk: _h, ...rest } = t;
   // His words from one box read nothing else on the card (reads-nothing.ts typedOnItsCard).
@@ -87,7 +88,7 @@ export function heardOn(t: OrgThread, saved?: OrgThread, words?: string, at: str
   // the whole card, an older answer he had not read was greyed and its thread off the top of the chat until the
   // server answered, and both came back (2026-12-24, QA: the card he chose on jumped 29 to 79 px).
   const pick = !box && t.state === 'needs' && choiceReadsRead();
-  const local = { id: localId(at), at, text: words ?? '', via: 'follow-up' as const, ...(box ? { readsNothing: true as const, ...inRequest(rest, box) } : pick ? { chose: true as const, notLive: true as const, readsNothing: true as const } : {}) };
+  const local = { id: localId(at), at, text: words ?? '', via: 'follow-up' as const, ...(box ? { readsNothing: true as const, ...inRequest(rest, box) } : pick ? { chose: true as const, notLive: true as const, readsNothing: true as const, ...(drewTo ? { drewTo } : {}) } : {}) };
   // The record the server answered with is the owner's own: what the list adds (its owner, can_answer_now) stays (thread-row-merge.ts).
   const merged = saved ? withRecord(rest, saved)
     : !box?.answers && (words?.trim() || box?.pictures) && !filed(rest.messages, words ?? '', at) ? { ...rest, messages: [...rest.messages, local] } : rest;
@@ -104,7 +105,7 @@ export const repliedOn = (t: OrgThread, words: string, at: string, box: HeardBox
 /** Every reply of the Request his words `said` reply to, read at `at`, as the server files them (request-replied.ts). A decision there is the server's to end. */
 function requestRead(t: OrgThread, was: OrgThread, said: object, at: string): OrgThread {
   const its = handledBy(was as unknown as Parameters<typeof handledBy>[0], said as Parameters<typeof handledBy>[1]).reads;
-  const ids = new Set(its.flatMap((q) => q.replies.flatMap((r) => (r.id && r.kind !== 'ask' && !r.acted && stoodAt(r, at) ? [r.id] : []))));
+  const ids = new Set(its.flatMap((q) => q.replies.flatMap((r) => (r.id && r.kind !== 'ask' && !r.acted && hadBefore(was as never, r, said as HisAct) ? [r.id] : []))));
   return ids.size ? judgedAt(withReplies(t as never, (r) => (r.id && ids.has(r.id) ? { ...r, acted: { at, how: 'reply' } } : r)) as unknown as OrgThread, Date.parse(at)) : t;
 }
 

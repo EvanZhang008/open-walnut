@@ -22,6 +22,7 @@ import { DECISION_KEY, status5Of } from '../../../src/core/org/thread-status5.js
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { fileThreadMessage, patchThread, readThreads, rewriteThreads } from '../../../src/core/org/threads-store.js'
+import { drawnTo } from '../../../src/core/org/request-replied.js'
 import { endedHow } from '../../../src/core/sessions/standing-asks.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
@@ -212,6 +213,62 @@ describe.each([['files', false], ['the database', true]] as const)('his words in
   it.each([['his "ok, thanks"', { text: 'ok, thanks' }], ['a Branch out', { reReplies: ['A1', 'Z0'] }]])('%s reads the one it is on alone', async (_what, over) => {
     await put(two())
     expect(acts(await type({ re: tm(10), reReply: { id: rp(11) }, reReplies: ['A1'], ...over }))).toEqual({ 11: _what.startsWith('his') ? 'reaction' : 'reply', 31: 'unread', 41: 'unread' })
+  })
+
+  // His card was drawn at 34; the update of 50 was filed before his act at 60, and he never saw it. The one of 20 he put aside until later.
+  const DREW = at(34), LATER = { snoozed: { until: at(24 * 60 * 30), at: at(25), by: 'human' } }
+  const unseen = (): Raw[] => [his(10, 1, [reply(11, 'A1', 11), reply(12, 'A2', 20, LATER), reply(32, 'A4', 50, { kind: 'update' })]), his(30, 1, [asked(31, 'A3', 33)])]
+  it.each<[string, Raw, Raw]>([
+    ['words typed there', { re: tm(10), reReply: { id: rp(11) }, reReplies: ['A1'] }, { re: tm(10), reply: rp(11), replies: ['A1'], seen: null }],
+    ['a press on an option', { text: 'Quince', press: { ask: ASK.askId, pick: 'Quince' } }, {}],
+  ])('%s: what his card had not drawn stays his to read, one he put aside stays aside, on the server and on the page', async (what, over, box) => {
+    await put(unseen(), ASK)
+    const drawn = { ...await card(), status5: status5Of(await card() as never, Date.now()) } as never
+    const press = over.press ? { press: { ...over.press, drewTo: DREW } } : { drewTo: DREW }
+    const t = await type({ ...over, ...press })
+    expect({ ...acts(t), 31: 0 }, what).toEqual({ 11: 'reply', 12: 'unread', 31: 0, 32: 'unread' })
+    expect(acts(t)[31], what).not.toBe('unread')
+    expect((t.messages[0].replies as Raw[]).find((r) => r.id === rp(12))!.snoozed.until, what).toBe(LATER.snoozed.until)
+    setChoiceReadsRead(() => true)
+    const page = (box.re ? heardOn(drawn, undefined, 'And the gate?', at(60), { ...box, drewTo: DREW } as never) : heardOn(drawn, undefined, 'Quince', at(60), undefined, undefined, undefined, DREW)) as Raw
+    expect({ ...acts(page), 31: 0 }, what).toEqual({ 11: 'reply', 12: 'unread', 31: 0, 32: 'unread' })
+    if (!box.re) expect(acts(pressedOn(drawn, [{ id: DECISION_KEY, drewTo: DREW }], at(60)) as Raw), what).toEqual({ 11: 'reply', 12: 'unread', 31: 'choice', 32: 'unread' })
+    // A client that says nothing of its card: all that stood there by the server's clock, but the one put aside.
+    await put(unseen(), ASK)
+    expect({ ...acts(await type(over)), 31: 0 }, what).toEqual({ 11: 'reply', 12: 'unread', 31: 0, 32: 'reply' })
+  })
+
+  it('answer no decision his card had not drawn, and the page says how far it went by the newest message it holds', async () => {
+    await put([his(10, 1, [reply(11, 'A1', 11)]), his(30, 1, [asked(31, 'A2', 33)])], ASK)
+    expect(drawnTo(await card() as never)).toBe(at(33))
+    const t = await type({ re: tm(10), reReply: { id: rp(11) }, reReplies: ['A1'], drewTo: at(11) })
+    expect([t.state, acts(t)]).toEqual(['needs', { 11: 'reply', 31: 'unread' }])
+  })
+
+  it('a card with no message of its task goes as far as the thread itself, so the first that comes is news', () => {
+    expect(drawnTo({ messages: [his(10, 1)], createdAt: at(5) } as never)).toBe(at(5))
+  })
+
+  it('answer the decision, and leave a later message in the same words that his card had not drawn', async () => {
+    const twice = (): Raw[] => [his(30, 1, [asked(31, 'A3', 33), reply(32, 'A4', 50, { text: ASK.ask })])]
+    for (const [drewTo, how] of [[DREW, 'unread'], [at(50), 'reply']] as const) {
+      await put(twice(), ASK)
+      const t = await type({ text: 'Neither, plant a pear.', drewTo })
+      expect([t.state, acts(t)[32]], drewTo).toEqual(['working', how])
+    }
+  })
+
+  it('leave the message they name when its task wrote more into it after the card was drawn', async () => {
+    const grew = { filedAt: at(11) }
+    for (const [min, how] of [[50, 'unread'], [20, 'reply']] as const) {
+      await put([his(10, 1, [reply(11, 'A1', min, grew)])])
+      expect(acts(await type({ re: tm(10), reReplies: ['A1'], drewTo: DREW })), String(min)).toEqual({ 11: how })
+    }
+  })
+
+  it('on a message he had put aside read that one', async () => {
+    await put([his(10, 1, [reply(11, 'A1', 11, LATER), reply(12, 'A2', 20)])])
+    expect(acts(await type({ re: tm(10), reReply: { id: rp(11) }, reReplies: ['A1'], drewTo: at(20) }))).toEqual({ 11: 'reply', 12: 'reply' })
   })
 
   it('are drawn so on the page before the server answers', async () => {

@@ -195,14 +195,14 @@ function branchOutPlan(plan: ReturnType<typeof fileMessage>, draft: FileMessageI
  * refuses the box and keeps the mark. Every filing a box send can reach spreads it
  * (tests/core/org/thread-box-lost-guard.test.ts).
  */
-export async function boxFields(input: Pick<CaptureInput, 'threadId' | 'box' | 'fileOnly'>): Promise<Pick<FileMessageInput, 're' | 'reAt' | 'boxOff' | 'reReplies' | 'reReply' | 'fromCard'>> {
+export async function boxFields(input: Pick<CaptureInput, 'threadId' | 'box' | 'fileOnly'>): Promise<Pick<FileMessageInput, 're' | 'reAt' | 'boxOff' | 'reReplies' | 'reReply' | 'fromCard' | 'drewTo'>> {
   if (!input.threadId || !input.box) return {};
   // A Reply from one card of the retired request view (BoxRef.replies) names its request and its replies
   // itself: kept whatever threads_box_input says, those replies alone read (threads-model.ts fileMessage).
   // A name no reply holds reads nothing: the screen's Follow up on a request names "A0" (replies count
   // from 1), so his words are a new request that follows that one up, nothing of it read or answered.
   // The one reply he pressed Reply on, with the time his card drew: said since, it is not the reply he read (threads-model.ts).
-  const reply = input.box.reply ? { reReply: { id: input.box.reply, ...(input.box.at ? { at: input.box.at } : {}) } } : {};
+  const reply = { ...(input.box.drewTo ? { drewTo: input.box.drewTo } : {}), ...(input.box.reply ? { reReply: { id: input.box.reply, ...(input.box.at ? { at: input.box.at } : {}) } } : {}) };
   // With A0 the time is the chat card's own: it says where his words stand, and reads nothing (ThreadMessage.fromCard).
   const fromCard = !input.box.reply && input.box.at && input.box.replies?.includes(NO_REPLY) ? { fromCard: input.box.at } : {};
   if (input.box.replies?.length) return { re: input.box.re, reReplies: input.box.replies, ...reply, ...fromCard };
@@ -328,8 +328,8 @@ export async function prepareThreadCapture(input: {
         // words reached a session already, and nothing about it is told again (review F4).
         const typedHere: ThreadDelivery = { state: 'delivered', at, via: task.id, told: true };
         const filing = input.fileOnly
-          ? store.fileThreadMessage(below.node, { text: words.text, images: words.images, via: 'follow-up', threadId: below.thread.id, at, key: draft.key!, notLive: true, delivery: typedHere, ...(draft.press ? { press: draft.press } : {}), ...(draft.re ? { re: draft.re } : {}), ...(draft.fromCard ? { fromCard: draft.fromCard } : {}), ...(input.filedLate ? { filedLate: {} } : {}) })
-          : import('./thread-reply.js').then(({ replyOnThread }) => replyOnThread({ viewer: task.id, node: below.node, threadId: below.thread.id, text: words.text, images: words.images, by: 'human', at, key: draft.key!, viewerHeard: true, ...(draft.press ? { askId: draft.press.ask, ...(draft.press.pick ? { pick: draft.press.pick } : {}) } : {}), ...(draft.re ? { re: draft.re } : {}), ...(draft.reReplies ? { reReplies: draft.reReplies } : {}), ...(draft.reReply ? { reReply: draft.reReply } : {}), ...(draft.fromCard ? { fromCard: draft.fromCard } : {}) }));
+          ? store.fileThreadMessage(below.node, { text: words.text, images: words.images, via: 'follow-up', threadId: below.thread.id, at, key: draft.key!, notLive: true, delivery: typedHere, ...(draft.press ? { press: draft.press } : {}), ...(draft.drewTo ? { drewTo: draft.drewTo } : {}), ...(draft.re ? { re: draft.re } : {}), ...(draft.fromCard ? { fromCard: draft.fromCard } : {}), ...(input.filedLate ? { filedLate: {} } : {}) })
+          : import('./thread-reply.js').then(({ replyOnThread }) => replyOnThread({ viewer: task.id, node: below.node, threadId: below.thread.id, text: words.text, images: words.images, by: 'human', at, key: draft.key!, viewerHeard: true, ...(draft.press ? { askId: draft.press.ask, ...(draft.press.pick ? { pick: draft.press.pick } : {}) } : {}), ...(draft.drewTo ?? draft.press?.drewTo ? { drewTo: draft.drewTo ?? draft.press?.drewTo } : {}), ...(draft.re ? { re: draft.re } : {}), ...(draft.reReplies ? { reReplies: draft.reReplies } : {}), ...(draft.reReply ? { reReply: draft.reReply } : {}), ...(draft.fromCard ? { fromCard: draft.fromCard } : {}) }));
         await filing.catch((err) => log.session.warn('org threads: reply below not filed', { taskId: task.id, error: err instanceof Error ? err.message : String(err) }));
       },
     };
@@ -360,7 +360,7 @@ export async function prepareThreadCapture(input: {
   // His answer to a question the card asks no more leaves the one it asks now with him.
   const answersAnother = !planned.message.re && pressedQuestion(boxThread, words.text, input.press)?.waits === false;
   // The questions his words ended in the Request he typed them in (request-replied.ts), on the thread already or by this filing; one whose option he picked is told as his press, when it is one.
-  const m = planned.message, itsAsks = answerBeforeAskNow() && (m.re || m.chose) ? (planned.duplicate ? answeredAll(boxThread, m) : handledBy(boxThread as never, m).ends.map((w) => w.r)).filter((r) => !pressed || !pickedIn(r, m)) : [];
+  const m = planned.message, itsAsks = m.re || (answerBeforeAskNow() && m.chose) ? (planned.duplicate ? answeredAll(boxThread, m) : handledBy(boxThread as never, m).ends.map((w) => w.r)).filter((r) => !pressed || !pickedIn(r, m)) : [];
   const hint: ThreadHintState = {
     threadId: planned.thread.id, title: planned.thread.title, created: planned.created, duplicate: planned.duplicate,
     followUp: !!input.threadId && !planned.created,
@@ -467,6 +467,12 @@ function endedQuestionOf(t: OrgThread, m: Pick<ThreadMessage, 're' | 'reReplies'
 function endedQuestions(asks: readonly string[]): Pick<ThreadHintState, 'endedQuestion'> {
   const each = asks.map((x) => withoutCredentials(x)).filter((x) => !nothingLeft(x)).map((x) => cutToWidth(x.replace(/"/g, "'"), ENDED_QUESTION_MAX));
   return each.length ? { endedQuestion: each.join('" and "') } : {};
+}
+
+/** What his words `m` ended on the card `t`, for a message told beside the first one (thread-reply.ts), whose note says its own; '' when they ended none or picked an option. */
+export function endedByWords(t: OrgThread, m: ThreadMessage): string {
+  const asks = answeredAll(t, m).filter((r) => !pickedIn(r, m));
+  return asks.length ? endedAskWords(endedQuestions(asks.map((r) => r.ask ?? r.text)).endedQuestion) : '';
 }
 
 /**

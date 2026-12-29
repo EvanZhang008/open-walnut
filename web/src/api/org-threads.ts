@@ -59,6 +59,8 @@ export interface OrgThreadMessage {
   replyTo?: { thread: string; id: string };
   /** His send named that reply itself (src/core/org/thread-message-types.ts). */
   pressedReply?: true;
+  /** How far the card before him went (src/core/org/thread-message-types.ts). */
+  drewTo?: string;
   /** Typed in one box, kept when that box is gone and `re` with it (src/core/org/reads-nothing.ts typedInBox). */
   inBox?: true;
   /** His choice on the decision (threads_choice_reads_box): it read the decision's box alone (src/core/org/choice-reads.ts). */
@@ -98,6 +100,8 @@ export interface OrgThreadMove {
 }
 
 export interface OrgThread {
+  /** How far this card goes, as the server serves it: sent back with his words or his press (src/core/org/request-replied.ts drawnTo). */
+  drawn_to?: string;
   id: string;
   /** His presses on it still in reach of their Undo, oldest first (core/org/thread-ack-undo.ts): each its time and the boxes it named. */
   ackUndo?: Array<{ at: string; boxes: string[] }>;
@@ -407,7 +411,7 @@ export async function replyOnOrgThread(taskId: string, threadId: string, text: s
   // press (`card_seen`, as ack_answers names them): read with it (src/core/org/choice-reads-seen.ts).
   // `press`: the decision his card showed and the option he pressed on it (src/core/org/pressed-question.ts).
   // `box`: the box of the card he typed in, in a send's own two fields (src/core/org/box-ref.ts).
-  const body = { text, thread: threadId, ...(press ? { ask_id: press.ask, ...(press.pick !== undefined ? { threadPick: press.pick } : {}) } : {}), ...(key ? { key } : {}), ...(seen?.length ? { card_seen: seen } : {}), ...boxWire(box), ...ownerField(owner, taskId) };
+  const body = { text, thread: threadId, ...(press ? { ask_id: press.ask, ...(press.pick !== undefined ? { threadPick: press.pick } : {}), ...(press.drewTo ? { threadDrewTo: press.drewTo } : {}) } : {}), ...(key ? { key } : {}), ...(seen?.length ? { card_seen: seen } : {}), ...boxWire(box), ...ownerField(owner, taskId) };
   const res = await keepWrite<{ thread: OrgThread; message?: OrgThreadMessage }>({ method: 'POST', path: base(taskId), body, judged: true, node: taskId, thread: threadId, how: press?.pick !== undefined ? 'choice' : 'reply', drafts: [draftKey('thread-follow', threadId)], ...(box ? { needs: THREAD_BOX_BELOW_CAP } : {}), ...(pictures?.length ? { pictures } : {}) });
   return { thread: asStored(res.thread), ...(res.message ? { message: res.message } : {}) };
 }

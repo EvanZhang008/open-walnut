@@ -18,7 +18,7 @@ import { answersReadOn, type AckSeen } from './thread-left';
 
 /** His presses on a card: the boxes pressed, each by its id as the card gives it and the time it showed; `card`: the whole card, by his words on it; `acks`: every message of it to read, by the card's own Acknowledge. */
 export type Pressed = readonly Press[] | 'card' | 'acks';
-export interface Press { id: string; at?: string; /** Not pressed on this card: his answer on another one ended the decision here (src/core/org/answered-there.ts), and reads no other message of it. */ there?: true }
+export interface Press { id: string; at?: string; /** Not pressed on this card: his answer on another one ended the decision here (src/core/org/answered-there.ts), and reads no other message of it. */ there?: true; /** On a decision: how far the card went for him then (box-ref.ts BoxRef.drewTo); none: as it is drawn. */ drewTo?: string }
 /** A stored reply as this file reads it. */
 type Reply = { id?: string; from?: string; kind?: string; acted?: unknown };
 
@@ -77,10 +77,10 @@ const standing = (t: OrgThread, pressed: readonly Press[]): readonly Press[] => 
   return on.some((p) => p.id === DECISION_KEY) ? [...on, ...saidWithDecision(t).filter((s) => !on.some((p) => p.id === s.id))] : on;
 };
 
-/** The boxes of `t` his answer to its decision leaves nothing in to read: what stood in the decision's Request goes with it, as the server files it (request-replied.ts). Pure. */
-export function boxesReadWith(t: OrgThread, at: string = new Date().toISOString()): string[] {
+/** The boxes of `t` his answer to its decision leaves nothing in to read: what stood in the decision's Request, and his card had drawn (`drewTo`), goes with it, as the server files it (request-replied.ts). Pure. */
+export function boxesReadWith(t: OrgThread, drewTo?: string, at: string = new Date().toISOString()): string[] {
   const unread = (x: OrgThread): Set<string> => new Set(statusItemsOf(x as unknown as Status5Thread).flatMap((i) => (i.item.author === 'node' && !i.item.acted ? i.boxes ?? [] : [])));
-  const after = pressedOn(t, [{ id: DECISION_KEY }], at), left = after && unread(after);
+  const after = pressedOn(t, [{ id: DECISION_KEY, ...(drewTo ? { drewTo } : {}) }], at), left = after && unread(after);
   return left ? [...unread(t)].filter((id) => id !== DECISION_KEY && !left.has(id)) : [];
 }
 
@@ -106,14 +106,14 @@ export function pressedOn(t: OrgThread, pressed: Pressed, at: string): OrgThread
   const ids = new Set(on.map((p) => p.id)), beside = drawnBeside(t), reads1 = readBy(t, on, beside);
   const hit = items.filter((x) => x.item.author === 'node' && !x.item.acted && (card ? !(x.item.kind === 'ask' && x.reply && beside(x.reply.r)) : reads1(x)));
   const answered = card || ids.has(DECISION_KEY);
-  const reads = on.filter((p) => p.id !== DECISION_KEY);
+  const reads = on.filter((p) => p.id !== DECISION_KEY), drewTo = on.find((p) => p.id === DECISION_KEY)?.drewTo ?? t.drawn_to;
   // A box with no time shown is read as it stands (the server's AckSeen: no `at`, no check).
   const marked = reads.length ? answersReadOn(t, reads as readonly AckSeen[], at) : null;
   // A reply with no id of its own is one the list derives from the answer's read mark, which answersReadOn wrote; the
   // decision's is settled by the thread's state below. Any other such one, unread: not known.
   if (hit.some((x) => !x.key && !((marked && x.boxes?.some((b) => ids.has(b))) || x.boxes?.includes(DECISION_KEY)))) return null;
   // His answer here reads the rest of the Request the decision stands in, as the server files it (request-replied.ts).
-  const withIt = card || on.some((p) => p.id === DECISION_KEY && !p.there) ? hit.flatMap((x) => (x.item.kind === 'ask' && x.reply?.r.id ? readWithAnswer(t as unknown as Parameters<typeof readWithAnswer>[0], x.reply.r.id, at) : [])) : [];
+  const withIt = card || on.some((p) => p.id === DECISION_KEY && !p.there) ? hit.flatMap((x) => (x.item.kind === 'ask' && x.reply?.r.id ? readWithAnswer(t as unknown as Parameters<typeof readWithAnswer>[0], x.reply.r.id, { at, ...(drewTo !== undefined ? { drewTo } : {}) }) : [])) : [];
   const keys = new Set([...hit.flatMap((x) => x.key ?? []), ...withIt]);
   // The old marks know one answer of each message, so they close a card with another one of it still unread; the server does
   // not (threads-store.ts leavesUnread): read then as open, and closed only with nothing left on it.
@@ -124,7 +124,7 @@ export function pressedOn(t: OrgThread, pressed: Pressed, at: string): OrgThread
   const act = <M extends object>(m: M): M => {
     const replies = (m as { replies?: Reply[] }).replies;
     if (!replies?.some((r) => keys.has(r.id ?? (r.from === 'opener' ? openerId ?? '' : '')))) return m;
-    return { ...m, replies: replies.map((r) => (!r.acted && keys.has(r.id ?? (r.from === 'opener' ? openerId ?? '' : '')) ? { ...r, acted: { at, how: r.kind === 'ask' ? 'choice' : withIt.includes(r.id ?? '') ? 'reply' : 'ack' } } : r)) };
+    return { ...m, replies: replies.map((r) => (!r.acted && keys.has(r.id ?? (r.from === 'opener' ? openerId ?? '' : '')) ? { ...r, acted: { at, how: r.kind === 'ask' ? 'choice' : withIt.includes(r.id ?? openerId ?? '') ? 'reply' : 'ack' } } : r)) };
   };
   const opener = read.opener ? act(read.opener) : undefined;
   const acted = { ...read, messages: read.messages.map(act), ...(opener ? { opener } : {}) } as OrgThread;

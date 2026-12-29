@@ -52,25 +52,28 @@ const task = { lead: '', below: '', leadSid: '', belowSid: '' }
 let release: RestoreServerFlags | undefined
 let root = ''
 
-const message = (id: string, req: number, min: number, text: string, answer: string, more = {}, reply = {}) => ({
+const message = (id: string, req: number, min: number, text: string, answer: string, more = {}, reply = {}, beside: object[] = []) => ({
   id, at: ago(min), text, via: 'chat', req, round: 'A', readsNothing: true, answer: { text: answer, at: ago(min - 1), part: true },
-  replies: [{ name: 'A1', id: id.replace('tm-', 'rp-'), at: ago(min - 1), filedAt: ago(min - 1), kind: 'answer', text: answer, from: 'answer', ...reply }], ...more,
+  replies: [{ name: 'A1', id: id.replace('tm-', 'rp-'), at: ago(min - 1), filedAt: ago(min - 1), kind: 'answer', text: answer, from: 'answer', ...reply }, ...beside], ...more,
 })
 const card = (w: number, k: CardOf, a: Act) => {
   const id = idOf(w, k, a), m = id.replace('th-', 'tm-').slice(0, -1)
   // The By conversation view draws its newest first: this one's are among them, its decision after its messages. A line of
   // his after an answer reads that answer where no decision stands: both are asked before either is answered.
   const [south, north, asked] = a === 'asks' ? [3, 50, 5] as const : a === 'lines' ? [50.5, 50, 5] as const : a === 'timed' || a === 'cleared' ? [1.2, 1.1, 1.5] as const : [60, 50, 5] as const
+  const asks = k !== 'plain' && a !== 'lines', ask = 'Which day do we plant the tulips?', ground = 'The ground is dug and the bulbs are in the shed.', askId = id.replace('th-', 'ask-')
+  // The decision is a message of the first Request, as every question is filed: his pick reads what stood beside it there, and the answers of the other Requests stay his to read.
+  const question = { name: 'A2', id: `${m.replace('tm-', 'rp-')}9`, at: ago(asked), filedAt: ago(asked), kind: 'ask', text: ground, from: 'ask', ask, askId, options: DAYS }
   const seen = a === 'read' ? [{ readAt: ago(40) }, { acted: { how: 'ack', at: ago(40) } }] as const : []
   return {
     id, title: `Which day for the tulips, ${k} ${a} ${STAMP}`, titled: true, latest: 'The bulbs are in the shed, one day to pick', createdAt: ago(90), updatedAt: ago(asked),
     ...(k === 'below' ? { by: `task:${task.below}` } : {}),
-    ...(k === 'plain' || a === 'lines' ? { state: 'answered' } : {
-      state: 'needs', needsAt: ago(asked), askId: id.replace('th-', 'ask-'), ask: 'Which day do we plant the tulips?', reply: 'The ground is dug and the bulbs are in the shed.', replyIs: 'reply', replyAt: ago(asked),
+    ...(!asks ? { state: 'answered' } : {
+      state: 'needs', needsAt: ago(asked), askId, ask, reply: ground, replyIs: 'reply', replyAt: ago(asked),
       options: DAYS.map((label, i) => ({ id: `day-${i + 1}`, label, ...(i ? {} : { recommended: true }) })),
     }),
     messages: [
-      message(`${m}1`, 1, 80, 'How deep do the bulbs go?', 'Three times their own height.', { readAt: ago(70) }, { acted: { how: 'ack', at: ago(70) } }),
+      message(`${m}1`, 1, 80, 'How deep do the bulbs go?', 'Three times their own height.', { readAt: ago(70) }, { acted: { how: 'ack', at: ago(70) } }, asks ? [question] : []),
       // One he asked after the decision and waits on: a box of its own, nothing in it to read.
       a === 'asks' ? { id: `${m}2`, at: ago(south), text: 'Which bed gets the red ones?', via: 'chat', req: 2, round: 'A', readsNothing: true } : message(`${m}2`, 2, south, 'Which bed gets the red ones?', 'The south bed, along the path.', ...seen),
       ...(a === 'lines' ? [message(`${m}4`, 4, 50.2, 'And the white ones?', 'Under the apple tree, in two rings.')] : []),

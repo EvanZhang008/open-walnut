@@ -878,6 +878,8 @@ export interface FileMessageInput {
   reReplies?: string[];
   /** With `re`: the one reply of the named thread he pressed Reply on, by its id, and the time his card drew. It goes before the names, the time and the box; one the thread does not hold is left out. */
   reReply?: { id: string; at?: string };
+  /** How far the card before him went (ThreadMessage.drewTo); a press may say it in `press`. */
+  drewTo?: string;
   /** With `reReplies` NO_REPLY: the time of the chat card he pressed Reply on (ThreadMessage.fromCard). It reads nothing. */
   fromCard?: string;
   /** Typed on a card of the named thread, whatever way it came (an older card's answer box sends it as chat): its answer, never chat beside it (asked-answer.ts). */
@@ -1004,6 +1006,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     const same = t?.messages.find((m) => m.via === 'letter' && m.letter === input.letter && !m.key && !m.sid && m.text.trim() === text.trim());
     if (t && same) return { file, thread: t, message: same, created: false, duplicate: true };
   }
+  const drewTo = input.drewTo ?? input.press?.drewTo;
   const message: ThreadMessage = {
     id: input.messageId && THREAD_MESSAGE_ID_RE.test(input.messageId) ? input.messageId : newThreadMessageId(),
     at: input.at, ...words, via: input.via,
@@ -1012,6 +1015,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     ...(input.letter ? { letter: input.letter.slice(0, 80) } : {}),
     ...(input.key ? { key: input.key.slice(0, 80) } : {}),
     ...(input.sid ? { sid: input.sid.slice(0, 80) } : {}),
+    ...(drewTo ? { drewTo } : {}),
     // Not sent yet, this is the only copy: the session is sent all of them (thread-reply.ts wordsOf).
     ...(input.delivery ? { delivery: words.clipped && deliveryOpen(input) ? { ...input.delivery, whole: input.text.trim() } : input.delivery } : {}),
     ...(input.answers ? { answers: input.answers } : {}),
@@ -1097,7 +1101,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   if (box && input.reReplies?.length && !(reopened && drawn)) message.reReplies = input.reReplies;
   const boxSeen = !box || !live ? null
     : drawn ? repliedSeen(named!, [drawn.n], sharedAnswers(file.threads))
-    : input.reReplies?.length ? replyBoxSeen(named!, box, input.reReplies, sharedAnswers(file.threads))
+    : input.reReplies?.length ? replyBoxSeen(named!, box, input.reReplies, sharedAnswers(file.threads)).filter((x) => !drewTo || x.at <= drewTo)
     : input.reAt !== undefined ? { id: box, at: input.reAt } : null;
   // His words to the letter this thread holds answer the decision there, wherever he typed them (its card, the inbox).
   const answersItsLetter = answerBeforeAskNow() && input.via === 'letter' && !!named && !toOldLetter;
@@ -1166,7 +1170,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     const press = said?.id && said.alone ? { onQuestion: { askId: said.id, named: true as const, pick: said.pick } } : undefined;
     const { reads: its, ends, several } = target === named ? handledBy(target as never, { ...message, ...press }) : { reads: [], ends: [], several: undefined }, itsOwn = ends.some((w) => w.own);
     const answers = !!box && ((!!input.reReplies?.length && boxAnswersDecision(target, box, input.reReplies)) || itsOwn);
-    const replied = [...(!boxSeen ? [] : 'id' in boxSeen ? [boxSeen] : boxSeen), ...(its.length ? requestSeen(target, its, input.at, sharedAnswers(file.threads)) : [])];
+    const replied = [...(!boxSeen ? [] : 'id' in boxSeen ? [boxSeen] : boxSeen), ...(its.length ? requestSeen(target, its, message, sharedAnswers(file.threads)) : [])];
     const keepsDecision = (beside || ((inBox || other) && !reopened && !answers)) && target.state === 'needs';
     const { snoozed: _s, closed: _c, options: _o, ...unasked } = target;
     // Opened again: its done mark and the status answer's state mark go with the close (thread-closed-by.ts reopened).

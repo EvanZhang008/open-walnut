@@ -38,7 +38,7 @@ export interface SentInPlace {
   /** The messages the thread had as he sent it: the same words of his from before are another message. */
   readonly had: ReadonlySet<string>;
   /** The message he replied to, and the replies there his send names, by name and by id (box-ref.ts BoxRef). */
-  readonly re?: string; readonly replies?: readonly string[]; readonly reply?: string;
+  readonly re?: string; readonly replies?: readonly string[]; readonly reply?: string; readonly drewTo?: string;
   /** The question it answers. */
   readonly asked?: string;
   /** The pictures its place draws, and how many it says went with the words. */
@@ -80,12 +80,12 @@ export function useSends(thread: string): void {
 }
 
 /** He sends `words` on `t`: its record. */
-export function sentNow(t: { id?: string; messages?: ReadonlyArray<{ id: string }> }, words: string, how: { from: SentFrom; height?: number; pictures?: boolean; images?: readonly ImageAttachment[] | undefined; count?: number; re?: string | undefined; replies?: readonly string[] | undefined; reply?: string | undefined; run?: string; asked?: string }): SentInPlace {
-  const { from, height = 0, pictures = false, images, count = images?.length ?? 0, re, replies, reply, run, asked } = how, { all } = of(t.id ?? '');
+export function sentNow(t: { id?: string; messages?: ReadonlyArray<{ id: string }> }, words: string, how: { from: SentFrom; height?: number; pictures?: boolean; images?: readonly ImageAttachment[] | undefined; count?: number; re?: string | undefined; replies?: readonly string[] | undefined; drewTo?: string | undefined; reply?: string | undefined; run?: string; asked?: string }): SentInPlace {
+  const { from, height = 0, pictures = false, images, count = images?.length ?? 0, re, replies, reply, drewTo, run, asked } = how, { all } = of(t.id ?? '');
   let at = new Date().toISOString();
   while (all.some((s) => s.at === at)) at = new Date(Date.parse(at) + 1).toISOString();
   const key = localId(at);
-  const s: SentInPlace = { key, thread: t.id ?? '', from, words, at, had: new Set((t.messages ?? []).map((m) => m.id)), height, pictures, count, state: 'waiting', ids: new Set([key]), ...(images?.length ? { images } : {}), ...(re ? { re } : {}), ...(replies ? { replies } : {}), ...(reply ? { reply } : {}), ...(run ? { run } : {}), ...(asked ? { asked } : {}) };
+  const s: SentInPlace = { key, thread: t.id ?? '', from, words, at, had: new Set((t.messages ?? []).map((m) => m.id)), height, pictures, count, state: 'waiting', ids: new Set([key]), ...(images?.length ? { images } : {}), ...(re ? { re } : {}), ...(replies ? { replies } : {}), ...(reply ? { reply } : {}), ...(drewTo ? { drewTo } : {}), ...(run ? { run } : {}), ...(asked ? { asked } : {}) };
   all.push(s);
   return s;
 }

@@ -20,10 +20,12 @@ type Box = CardBox<OrgThreadMessage>;
 /**
  * A closed thread takes his words on one message it holds, named by its id: it opens again, and that one is read
  * (core/org/threads-model.ts fileMessage). A line that names none, or one on a thread that lives on elsewhere, is a plain
- * Follow up of the thread.
+ * Follow up of the thread. `had`: how far the card went when he began his words (else as it is drawn now), said with it.
  */
-const taken = (t: OrgThread, ref: ThreadBox): ThreadBox | undefined =>
-  (takesBoxInput(t) || (ref.reply && !t.mergedInto && !t.movedTo) ? ref : undefined);
+const taken = (t: OrgThread, ref: ThreadBox, had?: string): ThreadBox | undefined => {
+  const drewTo = had ?? t.drawn_to;
+  return takesBoxInput(t) || (ref.reply && !t.mergedInto && !t.movedTo) ? { ...ref, ...(drewTo ? { drewTo } : {}) } : undefined;
+};
 
 /**
  * What a reply from box `b` names: the box, and the time its Acknowledge drew when it has one. A box with
@@ -36,13 +38,13 @@ const taken = (t: OrgThread, ref: ThreadBox): ThreadBox | undefined =>
  */
 export function boxReplyRef(t: OrgThread, b: Box & AsBegun): ThreadBox | undefined {
   const ref: ThreadBox = wordsRefOf(t, b);
-  if (!namesBoxOf(t, ref.re)) return taken(t, { re: 'description' });
+  if (!namesBoxOf(t, ref.re)) return taken(t, { re: 'description' }, b.drewTo);
   const { before, after } = besideOwn(b), drawn = [...before, ownWords(b), ...after];
   const over = b.upTo === undefined ? drawn.at(-1) : drawn.filter((x) => b.upTo !== null && x.at <= b.upTo!).at(-1);
   // Of words begun with none of this box before him nothing is read: its name alone would read what he has not seen.
-  if (b.kind !== 'decision' && b.upTo !== undefined && !over) return taken(t, boxUnread(ref.re));
+  if (b.kind !== 'decision' && b.upTo !== undefined && !over) return taken(t, boxUnread(ref.re), b.drewTo);
   const one = b.kind === 'decision' || b.live || readsNone(ref) || !over ? undefined : eachOf(t, b, over).reply;
-  return taken(t, one ? { ...ref, at: one.at, reply: one.id } : ref);
+  return taken(t, one ? { ...ref, at: one.at, reply: one.id } : ref, b.drewTo);
 }
 
 /** What a reply on the one reply `r` of `t` names: the message of his it is under, else the first post. Undefined: the thread holds it no more. Pure. */
@@ -55,5 +57,5 @@ export function replyRefBox(t: OrgThread, r: ReplyRef): ThreadBox | undefined {
 /** `ref` names a place alone: nothing there is read by it (NO_REPLY). Pure. */
 export const readsNone = (ref: Pick<ThreadBox, 'replies'>): boolean => !!ref.replies?.includes(NO_REPLY);
 
-/** What a reply names from box `re` where the thread does not hold the words he replied on: the box, and no reply of it, so the server reads nothing there. `card`: when the chat card he replied on was written, so his words stand under it after a reload. Pure. */
-export const boxUnread = (re: string, card?: string): ThreadBox => ({ re, ...(card ? { at: card } : {}), replies: [NO_REPLY] });
+/** What a reply names from box `re` where the thread does not hold the words he replied on: the box, and no reply of it, so the server reads nothing there. `card`: when the chat card he replied on was written: it shows nothing later, so what came after it stays his to read, and his words stand under it after a reload. Pure. */
+export const boxUnread = (re: string, card?: string): ThreadBox => ({ re, ...(card ? { at: card, drewTo: card } : {}), replies: [NO_REPLY] });

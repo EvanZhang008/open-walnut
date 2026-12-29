@@ -97,6 +97,17 @@ export function chatAnswered(t: OrgThread, id?: string): { w: Waiting; by: Threa
   return r && by ? { w: { kind: 'own', ...(r.askId ? { id: r.askId } : {}), at: by.at, ask: r.ask ?? r.text, labels: choicesOf(r).map((c) => c.label), r }, by } : undefined;
 }
 
+/**
+ * The question `id` of `t` that words of his ended with every other one of their Request (request-replied.ts), where that message
+ * names another as its answer, or none: the agent may say it answers this one. Pure.
+ */
+export function endedBeside(t: OrgThread, id: string): { w: Waiting; by: ThreadMessage } | undefined {
+  if (t.closed) return undefined;
+  const its = [t.opener, ...t.messages].flatMap((h) => h?.replies ?? []).filter((r) => r.kind === 'ask' && r.acted && r.askId?.toLowerCase() === id.toLowerCase());
+  const r = its.at(-1), by = r && t.messages.find((m) => m.at === r.acted!.at && !m.quoted && personsReply(m) && m.answers?.ask_id.toLowerCase() !== id.toLowerCase() && m.onQuestion?.pick === undefined);
+  return r && by ? { w: { kind: 'own', id, at: r.at, ask: r.ask ?? r.text, labels: choicesOf(r).map((c) => c.label), r }, by } : undefined;
+}
+
 /** `w` as the agent names it: by its id, with its first words. */
 const named = (w: Waiting): string => `${w.id ? `decision="${w.id}" ` : ''}(${w.ask.replace(/\s+/g, ' ').slice(0, 60)})`;
 

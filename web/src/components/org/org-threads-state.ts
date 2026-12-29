@@ -25,7 +25,7 @@ export interface OrgThreadsState {
    * server answered with the record, and a read already out is dropped (2026-11-20, the user: a
    * card he replied on stayed in Needs you; on his data a read takes seconds).
    */
-  heard: (threadId: string, saved?: OrgThread, words?: string, box?: HeardBox) => void;
+  heard: (threadId: string, saved?: OrgThread, words?: string, box?: HeardBox, drewTo?: string) => void;
   /**
    * His press on a box's own Send (threads_box_input), told before its send goes: a list that holds
    * his presses reads that box and the card then (useAckStay.tsx). Returns what lets the record go
@@ -37,7 +37,7 @@ export interface OrgThreadsState {
    * his sight now, on every surface of the node; settle it with the write's outcome (a failure brings
    * it back with `why`). The one way in is useLeaveCard.ts.
    */
-  leave?: (threadId: string, how: LeaveHow, words?: string, card?: string, pictures?: number) => LeaveSettle;
+  leave?: (threadId: string, how: LeaveHow, words?: string, card?: string, pictures?: number, drewTo?: string) => LeaveSettle;
   /**
    * Only a list that holds its cards (useAckStay.tsx): his choice `how` on this thread's decision (a
    * choice, a reply, an answer; `words`: what he chose or typed, `pictures`: how many went with them) greys
@@ -45,7 +45,7 @@ export interface OrgThreadsState {
    * went; none or false: it did not, the card is back), or undefined when nothing is held. useLeaveCard.ts
    * calls it with threads_leave_at_once off; with it on, the list's `leave` holds the card itself.
    */
-  hold?: (threadId: string, how: LeaveHow, words?: string, pictures?: number) => ((ok?: boolean) => void) | undefined;
+  hold?: (threadId: string, how: LeaveHow, words?: string, pictures?: number, drewTo?: string) => ((ok?: boolean) => void) | undefined;
   /**
    * Only a list that holds every press (useAckStay.tsx `every`: the Threads list and the new Threads
    * screen's old cards): his answer to the approval `approvalId` drawn on this thread's card greys the
