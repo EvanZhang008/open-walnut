@@ -318,6 +318,12 @@ describe.each([['one look', false], ['the lighter card', true]] as const)('a Req
     await press(lines()[0]!)
     expect([lines().length, times('What goes in the first bed?'), times('The first bed is dug.'), times('The compost is in.')], 'opened').toEqual([1, 1, 1, 1])
   })
+  it('all he is done with, a decision he picked in it too, is one line as the card is drawn', async () => {
+    const done = asked(820, 300, 'plant the three beds by the wall', { id: FIRST, round: 'G', asks: 'Plant the three beds', replies: [reply(290, 'The first bed is dug.', { name: 'G1', ...read(280) }), ask('G3', 270, 'What goes in the first bed?', 'ask-bed-1', { acted: { how: 'choice', at: at(210), ended: true, pick: { label: 'Leeks' } } }), reply(200, 'The first bed is planted.', { name: 'G4', ...read(150) })] })
+    const picked = { asked: 'What goes in the first bed?', askId: 'ask-bed-1', label: 'Leeks', at: at(210), options: BEDS.map((label, i) => ({ id: `o${i}`, label })) }
+    await load(row(150, [done], { decided: [picked], picks: [picked] }))
+    expect([options(), times('The first bed is dug.'), times('The first bed is planted.')], words(host)).toEqual([0, 0, 0])
+  })
   it('it folds as the card is next drawn, never under his eyes, and neither do his words once somebody replies', async () => {
     const mine = () => Array.from(host.querySelectorAll('.org-request-said')).map(words).filter((x) => x.includes('same')).length
     await load(STEPS[0]![1])

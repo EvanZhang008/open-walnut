@@ -249,7 +249,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   // An item with nothing left for him is whole; with a decision in it that waits it is not such a one.
   const puts = !fold && (!alone || unread.length > 0 || open || asking);
   const { folded, apart } = useReadAsDrawn(t.id, all, puts, (x) => pressed.includes(x.key), owes, hasOwn);
-  const waiting = new Map(all.flatMap((x) => { const m = apart(x) && isThrough(x) ? given(x) : null; return m ? [[m.id, m] as const] : []; }));
+  const waiting = new Map(all.flatMap((x) => { const m = apart(x) && isThrough(x) ? given(x) : null; return m && hasPlace(m) ? [[m.id, m] as const] : []; }));
   const under = (x: Piece): OrgThreadMessage | null => { const m = given(x); return m && !waiting.has(m.id) ? m : null; };
   const doneIn = puts && all.some((x) => isThrough(x) && !stands(x) && (!folded(x) || (apart(x) && !owes(x))) && !!x.p.text?.trim());
   useStandsDone(!!doneHere || doneIn);
@@ -640,8 +640,8 @@ function useReadAsDrawn(threadId: string, pieces: readonly Piece[], holds: boole
   const waited = (x: Piece): boolean => !!x.p.answered?.some((m) => waitedAsDrawn(threadId, m.id)), whole = (x: Piece): boolean => owes(x) && !place(x);
   for (const x of pieces) {
     const at = by(x), read = `pressed ${at}`, alone = `apart ${at}`;
-    // Words of his thread's older shape get a name with the first thing he does there: drawn already, they fold for that no more than any (2026-12-29).
-    const same = line.has(at) ? '' : `words ${flat(x.p.text ?? '')}`, was = line.drawn && line.has(same) ? line.get(same) : null;
+    // Words of his thread's older shape get a name with the first thing he does there: drawn already, they fold for that no more than any (2026-12-29). Two that say the same are two.
+    const same = line.has(at) ? '' : `words ${flat(x.p.text ?? '')}`, was = line.drawn && line.has(same) && !pieces.some((y) => y !== x && line.has(by(y)) && `words ${flat(y.p.text ?? '')}` === same) ? line.get(same) : null;
     if (!line.has(at)) { line.set(at, was !== null ? was && isThrough(x) : holds && isThrough(x) && !whole(x) && (place(x) || !waited(x)) && !(line.drawn && news(x)) && !x.p.answered?.some((m) => answeredInFront(threadId, m.id))); line.set(read, greyed(x)); line.set(alone, line.get(at) && place(x) && (owes(x) || waited(x))); if (x.p.text) line.set(same, line.get(at)); }
     // His press reads it in this drawing (he had marked it unread, in a line he opened): it greys where it stands.
     else if (greyed(x) && !line.get(read)) line.set(at, false);

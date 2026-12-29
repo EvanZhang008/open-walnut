@@ -7,7 +7,7 @@
  * click that gave no key the focus (WebKit) is read from the key he pressed (ack-stay-focus.ts).
  * "In view" is the whole label: inside every box that clips it, to the fractional pixel (clip-ancestors.ts viewOf).
  */
-import { CARD_ROWS } from './leave-motion-names';
+import { boxAround, CARD_ROWS } from './leave-motion-names';
 import { viewOf, type Box } from '@/utils/clip-ancestors';
 import { clearOfFields, extentOf } from './stay-label-clear';
 
@@ -63,11 +63,11 @@ export function stayPresses(): StayPresses {
     pressedIn(id, rows) {
       const p = places.get(id);
       if (!p) return null;
-      if (p.key.isConnected) return p.key.closest<HTMLElement>(rows);
+      if (p.key.isConnected) return boxAround(p.key, rows);
       // The key drawn anew since (a re-render): the card as drawn now, by its id in the section, and the box by its key (review ov6 r2 m5).
       const card = p.card.isConnected ? p.card : p.list?.querySelector<HTMLElement>(`${CARD_ROWS}[data-thread-id="${quoted(id)}"]:not([data-copy])`) ?? null;
       const box = card && p.entry !== undefined ? card.querySelector<HTMLElement>(`[data-entry="${quoted(p.entry)}"]`) : null;
-      return (box ?? card)?.closest<HTMLElement>(rows) ?? null;
+      return boxAround(box ?? card, rows);
     },
     settle(ids) {
       for (const id of held) if (!ids.has(id)) places.delete(id);

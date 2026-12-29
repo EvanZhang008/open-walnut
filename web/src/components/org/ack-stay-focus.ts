@@ -25,7 +25,7 @@ export function focusOnward(threadId: string, rows: string, o: FocusOnward = LIS
   // He writes in it, or has just sent from it: the focus is where his next words go.
   if (isTypingPlace(active)) return;
   const lost = !active || active === document.body;
-  const pressed = active?.closest<HTMLElement>(rows) ?? (lost ? o.pressedIn?.(threadId, rows) ?? null : null);
+  const pressed = boxAround(active, rows) ?? (lost ? o.pressedIn?.(threadId, rows) ?? null : null);
   const card = pressed?.closest<HTMLElement>(CARD_ROWS);
   if (!pressed || !card || card.dataset.threadId !== threadId) return;
   focusOnwardFrom(pressed, card, o, stays);
