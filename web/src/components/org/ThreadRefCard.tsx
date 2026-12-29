@@ -29,6 +29,7 @@ import { ThreadItem } from './OrgThreads';
 import type { OrgThreadsState } from './org-threads-state';
 import { offersDecision } from './thread-cards-tree-model';
 import { ThreadDecisionOnly } from './ThreadDecisionOnly';
+import { stayAnsweredInChat } from './answered-in-chat-stay';
 import { useAckStay } from './useAckStay';
 import { COVER_LIST_PROPS } from './leave-motion-names';
 import { FROM_BELOW, SeenElsewhere } from './thread-origin';
@@ -55,7 +56,7 @@ const asksNothing = (t: OrgThread): boolean => !offersDecision(t);
 const isOver = (): boolean => true;
 
 function DecisionCard({ viewer, node, id, below, only }: ThreadRefCardProps & { only: DecisionOnly }) {
-  const { state, provide, greyed } = useAckStay(useOrgThreads(node, true), `ref:${node}:${id}`, { node, ...(only.keep ? { keep: only.keep } : {}), rests: only.past ? isOver : asksNothing });
+  const { state, provide, greyed } = useAckStay(useOrgThreads(node, true), `ref:${node}:${id}`, { node, ...(only.keep ? { keep: only.keep } : {}), rests: only.past ? isOver : asksNothing, answeredAs: stayAnsweredInChat });
   const all = state.threads;
   const t = all?.find((x) => x.id === id && !x.owner);
   const { owner, now, shared, tasks, followUp } = useRefParts({ viewer, node, below, all, t });

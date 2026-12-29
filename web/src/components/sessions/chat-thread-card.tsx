@@ -345,7 +345,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, rowThr
   const target = useMemo(() => (here && t && standing?.foot ? replyTargetOf(t, shared, now, answer?.box ?? null, replies, rowAt) : null), [here, t, standing?.foot, shared, now, answer?.box, replies, rowAt]);
   // Its decision's box says these words, as they were written again since.
   // What he chose, while that stands there: the head says it too, never still "Needs you".
-  const [{ says: boxSays, chose }, setBox] = useState<BoxSays>({ says: false });
+  const [{ says: boxSays, chose, there: choseThere }, setBox] = useState<BoxSays>({ says: false });
   // It did not reach the agent: the head and the decision's last row say so in place of "Chose ..." (undelivered-answers.tsx).
   // Read off the thread as it is now: the decision's own card holds the row it had at his press.
   const undelivered = useContext(ChatUndelivered);
@@ -391,9 +391,9 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, rowThr
     if (chose === undefined) return;
     if (!lookIsKept) { if (chosenLook.size >= CHOSEN_LOOK_MAX) chosenLook.clear(); chosenLook.set(askKey, lookNow.current); }
     if (chosenHere.has(askKey)) return;
-    holdAtCard?.(true);
+    if (!choseThere) holdAtCard?.(true);
     chosenHere.add(askKey);
-  }, [chose, askKey, holdAtCard, lookIsKept]);
+  }, [chose, choseThere, askKey, holdAtCard, lookIsKept]);
   // Nor under a light row of its thread while it asks, or says what he chose.
   // Nor while his words sent from it wait for an answer: what he asked stays in sight till it is answered (2026-12-23).
   // One that asked or was held whole on this page stays whole there: the end of the hold never folds it under his eyes.

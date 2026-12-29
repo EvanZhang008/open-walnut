@@ -70,7 +70,7 @@ export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, 
   // What he chose on stands as it asked him then: a list draws a greyed card's newest words, and a chat card is one
   // message, so a later one of its thread put its own words under the old question (2026-12-24).
   // Another option is still his pick by the thread as it is now (pick-change.ts).
-  const pressed = stay?.whole && stay.said ? stay.row : null, t = useMemo(() => (pressed ? withRepicks(pressed, live) : live), [pressed, live]);
+  const pressed = stay?.whole && (stay.said || stay.gone) ? stay.row : null, t = useMemo(() => (pressed ? withRepicks(pressed, live) : live), [pressed, live]);
   const leave = useLeaveCard(state, t.id);
   const oneCard = useExperimental('threads_one_card');
   const askThreads = useExperimental('ask_threads');
@@ -91,13 +91,13 @@ export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, 
   }, [all, said, beside]);
   // Greyed where it stands after his choice, as a card is (useAckStay.tsx).
   const greyed = !!stay?.whole;
-  const chose = stay?.said ? stay.word : undefined;
+  const chose = stay?.said ? stay.word : undefined, there = !!stay?.there;
   // The card's words asked this, and the thread says it in words written since (thread_update): once, as it stands now
   // (2026-12-23, his own data: a card of 1136 px, the one ask in both versions).
   const drawn = kind === 'held' || kind === 'behind' ? heldWords?.detail : boxes.decision?.text;
   const says = !!asked && !!drawn?.trim() && !repeatsTitle(drawn, { title: t.title, question: t.heldAsk?.ask ?? t.ask })
     && sameAsk({ words: said, at: asked.at }, { words: drawn, at });
-  useLayoutEffect(() => { onSays?.({ says, ...(chose ? { chose } : {}) }); return () => onSays?.({ says: false }); }, [says, chose, onSays]);
+  useLayoutEffect(() => { onSays?.({ says, ...(chose ? { chose } : {}), ...(there ? { there } : {}) }); return () => onSays?.({ says: false }); }, [says, chose, there, onSays]);
   // One he answered in this item stands where he answered it, though the thread asks nothing now (thread-decided.ts).
   const stands = decidedStands(useAckStaysList(), useContext(ThreadCardId)) && !!stay;
   if (!kind && !stands) return null;

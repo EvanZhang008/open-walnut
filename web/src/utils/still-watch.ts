@@ -76,7 +76,7 @@ function listen(): void {
 /** Whether he holds a pointer down now: a divider he drags, a scrollbar. */
 export const pointerHeld = (): boolean => { listen(); return down; };
 
-interface Line { el: Element; top: number; tag: string; words: string; row: Element | null; id: string; box: number; w: number; h: number; scrollTop: number; scrollHeight: number; pad: number }
+interface Line { el: Element; top: number; tag: string; words: string; row: Element | null; id: string; box: number; w: number; h: number; scrollTop: number; scrollHeight: number; pad: number; holds: string }
 export interface Moved { max: number; end: number | null; frames: number; gone: number; redrawn: boolean }
 
 const ROW = '[data-message-id], [data-thread-id], [data-turn-fold-index]';
@@ -84,6 +84,9 @@ const idOf = (el: Element | null): string => el?.getAttribute('data-message-id')
 /** The room at the box's top: what lies over it (a header, a strip) sets it, and every row stands under it. */
 const padOf = (box: Element): number => Math.round(parseFloat(getComputedStyle(box).paddingTop) || 0);
 const nameOf = (el: Element): string => `${el.tagName.toLowerCase()}.${(el.getAttribute('class') ?? '').split(' ').slice(0, 2).join('.')}`;
+
+/** What held as he read the line in `row`: the line itself (`middle`), or the row he was `on`, that line's own or another one by its id. Pure. */
+export const holdsWhat = (on: Element | null, row: Element | null): string => (!on ? 'middle' : on === row || (!!row && on.contains(row)) ? 'his row' : `another row ${idOf(on)}`);
 
 /** What the frames painted say of a line that stood at `from` (null: not drawn in that frame). Pure. */
 export function movedIn(from: number, tops: readonly (number | null)[], redrawn: boolean): Moved | null {
@@ -118,10 +121,12 @@ export interface StillWatchArgs {
   /** How far what he reads stands from its place (px), null when he does not read or it cannot be said: the box's own hold answers
    *  (reader-anchor.ts `far`), so the rule and the hold keep one and the same line. Left out: nothing is undone. */
   far?: () => number | null;
+  /** The row that holds because he is on it (his pointer, focus or last press), null when none: the line at the middle holds then. */
+  on?: () => Element | null;
 }
 
 /** Watches `box` until the returned stop. */
-export function watchStill(box: HTMLElement, { name, of, rows, follows, far }: StillWatchArgs): () => void {
+export function watchStill(box: HTMLElement, { name, of, rows, follows, far, on }: StillWatchArgs): () => void {
   if (typeof ResizeObserver === 'undefined' || typeof requestAnimationFrame !== 'function') return () => {};
   listen();
   let line: Line | null = null, tops: (number | null)[] = [], writes: string[] = [], changed: string[] = [];
@@ -152,7 +157,7 @@ export function watchStill(box: HTMLElement, { name, of, rows, follows, far }: S
     // the point read as a move of his line (2026-12-29: 259 px of a card's boxes that left). The first line under the point.
     const at = topLineIn(hit, y, r.bottom)?.node, el = (at instanceof Element ? at : at?.parentElement) ?? hit;
     const row = el.closest(ROW);
-    line = { el, top: el.getBoundingClientRect().top, tag: el.tagName, words: (el.textContent ?? '').slice(0, 200), row, id: idOf(row), box: r.top, w: box.clientWidth, h: box.clientHeight, scrollTop: box.scrollTop, scrollHeight: box.scrollHeight, pad: padOf(box) };
+    line = { el, top: el.getBoundingClientRect().top, tag: el.tagName, words: (el.textContent ?? '').slice(0, 200), row, id: idOf(row), box: r.top, w: box.clientWidth, h: box.clientHeight, scrollTop: box.scrollTop, scrollHeight: box.scrollHeight, holds: holdsWhat(on?.() ?? null, row), pad: padOf(box) };
     parts = partsOf(row);
     sync();
   };
@@ -182,7 +187,7 @@ export function watchStill(box: HTMLElement, { name, of, rows, follows, far }: S
       else {
         saidAt = performance.now();
         log.warn('still', `${name} moved by itself`, {
-          of, by: m.max, end: m.end, frames: m.frames, gone: m.gone, redrawn: m.redrawn, idleMs: Math.round(idle), at: l.id, line: nameOf(l.el),
+          of, by: m.max, end: m.end, frames: m.frames, gone: m.gone, redrawn: m.redrawn, idleMs: Math.round(idle), holds: l.holds, at: l.id, line: nameOf(l.el),
           top: Math.round(l.top - l.box), pad: [l.pad, padOf(box)], boxBy: Math.round(box.getBoundingClientRect().top - l.box), scroll: [Math.round(l.scrollTop), Math.round(box.scrollTop)], height: [l.scrollHeight, box.scrollHeight],
           rows: changed.slice(0, 8), inside: inside(), writes: writes.slice(0, 6), unsaid,
         });

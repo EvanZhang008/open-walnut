@@ -8,7 +8,8 @@ import { createContext, type ReactNode } from 'react';
 export const ThreadInPlaceContext = createContext<((threadId: string) => void) | null>(null);
 
 /** What a decision drawn alone tells the chat card around it: its box says the card's words now, and what he chose there. */
-export interface BoxSays { says: boolean; chose?: string }
+/** `there`: he answered it elsewhere, no press on this card. */
+export interface BoxSays { says: boolean; chose?: string; there?: boolean }
 
 /** What the chat card around a decision drawn alone says already: its words, `asked` where they asked for a decision (`at`: when its turn ended, on the thread that asks now), and `onSays`, told what the decision's box says. */
 /** `keep`: what his choice's grey is kept under while the page lives (AckStayOpts.keep): the card's row is drawn anew as its turn ends. */

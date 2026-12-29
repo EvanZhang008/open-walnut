@@ -9,6 +9,8 @@ import { describe, expect, it } from 'vitest'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import { decidedOn } from '../../web/src/components/org/request-decided'
 import { TopThreadRow } from '../../web/src/components/org/TopThreadRow'
+import { NO_STAYS } from '../../web/src/components/org/ack-stay'
+import { stayAnsweredInChat } from '../../web/src/components/org/answered-in-chat-stay'
 import { DecidedOnCard } from '../../web/src/components/sessions/chat-card-decided'
 
 const ROW = Date.parse('2026-12-25T09:00:00.000Z')
@@ -50,6 +52,19 @@ describe('a decision he answered, on the chat card that asked it', () => {
     const q = 'org-thread-decided-question'
     expect(drawn(thread('15 November'))).not.toContain(q)
     expect(drawn(thread('15 November'), ['The soil is ready on both days.'])).toContain(q)
+  })
+
+  it('answered by his words in the chat while the card is drawn: it stands greyed as it asked him, and no press is counted', () => {
+    const asked = thread(null)
+    const typed = stayAnsweredInChat(NO_STAYS, [asked], [thread(TYPED, 'reply')], ROW)
+    expect(typed.stays.get(asked.id)).toMatchObject({ row: asked, whole: true, said: true, word: 'Replied', there: true })
+    expect([typed.presses.size, typed.deadline]).toEqual([0, null])
+    expect(stayAnsweredInChat(NO_STAYS, [asked], [thread('15 November')], ROW).stays.get(asked.id)?.word).toContain('15 November')
+    // One another task took back is no answer of his: the list's own words say what happened.
+    const gone = { ...thread(null), state: 'answered', ask: undefined, status5: { thread: 'done', messages: {}, boxes: {}, ended: { 'rp-0d0000000001': 'history' } } } as unknown as OrgThread
+    expect(stayAnsweredInChat(NO_STAYS, [asked], [gone], ROW)).toBe(NO_STAYS)
+    expect(stayAnsweredInChat(NO_STAYS, null, [thread(TYPED, 'reply')], ROW), 'the first read').toBe(NO_STAYS)
+    expect(stayAnsweredInChat(typed, [asked], [thread('15 November')], ROW), 'held already').toBe(typed)
   })
 
   it('one that waits on him, one withdrawn, and another card\'s are none of this card\'s', () => {

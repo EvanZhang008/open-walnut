@@ -9,6 +9,7 @@
  * one of the close's rows, as one answer he acknowledged alone is (leave-motion.ts ownEntry).
  */
 import { useSyncExternalStore } from 'react';
+import { experimentalOn } from '@/hooks/useExperimental';
 import { CARD_ROWS, ENTRY_ROWS, LEAVING_ATTR, LINE_LOOKS, cardsIn, entryLeftByHimAt, type Removed } from './leave-motion-parts';
 
 /**
@@ -102,14 +103,18 @@ export function releasedBoxAt(threadId: string, ackId: string): number | null {
 /**
  * An answer of a live card in `root` that leaves it while the card stays (leave-motion.ts plays it as
  * one close): one he acknowledged alone, or a greyed box its list's timer let go. Its thread and the
- * id its Acknowledge sent, else null.
+ * id its Acknowledge sent, else null. With the Clear all key a box he acknowledged stays greyed, and only that key
+ * takes it: one that news took is no act of his, so no close holds the scroll and the keeper holds the line he reads
+ * (2026-12-29: a greyed update went over the answer he read, and the close brought that answer up 125 px).
  */
 export function ownEntry(r: Removed, root: HTMLElement): { threadId: string; ackId: string } | null {
   if (!r.node.matches(ENTRY_ROWS) || !(r.parent instanceof HTMLElement)) return null;
   const card = r.parent.closest<HTMLElement>(CARD_ROWS);
   const threadId = card && !card.closest(`[${LEAVING_ATTR}]`) && root.contains(card) ? card.dataset.threadId : undefined;
   const ackId = r.node.dataset.ackId;
-  return threadId && ackId && (entryLeftByHimAt(threadId, ackId) ?? releasedBoxAt(threadId, ackId)) !== null ? { threadId, ackId } : null;
+  if (!threadId || !ackId) return null;
+  const his = experimentalOn('threads_ack_clear') ? clearedAt(threadId) : entryLeftByHimAt(threadId, ackId) ?? releasedBoxAt(threadId, ackId);
+  return his !== null ? { threadId, ackId } : null;
 }
 
 /** A box row React took out of a card that stays: its thread and its ack id, else null. */

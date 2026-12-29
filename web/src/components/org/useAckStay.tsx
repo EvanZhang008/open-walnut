@@ -144,9 +144,10 @@ export interface AckStayList {
  * `keep`: a name the greyed set is kept under while the page lives, for a card drawn anew under his eyes (a chat's row as its turn ends).
  * `rests`: the card is one message, no list's row: once this holds for the row as read, what comes on the thread later is not its news,
  * and its grey stays as he left it.
+ * `answeredAs`: holds the cards he answered in a place no press here tells of (answered-in-chat-stay.ts), before the list's own ways. One function for the page's life.
  * `onward`: where the focus goes on past what he greyed (ack-stay-focus.ts focusOnward), the Threads list's rule when none.
  */
-export interface AckStayOpts { every?: boolean; folds?: boolean; drawnOnly?: boolean; writers?: Writers; node?: string; placeTillInput?: boolean; liveUndo?: boolean; keep?: string; rests?: (row: OrgThread) => boolean; onward?: FocusOnward }
+export interface AckStayOpts { every?: boolean; folds?: boolean; drawnOnly?: boolean; writers?: Writers; node?: string; placeTillInput?: boolean; liveUndo?: boolean; keep?: string; rests?: (row: OrgThread) => boolean; answeredAs?: (m: AckStays, was: readonly OrgThread[] | null, now: readonly OrgThread[] | null) => AckStays; onward?: FocusOnward }
 
 /** The most times one render judges its greyed set again (useAckStay `m`): it rests after one, and a set that never did would hold the page. */
 const SETTLE_ROUNDS = 8;
@@ -199,12 +200,12 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   const left = held.left === given.threads;
   // The boxes each card draws with their own Acknowledge, as it last drew them (AckStayDrawnContext).
   const drawnAcks = useRef(new Map<string, readonly DrawnAck[]>());
-  const rests = opts?.rests;
+  const rests = opts?.rests, answeredAs = opts?.answeredAs;
   const m = useMemo(() => {
     // One whose decision he answered on another card first: that is his own answer, never another's write.
     const there = left ? [] : answeredThereBetween(was, given.threads);
     const gone = left ? [] : goneBetween(was, given.threads, drawnOnly ? (t) => openCards.current.has(t.id) : undefined);
-    const follows = picksFollowed(base, given.threads), at = there.length || gone.length ? Date.now() : 0, own = there.length ? stayThere(follows, there, at, (id) => drawnAcks.current.get(id)) : follows;
+    const follows = picksFollowed(left || !answeredAs ? base : answeredAs(base, was, given.threads), given.threads), at = there.length || gone.length ? Date.now() : 0, own = there.length ? stayThere(follows, there, at, (id) => drawnAcks.current.get(id)) : follows;
     const b = gone.length ? stayGone(own, gone, at) : own;
     if (!b.stays.size || !live || (rests && live.every((t) => !b.stays.has(t.id) || rests(t)))) return b;
     const listed = new Set(listedForHim(live, minute).map((t) => t.id));
@@ -214,7 +215,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     let next = settle(b);
     for (let more = 0; more < SETTLE_ROUNDS; more++) { const again = next.stays.size ? settle(next) : next; if (again === next) break; next = again; }
     return next;
-  }, [base, left, given.threads, live, away, minute, every, clearOn, rests]);
+  }, [base, left, given.threads, live, away, minute, every, clearOn, rests, answeredAs]);
   // Drawn once more only where the draw above read less than `m` asks for: a card to read on its own (useStayRows), the minute (useMinuteNow), a card answered on another (asSeenTill).
   // The last grey ended asks for none: the draw above is without it already, and the minute is let go at the next one.
   useLayoutEffect(() => {

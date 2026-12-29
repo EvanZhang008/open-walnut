@@ -190,9 +190,7 @@ async function nodeMoves(page: Page, request: APIRequestContext, id: string, vid
     return list[list.indexOf(el as HTMLElement) - 1]?.dataset.threadId ?? null
   })
   const aboveCard = above ? page.locator(cardSel(above)) : null
-  // The list's view, and whether it cut the card's top: then its top is not a spot he sees, and a card
-  // above it out of sight is not one he looks at. The list's own scroller (useThreadsHold.ts: scrollBoxOf
-  // the list's root), never a box inside the card that scrolls.
+  // The list's view: its own scroller (useThreadsHold.ts: scrollBoxOf the list's root), never a box inside the card that scrolls.
   const view = await card.evaluate((el) => {
     let box: HTMLElement = el.closest<HTMLElement>('[data-testid="org-threads"]')!.parentElement!
     while (box !== document.body && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement!
@@ -201,9 +199,13 @@ async function nodeMoves(page: Page, request: APIRequestContext, id: string, vid
   })
   const groupOf = () => card.evaluate((el) => el.closest<HTMLElement>('[data-testid="org-thread-group"]')?.dataset.group ?? '')
   const group = await groupOf()
-  const cut = (await card.boundingBox())!.y < view.top
   const before = { own: await y(card), above: aboveCard ? await y(aboveCard) : null }
-  const aboveInSight = !!aboveCard && (await aboveCard.boundingBox())!.y + (await aboveCard.boundingBox())!.height > view.top
+  // The words across the middle of his view are what he reads: they stand still. A card longer or shorter over them grows upward (2026-12-29).
+  const read = await card.evaluate((el, mid) => {
+    const all = [...el.querySelectorAll('p')].filter((p) => p.getClientRects().length && p.textContent!.trim())
+    return all.sort((a, b) => Math.abs(a.getBoundingClientRect().top - mid) - Math.abs(b.getBoundingClientRect().top - mid))[0]!.textContent!
+  }, (view.top + view.bottom) / 2)
+  const words = card.locator('p').filter({ hasText: read, visible: true }).first(), stood = await y(words)
   await toNeeds(request, id)
   // The page drew the node's write: the card's own word asks him to decide.
   await expect(card.getByTestId('org-thread-state').first()).toHaveText('Needs you', { timeout: 15_000 })
@@ -216,9 +218,9 @@ async function nodeMoves(page: Page, request: APIRequestContext, id: string, vid
   await expect(page.locator(`${RAIL} [data-testid="org-thread-move-note"][data-moved-id="${id}"]`), 'no "Moved to" line').toHaveCount(0)
   await expect(page.locator(`${RAIL} [data-testid="thread-stay-went"]`), 'no line saying where it went').toHaveCount(0)
   const after = { own: await y(card), above: aboveCard ? await y(aboveCard) : null }
-  console.log('leavestay node ask tops', JSON.stringify({ above, cut, aboveInSight, before, after }))
-  if (!cut) expect.soft(Math.abs(after.own - before.own), 'the card\'s top stays where it was').toBeLessThanOrEqual(1)
-  if (before.above !== null && (!cut || aboveInSight)) expect.soft(Math.abs(after.above! - before.above), 'the card above did not move').toBeLessThanOrEqual(1)
+  console.log('leavestay node ask tops', JSON.stringify({ above, before, after, words: (await y(words)) - stood }))
+  expect.soft(Math.abs((await y(words)) - stood), 'the words he reads stay where they were').toBeLessThanOrEqual(1)
+  if (before.above !== null) expect.soft(Math.abs((after.above! - before.above) - (after.own - before.own)), 'the card above stands by it as before').toBeLessThanOrEqual(1)
   await pause(page, video)
   return card
 }
@@ -550,7 +552,9 @@ for (const [name, v] of VARIANTS) {
     expect(await press(page, boxOf(card, tm(n)).getByTestId('org-thread-entry-ack'), STILL(name, 'boxes'))).toBe(200)
     await expect(card).toHaveAttribute('data-ack-stay', '')
     await stillOf(page, card, `card-acked-whole-${name}`)
-    await openCard(page, STILL(name, 'move'))
+    const read = (await (await openCard(page, STILL(name, 'move'))).boundingBox())!
+    // His pointer rests on the card he reads: left on the card above, that one would be the row he reads, and hold.
+    await page.mouse.move(read.x + read.width / 2, Math.min(v.height, read.y + read.height) / 2 + 60)
     const asked = await nodeMoves(page, request, STILL(name, 'move'))
     await asked.evaluate((el) => el.scrollIntoView({ block: 'center' }))
     await still(page, page.getByTestId('org-rail'), `after-node-move-${name}`)

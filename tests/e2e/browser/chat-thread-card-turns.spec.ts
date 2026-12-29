@@ -117,38 +117,50 @@ test('a decision in a reply the stop check held offers its choices while the tur
 
 // 2026-12-29, the user's own page: the next reply began with a card of the thread, his choices left the card he read (233 px), and
 // what he chose came once that reply was filed (223 px back).
-test('he answers a decision in the chat: its choices stay on the card he answered till the next reply is filed, and nothing he reads moves', async ({ page }) => {
+for (const where of ['at the end of the chat', 'reading up in it'] as const) test(`he answers a decision in the chat, ${where}: its choices stay on the card he answered till the next reply is filed, and nothing he reads moves`, async ({ page }) => {
   test.setTimeout(300_000)
-  const { cards, open, say, panel } = await gardenChat(page, 'Tulips')
-  await say(['<walnut-card open="{thread}"/>', 'Which day do we plant the tulips? The soil is ready on both.', '<walnut-card thread="{thread}" state="needs" ask="Which day do we plant the tulips?" options="Saturday morning; Sunday morning" kind="user_own" why="only you know your free days" title="Tulips" latest="One day to pick"/>'], await open('ta'), 'which day for the tulips?')
+  const reads = where === 'reading up in it', gate = reads ? 'u' : 't', ask = `Which day do we plant the ${reads ? 'late' : 'early'} tulips?`
+  const { cards, open, say, panel } = await gardenChat(page, where === 'reading up in it' ? 'Tulips up' : 'Tulips')
+  await say(['<walnut-card open="{thread}"/>', `${ask} The soil is ready on both.`, `<walnut-card thread="{thread}" state="needs" ask="${ask}" options="Saturday morning; Sunday morning" kind="user_own" why="only you know your free days" title="Tulips" latest="One day to pick"/>`], await open(`${gate}a`), 'which day for the tulips?')
   const card = cards.first(), choices = card.getByTestId('org-answer-option').filter({ visible: true })
   await expect(choices).toHaveCount(2, { timeout: 90_000 })
   const id = (await card.getAttribute('data-thread-id'))!
-  const last = await open('tb', false)
+  const last = await open(`${gate}b`, false)
   await say([`<walnut-card open="${id}"/>`, HOSE, `<walnut-card thread="${id}" state="working" words="Sunday morning it is" latest="Planted on Sunday"/>`, '', `Next [[gate]] ${REST}`], last, 'Sunday morning it is')
   await expect(cards).toHaveCount(2, { timeout: 90_000 })
-  // He reads the card he answered: its foot at the middle of the chat.
-  await card.evaluate((el) => {
-    const w = window as unknown as { __at: number[]; __tall: number[] }
-    let box: HTMLElement = el.parentElement!
-    while (!/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement!
-    const words = [...el.querySelectorAll('p')].find((p) => p.getClientRects().length)!
-    w.__at = []; w.__tall = []
+  // He wheels up to the card he answered and reads its foot; or he stays at the end, which the chat follows.
+  if (reads) {
+    const at = (await card.boundingBox())!, view = (await panel.locator('.session-history').boundingBox())!
+    await page.mouse.move(view.x + view.width / 2, 400)
+    await page.mouse.wheel(0, Math.min(-120, at.y + at.height - 560))
+    await page.waitForTimeout(1_500)
+  }
+  // The top of the question's words and of each choice, in the view (`at`) and in the card (`inCard`): "gone" where one is not drawn.
+  await card.evaluate((el, ask) => {
+    const w = window as unknown as { __at: string[]; __in: string[]; __tall: number[] }
+    const top = (x: Element | undefined): number | null => (x?.getClientRects().length ? Math.round(x.getBoundingClientRect().top) : null)
+    w.__at = []; w.__in = []; w.__tall = []
+    const put = (to: string[], v: string) => { if (to.at(-1) !== v) to.push(v) }
     const look = () => {
-      const at = Math.round(words.getBoundingClientRect().top), tall = Math.round(el.getBoundingClientRect().height)
-      if (words.isConnected && w.__at.at(-1) !== at) w.__at.push(at)
+      const words = [...el.querySelectorAll('p')].find((p) => p.textContent?.includes(`${ask} The soil`))
+      const rows = ['Saturday morning', 'Sunday morning'].map((x) => [...el.querySelectorAll('button, label, li, [data-testid="org-answer-option"], span')].find((o) => o.textContent?.trim().startsWith(x)))
+      const tops = [words, ...rows].map(top), own = Math.round(el.getBoundingClientRect().top), tall = Math.round(el.getBoundingClientRect().height)
+      put(w.__at, tops.map((y) => y ?? 'gone').join(' ')); put(w.__in, tops.map((y) => (y === null ? 'gone' : y - own)).join(' '))
       if (w.__tall.at(-1) !== tall) w.__tall.push(tall)
       requestAnimationFrame(look)
     }
     look()
-  })
+  }, ask)
   await holdsStill(page, async () => expect(await choices.count(), 'his choices stay while the reply is written').toBe(2), 4_000)
   fs.writeFileSync(last, 'open')
   await expect(panel.locator('.session-history')).toContainText(REST, { timeout: 60_000 })
   await holdsStill(page, async () => undefined, 6_000)
-  const seen = await page.evaluate(() => { const w = window as unknown as { __at: number[]; __tall: number[] }; return { at: w.__at, tall: w.__tall } })
-  console.log('[answered-in-chat]', JSON.stringify(seen))
-  expect(Math.max(...seen.tall) - Math.min(...seen.tall), `the card he answered, its height: ${seen.tall.join(' ')}`).toBeLessThanOrEqual(40)
+  const seen = await page.evaluate(() => { const w = window as unknown as { __at: string[]; __in: string[]; __tall: number[] }; return { at: w.__at, inCard: w.__in, tall: w.__tall } })
+  console.log('[answered-in-chat]', where, JSON.stringify(seen))
+  expect(Math.max(...seen.tall) - Math.min(...seen.tall), `the card he answered, its height: ${seen.tall.join(' ')}`).toBeLessThanOrEqual(4)
+  const far = (all: string[]) => Math.max(...all.map((s) => Math.max(...s.split(' ').map((y, i) => (y === 'gone' ? Number.POSITIVE_INFINITY : Math.abs(Number(y) - Number(all[0]!.split(' ')[i])))))))
+  expect(far(seen.inCard), `the question and its choices, in the card: ${seen.inCard.join(' | ')}`).toBeLessThanOrEqual(1)
+  if (reads) expect(far(seen.at), `the question and its choices, in the view: ${seen.at.join(' | ')}`).toBeLessThanOrEqual(1)
 })
 
 test('he chooses while the turn still goes on: the card says what he chose, and its end does not ask him again', async ({ page }) => {
