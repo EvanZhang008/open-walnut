@@ -9,7 +9,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { RECORD_OWNS, inServedOrder, withRecord } from '../../web/src/components/org/thread-row-merge'
+import { RECORD_OWNS, inServedOrder, takeRows, withRecord } from '../../web/src/components/org/thread-row-merge'
 import { heardOn } from '../../web/src/components/org/useOrgThreads'
 import { latestLine, openCardLatest } from '../../web/src/components/org/thread-reply-card-model'
 import type { OrgThread } from '../../web/src/api/org-threads'
@@ -95,5 +95,21 @@ describe('the rows in the order the server lists them', () => {
   it('is the very list when nothing moves', () => {
     const rows = [row('b', 5), row('a', 1), row('d', 2, below)]
     expect(inServedOrder(rows)).toBe(rows)
+  })
+})
+
+describe('the rows of a read that brought nothing new', () => {
+  // His press's answer is laid over the listed row, so a field the server adds last (drawn_to) stands elsewhere in it than in the next read.
+  it('are the very list drawn, wherever a field stands in a row, two questions of one message on it too', () => {
+    const part = (n: number) => ({ id: 'tm-1', n, at, text: `Part ${n}?`, replies: [{ id: `rp-${n}`, text: 'Two litres.' }] })
+    const listed = { ...base, messages: [part(1), part(2)], drawn_to: at } as unknown as OrgThread
+    const drawn = [withRecord(listed, { ...base, messages: [part(1), part(2)], by: 'human', drawn_to: at } as unknown as OrgThread)]
+    const read = [{ ...base, messages: [part(1), part(2)], by: 'human', drawn_to: at } as unknown as OrgThread]
+    expect(JSON.stringify(read)).not.toBe(JSON.stringify(drawn))
+    expect(takeRows(drawn, read)).toBe(drawn)
+    // A question of it that did change is a change, and the other keeps its object.
+    const moved = takeRows(drawn, [{ ...read[0]!, messages: [part(1), { ...part(2), text: 'Another?' }] } as unknown as OrgThread])
+    expect(moved).not.toBe(drawn)
+    expect(moved[0]!.messages![0]).toBe(drawn[0]!.messages![0])
   })
 })

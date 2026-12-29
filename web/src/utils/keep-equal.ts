@@ -44,7 +44,9 @@ function share(prev: unknown, next: unknown): unknown {
     let same = prev.length === next.length;
     const out = next.map((v, i) => {
       const n = nameOf(v);
-      const was = n !== undefined && byName.has(n) ? byName.get(n) : i < prev.length ? prev[i] : undefined;
+      // The one in its own place first: elements may share a name (two questions of one message carry its id), and by
+      // name alone the second was compared with the first, so an equal list never came back as `prev`.
+      const was = n !== undefined && byName.has(n) && nameOf(prev[i]) !== n ? byName.get(n) : i < prev.length ? prev[i] : undefined;
       const kept = was === undefined ? v : share(was, v);
       if (kept !== prev[i]) same = false;
       return kept;
