@@ -185,8 +185,8 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
   e.uniqueNames();
   // The reply this turn's line filed takes its own words and place first.
   const written = e.msgs.filter((m) => m.req !== undefined && !!m.answer?.text?.trim() && wroteSlot(m));
-  if (asked) placeCardReply(e, asked, written, place, at);
-  else for (const m of written) if (m.answerFiled !== answerMark(m.answer!)) askToItsQuestion(e, requestKey(m.req!, m.reqNode), m.answer!.text, m.at, { at: m.answer!.at, msgId: m.answer!.msgId, write: wrote.write });
+  if (asked?.replies.has(t.id)) placeCardReply(e, asked, written, place, at);
+  else askToItsQuestions(e, written.filter((m) => m.answerFiled !== answerMark(m.answer!)), place, at, wrote.write);
   const known = repliesByRequest(e);
   // His messages and presses as they stand, read once, when a question is put.
   let times: readonly string[] | undefined;
@@ -257,6 +257,8 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     const askedAt = (given: Filing): [string, Filing] => {
       const ev: Filing = said?.alone ? { ...given, alone: true } : given;
       if (place && !place.replaces) return [place.key, { ...ev, ...(place.for ? { for: place.for } : {}) }];
+      const its = answerOf(e, events, ev);
+      if (its) return [its, ev];
       const stands = was && (!said || said.op || said.answeredNone) ? unnamedAnswer(was) : null;
       if (stands?.which.length) none = true;
       return stands ? unnamedPlace(e, ev, stands.to, undefined, latest) : [latest, ev];
@@ -388,6 +390,13 @@ export function unnamedPlace(e: Edit, ev: Filing, to: readonly string[], grown: 
 function answeredIn(events: ReadonlyMap<string, readonly Filing[]>, summary: Filing): string | undefined {
   const { text } = withoutNote(summary).ev;
   return [...events].filter(([, evs]) => evs.some((x) => x.now && x.from === 'answer' && x.at === summary.at && says(x.text, text))).pop()?.[0];
+}
+
+/** The request this very write answered with the words of its decision `ask` (a page that read the chat first filed them): that answer is the decision. */
+function answerOf(e: Edit, events: ReadonlyMap<string, readonly Filing[]>, ask: Filing): string | undefined {
+  const text = norm(withoutNote(ask).ev.text);
+  const its = (x: ReplyEvent | ThreadReply): boolean => x.from === 'answer' && x.kind !== 'ask' && !x.noAnswer && !x.acted && sameWrite(x, ask) && norm(x.text) === text;
+  return e.keys().filter((key) => events.get(key)?.some(its) || e.head(key)!.replies().some(its)).at(-1);
 }
 
 /** Words of the node that answered none of his, and that he has not read; short ones ("Done.") are said of many things. */
@@ -636,34 +645,42 @@ function placeCardReply(e: Edit, asked: AskedBy, written: readonly Msg[], place:
   const mine = asked.replies.get(e.t.id);
   if (!mine) return;
   const { standing } = mine;
-  // The decision that waits, by its id; one filed before it had its id has none yet.
-  const its = (r: ThreadReply): boolean => standing !== undefined ? r.kind === 'ask' && r.from !== 'opener' && !actedOn(r) && (!r.askId || !e.t.askId || r.askId === e.t.askId) : (r.kind === 'ask') === mine.ask && r.from !== 'answer' && r.from !== 'opener' && (!actedOn(r) || r.acted?.how === 'done')
+  // The decision that waits, by its id; one filed before it had its id has none yet. One that answers him with another block of the turn is never written over.
+  const its = (r: ThreadReply): boolean => standing !== undefined ? r.kind === 'ask' && r.from !== 'opener' && !actedOn(r) && (!r.askId || !e.t.askId || r.askId === e.t.askId) : (r.kind === 'ask') === mine.ask && (r.from !== 'answer' || (mine.ask && norm(r.text) === norm(mine.text))) && r.from !== 'opener' && (!actedOn(r) || r.acted?.how === 'done')
     && (!r.sid || r.sid === asked.sid) && r.filedAt >= (mine.ask ? asked.since : asked.began);
   let was: { key: string; r: ThreadReply } | undefined;
   for (const key of e.keys()) (e.head(key)?.replies() ?? []).forEach((r) => { if (its(r) && (!was || r.filedAt > was.r.filedAt || (r.filedAt === was.r.filedAt && r.at >= was.r.at))) was = { key, r }; });
   if (!was) return;
   const text = standing === undefined ? mine.text : joinedAsk(was.r.text, standing, mine.text, e.t.ask);
   if (standing !== undefined) dropEarly(e, asked, { text, ask: e.t.ask }, mine.lineAsk);
+  answerWith(e, was, text, written.filter((m) => mine.under.includes(m.id)), place, at, standing !== undefined);
+}
+
+/** The reply `was` is what `his` messages are answered with: it says `text`, stands under the last of them, and names the others. `stood`: it was on the card before the turn. */
+function answerWith(e: Edit, was: { key: string; r: ThreadReply }, text: string, all: readonly Msg[], place: SaidPlace | null, at: string, stood = false): void {
   const from = e.head(was.key)!;
-  const on = written.filter((m) => mine.under.includes(m.id));
-  const last = on.at(-1);
+  // One that answers a message of his already goes on answering it.
+  const first = was.r.from === 'answer' && !was.r.noAnswer ? e.msgs[from.home(was.r)] : undefined;
+  // A reply names messages of one numbering alone (`for`): one of another keeps its own answer.
+  const node = (first?.req !== undefined ? first : all.at(-1))?.reqNode ?? '', his = all.filter((m) => (m.reqNode ?? '') === node);
+  const on = first && first.req !== undefined && his.length && !his.includes(first) ? e.msgs.filter((m) => m === first || his.includes(m)) : his, last = on.at(-1);
   const key = last && !place ? requestKey(last.req!, last.reqNode) : was.key;
   const to = e.head(key);
   if (!last || place || !to) {
     // The place its line named holds more of his lines this turn answered: the one reply answers them all, under the newest.
-    const here = last ? on.filter((m) => requestKey(m.req!, m.reqNode) === was!.key) : [], newest = e.msgs.indexOf(here.at(-1)!);
-    from.set({ replies: from.replies().map((r) => (r.name === was!.r.name ? { ...r, text } : r)) }, newest > from.home(was.r) ? new Map([[was.r.name, newest]]) : undefined);
-    for (const m of here) e.setMessage(e.msgs.indexOf(m), { answerFiled: answerMark(m.answer!) });
+    const here = last ? on.filter((m) => requestKey(m.req!, m.reqNode) === was.key) : [], newest = e.msgs.indexOf(here.at(-1)!);
+    from.set({ replies: from.replies().map((r) => (r.name === was.r.name ? { ...r, text } : r)) }, newest > from.home(was.r) ? new Map([[was.r.name, newest]]) : undefined);
+    for (const m of here.filter((x) => his.includes(x))) e.setMessage(e.msgs.indexOf(m), { answerFiled: answerMark(m.answer!) });
     return;
   }
   // One answer to several of his requests is one reply, under the last, and says which others it answers.
-  const left = splitRequestKey(was.key), alone = standing !== undefined && !was.r.noAnswer && (left.node ?? '') === (last.reqNode ?? '') && !from.replies().some((r) => r.name !== was!.r.name && !isTold(r));
+  const left = splitRequestKey(was.key), alone = stood && !was.r.noAnswer && (left.node ?? '') === (last.reqNode ?? '') && !from.replies().some((r) => r.name !== was.r.name && !isTold(r));
   const others = [...new Set([...(was.r.for ?? []), ...(alone ? [left.req] : []), ...on.filter((m) => (m.reqNode ?? '') === (last.reqNode ?? '')).map((m) => m.req!)])].filter((no) => no !== last.req);
   const { noAnswer: _none, ...ask } = was.r;
   // Asked before he wrote what it answers now, it is asked now (askToItsPlace).
-  const reply = standing === undefined ? was.r : { ...ask, ...(ask.at < last.at ? { at } : {}) };
+  const reply = !stood ? was.r : { ...ask, ...(ask.at < last.at ? { at } : {}) };
   moveReply(e, was, key, { ...reply, text, for: others }, e.msgs.indexOf(last));
-  for (const m of on) e.setMessage(e.msgs.indexOf(m), { answerFiled: answerMark(m.answer!) });
+  for (const m of his) e.setMessage(e.msgs.indexOf(m), { answerFiled: answerMark(m.answer!) });
 }
 
 /**
@@ -692,21 +709,22 @@ function joinedAsk(text: string, whole: string, now: string, ask: string | undef
 
 /**
  * The same for a write of another door, which knows no turn of the card's (placeCardReply): a decision whose words are
- * his question's answer (`words`, asked at `asked`, before the decision, both of one write: `from`) goes under that
- * question, as filed (its id, its #n and its words): it is asked there, and the words stand once.
+ * the answer to his messages (`written`, before the decision, both of one write) is that answer to all of them. One by one
+ * it went from one of them to the next, and the one it left got the same words as a second reply (2026-12-28).
  */
-function askToItsQuestion(e: Edit, key: string, words: string, asked: string, from: { at: string; msgId?: string; write?: string }): void {
-  // Same words alone never move a reply: only its own turn names it (sameWrite).
-  const to = e.head(key);
-  for (const k of to ? e.keys() : []) {
-    const under = k === key ? null : e.head(k);
-    const replies = under?.replies() ?? [];
-    const i = findLast(replies, (r) => r.kind === 'ask' && !r.acted && r.at >= asked && sameWrite(r, from) && norm(r.text) === norm(words));
-    if (!to || !under || i < 0) continue;
-    const { name: _n, replaces: _r, ...ask } = replies[i]!;
-    under.set({ replies: replies.filter((_, j) => j !== i) });
-    fileCarried(to, e.round(key, FIRST_ROUND), ask);
-    return;
+function askToItsQuestions(e: Edit, written: readonly Msg[], place: SaidPlace | null, at: string, write: string | undefined): void {
+  const bySlot = new Map<string, Msg[]>();
+  for (const m of written) { const sig = `${m.answer!.at}\u0001${m.answer!.text}`; bySlot.set(sig, [...(bySlot.get(sig) ?? []), m]); }
+  for (const all of bySlot.values()) {
+    const a = all[0]!.answer!;
+    // Same words alone never move a reply: only its own turn names it (sameWrite).
+    const its = (r: ThreadReply): boolean => r.kind === 'ask' && !r.acted && sameWrite(r, { at: a.at, msgId: a.msgId, write }) && norm(r.text) === norm(a.text) && r.at >= all[0]!.at;
+    for (const key of e.keys()) {
+      const r = e.head(key)?.replies().filter(its).at(-1);
+      if (!r) continue;
+      answerWith(e, { key, r }, r.text, all.filter((m) => m.at <= r.at), place, at);
+      break;
+    }
   }
 }
 
