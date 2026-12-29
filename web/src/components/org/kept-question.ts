@@ -22,6 +22,8 @@ import { questionSaysTitle } from './thread-tldr';
 /** Such a question: its words, when it was put, and the box his answer to it names (the server knows it by nothing else while the thread waits on nothing). */
 export interface KeptQuestion {
   ask: string; words: string; at: string; box: ThreadBox;
+  /** It was put in its words alone, with no question beside them: `ask` is those words, for what answers it. */
+  unasked?: true;
   /** The decision the thread itself names meanwhile, never this question's id: every other question it keeps open is read by it (askStands). */
   of?: string;
 }
@@ -117,9 +119,15 @@ export function askedNow(t: OrgThread, asks: boolean): OrgThread[] {
   return [...(asks ? [asAsked(t)] : []), ...besideBox(t, asks || waits).map((x) => askedAs(own, x.r, x.under))];
 }
 
-/** The questions a card of `t` draws whole, each in its box, for the line under its title (thread-tldr.ts inQuestion): never one its title says, which the box leaves out; a question it keeps open, with the words it was put with. `asks`: as askedNow reads it; `held`: the task's own ask its decision box draws. Pure. */
+/**
+ * The question the decision box of `t` draws over its words; none: they are all there is, and stand as words from the first to the last. Kept
+ * open under a reply they became a question's line, and at 390 px his choices went 21 px down as the reply came (2026-12-29). Pure.
+ */
+export const boxQuestionOf = (t: OrgThread): string | undefined => (keptQuestionOf(t)?.unasked ? undefined : ownQuestionOf(asAsked(t)));
+
+/** The questions a card of `t` draws whole, each in its box, for the line under its title (thread-tldr.ts inQuestion): never one its title says, which the box leaves out; a question it keeps open, with the words it was put with. The box's words with no question (boxQuestionOf) are none: the line may say their first sentence. `asks`: as askedNow reads it; `held`: the task's own ask its decision box draws. Pure. */
 export const questionsDrawn = (t: OrgThread, asks: boolean, held?: string): string[] =>
-  [held, ...askedNow(t, asks).flatMap((x) => [ownQuestionOf(x), (x as Asks).kept?.words])].filter((q): q is string => !!q?.trim() && !questionSaysTitle(q, t.title));
+  [held, ...askedNow(t, asks).flatMap((x) => (x === asAsked(t) && (x as Asks).kept?.unasked ? [] : [ownQuestionOf(x), (x as Asks).kept?.words]))].filter((q): q is string => !!q?.trim() && !questionSaysTitle(q, t.title));
 
 /** `t` as it asks the one question `r`, kept under the message `under`: with that one's choices, and answered by its name, whatever else the thread asks. Pure. */
 export function askedAs(t: OrgThread, r: ThreadReply, under: string): OrgThread {
@@ -130,7 +138,7 @@ export function askedAs(t: OrgThread, r: ThreadReply, under: string): OrgThread 
   const of = (t as Asks).kept ? (t as Asks).kept!.of : t.askId;
   return {
     ...t, letter: item === 'letter' ? t.letter : undefined, choice: item === 'choice' ? t.choice : undefined, state: 'needs', ask, needsAt: r.at, options: choicesOf(r).map((c, i) => ({ ...c, id: c.id ?? String(i + 1) })), ...(r.askId ? { askId: r.askId } : {}),
-    kept: { ask, words, at: r.at, box: { re: under, replies: [r.name] }, ...(of ? { of } : {}) },
+    kept: { ask, words, ...(r.ask?.trim() ? {} : { unasked: true as const }), at: r.at, box: { re: under, replies: [r.name] }, ...(of ? { of } : {}) },
   } as Asks;
 }
 
@@ -138,7 +146,7 @@ export function askedAs(t: OrgThread, r: ThreadReply, under: string): OrgThread 
 export function boxesAsking(t: OrgThread, card: CardView<OrgThreadMessage>, shared: ReadonlySet<string>, decision: boolean | 'after', now: number): CardBoxes<OrgThreadMessage> {
   const kept = decision ? keptQuestionOf(t) : undefined;
   if (!kept) return boxesOfCard(t, card, shared, decision, now);
-  const says = kept.words && !repeatsTitle(kept.words, { title: '', question: kept.ask });
+  const says = kept.words && (kept.unasked || !repeatsTitle(kept.words, { title: '', question: kept.ask }));
   const boxes = boxesOfCard(t, card, shared, false, now), own = decisionsSaid(t).find(({ reply: r }) => r.kind === 'ask' && r.at === kept.at && kept.box.replies?.includes(r.name));
   // The card's own summary is that question's words still where the agent wrote none since: said in its box alone.
   const rest = (bs: typeof boxes.open) => (own ? bs.filter((b) => b.messages.length > 0 || !inDecision(b.text, b.messages, own)) : bs);

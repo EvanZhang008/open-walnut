@@ -16,6 +16,7 @@ import { nodeOpens, nodeSays, numberThreads, removeTask, send, startNode, writeL
 import { PROD } from './thread-leave-stay-helpers'
 import { TIME_SERVER_ON } from './thread-time-helpers'
 import { shot } from './thread-look-helpers'
+import { framesDrawn } from './thread-close-motion-helpers'
 
 const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -45,7 +46,7 @@ test.beforeAll(async ({ request }) => {
 })
 test.afterAll(async ({ request }) => { await release?.(request); for (const id of [...made].reverse()) await removeTask(request, id) })
 
-async function openPane(page: Page, l: Look, { sid }: Lead): Promise<Locator> {
+async function openPane(page: Page, l: { w: number; h: number; light: boolean }, { sid }: Lead): Promise<Locator> {
   page.setDefaultTimeout(30_000)
   await page.setViewportSize({ width: l.w, height: l.h })
   await isolateUiPrefs(page)
@@ -130,6 +131,42 @@ for (const l of LOOKS) test(`a card opened with a decision: it stands in a Reque
   expect(over.flat().filter((px) => px > 4), 'no empty room under a name').toEqual([])
   // The first sentence of a decision goes from the card's line into its words as a reply comes: the same room to a pixel.
   expect(drift.filter((px) => Math.abs(px) > 1), 'nothing he looks at moves').toEqual([])
+})
+
+// 2026-12-29: the test above has the card where it scrolled it, and the list may hold what is at its middle by scrolling. Here the list is at its top, as he
+// opens it: nothing holds the choices there but the room over them. In the List and by time, in both looks, and a reply with a line for under the title too.
+for (const light of [false, true]) for (const view of ['list', 'time'] as const) test(`his choices stand still in a list at its top as replies come, never moves, 390${light ? '-lighter' : ''} ${view}`, async ({ page, request }) => {
+  const lead = leads.get('390')!
+  // The card is the only one: it stands first.
+  writeLeadThreads(home, lead.task, [])
+  const id = await nodeOpens(request, lead.task, { title: `The old bench ${view}${light ? ' lighter' : ''}`, text: ASKED, state: 'needs', options: [{ id: 'a', label: 'The old one' }, { id: 'b', label: 'The green one' }], user_kind: 'user_own', user_kind_why: 'The test plays a decision only the user makes' })
+  const pane = await openPane(page, { w: 390, h: 844, light }, lead)
+  await pane.getByTestId(`org-threads-view-${view}`).first().click()
+  const option = pane.getByTestId('org-answer-option').filter({ visible: true }).first()
+  await expect(option).toBeVisible()
+  await framesDrawn(page, 6)
+  const over = () => option.evaluate((el) => {
+    let list = el.parentElement!
+    while (list.parentElement && !/auto|scroll/.test(getComputedStyle(list).overflowY)) list = list.parentElement
+    const y = (e: Element) => Math.round(e.getBoundingClientRect().top * 10) / 10
+    const parts = [...list.querySelectorAll('.org-thread-head, .org-request-title, .org-thread-decision-question, .org-thread-decision-words')].filter((e) => e.getBoundingClientRect().height > 0 && e.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)
+    return { option: y(el), scrolled: list.scrollTop, parts: parts.map((e) => `${e.className} ${y(e)} h${Math.round(e.getBoundingClientRect().height * 10) / 10}`) }
+  })
+  const stood = await over(), seen = [`waits ${JSON.stringify(stood)}`], drift: number[] = []
+  expect(stood.scrolled, 'the list is at its top').toBe(0)
+  for (const [reply, more] of [[SWEPT, {}], ['The gate is oiled too.', { latest: 'The path and the gate are done.' }]] as const) {
+    await nodeSays(request, lead.task, id, { state: 'answered', reply, ...more })
+    const news = pane.getByRole('button', { name: /new$/ }).first()
+    if (light) await news.click()
+    await expect(pane).toContainText(reply)
+    await framesDrawn(page, 6)
+    const now = await over()
+    seen.push(`${reply} ${JSON.stringify(now)}`)
+    drift.push(Math.round((now.option - stood.option) * 10) / 10)
+  }
+  console.log(`STILL 390${light ? '-lighter' : ''} ${view} drift ${drift}\n${seen.join('\n')}`)
+  await shot(page, pane, `still-390${light ? '-lighter' : ''}-${view}`)
+  expect(drift.filter((px) => Math.abs(px) > 1), 'his choices move').toEqual([])
 })
 
 /** Two Requests of his with a decision each, both open: the first put again as kept when the second was asked. */

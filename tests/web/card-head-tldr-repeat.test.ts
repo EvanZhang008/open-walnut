@@ -209,6 +209,15 @@ describe('a head\'s TLDR line is drawn, or not, as it was when its hold began (h
     expect(fold).toMatch(/const nameHeld = inList && kept && !drawnFolded;/)
     expect(fold).toMatch(/const latestHeld = nameHeld && !had;/)
     const head = read('web/src/components/org/ConversationStatus.tsx')
-    expect(head).toMatch(/const tldr = heldTldrOf\(was, now, hold\);/)
+    expect(head).toMatch(/const tldr = heldTldrOf\(was, now, hold, words\);/)
+  })
+  it('a sentence the decision\'s box leaves out for the head stays there while that box draws those words (2026-12-29: 21 px at 390 as a reply came)', () => {
+    const asks = 'The bench is old. Which one goes?', was: HeldTldr = { held: false, line: 'The bench is old.', leftOut: asks }
+    expect(heldTldrOf(was, 'The path is swept.', false, asks)).toBe('The bench is old.')
+    expect(heldTldrOf(was, null, false, asks)).toBe('The bench is old.')
+    // Another decision, or none any more: the newest line. So for words the box drew whole.
+    expect(heldTldrOf(was, 'The path is swept.', false, 'Which gate goes?')).toBe('The path is swept.')
+    expect(heldTldrOf(was, 'The path is swept.', false)).toBe('The path is swept.')
+    expect(heldTldrOf({ held: false, line: 'The bench is old.' }, 'The path is swept.', false, asks)).toBe('The path is swept.')
   })
 })

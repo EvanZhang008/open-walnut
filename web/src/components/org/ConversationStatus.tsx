@@ -17,10 +17,11 @@ import { headLeft } from './stay-head-part';
 import { DECISION_BOX, type AckStays } from './ack-stay';
 import { useAckStaysOf } from './ack-stay-store';
 import type { ThreadBadge } from './thread-badge';
-import { headTldrOf, heldTldrOf, type CardDrawn, type HeldTldr } from './thread-tldr';
+import { bodyWithoutHead, headTldrOf, heldTldrOf, type CardDrawn, type HeldTldr } from './thread-tldr';
 import '@/styles/thread-card-boxes.css';
 import '@/styles/org-threads.css';
 import { useCardIds } from './card-ids';
+import { useLightCard } from './light-card';
 import { ThreadTitle } from './thread-words-edit';
 import type { OrgThreadsState } from './useOrgThreads';
 
@@ -215,7 +216,7 @@ export interface HeadLineOf { ask?: string; drawn: CardDrawn; desc?: { at?: stri
  */
 export function useHeadLine(given: OrgThread | null | undefined, { ask, drawn, desc, hold = false }: HeadLineOf, off = false): string | null {
   const t = useLostMarked(given);
-  const on = useCardNames() && !!t && !off;
+  const on = useCardNames() && !!t && !off, light = useLightCard();
   // The card makes its list anew on every render: the memo reads its words.
   const said = [...drawn, drawn.decisionWords, drawn.descriptionWords, ...(drawn.questionWords ?? []), ...(drawn.replyWords ?? [])].map((d) => d ?? '').join('\u0000');
   // Only the description's time is read (freshLatest): the memo keys on it.
@@ -224,8 +225,11 @@ export function useHeadLine(given: OrgThread | null | undefined, { ask, drawn, d
   const now = useMemo(() => (on ? headTldrOf(t!, { ...(ask ? { ask } : {}), drawn, desc: { ...(descAt ? { at: descAt } : {}) } }) : null), [on, t, ask, said, descAt]);
   // Derived from the last render (React's "information from previous renders").
   const [was, setWas] = useState<HeldTldr>({ held: false, line: null });
-  const tldr = heldTldrOf(was, now, hold);
-  if (was.held !== hold || was.line !== tldr) setWas({ held: hold, line: tldr });
+  const words = drawn.decisionWords?.trim() || null;
+  const tldr = heldTldrOf(was, now, hold, words);
+  // The lighter card's box draws them whole, whatever the head says.
+  const leftOut = !light && words && tldr && bodyWithoutHead(words, tldr) !== words ? words : null;
+  if (was.held !== hold || was.line !== tldr || (was.leftOut ?? null) !== leftOut) setWas({ held: hold, line: tldr, leftOut });
   return on ? tldr : null;
 }
 

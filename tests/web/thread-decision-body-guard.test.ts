@@ -300,7 +300,8 @@ describe('every decision is one box: its question, description, choices and own 
   })
   it('every decision body kind leaves out words that only repeat the title or the question (review P8)', () => {
     const body = fnBody(decision, 'CardDecisionBoxes')
-    expect(body).toMatch(/const said = \{ title: t\.title, question: t\.heldAsk\?\.ask \?\? t\.ask \};/)
+    // Words put with no question beside them are the decision itself, no repeat of it (kept-question.ts `unasked`, 2026-12-29).
+    expect(body).toMatch(/const said = \{ title: t\.title, question: t\.heldAsk\?\.ask \?\? \(keptQuestionOf\(t\)\?\.unasked \? undefined : t\.ask\) \};/)
     // The one door every kind is drawn through (draw(), asserted above): its description and its boxes.
     const draw = body.slice(body.indexOf('const trimmed = '), body.indexOf('const choices = '))
     expect(draw).toMatch(/description && !repeatsTitle\(description, said\)/)

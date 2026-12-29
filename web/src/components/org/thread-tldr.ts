@@ -383,8 +383,8 @@ export function questionSaysTitle(question: string | null | undefined, title: st
   return !!q && tldrSaid(q, title);
 }
 
-/** The TLDR line a head last drew, and whether it was held then (heldTldrOf). */
-export interface HeldTldr { held: boolean; line: string | null }
+/** The TLDR line a head last drew, whether it was held then (heldTldrOf), and the words of the decision's box that left that line out, as the head says it. */
+export interface HeldTldr { held: boolean; line: string | null; leftOut?: string | null }
 
 /**
  * The TLDR line a head draws while `held` (thread-fold.tsx useThreadFold `nameHeld`: the stretch its
@@ -393,8 +393,12 @@ export interface HeldTldr { held: boolean; line: string | null }
  * he answered leaves its box when his stay ends), so the line `now` would come or go with it and move
  * the box he reads (2026-12-18: the head grew 21 px after a decision's stay); a line drawn at the start
  * keeps its place with its newest words. Not held: `now`. Pure.
+ *
+ * `words`: those the decision's box draws. A sentence they leave out for the head stays in the head while that box draws them: a reply
+ * gave it back to the box, and his choices went a line down under his eyes (2026-12-29, 21 px at 390). Drawn anew, the head says the newest.
  */
-export function heldTldrOf(was: HeldTldr, now: string | null, held: boolean): string | null {
+export function heldTldrOf(was: HeldTldr, now: string | null, held: boolean, words: string | null = null): string | null {
+  if (words && was.leftOut === words) return was.line;
   if (!held || !was.held) return now;
   return was.line === null ? null : now ?? was.line;
 }

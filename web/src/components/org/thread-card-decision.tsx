@@ -40,8 +40,8 @@ import { DecisionChoices, type OnFollowUp } from './thread-card-answer';
 import { ThreadCardBoxes } from './thread-card-boxes';
 import { boxesWithDecision, repeatsTitle, type CardBoxes } from './thread-card-boxes-model';
 import type { DecisionParts } from './thread-decision-box';
-import { asAsked } from './kept-question';
-import { ownQuestionOf, saysQuestion, type HeldDecision } from './thread-decision-words';
+import { asAsked, boxQuestionOf, keptQuestionOf } from './kept-question';
+import { saysQuestion, type HeldDecision } from './thread-decision-words';
 import { questionSaysTitle } from './thread-tldr';
 import { ThreadLetterAnswer, useAnswersLetter } from './ThreadLetterAnswer';
 import { ThreadChoiceAnswer } from './ThreadChoiceAnswer';
@@ -101,7 +101,7 @@ export function CardDecisionBoxes({ kind: put, t: given, owner, boxes, heldItem,
   const heldDesc = heldWords?.detail?.trim() ? heldWords.detail : undefined;
   // The decision box never says nothing of what it decides (C4): with no question and no words, the summary.
   // What the card already says: its title and the decision's question (P8).
-  const said = { title: t.title, question: t.heldAsk?.ask ?? t.ask };
+  const said = { title: t.title, question: t.heldAsk?.ask ?? (keptQuestionOf(t)?.unasked ? undefined : t.ask) };
   const held = t.heldAsk;
   // The question says what the card's title says already (thread-tldr.ts questionSaysTitle): no question line.
   const repeats = (q: string | null | undefined): boolean => !!head && questionSaysTitle(q, t.title);
@@ -137,7 +137,7 @@ export function CardDecisionBoxes({ kind: put, t: given, owner, boxes, heldItem,
   };
   const choices = <DecisionChoices t={t} onFollowUp={onFollowUp} state={state} field={{ owner }} />;
   // The thread's own question, where its title does not say it.
-  const asked = ownQuestionOf(t);
+  const asked = boxQuestionOf(t);
   const ownQuestion = asked && !repeats(asked) ? words(asked) : undefined;
   if (ask && held) {
     return draw(

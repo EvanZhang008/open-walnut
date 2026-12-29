@@ -153,3 +153,35 @@ describe.each(['the card', 'the lighter card'] as const)('%s, his thanks that as
     expect(rows.sort((a, b) => a[1][0]! - b[1][0]!)).toEqual(SAID[name]!.is)
   })
 })
+
+/**
+ * 2026-12-29, at 390 px: a reply came under a decision that waits, and his choices went 21 px down. The first sentence of the decision had stood under the
+ * card's title; the reply gave it back to the decision, whose words became a question's line, of two rows. Nothing over his choices is said elsewhere, or otherwise.
+ */
+describe('a reply under a decision that waits leaves the words over his choices as they are', () => {
+  const FIRST = 'The old one stands in the way of the path.', WHICH = 'Which one goes?'
+  const DECISION = { state: 'needs', options: [{ id: 'a', label: 'The old one' }, { id: 'b', label: 'The green one' }], user_kind: 'user_own', user_kind_why: 'Only the user decides about the bench' }
+  const SAID: Record<string, object> = {
+    'its text alone': { text: `${FIRST} ${WHICH}` },
+    'a text and a question': { text: `${FIRST} It is rotten too.`, ask: WHICH },
+    'a text that is its question': { text: `${FIRST} ${WHICH}`, ask: `${FIRST} ${WHICH}` },
+  }
+  const REPLY: Record<string, object> = { 'with no line of its own': {}, 'with a line of its own': { latest: 'The path is clean.' } }
+  const words = (of: string) => [...host.querySelectorAll(of)].map((e) => `${e.className}: ${e.textContent!.trim()}`)
+  const box = () => words('[data-kind="decision"] :is(.org-thread-decision-question, .org-thread-decision-words)'), line = () => words('.org-thread-tldr:not(.is-empty)')
+  for (const [said, first] of Object.entries(SAID)) for (const [kind, more] of Object.entries(REPLY)) it(`${said}, a reply ${kind}`, async () => {
+    await opened(10, { ...DECISION, ...first })
+    await draw(await read())
+    const was = { box: box(), line: line() }
+    expect(was.box.length + was.line.length, 'the decision is said').toBeGreaterThan(0)
+    go(12); await store.patchThread(NODE, id, { state: 'answered', reply: 'The path is swept meanwhile.', ...more } as never, `task:${NODE}`)
+    await draw(await read(), false)
+    expect(host.textContent).toContain('The path is swept meanwhile.')
+    expect(box(), 'over his choices').toEqual(was.box)
+    // A line under the title that says nothing of the decision may come: its room was there, empty.
+    if (was.line.length) expect(line(), 'under the title').toEqual(was.line)
+    // Drawn anew, all of the decision is on the card, and nothing of it twice.
+    await draw(await read())
+    expect(host.textContent!.split(FIRST).length - 1, 'said once').toBe(1)
+  })
+})
