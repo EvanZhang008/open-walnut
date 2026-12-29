@@ -48,7 +48,7 @@ const READERS: Array<{ file: string; fn: string }> = [
   { file: 'src/core/org/thread-view.ts', fn: 'exchangesOfNow' },
   { file: 'src/core/org/thread-view.ts', fn: 'supersededBySummary' },
   { file: 'src/core/org/threads-model.ts', fn: 'recordReaction' },
-  { file: 'src/core/org/threads-model.ts', fn: 'preserveReaction' },
+  { file: 'src/core/org/threads-model.ts', fn: 'knownAsReceipts' },
   { file: 'src/core/org/threads-model.ts', fn: 'updateThread' },
   { file: 'src/core/org/thread-answer-ack.ts', fn: 'legacyReadMarks' },
   { file: 'src/core/org/thread-settle.ts', fn: 'settleVerdict' },

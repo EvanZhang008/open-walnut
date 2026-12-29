@@ -39,6 +39,7 @@
  * - `copies_joined` is named alone too: a message kept in two copies that differ is stored as the one text its readers are given (thread-copies-joined.ts).
  * - `asks_filed` is named alone too: a decision only its card shows gets the message that asks it (thread-ask-said.ts).
  * - `merges_said` is named alone too: a merge made before each wrote its message gets it, at its own time and handled (thread-merges-said.ts).
+ * - `read_by_time` is named alone too: words only the time of a later message of his calls read get a mark that says so (thread-read-by-time.ts).
  * - A run can be given what it leaves out (`skip`): a task's threads are not read at all, a thread is passed by as it is and in no number. The dry
  *   run keeps the list, and the write that follows it is held to that one.
  * - `asked_time` is named alone too, with nothing to look for: a question put otherwise while he was waited on gets its own time.
@@ -71,6 +72,7 @@ import type { OnePlaced, PlaceItem } from './thread-placed-list.js';
 import type { CopiesLeft, CopyApart } from './thread-copies-joined.js';
 import { lacksNumbers, numbersOf, type TextLeft, type TextPut } from './thread-text-said.js';
 import type { AskLeft, AskPut } from './thread-ask-said.js';
+import { readByTimeOf, type ReadByTimeReport } from './thread-read-by-time.js';
 import type { MergesSaid } from './thread-merges-said.js';
 import type { ReadBy } from './thread-one-shape-once.js';
 import { advanceNumberMarks, keepNumberMarks, loadNumberMarks, numberMarksNow } from './thread-numbers.js';
@@ -183,6 +185,7 @@ export interface ShapeReport {
    * what a merge left open and got its mark. `named`: only a card's own words name it; `left`: threads that stay as they are, with why.
    */
   merges?: { found: number; written: Listed<ThreadRef & { reply: string; merged: string }>; open: number; closed: number; threads: number; characters: number; marked: Listed<ThreadRef & { reply: string; merged: string }>; named: number; left: Listed<ThreadRef & { why: NonNullable<MergesSaid['left']> }> };
+  read_by_time?: ReadByTimeReport;
   /** What this run was given to leave out: how many it named, and how many tasks and threads were passed by. */
   left_out?: { named: number; tasks: number; threads: number };
   /** What is gone of the decisions he settled, as this run looked for it (the dry run of `questions` alone), and what of it is put on its thread. */
@@ -528,6 +531,7 @@ async function shapeRun(o: ShapeRun): Promise<ShapeReport> {
   if (asked.includes('copies_joined')) out.copies = copiesOf(threads);
   if (asked.includes('asks_filed')) out.asks = asksOf(threads);
   if (asked.includes('merges_said')) out.merges = mergesOf(threads);
+  if (asked.includes('read_by_time')) out.read_by_time = readByTimeOf(threads);
   if (skip) out.left_out = { named: skip.length, tasks: every.length - all.length, threads: passed };
   if (asked.includes('asked_time')) out.timed = threads.flatMap(({ at: on, is }) => (is.timed ? [{ reply: is.timed, ...on }] : []));
   out.not_adding_up = listed(faults); out.no_reader = listed(noReader); out.ms = Date.now() - t0;

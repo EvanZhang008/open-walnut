@@ -243,3 +243,28 @@ it('the repairs of old cards, beside a card that was moved, one that was merged 
   expect(await kept()).toEqual(was)
   for (const text of said) expect(text).not.toMatch(/posts stand|rails|larch|frame/i)
 })
+
+it('words only the time of his next message calls read get a read mark, served as before, and the way back takes it off', async () => {
+  type Raw = Record<string, any>
+  const T = Date.now() - 5 * 3600_000, at = (min: number) => new Date(T + min * 60_000).toISOString(), id = 'th-000000000990'
+  const his = (n: number, min: number, more: Raw): Raw => ({ id: `tm-00000000099${n}`, at: at(min), text: 'How far is it?', via: 'chat', req: 990 + n, round: 'A', n, ...more })
+  const card: Raw = { id, title: 'The van', titled: true, state: 'answered', by: `task:${task}`, tno: 990, createdAt: at(0), updatedAt: at(100), messages: [
+    his(1, 10, { answer: { text: 'The van is loaded.', at: at(20) } }),
+    his(2, 60, { replies: [{ name: 'A1', id: 'rp-000000000992', n: 3, from: 'answer', at: at(61), filedAt: at(61), text: 'It has left the yard.', kind: 'answer', placed: true, acted: { at: at(62), how: 'ack', by: 'human' } }] }),
+  ] }
+  await rewriteThreads(task, (stored) => ({ file: { ...(stored as object), threads: [...(stored as { threads: Raw[] }).threads, card] } as never, ids: new Set([id]) }))
+  const kept = async () => ((await storedThreads(task)).stored as { threads: Raw[] }).threads.find((t) => t.id === id)!
+  const served = async () => ((await call('GET', `/api/v1/tasks/${task}/threads`)).body.threads as Raw[]).find((t) => t.id === id)?.status5
+  const was = structuredClone(await kept()), seen = await served(), step = 'read_by_time', own = { node: task, thread: id, reply: 'tm-000000000991' }
+  expect(seen).toMatchObject({ thread: 'done', unrecorded: { 'tm-000000000991': 'acknowledged' } })
+  const dry = await call('POST', SHAPE, { dry_run: true, step, nodes: [task] })
+  expect([dry.status, dry.body.not_adding_up.count, dry.body.read_by_time.open, dry.body.read_by_time.left], dry.text).toMatchObject([200, 0, expect.arrayContaining([own]), []])
+  const wrote = await call('POST', SHAPE, { dry_run_at: dry.body.at, step, nodes: [task] })
+  expect([wrote.status, wrote.body.read_by_time], wrote.text).toEqual([200, dry.body.read_by_time])
+  expect([(await kept()).messages[0].readAt, await served()]).toEqual([at(60), seen])
+  expect((await call('POST', SHAPE, { dry_run: true, step, nodes: [task] })).body.read_by_time.marked).toBe(0)
+  const o = { restore: 'all', step, written: wrote.body.at }, back = await call('POST', SHAPE, { ...o, dry_run: true })
+  expect((await call('POST', SHAPE, { ...o, dry_run_at: back.body.at })).status, back.text).toBe(200)
+  expect(await kept()).toEqual(was)
+  for (const r of [dry, wrote]) expect(r.text).not.toMatch(/loaded|yard|van/i)
+})

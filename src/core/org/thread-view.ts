@@ -26,7 +26,7 @@ import { answeredSince } from './answered-since.js';
 import { answeredUpTo, asksAnswer, heldBeforeSwitch, heldForHisAct, heldOpen, holdReplaced, holdingAckRead, isInterim, personsReply, unreadReplyOf, waitsForAnswer } from './thread-answer-facts.js';
 import { toldWaits } from './still-waits.js';
 import { answerReplacedInRequests } from './thread-answer-replaced.js';
-import { freezeKept, isReadOnlyThread, keptSwitchesKey, markReadOnly } from './thread-kept.js';
+import { freezeKept, isReadOnlyThread, keptReadsSwitch, keptSwitchesKey, markReadOnly } from './thread-kept.js';
 import { switchEpoch } from '../switch-epoch.js';
 export { setAnswerReplacedRead } from './thread-answer-replaced.js';
 import { NO_ANSWER_YET } from './thread-card-words.js';
@@ -79,6 +79,20 @@ export function seenFrom(word: { at: string; filedAt?: string }): string {
   return word.filedAt && word.filedAt > word.at ? word.filedAt : word.at;
 }
 
+let timeReads: () => boolean = () => true;
+keptReadsSwitch(() => timeReads());
+/**
+ * `fn` (synchronous) with the time rule off: no message of his reads anything by when it came (readAfter), so what is still
+ * read is read by a record. For the step that gives a mark to what only this rule reads (thread-read-by-time.ts). A reading
+ * kept with the rule on never answers here, nor one of here after: the rule is in the kept key, and one read's memo is put aside.
+ */
+export function withoutTimeRule<T>(fn: () => T): T {
+  const was = timeReads, prev = memo;
+  timeReads = () => false;
+  memo = null;
+  try { return fn(); } finally { timeReads = was; memo = prev; }
+}
+
 /**
  * His message at `hisAt` came long enough after `word` to have read it. `word.filedAt`: when this
  * leader filed an answer (thread-answer-write.ts ThreadAnswer.filedAt); the later of it and `at`
@@ -86,7 +100,7 @@ export function seenFrom(word: { at: string; filedAt?: string }): string {
  * never read by it. Absent: `at` alone, as before. Pure.
  */
 export function readAfter(word: { at: string; text?: string; filedAt?: string }, hisAt: string | null | undefined): boolean {
-  if (!hisAt) return false;
+  if (!hisAt || !timeReads()) return false;
   const filed = word.filedAt ? Date.parse(word.filedAt) : NaN;
   const a = Math.max(Date.parse(word.at), Number.isFinite(filed) ? filed : -Infinity);
   const h = Date.parse(hisAt);

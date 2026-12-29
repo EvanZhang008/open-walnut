@@ -56,6 +56,9 @@
  *     { step: "merges_said", dry_run: true }     merges made before each wrote a message on the thread that stays, by the message
  *                                                each gets, at its own time and handled; then with dry_run_at; made only when
  *                                                named, that step alone, again whenever there are more
+ *     { step: "read_by_time", dry_run: true }    words of the node only the time of a later message of his calls read, on open and
+ *                                                on closed cards, each by its card and what it is kept on; then with dry_run_at
+ *                                                each gets the read mark it would have from a record. By name alone, again when there are more
  *     { counts_only: true, tasks: [ids], dry_run: true }   for tasks nobody but the server may open: old_texts, copies_joined,
  *                                                asks_filed and merges_said in one run, answered in counts alone, never an id;
  *                                                then with dry_run_at in place of dry_run. When a card's words, what is unread,

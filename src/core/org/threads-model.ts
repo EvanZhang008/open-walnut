@@ -1303,7 +1303,14 @@ export function markSeen(t: OrgThread, seenAt: string, by: ThreadWriter, at: str
 function preserveReaction(t: OrgThread): OrgThread {
   // A message joined only for its timing is no reaction until the node checked it, nor one that reads nothing (thread-view.ts readsWhatCameBefore).
   const at = t.messages.reduce((last, m) => readsWhatCameBefore(m) && m.at > last ? m.at : last, t.reactedAt ?? '');
-  let next = at ? recordReaction(t, at) : t;
+  return knownAsReceipts(t, at ? recordReaction(t, at) : t);
+}
+
+/**
+ * `next`, `t` with a change of its marks, with the read mark of each answer that only the known mark of `t` says he read: a
+ * receipt on any message ends what that mark says of the others (thread-view.ts exchangesOf). `next` itself when it says none.
+ */
+export function knownAsReceipts(t: OrgThread, next: OrgThread = t): OrgThread {
   // Legacy marks lack per-message receipts; new marks already carry their exact checked prefix.
   // Holding words with real words (heldForHisAct) are never read by a mark, his own act on their box only.
   if (t.known && !t.messages.some((m) => m.readAt) && !t.reactedAt) {
