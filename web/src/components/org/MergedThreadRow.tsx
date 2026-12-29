@@ -12,7 +12,8 @@ import { useContext } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { pressKeepingFocus } from './ack-stay-focus';
-import { fullTime, timeAgo } from '@/utils/time';
+import { fullTime } from '@/utils/time';
+import { Ago } from './card-clock';
 import { whoDid } from './closed-reason';
 import { useOpenThread } from './open-thread';
 import { SeenElsewhere } from './thread-origin';
@@ -57,7 +58,7 @@ export function MergedThreadRow({ t, state, node, backing, name, tasks, now, lis
           ? <button type="button" className="btn btn-sm btn-link btn-link-inline" data-testid="org-thread-merged-into" {...STAY_LIVE} title={into.taskTitle ? `On ${into.taskTitle}` : undefined} onClick={(e) => { if ((!elsewhere && (!into.task || into.task === node)) || !openThreadHere(into.id, e.currentTarget)) openThread(where, into.id); }}>{intoName}</button>
           : <span data-testid="org-thread-merged-into">{intoName}</span>}
         {' '}by {whoDid(into.by, { name, node, tasks })}{' \u00b7 '}
-        <span title={fullTime(into.at)}>{timeAgo(into.at, { now })}</span>
+        <span title={fullTime(into.at)}><Ago at={into.at} now={now} /></span>
         {merge && <UndoKey t={t} c={merge} state={state} busy={!!held} onPress={(c) => void press(c)} />}
       </p>
     </li>

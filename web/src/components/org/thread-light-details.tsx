@@ -5,7 +5,8 @@
  */
 import type { ReactNode } from 'react';
 import type { OrgThread } from '@/api/org-threads';
-import { fullTime, timeAgo } from '@/utils/time';
+import { fullTime } from '@/utils/time';
+import { Ago } from './card-clock';
 import type { ThreadDescription } from './thread-description';
 import { ThreadDescriptionRow } from './thread-description-row';
 import { threadSummarySource } from './thread-text-source';
@@ -49,7 +50,7 @@ export function LightDetails({ id, t, state, now, all, node, description, from, 
     <div id={id} className="thread-light-details" data-testid="org-thread-details">
       <ThreadDescriptionRow t={t} state={state} description={description} source={threadSummarySource(t)} whole />
       <p className="thread-light-line">
-        {from}{DOT}<span data-testid="org-thread-time" title={fullTime(at)}>updated {timeAgo(at, { now })}</span>
+        {from}{DOT}<span data-testid="org-thread-time" title={fullTime(at)}>updated <Ago at={at} now={now} /></span>
         {writer && <span data-testid="org-thread-writer"> by {writer}</span>}
         {watched && <>{DOT}<span data-testid="org-thread-watched">{watched}</span></>}
         {back && <>{DOT}<span data-testid="org-thread-back" data-from={back.from} title={back.why}>{back.word}</span></>}

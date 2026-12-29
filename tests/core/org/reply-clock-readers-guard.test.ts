@@ -72,7 +72,8 @@ describe('every reader of the reply clock takes the handed work', () => {
   it('the clock falls back to the registered reader, built by the one rule', () => {
     expect(code('src/core/org/thread-view.ts')).toMatch(/export function threadOverdue\(.*work: HandedWorkOf \| undefined = handedWorkNow\(\)\): ThreadOverdue \| null \{/)
     // The card passes the lookup of the tasks it holds; the reminder the lookup of its whole list.
-    expect(code('web/src/components/org/OrgThreads.tsx')).toMatch(/handedWorkOf\(tasks\)/)
+    expect(code('web/src/components/org/OrgThreads.tsx')).toMatch(/overdueWords\(t, tasks, name, now\)/)
+    expect(code('web/src/components/org/card-clock.tsx')).toMatch(/handedWorkOf\(tasks\)/)
     expect(code('src/core/org/thread-recheck.ts')).toMatch(/handedWorkOf\(tasks\)/)
     for (const m of code('src/core/org/thread-recheck.ts').matchAll(/\bhandedClock\(([^)]*)\)/g)) expect(m[1]).toBe('m, handed')
   })

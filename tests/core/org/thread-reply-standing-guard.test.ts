@@ -88,7 +88,8 @@ const READERS: Record<string, { fn: string; via: RegExp }> = {
   'src/core/org/reads-nothing.ts': { fn: 'boxAskWaits (his newest question from a box still has no reply: the overdue clock and the Stop summary of a card that stays answered)', via: /\breplyStanding\(\{ \.\.\.t, messages: t\.messages\.map\(\(m\) => \(asksAnswer\(m\)/ },
   'src/core/sessions/status-thread-pick.ts': { fn: 'needName (behind, overdue)', via: /\bsummaryBehindHim\(t\)/ },
   'src/core/org/thread-capture.ts': { fn: 'the tidy check (summary)', via: /\bsummaryBehindHim\(t\)/ },
-  'web/src/components/org/OrgThreads.tsx': { fn: 'the card\'s "No reply" line', via: /\boverdueParts\(/ },
+  'web/src/components/org/OrgThreads.tsx': { fn: 'the card\'s "No reply" line', via: /\boverdueWords\(/ },
+  'web/src/components/org/card-clock.tsx': { fn: 'overdueWords, that line\'s words and when the clock moves them', via: /\boverdueParts\(/ },
 }
 
 describe('one rule for "his last message has no reply"', () => {

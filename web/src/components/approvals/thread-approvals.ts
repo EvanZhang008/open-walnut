@@ -70,6 +70,18 @@ export function threadApprovals(
   return out;
 }
 
+/** `all` with `t`, a card's thread as it is drawn, in its own row's place (appended when the list no longer holds it): `all` itself where it is that row. */
+function asDrawn(all: readonly OrgThread[], t: OrgThread): readonly OrgThread[] {
+  const own = all.filter((x) => x.id === t.id);
+  if (!own.length) return [...all, t];
+  return own.every((x) => x === t) ? all : all.map((x) => (x.id === t.id ? t : x));
+}
+
+/** The approvals the card of `t` shows, among the node's threads: none on a closed thread. Pure, by the lists' identity as threadApprovals. */
+export function approvalsOn(t: OrgThread, all: readonly OrgThread[], approvals: readonly Approval[], tasks: readonly Pick<Task, 'id' | 'parent_task_id'>[]): Approval[] {
+  return t.closed || !approvals.length ? [] : threadApprovals(asDrawn(all, t), approvals, tasks).get(t.id) ?? [];
+}
+
 /**
  * The threads to bring into sight for approvals not shown yet (`seen`, approval ids, which this
  * adds them to): each open thread holding one, once (useRevealApprovalThreads). Pure but for `seen`.

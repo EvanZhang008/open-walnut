@@ -92,7 +92,7 @@ import { LightHead } from './thread-light-head';
 import { useWatchBar, WatchKey } from './ThreadWatchBar';
 import { LightReply } from './thread-light-reply';
 import { useRowDisclosure } from '@/components/sessions/row-disclosure';
-import { timeAgo } from '@/utils/time';
+import { Ago } from './card-clock';
 import { requestBoxes } from './request-one-answer';
 import { withUnreadDrawn } from './drawn-keys';
 import { poppedCardAck } from './thread-card-ack';
@@ -438,7 +438,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
         // Else its decision says its question in its own box (boxed), or the card's question line.
         {...(names ? { question: <><CardHeadName t={t} title={readWhole ? true : state} {...(t.heldAsk?.ask ? { ask: t.heldAsk.ask } : {})} {...watchKey} drawn={headDrawn} desc={desc} line={headLine} />{(keysBelow ? askHeld && askRow : askShown) ? <AgentText compact inline {...threadSummarySource(t)} text={askRow} shortLinks testId="org-thread-popped-ask" /> : null}</> } : decision ? {} : { question: <AgentText compact inline {...threadSummarySource(t)} text={askRow || t.title} shortLinks testId="org-thread-popped-ask" /> })}
         {...(lightCard ? { question: <>
-          <LightHead t={t} state={readWhole ? undefined : state} line={headLine} needs={badge.group === 'needs' || badge.group === 'read'} word={badge.label} ago={inTime ? <>updated {timeAgo(t.updatedAt, { now })}</> : null} open={details} onOpen={setDetails} controls={detailsId}
+          <LightHead t={t} state={readWhole ? undefined : state} line={headLine} needs={badge.group === 'needs' || badge.group === 'read'} word={badge.label} ago={inTime ? <>updated <Ago at={t.updatedAt} now={now} /></> : null} open={details} onOpen={setDetails} controls={detailsId}
             tools={{ snooze: { current: until, to: (at) => void leave.patch({ snooze: at }) }, ...(toThread && oneAnswer && !replies ? { reply: () => setReplies(true) } : {}), unread: () => (boxed ? bringBack(leave, t, boxes) : null) }} />
           {details && <LightDetails id={detailsId} t={t} state={state} node={node} description={description} words={cardWords} from={fromBelow} at={t.updatedAt} now={now} />}
           {(keysBelow ? askHeld && askRow : askShown) ? <AgentText compact inline {...threadSummarySource(t)} text={askRow} shortLinks testId="org-thread-popped-ask" /> : null}

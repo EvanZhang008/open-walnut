@@ -20,6 +20,7 @@ const CALLERS: Record<string, string> = {
   'src/web/routes/org-threads-v1.ts': 'GET /thread-states: backingNode of the task whose threads are read',
   'web/src/components/org/thread-badge.ts': 'the badge hands its `node` to the rule; each component passes backingNode',
   'web/src/components/org/OrgThreads.tsx': 'the list and its cards: backingNode(owner)',
+  'web/src/components/org/card-clock.tsx': 'clockRules, what the clock moves on a card: backingNode(owner), as the card\'s own badge',
   'web/src/components/org/ThreadTimeList.tsx': 'By conversation, the line at the end a conversation that is not for him now is under: backingNode(owner), as the list\'s own groups',
   'web/src/components/org/MergedThreadRow.tsx': 'a closed record: `backing`, the list\'s backingNode(owner)',
   'web/src/components/org/PoppedThreadCard.tsx': 'a thread of a task below: `backing`, the list\'s backingNode(owner)',

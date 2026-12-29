@@ -9,11 +9,11 @@
  * tests/web/thread-pane-one-card-draws.test.ts): most by identity; the few the list makes anew on
  * every update by what the card reads of them:
  *   all     the whole list: the card reads only the thread it follows (its title), its parent line
- *           (ThreadParentLine linesOf) and the approvals of its work (ThreadApprovals); while any
- *           approval is in the store, the card draws with every draw of the list, as before
- *   now     the list's clock (Date.now() at each update, and at each minute): by what it does to the
- *           times this card's own thread and its tasks hold, so a minute draws a card that says "5m ago"
- *           and keeps one that still says "3h ago" (2026-12-28: each minute drew every card of the list)
+ *           (ThreadParentLine linesOf) and the approvals of its work (ThreadApprovals): a card that shows
+ *           one draws with every change of the list, any other does not
+ *   now     the list's clock (Date.now() at each update, and at each minute): by what the card's own rules
+ *           make of it (card-clock.tsx clockRules), never by the times its record holds: with dozens of
+ *           messages one of those passes some step nearly every minute (2026-12-28: half the list, each minute)
  *   shared  the answers shared by several threads: by its members
  *   t       the thread's row by identity, less the list's own mark on it (`left`, thread-left.ts: he acted on it): which list
  *           it stands in reads the mark, no card draws it, and it comes and goes around every press of his
@@ -31,10 +31,11 @@
 import type { Task } from '@open-walnut/core';
 import type { OrgThread } from '@/api/org-threads';
 import { approvalsSnapshot } from '@/components/approvals/approvals-store';
+import { approvalsOn } from '@/components/approvals/thread-approvals';
 import { experimentalOn } from '@/hooks/useExperimental';
 import { sameJson } from '@/utils/same-json';
-import { timeAgo } from '@/utils/time';
 import { threadTaskIds } from '@open-walnut/thread-groups';
+import { clockRules } from './card-clock';
 import { taskNamed, threadTaskWords } from './thread-tasks';
 import { linesOf } from './ThreadParentLine';
 import type { ThreadItem } from './OrgThreads';
@@ -47,40 +48,10 @@ const same = <T,>(a: T, b: T): boolean => Object.is(a, b);
 /** The same minute of the clock. */
 export const sameMinute = (a: number, b: number): boolean => Math.floor(a / 60_000) === Math.floor(b / 60_000);
 
-const TIME = /^\d{4}-\d\d-\d\d/;
-const timesHeld = new WeakMap<object, readonly string[]>();
-/** Every time a record holds, at any depth. */
-function timesOf(record: object): readonly string[] {
-  let times = timesHeld.get(record);
-  if (!times) {
-    const found = new Set<string>();
-    const walk = (x: unknown): void => {
-      if (typeof x === 'string') { if (x.length <= 35 && TIME.test(x) && Number.isFinite(Date.parse(x))) found.add(x); }
-      else if (x && typeof x === 'object') for (const v of Object.values(x)) walk(v);
-    };
-    walk(record);
-    timesHeld.set(record, (times = [...found]));
-  }
-  return times;
-}
-/** A time still to come is read by the minute from this long before it: a deadline is told a day ahead (thread-view.ts NEEDS_QUIET_MS). */
-const NEAR_MS = 25 * 3600_000;
-/** The step and the reach of the limits a card's rules count from a time: 30 minutes to a late reply, a day to the archive, a day and 30 minutes to an ask gone quiet. */
-const LIMIT_STEP_MS = 30 * 60_000, LIMIT_REACH_MS = 48 * 3600_000;
-/** What the clock makes of one time: its age in words, and the limits it has passed. */
-function clockReads(at: string, now: number): string | number {
-  const age = now - Date.parse(at);
-  if (age < 0) return age < -NEAR_MS ? 'ahead' : Math.floor(now / 60_000);
-  return age < LIMIT_REACH_MS ? `${timeAgo(at, { now })} ${Math.floor(age / LIMIT_STEP_MS)}` : timeAgo(at, { now });
-}
 const dayOf = (now: number): string => new Date(now).toDateString();
-/** The clock moved nothing this card draws: no age, no limit, and not the day ("today", "yesterday"). */
+/** The clock moved nothing this card draws: none of its rules (card-clock.tsx clockRules), and not the day ("today", "yesterday"). Its ages draw themselves. */
 function sameClock(a: number, b: number, _prev: ItemProps, next: ItemProps): boolean {
-  if (sameMinute(a, b)) return true;
-  // The node's own ask is drawn from the task's record, whose times the thread does not hold.
-  if (next.t.heldAsk || dayOf(a) !== dayOf(b)) return false;
-  const ids = statusTasks(next.t);
-  return [next.t, ...next.tasks.filter((x) => ids.has(x.id))].every((x) => timesOf(x).every((at) => clockReads(at, a) === clockReads(at, b)));
+  return sameMinute(a, b) || (dayOf(a) === dayOf(b) && clockRules(next, a) === clockRules(next, b));
 }
 
 function sameSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
@@ -90,13 +61,16 @@ function sameSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   return true;
 }
 
+function hasApproval({ t, all, tasks }: ItemProps): boolean {
+  const { items, done } = approvalsSnapshot();
+  return approvalsOn(t, all, [...items.values(), ...Object.values(done)], tasks).length > 0;
+}
+
 /** What a card reads of the whole list besides its own thread (see the header). */
 function sameReads(a: readonly OrgThread[], b: readonly OrgThread[], prev: ItemProps, next: ItemProps): boolean {
-  // An approval in the store: drawn again with the list, as before. Not by identity: a card kept since
-  // an earlier list (memo compares with the last list given, not the one it drew) would place a new
-  // approval by that older list.
-  const { items, done } = approvalsSnapshot();
-  if (items.size || Object.keys(done).length) return false;
+  // An approval it shows, or would now: placed among all the threads and tasks, so any change of either draws it. One that comes
+  // later is placed again then: the list draws for it, and `prev` is what the card drew with (React's memo keeps those props).
+  if ((a !== b || prev.tasks !== next.tasks) && (hasApproval(prev) || hasApproval(next))) return false;
   if (a === b) return true;
   const id = next.t.id;
   if (prev.t.follows !== next.t.follows) return false;

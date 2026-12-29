@@ -25,17 +25,10 @@ import type { OrgThread } from '@/api/org-threads';
 import { openApproval, useApprovals, type ApprovalsState } from './approvals-store';
 import { ApprovalBody, ApprovalPlainKeysContext, ApprovalPressContext, ApprovalStayLabelContext, settledWord, takeCardPress, useNow, type CardPress } from './ApprovalPrompts';
 import './approvals.css';
-import { threadApprovals, threadsToReveal } from './thread-approvals';
+import { approvalsOn, threadApprovals, threadsToReveal } from './thread-approvals';
 
 /** One approval as the card last drew it live: what a stay draws while his answer on it greys (never an empty box). */
 interface Drawn { a: Approval; s: ApprovalsState; now: number }
-
-/** `all` with `t` in its own row's place (appended when the list no longer holds it). Pure. */
-export function asDrawn(all: readonly OrgThread[], t: OrgThread): OrgThread[] {
-  let found = false;
-  const out = all.map((x) => (x.id === t.id ? ((found = true), t) : x));
-  return found ? out : [...out, t];
-}
 
 /** The approvals this thread's card shows: none on a closed thread. */
 export function ThreadApprovals({ t, all, tasks, state }: { t: OrgThread; all: readonly OrgThread[]; tasks: readonly Task[]; state: OrgThreadsState }) {
@@ -47,7 +40,7 @@ export function ThreadApprovals({ t, all, tasks, state }: { t: OrgThread; all: r
   // (its live row closed by that press, or gone from a lead's list) still takes an approval that comes
   // for its work (QA 2026-12-10 r3: one on a card greyed whole showed only in the corner card).
   const mine = useMemo(
-    () => (t.closed ? [] : threadApprovals(asDrawn(all, t), [...items.values(), ...Object.values(done)], tasks).get(t.id) ?? []),
+    () => approvalsOn(t, all, [...items.values(), ...Object.values(done)], tasks),
     [items, done, all, tasks, t],
   );
   // His answer greys the card (or that approval alone: useAckStay.tsx `approved`); either way the

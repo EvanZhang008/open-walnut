@@ -15,7 +15,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
-import { createElement, act, useEffect, useRef } from '../../web/node_modules/react/index.js'
+import { createElement, act, useEffect, useRef, useSyncExternalStore } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import { EXPERIMENTAL_FEATURES, experimentalEnabled } from '../../src/core/experimental'
@@ -84,6 +84,14 @@ vi.mock('../../web/src/hooks/useExperimental', async (orig) => ({
   useExperimental: (k: string) => experimentalEnabled(flags, k as never),
   experimentalOn: (k: string) => experimentalEnabled(flags, k as never),
 }))
+// The page's minute clock (a line's own age reads it), turned with the list's by the cases that turn time: its timer waits a real minute.
+const minute = vi.hoisted(() => ({ at: null as number | null, told: new Set<() => void>() }))
+vi.mock('@/utils/minute-clock', async (orig) => {
+  const real = await orig<typeof import('../../web/src/utils/minute-clock')>()
+  const listen = (cb: () => void) => { minute.told.add(cb); const off = real.subscribeMinute(cb); return () => { minute.told.delete(cb); off() } }
+  const none = () => () => {}, read = () => minute.at ?? real.minuteNow()
+  return { ...real, useMinuteNow: (on = true) => useSyncExternalStore(on ? listen : none, read, read) }
+})
 const plain = (text: string) => `<p>${String(text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p>`
 vi.mock('@/utils/markdown', async (orig) => ({ ...(await orig<Record<string, unknown>>()), renderMarkdownWithRefs: plain, renderMarkdown: plain }))
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
@@ -94,6 +102,7 @@ const { useOrgThreads, resetOrgThreadsForTest } = await import('../../web/src/co
 const { CHAT_IN_VIEW, ChatBeside } = await import('../../web/src/components/org/thread-chat-beside')
 const { ThreadsFoundContext } = await import('../../web/src/components/org/threads-found')
 const { makeTaskRowsForTests, TaskRowsProviderForTests } = await import('../../web/src/contexts/TasksContext')
+const { applyApprovalEvent, resetApprovalsForTest } = await import('../../web/src/components/approvals/approvals-store')
 
 const { exchangesWorkedOut } = await import('../../src/core/org/thread-view')
 const { setKeptFreeze } = await import('../../src/core/org/thread-kept')
@@ -115,6 +124,27 @@ function threadOf(n: number): OrgThread {
     id, title: `Water the ${crop} bed ${n}`, titled: true, state, createdAt: at(300 - n), updatedAt: at(100 - n),
     tasks: [`task-bed-${String(n).padStart(4, '0')}`], reply: `The ${crop} bed ${n} gets two litres a day.`, replyIs: 'reply', replyAt: at(100 - n),
     messages: [{ id: `tm-garden${String(n).padStart(4, '0')}`, at: at(200 - n), text: `How much water for the ${crop} bed ${n}?`, via: 'chat', answer: { text: `Two litres a day for bed ${n}.`, at: at(100 - n) } }],
+  } as unknown as OrgThread
+}
+
+/** The same numbers at every run, 0 to 1. */
+function numbers(seed: number): () => number {
+  let s = seed
+  return () => { s = (s * 1103515245 + 12345) % 2147483648; return s / 2147483648 }
+}
+/** Thread n of a list as full as a busy node's: 20 to 60 messages over two days, each answered, 14 of 45 with a task, 11 changed within the hour. */
+function fullThread(n: number, next: () => number, ago: (min: number) => string): OrgThread {
+  const id = `th-garden${String(n).padStart(4, '0')}`, crop = CROPS[n % CROPS.length]
+  const newest = n % 4 === 0 ? 2 + next() * 56 : 70 + next() * 1400
+  const ages = Array.from({ length: 20 + Math.floor(next() * 41) }, () => newest + 1 + next() * (2880 - newest)).sort((a, b) => b - a)
+  ages[ages.length - 1] = newest + 3
+  const messages = ages.map((age, i) => {
+    const last = i === ages.length - 1, answered = last ? newest : age - Math.min(1, age / 2)
+    return { id: `tm-garden${n}x${i}`, at: ago(age), text: `Question ${i} on the ${crop} bed ${n}?`, via: 'chat', answer: { text: `Answer ${i} on the ${crop} bed ${n}.`, at: ago(answered), ...(last ? {} : { readAt: ago(answered / 2 + newest / 2) }) } }
+  })
+  return {
+    id, title: `Water the ${crop} bed ${n}`, titled: true, state: n % 5 === 0 ? 'needs' : n % 5 === 1 ? 'working' : 'answered', createdAt: ago(2900), updatedAt: ago(newest),
+    ...(n % 3 === 1 && n < 42 ? { tasks: [`task-bed-${String(n).padStart(4, '0')}`] } : {}), reply: `The ${crop} bed ${n} gets two litres a day.`, replyIs: 'reply', replyAt: ago(newest), messages,
   } as unknown as OrgThread
 }
 
@@ -142,13 +172,16 @@ const followUp = async () => true
 let found: { slot: HTMLElement; rows: Array<{ node: string; threadId: string; title: string; closed: boolean }>; query: string } | null = null
 /** The list's clock, when a case turns it (else the list's own). */
 let clock: number | null = null
+/** Every group and list of the pane open, when a case reads the cards in them. */
+let foldMemory: { opened: ReadonlySet<string>; set: () => void } | null = null
+const ALL_OPEN = { opened: new Set(['needs', 'read', 'working', 'waiting', 'known', 'finished', 'done', 'archived', 'triage', 'snoozed', 'hidden', 'closed']), set: () => {} }
 /** The page's task store, for the cases where a task is written and no thread is. */
 let store: ReturnType<typeof makeTaskRowsForTests> | null = null
 function Pane() {
   state = useOrgThreads(NODE, true)
   // The rows as every draw gets them, the changed ones and those his press is ahead of the server on too: a write in place throws.
   frozen(state.threads)
-  const pane = createElement(ChatBeside.Provider, { value: CHAT_IN_VIEW }, createElement(OrgThreads, { name: 'Garden', owner: owner as never, state, onFollowUp: followUp, place: 'chat-pane', ...(clock ? { now: clock } : {}) }))
+  const pane = createElement(ChatBeside.Provider, { value: CHAT_IN_VIEW }, createElement(OrgThreads, { name: 'Garden', owner: owner as never, state, onFollowUp: followUp, place: 'chat-pane', ...(clock ? { now: clock } : {}), ...(foldMemory ? { foldMemory } : {}) }))
   const page = createElement(MemoryRouter, null, found ? createElement(ThreadsFoundContext.Provider, { value: found }, pane) : pane)
   return store ? createElement(TaskRowsProviderForTests, { value: store }, page) : page
 }
@@ -184,6 +217,7 @@ beforeEach(() => {
   owner = OWNER
   ;(globalThis as { __walnutRenderCounts?: Record<string, number> }).__walnutRenderCounts = {}
   resetOrgThreadsForTest()
+  resetApprovalsForTest()
   bus.clear()
   api.calls = 0
   api.patches = []
@@ -203,6 +237,8 @@ afterEach(async () => {
   found = null
   store = null
   clock = null
+  minute.at = null
+  foldMemory = null
   document.body.innerHTML = ''
   for (const k of Object.keys(flags)) delete flags[k]
 })
@@ -625,6 +661,138 @@ for (const [label, set] of SWITCHES) {
       })
     })
 
+    // 2026-12-28, the user's own list after that: 21 and more of 42 cards still drew at each whole minute. Its threads hold
+    // dozens of messages each, whose times pass some half hour nearly every minute, and tasks written all the time.
+    describe('threads as full as his', () => {
+      const MIN = 60_000, HOUR = 60
+      const noon = (() => { const d = new Date(NOW); d.setHours(12, 0, 1, 0); return d.getTime() })()
+      const ago = (min: number) => new Date(noon - min * MIN).toISOString()
+      beforeEach(() => {
+        vi.setSystemTime(noon)
+        clock = noon
+        const next = numbers(7)
+        // With every experiment on each card is several times the work to mount, and half of them say the same.
+        api.list = Array.from({ length: flags.threads_light_card ? 23 : 45 }, (_, i) => fullThread(i + 1, next, ago))
+        const row = (id: string) => ({ id, title: `Bed work ${id.slice(-4)}`, status: 'in_progress', phase: 'IN_PROGRESS', session_ids: [], updated_at: ago(next() * HOUR), user_status: { state: next() < 0.5 ? 'waiting' : 'working', at: ago(next() * HOUR) } })
+        store = makeTaskRowsForTests([{ ...row(NODE), ...OWNER }, ...(api.list as OrgThread[]).flatMap((t) => (t.tasks ?? []).map(row))] as never, false, null)
+      })
+      const turn = async (ms: number) => { clock = noon + ms; vi.setSystemTime(clock); await act(async () => { minute.at = clock; for (const cb of [...minute.told]) cb(); root!.render(createElement(Pane)) }); await settle() }
+
+      /** A card as drawn, less the ages that draw themselves. */
+      const drawnAs = (id: string): string => {
+        const copy = cardOf(id)?.cloneNode(true) as HTMLElement | undefined
+        for (const el of copy?.querySelectorAll('[data-testid="org-thread-time"]') ?? []) el.textContent = ''
+        return copy?.outerHTML ?? ''
+      }
+      const ageOf = (id: string) => byTestId(cardOf(id), 'org-thread-time')?.textContent ?? ''
+
+      it('a minute draws a card only when what it says besides its age changed, and every age still moves', async () => {
+        const first = await mountPane()
+        expect(first.length).toBeGreaterThan(20)
+        let ages = 0
+        for (let m = 1; m <= 4; m++) {
+          const was = new Map(first.map((id) => [id, [drawnAs(id), ageOf(id)] as const]))
+          await turn(m * MIN)
+          const drawn = cardsDrawn()
+          expect(drawn.filter((id) => drawnAs(id) === was.get(id)?.[0]), `minute ${m}: cards drawn with nothing new on them`).toEqual([])
+          expect(drawn.length, `minute ${m}: cards drawn`).toBeLessThanOrEqual(3)
+          ages += first.filter((id) => ageOf(id) !== was.get(id)![1]).length
+        }
+        // Not green with a clock that stands still. (The lighter card's head says no age.)
+        if (!flags.threads_light_card) expect(ages, 'ages that moved in four minutes').toBeGreaterThan(20)
+      })
+
+      /** What the page says of every card: its words, its group and its marks, in the order drawn. */
+      const says = () => [...host.querySelectorAll('[data-testid="org-thread"], [data-testid="org-thread-folded"]')].map((el) => [el.getAttribute('data-thread-id'), el.getAttribute('data-group'), el.getAttribute('data-snoozed'), el.textContent].join(' | '))
+      /** Each time in turn: the list as it kept its cards says what a list drawn new at that time says. */
+      const sameAsNew = async (mins: readonly number[]) => {
+        await mountPane()
+        for (const min of mins) {
+          await turn(min * MIN)
+          const kept = says()
+          await act(async () => { root!.unmount() })
+          root = createRoot(host)
+          await mountPane()
+          expect(kept, `${min} minutes on`).toEqual(says())
+        }
+      }
+
+      /** Each limit the clock passes on a card, five and a half minutes from now: the thread, and the task it reads. */
+      const LIMITS: Record<string, { over: Record<string, unknown>; task?: Record<string, unknown> }> = {
+        'its snooze ends': { over: { state: 'needs', snoozed: { until: ago(-5.5), at: ago(1), by: 'human' } } },
+        'it was closed a day ago': { over: { state: 'answered', closed: { at: ago(24 * HOUR - 5.5), by: 'human' } } },
+        'its time in Pending triage ends': { over: { state: 'working', tasks: [], reply: undefined, replyAt: undefined, forNow: ago(24.5), messages: [{ id: 'tm-triage', at: ago(24.5), text: 'And the pots?', via: 'chat' }] } },
+        'its reply is an hour late': { over: { state: 'working', tasks: [], reply: undefined, replyAt: undefined, updatedAt: ago(54.5), messages: [{ id: 'tm-late', at: ago(54.5), text: 'And the hoses?', via: 'chat' }] } },
+        'its ask is quiet for a day': { over: { state: 'needs', tasks: [], updatedAt: ago(24.5 * HOUR - 5.5), messages: [{ id: 'tm-quiet', at: ago(24.5 * HOUR - 4.5), text: 'Which hose?', via: 'chat', answer: { text: 'The green one or the red one?', at: ago(24.5 * HOUR - 5.5) } }] } },
+        'its task is due in less than a day': { over: { state: 'needs', tasks: ['task-bed-0004'], updatedAt: ago(8 * HOUR), messages: [{ id: 'tm-due', at: ago(8 * HOUR + 1), text: 'Which seeds?', via: 'chat', answer: { text: 'Beans or peas?', at: ago(8 * HOUR) } }] }, task: { id: 'task-bed-0004', due_date: ago(-(23.5 * HOUR + 5.5)) } },
+        'the question it handed on is an hour late': { over: { state: 'working', tasks: ['task-bed-0004'], updatedAt: ago(54.5), messages: [{ id: 'tm-handed', at: ago(200), text: 'Who cuts the hedge?', via: 'chat', answer: { text: 'Asked the hedge task.', at: ago(199), interim: true, handedTo: ['task-bed-0004'] } }] }, task: { id: 'task-bed-0004', user_status: { state: 'waiting', at: ago(54.5) } } },
+        'the snooze of a thread from a task below ends': { over: { state: 'needs', owner: { task_id: 'task-bed-0004', title: 'Hedge work' }, snoozed: { until: ago(-5.5), at: ago(1), by: 'human' } }, task: { id: 'task-bed-0004', parent_task_id: NODE } },
+      }
+      const moved = (x: unknown, by: number): unknown => (typeof x === 'string' && /^\d{4}-\d\d-\d\dT/.test(x) ? new Date(Date.parse(x) + by * MIN).toISOString()
+        : Array.isArray(x) ? x.map((y) => moved(y, by)) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, moved(v, by)])) : x)
+      /** `t` with the limit `what`, passing `by` minutes later than the table says, and with a task of its own. */
+      const limited = (t: OrgThread, what: string, by = 0): OrgThread => {
+        const { over, task } = LIMITS[what]!, n = t.id.slice(-4), id = `task-limit-${n}`
+        if (task) store!.latest = [...store!.latest, { title: `Hedge work ${n}`, status: 'in_progress', phase: 'IN_PROGRESS', session_ids: [], ...(moved(task, by) as object), id } as never]
+        return { ...t, ...JSON.parse(JSON.stringify(moved(over, by)).replaceAll('task-bed-0004', id).replace(/"id":"tm-(\w+)"/g, `"id":"tm-$1-${n}"`)) as object } as OrgThread
+      }
+
+      /** The first `n` of them with their last messages alone: a case about a limit mounts its list again and again. */
+      const slim = (n: number): OrgThread[] => (api.list as OrgThread[]).slice(0, n).map((t) => ({ ...t, messages: t.messages.slice(-2) }) as OrgThread)
+
+      it('each limit the clock passes on a card is on it in that minute, as on a list drawn new', async () => {
+        foldMemory = ALL_OPEN
+        const what = Object.keys(LIMITS), of = slim(16).filter((_, i) => i % 2 === 1)
+        api.list = [...of.map((t, i) => limited(t, what[i]!)), ...slim(8).filter((_, i) => i % 2 === 0)]
+        await mountPane()
+        await turn(4 * MIN)
+        const before = says()
+        cardsDrawn()
+        await turn(6 * MIN)
+        const kept = says(), drawn = cardsDrawn()
+        // Not green with a limit no card reads: each of these cards says something else after its own.
+        const line = (list: string[], id: string) => list.find((x) => x.startsWith(id))?.replace(/\d+[mh] ago/g, '')
+        expect(of.map((t, i) => (line(before, t.id) && line(before, t.id) !== line(kept, t.id) ? '' : what[i])).filter(Boolean), 'limits that changed nothing on their card').toEqual([])
+        expect(drawn.filter((id) => !of.some((t) => t.id === id)), 'cards drawn with no limit passed').toEqual([])
+        await act(async () => { root!.unmount() })
+        root = createRoot(host)
+        await mountPane()
+        expect(kept).toEqual(says())
+      })
+
+      it('limits of every kind at times of every kind, details open: at each time the list says what one drawn new says', async () => {
+        foldMemory = ALL_OPEN
+        const next = numbers(11), what = Object.keys(LIMITS)
+        api.list = slim(10).map((t, i) => (i % 5 ? limited(t, what[i % what.length]!, Math.floor(next() * 60)) : t))
+        await mountPane()
+        for (const k of [...host.querySelectorAll('[data-testid="org-thread-details-key"]')].slice(0, 4)) await act(async () => { (k as HTMLElement).click() })
+        await act(async () => { root!.unmount() })
+        root = createRoot(host)
+        await sameAsNew([...Array.from({ length: 3 }, () => Math.floor(next() * 70)).sort((x, y) => x - y), 11 * HOUR, 26 * HOUR])
+      })
+
+      it('an approval waits: another thread\'s update draws that thread\'s card and the one that shows the approval, no other', async () => {
+        api.list = slim(16)
+        const first = await mountPane()
+        const [holds, target] = ['th-garden0004', 'th-garden0002']
+        await act(async () => { applyApprovalEvent({ id: 'ap-hose', what: 'Open the main tap', digest: 'd', mode: 'click', requester: { host: 'shed', taskId: 'task-bed-0004' }, createdAt: ago(1), expiresAt: ago(-60), status: 'pending' } as never) })
+        await settle()
+        expect(first).toContain(holds)
+        expect(cardOf(holds).textContent).toContain('Open the main tap')
+        cardsDrawn()
+        replyOn(target, 'The bed is mulched and watered.')
+        await emit('org-threads:changed', { taskId: NODE })
+        await settle()
+        expect(cardsDrawn().filter((id) => id !== holds)).toEqual([target])
+        // A newer thread takes the task that asks: the approval goes with it, off the card that showed it.
+        api.list = (api.list as OrgThread[]).map((t) => (t.id === target ? { ...t, tasks: ['task-bed-0004'], updatedAt: new Date(Date.now() + 1_000).toISOString() } as OrgThread : t))
+        await emit('org-threads:changed', { taskId: NODE })
+        await settle()
+        expect(cardOf(holds).textContent).not.toContain('Open the main tap')
+        expect(cardOf(target).textContent).toContain('Open the main tap')
+      })
+    })
+
     // The same day: each whole minute drew every card of the list, though most of them said "3h ago" before and after.
     describe('the clock moves and nothing else', () => {
       const MIN = 60_000
@@ -640,7 +808,7 @@ for (const [label, set] of SWITCHES) {
           return { ...t, createdAt: ago(age + 3 * 1440), updatedAt: ago(age), replyAt: ago(age), messages: t.messages.map((m) => ({ ...m, at: ago(age + 2 * 1440), answer: { ...m.answer!, at: ago(age) } })) } as OrgThread
         })
       })
-      const turn = async (ms: number) => { clock = noon + ms; vi.setSystemTime(clock); await act(async () => { root!.render(createElement(Pane)) }); await settle() }
+      const turn = async (ms: number) => { clock = noon + ms; vi.setSystemTime(clock); await act(async () => { minute.at = clock; for (const cb of [...minute.told]) cb(); root!.render(createElement(Pane)) }); await settle() }
 
       it('a minute draws only the cards whose age it moves', async () => {
         const first = await mountPane()
@@ -648,7 +816,9 @@ for (const [label, set] of SWITCHES) {
         await turn(MIN)
         const drawn = cardsDrawn()
         expect(drawn.filter((id) => !['0001', '0002', '0003', '0005', '0006'].includes(id.slice(-4))), 'cards whose words the minute did not move').toEqual([])
-        expect(drawn.length, 'a card of the last hour says its new age').toBeGreaterThan(0)
+        // A card of the last hour says its new age, drawn or not: the age draws itself (card-clock.tsx Ago). The lighter card's head says none.
+        if (flags.threads_light_card) expect(drawn.length, 'a card of the last hour says its new age').toBeGreaterThan(0)
+        else expect(['0002', '0003'].map((n) => byTestId(cardOf(`th-garden${n}`), 'org-thread-time')?.textContent), 'a card of the last hour says its new age').toEqual(['updated 11m ago', 'updated 16m ago'])
       })
 
       it('every card says what a list drawn new at that time says', async () => {

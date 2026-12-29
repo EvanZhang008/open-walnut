@@ -56,14 +56,14 @@ import { OrgThreadsWatching, type WatchingCopy } from './OrgThreadsWatching';
 import { WatchGrip } from './watch-grip';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import type { Task } from '@open-walnut/core';
-import { cardMessages, cardView, changedForHimAt, exchangesOf, hasUnreadReply, messagesOnEntries, orderedForHim, overdueParts, plainLine, replyIsCardIn, threadDeadline, sharedAnswers, watchedNow, watchingOf, type SummaryLine } from '@open-walnut/thread-view';
+import { cardMessages, cardView, changedForHimAt, exchangesOf, hasUnreadReply, messagesOnEntries, orderedForHim, plainLine, replyIsCardIn, sharedAnswers, watchedNow, watchingOf, type SummaryLine } from '@open-walnut/thread-view';
 import { ICON_EYE, ICON_EYE_FILLED } from '@/components/common/Icons';
 import { DisclosureButton } from '@/components/controls';
 import { AgentText } from '@/components/common/AgentText';
 import { useEntityClickHandler } from '@/hooks/useEntityClickHandler';
 import { useAgentFileOpener } from '@/hooks/useAgentFileOpener';
 import { THREAD_LIST_SOURCE, threadAnswerSource, threadOpenerSource, threadStandInSource, threadSummarySource } from './thread-text-source';
-import { fullTime, timeAgo } from '@/utils/time';
+import { fullTime } from '@/utils/time';
 import { useExperimental, useExperimentalFlags } from '@/hooks/useExperimental';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
 import type { OrgThreadsState } from './useOrgThreads';
@@ -136,7 +136,7 @@ import { useRowDisclosure } from '@/components/sessions/row-disclosure';
 import { takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
 import { heldDecisionOf } from './thread-decision-words';
 import { resolveTaskSessionId } from '@/utils/session-status';
-import { backingNode, type WorkingTasks, THREAD_GROUPS, ackCardLine, backFromKnown, doneKind, drawnGroups, groupThreads, handedWorkOf, inAcknowledged, isKnown, resultOver } from '@open-walnut/thread-groups';
+import { backingNode, type WorkingTasks, THREAD_GROUPS, ackCardLine, backFromKnown, doneKind, drawnGroups, groupThreads, inAcknowledged, isKnown, resultOver } from '@open-walnut/thread-groups';
 import { ThreadParentLine, useParentLine } from './ThreadParentLine';
 import './done-kind-switch';
 import { changeOnLine, ThreadUndoLine } from './ThreadUndoLine';
@@ -200,8 +200,9 @@ import { useThreadSweep } from './useThreadSweep';
 import type { TimeNeeds } from './time-needs';
 import { useNeedsHim } from './thread-needs-him';
 import { ThreadsFound } from './threads-found';
-import { sameItemProps } from './thread-item-same';
+import { sameItemProps, sameMinute } from './thread-item-same';
 import { sameListProps } from './thread-list-same';
+import { Ago, CardClockContext, overdueWords } from './card-clock';
 import { useCardsState } from './cards-state';
 import { useAckStayAttrs, useAckStaysOf } from './ack-stay-store';
 import '@/styles/org-threads.css';
@@ -253,9 +254,7 @@ interface Props {
 const knownHere = (t: OrgThread): boolean => !t.askedIn && !t.owner && isKnown(t);
 
 /** Why it is closed, in the words every closed row uses (closed-reason.ts), and when. */
-function closedWords(t: OrgThread, w: Writers, now: number): string {
-  return `${closedReason(t, w)} \u00b7 ${timeAgo(t.closed!.at, { now })}`;
-}
+const closedWords = (t: OrgThread, w: Writers, now: number): ReactNode => <>{`${closedReason(t, w)} \u00b7 `}<Ago at={t.closed!.at} now={now} /></>;
 
 /** A held ask drawn outside the Threads view (ThreadAskCard): its answer predicted on the click, and the list's own tools left of its Snooze. */
 export interface HeldAskSlot { onAnswer?: (id: string, said?: string) => AnswerSettle; tools?: ReactNode }
@@ -502,9 +501,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // It sat too long with nothing from the node: the card says so (core/org/thread-view.ts threadOverdue).
   const quietAck = doneKind(t);
   // A question handed on to a task that works keeps no clock: the card's row alone says where it is (thread-view.ts threadOverdue).
-  const handedWork = useMemo(() => handedWorkOf(tasks), [tasks]);
-  // Its parts a line each, so what is held is one value.
-  const overdueNow = closed || snoozed ? null : overdueParts(t, name, now, (iso) => timeAgo(iso, { now }), threadDeadline(t, tasks, now), handedWork)?.join('\n') ?? null;
+  const overdueNow = closed || snoozed ? null : overdueWords(t, tasks, name, now);
   // Under his own press none comes in: his answer to a question of yesterday's grew the lighter card by a line (2026-12-28).
   const overdueHeld = useStayHeld(t.id, overdueNow), overdue = light ? overdueHeld : overdueNow;
   // The tasks the summary already shows as pills get no second chip.
@@ -597,8 +594,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
           {back && <span className="org-thread-back" data-testid="org-thread-back" data-from={back.from} title={back.why}>{back.word}{META_DOT}</span>}
           {writer && <span className="org-thread-writer" data-testid="org-thread-writer" title={`${writer} wrote on this thread last`}><span className="org-thread-writer-lead">Updated </span>by {writer}</span>}{writer && META_DOT}
           {known && !inTimeView
-            ? <span className="org-thread-time" data-testid="org-thread-time" title={fullTime(t.ackedAt)}>You acknowledged {'\u00b7'} {timeAgo(t.ackedAt!, { now })}</span>
-            : <span className="org-thread-time" data-testid="org-thread-time" title={fullTime(lastAt)}>{writer ? '' : 'updated '}{timeAgo(lastAt, { now })}</span>}
+            ? <span className="org-thread-time" data-testid="org-thread-time" title={fullTime(t.ackedAt)}>You acknowledged {'\u00b7'} <Ago at={t.ackedAt!} now={now} /></span>
+            : <span className="org-thread-time" data-testid="org-thread-time" title={fullTime(lastAt)}>{writer ? '' : 'updated '}<Ago at={lastAt} now={now} /></span>}
         </span>
         {/* A press renames an open card; folded in Watching, or read whole elsewhere, a press opens it. */}
         <ThreadTitle t={t} {...(folded || onReadWhole ? {} : { state })} {...(watchKey ? { after: watchKey } : {})} />
@@ -612,7 +609,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {lightHead && (
         // Its keys are its own; read whole elsewhere, a press on the rest of it opens that (threads_light_card).
         <div ref={headRef} {...(onReadWhole ? pressProps(onReadWhole) : { tabIndex: -1 })} className="org-thread-head" data-peek-row="" data-testid="org-thread-head">
-          <LightHead t={t} state={onReadWhole ? undefined : state} line={headLine} needs={badge.group === 'needs' || badge.group === 'read'} word={badge.label} ago={inTimeView ? <>updated {timeAgo(lastAt, { now })}</> : null} open={details} onOpen={setDetails} controls={detailsId}
+          <LightHead t={t} state={onReadWhole ? undefined : state} line={headLine} needs={badge.group === 'needs' || badge.group === 'read'} word={badge.label} ago={inTimeView ? <>updated <Ago at={lastAt} now={now} /></> : null} open={details} onOpen={setDetails} controls={detailsId}
             tools={{ snooze: { current: snoozed ? t.snoozed?.until : undefined, to: (until) => void leave.patch({ snooze: until }) }, watch: { on: watched, turn: () => void state.update(t.id, { watch: !watched }) }, ...(boxInput && oneAnswer && !replies ? { reply: () => setReplies(true) } : {}), unread: () => bringBack(leave, readThread, boxes) }} />
         </div>
       )}
@@ -904,6 +901,10 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   const replied = useMemo(() => repliedIn(replying, drawnHidden.current), [replying]);
   const { open: openAll, listedIds, forHimIds, hidden: hiddenAll, snoozed: snoozedAll, clock, triage: triageAll, triageIds, triageNext } = useThreadLists(all, now, tick, [useLiveIdsKey(true), replied.listed].filter(Boolean).join(' '), replied.below, replying.filter((t) => !!state.failureOf?.(t.id)).map((t) => t.id).join(' '));
   useLayoutEffect(() => { drawnHidden.current = hiddenAll; }, [hiddenAll]);
+  // The clock the ages on its cards read (card-clock.tsx): the first reading of each minute, so no other draw of the list draws them.
+  const minute = useRef(clock);
+  if (!sameMinute(minute.current, clock)) minute.current = clock;
+  const ages = minute.current;
   const closedAll = useMemo(() => { const l = (all ?? []).filter((t) => !!t.closed && !triageIds.has(t.id)); return orderedForHim(l); }, [all, triageIds]);
   // What this page drew in Pending triage: a merged record keeps that place only for one that was there.
   useEffect(() => { noteInTriage(triageAll.filter((t) => !t.closed).map((t) => t.id)); }, [triageAll]);
@@ -1072,6 +1073,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   const waitingBelow = waitingHidden + waitingOn(flatDrawn.snoozed, waiting);
   return provide(
     <WatchesContext.Provider value={watches}>
+    <CardClockContext.Provider value={ages}>
     <div ref={rootRef} className={`org-threads${stable ? ' is-feed-stable' : ''}${keysBelow ? ' is-keys-below-list' : ''}${time ? ' is-by-time' : ''}`} data-testid="org-threads" data-threads-node={owner?.id} {...sweep.rootProps} onClick={onEntityClick} {...hold.handlers}>
       {/* The feed's layer is out of the layout; before the bar, so the bar (the list's first row: the sweep's count at its left, the list's keys at its right) is drawn over its dots (thread-list-bar.css). */}
       <FeedLayer root={rootRef} feed={hold.feed} sections={hold.sections} noTop={!!time} />
@@ -1096,6 +1098,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
       </ByTimeContext.Provider></InTimeContext.Provider></DrawnSinceContext.Provider>
     </div>
     <ThreadsFound node={owner?.id} threads={all} card={(t) => card(t, undefined, true)} onClick={onEntityClick} />
+    </CardClockContext.Provider>
     </WatchesContext.Provider>
   );
 }
