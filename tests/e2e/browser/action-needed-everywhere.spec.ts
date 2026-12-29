@@ -308,7 +308,6 @@ test('what a refused close left him: read beside the open question with no box o
   const closed = await request.post(`/api/v1/tasks/${shed}/complete`, { headers: from, data: {} })
   expect(closed.status(), await closed.text()).toBe(409)
   await expect.poll(actionsOf, { timeout: 60_000 }).toMatchObject([{ summary: bed, also: ['order the netting by Friday', 'oil the hinge'] }])
-  const saidAt = Date.now()
 
   await openHome(page, sid)
   const strip = stripOf(page, sid)
@@ -319,10 +318,13 @@ test('what a refused close left him: read beside the open question with no box o
   await expect(strip.getByTestId('action-page-at')).toHaveCount(0)
   await expect(strip.getByTestId('org-answer-input')).toHaveCount(1)
   if (process.env.HOLD_SHOTS) await strip.screenshot({ path: `${process.env.HOLD_SHOTS}/hold-with-question.png` })
-  // A report this close to a turn's end counts as that turn's (REPORT_CLOCK_SLACK_MS), and its question would stand.
-  await expect.poll(() => Date.now() - saidAt, { timeout: 15_000 }).toBeGreaterThan(6_000)
+  const answeredAt = Date.now()
   await strip.getByTestId('org-answer-input').fill('The north bed')
   await strip.getByTestId('org-answer-send').click()
+  // The turn his answer started has ended; then its session reports, which is what says the question is over.
+  await expect.poll(async () => { const { task } = await (await request.get(`/api/tasks/${shed}`)).json(); return task?.phase === 'NEED_ACTION' && Date.parse(task.phase_changed_at) > answeredAt }, { timeout: 90_000 }).toBe(true)
+  const works = await request.put(`/api/v1/tasks/${shed}/report`, { headers: from, data: { state: 'working', next: 'Dig the north bed' } })
+  expect(works.ok(), await works.text()).toBe(true)
 
   // The question is over: the two steps are two cards, each with its own box.
   await expect.poll(actionsOf, { timeout: 90_000 }).toMatchObject([{ hold: expect.stringMatching(/^hold-/) }, { hold: expect.stringMatching(/^hold-/) }])
