@@ -495,7 +495,9 @@ export function standingAsk(replies: readonly ThreadReply[], t: Pick<RequestThre
   let lastAsk = -1;
   let lastAnswer = -1;
   // Newest by when it was asked: an older question stored only as it is answered (fileHeldAsk) stands last in the list and hides none asked after it.
-  replies.forEach((r, i) => { if (r.kind === 'ask' && !(r.undecided && r.keptOpen)) { if (lastAsk < 0 || r.at >= replies[lastAsk]!.at) lastAsk = i; } else if (r.kind === 'answer') lastAnswer = i; });
+  // One question stored twice is the later copy, whatever its clock says.
+  const older = (r: ThreadReply, than: ThreadReply | undefined): boolean => !!than && r.at < than.at && r.askId !== than.askId;
+  replies.forEach((r, i) => { if (r.kind === 'ask' && !(r.undecided && r.keptOpen)) { if (!older(r, replies[lastAsk])) lastAsk = i; } else if (r.kind === 'answer') lastAnswer = i; });
   // An ask a later result settled is history; only the newest ask can wait on him, or one left open undecided (it never hides the card's own: a merge puts it after that one).
   if (lastAsk >= 0 && lastAsk > lastAnswer && askStands(replies[lastAsk]!, t)) return replies[lastAsk]!;
   return [...replies].reverse().find((r) => r.undecided && r.keptOpen && askStands(r, t)) ?? null;

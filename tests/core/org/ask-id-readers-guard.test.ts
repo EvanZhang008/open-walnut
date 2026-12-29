@@ -37,6 +37,8 @@ const READS: Readonly<Record<string, number>> = {
   'src/core/org/choice-reads.ts#decisionMessage': 2,
   'src/core/org/undecided-write.ts#keepUndecided': 2,
   'src/core/org/asked-answer.ts#waitingOnCard': 2,
+  'src/core/org/thread-missed.ts#asksUnsaid': 3,
+  'src/core/org/thread-missed.ts#missedOn': 3,
   'src/core/org/asked-answer.ts#chatAnswered': 2,
   'src/core/org/card-pointer.ts#answersPointed': 8,
   'src/core/org/kept-served.ts#asQuestion': 3,

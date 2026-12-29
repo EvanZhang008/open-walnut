@@ -11,6 +11,7 @@
  */
 import { readWithAnswer } from './request-replied.js';
 import { answeredAsk } from './same-question.js';
+import { actMarked } from './thread-answer-facts.js';
 import { isRaw, repliesIn, type Raw } from './thread-one-shape.js';
 import { isOpenerCopy } from './thread-message-fields.js';
 import { TYPED_SINCE } from './thread-read-unseen.js';
@@ -36,7 +37,7 @@ export function asksUnsaid(t: Raw, r: ThreadReply): boolean {
 export function missedOn(t: Raw): Missed {
   const all = requestsIn(t), found = new Map<string, TypedMissed>();
   for (const m of hisOf(t)) {
-    if (m.via !== 'follow-up' || m.re || m.act || m.beside || m.at < TYPED_SINCE || m.onQuestion?.thanks || !(m.chose || m.onQuestion?.named)) continue;
+    if (m.via !== 'follow-up' || m.re || actMarked(m) || m.beside || m.at < TYPED_SINCE || m.onQuestion?.thanks || !(m.chose || m.onQuestion?.named)) continue;
     const id = m.onQuestion?.askId, ask = all.flat().filter((r) => r.kind === 'ask' && (id ? r.askId === id : r.acted?.at === m.at)).at(-1);
     for (const reply of ask?.id ? readWithAnswer(t as never, ask.id, m) : []) {
       const r = all.flat().find((x) => x.id === reply || (isOpenerCopy(x) && (t.opener as { id?: string } | undefined)?.id === reply));
