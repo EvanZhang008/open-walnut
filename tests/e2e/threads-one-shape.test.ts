@@ -165,14 +165,12 @@ it('counts, writes only what was counted, and takes it back', async () => {
   // The two of his; the thread's first post is a Request too (request-groups.ts FIRST_POST), and no step here touches it.
   const drawn = async () => ((await thread(id)).requests ?? []).filter((r: any) => !r.ids.includes('opener')).map((r: any) => [r.ids, r.title])
   const apartNow = await drawn()
-  // The thread's first post is a Request of its own, before his.
-  const first = [['opener', expect.any(String)], 'Pruning the pears']
-  expect(apartNow).toEqual([first, [[a], 'The fig'], [[b], 'The hedge']])
+  expect(apartNow).toEqual([[[a], 'The fig'], [[b], 'The hedge']])
   const pairOf = await call('POST', SHAPE, { dry_run: true, step: 'one_request', join: [two, { thread: id, keep: a, join: b }] })
   expect([pairOf.status, pairOf.body.not_adding_up.count, pairOf.body.one_request.joined, pairOf.body.one_request.refused]).toEqual([200, 0, [{ node: task, thread: id, keep: a, join: b, into: expect.any(Number), from: expect.any(Number), messages: 2 }], [{ ...two, why: 'no_thread' }]])
   const oneNow = await call('POST', SHAPE, { dry_run_at: pairOf.body.at, step: 'one_request' })
   expect([oneNow.status, oneNow.body.nodes.written]).toEqual([200, 1])
-  expect(await drawn()).toEqual([first, [[a, b], 'The fig']])
+  expect(await drawn()).toEqual([[[a, b], 'The fig']])
   const two2 = { restore: 'all', step: 'one_request', written: oneNow.body.at }
   expect((await call('POST', SHAPE, { ...two2, dry_run_at: (await call('POST', SHAPE, { ...two2, dry_run: true })).body.at })).status).toBe(200)
   expect(await drawn()).toEqual(apartNow)
