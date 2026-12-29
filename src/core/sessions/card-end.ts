@@ -226,7 +226,8 @@ export async function pointerEndLine(task: Task | null | undefined): Promise<str
   if (task && ref?.letter && !ref.told_at) return (await import('./letter-answered.js')).letterEndLine(task, ref, await (await import('../task-manager.js')).taskStoreSnapshot());
   if (!task || !ref || ref.told_at) return '';
   // Folded under another task's ask: nothing of its own is before him.
-  if (task.user_status?.sameAsk && !task.user_status.sameAsk.answered) return '';
+  const fold = task.user_status?.sameAsk ?? task.user_status?.heldFold;
+  if (fold && !fold.answered) return '';
   if (!ref.standing && (!ref.thread || ref.apart)) {
     if (task.user_status?.state !== 'needs') return '';
     const all = await (await import('../task-manager.js')).taskStoreSnapshot();

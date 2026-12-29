@@ -12,7 +12,7 @@
  */
 import type { DecisionPointer } from '../org/card-pointer.js';
 import { onceAsked } from '../org/card-pointer.js';
-import { isTaskPointer } from '../decision-owner.js';
+import { foldKept, isTaskPointer } from '../decision-owner.js';
 import type { SameAskFold } from '../same-ask.js';
 import type { Task } from '../types.js';
 import { sendPointerNote, sessionToTell } from './card-answered.js';
@@ -75,7 +75,7 @@ export async function runOwnerAnswers(): Promise<string[]> {
   const told: string[] = [];
   for (const t of await taskStoreSnapshot()) {
     const ref = t.status_report?.decision_owner;
-    const fold = t.user_status?.sameAsk;
+    const fold = foldKept(t.user_status, t.status_report?.ask);
     if (isTaskPointer(ref) && ref.at && !ref.told_at && fold?.answered && await tellFoldAnswered(t, fold)) told.push(t.id);
   }
   return told;

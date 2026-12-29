@@ -36,13 +36,13 @@ import { workReportOf } from './turn-said.js';
 import { phaseForReport } from './sessions/report-phase.js';
 import { askingReportOf, claimsWorkNothingWakes, deriveUserStatus, dueStatus, fallbackUserState, needsCategoryOf, reportAsksUser, reportIsCurrent, reportWaitsOnUser, rollUpAsks, taskThreadNeeds, TURN_TO_READ, wakesByItself, type UserStatus, type UserStatusInput, type WorkStatus } from './user-status.js';
 import { answerContextOf } from './ask-decision.js';
-import { answeredAbove, answerFor, answersOf, askKey, foldSameAsk, withdrawnAtOf, type RelativeAsk } from './same-ask.js';
+import { answeredAbove, answerFor, answersOf, askKey, foldSameAsk, askedInWords, withdrawnAtOf, type RelativeAsk } from './same-ask.js';
 import { groupByParent, relativeAsksOver, tasksByIdOf, tasksByParentOf, treeAround } from './same-ask-tree.js';
 import { boardFactsOf, boardIdsOf, childrenInPass, layeredTasksById, seenInPass, waitsBehind, type ChildrenOf, type PassOverlay } from './board-status-facts.js';
 import { sameTaskArea } from './router/same-area.js';
 import { askMatter, matterNamedIn, sharedMatter, type MatterIndex } from './ask-matter.js';
 import { owedToHim } from './peers/structured-reply.js';
-import { isTaskPointer, ownerChain, pointedLettersOf, resolveDecisionOwner, toldAnswered } from './decision-owner.js';
+import { isTaskPointer, ownerChain, pointedLettersOf, foldKept, resolveDecisionOwner, toldAnswered } from './decision-owner.js';
 import { readPointedLetters, type LettersOf } from './sessions/letter-pointer.js';
 import { readToldPlaces } from './sessions/standing-pointer.js';
 import { isReportPending, onReportPendingChange } from './sessions/report-pending.js';
@@ -1180,7 +1180,7 @@ const NO_COPIES: PassOverlay = new Map();
  */
 export async function readFoldEvidence(facts: StatusFacts, targets: readonly Task[]): Promise<void> {
   const took = (facts.readMs ??= {});
-  const ids = new Set(targets.map((t) => t.user_status?.sameAsk?.id).filter((id): id is string => !!id));
+  const ids = new Set(targets.map((t) => (t.user_status?.sameAsk ?? t.user_status?.heldFold)?.id).filter((id): id is string => !!id));
   // A task holding a withdrawal too: a person writing in it after it lifts it (same-ask.ts answerHolds).
   for (const t of targets) if (answersOf(t).some((a) => a.withdrawn)) ids.add(t.id);
   facts.personInputAt = new Map();
@@ -1381,15 +1381,19 @@ function shownStatusOf(
   // Where the report's own question stands is read as if nothing else were left: that alone says whether it speaks here.
   const asked = shownOf({ ...input, owedHold: null }, task, facts, childrenOf, nowMs), { sameAsk, answeredFor } = asked.own ?? asked.status;
   const elsewhere = !!(sameAsk || answeredFor), question = elsewhere ? null : ownItemOf(asked.own ?? asked.status, task.session_id);
-  return shownOf({ ...input, reportAskElsewhere: elsewhere }, task, facts, childrenOf, nowMs, question?.kind === 'ask' ? question : null);
+  const held = shownOf({ ...input, reportAskElsewhere: elsewhere }, task, facts, childrenOf, nowMs, question?.kind === 'ask' ? question : null);
+  if (!sameAsk || !held.status.heldAsk) return held;
+  const { ask: _words, ...heldFold } = sameAsk;
+  return { ...held, status: { ...held.status, heldFold } };
 }
 
 /** The fold the task's status holds, but one the Walnut before 2026-12-28 made under what the other task left for him at its close. */
 function foldedBefore(task: Task, facts: StatusFacts): UserStatus | null {
   // A pointer an older Walnut found apart: the fold it made is no evidence of anything.
   if (!task.user_status || task.status_report?.decision_owner?.apart) return null;
-  const fold = task.user_status.sameAsk, owed = fold && facts.tasksById?.get(fold.id)?.result_report?.owed;
-  return owed && askKey(fold.ask) === askKey(owed.ask) ? null : task.user_status;
+  const fold = foldKept(task.user_status, task.status_report?.ask), owed = fold && facts.tasksById?.get(fold.id)?.result_report?.owed;
+  // An item in its own words is a question that task asked him, so a fold under it is one like any other.
+  return owed && askKey(fold.ask) === askKey(owed.ask) && !owed.items.some((i) => askedInWords(i, fold.ask)) ? null : { ...task.user_status, ...(fold ? { sameAsk: fold } : {}) };
 }
 
 function shownOf(
@@ -1828,15 +1832,15 @@ async function derivePass(
     // The tasks whose same ask waits on it (same-ask.ts) read its new status in the next pass.
     for (const id of followers.of(task.id)) follow(id);
     // A task that pointed at a card is told what he wrote there, stopped or not, once (sessions/card-answered.ts).
-    const pointed = task.status_report?.decision_owner;
-    if (next.sameAsk?.answered && pointed?.thread && pointed.taskId === next.sameAsk.id) {
+    const pointed = task.status_report?.decision_owner, fold = foldKept(next, task.status_report?.ask);
+    if (fold?.answered && pointed?.thread && pointed.taskId === fold.id) {
       if (!pointed.told_at) void import('./sessions/card-answered.js').then((m) => m.tellCardAnswered(task.id)).catch(() => {});
     } else if (pointed?.letter) {
       // One that left it to a letter, how that letter ended (sessions/letter-answered.ts).
       if (!pointed.told_at && (next.state === 'needs' || next.sameAsk?.answered)) void import('./sessions/letter-answered.js').then((m) => m.tellLetterEnded(task.id)).catch(() => {});
-    } else if (next.sameAsk?.answered && next.sameAsk.team && !prior?.sameAsk?.answered) {
+    } else if (fold?.answered && fold.team && !(prior?.sameAsk ?? prior?.heldFold)?.answered) {
       // A teammate folded under another whose ask was just answered there is told once.
-      void import('./sessions/ask-answer.js').then((m) => m.tellFoldAnswered(task, next.sameAsk!)).catch(() => {});
+      void import('./sessions/ask-answer.js').then((m) => m.tellFoldAnswered(task, fold)).catch(() => {});
     }
     // One whose card was the sign-in card is told as if it had named the letter, once that card is over.
     if (pointed?.thread && !pointed.told_at && next.state === 'needs') void import('./sessions/letter-answered.js').then((m) => m.tellLetterEnded(task.id)).catch(() => {});

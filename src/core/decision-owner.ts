@@ -6,8 +6,8 @@
  * him (tests/e2e/ask-points-at-letter.test.ts fails for a kind with neither).
  */
 import type { Task } from './types.js';
-import type { StatusReport } from './user-status.js';
-import { askKey, FOLDABLE_SOURCES, withdrawnAtOf } from './same-ask.js';
+import type { StatusReport, UserStatus } from './user-status.js';
+import { askKey, FOLDABLE_SOURCES, withdrawnAtOf, type SameAskFold } from './same-ask.js';
 import { leadsOver, tasksByIdOf, treeAround } from './same-ask-tree.js';
 import { sameTaskArea } from './router/same-area.js';
 import { reportDecision } from './ask-decision.js';
@@ -163,6 +163,10 @@ export function toldAnswered(report: StatusReport | null | undefined, byId: Read
   if ((withdrawnAtOf(owner?.asks_withdrawn, [report.ask, ref.askKey], ref.decisionId) ?? '') > told) return undefined;
   return { id: ref.taskId, title: owner?.title ?? `the task ${ref.taskId}`, ask: report.ask, ...(ref.decisionId ? { decision: { id: ref.decisionId, key: ref.decisionId } } : {}), answered: true };
 }
+
+/** The fold of the question a task's report left elsewhere, also while its status shows what a close left for him (UserStatus.heldFold), which keeps none of its words: `ask`, the report's own, stands in. Pure. */
+export const foldKept = (s: UserStatus | undefined, ask: string | undefined): SameAskFold | undefined =>
+  s?.sameAsk ?? (s?.heldFold && ask ? { ...s.heldFold, ask } : undefined);
 
 /** The decision a needs thread of `owner` carries: the one `ref` names, else the one of the decision id `folded`. */
 function decisionFor(owner: Task, held: HolderThreads | undefined, ref: Ref | undefined, folded: string | undefined): ThreadDecision | null {

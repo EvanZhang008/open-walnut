@@ -522,6 +522,9 @@ export interface UserStatus {
    *  still read the first hold's words when a second hold had added an item, and the close nested
    *  them: "Left for you: 1) ... 2) Left for you: 1) ..."). Also on a wait whose `snoozed.ask` is one. */
   heldAsk?: true;
+  /** With `heldAsk`: where its report's own question waits, or was answered, meanwhile (sameAsk, but for its words). It keeps the
+   *  evidence of an answer there for the next derive, and for telling the task. */
+  heldFold?: Omit<SameAskFold, 'ask'>;
   /** Main or a lead: what its Threads hold for the user (shown, waiting on him, the newest's title).
    *  The Org page shows them as threads; the node itself is never Needs you (orgNodeNeverNeeds). */
   threads?: ThreadCounts;

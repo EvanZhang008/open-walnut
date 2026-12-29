@@ -272,3 +272,23 @@ describe('a task left him two things at its refused close', () => {
     expect(await onHim(beans)).toEqual([expect.stringContaining('name the bean arch'), 'Which string ties the beans?'])
   })
 })
+
+describe('a task that left its question to one whose close was refused', () => {
+  it.each([['that question alone', false], ['that question and a step of his', true]])('over %s: it is told his answer once, and asks him nothing', async (how, netting) => {
+    const D: Decision = { ask: `Which gate gets the hinge, left with ${how}?`, picks: ['The north gate', 'The south gate'] }
+    const shed = await node('Shed'), gate = await node('Gate', shed.id), hinge = await node('Hinge', shed.id)
+    await refused(gate, D, netting)
+    went(await reportAsks(hinge, D, { same_as: gate.id }))
+    await vi.waitFor(async () => expect((await statusOf(hinge))?.sameAsk?.id).toBe(gate.id), SOON)
+    await says(gate, (await reportCard(gate, D)).id, D.picks[0]!)
+    await works(gate)
+    await allPasses(gate, hinge, shed)
+    await past(gate, D, netting)
+    expect((await statusOf(hinge))?.sameAsk).toMatchObject({ id: gate.id, answered: true })
+    await vi.waitFor(async () => expect(await notes(hinge, 'was answered there')).toHaveLength(1), SOON)
+    await works(hinge)
+    await allPasses(gate, hinge, shed)
+    expect(await onHim(hinge)).toEqual([])
+    expect(await notes(hinge, 'was answered there'), 'told once').toHaveLength(1)
+  })
+})
