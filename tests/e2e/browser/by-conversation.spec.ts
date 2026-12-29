@@ -109,7 +109,9 @@ for (const width of WIDTHS) {
     await expect(van).toHaveCount(1)
     await van.scrollIntoViewIfNeeded()
     await expect(folds(van), 'the decision he made, and the one message he read').toHaveCount(1)
-    await expect(folds(van).first()).toContainText(/Acknowledged\s*\u00b7\s*2.*Chose On Monday/)
+    // The line says no number: what it holds is its own mark, his message, his decision and the answer he read.
+    await expect(folds(van).first()).toContainText(/Acknowledged\s*Chose On Monday/)
+    await expect(folds(van).first()).toHaveAttribute('data-holds', '3')
     await still(page, 'clear-1-before', width)
     for (let left = 3; left > 0; left--) { await expect(acks(van)).toHaveCount(left); await acks(van).first().click(); await framesDrawn(page, 4) }
     await expect.poll(async () => (await answers(request, VAN[width]))[0]!.replies!.every((r) => !!r.acted)).toBe(true)
@@ -126,7 +128,7 @@ for (const width of WIDTHS) {
     await still(page, 'clear-4-back', width)
     await expect(folds(van), 'all he is done with is one line').toHaveCount(1)
     await expect(folds(van).first(), 'what he chose is still said').toContainText('Chose On Monday')
-    await expect(folds(van).last()).toContainText(/Acknowledged\s*\u00b7\s*5/)
+    await expect(folds(van).last()).toHaveAttribute('data-holds', '6')
     for (const line of await folds(van).all()) expect(await brokenWords(line), 'no word is broken over two lines').toEqual([])
   })
 
