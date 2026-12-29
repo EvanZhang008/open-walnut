@@ -1,10 +1,10 @@
 /**
- * The home task panel's Flat layout (panel-design.ts, the product default; 2026-10-30
- * the user picked it from ten designs): the panel is its status sections, each row two
+ * The home task panel's Flat layout (panel-design.ts, the product default; chosen from ten
+ * designs on 2026-10-30): the panel is its status sections, each row two
  * lines (the project and its tags on a small line, then the title), with no list of
  * tiers or projects under them. Display's Group row picks Flat or By project, the list
  * as it was. A snoozed task waits under Waiting even when it needs the user
- * (2026-10-30: "I already snoozed it, why doesn't it leave?").
+ * (bug seen 2026-10-30: a task stayed in its section after it was snoozed).
  */
 import { test, expect } from './shortcut-test-fixture'
 import type { Page } from '@playwright/test'
@@ -39,8 +39,8 @@ async function seed(page: Page, project: string, title: string, patch: Record<st
 test.describe('Flat layout', () => {
   test.describe.configure({ timeout: 120_000 })
 
-  // 2026-11-06, the user: "when people first use this please only default to the project,
-  // the flat (show experimental, not default)". A fresh profile (nothing stored, no synced
+  // Since 2026-11-06 a first visit defaults to By project, and Flat is offered as
+  // experimental, not as the default. A fresh profile (nothing stored, no synced
   // prefs) opens By project; a Flat the user picked stays Flat across a reload.
   test('a first visit opens By project, Flat is marked experimental, and a picked Flat is kept', async ({ page, baseURL }) => {
     await isolateUiPrefs(page, { newInstall: true })
@@ -49,8 +49,8 @@ test.describe('Flat layout', () => {
     await page.reload()
     await selectSection(page, 'All')
     const panel = page.locator('.todo-panel').first()
-    // A first visit to a board with work folds every region (first-visit-folds.ts; the user,
-    // 2026-11-06: do not overload people on first open): the Projects list opens by its heading.
+    // A first visit to a board with work folds every region (first-visit-folds.ts, 2026-11-06:
+    // the first screen stays light for a new user): the Projects list opens by its heading.
     const list = panel.locator('.todo-tasks-header').getByRole('button', { name: /^Projects \(\d+\)$/ })
     await expect(list).toHaveAttribute('aria-expanded', 'false', { timeout: 30_000 })
     await list.click()

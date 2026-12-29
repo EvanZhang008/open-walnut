@@ -1,8 +1,8 @@
 /**
- * The selection menu is a normal menu in every view that has it. 2026-11-05, the user,
- * first of the Ask inline / Ask in Tree choice over a table: "why sitll fucking broekn";
- * then of the design that opened the choice in a gap pushed into the text: "Just a normal
- * menu", "the ask here dro won", "it is an overlay. Nobody would design it this way".
+ * The selection menu is an ordinary overlay menu in every view that has it: it opens over
+ * the text and never pushes the text apart. On 2026-11-05 the Ask inline / Ask in Tree
+ * choice was broken over a table, and a design that opened the choice in a gap pushed into
+ * the text was rejected.
  *
  * The bar is one component (QuotePinSelectionBar, placed by useMenuPlacement) mounted by
  * every session timeline that can keep a pin: Conversation Mode, Tree Mode's page, a page

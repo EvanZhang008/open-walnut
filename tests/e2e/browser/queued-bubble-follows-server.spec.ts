@@ -2,10 +2,10 @@
  * Playwright: a queued bubble follows the server's queue, says why it waits, and
  * a Delete that came too late says so in place.
  *
- * 2026-11-09, the user: "everything shows queued, why does every session freeze
- * without any warning", "the newer message is delivered but the older one is
- * still queued", and a red toast `RPC handler error for "session:delete-queued":
- * Message not deletable (already processing or not found).` on a bubble that read
+ * On 2026-11-09 every bubble read Queued and sessions looked frozen with no
+ * warning, an older message still read Queued after a newer one was delivered,
+ * and a red toast `RPC handler error for "session:delete-queued":
+ * Message not deletable (already processing or not found).` came up on a bubble that read
  * Queued. The server's queue lock had jammed; the events that move a bubble never
  * came, so each panel kept the Queued badge it drew at send time.
  *

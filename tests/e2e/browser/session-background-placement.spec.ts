@@ -1,6 +1,6 @@
 /**
- * Where a session's background work shows (2026-10-26, the user: the "Background ·
- * 1/1 commands done · View all ›" bar at the top of every session "is too ugly").
+ * Where a session's background work shows. Until 2026-10-26 a "Background ·
+ * 1/1 commands done · View all ›" bar sat at the top of every session and was unsightly.
  *
  * The shape now:
  *   - nothing is pinned at the top of the session for plain background work;
@@ -158,7 +158,7 @@ test.describe('Session background work placement', () => {
     await expect(note).toHaveText(/^·\s*1 command running$/);
     await expectNoBarAtTop(panel);
     // The note sits on the working line, after its words and before its clock and token
-    // count (2026-11-14, the user: "这个 subagent 再跑 可以放在 那个token数量的前面吗"), on its middle.
+    // count, on its middle.
     const geo = await row.evaluate(el => {
       const label = el.querySelector('.session-working-label')!.getBoundingClientRect();
       const meta = el.querySelector('.session-working-meta')!.getBoundingClientRect();

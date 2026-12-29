@@ -1,6 +1,6 @@
 /**
- * The composer's permission-mode pill is a menu (2026-11-12, the user: "remove the tab thing
- * not needed ... make it drop down menu can select"): no shortcut hint on the pill, a click
+ * The composer's permission-mode pill is a drop-down menu (since 2026-11-12):
+ * no shortcut hint on the pill, a click
  * lists every mode with the current one checked, a pick switches to it. Walked on the three
  * composers that draw it: a running session, the side chat drawer and the new-task draft.
  */

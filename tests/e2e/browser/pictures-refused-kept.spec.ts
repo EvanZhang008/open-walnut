@@ -1,6 +1,6 @@
 /**
- * A message whose picture the server refuses is never lost (2026-11-23, the user: messages, and
- * what they carry, are never lost; where something cannot go, the sender sees it).
+ * A message whose picture the server refuses is kept, with its picture, and the sender is
+ * shown that it did not go (2026-11-23).
  *
  *  (a) The Notes page's agent chat (useChat): a message queued behind a running turn goes out when
  *      the turn ends; the server refuses it for its picture (the REAL server's refusal: the

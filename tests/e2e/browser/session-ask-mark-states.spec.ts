@@ -1,15 +1,13 @@
 /**
- * The mark on an asked passage says where its question stands (2026-10-26, the
- * user: "when ask question it should be more obvious that it is queuing; when
- * the first text come, it should change color to green from yellow and still
- * changing color meaning still outputting, when done, if not read, become red
- * color meaning need to click and check, once check become green again, if a
- * new question is asked, become yellow again").
+ * The mark on an asked passage says where its question stands: amber while the
+ * question waits for its first answer text, green and moving while the answer is
+ * being written, red once it is done and unread, green and still after it is
+ * opened, and amber again when a new question is asked.
  *
  * One walk in Conversation Mode: Ask on a passage, send; the mark is amber with a
  * solid line whose band sweeps left to right (its own bars in the live layer;
- * 2026-11-22, the user: "some kind of hard line but smoothly highlight from left
- * to right like what we have for claude code is working") while no answer text has come, with a
+ * the same kind of working motion as the Claude Code working line) while no
+ * answer text has come, with a
  * tooltip that says so; the first words turn it green with the scanning line;
  * the answer lands with the card closed, so it is red; opening the card makes
  * it green and still; a second question on the same passage starts over at

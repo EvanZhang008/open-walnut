@@ -31,7 +31,7 @@ async function freshDraft(page: Page): Promise<Locator> {
 }
 
 test('the draft lists five places under the composer, Recent or Most used; a click picks one', async ({ page, request }) => {
-  // Evan, 2026-11-25: "still only 1 recent. I want at least 5 but in a nice way ... recently, most used also".
+  // One recent place is too few: the list shows at least five, ordered by Recent or Most used.
   await setFlag(request, true)
   const errors = watchErrors(page)
   const ws = path.join(fx.home, 'ws-fixture')

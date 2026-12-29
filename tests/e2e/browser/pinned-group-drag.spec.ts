@@ -2,9 +2,9 @@
  * Whole-group drag in the pinned (Focus) area must LOOK like a drag, and pin order
  * must stay put when it isn't being dragged.
  *
- * Reported 2026-08-22: "drag 整个 ForkGroup 的时候它的 Visual 是完全错的 … 我拖动 B
- * 到最上面,它显示的是 A,然后是B … 它不会真的挤出来一个位置给它", plus "它的 order
- * 一直在变 … 如果是有新的 conversation … 它就会直接跑到最前面".
+ * Until 2026-08-22 dragging a whole fork group looked wrong: with B dragged to the
+ * top, the list still showed A first and then B, and no slot opened for B. The pin
+ * order also kept changing: a new conversation jumped straight to the front.
  *
  * Three separate causes, one spec each:
  *  1. The group chip lived OUTSIDE the tier's SortableContext items, so dnd-kit
@@ -174,7 +174,7 @@ test('dragging a whole group opens a slot — siblings displace', async ({ page 
   // THE assertion: a slot must actually open. Group B's chip (which stands in for
   // the whole collapsed cluster) has to sit ABOVE Group A's cards mid-drag, and
   // A's cards have to be pushed down to make room. Before the fix nothing moved
-  // at all — "它不会真的挤出来一个位置给它".
+  // at all, so no slot opened for the dragged group.
   const mid = {
     chipB: await top(chipB),
     chipA: await top(chipA),

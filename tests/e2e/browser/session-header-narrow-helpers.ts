@@ -8,8 +8,7 @@
  * Leader · 1), on a real session on the fixture server. They stay on the title
  * row (2026-11-03: only link tags fold into the tags control; no status badge):
  * beside the title in a wide row, and on a line of their own under the title,
- * each in full, in a narrow one (2026-11-04, the user: "maybe we shoud make the
- * lable another line if the space is narrow"), the kebab staying on the title's
+ * each in full, in a narrow one (since 2026-11-04), the kebab staying on the title's
  * line. The column is clamped to the widths the report showed (400 → 180px); at
  * each one the tool row is a single line inside the panel, the hidden chips sit in
  * a "..." menu that opens them, the title keeps all the room the kebab (and in a

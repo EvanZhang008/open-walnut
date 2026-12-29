@@ -1,7 +1,7 @@
 /**
  * A reply never shows Walnut's own lines (src/lib/internal-lines.ts): the status report a session
- * wrote at its end ("FOR_USER_STATE: working" / FOR_USER_NOW / FOR_USER_NEXT, 2026-11-20, the
- * user: "why it show?") nor an old version tag in front of a line ("[v16908844]", 2026-11-19),
+ * wrote at its end ("FOR_USER_STATE: working" / FOR_USER_NOW / FOR_USER_NEXT, seen in a reply on
+ * 2026-11-20) nor an old version tag in front of a line ("[v16908844]", 2026-11-19),
  * whether the reply comes from the history or is still streaming in. A field name inside a
  * sentence or a code block stays as written.
  *

@@ -130,8 +130,8 @@ test('the ⋮ menu opens a plugin App beside the chat, kept across a reload, per
   await expect(pane(page)).toHaveCount(0)
   await expect(panel.locator('.session-panel-chat-col')).toBeVisible()
 
-  // Opened once, the App has its tab in the header (2026-11-20: "open an like file tab kind of
-  // thing"): it brings the same App back on its document, and again closes it, never a second one.
+  // Opened once, the App has its tab in the header: it brings the same App back on its
+  // document, and again closes it, never a second one.
   const chip = panel.getByTestId('session-app-chip')
   await expect(chip).toHaveText('Sketch Fixture')
   await chip.click()
@@ -170,8 +170,8 @@ test('a pane that throws stays in its box, closes, and reopens fresh; navigate o
 })
 
 test('in full screen an App beside the chat takes the whole page area by default and keeps a width of its own', async ({ page }) => {
-  // 2026-11-30, the user, on full screen with Drawing open: "the drawing default 100% or 99% so
-  // drawing really need a lot of sc pae". components/sessions/SheetWidthEdges.tsx.
+  // A drawing App needs a lot of room, so in full screen it defaults to the whole page
+  // area. components/sessions/SheetWidthEdges.tsx.
   await page.setViewportSize({ width: 2560, height: 1400 })
   const { panel } = await openSession(page)
   await page.evaluate(() => { localStorage.removeItem('walnut:session-sheet-width'); localStorage.removeItem('walnut:session-sheet-width:app') })

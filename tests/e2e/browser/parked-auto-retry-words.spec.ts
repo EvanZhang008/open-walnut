@@ -1,7 +1,7 @@
 /**
  * A parked message says whether Walnut tries it again (pain pn-79fe0af3, 2026-11-22: the chat read
  * "Not delivered. Auto-retry stopped (Not acknowledged: Claude Code read past this message ...)"
- * for a row the server's clock was to try again; the user: "why not keep retrying it").
+ * for a row the server's clock was to try again, so the text wrongly said the retries had ended).
  *
  * The fixture session pw-threads-failed-session holds one parked follow-up (a Stop's park, which
  * nothing retries). The first test hands the panel the server's word for a row the clock does try

@@ -1,8 +1,7 @@
 /**
  * Playwright browser test: every item on a session header's title row sits on
  * one center line, and the unread dot keeps the task list's spacing from the
- * phase circle (2026-09-30 user report: "the dots don't align, and neither does
- * the circle").
+ * phase circle (until 2026-09-30 the dots and the circle sat off that line).
  *
  * Measured from PIXELS, not boxes: the bug was an SVG that sat on the text
  * baseline inside a correctly centered box, so box geometry said "aligned"

@@ -1,7 +1,7 @@
 /**
  * Settings > Remote Hosts: every button and link on the pane, clicked, each with a result you
- * can see (2026-11-04, the user on Add host: "this button doesn't wrok can we make sure it
- * wroks?": it appended an empty row off screen, so a press looked like nothing happened).
+ * can see (until 2026-11-04 Add host appended an empty row off screen, so a press looked like
+ * nothing happened).
  *
  * REGISTRY names every button the pane may show, by a stable key (data-testid, else a menu
  * item's key, else a known class, else role and accessible name, each host's name written

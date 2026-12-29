@@ -1,7 +1,6 @@
 /**
- * The Routines page grouped by owner (2026-11-04, the user: "routine page should be
- * seperate by global routine and each peoject routine so messy and deault firsvpage
- * show min.info"): the global routines first, then one group per project (the
+ * The Routines page grouped by owner (since 2026-11-04), so the default view stays short and
+ * global routines are separate from project ones: the global routines first, then one group per project (the
  * project of the task a routine delivers into), each folding on its header and
  * staying folded across a reload; one line per routine until it is opened; a failing
  * routine first in its group; a switch flipped by a click never moves its row.

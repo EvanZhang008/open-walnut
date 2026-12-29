@@ -1,9 +1,8 @@
 /**
  * The quick bar's mic is a switch that stays as it was left
- * (web/src/components/quickbar/quickbar-voice.ts), in Chromium. 2026-12-04, the user: "there
- * should be a hot key that makes it start recording by itself ... or simpler, follow whether I
- * had it on last time: on last time, on this time ... and when I turn it off it remembers. And
- * after I press Enter it should still transcribe all of the voice in the background."
+ * (web/src/components/quickbar/quickbar-voice.ts), in Chromium. Decided 2026-12-04: the bar opens
+ * with the mic on or off as it was last set, so recording needs no extra step each time, and Enter
+ * during a take must not lose speech that is still being transcribed.
  *   - Cmd-K opens silent until the mic is turned on once; Cmd-Shift-K turns it on in the bar, and
  *     from the page opens the bar listening; from then on Cmd-K opens listening;
  *   - Enter during the take closes the bar at once, the last words are written out after and sent

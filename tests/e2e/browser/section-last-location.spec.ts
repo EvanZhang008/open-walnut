@@ -3,8 +3,8 @@
  *
  * Calendar keeps its view and anchor day in `?view=&d=`, Settings keeps its pane in
  * `#hash`. Both survived reload and Back, but the sidebar linked to the bare path, so
- * the everyday way of coming back (click the icon) reset them (2026-09-23: "all panels
- * need to persist the choice … even after switch away and back"). App records each
+ * the everyday way of coming back (click the icon) reset them (seen 2026-09-23). A choice
+ * made in any panel must survive switching to another section and back. App records each
  * section-root location (utils/last-location.ts); the sidebar links to it.
  */
 import { expect, test, type Page } from '@playwright/test'

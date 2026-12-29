@@ -3,9 +3,9 @@
  * complete, and becomes the running block in place (web/src/components/chat/
  * IslandPreview.tsx, island-preview.ts, RichBlocks.tsx AppChunk).
  *
- * 2026-10-29, the user, watching a reply's interactive block sit as an empty
- * "building interactive block…" box for the whole stream: make it show live, the
- * way the rest of the reply does. Pinned here, in the real client with streamed
+ * Until 2026-10-29 a reply's interactive block was an empty "building interactive
+ * block…" box for the whole stream, while the rest of the reply rendered as it
+ * arrived. Pinned here, in the real client with streamed
  * deltas:
  *   1. a whole-document block: its heading and list show while it arrives; its
  *      script, an `onerror` image and an inline handler never run in the preview,
@@ -238,8 +238,8 @@ test.describe('Rich island live preview', () => {
 
     // The turn ends and the saved reply takes the streamed copy's place: it takes
     // over the streamed row's own elements, so the island is never mounted again
-    // and stays at its height and where the user left it (2026-11-01, the user:
-    // "no flash, no change").
+    // and stays at its height and where the user left it: the swap must not be
+    // visible.
     const islandH = (await island.boundingBox())!.height;
     await island.evaluate((el) => { (el as any).__kept = true; });
     await page.evaluate(() => {

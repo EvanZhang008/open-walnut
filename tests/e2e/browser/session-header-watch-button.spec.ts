@@ -1,14 +1,13 @@
 /**
- * The session header's window buttons after the user's asks of 2026-11-19:
- *  - Watch is the eye among the window buttons (the user, of the label row's Watching pill:
- *    move it up to the top), first in the row: Watch, Locate, Minimize, Lock, Expand, Close. It is
+ * The session header's window buttons since 2026-11-19:
+ *  - Watch is the eye among the window buttons, not a Watching pill on the label row below
+ *    them. It is first in the row: Watch, Locate, Minimize, Lock, Expand, Close. It is
  *    `WatchButton` (web/src/components/tasks/WatchToggle.tsx): aria-pressed and lit
  *    (`is-watched`) while watched, named "Watch" / "Stop watching". The session menu has no
  *    Watch row (a phone, with no header, keeps it: phone-session.spec.ts).
- *  - Locate sits beside it ("why locate task is not at top right?"); the menu's Locate row is gone.
- *  - Open in new tab is the ⋮ menu's Window row only ("open in new tab can be added
- *    into drop down"): no header button.
- *  - No Scripts chip ("it si fine, remove it no need").
+ *  - Locate sits beside it, at the top right; the menu's Locate row is gone.
+ *  - Open in new tab is the ⋮ menu's Window row only: no header button.
+ *  - No Scripts chip.
  *
  * Scenario matrix (real fixture server, mock CLI sessions, real clicks):
  *  A. a task with a session: the eye not pressed, first of the window buttons, Locate after it;
@@ -107,7 +106,7 @@ async function expectWatchState(watch: Locator, on: boolean): Promise<void> {
   await expect(watch).toHaveAccessibleName(on ? 'Stop watching' : 'Watch')
   if (on) await expect(watch).toHaveClass(/\bis-watched\b/)
   else await expect(watch).not.toHaveClass(/\bis-watched\b/)
-  // It looks on, not only says so (2026-11-20, the user: "选了之后是高亮的"): a filled eye and a
+  // The on state must be visible, not only in the name and aria state: a filled eye and a
   // tint behind it while watched, none while not. Shape and tint both hold in a grey palette.
   await expect(watch).toHaveAttribute('title', on ? 'Watching \u00b7 click to stop' : 'Watch')
   await expect(watch.locator('svg[data-eye="filled"]')).toHaveCount(on ? 1 : 0)

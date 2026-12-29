@@ -279,7 +279,7 @@ test.describe('Scroll teleport on turn-end absorption', () => {
     // ignoreScrollUntil every content tick, so the user's wheel-up scroll
     // events were swallowed at the ignore gate — isAtBottom never flipped and
     // every follow-bottom path kept yanking the view back down against the
-    // user's fingers ("can't scroll up, screen jitters"). Fix: wheel-up flips
+    // user's fingers and the screen jittered. Fix: wheel-up flips
     // isAtBottom synchronously at the INPUT event, which no gate can swallow.
     await page.route(`**/api/sessions/${SESSION_ID}/history**`, async (route) => {
       const url = new URL(route.request().url());

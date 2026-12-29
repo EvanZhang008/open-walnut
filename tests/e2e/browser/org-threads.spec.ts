@@ -1,12 +1,12 @@
 /**
  * Threads beside Task and Brief on an Org node (web/src/components/org/OrgThreads.tsx): the user's
- * own requests to a lead, one thread per subject (2026-11-01, the user: "every user request becomes
- * a thread ... I can acknowledge, or do follow up actions"; "if my multiple ask is about the same
- * thread, add it below that thread").
+ * own requests to a lead, one thread per subject (2026-11-01). Each request becomes a thread the
+ * user can acknowledge or follow up on; further requests about the same subject are added to
+ * that thread.
  *
  * The lead's writes go through the route its thread_update op calls, as its session would
- * (x-walnut-caller-sid). A thread reads as its conversation (2026-11-01, the user: "do it like
- * slack thread"); the answers Walnut reads from the node's chat are proven against a real
+ * (x-walnut-caller-sid). A thread reads as its conversation, in the style of a Slack
+ * thread (2026-11-01); the answers Walnut reads from the node's chat are proven against a real
  * transcript in tests/e2e/org-threads.test.ts and tests/core/org/thread-answers.test.ts, so case 5
  * seeds a node's threads file with answers in the shape of the user's own thread. Scenario matrix:
  *  1. a request the user types to the lead (the composer under the Team view) shows as a new thread
@@ -219,8 +219,8 @@ test('Follow up files under the thread; once answered Acknowledge closes it, Reo
   const t1 = (await threads(request)).find((t) => t.title === `Org: Threads view ${STAMP}`)!
   const c1 = card(page, t1.id)
   await expect(c1).toBeVisible()
-  // The box is on the card with no click (the user: "why thead nede to click follow up, just have.
-  // ainbox bar there ok"), named for the thread it goes to.
+  // The follow-up box is always on the card, with no click needed to open it, and is named for
+  // the thread it goes to.
   await expect(c1.getByTestId('org-thread-follow-open')).toHaveCount(0)
   await expect(c1.getByTestId('org-thread-follow')).toHaveAttribute('aria-label', `Follow up on \u201cOrg: Threads view ${STAMP}\u201d`)
   const follow = `also show pictures in the thread ${STAMP}`
@@ -244,7 +244,7 @@ test('Follow up files under the thread; once answered Acknowledge closes it, Reo
   // It reached the lead's chat too.
   await expect(page.getByTestId('org-detail').locator('[data-testid="org-chat"]').getByText(follow).first()).toBeVisible({ timeout: 60_000 })
 
-  // Still being worked on: Follow up only, no Acknowledge (2026-12-01, the user: "it is already wip").
+  // Still being worked on: Follow up only, no Acknowledge.
   await expect(c1.getByTestId('org-thread-ack')).toHaveCount(0)
   // Its turns are over first: what it writes in one answers the message that turn is on, and a card that still owes his
   // Follow up an answer stays at his Acknowledge (src/core/org/thread-answer-ack.ts owesHim).
@@ -271,8 +271,8 @@ test('Follow up files under the thread; once answered Acknowledge closes it, Reo
   await expect(c1.getByTestId('org-thread-ack')).toBeVisible()
   await expect.poll(async () => (await threads(request)).find((t) => t.id === t1.id)?.closed, { timeout: 15_000 }).toBeUndefined()
 
-  // Threads stays open: another page and back, then a reload (2026-11-01, the user: "If I was in
-  // Threads it puts me back in Task").
+  // Threads stays open: another page and back, then a reload (seen on 2026-11-01: coming back
+  // landed on Task instead of Threads).
   await page.getByTestId('sidebar-core-app-settings').click()
   await expect(page.getByTestId('org-page')).toHaveCount(0)
   await page.getByTestId('sidebar-org').click()
@@ -421,8 +421,8 @@ test('a thread the lead opens itself shows its post as the lead\'s, and his Foll
 })
 
 test('a thread waiting on him leads the VP\'s row and header, and the header has no "open" pill', async ({ page, request }) => {
-  // 2026-11-03, the user: "this here should show need action ... remove xx open not needed also show
-  // thread and number"; "thread is better than need u ... thread should be the first one in the list".
+  // A thread that needs action is shown by the thread label with its number, not by "Needs you",
+  // and comes first in the list. The count of open threads is not needed, so it is not shown.
   const title = `Pick a header design ${STAMP}`
   const res = await request.post(`/api/v1/tasks/${ids.lead}/threads/open`, {
     data: { title, text: 'Which of the three?', from: 'node', options: choiceOptions('The first design', 'The second design', 'The third design'), user_kind: 'user_own', user_kind_why: 'He asked to pick the design himself' },
@@ -495,8 +495,8 @@ test('a long thread\'s card is its summary and the answer he has not seen; the c
   await expect(detail.getByTestId('org-top')).toHaveAttribute('data-view', 'threads')
   const c = card(page, 'th-0297973b5725')
   await expect(c).toBeVisible()
-  // The card: the title, his first words, and only the answer he has not read (2026-11-01, the
-  // user: "I replied from the first to the ninth, so why still show the first to the eighth?").
+  // The card: the title, his first words, and only the answer he has not read. Messages before
+  // his latest reply are already dealt with, so the card does not show them again.
   await expect(c.getByTestId('org-thread-asked')).toContainText('You asked today: what is the small model?')
   await expect(c.getByTestId('org-thread-earlier')).toHaveCount(0)
   await expect(c).not.toContainText('The fast model in the local config.')
@@ -537,9 +537,9 @@ test('a long thread\'s card is its summary and the answer he has not seen; the c
 })
 
 test('his view shows only threads with something for him; his reply sends one out at once; one reply to two threads stays off both cards', async ({ page, request }) => {
-  // 2026-11-01, the user: "if it is just assigned no need to tell me, or doing, unless there are
-  // some update ... thread pending, which is auto hide like closed"; then "if i reply to a thread,
-  // it shoud go out of the thread immediately instead of just show working".
+  // A thread that is only assigned or in progress has no news for him, so it stays hidden by default,
+  // as closed ones do, until it has an update. Once he replies, the thread leaves the view at once;
+  // it must not stay there marked as working.
   const project = `Threads quiet ${STAMP} ${test.info().project.name}`
   const build = await createTask(request, `Build the view ${STAMP}`, project)
   const review = await createTask(request, `Review the view ${STAMP}`, project)
@@ -576,7 +576,7 @@ test('his view shows only threads with something for him; his reply sends one ou
       thread('th-0000000000a8', 'Summary after the answer', 'answered', { reply: 'iOS allows it; the next build ships both.', replyAt: at(14), by: 'task:node' },
         [{ id: 'tm-0000000000a8', at: at(12), text: 'can it skip opening the app?', via: 'chat', answer: { at: at(13), text: 'Both went to the action button team.' } }]),
       // His later message outdated the summary, and the node set a state without rewriting it
-      // (2026-11-08, the user: "I already replied, but this thread is not updated at all").
+      // (2026-11-08: the card still showed the old summary after the reply).
       thread('th-0000000000a9', 'Summary before his reply', 'answered', { reply: 'Is it you on the home PC?', replyAt: at(5), by: 'task:node' },
         [{ id: 'tm-0000000000a9', at: at(4), text: 'who signed in on the home PC?', via: 'chat', answer: { at: at(5), text: 'Is it you?' } },
           { id: 'tm-0000000000b9', at: at(6), text: 'yes, it is me', via: 'follow-up', answer: { at: at(7), text: 'Noted, starting the check.' } }]),
@@ -608,8 +608,8 @@ test('his view shows only threads with something for him; his reply sends one ou
   await expect(behind.getByTestId('org-thread-reply')).toHaveText('Noted, starting the check.')
   await expect(card(page, 'th-0000000000a9')).not.toContainText('Is it you')
   await expect(card(page, 'th-0000000000a7').getByTestId('org-thread-overdue')).toHaveText(/^No reply from .+ · last activity .+ ago$/)
-  // Every card his view shows has words of the node on it (2026-11-08: "no summary at all ... I should
-  // not need to open it"), else Walnut's own line, saying so.
+  // Every card his view shows has words of the node on it, else Walnut's own line, saying so: a card
+  // without a summary can only be understood by opening the thread (2026-11-08).
   for (const id of await shown()) await expect(card(page, id!).getByTestId('org-thread-reply').first()).toBeVisible()
   await expect(card(page, 'th-0000000000a7').getByTestId('org-thread-reply')).toHaveAttribute('data-by', 'walnut')
   await expect(card(page, 'th-0000000000a7').getByTestId('org-thread-reply')).toHaveText(/ has not answered yet$/)
@@ -685,8 +685,8 @@ test('his view shows only threads with something for him; his reply sends one ou
 })
 
 test('the panel closes and comes back, per node; the Threads tab shows a dot for news he has not looked at', async ({ page, request }) => {
-  // 2026-11-02, the user: "it is a panel too, you can at least let me close it ... And if this
-  // thread has something new, it should show."
+  // The Threads panel can be closed like any other panel, and news in a thread is marked even while
+  // it is closed.
   const project = `Threads panel ${STAMP} ${test.info().project.name}`
   await createTask(request, `Panel work ${STAMP}`, project)
   await createTask(request, `Panel review ${STAMP}`, project)
@@ -764,8 +764,8 @@ test('the panel closes and comes back, per node; the Threads tab shows a dot for
 })
 
 test('Snooze puts a thread aside in its Snoozed section until its time; it comes back then, on Unsnooze, or on news', async ({ page, request }) => {
-  // 2026-11-02, the user: "low priority, will follow up later, actually in thread has a snoozed
-  // section, also a snoozed button".
+  // Threads that can wait need a way out of the main list without being lost: a Snooze button on the
+  // thread and a Snoozed section that holds them.
   const project = `Threads snooze ${STAMP} ${test.info().project.name}`
   await createTask(request, `Snooze work ${STAMP}`, project)
   await createTask(request, `Snooze review ${STAMP}`, project)
@@ -910,7 +910,7 @@ test('asks, structured bodies and plain long answers are whole on an open card, 
 })
 
 test('Watch puts a thread on his Watching list and leaves it in its place; the node cannot end his watch; unwatched it leaves Watching', async ({ page, request }) => {
-  // 2026-11-03 a pin ("have a pin thread feature"), made a watch on 2026-11-23: a group of its own,
+  // Added 2026-11-03 as a pin, made a watch on 2026-11-23: a group of its own,
   // the thread still in its own place too. This is the list without groups (brief_off off);
   // org-thread-watching.spec.ts walks the grouped view he uses.
   const project = `Threads watch ${STAMP} ${test.info().project.name}`
@@ -985,8 +985,8 @@ test('Watch puts a thread on his Watching list and leaves it in its place; the n
   await expect.poll(async () => (await stored('th-00000000d002'))?.watched, { timeout: 15_000 }).toBeUndefined()
 })
 
-// 2026-11-07, the user, on a thread the VP opened asking whether to use a yearly budget: "... close
-// this thread" (a 72-character message, not a short ok), and both of the VP's closes were refused.
+// On 2026-11-07 a 72-character message (not a short ok) told the VP to close a thread it had opened about
+// a yearly budget, and both of the VP's closes were refused.
 test('he asks the lead in its chat to close a thread it opened: the lead closes it quoting him, and the card goes', async ({ page, request }) => {
   const res = await request.post(`/api/v1/tasks/${ids.lead}/threads/open`, {
     data: { title: `Yearly learning budget ${STAMP}`, text: 'Decide: the yearly learning budget lapses on Dec 31. My pick: let it lapse unless there is a course you want.', from: 'node', user_kind: 'user_info', user_kind_why: 'His own benefit and his own call', separate_reason: 'A budget decision of its own, not the header pick.' },

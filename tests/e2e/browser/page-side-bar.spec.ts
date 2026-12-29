@@ -1,14 +1,14 @@
 /**
- * The Agenda and the Scratchpad beside any page, not only Home (2026-11-06, the user, of the rail's
- * Agenda and Scratchpad: "extract it to global, any page can show this side bar, I find I sometimes
- * need it for the org page"). web/src/components/layout/PageSideBar.tsx, page-side-bar.ts.
+ * The Agenda and the Scratchpad beside any page, not only Home: the rail's Agenda and Scratchpad are
+ * global side bars, since they are also needed next to other pages such as Org.
+ * web/src/components/layout/PageSideBar.tsx, page-side-bar.ts.
  *
  * Scenario matrix:
  *  1. on Org the rail's Agenda opens the day agenda on the page's left edge, the page stays on screen
  *     beside it (no trip home), the toggle reads pressed; its × closes it and gives the focus back to
  *     the toggle; the toggle closes it too; Escape inside it closes it;
- *  2. the Scratchpad opens as its own side bar right of the agenda (never under it: 2026-11-16, the
- *     user: "side bar should be independent, new one on the right, instead of top and bottom"), full
+ *  2. the Scratchpad opens as its own side bar right of the agenda (never under it: the side bars are
+ *     independent and sit side by side, not stacked), full
  *     height, with the caret in it, and what is typed
  *     there is saved and is the same note Home's Scratchpad shows; the window has ONE scratchpad
  *     editor wherever it shows, so a line typed on Home whose save is still in flight and a line

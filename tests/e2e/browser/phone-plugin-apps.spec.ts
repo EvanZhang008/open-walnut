@@ -10,7 +10,7 @@
  * Back returns to the list and a second open works again, the page never trades the phone's
  * token for a browser sign-in, and no request leaves this Walnut.
  *
- * 2026-12-06, the user: "the plugin, it can be used on the phone too".
+ * Plugin Apps must work on the phone as well (2026-12-06).
  */
 import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs/promises';

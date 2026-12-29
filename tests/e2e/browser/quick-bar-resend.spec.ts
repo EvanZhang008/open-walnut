@@ -3,7 +3,7 @@
  * (web/src/components/quickbar/useQuickReceipts.ts, the rule hooks/send-auto-retry.ts), in Chromium.
  *
  * 2026-11-22: a receipt said "Not sent · Walnut could not be reached. Nothing was sent." and
- * stayed, with no × (the user: "why there is no x so that i cna close"). Now:
+ * stayed, with no × to close it. Now:
  *   - the first POST never reaches Walnut (the fetch fails), or its answer breaks off or ends
  *     before the line that says it was sent (Walnut restarted mid-send): the receipt says "Waiting
  *     for Walnut · sends when it is back"; once Walnut answers, the bar sends it again under the

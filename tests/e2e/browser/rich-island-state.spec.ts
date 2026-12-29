@@ -3,8 +3,8 @@
  * when the user presses Send (web/src/components/chat/island-runtime.ts,
  * island-store.ts, IslandResultCard.tsx).
  *
- * 2026-10-27, the user, halfway through a 15-question quiz in a reply: "when new
- * thing start, the html just get reset". The frame is built again whenever its
+ * Seen 2026-10-27: a 15-question quiz in a reply went back to its start halfway
+ * through, when new content arrived. The frame is built again whenever its
  * message is mounted again (a folded question, the stream copy giving way to the
  * saved one, a moved column, a reload), and a sandboxed frame has no storage of
  * its own, so the quiz started over. Pinned here, in the real client against an

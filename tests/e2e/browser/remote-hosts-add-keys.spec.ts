@@ -3,8 +3,7 @@
  * one page (2026-11-05 reviews, WebKit: after a close by a click on blank page, Enter on Add host
  * opened nothing, or a menu that closed itself within half a second; ArrowDown to the SSH host item
  * and Enter opened the menu again at its first item instead of adding an SSH host; a click on Add
- * host while its menu was open left it open). The user's own report started this: "this button
- * doesn't wrok can we make sure it wroks?".
+ * host while its menu was open left it open).
  *
  * The cause was a close's deferred focus move (useMenuButton.ts): one frame after a close it put
  * the focus back on the button "if it fell", and it counted a focus inside the menu as fallen, so

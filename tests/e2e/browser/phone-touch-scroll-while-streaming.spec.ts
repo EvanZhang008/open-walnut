@@ -2,8 +2,8 @@
  * A phone reader can pan a session's transcript up while the turn streams, and a
  * swipe on something that does not scroll leaves the page where it is.
  *
- * Reported 2026-10-13 on an iPhone (Safari, the phone layout): "it won't scroll",
- * and "swiping on the input box makes the address bar come and go". Two causes:
+ * Seen 2026-10-13 on an iPhone (Safari, the phone layout): the page did not scroll,
+ * and a swipe on the input box made Safari's address bar hide and reappear. Two causes:
  *
  *   1. Follow-bottom only yielded to a touch through the scroll events it caused,
  *      and while a turn streamed every content tick re-armed the quiet window that

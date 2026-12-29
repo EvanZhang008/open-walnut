@@ -1,13 +1,13 @@
 /**
  * Reported pinned-area drag bugs, one spec.
  *
- * Round 1 (2026-08-24), with a screenshot of a fork group sitting above a divider
- * line: "如果说它是在一个group … 它都在这个separation line上面, 新的task drag上去会把
- * 之前那个task给挤到这个separation line下面这个是不能接受的" and "我一旦拖一个任务进
- * 去我没有办法再拖出来了就是在这个pinned area".
+ * Round 1 (2026-08-24), a fork group sitting above a divider line: dragging a new
+ * task into the group pushed a task already in it below the line, though the whole
+ * group must stay above it. Also, a task dragged into a group in the pinned area
+ * could not be dragged out again.
  *
- * Round 2 (2026-08-25), three screenshots: "still like this … even worse after
- * drop, the whole thing move outside". Two more root causes fell out: a drop on
+ * Round 2 (2026-08-25): the bugs remained, and after a drop the whole group could
+ * end up outside its place. Two more root causes fell out: a drop on
  * the group CHIP fell through to the plain reorder (card parked above the whole
  * cluster, no join), and a line anchored `before` a card RODE ALONG when that
  * card was dragged elsewhere — rule 5 in tier-separators.ts re-anchors it to the
@@ -428,7 +428,7 @@ async function dragHoldAt(page: Page, taskId: string, x: number, y: number): Pro
 }
 
 test('the line YIELDS mid-drag: a card can never be pushed across it (round 6 report B)', async ({ page }) => {
-  // 2026-08-25: "when i drag T2 to before T1, T1 get push to below drag bar" —
+  // 2026-08-25: dragging T2 to before T1 pushed T1 below the divider line, because
   // the line was static DOM while cards moved as transforms, so T1's make-room
   // slide crossed it. The line is a sortable unit now: it moves WITH its band.
   test.setTimeout(120_000)
@@ -472,8 +472,8 @@ test('the line YIELDS mid-drag: a card can never be pushed across it (round 6 re
 })
 
 test('a card dragged to the very top lands ABOVE a top-anchored line (round 6 report A)', async ({ page }) => {
-  // 2026-08-25: "to very top it doesn't show correctly … it show below the line,
-  // instead of top even if my cursor is at the top" — no slot could open above a
+  // 2026-08-25: a card dragged to the very top was shown below the line, even with
+  // the cursor at the top of the list, because no slot could open above a
   // static line. As a sortable unit the line is a real drop target: taking its
   // slot from above puts the card above it, preview and drop alike.
   test.setTimeout(120_000)
@@ -581,7 +581,7 @@ test('naming a line turns it into a heading, and the name survives a reload', as
 })
 
 test('a drop BESIDE a group never falls into it: above its row, or right after its last card', async ({ page }) => {
-  // Round 3 (2026-08-25): "我明明是拉到外面的,然后他还是并到了这个Group里" — the
+  // Round 3 (2026-08-25): a card released outside a group was still merged into it. The
   // join decision came from closestCenter (the NEAREST card), so releasing next
   // to a cluster joined it. Since 2026-10-01 the gap the card opens is where it lands:
   // a gap between two of a folder's cards is inside it, the folder row's top band is
@@ -620,9 +620,8 @@ test('a drop BESIDE a group never falls into it: above its row, or right after i
 })
 
 test('the folder row lights while the gap is inside it, goes dark outside it, and no card is framed', async ({ page }) => {
-  // 2026-10-01: "它应该去显示它会被加到哪里，而不是只是高亮这个下面的task". A card
-  // under the pointer no longer lights (and never stops the list): the gap shows where
-  // the card goes, and the folder row it goes into lights.
+  // Since 2026-10-01 a card under the pointer no longer lights (and never stops the
+  // list): the gap shows where the card goes, and the folder row it goes into lights.
   test.setTimeout(120_000)
   const proj = `SepFrame${Date.now().toString(36)}`
   const m1 = await createTask('frame member one', proj)

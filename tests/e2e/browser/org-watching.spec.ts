@@ -1,14 +1,14 @@
 /**
  * The Org page's Watching (src/core/org/org-pins.ts, web/src/components/org/org-task-tabs.ts).
- * 2026-11-02, the user: "if it watching then concideras pinnedl rename this to watching", then
- * "same wathcing as regular home pannel". One list, Home's Watch (Task.watched_at):
+ * A watched task counts as pinned, so the section is named Watching (since 2026-11-02), and it is the
+ * same list as Home's Watch (Task.watched_at):
  *   - All tasks' first section is Watching (shown while it has something); the eye on a row (in a
  *     section and on an ask) watches the task at once, the same write Home's eye makes, and the
  *     server keeps it
  *   - the Watching section lists the node's watched work in watch order, each with its own state's
  *     dot, and a watched open task is drawn there only, not again in its state's section
- *   - the Org list hangs nothing under a node's row (2026-11-22, the user: "We need to be super
- *     simple"): the row is its avatar and its name; a watched task opens beside the page from Watching
+ *   - the Org list hangs nothing under a node's row, to keep the list simple (2026-11-22): the row is
+ *     its avatar and its name; a watched task opens beside the page from Watching
  *   - Home's Watching lists what the Org page watches; a watch made elsewhere (Home, an agent)
  *     shows on the Org page without a reload
  *   - a refused watch goes back
@@ -228,8 +228,8 @@ test('a locked session panel stands beside its node, from the Org page or Home; 
   await expect(page.locator(`[data-testid="org-channel"][data-key="${NODE}"]`)).toBeVisible({ timeout: 30_000 })
   await expect(kept).toHaveCount(0)
   // The node shows the panel Home locked beside its chat, locked, whatever was clicked before
-  // (2026-11-04, the user: "when i clcik [the VP], the lcok view is not there, the lock should always
-  // show for that vp"): its row, another node and back, a reload.
+  // (on 2026-11-04 the locked panel was missing after a click on the VP's row; a node's lock must show
+  // every time the node is opened): its row, another node and back, a reload.
   const nodeRow = page.locator(`[data-testid="org-channel"][data-key="${NODE}"]`)
   const homePanel = page.locator(`[data-testid="org-side-strip"] [data-testid="org-side"][data-session-id="${ids.dSid}"]`)
   await nodeRow.click()

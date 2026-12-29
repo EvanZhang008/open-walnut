@@ -2,10 +2,9 @@
  * Playwright: the Recent tab lists the tasks the person OPENED, newest first, in one flat list,
  * and greys the ones open in this window right now.
  *
- * Why this exists (2026-11-06, the user, on a screenshot of Recent sorted by last update with
- * Needs you / Waiting / Completed groups under it): "add all the recent opened not recently
- * updated ... so user can find, like this open this this this, and then they can find it, and
- * grey out the one current open in the window", then "very simple flat list for recent".
+ * Why this exists: until 2026-11-06 Recent was sorted by last update, with Needs you / Waiting /
+ * Completed groups under it. Ordering by when a task was opened lets the person find their way back
+ * to it, and the greyed rows show which ones are already on screen.
  * An agent's update must not move a row; a load restoring the screen is not an open; a task
  * opened elsewhere (another window or device) joins the list when this window comes back.
  *

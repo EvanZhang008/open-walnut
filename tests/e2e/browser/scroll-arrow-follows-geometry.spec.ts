@@ -1,9 +1,9 @@
 /**
  * Playwright browser test: the transcript's ↓ affordance follows GEOMETRY.
  *
- * Reported bug (2026-09-16): "there is clearly more below, but somehow I just
- * cannot scroll down to it — and if I make the panel narrower I can suddenly see
- * what is down there." The window sat on a session whose transcript had grown by
+ * Bug (2026-09-16): more content sat below the visible area, but scrolling down
+ * did not reach it, and it came into view only when the panel was made narrower.
+ * The window sat on a session whose transcript had grown by
  * 2,425px under a stationary reader (its own flicker sentinel logged
  * `stationary net=2425 top=0 ... atBot=false`) with no ↓ button on screen: the
  * newest rows were off screen and the affordance that leads to them was hidden.
@@ -173,8 +173,7 @@ test.describe('Transcript ↓ arrow follows geometry', () => {
     await expect.poll(() => arrowShown(page), { timeout: 4000 }).toBe(true);
   });
 
-  // 2026-11-22, the user, of the arrow at the lower right: "need to be round and in middle, and
-  // glass". The shared ScrollToBottomButton: a circle centred on the timeline, frosted glass,
+  // The way back is the shared ScrollToBottomButton: a circle centred on the timeline, frosted glass,
   // resting just above the composer; a click reaches the end and hides it.
   test('the way back is a round glass button centred above the composer, and a click takes it home', async ({ page }) => {
     await mockSession(page);

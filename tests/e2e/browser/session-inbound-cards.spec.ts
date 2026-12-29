@@ -1,12 +1,12 @@
 /**
  * Incoming message cards in the real session timeline.
  *
- * 2026-11-10, the user, of a lead's chat where a turn opened with Walnut's notes
- * and five state notices in one line, each drawn open above the answer: "when they
- * appear they just collapse ... make the message same as the regular collapse, it
- * itself only show to which, and title and summary can be 2 line", and "auto
- * collapse, also it should be collapsed in the bigger collapse, until it is the
- * turn end conversation text AI return".
+ * Until 2026-11-10 a lead's chat where a turn opened with Walnut's notes and five
+ * state notices in one line drew each of them open above the answer. Incoming
+ * messages must start collapsed and look like the other collapsed rows: a card shows
+ * only who it is between, with its title and summary in at most two lines. The cards
+ * also fold into the turn's larger collapse, which leaves out the AI's text that
+ * ends the turn.
  *
  * Fixture `pw-inbound-session` (test-server.ts): that line's shape (an org digest
  * and a status push in front, then completed, waiting and stopped notices), a peer

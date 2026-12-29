@@ -1,8 +1,8 @@
 /**
  * The quick bar remembers who it talks to (web/src/components/quickbar/quickbar-people.ts), in
- * Chromium (2026-11-22, the user: "the quick search should remember the last time selection, if
- * I choose walnut, it will choose walnut again, but there should be a way to quickly select CEO,
- * like shift tab"):
+ * Chromium. Since 2026-11-22 the quick search must remember the last selection, so after Walnut is
+ * chosen it opens on Walnut again, and there must be a quick way to select the CEO, such as
+ * Shift+Tab:
  *   - it opens on the last one chosen, however long ago: a send days old (data an older version
  *     wrote), a pick by hand never sent, the CEO picked last, and after the app is opened again;
  *   - Shift-Tab goes to the CEO, and from the CEO back to the one chosen before; the foot names

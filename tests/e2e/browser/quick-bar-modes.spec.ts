@@ -190,7 +190,7 @@ test('Tab lists what the bar does: the arrows pick Search notes, its words searc
 })
 
 test('Cmd-Enter opens the chat instead of sending: a task in the Tab list, and who the words go to', async ({ page }) => {
-  // 2026-12-16, the user: "what if u want to open this task ... how about command enter and open that task?"
+  // Since 2026-12-16: the task must be openable from here, and Command+Enter opens it.
   await pinFlag(page, true)
   const sends = await stubAll(page)
   await voiceOff(page)

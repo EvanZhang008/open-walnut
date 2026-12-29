@@ -1,10 +1,9 @@
 /**
  * A send keeps the place he reads (experiment chat_send_keeps_place, web/src/utils/send-keeps-place.ts).
  *
- * 2026-12-15, the user: "walnut shouldn't auto go to bottom if user is reply not at bottom, most of
- * the time I want to discuss at a point, and then I send message it directly go to bottom". Every
- * send from the composer took the chat to its newest message (SessionChatHistory, Path A-0),
- * wherever he was reading.
+ * A reply is often written while reading at an earlier point in the chat, so a send must not
+ * move the reader away from that point. Until 2026-12-15 every send from the composer took the
+ * chat to its newest message (SessionChatHistory, Path A-0), wherever he was reading.
  *
  * Here, the real composer on a long chat (composer-send-harness.ts, made-up rows), with the reader's
  * own wheel and keys:

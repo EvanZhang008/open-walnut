@@ -1,9 +1,9 @@
 /**
  * The task panel's status folds open and fold by one rule (web/src/components/tasks/
- * section-fold-rule.ts). 2026-11-04, the user: "only thing need open constantly is watch and need
- * me ... by default we open in the first time, but follow user's state"; 2026-11-06: "the complete
- * and working snooze need to auto collapse in 60s if no action ... no action means people not
- * actively scrolling, click in the side bar":
+ * section-fold-rule.ts). Only Watching and Needs you may stay open for good. The other sections
+ * can be opened, and the person's own folds are kept, but an open one folds itself after 60 s
+ * without activity in the panel (rule of 2026-11-04, tightened to 60 s on 2026-11-06). Activity
+ * is a click, scroll, key or touch in the panel:
  *
  *   - first visit: every status section folded;
  *   - an opened fold folds again 15 minutes after it was opened, also across a reload, but not

@@ -3,7 +3,7 @@
  * inside the window, wears the family's frame (radius, one shadow, one layer) and closes on Escape and
  * on a press outside it, through the one close hook (useOverlayLayer / useModalOverlay).
  *
- * 2026-11-21, the user: "why the ui still not consistent ... why they are not even consistent come on".
+ * On 2026-11-21 these surfaces were still inconsistent with each other.
  * The source side (every portalled overlay carries a family class and a close hook) is
  * tests/web/overlay-family-ratchet.test.ts; this spec proves the family on the page.
  *

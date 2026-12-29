@@ -1,7 +1,7 @@
 /**
- * Full screen is ONE state of the tab, plugin pages included (2026-11-02, the user,
- * on a practice plugin's session panel still full page: "why this still full page
- * in plugin, isn't this global setting?"; web/src/hooks/fullscreen-owner.ts).
+ * Full screen is ONE state of the tab, plugin pages included: it is a global
+ * setting, not one per page. On 2026-11-02 a practice plugin's session panel was
+ * seen still full page, out of step with it (web/src/hooks/fullscreen-owner.ts).
  *
  * The fixture (plugin-mic-server.ts with PW_PLUGIN_FIXTURE=session) links a plugin
  * whose App has two pages with one session in walnut.ui.views.SessionView beside
@@ -131,7 +131,7 @@ test("a plugin's session panel opens in its normal place, and its other page lea
   await shot(page, '2-plugin-other-page-normal')
 
   // Full screen, away to Home and back: nobody left it, so the page opens with the panel full
-  // screen again (2026-11-02, the user: "it keep lost my state like ... full screen"; the place
+  // screen again (until 2026-11-02 the full screen state was lost on such a trip; the place
   // is kept, hooks/fullscreen-owner.ts). Home's columns are in their place meanwhile.
   await expand(panel)
   await goHome(page)

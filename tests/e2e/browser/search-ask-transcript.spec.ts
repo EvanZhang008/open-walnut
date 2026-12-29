@@ -12,7 +12,7 @@
  * bubble), and the answer renders through the SAME rows the ✦ card uses, titled
  * from the live task table. The transcript itself is never rewritten.
  *
- * Follow-up (2026-09-17, "what isnt it the same"): a live answer usually writes
+ * Follow-up (2026-09-17, a live answer still rendered raw): it usually writes
  * its reasoning and a numbered list BEFORE the object, and the first version
  * refused to card anything with prose in it — so the fixture's answer now has
  * that exact shape, and the renderer keeps the words while carding the object.

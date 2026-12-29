@@ -1,8 +1,7 @@
 /**
  * The thread line under each chat message (experiment reply_thread_line;
- * web/src/components/sessions/reply-thread-line.tsx, src/core/org/reply-thread.ts; 2026-11-20, the
- * user, translated: "every time I reply I can't tell which one I replied to ... click it and jump to
- * that thread").
+ * web/src/components/sessions/reply-thread-line.tsx, src/core/org/reply-thread.ts). Without it, a
+ * sent reply does not show which thread it answered; a click on the line opens that thread.
  *
  *  1. On a lead's chat he types a request, then answers a thread the lead opened from that card's
  *     Follow up box: each bubble shows a curved arrow and its own thread, no "Delivered" under either; the lead
@@ -149,7 +148,7 @@ test('on: each message shows the thread it went to, and a click opens that threa
   await expect(composer).toBeVisible({ timeout: 30_000 })
 
   // 1. A request only typed into the chat, which the lead's new thread takes: it answered no thread,
-  //    so neither it nor the lead's answer carries a line (ffb4f67074, 2026-11-20, the user: "i am just tlaiing in main chat").
+  //    so neither it nor the lead's answer carries a line (ffb4f67074, 2026-11-20).
   await composer.click()
   const asked = chatForThread(fixtureRoot, FOLDERS)
   await composer.fill(asked.message)
@@ -270,7 +269,7 @@ test('top_thread on: a line about a thread the top lists steps the top to it', a
   await loadHome(page)
   await openLead(page)
   const top = chat(page).getByTestId('top-thread')
-  // The side bar shows the Threads: the top draws none of them again (2026-11-23, the user: "两处都改").
+  // The side bar shows the Threads: the top draws none of them again (2026-11-23).
   await expect(page.locator('[data-testid="org-threads"] [data-testid="org-thread"]').first()).toBeVisible({ timeout: 30_000 })
   await expect(top).toHaveCount(0)
   await showTasks(page.getByTestId('org-detail'))

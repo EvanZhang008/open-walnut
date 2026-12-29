@@ -181,7 +181,7 @@ test('a narrow draft: the host and the folder name only, the whole field opens W
   expect(await foot.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
   await expect(foot).not.toContainText(/\b1 folders\b/)
   // As wide as in a wide draft, reaching past the narrow one over the panels beside it, inside the
-  // window (Evan, 2026-12-03: "if narrow I think it can even go out the pannel to have this width").
+  // window.
   const box = (await menu.boundingBox())!
   const view = page.viewportSize()!
   expect(box.width).toBeGreaterThanOrEqual(Math.min(820, view.width - 24) - 1)
@@ -384,8 +384,8 @@ test('tasks like the one being typed show over the composer; a click or Shift+En
   test.setTimeout(120_000)
   await setFlag(request, true)
   const errors = watchErrors(page)
-  // The user, 11-24: "I want this to be abel to serach also, user teh same search of the walniut,
-  // also I can click and jump to the task, maybe be shift enter".
+  // The draft's text also searches existing tasks, with the same search as the rest of Walnut, and a
+  // hit opens by click or Shift+Enter.
   const title = `Rotate the signing keys ${stamp}`
   const made = await request.post('/api/tasks', { data: { title, project: LIFE, source: 'local' } })
   expect(made.ok()).toBe(true)

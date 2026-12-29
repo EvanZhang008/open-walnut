@@ -1,7 +1,7 @@
 /**
- * Ask here answers are filed from their tag alone (2026-11-03, the user: "we must
- * make it strict ... the thread-id and thread name in a html tag format ...
- * otherwise we keep getting this no answered").
+ * Ask here answers are filed from their tag alone. The tag is strict and carries
+ * the thread id and name: without that, questions kept showing "No answer"
+ * (2026-11-03).
  *
  * A question's send carries its thread id and name in the `question` hint, and
  * the model answers inside `<walnut-ask-answer thread=".." name="..">`

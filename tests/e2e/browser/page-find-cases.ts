@@ -214,7 +214,7 @@ export function definePageFindCases(engine: string): void {
     await expect.poll(async () => (await paint(page)).sel).toBe(0);
   });
 
-  // Reported 2026-11-01, on a plugin's page: "it never removes the highlight". The
+  // Until 2026-11-01 the highlight on a plugin's page never went away. The
   // page's echo had a painter of its own that ended only when the selection
   // collapsed; a press into a frame leaves the selection in place, unpainted.
   test(`${engine}: the echo ends when the user leaves the selection, a press into a frame too`, async ({ page }) => {
@@ -223,8 +223,8 @@ export function definePageFindCases(engine: string): void {
     await expectEchoEndsOffSelection(page, page.locator(historySelector), WORD);
   });
 
-  // Reported 2026-10-29: "I select a word, it lights up; I deselect it, and the
-  // highlight is still there." A re-render that rewrites the text under a
+  // Bug of 2026-10-29: the echo of a selected word stayed painted after the
+  // selection was cleared. A re-render that rewrites the text under a
   // selection (React 19 writes innerHTML whenever the prop object changes) makes
   // both engines drop the selection WITHOUT a selectionchange event, so an echo
   // that trusts the last event outlives the selection.

@@ -1,10 +1,9 @@
 /**
  * Ask here asks in the view on screen, the pill's caret picks the other one,
- * and a question asked inline folds in the main chat (2026-10-23, the user:
- * "the response thread should be automatically collapsed"; 2026-11-03: "when i
- * tree conversation mode, I ask here one more time it jump to main conversation
- * ... it should directly go to next level since we are in treemode", and "in ask
- * here people can select inline mode or tree mode for this one").
+ * and a question asked inline folds in the main chat by default. In Tree Mode
+ * a further Ask here opens the next level down, because the reader is already
+ * in the tree; until 2026-11-03 it jumped to the main conversation. Ask here
+ * also offers a choice of inline or tree mode for that one question.
  *
  * In Tree Mode, a plain Ask pushes a new question page one level below the page
  * the passage is on and stays in Tree Mode, also from a question's page (one

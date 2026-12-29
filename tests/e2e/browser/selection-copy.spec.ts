@@ -2,10 +2,10 @@
  * Playwright browser test: text selection survives streaming + auto-scroll.
  *
  * Reproduces the reported bugs:
- *   1. "I select lines 2-10 but the selection extends to the bottom" —
+ *   1. A selection of a few lines extends to the bottom of the chat:
  *      auto-scroll writes scrollTop while the mouse is down, shifting content
  *      under the cursor so the browser extends the selection.
- *   2. "After selecting, the selection disappears" — two causes:
+ *   2. A finished selection disappears, for two causes:
  *      a. The global mousedown handler called removeAllRanges() on EVERY
  *         mousedown (including right-click → context-menu Copy).
  *      b. Streaming deltas re-render the text block via innerHTML swap,
@@ -376,9 +376,9 @@ test.describe('Selection & copy in session chat', () => {
     }, { timeout: 8000 }).toBe(1);
   });
   test('a DRAG selection inside a live block survives deltas, and the quote pill stays', async ({ page }) => {
-    // The reported bug (2026-09-08): "while a reply is still generating I select
-    // text, Copy and Ask appear, and then it gets cancelled." Two causes, both
-    // under test here:
+    // The bug (2026-09-08): text selected while a reply was still generating
+    // showed the Copy and Ask pill, then lost both the selection and the pill.
+    // Two causes, both under test here:
     //   1. the streaming bubble carried no `data-message-id`, so the pill's
     //      `selectionBody` refused the passage outright — no pill at all;
     //   2. React 19 rewrites `innerHTML` for an identical string whenever the

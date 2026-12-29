@@ -1,8 +1,8 @@
 /**
  * Every page of the rail shows within 300 ms of its click, at the user's page weight, in both engines.
  *
- * The user, 2026-12-10, on switching pages in the Mac app (WebKit): "I want instant now even 1 sec like
- * 0.3 second below", "every page just go there first why it take this long". His Mac logged Home to Org
+ * Switching pages in the Mac app (WebKit) must take under about 0.3 s; even 1 s is too slow. Every
+ * click must go to the new page first. On 2026-12-10 a Mac logged Home to Org
  * at 382 to 913 ms (client `pageSwitch` lines). The budget is the app's own (CLIENT_BUDGETS.pageSwitch,
  * src/core/usage-watch/client-budgets.ts): from the click to the first frame that shows the new page,
  * drawn. The parts of a page that take longer (a chat's history, a list's rows) fill in after it.

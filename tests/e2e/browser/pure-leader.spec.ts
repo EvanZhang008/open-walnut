@@ -1,13 +1,12 @@
 /**
  * The + menu's Pure leader row (experiment pure_leader; web/src/components/sessions/pure-leader-choice.ts,
- * src/core/org/pure-leader.ts; 2026-12-10, the user: "turn a button on, pure leader"; the design he
- * agreed: "Yes go, A is good,"). Real clicks on a real session panel:
+ * src/core/org/pure-leader.ts), which switches pure leader for a task. Real clicks on a real session panel:
  *   1. the row sits in This task under Threads, reads Auto · Off, and its flyout says what each value does;
  *   2. On saves pure_leader and the row reads On, the flyout staying open; Off stores false; Auto clears it;
  *   3. its value and the Threads row's sit in one column (the chevron follows a value at the row's gap);
  *   4. it reads On after a reload; with Threads modes off it is This task's only choice row;
  *   5. with the experiment off the row is gone;
- *   6. the New task draft offers it too (2026-12-12, the user: "create session create task的时候都应该能选择"):
+ *   6. the New task draft offers it too, so it can be chosen when a session or task is created:
  *      Auto by default, and On picked there is the new task's from its first message.
  */
 import fs from 'node:fs/promises'

@@ -1,6 +1,6 @@
 /**
- * The new task panel's folder picker shows every remote host that is not connected, with
- * Connect (2026-11-11, the user: "if not connect it should always show in the new task panel").
+ * The new task panel's folder picker always shows every remote host that is not connected, with
+ * Connect (since 2026-11-11).
  *
  *   found   a host found in ~/.ssh/config and not added has a tab of its own; its note says so
  *           and Connect is the person's yes (one POST found-answer), after which the tab is the
@@ -161,7 +161,7 @@ test('an added host that is not connected says so on its tab, with Connect', asy
 })
 
 test('a host still connecting is one line above the folders on All, and the whole chain on its own tab', async ({ page }) => {
-  // 2026-11-12, the user: "the uploading is at the bottom" (the chain sat under the local folders).
+  // Until 2026-11-12 the chain sat under the local folders, so upload progress showed last.
   const fake = await serve(page)
   fake.statuses.idlebox = statusOf('idlebox', 'Idle box', {
     phase: 'upload', phaseLabel: 'Uploading the session daemon to Idle box', phaseElapsedMs: 65_000, connectElapsedMs: 80_000,

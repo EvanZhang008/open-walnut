@@ -2,8 +2,8 @@
  * Shared by send-waits-for-dictation.spec.ts (Chromium) and
  * send-waits-for-dictation.webkit.spec.ts (the Mac app's engine).
  *
- * 2026-11-01, the user: "currently send doesn't wait the voice button I think it
- * should wait, and send afterward". Send pressed while the mic records (or while
+ * Until 2026-11-01 Send did not wait for dictation to finish.
+ * Now Send pressed while the mic records (or while
  * its words are still being transcribed) stops the recording, waits for the final
  * words, puts them in the box and sends the whole message once. A second press or
  * Esc cancels the wait and keeps the words; a failed transcription sends nothing.

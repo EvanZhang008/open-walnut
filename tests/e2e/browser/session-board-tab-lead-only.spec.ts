@@ -1,7 +1,6 @@
 /**
- * The session header's Board tab is a lead's (2026-10-26, the user: "for non
- * leader, please don't show board, confused people"; 2026-11-19: "why show
- * board when its only one guy, only show if it is leader"). Only a task with
+ * The session header's Board tab is a lead's: on a task with nobody to lead,
+ * a Board is confusing. Only a task with
  * open subtasks gets the tab. A Board the task keeps of its own does not count,
  * and every other task, a worker included, gets none
  * (web/src/components/sessions/board-tab-model.ts).

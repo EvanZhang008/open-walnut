@@ -1,6 +1,6 @@
 /**
  * "What it reads" on a task session, and a Director's Memory & instructions (experiment
- * session_context_layers; 2026-12-11, the user: "能不能ui上面也能显示要不我都不知道是啥"). Against the
+ * session_context_layers): the UI shows what a session reads, which is otherwise unknown. Against the
  * fixture's real server, with sessions started for real (its mock CLI answers; the worker's first
  * turn is a big-context-turn, so its transcript holds a real first request's usage):
  *  1. flag on, by keyboard: the session menu has "What it reads"; the dialog takes the focus and its

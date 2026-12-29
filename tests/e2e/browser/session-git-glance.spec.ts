@@ -2,8 +2,8 @@
  * A session's git state at a glance, read from a REAL repository by the
  * server's own git code (git-glance-fixture.ts):
  *   - task rows stay free of git status, even with uncommitted or unpushed work;
- *   - the session's Changed chip shows no count anywhere it is drawn (2026-11-05,
- *     the user: "don't show"), its tooltip says what the tab lists, and the tab's
+ *   - the session's Changed chip shows no count anywhere it is drawn (since
+ *     2026-11-05), its tooltip says what the tab lists, and the tab's
  *     strip repeats the git state;
  *   - while the tab is open, an edit the session makes shows up by itself
  *     (no Re-scan click): the list, the strip and the chip's tooltip follow.

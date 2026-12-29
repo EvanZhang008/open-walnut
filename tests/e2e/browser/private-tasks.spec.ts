@@ -1,8 +1,8 @@
 /**
  * Local-only tasks in a project that syncs to an outside service (src/core/private-tasks/), as a
- * user meets them (2026-11-01, the user: "we can turn a task from [the tracker] to local, of the
- * same project"; "in create new task UI we should have a button to select which source, local or
- * the default source of this project"; a keyword filter the user configures).
+ * user meets them: a synced task can be made local and stay in the same project, the UI that
+ * creates a task lets the user pick its source (local or the project's default source), and the
+ * user can configure a keyword filter.
  *
  *   1. A synced task's ⋮ menu has a collapsed Sync row; Make local keeps its content, and the row
  *      then reads Local with why and offers Sync to <service>, which sends it back.

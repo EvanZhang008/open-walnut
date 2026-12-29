@@ -1,8 +1,8 @@
 /**
- * Comments on a document, Google Docs style (2026-11-01, the user: "I comment in
- * the doc, the AI replies in it and resolves it, shown beside it; resolved shows
- * as resolved; it goes into the input like the chat comments"), in place
- * (2026-11-02, the user: "comment, need in place not in side bar, waste space").
+ * Comments on a document, Google Docs style: a comment is made on the doc, the AI
+ * answers in its thread and resolves it, a resolved comment is shown as such, and
+ * a new one waits at the composer as chat comments do. Since 2026-11-02 the cards
+ * open in place, because a sidebar takes room from the doc.
  *
  *   Comment          the bubble menu's (WYSIWYG) or the pill's (source) Comment
  *                    opens a draft card right under the passage; saved, the words
@@ -641,8 +641,8 @@ test.describe('Doc comments: at their words, in their sidecar, to the AI with th
   })
 
   test('a card the pointer shows goes again: off it into the page, a click elsewhere, Escape, a scroll (the HTML and the Markdown preview)', async ({ page }) => {
-    // 2026-11-17, the user: "bug, comment somehow stick, and won't go even if i click somewhere
-    // else" (the HTML preview, a card shown by the pointer on its words, the pointer then on the card).
+    // Until 2026-11-17 a card could stay open after a click elsewhere (the HTML preview, a card
+    // shown by the pointer on its words, the pointer then on the card).
     await page.setViewportSize({ width: 1720, height: 960 })
     let { panel, view } = await openDoc(page, HTML_DOC)
     const frameEl = view.locator('.fv-html-preview')
@@ -743,7 +743,7 @@ test.describe('Doc comments: at their words, in their sidecar, to the AI with th
   })
 
   test('the HTML preview takes comment after comment: five in a row, the page rewritten and reloaded between them', async ({ page }) => {
-    // 2026-11-17, the user: "after 2 comment somehow 3rd in the doc doens't work in file" (an
+    // 2026-11-17: after two comments, a third could not be made in the HTML preview (an
     // HTML page an agent had just rewritten, so its preview had reloaded).
     await page.setViewportSize({ width: 1720, height: 960 })
     const htmlPath = path.join(path.dirname(docPath), HTML_DOC)

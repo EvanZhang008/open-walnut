@@ -225,8 +225,8 @@ test.describe('Questions about a file passage (Files tab)', () => {
     await shot(page, 'file-q-answered')
 
     // Esc closes; the folded line's chevron shows the bubble. Its file line rides the
-    // send for the model and is folded under one closed marker (2026-11-16, the user:
-    // "this should be hidden, collapse by default can open to see"); opened, it names
+    // send for the model and is folded under one marker, closed by default since
+    // 2026-11-16 and openable to read; opened, it names
     // the file by its path from the session's cwd (a press in the chat would close an open card).
     await input.press('Escape')
     await expect(card).toHaveCount(0)

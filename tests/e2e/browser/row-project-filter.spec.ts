@@ -1,11 +1,10 @@
 /**
  * A click on the project name above a task row filters the panel to that project and shows all
- * of it (2026-11-03, the user: "if user click the project I thik it shoud do a filter on the
- * project show all in this project", then "and kind of expand all secitino"). The panel's own
+ * of it, with every section expanded. The panel's own
  * Project chip takes the project, every status section opens, and removing the chip puts the
  * folds back as they were (web/src/components/tasks/project-jump.ts). The tab stays the one the
- * click came from (2026-11-04, the user: "if I click the project name in one pin group, should
- * keep in the same pin group, people can go to all if they need, we don't auto go to all").
+ * click came from: a click inside a pin group stays in that pin group and never switches to
+ * All, which remains one click away for whoever wants it.
  */
 import { test, expect } from '@playwright/test'
 import { boot, cleanup, runStamp, seed, selectTab, tab, panelClip } from './filter-bar-board-helpers'

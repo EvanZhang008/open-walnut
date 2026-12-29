@@ -1,8 +1,8 @@
 /**
  * The selected-word echo ends whenever the user is no longer on the selection
  * (web/src/utils/selection-echo.ts), on any page: a session chat and a plugin's
- * page alike. Reported 2026-11-01 twice ("after I deselect, the highlight stays",
- * then on a plugin's problem page "it never removes the highlight").
+ * page alike. Until 2026-11-01 the highlight stayed after the text was deselected,
+ * both in a session chat and on a plugin's problem page.
  */
 import { expect, type Locator, type Page } from '@playwright/test'
 

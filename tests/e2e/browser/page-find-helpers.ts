@@ -2,9 +2,9 @@
  * Page find (Cmd/Ctrl+F) and selection echo, shared by page-find.spec.ts
  * (Chromium) and page-find.webkit.spec.ts (the Mac app's engine).
  *
- * Asked for 2026-10-25: "search while keeping my page still; highlight first,
- * then I press down and up myself; when I select something, every identical
- * word lights up". The invariant every scenario checks is the first half:
+ * Find highlights the matches without scrolling the page, and the user steps
+ * through them with next/previous; selecting a word highlights every identical
+ * word. The invariant every scenario checks is that the page stays still:
  * nothing but next/previous may move the chat.
  *
  * Harness: history is mocked through page.route (the code-block-hscroll
