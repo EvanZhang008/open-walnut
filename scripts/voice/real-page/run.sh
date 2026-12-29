@@ -25,6 +25,8 @@
 #   --delay-jump <ms>@<s>  the Linux loop's delay grows by <ms>, <s> seconds into each take's answer (README.md)
 #   --dump-streams      with --stt, a look inside: each take's microphone and played sound as the stop word's listener gets
 #                       them; such a take is never counted (README.md)
+#   --no-cue            each take's answer is there at once after the question, with no waiting cue before it; else it comes
+#                       3 s after the question, a second after the cue began, as in real use (README.md)
 #   --calibrate         measure the loop device's delay again (after a change of device)
 set -u
 D="$(cd "$(dirname "$0")" && pwd -P)"
@@ -39,7 +41,7 @@ MORE=("--a=$A_PORT" "--b=$B_PORT" "--stt-port=$STT_PORT")
 while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) sed -n '2,/^set -u/p' "$0" | sed -e '/^set -u/d' -e 's/^# \{0,1\}//'; exit 0 ;;
-    --muted|--bed|--collect|--calibrate|--walk|--dump-streams) K="${1#--}"; V=1; shift ;;
+    --muted|--bed|--collect|--calibrate|--walk|--dump-streams|--no-cue) K="${1#--}"; V=1; shift ;;
     --*=*) K="${1%%=*}"; K="${K#--}"; V="${1#*=}"; shift ;;
     --*) [ $# -ge 2 ] || refuse "$1 needs a value (or is unknown: see --help)"; K="${1#--}"; V="$2"; shift 2 ;;
     *) refuse "unknown argument $1 (see --help)" ;;
@@ -50,7 +52,7 @@ while [ $# -gt 0 ]; do
     work) WORK="$V" ;;
     out) OUT="$V" ;;
     calibrate) CALIBRATE=1 ;;
-    scenarios|sets|reps|runs|commit|muted|gain|bed|collect|video|walk|delay-jump|dump-streams|answer) MORE+=("--$K=$V") ;;
+    scenarios|sets|reps|runs|commit|muted|gain|bed|collect|video|walk|delay-jump|dump-streams|answer|no-cue) MORE+=("--$K=$V") ;;
     *) refuse "unknown argument --$K (see --help)" ;;
   esac
 done

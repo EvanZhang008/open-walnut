@@ -295,7 +295,6 @@ take is transcribed to (the true words of the file played), and the answer's voi
 | `b-stop6`, `b-stopslow6` | a lone "Stop.", quick or slow, 6 s into the answer; needs `--stt` |
 | `d-stop`, `d-stopslow` | the same with headphones, 3 s into the answer; needs `--muted`, `--bed` and `--stt` (without the bed the loop device gives exact zeros, and the listener waits for a microphone that has begun) |
 | `d-stop1` | the quick one with headphones 1 s into the answer; needs the same |
-| `a-cue`, `r-room-stop-near1-cue`, `d-stop1-cue` | the same as without `-cue`, but the answer comes 3 s after the question, a second after the waiting cue began (every other take's answer is there at once, so it has no cue before it) |
 | `d-near`, `d-mid`, `d-far` | a sentence with headphones at three levels; needs `--muted`, not in the record |
 | `r-room-sentence-near`, `-1m`, `-3m` | the sentence as a made-up room gives it from that distance |
 | `r-room-stop-*`, `r-room-stopslow-*` | a lone "Stop." the same way; not in the record |
@@ -306,6 +305,22 @@ take is transcribed to (the true words of the file played), and the answer's voi
 | `r-room-sida-*`, `r-room-sidabu-*`, `r-room-dabo-*` | the same in Chinese ("si da", "si da bu", "da bo": the sounds of "stop" as Mandarin has them), made with the Chinese stop words |
 
 The rest of the list is `SCENARIOS` in `harness.mjs`. Ids with a number of takes: `a:5,b:3`.
+
+### The waiting cue comes first
+
+In every take the answer comes 3 s after the question. The waiting cue begins 2 s into a wait
+(`web/src/voice/waiting-cue.ts`), so the answer follows it by a second, as it does in real use whenever
+the session takes over 2 s to say something. A take whose cue did not sound is a setup failure, and its
+result has `cueNotesBeforeMs` (how long before the answer the note began). `--no-cue` is the other
+order: the answer is there at once and no cue sounds. A run of the record says which it was ("the
+waiting cue a second before the answer", "no waiting cue before the answer").
+
+Until 2026-12-29 the answer came at once in every take but three (`a-cue`, `r-room-stop-near1-cue`,
+`d-stop1-cue`, which are now the plain ids), so every earlier number of this tool and every run of the
+record without those words is of an answer with no cue before it. The two orders are not the same test:
+the stop word's listener learns the delay from the answer's own first half second after a silence, and
+it met an answer after the cue with what the cue's one soft note had taught it. `--walk` keeps its own
+order (its steps time their answers themselves).
 
 `--answer <id>` has another answer read aloud (`answers.mjs`): `repo` (the one every take had, and the
 only one the record and the walk use), `report`, and four that hold the stop words themselves or words

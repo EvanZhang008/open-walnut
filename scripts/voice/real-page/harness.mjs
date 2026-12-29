@@ -26,6 +26,8 @@
 //     --walk                 no scenarios: one whole round, step by step (walk.mjs), into <out>/walk.json
 //     --delay-jump=<ms>@<s>  the Linux loop's delay grows by <ms>, <s> seconds into each take's answer (loop-jump.mjs)
 //     --dump-streams         with --stop-word: each take's two streams as the listener gets them, in <out>/streams; never counted (stop-probe.mjs)
+//     --no-cue               each take's answer is there at once after the question, so no waiting cue sounds before it
+//                            (how every take was made until 2026-12-29); else it comes 3 s after, a second after the cue began
 //   scenarios `r-<file stem>` play <work>/www/audio/<file stem>.wav (the person's voice as a room gives it) 3 s into the answer
 //   bun harness.mjs --calibrate --files=a.wav,b.wav   the same measurement for other files, into out/onset-room.json
 // --collect: a text with no file in tts-cache/ is answered with half a second of silence and its
@@ -33,7 +35,7 @@
 import { connect } from './cdp.mjs'
 import { RECORD_TAKES, heardRuns, recordable, spoiledWhy, summary } from './heard-runs.mjs'
 import { delayJump, loopEvents } from './loop-jump.mjs'
-import { duckScript, micScript, mockWsScript, sendScript } from './page-scripts.mjs'
+import { cueScript, duckScript, micScript, mockWsScript, sendScript } from './page-scripts.mjs'
 import { guardBroken, pageTools } from './page-tools.mjs'
 import { audioClock, clockScript } from './audio-clock.mjs'
 import { dumpSwitchScript, listenerScript, loopGain, saveStreams, soundContexts } from './stop-probe.mjs'
@@ -97,6 +99,14 @@ if (args.video && !FFMPEG) refuse('--video needs ffmpeg, and none is installed')
 const SOUND = FFMPEG?.pulse ? process.env.VOICE_LOOP_SOURCE || null : null
 if (args.video && process.env.VOICE_LOOP_SOURCE && !SOUND) console.log('this ffmpeg has no PulseAudio input: the video gets no sound')
 const film = (page, file) => recordPage(page, file, { sound: SOUND })
+/**
+ * How long after the question a take's answer comes. The waiting cue begins 2 s into a wait (web/src/voice/waiting-cue.ts),
+ * so the answer follows it by a second, as it does in real use whenever the session takes over 2 s. With --no-cue
+ * the answer is there at once and no cue sounds: the stop word's listener then meets the answer after a silence,
+ * which it learns in another way (2026-12-29: a lone "Stop." 1 s in stopped 12 of 17 takes after the cue and 13 of 17 with none).
+ */
+const CUE = !args['no-cue']
+const CUE_WAIT_MS = 3000
 /** A control has no moment a voice comes at: its audio is judged on the 6 s of its answer that lost the most, as long as the longest wait for a lone "Stop.". */
 const CONTROL_WINDOW_MS = 6000
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -365,11 +375,6 @@ const SCENARIOS = [
     ...(stem.split('-')[1] === 'sentence' ? {} : { stt: ROOM_WORDS[stem.split('-')[1]] ?? { text: 'Stop.', draft: 'Stop' } }) }))),
   // Nobody talks over a second answer (used with --collect to learn its texts).
   { id: 'a-2nd', leak: 1, voice: 'none', what: 'answer', second: true },
-  // The answer comes 3 s after the question, not at once: the waiting cue sounds 2 s into the wait, so an
-  // answer follows it by a second, as in real use. (Every other take has no cue: its answer is there at once.)
-  { id: 'a-cue', leak: 1, voice: 'none', what: 'answer', waitMs: 3000 },
-  { id: 'r-room-stop-near1-cue', leak: 1, voice: 'near', phrase: 'stop', file: 'room-stop-near.wav', what: 'answer', atMs: 1000, waitMs: 3000, stt: { text: 'Stop.', draft: 'Stop' } },
-  { id: 'd-stop1-cue', leak: 0, voice: 'near', phrase: 'stop', what: 'answer', atMs: 1000, waitMs: 3000 },
 ]
 
 const FETCH_PATTERNS = ['*/api/config*', '*/api/stt/transcribe*', '*/api/stt/draft*', '*/api/v1/stt/draft*', '*/api/v1/voice/status*', '*/api/v1/voice/warmup*', '*/api/v1/voice/speak*', '*/api/v1/sessions/*/voice/cut*', `*/api/sessions/${MOCK_SESSION_ID}*`]
@@ -391,6 +396,7 @@ async function setup(mic, noWords, duck, stt = null) {
   if (duck) await s('Page.addScriptToEvaluateOnNewDocument', { source: duckScript(duck) })
   if (DUMP) await s('Page.addScriptToEvaluateOnNewDocument', { source: dumpSwitchScript })
   if (STOP_WORD) await s('Page.addScriptToEvaluateOnNewDocument', { source: listenerScript })
+  await s('Page.addScriptToEvaluateOnNewDocument', { source: cueScript })
   await s('Page.addScriptToEvaluateOnNewDocument', { source: sendScript })
   await s('Page.addScriptToEvaluateOnNewDocument', { source: mockWsScript })
   await s('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
@@ -509,7 +515,7 @@ async function takeOne(mic, set, sc, rep) {
   let answerSince = Number.MAX_SAFE_INTEGER
   let answerAt = null
   let voiceRec = null
-  const result = { mic, set, scenario: sc.id, answer: ANSWER_ID, rep, leak: MUTED ? 0 : sc.leak, muted: MUTED, answerGain: ANSWER_GAIN, portA: PORT_A, bed: BED, file: sc.file ?? null, voice: sc.voice, phrase: sc.phrase ?? 'flow', what: sc.what, airBusyMs, at: new Date().toISOString(), load: loadAt, onsetMs: ONSET_MS }
+  const result = { mic, set, scenario: sc.id, answer: ANSWER_ID, rep, cue: CUE, leak: MUTED ? 0 : sc.leak, muted: MUTED, answerGain: ANSWER_GAIN, portA: PORT_A, bed: BED, file: sc.file ?? null, voice: sc.voice, phrase: sc.phrase ?? 'flow', what: sc.what, airBusyMs, at: new Date().toISOString(), load: loadAt, onsetMs: ONSET_MS }
   const save = async (outcome, more = {}) => {
     await Promise.allSettled(voices.map((v) => v.done))
     await logsReady()
@@ -653,10 +659,12 @@ async function takeOne(mic, set, sc, rep) {
       if (sc.voice !== 'none') setTimeout(() => { voiceRec = say(sc.voice, sc.phrase, sc.file) }, sc.atMs ?? 0)
       if (JUMP) jumpTimer = setTimeout(() => { jumped.at = Date.now(); JUMP.jump().then(() => { jumped.tookMs = Date.now() - jumped.at }, (e) => { jumped.error = String(e) }) }, JUMP.atMs)
     }
-    if (sc.waitMs) {
-      await sleep(sc.waitMs)
+    if (CUE) {
+      // The cue of this wait only: a second answer's take had a wait before its first answer too.
+      const waitFrom = Date.now()
+      await sleep(CUE_WAIT_MS)
       // How long before the answer was handed to the page each note began.
-      result.cueNotesBeforeMs = ((await ev('window.__cueNotes')) ?? []).map((t) => Date.now() - t)
+      result.cueNotesBeforeMs = ((await ev('window.__cueNotes')) ?? []).filter((t) => t >= waitFrom).map((t) => Date.now() - t)
       if (!result.cueNotesBeforeMs.length) return await save('setup: the waiting cue did not sound before the answer')
     }
     const injectedAt = Date.now()
@@ -784,7 +792,7 @@ outer: for (let rep = 0; rep < maxReps; rep++) for (const sc of SCENARIOS.filter
 if (stop) { console.log(`STOPPED: ${stop}`); fs.appendFileSync(path.join(OUT, 'STOPPED.txt'), `${new Date().toISOString()} ${stop}\n`) }
 if (args.runs && guardBroke) console.log(`${args.runs} is not written: the loop guard ended the run`)
 else if (args.runs) {
-  const record = heardRuns(taken, { commit: args.commit, date: new Date().toISOString().slice(0, 10), stopWord: STOP_WORD, muted: MUTED, gain: ANSWER_GAIN, bed: BED, endedEarly: !!stop })
+  const record = heardRuns(taken, { commit: args.commit, date: new Date().toISOString().slice(0, 10), stopWord: STOP_WORD, muted: MUTED, gain: ANSWER_GAIN, bed: BED, cue: CUE, endedEarly: !!stop })
   fs.mkdirSync(path.dirname(path.resolve(args.runs)), { recursive: true })
   fs.writeFileSync(args.runs, `${JSON.stringify(record, null, 2)}\n`)
   for (const run of record.runs) console.log(`${run.said ? 'said' : 'control'}: ${run.heard} of ${run.takes}: ${run.what}${run.takes < RECORD_TAKES ? ` (the record needs ${RECORD_TAKES} takes)` : ''}`)

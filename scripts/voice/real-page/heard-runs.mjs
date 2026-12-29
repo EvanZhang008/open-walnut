@@ -20,9 +20,6 @@ const FORMS = {
   'b-stopslow6': ['stop', 'a slow lone "Stop." near the microphone, 6 s into the answer'],
   'd-stop': ['stop', 'a quick lone "Stop.", 3 s into the answer'],
   'd-stop1': ['stop', 'a quick lone "Stop.", 1 s into the answer'],
-  'a-cue': ['control', 'the answer a second after the waiting cue, with nobody talking'],
-  'd-stop1-cue': ['stop', 'a quick lone "Stop.", 1 s into an answer that begins a second after the waiting cue'],
-  'r-room-stop-near1-cue': ['stop', 'a quick lone "Stop." said close by in a made-up room, 1 s into an answer that begins a second after the waiting cue'],
   'd-stopslow': ['stop', 'a slow lone "Stop.", 3 s into the answer'],
   // A lone "Stop." as a made-up room gives it, at each time into the first answer after voice opens.
   ...Object.fromEntries([['near', 'close by'], ['1m', '1 m away']].flatMap(([at, where]) =>
@@ -57,7 +54,7 @@ function heard(kind, r) {
  * A spoiled take is left out of the counts and named in `notTested`; a control whose answer stopped is
  * counted all the same, and named there too.
  */
-export function heardRuns(takes, { commit, date, stopWord, muted, gain, bed, endedEarly }) {
+export function heardRuns(takes, { commit, date, stopWord, muted, gain, bed, cue, endedEarly }) {
   const runs = []
   const notTested = [
     'a real room, a real speaker and a real voice (the loop device joins the page\'s speaker to its microphone with no room between)',
@@ -68,7 +65,8 @@ export function heardRuns(takes, { commit, date, stopWord, muted, gain, bed, end
   for (const all of groups.values()) {
     const { scenario, set } = all[0]
     const [kind, words] = FORMS[scenario]
-    const how = [`voice_answer_dip ${set}`, ...(stopWord ? ['voice_stop_word on'] : []), ...(muted ? ['headphones'] : []), ...(gain !== 1 ? [`the answer at ${gain} of its level`] : []), ...(bed ? ['room noise under it'] : [])]
+    // Every run says which order it was made in: the answer a second after the waiting cue began, or at once with no cue.
+    const how = [`voice_answer_dip ${set}`, ...(stopWord ? ['voice_stop_word on'] : []), ...(muted ? ['headphones'] : []), ...(gain !== 1 ? [`the answer at ${gain} of its level`] : []), ...(bed ? ['room noise under it'] : []), cue ? 'the waiting cue a second before the answer' : 'no waiting cue before the answer']
     const what = `${words} (${how.join(', ')})`
     // With the dip off, no rule of answer-duck.ts has a part in the take.
     const talkOver = set === 'on' ? TALK_OVER : TALK_OVER.filter((m) => m !== 'answer-duck')

@@ -43,6 +43,13 @@ export const micScript = (set) => `((set) => {
   }
   new MutationObserver(stamp).observe(document, { attributes: true, childList: true, subtree: true, attributeFilter: ['data-phase'] })
 })(${JSON.stringify(set)})`
+/** Notes when each note the page starts began: only the waiting cue is made of notes (web/src/voice/waiting-cue.ts). It changes no sound. */
+export const cueScript = `(() => {
+  window.__cueNotes = []
+  const start = OscillatorNode.prototype.start
+  OscillatorNode.prototype.start = function (...a) { window.__cueNotes.push(Math.round(performance.timeOrigin + performance.now())); return start.apply(this, a) }
+})()`
+
 export const duckScript = (set) => `window.__voiceDuckTune = ${JSON.stringify(set)}`
 // The session:send RPC is answered here, so the message is "accepted" with no server session.
 export const sendScript = `(() => {
