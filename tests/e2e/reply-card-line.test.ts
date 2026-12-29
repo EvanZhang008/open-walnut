@@ -97,6 +97,13 @@ async function turn(asRead: string, reply: string): Promise<void> {
   bus.emit(EventNames.SESSION_RESULT, { sessionId: LEAD_SID, taskId: leadId, result: reply, isError: false }, ['main-ai', 'session-runner'], { source: 'session-runner' })
 }
 
+/** The session's note that `thread` has a message he has not read beside its decision (reply-card-told.ts decisionNote): the one row it waits as, taken as a CLI takes it. The decision was written: no row says otherwise. */
+async function besideNoteTaken(thread: string): Promise<void> {
+  await vi.waitFor(async () => { expect((await getQueue(LEAD_SID)).map((m) => m.message)).toEqual([expect.stringMatching(new RegExp(`note="messages he has to read beside your decision"[^]*${thread}`))]) }, { timeout: 20_000, interval: 300 })
+  await removeProcessed(LEAD_SID, (await markNextProcessing(LEAD_SID)).map((r) => r.id))
+  expect(await getQueue(LEAD_SID), 'nothing was refused').toEqual([])
+}
+
 async function webRows(): Promise<Row[]> {
   const res = await fetch(`${base}/api/sessions/${LEAD_SID}/history`)
   expect(res.status).toBe(200)
@@ -204,7 +211,7 @@ describe('a reply is its thread\'s reply', () => {
     // Two messages on the card, each with its own word: the result he has not read, whole, and the decision.
     const t = await threadOf(butt), of = status5Of(t, Date.now()).messages
     expect(t.messages.flatMap((m) => m.replies ?? []).map((x) => [x.text, of[x.id!]])).toEqual([[full, 'read'], ['Oak or plastic for the water butt?', 'decide']])
-    expect(await getQueue(LEAD_SID), 'nothing was refused').toHaveLength(0)
+    await besideNoteTaken(butt)
     // The same decision with what it is about: put to him, those words under the question.
     const SUMMARY = 'The oak butt lasts longer and costs 40 more than the plastic one; both fit by the shed door.'
     const again = await typeIntoChat('So which one do I pick?')
