@@ -68,7 +68,7 @@ const withoutIt = (was: Sees, gone: string, less: number, is: Sees): Sees => {
   return { ...was, words, ...(less && was.thread === 'read' ? { thread: is.thread } : {}) };
 };
 
-function joinTwo(t: Raw, d: Placed, a: Placed, heads: readonly Raw[], all: readonly Placed[], read: ReadBy, now: number, repliedTo: ReadonlySet<string>): { made: Raw; joined: Joined; done: Omit<PairJoined, keyof Pair>; characters: number } | Why {
+function joinTwo(t: Raw, d: Placed, a: Placed, heads: readonly Raw[], all: readonly Placed[], read: ReadBy, now: number, repliedTo: ReadonlySet<string>, found: PairFound): { made: Raw; joined: Joined; done: Omit<PairJoined, keyof Pair>; characters: number } | Why {
   const kept = wordsOf(d.r, a.r);
   if (a.r.from === 'opener' || d.r.from === 'opener') return 'first_post';
   if (!kept) return 'other_words';
@@ -80,7 +80,8 @@ function joinTwo(t: Raw, d: Placed, a: Placed, heads: readonly Raw[], all: reado
   const ITS = ['for', 'noAnswer', 'othersWaited', 'byName'], TAKEN = ['by', 'tldr'];
   if (moreThan(a.r).some((k) => !ITS.includes(k) && !(TAKEN.includes(k) && d.r[k] === undefined) && !same(a.r[k], d.r[k]))) return 'holds_more';
   // A question that is over by no act of his says nothing of the words he has not read beside it.
-  if (unread(a.r) && d.r.acted && !pressed(d.r)) return 'still_to_read';
+  // Nor does his act on it, of words it did not hold then, or that a later turn may have said: his choice may have begun one, and only the very words tell it from this turn's end.
+  if (unread(a.r) && d.r.acted && (!pressed(d.r) || kept === 'answer' || (found === 'turn' && kept !== 'same'))) return 'still_to_read';
 
   const own = d.head.req as number | undefined, to = a.r.noAnswer ? [] : [...numbers(a.r.for), ...(typeof a.head.req === 'number' ? [a.head.req] : [])];
   const answers = [...new Set([...numbers(d.r.for), ...to])].filter((n) => n !== own).sort((x, y) => x - y);
@@ -122,7 +123,7 @@ export function decisionPairs(kept: Raw, read: ReadBy, now: number, repliedTo: R
     if (!next) return out;
     const { d, a, found } = next, pair = { decision: String(d.r.id), answer: String(a.r.id), found };
     seen.add(`${d.r.id} ${a.r.id}`);
-    const one = found === 'turn' && !named(d.r) ? 'unproven' as const : joinTwo(out.made, d, a, heads, all, read, now, repliedTo);
+    const one = found === 'turn' && !named(d.r) ? 'unproven' as const : joinTwo(out.made, d, a, heads, all, read, now, repliedTo, found);
     if (typeof one === 'string') { out.stays.push({ ...pair, why: one }); continue; }
     out.made = one.made; out.joined.push(one.joined); out.characters += one.characters; out.done.push({ ...pair, ...one.done });
   }
@@ -150,10 +151,10 @@ export interface PairsReport {
 }
 export function pairsReportOf<T extends On>(threads: ReadonlyArray<{ at: T; is: { decided?: DecisionPairs } }>): PairsReport {
   const done = threads.flatMap(({ at, is }) => (is.decided?.done ?? []).map((x) => ({ ...at, ...x }))), stays = threads.flatMap(({ at, is }) => (is.decided?.stays ?? []).map((x) => ({ ...at, ...x })));
-  const count = <K extends string>(keys: readonly K[], of: (k: K) => number): Record<K, number> => Object.fromEntries(keys.map((k) => [k, of(k)])) as Record<K, number>;
+  const tally = <K extends string>(keys: readonly K[], of: (k: K) => number): Record<K, number> => Object.fromEntries(keys.map((k) => [k, of(k)])) as Record<K, number>;
   return {
-    joined: done.length, threads: new Set(done.map((x) => `${x.node}/${x.thread}`)).size, found: count(PAIR_FOUND, (k) => done.filter((x) => x.found === k).length),
-    words: count(['same', 'decision', 'answer'], (k) => done.filter((x) => x.words === k).length), unread: done.filter((x) => x.unread).length,
+    joined: done.length, threads: new Set(done.map((x) => `${x.node}/${x.thread}`)).size, found: tally(PAIR_FOUND, (k) => done.filter((x) => x.found === k).length),
+    words: tally(['same', 'decision', 'answer'], (k) => done.filter((x) => x.words === k).length), unread: done.filter((x) => x.unread).length,
     stay: stays.length, why: Object.fromEntries(PAIR_STAYS.map((k) => [k, stays.filter((x) => x.why === k).length]).filter(([, n]) => n)), pairs: listed(done), stays: listed(stays),
   };
 }

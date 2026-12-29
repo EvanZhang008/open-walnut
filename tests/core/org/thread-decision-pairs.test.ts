@@ -60,6 +60,11 @@ const CASES: Record<string, Case> = {
   'the first post and a decision': { t: () => ({ ...card([his(2, 8, [decision()])]), opener: { id: 'rp-0000000000f1', text: WORDS, at: at(60), from: 'node', by: `task:${N}`, req: 1, round: 'A', replies: [said(A, { kind: 'update', from: 'opener' })] } }), why: 'first_post' },
   'a message another task numbered': { t: () => card([his(1, 1, [said(A)], { reqNode: 'bed-c' }), his(2, 8, [decision()])]), why: 'another_node' },
   'a decision that ended by no act of his, the answer not read': { t: () => two({}, { acted: { at: at(75), how: 'done' } }), why: 'still_to_read' },
+  // His press is no reading of words he never had before him.
+  'he chose, and the answer he has not read says more': { t: () => two({ text: MORE }, pick), why: 'still_to_read' },
+  'the same, put by a thread_update': { t: () => two({ ...atEnd, text: MORE }, { ...byCall, ...pick }), why: 'still_to_read' },
+  'he chose, and what a later end said stands in the decision': { t: () => two({ ...atEnd, at: at(75), text: PART }, { ...byCall, ...pick }), why: 'still_to_read' },
+  'he chose, and acknowledged the answer that says more': { t: () => two({ text: MORE, ...ack }, pick), is: ['write', 'answer', false], for: [1] },
   'an answer that corrects another': { t: () => card([his(1, 1, [{ ...said('rp-0000000000a0', { ...ack, text: OTHER, at: at(5), write: 'msg-2', msgId: 'msg-2' }), name: 'A0' }, said(A, { replaces: 'A0' })]), his(2, 8, [decision()])]), why: 'holds_more' },
   'a decision that does not say which call put it': { t: () => two(atEnd, { ...byCall, ...pick, write: undefined }), why: 'unproven' },
   // No pair at all: nothing stored says that these came from one turn.
@@ -156,6 +161,8 @@ it('many made-up cards: every number adds up, each goes back, no word is lost, n
     if (was.closed) expect(p.done.some((y) => y.unread), `card ${i}`).toBe(false)
     else expect(b.unread - z.unread, `card ${i}`).toBe(p.done.filter((y) => y.unread).length)
     if (b.unread === z.unread) expect(z.thread, `card ${i}`).toBe(b.thread)
+    // What went unread was in the decision when he acted on it, and nothing was added to it after.
+    for (const y of p.done) if (d.acted && !a.acted) expect([replies(x.made).find((r) => r.id === D).text === d.text, y.found !== 'turn' || y.words === 'same'], `card ${i} what he had before him`).toEqual([true, true])
     const texts = replies(x.made).map((r) => r.text)
     for (const r of replies(kept)) expect(texts.some((w) => w.includes(r.text)), `card ${i} ${r.id}`).toBe(true)
     // The next write files the answer a second time on none.
