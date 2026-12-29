@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The approvals a thread's work waits on, on the thread's card (2026-11-29, the user: "在这个
-/// thread 里面直接 hyperlink 这个 approval ... 我也可以在这里面 approve，那也可以在正常的 approval
-/// 里面 approve，都可以"). Twin of web/src/components/approvals/ThreadApprovals.tsx: the same
+/// The approvals a thread's work waits on, on the thread's card, so each can be opened and
+/// answered from the thread as well as from the usual approval sheet (since 2026-11-29).
+/// Twin of web/src/components/approvals/ThreadApprovals.tsx: the same
 /// matching, its line opens the whole request in the approval sheet, and Deny / Approve answer it
 /// here through the one ApprovalCenter, so an answer here or in the sheet takes it off both.
 enum OrgThreadApprovalsModel {
@@ -114,8 +114,8 @@ struct OrgThreadApprovals: View {
             .accessibilityHint("Opens the whole request")
             .accessibilityIdentifier("org.thread.approval.open")
             // Under it, whole, as the sheet and the web's card have them: the asker's why, or the
-            // request's own line under Walnut's summary, and the request in words (2026-11-14, the
-            // user: "summayr一直都显示不需要点detail").
+            // request's own line under Walnut's summary, and the request in words. Always visible,
+            // without opening the details (since 2026-11-14).
             ForEach(Array(a.underLead.enumerated()), id: \.offset) { _, line in
                 Text(line)
                     .font(.footnote)
