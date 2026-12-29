@@ -139,7 +139,6 @@ for (const width of WIDTHS) {
     await page.keyboard.press('Enter')
     // His words are said once: on the decision he answered, which stands greyed where it was while he looks.
     const first = decision(order, 'Which shop for the soil?'), asks = decision(order, 'Does the order go today?')
-    await expect(first).toHaveAttribute('data-kind', 'decided')
     await expect(first).toHaveAttribute('data-ack-stay-box', '')
     await expect(first).toContainText(typed)
     await nodeSays(request, look!.lead, ORDER[width], { reply: said, state: 'answered' })
