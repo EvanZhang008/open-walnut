@@ -269,6 +269,7 @@ export const NEEDS_LEADER_REASONS: Readonly<Record<string, string>> = {
   files_need_mac: 'Opening files needs your Mac for now.',
   usage_needs_mac: 'Usage and budgets are counted on your Mac.',
   fleet_needs_mac: 'The hosts overview is read through your Mac.',
+  host_not_in_copy: 'This copy does not know that host; your Mac does, and answers when it is back.',
   host_exec_needs_mac: 'Commands on another host run through your Mac, which keeps your grants.',
   host_acts_wait_for_mac: 'Commands and copies on a host run through your Mac; the cloud companion never runs them, so this waits for your Mac.',
   host_copy_needs_mac: 'Copies between hosts run through your Mac, which keeps your grants.',
