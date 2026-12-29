@@ -32,14 +32,15 @@ import {
 } from '@/api/mail';
 import { log } from '@/utils/log';
 import { closeMailComposer, onMailDraftEvent } from './compose/compose-actions';
-import { cancelPendingSave, flushMailComposerSave, hasPendingEdit, markComposerDirty, scheduleComposerSave } from './compose/compose-autosave';
+import { cancelPendingSave, composerComingBack, markComposerDirty, scheduleComposerSave } from './compose/compose-autosave';
+import { settleMailComposer } from './compose/compose-send';
 import { loadMailDrafts } from './compose/compose-drafts';
 import { loadProviders } from './mail-providers';
 import { bodyQuoteText } from './mail-quote-text';
 import { flagClock, withHeldFlag, withHeldFlags } from './mail-flag-hold';
 import { asShownByConsole, mailFlipsInFlight, markReadIfAllowed } from './mail-read-flag';
 import { flipCountedBy, forgetFlipCounted, mailCountsClock } from './mail-seen-clock';
-import { mailSpace, showMailSpace } from './mail-space';
+import { mailSpace, mailViewLeft, showMailSpace } from './mail-space';
 import { noteRecentFolder, readSelectedPref, writeSelectedPref } from './mail-sidebar-prefs';
 import { arrivalsAfterOpen, folderLabel, smartPairs, smartRowVisible, type SmartRole } from './mail-smart';
 import { invalidateLetterList } from './mail-task-actions';
@@ -859,8 +860,13 @@ export function loadMailMessages(force = false, options: { fresh?: boolean } = {
  * arriving mid-flight therefore rides `force`, which queues exactly one more pass, and the pass
  * re-reads the preference.
  */
+/** A page in flight, by the space it is for: two spaces can read the same folder, filtered or not. */
+const pageKey = (selection: MailSelection) => `messages:${mailSpace()}${selectionKey(selection)}`;
+
 function loadMessagePage(selection: MailSelection, mailboxId: string | null, force: boolean): Promise<void> {
-  return run(`messages:${selectionKey(selection)}`, async () => {
+  return run(pageKey(selection), async () => {
+    const at = mailSpace();
+    const elsewhere = () => mailSpace() !== at || !sameSelection(selection);
     patch({ listLoading: true, listError: null });
     const unread = unreadOnlyFor(selection);
     const fresh = freshPageWanted;
@@ -869,8 +875,8 @@ function loadMessagePage(selection: MailSelection, mailboxId: string | null, for
       const askedAt = Date.now();
       const heldFrom = flagClock();
       const page = await listMailMessages({ ...pageQuery(selection, mailboxId), ...(fresh ? { fresh: true } : {}) });
-      // The human may have moved to another mailbox while this was in flight.
-      if (!sameSelection(selection)) return;
+      // The human may have moved to another mailbox, or another focus space, while this was in flight.
+      if (elsewhere()) return;
       // The server is still asking the provider about these folders; the sync line says so until each ends.
       noteUnreadChecking(page.checking, askedAt);
       // A row read before this console's read flag landed carries the flag (`mail-flag-hold.ts`).
@@ -903,7 +909,7 @@ function loadMessagePage(selection: MailSelection, mailboxId: string | null, for
         void fetchSelectedFolder(true);
       }
     } catch (error) {
-      if (!sameSelection(selection)) return;
+      if (elsewhere()) return;
       const expected = standIn(error);
       patch({
         listLoading: false,
@@ -943,14 +949,15 @@ export function loadOlderMailMessages(): Promise<void> {
   if (!selection || before === null) return Promise.resolve();
   const mailboxId = pageMailboxOf(selection);
   if (!mailboxId && !smartRoleOf(selection)) return Promise.resolve();
-  return run(`older:${selectionKey(selection)}:${before}`, async () => {
+  return run(`older:${pageKey(selection)}:${before}`, async () => {
+    const at = mailSpace();
     patch({ olderLoading: true });
     try {
       // The same query as page 1 plus the cursor, from the one builder: the cursor was issued for
       // that query, so a second page assembled from different parameters continues a different list.
       const askedAt = flagClock();
       const page = await listMailMessages({ ...pageQuery(selection, mailboxId), before });
-      if (!sameSelection(selection)) return;
+      if (mailSpace() !== at || !sameSelection(selection)) return;
       // Appending is also what keeps a row the server has stopped returning: a message read while the
       // filter is on is already in this list, and it is not in any later page.
       //
@@ -966,6 +973,7 @@ export function loadOlderMailMessages(): Promise<void> {
         olderLoading: false,
       });
     } catch (error) {
+      if (mailSpace() !== at) return;
       patch({ olderLoading: false, listError: mailFailure(error).message });
     }
   });
@@ -1082,9 +1090,10 @@ export function openMailDeepLink(accountId: string, messageId: string, options: 
       const askedAt = flagClock();
       const answer = await readMailMessage(accountId, messageId);
       const message = withHeldFlag(answer.message, askedAt);
+      // Something else was opened meanwhile, or the person went to another focus space: the folder stays.
+      if (seq !== store.openSeq) return;
       // `selectMailbox` clears the open message, so it goes FIRST and the reader is filled after.
       selectMailbox(accountId, message.mailboxId);
-      if (seq !== store.openSeq) return;
       patch({
         open: {
           accountId,
@@ -1285,36 +1294,34 @@ export function openMailConsole(): Promise<void> {
 let spaceWanted = '';
 let spaceMove: Promise<void> | null = null;
 
-/** How long a mail being written may take to reach its draft before the person moves on without it. */
-const SAVE_BEFORE_MOVE_MS = 5_000;
-
 /**
- * The person is in another focus space (or back in Main): Mail shows that space's view. A mail being
- * written is saved to its draft first; one that could not be is kept as typed and saved on return.
+ * The person is in another focus space (or back in Main): Mail shows that space's view.
+ *
+ * First everything the mail on screen owes the server: a send that has left is waited for and the last
+ * edit is saved, because their answers are written into the composer on screen. Then the draft of the
+ * view that comes back is read again, because it is one copy and may have been written elsewhere since.
  */
 export function goToMailSpace(prefix: string): Promise<void> {
   spaceWanted = prefix;
   spaceMove ??= (async () => {
     while (mailSpace() !== spaceWanted) {
-      if (store.state.composer) {
-        await Promise.race([flushMailComposerSave(), new Promise((r) => { setTimeout(r, SAVE_BEFORE_MOVE_MS); })]);
-      }
-      const unsaved = hasPendingEdit();
-      if (unsaved) cancelPendingSave();
-      if (unsaved && store.state.composer) unsavedIn.add(mailSpace());
-      showMailSpace(spaceWanted);
+      const to = spaceWanted;
+      await settleMailComposer();
+      const back = await composerComingBack(mailViewLeft(to)?.composer ?? null);
+      // Moved on while that was read: the last place wanted is the one to show.
+      if (to !== spaceWanted) continue;
+      cancelPendingSave();
+      showMailSpace(to, back?.composer ?? null);
+      if (back?.unsaved) { markComposerDirty(); scheduleComposerSave(); }
       autoPicked = false;
-      if (store.state.composer && unsavedIn.delete(mailSpace())) {
-        markComposerDirty();
-        scheduleComposerSave();
-      }
+      const { open } = store.state;
+      if (open?.loading) void openMailMessage(open.accountId, open.messageId);
+      // The first time here: the row a new view opens on, unless the console is still reading them.
+      if (store.state.loaded && !store.state.selected) ensureSelection();
     }
   })().finally(() => { spaceMove = null; });
   return spaceMove;
 }
-
-/** Spaces whose mail being written had not reached its draft when the person left. */
-const unsavedIn = new Set<string>();
 
 /**
  * Read everything again: accounts, drafts, every folder list, and the page on screen.
@@ -1331,7 +1338,7 @@ export function refreshMailAll(force = true): Promise<void> {
     // a fresh page in flight already, and forcing on top of one queues a second identical read of a
     // cross-account scan (see `isRunning`).
     const selected = store.state.selected;
-    const onItsWay = !!selected && isRunning(`messages:${selectionKey(selected)}`);
+    const onItsWay = !!selected && isRunning(pageKey(selected));
     await loadMailMessages(!changed && !onItsWay);
   }, force);
 }

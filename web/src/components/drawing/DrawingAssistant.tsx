@@ -20,7 +20,8 @@ import { updateTask } from '@/api/tasks';
 import { isPopoutPath, openTaskInApp } from '@/popout/openPopout';
 import { log } from '@/utils/log';
 import { useExperimental } from '@/hooks/useExperimental';
-import { DRAWING_ASSISTANT_AGENT, drawingAssistantContext, drawingAssistantKey, drawingTaskTitle } from './drawing-assistant-context';
+import { appKeyPrefix } from '@/focus-spaces/app-space';
+import { DRAWING_APP, DRAWING_ASSISTANT_AGENT, drawingAssistantContext, drawingAssistantKey, drawingTaskTitle } from './drawing-assistant-context';
 import { ICON_CLOSE } from '@/components/common/Icons';
 
 /** A message the editor hands the assistant (Make a diagram, Text to diagram); `id` grows per ask,
@@ -65,7 +66,9 @@ function titleOnce(taskId: string, title: string): void {
 export function DrawingAssistant({ path, title, request, onRequestDone, onClose, onLeave }: DrawingAssistantProps) {
   const panel = useRef<HTMLElement>(null);
   const openTask = useOpenTask();
-  const objectKey = drawingAssistantKey(path);
+  // Fixed as the panel opens: another focus space opens another one.
+  const [space] = useState(() => appKeyPrefix(DRAWING_APP));
+  const objectKey = drawingAssistantKey(path, space);
   const recordedTask = () => readAskSession({ agentId: DRAWING_ASSISTANT_AGENT, key: objectKey })?.taskId ?? null;
   const [taskId, setTaskId] = useState<string | null>(recordedTask);
   // A request before this drawing has a conversation is its first question (it launches the task).

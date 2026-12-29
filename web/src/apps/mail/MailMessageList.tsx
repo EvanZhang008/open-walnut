@@ -58,7 +58,7 @@ export function MailMessageList({ snapshot, narrow, onShowMailboxes }: Props) {
   // there, as the Tasks toolbar's. A phone keeps its own search row.
   const phone = usePhoneLayout();
   const skipWarning = usePreviewSkipsWarning();
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState(snapshot.search.query);
   const accountId = snapshot.selected?.accountId ?? '';
   const mailboxId = snapshot.selected?.mailboxId ?? '';
   // SUBSCRIBED, never a copy: the sidebar's folder menu writes this same preference for this same

@@ -83,8 +83,8 @@ export function normalizeScope(raw: unknown): FocusScope {
 }
 
 /**
- * The built-in pages a space can have of its own, by the plugin that serves each: Walnut draws them
- * itself, and their plugin's manifest declares `focusSpaces` as any other does.
+ * The pages Walnut draws itself that start fresh in a space, by the id their choice is kept under.
+ * They are here with or without a plugin (Calendar is), so none declares them.
  */
 export const FOCUS_BUILTIN_PAGES: readonly string[] = ['mail', 'calendar']
 

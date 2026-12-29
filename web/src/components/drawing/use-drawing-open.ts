@@ -5,11 +5,21 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePageViewOf } from '@/utils/view-memory';
+import { appKeyPrefix } from '@/focus-spaces/app-space';
+import { DRAWING_APP } from './drawing-assistant-context';
 import type { DrawingApi, ProjectDrawings } from './drawing-api';
 import { drawingToOpen, parseView, viewText, type CanvasView } from './drawing-open-rule';
 
 const isText = (v: unknown): v is string => typeof v === 'string';
 const VIEW_WRITE_MS = 400;
+
+/**
+ * The name an editor keeps its choices under: a focus space the app starts fresh in has its own (which
+ * drawing opens next, where each was left). Fixed as it opens: entering a space opens another editor.
+ */
+export function useDrawingPageName(): string {
+  return useState(() => `${appKeyPrefix(DRAWING_APP)}drawing`)[0];
+}
 
 export function useProjectOpening(input: {
   api: DrawingApi;
@@ -30,7 +40,7 @@ export function useProjectOpening(input: {
     return () => { live = false; };
   }, [api, scope, scoped]);
   const folder = project && project !== 'none' ? project.folder : '';
-  const [lastUsed, setLastUsed] = usePageViewOf<string>('drawing', 'lastInProject', folder, '', isText);
+  const [lastUsed, setLastUsed] = usePageViewOf<string>(useDrawingPageName(), 'lastInProject', folder, '', isText);
   useEffect(() => { if (folder && shownPath) setLastUsed(shownPath); }, [folder, shownPath]); // eslint-disable-line react-hooks/exhaustive-deps
   const pick = useRef(input.onPick);
   pick.current = input.onPick;
@@ -45,7 +55,7 @@ export function useProjectOpening(input: {
 
 /** Where the drawing at `path` was left, and the way to keep where it is now. */
 export function useDrawingView(path: string | null): { initialView: CanvasView | null; onView(view: CanvasView): void; renamed(): void } {
-  const [text, setText] = usePageViewOf<string>('drawing', 'viewOf', path ?? '', '', isText);
+  const [text, setText] = usePageViewOf<string>(useDrawingPageName(), 'viewOf', path ?? '', '', isText);
   const initialView = useMemo(() => (path ? parseView(text) : null), [path, text]);
   // The last view waits a moment (a pan reports every frame); leaving the drawing writes it at once.
   const pending = useRef<{ timer: number; write(): void } | null>(null);

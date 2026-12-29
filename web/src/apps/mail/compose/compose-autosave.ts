@@ -355,6 +355,43 @@ export function refreshComposerDraft(
   }, true);
 }
 
+/** A save state in which what was typed is not on the server. */
+const UNSAVED: MailSaveState[] = [...UNSETTLED_SAVE, 'saving'];
+
+/**
+ * The composer `left` behind when Mail went to another focus space, to put on screen again.
+ *
+ * A draft is one copy, so its row is read again first: written elsewhere meanwhile, the form takes the
+ * new text; gone (sent or discarded there), there is no composer to bring back. Text that never
+ * reached the server stays as it was typed, and `unsaved` says to save it now.
+ */
+export async function composerComingBack(left: MailComposer | null): Promise<{ composer: MailComposer; unsaved: boolean } | null> {
+  if (!left) return null;
+  const composer = { ...left, epoch: nextComposerEpoch() };
+  const unsaved = UNSAVED.includes(left.save);
+  if (unsaved || !left.draftId) return { composer, unsaved };
+  try {
+    const answer = await getMailDraft(left.draftId);
+    mergeDraft(answer.draft);
+    const status = statusFollowing(composer.status, answer.draft, answer.sends ?? []);
+    const moved = answer.draft.revision !== left.draft?.revision;
+    return {
+      unsaved: false,
+      composer: {
+        ...composer,
+        draft: answer.draft,
+        status,
+        ...(moved ? { fields: fieldsOfDraft(answer.draft), quote: null } : {}),
+        ...modeForPhase(composer, status.phase),
+      },
+    };
+  } catch (error) {
+    const failure = mailFailure(error);
+    log.warn('mail', 'draft could not be read on the way back', { draftId: left.draftId, status: failure.status, error: failure.message });
+    return failure.status === 404 ? null : { composer, unsaved: false };
+  }
+}
+
 /**
  * Which half of the pane a new phase gets to demand, and what to say about it.
  *

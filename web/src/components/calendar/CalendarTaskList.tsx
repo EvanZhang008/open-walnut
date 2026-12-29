@@ -13,6 +13,7 @@ import type { Task } from '@open-walnut/core';
 import { BOARD_TIER_POLICY } from '@/api/focus';
 import { useFocusBarContextSafe } from '@/contexts/FocusBarContext';
 import { PriorityBadge } from '@/components/common/PriorityBadge';
+import { useAppKeyPrefix } from '@/focus-spaces/useFocusApps';
 import { useShowPriority } from '@/hooks/useShowPriority';
 import { projectDisplayName, projectGroupKey } from '@/utils/project-display';
 import { SearchField } from '@/components/common/SearchField';
@@ -61,6 +62,8 @@ const RailRow = memo(function RailRow({ task }: { task: Task }) {
   );
 });
 
+const FILTER_KEY = 'walnut-calendar-rail-filter';
+
 interface RailSection {
   key: string;
   label: string;
@@ -72,7 +75,7 @@ interface RailSection {
 }
 
 export const CalendarTaskList = memo(function CalendarTaskList({ tasks }: Props) {
-  const [filter, setFilter] = usePersistentState<string>('walnut-calendar-rail-filter', '', isString);
+  const [filter, setFilter] = usePersistentState<string>(`${useAppKeyPrefix('calendar')}${FILTER_KEY}`, '', isString);
   // Safe variant: the rail renders fine without the provider (tests, popouts) —
   // it just degrades to project-only grouping.
   const focusBar = useFocusBarContextSafe();

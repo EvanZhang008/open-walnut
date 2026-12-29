@@ -32,7 +32,7 @@ import { DrawingConflictError, drawingApi, drawingErrorMessage, requestDiagram, 
 import { exportFileName, otherDrawings, sceneElementCount, sceneHasContent, sceneText, type DrawingListItem, type DrawingScene } from './drawing-scene';
 import { DrawingSync, NOT_SAVED_YET, hasUnsavedSketch, newSketchKey, sketchDraftKey, type DrawingSnapshot, type DrawingSource } from './drawing-sync';
 import { sketchHasOwn } from './drawing-drafts';
-import { useDrawingView, useProjectOpening } from './use-drawing-open';
+import { useDrawingView, useProjectOpening, useDrawingPageName } from './use-drawing-open';
 import { tabDrawingStore } from './drawing-store';
 import { drawingErrorWords } from './drawing-error-line';
 import { addCatalogLibrary, tabLibrary } from './drawing-library';
@@ -217,16 +217,17 @@ export function DrawingWorkspace(props: DrawingWorkspaceProps) {
   const sketchKey = draftId ? sketchDraftKey(draftId) : null;
 
   // The file this place showed last (the App's page, a pane without a document of its own).
-  const [lastDocument, setLastDocument] = usePageViewOf<string>('drawing', 'lastDocument', scopeId, '', isText);
+  const page = useDrawingPageName();
+  const [lastDocument, setLastDocument] = usePageViewOf<string>(page, 'lastDocument', scopeId, '', isText);
   // Each place keeps its own choices (workspace-place.ts); a note's preview shares none with the App page.
   const view = workspaceViewKeys(workspacePlace({ draftId, sessionId, hasClose: Boolean(onClose), preview }));
   // The assistant chat lives in the App's page only (workspace-place.ts `assistantKey`).
-  const [assistantKept, setAssistantShown] = usePageView<boolean>('drawing', view.assistantKey ?? 'assistantUnkept', false, isBoolean);
+  const [assistantKept, setAssistantShown] = usePageView<boolean>(page, view.assistantKey ?? 'assistantUnkept', false, isBoolean);
   // Make a diagram / Text to diagram handed to the assistant (a message, not a view choice).
   const [assistantRequest, setAssistantRequest] = useState<DrawingAssistantRequest | null>(null);
   const assistantAsks = useRef(0);
   const textAskId = useRef<number | null>(null);
-  const [filesKept, setFilesKept] = usePageView<boolean>('drawing', view.filesKey, view.filesDefault, isBoolean);
+  const [filesKept, setFilesKept] = usePageView<boolean>(page, view.filesKey, view.filesDefault, isBoolean);
   // On a phone (the iPhone's plugin Apps, a phone's browser) the list is a drawer over the canvas,
   // shut until asked for and shut again once a drawing is picked: beside the canvas it took half the
   // screen and hid the tools (2026-12-06). Its open state is this screen's own, so a phone never
@@ -235,7 +236,7 @@ export function DrawingWorkspace(props: DrawingWorkspaceProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const filesShown = phone ? drawerOpen : filesKept;
   const setFilesShown = phone ? setDrawerOpen : setFilesKept;
-  const [keptFullScreen, setKeptFullScreen] = usePageView<boolean>('drawing', view.fullScreenKey ?? 'fullScreenUnkept', false, isBoolean);
+  const [keptFullScreen, setKeptFullScreen] = usePageView<boolean>(page, view.fullScreenKey ?? 'fullScreenUnkept', false, isBoolean);
   const [previewFullScreen, setPreviewFullScreen] = useState(false);
   const [fullScreen, setFullScreen] = view.fullScreenKey ? [keptFullScreen, setKeptFullScreen] : [previewFullScreen, setPreviewFullScreen];
   // [data-fullscreen] reads --fullscreen-left, written only while a sheet asks for it.

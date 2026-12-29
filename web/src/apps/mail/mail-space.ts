@@ -9,10 +9,10 @@
  */
 import { prefixedStorage } from '@/focus-spaces/app-space';
 import {
-  EMPTY_SEARCH, clearMailPaneNote, clearMailRowNote, onMailStoreReset, patch, store, type MailSnapshot,
+  EMPTY_SEARCH, clearMailPaneNote, clearMailRowNote, onMailStoreReset, patch, store, type MailComposer, type MailSnapshot,
 } from './mail-store';
 
-type MailView = Pick<MailSnapshot, 'selected' | 'messages' | 'nextBefore' | 'listError' | 'search' | 'open' | 'ask' | 'composer'>;
+export type MailView = Pick<MailSnapshot, 'selected' | 'messages' | 'nextBefore' | 'listError' | 'search' | 'open' | 'ask' | 'composer'>;
 
 const FRESH: MailView = {
   selected: null, messages: [], nextBefore: null, listError: null, search: EMPTY_SEARCH, open: null, ask: null, composer: null,
@@ -40,21 +40,30 @@ export const mailStorage = prefixedStorage(() => at, () => window.localStorage);
 function viewNow(): MailView {
   const { selected, messages, nextBefore, listError, search, open, ask, composer } = store.state;
   return {
-    selected, messages, nextBefore, listError, ask, composer,
-    // An answer still on its way finds another view on screen and is dropped: asked for again on return.
+    selected, messages, nextBefore, listError, open, ask, composer,
+    // An answer still on its way is dropped (below): asked for again by whoever searches again.
     search: search.loading ? EMPTY_SEARCH : search,
-    open: open?.loading ? null : open,
   };
 }
 
-/** Show the view of `prefix`'s space. What was being written is saved by the caller first. */
-export function showMailSpace(prefix: string): void {
+/** The view `prefix`'s space was left at; null for one Mail was not open in yet. */
+export function mailViewLeft(prefix: string): MailView | null {
+  return left.get(prefix) ?? null;
+}
+
+/**
+ * Show the view of `prefix`'s space, with `composer` for the mail being written there. Nothing of the
+ * one left behind may still be on its way to a write: mail-actions.ts `goToMailSpace` sees to it.
+ */
+export function showMailSpace(prefix: string, composer: MailComposer | null): void {
   if (prefix === at) return;
   left.set(at, viewNow());
   at = prefix;
+  // A mail still being read for the space left behind is not opened in this one.
+  store.openSeq += 1;
   clearMailRowNote();
   clearMailPaneNote();
-  patch({ ...FRESH, ...left.get(prefix), listLoading: false, olderLoading: false });
+  patch({ ...FRESH, ...left.get(prefix), composer, listLoading: false, olderLoading: false });
   left.delete(prefix);
   for (const fn of listeners) fn();
 }

@@ -23,23 +23,32 @@ export interface FocusApp {
  */
 export async function appFocusDeclaration(registry: IntegrationRegistry, pluginId: string): Promise<'scoped' | 'shared' | undefined> {
   const declared = registry.get(pluginId)?.focusSpaces
-  if (declared !== 'scoped' || FOCUS_BUILTIN_PAGES.includes(pluginId)) return declared
+  if (declared !== 'scoped') return declared
   const { pluginManifestHasNativeWeb } = await import('../integration-loader.js')
   return pluginManifestHasNativeWeb(registry, pluginId) ? 'scoped' : undefined
 }
 
-/** The plugins with an App of their own, as the space form lists them. */
+/** Walnut's own pages, by name; Mail is there only with its plugin. */
+function builtinPages(registry: IntegrationRegistry): FocusApp[] {
+  const names: Record<string, string> = { mail: 'Mail', calendar: 'Calendar' }
+  return FOCUS_BUILTIN_PAGES
+    .filter((id) => id !== 'mail' || registry.get(id))
+    .map((id) => ({ pluginId: id, name: names[id] ?? id, declared: 'scoped' }))
+}
+
+/** The Apps a space can have of its own: Walnut's own pages, then the plugins', as the space form lists them. */
 export async function focusApps(): Promise<FocusApp[]> {
   const [{ registry }, { pluginManifestHasUi }] = await Promise.all([
     import('../integration-registry.js'),
     import('../integration-loader.js'),
   ])
-  return Promise.all(registry.getAll()
-    .filter((p) => FOCUS_BUILTIN_PAGES.includes(p.id) || pluginManifestHasUi(registry, p.id) === true)
+  const plugins = await Promise.all(registry.getAll()
+    .filter((p) => pluginManifestHasUi(registry, p.id) === true && !FOCUS_BUILTIN_PAGES.includes(p.id))
     .map(async (p) => {
       const declared = await appFocusDeclaration(registry, p.id)
       return { pluginId: p.id, name: p.name, ...(declared ? { declared } : {}) }
     }))
+  return [...builtinPages(registry), ...plugins]
 }
 
 export interface PluginFocus {

@@ -15,8 +15,8 @@ describe('the drawing assistant', () => {
   const context = drawingAssistantContext('Projects/Walnut/System design.excalidraw', 'System design')
 
   it('remembers one conversation per drawing file', () => {
-    expect(drawingAssistantKey('a/b.excalidraw')).toBe('drawing:a/b.excalidraw')
-    expect(drawingAssistantKey('a/b.excalidraw')).not.toBe(drawingAssistantKey('a/c.excalidraw'))
+    expect(drawingAssistantKey('a/b.excalidraw', '')).toBe('drawing:a/b.excalidraw')
+    expect(drawingAssistantKey('a/b.excalidraw', '')).not.toBe(drawingAssistantKey('a/c.excalidraw', ''))
   })
 
   it('names the drawing by the path every drawing tool takes, and asks for an edit in place', () => {
@@ -50,7 +50,7 @@ describe('a renamed drawing keeps its assistant conversation', () => {
     const { moveAskSession, readAskSession, writeAskSession } = await import('../../web/src/components/chat/ask-object-session.js')
     const mem = new Map<string, string>()
     const storage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => { mem.set(k, v) }, removeItem: (k: string) => { mem.delete(k) } }
-    const scope = (p: string) => ({ agentId: 'general', key: drawingAssistantKey(p) })
+    const scope = (p: string) => ({ agentId: 'general', key: drawingAssistantKey(p, '') })
     writeAskSession(scope('a.excalidraw'), { taskId: 't1', sessionId: 's1', asked: [], at: 1 }, storage)
     moveAskSession(scope('a.excalidraw'), scope('b.excalidraw'), storage)
     expect(readAskSession(scope('b.excalidraw'), storage)?.sessionId).toBe('s1')

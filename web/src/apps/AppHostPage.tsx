@@ -8,6 +8,7 @@ import { isForAnotherSpace } from '@/plugins/generation'
 import { isPlaceOfAnotherSpace } from '@/focus-spaces/useFocusAppPlace'
 import { focusIdOf } from '@/focus-spaces/app-space'
 import { useAppKeyPrefix } from '@/focus-spaces/useFocusApps'
+import { useFocusSnapshot } from '@/focus-spaces/focus-store'
 import { useAppCatalog } from './hooks'
 import { appNavigateTarget, type RegisteredApp } from './registry'
 
@@ -21,12 +22,13 @@ export function CoreAppView({ app }: { app: RegisteredApp }) {
   const CoreApp = app.component
   const focusId = focusIdOf(app)
   const focusPrefix = useAppKeyPrefix(focusId)
+  const focusKnown = useFocusSnapshot().loaded
   if (!CoreApp) return null
+  // Whose state this page shows is not known yet: Main's would flash by in a space.
+  if (focusId && !focusKnown) return <LoadingState size="pane" title={`Loading ${app.title}…`} />
   if (isPlaceOfAnotherSpace(location, focusId, focusPrefix)) return null
   return (
     <CoreApp
-      // A page that is a space's own is made again there, from that space's state.
-      key={focusPrefix}
       basePath={app.path}
       subpath=""
       search={location.search}

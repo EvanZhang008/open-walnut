@@ -61,7 +61,12 @@ function parseDroppableId(id: string): { zone: 'day' | 'allday' | 'col'; day: st
   return m ? { zone: m[1] as 'day' | 'allday' | 'col', day: m[2] } : null;
 }
 
+/** Made again in each focus space it starts fresh in, from that space's own choices. */
 export function CalendarPage() {
+  return <CalendarView key={useAppKeyPrefix('calendar')} />;
+}
+
+function CalendarView() {
   const [searchParams, setSearchParams] = useSearchParamsNow();
   const { tasks, create } = useTasksContext();
   const { setPhase, deleteTask } = useUndoableTaskActions();
@@ -95,7 +100,9 @@ export function CalendarPage() {
     [setSearchParams, phoneLayout, setKeptPhoneView, setKeptView]
   );
 
-  const railKey = `${useAppKeyPrefix('calendar')}${LS_RAIL_KEY}`;
+  const space = useAppKeyPrefix('calendar');
+  // The space comes after the name: a kept setting is synced by how its key begins (ui-prefs-sync.ts).
+  const railKey = space ? `${LS_RAIL_KEY}:${space}` : LS_RAIL_KEY;
   const [railOpen, setRailOpen] = useState(() => localStorage.getItem(railKey) !== 'false');
   const toggleRail = useCallback(() => {
     setRailOpen((prev) => {

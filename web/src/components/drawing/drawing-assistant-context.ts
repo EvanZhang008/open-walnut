@@ -4,7 +4,7 @@
  */
 
 import { moveAskSession } from '@/components/chat/ask-object-session';
-import { appKeyPrefix, everySpacePrefix } from '@/focus-spaces/app-space';
+import { everySpacePrefix } from '@/focus-spaces/app-space';
 
 /** The Drawing app, by its plugin's id: its mode in a focus space says whose conversations these are. */
 export const DRAWING_APP = 'walnut-drawing';
@@ -13,7 +13,7 @@ export const DRAWING_APP = 'walnut-drawing';
 export const DRAWING_ASSISTANT_AGENT = 'general';
 
 /** One remembered conversation per drawing file, and per focus space the app starts fresh in. */
-export function drawingAssistantKey(path: string, space = appKeyPrefix(DRAWING_APP)): string {
+export function drawingAssistantKey(path: string, space: string): string {
   return `${space}drawing:${path}`;
 }
 

@@ -31,9 +31,28 @@ import { statusFollowing, type SendPhase } from './send-status';
 /** What a human is told when their newest edit never reached the server. */
 const UNSAVED = 'Walnut could not save your latest edit, so it will not send it. Try again.';
 
-async function withBusy(what: string, work: () => Promise<void>): Promise<void> {
+/** The send, retry or discard running now: it writes its answer into the composer on screen. */
+let working: Promise<void> | null = null;
+
+/**
+ * Everything the composer on screen is waiting for or owes: what a button of it started has answered,
+ * and the last edit is saved (or its failure is in `composer.save`).
+ */
+export async function settleMailComposer(): Promise<void> {
+  while (working) await working;
+  await flushMailComposerSave();
+}
+
+function withBusy(what: string, work: () => Promise<void>): Promise<void> {
+  if (!store.state.composer || store.state.composer.busy) return Promise.resolve();
+  const mine = busyWhile(what, work).finally(() => { if (working === mine) working = null; });
+  working = mine;
+  return mine;
+}
+
+async function busyWhile(what: string, work: () => Promise<void>): Promise<void> {
   const composer = store.state.composer;
-  if (!composer || composer.busy) return;
+  if (!composer) return;
   patch({ composer: { ...composer, busy: true, notice: null } });
   try {
     await work();

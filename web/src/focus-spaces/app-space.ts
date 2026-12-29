@@ -18,6 +18,7 @@ export function appModeIn(snap: FocusSnapshot, appId: string): FocusAppMode {
   const { active } = snap
   // The focus carries the space's own choices; an older server's does not, so the list has them.
   const chosen = active?.apps ?? (active?.spaceId ? snap.spaces.find((s) => s.id === active.spaceId)?.apps : undefined)
+  if (FOCUS_BUILTIN_PAGES.includes(appId)) return focusAppMode(chosen?.[appId], 'scoped')
   const app = snap.apps.find((a) => a.pluginId === appId)
   return focusAppMode(chosen?.[appId], app ? app.declared : snap.declared?.[appId])
 }
@@ -33,12 +34,12 @@ export function appKeyPrefix(appId: string | null): string {
   return appKeyPrefixIn(focusSnapshot(), appId)
 }
 
-/** The part of Storage an app keeps its state with. */
 /** Every prefix an app's keys can have, Main's first: for what is one copy and changed everywhere at once. */
 export function everySpacePrefix(): string[] {
   return ['', ...focusSnapshot().spaces.map((s) => spaceKeyPrefix(s.id))]
 }
 
+/** The part of Storage an app keeps its state with. */
 export type AppStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 
 /** `base` with every key under `prefix` ('' : `base`'s own keys). Throws where `base` throws. */
