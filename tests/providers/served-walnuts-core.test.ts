@@ -46,10 +46,10 @@ describe('served walnuts record', () => {
     })
   })
 
-  it('reads the record back, drops a Walnut not seen for a week and keys it does not know', () => {
+  it('reads the record back, drops a Walnut not seen for a week, one seen ahead of now and keys it does not know', () => {
     const file = path.join(root, 'prune.json')
     const now = 10 * 24 * 3600_000
-    fs.writeFileSync(file, JSON.stringify({ walnuts: { [keyOf('/w/a')]: now - 3600_000, [keyOf('/w/old')]: now - 8 * 24 * 3600_000, '../x': now, '-': 'soon' } }))
+    fs.writeFileSync(file, JSON.stringify({ walnuts: { [keyOf('/w/a')]: now - 3600_000, [keyOf('/w/old')]: now - 8 * 24 * 3600_000, [keyOf('/w/moved-clock')]: now + 5 * 24 * 3600_000, '../x': now, '-': 'soon' } }))
     const s = make(file, { now }, { n: 0 })
     expect(s.recent()).toEqual({ [keyOf('/w/a')]: now - 3600_000 })
     expect(s.recent(60_000)).toEqual({})

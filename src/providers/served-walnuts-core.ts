@@ -80,8 +80,10 @@ export function createServedWalnuts(deps: ServedWalnutsDeps): ServedWalnuts {
   try {
     const prior = JSON.parse(deps.fs.readFileSync(deps.file, 'utf8')) as { walnuts?: Record<string, unknown> }
     const cutoff = deps.now() - KEEP_MS
+    // A time ahead of now was written under a moved clock: that Walnut was not seen (it is noted again when it speaks).
+    const ahead = deps.now() + REWRITE_MS
     for (const [k, at] of Object.entries(prior?.walnuts ?? {})) {
-      if (/^([0-9a-f]{16}|-)$/.test(k) && typeof at === 'number' && Number.isFinite(at) && at > cutoff) { seen[k] = at; written[k] = at }
+      if (/^([0-9a-f]{16}|-)$/.test(k) && typeof at === 'number' && Number.isFinite(at) && at > cutoff && at <= ahead) { seen[k] = at; written[k] = at }
     }
   } catch { /* none yet */ }
 
