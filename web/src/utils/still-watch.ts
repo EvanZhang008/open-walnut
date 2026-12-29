@@ -34,7 +34,7 @@ const PRESS_PX = 40;
 /** At most one line a box in this long; the moves between are counted. */
 const EVERY_MS = 1000;
 /** The parts of the row he reads that are looked at. */
-const PARTS = 120;
+const PARTS = 160;
 /** What a press of his moved is read this long after it. */
 const PRESS_MS = 1500;
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', 'Enter', ' ', 'Escape', 'Tab']);
@@ -88,6 +88,15 @@ const nameOf = (el: Element): string => `${el.tagName.toLowerCase()}.${(el.getAt
 /** What held as he read the line in `row`: the line itself (`middle`), or the row he was `on`, that line's own or another one by its id. Pure. */
 export const holdsWhat = (on: Element | null, row: Element | null): string => (!on ? 'middle' : on === row || (!!row && on.contains(row)) ? 'his row' : `another row ${idOf(on)}`);
 
+type Parts = Map<Element, { name: string; height: number; y: number }>;
+/** What came, went or grew between two reads of a row's named parts, each with where it stood in the box. Pure but for what is still drawn. */
+export function changedParts(before: Parts, now: Parts): string[] {
+  const out: string[] = [];
+  for (const [el, p] of before) { const n = now.get(el); if (n ? n.height !== p.height : !el.isConnected) out.push(n ? `${p.name} ${p.height}>${n.height} @${p.y}` : `-${p.name} ${p.height} @${p.y}`); }
+  for (const [el, n] of now) if (!before.has(el)) out.push(`+${n.name} ${n.height} @${n.y}`);
+  return out.slice(0, 16);
+}
+
 /** What the frames painted say of a line that stood at `from` (null: not drawn in that frame). Pure. */
 export function movedIn(from: number, tops: readonly (number | null)[], redrawn: boolean): Moved | null {
   let max = 0, frames = 0, gone = 0;
@@ -133,14 +142,17 @@ export function watchStill(box: HTMLElement, { name, of, rows, follows, far, on 
   let raf = 0, left = 0, quiet: ReturnType<typeof setTimeout> | undefined, saidAt = -Infinity, undidAt = -Infinity, unsaid = 0, wrote = NaN, seenTop = NaN, size = '', stopped = false, redrawn = false, idle = 0;
   const heights = new Map<Element, number>();
   const his = () => performance.now() - inputAt < HIS_MS;
-  /** The named parts of the row he reads with their heights, as last read: what came, went or grew inside it. */
-  let parts = new Map<Element, { name: string; height: number }>();
-  const partsOf = (row: Element | null) => new Map([...(row?.querySelectorAll('[data-testid]') ?? [])].slice(0, PARTS).map((el) => [el, { name: el.getAttribute('data-testid')!, height: Math.round((el as HTMLElement).offsetHeight ?? 0) }]));
-  const inside = (): string[] => {
-    const now = partsOf(line!.row), out: string[] = [];
-    for (const [el, p] of parts) { const n = now.get(el); if (!n) out.push(`-${p.name} ${p.height}`); else if (n.height !== p.height) out.push(`${p.name} ${p.height}>${n.height}`); }
-    for (const [el, n] of now) if (!parts.has(el)) out.push(`+${n.name} ${n.height}`);
-    return out.slice(0, 12);
+  /** The named parts of the row he reads, as last read: those a screen above and below the box too, for a row may be many screens tall. */
+  let parts: Parts = new Map();
+  const partsOf = (row: Element | null): Parts => {
+    const r = box.getBoundingClientRect(), out: Parts = new Map();
+    for (const el of row?.querySelectorAll('[data-testid]') ?? []) {
+      const b = el.getBoundingClientRect();
+      if (b.height === 0 || b.bottom < r.top - r.height || b.top > r.bottom + r.height) continue;
+      out.set(el, { name: el.getAttribute('data-testid')!, height: Math.round(b.height), y: Math.round(b.top - r.top) });
+      if (out.size >= PARTS) break;
+    }
+    return out;
   };
 
   const sizeOf = () => `${box.clientWidth}x${box.clientHeight}`;
@@ -189,7 +201,7 @@ export function watchStill(box: HTMLElement, { name, of, rows, follows, far, on 
         log.warn('still', `${name} moved by itself`, {
           of, by: m.max, end: m.end, frames: m.frames, gone: m.gone, redrawn: m.redrawn, idleMs: Math.round(idle), holds: l.holds, at: l.id, line: nameOf(l.el),
           top: Math.round(l.top - l.box), pad: [l.pad, padOf(box)], boxBy: Math.round(box.getBoundingClientRect().top - l.box), scroll: [Math.round(l.scrollTop), Math.round(box.scrollTop)], height: [l.scrollHeight, box.scrollHeight],
-          rows: changed.slice(0, 8), inside: inside(), writes: writes.slice(0, 6), unsaid,
+          rows: changed.slice(0, 8), inside: changedParts(parts, partsOf(l.row)), writes: writes.slice(0, 6), unsaid,
         });
         unsaid = 0;
       }
@@ -257,11 +269,12 @@ export function watchStill(box: HTMLElement, { name, of, rows, follows, far, on 
     const key = e.target.closest('[data-testid]')?.getAttribute('data-testid') ?? nameOf(e.target);
     const lines = [e.clientY, r.top + r.height * 0.2, r.top + r.height * 0.5, r.top + r.height * 0.8].map((y) => document.elementFromPoint(r.left + r.width * 0.4, y)).filter((el): el is Element => !!el && el !== box && box.contains(el))
       .map((el) => ({ el, row: el.closest(ROW), top: el.getBoundingClientRect().top }));
+    const had = key.endsWith('send') ? { row: lines.at(-2)?.row ?? null, parts: partsOf(lines.at(-2)?.row ?? null) } : null;
     pressed = setTimeout(() => whenPressServed('still watch', onPress, () => {
       pressed = undefined;
       if (stopped || inputAt > at + PRESS_MS / 3 || follows?.()) return;
       const by = lines.map(({ el, row, top }) => ({ row: idOf(row), y: Math.round(top - r.top), by: el.isConnected ? Math.round(el.getBoundingClientRect().top - top) : null }));
-      if (by.some((l) => l.by === null || Math.abs(l.by) > PRESS_PX)) log.info('still', `${name}: what his press moved`, { of, key, by, scroll: [Math.round(from), Math.round(box.scrollTop)], his: [Math.round(wheeled - wheel), dragged - finger], height: [tall, box.scrollHeight], writes: pressWrites });
+      if (by.some((l) => l.by === null || Math.abs(l.by) > PRESS_PX)) log.info('still', `${name}: what his press moved`, { of, key, by, scroll: [Math.round(from), Math.round(box.scrollTop)], his: [Math.round(wheeled - wheel), dragged - finger], height: [tall, box.scrollHeight], ...(had ? { inside: changedParts(had.parts, partsOf(had.row)) } : {}), writes: pressWrites });
     }), PRESS_MS);
   };
   box.addEventListener('pointerdown', onPress, { capture: true, passive: true });

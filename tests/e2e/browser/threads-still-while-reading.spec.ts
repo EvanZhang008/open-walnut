@@ -513,3 +513,24 @@ for (const where of ['at the very top', 'down the list'] as const) {
     expect(await groupOf(), 'he is back: the card stands in its own group').not.toBe(group)
   })
 }
+
+// 2026-12-29, his page: his Reply under an answer sent the words over the field 202 px down, and 2.4 s later, as the server answered, back.
+test('he replies under an answer whose Request has had news since: the words over his field stay where they are as he sends', async ({ page, request }) => {
+  const id = await thread(request), k = n
+  for (let i = 1; i <= 5; i++) await agent(request, id, { latest: `Bed ${k} news ${i}: the hose is moved`, reply: `News ${i} of bed ${k}: the hose is moved and the next row is being watered.`, state: 'working' })
+  await open(page)
+  const card = page.locator(`${BOX()} ${CARD}[data-thread-id="${id}"]`).first()
+  const answer = card.getByTestId('org-thread-entry').filter({ hasText: `Bed ${k} third, line 1` }).first()
+  await answer.getByTestId('org-thread-box-reply').first().click()
+  const field = answer.getByTestId('org-thread-box-follow-input').first()
+  await field.fill('Mulch them after the frost')
+  await field.evaluate((el, sel) => { const b = document.querySelector<HTMLElement>(sel)!; b.scrollTop += el.getBoundingClientRect().top - b.getBoundingClientRect().top - b.clientHeight * 0.75 }, BOX())
+  await field.focus()
+  await rests(page, 1000)
+  const { card: read } = await watch(page)
+  expect(read, 'the line at the middle is of the card he replies in').toBe(id)
+  await page.keyboard.press('Enter')
+  await expect(answer.getByTestId('org-thread-box-reply-sent')).toContainText('Mulch them after the frost')
+  await rests(page, 5000)
+  expect(Math.abs((await seen(page)).far), 'the line at the middle, from his Send on (px)').toBeLessThanOrEqual(1)
+})

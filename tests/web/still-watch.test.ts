@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { holdsWhat, movedIn, takesHim, writersOf } from '../../web/src/utils/still-watch'
+import { changedParts, holdsWhat, movedIn, takesHim, writersOf } from '../../web/src/utils/still-watch'
 
 describe('what the still watch says of a move', () => {
   it('says how far the line went, for how many frames, and where it ended', () => {
@@ -18,6 +18,12 @@ describe('what the still watch says of a move', () => {
     expect(holdsWhat(null, read)).toBe('middle')
     expect(holdsWhat(read, read)).toBe('his row')
     expect(holdsWhat(above, read)).toBe('another row th-hose')
+  })
+  it('says which named part of the row came, went or grew, and where it stood', () => {
+    const [head, fold, gone, sent, off] = [true, true, false, true, true].map((isConnected) => ({ isConnected }) as unknown as Element)
+    const part = (name: string, height: number, y: number) => ({ name, height, y })
+    const was = new Map([[head!, part('head', 66, 10)], [fold!, part('fold', 24, 200)], [gone!, part('field', 40, 700)], [off!, part('far', 10, 900)]])
+    expect(changedParts(was, new Map([[head!, part('head', 66, 10)], [fold!, part('fold', 226, 200)], [sent!, part('sent', 62, 902)]]))).toEqual(['fold 24>226 @200', '-field 40 @700', '+sent 62 @902'])
   })
   it('a write that brings his line back stands, one that takes it away does not', () => {
     // A card above grew 300 px and the hold puts his line back; a late write then goes 700 px up.
