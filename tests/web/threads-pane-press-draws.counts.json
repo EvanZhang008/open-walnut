@@ -1962,25 +1962,25 @@
     {
       "at": "acknowledge a card's last box > page > LightClear",
       "from": 0,
-      "to": 3,
+      "to": 2,
       "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Hide all another: each draws with the bar's own row and never without it"
     },
     {
       "at": "acknowledge a card's last box > page > LightSweepTop",
       "from": 0,
-      "to": 3,
+      "to": 2,
       "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Hide all another: each draws with the bar's own row and never without it"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > page > LightClear",
       "from": 0,
-      "to": 3,
+      "to": 2,
       "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Hide all another: each draws with the bar's own row and never without it"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > page > LightSweepTop",
       "from": 0,
-      "to": 3,
+      "to": 2,
       "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Hide all another: each draws with the bar's own row and never without it"
     },
     {
