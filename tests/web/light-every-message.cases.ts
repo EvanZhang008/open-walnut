@@ -115,6 +115,12 @@ const post = (more: Raw = {}): Raw => ({ id: 'rp-0000000000f1', text: 'The beds 
 const TASK_ASKS = { heldAsk: { id: 'wood', ask: ASK, more: WHY, was: 'working', at: at(20) } }
 /** The agent's first words, and the decision it raised under them. */
 const raised = (copy: Raw = {}): Raw => { const own = post(); return { ...own, replies: [{ ...own.replies[0], ...copy }, asks(2, 20)] } }
+/** Other messages of the agent under its first post, no word of his on the card: one he read, one he did not. */
+const CAME = (n: number, min: number) => reply(n, min, 'The boards came early.', { kind: 'update', from: 'summary', ...READ }), SHUT = (n: number, min: number) => reply(n, min, 'The gate is shut at night.', { kind: 'update', from: 'summary' })
+const raisedWith = (...more: Raw[]): Raw => { const own = post(); return { ...own, replies: [{ ...own.replies[0], ...READ }, ...more] } }
+/** The first post is the decision itself, or a question that is over: it has no box of its own, so what stands under it had only the decision's. */
+const isAsk = (...more: Raw[]): Raw => post({ text: WHY, at: at(20), replies: [asks(1, 20), ...more] })
+const wasOver = (...more: Raw[]): Raw => post({ text: 'Paint the fence first?', replies: [reply(1, 300, 'Paint the fence first?', { kind: 'ask', from: 'ask', ask: 'Paint the fence first?', askId: 'fence', options: ['Yes', 'No'], choices: [{ id: 'y', label: 'Yes' }, { id: 'n', label: 'No' }], acted: { how: 'done', at: at(200) } }), ...more] })
 
 const EARLIER = '**Earlier on this card:**' // as the store writes it (core/org/thread-reply-view.ts EARLIER_LABEL)
 /** `n` paragraphs of about a hundred characters, found by `name`. */
@@ -197,6 +203,13 @@ const SHAPES: Record<string, { t: () => Raw; old?: true }> = {
     his(1, 100, 'Which wood?', [reply(1, 90, 'Two kinds would do.', READ), asks(2, 20)]), again(2, 1, 80, 'And how thick?', [reply(3, 70, 'Four centimetres.')])] }) },
   'as an older store kept it: no numbers': { t: () => card({ ...DECIDES, messages: [
     { id: 'tm-000000000001', at: at(100), text: 'Which wood?', via: 'chat', answer: { text: 'Two kinds would do.', at: at(90) } }, { id: 'tm-000000000002', at: at(80), text: 'And how thick?', via: 'chat', answer: { text: 'Four centimetres.', at: at(70) } }] }) },
+  // No word of his on the card, so nothing but the first post holds them (2026-12-29: they were drawn nowhere, one of them not read).
+  'a decision the agent raised, an update he read and one he did not under its first words': { t: () => card({ ...DECIDES, opener: raisedWith(CAME(3, 60), SHUT(4, 40), asks(5, 20)) }) },
+  'a decision the agent raised as its first post, an update he read and one he did not after it': { t: () => card({ ...DECIDES, opener: isAsk(CAME(3, 15), SHUT(4, 10)) }) },
+  'a decision the agent raised as its first post, an update he read after it': { t: () => card({ ...DECIDES, opener: isAsk(CAME(3, 15)) }) },
+  'a decision the agent raised after a question that is over, an update he read and one he did not between': { t: () => card({ ...DECIDES, opener: wasOver(CAME(3, 60), SHUT(4, 40), asks(5, 20)) }) },
+  'a decision the agent raised after a question that is over, an update he read between': { t: () => card({ ...DECIDES, opener: wasOver(CAME(3, 60), asks(5, 20)) }) },
+  'a decision the agent raised, its first words the title, an update he read and one he did not': { t: () => card({ ...DECIDES, title: 'The beds are dug.', opener: raisedWith(CAME(3, 60), SHUT(4, 40), asks(5, 20)) }) },
 }
 
 // ── The page ──
