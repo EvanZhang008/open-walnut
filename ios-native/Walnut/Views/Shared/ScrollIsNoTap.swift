@@ -6,7 +6,7 @@ import UIKit
 extension View {
     @ViewBuilder func pressGuardOfThePanel() -> some View {
         #if DEBUG
-        if ScrollPressTrial.chosen == 1 { scrollIsNoTap() } else { self }
+        if [1, 7].contains(ScrollPressTrial.chosen) { scrollIsNoTap() } else { self }
         #else
         self
         #endif
@@ -14,12 +14,10 @@ extension View {
 
     @ViewBuilder func pressGuardOfTheScroll() -> some View {
         #if DEBUG
-        switch ScrollPressTrial.chosen {
-        case 2: highPriorityGesture(DragGesture())
-        case 3: simultaneousGesture(DragGesture(minimumDistance: 10))
-        case 4, 5: modifier(ScrollPressTrial())
-        default: self
-        }
+        // Beside the rows too, where a touch reaches for the nearest one.
+        if ScrollPressTrial.chosen == 6 {
+            background { Color.clear.contentShape(Rectangle()).onTapGesture {}.accessibilityHidden(true) }
+        } else { self }
         #else
         self
         #endif
@@ -27,16 +25,8 @@ extension View {
 }
 
 #if DEBUG
-private struct ScrollPressTrial: ViewModifier {
+enum ScrollPressTrial {
     static let chosen = UserDefaults.standard.integer(forKey: "walnut.debug.pressGuard")
-    @State private var scrolls = false
-
-    func body(content: Content) -> some View {
-        content
-            .allowsHitTesting(Self.chosen != 4 || !scrolls)
-            .disabled(Self.chosen == 5 && scrolls)
-            .onScrollPhaseChange { _, phase in scrolls = phase != .idle }
-    }
 }
 #endif
 
@@ -106,6 +96,15 @@ private final class ScrollWatcher: UIGestureRecognizer, UIGestureRecognizerDeleg
         let at = touch.location(in: nil)
         guard hypot(at.x - start.x, at.y - start.y) > Self.slack, somethingFollows(touch) else { return }
         state = .began
+        #if DEBUG
+        guard ScrollPressTrial.chosen == 7 else { return }
+        // A press that began before this can be prevented no more: ended by hand.
+        for other in touch.gestureRecognizers ?? [] where other !== self && !(other is UIPanGestureRecognizer)
+            && (other.state == .began || other.state == .changed || other.state == .possible) && other.isEnabled {
+            other.isEnabled = false
+            other.isEnabled = true
+        }
+        #endif
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { state = state == .possible ? .failed : .ended }

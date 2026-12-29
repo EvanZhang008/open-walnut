@@ -10,10 +10,8 @@ final class TaskPageDragUITests: XCTestCase {
     /// Being measured: what each way of stopping the press does (`ScrollIsNoTap.swift`), printed as `DRAG` lines.
     @MainActor func testGuard0() throws { try walk(0) }
     @MainActor func testGuard1() throws { try walk(1) }
-    @MainActor func testGuard2() throws { try walk(2) }
-    @MainActor func testGuard3() throws { try walk(3) }
-    @MainActor func testGuard4() throws { try walk(4) }
-    @MainActor func testGuard5() throws { try walk(5) }
+    @MainActor func testGuard6() throws { try walk(6) }
+    @MainActor func testGuard7() throws { try walk(7) }
 
     @MainActor
     private func walk(_ fix: Int) throws {
@@ -35,8 +33,8 @@ final class TaskPageDragUITests: XCTestCase {
         drag("half, menu row", from: "task.prop.background", by: -110)
         openTheTaskPage()
         element("task.detail.scroll").swipeUp()
-        for x in [CGFloat(0.5), 0.02] {
-            for (row, by) in [("task.prop.due", CGFloat(-60)), ("task.prop.due", 60), ("task.prop.project", -60), ("task.prop.priority", 60)] {
+        for x in [CGFloat(0.5), 0.02, 0.98] {
+            for (row, by) in [("task.prop.due", CGFloat(-60)), ("task.prop.due", 60), ("task.prop.project", -60), ("task.prop.priority", 60), ("task.prop.priority", -60), ("task.prop.background", 60)] {
                 drag("full, x \(x)", from: row, by: by, x: x)
                 drag("full, no hold, x \(x)", from: row, by: -by, x: x, hold: 0)
             }
