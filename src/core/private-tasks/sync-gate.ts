@@ -10,14 +10,17 @@
  * user's words, or an edit that added one of them: sync-guard.ts) asks nothing of the user: the
  * safe choice is already made, the task's Sync row sends it, and Main hears of the day's kept
  * tasks in one line (kept-digest.ts). Letters an earlier version sent still take their answer
- * here. A restart judges again every task still `checking`.
+ * here. A restart judges again every task still `checking`; a check that had no answer runs again
+ * later, and a hold taken from a parent goes with the parent's (hold-tending.ts).
  */
 import { log } from '../../logging/index.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { backgroundAiDisabled } from '../cheap-model.js';
 import type { Config, SyncHold, Task } from '../types.js';
 import { privateWordIn, wordsReason } from './birth.js';
+import { ownHold, PARENT_KEPT_LOCAL_REASON } from './hold-owner.js';
 import { hasTestPrivacyJudge, judgeTaskPrivacy, privacyModelReady } from './privacy-judge.js';
+import { acceptedWords } from './push-check.js';
 import { syncRulesFor, type SyncRules } from './provider-rules.js';
 import { noteKeptLocal, resumeKeptDigest, settleKeptDigest, type TellKind } from './kept-digest.js';
 
@@ -90,7 +93,7 @@ async function judgeAndApply(taskId: string): Promise<void> {
         attempt--; // the wait is not a try
         continue;
       }
-      await tm.setTaskSyncHold(taskId, { ...hold, state: 'chosen', reason: 'Its parent task is kept local', at: now() }, stillChecking);
+      await tm.setTaskSyncHold(taskId, { ...ownHold(hold), state: 'chosen', from_parent: true, reason: PARENT_KEPT_LOCAL_REASON, at: now() }, stillChecking);
       return;
     }
     // A service only the user reads (audience.ts): nothing is checked, the task goes out. The
@@ -102,13 +105,18 @@ async function judgeAndApply(taskId: string): Promise<void> {
       return;
     }
     // The hard rules first: they may have been added (to the task or the list) since its create.
-    const entry = privateWordIn(rules.words, task);
+    // A word the user accepted for this task (they sent it) is not held against it again.
+    const accepted = new Set(await acceptedWords(taskId, goesTo).catch(() => [] as readonly string[]));
+    const entry = privateWordIn(rules.words.filter((w) => !accepted.has(w)), task);
     if (entry) {
-      const kept = await tm.setTaskSyncHold(taskId, { ...hold, state: 'private', by: 'words', reason: wordsReason(entry), at: now() }, stillChecking);
+      const kept = await tm.setTaskSyncHold(taskId, { ...ownHold(hold), state: 'private', by: 'words', reason: wordsReason(entry), at: now() }, stillChecking);
       if (kept) await tellKeptLocal(taskId, 'created');
       return;
     }
     if (!privacyJudgeAvailable(rules)) {
+      // The AI rule is on and no model can be asked now: it stays local and is asked about later
+      // (hold-tending.ts), never sent unjudged.
+      if (rules.ai) return;
       // The user turned the AI rule off while it waited: the hard rules passed it.
       await tm.releaseSyncHold(taskId, stillChecking);
       return;
@@ -129,16 +137,18 @@ async function judgeAndApply(taskId: string): Promise<void> {
     if (textKey(after) !== judged && attempt < MAX_TRIES) continue; // edited meanwhile: judge what it says now
     if (!verdict) {
       log.task.warn('private tasks: the check could not answer, the task stays local', { taskId, error: failure });
+      const misses = (after.sync_hold!.no_answer ?? 0) + 1;
       const kept = await tm.setTaskSyncHold(taskId, {
-        ...after.sync_hold!, state: 'unjudged', reason: `Walnut could not check whether it is private (${failure.slice(0, 160)})`, at: now(), tries: attempt,
+        ...ownHold(after.sync_hold!), state: 'unjudged', no_answer: misses, reason: `Walnut could not check whether it is private and will check again (${failure.slice(0, 160)})`, at: now(), tries: attempt,
       }, stillChecking);
-      if (kept) await tellKeptLocal(taskId, 'unjudged');
+      // Told once: a check that keeps failing is the same news.
+      if (kept && misses === 1) await tellKeptLocal(taskId, 'unjudged');
       return;
     }
     if (verdict.private) {
       log.task.info('private tasks: judged private, the task stays local', { taskId, reason: verdict.reason });
       const kept = await tm.setTaskSyncHold(taskId, {
-        ...after.sync_hold!, state: 'private', by: 'model', reason: `It did not pass the AI rule: ${verdict.reason}`, at: now(), tries: attempt,
+        ...ownHold(after.sync_hold!), state: 'private', by: 'model', reason: `It did not pass the AI rule: ${verdict.reason}`, at: now(), tries: attempt,
       }, stillChecking);
       if (kept) await tellKeptLocal(taskId, 'created');
       return;
@@ -149,12 +159,14 @@ async function judgeAndApply(taskId: string): Promise<void> {
   }
 }
 
-/** Judge again every task a restart left `checking` (the primary, at boot). */
+/** Judge again every task a restart left `checking`, and look after the other holds (the primary, at boot). */
 export async function resumeSyncGates(): Promise<number> {
   const { listTasks } = await import('../task-manager.js');
   const all = await listTasks();
   const held = all.filter((t) => t.source === 'local' && t.sync_hold?.state === 'checking');
   for (const t of held) await runSyncGate(t.id);
+  const { startHoldTending } = await import('./hold-tending.js');
+  await startHoldTending();
   if (held.length) log.task.info('private tasks: judged the tasks a restart left waiting', { count: held.length });
   // The day's line a restart left waiting keeps its hour (it is on disk).
   await resumeKeptDigest();
@@ -259,7 +271,7 @@ export async function onKeptLocalAnswer(event: { letterId?: unknown; actionId?: 
     }
     if (action === LETTER_ACTIONS.keep || action === LETTER_ACTIONS.archive || action === LETTER_ACTIONS.neutralize) {
       await tm.setTaskSyncHold(task.id, (t) => t.sync_hold
-        ? { ...t.sync_hold, state: 'chosen', by: 'user', reason: 'You chose to keep it local', at, letter_id: undefined }
+        ? { ...ownHold(t.sync_hold), state: 'chosen', by: 'user', reason: 'You chose to keep it local', at, letter_id: undefined }
         : null);
     }
   }

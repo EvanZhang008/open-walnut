@@ -18,13 +18,14 @@ import type { Config, ProviderSyncRules, SyncAudience, Task } from '../types.js'
 
 /** The AI rule a provider uses until the user writes its own. */
 export const DEFAULT_AI_RULE = [
-  'Keep out my own personal or confidential matters: my promotion, performance review, level or rating;',
+  'Keep out my own private matters: my promotion, performance review, level or rating;',
   'feedback, a complaint or an opinion about a specific colleague; pay, compensation, equity or bonus;',
   'health or medical matters; immigration or visa; personal money, taxes or banking; family or personal',
   'relationships; looking for another job, interviews elsewhere or resigning; a personal side project',
-  'or hobby unrelated to the team\'s work. Ordinary team work passes: code, bugs, reviews, designs,',
-  'operations, meetings about the product, helping teammates with their work, and building or describing',
-  'a privacy feature or a filter like this one, even when it names these topics.',
+  'or hobby unrelated to the team\'s work. The team\'s work passes, internal or confidential work too:',
+  'code, bugs, reviews, designs, operations, incidents, security, access and approvals, documents and',
+  'updates for managers, meetings about the product, helping teammates with their work, and building or',
+  'describing a privacy feature or a filter like this one, even when it names these topics.',
 ].join(' ');
 
 /** The longest AI rule the judge reads (the rest is cut). */
@@ -96,6 +97,8 @@ export async function releaseHoldsOfUnsharedServices(): Promise<string[]> {
   for (const task of tasks) {
     const hold = task.sync_hold;
     if (task.source !== 'local' || !hold || staysForUser(hold)) continue;
+    // Its parent's hold, not its own: it goes when the parent's does (hold-tending.ts, below).
+    if (hold.from_parent && byId.get(task.parent_task_id ?? '')?.sync_hold) continue;
     if (!registry.get(hold.target) || (await syncRulesFor(config, hold.target)).check) continue;
     // A release sends it to its project's service now: only when that is still this one.
     if ((await tm.projectSyncSourceOf(task.project)) !== hold.target) continue;
@@ -112,6 +115,7 @@ export async function releaseHoldsOfUnsharedServices(): Promise<string[]> {
     released.push(task.id);
     await settleHoldLetter(hold, { released: await serviceName(hold.target) }, task.id);
   }
+  if (released.length) await (await import('./hold-tending.js')).tendHolds();
   if (released.length) log.task.info('private tasks: tasks given back to a service whose check is off', { count: released.length, taskIds: released });
   return released;
 }

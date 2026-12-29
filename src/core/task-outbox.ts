@@ -437,6 +437,7 @@ export async function applyTaskOp(op: TaskOp): Promise<ApplyTaskOpResult> {
     else if (primarySource !== 'local') {
       const { getConfig } = await import('./config-manager.js');
       const { decideBirth } = await import('./private-tasks/birth.js');
+      const { PARENT_KEPT_LOCAL_REASON } = await import('./private-tasks/hold-owner.js');
       const { privacyJudgeAvailable } = await import('./private-tasks/sync-gate.js');
       const { syncRulesFor } = await import('./private-tasks/provider-rules.js');
       const config = await getConfig();
@@ -448,7 +449,7 @@ export async function applyTaskOp(op: TaskOp): Promise<ApplyTaskOpResult> {
       const decided = decideBirth(primarySource, { title: rest.title ?? '', description: rest.description, note: rest.note }, rules, {
         explicitLocal: replicaHold?.state === 'chosen' || parentKept, canJudge: privacyJudgeAvailable(rules),
       });
-      if (parentKept && decided.hold?.state === 'chosen' && replicaHold?.state !== 'chosen') decided.hold.reason = 'Its parent task is kept local';
+      if (parentKept && decided.hold?.state === 'chosen' && replicaHold?.state !== 'chosen') decided.hold = { ...decided.hold, from_parent: true, reason: PARENT_KEPT_LOCAL_REASON };
       bornSource = decided.source;
       bornHold = decided.hold;
     }

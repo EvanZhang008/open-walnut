@@ -78,7 +78,7 @@ import { isDerivedTag, namesDerivedTag, normalizeTags } from './tag-model.js';
 import { linkTargetOfTag, newLinkTags, relabelLinkTags, mergeLinkNames, MAX_AUTO_LINKS } from './link-tags.js';
 import { recordRemoteLink, findLiveClaimants, isRemoteIdBlocked } from './task-remote-links.js';
 import { decideBirth } from './private-tasks/birth.js';
-import { holdWhenProjectLocal, projectOwnsHold, projectOwnsTaskHold, PARENT_MADE_LOCAL_REASON } from './private-tasks/hold-owner.js';
+import { holdWhenProjectLocal, ownHold, projectOwnsHold, projectOwnsTaskHold, PARENT_KEPT_LOCAL_REASON, PARENT_MADE_LOCAL_REASON } from './private-tasks/hold-owner.js';
 import { syncRulesFor } from './private-tasks/provider-rules.js';
 import { isPrivateTaskBlocked } from './private-tasks/sync-guard.js';
 import { isPermitRefusal, leaderPermitActive } from './leader/switch/doors.js';
@@ -4879,9 +4879,9 @@ export async function addTask(input: AddTaskInput): Promise<{ task: Task; syncRe
       });
       source = decided.source;
       syncHold = decided.hold && !explicitLocal && parentHold && decided.hold.state === 'chosen'
-        ? { ...decided.hold, reason: 'Its parent task is kept local' }
+        ? { ...decided.hold, from_parent: true, reason: PARENT_KEPT_LOCAL_REASON }
         : decided.hold;
-      if (input.localUnknown && target !== 'local' && (!syncHold || syncHold.state === 'checking')) {
+      if (input.localUnknown && target !== 'local' && (!syncHold || syncHold.state === 'checking' || syncHold.from_parent)) {
         source = 'local';
         syncHold = { target, state: 'unjudged', asked: 'unknown', reason: 'Made while this computer was away, and whether it was to stay local was not kept', at: now };
       }
@@ -11952,7 +11952,13 @@ export async function releaseSyncHold(
       return { task, released: false, reason: 'target_changed', wrote: true };
     }
     const validation = validateProjectSource(task.project ?? '', target, await getConfig(), store.projects);
-    if (!validation.ok) return { task, released: false, reason: 'project_conflict' };
+    if (!validation.ok) {
+      // Asking the model again would change nothing: it waits for a person, saying why.
+      if (task.sync_hold?.state !== 'checking') return { task, released: false, reason: 'project_conflict' };
+      task.sync_hold = { ...ownHold(task.sync_hold), state: 'unjudged', reason: 'Its project is reserved for another service', at: new Date().toISOString() };
+      await writeStore(store);
+      return { task, released: false, reason: 'project_conflict', wrote: true };
+    }
     // Its text must meet the service's content rule before it goes: pushed anyway, the service
     // refuses the create on every sync tick and the task never arrives. A hold still `checking`
     // (text written before writes were judged by its target) stops being judged again at every
@@ -11960,7 +11966,7 @@ export async function releaseSyncHold(
     const refusal = pluginContentRefusal(target, task);
     if (refusal) {
       if (task.sync_hold?.state === 'checking') {
-        task.sync_hold = { ...task.sync_hold, state: 'unjudged', reason: `Its ${refusal.field} breaks the rule of its project's service: ${refusal.error}`, at: new Date().toISOString() };
+        task.sync_hold = { ...ownHold(task.sync_hold), state: 'unjudged', reason: `Its ${refusal.field} breaks the rule of its project's service: ${refusal.error}`, at: new Date().toISOString() };
         await writeStore(store);
         return { task, released: false, reason: 'content_rejected', detail: refusal.error, wrote: true };
       }
@@ -12046,7 +12052,9 @@ export async function makeTaskLocal(
     const task = matches[0];
     if (task.source === 'local') {
       const target = task.sync_hold?.target ?? projectSyncSource(store, task.project);
-      if (target) task.sync_hold = { ...hold, target };
+      // A copy it left outside stays known: a later Sync links that one again, never a second.
+      const outside = task.sync_hold?.outside;
+      if (target) task.sync_hold = { ...hold, target, ...(outside ? { outside } : {}) };
       await writeStore(store);
       return { task, migrated: [] as MigratedTask[] };
     }
@@ -12063,7 +12071,8 @@ export async function makeTaskLocal(
       t.sync_error = undefined;
       t.sync_hold = {
         ...hold, target: oldSource,
-        ...(t === task ? {} : { reason: PARENT_MADE_LOCAL_REASON }),
+        // A project step holds each of its tasks itself (`via`); any other hold is the parent's.
+        ...(t === task ? {} : { reason: PARENT_MADE_LOCAL_REASON, no_answer: undefined, ...(hold.via ? {} : { from_parent: true as const }) }),
         ...(oldExt ? { outside: { source: oldSource, ext: oldExt, state: 'kept' as const } } : {}),
       };
       t.updated_at = now;

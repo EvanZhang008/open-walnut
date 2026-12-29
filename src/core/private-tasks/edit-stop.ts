@@ -20,6 +20,8 @@ export function stopSyncedTask(taskId: string, stop: PushStop): Promise<void> {
     if (!task || task.source === 'local') return;
     const made = await tm.makeTaskLocal(taskId, {
       state: stop.state, by: stop.by, reason: stop.reason, at: new Date().toISOString(),
+      // Only a model with no answer stops a push as unjudged: it is asked again (hold-tending.ts).
+      ...(stop.state === 'unjudged' ? { no_answer: stop.misses ?? 1 } : {}),
     }, 'keep');
     log.task.warn('private tasks: a push was stopped, the task was made local', { taskId, from: made.from, by: stop.by, state: stop.state, entry: stop.entry });
     await tellKeptLocal(taskId, stop.state === 'unjudged' ? 'edit-unjudged' : 'edited');

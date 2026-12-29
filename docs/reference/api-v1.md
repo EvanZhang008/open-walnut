@@ -1682,7 +1682,18 @@ only the user's own Local choice keeps one out), hard rules `words` (default: th
 rule in the user's words and answers pass or fail with a reason; default on, with Walnut's default
 rule). Turning a provider's check off gives back every task Walnut kept out of it (linked to its
 old copy) and settles any letter an earlier version sent for it. The judge reads what a task is
-about, not the words it mentions: work on a privacy feature or a filter passes.
+about, not the words it mentions: work on a privacy feature or a filter passes. The service is
+where the project's work is followed, so internal or confidential work content is no reason to
+fail a task unless the rule names it. It reads all of the text a push sends, and a passage about
+such a matter fails the task too. The judge's call leaves out the CLAUDE.md files and MCP servers
+a `claude` start adds.
+
+A hold lasts as long as its reason (`src/core/private-tasks/hold-tending.ts`, at boot, on a change
+of a task's hold, project or parent, and every 5 minutes). A subtask kept local for its parent
+(`from_parent` in the store) is judged on its own once that parent is no longer kept local; a
+check that had no answer (`no_answer`) runs again after 5 minutes, then later each time, 6 hours
+at most. A hold decided for the task itself or chosen at its create stays. Holds written before
+these marks existed are not sent by themselves: Sync on the task sends it.
 
 - `GET /api/v1/private-tasks/providers` → `{ "providers": [{ "id", "name", "check", "check_set",
   "check_default", "words", "ai", "ai_rule", "ai_rule_default", "icon_url"? }] }`: every loaded

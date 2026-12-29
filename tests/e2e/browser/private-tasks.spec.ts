@@ -229,7 +229,7 @@ test('the calendar quick add creates a task Local when asked', async ({ page }) 
 test.describe.serial('Settings › Task providers', () => {
   type Rules = { check?: boolean; words?: string[]; ai?: boolean; ai_rule?: string }
   type Cfg = { config: { private_tasks?: { words?: string[]; model_check?: boolean; providers?: Record<string, Rules> } } }
-  const DEFAULT_RULE = 'Keep out my own personal or confidential matters (the default rule).'
+  const DEFAULT_RULE = 'Keep out my own private matters (the default rule).'
   /** The fixture's source has no live plugin, so the provider list is answered here from the real
    *  config, the way the server resolves it (provider-rules.ts: setting, else default). */
   async function mockProviders(page: Page) {

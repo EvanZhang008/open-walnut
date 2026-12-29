@@ -31,6 +31,22 @@ export function projectOwnsHold(hold: Pick<SyncHold, 'via' | 'reason'> | undefin
  */
 export const PARENT_MADE_LOCAL_REASON = 'Its parent task was made local';
 
+/** The reason of a subtask created, or judged, under a parent that was kept local already. */
+export const PARENT_KEPT_LOCAL_REASON = 'Its parent task is kept local';
+
+/** The hold without the marks of how it came about (its parent's, or a check with no answer):
+ *  what a new decision about this very task starts from. */
+export function ownHold(hold: SyncHold): SyncHold {
+  const { from_parent: _parent, no_answer: _tries, ...own } = hold;
+  return own;
+}
+
+/** Whether a hold an older Walnut wrote (no `from_parent`) reads as taken from the parent. */
+export function readsAsInherited(hold: SyncHold): boolean {
+  return hold.via !== 'project' && !hold.from_parent
+    && (hold.reason === PARENT_KEPT_LOCAL_REASON || hold.reason === PARENT_MADE_LOCAL_REASON);
+}
+
 /**
  * projectOwnsHold for a task whose parent the caller can read: also a subtask's hold made before
  * `via` existed in the same step as its parent's (the same time and service) when the project owns the

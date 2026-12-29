@@ -1634,6 +1634,14 @@ export interface SyncHold {
   via?: 'project';
   /** Whether its maker asked for local only is not known (AddTaskInput localUnknown): only a person sends it. */
   asked?: 'unknown';
+  /** Taken from its parent, which was kept local, not decided for this task: it lasts only while
+   *  the parent is kept local, then the task is judged on its own (hold-tending.ts). Absent on
+   *  holds an older Walnut wrote. */
+  from_parent?: true;
+  /** `unjudged` because the model gave no answer (a timeout, an error), this many times in a row:
+   *  the check runs again later (hold-tending.ts). Absent when asking again would change nothing
+   *  (its text breaks the service's content rule) and on holds an older Walnut wrote. */
+  no_answer?: number;
   /** One line the user reads on the task. */
   reason?: string;
   /** ISO time of the last change. */

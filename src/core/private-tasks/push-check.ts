@@ -113,6 +113,7 @@ export async function flushApprovals(): Promise<void> {
 /** Tests: forget what is in memory (the file is read again). */
 export function resetApprovalsForTest(opts: { seeded?: boolean } = {}): void {
   approvals = null;
+  unanswered.clear();
   seeding = null;
   seededAt = opts.seeded === false ? undefined : 'test';
   loading = null;
@@ -150,10 +151,12 @@ function record(map: Map<string, Approval>, taskId: string, patch: Partial<Appro
  * `user` when the user sent it (their letter answer, the task menu), which also accepts every
  * private word the text matches now. Never throws.
  */
-export async function approveTaskText(task: Pick<Task, 'id'> & Partial<PushText>, by: 'user' | 'model', words?: readonly string[], target?: string): Promise<void> {
+export async function approveTaskText(task: Pick<Task, 'id' | 'conversation_log'> & Partial<PushText>, by: 'user' | 'model', words?: readonly string[], target?: string): Promise<void> {
   try {
-    const accepted = by === 'user' ? acceptedEntries(words, [task.title, task.description, task.note, task.summary]) : [];
-    record(await store(), task.id, { by, fields: fieldHashes({ title: task.title ?? '', description: task.description ?? '', note: task.note ?? '', summary: task.summary ?? '' }), words: accepted, ...(target ? { target } : {}) });
+    // The whole task went out on the user's word, its conversation log too; the model judged no log here.
+    const log = by === 'user' ? task.conversation_log?.trim() && task.conversation_log : undefined;
+    const accepted = by === 'user' ? acceptedEntries(words, [task.title, task.description, task.note, task.summary, log || undefined]) : [];
+    record(await store(), task.id, { by, fields: fieldHashes({ title: task.title ?? '', description: task.description ?? '', note: task.note ?? '', summary: task.summary ?? '' }), words: accepted, ...(log ? { logKey: hash(log) } : {}), ...(target ? { target } : {}) });
   } catch (err) {
     log.task.warn('private tasks: approval not recorded', { taskId: task.id, error: err instanceof Error ? err.message : String(err) });
   }
@@ -230,16 +233,20 @@ export function isNeutralText(text: string): boolean {
   return !text.trim() || /^\[Moved\] \(title removed\) \[open-walnut:[^\]]+\]$/.test(text);
 }
 
-export type PushVerdict = { ok: true } | { ok: false; state: 'private' | 'unjudged'; reason: string };
+export type PushVerdict = { ok: true } | { ok: false; state: 'private' | 'unjudged'; reason: string; misses?: number };
 
 const judging = new Map<string, Promise<PushVerdict>>();
+/** Checks in a row with no answer, per task and kind of text. Kept while the task goes out again
+ *  (its other text can pass while this one never gets an answer), so the wait before the next check
+ *  keeps growing (hold-tending.ts) and the task does not go in and out every few minutes. */
+const unanswered = new Map<string, number>();
 /** One retry of a model that did not answer, before the push is stopped. */
 const MODEL_TRIES = 2;
 
 /**
  * Judge the text a push carries, when any of it is new: a field whose text differs from the one
  * approved for the task (empty text is never new). `log` is a conversation log push (judged on its
- * own, by its last part). The same text pushed twice at once is judged once.
+ * own). The same text pushed twice at once is judged once.
  */
 export async function checkPushText(
   task: Pick<Task, 'id' | 'project'>, text: PushText, opts: { service?: string; target?: string; log?: string; rule?: string } = {},
@@ -263,16 +270,20 @@ export async function checkPushText(
     for (let attempt = 1; attempt <= MODEL_TRIES && !verdict; attempt++) {
       try {
         verdict = await judgeTaskPrivacy(isLog
-          ? { title: text.title, description: opts.log!.slice(-3000), project: task.project, service: opts.service, rule: opts.rule }
+          ? { title: text.title, description: opts.log!, project: task.project, service: opts.service, rule: opts.rule }
           : { ...text, project: task.project, service: opts.service, rule: opts.rule });
       } catch (err) {
         failure = err instanceof Error ? err.message : String(err);
       }
     }
+    const missKey = `${task.id}:${isLog ? 'log' : 'text'}`;
     if (!verdict) {
-      log.task.warn('private tasks: the check on a push could not answer, the push was stopped', { taskId: task.id, error: failure });
-      return { ok: false, state: 'unjudged', reason: `Walnut could not check whether the change is private (${failure.slice(0, 160)})` };
+      const misses = (unanswered.get(missKey) ?? 0) + 1;
+      unanswered.set(missKey, misses);
+      log.task.warn('private tasks: the check on a push could not answer, the push was stopped', { taskId: task.id, error: failure, misses });
+      return { ok: false, state: 'unjudged', reason: `Walnut could not check whether the change is private and will check again (${failure.slice(0, 160)})`, misses };
     }
+    unanswered.delete(missKey);
     if (verdict.private) {
       log.task.info('private tasks: a push was judged private and stopped', { taskId: task.id, reason: verdict.reason });
       return { ok: false, state: 'private', reason: `It did not pass the AI rule: ${verdict.reason}` };

@@ -102,6 +102,8 @@ export interface PushStop {
   by: 'words' | 'model';
   reason: string;
   entry?: string;
+  /** How many checks of such text in a row had no answer (push-check.ts), when this one had none. */
+  misses?: number;
 }
 type OnStop = (task: Task, stop: PushStop) => void;
 
@@ -160,7 +162,9 @@ async function check(pluginId: string, method: string, args: unknown[]): Promise
   const field = FIELD_OF[m];
   const outgoing: PushText = { title: task.title, description: task.description, note: task.note, summary: task.summary };
   if (field) (outgoing as unknown as Record<string, string>)[field] = fieldText!;
-  const texts = full ? [outgoing.title, outgoing.description, outgoing.note, outgoing.summary] : [fieldText!];
+  // A whole task carries its conversation log too.
+  const talk = m === 'updateConversationLog' ? fieldText! : full && task.conversation_log?.trim() ? task.conversation_log : undefined;
+  const texts = full ? [outgoing.title, outgoing.description, outgoing.note, outgoing.summary, talk] : [fieldText!];
 
   const accepted = new Set(await acceptedWords(task.id, pluginId).catch(() => [] as readonly string[]));
   const words = ((readWords ? await readWords().catch(() => undefined) : undefined) ?? rules.words).filter((w) => !accepted.has(w));
@@ -175,15 +179,14 @@ async function check(pluginId: string, method: string, args: unknown[]): Promise
   if (!modelCheck) return;
   const { privacyJudgeAvailable, serviceName } = await import('./sync-gate.js');
   if (!privacyJudgeAvailable(rules)) return;
-  const verdict = await checkPushText(task, outgoing, {
-    service: await serviceName(pluginId), target: pluginId, rule: rules.aiRule,
-    ...(m === 'updateConversationLog' ? { log: fieldText! } : {}),
-  });
+  const opts = { service: await serviceName(pluginId), target: pluginId, rule: rules.aiRule };
+  let verdict = m === 'updateConversationLog' ? { ok: true as const } : await checkPushText(task, outgoing, opts);
+  if (verdict.ok && talk !== undefined) verdict = await checkPushText(task, outgoing, { ...opts, log: talk });
   if (verdict.ok) return;
   // Which plugin and call it was, and the task's own service: a push to a plugin that is not
   // the task's service, or to one whose check is off, is a bug this line names.
   log.task.warn('private tasks: a push was stopped by the AI rule', { pluginId, method, taskId: task.id, taskSource: task.source, state: verdict.state });
-  onStop(task, { state: verdict.state, by: 'model', reason: verdict.reason });
+  onStop(task, { state: verdict.state, by: 'model', reason: verdict.reason, ...(verdict.misses ? { misses: verdict.misses } : {}) });
   throw new PrivateTaskBlockedError(task.id, 'model');
 }
 
