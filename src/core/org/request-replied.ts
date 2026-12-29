@@ -1,12 +1,13 @@
 /**
  * What his words typed in a box of a card reply to: the whole Request that box is in, as the card draws it
- * (request-groups.ts), never only the message they name (2026-12-28, the user: "everything should auto acknowledge, because
- * I replied already"). Each message of the node he had before him there is read by them (hadBefore: never one filed after his card
- * was drawn, nor one he put aside until later), each decision that waits there
- * is answered by them as by words typed in its own field (the one whose option they name holds that pick), and what came after his
- * words is his to read. Another Request of the thread is not touched. A press on an option, and words that are only the name of
- * one, reply to the whole Request too, but answer that question alone: another decision there waits on (2026-12-29: he chose, and
- * the update over the decision still asked him to read it). An option two of them offer picks none (OnQuestion.several).
+ * (request-groups.ts), never only the message they name: a reply to a Request handles what stood in it. Each message of the
+ * node he had before him there is read by them (hadBefore: never one filed after his card was drawn, nor one he put aside
+ * until later), and what came after his words is his to read. Another Request of the thread is not touched.
+ *
+ * Which decision they answer: words that name none (a Reply, the foot of the card) answer each one that waits in that Request
+ * and he had before him; the one whose option they name holds that pick, and an option two of them offer picks none
+ * (OnQuestion.several). Words typed in a decision's own field, and a press on an option, name that decision and answer it
+ * alone: another decision there waits on. An id no message of the card holds answers nothing.
  *
  * Asked by the write of his words (threads-model.ts fileMessage, for the old read marks and the state), by the requests
  * layer (thread-requests-write.ts boxReplies, boxAsk), and by the page before the server answers (web thread-drawn-now.ts).
@@ -31,19 +32,22 @@ type On = RequestThread & { state?: string; askId?: string };
 /** `m` is one option of `r`, and nothing more. */
 const alone = (r: ThreadReply, m: Said): boolean => pickedAlone(m, choicesOf(r).map((c) => c.label), r.ask);
 
-/** The requests of `t`, as it was before his message `m`, that are the Request `m` replies to; `field`: the decision whose own field he typed it in; `press`: it is one option of that decision and nothing more, which its press answers already. */
-function repliedTo(t: On, m: Said): { its: ThreadRequestView[]; field?: ThreadReply; press?: true } {
-  // The question his press names by its id, whether it waits or he answered it before.
-  const on = m.onQuestion?.named && m.onQuestion.pick !== undefined ? m.onQuestion.askId : undefined;
+/** The requests of `t`, as it was before his message `m`, that are the Request `m` replies to; `field`: the decision whose own field he typed it in; `press`: it is one option of that decision and nothing more, which its press answers already; `alone`: they were typed in the field of that decision, so they answer nothing else. */
+function repliedTo(t: On, m: Said): { its: ThreadRequestView[]; field?: ThreadReply; press?: true; alone?: true } {
+  // The question his press, or his words in its own field, name by its id, whether it waits or he answered it before.
+  const on = m.onQuestion?.named && (m.via === 'follow-up' || m.onQuestion.pick !== undefined) ? m.onQuestion.askId : undefined;
   if (!(m.re || on || (m.chose && m.via === 'follow-up')) || !personsReply(m) || actMarked(m) || m.reReplies?.includes(BRANCH_OUT)) return { its: [] };
   const all = requestsOf(t).filter((q) => q.no !== undefined);
   // The question of the card's own field, which names no box; else the one message or the box he wrote under.
-  const asks = askNamed(all, on) ?? (m.re ? undefined : decisionsIn(all, t).find((w) => w.own)), named = asks?.r.id ?? m.replyTo?.id;
+  // A result that came after it does not hide it: an answer sent as one arrives still reads what stood before the question.
+  const asks = askNamed(all, on) ?? (m.re || on ? undefined : ownAsk(all, t)), named = asks?.r.id ?? m.replyTo?.id;
   const home = asks?.q ?? (named ? all.find((q) => q.replies.some((r) => r.id === named)) : undefined) ?? all.find((q) => (m.re === 'opener' ? !q.messageIds.length && q.from !== 'person' : !!m.re && q.messageIds.includes(m.re)));
   const own = asks?.r ?? home?.replies.find((r) => r.kind === 'ask' && m.reReplies?.includes(r.name));
   const press = !!own && alone(own, m);
-  if (!home || (!press && ((on && !m.re && !m.chose) || (!m.images?.length && readsAsPlainReaction(m.text))))) return { its: [] };
-  return { its: wholeOf(t, all, home), ...(own ? { field: own } : {}), ...(press ? { press } : {}) };
+  // Typed in the field of `own`: they name it by its id, or their box draws questions alone (a question the card keeps open, KeptAnswer.tsx).
+  const itself = !!own && (m.re ? !m.replyTo && !!m.reReplies?.every((name) => home?.replies.some((r) => r.name === name && r.kind === 'ask')) : !!on);
+  if (!home || (!press && ((on && !m.re && m.via !== 'follow-up') || (!m.images?.length && readsAsPlainReaction(m.text))))) return { its: [] };
+  return { its: wholeOf(t, all, home), ...(own ? { field: own } : {}), ...(press ? { press } : {}), ...(itself ? { alone: true as const } : {}) };
 }
 
 /** `home` and the other requests of `all` that are one Request with it, as the card of `t` draws it. */
@@ -61,6 +65,14 @@ export function readWithAnswer(t: On, ask: string, by: HisAct): string[] {
 /** The question `id` and its request, the newest asking of it. */
 function askNamed(all: readonly ThreadRequestView[], id: string | undefined): { q: ThreadRequestView; r: ThreadReply } | undefined {
   return id ? all.flatMap((q) => q.replies.flatMap((r) => (r.kind === 'ask' && r.askId?.toLowerCase() === id.toLowerCase() ? [{ q, r }] : []))).sort((a, b) => b.r.at.localeCompare(a.r.at))[0] : undefined;
+}
+
+/** `r` is the question the card of `t` itself waits on. */
+const isOwn = (r: ThreadReply, t: On): boolean => t.state === 'needs' && (r.askId ?? null) === (t.askId ?? null);
+
+/** The question the card of `t` waits on, as its own field asks it, whatever came in its Request after it: the newest asking. */
+function ownAsk(all: readonly ThreadRequestView[], t: On): { q: ThreadRequestView; r: ThreadReply } | undefined {
+  return all.flatMap((q) => q.replies.flatMap((r) => (askStands(r, t) && isOwn(r, t) ? [{ q, r }] : []))).sort((a, b) => b.r.at.localeCompare(a.r.at))[0];
 }
 
 /** A decision that waits on him; `own`: the one the thread itself waits on, not another left open on it. */
@@ -99,14 +111,14 @@ export function drawnTo(t: { opener?: unknown; messages: readonly unknown[]; rep
 
 /** The decisions that wait in `its` and he had before him when he did `by`: the thread's own first, then the newest. */
 function decisionsIn(its: readonly ThreadRequestView[], t: On, by?: HisAct): WaitingAsk[] {
-  const waits = its.flatMap((q) => q.replies.flatMap((r) => (askStands(r, t) && (!by || hadBefore(t, r, by)) && (r === standingAsk(q.replies, t) || (r.undecided && r.keptOpen)) ? [{ q, r, own: t.state === 'needs' && (r.askId ?? null) === (t.askId ?? null) }] : [])));
+  const waits = its.flatMap((q) => q.replies.flatMap((r) => (askStands(r, t) && (!by || hadBefore(t, r, by)) && (r === standingAsk(q.replies, t) || (r.undecided && r.keptOpen)) ? [{ q, r, own: isOwn(r, t) }] : [])));
   return waits.sort((a, b) => Number(b.own) - Number(a.own) || b.r.at.localeCompare(a.r.at));
 }
 
 /** What his message `m` does in the Request it was typed in, the card as it was before it. `reads`: its requests, all read. `ends`: the decisions it answers. `several`: two of them offer the option it names, and his box says neither, so it is the pick of none (OnQuestion.several). */
 export interface Handled { reads: ThreadRequestView[]; ends: WaitingAsk[]; several?: true }
 export function handledBy(t: On, m: Said): Handled {
-  const { its, field, press } = repliedTo(t, m), waits = decisionsIn(its, t, m);
+  const { its, field, press, alone: itself } = repliedTo(t, m), waits = decisionsIn(its, t, m).filter((w) => !itself || w.r.id === field?.id);
   if (press) return { reads: its, ends: [] };
   const pressed = waits.filter(({ r }) => alone(r, m)), named = waits.filter(({ r }) => pickedIn(r, m));
   // Typed in the field of another, it answers that one too, in words.

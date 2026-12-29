@@ -1171,8 +1171,8 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     // node gets his question.
     // Sent to the decision's own box (its card's field, Change answer): his answer to it, never a box question.
     // Any other box of the Request it waits in answers it too: his words there reply to all of it (request-replied.ts).
-    // A press on an option reads that Request too, whichever question of the card it names, and answers that one alone.
-    const press = said?.id && said.alone ? { onQuestion: { askId: said.id, named: true as const, pick: said.pick } } : undefined;
+    // A press on an option, or words in a decision's own field, read that Request too, whichever question of the card they name, and answer that one alone.
+    const press = said?.id && !notHis && (said.alone || input.via === 'follow-up') ? { onQuestion: { askId: said.id, named: true as const, ...(said.pick !== undefined ? { pick: said.pick } : {}) } } : undefined;
     const { reads: its, ends, several } = target === named ? handledBy(target as never, { ...message, ...press }) : { reads: [], ends: [], several: undefined }, itsOwn = ends.some((w) => w.own);
     const answers = !!box && ((!!input.reReplies?.length && boxAnswersDecision(target, box, input.reReplies)) || itsOwn);
     const replied = [...(!boxSeen ? [] : 'id' in boxSeen ? [boxSeen] : boxSeen), ...(its.length ? requestSeen(target, its, message, sharedAnswers(file.threads)) : [])];

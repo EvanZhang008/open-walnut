@@ -133,9 +133,9 @@ describe.each([['files', false], ['the database', true]] as const)('his words in
     ['the box of the answer beside them', { re: tm(10), reReply: { id: rp(11) }, reReplies: ['A1'] }, 'Neither, plant a pear.', { 21: 'his words', 31: 'his words', 41: 'waits' }],
     ['the box of the answer beside them, an option of one alone: its press', { re: tm(10), reReply: { id: rp(11) }, reReplies: ['A1'] }, 'Blue', { 21: 'Blue', 31: 'waits', 41: 'waits' }],
     ['the box of the answer beside them, an option of the card\'s own alone', { re: tm(10), reReply: { id: rp(11) }, reReplies: ['A1'] }, 'Quince', { 21: 'waits', 31: 'Quince', 41: 'waits' }],
-    ['the field of one of them', { re: tm(20), reReplies: ['A2'] }, 'Not this year.', { 21: 'his words', 31: 'his words', 41: 'waits' }],
+    ['the field of one of them', { re: tm(20), reReplies: ['A2'] }, 'Not this year.', { 21: 'his words', 31: 'waits', 41: 'waits' }],
     ['the card\'s own field', {}, 'Neither, plant a pear.', { 21: 'his words', 31: 'his words', 41: 'waits' }],
-    ['the field of one of them, an option of the other', { re: tm(20), reReplies: ['A2'] }, 'Quince', { 21: 'his words', 31: 'Quince', 41: 'waits' }],
+    ['the field of one of them, an option of the other', { re: tm(20), reReplies: ['A2'] }, 'Quince', { 21: 'his words', 31: 'waits', 41: 'waits' }],
     ['the field of one of them, an option alone: a choice', { re: tm(20), reReplies: ['A2'] }, 'Blue', { 21: 'Blue', 31: 'waits', 41: 'waits' }],
   ])('answer the decisions that wait there, typed in %s', async (_where, box, text, ended) => {
     await put(twoAsks(), ASK)
@@ -270,6 +270,72 @@ describe.each([['files', false], ['the database', true]] as const)('his words in
       await put([his(10, 1, [reply(11, 'A1', min, grew)])])
       expect(acts(await type({ re: tm(10), reReplies: ['A1'], drewTo: DREW })), String(min)).toEqual({ 11: how })
     }
+  })
+
+  // The decision's own field names the question and no box. What came as he typed is a result of its task, so the question is no longer the last word of its Request.
+  describe('typed in the own field of a decision, a result just come', () => {
+    const NAMED = { press: { ask: ASK.askId, drewTo: at(33) } }, PICKED = { press: { ...NAMED.press, pick: 'Quince' } }, WALLS = { ask: 'Red or white?', askId: 'ask-walls1' }
+    const shelf = (over: Raw = {}, late: Raw = reply(42, 'A3', 42)) => [his(10, 1, [reply(11, 'A1', 11), { ...asked(33, 'A2', 33), ...over }, late])]
+    const kept = shelf({ keptOpen: at(42) })
+    it.each<[string, Raw, Raw[], Raw, string]>([
+      ['the card waits on it', ASK, shelf(), NAMED, 'reply'],
+      ['the send names no question, as from the foot of the card', ASK, shelf(), { drewTo: at(33) }, 'reply'],
+      ['the task went on working and keeps it open', { state: 'working', askId: ASK.askId }, kept, NAMED, 'reply'],
+      ['the task has answered and keeps it open', { state: 'answered' }, kept, NAMED, 'reply'],
+      ['the card waits on another question by now', { ...ASK, ...WALLS, options: [{ label: 'Red' }, { label: 'White' }], needsAt: at(42) }, shelf({ keptOpen: at(42), undecided: true }, { ...asked(42, 'A3', 42), ...WALLS, options: ['Red', 'White'] }), NAMED, 'reply'],
+      ['an option with words of his', ASK, shelf(), { text: 'Quince\n\nbut the smaller one', ...PICKED }, 'choice'],
+      ['an option with words of his, the task at work again', { state: 'working' }, kept, { text: 'Quince\n\nbut the smaller one', ...PICKED }, 'choice'],
+      ['an option alone, the task at work again', { state: 'working' }, kept, { text: 'Quince', ...PICKED }, 'choice'],
+    ])('read what his card had drawn before them and answer that question alone: %s', async (_name, state, messages, over, how) => {
+      await put(messages, state)
+      const t = await type({ text: 'Take the smaller one', ...over })
+      expect(acts(t)).toEqual({ 11: 'reply', 33: how, 42: 'unread' })
+      expect(says(t)).toMatchObject({ 11: 'acknowledged', 33: 'acknowledged' })
+      expect(['decide', 'read']).toContain(says(t)[42])
+    })
+    // The other question of the Request, still open.
+    const WATER = { ask: 'Who waters the beds?', askId: 'ask-water1', options: ['Ada', 'Ben'] }
+    const both = (late: Raw[] = [reply(42, 'A4', 42)], over: Raw = {}) => [his(10, 1, [reply(11, 'A1', 11), { ...asked(12, 'A2', 12), ...WATER, undecided: true, keptOpen: at(33) }, { ...asked(33, 'A3', 33), ...over }, ...late])]
+    it.each<[string, Raw, Raw[]]>([
+      ['the card waits on the one he answers', ASK, both()],
+      ['nothing came after the question', ASK, both([])],
+      ['the task at work again', { state: 'working' }, both(undefined, { undecided: true, keptOpen: at(42) })],
+    ])('leave another decision of that Request waiting: %s', async (_name, state, messages) => {
+      await put(messages, state)
+      const t = await type({ text: 'Take the smaller one', ...NAMED })
+      expect(acts(t)).toMatchObject({ 11: 'reply', 12: 'unread', 33: 'reply' })
+      expect(says(t)).toMatchObject({ 12: 'decide', 33: 'acknowledged' })
+      // The page draws the same before the server answers.
+      const drawn = heardOn({ id: T, title: 'Quince beds', createdAt: at(0), updatedAt: at(40), messages, ...state } as never, undefined, 'Take the smaller one', at(60), undefined, undefined, undefined, at(33)) as Raw
+      if (state.state === 'needs') expect(acts(drawn)).toMatchObject({ 11: 'reply', 12: 'unread' })
+      expect(says(drawn)).toMatchObject({ 12: 'decide' })
+    })
+    it('and so by the send of the task\'s own card, the agent told of the one he answered', async () => {
+      await put(both([]), ASK)
+      const plan = (await prepareThreadCapture({ task: { id: N, threads_on: true }, message: 'Take the smaller one', inChat: true, threadId: T, press: NAMED.press } as never))!
+      await plan.commit({ told: true })
+      const t = await card()
+      expect(plan.hint).toMatchObject({ endedQuestion: ASK.ask })
+      expect(acts(t)).toEqual({ 11: 'reply', 12: 'unread', 33: 'reply' })
+    })
+    it('and words that name none answer both', async () => {
+      await put(both([]), ASK)
+      expect(acts(await type({ text: 'Take the smaller one', drewTo: at(33) }))).toMatchObject({ 11: 'reply', 12: 'reply', 33: 'reply' })
+    })
+    it('end nothing and read nothing by a question no message of the card holds', async () => {
+      await put([his(10, 1, [reply(11, 'A1', 11), asked(33, 'A2', 33)])], ASK)
+      const t = await type({ text: 'Answer to "Who mends the gate?": Me, on Friday', press: { ask: 'ask-gone1', drewTo: at(33) } })
+      expect(acts(t)).toEqual({ 11: 'unread', 33: 'unread' })
+      expect(says(t)).toMatchObject({ 33: 'decide' })
+    })
+    it('and in a field of its letter, which names the message the question stands in', async () => {
+      await put(shelf(), ASK)
+      expect(acts(await type({ text: 'Take the smaller one', re: tm(10), reReplies: ['A2'], drewTo: at(33) }))).toMatchObject({ 11: 'reply', 42: 'unread' })
+    })
+    it('but his thanks there read nothing', async () => {
+      await put(shelf(), ASK)
+      expect(acts(await type({ text: 'ok, thanks', ...NAMED }))).toMatchObject({ 11: 'unread', 42: 'unread' })
+    })
   })
 
   it('on a message he had put aside read that one', async () => {

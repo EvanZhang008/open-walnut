@@ -88,7 +88,7 @@ export function heardOn(t: OrgThread, saved?: OrgThread, words?: string, at: str
   // the whole card, an older answer he had not read was greyed and its thread off the top of the chat until the
   // server answered, and both came back (2026-12-24, QA: the card he chose on jumped 29 to 79 px).
   const pick = !box && t.state === 'needs' && choiceReadsRead();
-  const local = { id: localId(at), at, text: words ?? '', via: 'follow-up' as const, ...(box ? { readsNothing: true as const, ...inRequest(rest, box) } : pick ? { chose: true as const, notLive: true as const, readsNothing: true as const, ...(drewTo ? { drewTo } : {}) } : {}) };
+  const local = { id: localId(at), at, text: words ?? '', via: 'follow-up' as const, ...(box ? { readsNothing: true as const, ...inRequest(rest, box) } : pick ? { chose: true as const, notLive: true as const, readsNothing: true as const, ...(drewTo ? { drewTo } : {}), ...(t.askId ? { onQuestion: { askId: t.askId, named: true as const } } : {}) } : {}) };
   // The record the server answered with is the owner's own: what the list adds (its owner, can_answer_now) stays (thread-row-merge.ts).
   const merged = saved ? withRecord(rest, saved)
     : !box?.answers && (words?.trim() || box?.pictures) && !filed(rest.messages, words ?? '', at) ? { ...rest, messages: [...rest.messages, local] } : rest;
