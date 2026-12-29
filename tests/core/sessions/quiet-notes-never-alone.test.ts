@@ -4,8 +4,8 @@
  * holding only notes that ask for no reply that wakes a session on its own fails). The task's root
  * rule then: notices carry only news and wake nothing.
  *
- * 2026-12-11, the user, after eight wake=false notes from a watcher session to an idle task waited up
- * to 21 hours (one said "offsite tomorrow 9am"): "can we make it fifteen minutes ... or ten messages".
+ * Changed 2026-12-11, after eight wake=false notes from a watcher session to an idle task waited up
+ * to 21 hours (one said "offsite tomorrow 9am"): held quiet notes now go at 15 minutes or 10 notes.
  * The rule now, by class (src/core/sessions/held-notices-sweep.ts deliverDueQuietNotes, the cold
  * hold's lap; held-notices-store.ts goesAlone / batchDue; hold-limits.ts QUIET_NOTE_BATCH):
  *  - a quiet note a session, a script or Walnut itself sent (QUIET; Walnut's own since 2026-12-13, the
@@ -170,12 +170,13 @@ const HOLD_SITES: Record<string, { calls: number; kinds: string[] }> = {
 
 /**
  * The batched notices: held parts that go on their own by their OWN rule (held-notices-store.ts
- * goesAlone, PartMeta.batch), with their owner. The one exception to "a notice wakes nothing", by the user's own words (12-08,
- * passed on in request rq-924af4a49517): "leader also get a notification, but can batch them only
- * sned after x min or x messagef ... so far I think it make sense to be 15min and 5message. we can
- * adjust later". 12-10, the VP: 60 minutes or 10 messages (the 15 and 5 woke leaders 27 times in 12
+ * goesAlone, PartMeta.batch), with their owner. The one exception to "a notice wakes nothing" (12-08,
+ * request rq-924af4a49517): a leader is notified too, but only in batches, sent once a set time has
+ * passed or a set number of messages is held. The first limits were 15 minutes or 5 messages, open to
+ * later tuning. 12-10, the VP: 60 minutes or 10 messages (the 15 and 5 woke leaders 27 times in 12
  * hours, each turn answered only with agent-ack); 12-11: 4 hours or 20 messages (that first batch, a
- * leader's notice of his words on threads below it, was removed with its experiment). 12-11, the user, for the quiet notes: 15 minutes or 10 (QUIET_NOTE_BATCH, not a batch rule
+ * leader's notice of the user's messages on threads below it, was removed with its experiment). 12-11,
+ * for the quiet notes: 15 minutes or 10 (QUIET_NOTE_BATCH, not a batch rule
  * of a part: it is tested by class above). A new member fails here until it is listed.
  */
 const BATCHED: Record<string, { key: string; owner: string; rule: string }> = {
