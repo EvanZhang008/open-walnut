@@ -167,6 +167,11 @@ final class OrgThreadBoxInputTests: XCTestCase {
         OrgThreadFollowUpDraft.setLock(first, card: under)
         OrgThreadFollowUpDraft.rehomeAnswer(card: card, open: first)
         XCTAssertEqual(drafts.draft(under), "call me first", "still asked: they stay under it")
+        OrgThreadFollowUpDraft.setLock(OrgThreadFollowUpDraft.afterChoice(first), card: under)
+        OrgThreadFollowUpDraft.rehomeAnswer(card: card, open: first)
+        XCTAssertEqual(drafts.draft(under), "call me first", "written after his choice, while the list still asks: they stay too")
+        XCTAssertFalse(OrgKeysBelow.answersDecision(open: first, lock: OrgThreadFollowUpDraft.lock(card: under)), "they answer nothing")
+        OrgThreadFollowUpDraft.setLock(first, card: under)
         for open in [nil, next] {
             OrgThreadFollowUpDraft.rehomeAnswer(card: card, open: open)
             XCTAssertEqual(drafts.draft(card), "call me first")

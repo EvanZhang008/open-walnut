@@ -867,10 +867,11 @@ final class OrgThreadsStore {
     /// when it is not sent. `heard` runs the moment the server took it, before the box reads
     /// (the web's boxWords then heard): the box greys where it stands, never gone and back.
     /// `staysInPlace`: the list keeps the card where it stands (threads_ack_stays), so no line says
-    /// it moved. `question`: the one they answer, where that reply asks it.
+    /// it moved. `question`: the one they answer, where that reply asks it. `shown`: the list was read since, and holds them.
     func followUpBox(_ threadId: String, sessionId: String, box: OrgThreadBoxes.Ref, draftKey: String?, text: String,
                      images: [SelectedImage] = [], marksCard: Bool = false, staysInPlace: Bool = false, asMessage: Bool = true, question: String? = nil,
-                     on: OrgThreadSent.On? = nil, reach: OrgThreadItems.Reach? = nil, drew: String? = nil, heard: (@MainActor () -> Void)? = nil) async -> FollowUpOutcome {
+                     on: OrgThreadSent.On? = nil, reach: OrgThreadItems.Reach? = nil, drew: String? = nil, heard: (@MainActor () -> Void)? = nil,
+                     shown: (@MainActor () -> Void)? = nil) async -> FollowUpOutcome {
         let row = asMessage || on != nil ? says(threadId, text, ref: box, on: on) : nil
         let settings = ServerClientSettings.shared
         await settings.refresh()
@@ -881,14 +882,14 @@ final class OrgThreadsStore {
             return .notSent(Self.boxUpdatingWords)
         }
         return await followUpSent(threadId, sessionId: sessionId, text: text, images: images, marksCard: marksCard, box: box, question: question,
-                                  tells: !staysInPlace, typedIn: draftKey, reach: reach, drew: drew, heard: heard, row: row)
+                                  tells: !staysInPlace, typedIn: draftKey, reach: reach, drew: drew, heard: heard, shown: shown, row: row)
     }
 
     /// The send itself; a refusal carries its own "Not sent: ..." words when it has them.
     private func followUpSent(_ threadId: String, sessionId: String, text: String, images: [SelectedImage],
                               marksCard: Bool = false, box: OrgThreadBoxes.Ref? = nil, press: OrgThreadPress? = nil, question: String? = nil,
                               tells: Bool = true, typedIn: String? = nil, reach: OrgThreadItems.Reach? = nil, drew: String? = nil, heard: (@MainActor () -> Void)? = nil,
-                              row said: String? = nil) async -> FollowUpOutcome {
+                              shown: (@MainActor () -> Void)? = nil, row said: String? = nil) async -> FollowUpOutcome {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty || !images.isEmpty else { unsays(threadId, row: said); return .notSent(nil) }
         busyThreadId = threadId
@@ -946,11 +947,18 @@ final class OrgThreadsStore {
         } else if let change {
             settle(change, saved: true)
         }
-        await load()
-        // After the read, which brings his words onto the card: a line for the moment before would come and go.
-        hadBefore[threadId] = had
-        followUpSentAt[threadId] = sentAt
-        if tells { tellWhereItWent(threadId) }
+        // It is over at the receipt: the field and the card take his next words now. The list is read after, never waited for: with
+        // his Mac away that read took 33 s, and the reply he wrote under the option he had just pressed could not be sent.
+        Task {
+            await load()
+            // After the read, which brings his words onto the card: a line for the moment before would come and go.
+            if followUpSentAt[threadId].map({ $0 < sentAt }) ?? true {
+                hadBefore[threadId] = had
+                followUpSentAt[threadId] = sentAt
+            }
+            if tells { tellWhereItWent(threadId) }
+            shown?()
+        }
         return receipt.queued ? .queued : .taken
     }
 

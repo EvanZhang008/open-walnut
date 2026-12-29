@@ -144,13 +144,15 @@ struct OrgThreadChangeSaid: View {
 /// After the parent's title: who put it there, and Undo.
 struct OrgThreadParentChange: View {
     let change: OrgThread.Undoable
+    /// Under a title that took the line: it opens its own, with no dot before it.
+    var ownLine = false
     let nodeTaskId: String?
     let busy: Bool
     let onUndo: (OrgThread.Undoable) -> Void
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
-            OrgThreadChangeText(prefix: " \u{00B7} \(change.kind == "split" ? "split out" : "grouped") by ", by: change.by, nodeTaskId: nodeTaskId)
+            OrgThreadChangeText(prefix: "\(ownLine ? "" : " \u{00B7} ")\(change.kind == "split" ? "split out" : "grouped") by ", by: change.by, nodeTaskId: nodeTaskId)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("org.thread.parent.by")
             OrgThreadChangeUndo(change: change, busy: busy, onUndo: onUndo)

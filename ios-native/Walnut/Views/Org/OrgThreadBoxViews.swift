@@ -213,9 +213,9 @@ struct OrgThreadBoxStack: View {
 
     /// A send from box `typed`'s field was taken: the focus goes to his new question's box once it
     /// is drawn, else stays in his own box while it still takes words, else nowhere (never a button,
-    /// never another box's field). `before`: the boxes of the draw he sent from.
+    /// never another box's field). `before`: the boxes of the draw he sent from. The list is read once more first.
     private func sent(from typed: String) {
-        afterSend = (Set(openList.map(\.key)), typed, Date().addingTimeInterval(3))
+        afterSend = (Set(openList.map(\.key)), typed, Date().addingTimeInterval(5))
         afterSendCount += 1
     }
 
@@ -263,15 +263,11 @@ struct OrgThreadBoxStack: View {
             list?.hold(card: row)
             withAnimation(.snappy) { his.set(keys, open: !open) }
         } label: {
-            HStack(spacing: 6) {
-                Image(systemName: open ? "chevron.down" : "chevron.right").font(.footnote.weight(.semibold)).frame(width: 18)
-                    .accessibilityHidden(true)
-                Text(OrgStatusWords.acknowledged).font(.footnote)
-                Spacer(minLength: 0)
-            }
-            .foregroundStyle(Theme.secondaryOnCard)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+            OrgFoldLabel(words: OrgStatusWords.acknowledged, open: open)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .walnutTouchTarget()
+                // In line with the card's title and its Description.
+                .padding(.horizontal, 4)
         }
         .buttonStyle(.plain)
         .accessibilityHint(open ? "Folds these messages" : "Shows these messages")

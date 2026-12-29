@@ -119,6 +119,52 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
         shot("whole-2-kept-with-the-mac-back")
     }
 
+    /// An answer picked with the Mac gone, then words written under it: a card takes a reply at any time. The pick is held for the Mac in a moment, but the list cannot be read again for as long as the
+    /// Mac is gone, and the reply's Send stayed grey for all that time. Both go, the reply never as a second answer.
+    func testHeCanReplyRightAfterHisChoiceWhileTheMacIsGone() throws {
+        try open()
+        try toCard(D.counter)
+        data.macIsGone(true)
+        let option = card(D.counter).buttons["org.thread.option.o2"].firstMatch
+        try bring(option, "the second choice")
+        option.tap()
+        XCTAssertTrue(pollUntil(timeout: 10) { self.data.heldForTheMac.count == 1 }, "his choice did not go")
+        let reply = card(D.counter).buttons["org.thread.box.reply"].firstMatch
+        try bring(reply, "Reply under what he chose")
+        reply.tap()
+        XCTAssertTrue(keyboardComes(app), "no keyboard for his reply")
+        app.typeText("Which day does it come?")
+        let send = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@", "org.thread.boxReply.\(D.counter).", ".send")).firstMatch
+        XCTAssertTrue(send.waitForExistence(timeout: 5), "his reply has no Send")
+        XCTAssertTrue(pollUntil(timeout: 6) { send.isEnabled }, "Send is grey under words he wrote")
+        shot("reply-1-written-after-his-choice")
+        send.tap()
+        XCTAssertTrue(pollUntil(timeout: 10) { self.data.heldForTheMac.count == 2 }, "his reply did not go")
+        shot("reply-2-sent-with-the-mac-gone")
+        let said = try XCTUnwrap(data.heldForTheMac.last)
+        XCTAssertEqual(said["text"] as? String, "Which day does it come?")
+        XCTAssertNil(said["threadPick"], "his reply went as a second answer")
+        XCTAssertNotNil(said["threadRe"], "his reply does not say which message it is under")
+        data.macIsGone(false)
+        changed()
+        XCTAssertTrue(pollUntil(timeout: 30) { self.moment(D.counter)?.says("Which day does it come?") == true }, "his reply is not on the card with the Mac back")
+        shot("reply-3-with-the-mac-back")
+    }
+
+    /// What a card folds stands in one column: the arrows under each other, and the words.
+    func testTheFoldedLinesOfACardStandInOneColumn() throws {
+        data.described = true
+        try open()
+        try toCard(D.long)
+        let about = card(D.long).buttons["org.thread.description"].firstMatch, handled = card(D.long).buttons["org.thread.boxes.earlier"].firstMatch
+        XCTAssertTrue(about.waitForExistence(timeout: 8), "the card has no Description")
+        XCTAssertTrue(handled.waitForExistence(timeout: 8), "the card has no Acknowledged line")
+        XCTAssertEqual(about.frame.minX, handled.frame.minX, accuracy: 0.5, "the two lines do not start in one column")
+        shot("lines-1-one-column")
+        about.tap()
+        shot("lines-2-the-description-open")
+    }
+
     // MARK: - Steps
 
     /// Until the phone was turned away `turnedAway` times and `seconds` went by, with the list read again all the

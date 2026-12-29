@@ -141,6 +141,25 @@ final class WalkData: @unchecked Sendable {
     /// The Mac behind the companion goes away or comes back: reads still answer, from the companion's own
     /// copy, which knows nothing of a press the Mac never got; every write is a 503.
     func macIsAway(_ on: Bool) { locked { away = on } }
+    private var gone = false
+    private var banked: [[String: Any]] = []
+    /// The Mac is out of the companion's reach for longer: the list cannot be read either, and what he writes is held for the Mac.
+    func macIsGone(_ on: Bool) {
+        let back = locked { () -> [[String: Any]] in
+            gone = on
+            away = on
+            defer { if !on { banked = [] } }
+            return on ? [] : banked
+        }
+        for json in back { send(json) }
+    }
+    /// What the companion holds, in the order it came.
+    var heldForTheMac: [[String: Any]] { locked { banked } }
+    fileprivate func holdsForTheMac(_ json: [String: Any]) -> Bool { locked { if gone { banked.append(json) }; return gone } }
+    fileprivate var isGone: Bool { locked { gone } }
+    /// The shed's card has its Description.
+    var described = false
+
     /// How many writes were turned away so far.
     var turnedAway: Int { locked { refused.count } }
     fileprivate func refusesAWrite(_ json: [String: Any]) -> Bool {
@@ -318,6 +337,7 @@ final class WalkData: @unchecked Sendable {
                 t.merge(holds.merging(["askId": "ask-\(c.id)"]) { $1 }) { $1 }
             }
         }
+        if described, c.id == Self.long { t["description"] = "New walls and a roof for the old garden shed, on the slab it stands on." }
         if !c.requests.isEmpty {
             t["requests"] = c.requests.map { r -> [String: Any] in
                 var one: [String: Any] = ["ids": r.asked.map { c.asked[$0].id }, "title": r.title]
@@ -497,11 +517,14 @@ final class WalkData: @unchecked Sendable {
                 return (200, ["task": data.taskRow()])
             case ("GET", "/api/v1/sessions/\(Self.sessionID)"):
                 return (200, ChatPlaceFixtureServer.sessionDetail(Self.sessionID, task: Self.taskID, title: "Weekend projects"))
+            case ("GET", "\(task)/threads") where data.isGone:
+                return (503, ["error": ["code": "primary_unreachable", "message": "Your Mac is offline."]] as [String: Any])
             case ("GET", "\(task)/threads"):
                 return (200, data.list(closed: target.contains("closed=1")))
             case ("GET", "\(task)/threads-watched"):
                 return (200, ["threads": [] as [Any]] as [String: Any])
             case ("POST", "/api/v1/sessions/\(Self.sessionID)/messages"):
+                if data.holdsForTheMac(json) { return (202, ["messageId": json["messageId"] as? String ?? "m-walk", "queued": true] as [String: Any]) }
                 data.send(json)
                 return (200, ["messageId": json["messageId"] as? String ?? "m-walk"])
             case ("POST", "/api/v1/human-inbox/lt-counter/answer"):

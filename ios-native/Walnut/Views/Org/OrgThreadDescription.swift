@@ -128,14 +128,7 @@ struct OrgThreadDescriptionRow: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 4) {
                 Button { list?.hold(card: row); withAnimation(.snappy) { open.toggle() } } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption2.weight(.semibold))
-                        Text("Description")
-                    }
-                    .font(.footnote)
-                    .foregroundStyle(Theme.secondaryOnCard)
-                    .frame(minHeight: 32)
-                    .walnutTouchTarget()
+                    OrgFoldLabel(words: "Description", open: open).walnutTouchTarget()
                 }
                 .buttonStyle(.plain)
                 .accessibilityValue(open ? "Open" : "Folded")
@@ -176,5 +169,25 @@ struct OrgThreadDescriptionRow: View {
                 .buttonStyle(.walnut(.tool, size: .small))
                 .accessibilityIdentifier("org.thread.description.cancel")
         }
+    }
+}
+
+/// The line a card folds something under: an arrow, then its words. One look for all of them, so on one card their arrows and
+/// their words stand in one column.
+struct OrgFoldLabel: View {
+    let words: String
+    let open: Bool
+    /// The arrow's room: the same open and folded, so the words do not move.
+    @ScaledMetric(relativeTo: .caption2) private var arrow: CGFloat = 10
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption2.weight(.semibold)).frame(width: arrow, alignment: .leading)
+                .accessibilityHidden(true)
+            Text(words)
+        }
+        .font(.footnote)
+        .foregroundStyle(Theme.secondaryOnCard)
+        .frame(minHeight: 32)
     }
 }

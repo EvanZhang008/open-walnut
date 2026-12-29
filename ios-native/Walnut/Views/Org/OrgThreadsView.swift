@@ -2128,7 +2128,7 @@ struct OrgThreadCard: View {
             .multilineTextAlignment(.leading)
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .firstTextBaseline, spacing: 0) { parentLink(words, p); parentUndo(c) }
-            VStack(alignment: .leading, spacing: 12) { parentLink(words, p); parentUndo(c) }
+            VStack(alignment: .leading, spacing: 12) { parentLink(words, p); parentUndo(c, ownLine: true) }
         }
     }
 
@@ -2155,8 +2155,8 @@ struct OrgThreadCard: View {
 
     /// Who put it under its parent, and the one way out from under it.
     @ViewBuilder
-    private func parentUndo(_ c: OrgThread.Undoable?) -> some View {
-        if let c { OrgThreadParentChange(change: c, nodeTaskId: nodeTaskId, busy: busy, onUndo: onUndoChange) }
+    private func parentUndo(_ c: OrgThread.Undoable?, ownLine: Bool = false) -> some View {
+        if let c { OrgThreadParentChange(change: c, ownLine: ownLine, nodeTaskId: nodeTaskId, busy: busy, onUndo: onUndoChange) }
     }
 
     /// The state on its own line beside the buttons, and when and who under it, wrapping at words.
@@ -2579,7 +2579,7 @@ struct OrgThreadCard: View {
             draftKey: { OrgThreadFollowUpDraft.boxKey(card: followUpKey, box: $0.key) },
             holds: { b, on in
                 let draft = OrgThreadFollowUpDraft.boxKey(card: followUpKey, box: b.key)
-                let began = b.kind == .decision ? decisionLock ?? b.key : b.key
+                let began = b.kind == .decision ? asksStill ?? decisionLock.map(OrgThreadFollowUpDraft.afterChoice) ?? b.key : b.key
                 OrgThreadFollowUpDraft.setLock(on ? OrgThreadFollowUpDraft.lock(card: draft) ?? began : nil, card: draft)
             },
             cardTakes: { b in
@@ -2605,6 +2605,9 @@ struct OrgThreadCard: View {
         return OrgKeysBelow.fieldTarget(boxes, open: decisionLock, lock: fieldLock, greyed: ackStayedBoxes)
     }
     var decisionLock: String? { reads.decisionLock }
+    /// The decision that waits for him, for a Reply under it: none once he chose, though the list still says it is open (his Mac
+    /// away, it says so till the Mac is back): his words then are a reply like any other, never a second answer.
+    private var asksStill: String? { ackStayed || choiceHeld ? nil : decisionLock }
     private var newLock: String {
         if case .conversation(let b, _) = OrgKeysBelow.fieldTarget(boxes, open: decisionLock, lock: nil, greyed: []) { return b.key }
         return decisionLock ?? "card"
@@ -2645,7 +2648,7 @@ struct OrgThreadCard: View {
             ) { text, images in
                 guard OrgThreadFollowUpSends.shared.begin(card, from: draft) else { return false }
                 defer { OrgThreadFollowUpSends.shared.end(card) }
-                let answers = OrgKeysBelow.answersDecision(open: decisionLock, lock: OrgThreadFollowUpDraft.lock(card: draft))
+                let answers = OrgKeysBelow.answersDecision(open: asksStill, lock: OrgThreadFollowUpDraft.lock(card: draft))
                 if closed || answers {
                     let ok = await onFollowUp(text, images, answers ? DecisionAnswer(owed: othersWait) : nil, draft)
                     if ok { send(.taken) }

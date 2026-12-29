@@ -12,9 +12,9 @@ extension OrgThreadsView {
 
     /// `decision`: his words answer the question the card asks (`asked`).
     func followUp(_ t: OrgThread, _ text: String, images: [SelectedImage], decision: OrgThreadCard.DecisionAnswer?, asked: OrgThreadAsked, draftKey: String?, stayed: Bool) async -> Bool {
-        // A card greyed whole (his Acknowledge or his choice held) sends nothing: its field is
-        // inert (`OrgAckStayInert`), and this refuses a send that reached it anyway.
-        guard !stayed else { return false }
+        // A card greyed whole (his Acknowledge or his choice held) sends nothing from its own field, which
+        // is inert (`OrgAckStayInert`), and answers nothing twice. A Reply under one of its messages goes (`draftKey`).
+        guard !stayed || (decision == nil && draftKey != nil) else { return false }
         return await answers(t, text, images: images, asked: decision == nil ? nil : asked, word: decision == nil ? nil : OrgStatusWords.replied, owed: decision?.owed,
                              draftKey: draftKey).went
     }
@@ -52,15 +52,15 @@ extension OrgThreadsView {
         // send not sent greys nothing.
         var press: (whole: Bool, ids: [String], key: String?)?
         let drew = cardDrew(t, draftKey, picked: on?.option != nil), reach = OrgThreadItems.reach(text, pick: on?.option?.label, on: t, drew: drew)
-        let outcome = await store.followUpBox(t.id, sessionId: sessionId, box: ref, draftKey: draftKey, text: text, images: images,
-                                              staysInPlace: stays, on: on, reach: reach, drew: drew) {
+        return await store.followUpBox(t.id, sessionId: sessionId, box: ref, draftKey: draftKey, text: text, images: images,
+                                       staysInPlace: stays, on: on, reach: reach, drew: drew, heard: {
             if stays, let seen = ref.seen(upTo: drew, on: t) { press = pressFollowed(t, seen, reach: reach) }
-        }
-        if outcome == .taken, let key = press?.key {
+        }, shown: {
+            // He may have snoozed the card since: that press waits for its own answer.
+            guard let key = press?.key, ackStays.stays[t.id]?.snoozed == nil else { return }
             let threads = store.threads ?? []
             ackStays.landed(t.id, press: key, live: threads.first { $0.id == t.id }, place: placeOf(threads)(t.id))
-        }
-        return outcome
+        })
     }
 
     /// A choice tapped is his answer in words, with what he typed for it (`AnswerFields`),
