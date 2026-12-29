@@ -26897,9 +26897,10 @@ html body .stale-build-pill .stale-build-pill-later.wn-notice-close::after { con
 
 /* A step to click says what the click does, in words (2026-12-28, the user kept working in an old
    page: a bare grey glyph was never noticed). The glyph sits on the accent fill, and under it are
-   the step's word and what it is for (data-rail-why). It spreads over the rail's own side padding
-   and no further, so it stays in the rail's column. */
-.sidebar.collapsed .stale-build-pill.is-rail.is-ask { width: auto; margin: 0 -6px 6px; }
+   the step's word and what it is for (data-rail-why). It spreads over all of the rail's own side
+   padding (8 px) and no further, so it stays in the rail's column and the longest word, "Download",
+   is not cut at the type scale's smallest size. */
+.sidebar.collapsed .stale-build-pill.is-rail.is-ask { width: auto; margin: 0 -8px 6px; }
 .sidebar.collapsed .stale-build-pill.is-rail.is-ask .stale-build-pill-action {
   flex-direction: column;
   gap: 2px;
