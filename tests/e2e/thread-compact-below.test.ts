@@ -130,8 +130,8 @@ describe('one rule on both sides: the card below and the server', () => {
       const page = { refusal: compactRefusal(storedOfRow(view(row)), new Set(), now, COMPACT_ASKED_MIN), parts: compactParts(storedOfRow(view(row)), new Set(), now).map((p) => p.id) }
       expect(page, `${row.title}: the card offers what the server would do`).toEqual(server)
     }
-    // The fixture holds a shared reply: its task's rule sees it, and it changes nothing.
-    expect([...sharedAnswers((await store.readThreads(keeperId)).threads)].sort()).toEqual([mid(SHARES, 2), mid(TWIN, 1)].sort())
+    // The fixture holds one answer on two cards: each card counts for itself, so neither side sets it apart.
+    expect([...sharedAnswers((await store.readThreads(keeperId)).threads)]).toEqual([])
     // The thread with a shared reply: the card offers its two replies, and the server combines those two.
     const shares = rows.find((t) => t.id === SHARES)!
     expect(compactRefusal(storedOfRow(view(shares)), new Set(), now, COMPACT_ASKED_MIN)).toBeNull()
