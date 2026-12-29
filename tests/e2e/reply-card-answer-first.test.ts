@@ -1,6 +1,6 @@
 /**
- * His reply on a card that waits on his decision ends that decision, and his words wait for an answer whatever the
- * card asks next, through a real server and turn end with only the CLI faked (experiment
+ * His reply on a card that waits on his decision ends that decision, and he is answered before he is
+ * asked again, through a real server and turn end with only the CLI faked (experiment
  * threads_answer_before_ask; src/core/org/thread-return.ts).
  *
  * A question typed on a decision card is answered before the decision is asked again.
@@ -15,11 +15,8 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { answerBeforeAskNow } from '../../src/core/org/answer-before-ask-switch.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { unansweredOf, type Status5Thread } from '../../src/core/org/thread-status5.js'
-import { eachMessageRead } from '../../src/core/org/reads-nothing.js'
 import { threadsOnNow } from '../../src/core/org/keeps-threads.js'
 import { withAfterPick } from '../helpers/choice-card.js'
-import { decisionNoteTaken } from '../helpers/session-told.js'
 import { cliStarts, cliTakes, flow, of, opensHisChat, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000d1d1'
@@ -46,13 +43,11 @@ describe('a decision he wrote back on instead of picking', () => {
     method: 'PATCH', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': SID },
     body: JSON.stringify({ state: 'needs', decision: 'same', since_you_wrote: 'I explained the sill and the weight.', reply: SUMMARY, options: [{ label: 'One big pot', recommended: true }, { label: 'Three small pots' }], user_kind: 'spending', user_kind_why: 'the dearer choice costs twice the budget he set' }),
   })
-  /** It goes up, and his words still have no answer. */
-  async function askedFirst(): Promise<void> {
+  async function refusedFirst(): Promise<void> {
     const res = await again()
-    expect(res.status).toBe(200)
-    const t = of(await threads(), basil)!
-    expect(t.state).toBe('needs')
-    expect(unansweredOf(t as unknown as Status5Thread)).toEqual([hisLast(t).id])
+    expect(res.status).toBe(409)
+    expect(await res.text()).toMatch(/has no answer yet.*Answer him first, in words/s)
+    isOver(of(await threads(), basil)!)
   }
   function isOver(t: OrgThread): void {
     expect(t.state).not.toBe('needs')
@@ -79,12 +74,12 @@ describe('a decision he wrote back on instead of picking', () => {
     expect(of(await threads(), basil)).toMatchObject({ state: 'needs', ask: POT })
   }, 60_000)
 
-  it('his question ends it; asked again first, his words still wait, and the answer alone asks nothing', async () => {
+  it('his question ends it; asked again before his answer is refused, and the answer alone asks nothing', async () => {
     await say('Wait, does the big pot fit on the sill, and how heavy is it with soil?', basil)
     isOver(of(await threads(), basil)!)
     const rows = await cliTakes()
     expect(rows.map((r) => JSON.stringify(r)).join('\n')).toContain('It ended the decision that waited there')
-    await askedFirst()
+    await refusedFirst()
     await questionAfter(await turnEnds(rows, `It fits: the sill is 24 cm deep and the pot 22 cm. With wet soil it weighs about 9 kg.\n\n<walnut-card thread="${basil}" state="answered" latest="The big pot fits the sill"/>`))
     const t = of(await threads(), basil)!
     isOver(t)
@@ -116,15 +111,22 @@ describe('a decision he wrote back on instead of picking', () => {
     isUp(of(await threads(), basil)!, 'three saucers')
   }, 90_000)
 
-  it('a decision line with no words of an answer goes up, and his words still wait', async () => {
+  it('a decision line with no words of an answer is not written, and one note at once says to answer him first', async () => {
     await say('And if the soil stays wet?', basil)
     const rows = await cliTakes()
     // The session read his message: a reply answers only what it read.
     cliStarts(rows)
+    expect(await stopHook(POT_LINE())).not.toHaveProperty('decision')
     await questionAfter(await turnEnds(rows, POT_LINE()))
-    const t = of(await threads(), basil)!
-    expect(t.state).toBe('needs')
-    expect(unansweredOf(t as unknown as Status5Thread)).toEqual([hisLast(t).id])
+    isOver(of(await threads(), basil)!)
+    // The note starts the session's next turn: he writes nothing.
+    const note = await cliTakes()
+    expect(note).toHaveLength(1)
+    expect(note[0].message).toContain('outcome="card-line-late"')
+    expect(note[0].message).toMatch(/Answer him/)
+    const tail = `A week away is fine with the big pot: it holds water for about ten days.\n\n${POT_LINE()}`
+    await questionAfter(await turnEnds(note, tail))
+    isUp(of(await threads(), basil)!, 'ten days')
   }, 90_000)
 
   it('he says yes in his own words: it is over, and nothing asks him', async () => {
@@ -133,27 +135,5 @@ describe('a decision he wrote back on instead of picking', () => {
     const t = of(await threads(), basil)!
     expect(t.state).toBe('working')
     isOver(t)
-  }, 90_000)
-
-  it('each message a request of its own: asked again over his words, the session is told them at once, by a line and by thread_update', async () => {
-    await setTag(true, { threads_request_response: true })
-    await vi.waitFor(() => { expect(eachMessageRead()).toBe(true) }, { timeout: 5000 })
-    let rows = await cliTakes()
-    cliStarts(rows)
-    await questionAfter(await turnEnds(rows, `Both pots are still in the shop.\n\n${POT_LINE()}`))
-    expect(of(await threads(), basil)!.state).toBe('needs')
-    await say('And if the soil stays wet?', basil)
-    rows = await cliTakes()
-    cliStarts(rows)
-    const told = /still waits for an answer to "And if the soil stays wet\?" \(tm-\w+\)/
-    await questionAfter(await turnEnds(rows, POT_LINE()))
-    const t = of(await threads(), basil)!
-    expect(t.state).toBe('needs')
-    expect(unansweredOf(t as unknown as Status5Thread)).toEqual([hisLast(t).id])
-    // A card line is read at the turn's end: a note of its own, for the session waits on him while he waits on it.
-    expect(await decisionNoteTaken(SID)).toMatch(told)
-    await say('And in a hot week?', basil)
-    cliStarts(await cliTakes())
-    expect((await (await again()).json()).to_fix).toMatch(/still waits for an answer to .*"And in a hot week\?" \(tm-\w+\)/)
   }, 90_000)
 })

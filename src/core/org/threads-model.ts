@@ -58,7 +58,7 @@ import { mergedTurnWrites, normalizeTurnWrites } from './turn-write-mark.js';
 import { kindNamed, userKindVerdict, type UserKindInput } from './user-kind.js';
 import { askWords } from './ask-words.js';
 import { SUMMARY_FIELDS } from './thread-kept-fields.js';
-import { asksThere, endedReportAsk, pickIsAll, picksChoice, pickUnheard, returnRefusal, returnedReply, sameOptions, wroteSinceNeeds } from './thread-return.js';
+import { asksThere, endedReportAsk, givenByRefusal, picksChoice, returnRefusal, returnedReply, sameOptions, wroteSinceNeeds } from './thread-return.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { judged } from './asked-answer.js';
 import { forNowMark, joinRefusal, waitsOnHisDecision } from './thread-one-matter.js';
@@ -1723,8 +1723,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // Another decision on a card that asked him before is its own card (thread-return.ts).
   const handing = patchHandsToUser(cur, patch);
   const back = returnRefusal(cur, patch, by, handing, opts.spoke);
-  // A refusal that names his pick gave the agent his message, so what it writes next may answer it (lines-told.ts).
-  if (back) { const p = handing ? pickUnheard(cur, patch, opts.spoke) : null; throw new ThreadError('returned_ask', 409, back, p && pickIsAll(p) ? [p.his] : undefined); }
+  // A refusal that quotes him gave the agent his message, so what it writes next may answer it (lines-told.ts).
+  if (back) { const gives = handing ? givenByRefusal(cur, patch, opts.spoke) : []; throw new ThreadError('returned_ask', 409, back, gives.length ? gives : undefined); }
   // A question put with no words stands with its own (ask-words.ts).
   const its = askWords(cur, patch, by);
   const since = handing && by !== 'human' && !answerBeforeAskNow() && wroteSinceNeeds(cur) && isStr(patch.since_you_wrote) && patch.since_you_wrote.trim() ? returnedReply(cur, patch.since_you_wrote, isStr(patch.reply) ? patch.reply : its ?? cur.reply ?? '') : its;

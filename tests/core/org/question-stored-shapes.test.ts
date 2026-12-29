@@ -1,7 +1,7 @@
 /**
  * Every way a waiting question is stored, times every write that meets it
  * (a rule made for one stored shape can be wrong on another). After each write: the card asks the right
- * question, over its own explanation and no other's; his unanswered words wait and the agent is told; and no word that stood
+ * question, over its own explanation and no other's, or none where he wrote to it and has no answer; his unanswered words wait and the agent is told; and no word that stood
  * on the card or in a message is gone. Both stores, the card written as it was then. Invented garden data in a temp home.
  */
 import { afterAll, describe, expect, it, vi } from 'vitest'
@@ -55,8 +55,8 @@ function card(s: (typeof SHAPES)[number], i: number): Raw {
 /** The card the write is on. */
 let ID = ''
 const line = (more: string) => `<walnut-card thread="${ID}" needs="you" options="${PICKS.join('; ')}" kind="spending" why="It is a choice about the garden." latest="Fence: what to buy"${more}/>`
-const ends = async (reply: string) => (await applyReplyCards({ task: { id: N, title: 'Fence', threads_on: true } as never, sessionId: SID, reply, replies: [reply], endedAt: ago(5), prevEndedAt: ago(15), turn: { after: ago(15), upTo: ago(5) } as never })).notes.map((x) => x.reason).join('\n')
-const op = async (patch: Raw) => { const places: string[] = []; await patchThread(N, ID, patch as never, BY, { sid: SID, host: '__local__' }, { author: true, placesOut: places }); return places.join('\n') }
+const ends = async (reply: string) => (await applyReplyCards({ task: { id: N, title: 'Fence', threads_on: true } as never, sessionId: SID, reply, replies: [reply], endedAt: ago(5), prevEndedAt: ago(15), turn: { after: ago(15), upTo: ago(5) } as never }).then((r) => [...r.notes, ...r.refused])).map((x) => x.reason).join('\n')
+const op = async (patch: Raw) => { const places: string[] = []; await patchThread(N, ID, patch as never, BY, { sid: SID, host: '__local__' }, { author: true, placesOut: places }).catch((e: { code?: string; message: string }) => { if (e.code !== 'returned_ask') throw e; places.push(e.message) }); return places.join('\n') }
 const types = async (text: string) => { await fileThreadMessage(N, { text, at: new Date().toISOString(), via: 'follow-up', threadId: ID, sid: SID } as never); return '' }
 const asking = { state: 'needs', user_kind: 'spending', user_kind_why: 'It is a choice about the garden.' }
 /** `again`: the same question, nothing said to him. `reworded`: so too, in other words. `other`: another one, nothing said. `answers`: he is answered. `past`: the card stops asking, or says something else. `his`: he answers it himself. */
@@ -109,6 +109,8 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       for (const w of [WHY, ...(s.longer ? [MORE] : [])]) is(`lost "${w}"`, all.some((r) => r.text.includes(w)))
       is('an explanation came back unread as a message', !all.some((r) => r.kind !== 'ask' && !r.acted && r.text.includes(WHY)))
       if (does === 'past' || does === 'his') continue
+      // He wrote to it, and that has no answer: nothing is put to him, and the refusal says what he wrote. (A question no field keeps and the line does not name is no question.)
+      if (s.state === 'working' && does !== 'answers' && !(s.stored === 'nowhere' && !s.named && /no ask=|decision="same" under/.test(_how))) { is(`asks "${t.ask}" over his words`, t.state === 'working' && open.length === 0 && waits); is('the refusal does not quote him', told.includes('Not put to him') && told.includes('How long does oak last?')); continue }
       // A question no field keeps, in its text or not: put again it is known by the agent's word alone, else it is another one.
       const unknown = s.stored !== 'field' && !s.named, kind = does === 'again' && unknown && !_how.includes('decision') && !_how.includes('both') ? 'other' : does
       is(`asks "${t.ask}" (${t.state})`, t.state === 'needs' && (t.ask === (does === 'other' ? OTHER : ASK) || (does === 'reworded' && t.ask === REWORDED) || (/decision|no ask/.test(_how) && s.stored !== 'field' && !s.named)))

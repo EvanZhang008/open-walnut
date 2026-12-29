@@ -194,7 +194,7 @@ export function needsPatch(t: DecisionThread, line: CardTag, op?: TurnBound): Th
   const again = askedAgainWhole(t, c), another = asksAnother(t, line);
   const kept = sameChoices(t, c) && stored.findIndex((o) => o.recommended) <= 0 && !another; // what the first one's choices lead to is never another's
   return {
-    state: 'needs', ask: inWords && t.ask?.trim() ? t.ask : ask, ...(c.summary?.trim() ? { reply: c.summary } : part ? { reply: part, reply_is: 'reply' as const } : again || (!(another && asksUnheard(t, line)) && !answeredAnother(t, c) && summaryIsTheDecisions(t)) ? {} : { reply: '' }), ...again,
+    state: 'needs', ask: (inWords || (saysSame(t, c) && namesNoQuestion(c))) && t.ask?.trim() ? t.ask : ask, ...(c.summary?.trim() ? { reply: c.summary } : part ? { reply: part, reply_is: 'reply' as const } : again || (!(another && asksUnheard(t, line)) && !answeredAnother(t, c) && summaryIsTheDecisions(t)) ? {} : { reply: '' }), ...again,
     ...(c.latest ? { latest: c.latest } : {}),
     ...(c.options?.length && !kept && !again?.options ? { options: withDetails(c, !another && theseChoices(stored.map((o) => o.label), c) ? stored : []) } : another && !c.options?.length && stored.length ? { options: [] } : {}),
     ...(c.kind ? { user_kind: c.kind } : {}), ...(c.why ? { user_kind_why: c.why } : {}),
@@ -227,6 +227,10 @@ export function asksStanding(t: DecisionThread, line: CardTag, op?: TurnBound): 
 
 /** Line `x` of the turn says nothing on the card of `c` but its question, or what that card said already (ask-words.ts saysNothingNew). Pure. */
 const onlyAsks = (t: OrgThread, c: CardTag, x: CardTag = c): boolean => [x.part, x.summary].every((w) => saysNothingNew(t, replyPartText(w), [t.ask, c.ask]));
+/** A line that names his message with another question says what it answers by that question ("Which lamp fits?", answered by "Which lamp is it for?"). Pure. */
+const asksNamed = (t: OrgThread, c: CardTag): boolean => !!c.continues?.length && !!c.ask?.trim() && !namesNoQuestion(c) && !namesDecision(t, c);
+/** The turn says something on the card of `c` beside its question, on that line or another of its lines there: what answers his words. Pure. */
+const speaksThere = (t: OrgThread, c: CardTag, turn: readonly CardTag[]): boolean => asksNamed(t, c) || [c, ...turn.filter((x) => x.thread === c.thread)].some((x) => !onlyAsks(t, c, x));
 
 /**
  * A decision line only asks again over words of his that wait (thread-return.ts passedInSilence): in the whole turn it says nothing
@@ -237,8 +241,7 @@ const onlyAsks = (t: OrgThread, c: CardTag, x: CardTag = c): boolean => [x.part,
  * the card's own words once more reads as none too: he goes on waiting and the agent is told, which costs one line. Pure.
  */
 export function asksOverHim(t: OrgThread, c: CardTag, turn: readonly CardTag[], op?: TurnBound): boolean {
-  const another = !!c.ask?.trim() && !namesNoQuestion(c) && !namesDecision(t, c);
-  return !c.merge && !(c.continues?.length && another) && passedInSilence(t) && !saidThisTurn(t, op) && [c, ...turn.filter((x) => x.thread === c.thread)].every((x) => onlyAsks(t, c, x));
+  return !c.merge && passedInSilence(t) && !saidThisTurn(t, op) && !speaksThere(t, c, turn);
 }
 
 /** The cards whose decision line only asks again over words of his (asksOverHim), each with what its agent is told of them. */
@@ -367,9 +370,9 @@ export async function applyCloseCard(taskId: string, sessionId: string, card: Ca
  * op asked that decision there this turn (or wrote the one that waits; another one takes its place: asksAnother), it answers `yielded` and writes nothing but a question the op gave none
  * of (`question`: giveLineQuestion), with `unheard` when its own ask= is not on the card (asksUnheard: the session is told how to ask another) (2026-12-02: a
  * decision line of the same turn would replace the op's summary, and its choices with their detail
- * lines); the same decision again never reaches here (upAlready). Both callers pass it. `saidOut`: as applyCloseCard's.
+ * lines); the same decision again never reaches here (upAlready). Both callers pass it. `saidOut`: as applyCloseCard's. `turn`: every line of the turn.
  */
-export async function applyNeedsCard(taskId: string, sessionId: string, card: CardTag, op?: TurnBound, saidOut?: SaidRefusal[]): Promise<{ opened?: string; beside?: [thread: string, ask: string, note: string]; yielded?: true; question?: string; unheard?: true }> {
+export async function applyNeedsCard(taskId: string, sessionId: string, card: CardTag, op?: TurnBound, saidOut?: SaidRefusal[], turn: readonly CardTag[] = []): Promise<{ opened?: string; beside?: [thread: string, ask: string, note: string]; yielded?: true; question?: string; unheard?: true }> {
   const store = await import('./threads-store.js');
   const file = oneQuestions(await store.readThreads(taskId));
   const why = notOpenReason(file, card.thread);
@@ -386,7 +389,7 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
   const report = (await (await import('../task-manager.js')).getTask(taskId).catch(() => null))?.status_report;
   const by = `task:${taskId}` as const;
   const patch = needsPatch(before, card, op);
-  const spoke = !onlyAsks(before, card);
+  const spoke = speaksThere(before, card, turn);
   const lack = returnLack(before, patch, by, patchHandsToUser(before, patch), spoke);
   const [asks, cards] = await Promise.all([import('./thread-report-ask.js'), import('./card-decision.js')]);
   let target = card.thread;

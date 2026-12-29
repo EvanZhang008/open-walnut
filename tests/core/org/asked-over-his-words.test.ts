@@ -238,11 +238,73 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       expect(await asksHim(ask)).toBe(true)
     })
 
-    it('his pick with words under it: the refusal names the call that reads them, and does not count as having shown them', async () => {
+    it('his pick with words under it, with no answer yet: another question is refused too, and the refusal quotes them', async () => {
       await ends(`Ordered.\n\n${line(id, ` ask="${OTHER}"`)}`, 38, 36)
       vi.setSystemTime(NOW - 34 * 60_000)
       const m = (await store.fileThreadMessage(NODE, { text: `${PICK}\n\nBut only one bag.`, via: 'follow-up', at: ago(34), threadId: id })).message.id
-      await expect(op({ ask: OTHER })).rejects.toMatchObject({ gives: undefined, message: expect.stringContaining(`"message":"${m}"`) })
+      await expect(op({ ask: OTHER })).rejects.toMatchObject({ gives: [expect.objectContaining({ id: m })], message: expect.stringContaining(`he wrote "${PICK} But only one bag."`) })
+    })
+  })
+
+  // A typed answer that picks no button needs a word too, before the same buttons stand there again.
+  describe('he wrote to the decision instead of pressing, and has no answer', () => {
+    const TYPED = 'Neither, I have seed of last year.', OTHER = 'Which shop shall I order from?', SAID = 'I sow what you kept.'
+    let typed = '', number = 0
+    const types = async (text = TYPED, min = 39) => { vi.setSystemTime(NOW - min * 60_000); return (await store.fileThreadMessage(NODE, { text, via: 'follow-up', at: ago(min), threadId: id })).message.id }
+    const op = (more: object, min = 30, by = NODE) => { vi.setSystemTime(NOW - min * 60_000); return store.patchThread(NODE, id, { state: 'needs', ask: ASK, reply: WHOLE, options: [{ label: 'Order it' }, { label: 'Not yet' }], user_kind: 'spending', user_kind_why: 'It is a choice about the garden.', ...more } as ThreadPatch, `task:${by}`, { sid: SID } as never, { author: true }) }
+    const asked = async () => { const t = await read(id); return t.state === 'needs' ? t.ask : undefined }
+    beforeEach(async () => {
+      await ends(`${ANSWER}\n\n${line(id, ` ask="${ASK}" continues="${his}"`)}`, 45, 39.5)
+      typed = await types()
+      const t = await read(id)
+      expect([t.state, await waiting(id)]).toEqual(['working', [typed]])
+      number = t.messages.find((m) => m.id === typed)!.req!
+    })
+
+    it.each([
+      ['the question again', () => line(id)],
+      ['decision="same"', () => line(id, ' decision="same"')],
+      ['the question again, his message named', () => line(id, ` ask="${ASK}" continues="${typed}"`)],
+      ['the words he read before', () => `${ANSWER}\n\n${line(id)}`],
+      ['another question', () => line(id, ` ask="${OTHER}"`)],
+      ['another question, called new', () => line(id, ` ask="${OTHER}" decision="new"`)],
+    ])('a line with %s: it is not put to him, his words wait, and the agent is told them; the answer lets it through', async (_n, reply) => {
+      const told = await ends(reply(), 38, 30)
+      expect([await asked(), await waiting(id)]).toEqual([undefined, [typed]])
+      const why = told.refused.map((x) => x.reason).join('\n')
+      expect(why).toContain(`he wrote "${TYPED}", which has no answer yet`)
+      expect(why).toContain(`continues="#${number}"`)
+      await ends(`${SAID}\n\n${line(id, ` ask="${OTHER}" continues="#${number}"`)}`, 30, 20)
+      expect([await asked(), await waiting(id)]).toEqual([OTHER, []])
+    })
+
+    it.each<[string, object, string?]>([
+      ['the question again', {}],
+      ['no question named', { ask: undefined, options: undefined }],
+      ['decision="same"', { decision: 'same' }],
+      ['another question', { ask: OTHER }],
+      ['a line on his words that his card shows nowhere (since_you_wrote)', { since_you_wrote: SAID }],
+      ['the question again, by another task', {}, 'node-of-the-shop'],
+    ])('a thread_update with %s: refused with his words, and nothing on the card changes', async (_n, more, by) => {
+      const before = await read(id)
+      await expect(op(more, 30, by)).rejects.toMatchObject({ code: 'returned_ask', status: 409, message: expect.stringContaining(`he wrote "${TYPED}"`), gives: [expect.objectContaining({ id: typed })] })
+      expect(await read(id)).toEqual(before)
+    })
+
+    it.each<[string, string, () => Promise<unknown>]>([
+      ['a line that answers him', ASK, () => ends(`${SAID}\n\n${line(id)}`, 38, 30)],
+      ['a line under his answer on an earlier line of the turn', ASK, async () => { vi.setSystemTime(NOW - 30 * 60_000); const first = `${SAID}\n\n${line(id)}`, last = line(id); await applyReplyCards({ task: { id: NODE, title: 'Garden', threads_on: true } as never, sessionId: SID, reply: last, replies: [first, last], endedAt: ago(30), prevEndedAt: ago(38), turn: { after: ago(38), upTo: ago(30) } as never }) }],
+      ['a line that answers him and says decision="same" with no ask=: the question the card holds, never its latest=', ASK, () => ends(`${SAID}\n\n${line(id, ' decision="same"')}`, 38, 30)],
+      ['another question that names his message', OTHER, () => ends(line(id, ` ask="${OTHER}" continues="${typed}"`), 38, 30)],
+      ['a thread_update after one that answered him', ASK, async () => { await op({ state: 'answered', ask: undefined, options: undefined, user_kind: undefined, user_kind_why: undefined, reply: SAID }, 35); await op({}) }],
+    ])('%s puts the question, and nothing of his waits', async (_n, ask, write) => {
+      await write()
+      expect([await asked(), await waiting(id)]).toEqual([ask, []])
+    })
+
+    it('two messages of his: both are quoted, and a long one names the call that reads it', async () => {
+      const long = `${'The bed by the wall stays wet. '.repeat(50)}End.`, second = await types(long, 38)
+      await expect(op({})).rejects.toMatchObject({ gives: [expect.objectContaining({ id: typed })], message: expect.stringContaining(`"message":"${second}"`) })
     })
   })
 })

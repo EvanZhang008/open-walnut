@@ -1,7 +1,7 @@
 /**
  * A question with its choices, written on a thread, is on his card with its buttons: no word on whether the thread
- * asked before, and none on another decision, drops it, his own words with no answer yet included: they stay "No reply
- * yet" and the receipt says so (2026-12-27, src/core/org/thread-return.ts passedOver).
+ * asked before, and none on another decision, drops it. Only his own words with no answer yet
+ * come first (2026-12-23, src/core/org/thread-return.ts wordsUnheard).
  *
  * The case, with invented garden data: a choice was picked on a change's card, then a question about its meaning was
  * written there. The session answered and asked the decision again on that card, with its choices and kind. It was
@@ -16,9 +16,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-thread-ask-again'))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { updateConfig } from '../../../src/core/config-manager.js'
-import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
-import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
+import '../../../src/core/config-manager.js'
 import { fileThreadMessage, openNodeThread, patchThread, readThreads } from '../../../src/core/org/threads-store.js'
 import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
 import { setThreadsPopUp } from '../../../src/core/org/thread-popup-rules.js'
@@ -64,22 +62,21 @@ describe('a decision asked again on its own card', () => {
     const t = await open('Publish the watering change?', 'Publish the watering change? I recommend it: it runs in the simulator only.')
     await later(); await says(t.id, OPTIONS[0]!.label)
     await later(); await says(t.id, 'Wait, what does watering through the pipe mean? Is it the real pipe?')
-    await later(); await patchThread(NODE, t.id, AGAIN, BY, undefined, { author: true })
+    await later(); await patchThread(NODE, t.id, AGAIN, BY, undefined, { author: true, spoke: true })
     expect(await card(t.id)).toMatchObject({ state: 'needs', options: [{ label: OPTIONS[0]!.label }, { label: OPTIONS[1]!.label }] })
   })
 
-  it('his question with no answer yet: the decision goes up, his words still wait for an answer, and the receipt says so', async () => {
-    await fs.mkdir(WALNUT_HOME, { recursive: true }); await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS } } as never); await refreshPromptInputs(); setAnswerBeforeAsk(true)
+  it.each(['picked and then wrote', 'wrote'])('his question with no answer yet comes first (he %s): the write is refused with his words, and goes up once he is answered', async (how) => {
     const t = await open('Publish the watering change?', 'Publish the watering change? I recommend it: it runs in the simulator only.')
-    await later(); const his = await says(t.id, 'What does watering through the pipe mean?')
-    const waits = async () => unansweredOf((await card(t.id)) as unknown as Status5Thread)
-    const again = async (door: object, ask = AGAIN) => { const toFix: string[] = []; await later(); await patchThread(NODE, t.id, ask, BY, undefined, { author: true, placesOut: toFix, ...door }); return toFix.join(' ') }
-    expect(await again({})).toContain(`${t.id}: your question is up, and he still waits for an answer to "What does watering through the pipe mean?" (${his.message.id})`)
-    expect(await card(t.id)).toMatchObject({ state: 'needs', options: OPTIONS.map((o) => ({ label: o.label })) })
-    expect(await waits()).toEqual([his.message.id])
+    if (how !== 'wrote') { await later(); await says(t.id, OPTIONS[0]!.label) }
+    await later(); await says(t.id, 'Wait, what does watering through the pipe mean?')
+    const before = await card(t.id)
+    await later(); await expect(patchThread(NODE, t.id, AGAIN, BY)).rejects.toMatchObject({ code: 'returned_ask', message: expect.stringContaining('he wrote "Wait, what does watering through the pipe mean?", which has no answer yet') })
+    expect(await card(t.id)).toEqual(before)
     await later(); await patchThread(NODE, t.id, { state: 'answered', reply: 'It is the pipe of the simulator.' }, BY)
-    expect(await waits()).toEqual([])
-    expect(await again({})).not.toContain('waits for an answer')
+    expect(unansweredOf((await card(t.id)) as unknown as Status5Thread)).toEqual([])
+    await later(); await patchThread(NODE, t.id, AGAIN, BY)
+    expect(await card(t.id)).toMatchObject({ state: 'needs', options: OPTIONS.map((o) => ({ label: o.label })) })
   })
 
   it('another question while one waits takes its place: one set of buttons, an id of its own', async () => {
@@ -101,11 +98,12 @@ describe('a decision asked again on its own card', () => {
     expect((await card(t.id)).ask ?? '').not.toContain('watering')
   })
 
-  it.each([undefined, 'same', 'new'] as const)('decision %s: buttons on this card', async (decision) => {
+  it.each([undefined, 'same', 'new'] as const)('decision %s: buttons with his answer on this card, never before it', async (decision) => {
     const again = { ...AGAIN, ...(decision ? { decision } : {}), since_you_wrote: 'Looking into what the pipe means now' }
     const t = await open('Publish the watering change?', 'Publish the watering change? I recommend it: it runs in the simulator only.')
     await later(); await says(t.id, 'What does watering through the pipe mean? Is it the real pipe?')
-    await later(); await patchThread(NODE, t.id, again, BY, undefined, { author: true })
+    await later(); await expect(patchThread(NODE, t.id, again, BY)).rejects.toMatchObject({ code: 'returned_ask' })
+    await later(); await patchThread(NODE, t.id, again, BY, undefined, { author: true, spoke: true })
     expect(await card(t.id)).toMatchObject({ state: 'needs', options: [{ label: OPTIONS[0]!.label }, { label: OPTIONS[1]!.label }] })
     expect((await readThreads(NODE)).threads).toHaveLength(1)
   })

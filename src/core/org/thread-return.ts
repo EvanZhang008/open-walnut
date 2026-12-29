@@ -18,8 +18,10 @@
  * threads_answer_before_ask (2026-12-23, the user, translated: "once I reply, that multiple choice question
  * is past. If you still want me to decide, give me another one. But you cannot just repeat it and not
  * answer my question"; as Claude Code reads typing instead of picking): any reply of his ends the decision,
- * whatever it says, so no word of his is classified. A question put after his words, with no answer to them, goes up: they
- * stay "No reply yet" and the agent is told them (passedOver). The very question he picked an answer to does not (pickUnheard).
+ * whatever it says, so no word of his is classified. While what he said to it has no answer yet no decision goes on that card
+ * again, but in the reply that answers him: his words, whatever is asked (wordsUnheard), his pick, that very question (pickUnheard).
+ * Words he wrote there with no decision to answer are no reply to one: a question after them goes up, they stay "No reply yet"
+ * and the agent is told them (passedOver).
  * Guard: tests/core/org/thread-answer-first.test.ts.
  * Pure but for that switch; threads-model.ts updateThread calls it.
  */
@@ -37,6 +39,8 @@ import { optionWithin } from './thread-repick.js';
 import { answeredAll } from './thread-picked.js';
 import { sameQuestionText } from './thread-text-stands.js';
 import { validReplies, type ThreadReply } from './thread-requests.js';
+import { unreadByNode } from './thread-requests-edit.js';
+import { clipTo } from './thread-answer-max.js';
 
 const ms = (iso: string | undefined): number => { const n = Date.parse(iso ?? ''); return Number.isFinite(n) ? n : 0; };
 
@@ -145,17 +149,50 @@ export function pickUnheard(cur: OrgThread, patch: ThreadPatch, spoke = false): 
   return null;
 }
 
+/**
+ * What he wrote to the card's decision, or under his pick on it, with no answer yet: a question put on that card now would stand under his
+ * words as if he had said nothing. Read
+ * from the marks alone: his reply or his pick ended the decision last asked there, and nothing answers what he wrote since. Words of the turn that asks
+ * (`spoke`) answer him, but for a line of his that turn has not read; `since_you_wrote` does not, for his card shows it nowhere. Pure but for the switch.
+ */
+export function wordsUnheard(cur: OrgThread, spoke = false): OrgThread['messages'] {
+  const asks = asksOn(cur), since = askedAt(cur);
+  const toIt = (m: OrgThread['messages'][number]): boolean => !asks.length || asks.some((r) => (r.acted?.how === 'reply' || r.acted?.how === 'choice') && r.acted.at >= since && ms(r.acted.at) <= ms(reachedAt(m)));
+  return passedOver(cur).filter((m) => toIt(m) && (!spoke || unreadByNode(m)));
+}
+
+/** The most of a line of his a refusal quotes, alone and beside others: nearly every line whole, for the session may not have it yet (lines-told.ts). */
+const QUOTED_MAX = 2_000;
+const QUOTED_EACH = 400;
+/** What a refusal quotes of his words, and the messages it holds whole. */
+function quotedOf(cur: OrgThread, his: OrgThread['messages']): { words: string; whole: OrgThread['messages'] } {
+  const said = his.map((m) => { const w = withoutCredentials(m.text).replace(/\s+/g, ' ').trim(); return { m, w, whole: w.length <= (his.length > 1 ? QUOTED_EACH : QUOTED_MAX) }; });
+  return {
+    words: said.map(({ m, w, whole }) => (whole ? `"${w}"` : `"${clipTo(w, his.length > 1 ? QUOTED_EACH : QUOTED_MAX)}" (cut: thread_get {"id":"${cur.id}","message":"${m.id}"} reads it whole)`)).join(' and '),
+    whole: said.filter((x) => x.whole).map((x) => x.m),
+  };
+}
+
+/** His messages a refusal of this write quotes whole, so who gets it has his words (lines-told.ts). Pure but for the switch. */
+export function givenByRefusal(cur: OrgThread, patch: ThreadPatch, spoke = false): OrgThread['messages'] {
+  const his = wordsUnheard(cur, spoke);
+  if (his.length) return quotedOf(cur, his).whole;
+  const p = pickUnheard(cur, patch, spoke);
+  return p && pickIsAll(p) ? [p.his] : [];
+}
+
 /** His pick is all his message says, so a refusal that names it gave the agent the message whole (lines-told.ts). Pure. */
-export const pickIsAll = ({ his, pick }: { his: { text: string }; pick: string }): boolean => his.text.trim() === pick.trim();
+const pickIsAll = ({ his, pick }: { his: { text: string }; pick: string }): boolean => his.text.trim() === pick.trim();
 
 /**
- * What a node's write that puts the card before him lacks, or null: `heard` (he picked this very question's answer and has no word on it: pickUnheard), `decision` (live buttons are on it, its
+ * What a node's write that puts the card before him lacks, or null: `words` (what he wrote to its decision has no answer yet: wordsUnheard), `heard` (he picked this very question's answer and has no word on it: pickUnheard), `decision` (live buttons are on it, its
  * summary, question or choices change, and the write says not whether it is still that decision, or says it is with other choices), `new` (another
  * decision than this card asked before: a card line's opens its own card, reply-card-decision.ts; an op's goes
  * on this one, but over live buttons: returnRefusal). `handsToUser`: the write moves the card into needs. Pure.
  */
-export function returnLack(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter, handsToUser: boolean, spoke = false): 'heard' | 'new' | 'decision' | null {
+export function returnLack(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter, handsToUser: boolean, spoke = false): 'words' | 'heard' | 'new' | 'decision' | null {
   if (by === 'human') return null;
+  if (handsToUser && wordsUnheard(cur, spoke).length) return 'words';
   if (handsToUser && pickUnheard(cur, patch, spoke)) return 'heard';
   const first = answerBeforeAskNow() && handsToUser;
   // A press there answers the item, so "the same decision" with other choices says two things (2026-12-27).
@@ -180,6 +217,11 @@ export const passedInSilence = (t: OrgThread): boolean => { const his = passedOv
 /** Why a node's write that puts the thread before him again is refused, or null (returnLack, in the op's words). */
 export function returnRefusal(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter, handsToUser: boolean, spoke = false): string | null {
   const lack = returnLack(cur, patch, by, handsToUser, spoke);
+  if (lack === 'words') {
+    const his = wordsUnheard(cur, spoke), last = his[his.length - 1]!;
+    return `Not put to him: he wrote ${quotedOf(cur, his).words}, which has no answer yet, so a question now reads to him as his words being ignored. `
+      + `Answer him first, in words over the card line${!last.reqNode && last.req !== undefined ? ` (continues="#${last.req}")` : ''}, and end the same reply with the question if it still waits on him after that, fitted to what he said. By thread_update: state "done" with the answer in reply, then the question.`;
+  }
   if (lack === 'heard') {
     const p = pickUnheard(cur, patch, spoke)!;
     return `He picked "${withoutCredentials(p.pick)}" on this very question (${p.his.id}${pickIsAll(p) ? '' : `, with words of his: thread_get {"id":"${cur.id}","message":"${p.his.id}"} reads them`}) and waits for what comes of it, so it is not put to him again: he would read that his pick was not heard. `

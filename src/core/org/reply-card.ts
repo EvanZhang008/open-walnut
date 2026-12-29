@@ -353,7 +353,7 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean, 
         continue;
       }
       try {
-        const r = await applyNeedsCard(task.id, sessionId, c, bound, saidOut);
+        const r = await applyNeedsCard(task.id, sessionId, c, bound, saidOut, x.lines.map((l) => l.c));
         if (r.yielded) { refuse(refusal.yielded(c, !bound.since, r.question, r.unheard)); yielded.push(c.thread); continue; }
         applied.push(c.thread); if (r.beside) refuse(refusal.leftUnread(...r.beside));
         if (namesNoQuestion(c) && c.decision !== 'same') refuse(refusal.noAsk(c));

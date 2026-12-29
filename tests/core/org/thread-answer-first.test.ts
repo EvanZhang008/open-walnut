@@ -1,6 +1,6 @@
 /**
- * His reply on a card that waits on his decision ends that decision, whatever he wrote, and waits for an answer
- * whatever the card asks him next (experiment threads_answer_before_ask; src/core/org/thread-return.ts).
+ * His reply on a card that waits on his decision ends that decision, whatever he wrote, and is answered
+ * before he is asked anything there again (experiment threads_answer_before_ask; src/core/org/thread-return.ts).
  *
  * A reply ends the choice that was on the card: if a decision is still needed, the task asks a new one,
  * and only after it has answered what was written, never by repeating the old one in place of an answer.
@@ -56,21 +56,19 @@ describe('threads_answer_before_ask on', () => {
     expect(owedQuestions(t).map((m) => m.id)).toEqual([msg])
   })
 
-  it.each(REPLIES)('%s: asked again before its answer goes up', (_n, text) => {
-    // That his words still wait then is the replies' own record: thread-ask-again-same.test.ts, decision-owed-act.test.ts.
+  it.each(REPLIES)('%s: asked again before its answer is refused, and says to answer him; "I explained" is no answer', (_n, text) => {
     const { file, id } = replied(text)
+    expect(() => write(file, id, AGAIN, at(18, 37, 29))).toThrow(/has no answer yet.*Answer him first, in words over the card line/s)
     // Words that only say the work goes on answer nothing.
-    for (const f of [file, write(file, id, { state: 'working', reply: 'Still checking the water split.' }, at(18, 36))]) {
-      const t = get(write(f, id, AGAIN, at(18, 37, 29)), id)
-      expect([t.state, t.options?.length]).toEqual(['needs', 3])
-    }
+    const f = write(file, id, { state: 'working', reply: 'Still checking the water split.' }, at(18, 38))
+    expect(() => write(f, id, AGAIN, at(18, 39))).toThrow(/has no answer yet/)
   })
 
   it.each(REPLIES)('%s: a new decision goes up with its buttons once it is answered, or in the reply that answers it', (_n, text) => {
     const { file, id, msg } = replied(text)
     const labels = (f: ThreadsFile) => get(f, id).options?.map((o) => o.label)
     const with4 = { ...AGAIN, reply: '**Decide:** send the four that are left? I recommend all four. Once you pick, I send them.', options: [{ label: 'Send the four', recommended: true }, { label: 'Not yet' }] }
-    const same = write(file, id, with4, at(18, 54))
+    const same = write(file, id, with4, at(18, 54), { spoke: true })
     expect(get(same, id).state).toBe('needs')
     expect(labels(same)).toEqual(['Send the four', 'Not yet'])
     const filed = setAnswers(file, new Map([[msg, { text: ANSWER, at: at(18, 54) }]])).file
@@ -82,6 +80,13 @@ describe('threads_answer_before_ask on', () => {
     expect(labels(write(summed, id, with4, at(19, 0)))).toEqual(['Send the four', 'Not yet'])
   })
 
+  it('a second reply is answered too before anything is asked', () => {
+    const { file, id, msg } = replied(REPLIES[0]![1])
+    const answered = setAnswers(file, new Map([[msg, { text: ANSWER, at: at(18, 54) }]])).file
+    const second = fileMessage(answered, { text: 'And who waters it at night?', via: 'follow-up', threadId: id, at: at(18, 56) }).file
+    expect(() => write(second, id, AGAIN, at(18, 57))).toThrow(/has no answer yet/)
+  })
+
   it('nothing brings the decision back by itself, and a decision an older build set aside is gone when read', () => {
     const { file, id, msg } = replied(REPLIES[0]![1])
     const f = write(setAnswers(file, new Map([[msg, { text: ANSWER, at: at(18, 54) }]])).file, id, { state: 'answered', reply: ANSWER }, at(18, 55))
@@ -90,9 +95,10 @@ describe('threads_answer_before_ask on', () => {
     expect(waitsOnHisDecision(get(f, id))).toBe(false)
   })
 
-  it('nothing is lacking when it asks him again, called new or not', () => {
+  it('a card line hears that the answer comes first, and the reply that answers may ask again', () => {
     const { file, id } = replied(REPLIES[0]![1])
-    for (const patch of [AGAIN, { ...AGAIN, decision: 'new' as const }]) expect(returnLack(get(file, id), patch, TASK, true)).toBeNull()
+    expect(returnLack(get(file, id), AGAIN, TASK, true)).toBe('words')
+    expect(returnLack(get(file, id), { ...AGAIN, decision: 'new' }, TASK, true, true)).toBeNull()
   })
 
   it('the session is told its decision ended, only on such a message', () => {

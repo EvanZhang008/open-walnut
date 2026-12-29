@@ -352,20 +352,31 @@ describe('words of his that pick nothing', () => {
   })
 
   // The message is still in the queue: an answer to it must count.
-  it.each([
-    ['its own card', false],
-    ['another card of the task', true],
-  ])('his words still wait in the queue: %s asks the decision, and his words still wait for an answer', async (_where, beside) => {
-    const WORDS = 'wait, the one by the pond has a loose wheel'
-    const D: Decision = { ask: `Which cart carries the sand${beside ? ' to the pond' : ''}?`, picks: ['The steel cart', 'The wooden cart'] }
-    const { w, id } = await answered(beside ? 'Pond sand' : 'Sand', D, WORDS, true)
-    const on = beside ? await plainCard(w, 'The carts') : id, unseen = await getQueue(w.sid)
+  it('his words still wait in the queue: its own card is refused with them whole, and the answer that follows lets the decision through', async () => {
+    const WORDS = 'wait, let me look at both of them first, the one by the shed has a loose wheel and I would rather not push it uphill'
+    const D: Decision = { ask: 'Which cart carries the sand?', picks: ['The steel cart', 'The wooden cart'] }
+    const { w, id } = await answered('Sand', D, WORDS, true)
+    const unseen = await getQueue(w.sid)
     expect(unseen).toHaveLength(1)
-    const up = await cardAsks(w, on, D)
-    went(up)
+    const no = await cardAsks(w, id, D)
+    expect(no.status, no.text).toBe(409)
+    const said = JSON.parse(no.text).error.message as string
+    expect(said).toContain(WORDS)
+    expect(said).toMatch(/continues=\\?"#\d+/)
+    await acts(w, id)
+    expect(await underHis(w, id)).toEqual([expect.stringContaining('I do as you said')])
+    went(await cardAsks(w, id, D))
+    expect(asksHim(await cardOf(w, id))).toBe(true)
+    expect(await getQueue(w.sid)).toEqual(unseen)
+  })
+
+  it('his words still wait in the queue: another card of the task asks him, and they still wait for an answer', async () => {
+    const D: Decision = { ask: 'Which cart carries the sand to the pond?', picks: ['The steel cart', 'The wooden cart'] }
+    const { w, id } = await answered('Pond sand', D, 'wait, the one by the pond has a loose wheel', true)
+    const on = await plainCard(w, 'The carts'), unseen = await getQueue(w.sid)
+    expect(unseen).toHaveLength(1)
+    went(await cardAsks(w, on, D))
     expect(asksHim(await cardOf(w, on))).toBe(true)
-    // On the card that holds them the write's own answer names them.
-    if (!beside) expect(up.text).toContain(WORDS)
     expect(await underHis(w, id)).toEqual([])
     expect(await getQueue(w.sid)).toEqual(unseen)
   })
@@ -376,6 +387,7 @@ describe('words of his that pick nothing', () => {
     const { w, id } = await answered('Moss', D, WORDS, true)
     await acts(w, id)
     expect(await underHis(w, id)).toEqual([])
+    expect((await cardAsks(w, id, D)).status).toBe(409)
   })
 
   it('another task that names the decision is told once what he wrote, and decides itself whether to ask', async () => {

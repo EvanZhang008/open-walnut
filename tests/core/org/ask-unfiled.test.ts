@@ -153,7 +153,11 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       ['a result', () => node({ state: 'answered', reply: 'The gate is painted.' })],
     ])('%s loses none of them, and brings none back unread', async (_how, act) => {
       const t = made(); t.messages.push({ id: tm(3), at: ago(20), text: 'How long does oak last?', via: 'chat', req: 3, round: 'A', sid: SID, replies: [] })
-      await put([t]); await act()
+      await put([t])
+      // His words ended it and have no answer: a write that only asks is refused, and the words over the card stand.
+      const refused = _state === 'he wrote on' && !/^a (result|card line that answers)/.test(_how), before = await thread()
+      if (refused) { await act().catch((e) => { if (e.code !== 'returned_ask') throw e }); expect(await thread()).toEqual(before); return }
+      await act()
       const all = await replies(), its = all.filter((r) => r.text.includes(LAST))
       expect(its).toHaveLength(1)
       expect(all.some((r) => r.text.includes(FIRST))).toBe(true)
@@ -166,9 +170,9 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     t.replyAt = at
     t.messages[1].replies.push({ ...told(2, 2, WORDS, 30), at, ...QUESTION, acted: { at: ago(20), how: 'reply' } })
     t.messages.push({ id: tm(3), at: ago(20), text: 'How long does oak last?', via: 'chat', req: 3, round: 'A', sid: SID, replies: [] })
-    await put([t]); await node({ state: 'needs', ask: 'Nails or screws?', options: [{ label: 'Nails' }, { label: 'Screws' }], user_kind: 'spending', user_kind_why: 'It is a choice about the garden.' })
-    expect((await thread()).reply ?? '').toBe('')
-    expect((await replies()).filter((r) => r.kind === 'ask' && !r.acted).map((r) => r.text)).toEqual(['Nails or screws?'])
+    await put([t]); await node({ state: 'answered', reply: 'Oak lasts forty years.' }); await node({ state: 'needs', ask: 'Nails or screws?', options: [{ label: 'Nails' }, { label: 'Screws' }], user_kind: 'spending', user_kind_why: 'It is a choice about the garden.' })
+    expect((await thread()).reply ?? '').not.toContain(WORDS)
+    expect((await replies()).filter((r) => r.kind === 'ask' && !r.acted).map((r) => [r.ask, r.text.includes(WORDS)])).toEqual([['Nails or screws?', false]])
     expect((await replies()).filter((r) => r.text === WORDS)).toHaveLength(1)
   })
 
@@ -177,7 +181,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     ['with no time it was asked at', { needsAt: undefined }],
     ['with neither that time nor an id', { needsAt: undefined, askId: undefined }],
   ])('a card at rest, its question open and a later answer unread, %s', (_shape, more) => {
-    it.each([['decision="same"', ' decision="same"'], ['its question', ` ask="${ASK}"`], ['both', ` ask="${ASK}" decision="same"`]])('he writes, and the agent only asks again by %s: his words wait, it is told so, and the question keeps its words', async (_n, how) => {
+    it.each([['decision="same"', ' decision="same"'], ['its question', ` ask="${ASK}"`], ['both', ` ask="${ASK}" decision="same"`]])('he writes, and the agent only asks again by %s: it is refused with his words, and neither the question nor the unread answer loses a word', async (_n, how) => {
       // One write gives the card and its message one time.
       const at = ago(20), t = base({ askId: 'ask-aaaaa1', state: 'answered', options: undefined, reply: 'The gate is painted.', replyAt: at, ...more })
       t.messages[1].replies.push({ ...told(2, 2, WORDS, 30), ...QUESTION, undecided: true, keptOpen: ago(20) }, { ...told(3, 2, 'The gate is painted.', 20), at, acted: undefined })
@@ -186,10 +190,10 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       const reply = `<walnut-card thread="${ID}" needs="you" options="${PICKS.join('; ')}" kind="spending" why="It is a choice about the garden." latest="Fence: oak or pine"${how}/>`
       const end = new Date(Date.now() + 1000).toISOString()
       const heard = await applyReplyCards({ task: { id: N, title: 'Fence', threads_on: true } as never, sessionId: SID, reply, replies: [reply], endedAt: end, prevEndedAt: ago(15), turn: { after: ago(15), upTo: end } as never })
-      expect(await thread()).toMatchObject({ state: 'needs', reply: WORDS })
+      expect((await thread()).state).not.toBe('needs')
       expect(unansweredOf(await thread() as never)).toEqual([his])
-      expect(heard.notes.map((x) => x.reason).join('\n')).toContain(`(${his})`)
-      expect((await replies()).filter((r) => r.kind === 'ask' && !r.acted).map((r) => r.text)).toEqual([WORDS])
+      expect(heard.refused.map((x) => x.reason).join('\n')).toContain('he wrote "How long does oak last?", which has no answer yet')
+      expect((await replies()).filter((r) => r.kind === 'ask').map((r) => [r.text, r.acted?.how])).toEqual([[WORDS, 'reply']])
       expect((await replies()).filter((r) => r.text === 'The gate is painted.').map((r) => !!r.acted)).toEqual([false])
     })
   })
