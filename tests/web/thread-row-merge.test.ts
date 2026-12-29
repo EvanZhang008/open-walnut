@@ -9,7 +9,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { RECORD_OWNS, withRecord } from '../../web/src/components/org/thread-row-merge'
+import { RECORD_OWNS, inServedOrder, withRecord } from '../../web/src/components/org/thread-row-merge'
 import { heardOn } from '../../web/src/components/org/useOrgThreads'
 import { latestLine, openCardLatest } from '../../web/src/components/org/thread-reply-card-model'
 import type { OrgThread } from '../../web/src/api/org-threads'
@@ -82,5 +82,18 @@ describe('the server record over a listed row', () => {
     const src = files.map(read).join('\n')
     expect(src, 'spread the server record through withRecord (thread-row-merge.ts)').not.toMatch(/\.\.\.saved\b|\.\.\.kept\b/)
     expect([...src.matchAll(/withRecord\(/g)].length).toBeGreaterThanOrEqual(3)
+  })
+})
+
+describe('the rows in the order the server lists them', () => {
+  const row = (id: string, minute: number, more: Record<string, unknown> = {}) => ({ ...base, id, updatedAt: `2026-12-03T01:${String(minute).padStart(2, '0')}:00.000Z`, ...more }) as unknown as OrgThread
+  const below = { owner: { task_id: 'tk-1', title: 'Owner' } }
+  it('its own first, open by change and closed by close; the ones of tasks below by change; what it carries last, as it came', () => {
+    const rows = [row('a', 1), row('b', 5), row('c', 9, { closed: { how: 'acked', at, by: 'user' } }), row('d', 2, below), row('e', 7, below), row('f', 1, { ...below, carries: 'a' }), row('g', 8, { ...below, carries: 'b' })]
+    expect(inServedOrder(rows).map((t) => t.id)).toEqual(['b', 'a', 'c', 'e', 'd', 'f', 'g'])
+  })
+  it('is the very list when nothing moves', () => {
+    const rows = [row('b', 5), row('a', 1), row('d', 2, below)]
+    expect(inServedOrder(rows)).toBe(rows)
   })
 })

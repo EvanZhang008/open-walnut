@@ -34,10 +34,10 @@ vi.mock('@/hooks/useWebSocket', () => ({
   },
 }))
 vi.mock('@/contexts/TasksContext', () => ({ useTaskStoreActions: () => null }))
-vi.mock('@/hooks/useExperimental', () => ({ useExperimental: () => false }))
+vi.mock('@/hooks/useExperimental', () => ({ useExperimental: () => false, experimentalOn: () => false }))
 vi.mock('@/utils/log', () => ({ log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} } }))
 
-const { useOrgThreads, resetOrgThreadsForTest } = await import('../../web/src/components/org/useOrgThreads')
+const { useOrgThreads, useOrgThreadsShown, resetOrgThreadsForTest } = await import('../../web/src/components/org/useOrgThreads')
 
 const NODE = 'vp-node-1'
 const thread = (title: string): OrgThread => ({
@@ -155,5 +155,38 @@ describe('a reconnect read of a node', () => {
     await emit('_ws:reconnected')
     await answerAll([thread('Ship the fix')])
     expect(shown!.error).toBeFalsy()
+  })
+})
+
+/** Rows as a server with the status switches off lists them: no `status5`, so the page's own rules and the clock say what shows. */
+describe('the number on the chat, where time alone moves it', () => {
+  let said = 0, chipDraws = 0, chip: ReturnType<typeof createRoot> | undefined
+  function Chip() { chipDraws++; said = useOrgThreadsShown(NODE); return null }
+  const at = (ms: number) => new Date(Date.now() + ms).toISOString()
+  const back = (ms: number): OrgThread[] => [{ ...thread('Back soon'), state: 'answered', reply: 'The gate is painted.', replyAt: '2026-12-11T00:00:00.000Z', snoozed: { until: at(ms), at: at(0) } } as unknown as OrgThread]
+  beforeEach(async () => { chipDraws = 0; chip = createRoot(document.createElement('div')); await act(async () => { chip!.render(createElement(Chip)) }) })
+  afterEach(async () => { await act(async () => { chip?.unmount() }) })
+
+  it('counts a card again at its snooze\'s end, though the read for it was dropped by a reconnect and the next answer is equal', async () => {
+    const rows = back(1_000)
+    await emit('_ws:reconnected'); await answerAll(rows)
+    expect(said).toBe(0)
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_300) })
+    expect(api.pending.length, 'the snooze\'s own read').toBe(1)
+    const list = shown!.threads
+    await emit('_ws:reconnected')
+    await answerAll(rows)
+    expect(shown!.threads, 'the lists regroup by the clock').not.toBe(list)
+    expect(said).toBe(1)
+  })
+
+  it('counts it within a minute with no read at all, and draws for no minute that changes nothing', async () => {
+    await emit('_ws:reconnected'); await answerAll(back(90_000))
+    const list = draws, before = chipDraws
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_100) })
+    expect(chipDraws, 'a minute with the same count').toBe(before)
+    await act(async () => { await vi.advanceTimersByTimeAsync(90_000) })
+    expect(said, 'its read is still on its way').toBe(1)
+    expect(draws, 'the list draws for none of it').toBe(list)
   })
 })

@@ -33,6 +33,7 @@ import { threadsWorkBegin } from './threads-work';
 import type { UndoableChange } from '../../../../src/core/org/thread-undoable';
 import { CHANGED_WORDS, ELSEWHERE_WORDS, failureOfPatch, failureWords, KEPT_WORDS, takeBackWords, UNDO_LINE, wroteElsewhere } from './thread-write-failure';
 import { actedOn, onRefusedLate, refusedLate } from './kept-press';
+import { minuteNow, subscribeMinute } from '@/utils/minute-clock';
 import { inServedOrder, withRecord } from './thread-row-merge';
 import { readNothing, type LeaveSettle, type LeftFailure, type OrgThreadsState, type WriteOpts } from './org-threads-state';
 import { markThreadsReadOnly } from '../../../../src/core/org/thread-kept';
@@ -322,6 +323,8 @@ function startRead(taskId: string, node: NodeThreads, whys: ReadonlySet<string>)
     node.inFlight = undefined;
     const next = node.trailing;
     node.trailing = undefined;
+    // Dropped on its way, a snooze's end is still to be drawn: the read after it brings a new list for it, whatever its answer.
+    if (next && mine !== node.seq && whys.has('snooze-ended')) next.whys.add('snooze-ended');
     if (next && nodes.get(taskId) === node) void startRead(taskId, node, next.whys).then(next.resolve);
     else next?.resolve('stale');
   });
@@ -402,19 +405,23 @@ export function orgThreadsNow(taskId: string | undefined): readonly OrgThread[] 
   return taskId ? nodes.get(taskId)?.drawn ?? null : null;
 }
 
-const shownOf = new WeakMap<readonly OrgThread[], number>();
+const shownOf = new WeakMap<readonly OrgThread[], { minute: number; n: number }>();
+/** The threads' news and the page's minute, for a count that time alone can move (a snooze's end, a message held back a day). */
+const subscribeTimed = (fn: () => void) => { const offs = [subscribe(fn), subscribeMinute(fn)]; return () => { for (const off of offs) off(); }; };
 /**
- * How many of a node's threads show for him now (threadCounts `shown`), from what the page last drew.
+ * How many of a node's threads show for him now (threadCounts `shown`), from what the page last drew, counted again each minute.
  * Starts no read: whatever shows the node's threads reads them (useOrgThreads). A count that did not
  * move draws nothing, so a chip with this count stays still while a thread's title or state changes.
  */
 export function useOrgThreadsShown(taskId: string | undefined): number {
-  return useSyncExternalStore(subscribe, () => {
+  return useSyncExternalStore(subscribeTimed, () => {
     const drawn = taskId ? nodes.get(taskId)?.drawn : null;
     if (!drawn) return 0;
-    let n = shownOf.get(drawn);
-    if (n === undefined) { n = threadCounts(drawn).shown; shownOf.set(drawn, n); }
-    return n;
+    const minute = minuteNow();
+    let said = shownOf.get(drawn);
+    // By the clock itself, not the minute's start: a list drawn at a snooze's end counts that card at once.
+    if (said?.minute !== minute) { said = { minute, n: threadCounts(drawn).shown }; shownOf.set(drawn, said); }
+    return said.n;
   });
 }
 

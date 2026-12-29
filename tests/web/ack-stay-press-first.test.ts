@@ -92,6 +92,24 @@ describe('any other change', () => {
     m.settled(drawn, { key: NODE, m: at(9) }, true)
     expect(m.latest.current.deadline).toBe(4)
   })
+
+  it('a set the list settled as it drew asks for no draw; a change after it, or a settle that needs one, does', () => {
+    const m = model()
+    const asked = () => m.held.asked()
+    m.set((h) => ({ ...h, m: at(1) }))
+    const before = asked(), drawn = m.held.get()
+    // The list draws, and its render makes of that set another one (news ended a grey).
+    m.held.drew(drawn)
+    m.settled(drawn, { key: NODE, m: at(2) }, false)
+    expect(m.held.get().m.deadline, 'the next draw reads it').toBe(2)
+    expect(seen.at(-1), 'the cards hear of it, the list does not').toBe('cards 2')
+    expect(asked(), 'no draw of the list for it').toBe(before)
+    m.press((h) => ({ ...h, m: at(3) })); paint()
+    expect(asked()).toBe(before + 1)
+    const next = m.held.get(); m.held.drew(next)
+    m.settled(next, { key: NODE, m: at(4) }, true)
+    expect(asked()).toBe(before + 2)
+  })
 })
 
 it('two records of a card differ for it only by what it draws, never by the list\'s own marks', () => {

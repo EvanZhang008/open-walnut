@@ -11,7 +11,7 @@
  * never drops a latest line of its own accord: it goes when the server's record or read drops it.
  */
 import type { OrgThread } from '@/api/org-threads';
-import { sortedThreads } from '../../../../src/core/org/thread-order';
+import { newestChangeFirst, sortedThreads } from '../../../../src/core/org/thread-order';
 
 /** Fields the server deletes on a write: with a record, each comes from the record or not at all. */
 export const RECORD_OWNS = [
@@ -29,10 +29,10 @@ export function withRecord(row: OrgThread, saved: OrgThread): OrgThread {
 
 /**
  * `rows` with one of them answered by the server, in the order its next read brings them: the node's own threads
- * (sortedThreads), then those of tasks below as they were. The very list when nothing moves.
+ * (sortedThreads), then those of tasks below, newest change first (newestChangeFirst), and last the results it carries as they were. The very list when nothing moves.
  */
 export function inServedOrder(rows: readonly OrgThread[]): OrgThread[] {
-  const own = sortedThreads(rows.filter((t) => !t.owner));
-  const out = [...own, ...rows.filter((t) => !!t.owner)];
+  const own = sortedThreads(rows.filter((t) => !t.owner)), below = rows.filter((t) => !!t.owner);
+  const out = [...own, ...newestChangeFirst(below.filter((t) => !t.carries)), ...below.filter((t) => !!t.carries)];
   return out.every((t, i) => t === rows[i]) ? rows as OrgThread[] : out;
 }

@@ -9,3 +9,8 @@ export function sortedThreads<T extends { updatedAt: string; closed?: { at: stri
   const closed = threads.filter((t) => !!t.closed).sort((a, b) => b.closed!.at.localeCompare(a.closed!.at));
   return [...open, ...closed];
 }
+
+/** The threads of tasks below, as a node's list serves them: newest change first (thread-popup.ts). */
+export function newestChangeFirst<T extends { updatedAt: string }>(threads: readonly T[]): T[] {
+  return [...threads].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
