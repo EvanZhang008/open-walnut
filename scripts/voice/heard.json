@@ -50,29 +50,8 @@
       "DuckGain": "7eab41e59c5f"
     },
     "echo-subtract": {
-      "SUBTRACT_RATE": "7e3ff5d7c7e6",
+      "statement 42fc573fd815": "42fc573fd815",
       "ECHO_SUBTRACT_OPTIONS": "5b901db23286",
-      "LAG_WINDOW": "a6bdfaa95b81",
-      "LAG_FIRST_EVERY": "f8d61e08c303",
-      "LAG_FIRST_SAMPLES": "77fd0ac83264",
-      "LAG_EVERY": "c77eb718bb59",
-      "ABSENT_AFTER": "16e511ceddb4",
-      "UNHEARD_BLOCK": "bfd5cfbb3c5e",
-      "UNHEARD_OVER_QUIETEST": "0825e9ac6342",
-      "UNHEARD_SHARE": "d8c2239c11f4",
-      "UNHEARD_LOUDER": "89f0287952c2",
-      "LAG_EARLY": "b061100da128",
-      "LAG_EARLY_SOUND": "0aa318430762",
-      "LAG_EARLY_EVERY": "99e48d4389af",
-      "LAG_EARLY_LEAD": "97a4e32bb532",
-      "LAG_MIN_RMS": "904ca6468fa1",
-      "LAG_MIN_FOLLOW": "c4301a130ca3",
-      "LAG_SURE_FOLLOW": "76f7997fbad8",
-      "LAG_SURE_SAMPLES": "181133740a0e",
-      "LAG_PEAK_NEAR_BEST": "632e7685e020",
-      "LAG_MIN_OVER_REST": "22e28d53ca9d",
-      "LAG_NEAR": "c7d39c538ac1",
-      "LAG_GUARD": "e73eac193327",
       "MU_START": "ef142c172d6d",
       "MU": "12d136412b72",
       "STEADY_POWER": "222366a50659",
@@ -99,7 +78,34 @@
       "SINC_HALF": "2ac474cc6c71",
       "SINC_PLACES": "5250cfa2c0d2",
       "SINC": "a69a1b6cae4a",
-      "EchoSubtractor": "7c3c16fc182d"
+      "EchoSubtractor": "374daf7b8427",
+      "echo-delay:SUBTRACT_RATE": "7e3ff5d7c7e6",
+      "echo-delay:LAG_WINDOW": "54724907173f",
+      "echo-delay:LAG_FIRST_EVERY": "ea6e40086554",
+      "echo-delay:LAG_FIRST_SAMPLES": "07ce67720407",
+      "echo-delay:LAG_EVERY": "7ae02ad3ec4c",
+      "echo-delay:ABSENT_AFTER": "7809d24f1ce9",
+      "echo-delay:UNHEARD_BLOCK": "362f8d323623",
+      "echo-delay:UNHEARD_OVER_QUIETEST": "0825e9ac6342",
+      "echo-delay:UNHEARD_SHARE": "d8c2239c11f4",
+      "echo-delay:UNHEARD_LOUDER": "89f0287952c2",
+      "echo-delay:ANOTHER_SOUND": "6fef4dadd300",
+      "echo-delay:ANOTHER_ONSET": "791836ab3f05",
+      "echo-delay:LAG_EARLY": "25460227f143",
+      "echo-delay:LAG_EARLY_SOUND": "10446408f9fa",
+      "echo-delay:LAG_EARLY_EVERY": "eaf10b2b865d",
+      "echo-delay:LAG_EARLY_LEAD": "97a4e32bb532",
+      "echo-delay:LAG_MIN_RMS": "64cecf0a00ff",
+      "echo-delay:LAG_MIN_FOLLOW": "c4301a130ca3",
+      "echo-delay:LAG_SURE_FOLLOW": "76f7997fbad8",
+      "echo-delay:LAG_SURE_SAMPLES": "181133740a0e",
+      "echo-delay:LAG_PEAK_NEAR_BEST": "632e7685e020",
+      "echo-delay:LAG_MIN_OVER_REST": "22e28d53ca9d",
+      "echo-delay:LAG_NEAR": "c7d39c538ac1",
+      "echo-delay:LAG_GUARD": "17d2052cf39a",
+      "echo-delay:level": "964b98de2b30",
+      "echo-delay:staysAtRoom": "d912b6880b27",
+      "echo-delay:lookForDelay": "711dd8b56326"
     },
     "stop-word": {
       "BLOCK": "ef31eccbdf6a",
@@ -1278,6 +1284,222 @@
       "heard": 12,
       "date": "2026-12-29",
       "commit": "3c515b73e9"
+    },
+    {
+      "what": "a quick lone \"Stop.\" said close by in a made-up room, 1 s into the first answer (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 18,
+      "heard": 15,
+      "date": "2026-12-29",
+      "commit": "7a4dc7f368"
+    },
+    {
+      "what": "a quick lone \"Stop.\" said close by in a made-up room, 2 s into the first answer (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 17,
+      "heard": 17,
+      "date": "2026-12-29",
+      "commit": "7a4dc7f368"
+    },
+    {
+      "what": "a quick lone \"Stop.\" said close by in a made-up room, 3 s into the first answer (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 18,
+      "heard": 17,
+      "date": "2026-12-29",
+      "commit": "7a4dc7f368"
+    },
+    {
+      "what": "a quick lone \"Stop.\" said 1 m away in a made-up room, 1 s into the first answer (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 18,
+      "heard": 10,
+      "date": "2026-12-29",
+      "commit": "7a4dc7f368"
+    },
+    {
+      "what": "a quick lone \"Stop.\" said 1 m away in a made-up room, 3 s into the first answer (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 18,
+      "heard": 18,
+      "date": "2026-12-29",
+      "commit": "7a4dc7f368"
+    },
+    {
+      "what": "the answer with nobody talking (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "voice-activity",
+        "answer-duck",
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 9,
+      "heard": 0,
+      "date": "2026-12-29",
+      "commit": "7a4dc7f368"
+    },
+    {
+      "what": "the answer with nobody talking (voice_answer_dip on, voice_stop_word on, headphones, room noise under it, the waiting cue a second before the answer)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "voice-activity",
+        "answer-duck",
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 8,
+      "heard": 0,
+      "date": "2026-12-29",
+      "commit": "7a4dc7f368"
+    },
+    {
+      "what": "a quick lone \"Stop.\", 1 s into the answer (voice_answer_dip on, voice_stop_word on, headphones, room noise under it, the waiting cue a second before the answer)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 9,
+      "heard": 9,
+      "date": "2026-12-29",
+      "commit": "7a4dc7f368"
+    },
+    {
+      "what": "the answer with nobody talking (voice_answer_dip on, voice_stop_word on, no waiting cue before the answer)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "voice-activity",
+        "answer-duck",
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 9,
+      "heard": 0,
+      "date": "2026-12-29",
+      "commit": "7a4dc7f368"
+    },
+    {
+      "what": "a quick lone \"Stop.\" said close by in a made-up room, 1 s into the first answer (voice_answer_dip on, voice_stop_word on, no waiting cue before the answer)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 9,
+      "heard": 9,
+      "date": "2026-12-29",
+      "commit": "7a4dc7f368"
+    },
+    {
+      "what": "the answer with nobody talking (voice_answer_dip on, voice_stop_word on, headphones, room noise under it, no waiting cue before the answer)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "voice-activity",
+        "answer-duck",
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 8,
+      "heard": 0,
+      "date": "2026-12-29",
+      "commit": "7a4dc7f368"
+    },
+    {
+      "what": "a quick lone \"Stop.\", 1 s into the answer (voice_answer_dip on, voice_stop_word on, headphones, room noise under it, no waiting cue before the answer)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 9,
+      "heard": 9,
+      "date": "2026-12-29",
+      "commit": "7a4dc7f368"
+    },
+    {
+      "what": "a lone \"Stop.\" 0.33 times as loud as the answer, already as a room gives it, over it",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 16,
+      "heard": 14,
+      "date": "2026-12-29",
+      "commit": "7a4dc7f368"
+    },
+    {
+      "what": "the answer with nobody talking (29 clips read in all)",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 16,
+      "heard": 0,
+      "date": "2026-12-29",
+      "commit": "7a4dc7f368"
+    },
+    {
+      "what": "a lone \"Stop.\" as loud as the answer, over it",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 6,
+      "heard": 6,
+      "date": "2026-12-29",
+      "commit": "7a4dc7f368"
+    },
+    {
+      "what": "the answer with nobody talking (18 clips read in all)",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 6,
+      "heard": 0,
+      "date": "2026-12-29",
+      "commit": "7a4dc7f368"
     }
   ],
   "notTested": [
@@ -1306,6 +1528,9 @@
     "1 take left out of \"the answer a second after the waiting cue, with nobody talking (voice_answer_dip on, voice_stop_word on)\": the audio fell behind the clock by 226 ms",
     "1 take left out of \"the answer a second after the waiting cue, with nobody talking (voice_answer_dip on, voice_stop_word on)\": the audio fell behind the clock by 157 ms",
     "1 take left out of \"the answer a second after the waiting cue, with nobody talking (voice_answer_dip on, voice_stop_word on)\": the audio fell behind the clock by 32 ms",
-    "1 take left out of \"a quick lone \"Stop.\" said close by in a made-up room, 1 s into an answer that begins a second after the waiting cue (voice_answer_dip on, voice_stop_word on)\": the speech engine did not read every clip (the answer stopped in 0)"
+    "1 take left out of \"a quick lone \"Stop.\" said close by in a made-up room, 1 s into an answer that begins a second after the waiting cue (voice_answer_dip on, voice_stop_word on)\": the speech engine did not read every clip (the answer stopped in 0)",
+    "1 take left out of \"a quick lone \"Stop.\" said close by in a made-up room, 2 s into the first answer (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)\": the audio fell behind the clock by 34 ms (the answer stopped in 0)",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, headphones, room noise under it, the waiting cue a second before the answer)\": the audio fell behind the clock by 46 ms",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, headphones, room noise under it, no waiting cue before the answer)\": the audio fell behind the clock by 23 ms"
   ]
 }
