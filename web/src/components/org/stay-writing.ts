@@ -72,6 +72,13 @@ const NONE: ReadonlySet<string> = new Set();
 export function cardsWithWords(ids: Iterable<string>, doc: Document | null = typeof document === 'undefined' ? null : document): Set<string> {
   return cardsWhere(ids, doc, (c) => writingIn(c, null) || !!c.querySelector(MIC_AT_WORK));
 }
+const ENTRY = '[data-testid="org-thread-entry"]';
+/** His words not sent yet are on the box `x` of `card`: in it, or in the card's own field, which answers its newest box. */
+export function writesUnder(x: Element, card: Element): boolean {
+  if (writingIn(x, null)) return true;
+  if (x !== [...card.querySelectorAll(ENTRY)].at(-1)) return false;
+  return [...card.querySelectorAll(FIELDS)].some((f) => !f.closest(ENTRY) && f.parentElement && writingIn(f.parentElement, null));
+}
 /** A mic that records or writes down what it heard (MicButton.tsx). */
 export const MIC_AT_WORK = '.mic-recording, .mic-starting, .mic-transcribing';
 

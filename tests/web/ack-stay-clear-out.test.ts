@@ -266,25 +266,42 @@ describe('the hook: Hide all while a write is out', () => {
     expect(list.greyed).toBe(NO_STAYS)
   })
 
-  it('a card he is writing in is not counted, whether his press of now greyed it or it was read before; one read before with no words is', async () => {
-    const card = (id: string, words: string) => {
+  it('counts by box what a press folds: never the one his words are on, and every other one of that card', async () => {
+    const DONE = 'data-done-open=""'
+    const card = (id: string, entries: string[], field = '') => {
       const el = document.createElement('div')
       el.setAttribute('data-testid', 'org-thread')
       el.setAttribute('data-thread-id', id)
-      el.innerHTML = `<ol><li data-done-open="">Done with</li></ol><textarea>${words}</textarea>`
+      el.innerHTML = `<ol>${entries.join('')}</ol><div><textarea>${field}</textarea></div>`
       document.body.appendChild(el)
     }
-    card(BEANS.id, '')
-    card(SHED.id, 'Plant it on Sunday')
-    card(PEAS.id, 'And the net after it')
-    card(HEDGE.id, '')
+    const entry = (words = '', mark = DONE) => `<li data-testid="org-thread-entry" ${mark}>Done with<textarea>${words}</textarea></li>`
     await draw()
+    const count = () => { const n = list.all!.ready(); document.body.querySelectorAll('[data-testid="org-thread"]').forEach((x) => x.remove()); return n }
+    card(HEDGE.id, [entry()])
+    expect(count(), 'read before, no words').toBe(1)
+    card(HEDGE.id, [entry()], 'Plant it on Sunday')
+    expect(count(), 'his words in the card\'s field are on its newest box').toBe(0)
+    card(HEDGE.id, [entry(), entry()], 'Plant it on Sunday')
+    expect(count(), 'the box before that one folds').toBe(1)
+    card(HEDGE.id, [entry('And the gate?')])
+    expect(count(), 'his words in the box').toBe(0)
+    card(HEDGE.id, [entry(), entry('And the gate?'), entry()])
+    expect(count(), 'the boxes beside it fold').toBe(1)
+    card(HEDGE.id, [entry('And the gate?', 'data-done-in=""')])
+    expect(count(), 'what he has handled in the box he writes in folds').toBe(1)
+    card(HEDGE.id, [entry(), entry()])
+    document.querySelector('[data-testid="org-thread"]')!.insertAdjacentHTML('beforeend', '<i class="mic-recording"></i>')
+    expect(count(), 'he speaks in it: it is left as it is').toBe(0)
+    // His press of now greyed two, and he writes in one: that one stays, and is not counted.
+    card(BEANS.id, [entry()])
+    card(SHED.id, [entry()], 'Plant it on Sunday')
     await ack(BEANS.id)
     await ack(SHED.id)
-    expect(list.all!.ready(), 'the greyed one and the one read before, neither with words of his').toBe(2)
+    expect(list.all!.ready()).toBe(1)
     await act(async () => { list.all!.run() })
-    expect(cardGreyed(list.greyed, SHED.id), 'the greyed card he writes in stays').toBe(true)
-    expect(list.all!.back!.n, 'and the press took no greyed one beside the one it counted').toBe(1)
+    expect(cardGreyed(list.greyed, SHED.id)).toBe(true)
+    expect(list.all!.back!.n).toBe(1)
   })
 })
 

@@ -20,7 +20,7 @@ import { DONE_IN, DONE_OPEN, foldAll, noteBack, noteCleared, type StayClear } fr
 import { drawnAtClear, keepAtClear } from './drawn-open';
 import { greysTillHeLeaves } from './fold-as-he-leaves';
 import { CLEAR_ROWS, holdPastClear } from './keep-past-clear';
-import { cardsWithWords } from './stay-writing';
+import { MIC_AT_WORK, cardsWithWords, writesUnder } from './stay-writing';
 
 /** The list's Clear all for a key that stands on no card. `ready`: how many cards a press would touch now, read off the page. */
 export interface ListClear extends StayClear {
@@ -40,12 +40,14 @@ const goes = (m: AckStays, staying: ReadonlySet<string>) => {
 };
 const but = (m: AckStays, staying: ReadonlySet<string>): AckStays => ({ ...m, stays: new Map([...m.stays].filter(([id]) => !staying.has(id))) });
 
-/** The cards on the page, but those of `stays` and those he is writing in, with something he is done with standing open. */
+/** The cards on the page, but those of `stays`, with something he is done with standing open that a press folds: a box with his words not sent stays, and what he says goes with its field, so a card with a mic at work is left as it is. */
 function cardsOpen(stays: ReadonlyMap<string, unknown>): number {
   if (typeof document === 'undefined') return 0;
-  const ids = [...document.querySelectorAll<HTMLElement>(`[${DONE_OPEN}], [${DONE_IN}]`)].flatMap((x) => x.closest<HTMLElement>(CLEAR_ROWS)?.dataset.threadId ?? []);
-  const more = new Set(ids.filter((id) => !stays.has(id)));
-  return more.size - cardsWithWords(more).size;
+  const ids = [...document.querySelectorAll<HTMLElement>(`[${DONE_OPEN}], [${DONE_IN}]`)].flatMap((x) => {
+    const card = x.closest<HTMLElement>(CLEAR_ROWS), id = card?.dataset.threadId;
+    return card && id && !stays.has(id) && !card.querySelector(MIC_AT_WORK) && !(x.hasAttribute(DONE_OPEN) && writesUnder(x, card)) ? [id] : [];
+  });
+  return new Set(ids).size;
 }
 
 type SetModel = (f: (m: AckStays) => AckStays) => void;
@@ -122,7 +124,7 @@ export function useClearAll({ on, listKey, m, drawn, setModel }: { on: boolean; 
     letGo(m, new Set([...m.stays.keys()].filter((id) => !now.has(id))), [w.from, w.row].find((el) => el?.isConnected), true);
   });
   // Beside them, the cards with something he is done with standing open.
-  const ready = useLeanCallback((): number => greyedCount(but(m, cardsWithWords(m.stays.keys()))) + cardsOpen(m.stays), [m]);
+  const ready = useLeanCallback((): number => { const left = but(m, cardsWithWords(m.stays.keys())); return greyedCount(left) + cardsOpen(left.stays); }, [m]);
   const undo = useLeanCallback((): void => {
     if (!cleared) return;
     waits.current = null;
