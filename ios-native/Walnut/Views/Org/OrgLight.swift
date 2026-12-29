@@ -100,9 +100,6 @@ enum OrgLight {
     /// A row's second line: the card's title, unless the row's own words are it.
     static func under(_ r: Reply) -> String? { OrgThreadRequestTitle.same(r.name, r.cardTitle) ? nil : r.cardTitle }
 
-    /// The line at a card's foot.
-    static func handledLine(_ n: Int) -> String { "\(n) handled \(n == 1 ? "Request" : "Requests")" }
-
     // MARK: - Where he is
 
     /// A reply as it is laid out, in the content's space.

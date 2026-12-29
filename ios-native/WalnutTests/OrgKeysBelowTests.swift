@@ -186,8 +186,6 @@ final class OrgKeysBelowTests: XCTestCase {
         XCTAssertEqual(rows, [.run([list[0], list[1]]), .one(list[2], read: false), .run([list[3]])])
         XCTAssertEqual(keys(OrgBoxRow.rows(list, read: { _ in false }) { _ in false }), ["a", "b", "c", "d"])
         XCTAssertEqual(keys(OrgBoxRow.rows(list, read: { _ in true }) { _ in true }), ["run\na"])
-        XCTAssertEqual(OrgBoxRow.runName(2, acknowledged: true), "Acknowledged \u{00B7} 2")
-        XCTAssertEqual(OrgBoxRow.runName(1, acknowledged: false), "1 message")
     }
 
     func testACardThatAsksNothingOfHimIsOneLine() {

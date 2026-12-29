@@ -144,14 +144,17 @@ extension OrgThreadCard {
     }
 }
 
-/// A line that opens something under it: its words and a chevron after them.
+/// A line that opens something under it: its words, and a chevron after them, or before them (`leads`).
 struct OrgLightFold: View {
     let words: String
     let open: Bool
+    var leads = false
     var body: some View {
+        let mark = Image(systemName: "chevron.right").font(.caption.weight(.semibold)).rotationEffect(.degrees(open ? 90 : 0))
         HStack(spacing: 5) {
+            if leads { mark }
             Text(words)
-            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).rotationEffect(.degrees(open ? 90 : 0))
+            if !leads { mark }
         }
         .font(.subheadline)
         .foregroundStyle(OrgLightLook.quiet)
@@ -374,7 +377,7 @@ private struct OrgLightCardAck: View {
     }
 }
 
-/// "9 handled Requests": opened, a row each; a row opens that Request. One alone opens at once.
+/// What he is done with: an arrow and "Acknowledged", no number (the user, 2026-12-29). Opened, a row for each Request; a row opens that Request. One alone opens at once.
 private struct OrgLightPast: View {
     let thread: OrgThread
     let past: [OrgLightCard.Past]
@@ -391,7 +394,7 @@ private struct OrgLightPast: View {
     var body: some View {
         let one = past.count == 1, open = one ? his.isOpen(past[0].keys) : his.isOpen([Self.key])
         VStack(alignment: .leading, spacing: 0) {
-            Button { toggle(one ? past[0].keys : [Self.key], open) } label: { OrgLightFold(words: OrgLight.handledLine(past.count), open: open).walnutTouchRoom(WalnutTouchRoom(bottom: 0)) }
+            Button { toggle(one ? past[0].keys : [Self.key], open) } label: { OrgLightFold(words: OrgStatusWords.acknowledged, open: open, leads: true).walnutTouchRoom(WalnutTouchRoom(bottom: 0)) }
                 .buttonStyle(.plain)
                 .accessibilityValue(open ? "Shown" : "Hidden")
                 .accessibilityIdentifier("org.thread.boxes.earlier")

@@ -150,7 +150,7 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         shot("50-back")
         let line = el(D.long, "org.thread.boxes.earlier")
         XCTAssertTrue(line.waitForExistence(timeout: 8), "no line for what he handled")
-        XCTAssertTrue(waitForLabelMatching(line) { $0.hasSuffix("handled Requests") }, "it says \(line.label)")
+        XCTAssertTrue(waitForLabelMatching(line) { $0 == "Acknowledged" }, "it says \(line.label)")
         reach(line)
         line.tap()
         rest(1)

@@ -2,7 +2,7 @@ import XCTest
 @testable import Walnut
 
 /// The lighter Threads page (threads_phone_light): which reply he is at, what the one floating key says, where Next goes
-/// and wraps, where the page opens, and the count, its list and the handled line.
+/// and wraps, where the page opens, the count and its list.
 final class OrgLightTests: XCTestCase {
     private typealias Reply = OrgLight.Reply
     private typealias Frame = OrgLight.Frame
@@ -44,11 +44,6 @@ final class OrgLightTests: XCTestCase {
     func testListRowNamesItsCardUnlessItsWordsAreTheCard() {
         XCTAssertEqual(OrgLight.under(reply("1", .acknowledge, name: "How much light?")), "Seedling light")
         XCTAssertNil(OrgLight.under(reply("1", .acknowledge, name: "Seedling light")))
-    }
-
-    func testHandledLine() {
-        XCTAssertEqual(OrgLight.handledLine(1), "1 handled Request")
-        XCTAssertEqual(OrgLight.handledLine(9), "9 handled Requests")
     }
 
     // MARK: The reply he is at

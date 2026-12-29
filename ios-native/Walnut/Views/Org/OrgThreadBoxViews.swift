@@ -255,7 +255,7 @@ struct OrgThreadBoxStack: View {
         if below == nil, let c = choicesOf(b) { c }
     }
 
-    /// Messages he is done with, side by side: "··· Acknowledged · 2", opened and folded where it stands.
+    /// Messages he is done with, side by side: an arrow and "Acknowledged", no number (the user, 2026-12-29), opened and folded where it stands.
     /// Words he left under one of them open it.
     private func runLine(_ run: [OrgThreadBoxes.Box]) -> some View {
         let keys = run.map(\.key), open = his.isOpen(keys)
@@ -264,9 +264,9 @@ struct OrgThreadBoxStack: View {
             withAnimation(.snappy) { his.set(keys, open: !open) }
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: open ? "chevron.down" : "ellipsis").font(.footnote.weight(.semibold)).frame(width: 18)
+                Image(systemName: open ? "chevron.down" : "chevron.right").font(.footnote.weight(.semibold)).frame(width: 18)
                     .accessibilityHidden(true)
-                Text(OrgBoxRow.runName(run.count, acknowledged: run.allSatisfy { status($0) == .acknowledged })).font(.footnote)
+                Text(OrgStatusWords.acknowledged).font(.footnote)
                 Spacer(minLength: 0)
             }
             .foregroundStyle(Theme.secondaryOnCard)

@@ -95,9 +95,6 @@ enum OrgBoxRow: Identifiable, Equatable {
         }
         return out
     }
-
-    /// The line's words (web runName). Pure.
-    static func runName(_ n: Int, acknowledged: Bool) -> String { acknowledged ? "\(OrgStatusWords.acknowledged) \u{00B7} \(n)" : "\(n) message\(n == 1 ? "" : "s")" }
 }
 
 private struct OrgDrawnOpenKey: EnvironmentKey { static let defaultValue = OrgDrawnOpen() }
