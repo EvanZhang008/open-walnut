@@ -331,7 +331,7 @@ describe('the boxes of a card drawn as Requests', () => {
       expect(notes(requestBoxes(boxes([box('m1', at(1), 'Plant in June.', at(3))]), again))).toEqual([['Dig in May.', false]])
     })
 
-    // 2026-12-24, his words: "even if it is two requests, it should also be separated".
+    // Requests are kept separate even when there are only two of them (decided 2026-12-24).
     it('two Requests are never on one card, answered or not; lines with nothing in between are one Request', () => {
       const made = (id: string, h: number, replies: unknown[] = []) => ({ ...msg(id, h, replies), req: h, asks: `Request ${id}?` })
       const wait = (own: unknown[]) => ({ ...box('m1', at(1), null), messages: own })
@@ -345,7 +345,7 @@ describe('the boxes of a card drawn as Requests', () => {
       expect([...new Set(requestHeads(thread(...row)).values())].map((h) => [h.id, h.n, h.times])).toEqual([['m1', 0, 1]])
     })
 
-    // 2026-12-24, his card: "need me to read but no message". Read by the old mark of its message, unread by its reply.
+    // Seen 2026-12-24: a card said there was something to read but showed no message. Read by the old mark of its message, unread by its reply.
     it('what the head asks him to read is in view, with a key of its own; nothing he read comes with it', () => {
       const r = (id: string, text: string, h: number) => ({ ...reply(text, h), filedAt: at(h), id })
       const t = { ...(thread({ ...msg('m1', 1, [r('rp-000000000001', 'Old.', 2)]), req: 1 }, { ...msg('m2', 3, [r('rp-000000000002', 'New.', 4)]), req: 2 }) as object), status5: { thread: 'read', messages: { 'rp-000000000001': 'acknowledged', 'rp-000000000002': 'read' }, boxes: {} } } as never
