@@ -18,7 +18,7 @@ import { backCount, clearPast, greyedCount, putBack } from './ack-stay-draw';
 import { focusPastClear } from './ack-stay-focus';
 import { DONE_IN, DONE_OPEN, foldAll, noteBack, noteCleared, type StayClear } from './ack-stay-release';
 import { drawnAtClear, keepAtClear } from './drawn-open';
-import { greysTillHeLeaves } from './fold-as-he-leaves';
+import { greysTillHeLeaves, type GreysStay } from './fold-as-he-leaves';
 import { CLEAR_ROWS, holdPastClear } from './keep-past-clear';
 import { MIC_AT_WORK, cardsWithWords, writesUnder } from './stay-writing';
 
@@ -104,9 +104,9 @@ export function useClearAll({ on, listKey, m, drawn, setModel }: { on: boolean; 
   }, [letGo]);
   // As he leaves the page all of it goes, as at a reload, and with no Undo of its own: he pressed nothing. What he writes in stays, and so does one whose write is on its way.
   useEffect(() => {
-    const going = () => { const seen = drawn.current; return goes(seen, new Set([...cardsWithWords(seen.stays.keys()), ...[...seen.stays].filter(([id, s]) => out.current.has(id) || s.pending).map(([id]) => id)])); };
-    return on ? greysTillHeLeaves({ any: () => going().went.stays.size > 0, letGo: () => {
-      const { c, went } = going();
+    const going = ({ but, his }: GreysStay) => { const seen = drawn.current; return goes(seen, new Set([...but, ...cardsWithWords(seen.stays.keys()), ...[...seen.stays].filter(([id, s]) => (his && !s.gone) || out.current.has(id) || s.pending).map(([id]) => id)])); };
+    return on ? greysTillHeLeaves({ any: (stay) => going(stay).went.stays.size > 0, letGo: (stay) => {
+      const { c, went } = going(stay);
       noteCleared(went.stays.keys(), c.ids, c.boxes);
       setModel((now) => clearPast(now, new Set([...now.stays].filter(([id]) => !went.stays.has(id)).map(([id]) => id))).next);
     } }) : undefined;

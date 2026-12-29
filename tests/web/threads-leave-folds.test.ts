@@ -12,21 +12,22 @@ import type { OrgThread, OrgThreadPatch } from '../../web/src/api/org-threads'
 import { experimentalEnabled } from '../../src/core/experimental'
 import { status5Of } from '../../src/core/org/thread-status5'
 import { requestSwitches } from '../helpers/request-page'
-import { click, installPanelDom, reactProps, setBox } from './helpers/panel-dom'
+import { click, installPanelDom, reactProps } from './helpers/panel-dom'
 
 /** The switches the page has in the browser's member of this test (request-response-card.spec.ts): the ones each in its own right, the rest by the first. */
-const flags: Record<string, boolean> = Object.fromEntries(`
+const REQUESTS = Object.fromEntries(`
   every_experiment sessions_attach_read_on threads_ack_stays threads_box_input threads_card_boxes threads_card_check threads_card_stream
   threads_close_motion threads_close_settled threads_done_group threads_feed_stable threads_fold_by_state threads_hand_quoted threads_layers
   threads_layers_auto threads_line_words_current threads_modes threads_one_card threads_one_matter threads_pop_up threads_reply_is_card
   threads_reply_tag threads_sqlite threads_cards_tree threads_conversation_status threads_requests threads_holding_ack threads_leave_at_once
   threads_keys_below threads_time_view threads_choice_reads_box threads_request_response`.trim().split(/\s+/).map((f) => [f, true]))
-const server = vi.hoisted(() => ({ list: [] as unknown[], holds: false, waiting: [] as Array<() => void> }))
+const flags: Record<string, boolean> = {}
+const server = vi.hoisted(() => ({ list: [] as unknown[], holds: false, waiting: [] as Array<() => void>, readsWait: false, reads: [] as Array<() => void>, changed: new Set<(d: unknown) => void>() }))
 const fresh = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T
 /** Each thread as the server serves it, with the status it works out. */
 const served = (t: OrgThread): OrgThread => fresh({ ...t, status5: status5Of(t as never, Date.now()) }) as OrgThread
 vi.mock('@/api/org-threads', () => ({
-  fetchOrgThreads: async () => (await import('../../src/core/org/thread-order')).sortedThreads(server.list as never).map((t) => served(t as never)),
+  fetchOrgThreads: async () => { if (server.readsWait) await new Promise<void>((done) => { server.reads.push(done) }); return (await import('../../src/core/org/thread-order')).sortedThreads(server.list as never).map((t) => served(t as never)) },
   forgetHeldThreads: () => undefined,
   fetchOrgThread: async (_node: string, id: string) => { const t = (server.list as OrgThread[]).find((x) => x.id === id); return t ? served(t) : null },
   patchOrgThread: async (_node: string, id: string, patch: OrgThreadPatch) => {
@@ -40,7 +41,22 @@ vi.mock('@/api/org-threads', () => ({
   splitOrgThread: async () => undefined,
   fetchWatchedBelow: async () => [],
 }))
-vi.mock('@/hooks/useWebSocket', () => ({ useEvent: () => {}, useWebSocket: () => ({}) }))
+vi.mock('@/hooks/useWebSocket', async () => {
+  const { useEffect, useRef } = await import('../../web/node_modules/react/index.js') as unknown as typeof import('react')
+  return {
+    useEvent: (name: string, fn: (d: unknown) => void) => {
+      const now = useRef(fn)
+      now.current = fn
+      useEffect(() => {
+        if (name !== 'org-threads:changed') return undefined
+        const hear = (d: unknown) => now.current(d)
+        server.changed.add(hear)
+        return () => { server.changed.delete(hear) }
+      }, [name])
+    },
+    useWebSocket: () => ({}),
+  }
+})
 vi.mock('../../web/src/api/ws', () => ({ wsClient: new Proxy({}, { get: () => () => () => {} }) }))
 vi.mock('../../web/src/cache/session-cache', () => ({ getStreamState: () => undefined, trackSession: () => {} }))
 vi.mock('../../web/src/stores/session-status-store', () => ({ sessionStatusStore: { getStatus: () => null, subscribe: () => () => {} } }))
@@ -56,6 +72,12 @@ vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: ()
 
 const AT = Date.parse('2026-12-10T12:00:05.000Z')
 installPanelDom()
+// No layout here: everything on the page has a size, as what he sees has, a card drawn anew in another group too.
+;(Element.prototype as unknown as { getClientRects: () => unknown[] }).getClientRects = function (this: Element) { return this.isConnected ? [this.getBoundingClientRect()] : [] }
+// What a list let go is remembered for two seconds of this clock: each test starts past them.
+const clock = performance.now.bind(performance)
+let past = 0
+performance.now = () => clock() + past
 vi.useFakeTimers({ now: AT, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
 ;(globalThis as unknown as Record<string, unknown>).fetch = async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
 
@@ -122,34 +144,43 @@ const drawn = (t: OrgThread) => ({ lines: [...card(t).querySelectorAll('[data-te
 const ackKey = (t: OrgThread) => card(t).querySelector('[data-request][data-n="3"] button.org-thread-entry-ack:not([disabled])')!
 const answers = async () => { server.holds = false; await step(() => { for (const go of server.waiting.splice(0)) go() }) }
 
-/** The window goes from his sight, or comes back. No layout here: each card on the page is told to have a size, as one he sees has. */
+/** The window goes from his sight, or comes back. */
 const turn = (to: 'hidden' | 'visible') => step(() => {
-  for (const x of host.querySelectorAll('[data-testid="org-thread"]')) setBox(x, 600, 200)
   Object.defineProperty(document, 'visibilityState', { value: to, configurable: true })
   document.dispatchEvent(new Event('visibilitychange'))
 })
 
 const opensGroups = async () => { for (const shut of host.querySelectorAll('[data-testid="org-thread-group-head"][aria-expanded="false"]')) await step(() => click(shut)) }
 
-beforeEach(async () => {
-  requestSwitches(true)
+/** The page as he comes to it, in the look `on` switches. */
+async function opensPage(on: Record<string, boolean>, list: readonly OrgThread[]): Promise<void> {
+  if (root) await act(async () => { root!.unmount(); await settle() })
+  for (const k of Object.keys(flags)) delete flags[k]
+  Object.assign(flags, on)
   resetOrgThreadsForTest()
-  Object.assign(server, { list: fresh([SEEDLINGS, WRITES, NET, SHADE, BEDS, FOURTH]), holds: false, waiting: [] })
+  Object.assign(server, { list: fresh(list), holds: false, waiting: [], readsWait: false, reads: [] })
+  document.body.innerHTML = ''
   host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
   await step(() => root!.render(h(MemoryRouter, null, h(Pane))))
   await step(() => {}, 3_000)
   await opensGroups()
+}
+beforeEach(async () => {
+  requestSwitches(true)
+  await opensPage(REQUESTS, [SEEDLINGS, WRITES, NET, SHADE, BEDS, FOURTH])
 })
 afterEach(async () => {
   await answers()
   await act(async () => { root!.unmount(); await settle() })
+  root = null
   document.body.innerHTML = ''
   requestSwitches(false)
   vi.setSystemTime(AT)
+  past += 10_000
 })
-afterAll(() => { vi.useRealTimers() })
+afterAll(() => { performance.now = clock; vi.useRealTimers() })
 
 /** What he did on the card before his press: the line of the two opened, one of them read, all of it shown and folded again. */
 async function looksAround(t: OrgThread): Promise<void> {
@@ -223,5 +254,65 @@ describe('the others of the page, as he leaves and comes back', () => {
     await turn('visible')
     expect(card(WRITES).querySelector('[data-request][data-n="3"] textarea')).toBe(field)
     expect(field.value).toBe('And the far row')
+  })
+})
+
+/** Answer `n` of `t` is acknowledged on his phone: the server has it, and tells the page. */
+const onHisPhone = async (t: OrgThread, ...numbers: number[]) => {
+  const { optimistic } = await import('../../web/src/components/org/thread-drawn-now')
+  await step(() => {
+    const rows = server.list as OrgThread[]
+    server.list = rows.map((x) => (x.id === t.id ? optimistic(x, { ack_answers: numbers.flatMap((n) => { const m = x.messages[n - 1] as unknown as { id: string; answer: { at: string; text: string } }; return [{ id: `#${n} A1`, at: m.answer.at, words: m.answer.text }, { id: m.id, at: m.answer.at }] }) } as never, rows) : x))
+    for (const hear of [...server.changed]) hear({ taskId: NODE })
+  })
+}
+const readsCome = async () => { server.readsWait = false; await step(() => { for (const go of server.reads.splice(0)) go() }) }
+
+// 2026-12-29: acknowledged on his phone while the window was hidden, it stood open as he came back: the page reads only once shown.
+describe('handled on his phone while the window is hidden', () => {
+  const JOINED = { lines: ['AcknowledgedRequests 1 to 3'], alone: ['4'] }
+  it('the first read after he is back folds it', async () => {
+    await turn('hidden')
+    await onHisPhone(FOURTH, 3)
+    await step(() => {}, 3_000)
+    await turn('visible')
+    expect(drawn(FOURTH)).toEqual(JOINED)
+  })
+
+  it('a card with nothing left for him goes under Done', async () => {
+    await turn('hidden')
+    await onHisPhone(SEEDLINGS, 3)
+    await turn('visible')
+    expect(card(SEEDLINGS).getAttribute('data-group')).toBe('done')
+    expect(card(SEEDLINGS).querySelector('[data-testid="org-thread-boxes"]')).toBeNull()
+  })
+
+  it('what a later read says is handled stands as it stood: he looks', async () => {
+    await turn('hidden')
+    await onHisPhone(FOURTH, 3)
+    await turn('visible')
+    await onHisPhone(FOURTH, 4)
+    expect(drawn(FOURTH)).toEqual(JOINED)
+  })
+
+  it('a first read long after he is back folds nothing', async () => {
+    await turn('hidden')
+    await turn('visible')
+    await step(() => {}, 20_000)
+    await onHisPhone(FOURTH, 3)
+    expect(drawn(FOURTH)).toEqual({ lines: ['AcknowledgedRequests 1 to 2'], alone: ['3', '4'] })
+  })
+
+  it('a card he pressed in before that read came keeps what he opened', async () => {
+    await turn('hidden')
+    server.readsWait = true
+    await onHisPhone(FOURTH, 3)
+    await turn('visible')
+    const line = card(FOURTH).querySelector('[data-testid="org-request-read"]')!
+    await step(() => { line.dispatchEvent(new Event('pointerdown', { bubbles: true })); click(line) })
+    const opened = drawn(FOURTH)
+    expect(opened.alone).toEqual(['1', '2', '3', '4'])
+    await readsCome()
+    expect(drawn(FOURTH)).toEqual(opened)
   })
 })

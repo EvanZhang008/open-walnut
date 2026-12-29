@@ -21,6 +21,7 @@ import { paintedBeforeWrite } from '@/utils/write-after-paint';
 import { keepEqual } from '@/utils/keep-equal';
 import { pageNow, isAfter } from './page-clock';
 import { letGoOf } from './ack-stay-release';
+import { foldsWithFirstRead } from './fold-as-he-leaves';
 import { hearCardsRead, resetCardsReadForTest } from './cards-read';
 import { LEFT_HOLD_MS, drawLeft, leftAnswered, leftHolds, leftMark, overtaken, patchLeaves, type LeaveHow, type LeftMark } from './thread-left';
 import { readEnded, readGoesOut, readsShown, type ReadsInFlight } from './reads-in-flight';
@@ -274,6 +275,8 @@ function startRead(taskId: string, node: NodeThreads, whys: ReadonlySet<string>)
   const p: Promise<boolean | 'stale'> = fetchOrgThreads(taskId).then((next) => {
     // A later read of this node wins: an answer that comes back late is dropped.
     if (mine !== node.seq) return 'stale';
+    // The first read since he is back folds what was handled while he was away.
+    foldsWithFirstRead(taskId, began);
     hearCardsRead(taskId, next);
     // The marks this read overtook (his action filed, news after it, out of his sight anyway): the server's row now.
     let dropped = false;

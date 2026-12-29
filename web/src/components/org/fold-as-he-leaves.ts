@@ -3,7 +3,8 @@
  * gone, switched out and back, what is grayed out goes back to hidden"). He leaves as another page of Walnut covers Home, or as the
  * window or its tab is hidden: nothing of it is on the screen then, so no row moves under his eyes, and what he read
  * nearest the middle of his view stands where it stood as he comes back. A list taken off the page is drawn anew as it returns.
- * What was done with elsewhere meanwhile (his phone, the agent) folds as he comes back, before the first frame he sees of it.
+ * What was done with elsewhere meanwhile (his phone, the agent) folds as he comes back, before the first frame he sees of it;
+ * a hidden window reads its threads only once it is shown, so there it folds with the first read he comes back to.
  */
 import { flushSync } from 'react-dom';
 import { holdInBox, keepAt, placeInList, scrollerOf, type Place } from '@/hooks/scroll-jump';
@@ -13,7 +14,7 @@ import { insideAwayHome } from '@/utils/home-away';
 export const CARDS = '.org-thread, .thread-time-item';
 
 /** Words he did not send are in a field of it: its box stays open, grey or not (2026-12-29: held by another row, what he wrote in went 2,502 px down). */
-const holdsWords = (x: Element): boolean => [...x.querySelectorAll('textarea')].some((f) => !!f.value.trim());
+export const holdsWords = (x: Element): boolean => [...x.querySelectorAll('textarea')].some((f) => !!f.value.trim());
 /** It asks him or is not done with: no fold takes it. */
 const standsAsHeFolds = (x: Element): boolean => !x.matches('.org-request-fold, .is-line') && (x.matches('[data-kind="decision"]') || !!x.querySelector('[data-needs-him]') || holdsWords(x) || !x.matches('[data-grey], [data-late]'));
 /**
@@ -31,17 +32,20 @@ export function heldRows(card: Element, view: DOMRect, folding: readonly Element
 }
 
 interface Leaving { /** It holds something to fold, and he does not type or speak in it. */ ends: () => boolean; fold: () => void }
-/** What folds as he leaves: a card, or a list of items, by its element. */
-const folds = new Map<HTMLElement, Leaving>();
+/** What folds as he leaves, with the card or the list of items it is in: a card has more than one (its Requests, what he opened of it by hand). */
+const folds = new Map<Leaving, HTMLElement>();
 const homes = new WeakMap<Element, true>();
 /** The greys of a list (stay-clear-all.ts): what he pressed and could still undo there is let go as he leaves, so none of it stands open for that. */
 const greys = new Set<Greys>();
-interface Greys { /** It holds a grey it can let go. */ any: () => boolean; letGo: () => void }
+/** Which greys stay as the others go: those of threads `but`, and with `his` every one of his own presses (what another's write took goes). */
+export interface GreysStay { but: ReadonlySet<string>; his: boolean }
+interface Greys { /** It holds a grey it can let go. */ any: (stay: GreysStay) => boolean; letGo: (stay: GreysStay) => void }
 /** `of` lets go of its greys as he leaves the page. The returned undo ends that. */
 export function greysTillHeLeaves(of: Greys): () => void { greys.add(of); return () => { greys.delete(of); }; }
 
 /** One thing that may stand still, and the place it stands at. `id`: the thread of a card, which may be drawn anew as its one line. */
-interface Hold { el: HTMLElement; at: Place; id?: string | undefined }
+interface Hold { el: HTMLElement; at: Place; id?: string | undefined; /** The group it stood in: gone to another one, its place is no more. */ group?: string | undefined }
+const groupOf = (el: Element): string | undefined => el.closest<HTMLElement>('[data-testid="org-thread-group"]')?.dataset.group;
 /** Answers and decisions he has not dealt with, and Requests that hold one: no fold takes them. */
 const STANDS = '.org-thread-boxes > li, .org-request-response[data-needs-him], [data-decision-box]';
 
@@ -57,23 +61,27 @@ function toHold(box: HTMLElement | null): Hold[] {
   // Of two as near, the smaller: more of its card may fold over it inside the larger.
   const near = rows.filter(({ r }) => sees(r)).sort((a, b) => off(a.r) - off(b.r) || a.r.height - b.r.height), heads = cards.filter(({ r }) => r.top >= view.top), over = cards[0];
   const beside = over ? rows.filter(({ el, r }) => !sees(r) && over.el.contains(el)).sort((a, b) => off(a.r) - off(b.r)).slice(0, 2) : [];
-  const hold = ({ el, r }: { el: HTMLElement; r: DOMRect }, top = r.top): Hold => ({ el, at: placeInList(el, top), id: el.matches(CARDS) ? el.dataset.threadId : undefined });
+  const hold = ({ el, r }: { el: HTMLElement; r: DOMRect }, top = r.top): Hold => ({ el, at: placeInList(el, top), ...(el.matches(CARDS) ? { id: el.dataset.threadId, group: groupOf(el) } : {}) });
   return [...near.slice(0, 6).map((x) => hold(x)), ...heads.slice(0, 2).map((x) => hold(x)), ...beside.map((x) => hold(x, Math.min(Math.max(x.r.top, view.top + 8), low))), ...(over ? [hold(over, view.top + 8)] : [])];
 }
 
 type Held = ReadonlyMap<HTMLElement | null, readonly Hold[]>;
-function leave(of: (el: HTMLElement) => boolean): Held | null {
-  const held = new Map<HTMLElement | null, Hold[]>(), go: Leaving[] = [], greyed = [...greys].filter((x) => x.any());
+const NONE: GreysStay = { but: new Set(), his: false };
+/** Folds what `of` says of the cards, and lets the greys go but those that `stay`. `stood`: the places to hold, read before the page drew something new. */
+function leave(of: (el: HTMLElement) => boolean, stay = NONE, stood?: Held): Held | null {
+  const held = new Map<HTMLElement | null, readonly Hold[]>(stood), go: Leaving[] = [], greyed = [...greys].filter((x) => x.any(stay));
   // Every place is read before the first of them folds.
-  for (const [el, x] of folds) {
-    if (!of(el) || !el.getClientRects().length || !(greyed.length || x.ends())) continue;
+  for (const [x, el] of folds) {
+    if (!of(el) || !el.getClientRects().length) continue;
+    const ends = x.ends();
+    if (!greyed.length && !ends) continue;
     const box = scrollerOf(el);
     if (!held.has(box)) held.set(box, toHold(box));
-    if (x.ends()) go.push(x);
+    if (ends) go.push(x);
   }
   if (!go.length && !greyed.length) return null;
   // Drawn now, not a moment later: he may be back by then, and it would move under his eyes.
-  flushSync(() => { for (const x of greyed) x.letGo(); for (const x of go) x.fold(); });
+  flushSync(() => { for (const x of greyed) x.letGo(stay); for (const x of go) x.fold(); });
   return held;
 }
 
@@ -82,7 +90,7 @@ function stand(held: Held): void {
   for (const [box, all] of held) {
     for (const h of all) {
       const el = h.el.isConnected ? h.el : h.id ? (box ?? document).querySelector<HTMLElement>(`:is(${CARDS})[data-thread-id="${CSS.escape(h.id)}"]`) : null;
-      if (!el) continue;
+      if (!el || (h.id && groupOf(el) !== h.group)) continue;
       keepAt(el, h.at);
       if (box) holdInBox(box, { el });
       break;
@@ -90,18 +98,51 @@ function stand(held: Held): void {
   }
 }
 
-let gone = false;
+/** A read asked for this soon after he is back is the one that catches the page up; a later one is news while he looks (ms). */
+const CATCH_UP_MS = 5_000;
+/** He came back at `at`, having left at `left`: the node lists read since, and the cards he pressed or typed in since, which are in his hands. */
+let back: { left: number; at: number; read: Set<string>; touched: Set<Element> } | null = null;
+const touches = (e: Event): void => { const card = (e.target as Element | null)?.closest?.(CARDS); if (card) back?.touched.add(card); };
+const TOUCHES = ['pointerdown', 'keydown', 'click'] as const;
+let gone = false, left = 0;
 const hidden = (): void => {
   const was = gone;
   gone = document.visibilityState === 'hidden';
+  if (gone && !was) left = Date.now();
+  if (gone || was) for (const kind of TOUCHES) document[!gone && folds.size ? 'addEventListener' : 'removeEventListener'](kind, touches, true);
+  back = was && !gone ? { left, at: Date.now(), read: new Set(), touched: new Set() } : gone ? null : back;
   const held = gone || was ? leave(() => true) : null;
   if (held) stand(held);
 };
 
+/**
+ * An answer for the threads of `node`, asked for at `asked`, is about to be drawn. The first one since he is back says what was handled
+ * while he was away: that folds in the same frame, before he sees it stand open. A later one, or one asked for long after he came,
+ * tells him something while he looks, and folds nothing; nor does a card fold that he pressed or typed in since he is back.
+ */
+export function foldsWithFirstRead(node: string, asked: number): void {
+  const now = back;
+  // One asked for before he left says nothing of the time he was away: the next one does.
+  if (!now || gone || asked < now.left || now.read.has(node)) return;
+  now.read.add(node);
+  if (asked > now.at + CATCH_UP_MS) return;
+  const stood = new Map<HTMLElement | null, readonly Hold[]>();
+  for (const el of new Set(folds.values())) { const box = el.getClientRects().length ? scrollerOf(el) : undefined; if (box !== undefined && !stood.has(box)) stood.set(box, toHold(box)); }
+  // After the store took it, before React would draw it on its own.
+  queueMicrotask(() => {
+    if (back !== now) return;
+    flushSync(() => {});
+    // By its thread too: the read may have drawn the card anew. A list (the Time view) is in his hands with any card of it.
+    const touched = [...now.touched], but = new Set(touched.flatMap((x) => (x as HTMLElement).dataset.threadId ?? []));
+    const held = leave((el) => !touched.some((x) => el.contains(x)) && !but.has(el.dataset.threadId ?? ''), { but, his: true }, stood);
+    if (held) stand(held);
+  });
+}
+
 /** Folds what is done with in `el`, a card or a list, as he leaves the page it is on. The returned undo ends that. */
 export function onLeaving(el: HTMLElement, x: Leaving): () => void {
   if (!folds.size) document.addEventListener('visibilitychange', hidden);
-  folds.set(el, x);
+  folds.set(x, el);
   // Home behind another page: its class says so. Its layout is skipped meanwhile and no keeper reads it, so what he read is put back as it shows, before that frame is drawn.
   const home = el.closest('.main-page-wrapper');
   if (home && !homes.has(home) && typeof MutationObserver !== 'undefined') {
@@ -118,5 +159,5 @@ export function onLeaving(el: HTMLElement, x: Leaving): () => void {
       held = null;
     }).observe(home, { attributes: true, attributeFilter: ['class'] });
   }
-  return () => { if (folds.get(el) === x) folds.delete(el); if (!folds.size) document.removeEventListener('visibilitychange', hidden); };
+  return () => { folds.delete(x); if (!folds.size) document.removeEventListener('visibilitychange', hidden); };
 }
