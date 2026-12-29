@@ -51,6 +51,23 @@ const LAG_EVERY = SUBTRACT_RATE * 2;
 /** Looks in a row, with sound played, in which the mic followed it nowhere: the mic does not hear the speaker (headphones). */
 const ABSENT_AFTER = 6;
 /**
+ * And sooner, in a sound that begins after a silence, where the mic just stays at the room's level
+ * (`staysAtRoom`): asked every LAG_EARLY_EVERY from this long after the longest delay on, so the sound's
+ * first tenths of a second would be in the mic by then at any delay. Six looks take 2.1 s, and until they
+ * were over a lone "Stop." 1 s into the first answer got no clip in any of 9 takes with headphones (2026-12-28).
+ */
+const UNHEARD_AFTER = SUBTRACT_RATE * 0.15;
+/** It is judged by the level of stretches this long. */
+const UNHEARD_BLOCK = SUBTRACT_RATE / 10;
+/**
+ * The mic stays at the room's level when its loudest stretch since the sound began is under this many times its
+ * quietest one, and under this share of the sound's. The first is about the finder's own bar for a loud
+ * sound (3 times the room, stop-word.ts): an echo that hides under it cuts no clip. A minute of a room's
+ * low rumble never came over 1.75. The second keeps out a sound still too soft to tell.
+ */
+const UNHEARD_OVER_QUIETEST = 2;
+const UNHEARD_SHARE = 0.1;
+/**
  * A sound that has only just begun, after a silence as long as the window: the long delays cannot be
  * judged yet (their echo has not reached the mic), and waiting for them kept the first answer of a
  * conversation in the mic for its first second. So until the sound has lasted as long as the longest
@@ -329,6 +346,8 @@ export class EchoSubtractor {
   private leftPower = 0;
   /** The mic does not hear what is played (headphones): nothing to subtract, the mic is what is left. */
   private absent = false;
+  /** The same, told from the mic's level alone in the sound that plays now (UNHEARD_AFTER). The looks for a delay go on. */
+  private unheard = false;
   private missed = 0;
   /** A delay found where no filter is, waiting to be found a second time before a filter is put there. */
   private candidate: number | null = null;
@@ -361,7 +380,7 @@ export class EchoSubtractor {
    * or the room has been learned for a while, or the mic does not hear the speaker at all.
    */
   get ready(): boolean {
-    return this.back === null ? this.absent : this.fell || this.settled >= SETTLE_SAMPLES;
+    return this.back === null ? this.absent || this.unheard : this.fell || this.settled >= SETTLE_SAMPLES;
   }
 
   /** How much of the mic is left now (0..1, over the last tenth of a second of sound); null while nothing is taken out. */
@@ -398,7 +417,10 @@ export class EchoSubtractor {
       this.ringPos = (this.ringPos + 1) % LAG_WINDOW;
       if (this.ringFilled < LAG_WINDOW) this.ringFilled++;
       if (played > LAG_MIN_RMS || played < -LAG_MIN_RMS) {
-        if (this.silent >= LAG_WINDOW) this.sounding = 0;
+        if (this.silent >= LAG_WINDOW) {
+          this.sounding = 0;
+          this.unheard = false;
+        }
         this.silent = 0;
       } else if (this.silent < LAG_WINDOW) this.silent++;
       if (this.sounding < LAG_WINDOW) this.sounding++;
@@ -475,7 +497,35 @@ export class EchoSubtractor {
         this.sinceLag = 0;
         this.findLag();
       }
+      if (searching && !this.unheard && this.sounding < LAG_WINDOW && this.sounding >= this.maxLag + UNHEARD_AFTER && this.sounding % LAG_EARLY_EVERY === 0) this.unheard = this.staysAtRoom();
     }
+  }
+
+  /**
+   * Whether the mic stayed at the room's own level since the sound began, though the sound was loud
+   * long enough ago to be in it at any delay (UNHEARD_AFTER). A speaker that is heard, someone who talks and
+   * a place already seen once by a look for the delay all say no, and then the looks decide as before.
+   */
+  private staysAtRoom(): boolean {
+    if (this.back !== null || this.candidate !== null) return false;
+    const N = this.layOut();
+    const level = (x: Float32Array, from: number): number => {
+      let sum = 0;
+      for (let i = from; i < from + UNHEARD_BLOCK; i++) sum += x[i]! * x[i]!;
+      return Math.sqrt(sum / UNHEARD_BLOCK);
+    };
+    let quietest = Infinity;
+    let loudest = 0;
+    let played = 0;
+    for (let from = N - UNHEARD_BLOCK; from >= 0; from -= UNHEARD_BLOCK) {
+      const heard = level(this.micFlat, from);
+      quietest = Math.min(quietest, heard);
+      if (from < N - this.sounding) continue;
+      loudest = Math.max(loudest, heard);
+      if (from + UNHEARD_BLOCK <= N - this.maxLag) played = Math.max(played, level(this.refFlat, from));
+    }
+    // (A mic that delivers nothing says nothing: both its stretches are zero.)
+    return loudest < UNHEARD_OVER_QUIETEST * quietest && loudest < UNHEARD_SHARE * played;
   }
 
   /**
