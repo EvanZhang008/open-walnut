@@ -471,14 +471,15 @@ interface Handled { /** The key of the one line they are; null: they stand whole
 
 /**
  * What he is done with side by side, in one line whichever boxes it came in, his own words among it too (useSaidAway); the rest as it
- * stands. `put`: it goes in a line, the one named. Words of his with no answer beside them make no line. Pure.
+ * stands. A decision between makes no two lines of it (2026-12-29): it goes in the one before. `put`: it goes in a line, the one named.
+ * Words of his with no answer beside them make no line. Pure.
  */
 function handledRuns(all: readonly Entry[], threadId: string, put: (e: Entry, line: string) => boolean): Handled[] {
   const out: Handled[] = [];
   for (const e of all) {
-    const end = out[out.length - 1], line = end?.line ?? `request-read\n${threadId}\n${e.key}`;
-    const goes = put(e, line) ? line : null;
-    if (end && end.line === goes) end.of.push(e); else out.push({ line: goes, of: [e] });
+    const first = out.filter((r) => r.of.some((x) => !x.node)).pop(), line = first?.line ?? `request-read\n${threadId}\n${e.key}`;
+    const goes = put(e, line) ? line : null, to = goes ? first : out[out.length - 1];
+    if (to && to.line === goes) to.of.push(e); else out.push({ line: goes, of: [e] });
   }
   return out.map((r) => (r.of.some((e) => e.x) ? r : { ...r, line: null }));
 }
@@ -639,7 +640,9 @@ function useReadAsDrawn(threadId: string, pieces: readonly Piece[], holds: boole
   const waited = (x: Piece): boolean => !!x.p.answered?.some((m) => waitedAsDrawn(threadId, m.id)), whole = (x: Piece): boolean => owes(x) && !place(x);
   for (const x of pieces) {
     const at = by(x), read = `pressed ${at}`, alone = `apart ${at}`;
-    if (!line.has(at)) { line.set(at, holds && isThrough(x) && !whole(x) && (place(x) || !waited(x)) && !(line.drawn && news(x)) && !x.p.answered?.some((m) => answeredInFront(threadId, m.id))); line.set(read, greyed(x)); line.set(alone, line.get(at) && place(x) && (owes(x) || waited(x))); }
+    // Words of his thread's older shape get a name with the first thing he does there: drawn already, they fold for that no more than any (2026-12-29).
+    const same = line.has(at) ? '' : `words ${flat(x.p.text ?? '')}`, was = line.drawn && line.has(same) ? line.get(same) : null;
+    if (!line.has(at)) { line.set(at, was !== null ? was && isThrough(x) : holds && isThrough(x) && !whole(x) && (place(x) || !waited(x)) && !(line.drawn && news(x)) && !x.p.answered?.some((m) => answeredInFront(threadId, m.id))); line.set(read, greyed(x)); line.set(alone, line.get(at) && place(x) && (owes(x) || waited(x))); if (x.p.text) line.set(same, line.get(at)); }
     // His press reads it in this drawing (he had marked it unread, in a line he opened): it greys where it stands.
     else if (greyed(x) && !line.get(read)) line.set(at, false);
   }

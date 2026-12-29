@@ -309,6 +309,15 @@ describe.each([['one look', false], ['the lighter card', true]] as const)('a Req
     expect(said.map(times), words(host)).toEqual([1, 1, 1])
     expect([...said].sort((a, b) => words(host).indexOf(a) - words(host).indexOf(b)), words(host)).toEqual(said)
   })
+  // 2026-12-29: a decision that waits between two answers he had read made two lines of them.
+  it('what he has read before a decision that waits and after it is one line, and the decision stands', async () => {
+    const waits = asked(820, 300, 'plant the three beds by the wall', { id: FIRST, round: 'G', asks: 'Plant the three beds', replies: [reply(290, 'The first bed is dug.', { name: 'G1', ...read(280) }), ask('G3', 270, 'What goes in the first bed?', 'ask-bed-1'), reply(200, 'The compost is in.', { name: 'G4', ...read(150) })] })
+    await load(row(200, [waits], { ...needs(270, 'What goes in the first bed?', 'ask-bed-1'), reply: 'The compost is in.', replyAt: at(200) }))
+    const lines = () => host.querySelectorAll('[data-testid="org-request-read"], [data-testid="org-request-earlier"]')
+    expect([lines().length, times('What goes in the first bed?'), times('The first bed is dug.'), times('The compost is in.')], words(host)).toEqual([1, 1, 0, 0])
+    await press(lines()[0]!)
+    expect([lines().length, times('What goes in the first bed?'), times('The first bed is dug.'), times('The compost is in.')], 'opened').toEqual([1, 1, 1, 1])
+  })
   it('it folds as the card is next drawn, never under his eyes, and neither do his words once somebody replies', async () => {
     const mine = () => Array.from(host.querySelectorAll('.org-request-said')).map(words).filter((x) => x.includes('same')).length
     await load(STEPS[0]![1])
