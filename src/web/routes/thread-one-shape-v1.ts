@@ -35,10 +35,15 @@
  *                                                by id; then with dry_run_at given the time they were put
  *                                                `reply: "opener"` is the thread's own first post; { ..., closed: true } one on a closed
  *                                                thread, which stays closed (refused `closed` without it)
- *     { step: "answered_by", dry_run: true, answers?: [{ thread, message, reply }], no_answer?: [{ thread, message }] }
+ *     { step: "answered_by", dry_run: true, answers?: [{ thread, message, reply }], no_answer?: [{ thread, message }],
+ *       did_ask?: [{ thread, message, reply? }], not_by?: [{ thread, message, reply }] }
  *                                                his messages that read as answered by nobody and are not, by id: a reply
  *                                                under another request of the thread answers it too, or it asked for
  *                                                nothing; then with dry_run_at written, no word, act, read mark or time
+ *                                                `did_ask`: marked as asking for nothing and it does ask, so the mark goes,
+ *                                                and `reply` answers it; `waits` says which then wait for an answer.
+ *                                                `not_by`: that reply was said before it, so it is its answer no more.
+ *                                                With no list it writes nothing, and `answered_by.early` names those
  *     { step: "old_texts", dry_run: true }       first posts and answers no message says, by the message each gets; then with
  *                                                dry_run_at each gets it, to the letter, as old as it is, where nothing he
  *                                                sees changes. `texts.left` names those left as they are, with why, and
@@ -48,9 +53,6 @@
  *                                                letter, and `copies.lost`, the lines that stand nowhere after it, is 0
  *     { step: "asks_filed", dry_run: true }      decisions only their card shows, by the message each gets; then with dry_run_at
  *                                                each gets the message that asks it. By name alone, again when there are more
- *     { step: "asks_nothing", dry_run: true }    his messages that only thank or agree, by id; then with dry_run_at each holds
- *                                                that it asks for nothing (ThreadMessage.asksNothing). By name alone, again when
- *                                                there are more; `asks_nothing.otherwise` is what the mark reads unlike the words
  *     { step: "merges_said", dry_run: true }     merges made before each wrote a message on the thread that stays, by the message
  *                                                each gets, at its own time and handled; then with dry_run_at; made only when
  *                                                named, that step alone, again whenever there are more
@@ -135,7 +137,8 @@ function badList(b: Record<string, unknown>): string | null {
   if ((b.chat !== undefined || dryOf('chat_answers')) && !(dryOf('chat_answers') && named(b.chat, ['thread', 'message', 'at']))) return 'chat'
   if ((b.place !== undefined || dryOf('placed')) && !(dryOf('placed') && named(b.place, ['thread', 'reply', 'message']))) return 'place'
   if ((b.join !== undefined || dryOf('one_request')) && !(dryOf('one_request') && named(b.join, ['thread', 'keep', 'join'], ['title']))) return 'join'
-  if (b.answers === undefined && b.no_answer === undefined) return dryOf('answered_by') ? 'answers' : null
+  if (b.not_by !== undefined && !(dryOf('answered_by') && named(b.not_by, ['thread', 'message', 'reply']))) return 'not_by'
+  if (b.did_ask !== undefined && !(dryOf('answered_by') && named(b.did_ask, ['thread', 'message'], ['reply']))) return 'did_ask'
   if (b.answers !== undefined && !(dryOf('answered_by') && named(b.answers, ['thread', 'message', 'reply']))) return 'answers'
   return b.no_answer !== undefined && !(dryOf('answered_by') && named(b.no_answer, ['thread', 'message'])) ? 'no_answer' : null
 }
@@ -149,7 +152,7 @@ threadOneShapeV1Router.post('/org/threads-one-shape', async (req: Request, res: 
   try {
     if (isFollower()) { primaryOnly(res); return }
     const b = (req.body ?? {}) as Record<string, unknown>
-    const bad = Object.keys(b).find((k) => !['dry_run', 'dry_run_at', 'nodes', 'restore', 'written', 'step', 'history', 'settle', 'answers', 'no_answer', 'reword', 'asks', 'pairs', 'chat', 'place', 'join', 'skip'].includes(k))
+    const bad = Object.keys(b).find((k) => !['dry_run', 'dry_run_at', 'nodes', 'restore', 'written', 'step', 'history', 'settle', 'answers', 'no_answer', 'did_ask', 'not_by', 'reword', 'asks', 'pairs', 'chat', 'place', 'join', 'skip'].includes(k))
       ?? (b.dry_run !== undefined && typeof b.dry_run !== 'boolean' ? 'dry_run' : b.dry_run_at !== undefined && typeof b.dry_run_at !== 'string' ? 'dry_run_at'
         : b.nodes !== undefined && !ids(b.nodes) ? 'nodes' : b.skip !== undefined && (!ids(b.skip) || b.skip.some((x) => x.trim().length < SKIP_MIN) || b.restore !== undefined) ? 'skip' : b.restore !== undefined && b.restore !== 'all' && !ids(b.restore) ? 'restore'
           : b.written !== undefined && (typeof b.written !== 'string' || !b.written || b.restore === undefined || b.step === undefined) ? 'written'
@@ -160,7 +163,7 @@ threadOneShapeV1Router.post('/org/threads-one-shape', async (req: Request, res: 
     const o = { dryRun: b.dry_run === true, dryRunAt: b.dry_run_at as string | undefined, by: String((await callerOf(req)).by) }
     const history = b.history === undefined ? undefined : await keptHistory(b.history as string)
     if (history === null) { sendV1Error(res, 400, 'bad_input', 'history: name a folder inside the data folder or a Walnut task directory.'); return }
-    const run: Promise<ShapeReport | BackReport> = b.restore !== undefined ? takeOneShapeBack(b.restore as 'all' | string[], { ...o, step: b.step as ShapeStep | undefined, written: b.written as string | undefined }) : runOneShape({ ...o, skip: b.skip as string[] | undefined, nodes: b.nodes as string[] | undefined, step: b.step as ShapeStep | undefined, ...(history ? { history } : {}), ...(b.settle ? { settle: b.settle as SettleItem[] } : {}), ...(b.pairs ? { pairs: b.pairs as PairItem[] } : {}), ...(b.reword ? { reword: b.reword as RewordItem[] } : {}), ...(b.asks ? { asks: b.asks as GivenItem[] } : {}), ...(b.chat ? { chat: b.chat as ChatAnswerItem[] } : {}), ...(b.place ? { place: b.place as PlaceItem[] } : {}), ...(b.join ? { join: b.join as JoinItem[] } : {}), ...(b.answers || b.no_answer ? { answered: [...(b.answers ?? []) as AnsweredItem[], ...(b.no_answer ?? []) as AnsweredItem[]] } : {}) })
+    const run: Promise<ShapeReport | BackReport> = b.restore !== undefined ? takeOneShapeBack(b.restore as 'all' | string[], { ...o, step: b.step as ShapeStep | undefined, written: b.written as string | undefined }) : runOneShape({ ...o, skip: b.skip as string[] | undefined, nodes: b.nodes as string[] | undefined, step: b.step as ShapeStep | undefined, ...(history ? { history } : {}), ...(b.settle ? { settle: b.settle as SettleItem[] } : {}), ...(b.pairs ? { pairs: b.pairs as PairItem[] } : {}), ...(b.reword ? { reword: b.reword as RewordItem[] } : {}), ...(b.asks ? { asks: b.asks as GivenItem[] } : {}), ...(b.chat ? { chat: b.chat as ChatAnswerItem[] } : {}), ...(b.place ? { place: b.place as PlaceItem[] } : {}), ...(b.join ? { join: b.join as JoinItem[] } : {}), ...(b.answers || b.no_answer || b.did_ask || b.not_by ? { answered: [...(b.answers ?? []) as AnsweredItem[], ...(b.no_answer ?? []) as AnsweredItem[], ...((b.did_ask ?? []) as AnsweredItem[]).map((x) => ({ ...x, did_ask: true as const })), ...((b.not_by ?? []) as AnsweredItem[]).map((x) => ({ ...x, not_by: true as const }))] } : {}) })
     const report = await within(run, runHoldMs(req))
     if (report === TIMED_OUT) { run.catch(() => undefined); res.status(202).json({ running: true }); return }
     res.json(report)

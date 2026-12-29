@@ -84,9 +84,11 @@ it('counts, writes only what was counted, and takes it back', async () => {
   const none = await call('POST', SHAPE, { dry_run: true, step: 'settled', settle: [{ thread: 'th-1', reply: 'rp-1', unread: true }] })
   expect([none.status, none.body.settled]).toEqual([200, { marked: [], folded: [], unread: [], refused: [{ thread: 'th-1', reply: 'rp-1', why: 'no_thread' }] }])
   // The list of his messages that were answered elsewhere: for its own dry run alone, each named in full.
-  for (const o of [{}, { answers: [] }, { answers: [{ thread: 'th-1', message: 'tm-1' }] }, { no_answer: [{ thread: 'th-1', message: 'tm-1', reply: 'rp-1' }] }, { dry_run: false, no_answer: [{ thread: 'th-1', message: 'tm-1' }] }, { step: 'settled', answers: [{ thread: 'th-1', message: 'tm-1', reply: 'rp-1' }] }]) expect((await call('POST', SHAPE, { dry_run: true, step: 'answered_by', ...o })).body.error.code, JSON.stringify(o)).toBe('bad_input')
+  for (const o of [{ answers: [] }, { answers: [{ thread: 'th-1', message: 'tm-1' }] }, { no_answer: [{ thread: 'th-1', message: 'tm-1', reply: 'rp-1' }] }, { dry_run: false, no_answer: [{ thread: 'th-1', message: 'tm-1' }] }, { step: 'settled', answers: [{ thread: 'th-1', message: 'tm-1', reply: 'rp-1' }] }]) expect((await call('POST', SHAPE, { dry_run: true, step: 'answered_by', ...o })).body.error.code, JSON.stringify(o)).toBe('bad_input')
+  // With no list it only looks.
+  expect((await call('POST', SHAPE, { dry_run: true, step: 'answered_by' })).body).toMatchObject({ dry_run: true, nodes: { to_write: 0 }, answered_by: { early: { count: 0 } } })
   const nobody = await call('POST', SHAPE, { dry_run: true, step: 'answered_by', answers: [{ thread: 'th-1', message: 'tm-1', reply: 'rp-1' }], no_answer: [{ thread: 'th-1', message: 'tm-2' }] })
-  expect([nobody.status, nobody.body.answered_by]).toEqual([200, { answers: [], no_answer: [], refused: [{ thread: 'th-1', message: 'tm-1', reply: 'rp-1', why: 'no_thread' }, { thread: 'th-1', message: 'tm-2', why: 'no_thread' }] }])
+  expect([nobody.status, nobody.body.answered_by]).toEqual([200, { answers: [], no_answer: [], did_ask: [], not_by: [], early: { count: 0, first: [], more: 0 }, refused: [{ thread: 'th-1', message: 'tm-1', reply: 'rp-1', why: 'no_thread' }, { thread: 'th-1', message: 'tm-2', why: 'no_thread' }] }])
   // The list of words to put otherwise: at most 50, each named in full, for its own dry run alone.
   const word = { thread: 'th-1', reply: 'rp-1', from: 'a pear', to: 'a plum' }
   for (const o of [{}, { reword: [] }, { reword: [{ ...word, to: '' }] }, { reword: [{ ...word, at: 'now' }] }, { reword: Array.from({ length: 51 }, () => word) }, { dry_run: false, reword: [word] }, { step: 'settled', reword: [word] }]) {
@@ -163,12 +165,14 @@ it('counts, writes only what was counted, and takes it back', async () => {
   // The two of his; the thread's first post is a Request too (request-groups.ts FIRST_POST), and no step here touches it.
   const drawn = async () => ((await thread(id)).requests ?? []).filter((r: any) => !r.ids.includes('opener')).map((r: any) => [r.ids, r.title])
   const apartNow = await drawn()
-  expect(apartNow).toEqual([[[a], 'The fig'], [[b], 'The hedge']])
+  // The thread's first post is a Request of its own, before his.
+  const first = [['opener', expect.any(String)], 'Pruning the pears']
+  expect(apartNow).toEqual([first, [[a], 'The fig'], [[b], 'The hedge']])
   const pairOf = await call('POST', SHAPE, { dry_run: true, step: 'one_request', join: [two, { thread: id, keep: a, join: b }] })
   expect([pairOf.status, pairOf.body.not_adding_up.count, pairOf.body.one_request.joined, pairOf.body.one_request.refused]).toEqual([200, 0, [{ node: task, thread: id, keep: a, join: b, into: expect.any(Number), from: expect.any(Number), messages: 2 }], [{ ...two, why: 'no_thread' }]])
   const oneNow = await call('POST', SHAPE, { dry_run_at: pairOf.body.at, step: 'one_request' })
   expect([oneNow.status, oneNow.body.nodes.written]).toEqual([200, 1])
-  expect(await drawn()).toEqual([[[a, b], 'The fig']])
+  expect(await drawn()).toEqual([first, [[a, b], 'The fig']])
   const two2 = { restore: 'all', step: 'one_request', written: oneNow.body.at }
   expect((await call('POST', SHAPE, { ...two2, dry_run_at: (await call('POST', SHAPE, { ...two2, dry_run: true })).body.at })).status).toBe(200)
   expect(await drawn()).toEqual(apartNow)
@@ -204,7 +208,7 @@ it('the repairs of old cards, beside a card that was moved, one that was merged 
     card(4, { closed: { how: 'dropped', at: at(100), by: BY }, mergedInto: { id: th(1), title: 'The frame', at: at(100) }, messages: [his(44, 10, { answer: slot })] }),
     asks(5), asks(6),
     card(7, { tno: undefined, messages: [his(47, 10, { req: undefined, round: undefined, n: undefined, answer: slot })] }),
-    card(8, { state: 'working', messages: [his(48, 10, { text: 'ok, thanks' })] }),
+    card(8, { state: 'working', messages: [his(48, 10, { text: 'ok, thanks', asksNothing: true })] }),
   ].map((c) => JSON.parse(JSON.stringify(c)) as Raw)
   await rewriteThreads(task, (stored) => ({ file: { ...(stored as object), threads: [...(stored as { threads: Raw[] }).threads, ...cards] } as never, ids: new Set(cards.map((c) => c.id)) }))
   await readThreads(task)
@@ -213,8 +217,8 @@ it('the repairs of old cards, beside a card that was moved, one that was merged 
   const was = await kept(), seen = await drawn()
   expect(Object.keys(was)).toHaveLength(cards.length)
   const writes: string[] = [], said: string[] = []
-  for (const [step, part] of [['old_texts', 'texts'], ['copies_joined', 'copies'], ['asks_filed', 'asks'], ['asks_nothing', 'asks_nothing']] as const) {
-    const dry = await call('POST', SHAPE, { dry_run: true, step, nodes: [task] })
+  for (const [step, part] of [['old_texts', 'texts'], ['copies_joined', 'copies'], ['asks_filed', 'asks'], ['answered_by', 'answered_by']] as const) {
+    const dry = await call('POST', SHAPE, { dry_run: true, step, nodes: [task], ...(step === 'answered_by' ? { did_ask: [{ thread: th(8), message: 'tm-000000000948' }] } : {}) })
     expect([dry.status, dry.body.not_adding_up.count], dry.text).toEqual([200, 0])
     const wrote = await call('POST', SHAPE, { dry_run_at: dry.body.at, step, nodes: [task] })
     expect([wrote.status, wrote.body.nodes.written, wrote.body[part]], wrote.text).toEqual([200, 1, dry.body[part]])
@@ -229,9 +233,10 @@ it('the repairs of old cards, beside a card that was moved, one that was merged 
   for (const n of [5, 6]) expect(now[th(n)]!.messages[0].replies.map((r: Raw) => [r.text, r.askId])).toEqual(expect.arrayContaining([[slot.text, undefined], [ASK, `wood-${n}`]]))
   // From before numbers: numbered as the next write would, its answer a message.
   expect(now[th(7)]).toMatchObject({ tno: expect.any(Number), messages: [{ req: expect.any(Number), round: 'A', replies: [{ name: 'A1', text: slot.text }] }] })
-  // His thanks says itself that it asks for nothing.
-  expect(now[th(8)]).toEqual({ ...was[th(8)], messages: [{ ...was[th(8)]!.messages[0], asksNothing: true }] })
-  for (const [step, written] of [['asks_nothing', writes[3]], ['asks_filed', writes[2]], ['copies_joined', writes[1]], ['old_texts', writes[0]]] as const) {
+  // Marked as asking for nothing, and it does ask: the mark is off, and nothing else moved.
+  const { asksNothing: _mark, ...asked } = was[th(8)]!.messages[0]
+  expect(now[th(8)]).toEqual({ ...was[th(8)], messages: [asked] })
+  for (const [step, written] of [['answered_by', writes[3]], ['asks_filed', writes[2]], ['copies_joined', writes[1]], ['old_texts', writes[0]]] as const) {
     const o = { restore: 'all', step, written }, dry = await call('POST', SHAPE, { ...o, dry_run: true })
     expect((await call('POST', SHAPE, { ...o, dry_run_at: dry.body.at })).status, dry.text).toBe(200)
   }

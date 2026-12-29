@@ -67,7 +67,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect(await open()).toEqual([tm(2), tm(3), tm(4), tm(5), tm(6)])
     const plan = await dry(list)
     expect(await stored(), 'a dry run writes nothing').toEqual(was)
-    expect(plan.answered_by).toEqual({ answers: [{ node: N, thread: A, message: tm(2), reply: rp(20) }], no_answer: [{ node: N, thread: A, message: tm(3) }], refused: [] })
+    expect(plan.answered_by).toEqual({ answers: [{ node: N, thread: A, message: tm(2), reply: rp(20) }], no_answer: [{ node: N, thread: A, message: tm(3) }], did_ask: [], not_by: [], early: { count: 0, first: [], more: 0 }, refused: [] })
     expect([plan.nodes.to_write, plan.not_adding_up.count, plan.after]).toEqual([1, 0, { ...plan.before, unanswered: plan.before.unanswered - 2, requests_wip: plan.after.requests_wip }])
 
     const wrote = await runOneShape({ dryRunAt: plan.at, step: 'answered_by' })
@@ -135,6 +135,76 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect([wrote.nodes.written, await open()]).toEqual([0, [tm(2), tm(3), tm(4), tm(5), tm(6)]])
   })
 
+  // 2026-12-29: ten of fifteen messages marked as asking for nothing were read again, and asked: his yes to something, a question.
+  it('takes the mark off one that did ask: it waits again, or its reply answers it, and nothing else moves', async () => {
+    const mark = { asksNothing: true }
+    await put([
+      thread(A, [
+        his(1, 1, 'Are the pears tied?', { replies: [reply(20, 'All six pears are tied, and the hedge is cut too.')] }),
+        his(2, 2, 'Is the hedge cut?', mark), his(3, 3, 'And the one by the', mark), his(4, 4, 'ok, thanks', mark), his(5, 5, 'yes', mark), his(6, 6, 'And the shed?'),
+      ]),
+      thread(B, [his(12, 1, 'Is the roof on?', { ...mark, replies: [reply(50, 'It is on since noon.')] })]),
+      { ...thread(C, [his(10, 1, 'Is the net up?', { replies: [reply(40, 'It is.')] }), his(11, 2, 'All of it?', mark)]), closed: { at: at(50), how: 'dropped', by: 'task:bed-a' } },
+    ])
+    const was = await stored(), asks = (list: Array<Raw>) => list.map((x) => ({ ...x, did_ask: true as const })) as Parameters<typeof dry>[0]
+    expect(await open()).toEqual([tm(6)])
+    const { plan, wrote } = await step(asks([
+      { message: tm(2), reply: rp(20) }, { message: tm(3) }, { message: tm(4) }, { message: tm(5), reply: rp(20) }, { thread: B, message: tm(12) }, { message: tm(6) }, { thread: C, message: tm(11) }, { message: tm(8) },
+    ]))
+    expect(plan.answered_by).toEqual({
+      answers: [], no_answer: [],
+      did_ask: [{ node: N, thread: A, message: tm(2), reply: rp(20) }, { node: N, thread: A, message: tm(3), waits: 'now' }, { node: N, thread: A, message: tm(4), waits: 'by_meaning' }, { node: N, thread: A, message: tm(5), reply: rp(20) }, { node: N, thread: B, message: tm(12) }, { node: N, thread: C, message: tm(11), waits: 'by_meaning' }],
+      not_by: [], early: { count: 0, first: [], more: 0 },
+      refused: [{ node: N, thread: A, message: tm(6), did_ask: true, why: 'not_marked' }, { node: N, thread: A, message: tm(8), did_ask: true, why: 'message_not_found' }],
+    })
+    expect([plan.not_adding_up.count, plan.after]).toEqual([0, { ...plan.before, unanswered: plan.before.unanswered + 1, requests_wip: plan.after.requests_wip }])
+    expect(wrote.answered_by).toEqual(plan.answered_by)
+    expect(await open()).toEqual([tm(3), tm(6)])
+    const want = structuredClone(was)
+    for (const t of want) for (const m of t.messages) delete m.asksNothing
+    want[0]!.messages[0].replies[0].for = [2, 5]
+    expect(await stored()).toEqual(want)
+    await undo()
+    expect(await stored()).toEqual(was)
+  })
+
+  it('leaves the mark where the named reply does not answer the message', async () => {
+    const [a] = orchard({ state: 'working' })
+    a!.messages[0].replies.unshift(reply(10, 'Fetching the ladder.', { kind: 'update', told: true, acted: { at: at(10), how: 'told' } }))
+    a!.messages[1].asksNothing = true; a!.messages[1].text = 'yes'
+    await put([a!])
+    const plan = await dry([{ message: tm(2), reply: rp(10), did_ask: true }])
+    expect([plan.answered_by!.did_ask, plan.answered_by!.refused.map((x) => x.why), plan.nodes.to_write]).toEqual([[], ['still_waits'], 0])
+  })
+
+  // 2026-12-29, a review: such an answer hid his next question, which is filed in the same request as the one before it.
+  it('takes no reply said before the message for its answer, and takes one stored so back: his next question waits', async () => {
+    const mark = { asksNothing: true }, A1 = { replies: [reply(20, 'The bed by the wall.')] }
+    const lay = (more: Raw, reply1: Raw = {}) => put([thread(A, [his(1, 1, 'Which bed?', { replies: [{ ...A1.replies[0]!, ...reply1 }] }), his(30, 2, 'What about the net?', more)])])
+    await lay({})
+    expect((await dry([{ message: tm(30), reply: rp(20) }])).answered_by!.refused.map((x) => x.why)).toEqual(['reply_before_message'])
+    await lay(mark)
+    expect((await dry([{ message: tm(30), reply: rp(20), did_ask: true }])).answered_by!.refused.map((x) => x.why)).toEqual(['reply_before_message'])
+
+    // One with no number, followed by one that was answered: it may wait once the thread's next write numbers it.
+    await put([thread(A, [his(1, 1, 'Which bed?'), { ...his(31, 0, 'And the hose?', mark), n: undefined, req: undefined, round: undefined }, his(32, 2, 'And the rake?', { replies: [reply(40, 'In the shed.')] })])])
+    expect((await dry([{ message: tm(31), did_ask: true }])).answered_by!.did_ask).toEqual([{ node: N, thread: A, message: tm(31), waits: 'once_numbered' }])
+
+    // As the list left it before: named by the dry run with no list, and taken back by name.
+    await lay({}, { for: [2] })
+    const was = await stored(), early = { count: 1, first: [{ node: N, thread: A, message: tm(30), reply: rp(20) }] }
+    const { message } = await store.fileThreadMessage(N, { text: 'And the hose?', via: 'chat', at: new Date().toISOString(), threadId: A })
+    expect(await open(), 'it hides what he asked since').toEqual([])
+    expect((await dry([])).answered_by).toMatchObject({ early, not_by: [], refused: [] })
+    const { plan, wrote } = await step([{ message: tm(30), reply: rp(20), not_by: true }, { message: tm(1), reply: rp(20), not_by: true }])
+    expect(plan.answered_by).toMatchObject({ early: { count: 0 }, not_by: [{ message: tm(30), reply: rp(20), again: [tm(30), message.id].sort() }], refused: [{ message: tm(1), why: 'not_its_answer' }] })
+    expect([plan.not_adding_up.count, plan.after.unanswered - plan.before.unanswered, wrote.answered_by]).toEqual([0, plan.answered_by!.not_by[0]!.again!.length, plan.answered_by])
+    expect(await open()).toEqual([tm(30), message.id].sort())
+    expect((await stored())[0]!.messages[0].replies[0]).toEqual({ ...was[0]!.messages[0].replies[0], for: undefined })
+    await undo()
+    expect((await stored())[0]!.messages[0].replies[0].for).toEqual([2])
+  })
+
   it('is never made without its name', async () => {
     await put(orchard())
     const plain = await runOneShape({ dryRun: true })
@@ -165,4 +235,23 @@ it('made-up threads: any list adds up, and only what it names is changed', () =>
     for (const d of done) { if (d.reply) answers++; else nothing++ }
   }
   expect([answers > 25, nothing > 50], `${answers} ${nothing}`).toEqual([true, true])
+})
+
+it('made-up threads: the mark comes off the listed ones alone, and none but those waits again', () => {
+  const random = seeded(29), read = (t: unknown) => normalizeThreads({ version: 1, taskId: 'orchard', threads: [structuredClone(t)] } as never, 'orchard').threads[0]
+  const openOn = (t: Raw): string[] => [...status5Of(read(t) as never, MADE_UP_NOW).unanswered ?? []]
+  let off = 0, waits = 0
+  for (let i = 0; i < 1500; i++) {
+    const kept: Raw = JSON.parse(JSON.stringify(madeUpThread(random, i, i % 2 === 0)))
+    for (const m of kept.messages) if (random() < 0.7) m.asksNothing = true
+    const before = openOn(kept), replies = storedReplies(kept).map((r) => String(r.id))
+    const list = kept.messages.filter(() => random() < 0.6).map((m: Raw) => ({ thread: kept.id, message: m.id, did_ask: true, ...(replies.length && random() < 0.4 ? { reply: replies[Math.floor(random() * replies.length)]! } : {}) }))
+    const x = inShape(kept, read, MADE_UP_NOW, ['answered_by'], { named: new Set(), answered: { [kept.id]: list } }), done = x.answered?.done ?? []
+    expect(x.faults, String(i)).toEqual([])
+    const now = done.filter((d) => d.waits === 'now').map((d) => d.message)
+    expect(openOn(x.made).sort(), String(i)).toEqual([...new Set([...before, ...now])].sort())
+    expect(x.made.messages.filter((m: Raw) => m.asksNothing).length, String(i)).toBe(kept.messages.filter((m: Raw) => m.asksNothing).length - new Set(done.map((d) => d.message)).size)
+    off += done.length; waits += now.length
+  }
+  expect([off > 300, waits > 50], `${off} ${waits}`).toEqual([true, true])
 })
