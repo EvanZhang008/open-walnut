@@ -47,7 +47,7 @@
  *      long, or it cannot be written) and /tmp/open-walnut is ours or free.
  * A process with no uid (Windows) or no $HOME always gets /tmp/open-walnut, and so does root under
  * another account's HOME (`sudo` on macOS): what root made there that account could not write. Root in a
- * home of its own (a container, a server kept by root) is like any account: it kept everything in /tmp
+ * home of its own (its passwd home, or one it owns: a container, a server kept by root) is like any account: it kept everything in /tmp
  * until 2026-12-30, and where /tmp took no write its server ran and no session ever answered.
  * An entry gives a process without a $HOME the account's own (lib/entry-home.ts).
  *
@@ -118,8 +118,10 @@ export interface DaemonDirDeps {
   platform: string
   /** When this machine last booted (ms since the epoch). */
   bootTimeMs(): number
-  /** Why `dir` cannot hold the daemon, as a clause, or null when it can. Creates nothing. */
-  dirProblem(dir: string): string | null
+  /** The home root is given is root's own: the one passwd names (a container's mounted /root), or one root owns. */
+  rootsOwnHome(home: string): boolean
+  /** Why `dir` cannot hold the daemon, as a clause, or null when it can: `room` is the free bytes it needs. Creates nothing. */
+  dirProblem(dir: string, room?: number): string | null
 }
 
 export const realDaemonDirDeps: DaemonDirDeps = {
@@ -133,7 +135,11 @@ export const realDaemonDirDeps: DaemonDirDeps = {
   userName: () => { try { return accountInfo().username } catch { return null } },
   platform: process.platform,
   bootTimeMs: () => Date.now() - os.uptime() * 1000,
-  dirProblem: (dir) => {
+  rootsOwnHome: (home) => {
+    try { if (path.resolve(accountInfo().homedir) === path.resolve(home)) return true } catch { /* no passwd entry */ }
+    try { return fs.statSync(home).uid === 0 } catch { return false }
+  },
+  dirProblem: (dir, room = FRESH_ROOM) => {
     if (!runtimeDirSocketsFit(dir)) return 'its socket paths would be too long'
     // The dir, or the nearest parent that exists: ours to write in, and a real directory.
     let at = path.resolve(dir)
@@ -143,7 +149,7 @@ export const realDaemonDirDeps: DaemonDirDeps = {
       if (st) {
         if (!st.isDirectory()) return `${at} is not a directory`
         try { fs.accessSync(at, fs.constants.W_OK | fs.constants.X_OK) } catch { return `${at} cannot be written` }
-        return diskFull(at) ? `the disk of ${at} is full` : null
+        return diskFull(at, room) ? `the disk of ${at} is full` : null
       }
       const up = path.dirname(at)
       if (up === at) return `${dir} cannot be created`
@@ -152,14 +158,19 @@ export const realDaemonDirDeps: DaemonDirDeps = {
   },
 }
 
-/** Less than this is a full disk: the daemon could not write the few files it starts with. */
-const FULL_BYTES = 1024 * 1024
+/** The free disk a dir needs to be chosen new: with less, the daemon could not write the files it starts with. */
+const FRESH_ROOM = 1024 * 1024
+/**
+ * And to be kept, where sessions or terminals of this boot may live: leaving such a dir loses them, so only a
+ * disk that takes nothing at all counts as one that takes no write. Low space alone moves nobody.
+ */
+const KEPT_ROOM = 64 * 1024
 
-/** The disk under `dir` takes no more files. False when it cannot be asked. */
-function diskFull(dir: string): boolean {
+/** The disk under `dir` has less than `room` left for this account (root may use the reserved blocks too). False when it cannot be asked. */
+function diskFull(dir: string, room: number): boolean {
   try {
     const st = fs.statfsSync(dir)
-    return st.blocks > 0 && st.bavail * st.bsize < FULL_BYTES
+    return st.blocks > 0 && (process.getuid?.() === 0 ? st.bfree : st.bavail) * st.bsize < room
   } catch { return false }
 }
 
@@ -276,7 +287,7 @@ function homeDirOf(env: Env, deps: DaemonDirDeps): string | null {
   const user = userDaemonDir(env)
   const uid = deps.uid()
   if (!user || uid === null) return null
-  return uid !== 0 || deps.lstat(env.HOME!)?.uid === 0 ? user : null
+  return uid !== 0 || deps.rootsOwnHome(env.HOME!) ? user : null
 }
 
 /** The local session daemon's dir (the order is in the file header). */
@@ -302,7 +313,7 @@ export function chooseLocalDaemonDir(env: Env = process.env, deps: DaemonDirDeps
   const usedHome = daemonStateSinceBoot(user, deps)
   const since = 'a Walnut server ran there since this machine started, and its sessions may still run'
   // Sessions in a dir nothing can be written to are out of reach whichever dir is chosen.
-  if (usedShared > usedHome && !deps.dirProblem(SHARED_DAEMON_DIR)) return shared(since)
+  if (usedShared > usedHome && !deps.dirProblem(SHARED_DAEMON_DIR, KEPT_ROOM)) return shared(since)
   if (usedHome > 0) return home(since)
 
   const homeProblem = deps.dirProblem(user)
@@ -322,7 +333,7 @@ function serviceStaysShared(user: string, deps: DaemonDirDeps): boolean {
   // a service taken for moved there ran from another dir than its update waited in, and was put back.
   // Not a stand-in's (providers/daemon-update-standin.ts): its log is there before anything ran.
   const names = deps.list(SHARED_DAEMON_DIR).filter((n) => /^(daemon[.-]|sessions\.json$|agent-gateway\.sock$)/.test(n) && !/^daemon.standin/.test(n))
-  return !deps.dirProblem(SHARED_DAEMON_DIR) && daemonStateSinceBoot(SHARED_DAEMON_DIR, deps, names) > 0
+  return !deps.dirProblem(SHARED_DAEMON_DIR, KEPT_ROOM) && daemonStateSinceBoot(SHARED_DAEMON_DIR, deps, names) > 0
 }
 
 /**
@@ -355,7 +366,7 @@ export function chooseLocalLogDir(env: Env = process.env, deps: DaemonDirDeps = 
   if (!user) return shared
   const taken = sharedDirProblem(deps)
   if (taken) return { dir: user, explicit: false, fallback: true, reason: taken }
-  const unusable = deps.dirProblem(SHARED_DAEMON_DIR)
+  const unusable = deps.dirProblem(SHARED_DAEMON_DIR, KEPT_ROOM)
   return unusable && !deps.dirProblem(user) ? { dir: user, explicit: false, fallback: true, reason: unusable } : shared
 }
 

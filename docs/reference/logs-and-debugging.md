@@ -58,8 +58,9 @@ the same cases):
   for root under another account's `HOME` (`sudo` on macOS). Root in a home of its own, a process with
   no `HOME` (it gets the account's: `src/lib/entry-home.ts`) and a daemon started by hand with no
   `WALNUT_DAEMON_DIR` used the temp dir until 2026-12-30: where it took no write, the server served
-  and no session answered. When the dir is emptied while the daemon runs, the socket and
-  `bin/walnut` its sessions go through are made again within 15 s (`daemon-door-keeper.ts`). The daemon ages
+  and no session answered. When the dir is emptied while the daemon runs, the socket,
+  `bin/walnut` and the program it runs are made again within 15 s (`daemon-door-keeper.ts`; a macOS
+  host reached over SSH keeps its program only there and gets it back at the next deploy). The daemon ages
   its own scratch there (old daemons' logs after 14 days, pictures nobody read for 10 days:
   `pruneDaemonScratch` in `src/providers/daemon-core.ts`). A release from before the move starts
   its daemon in `/tmp/open-walnut` whenever it sees none running (after a downgrade, or beside a

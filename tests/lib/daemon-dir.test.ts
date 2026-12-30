@@ -14,6 +14,7 @@ import {
   userDaemonDir,
   type DaemonDirDeps,
 } from '../../src/lib/daemon-dir.js'
+import { accountInfo } from '../../src/lib/account.js'
 import { GATEWAY_SOCKET_FILENAME } from '../../src/providers/gateway-core.js'
 import { programRegistryFile } from '../../src/providers/session-registry-path.js'
 
@@ -42,6 +43,7 @@ function deps(files: Record<string, Entry>, live: number[] = [], uid: number | n
     userName: () => 'me',
     platform,
     bootTimeMs: () => BOOT,
+    rootsOwnHome: (home) => files[home]?.uid === 0,
     dirProblem: () => homeProblem,
   }
 }
@@ -147,6 +149,19 @@ describe('chooseLocalDaemonDir: the session daemon\'s own dir', () => {
       expect(chooseLocalDaemonDir(env, { ...d, dirProblem: (p) => (p === SHARED_DAEMON_DIR ? 'it cannot be written' : null) }).dir).toBe(CACHE)
     })
 
+    // Its sessions and terminals of this boot would be lost by a move; 64 KB is where a start there fails.
+    it('low space alone moves nothing that was used since the boot, and a new choice asks for 1 MB', () => {
+      const left = (free: number) => ({ dirProblem: (p: string, room = 1024 * 1024) => (p === SHARED_DAEMON_DIR && free < room ? 'the disk is full' : null) })
+      const used = deps(stateIn(SHARED_DAEMON_DIR))
+      const pinned = deps({ ...stateIn(SHARED_DAEMON_DIR), [USER_UNIT]: { kind: 'file', uid: ME, text: unitPinning(SHARED_DAEMON_DIR) } })
+      for (const [free, dir] of [[500 * 1024, SHARED_DAEMON_DIR], [12 * 1024, CACHE]] as const) {
+        expect(chooseLocalDaemonDir(env, { ...used, ...left(free) }).dir).toBe(dir)
+        expect(chooseLocalDaemonDir(env, { ...pinned, ...left(free) }).dir).toBe(dir)
+        expect(serviceStartDir({ HOME, WALNUT_DAEMON_DIR: SHARED_DAEMON_DIR }, { ...pinned, ...left(free) })).toBe(dir === CACHE ? CACHE : null)
+        expect(chooseLocalLogDir(env, { ...used, ...left(free) }).dir).toBe(dir)
+      }
+    })
+
     it('a running daemon still wins over a dir that was only used', () => {
       expect(chooseLocalDaemonDir(env, deps({ ...stateIn(SHARED_DAEMON_DIR, undefined, BOOT + 999_000), ...daemonIn(CACHE, 22) }, [22])).dir).toBe(CACHE)
     })
@@ -247,9 +262,18 @@ describe('chooseLocalDaemonDir: the session daemon\'s own dir', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dd-'))
     try {
       expect(realDaemonDirDeps.dirProblem(dir)).toBeNull()
-      const full = vi.spyOn(fs, 'statfsSync').mockReturnValue({ blocks: 1000, bavail: 3, bsize: 4096 } as fs.StatsFs)
-      try { expect(realDaemonDirDeps.dirProblem(dir)).toContain('is full') } finally { full.mockRestore() }
+      const full = vi.spyOn(fs, 'statfsSync').mockReturnValue({ blocks: 1000, bavail: 100, bfree: 100, bsize: 4096 } as fs.StatsFs)
+      try {
+        expect(realDaemonDirDeps.dirProblem(dir)).toContain('is full')
+        expect(realDaemonDirDeps.dirProblem(dir, 64 * 1024)).toBeNull()
+      } finally { full.mockRestore() }
     } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  it('the home passwd names is root\'s own whoever owns it (a mounted /root); another account\'s is not', () => {
+    expect(realDaemonDirDeps.rootsOwnHome(`${accountInfo().homedir}/`)).toBe(true)
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dd-'))
+    try { expect(realDaemonDirDeps.rootsOwnHome(dir)).toBe(process.getuid?.() === 0) } finally { fs.rmSync(dir, { recursive: true, force: true }) }
   })
 
   // Root can write anywhere, so a dir it cannot write needs an ordinary account.

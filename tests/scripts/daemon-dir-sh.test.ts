@@ -66,7 +66,7 @@ function server(env: Record<string, string> = {}, platform = 'linux'): { daemon:
   }
   const deps: DaemonDirDeps = {
     ...realDaemonDirDeps,
-    dirProblem: (p) => realDaemonDirDeps.dirProblem(map(p)),
+    dirProblem: (p, room) => realDaemonDirDeps.dirProblem(map(p), room),
     lstat: (p) => realDaemonDirDeps.lstat(map(p)),
     readFile: (p) => realDaemonDirDeps.readFile(map(p)),
     list: (p) => realDaemonDirDeps.list(map(p)),
@@ -127,8 +127,18 @@ describe.skipIf(process.platform === 'win32' || asRoot)('scripts/lib/daemon-dir.
     expect(shellWith('df', `case "$2" in "${home}"*) k=12;; *) k=9000000;; esac; echo head; echo "disk 1 1 $k 1% /"`)).toEqual({ daemon: 'shared', log: 'shared' })
   })
 
-  it('root in a home of its own is like any account', () => {
-    expect(shellWith('id', 'case "$1" in -u) echo 0;; *) echo root;; esac')).toEqual({ daemon: 'home', log: 'shared' })
+  it('low space alone moves nothing that was used since the boot', () => {
+    write(shared, 'daemon.instance')
+    const df = (kb: number) => `case "$2" in "${home}"*) k=9000000;; *) k=${kb};; esac; echo head; echo "disk 1 1 $k 1% /"`
+    expect(shellWith('df', df(500))).toEqual({ daemon: 'shared', log: 'shared' })
+    expect(shellWith('df', df(12))).toEqual({ daemon: 'home', log: 'home' })
+  })
+
+  it('root in a home of its own is like any account, and has the reserved blocks of the disk too', () => {
+    const id = 'case "$1" in -u) echo 0;; *) echo root;; esac'
+    expect(shellWith('id', id)).toEqual({ daemon: 'home', log: 'shared' })
+    // The id stand-in stays beside this one.
+    expect(shellWith('df', 'echo head; echo "disk 9000000 1 0 100% /"')).toEqual({ daemon: 'home', log: 'shared' })
   })
 
   it('WALNUT_DAEMON_DIR names both', () => {

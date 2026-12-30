@@ -6445,8 +6445,10 @@ function installUserWalnutShim() {
  * whole point.
  */
 function ensureShimCoreCopy(): string | null {
-  // Already stable: the daemon dir is exactly the place the copy would go.
-  if (path.resolve(path.dirname(process.execPath)) === path.resolve(DAEMON_DIR)) return process.execPath
+  // Already stable: the daemon dir is exactly the place the copy would go. Unless the dir was emptied
+  // under this daemon: then the copy is made from the program that still runs (runningProgram).
+  if (path.resolve(path.dirname(process.execPath)) === path.resolve(DAEMON_DIR) && fs.existsSync(process.execPath)) return process.execPath
+  const src = runningProgram()
   const dst = path.join(GATEWAY_SHIM_DIR, SHIM_CORE_BASENAME)
   const stampPath = dst + '.version'
   const tmp = dst + '.tmp-' + process.pid
@@ -6457,7 +6459,7 @@ function ensureShimCoreCopy(): string | null {
     let stamped: string | null = null
     try { stamped = fs.readFileSync(stampPath, 'utf-8').trim() } catch { /* absent */ }
     const needsCopy = shimCoreNeedsCopy({
-      srcSize: statSize(process.execPath),
+      srcSize: statSize(src),
       dstSize: statSize(dst),
       stampedVersion: stamped,
       version: DAEMON_VERSION,
@@ -6465,9 +6467,10 @@ function ensureShimCoreCopy(): string | null {
     if (!needsCopy) return fs.existsSync(dst) ? dst : null
     // Inside another program (a server, in-process-daemon.ts) a copy of hundreds of MB must not hold
     // its clock: it is made in the background, and the shim names the running binary until it lands.
-    if (!LISTEN) { copyShimCoreInBackground(dst, stampPath, tmp); return null }
+    // The same once this daemon serves (the door keeper's repair).
+    if (copyCoreAside) { copyShimCoreInBackground(src, dst, stampPath, tmp); return null }
     const startedAt = Date.now()
-    fs.copyFileSync(process.execPath, tmp, fs.constants.COPYFILE_FICLONE)
+    fs.copyFileSync(src, tmp, fs.constants.COPYFILE_FICLONE)
     fs.chmodSync(tmp, 0o700)
     fs.renameSync(tmp, dst)
     fs.writeFileSync(stampPath, DAEMON_VERSION)
@@ -6487,15 +6490,21 @@ function ensureShimCoreCopy(): string | null {
   }
 }
 
+/** This program's file, by a name that still opens: Linux keeps a deleted one readable while it runs. */
+function runningProgram(): string {
+  return process.platform === 'linux' && !fs.existsSync(process.execPath) ? '/proc/self/exe' : process.execPath
+}
+
+let copyCoreAside = !LISTEN
 let shimCoreCopying = false
 /** ensureShimCoreCopy's copy, asynchronously; once it landed the shim is written again to name it. */
-function copyShimCoreInBackground(dst: string, stampPath: string, tmp: string): void {
+function copyShimCoreInBackground(src: string, dst: string, stampPath: string, tmp: string): void {
   if (shimCoreCopying) return
   shimCoreCopying = true
   const startedAt = Date.now()
   void (async () => {
     try {
-      await fs.promises.copyFile(process.execPath, tmp, fs.constants.COPYFILE_FICLONE)
+      await fs.promises.copyFile(src, tmp, fs.constants.COPYFILE_FICLONE)
       await fs.promises.chmod(tmp, 0o700)
       await fs.promises.rename(tmp, dst)
       await fs.promises.writeFile(stampPath, DAEMON_VERSION)
@@ -8444,16 +8453,19 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
   }, keepMs)
   runtimeKeepTimer.unref?.()
   // The whole dir emptied under it: what its sessions reach it through is made again (daemon-door-keeper.ts).
-  let doorLost = false
+  copyCoreAside = true
   const lookAtDoor = createDoorKeeper({
-    door: [GATEWAY_SOCK_PATH, GATEWAY_SHIM_PATH], access: (p) => fs.promises.access(p),
+    door: () => [GATEWAY_SOCK_PATH, GATEWAY_SHIM_PATH, walnutCliArgv[0]], access: (p) => fs.promises.access(p),
     ours: () => !daemonStopping && ownsDaemonDir(),
-    restore: (missing) => {
-      // Said once while a dir that takes no write keeps every look failing.
-      if (!doorLost) logMsg('warn', 'the dir was emptied under this daemon: its files are made again', { missing })
-      const first = !doorLost
-      doorLost = true
-      try { fs.mkdirSync(path.dirname(GATEWAY_SOCK_PATH), { recursive: true, mode: 0o700 }) } catch (err) {
+    restore: (missing, first) => {
+      if (first) logMsg('warn', 'the dir was emptied under this daemon: its files are made again', { missing })
+      const dir = path.dirname(GATEWAY_SOCK_PATH)
+      try {
+        fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+        // Under /tmp another account may have made it first: nothing of ours goes in there.
+        const st = fs.lstatSync(dir)
+        if (!st.isDirectory() || (process.getuid && st.uid !== process.getuid())) throw new Error(`${dir} belongs to another user`)
+      } catch (err) {
         if (first) logMsg('warn', 'the dir could not be made again', { error: (err as Error).message })
         return
       }
@@ -8466,7 +8478,6 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
       writeWalnutShim()
       servedWalnuts.write()
       keepOwnFiles()
-      doorLost = gatewayListener === null
     },
   })
   doorLookTimer = setInterval(() => { void lookAtDoor() }, Math.min(DOOR_LOOK_MS, keepMs))

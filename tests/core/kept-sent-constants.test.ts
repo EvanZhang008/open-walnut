@@ -106,6 +106,7 @@ describe('the kept dirs for each log dir the machine can give', () => {
     userName: () => 'me',
     platform: 'linux',
     bootTimeMs: () => 1_000,
+    rootsOwnHome: () => true,
     dirProblem: () => null,
     list: () => [],
   })
