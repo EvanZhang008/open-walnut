@@ -99,7 +99,10 @@ describe.skipIf(!BUN || asRoot || process.platform !== 'linux')('a machine whose
   it('serves, with its logs and its process manager\'s files in the home dir', async () => {
     expect(refused()[0], 'the preload ran in the server').toBe('loaded')
     const files = path.join(home, '.cache', 'open-walnut')
-    await until('the process manager keeps its files in the home dir', 60_000, async () => ['daemon.home', 'sessions.json'].every((n) => fs.existsSync(path.join(files, n))))
+    await until('the process manager keeps its files in the home dir', 60_000, async () => {
+      const names = fs.readdirSync(files)
+      return names.includes('daemon.home') && names.some((n) => /^daemon-d-.*\.log$/.test(n))
+    })
     const names = fs.readdirSync(files)
     expect(names.some((n) => /^open-walnut-\d{4}-\d\d-\d\d\.log$/.test(n)), 'today\'s log').toBe(true)
   }, 70_000)
