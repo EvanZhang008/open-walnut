@@ -1821,8 +1821,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // Who wrote it, once its words changed: his own stay his (refused above for a node).
   if (by === 'human' && next.description !== cur.description) { if (next.description) next.descriptionBy = 'human'; else delete next.descriptionBy; }
   if (patch.state !== undefined) next.state = patch.state;
-  // Its answer taken off: the question waits again, on the node.
-  else if (patch.answer_off !== undefined) next.state = 'working';
+  // Its answer taken off: the question waits again, on the node. A decision the card asks him stands beside it, with its choices.
+  else if (patch.answer_off !== undefined && cur.state !== 'needs') next.state = 'working';
   // A new summary on a thread out of his sight is news: it shows (answered), unless the same write names a state.
   else if (HIDDEN_STATES.has(cur.state) && next.reply !== undefined && next.reply !== cur.reply) next.state = 'answered';
   // A summary that answers the thread (answered or needs, new words) goes under his messages whose holding

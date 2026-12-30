@@ -52,6 +52,16 @@ const refusal = (fn: () => unknown): ThreadError => {
 }
 
 describe('answer_off takes Walnut\'s answer off his message', () => {
+  it('a decision the card asks him stays asked, with its choices, when a wrong answer comes off another message there', () => {
+    const w = answered()
+    const f = updateThread(w.f, w.thread, { state: 'needs', ask: 'Which sail goes on the blue boat?', options: [{ label: 'The tall one' }, { label: 'The wide one' }], user_kind: 'user_own', user_kind_why: 'It is his boat' }, NODE, at(2)).file
+    const before = f.threads.find((t) => t.id === w.thread)!
+    expect(before.options?.length).toBe(2)
+    const r = updateThread(f, w.thread, { answer_off: w.message }, NODE, at(3))
+    expect(r.thread.messages[0].answer).toBeUndefined()
+    expect(r.thread).toMatchObject({ state: 'needs', ask: before.ask, options: before.options, needsAt: before.needsAt })
+  })
+
   it('the answer goes, the mark stays, the thread reads working', () => {
     const w = answered()
     const r = updateThread(w.f, w.thread, { answer_off: w.message }, NODE, at(3))
