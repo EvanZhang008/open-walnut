@@ -1,0 +1,42 @@
+# Machines for the worker pods, made when one waits for room and given back when empty
+# (docs/reference/kubernetes-pods.md). Applied by install-nodes.sh, which fills in ${...}.
+#
+# One machine per task: a save writes gigabytes, and a task's build is its own. One instance family:
+# memory goes back only onto a CPU that has everything the one it was saved on had.
+apiVersion: karpenter.k8s.aws/v1
+kind: EC2NodeClass
+metadata: {name: substrate-workers}
+spec:
+  role: KarpenterNodeRole-${CLUSTER_NAME}
+  amiSelectorTerms: [{alias: al2023@latest}]
+  subnetSelectorTerms: ${SUBNET_TERMS}
+  securityGroupSelectorTerms: [{id: ${SECURITY_GROUP}}]
+  # No pod may take the machine's role.
+  metadataOptions: {httpEndpoint: enabled, httpTokens: required, httpPutResponseHopLimit: 1}
+  # A save stands a task still while its memory and files are written, and a new machine unpacks
+  # the task's image: both take as long as the disk does.
+  blockDeviceMappings:
+  - deviceName: /dev/xvda
+    ebs: {volumeSize: 150Gi, volumeType: gp3, iops: 8000, throughput: 1000, encrypted: true, deleteOnTermination: true}
+  tags: {purpose: walnut-substrate-workers}
+---
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata: {name: substrate-workers}
+spec:
+  template:
+    spec:
+      nodeClassRef: {group: karpenter.k8s.aws, kind: EC2NodeClass, name: substrate-workers}
+      expireAfter: 480h
+      # Substrate's own taint for machines of one sandbox class: its worker pods and its node
+      # program tolerate it, nothing else lands here.
+      taints: [{key: ate.dev/sandboxClass, value: gvisor, effect: NoSchedule}]
+      requirements:
+      - {key: karpenter.sh/capacity-type, operator: In, values: [on-demand]}
+      - {key: karpenter.k8s.aws/instance-family, operator: In, values: [m7a]}
+      - {key: karpenter.k8s.aws/instance-cpu, operator: In, values: ["4"]}
+      - {key: kubernetes.io/arch, operator: In, values: [amd64]}
+  # Never moved to save money: a worker holds a task.
+  disruption: {consolidationPolicy: WhenEmpty, consolidateAfter: 1m}
+  # Our own guard against a runaway, not Karpenter's or Substrate's limit.
+  limits: {cpu: "${MAX_WORKER_CPUS}"}

@@ -174,8 +174,7 @@ The estimate is the controller's own count of time at these prices, kept in the 
 ## Agent Substrate as the backend
 
 [Agent Substrate](https://github.com/agent-substrate/substrate) (v1.1.0) runs a task's pod as an
-actor inside one of a few warm worker pods. Asleep it is a snapshot in object storage, memory and
-files, so its programs go on after a wake. It is a cluster of its own beside an agent-sandbox one:
+actor inside a warm worker pod. Asleep it is a snapshot in object storage, memory and files, so its programs go on after a wake. It is a cluster of its own beside an agent-sandbox one:
 its own controller, caps and price, and `{ id: substrate, host: k8s-pods-substrate }` in `backends`.
 
 | | agent-sandbox | Agent Substrate |
@@ -183,7 +182,7 @@ its own controller, caps and price, and `{ id: substrate, host: k8s-pods-substra
 | Kubernetes | 1.25 or later | 1.37 on EKS, and a kernel of 6.7 or later |
 | Asleep | a disk; programs ended | a snapshot; programs go on |
 | Its machine goes away | a new pod on the same disk | back to the last snapshot; what came after is lost |
-| Machines | one per awake pod, none when all sleep | the workers', paid whether used or not |
+| Machines | one per awake pod, none when all sleep | one per awake pod and one spare, none when all sleep; Substrate's own programs keep one machine |
 | Network | anything the policy lets out | names on ports 443 and 80; no UDP, no SSH |
 
 What `src/pods/substrate-driver.ts` adds to Substrate, which never saves an actor by itself:
@@ -192,12 +191,19 @@ What `src/pods/substrate-driver.ts` adds to Substrate, which never saves an acto
   resume: the pod stands still while its snapshot is written to the machine's disk, and its
   connections drop, so its host reconnects after each one. The upload goes on behind it
   (`--snapshot-upload-delay` in `eks.patch`). A sleep is a save too, so `idle_sleep_minutes` is short.
-  Measured with one checkout of this repository and its packages, on a 125 MB/s disk: 72 seconds
-  still for a save, 68 to 98 to fall asleep, 7 to wake, 35 to come back after a lost worker;
+  Measured with one checkout of this repository, its packages and 1.5 GB of memory in use, on the
+  machines of `nodes.yaml`: 8 seconds still for a save, 3 to 7 to fall asleep, 7 to wake where a machine is ready
+  and about 2 minutes where one has to start. On a disk of 125 MB/s a save took 72 seconds;
 - a pod on a worker that is shutting down is moved to another before that worker ends;
 - `recover` takes a crashed pod back to its last stored snapshot (the leader asks for it by itself),
   after up to 5 minutes for one still uploading.
   One lost before its first save is `failed`: its template's snapshot would bring back an empty pod;
+- the number of workers follows the awake pods (`workers` in `config.json`): one each and `spare` more,
+  none when all sleep. Karpenter makes a machine for a worker that has none and gives an empty one
+  back (`nodes.yaml`). A pod that needs a machine first says so and waits up to 8 minutes for it.
+  A throwaway actor brings the image to each new spare machine, so the next pod need not wait for it.
+  Workers go only after `downAfterMinutes`, idle ones first, and never while a snapshot is still
+  uploading from their machine;
 - a change cut short is finished on the next pass: Substrate leaves an actor half way when the
   program that asked for it ends.
 
@@ -206,13 +212,19 @@ An actor has no environment or secret of its own, so its main process (`walnut-a
 the join invite on a port only the controller's identity reaches. It has the six Linux capabilities
 the host image needs (`template.yaml`); no other container gets them. Its traffic leaves through
 Substrate's gateway, which `pool.yaml` keeps off the cluster's API and private networks. The
-controller may handle the actors of one atespace, list workers, and write one config map.
+controller may handle the actors of one atespace, list workers, set how many there are, and write one
+config map.
 
-Setting it up needs the aws CLI, eksctl, kubectl, go, git, docker, bun, jq and envsubst. All in
+**The limits are ours, not Substrate's**: `maxAwake` (pods awake at once) and `monthUsd` (no new pod
+from this estimate) in `config.json`, set by running `install-controller.sh` again, and
+`MAX_WORKER_CPUS`, set by running `install-nodes.sh` again. They only stop a runaway. The one limit from outside is the AWS account's
+quota of on-demand CPUs, which AWS raises on request. A task gets 4 CPUs and 12 GB (`deploy.sh`,
+`template.yaml`), enough for this repository's whole type check.
+
+Setting it up needs the aws CLI, eksctl, kubectl, helm, go, git, docker, bun, jq and envsubst. All in
 `infra/kubernetes/substrate/`: `cluster.yaml` (eksctl), `setup-aws.sh` (a
 private bucket and a role for each of Substrate's two programs that read it), `install-substrate.sh`,
-the images (`Dockerfile` on a task pod image, `controller.Dockerfile`), `deploy.sh` (workers and the
-template), then the token and the machine as above with `install-controller.sh`. Its `config.json`
-adds `template`, `saveEveryMinutes`, `egressRules` and `snapshotGb` (for the estimate). `maxAwake`
-is how many actors the workers hold together: an actor's size is in the template, a worker's in
-`pool.yaml`, and Substrate places none that does not fit.
+the images (`Dockerfile` on a task pod image, `controller.Dockerfile`), `install-nodes.sh` (Karpenter
+and the workers' machines), `deploy.sh` (the workers and the template), then the token and the machine
+as above with `install-controller.sh`. Its `config.json` adds `template`, `saveEveryMinutes`, `egressRules` and `snapshotGb` (for the estimate). An
+actor's size is in the template and a worker's in `pool.yaml`; Substrate places none that does not fit.

@@ -10,7 +10,7 @@ COPY --from=task --chown=walnut:walnut /opt/walnut-seed/home/ /home/walnut/
 RUN touch /home/walnut/.walnut-seeded && chown walnut:walnut /home/walnut/.walnut-seeded
 # An actor over its memory is killed whole and goes back to its last snapshot, so node stops first.
 # Keep it well under ACTOR_MEMORY_BYTES in deploy.sh.
-ARG NODE_HEAP_MB=3072
+ARG NODE_HEAP_MB=8192
 RUN sed -i "s/--max-old-space-size=[0-9]*/--max-old-space-size=${NODE_HEAP_MB}/" /usr/local/bin/node
 COPY walnut-actor.py /usr/local/bin/walnut-actor
 RUN chmod 0755 /usr/local/bin/walnut-actor

@@ -16,9 +16,15 @@ spec:
   sandboxClasses:
   - name: gvisor
   template:
+    # A machine of its own, made for it and given back after it (nodes.yaml). Never moved to save money.
+    annotations: {karpenter.sh/do-not-disrupt: "true"}
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+        - matchExpressions: [{key: karpenter.sh/nodepool, operator: In, values: [substrate-workers]}]
     resources:
-      requests: {cpu: 250m, memory: ${WORKER_MEMORY_REQUEST}}
-      limits: {cpu: "2", memory: ${WORKER_MEMORY}}
+      requests: {cpu: 3300m, memory: ${WORKER_MEMORY}}
+      limits: {cpu: "4", memory: ${WORKER_MEMORY}}
 ---
 # Every connection a task makes leaves through Substrate's egress gateway, which goes wherever its
 # rules let it. So the gateway itself reaches the internet, DNS and Substrate's API (which asks for

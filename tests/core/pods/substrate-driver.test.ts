@@ -1,10 +1,15 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { ateCli, SubstrateDriver } from '../../../src/pods/substrate-driver.js'
+import type { Kube } from '../../../src/pods/kube.js'
+import { Workers } from '../../../src/pods/substrate-workers.js'
 
 const MIN = 60_000
 
 /** A Substrate that keeps actors in memory and records what it was asked. */
-function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: boolean; paused?: (t: number) => void } = {}) {
+function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: boolean; scaling?: boolean; paused?: (t: number) => void } = {}) {
   const actors = new Map<string, { state: string; worker?: string; crash?: string; stored?: boolean; uploading?: boolean }>()
   const workers = new Map<string, string>([['w1', 'WORKER_STATE_ACTIVE']])
   const calls: string[] = []
@@ -13,11 +18,12 @@ function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: bool
   const held: Array<() => void> = []
   let hold = false
   let fail: string | undefined
+  let onPause: (() => Promise<void>) | undefined
   const clock = { t: Date.parse('2030-01-01T00:00:00Z') }
   const ate = async (args: string[], input?: string): Promise<string> => {
     const [verb, kind, name] = args as [string, string, string]
-    if (kind === 'actors') return JSON.stringify({ actors: [...actors].map(([n, a]) => ({ metadata: { name: n, createTime: '2030-01-01T00:00:00Z' }, status: { state: a.state, snapshots: [{ owner: a.stored ? 'SNAPSHOT_OWNER_ACTOR' : 'SNAPSHOT_OWNER_TAG', durableSnapshot: { state: 'SNAPSHOT_STORAGE_STATE_COMPLETED' } }, ...(a.uploading ? [{ owner: 'SNAPSHOT_OWNER_ACTOR', locality: 'node-1', durableSnapshot: { state: 'SNAPSHOT_STORAGE_STATE_PENDING' } }] : [])], ...(a.worker ? { workerAssignment: { worker: { name: a.worker } } } : {}), ...(a.crash ? { crash: { message: a.crash, crashTime: '2030-01-01T00:00:00Z' } } : {}) } })) })
-    if (kind === 'workers') return JSON.stringify({ workers: [...workers].map(([n, state]) => ({ metadata: { name: n }, status: { state } })) })
+    if (kind === 'actors') return JSON.stringify({ actors: [...actors].map(([n, a]) => ({ metadata: { name: n, createTime: '2030-01-01T00:00:00Z' }, status: { state: a.state, snapshots: [{ owner: a.stored ? 'SNAPSHOT_OWNER_ACTOR' : 'SNAPSHOT_OWNER_TAG', durableSnapshot: { state: 'SNAPSHOT_STORAGE_STATE_COMPLETED' } }, ...(a.uploading ? [{ owner: 'SNAPSHOT_OWNER_ACTOR', locality: 'node-1', durableSnapshot: { state: 'SNAPSHOT_STORAGE_STATE_PENDING' } }] : [])], ...(a.worker ? { workerAssignment: { worker: { name: a.worker }, workerPod: `pod-of-${a.worker}` } } : {}), ...(a.crash ? { crash: { message: a.crash, crashTime: '2030-01-01T00:00:00Z' } } : {}) } })) })
+    if (kind === 'workers') return JSON.stringify({ workers: [...workers].map(([n, state]) => ({ metadata: { name: n }, nodeName: n.replace('w', 'node-'), status: { state } })) })
     calls.push(`${verb} ${kind} ${name}${args.includes('--mode=sync') ? ' sync' : ''}`)
     if (hold) await new Promise<void>((r) => held.push(r))
     if (fail === verb) throw new Error(`${verb} was refused`)
@@ -27,20 +33,32 @@ function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: bool
     if (verb === 'delete') actors.delete(name)
     if (verb === 'resume') {
       if (a?.state === 'ACTOR_STATE_CRASHED') throw new Error('crashed: revert it first')
-      actors.set(name, { state: 'ACTOR_STATE_RUNNING', worker: [...workers].find(([, s]) => s === 'WORKER_STATE_ACTIVE')?.[0] })
+      // With scaling each worker holds one, as the real ones do.
+      const free = [...workers].find(([w, s]) => s === 'WORKER_STATE_ACTIVE' && !(opts.scaling && [...actors.values()].some((x) => x.worker === w)))?.[0]
+      if (opts.scaling && !free) throw new Error('no worker has room for the actor')
+      actors.set(name, { state: 'ACTOR_STATE_RUNNING', worker: free })
     }
     if (verb === 'suspend' || verb === 'revert') actors.set(name, { state: 'ACTOR_STATE_SUSPENDED', stored: true })
     return ''
   }
+  // The cluster's side: the number asked for, and what each worker pod costs to delete.
+  const pool = { down: false, replicas: 0, scaled: [] as number[], costs: new Map<string, string>() }
+  const kube = {
+    get: async (path: string) => (pool.down ? Promise.reject(new Error('no answer')) : path.endsWith('/scale') ? { spec: { replicas: pool.replicas } } : { items: [...workers.keys()].map((w) => ({ metadata: { name: `pod-of-${w}`, annotations: { 'controller.kubernetes.io/pod-deletion-cost': pool.costs.get(`pod-of-${w}`) } }, spec: { nodeName: w.replace('w', 'node-') } })) }),
+    patch: async (path: string, body: { spec?: { replicas: number }; metadata?: { annotations: Record<string, string> } }) => {
+      if (body.spec) { pool.replicas = body.spec.replicas; pool.scaled.push(pool.replicas) } else pool.costs.set(path.split('/').pop()!, Object.values(body.metadata!.annotations)[0]!)
+    },
+  } as unknown as Kube
   const start = () => new SubstrateDriver({
+    ...(opts.scaling ? { workers: new Workers({ namespace: 'tasks', pool: 'tasks', spare: 1, downAfterMinutes: 5 }, kube, () => {}, () => clock.t) } : {}),
     ate, atespace: 'tasks', template: 'task-1', egressRules: [{ any: 1 }], snapshotGb: 2, saveEveryMs: opts.saveEveryMs ?? 15 * MIN, firstSaveMs: opts.firstSaveMs ?? 5 * MIN,
-    notes: { load: async (k) => notes.get(k) ?? null, save: async (k, t) => { notes.set(k, t) } }, log: () => {}, now: () => clock.t, pause: async (ms) => { clock.t += ms; opts.paused?.(clock.t) },
+    notes: { load: async (k) => notes.get(k) ?? null, save: async (k, t) => { notes.set(k, t) } }, log: () => {}, now: () => clock.t, pause: async (ms) => { await onPause?.(); clock.t += ms; opts.paused?.(clock.t) },
     sendInvite: async (_actor, invite) => { invites.push(invite); return opts.invited !== true },
   })
   const driver = start()
   const one = async () => (await driver.list())[0]
   const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)) }
-  return { driver, start, notes, actors, workers, calls, invites, clock, one, settle, holdCalls: () => { hold = true }, release: () => { hold = false; held.splice(0).forEach((r) => r()) }, failOn: (v?: string) => { fail = v } }
+  return { driver, start, pool, watchPause: (f: () => Promise<void>) => { onPause = f }, notes, actors, workers, calls, invites, clock, one, settle, holdCalls: () => { hold = true }, release: () => { hold = false; held.splice(0).forEach((r) => r()) }, failOn: (v?: string) => { fail = v } }
 }
 const NAME = 'pod-abc-123'
 const REQ = { taskId: 'abc-123', invite: 'invite-1' }
@@ -269,11 +287,134 @@ describe('the Substrate backend', () => {
   })
 })
 
+describe('the number of workers', () => {
+  const awake = (f: ReturnType<typeof fake>, n: number) => { for (let i = 1; i <= n; i++) { f.workers.set(`w${i}`, 'WORKER_STATE_ACTIVE'); f.actors.set(`pod-t-${i}`, { state: 'ACTOR_STATE_RUNNING', worker: `w${i}`, stored: true }) } }
+
+  it('asks for a worker before a wake, and waits for its machine with a word on why', async () => {
+    const f = fake({ scaling: true, paused: (t) => { if (t >= Date.parse('2030-01-01T00:01:00Z')) f.workers.set('w1', 'WORKER_STATE_ACTIVE') } })
+    f.workers.clear()
+    f.actors.set(NAME, { state: 'ACTOR_STATE_SUSPENDED', stored: true })
+    const seen: unknown[] = []
+    f.watchPause(async () => { seen.push(await f.one()) })
+    await f.driver.wake(NAME)
+    for (let i = 0; i < 6; i++) await f.settle()
+    expect(f.pool.scaled).toEqual([2])
+    expect(seen[0]).toMatchObject({ state: 'waking', message: 'A machine is starting for it.' })
+    const pod = await f.one()
+    expect(pod?.state).toBe('awake')
+    expect(pod?.message).toBeUndefined()
+  })
+
+  it('gives up on a wake that never gets a machine, and says so', async () => {
+    const f = fake({ scaling: true })
+    f.workers.clear()
+    f.actors.set(NAME, { state: 'ACTOR_STATE_SUSPENDED', stored: true })
+    await f.driver.wake(NAME)
+    for (let i = 0; i < 20; i++) await f.settle()
+    expect(await f.one()).toMatchObject({ state: 'failed', message: 'no worker has room for the actor' })
+  })
+
+  it('counts every pod that opens at the same moment', async () => {
+    const f = fake({ scaling: true })
+    for (let i = 1; i <= 21; i++) f.workers.set(`w${i}`, 'WORKER_STATE_ACTIVE')
+    await Promise.all(Array.from({ length: 20 }, (_, i) => f.driver.open(`pod-t-${i}`, { taskId: `t-${i}`, invite: 'i' })))
+    for (let i = 0; i < 6; i++) await f.settle()
+    expect(f.pool.replicas).toBe(21)
+    expect((await f.driver.list()).every((p) => p.state === 'awake')).toBe(true)
+  })
+
+  it('goes down after a while, never at once, and lets the idle ones go first', async () => {
+    const f = fake({ scaling: true, saveEveryMs: 600 * MIN, firstSaveMs: 600 * MIN })
+    awake(f, 3); f.workers.set('w4', 'WORKER_STATE_ACTIVE'); f.pool.replicas = 4
+    f.actors.set('pod-t-1', { state: 'ACTOR_STATE_SUSPENDED', stored: true })
+    await f.driver.tick()
+    f.clock.t += 4 * MIN; await f.driver.tick()
+    expect(f.pool.scaled).toEqual([])
+    f.clock.t += 2 * MIN; await f.driver.tick()
+    expect(f.pool.scaled).toEqual([3])
+    expect(Object.fromEntries(f.pool.costs)).toEqual({ 'pod-of-w2': '100', 'pod-of-w3': '100' })
+  })
+
+  it('keeps none once every pod sleeps', async () => {
+    const f = fake({ scaling: true })
+    f.actors.set(NAME, { state: 'ACTOR_STATE_SUSPENDED', stored: true }); f.pool.replicas = 2
+    await f.driver.tick(); f.clock.t += 6 * MIN; await f.driver.tick()
+    expect(f.pool.replicas).toBe(0)
+  })
+
+  it('keeps the machine a snapshot is still uploading from, unless that machine is gone', async () => {
+    const f = fake({ scaling: true })
+    f.workers.set('w2', 'WORKER_STATE_ACTIVE'); f.pool.replicas = 3
+    f.actors.set(NAME, { state: 'ACTOR_STATE_SUSPENDED', stored: true, uploading: true })
+    await f.driver.tick(); f.clock.t += 6 * MIN; await f.driver.tick()
+    expect(f.pool.replicas).toBe(2)
+    expect(f.pool.costs.get('pod-of-w1')).toBe('100')
+    expect(f.pool.costs.has('pod-of-w2')).toBe(false)
+    f.workers.delete('w1')
+    await f.driver.tick(); f.clock.t += 6 * MIN; await f.driver.tick()
+    expect(f.pool.replicas).toBe(0)
+  })
+
+  it('runs a throwaway actor once on a machine that has no image yet, and leaves nothing of it', async () => {
+    const f = fake({ scaling: true, saveEveryMs: 600 * MIN, firstSaveMs: 600 * MIN })
+    awake(f, 1); f.workers.set('w2', 'WORKER_STATE_ACTIVE'); f.pool.replicas = 2
+    await f.driver.tick(); await f.settle()
+    expect(f.calls).toEqual(['create actor warm-up', 'resume actor warm-up', 'delete actor warm-up'])
+    await f.driver.tick(); await f.settle()
+    expect(f.calls).toHaveLength(3)
+    expect([...f.actors.keys()]).toEqual(['pod-t-1'])
+  })
+
+  it('takes away a throwaway actor an earlier controller left', async () => {
+    const f = fake({ scaling: true, saveEveryMs: 600 * MIN, firstSaveMs: 600 * MIN })
+    awake(f, 1); f.pool.replicas = 2
+    f.actors.set('warm-up', { state: 'ACTOR_STATE_SUSPENDED' })
+    await f.driver.tick(); await f.settle()
+    expect(f.calls).toEqual(['delete actor warm-up'])
+  })
+
+  it('wakes a pod though the number of workers could not be read', async () => {
+    const f = fake({ scaling: true })
+    f.pool.down = true
+    f.actors.set(NAME, { state: 'ACTOR_STATE_SUSPENDED', stored: true })
+    await f.driver.wake(NAME); await f.settle()
+    expect((await f.one())?.state).toBe('awake')
+  })
+
+  it('needs no worker to close a sleeping pod', async () => {
+    const f = fake({ scaling: true })
+    f.actors.set(NAME, { state: 'ACTOR_STATE_SUSPENDED', stored: true })
+    f.holdCalls()
+    const closed = f.driver.close(NAME)
+    await f.settle(); await f.driver.tick()
+    expect(f.pool.scaled).toEqual([])
+    f.release(); await closed
+  })
+
+  it('leaves the number alone when nobody set it to follow', async () => {
+    const f = fake()
+    f.actors.set(NAME, { state: 'ACTOR_STATE_SUSPENDED', stored: true })
+    await f.driver.wake(NAME); await f.settle(); await f.driver.tick()
+    expect(f.pool.scaled).toEqual([])
+  })
+})
+
 describe('the command line tool it runs', () => {
   it('may end without reading what it is given', async () => {
     expect(await ateCli('/bin/sh', ['-c', 'echo done'])([], 'x'.repeat(4_000_000))).toBe('done\n')
   })
   it('fails with its own last line', async () => {
     await expect(ateCli('/bin/sh', ['-c', 'echo first >&2; echo "no such actor" >&2; exit 3'])([])).rejects.toThrow('no such actor')
+  })
+  it('runs only so many changes at once, and a read waits for none', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ate-cli-'))
+    const bin = path.join(dir, 'ate')
+    fs.writeFileSync(bin, `#!/bin/sh\n[ "$1" = get ] && exit 0\ntouch ${dir}/on-$2; ls ${dir} | grep -c on-; while [ ! -e ${dir}/go ]; do sleep 0.02; done; rm ${dir}/on-$2\n`, { mode: 0o755 })
+    const ate = ateCli(bin, [], 20_000, 2)
+    const runs = ['a', 'b', 'c', 'd', 'e'].map((n) => ate(['resume', n]))
+    await ate(['get', 'actors'])
+    fs.writeFileSync(path.join(dir, 'go'), '')
+    expect((await Promise.all(runs)).every((n) => Number(n) <= 2)).toBe(true)
+    fs.rmSync(dir, { recursive: true, force: true })
   })
 })

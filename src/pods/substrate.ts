@@ -3,6 +3,7 @@ import { PodsError } from './protocol.js'
 import type { Kube } from './kube.js'
 import { ateCli, SubstrateDriver, type NoteKey } from './substrate-driver.js'
 import { sendInvite, type RouterOptions } from './substrate-actor.js'
+import { Workers, type WorkersConfig } from './substrate-workers.js'
 
 const NOTE = 'walnut-pods-estimate'
 
@@ -16,6 +17,8 @@ export interface SubstrateConfig {
   saveEveryMinutes: number
   /** Where the estimate is kept: the controller's own Kubernetes namespace. */
   noteNamespace: string
+  /** Left out, the workers stay as many as someone set. */
+  workers?: WorkersConfig
   /** Files the pod mounts: a token for Substrate's API, its trust bundle, and the client certificate. */
   identityDir?: string
 }
@@ -24,6 +27,8 @@ export function substrateDriver(c: Partial<SubstrateConfig>, kube: Kube, log: (l
   const { atespace, template, noteNamespace } = c
   if (!atespace || !template || !noteNamespace || !Array.isArray(c.egressRules)) throw new Error('substrate needs atespace, template, egressRules and noteNamespace')
   if (!(Number(c.snapshotGb) > 0) || !(Number(c.saveEveryMinutes) > 0)) throw new Error('snapshotGb and saveEveryMinutes must be numbers above 0')
+  const w = c.workers
+  if (w && (!w.namespace || !w.pool || !(Number(w.spare) >= 0) || !(Number(w.downAfterMinutes) >= 0))) throw new Error('workers needs namespace, pool, spare and downAfterMinutes')
   const dir = c.identityDir ?? '/var/run/ate'
   const router: RouterOptions = {
     host: 'atenet-router.ate-system.svc', port: 8444, serverName: 'atenet-router.ate-system.svc',
@@ -42,6 +47,7 @@ export function substrateDriver(c: Partial<SubstrateConfig>, kube: Kube, log: (l
       },
       save: async (key, text) => { await kube.patch(`${path}/${NOTE}`, { data: { [key]: text } }) },
     },
+    ...(w ? { workers: new Workers(w, kube, log) } : {}),
     atespace, template, egressRules: c.egressRules, snapshotGb: Number(c.snapshotGb), firstSaveMs: Math.min(10, Number(c.saveEveryMinutes)) * 60_000, saveEveryMs: Number(c.saveEveryMinutes) * 60_000, log,
   })
   driver.watch()

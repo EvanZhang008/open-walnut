@@ -12,5 +12,5 @@ containers:
   securityContext:
     capabilities: {add: [CHOWN, DAC_OVERRIDE, FOWNER, FSETID, SETGID, SETUID]}
 resources:
-  limits: {cpuMillicores: 2000, memoryBytes: ${ACTOR_MEMORY_BYTES}}
+  limits: {cpuMillicores: 4000, memoryBytes: ${ACTOR_MEMORY_BYTES}}
 snapshotConfig: {preferredFidelity: SNAPSHOT_FIDELITY_MEMORY}

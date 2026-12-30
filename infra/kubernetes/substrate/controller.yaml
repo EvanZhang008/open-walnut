@@ -1,7 +1,8 @@
 # The pod controller for Agent Substrate (docs/reference/kubernetes-pods.md): ../pods/controller.yaml
 # with Substrate's API in place of the cluster's. install-controller.sh fills in ${...}.
 #
-# In Kubernetes it may read and write one config map, its month's estimate, and nothing else. In
+# In Kubernetes it may read and write one config map, its month's estimate, set how many workers there
+# are and mark which of them hold a task, and nothing else. In
 # Substrate it may handle the actors of one atespace (access-policy.yaml). Both identities are
 # mounted in `controller` only; `link`, an ordinary Walnut host, mounts neither.
 apiVersion: v1
@@ -31,6 +32,25 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata: {name: pod-controller, namespace: walnut-pods}
+subjects:
+- {kind: ServiceAccount, name: pod-controller, namespace: walnut-pods}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: pod-controller}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: pod-controller, namespace: walnut-tasks}
+rules:
+- apiGroups: ["ate.dev"]
+  resources: ["workerpools/scale"]
+  resourceNames: ["tasks"]
+  verbs: ["get", "patch"]
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["list", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: pod-controller, namespace: walnut-tasks}
 subjects:
 - {kind: ServiceAccount, name: pod-controller, namespace: walnut-pods}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: pod-controller}
@@ -74,8 +94,9 @@ spec:
           allowPrivilegeEscalation: false
           capabilities: {drop: ["ALL"]}
         resources:
-          requests: {cpu: 20m, memory: 96Mi}
-          limits: {memory: 256Mi}
+          requests: {cpu: 50m, memory: 128Mi}
+          # Each change under way is a kubectl-ate process of about 40 MB.
+          limits: {memory: 2Gi}
         volumeMounts:
         - {name: app, mountPath: /app, readOnly: true}
         - {name: config, mountPath: /etc/walnut-pods, readOnly: true}

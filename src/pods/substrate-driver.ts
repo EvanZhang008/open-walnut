@@ -1,7 +1,7 @@
 /**
  * The Agent Substrate backend (docs/reference/kubernetes-pods.md): a task's pod is an actor, which
- * runs in one of a few warm worker pods. Asleep it is a snapshot in object storage, memory and
- * files, so its programs go on after a wake.
+ * runs in a warm worker pod. Asleep it is a snapshot in object storage, memory and files, so its
+ * programs go on after a wake.
  *
  * Substrate never saves an actor by itself, and an actor whose worker goes away stays crashed at
  * its last snapshot. So this driver saves the awake ones every `saveEveryMs` (suspend, resume),
@@ -13,6 +13,7 @@
 import { execFile } from 'node:child_process'
 import type { DriverPod, PodDriver } from './driver.js'
 import { POD_NAME_RE, podNameFor, type OpenRequest, type PodState } from './protocol.js'
+import type { WorkerNeed, Workers } from './substrate-workers.js'
 
 export interface SubstrateOptions {
   /** Runs `kubectl-ate` with these arguments and gives its output; `input` goes to its stdin. */
@@ -30,6 +31,8 @@ export interface SubstrateOptions {
   saveEveryMs: number
   /** The first save of a new pod: until it, a lost worker takes everything. */
   firstSaveMs: number
+  /** The number of workers follows the awake pods. Without it, there are as many as someone set. */
+  workers?: Pick<Workers, 'settle'>
   log(line: string): void
   now?(): number
   pause?(ms: number): Promise<void>
@@ -39,10 +42,10 @@ export type NoteKey = 'note' | 'saving'
 
 interface AteActor {
   metadata?: { name?: string; createTime?: string }
-  status?: { state?: string; snapshots?: Array<{ owner?: string; locality?: string; durableSnapshot?: { state?: string } }>; workerAssignment?: { worker?: { name?: string } }; crash?: { message?: string; crashTime?: string } }
+  status?: { state?: string; snapshots?: Array<{ owner?: string; locality?: string; durableSnapshot?: { state?: string } }>; workerAssignment?: { worker?: { name?: string }; workerPod?: string }; crash?: { message?: string; crashTime?: string } }
 }
-interface AteWorker { metadata?: { name?: string }; status?: { state?: string } }
-interface Job { state: PodState; since: number; run: Promise<void> }
+interface AteWorker { metadata?: { name?: string }; nodeName?: string; status?: { state?: string } }
+interface Job { state: PodState; since: number; run: Promise<void>; message?: string }
 
 const STATES: Record<string, PodState> = {
   ACTOR_STATE_SUSPENDED: 'asleep',
@@ -54,7 +57,14 @@ const STATES: Record<string, PodState> = {
   ACTOR_STATE_DELETING: 'closing',
 }
 
+const HAS_WORKER = new Set(['ACTOR_STATE_RUNNING', 'ACTOR_STATE_RESUMING', 'ACTOR_STATE_SUSPENDING', 'ACTOR_STATE_REVERTING'])
+
 const UPLOAD_WAIT_MS = 5 * 60_000
+const WARM_UP = 'warm-up'
+/** A new pod's invite ends after ten minutes. */
+const ROOM_WAIT_MS = 8 * 60_000
+/** What Substrate says when no worker can take the actor now: they are full, or a bigger one is on its way. */
+const NO_ROOM_RE = /no worker has room|larger than every eligible worker|no longer has room/
 const NEVER_SAVED = 'It was lost before its first save, so nothing of it was kept.'
 
 export class SubstrateDriver implements PodDriver {
@@ -66,6 +76,9 @@ export class SubstrateDriver implements PodDriver {
   private readonly changes = new Map<string, number>()
   private readonly saveDue = new Map<string, number>()
   private readonly beingSaved = new Set<string>()
+  /** Workers whose machine has the task's image. */
+  private readonly warm = new Set<string | undefined>()
+  private warming = false
   private loading: Promise<void> | undefined
   private timer: NodeJS.Timeout | undefined
 
@@ -93,7 +106,7 @@ export class SubstrateDriver implements PodDriver {
         state,
         ...(job ? { since: new Date(job.since).toISOString() } : crash?.crashTime ? { since: crash.crashTime } : {}),
         ...(actor.metadata?.createTime ? { createdAt: actor.metadata.createTime } : {}),
-        ...(said && (state === 'failed' || state === 'crashed') ? { message: said } : {}),
+        ...(job?.message ? { message: job.message } : said && (state === 'failed' || state === 'crashed') ? { message: said } : {}),
         ...(lost ? { lost } : { keptGb: this.o.snapshotGb }),
       })
     }
@@ -170,6 +183,11 @@ export class SubstrateDriver implements PodDriver {
     const still = (a: AteActor) => { const n = a.metadata?.name ?? ''; return !changing.has(n) && this.changes.get(n) === before.get(n) }
     const actors = (await this.actors()).filter(still)
     for (const actor of actors) this.finish(actor.metadata?.name ?? '', actor.status?.state)
+    await this.settleWorkers()
+    if (this.o.workers && !this.warming) {
+      this.warming = true
+      void this.warmOne().catch((err) => this.o.log(`warm-up: ${message(err)}`)).finally(() => { this.warming = false })
+    }
     const awake = actors.filter((a) => a.status?.state === 'ACTOR_STATE_RUNNING')
     if (awake.length === 0) return
     const leaving = new Set((await this.workers()).filter((w) => w.status?.state === 'WORKER_STATE_DRAINING').map((w) => w.metadata?.name))
@@ -189,6 +207,52 @@ export class SubstrateDriver implements PodDriver {
         await this.saving(name, false)
       })
     }
+  }
+
+  /** Never a reason not to go on: there may be room already, and the next pass sets the number again. */
+  private async settleWorkers(): Promise<void> {
+    await this.o.workers?.settle(() => this.need()).catch((err) => this.o.log(`workers: ${message(err)}`))
+  }
+
+  /**
+   * A new machine has no image yet, and a pod that opens on it waits a minute for that. So a throwaway
+   * actor runs once on a worker that is free. Substrate picks the worker, one of the free ones.
+   */
+  private async warmOne(): Promise<void> {
+    const all = await this.allActors()
+    const at = (a: AteActor | undefined) => a?.status?.workerAssignment?.worker?.name
+    if (all.some((a) => a.metadata?.name === WARM_UP)) await this.remove(WARM_UP)
+    for (const a of all) if (a.status?.state === 'ACTOR_STATE_RUNNING') this.warm.add(at(a))
+    const cold = (await this.workers()).some((w) => w.status?.state === 'WORKER_STATE_ACTIVE' && !this.warm.has(w.metadata?.name) && !all.some((a) => at(a) === w.metadata?.name))
+    if (!cold) return
+    await this.o.ate(['create', 'actor', WARM_UP, '-a', this.o.atespace, '--template', this.o.template])
+    try {
+      await this.o.ate(['resume', 'actor', WARM_UP, '-a', this.o.atespace])
+      this.warm.add(at((await this.allActors()).find((a) => a.metadata?.name === WARM_UP)))
+    } catch (err) {
+      // A pod took the worker first.
+      if (!NO_ROOM_RE.test(message(err))) throw err
+    } finally { await this.remove(WARM_UP) }
+  }
+
+  /** The pods that need a worker now. One whose snapshot is still only on its machine counts: that machine must stay. */
+  private async need(): Promise<WorkerNeed> {
+    const changing = () => [...this.jobs].flatMap(([name, job]) => (job.state === 'closing' ? [] : [name]))
+    const names = new Set(changing())
+    const need: WorkerNeed = { count: 0, pods: new Set(), nodes: new Set() }
+    const actors = await this.actors()
+    // A machine that is gone keeps nobody waiting for its uploads.
+    const there = actors.some((a) => this.uploading(a)) ? new Set((await this.workers()).map((w) => w.nodeName)) : new Set()
+    for (const a of actors) {
+      const at = a.status?.workerAssignment?.workerPod
+      const nodes = this.uploading(a) ? a.status!.snapshots!.flatMap((s) => (s.locality && there.has(s.locality) ? [s.locality] : [])) : []
+      if (at) need.pods.add(at)
+      for (const n of nodes) need.nodes.add(n)
+      if (at || nodes.length || HAS_WORKER.has(a.status?.state ?? '')) names.add(a.metadata?.name ?? '')
+    }
+    for (const name of changing()) names.add(name)
+    need.count = names.size
+    return need
   }
 
   /** Go on with a change nobody is making any more. A pod whose save was cut short was at work: it wakes. */
@@ -251,11 +315,11 @@ export class SubstrateDriver implements PodDriver {
     await this.o.ate(['suspend', 'actor', name, '-a', this.o.atespace, '--mode=async'])
   }
 
-  /** Is its newest snapshot still on its way to object storage? Not believed for ever: its machine may be gone. */
+  /** Is its newest snapshot still on its way to object storage? Of a crashed one not believed for ever: its machine may be gone. */
   private uploading(a: AteActor): boolean {
     const crashed = Date.parse(a.status?.crash?.crashTime ?? '')
     return (a.status?.snapshots ?? []).some((s) => s.owner === 'SNAPSHOT_OWNER_ACTOR' && !!s.locality && s.durableSnapshot?.state === 'SNAPSHOT_STORAGE_STATE_PENDING')
-      && this.now() - crashed < UPLOAD_WAIT_MS
+      && !(this.now() - crashed >= UPLOAD_WAIT_MS)
   }
 
   /** The actor's state once no upload is under way: a revert would delete that snapshot, the newest there is. */
@@ -263,12 +327,30 @@ export class SubstrateDriver implements PodDriver {
     for (;;) {
       const actor = (await this.actors()).find((a) => a.metadata?.name === name)
       if (actor?.status?.state !== 'ACTOR_STATE_CRASHED' || !this.uploading(actor)) return actor?.status?.state
-      await (this.o.pause ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))))(5_000)
+      await this.pause(5_000)
     }
   }
 
+  private pause(ms: number): Promise<void> {
+    return this.o.pause?.(ms) ?? new Promise<void>((r) => setTimeout(r, ms))
+  }
+
   private async resume(name: string): Promise<void> {
-    await this.o.ate(['resume', 'actor', name, '-a', this.o.atespace])
+    const until = this.now() + ROOM_WAIT_MS
+    for (let tries = 1; ; tries++) {
+      await this.settleWorkers()
+      try {
+        await this.o.ate(['resume', 'actor', name, '-a', this.o.atespace])
+        break
+      } catch (err) {
+        if (!this.o.workers || !NO_ROOM_RE.test(message(err)) || this.now() >= until) throw err
+        const job = this.jobs.get(name)
+        if (job) job.message = 'A machine is starting for it.'
+        await this.pause(Math.min(15_000, tries * 5_000))
+      }
+    }
+    const job = this.jobs.get(name)
+    if (job) delete job.message
     this.saveDue.set(name, this.now() + this.o.saveEveryMs)
   }
 
@@ -284,8 +366,10 @@ export class SubstrateDriver implements PodDriver {
   }
 
   private async actors(): Promise<AteActor[]> {
-    const all = items<AteActor>(await this.o.ate(['get', 'actors', '-a', this.o.atespace, '-o', 'json']), 'actors')
-    return all.filter((a) => POD_NAME_RE.test(a.metadata?.name ?? ''))
+    return (await this.allActors()).filter((a) => POD_NAME_RE.test(a.metadata?.name ?? ''))
+  }
+  private async allActors(): Promise<AteActor[]> {
+    return items<AteActor>(await this.o.ate(['get', 'actors', '-a', this.o.atespace, '-o', 'json']), 'actors')
   }
   private async workers(): Promise<AteWorker[]> {
     return items<AteWorker>(await this.o.ate(['get', 'workers', '-o', 'json']), 'workers')
@@ -308,9 +392,14 @@ function message(err: unknown): string {
   return (err instanceof Error ? err.message : String(err)).replace(/^Error: /, '').slice(0, 400)
 }
 
-/** `kubectl-ate` as a function. Its arguments are ours, never a shell line. */
-export function ateCli(bin: string, base: string[], timeoutMs = 10 * 60_000): SubstrateOptions['ate'] {
-  return (args, input) => new Promise((resolve, reject) => {
+/**
+ * `kubectl-ate` as a function. Its arguments are ours, never a shell line. Each call is a process that
+ * waits until its change is done, so only `atOnce` of them run together; reads never wait for those.
+ */
+export function ateCli(bin: string, base: string[], timeoutMs = 10 * 60_000, atOnce = 24): SubstrateOptions['ate'] {
+  let running = 0
+  const waiting: Array<() => void> = []
+  const run = (args: string[], input?: string) => new Promise<string>((resolve, reject) => {
     const child = execFile(bin, [...base, ...args], { timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024 }, (err, stdout, stderr) => {
       if (err) reject(new Error(stderr.trim().split('\n').pop() || err.message))
       else resolve(stdout)
@@ -319,4 +408,14 @@ export function ateCli(bin: string, base: string[], timeoutMs = 10 * 60_000): Su
     child.stdin?.on('error', () => {})
     child.stdin?.end(input ?? '')
   })
+  return async (args, input) => {
+    if (args[0] === 'get') return run(args, input)
+    if (running >= atOnce) await new Promise<void>((r) => waiting.push(r))
+    else running++
+    try { return await run(args, input) } finally {
+      const next = waiting.shift()
+      if (next) next()
+      else running--
+    }
+  }
 }
