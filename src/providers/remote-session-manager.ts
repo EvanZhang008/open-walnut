@@ -29,7 +29,7 @@ import {
 import { askHostForPicture, pictureKnownMissing, pictureMayBeAsked, planPicture } from '../core/planned-pictures.js'
 import { log } from '../logging/index.js'
 import type { AttachState } from './session-manager.js'
-import { getDirectDaemonConnection, readDaemonLineFate, DaemonConnection, type DaemonEvent, type DaemonTaskState, type DaemonGetStateResult } from './daemon-connection.js'
+import { getConnectedDaemonConnection, getDirectDaemonConnection, readDaemonLineFate, DaemonConnection, type DaemonEvent, type DaemonTaskState, type DaemonGetStateResult } from './daemon-connection.js'
 import { BudgetCheckingError, BudgetPausedError, ClaudeRuntimeMissingError, cliStoppedBeforeFirstLine, cliStoppedSentence, startFailureSentence, heldByAnotherProcess, holderKindOf, holderPidOf, isDaemonCommandOutcomeUnknown, sendMayHaveLanded, SendHeldError, SendOutcomeUnknownError, SessionHeldElsewhereError } from './delivery-failure.js'
 import { InheritedSessionRefusedError } from './ephemeral-session-gate.js'
 import { HostRevokedError } from '../core/session-channel/revoked-hosts.js'
@@ -409,6 +409,18 @@ export class RemoteSessionManager implements SessionManager {
       throw new Error(`RemoteSessionManager: no directWsUrl and no sshTarget for host "${this.hostKey}"`)
     }
     return this.conn
+  }
+
+  /**
+   * A host turned off and on again (a task's pod that slept) has a new pooled connection, and the one
+   * this session kept never comes back: its next line goes over the new one. Dials nothing.
+   */
+  private takeHostsNewLink(): void {
+    if (this.conn?.connected || this._directWsUrl || !this.sshTarget) return
+    const now = getConnectedDaemonConnection(this.hostKey)
+    if (!now || now === this.conn) return
+    this.conn = now
+    this.rebindEventListener()
   }
 
   /**
@@ -902,6 +914,7 @@ export class RemoteSessionManager implements SessionManager {
 
   private async writeMessageNow(message: string, opts: LineWriteOptions | undefined, seq: number): Promise<boolean> {
     if (seq <= this._heldThrough) throw new SendHeldError()
+    this.takeHostsNewLink()
     if (this.conn?.connected && this.cloudLink) this.closeCloudLink()
     // A daemon refusal lets processNext stop and resume the old process. Losing
     // the link proves nothing about that process: try the same line through the
