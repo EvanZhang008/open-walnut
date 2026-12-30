@@ -25,13 +25,12 @@
  * status question lists it, askedOnThreads), and the two are one. A miss shows a decision twice; a guess would hide one. A teammate's fold reads the certain
  * id (thread-held-decision.ts, through threadDecisionsOf). Pure.
  */
-import { keptById } from './undecided.js';
 import { threadsOnNow } from './keeps-threads.js';
 import type { StatusReport } from '../user-status.js';
 import type { Task } from '../types.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
 import { ASK_MEMORY_MS, isDecisionId, memoryOf, mintAskId, type AskMemory, type DecisionWords } from '../ask-decision.js';
-import { asksHim, askedExactly, asksItsOwnAgain, decisionsAsked, declaresTaskDecision, inNeeds, lineExactly, offersMore, sameDecisionExactly, threadWords, type DecisionLine } from './ask-alike.js';
+import { asksHim, askedExactly, decisionsAsked, declaresTaskDecision, inNeeds, lineExactly, offersMore, sameDecisionExactly, threadWords, type DecisionLine } from './ask-alike.js';
 import { placesAskOnThread } from '../sessions/status-threads.js';
 import { askThreadsServed } from './ask-threads.js';
 import { askMarkId } from './ask-thread-mark.js';
@@ -105,21 +104,18 @@ export const hadByAnother = (threads: readonly OrgThread[], id: string, than?: s
  * how it was given (ask-id-words.ts): the task's id for certain when the line names
  * it (decision="ask-...", ask-alike.ts declaresTaskDecision), or asks it word for word (sameDecisionExactly)
  * and no other card of the task had it (hadByAnother; `others`: the task's cards but this one), so one question of
- * its report and one card are one decision, never two cards; the card's own id, as it was given, when it asks its own
- * decision again; or minted. Words only alike give nothing: that line is a decision of its own. decision="same" alone is
- * thread-return.ts's (this card's own decision again) and gives nothing here. Pure but for the new id.
+ * its report and one card are one decision, never two cards; the id the write itself gave the card (`now`, read after it:
+ * threads-store.ts, which keeps the one it had where the line says it is that question); or minted. Words only alike give nothing. Pure but for the new id.
  */
 export function cardDecision(
-  before: OrgThread | undefined, card: DecisionLine, report: StatusReport | null | undefined, others: readonly OrgThread[], nowMs = Date.now(),
+  now: OrgThread | undefined, card: DecisionLine, report: StatusReport | null | undefined, others: readonly OrgThread[], nowMs = Date.now(),
 ): { id: string; how: AskIdHow } {
   const own = openTaskAsk(report);
   const last = !own && report?.last_ask && nowMs - Date.parse(report.last_ask.at) <= ASK_MEMORY_MS ? report.last_ask : null;
   const mem = own ?? last;
   if (own && declaresTaskDecision(card, own)) return { id: own.id, how: 'certain' };
   if (mem && isDecisionId(mem.id) && lineExactly(mem, card) && !hadByAnother(others, mem.id)) return { id: mem.id, how: 'certain' };
-  // A question left open beside the card's own, named by its id.
-  if (before && keptById(before, card.decisionId)) return { id: card.decisionId!, how: 'certain' };
-  if (before && isDecisionId(before.askId) && asksItsOwnAgain(before, card)) return { id: before.askId, how: askIdHow(before) };
+  if (now && isDecisionId(now.askId)) return { id: now.askId, how: askIdHow(now) };
   return { id: mintAskId(), how: 'certain' };
 }
 

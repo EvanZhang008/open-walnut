@@ -1,0 +1,140 @@
+/**
+ * Two questions wait in one Request. He answers one of them, the task replies through any door and asks that one again: the other
+ * waits on through all of it, for nothing answered it (undecided-write.ts leaveWaiting). An old record whose question went
+ * quiet before that rule stays quiet, whatever is written after. Both stores. Invented garden data in a temp home.
+ */
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import fsp from 'node:fs/promises'
+import path from 'node:path'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-two-questions-one-request'))
+
+import { WALNUT_HOME } from '../../../src/constants.js'
+import { updateConfig } from '../../../src/core/config-manager.js'
+import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
+import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
+import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
+import * as store from '../../../src/core/org/threads-store.js'
+import { applyReplyCards, resetHeldCards } from '../../../src/core/org/reply-card.js'
+import { resetToldRefusals } from '../../../src/core/org/reply-card-told.js'
+import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
+import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
+import { messageStatus, status5Of, statusItemsOf } from '../../../src/core/org/thread-status5.js'
+import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
+
+type Raw = Record<string, any>
+let NODE = '', n = 0
+const SID = '5e55104a-0000-4000-8000-0000000a5c07', NOW = Date.parse('2026-12-28T12:00:00.000Z')
+const ago = (min: number) => new Date(NOW - min * 60_000).toISOString()
+const SOW = 'When shall I sow the carrots?', DOOR = 'Which colour for the shed door?', MONTHS = ['In April', 'In May'], COLOURS = ['Green', 'Blue']
+const KIND = { user_kind: 'user_own', user_kind_why: 'It is his garden.' }
+const clock = (min: number) => vi.setSystemTime(NOW - min * 60_000)
+const by = () => `task:${NODE}` as const
+const read = async (id: string) => (await store.readThreads(NODE)).threads.find((t) => t.id === id)! as Raw
+const op = (id: string, min: number, patch: Raw) => { clock(min); return store.patchThread(NODE, id, patch as never, by(), { sid: SID } as never, { author: true }) }
+const asks = (ask: string, options: string[], reply: string) => ({ state: 'needs', ask, reply, options: options.map((label) => ({ label })), ...KIND })
+const ends = (reply: string, prev: number, min: number) => { clock(min); return applyReplyCards({ task: { id: NODE, title: 'Garden', threads_on: true } as never, sessionId: SID, reply, replies: [reply], endedAt: ago(min), prevEndedAt: ago(prev), turn: { after: ago(prev), upTo: ago(min) } as never }) }
+/** Each question the card serves as his to decide, with its choices, as his page and phone read it. */
+const waits = async (id: string) => statusItemsOf(await read(id) as never).flatMap((x) => (messageStatus(x.item, Date.now()) === 'decide' && x.reply ? [`${x.reply.r.ask} ${(x.reply.r.options ?? []).join('/')}`] : [])).sort()
+const S = `${SOW} ${MONTHS.join('/')}`, D = `${DOOR} ${COLOURS.join('/')}`
+
+const opened = async (title: string, min: number, ask: string, options: string[]) => {
+  clock(min)
+  const { id } = await store.openNodeThread(NODE, { title, text: `${title} came up.`, state: 'working', from: 'node', separate_reason: 'It is its own decision.' } as never, by())
+  await op(id, min - 2, asks(ask, options, `${title} can go two ways.`))
+  return id
+}
+const merged = async (goes: string, stays: string) => { clock(70); await store.mergeThread(NODE, goes, stays, by(), { sameDecision: true } as never); return stays }
+const STARTS: Record<string, () => Promise<string>> = {
+  'a merge, the door\'s card kept': async () => { const door = await opened('Door', 95, DOOR, COLOURS); return merged(await opened('Carrots', 90, SOW, MONTHS), door) },
+  'a merge, the carrots\' card kept': async () => { const sow = await opened('Carrots', 95, SOW, MONTHS); return merged(await opened('Door', 90, DOOR, COLOURS), sow) },
+  'asked in turn on one card': async () => { const id = await opened('Garden', 95, SOW, MONTHS); await op(id, 85, { state: 'working', reply: 'The bed is dug.' }); await op(id, 80, asks(DOOR, COLOURS, 'The paint is in.')); return id },
+}
+const REPLIES: Record<string, (id: string, his: string) => Promise<unknown>> = {
+  'filed under his answer at the turn\'s end': async (_id, his) => { clock(60); expect(await store.setThreadAnswers(NODE, new Map([[his, { at: ago(60), text: 'April it is.', sid: SID, msgId: 'msg-1' }]]) as never, { upTo: ago(60) } as never)).toBe(1) },
+  'a card line': (id) => ends(`April it is.\n\n<walnut-card thread="${id}" state="done" latest="April"/>`, 66, 60),
+  'a thread_update': (id) => op(id, 60, { state: 'answered', reply: 'April it is.' }),
+}
+const HIS: Record<string, (q: Raw, under: string) => Raw> = {
+  'a press': (q) => ({ press: { ask: q.askId, pick: MONTHS[0], drewTo: ago(65) } }),
+  'words in its box': (q, under) => ({ re: under, reReplies: [q.name] }),
+}
+
+afterAll(async () => {
+  vi.useRealTimers(); setAnswerBeforeAsk(false)
+  _resetThreadsBackendForTesting(undefined); closeThreadsDb()
+  await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
+})
+
+describe.each([['JSON files', false], ['the Threads database', true]] as const)('on %s', (_, db) => {
+  const fresh = async (threads?: Raw[]) => {
+    vi.useFakeTimers({ toFake: ['Date'], now: NOW })
+    NODE = `node-two-questions-${++n}`
+    closeThreadsDb(); resetHeldCards(); resetToldRefusals(); _resetThreadsBackendForTesting(false)
+    await fsp.rm(WALNUT_HOME, { recursive: true, force: true }); await fsp.mkdir(path.join(WALNUT_HOME, 'org', 'threads'), { recursive: true })
+    _forgetNumberMarks()
+    await updateConfig({ experimental: LIVE_THREADS_FLAGS } as never); await refreshPromptInputs(); setAnswerBeforeAsk(true)
+    if (threads) await fsp.writeFile(path.join(WALNUT_HOME, 'org', 'threads', `${NODE}.json`), JSON.stringify({ version: 1, taskId: NODE, threads }))
+    if (db) { _resetThreadsBackendForTesting(true); await store.readThreads(NODE) }
+  }
+  beforeEach(() => fresh())
+
+  describe.each(Object.keys(STARTS))('two wait after %s', (start) => {
+    it.each(Object.keys(HIS).flatMap((his) => Object.keys(REPLIES).flatMap((reply) => ['a card line', 'a thread_update'].map((again) => [his, reply, again] as const))))('he answers one by %s; the reply comes by %s; that one is asked again by %s: the other waits on through it all', async (his, reply, again) => {
+      const id = await STARTS[start]!()
+      expect(await waits(id)).toEqual([S, D])
+      const m = (await read(id)), heads = [m.opener, ...m.messages].filter(Boolean), head = heads.find((h: Raw) => h.replies?.some((r: Raw) => r.ask === SOW))!, q = head.replies.find((r: Raw) => r.ask === SOW)
+      clock(65)
+      const sent = await store.fileThreadMessage(NODE, { text: MONTHS[0]!, via: 'follow-up', at: ago(65), threadId: id, ...HIS[his]!(q, head === m.opener ? 'opener' : head.id) } as never)
+      expect(await waits(id), 'his answer ends that one alone').toEqual([D])
+      await REPLIES[reply]!(id, sent.message.id)
+      expect(await waits(id), 'the reply ends none').toEqual([D])
+      if (again === 'a card line') await ends(`The soil is still cold.\n\n<walnut-card thread="${id}" needs="you" ask="${SOW}" options="${MONTHS.join('; ')}" kind="user_own" why="It is his garden." latest="Carrots"/>`, 60, 50)
+      else await op(id, 50, asks(SOW, MONTHS, 'The soil is still cold.'))
+      expect(await waits(id), 'asked again beside the other').toEqual([S, D])
+      await op(id, 40, { state: 'answered', reply: 'The path is swept.' })
+      expect(await waits(id)).toEqual([S, D])
+    })
+  })
+
+  describe('an old record whose question went quiet with neither act nor mark', () => {
+    const rp = (k: number) => `rp-${k.toString(16).padStart(12, '0')}`, ID = 'th-0000000000aa', OTHER = 'th-0000000000bb'
+    const said = (k: number, min: number, text: string, more: Raw = {}): Raw => ({ id: rp(k), name: `A${k}`, at: ago(min), filedAt: ago(min), kind: 'answer', from: 'answer', text, placed: true, sid: SID, ...more })
+    const quiet = (more: Raw = {}) => said(1, 80, SOW, { kind: 'ask', from: 'ask', ask: SOW, options: MONTHS, askId: 'ask-aaaaaa', ...more })
+    const card = (replies: Raw[], more: Raw = {}, second: Raw[] = []): Raw => ({ id: ID, title: 'Garden', titled: true, state: 'answered', by: by(), tno: 1, createdAt: ago(90), updatedAt: ago(70), askId: 'ask-aaaaaa', reply: 'The bed is dug.', replyAt: ago(70), reply_by: by(),
+      messages: [{ id: 'tm-0000000000a1', at: ago(85), text: 'How is the garden?', via: 'chat', req: 1, round: 'A', sid: SID, replies }, { id: 'tm-0000000000a2', at: ago(75), text: 'And the path?', via: 'chat', req: 2, round: 'A', sid: SID, replies: second }], ...more })
+    const asking = { state: 'needs', ask: DOOR, askId: 'ask-bbbbbb', needsAt: ago(60), options: COLOURS.map((label, i) => ({ id: `o${i + 1}`, label })), reply: DOOR, replyAt: ago(60), ...KIND }
+    const door = said(3, 60, DOOR, { kind: 'ask', from: 'ask', ask: DOOR, options: COLOURS, askId: 'ask-bbbbbb' })
+    const OLD: Record<string, () => Raw> = {
+      'a later answer in its Request': () => card([quiet(), said(2, 70, 'The bed is dug.')]),
+      'a later answer, and no id': () => card([quiet({ askId: undefined }), said(2, 70, 'The bed is dug.')], { askId: undefined }),
+      'a later question in its Request': () => card([quiet(), door], asking),
+      'a later question in another Request': () => card([quiet()], asking, [door]),
+      'a closed card': () => card([quiet()], { closed: { at: ago(65), how: 'acked', by: by() } }),
+    }
+    const WRITES: Record<string, () => Promise<unknown>> = {
+      'nothing': async () => {},
+      'a plain answer': () => op(ID, 40, { state: 'answered', reply: 'The path is swept.' }),
+      'a word on the work': () => op(ID, 40, { state: 'working', reply: 'I am at the path.' }),
+      'another question': () => op(ID, 40, asks('Gravel or bark for the path?', ['Gravel', 'Bark'], 'The path is bare.')),
+      'an answer filed at the turn\'s end': () => { clock(40); return store.setThreadAnswers(NODE, new Map([['tm-0000000000a2', { at: ago(40), text: 'The path is swept.', sid: SID, msgId: 'msg-2' }]]) as never, { upTo: ago(40) } as never) },
+      'words of his': () => { clock(40); return store.fileThreadMessage(NODE, { text: 'How long is the path?', via: 'follow-up', at: ago(40), threadId: ID } as never) },
+      'a merge': () => { clock(40); return store.mergeThread(NODE, OTHER, ID, 'human') },
+    }
+    it.each(Object.keys(OLD).flatMap((kind) => Object.keys(WRITES).map((write) => [kind, write] as const)))('%s, then %s: it does not come back', async (kind, write) => {
+      const bed = { ...card([], {}), id: OTHER, tno: 2, title: 'Path', askId: undefined, messages: [{ id: 'tm-0000000000b1', at: ago(50), text: 'Is the path dry?', via: 'chat', req: 3, round: 'A', sid: SID, replies: [{ ...said(9, 45, 'It is dry.'), name: 'A1' }] }] }
+      await fresh([OLD[kind]!(), bed])
+      expect(await waits(ID)).not.toContain(S)
+      await WRITES[write]!().catch((e: { code?: string }) => { if (!e.code) throw e })
+      expect(await waits(ID)).not.toContain(S)
+    })
+    // Not one of them: the card itself still asks it, so it says Needs you, and another question put there leaves it with him.
+    it('one the card itself still asks waits, a later answer in its Request or not, and beside another question too', async () => {
+      await fresh([card([quiet(), said(2, 70, 'The bed is dug.')], { state: 'needs', ask: SOW, needsAt: ago(80), options: MONTHS.map((label, i) => ({ id: `o${i + 1}`, label })), ...KIND })])
+      expect(status5Of(await read(ID) as never, Date.now()).thread).toBe('decide')
+      await WRITES['another question']!()
+      expect(await waits(ID)).toEqual(['Gravel or bark for the path? Gravel/Bark', S])
+    })
+  })
+})

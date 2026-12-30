@@ -41,7 +41,7 @@
  * Pure.
  */
 import { withoutCredentials } from '../credential-text.js';
-import { asksDecision, ofItem } from './undecided.js';
+import { asksDecision, ofItem, oneWaiting } from './undecided.js';
 import { choicesIn, choicesOf, type AskChoice } from './thread-ask-choices.js';
 import { sameDecisionExactly } from './ask-alike.js';
 import { endedMoot } from './held-marks.js';
@@ -352,7 +352,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     const post = e.opener?.req !== undefined && requestKey(e.opener.req, e.opener.reqNode) === key ? e.opener : undefined;
     if (head) for (const words of new Set(notes.get(key) ?? [])) fileOlder(e, key, words, evs[0]!.at, at, were);
     if (head) for (const ev of coalesce(evs)) {
-      const beside = ev.kind === 'ask' ? besideAsked(e, ev, before) : undefined, waited = !!beside && ownWaitsOn(e, ev, before);
+      const beside = ev.kind === 'ask' ? staysBeside(e, ev, before) : undefined;
       const asked = post && head.replies().find((r) => r.kind === 'ask' && oneMessage(post, r));
       const name = fileOne(e.head(key)!, e.round(key, FIRST_ROUND), ev, at, saidOn, hisNow, post, beside, (r) => answersWithAsk(e, key, r));
       // The first post and the question it asks are one message: put otherwise, both say so.
@@ -361,7 +361,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
       if (ev.card) marksCard(e, { key, name });
       if (ev.now) e.says.push({ key, name });
       if (ev.now && !isTold(ev) && ev.acted?.how !== 'reply') filed.push({ key, name, keys: [key, ...(ev.for ?? []).map((n) => requestKey(n, splitRequestKey(key).node))], byLine: !!ev.named && !said?.kept });
-      if (beside) { saidAgain(e, key, name); askedHere(e, key, ev, at, beside, waited, before); }
+      if (beside) { saidAgain(e, key, name); askedHere(e, key, ev, at, beside, before); }
     }
   }
   if (place && !place.replaces && said?.kind === 'ask') askToItsPlace(e, place, at, filed);
@@ -1043,7 +1043,7 @@ export function fileSummary(e: Edit, more: Pick<ThreadReply, 'carried' | 'onCard
 /**
  * The questions beside the one `ev` asks, where that is the question the card asked before it, put again: by its id, or its text. It took no other's
  * place, so none of them ends: he never answered them, and would not be asked again, though one of two put again
- * in new words is no answer to the other. A question that is new to the card takes the place of the one that stood (askedHere).
+ * in new words is no answer to the other. One that is new to the card ends none either (ownWaitsOn).
  */
 function besideAsked(e: Edit, ev: ReplyEvent, before?: OrgThread | null): (r: ThreadReply) => boolean {
   const its = (r: Pick<ThreadReply, 'ask' | 'askId'>): boolean => (!!r.askId && r.askId === ev.askId) || (!!before?.askId && r.askId === before.askId) || sameQuestionText(r, ev);
@@ -1054,39 +1054,50 @@ function besideAsked(e: Edit, ev: ReplyEvent, before?: OrgThread | null): (r: Th
 const putsAgain = (ev: ReplyEvent, before?: OrgThread | null) => (r: ThreadReply): boolean => r.kind === 'ask' && r.askId !== before?.askId
   && ((!!r.askId && r.askId === ev.askId) || sameDecisionExactly({ ask: r.ask ?? r.text, options: choicesOf(r).map((c) => c.label) }, { ask: ev.ask ?? ev.text, options: choicesOf(ev).map((c) => c.label) }));
 /**
- * `ev` puts such a question again, one left open or one the user answered, while the card's own waits (in needs, or left open): that one waits on, for the agent put no other in
- * its place. Read before `ev` is filed, which
- * ends the earlier asking under the same message. Pure.
+ * `ev` puts another question while the card's own waits (in needs, or left open): that one waits on, for the user has not answered it and the agent
+ * did not say this one is it (its id, which the write then keeps: undecided.ts oneWaiting), nor puts it in the same words. Pure.
  */
-const ownWaitsOn = (e: Edit, ev: ReplyEvent, before?: OrgThread | null): boolean => !!before?.askId && before.askId !== ev.askId && asksDecision(before) && !sameQuestionText(before, ev)
-  && e.keys().some((k) => e.head(k)!.replies().some((r) => putsAgain(ev, before)(r) && (decisionSettled(r) ? hisOwnAct(r.acted?.how) : !!r.undecided)));
+function ownWaitsOn(e: Edit, ev: ReplyEvent, before?: OrgThread | null): boolean {
+  if (!before || !asksDecision(before) || sameQuestionText(before, ev)) return false;
+  const own = ownIdOn(before);
+  // Its message is asked only where the card names no question: an older one there may have this very text.
+  return (!own || own !== ev.askId)
+    && !(!before.ask?.trim() && e.keys().some((k) => e.head(k)!.replies().some((r) => r.askId === own && !decisionSettled(r) && asksIt(r, ev))));
+}
+/** The questions `ev` leaves waiting beside it: read before it is filed, which ends an earlier asking under the same message. */
+function staysBeside(e: Edit, ev: ReplyEvent, before?: OrgThread | null): (r: ThreadReply) => boolean {
+  const beside = besideAsked(e, ev, before), own = ownIdOn(before);
+  return ownWaitsOn(e, ev, before) ? (r) => beside(r) || (r.kind === 'ask' && r.askId === own && !ofItem(r, before!, e.t)) : beside;
+}
+/** The id of the question `t` asks as its own: an older record may name it only on the message that asks it, the one that waits there. */
+const ownIdOn = (t?: OrgThread | null): string | undefined => t?.askId ?? oneWaiting(t ?? undefined);
+/** `ev` asks the question of `r` word for word; a record that keeps the question nowhere but in its text holds it there, whole. */
+const asksIt = (r: ThreadReply, ev: ReplyEvent): boolean => r.kind === 'ask' && (sameQuestionText(r, ev) || (!r.ask?.trim() && !!ev.ask?.trim() && standsIn(ev.ask, r.text)));
 /**
- * The thread asks one decision at a time, so the one asked now takes over each other unanswered
- * asking: the same decision under an older request (a question about it came between), and
- * one with another id, on any request, also when the new one has none (another task's line), or two would wait at once. Each stays, history, read (askStands ends it by its id too, but
+ * The decision asked now takes over each other asking of its own the user has not answered: the same decision under an older request (a question about it came between), and
+ * one with another id, on any request, also when the new one has none (another task's line). Each stays, history, read (askStands ends it by its id too, but
  * only while the new id is on the thread). Both left open, one decision would count as two. `own`: the id of the
  * decision the thread asked before this one. A question it keeps open already, asked again word for word with its choices, is that one asked
  * once more: it takes its own earlier asking alone, and the thread's own (`before`) is left open beside it (undecided-write.ts
  * keepUndecided), for the agent put no other in its place.
  */
-function askedHere(e: Edit, key: string, ev: ReplyEvent, at: string, other: (r: ThreadReply) => boolean, waited: boolean, before?: OrgThread | null): void {
+function askedHere(e: Edit, key: string, ev: ReplyEvent, at: string, other: (r: ThreadReply) => boolean, before?: OrgThread | null): void {
   let words = false;
-  const own = before?.askId, askedSo = (r: ThreadReply) => !!r.undecided && !decisionSettled(r) && putsAgain(ev, before)(r);
+  const own = ownIdOn(before), askedSo = (r: ThreadReply) => !!r.undecided && !decisionSettled(r) && putsAgain(ev, before)(r);
   // With other words under it, it may be another matter ("Shall I go on?"): the one kept is left open too, for asked once more is better than lost.
   const repeats = (r: ThreadReply) => askedSo(r) && ((!!r.askId && r.askId === ev.askId) || same(r.text, ev.text));
-  const beside = (r: ThreadReply) => waited && r.askId === own && !ofItem(r, before!, e.t);
   // Left open here by a merge (undecided.ts): another matter's question, which this one does not replace.
-  const apart = (r: ThreadReply) => !!r.undecided && !!r.askId && !!own && r.askId !== own && r.askId !== ev.askId && !repeats(r);
+  const apart = (r: ThreadReply) => !!r.undecided && !!r.askId && r.askId !== own && r.askId !== ev.askId && !repeats(r);
   for (const k of e.keys()) {
     const head = e.head(k);
     const replies = head?.replies() ?? [];
-    const over = (r: ThreadReply) => r.kind === 'ask' && !decisionSettled(r) && !other(r) && !apart(r) && !beside(r)
+    const over = (r: ThreadReply) => r.kind === 'ask' && !decisionSettled(r) && !other(r) && !apart(r)
       && (r.askId && ev.askId ? k !== key || r.askId !== ev.askId : r.askId ? k !== key || !same(r.text, ev.text) : k !== key && same(r.ask ?? r.text, ev.ask ?? ev.text));
     words ||= replies.some((r) => over(r) && takesWords(r, ev));
     if (head && replies.some(over)) head.set({ replies: replies.map((r) => (over(r) ? wasAsked(r, at, ev) : r)) });
   }
   // One left open that is asked again is the thread's own question once more.
-  const here = e.head(key), again = (x: ThreadReply) => x.kind === 'ask' && !!x.undecided && !other(x) && !apart(x) && !beside(x);
+  const here = e.head(key), again = (x: ThreadReply) => x.kind === 'ask' && !!x.undecided && !other(x) && !apart(x);
   if (here?.replies().some(again)) here.set({ replies: here.replies().map((x) => { if (!again(x)) return x; const { undecided: _left, keptOpen: _open, ...asked } = x; return asked; }) });
   const head = words ? e.head(key) : undefined;
   head?.set({ replies: head.replies().map((r) => (r.kind === 'ask' && !r.acted && r.askId === ev.askId ? { ...r, from: 'answer' } : r)) });

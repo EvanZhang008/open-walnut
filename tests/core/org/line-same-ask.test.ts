@@ -145,13 +145,13 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect((await waits(id)).sort()).toEqual([long, WHOLE].sort())
   })
 
-  it('another question with the same two choices, in a later turn, takes its place and is never joined to it', async () => {
+  it('another question with the same two choices, in a later turn, stands beside it and is never joined to it', async () => {
     const YES = ['Yes', 'No'], SHED = 'Shall I paint the shed green?', COMPOST = 'Shall I also order the compost? It costs 90 euros and cannot go back.'
     await put({ ask: SHED, reply: SHED, options: YES.map((label) => ({ label })) })
     await ends(`${COMPOST}\n\n${line(id, '', YES)}`, { prev: 3 })
     const t = await read(id)
     expect([t.reply, t.ask]).toEqual([COMPOST, 'Clay: how to break it up'])
-    expect(await asks(id)).toEqual([{ text: SHED, acted: 'legacy' }, { text: COMPOST, acted: null }])
+    expect(await asks(id)).toEqual([{ text: SHED, acted: null }, { text: COMPOST, acted: null }])
   })
 
   describe('the same decision asked again in a later turn with another draft of the text he approves', () => {

@@ -130,4 +130,6 @@ export const INSTRUCTION_CHANGES: readonly InstructionChange[] = [
   // Private matters: said again where a synced task turns into one.
   { on: '2026-12-31', meaning: 'f8ec4b629b37', why: 'the note of a synced task goes out to the service with it' },
   { on: '2026-12-31', meaning: '63b998b80797', why: 'a task that turned private goes on sending each new line until it is made local' },
+  // thread-rules.ts CARD_REST: a question put with no word of which it is ends none (org/undecided.ts oneWaiting).
+  { on: '2026-12-30', meaning: '780f6460a0a7', why: 'a new question took the one still waiting off the card, and nobody asked it again; without ask= the card shows none' },
 ];

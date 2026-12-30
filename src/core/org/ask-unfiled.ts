@@ -13,7 +13,7 @@ import { eachMessageRead } from './reads-nothing.js';
 import { waitingOnCard } from './asked-answer.js';
 import { asideNow } from './thread-message-fields.js';
 import { descriptionOf, splitEarlier } from './thread-reply-view.js';
-import { standsIn } from './thread-text-stands.js';
+import { sameQuestionText, standsIn } from './thread-text-stands.js';
 import { saysSummary } from './thread-status5.js';
 import { decisionSettled, FIRST_ROUND, hisOwnAct, isPointerThread, isTold, validReplies, type ThreadReply } from './thread-requests.js';
 import { Edit } from './thread-requests-edit.js';
@@ -111,8 +111,8 @@ function numberedAs(was: OrgThread, now: OrgThread): OrgThread {
 export function fileAsks(changed: readonly Edit[], before: Map<string, OrgThread>, at: string): void {
   for (const e of changed) {
     const stored = before.get(e.t.id), was = stored && numberedAs(stored, e.t), ask = was && unfiledAsk(was);
-    // One hidden by a later result is asked by the card's own state while it is in needs: only a write of the agent that takes it out needs the mark.
-    if (!ask || (ask.reply.name && !leftNeeds(e.t))) continue;
+    // One hidden by a later result is asked by the card's own state while it is in needs with it: only a write of the agent that takes it out, or asks another, needs the mark.
+    if (!ask || (ask.reply.name && !leftNeeds(e.t) && !(e.t.state === 'needs' && !!e.t.ask && !sameQuestionText(was, e.t)))) continue;
     // By the name it has now: numbering a card files its old answers too, and a message with no id yet is known by its name.
     const filed = put(e, ask), had = new Edit(was), head = had.head(ask.key)!;
     if (filed) head.set({ replies: [...head.replies(), filed] }); else if (ask.reply.name) put(had, ask);

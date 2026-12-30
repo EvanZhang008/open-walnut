@@ -90,10 +90,13 @@ const CARD_REST = CARD_ID + CARD_SEEN
   // The sentence says "all unread" so that the decision replaces the update and leaves out no point still true. It says "that question, no other"
   // because "its matter" or "its Request" makes a session say another question's unread message again.
   // No code reads a question out of the card's words, so the line gives it.
-  + 'Its words hold all unread of that question, no other (covers="yes"): he reads one. '
+  // One question stands beside another the user has not answered, unless the line says it holds that one. Trial, 50 made-up talks: the same
+  // matter in new words said covers="yes" 20 of 20 times, a decision over an unread update 10 of 10, another matter 0 of 20.
+  // Told that it "replaces the last one", 19 of 20 put both questions into one with every pair of choices.
+  + 'covers="yes": its words hold all unread of that question, no other, and replace one waiting; else both wait. '
   // An answered question is not asked again. Said with its why, never enforced by a refusal. "Never ask again"
   // alone lets a session go ahead on terms nobody agreed to, so changed terms are asked again.
-  + 'It replaces the last one. Ask again what he picked only if terms changed: else his answer looks lost. '
+  + 'Ask again what he picked only if terms changed: else his answer looks lost. '
   + 'When he asks to close one or calls it done (it closes): state="done" words="<his words, exactly>". '
   // A decision answered in the chat must not keep asking on its card. Only the session can tell an answer from a question back (asked-answer.ts).
   + 'When he answers its decision in chat: words= too, or it asks on. '

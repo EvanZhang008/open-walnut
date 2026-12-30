@@ -15,6 +15,7 @@ import { plainLabels } from '../../lib/card-question.js';
 import { choicesOf } from './thread-ask-choices.js';
 import type { ThreadReply } from './thread-requests.js';
 import { bare, norm, sameQuestionText, saysOnlyAsk, standsIn, withoutAsk } from './thread-text-stands.js';
+import { asksDecision } from './undecided.js';
 
 const ms = (iso: string | undefined): number => { const n = Date.parse(iso ?? ''); return Number.isFinite(n) ? n : 0; };
 
@@ -119,5 +120,8 @@ export const saysNothingNew = (t: AskedThread, words: string | undefined, asks: 
 /** What the agent is told when its question stands with no words, where others stood: null for any other write. */
 export function bareAskNote(before: OrgThread, t: OrgThread): string | null {
   if (t.closed || t.state !== 'needs' || !t.ask?.trim() || sameQuestionText(before, t) || descriptionOf(t)?.trim() || !descriptionOf(before)?.trim()) return null;
-  return `${t.id}: your question is up with no words under it, for those on the card were written for something else. The question before, in other words: give it again with decision="same", and they stand under it. Another question: give what he decides by above its line.`;
+  const bare = `${t.id}: your question is up with no words under it, for those on the card were written for something else.`;
+  // The one before still waits beside it: how to say the two are one is told apart, with its id (asked-answer.ts othersAskNote).
+  if (asksDecision(before) && before.askId !== t.askId) return `${bare} Give what he decides by above its line.`;
+  return `${bare} The question before, in other words: give it again with decision="same", and they stand under it. Another question: give what he decides by above its line.`;
 }

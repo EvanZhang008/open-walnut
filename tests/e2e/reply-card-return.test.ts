@@ -23,7 +23,8 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-card-r
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { getTask } from '../../src/core/task-manager.js'
-import { readThreads } from '../../src/core/org/threads-store.js'
+import { questionsOn } from '../../src/core/org/asked-answer.js'
+import { patchThread, readThreads } from '../../src/core/org/threads-store.js'
 import { applyReplyCards } from '../../src/core/org/reply-card.js'
 import { ASKED_MARK, linesThatAsked } from '../../src/core/sessions/status-thread-asked.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
@@ -155,7 +156,7 @@ describe('a decision line after his words on its thread', () => {
     expect((await threads()).filter((t) => !t.closed && t.id !== basil)).toHaveLength(1)
   }, 60_000)
 
-  it('decision="new" on a card still waiting on him, nothing of his since: the new card supersedes it, which leaves his Needs you', async () => {
+  it('decision="new" on a card still waiting on him, nothing of his since: it asks beside the first one, which waits on until the agent names it', async () => {
     const [spot] = await waitingOnHim()
     const SOIL = 'Potting mix or garden soil for the basil?'
     const line = `<walnut-card thread="${spot.id}" state="needs" title="Basil soil" ask="${SOIL}" summary="${PRICED}" options="Potting mix (recommended); Garden soil" ${KIND} decision="new"/>`
@@ -164,9 +165,11 @@ describe('a decision line after his words on its thread', () => {
     const cards = await waitingOnHim()
     expect(cards.map((t) => t.title)).toEqual(['Basil soil'])
     expect(cards[0]).toMatchObject({ ask: SOIL })
-    // Replaced the store's way (thread-supersede.ts closeReplaced): closed, or open while something of his is on it.
-    const old = of(await threads(), spot.id)!
-    expect(!!old.closed || old.state === 'answered', JSON.stringify(old)).toBe(true)
+    // On the same card, each with its own choices: no answer of his ended the first (undecided.ts).
+    const waits = async () => questionsOn(of(await threads(), spot.id)!).map((r) => r.ask).sort()
+    expect(await waits()).toEqual([SOIL, spot.ask].sort())
+    await patchThread(flow.taskId, spot.id, { supersedes: [spot.askId!] } as never, `task:${flow.taskId}`)
+    expect(await waits()).toEqual([SOIL])
   }, 60_000)
 
   it('a decision line that cannot be read at the turn\'s end is named by the next status question, with why', async () => {

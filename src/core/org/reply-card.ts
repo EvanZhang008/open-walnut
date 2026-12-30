@@ -279,7 +279,7 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean, 
       try {
         const r = await applyNeedsCard(task.id, sessionId, c, bound, saidOut, x.lines.map((l) => l.c), current.some((t) => t.id === c.thread && pressesInTurn(t, x.turn, (m) => sawMessage(t, m, x.saw))));
         if (r.yielded) { refuse(refusal.yielded(c, !bound.since, r.question, r.unheard)); yielded.push(c.thread); continue; }
-        applied.push(c.thread); if (r.beside) refuse(refusal.leftUnread(...r.beside));
+        applied.push(c.thread); if (r.beside) refuse(refusal.leftUnread(...r.beside)); if (r.others) refuse(refusal.others(c.thread, ...r.others));
         if (namesNoQuestion(c) && c.decision !== 'same') refuse(refusal.noAsk(c));
         // A new decision is its own thread: named, so the status question after this turn lists it.
         if (r.opened) { applied.push(r.opened); opened.push({ from: c.thread, thread: r.opened }); }

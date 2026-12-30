@@ -29,6 +29,8 @@ import { decisionSettled, requestsOf, validReplies, type RequestThread, type Thr
 import { endedReportAsk } from './thread-return.js';
 import { liveHeld } from './held-marks.js';
 import type { ThreadMessage } from './thread-message-types.js';
+import { clipTo } from './thread-answer-max.js';
+import type { ThreadPatch } from './thread-patch-types.js';
 import type { OrgThread } from './thread-types.js';
 import { keptDecisions, ofItem, undecidedOn } from './undecided.js';
 
@@ -67,6 +69,24 @@ export function stillAsksNote(t: OrgThread): string | undefined {
   return `The card still asks him: ${on.map((w) => `${JSON.stringify(w.ask.length > NOTE_ASK_MAX ? `${w.ask.slice(0, cutEnd(w.ask, NOTE_ASK_MAX - 1))}\u2026` : w.ask)} (${ends(w)})`).join('; ')}.`;
 }
 const NOTE_ASK_MAX = 80;
+
+/**
+ * What the agent is told of a write that asked on `t` (`was`: the card before it) where other questions of the card wait: a question put with no word of
+ * which it is ends none of them (undecided.ts), and only the agent knows whether it is one of them in other words. Each is named
+ * with its id and the call that ends the older one. One that names a question by id has said it, and one that takes some off by `supersedes` too.
+ * Words sent with no question of their own went to the card's own, which it says. Read from ids alone. Pure.
+ */
+export function othersAskNote(was: OrgThread, t: OrgThread, patch: Pick<ThreadPatch, 'state' | 'ask' | 'options' | 'decision' | 'supersedes'>): string | undefined {
+  const asks = patch.state === 'needs' || !!patch.ask || (Array.isArray(patch.options) && patch.options.length > 0);
+  if (!asks || patch.supersedes?.length || (patch.decision !== undefined && patch.decision !== 'same' && patch.decision !== 'new')) return undefined;
+  const now = waitingOnCard(t).filter((w) => w.kind === 'own' && !!w.id), own = now.find((w) => sameDecisionId(w.id, t.askId)), beside = now.filter((w) => w !== own);
+  if (!own || !beside.length) return undefined;
+  const say = (ws: readonly Waiting[]): string => ws.map((w) => `${w.id} ${JSON.stringify(clipTo(w.ask, NOTE_ASK_MAX))}`).join('; ');
+  if (sameDecisionId(was.askId, t.askId)) {
+    return patch.decision === 'same' || !patch.ask?.trim() ? `${t.id}: these words went to its own question, ${say([own])}. Also still asked there: ${say(beside)}. If they belong to ${beside.length > 1 ? 'one of these' : 'that one'}, send them with decision="<its id>", and ${own.id} again with its own words.` : undefined;
+  }
+  return `${t.id} asks him ${now.length} questions now: ${say([own])}, just put, and ${say(beside)}, not answered yet. If the new one is ${beside.length > 1 ? 'one of these' : 'that one'} in other words, he is asked one thing twice: end the older one with thread_update {"id":"${t.id}","supersedes":["${beside[0]!.id}"]}${beside.length > 1 ? ' (its own id)' : ''}. If it is another matter, leave both.`;
+}
 
 /** He typed `m` on the card it is on, or to the letter that holds: about what it asks him (one a merge brought was typed elsewhere). */
 const typedThere = (m: Pick<ThreadMessage, 'via' | 'mergedFrom'>): boolean => (m.via === 'follow-up' || m.via === 'letter') && !m.mergedFrom;

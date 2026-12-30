@@ -74,18 +74,18 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const told = await ends(reply(), 45, 30)
     expect((await read(id)).state).toBe('needs')
     expect(await waiting(id)).toEqual([his])
-    const over = told.notes.map((x) => x.reason).filter((x) => !x.includes('with no words under it'))
+    const over = told.notes.map((x) => x.reason).filter((x) => !x.includes('with no words under it') && !x.includes('asks him 2 questions now'))
     expect(over).toEqual([expect.stringContaining(`he still waits for an answer to "${HIS}" (${his})`)])
     // Answered then, on the same card: nothing waits, and nothing is told.
     const next = await ends(`${ANSWER}\n\n${line(id, ` ask="${ASK}" continues="${his}"`)}`, 30, 20)
     expect(await waiting(id)).toEqual([])
-    expect(next.notes).toEqual([])
+    expect(next.notes.filter((x) => !x.reason.includes('questions now'))).toEqual([])
   })
 
-  it('another question on a line that names his message answers it: nothing waits, and it is told only that the question has no words', async () => {
+  it('another question on a line that names his message answers it: nothing waits, and it is told only that the question has no words and the first one waits on', async () => {
     const told = await ends(line(id, ` ask="Shade from which wall?" continues="${his}"`), 45, 30)
     expect(await waiting(id)).toEqual([])
-    expect(told.notes.map((x) => x.reason)).toEqual([expect.stringContaining('with no words under it')])
+    expect(told.notes.map((x) => x.reason)).toEqual([expect.stringContaining('asks him 2 questions now'), expect.stringContaining('with no words under it')])
   })
 
   it('two messages of his: both wait, and both are named', async () => {
@@ -129,7 +129,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   describe('what stands under a question asked again', () => {
     const SECOND = 'Shall I order the bulbs?', RESULT = 'The bed is dug.'
     const texts = async (): Promise<string[]> => { const t = await read(id) as never as { opener?: unknown; messages: unknown[] }; return [t.opener, ...t.messages].flatMap((m) => ((m as { replies?: Array<{ text: string }> } | undefined)?.replies ?? []).map((r) => r.text)) }
-    const asking = async () => { const t = await read(id) as never as { messages: Array<{ replies?: Array<{ kind: string; text: string; ask?: string; acted?: unknown }> }> }; return t.messages.flatMap((m) => m.replies ?? []).filter((r) => r.kind === 'ask' && !r.acted) }
+    const asking = async () => { const t = await read(id) as never as { messages: Array<{ replies?: Array<{ kind: string; text: string; ask?: string; askId?: string; acted?: unknown }> }> }; return t.messages.flatMap((m) => m.replies ?? []).filter((r) => r.kind === 'ask' && !r.acted) }
     const op = (patch: Record<string, unknown>, min = 30) => { vi.setSystemTime(NOW - min * 60_000); const places: string[] = []; return store.patchThread(NODE, id, { state: 'needs', user_kind: 'spending', user_kind_why: 'It is a choice about the garden.', ...patch } as ThreadPatch, `task:${NODE}`, { sid: SID } as never, { author: true, placesOut: places }).then(() => places) }
 
     it.each<[string, () => Promise<string[]>]>([
@@ -139,23 +139,26 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       const told = await puts()
       expect(await read(id)).toMatchObject({ state: 'needs', ask: SECOND })
       expect((await read(id)).reply ?? '').toBe('')
-      expect((await asking()).map((r) => [r.ask, r.text])).toEqual([[SECOND, SECOND]])
+      const [first, ...rest] = await asking()
+      expect([[first!.ask, first!.text], ...rest.map((r) => [r.ask, r.text])]).toEqual([[ASK, WHOLE], [SECOND, SECOND]])
       expect((await texts()).filter((x) => x.includes(WHOLE))).toHaveLength(1)
-      expect(told.join('\n')).toContain('decision="same"')
-      // As it was told to: the same question in other words, so the words come back, and are asked once.
-      const again = await ends(line(id, ` ask="${SECOND}" decision="same"`), 29, 20)
-      expect(await read(id)).toMatchObject({ state: 'needs', ask: SECOND, reply: WHOLE })
-      expect((await asking()).map((r) => [r.ask, r.text])).toEqual([[SECOND, WHOLE]])
-      expect(again.notes.map((x) => x.reason).join('\n')).not.toContain('with no words under it')
+      // A thread_update hears it in its receipt (org-threads-v1.ts), not in the places of its words.
+      if (_how === 'a card line') expect(told.join('\n')).toContain(`"supersedes":["${first!.askId}"]`)
+      // As it was told to, for the same question in other words: asked once, and the words of the older one stay where they were.
+      const again = await op({ supersedes: [first!.askId!] }, 20)
+      expect(await read(id)).toMatchObject({ state: 'needs', ask: SECOND })
+      expect((await asking()).map((r) => r.ask)).toEqual([SECOND])
+      expect((await texts()).filter((x) => x.includes(WHOLE))).toHaveLength(1)
+      expect(again.join('\n')).not.toContain('questions now')
     })
 
     it.each([['reworded', 'Which bed should go first?'], ['in its own text', 'Which bed first?']])('decision="same" on a question with other choices than an older one takes none of its words, %s', async (_n, text) => {
       const bed = (ask: string, more = '') => `<walnut-card thread="${id}" needs="you" options="Left bed; Right bed" kind="spending" why="It is a choice about the garden." latest="Which bed" ask="${ask}"${more}/>`
       await ends(bed('Which bed first?'), 45, 30)
-      expect((await asking()).map((r) => [r.ask, r.text])).toEqual([['Which bed first?', 'Which bed first?']])
+      expect((await asking()).map((r) => [r.ask, r.text])).toEqual([[ASK, WHOLE], ['Which bed first?', 'Which bed first?']])
       await ends(bed(text, ' decision="same"'), 30, 20)
       expect((await read(id)).reply ?? '').toBe('')
-      expect((await asking()).map((r) => r.text).join('\n')).not.toContain(WHOLE)
+      expect((await asking()).filter((r) => r.ask !== ASK).map((r) => r.text).join('\n')).not.toContain(WHOLE)
     })
 
     it.each<[string, () => Promise<unknown>]>([

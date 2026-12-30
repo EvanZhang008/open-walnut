@@ -133,9 +133,9 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('one
     expect(Object.values(s.boxes)).not.toContain('read')
   })
 
-  it('replaced by a new question, it is history while the new one waits', async () => {
+  it('replaced by a new question that names it, it is history while the new one waits', async () => {
     const { id } = await WAYS['a card with a line of its own over the explanation']!.open()
-    await store.patchThread(N, id, { state: 'needs', ask: 'Deliver where?', reply: 'The shop asks where to bring it. I recommend the shed since it is dry; after your pick I order.', options: [{ label: 'Shed', detail: 'to the shed' }, { label: 'Porch', detail: 'to the porch' }], decision: 'new', ...KIND } as never, BY)
+    await store.patchThread(N, id, { state: 'needs', ask: 'Which bed for the beans?', reply: 'Both beds are dug. I recommend the left one since it is dry; after your pick I sow.', options: [{ label: 'Left', detail: 'sow the left bed' }, { label: 'Right', detail: 'sow the right bed' }], supersedes: [(await card(id)).askId], ...KIND } as never, BY)
     const t = await card(id)
     const s = s5(t)
     expect(kept(t)).toHaveLength(2)

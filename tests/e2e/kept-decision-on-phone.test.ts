@@ -18,7 +18,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-kept-on-phon
 
 import { WALNUT_HOME } from '../../src/constants.js'
 import { requestResponseNow } from '../../src/core/org/request-response-switch.js'
-import { patchThread, readThreads } from '../../src/core/org/threads-store.js'
+import { mergeThread, patchThread, readThreads } from '../../src/core/org/threads-store.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
@@ -83,5 +83,34 @@ describe.each([['answered', {}, 'Larch or oak for the raised bed?'], ['done', { 
     expect(after.state).not.toBe('needs')
     expect(after).not.toHaveProperty('storedAs')
     expect(after.options).toBeUndefined()
+  }, 60_000)
+})
+
+describe('a card that keeps two questions, and an agent that puts one of them again', () => {
+  const PAINT = 'Green or white for the door?', SOW = 'When do we sow the carrots?'
+  it('with no word of which, it is written and the receipt names the others; the call it gives ends the older one, and his choice then ends the question whole', async () => {
+    const node = (await addTask({ title: 'Door and carrots', project: 'Garden' })).task.id, sid = randomUUID(), by = `task:${node}` as const
+    await updateTaskRaw(node, { threads_on: true, phase: 'IN_PROGRESS' } as never, { emitEvent: true })
+    await createSessionRecord(sid, node, 'Garden', WALNUT_HOME)
+    await updateSessionRecord(sid, { process_status: 'stopped' })
+    const card = (id: string, title: string, req: number) => ({ id, title, titled: true, state: 'working', by, tno: req, createdAt: ago(90), updatedAt: ago(90), messages: [{ id: `tm-${id.slice(3)}`, at: ago(90), text: title, via: 'chat', req }] })
+    await fs.writeFile(path.join(WALNUT_HOME, 'org', 'threads', `${node}.json`), JSON.stringify({ version: 1, taskId: node, threads: [card('th-b00000000001', 'The door', 1), card('th-b00000000002', 'The carrots', 2)] }))
+    const puts = (id: string, ask: string, options: string[]) => patchThread(node, id, { state: 'needs', ask, reply: 'Both ways work.', options, user_kind: 'user_own', user_kind_why: 'It is his garden.' } as never, by, { sid, host: '__local__' }, { author: true } as never)
+    await puts('th-b00000000001', PAINT, ['Green', 'White'])
+    const sow = (await puts('th-b00000000002', SOW, ['In April', 'In May'])).askId!
+    await mergeThread(node, 'th-b00000000002', 'th-b00000000001', by, { sameDecision: true } as never)
+    const now = async () => (await readThreads(node)).threads.find((t) => t.id === 'th-b00000000001') as Raw
+    const open = async () => ((await now()).messages as Raw[]).flatMap((m) => m.replies ?? []).filter((r: Raw) => r.kind === 'ask' && !r.acted).map((r: Raw) => r.ask).sort()
+    expect(await open()).toEqual([PAINT, SOW])
+
+    const sends = async (body: Raw) => (await api('PATCH', `/api/v1/tasks/${node}/threads/th-b00000000001`, body, { 'x-walnut-caller-sid': sid })) as Raw
+    const receipt = await sends({ state: 'needs', ask: SOW, reply: 'The soil is warm now, so both months work.', options: ['In April', 'In May'], user_kind: 'user_own', user_kind_why: 'It is his garden.' })
+    expect(await open()).toEqual([PAINT, SOW, SOW])
+    for (const part of [`${sow} "${SOW}"`, PAINT, 'thread_update {"id":"th-b00000000001","supersedes":["ask-']) expect(receipt.card_note).toContain(part)
+
+    expect(JSON.stringify(await sends({ supersedes: [sow] }))).not.toContain('took nothing off')
+    expect(await open()).toEqual([PAINT, SOW])
+    await api('POST', `/api/v1/sessions/${sid}/messages`, { text: 'In April', messageId: `qm-${randomUUID()}`, threadId: 'th-b00000000001' })
+    await vi.waitFor(async () => expect(await open()).toEqual([PAINT]), { timeout: 15_000, interval: 200 })
   }, 60_000)
 })

@@ -139,6 +139,8 @@ export const refusal = {
   part: (thread: string, parts: readonly PartFault[]): LineRefusal => partRefusal(thread, parts),
   /** A decision line that left out covers=, with messages of its Request he has not read (ask-beside-reply.ts): once for that decision. */
   leftUnread: (thread: string, askKey: string, note: string): LineRefusal => ({ kind: 'leftUnread', thread, key: `leftUnread:${thread}:${askKey}`, reason: note, notice: true, decision: true, standing: true }),
+  /** A decision line that put a question beside others that wait on its card (asked-answer.ts othersAskNote): once for that question. */
+  others: (thread: string, askId: string, note: string): LineRefusal => ({ kind: 'said', thread, key: `others:${askId}`, reason: note, rideApart: 'others', standing: true, notice: true }),
   /** A state line under the decision the turn's own thread_update asked (reply-card-op.ts opAskedThisTurn): it stays up. */
   stands: (thread: string): LineRefusal => ({ kind: 'stands', thread, key: `stands:${thread}`, reason: `${thread}: your decision there still waits for him, as your thread_update of this turn asked it; your line changed its latest line and left the decision up. To take it back: thread_update {"id":"${thread}","state":"wip"}.`, standing: true, notice: true }),
   /** A line's seen="yes" that marks nothing (thread-goes-on.ts): said once per thread, the rest of the line is written. */

@@ -250,7 +250,7 @@ it('the one in the decision\'s box is said at the time of its own message', asyn
     expect(asked(await drawn(two))).toEqual([])
   })
 
-  it.each([['its choices the same, other words under it', ['Yes', 'No'], true], ['other choices', ['Order it', 'Wait'], false]] as const)('a question kept, and one of the same few words about another matter (%s): the kept one waits on, and he is asked both', async (_n, options, beside) => {
+  it.each([['its choices the same, other words under it', ['Yes', 'No']], ['other choices', ['Order it', 'Wait']]] as const)('a question kept, and one of the same few words about another matter (%s): the kept one waits on, and so does the card\'s own, and he is asked each', async (_n, options) => {
     const one = await card('bed', 'his, kept', 'The beds are cleared for good.'), two = await card('pump', 'his'), go = 'Shall I go on?'
     await patch(one, { state: 'needs', ask: go, reply: `${go} The beds are cleared for good.`, options: ['Yes', 'No'], ...KIND, decision: 'new' })
     await tick(); await patch(one, { state: 'answered', done: true, reply: LATER }); await tick()
@@ -261,8 +261,7 @@ it('the one in the decision\'s box is said at the time of its own message', asyn
     await patch(two, { state: 'needs', ask: go, reply: `${go} The compost costs 90 euros.`, options, ...KIND })
     const now = decisionsAsked(await read(two))
     expect(now.filter((q) => q.ask === go)).toHaveLength(2)
-    // The card's own question is left too where the new one may be the kept one asked again; else a new one takes its place, as ever.
-    expect(now.some((q) => q.ask === ASKS.pump.q)).toBe(beside)
+    expect(now.some((q) => q.ask === ASKS.pump.q)).toBe(true)
   })
 
   it('two questions of the same words the card keeps already stay two when an unrelated card is merged in as the same decision', async () => {
@@ -276,13 +275,13 @@ it('the one in the decision\'s box is said at the time of its own message', asyn
     expect(decisionsAsked(await read(one)).filter((q) => q.ask === go)).toHaveLength(2)
   })
 
-  it('a question new to the card takes the place of the one it asks, and of none it keeps from a merge', async () => {
+  it('a question new to the card takes the place of none: not of the one it asks, nor of one it keeps from a merge', async () => {
     const one = await card('bed', 'his, kept'), two = await card('pump', 'his')
     await mergeThread(N, one, two, 'human')
     await tick()
     const { q, options, more } = ASKS.net
     await patch(two, { state: 'needs', ask: q, reply: `${q} ${more}`, options, ...KIND })
-    expect(asked(await drawn(two))).toEqual(each('bed', 'net'))
+    expect(asked(await drawn(two))).toEqual(each('bed', 'net', 'pump'))
   })
 
   it.each(['his', 'node'] as const)('two cards (%s) with one question and the same choices, merged as the same decision: asked once, and his answer is told to who waited on either', async (how) => {

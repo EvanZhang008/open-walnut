@@ -15,11 +15,14 @@ import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import * as store from '../../../src/core/org/threads-store.js'
+import { othersAskNote } from '../../../src/core/org/asked-answer.js'
 import { applyReplyCards, resetHeldCards } from '../../../src/core/org/reply-card.js'
 import { resetToldRefusals } from '../../../src/core/org/reply-card-told.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
 import { messageStatus, statusItemsOf } from '../../../src/core/org/thread-status5.js'
+import { hisOwnAct, type ThreadReply } from '../../../src/core/org/thread-requests.js'
+import { REPLACED_WHY } from '../../../src/core/org/undecided-write.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 import type { ThreadPatch } from '../../../src/core/org/thread-patch-types.js'
 
@@ -106,5 +109,93 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await op({ ask: answered, reply: NEW, options: answered === ASK ? [{ label: 'Order it' }, { label: 'Not yet' }] : [{ label: 'The tall one' }, { label: 'The low one' }] })
     expect((await waits()).map(([q]) => q)).toEqual([answered, other].sort())
     expect((await waits()).find(([q]) => q === other), 'as it stood').toEqual(stood)
+  })
+
+  const said = async () => { const t = await read(id); return [t.opener, ...t.messages].flatMap((m) => (m as { replies?: ThreadReply[] } | undefined)?.replies ?? []) }
+
+  it('put again with no word of which it is: the receipt names each other one that waits, and supersedes with its id ends that one alone', async () => {
+    const asked = { ask: LAMP_ASK, options: [{ label: 'The tall one' }, { label: 'The low one' }] }
+    const before = await read(id)
+    await op({ ...asked, reply: NEW })
+    const card = await read(id), all = await waits()
+    expect(all.filter(([q]) => q === LAMP_ASK), 'the same text may be another matter, so both stand').toHaveLength(2)
+    const note = othersAskNote(before, card, asked as ThreadPatch)!
+    for (const part of [`asks him 3 questions now: ${card.askId} "${LAMP_ASK}", just put`, `${lampId} "${LAMP_ASK}"`, `{"id":"${id}","supersedes":["`]) expect(note).toContain(part)
+    for (const it of [{ ...asked, decision: lampId }, { ...asked, supersedes: [lampId] }, { reply: NEW }] as ThreadPatch[]) expect(othersAskNote(before, card, it), JSON.stringify(it)).toBeUndefined()
+
+    const stood = await said(), older = stood.find((r) => r.askId === lampId)!
+    const places: string[] = [], over = (ids: string[]) => store.patchThread(NODE, id, { supersedes: ids } as ThreadPatch, `task:${NODE}`, { sid: SID } as never, { author: true, placesOut: places })
+    await over([lampId])
+    expect(places, 'it took one off').toEqual([])
+    expect(await waits()).toEqual(all.filter(([q, words]) => !(q === LAMP_ASK && words === LAMP)))
+    expect(await read(id)).toMatchObject({ state: 'needs', ask: LAMP_ASK, askId: card.askId })
+    // The older one stays where it was said, whole, and names the one that replaced it: no act of his, so neither answered nor acknowledged.
+    const now = await said(), ended = now.find((r) => r.id === older.id)!
+    expect(now.map((r) => [r.id, r.at, r.text]), 'no message is gone or moved').toEqual(stood.map((r) => [r.id, r.at, r.text]))
+    expect(ended).toMatchObject({ ask: LAMP_ASK, askId: lampId, voidWhy: REPLACED_WHY, replacedBy: card.askId })
+    expect(hisOwnAct(ended.acted?.how)).toBe(false)
+    expect(statusItemsOf(await read(id) as never).find((x) => x.reply?.r.id === older.id)!.ended, 'told as history').toBe('history')
+    const left = await waits()
+    // The card's own question, and one that is over, are none it can take off: the answer says so.
+    await over([lampId, card.askId!])
+    expect(places.join()).toContain(`took nothing off for ${lampId}, ${card.askId}`)
+    expect(await waits()).toEqual(left)
+  })
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['a thread_update with decision="same"', () => op({ decision: 'same', ask: 'Which lamp goes there?', reply: NEW })],
+    ['a thread_update with covers', async () => op({ covers: (await read(id)).replyAt, ask: 'Which lamp goes there?', reply: NEW })],
+    ['a card line with covers', () => ends(`${NEW}\n\n${line(id, ' ask="Which lamp goes there?" covers="yes"')}`, 38, 30)],
+  ])('where two wait, %s says of none which it is: the new one stands beside both', async (_n, write) => {
+    const before = await waits()
+    await write()
+    expect((await waits()).map(([q]) => q)).toEqual([...before.map(([q]) => q), 'Which lamp goes there?'].sort())
+    for (const w of before) expect(await waits()).toContainEqual(w)
+  })
+
+  it('words for "same" with no question of their own go to the card\'s own one, and the receipt says which that is', async () => {
+    const before = await read(id), patch = { decision: 'same', reply: NEW } as ThreadPatch
+    await op(patch)
+    expect(await waits()).toEqual([[ASK, NEW], [LAMP_ASK, LAMP]])
+    const note = othersAskNote(before, await read(id), { ...patch, state: 'needs' })!
+    for (const part of [`its own question, ${before.askId} "${before.ask}"`, `Also still asked there: ${lampId}`]) expect(note).toContain(part)
+  })
+
+  // One question waits, unanswered, with a long explanation; then the task asks on the same card.
+  describe('one question waits', () => {
+    const GATE = 'Which gate do we paint?', PAINT = 'The paint covers one gate.', gate = { ask: GATE, reply: PAINT, options: [{ label: 'North' }, { label: 'South' }] }
+    const gateLine = (more = '') => `${PAINT}\n\n<walnut-card thread="${id}" needs="you" ask="${GATE}" options="North; South" kind="user_own" why="It is a choice about the garden." latest="Gate"${more}/>`
+    beforeEach(async () => {
+      id = (await writes('What of the hose?', 40)).thread.id
+      await ends(`${WHOLE}\n\n${line(id)}`, 41, 35)
+      expect(await waits()).toEqual([[ASK, WHOLE]])
+    })
+
+    it.each<[string, () => Promise<unknown>]>([
+      ['a thread_update', () => op(gate)], ['a thread_update with decision="new"', () => op({ ...gate, decision: 'new' })],
+      ['a card line', () => ends(gateLine(), 34, 30)], ['a card line with decision="new"', () => ends(gateLine(' decision="new"'), 34, 30)],
+    ])('another one put by %s ends nothing: both wait, each with its explanation', async (_n, write) => {
+      const before = await read(id)
+      await write()
+      expect(await waits()).toEqual([[ASK, WHOLE], [GATE, PAINT]].sort((a, b) => (a[0]! < b[0]! ? -1 : 1)))
+      const older = (await said()).find((r) => r.ask === ASK)!
+      expect(older).toMatchObject({ askId: before.askId, undecided: true })
+      expect(older.acted).toBeUndefined()
+      expect(othersAskNote(before, await read(id), { state: 'needs', ask: GATE })).toContain(`${before.askId} "${ASK}", not answered yet`)
+    })
+
+    it.each<[string, () => Promise<unknown>]>([
+      ['decision="same"', () => op({ ...gate, decision: 'same' })], ['its id', async () => op({ ...gate, decision: (await read(id)).askId })],
+      ['its id in supersedes', async () => op({ ...gate, supersedes: [(await read(id)).askId!] })], ['covers', async () => op({ ...gate, covers: (await read(id)).replyAt })],
+      ['decision="same" on a line', () => ends(gateLine(' decision="same"'), 34, 30)], ['covers="yes" on a line', () => ends(gateLine(' covers="yes"'), 34, 30)],
+    ])('put in other words with %s, it is that one: one question waits, and the older words stay on the card', async (_n, write) => {
+      const before = await read(id)
+      await write()
+      expect(await waits()).toEqual([[GATE, PAINT]])
+      const older = (await said()).filter((r) => r.text.includes(WHOLE))
+      expect(older).toHaveLength(1)
+      expect(hisOwnAct(older[0]!.acted?.how)).toBe(false)
+      expect(othersAskNote(before, await read(id), { state: 'needs', ask: GATE })).toBeUndefined()
+    })
   })
 })

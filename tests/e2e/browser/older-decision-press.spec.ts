@@ -2,7 +2,8 @@
  * One Request asks him two decisions, with an update he has not read in it. He presses an option of the older one: the update is
  * read from his press, before the server has his answer, and the newer decision waits on (2026-12-29: the update said "Needs you"
  * for 1 to 2 s more, where a press on the newer one read it at once). Nothing moves; an answer that did not go leaves the update
- * his to read again. His sends are held on their way by the page itself. Real server, real keys, invented garden words.
+ * his to read again. Taken, the task replies and asks the older one again, then the newer one, in the same words and with no word of which it is: each has
+ * its choices to press, now and after a reload (undecided-write.ts leaveWaiting). His sends are held on their way by the page itself. Real server, real keys, invented garden words.
  */
 import { expect, test, type Page } from '@playwright/test'
 import { armHold, holdSends } from './chat-card-send-hold'
@@ -11,7 +12,7 @@ import { loadHome, seedColumns } from './draft-helpers'
 import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { PROD } from './thread-leave-stay-helpers'
-import { removeTask, send, startNode, writeLeadThreads } from './thread-reply-card-helpers'
+import { nodeSays, removeTask, send, startNode, writeLeadThreads } from './thread-reply-card-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 
 const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -118,4 +119,19 @@ for (const [s, [w, h]] of SIZES.entries()) for (const way of WAYS) test(`an opti
   await expect(option('Reed')).toBeDisabled()
   await expect(card.getByTestId('org-thread-state').first()).toHaveText('Needs you')
   await shot(page, `${w}-${way}-2-taken`)
+  await armHold(page, 0)
+  const own = { user_kind: 'user_own', user_kind_why: 'Only the user knows what he likes there' }, words = (what: string) => `${what}, bed ${s}${WAYS.indexOf(way)}?`
+  const asks = (what: string, options: string[], reply: string) => nodeSays(request, task, id, { state: 'needs', ask: words(what), options: options.map((label) => ({ label })), reply, ...own })
+  const live = (label: string) => card.locator('[data-testid="org-answer-option"]:enabled').filter({ hasText: label })
+  await nodeSays(request, task, id, { state: 'answered', reply: 'Willow it is.' })
+  for (const label of NEWER) await expect(live(label), 'the reply ends no other question').toHaveCount(1)
+  await asks('Reed or willow for the last one', OLDER, 'The willow is sold out until spring.')
+  const both = async (when: string) => { for (const label of [...OLDER, ...NEWER]) await expect(live(label), `${label} ${when}`).toHaveCount(1); await expect(card.getByTestId('org-thread-state').first()).toHaveText('Needs you') }
+  await both('asked again')
+  await shot(page, `${w}-${way}-3-again`)
+  await page.reload()
+  await expect(card).toBeVisible({ timeout: 60_000 })
+  await both('loaded again')
+  await card.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  await shot(page, `${w}-${way}-4-reloaded`)
 })

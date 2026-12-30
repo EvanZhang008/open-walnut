@@ -145,6 +145,11 @@ async function agentWrites(request: APIRequestContext, w: number, c: Which, patc
   expect(res.status(), await res.text()).toBe(code)
 }
 const asks = (request: APIRequestContext, w: number, c: Which, q = qOf(w, c), labels = DAYS) => agentWrites(request, w, c, { state: 'needs', ask: q, reply: q, options: labels.map((label) => ({ label })), ...KIND })
+/** The id of the first question of that card. */
+const firstAsked = async (request: APIRequestContext, w: number, c: Which): Promise<string> => {
+  const { thread } = await (await request.get(`/api/v1/tasks/${lead}/threads/${idOf(w, c)}`)).json() as { thread: { opener?: { replies?: Array<{ ask?: string; askId?: string }> }; messages: Array<{ replies?: Array<{ ask?: string; askId?: string }> }> } }
+  return [thread.opener, ...thread.messages].flatMap((m) => m?.replies ?? []).find((r) => r.ask === qOf(w, c))!.askId!
+}
 const says = async (request: APIRequestContext, w: number, c: Which) => {
   const { threads } = await (await request.get(`/api/v1/tasks/${lead}/threads`)).json() as { threads: Array<{ id: string; status5?: { thread: string } }> }
   return threads.find((x) => x.id === idOf(w, c))?.status5?.thread
@@ -187,7 +192,7 @@ for (const w of WIDTHS) {
     await agentWrites(request, w, 'pick', { state: 'answered', reply: 'The bulbs go in on the day you picked.' })
   })
 
-  test(`${w}: the agent ends one by saying it is void and why, or by another question in its place`, async ({ page, request }) => {
+  test(`${w}: the agent ends one by saying it is void and why, or by another question that names it`, async ({ page, request }) => {
     // Asked before he opens the page: cards that come while he reads wait behind "Show new cards".
     for (const c of ['void', 'close', 'next'] as const) await asks(request, w, c)
     await start(page, w)
@@ -208,7 +213,12 @@ for (const w of WIDTHS) {
     const next = await shown(page, w, 'next')
     await expect(choices(next)).toHaveCount(2, { timeout: 30_000 })
     await asks(request, w, 'next', 'Red or white irises?', ['Red', 'White'])
-    await expect(choices(next)).toHaveText([/Red/, /White/], { timeout: 30_000 })
+    // Said to replace none, it stands beside the first, and each has its choices to press.
+    await expect(pressable(next)).toHaveCount(4, { timeout: 30_000 })
+    await shot(next, '7-both-questions')
+    const first = await firstAsked(request, w, 'next')
+    await agentWrites(request, w, 'next', { supersedes: [first] })
+    await expect(pressable(next)).toHaveText([/Red/, /White/], { timeout: 30_000 })
     await shot(next, '7-new-question')
 
     const closed = await shown(page, w, 'close')
@@ -235,7 +245,7 @@ for (const w of WIDTHS) {
     await shot(later, '10-void-later')
   })
 
-  test(`${w}: one question waits and the line of that turn's reply asks another: the first is replaced, the second asks, a reload too`, async ({ page, request }) => {
+  test(`${w}: one question waits and the line of that turn's reply asks another: both ask, a reload too, and the first is replaced once the agent names it`, async ({ page, request }) => {
     await asks(request, w, 'line')
     await start(page, w)
     let c = await shown(page, w, 'line')
@@ -244,15 +254,22 @@ for (const w of WIDTHS) {
     await shot('11-one-waits')
     const WORDS = 'The watering can leaks at the seam.', NEXT = 'Mend the can or buy a new one?'
     await send(request, 'post', `/api/v1/sessions/${sid}/messages`, { text: `snapshot-clean-turn:${WORDS}\n\n<walnut-card thread="${idOf(w, 'line')}" needs="you" ask="${NEXT}" options="Mend it; Buy one" kind="${KIND.user_kind}" why="${KIND.user_kind_why}" latest="The can leaks"/>` })
-    const second = async () => {
-      await expect(pressable(c)).toHaveText([/Mend it/, /Buy one/], { timeout: 30_000 })
+    const asked = async (labels: string[]) => {
+      await expect(pressable(c)).toHaveCount(labels.length, { timeout: 30_000 })
+      expect((await pressable(c).allInnerTexts()).map((x) => labels.find((l) => x.includes(l))).sort()).toEqual([...labels].sort())
       await expect(c.getByText(WORDS, { exact: true }).and(page.locator(':visible'))).toHaveCount(1)
       expect(await says(request, w, 'line')).toBe('decide')
     }
-    await second(); await shot('12-second-asks')
+    const NEW = ['Mend it', 'Buy one']
+    await asked([...DAYS, ...NEW]); await shot('12-both-ask')
     await loadHome(page)
     c = await shown(page, w, 'line')
-    await second(); await shot('13-second-asks-reloaded')
+    await asked([...DAYS, ...NEW]); await shot('13-both-ask-reloaded')
+    await agentWrites(request, w, 'line', { supersedes: [await firstAsked(request, w, 'line')] })
+    await asked(NEW)
+    await loadHome(page)
+    c = await shown(page, w, 'line')
+    await asked(NEW); await shot('13-second-asks-reloaded')
     // The first is over: it stands and says so, with nothing to press (the page draws no choices on a question that was replaced: request-decided.ts), in the fold of what is over, or in his Request folded whole.
     const over = c.getByRole('button', { name: /^Acknowledged/ }), request1 = c.getByText('How deep the bulbs go').first()
     if (!(await over.count())) await request1.click()

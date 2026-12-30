@@ -16,7 +16,7 @@ import { questionsOn, sameReply as same, waitingOnCard } from './asked-answer.js
 import { pickedIn, withReplies } from './thread-picked.js';
 import { choicesOf } from './thread-ask-choices.js';
 import type { OrgThread } from './threads-model.js';
-import { asksDecision, heldOnClose, keptDecisions, leftOpen, saysVoid, undecidedOn } from './undecided.js';
+import { asksDecision, heldOnClose, keptDecisions, leftOpen, ofItem, saysVoid, undecidedOn } from './undecided.js';
 
 /**
  * A decision he has not made stays through a write of the agent that says nothing of it (undecided.ts): the ones that waited
@@ -48,6 +48,24 @@ export function keepUndecided(e: Edit, before: OrgThread, at: string, his: boole
   }
 }
 
+/**
+ * The last look of every write at the questions that waited on `before`: one that nothing ended (no act on it, not replaced, not called void)
+ * waits on by its own mark, whoever wrote and through whichever door. A message that only comes after it ends nothing: an answer filed under
+ * another question of the same Request would else hide it (thread-requests.ts standingAsk goes by the newest). One that waits under its own
+ * id already is not asked twice.
+ */
+export function leaveWaiting(e: Edit, before: OrgThread | undefined, at: string): void {
+  if (!eachMessageRead() || !before || before.closed || e.t.closed || e.t === before) return;
+  const was = questionsOn(before);
+  if (!was.length) return;
+  const stand = questionsOn(e.t), waits = (r: ThreadReply) => stand.some((s) => same(s, r) || (!!r.askId && s.askId === r.askId));
+  for (const key of e.keys()) {
+    const head = e.head(key), replies = head?.replies() ?? [];
+    const quiet = (r: ThreadReply) => r.kind === 'ask' && !decisionSettled(r) && was.some((w) => same(w, r) && !ofItem(w, before, e.t)) && !waits(r);
+    if (replies.some(quiet)) head!.set({ replies: replies.map((r) => (quiet(r) ? leftOpen(r, at, alike(r, before)) : r)) });
+  }
+}
+
 /** `t`, closed, opened again for a message alone (news-opens-card.ts): what its close had ended stays over. Pure. */
 export function withoutHeld(t: OrgThread, at: string): OrgThread {
   const held = heldOnClose(t);
@@ -58,6 +76,18 @@ export function withoutHeld(t: OrgThread, at: string): OrgThread {
     if (replies.some((r) => held.some((k) => same(r, k)))) head!.set({ replies: replies.map((r) => (held.some((k) => same(r, k)) ? wasAsked(r, at) : r)) });
   }
   return e.t;
+}
+
+/** What his card says under a question that the agent's `supersedes` ended by its id. */
+export const REPLACED_WHY = 'A newer question on this card replaces it.';
+/**
+ * The questions of the card that the agent's `supersedes` names by id are over, all but the one it asks after this write, which replaces them.
+ * Their words stay where they were said, with why they are over and the id of that one: history, no act of his.
+ */
+export function endReplaced(e: Edit, ids: readonly string[], at: string): void {
+  const now = e.t.askId, named = new Set(ids);
+  if (!eachMessageRead() || e.t.closed || e.t.state !== 'needs' || !now) return;
+  endOn(e, (r) => !!r.askId && r.askId !== now && named.has(r.askId), (r) => ({ ...wasAsked(r, at), voidWhy: REPLACED_WHY, replacedBy: now }));
 }
 
 /**

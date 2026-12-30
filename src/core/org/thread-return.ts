@@ -6,9 +6,8 @@
  * in needs after it may say what it did about that message (`since_you_wrote`): Walnut puts that line
  * under the decision. Said nothing, the card says only what the node wrote, never the user's words again.
  *
- * A question with its choices is put before the user as it stands, asked before on this thread or not: the
- * newest one takes the place of the one before, under an id of its own. A new decision needs no flag, so
- * none is dropped for a missing `decision`.
+ * A question with its choices is put before the user as it stands, asked before on this thread or not, under an id of its own
+ * and beside one not answered yet, unless the write says it is that one (undecided.ts). No flag is needed to ask.
  * Live buttons of a letter or a Board choice are the one exception, for they stay when the words over
  * them change, and the user would answer the other question: a write there that changes the summary or the
  * choices says whether it still asks that decision (`decision`: "same") or another ("new", its own
@@ -185,8 +184,8 @@ const pickIsAll = ({ his, pick }: { his: { text: string }; pick: string }): bool
 /**
  * What a node's write that puts the card before him lacks, or null: `words` (what he wrote to its decision has no answer yet: wordsUnheard), `heard` (he picked this very question's answer and has no word on it: pickUnheard), `decision` (live buttons are on it, its
  * summary, question or choices change, and the write says not whether it is still that decision, or says it is with other choices), `new` (another
- * decision than this card asked before: a card line's opens its own card, reply-card-decision.ts; an op's goes
- * on this one, but over live buttons: returnRefusal). `handsToUser`: the write moves the card into needs. Pure.
+ * decision over live buttons, or after words of his: a card line's opens its own card, reply-card-decision.ts; an op's goes
+ * on this one, but over live buttons: returnRefusal; over a plain question that waits it goes beside that one). `handsToUser`: the write moves the card into needs. Pure.
  */
 export function returnLack(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter, handsToUser: boolean, spoke = false): 'words' | 'heard' | 'new' | 'decision' | null {
   if (by === 'human') return null;
@@ -203,7 +202,7 @@ export function returnLack(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter,
   if (patch.decision !== 'new') return changed && liveButtons(cur) ? 'decision' : null;
   // His reply ended the one before: the next one, called new or not, goes on the card that holds his words and their answer.
   if (first && !liveButtons(cur)) return null;
-  return (handsToUser ? wroteSinceNeeds(cur) : changed && askedBefore(cur)) ? 'new' : null;
+  return (handsToUser ? wroteSinceNeeds(cur) : changed && liveButtons(cur) && askedBefore(cur)) ? 'new' : null;
 }
 
 /** His words on a card that asked him before, with no answer yet, which a question put now passes over: it answers none of them (thread-requests-replies.ts). A first question after his request is its answer. Pure but for the switch. */

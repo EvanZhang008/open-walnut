@@ -56,9 +56,9 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     await ask(30, 'Oak for the gate, or ash from the old barn?', ['Oak', 'Ash'])
     await ask(200, 'Oak for the gate, or ash from the old barn?', ['Oak', 'Ash', 'Neither'])
     await ask(420, 'The barn ash is gone. Oak for the gate, or wait for spring?', ['Oak', 'Wait'])
-    expect(await times()).toEqual([[at(2), 'legacy'], [at(30), 'legacy'], [at(200), 'legacy'], [at(420), undefined]])
+    expect(await times()).toEqual([[at(2), undefined], [at(30), 'legacy'], [at(200), undefined], [at(420), undefined]])
     const t = await thread()
-    // Other words are another decision; other choices alone keep its id.
+    // Other words are another decision, which waits beside it (undecided.ts); other choices alone keep its id.
     expect(new Set(asksOf(t).map((r) => r.askId)).size).toBe(3)
     expect([t.needsAt, questionAt(t)]).toEqual([at(2), at(420)])
     // Words he sent before the newest asking are no reading of it; words sent after it are.

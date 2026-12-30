@@ -23,7 +23,7 @@ import { readJsonFile, updateJsonFile } from '../../utils/fs.js';
 import { forgetKeptJson, keptStampOf, readJsonFileShaped } from '../../utils/json-kept.js';
 import { bus, EventNames } from '../event-bus.js';
 import { isDecisionId } from '../ask-decision.js';
-import { withAskId } from './ask-id-words.js';
+import { askIdHow, withAskId } from './ask-id-words.js';
 import { log } from '../../logging/index.js';
 import type { OrgThreadsChangedEvent } from '../event-types.js';
 // Only the leader keeps Threads: every replica (the companion and a host replica alike) holds none.
@@ -46,6 +46,7 @@ import type { AnswerThere, TakenThere } from './answered-there.js';
 import { answersMoved, endsBy, endTwins, holdsOldAnswer, pickStandsAgain, type AnswersMoved } from './answered-twins.js';
 import { heldOnCards, type HeldOnCard } from './held-on-card.js';
 import { takenBackThere } from './undecided-write.js';
+import { oneWaiting } from './undecided.js';
 import { leavesUnread, namesReply, pressedReplies, type Pressed, type PressRefusal } from './thread-press-replies.js';
 import { heldReply, pressActsOn, withRequests, type NamedReply, type RequestActs, type WithRequestsOpts } from './thread-requests-write.js';
 import type { Edit } from './thread-requests-edit.js';
@@ -303,14 +304,15 @@ export async function rewriteThreads(taskId: string, next: (stored: unknown) => 
  */
 /** `file` with the card `on` asking under the id the write gives its decision. Pure. */
 function underItsId(cur: ThreadsFile, file: ThreadsFile, its: WriteOpts['decision']): ThreadsFile {
-  const id = its?.id(cur);
-  return its && isDecisionId(id) ? { ...file, threads: file.threads.map((t) => (t.id === its.on && t.state === 'needs' ? withAskId(t, id, 'certain') : t)) } : file;
+  const id = its?.id(cur), was = its && cur.threads.find((t) => t.id === its.on);
+  // The id the card has already keeps how it was given.
+  return its && id ? { ...file, threads: file.threads.map((t) => (t.id === its.on && t.state === 'needs' && (t.askId !== id || its.named) ? withAskId(t, id, !its.named && was?.askId === id ? askIdHow(was) : 'certain') : t)) } : file;
 }
 
 /** What a write tells the requests layer (thread-requests-write.ts): his press, or that it only moves things. */
 interface WriteOpts {
   /** The card this write puts a decision up on, and that decision's id from the threads as they are under the lock (ThreadDoor.decision). */
-  decision?: { on: string; id: (cur: ThreadsFile) => string };
+  decision?: { on: string; id: (cur: ThreadsFile) => string | undefined; named?: true };
   /** The session this write speaks for, where no turn's door says it: what it has not seen, the write files nothing under (reply-queued.ts waitingForWrite). */
   reader?: string;
   acts?: RequestActs | null;
@@ -327,6 +329,8 @@ interface WriteOpts {
   asked?: AskedBy;
   /** How the question a card only showed for its task ended, when this write takes it off (ask-threads.ts AskScope): said on that card. */
   over?: AskScope['over'];
+  /** The ids its `supersedes` names (thread-requests-write.ts). */
+  replaces?: { thread: string; ids: readonly string[] };
   /** What the write says of the decision it puts on a thread: the same as before or another (held-over.ts). */
   decides?: Decides;
   /** What a door sets by id on one thread (thread-message-numbers.ts): set by the requests layer. */
@@ -468,7 +472,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   };
   const stepRequests = (read: ThreadsFile): ThreadsFile => {
     const made = stepCore(read);
-    const r = withRequests(read, made, { node: taskId, marks: numberMarksNow(taskId), at: reqAt, acts: opts.acts ?? null, move: opts.move ?? null, said, asked: opts.asked ?? null, over: opts.over, spoke: opts.spoke, file: opts.file, readTo: opts.readTo, items: opts.items ?? null, turn, standIn, twins: (live, before) => endTwins(live, before, reqAt, { standIn, there: opts.there }), ...(points ? { points } : {}) });
+    const r = withRequests(read, made, { node: taskId, marks: numberMarksNow(taskId), at: reqAt, acts: opts.acts ?? null, move: opts.move ?? null, said, asked: opts.asked ?? null, over: opts.over, spoke: opts.spoke, file: opts.file, replaces: opts.replaces, readTo: opts.readTo, items: opts.items ?? null, turn, standIn, twins: (live, before) => endTwins(live, before, reqAt, { standIn, there: opts.there }), ...(points ? { points } : {}) });
     advanceNumberMarks(taskId, r.marks);
     saidRefused = r.refused; saidAnswered = r.answered;
     // The write's answer is the thread as stored, its numbers and replies on it. A door that needs
@@ -500,7 +504,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     // again, also the one the card had before; and a card its own session puts before him has one (card-decision.ts).
     const file = giveOwnCardsDecisions(cur, underItsId(cur, keepThreadDecisions(cur, res.file, undefined, opts.decides), opts.decision));
     // A decision waiting on him gets its id, so a reply names the ask it answers (thread-popup.ts).
-    return back(threadsPopUpNow() ? stampAskIds(cur, file, opts.decides) : file);
+    return back(threadsPopUpNow() ? stampAskIds(cur, file, opts.decides, opts.decision?.id(cur) ? opts.decision.on : undefined) : file);
   };
   const file = threadsFile(taskId);
   let fileWritten = false;
@@ -1016,7 +1020,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
       if (waits && !hands) replaced = await mod.ownSuperseded(taskId, by, rest, id);
       if (waits) elsewhere = await mod.namedElsewhere(taskId, by, rest.supersedes, replaced, id);
       await (await import('./thread-kept-write.js')).refuseKeptElsewhere(door.asker, elsewhere);
-      const idle = mod.tookNothingOff(rest.supersedes, [...replaced, ...elsewhere], waits);
+      const idle = mod.tookNothingOff(rest.supersedes, [...replaced, ...elsewhere, ...mod.namedOnCard(cur, rest)], waits);
       if (idle) door.placesOut?.push(idle);
     }
   }
@@ -1031,6 +1035,8 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   // What the writing session's last ended turn read (reply-turn-read.ts): a full summary also answers his messages up to it.
   // Only with the reply as the card: off, the answers job files the chat reply as before (review r1, M1).
   const readTo = by !== 'human' && source?.sid ? door.readTo ?? readBefore(source.sid) : undefined;
+  // A write that asks and says it holds what waits (`covers`) says which question it is, as "same" does (undecided.ts oneWaiting).
+  const says = rest.decision ?? (rest.covers !== undefined && (rest.state === 'needs' || !!rest.ask?.trim() || (Array.isArray(rest.options) && rest.options.length > 0)) ? 'same' : undefined);
   const branchOpened: { parent: string | null } = { parent: null };
   const saidMod = door.snoozeSaidAt ? await import('./snooze-said.js') : null;
   const coverMod = rest.covers !== undefined ? await import('./thread-keep-one.js') : null, scopeMod = coverMod && await import('./covers-scope.js');
@@ -1106,10 +1112,11 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     const out = by !== 'human' && now?.branchOf ? takenOut(why, id, now.branchOf, by, at) : why;
     return { file: out, out: out.threads.find((t) => t.id === id) ?? next };
   }, {
-    ...(rest.decision === 'same' || rest.decision === 'new' ? { decides: new Map([[id, rest.decision]]) } : {}),
+    ...(by !== 'human' && rest.supersedes?.length ? { replaces: { thread: id, ids: rest.supersedes } } : {}),
+    ...(says === 'same' || says === 'new' ? { decides: new Map([[id, says]]) } : {}),
     ...(coverMod ? { covers: (file: ThreadsFile, now: string) => { const next = coveredMod!.withCovered(file, { thread: id, covers: rest.covers!, ...(summary ? { summary } : {}) }, now); covering.to = next.threads.find((t) => t.id === id); return next; } } : {}),
     ...(summary ? { file: { thread: id, put: (e: Edit) => { const put = coveredMod!.putSummary(e, summary, rest.covers ?? '', door.names, readTo); besideFiled = !!put && !rest.covers; summaryWaits = put?.waits; } } } : {}),
-    ...pressActs(id, rest, by, at, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : door.last ? { last: door.last } : {}), ...(said ? { said } : {}), saidOut: places, ...(by !== 'human' && rest.reply?.trim() ? { spoke: new Set([id]) } : {}), ...(readTo && !door.said ? { readTo } : {}), ...(door.decision ? { decision: { on: id, id: door.decision } } : isDecisionId(rest.decision) ? { decision: { on: id, id: () => rest.decision! } } : {}), ...(door.reader ? { reader: door.reader } : {}), ...(door.items ? { items: door.items } : {}),
+    ...pressActs(id, rest, by, at, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : door.last ? { last: door.last } : {}), ...(said ? { said } : {}), saidOut: places, ...(by !== 'human' && rest.reply?.trim() ? { spoke: new Set([id]) } : {}), ...(readTo && !door.said ? { readTo } : {}), ...(door.decision ? { decision: { on: id, id: door.decision, named: true as const } } : isDecisionId(rest.decision) ? { decision: { on: id, id: () => rest.decision!, named: true as const } } : says === 'same' ? { decision: { on: id, id: (cur: ThreadsFile) => oneWaiting(cur.threads.find((t) => t.id === id)) } } : {}), ...(door.reader ? { reader: door.reader } : {}), ...(door.items ? { items: door.items } : {}),
     // Walnut's own write never makes his held chat a card: only the agent's or his (review 2026-12-20 C14).
     ...(by === 'agent' ? { keepsChatOnly: true as const } : {}),
     ...(door.asker !== undefined ? { asker: door.asker } : {}),

@@ -114,14 +114,16 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       // A question no field keeps, in its text or not: put again it is known by the agent's word alone, else it is another one.
       const unknown = s.stored !== 'field' && !s.named, kind = does === 'again' && unknown && !_how.includes('decision') && !_how.includes('both') ? 'other' : does
       is(`asks "${t.ask}" (${t.state})`, t.state === 'needs' && (t.ask === (does === 'other' ? OTHER : ASK) || (does === 'reworded' && t.ask === REWORDED) || (/decision|no ask/.test(_how) && s.stored !== 'field' && !s.named)))
-      is(`${open.length} open questions`, open.length === 1)
+      // One no field and no text keeps is known by nothing but the agent's word, and a line with no ask= puts its own title: both wait, as another question does.
+      const beside = s.state !== 'working' && (does === 'other' || (unknown && !/decision|both/.test(_how) && (s.stored === 'nowhere' || _how.includes('no ask='))))
+      is(`${open.length} open questions`, open.length === (beside ? 2 : 1))
       if (kind === 'answers') { is('his answered words wait', !waits); is('the answer is not over it', face.includes(ANSWER)); continue }
       // No ask=, and nothing stored is that question: words in bold are words like any other, and none is judged to be a question.
       if (unknown && _how.includes('in bold') && /decision|no ask/.test(_how)) continue
       is('his words read as answered', waits)
       is('the agent is not told of them', told.includes(HIS))
       if (kind === 'again' || kind === 'reworded') is(`explanation lost over it: "${face}"`, [WHY, ...(s.longer ? [MORE] : [])].every((w) => face.includes(w) && open.some((r) => r.text.includes(w))))
-      else { is(`the older explanation over it: "${face}"`, !face.includes(WHY) && !open.some((r) => r.text.includes(WHY))); is('the agent is not told it stands bare', told.includes('no words under it')) }
+      else { is(`the older explanation over it: "${face}"`, !face.includes(WHY) && !open.some((r) => r.askId === t.askId && r.text.includes(WHY))); is('the agent is not told it stands bare', told.includes('no words under it')) }
     }
     if (process.env.SHOW_WRONG) for (const w of wrong) console.log(`WRONG|${_name}|${_how}|${w}`)
     expect(wrong).toEqual([])

@@ -16,7 +16,8 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 import { LIVE_THREADS_FLAGS } from '../helpers/live-threads-flags.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import { executeOp } from '../../src/ops/executor.js'
-import { readThreads } from '../../src/core/org/threads-store.js'
+import { questionsOn } from '../../src/core/org/asked-answer.js'
+import { patchThread, readThreads } from '../../src/core/org/threads-store.js'
 import { _resetThreadsBackendForTesting, threadsDbOnNow } from '../../src/core/org/threads-backend.js'
 import { requestsOf } from '../../src/core/org/thread-requests.js'
 import { status5Of } from '../../src/core/org/thread-status5.js'
@@ -40,10 +41,13 @@ const requests = async (id: string) => {
   }))
 }
 const waits = async (id: string) => status5Of(await card(id) as never, Date.now()).unanswered ?? []
-const asks = async (id: string) => {
+const asks = async (id: string): Promise<string> => {
   const r = await executeOp('thread_update', { id, state: 'needs', ask: `Which wood for the ${thing}?`, reply: WHY, options: [{ label: LABELS[0], recommended: true, detail: 'Dearer, forty years.' }, { label: LABELS[1], detail: 'Cheap, eight years.' }], user_kind: 'spending', user_kind_why: 'it is his money' }, { apiBase: `${flow.base}/api/v1`, callerSid: SID, origin: LOCAL_ORIGIN })
   expect(r.ok, JSON.stringify(r)).toBe(true)
+  return JSON.stringify(r)
 }
+/** The questions of the card that wait on him, each with its id. */
+const waiting = async (id: string) => questionsOn(await card(id))
 const opens = (id: string) => `<walnut-card open="${id}"/>`
 const needs = (id: string) => `<walnut-card thread="${id}" needs="you" options="${LABELS[0]} (recommended); ${LABELS[1]}" kind="spending" why="it is his money" latest="Which wood for the ${thing}"/>`
 const ends = async (rows: QueuedMessage[], reply: string) => {
@@ -119,7 +123,7 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('the
     expect(await waits(id)).toEqual([])
   }, 90_000)
 
-  it('the line stored early by a held reply, before the thread_update: once', async () => {
+  it('the line stored early by a held reply, before the thread_update: both wait, the call names the early one, and its id ends it', async () => {
     const x = about('arbour', onDb), first = `How is the ${x}?`, next = `What should the new ${x} be made of?`
     const id = await standing(first)
     const rows = await starts(next)
@@ -128,15 +132,19 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('the
     await streamMessage(reply, rows)
     expect((await stopHook(reply)).decision).toBe('block')
     await vi.waitFor(async () => expect((await card(id)).state).toBe('needs'), { timeout: 10_000, interval: 50 })
-    await asks(id)
+    // The line gives no question, so nothing says the two are one but the agent.
+    const [early] = await waiting(id), told = await asks(id)
+    expect(await waiting(id)).toHaveLength(2)
+    expect(told).toContain(early!.askId!)
+    await patchThread(flow.taskId, id, { supersedes: [early!.askId!] } as never, `task:${flow.taskId}`)
     await streamMessage('Both are on the card.')
     await questionAfter(await resultEnds(rows, 'Both are on the card.'))
-    expect(await requests(id)).toEqual([{ his: [first], said: [['answer', FIRST, null]] }, { his: [next], said: ONE }])
-    expect((await card(id)).reply).toBe(ONE[0]![1])
+    expect((await waiting(id)).map((r) => r.ask)).toEqual([`Which wood for the ${x}?`])
+    expect(await once(id), 'the words of the early one stay, once').toHaveLength(1)
     expect(await waits(id)).toEqual([])
   }, 90_000)
 
-  it('a question a held reply stored early, replaced by another one with the same choices and the same sentence: both stay', async () => {
+  it('a question a held reply stored early, then another one with the same choices and the same sentence: both wait', async () => {
     const x = about('coop', onDb), first = `How is the ${x}?`, next = `What should the new ${x} be made of?`, early = `Which wood for the floor of the ${x}?`
     const id = await standing(first)
     const rows = await starts(next)
@@ -149,7 +157,7 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('the
     await streamMessage(last)
     await questionAfter(await resultEnds(rows, last))
     const said = (await card(id)).messages.flatMap((m) => (m as { replies?: Array<{ kind: string; ask?: string; text: string; acted?: { how: string } }> }).replies ?? []).filter((r) => r.kind === 'ask')
-    expect(said.map((r) => [r.ask, r.acted?.how ?? null])).toEqual(expect.arrayContaining([[early, 'legacy'], [`Which wood for the ${x}?`, null]]))
+    expect(said.map((r) => [r.ask, r.acted?.how ?? null])).toEqual(expect.arrayContaining([[early, null], [`Which wood for the ${x}?`, null]]))
     expect(said).toHaveLength(2)
     expect(await waits(id)).toEqual([])
   }, 90_000)

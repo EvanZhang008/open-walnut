@@ -7,10 +7,11 @@ import crypto from 'node:crypto';
 import { experimentalEnabled } from '../experimental.js';
 import { plainLabels } from '../../lib/card-question.js';
 import { switchesMoved } from '../switch-epoch.js';
-import { isDecisionId, mintAskId, pointsElsewhere, oneDecision } from '../ask-decision.js';
+import { isDecisionId, mintAskId, pointsElsewhere } from '../ask-decision.js';
 import type { Decides } from './held-over.js';
 import { threadAskText } from './thread-task-ask.js';
 import { cardSays } from './thread-said.js';
+import { sameQuestionText } from './thread-text-stands.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
 
 let popUp = false;
@@ -33,8 +34,9 @@ export async function threadsPopUpOn(): Promise<boolean> {
  * A thread still in needs asks him another question now. The writer says so (`said`: thread_update's decision), unless the card
  * points at other links or item numbers now: what he approves is another thing then, "same" said or not. With no word, one whose
  * newer write names no `ask` is judged by its choices alone (a summary's first line is no stable question), and else it is the
- * same question only while its content words are (oneDecision): buttons such as "Approve" and "Not now" fit any question, and his
- * press under the old one must never approve the new. A question worded anew costs him a second look; the other way his consent.
+ * same question only in the same words: buttons such as "Approve" and "Not now" fit any question, and his press under the old
+ * one must never approve the new. In other words it is the same one only when the agent says so (`said`, or `one` below, from
+ * undecided.ts oneWaiting or the id it names); likeness of words says nothing.
  */
 function asksAnother(prev: OrgThread, t: OrgThread, said?: 'same' | 'new'): boolean {
   const about = (x: OrgThread) => `${x.ask ?? ''}\n${cardSays(x)?.text ?? ''}`;
@@ -43,21 +45,20 @@ function asksAnother(prev: OrgThread, t: OrgThread, said?: 'same' | 'new'): bool
   const labels = (x: OrgThread) => plainLabels((x.options ?? []).map((o) => o.label)).sort().join('\n');
   if ((!prev.ask?.trim() || !t.ask?.trim()) && prev.options?.length && t.options?.length && labels(prev) !== labels(t)) return true;
   if (!t.ask?.trim()) return false;
-  const was = threadAskText(prev)?.trim();
-  const now = t.ask.trim();
-  return was !== now && !oneDecision({ ask: was }, { ask: now });
+  return !sameQuestionText({ ask: threadAskText(prev) ?? undefined }, t);
 }
 
 /**
  * Each thread that entered needs gets a new decision id; one still in needs keeps its id while
  * its ask keeps its words (2026-11-09, one decision shows once), and gets a new one when another
- * question takes its place: his press on the old one is never read as an answer to the new. Pure but for the random ids.
+ * question is asked: his press on the old one is never read as an answer to the new. `one`: the card whose id this write gave
+ * already (threads-store.ts underItsId). Pure but for the random ids.
  */
-export function stampAskIds(before: ThreadsFile, after: ThreadsFile, decides?: Decides): ThreadsFile {
+export function stampAskIds(before: ThreadsFile, after: ThreadsFile, decides?: Decides, one?: string): ThreadsFile {
   const was = new Map(before.threads.map((t) => [t.id, t] as const));
   let changed = false;
   const threads = after.threads.map((t) => {
-    if (t.closed || t.state !== 'needs') return t;
+    if (t.closed || t.state !== 'needs' || (t.id === one && t.askId)) return t;
     const prev = was.get(t.id);
     // The decision id of a report this write put on it (thread-report-ask.ts
     // markThreadDecision) is the decision it carries: kept.

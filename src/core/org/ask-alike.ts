@@ -8,7 +8,7 @@
  */
 import type { OrgThread } from './threads-model.js';
 import { plainLabels } from '../../lib/card-question.js';
-import { isDecisionId, sameOwnDecision, type AskMemory, type DecisionWords } from '../ask-decision.js';
+import { isDecisionId, type AskMemory, type DecisionWords } from '../ask-decision.js';
 import { threadAskText } from './thread-task-ask.js';
 import { asksDecision, keptDecisions } from './undecided.js';
 import { asQuestion } from './kept-served.js';
@@ -64,11 +64,6 @@ export const threadWords = (t: OrgThread): DecisionWords => ({ ask: threadAskTex
 export function askedExactly(t: OrgThread, ask: DecisionWords): boolean {
   const took = t.options?.length ? undefined : t.messages.filter((m) => m.took && m.took.needsAt === t.needsAt).at(-1)?.took;
   return sameDecisionExactly(threadWords(took?.options ? { ...t, options: took.options } : t), ask);
-}
-
-/** The line asks again the decision its card `t` waits on the user for (card-decision.ts cardDecision keeps that card's id by it). Pure. */
-export function asksItsOwnAgain(t: OrgThread, c: DecisionLine): boolean {
-  return inNeeds(t) && sameOwnDecision(lineWords(c), threadWords(t));
 }
 
 /** The line is `mem` word for word (sameDecisionExactly). */

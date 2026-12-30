@@ -11,6 +11,7 @@
  *    through thread_create's own path (threads-store.ts openNodeThread, `supersedes` naming the old
  *    one), so no tool call is asked of a session whose one send-back a turn is a card line.
  */
+import { othersAskNote } from './asked-answer.js';
 import { keptById } from './undecided.js';
 import { withNumbers } from './request-by-id.js';
 import { cutEnd } from '../text-cut.js';
@@ -199,7 +200,7 @@ export function needsPatch(t: DecisionThread, line: CardTag, op?: TurnBound): Th
     ...(c.latest ? { latest: c.latest } : {}),
     ...(c.options?.length && !kept && !again?.options ? { options: withDetails(c, !another && theseChoices(stored.map((o) => o.label), c) ? stored : []) } : another && !c.options?.length && stored.length ? { options: [] } : {}),
     ...(c.kind ? { user_kind: c.kind } : {}), ...(c.why ? { user_kind_why: c.why } : {}),
-    ...(c.since ? { since_you_wrote: c.since } : {}), ...(c.decision === 'new' || saysSame(t, c) ? { decision: c.decision } : inWords ? { decision: 'same' as const } : {}),
+    ...(c.since ? { since_you_wrote: c.since } : {}), ...(c.decision === 'new' ? { decision: 'new' as const } : inWords || saysSame(t, c) ? { decision: 'same' as const } : {}),
     ...(title ? { title: cut(title, THREAD_TITLE_MAX) } : {}),
   };
 }
@@ -256,7 +257,7 @@ export function passedOverBy(threads: readonly OrgThread[], needs: readonly Card
 /**
  * What this line adds to the decision that stands on `t`: its words, its choices when it had none, and its pick when it is
  * another choice. Nothing: the card says it all. Words of the same turn as those that stand go after them. In a later turn the
- * line's words are the decision's, whole, as the agents are told ("It replaces the last one"), and the ones before stay on the
+ * line's words are the decision's, whole, as the agents are told ("its words hold all unread of that question"), and the ones before stay on the
  * thread as the asking it replaces (thread-requests-replies.ts fileOne), one press behind them on the decision's box
  * (ask-earlier.ts). Two drafts of one text never stand in one
  * message: he could read the old one and approve the new. How alike the two are is never asked.
@@ -373,7 +374,7 @@ export async function applyCloseCard(taskId: string, sessionId: string, card: Ca
  * decision line of the same turn would replace the op's summary, and its choices with their detail
  * lines); the same decision again never reaches here (upAlready). Both callers pass it. `saidOut`: as applyCloseCard's. `turn`: every line of the turn.
  */
-export async function applyNeedsCard(taskId: string, sessionId: string, card: CardTag, op?: TurnBound, saidOut?: SaidRefusal[], turn: readonly CardTag[] = [], onPress = false): Promise<{ opened?: string; beside?: [thread: string, ask: string, note: string]; yielded?: true; question?: string; unheard?: true }> {
+export async function applyNeedsCard(taskId: string, sessionId: string, card: CardTag, op?: TurnBound, saidOut?: SaidRefusal[], turn: readonly CardTag[] = [], onPress = false): Promise<{ opened?: string; beside?: [thread: string, ask: string, note: string]; yielded?: true; question?: string; unheard?: true; others?: [askId: string, note: string] }> {
   const store = await import('./threads-store.js');
   const file = oneQuestions(await store.readThreads(taskId));
   const why = notOpenReason(file, card.thread);
@@ -409,13 +410,14 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
   noteLineAsks(taskId, [], [card.thread, ...(opened ? [opened] : [])]);
   // The decision it carries, by id: the task's own when the line asks it, so the folds under it follow it (thread-held-decision.ts).
   // Never the task's by equal words when another card had that one (hadByAnother): read now, so a line of this reply written before this one counts.
-  const others = (await store.readThreads(taskId)).threads.filter((t) => t.id !== target);
-  const given = cards.cardDecision(opened ? undefined : before, { ask: patch.ask, options: card.options, decision: card.decision, ...(card.decisionId ? { decisionId: card.decisionId } : {}) }, report, others);
+  const { threads } = await store.readThreads(taskId), others = threads.filter((t) => t.id !== target);
+  const given = cards.cardDecision(threads.find((t) => t.id === target), { ask: patch.ask, options: card.options, decision: card.decision, ...(card.decisionId ? { decisionId: card.decisionId } : {}) }, report, others);
   await asks.markThreadDecision(taskId, target, given.id, given.how);
   // The task's own ask, when it is this decision, is the thread's from now on: shown once (thread-report-ask.ts).
   await asks.askNowOnThread(taskId);
   const beside = await (await import('./ask-beside-reply.js')).besideLine(taskId, target, { covers: !!card.covers, sid: sessionId, ...(op?.since ? { since: op.since } : {}) });
-  return { ...(opened ? { opened } : {}), ...(beside ? { beside } : {}) };
+  const now = opened ? undefined : (await store.readThreads(taskId)).threads.find((t) => t.id === target), told = now && othersAskNote(before, now, patch);
+  return { ...(opened ? { opened } : {}), ...(beside ? { beside } : {}), ...(told ? { others: [now.askId ?? '', told] as [string, string] } : {}) };
 }
 
 /**

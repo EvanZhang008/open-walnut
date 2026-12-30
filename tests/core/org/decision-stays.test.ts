@@ -229,9 +229,12 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     }
   })
 
-  it('another question of the agent takes its place, and so does a card that names this one in supersedes', async () => {
+  it('another question of the agent takes its place where it names this one, and so does a card that names it in supersedes', async () => {
     await ask(); await node({ state: 'answered', done: true, reply: 'The soil came today.' })
+    const first = (await asks()).find((r) => r.ask)!.askId!
     await ask('Pine or cedar for the lid?', ID, ['Pine', 'Cedar'])
+    expect((await waits()).decide, 'said by nobody, both stand').toBe(2)
+    await node({ supersedes: [first] })
     expect(await waits()).toEqual(WAITS)
     expect((await asks()).filter((r) => r.kind === 'ask' && !r.acted).map((r) => r.ask)).toEqual(['Pine or cedar for the lid?'])
     await node({ state: 'answered', done: true, reply: 'The lid is measured.' })
@@ -257,13 +260,13 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(await waits(b)).toMatchObject({ head: 'decide', decide: 2 })
     await node({ state: 'answered', done: true, reply: 'The gate is shut.' }, b)
     expect(await waits(b)).toMatchObject({ head: 'decide', decide: 2 })
-    // Another question takes the place of the card's own; the one that came with the merge waits on.
+    // Another question takes the place of none: the card's own and the one that came with the merge wait on.
     await ask('Paint it green?', b, ['Yes, green', 'No'])
-    expect((await waits(b)).decide).toBe(2)
+    expect((await waits(b)).decide).toBe(3)
     // Words that name neither end neither once both are left open; each is answered on its own.
     await node({ state: 'answered', done: true, reply: 'The path is swept.' }, b)
     await write('and the path?', {}, b)
-    expect((await waits(b)).decide).toBe(2)
+    expect((await waits(b)).decide).toBe(3)
   })
 
   /** Two cards of the node that ask him one decision by its id, as two doors of one task stored them. */
@@ -450,13 +453,13 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       }
     })
 
-    it('a question of his in the chat that ended nothing still has no answer once another decision takes the place of the one there', async () => {
+    it('a question of his in the chat that ended nothing still has no answer once another decision is asked beside the one there', async () => {
       await ask(); await turn(['How long does larch last?'], { state: 'working', latest: 'Looking.' })
       const owed = unansweredOf((await thread()) as never)
       expect(owed).toHaveLength(1)
       await ask('Water by hand or by hose?', ID, ['Hand', 'Hose'])
       expect(unansweredOf((await thread()) as never)).toEqual(owed)
-      expect((await waits()).decide).toBe(1)
+      expect((await waits()).decide).toBe(2)
     })
 
     it('a call whose caller has stopped waiting writes nothing', async () => {
@@ -878,8 +881,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     }
     const both = await asks(), [mine, other] = which === 'older' ? [both.find((r) => r.ask === Q)!, STRAW] : [both.find((r) => r.ask === STRAW)!, Q]
     const decide = async () => { const t = await thread(), s = status5Of(t as never, Date.now()).messages; return (await asks()).filter((r) => s[r.id] === 'decide').map((r) => r.ask) }
-    // Asked in turn, the second took the place of the first, which he may still answer.
-    expect((await decide()).sort()).toEqual(made === 'merged' ? [Q, STRAW].sort() : [STRAW])
+    expect((await decide()).sort()).toEqual([Q, STRAW].sort())
     const pick = mine.ask === Q ? 'Oak' : 'Bark', at = new Date(Date.now() + 5).toISOString()
     const his = await fileThreadMessage(N, { text: pick, via: 'follow-up', at, sid: SID, threadId: ID, ...(how === 'by a press' ? { press: { ask: mine.askId, pick, drewTo: at } } : { answers: { ask_id: mine.askId } }) } as never)
     expect(await decide(), 'his answer ends that one alone').toEqual([other])

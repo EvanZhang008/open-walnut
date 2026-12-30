@@ -137,15 +137,13 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect((await statuses(t.id)).find(([no]) => no === 2)![1]).not.toBe('needs')
   })
 
-  it('a decision replaced by another keeps no labels alive: the old label is a request of its own', async () => {
+  it('a decision asked beside another waits on: its label, said in the chat, is the answer of neither', async () => {
     const { t } = await twoRequests()
     await nodeWrites(t.id, { state: 'needs', ask: 'Which barrel size?', askId: 'ak-0000000072', needsAt: ago(8), options: [{ id: 'o1', label: '180 litres' }, { id: 'o2', label: '250 litres' }] })
     await store.fileThreadMessage(NODE, { text: 'Rain chain', via: 'chat', at: ago(1), threadId: t.id })
     const after = await read(t.id)
     const asks = requestsOf(after).flatMap((r) => r.replies.filter((x) => x.kind === 'ask'))
-    // The replaced one is history, read: never his choice.
-    expect(asks.map((x) => [x.askId, x.acted?.how ?? null])).toEqual([['ak-0000000071', 'legacy'], ['ak-0000000072', null]])
-    expect(after.messages[after.messages.length - 1]!.reactsTo).toBeUndefined()
+    expect(asks.map((x) => [x.askId, x.acted?.how ?? null])).toEqual([['ak-0000000071', null], ['ak-0000000072', null]])
   })
 
   it('his Acknowledge naming only a decision: a 200 that reads nothing and tells it (no_answer)', async () => {

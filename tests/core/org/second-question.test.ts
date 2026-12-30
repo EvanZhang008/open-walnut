@@ -1,7 +1,7 @@
 /**
- * One decision waits on a card and the agent asks a second, different one there (2026-12-27): the second takes the first
- * one's place, as the agents' instructions say ("It replaces the last one"). The first stays on the card as replaced, with its
- * choices, and the second asks with its own. By a card line and by thread_update, in a later turn, in the very turn whose
+ * One decision waits on a card and the agent asks a second, different one there: both wait on him, each with its words and its
+ * choices, for he has not answered the first (undecided.ts). Told which one the second is (covers="yes" on the line), it takes the first
+ * one's place. By a card line and by thread_update, in a later turn, in the very turn whose
  * thread_update asked the first (its line yielded: the words were filed as a plain answer and he was never asked), and when no
  * turn end is known (after a restart). Each text stands once. Another decision is what the line says is one: decision="new",
  * or other choices, as a set of labels. No words, links or numbers are compared: with the same choices, or none, the
@@ -66,11 +66,11 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   })
   /** The first question, put before him five minutes ago by a thread_update or by the line of a turn that ended then. */
   const firstBy = { thread_update: () => op(Q1, W1, P1, 5), line: () => ends(`${W1}\n\n${line(id, P1, ` ask="${Q1}"`)}`, 10, 5) }
-  const FIRST = { kind: 'ask', text: W1, options: P1, over: 'legacy' }
+  const FIRST = { kind: 'ask', text: W1, options: P1, over: null }
 
   describe.each([['in a later turn', 3], ['in the turn that asked the first', 10], ['with no turn end known', null]] as const)('the second asked %s', (_when, prev) => {
     describe.each(['thread_update', 'line'] as const)('the first by %s', (by) => {
-      it.each([['its choices alone', '', LATEST], ['the id of another decision', ' decision="ask-0a1b2c3d4e5f"', LATEST], ['a question of its own', ` ask="${Q2}"`, Q2]])('by a card line with %s: the first is replaced, the second asks', async (_n, more, ask) => {
+      it.each([['its choices alone', '', LATEST], ['the id of another decision', ' decision="ask-0a1b2c3d4e5f"', LATEST], ['a question of its own', ` ask="${Q2}"`, Q2]])('by a card line with %s: both ask', async (_n, more, ask) => {
         await firstBy[by]()
         const out = await ends(`${W2}\n\n${line(id, P2, more)}`, prev)
         expect(await card()).toEqual({ state: 'needs', ask, options: P2, waits: 'decide', said: [FIRST, { kind: 'ask', text: W2, options: P2, over: null }] })
@@ -81,15 +81,15 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
         await op(Q2, W2, P2, 1)
         expect(await card()).toEqual({ state: 'needs', ask: Q2, options: P2, waits: 'decide', said: [FIRST, { kind: 'ask', text: W2, options: P2, over: null }] })
       })
-      it('by a card line that calls it new: on a card of its own, the first replaced', async () => {
+      it.each([['calls it new: both ask', ' decision="new"', null], ['says it holds the first: that one is over, by no act of his', ' covers="yes"', 'legacy']])('by a card line that %s', async (_n, more, over) => {
         await firstBy[by]()
-        await ends(`${W2}\n\n${line(id, P2, ' decision="new"')}`, prev)
-        expect((await card()).said).toEqual([FIRST])
-        const [next, ...more] = await others()
-        expect(more).toEqual([])
-        expect(await card(next!.id)).toMatchObject({ state: 'needs', options: P2, waits: 'decide', said: [{ kind: 'ask', text: W2, options: P2, over: null }] })
+        const out = await ends(`${W2}\n\n${line(id, P2, more)}`, prev)
+        expect((await card()).said).toEqual([{ ...FIRST, over }, { kind: 'ask', text: W2, options: P2, over: null }])
+        expect(await others()).toEqual([])
+        // Told of the older one, with the call that ends it, only where it waits still.
+        expect(out.notes.filter((x) => x.reason.includes('"supersedes":["ask-'))).toHaveLength(over ? 0 : 1)
       })
-      it('after a plain reply left the first open: it is replaced too, that reply stays his to read', async () => {
+      it('after a plain reply left the first open: it waits on beside the second, that reply stays his to read', async () => {
         await firstBy[by]()
         vi.setSystemTime(NOW - 4 * 60_000)
         await store.patchThread(NODE, id, { state: 'answered', done: true, reply: 'The soil came.' } as never, `task:${NODE}`, { sid: SID } as never)
@@ -107,7 +107,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       await ends(`${W2}\n\n${line(id, P1, ` ask="${Q2}" decision="new"`)}`, prev)
       const t = (await store.readThreads(NODE)).threads.find((x) => x.state === 'needs')!
       expect([t.ask, t.reply, t.options!.map((o) => [o.label, o.detail])]).toEqual([Q2, W2, P1.map((l) => [l, undefined])])
-      expect((await card()).said[0]).toMatchObject({ text: W1, over: 'legacy' })
+      expect((await card()).said[0]).toMatchObject({ text: W1, over: null })
     })
     it('a line that calls it new, with no choices: never over the choices of the first', async () => {
       await op(Q1, W1, P1, 5)
@@ -153,13 +153,13 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       expect(TOLD()).toBeDefined()
       expect(TOLD()).not.toContain(UNHEARD_ASK)
     })
-    it('told so, the next turn asks it with decision="new": it asks him, and the first is replaced', async () => {
+    it('told so, the next turn asks it with decision="new": it asks him, beside the first', async () => {
       await op(GREEN, 'The change is #12.', GO, 5)
       await ends(`${W2}\n\n${line(id, GO, ' ask="Approve change #7?"')}`, prev, 2)
       await ends(`Change #7 moves the door.\n\n${line(id, GO, ' ask="Approve change #7?" decision="new"')}`, 2)
       const up = (await store.readThreads(NODE)).threads.filter((t) => t.state === 'needs')
       expect(up.map((t) => [t.ask, t.reply, t.options!.map((o) => o.label)])).toEqual([['Approve change #7?', 'Change #7 moves the door.', GO]])
-      expect((await card()).said.find((r) => r.text === 'The change is #12.')).toMatchObject({ kind: 'ask', over: 'legacy' })
+      expect((await card()).said.find((r) => r.text === 'The change is #12.')).toMatchObject({ kind: 'ask', over: null })
     })
   })
 
@@ -240,7 +240,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const now = await card()
     expect(now).toMatchObject({ state: 'needs', options: ['Yes', 'No'], waits: 'decide' })
     expect(now.ask).not.toBe(Q1)
-    expect(now.said.filter((r) => r.kind === 'ask' && !r.over).map((r) => [r.text.includes('compost for 90'), r.options])).toEqual([[true, ['Yes', 'No']]])
+    expect(now.said.filter((r) => r.kind === 'ask' && !r.over).map((r) => [r.text.includes('compost for 90'), r.options])).toEqual([[false, undefined], [true, ['Yes', 'No']]])
   })
   it.each(TURNS)('a question with no choices, a line with some and no ask=, %s: no button goes under it, and the session is told how to ask another', async (_when, prev) => {
     await op(Q1, W1, [], 5)

@@ -44,6 +44,7 @@ const ENDERS: Readonly<Record<string, How>> = {
   'org/threads-model.ts#fileMessage': 'words',
   'org/undecided-write.ts#askSameOnce': 'agent',
   'org/undecided-write.ts#endDecided': 'carries',
+  'org/undecided-write.ts#endReplaced': 'agent',
   'org/undecided-write.ts#keepUndecided': 'words',
   'org/undecided-write.ts#withoutHeld': 'agent',
 }

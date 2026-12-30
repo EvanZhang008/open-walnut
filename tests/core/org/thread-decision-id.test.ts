@@ -115,12 +115,12 @@ for (const [name, onDb] of [['JSON files', false], ['threads_sqlite', true]] as 
       expect(await markThreadDecision(`${node}-${id}`, id, D)).toBe(true)
     }
 
-    it('thread_update (patchThread): another question, a new id; the same question reworded, or a new summary only, the same id', async () => {
+    it('thread_update (patchThread): another question, a new id; the same question put in other words with decision="same", or a new summary only, the same id', async () => {
       await fence('th-c0b1d011')
       const n = `${node}-th-c0b1d011`
       await store.patchThread(n, 'th-c0b1d011', { reply: `${BG} Still waiting.` }, 'task:t-1')
       expect((await read(n, 'th-c0b1d011')).askId).toBe(D)
-      await store.patchThread(n, 'th-c0b1d011', { ask: 'Orchard fence: two metres tall, or three?', ...KIND }, 'task:t-1')
+      await store.patchThread(n, 'th-c0b1d011', { ask: 'Orchard fence: two metres tall, or three?', decision: 'same', ...KIND }, 'task:t-1')
       expect((await read(n, 'th-c0b1d011')).askId).toBe(D)
       await store.patchThread(n, 'th-c0b1d011', { ask: GATE, reply: BG, ...KIND }, 'task:t-1')
       const after = await read(n, 'th-c0b1d011')
@@ -150,12 +150,14 @@ for (const [name, onDb] of [['JSON files', false], ['threads_sqlite', true]] as 
       expect((await read(p, 'th-c0b1d022')).askId).not.toBe(first)
     })
 
-    it('the same words in another order keep the id under the same choices; a question worded anew, or other choices, does not', async () => {
+    it('a question in other words is not known to be the same one by its words: it gets an id of its own, under the same choices too', async () => {
       const options = [{ label: 'Two metres', recommended: true }, { label: 'Three metres' }]
       await fence('th-c0b1d012', { options })
       const n = `${node}-th-c0b1d012`
-      await set(n, 'th-c0b1d012', { ask: 'Orchard fence: two metres tall, or three?' })
+      await set(n, 'th-c0b1d012', { ask: `${FENCE} ` })
       expect((await read(n, 'th-c0b1d012')).askId).toBe(D)
+      await set(n, 'th-c0b1d012', { ask: 'Orchard fence: two metres tall, or three?' })
+      expect((await read(n, 'th-c0b1d012')).askId).not.toBe(D)
       await set(n, 'th-c0b1d012', { ask: GATE, options: [{ label: 'Green', recommended: true }, { label: 'Brown' }] })
       expect((await read(n, 'th-c0b1d012')).askId).not.toBe(D)
     })
@@ -206,7 +208,7 @@ describe('the rule sits in the one write of a threads file (N1: no writer goes a
   it('mutateThreads runs keepThreadDecisions on every write, before the pop-up stamp', () => {
     const src = fs.readFileSync(path.join(process.cwd(), 'src/core/org/threads-store.ts'), 'utf8')
     // Only the id a write gives its own decision (underItsId) is named after it: the card may have had that very id before.
-    expect(src).toMatch(/async function mutateThreads[\s\S]*?const step = \(read: ThreadsFile\): ThreadsFile => \{[\s\S]*?const res = mutate\(cur\);[\s\S]*?giveOwnCardsDecisions\(cur, underItsId\(cur, keepThreadDecisions\(cur, res\.file, undefined, opts\.decides\), opts\.decision\)\);[\s\S]*?stampAskIds\(cur, file, opts\.decides\)/)
+    expect(src).toMatch(/async function mutateThreads[\s\S]*?const step = \(read: ThreadsFile\): ThreadsFile => \{[\s\S]*?const res = mutate\(cur\);[\s\S]*?giveOwnCardsDecisions\(cur, underItsId\(cur, keepThreadDecisions\(cur, res\.file, undefined, opts\.decides\), opts\.decision\)\);[\s\S]*?stampAskIds\(cur, file, opts\.decides, /)
     // Every function of the store that writes goes through it (no other updateJsonFile or db write), but
     // rewriteThreads: the stored shape changed by hand and taken back, where nothing was said to the user. And
     // OLD_READS, the read marks older cards get once (thread-old-reads.ts withOldReads): it asks nothing of the user.

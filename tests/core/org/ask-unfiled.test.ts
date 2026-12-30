@@ -113,9 +113,9 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       expect(await waits()).toEqual([[ASK, labels()]])
     })
 
-    it('gives way to the decision the agent asks in its place', async () => {
+    it('waits on beside the decision the agent asks next', async () => {
       await put([made()]); await node({ state: 'needs', ask: 'Paint or oil?', reply: 'Paint or oil for the gate?', options: ['Paint', 'Oil'], user_kind: 'user_own', user_kind_why: 'It is his gate.' })
-      expect(await waits()).toEqual([['Paint or oil?', 'Paint,Oil']])
+      expect((await waits()).sort((a, b) => (a[0]! < b[0]! ? -1 : 1))).toEqual([[ASK, labels()], ['Paint or oil?', 'Paint,Oil']])
     })
 
     it('stays when another card is merged into it', async () => {

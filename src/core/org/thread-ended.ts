@@ -97,5 +97,5 @@ const REPLACED_LINE_RE = /^(?:\u73b0\u5728\u6539\u5728\u201c[\s\S]*\u201d\u91cc\
 export function askedNowOn(t: OrgThread): string | undefined {
   const heads = [t.opener, ...t.messages] as Array<{ replies?: unknown } | undefined>;
   const last = heads.flatMap((h) => validReplies(h?.replies)).filter(wasQuestion).sort((a, b) => a.filedAt.localeCompare(b.filedAt)).pop();
-  return last?.replacedBy ?? REPLACED_LINE_RE.exec(cardSays(t)?.text.trim() ?? '')?.[1];
+  return (last?.replacedBy?.startsWith('th-') ? last.replacedBy : undefined) ?? REPLACED_LINE_RE.exec(cardSays(t)?.text.trim() ?? '')?.[1];
 }

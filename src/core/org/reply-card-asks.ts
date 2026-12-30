@@ -8,7 +8,7 @@ import { choicesRead, namesNoQuestion } from '../../lib/card-question.js';
 import { replyPartText } from './reply-part.js';
 import { THREAD_ASK_MAX, type OrgThread } from './threads-model.js';
 import { withoutAsk } from './thread-text-stands.js';
-import { asksDecision } from './undecided.js';
+import { asksDecision, oneWaiting } from './undecided.js';
 
 /** What a decision line reads of its thread. */
 export type DecisionThread = Pick<OrgThread, 'id' | 'title' | 'titled' | 'state' | 'closed'> & Partial<Pick<OrgThread, 'ask' | 'reply' | 'lineReplyAt' | 'reply_sid' | 'reportAsk' | 'reportAskedAt' | 'opener' | 'options' | 'needsAt' | 'replyAt' | 'messages' | 'letter' | 'askId' | 'turnWrites'>>;
@@ -50,8 +50,11 @@ export const onItsThread = (t: DecisionThread, line: CardTag): CardTag => {
 export const theseChoices = (labels: readonly string[], c: CardTag): boolean =>
   !!labels.length && JSON.stringify(asALineReads(labels).sort()) === JSON.stringify([...(c.options ?? [])].sort());
 
-/** The line says itself that it asks the decision that waits on `t`: decision="same", or that one's id. */
-export const saysSame = (t: DecisionThread, c: CardTag): boolean => c.decision === 'same' && (!c.decisionId || c.decisionId.toLowerCase() === t.askId?.toLowerCase());
+/** The line names the decision that waits on `t` in decision=: "same", or that one's id. */
+const namesSame = (t: DecisionThread, c: CardTag): boolean => c.decision === 'same' && (!c.decisionId || c.decisionId.toLowerCase() === t.askId?.toLowerCase());
+/** The line says itself that it asks that decision: so, or by covers="yes" where it is the only one that waits, for its words hold that one's (undecided.ts oneWaiting). */
+export const saysSame = (t: DecisionThread, c: CardTag): boolean => namesSame(t, c)
+  || (!!c.covers && !c.decision && !!t.askId && oneWaiting({ ...t, messages: t.messages ?? [] }) === t.askId);
 
 /** The words of a line with no ask= are the question the card of `t` keeps and nothing else. */
 export const onlyItsQuestion = (t: DecisionThread, c: CardTag): boolean => {
@@ -74,7 +77,7 @@ export const givesItsChoices = (t: DecisionThread, c: CardTag): boolean =>
   !!c.options?.length && !t.options?.length && c.decision !== 'new' && namesDecision(t, c);
 
 /**
- * The line asks another decision than the one that waits on `t`, so it takes that one's place, in the turn whose op asked the
+ * The line asks another decision than the one that waits on `t`, so it is asked beside it, or in its place (saysSame), in the turn whose op asked the
  * first too (2026-12-27: the line yielded to that op, its words were filed as a plain answer, and he was never asked the second).
  * Only by what the line says: decision="new", or choices of its own that are not the ones that wait, as a set of labels (a
  * question that waits with no choices has none to differ from: a line may give it some, givesItsChoices). No
@@ -83,7 +86,7 @@ export const givesItsChoices = (t: DecisionThread, c: CardTag): boolean =>
  */
 export function asksAnother(t: DecisionThread, line: CardTag): boolean {
   const c = onItsThread(t, line);
-  if (t.closed || t.state !== 'needs' || saysSame(t, c)) return false;
+  if (t.closed || t.state !== 'needs' || namesSame(t, c)) return false;
   return c.decision === 'new' || (!!c.options?.length && !!t.options?.length && !theseChoices(t.options.map((o) => o.label), c));
 }
 

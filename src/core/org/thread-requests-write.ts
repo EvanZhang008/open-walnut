@@ -57,7 +57,7 @@ import { fileUnrecorded } from './thread-unrecorded-write.js';
 import { fileAsks, releaseHeld } from './ask-unfiled.js';
 import { placeWords, settlePlace, settleReport, standAgain } from './report-said.js';
 import { plainLabels } from '../../lib/card-question.js';
-import { endDecided, askSameOnce, keepMoved, keepUndecided, type PointsThere } from './undecided-write.js';
+import { endDecided, askSameOnce, endReplaced, keepMoved, keepUndecided, leaveWaiting, type PointsThere } from './undecided-write.js';
 import { eachMessageRead } from './reads-nothing.js';
 import { leftOpen } from './undecided.js';
 import { wasAnsweredThere, type TwinsEnd } from './answered-there.js';
@@ -106,6 +106,8 @@ export interface WithRequestsOpts {
   readTo?: string;
   /** One reply this write files as it is, beside all that stands there, on the thread it names (thread-covered.ts putSummary). */
   file?: { thread: string; put: (e: Edit) => void };
+  /** The ids the agent's `supersedes` names on the card it writes: the questions of that card among them are over (undecided-write.ts endReplaced). */
+  replaces?: { thread: string; ids: readonly string[] };
   /** The node whose file this is. */
   node: string;
   /** The marks the node holds (thread-numbers.ts). */
@@ -271,6 +273,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
       if (e && acting(e) && before) actOnPress(e, before, o.acts.seen, pressAt, !!o.acts.agent, shared, !!o.acts.pressed, !!o.acts.replies?.length);
     }
     for (const e of live) if (acting(e)) keepDecisions(e, curThreads.get(e.t.id), o.at);
+    for (const e of live) if (o.replaces && e.t.id === o.replaces.thread) endReplaced(e, o.replaces.ids, o.at);
     for (const e of live) if (acting(e)) readWithDecision(e, curThreads.get(e.t.id), cur);
     for (const e of live) if (acting(e)) keepChoices(e, e.t);
   }
@@ -281,6 +284,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   }
   // Last, on every write: a question he has decided, wherever it was asked, waits nowhere.
   endDecided(live, curThreads, o.at, { points: o.points, standIn: o.standIn, twins: o.twins });
+  if (!o.move?.back) for (const e of live) leaveWaiting(e, curThreads.get(e.t.id), o.at);
   if (!o.move) for (const e of live) if (e.changed) releaseHeld(e, curThreads.get(e.t.id));
   for (const e of live) keepWords(e, curThreads, curThreadOf);
 

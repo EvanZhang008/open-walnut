@@ -160,7 +160,7 @@ export interface ThreadReply extends ReplyItemFields {
    * and both stay on the page: the next question's answer may be written in the same slot, and must not hide the earlier one.
    */
   corrects?: true;
-  /** A decision that ended because another card asks it now: that card's id. Nothing else on this card changed with it. */
+  /** A decision that ended because another one took its place: the card that asks it now (th-), or the question of this card that replaced it (ask-). Nothing else on this card changed with it. */
   replacedBy?: string;
   /**
    * Its kind is the agent's own word (the card line's state, reply-said.ts), not

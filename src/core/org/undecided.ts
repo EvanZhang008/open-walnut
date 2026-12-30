@@ -6,8 +6,10 @@
  *    chat only when the agent says they answer it (asked-answer.ts);
  * 2. the agent says it is void, and why: a close with close_why (thread-node-close.ts), or, on a card that stays open, its
  *    `outdated` line (organize/outdated.ts);
- * 3. the agent asks another decision in its place: a new question on the card (thread-requests-replies.ts askedHere), or a
- *    card that names this one in `supersedes` (thread-supersede.ts).
+ * 3. the agent says which question takes its place: `decision` or `supersedes` with its id (a card can name one of another card
+ *    so: thread-supersede.ts), or, while it is the only one that waits there, decision="same" or `covers` on the write that asks
+ *    (oneWaiting). A question put with none of these stands beside it, "new" too (thread-requests-replies.ts askedHere), and the
+ *    agent is told of both (asked-answer.ts othersAskNote).
  *
  * Any other write that would end it, whatever state it gives the card, marks its reply `undecided` and keeps it open
  * (`keptOpen`); such a reply stands whatever is answered after it (thread-requests.ts askStands, standingAsk). The mark is the
@@ -74,6 +76,13 @@ export const leftOpen = (r: ThreadReply, at: string, alike = false): ThreadReply
 export function endsUndecided(t: AskingThread, m: { re?: string; reReplies?: readonly string[]; inBox?: unknown }): boolean {
   const kept = keptDecisions(t);
   return m.re || m.inBox ? kept.some((r) => !!m.reReplies?.includes(r.name)) : kept.length === 1;
+}
+
+/** The id of the one question that waits on `t`: which one decision="same" and `covers` name. Undefined where none or several wait, for then they name none. Pure. */
+export function oneWaiting(t: AskingThread | undefined): string | undefined {
+  if (!t) return undefined;
+  const own = t.state === 'needs' && !t.closed, waits = [...(own ? [t.askId] : []), ...keptDecisions(t).map((r) => r.askId).filter((id) => !(own && id === t.askId))];
+  return waits.length === 1 ? waits[0] : undefined;
 }
 
 /** The question left open on `t` beside its own whose id is `id` (one a merge brought, say): what a write that names it asks again. Pure. */
