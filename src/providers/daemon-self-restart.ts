@@ -37,7 +37,9 @@ export function selfRestartOf(text: string | null | undefined, instanceId: strin
  *                       found it: its pid in $p, its instance in $tsu_i)
  */
 export const SELF_RESTART_SH = [
-  `t_selfr() { tsr_n=$(cat "$tr/${SELF_RESTART_NOTE}" 2>/dev/null); [ -n "$1" ] && [ "\${tsr_n%% *}" = "$1" ] || return 1; tsr_t=\${tsr_n#* }`,
+  // A service that left the dir its config pins wrote the note where it served ($wr_pin: daemon-update-shell.ts upLine).
+  `t_selfr() { t_selfr_in "$tr" "$1" || { [ -n "\${wr_pin:-}" ] && t_selfr_in "$HOME/.cache/open-walnut" "$1"; }; }`,
+  `t_selfr_in() { tsr_n=$(cat "$1/${SELF_RESTART_NOTE}" 2>/dev/null); [ -n "$2" ] && [ "\${tsr_n%% *}" = "$2" ] || return 1; tsr_t=\${tsr_n#* }`,
   `  case "$tsr_t" in ""|*[!0-9]*) return 1;; esac; tsr_a=$(( $(date +%s) - tsr_t )); [ "$tsr_a" -ge -5 ] && [ "$tsr_a" -lt ${SELF_RESTART_FRESH_SECS} ]; }`,
   `t_succ() { tsu_w=0; while [ "$tsu_w" -lt ${SELF_RESTART_FRESH_SECS} ]; do if t_up; then tsu_i=$(cat "$tr/daemon.instance" 2>/dev/null); [ -n "$tsu_i" ] && [ "$tsu_i" != "$1" ] && return 0; fi`,
   '  sleep 1; tsu_w=$((tsu_w + 1)); done; return 1; }',

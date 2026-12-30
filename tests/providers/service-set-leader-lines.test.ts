@@ -97,26 +97,28 @@ async function render(): Promise<Record<string, string>> {
  * the tail's stay and the probation follow a restart on purpose (daemon-self-restart.ts
  * SELF_RESTART_SH, 2026-11-30), which every script built from tailFunctionLines carries, and the
  * tail hands the probation the judged daemon's instance with its pid (the same day). On 2026-12-23
- * the cron start began to name the account (lib/account-env.ts), which each of those carries too.
+ * the cron start began to name the account (lib/account-env.ts), which each of those carries too. On
+ * 2026-12-30 they began to look for a service pinned to /tmp/open-walnut where it serves
+ * (daemon-update-shell.ts upLine); a set's own dir is never that one.
  */
 const HEAD_SHA: Record<string, string> = {
   lines: '7f611c3b8d8e05a560b0f5ba9291ac0c250579001da6ab71af7991e5190688cf',
-  'tail-user': 'c7e3eb38289212e9ac9c6560faaea38ef579972b38896fc23808df7be245da4c',
+  'tail-user': '977973016bbcf3cedf8e5c686f3c6e66f9cf8bf108b971f725e6915dc96d6395',
   'snap-user': '7ccf82425909a13681c8722b5c663e2b3e1a2ebb30cc49273de030d9b0ed18ae',
-  'fns-user': '4c82e81aa591c0e258fde22977e153b691efdf5d01bdd2bd93ee423ddfc27e31',
-  'revive-user': '8fabb49ff0570eca851d7180b9e53c914877797a1e1fef6c47e1cd00190e688b',
+  'fns-user': '80ce57ca5126d7bb6916153d198d27d5fe2d81c5e93644d75f1d1cee7a189a6e',
+  'revive-user': 'd46d5b920bda8162951959487b3e3f841588cdac753e7efe96aa619b1251e49e',
   'probing-user': '47800463b34995f056e43945e7a9409a25c5669e2fa91610487da43f7503ae52',
-  'tail-cron': 'ec569894669e641290162938f8bd122e1639b9a1b08c2a12c40a88a4b6bb7aa3',
+  'tail-cron': '364f7e53d98c03ee652183fe1bd5dcd6ede61dbef82a00fe3c1ee176ed4a107d',
   'snap-cron': '6a38626ae2e46b176808ca0fa1371112157dd3ab6e5a16946463bab77200964b',
-  'fns-cron': '3e46a2c166d58e4dfd0075de4cd046bb7f18b49e4ba2627b72b466e064d26272',
-  'revive-cron': '3de573b78a523a9b071c1a3db326b069be68c238ecba6cec3c61bca4b7b22896',
+  'fns-cron': '41d795f848044457a3cf78563a7d6b853eee9d1fe5b86a5c746399464afa3e78',
+  'revive-cron': '53b5c2e3a8ac5d24cf12ce19f914e833d7c9e1453884ca8b17b0c6a2922fb3cf',
   'probing-cron': 'e9f2899b5a121b1d5bba48fc920eb8ffdb2958460dd2f82da1edb69b6e793a40',
-  standin: '435562ece5523eb8d4c9dece6445e3925ad5345e0b2f30f79d739d3c6b5e4c2b',
-  standinStart: 'c5224daa061f0897637c1688fe2d393263a08588ef5cd41524a8503d0eb082e9',
+  standin: '49da1f69b9bbd53c2a0e5ee59ff8e455148d875d991688407ab43932948a9cda',
+  standinStart: '49c75e0a4c418b7db184468cbb3b5979404cf3ec8e0adb2cb654340c5e49c4b3',
   probe: '488c8b569cfc1dd66ecf0d61dad08804e628371323350726400b0a4fd37ae6f7',
   scopes: '105fbc2db8ecd7837242bbf0118c89255c2ddc8ac47d11e73e55c2474259df84',
-  runner: '66c8b4d6f6c1f1bb922e6659399e9d9dfeb380f7f9076f9d5966ae1deea8ecf5',
-  'runner-cron': '6dd7c808a0db47ecbffb99cf7c29a081d8645bae727aa57e8d94722472238d53',
+  runner: '2c27a1bad5f2573f859bc3369ad0721601951bf49715c9f79fcfa8735e33ca09',
+  'runner-cron': '6d412a3a06b14e03109ed4b413c07832f3ecbbef1854cd5e34202172b7097324',
   launcher: '21cdbfcbcb5e42c6b51fd58afdabb14f2c3679c1d77c93b1c9c4651ccedd7ae5',
 }
 

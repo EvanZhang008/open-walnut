@@ -117,13 +117,16 @@ export function standInScript(everySeconds: number, set = ''): string {
     '    t_start || break',
     '    continue',
     '  fi',
+    // A stand-in for a service that leaves the shared dir serves from the home dir (upLine): its pid file
+    // goes along, for the handback and launchd's own job look for it beside the daemon's.
+    `  if t_up && [ "$p" = "$sp" ] && [ -n "\${wr_pin:-}" ] && [ "$tr" != "$wr_pin" ] && [ -f "$wr_pin/${STANDIN_PID_NAME}" ]; then mv -f "$wr_pin/${STANDIN_PID_NAME}" "$tr/${STANDIN_PID_NAME}"; fi`,
     // No answer is no "none": the handback asks again, and also goes ahead once launchd ran the job.
     '  t_spawns; [ "$ts_sp" = none ] && continue',
     // Handed back: the stand-in has exited (the handback waited for it), and launchd's job serves.
     '  t_handback || continue',
     '  t_up && break',
     'done',
-    `rm -f "$tr/${STANDIN_PID_NAME}"`,
+    `rm -f "$tr/${STANDIN_PID_NAME}" \${wr_pin:+"$wr_pin/${STANDIN_PID_NAME}"}`,
     '',
   ].join('\n')
 }

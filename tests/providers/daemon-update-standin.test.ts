@@ -21,7 +21,7 @@ import { daemonInstallRoot, renderDaemonLaunchAgent, renderDaemonSystemdUnit } f
 import { parseUpdateTail, updateSnapshotScript, updateTailScript, type UpdateTailOptions } from '../../src/providers/daemon-update-tail.js'
 import { createServiceStubs, type ServiceStubs } from '../helpers/service-stubs.js'
 import { fakeUpdateRunner } from '../helpers/fake-update-runner.js'
-import { standInStartLines } from '../../src/providers/daemon-update-standin.js'
+import { standInScript, standInStartLines } from '../../src/providers/daemon-update-standin.js'
 
 // Each wait is for a process to start, stop or be started again, which a full test run on a
 // host at load 100 and more stretched past 10 s (2026-11-07); a wait ends as soon as it holds.
@@ -153,7 +153,8 @@ describe('a LaunchAgent update in a dark wake (launchd loads jobs and starts non
       expect(pidOf()).not.toBe(standIn)
     }, { timeout: 30_000, interval: 200 })
     expect(handbacks()).toEqual(['walnut daemon handback --yes --scope user'])
-    expect(stubs!.calls()).toContain(`launchctl kickstart gui/${process.getuid!()}/dev.openwalnut.session-daemon`)
+    // The pending job may serve before the handback's own kickstart is through.
+    await vi.waitFor(() => expect(stubs!.calls()).toContain(`launchctl kickstart gui/${process.getuid!()}/dev.openwalnut.session-daemon`), { timeout: UP_MS })
     await vi.waitFor(() => expect(fs.existsSync(standInFile())).toBe(false), { timeout: UP_MS })
     await vi.waitFor(() => expect(fs.existsSync(path.join(stubs!.runtime, '.standin-loop'))).toBe(false), { timeout: UP_MS })
     // launchd started its pending job when it resumed; that daemon waited behind the stand-in, and nobody was refused the dir.
@@ -391,6 +392,27 @@ describe('a LaunchAgent update in a dark wake (launchd loads jobs and starts non
     await vi.waitFor(() => expect(fs.existsSync(path.join(stubs!.runtime, '.standin-loop'))).toBe(false), { timeout: UP_MS })
     expect(stubs!.daemonUp()).toBe(false)
   }, 150_000)
+
+  // lib/daemon-dir.ts serviceStartDir: 2026-12-30 review, the handback and launchd's job looked for the
+  // pid file where the daemon served, found none, and the stand-in served until the next login.
+  it('a stand-in for a service that leaves the shared dir takes its pid file along', async () => {
+    const { config, exe } = installRunnable()
+    const moved = path.join(home, '.cache', 'open-walnut')
+    fs.mkdirSync(moved, { recursive: true })
+    fs.writeFileSync(exe, ['#!/bin/sh', `echo $$ >> '${stubs!.state}/pids'`, `echo $$ > '${moved}/daemon.pid'`, `echo 40998 > '${moved}/daemon.port'`, 'exec sleep 300', ''].join('\n'), { mode: 0o755 })
+    stubs!.setLoaded(true, config)
+    stubs!.setSpawning(false)
+    const script = path.join(work, 'loop.sh')
+    fs.writeFileSync(script, standInScript(1).replaceAll('= /tmp/open-walnut ]', `= '${stubs!.runtime}' ]`))
+    const loop = spawn('/bin/sh', [script, stubs!.runtime, '', marker()], { env: { HOME: home, ...stubs!.env }, stdio: 'ignore' })
+    const ended = new Promise((r) => loop.once('exit', r))
+    await vi.waitFor(() => expect(fs.existsSync(path.join(moved, 'daemon.standin'))).toBe(true), { timeout: UP_MS })
+    expect(fs.readFileSync(path.join(moved, 'daemon.standin'), 'utf8')).toBe(fs.readFileSync(path.join(moved, 'daemon.pid'), 'utf8'))
+    expect(fs.existsSync(standInFile())).toBe(false)
+    fs.rmSync(config)
+    await ended
+    expect(fs.existsSync(path.join(moved, 'daemon.standin'))).toBe(false)
+  }, 90_000)
 
   it('the service uninstalled meanwhile ends the stand-in loop', async () => {
     const { config } = darkWakeUpdate()

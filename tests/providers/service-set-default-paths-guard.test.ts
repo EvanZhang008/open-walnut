@@ -90,6 +90,8 @@ const PLACES: Array<['binary' | 'daemon', string, Verdict]> = [
   ['daemon', "path.join(HOME_DIR, '.claude', 'debug', sid", 'read only: the CLI\'s own debug file of that session'],
   // The modules the daemon builds its parts from.
   ['daemon', "const DEFAULT_RUNTIME_DIR = '/tmp/open-walnut'", 'the default set\'s runtime dir: a set\'s is serviceSetRuntimeDir'],
+  ['daemon', "return path.resolve(pinned) === '/tmp/open-walnut' && !!home", 'compared only: the default service\'s config, which moves to the home dir; a set\'s names its own runtime dir'],
+  ['daemon', "path.resolve(dir) === path.join(path.resolve(home), '.cache', 'open-walnut')", 'compared only, as the line before'],
   ['daemon', "path.join(homeDir, '.open-walnut', 'tmp', 'spawned-sessions')", 'read only: an external session scan'],
   ['daemon', "path.join(homeDir, '.open-walnut', 'tmp', 'streams')", 'read only: an external session scan'],
   ['daemon', "readSleepsFrom(path.join(HOME_DIR, '.open-walnut', 'cache', 'sleep-ledger.json'))", 'prod dir only, and read only: the sleeps the default server saw (a set\'s daemon is no prod dir)'],
