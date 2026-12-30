@@ -22,6 +22,7 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import { escapeWasConsumedByOthers } from '@/utils/escape-beep-guard';
 import { focusStopFrom } from '@/utils/focus-walk';
+import { jumpTo } from './scroll-jump';
 import { isImeKey } from '@/utils/ime-key';
 
 export type OverlayCloseReason = 'escape' | 'outside';
@@ -146,7 +147,7 @@ function walkStops(stops: HTMLElement[], back: boolean, start: Element | null = 
   const first = start ? Math.max(0, stops.findIndex((s) => start.contains(s) || !!(start.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING))) : 0;
   const from = at < 0 ? (back ? first - 1 : first) : (back ? at - 1 : at + 1);
   const held = focusStopFrom(stops, from, back, { preventScroll: true }) as HTMLElement | null;
-  if (held && !inFullSight(held)) held.scrollIntoView?.({ block: 'nearest' });
+  if (held && !inFullSight(held)) jumpTo(held, { block: 'nearest' });
   return held;
 }
 
@@ -157,8 +158,12 @@ function inFullSight(el: HTMLElement): boolean {
   if (r.width < 4 || r.height < 4) return false;
   const shows = (px: number, py: number) => { const hit = document.elementFromPoint(px, py); return !!hit && el.contains(hit); };
   if (!shows(x, y)) return false;
-  // Pinned, no scroll shows more of it.
-  for (let up: Element | null = el; up; up = up.parentElement) if (getComputedStyle(up).position === 'sticky') return true;
+  // Pinned in the box that scrolls it, no scroll shows more of it.
+  for (let up: Element | null = el; up; up = up.parentElement) {
+    const { position, overflowY } = getComputedStyle(up);
+    if (position === 'sticky') return true;
+    if (overflowY === 'auto' || overflowY === 'scroll') break;
+  }
   return shows(x, r.top + 1) && shows(x, r.bottom - 1) && shows(r.left + 1, y) && shows(r.right - 1, y);
 }
 

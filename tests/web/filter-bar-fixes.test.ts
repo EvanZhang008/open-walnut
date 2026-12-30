@@ -58,13 +58,14 @@ describe('createdToastId (F33)', () => {
 });
 
 /** A focusable fake: tabIndex, a layout box, focus() records itself as active. */
-interface FakeEl { name: string; tabIndex: number; disabled?: boolean; focus(): void; scrollIntoView(): void; getClientRects(): unknown[]; closest(): null }
+interface FakeEl { name: string; tabIndex: number; disabled?: boolean; focus(): void; scrollIntoView(): void; dispatchEvent(): boolean; getClientRects(): unknown[]; closest(): null }
 const doc = { activeElement: null as FakeEl | null };
 function el(name: string, tabIndex = 0): FakeEl {
   const e: FakeEl = {
     name, tabIndex,
     focus: () => { doc.activeElement = e; },
     scrollIntoView: () => {},
+    dispatchEvent: () => true,
     getClientRects: () => [{}],
     closest: () => null,
   };

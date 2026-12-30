@@ -144,6 +144,13 @@ for (const [width, height] of [[1440, 900], [1280, 700], [390, 844]] as const) {
       return { cut: over.length, gap: box.top - head.bottom < 16 }
     })).toEqual({ cut: 0, gap: true })
     await startsAtHead()
+    // The keys start at what he decides: the first Tabs move nothing (2026-12-30: the second took the card to its top).
+    const stood = await float.evaluate((el) => el.scrollTop)
+    for (const press of ['Tab', 'Tab', 'Shift+Tab']) {
+      await page.keyboard.press(press)
+      await expect(float.locator('.org-thread-box[data-kind="decision"] :focus'), press).toHaveCount(1)
+      expect(Math.abs(await float.evaluate((el) => el.scrollTop) - stood), press).toBeLessThanOrEqual(1)
+    }
     // The chat's composer says whose it is while the card's own field is there, and steps back.
     if (width > 390) {
       await expect(panel.locator('.session-panel-input textarea').first()).toHaveAttribute('placeholder', 'Message the chat')

@@ -201,6 +201,8 @@
 .org-thread.is-keys-below .org-thread-box a[href],
 .org-thread.is-keys-below .org-thread-box textarea,
 .org-thread.is-keys-below .org-thread-box [tabindex] { scroll-margin-block: 96px calc(var(--keys-foot) + 56px); }
+/* The key under the messages too: the keyboard stood on it unseen, under the card's last rows. */
+.org-thread.is-keys-below .org-thread-attach { scroll-margin-bottom: calc(var(--keys-foot) + 12px); }
 
 /* --- a message with nothing for him: one grey line, lines in a row close together (thread-box-line.tsx) */
 .thread-folded { list-style: none; min-width: 0; display: flex; align-items: center; border-radius: var(--radius-md); }

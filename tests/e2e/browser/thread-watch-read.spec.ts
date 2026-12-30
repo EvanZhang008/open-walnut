@@ -21,7 +21,8 @@ let look: Look | undefined, release: RestoreServerFlags | undefined
 test.setTimeout(240_000)
 test.beforeAll(async ({ request }) => {
   const watched = { watched: { at: new Date(Date.now() - 9e6).toISOString(), by: 'human' } }
-  const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+  // One clock for the whole seed: read twice, a mark falls a millisecond after the message it names, which is then not new.
+  const now = Date.now(), ago = (min: number) => new Date(now - min * 60_000).toISOString()
   look = await seedLook(request, 'Watch read', STAMP, ({ q, thread }) => [
     { ...thread(LONG, 'Water the beds', Array.from({ length: 6 }, (_, i) => q(90 - i * 10, `Which bed is number ${i + 1}?`, PARA.repeat(9))), 40), ...watched },
     { ...thread(ASKS, 'The old alarm', Array.from({ length: 4 }, (_, i) => q(80 - i * 10, `What did night ${i + 1} say?`, PARA.repeat(9))), 41), ...watched },
@@ -262,7 +263,6 @@ test('over a lighter card what waits behind "1 new" keeps the dot, and its key b
   await expect(float.getByText('And it is quiet again.').last()).toBeInViewport()
 })
 
-// Before the folded group's test, which reads every key's dot: this one's comes lit.
 for (const light of [false, true]) test(`an answer filed after it was said is what the card opens at, and a Reply there moves nothing${light ? ', lighter cards' : ''}`, async ({ page, request }) => {
   // The other look's run had it in sight: its marks are put back by one more message.
   if (light) await nodeSays(request, look!.lead, LATE, { state: 'answered', reply: 'And it holds water.' })
@@ -289,12 +289,18 @@ for (const light of [false, true]) test(`an answer filed after it was said is wh
   // Nor on the way round, over what is pinned under them and over them.
   if (!light) {
     const onEye = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.testid === 'org-thread-watch')
+    const seen = () => page.evaluate(() => { const el = document.activeElement!, r = el.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!hit && el.contains(hit) })
+    let stood = await top()
     for (let i = 0; i < 25 && !(await onEye()); i++) {
       await page.keyboard.press('Tab')
       await framesDrawn(page, 4)
-      expect(Math.abs(await top() - was), `Tab ${i + 1} on the way round`).toBeLessThanOrEqual(1)
+      expect(await seen(), `Tab ${i + 1} on the way round: the key is in sight`).toBe(true)
+      // The key under the messages comes up over the last rows: a few lines, once.
+      if (await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.testid === 'org-thread-attach')) { expect(await top() - was).toBeLessThan(160); stood = await top() }
+      expect(Math.abs(await top() - stood), `Tab ${i + 1} on the way round`).toBeLessThanOrEqual(1)
     }
     expect(await onEye()).toBe(true)
+    await expect(words, 'still what he reads').toBeInViewport()
   }
   await float.getByRole('button', { name: 'Reply', exact: true }).last().click()
   await framesDrawn(page, 20)
@@ -307,7 +313,7 @@ test('the folded Watching group has the dot when a key in the bar has it, never 
   await open(page, 2300, 'threads_fold_by_state')
   const group = page.locator(`${RAIL} [data-testid="org-thread-group"][data-group="watching"]`), dot = group.getByTestId('org-thread-group-unread')
   await expect(group).toHaveAttribute('data-open', 'false')
-  for (const id of [LONG, ASKS, SHORT, BEANS]) await request.patch(`/api/v1/tasks/${look!.lead}/threads/${id}`, { data: { watch_seen: true } })
+  for (const id of [LONG, ASKS, SHORT, BEANS, LATE]) await request.patch(`/api/v1/tasks/${look!.lead}/threads/${id}`, { data: { watch_seen: true } })
   await expect(page.locator(`${RAIL} [data-testid="thread-watch-open"][data-news]`)).toHaveCount(0)
   await expect(dot).toHaveCount(0)
   await nodeSays(request, look!.lead, ASKS, { latest: 'The new alarm is on the wall' })

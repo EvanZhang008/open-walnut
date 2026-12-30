@@ -117,6 +117,7 @@ const OTHER_BOXES: Record<string, string> = {
   'web/src/components/routines/RoutinesView.tsx': 'the routines page',
   'web/src/components/sessions/phone-session-layer.tsx': 'a session chat',
   'web/src/components/sessions/ThreadCommentCard.tsx': 'a thread comment card in a chat',
+  'web/src/hooks/useOverlayLayer.ts': 'the key Tab reaches in an open menu or floating card, in that layer\'s own box',
   'web/src/utils/code-block-actions.ts': 'a code block\'s box in a message or a note',
   'web/src/utils/open-at-newest.ts': 'a session chat opened at its newest',
   'web/src/utils/reading-line-dom.ts': 'a session chat\'s reading line',

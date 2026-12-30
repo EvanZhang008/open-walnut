@@ -59,7 +59,6 @@ const WRITERS: Record<string, { role: Role; why: string }> = {
   'web/src/components/sessions/ThreadReviewSidebar.tsx: body.scrollTop = body.scrollHeight;': { role: 'own box', why: 'the review sidebar' },
   'web/src/components/sessions/ThreadTreeRows.tsx: if (r.top < b.top) box.scrollTop -= b.top - r.top;': { role: 'own box', why: 'the thread tree\'s own box' },
   'web/src/components/sessions/ThreadTreeRows.tsx: else if (r.bottom > b.bottom) box.scrollTop += Math.min(r.bottom - b.bottom, r.top - b.top);': { role: 'own box', why: 'the thread tree\'s own box' },
-  'web/src/hooks/useOverlayLayer.ts: if (held && !inFullSight(held)) held.scrollIntoView?.({ block: \'nearest\' });': { role: 'own box', why: 'Tab inside a menu or dialog layer: its own box' },
   'web/src/hooks/useThreadLanding.ts: el.scrollTop = top;': { role: 'own box', why: 'a chat timeline\'s stack page (the compact card\'s boxes above a chat)' },
   'web/src/hooks/useThreadLanding.ts: if (rec) el.scrollTop = rec.scrollTop;': { role: 'own box', why: 'a chat timeline\'s stack page' },
   'web/src/hooks/useThreadLanding.ts: el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - visibleTopOf(el);': { role: 'own box', why: 'a chat timeline\'s stack page' },
@@ -178,7 +177,7 @@ describe('every scroll write in the Threads list\'s code', () => {
 
   it('the focus by id, a group he opens, a card he sent, the field a message\'s Reply opens, a conversation opened at his message, a chat card\'s link to its thread\'s latest reply, a thread clicked in a chat row and the panel of an Organize run brought under the list\'s bar row (thread-focus.ts bringUnderBar, the one write for it) scroll through jumpTo; a greyed old card\'s Undo scrolls nothing (2026-12-14: it is drawn where his press was)', () => {
     const jumps = writes().filter((w) => w.jump).map((w) => w.site.split(':')[0])
-    expect(new Set(jumps)).toEqual(new Set(['web/src/components/org/answer-fields.tsx', 'web/src/components/org/land-on-decision.ts', 'web/src/components/org/undelivered-answers.tsx', 'web/src/components/sessions/ChatThreadRef.tsx', 'web/src/components/sessions/ChatThreadRefs.tsx', 'web/src/components/org/thread-focus.ts', 'web/src/components/org/OrgThreadsByState.tsx', 'web/src/components/org/thread-box-reply.tsx', 'web/src/components/org/thread-light-reply.tsx', 'web/src/components/sessions/ThreadsOnlyView.tsx', 'web/src/components/sessions/chat-thread-card-foot.tsx', 'web/src/utils/open-at-newest.ts']))
+    expect(new Set(jumps)).toEqual(new Set(['web/src/components/org/answer-fields.tsx', 'web/src/components/org/land-on-decision.ts', 'web/src/components/org/undelivered-answers.tsx', 'web/src/components/sessions/ChatThreadRef.tsx', 'web/src/components/sessions/ChatThreadRefs.tsx', 'web/src/components/org/thread-focus.ts', 'web/src/components/org/OrgThreadsByState.tsx', 'web/src/components/org/thread-box-reply.tsx', 'web/src/components/org/thread-light-reply.tsx', 'web/src/components/sessions/ThreadsOnlyView.tsx', 'web/src/components/sessions/chat-thread-card-foot.tsx', 'web/src/utils/open-at-newest.ts', 'web/src/hooks/useOverlayLayer.ts']))
   })
 
   it('jumpTo tells the keeper before it scrolls, unless the scroll moves nothing', () => {

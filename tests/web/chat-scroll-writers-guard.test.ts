@@ -103,7 +103,6 @@ const WRITERS: Record<string, { role: Role; why: string; n?: number }> = {
   'web/src/hooks/scroll-jump.ts: el.scrollIntoView?.(how);': { role: 'his input', why: 'jumpTo: a scroll that is his own act, done for him (a card he sent, a card\'s reply opened), the keepers above told first' },
   'web/src/hooks/scroll-jump.ts: box.scrollTop += under > 0 ? under : -over;': { role: 'his input', why: 'jumpTo: the rest of the same jump, clear of the pinned rows the browser does not count, after the keeper was told' },
   'web/src/hooks/scroll-jump.ts: box.scrollTop += drift;': { role: 'his input', why: 'keepAt: his press folded or opened something above what he reads, which stays where he sees it, the keepers told first' },
-  'web/src/hooks/useOverlayLayer.ts: if (held && !inFullSight(held)) held.scrollIntoView?.({ block: \'nearest\' });': { role: 'own box', why: 'Tab inside a menu or dialog layer' },
   'web/src/hooks/useThreadLanding.ts: el.scrollTop = top;': { role: 'moves', why: 'a thread page\'s landing in the chat\'s stack: the page opens at its own place' },
   'web/src/hooks/useThreadLanding.ts: if (rec) el.scrollTop = rec.scrollTop;': { role: 'moves', why: 'a thread page\'s landing in the chat\'s stack: the page opens at its own place' },
   'web/src/hooks/useThreadLanding.ts: el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - visibleTopOf(el);': { role: 'moves', why: 'a thread page\'s landing in the chat\'s stack: the page opens at its own place' },

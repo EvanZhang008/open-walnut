@@ -65,8 +65,8 @@ export function ThreadFloat({ id, testId, anchorRef, insideRef, boundsRef, width
   useOverlayLayer({
     open: true,
     refs: [floatRef, anchorRef, ...(insideRef ? [insideRef] : [])],
-    // Opened to be read, the keys start at what he reads, not at the card's head far above it.
-    tabFrom: () => (since !== undefined && floatRef.current ? landedAt(floatRef.current) : null),
+    // The keys start at what the card was brought to, what he reads or decides, not at its head far above that.
+    tabFrom: () => (floatRef.current ? landedAt(floatRef.current) : null),
     closeOnEscape: () => (fieldIn(floatRef.current) ? 'if-unclaimed' : true),
     onClose,
   });
