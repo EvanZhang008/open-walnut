@@ -3,6 +3,7 @@
  * Types only and no imports but types: the web console type-checks types.ts, and each rule's own
  * module (named above its records) imports the server and re-exports them.
  */
+import type { StayWhy } from '../transfer/carry-types.js';
 import type { SessionEngine, SessionMode, Task } from '../types.js';
 
 // project-launch-defaults.ts
@@ -226,7 +227,7 @@ export interface LastWords {
 export interface FileGoes { code: 'repository' | 'folder' | 'files'; words: string; names?: string[]; count?: number; bytes?: number }
 export interface FileStays {
   /** The pack's reasons (transfer-stays-core.ts), then the plan's: another writer's changes, a shared checkout, a folder that never rides. */
-  code: 'secret' | 'ignored' | 'rebuild' | 'large' | 'failed' | 'others' | 'shared' | 'folder';
+  code: StayWhy | 'others' | 'shared' | 'folder';
   words: string; names?: string[]; count?: number; bytes?: number; why: string; again?: true;
 }
 export interface MoveFiles { goes: FileGoes[]; stays: FileStays[] }

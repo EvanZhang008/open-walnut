@@ -3,8 +3,13 @@
  * engine-records.ts), apart from the code that moves them.
  */
 
-import type { Stay } from '../../providers/transfer-stays-core.js';
-import type { SetUpRefs, SharedRefs } from '../../providers/transfer-refs-core.js';
+// What a pack and a set-up answer, as transfer-stays-core.ts and transfer-refs-core.ts type it. Those run in the
+// process manager and read node:fs types, which the web type check must not; the compiler compares the two shapes
+// where an answer is kept on a MovedPiece (task-work.ts).
+export type StayWhy = 'secret' | 'ignored' | 'rebuild' | 'large' | 'failed';
+export interface Stay { why: StayWhy; count: number; bytes?: number; sample: string[]; note?: string }
+export interface SharedRefs { of: string; branches: number; stashes: number }
+export interface SetUpRefs { branches: string[]; beside: string[]; stashes: number; failed?: string }
 
 export interface WorkPiece {
   kind: 'repo' | 'files' | 'checkout';

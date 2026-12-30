@@ -44,6 +44,7 @@ const EXPECTED: Record<string, { by: 'copy' | 'mac'; why: string }> = {
   '/tasks/:id/threads/:thread': { by: 'mac', why: 'an Org node\'s Threads, kept only on the primary' },
   '/tasks/:id/move-check': { by: 'mac', why: 'the look at the target host goes over the Mac\'s links, with the session records' },
   '/tasks/:id/move-files': { by: 'mac', why: 'the task\'s files are read where it runs, over the Mac\'s links' },
+  '/tasks/:id/carry-plan': { by: 'mac', why: 'how a move would take the conversation: the session records and its history' },
   '/tasks/:id/transfer-options': { by: 'mac', why: 'the hosts and their profiles' },
   '/tasks/:id/wake-sources': { by: 'mac', why: 'the routines and triggers' },
 }
