@@ -18,7 +18,7 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ContextMenu, type ContextMenuItem, type ContextMenuPoint } from '@/components/common/ContextMenu'
+import { ContextMenu, type ContextMenuItem } from '@/components/common/ContextMenu'
 import { closeModalOverlays } from '@/hooks/useModalOverlay'
 import { isPopoutPath } from '@/popout/openPopout'
 import { copyTextRobust } from '@/utils/clipboard'
@@ -31,29 +31,7 @@ import {
   setLinkNavigate,
   type RegisteredLinkHandler,
 } from './link-handlers'
-
-interface LinkMenuState {
-  point: ContextMenuPoint
-  url: URL
-  handler: RegisteredLinkHandler | null
-  returnFocus: HTMLElement | null
-}
-
-let showMenuImpl: ((state: LinkMenuState) => void) | null = null
-
-/**
- * Open the link menu for a link the caller found itself (a frame's link, with the
- * point already in this window's coordinates). A link no plugin takes gets the
- * browser and copy rows only. False when no host is mounted or the href is not http(s).
- */
-export function showLinkMenu(href: string, point: ContextMenuPoint): boolean {
-  if (!showMenuImpl) return false
-  let url: URL
-  try { url = new URL(href) } catch { return false }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return false
-  showMenuImpl({ point, url, handler: findLinkHandler(url.href)?.handler ?? null, returnFocus: null })
-  return true
-}
+import { hostLinkMenu, type LinkMenuState } from './link-menu'
 
 /**
  * The anchor a plain click or right-click would act on, or null when it is not ours
@@ -126,7 +104,7 @@ export function LinkCaptureHost() {
   }, [routerNavigate])
 
   useEffect(() => {
-    showMenuImpl = setMenu
+    const unhost = hostLinkMenu(setMenu)
     const onClick = (e: MouseEvent) => {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
       const anchor = capturableAnchor(e.target, 'click')
@@ -163,7 +141,7 @@ export function LinkCaptureHost() {
     document.addEventListener('click', onClick, true)
     document.addEventListener('contextmenu', onContextMenu, true)
     return () => {
-      if (showMenuImpl === setMenu) showMenuImpl = null
+      unhost()
       document.removeEventListener('pointerdown', onPress, true)
       document.removeEventListener('click', onClick, true)
       document.removeEventListener('contextmenu', onContextMenu, true)

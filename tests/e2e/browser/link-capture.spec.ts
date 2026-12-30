@@ -6,6 +6,7 @@ import { leadForPage, openSessionBoard, showCustomBoard } from './board-view-hel
 import { leaveFullscreen } from './draft-helpers'
 import { goToSessionFolder } from './todo-panel-helpers'
 import { reservePort } from './fixture-port'
+import { framesDrawn } from './thread-close-motion-helpers'
 
 /**
  * Plugin link handlers (`walnut.ui.link`, web/src/plugins/link-handlers.ts and
@@ -417,7 +418,7 @@ test('the notes editor opens a handled link in its plugin, once', async ({ page 
   // A right-click brings up the link's menu and opens nothing by itself.
   await editor.getByRole('link', { name: 'the permalink' }).click({ button: 'right' })
   await expect(linkMenu(page).getByRole('menuitem')).toHaveText(['Open in Team Chat', 'Open in default browser', 'Copy link'])
-  await page.waitForTimeout(500)
+  await framesDrawn(page)
   await expect(linkMenu(page)).toBeVisible()
   expect(new URL(await here(page)).pathname).toMatch(/^\/notes/)
   await page.keyboard.press('Escape')
@@ -503,11 +504,16 @@ test('a link in an interactive block opens in its plugin, and a script cannot op
   await expect(block.locator('#handled')).toBeVisible({ timeout: 30_000 })
   // A script's own click: nothing opens.
   await block.locator('#handled').evaluate((a) => (a as HTMLAnchorElement).click())
-  await page.waitForTimeout(500)
+  await framesDrawn(page)
   await expect(page.getByTestId('link-fixture-app')).toHaveCount(0)
   // Nor by saying a link was pressed while the user is busy elsewhere in the page: the frame holds no trace of the nonce.
   await col.locator('textarea').first().click()
   expect(await page.evaluate(() => navigator.userActivation.isActive)).toBe(true)
+  await page.evaluate(() => {
+    const w = window as unknown as { __said: number }
+    w.__said = 0
+    window.addEventListener('message', (e) => { if ((e.data as { t?: string } | null)?.t === 'wn-island-link') w.__said++ })
+  })
   const said = await block.locator('body').evaluate((_, href) => {
     const page = document.documentElement.outerHTML
     const key = /var k="([^"]+)"/.exec(page)?.[1]
@@ -515,7 +521,9 @@ test('a link in an interactive block opens in its plugin, and a script cannot op
     return { key, runtime: page.includes('wn-island-link') }
   }, links.permalink)
   expect(said).toEqual({ key: expect.any(String), runtime: false })
-  await page.waitForTimeout(500)
+  // The page heard it, and did nothing.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __said: number }).__said)).toBe(1)
+  await framesDrawn(page)
   await expect(page.getByTestId('link-fixture-app')).toHaveCount(0)
   await block.locator('#handled').click()
   await expectOpenedInPlugin(page, links.permalink, 'click')

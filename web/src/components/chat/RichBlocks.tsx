@@ -47,7 +47,7 @@ import { useLabelReader } from '@/hooks/useEntityLabels';
 import { useStableHtml } from '@/hooks/useStableHtml';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { openExternalLink, openInDefaultBrowser } from '@/plugins/link-handlers';
-import { showLinkMenu } from '@/plugins/LinkCaptureHost';
+import { showLinkMenu } from '@/plugins/link-menu';
 import {
   splitRichChunks, scopeStyleHtml, hasRichContent, extractAppHtml, isAppComplete,
   collapseHtmlBlankLines, stripTransparentWrapper, richScopeId, richChunkKey, type RichChunk,

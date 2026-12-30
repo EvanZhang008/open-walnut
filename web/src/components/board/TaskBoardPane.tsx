@@ -64,7 +64,7 @@ import { useBoardView } from './useBoardView';
 import { useTeamOverview } from './useTeamOverview';
 import { keepIfSame, NO_PROJECTS, projectsOfTeam, type ProjectOf } from './board-view-projects';
 import { openExternalLink, openInDefaultBrowser } from '@/plugins/link-handlers';
-import { showLinkMenu } from '@/plugins/LinkCaptureHost';
+import { showLinkMenu } from '@/plugins/link-menu';
 import { openFileAnywhere, openLetterAnywhere, type OpenFileRequest } from '@/utils/open-anywhere';
 import { anywhereRequest, openFromSource, type AgentTextSource } from '@/utils/agent-text-source';
 import { fetchSession, peekSessionRecord } from '@/api/sessions';

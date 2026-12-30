@@ -160,7 +160,7 @@ test('a link a plugin takes opens in that plugin from a card\'s words, before an
   await expect(ack).toBeHidden()
   await link.click()
   await expect.poll(taken).toEqual([LINK_URL, LINK_URL])
-  await page.waitForTimeout(500)
+  await framesDrawn(page)
   expect(tabs, 'no browser tab').toBe(0)
   expect(errors).toEqual([])
 })

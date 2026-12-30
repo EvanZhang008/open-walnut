@@ -28,6 +28,9 @@
 
 import { AUTOMATION_SILENCE_JS } from '../../utils/automation-silence';
 import { PAGE_STORAGE_SHIM_JS } from '../../../../src/lib/page-storage-shim';
+import linksSource from './island-links.frame.js?raw';
+
+const LINKS_JS = linksSource.replace(/<\/script/gi, '<\\/script');
 
 /** Message types the frame posts. Keep in step with the iOS twin. */
 export const ISLAND_STATE_MSG = 'wn-island-state';
@@ -86,7 +89,6 @@ function scriptJson(value: unknown): string {
 export function islandRuntimeScript(key: string, seed: IslandItems, linkNonce: string): string {
   // The silencer first, so the model's scripts never reach a test machine's speakers.
   return '<script>' + AUTOMATION_SILENCE_JS.replace(/<\/script/gi, '<\\/script') + '(function(){"use strict";'
-    // Strict: a script's function that this code calls cannot reach its caller (`link`) and post as it.
     + `var K=${scriptJson(key)},S=${scriptJson(seed)},N=${scriptJson(linkNonce)};`
     // The parent's own postMessage, taken before a script can put another in its place.
     + 'var up=parent.postMessage.bind(parent),me=document.currentScript;if(me)me.remove();'
@@ -108,21 +110,7 @@ export function islandRuntimeScript(key: string, seed: IslandItems, linkNonce: s
     + 'else{try{x=JSON.stringify(v,null,2)}catch(e){x=String(v)}}'
     + `try{parent.postMessage({t:${scriptJson(ISLAND_RESULT_MSG)},k:K,text:String(x)},'*')}catch(e){}};`
     + 'window.walnut=w;'
-    // A right-press selects the word under it in WebKit: the menu puts back what was selected (as board-runtime.frame.js).
-    + 'var was=null;function sel(){return window.getSelection?getSelection():null}'
-    + "addEventListener('pointerdown',function(e){was=null;if(e.button!==2&&!(e.button===0&&e.ctrlKey))return;"
-    + 'var s=sel(),i;was=[];if(s)for(i=0;i<s.rangeCount;i++)was.push(s.getRangeAt(i).cloneRange())},true);'
-    + 'function unselect(){var s=sel(),i;if(!was||!s||s.isCollapsed)return;s.removeAllRanges();for(i=0;i<was.length;i++)s.addRange(was[i]);was=null}'
-    // Bubble phase on window: a link the page handles itself (preventDefault) stays its own.
-    + 'function link(e,menu){if(e.defaultPrevented)return;'
-    + 'var a=e.target&&e.target.closest?e.target.closest("a[href]"):null;if(!a||a.hasAttribute("download"))return;'
-    + 'var h=(a.getAttribute("href")||"").trim();if(!/^https?:\\/\\//i.test(h))return;'
-    + 'e.preventDefault();if(!e.isTrusted)return;if(menu)unselect();'
-    + `try{up({t:${scriptJson(ISLAND_LINK_MSG)},n:N,href:h,menu:menu,`
-    + "browser:!!(e.button===1||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey),x:e.clientX,y:e.clientY},'*')}catch(x){}}"
-    + "addEventListener('click',function(e){link(e,false)});"
-    + "addEventListener('auxclick',function(e){if(e.button===1)link(e,false)});"
-    + "addEventListener('contextmenu',function(e){link(e,true)});"
+    + LINKS_JS + `;wnIslandLinks(up,N,${scriptJson(ISLAND_LINK_MSG)});`
     + '})()</script>';
 }
 

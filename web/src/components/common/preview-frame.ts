@@ -33,7 +33,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObjec
 import { rawFileContentUrl } from '@/api/files';
 import { classifyPreviewLink, classifyPreviewNavigation } from '@/utils/html-preview-links';
 import { findLinkHandler, openWithHandler } from '@/plugins/link-handlers';
-import { showLinkMenu } from '@/plugins/LinkCaptureHost';
+import { showLinkMenu } from '@/plugins/link-menu';
 import { loadFileScroll, placeForView, saveFileScroll } from '@/utils/file-view-state';
 import type { ReadingSeen } from './use-file-reading-place';
 import { log } from '@/utils/log';

@@ -165,6 +165,11 @@ const MOVES: Array<{ file: string; why: string; calls: string[] }> = [
     calls: ['(top level): removeAllRanges', '(top level): addRange'],
   },
   {
+    file: 'web/src/components/chat/island-links.frame.js',
+    why: 'inside an interactive block\'s framed page, at the person\'s own press that opens a link\'s menu: the selection they had before that press is put back',
+    calls: ['putBack: removeAllRanges', 'putBack: addRange'],
+  },
+  {
     file: 'web/src/plugins/link-menu-selection.ts',
     why: 'at the person\'s own press that opens a link\'s menu: the selection they had before that press is put back',
     calls: ['settle: removeAllRanges', 'settle: addRange'],
