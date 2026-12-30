@@ -212,7 +212,8 @@ describe('chooseLocalDaemonDir: the session daemon\'s own dir', () => {
       expect(serviceStartDir(pinnedShared, deps(stateIn(SHARED_DAEMON_DIR)))).toBeNull()
       // A planned stop (every update's) removes the markers and leaves its log: the next start stays, where its update waits.
       expect(serviceStartDir(pinnedShared, deps(stateIn(SHARED_DAEMON_DIR, ['daemon-d-12-ab.log', 'daemon.serves.json'])))).toBeNull()
-      // The server's own logs in that dir are no daemon's.
+      // A stand-in's log is there before anything ran, and the server's own logs are no daemon's.
+      expect(serviceStartDir(pinnedShared, deps(stateIn(SHARED_DAEMON_DIR, ['daemon-standin.log', 'daemon.standin'])))).toBe(CACHE)
       expect(serviceStartDir(pinnedShared, deps(stateIn(SHARED_DAEMON_DIR, ['open-walnut-2026-12-30.log', 'images'])))).toBe(CACHE)
       // Moved, and started again: still the home dir.
       expect(serviceStartDir(pinnedShared, deps({ ...stateIn(CACHE), ...stateIn(SHARED_DAEMON_DIR, undefined, BOOT - 3_600_000) }))).toBe(CACHE)

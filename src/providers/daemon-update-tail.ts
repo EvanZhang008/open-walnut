@@ -31,6 +31,7 @@
  * ran afterwards, and the server could only poll files over the link that had just died.
  * Nothing here runs when the service config is not on disk: there is no service to keep.
  */
+import { SHARED_DAEMON_DIR } from '../lib/daemon-dir.js'
 import { DAEMON_BOOT_PID_NAME, DAEMON_BOOT_STOP_NAME } from './daemon-service-boot-script.js'
 import { serviceSetNames } from './service-set.js'
 import { JOB_GONE_BY_MS, launchdSpawnProbeLines } from './daemon-service-launchd.js'
@@ -38,7 +39,6 @@ import { disabledLines, LAUNCHD_DISABLED_WORDS, laterLines, latestMarkerWord, lo
 import { plistWordLines, standInStartLines, UNXML_SED } from './daemon-update-standin.js'
 import { PROBATION_EVERY_SECONDS, PROBATION_SECONDS, probationRecordLines, probationStartLines, SNAPSHOT_DIR } from './daemon-update-probation.js'
 import { RUNTIME_KEEP_MS } from './daemon-core.js'
-import { DAEMON_STATE_MARKERS, SHARED_DAEMON_DIR } from '../lib/daemon-dir.js'
 import { MAX_SELF_RESTARTS_IN_STAY, SELF_RESTART_SH } from './daemon-self-restart.js'
 import { ACCOUNT_ENV_SH } from '../lib/account-env.js'
 
@@ -142,23 +142,13 @@ const CRON_UNQUOTE_SED = String.raw`sed -e "s/'\\\\''/'/g"`
  * 2026-11-05 review 6: it was read as written, so a dir under a HOME holding ' & " (launchd), '
  * (cron) or " \ % (systemd) named no dir, and a daemon that served was taken for none: put back.
  */
-export function dirLines(shared = SHARED_DAEMON_DIR): string[] {
+export function dirLines(): string[] {
   return [
     't_dir() { case $tk in',
     `  launchd) sed -n '/<key>WALNUT_DAEMON_DIR<\\/key>/{n;s/^[[:space:]]*<string>\\(.*\\)<\\/string>[[:space:]]*$/\\1/p;}' "$tc" | ${UNXML_SED};;`,
     `  systemd) sed -n 's/^Environment="WALNUT_DAEMON_DIR=\\(.*\\)"$/\\1/p' "$tc" | ${SYSTEMD_UNQUOTE_SED};;`,
     `  cron) sed -n "s/^export WALNUT_DAEMON_DIR='\\(.*\\)'\\$/\\1/p" "$tc" | ${CRON_UNQUOTE_SED};;`,
     'esac; }',
-    // t_from <pinned dir>: the dir the service runs from. One pinned to /tmp/open-walnut that did not run
-    // there since the boot runs from the home dir (lib/daemon-dir.ts serviceStartDir): asked at the pinned
-    // dir only, an update would take the moved service for one that never came back, and put it back.
-    `t_from() { tf_h="$HOME/.cache/open-walnut"; if [ "$1" != ${shared} ] || [ ! -e "$tf_h/daemon.version" ]; then echo "$1"; return; fi`,
-    "  tf_b=$(sed -n 's/^btime //p' /proc/stat 2>/dev/null); [ -n \"$tf_b\" ] || tf_b=$(sysctl -n kern.boottime 2>/dev/null | sed -n 's/^{ *sec = \\([0-9]*\\).*/\\1/p')",
-    // Any file of a daemon's, its log above all: a planned stop removes the others (serviceStaysShared).
-    `  for tf_f in ${DAEMON_STATE_MARKERS.map((n) => `"$1/${n}"`).join(' ')} "$1"/daemon.* "$1"/daemon-*; do { [ -e "$tf_f" ] && [ ! -L "$tf_f" ] && [ -O "$tf_f" ]; } || continue`,
-    '    tf_m=$(stat -c %Y "$tf_f" 2>/dev/null || stat -f %m "$tf_f" 2>/dev/null)',
-    '    if [ -z "$tf_b" ] || [ -z "$tf_m" ] || [ "$tf_m" -ge $((tf_b - 5)) ]; then echo "$1"; return; fi',
-    '  done; echo "$tf_h"; }',
   ]
 }
 
@@ -284,7 +274,7 @@ export function updateTailLines(o: UpdateTailOptions): string[] {
     'else',
     `  ${LOCK_TRAP}`,
     '  t_lock',
-    '  tr=$(t_dir | head -n 1); tr=$(t_from "${tr:-/tmp/open-walnut}")',
+    '  tr=$(t_dir | head -n 1); tr=${tr:-/tmp/open-walnut}',
     '  [ "$tk" = launchd ] && tsx0=$(t_prog)',
     // tv_sp: the daemon judged serving, the one the probation counts restarts from; tv_si: its
     // instance, read with it, so a restart on purpose before the probation's first look is followed.
@@ -407,7 +397,9 @@ export function reviveScript(o: UpdateTailOptions & { latest?: string }): string
     // (review 7: a good build that served for days then had a slow start, and the copies went back).
     `if [ -s "$tsb/before.cfg" ]; then tv_a=$(cat "$tsb/before.at" 2>/dev/null); case "$tv_a" in ""|*[!0-9]*) tv_a=0;; esac`,
     '  tv_u=$(cat "$tsb/before.until" 2>/dev/null); case "$tv_u" in ""|*[!0-9]*) tv_u=;; esac',
-    '  tv_r=$(t_dir | head -n 1); tv_r=$(t_from "${tv_r:-/tmp/open-walnut}"); tv_m=$(t_mtime "$tv_r/daemon.pid"); case "$tv_m" in ""|*[!0-9]*) tv_m=0;; esac',
+    '  tv_r=$(t_dir | head -n 1); tv_r=${tv_r:-/tmp/open-walnut}; tv_m=$(t_mtime "$tv_r/daemon.pid"); case "$tv_m" in ""|*[!0-9]*) tv_m=0;; esac',
+    // A service pinned to the shared dir may have served from the home dir (upLine): the later file counts.
+    `  [ "$tv_r" = ${SHARED_DAEMON_DIR} ] && { tv_n=$(t_mtime "$HOME/.cache/open-walnut/daemon.pid"); case "$tv_n" in ""|*[!0-9]*) ;; *) [ "$tv_n" -gt "$tv_m" ] && tv_m=$tv_n;; esac; }`,
     `  [ -z "$tv_u" ] && [ "$tv_m" -gt $((tv_a + ${PROBATION_SECONDS + RUNTIME_KEEP_MS / 1000})) ] && tv_u=0`,
     `  if [ $(( $(date +%s) - tv_a )) -lt ${SNAPSHOT_MAX_SECONDS} ] && [ "$(cat "$tsb/before.state" 2>/dev/null)" = running ] && { [ -z "$tv_u" ] || [ "$(date +%s)" -lt "$tv_u" ]; }; then tv_d=$(cat "$tsb/before.dir" 2>/dev/null); ts_b=$tsb; tv_stay=${o.staySeconds ?? TAIL_STAY_SECONDS}`,
     `  else tv_o=$(cat "$tsb/before.dir" 2>/dev/null); ${LOCK_TRAP}; t_lock; [ "$(cat "$tsb/before.dir" 2>/dev/null)" = "$tv_o" ] && rm -rf "$tsb"; t_unlock; ${LOCK_UNTRAP}; fi`,

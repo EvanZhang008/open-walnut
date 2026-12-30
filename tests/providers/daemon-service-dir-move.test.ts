@@ -10,7 +10,8 @@ import { renderDaemonBootScript } from '../../src/providers/daemon-service-boot-
 import {
   daemonInstallRoot, daemonServiceConfigFiles, readDaemonServiceDir, renderDaemonLaunchAgent, renderDaemonSystemdUnit, type DaemonServicePlatform,
 } from '../../src/providers/daemon-service-config.js'
-import { recordServiceDir } from '../../src/providers/daemon-service-dir-move.js'
+import { recordServiceDir, throughHeldLock } from '../../src/providers/daemon-service-dir-move.js'
+import { FileLockTimeoutError } from '../../src/utils/file-lock.js'
 import { openDaemonServiceFiles, withDaemonServiceFiles } from '../../src/providers/daemon-service-files.js'
 
 const UID = os.userInfo().uid
@@ -50,5 +51,17 @@ describe('recordServiceDir', () => {
     await fs.writeFile(file, `${render(SHARED)}\n# mine\n`)
     expect(await recordServiceDir(home, cache(), platform, UID)).toEqual([])
     expect(readDaemonServiceDir(platform, await fs.readFile(file, 'utf8'))).toBe(SHARED)
+  })
+})
+
+describe('throughHeldLock', () => {
+  it('tries again while an update holds the lock, and gives up at once on anything else', async () => {
+    let calls = 0
+    const heldTwice = async (): Promise<string> => { if (++calls < 3) throw new FileLockTimeoutError('/x.lock', 10); return 'written' }
+    expect(await throughHeldLock(heldTwice, 1)).toBe('written')
+    calls = 0
+    await expect(throughHeldLock(async () => { calls++; throw new Error('not ours') }, 1)).rejects.toThrow('not ours')
+    expect(calls).toBe(1)
+    await expect(throughHeldLock(async () => { throw new FileLockTimeoutError('/x.lock', 10) }, 1, 2)).rejects.toThrow('File lock timeout')
   })
 })

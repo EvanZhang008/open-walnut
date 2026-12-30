@@ -18,6 +18,7 @@ import { execFile, spawnSync } from 'node:child_process'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { daemonInstallRoot, readDaemonServiceDir, renderDaemonLaunchAgent, renderDaemonSystemdUnit } from '../../src/providers/daemon-service-config.js'
 import { renderDaemonBootScript } from '../../src/providers/daemon-service-boot-script.js'
+import { upLine } from '../../src/providers/daemon-update-shell.js'
 import { dirLines, parseUpdateTail, updateSnapshotScript, updateTailScript, type UpdateTailOptions } from '../../src/providers/daemon-update-tail.js'
 import { createServiceStubs, flakyEndsAtFirstLook, psLooks, swapDaemon, type ServiceStubs } from '../helpers/service-stubs.js'
 import { fakeUpdateRunner } from '../helpers/fake-update-runner.js'
@@ -426,30 +427,28 @@ describe('the daemon dir the config pins, as the scripts read it', () => {
     }
   }
 
-  // lib/daemon-dir.ts serviceStartDir: such a service moves to the home dir at its first start after a boot,
-  // and its config goes on naming the shared one.
+  // lib/daemon-dir.ts serviceStartDir: a service pinned to the shared dir comes up in the home dir after a
+  // boot, and the server's revive began to look before it did (2026-12-30 review: it was called dead).
   for (const shell of [['/bin/sh'], ['bash', '--posix']]) {
-    it(`a service pinned to the shared dir is looked for where it runs, in ${shell.join(' ')}`, () => {
+    it(`a service pinned to the shared dir is looked for where it runs, at every look, in ${shell.join(' ')}`, () => {
       const shared = path.join(work, 'shared')
       const home = path.join(work, 'home')
       const moved = path.join(home, '.cache', 'open-walnut')
-      const from = (dir: string): string => {
-        const out = spawnSync(shell[0], [...shell.slice(1), '-c', [...dirLines(shared), `t_from '${dir}'`].join('\n')], { encoding: 'utf8', env: { PATH: guardedPath([], '/usr/bin:/bin'), HOME: home } })
-        expect(out.stderr).toBe('')
-        return out.stdout.trim()
-      }
       fs.mkdirSync(shared)
-      fs.writeFileSync(path.join(shared, 'daemon.instance'), 'd-1')
-      expect(from(shared), 'it ran there since the boot').toBe(shared)
-      const beforeBoot = new Date(Date.now() - (os.uptime() + 3600) * 1000)
-      fs.utimesSync(path.join(shared, 'daemon.instance'), beforeBoot, beforeBoot)
-      expect(from(shared), 'nothing ran in the home dir yet').toBe(shared)
       fs.mkdirSync(moved, { recursive: true })
-      fs.writeFileSync(path.join(moved, 'daemon.version'), 'v')
-      expect(from(shared), 'it moved').toBe(moved)
-      fs.writeFileSync(path.join(shared, 'daemon-d-12-ab.log'), 'x')
-      expect(from(shared), 'stopped by an update: only its log is left').toBe(shared)
-      expect(from('/elsewhere'), 'any other pin is where it runs').toBe('/elsewhere')
+      const up = (dir: string): string => `echo $$ > '${dir}/daemon.pid'; echo 1 > '${dir}/daemon.port'`
+      const look = 't_up && echo "$tr" || echo "none, $tr"'
+      const run = (pinned: string, steps: string[]): string[] => {
+        const out = spawnSync(shell[0], [...shell.slice(1), '-c', [`tr='${pinned}'`, upLine(shared), ...steps].join('\n')], { encoding: 'utf8', env: { PATH: guardedPath([], '/usr/bin:/bin'), HOME: home } })
+        expect(out.stderr).toBe('')
+        return out.stdout.trim().split('\n')
+      }
+      expect(run(shared, [look, up(moved), look, `rm '${moved}/daemon.pid'`, look, up(shared), look, up(moved), look]))
+        .toEqual([`none, ${shared}`, moved, `none, ${shared}`, shared, shared])
+      // Any other pin is where it runs, whatever is up in the home dir.
+      const own = path.join(work, 'own')
+      fs.mkdirSync(own)
+      expect(run(own, [up(moved), look])).toEqual([`none, ${own}`])
     })
   }
 })

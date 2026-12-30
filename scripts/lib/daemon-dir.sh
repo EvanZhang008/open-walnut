@@ -91,6 +91,7 @@ _wd_used() {
   if _wd_ours "$1"; then
     for _wd_f in "$1/daemon.instance" "$1/sessions.json" "$1/agent-gateway.sock" "$1/daemon.port" "$1/daemon.pid" ${3:+"$1"/daemon.* "$1"/daemon-*}; do
       { [ -e "$_wd_f" ] && [ ! -d "$_wd_f" ] && [ ! -L "$_wd_f" ] && [ -O "$_wd_f" ]; } || continue
+      case "$_wd_f" in */daemon.standin*|*/daemon-standin*) continue;; esac # a stand-in's: there before anything ran
       _wd_m=$(_wd_mtime "$_wd_f")
       [ -n "$_wd_m" ] || continue
       if [ -n "$2" ] && [ "$_wd_m" -lt $(($2 - 5)) ] 2>/dev/null; then continue; fi

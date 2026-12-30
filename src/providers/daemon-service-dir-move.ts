@@ -14,6 +14,7 @@ import {
   daemonInstallRoot, daemonServiceConfigFiles, readDaemonServiceDir, replaceDaemonServiceDir, type DaemonServicePlatform,
 } from './daemon-service-config.js'
 import { withDaemonServiceFiles } from './daemon-service-files.js'
+import { FileLockTimeoutError } from '../utils/file-lock.js'
 
 type Env = Record<string, string | undefined>
 
@@ -32,9 +33,23 @@ export async function recordServiceDir(home: string, dir: string, platform: Daem
   })
 }
 
+/** How often, and how many times, the write is tried while something else holds the install lock (an update's look at a new build takes a quarter of an hour). */
+const RETRY_MS = 30_000
+const TRIES = 60
+
+/** `write` until it is through or fails for another reason than a held lock. */
+export async function throughHeldLock<T>(write: () => Promise<T>, retryMs = RETRY_MS, tries = TRIES): Promise<T> {
+  for (let left = tries; ; left--) {
+    try { return await write() } catch (error) {
+      if (!(error instanceof FileLockTimeoutError) || left <= 1) throw error
+      await new Promise((resolve) => { setTimeout(resolve, retryMs).unref() })
+    }
+  }
+}
+
 /**
  * The start of a login service: its env names the dir it runs from, for everything it starts. The config
- * is written behind it, never waited for: an update that is starting this very service holds the lock.
+ * is written behind it, never waited for: an update or a revive starting this very service holds the lock.
  */
 export function applyServiceStartDir(env: Env): void {
   const dir = serviceStartDir(env)
@@ -44,7 +59,8 @@ export function applyServiceStartDir(env: Env): void {
   env.WALNUT_DAEMON_DIR = dir
   const { platform } = process
   if ((platform !== 'linux' && platform !== 'darwin') || !env.HOME || !process.getuid) return
-  void recordServiceDir(env.HOME, dir, platform, process.getuid()).then(
+  const home = env.HOME, uid = process.getuid()
+  void throughHeldLock(() => recordServiceDir(home, dir, platform, uid)).then(
     (changed) => { for (const file of changed) say(`${file} names ${dir} now`) },
     (error: unknown) => say(`its config still names ${SHARED_DAEMON_DIR}: ${error instanceof Error ? error.message : String(error)}`),
   )

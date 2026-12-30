@@ -304,7 +304,8 @@ function serviceStaysShared(user: string, deps: DaemonDirDeps): boolean {
   if (deps.dirProblem(user)) return true
   // Any file of a daemon's, its log above all: a planned stop (every update's) removes the markers, and
   // a service taken for moved there ran from another dir than its update waited in, and was put back.
-  const names = deps.list(SHARED_DAEMON_DIR).filter((n) => /^(daemon[.-]|sessions\.json$|agent-gateway\.sock$)/.test(n))
+  // Not a stand-in's (providers/daemon-update-standin.ts): its log is there before anything ran.
+  const names = deps.list(SHARED_DAEMON_DIR).filter((n) => /^(daemon[.-]|sessions\.json$|agent-gateway\.sock$)/.test(n) && !/^daemon.standin/.test(n))
   return !deps.dirProblem(SHARED_DAEMON_DIR) && daemonStateSinceBoot(SHARED_DAEMON_DIR, deps, names) > 0
 }
 
@@ -314,8 +315,8 @@ function serviceStaysShared(user: string, deps: DaemonDirDeps): boolean {
  * booted, the one moment none of its sessions is left, and its config names that dir from then on
  * (providers/daemon-service-dir-move.ts); launchd and systemd go on handing the old env until they read
  * the config again. Null: as the env says. The service's sessions and durable state are in its state
- * dir, which does not move. The update's shell (providers/daemon-update-tail.ts dirLines) and
- * scripts/lib/daemon-dir.sh follow the same rule.
+ * dir, which does not move. scripts/lib/daemon-dir.sh follows the same rule; the update's shell looks
+ * where the service runs (providers/daemon-update-shell.ts upLine).
  */
 export function serviceStartDir(env: Env = process.env, deps: DaemonDirDeps = realDaemonDirDeps): string | null {
   const named = env.WALNUT_DAEMON_DIR

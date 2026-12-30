@@ -17,6 +17,7 @@ import { isServiceSetId, serviceSet, serviceSetNames } from './service-set.js'
 import { DAEMON_BOOT_PID_NAME } from './daemon-service-boot-script.js'
 import { DAEMON_STAMP_SH } from './daemon-live-sh.js'
 import { DAEMON_OWNERSHIP_NAME } from './daemon-service-files.js'
+import { SHARED_DAEMON_DIR } from '../lib/daemon-dir.js'
 
 /** How long the snapshot and the tail wait for a `walnut daemon` transaction to let go of the lock. */
 export const LOCK_WAIT_SECONDS = 120
@@ -205,13 +206,19 @@ export function loadedLines(id = ''): string[] {
  * with that pid started before the pid file was written (ps etime; where ps cannot say, trusted):
  * 2026-11-04 review 5, a daemon that died left its pid file, and whatever got that pid next read
  * as the daemon serving.
+ *
+ * A service whose config pins /tmp/open-walnut moves to the home dir at its first start after a boot
+ * (lib/daemon-dir.ts serviceStartDir), so $tr follows the one that serves, asked at every look: at a
+ * reboot the server's revive starts before the service does. 2026-12-30 review: decided once, it waited in
+ * /tmp for a service that came up in the home dir, called it dead, and on a Mac started a stand-in
+ * beside it. $wr_pin keeps the dir the config pins.
  */
-export const UP_LINE = [
+export const upLine = (shared = SHARED_DAEMON_DIR): string => [
   // w_stamp: the daemon's own stamp of its pid and start time (daemon-live-sh.ts) settles it when there is one.
   ...DAEMON_STAMP_SH,
   // The process's start (epoch s) from ps etime ([[dd-]hh:]mm:ss); nothing where ps has no -p.
   `t_pstart() { tz_e=$(ps -o etime= -p "$1" 2>/dev/null | tr -d ' '); case "$tz_e" in ""|*[!0-9:-]*) return 1;; esac; echo "$tz_e" | awk -F'[-:]' -v now="$(date +%s)" '{ s = $NF + 60 * $(NF - 1); if (NF > 2) s += 3600 * $(NF - 2); if (NF > 3) s += 86400 * $(NF - 3); print now - s }'; }`,
-  't_up() { p=$(cat "$tr/daemon.pid" 2>/dev/null); case "$p" in ""|*[!0-9]*) return 1;; esac; [ "$p" -gt 1 ] && kill -0 "$p" 2>/dev/null && [ -s "$tr/daemon.port" ] || return 1',
+  'wr_up() { p=$(cat "$tr/daemon.pid" 2>/dev/null); case "$p" in ""|*[!0-9]*) return 1;; esac; [ "$p" -gt 1 ] && kill -0 "$p" 2>/dev/null && [ -s "$tr/daemon.port" ] || return 1',
   '  if [ -r "/proc/$p/stat" ]; then tz_s=$(cat "/proc/$p/stat" 2>/dev/null) || return 1; tz_s=${tz_s##*) }; case "$tz_s" in Z*|X*) return 1;; esac; fi',
   '  w_stamp "$p" "$tr"; case $? in 0) return 0;; 1) return 1;; esac',
   '  tz_m=$(stat -c %Y "$tr/daemon.pid" 2>/dev/null || stat -f %m "$tr/daemon.pid" 2>/dev/null); tz_b=$(t_pstart "$p")',
@@ -222,7 +229,10 @@ export const UP_LINE = [
   '  tz_j=0; tz_u=$(sed -n "s/[. ].*//p" /proc/uptime 2>/dev/null); tz_w=$(date +%s)',
   '  case "$tz_u:$tz_w" in :*|*:|*[!0-9:]*) ;; *) : "${tz_u0:=$tz_u}" "${tz_w0:=$tz_w}"; tz_j=$(( (tz_w - tz_w0) - (tz_u - tz_u0) )); [ "$tz_j" -gt 0 ] || tz_j=0;; esac',
   '  [ "$tz_b" -le $((tz_m + 5 + tz_j)) ]; }',
+  `t_up() { [ "$tr" = ${shared} ] && wr_pin=$tr; if [ -z "\${wr_pin:-}" ]; then wr_up; return; fi`,
+  '  tr=$wr_pin; wr_up && return 0; wr_p=$p; tr=$HOME/.cache/open-walnut; wr_up && return 0; tr=$wr_pin; p=$wr_p; return 1; }',
 ].join('\n')
+export const UP_LINE = upLine()
 
 /**
  * Start the script file in $1 (its arguments after it) out of this shell's session: setsid
