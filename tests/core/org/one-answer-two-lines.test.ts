@@ -27,6 +27,7 @@ import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-ba
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { askOnTurnReply } from '../../../src/core/org/ask-on-reply.js'
+import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
 import { markThreadDecision } from '../../../src/core/org/thread-report-ask.js'
 import { bus } from '../../../src/core/event-bus.js'
 import { opTurn, writtenByTurn } from '../../../src/core/org/turn-wrote.js'
@@ -48,6 +49,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   describe.each([['the writer\'s own card', true], ['a card another task holds', false]] as const)('%s', (_whose, own) => {
     let writer = '', holder = ''
     beforeEach(async () => {
+      setAnswerBeforeAsk(false)
       START = Date.now(); closeThreadsDb()
       await fsp.rm(WALNUT_HOME, { recursive: true, force: true }); await fsp.mkdir(path.join(WALNUT_HOME, 'org', 'threads'), { recursive: true })
       _resetThreadsBackendForTesting(db); _forgetNumberMarks(); _forgetThreadHoldersForTesting(); resetHeldCards(); resetCache(); resetLinesTold()
@@ -225,6 +227,8 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
         const source = { sid: sidOf('writer'), host: 'test' }, id = 'ask-0000be01', ask = 'Dig the near bed deeper?', MORE = 'The frost comes on Friday.'
         await store.patchThread(writer, T, { state: 'needs', ask, reply: 'It is two feet deep.', options: [{ label: 'Dig' }, { label: 'Leave it' }], user_kind: 'user_own', user_kind_why: 'It is his bed' } as never, `task:${writer}`, source as never)
         expect(await markThreadDecision(writer, T, id, 'certain')).toBe(true)
+        // Words of his own end the question with threads_answer_before_ask; with it off the question is open still, and the card that has it keeps it.
+        setAnswerBeforeAsk(true)
         await store.fileThreadMessage(writer, { text: his, via: 'follow-up', at: new Date().toISOString(), threadId: T } as never)
         const since = new Date().toISOString(); await new Promise((r) => setTimeout(r, 5))
         await writtenByTurn(opTurn(source as never, 'thread_update', 'op-bed-3'), () => store.patchThread(holder, T, { reply: 'The soil is hard; I look at it again.', state: 'answered' } as never, `task:${writer}`, source as never))
