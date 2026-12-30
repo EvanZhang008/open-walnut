@@ -1,16 +1,15 @@
 /**
- * A window an agent's page opens stays out of the person's way (2026-11-19, the user's Chrome: an
- * agent clicked "Sign in with GitHub" on a site through `evaluate`; the site's window.open made a
- * popup window, Chrome put it in front of him and gave it the focus, and Walnut listed it as his,
- * so the agent could not close it).
+ * A window an agent's page opens stays out of the person's way. Without this, a click made through
+ * `evaluate` on a button that calls window.open makes a popup window that Chrome puts in front of
+ * the person and gives the focus, and that Walnut lists as the person's, so the agent cannot
+ * close it.
  *
  * Chrome shows and activates the opener's window for EVERY new window or tab a page makes itself
  * (chrome/browser/ui/browser_web_contents_delegate: AddNewContents passes kShowWindow, then
  * browser_navigator's ScopedBrowserShower calls Show(); with noopener too, and a link's or a
  * form's target=_blank; only Chrome's own background actor is let off). A tab instead of a popup
- * window (`popup=0`, the first fix) still brought the agent window in front of him (2026-11-20, the
- * same sign-in: the session file shows active_window on the agent window at that second). So no
- * page of an agent's opens a new tab or window itself:
+ * window (`popup=0`) is not enough: it still brings the agent window in front of the person and
+ * makes it the active window. So no page of an agent's opens a new tab or window itself:
  *
  *   - Before each step in an agent's own tab of the agent window, every way the page has to open
  *     one (agent-popups-page.ts WAYS: window.open in this window and its same-site frames,

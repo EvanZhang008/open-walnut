@@ -2,8 +2,8 @@
  * Wall-clock helpers: local day keys and how a time of day reads. PURE.
  *
  * Everything here works in the SERVER's local time zone, because that is the
- * person's own clock: a day log named 2026-09-25 means their Thursday, and "Started
- * 10:05" is their 10:05.
+ * person's own clock: a day log named YYYY-MM-DD covers their local calendar day, and a
+ * "Started" time is the time their own clock showed.
  */
 
 export const MINUTE_MS = 60_000
@@ -17,7 +17,7 @@ export function localDayKey(now: number): string {
 }
 
 /**
- * "10:05 AM" (local), for the sidebar's "Started 10:05 AM, ends 10:30 AM": the 12-hour clock with no
+ * "h:mm AM" or "h:mm PM" (local), for the sidebar's "Started ..., ends ...": the 12-hour clock with no
  * leading zero that every other Walnut screen writes (web/src/utils/time.ts clockTime).
  */
 export function clockTime(epochMs: number): string {

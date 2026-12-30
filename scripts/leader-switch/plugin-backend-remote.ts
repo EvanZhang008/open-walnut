@@ -42,7 +42,7 @@ export interface Kit {
   times: Record<string, string>
 }
 
-/** The whole scenario ends by itself after this: a stuck wait must not carry a run past olddev's next production update (a run takes about 20 minutes). */
+/** The whole scenario ends by itself after this: a stuck wait must not hold the machines of the world indefinitely. The limit leaves ample room for a normal run. */
 export const SCENARIO_DEADLINE_MS = 60 * 60_000
 
 export async function pluginBackendRemote(x: Kit): Promise<void> {

@@ -2,15 +2,14 @@
  * The background stays loaded while the poll loop polls (agent.ts agentLoop: agents on, and
  * connected), in every browser, and only then.
  *
- * 2026-12-22, the user's Safari 27.3: an agent's `open` never made a window. Safari unloads an
+ * Without this an agent's `open` can fail to make a window in Safari. Safari unloads an
  * extension's background page 30 s after the last EVENT it delivered to it, and nothing the page
  * does itself counts: not a fetch in flight (the 25 s poll), not a timer, not an extension call
  * (`runtime.getPlatformInfo`, the keep-alive Chrome's service worker takes, is answered inside
- * the page's own process there). Read in a trace of the real browser: the page lived 30 s of
- * every minute (the agent alarm loaded it again), so half the time no poll was open
- * (`browser_not_connected`), and a command taken by the second poll of a life died with the page
- * (`browser_timeout`, nothing opened). The popup's own messages kept the page loaded, so passwords
- * worked all along.
+ * the page's own process there). The page then lives only 30 s of every minute (the agent alarm
+ * loads it again), so half the time no poll is open (`browser_not_connected`), and a command
+ * taken by the second poll of a life dies with the page (`browser_timeout`, nothing opened). The
+ * popup's own messages keep the page loaded, so passwords work even without the beat.
  *
  *   - The beat is an event the page sends itself: a write to storage.session that changes a value
  *     fires `storage.onChanged` in the background, which is an event in Safari and Firefox and an

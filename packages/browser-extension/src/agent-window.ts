@@ -1,8 +1,8 @@
 /**
  * The Walnut agent window, where an agent's own tabs open: a normal window of its own, behind the
  * person's (never focused, never minimized), so the person can always look at what an agent does
- * there and their own window and focus stay as they left them (2026-11-07: an old relay's agent
- * window was always minimized, and the person never saw a session sign in to his bank again).
+ * there and their own window and focus stay as they left them. It is not kept minimized, because a
+ * minimized window hides from the person what a session does in it, such as signing in to a site.
  * A second tab opens in the same window, active there, which raises nothing.
  *
  * The one rule for focus and the front tab lives here: an agent's step changes the front tab only
@@ -26,8 +26,8 @@ const own = (api: unknown) => api as OwnApi
 
 /**
  * A tab at `url` in the agent window, made first when there is none. It opens blank and is muted
- * before the page loads, so nothing it plays makes a sound (2026-10-29: pages an agent opened
- * played video with sound during the person's meeting); `before` runs on the blank tab, before
+ * before the page loads, so nothing it plays makes a sound (a page can start video with sound on
+ * its own, which would disturb the person); `before` runs on the blank tab, before
  * the page loads (an agent's recording starts there, agent-net.ts).
  */
 export async function openInAgentWindow(api: Api, url: string, before?: (tabId: number) => Promise<void>): Promise<Tab> {
@@ -54,7 +54,7 @@ export async function openInAgentWindow(api: Api, url: string, before?: (tabId: 
 /**
  * A new blank tab in the agent window, made in the background and only then put in front of that
  * window, never while the person is in it. `tabs.create` with `active: true` focuses its window in
- * Chrome (2026-11-09: the agent window came up over the person's work at its first tab), while
+ * Chrome (the agent window would come up over the person's own window), while
  * `tabs.update` with `active` changes only which tab the window shows.
  */
 export async function newAgentTab(api: Api, windowId: number): Promise<Tab> {

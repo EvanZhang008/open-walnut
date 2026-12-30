@@ -1,13 +1,11 @@
 # The deploy queue of scripts/deploy-committed.sh: at most one production restart
 # per gap, and each deploy ships the newest commit of then.
 #
-# 2026-11-03: 27 production restarts in one day, two of them 7 minutes apart while
-# the link to a remote host was already failing; every restart costs every open
-# window seconds of timeouts and pushes a new daemon to every host. A deploy inside
-# the old 120 s cooldown exited 0 saying the server was current while the caller's
-# commit was not live, and two at once failed outright.
+# Restarts must stay apart: every restart costs every open window seconds of
+# timeouts and pushes a new daemon to every host. A deploy must not exit 0 while the
+# caller's commit is not live, and two at once must not fail each other.
 #
-# Now a caller files a request (its commit) and waits; ONE runner, detached from
+# A caller files a request (its commit) and waits; ONE runner, detached from
 # every caller so a caller's timeout never cuts a deploy, does the deploys:
 #   - nothing goes out sooner than WALNUT_DEPLOY_MIN_GAP_SECS (600) after the last
 #     restart (this queue's own record, dev-prod.sh's success stamp, the served
@@ -16,8 +14,8 @@
 #     last five builds allow (dq_prebuild_fit), and the
 #     stop of the old server waits for the gap's end (dq_hold_gap, dev-prod.sh right
 #     before the stop): the gap still holds restarts apart, and no longer adds a build
-#     on top of it (2026-11-23: a commit waited the gap's 10 minutes, then 8 more for
-#     the build that only began then);
+#     on top of it (a build that only begins at the gap's end makes a commit wait for
+#     both);
 #   - then it deploys the checkout's HEAD of that moment, which carries every
 #     waiting commit on it (a commit HEAD does not carry goes alone, in turn,
 #     unless that would take production back: a commit a rebase replaced);
@@ -46,24 +44,18 @@
 # Ratchet: tests/scripts/deploy-queue.test.ts. Needs SERVE_ROOT, JS_RUN and DQ_SCRIPT (the runner;
 # dev-prod.sh sources it for its holds before the stop: dq_hold_gap, dq_hold_moves, dq_hold_set).
 
-# 1200 since 2026-11-26 (300 from 2026-11-23, 600 before). The 5-minute gap made every land its own
-# restart: 104 restarts in a day (42 to 69 a day before it), and each one, short as its stop is
-# (4.2 to 4.9 s), drops every open window's socket, every host's link and every open session's
-# history read, which all come back after it (2026-11-26: 104 socket drops in the browser, 34 of
-# 34 newdev disconnects, 68 failed history reads). Replayed over that day's 237 lands that change
-# production, 20 minutes halves the restarts and puts a land live in about 16 minutes (median),
-# as before 2026-11-23; the build still starts WALNUT_DEPLOY_PREBUILD_SECS before the gap's end.
-# 1800 since 2026-12-11 (Walnut VP, with the in-use gap at an hour): each restart still cost every
-# window a reconnect and a reload and wrote about 450 MB, 35 restarts on 12-10.
-# 600 since 2026-12-23, and the same while someone uses Walnut: the user asked for every wait between a
-# finished change and its use to go "almost zero", and knows each restart as a few seconds without an
-# answer. The day before, a built deploy stood 25 to 36 minutes before its restart, and a land was live
-# after 36 minutes (median). About one build long, so commits landing meanwhile still go out together.
+# The gap is a trade between restarts and waiting. Too short (300), and every land is its own restart;
+# each one, short as its stop is (a few seconds), drops every open window's socket, every host's link
+# and every open session's history read, which all come back after it, and writes hundreds of MB.
+# Too long (1800), and a finished build stands idle for most of the gap before its restart.
+# 600, and the same while someone uses Walnut: a finished change should be usable soon, and a restart
+# is only a few seconds without an answer. The build starts WALNUT_DEPLOY_PREBUILD_SECS before the
+# gap's end. The gap is about one build long, so commits landing meanwhile still go out together.
 DQ_GAP="${WALNUT_DEPLOY_MIN_GAP_SECS:-600}"
 [[ "$DQ_GAP" =~ ^[0-9]+$ ]] || DQ_GAP=600
-# Half that once nobody has used Walnut for DQ_USE_IDLE (2026-12-24): a restart costs nobody anything then,
-# and the wait for the next deploy was the longest part of a change's way to production (11 of 38 minutes,
-# median of 381 in a day). No shorter: a build takes about 5 minutes and may begin 125 s after a restart,
+# Half that once nobody has used Walnut for DQ_USE_IDLE: a restart costs nobody anything then,
+# and the wait for the next deploy can be the longest part of a change's way to production.
+# No shorter: a build takes about 5 minutes and may begin 125 s after a restart,
 # so the build, not this gap, sets the pace. The runner picks one of the two each round (dq_gap_pick);
 # someone who comes back while a build runs gets the whole gap again (dq_hold_in_use).
 # That is the first deploy after they left. The ones after it, while still nobody is there, come at least
@@ -445,12 +437,12 @@ dq_hold_gap() {
   dq_hold_clear
 }
 
-# ── What a started deploy waits on, where its readers look (2026-12-04) ──────
+# ── What a started deploy waits on, where its readers look ───────────────────
 # Once the runner logs "deploying <commit>", a wait inside dev-prod.sh (the gap above, a move, the
-# Mac asleep: wait_for_full_wake) was written only to that deploy's own log, so runner.log and
-# every caller's line said "deploying" for as long as it lasted. 2026-12-04: the Mac slept with its
-# lid closed from 02:57Z to 05:09Z, the deploy of 8f2d04cecc waited for it to wake as it must (a
-# restart in a dark wake left :3456 dark on 11-21), and two agents read the queue as stalled. Each
+# Mac asleep: wait_for_full_wake) must not show only in that deploy's own log: runner.log and
+# every caller's line would say "deploying" for as long as it lasts, and a reader would take the
+# queue for stalled. A sleeping Mac can hold a deploy for long, and the deploy must wait for a full
+# wake (a restart in a dark wake can leave :3456 dark). Each
 # such wait calls dq_hold_set before it waits and dq_hold_clear when it goes on: the reason goes to
 # runner.log and to $(dq_dir)/holding ("<since> <pid> <reason>"), which dq_hold_note reads for a
 # caller (dq_request) and for `walnut-cloud live`. Guard: tests/scripts/deploy-hold-note.test.ts.
@@ -969,9 +961,8 @@ dq_runner() {
     [[ "$req_at" =~ ^[0-9]+$ ]] && (( req_at + DQ_USE_MAX < use_end )) && use_end=$(( req_at + DQ_USE_MAX ))
     (( use_end >= last + DQ_USE_GAP_ANY )) || use_end=$(( last + DQ_USE_GAP_ANY ))
     # And at least DQ_USE_FLOOR from that commit: counted from the restart alone, a commit that came
-    # long after it restarted production at once while the user was at it (2026-12-10 20:01Z: two
-    # hours after the last restart, in the middle of his work). Not the whole gap: each commit then
-    # waited the gap from itself (12-10, half an hour), however long ago the last restart was.
+    # long after it would restart production at once while Walnut is in use. Not the whole gap: each
+    # commit would then wait the gap from itself, however long ago the last restart was.
     [[ "$req_at" =~ ^[0-9]+$ ]] && (( req_at + DQ_USE_FLOOR > use_end )) && use_end=$(( req_at + DQ_USE_FLOOR ))
     if [[ "$nogap" != "1" ]] || (( web == 1 && DQ_USE_MAC == 1 )) && (( use_end > now )); then
       urgent="$(dq_urgent "$was_sha" "$head")"
@@ -998,9 +989,8 @@ dq_runner() {
     [[ -z "${use_said:-}" ]] || use_go=1
     use_said=; rm -f "$q/in-use"
     # The busy stretches count from the last restart or from the oldest commit waiting, whichever
-    # is later: counted from the restart alone, a commit that came long after it built at once
-    # whatever the load (2026-12-10 19:58Z: two hours after the last restart, a deploy built its
-    # files at a load of 86 with 379 MB of memory free, during the user's call).
+    # is later: counted from the restart alone, a commit that came long after it would build at once
+    # whatever the load, even with little memory free.
     # The load's stretch counts the commit as come when a build may first begin (DQ_GAP - DQ_PREBUILD
     # past the restart), the memory one as come at the gap's end.
     bfrom=$last; mfrom=$last; early=$(( DQ_GAP - DQ_PREBUILD ))
@@ -1010,10 +1000,10 @@ dq_runner() {
     fi
     # And from the Mac's last wake (a gap before it, as for a commit), at most DQ_BUSY_GAP past the oldest commit (wakes come every
     # few minutes on a closed lid, and must not hold a deploy for good; DQ_WAKE_BUSY below gives each
-    # wake its own window too, however old the commit): the bound ran out while it
-    # slept, and the deploy of 2026-12-10 19:50 PT began in a dark wake, slept with the lid, and ran
-    # its build when the lid opened at 20:49, into the wake's own rush (load 179, swap 5.8 of 7 GB,
-    # the vite build at 2.9 GB beside the server catching up every window).
+    # wake its own window too, however old the commit): otherwise the bound can run out while the
+    # Mac sleeps, and a deploy that begins in a dark wake runs its build at the full wake, into the
+    # wake's own rush (high load and swap, the vite build's memory beside the server catching up
+    # every window).
     wake="$(dq_last_wake)"
     if [[ "$wake" =~ ^[0-9]+$ ]]; then
       at=$(( wake - early )); [[ "$req_at" =~ ^[0-9]+$ ]] && (( at > req_at + DQ_BUSY_GAP )) && at=$(( req_at + DQ_BUSY_GAP ))
@@ -1040,10 +1030,9 @@ dq_runner() {
     # Each bound runs to the later of its gap past bfrom and DQ_WAKE_BUSY (the memory one: the shorter
     # of it and DQ_MEM_GAP) past the last wake, and past the last time another hold held this build
     # (held_at: a freeze, Walnut in use, a move, a full disk). Those holds run while the busy stretch
-    # counts, so without this one that outlasts it leaves a busy Mac nothing: 2026-12-18 the commit of
-    # 18:08:17Z waited for Walnut to be out of use until 19:01Z, its busy bound had run out at 18:48Z,
-    # and the build began at a load of 100 on 14 cores with memory at warn; it took 10 minutes, not 5,
-    # and the load went to 311 while the user worked in Chrome.
+    # counts, so without this one that outlasts it leaves a busy Mac nothing: the busy bound runs out
+    # while the commit still waits for Walnut to be out of use, and the build then begins at a high
+    # load with memory at warn, takes much longer and slows every other app on the Mac.
     bend=$(( bfrom + DQ_BUSY_GAP )); mend=$(( mfrom + DQ_MEM_GAP ))
     wmem=$(( DQ_WAKE_BUSY < DQ_MEM_GAP ? DQ_WAKE_BUSY : DQ_MEM_GAP ))
     if [[ "$wake" =~ ^[0-9]+$ ]]; then

@@ -222,15 +222,15 @@ export function buildDailyLetter(a, { days, bullets, storeDir, tz, reportDay, ou
     }
     if (stormDays.length) lines.push(`${storms.length ? '\n' : ''}Storms per day: ${stormDays.map((d) => `${dayLabel(d.day)} ${d.storms}`).join(', ')}.`)
   }
-  // Plain text and no home directory: a code span never wraps, and the full
-  // path both named the user and ran 43 px past a phone-width reader.
+  // Plain text and no home directory: a code span never wraps, so a full path
+  // can overflow a phone-width reader, and it would also name the user.
   lines.push('', `Raw records are kept on this Mac in ${tildePath(storeDir)}.`)
   let markdown = lines.join('\n')
   if (markdown.length > MAX_MARKDOWN) markdown = `${markdown.slice(0, MAX_MARKDOWN)}\n\n(truncated)`
   const lead = report && !state ? `${report.drops} drop${report.drops === 1 ? '' : 's'}, ${upText(report)}. ` : ''
   const text = `${lead}${a.hypothesis.text}`.slice(0, 280)
-  // The daily summary is the report the monitor's user set up (its 08:00 LaunchAgent), so it is a
-  // letter he asked for; an alert is not, and Walnut makes it a notice (human-inbox/info-letter-rule.ts).
+  // Installing the monitor's scheduled summary is a request for this report, so it counts as a letter
+  // the user asked for; an alert does not, and Walnut makes it a notice (human-inbox/info-letter-rule.ts).
   return homeSafeLetter({ subject, type: 'info', markdown, text, user_asked: true })
 }
 

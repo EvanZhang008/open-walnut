@@ -2,9 +2,9 @@
  * Whether a page would ask "Leave site?" (its beforeunload), asked of the page itself before an
  * agent leaves it, so Chrome never shows that dialog for an agent: Chrome brings the window of a
  * tab whose beforeunload asks to the front (and out of the Dock when minimized) and gives it the
- * focus, over whatever the person was doing (measured 2026-11-17 in Chromium: close and navigate
- * both did; an alert or a confirm in a window behind did not; the user's report was the agent
- * window popping up over and over with "Leave site?" while an agent posted on a forum).
+ * focus, over whatever the person was doing (measured in Chromium: close and navigate both do; an
+ * alert or a confirm in a window behind does not). Without this, an agent that leaves such pages
+ * repeatedly would bring its window to the front each time.
  *
  * `ask`: runs the page's own beforeunload handlers once on an event of Walnut's, as Chrome would
  * (it asks only after a person's or a trusted input's activation), and reads whether one asked.

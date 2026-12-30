@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# DECISIVE probe for the "unbounded keyboard-repin ring" hypothesis behind the
-# 2026-08-07 build-35 0x8BADF00D freezes.
+# DECISIVE probe for the "unbounded keyboard-repin ring" hypothesis behind
+# 0x8BADF00D (watchdog) freezes.
 #
 # Hypothesis (static lane): KeyboardBottomRepin.finishTransition()
 # (ios-native/Walnut/Views/ScrollBottomTracking.swift) clears
@@ -19,8 +19,8 @@
 #   Healthy:  a keyboard show or hide is a short burst then silence (0-2 /s at rest).
 #   Ring:     a sustained >2 /s with no user input = the loop.
 #
-# Arms (run both — this is the scale discriminator):
-#   MODE=field    117 rows / ~220KB — what the crashing phones really received.
+# Arms (run both, this is the scale discriminator):
+#   MODE=field    117 rows / ~220KB, a large session payload.
 #   MODE=history  505 rows / ~1.2MB — the /history-derived overshoot.
 # A freeze at FIELD scale means the defect is unbounded CYCLE COUNT, not payload.
 #
@@ -112,9 +112,9 @@ xcrun simctl spawn "$UDID" defaults write "$BUNDLE" walnut.serverUrl -string "ht
 xcrun simctl spawn "$UDID" defaults write "$BUNDLE" "walnut.keychainFallback.walnut.deviceToken" -string "kbloop"
 xcrun simctl spawn "$UDID" defaults delete "$BUNDLE" walnut.composerDrafts 2>/dev/null
 
-# 148-char CJK burst = the exact size the field freeze followed
-# (`voice transcribed chars=148` → 5s later `main thread unresponsive`).
-BURST='请帮我检查一下这个会话里所有失败的部署记录并且把每一个失败的原因整理成一个表格然后告诉我哪些是需要立刻处理的哪些可以先放一放另外顺便看下监控指标有没有异常波动谢谢你辛苦了这个任务比较着急'
+# Long CJK burst, the size of a dictated message: inserting a voice transcript
+# in one step must not leave the main thread unresponsive.
+BURST='请帮我检查一下花园里所有还没浇水的苗床并且把每一个苗床的种子名称整理成一个表格然后告诉我哪些是需要先浇水的哪些可以等到明天另外顺便看下工具棚的木门有没有重新刷漆再把种子清单按照颜色排列好'
 
 cat > "$WORK/flows/kb-loop-$RUN.yaml" <<YAML
 appId: $BUNDLE

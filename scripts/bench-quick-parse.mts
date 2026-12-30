@@ -60,16 +60,16 @@ const FIELDS: ParseField[] = [
   'project',
 ];
 
-const KNOWN_PROJECTS = ['Fitness', 'Website', 'Groceries', 'Pharmacy', 'Taxes', 'Budget'];
+const KNOWN_PROJECTS = ['Fitness', 'Website', 'Groceries', 'Library', 'Garden', 'Bakery'];
 
 const PROJECT_DIGEST = `Synthetic task history:
 - Fitness (2 open) — Book a workout class; Plan a weekend walk
 - Website (2 open) — Update the contact page; Review homepage copy
 - Groceries (2 open) — Buy milk; Pick up rice
-- Pharmacy (1 open) — Refill a prescription
-- Taxes (1 open) — Gather tax forms
-- Budget (1 open) — Review the monthly budget
-- Inbox (2 open) — Schedule an annual checkup; Organize old photos`;
+- Library (1 open) — Empty the returns box
+- Garden (1 open) — Water the beds
+- Bakery (1 open) — Check the rye order
+- Inbox (2 open) — Schedule an annual paper boat race; Organize old photos`;
 
 function localCalendarDate(now: Date, timeZone: string): { year: number; month: number; day: number } {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -125,26 +125,26 @@ const FIXTURES: Fixture[] = [
   },
   {
     name: 'CJK note with time',
-    text: '明天下午3点给妈妈打电话',
+    text: '明天下午3点给纸恐龙戴纸帽',
     expected: expected({
-      title: '给妈妈打电话',
+      title: '给纸恐龙戴纸帽',
       due_date: `${dateAtOffset(1)}T15:00:00`,
     }),
   },
   {
     name: 'star with next weekday',
-    text: 'star renew car registration next friday',
+    text: 'star fold twelve paper dragons next friday',
     expected: expected({
-      title: ['Renew car registration', 'renew car registration'],
+      title: ['Fold twelve paper dragons', 'fold twelve paper dragons'],
       due_date: nextWeekday(5),
       starred: true,
     }),
   },
   {
     name: 'no project match goes to inbox',
-    text: 'schedule annual checkup',
+    text: 'schedule annual paper boat race',
     expected: expected({
-      title: /^schedule (an )?annual checkup$/i,
+      title: /^schedule (an )?annual paper boat race$/i,
     }),
   },
   {

@@ -1,9 +1,8 @@
-// Generates a SessionTranscript fixture matching the SHAPE + SIZE DISTRIBUTION
-// measured on the sessions that produced the 2026-08-07 build-35 watchdog kills
-// (three 0x8BADF00D freezes on IDLE — not streaming — giant sessions).
+// Generates a SessionTranscript fixture with the SHAPE + SIZE DISTRIBUTION of a
+// giant session, to reproduce watchdog kills (0x8BADF00D freezes) while such a
+// session is IDLE, not streaming.
 //
-// Measured from the real /history payloads (content itself is neutral synthetic
-// here; only the statistics are borrowed):
+// Target statistics for the /history payload (all content is synthetic):
 //   286 API rows / 787KB JSON, but only 87KB of assistant TEXT.
 //   assistant text chars: p50=0, p90=78, p99=9388, max=29792 (5 rows >4K, 1 >16K)
 //   249 of 286 rows carried a `tools` entry; tool entry JSON p50=1009,
@@ -13,16 +12,14 @@
 // (kind:"tool" with detail+resultPreview, kind:"thinking"), so 286 API rows
 // expand to ~700 transcript rows — well past the client's 400-row hard cap.
 //
-// ⚠️ SCALE DISCRIMINATOR (2026-08-07). The phone does NOT consume /history —
+// ⚠️ SCALE DISCRIMINATOR. The phone does NOT consume /history;
 // it consumes /api/v1/sessions/:id/transcript, which the server caps hard:
 // TEXT_MAX=4000 chars per row, TRANSCRIPT_TAIL=100 rows (200 over the bridge),
-// and the client caps again at 150 rendered rows while pinned. The bytes the
-// crashing phones ACTUALLY received were therefore much smaller than the
-// /history payloads:
-//   346e5e9e: 75,636 B / 123 rows / 8,346 text chars / largest row 1,654 / ZERO rows >4K
-//   c6ce9199: 123,443 B / 117 rows / 44,406 text chars / largest row 3,102 / ZERO rows >4K
+// and the client caps again at 150 rendered rows while pinned. The bytes a
+// phone receives are therefore much smaller than the /history payload: roughly
+// 120 rows, 75 to 125 KB, largest row about 3,100 chars, ZERO rows >4K.
 // So run BOTH scales and treat the pair as the experiment:
-//   MODE=field  (default) — 117 rows / ~123KB, what the phone really got.
+//   MODE=field  (default): 117 rows / ~123KB, the scale a phone receives.
 //   MODE=history          — ~500 rows / ~1.2MB, the /history-derived overshoot.
 // If the FIELD scale freezes, the bug is an unbounded LOOP (cycle count), not
 // payload cost. If only the history scale freezes, it is cost-per-cycle and the
@@ -70,10 +67,10 @@ function heavy(chars, salt) {
 function sampleTextLen(i) {
   const r = rand()
   if (FIELD) {
-    // What the phone really received: largest row 3,102 chars, zero rows >4K.
+    // The scale a phone receives: largest row about 3,100 chars, zero rows >4K.
     if (r < 0.45) return 0
     if (r < 0.85) return 40 + Math.floor(rand() * 260)
-    return 800 + Math.floor(rand() * 2_300) // max 3,100 = the real largest row
+    return 800 + Math.floor(rand() * 2_300) // max 3,100 = the target largest row
   }
   if (i === 137) return 29792          // the one >16K row
   if (r < 0.50) return 0               // tool-only rows carry no text

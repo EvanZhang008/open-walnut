@@ -8,8 +8,8 @@
 #      Mac can take it now (each busy, offline, or running another run), it waits its
 #      turn, up to --wait minutes, and asks again every minute. The
 #      Mac Walnut runs on (`__local__`) comes last, after every other Mac, and the run
-#      says when it falls back to it (2026-11-04, the user: iOS tests go to the other
-#      Macs, this one only when none of them can take it);
+#      says when it falls back to it (iOS tests go to the other Macs, and to this
+#      one only when none of them can take it);
 #   2. send this checkout's iOS sources (tracked and untracked, not ignored) with
 #      host_copy into this task's directory on that Mac;
 #   3. run ios-native/tests/fleet/remote-run.sh there through host_exec, in the
@@ -19,8 +19,8 @@
 #      (screenshots the tests attached), run.mp4 (with --video), and Test.xcresult (with
 #      --keep-xcresult). <run>/run.log is the whole run log.
 #
-# When the Macs keep refusing it, the run goes to a GitHub macOS runner instead (2026-12-07, the
-# Walnut VP: a task whose simulator run the Macs' gate held back for an hour waits no longer; one
+# When the Macs keep refusing it, the run goes to a GitHub macOS runner instead (a
+# task whose simulator run the Macs' gate keeps holding back must not wait without end; one
 # recording waited 20 hours). That happens after --github-after minutes of refusals (60; earlier
 # tries of this task's runs that ended at most 20 minutes before count, so a task that tries again
 # keeps its time), at once with --github or --server, and at once for a run that touches audio,
@@ -181,7 +181,7 @@ js() { python3 -c "import json,sys; d=json.load(sys.stdin); $1"; }
 # A command on the computer this script runs on. Walnut runs no host_exec through itself
 # (same_host: "run the command with your own Bash tool"), so a session on this Walnut's own Mac
 # got every host_exec to __local__ refused: the gh check and the start of a GitHub run (2026-12-20,
-# 0be899a2: --github died with exit 76), and a run on this Mac, its reads, stop and clean-up.
+# ab0004cd: --github died with exit 76), and a run on this Mac, its reads, stop and clean-up.
 # Such a call runs here instead and answers the fields this script reads: exitCode and output,
 # or a background start's jobId ("here-..."), whose host_exec_read and host_exec_stop are
 # answered here from its log and its exit file. Only __local__, as copy() does: another Mac that
@@ -282,13 +282,13 @@ elif op == "host_exec_stop":
     print(json.dumps({"stopped": True}))
 PY
 }
-# Voice, microphone and audio tests never run on a Mac where a person sits (2026-11-08, the Walnut
-# VP: the CEO's rule; an iPhone voice recording run went to another person's Mac). A run is one when
+# Voice, microphone and audio tests never run on a Mac where a person sits, since they can
+# make a sound or record there. A run is one when
 # --audio or SIM_TEST_AUDIO says why, or by what it does (scripts/lib/ios-run-audio.py): the tests
 # it selects and what their sources call, or the command it runs. Never by the words of its task:
-# a board test was refused because its task quoted the user's "voice" message (2026-11-11).
-# No Mac of the fleet takes one (2026-11-26, the Walnut VP: the user's Macs, a colleague's and any
-# home computer never make a sound, so no Mac is one that may): it goes to a GitHub runner, where
+# a task can mention "voice" while its test touches no audio, and that test must still run.
+# No Mac of the fleet takes one (a person may be sitting at any of them, so none may make
+# a sound): it goes to a GitHub runner, where
 # nobody sits, once its sources are known to be on GitHub's main (below), else it is refused; the
 # Mac half refuses it too for an older caller (remote-run.sh --audio).
 if [ -z "$AUDIO_WHY" ]; then
@@ -373,8 +373,8 @@ job_log_rest() { # $1 = host, $2 = job id, $3 = bytes already read, $4 = local l
 
 # The Macs to try, best first: connected, tagged ios, under the load line, with free CPU. Over the
 # line, the load counts only in the share our processes hold of its runnable threads (host_load's
-# ownThreads; scripts/lib/own-load.sh; 2026-11-08, a call app and security agents held this Mac's
-# load at 40 to 80 for hours with a third of the CPU idle, so no fleet run could pick it). A Mac
+# ownThreads; scripts/lib/own-load.sh): other programs can keep a Mac's load high while much of
+# its CPU is idle, and the load alone would then keep every fleet run off it. A Mac
 # whose share is unknown and is over the line with free CPU is tried after the others: its own
 # check (remote-run.sh) counts our share.
 candidates() {

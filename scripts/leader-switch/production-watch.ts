@@ -170,8 +170,8 @@ export function otherWorkKind(cmd: string, runTask?: string): string | null {
 /**
  * A tool of macOS itself with no option that writes a file or runs a program, by its own program (a sealed system folder and one of
  * these names): another program's step, never the production, whose programs are none of these (PRODUCTION_SHAPES). The snapshot
- * lists one when an argument names a Walnut path (run 0a66ee: the person's own LaunchAgent ran /usr/bin/find over
- * ~/.local/state/open-walnut/tasks, and its exit ABORTed the run). Not named: awk, sort -o, uniq's output, diff -l, file -C (review
+ * lists one when an argument names a Walnut path (a scheduled job unrelated to Walnut may run /usr/bin/find over
+ * ~/.local/state/open-walnut/tasks, and its exit must not ABORT the run). Not named: awk, sort -o, uniq's output, diff -l, file -C (review
  * r1), mdls -plist (r2); find only with none of its acting primaries (-delete, -exec, -ok, -fprint, -fls ...) in its whole command (a
  * command the snapshot cut, SNAPSHOT_CUT, is not known whole: no tool); none with --libxo (its encoder loads a library). A shell's
  * redirection is the shell's, not the tool's: this proves nothing about files (written-since.sh reads those).

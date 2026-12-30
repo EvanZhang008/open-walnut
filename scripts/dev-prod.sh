@@ -468,7 +468,7 @@ fi
 JS_BIN="$BUN_BIN"
 # The build's own work (web/'s type check, the dist, the compiled files) runs at nice 10: several
 # deploys and lands run at once on the Mac and each took cores at normal priority beside the app the
-# user types in (2026-11-16, task 9bceb9f2: load 45 on 14 cores). Only those children: this shell
+# user types in (2026-11-16: load 45 on 14 cores). Only those children: this shell
 # and the server it starts stay at nice 0 (the checks above and below refuse a niced one).
 BUILD_NICE="${WALNUT_BUILD_NICE:-10}"
 if ! [[ "$BUILD_NICE" =~ ^[0-9]+$ ]]; then
@@ -1341,19 +1341,19 @@ ask_engine_env() {
 # --session-host --), to go between a run's env assignments and the file. Empty
 # (the file then runs as its own program) off macOS, with WALNUT_SESSION_HOST=0,
 # with no Walnut.app that knows the flag, for a file too old to approve itself, or
-# when the approval takes over 60 s (a Mac at a load of 150 starts the file slowly); host_why says which. host_env holds the
+# when the approval takes over 60 s (a heavily loaded Mac starts the file slowly); host_why says which. host_env holds the
 # VAR=value words the approval runs with (the file's runtime dir, a rehearsal's
 # home), never put on the approved command.
 #
-# Why every run, not only the server's (2026-11-12, the user: "every day bro"): a
+# Why every run, not only the server's: a
 # darwin file macOS holds responsible for itself is its own program to Local Network
-# privacy, keyed on its path, and every deploy's stage is a new path. The deploy ran
+# privacy, keyed on its path, and every deploy's stage is a new path. The deploy runs
 # the selftest, the smoke boot (and the daemon it starts), the plugin check and a
-# rollback straight from the file. That was harmless while deploys ran inside a
-# Walnut session, whose processes macOS holds Walnut.app responsible for; from the
-# land queue (a launchd agent, its own responsible program) the smoke boot's daemon
-# probed the cloud metadata address 169.254.169.254 and macOS asked "Allow
-# walnut-darwin-arm64 to find devices on local networks?" for that stage. Under the
+# rollback from the file. Started directly, that is harmless only inside a Walnut
+# session, whose processes macOS holds Walnut.app responsible for; from the land
+# queue (a launchd agent, its own responsible program) the smoke boot's daemon
+# probes the cloud metadata address 169.254.169.254 and macOS asks "Allow
+# walnut-darwin-arm64 to find devices on local networks?" for each stage. Under the
 # host the responsible program is Walnut.app, whoever runs the deploy.
 # tests/scripts/dev-prod-file-runs-under-host.test.ts fails on a run of a compiled
 # file in this script that does not go through it.
@@ -1783,10 +1783,10 @@ if [[ "${WALNUT_DEVPROD_FORCE:-0}" != "1" ]]; then dq_hold_moves; fi
 if [[ "${WALNUT_DEVPROD_FORCE:-0}" != "1" ]] && declare -F dq_hold_freeze >/dev/null; then dq_hold_freeze; fi
 
 # ── Only an awake Mac stops its server ───────────────────────────────────────
-# 2026-11-21: a deploy that began before the lid closed went on in a dark wake (the few seconds
-# a sleeping Mac wakes for maintenance, display and sound off), stopped the server at 07:40:45Z,
-# and the Mac slept again before the new one was up: :3456 stayed dark until the lid opened at
-# 08:00:22Z. `pmset -g systemstate` lists Graphics only in a full wake. An unreadable answer (no
+# A deploy can continue in a dark wake (the few seconds a sleeping Mac wakes for maintenance,
+# display and sound off). If it stops the server there, the Mac can sleep again before the new
+# one is up, and :3456 stays dark until the next full wake.
+# `pmset -g systemstate` lists Graphics only in a full wake. An unreadable answer (no
 # pmset, another system) counts as awake, so nothing waits on a probe that cannot answer.
 full_wake() {
   local st
@@ -1974,18 +1974,17 @@ restore_serving_dist() {
 
 # Stages of earlier deploys go before the drain and the stop, while the old server still serves: the
 # liveness guard below keeps its stage (and any other a process runs from), and the pass after the new
-# server serves removes it. Run after the stop, the delete of a 2 GB stage held :$PORT dark for 10 to
-# 47 s in 7 of 15 deploys on 2026-11-21 (the stop and the new server's bind took about 4 s together);
+# server serves removes it. Run after the stop, the delete of a large stage can hold :$PORT dark for
+# much longer than the stop and the new server's bind take together;
 # after the drain, it would let new turns start that the stop then cuts. A full temp volume is still
 # found before the kill. Failed deploys leave old stages alone.
 #
-# "Dead" (no process runs from it) is a conclusion drawn from pgrep. On 2026-09-02 that
-# conclusion was wrong and this loop deleted the stage of the LIVE :3456 server:
-# node had cli.js in memory, so the API kept answering while every web asset
-# 404ed (`ENOENT … /dist/web/static/index.html`) for four hours, which reached
-# the user as "the Mac app is laggy". The static root is per-request state, so
-# nothing recovers it — the only fix is to never delete a directory a running
-# process is executing from. Ask the process table directly, per stage.
+# "Dead" (no process runs from it) is a conclusion drawn from pgrep. If it is
+# wrong, this loop deletes the stage of the LIVE :3456 server: the server's code
+# is already in memory, so the API keeps answering while every web asset 404s
+# (`ENOENT … /dist/web/static/index.html`), which hides the cause.
+# The static root is per-request state, so nothing recovers it: the only fix is
+# to never delete a directory a running process is executing from. Ask the process table directly, per stage.
 # Matched on the stage's BASENAME, never its full path: TMPDIR here ends in a
 # slash, so a server's own command line reads `…/T//open-walnut-stage.X/dist/cli.js`
 # (double slash) and `/private/var/…` vs `/var/…` differ by a symlink too — a
@@ -2460,11 +2459,11 @@ launchd_job_argv() {
 # or empty when there is no Walnut.app that knows the flag, the file is too old to approve
 # itself (a rollback to a build from before this), or WALNUT_SESSION_HOST=0.
 #
-# Why (2026-11-04, the user: "why it keep asking me"): launchd starts the file straight from the
+# Why: without the host, launchd starts the file straight from the
 # deploy's stage directory, so to macOS Local Network privacy the server is its own program, and
 # macOS keys an unbundled program's choice on its path and Mach-O UUID (measured: an allowed path
 # with the same UUID and a different binary connects, a different UUID at that path is refused).
-# Every deploy's new stage path asked "Allow walnut-darwin-arm64 to find devices on local
+# Every deploy's new stage path would ask "Allow walnut-darwin-arm64 to find devices on local
 # networks?" again. Under the host the responsible program is Walnut.app, whose one choice holds
 # for every build. The file approves its own command line (`__session-host-approve`, the same
 # manifest the daemon's launch uses, other approvals kept) within 60 s, or the job runs it

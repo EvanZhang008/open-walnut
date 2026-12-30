@@ -41,9 +41,9 @@ export interface Outward { kind: OutwardKind; why: string }
 /**
  * Single words that buy or pay, or send or post. Each counts wherever it stands in a line of the
  * element's words, except where the line uses it as a noun: a noun right after it ("See pay
- * details", "Include weekly hours and pay details", "Purchase history" asked the person to approve
- * a payment: 2026-12-05, two asks on a pay page) or a modifier right before it ("Net pay", "Blog
- * post"). Only those listed exceptions read; any other wording still asks, so a new phrasing can
+ * details", "Purchase history": such a control only reads, so asking to approve a payment would be
+ * wrong) or a modifier right before it ("Net pay", "Blog post"). Only those listed exceptions
+ * read; any other wording still asks, so a new phrasing can
  * cost one ask too many, never a payment let through.
  */
 export const BUY_VERBS = ['buy', 'sell', 'purchase', 'pay', 'donate', 'subscribe', 'checkout']

@@ -506,7 +506,7 @@ impl Node {
 
     /// The live connection to a member, dialled when there is none. A cached one that has heard
     /// nothing from its peer for its quiet bound (liveness.rs) is not handed out: a stream put on
-    /// it waited for QUIC's 30 s idle timeout (2026-12-11, a shuttle's Wi-Fi). A fresh one is
+    /// it would wait for QUIC's 30 s idle timeout, as on a bad Wi-Fi link. A fresh one is
     /// dialled instead and the quiet one retired, so its open streams finish where they are; when
     /// the fresh dial fails and the quiet one was heard meanwhile, that one is used after all.
     pub async fn connection(self: &Arc<Self>, peer: EndpointId) -> Result<Connection> {

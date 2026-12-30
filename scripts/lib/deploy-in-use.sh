@@ -1,12 +1,11 @@
 # While a person uses Walnut, production restarts at most once per in-use gap (sourced by
 # scripts/lib/deploy-queue.sh; portable to bash 3.2).
 #
-# 2026-12-10, Walnut VP, after the user's "this Walnut is still very slow": production restarted 34
-# times on 12-09, about once every 20 minutes (the base gap), and each restart costs every open window
-# a reconnect and a reload of everything while the new server warms up for a minute or two. So while
+# Restarts must stay rare while someone uses Walnut: each one costs every open window a reconnect
+# while the new server warms up for a minute or two, which makes Walnut feel slow. So while
 # someone used Walnut (a click, a key or a scroll in the web console, the Mac app or the phone app) in
 # the last WALNUT_DEPLOY_IN_USE_IDLE_SECS (600), a deploy that restarts waits until
-# WALNUT_DEPLOY_IN_USE_GAP_SECS (1200 since 2026-12-29; 600 from 12-23, 3600 and 1800 before) after the
+# WALNUT_DEPLOY_IN_USE_GAP_SECS (1200) after the
 # last restart, and the commits that land meanwhile go out together; once nobody has used it for that
 # long, the shorter gap holds (DQ_AWAY_GAP). It is the least time between two restarts while anyone uses
 # Walnut, what they wait for in a chat included; only a dq_urgent of a named kind is sooner. A web-only
@@ -157,9 +156,8 @@ dq_in_use() {
   printf '%s, %d min ago\n' "$(dq_input_where "$src")" $(( age / 60 ))
 }
 
-# 2026-12-17, Walnut VP: 12 restarts in 6.36 waking hours that day, and 24 of the 31 seconds of
-# stalls the server's event loop had came in the 10 minutes after a restart, so a restart in the
-# middle of the user's typing is felt. The cadence stays; the stop itself waits for a pause: no input of a
+# The server's event loop stalls mostly in the first minutes after a restart, so a restart in the
+# middle of someone's typing is felt. The cadence above stays; the stop itself waits for a pause: no input of a
 # person in Walnut (dq_input_age) for WALNUT_DEPLOY_QUIET_SECS (120) after the newest window ends,
 # which is that long or up to a minute more after the last key or click (each one earns a minute),
 # held for WALNUT_DEPLOY_QUIET_SETTLE_SECS (90, as the runner's DQ_USE_SETTLE: a late post or a day file
@@ -170,16 +168,16 @@ dq_in_use() {
 # slept meanwhile). Right before the switch, dq_quiet_recheck reads the input once more and waits again
 # within what is left of the cap. It adds up to that cap to a commit's wait: see DQ_USE_MAX
 # for the longest wait before it. Guard: tests/scripts/deploy-in-use.test.ts.
-# 15, 180 and 35 since 2026-12-23 (120, 1200 and 90 before; five waits of 12-22 took 7 to 20 minutes): a
+# The defaults are 15, 180 and 35 seconds, short so that a deploy is not held up for long: a
 # window reads as ending up to a minute after its last click, so 15 is about a minute of nobody there.
 DQ_QUIET="${WALNUT_DEPLOY_QUIET_SECS:-15}"; [[ "$DQ_QUIET" =~ ^[0-9]+$ ]] || DQ_QUIET=15; DQ_QUIET=$(( 10#$DQ_QUIET ))
 DQ_QUIET_MAX="${WALNUT_DEPLOY_QUIET_MAX_SECS:-180}"; [[ "$DQ_QUIET_MAX" =~ ^[0-9]+$ ]] || DQ_QUIET_MAX=180; DQ_QUIET_MAX=$(( 10#$DQ_QUIET_MAX ))
 DQ_QUIET_SETTLE="${WALNUT_DEPLOY_QUIET_SETTLE_SECS:-35}"; [[ "$DQ_QUIET_SETTLE" =~ ^[0-9]+$ ]] || DQ_QUIET_SETTLE=35; DQ_QUIET_SETTLE=$(( 10#$DQ_QUIET_SETTLE ))
-# While he is at it, a restart waits for his pause until 15 minutes after the last one, the three minutes
-# above or not (2026-12-23, Walnut VP: with restarts 10 minutes apart, his day would have had five an hour,
-# each about 7.5 s in which his pages hear nothing). 30 minutes until that evening: it was 20 of the 44
-# minutes a land took to be live. An open page does not reload at a restart. Nobody at it: nothing waits, 10 minutes apart as
-# before. WALNUT_DEPLOY_QUIET_GAP_SECS (900; 0: the three minutes alone).
+# While someone uses Walnut, a restart waits for a pause in the input until 15 minutes after the last
+# restart, the three minutes above or not: open pages hear nothing for several seconds during each
+# restart, so restarts must not come close together. A longer gap would delay a landed commit too much
+# before it is live. An open page does not reload at a restart. Nobody using it: nothing waits here,
+# and only the shorter gap applies. WALNUT_DEPLOY_QUIET_GAP_SECS (900; 0: the three minutes alone).
 DQ_QUIET_GAP="${WALNUT_DEPLOY_QUIET_GAP_SECS:-900}"; [[ "$DQ_QUIET_GAP" =~ ^[0-9]+$ ]] || DQ_QUIET_GAP=900; DQ_QUIET_GAP=$(( 10#$DQ_QUIET_GAP ))
 # The newest restart at or before $1, whoever made it: a deploy, an app update's planned stop, a crash.
 dq_last_restart() {

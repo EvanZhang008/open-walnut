@@ -24,8 +24,8 @@ import { Ribbon } from './tape'
  */
 
 /**
- * Copy follows the approved mockup, which the user wrote in their own language; the
- * numbers carry the meaning either way and the strings are trivially swappable.
+ * Display copy, kept together so the strings are trivially swappable; the numbers
+ * carry the meaning whatever the wording.
  */
 const IDLE_MARKER = (ms: number) => `Idle ${formatDuration(ms)}`
 const FRAGMENTED_TITLE = 'Scattered work (frequent switches)'
@@ -155,13 +155,13 @@ function compTitle(seg: CompSegment, labelFor: (taskId: string) => string): stri
   return `${name} · ${formatDuration(seg.ms)}`
 }
 
-/** 快碰 (quick touches) only when they really were all quick; otherwise 其他. */
+/** "brief touches" only when they really were all quick; otherwise "others". */
 function restLabel(seg: CompSegment): string {
   const n = seg.count ?? 0
   return seg.allQuick ? `${n} brief touches` : `${n} others`
 }
 
-/** "Manager Letter 40m · Focus System 5m · 快碰 7 项 7m" */
+/** "Repaint the shed 40m · Seed list 5m · 7 brief touches 7m" */
 function summaryLine(segments: CompSegment[], labelFor: (taskId: string) => string): string {
   return segments
     .map((seg) => (seg.taskId === null

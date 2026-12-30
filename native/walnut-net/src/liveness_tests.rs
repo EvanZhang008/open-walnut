@@ -1,9 +1,9 @@
 //! A peer that goes dark (its whole walnut-net frozen: nothing it sends, nothing it answers, as on
 //! a Wi-Fi whose upstream went dark), and a network change, over loopback in relayMode none.
 //!
-//! 2026-12-11, a shuttle's Wi-Fi: when the link to a dev host died, the Mac's walnut-net kept
-//! reporting it as linked for about 30 s (QUIC's idle timeout), and a Walnut dial put on it hung
-//! its full 30 s. And a network change the Walnut server saw never reached walnut-net.
+//! A dead link must not read as linked until QUIC's idle timeout (30 s), because a Walnut dial put
+//! on it would hang that long. And a network change the Walnut server sees must reach walnut-net,
+//! so that it dials its members fresh.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -112,7 +112,7 @@ async fn a_peer_gone_dark_is_not_linked_within_its_quiet_bound_and_a_new_stream_
     let link = link_of(&b.node, &a.id()).await;
     assert!(linked(&link) && link["live"] == json!(true) && link["quietMs"].is_u64(), "a fresh link is live: {link}");
 
-    // A slow path that stalls 1.5 s at a time (the shuttle's round trip) is never judged quiet.
+    // A slow path that stalls 1.5 s at a time (a long round trip) is never judged quiet.
     for _ in 0..3 {
         a.go_dark_for(Duration::from_millis(1500));
         let end = Instant::now() + Duration::from_millis(2500);
@@ -176,9 +176,9 @@ async fn a_peer_gone_dark_is_not_linked_within_its_quiet_bound_and_a_new_stream_
     a.done();
 }
 
-/// 2026-12-19, a busy dev host: iroh's interface scan was held 1.5 to 1.9 s in the kernel on one
-/// of walnut-net's workers, the other slept, and every link of the host stood still that long
-/// (runtime.rs). On the runtime walnut-net runs on, a worker held 4 s costs the link nothing.
+/// On a busy host the kernel can hold iroh's interface scan on one of walnut-net's workers. If the
+/// others sleep meanwhile, every link of the host stands still that long (runtime.rs). On the
+/// runtime walnut-net runs on, a worker held 4 s costs the link nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_worker_held_in_a_blocking_call_does_not_stop_the_link() {
     let b = host().await;
@@ -196,7 +196,7 @@ async fn a_worker_held_in_a_blocking_call_does_not_stop_the_link() {
 
     let hold = Duration::from_secs(4);
     a.go_dark_for(hold);
-    // The hold begins on a runtime with nothing else to run, as on the dev host: the worker its
+    // The hold begins on a runtime with nothing else to run, the worst case: the worker its
     // timer woke is the one that was reading the sockets.
     tokio::time::sleep(Duration::from_millis(500)).await;
     let (end, mut worst) = (Instant::now() + hold - Duration::from_secs(1), Duration::ZERO);

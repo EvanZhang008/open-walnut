@@ -56,9 +56,9 @@ export class WalnutCloudStack extends cdk.Stack {
     const alertEmail = this.node.tryGetContext('alertEmail') as string | undefined
     const instanceType = (this.node.tryGetContext('instanceType') as string | undefined) ?? 't4g.small'
     const volumeGb = Number(this.node.tryGetContext('volumeGb') ?? 30)
-    // Single AZ for the whole stack. Default <region>b because some accounts
-    // (e.g. this one in us-west-1) only have access to the b/c AZs. Override
-    // with -c az=us-west-1c if needed.
+    // Single AZ for the whole stack. Default <region>b because an AWS
+    // account may not have access to every AZ in a region, including the a AZ.
+    // Override with -c az=<region>c if needed.
     const az = (this.node.tryGetContext('az') as string | undefined) ?? `${this.region}b`
     // Default engine the box installs next to Claude Code and seeds as its
     // defaults.engine, and the region Claude Code calls Bedrock in

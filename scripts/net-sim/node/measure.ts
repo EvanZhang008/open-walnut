@@ -299,7 +299,7 @@ async function steady(): Promise<void> {
 
 async function event(): Promise<void> {
   // NETSIM_EVENT_READS=1: a session page open through the event, its history read every 2 s too (each
-  // read asks the link whether it answers: the probe that closed a link in a shuttle's outages, 2026-12-11).
+  // read asks the link whether it answers, a probe that can close a link during short network outages).
   const readSid = process.env.NETSIM_EVENT_READS === '1' ? await readerSession() : null
   const until = Date.now() + DURATION_S * 1000
   const inflight = { hostExec: 0, linkFloor: 0, historyRead: 0 }

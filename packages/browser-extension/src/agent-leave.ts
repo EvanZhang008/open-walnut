@@ -11,9 +11,9 @@
  *      the first ask missed (a page that asks only on a real event) comes back to the agent at
  *      once while the page stays as it is: dialog accept leaves, dialog dismiss stays; the agent's
  *      window goes back to the Dock when it was there.
- * Before 2026-11-17 a close waited on chrome.tabs.remove, which never ends while that dialog is up,
- * and the server gave up after 30 s with a 504 that said nothing about a dialog (an agent posting
- * on a forum, its video still uploading); its holding was already gone, so the tab read as the
+ * A close must not just wait on chrome.tabs.remove: it never ends while that dialog is up, so the
+ * server would give up after 30 s with a 504 that says nothing about a dialog (for example a page
+ * with a file still uploading), and with the agent's holding already gone the tab would read as the
  * person's. Walnut never answers Leave by itself and never asks the person: the agent decides
  * (only a payment is put to the person).
  */

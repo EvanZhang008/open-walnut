@@ -2,9 +2,9 @@
 //!
 //! QUIC closes a connection only after 30 s with nothing received (noq's max idle timeout, which
 //! the relay path matches), and until then it reads as open: a stream opens without a round
-//! trip. On 2026-12-11, on a commuter shuttle's Wi-Fi (round trips of 1.1 to 1.45 s through the
-//! relay, upstream outages of 7 to 28 s), the Mac's walnut-net reported a dead connection as
-//! linked for about 30 s three times, and each Walnut dial put on it hung its full 30 s.
+//! trip. On a slow, lossy network (round trips above a second through the relay, upstream
+//! outages shorter than the idle timeout), a dead connection would therefore be reported as
+//! linked for up to 30 s, and each Walnut dial put on it would hang for its full timeout.
 //!
 //! So each daemon connection is watched for packets from its peer: the one that dials sends a
 //! keep-alive after DAEMON_KEEP_ALIVE without hearing anything (QUIC's PING, which the peer
@@ -163,9 +163,9 @@ pub(crate) fn watch(conn: Connection, peer: EndpointId, side: &'static str) {
 mod tests {
     use super::*;
 
-    /// 2026-12-11, a shuttle's Wi-Fi: Walnut's own probe gave up after 3.0 to 3.4 s on a relay path
-    /// whose round trip was 1.1 to 1.45 s, and closed links walnut-net kept. The bound here is a few
-    /// seconds on that path, and it leaves room for a lost keep-alive and its retransmission.
+    /// A probe with a fixed limit of a few seconds can give up on a relay path whose round trip is
+    /// above a second, and close a link that still works. The bound follows the round trip instead,
+    /// and it leaves room for a lost keep-alive and its retransmission.
     #[test]
     fn the_quiet_bound_follows_the_round_trip_with_room_for_a_lost_keep_alive() {
         let ms = Duration::from_millis;
@@ -173,12 +173,12 @@ mod tests {
         // A short path is never judged sooner than the floor.
         assert_eq!(bound(ms(0)), QUIET_FLOOR);
         assert_eq!(bound(ms(175)), QUIET_FLOOR);
-        // The shuttle: 1.45 s round trips, judged in under 7 s (QUIC's idle timeout took 30).
-        let shuttle = bound(ms(1450));
-        assert!(shuttle >= ms(6000) && shuttle <= ms(7000), "shuttle bound {shuttle:?}");
+        // A slow path: 1.45 s round trips, judged in under 7 s (QUIC's idle timeout takes 30).
+        let slow = bound(ms(1450));
+        assert!(slow >= ms(6000) && slow <= ms(7000), "slow path bound {slow:?}");
         // A healthy idle path hears something every keep-alive plus a round trip. With one PING
         // lost it waits a probe timeout more: srtt + 4 rttvar + max_ack_delay, here with a round
-        // trip that varies by a third of itself (review 2026-12-11: 1.45 s +- 0.5 s). Neither is quiet.
+        // trip that varies by a third of itself (such as 1.45 s +- 0.5 s). Neither is quiet.
         for rtt in [ms(50), ms(243), ms(1108), ms(1450), ms(3500)] {
             let healthy = DAEMON_KEEP_ALIVE + rtt;
             let pto = rtt + rtt * 4 / 3 + ms(25);

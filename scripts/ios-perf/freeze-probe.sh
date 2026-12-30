@@ -1,26 +1,25 @@
 #!/usr/bin/env bash
-# ROBOT USER probe for the 2026-08-07 (build 35) iOS freeze class: three
-# 0x8BADF00D watchdog kills in 10 minutes on IDLE giant sessions, stack
-# fingerprint = UIFoundation text measurement -> SwiftUICore x6 ->
-# AttributeGraph -> QuartzCore CA-commit (LAYOUT, not markdown parsing).
-# User phenomenology: composer frozen with the keyboard FLASHING in/out, and a
-# post-crash screenshot showing the bar stranded mid-screen over a blank region
-# (keyboard inset reserved, keyboard gone).
+# ROBOT USER probe for the iOS layout freeze class: 0x8BADF00D watchdog kills
+# on IDLE giant sessions, stack fingerprint = UIFoundation text measurement ->
+# SwiftUICore -> AttributeGraph -> QuartzCore CA-commit (LAYOUT, not markdown
+# parsing). Visible symptoms: composer frozen with the keyboard FLASHING in/out,
+# or the bar stranded mid-screen over a blank region (keyboard inset reserved,
+# keyboard gone).
 #
 # Unlike ios-perf-check.sh --sim (which drives an aggressive LIVE stream), this
 # probe holds the session IDLE (IDLE=1) and hammers the COMPOSER + KEYBOARD:
 #   S1 open + scroll churn        — baseline: is an idle 500-row page alone enough?
 #   S2 keyboard show/hide churn   — safeAreaInset geometry cycling over a tall list
 #   S3 char-by-char typing        — per-keystroke draft invalidation fan-out
-#   S4 148-char burst             — mimics `voice transcribed chars=148` (freeze #2
-#                                   fired 5s after exactly this)
+#   S4 long text burst            : mimics a voice transcript landing in the draft
+#                                   in one insertion
 #   S5 giant draft + focus churn  — TextField(axis:.vertical) measurement cost
 #   S6 background/foreground      — re-arm + first-frame relayout
 #
 # Detection: the app's own MainThreadWatchdog "main thread unresponsive" line,
 # echoed by mock-server.mjs from /api/v1/client-logs, PLUS simctl-side hang
 # diagnostics. A sim main-thread stall of 1.5-2s ~= a 5-10s field watchdog kill
-# (M-series sim is 3-5x faster than the A-series phones that died).
+# (M-series sim is 3-5x faster than A-series phones).
 #
 # Usage: WALNUT_SIM_UDID=<udid> scripts/ios-perf/freeze-probe.sh [scenario|all]
 # It installs a build on the simulator, so name one you may replace:
@@ -44,7 +43,7 @@ walnut_sim_resolve || exit 2
 UDID="$WALNUT_SIM_DEVICE"
 echo "== sim $UDID  port $PORT  work $WORK"
 
-# ---------- fixture + mock server (IDLE session, real field scale) ----------
+# ---------- fixture + mock server (IDLE session, large transcript) ----------
 "${WALNUT_BUN:-bun}" "$REPO/scripts/ios-perf/make-idle-fixture.mjs" "$WORK/idle-fixture.json" "${API_ROWS:-286}" || exit 1
 # A mock server an earlier run left: stopped by the pid that run recorded, never by
 # name (scripts/lib/recorded-pid.sh). One this script did not record is left alone.
@@ -109,11 +108,11 @@ $(for i in $(seq 1 12); do echo "$KBCYCLE"; done)"
 flow s3-type-chars "$NAV
 - tapOn:
     id: \"chat.composer\"
-$(for c in 检 查 一 下 这 个 会 话 的 状 态 然 后 汇 报 结 果 给 我 谢 谢; do echo "- inputText: \"$c\""; done)"
+$(for c in 检 查 一 下 花 园 里 的 种 子 袋 然 后 写 成 清 单 给 我 谢 谢; do echo "- inputText: \"$c\""; done)"
 
-# S4: the field trigger — a 148-char burst into the draft, exactly like
-# appendToDraft() after `voice transcribed chars=148` (freeze #2 fired 5s later).
-BURST148='请帮我检查一下这个会话里所有失败的部署记录并且把每一个失败的原因整理成一个表格然后告诉我哪些是需要立刻处理的哪些可以先放一放另外顺便看下监控指标有没有异常波动谢谢你辛苦了这个任务比较着急'
+# S4: a long burst into the draft in one insertion, like appendToDraft() after a
+# voice transcription. The whole string is measured at once.
+BURST148='请帮我检查一下花园清单里所有没有浇水的花床并且把每一个花床的种子整理成一个表格然后告诉我哪些是需要今天浇水的哪些可以先放一放另外顺便看下木屋油漆有没有需要重刷谢谢你辛苦了这个花园清单很长'
 flow s4-voice-burst "$NAV
 - tapOn:
     id: \"chat.composer\"

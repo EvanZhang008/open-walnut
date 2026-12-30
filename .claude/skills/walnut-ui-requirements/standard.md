@@ -6,10 +6,9 @@ built from. A new view reuses these; it never brings its own. The ratchet
 `tests/web/ui-standard-ratchet.test.ts` counts the exceptions that exist today, and those counts
 only go down.
 
-Why: on 2026-11-21 a question card and a result card on one screen drew the same kind of control
-in different styles, so the UI looked inconsistent. The question card's options
-were grey rounded buttons; the result card had a filled blue Acknowledge, an outlined Snooze and an
-outlined pin. Both used the same `.btn` class, but each card restyled it in its own CSS.
+Why: when two cards on one screen (a question card and a result card) draw the same kind of control
+in different styles, the UI looks inconsistent. Sharing the `.btn` class is not enough: a card that
+restyles it in its own CSS still brings a second style.
 
 ## Rules
 
@@ -189,8 +188,8 @@ switches and boxes their own fade. A question's choices that are locked (its ans
 read off the same way, with no hover, and the one picked keeps a neutral ring on the off grey, never
 the main colour; Submit is the busy key. A switch and a box to tick have no words to grey and fade as on
 macOS; a field or a card that is off is not a key. What fades, fades to one strength, `--off-fade`
-(0.55, `globals.css`; `tests/web/off-fade-guard.test.ts`). Source: the user's pick on 2026-11-29 of the design
-card's look changes (half strength read about 2.2:1; 67 rules in 36 files drew their own faded look).
+(0.55, `globals.css`; `tests/web/off-fade-guard.test.ts`). Why: half strength reads at about
+2.2:1, and a faded look drawn separately in each file drifts apart.
 `tests/web/ui-standard-ratchet.test.ts` fails, in any file, on an off key drawn faded or a row or
 group that is off fading what it holds (`fadedKey`, `tests/web/ui-off-key-scan.ts`); on a key that a
 component can turn off resting at the off grey, or off in a grey fainter than the off words
@@ -405,8 +404,7 @@ width); it never gives them a fill, border, corner or size of its own, and never
 **A list's selected row** (the item open beside its list: a letter, a mail, a note, a vault item, a
 thread, a task) is filled `--accent-subtle` under the row's own words (or its name in `--accent-text`
 where a tree already writes it so): no bar at its edge and never a solid accent fill under white
-words (the user's pick, 2026-12-15: the Inbox letters list was grey with a blue bar and
-the vault's list solid blue under white words, beside some twenty lists that were light blue already;
+words (one look for every list, the Inbox letters list and the vault's list included;
 `tests/web/selected-row-guard.test.ts`). In the Inbox's split list the fill is the open letter's
 alone: a pinned letter keeps its pin, not its fill. The changed-files tree of a session keeps a
 stronger fill and a bold name on purpose: among its coloured names the light fill was hard to find.
@@ -593,9 +591,8 @@ view draws a toast of its own (the Sort view's inverted pill was removed). Ratch
   A history that needs room on its left (the question map, a thread page's sliver) names it in
   `--history-left`.
 
-Source: the UI audit of the user's own chats, 2026-11-21 (lines of 120 characters, a turn line
-that "reads like a grey footnote", notices cut with no way in, the VP chat's folder-gone notice
-twice). `tests/e2e/browser/chat-reading.spec.ts` measures that the chat fills the panel, the scale, the turn line, the
+Why: these rules prevent lines too long to read, a turn line too faint to notice, notices cut with
+no way in, and the folder-gone notice shown twice. `tests/e2e/browser/chat-reading.spec.ts` measures that the chat fills the panel, the scale, the turn line, the
 one notice and the split's first row; `step-row-lines.spec.ts` checks the cut-row cue on every row
 kind.
 
@@ -819,7 +816,7 @@ One rule for every list row, tree row, card and header (`web/src/styles/text-fit
   a `height`. In a column flex box that can run out of room (a list that scrolls, a capped menu)
   the row also says `flex-shrink: 0`, or the box says it for all its rows
   (`:where(.box) > * { flex-shrink: 0 }`): a flex item with a floor is shrunk down to it, and the
-  title's second line is then drawn over the next row (2026-12-13, Home's Recent tab in a narrow
+  title's second line is then drawn over the next row (for example Home's Recent tab in a narrow
   panel). `tests/web/title-row-grows-guard.test.ts` reads the JSX and the stylesheets, and the scan
   above also fails when a title is drawn outside its row.
 - **The one exception is one-line chrome** whose room is fixed by design (a tab in a tab strip, a
@@ -828,9 +825,9 @@ One rule for every list row, tree row, card and header (`web/src/styles/text-fit
   shown on hover, and the cut says why on its own line, `text-overflow: ellipsis; /* meta: <why> */`
   (the ratchet skips only marked cuts). A list row, tree row, card or header is never chrome.
 
-Why (2026-11-21, the UI audit on the user's own data): task titles in the task panel and search
-results lost the part that tells tasks apart while the small icons and time beside them kept their
-room; Org names were cut at every tree level while right-edge counts stayed.
+Why: a cut title in the task panel or search results loses the part that tells tasks apart while
+the small icons and time beside it keep their room; an Org name cut at a tree level loses its
+meaning while the right-edge count stays.
 
 ## Panes
 
@@ -964,7 +961,7 @@ chips" and "org_send". `tests/web/ui-words-ratchet.test.ts` counts what breaks t
    | a unit of work on the board | task (subtask under it) | todo, ticket, job |
    | an agent run on a task | session | conversation, agent run |
    | one subject of the user's requests to a node | thread | topic (a topic is a group chat with members, its own thing) |
-   | a question asked beside a session, kept out of it | side chat; its button and header read "btw", the session note's "Notes" (the user's names, 2026-11-23) | side thread |
+   | a question asked beside a session, kept out of it | side chat; its button and header read "btw", the session note's "Notes" | side thread |
    | a task's states | Needs you, To read, Working, Waiting (one task: Waiting or Snoozed), Not started, Completed | Need action, Needs action, Needs attention, Done (for a task) |
    | a thread's groups | Needs you, Waiting, Closed | |
    | the machine Walnut's server runs on | This Mac, else its host name | local, `__local__` |

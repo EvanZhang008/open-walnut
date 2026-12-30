@@ -4,11 +4,10 @@
  * A test copy of Walnut (an ephemeral server, a fixture with its data in the temp dir)
  * starts from a copy of the real Walnut's state, the running block and the record of the
  * Do Not Disturb that block turned on included. Left to itself it acts on that copy: at the
- * copied block's end it runs "Walnut Focus Off" and turns off the Do Not Disturb of the
- * person's own block on their real Walnut (2026-11-01: a test copy started while the
- * person's 60 minute block ran took that Do Not Disturb as its own). So a test copy reads
- * the Mac but never changes it, unless the test asks for that on purpose with
- * WALNUT_RHYTHM_REAL_MAC=1.
+ * copied block's end it runs "Walnut Focus Off" and turns off the Do Not Disturb of a
+ * block that still runs on the real Walnut, because the copied record makes that Do Not
+ * Disturb look like its own. So a test copy reads the Mac but never changes it, unless the
+ * test asks for that on purpose with WALNUT_RHYTHM_REAL_MAC=1.
  */
 import { execFile } from 'node:child_process'
 import fs from 'node:fs'
@@ -50,7 +49,7 @@ export function testCopyReason(input: {
 
 /**
  * The account's own home from the user database, never $HOME: bun's os.userInfo() answers $HOME,
- * so a stand-in home never showed (2026-12-16). The steps of the core's lib/account.ts, which a
+ * so a stand-in home would never show. The steps of the core's lib/account.ts, which a
  * plugin cannot import: `id -P` on macOS, /etc/passwd elsewhere. Asked once, when the plugin
  * starts, off the event loop (an async child with a timeout: the plugin runs in the server);
  * null when it cannot be read (the other signals still count).

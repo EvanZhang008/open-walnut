@@ -71,7 +71,7 @@ test('demo: Changed-tab search, highlight, references, right-click menu', async 
   await panel.getByRole('button', { name: 'Changed' }).click()
   const diff = panel.locator('.session-diff-view')
   await expect(diff).toBeVisible({ timeout: 10_000 })
-  await expect(diff.locator('.session-diff-filepane[data-file-path$="sync-controller.go"]'))
+  await expect(diff.locator('.session-diff-filepane[data-file-path$="beds-controller.go"]'))
     .toBeVisible({ timeout: 15_000 })
   await page.waitForTimeout(1200)
 
@@ -80,7 +80,7 @@ test('demo: Changed-tab search, highlight, references, right-click menu', async 
   await page.keyboard.press(`${MOD}+f`)
   const bar = diff.locator('.fv-search-bar')
   await expect(bar).toBeVisible()
-  await typeSlow(page, '.fv-search-bar .fv-search-input', 'HasSyncedForItems')
+  await typeSlow(page, '.fv-search-bar .fv-search-input', 'HasWateredForBeds')
   await expect(bar.locator('.fv-search-count')).toHaveText('1/2')
   await page.waitForTimeout(1200)
   await bar.locator('.fv-search-input').press('Enter')
@@ -96,7 +96,7 @@ test('demo: Changed-tab search, highlight, references, right-click menu', async 
   await page.waitForTimeout(800)
 
   // ── 2. Select a word → every exact match highlights ───────────────────
-  const pt = await centerOfText(page, DIFF_MAIN, 'HasSyncedForItems')
+  const pt = await centerOfText(page, DIFF_MAIN, 'HasWateredForBeds')
   await page.mouse.dblclick(pt.x, pt.y)
   await page.waitForTimeout(1800)
 
@@ -108,7 +108,7 @@ test('demo: Changed-tab search, highlight, references, right-click menu', async 
   await expect(refPanel).toBeVisible()
   await expect(refPanel.locator('.ref-panel-row')).toHaveCount(3, { timeout: 10_000 })
   await page.waitForTimeout(1800)
-  await refPanel.locator('.ref-panel-row', { hasText: 'c.factory.HasSyncedForItems(nil)' }).click()
+  await refPanel.locator('.ref-panel-row', { hasText: 'c.garden.HasWateredForBeds(nil)' }).click()
   const ghost = diff.locator('.session-diff-ghost')
   await expect(ghost).toBeVisible({ timeout: 10_000 })
   await expect(ghost.locator('.cm-jump-flash')).toBeVisible({ timeout: 10_000 })
@@ -122,7 +122,7 @@ test('demo: Changed-tab search, highlight, references, right-click menu', async 
   // ── 4. Right-click menu on the Files viewer ───────────────────────────
   const editorSel = `.session-panel[data-session-id="${SESSION_ID}"] .fv-source-editor .cm-content`
   await expect(page.locator(editorSel)).toBeVisible({ timeout: 10_000 })
-  const pt2 = await centerOfText(page, editorSel, 'HasSyncedForItems')
+  const pt2 = await centerOfText(page, editorSel, 'HasWateredForBeds')
   await page.mouse.dblclick(pt2.x, pt2.y)
   await page.waitForTimeout(700)
   await page.mouse.click(pt2.x, pt2.y, { button: 'right' })
@@ -137,10 +137,10 @@ test('demo: Changed-tab search, highlight, references, right-click menu', async 
 
   // ── 5. Right-click menu back on the Changed tab ───────────────────────
   await panel.getByRole('button', { name: 'Changed' }).click()
-  await expect(diff.locator('.session-diff-filepane[data-file-path$="sync-controller.go"]'))
+  await expect(diff.locator('.session-diff-filepane[data-file-path$="beds-controller.go"]'))
     .toBeVisible({ timeout: 15_000 })
   await page.waitForTimeout(800)
-  const pt3 = await centerOfText(page, DIFF_MAIN, 'syncedFn')
+  const pt3 = await centerOfText(page, DIFF_MAIN, 'wateredFn')
   await page.mouse.dblclick(pt3.x, pt3.y)
   await page.waitForTimeout(600)
   await page.mouse.click(pt3.x, pt3.y, { button: 'right' })
@@ -148,6 +148,6 @@ test('demo: Changed-tab search, highlight, references, right-click menu', async 
   await page.waitForTimeout(2000)
   await menu.getByRole('menuitem', { name: /Find in file/ }).click()
   await expect(bar).toBeVisible()
-  await expect(bar.locator('.fv-search-input')).toHaveValue('syncedFn')
+  await expect(bar.locator('.fv-search-input')).toHaveValue('wateredFn')
   await page.waitForTimeout(2200)
 })

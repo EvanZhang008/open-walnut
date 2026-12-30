@@ -1,14 +1,14 @@
 /**
- * The sessions in the data home at a real home's density, measured on synthetic data (no real data is read):
- *   bun scripts/leader-switch/measure-home-scale.ts <empty work dir> [--rows 653] [--home-gb 1.7] [--sub-mb 416] [--folders 37]
+ * The sessions in the data home at a large home's density, measured on synthetic data (no real data is read):
+ *   bun scripts/leader-switch/measure-home-scale.ts <empty work dir> [--rows 600] [--home-gb 1.5] [--sub-mb 400] [--folders 40]
  *     [--subagents 12] [--tool-results 3] [--small-kb 4]
  *
- * The shape is the user's Mac's, read-only on 2026-11-26 (review mwy2yo76 round 2): 653 unarchived rows of the class,
- * Claude Code records of 1.7 GB in the home's own folder (330 transcripts) and 416 MB in 37 folders under it. The work
+ * The default shape is an invented large home, big enough to show scaling costs: 600 unarchived rows of the class,
+ * Claude Code records of 1.5 GB in the home's own folder (300 transcripts) and 400 MB in 40 folders under it. The work
  * dir gets a fresh data home with that many session rows (the real session store), a fake engine dir with that many
  * bytes of transcripts, and a standby folder. Each session also keeps `--subagents` subagent transcripts and
- * `--tool-results` tool results of `--small-kb` each under `<sid>/` (a real home keeps thousands of such small files;
- * review round 3). It measures, on this machine's disk (no copy link):
+ * `--tool-results` tool results of `--small-kb` each under `<sid>/` (a large home can keep thousands of such small
+ * files). It measures, on this machine's disk (no copy link):
  *   - the switch stop's first step (home-sessions.ts stopHomeSessions) with the real store: reading the rows, the
  *     supervision reads and stops through a fake runtime answering like the daemon for a session that runs nothing
  *     (a noop after `--stop-ms`, default 3 ms), the marks written, the process scan;
@@ -25,11 +25,11 @@ const args = process.argv.slice(2)
 const work = args[0]
 if (!work || args.includes('--help')) { console.error('usage: measure-home-scale.ts <empty work dir> [--rows N] [--home-gb G] [--sub-mb M] [--folders F] [--stop-ms MS] [--subagents N] [--tool-results N] [--small-kb K]'); process.exit(2) }
 const opt = (name: string, d: number) => { const i = args.indexOf(`--${name}`); return i > 0 ? Number(args[i + 1]) : d }
-const ROWS = opt('rows', 653)
-const HOME_TRANSCRIPTS = 330
-const HOME_BYTES = opt('home-gb', 1.7) * (1 << 30)
-const SUB_BYTES = opt('sub-mb', 416) * (1 << 20)
-const FOLDERS = opt('folders', 37)
+const ROWS = opt('rows', 600)
+const HOME_TRANSCRIPTS = 300
+const HOME_BYTES = opt('home-gb', 1.5) * (1 << 30)
+const SUB_BYTES = opt('sub-mb', 400) * (1 << 20)
+const FOLDERS = opt('folders', 40)
 const STOP_MS = opt('stop-ms', 3)
 const SUBAGENTS = opt('subagents', 12)
 const TOOL_RESULTS = opt('tool-results', 3)
@@ -73,7 +73,7 @@ async function main(): Promise<void> {
     import('../../src/core/session-tracker.js'), import('../../src/core/leader/switch/home-sessions.js'),
     import('../../src/core/leader/switch/session-carry.js'), import('../../src/core/standby/index.js'), import('../../src/lib/home-processes.js'),
   ])
-  // ---- the rows: 330 in the home itself, the rest in FOLDERS folders under it ----
+  // ---- the rows: HOME_TRANSCRIPTS in the home itself, the rest in FOLDERS folders under it ----
   const t0 = Date.now()
   const sids: Array<{ sid: string; cwd: string }> = []
   for (let i = 0; i < ROWS; i++) {

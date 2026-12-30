@@ -9,7 +9,7 @@
  *   parseDeployShape / judgeDeploy / productionVerdict
  *                                 a production deploy of the Mac (its server and daemon replaced) is a known shape:
  *                                 the run is VOID (cleanup first, stop, report: the proof is lost, never a pass), anything
- *                                 else that changed is an ABORT (cleanup, stop, report); neither is run again (Evan: once)
+ *                                 else that changed is an ABORT (cleanup, stop, report); neither is run again (one run only)
  *   judgeHostExecAnswer           what a host_exec answer means to the operator: only Allow is a person's, the rest stops
  */
 import { classifyProcs, compareSnapshots, isDeployRootCmd, LOG_ONLY, parseSnapshot, productionShapedWords, type FirstGate, type ProcChange, type ProcClass } from './production-watch.js'
@@ -117,10 +117,10 @@ export function parseGate(raw: string): GateFacts {
 const parseListeners = parseLsofListen
 const parsePsRows = parsePs
 
-/** Processes that are somebody's own test run or build on a Mac (the iOS line runs on Evan's Mac every day): the rehearsal waits for them. */
+/** Processes that are somebody's own test run or build on a Mac (iOS builds and UI tests may share it): the rehearsal waits for them. */
 const BUSY_RE = /\b(xcodebuild|maestro|vitest|swift-build|swiftc|run-ui-tests|ios-fleet-test)\b|simctl (boot|install|launch|spawn)|playwright (test|install)|bun (run )?test|walnut-pw|--ephemeral/
 
-/** The Mac's side of `walnut-cloud run <task> --from <dir> -- CMD`: CMD runs on clouddev, and this process waits for it. */
+/** The Mac's side of `walnut-cloud run <task> --from <dir> -- CMD`: CMD runs on the cloud host, and this process waits for it. */
 const CLOUD_CLIENT_RE = /^(?:(?:\/\S*\/)?(?:ba|z)?sh (?:-\S+ )*)?(?:\S*\/)?walnut-cloud run /
 /** A Claude session (its text may be a prompt about a test), and a shell given its command as text. */
 const SESSION_RE = /^(?:\S*\/)?claude(?: |$)|^\S*\/claude\/versions\/[^/ ]+(?: |$)/
@@ -129,10 +129,10 @@ const SHELL_TEXT_RE = /^(?:\/\S*\/)?-?(?:ba|z)?sh (?:-o [^\s-]\S* |-[a-z]+ )*-[a
 const READER_RE = /^(?:\S*\/)?(?:tail|grep|egrep|rg|cat|less|sed|awk|jq|sleep) /
 /**
  * Somebody else's test runs and builds on this Mac. Left out: each `walnut-cloud run` client, what it started, and what waits above it
- * (the shell or script that called it), which all name CMD in their text and do no work here. On 2026-12-24 the rehearsal waited 17
- * minutes, the last of them for such clients at 0% CPU, until the person was back. A shell or an ssh with no such client is
+ * (the shell or script that called it), which all name CMD in their text and do no work here: counting
+ * them would hold the rehearsal for clients that use no CPU. A shell or an ssh with no such client is
  * counted by its text as before: its run may be between two programs (a build before its tests). Not so a shell below a Claude
- * session: agents leave such shells polling for a result for many minutes (3 of them on 2026-12-24, with only a sleep or a tail
+ * session: agents can leave such shells polling for a result for a long time (with only a sleep or a tail
  * below), and what one of them runs has its own row. Should its tests start later, the run's own watch of free CPU and memory
  * answers, and the shell's end is logged only (mac-other-work.ts: below the person's own session).
  */
@@ -389,14 +389,14 @@ const DIALOG_RE = new RegExp(`(^|/)(${DIALOG_PROGRAMS.join('|')})( |$)|Install C
 export interface DialogProc { pid: number; start: number; what: string }
 /**
  * `security` draws no window itself: a keychain question is SecurityAgent's, and `security` waits for its answer. Read without a question
- * it ends at once (gh reads its token so: 5 in 10 minutes on the person's Mac, each under a second), so with the time given it counts
+ * it ends at once (gh reads its token so, each read under a second), so with the time given it counts
  * from this age on. A start more than that ahead of the clock is no young one: it counts.
  */
 const KEYCHAIN_RE = /^(?:\/\S*\/)?security(?: |$)/
 export const KEYCHAIN_WAITS_S = 5
 /**
- * Not a shell by the text of its -c: a security agent's long script names such programs in it (2026-12-25, a compliance script on the
- * person's Mac), and one it starts has a row of its own, by its own name.
+ * Not a shell by the text of its -c: a long script can name such programs in its text without running them,
+ * and one it starts has a row of its own, by its own name.
  */
 const youngKeychain = (r: ProcRow, nowS: number) => KEYCHAIN_RE.test(r.cmd) && Math.abs(nowS - r.start) < KEYCHAIN_WAITS_S
 /** Whether a `security` too young to count is there: the mid-run watch looks again KEYCHAIN_WAITS_S later (one that waits for an answer is still there). */
@@ -449,13 +449,13 @@ function globRe(g: string, home: string, uid: string): RegExp {
 
 export interface DeployVerdict { shape: boolean; why: string[] }
 
-/** Mac snapshots without the session CLIs (Evan's own `claude` runs come and go all day: logged, never a change). */
+/** Mac snapshots without the session CLIs (`claude` runs outside the rehearsal can start and end at any time: logged, never a change). */
 export const withoutTurns = (snap: string) => snap.split('\n').filter((l) => l && !/^\d+ \S+ \S+ \S+ turn /.test(l)).join('\n') + '\n'
 export const turnLines = (snap: string) => snap.split('\n').filter((l) => /^\d+ \S+ \S+ \S+ turn /.test(l))
 /**
  * The pids of one snapshot's Claude Code sessions, which withoutTurns drops: its `turn` lines whose program is Claude Code's own
  * (under claude/versions/, as it installs itself), for classifyProcs `sessions`. A `turn` is any command with claude or acp in it
- * (kindOf), a shell of a session or a tool named so too: only the session's own program roots one (review r2). One snapshot's
+ * (kindOf), a shell of a session or a tool named so too: only the session's own program roots one. One snapshot's
  * each: a pid that is a session in a later one may have been another process before (the Mac reuses pids).
  */
 export const sessionPids = (snap: string): Set<number> => new Set(turnLines(snap).filter((l) => /\/claude\/versions\/[^/ ]+$/.test(l.split(' ')[3] ?? '')).map((l) => Number(l.split(' ')[0])))

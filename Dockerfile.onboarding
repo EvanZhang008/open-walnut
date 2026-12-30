@@ -1,7 +1,7 @@
 # Pristine clean-room image for testing/recording Open Walnut's first-run onboarding.
 #
-# Why a dedicated image: the dev's Mac is "polluted" — a real AWS_BEARER_TOKEN_BEDROCK in
-# the shell and a populated ~/.claude — so it can never honestly show the new-user flow.
+# Why a dedicated image: any machine that already has provider credentials in its
+# environment or an existing ~/.claude skips the new-user flow, so it cannot test it.
 # A container gives a guaranteed-empty home (fresh ~/.claude, no AWS env, empty
 # ~/.open-walnut) where the onboarding banner actually fires.
 #
@@ -15,7 +15,7 @@
 #           -e AWS_BEARER_TOKEN_BEDROCK=... -e AWS_REGION=us-west-2 \
 #           walnut-onboarding                                          # path 2 happy-path
 #
-# The container CANNOT touch the production server on :3456 — separate kernel namespace,
+# The container CANNOT touch a Walnut server on the host's :3456: separate kernel namespace,
 # separate home, separate port. Nothing is mounted from the host.
 
 FROM public.ecr.aws/docker/library/debian:bookworm-slim

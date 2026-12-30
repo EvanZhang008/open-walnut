@@ -1,12 +1,10 @@
 /**
  * Which window is Walnut's agent window, asked in one place: the window the extension made for
- * agents, only while the person does not use it. 2026-11-17, seen in the user's Chrome: the agent
- * window had become his main window (26 of his own tabs in it: new tabs, links from other apps,
- * mail and calendar), and every agent step there put an agent's tab or this window's own page
- * (agent-window.html) in front of his window while Chrome was not the front app, so his own window
- * kept "jumping" to Walnut's page and the agents' pages, during a screen share too. Each switch was
- * guarded by "the person is not in that window" (windows.get().focused), which is false whenever
- * he is in another app, so nothing stopped it.
+ * agents, only while the person does not use it. Chrome can open the person's own tabs in it (new
+ * tabs, links from other apps), and it can become their main window. An agent step there would then
+ * put an agent's tab or this window's own page (agent-window.html) in front of the person's tab,
+ * and a screen share would show it. A guard on windows.get().focused alone does not stop that:
+ * the window is not focused whenever the person is in another app.
  *
  *   - A window holding one tab of the person's is theirs: a web page no agent made, holds, or
  *     opened from one of its tabs (agentTabs, agentMade, the opener). A blank or New Tab page is no
@@ -54,8 +52,8 @@ export function isPage(url: string | undefined): boolean {
 /**
  * Tabs being made for an agent right now: an open makes a blank tab, then loads its page, and only
  * after that is the tab an agent's in storage (agentTabs, agentMade). Meanwhile it already shows
- * the address it loads, and a reader then would take it for the person's (seen in the extension's
- * own Chromium spec: an agent's open gave its window up). Kept MAKING_MS at most, in memory.
+ * the address it loads, and a reader then would take it for the person's and give the agent
+ * window up. Kept MAKING_MS at most, in memory.
  */
 const making = new Map<number, number>()
 export const MAKING_MS = 120_000

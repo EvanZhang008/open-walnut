@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Asks everyone who sends to this box for small TCP packets. Run by setup.sh as root; safe to re-run.
 #
-# Why: some home routers damage a few of the big TCP packets a home sends out, and let the small
+# Why: some routers damage a few of the big TCP packets sent out through them, and let the small
 # ones through. The damage passes TCP's own checksum, so TLS finds it ("bad record MAC") and ends
-# the whole connection with everything on it: a Mac's link to this box, a phone's upload, a push.
-# Measured 2026-12-25 from one such home, 4 MB uploads to a companion: at the usual packet size
-# (1448) 12 of 168 broke, at 1220 (the size that was clean six weeks before) 5 of 96, at 1000 none
-# of 252. The cost is about 2% more header bytes on what is sent to this box.
+# the whole connection with everything on it: a computer's link to this box, an upload, a push.
+# Large uploads can break this way at the usual segment size (1448) and still at 1220, so the size
+# asked for here is 1000, which leaves a margin below both.
+# The cost is about 2% more header bytes on what is sent to this box.
 #
 # How: the route out advertises a TCP segment size of 1000 (advmss), which each sender keeps to.
 # It is one more default route beside the one DHCP gives, preferred by its lower metric, so taking

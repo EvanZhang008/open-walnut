@@ -1,17 +1,17 @@
 /**
  * Reaching the extension's script in a tab (content.ts). A browser puts it only into pages loaded
  * after the extension started: a tab that was open before the person installed it, or before
- * the extension reloaded (an update), has none, so every message to it went unanswered and an
- * agent got "page not ready" on a page that had long finished loading (2026-11-04, the person's
- * Gmail, open since before the install). Such a tab gets the script now, through the scripting
+ * the extension reloaded (an update), has none, so every message to it would go unanswered and an
+ * agent would get "page not ready" on a page that had long finished loading. Such a tab gets the
+ * script through the scripting
  * API (no debugger, so the browser shows no "started debugging" bar). A page asleep (discarded
  * by the browser to save memory) is woken first; one that does not answer in time is reported,
  * never waited on forever.
  *
- * Safari 27.3 (2026-12-22, read in the user's Safari): after an update of the extension no
+ * Safari 27.3: after an update of the extension no
  * message reaches a page that was loaded before it, whatever is put into the page (the script
  * again, a new copy beside the old one, a new listener: each runs, `tabs.sendMessage` answers
- * nothing at once), and the old copy still says it is live, so every step in such a tab ended
+ * nothing at once), and the old copy still says it is live, so every step in such a tab would end
  * `page_not_ready` for good. A new load of the page mends it. So a page that runs what is put
  * into it while every message to it comes back empty at once is loaded again, and only when the
  * caller says the tab is the agents' own (`reload`, asked at that moment): a page of the person's

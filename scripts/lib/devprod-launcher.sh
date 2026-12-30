@@ -157,8 +157,8 @@ svc_keeps_stage() {
 
 # This deploy's version: the stage's clone in versions/. dev-prod.sh makes it before its waits for the
 # restart (nothing changes the stage after its checks), svc_save_version only when that did not. A new
-# set of plugin dependencies is about 48,000 files to copy: 8 minutes on a loaded Mac, and it came after
-# the wait for a pause in his typing (2026-12-23 16:47Z), so the pause was long over at the switch.
+# set of plugin dependencies is tens of thousands of files, which can take minutes to copy on a loaded
+# Mac. Copied after the wait for a pause in typing, it would let that pause end before the switch.
 SVC_COPIED=""
 svc_copy_version() {
   local dest="$SVC_DIR/versions/$(basename "$STAGE_DIR")"

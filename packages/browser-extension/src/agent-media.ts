@@ -1,6 +1,6 @@
 /**
- * An agent's tabs stay quiet (2026-10-29: pages an agent opened played video with sound during the
- * person's meeting). Each tab an agent opens is muted before its page loads (agent-window.ts), a
+ * An agent's tabs stay quiet: a page opened in the background must not play sound the person did
+ * not ask for. Each tab an agent opens is muted before its page loads (agent-window.ts), a
  * tab its page opens is muted when it is adopted, and in every page of such a tab media that
  * starts by itself is paused: a play that comes with no click or key in the page just before
  * (the agent's own click on Play counts) is a page's autoplay. The person's own tabs, handed over

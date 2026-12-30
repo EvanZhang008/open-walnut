@@ -5,7 +5,7 @@
  * import this file directly.
  *
  * The premise: sixty slices is data, not a story. A person remembers a day as a
- * few stretches ("inbox, then the RFE, then alerts"), and the natural boundary
+ * few stretches ("seed list, then the shed, then shelf labels"), and the natural boundary
  * between two stretches is that you WEREN'T at the computer for a while. So the
  * day splits at idle gaps over CHAPTER_GAP_MS, and each chapter is described by
  * what dominated it.
@@ -13,7 +13,7 @@
  * Two honesty rules are baked in:
  *
  * 1. A chapter with no dominant task is NOT given the biggest task's name. When the
- *    top share is under FRAGMENTED_SHARE, naming it "Manager Letter" would claim a
+ *    top share is under FRAGMENTED_SHARE, naming it "Repaint the shed" would claim a
  *    focus that did not happen, so it is titled as fragmented work instead.
  * 2. The composition bar always adds up to the chapter. Whatever is not shown as a
  *    named part is shown as ONE remainder segment carrying its real width and count
