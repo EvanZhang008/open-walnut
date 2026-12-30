@@ -34,11 +34,13 @@ import { NeedsLeaderError } from '../needs-leader.js'
 
 /**
  * The kinds the companion keeps (stage 2a, 2b, 2c, 3c, 3e, 4d). Each has a box read that answers
- * from the copy while the Mac is away; a kind joins when its reader does.
+ * from the copy while the Mac is away; a kind joins when its reader does. `threads`: those of the tasks
+ * that run on the companion's own machine and no other's (host-private.ts namesOfTarget), for the
+ * sessions there (leader/backup-gateway.ts BOX_THREAD_READS); a phone or a browser still reads none here.
  */
 export const COMPANION_COPY_KINDS: ReadonlySet<string> = new Set([
   'requests', 'routines', 'prefs', 'personas', 'boards', 'config', 'inbox', 'inbox-bodies', 'sessions',
-  'conversations', 'conversation-bodies', 'model-catalogs', 'stt-vocab', 'notifications', 'push-targets'])
+  'conversations', 'conversation-bodies', 'model-catalogs', 'stt-vocab', 'notifications', 'push-targets', 'threads'])
 
 /**
  * Kinds only the companion keeps: a host replica, which keeps every other kind, never takes one,

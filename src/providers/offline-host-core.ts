@@ -5337,6 +5337,27 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   }
 
   /**
+   * The thread ops held here for `home`, sent with a thread read the companion answers for its own
+   * machine (core/leader/backup-gateway.ts BOX_THREAD_READS): it keeps the copy those reads are made
+   * from, and this process alone what was written since, so a session there reads back what it wrote.
+   * From the companion's machine only: what another host's sessions wrote never goes to the companion.
+   * Past the size cap the oldest stay out, and `cut` says how many.
+   */
+  function threadWritesFor(home: string, payload: Record<string, unknown>): { threadWrites?: Array<Record<string, unknown>>; threadWritesCut?: number } {
+    if ((payload.name !== 'thread_list' && payload.name !== 'thread_get') || slices.get(home)?.host !== '__cloudbox__') return {}
+    const held = recordsOf(home).filter((r) => r.kind === 'op' && r.held === true && String(r.op).startsWith('thread_')) as unknown as Array<Record<string, unknown>>
+    const sent: Array<Record<string, unknown>> = []
+    let left = THREAD_WRITES_BYTES
+    for (let i = held.length - 1; i >= 0 && left > 0; i--) {
+      const { opId, seq, at, op, args, forTask, newThread, callerSid } = held[i]!
+      const row = { opId, seq, at, op, args, forTask, newThread, callerSid }
+      left -= Buffer.byteLength(JSON.stringify(row))
+      if (left >= 0) sent.unshift(row)
+    }
+    return { ...(sent.length ? { threadWrites: sent } : {}), ...(held.length > sent.length ? { threadWritesCut: held.length - sent.length } : {}) }
+  }
+
+  /**
    * A read this host can answer for `home` from what it keeps, so a server that
    * does not answer can be skipped for it: a slice read, or a copy read of a kind
    * kept here (a note read on a host that keeps no notes still needs the server).
@@ -5407,6 +5428,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   // the Mac took the record and a later copy round stored the note (held keys).
 
   const NOTE_MAX_BYTES = 1024 * 1024
+  /** What the held thread ops of one read's frame may weigh (threadWritesFor). */
+  const THREAD_WRITES_BYTES = 1024 * 1024
   const NOTE_AWAIT_MS = 10 * 60_000
   /** home -> note key -> the leader's clock at the ack that took its last record (awaiting a copy). */
   const noteAwait = new Map<string, Map<string, number>>()
@@ -5648,7 +5671,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     /** noteRoutineTask, waiting out another process's journal lock: a routine run's task (clock-host-start-v1). */
     noteRoutineTaskWaiting: (home: string, rec: Parameters<typeof noteRoutineTask>[1], opId: string, jobId: string) => whenUnlocked(home, 'task-create', () => noteRoutineTask(home, rec, opId, jobId)),
     noteRoutineTask, checkRoutineRun, knowsSession,
-    pendingFor, journalStats, onResult, sweep, deliverTrigger, deliverTriggerTo, liveSessionsOf, deliverFromLeader, deliverHuman, callerOf, answersRead, testRunWrite, sessionsOf, sliceRowsOf, noteSession, checkSession, checkTaskStart,
+    pendingFor, journalStats, onResult, sweep, deliverTrigger, deliverTriggerTo, liveSessionsOf, deliverFromLeader, deliverHuman, callerOf, threadWritesFor, answersRead, testRunWrite, sessionsOf, sliceRowsOf, noteSession, checkSession, checkTaskStart,
     triggerHolds, triggerHoldsByHome, applyTriggerHolds, homes: () => [...slices.keys()], freshHomes, journal, QUEUEABLE, RETIRED_TASK_INPUTS, CLOSE_NEEDS_SERVER,
     /** The follower's read of this Walnut's triggers here (follower.triggers, follower-triggers-v1). */
     followerTriggers,

@@ -3254,6 +3254,8 @@ function forwardToBackup(
     // This daemon holds a session's close of its own task for the Mac: the companion takes none
     // (backup-gateway.ts ownCloseRefusal). Absent (an older daemon, an older Mac): it takes it as before.
     ...(offlineHost.holdsOwnCloses(home) ? { holdsOwnCloses: true } : {}),
+    // A thread read from the companion's own machine takes along what is held here (backup-gateway.ts BOX_THREAD_READS).
+    ...(capability === 'tools.call' ? offlineHost.threadWritesFor(home, payload) : {}),
   })
   return true
 }

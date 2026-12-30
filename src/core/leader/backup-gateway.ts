@@ -26,6 +26,9 @@
  *   - the fleet (host_list, host_get): this box's own view, each host's link to it, said as that view;
  *   - an approval a session asks for, on a box that keeps led asks (led-asks-gateway.ts): made in
  *     this box's own store while it leads the asking host, and waited on, spent and withdrawn here;
+ *   - the Threads of the tasks that run on this very machine, asked by a session on it (thread_list,
+ *     thread_get: BOX_THREAD_READS), from this box's copy of them (replication/kinds/threads.ts), with
+ *     what that machine's daemon still holds for the primary shown over it;
  *   - a task's watch and a node's Brief (task_watch, brief_write: companion-field-calls.ts), on this
  *     box's copy, while the primary said it merges them (offline-merge/companion-task-fields.ts).
  * Everything else needs the primary and says so, with a code for why (not-taken-why.ts).
@@ -46,6 +49,8 @@ import { askAgainRefusal, isLedAskOp, ledAskNotTaken, ownsLedAskCall, planLedAsk
 import { COMPANION_FIELD_OPS } from '../offline-merge/companion-task-fields.js'
 import { planCompanionFieldCall } from './companion-field-calls.js'
 import { notTakenForLog, type NotTakenWhy } from './not-taken-why.js'
+import { CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-box-host.js'
+import { noteRelayedThreadWrites } from '../../replica/threads-overlay.js'
 
 export interface GatewayRequestFrame {
   relayId?: unknown
@@ -63,6 +68,9 @@ export interface GatewayRequestFrame {
    * does not take held closes): taken as before.
    */
   holdsOwnCloses?: unknown
+  /** The thread ops held on this box's own machine, and how many more the frame had no room for (offline-host-core.ts threadWritesFor). */
+  threadWrites?: unknown
+  threadWritesCut?: unknown
 }
 
 type Outcome =
@@ -129,6 +137,12 @@ export const LEADER_OPS = [
   'task_watch', 'brief_write',
 ] as const
 
+/**
+ * Read from this box's copy of the Threads, for a call from this box's own machine alone: no other host
+ * reads through here what the primary keeps off it, nor holds a copy of. Any other host's call takes
+ * nothing, and its own answer stands.
+ */
+export const BOX_THREAD_READS = ['thread_list', 'thread_get'] as const
 
 /** The ops answer() routes itself: a message to a session elsewhere (routeSend), a start (startWhileAway). */
 export const ROUTED_OPS = ['task_send', 'session_send', 'task_start'] as const
@@ -141,7 +155,7 @@ export const ROUTED_OPS = ['task_send', 'session_send', 'task_start'] as const
  * `companion`; tests/replica/away-companion-class.test.ts holds the two together).
  */
 export function gatewayTakes(name: string): boolean {
-  return (LEADER_OPS as readonly string[]).includes(name) || (ROUTED_OPS as readonly string[]).includes(name) || isLedAskOp(name)
+  return (LEADER_OPS as readonly string[]).includes(name) || (ROUTED_OPS as readonly string[]).includes(name) || (BOX_THREAD_READS as readonly string[]).includes(name) || isLedAskOp(name)
 }
 
 /**
@@ -503,6 +517,8 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
         return plan.askAgain ? askAgainRefusal() : needsPrimary('led_ask', `"${name}"`)
       }
       ledProof = plan.callerProof
+    } else if ((BOX_THREAD_READS as readonly string[]).includes(name) && host === CLOUD_BOX_HOST_ALIAS) {
+      noteRelayedThreadWrites(frame.threadWrites, frame.threadWritesCut)
     } else if (!(LEADER_OPS as readonly string[]).includes(name)) return needsPrimary('op', name ? `"${name}"` : 'That call')
     if (name in COMPANION_FIELD_OPS) {
       const planned = await planCompanionFieldCall(deps, name, args, frame, host)

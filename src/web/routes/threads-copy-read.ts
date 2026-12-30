@@ -1,5 +1,6 @@
 /**
- * A host's own read of its Threads while the leader is away (thread_list, thread_get): the leader's
+ * A host's own read of its Threads while the leader is away (thread_list, thread_get), or the companion's
+ * for a session on its own machine (core/leader/backup-gateway.ts BOX_THREAD_READS): the leader's
  * route and view code run here over this host's copy (replication/kinds/threads-follower.ts), inside
  * threads-copy-scope.ts. Only a call this host's own `walnut` made (write-actor.ts isSelfCall): a phone
  * or a browser hears `primary_only`, as before. With no copy of the node, and for a thread no copied
@@ -7,12 +8,14 @@
  * never "no thread".
  *
  * Additive on an answer made here:
- *   `copy` { as_of, absent?, on_top?, pending_writes? }
+ *   `copy` { as_of, absent?, on_top?, pending_writes?, pending_writes_cut? }
  *                               when the copy was last whole on the leader's clock, the threads of this
  *                               node too large to be in it, how many writes of this host's sessions are
  *                               shown or listed on top of it, and what of them
  *                               that the threads shown cannot say exactly (replica/threads-overlay.ts),
  *                               on a list each with its first words (one thread's read has them whole)
+ *                               `pending_writes_cut`: how many older ones are kept but not shown here
+ *                               (the companion's own machine only, threads-overlay.ts noteRelayedThreadWrites)
  *   `pending: true` on a thread a held write shows on: the leader has not taken it yet
  */
 import type { NextFunction, Request, RequestHandler, Response } from 'express'
@@ -20,7 +23,7 @@ import { isFollower } from '../../core/server-role.js'
 import { NEEDS_LEADER_HEADERS, needsLeaderBody } from '../../core/replication/needs-leader.js'
 import { withThreadsCopy, type ThreadsCopySource } from '../../core/org/threads-copy-scope.js'
 import { isSelfCall } from '../../replica/write-actor.js'
-import { heldThreadWrites, threadOf, withHeldThreadWrites, writesSig, type HeldThreadWrite, type PendingThreadWrite, type ThreadsOverlayResult } from '../../replica/threads-overlay.js'
+import { heldThreadWrites, relayedWritesCut, threadOf, withHeldThreadWrites, writesSig, type HeldThreadWrite, type PendingThreadWrite, type ThreadsOverlayResult } from '../../replica/threads-overlay.js'
 
 const WHY = 'threads_need_leader'
 const NOT_HERE = 'This host keeps a copy of the Threads of the tasks that run on it, and this is not among them; your Mac holds the rest and is not answering right now.'
@@ -117,6 +120,7 @@ export function fromCopyOr(otherwise: RequestHandler): RequestHandler {
       const id = await taskIdOf(req)
       const node = id ? await copy.readCopiedNode(id) : null
       const writes = await writesByTask()
+      const cut = relayedWritesCut()
       const thread = req.params.thread === undefined ? undefined : String(req.params.thread)
       if (!node) { needsLeader(res, writes.filter((w) => (id && w.forTask === id) || (thread && threadOf(w) === thread)).length); return }
       const over = withHeldThreadWrites(node.file, writes)
@@ -124,7 +128,7 @@ export function fromCopyOr(otherwise: RequestHandler): RequestHandler {
       // Which tasks keep Threads and how they are shown: the leader's status sync sets these, and none runs here.
       await (await import('../../core/sessions/prompt-inputs.js')).readSwitches()
       const asOf = copy.threadsCopyAsOf()
-      const said = ({ list: unshown, onTop }: ReturnType<typeof unshownOf>) => ({ copy: { ...(asOf ? { as_of: new Date(asOf).toISOString() } : {}), ...(node.absent.length ? { absent: node.absent } : {}), ...(onTop ? { on_top: onTop } : {}), ...(unshown.length ? { pending_writes: unshown } : {}) } })
+      const said = ({ list: unshown, onTop }: ReturnType<typeof unshownOf>) => ({ copy: { ...(asOf ? { as_of: new Date(asOf).toISOString() } : {}), ...(node.absent.length ? { absent: node.absent } : {}), ...(onTop ? { on_top: onTop } : {}), ...(unshown.length ? { pending_writes: unshown } : {}), ...(cut ? { pending_writes_cut: cut } : {}) } })
       const sent = res.json.bind(res)
       res.json = (body: unknown) => {
         // A thread this copy does not hold may well be on the leader: another task's, or one opened since.

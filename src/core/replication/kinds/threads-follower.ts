@@ -1,5 +1,5 @@
 /**
- * The follower's side of the `threads` copy kind (threads.ts, rows: threads-wire.ts), on a host replica.
+ * The follower's side of the `threads` copy kind (threads.ts, rows: threads-wire.ts), on a host replica and on the companion.
  *
  *   cache/replica/threads.json                     the round's state: each row's hash
  *   cache/replica/threads/<task>/node.json         the node row: its threads and the hash of each part
@@ -198,7 +198,6 @@ export function threadsFollower(): RowSetFollower {
     ordered: false,
     digest: true,
     serial: (fn) => serial(fn),
-    // Said here too, not only at the door (index.ts): the companion never holds a person's Threads.
     refuse: async () => (keepsCopies(THREADS_KIND_NAME) ? copyRefusal() : { status: 404, error: 'unknown_kind' }),
     load,
     save,

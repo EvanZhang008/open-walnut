@@ -31,6 +31,7 @@ import { pureLeaderNow, setPureLeaderSwitch } from '../org/pure-leader-switch.js
 import { openParentsGeneration, refreshOpenParents } from '../org/leads-others.js'
 import { ownReadbackEnabled } from './own-readback-mark.js'
 import { promptRollback } from './prompt-blocks.js'
+import { followerKind } from '../server-role.js'
 
 /**
  * The switches, from one read of the config. A fallback config (the file unreadable) is no reading of them.
@@ -39,7 +40,10 @@ import { promptRollback } from './prompt-blocks.js'
 export async function readSwitches(): Promise<void> {
   try {
     const [{ getConfig, isFallbackConfig, readsSwitches }, { experimentalEnabled }] = await Promise.all([import('../config-manager.js'), import('../experimental.js')])
-    const config = await getConfig()
+    const own = await getConfig()
+    // The companion's own config is not the user's: the switches he set are in its copy of the leader's (as replica-takeover.ts leaderExperimentOn).
+    const set = followerKind() === 'companion' ? await (await import('../replication/kinds/config.js')).readConfigCopy() : null
+    const config = set ? { ...own, experimental: set.experimental } as typeof own : own
     const flags = config.experimental
     // Threads as a whole (keeps-threads.ts): an install with no config.yaml yet reads it too, at its default.
     if (readsSwitches(config)) setThreadsOn(experimentalEnabled(flags, 'threads'))

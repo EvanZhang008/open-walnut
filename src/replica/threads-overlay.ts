@@ -207,7 +207,23 @@ export function writesOfNode(file: ThreadsFile, writes: readonly HeldThreadWrite
 type Source = () => Promise<HeldThreadWrite[]>
 let source: Source | null = null
 export function installHeldThreadWrites(s: Source | null): void { source = s }
-export async function heldThreadWrites(): Promise<HeldThreadWrite[]> { return source ? source() : [] }
+export async function heldThreadWrites(): Promise<HeldThreadWrite[]> { return source ? source() : relayed.writes }
+
+/**
+ * On the companion, which keeps the copy of its own machine's Threads but not that machine's journal:
+ * what the daemon there held at its last thread read (it sends all of it with each one). `cut`: how many
+ * older ones its frame had no room for, so an answer can say they are kept.
+ */
+let relayed: { writes: HeldThreadWrite[]; cut: number } = { writes: [], cut: 0 }
+export function noteRelayedThreadWrites(writes: unknown, cut: unknown): void {
+  const rows = Array.isArray(writes) ? writes as Array<Partial<HeldThreadWrite> | null> : []
+  relayed = {
+    writes: rows.filter((w): w is HeldThreadWrite => !!w && typeof w.opId === 'string' && typeof w.seq === 'number' && typeof w.at === 'number' && typeof w.op === 'string' && !!w.args && typeof w.args === 'object')
+      .map((w) => ({ ...w, state: 'pending' as const })),
+    cut: typeof cut === 'number' && cut > 0 ? cut : 0,
+  }
+}
+export function relayedWritesCut(): number { return source ? 0 : relayed.cut }
 
 const made = new WeakMap<ThreadsFile, { sig: string; result: ThreadsOverlayResult }>()
 /** One text for the writes on a node: another one, another answer. */

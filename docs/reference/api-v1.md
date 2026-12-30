@@ -2475,7 +2475,7 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   than that someone is on it (`ack_answers` naming that message) reads them like an answer: only their
   read mark is written, as of the time of those words (never the click's), so the result that replaces
   them is unread again; the question still waits for its result.
-- On the companion, which keeps no Threads, both reads answer `503 primary_only` (the Mac out of reach,
+- On the companion, which keeps no Threads but those of the tasks that run on its own machine (read by the sessions there alone, `threads-copy-read.ts`), both reads answer `503 primary_only` (the Mac out of reach,
   or its answer too large to carry back), never an empty list. An older companion answered an
   empty list there: a client that sees none while the node's `user_status.threads.shown` counts
   some says it could not read them.

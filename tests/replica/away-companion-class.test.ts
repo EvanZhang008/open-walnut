@@ -37,7 +37,7 @@ import { listOps } from '../../src/ops/index.js'
 import { AWAY_OP_DECISIONS, opsAnsweredHere, type AwayOpDecision } from '../../src/replica/away-op-decisions.js'
 import { OWN_TASK_OPS } from '../../src/replica/kept-local-calls.js'
 import { classify, ROUTE_TABLE } from '../../src/replica/route-table.js'
-import { gatewayTakes, LEADER_OPS } from '../../src/core/leader/backup-gateway.js'
+import { BOX_THREAD_READS, gatewayTakes, LEADER_OPS } from '../../src/core/leader/backup-gateway.js'
 import { COMPANION_FIELD_OPS } from '../../src/core/offline-merge/companion-task-fields.js'
 import { LED_ASK_OPS } from '../../src/core/leader/led-asks-gateway.js'
 import { CARD_RECORD_OP, HOST_ACTS_OPS } from '../../src/providers/away-host-answers-core.js'
@@ -147,7 +147,8 @@ const facts = (): CompanionFacts => ({
   // an approval's ask leaves that check with led asks on and reaches the companion.
   keptLocalOps: [...keptLocalHeldOps(), ...Object.keys(OWN_TASK_OPS), ...LED_ASK_OPS],
   // The ops the gateway checks for a task kept off the hosts before it runs them (companion-field-calls.ts).
-  companionRefusesKept: Object.keys(COMPANION_FIELD_OPS),
+  // A thread read is made from a copy that holds none of them (replication/kinds/threads.ts).
+  companionRefusesKept: [...Object.keys(COMPANION_FIELD_OPS), ...BOX_THREAD_READS],
   hostActs: HOST_ACTS_OPS,
   daemonAnswers: [CARD_RECORD_OP],
   bridgeAllowed: bridgeAllowed(),
@@ -168,7 +169,7 @@ describe('every call a host cannot answer while the Mac is away says what the co
     expect(f.bridgeAllowed.length).toBeGreaterThan(20)
     for (const op of ['host_list', 'host_get', ...LEADER_OPS, 'task_send', 'task_start', 'approval_request']) expect(gatewayTakes(op), op).toBe(true)
     for (const op of ['host_exec', 'host_load', 'op_card_record', 'thread_update']) expect(gatewayTakes(op), op).toBe(false)
-    expect(f.companionRefusesKept).toEqual(['task_watch', 'brief_write'])
+    expect(f.companionRefusesKept).toEqual(['task_watch', 'brief_write', 'thread_list', 'thread_get'])
     expect(holdsWhenNothingTook('thread_update')).toBe(true)
     expect(holdsWhenNothingTook('host_exec')).toBe(false)
     expect(f.keptLocalOps).toEqual(expect.arrayContaining(['board_set', 'thread_update', 'approval_request']))

@@ -85,7 +85,7 @@ export interface CopyKind<Row> extends LeaderKind<Row> {
   owners: RowOwners<Row>
   /** A host takes only the rows of the tasks kept off it (host-private.ts OwnedKind.keptOnly). */
   keptOnly?: true
-  /** A host takes only the rows of the tasks that live on it, no other target any (host-private.ts OwnedKind.livesHereOnly). */
+  /** A target takes only the rows of the tasks that live on its machine (host-private.ts OwnedKind.livesHereOnly). */
   livesHereOnly?: true
   /** Calls `soon` whenever the kind's store wrote. Returns the stop. */
   watch(soon: () => void): () => void
@@ -255,8 +255,7 @@ async function copyRound(kinds: readonly CopyKind<any>[], deps: CopyKindsDeps): 
       let taken: KindManifest<unknown>
       try {
         // Only a kind of owned rows reads the privacy (a task-free kind is the same for every target).
-        if (kind.livesHereOnly && !leavesOutPrivate(target)) continue
-        taken = leavesOutPrivate(target) && readsPrivacy(kind)
+        taken = kind.livesHereOnly || (leavesOutPrivate(target) && readsPrivacy(kind))
           ? await hostManifest(kind, manifest, kind.livesHereOnly ? await withTasksHere(await privacyHere(), target, await (places ??= livingPlacesNow())) : await privacyHere(), resolve) : manifest
       } catch (err) {
         // Never the whole manifest instead: a host that cannot be told what to leave out gets nothing this round.

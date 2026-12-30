@@ -34,7 +34,8 @@
  * The cloud companion is not filtered: it is the user's own server that answers his phone while
  * the Mac is away, it creates Local tasks itself (task-manager.ts, the companion's create path),
  * and the phone shows them there. The rule is about a host, a machine the user works on that
- * may be shared.
+ * may be shared. A `livesHereOnly` kind asks of the companion what it asks of any machine: it gets
+ * the rows of the tasks that run on it, and a held one that runs elsewhere stays out.
  */
 
 import type { SessionRecord, Task } from '../types.js'
@@ -66,7 +67,7 @@ export interface OwnedKind<Row> {
   derivedFrom?: string
   /** The list of what a host lacks (kinds/local-tasks.ts, keyed by task id): it takes only the rows of the tasks kept off it. */
   keptOnly?: true
-  /** The opposite question (kinds/threads.ts): a host takes only the rows of the tasks that live on it (livingPlaces). */
+  /** The opposite question (kinds/threads.ts): a machine takes only the rows of the tasks that live on it (livingPlaces), the companion's own too. */
   livesHereOnly?: true
 }
 
@@ -245,9 +246,13 @@ export function privacyOnHost(p: HostPrivacy, names: readonly string[]): HostPri
   return p.forHost ? p.forHost(names) : p
 }
 
-/** Every name the leader reaches a copy target's machine by (replica-targets.ts `host:<key>`). */
+/**
+ * Every name the leader reaches a copy target's machine by (replica-targets.ts `host:<key>`). The
+ * companion's machine is a host of its own (hosts/cloud-box-host.ts): what lives there is what runs there.
+ */
 async function namesOfTarget(target: { id: string }): Promise<string[]> {
   const { hostNamesOf } = await import('../session-channel/start-task-rows.js')
+  if (target.id === 'companion') return hostNamesOf((await import('../hosts/cloud-box-host.js')).CLOUD_BOX_HOST_ALIAS)
   return hostNamesOf(target.id.startsWith('host:') ? target.id.slice('host:'.length) : target.id)
 }
 

@@ -37,6 +37,8 @@ export interface LedCallOpts {
   /** The caller proof the host's Walnut server writes; given, it goes with any op (a cancel too). */
   proof?: unknown
   noProof?: true
+  /** More fields of the frame, as a host's process manager adds them. */
+  frame?: Record<string, unknown>
 }
 
 /** A host's Walnut server as the companion sees it: its bridge, its leader book, the calls it relays. */
@@ -116,6 +118,7 @@ export async function fakeLedHost(world: LedHostWorld, alias: string, capabiliti
         walnutId: world.walnutId, epoch: opts.epoch ?? book.epoch, answerInMs: 25_000,
         // The host's own naming of the session (offline-host-core.ts callerOf).
         caller: { ...(taskId ? { taskId } : {}), title: own.title, host: alias },
+        ...opts.frame,
       })
     }),
   }

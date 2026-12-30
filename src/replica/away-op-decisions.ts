@@ -151,7 +151,7 @@ const LED_ASK = '; a cloud companion that leads this host and keeps led asks tak
 /** Threads are the leader's records; a host keeps a copy of those of the tasks that live on it (core/replication/kinds/threads.ts). */
 const THREADS_COPY = 'the Threads of a task that runs on this host, or is under one that does, from this host\'s copy (web/routes/threads-copy-read.ts; the answer says it is a copy and as of when); any other task\'s need the leader (threads_need_leader)'
 const THREADS_READ = 'src/web/routes/threads-copy-read.ts'
-const P_THREADS = partRefused('the Threads of a task that does not live on this host (threads_need_leader)')
+const P_THREADS = companionAnswers('only for a session on the companion\'s own machine, from its copy of the Threads of the tasks that run there (core/leader/backup-gateway.ts BOX_THREAD_READS): the copy holds none of a task kept off that machine. Any other host\'s call takes nothing there, and this host\'s refusal stands (threads_need_leader)', true)
 /** A conversation is read on the host its session runs on. */
 const P_SESSION_ELSEWHERE = partRefused('the conversation of a session that runs elsewhere (session_on_mac: it is on that host, and no copy of the leader\'s holds it)')
 

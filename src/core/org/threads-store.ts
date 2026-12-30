@@ -8,7 +8,7 @@
  *
  * Only the leader keeps them. A host replica holds a read-only copy of the threads of the tasks that
  * live on it, in a folder of its own (replication/kinds/threads-follower.ts), read here only inside
- * threads-copy-scope.ts; the companion has none. Writes are refused on both, the way Board writes are.
+ * threads-copy-scope.ts; the companion holds those of the tasks that run on its own machine, the same way. Writes are refused on both, the way Board writes are.
  */
 import { markThreadsReadOnly, setKeptFreeze } from './thread-kept.js';
 import type { AnswerSkip, TurnOwn } from './thread-answer-write.js';

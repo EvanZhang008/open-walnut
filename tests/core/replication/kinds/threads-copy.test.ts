@@ -229,15 +229,43 @@ describe('what wakes a round', () => {
 })
 
 describe('the companion', () => {
-  it('is never sent the kind, and refuses it, an older or a newer one alike', async () => {
-    const companion = answeredAs('companion', { id: 'companion', kind: 'companion', program: undefined })
-    expect(await round(companion)).toBeUndefined()
-    expect(h.calls).toHaveLength(0)
-    for (const op of ['sync', 'put', 'status', 'purge']) {
-      const r = await companion.post({ op, kind: 'threads', schemaVersion: 1, entries: [], rows: [], asOf: Date.now() })
-      expect(r).toMatchObject({ ok: false, status: 404, error: 'unknown_kind' })
-    }
-    expect(fs.existsSync(copyDir())).toBe(false)
+  const companion = () => answeredAs('companion', { id: 'companion', kind: 'companion', program: undefined })
+  const onCompanion = async <T>(fn: () => Promise<T>): Promise<T> => { role('companion'); try { return await fn() } finally { role('leader') } }
+  const nodesThere = () => onCompanion(async () => (await copiedThreadNodes()).sort())
+
+  it('holds those of the tasks that run on its own machine and under them, never another host\'s nor a held one that runs elsewhere', async () => {
+    store.tasks.push(task('box-lead'), task('box-kid', { parent_task_id: 'box-lead' }), task('box-held', { parent_task_id: 'box-lead', sync_hold: HOLD }),
+      task('box-private', { parent_task_id: 'box-lead', sync_hold: HOLD }))
+    store.sessions.push(session('s-box', 'box-lead', '__cloudbox__'), session('s-box-held', 'box-held', '__cloudbox__'), session('s-private', 'box-private', '__local__'))
+    for (const id of ['box-lead', 'box-kid', 'box-held', 'box-private']) await writeLeader(threadsOf(id, [`${id} one`]))
+    expect(await round(companion())).toMatchObject({ action: 'synced' })
+    expect(await nodesThere()).toEqual(['box-held', 'box-kid', 'box-lead'])
+    const sent = h.calls.map((c) => c.text).join('\n')
+    for (const id of ['box-private', 'lead-0001', 'worker-01', 'held-here', 'mac-task', 'other-host']) expect(sent, `${id} never crossed the link`).not.toContain(id)
+  })
+
+  it('drops what moved off its machine, the copy alone', async () => {
+    store.tasks.push(task('box-lead'))
+    store.sessions.push(session('s-box', 'box-lead', '__cloudbox__'))
+    await writeLeader(threadsOf('box-lead', ['box-lead one']))
+    await round(companion())
+    expect(await nodesThere()).toEqual(['box-lead'])
+    const before = originals()
+    store.sessions = store.sessions.map((s) => (s.claudeSessionId === 's-box' ? { ...s, host: 'devbox' } : s))
+    await round(companion())
+    expect(await nodesThere()).toEqual([])
+    expect(originals()).toEqual(before)
+  })
+
+  it('with no task on its machine it is sent none', async () => {
+    await round(companion())
+    expect(await nodesThere()).toEqual([])
+    expect(h.calls.map((c) => c.text).join('\n')).not.toContain('lead-0001')
+  })
+
+  it('an older one that knows no such kind rests it', async () => {
+    const older: CopyTarget = { ...companion(), post: async () => ({ ok: false, outcome: 'unsupported', status: 404, error: 'unknown_kind' }) }
+    expect(await round(older)).toMatchObject({ action: 'unsupported' })
   })
 
   it('an older host that knows no such kind rests it', async () => {

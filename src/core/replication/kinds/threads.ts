@@ -5,9 +5,10 @@
  * and so does every task under it but a held one that runs elsewhere: host-private.ts livingPlaces,
  * the one kind that asks what a host may hold instead of what it must not (`livesHereOnly`).
  *
- * Hosts only. The companion keeps no Threads (gate.ts COMPANION_COPY_KINDS): it is never sent the kind,
- * and refuses it. It goes with a host's choice of the sessions copy: a host that keeps no sessions of
- * the leader's keeps none of their Threads.
+ * The companion's own machine is such a host (`__cloudbox__`): the companion holds the Threads of the tasks
+ * that run there and answers that machine's sessions from them (leader/backup-gateway.ts BOX_THREAD_READS).
+ * It goes with a target's choice of the sessions copy: one that keeps no sessions of the leader's keeps none
+ * of their Threads.
  *
  * Rows: threads-wire.ts. A round reads a node again only when its version moved (threads-store.ts
  * threadsVersion), a turn of the event loop after each part (threadParts), and only a node of a task that
