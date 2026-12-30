@@ -124,6 +124,17 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect(rec(next).sawTo).not.toBe(next)
   })
 
+  it('the step after a way back: what the agent had before it is had still, though the way back took the Request off his message', async () => {
+    const node = `garden-req-${++n}`, id = (await his(node, 'Is the pump on?')).thread.id
+    await agent(node, id, { state: 'answered', reply: 'It is on.' })
+    await his(node, 'And the hose?', id); await agent(node, id, { state: 'answered', reply: 'The hose is coiled.' })
+    const t = JSON.parse(JSON.stringify(await read(node, id))) as Any, bare = ({ in: _in, ...m }: Any): Any => m
+    expect(t.reqs.at(-1)).toMatchObject({ said: 'done', sawTo: t.messages.at(-1).id })
+    // What was written since the step keeps its Request, here the last answer; all before it lost it.
+    const half = { ...t, messages: t.messages.map((m: Any, i: number) => ({ ...bare(m), ...(m.replies ? { replies: i === t.messages.length - 1 ? m.replies : m.replies.map(bare) } : {}) })) }
+    expect((recordsPut(half, (x) => x as Any, Date.now()).made as Any).reqs).toEqual(t.reqs)
+  })
+
   it.each(['the later message', 'the first message'])('a split inside one Request leaves two, and what is said of one is not said of the other: %s leaves', async (which) => {
     const node = `garden-req-${++n}`, f = await his(node, 'Dig the beds.'), id = f.thread.id, m1 = f.message.id, m2 = (await his(node, 'And how deep?', id)).message.id
     await agent(node, id, { state: 'working', reply: 'I dig them.' })

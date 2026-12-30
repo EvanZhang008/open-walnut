@@ -3,7 +3,8 @@
  * The Requests are those the card draws today, so nothing he sees changes, and nothing else of the card does. Where two cards were merged and
  * words of one only stand beside a Request of the other, they get one of their own, and the card is named (`beside`). Messages in no Request of the
  * card stay without one and are named (`none`), as is a card whose Requests, read back from what would be stored, are not the ones drawn
- * (`apart`): it stays as it is. Asked again, it puts right a card an older release wrote on since. Pure.
+ * (`apart`): it stays as it is. Asked again, it puts right a card an older release wrote on since, or a way
+ * back left half done: after any way back it runs again before anything reads the records. Pure.
  */
 import { drawnRequests } from './request-groups.js';
 import { requestsApart, seenIn, withRecords } from './request-records.js';

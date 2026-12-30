@@ -170,17 +170,18 @@ export function recordsGoOn(was: readonly OrgThread[], now: readonly OrgThread[]
   return out;
 }
 
-/** Which messages of his the agent had, by the records of `threads`: those of a Request up to its `sawTo`. */
+/** Which messages of his the agent had, by the records of `threads`: those of a Request up to its `sawTo`, which counts though it names no Request itself (a way back took that off it). */
 export function seenIn(threads: readonly OrgThread[]): (id: string) => boolean {
   const build = (): Set<string> => {
     const out = new Set<string>();
     for (const t of threads) {
       if (away(t) || !Array.isArray(t.reqs)) continue;
-      const saw = new Map(t.reqs.map((r) => [r.id, r.sawTo])), past = new Set<string>();
+      const saw = new Map(t.reqs.map((r) => [r.id, r.sawTo])), past = new Set<string>(), named = new Map(t.reqs.flatMap((r) => (r.sawTo ? [[r.sawTo, r.id] as const] : [])));
       for (const m of [...(t.messages as Msg[])].reverse()) {
-        if (m.in === undefined) continue;
-        if (saw.get(m.in) === m.id) past.add(m.in);
-        if (past.has(m.in)) out.add(m.id);
+        const of = m.in ?? named.get(m.id);
+        if (of === undefined) continue;
+        if (saw.get(of) === m.id) past.add(of);
+        if (past.has(of)) out.add(m.id);
       }
     }
     return out;
