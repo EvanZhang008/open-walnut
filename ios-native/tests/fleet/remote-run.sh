@@ -14,8 +14,8 @@
 # would give). Pass the --min-idle and --max-load your runs pass (ios-fleet-test.sh: 25 and 2, the
 # defaults). It takes about 5 to 15 s (own-load's samples, a 5 s idle sample, pmset, the queue's
 # gate). A trigger that waits for a Mac asks this, never a copy of part of it
-# (mac-free-check.sh; 2026-12-17: a check that read only load and memory fired 23 times in 12 hours
-# while each run it started was refused busy by a deploy, the lane's queue or memory).
+# (mac-free-check.sh): a check that reads only load and memory can fire again and again while each
+# run it starts is refused busy by a deploy, the lane's queue or memory.
 #   unit   xcodebuild test -only-testing:WalnutTests ARGS
 #   ui     tests/ui/run-ui-tests.sh ARGS (the pairing-aware XCUITest runner); with --stub, paired
 #          to tests/ui/mid-turn-stub-server.mjs (tests/ui/with-ui-stub.sh, its log out/stub.log);
@@ -153,15 +153,14 @@ FLEET_LENT_LANE=""
 # A CI runner nobody sits at (--runner) has no person to keep its Mac for: none of these apply.
 if [ "$RUNNER" = 0 ]; then
   fleet_lent_lane "$HOME/.config/walnut/fleet.env" || refuse 64 "$FLEET_LENT_ERROR" failed
-  # A voice, microphone or audio run runs on no Mac (2026-11-08, the CEO's rule: never where a person
-  # sits; 2026-11-26, the Walnut VP: the user's Macs, a colleague's and any home computer never make a
-  # sound, so no Mac is one that may, ~/.config/walnut/no-audio or not). Refused as failed, not busy:
+  # A voice, microphone or audio run runs on no Mac of the fleet: a person may be near any of them, so
+  # none may make a sound, ~/.config/walnut/no-audio or not. Refused as failed, not busy:
   # no other Mac takes it either. GitHub Actions' iOS UI job runs these tests.
   if [ -n "$AUDIO_WHY" ]; then
     refuse 64 "this run touches voice, the microphone or audio ($AUDIO_WHY): no Mac of the fleet runs one, since none may make a sound; GitHub Actions' iOS UI job runs these tests" failed
   fi
   # A Mac on hold starts no run, and one that keeps its nights quiet none from 22:00 to 08:00 Pacific
-  # (2026-11-08, the user: a computer at home made sound at night): HOLD (its first line says why)
+  # (a test run must not disturb anyone near the Mac at night): HOLD (its first line says why)
   # or NIGHT-QUIET beside its lent simulator queue, or ~/.config/walnut/hold and night-quiet.
   # FLEET_TEST_PACIFIC_HOUR stands for the clock in tests. Before the queue place below: a hold or the
   # night is no turn to wait in line for, and a run kept queued through it would hold the lane's head.

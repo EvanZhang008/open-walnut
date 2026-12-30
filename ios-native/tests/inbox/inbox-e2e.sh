@@ -254,12 +254,12 @@ appId: $BUNDLE
 # ── a human free-text reply lands in the thread ─────────────────────────────
 - tapOn:
     id: "inbox.letter.replyField"
-- inputText: "does this also explain the Tuesday incident"
+- inputText: "does this also explain the late oven timer"
 - hideKeyboard
 - tapOn:
     id: "inbox.letter.send"
 - extendedWaitUntil:
-    visible: "does this also explain the Tuesday incident"
+    visible: "does this also explain the late oven timer"
     timeout: 25000
 - takeScreenshot: $WORK/04-thread-reply
 
@@ -294,7 +294,7 @@ if "tests pass" not in (answered.get("freeText") or ""):
 if letter.get("read") is not True:
     problems.append("opening the letter did not mark it read")
 human = [t for t in letter.get("thread", []) if t.get("from") == "human"]
-if not any("Tuesday incident" in (t.get("text") or "") for t in human):
+if not any("late oven timer" in (t.get("text") or "") for t in human):
     problems.append("human reply not in thread: %r" % [t.get("text") for t in human])
 if problems:
     print("SERVER-STATE MISMATCH:"); [print("  -", p) for p in problems]; raise SystemExit(1)

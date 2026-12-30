@@ -7,7 +7,7 @@
 // a queued bubble, and the banked message must go out exactly once after the turn
 // settles. A real model turn cannot be used to stage that. It ends when it feels
 // like it (so the mid-turn window is a race), its text is different every run,
-// and the only box that has one is the human's production Walnut on :3456, which
+// and it would need a production Walnut on :3456, which
 // this test layer is forbidden to write to. So the turn is staged instead: the
 // stub accepts the POST, answers 202 like the real route, opens the conversation
 // stream, emits a few frames, and then simply STOPS emitting until the test says
@@ -206,8 +206,8 @@
 //                               (peer-message-server.mjs `opening`), with a message received later.
 //   POST /__stub/session-short-tail?on=1[&hold=1][&ring=1] → a busy session read from its host while
 //                               the leader is away, as the replica answered before its tail
-//                               window grew (SessionLeaderAwayUITests; 2026-12-11, the owner's
-//                               phone): twelve new rows of a turn with no user row join the
+//                               window grew (SessionLeaderAwayUITests):
+//                               twelve new rows of a turn with no user row join the
 //                               transcript and every read from here answers only the newest 13
 //                               of them (`rich: false`, `truncated: false`), the line answers
 //                               empty, a send is 202 {messageId} and its row names it. `hold=1`
@@ -220,8 +220,8 @@
 //                               rows joining the transcript as the host's file grows.
 //   POST /__stub/session-leader?away=1|0 → the computer that leads (the Mac) goes
 //                               away / returns while the session's own host stays
-//                               linked (SessionLeaderAwayUITests; 2026-12-08, the
-//                               owner's phone). Away: the transcript is the copy
+//                               linked (SessionLeaderAwayUITests).
+//                               Away: the transcript is the copy
 //                               synced before it left (the replica's fallback), the
 //                               line (GET …/queue) answers 503 bridge_offline, a send
 //                               is still delivered straight to the host (202
@@ -1643,7 +1643,7 @@ function answerInbox(p, req, res, raw, url) {
 // ── Letter replies + voice (LetterReplyUITests) ─────────────────────────────
 //   POST /__stub/letter-reply?seed=1 → three letters join the inbox:
 //          lt-stub-reply-a  from the work session (`sess-stub-lane`, task
-//                           `task-stub-work`), stamped taskTitle "Promotion
+//                           `task-stub-work`), stamped taskTitle "Seed list
 //                           check-in". Turn /__stub/work-session?on=1 on too and
 //                           the phone's tasks store knows that task as "Stub work
 //                           task", and the session page opens.
@@ -1777,11 +1777,11 @@ function seedReplyLetters() {
   inboxLetters = inboxLetters.filter((l) => !l.id.startsWith('lt-stub-reply-'))
   inboxLetters.push(
     {
-      id: 'lt-stub-reply-a', subject: 'Promotion check-in: three items need your read', type: 'review',
+      id: 'lt-stub-reply-a', subject: 'Seed list check-in: three items need your read', type: 'review',
       bodyFormat: 'markdown', textPreview: 'The draft is ready. Three items need your read before Friday.',
       sender: {
-        sessionId: REPLY_SESSION_ID, sessionTitle: 'Promotion check-in', taskId: REPLY_TASK_ID,
-        taskTitle: 'Promotion check-in', host: '',
+        sessionId: REPLY_SESSION_ID, sessionTitle: 'Seed list check-in', taskId: REPLY_TASK_ID,
+        taskTitle: 'Seed list check-in', host: '',
       },
       createdAt: now - 3 * 60_000, read: false, pinned: true, archived: false,
       thread: [{ from: 'agent', text: 'I drafted the summary. Tell me what to change.', at: now - 2 * 60_000 }],
@@ -2472,9 +2472,9 @@ function answerModelSheetFacts(p, req, res) {
     return json(res, 200, {
       cost: {
         sessionId: LANE_SESSION_ID, engine: 'claude', source: 'claude-transcript', status: 'priced',
-        totalUsd: 102.31, responses: 1052, unpricedResponses: 0,
-        models: [{ model: 'claude-fable-5-1', speed: 'standard', responses: 1052, costUsd: 102.31, unpricedResponses: 0 }],
-        firstAt: '2026-11-19T15:00:00.000Z', lastAt: '2026-11-21T08:00:00.000Z', apiDurationMs: 3_960_000,
+        totalUsd: 123.45, responses: 1000, unpricedResponses: 0,
+        models: [{ model: 'claude-fable-5-1', speed: 'standard', responses: 1000, costUsd: 123.45, unpricedResponses: 0 }],
+        firstAt: '2026-01-01T00:00:00.000Z', lastAt: '2026-01-02T00:00:00.000Z', apiDurationMs: 3_600_000,
         prices: { source: 'litellm' },
       },
       budget: null,

@@ -21,8 +21,8 @@ add '{"type":"login","title":"Fastmail","username":"jordan@example.test","passwo
 add '{"type":"login","title":"Notion","username":"jordan@example.test","password":"Fake-Notion-Pass-5!","urls":["notion.so"]}'
 add '{"type":"login","title":"Cloudflare","username":"jordan-admin@example.test","password":"Fake-Cf-Pass-8!","urls":["dash.cloudflare.com"],"totp":"MFRGGZDFMZTWQ2LKNNWG23TPOBYXE43U"}'
 add '{"type":"login","title":"Local test site","username":"tester@example.test","password":"Fake-Local-Pass-1!","urls":["http://localhost:8765"],"totp":"GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"}'
-add '{"type":"login","title":"Café Wi-Fi","username":"guest","password":"Fake-Wifi-été-4","urls":["router.example.test"],"notes":"Second floor, near the window 🌰"}'
-add '{"type":"note","title":"Apartment door code","notes":"Front door: 4821#\nMailbox: 17"}'
+add '{"type":"login","title":"Café Wi-Fi","username":"guest","password":"Fake-Wifi-été-4","urls":["router.example.test"],"notes":"Printed on the seed list 🌰"}'
+add '{"type":"note","title":"Allotment gate code","notes":"Fake sample note, not a real code\nSeed list: beans, basil, mint"}'
 add '{"type":"card","title":"Visa (test card)","card":{"holder":"Jordan Lee","number":"4242424242424242","expMonth":"08","expYear":"2029","code":"123","brand":"Visa"}}'
 add '{"type":"api_key","title":"OpenAI test key","envName":"OPENAI_API_KEY","password":"sk-test-not-a-real-key-000000"}'
 # A passkey saved the extension's way: begin, then the person's yes (the master password again).

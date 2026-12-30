@@ -39,10 +39,10 @@ const mail = (n: number, subject: string, actions: InboxItemAction[]) => ({
 const fresh = await sendLetter({
   subject: 'Mail reminder', type: 'review', markdown: 'Three emails need a look.',
   items: [
-    mail(1, 'Quarterly budget review: please confirm the final numbers before the Friday meeting', [{ id: 'read-1', kind: 'op', intent: 'mark_read' }]),
-    mail(2, 'Lease renewal', [{ id: 'read-2', kind: 'op', intent: 'mark_read' }]),
+    mail(1, 'Village library shelf labels: please confirm the final wording before the Friday opening', [{ id: 'read-1', kind: 'op', intent: 'mark_read' }]),
+    mail(2, 'Bakery order', [{ id: 'read-2', kind: 'op', intent: 'mark_read' }]),
     // Non-ASCII subject (CJK test data) to check the draft and the CEO text keep it whole.
-    mail(3, 'Conference talk accepted: \u4F1A\u8BAE\u901A\u77E5', [{ id: 'read-3', kind: 'op', intent: 'mark_read' }]),
+    mail(3, 'Paper boat race: \u7EB8\u8239\u6BD4\u8D5B', [{ id: 'read-3', kind: 'op', intent: 'mark_read' }]),
   ],
   sender: { sessionId: 'external', host: '__local__' },
 })
@@ -51,7 +51,7 @@ const fresh = await sendLetter({
 Object.assign(process.env, { VITEST: '1', WALNUT_TEST_LEGACY_TASK_INTENTS: '1' })
 const old = await sendLetter({
   subject: 'Older mail reminder', type: 'review', markdown: 'Sent before the content actions.',
-  items: [mail(4, 'Dentist appointment', [{ id: 'read-4', kind: 'op', intent: 'mark_read' }, { id: 'create-4', kind: 'op', intent: 'create_task' }])],
+  items: [mail(4, 'Garden seed list', [{ id: 'read-4', kind: 'op', intent: 'mark_read' }, { id: 'create-4', kind: 'op', intent: 'create_task' }])],
   sender: { sessionId: 'external', host: '__local__' },
 })
 delete process.env.VITEST
