@@ -147,18 +147,21 @@ function releaseSemaphore(): void {
  *  env is assigned OVER process env). */
 let userSettingsEnvCache: Record<string, string> | null = null;
 let userModelOverridesCache: Record<string, string> | null = null;
+let userFallbackModelCache: string[] = [];
 function loadUserSettings(): void {
   try {
     const raw = readFileSync(path.join(homedir(), '.claude', 'settings.json'), 'utf8');
-    const parsed = JSON.parse(raw) as { env?: Record<string, unknown>; modelOverrides?: Record<string, unknown> };
+    const parsed = JSON.parse(raw) as { env?: Record<string, unknown>; modelOverrides?: Record<string, unknown>; fallbackModel?: unknown };
     const strings = (o: Record<string, unknown> | undefined) => Object.fromEntries(
       Object.entries(o ?? {}).filter(([, v]) => typeof v === 'string'),
     ) as Record<string, string>;
     userSettingsEnvCache = strings(parsed.env);
     userModelOverridesCache = strings(parsed.modelOverrides);
+    userFallbackModelCache = [parsed.fallbackModel].flat().filter((m): m is string => typeof m === 'string' && m !== '');
   } catch {
     userSettingsEnvCache = {};
     userModelOverridesCache = {};
+    userFallbackModelCache = [];
   }
 }
 export function readUserSettingsEnv(): Record<string, string> {
@@ -172,20 +175,25 @@ export function readUserSettingsEnv(): Record<string, string> {
  * env var, so without this a slim child ignores the user's mapping and runs
  * the CLI's built-in model for the alias: on Bedrock that was Haiku 4.5 and
  * Sonnet 4.5 while every session of the same user ran the 5.5 models
- * (2026-10-07). Undefined when the user has no overrides.
+ * (2026-10-07). fallbackModel is the same: without it a child has no model to
+ * move to when its own is overloaded or unavailable, and retries that one until the outage
+ * ends. Undefined when the user set neither.
  */
 export function slimChildSettingsArg(): string | undefined {
   if (!userModelOverridesCache) loadUserSettings();
   const overrides = userModelOverridesCache!;
-  return Object.keys(overrides).length > 0
-    ? JSON.stringify({ modelOverrides: overrides })
-    : undefined;
+  const settings = {
+    ...(Object.keys(overrides).length > 0 ? { modelOverrides: overrides } : {}),
+    ...(userFallbackModelCache.length > 0 ? { fallbackModel: userFallbackModelCache } : {}),
+  };
+  return Object.keys(settings).length > 0 ? JSON.stringify(settings) : undefined;
 }
 
 /** Test hook. */
 export function _resetUserSettingsEnvCacheForTesting(): void {
   userSettingsEnvCache = null;
   userModelOverridesCache = null;
+  userFallbackModelCache = [];
 }
 
 // ── Core runner ──

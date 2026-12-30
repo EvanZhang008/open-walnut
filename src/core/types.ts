@@ -3956,7 +3956,7 @@ export interface SessionProfile {
   tools?: string[];
   /** Load none of the user's or the project's Claude Code settings (`--setting-sources ''`,
    *  `--strict-mcp-config`) and no Walnut session prompt: what the profile grants is all the
-   *  session gets. Their env and model aliases still apply. Local sessions only (an app's
+   *  session gets. Their env, model aliases and fallback models still apply. Local sessions only (an app's
    *  ai.run agent lane, src/core/ai/ai-agent.ts). */
   slim?: boolean;
 }

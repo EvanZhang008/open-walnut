@@ -3927,8 +3927,8 @@ export class ClaudeCodeSession {
     }
     // A slim profile (an app's ai.run agent lane, src/core/ai/ai-agent.ts) loads none of the
     // user's or the project's Claude Code settings, so their allow rules, hooks and MCP servers
-    // cannot widen what the profile grants. Their env (the auth, e.g. Bedrock) and model aliases
-    // come back through the settings arg below, the way micro-Claude children get them
+    // cannot widen what the profile grants. Their env (the auth, e.g. Bedrock), model aliases and
+    // fallback models come back through the settings arg below, the way micro-Claude children get them
     // (inline-subagent.ts). Local only: those settings are this machine's.
     const slim = profile?.slim === true && !host
     if (slim) sessionArgs.push('--setting-sources', '', '--strict-mcp-config')

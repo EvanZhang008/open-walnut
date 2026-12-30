@@ -144,7 +144,7 @@ function buildSpawn(spec: WarmSpec): { command: string; args: string[]; cwd: str
   // On a copy of the person's data (closeAccountDoors) no MCP server of his own loads: they reach his real accounts.
   if (accountDoorsClosedWhy()) args.push('--strict-mcp-config');
   if (spec.effort) args.push('--effort', spec.effort);
-  // The user's modelOverrides, so the alias resolves as their CLI resolves it.
+  // The user's modelOverrides and fallbackModel, so models resolve and move as in their CLI.
   const settings = slimChildSettingsArg();
   if (settings) args.push('--settings', settings);
   const cwd = tmpdir();
