@@ -32,6 +32,9 @@ struct VoiceHistoryEntry: Identifiable {
             }
             return audioURL == nil ? "Saved on server." : "Saved on iPhone and server."
         }
+        if local?.archiveState == VoiceArchiveChecks.removed {
+            return audioURL == nil ? "The server removed its copy to make room." : "Saved on iPhone. The server removed its copy to make room."
+        }
         return "Saved on iPhone. Backup pending."
     }
 

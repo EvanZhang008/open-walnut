@@ -39,7 +39,19 @@ enum SessionFirstRead {
         // wait for that before it asked.
         flights[sessionId] = Flight(read: Task.detached(priority: .userInitiated) {
             if await SessionPageCopy.isOnDisk(server: server, sessionId: sessionId) { return nil }
-            return try await api.sessionTranscript(id: sessionId, fresh: false, rich: false)
+            let asked = SessionOpenClock.now()
+            // On its own: the page takes the answer without waiting for the clock's turn.
+            func tell(answered: TimeInterval?) {
+                Task { @MainActor in SessionOpenClock.shared.earlyRead(sessionId, asked: asked, answered: answered) }
+            }
+            do {
+                let answer = try await api.sessionTranscript(id: sessionId, fresh: false, rich: false)
+                tell(answered: SessionOpenClock.now())
+                return answer
+            } catch {
+                tell(answered: nil)
+                throw error
+            }
         }, begun: now)
     }
 

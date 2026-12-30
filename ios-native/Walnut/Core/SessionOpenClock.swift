@@ -18,6 +18,12 @@ import UIKit.UIGestureRecognizerSubclass
 ///   run-loop turn ended);
 /// - `fresh`: the server's fresh page was in.
 ///
+/// Beside them `askMs` and `answerMs`: when the read begun as the page was built
+/// (`SessionFirstRead`) went to the server and when its answer was in (`-`: it asked nothing,
+/// or got no answer).
+/// 2026-12-30, build 406: a first open drew its rows at 326 ms, its first read in at 267, and no
+/// line said whether the asking or the answer was late.
+///
 /// Only opens he can watch count: a page that appears while the app runs in the background (a
 /// push woke it and it put back the last screen) starts no open, and an open the app leaves for
 /// the background ends unreported. 2026-12-19, build 303: twice a push woke the app, it put back
@@ -54,6 +60,8 @@ final class SessionOpenClock {
     private var opens: [String: Open] = [:]
     /// What each page found laid out ahead (`laidOut`), for the line its open leaves.
     private var layouts: [String: String] = [:]
+    /// When each page's early read asked and was answered (`earlyRead`), for the same line.
+    private var earlyReads: [String: (asked: TimeInterval, answered: TimeInterval?)] = [:]
     /// Rows drawn before their page's onAppear (`rowsDrawn`): when, and how many.
     private var drawnBeforePage: [String: (time: TimeInterval, count: Int)] = [:]
     /// With no tap, how long before its onAppear a page's first rows may have drawn.
@@ -106,6 +114,8 @@ final class SessionOpenClock {
     /// page's; `titles` rows whose task titles moved since; `unmade` a layout not finished yet;
     /// `none` nothing.
     func laidOut(_ session: String, _ found: String) { layouts[session] = found }
+    /// The read begun as the page was built, timed where it ran: this may come later.
+    func earlyRead(_ session: String, asked: TimeInterval, answered: TimeInterval?) { earlyReads[session] = (asked, answered) }
     func layoutForTesting(_ session: String) -> String? { layouts[session] }
 
     /// The page went away: an open it had not finished ends with it, unreported (a page that
@@ -113,6 +123,7 @@ final class SessionOpenClock {
     func pageLeft(_ session: String) {
         opens[session] = nil
         layouts[session] = nil
+        earlyReads[session] = nil
         drawnBeforePage[session] = nil
     }
 
@@ -121,6 +132,7 @@ final class SessionOpenClock {
     func appEnteredBackground() {
         opens.removeAll()
         layouts.removeAll()
+        earlyReads.removeAll()
         drawnBeforePage.removeAll()
         lastLift = nil
     }
@@ -161,6 +173,10 @@ final class SessionOpenClock {
         opens[session] = nil
         var meta = Self.meta(session: session, open)
         meta["layout"] = layouts.removeValue(forKey: session) ?? "-"
+        // One older than any open can use is an earlier page's.
+        let early = earlyReads.removeValue(forKey: session).flatMap { $0.asked > start - SessionFirstRead.usable ? $0 : nil }
+        meta["askMs"] = early.map { String(Self.ms($0.asked - start)) } ?? "-"
+        meta["answerMs"] = early?.answered.map { String(Self.ms($0 - start)) } ?? "-"
         AppLog.info("perf", "session open", meta)
         onReport?(meta)
     }
@@ -193,8 +209,13 @@ final class SessionOpenClock {
             window.addGestureRecognizer(watch)
         }
 
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            TouchFirst.touched(at: touches.map(\.timestamp).max() ?? event.timestamp)
+        }
+
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
             let time = touches.map(\.timestamp).max() ?? event.timestamp
+            TouchFirst.touched(at: time)
             MainActor.assumeIsolated { SessionOpenClock.shared.fingerLifted(at: time) }
             state = .failed
         }

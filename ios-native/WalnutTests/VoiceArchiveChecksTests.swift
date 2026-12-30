@@ -74,6 +74,44 @@ final class VoiceArchiveChecksTests: XCTestCase {
         XCTAssertTrue(other.due([recording("a", at: now)], cloud: nil, now: now.addingTimeInterval(5)).whole)
     }
 
+    /// A server that let a take go to stay within its limit has answered: no failed backup to ask
+    /// about at every return, but once a day like the rest, and only for that server.
+    func testATakeTheServerLetGoIsAskedAboutOnceADay() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("voice-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = VoiceRecordingStore(baseDir: dir)
+        try store.preserveOrThrow(id: "a", reason: "background")
+        try store.markBackup(id: "a", serverID: "a", primarySaved: true, origin: server, storage: "primary")
+        try store.noteBackupFailure(id: "a", message: "Recording was removed")
+        let checks = VoiceArchiveChecks(server: server, defaults: defaults)
+        let now = Date()
+        func due(_ cloud: String, _ after: TimeInterval) throws -> Int {
+            checks.due([try XCTUnwrap(store.recording(id: "a"))], cloud: cloud, now: now.addingTimeInterval(after)).recordings.count
+        }
+        checks.passed(at: now.addingTimeInterval(60))
+        XCTAssertEqual(try due(server, 120), 1, "a failed backup is owed")
+        try store.markBackupLetGo(id: "a", origin: server)
+        XCTAssertNil(store.recording(id: "a")?.backupError)
+        XCTAssertEqual(store.recording(id: "a")?.serverID, "a")
+        XCTAssertEqual(try due(server, 120), 0, "asked again for what the server has answered")
+        XCTAssertEqual(try due(server, VoiceArchiveChecks.every + 61), 1)
+        var take = try XCTUnwrap(store.recording(id: "a"))
+        take.audioAvailable = true
+        XCTAssertFalse(VoiceArchiveChecks.settled(take, cloud: "https://other.invalid"), "another server has said nothing about it")
+        take.audioAvailable = false
+        XCTAssertTrue(VoiceArchiveChecks.settled(take, cloud: "https://other.invalid"), "no audio is left to give it")
+    }
+
+    func testOnlyTheServersOwnWordCountsAsLetGo() {
+        func answer(_ status: Int, _ code: String) -> APIError {
+            .server(status: status, code: code, message: "", serverHash: nil, serverContent: nil)
+        }
+        XCTAssertTrue(answer(410, "removed").isVoiceRemoved)
+        XCTAssertFalse(answer(410, "gone").isVoiceRemoved)
+        XCTAssertFalse(answer(404, "not_found").isVoiceRemoved)
+        XCTAssertFalse(answer(502, "removed").isVoiceRemoved)
+    }
+
     /// What a recording's file says already is not written again: a write syncs the disk twice.
     func testMarkingABackupThatIsMarkedWritesNothing() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("voice-\(UUID().uuidString)")

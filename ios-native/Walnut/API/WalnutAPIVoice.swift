@@ -39,6 +39,14 @@ struct VoiceArchivePage: Decodable, Sendable {
     let nextBefore: String?
 }
 
+extension APIError {
+    /// The server took its copy of a recording out to stay within its limit (410 `removed`).
+    var isVoiceRemoved: Bool {
+        if case let .server(status, code, _, _, _) = self { return status == 410 && code == "removed" }
+        return false
+    }
+}
+
 extension WalnutAPI {
     static let voiceChunkBytes = 256 * 1024
 
@@ -93,7 +101,13 @@ extension WalnutAPI {
         } catch let error as APIError {
             guard VoiceRetryPlan.classify(error) == .transport,
                   let current, !ServerRoute.sameOrigin(preferred, current) else { throw error }
-            return try await uploadVoice(audioURL: audioURL, recording: recording, origin: current)
+            do {
+                return try await uploadVoice(audioURL: audioURL, recording: recording, origin: current)
+            } catch let second as APIError where second.isVoiceRemoved {
+                // Each server keeps its recordings within a limit of its own: what this one let go
+                // says nothing about the one that did not answer, and it is asked again.
+                throw error
+            }
         }
     }
 

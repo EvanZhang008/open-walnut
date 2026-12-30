@@ -169,6 +169,16 @@ extension VoiceRecordingStore {
         }
     }
 
+    /// The server at `origin` let its copy go (`VoiceArchiveChecks.removed`): no failure.
+    /// The take and its words on this phone stay as they are.
+    func markBackupLetGo(id: String, origin: String) throws {
+        try update(id: id) { side in
+            side.archiveState = VoiceArchiveChecks.removed
+            side.archiveOrigin = origin
+            side.backupError = nil
+        }
+    }
+
     /// Failure diagnostics do not erase an earlier durable acknowledgement.
     func noteBackupFailure(id: String, message: String) throws {
         try update(id: id) { side in

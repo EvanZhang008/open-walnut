@@ -99,6 +99,43 @@ final class VoiceHistoryAPITests: XCTestCase {
         XCTAssertTrue(Refuses.body.contains(#""surface":"voice:first""#), Refuses.body)
     }
 
+    /// The first server is down (502) and the one asked in its place let the take go (410).
+    private final class DownThenLetGo: URLProtocol {
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func startLoading() {
+            let down = request.url?.host == "first.invalid"
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: down ? 502 : 410, httpVersion: nil,
+                                                                  headerFields: ["Content-Type": "application/json"])!, cacheStoragePolicy: .notAllowed)
+            let code = down ? "bad_gateway" : "removed"
+            client?.urlProtocol(self, didLoad: Data(#"{"error":{"code":"\#(code)","message":"No."}}"#.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        }
+        override func stopLoading() {}
+    }
+
+    /// One server's word is not the other's: the take stays owed to the one that did not answer.
+    func testATakeAnotherServerLetGoIsStillOwedToTheOneThatWasDown() async throws {
+        let store = VoiceRecordingStore(baseDir: directory)
+        let id = UUID().uuidString
+        let url = store.newRecordingURL(id: id)
+        try Data([1, 2, 3]).write(to: url)
+        XCTAssertTrue(store.preserve(id: id, reason: "recorded"))
+        var take = try XCTUnwrap(store.recording(id: id))
+        let api = WalnutAPI(protocolClasses: [DownThenLetGo.self])
+        func refusal() async -> APIError? {
+            do { _ = try await api.archiveVoice(audioURL: url, recording: take); return nil } catch { return error as? APIError }
+        }
+        AppConfig.processServerURLOverride = URL(string: "https://second.invalid")
+        take.archiveOrigin = "https://second.invalid"
+        let own = await refusal()
+        XCTAssertEqual(own?.isVoiceRemoved, true, "the server's own word")
+        take.archiveOrigin = "https://first.invalid"
+        let other = await refusal()
+        XCTAssertNotNil(other)
+        XCTAssertEqual(other?.isVoiceRemoved, false, "the second server's word was taken for the first's")
+    }
+
     func testLocalAndRemoteHistoryMergeWithoutLosingTranscriptOnlyRows() throws {
         let store = VoiceRecordingStore(baseDir: directory)
         let id = UUID().uuidString

@@ -34,6 +34,24 @@ final class SessionOpenClockTests: XCTestCase {
         XCTAssertEqual(line?["rows"], "77")
     }
 
+    /// The read begun as the page was built: the line says when it asked and when it was answered,
+    /// from the tap like every other step, and an open without one of its own says so.
+    func testTheLineSaysWhenTheEarlyReadAskedAndWasAnswered() {
+        let (clock, reports) = clock()
+        clock.fingerLifted(at: 100.0)
+        clock.earlyRead("s1", asked: 100.06, answered: 100.15)
+        clock.earlyRead("s2", asked: 40, answered: 41)
+        for session in ["s1", "s2"] {
+            clock.pageAppeared(session, at: 100.2)
+            clock.reached(.rows, session, rows: 7, at: 100.3)
+            clock.reached(.fresh, session, at: 100.6)
+        }
+        XCTAssertEqual(reports().first?["askMs"], "60")
+        XCTAssertEqual(reports().first?["answerMs"], "150")
+        XCTAssertEqual(reports().last?["askMs"], "-")
+        XCTAssertEqual(reports().last?["answerMs"], "-")
+    }
+
     /// A held copy (`SessionPageCopy.held`) draws in the page's first frame, which can be before
     /// its onAppear runs: those rows are the open's, not lost.
     func testRowsAHeldCopyDrewBeforeThePageAppearedCountForItsOpen() {

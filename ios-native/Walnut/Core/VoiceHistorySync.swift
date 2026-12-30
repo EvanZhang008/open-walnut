@@ -80,9 +80,14 @@ final class VoiceHistorySync {
         let checks = VoiceArchiveChecks(server: cloud ?? AppConfig.serverURL?.absoluteString)
         let due = checks.due(recordings, cloud: cloud, now: startedAt)
         for recording in due.recordings {
+            await TouchFirst.wait()
+            let held = recording.archiveState == "saved" || recording.archiveState == VoiceArchiveChecks.removed
+            // The server this take is asked about at: one that let it go answers for itself alone.
+            var asked = recording.archiveOrigin ?? checks.server
             do {
-                if let cloud, recording.archiveState == "saved",
+                if let cloud, held,
                    !ServerRoute.sameOrigin(recording.archiveOrigin, cloud), recording.audioAvailable {
+                    asked = cloud
                     var cloudCopy = recording
                     cloudCopy.archiveOrigin = cloud
                     let remote = try await api.archiveVoice(audioURL: recording.audioURL, recording: cloudCopy)
@@ -92,7 +97,7 @@ final class VoiceHistorySync {
                     }
                     continue
                 }
-                if recording.archiveState == "saved", let id = recording.serverID {
+                if held, let id = recording.serverID {
                     var remote: VoiceArchiveRecord
                     do {
                         remote = try await api.voiceRecording(id: id, origin: recording.archiveOrigin)
@@ -118,6 +123,9 @@ final class VoiceHistorySync {
                     try store.saveRecoveredTranscription(id: recording.id, text: text)
                 }
                 await report(false)
+            } catch let error as APIError where error.isVoiceRemoved {
+                try? store.markBackupLetGo(id: recording.id, origin: asked)
+                checks.confirmed(recording.id)
             } catch {
                 try? store.noteBackupFailure(id: recording.id, message: error.localizedDescription)
                 await report(true)

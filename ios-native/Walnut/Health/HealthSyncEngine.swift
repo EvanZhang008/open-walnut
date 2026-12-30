@@ -234,6 +234,7 @@ actor HealthSyncEngine {
         while !pending.isEmpty {
             var next: [HealthTypeSpec] = []
             for spec in pending {
+                await TouchFirst.wait()
                 let step: Step
                 if spec.isRecording {
                     step = try await recordingRound(spec, run)
@@ -338,6 +339,7 @@ actor HealthSyncEngine {
         let catchUp = !first && snapshot.primed.contains(spec.name) && !snapshot.completed.contains(spec.name)
             && (run.catchUpAll || run.catchUpNames.contains(spec.name))
         guard first || catchUp else { return }
+        await TouchFirst.wait()
         try check(run)
         let now = env.now()
         let since = now.addingTimeInterval(first ? -Self.primeWindow : -Self.lateWindow)

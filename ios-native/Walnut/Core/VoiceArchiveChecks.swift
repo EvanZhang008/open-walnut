@@ -35,10 +35,19 @@ struct VoiceArchiveChecks {
         }, last == nil)
     }
 
-    /// Backed up where it belongs, with its words, and nothing went wrong since.
+    /// The server took its copy out to stay within its limit (410): an answer, not a failed backup.
+    /// Taken for one, each such take was asked about at every return to the app (2026-12-30: 16
+    /// takes, 320 requests in a morning). It is asked about once a day like the rest, so a server
+    /// that has room again, or lost its archive, gets it back.
+    static let removed = "removed"
+
+    /// Backed up where it belongs, with its words, and nothing went wrong since; or let go there, or
+    /// let go anywhere with no audio left on this phone to back up.
     static func settled(_ r: VoiceRecordingStore.Recording, cloud: String?) -> Bool {
-        r.archiveState == "saved" && r.serverID != nil && r.transcript != nil && r.backupError == nil
-            && (cloud == nil || ServerRoute.sameOrigin(r.archiveOrigin, cloud))
+        guard r.backupError == nil else { return false }
+        let there = cloud == nil || ServerRoute.sameOrigin(r.archiveOrigin, cloud)
+        if r.archiveState == removed { return there || !r.audioAvailable }
+        return r.archiveState == "saved" && r.serverID != nil && r.transcript != nil && there
     }
 
     func confirmed(_ id: String, at: Date = Date()) {
