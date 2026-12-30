@@ -4276,15 +4276,11 @@ function cmdJobsHttp(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string
   )
 }
 
-/** By home, the epoch of a companion's lead whose claim said it is this machine's own Walnut server (wait-hand-core.ts claimIsOwnServer). */
-const ownServerLeads = new Map<string, number>()
 /** What the companion's copy holds whole and this host's slice only in part (a list of its own sessions' tasks). */
 const WHOLE_AT_OWN_SERVER: readonly string[] = ['task_list']
-/** The companion is asked for read `op` before this host's slice answers it. */
+/** The companion is asked for read `op` before this host's slice answers it: a search, and what it holds whole when its claim said it is this machine's own Walnut server. */
 function askedElsewhereFirst(home: string, op: unknown): boolean {
-  if (op === 'search') return true
-  const lead = leaderBook.backupLead(home)
-  return !!lead && ownServerLeads.get(home) === lead.epoch && WHOLE_AT_OWN_SERVER.includes(String(op))
+  return op === 'search' || (leaderBook.backupLead(home)?.ownServer === true && WHOLE_AT_OWN_SERVER.includes(String(op)))
 }
 
 function cmdLeaderClaim(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>) {
@@ -4295,10 +4291,8 @@ function cmdLeaderClaim(ws: ServerWebSocket<WsData>, id: number, cmd: Record<str
       return sendError(ws, id, 'leader.claim: another Walnut\'s lead', { errorKind: 'not_owner' })
     }
     const led = own ? !!leaderBook.backupLead(own) : leaderBook.anyBackupLead()
-    const r = leaderBook.backupClaim(cmd.walnutId, cmd.epoch)
+    const r = leaderBook.backupClaim(cmd.walnutId, cmd.epoch, { ownServer: claimIsOwnServer(cmd) })
     if (!r.ok) return sendFrame(ws, { id, ok: false, error: r.message, errorKind: r.code, epoch: r.epoch })
-    if (claimIsOwnServer(cmd)) ownServerLeads.set(r.record.home, r.record.epoch)
-    else ownServerLeads.delete(r.record.home)
     sendOk(ws, id, { epoch: r.record.epoch, holder: r.record.holder })
     // After the grant is on the link: the companion counts its lead from that answer, and answers
     // a wait handed to it only as the leader (backup-leader.ts claimSettled).

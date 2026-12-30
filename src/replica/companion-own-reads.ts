@@ -95,11 +95,12 @@ export async function heldHere(need: OwnMachineNeed): Promise<boolean> {
 }
 
 /**
- * Rows of that table that do another thing here than on a host: a start waits for the primary on this
- * machine still, by its route as by its op (backup-gateway.ts startWhileAway); a paired device is
- * this companion's own record, taken away at once, where a host keeps the change for the primary.
+ * Rows of that table that do another thing here than on a host: a new session would be this
+ * companion's own; a paired device is this companion's own record, taken away at once, where a host
+ * keeps the change for the primary. (The start of a task is its route's to judge: it keeps the start
+ * of a task made here and leaves any other to the primary, as task_start does, startWhileAway.)
  */
-const OTHERWISE_HERE = /^\/api(?:\/v1)?\/(?:tasks\/[^/]+\/start|sessions(?:\/quick-start)?|devices\/.*)\/?$/
+const OTHERWISE_HERE = /^\/api(?:\/v1)?\/(?:sessions(?:\/quick-start)?|devices\/.*)\/?$/
 
 /**
  * Whether a host's own server would take this write while the primary is away: the same table decides

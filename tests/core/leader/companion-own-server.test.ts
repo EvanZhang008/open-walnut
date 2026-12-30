@@ -60,9 +60,9 @@ describe('the reads answered from the copies', () => {
     for (const p of ['/config', '/me/open', '/browser/status', '/topics', '/tasks/meta/tag-display', '/tasks/mgarden1/agent-skills', '/devices', '/projects/Acme/unknown']) expect({ p, needs: ownMachineReadNeeds(p) }).toEqual({ p, needs: null })
   })
 
-  it('a write is taken where another host\'s own server takes it; a start waits for the primary as before', () => {
-    for (const [m, p] of [['PATCH', '/api/v1/tasks/mgarden1'], ['PUT', '/api/focus/tasks/mgarden1/tier'], ['POST', '/api/v1/tasks/mgarden1/complete'], ['PUT', '/api/notes-v2/content/garden/beds.md']] as const) expect({ p, taken: ownMachineWriteTaken(m, p) }).toEqual({ p, taken: true })
-    for (const [m, p] of [['PUT', '/api/config'], ['POST', '/api/v1/tasks/mgarden1/start'], ['POST', '/api/v1/sessions'], ['POST', '/api/devices'], ['DELETE', '/api/devices/phone'], ['POST', '/api/sessions/quick-start'], ['DELETE', '/api/v1/tasks/mgarden1'], ['POST', '/api/plugins/seeds/run'], ['POST', '/api/anything/new']] as const) expect({ p, taken: ownMachineWriteTaken(m, p) }).toEqual({ p, taken: false })
+  it('a write is taken where another host\'s own server takes it, but for a session or a device of this companion\'s own', () => {
+    for (const [m, p] of [['PATCH', '/api/v1/tasks/mgarden1'], ['PUT', '/api/focus/tasks/mgarden1/tier'], ['POST', '/api/v1/tasks/mgarden1/complete'], ['PUT', '/api/notes-v2/content/garden/beds.md'], ['POST', '/api/v1/tasks/mgarden1/start']] as const) expect({ p, taken: ownMachineWriteTaken(m, p) }).toEqual({ p, taken: true })
+    for (const [m, p] of [['PUT', '/api/config'], ['POST', '/api/v1/sessions'], ['POST', '/api/devices'], ['DELETE', '/api/devices/phone'], ['POST', '/api/sessions/quick-start'], ['DELETE', '/api/v1/tasks/mgarden1'], ['POST', '/api/plugins/seeds/run'], ['POST', '/api/anything/new']] as const) expect({ p, taken: ownMachineWriteTaken(m, p) }).toEqual({ p, taken: false })
   })
 
   async function ask(method: string, path: string, held: OwnMachineNeed[], mine = true): Promise<number | 'route'> {

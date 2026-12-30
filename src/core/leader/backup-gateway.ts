@@ -595,7 +595,10 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
     // process manager holds it or waits, as with nobody to take it; a read is refused at once, final.
     const wantsPrimary = ownServer ? needsPrimaryOf(r) : null
     if (wantsPrimary !== null) {
-      return await readsOnly(name, args) ? readNeedsPrimary(wantsPrimary) : notTaken('own_machine', wantsPrimary)
+      if (await readsOnly(name, args)) return readNeedsPrimary(wantsPrimary)
+      // A call that got to a second write made its first one: "took nothing" would run that one again.
+      const { opCallOf } = await import('../../ops/op-calls.js')
+      if (((callId && opCallOf(callId)?.sentWrites?.length) || 0) < 2) return notTaken('own_machine', wantsPrimary)
     }
     if (!r.ok) return { ok: false, code: 'internal', message: r.message ?? `${name} failed`, ...(r.result !== undefined ? { detail: r.result } : {}), ...(api ? { api } : {}) }
     const result = r.result && typeof r.result === 'object' && !Array.isArray(r.result) ? r.result as Record<string, unknown> : { value: r.result }

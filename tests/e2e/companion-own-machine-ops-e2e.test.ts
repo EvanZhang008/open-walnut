@@ -334,7 +334,7 @@ beforeAll(async () => {
   }
   expect(leader.leadFor('__cloudbox__')).toBeTruthy()
   expect(leader.leadFor('build-box')).toBeTruthy()
-  await macDrains(['task-fields', 'task-create', 'task-move', 'note', 'memory', 'session-meta', 'project-meta'])
+  await macDrains(['task-fields', 'task-create', 'task-move', 'note', 'memory', 'session-meta', 'start-asked'])
 }, 180_000)
 
 afterAll(async () => {
@@ -376,6 +376,10 @@ describe('the companion as its own machine\'s Walnut server', () => {
     for (const [method, p] of [['PUT', '/api/config'], ['POST', `/api/v1/tasks/${shed}/start`], ['POST', '/api/v1/sessions']]) {
       expect(await ask(box, 'api', { method, path: p, body: { user: { name: 'x' } } })).toMatchObject({ ok: false, code: 'hub_unreachable' })
     }
+    // A task made with a start is made once, and its start is kept for the primary, as with the switch off.
+    const made = await ask(box, 'task_create', { title: 'Water the seedlings', project: 'Acme', description: 'Every morning' })
+    expect(made).toMatchObject({ ok: true, result: { title: 'Water the seedlings', execution: { state: 'not_started' } } })
+    expect(companionJournalRecords().filter((r) => (r as { taskId?: unknown }).taskId === made.result!.id).map((r) => r.kind).sort()).toEqual(['start-asked', 'task-create'])
     // A project whose tracking note is recorded and is not in the copy: written once, as a note.
     const ensured = await ask(box, 'project_tracking_ensure', { project: 'Orchard' })
     expect(ensured).toMatchObject({ ok: true, result: { path: 'orchard/tracking.md', created: true } })
@@ -422,6 +426,8 @@ describe('the companion as its own machine\'s Walnut server', () => {
       pairing.cfg = { enabled: true, url: `ws://127.0.0.1:${(server.address() as AddressInfo).port}/bridge`, token }
       vi.resetModules()
       vi.doMock('../../src/constants.js', () => ({ ...onMac, CLOUD_MODE: false }))
+      // The start it kept is the primary's own next step (tests/core/leader/start-kept.test.ts): nothing here runs a session.
+      vi.doMock('../../src/core/offline-merge/asked-starts.js', async (orig) => ({ ...(await orig<object>()), runAskedStarts: async () => {} }))
       vi.stubEnv('WALNUT_CAPABILITIES', '')
       const tm = await import('../../src/core/task-manager.js')
       const vault = (await import('../../src/core/notes/note-paths.js')).notesRoot()

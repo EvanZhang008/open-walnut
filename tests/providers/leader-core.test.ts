@@ -105,6 +105,19 @@ describe('leader book: the companion asks for the lead', () => {
     expect(b.backupClaim(WALNUT, 2).ok).toBe(true)
   })
 
+  it('what a claim says of its own machine is that lead\'s alone, and holds across a restart', () => {
+    const { b, clock, dir } = book()
+    b.configure({ home: HOME, walnutId: WALNUT, backup: true })
+    clock.now += T * 2
+    expect(b.backupClaim(WALNUT, 2, { ownServer: true }).ok).toBe(true)
+    expect(b.backupLead(HOME)).toEqual({ walnutId: WALNUT, epoch: 2, ownServer: true })
+    expect(book({ dir }).b.backupLead(HOME)).toEqual({ walnutId: WALNUT, epoch: 2, ownServer: true })
+    expect(b.primaryClaim(HOME)).not.toHaveProperty('ownServer')
+    clock.now += T * 2
+    expect(b.backupClaim(WALNUT, 4).ok).toBe(true)
+    expect(b.backupLead(HOME)).toEqual({ walnutId: WALNUT, epoch: 4 })
+  })
+
   it('needs the user to have allowed it', () => {
     const { b, clock } = book()
     b.configure({ home: HOME, walnutId: WALNUT, backup: false })
