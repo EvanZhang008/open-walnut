@@ -228,7 +228,9 @@ case $MODE in unit|ui|build|run) ;; *) fail 64 "unknown mode $MODE (unit, ui, bu
 case $RUNNER in "$DEFAULT_RUNNER"|"$INTEL_RUNNER"|"$XCODE_RUNNER") ;; *) fail 64 "--runner takes $DEFAULT_RUNNER, $INTEL_RUNNER or $XCODE_RUNNER" ;; esac
 [ -z "$SERVER" ] || [ "$MODE" = ui ] || fail 64 "--server pairs a ui run to a throwaway Walnut: use it with ui"
 command -v "$GH" >/dev/null 2>&1 || fail 69 "gh is not on this host; a GitHub run is dispatched from a host where gh is signed in" missing
-"$GH" auth status -h github.com >/dev/null 2>&1 || fail 69 "gh is not signed in to github.com on this host (gh auth login)" missing
+# The token itself, read on this host: `gh auth status` asks GitHub, and calls a good sign-in invalid while
+# GitHub refuses the account's calls over its hourly limit.
+"$GH" auth token -h github.com >/dev/null 2>&1 || fail 69 "gh is not signed in to github.com on this host (gh auth login)" missing
 command -v python3 >/dev/null 2>&1 || fail 69 "python3 is not on this host" missing
 ARGS_JSON=$(python3 -c 'import json, sys; print(json.dumps(sys.argv[1:]))' "$@")
 # The key of what it tests, at the end of its name (see the head of this file).
@@ -390,12 +392,17 @@ listed_status() {
 # started a step, ?: it lists no job yet), and says each new state or step once. The fields are split on \x1f, never on
 # tabs: bash folds a run of tabs, so an empty conclusion moved the step into its place.
 look() {
-  local view now sp="" shown
+  local view="" now sp="" shown st
   ST=""; CO=""; IDLE=""
-  if [ "$(listed_status "${IDS[$1]}")" = queued ]; then
+  st=$(listed_status "${IDS[$1]}")
+  if [ "$st" = queued ]; then
     now=$'queued\x1f\x1f\x1f?'
   else
-    view=$("$GH" run view "${IDS[$1]}" -R "$REPO" --json status,conclusion,jobs 2>/dev/null) || view=""
+    # A run the list calls running: only its jobs are asked for (1 call, where `gh run view` makes 3). With no job
+    # left to end, the list is behind: the run is over, maybe cancelled, and is asked for itself.
+    [ "$st" != in_progress ] || view=$("$GH" api "repos/$REPO/actions/runs/${IDS[$1]}/jobs?per_page=100" \
+      --jq 'select(any(.jobs[]; .status != "completed"))' 2>/dev/null) || view=""
+    [ -n "$view" ] || { st=""; view=$("$GH" run view "${IDS[$1]}" -R "$REPO" --json status,conclusion,jobs 2>/dev/null) || view=""; }
     now=$(printf '%s' "$view" | python3 -c 'import json, sys
 try: d = json.load(sys.stdin)
 except ValueError: sys.exit(0)
@@ -405,7 +412,7 @@ for j in jobs:
     for s in j.get("steps") or []:
         if s.get("status") == "in_progress": step = s.get("name", "")
 idle = "?" if not jobs else "" if any(j.get("steps") for j in jobs) else "1"
-print("\x1f".join(x.replace("\x1f", " ").replace("\n", " ") for x in (d.get("status", ""), d.get("conclusion") or "", step, idle)))')
+print("\x1f".join(x.replace("\x1f", " ").replace("\n", " ") for x in (d.get("status") or sys.argv[1], d.get("conclusion") or "", step, idle)))' "$st")
   fi
   [ -n "$now" ] || return 0
   IFS=$'\x1f' read -r ST CO sp IDLE <<< "$now"

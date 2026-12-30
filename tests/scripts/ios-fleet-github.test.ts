@@ -32,7 +32,7 @@ let dir = ''
 let runDir = ''
 
 interface Gh {
-  /** `gh auth status` fails: not signed in. */
+  /** gh holds no sign-in. */
   signedOut?: boolean
   /** The dispatch is refused. */
   dispatchFails?: boolean
@@ -46,6 +46,8 @@ interface Gh {
   views?: { status: string; conclusion?: string; step?: string; idle?: boolean }[]
   /** What each list of the workflow's runs (`gh api .../runs`) says of run 7 in turn (the last one repeats); left out: no answer. */
   listed?: string[]
+  /** The jobs of run 7 are over, whatever the list still says of it. */
+  jobsOver?: boolean
   /** The run left no artifact. */
   noArtifact?: boolean
   /** The artifact's result.json (null: none). */
@@ -84,6 +86,12 @@ if (a[0] === 'run' && a[1] === 'list') {
   if (sc.queuedBare) out([{ databaseId: 5, displayTitle: 'iOS fleet run', createdAt: '2020-01-01T00:00:00Z' },
     { databaseId: 8, displayTitle: 'iOS fleet run', createdAt: '2099-01-01T00:00:00Z' }])
   out([{ databaseId: 6, displayTitle: 'iOS fleet run another-task-run' }, ...ours])
+}
+if (a[0] === 'api' && /[/]runs[/]7[/]jobs/.test(a[1])) {
+  const st = sc.jobsOver ? 'completed' : 'in_progress'
+  const jobs = JSON.stringify({ jobs: [{ status: st, conclusion: sc.jobsOver ? 'cancelled' : null, steps: [{ name: 'Set up job', status: 'completed' }, { name: 'Run', status: st }] }] })
+  const jq = a.indexOf('--jq')
+  process.stdout.write(jq < 0 ? jobs : require('child_process').execFileSync('jq', ['-c', a[jq + 1]], { input: jobs })); process.exit(0)
 }
 if (a[0] === 'api' && sc.listed) { process.stdout.write('6 completed\\n7 ' + sc.listed[Math.min(turn('listed'), sc.listed.length - 1)] + '\\n'); process.exit(0) }
 if (a[0] === 'run' && a[1] === 'view') {
@@ -173,19 +181,26 @@ describe('github-run.sh', () => {
     expect(r.calls.some((c) => c[1] === 'cancel')).toBe(false)
   })
 
-  it('a run in line is read from the one list every caller here shares, and asked for itself only once it left the line', () => {
+  it('a run in line is read from the one list every caller here shares, a running one by its jobs alone, and one that ended is asked for itself', () => {
     const looks = (r: ReturnType<typeof ghRun>) => r.calls.filter((c) => c[1] === 'view' && c.some((x) => x.includes('jobs'))).length
-    const lists = (r: ReturnType<typeof ghRun>) => r.calls.filter((c) => c[0] === 'api').length
-    const views = [{ status: 'in_progress', step: 'Run' }, { status: 'completed', conclusion: 'success' }]
-    const each = ghRun([SHA, 'unit'], fakeGh({ listed: ['queued', 'queued', 'queued', 'in_progress'], views }), { IOS_FLEET_GH_LIST_SECS: '0' })
+    const asked = (r: ReturnType<typeof ghRun>, what: string) => r.calls.filter((c) => c[0] === 'api' && c[1].includes(what)).length
+    const views = [{ status: 'completed', conclusion: 'success' }]
+    const each = ghRun([SHA, 'unit'], fakeGh({ listed: ['queued', 'queued', 'in_progress', 'in_progress', 'completed'], views }), { IOS_FLEET_GH_LIST_SECS: '0' })
     expect(each.status, each.stderr).toBe(0)
     expect(each.stderr).toContain('github-run: queued\n')
-    expect([looks(each), lists(each)]).toEqual([2, 5])
+    expect(each.stderr).toContain('github-run: in_progress: Run\n')
+    expect({ lists: asked(each, '/workflows/'), jobs: asked(each, '/jobs'), views: looks(each) }).toEqual({ lists: 5, jobs: 2, views: 1 })
     // A list young enough serves the next look, another caller's too.
     fs.rmSync(path.join(dir, 'gh-calls.jsonl')); fs.rmSync(path.join(dir, 'turn-view'))
     const shared = ghRun([SHA, 'unit'], fakeGh({ listed: ['queued'], views }), { IOS_FLEET_GH_LIST_SECS: '600' })
     expect(shared.status, shared.stderr).toBe(0)
-    expect(lists(shared)).toBe(0)
+    expect(asked(shared, '/workflows/')).toBe(0)
+  })
+
+  it('a run whose jobs are over while the list still calls it running is asked for itself: a cancelled one is never taken for one that runs', () => {
+    const r = ghRun([SHA, 'unit'], fakeGh({ listed: ['in_progress'], jobsOver: true, views: [{ status: 'completed', conclusion: 'cancelled' }] }), { IOS_FLEET_GH_LIST_SECS: '0' })
+    expect(r.stderr).toContain('github-run: completed (cancelled)')
+    expect(r.stderr).not.toContain('github-run: in_progress')
   })
 
   it('finds a run still waiting for a runner, which GitHub lists by the bare workflow name, by when it was made', () => {
@@ -666,7 +681,7 @@ else if (a[1] === 'download') {
     const out = ghRun([SHA, 'unit'], fakeGh({ signedOut: true }))
     expect(out.status).toBe(69)
     expect(out.stderr).toContain('gh is not signed in to github.com on this host')
-    expect(out.calls[0]).toEqual(['auth', 'status', '-h', 'github.com'])
+    expect(out.calls[0]).toEqual(['auth', 'token', '-h', 'github.com'])
     expect(out.calls.some((c) => c[0] === 'workflow')).toBe(false)
   })
 

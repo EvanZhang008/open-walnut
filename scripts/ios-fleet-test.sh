@@ -695,7 +695,7 @@ gh_args_ok() {
 GH_READY_WHY=""
 gh_ready() {
   local got
-  if ! got=$(op_again host_exec "$(python3 -c 'import json,sys; print(json.dumps({"host": sys.argv[1], "argv": ["/bin/bash", "-c", "command -v \"${GH:-gh}\" >/dev/null || exit 3; \"${GH:-gh}\" auth status -h github.com >/dev/null 2>&1 || exit 4"], "timeout_ms": 30000}))' "$GH_HOST")" 2>"$LOCAL/.gh-err"); then
+  if ! got=$(op_again host_exec "$(python3 -c 'import json,sys; print(json.dumps({"host": sys.argv[1], "argv": ["/bin/bash", "-c", "command -v \"${GH:-gh}\" >/dev/null || exit 3; \"${GH:-gh}\" auth token -h github.com >/dev/null 2>&1 || exit 4"], "timeout_ms": 30000}))' "$GH_HOST")" 2>"$LOCAL/.gh-err"); then
     GH_READY_WHY="could not ask $GH_HOST whether gh is signed in ($(grep -v '^ *$' "$LOCAL/.gh-err" | tail -1 | cut -c1-200))"
     rm -f "$LOCAL/.gh-err"; return 1
   fi

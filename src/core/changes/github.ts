@@ -22,6 +22,10 @@ const GH_CALL_MS = 30_000
 /** Check runs counted as still to come this long after a merge, before "no checks" settles it. */
 const CHECKS_GRACE_MS = 15 * 60_000
 const CACHE_MAX = 500
+/** A commit whose checks failed and all ended changes only when someone runs them again: read this
+ *  seldom, not every 15 minutes for three weeks (each read is 2 of the 5,000 calls an hour GitHub
+ *  gives an account, shared with everything else on it). */
+const FAILED_CHECKS_EVERY_MS = 60 * 60_000
 /** Environments read per commit, the newest first: each costs one status call. */
 const MAX_ENVIRONMENTS = 10
 
@@ -109,7 +113,7 @@ export function createGithubChangeProvider(exec: ExecFn = realGhExec, now: () =>
     return sha ?? null
   }
 
-  async function readDeploy(ref: Ref, sha: string, mergedAt: string | undefined, signal: AbortSignal): Promise<ChangeDeploy> {
+  async function readDeploy(ref: Ref, sha: string, mergedAt: string | undefined, signal: AbortSignal): Promise<{ deploy: ChangeDeploy; nextInMs?: number }> {
     const base = `repos/${ref.owner}/${ref.repo}`
     const list: Array<Record<string, any>> = await gh(`${base}/deployments?sha=${sha}&per_page=100`, signal)
     const commit = sha.slice(0, 7)
@@ -131,7 +135,7 @@ export function createGithubChangeProvider(exec: ExecFn = realGhExec, now: () =>
           ...(d.production_environment === true || /prod/i.test(env) ? { prod: true } : {}),
         })
       }
-      return finish({ pipeline: 'GitHub deployments', url: `https://github.com/${ref.owner}/${ref.repo}/deployments`, commit, stages })
+      return { deploy: finish({ pipeline: 'GitHub deployments', url: `https://github.com/${ref.owner}/${ref.repo}/deployments`, commit, stages }) }
     }
     const runs: Array<Record<string, unknown>> = (await gh(`${base}/commits/${sha}/check-runs?per_page=100`, signal))?.check_runs ?? []
     const counts = { done: 0, failed: 0, running: 0 }
@@ -141,7 +145,10 @@ export function createGithubChangeProvider(exec: ExecFn = realGhExec, now: () =>
     const status: ChangeStageStatus = counts.failed ? 'failed' : counts.running || early ? 'running' : 'done'
     const note = runs.length === 0 ? (early ? 'No checks yet' : 'No checks')
       : [`${counts.done} passed`, counts.failed ? `${counts.failed} failed` : '', counts.running ? `${counts.running} running` : ''].filter(Boolean).join(', ')
-    return finish({ pipeline: 'GitHub checks', url: `https://github.com/${ref.owner}/${ref.repo}/commit/${sha}`, commit, stages: [{ name: 'CI', status, note }] })
+    return {
+      deploy: finish({ pipeline: 'GitHub checks', url: `https://github.com/${ref.owner}/${ref.repo}/commit/${sha}`, commit, stages: [{ name: 'CI', status, note }] }),
+      ...(counts.failed && !counts.running ? { nextInMs: FAILED_CHECKS_EVERY_MS } : {}),
+    }
   }
 
   async function readOne(link: GithubChangeLink, signal: AbortSignal): Promise<ChangeReadResult> {
@@ -151,7 +158,8 @@ export function createGithubChangeProvider(exec: ExecFn = realGhExec, now: () =>
     try {
       if (ref.kind === 'commit') {
         const sha = (await commitOf(ref, link.url, signal))!
-        return { ok: true, snapshot: { label, deploy: await readDeploy(ref, sha, undefined, signal) } }
+        const { deploy, ...next } = await readDeploy(ref, sha, undefined, signal)
+        return { ok: true, snapshot: { label, deploy }, ...next }
       }
       let review: ChangeReview
       let title: string | undefined
@@ -170,8 +178,8 @@ export function createGithubChangeProvider(exec: ExecFn = realGhExec, now: () =>
         mergedAt = str(rest?.merged_at)
       }
       const sha = review.state === 'merged' ? await commitOf(ref, link.url, signal) : null
-      const deploy = sha ? await readDeploy(ref, sha, mergedAt, signal) : undefined
-      return { ok: true, snapshot: { label, ...(title ? { title } : {}), review, ...(deploy ? { deploy } : {}) } }
+      const { deploy, ...next } = sha ? await readDeploy(ref, sha, mergedAt, signal) : { deploy: undefined }
+      return { ok: true, snapshot: { label, ...(title ? { title } : {}), review, ...(deploy ? { deploy } : {}) }, ...next }
     } catch (err) {
       if (err instanceof GhError) return { ok: false, code: err.code, message: err.message }
       return { ok: false, code: 'failed', message: err instanceof Error ? err.message : String(err) }

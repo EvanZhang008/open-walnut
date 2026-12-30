@@ -118,7 +118,7 @@ if (op === 'host_exec') {
   // On this computer the run really leaves its results in the task's folder under HOME (the test's dir).
   const home = args.background && args.host === '__local__' && (args.argv[2].split('D="$HOME/')[1] || '').split('"')[0]
   if (home) { fs.mkdirSync(path.join(dir, home), { recursive: true }); fs.copyFileSync(outTgz, path.join(dir, home, 'out.tgz')) }
-  if (!args.background && (mac(args.host) || {}).noGh && args.argv[2].includes(' auth status')) out({ exitCode: 4, running: false })
+  if (!args.background && (mac(args.host) || {}).noGh && args.argv[2].includes(' auth token')) out({ exitCode: 4, running: false })
   // GitHub's line for a macOS runner, as the gh host reads it (ghBacklog: what it prints while it is backed up).
   if (!args.background && args.argv[2].includes(' run list ') && args.argv[2].includes('-s queued')) out({ exitCode: 0, running: false, output: ghBacklog ? ghBacklog + '\\n' : '' })
   out(args.background ? { jobId: 'hx-' + args.host, running: true } : { exitCode: 0, running: false })
@@ -1604,7 +1604,7 @@ echo 'FLEET_RESULT {"exit": 0, "state": "passed", "out": "'"$D"'/out.tgz", "byte
     const r = run(['--github', '--video', 'ui', '--', '-only-testing:WalnutUITests/BoardRingTapUITests'], bin, SCRIPT, { IOS_FLEET_GH_HOST: '__local__', IOS_FLEET_GITHUB_URL: gh.url })
     expect(r.status, r.stderr).toBe(0)
     expect(r.stderr).not.toContain('could not ask __local__')
-    expect(fs.readFileSync(path.join(dir, 'gh-calls.log'), 'utf8')).toContain('auth status -h github.com')
+    expect(fs.readFileSync(path.join(dir, 'gh-calls.log'), 'utf8')).toContain('auth token -h github.com')
     expect(fs.readFileSync(path.join(dir, 'github-run.sh.args'), 'utf8')).toBe(`${gh.sha} ui --video -- -only-testing:WalnutUITests/BoardRingTapUITests\n`)
     expect(r.stderr).toContain('running on this computer as here-')
     expect(r.stderr).toContain('ran on a GitHub macOS runner: https://github.com/o/r/actions/runs/11')

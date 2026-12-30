@@ -121,6 +121,7 @@ describe('github change provider', () => {
     const signal = new AbortController().signal
     const r = (await provider.read([{ key: 'pr', url: PR }], { signal })).get(PR)!
     expect(r.ok && r.snapshot.deploy).toMatchObject({ pipeline: 'GitHub checks', stages: [{ name: 'CI', status: 'running', note: '1 passed, 1 running' }], done: false })
+    expect(r).not.toHaveProperty('nextInMs')
 
     const detail = await provider.stageDetail!({ key: 'pr', url: PR }, 'CI', { signal })
     expect(detail).toEqual({
@@ -133,6 +134,8 @@ describe('github change provider', () => {
     ;(table[checkRuns] as { check_runs: Array<Record<string, unknown>> }).check_runs[1] = { name: 'lint', status: 'completed', conclusion: 'failure' }
     const red = await readOne(standIn(table).exec, { key: 'pr', url: PR })
     expect(red.ok && red.snapshot.deploy?.stages[0]).toMatchObject({ status: 'failed', note: '1 passed, 1 failed' })
+    // Nothing of it runs any more: it is read again in an hour, not at the watcher's 15 minutes.
+    expect(red).toMatchObject({ nextInMs: 60 * 60_000 })
 
     ;(table[checkRuns] as { check_runs: Array<Record<string, unknown>> }).check_runs[1] = { name: 'lint', status: 'completed', conclusion: 'skipped' }
     const green = await readOne(standIn(table).exec, { key: 'pr', url: PR })

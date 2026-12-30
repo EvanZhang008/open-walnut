@@ -242,6 +242,19 @@ scripts/ci-status.sh brief      # paste-ready digest: commit, failed jobs, error
 
 `brief` distils a ~10 000-line raw log down to the handful of real diagnostic lines, then tells you to hand it to a local session. **This keeps fixing free**: no API key, no paid AI action inside CI. The runners do the detecting; a local Claude Code session does the fixing.
 
+### GitHub's hourly limit
+
+GitHub gives an account 5,000 API calls an hour, shared by every script and session signed in as it, and
+refuses all of them once they are spent: a push of main too, whose Leak gate check cannot run then.
+
+- A script that waits asks for one list that serves every waiter, not for each run: `gh run view --json jobs`
+  is 3 calls, so 24 runs read every 30 seconds are over 8,000 an hour (`ios-native/tests/fleet/github-run.sh`).
+- What is left is in the headers of a real answer: `gh api -i repos/<owner>/<repo>`, `X-Ratelimit-Remaining`
+  and `X-Ratelimit-Reset`. `gh api rate_limit` counted a tenth of the calls on 2026-12-30 and named another
+  reset time, so it never decides whether to go on.
+- `gh auth status` asks GitHub, and says "the token in keyring is invalid" while the account is over the limit.
+  Whether gh is signed in is `gh auth token`, which asks nobody. Never sign in again on the first one's word.
+
 ## Machine safety
 
 The suite is capped at **1 worker process locally** (`tests/setup/worker-budget.ts`), tiers run sequentially (`scripts/test-parallel.mjs`), and a machine-wide gate admits one run group at a time (`tests/setup/test-gate.ts`). These caps exist because uncapped fan-out hard-crashed this Mac twice in July 2026. CI configs default to 4 workers, but quick, slow, and e2e explicitly override that to one; only the lightweight frontend tier keeps the parallel default.

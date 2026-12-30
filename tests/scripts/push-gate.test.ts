@@ -863,9 +863,9 @@ esac
   // stored token instead. scripts/leak-scan/ is left out: the leak gate's own files change only
   // with the maintainer's approval of that push, and its check there only skips an early look.
   it('no script asks gh auth status, which needs the network, whether gh is signed in', () => {
-    const r = spawnSync('git', ['grep', '-l', '-E', 'gh +auth +status', '--', 'scripts/', ':!scripts/leak-scan/'], { cwd: ROOT, encoding: 'utf8' })
+    const r = spawnSync('git', ['grep', '-n', '-E', '(gh|GH|[}])[\\"]* +auth +status', '--', 'scripts/', 'ios-native/tests/fleet/', ':!scripts/leak-scan/'], { cwd: ROOT, encoding: 'utf8' })
     expect(r.status === 0 || r.status === 1).toBe(true)
-    const offenders = r.stdout.split('\n').filter(Boolean)
+    const offenders = r.stdout.split('\n').filter((l) => l && !/^[^:]+:\d+:\s*#/.test(l))
     expect(offenders).toEqual([])
   })
 })
