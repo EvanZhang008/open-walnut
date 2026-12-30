@@ -104,7 +104,8 @@ const TASK_FILE_MAX = 256 * 1024;
 const PLANS_MAX = 20;
 const IMAGES_MAX = 40;
 const IMAGE_BYTES_MAX = 20 * 1024 * 1024;
-/** The archive's copies (the sidecar, pictures) end here: the move holds the task's messages while it carries. */
+/** The sidecar's copies end this long after they began, and so do the pictures': the move holds the task's messages while it
+ *  carries. Counted from the move's start, a long conversation's own file (minutes on the link) left none for its tool results. */
 const ARCHIVE_MS_MAX = 90_000;
 const CRON_FILE = '.claude/scheduled_tasks.json';
 
@@ -467,7 +468,6 @@ export async function carryEngineRecords(i: CarryRecordsInput): Promise<{ carry:
     const dstDir = await io.engineDirOn(i.targetHost);
     const dstFolder = await folderOn(io, i.targetHost, i.targetCwd);
     const archive = join(io.moveDir(i.targetHost, i.moveId), 'claude');
-    const by = t0 + ARCHIVE_MS_MAX;
     out.archive = archive;
     if (!i.targetCwd || !i.sourceCwd) miss(out, 'The folder\'s memory and scheduled tasks could not be placed: the old or the new folder is not known.', { kind: 'memory' }, { kind: 'scheduled' });
     // Every session that ran in a home or temp folder writes its notes to that folder's one memory. Walnut's data folder is its agents' own.
@@ -479,7 +479,7 @@ export async function carryEngineRecords(i: CarryRecordsInput): Promise<{ carry:
         const r = await io.relay(src.sourceHost, srcFile, i.targetHost, join(archive, `${i.sessionId}.jsonl`));
         out.transcript = { path: join(archive, `${i.sessionId}.jsonl`), bytes: r.bytes, ...(r.sha256 ? { sha256: r.sha256 } : {}) };
       } catch (e) { if (interruptedByShutdown(e)) throw e; miss(out, `The raw transcript did not come (${errClause(e)}); it stays at ${srcFile} on the old host.`, { kind: 'transcript' }); }
-      await carrySidecar(io, src, join(path.posix.dirname(srcFile), i.sessionId), join(archive, i.sessionId), out, by);
+      await carrySidecar(io, src, join(path.posix.dirname(srcFile), i.sessionId), join(archive, i.sessionId), out, Date.now() + ARCHIVE_MS_MAX);
     }
     if (i.resume) {
       // A lost host's copy is as old as the standby's last batch: forked only when it holds every turn Walnut has.
@@ -498,7 +498,7 @@ export async function carryEngineRecords(i: CarryRecordsInput): Promise<{ carry:
       miss(out, `The folder's scheduled tasks (${CRON_FILE}), if it had any, stayed on the old host: recreate those still needed.`, { kind: 'scheduled' });
     } else {
       await carryPlans(io, i, named.plans, dstDir, out);
-      await carryImages(io, i, named.images, join(archive, 'images'), out, by);
+      await carryImages(io, i, named.images, join(archive, 'images'), out, Date.now() + ARCHIVE_MS_MAX);
       await carryDurableCrons(io, i, out);
     }
     const session = sessionCronLines(i.messages);

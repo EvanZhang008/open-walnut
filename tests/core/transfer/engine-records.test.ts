@@ -86,6 +86,20 @@ describe('carryEngineRecords', () => {
     expect(fs.existsSync(path.join(projects(A, srcCwd), 'memory', 'rule.md'))).toBe(true);
   });
 
+  it('a transcript that takes minutes to cross leaves the tool results their own time: they come too', async () => {
+    seedSource();
+    const io = folderRecordsIo(hosts);
+    let late = 0;
+    const now = vi.spyOn(Date, 'now').mockImplementation(() => 1_798_000_000_000 + late);
+    try {
+      const slow = { ...io, relay: async (...a: Parameters<typeof io.relay>) => { const r = await io.relay(...a); if (a[1].endsWith(`${SID}.jsonl`)) late += 300_000; return r; } };
+      const { carry } = await carryEngineRecords({ ...input(), io: slow });
+      expect(late).toBeGreaterThan(0);
+      expect(carry.sidecar).toMatchObject({ files: 2 });
+      expect(carry.missed).toEqual([]);
+    } finally { now.mockRestore(); }
+  });
+
   it('never writes over a memory file already there: the target\'s is set aside, and MEMORY.md keeps its own lines', async () => {
     seedSource();
     const mem = path.join(projects(B, dstCwd), 'memory');
