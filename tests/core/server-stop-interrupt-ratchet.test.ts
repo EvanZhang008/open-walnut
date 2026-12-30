@@ -170,8 +170,6 @@ describe('a move a server stop cuts short is paused for the next boot', () => {
       'if (setting) throw await fail(taskId, state, setting.words, setting.as);',
       // execute: part of the conversation would be lost, right after it (nothing done yet).
       'if (plan.refusal) throw await fail(taskId, state, plan.refusal.words, plan.refusal.as);',
-      // execute: no summary could be written (a stop that cut the writing pauses the move: fail() reads the stop itself).
-      'throw await fail(taskId, state, refusal.words, refusal.as);',
     ])
   })
 
