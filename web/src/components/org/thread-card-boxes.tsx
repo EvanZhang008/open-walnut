@@ -312,7 +312,7 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
   const read = below && !stay.on ? eachOf(t, b, own) : null;
   const onUnread = read?.unread ? () => markUnread(leave, read.unread!, read.own!.id) : null;
   return (
-    <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-at={b.asked ?? b.at ?? undefined} data-said-at={b.at ?? undefined} data-ack-id={ack ? b.ackId : undefined} data-merged-from={fromThreads([b])} {...(b.seen ? { 'data-seen-pending': '' } : {})} {...greyAttr(grey)} {...stay.attrs}>
+    <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-at={b.asked ?? b.at ?? undefined} data-said-at={b.at ?? undefined} data-ack-id={ack ? b.ackId : undefined} data-merged-from={fromThreads([b])} {...greyAttr(grey)} {...stay.attrs}>
       <AtPressRoot scope={ENTRY_ROWS}>
       {fold}
       {(label || (status && !below)) && (

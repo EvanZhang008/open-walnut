@@ -66,7 +66,7 @@ export interface CardBox<M extends ViewMessage = ViewMessage> {
   asked?: string;
   /** What its Acknowledge reads (ack_answers' item); null: no Acknowledge on this box. */
   ack: { id: string; at: string; /** Of one that names one reply: its words as drawn. */ words?: string } | null;
-  /** Holding words for him he has not read, with no Acknowledge on this box: what an act of his on the card reads. */
+  /** Holding words for him he has not read, with no Acknowledge on this box: what an act of his on the card, or the Acknowledge of its chat card, reads. */
   seen?: { id: string; at: string; text: string };
   /** The tasks a reply handed his request to (its chips under the answer). */
   handedTo?: string[];

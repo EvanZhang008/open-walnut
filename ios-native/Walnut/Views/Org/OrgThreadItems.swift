@@ -526,7 +526,7 @@ extension OrgThreadBoxes.Box {
     /// Nothing of it is left to draw till its answer comes; it still counts as his words waiting.
     var onlyPicked: Bool { kind == .waiting && !messages.isEmpty && drawn.messages.isEmpty }
 
-    /// What it asks him, where neither the card's title nor its own words say it: the card's question on the decision
+    /// What it asks him, where the card's title does not say it: the card's question on the decision
     /// it waits on, else the one its message put to him.
     func asks(on t: OrgThread) -> String? {
         OrgThreadBoxes.ownQuestion(kind == .decision && t.state == "needs" ? t.ask : question, title: t.title)

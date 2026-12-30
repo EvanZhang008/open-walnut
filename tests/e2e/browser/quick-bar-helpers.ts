@@ -62,7 +62,7 @@ export async function stubAll(page: Page, said: { draft?: string; final?: string
   await stubSttStatus(page)
   await page.route('**/api/stt/warmup', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }))
   // The live words grow over two drafts, as they do while one talks: the second must replace the
-  // first, never land beside it (2026-11-20: "Walnut VP Walnut VP, ..." in the proof video).
+  // first, never land beside it.
   let drafts = 0
   await page.route('**/api/stt/draft', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ text: said.draft ?? (drafts++ === 0 ? 'Walnut VP' : DRAFT), durationMs: 30 }) }))
   await page.route('**/api/stt/transcribe**', async (r) => {

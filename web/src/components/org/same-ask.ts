@@ -6,13 +6,15 @@
  */
 import type { OrgThread } from '@/api/org-threads';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
+import { certainAskId, replyAsksDecision } from '../../../../src/core/org/ask-id-words';
 import { asAsked } from './kept-question';
 
 export function sameAsk(t: OrgThread, row: string | undefined): boolean {
-  const { askId } = asAsked(t);
+  // Never by an id a question was once given for the likeness of its words.
+  const id = certainAskId(asAsked(t));
   // A row split for a question keeps its message's id before the "~".
   const from = row?.split('~')[0];
-  if (!from || !askId) return false;
+  if (!from || !id) return false;
   const heads = [...(t.opener ? [t.opener] : []), ...t.messages] as ReadonlyArray<{ replies?: readonly ThreadReply[] }>;
-  return heads.some((m) => m.replies?.some((r) => r.kind === 'ask' && r.askId === askId && (r.write === from || r.msgId === from)));
+  return heads.some((m) => m.replies?.some((r) => r.kind === 'ask' && replyAsksDecision(r, id) && (r.write === from || r.msgId === from)));
 }

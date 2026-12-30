@@ -307,7 +307,8 @@ extension OrgThreadsView {
         let words = MessageAboutTag.strip(CardTagLines.strip(row.titled.text ?? row.box.text ?? ""))
         lightPage.look.writing = .init(what: answers ? .answer : .reply, card: t.id, box: row.box.key, reply: OrgLightCard.drawn(row.box, t),
                                        title: answers ? row.name : OrgLight.firstSentence(words) ?? row.name, asked: asked, names: answers ? row.decision?.asked : nil,
-                                       question: answers ? asked.flatMap { OrgThreadRequestTitle.same($0, row.name) ? nil : $0 } : nil,
+                                       // Asked with no question of its own, its whole words stand there.
+                                       question: answers ? [asked ?? words].first { !$0.isEmpty && !OrgThreadRequestTitle.same($0, row.name) } : nil,
                                        draftKey: draft)
     }
 

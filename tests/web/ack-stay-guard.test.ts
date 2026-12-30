@@ -132,7 +132,6 @@ describe('every group count', () => {
  */
 const PARTS: Record<string, { kind: 'greys' | 'moves nothing'; uses: number; why: string }> = {
   'web/src/components/org/thread-card-boxes.tsx': { kind: 'greys', uses: 1, why: 'a box\'s own Acknowledge (two unread answers on one card)' },
-  'web/src/components/org/thread-box-seen.ts': { kind: 'moves nothing', uses: 1, why: 'holding words seen on his screen: a quiet write, no press of his (useAckStay update: quiet)' },
   'web/src/components/org/RequestCard.tsx': { kind: 'greys', uses: 1, why: 'one Request\'s own Acknowledge (threads_request_response): it reads every Response on that card he had not read, and the card greys in place' },
   'web/src/components/org/thread-light-foot.tsx': { kind: 'moves nothing', uses: 1, why: 'the lighter card\'s "Acknowledge all n" (threads_light_card): each answer greys in place, and Undo comes in the key\'s own seat' },
   'web/src/components/org/thread-light-answer.tsx': { kind: 'moves nothing', uses: 1, why: 'one answer of the lighter card (threads_light_card): Undo comes in the seat of its Acknowledge, the row as tall and as wide before as after' },

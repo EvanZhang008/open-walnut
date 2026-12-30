@@ -10,7 +10,6 @@ import type { Task } from '@open-walnut/core';
 import { cardView } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import type { DecisionOnly } from '@/components/sessions/thread-refs-context';
-import { questionAt } from '../../../../src/core/org/choice-reads';
 import { useExperimental } from '@/hooks/useExperimental';
 import { STAY_GREYED } from '@/utils/stay-live';
 import { sameAsk } from './same-ask';
@@ -19,7 +18,7 @@ import { answersChoice } from './ThreadChoiceAnswer';
 import { answersLetter } from './ThreadLetterAnswer';
 import type { OnFollowUp } from './thread-follow-up-send';
 import { CardDecisionBoxes, decisionKindOf, type DecisionKind } from './thread-card-decision';
-import { asAsked, keptQuestionOf } from './kept-question';
+import { asAsked } from './kept-question';
 import { useCardBoxes } from './thread-card-boxes';
 import { storedOfHeld, type CardBox } from './thread-card-boxes-model';
 import { asksAlone } from './light-request';
@@ -39,7 +38,7 @@ const flat = (s: string | undefined): string => (s ?? '').replace(/\s+/gu, ' ').
 /**
  * What the thread `t` asks him, as its card reads it: which decision body (`kind`; null: none), the
  * ask it holds with its item and words, and the thread its boxes are made of (`stored`: a card that
- * holds its task's ask draws the boxes of the thread as stored), and when that question was put (`at`). One reading for this box and for the
+ * holds its task's ask draws the boxes of the thread as stored). One reading for this box and for the
  * Time view's conversations (thread-time-model.ts). Pure.
  */
 export function decisionOf(t: OrgThread, a: { owner: Task | undefined; shared: ReadonlySet<string>; oneCard: boolean; askThreads: boolean }) {
@@ -48,7 +47,7 @@ export function decisionOf(t: OrgThread, a: { owner: Task | undefined; shared: R
   const heldItem = held ? a.owner?.user_status?.actions?.find((i) => i.id === held.id && !i.snoozedUntil) : undefined;
   const kind = decisionKindOf({ t: asks, held: !!held, item: !!heldItem && !!a.owner, oneCard: a.oneCard, letter: answersLetter(asks), choice: !t.closed && answersChoice(asks) });
   const words = held ? heldDecisionOf(t, heldItem?.summary ?? held.ask, a.shared) : null;
-  return { kind, held, heldItem, words, stored: held ? storedOfHeld(t, words?.boxReply ?? null) : t, at: held ? t.reportAsk?.at : keptQuestionOf(t)?.at ?? questionAt(t) };
+  return { kind, held, heldItem, words, stored: held ? storedOfHeld(t, words?.boxReply ?? null) : t };
 }
 
 /** How boxesOfCard takes a decision of this kind. */
