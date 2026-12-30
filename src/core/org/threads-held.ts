@@ -69,6 +69,8 @@ export interface ThreadsHeldState {
   /** Each own thread id no longer open: who ended it (its close, or who merged it away) and when. */
   endedBy: Record<string, ThreadWriter | undefined>;
   endedAt: Record<string, string | undefined>;
+  /** Each own open thread that was closed and is open again through someone else, with no write of the node's: when. */
+  backAt?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -171,6 +173,8 @@ export function heldStateOf(node: string, threads: readonly OrgThread[], below: 
   const endedAt: ThreadsHeldState['endedAt'] = {};
   // A thread a node opened for his chat by thread_create holds no opener: who did is kept on it (chatOpenedBy).
   for (const t of own) openedBy[t.id] = t.opener?.by ?? t.chatOpenedBy;
+  // He opened it again (reopenedByHim), or news for him did (news-opens-card.ts).
+  const backAt = Object.fromEntries(own.flatMap((t) => { const at = [t.reopenedByHim ?? '', t.openedAgain?.at ?? ''].sort().pop(); return at ? [[t.id, at]] : []; }));
   for (const t of threads) {
     if (t.closed) { endedBy[t.id] = t.closed.by; endedAt[t.id] = t.closed.at; }
     // Who merged it away: recorded with the merge (wasBy); an older merge has no writer (unknown, never the target's last one).
@@ -185,7 +189,7 @@ export function heldStateOf(node: string, threads: readonly OrgThread[], below: 
     closedDay: threads.filter((t) => t.closed && !t.movedTo && now - Date.parse(t.closed.at) <= DAY_MS).length,
     ...(stale ? { stale } : {}),
     piles: () => (piles ??= own.flatMap((t) => pileOf(t, now) ?? [])),
-    openedBy, endedBy, endedAt,
+    openedBy, endedBy, endedAt, backAt,
   };
 }
 
@@ -266,19 +270,23 @@ function parseKey(key: string | undefined): Told | null {
 
 type Rows = ReadonlyMap<string, string>;
 interface Told { own: Rows; below: Rows; beneath: Rows }
-export interface HeldChanges { added: HeldRow[]; removed: string[] }
+/** `back`: those of `added` that were closed and are open again. */
+export interface HeldChanges { added: HeldRow[]; removed: string[]; back: ReadonlySet<string> }
 
 /**
  * What changed on its open threads since `told` (the list told at `toldAt`) through someone else: a
  * thread below that came or went, one of its own opened, closed or merged away by another writer (the
- * user, Walnut, a task below), and one it opened after that list that another then closed or merged.
+ * user, Walnut, a task below), one it opened after that list that another then closed or merged, and one
+ * that was closed and is open again: by its time, for the list it was told may name it (a close of the
+ * node's own is no news), or not name it, and who first opened it says nothing of either.
  * What the node did itself is no news to it. Pure.
  */
 export function foreignChanges(told: Told, s: ThreadsHeldState, toldAt?: string): HeldChanges {
   const me: ThreadWriter = `task:${s.node}`;
   const below = new Set(s.below.map((r) => r.id));
   const own = new Set(s.own.map((r) => r.id));
-  const added = [...s.below.filter((r) => !told.below.has(r.id)), ...s.own.filter((r) => !told.own.has(r.id) && s.openedBy[r.id] !== me)];
+  const back = new Set(Object.entries(s.backAt ?? {}).filter(([, at]) => !!toldAt && at > toldAt).map(([id]) => id));
+  const added = [...s.below.filter((r) => !told.below.has(r.id)), ...s.own.filter((r) => back.has(r.id) || (!told.own.has(r.id) && s.openedBy[r.id] !== me))];
   const removed = [...told.below.keys()].filter((id) => !below.has(id));
   for (const id of told.own.keys()) if (!own.has(id) && s.endedBy[id] !== me) removed.push(id);
   // Opened after the list (so not in it) and ended since by another: the node never heard it went.
@@ -287,7 +295,7 @@ export function foreignChanges(told: Told, s: ThreadsHeldState, toldAt?: string)
       if (at && at > toldAt && !told.own.has(id) && !told.below.has(id) && s.endedBy[id] !== me) removed.push(id);
     }
   }
-  return { added: added.sort(newestFirst), removed: [...new Set(removed)] };
+  return { added: added.sort(newestFirst), removed: [...new Set(removed)], back };
 }
 
 /** Whether anything changed through someone else (foreignChanges). Pure. */
@@ -319,11 +327,11 @@ export function heldIdentity(s: ThreadsHeldState | null | undefined, toldHash: s
   if (!told || toldHash === undefined) return now;
   if (heldStale(toldAt, nowMs)) return `${now}|@${toldAt}`;
   if (sinceTold !== undefined && sinceTold < HELD_MIN_GAP) return toldHash;
-  const { added, removed } = foreignChanges(told, s, toldAt);
+  const { added, removed, back } = foreignChanges(told, s, toldAt);
   if (!added.length && !removed.length) return toldHash;
-  // A thread it opened after that list and another then ended leaves the open ids as they were told:
-  // name it in the identity, or the change would compare equal and never be told.
-  const outside = removed.filter((id) => !told.own.has(id) && !told.below.has(id)).sort();
+  // A thread it opened after that list and another then ended, or one closed and open again since, leaves
+  // the open ids as they were told: name it in the identity, or the change would compare equal and never be told.
+  const outside = [...removed.filter((id) => !told.own.has(id) && !told.below.has(id)), ...back].sort();
   return outside.length ? `${now}|~${outside.join(',')}` : now;
 }
 
@@ -336,7 +344,7 @@ export function heldIdentity(s: ThreadsHeldState | null | undefined, toldHash: s
 export function threadsHeldChangeText(s: ThreadsHeldState, toldHash: string | undefined, toldAt?: string, asks = false): string | null {
   const told = parseKey(toldHash);
   if (!told) return null;
-  const { added, removed } = foreignChanges(told, s, toldAt);
+  const { added, removed, back } = foreignChanges(told, s, toldAt);
   const isNew = new Set(added.map((r) => r.id));
   const says = (was: Rows, r: HeldRow) => was.has(r.id) && !isNew.has(r.id) && was.get(r.id) !== markOfRow(r);
   const rows = [...added, ...[...s.own.filter((r) => says(told.own, r)), ...s.below.filter((r) => says(told.below, r))].sort(newestFirst)];
@@ -347,7 +355,7 @@ export function threadsHeldChangeText(s: ThreadsHeldState, toldHash: string | un
   // The ones it is asked to label are named too, changed or not: the list that marked them may be long ago.
   const toFix = asks ? s.own.filter((r) => r.gaps?.length).slice(0, LABEL_MARKS_MAX) : [], fixes = new Set(toFix.map((r) => r.id)), listed = new Set(rows.map((r) => r.id));
   const more = asks ? asksOf(s, toFix.length) : [];
-  const line = (r: HeldRow): string => `- ${r.id} [${STATUS5_WORDS[r.status]}] ${JSON.stringify(cut(r.title, TITLE_CUT))}${tldrOf(r)}${unreadOf(r)}${markOf(r, fixes.has(r.id))}${onTask(r)}`;
+  const line = (r: HeldRow): string => `- ${r.id} [${STATUS5_WORDS[r.status]}] ${JSON.stringify(cut(r.title, TITLE_CUT))}${tldrOf(r)}${back.has(r.id) ? ' (closed before, open again)' : ''}${unreadOf(r)}${markOf(r, fixes.has(r.id))}${onTask(r)}`;
   const changed = rows.length + beneath.length + left.length > 0;
   if (!changed && !more.length) return '';
   const text = [

@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import {
-  BENEATH_HEAD, CREATED_LINES_MAX, HELD_TLDRS_BYTES, HELD_TLDRS_MAX, NO_DESCRIPTION, NO_TLDR, changedByOthers, createdAnswer, foreignChanges, heldIdentity, heldKeyOf, heldStateOf, threadsHeldChangeText, threadsHeldText,
+  BENEATH_HEAD, CREATED_LINES_MAX, HELD_TLDRS_BYTES, HELD_TLDRS_MAX, NO_DESCRIPTION, NO_TLDR, changedByOthers, createdAnswer, foreignChanges, heldChangedSince, heldIdentity, heldKeyOf, heldStateOf, threadsHeldChangeText, threadsHeldText,
   type HeldRow, type ThreadsHeldState,
 } from '../../../src/core/org/threads-held.js'
 import { choiceOptions } from '../../helpers/choice-card.js'
@@ -183,7 +183,7 @@ describe('who changed the set', () => {
     const was = told(base)
     const closedByHim = heldStateOf(NODE, [thread(1), thread(2), thread(3, { closed: { how: 'acked', at: at(10), by: 'human' } })], [below(7)], NOW)
     expect(changedByOthers(was, closedByHim, toldAt)).toBe(true)
-    expect(foreignChanges(was, closedByHim, toldAt)).toEqual({ added: [], removed: [thread(3).id] })
+    expect(foreignChanges(was, closedByHim, toldAt)).toEqual({ added: [], removed: [thread(3).id], back: new Set() })
     // Closed by itself, or before the list: no news.
     expect(changedByOthers(was, heldStateOf(NODE, [thread(1), thread(2), thread(3, { closed: { how: 'dropped', at: at(10), by: ME } })], [below(7)], NOW), toldAt)).toBe(false)
     expect(changedByOthers(was, heldStateOf(NODE, [thread(1), thread(2), thread(3, { closed: { how: 'acked', at: at(40), by: 'human' } })], [below(7)], NOW), toldAt)).toBe(false)
@@ -197,6 +197,21 @@ describe('who changed the set', () => {
     expect(moved).not.toBe(toldHash)
     expect(moved.endsWith(`|~${thread(3).id}`)).toBe(true)
     expect(heldIdentity(closedByHim, moved, 10, at(5))).toBe(moved)
+  })
+
+  it('one that was closed and is open again is news, once, whoever opened it first and whether or not the last list still named it', () => {
+    const again = heldStateOf(NODE, [thread(1), thread(2, { reopenedByHim: at(10) })], [below(7)], NOW)
+    const without = heldIdentity(heldStateOf(NODE, [thread(1)], [below(7)], NOW), undefined, undefined)!, named = heldIdentity(base, undefined, undefined)!
+    for (const toldHash of [without, named]) {
+      expect(heldChangedSince(again, toldHash, at(30))).toBe(true)
+      expect(threadsHeldChangeText(again, toldHash, at(30))).toContain(`"Garden row 2": ${NO_TLDR} (closed before, open again)`)
+      const now = heldIdentity(again, toldHash, 10, at(30))!
+      expect(now).not.toBe(toldHash)
+      expect([heldChangedSince(again, now, at(5)), heldIdentity(again, now, 10, at(5))]).toEqual([false, now])
+    }
+    // News for him opened it: the same. The node did so itself: no news to it.
+    expect(heldChangedSince(heldStateOf(NODE, [thread(1), thread(2, { openedAgain: { at: at(10), was: { how: 'acked', at: at(20), by: 'human' } } })], [below(7)], NOW), without, at(30))).toBe(true)
+    expect(heldChangedSince(heldStateOf(NODE, [thread(1), thread(2)], [below(7)], NOW), without, at(30))).toBe(false)
   })
 })
 
@@ -281,6 +296,21 @@ describe('the hint\'s schedule', () => {
     expect(send(rec, heldStateOf(NODE, [thread(1)], [below(7), below(8)], NOW))).toEqual(['on_change'])
     // Nothing changed since: quiet.
     expect(send(rec, heldStateOf(NODE, [thread(1)], [below(7), below(8)], NOW))).toBeNull()
+  })
+
+  it('told that he closed one, the node hears when he opens it again with no message', () => {
+    const rec: Rec = { claudeSessionId: 's-held-back' }
+    const now = () => new Date().toISOString(), say = (over: Partial<OrgThread>) => send(rec, heldStateOf(NODE, [thread(1), thread(2, over)], [], Date.now()))
+    expect(say({})).toEqual(['session_start'])
+    vi.advanceTimersByTime(60_000); const closed = { closed: { how: 'acked' as const, at: now(), by: 'human' as const } }
+    expect([say(closed), say(closed)]).toEqual([null, ['on_change']])
+    expect(lastText).toContain(`Open no more, or on no task of yours (thread_get says which): ${thread(2).id}.`)
+    vi.advanceTimersByTime(60_000); const back = { reopenedByHim: now() }
+    vi.advanceTimersByTime(1_000)
+    expect([say(back), say(back)]).toEqual([null, ['on_change']])
+    expect(lastText).toContain(`"Garden row 2": ${NO_TLDR} (closed before, open again)`)
+    vi.advanceTimersByTime(1_000)
+    expect([say(back), say(back)]).toEqual([null, null])
   })
 
   it('a fork\'s compaction tells the session itself nothing: the next note is what changed since its own last one', () => {
