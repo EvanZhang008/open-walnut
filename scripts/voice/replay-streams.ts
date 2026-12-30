@@ -94,11 +94,33 @@ interface Run {
 }
 
 /**
- * One take through the cutter, in the chunks the worker gets. `answerAtMs`: when the take says its answer began
+ * Where the page told the listener an answer begins (frames of the stream). A dump made before 2026-12-30 does not
+ * hold that: there each answer is taken to begin with the first sound over 0.02 (blocks of 20 ms) played from a tenth
+ * of a second before the page went from waiting to speaking (the take's `phases`, on the harness's clock). The waiting
+ * cue stays under that where the browser cancels the page's sound (a note of 0.014), as in every dump kept from before.
+ */
+function answersOf(meta: { answers?: number[] }, phases: string[], played: Float32Array, rate: number, msOf: (n: number) => number): number[] {
+  if (Array.isArray(meta.answers)) return meta.answers;
+  const out: number[] = [];
+  const block = Math.round(rate / 50);
+  phases.forEach((phase, n) => {
+    const [ms, name] = phase.split(':');
+    if (name !== 'speaking' || phases[n - 1]?.split(':')[1] !== 'waiting') return;
+    for (let i = 0; i + block <= played.length; i += block) {
+      if (msOf(i) < Number(ms) - 100 || rms(played, i, i + block) <= 0.02) continue;
+      out.push(i);
+      return;
+    }
+  });
+  return out;
+}
+
+/**
+ * One take through the cutter, in the chunks the worker gets, told where each answer begins (`answers`, frames). `answerAtMs`: when the take says its answer began
  * (the harness's clock); the answer's first sound is the first played from then on. What sounds before it is the
  * waiting cue, which every take has had since 2026-12-29. Null (a take that does not say): the first sound played.
  */
-function run(mic: Float32Array, played: Float32Array, rate: number, msOf: (n: number) => number, answerAtMs: number | null): Run {
+function run(mic: Float32Array, played: Float32Array, rate: number, msOf: (n: number) => number, answerAtMs: number | null, answers: number[]): Run {
   const cutter = new ClipCutter(rate);
   const down = new Downsampler(rate);
   const out: Run = { answer: -1, lagAt: null, cutAt: null, turns: [], rows: [], left: new Float32Array(Math.ceil(mic.length * SUBTRACT_RATE / rate) + 1), mic16: new Float32Array(Math.ceil(mic.length * SUBTRACT_RATE / rate) + 1), clips: [], lagMs: 100 };
@@ -111,6 +133,7 @@ function run(mic: Float32Array, played: Float32Array, rate: number, msOf: (n: nu
     const p = played.subarray(i, i + CH);
     const loud = rms(p);
     if (out.answer < 0 && loud > 0.002 && (answerAtMs === null || msOf(i + CH) >= answerAtMs)) out.answer = i;
+    for (const at of answers) if (at >= i && at < i + CH) cutter.answerBegins((at - i) / rate);
     const clip = cutter.push(m, p);
     out.mic16.set(scratch.subarray(0, down.push(m, scratch)), n16);
     out.left.set(cutter.lastLeft, n16);
@@ -154,7 +177,8 @@ for (const line of fs.readFileSync(path.join(OUT, 'results.jsonl'), 'utf8').trim
   const msOf = (n: number): number => start + n / rate * 1000;
   const to16 = (n: number): number => Math.round(n * SUBTRACT_RATE / rate);
   const answerAtMs: number | null = typeof r.answerAtMs === 'number' ? r.answerAtMs : null;
-  const plain = run(mic, played, rate, msOf, answerAtMs);
+  const answers = answersOf(meta, Array.isArray(r.phases) ? r.phases : [], played, rate, msOf);
+  const plain = run(mic, played, rate, msOf, answerAtMs, answers);
   const { rows, lagMs: lag } = plain;
   const answerAt = msOf(plain.answer);
   const person: number | null = r.voiceMic?.personAt ?? null;
@@ -215,7 +239,7 @@ for (const line of fs.readFileSync(path.join(OUT, 'results.jsonl'), 'utf8').trim
     if (own && to16(from + said.length) + SUBTRACT_RATE * 0.25 > own[0] + SUBTRACT_RATE * 0.3) continue;
     const withWord = mic.slice();
     for (let i = 0; i < said.length && from + i < withWord.length; i++) withWord[from + i] = withWord[from + i]! + said[i]! * gain;
-    const got = run(withWord, played, rate, msOf, answerAtMs);
+    const got = run(withWord, played, rate, msOf, answerAtMs, answers);
     const w0 = to16(from + first);
     const w1 = to16(from + last);
     // The word as it reached the cutter, and what the cutter made of it: this run less the one without the word.

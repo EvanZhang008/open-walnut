@@ -13,6 +13,8 @@ import { ClipCutter } from './stop-word';
 
 interface Init { rate: number; port: MessagePort }
 interface Chunk { mic: Float32Array; played: Float32Array }
+/** An answer's first sound comes `answerIn` frames after the last chunk (stop-word.worklet.ts). */
+interface AnswerDue { answerIn: number }
 /** The numbers go to the page this often (seconds of sound) when no clip took them. */
 const TELL_EVERY_S = 2;
 
@@ -27,7 +29,8 @@ scope.onmessage = (event) => {
   const behind = new AudioBehind(rate);
   const falls = new FallTeller();
   let sinceTold = 0;
-  port.onmessage = (message: MessageEvent<Chunk>) => {
+  port.onmessage = (message: MessageEvent<Chunk | AnswerDue>) => {
+    if ('answerIn' in message.data) { cutter.answerBegins(message.data.answerIn / rate); return; }
     const now = performance.now();
     behind.push(message.data.mic.length, now);
     const clip = cutter.push(message.data.mic, message.data.played);

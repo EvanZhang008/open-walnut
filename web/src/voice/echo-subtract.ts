@@ -17,7 +17,8 @@
  * person talks: its step is small enough that a word moves it little (MU below), and what it still
  * takes of a word is put right in the word's clip, whose sound is made again with the filter of
  * before the word (echo-before.ts). A delay that
- * creeps (two devices on two clocks) is followed sample by sample (FOLLOW_STEP below).
+ * creeps (two devices on two clocks) is followed sample by sample (FOLLOW_STEP below), and one that
+ * moved between two answers is found again on each answer's first sound (answerBegins).
  * (Tried first and dropped, 2026-12-22, on simulated rooms with reverberation: a filter that
  * stops learning while something louder than the echo sounds, and a learner whose copy
  * subtracts. Both left more of the answer than the mic held.)
@@ -33,8 +34,8 @@
 
 import { FiltersBefore, SINC, SINC_HALF, SINC_PLACES } from './echo-before';
 import {
-  ABSENT_AFTER, ANOTHER_ONSET, ANOTHER_SOUND, LAG_EARLY, LAG_EARLY_EVERY, LAG_EARLY_SOUND, LAG_EVERY, LAG_FIRST_EVERY, LAG_FIRST_SAMPLES, LAG_GUARD, LAG_MIN_RMS, LAG_WINDOW,
-  lookForDelay, staysAtRoom, SUBTRACT_RATE, UNHEARD_BLOCK,
+  ABSENT_AFTER, LAG_EARLY, LAG_EARLY_EVERY, LAG_EARLY_MOST, LAG_EARLY_SOUND, LAG_EVERY, LAG_FIRST_EVERY, LAG_FIRST_SAMPLES, LAG_GUARD, LAG_MIN_RMS, LAG_WINDOW,
+  lookForDelay, staysAtRoom, SUBTRACT_RATE,
 } from './echo-delay';
 
 export { SUBTRACT_RATE };
@@ -229,17 +230,11 @@ export class EchoSubtractor {
   /** Samples in a row with nothing played, and samples since a sound began after a window's length of that (LAG_EARLY); both stop counting at the window's length. */
   private silent = LAG_WINDOW;
   private sounding = LAG_WINDOW;
-  /** The played sound's power over the stretch being filled now (UNHEARD_BLOCK samples) and the samples in it. */
-  private stretchPower = 0;
-  private stretchOf = 0;
-  /**
-   * For ANOTHER_SOUND: the loudest stretch played before the last few (`lately`, a sound's own beginning) since
-   * what is known now began to be learned, and the samples since there was one (they stop counting at the longest delay).
-   */
-  private loudest = 0;
-  private sinceLoudest = 0;
-  private readonly lately = new Float32Array(ANOTHER_ONSET);
-  private latelyAt = 0;
+  /** Samples until the answer the page told of begins (answerBegins); -1: none is due. */
+  private beginsIn = -1;
+  /** An answer has begun before; and the delay in use is being checked on the answer that has just begun. */
+  private answered = false;
+  private checking = false;
   /** Samples the filter looks back before its first tap; null until a delay was found. */
   private back: number | null = null;
   /** The same as it is followed from sample to sample, a fraction of a sample too (FOLLOW_STEP). */
@@ -294,11 +289,11 @@ export class EchoSubtractor {
   }
 
   /**
-   * What is left is worth listening to: the delay is known and what is left has fallen (READY_LEFT)
-   * or the room has been learned for a while, or the mic does not hear the speaker at all.
+   * What is left is worth listening to: the delay is known (and not being checked on a new answer) and what
+   * is left has fallen (READY_LEFT) or the room has been learned for a while, or the mic does not hear the speaker at all.
    */
   get ready(): boolean {
-    return this.back === null ? this.absent || this.unheardAt > 0 : this.fell || this.settled >= SETTLE_SAMPLES;
+    return this.back === null ? this.absent || this.unheardAt > 0 : !this.checking && (this.fell || this.settled >= SETTLE_SAMPLES);
   }
 
   /** How much of the mic is left now (0..1, over the last tenth of a second of sound); null while nothing is taken out. */
@@ -351,19 +346,7 @@ export class EchoSubtractor {
         this.silent = 0;
       } else if (this.silent < LAG_WINDOW) this.silent++;
       if (this.sounding < LAG_WINDOW) this.sounding++;
-      if (this.loudest > 0 && this.sinceLoudest < this.maxLag) this.sinceLoudest++;
-      this.stretchPower += played * played;
-      if (++this.stretchOf >= UNHEARD_BLOCK) {
-        const level = Math.sqrt(this.stretchPower / UNHEARD_BLOCK);
-        this.stretchPower = 0;
-        this.stretchOf = 0;
-        if (this.sinceLoudest >= this.maxLag && level > ANOTHER_SOUND * this.loudest) this.anotherSound();
-        // The stretch of a few ago is now among those before; one under LAG_MIN_RMS taught nothing.
-        const before = this.lately[this.latelyAt]!;
-        if (before >= LAG_MIN_RMS && before > this.loudest) this.loudest = before;
-        this.lately[this.latelyAt] = level;
-        this.latelyAt = (this.latelyAt + 1) % ANOTHER_ONSET;
-      }
+      if (this.beginsIn >= 0 && this.beginsIn-- === 0) this.begin();
 
       if (this.back === null) {
         left[n] = heard;
@@ -433,7 +416,8 @@ export class EchoSubtractor {
         this.learnKept(this.layOut(), KEPT_AGAIN_PASSES);
       }
       const searching = this.back === null && !this.absent;
-      if (++this.sinceLag >= (searching ? (this.sounding < this.maxLag + LAG_EARLY_EVERY ? LAG_EARLY_EVERY : LAG_FIRST_EVERY) : LAG_EVERY) && this.ringFilled >= (searching ? LAG_FIRST_SAMPLES : LAG_WINDOW)) {
+      const often = searching || this.checking;
+      if (++this.sinceLag >= (often ? (this.sounding < this.maxLag + LAG_EARLY_EVERY ? LAG_EARLY_EVERY : LAG_FIRST_EVERY) : LAG_EVERY) && this.ringFilled >= (often ? LAG_FIRST_SAMPLES : LAG_WINDOW)) {
         this.sinceLag = 0;
         this.findLag();
       }
@@ -442,29 +426,44 @@ export class EchoSubtractor {
   }
 
   /**
-   * A sound much louder than all that was played before it has begun (ANOTHER_SOUND): the answer after the
-   * waiting cue. What the softer sound taught is not kept: its delay and the filter there, that the mic does
-   * not hear the speaker, a place seen once. The louder sound is looked at as one that began after a silence.
+   * The page says an answer's first sound plays `inSamples` from now. The subtraction cannot tell it: the waiting
+   * cue sounds right before an answer over the same speaker, and the two are one sound to the looks. From here
+   * on the looks through the short delays judge the answer's own sound alone (`sounding`; echo-delay.ts `from`).
+   *  - The first answer: nothing known was learned from an answer, and none of it is kept (the delay and the
+   *    filter there, that the mic does not hear the speaker, a place seen once). The cue is one soft steady
+   *    note, like itself every 3 ms: the place where the mic follows it best is one of many as good, and the
+   *    filter learns that note and nothing else (echo-delay.ts, LAG_EARLY, has the 20 takes).
+   *  - A later answer: the delay in use (one the short delays hold) is checked. Found where it is in use, all
+   *    stays; found elsewhere, the filter starts afresh there; not found by the time the long delays can be
+   *    judged, the looks decide as within an answer. Nothing is cut meanwhile (`ready`: 0.36 to 0.6 s).
+   *    Between two answers the path's delay moves: in 8 of the 10 later answers of 7 kept takes of the real
+   *    page (2026-12-29), in 6 of them to a place inside the filter's span (8 to 27 ms later), which the looks
+   *    within an answer leave alone (a room's second path): the filter learned its taps over again at its
+   *    steady step. Replayed 2026-12-30: 0.31 and 0.21 of the mic was left 0.5 to 1 s into the second and third
+   *    answers (medians) and 15 clips of the answers' own words were cut; with the check 0.08, 0.06 and 8 clips.
+   * (Till 2026-12-30 a stretch four times as loud as all before it was taken for the answer: true of the first only.)
    */
-  private anotherSound(): void {
-    this.sounding = UNHEARD_BLOCK;
-    this.loudest = 0;
-    this.sinceLoudest = 0;
-    this.lately.fill(0);
+  answerBegins(inSamples = 0): void {
+    this.beginsIn = Math.max(0, Math.round(inSamples));
+  }
+
+  private begin(): void {
+    this.sounding = this.missed = 0;
+    this.candidate = null;
+    if (this.answered) { this.checking = this.back !== null && this.at + LAG_GUARD < LAG_EARLY_MOST; return; }
+    this.answered = true;
     this.before.forget();
     this.back = null;
-    this.candidate = null;
     this.absent = false;
-    this.unheardAt = 0;
-    this.missed = 0;
-    this.usualOf = 0;
+    this.unheardAt = this.usualOf = 0;
   }
 
   /**
    * Where the mic follows the played sound best over the last window.
    *  - Nowhere, look after look, with no delay known: the mic does not hear the speaker.
    *  - Inside the filter's span, counted from the delay as it is followed now: the filter already
-   *    covers it and stays as it is (a room's second path).
+   *    covers it and stays as it is (a room's second path). On an answer's first sound (`checking`)
+   *    only the delay in use itself counts as that.
    *  - Elsewhere: the filter starts afresh there, once the same place was found twice in a row
    *    (one window can match a person's voice or the answer's own pitch by chance). The first
    *    delay of all waits for its second look too: taken from one, it was a few ms in 4 of 21
@@ -475,9 +474,10 @@ export class EchoSubtractor {
     const N = this.layOut();
     const reach = Math.min(this.maxLag, N - SUBTRACT_RATE / 4);
     // A sound that has only just begun: the short delays alone, once enough of it has reached the mic at those (LAG_EARLY).
-    const early = this.back === null && !this.absent && reach > LAG_EARLY && this.sounding < reach;
+    const early = (this.back === null ? !this.absent : this.checking) && reach > LAG_EARLY && this.sounding < reach;
+    if (!early) this.checking = false; // The check of an answer's delay ends with the short delays: what they did not settle is this look's.
     if (early && this.sounding < LAG_EARLY + LAG_EARLY_SOUND) return;
-    const best = lookForDelay(this.refFlat, this.micFlat, N, this.micUpTo, early ? LAG_EARLY : reach, early, this.maxLag);
+    const best = lookForDelay(this.refFlat, this.micFlat, N, this.micUpTo, early ? LAG_EARLY : reach, early, this.maxLag, early ? N - this.sounding : 0);
     if (best === null) return;
     const found = best >= 0;
     if (!found) {
@@ -487,11 +487,11 @@ export class EchoSubtractor {
       return;
     }
     this.missed = 0;
-    if (this.back !== null && best >= this.at && best <= this.at + this.taps - LAG_GUARD) { this.candidate = null; return; }
+    if (this.back !== null && (this.checking ? Math.abs(best - LAG_GUARD - this.at) <= 8 : best >= this.at && best <= this.at + this.taps - LAG_GUARD)) { this.candidate = null; this.checking = false; return; }
     // A filter is put only where the same place was found twice in a row.
     if (this.candidate === null || Math.abs(best - this.candidate) > 8) { this.candidate = best; return; }
     this.candidate = null;
-    this.absent = false;
+    this.absent = this.checking = false;
     this.back = Math.max(SINC_HALF, best - LAG_GUARD);
     this.at = this.back;
     this.rate = 0;

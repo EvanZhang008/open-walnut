@@ -863,7 +863,9 @@ describe('the hook (useVoiceConversation.ts)', () => {
     // A listener that ended itself (its worker failed): the second stream goes off again; else it ends with the mic.
     const ended = body.slice(body.indexOf('onOff: () => {'), body.indexOf('onReads:'));
     expect(ended).toContain('mic.closeUnprocessed();');
-    expect(body).toContain('if (listener) mic.closesWith(listener);');
+    expect(body).toContain('if (listener) { mic.closesWith(listener); if (current()) stopListenerRef.current = listener; }');
+    // The listener is told where an answer begins once, at its first sound, not at each later piece of it (echo-subtract.ts answerBegins).
+    expect(hook).toContain('if (genRef.current === gen && toldAnswerRef.current !== answerSeqRef.current) {\n          toldAnswerRef.current = answerSeqRef.current;\n          stopListenerRef.current?.answerBegins(ctx.currentTime + inSeconds);');
     // No listener came of it (a browser that cannot run one, a module that did not load): the second stream is not left open.
     expect(body).toContain('else { mic.closeUnprocessed(); hears(false); }');
     expect(body).toMatch(/\.catch\(\(err\) => \{\s*mic\.closeUnprocessed\(\);/);

@@ -41,8 +41,8 @@ const UNHEARD_SHARE = 0.1;
  */
 const UNHEARD_LOUDER = 2;
 /**
- * The same holds for a delay, and for the filter put there: what was learned from a soft sound is not kept for
- * a much louder one after it. The waiting cue is one steady note, like itself every 3 ms (a period of the
+ * What the waiting cue taught is not kept for the first answer after it (EchoSubtractor.answerBegins): not the
+ * delay, nor the filter put there. The cue is one steady note, like itself every 3 ms (a period of the
  * note), so the place where the mic follows it best is one of many as good, and the filter learns that one
  * note and nothing else. Measured 2026-12-29 on 20 kept takes of the real page with the cue a second before
  * the answer: a delay was read from the cue alone in every one (0.09 to 0.34 s before the answer's first
@@ -50,25 +50,12 @@ const UNHEARD_LOUDER = 2;
  * the answer's first two seconds (0.02 to 0.15 in the others from half a second on) and was not put right
  * for 6 s or more, while clips were cut all along: the answer's own first words went to the speech engine
  * 0.75 to 0.91 s in, and a lone "Stop." a second in was lost (on the real page it stopped the answer in none
- * of the 5 counted takes that began so, of 25).
- * So a stretch more than this many times as loud as every stretch played before it is another sound:
- * nothing known is kept, and its delay is looked for as after a silence (LAG_EARLY). "Before" is since what
- * is known now began to be learned, without the last ANOTHER_ONSET stretches, and it is asked only once a
- * stretch of LAG_MIN_RMS or more has been among those for as long as the longest delay: an answer's own
- * soft first syllable is no other sound. With it the answer's own delay was found 0.35 to 0.47 s after its
- * first sound in all 20 of those takes, the right one in each, and no clip was cut in an answer's first
- * 1.25 s (4 takes before).
- * The cue's loudest stretch is 0.014 where the browser cancels the page's sound (0.007 over the whole
- * note) and an answer's are 0.07 to 0.2: five to fourteen times. Within an answer no stretch came near
- * it: in the 36 pieces of the real page's made-up voice, at two speeds, none was over 1.08 times the
- * loudest before it.
- * What it does not reach: an answer that comes while the cue is under a second old. Nothing was learned
- * from so little of the cue, but the two are one sound to the looks, so the delay is known about a second
- * into the answer, as before the looks through the short delays alone.
+ * of the 5 counted takes that began so, of 25). With nothing kept and the answer's delay looked for as after
+ * a silence (LAG_EARLY), it was found 0.35 to 0.47 s after the answer's first sound in all 20 of those takes,
+ * the right one in each, and no clip was cut in an answer's first 1.25 s (4 takes before).
+ * (Then the answer was told from the cue by its loudness, a stretch four times as loud as every one before
+ * it, which told the first answer of a conversation only. The page says it now.)
  */
-export const ANOTHER_SOUND = 4;
-/** Its last stretches are not among "before": a sound's own soft beginning (a breath, an "h") is the same sound. */
-export const ANOTHER_ONSET = 3;
 /**
  * A sound that has only just begun, after a silence as long as the window: the long delays cannot be
  * judged yet (their echo has not reached the mic), and waiting for them kept the first answer of a
@@ -122,6 +109,8 @@ const LAG_PEAK_NEAR_BEST = 0.8;
 const LAG_MIN_OVER_REST = 6;
 /** Samples on each side of the place found that count as its neighbourhood (a room's early reflections, the voice's own pitch). */
 const LAG_NEAR = 160;
+/** The longest delay the looks through the short delays alone can name (the last LAG_NEAR of them are not taken, see `lookForDelay`). */
+export const LAG_EARLY_MOST = LAG_EARLY - LAG_NEAR;
 /** Samples the filter starts before the delay found, so a delay found a little late is still inside it. */
 export const LAG_GUARD = 32;
 
@@ -166,17 +155,20 @@ export function staysAtRoom(ref: Float32Array, mic: Float32Array, N: number, sou
  * -1 when the mic followed the sound nowhere well enough, and null when no look could be made (nothing
  * played in the stretch judged, a mic that delivers nothing).
  * `maxLag`: the longest delay looked through now; `early`: the sound has only just begun and these are
- * the short delays alone (LAG_EARLY); `most`: the longest delay ever looked for.
+ * the short delays alone (LAG_EARLY); `most`: the longest delay ever looked for; `from`: where in the
+ * windows the sound judged began (an early look judges the sound that has just begun and nothing before
+ * it: the waiting cue sounds right up to an answer, and its echo says where the cue was heard).
  */
-export function lookForDelay(ref: Float32Array, mic: Float32Array, N: number, micUpTo: Float64Array, maxLag: number, early: boolean, most: number): number | null {
+export function lookForDelay(ref: Float32Array, mic: Float32Array, N: number, micUpTo: Float64Array, maxLag: number, early: boolean, most: number, from = 0): number | null {
   // Every delay is judged on the same stretch of the played sound: the part old enough to have
   // reached the mic at the longest delay looked for. (Judged on all of it, a sound that had
   // only just begun could be compared at short delays alone, and a chance likeness there stood
   // out over all the delays that had nothing to compare.)
   const end = N - maxLag;
   let refPower = 0;
-  for (let i = 0; i < end; i++) refPower += ref[i]! * ref[i]!;
-  // Nothing played in that stretch: no look at all.
+  for (let i = from; i < end; i++) refPower += ref[i]! * ref[i]!;
+  // Nothing played in that stretch: no look at all. (Its level is taken over the window up to there, as before
+  // `from`: so little of a sound that it is soft over the whole of it is not looked at yet.)
   if (Math.sqrt(refPower / end) < LAG_MIN_RMS) return null;
   micUpTo[0] = 0;
   for (let i = 0; i < N; i++) micUpTo[i + 1] = micUpTo[i]! + mic[i]! * mic[i]!;
@@ -186,8 +178,8 @@ export function lookForDelay(ref: Float32Array, mic: Float32Array, N: number, mi
   // (0..1). The coarse pass reads every 4th sample.
   const follow = (lag: number, step: number): number => {
     let v = 0;
-    for (let i = 0; i < end; i += step) v += ref[i]! * mic[i + lag]!;
-    const micPower = micUpTo[lag + end]! - micUpTo[lag]!;
+    for (let i = from; i < end; i += step) v += ref[i]! * mic[i + lag]!;
+    const micPower = micUpTo[lag + end]! - micUpTo[lag + from]!;
     return micPower <= 0 ? 0 : Math.abs(v) * step / Math.sqrt(refPower * micPower);
   };
   const coarse = new Float32Array(Math.floor(maxLag / 4) + 1);
@@ -232,5 +224,5 @@ export function lookForDelay(ref: Float32Array, mic: Float32Array, N: number, mi
   // voice's echo is like it a period of its note sooner too, so of the short delays alone the
   // last LAG_NEAR are not taken).
   const stands = early ? bestV >= LAG_SURE_FOLLOW && bestV - rival >= LAG_EARLY_LEAD : bestV >= LAG_MIN_OVER_REST * rest || (bestV >= LAG_SURE_FOLLOW && end >= LAG_SURE_SAMPLES);
-  return bestV >= LAG_MIN_FOLLOW && stands && best < (early ? maxLag - LAG_NEAR : most - 4) ? best : -1;
+  return bestV >= LAG_MIN_FOLLOW && stands && best < (early ? LAG_EARLY_MOST : most - 4) ? best : -1;
 }

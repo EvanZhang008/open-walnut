@@ -201,6 +201,14 @@ export class StopWordListener {
     return listener;
   }
 
+  /**
+   * An answer's first sound plays at `at` on the audio context's clock (not a later piece of the same answer): the
+   * subtraction looks for the echo's delay anew on it (echo-subtract.ts answerBegins).
+   */
+  answerBegins(at: number): void {
+    if (!this.closed) this.tap.port.postMessage({ answerAt: at });
+  }
+
   close(): void {
     if (this.closed) return;
     this.closed = true;

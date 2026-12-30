@@ -297,6 +297,11 @@ export class ClipCutter {
     return this.finder.lastClip;
   }
 
+  /** The page says an answer's first sound plays `inSeconds` after the last chunk pushed: its delay is looked for anew (EchoSubtractor.answerBegins). */
+  answerBegins(inSeconds = 0): void {
+    this.subtractor.answerBegins(inSeconds * SUBTRACT_RATE);
+  }
+
   /** One chunk of the mic and of what was played over the same time, at the context's rate. */
   push(mic: Float32Array, played: Float32Array): Float32Array | null {
     if (this.mic.length < mic.length) {

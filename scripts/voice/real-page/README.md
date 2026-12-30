@@ -269,7 +269,9 @@ bun scripts/voice/real-page/stream-delay.mjs <work>/out/lag
 
 `--dump-streams` keeps, per take, the unprocessed microphone and the played sound exactly as the audio
 thread hands them to the listener's worker: `<out>/streams/<take>-mic.wav` and `-played.wav` (32-bit
-float at the context's rate, in step sample for sample) and `-chunks.json` (when each chunk came). For
+float at the context's rate, in step sample for sample) and `-chunks.json` (when each chunk came, and
+`answers`: the frames at which the page told the listener an answer begins, which
+`scripts/voice/replay-streams.ts` tells its cutter in turn). For
 that the chunks pass through the page's own thread on their way to the listener, the same samples in
 the same order, perhaps later: the app never does that, so a take made with `--dump-streams` is a look
 inside and is never counted (`spoiled`; `--walk` and `--runs` are refused with it). The take's result has `streams` (chunks whose two streams differ in length, and how far

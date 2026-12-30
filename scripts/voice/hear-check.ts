@@ -159,10 +159,11 @@ async function readsAsStop(clip: Float32Array): Promise<boolean> {
   return false;
 }
 
-/** One answer through the worker's cutter; each clip with the time (samples) it ended at. */
+/** One answer through the worker's cutter, told where it begins as the page tells it; each clip with the time (samples) it ended at. */
 function clipsOf(cutter: ClipCutter, played: Float32Array, mic: Float32Array): { end: number; clip: Float32Array }[] {
   const clips: { end: number; clip: Float32Array }[] = [];
   const CHUNK = 320;
+  cutter.answerBegins(LEAD / RATE);
   for (let i = 0; i + CHUNK <= mic.length; i += CHUNK) {
     const clip = cutter.push(mic.subarray(i, i + CHUNK), played.subarray(i, i + CHUNK));
     if (clip) clips.push({ end: i + CHUNK, clip });

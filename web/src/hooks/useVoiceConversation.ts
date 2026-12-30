@@ -254,6 +254,9 @@ export function useVoiceConversation(
   const stopOffRef = useRef(new StopWordOff());
   /** The microphone the stop word is asked for beside (the experiment on, a mic the browser cancels); null when it is not. */
   const stopMicRef = useRef<VoiceMic | null>(null);
+  /** That mic's listener, and the answer whose first sound it was last told of (echo-subtract.ts answerBegins). */
+  const stopListenerRef = useRef<{ answerBegins(at: number): void } | null>(null);
+  const toldAnswerRef = useRef(-1);
   const [engine, setEngine] = useState<TtsEngineId | null>(null);
   const [engineNote, setEngineNote] = useState<string | null>(null);
   const [micError, setMicError] = useState<string | null>(null);
@@ -554,7 +557,7 @@ export function useVoiceConversation(
         sessionId: () => sessionRef.current,
       });
       // No listener (a browser that cannot run one): the second stream has nothing to feed, and the word is not heard.
-      if (listener) mic.closesWith(listener);
+      if (listener) { mic.closesWith(listener); if (current()) stopListenerRef.current = listener; }
       else { mic.closeUnprocessed(); hears(false); }
     })().catch((err) => {
       mic.closeUnprocessed();
@@ -572,6 +575,7 @@ export function useVoiceConversation(
     if (unheardTimerRef.current) clearTimeout(unheardTimerRef.current);
     unheardTimerRef.current = null;
     // The listener ended with the mic: the next mic's listener asks the engine afresh.
+    stopListenerRef.current = null;
     stopMicRef.current = null;
     stopOffRef.current.clear();
     setStopWordOff(false);
@@ -1185,6 +1189,7 @@ export function useVoiceConversation(
     setUnheard(false);
     if (unheardTimerRef.current) clearTimeout(unheardTimerRef.current);
     unheardTimerRef.current = null;
+    stopListenerRef.current = null;
     stopMicRef.current = null;
     stopOffRef.current.clear();
     setStopWordOff(false);
@@ -1223,6 +1228,11 @@ export function useVoiceConversation(
         setEngine(next);
         setEngineNote(`Using this device's voice: ${why}`);
       }, status?.byLanguage ?? {}, (inSeconds) => {
+        // An answer's first sound (not a later piece of it): the stop word's listener looks for the echo's delay anew on it.
+        if (genRef.current === gen && toldAnswerRef.current !== answerSeqRef.current) {
+          toldAnswerRef.current = answerSeqRef.current;
+          stopListenerRef.current?.answerBegins(ctx.currentTime + inSeconds);
+        }
         // The first sound of the answer: how long the round took, step by step (read these lines to tune it).
         const round = roundRef.current;
         if (genRef.current !== gen || !round || round.marks.answerMs === undefined) return;

@@ -133,10 +133,19 @@ export function creeping(mic: Float32Array, msPerS: number): Float32Array {
 }
 
 /**
- * One stretch through the whole path, in the chunks the worker gets; what was left, the clips with the
- * time (ms) each came and the stretch each was cut from as the learning filter left it, when the delay was first known and clips first cut, and every delay that was in use.
+ * The page tells the listener where an answer begins a little before its sound plays (useVoiceConversation.ts): here a
+ * tenth of a second before, with the chunk that holds that moment. `answers`: the samples the answers begin at; `i`: the chunk's first sample.
  */
-export function listen(played: Float32Array, mic: Float32Array, cutter = new ClipCutter(RATE)) {
+export function tellAnswers(cutter: ClipCutter, answers: readonly number[], i: number, chunk: number): void {
+  for (const at of answers) if (i <= at - RATE / 10 && at - RATE / 10 < i + chunk) cutter.answerBegins((at - i) / RATE);
+}
+
+/**
+ * One stretch through the whole path, in the chunks the worker gets (`answers`: where the page says an answer begins, see tellAnswers); what was left, the clips with the
+ * time (ms) each came and the stretch each was cut from as the learning filter left it, when the delay was first known and clips first cut, every delay that was in use,
+ * and what the listener held at each chunk's end (`states`; `at(sample)`: at the end of the chunk that holds that sample).
+ */
+export function listen(played: Float32Array, mic: Float32Array, cutter = new ClipCutter(RATE), answers: number[] = []) {
   const CHUNK = 683; // 2048 frames at 48 kHz, brought down
   const left = new Float32Array(mic.length);
   // `cut`: the same stretch as the filter that goes on learning left it; `lead`, `tail`: its samples before its sound's first loud block and after its last.
@@ -145,20 +154,23 @@ export function listen(played: Float32Array, mic: Float32Array, cutter = new Cli
   let knownAtMs: number | null = null;
   let readyAtMs: number | null = null;
   let lostReady = false;
+  const states: { at: number; lagMs: number | null; ready: boolean }[] = [];
   for (let i = 0; i + CHUNK <= mic.length; i += CHUNK) {
+    tellAnswers(cutter, answers, i, CHUNK);
     const clip = cutter.push(mic.subarray(i, i + CHUNK), played.subarray(i, i + CHUNK));
     left.set(cutter.lastLeft, i);
     const atMs = Math.round((i + CHUNK) / RATE * 1000);
     if (cutter.lagMs !== null) { lags.add(cutter.lagMs); knownAtMs ??= atMs; }
     if (cutter.ready) readyAtMs ??= atMs;
     else if (readyAtMs !== null) lostReady = true;
+    states.push({ at: i + CHUNK, lagMs: cutter.lagMs, ready: cutter.ready });
     if (clip) {
       const { ago, lead, tail } = cutter.lastClip;
       const to = i + CHUNK - ago;
       clips.push({ atMs, clip, cut: left.slice(to - clip.length, to), lead, tail });
     }
   }
-  return { left, clips, cutter, knownAtMs, readyAtMs, lostReady, lags: [...lags] };
+  return { left, clips, cutter, knownAtMs, readyAtMs, lostReady, lags: [...lags], states, at: (sample: number) => states.find((s) => s.at >= sample)! };
 }
 
 /** How closely the clip's best stretch follows `word` (a correlation, 0..1). */

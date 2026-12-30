@@ -30,11 +30,13 @@ export const listenerScript = `(() => {
     constructor(...a) { super(...a); this.addEventListener('message', (e) => { const d = e.data; const t = Math.round(performance.timeOrigin + performance.now()); if (d && d.clip && 'lagMs' in d) window.__listenerClips.push({ t, lagMs: d.lagMs, ms: Math.round(d.clip.length / 16), behindMs: d.behindMs ?? null }); else if (d && typeof d.behindMs === 'number') window.__listenerFalls.push({ t, behindMs: d.behindMs }) }) }
     postMessage(msg, transfer) {
       if (!window.__dumpStreams || !msg || typeof msg.rate !== 'number' || !(msg.port instanceof MessagePort)) return super.postMessage(msg, transfer)
-      const on = new MessageChannel(), line = { rate: msg.rate, at: [], chunks: [] }
+      const on = new MessageChannel(), line = { rate: msg.rate, at: [], chunks: [], marks: [], frames: 0 }
       window.__listenerLines.push(line)
       msg.port.onmessage = (e) => {
         const c = e.data, both = !!(c && c.mic && c.played)
-        if (both) { line.at.push([performance.timeOrigin + performance.now(), c.mic.length, c.played.length]); line.chunks.push({ mic: c.mic.slice(), played: c.played.slice() }) }
+        if (both) { line.at.push([performance.timeOrigin + performance.now(), c.mic.length, c.played.length]); line.chunks.push({ mic: c.mic.slice(), played: c.played.slice() }); line.frames += c.mic.length }
+        // The page's word that an answer begins (so many frames after the last chunk): kept as the frame it names, for a replay.
+        else if (c && typeof c.answerIn === 'number') line.marks.push(line.frames + c.answerIn)
         on.port1.postMessage(c, both ? [c.mic.buffer, c.played.buffer] : [])
       }
       return super.postMessage({ ...msg, port: on.port2 }, [on.port2])
@@ -48,9 +50,9 @@ export const listenerScript = `(() => {
  * opens the listener once; where it opened more often, the longest line is the take's (`index`).
  */
 export async function tapChunks(ev) {
-  const lines = (await ev('(window.__listenerLines ?? []).map((d) => ({ rate: d.rate, at: d.at }))')) ?? []
+  const lines = (await ev('(window.__listenerLines ?? []).map((d) => ({ rate: d.rate, at: d.at, marks: d.marks ?? [] }))')) ?? []
   const index = lines.reduce((best, d, k) => (d.at.length > (lines[best]?.at.length ?? -1) ? k : best), -1)
-  return { listeners: lines.length, index, rate: lines[index]?.rate ?? null, at: lines[index]?.at ?? [] }
+  return { listeners: lines.length, index, rate: lines[index]?.rate ?? null, at: lines[index]?.at ?? [], marks: lines[index]?.marks ?? [] }
 }
 
 /**
@@ -97,7 +99,8 @@ export async function saveStreams(ev, stem, t0) {
     }
     fs.writeFileSync(`${stem}-${which}.wav`, floatWav(Buffer.concat(parts), rate))
   }
-  fs.writeFileSync(`${stem}-chunks.json`, JSON.stringify({ rate, t0, chunks: chunks.map((c) => [Math.round((c[0] - t0) * 10) / 10, c[1], c[2]]) }))
+  // `answers`: the frames at which the page said an answer begins (stop-word.worklet.ts), for a replay to say the same.
+  fs.writeFileSync(`${stem}-chunks.json`, JSON.stringify({ rate, t0, answers: tap.marks, chunks: chunks.map((c) => [Math.round((c[0] - t0) * 10) / 10, c[1], c[2]]) }))
   const frames = chunks.reduce((a, c) => a + c[1], 0)
   // Up to the last chunk that can be judged (audioLost leaves the last five out).
   const lost = audioLost(tap, chunks[0][0], chunks.at(-6)?.[0] ?? chunks[0][0])

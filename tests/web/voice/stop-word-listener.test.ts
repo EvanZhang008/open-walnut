@@ -117,6 +117,18 @@ describe('the stop word\'s listener', () => {
     listener!.close()
   })
 
+  it('passes on where an answer begins to the audio thread, on the context\'s clock, and says nothing once closed', async () => {
+    const { ctx } = context()
+    const listener = await StopWordListener.open(ctx, stream, playedNode() as unknown as AudioNode, listening().hooks)
+    const [tap] = FakeTapNode.made
+    listener!.answerBegins(12.5)
+    expect(tap!.port.posted.at(-1)).toEqual({ answerAt: 12.5 })
+    listener!.close()
+    const told = tap!.port.posted.length
+    listener!.answerBegins(20)
+    expect(tap!.port.posted).toHaveLength(told)
+  })
+
   it('a clip the engine reads as a stop phrase stops the answer; any other clip does not', async () => {
     const { ctx } = context()
     const { seen, hooks } = listening()

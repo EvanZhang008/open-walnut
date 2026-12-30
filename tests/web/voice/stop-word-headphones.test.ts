@@ -7,7 +7,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { ClipCutter } from '../../../web/src/voice/stop-word.js';
-import { addSound, follows, gauss, listen, RATE, rng, speechLike, throughRoom } from './stop-word-room';
+import { addSound, follows, gauss, listen, RATE, rng, speechLike, tellAnswers, throughRoom } from './stop-word-room';
 
 // These cases run seconds of sound through the filter and are synchronous: the worker's event loop gets a turn between them.
 afterEach(() => new Promise<void>((resolve) => { setTimeout(resolve, 0); }));
@@ -92,10 +92,11 @@ describe('an answer that begins soon after the waiting cue', () => {
     return { r, played, mic, answerS: answerAt / RATE };
   };
   /** Clips are cut with no delay known: at any moment of the cue, and at any from 0.15 s into the answer on (its first loud stretch has played by then). */
-  const unlearned = (played: Float32Array, mic: Float32Array, answerS: number) => {
+  const unlearned = (played: Float32Array, mic: Float32Array, answerS: number, beginsS = answerS) => {
     const cutter = new ClipCutter(RATE);
     const at = { cue: false, answer: false, clips: 0 };
     for (let i = 0; i + 683 <= mic.length; i += 683) {
+      tellAnswers(cutter, [beginsS * RATE], i, 683);
       if (cutter.push(mic.subarray(i, i + 683), played.subarray(i, i + 683))) at.clips++;
       const s = (i + 683) / RATE;
       if (!cutter.ready || cutter.lagMs !== null) continue;
@@ -118,7 +119,7 @@ describe('an answer that begins soon after the waiting cue', () => {
 
   it.each([45, 560])('over a speaker (%i ms), the answer itself begins softly: the same', (delayMs) => {
     const { played, mic, answerS } = cued(33, 0.05, delayMs, 0.0005, 0, 0, 0.8);
-    const heard = unlearned(played, mic, answerS + 0.8);
+    const heard = unlearned(played, mic, answerS + 0.8, answerS);
     expect(heard.answer).toBe(false);
     expect(heard.clips).toBe(0);
   });
@@ -126,7 +127,7 @@ describe('an answer that begins soon after the waiting cue', () => {
   it.each([[0.02, 0.0005], [0.02, 0.0025], [0.045, 0.0025]])('with headphones (the cue at %f, the room at %f): a word 1 s into the answer is one clip', (cueLevel, room) => {
     const { r, played, mic, answerS } = cued(32, 0, 45, room, cueLevel, 1.6);
     const word = addSound(r, mic, answerS + 1, 250, 0.03);
-    const { clips } = listen(played, mic);
+    const { clips } = listen(played, mic, undefined, [answerS * RATE]);
     expect(clips).toHaveLength(1);
     expect(follows(clips[0]!.clip, word)).toBeGreaterThan(0.9);
   });
