@@ -169,7 +169,7 @@ for (const s of SIZES) for (const [g, way] of WAYS.entries()) test(`Time by ${wa
   await expect(items, 'what needs him alone').toHaveCount(3)
 
   const one = 'Oil the hinges too', two = 'And paint the latch'
-  const reply = item(1).getByRole('button', { name: 'Reply', exact: true }).filter({ visible: true }).first()
+  const reply = item(1).getByTestId('org-thread-box-reply').filter({ visible: true }).first()
   for (const words of [one, two]) {
     await reply.click()
     await expect(page.locator('textarea:focus')).toBeVisible()
@@ -247,7 +247,7 @@ for (const s of SIZES) test(`the key he presses stays under his pointer as lines
   await pressStays(LINE, 'the line opens again')
   if (await card.locator(THREE).evaluate((e) => e.classList.contains('is-line'))) { await wheelTo(`${THREE} button`, 420); await pressStays(`${THREE} button`, 'the Request opens again') }
   const field = card.locator(`${THREE} textarea`).filter({ visible: true }).first()
-  await card.locator(THREE).getByRole('button', { name: 'Reply', exact: true }).first().click()
+  await card.locator(THREE).getByTestId('org-thread-box-reply').first().click()
   await field.fill('A draft')
   await wheelTo(LINE, 300)
   await pressStays(LINE, 'the line closes over a draft')

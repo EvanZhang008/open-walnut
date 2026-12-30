@@ -3,7 +3,7 @@
  * options, in its own box, on every surface (since 2026-12-26); the card's one field at its end
  * (thread-card-field.tsx) is for a card that asks him nothing (card-foot-field.ts).
  */
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { OrgThreadMessage } from '@/api/org-threads';
 import type { SentInPlace } from './sent-in-place';
 import type { StaySent } from './stay-sent';
@@ -15,6 +15,11 @@ import { keepAsked, wordsBackFrom } from './thread-box-draft';
 export interface CardFieldSlot {
   /** What he sent from a Reply stands in its place (sent-in-place.ts). */
   sent: (s: SentInPlace, on: boolean) => void;
+  /** The Request at the card's end has a Reply of its own, for the box `key`, and no longer (`on` false). */
+  atEnd: (key: string, on: boolean) => void;
+  /** That box, said as the Request is drawn: what stands under it on the card reads it in the same drawing. */
+  end: { current: string | null };
+  onEnd: (tell: () => void) => () => void;
   /** The card's boxes as they are on the page: what is this card's, where another copy of it is drawn too (foot-sent.ts). */
   ground: { current: Element | null };
   /** The card's open boxes as drawn now (thread-card-boxes.tsx, after holdAbove): a send's reply goes under the box he sees. */
@@ -60,11 +65,31 @@ export function useDecisionField(draft: string | null): void {
 const NONE: readonly SentInPlace[] = [];
 
 /** Made at module level so its doors hold only the setter, never the card's render (useLeanCallback.ts). */
-const makeSlot = (setSent: (f: (p: readonly SentInPlace[]) => readonly SentInPlace[]) => void): CardFieldSlot => ({
+const makeSlot = (setSent: (f: (p: readonly SentInPlace[]) => readonly SentInPlace[]) => void, end: CardFieldSlot['end'] = { current: null }, told = new Set<() => void>()): CardFieldSlot => ({
+  atEnd: (key, on) => { if (on) end.current = key; else if (end.current === key) end.current = null; for (const tell of told) tell(); },
+  end,
+  onEnd: (tell) => { told.add(tell); return () => { told.delete(tell); }; },
   sent: (s, on) => setSent((p) => (on ? [...p, s] : p.filter((x) => x !== s))),
   drawn: { current: null },
   ground: { current: null },
 });
+
+/** Told by the Request at the card's end: the box its open Reply is for; null: it has none. */
+export function useReplyAtEnd(key: string | null): void {
+  const slot = useContext(CardFieldSlotContext);
+  // As it draws: told only once drawn, every card of a list put up its own composer first and took it down again.
+  if (slot && key !== null) slot.end.current = key;
+  useLayoutEffect(() => {
+    if (!slot || key === null) return undefined;
+    slot.atEnd(key, true);
+    return () => slot.atEnd(key, false);
+  }, [slot, key]);
+}
+
+/** For what is drawn after the card's boxes: the box the Reply at the card's end is for. */
+export function useAtEnd(slot: CardFieldSlot): string | null {
+  return useSyncExternalStore(slot.onEnd, () => slot.end.current);
+}
 
 /** The card's side: its slot, and what stands sent on the card now (sent-in-place.ts boxesBesideSent). */
 export function useCardFieldSlot(): { slot: CardFieldSlot; sent: readonly SentInPlace[] } {

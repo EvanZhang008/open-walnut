@@ -519,7 +519,7 @@ export function MicButton({ onTranscribe, onDraft, onRefine, onTake, controlRef,
   const fmtLatency = (ms?: number) => (typeof ms === 'number' ? `${(ms / 1000).toFixed(1)}s` : '');
 
   return (
-    <div className="mic-btn-wrapper" ref={wrapperRef} data-mic-id={popupOwner}>
+    <div className="mic-btn-wrapper" ref={wrapperRef} data-mic-id={popupOwner} data-at-work={isRecording || starting || isTranscribing ? '' : undefined}>
       <button
         className={btnClass}
         // THE BUTTON ONLY, never the wrapper: the wrapper also holds this mic's

@@ -219,6 +219,7 @@ describe('as he leaves the page', () => {
     await shows('hidden')
     expect(host.textContent, 'not read').toContain('Bed 2 is planted.')
     await draw(row(2, { last: { how: 'legacy', at: at(1) } }))
+    await click(host.querySelector('[data-testid="org-thread-box-reply"]')!)
     const field = host.querySelector('textarea')!
     Object.defineProperty(document, 'activeElement', { value: field, configurable: true })
     await shows('hidden')

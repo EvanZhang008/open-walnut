@@ -191,7 +191,6 @@ for (const [s, [width, height]] of SIZES.entries()) test(`goes on from his answe
     await page.keyboard.press('Enter')
     await expect(rows.locator('textarea')).toBeFocused()
     await card.getByTestId('chat-thread-card-reply').click()
-    await expect(rows.getByTestId('chat-thread-card-reply-cancel')).toBeVisible()
     await expect(rows.locator('textarea')).toBeFocused()
     await expect(card.locator('[data-testid="org-thread-box-reply-field"], [data-testid="chat-thread-card-reply-row"]')).toHaveCount(1)
   })

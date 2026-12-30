@@ -37,7 +37,7 @@ describe('a card folds under a newer card of its thread', () => {
     const src = read('chat-thread-card.tsx')
     expect(src).toMatch(/const folded = cardFolds\(foldsUnder\(\{ ackedAt: mark\?\.by === HUMAN_BY \? mark\.at : null, words \}, cardsDrawn\.newer\), held \|\| stayedWhole\);/)
     // What asks or is held whole stays whole for as long as the page draws it.
-    expect(src).toMatch(/const held = standing\?\.foot === 'ack' \|\| !!reply\.row \|\| pressHolds\(press, pressUndo\) \|\| replyStays \|\| reply\.waits/)
+    expect(src).toMatch(/const held = standing\?\.foot === 'ack' \|\| reply\.open \|\| pressHolds\(press, pressUndo\) \|\| replyStays \|\| reply\.waits/)
     expect(src).toMatch(/if \(held && !stayedWhole\) setStayedWhole\(true\);/)
     expect(read('chat-card-fold.ts')).not.toMatch(/FOLDS/)
   })

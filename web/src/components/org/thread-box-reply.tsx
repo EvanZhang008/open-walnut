@@ -24,9 +24,11 @@
  * field stays under them, unseen, with the focus in it (2026-12-25: his next words were lost on a key; utils/composer-caret-keep.ts):
  * whatever comes into it, by any keyboard, voice or paste, shows it again, the same box. It closes as he leaves it. Under a decision
  * he has just answered in its own field, which greys with it, it stands the same way (`ready`): his next words are a reply there.
+ * At the foot of a Request the field stands open in the place of its key (open-reply.tsx), beside its Acknowledge, before a send and after it: his
+ * words come in over it as a message, and it stays under his hand.
  * Guard: tests/web/thread-box-reply.test.ts (every status and every kind of box has the key).
  */
-import { useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import type { Task } from '@open-walnut/core';
 import type { ImageAttachment } from '@/api/chat';
@@ -46,6 +48,7 @@ import { Pictures } from '@/components/common/PictureStrip';
 import { boxReplyDraftKey, askedDrafts, broughtTo, cardDraftKey, draftIn, endsIn, goneWords, isStanding, leftReplies, onLeftWords, repliesIn } from './thread-box-draft';
 import { useKeysBelow } from './keys-below';
 import { MESSAGE_KEYS } from './message-keys';
+import { OpenReply, fieldEmpty, fieldIn, openReplyWord, replyName, restOn, useLeftEmpty, useWholeInSight } from './open-reply';
 import { useHeldState } from '@/hooks/held-state';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useAnsweredStands } from './card-foot-field';
@@ -103,11 +106,8 @@ export const sendsFrom = (leave: CardLeave, t: OrgThread, post: (text: string, i
   },
 });
 
-/** All the height `el` takes in a column, its margins too. */
-const roomOf = (el: HTMLElement): number => { const s = getComputedStyle(el); return el.getBoundingClientRect().height + parseFloat(s.marginTop) + parseFloat(s.marginBottom); };
-/** Words or a picture in the field of `root`. */
-const fieldHolds = (root: Element | null) => !!fieldIn(root)?.value.trim() || !!root?.querySelector('img');
-const fieldIn = (el: Element | null | undefined) => el?.querySelector<HTMLTextAreaElement>('textarea') ?? null;
+/** Words, a picture or a file in the field of `root`, or a voice on its way into it. */
+const fieldHolds = (root: Element | null) => !!root && !fieldEmpty(root);
 /** The focus into `field`, brought into view the way every jump of a Threads list is (the list's keepers told first). */
 const goTo = (field: HTMLTextAreaElement | null) => { if (!field) return; field.focus({ preventScroll: true }); jumpTo(field, { block: 'nearest' }); };
 
@@ -167,9 +167,9 @@ export function WordsAtEnd({ t, asks, boxes, to }: { t: OrgThread; /** The threa
 }
 
 /** Box `b`'s Reply: its key, for the box's foot, and its field, under that foot while open. Neither with nothing to take the words, nor on new words alone of a box held above (`part`: that box has them).
- * `run`: the boxes this one Reply stands for (a Request's). `request`: that Request, whose card draws all he sent from here (`sent`) as messages of his in it, the last in the room the field had (`room`).
- * `only`: that draft alone, one more field. */
-export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefined, run: readonly Box[] = [b], request?: string, only?: string): { key: ReactNode; field: ReactNode; stands?: readonly OrgThreadMessage[]; sent: readonly SentInPlace[]; room: SentInPlace | null; /** Words of his stand in its field, sent or not. */ keeps?: boolean; /** Its field stands under the box unseen, for his next words after a send `from` another field of it, till he leaves it. */ standReady?: (from: HTMLTextAreaElement | null) => void } {
+ * `run`: the boxes this one Reply stands for (a Request's). `request`: that Request, whose card draws all he sent from here (`sent`) as messages of his in it.
+ * `only`: that draft alone, one more field. `asKey`: a question waits in that Request, with a field of its own: the Reply is a key till he presses it. */
+export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefined, run: readonly Box[] = [b], request?: string, only?: string, asKey?: boolean): { key: ReactNode; field: ReactNode; stands?: readonly OrgThreadMessage[]; sent: readonly SentInPlace[]; /** Words of his stand in its field, sent or not. */ keeps?: boolean; /** Its field is drawn in the place of its key (a Request's). */ open?: boolean; /** Its field stands under the box unseen, for his next words after a send `from` another field of it, till he leaves it. */ standReady?: (from: HTMLTextAreaElement | null) => void } {
   const own = boxReplyDraftKey(t.id, b.key);
   // Drawn anew once words are saved here after it was drawn: the last ones typed on a card as it was merged away.
   useSyncExternalStore(onDraftKeys, () => (only ? '' : repliesIn(t, run).join('\n')));
@@ -191,7 +191,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   // Each press that opens it puts the focus in it, once it is drawn; a card drawn with words kept takes no focus.
   const [presses, setPresses] = useState(0);
   const root = useRef<HTMLDivElement>(null), [, taller] = useReducer((n: number) => n + 1, 0);
-  const keyRef = useRef<HTMLButtonElement>(null);
+  const keyRef = useRef<HTMLElement>(null);
   const slot = useContext(CardFieldSlotContext);
   // A send on its way owns what his words were begun over until it settles (the composer empties as it sends).
   const onWay = useRef(0);
@@ -242,21 +242,30 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   const went = useRef(false);
   // Closed in the step he leaves it, before any press: a click on Reply takes the focus out first, and a close that came after it lost
   // his press (2026-12-26, Time by conversation: his second Reply opened no field).
-  useLayoutEffect(() => { if (!stays && (sent || went.current) && !onWay.current && !fieldHolds(root.current)) setOpen(false); }, [sent, stays]);
+  const left = useLeftEmpty(root, () => { if (!onWay.current) { setOpen(false); setReady(false); } });
+  useWholeInSight(root, asMessage && open);
+  useLayoutEffect(() => { if (!asMessage && !stays && (sent || went.current) && !onWay.current && !fieldHolds(root.current)) setOpen(false); }, [sent, stays]);
   // Ready, and the focus never came into it: he had gone elsewhere already.
   useEffect(() => {
     if (!ready) return undefined;
-    const frame = requestAnimationFrame(() => { if (!root.current?.contains(document.activeElement)) setReady(false); });
+    const frame = requestAnimationFrame(() => { if (!root.current || (!root.current.contains(document.activeElement) && fieldEmpty(root.current))) setReady(false); });
     return () => cancelAnimationFrame(frame);
   });
   // Words written into this field elsewhere (another window) are in sight at once.
   useEffect(() => subscribeDraft(draft, (words) => { if (words.trim()) setOpen(true); }), [draft]);
-  if (!to || b.part) return { key: null, field: null, sent: before, room: null };
+  const name = firstWords(b.messages[0]?.text ?? b.text ?? ''), word = openReplyWord(t.owner, to?.owner?.id);
+  if (!to || b.part) return { key: null, field: null, sent: before };
   // Words or a picture in it: kept, never closed away.
   const holds = () => fieldHolds(root.current);
   // One whose words are on their way stays drawn behind them, for them if they do not go.
-  const close = () => { if (!onWay.current) setOpen(false); keyRef.current?.focus({ preventScroll: true }); };
-  const press = () => {
+  const close = () => {
+    if (asMessage) { if (!onWay.current) flushSync(() => { setOpen(false); setReady(false); }); restOn(keyRef.current); return; }
+    if (!onWay.current) setOpen(false);
+    keyRef.current?.focus({ preventScroll: true });
+  };
+  const press = (drag?: boolean) => {
+    // Something dragged over it opens it alone: the focus comes with what he drops.
+    if (drag) { if (!open) setOpen(true); return; }
     // Opened by him: no field left empty by a send, which closes.
     went.current = false;
     // While his words are on their way they stand over the field: he wants to write more, so it is his again.
@@ -267,15 +276,17 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
     setPresses((n) => n + 1);
   };
   // He goes on in the field under his sent words: it shows again, drawn before what he types lands in it, and clear of the card's pinned last row.
-  const again = () => { const field = fieldIn(root.current); if (!field || (open && !sent)) return; const at = open ? null : fieldStays(field, readyFrom.current); flushSync(() => { makeRoom(); setOpen(true); }); keepField(at); jumpTo(field, { block: 'nearest' }); };
+  const again = () => { const field = fieldIn(root.current); if (!field || (open && !sent)) return; const at = open || asMessage ? null : fieldStays(field, readyFrom.current); flushSync(() => { makeRoom(); setOpen(true); }); keepField(at); jumpTo(field, { block: 'nearest' }); };
   const onWords = (value: string) => {
     if (value) { makeRoom(); went.current = false; }
     if (!onWay.current) noteBegun(draft, value, at, undefined, hadTo(t));
   };
   const send = async (text: string, images?: ImageAttachment[]): Promise<boolean> => {
     // Its exact height: a rounded one moved what is under it by a pixel (390 px wide).
-    const mine = (below || to.stays) && root.current ? sentNow(t, text, { from: 'reply', drewTo: hadTo(t, draft), height: asMessage ? roomOf(root.current) : root.current.getBoundingClientRect().height, images, re: boxReplyRef(t, asBegun(draft, at, !!wrote))?.re, run: request ?? to.request ?? `reply ${b.key} ${b.at}` }) : null;
-    if (mine) { makeRoom(); setSent(mine); }
+    const mine = (below || to.stays) && root.current ? sentNow(t, text, { from: 'reply', drewTo: hadTo(t, draft), height: root.current.getBoundingClientRect().height, images, re: boxReplyRef(t, asBegun(draft, at, !!wrote))?.re, run: request ?? to.request ?? `reply ${b.key} ${b.at}` }) : null;
+    // In a Request his words are a message over the field at once, and the field, with all under it, stays where it is.
+    if (mine && asMessage) { setPlace(replyStays(keyRef.current?.closest('[data-testid="org-thread-entry"]'))); setBefore((all) => [...all, mine]); }
+    else if (mine) { makeRoom(); setSent(mine); }
     const inside = () => !!root.current?.contains(document.activeElement);
     went.current = true;
     setStays(inside());
@@ -297,21 +308,26 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   return {
     // His messages this box has now, whose words stand under it where he wrote them, or in another place of the card: drawn once.
     stands: b.messages.filter((m) => saidInPlace(to.standing, m) || (!!to.stays && (sent ? [...before, sent] : before).some((s) => filedAs(s, m)))),
-    key: <button ref={keyRef} type="button" className={`${MESSAGE_KEYS.reply} org-thread-box-reply-key${to.keyClass ? ` ${to.keyClass}` : ''}`} data-testid="org-thread-box-reply" aria-expanded={open && (!sent || stays)} data-on={open && !sent ? 'true' : undefined} {...STAY_LIVE} onClick={press}>Reply</button>,
+    open: asMessage && (open || ready),
+    key: asMessage ? <OpenReply rowRef={keyRef as RefObject<HTMLDivElement>} className="org-thread-box-reply-key" testId="org-thread-box-reply" name={replyName(name)} asKey={asKey} word={word} onOpen={press} onLeave={() => { if (!onWay.current) setOpen(false); }}>{(open || ready) && (
+      <div ref={root} data-testid="org-thread-box-reply-field" data-ready={open ? undefined : ''}
+        onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented && !holds()) { e.preventDefault(); e.stopPropagation(); close(); } }}
+        onFocus={() => { setStays(true); left.onFocus(); }} onBlur={(e) => { if (document.activeElement !== e.target) setStays(false); left.onBlur(e); }} onCompositionStart={again} onInput={again} onPaste={again}>
+        <FollowUp threadId={t.id} title={t.title} owner={to.owner} cardOwner={t.owner} placeholder={word} box={{ key: b.key, name }} draft={draft} inRow stayLive onSend={send} onWords={onWords} />
+      </div>)}</OpenReply> : <button ref={keyRef as RefObject<HTMLButtonElement>} type="button" className={`${MESSAGE_KEYS.reply} org-thread-box-reply-key${to.keyClass ? ` ${to.keyClass}` : ''}`} data-testid="org-thread-box-reply" aria-expanded={open && (!sent || stays)} data-on={open && !sent ? 'true' : undefined} {...STAY_LIVE} onClick={() => press()}>Reply</button>,
     // One whose message stands in another box of the card, never in this Request, is said there.
-    sent: asMessage ? [...before.filter((s) => s !== sent), ...(sent ? [sent] : [])].filter((s) => !saidBelow(s) || run.some((x) => x.messages.some((m) => filedAs(s, m)))) : [],
-    room: asMessage ? sent : null,
+    sent: asMessage ? before.filter((s) => !saidBelow(s) || run.some((x) => x.messages.some((m) => filedAs(s, m)))) : [],
     standReady,
     // Words of his stand in it, sent or not: it stays in sight though its key is gone.
     keeps: !!sent || before.length > 0 || waiting.length > 0,
-    field: <>{!asMessage && before.filter((s) => s !== sent).map((s) => stand(s))}{open || unseen ? (
-      <div ref={root} className="org-thread-box-reply" data-testid="org-thread-box-reply-field" data-sent={sent ? '' : undefined} data-stays={(sent && stays) || !open ? '' : undefined} data-ready={open ? undefined : ''} hidden={asMessage && !!sent && !stays} style={sent && !asMessage ? { minHeight: tall } : undefined} {...STAY_LIVE}
+    field: <>{asMessage ? null : <>{before.filter((s) => s !== sent).map((s) => stand(s))}{open || unseen ? (
+      <div ref={root} className="org-thread-box-reply" data-testid="org-thread-box-reply-field" data-sent={sent ? '' : undefined} data-stays={(sent && stays) || !open ? '' : undefined} data-ready={open ? undefined : ''} style={sent ? { minHeight: tall } : undefined} {...STAY_LIVE}
         onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented && !holds()) { e.preventDefault(); e.stopPropagation(); close(); } }}
-        onFocus={() => setStays(true)} onBlur={(e) => { if (document.activeElement !== e.target) { setStays(false); setReady(false); } }} onCompositionStart={again} onInput={again} onPaste={again}>
-        <div className="org-thread-box-field" inert={!!sent && !stays}><FollowUp threadId={t.id} title={t.title} owner={to.owner} cardOwner={t.owner} placeholder={'Reply\u2026'} box={{ key: b.key, name: firstWords(b.messages[0]?.text ?? b.text ?? '') }} draft={draft} stayLive onSend={send}
+        onFocus={() => setStays(true)} onBlur={(e) => { if (document.activeElement !== e.target) { setStays(false); if (!holds()) setReady(false); } }} onCompositionStart={again} onInput={again} onPaste={again}>
+        <div className="org-thread-box-field" inert={!!sent && !stays}><FollowUp threadId={t.id} title={t.title} owner={to.owner} cardOwner={t.owner} placeholder={'Reply\u2026'} box={{ key: b.key, name }} draft={draft} stayLive onSend={send}
           onWords={onWords} /></div>
-        {!asMessage && said}
+        {said}
       </div>
-    ) : asMessage ? null : said}{!only && more.current.map((k) => <MoreReply key={k} t={t} b={b} to={to} run={run} draft={k} />)}</>,
+    ) : said}</>}{!only && more.current.map((k) => <MoreReply key={k} t={t} b={b} to={to} run={run} draft={k} />)}</>,
   };
 }

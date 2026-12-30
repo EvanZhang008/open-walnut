@@ -254,7 +254,7 @@ test('bare working and waiting parts are one light row with no Acknowledge; a lo
   expect(latest.gap).toBeGreaterThanOrEqual(10)
   await shot(page, reply(hist), 'six-cards-1440')
 
-  // His Reply on a light card: the field opens under the row, inside the card; the card's top stays.
+  // His Reply on a light card: the field opens in the row, where the box stood; the card's top stays.
   await markTopAtPress(compost)
   await rowOf(compost).getByTestId('chat-thread-card-reply').click()
   const row = compost.getByTestId('chat-thread-card-reply-row')
@@ -262,8 +262,11 @@ test('bare working and waiting parts are one light row with no Acknowledge; a lo
   await expect(row.getByTestId('org-thread-box-follow-input')).toBeFocused()
   expect(await movedSincePress(compost)).toBeLessThanOrEqual(1)
   const [lightBox, rowBox, cardBox] = await Promise.all([rowOf(compost).boundingBox(), row.boundingBox(), compost.boundingBox()])
-  expect(rowBox!.y).toBeGreaterThanOrEqual(lightBox!.y + lightBox!.height - 0.5)
+  expect(rowBox!.y).toBeGreaterThanOrEqual(lightBox!.y - 0.5)
   expect(rowBox!.y + rowBox!.height).toBeLessThanOrEqual(cardBox!.y + cardBox!.height + 0.5)
+  // The field has the width the line's words leave: room to write a sentence in, and as high as at rest.
+  expect(rowBox!.width).toBeGreaterThanOrEqual(200)
+  expect(Math.abs(rowBox!.height - 28)).toBeLessThanOrEqual(0.5)
   await shot(page, compost, 'light-reply-open-1440')
   // Nothing was read or acknowledged by drawing the cards or opening the Reply.
   expect(writes).toEqual([])

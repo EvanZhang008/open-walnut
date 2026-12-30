@@ -249,7 +249,7 @@ describe('the others of the page, as he leaves and comes back', () => {
 
   it('a card with his unsent words in it stays open, his field the same one with his words', async () => {
     await step(() => click(ackKey(WRITES)))
-    await step(() => click(card(WRITES).querySelector('[data-request][data-n="3"] [data-testid="org-thread-box-reply"]')!))
+    await step(() => click(card(WRITES).querySelector('[data-request][data-n="3"] [data-testid="org-thread-box-reply"] [role="textbox"]')!))
     const field = card(WRITES).querySelector('[data-request][data-n="3"] textarea') as HTMLTextAreaElement
     field.value = 'And the far row'
     await step(() => (reactProps(field).onChange as (e: unknown) => void)({ target: field, currentTarget: field }))

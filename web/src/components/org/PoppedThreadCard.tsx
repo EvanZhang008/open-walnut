@@ -36,7 +36,7 @@ import { AskCardFrame } from '@/components/actions/AskCard';
 import { ReplyComposer } from '@/components/chat/ReplyComposer';
 import { DecisionChoices, FieldLine, GoesTo, type OnAnswer } from './thread-card-answer';
 import { noteOf, useFieldSaid } from './thread-sending';
-import { useFootField } from './card-foot-field';
+import { CardEndField } from './card-foot-field';
 import { useKeptOpen } from './card-opens';
 import { decisionOf, lockOf, sendTargetOf, targetLineOf } from './card-field-target';
 import { asAsked, asksHim, questionsDrawn } from './kept-question';
@@ -371,7 +371,6 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
       onSend={fieldSend}
     />
   );
-  const fieldAtEnd = useFootField(t.id, inPlace, onItem || decidesHere(asks) ? decisionOf(asks) : null);
   // Its choices and his own answer, in its box; a card with no boxes has them in its answer row. A letter has its own.
   const asked = useMemo(() => ({ id: t.id, asked: decisionOf(asks), box: boxes.decision?.key }), [t.id, asks, boxes.decision?.key]);
   const choices = <AskedContext.Provider value={asked}><DecisionChoices t={asks} onFollowUp={answerBelow} state={state} field={{ owner: undefined }} /></AskedContext.Provider>;
@@ -481,9 +480,11 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
           {/* Boxed, two or more boxes with their own Acknowledge: the card's own button reads them all (CardAckAll). */}
           {boxed && !(lightCard && !carriedAck) && <CardAckAll t={t} boxes={boxes} decides={decides} onAck={(p) => void leave.patch(p)} />}
           </>)}
-          {fieldAtEnd && !toThread && field}
+          {!toThread && <CardEndField slot={slot} open={() => drawnBoxes().open} threadId={t.id} sent={inPlace} asked={onItem || decidesHere(asks) ? decisionOf(asks) : null}>{(own, atLast) => <>
+          {own && field}
           {/* His words go to that task's session, not this node's: said before he sends (his words after, in that line or ThreadSentWords). */}
-          {fieldAtEnd && !toThread && underField}
+          {(own || atLast) && underField}
+          </>}</CardEndField>}
           {keysBelow && !lightCard && decision && !isLetter && <CardAckAll t={t} boxes={boxes} onAck={(p) => ackEachBox(leave, p)} />}
           {!onItem && !decision && (<>
           {boxed && footKey && <CardBoxFootAck onAck={() => void leave.patch({ close: 'acked' })} />}

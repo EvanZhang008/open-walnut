@@ -58,7 +58,6 @@
 .chat-lighter-standing { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-thread-card.thread-light[data-ack-stay-box] .org-thread-box-menu { visibility: visible; }
 .chat-thread-card.thread-light[data-ack-stay-box] .btn-ghost { border-color: transparent !important; }
-.chat-lighter > .chat-thread-card-reply-row { padding-bottom: 8px; }
 
 @container thread-cards (max-width: 640px) {
   .chat-lighter { --light-edge: 16px; --light-seat: 84px; }

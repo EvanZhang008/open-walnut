@@ -114,8 +114,8 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
   const cards = (c: Card) => (view === 'conversation' ? pane.locator(`[data-testid="thread-time-item"][data-thread-id="${id(c)}"]`) : pane.locator(`[data-testid="org-thread"][data-thread-id="${id(c)}"]:not([data-copy])`))
   await expect(pane.getByTestId('org-thread').or(pane.getByTestId('thread-time-item')).first()).toBeVisible({ timeout: 60_000 })
   await go(view)
-  /** He sends `text` from `field`; nothing else moves. */
-  const sends = async (c: Card, field: Locator, text: string, as: string = c) => {
+  /** He sends `text` from `field`; nothing else moves. `under`: his words stand whole over the field, so what holds is all that is under his card. */
+  const sends = async (c: Card, field: Locator, text: string, as: string = c, under = false) => {
     await field.scrollIntoViewIfNeeded()
     await field.click()
     await page.keyboard.insertText(text)
@@ -126,7 +126,12 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     await page.keyboard.press('Enter')
     await framesDrawn(page, 60)
     await shot(page, `${w}-${view}-${as}-2-sent`)
-    holds(await places(pane), was, `${as}: nothing moves as he sends`)
+    const rest = (rows: string[]) => {
+      if (!under) return rows
+      const own = rows.map((x) => x.startsWith(id(c))).lastIndexOf(true), next = own < 0 ? -1 : rows.findIndex((x, i) => i > own && x.startsWith('th-'))
+      return next < 0 ? [] : rows.slice(next)
+    }
+    holds(rest(await places(pane)), rest(was), `${as}: nothing moves as he sends`)
   }
   const whole = async (c: Card, lines: string[], as: string = c) => {
     const all = cards(c).first().getByRole('button', { name: 'Show all', exact: true })
@@ -147,8 +152,9 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
   }
   await test.step('nine lines from a Reply', async () => {
     await cards('reply').first().getByTestId('org-thread-box-reply').first().click()
-    await sends('reply', cards('reply').first().locator('.org-thread-box-reply textarea').first(), LINES('Reply').join('\n'))
-    await whole('reply', LINES('Reply'))
+    const reply = cards('reply').first()
+    await sends('reply', reply.getByTestId('org-thread-box-reply').locator('textarea').first(), LINES('Reply').join('\n'), 'reply', true)
+    expect.soft(await readable(reply, LINES('Reply')), 'every line, with no press').toBe(LINES('Reply').length)
   })
   await test.step('nine lines, his own answer to a decision', async () => {
     await sends('decide', cards('decide').first().locator('[data-decision-box] textarea').first(), LINES('Van').join('\n'))

@@ -626,7 +626,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const waitsHere = (all: Line[]): boolean => { const run = all.map((x) => x.b).filter((b) => b.kind !== 'decision'); return (run.some((b) => b.inDecision) && run.some(waitsIn(t))) || lastWaits(t, run); };
   const doneRun = (all: Line[]): boolean => inPlace && !waitsHere(all) && all.every(({ b, earlier }) => (b.kind === 'decision' ? did(b) : quiet(b, earlier)));
   const drawnDone = (all: Line[]): boolean => doneRun(all) && [first?.done?.get(runKey(all[0]!.b))].some((keys) => !!keys && all.every(({ b }) => keys.has(b.key)));
-  const request = (all: Line[]) => {
+  const request = (all: Line[], atEnd = false) => {
     // His answer to a decision in it is his part on that.
     const asks = all.filter((x) => x.b.kind === 'decision'), run = asks.length ? all.filter((x) => x.b.kind !== 'decision') : all;
     const inside = asks.length ? asks.map(({ b }) => ({ key: placeOf(b)?.place ?? b.key, at: b.at, waits: !did(b), aside: !!conv && cardBoxStatus(conv, boxes, b, { earlier: false, below })?.status === 'wait', node: row(b, false, true) })) : undefined;
@@ -647,7 +647,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     // Named by what is its own (`leaves`).
     const own = run.find((x) => !leaves(x.b))?.b, named = own ?? { key: run[0]!.b.key, messages: [] };
     const made = [boxes, conv, chatSid, run.map((x) => (x.b.chose && !choseOf(x.b) ? 'pictured' : '')).join()];
-    return <KeptRequestRow made={made} key={runKey(b)} id={runKey(b)} fromFoot={sent} rests={rests} done={done} run={run} heads={heads!} h={headOfBox(heads, named) ?? looseHead(named)} t={t} now={now} state={state} leave={leave} tasks={tasks} status={status} asksHim={asksHim} grey={grey} readWith={readWith} words={words} onShow={showHis} reply={reply} snooze={snoozeOf(run)} inside={inside} {...(ended ? { late: ended } : {})} />;
+    return <KeptRequestRow made={made} key={runKey(b)} id={runKey(b)} fromFoot={sent} rests={rests} done={done} atEnd={atEnd} run={run} heads={heads!} h={headOfBox(heads, named) ?? looseHead(named)} t={t} now={now} state={state} leave={leave} tasks={tasks} status={status} asksHim={asksHim} grey={grey} readWith={readWith} words={words} onShow={showHis} reply={reply} snooze={snoozeOf(run)} inside={inside} {...(ended ? { late: ended } : {})} />;
   };
   const runsIn = (line: Line[]): Line[][] => (heads ? inAskedOrder(runsOf(joins ? withSaid(line, heads, askedAs, t) : line, runKey)).map((run) => (joins ? asRequest(run, runKey(run[0]!.b)) : run)) : line.map((x) => [x]));
   // Everything but a decision by itself in a place that says what it is of, and the updates put together in one box, is drawn as a Request, in one or not.
@@ -679,7 +679,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
         out.push(<RunLine key={`fold/${fold}`} id={lineKey(fold)} holds={those.length} says={chose || requestsName(numbers)} from={fromThreads(those.flat().map((x) => x.b))} within={known(those)} />);
       }
       if (fold !== undefined && !lines.value.isOpen(lineKey(fold))) continue;
-      out.push(isRequest(run) ? request(run) : row(run[0]!.b, run[0]!.earlier));
+      out.push(isRequest(run) ? request(run, run === runs[runs.length - 1]) : row(run[0]!.b, run[0]!.earlier));
     }
     return out;
   };

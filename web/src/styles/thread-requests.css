@@ -46,19 +46,13 @@
 .org-thread-box.is-request > .org-request-asked:only-child { padding-block: 12px 12px; }
 /* Clear of the shade over the pinned last row. */
 .org-request-asked:has(+ :is(.org-thread-box-last, .org-request-sent)) { padding-bottom: 16px; }
-/* What he sent from here, in the room its field had. */
-.org-request-asked.org-request-sent { box-sizing: border-box; padding-block: 0 10px; }
-/* It is as tall as his field was, no more, before it is filed and after (2026-12-26: drawn whole, it pushed what is under it
-   down 53 px as he sent): a longer text fades at its end, "Show all" beside its time (components/org/sent-whole.tsx). */
-[data-in-room], [data-in-room] :is(.org-request-sent-words, .org-request-top, .org-request-said) { display: flex; flex-direction: column; min-height: 0; }
-[data-in-room] :is(.org-request-sent-words, .org-request-top, .org-request-said) { flex: 0 1 auto; }
-[data-in-room] .org-thread-q { flex: 0 1 auto; min-height: 0; overflow-y: hidden; border-radius: var(--radius-md); }
+/* What he sent from here, over the row with its field. */
+.org-request-asked.org-request-sent { box-sizing: border-box; padding-block: 0 16px; }
 /* The edge a cut text goes on over, wherever he sent it from: its end. */
-.org-request-sent-words[data-cut] .org-thread-q, .org-thread-box-sent[data-cut] > .org-thread-box-sent-words, .thread-stay-said[data-cut] { mask-image: linear-gradient(#000 calc(100% - 28px), transparent); }
+.org-thread-box-sent[data-cut] > .org-thread-box-sent-words, .thread-stay-said[data-cut] { mask-image: linear-gradient(#000 calc(100% - 28px), transparent); }
 .org-sent-whole.org-sent-whole { font-size: var(--font-size-sm); }
 /* On the time's own line: as tall as it, so the two stand level. */
 .org-request-when > .org-sent-whole.org-sent-whole { margin-inline-start: 10px; min-height: 18px; line-height: 18px; vertical-align: top; }
-[data-in-room] :is(.org-request-head, .org-request-when) { flex: none; }
 .org-request-top { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 /* His words: grey, as wide as the card, on every card that draws them as boxes (the one above a chat and a decision's too). */
 .org-thread-boxes-ground.is-stacked .org-thread-box .session-msg-user { width: 100%; max-width: 100%; margin: 0; border-radius: var(--radius-sm); } /* shape: his words as one block, not a key */

@@ -174,7 +174,7 @@ test('on a phone words under the pinned rows of their Request are not seen, and 
   await expect(key(page, GATE)).not.toHaveAttribute('data-news', '')
   // One message and what he began to answer it with: both in sight.
   await onPhone(page, 'Paint the fence')
-  await float.getByRole('button', { name: 'Reply', exact: true }).first().click()
+  await float.getByTestId('org-thread-box-reply').first().click()
   await page.keyboard.type('Oil it')
   await close()
   await expect(all).toBeVisible()
@@ -210,7 +210,7 @@ test('a choice and a reply of his in the list put the dot out', async ({ page, r
   await own.getByText('Enough').first().click()
   await expect(key(page, BEANS), 'his choice').not.toHaveAttribute('data-news', '')
   await lit({ state: 'answered', reply: 'Then forty it is.' })
-  await own.locator('[data-testid="org-request-response"], [data-testid="org-thread-entry"]').filter({ hasText: 'Then forty it is.' }).last().locator('xpath=ancestor-or-self::li[1]').getByRole('button', { name: 'Reply', exact: true }).last().click()
+  await own.locator('[data-testid="org-request-response"], [data-testid="org-thread-entry"]').filter({ hasText: 'Then forty it is.' }).last().locator('xpath=ancestor-or-self::li[1]').getByTestId('org-thread-box-reply').last().click()
   await page.keyboard.type('Good, thank you.')
   await page.keyboard.press('Enter')
   await expect(own.getByText('Good, thank you.').first()).toBeVisible()
@@ -301,7 +301,7 @@ for (const light of [false, true]) test(`an answer filed after it was said is wh
     expect(await onEye()).toBe(true)
     await expect(words, 'still what he reads').toBeInViewport()
   }
-  await float.getByRole('button', { name: 'Reply', exact: true }).last().click()
+  await float.getByTestId('org-thread-box-reply').or(float.getByRole('button', { name: 'Reply', exact: true })).last().click()
   await framesDrawn(page, 20)
   await shot(page, `read-17-reply${light ? '-light' : ''}`)
   expect(await top() - was, 'its field opens where he is, never back at the top').toBeGreaterThan(-200)

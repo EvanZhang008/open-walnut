@@ -27,7 +27,7 @@ import { EarlierVersions } from './EarlierVersions';
 import { earlierAsksOf } from '../../../../src/core/org/ask-earlier';
 import { AskedHere, useAnsweredHere, type AnsweredHere } from './KeptAnswer';
 import { useKeptKeys } from './request-piece-keys';
-import { StandReadyContext } from './card-field-slot';
+import { StandReadyContext, useReplyAtEnd } from './card-field-slot';
 import { answeredLine, answeredShort, askedLine, isAnswered } from './answered-line';
 import { besidePick, isLastSaid, saidWith, standingIn } from './decision-answer';
 import { askedIn, eachOf, eachWord, type Each } from './request-each';
@@ -44,7 +44,6 @@ import { Bubble } from './thread-bubble';
 import { answerDraftKey, repliesIn, takeAnswerDraft } from './thread-box-draft';
 import { useBoxReply, type BoxReplyTo } from './thread-box-reply';
 import { asSaid, filedAs, footIn, saidInPlace, type SentInPlace } from './sent-in-place';
-import { useSentWhole } from './sent-whole';
 import { Pictures } from '@/components/common/PictureStrip';
 import { useBoxSeen } from './thread-box-seen';
 import { ackAnswersPatch } from './thread-card-ack';
@@ -135,7 +134,7 @@ interface RequestCardProps {
   /** The decisions asked in it, drawn in it by their time (light-request.ts). */
   inside?: readonly Inside[] | undefined;
   /** Its boxes, done with by no press of his while it stood open (request-folds.tsx FoldLate). */
-  late?: string;
+  late?: string; /** The last of its card. */ atEnd?: boolean;
 }
 
 /** Folds or opens a Request by its name, `title`. */
@@ -193,7 +192,7 @@ export function RequestRow({ rests, done, ...card }: RequestRowProps) {
   );
 }
 
-export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave, tasks, status, asksHim, grey: isGrey, readWith, words, onShow, reply: to, snooze, fold, opened, doneHere, late, inside }: RequestCardProps) {
+export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave, tasks, status, asksHim, grey: isGrey, readWith, words, onShow, reply: to, snooze, fold, opened, doneHere, late, inside, atEnd }: RequestCardProps) {
   const beside = useChatBeside();
   const titleRef = useRef<HTMLDivElement>(null);
   const light = useLightCard(), held = useHeld();
@@ -223,12 +222,14 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const readThere = useAckStaysOf((all) => !!readWith && boxGreyed(all, t.id, readWith.id, readWith.at));
   // Words of his on their way take no Reply yet: the last message there is.
   const at = [...run].reverse().find(({ b }) => filed(b))?.b;
-  const boxes = run.map(({ b }) => b), reply = useBoxReply(t, at ?? last, at && !light ? to : null, boxes, id);
+  // A question that waits in it has a field of its own, in its words (asksWords) or in a decision's box (asking): its Reply is no second one.
+  const asksWords = parts.some((ps) => ps.some((x) => !!askedIn(t, x.b, x.p))), asking = !!inside?.some((d) => d.waits);
+  const boxes = run.map(({ b }) => b), reply = useBoxReply(t, at ?? last, at && !light ? to : null, boxes, id, undefined, asking);
+  useReplyAtEnd(atEnd && at && reply.key && !asksWords && !asking ? at.key : null);
   // What he sent from here is a message of his here: where the message it is filed as stands once the card draws that one, last till then.
   const sentAs = (m: OrgThreadMessage) => reply.sent.find((s) => filedAs(s, m)) ?? fromFoot.find((s) => s.from === 'foot' && !!s.images && filedAs(s, m));
   const saidThere = (m: OrgThreadMessage) => !sentAs(m) && saidInPlace(to?.standing, m);
-  const [, taller] = useReducer((n: number) => n + 1, 0);
-  const said = { room: reply.room, heads, t, now, taller };
+  const said = { heads, t, now };
   // It may have ended a decision here: then it is that one's answer too, and stands in one of the two places (2026-12-29: it stood in both till a reload).
   const hasPlace = (m: OrgThreadMessage) => run.some(({ b }) => b.messages.some((x) => x.id === m.id));
   const given = (x: Piece): OrgThreadMessage | null => { const m = x.p.answered?.[0]; return m && !saidThere(m) && !(sentAs(m) && hasPlace(m)) ? answerGiven(m, x.p.chose?.pick, t) : null; };
@@ -240,7 +241,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const hisOwn = standingIn(run[0]!.b).length > 0;
   // A decision in it still waits: what he read beside it greys by itself, never the Request.
   // Nor is it one he is through with while the last he said in it waits, sent this moment or before (2026-12-29: whole, and all of it grey).
-  const asking = !!inside?.some((d) => d.waits), grey = (isGrey && !lastWaits(t, boxes) && !notYet.some((x) => waits(asSaid(x)))) || (readThere && !open && !asking);
+  const grey = (isGrey && !lastWaits(t, boxes) && !notYet.some((x) => waits(asSaid(x)))) || (readThere && !open && !asking);
   const live = !!lead?.live || (stay.on && reads.some((b) => b.live));
   const all = parts.flat();
   const pressed = useAckStaysOf((m) => all.filter((x) => { const a = x.each.acks[0] ?? x.each.own; return !!a && boxGreyed(m, t.id, a.id, a.at); }).map((x) => x.key).join('\n')).split('\n');
@@ -361,17 +362,17 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
         <StandReadyContext.Provider value={reply.standReady}>{light ? placed.map((g) => ('node' in g ? <ol key={g.key} className="org-request-decision" data-follows={follows.has(g.key) ? '' : undefined}>{g.node}</ol> : empty(g) || !g.items.some(inSight) ? null
           : part(g, g.key, g.items.map((x) => ('m' in x ? (shows.has(x.m.id) && inTimeHere(g.b, x.m) ? saidHere(g, x.m) : null) : inSight(x) ? answersHere(g, x.pieces.filter((y) => shows.has(y.key)), x.pieces[0]!.key) : null)))))
           : runs.flatMap(({ line: at, of }) => (at ? [<div key={at} className="org-request-asked"><HandledRun id={at} t={t} of={of} onTurn={turned} holds={(x) => !!under(x)}>{flat}</HandledRun></div>] : flat(of)))}</StandReadyContext.Provider>
-        {/* What he sent from here, a message of his like the others, in exactly the room its field had: nothing under this Request moves. */}
-        {notYet.map((s) => <div key={s.at} className="org-request-asked org-request-sent" {...inRoom(s, reply.room)}><SentHere s={s} {...said} room={null} /></div>)}
+        {/* What he sent from here, a message of his like the others, over the row with its field. */}
+        {notYet.map((s) => <div key={s.at} className="org-request-asked org-request-sent"><SentHere s={s} {...said} /></div>)}
         {light && <LeftReplies t={t} run={boxes} to={to} mine={all.filter((x) => shows.has(x.key) && !askedIn(t, x.b, x.p)).map(draftOf)} />}
         {light && last.shared && <span className="org-request-shared">one reply to this and another thread</span>}
         {lastRow && <><BoxLast />
         <div className="org-thread-entry-meta" data-replies={reply.key ? '' : undefined}>
           {/* Always drawn: narrow, it keeps the status's line as his press takes the status away (thread-keys-below.css). */}
           <span className="org-thread-entry-by">{last.shared ? 'one reply to this and another thread' : ''}</span>
-          <span className="org-thread-box-end">
+          <span className="org-thread-box-end" data-with-ack={!done && ackKey && !all.some(inRow) ? '' : undefined}>
             {/* A question that waits here has his own answer under its choices, so no Reply beside it: only its room. */}
-            {all.some((x) => askedIn(t, x.b, x.p)) ? reply.key && REPLY_ROOM : reply.key}
+            {asksWords && !reply.open ? reply.key && REPLY_ROOM : reply.key}
             {live && <LiveRoom ack>Acknowledge</LiveRoom>}
             {all.some(inRow) ? null : ackKey}
             {((beside && his.messages.length > 0) || snooze || onUnread) && <CardBoxMenu live={!!onUnread} label={h.n ? 'More for this request' : hisOwn ? 'More for this message' : 'More for this update'} onShow={beside && his.messages.length > 0 ? () => onShow(his.messages[his.messages.length - 1]!, his) : null} snooze={snooze} onUnread={onUnread} />}
@@ -383,17 +384,14 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   );
 }
 
-/** Exactly as tall as the field he sent it from, before it is filed and after, till he opens the rest of longer words (sent-whole.tsx). */
-const inRoom = (s: SentInPlace, room: SentInPlace | null): { style?: { height: number }; 'data-in-room'?: '' } => (s === room ? { style: { height: s.height + (s.more ?? 0) }, 'data-in-room': '' } : {});
-
 /** The words of his an answer said at `at` stands under, which its menu shows in the chat: the last he said before it, else the last there are. Pure. */
 export const hisOver = (b: Box, at: string): OrgThreadMessage | undefined => [...b.messages].reverse().find((m) => m.at <= at) ?? b.messages[b.messages.length - 1];
 
 /** What he sent from this Request (sent-in-place.ts), from his press on, with its pictures as they were in the field; `m`: the message it is filed as. */
-function SentHere({ s, m, room, taller, ...at }: { s: SentInPlace; m?: OrgThreadMessage; room: SentInPlace | null; /** He opened the rest of it. */ taller: () => void; heads: Heads; t: OrgThread; now: number }) {
-  const whole = useSentWhole(s, '.org-thread-q', taller), his = asSaid(s, m);
-  return <div ref={whole.ref} className="org-request-sent-words" data-testid="org-thread-box-reply-sent" {...whole.attrs} {...inRoom(s, room)}>
-    <RequestAsked {...at} rest={whole.key} bubbles={[his]} shown={at.heads.get(his.id)?.id} pictures={s.images} onShow={null} />
+function SentHere({ s, m, ...at }: { s: SentInPlace; m?: OrgThreadMessage; heads: Heads; t: OrgThread; now: number }) {
+  const his = asSaid(s, m);
+  return <div className="org-request-sent-words" data-testid="org-thread-box-reply-sent">
+    <RequestAsked {...at} rest={null} bubbles={[his]} shown={at.heads.get(his.id)?.id} pictures={s.images} onShow={null} />
   </div>;
 }
 

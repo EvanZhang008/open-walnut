@@ -396,7 +396,9 @@ for (const w of WIDTHS) {
     await expect(cardN(card, 4)).toContainText('No reply yet')
     await expect(cardN(card, 4)).not.toHaveAttribute('data-grey', '')
     await expect(card.getByTestId('org-thread-ack-all')).toHaveText('Acknowledge 3 requests')
-    await expect(card.locator('.is-card-field textarea')).toHaveAttribute('placeholder', 'Anything else for this thread?')
+    // Each Request that stands open has its own field, and the card none under the last one's.
+    await expect(cardN(card, 4).getByTestId('org-thread-box-reply').getByRole('textbox')).toBeVisible()
+    await expect(card.locator('.is-card-field')).toHaveCount(0)
     expect(await faults(card)).toEqual([])
     // One column at every width: his words and each Response start on one line down the card and have its whole width (its name shares its row with its status).
     const edges = await card.locator('[data-request] :is(.org-request-said .session-msg-user, .org-request-words)').evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(), b = el.closest('[data-request]')!.getBoundingClientRect(); return [Math.round(r.left - b.left), Math.round(b.right - r.right)].join() }))
@@ -686,7 +688,7 @@ for (const w of WIDTHS) {
     await expect(card.getByTestId('org-thread-boxes')).toBeVisible()
 
     // Reply under a card longer than the list: the field he opens is in sight and takes his words.
-    await box.locator('.org-thread-box-end').getByRole('button', { name: 'Reply' }).click()
+    await box.locator('.org-thread-box-end').getByTestId('org-thread-box-reply').click()
     const field = box.locator('textarea')
     await expect(field).toBeInViewport({ ratio: 0.95 })
     await page.keyboard.type('and the pump?')
@@ -885,14 +887,14 @@ for (const w of WIDTHS) for (const [kind, n] of Object.entries(PILES)) {
   // 2026-12-26: at 1568 the field shrank to its microphone and arrow under the keys, and the card grew 102 px; after the Undo of Clear all the line of three stood open.
   test(`Acknowledge all on sixty messages of ${kind} leaves the card's field where it stood, and the Undo of Hide all leaves its line a line (${w === 1280 ? 1568 : w})`, async ({ page }) => {
     const card = await openCard(page, w === 1280 ? 1568 : w, threadId(w, n), true, ['threads_organize', 'threads_compact', 'threads_ack_clear'])
-    const line = cardN(card, 1).getByTestId('org-request-read'), field = card.locator('.is-card-field textarea')
+    const line = cardN(card, 1).getByTestId('org-request-read'), field = card.locator('[data-request] .reply-open').last()
     await expect(line).toHaveCount(1)
     await expect(line).toHaveAttribute('aria-expanded', 'false')
     const all = n === PILES['three requests'] ? card.getByTestId('org-thread-ack-all') : cardN(card, 1).getByTestId('org-thread-entry-ack')
     await all.scrollIntoViewIfNeeded()
     await atRest(field)
     /** The field from the card's own corner, how tall the card is, and each part of it, so a part that grew is named. */
-    const stands = async () => ({ parts: await blocksOf(card), ...await card.evaluate((el) => { const c = el.getBoundingClientRect(), f = el.querySelector('.is-card-field textarea')!.getBoundingClientRect(); return { left: Math.round(f.left - c.left), wide: Math.round(f.width), tall: Math.round(c.height) } }) })
+    const stands = async () => ({ parts: await blocksOf(card), ...await card.evaluate((el) => { const c = el.getBoundingClientRect(), f = [...el.querySelectorAll('[data-request] .reply-open')].at(-1)!.getBoundingClientRect(); return { left: Math.round(f.left - c.left), tall: Math.round(c.height) } }) })
     const before = await stands()
     const wrote = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(threadId(w, n)))
     await all.click()

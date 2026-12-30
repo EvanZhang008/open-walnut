@@ -170,10 +170,10 @@ for (const width of WIDTHS) for (const view of VIEWS) {
     const how = async () => (await stored(request, id))[0]!.replies!.map((r) => r.acted?.how)
     await button(message(card, `${SAID[0]} ${c}`), 'Acknowledge').click()
     await expect.poll(how).toEqual(['ack', undefined])
-    await box.locator('.org-thread-entry-meta').getByRole('button', { name: 'Reply', exact: true }).click()
+    await box.locator('.org-thread-entry-meta').getByTestId('org-thread-box-reply').click()
     await page.keyboard.type(words)
     await expect(box.locator('textarea')).toHaveValue(words)
-    const off = await moved(page, [box, await under(page, card.first(), view)], async () => {
+    const off = await moved(page, [await under(page, card.first(), view)], async () => {
       await page.keyboard.press('Enter')
       await expect(box.locator('.org-request-said').filter({ hasText: words })).toHaveCount(1)
       await expect(box.locator('.org-request-said').filter({ hasText: words }).locator('.org-request-when'), 'beside its time').toContainText('No reply yet')
@@ -184,7 +184,7 @@ for (const width of WIDTHS) for (const view of VIEWS) {
     await page.waitForLoadState('networkidle').catch(() => undefined)
     await framesDrawn(page, 30)
     await shot(page, pane(page), `keeps-reply-${view}-${width}`)
-    expect(Math.max(...off), 'the Request and what is below it').toBeLessThan(1)
+    expect(Math.max(...off), 'what is below the Request').toBeLessThan(1)
     await expect(message(card, `${SAID[1]} ${c}`)).toContainText('Replied')
     await expect(message(card, `${SAID[1]} ${c}`)).not.toContainText('Acknowledged')
     await expect(card.getByText(words), 'once').toHaveCount(1)
@@ -195,23 +195,21 @@ for (const width of WIDTHS) for (const view of VIEWS) {
     await open(page, width, view)
     const card = ofThread(page, id, view), box = card.first().locator('[data-request]').first()
     await card.first().scrollIntoViewIfNeeded()
-    await box.locator('.org-thread-entry-meta').getByRole('button', { name: 'Reply', exact: true }).click()
+    await box.locator('.org-thread-entry-meta').getByTestId('org-thread-box-reply').click()
     await page.keyboard.insertText(words)
     await nodeSays(request, look!.lead, id, { reply: next, state: 'answered' })
     await expect(message(card, next)).toHaveCount(1, { timeout: 30_000 })
     await framesDrawn(page, 20)
-    // More lines than the field shows (six): they end in "Show all" in the room it had, at his send and once filed, and lie on nothing under them.
-    const sent = box.getByTestId('org-thread-box-reply-sent'), room = await box.getByTestId('org-thread-box-reply-field').evaluate((el) => { const c = getComputedStyle(el); return el.getBoundingClientRect().height + parseFloat(c.marginTop) + parseFloat(c.marginBottom) })
+    // More lines than the field shows: they stand whole at his send and once filed, over the field, which is empty again.
+    const said = box.locator('.org-request-said').filter({ hasText: words }), field = box.getByTestId('org-thread-box-reply').locator('textarea')
     const held = async (when: string) => {
-      const [row, its, scrolls] = await sent.evaluate((el) => { const r = el.closest('[data-in-room]')!, q = el.querySelector('.org-thread-q')!; return [r.getBoundingClientRect().height, el.getBoundingClientRect().bottom - r.getBoundingClientRect().bottom, q.scrollHeight > q.clientHeight + 1] as const })
-      expect.soft(Math.abs(row - room), `${when}: as tall as the field was (${row} for ${room})`).toBeLessThan(1)
-      expect.soft(its, `${when}: nothing of it spills`).toBeLessThan(1)
-      expect.soft(scrolls, `${when}: the room hides some of the words`).toBe(true)
-      await expect.soft(box.getByRole('button', { name: 'Show all', exact: true }), `${when}: and says so`).toHaveCount(1)
+      await expect.soft(said, `${when}: once`).toHaveCount(1)
+      expect.soft(await said.locator('.org-thread-q').evaluate((q) => q.scrollHeight <= q.clientHeight + 1), `${when}: none of his words is hidden`).toBe(true)
+      expect.soft((await said.boundingBox())!.y + (await said.boundingBox())!.height, `${when}: over the field`).toBeLessThanOrEqual((await field.boundingBox())!.y + 1)
+      await expect.soft(field, when).toHaveValue('')
     }
-    const off = await moved(page, [box, await under(page, card.first(), view)], async () => {
+    const off = await moved(page, [await under(page, card.first(), view)], async () => {
       await page.keyboard.press('Enter')
-      await expect(sent).toHaveCount(1)
       await held('at his send')
       await expect.poll(async () => (await stored(request, id)).find((m) => m.text === words)?.sameAs, { timeout: 30_000 }).toBe(`tm-0f6${c}0000a1`)
       await framesDrawn(page, 60)
@@ -221,7 +219,7 @@ for (const width of WIDTHS) for (const view of VIEWS) {
     await expect(card.locator('[data-request]'), 'one Request').toHaveCount(1)
     await expect(card.getByText(words), 'once').toHaveCount(1)
     await expect(box.locator('.org-request-said').filter({ hasText: words })).toHaveCount(1)
-    expect(Math.max(...off), 'the Request and what is below it').toBeLessThan(1)
+    expect(Math.max(...off), 'what is below the Request').toBeLessThan(1)
   })
   test(`${width}, ${view}: an answer comes as he types, Enter right after: nothing jumps on any frame`, async ({ page, request }) => {
     const id = ID(KIND.jump, width, view), c = code(KIND.jump, width, view)
@@ -233,7 +231,7 @@ for (const width of WIDTHS) for (const view of VIEWS) {
     const jumps: string[] = []
     for (let i = 0; i < tries; i++) {
       const words = `Put it by the hedge ${c} ${i}`, next = `The table stands ${c} ${i}`, whole = `Two hours of work. ${'It is level and dry. '.repeat(1 + (i % 4) * 4)}${next}.`
-      const reply = box.locator('.org-thread-entry-meta').getByRole('button', { name: 'Reply', exact: true })
+      const reply = box.locator('.org-thread-entry-meta').getByTestId('org-thread-box-reply')
       await reply.scrollIntoViewIfNeeded()
       await reply.click()
       await page.keyboard.insertText(words)
@@ -244,7 +242,7 @@ for (const width of WIDTHS) for (const view of VIEWS) {
       await nodeSays(request, look!.lead, id, { reply: whole, state: 'answered' })
       await expect(message(card, next)).toHaveCount(1, { timeout: 30_000 })
       const typed = await framesRead(page)
-      await readFrames(page, [box, await under(page, card.first(), view)])
+      await readFrames(page, [await under(page, card.first(), view)])
       await page.keyboard.press('Enter')
       await expect.poll(async () => (await stored(request, id)).find((m) => m.text === words)?.sameAs, { timeout: 30_000 }).toBe(`tm-0f6${c}0000a1`)
       await expect.poll(async () => (await stored(request, id)).flatMap((m) => m.replies ?? []).some((r) => r.text.includes(next) && !r.acted), { message: 'the new one stays his to read' }).toBe(true)

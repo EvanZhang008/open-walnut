@@ -47,6 +47,11 @@ export interface ReplyComposerProps {
    * at the next tick, and the field, its two lines emptied, was 20 px shorter for four frames at 390 px).
    */
   holdOnSend?: boolean;
+  /**
+   * What he sends comes in over the box in the draw his send brings, and the list is held by what stands under it then: the box is back at the
+   * height of no words in that draw. Let go a step later, it shrank after the hold, and the list went up by all it had grown (86 px for nine lines).
+   */
+  letsGoAtSend?: boolean;
   /** A thread card's one reply place: usable while its card stays greyed in place (utils/stay-live.ts STAY_LIVE, styles/thread-ack-stay.css). */
   stayLive?: boolean;
   /** Its words answer an open decision now (org/answer-fields.tsx): an option pressed beside it goes with them. None: never. */
@@ -55,7 +60,7 @@ export interface ReplyComposerProps {
   onValueChange?: (text: string) => void;
 }
 
-export function ReplyComposer({ placeholder, draftKey: ownKey, onSend, sessionId, taskId, testId = 'org-answer-input', sendTestId = 'org-answer-send', sendTitle = 'Send', label, holdHeight: holds = false, holdOnSend = false, stayLive = false, onValueChange, answers }: ReplyComposerProps) {
+export function ReplyComposer({ placeholder, draftKey: ownKey, onSend, sessionId, taskId, testId = 'org-answer-input', sendTestId = 'org-answer-send', sendTitle = 'Send', label, holdHeight: holds = false, holdOnSend = false, letsGoAtSend = false, stayLive = false, onValueChange, answers }: ReplyComposerProps) {
   // The field of a question he answered stands empty where it was: the words he begins for the next one, under the same key, are in that one's.
   const decided = useContext(DecidedPick), draftKey = decided?.past ? `${ownKey}:past` : ownKey;
   // It keeps the height it had at his send for as long as the answered question stands.
@@ -110,7 +115,8 @@ export function ReplyComposer({ placeholder, draftKey: ownKey, onSend, sessionId
     // frames after his press on a busy page, and letting go at the next frame shrank the box meanwhile
     // (2026-12-10, the old list at 390 px, late in a long run: 20 px for two frames, the card below with
     // it). A field that holds nothing (a letter, a popped card) lets go before the next frame, as before.
-    if (!holding.current && !holdOnSend) setTimeout(release, 0);
+    if (letsGoAtSend && !holding.current) release();
+    else if (!holding.current && !holdOnSend) setTimeout(release, 0);
     let ok: boolean;
     try { ok = await sent; } catch (e) { release(); throw e; }
     if (holdOnSend && !holding.current) { setSettles((n) => n + 1); return ok; }

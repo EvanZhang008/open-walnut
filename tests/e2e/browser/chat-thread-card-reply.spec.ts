@@ -195,8 +195,7 @@ async function mostMovedFor(card: Locator, ms: number): Promise<number> {
 
 /**
  * The card's foot keys, its reply row and his words lie inside the card, and no two keys overlap. Not measured: what stands at no
- * opacity, the emptied field that keeps his focus after a send (styles/thread-stay-field.css [data-stays]: one clipped pixel tall,
- * the field in it at its full size). He sees none of it, and no press lands on it.
+ * opacity.
  */
 async function replyFits(card: Locator): Promise<string[]> {
   return card.evaluate((el) => {
@@ -233,7 +232,7 @@ test('a send the server does not take keeps the field open with his words and sa
   const drip = cardOf(hist, T.drip)
   await expect(drip).toHaveAttribute('data-foot', 'ack', { timeout: 30_000 })
   await drip.getByTestId('chat-thread-card-reply').click()
-  await expect(fieldOf(drip)).toHaveAttribute('placeholder', `${REPLY_WORDS}\u2026`)
+  await expect(fieldOf(drip)).toHaveAttribute('placeholder', REPLY_WORDS)
   await fieldOf(drip).fill('CR_FAIL is the hose long enough?')
   await fieldOf(drip).press('Enter')
   await expect(drip.getByTestId('org-thread-follow-failed')).toBeVisible({ timeout: 15_000 })
@@ -268,17 +267,13 @@ test('Reply: a key first; Enter files his words on the thread and reads the answ
   await expect(fieldOf(drip)).toBeFocused()
   expect(await mostMovedFor(drip, 1_500)).toBeLessThanOrEqual(1)
   await shot(page, drip, 'reply-open')
-  // Escape closes it, the draft kept, the focus back on the key; Cancel the same.
-  await fieldOf(drip).fill('CR_DRAFT the beans')
+  // Empty, Escape brings the plain box back with the focus on it; a letter opens it again. Words not sent stay in sight.
   await fieldOf(drip).press('Escape')
   await expect(drip.getByTestId('chat-thread-card-reply-row')).toHaveCount(0)
-  await expect(key).toBeFocused()
+  await expect(key.getByRole('textbox')).toBeFocused()
   await key.click()
-  await expect(fieldOf(drip)).toHaveValue('CR_DRAFT the beans')
-  await drip.getByTestId('chat-thread-card-reply-cancel').click()
-  await expect(drip.getByTestId('chat-thread-card-reply-row')).toHaveCount(0)
-  await expect(key).toBeFocused()
-  await key.click()
+  await fieldOf(drip).fill('CR_DRAFT the beans')
+  await fieldOf(drip).press('Escape')
   await expect(fieldOf(drip)).toHaveValue('CR_DRAFT the beans')
   // Shift+Enter is a new line; Enter sends.
   await fieldOf(drip).fill('')
@@ -297,8 +292,8 @@ test('Reply: a key first; Enter files his words on the thread and reads the answ
   await expect(drip.getByTestId('thread-ack-stay-label')).toHaveText(REPLIED_WORD)
   await expect(drip.getByTestId('chat-thread-card-ack')).toBeHidden()
   expect(Math.abs((await settledTop(drip)) - topBefore)).toBeLessThanOrEqual(1)
-  await expect(drip.getByTestId('chat-thread-card-reply-row')).toBeHidden({ timeout: 20_000 })
-  // Out of sight, the field he sent from keeps the focus: he may type on (composer-caret-keep.ts).
+  await expect(drip.getByTestId('chat-thread-card-reply-row')).toHaveAttribute('data-ready', '', { timeout: 20_000 })
+  // Empty, the field he sent from keeps the focus: he may type on (composer-caret-keep.ts).
   await expect(fieldOf(drip)).toBeFocused()
   // Filed on the thread, naming the card's box, which his words read.
   await expect.poll(async () => (await stored(request, T.drip))?.messages.find((m) => m.text.includes('CR_REPLY'))?.re ?? '', { timeout: 20_000 }).toBe('description')
@@ -395,7 +390,7 @@ test('a Reply row opened and closed at the live end gives following back: the ne
   await drip.getByTestId('chat-thread-card-reply').click()
   await expect(fieldOf(drip)).toBeFocused()
   expect(await mostMovedFor(drip, 1_500)).toBeLessThanOrEqual(1)
-  await drip.getByTestId('chat-thread-card-reply-cancel').click()
+  await fieldOf(drip).press('Escape')
   await expect(drip.getByTestId('chat-thread-card-reply-row')).toHaveCount(0)
   // A new reply arrives, tall enough that an unfollowed chat would be far from its end.
   rows.push({ role: 'user', text: 'CR_NEXT how is the compost?', timestamp: new Date().toISOString(), msgId: 'cr-next-u' })
@@ -562,7 +557,7 @@ async function mostMovedThroughSend(card: Locator): Promise<{ moved: Promise<{ m
     const step = () => {
       most = Math.max(most, Math.abs(el.getBoundingClientRect().top - from))
       const t = performance.now()
-      if (Number.isNaN(closedAt) && !el.querySelector('[data-testid="chat-thread-card-reply-row"]:not([hidden], [data-stays])')) closedAt = t
+      if (Number.isNaN(closedAt) && !el.querySelector('[data-testid="chat-thread-card-reply-row"]:not([data-ready])')) closedAt = t
       // The row is out of sight at his Enter, the focus still in it: 4 s more take in the server's accept and what comes after it.
       if (t >= give || t >= closedAt + 4_000) done({ most, closed: !Number.isNaN(closedAt) })
       else requestAnimationFrame(step)
@@ -704,7 +699,7 @@ test('he sends a Reply and types on at once: every letter is in that card\'s Rep
     await fieldOf(fern).fill(said)
     const cardTop = await settledTop(fern)
     await page.keyboard.press('Enter')
-    await expect(row).toBeHidden()
+    await expect(row).toHaveAttribute('data-ready', '')
     if (taken) await expect.poll(async () => (await storedAll(request)).some((x) => x.messages.some((m) => m.text.includes(said))), { timeout: 20_000 }).toBe(true)
     if (taken) expect(Math.abs((await settledTop(fern)) - cardTop), 'the card stands where it stood').toBeLessThanOrEqual(1)
     await expect(fieldOf(fern)).toBeFocused()

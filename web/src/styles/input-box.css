@@ -115,6 +115,14 @@
   padding: 0 var(--input-key-inset) var(--input-key-inset) 0;
 }
 
+/* The field that stands open in a row of small keys (components/org/open-reply.tsx): as tall as those keys at every width, so
+   it makes no row taller. A plain box of the same look stands there until it is used. */
+.reply-open .wn-input { --input-line: 28px; --input-key: 22px; }
+.reply-open .chat-input-container { padding: 0; }
+.reply-open-plain.wn-input { --input-edge: var(--input-edge-shown); box-sizing: border-box; height: var(--input-line); line-height: 26px; color: var(--input-placeholder); cursor: text; overflow: clip; }
+/* Its word stands where the first letter will. */
+.reply-open > .reply-open-plain.wn-input.is-line { padding-left: 12px; }
+
 /* ── The keys ── */
 /* The box's own keys only (its controls row, its tools, a key straight in it): never a mic in
    a band the box holds, such as a session note's heading (globals.css .session-notes-heading-actions).
@@ -187,6 +195,23 @@
     background-clip: content-box;
     border-radius: var(--input-key-hit-radius);
   }
+  /* In the field that stands open in a row of small keys a key is drawn as small as beside a mouse, and its 44 px reach over the
+     row without making it taller, 4 px more above than below: a pinned row ends that near the list's end, which cut them.
+     Send comes with something to send: until then its room is the words'. */
+  :is(.app-shell-navigation, .is-phone-layer) .reply-open .wn-input.is-line { overflow: visible; }
+  :is(.app-shell-navigation, .is-phone-layer) .reply-open .wn-input.is-line :is(.mic-btn, .wn-input-send) {
+    --reach: calc((44px - var(--input-key)) / 2);
+    box-sizing: border-box;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    margin-block: calc(-4px - var(--reach)) calc(4px - var(--reach));
+    padding: calc(var(--reach) + 4px) var(--reach) calc(var(--reach) - 4px);
+  }
+  .reply-open .chat-send-group:has(> .wn-input-send:disabled) { display: none; }
+  /* Beside the Acknowledge of the whole Request the field is half the row: with words in it the microphone gives them its room. */
+  [data-with-ack] > .reply-open .chat-input-textarea:not(:placeholder-shown) ~ .chat-input-controls .mic-btn-wrapper:not([data-at-work]) { display: none; }
 }
 
 /* ── Fields ──

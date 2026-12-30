@@ -1,13 +1,11 @@
 /**
- * A chat thread card's Reply (experiment threads_chat_cards; 2026-12-12, the user, paraphrased: every
- * card gets a Reply key, a key first, he clicks it, then types). The key sits in the card's foot,
- * left of its Acknowledge or its greyed label, as in the Threads list (useCardReply's `key`); nothing else
- * changes until he presses it. Its press opens one row under the foot, inside the card (`row`): the
- * field the panel hosting the chat gives (ReplyThreadHost.replyField, chat-card-reply-row.tsx). Escape,
- * Cancel closes it and puts the focus back on the key. His Enter takes it out of sight with the focus still in
- * it, so what he types, says or pastes next opens it again; the send settling later moves nothing (another field he
- * went on to, a row he opened again). After his answer in the field of the decision the card asks, the row stands ready the
- * same way: the card's one field for what he types on with. Then his words stand
+ * A chat thread card's Reply (experiment threads_chat_cards): a field that stands open in the row of the card's keys,
+ * left of its Acknowledge or its greyed label, as in a Request of the Threads list (useCardReply's `key`,
+ * org/open-reply.tsx). It is a plain box until he uses it; then the field the panel hosting the chat gives takes its place
+ * (ReplyThreadHost.replyField, chat-card-reply-row.tsx), and the plain box comes back once he leaves it empty. Words he
+ * has not sent stand in it, after a reload too. After his Enter it is empty with the focus still in it; the send settling
+ * later moves nothing (another field he went on to). After his answer in the field of the decision the card asks, it takes
+ * what he types on with. Then his words stand
  * in the chat as a row of its own (hooks/chat-row-sends.ts), on the card too once another card stands between (saidUnder), and the card says "Waiting for an answer" until the thread holds an answer to them (`sent`:
  * SentReplies, read from the stored threads, so the same after a reload and in a second window), then
  * "Got an answer" in the same line's room (ANSWERED_WORDS), drawn
@@ -15,9 +13,8 @@
  *
  * On a greyed card it stays live ([data-stay-live], stay-label.tsx): a greyed card stays greyed, and
  * a second Reply from it is sent as the first. `replied`: his words from this card count (repliedOn),
- * which greys the card (chat-thread-card-grey.ts) from his Enter on; the row leaves at that Enter too
- * (chat-card-reply-row.tsx), so the card takes its final size once and keeps it through the server's
- * accept, and comes back with his words when the send is refused.
+ * which greys the card (chat-thread-card-grey.ts) from his Enter on; the field empties at that Enter too, so the card takes
+ * its final size once and keeps it through the server's accept, and has his words again when the send is refused.
  */
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
@@ -27,11 +24,13 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { sentFromIn } from '@/utils/composer-caret-keep';
 import { jumpTo } from '@/hooks/scroll-jump';
 import { useLightCard } from '@/components/org/light-card';
-import { MESSAGE_KEYS } from '@/components/org/message-keys';
+import { OpenReply, fieldEmpty, openReplyWord, replyName, restOn } from '@/components/org/open-reply';
+import { chatCardDraftKey } from '@/components/org/thread-box-draft';
+import { draftHolds, onDraftKeys } from '@/utils/drafts';
 import { Bubble } from '@/components/org/thread-bubble';
 import { deliveryNote } from '@/components/org/ThreadSentWords';
 import { SENDING_WORD } from '@/components/org/stay-words-sent';
-import { ANSWERED_WORDS, REPLY_WORDS, UNDELIVERED_OWNER, WAITING_WORDS, cardBelow, cardRowOf, chatReplies, nextCardAtOf, pendingShown, saidUnder, sentRepliesOf, type ChatCardReplyFieldProps, type ChatSaid, type PendingReply, type ReplyTarget, type SentReply } from './chat-card-reply-model';
+import { ANSWERED_WORDS, UNDELIVERED_OWNER, WAITING_WORDS, cardBelow, cardRowOf, chatReplies, nextCardAtOf, pendingShown, saidUnder, sentRepliesOf, type ChatCardReplyFieldProps, type ChatSaid, type PendingReply, type ReplyTarget, type SentReply } from './chat-card-reply-model';
 import { boxUnread } from '@/components/org/box-reply-ref';
 import { ToSaid } from './chat-card-to-said';
 import { repliedOn } from './chat-thread-card-grey';
@@ -45,7 +44,7 @@ export const ChatCardHoldContext = createContext<((stands?: boolean) => () => vo
 
 const ROW = '[data-testid="chat-thread-card-reply-row"]';
 
-/** The card's Reply: its key (for the foot), his words sent from it the chat has no row of (`sent`, above the foot), how they stand (`standing`, in the row of the keys), the key that goes to them on the lighter card (`said`), the row while open (`row`, under the foot), whether his words from it count (`replied`), whether the last of them still waits for an answer (`waits`) and his Enter's time while they are on their way (`goingAt`: chat-card-fold.ts useReplyStay). */
+/** The card's Reply: its key (for the foot), his words sent from it the chat has no row of (`sent`, above the foot), how they stand (`standing`, in the row of the keys), the key that goes to them on the lighter card (`said`), whether its field is in use (`open`), whether his words from it count (`replied`), whether the last of them still waits for an answer (`waits`) and his Enter's time while they are on their way (`goingAt`: chat-card-fold.ts useReplyStay). */
 export function useCardReply({ card, t, threads, chat, field, target, rowAt, rowId, turnAt, box, replyRefs, cardKey, partThread, above = false, chose = false }: {
   /** The card itself: it draws no Reply key yet as his answer leaves. */
   card: RefObject<HTMLElement | null>;
@@ -75,17 +74,17 @@ export function useCardReply({ card, t, threads, chat, field, target, rowAt, row
   const times = useContext(ChatCardTimesContext);
   const holdAtCard = useContext(ChatCardHoldContext), lighter = useLightCard();
   const nextAt = useMemo(() => nextCardAtOf(times, t ? [t.id, partThread] : [partThread], rowAt), [times, t?.id, partThread, rowAt]);
-  // The row shows (`replying`; the key says expanded while the focus is in the row unseen too), and the presses that opened it (`presses`).
+  // He is at a Reply in it (`replying`), and the presses that opened it (`presses`).
   const [replying, setReplying] = useState(false);
-  const [presses, setPresses] = useState(0);
-  // His Replies from the row on their way: the row stays mounted, hidden, until each settles, so a
-  // refused one comes back with his words (2026-12-15 review: the row stayed open under the hood, so
-  // the key said expanded, its press closed a row he could not see, and the accept closed the next one).
+  const [presses, setPresses] = useState(0), focus = useRef({ answered: 0, inIt: false });
+  // His Replies on their way: the field stays until each settles, so a refused one comes back with his words.
   const [held, setHeld] = useState(0);
-  // The focus is in the row he sent from, unseen (chat-card-reply-row.tsx): the row stays until he leaves it, on its way or taken.
+  // The focus is in the field he sent from: it stays until he leaves it, on its way or taken.
   const [stays, setStays] = useState(false);
   const { replies, fromHere, going, went } = useSentReplies(t, threads, { at: rowAt, turnAt, box, nextAt, replies: replyRefs }, cardKey);
-  const keyRef = useRef<HTMLButtonElement>(null);
+  const keyRef = useRef<HTMLDivElement>(null);
+  // Words of his wait in it.
+  const draft = target && chatCardDraftKey(target.threadId, rowAt), began = useSyncExternalStore(onDraftKeys, () => !!draft && draftHolds(draft));
   // The hold's release (holdAtCard): given back once the row is gone (shut, nothing on its way from it),
   // the next frame, so a chat still near its end follows it again.
   const release = useRef<(() => void) | null>(null);
@@ -97,16 +96,18 @@ export function useCardReply({ card, t, threads, chat, field, target, rowAt, row
   }, [replying, held]);
   // A card that leaves with its row open (the row's window moved on, the thread closed) gives the hold back too.
   useEffect(() => () => { const give = release.current; release.current = null; give?.(); }, []);
-  // Escape or Cancel, from inside the row: back on the key once the row is hidden (the field held the focus).
-  const onClose = useLeanCallback(() => {
-    setReplying(false);
-    requestAnimationFrame(() => keyRef.current?.focus({ preventScroll: true }));
+  // Left empty: the plain box again, with the focus on it after Escape. Never with a voice on its way into it, after a send as before one.
+  const onClose = useLeanCallback((rest: boolean) => {
+    const shut = () => { setReplying(false); setStays(false); };
+    if (!rest) { shut(); return; }
+    flushSync(shut);
+    restOn(keyRef.current);
   }, []);
   // He answered the card's decision in its own field, which greys with it: what he types on with is this row's. He had gone elsewhere: it goes.
   useLayoutEffect(() => {
     if (!chose || !sentFromIn(card.current)) return undefined;
     setStays(true);
-    const frame = requestAnimationFrame(() => { if (!card.current?.querySelector(ROW)?.contains(document.activeElement)) setStays(false); });
+    const frame = requestAnimationFrame(() => { const row = card.current?.querySelector(ROW); if (!row || (!row.contains(document.activeElement) && fieldEmpty(row))) setStays(false); });
     return () => cancelAnimationFrame(frame);
   }, [chose]);
   // The focus stays where he wrote; a settle moves nothing.
@@ -115,40 +116,48 @@ export function useCardReply({ card, t, threads, chat, field, target, rowAt, row
   const onSettled = useLeanCallback((ok: boolean) => { setHeld((n) => Math.max(0, n - 1)); if (!ok) setReplying(true); }, []);
   // The chat stops following its end before the row grows the card, so the card stays where he pressed;
   // a row the chat's bottom would cut off comes into view by the smallest move (jumpTo, block nearest).
-  const onOpen = useLeanCallback(() => {
+  const goOn = useLeanCallback(() => {
     if (!release.current) release.current = holdAtCard?.() ?? null;
     setReplying(true);
-    setPresses((n) => n + 1);
+  }, [holdAtCard]);
+  const inSight = useLeanCallback(() => {
     requestAnimationFrame(() => requestAnimationFrame(() => {
       const row = card.current?.querySelector(ROW);
       if (row) jumpTo(row, { block: 'nearest' });
     }));
-  }, [holdAtCard]);
+  }, []);
+  // `drag`: something dragged over it, which may only pass: it opens, with no focus, and the chat stays.
+  const onOpen = useLeanCallback((drag?: boolean) => {
+    goOn();
+    if (drag) return;
+    setPresses((n) => n + 1);
+    inSight();
+  }, [goOn, inSight]);
   // Drawn before the letter lands in it; `later`: the words are in it already, told as React draws.
-  const onReopen = useLeanCallback((later?: boolean) => { if (later) onOpen(); else flushSync(onOpen); }, [onOpen]);
+  const onReopen = useLeanCallback((later?: boolean) => { if (later) goOn(); else flushSync(goOn); inSight(); }, [goOn, inSight]);
   // Those under the card before he chose stay there; what he chose is no reply under it.
   const beforeChoice = useRef<ReadonlySet<string>>(new Set());
   if (!chose) beforeChoice.current = new Set(replies.map((r) => r.m.id));
   // No Reply here: none of his words drawn, and none grey the card (it greys only where they show).
-  if (!t || !chat || !field || !target) return { key: null, sent: null, standing: null, row: null, said: null, replied: false, waits: false, goingAt: null };
+  if (!t || !chat || !field || !target) return { key: null, sent: null, standing: null, open: false, said: null, replied: false, waits: false, goingAt: null };
   const last = replies[replies.length - 1];
   const drawn = chose ? replies.filter((r) => fromHere.has(r.m.id) || beforeChoice.current.has(r.m.id)) : replies;
   const sent = <SentReplies t={t} replies={drawn} going={going} row={cardRowOf(rowId, rowAt)} above={above} />;
   const Field = field;
   // After his answer his words name a message, the thread's summary where it has no other: with none named the server could take them for the answer to a question asked since.
   const files = chose && !target.box && !t.closed ? { ...target, box: boxUnread('description') } : target;
+  const open = replying || began || held > 0 || stays;
+  if (!open) focus.current.inIt = false;
   const key = (
-    <button ref={keyRef} type="button" className={`${MESSAGE_KEYS.reply}${lighter ? ' btn-message' : ''} chat-thread-card-reply-key`} data-testid="chat-thread-card-reply" data-stay-live=""
-      aria-expanded={replying || stays} onClick={(e) => { e.stopPropagation(); if (replying) setReplying(false); else onOpen(); }}>{REPLY_WORDS}</button>
+    <OpenReply rowRef={keyRef} testId="chat-thread-card-reply" className="chat-thread-card-reply-key" name={replyName(t.title)} word={openReplyWord(t.owner, chat)} onOpen={onOpen} onLeave={() => onClose(false)}>
+      {open && <Field t={t} chat={chat} target={files} rowAt={rowAt} cardKey={cardKey} open={replying} stays={stays} opened={presses} focus={focus} onClose={onClose} onReopen={onReopen} onSending={onSending} onStays={onStays} onSettled={onSettled} />}
+    </OpenReply>
   );
-  const row = replying || held > 0 || stays
-    ? <Field t={t} chat={chat} target={files} rowAt={rowAt} cardKey={cardKey} open={replying} stays={stays} opened={presses} onClose={onClose} onReopen={onReopen} onSending={onSending} onStays={onStays} onSettled={onSettled} />
-    : null;
   // The last he wrote from here, on its way or taken; one that never got there is said with why (SentReplies).
   const wrote = going ? { text: going.text, at: going.at, via: 'follow-up' as const } : last && !last.undelivered ? last.m : null;
   const saidKey = lighter && wrote ? <ToSaid m={wrote} sending={!!going} /> : null;
   // Greyed from his Enter (going), never only once the server answered (chat-thread-card-grey.ts repliedOn).
-  return { key, sent, standing: standingWords(drawn, going), row, said: saidKey, replied: repliedOn(replies, going, went), waits: !!going || !!last?.waits || !!last?.undelivered, goingAt: going?.at ?? null };
+  return { key, sent, standing: standingWords(drawn, going), open, said: saidKey, replied: repliedOn(replies, going, went), waits: !!going || !!last?.waits || !!last?.undelivered, goingAt: going?.at ?? null };
 }
 
 /** His words sent from the card `cardKey`, read from the stored threads, and the one on its way until they hold it. */

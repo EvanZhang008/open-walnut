@@ -71,6 +71,9 @@ for (const w of WAYS) {
     await expect(greyIn(page, T.barrel)).toHaveCount(1)
     await ack(T.beds[39]!)
     await expect(cardOf(page, T.beds[39]!)).toHaveAttribute('data-ack-stay', '')
+    // In a Request the field is a plain box till he uses it.
+    const box = cardOf(page, T.beds[39]!).locator('.reply-open-plain').last()
+    if (await box.count()) await box.click()
     await cardOf(page, T.beds[39]!).locator('textarea').first().fill('Plant it on Sunday')
     await scroller(page).evaluate((el) => { el.scrollTop = 0 })
     await framesDrawn(page, 6)

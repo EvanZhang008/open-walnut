@@ -407,6 +407,8 @@ describe('he types on after a send, a question on the card or one that comes', (
   it.each(CARDS.flatMap((which) => [true, false].map((below) => [which, below] as const)))('%s, keys below %s: he sends from the field at the end, a question comes, he types on: a reply, and the question waits; once he presses its field, his words answer it', async (which, below) => {
     Object.assign(flags, { threads_keys_below: below, threads_request_response: below })
     await draw(which, card())
+    // With Requests the last one has the card's one box at its end.
+    if (below) await press([...host.querySelectorAll('[data-testid="org-thread-box-reply"]')].at(-1)!)
     const end = () => Array.from(host.querySelectorAll<HTMLTextAreaElement>('textarea')).filter((f) => f.id !== 'chat').at(-1)!
     end().focus()
     await type(end(), 'Straw, then.')
@@ -441,14 +443,15 @@ describe('he types on after a send, a question on the card or one that comes', (
     const common = { t, owner: LEAD, shared: new Set(), now: NOW, tasks: [LEAD], onFollowUp: async (_id: string, text: string, _images?: unknown, box?: unknown) => { sent.push({ text, box }); return true } }
     const Card = () => {
       const { state, provide } = useAckStay(listed, `ref:${ID}`, { rests: () => false })
-      // The chat's card (chat-thread-card.tsx): the decision, its own Reply key beside what he chose a moment later, and its row under it.
+      // The chat's card (chat-thread-card.tsx): the decision, its own Reply beside what he chose a moment later.
       const [{ chose }, onSays] = useState<{ chose?: string }>({}), card = useRef<HTMLElement>(null), [keyed, setKeyed] = useState(false)
       useEffect(() => { if (chose) setKeyed(true) }, [chose])
       const reply = useCardReply({ card, t: t as never, threads: [t] as never, chat: 'task-garden-1', field: ChatCardReplyRow, target: { threadId: ID }, rowAt: at(5), box: null, cardKey: 'card-1', partThread: ID, chose: chose !== undefined })
-      if (reply.row) files.push((reply.row as unknown as { props: { target: unknown } }).props.target)
+      const row = (reply.key as unknown as { props: { children: false | { props: { target: unknown } } } }).props.children
+      if (row) files.push(row.props.target)
       if (!chat) return provide(createElement(ThreadItem, { ...common, state, all: [t], name: 'Garden', snoozed: false, focused: false, foldable: false } as never) as never)
       return createElement('section', { ref: card, 'data-testid': 'chat-thread-card', 'data-thread-id': ID },
-        createElement(CardReplyKey.Provider, { value: keyed ? reply.key : null }, provide(createElement(ThreadDecisionOnly, { ...common, state, said: '', onSays } as never) as never) as never), reply.row)
+        createElement(CardReplyKey.Provider, { value: keyed ? reply.key : null }, provide(createElement(ThreadDecisionOnly, { ...common, state, said: '', onSays } as never) as never) as never))
     }
     const around = chat ? createElement(Card) : createElement(ThreadFloat, { testId: 'float', anchorRef: { current: host }, width: 300, threadId: ID, title: 'Mulch', onClose: () => {} } as never, createElement(Card))
     await act(async () => { root!.render(createElement(MemoryRouter, null, around)) })
@@ -462,9 +465,9 @@ describe('he types on after a send, a question on the card or one that comes', (
     await act(async () => { await new Promise((r) => { requestAnimationFrame(r) }) })
     const field = focused(), box = document.querySelector('[data-decision-box]')!
     expect([box.querySelectorAll(KEY).length, document.querySelectorAll(FIELDS).length, field.closest('[data-ready]') !== null]).toEqual([1, 1, true])
-    // The card's key while the field stands ready: that field, in sight, and no other.
+    // A press on it: that field, in its place, and no other.
     if (chat) await press(box.querySelector(KEY)!)
-    if (chat) expect([document.querySelectorAll(FIELDS).length, focused(), field.closest('[data-ready]')]).toEqual([1, field, null])
+    if (chat) expect([document.querySelectorAll(FIELDS).length, focused(), box.querySelector(KEY)!.contains(field)]).toEqual([1, field, true])
     await type(field, 'And water it')
     expect([document.querySelectorAll(FIELDS).length, focused(), field.closest('[data-ready]')]).toEqual([1, field, null])
     if (chat) expect(files.at(-1), 'a reply, never the answer to a question asked since').toEqual({ threadId: ID, box: { re: 'description', replies: [NO_REPLY] } })
@@ -479,7 +482,7 @@ describe('a chat card\'s Reply out of sight after his send (chat-card-reply-row.
     await clear()
     root = createRoot(host = document.body.appendChild(document.createElement('div')))
     const told: unknown[] = []
-    const row = createElement(ChatCardReplyRow, { t: STATUSES.read, chat: 'task-garden-1', target: { threadId: ID }, rowAt: at(5), cardKey: 'card-1', open: false, stays: true, opened: 1, onClose: () => {}, onReopen: (later?: boolean) => told.push(['open', later]), onSending: () => {}, onStays: (inIt: boolean) => told.push(inIt), onSettled: () => {} } as never)
+    const row = createElement(ChatCardReplyRow, { t: STATUSES.read, chat: 'task-garden-1', target: { threadId: ID }, rowAt: at(5), cardKey: 'card-1', open: false, stays: true, opened: 1, focus: { current: { answered: 0, inIt: false } }, onClose: () => {}, onReopen: (later?: boolean) => told.push(['open', later]), onSending: () => {}, onStays: (inIt: boolean) => told.push(inIt), onSettled: () => {} } as never)
     await act(async () => { root!.render(createElement(MemoryRouter, null, row)) })
     const field = host.querySelector('textarea')!
     await act(async () => {
@@ -488,7 +491,7 @@ describe('a chat card\'s Reply out of sight after his send (chat-card-reply-row.
       active = field
       field.dispatchEvent(new window.Event('focusin', { bubbles: true }))
     })
-    expect(told).toEqual([false, true])
+    expect(told).toEqual([true])
     told.length = 0
     // The composer tells its words however they came: this is that road, by a change of the field.
     expect(field.getAttribute('data-draft-key')).toBe(chatCardDraftKey(ID, at(5)))

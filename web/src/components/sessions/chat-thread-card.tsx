@@ -93,7 +93,7 @@ import { threadNow } from './hidden-card-lines-model';
 import { useThreadElsewhere } from './thread-elsewhere';
 import { CHANGED_WORDS, CardWriteFailure, KEPT_WORDS, NOT_SAVED_WORDS, failureOfPatch, failureWords, undoGone, type WriteFailure } from '@/components/org/thread-write-failure';
 import { AWAY_FOOTS, GONE_TITLE, PART_FOOTS, UPDATED_WORDS, awayFootOf, elsewhereWord, chatPresses, lightBadgeOf, lightPartOf, lineBeforeReply, partStandingOf, pressKey, pressNames, seenRowOf, pressUndoOf, type ChatPress, type PartAnswer } from './chat-thread-card-model';
-import { CHAT_CARD_ROWS, FootLine, FootRoom, FootStanding } from './chat-thread-card-foot';
+import { CHAT_CARD_ROWS, CardFoot, FootRoom, FootStanding } from './chat-thread-card-foot';
 import { LightRowTail } from './chat-thread-card-light';
 import { replyTargetOf } from './chat-card-reply-model';
 import { ChatCardHoldContext, useCardReply } from './chat-card-reply';
@@ -397,7 +397,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, rowThr
   // Nor under a light row of its thread while it asks, or says what he chose.
   // Nor while his words sent from it wait for an answer: what he asked stays in sight till it is answered (2026-12-23).
   // One that asked or was held whole on this page stays whole there: the end of the hold never folds it under his eyes.
-  const held = standing?.foot === 'ack' || !!reply.row || pressHolds(press, pressUndo) || replyStays || reply.waits || (asksIt && (decides || decided));
+  const held = standing?.foot === 'ack' || reply.open || pressHolds(press, pressUndo) || replyStays || reply.waits || (asksIt && (decides || decided));
   const [stayedWhole, setStayedWhole] = useState(false);
   if (held && !stayedWhole) setStayedWhole(true);
   const folded = cardFolds(foldsUnder({ ackedAt: mark?.by === HUMAN_BY ? mark.at : null, words }, cardsDrawn.newer), held || stayedWhole);
@@ -500,7 +500,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, rowThr
   const inLine = !!away && !!line;
   // Its box's Acknowledge, kept under the greyed label of that foot; else the card's own seen mark's.
   const boxKey = boxAck || grey?.seat === 'foot' ? <button type="button" className={MESSAGE_KEYS.ack} data-testid="chat-thread-card-ack" onClick={() => void onAck()}>Acknowledge</button> : null;
-  const footAck = keyInBox ? null : boxKey;
+  const footAck = keyInBox ? null : boxKey, keysRow = !inLine && !!footAck;
   const markKey = markAck && asks.ack ? <button type="button" className={MESSAGE_KEYS.ack} data-testid="chat-thread-card-ack" data-seen-mark="" onClick={() => void onMark()}>Acknowledge</button> : null;
   const rowLook = light || folded;
   const rename = useWordsEdit<HTMLButtonElement>();
@@ -532,8 +532,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, rowThr
             ask: greyed ? undefined : boxAck ? () => void onAck() : markKey ? () => void onMark() : undefined,
             undo: undo ? () => void undo() : undefined,
             waiting: greyed && !undo && !grey?.replied && (press ? !press.undoAt && !failed : !!grey?.byMark && !!mark && !mark.at),
-          }}
-          field={reply.row} />
+          }} />
       ) : <>
       {/* A folded card's row opens and closes its old words at a click anywhere on it; its title and Latest reply only go somewhere. */}
       <div className={`chat-thread-card-head${folded ? ' chat-thread-card-fold-row' : ''}`} data-testid={folded ? 'chat-thread-card-fold-row' : light ? 'chat-thread-card-light-row' : 'chat-thread-card-head'} onClick={folded ? toggle : undefined}>
@@ -559,7 +558,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, rowThr
         </div>
         {answered && t && <DecidedOnCard t={t} decided={answered} said={[drawnWords, lineOver ? null : headLine]} />}
         {reply.sent}
-      </> : light ? <>{reply.sent}{reply.row}</> : <>
+      </> : light ? reply.sent : <>
         {merged && <p className="org-thread-follows" data-testid="chat-thread-card-merged">Merged into this thread</p>}
         {here && threads && <ThreadParentLine t={here} all={threads} state={state} node={holder} liveLink />}
         <div className="chat-thread-card-words" data-testid="chat-thread-card-words">
@@ -570,26 +569,18 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, rowThr
         {reply.sent}
         {decision}
         {saidSince && <div className="chat-thread-card-words" data-testid="chat-thread-card-words-since"><RichMarkdown text={saidSince} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={`${scope}:since`} /></div>}
-        {/* The Reply key has a seat on every card that takes one: this foot, the quiet line below, else this foot for it alone. */}
-        {!inLine && (footAck || ((failed || markFailed) && !line) || (!line && (replyKey || ownStatus || wordsHere))) && (
-          <div className="org-thread-entry-meta chat-thread-card-foot" data-replies={replyKey ? '' : undefined}>
+        {/* The Reply key has a seat on every card that takes one, one place in one row: this foot, else the quiet line, else this foot for it alone. */}
+        {(line || keysRow || failed || markFailed || replyKey || ownStatus || wordsHere) && <CardFoot line={keysRow ? null : line} threadId={at.id} onOpen={() => open(at)} state={badge?.label ?? null} status={ownStatus} standing={wordsHere}
+          lead={!line && <>
             {/* Over the room of a status that left; beside one he still reads (a follow-up another task filed greys nothing). */}
-            {!line && (plain || !wordsHere) && (ownStatus && !plain && footAck && grey?.seat === 'foot' ? <FootRoom status={ownStatus} reply={!!replyKey} /> : ownStatus)}
-            {!line && wordsHere && <FootStanding over={plain ? null : ownStatus}>{wordsHere}</FootStanding>}
-            <span className="org-thread-box-end">
-              {/* A write of his here that did not go, and why, beside the key he pressed (thread-write-failure.tsx). */}
-              <CardWriteFailure failure={failed ?? markFailed} box={(failed ?? markFailed)?.box} />
-              {replyKey}
-              {grey?.seat === 'foot' && stay}
-              {footAck}
-            </span>
-          </div>
-        )}
-        {line && <FootLine look={line} status={ownStatus} standing={wordsHere} state={badge?.label ?? null} onOpen={() => open(at)} threadId={at.id} stay={grey?.seat === 'line' || (inLine && grey?.seat === 'foot') ? stay : null}
-          seat={!!kind && chose === undefined && (SEEN_BY[kind] === 'mark' || (inLine && (kind === 'ack' || kind === 'read')))}
+            {(plain || !wordsHere) && (ownStatus && !plain && footAck && grey?.seat === 'foot' ? <FootRoom status={ownStatus} reply={!!replyKey} /> : ownStatus)}
+            {wordsHere && <FootStanding over={plain ? null : ownStatus}>{wordsHere}</FootStanding>}
+          </>}
+          stay={(keysRow || !line ? grey?.seat === 'foot' : grey?.seat === 'line' || (inLine && grey?.seat === 'foot')) ? stay : null}
+          seat={!keysRow && !!line && !!kind && chose === undefined && (SEEN_BY[kind] === 'mark' || (inLine && (kind === 'ack' || kind === 'read')))}
+          // A write of his here that did not go, and why, beside the key he pressed (thread-write-failure.tsx).
           failure={failed ?? markFailed ? <CardWriteFailure failure={failed ?? markFailed} box={(failed ?? markFailed)?.box} /> : null}
-          ack={markKey ?? (inLine ? footAck : null)}>{replyKey}</FootLine>}
-        {reply.row}
+          ack={keysRow || !line ? footAck : markKey ?? (inLine ? footAck : null)}>{replyKey}</CardFoot>}
         </>}
       </>}
     </section>

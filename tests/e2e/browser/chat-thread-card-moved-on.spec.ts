@@ -148,7 +148,7 @@ async function replyFrom(page: Page, card: Locator, words: string, hold: { ms: n
   await expect(card).toHaveAttribute('data-ack-stay-box', '', { timeout: 1_000 })
   // At once after his Enter, long before the send settles: the row is out of sight. It keeps his caret, so he may type on, and the key
   // says so till he leaves it (9372b1b712).
-  await expect(rowOf(card)).toBeHidden({ timeout: 500 })
+  await expect(rowOf(card), 'empty, ready for what he types on with').toHaveAttribute('data-ready', '', { timeout: 500 })
   await expect(fieldOf(card)).toBeFocused()
   await expect(card.getByTestId('chat-thread-card-sending')).toBeVisible({ timeout: 500 })
 }
@@ -179,7 +179,7 @@ test('the accept and the answer leave his focus and his words in the field he mo
   await expect(fieldOf(drip)).toBeFocused()
   await page.keyboard.type('MO_TYPED one')
   await stillOnItsWay(bean)
-  await expect(keyOf(bean), 'he left its field: the key reads closed').toHaveAttribute('aria-expanded', 'false', { timeout: 500 })
+  await expect(fieldOf(bean), 'he left its field').not.toBeFocused()
   // The accept.
   await expect(bean.getByTestId('chat-thread-card-waits')).toBeVisible({ timeout: 30_000 })
   await page.waitForTimeout(500)
@@ -197,7 +197,7 @@ test('the accept and the answer leave his focus and his words in the field he mo
   await composer.fill('')
   await page.keyboard.type('MO_COMPOSER one')
   await stillOnItsWay(fern)
-  await expect(keyOf(fern), 'he left its field: the key reads closed').toHaveAttribute('aria-expanded', 'false', { timeout: 500 })
+  await expect(fieldOf(fern), 'he left its field').not.toBeFocused()
   await expect(fern.getByTestId('chat-thread-card-waits')).toBeVisible({ timeout: 30_000 })
   await page.waitForTimeout(500)
   await stillThere(page, composer, 'MO_COMPOSER one', ' two')
@@ -211,10 +211,9 @@ test('after his Enter one press of the Reply key opens a row, and the accept lea
   const drip = card(T.drip)
   await replyFrom(page, drip, 'MO_REPLY when does the drip line run?', { ms: HOLD_MS })
   // The focus is in the row still, out of sight; one press of the key opens it, empty, focused.
-  await expect(rowOf(drip)).toBeHidden()
+  await expect(rowOf(drip)).toHaveAttribute('data-ready', '')
   await keyOf(drip).click()
   await expect(rowOf(drip)).toBeVisible()
-  await expect(keyOf(drip)).toHaveAttribute('aria-expanded', 'true')
   await expect(fieldOf(drip)).toHaveValue('')
   await expect(fieldOf(drip)).toBeFocused()
   await page.keyboard.type('MO_AGAIN one')

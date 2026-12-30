@@ -61,8 +61,6 @@ export interface LighterCard {
   /** The decision it asks, whose own last row is the card's; none: the foot below. */
   decision: ReactNode;
   foot: LighterFoot;
-  /** The row his Reply opens. */
-  field: ReactNode;
 }
 export interface LighterFoot {
   /** What it says of itself: his to act on (a red dot), or a plain word. */
@@ -96,7 +94,7 @@ export function lighterSaysOf(c: { greyed: ReactNode; said: Said | null; line: s
   return { needs: false, says: (c.said?.until ? boxWord(c.said, c.now, true) : c.line) || (c.said && boxWord(c.said, c.now)), did: false, ...(c.said?.until ? { aside: true as const } : {}) };
 }
 
-export function LighterChatCard({ t, state, title, threadId, onOpen, newer, of, writing, merged, body, decision, foot, field }: LighterCard) {
+export function LighterChatCard({ t, state, title, threadId, onOpen, newer, of, writing, merged, body, decision, foot }: LighterCard) {
   const rename = useWordsEdit<HTMLButtonElement>();
   const { words, at, turnAt, replies, box, ask, asks } = of;
   const request = useMemo(() => (t ? requestOfCard(t, { words, at, turnAt, replies, box, ask, asks }) : undefined), [t, words, at, turnAt, replies, box, ask, asks]);
@@ -122,7 +120,6 @@ export function LighterChatCard({ t, state, title, threadId, onOpen, newer, of, 
         {merged && <p className="chat-lighter-note" data-testid="chat-thread-card-merged">Merged into this thread</p>}
         {body}
         {decision ?? <Foot t={t} state={state} at={writing ? '' : at} foot={foot} answer={replies?.[0]} />}
-        {field}
       </div>
     </CardMenuRows.Provider>
   );

@@ -72,15 +72,18 @@ export function replyTargetOf(t: OrgThread, shared: ReadonlySet<string>, now: nu
 /** What the host's Reply field (ReplyThreadHost.replyField) is given: the card's thread now, where it files, its row, and the close. */
 export interface ChatCardReplyFieldProps {
   t: OrgThread; chat: string; target: ReplyTarget; rowAt: string; cardKey: string;
-  /** Escape or Cancel: the card closes the row and puts the focus back on its key. */
-  onClose: () => void;
-  /** Whether the row shows. A row whose Reply is on its way stays mounted, hidden, until the send settles. */
+  /** He left it empty: the plain box again, with the focus on it (`rest`) after Escape. */
+  onClose: (rest: boolean) => void;
+  /** He is at a Reply in it. One on its way keeps the field drawn, not open, until the send settles. */
   open: boolean;
-  /** The row does not show and the focus is still in its field, since his Enter: it takes no room, and what comes into it opens it. */
+  /** The focus is still in its field since his Enter, or since his answer to the card's decision: what comes into it opens it. */
   stays: boolean;
-  /** Counts his presses of the card's Reply key that opened the row: each puts the focus in its field. */
+  /** Counts his presses of the card's Reply that opened the row: each puts the focus in its field, once. */
   opened: number;
-  /** He types on right after his Enter: the row opens again for his next Reply, drawn as this returns; `later`: in this draw or the next, for words that are in it already. */
+  /** The last of those presses that has its focus, and whether the focus is in the field (`inIt`). Kept by the card: a field drawn anew
+   * under news takes the focus only where the one before it had it, never from where he types now. */
+  focus: { current: { answered: number; inIt: boolean } };
+  /** He types on right after his Enter: the row opens again for his next Reply, drawn as this returns; `later`: in this draw or the next, for words that are in it already. The focus is in it. */
   onReopen: (later?: boolean) => void;
   /** His Enter sent from the row: it leaves the card (the key reads closed). `inIt`: the focus is in its field. */
   onSending: (inIt: boolean) => void;

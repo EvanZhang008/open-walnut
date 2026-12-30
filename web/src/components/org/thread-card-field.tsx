@@ -16,8 +16,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { Task } from '@open-walnut/core';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import type { CardLeave } from './useLeaveCard';
-import type { useCardFieldSlot } from './card-field-slot';
-import { useFootField } from './card-foot-field';
+import { useAtEnd, type useCardFieldSlot } from './card-field-slot';
+import { saysSame, useFootField } from './card-foot-field';
 import { FollowUp, type OnFollowUp } from './thread-card-answer';
 import { replyBoxOf, type CardBoxes } from './thread-card-boxes-model';
 import { cardDraftKey, gatherCardDraft } from './thread-box-draft';
@@ -47,7 +47,7 @@ interface CardFieldProps {
 }
 
 export function CardField(p: CardFieldProps) {
-  const draws = useFootField(p.t.id, p.slot.sent, p.asks ? decisionOf(asAsked(p.t)) : null);
+  const draws = useFootField(p.t.id, p.slot.sent, p.asks ? decisionOf(asAsked(p.t)) : null, saysSame(useAtEnd(p.slot.slot), p.slot.slot.drawn.current ?? p.boxes.open));
   useDecisionWordsBack(p.t.id, p.boxes.decision);
   return <><WordsAtEnd t={p.t} asks={p.asks} boxes={p.boxes} to={p.reply} />{draws && <Field {...p} />}</>;
 }

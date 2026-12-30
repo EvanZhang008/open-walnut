@@ -45,14 +45,7 @@
 .chat-thread-card-foot-words { margin-right: auto; min-width: 0; }
 /* The title, the Parent link, the Reply row and the words stay live on the greyed card
    ([data-stay-live]): thread-ack-stay.css gives them the pointer back by its one rule. */
-/* His Reply (chat-card-reply.tsx): one row under the foot, the box field and Cancel; at a narrow column
-   Cancel wraps under the field whole. His words sent from the card, in the list's bubble with the grey
-   wait line, sit between the card's words and its foot. */
-.chat-thread-card-reply-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
-/* His Reply on its way: the row leaves at his Enter, kept for a refused send to bring back (chat-card-reply-row.tsx). */
-.chat-thread-card-reply-row[hidden] { display: none; }
-.chat-thread-card-reply-row > .org-thread-follow { flex: 1 1 220px; min-width: 0; margin: 0; }
-.chat-thread-card-reply-row > .btn { flex: none; margin-left: auto; }
+/* His words sent from the card, in the list's bubble with the grey wait line, sit between the card's words and its foot. */
 .chat-thread-card-sent { display: grid; gap: 4px; justify-items: end; min-width: 0; }
 .chat-thread-card-sent > .org-thread-q { max-width: 100%; }
 /* What he answered on it (chat-card-decided.tsx): the question, its options greyed, his own words at the end as in the chat. */
@@ -72,19 +65,23 @@
 .chat-thread-card:is([data-light="true"], [data-folded]) .chat-thread-card-head { align-items: center; }
 .chat-thread-card:is([data-light="true"], [data-folded]) .chat-thread-card-title { font-weight: 400; }
 /* The words take what the line leaves (from a zero basis, so long words wrap inside their own column
-   on the title's line instead of dropping under it), never narrower than a few words. */
+   on the title's line instead of dropping under it), never narrower than a few words, nor wider than
+   they are: the open Reply field in the row's end has the rest (open-reply.tsx), room for a few words of his at the least. */
 .chat-thread-card-light-words {
-  flex: 1 1 0;
+  flex: 1000 1 0;
+  max-width: max-content;
   min-width: 8em;
   font-size: var(--font-size-xs);
   color: var(--fg-muted);
   overflow-wrap: anywhere;
 }
 /* Named under the card to outrank the box end's own 4 px gap (thread-card-boxes.css). */
-.chat-thread-card:is([data-light="true"], [data-folded]) .chat-thread-card-light-end { flex: none; min-height: 28px; column-gap: 10px; font-size: var(--font-size-xs); }
+.chat-thread-card:is([data-light="true"], [data-folded]) .chat-thread-card-light-end { flex: 1 1 auto; align-items: center; justify-content: flex-end; min-height: 28px; column-gap: 10px; font-size: var(--font-size-xs); }
+.chat-thread-card-light-end > .reply-open { min-width: 180px; }
 @container (max-width: 520px) {
   .chat-thread-card-light-end { order: 1; }
-  .chat-thread-card-light-words { order: 2; flex-basis: 100%; }
+  .chat-thread-card-light-end > .reply-open { min-width: 140px; }
+  .chat-thread-card-light-words { order: 2; flex-basis: 100%; max-width: none; }
 }
 /* A card his Reply greyed (components/sessions/chat-thread-card-grey.ts) where no Acknowledge's room is
    kept for its label to stand over (a quiet foot line, the light card's row): the label stands in the
@@ -100,7 +97,7 @@
 .chat-thread-card-foot:has(> .chat-thread-card-foot-room) { display: grid; grid-template-columns: minmax(0, 1fr); align-items: end; }
 .chat-thread-card-foot:has(> .chat-thread-card-foot-room) > span.chat-thread-card-foot-room,
 .chat-thread-card-foot:has(> .chat-thread-card-foot-room) > span.org-thread-box-end { grid-area: 1 / 1; }
-.chat-thread-card-foot:has(> .chat-thread-card-foot-room) > span.org-thread-box-end { justify-self: end; }
+.chat-thread-card-foot:has(> .chat-thread-card-foot-room) > span.org-thread-box-end { justify-content: flex-end; margin-left: 0; }
 .chat-thread-card-foot-room { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; visibility: hidden; pointer-events: none; }
 /* How his words sent from the card stand (chat-thread-card-foot.tsx FootStanding): no width of its own, nor a gap
    where it is one item more in the foot (its 8 px taken back), so the row wraps as it did without it. */
@@ -112,6 +109,8 @@
    metrics: thread-ack-stay.css), so the seat is that wide in both states and a press moves nothing. */
 .chat-thread-card-seat { display: inline-grid; flex: none; align-items: center; justify-items: end; }
 .chat-thread-card-seat > * { grid-area: 1 / 1; }
+/* A row with no such seat: its Reply field and its keys fill the row's end (chat-thread-card-foot.tsx CardFoot). */
+.chat-thread-card-loose { display: flex; flex: 1 1 auto; flex-wrap: inherit; align-items: flex-end; justify-content: flex-end; gap: inherit; min-width: 0; }
 .chat-thread-card-seat-keys { display: inline-flex; align-items: center; gap: 4px; }
 .chat-thread-card-seat-room { display: inline-flex; align-items: center; gap: 6px; padding-left: 4px; visibility: hidden; pointer-events: none; }
 .chat-thread-card-seat-word { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; box-sizing: border-box; padding: 2px 10px; font-size: var(--font-size-sm); font-weight: 500; line-height: 16px; white-space: nowrap; }

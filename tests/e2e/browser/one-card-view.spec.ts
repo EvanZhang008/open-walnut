@@ -165,7 +165,8 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     const speak = async (title: string) => {
       for (let i = 0; i < 6 && !(await thing(page).getByText(title).count()); i++) { await at(page, 'one-card-next').click(); await framesDrawn(page, 4) }
       const was = await thing(page).getAttribute('data-thing')
-      const reply = thing(page).getByRole('button', { name: 'Reply', exact: true })
+      // The Reply of a Request is a field that stands open (open-reply.tsx), a plain box till he goes into it.
+      const reply = thing(page).getByTestId('org-thread-box-reply')
       if (await reply.count()) await reply.first().click()
       const field = thing(page).locator('textarea:visible').last()
       await field.click()

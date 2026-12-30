@@ -93,7 +93,7 @@ describe('every card kind names its thread in its head', () => {
     expect(src).toContain('const askedBelow = decided && asksIt && sameWords(ownLine, t?.heldAsk?.ask ?? t?.ask);')
     expect(src).toContain('const headDrawn = drawnOnChatCard({ words: wordsDrawn, description: !folded && !light ? description?.text : null, questions: t && decides ? questionsDrawn(t, !t.heldAsk, t.heldAsk?.ask) : [] });')
     // Outside the light branch and the folded row's branch before it (chat-card-fold.ts): drawn before both.
-    const branch = src.search(/[{:] light \? <>/)
+    const branch = src.search(/[{:] light \? reply\.sent/)
     expect(branch, 'the light branch is found').toBeGreaterThan(-1)
     expect(src.indexOf('<CardHeadName')).toBeLessThan(branch)
     expect(src.indexOf('<CardHeadName')).toBeLessThan(src.indexOf('{folded ? opened && <>'))

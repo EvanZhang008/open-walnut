@@ -42,6 +42,7 @@ import type { AckSeen } from './thread-left';
 import { useOwnAnswerField } from './light-options';
 import { ThreadCardMenu } from './ThreadCardMenu';
 
+import { replyName } from './open-reply';
 import { FollowUpRefused, type OnFollowUp } from './thread-follow-up-send';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { discardDraft, draftKeysChanged } from '@/utils/drafts';
@@ -55,7 +56,7 @@ const ALWAYS = () => true;
  *  (chat/ReplyComposer.tsx): @, /, pictures and the mic as in the chat, its words kept per thread
  *  until sent, and kept in the box when a send fails. It never takes the focus by itself: a page
  *  shows many of them. */
-export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, box, placeholder, draft, held, stayLive = false, filesUnder, onWords, note, answers }: {
+export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, box, placeholder, draft, held, inRow = false, stayLive = false, filesUnder, onWords, note, answers }: {
   threadId: string; title: string;
   /**
    * The task whose card this is (OrgThread.owner), when it is not the node's own: his words go to that
@@ -96,6 +97,8 @@ export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, b
   note?: FieldNoteOf | null;
   /** Its own part of the card stays greyed in place (a box, a decision), or what he sent stands under it (thread-card-field.tsx): with the card greyed whole, the box keeps its height at his send. */
   held?: boolean;
+  /** It stands in the last row of its message, beside the keys (open-reply.tsx): as tall as its words from the first draw and after a send, and whose session they go to is in its name, never a line that would grow the row. */
+  inRow?: boolean;
   /**
    * The card's one reply place, drawn and usable on the card greyed in its stay (thread-ack-stay.css), as
    * a white card's: he can still reply after his Acknowledge (the task owner, 2026-12-18). Marked live
@@ -128,7 +131,7 @@ export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, b
   const drop = () => { forgetNotSent(key); discardDraft(key); setFailed(false); setDropped((n) => n + 1); onWords?.(''); };
   const notSent = light && !failed ? null : failed || (!!failure && (failure.how === 'follow-up' || failure.how === 'reply')) ? (typeof failed === 'string' ? failed : 'Not sent. Your words and pictures are still here.') : null;
   // A box of pictures alone has no words to name: its question, plainly.
-  const named = box ? (box.name ? `Follow up on \u201c${box.name}\u201d` : 'Follow up on this question') : `Follow up on \u201c${title}\u201d`;
+  const named = inRow ? `${replyName(box?.name ?? '')}${goesTo ? `, to ${goesTo.title}` : ''}` : box ? (box.name ? `Follow up on \u201c${box.name}\u201d` : 'Follow up on this question') : `Follow up on \u201c${title}\u201d`;
   return (
     <div ref={root} className={`org-thread-follow${box ? ' org-thread-box-follow' : ''}${filesUnder ? ' is-card-field' : ''}`} data-testid={box ? 'org-thread-box-follow' : 'org-thread-follow'} aria-label={named} role="group" {...(filesUnder ? { 'data-files-under': filesUnder } : {})} data-not-sent={kept ? key : undefined} {...(stayLive ? STAY_LIVE : {})}>
       <ReplyComposer
@@ -141,8 +144,9 @@ export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, b
         {...(box ? { label: named } : {})}
         testId={box ? 'org-thread-box-follow-input' : 'org-thread-follow-input'}
         sendTestId={sendId}
-        holdHeight={cardHeld || !!held}
-        holdOnSend={mayHold}
+        holdHeight={!inRow && (cardHeld || !!held)}
+        holdOnSend={!inRow && mayHold}
+        letsGoAtSend={inRow}
         {...(answers ? { answers } : {})}
         // "Sent to" holds until he types again (a send empties the box, which is no new words).
         {...(onWords || goesTo || light ? { onValueChange: words } : {})}
@@ -159,7 +163,7 @@ export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, b
           return ok === true;
         }}
       />
-      {goesTo && <GoesTo to={goesTo} sent={sentTo === threadId} />}
+      {goesTo && !inRow && <GoesTo to={goesTo} sent={sentTo === threadId} />}
       {kept ? <NotSentRow why={kept} onRetry={() => root.current?.querySelector<HTMLButtonElement>(`[data-testid="${sendId}"]`)?.click()} onDismiss={drop} />
         : filesUnder ? <FieldNote note={note} failure={notSent} />
         : notSent && <span className="org-thread-error" data-testid="org-thread-follow-failed">{notSent}</span>}

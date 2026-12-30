@@ -137,7 +137,7 @@ for (const [run, [w, light]] of RUNS.entries()) {
     await framesDrawn(page, 10)
     await expandAll(page, run, light)
     const second = card(page, run).getByTestId('org-thread-entry').filter({ hasText: 'Job 2 is done' })
-    await second.getByRole('button', { name: /^Reply/ }).first().click()
+    await second.getByTestId('org-thread-box-reply').or(second.getByRole('button', { name: /^Reply/ })).first().click()
     await page.keyboard.type('And the gate?')
     await clearAll(page, light, narrow)
     await expect.poll(async () => (await jobs(page, run)).sort(), { message: 'the box his words are in' }).toEqual(['2', '5'])

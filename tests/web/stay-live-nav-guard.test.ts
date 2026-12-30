@@ -79,7 +79,7 @@ const NOT_MARKED: Record<string, string> = {
   'web/src/components/org/OrgTaskRail.tsx#org-alert-link': 'an alert row of the task rail, no thread card',
   'web/src/components/org/OrgTaskRail.tsx#org-ask-via': 'an ask row of the task rail, no thread card (the thread card it may hold is ThreadAskCard\'s)',
   'web/src/components/org/OrgTaskRail.tsx#<AskRow>': 'an ask row of the task rail, no thread card',
-  'web/src/components/sessions/chat-thread-card.tsx#<FootLine>': 'hands its opener to FootLine, whose links (chat-thread-card-line-link, chat-thread-card-foot.tsx) are marked',
+  'web/src/components/sessions/chat-thread-card.tsx#<CardFoot>': 'hands its opener to CardFoot, whose links (chat-thread-card-line-link, chat-thread-card-foot.tsx) are marked',
 }
 
 const markRe = new RegExp(`\\.\\.\\.STAY_LIVE\\b|\\b${LIVE_ATTR}=`, 'g')

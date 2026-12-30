@@ -110,6 +110,8 @@ beforeAll(() => {
 afterAll(() => { setAckEveryCard(() => false) })
 beforeEach(() => {
   no++; went.length = 0; kept.clear(); words.clear(); fields.clear(); which = CARDS[0]; inTime = false; visit = newVisit()
+  // The card's own field stands beside the last Request's box only with words of his kept in it.
+  words.set(cardDraftKey(threadNow()), 'Take')
   answer = async (w) => ({ thread: READ, message: { id: `tm-0c00000000a${went.length}`, at: iso(0), text: w.text, via: 'follow-up' } })
   host = document.createElement('div')
   document.body.appendChild(host)
@@ -688,6 +690,7 @@ describe.each(CARDS)('after a sentence from the foot of %s', (card) => {
       const asks = (more: object) => row({ ...ASKS, messages: [...chat, mine('Take the ladder')] as never, ...more })
       await draw(row({ state: 'answered', messages: chat as never }))
       await say('Take the ladder')
+      writeDraft(cardDraftKey(threadNow()), '')
       await draw(asks({}))
       await act(async () => { fields.get(ownAnswer())!.typed('Net it, but') })
       writeDraft(ownAnswer(), 'Net it, but')
@@ -715,7 +718,7 @@ describe('a sentence from the foot of a card of a task below that never reached 
 // 2026-12-26: he wrote about something else while a question waited, so the agent was at work again: the question stood there
 // saying it needed him, with a Reply alone and nothing to pick.
 describe.each([['List', false], ['Time', true]] as const)('a question kept open while the agent is at work again, in %s', (_view, time) => {
-  beforeEach(() => { inTime = time })
+  beforeEach(() => { inTime = time; words.clear() })
   const ASK = 'Which net goes up?', WHY = 'Both are in the shed.'
   const question = { id: 'rp-0c00000000c1', name: 'A2', at: iso(-25), filedAt: iso(-25), kind: 'ask', text: WHY, from: 'ask', ask: ASK, askId: 'ask-0c1', options: ['The new one', 'The old one'], placed: true, keptOpen: iso(-20) }
   const kept = () => { const t = row({ state: 'working', updatedAt: iso(-15), askId: 'ask-0c1', latest: 'The far row is half netted.', latest_at: iso(-15), messages: [{ ...MESSAGES[0]!, replies: [...MESSAGES[0]!.replies, question] }, MESSAGES[1]] }); return { ...t, status5: status5Of(t as never, now) } as Thread }

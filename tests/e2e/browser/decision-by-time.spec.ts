@@ -105,7 +105,7 @@ for (const l of LOOKS) test(`a card opened with a decision: it stands in a Reque
   drift.push(Math.round(await top() - typedAt))
   steps.push(['3-typed', await note('3-typed')])
 
-  await card().getByRole('button', { name: 'Reply', exact: true }).filter({ visible: true }).last().click()
+  await card().getByTestId('org-thread-box-reply').filter({ visible: true }).last().click()
   await expect(page.locator('textarea:focus')).toBeVisible()
   await page.keyboard.type(SHED)
   await page.keyboard.press('Enter')

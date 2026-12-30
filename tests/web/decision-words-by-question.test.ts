@@ -78,6 +78,7 @@ const { createRoot } = await import('../../web/node_modules/react-dom/client.js'
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { GONE_LINE } = await import('../../web/src/components/org/card-field-target')
+const { cardDraftKey } = await import('../../web/src/components/org/thread-box-draft')
 const { initDraftSync, readDraft, writeDraft } = await import('../../web/src/utils/drafts')
 const { wrapLocalStorageWrites } = await import('../../web/src/utils/ui-prefs-sync')
 const { ID, NOW, at, baseThread, owner } = await import('./helpers/reply-place-walk')
@@ -201,7 +202,7 @@ describe('words he wrote for one question', () => {
     await draw(asking(BARK))
     await type(answer()!, SAYS)
     await again(); await draw(baseThread('answer'))
-    expect(words()).toEqual([SAYS, ''])
+    expect(words()).toEqual([SAYS])
     await again(); await draw(asking(BARK))
     expect(answer()!.value).toBe(SAYS)
     expect(words()).toEqual([SAYS])
@@ -214,7 +215,8 @@ describe('words he wrote for one question', () => {
     await again(); await draw(baseThread('answer'))
     expect(holding('Mulch now please')).toBeTruthy()
     expect(gone()).toBe(1)
-    expect(fields()).toHaveLength(2)
+    expect(fields(), 'beside it the plain box of the last Request').toHaveLength(1)
+    expect(host.querySelectorAll('.reply-open-plain').length).toBeGreaterThan(0)
   })
 
   it('an older version kept with no question named answer none', async () => {
@@ -226,6 +228,8 @@ describe('words he wrote for one question', () => {
 })
 
 it('has one field once a question comes, though his last words went from the card\'s own', async () => {
+  // Words kept in the card's own field bring it back.
+  writeDraft(cardDraftKey(ID), 'And')
   await draw(baseThread('answer'))
   await type(fields().at(-1)!, 'And the hedge?'); await send(fields().at(-1)!)
   focused = null
@@ -392,6 +396,7 @@ describe('a question the thread keeps open', () => {
 
 it.each([['its own', {}], ['a task below', BELOW]])('a card of %s takes the keys he types on with after his answer', async (_name, more) => {
   vi.stubGlobal('MutationObserver', (dom.window as unknown as { MutationObserver: unknown }).MutationObserver)
+  vi.stubGlobal('Node', (dom.window as unknown as { Node: unknown }).Node)
   const stop = initComposerCaretKeep({ doc: document })
   try {
     const t = { ...asking(BARK), ...more }
@@ -402,5 +407,14 @@ it.each([['its own', {}], ['a task below', BELOW]])('a card of %s takes the keys
     expect(went.map((x) => x.text)).toEqual(['The coarse one'])
     const at = document.activeElement!
     expect([at.tagName, at === his, !!at.closest('[inert]'), !!at.closest('[data-ready]')]).toEqual(['TEXTAREA', false, false, true])
+    // A recording that began in it: he goes elsewhere, and it stays for the words to come.
+    const voice = document.createElement('div')
+    voice.className = 'mic-recording'
+    at.parentElement!.appendChild(voice)
+    const elsewhere = document.body.appendChild(document.createElement('textarea'))
+    await act(async () => { focused = elsewhere; at.dispatchEvent(event('focusout')); elsewhere.dispatchEvent(event('focusin')) })
+    await later(); await later()
+    expect([at.isConnected, document.activeElement === elsewhere]).toEqual([true, true])
+    elsewhere.remove()
   } finally { stop(); vi.unstubAllGlobals() }
 })

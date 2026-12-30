@@ -34,10 +34,11 @@ vi.mock('../../web/src/components/org/thread-follow-up-send', async (real) => ({
   replyBelow: (to: { askId?: string }, _k: unknown, text: string, _i: unknown, from: { box?: Went['box'] }) => { const w = { text, askId: from.box ? undefined : to.askId, box: from.box }; went.push(w); return answer(w) },
 }))
 const kept = new Map<string, unknown>()
-vi.mock('../../web/src/utils/drafts', async (real) => ({ ...(await real<object>()), readDraftJson: (k: string) => kept.get(k), writeDraftJson: (k: string, v: unknown) => { kept.set(k, v) }, clearDraft: (k: string) => { kept.delete(k) } }))
+vi.mock('../../web/src/utils/drafts', async (real) => ({ ...(await real<object>()), draftHolds: (k: string) => kept.has(k), readDraftJson: (k: string) => kept.get(k), writeDraftJson: (k: string, v: unknown) => { kept.set(k, v) }, clearDraft: (k: string) => { kept.delete(k) } }))
 
 const { setAckEveryCard } = await import('../../web/src/components/org/ack-every-card')
 const { PoppedThreadCard } = await import('../../web/src/components/org/PoppedThreadCard')
+const { cardDraftKey } = await import('../../web/src/components/org/thread-box-draft')
 const { useAckStay } = await import('../../web/src/components/org/useAckStay')
 const { ThreadCardId } = await import('../../web/src/components/org/useLeaveCard')
 const { DECISION_BOX, boxGreyed, cardGreyed } = await import('../../web/src/components/org/ack-stay')
@@ -108,6 +109,8 @@ afterEach(async () => { await act(async () => { root!.unmount() }); document.bod
 
 describe('the field of a card of a task below', () => {
   it('two answers unread and no decision: his line names the newest box, which greys alone', async () => {
+    // Words of his kept in the card's own field: it stands beside the last Request's box.
+    kept.set(cardDraftKey(ID), 'Then')
     await draw(READ)
     await line('Then mulch it')
     expect(went.map((w) => w.box)).toEqual([{ re: WATERED, at: iso(-20) }])
@@ -169,9 +172,10 @@ describe('the field of a card of a task below', () => {
     expect(field().length).toBe(1)
     expect(field()[0]!.closest('[inert]')).toBeTruthy()
   })
-  it('a card that asks him nothing has the field at its end', async () => {
+  it('a card that asks him nothing has one field at its end: the last Request\'s, in the row of its keys', async () => {
     await draw(READ)
-    expect(host.querySelector(`[data-testid="${FIELD}"]`)!.closest('[data-testid="org-thread-entry"]')).toBeNull()
+    expect(host.querySelector(`[data-testid="${FIELD}"]`)).toBeNull()
+    expect([...host.querySelectorAll('[data-request]')].at(-1)!.querySelectorAll('.reply-open-plain')).toHaveLength(1)
   })
   it('drawn anew while the decision is greyed (its group folded, then opened): the card still says what he sent, once', async () => {
     await draw(DECIDES)

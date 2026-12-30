@@ -401,7 +401,7 @@ describe('every white card can be marked seen (class guard, 2026-12-14)', () => 
   const HIS = { by: HUMAN_BY }
   const A_TASK = { by: 'task:compost-1' }
   // The foot that draws the key a kind is marked by (chat-thread-card.tsx): a mark's Acknowledge stands only
-  // on a quiet foot line (FootLine), a box's only in the `ack` foot; a kind never white needs no key.
+  // on a quiet foot line (CardFoot), a box's only in the `ack` foot; a kind never white needs no key.
   const footDrawsKey = (by: 'box' | 'mark' | 'grey', foot: FootLook | undefined): boolean =>
     by === 'mark' ? foot?.kind === 'line' : by === 'box' ? foot?.kind === 'ack' : true
 

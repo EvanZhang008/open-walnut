@@ -67,8 +67,15 @@ export function LatestLink({ threadId, onOpen, quiet, newer }: { threadId: strin
   return <button type="button" className={newer ? 'btn btn-link btn-link-title btn-link-quiet' : `btn btn-link btn-link-inline${quiet ? ' btn-link-quiet' : ''}`} data-testid="chat-thread-card-line-link" onClick={onLatest} {...STAY_LIVE}>{newer ? <span>{NEWER_WORDS} <span className="wn-text-icon" aria-hidden="true">{ICON_ARROW_DOWN}</span></span> : LATEST_WORDS}</button>;
 }
 
-export function FootLine({ look, status, standing, state, threadId, onOpen, stay, ack, seat = false, failure, children }: {
-  look: Extract<FootLook, { kind: 'line' }>;
+/**
+ * The card's last row: its quiet line (`line`), else what stands before its keys (`lead`), then the keys. One row for both, so the
+ * Reply keeps its place in it as news change what the card asks: its field, with his caret, a composition or a recording in it, is
+ * never drawn anew under his hands (open-reply.tsx).
+ */
+export function CardFoot({ line, lead, status, standing, state, threadId, onOpen, stay, ack, seat = false, failure, children }: {
+  line: Extract<FootLook, { kind: 'line' }> | null;
+  /** Before the keys of a row that is no quiet line: the message's own status, how his words stand. */
+  lead?: ReactNode;
   /** The thread's state word as the card's head says it (the `kept` line). */
   state: string | null;
   /** The thread the card is of now (followed through a merge). */
@@ -77,11 +84,11 @@ export function FootLine({ look, status, standing, state, threadId, onOpen, stay
   onOpen: () => void;
   /** The greyed card's label (chat-thread-card-grey.ts), before the keys; the line's words and link stay. */
   stay?: ReactNode;
-  /** The white card's Acknowledge, where the label stands once it is greyed. */
+  /** The card's Acknowledge, where the label stands once it is greyed. */
   ack?: ReactNode;
   /** The card can be marked seen here: its Acknowledge and its label share one seat that keeps the label's room (SeatRoom). */
   seat?: boolean;
-  /** A write of his on this line that did not go, and why, before its keys (thread-write-failure.tsx). */
+  /** A write of his here that did not go, and why, before its keys (thread-write-failure.tsx). */
   failure?: ReactNode;
   /** The message's own status, first on the line, where the card's head does not say it. */
   status?: ReactNode;
@@ -90,31 +97,35 @@ export function FootLine({ look, status, standing, state, threadId, onOpen, stay
   /** The card's Reply, before its Acknowledge. */
   children?: ReactNode;
 }) {
-  const words = look.words ?? state;
+  const words = line && (line.words ?? state);
   const onOpenClick = (e: MouseEvent<HTMLButtonElement>) => { e.stopPropagation(); onOpen(); };
+  // The label in the keys' own slot, right before them, never alone in the middle of the line.
+  const keys = line ? (stay ? <StaySeat>{stay}</StaySeat> : ack) : <>{stay}{ack}</>;
+  const [around, inner] = seat ? ['chat-thread-card-seat', 'chat-thread-card-seat-keys'] : ['chat-thread-card-loose', 'chat-thread-card-loose'];
   return (
-    <div className="org-thread-entry-meta chat-thread-card-foot" data-testid="chat-thread-card-foot-line">
-      {status}
-      <span className="org-thread-entry-by chat-thread-card-foot-words">
-        {words && <span data-testid="chat-thread-card-line">{words}</span>}
-        {look.link && (
-          <>
-            {words ? ' · ' : null}
-            {look.link === 'latest'
-              ? <LatestLink threadId={threadId} onOpen={onOpen} />
-              : <button type="button" className="btn btn-link btn-link-inline" data-testid="chat-thread-card-line-link" onClick={onOpenClick} {...STAY_LIVE}>{OPEN_WORDS}</button>}
-          </>
-        )}
-      </span>
-      {standing && <FootStanding>{standing}</FootStanding>}
-      {/* The label in the keys' own slot, right before them, never alone in the middle of the line. */}
-      {(stay || ack || seat || failure || children) && (
+    <div className="org-thread-entry-meta chat-thread-card-foot" data-testid={line ? 'chat-thread-card-foot-line' : undefined} data-replies={!line && children ? '' : undefined}>
+      {!line ? lead : <>
+        {status}
+        <span className="org-thread-entry-by chat-thread-card-foot-words">
+          {words && <span data-testid="chat-thread-card-line">{words}</span>}
+          {line.link && (
+            <>
+              {words ? ' · ' : null}
+              {line.link === 'latest'
+                ? <LatestLink threadId={threadId} onOpen={onOpen} />
+                : <button type="button" className="btn btn-link btn-link-inline" data-testid="chat-thread-card-line-link" onClick={onOpenClick} {...STAY_LIVE}>{OPEN_WORDS}</button>}
+            </>
+          )}
+        </span>
+        {standing && <FootStanding>{standing}</FootStanding>}
+      </>}
+      {(!line || stay || ack || seat || failure || children) && (
         <span className="org-thread-box-end">
           {failure}
           {/* Reply first, then its Acknowledge or the label in its place, as a Threads card's message has them (message-keys.ts MESSAGE_KEYS). */}
-          {seat
-            ? <span className="chat-thread-card-seat" data-testid="chat-thread-card-seat"><SeatRoom reply={!!children} /><span className="chat-thread-card-seat-keys">{children}{stay ? <StaySeat>{stay}</StaySeat> : ack}</span></span>
-            : <>{children}{stay ? <StaySeat>{stay}</StaySeat> : ack}</>}
+          {seat || children
+            ? <span className={around} data-testid={seat ? 'chat-thread-card-seat' : undefined}>{seat && <SeatRoom reply={!!children} />}<span className={inner} data-with-ack={ack && !stay ? '' : undefined}>{children}{keys}</span></span>
+            : keys}
         </span>
       )}
     </div>

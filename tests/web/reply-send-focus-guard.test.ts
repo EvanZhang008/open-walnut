@@ -3,7 +3,7 @@
  * whatever he types, says or pastes next goes there. 2026-12-23: a thread card's Reply put the focus on its key as it
  * sent, and the next key he typed was lost; 2026-12-25: so was his next sentence.
  *
- * Every file that draws a reply field (`<FollowUp`, `<ReplyComposer`) or holds the chat card's Reply key says here how many times it moves the focus itself
+ * Every file that draws a reply field (`<FollowUp`, `<ReplyComposer`) or the plain box one takes the place of says here how many times it moves the focus itself
  * and why none of them is a send leaving the field. A new one fails until it is read.
  */
 import { describe, expect, it } from 'vitest'
@@ -15,7 +15,8 @@ const FILES: Record<string, { focuses: number; why: string }> = {
   'org/thread-light-reply.tsx': { focuses: 2, why: 'into the field as his press opens it, and as his press on Reply beside what he sent brings it again' },
   'org/thread-box-reply.tsx': { focuses: 3, why: 'into the field as it opens; onto the key as he closes an empty one; into the field after a refused send' },
   'sessions/chat-card-reply-row.tsx': { focuses: 1, why: 'into the field as it opens or after a refused send' },
-  'sessions/chat-card-reply.tsx': { focuses: 1, why: 'onto the key as he closes the row (Escape, Cancel)' },
+  'sessions/chat-card-reply.tsx': { focuses: 0, why: 'moves no focus itself' },
+  'org/open-reply.tsx': { focuses: 2, why: 'onto the plain box after Escape in an empty field, and into the field as he drops something on it; never after a send' },
   'inbox/LetterView.tsx': { focuses: 1, why: 'into the letters as he presses New reply below' },
   'org/OrgInlineAnswer.tsx': { focuses: 0, why: 'moves no focus itself' },
   'org/KeptAnswer.tsx': { focuses: 0, why: 'moves no focus itself' },
@@ -30,7 +31,7 @@ describe('no send moves the focus out of its field', () => {
   it('every file that draws a reply field is read here, its own focus moves counted', () => {
     const found = Object.fromEntries(sources(ROOT)
       .map((f) => [path.relative(ROOT, f), fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '')] as const)
-      .filter(([f, s]) => /<(FollowUp|ReplyComposer)\b/.test(s) || f === 'sessions/chat-card-reply.tsx')
+      .filter(([f, s]) => /<(FollowUp|ReplyComposer)\b/.test(s) || ['sessions/chat-card-reply.tsx', 'org/open-reply.tsx'].includes(f))
       .map(([f, s]) => [f, { focuses: (s.match(/\.focus\(/g) ?? []).length }]))
     expect(found).toEqual(Object.fromEntries(Object.entries(FILES).map(([f, { focuses }]) => [f, { focuses }])))
   })

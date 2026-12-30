@@ -96,7 +96,7 @@ export function useLightConversation({ c, boxes, owner, leave, now, onFollowUp, 
   if (!live.current) return { foot: undefined, openReply: undefined };
   return {
     foot: {
-      reply: reply && onFollowUp ? <LightReply t={t} owner={owner} leave={leave} boxes={boxes} asks={decides} slot={{ slot, sent: own.sent }} now={now} reply={null} post={(text, images, box, press) => onFollowUp(t.id, text, images, box, undefined, undefined, press)} open={field.open} onOpen={field.onOpen} begins={field.begins} one={!many.current} /> : null,
+      reply: reply && onFollowUp ? <LightReply t={t} owner={owner} leave={leave} boxes={boxes} asks={decides} slot={{ ...own, slot }} now={now} reply={null} post={(text, images, box, press) => onFollowUp(t.id, text, images, box, undefined, undefined, press)} open={field.open} onOpen={field.onOpen} begins={field.begins} one={!many.current} /> : null,
       ack: many.current && !t.closed ? <LightAckAll t={t} boxes={boxes} unread={n} onAck={(p) => ackEachBox(leave, p)} /> : null,
     },
     openReply: reply && onFollowUp && !many.current && !field.open ? () => field.onOpen(true) : undefined,

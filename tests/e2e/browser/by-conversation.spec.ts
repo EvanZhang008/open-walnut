@@ -186,7 +186,7 @@ for (const width of WIDTHS) {
     }
     await roses.scrollIntoViewIfNeeded()
     if (await roses.getByTestId('thread-time-line').count()) await roses.getByTestId('thread-time-line').click()
-    await roses.getByRole('button', { name: 'Reply', exact: true }).click()
+    await roses.getByTestId('org-thread-box-reply').click()
     const field = roses.getByTestId('org-thread-box-reply-field').locator('textarea')
     await expect(field).toBeFocused()
     await page.keyboard.type(TYPED)

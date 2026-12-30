@@ -113,7 +113,7 @@ for (const s of SIZES) test(`two Requests, one answered by its number: the other
   const box = (n: number) => card().locator(`[data-request][data-n="${n}"]`)
   const FAR = 'and how wide is it', NEAR = 'and how deep is it'
   for (const [n, words] of [[1, FAR], [2, NEAR]] as const) {
-    await box(n).getByRole('button', { name: 'Reply', exact: true }).filter({ visible: true }).last().click()
+    await box(n).getByTestId('org-thread-box-reply').filter({ visible: true }).last().click()
     await expect(page.locator('textarea:focus')).toBeVisible()
     await page.keyboard.type(words)
     await page.keyboard.press('Enter')
@@ -176,7 +176,7 @@ for (const s of SIZES) test(`one passed over and a new one in its Request: words
   const box = (n: number) => card().locator(`[data-request][data-n="${n}"]`)
   const FAR = 'and how wide is it', NEAR = 'and how deep is it', AGAIN = 'and how long is it'
   const reply = async (n: number, words: string): Promise<number> => {
-    await box(n).getByRole('button', { name: 'Reply', exact: true }).filter({ visible: true }).last().click()
+    await box(n).getByTestId('org-thread-box-reply').filter({ visible: true }).last().click()
     await expect(page.locator('textarea:focus')).toBeVisible()
     await page.keyboard.type(words)
     await page.keyboard.press('Enter')
@@ -223,7 +223,7 @@ for (const s of SIZES) test(`one passed over and a new one in its Request: words
 })
 
 // 2026-12-27: the line at the foot moved into the first box after a reload, and one reply that named none ended both.
-for (const s of SIZES) test(`a line at the foot and a Reply in the first box: words that name none answer neither and move neither, ${s.w}`, async ({ page, request }) => {
+for (const s of SIZES) test(`a line in no Request and a Reply in the first box: words that name none answer neither and move neither, ${s.w}`, async ({ page, request }) => {
   const lead = leads.get(`none${s.w}`)!, id = threadOf(s, 'none'), FIRST = 'Which shelf was wet?', TAP = 'Is the tap by the wall shut?', LONG = 'How long did the shelf stay wet?'
   let pane = await openPane(page, s, lead)
   await pane.getByTestId('org-threads-view-list').first().click()
@@ -231,11 +231,12 @@ for (const s of SIZES) test(`a line at the foot and a Reply in the first box: wo
   // Whole, or folded to its line once the page is loaded anew.
   const box = (words: string) => card().locator('[data-request]').filter({ hasText: words })
   const sends = async (words: string) => { await expect(page.locator('textarea:focus')).toBeVisible(); await page.keyboard.type(words); await page.keyboard.press('Enter'); return numberOf(request, lead.task, id, words) }
-  const reply = async (words: string) => { await card().getByRole('button', { name: 'Reply', exact: true }).filter({ visible: true }).first().click(); return sends(words) }
-  const foot = async (words: string) => { await card().locator('textarea').last().click(); const no = await sends(words); await page.keyboard.press('Escape'); return no }
+  const reply = async (words: string) => { await card().getByTestId('org-thread-box-reply').filter({ visible: true }).first().click(); return sends(words) }
+  // A line that names no Request: each Request has its own field on the card, and the card none beside the last one's, so it comes from another page.
+  const line = async (words: string) => { await send(request, 'post', `/api/v1/tasks/${lead.task}/threads`, { thread: id, text: words }); const no = await numberOf(request, lead.task, id, words); await expect(box(words)).toHaveCount(1); return no }
   const waiting = async () => { const t = await stored(request, lead.task, id); return (t.status5.unanswered ?? []).map((x) => t.messages.find((m) => m.id === x)?.text) }
 
-  await foot('Is the shut valve warm?')
+  await line('Is the shut valve warm?')
   await reply(FIRST)
   // Named by nothing while several wait, these words are an item of their own: the last of the card, over its foot.
   await nodeSays(request, lead.task, id, { reply: '**The lower shelf was wet.** The upper one stayed dry.', state: 'answered' })
@@ -245,7 +246,7 @@ for (const s of SIZES) test(`a line at the foot and a Reply in the first box: wo
   await expect(card()).toContainText(DONE, { timeout: 60_000 })
   await expect.poll(waiting).toEqual([])
 
-  await foot(TAP)
+  await line(TAP)
   const long = await reply(LONG)
   const NONE = 'Two hours. Then all was dry.'
   /** Both wait, each in its own box; `none`: the words that name none stand on the card once, in neither. */
@@ -290,7 +291,7 @@ for (const s of SIZES) test(`what he sends with Reply beside messages still to r
   const lead = leads.get(`reply${s.w}`)!, id = threadOf(s, 'reply'), HIS = 'and how wide is it at the gate'
   let pane = await openPane(page, s, lead)
   const card = () => pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`).first(), box = () => card().locator('[data-request][data-n="1"]')
-  await box().getByRole('button', { name: 'Reply', exact: true }).filter({ visible: true }).last().click()
+  await box().getByTestId('org-thread-box-reply').filter({ visible: true }).last().click()
   await expect(page.locator('textarea:focus')).toBeVisible()
   await page.keyboard.type(HIS)
   await page.keyboard.press('Enter')
@@ -320,7 +321,7 @@ for (const s of SIZES) test(`one sentence that replies to a Request and ends its
   const card = () => pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`).first(), box = () => card().locator('[data-request][data-n="1"]')
   await expect(box().getByTestId('org-answer-option'), 'the decision stands in its Request').toHaveCount(2)
   await expect(box()).toContainText('The far bed gets sun until three.')
-  await box().getByRole('button', { name: 'Reply', exact: true }).filter({ visible: true }).last().click()
+  await box().getByTestId('org-thread-box-reply').filter({ visible: true }).last().click()
   await expect(page.locator('textarea:focus')).toBeVisible()
   await page.keyboard.type(HIS)
   await page.keyboard.press('Enter')
@@ -354,7 +355,7 @@ for (const s of SIZES) test(`Time by thread: a line of his in no box waits on wh
   const card = () => pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`).filter({ visible: true }).first()
   await toTime()
   const first = card().locator('[data-request][data-n="1"]')
-  await first.getByRole('button', { name: 'Reply', exact: true }).filter({ visible: true }).last().click()
+  await first.getByTestId('org-thread-box-reply').filter({ visible: true }).last().click()
   await page.keyboard.type(MORE)
   await page.keyboard.press('Enter')
   const more = await numberOf(request, lead.task, id, MORE)

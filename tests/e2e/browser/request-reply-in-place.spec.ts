@@ -137,14 +137,14 @@ for (const s of SIZES) {
     let card = await openCard(page, s)
     await expect(card.locator('[data-request]')).toHaveCount(3)
     const box = cardN(card, 2), row = box.locator('.org-thread-entry-meta')
-    await row.getByRole('button', { name: 'Reply', exact: true }).click()
+    await row.getByTestId('org-thread-box-reply').click()
     const field = box.getByTestId('org-thread-box-reply-field')
     await expect(field).toBeVisible()
     const words = `Which one has the torn fin ${s.w}`
     await page.keyboard.type(words)
     await expect(field.locator('textarea')).toHaveValue(words)
     await still(page, '1-typed', s)
-    const before = { name: await top(box), next: await top(cardN(card, 3)) }
+    const before = { next: await top(cardN(card, 3)) }
     await page.keyboard.press('Enter')
 
     const mine = box.locator('.org-request-said').filter({ hasText: words })
@@ -157,7 +157,7 @@ for (const s of SIZES) {
     await expect.poll(async () => { now = await place(); return !!now.mine && !!now.row && !!now.last }).toBe(true)
     expect(now.mine.y, 'after the answers before it').toBeGreaterThan(now.last.y)
     expect(now.mine.y + now.mine.height, 'over the row with Reply').toBeLessThanOrEqual(now.row.y + 1)
-    const still0 = async () => { expect(Math.abs((await top(box)) - before.name), 'the Request he wrote in').toBeLessThan(1); expect(Math.abs((await top(cardN(card, 3))) - before.next), 'the Request under it').toBeLessThan(1) }
+    const still0 = async () => { expect(Math.abs((await top(cardN(card, 3))) - before.next), 'the Request under it').toBeLessThan(1) }
     await still0()
     // Filed: the server's own record says it is part of that Request, and the page as he left it stands.
     const stored = async () => (((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads?rows=whole&limit=100`)).json()) as { threads: Array<{ id: string; messages: Array<{ text: string; sameAs?: string }> }> }).threads.find((t) => t.id === threadId(s))?.messages.find((m) => m.text === words)?.sameAs)
@@ -176,7 +176,7 @@ for (const s of SIZES) {
     // A short word on it is stored as an act on the Request, no question of his: his message there all the same.
     const thanks = 'ok, thanks'
     const filed = async () => (((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads?rows=whole&limit=100`)).json()) as { threads: Array<{ id: string; messages: Array<{ text: string; reactsTo?: unknown }> }> }).threads.find((t) => t.id === threadId(s))?.messages.filter((m) => m.text === thanks).map((m) => !!m.reactsTo))
-    await cardN(card, 2).locator('.org-thread-entry-meta').getByRole('button', { name: 'Reply', exact: true }).click()
+    await cardN(card, 2).locator('.org-thread-entry-meta').getByTestId('org-thread-box-reply').click()
     await page.keyboard.type(thanks)
     await page.keyboard.press('Enter')
     await expect(cardN(card, 2).locator('.org-request-said').filter({ hasText: thanks })).toHaveCount(1)
@@ -197,7 +197,7 @@ for (const s of PICTURED) {
     let card = await openCard(page, s)
     const requests = await card.locator('[data-request]').count()
     const box = cardN(card, 1)
-    await box.locator('.org-thread-entry-meta').getByRole('button', { name: 'Reply', exact: true }).last().click()
+    await box.locator('.org-thread-entry-meta').getByTestId('org-thread-box-reply').last().click()
     const field = box.getByTestId('org-thread-box-reply-field')
     const words = `Like the one at this gate ${s.w}`
     await pastePicture(field.locator('textarea'))
@@ -235,7 +235,7 @@ for (const s of PICTURED) {
     expect(from, 'his words came').toBeGreaterThanOrEqual(0)
     expect(frames.slice(from).filter((f) => f.mine !== 1 || f.elsewhere || f.pictures !== 1).length, 'frames where his words or the picture are not in his Request, once').toBe(0)
     const start = frames[0]!.tops
-    expect(Math.max(...frames.map((f) => Math.max(...start.map((y, i) => Math.abs((f.tops[i] ?? 1e6) - y))))), 'the farthest a Request moved, px').toBeLessThan(1)
+    expect(Math.max(...frames.map((f) => Math.max(...start.map((y, i) => (i ? Math.abs((f.tops[i] ?? 1e6) - y) : 0))))), 'the farthest a Request under it moved, px').toBeLessThan(1)
     expect(frames.at(-1)!.tops.length, 'no Request of its own').toBe(start.length)
     await still(page, '3-filed', s)
 
@@ -253,9 +253,11 @@ type Frames = Array<{ list: string; field: number; end: number; tops: number[]; 
 for (const s of FOOTED) {
   test(`a sentence from the foot stands in its Request at once and after a reload, the field stays, and one begun before a question is no answer to it (${s.w})`, async ({ page }) => {
     let card = await openCard(page, s)
-    const field = card.getByTestId('org-thread-follow-input'), newest = cardN(card, 7)
+    // The card's end has one field, the last Request's.
+    const newest = cardN(card, 7), reply = newest.getByTestId('org-thread-box-reply'), field = reply.locator('textarea')
+    await expect(card.getByTestId('org-thread-follow-input')).toHaveCount(0)
     const send = async (words: string) => {
-      await field.click()
+      await reply.click()
       await page.keyboard.type(words)
       await expect(field).toHaveValue(words)
       await card.evaluate((el, said) => {
@@ -268,11 +270,13 @@ for (const s of FOOTED) {
         // In sight by the page itself, not by that sum: a tap on its first line meets the message, nothing drawn over it.
         const bare = (x: Element) => { const r = x.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + 6); return !!at && x.contains(at) }
         const waits = Array.from(el.querySelectorAll('[data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"]')).map((x) => x.closest('.org-request-response') ?? x.closest('[data-request]')!)
+          // What he has not read in the Request he replies in may go up with the rest of it (foot-sent.ts replyStays).
+          .filter((x) => !x.closest('[data-n="7"]'))
         const run = (w.__run = (w.__run ?? 0) + 1)
         const read = () => {
           if (w.__run !== run) return
           const said2 = Array.from(el.querySelectorAll('.org-request-said')).filter((x) => x.textContent!.includes(said))
-          w.__foot.push({ list: `${list.getBoundingClientRect().top} to ${list.getBoundingClientRect().bottom}`, field: el.querySelector('[data-testid="org-thread-follow-input"]')!.getBoundingClientRect().top, end: el.getBoundingClientRect().bottom, unread: waits.map((x) => (bare(x) ? x.getBoundingClientRect().top - edge(x) : null)), tops: Array.from(el.querySelectorAll('[data-request]')).map((x) => x.getBoundingClientRect().top), mine: said2.filter((x) => x.closest('[data-n="7"]')).length, all: said2.length })
+          w.__foot.push({ list: `${list.getBoundingClientRect().top} to ${list.getBoundingClientRect().bottom}`, field: el.querySelector('[data-testid="org-thread-box-reply"] textarea')!.getBoundingClientRect().top, end: el.getBoundingClientRect().bottom, unread: waits.map((x) => (bare(x) ? x.getBoundingClientRect().top - edge(x) : null)), tops: Array.from(el.querySelectorAll('[data-request]')).map((x) => x.getBoundingClientRect().top), mine: said2.filter((x) => x.closest('[data-n="7"]')).length, all: said2.length })
           requestAnimationFrame(read)
         }
         requestAnimationFrame(read)
@@ -304,7 +308,6 @@ for (const s of FOOTED) {
     const first = await send(`Mind the ladder ${s.w}`)
     if (s.w > 640) {
       expect(first.field, 'the field, pinned').toBeLessThan(1)
-      expect(first.requests, 'every Request, the field pinned').toBeLessThan(1)
     } else expect(first.field < 1 || Math.abs(first.top) <= 1, `the field moved ${first.field} px with ${first.top} px of room over the first unread message`).toBe(true)
     await card.evaluate((el) => el.scrollIntoView({ block: 'end' }))
     await still(page, '5-before', s)
@@ -320,8 +323,8 @@ for (const s of FOOTED) {
     await still(page, '6-foot-reload', s)
 
     // A question comes half way through a sentence: the sentence stays a reply, and the question his to answer.
-    const field2 = card.locator('.is-card-field').getByTestId('org-thread-follow-input'), half = `Bring the glo${s.w}`
-    await field2.click()
+    const field2 = field, half = `Bring the glo${s.w}`
+    await reply.click()
     await page.keyboard.type(half)
     await nodeSays(page.request, lead.task, threadId(s), { state: 'needs', reply: 'The last row has no net yet, and frost is due.', ask: 'Net the last row tonight?', user_kind: 'user_own', user_kind_why: 'It is his own orchard.', options: [{ label: 'Net it' }, { label: 'Leave it' }] })
     const choices = card.getByTestId('org-answer-option')
