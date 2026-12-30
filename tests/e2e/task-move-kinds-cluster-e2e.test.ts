@@ -109,7 +109,8 @@ describe.skipIf(!RUN)('every kind of task moves, every piece a real process', ()
     expect(git(path.join(from, 'parser'), 'log', '--format=%s')).toBe('the fast path')
     expect(fs.readFileSync(path.join(here, 'plan.md'), 'utf8')).toBe('the plan as rewritten here\n')
     expect(fs.readFileSync(path.join(there, 'plan.md'), 'utf8')).toBe('the plan as it was on devbox\n')
-    const log = c.logs({ whole: true }).mac
-    expect(log.match(/left work: brought/g)?.length ?? 0, say('told once')).toBe(1)
+    const brought = () => c.logs({ whole: true }).mac.match(/left work: brought/g)?.length ?? 0
+    await waitFor(() => brought() > 0, 30_000, say('the log line that says it came'))
+    expect(brought(), say('told once')).toBe(1)
   }, 900_000)
 })

@@ -251,6 +251,8 @@ const BRANCHING_FILES: Record<string, { max: number; why: string }> = {
   'web/src/utils/host-display-label.ts': { max: 5, why: 'Cloud\'s label and route word, and a door host\'s (Dials in, isDoorRow as the server reads it): display' },
   'src/core/hosts/host-transports.ts': { max: 2, why: 'which row is a door row (the cloud box never is): the connection machinery' },
   'src/core/hosts/same-daemon-record.ts': { max: 1, why: 'a door host has no link of this Walnut\'s, so no record of a shared daemon names it' },
+  'src/core/leader/backup-gateway.ts': { max: 1, why: 'the Threads of the tasks on the cloud box\'s own machine, answered from the copy the companion keeps of them; every other host reads its own copy on its own server' },
+  'src/providers/offline-host-core.ts': { max: 1, why: 'the thread writes held for a home on the cloud box\'s own machine go with its reads to the companion; every other host answers both from its own copy' },
   'src/core/leader/switch/machine-facts.ts': { max: 1, why: 'the old machine\'s row after a switch: a door row an earlier switch wrote becomes a network row once its network id is known' },
   'src/core/leader/switch/old-machine-reach.ts': { max: 1, why: 'the preflight says when the old machine becomes a door host its service will not dial: words, before the handover' },
   'src/core/leader/switch/setup-facts.ts': { max: 1, why: 'the leader switch setup offers no cloud box row as the standby: the cloud box is a Walnut server itself (no host service of this Walnut runs there), and the companion is offered as a witness of its own' },

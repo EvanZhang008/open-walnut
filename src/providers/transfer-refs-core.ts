@@ -16,12 +16,16 @@
  */
 import type fsType from 'node:fs'
 import type pathType from 'node:path'
+import { removeTree } from '../utils/remove-tree.js'
 import { staysAsSecret } from '../lib/secret-names.js'
 import type { StayList } from './transfer-stays-core.js'
 
 export interface RefsGitResult { code: number; stdout: Buffer; stderr: string; timedOut: boolean }
 export type RefsGit = (cwd: string, args: string[], extra?: { timeoutMs?: number }) => Promise<RefsGitResult>
-export interface RefsDeps { git: RefsGit; fs: typeof fsType; path: typeof pathType; lastLine(s: string): string }
+export interface RefsDeps { git: RefsGit; fs: typeof fsType; path: typeof pathType; lastLine(s: string): string
+  /** The disk-write ledger of the server this runs in, when it has one (core/observability/disk-writes.ts). */
+  noteWrite?: (file: string, bytes: number) => void
+}
 
 export interface MovedRefs {
   branches: Array<{ name: string; sha: string }>
@@ -97,14 +101,18 @@ export function createTransferRefs(deps: RefsDeps) {
     }
     const bare = path.join(o.outDir, 'refs.git')
     const file = path.join(o.outDir, REFS_FILE)
-    const dropBare = () => fs.promises.rm(bare, { recursive: true, force: true })
+    const dropBare = () => removeTree(bare, { fs })
     await dropBare()
     try {
       const init = await git(o.outDir, ['init', '-q', '--bare', bare])
       if (init.code !== 0) return allStay('failed', `git init: ${why(init)}`)
       const objects = path.resolve(root, text(await git(root, ['rev-parse', '--git-path', 'objects'])))
-      await fs.promises.writeFile(path.join(bare, 'objects', 'info', 'alternates'), objects + '\n')
-      await fs.promises.copyFile(path.join(common!, 'shallow'), path.join(bare, 'shallow')).then(() => {}, () => { /* a full clone has none */ })
+      const alternates = path.join(bare, 'objects', 'info', 'alternates'), shallow = path.join(bare, 'shallow')
+      await fs.promises.writeFile(alternates, objects + '\n')
+      deps.noteWrite?.(alternates, Buffer.byteLength(objects) + 1)
+      if (await fs.promises.copyFile(path.join(common!, 'shallow'), shallow).then(() => true, () => false /* a full clone has none */)) {
+        deps.noteWrite?.(shallow, (await fs.promises.stat(shallow)).size)
+      }
       const names: string[] = []
       for (const [i, sha] of tips.entries()) {
         names.push(`refs/walnut-refs/${i}`)
@@ -143,9 +151,9 @@ export function createTransferRefs(deps: RefsDeps) {
     const ok = async (args: string[]) => (await git(dest, args)).code === 0
     const file = path.join(o.bundleDir, REFS_FILE)
     if (await fs.promises.stat(file).then(() => true, () => false)) {
-      const fetch = () => git(dest, ['fetch', '-q', '--no-tags', file, '+refs/walnut-refs/*:refs/walnut-move/refs/*'], { timeoutMs: o.timeoutMs })
-      let f = await fetch()
-      if (f.code !== 0 && await o.fetchRemote()) f = await fetch()
+      const fetchBundle = () => git(dest, ['fetch', '-q', '--no-tags', file, '+refs/walnut-refs/*:refs/walnut-move/refs/*'], { timeoutMs: o.timeoutMs })
+      let f = await fetchBundle()
+      if (f.code !== 0 && await o.fetchRemote()) f = await fetchBundle()
       if (f.code !== 0) missing.push(why(f))
     }
     const has = (sha: string) => ok(['cat-file', '-e', `${sha}^{commit}`])

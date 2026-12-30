@@ -1,6 +1,7 @@
 # A task pod's image (../task-pod) as an Agent Substrate actor.
 #   docker build --build-arg BASE=<registry>/walnut-task-pod:<tag> -t <registry>/<image> .
-ARG BASE
+# With no BASE it is the image ../task-pod builds on this machine, never one of a public registry.
+ARG BASE=walnut-task-pod:latest
 FROM ${BASE} AS task
 FROM ${BASE}
 # The home is part of an actor's root filesystem, and each snapshot holds what differs from the

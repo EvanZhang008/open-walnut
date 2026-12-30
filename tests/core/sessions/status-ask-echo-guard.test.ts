@@ -25,6 +25,7 @@ const ASKERS: Record<string, string> = {
   'src/core/diff-summary.ts': 'asked through the sessions route when a person opens a diff summary',
   'src/providers/acp-session.ts': 'the ACP transport\'s own method (an ACP engine is never asked by the schedulers above)',
   'src/providers/remote-judged-session.ts': 'the leader\'s proxy of a session its host runs: forwards an ask of the callers above to the host\'s runner and asks nothing itself',
+  'src/core/sessions/handoff-summary.ts': 'asked while a move or a switch the user or the task started is under way, at most twice for it (the draft and its check), never from a record change',
   'src/core/sessions/voice-aside.ts': 'asked by the page, once for one voice message of the person, never from a record change',
   // Same name, not a side question.
   'src/core/sessions/session-extras.ts': 'a person\'s own side question (the session menu)',

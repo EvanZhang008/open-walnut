@@ -5,6 +5,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { blankComments } from './source-literals';
 
 export const ROOT = path.resolve(__dirname, '../..');
 export const SRC = path.join(ROOT, 'src');
@@ -37,6 +38,8 @@ export function callSites(): Site[] {
 export function callSitesIn(file: string, text: string): Site[] {
   const sites: Site[] = [];
   const lines = text.split('\n');
+  // An apostrophe in a comment among the arguments opens no string.
+  const code = blankComments(text);
   const call = new RegExp(CALL.source, 'g');
   for (let m = call.exec(text); m; m = call.exec(text)) {
     if (/function\s+$/.test(text.slice(Math.max(0, m.index - 12), m.index))) continue;
@@ -45,7 +48,7 @@ export function callSitesIn(file: string, text: string): Site[] {
     const window = text.slice(m.index, m.index + 900);
     const sources = [...window.matchAll(/source:\s*(?:'([^']+)'|`([^`]+)`|([A-Za-z_][\w.]*))/g)].slice(0, 3)
       .map((x) => x[1] ?? x[2] ?? `<${x[3]}>`);
-    const args = balanced(text, m.index + m[0].length - 1);
+    const args = balanced(code, m.index + m[0].length - 1);
     sites.push({ file, fn: m[1] ?? 'startSession', line, sources, exprs: senderExprs(args) });
   }
   return sites;

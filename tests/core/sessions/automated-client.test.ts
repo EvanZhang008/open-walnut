@@ -175,6 +175,7 @@ describe('ratchet: who a person is gets decided through the rule', () => {
       'src/core/sessions/session-rewind.ts': 1,      // the earlier message again, as stored
       'src/core/sessions/task-start.ts': 1,          // frameStartText framed it for the rewritten source
       'src/core/subagents/on-host.ts': 1,            // attributed to `subagent`, framed by its lane turn
+      'src/core/sessions/unread-lines.ts': 2,        // the types of a line read back and of its row; who sent it is read from its transcript (transcriptSentBy)
       'src/providers/daemon-connection.ts': 1,       // the phone's message relayed by the companion (no browser)
       'src/web/routes/sessions.ts': 1,               // execute-plan: generated text, framed separately
     };

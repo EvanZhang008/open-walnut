@@ -24,10 +24,11 @@ import { log } from '../../logging/index.js';
 import { queuedCommandText } from '../history-parse.js';
 import { typedUserText } from '../../lib/history-injected-banner.js';
 import { everyAttachmentBlock, IMAGES_ATTACHED_LINE } from '../../lib/attachment-headers.js';
+import { nonHumanLine, type LineSender } from '../../lib/history-session-envelope.js';
 import { transcriptSentBy } from './transcript-sent-by.js';
 import { isSwitchStop } from './switch-stop.js';
 
-interface RawLine {
+interface RawLine extends LineSender {
   type?: string; timestamp?: string; operation?: string; content?: unknown;
   message?: { content?: unknown };
   attachment?: { type?: string; prompt?: unknown };
@@ -150,8 +151,9 @@ export function unreadLines(lines: readonly RawLine[], o: { after?: number; cutA
   const lastRead = waiting.reduce((n, w) => (w.read ? w.at : n), -1);
   const out: UnreadLine[] = [];
   const lost: string[] = [];
-  const add = (at: string, text: string, ids: string[]): void => {
-    const by = transcriptSentBy({ role: 'user', text });
+  /** `line`: the CLI's own log of it, which can say who sent it. */
+  const add = (at: string, text: string, ids: string[], line: LineSender = {}): void => {
+    const by = transcriptSentBy({ role: 'user', text, agentOrigin: nonHumanLine(line) });
     // The CLI's own (a background task's end): what ran is told by the move itself (left-running.ts).
     if (by === 'cli' || text.trimStart().startsWith('<task-notification>')) return;
     // The notes Walnut put round a person's words are made anew for the next line.
@@ -160,9 +162,9 @@ export function unreadLines(lines: readonly RawLine[], o: { after?: number; cutA
   for (const w of waiting) {
     const at = w.line.timestamp;
     if (w.read || dropped(w) || w.at < lastRead || !at || Date.parse(at) < (o.after ?? -Infinity)) continue;
-    if (w.words.trim()) add(at, w.words, w.marks.map((m) => m.id));
-    else if (w.marks.length) w.marks.forEach((m) => add(at, m.text, [m.id]));
-    else if (w.removedWords) add(at, w.removedWords, []);
+    if (w.words.trim()) add(at, w.words, w.marks.map((m) => m.id), w.line);
+    else if (w.marks.length) w.marks.forEach((m) => add(at, m.text, [m.id], w.line));
+    else if (w.removedWords) add(at, w.removedWords, [], w.line);
     else lost.push(at);
   }
   // Written, and the CLI ended before it logged them: what came after the last line it logged (the last prompt,

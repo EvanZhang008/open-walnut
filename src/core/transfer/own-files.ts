@@ -45,7 +45,7 @@ export async function ownGroups(session: SessionRecord, host: string): Promise<{
     ]);
     if (timer) clearTimeout(timer);
     if (!res) return null;
-    const noRecord = !res.groups.length && (!!res.noRecord || (!!session.engine && engineCaps(session.engine).historySource !== 'provider-jsonl'));
+    const noRecord = !res.groups.length && (!!res.noRecord || engineCaps(session.engine).historySource !== 'provider-jsonl');
     return { ...(noRecord ? { noRecord: true as const } : {}), groups: res.groups.map((g) => ({
       root: trim(g.repoRoot),
       paths: [...new Set(g.files.map((f) => f.relPath).filter(Boolean))],

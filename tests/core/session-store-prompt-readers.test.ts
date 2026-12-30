@@ -259,6 +259,7 @@ const AUDITED_READERS: Readonly<Record<string, string>> = {
   'src/core/sessions/side-thread-fork.ts': 'built: writes the fork prefix it made',
   'src/core/sessions/session-row-owner.ts': 'names the fields in its owner table; reads no record',
   'src/core/sessions/spawn-prefix.ts': 'single-row: the session and its parent read by getSessionByClaudeId',
+  'src/core/sessions/takeover-settings.ts': 'names every field in its takeover table; the texts are never copied',
   'src/core/types.ts': 'the type',
   'src/providers/claude-code-session.ts': 'built: the profile passed to the spawn, or a single-row read at resume',
   'src/web/routes/context-inspector.ts': 'single-row: getSessionByClaudeId or getSessionByLane',

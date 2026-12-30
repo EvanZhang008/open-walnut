@@ -251,7 +251,7 @@ const PASSED_ON: Record<string, { files: string[]; why: string }> = {
   '(none) performSessionSend': { files: ['src/core/sessions/worker-question.ts', 'src/web/routes/messages-v1.ts'], why: 'the caller session is the sender (callerSid): a peer note' },
   '(none) quickStartSession': { files: ['src/core/routines/run-start-deps.ts'], why: 'a deferred start keeps the source stored with it' },
   '(none) sendMessageToSession': { files: ['src/core/session-auto-continue.ts', 'src/core/sessions/auto-recover-env.ts', 'src/core/sessions/context-full-recovery.ts', 'src/core/sessions/endpoint-wait.ts', 'src/core/sessions/idle-compaction.ts', 'src/core/sessions/safeguard-switch.ts', 'src/core/sessions/usage-limit-wait.ts'], why: 'no source is no person\'s (isPersonSource): framed as Walnut\'s' },
-  '(none) startSession': { files: ['src/core/sessions/task-start.ts'], why: 'the start frames its first message itself (frameStartText)' },
+  '(none) startSession': { files: ['src/core/sessions/folder-gone.ts', 'src/core/sessions/task-start.ts'], why: 'the start frames its first message itself (frameStartText), or hands on rows stored with their frames behind a notice (attributed)' },
   '`hook:${hook.id}`': { files: ['src/core/hooks/actions.ts'], why: 'a hook of the user\'s: hook:<id> is an agent\'s' },
   answerSource: { files: ['src/core/sessions/session-send-core.ts'], why: 'an answer goes as the answering task\'s send source' },
   cliSource: { files: ['src/commands/direct-commands.ts'], why: '`walnut start` typed at a terminal: cli, a person\'s' },

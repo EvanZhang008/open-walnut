@@ -32,7 +32,6 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { bus, EventNames, eventData, setEmitStamp } from '../core/event-bus.js'
 import { experimentCache } from '../core/experimental-cache.js'
 import { projectOrInbox } from '../core/inbox-project.js'
-import { sessionStartPhase } from '../core/phase.js'
 import { bashCommandParts, bashRuleCovers, claudeChoiceResponse, cliDenyMessage, MESSAGE_DENIES_PROMPT, pendingPermissionRecordFields, ruleAllowedLine, scopeOfDestination, settingsBashRules, settingsFilesOf, PermissionSaveError, type BashRuleScope, permissionDecisionLine, withPermissionDecision, UnknownPermissionOptionError, permissionEventFields, requestFromPendingRecord, type ClaudeCanUseToolRequest, type ClaudePermissionUpdate } from './claude-permission-options.js'
 import { unwritableSettingsFile } from './settings-file-access.js'
 import { heldByHomeMarker, heldBySwitch } from '../core/sessions/switch-hold.js'
@@ -17059,6 +17058,7 @@ export class SessionRunner {
     if (data.taskId) {
       try {
         const { updateTask, getTask } = await sessionPort().tasks.loadTaskManager()
+        const { sessionStartPhase } = await sessionPort().tasks.loadPhase()
         const phase = sessionStartPhase((await getTask(data.taskId))?.phase, !data.message.trim())
         if (phase) await updateTask(data.taskId, { phase }, { source: 'session-start' })
       } catch { /* task update is best-effort */ }
@@ -17576,6 +17576,7 @@ export class SessionRunner {
     if (taskId) {
       try {
         const { updateTask, getTask } = await sessionPort().tasks.loadTaskManager()
+        const { sessionStartPhase } = await sessionPort().tasks.loadPhase()
         const phase = sessionStartPhase((await getTask(taskId))?.phase, !data.message.trim())
         if (phase) await updateTask(taskId, { phase }, { source: 'session-start' })
         const task = await getTask(taskId)
@@ -17921,6 +17922,7 @@ export class SessionRunner {
     if (taskId) {
       try {
         const { updateTask, getTask } = await sessionPort().tasks.loadTaskManager()
+        const { sessionStartPhase } = await sessionPort().tasks.loadPhase()
         const phase = sessionStartPhase((await getTask(taskId))?.phase, !data.message.trim())
         if (phase) await updateTask(taskId, { phase }, { source: 'session-start' })
         const task = await getTask(taskId)

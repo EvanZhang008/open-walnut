@@ -44,7 +44,10 @@ const DEPTH = 6;
 interface FnBody { file: string; start: number; end: number; arrowExpr: boolean }
 interface FileText { file: string; text: string }
 /** The files of the scan: their code-only text, functions and imports, by repo path. */
-let files: Map<string, { text: string; fns: Map<string, FnBody>; imports: Map<string, { file: string; name: string }> }> | null = null;
+type Files = Map<string, { text: string; fns: Map<string, FnBody>; imports: Map<string, { file: string; name: string }> }>;
+let files: Files | null = null;
+/** src/ as every whole scan of this process reads it: read and indexed once, whatever the key. */
+let srcFiles: Files | null = null;
 
 /**
  * What a scan looks for: a top-level key of the task patch, and the helpers whose spread writes it.
@@ -78,13 +81,14 @@ export function taskFieldWritesIn(key: string, file: string, raw: string, helper
 }
 
 function fieldWrites(t: Target): CwdWrite[] {
-  const all = walk(SRC).map((f) => ({ file: path.relative(ROOT, f), text: codeOnly(fs.readFileSync(f, 'utf8')) }));
-  return withTarget(t, () => withFiles(all, () => all.flatMap((f) => scan(f.file, f.text))));
+  srcFiles ??= indexed(walk(SRC).map((f) => ({ file: path.relative(ROOT, f), text: codeOnly(fs.readFileSync(f, 'utf8')) })));
+  const all = srcFiles;
+  return withTarget(t, () => withFiles(all, () => [...all].flatMap(([file, f]) => scan(file, f.text))));
 }
 
 function fieldWritesIn(t: Target, file: string, raw: string): CwdWrite[] {
   const one = { file, text: codeOnly(raw) };
-  return withTarget(t, () => withFiles([one], () => scan(one.file, one.text)));
+  return withTarget(t, () => withFiles(indexed([one]), () => scan(one.file, one.text)));
 }
 
 function withTarget<T>(t: Target, run: () => T): T {
@@ -95,8 +99,10 @@ function withTarget<T>(t: Target, run: () => T): T {
 
 const writesTarget = (shape: PatchShape): boolean => shape.keys.has(target.key) || shape.helpers.some((h) => target.helpers.has(h.name));
 
-function withFiles<T>(list: FileText[], run: () => T): T {
-  files = new Map(list.map((f) => [f.file, { text: f.text, fns: indexFunctions(f), imports: indexImports(f) }]));
+const indexed = (list: FileText[]): Files => new Map(list.map((f) => [f.file, { text: f.text, fns: indexFunctions(f), imports: indexImports(f) }]));
+
+function withFiles<T>(over: Files, run: () => T): T {
+  files = over;
   try { return run(); } finally { files = null; }
 }
 

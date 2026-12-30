@@ -228,6 +228,7 @@ const CALLERS: Record<string, { kind: 'resend' | 'unique' | 'event' | 'forward';
   'src/core/sessions/reply-outbox.ts': { kind: 'resend', why: 'an owed reply replayed after a restart' },
   'src/core/sessions/background-work-wake.ts': { kind: 'resend', why: 'one id per journal record version, re-read after a restart' },
   'src/core/sessions/lane-turn.ts': { kind: 'resend', why: "the chat client's own message id, kept on its retry" },
+  'src/core/transfer/fetch-left-work.ts': { kind: 'resend', why: 'qm-left-<move id>, on the record before it is told: what one move left behind comes once, and a restart tells it again under the same id' },
   'src/core/sessions/engine-switch-resume.ts': { kind: 'resend', why: 'one id per engine switch' },
   'src/web/routes/session-send-v1.ts': { kind: 'resend', why: "the phone's message id, kept on its retry; with none, a fresh rowId as the console's" },
   'src/web/routes/session-chat.ts': { kind: 'unique', why: "the console's chat send: a fresh qm-<time>-<random> that prepareHintedSend filed his message under (rowId)" },

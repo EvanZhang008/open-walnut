@@ -551,6 +551,10 @@ describe('git writes into a data home under a leader switch', () => {
     'src/providers/transfer-pack-core.ts': 'createTransferPack',
     'src/providers/workspace-core.ts': 'createWorkspaceCore',
   }
+  /** Parts of a twin core that run its gated runner: the core that builds each, with the call that hands it over. */
+  const RUNS_TWIN_GIT: Record<string, [string, string]> = {
+    'src/providers/transfer-refs-core.ts': ['src/providers/transfer-pack-core.ts', 'createTransferRefs({ git: git,'],
+  }
   /** Writers outside the twins: through git-sync.ts's gated spawners, or never in a home. */
   const OTHER_WRITERS: Record<string, ['git-sync' | 'never-a-home' | 'not-argv', string]> = {
     'src/integrations/git-sync.ts': ['git-sync', 'the data repo\'s own git: its spawners (checked below)'],
@@ -610,7 +614,15 @@ describe('git writes into a data home under a leader switch', () => {
       const writes = gitArgvLiterals(code(file)).filter((a) => gitArgvWrites(a)).map((a) => a[0]!)
       if (writes.length) found[rel] = [...new Set(writes)].sort()
     }
-    expect(Object.keys(found).sort()).toEqual([...Object.keys(TWIN_GATED), ...Object.keys(OTHER_WRITERS)].sort())
+    expect(Object.keys(found).sort()).toEqual([...Object.keys(TWIN_GATED), ...Object.keys(RUNS_TWIN_GIT), ...Object.keys(OTHER_WRITERS)].sort())
+  })
+
+  it('a part of a twin core gets the core\'s own gated runner, and spawns nothing itself', () => {
+    for (const [file, [core, call]] of Object.entries(RUNS_TWIN_GIT)) {
+      expect(TWIN_GATED[core], file).toBeTruthy()
+      expect(code(path.join(ROOT, core)), file).toContain(call)
+      expect(code(path.join(ROOT, file)), file).not.toMatch(/\bspawn|\bexec(?:File)?(?:Sync)?\(|child_process/)
+    }
   })
 
   it('each twin core\'s git runner asks the gate, and each daemon module builds it with daemonGitWriteRefusal', () => {

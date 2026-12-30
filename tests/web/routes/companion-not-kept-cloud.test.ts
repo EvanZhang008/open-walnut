@@ -250,8 +250,8 @@ describe('copy kinds the box does not keep (cloud_bridge.copies)', () => {
     const results = await syncCopyKinds(macKinds(), { targets: () => [companion()] })
     // A kind turned off: its purge step, answered as not copied (kinds/copy-kind.ts).
     expect(results.filter((r) => r.error === 'kind_not_copied').map((r) => r.kind).sort())
-      .toEqual(['config', 'conversation-bodies', 'conversations', 'model-catalogs', 'personas', 'prefs', 'requests', 'sessions', 'stt-vocab'])
-    for (const kind of ['prefs', 'config', 'personas', 'conversations', 'conversation-bodies', 'stt-vocab', 'model-catalogs', 'requests']) expect([kind, await copyKindOff(kind)]).toEqual([kind, true])
+      .toEqual(['config', 'conversation-bodies', 'conversations', 'model-catalogs', 'personas', 'prefs', 'requests', 'sessions', 'stt-vocab', 'threads'])
+    for (const kind of ['prefs', 'config', 'personas', 'conversations', 'conversation-bodies', 'stt-vocab', 'model-catalogs', 'requests', 'threads']) expect([kind, await copyKindOff(kind)]).toEqual([kind, true])
     const reads = [
       '/api/v1/favorites', '/api/favorites', '/api/ui-prefs',
       '/api/v1/config',

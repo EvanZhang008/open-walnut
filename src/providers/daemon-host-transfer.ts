@@ -63,6 +63,8 @@ export interface DaemonHostTransferDeps<W extends object> extends DaemonReplies<
   daemonCommands: ReturnType<typeof createDaemonCommandDrain>
   sendEvent: DaemonSendEvent<W>
   logMsg: DaemonLog
+  /** The disk-write ledger of the server this runtime is in; a program of its own keeps none. */
+  noteDiskWrite?: (file: string, bytes: number) => void
 }
 
 export function createDaemonHostTransfer<W extends object>(deps: DaemonHostTransferDeps<W>) {
@@ -106,6 +108,7 @@ export function createDaemonHostTransfer<W extends object>(deps: DaemonHostTrans
     // No git write into a Walnut data home under a leader switch (lib/leader-home-gate.ts).
     gitWriteRefused: daemonGitWriteRefusal,
     gitReadEnv: readOnlyGitEnv,
+    noteWrite: deps.noteDiskWrite,
   })
   const desktopUpdate = createDesktopUpdate({ fs, execFile, spawn, platform: process.platform, home: HOME_DIR, env: daemonEnv,
     // The Mac app in /Applications is the machine's: a daemon under a faked HOME never restarts it.

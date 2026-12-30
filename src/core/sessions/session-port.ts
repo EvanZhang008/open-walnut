@@ -72,6 +72,7 @@ export type PhasePort = Pick<Phase,
   | 'isChatSendSource'
   | 'isPersonSendSource'
   | 'sendSourceReopensTerminal'
+  | 'sessionStartPhase'
 >;
 
 /** The config file (core/config-manager.ts). */

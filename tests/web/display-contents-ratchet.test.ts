@@ -94,6 +94,8 @@ const KNOWN_RULES: ReadonlyArray<readonly [string, Finding]> = [
   ['web/src/styles/org-threads.css :: .org-thread-held-ask', 'one value'],
   ['web/src/styles/pdf-preview.css :: .fv-pdf-text .markedContent', 'one value'],
   ['web/src/styles/phone-fixes-r4.css :: @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) :: .app-shell-navigation .mail-app .mail-reader-actions > .mail-task-slot, .app-shell-navigation .mail-app .mail-reader-actions .content-actions', 'flips, no container'],
+  // A Settings row that opens its details, on a phone: its fold mark and its summary take cells of the row's own grid; under it are a key and a line of text.
+  ['web/src/styles/phone-settings.css :: @media (max-width: 479px) :: .app-shell-navigation .settings-layout[data-phone-settings] .settings-row.settings-disclosure-row:has(> .settings-row-copy):has(> .settings-row-actions) > .settings-row-actions', 'flips, no container'],
   ['web/src/styles/plugin-updates.css :: .plugin-provenance-row', 'one value'],
   ['web/src/styles/remote-hosts.css :: .rh-host-server-part', 'one value'],
   ['web/src/styles/row-pills.css :: @media (min-width: 769px) and (min-height: 501px), (min-width: 769px) and (pointer: fine) :: .home-navigation-scroll .todo-search-results .todo-item-content[data-search-meta] > .todo-item-title-row', 'flips, no container'],

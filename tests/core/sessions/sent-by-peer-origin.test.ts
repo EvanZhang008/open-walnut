@@ -188,8 +188,9 @@ describe('every place that names a sender reads the origin', () => {
       'core/sessions/transcript-sent-by.ts': 2,    // the definition, and personWordsOf: it passes the row on, agentOrigin and injected with it
       'core/recent-task-touch.ts': 1,              // a send's own row: the queue's sentBy is its origin, read before it
       'core/sessions/engine-switch-context.ts': 1, // unansweredPersonWords: the history row carries agentOrigin
+      'core/sessions/unread-lines.ts': 1,          // unreadLines: nonHumanLine(line), its origin as the CLI logged it
     });
-    for (const f of ['core/session-projection.ts', 'core/sessions/transcript-from-jsonl.ts', 'core/sessions/engine-switch-context.ts']) {
+    for (const f of ['core/session-projection.ts', 'core/sessions/transcript-from-jsonl.ts', 'core/sessions/engine-switch-context.ts', 'core/sessions/unread-lines.ts']) {
       expect(fs.readFileSync(path.join(SRC, f), 'utf8'), f).toMatch(/agentOrigin/);
     }
   });

@@ -333,6 +333,7 @@ export function createHostSessionPort(o: HostSessionPortOptions): SessionPort {
       isChatSendSource: local.isChatSendSource,
       isPersonSendSource: local.isPersonSendSource,
       sendSourceReopensTerminal: local.sendSourceReopensTerminal,
+      sessionStartPhase: local.sessionStartPhase,
     }
   }
 

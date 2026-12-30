@@ -58,6 +58,7 @@ describe('the first words voice mode says are the session\'s own', () => {
       'web/src/api/sessions.ts': 'the session\'s own history',
       'web/src/api/ws.ts': 'the session\'s own stream',
       'web/src/api/media-hold.ts': 'no words: who holds the microphone',
+      'web/src/api/upload-retry.ts': 'no words: whether a kept recording may be sent again',
       'web/src/api/reply-language.ts': 'no words: the script a reply is held for',
     }
     const page = [...filesIn('web/src/voice'), 'web/src/hooks/useVoiceConversation.ts']

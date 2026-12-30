@@ -54,6 +54,8 @@ export interface TransferPackDeps {
   gitWriteRefused?: (argv: string[], cwd: string) => string | null
   /** The env a git child runs with so its reads write nothing (lib/leader-home-gate.ts readOnlyGitEnv). */
   gitReadEnv?: (env: Record<string, string | undefined>, cwd: string) => Record<string, string | undefined>
+  /** The disk-write ledger of the server this runs in, when it has one (core/observability/disk-writes.ts). */
+  noteWrite?: (file: string, bytes: number) => void
   fs: typeof fsType
   path: typeof pathType
   crypto: typeof cryptoType
@@ -295,7 +297,7 @@ export function createTransferPack(deps: TransferPackDeps) {
     return run(['git'].concat(args), { cwd: cwd, git: true, outFile: extra && extra.outFile, timeoutMs: extra && extra.timeoutMs, input: extra && extra.input, env: extra && extra.env })
   }
 
-  var moveRefs = createTransferRefs({ git: git, fs: deps.fs, path: deps.path, lastLine: lastLine })
+  var moveRefs = createTransferRefs({ git: git, fs: deps.fs, path: deps.path, lastLine: lastLine, noteWrite: deps.noteWrite })
 
   function text(r: RunResult): string { return r.code === 0 ? r.stdout.toString('utf8').trim() : '' }
 
