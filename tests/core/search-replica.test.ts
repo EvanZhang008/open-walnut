@@ -275,7 +275,12 @@ describe('the companion copy of the search index', () => {
     await syncSearchReplica(hosting)
     expect(copyDoc('task', 't-1')).toBeDefined()
     kept = ['t-1']
-    expect(await syncSearchReplica(hosting)).toEqual([expect.objectContaining({ action: 'synced', removed: 2, inSync: true })])
+    // Beside docs that only left the primary, those kept off this machine go first: the removals take their time.
+    src.remove('memory', `${MAC_HOME}/memory/MEMORY.md`)
+    const gone = vi.spyOn(copy(), 'remove')
+    expect(await syncSearchReplica(hosting)).toEqual([expect.objectContaining({ action: 'synced', removed: 3, inSync: true })])
+    expect(gone.mock.calls.map(([kind]) => kind).slice(0, 2).sort()).toEqual(['session', 'task'])
+    gone.mockRestore()
     expect(copyDoc('task', 't-1')).toBeUndefined()
     expect(copyDoc('session', 's-1')).toBeUndefined()
   })
@@ -297,6 +302,45 @@ describe('the companion copy of the search index', () => {
     await src.rebuildAll([])
     expect(await syncSearchReplica(keeping)).toEqual([expect.objectContaining({ action: 'failed', error: 'manifest_removes_most_docs' })])
     expect(copy().stats().docs).toBe(214)
+  })
+
+  it('a manifest that removes many docs lets the loop go after each, for as long as a slow one held it', async () => {
+    for (let i = 0; i < 60; i++) src.upsert({ kind: 'note', ref: `${MAC_HOME}/notes/many/n${i}.md`, title: `One of many ${i}`, note: `Note ${i}`, updatedAt: 20_000 + i })
+    await round()
+    expect(copy().stats().docs).toBe(64)
+    for (let i = 0; i < 40; i++) src.remove('note', `${MAC_HOME}/notes/many/n${i}.md`)
+    // Which turn of the loop each write ran in, and how long the loop was free after a slow one.
+    let turn = 0
+    let running = true
+    const count = (): void => { turn++; if (running) setImmediate(count) }
+    setImmediate(count)
+    const index = copy()
+    const real = index.remove.bind(index)
+    const turns: number[] = []
+    const gaps: number[] = []
+    let endedAt = 0
+    let slow = false
+    const spy = vi.spyOn(index, 'remove').mockImplementation((kind, ref) => {
+      if (slow) gaps.push(performance.now() - endedAt)
+      turns.push(turn)
+      const gone = real(kind, ref)
+      slow = turns.length === 7
+      // The seventh reads pages the disk must fetch.
+      if (slow) for (const until = performance.now() + 60; performance.now() < until;) { /* held */ }
+      endedAt = performance.now()
+      return gone
+    })
+    try {
+      expect(await round()).toMatchObject({ action: 'synced', removed: 40, inSync: true })
+    } finally {
+      running = false
+      spy.mockRestore()
+    }
+    expect(turns).toHaveLength(40)
+    expect(new Set(turns).size, 'two docs were removed in one turn of the loop').toBe(40)
+    expect(gaps).toHaveLength(1)
+    expect(gaps[0]).toBeGreaterThanOrEqual(55)
+    expect(copy().stats().docs).toBe(24)
   })
 
   it('a change on the Mac is one small delta: the changed doc goes, a removed doc leaves', async () => {

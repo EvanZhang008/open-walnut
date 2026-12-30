@@ -124,6 +124,17 @@ function serial<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 const yieldLoop = () => new Promise<void>((resolve) => setImmediate(resolve))
+/**
+ * After one doc's write on the loop: let it go for as long as the write held it, at least one turn.
+ * A write whose pages the disk must fetch took 270 ms on average on a dev host with a full disk
+ * (2026-12-30); one after the other, even with a turn between, they leave the loop to nobody else.
+ */
+const REST_MAX_MS = 1_000
+const letGo = (heldMs: number, maxMs = REST_MAX_MS) => heldMs < 5
+  ? yieldLoop()
+  : new Promise<void>((resolve) => setTimeout(resolve, Math.min(heldMs, maxMs)))
+/** The rest between two docs of a put: short, as the primary waits at most a minute for a put. */
+const PUT_REST_MAX_MS = 100
 /** Docs of a bodies put one transaction takes (searchReplicaPut). */
 export const PUT_SLICE_DOCS = 1
 
@@ -327,13 +338,27 @@ export function searchReplicaSync(body: Record<string, unknown>): Promise<Replic
       log.memory.warn('search replica: refused a manifest that removes most docs', { entries: wanted.size, local: map.size, removing: remove.length })
       return { ok: false, status: 400, error: 'manifest_removes_most_docs' }
     }
+    // One doc, then the loop let go: 1,695 removes with a turn after each 200 held a dev host's loop
+    // up to 43 s at a stretch and its Walnut server was ended for want of a heartbeat (2026-12-30).
+    // All of them in this round all the same, those the user keeps off this machine first.
+    if (drop) remove.sort((a, b) => Number(drop.has(b.key)) - Number(drop.has(a.key)))
+    const w = await wiring()
     let removed = 0
-    for (const e of remove) {
-      const at = refOfReplicaKey(e.key, WALNUT_HOME)
-      if (at && index.remove(at.kind, at.ref)) removed++
-      if (removed % 200 === 199) await yieldLoop()
+    try {
+      for (const e of remove) {
+        const at = refOfReplicaKey(e.key, WALNUT_HOME)
+        if (!at) continue
+        const started = performance.now()
+        if (index.remove(at.kind, at.ref)) removed++
+        await letGo(performance.now() - started)
+        if (!w.searchV2IndexOpen() || w.getSearchV2Index() !== index) {
+          log.memory.info('search replica: the copy closed during a manifest; the rest comes next round', { removed, of: remove.length })
+          return { ok: false, status: 400, error: 'search_copy_off' }
+        }
+      }
+    } finally {
+      if (removed > 0) void forgetSearchMemo()
     }
-    if (removed > 0) void forgetSearchMemo()
     if (need.length > 0 || removed > 0) {
       log.memory.info('search replica: manifest', { entries: wanted.size, partial, need: need.length, removed })
     }
@@ -384,15 +409,18 @@ export function searchReplicaPut(body: Record<string, unknown>): Promise<Replica
     // shutdown, memory pressure): the put ends there, refused as a copy that is off.
     const r = { stored: 0, keptVectors: 0 }
     try {
+      let heldMs = 0
       for (let i = 0; i < docs.length; i += PUT_SLICE_DOCS) {
         if (i > 0) {
-          await yieldLoop()
+          await letGo(heldMs, PUT_REST_MAX_MS)
           if (!w.searchV2IndexOpen() || w.getSearchV2Index() !== index) {
             log.memory.info('search replica: the copy closed during a put; the rest comes next round', { stored: r.stored, left: docs.length - i })
             return { ok: false, status: 400, error: 'search_copy_off' }
           }
         }
+        const started = performance.now()
         const part = index.replica.importDocs(docs.slice(i, i + PUT_SLICE_DOCS))
+        heldMs = performance.now() - started
         r.stored += part.stored
         r.keptVectors += part.keptVectors
       }
@@ -420,15 +448,19 @@ export function searchReplicaPut(body: Record<string, unknown>): Promise<Replica
 async function syncLocalTasks(ids: string[]): Promise<void> {
   const w = await wiring()
   if (!enabled || !w.searchV2IndexOpen() || !(await deps.macAway())) return
-  const [{ listTasks }, { taskDocForIndex }] = await Promise.all([import('../task-manager.js'), import('../search/build.js')])
-  const wanted = new Set(ids)
-  const byId = new Map((await listTasks()).filter((t) => wanted.has(t.id)).map((t) => [t.id, t]))
+  const [{ listTasksByIds }, { taskDocForIndex }] = await Promise.all([import('../task-manager.js'), import('../search/build.js')])
   const index = w.getSearchV2Index()
   for (const id of ids) {
-    const task = byId.get(id)
+    const [task] = await listTasksByIds([id])
     const doc = task ? await taskDocForIndex(index, task) : null
-    if (doc) index.upsert(doc)
+    // Read again right before the write: a task that left this machine meanwhile must not come back.
+    const here = (await listTasksByIds([id])).length > 0
+    if (!w.searchV2IndexOpen()) break // off: the rounds bring it all once it is on again
+    if (w.getSearchV2Index() !== index) throw new Error('the search copy was opened again') // the queue sends them again
+    const started = performance.now()
+    if (doc && here) index.upsert(doc)
     else index.remove('task', id)
+    await letGo(performance.now() - started)
   }
   void forgetSearchMemo()
 }

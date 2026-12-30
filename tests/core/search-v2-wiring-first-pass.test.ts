@@ -46,7 +46,7 @@ import { searchFirstPassPending } from '../../src/core/search/first-pass.js';
 import Database from '../../src/lib/sqlite.js';
 import {
   FIRST_PASS_DELAY_MS,
-  SWEEP_BATCH_DOCS,
+  SWEEP_BATCH_DOCS, SWEEP_BATCH_REMOVALS,
   getSearchV2Index,
   rebuildSearchIndex,
   resetSearchV2IndexForTests,
@@ -218,10 +218,10 @@ describe('a sweep of many changed files', () => {
       expect(await sweepSearchV2Files()).toEqual({ changed: 0, removed: 0 });
       expect(walCommits(wal)).toBe(0);
 
-      // Files that are gone leave together too.
+      // Files that are gone leave a batch a transaction too, a small one: a removal reads far more pages than a write.
       await fsp.rm(dir, { recursive: true, force: true });
       expect(await sweepSearchV2Files()).toEqual({ changed: 0, removed: N });
-      expect(walCommits(wal)).toBeLessThanOrEqual(3);
+      expect(walCommits(wal)).toBeLessThanOrEqual(Math.ceil(N / SWEEP_BATCH_REMOVALS) + 1);
       expect(files.every((f) => index.getDoc('memory', f) === null)).toBe(true);
     } finally {
       index.db.pragma('wal_autocheckpoint = 1000');

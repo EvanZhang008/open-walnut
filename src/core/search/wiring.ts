@@ -928,7 +928,7 @@ export function firstVectorPassDelayMs(builtNow: boolean, pauseMs: number): numb
 /** The most documents, and the most text, a sweep writes in one transaction; and removals in one. */
 export const SWEEP_BATCH_DOCS = 32;
 const SWEEP_BATCH_BYTES = 256 * 1024;
-const SWEEP_BATCH_REMOVALS = 200;
+export const SWEEP_BATCH_REMOVALS = 20;
 
 const yieldToLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
 
@@ -1018,7 +1018,7 @@ export async function sweepSearchV2Files(): Promise<{ changed: number; removed: 
         await index.whenUnlocked(() => index.db.transaction(() => { for (const ref of refs) index.remove(kind, ref); })());
       } catch (err) {
         if (isSqliteBusy(err)) throw err;
-        for (const ref of refs) index.remove(kind, ref);
+        for (const ref of refs) { index.remove(kind, ref); await yieldToLoop(); }
       }
       removed += refs.length;
       if (refs.length === SWEEP_BATCH_REMOVALS) await yieldToLoop();
