@@ -47,7 +47,7 @@ import { LIGHT_CARD, useLightCard } from './light-card';
 import { useAckStaysNow, useAckStaysOf } from './ack-stay-store';
 import { useAtWork } from './at-work-hooks';
 import { BoxAloneContext } from './stay-label';
-import { onClearAll } from './ack-stay-release';
+import { onClearAll, onMinuteOver } from './ack-stay-release';
 import { onLeaving } from './fold-as-he-leaves';
 import { MIC_AT_WORK } from './stay-writing';
 import { FOLDS_BY_ITSELF, doneOpen, useStandsDone } from './request-folds';
@@ -341,6 +341,14 @@ export function ConversationList({ threads: given, root, handle, from, name, wai
     turnAway((n) => n + 1);
   }, []);
   useEffect(() => onClearAll(() => foldOut()), [foldOut]);
+  // One greyed is its line as its minute is over, in the commit that lets its grey go: never one he opened from its line, nor one whose words
+  // of his nobody answered; one with something unread on it is drawn whole again by that same commit (`whole`, above).
+  const minuteOf = useRef<readonly Conversation[]>([]);
+  minuteOf.current = [...drawn, ...under].filter((c) => c.b && !c.his && greyed.has(c.id));
+  useEffect(() => onMinuteOver(({ ids, boxes }) => {
+    const threads = new Set([...ids, ...boxes.map(([id]) => id)]);
+    for (const c of minuteOf.current) if (threads.has(c.t.id) && !openedNow.current.has(c.id)) whole.current.delete(c.id);
+  }), []); // eslint-disable-line react-hooks/exhaustive-deps -- refs
   // Words of his nobody answered are nothing he is done with: their line would not say so (2026-12-28).
   owes.current = new Set([...drawn, ...under].filter((c) => c.his).map((c) => c.id));
   const openDone = useRef('');

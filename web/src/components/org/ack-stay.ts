@@ -1,26 +1,26 @@
 /**
  * An acknowledged card stays in its list (experiment threads_ack_stays): his Acknowledge turns the
- * card grey where it stands, its words still readable, and nothing on the list moves. One timer per
- * list, ACK_STAY_MS long, starts again at every further Acknowledge in that list; when it runs out,
- * every greyed card of the list leaves together, in one motion (leave-motion.ts, ack-stay-release.ts).
+ * card grey where it stands, its words still readable, and nothing on the list moves. It leaves by itself
+ * ACK_STAY_MS after the last press on that very card (ack-stay-ends.ts), a press on another card moving nothing
+ * of it, and never while he reads or writes in it: the list's one clock (stay-minute.ts) lets it go.
  *
  * The server hears each Acknowledge at once, as before (useAckStay.tsx): a greyed card is only this
  * list's own picture of a card that is acknowledged already, drawn from the row as it stood at his
  * click. Leaving the list (another node, a reload) drops every picture with the list.
  *
  * A greyed card that gets news is news again, as a copy held by the close motion is (a card drawn
- * again takes its copy away at once): it leaves the set, the others keep their timer, and the card is
+ * again takes its copy away at once): it leaves the set, the others keep their minutes, and the card is
  * drawn as the list now holds it. News: a change he reads (changedForHimAt, his Acknowledge's own
  * close left out), his write refused, or the thread back for him after the server had filed his
  * Acknowledge (a reopen). The row gone from the list is no news for a card greyed whole: a lead's
  * list holds no closed thread of a task below (thread-view.ts listedAbove), so his press that closes
- * one takes its row out of the next read; the card is drawn from the row held at his press until the
- * timer (drawStays). A card drawn live (greyed boxes only) leaves the set with its row: nothing live
+ * one takes its row out of the next read; the card is drawn from the row held at his press until its
+ * minute is over (drawStays). A card drawn live (greyed boxes only) leaves the set with its row: nothing live
  * is left to draw.
  *
  * A box of a card (one answer, its own Acknowledge, the card staying for him) stays the same way: the
  * card is drawn from its row at his first such press, that box greyed in it, so the card keeps its
- * height; it leaves with the rest at the list's timer, one press restarting it as a card's does. A
+ * height; it goes at the card's end, a later press on the card restarting that as any does. A
  * press that reads the card's last box greys the card whole, one greyed card with no box greyed in it.
  * The rest of such a card stays live: news on another of its boxes is drawn as it comes, the boxes he
  * greyed stay greyed in place (the card is drawn as the list holds it, every read made since his first
@@ -29,7 +29,7 @@
  * His words from a box's own field (threads_box_input) are no Acknowledge of the card: the box greys
  * with "Followed up" as above, also when it was the card's last unread box (stayFollowed). Then his
  * words make it the node's turn and the server moves the card to another group; the picture keeps its
- * place (its state as at his press, `kept`) until the one timer lets it go with the rest, his new
+ * place (its state as at his press, `kept`) until its minute is over, his new
  * question and the news on it drawn live meanwhile. It is his again (news) only once the list holds
  * something new for him on it, never because the server has not filed his words yet (a send held
  * while a host is away).
@@ -45,7 +45,7 @@
  * (`said`): only something newer for him ends the stay early.
  *
  * Pure: the hook (useAckStay.tsx) holds the model and its clock. This file holds the presses; what a
- * list reads and draws from the model (news, the rows drawn, what leaves at the timer) is ack-stay-draw.ts.
+ * list reads and draws from the model (news, the rows drawn, what leaves) is ack-stay-draw.ts.
  */
 import { changedForHimAt, typedInBox, snoozedNow } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
@@ -57,12 +57,13 @@ import { cameForHim, leftOnPress, type Press } from './thread-pressed';
 import { asksHim, gaveSince, type Gave } from './kept-question';
 import { boxesOver } from './stay-reply-names';
 import { replyOfBox } from '../../../../src/core/org/thread-requests';
+import { lastEnd } from './ack-stay-ends';
 
 // The stays that hold a press without a grey of their own, or the card's place alone: ack-stay-place.ts.
 export { answersDecision, approvalNews, approvalRow, foldHeld, greyedAgain, greysSome, pressWordsOn, keepHeldFolds, placeAfterUndo, placeOf, placeOnly, placeWithReads, stayUnread, pressFinal, pressTook, readHeld, snoozeHeld, snoozeUndoOf, stayAside, stayFolded, staySnoozed, undoAnswered, undoAtOnce, undoRefused } from './ack-stay-place';
 
-/** How long greyed cards stay after his last Acknowledge in the list (ms). */
-export const ACK_STAY_MS = 300_000;
+/** How long a greyed card stays after the last press on it (ms). */
+export const ACK_STAY_MS = 60_000;
 
 /**
  * One card held as it stood at his first press on it: the row then, what he had read on it then,
@@ -71,7 +72,7 @@ export const ACK_STAY_MS = 300_000;
  * acknowledged on it) are. `boxes` is kept when the card greys whole, so a refused card press puts
  * back the boxes greyed before it. `followed`: the boxes among them read by his Follow up from the
  * box's own field (threads_box_input), not by its Acknowledge: they say "Followed up". `kept`: such
- * words read its last unread box; the card keeps its place until the timer (drawStays). `seen`: the
+ * words read its last unread box; the card keeps its place until its minute is over (drawStays). `seen`: the
  * time each box he pressed showed (its Acknowledge's `at`): a box filed anew since stays greyed as he
  * saw it, its new words a box of their own (thread-card-boxes.tsx stayPictures; 2026-12-07: his press
  * on an update the node rewrote meanwhile must grey that update, never the card, never the new one).
@@ -125,9 +126,8 @@ export const localPress = (boxes: readonly string[], now: number): FiledPress =>
 export const DECISION_BOX = 'decision';
 
 /**
- * The greyed cards and boxes of one list, by thread id, and when they leave (Date.now() ms; null:
- * none): the end the latest press that counted set. `presses`: each press's end by its key (pressKey),
- * kept after news takes its card out (that press still counted), dropped when its write is refused.
+ * The greyed cards and boxes of one list, by thread id. `presses`: each press's end by its key (pressKey; Date.now() ms), which
+ * says when its card leaves (ack-stay-ends.ts endOf), dropped when its write is refused. `deadline`: the last of them (null: none; no clock runs to it), in a card's own part (ack-stay-store.tsx cardPartOf) that card's.
  */
 export interface AckStays { readonly stays: ReadonlyMap<string, Stay>; readonly deadline: number | null; readonly presses: ReadonlyMap<string, number> }
 
@@ -213,7 +213,7 @@ const held = (row: OrgThread, whole: boolean, boxes: ReadonlySet<string>): Stay 
 
 /**
  * The one place a press of his is recorded (every stay* press writer ends here): its end under its key
- * (pressKey), the timer started again at it, and his card no longer waiting on an Undo's answer
+ * (pressKey), and his card no longer waiting on an Undo's answer
  * (`undoOut`), so a refusal of that Undo leaves this press as it is (undoRefused; review ov6 r1 M1, r2 M1:
  * his Approve after an Undo was put back to the grey from before it). Guard:
  * tests/web/stay-undo-refused.test.ts runs every exported stay* writer. Edits `stays`. Pure otherwise.
@@ -221,12 +221,12 @@ const held = (row: OrgThread, whole: boolean, boxes: ReadonlySet<string>): Stay 
 function recordPress(m: AckStays, stays: Map<string, Stay>, id: string, key: string, deadline: number): AckStays {
   const s = stays.get(id);
   if (s?.undoOut) { const { undoOut: _o, ...rest } = s; stays.set(id, rest); }
-  return { stays, deadline, presses: new Map(m.presses).set(key, deadline) };
+  return { stays, deadline: Math.max(deadline, m.deadline ?? 0), presses: new Map(m.presses).set(key, deadline) };
 }
 
 /**
- * His Acknowledge of `row` (as the list drew it): it greys whole, as drawn now, and the timer starts
- * again at `now`. A card held by his choice (`said`) stays drawn as at his choice, saying what he
+ * His Acknowledge of `row` (as the list drew it): it greys whole, as drawn now, and its minute starts
+ * at `now`. A card held by his choice (`said`) stays drawn as at his choice, saying what he
  * chose: the card's own Acknowledge greys it whole, nothing else (2026-12-09 review M1:
  * the stay was dropped, his filed words read as news, and the card moved). Pure.
  */
@@ -257,7 +257,7 @@ const withoutChoseWord = (s: Stay): Stay => { const { word: _w, ...rest } = s; r
 /**
  * His choice on the decision of `row` (as the list drew it): `word` says what he chose. The card
  * greys whole in its place; with something else on it still his (`owed`: elseWaits) only its decision box greys and the card keeps its place
- * (`kept`). Either way it is drawn as `row` until the timer (pictureOf). The timer starts again at
+ * (`kept`). Either way it is drawn as `row` until its minute is over (pictureOf). That starts again at
  * `now`; its press key is the card's, or the decision box's. `reads`: the boxes the card draws a key on that his answer
  * reads too (words that only say the decision again): the server files them with it, so they grey with it and never go
  * on saying "Needs you" (2026-12-25). Pure.
@@ -296,7 +296,7 @@ export function stayApproved(m: AckStays, row: OrgThread, now: number, approvalI
   const deadline = now + ACK_STAY_MS;
   const stays = new Map(m.stays);
   const was = stays.get(row.id);
-  // Greyed whole already (an answer from the dialog on a card he greyed): it stays so, the timer starts again.
+  // Greyed whole already (an answer from the dialog on a card he greyed): it stays so, its minute starts again.
   const base = was ?? held(row, false, NO_BOXES);
   const answered = new Map(was?.answered ?? []).set(approvalId, word);
   stays.set(row.id, was?.whole ? was : { ...base, boxes: new Set([...base.boxes, box]), kept: true, answered });
@@ -422,7 +422,7 @@ export function newerForHim(row: OrgThread, was: OrgThread, base: string): boole
 
 /**
  * His Acknowledge of `ackIds`, boxes of `row` that leave it while the card stays for him: they grey
- * in the card, drawn as it stood at his first press on it, and the timer starts again at `now`. The
+ * in the card, drawn as it stood at his first press on it, and its minute starts again at `now`. The
  * same for boxes his Follow up from their own field read (`followed`, threads_box_input). Pure.
  */
 export function stayBoxes(m: AckStays, row: OrgThread, ackIds: readonly string[], now: number, followed = false, at?: Readonly<Record<string, string>>): AckStays {
@@ -457,7 +457,7 @@ export function stayLastBox(m: AckStays, row: OrgThread, ackId: string | readonl
 
 /**
  * The server answered his press on the card's last box (stayLastBox): `read`, it read it, so the card is
- * his Acknowledge and greys whole, as it stood at his press (the timer starts again at `now`); else
+ * his Acknowledge and greys whole, as it stood at his press (its minute starts again at `now`); else
  * (nothing read: its entry filed anew since he saw it) only that box stays greyed as he saw it, and the
  * card is drawn as the list holds it, the new words a live box of their own. `owed`: the thread as the server answered
  * it still has a message for him (thread-pressed.ts leftOnPress), so only what he pressed is grey and the card keeps its place. Pure.
@@ -514,7 +514,7 @@ function unpend(s: Stay): Stay {
  * His Follow up from the box `ackId`'s own field (threads_box_input) read that box: it greys in the
  * card with "Followed up" (stayBoxes), never the card whole, his words being no Acknowledge of it.
  * `last`: it was the card's last unread box, so the card is the node's turn now: it keeps its place
- * (`kept`) until the timer. Pure.
+ * (`kept`) until its minute is over. Pure.
  */
 export function stayFollowed(m: AckStays, row: OrgThread, ackId: string, now: number, last: boolean, words?: string): AckStays {
   const next = stayBoxes(m, row, [ackId], now, true);
@@ -571,7 +571,7 @@ export function refusePress(m: AckStays, id: string, ackIds?: readonly string[])
   const at = m.stays.get(id);
   if (!at) return m;
   // His press on the last box failed: nothing of it stays, its hold of the card's look included
-  // (2026-12-08 review M1: the card was drawn at that press for five minutes, the node's news hidden).
+  // (2026-12-08 review M1: the card was drawn at that press for its whole stay, the node's news hidden).
   const s = at.pending ? unpend(at) : at;
   const stays = new Map(m.stays);
   const { lastBox: _l, ...live } = s;
@@ -580,7 +580,7 @@ export function refusePress(m: AckStays, id: string, ackIds?: readonly string[])
   if (!stays.size) return NO_STAYS;
   const presses = new Map(m.presses);
   presses.delete(pressKey(id, ackIds));
-  return { stays, presses, deadline: presses.size ? Math.max(...presses.values()) : m.deadline };
+  return { stays, presses, deadline: lastEnd(presses) ?? m.deadline };
 }
 
 /** The server filed his press on `id` (`press`, its own record of it): its Undo can name it now. Pure. */
@@ -672,5 +672,5 @@ export function refuseChoice(m: AckStays, id: string, was: Stay | undefined, owe
   const presses = new Map(m.presses);
   presses.delete(pressKey(id, owed ? [DECISION_BOX] : undefined));
   const stays = new Map(m.stays).set(id, { ...was, boxes, ...(s.seen ? { seen: s.seen } : {}), ...(s.followed ? { followed: s.followed } : {}) });
-  return { stays, presses, deadline: presses.size ? Math.max(...presses.values()) : m.deadline };
+  return { stays, presses, deadline: lastEnd(presses) ?? m.deadline };
 }

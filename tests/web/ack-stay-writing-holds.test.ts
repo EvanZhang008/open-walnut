@@ -1,11 +1,11 @@
 /**
- * A greyed card he is writing in keeps its stay past the list's timer (experiment threads_ack_stays;
- * web/src/components/org/useAckStay.tsx letGo, stay-writing.ts; 2026-12-18 review r2, finding 2). After his
+ * A greyed card he is writing in stays past its minute (experiment threads_ack_stays;
+ * web/src/components/org/stay-minute.ts, stay-writing.ts; 2026-12-18 review r2, finding 2). After his
  * Acknowledge or Follow up the greyed card keeps a usable reply field (the task owner, 2026-12-18). Before:
- * at the timer's end the card left for its group while he typed in it, his focus dropped to the page. Now
- * while its field has the focus or words not sent the timer leaves it; his leaving the field empty, or his
- * next input elsewhere in the list, lets it go; an input inside it never does. A card he is not writing in
- * leaves at the timer as before. Real React on a DOM; frames run by hand. Invented garden data.
+ * at the end the card left for its group while he typed in it, his focus dropped to the page. Now
+ * while its field has the focus or words not sent it stays, wherever else he presses (2026-12-30: words not
+ * sent are never folded away from him); his leaving the field empty lets it go, its minute never started
+ * again. A card he is not writing in leaves at its end. Real React on a DOM; frames run by hand. Invented garden data.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
@@ -54,7 +54,7 @@ const followUp = async (id: string) => {
   // The list hears of it once the frame of his press is painted (ack-stay-store.tsx press).
   await run(() => { flush(); vi.advanceTimersByTime(0) })
 }
-const timerEnds = () => act(async () => { vi.advanceTimersByTime(ACK_STAY_MS + 1_000) })
+const minuteEnds = () => act(async () => { vi.advanceTimersByTime(ACK_STAY_MS + 1_000) })
 
 /** A Threads list with a card element per id, each with its reply field and a key. */
 function cardsOf(...ids: string[]): Record<string, { field: HTMLTextAreaElement; key: HTMLElement }> {
@@ -86,6 +86,7 @@ beforeAll(() => {
   g.document = dom.document
   g.Node = dom.window.Node
   g.IS_REACT_ACT_ENVIRONMENT = true
+  g.getComputedStyle = () => ({ overflowY: 'visible' })
   g.requestAnimationFrame = (f: () => void) => frames.push(f)
   g.cancelAnimationFrame = (n: number) => { if (n > 0) frames[n - 1] = () => {} }
   Object.defineProperty(dom.document, 'activeElement', { configurable: true, get: () => focused ?? dom.document.body })
@@ -121,79 +122,63 @@ describe('the field he is writing in, read off the page', () => {
   })
 })
 
-describe('a greyed card he is writing in stays past the timer', () => {
-  it('words in its field: the timer lets the other card go and leaves this one greyed; an input inside it keeps it; his next input elsewhere lets it go', async () => {
+describe('a greyed card he is writing in stays past its minute', () => {
+  it('words in its field: the other card goes and this one stays greyed, whatever he presses in it or elsewhere; the words gone, it goes as he leaves it', async () => {
     const c = cardsOf(PEAR.id, PLUM.id)
     await draw()
     await followUp(PEAR.id)
     await followUp(PLUM.id)
     expect(cardGreyed(out!.greyed, PEAR.id) && cardGreyed(out!.greyed, PLUM.id), 'both greyed by his Follow up').toBe(true)
     words(c[PEAR.id]!.field, 'And the cherry?')
-    await timerEnds()
+    await minuteEnds()
     expect(cardGreyed(out!.greyed, PEAR.id), 'he is writing in it: still greyed in place').toBe(true)
-    expect(cardGreyed(out!.greyed, PLUM.id), 'the other one left at the timer').toBe(false)
+    expect(cardGreyed(out!.greyed, PLUM.id), 'the other one left at its end').toBe(false)
     // He goes on in it: a press and a key inside the card.
     await pressOn(c[PEAR.id]!.field)
     await fire(c[PEAR.id]!.field, 'keyup')
     await blurFrom(c[PEAR.id]!.field)
     expect(cardGreyed(out!.greyed, PEAR.id), 'inside it, and a blur with words left: kept').toBe(true)
-    // His next input elsewhere in the list lets it go, as a card holding its place.
     await pressOn(c[PLUM.id]!.key)
-    expect(cardGreyed(out!.greyed, PEAR.id), 'his input elsewhere lets it go').toBe(false)
+    expect(cardGreyed(out!.greyed, PEAR.id), 'his words are not sent: an input elsewhere takes them nowhere').toBe(true)
+    words(c[PEAR.id]!.field, '')
+    await blurFrom(c[PEAR.id]!.field)
+    expect(cardGreyed(out!.greyed, PEAR.id), 'empty and left: it goes').toBe(false)
     expect(out!.greyed.stays.size).toBe(0)
   })
 
-  it('the focus in its empty field: kept at the timer; his leaving the field empty lets it go', async () => {
+  it('the focus in its empty field: kept past its minute; his leaving the field empty lets it go', async () => {
     const c = cardsOf(PEAR.id)
     await draw()
     await followUp(PEAR.id)
     focused = c[PEAR.id]!.field
-    await timerEnds()
+    await minuteEnds()
     expect(cardGreyed(out!.greyed, PEAR.id), 'the focus in its field: still greyed').toBe(true)
     await blurFrom(c[PEAR.id]!.field)
     expect(cardGreyed(out!.greyed, PEAR.id), 'he left the field empty: it goes').toBe(false)
   })
 
-  // 2026-12-20 (the card's one field keeps the focus after his send): the focus left between the timer's
-  // hold and its listener, so no focusout reached it. The hold looks once as it starts: the card goes.
-  it('the focus gone before the hold listens: it lets the card go at once, no input elsewhere needed', async () => {
-    const c = cardsOf(PEAR.id)
-    await draw()
-    await followUp(PEAR.id)
-    // The timer reads the focus in its field; every read after it finds the page.
-    let reads = 0
-    Object.defineProperty(document, 'activeElement', { configurable: true, get: () => (reads++ === 0 ? c[PEAR.id]!.field : document.body) })
-    try {
-      await timerEnds()
-      await run(flush)
-      expect(cardGreyed(out!.greyed, PEAR.id), 'the focus left before the hold listened: it goes').toBe(false)
-    } finally {
-      Object.defineProperty(document, 'activeElement', { configurable: true, get: () => focused ?? document.body })
-    }
-  })
-
-  it('his send from it is a new press: its own stay and timer, then it leaves at that timer', async () => {
+  it('his send from it is a new press: its own stay and minute, then it leaves at that end', async () => {
     const c = cardsOf(PEAR.id)
     await draw()
     await followUp(PEAR.id)
     focused = c[PEAR.id]!.field
     words(c[PEAR.id]!.field, 'And the cherry?')
-    await timerEnds()
+    await minuteEnds()
     expect(cardGreyed(out!.greyed, PEAR.id)).toBe(true)
     // Sent: the field empties, the focus goes on from it, a new stay is drawn.
     words(c[PEAR.id]!.field, '')
     focused = null
     await followUp(PEAR.id)
-    expect(out!.greyed.deadline, 'a timer of its own again').not.toBeNull()
-    await timerEnds()
-    expect(cardGreyed(out!.greyed, PEAR.id), 'it leaves at that timer').toBe(false)
+    expect(out!.greyed.deadline, 'a minute of its own again').not.toBeNull()
+    await minuteEnds()
+    expect(cardGreyed(out!.greyed, PEAR.id), 'it leaves at that end').toBe(false)
   })
 
-  it('a card he is not writing in leaves at the timer, as before', async () => {
+  it('a card he is not writing in leaves at its end', async () => {
     cardsOf(PEAR.id)
     await draw()
     await followUp(PEAR.id)
-    await timerEnds()
+    await minuteEnds()
     expect(cardGreyed(out!.greyed, PEAR.id)).toBe(false)
   })
 })

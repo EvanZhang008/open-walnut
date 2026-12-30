@@ -21,7 +21,6 @@
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
-import { RING_AFTER_GONE } from '../../../web/src/components/org/stay-words'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
@@ -210,7 +209,7 @@ const moved = (prior: Record<string, { top: number }>, later: Record<string, { t
   Math.max(0, ...ids.filter((id) => prior[id] && later[id]).map((id) => Math.abs(later[id]!.top - prior[id]!.top)))
 
 /**
- * The list's timer runs out now: the page's clock (Date.now) moves past the latest end its greyed cards
+ * Every greyed card's minute is over now: the page's clock (Date.now) moves more than 10 s past the latest end its greyed cards
  * carry, and the page hears visibilitychange, as when it is shown again (stay-clock.ts armDeadline).
  */
 async function endStay(page: Page): Promise<void> {
@@ -219,7 +218,7 @@ async function endStay(page: Page): Promise<void> {
     if (!ends.length) return 0
     const w = window as unknown as { __stayReal?: () => number; __stayShift?: number }
     if (!w.__stayReal) { const real = Date.now.bind(Date); w.__stayReal = real; w.__stayShift = 0; Date.now = () => real() + w.__stayShift! }
-    w.__stayShift! += Math.max(0, Math.max(...ends) + 50 - Date.now())
+    w.__stayShift! += Math.max(0, Math.max(...ends) + 11_000 - Date.now())
     document.dispatchEvent(new Event('visibilitychange'))
     return ends.length
   })
@@ -266,9 +265,6 @@ test('with the stays on, five closes 2 s apart stay greyed with their reasons, t
   await expect(read.getByTestId('org-thread-move-note')).toHaveCount(0)
   await expect(read.getByTestId('thread-ack-stay-head')).toContainText('5 closed')
   await expect(read.getByTestId('thread-ack-stay-head')).not.toContainText('acknowledged')
-  // No Acknowledge of his greyed any: the ring's hover times them from the first close.
-  await expect(read.getByTestId('thread-ack-stay-head')).toHaveAttribute('title', new RegExp(`${RING_AFTER_GONE}$`))
-  await shot(page, '10-ring-hover', read.getByTestId('org-thread-group-head'))
   await shot(page, '6-five-greyed', greyed(page, 14))
   const before = await tops(page)
   await endStay(page)

@@ -78,7 +78,7 @@ import { LiveRoom, LiveWhen, REPLY_ROOM, RowWords } from './card-live-words';
 import { liveBoxes } from './card-live-thread';
 import { AckStayDrawnContext, useChoiceHeld, useStayClear } from './useAckStay';
 import { useAckStaysList, useAckStaysOf } from './ack-stay-store';
-import { AtPressRoot, BoxAloneContext, DecisionStayLabel, StayLabel, useBoxStay } from './stay-label';
+import { AtPressRoot, BoxAloneContext, DecisionStayLabel, StayLabel, useBoxStay } from './stay-label'; import { RingSeat } from './stay-ring';
 import { ENTRY_ROWS } from './leave-motion-names';
 import { DECISION_BOX, placeOnly, pressTook, type Stay } from './ack-stay';
 import { boxElements, elementOf, withStayPictures } from './thread-box-pictures';
@@ -287,7 +287,7 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
   const ack = (!earlier ? b.ack : null) ?? readsWith ?? null;
   // Its answer is the one being written (card-live-thread.ts): the stream's words, the room of its Acknowledge.
   const live = !!b.live;
-  // Acknowledged while the card stays for him (threads_ack_stays): greyed in place until the list's timer. With no card around it
+  // Acknowledged while the card stays for him (threads_ack_stays): greyed in place until its minute is over. With no card around it
   // (Time by conversation) it still knows the name his press was made by once the server says it is read: its Undo is by that name.
   const alone = useContext(BoxAloneContext);
   const pressed = useStayHeld(t.id, ack);
@@ -338,7 +338,7 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
       {b.handedTo && <div className="org-thread-box-handed"><HandedTo ids={b.handedTo} tasks={tasks} /></div>}
       {below && <BoxLast />}
       <div className="org-thread-entry-meta" data-replies={reply.key ? '' : undefined}>
-        {below && status}
+        {below && status}{below && status && stands && <RingSeat threadId={t.id} name={stands.id} />}
         {(timed || b.shared) && <span className="org-thread-entry-by" title={b.at ? fullTime(b.at) : undefined}>
           {timed && <LiveWhen t={t} live={live}>{foot}</LiveWhen>}
           {b.shared ? `${timed ? ' · one' : 'One'} reply to this and another thread` : ''}
@@ -551,7 +551,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     const own = onMessage(conv && cardBoxStatus(conv, boxes, b, { earlier, below, ...(greys ? { greyed: greys } : {}) }));
     const s = aside && own && needsHimBy(own.status) ? { status: 'wait' as const } : own;
     const said = s && (s.until || STATUS_LOOK[s.status].word !== headSays) ? s : null;
-    if (below && (said || (conv && kept))) return <ConversationWordKept id={t.id} s={said} now={now} brief={lighter} {...(lighter && b.kind === 'decision' ? { after: REPLIED_WORD } : {})} />;
+    if (below && (said || (conv && kept))) return <ConversationWordKept id={t.id} s={said} now={now} brief={lighter} {...(lighter && b.kind === 'decision' ? { after: REPLIED_WORD, choice: true } : {})} />;
     return said ? <ConversationWord {...said} now={now} /> : null;
   };
   // threads_keys_below: what the menu of a message, or of a Request over all its Responses, puts aside or brings back: exactly what makes it say so.

@@ -1,21 +1,22 @@
 /**
- * A card another's write takes out of the list stays greyed in its place on the list's one clock
+ * A card another's write takes out of the list stays greyed in its place for a minute of its own
  * (web/src/components/org/gone-stay.ts, threads_ack_stays): closed (2026-12-10, QA on the deployed build: it
  * said only "Closed", no reason, no Reopen, no destination, and left no line), merged, moved or snoozed
  * (2026-12-23, QA: those took the card at once and his press landed on the next one). Its words say who did
  * what and where it went, its state word is the one it has now, one key takes it back or goes there; it is
- * drawn as it stood before; it joins the list's running timer and never starts it again (review 1: closes
- * every few minutes kept his acknowledged cards for ever); only a card he could see stays; the row back open
+ * drawn as it stood before; it moves no other card's end (review 1: closes every few minutes kept his
+ * acknowledged cards for ever); only a card he could see stays; the row back open
  * is news that takes it out of the set. Invented garden data.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { ACK_STAY_MS, NO_STAYS, cardGreyed, stayAcked, stayChose } from '../../web/src/components/org/ack-stay'
+import { endOf, overAt } from '../../web/src/components/org/ack-stay-ends'
 import { drawStays, releaseIds, settleStays } from '../../web/src/components/org/ack-stay-draw'
 import { goneBetween, goneGroup, goneKey, goneShort, goneState, goneWords, stayGone } from '../../web/src/components/org/gone-stay'
 import { threadsForHim } from '../../src/core/org/thread-groups'
 import { drawDoneGroup } from '../../src/core/org/thread-groups'
-import { groupStayed, ringTitle, stayedWords } from '../../web/src/components/org/ThreadGroupHead'
-import { REPLIED_WORD, RING_AFTER_ACK, RING_AFTER_GONE, RING_AFTER_PRESS } from '../../web/src/components/org/stay-words'
+import { groupStayed, stayedWords } from '../../web/src/components/org/ThreadGroupHead'
+import { REPLIED_WORD } from '../../web/src/components/org/stay-words'
 import { listedForHim } from '../../src/core/org/thread-view'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
@@ -90,7 +91,7 @@ describe('which cards stay', () => {
 })
 
 describe('the stay', () => {
-  it('greys the card whole, drawn as it stood before the close, on the list timer', () => {
+  it('greys the card whole, drawn as it stood before the close, for a minute', () => {
     const closed = nodeClosed(BEANS, 'The poles are up.')
     const m = stayGone(NO_STAYS, [[BEANS, closed]], T0)
     expect(cardGreyed(m, BEANS.id)).toBe(true)
@@ -99,29 +100,13 @@ describe('the stay', () => {
     expect(m.stays.get(BEANS.id)!.gone).toBe(closed)
     expect(releaseIds(m)).toEqual([BEANS.id])
   })
-  it('runs on the same clock as his Acknowledge: a close joins the running clock, a press starts it again, and they leave together', () => {
-    const closed = nodeClosed(BEANS, 'The poles are up.')
+  it('has a minute of its own, as his Acknowledge has: neither moves the other, and closes never keep his card', () => {
     const a = stayAcked(NO_STAYS, SHED, T0)
-    const b = stayGone(a, [[BEANS, closed]], T0 + 200_000)
-    expect(b.deadline).toBe(T0 + ACK_STAY_MS)
-    expect([...b.presses.values()]).toEqual([T0 + ACK_STAY_MS, T0 + ACK_STAY_MS])
-    expect(releaseIds(b).sort()).toEqual([BEANS.id, SHED.id].sort())
-    const c = stayAcked(b, row('th-gate00000001', 'garden gate'), T0 + 240_000)
-    expect(c.deadline).toBe(T0 + 240_000 + ACK_STAY_MS)
-    expect(releaseIds(c)).toHaveLength(3)
-  })
-  it('closes arriving every 4 minutes never keep his acknowledged card past its 300 s', () => {
-    let m = stayAcked(NO_STAYS, SHED, T0)
-    for (let k = 1; k <= 6; k++) {
-      const at = T0 + k * 240_000
-      // The list's timer releases every greyed card at its end (useAckStay.tsx armDeadline).
-      if (m.deadline !== null && at >= m.deadline) m = NO_STAYS
-      const t = row(`th-bed${String(k).padStart(9, '0')}`, `bed ${k}`)
-      m = stayGone(m, [[t, nodeClosed(t, `Bed ${k} is dug.`)]], at)
-      if (m.stays.has(SHED.id)) expect(m.deadline).toBeLessThanOrEqual(T0 + ACK_STAY_MS)
-      expect(m.deadline! - at).toBeLessThanOrEqual(ACK_STAY_MS)
-    }
-    expect(m.stays.has(SHED.id)).toBe(false)
+    const b = stayGone(a, [[BEANS, nodeClosed(BEANS, 'The poles are up.')]], T0 + 40_000)
+    expect([endOf(b, SHED.id), endOf(b, BEANS.id)]).toEqual([T0 + ACK_STAY_MS, T0 + 40_000 + ACK_STAY_MS])
+    const c = stayAcked(b, row('th-gate00000001', 'garden gate'), T0 + 50_000)
+    expect([endOf(c, SHED.id), endOf(c, BEANS.id)]).toEqual([T0 + ACK_STAY_MS, T0 + 40_000 + ACK_STAY_MS])
+    expect(overAt(c, T0 + ACK_STAY_MS).map(([id]) => id)).toEqual([SHED.id])
   })
   it('keeps a stay his own press made', () => {
     const a = stayAcked(NO_STAYS, BEANS, T0)
@@ -217,11 +202,6 @@ describe('the group head', () => {
     expect(stayedWords(2, 0)).toBe('\u00b7 2 acknowledged')
     expect(stayedWords(0, 3)).toBe('\u00b7 3 closed')
     expect(stayedWords(2, 3)).toBe('\u00b7 2 acknowledged, 3 closed')
-  })
-  it('its ring times them from his last Acknowledge, or from the first one that left while no press of his is greyed', () => {
-    expect(ringTitle(true)).toBe(`They leave together 5 minutes ${RING_AFTER_ACK}`)
-    expect(ringTitle(false)).toBe(`They leave together 5 minutes ${RING_AFTER_GONE}`)
-    expect(ringTitle(true, false), 'a press other than Acknowledge among them').toBe(`They leave together 5 minutes ${RING_AFTER_PRESS}`)
   })
   // QA 2026-12-10, review rz m2: a reply greys the card whole and is "handled" on the head, never "acknowledged".
   it('counts his Acknowledge as acknowledged and his reply as handled, a node\'s close apart', () => {

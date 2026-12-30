@@ -141,6 +141,17 @@ async function draw() {
   if (!root) { host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host) as never }
   await act(async () => { root!.render(createElement(MemoryRouter, null, createElement(Drawn, { t }))) })
   await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+  marksSayTheRings()
+}
+/** A card's marks say which of its rings stand (stay-ring.tsx): the sheets read them where a `:has()` over the whole card read the page. */
+const RING_AT = { 'data-ring-title': '.org-request-state > .thread-ack-stay-time', 'data-ring-row': ".org-conversation-status[data-status='acknowledged'] + .thread-ack-stay-seat > .thread-ack-stay-time, .org-request-foot > .thread-ack-stay-time" }
+const marked = { 'data-ring-title': 0, 'data-ring-row': 0 }
+function marksSayTheRings(): void {
+  for (const card of host.querySelectorAll('.org-thread')) for (const [mark, at] of Object.entries(RING_AT)) {
+    expect(card.hasAttribute(mark), `${mark}: ${words(card)}`).toBe(!!card.querySelector(at))
+    if (card.hasAttribute(mark)) marked[mark as keyof typeof marked]++
+  }
+  for (const row of host.querySelectorAll('.org-thread-entry-meta')) expect(row.hasAttribute('data-ring-seat'), words(row)).toBe(!!row.querySelector(".org-conversation-status[data-status='acknowledged'] + .thread-ack-stay-seat"))
 }
 const words = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ')
 /** What the store holds unread, the first post's messages too. */
@@ -148,7 +159,7 @@ const unread = async (): Promise<string[]> => { const t = await served(), all = 
 const click = async (el: Element) => {
   await act(async () => {
     (el as HTMLElement).click()
-    await vi.waitFor(() => { if (!writes.length) throw new Error(`the press wrote nothing: ${words(el)}`) })
+    await vi.waitFor(() => { if (!writes.length) throw new Error(`the press wrote nothing: ${words(el)}`) }, { timeout: 20_000 })
     while (writes.length) await writes.shift()
     await new Promise((r) => setTimeout(r, 0))
   })
@@ -221,6 +232,22 @@ describe.each(CARDS)('%s: he acknowledged the newest of the two', (_what, card, 
     await click(keyOf(older))
     expect(await unread()).toEqual(less(newest, older))
   })
+})
+
+it.each([['one answer', [one], 1], ['two answers', [two], 1], ['two Requests', [two, one], 0]] as const)('%s he acknowledged: a card of one Request has its ring after the word at the end of the title, one of two has none there', async (_what, messages, n) => {
+  const card = (messages: object[]) => ({ id: ID, title: 'Beds', titled: true, state: 'answered', createdAt: at(20), updatedAt: at(1), nextN: 9, messages })
+  const rings = () => [...host.querySelectorAll('.org-request-state > [data-testid="thread-ack-stay-ring"]')]
+  await put(card([...messages])); await draw()
+  expect(rings(), 'before his press').toHaveLength(0)
+  // Two answers in one Request have a key each, and no key for all.
+  do await click(foot() ?? keys()[0]!); while (keys().length)
+  expect(await unread()).toEqual([])
+  expect(host.querySelector('.org-thread')!.hasAttribute('data-ack-stay'), words(host)).toBe(true)
+  expect(rings(), words(host)).toHaveLength(n)
+  if (n) expect(words(rings()[0]!.parentElement)).toBe('Acknowledged')
+  await click(undoKeys()[0]!)
+  expect([...host.querySelectorAll('.org-thread')].filter((c) => c.hasAttribute('data-ring-title')), 'its Undo takes the mark').toHaveLength(0)
+  expect(marked['data-ring-title'] > 0, JSON.stringify(marked)).toBe(true)
 })
 
 it('above a chat a press reads what the card draws and nothing behind it, and the card opened whole counts and reads the older one', async () => {

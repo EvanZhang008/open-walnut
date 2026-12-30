@@ -8,9 +8,9 @@
  * does, and gives its place to the next thread only at his own move: Clear all, or the bar's arrows. The
  * bar's "1 / N" and "N more" still say what waits.
  *
- * Without that key a greyed card could only wait out the list's timer, so the rule of that morning holds:
- * his answer to its decision brings the next thread that waits, at once (the answered card stood greyed at
- * "1 / 21" and he pressed on by hand, every time). The bar says what he chose, and a press on that goes
+ * Without that key a greyed card could only wait out its minute, so
+ * his answer to its decision brings the next thread that waits, at once: an answered card left standing
+ * greyed would need a press of its own to pass, every time. The bar says what he chose, and a press on that goes
  * back, until he pages. A card with something left for him to read stays (useAckStay greys only its
  * decision). An answer the server refused brings its card back, whichever of his answers it was, and says
  * so; while he writes on the card on show, that card stays and the bar says it.

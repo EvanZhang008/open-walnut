@@ -13,6 +13,7 @@ import { CardAside, MESSAGE_KEYS } from './message-keys';
 import { needsHimBy } from './conversation-status';
 import { eachWord, type Each } from './request-each';
 import { BoxAloneContext, useBoxStay } from './stay-label';
+import { StayRing } from './stay-ring';
 import { CardBoxMenu } from './thread-card-box-menu';
 import { ackAnswersPatch } from './thread-card-ack';
 import { CardWriteFailure } from './thread-write-failure';
@@ -62,11 +63,13 @@ export function EachResponse({ t, each, leave, read, menu, only, apart, when, ch
   ) : null);
   // Read, whenever that was: brought back from its menu. In the row his Undo stands in, that does it.
   const more = menu && each.unread && !end ? <CardBoxMenu live label="More for this message" onShow={null} onUnread={() => markUnread(leave, each.unread!, own!.id)} /> : null;
+  const says = !!status && !each.untouched && !label && !(only && done);
   return (
     <div className="org-request-response" data-testid="org-request-response" data-each={status} data-needs-him={needs ? '' : undefined} data-reply={own?.id} data-said-at={each.own ? seenFrom(each.own) : undefined} {...(status === 'acknowledged' ? { 'data-read': '' } : {})}>
       {children}
       <div className="org-request-foot">
-        <span className="org-request-when">{when}{status && !each.untouched && !label && !(only && done) && <> {'\u00b7'} <span className="org-request-says" data-needs={needs ? '' : undefined}>{eachWord(status, each.ended, stay.followed || each.replied, each.later)}</span></>}</span>
+        <span className="org-request-when">{when}{says && <> {'\u00b7'} <span className="org-request-says" data-needs={needs ? '' : undefined}>{eachWord(status, each.ended, stay.followed || each.replied, each.later)}</span></>}</span>
+        {says && done && <StayRing threadId={t.id} names={names.map((a) => a.id)} mark="data-ring-row" />}
         {own && !only && <CardWriteFailure failure={leave.failure} box={own.id} />}
         <span className="org-request-foot-end">{end ?? more}</span>
       </div>

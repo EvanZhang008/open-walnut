@@ -47,7 +47,8 @@ const PRESS: readonly (readonly [() => EventTarget, string, (e: Event) => void])
   [() => document, 'pointerdown', pressed], [() => document, 'pointerup', released], [() => document, 'pointercancel', released],
   [() => document, 'click', settled], [() => document, 'pointermove', moved], [() => document, 'contextmenu', dropped], [() => window, 'blur', dropped],
 ];
-function watchPresses(): () => void {
+/** Follows his presses on the page till the end this returns: pressPending knows of none else. */
+export function watchPresses(): () => void {
   if (!watchers++) for (const [on, type, fn] of PRESS) on().addEventListener(type, fn, { capture: true, passive: true });
   return () => {
     if (--watchers) return;

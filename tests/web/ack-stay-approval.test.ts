@@ -56,7 +56,7 @@ describe('news on a card he pressed', () => {
     expect(cardGreyed(after, BEANS.id), 'its grey ends').toBe(false)
     expect(after.stays.has(BEANS.id), 'its place is held').toBe(true)
     expect(after.deadline).toBe(m.deadline)
-    // Drawn live, the news on it; settled again, nothing changes; Clear all lets it go with the rest (the timer does not: releaseAtTimer).
+    // Drawn live, the news on it; settled again, nothing changes; Clear all lets it go with the rest (the end of its minute does not: stay-minute.ts).
     expect(drawStays([wrote(BEANS)], after)![0]).toEqual(wrote(BEANS))
     expect(settleStays(after, [wrote(BEANS)], listed([wrote(BEANS)]), true)).toBe(after)
     expect(releaseIds(after)).toEqual([BEANS.id])

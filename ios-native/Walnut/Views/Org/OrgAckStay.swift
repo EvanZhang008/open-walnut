@@ -9,8 +9,7 @@ enum OrgAckStayMotion {
 /// A card he acknowledges in a list stays where it is, greyed, until the list's one timer runs out,
 /// then every greyed card of that list leaves together (experiment `threads_ack_stays`; the web's
 /// rule for the phone: a card that greys and leaves after three seconds goes while he reads the
-/// next one, so the timer was set to three minutes on 2026-12-06 and to five minutes on
-/// 2026-12-07). With Clear all (`threads_ack_clear`) no timer runs: the page stays
+/// next one, so each stays one minute since 2026-12-30). With Clear all (`threads_ack_clear`) no timer runs: the page stays
 /// still (2026-12-23) and they leave at his key. The phone's twin of the web's
 /// `web/src/components/org/ack-stay.ts` (ACK_STAY_MS).
 ///
@@ -55,9 +54,9 @@ enum OrgAckStay {
         let t = UserDefaults.standard.double(forKey: "walnut.debugAckStaySeconds")
         if t > 0 { return t }
         #endif
-        return 300
+        return 60
     }()
-    /// The group head's pie of the time left moves in this many steps (one each 25 s).
+    /// The group head's pie of the time left moves in this many steps (one each 5 s).
     static let pieSteps = 12
 
     /// His Acknowledge of a card, or of what may take it from its group (an answer's, "Acknowledge

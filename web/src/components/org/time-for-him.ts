@@ -5,9 +5,11 @@
  * (threads_light_card) has two such lines, "WIP · 3" and "Done · 14", each with its own items under it.
  *
  * What is done with while he looks stays where it is (`top`): it goes under the line at his next visit, or as he
- * presses the red dot. One he has under the open line stays there too when there is news on it (`rest`): the dot says so.
+ * presses the red dot. A greyed card goes there as its own minute is over (stay-minute.ts), as it leaves its group in the List;
+ * with something left for him it stays. One he has under the open line stays there too when there is news on it (`rest`): the dot says so.
  */
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { onMinuteOver } from './ack-stay-release';
 import { STATUS5_WORDS } from '../../../../src/core/org/status-words';
 
 /** What this visit drew so far: above the line, and under it while it is open. */
@@ -50,5 +52,7 @@ export function useForHim<T>(view: string, turn: number, list: readonly T[], idO
     for (const x of top) d.top.add(idOf(x));
     d.rest = new Map(rests.filter((r) => r.open).flatMap((r) => r.items.map((x) => [idOf(x), r.key])));
   });
+  // By conversation an item has an id of its own: it becomes its line where it stands (ThreadTimeList.tsx).
+  useEffect(() => onMinuteOver(({ ids }) => { for (const id of ids) drawn.current?.top.delete(id); }), []);
   return { top, rest, open: rests[0]!.open, rests, setOpen: (on, kind = kinds[0]!) => setOpened((o) => { const next = new Set(o.visit === visit ? o.kinds : NONE); if (on) next.add(kind); else next.delete(kind); return { visit, kinds: next }; }) };
 }

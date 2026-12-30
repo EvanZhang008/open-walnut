@@ -2,7 +2,7 @@
  * What thread-leave-stay.spec.ts drives and reads: production's flags, the seeded garden cards, the
  * node's Threads on the Org page, a watcher of what must never show (the retired striped box, the
  * list-wide error), the page's reads held while the node writes behind it, the end of a stay
- * (thread-ack-stays.spec.ts endTimer) and the fade that follows it.
+ * (endTimer) and the fade of what his Hide all lets go.
  */
 import fs from 'node:fs'
 import { expect, type Locator, type Page, type Route } from '@playwright/test'
@@ -153,11 +153,11 @@ export async function untils(page: Page): Promise<number[]> {
   return page.evaluate(() => [...new Set(Array.from(document.querySelectorAll<HTMLElement>('[data-ack-until]')).map((e) => Number(e.dataset.ackUntil)))])
 }
 /**
- * The stays run out now: the page's clock moves just past the latest end ('first': the earliest),
- * then visibilitychange (thread-ack-stays.spec.ts endTimer). A stay whose end is then more than a
- * second past (stay-clock.ts LATE_MS) reads as seen late and goes at once, unfaded.
+ * Every greyed card's minute is over now: the page's clock moves past the latest end ('first': the earliest), then
+ * visibilitychange. More than 10 s past it (stay-clock.ts LATE_MS), as here, he comes back to the page: all of them go, wherever
+ * he had scrolled. `past` 50: he is still there, and the card at the middle of the list, or one he writes in, stays (stay-minute.ts).
  */
-export async function endTimer(page: Page, which: 'last' | 'first' = 'last', past = 50): Promise<number> {
+export async function endTimer(page: Page, which: 'last' | 'first' = 'last', past = 11_000): Promise<number> {
   return page.evaluate(([which, past]) => {
     const ends = [...new Set(Array.from(document.querySelectorAll<HTMLElement>('[data-ack-until]')).map((e) => Number(e.dataset.ackUntil)))]
     if (!ends.length) return 0

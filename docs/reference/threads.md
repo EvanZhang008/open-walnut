@@ -18,10 +18,11 @@ while it holds a result for him (that node's thread waits behind it: `thread-sub
 (2026-12-23, the user, after a new card pushed away the card he was talking to; the full text is
 the first line of "Keep what works" in `.claude/skills/walnut-ui-requirements/SKILL.md`): what he
 can see never moves, folds, reorders or leaves by itself; a press only greys the card or box in
-place; greyed cards leave only by his Clear; something new that would land in his view waits
-behind a dot, and outside his view it is added without moving what he sees. Older rules below that
-say otherwise are wrong and go: greyed cards leaving after 5 minutes or at his next input elsewhere
-(`threads_ack_stays`), a card he read or pressed folding to one line or leaving its group, a card
+place; something new that would land in his view waits
+behind a dot, and outside his view it is added without moving what he sees. One thing leaves by itself
+(2026-12-30): a greyed card, a minute after its own last press, never one he is still in, and the line
+he reads stands as it goes ("Its minute" below). Older rules below that
+say otherwise are wrong and go: greyed cards leaving at his next input elsewhere, a card he read or pressed folding to one line or leaving its group, a card
 that leaves at his reply, and waiting cards landing at his return to the window
 (`threads_feed_stable` R5). The rule that drew a new card in view at the very top is off since
 2026-12-23.
@@ -1276,13 +1277,39 @@ in the fade and glide alone.
 takes the card away. It stays where it is, greyed: its words readable at 4.5:1 or more and still
 text he can select, copy and find; its controls gone with their room kept, taking no click and no
 focus; "Acknowledged" where they were, read once as a status. Its group's head, folded or open,
-counts it out at once and shows "N acknowledged" with a ring that moves in steps
-(`ThreadGroupHead.tsx` GroupCount, the one count of every head; no ring with Reduce Motion; a folded
-head's unread dot does not count a greyed card). One timer per list, 5 minutes, starts again at every
-Acknowledge there: one timeout, read again when the page is shown (a sleep, a hidden tab). When it
-ends every greyed card of the list leaves together in one close (no grey box and no hold: they fade
-and the cards below glide once; at once with Reduce Motion, and at once with no motion when the end
-was passed while the page was hidden). The write goes to the server at his click as before; the
+counts it out at once and shows "N acknowledged" (`ThreadGroupHead.tsx` GroupCount, the one count of
+every head; a folded head's unread dot does not count a greyed card).
+
+**Its minute** (2026-12-30; before, one timer of 5 minutes for the whole list, and none at all with the
+Hide all key, so every handled card stayed until he pressed it). Each greyed card, box or decision
+leaves one minute after the last press on that card (`ACK_STAY_MS`), with the Hide all key and without
+it. A press on another card changes nothing of it; one on the same card starts its minute again, and the
+boxes of one card end together. The ends are worked out in `ack-stay-ends.ts`; the one clock is
+`stay-minute.ts`, one timeout for the next end in the list (guard: `tests/web/stay-minute-guard.test.ts`).
+A card he is still in waits, asked where his scroll ends and where his focus goes, never per frame: the
+middle line of the list's box is in it (`reads-here.ts`), a field in it has the focus, it holds words not
+sent, or a mic is at work in it. It goes as soon as he has scrolled on or left it; its minute does not
+start again. So waits a card whose leaving no scroll could make good (`stay-room.ts`): the line he reads is
+held by scrolling back what went above it, which ends at the top of the list, so near the top those that
+fit go and the rest wait till he has scrolled on far enough. And so does one with a write of his the
+server has not answered (`isOut`). A list with nothing to scroll holds no card by either, as he could never
+scroll on: there the cards below the one that leaves move up. A card greyed anew where it stood, after news
+or an act of his elsewhere, gets a whole minute (`freshMinutes`; guard: `tests/web/stay-minute-ends.test.ts`).
+By thread it goes under the line at the list's end, By conversation it becomes its line (`onMinuteOver`), in that
+same commit: never one he opened from its line, nor one with something unread. The ring stands right after the
+word that says what he did, in the message's own row where the word is there.
+In the commit they leave the list's keeper holds the middle line, never the card under the pointer or the
+one pressed last, which is most often the one that goes (`minute-going.ts`). A card inside a chat has no
+clock and no ring (`noClock`): it stays greyed till he leaves the chat.
+It goes with no motion (`noteReleased` with `still`): the scroll anchor sets the page once in the same
+frame, so the line he reads stands. Shown again after its end was passed hidden, the page lets every card
+past its minute go at once. Beside its word stands a ring (`stay-ring.tsx`), a pie of 12 steps of
+5 s that repaints itself alone; its hover text counts ("Hides by itself in 40 s"), and says "Hides once
+you leave this card" while the card waits for him, "Hides once you send or clear your words" while words
+of his stand on it; with Reduce Motion it is not drawn.
+A test ends every minute by moving `Date.now` more than 10 s past the end and firing `visibilitychange`.
+
+The write goes to the server at his click as before; the
 greyed card is only the list's picture of it, so another node, a reload or news on that thread (a
 new answer, a message of his, a reopen) ends it, and a refused write ends it and takes back the time
 its press added. The card above a chat and a task row's card keep the close above. While a box or a
@@ -1316,15 +1343,15 @@ never the card whole: its Undo takes back that box only, and the decision still 
 A box of a card he acknowledges while the card stays for him (two unread answers, one pressed; the
 card without boxes: an entry or a holding row) stays the same way: the card is drawn live, with what
 he read since his first press on it undone, so that box stays greyed in it ("Acknowledged" in its
-foot, where its Acknowledge was) and the card keeps its height; the press restarts the list's one
-timer, and at its end the box leaves in the one close with every other greyed card and box. News on
+foot, where its Acknowledge was) and the card keeps its height; the press starts that card's
+minute again, and at its end the box leaves. News on
 another part of the card (a new answer, a new title) is drawn at once and keeps the greyed boxes
-until the timer; news on a greyed box's own question (its answer, its opener, its summary changed)
+until then; news on a greyed box's own question (its answer, its opener, its summary changed)
 ends that box's grey only, and his reply on the card reads every answer on it, so it ends them all. A press that reads the card's last box greys the card whole, one grey,
 judged with the boxes still greyed there read too (a second press before the list shows the first).
 Two ways the server's answer could take such a card away at once hold it too (2026-12-09): a lead's
 list holds no closed thread of a task below (`listedAbove`), so a card greyed whole whose row leaves
-the list is drawn from the row held at his press until the timer (`settleStays`, `drawStays`); and a
+the list is drawn from the row held at his press until its minute is over (`settleStays`, `drawStays`); and a
 press the page read as one box of a card staying for him whose read the server files as taking the
 card from its group (a card in Waiting read as a new Acknowledge, so Known) greys the card whole as
 for its last box, or, with an answer still unread on it, keeps it live in its place, the
@@ -1338,8 +1365,8 @@ asks him a second question too stays the same way: the answered question greyed 
 Clear all key stays with the card he pressed. Taken back, the question is live there again; drawn anew, the card says where he answered.
 A card he looks at that leaves the list by another's write stays the same way (2026-12-23,
 `web/src/components/org/gone-stay.ts`), one rule for every way out: closed, merged, split away, moved to
-another task or snoozed, by any task or by Walnut. It keeps its place and its height, greyed, on the list's
-one timer (it joins a running one and never starts it again); one line says what happened and who did it
+another task or snoozed, by any task or by Walnut. It keeps its place and its height, greyed, for a
+minute of its own; one line says what happened and who did it
 ("Closed by Garden lead: <reason>. Moved to Done", "Snoozed until <time> by Garden lead"), its head says
 where it is now (Done, Wait; no word for one merged or moved, which lives on elsewhere) and nothing in it asks to be read. Its one key takes it back (Reopen,
 Unsnooze) or goes to the thread as it lives on (Show, for a merge or a move). Its Reply, mic and send are off

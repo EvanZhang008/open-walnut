@@ -58,6 +58,8 @@ export interface ClearAll {
   clear: ListClear | null;
   /** A write of his on the card `id` is on its way, till the end this returns runs, once. A newer act of his on a card that waits to go keeps it. */
   pressOut: (id: string) => () => void;
+  /** One of those is not answered yet. */
+  isOut: (id: string) => boolean;
 }
 
 /** `drawn`: the model as the page last drew it, never a press made since. `key`: the list; another one shown has nothing to put back. */
@@ -79,6 +81,7 @@ export function useClearAll({ on, listKey, m, drawn, setModel }: { on: boolean; 
       if (waits.current?.ids.has(id)) setAnswered((x) => x + 1);
     };
   }, []);
+  const isOut = useLeanCallback((id: string): boolean => out.current.has(id), []);
   // The focus goes on first to a card that stays (the key he pressed may leave). A stay drawn anew since the model he saw
   // (a press made in the same frame) is his newer act: it stays too. `more`: what a press before let go is the same Clear all.
   const letGo = useLeanCallback((seen: AckStays, staying: ReadonlySet<string>, from: HTMLElement | undefined, more: boolean): void => {
@@ -133,10 +136,10 @@ export function useClearAll({ on, listKey, m, drawn, setModel }: { on: boolean; 
     const back = [...cleared.m.stays.keys()].filter((id) => !m.stays.has(id));
     noteBack(back);
     drawnAtClear(back);
-    setModel((now) => putBack(now, cleared.m));
+    setModel((now) => putBack(now, cleared.m, Date.now()));
   }, [cleared, m]);
   const n = on ? greyedCount(m) : 0;
   const last = on && cleared?.key === listKey ? backCount(cleared.m) : 0;
   const clear = useMemo(() => (on ? { n, run, ready, back: last ? { n: last, run: undo } : null } : null), [on, n, last, run, ready, undo]);
-  return { clear, pressOut };
+  return { clear, pressOut, isOut };
 }

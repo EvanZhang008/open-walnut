@@ -56,7 +56,7 @@ const asksNothing = (t: OrgThread): boolean => !offersDecision(t);
 const isOver = (): boolean => true;
 
 function DecisionCard({ viewer, node, id, below, only }: ThreadRefCardProps & { only: DecisionOnly }) {
-  const { state, provide, greyed } = useAckStay(useOrgThreads(node, true), `ref:${node}:${id}`, { node, ...(only.keep ? { keep: only.keep } : {}), rests: only.past ? isOver : asksNothing, answeredAs: stayAnsweredInChat });
+  const { state, provide, greyed } = useAckStay(useOrgThreads(node, true), `ref:${node}:${id}`, { node, ...(only.keep ? { keep: only.keep } : {}), rests: only.past ? isOver : asksNothing, answeredAs: stayAnsweredInChat, noClock: true });
   const all = state.threads;
   const t = all?.find((x) => x.id === id && !x.owner);
   const { owner, now, shared, tasks, followUp } = useRefParts({ viewer, node, below, all, t });

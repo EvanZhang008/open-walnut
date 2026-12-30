@@ -2,12 +2,12 @@
  * The plan of one thread card's leave (experiment threads_close_motion): a plain fade where it
  * stands, then the cards below glide up into its place. One rule for every surface and every kind of
  * leave (2026-12-07, the user, after a card left as a solid striped grey box: he wants the card or
- * box he acknowledged to stay greyed in place for a few minutes, then go; nothing slides off):
+ * box he acknowledged to stay greyed in place for a minute, then go; nothing slides off):
  *
  *  - the stay comes before (ack-stay.ts: his Acknowledge or Follow up greys the card or box in place
  *    for ACK_STAY_MS; a card the node moved, merged or closed under his eyes stays greyed the same
- *    way, saying where it went: leave-motion.ts); this plan is what plays when the stay ends, and at
- *    once with the stays off. No grey box is ever drawn over a card;
+ *    way, saying where it went: leave-motion.ts); this plan is what plays at his Hide all, and at
+ *    once with the stays off. A card whose minute is over goes with no motion (stay-minute.ts). No grey box is ever drawn over a card;
  *  - it fades out steadily over OUT_MS from the moment it goes, never standing still;
  *  - once it is as faint as COVER_OPACITY, the cards below start to glide up, slow start and slow
  *    end (motion.css --ease-glide), for a time that grows with the distance (GLIDE_MS_PER_PX, at

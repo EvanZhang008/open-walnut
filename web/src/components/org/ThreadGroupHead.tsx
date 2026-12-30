@@ -7,8 +7,8 @@
  *
  * Its count is GroupCount, the one count every group head draws, folded or not: while cards of the
  * group stand greyed after his Acknowledge (experiment threads_ack_stays, ack-stay.ts) it leaves them
- * out at once and adds how many, by what greyed them, and one small ring with the time left before they
- * leave together: "Needs you 5, 2 acknowledged, 1 handled" and the ring (groupStayed). With
+ * out at once and adds how many, by what greyed them: "Needs you 5, 2 acknowledged, 1 handled"
+ * (groupStayed). Each leaves by itself, so the ring of the time left is on the card, not here (stay-ring.tsx). With
  * none greyed (the switch off too) it is the count alone. Needs you counts its cards that still need
  * him while the list says which those are (`needs`, thread-needs-him.ts): the Threads tab's number.
  *
@@ -17,15 +17,14 @@
  * the relatives are said after it in quiet words, never a second badge or dot: "26 + 16 related"
  * (`related`). Their rows are drawn as every other row: each says its own state. With none (the List, the Time views, a group with no relative) nothing is added.
  */
-import { memo, useContext, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react';
+import { useContext, type MouseEvent, type ReactNode } from 'react';
 import { DisclosureButton } from '@/components/controls';
 import { useLightCard } from './light-card';
 import { ACK_STAY_MS, type AckStays } from './ack-stay';
 import { stayedIn } from './ack-stay-draw';
+import { endOf } from './ack-stay-ends';
 import { closedHere } from './gone-stay';
 import { AckStayContext } from './useAckStay';
-import { RING_AFTER_ACK, RING_AFTER_GONE, RING_AFTER_PRESS } from './stay-words';
-import { fullMotion } from '@/utils/motion';
 
 export const GROUP_NEWS_LABEL = 'Something here is new for you';
 
@@ -68,10 +67,9 @@ export function GroupCount({ count, cards = [], needs, related = 0 }: Counted) {
   const more = related > 0 ? <span className="org-thread-group-related" data-testid="org-thread-group-related" title={RELATED_TITLE}>{relatedWords(related)}</span> : null;
   if (!greyed) return more ? <>{shown}{more}</> : shown;
   const { acked, ...took } = groupStayed(cards, m, greyed);
-  const pressed = [...m.stays.values()].filter((s) => !s.gone);
-  // The clock runs from his last press of any kind: "Acknowledge" only while every press of his is one.
-  const title = ringTitle(pressed.length > 0, pressed.every((s) => !s.word && !s.followed?.size));
-  return <>{shown}<AckStayRing words={stayedWords(acked, took.closed, took.other, took.moved, took.snoozed)} title={title} deadline={m.deadline} />{more}</>;
+  // The end of the last of them, for a group folded over its cards: each card carries its own.
+  const until = Math.max(...cards.flatMap((t) => (m.stays.get(t.id)?.whole ? endOf(m, t.id) ?? [] : [])));
+  return <>{shown}<span className="thread-ack-stay-head" data-testid="thread-ack-stay-head" data-ack-until={until} title={HEAD_TITLE}>{stayedWords(acked, took.closed, took.other, took.moved, took.snoozed)}</span>{more}</>;
 }
 
 /** What the head says of the rows that stand in its group only with their family, after its own count: "+ 16 related". Pure. */
@@ -94,62 +92,11 @@ export function groupStayed(cards: readonly { id: string }[], m: AckStays, greye
   return { acked: greyed - gone.length - other, closed, snoozed, moved: gone.length - closed - snoozed, other };
 }
 
-/**
- * The ring's hover text: when the greyed cards leave, from his last Acknowledge (`acksOnly`: every
- * press of his greyed in the list is one), from his last action (another press among them: the
- * head says "handled"), or from the first one that left while none of his is greyed in the list. Pure.
- */
-export const ringTitle = (pressed: boolean, acksOnly = true): string => `They leave together ${MINUTES} minutes ${!pressed ? RING_AFTER_GONE : acksOnly ? RING_AFTER_ACK : RING_AFTER_PRESS}`;
+const MINUTES = Math.round(ACK_STAY_MS / 60_000);
+/** Said on hover of what is greyed in a group. */
+export const HEAD_TITLE = `Each hides by itself ${MINUTES} ${MINUTES === 1 ? 'minute' : 'minutes'} after your last press on it`;
 
 /** What the head says of its greyed cards: "· 2 acknowledged", "· 3 closed", "· 2 acknowledged, 1 handled, 3 closed, 1 snoozed, 1 moved". Pure. */
 export function stayedWords(acked: number, closed: number, other = 0, moved = 0, snoozed = 0): string {
   return `\u00b7 ${[acked ? `${acked} acknowledged` : '', other ? `${other} handled` : '', closed ? `${closed} closed` : '', snoozed ? `${snoozed} snoozed` : '', moved ? `${moved} moved` : ''].filter(Boolean).join(', ')}`;
 }
-
-/**
- * The ring is a small pie of the time left: a circle of r = 4 drawn with a stroke as wide as the pie
- * (8 in a 16 box), so the time gone reads as a clear wedge from the first step. Its length: 2 pi r.
- */
-const RING = 25.13;
-const MINUTES = Math.round(ACK_STAY_MS / 60_000);
-/** The ring moves in this many steps, one style write each, never a frame in between (12: 25 s each). */
-export const RING_STEPS = 12;
-const STEP_MS = ACK_STAY_MS / RING_STEPS;
-
-/**
- * The ring's steps still to go with `left` ms left: one less than the steps left at once, so it
- * starts as a countdown already under way, never a plain full circle, and is empty at the end. Pure.
- */
-export const ringSteps = (left: number): number => Math.max(0, Math.min(RING_STEPS - 1, Math.floor((Math.max(0, left) - 1) / STEP_MS)));
-
-/**
- * "N acknowledged" (and "N handled", "N closed", "N moved": stayedWords) after a middle dot, and the ring of the time left, moving a step at a time: one
- * timeout to the next step, never per frame. With less motion (Reduce Motion, styles/motion.css's
- * data-motion) the ring is not drawn (thread-ack-stay.css) and nothing is timed. Kept while what it says is the same.
- */
-const AckStayRing = memo(function AckStayRing({ words, title, deadline }: { words: string; title: string; deadline: number | null }) {
-  const left = useRef<SVGCircleElement>(null);
-  useLayoutEffect(() => {
-    const c = left.current;
-    if (!c || deadline === null || !fullMotion()) return;
-    let id: ReturnType<typeof setTimeout> | undefined;
-    const step = () => {
-      const ms = deadline - Date.now();
-      const k = ringSteps(ms);
-      c.style.strokeDashoffset = (RING * (1 - k / RING_STEPS)).toFixed(2);
-      // The next write when the step changes (at k steps of STEP_MS left), none after the last.
-      if (k > 0) id = setTimeout(step, Math.max(50, ms - k * STEP_MS + 1));
-    };
-    step();
-    return () => clearTimeout(id);
-  }, [deadline]);
-  return (
-    <span className="thread-ack-stay-head" data-testid="thread-ack-stay-head" data-ack-until={deadline ?? undefined} title={title}>
-      {words}
-      <svg className="thread-ack-stay-ring" viewBox="0 0 16 16" aria-hidden="true">
-        <circle className="thread-ack-stay-ring-track" cx="8" cy="8" r="4" />
-        <circle ref={left} className="thread-ack-stay-ring-left" cx="8" cy="8" r="4" strokeDasharray={RING} />
-      </svg>
-    </span>
-  );
-});

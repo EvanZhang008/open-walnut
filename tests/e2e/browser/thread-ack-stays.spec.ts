@@ -1,28 +1,28 @@
 /**
- * An acknowledged card stays in place, greyed, until its list's one timer runs out, then the greyed
- * cards leave together (experiment threads_ack_stays: web/src/components/org/useAckStay.tsx,
- * ack-stay.ts, ack-stay-release.ts), through the built page, on a node's Threads in their groups:
+ * An acknowledged card stays in place, greyed, for one minute after his last press on it, then hides by itself
+ * (experiment threads_ack_stays: web/src/components/org/useAckStay.tsx, stay-minute.ts, ack-stay.ts;
+ * the card he reads as they go: thread-stay-minute.spec.ts), through the built page, on a node's Threads in their groups:
  *  - two cards acknowledged 2 s apart, the list scrolled down and up: no card on screen moves more
- *    than 1 px in the list until the timer ends; the second Acknowledge starts the one timer again;
- *    the group's head counts them out at once and shows "2 acknowledged" with its ring; the greyed
+ *    than 1 px in the list until a minute is over; the second Acknowledge leaves the first card its own end;
+ *    the group's head counts them out at once and says "2 acknowledged"; each has its ring; the greyed
  *    cards keep their size, their words read at 4.5:1 or more on their grey ground, their controls
- *    are gone and take no click; at the timer's end both leave in the same frame and the cards below
+ *    are gone and take no click; their minutes over, both are gone with no copy and the cards below
  *    move once;
- *  - a greyed card that gets news (reopened from elsewhere) is greyed no more, the other keeps the
- *    same timer;
- *  - with Reduce Motion they go at once, no copy drawn;
+ *  - a greyed card that gets news (reopened from elsewhere) is greyed no more, the other keeps
+ *    its end;
+ *  - with Reduce Motion they go the same way, no copy drawn;
  *  - with the switch off his Acknowledge plays today's close (a copy, no greyed card);
  *  - with every group folding (threads_fold_by_state, on in production): a greyed card in Needs you,
- *    counted out on its head; he folds the group: its head keeps the count and the ring, the cards
- *    still leave at the timer's end, and the count is right when he opens it again; a folded group
+ *    counted out on its head; he folds the group: its head keeps the count, the cards
+ *    still leave at their end, and the count is right when he opens it again; a folded group
  *    whose cards are all greyed shows no unread dot (they are acknowledged on the server already);
  *  - a greyed card stays text: its words can be selected; its controls take no focus and no click; it
  *    says "Acknowledged" as a status;
  *  - a watched card greys in Watching and in its group, and leaves both;
  *  - a card with two boxes, each with its own Acknowledge (threads_card_boxes, as on production): his
  *    press on one greys that box in place, no card on screen moves and the card keeps its height
- *    until the timer, which lets the box go in the one close; his press on the other later starts
- *    the timer again and greys the card as one; a question of his from elsewhere reads nothing: the
+ *    until its minute is over, which lets the box go; his press on the other later starts
+ *    the card's minute again and greys the card as one; a question of his from elsewhere reads nothing: the
  *    greyed box stays, the other reply keeps its Acknowledge and the card its place in Needs you;
  *    a fresh load shows the card without that box, read on the server; stills of a greyed box; a
  *    link in a greyed box's words takes the pointer, the keyboard and the click (it opens, the box
@@ -34,11 +34,10 @@
  *    written, and the closed fold holds the three; stills at 1280 light and dark; Clear all while his
  *    Undo on another card is still on its way: that card never plays a leave and is live in place once
  *    the server answers, the others leave in one close;
- *  - stills: light and dark at 1440x900 and 800x600 (two greyed cards with the ring; the moment after
+ *  - stills: light and dark at 1440x900 and 800x600 (two greyed cards with their rings; the moment after
  *    they left), a greyed card at phone width, and with every group folding at 1440 light and 800 dark.
- * The timer is one timeout to the end each greyed card and head carries (data-ack-until); a spec ends
- * it the way a page shown again after a sleep does: its clock moved to just past that end, then
- * visibilitychange (useAckStay.tsx armDeadline). Invented garden data, written
+ * How a test shortens the minute: each greyed card carries its end (data-ack-until), its head the last of its group; endTimer moves the
+ * page's clock (Date.now) more than 10 s past the last one and fires visibilitychange, as when the page is shown again after a sleep. Invented garden data, written
  * into each node's file before its first read.
  */
 import fs from 'node:fs'
@@ -212,14 +211,13 @@ async function acknowledge(page: Page, id: string): Promise<void> {
   await answered
 }
 
-/** The ends of the list's timers on the page: each greyed card and head carries its list's (data-ack-until). */
+/** The ends on the page: each greyed card's own, and each head's last of its group (data-ack-until). */
 async function untils(page: Page): Promise<number[]> {
   return page.evaluate((rail) => [...new Set(Array.from(document.querySelectorAll<HTMLElement>(`${rail} [data-ack-until]`)).map((e) => Number(e.dataset.ackUntil)))], RAIL)
 }
 /**
- * The timer runs out now: the page's clock (Date.now) moves to just past the latest end, and the page
- * hears visibilitychange, as when it is shown again after a sleep; within LATE_MS of the end, so the
- * cards leave in their motion. How many ends there were.
+ * Every minute is over now: the page's clock (Date.now) moves more than 10 s past the latest end, and the page
+ * hears visibilitychange, as when it is shown again after a sleep, so they go wherever he had scrolled. How many ends there were.
  */
 async function endTimer(page: Page): Promise<number> {
   return page.evaluate((rail) => {
@@ -227,7 +225,7 @@ async function endTimer(page: Page): Promise<number> {
     if (!ends.length) return 0
     const w = window as unknown as { __ackReal?: () => number; __ackShift?: number }
     if (!w.__ackReal) { const real = Date.now.bind(Date); w.__ackReal = real; w.__ackShift = 0; Date.now = () => real() + w.__ackShift! }
-    w.__ackShift! += Math.max(0, Math.max(...ends) + 50 - Date.now())
+    w.__ackShift! += Math.max(0, Math.max(...ends) + 11_000 - Date.now())
     document.dispatchEvent(new Event('visibilitychange'))
     return ends.length
   }, RAIL)
@@ -285,7 +283,7 @@ function contrast(a: string, b: string): number {
   return (x! + 0.05) / (y! + 0.05)
 }
 
-/** The group a card is drawn in: its head's count and its "N acknowledged" with the ring. */
+/** The group a card is drawn in: its head's count and its "N acknowledged" (`ring`: a ring is drawn there, which none is since each card has its own). */
 async function headOf(card: Locator): Promise<{ count: string; stay: string | null; ring: boolean }> {
   return card.evaluate((el) => {
     const g = el.closest('[data-testid="org-thread-group"]')!
@@ -295,7 +293,7 @@ async function headOf(card: Locator): Promise<{ count: string; stay: string | nu
   })
 }
 
-test('two cards acknowledged 2 s apart stay greyed in place while he scrolls, under one timer, then leave together', async ({ page }) => {
+test('two cards acknowledged 2 s apart stay greyed in place while he scrolls, each for its own minute, then are gone with no copy', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   const c = CASES[0]!
@@ -310,18 +308,20 @@ test('two cards acknowledged 2 s apart stay greyed in place while he scrolls, un
   await acknowledge(page, a)
   await expect(page.locator(`${cardSel(a)}[data-ack-stay]`)).toHaveCount(1)
   const first = await untils(page)
-  expect(first, 'one timer for the list').toHaveLength(1)
+  expect(first, 'one end, its card\'s and its head\'s').toHaveLength(1)
   await page.waitForTimeout(2_000)
   await acknowledge(page, b)
   await expect(page.locator(`${cardSel(b)}[data-ack-stay]`)).toHaveCount(1)
   const second = await untils(page)
-  expect(second, 'still one timer for the list').toHaveLength(1)
-  expect(second[0]!, 'his second Acknowledge started it again').toBeGreaterThanOrEqual(first[0]! + 1_900)
-  // The head counts them out at once, with how many and the ring.
+  expect(second, 'an end of its own').toHaveLength(2)
+  expect(Math.min(...second), 'the first card keeps its end').toBe(first[0]!)
+  expect(Math.max(...second), 'the second one\'s is its own press\'s').toBeGreaterThanOrEqual(first[0]! + 1_900)
+  for (const id of [a, b]) await expect(page.locator(cardSel(id)).getByTestId('thread-ack-stay-ring'), 'its own ring').toHaveCount(1)
+  // The head counts them out at once, with how many.
   const head = await headOf(page.locator(cardSel(a)))
   expect(Number(head.count)).toBe(Number(before.count) - 2)
   expect(head.stay).toBe('\u00b7 2 acknowledged')
-  expect(head.ring).toBe(true)
+  expect(head.ring).toBe(false)
   // The greyed look: same size, words readable on the grey, controls gone, its label inside.
   for (const id of [a, b]) {
     const card = page.locator(cardSel(id))
@@ -354,11 +354,11 @@ test('two cards acknowledged 2 s apart stay greyed in place while he scrolls, un
   const { frames: held, copies: heldCopies } = await stopRecord(page)
   expect(held.length).toBeGreaterThan(30)
   const moves = moved(held)
-  console.log('ackstay moved before the timer', JSON.stringify(moves))
-  for (const [id, px] of Object.entries(moves)) expect(px, `card ${id} moved in its list before the timer ran out`).toBeLessThanOrEqual(1)
-  expect(heldCopies.most, 'no copy plays before the timer').toBe(0)
-  // Nothing runs per frame while they wait: no animation on the page's root or in the list (the timer
-  // is one timeout, the ring moves in steps), and the ring starts as a countdown already under way.
+  console.log('ackstay moved before the end', JSON.stringify(moves))
+  for (const [id, px] of Object.entries(moves)) expect(px, `card ${id} moved in its list before its minute was over`).toBeLessThanOrEqual(1)
+  expect(heldCopies.most, 'no copy plays before the end').toBe(0)
+  // Nothing runs per frame while they wait: no animation on the page's root or in the list (the clock
+  // is one timeout, a ring moves in steps), and the ring starts as a countdown already under way.
   const waiting = await page.evaluate((rail) => document.getAnimations().filter((x) => {
     const t = (x.effect as KeyframeEffect | null)?.target
     // A hover's short CSS transition is no wait's work.
@@ -367,11 +367,11 @@ test('two cards acknowledged 2 s apart stay greyed in place while he scrolls, un
   expect(waiting, 'no animation runs while the cards wait').toBe(0)
   const offset = await page.locator(`${RAIL} .thread-ack-stay-ring-left`).first().evaluate((el) => parseFloat(getComputedStyle(el).strokeDashoffset))
   expect(offset, 'the ring shows time already gone').toBeGreaterThan(1)
-  // The timer runs out: both leave in the same frame, one motion.
+  // Their minutes are over: both leave in the same frame, no motion.
   await page.locator(cardSel(a)).evaluate((el) => el.scrollIntoView({ block: 'start' }))
   await framesDrawn(page, 4)
   await record(page)
-  expect(await endTimer(page)).toBe(1)
+  expect(await endTimer(page)).toBe(2)
   await expect(page.locator(cardSel(a))).toHaveCount(0)
   await expect(page.locator(cardSel(b))).toHaveCount(0)
   await expect(rail.locator('[data-testid="thread-leaving"]')).toHaveCount(0, { timeout: 15_000 })
@@ -379,9 +379,7 @@ test('two cards acknowledged 2 s apart stay greyed in place while he scrolls, un
   const { frames: out, copies } = await stopRecord(page)
   const goneAt = (id: string) => out.findIndex((f) => !f.greyed.includes(id))
   expect(goneAt(a), 'both leave in the same frame').toBe(goneAt(b))
-  expect(copies.ids.sort(), 'the copies are the two cards').toEqual([a, b].sort())
-  expect(copies.most, 'both copies play the one close').toBe(2)
-  expect(startSpread(copies), `their fades start in the same frame (starts ${JSON.stringify(copies.starts)})`).toBeLessThanOrEqual(ONE_FRAME_MS)
+  expect(copies.most, 'no copy plays a leave').toBe(0)
   // The card below them moves once: up, never back.
   const ys = out.map((f) => f.cards[below]).filter((y): y is number => y !== undefined)
   for (let i = 1; i < ys.length; i++) expect(ys[i]!, `the card below, frame ${i}`).toBeLessThanOrEqual(ys[i - 1]! + 0.5)
@@ -391,7 +389,7 @@ test('two cards acknowledged 2 s apart stay greyed in place while he scrolls, un
   expect(errors).toEqual([])
 })
 
-test('a greyed card that gets news is greyed no more; the other keeps the same timer', async ({ page, request }) => {
+test('a greyed card that gets news is greyed no more; the other keeps its end', async ({ page, request }) => {
   const c = CASES[1]!
   const { ids, lead } = nodes.get(c.name)!
   await openLead(page, c)
@@ -404,26 +402,23 @@ test('a greyed card that gets news is greyed no more; the other keeps the same t
   await send(request, 'patch', `/api/v1/tasks/${lead}/threads/${a}`, { reopen: true })
   await expect(page.locator(`${RAIL} [data-thread-id="${a}"][data-ack-stay]`)).toHaveCount(0, { timeout: 30_000 })
   await expect(page.locator(`${cardSel(b)}[data-ack-stay]`)).toHaveCount(1)
-  const still = await untils(page)
-  expect(still).toEqual(timer)
+  expect(await untils(page), 'its end as it was').toEqual([Math.max(...timer)])
 })
 
-// One leave rule (close-motion.ts closePlan): with Reduce Motion the greyed cards let go fade fast
-// where they stand, as any card that leaves does, and nothing glides (2026-12-08: no longer gone at once).
-test('with Reduce Motion the greyed cards fade fast where they stand when the timer ends, nothing glides', async ({ page }) => {
+test('with Reduce Motion a greyed card is gone at its end with no copy, nothing glides, and it has no ring', async ({ page }) => {
   const c = CASES[2]!
   const ids = nodes.get(c.name)!.ids
   await openLead(page, c)
   await acknowledge(page, ids[1]!)
   await expect(page.locator(`${cardSel(ids[1]!)}[data-ack-stay]`)).toHaveCount(1)
+  await expect(page.locator(cardSel(ids[1]!)).getByTestId('thread-ack-stay-ring')).toBeHidden()
   await record(page)
   expect(await endTimer(page)).toBe(1)
   await expect(page.locator(cardSel(ids[1]!))).toHaveCount(0)
   await expect(page.locator(`${RAIL} [data-testid="thread-leaving"]`)).toHaveCount(0, { timeout: 5_000 })
   await framesDrawn(page, 4)
   const { frames, copies } = await stopRecord(page)
-  // A fast fade where it stands (MOTION_MS.fast), one copy at a time.
-  expect(copies.most, 'one copy').toBeLessThanOrEqual(1)
+  expect(copies.most, 'no copy').toBe(0)
   // Each card below takes its place in one step: never a top between where it stood and where it ends.
   for (const id of new Set(frames.flatMap((f) => Object.keys(f.cards)))) {
     const tops = frames.map((f) => f.cards[id]).filter((y): y is number => y !== undefined)
@@ -534,7 +529,7 @@ test('a watched card greys in Watching and in its group, and leaves both', async
 /** A group of the rail by its name (Needs you is "needs"), and its folding head. */
 const groupOf = (rail: Locator, g: string) => rail.locator(`section[data-testid="org-thread-group"][data-group="${g}"]`)
 
-test('with every group folding: a greyed card in Needs you leaves at the timer while its group is folded, and the count is right on opening it', async ({ page }) => {
+test('with every group folding: a greyed card in Needs you leaves at its end while its group is folded, and the count is right on opening it', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   const c = caseOf('fold')
@@ -555,14 +550,13 @@ test('with every group folding: a greyed card in Needs you leaves at the timer w
   }
   await expect(count).toHaveText(String(before - 2))
   await expect(stay).toHaveText('\u00b7 2 acknowledged')
-  // He folds Needs you: its head keeps the count, the words and the ring.
+  // He folds Needs you: its head keeps the count and the words.
   await head.click()
   await expect(review).toHaveAttribute('data-open', 'false')
   await expect(page.locator(cardSel(a))).toHaveCount(0)
   await expect(count).toHaveText(String(before - 2))
   await expect(stay).toHaveText('\u00b7 2 acknowledged')
-  await expect(stay.locator('svg circle')).toHaveCount(2)
-  // The timer runs out while it is folded: they leave, the count stays right.
+  // Their minutes are over while it is folded: they leave, the count stays right.
   expect(await endTimer(page)).toBe(1)
   await expect(stay).toHaveCount(0)
   await expect(count).toHaveText(String(before - 2))
@@ -596,7 +590,7 @@ test('with every group folding, a folded group whose cards are all greyed shows 
   await expect(head.getByTestId('org-thread-group-count')).toHaveText('0')
   await expect(head.getByTestId('thread-ack-stay-head')).toHaveText('\u00b7 2 acknowledged')
   await expect(head.getByTestId('org-thread-group-unread')).toHaveCount(0)
-  // At the timer's end the group has nothing left to draw.
+  // Their minutes over, the group has nothing left to draw.
   expect(await endTimer(page)).toBe(1)
   await expect(review).toHaveCount(0)
 })
@@ -626,7 +620,7 @@ async function twoBoxCard(page: Page, c: Case): Promise<{ rail: Locator; id: str
   return { rail, id, card, boxes }
 }
 
-test('a box he acknowledges stays greyed in place: nothing moves, the card keeps its height, until the timer lets the box go', async ({ page }) => {
+test('a box he acknowledges stays greyed in place: nothing moves, the card keeps its height, until its minute is over', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   const c = caseOf('box-hold')
@@ -654,24 +648,24 @@ test('a box he acknowledges stays greyed in place: nothing moves, the card keeps
   await framesDrawn(page, 30)
   const { frames: held, copies: heldCopies } = await stopRecord(page)
   const moves = moved(held)
-  console.log('ackstay box moved before the timer', JSON.stringify(moves))
-  for (const [cid, px] of Object.entries(moves)) expect(px, `card ${cid} moved before the timer`).toBeLessThanOrEqual(1)
-  expect(heldCopies.most, 'no copy before the timer').toBe(0)
+  console.log('ackstay box moved before the end', JSON.stringify(moves))
+  for (const [cid, px] of Object.entries(moves)) expect(px, `card ${cid} moved before the end`).toBeLessThanOrEqual(1)
+  expect(heldCopies.most, 'no copy before the end').toBe(0)
   expect((await card.boundingBox())!.height, 'the card keeps its height').toBeCloseTo(before, 0)
-  // The timer runs out: the box leaves in the one close, the card stays with its other box.
+  // Its minute is over: the box leaves, the card stays with its other box.
   await card.evaluate((el) => el.scrollIntoView({ block: 'start' }))
   await framesDrawn(page, 4)
   await watchCopies(page, 'body', 'thread-entry-leaving')
   expect(await endTimer(page)).toBe(1)
   await expect(card.locator(`[data-testid="org-thread-boxes"] > ol [data-ack-id="${boxes[0]}"]`)).toHaveCount(0, { timeout: 10_000 })
-  expect((await stopCopies(page)).most, 'the box left in the close motion').toBeGreaterThan(0)
+  expect((await stopCopies(page)).most, 'no copy of the box plays a leave').toBe(0)
   await expect(card).toHaveCount(1)
   await expect(card.locator(`[data-ack-id="${boxes[1]}"] [data-testid="org-thread-entry-ack"]`)).toBeVisible()
   await expect(rail.locator('[data-ack-stay-box]')).toHaveCount(0)
   expect(errors).toEqual([])
 })
 
-test('his press on the other box later starts the timer again and greys the card as one; at the timer it leaves in one close', async ({ page }) => {
+test('his press on the other box later starts the card\'s minute again and greys the card as one; at its end it is gone', async ({ page }) => {
   const c = caseOf('box-both')
   const { rail, id, card, boxes } = await twoBoxCard(page, c)
   await acknowledgeBox(page, id, boxes[0]!)
@@ -687,13 +681,13 @@ test('his press on the other box later starts the timer again and greys the card
   expect(second[0]!).toBeGreaterThanOrEqual(first[0]! + 1_900)
   await framesDrawn(page, 20)
   const { frames: held } = await stopRecord(page)
-  for (const [cid, px] of Object.entries(moved(held))) expect(px, `card ${cid} moved before the timer`).toBeLessThanOrEqual(1)
+  for (const [cid, px] of Object.entries(moved(held))) expect(px, `card ${cid} moved before the end`).toBeLessThanOrEqual(1)
   await record(page)
   expect(await endTimer(page)).toBe(1)
   await expect(card).toHaveCount(0)
   await expect(rail.locator('[data-testid="thread-leaving"]')).toHaveCount(0, { timeout: 15_000 })
   const { copies } = await stopRecord(page)
-  expect(copies.most, 'the card left in one close').toBe(1)
+  expect(copies.most, 'no copy plays a leave').toBe(0)
 })
 
 /** One box of the card greyed, then news on another part of it: drawn at once, the greyed box stays, the other box is live. */
@@ -745,7 +739,7 @@ async function filedInWorking(rail: Locator, card: Locator): Promise<void> {
 
 // What he asks from elsewhere reads nothing by itself (docs/reference/threads.md), so it ends no stay and greys no card:
 // only his own press on the last reply does, and then the card goes where the list holds it.
-test('news on another part of the card is drawn at once and keeps the greyed box; with the Hide all key, his question from elsewhere reads nothing, and his Acknowledge of the last reply greys the card where it stands until his Hide all', async ({ page, request }) => {
+test('news on another part of the card is drawn at once and keeps the greyed box; with the Hide all key, his question from elsewhere reads nothing, and his Acknowledge of the last reply greys the card where it stands until its minute is over', async ({ page, request }) => {
   const c = caseOf('box-news-key')
   const { rail, id, card, boxes, group, top } = await newsBesideGreyedBox(page, request, c)
   await asksElsewhere(request, c, id)
@@ -755,11 +749,8 @@ test('news on another part of the card is drawn at once and keeps the greyed box
   await expect(card, 'the card is greyed whole').toHaveAttribute('data-ack-stay', '')
   expect(await drawnGroup(card), 'in the group it was drawn in').toBe(group)
   await expect(groupOf(rail, 'working'), 'not filed in Working while its stay holds it').toHaveCount(0)
-  // No clock takes it away: only his Clear all does, and then it is filed where the list now holds it.
+  // Its minute over, with the key too, it is filed where the list now holds it.
   await endTimer(page)
-  await framesDrawn(page, 10)
-  await expect(card, 'greyed past its clock').toHaveAttribute('data-ack-stay', '')
-  await card.getByTestId('thread-ack-stay-clear').click()
   await filedInWorking(rail, card)
 })
 
@@ -1085,8 +1076,8 @@ for (const name of ['clear', 'clear-dark']) {
   })
 }
 
-// The page stays still (the user, 2026-12-23): with the Clear all key no clock takes a greyed card away.
-test('with Hide all on, a greyed card stays past its timer, same place and height, and leaves only at his Hide all', async ({ page, request }) => {
+// Each greyed card hides by itself, the key there or not (stay-minute.ts).
+test('with Hide all on, greyed cards hide by themselves once their minutes are over, no copy drawn, and the key goes with the last', async ({ page, request }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   const release = await holdServerFlags(request, walnutHomeOfRun, { threads_ack_stays: true })
@@ -1099,18 +1090,13 @@ test('with Hide all on, a greyed card stays past its timer, same place and heigh
     await pins.get(page)!.set({ threads_ack_clear: true })
     for (const id of [a, b]) await acknowledge(page, id)
     await expect(rail.locator('[data-ack-stay]')).toHaveCount(2)
-    await expect(page.locator(cardSel(a)).getByTestId('thread-ack-stay-clear')).toHaveCount(1)
-    const was = await places(page)
-    const height = (await page.locator(cardSel(a)).boundingBox())!.height
-    expect(await endTimer(page), 'the list still carries one end').toBe(1)
-    await framesDrawn(page, 30)
-    await expect(rail.locator('[data-ack-stay]'), 'both stay greyed past the end').toHaveCount(2)
-    await expect(rail.locator('[data-testid="thread-leaving"]')).toHaveCount(0)
-    const now = await places(page)
-    for (const id of Object.keys(was)) expect(now[id]!, `card ${id} did not move`).toBeCloseTo(was[id]!, 0)
-    expect((await page.locator(cardSel(a)).boundingBox())!.height, 'the greyed card keeps its height').toBeCloseTo(height, 0)
-    await page.locator(cardSel(a)).getByTestId('thread-ack-stay-clear').click()
+    await expect(rail.getByTestId('thread-ack-stay-clear')).toHaveCount(1)
+    await watchCopies(page, 'body')
+    expect(await endTimer(page), 'an end each').toBe(2)
     for (const id of [a, b]) await expect(page.locator(cardSel(id))).toHaveCount(0)
+    await framesDrawn(page, 10)
+    expect((await stopCopies(page)).most, 'no copy plays a leave').toBe(0)
+    await expect(rail.getByTestId('thread-ack-stay-clear'), 'nothing is left to hide').toHaveCount(0)
     expect(errors).toEqual([])
   } finally {
     await release(request)

@@ -34,6 +34,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, type FocusEvent, type Poin
 import type { OrgThread } from '@/api/org-threads';
 import { useHeldInWindow } from '@/hooks/useHeldInWindow';
 import { justBack } from './ack-stay-release';
+import { minuteGoes } from './minute-going';
 import { useKeysBelow } from './keys-below';
 import { useLightCard } from './light-card';
 import { useScrollAnchor } from '@/hooks/useScrollAnchor';
@@ -143,6 +144,8 @@ export function readFocus(root: HTMLElement, doc: Pick<Document, 'activeElement'
 export function readCard(root: HTMLElement | null, pointer: { x: number; y: number } | null, doc: Pick<Document, 'activeElement' | 'body' | 'elementFromPoint'> = document, moved = false, pressed: Element | null = null): Element | null {
   if (!root) return null;
   const focus = readFocus(root, doc);
+  // Cards leave by their own minute: none of the pointer, a key's focus or his last press says where he reads then (minute-going.ts).
+  if (minuteGoes()) return focus && isTypingField(focus) ? focus.closest(THREAD_CARD_ROWS) ?? focus : null;
   if (focus && !(moved && pointer && !isTypingField(focus))) return focus.closest(THREAD_CARD_ROWS) ?? focus;
   const hit = pointer && doc.elementFromPoint(pointer.x, pointer.y);
   const card = hit && root.contains(hit) ? hit.closest(THREAD_CARD_ROWS) : null;

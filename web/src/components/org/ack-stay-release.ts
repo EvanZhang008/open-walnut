@@ -1,6 +1,6 @@
 /**
- * The greyed cards of a list leave together (experiment threads_ack_stays, ack-stay.ts): the list's
- * timer ran out and React takes them out in one commit. The close motion (leave-motion.ts) plays that
+ * The greyed cards of a list are let go (experiment threads_ack_stays, ack-stay.ts). By its own minute a card goes in one commit
+ * with no motion (`still`: stay-minute.ts). At his Hide all React takes them out in one commit, and the close motion (leave-motion.ts) plays that
  * as ONE close of all of them: they fade together
  * and the cards below glide up once, every copy leaving the flow in the same task, the lowest first,
  * so none is drawn where a copy above it left room (close-motion.ts closePlan). Several at once, or
@@ -26,7 +26,7 @@ const released = new Map<string, number>();
 const boxKey = (threadId: string, ackId: string): string => `${threadId}\n${ackId}`;
 
 function prune(now: number): void {
-  for (const [id, at] of released) if (now - at > RELEASE_MS) released.delete(id);
+  for (const [id, at] of released) if (now - at > RELEASE_MS) { released.delete(id); still.delete(id); }
 }
 
 /** What else keeps a card at its place (thread-reply-held.ts) hears its release here, before React draws it. */
@@ -41,12 +41,21 @@ export function letGoOf(ids: readonly string[]): void {
   if (ids.length) for (const fn of heard) fn(ids);
 }
 
-/** The list's timer ran out: these threads' cards, and these boxes (`[thread id, ack id]`) of cards that stay, leave in the next commit. */
-export function noteReleased(ids: readonly string[], boxes: ReadonlyArray<readonly [string, string]> = [], now: number = performance.now()): void {
+/** What a minute's end lets go: whole cards, and boxes (`[thread id, ack id]`) of cards that stay. */
+export interface MinuteOver { ids: readonly string[]; boxes: ReadonlyArray<readonly [string, string]> }
+const minutes = new Set<(went: MinuteOver) => void>();
+/** `fn` is told what a minute's end lets go, before React draws it: a list that keeps what he handled where it is lets it go in that same commit. Returns its stop. */
+export function onMinuteOver(fn: (went: MinuteOver) => void): () => void { minutes.add(fn); return () => { minutes.delete(fn); }; }
+
+/** Of those, the ones that go in one commit with no motion: a card's minute was over (stay-minute.ts). */
+const still = new Set<string>();
+/** These threads' cards, and these boxes (`[thread id, ack id]`) of cards that stay, leave in the next commit; `still`: with no motion. */
+export function noteReleased(ids: readonly string[], boxes: ReadonlyArray<readonly [string, string]> = [], how: { still?: boolean; now?: number } = {}): void {
+  const now = how.now ?? performance.now();
   prune(now);
-  for (const id of ids) released.set(id, now);
-  for (const [id, ack] of boxes) released.set(boxKey(id, ack), now);
+  for (const key of [...ids, ...boxes.map(([id, ack]) => boxKey(id, ack))]) { released.set(key, now); if (how.still) still.add(key); else still.delete(key); }
   letGoOf(ids);
+  if (how.still) for (const fn of [...minutes]) fn({ ids, boxes });
 }
 
 /**
@@ -59,7 +68,7 @@ const cleared = new Map<string, number>();
 export function noteCleared(threads: Iterable<string>, ids: readonly string[], boxes: ReadonlyArray<readonly [string, string]>, now: number = performance.now()): void {
   for (const [id, at] of cleared) if (now - at > RELEASE_MS) cleared.delete(id);
   for (const id of threads) cleared.set(id, now);
-  noteReleased(ids, boxes, now);
+  noteReleased(ids, boxes, { now });
 }
 const back = new Map<string, number>();
 /** His Undo of a Clear all put this thread back just now: it stands where it stood (kept-order.ts). */
@@ -102,10 +111,10 @@ export function releasedBoxAt(threadId: string, ackId: string): number | null {
 
 /**
  * An answer of a live card in `root` that leaves it while the card stays (leave-motion.ts plays it as
- * one close): one he acknowledged alone, or a greyed box its list's timer let go. Its thread and the
- * id its Acknowledge sent, else null. With the Clear all key a box he acknowledged stays greyed, and only that key
- * takes it: one that news took is no act of his, so no close holds the scroll and the keeper holds the line he reads
- * (2026-12-29: a greyed update went over the answer he read, and the close brought that answer up 125 px).
+ * one close): one he acknowledged alone, or a greyed box let go by his Hide all. Its thread and the id its
+ * Acknowledge sent, else null. With the Hide all key a box he acknowledged stays greyed till that key or the end of its
+ * minute takes it: one that news took, or its minute, is no act of his, so no close holds the scroll and the keeper holds
+ * the line he reads (2026-12-29: a greyed update went over the answer he read, and the close brought that answer up 125 px).
  */
 export function ownEntry(r: Removed, root: HTMLElement): { threadId: string; ackId: string } | null {
   if (!r.node.matches(ENTRY_ROWS) || !(r.parent instanceof HTMLElement)) return null;
@@ -125,6 +134,13 @@ function boxOf(r: Removed): [string, string] | null {
   return id && ack ? [id, ack] : null;
 }
 
+/** What went goes with no motion: every card in it, or the box it is, was let go by its own minute. Its copy would keep the room the reading line is held against. */
+export function goesStill(r: Removed): boolean {
+  prune(performance.now());
+  const cards = cardsIn(r.node), box = cards.length ? null : boxOf(r);
+  return cards.length ? cards.every((c) => still.has(c.dataset.threadId ?? '')) : !!box && still.has(boxKey(...box));
+}
+
 /** When the timer let one of `ids` go lately, else null. */
 export function releasedAt(ids: readonly string[]): number | null {
   const now = performance.now();
@@ -136,7 +152,7 @@ export function releasedAt(ids: readonly string[]): number | null {
 
 /**
  * What went in this commit is a release: some card or box went, and every card and every box (a row
- * with an Acknowledge of a card that stays) that went was let go by its list's timer.
+ * with an Acknowledge of a card that stays) that went was let go at the end of its minute.
  */
 export function isRelease(removed: readonly Removed[]): boolean {
   const ids = removed.flatMap((r) => cardsIn(r.node).map((c) => c.dataset.threadId ?? ''));

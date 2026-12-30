@@ -2,12 +2,12 @@
  * A list's hold of the cards he acknowledges (web/src/components/org/useAckStay.tsx, experiment
  * threads_ack_stays), with real React on a DOM and the timer on fake clocks: the server hears the
  * Acknowledge at once and the card is never taken away in his frame, the greyed card is drawn from
- * its row at his click, one timer per list starts again at each Acknowledge and lets them all go
- * together, news takes one card out without moving the others' timer, a refused write brings the card
- * back (and the timer's end its press replaced), unmounting or another node drops every greyed card,
+ * its row at his click, each card leaves one minute after its own last press and a press on another card
+ * changes nothing of it, news takes one card out without moving the others' end, a refused write brings
+ * the card back, unmounting or another node drops every greyed card,
  * a hidden tab or a sleep past the end lets them go at once with no motion when the page is shown,
- * two lists on one page keep a timer each, his words from a box's own field grey that box and never
- * the card whole (from its last box the card keeps its place until the timer), and with the switch
+ * two lists on one page keep a clock each, his words from a box's own field grey that box and never
+ * the card whole (from its last box the card keeps its place until its minute is over), and with the switch
  * off the list's own state is passed on untouched. Invented garden data.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -129,21 +129,24 @@ describe('switch on', () => {
     expect(drawn(GATE.id).closed).toBeTruthy()
     expect(vi.getTimerCount()).toBe(0)
   })
-  it('each further Acknowledge starts it again, and both go together', async () => {
+  it('a second card acknowledged at 50 s leaves the first its own end, and goes at its own', async () => {
     await draw([BEANS, SHED])
     await ackOn(BEANS.id)
-    await advance(60_000)
+    await advance(50_000)
     await ackOn(SHED.id)
     await draw([acked(BEANS), acked(SHED)])
-    await advance(ACK_STAY_MS - 60_000 + 1)
+    await advance(ACK_STAY_MS - 50_000 - 1)
     expect(drawn(BEANS.id)).toBe(BEANS)
-    await advance(60_000 - 2)
-    expect(drawn(SHED.id)).toBe(SHED)
     await advance(1)
     expect(drawn(BEANS.id).closed).toBeTruthy()
+    expect(drawn(SHED.id), 'its own minute runs on').toBe(SHED)
+    await advance(50_000 - 1)
+    expect(drawn(SHED.id)).toBe(SHED)
+    await advance(1)
     expect(drawn(SHED.id).closed).toBeTruthy()
+    expect(vi.getTimerCount()).toBe(0)
   })
-  it('news takes one card out, the other keeps its timer', async () => {
+  it('news takes one card out, the other keeps its end', async () => {
     await draw([BEANS, SHED])
     await ackOn(BEANS.id)
     await ackOn(SHED.id)
@@ -177,18 +180,18 @@ describe('switch on', () => {
     await draw([acked(BEANS)], 'node-orchard')
     expect(drawn(BEANS.id).closed).toBeTruthy()
   })
-  it('a refused write on his last press puts back the end the press before it set', async () => {
+  it('a refused write on another card changes nothing of the first one\'s end', async () => {
     await draw([BEANS, SHED])
     await ackOn(BEANS.id)
-    await advance(60_000)
+    await advance(20_000)
     ok = false
     await ackOn(SHED.id)
     await draw([acked(BEANS), SHED])
     expect(drawn(SHED.id)).toBe(SHED)
-    await advance(ACK_STAY_MS - 60_000 - 1)
+    await advance(ACK_STAY_MS - 20_000 - 1)
     expect(drawn(BEANS.id)).toBe(BEANS)
     await advance(1)
-    expect(drawn(BEANS.id).closed, 'gone at the first press\'s end, not a minute later').toBeTruthy()
+    expect(drawn(BEANS.id).closed, 'gone at the end of its own press').toBeTruthy()
   })
 })
 
@@ -207,17 +210,17 @@ describe('a hidden tab or a sleep', () => {
     expect(drawn(BED.id)).toBe(BED)
     await pageShown(true)
     expect(drawn(BED.id).closed).toBeTruthy()
-    expect(releasedAt([BED.id]), 'no motion half run: they are simply gone').toBeNull()
+    expect(releasedAt([BED.id]), 'told as let go, so it gets no leaving line').not.toBeNull()
     expect(vi.getTimerCount()).toBe(0)
   })
-  it('its timeout firing while the page is hidden lets them go with no motion', async () => {
+  it('its timeout firing while the page is hidden lets them go', async () => {
     await draw([HOSE])
     await ackOn(HOSE.id)
     await draw([acked(HOSE)])
     await pageShown(false)
     await advance(ACK_STAY_MS)
     expect(drawn(HOSE.id).closed).toBeTruthy()
-    expect(releasedAt([HOSE.id])).toBeNull()
+    expect(releasedAt([HOSE.id])).not.toBeNull()
   })
   it('shown again before the end: it waits for the rest only', async () => {
     await draw([POT])
@@ -231,7 +234,7 @@ describe('a hidden tab or a sleep', () => {
     expect(drawn(POT.id)).toBe(POT)
     await advance(1)
     expect(drawn(POT.id).closed).toBeTruthy()
-    expect(releasedAt([POT.id]), 'on time: they leave in the one motion').not.toBeNull()
+    expect(releasedAt([POT.id])).not.toBeNull()
   })
 })
 
@@ -244,7 +247,7 @@ describe('a box he acknowledges while its card stays', () => {
   const BOX2 = { ack_answers: [{ id: 'tm-plot0000002', at: iso(-4) }] }
   // The list as the server files box 1 read (core/org/thread-answer-ack.ts: readAt on its message).
   const read1 = { ...PLOT, messages: PLOT.messages.map((m, i) => (i === 0 ? { ...m, readAt: iso(0) } : m)) } as Thread
-  it('hears it at once, the card drawn as it stood (its box greyed in it) until the timer, whose end lets the box go', async () => {
+  it('hears it at once, the card drawn as it stood (its box greyed in it) until its minute is over, which lets the box go', async () => {
     await draw([PLOT])
     await act(async () => { await out!.state.update(PLOT.id, BOX1, 'card-1') })
     // Never taken away in his frame (no card); told the row the server files (boxPressMoved).
@@ -257,7 +260,7 @@ describe('a box he acknowledges while its card stays', () => {
     expect(drawn(PLOT.id)).toBe(read1)
     expect(releasedBoxAt(PLOT.id, 'tm-plot0000001'), 'the close motion is told the box goes').not.toBeNull()
   })
-  it('a box press the server files as taking the card from its group greys the card whole, drawn as at the press, until the timer', async () => {
+  it('a box press the server files as taking the card from its group greys the card whole, drawn as at the press, until its minute is over', async () => {
     await draw([PLOT])
     // The server read both (a reply shared them) and filed the card as his Acknowledge: closed.
     const filed = acked({ ...PLOT, messages: PLOT.messages.map((m) => ({ ...m, readAt: iso(0) })) } as Thread)
@@ -271,7 +274,7 @@ describe('a box he acknowledges while its card stays', () => {
     expect(drawn(PLOT.id)).toBe(PLOT)
     await advance(1)
     expect(drawn(PLOT.id)).toBe(filed)
-    expect(releasedAt([PLOT.id]), 'it leaves in the one motion').not.toBeNull()
+    expect(releasedAt([PLOT.id]), 'it leaves at its end').not.toBeNull()
   })
   it('a box press the server files as moving the card with an answer still unread on it keeps the card live in its place', async () => {
     await draw([PLOT])
@@ -284,11 +287,11 @@ describe('a box he acknowledges while its card stays', () => {
     expect(greyed.stays.get(PLOT.id)?.kept, 'kept in the place it had').toBe(true)
     expect(drawn(PLOT.id).state, 'drawn where it stood').toBe(PLOT.state)
   })
-  it('its second box, pressed later, starts the timer again', async () => {
+  it('its second box, pressed later, starts the minute of the card again', async () => {
     await draw([PLOT])
     await act(async () => { await out!.state.update(PLOT.id, BOX1, 'card-1') })
     await draw([read1])
-    await advance(60_000)
+    await advance(50_000)
     await act(async () => { await out!.state.update(PLOT.id, BOX2, 'card-1') })
     await advance(ACK_STAY_MS - 1)
     expect(drawn(PLOT.id)).toEqual(PLOT)
@@ -436,19 +439,19 @@ describe('two lists on one page', () => {
     return list.provide(createElement('div', null)) as never
   }
   const rows = (node: string) => lists.get(node)!.state.threads!
-  it('keep a timer each: an Acknowledge in one starts neither the other\'s nor ends it', async () => {
+  it('keep a clock each: an Acknowledge in one starts neither the other\'s nor ends it', async () => {
     const draw2 = async (a: Thread[], b: Thread[]) => {
       await act(async () => { root!.render(createElement('div', null, createElement(One, { given: stateOf(a), node: 'node-beds' }), createElement(One, { given: stateOf(b), node: 'node-orchard' }))) })
     }
     await draw2([BEANS], [GATE])
     await act(async () => { await lists.get('node-beds')!.state.update(BEANS.id, ACK, 'card-1') })
-    await advance(60_000)
+    await advance(20_000)
     await act(async () => { await lists.get('node-orchard')!.state.update(GATE.id, ACK, 'card-2') })
     await draw2([acked(BEANS)], [acked(GATE)])
-    await advance(ACK_STAY_MS - 60_000)
+    await advance(ACK_STAY_MS - 20_000)
     expect(rows('node-beds')[0]!.closed, 'the first list goes at its own end').toBeTruthy()
     expect(rows('node-orchard')[0], 'the other is still greyed').toBe(GATE)
-    await advance(60_000)
+    await advance(20_000)
     expect(rows('node-orchard')[0]!.closed).toBeTruthy()
   })
 })

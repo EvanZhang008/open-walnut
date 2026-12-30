@@ -1,7 +1,7 @@
 /**
  * The read side of a list's stays (ack-stay.ts holds the model and his presses): news that ends a
  * stay once the list reads its rows (settleStays), the rows the list draws for its greyed and kept
- * cards (drawStays), and what leaves when the list's one timer runs out (releaseIds, releaseBoxes).
+ * cards (drawStays), and what leaves when a card's minute is over (releaseIds, releaseBoxes).
  *
  * Pure: the hook (useAckStay.tsx) holds the model and its clock.
  */
@@ -14,9 +14,10 @@ import type { StayHold } from './thread-moves';
 import { REPLIED_WORD } from './stay-words';
 import { cameForHim, leftOnPress } from './thread-pressed';
 import { withRepicks } from './pick-change';
-import { DECISION_BOX, NO_STAYS, ackedNow, cardGreyed, gaveOf, greyedAgain, greyedOn, greysSome, hisDoing, newerForHim, placeAfterUndo, placeOf, placeOnly, placeWithReads, readBase, refuseChoice, readOf, rowOf, undoAnswered, undoAtOnce, undoRefused, undoStay, withSummaryOf, type AckStays, type FiledPress, type Stay } from './ack-stay';
+import { endOf, freshMinutes, lastEnd } from './ack-stay-ends';
+import { ACK_STAY_MS, DECISION_BOX, NO_STAYS, ackedNow, cardGreyed, gaveOf, greyedAgain, greyedOn, greysSome, hisDoing, newerForHim, placeAfterUndo, placeOf, placeOnly, placeWithReads, readBase, refuseChoice, readOf, rowOf, undoAnswered, undoAtOnce, undoRefused, undoStay, withSummaryOf, type AckStays, type FiledPress, type Stay } from './ack-stay';
 
-/** `id` is no longer greyed, its card and its boxes: news on it. The timer goes on for the others, and ends with the last. Pure. */
+/** `id` is no longer greyed, its card and its boxes: news on it. The others keep their minutes. Pure. */
 export function dropStay(m: AckStays, id: string): AckStays {
   if (!m.stays.has(id)) return m;
   const stays = new Map(m.stays);
@@ -44,10 +45,10 @@ export function asideRefused(m: AckStays, id: string, was: Stay | undefined): Ac
  * such a grey go: the ways out are as before the one stay, his act from elsewhere ends the stay and news leaves
  * only its place held, live, till his next input. Pure.
  */
-export function settleStays(m: AckStays, live: readonly OrgThread[] | null, listed: ReadonlySet<string>, every = false, away: ReadonlySet<string> = NO_IDS, needs: ((row: OrgThread) => boolean) | null = NEEDS_HIM): AckStays {
+export function settleStays(m: AckStays, live: readonly OrgThread[] | null, listed: ReadonlySet<string>, every = false, away: ReadonlySet<string> = NO_IDS, needs: ((row: OrgThread) => boolean) | null = NEEDS_HIM, now = Date.now()): AckStays {
   if (!m.stays.size || !live) return m;
   let next: Map<string, Stay> | null = null;
-  const edit = () => (next ??= new Map(m.stays));
+  const edit = () => (next ??= new Map(m.stays)), again: string[] = [], regrey = (id: string, s: Stay) => { edit().set(id, s); again.push(id); };
   for (const [id, s] of m.stays) {
     // His press on its last box is out: the server's answer decides it (boxPressAnswered). So does his
     // Undo still out (`undoOut`): the card stays drawn as before his press, whatever is read meanwhile.
@@ -79,13 +80,13 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
     if (hisActSince(s, row)) {
       if (!every || !needs || s.gone) edit().delete(id);
       else if (!s.whole && partLeft(row, s)) edit().set(id, withHisWords(s, row));
-      else edit().set(id, greyedAgain(row, s, s.word ?? REPLIED_WORD));
+      else regrey(id, greyedAgain(row, s, s.word ?? REPLIED_WORD));
       continue;
     }
     // Only its place is held (news ended its grey): it stays till his next input (letPlacesGo), drawn live, its newest row kept for when the list lets it go.
     // A read of the same row (a new object, the thread not changed since) changes nothing: the model stays the same.
     if (placeOnly(s)) {
-      if (needs && s.news && !needs(row)) edit().set(id, greyedAgain(row, s));
+      if (needs && s.news && !needs(row)) regrey(id, greyedAgain(row, s));
       else if (row !== s.row && row.updatedAt !== s.row.updatedAt) edit().set(id, { ...s, row, ...gaveOf(s, row) });
       continue;
     }
@@ -94,7 +95,8 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
       if (!every) edit().delete(id);
       else if (!needs) edit().set(id, placeOf(row, s));
       else if (needs(row)) edit().set(id, { ...placeWithReads(row, s), news: true });
-      else edit().set(id, s.whole ? readOn(row, s, listed.has(id)) : greyedAgain(row, s));
+      else if (s.whole) edit().set(id, readOn(row, s, listed.has(id)));
+      else regrey(id, greyedAgain(row, s));
     };
     // A card with greyed boxes is drawn live: only news on a greyed box's own question takes that box out.
     // One kept in its place by his words is his again only with something new for him on it: listed
@@ -117,9 +119,8 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
     const reads = s.gone && readOf(row) !== readOf(s.gone) ? row : s.gone;
     if (filed !== s.filed || done !== s.done || boxes.size !== s.boxes.size || reads !== s.gone) edit().set(id, { ...s, filed, done, boxes, ...(reads ? { gone: reads } : {}) });
   }
-  if (!next) return m;
-  const stays: Map<string, Stay> = next;
-  return stays.size ? { ...m, stays } : NO_STAYS;
+  const stays: ReadonlyMap<string, Stay> = next ?? m.stays;
+  return stays.size ? freshMinutes(next ? { ...m, stays } : m, again, now) : NO_STAYS;
 }
 
 /**
@@ -160,11 +161,11 @@ function readOn(row: OrgThread, s: Stay, listed: boolean): Stay {
  * any more (2026-12-12 review 2 finding 1: a merged card stayed drawn from its last read, live keys on
  * a merged id, beside the thread it went into, till his next input). Its own read answered with
  * another thread or none (`away`): it leaves at once. A thread of the node itself, never read on its
- * own (missingStays): it leaves at the list's timer, at once when that has run (`deadline` null: only
+ * own (missingStays): it leaves at the end of its minute, at once when that is over (endOf null: only
  * his input held it). A thread of a task below whose own read still answers it keeps its place. Pure.
  */
 function placeLost(m: AckStays, id: string, s: Stay, away: ReadonlySet<string>): boolean {
-  return placeOnly(s) && (away.has(id) || (!s.row.owner && m.deadline === null));
+  return placeOnly(s) && (away.has(id) || (!s.row.owner && endOf(m, id) === null));
 }
 
 /**
@@ -173,7 +174,7 @@ function placeLost(m: AckStays, id: string, s: Stay, away: ReadonlySet<string>):
  * other than the words his presses on the card filed (`pressWords`: his choice, his reply, his Follow up from
  * the card or a box are the press itself). Whatever the press: an Approve, a Deny, a Snooze or his ×
  * file none, so his question from the chat after them is his act, and a second question of his after a
- * Follow up is too (2026-12-10 review M2: the card stayed greyed, his question hidden for 5 minutes).
+ * Follow up is too: a card that stayed greyed would hide that question till its stay ends (review M2).
  * A message the node brought in (a merge, a split) is not his act (review M3). Pure.
  */
 export function hisActSince(s: Stay, now: OrgThread): boolean {
@@ -465,7 +466,7 @@ export function stayedIn(list: readonly { id: string }[], m: AckStays): number {
   return n;
 }
 
-/** The cards that leave their place when the timer runs out (greyed whole, or kept by his words), in the set's order. Pure. */
+/** The cards that leave their place when their minute is over (greyed whole, or kept by his words), in the set's order. Pure. */
 export const releaseIds = (m: AckStays): string[] => [...m.stays].filter(([, s]) => s.whole || s.kept).map(([id]) => id);
 
 /**
@@ -486,7 +487,7 @@ export function stayHold(m: AckStays, id: string): StayHold | undefined {
 export const releaseBoxes = (m: AckStays): Array<[string, string]> => [...m.stays].filter(([, s]) => !s.whole).flatMap(([id, s]) => [...s.boxes].map((b) => [id, b] as [string, string]));
 
 /**
- * The one release of a list, at its timer's end or by his Clear all (threads_ack_clear): every greyed
+ * The one release of a list, by his Clear all (threads_ack_clear): every greyed
  * card and box of `m` lets go together (`ids`, `boxes`: what the close motion is told, ack-stay-release.ts),
  * a card that holds only its place too, and the list then holds none (`next`). Another list's stays are
  * another model, untouched. Pure.
@@ -502,19 +503,6 @@ export const heldIds = (m: AckStays): string[] => [...m.stays.keys()];
 export const placedIds = (m: AckStays): string[] => [...m.stays].filter(([, s]) => placeOnly(s)).map(([id]) => id);
 
 /**
- * The release at the list's timer's end: as releaseAll, but a card that holds only its place (news
- * ended its grey) keeps it past the timer, till his next input elsewhere in a Threads list
- * (letPlacesGo; 2026-12-12, the lead: news never moves a card he pressed, and only his own input lets
- * it go, as a card past its turn: turn-groups.ts). Pure.
- */
-export function releaseAtTimer(m: AckStays, keep: (s: Stay, id: string) => boolean = placeOnly): { ids: string[]; boxes: Array<[string, string]>; next: AckStays } {
-  const placed = [...m.stays].filter(([id, s]) => keep(s, id));
-  if (!placed.length) return releaseAll(m);
-  const rest: AckStays = { ...m, stays: new Map([...m.stays].filter(([id, s]) => !keep(s, id))) };
-  return { ids: releaseIds(rest), boxes: releaseBoxes(rest), next: { stays: new Map(placed), deadline: null, presses: new Map() } };
-}
-
-/**
  * His input in a Threads list in the cards `inside` (let-go-input.ts): every card that holds only its
  * place lets it go but those he acted in; `ids`, the cards let go (the close motion is told). `next`
  * is `m` itself when none goes. Pure.
@@ -526,10 +514,11 @@ export function letPlacesGo(m: AckStays, inside: ReadonlySet<string>): { ids: st
 }
 
 /**
- * The model after his Clear all (threads_ack_clear), read from the model as it stands now: every stay
+ * The model after his Clear all (threads_ack_clear), or, with every other card in `out`, after the minute of a few
+ * (stay-minute.ts), read from the model as it stands now: every stay
  * lets go (releaseAll) but a card whose write is still on its way (`out`: his press or his Undo not yet
  * answered, a press made in the same frame as the click) and one whose press on its last box is not
- * answered (`pending`). Those keep their stay, the list's timer and their presses' ends, and leave or
+ * answered (`pending`). Those keep their stay and their presses' ends, and leave or
  * come back once the answer is in, as without the key (2026-12-11 review item 1: an Undo in flight was
  * played leaving, then popped back live). `ids`, `boxes`: what the close motion is told. Pure.
  */
@@ -542,7 +531,7 @@ export function clearPast(m: AckStays, out: ReadonlySet<string>): { ids: string[
   if (!stays.size) return { ...told, next: NO_STAYS };
   // A press's key is its card's id, or that id and the boxes it read (ack-stay.ts pressKey).
   const presses = new Map([...m.presses].filter(([key]) => stays.has(key.split('\n')[0]!)));
-  return { ...told, next: { stays, deadline: m.deadline, presses } };
+  return { ...told, next: { stays, deadline: lastEnd(presses), presses } };
 }
 
 /** The held cards his Undo of a Clear all brought back: each stands where it did (turn-groups.ts placesLeft). Pure. */
@@ -550,14 +539,16 @@ export const backIds = (m: AckStays): string[] => [...m.stays].filter(([, s]) =>
 
 /**
  * The model with what a Clear all took (`went`) greyed again: his Undo of it. A card with a stay of its
- * own by now keeps that one, his newer act. A card that only held its place is live already. Pure.
+ * own by now keeps that one, his newer act. A card that only held its place is live already. Each stays a whole minute from
+ * `now`: back for what was left of its first one, it would go again before he had looked at it. Pure.
  */
-export function putBack(m: AckStays, went: AckStays): AckStays {
+export function putBack(m: AckStays, went: AckStays, now: number): AckStays {
   const stays = new Map(m.stays);
   for (const [id, s] of went.stays) if (!stays.has(id) && !placeOnly(s)) stays.set(id, { ...s, back: true });
   if (stays.size === m.stays.size) return m;
   const back = (key: string) => { const id = key.split('\n')[0]!; return !m.stays.has(id) && stays.has(id); };
-  return { stays, deadline: m.deadline ?? went.deadline, presses: new Map([...m.presses, ...[...went.presses].filter(([key]) => back(key))]) };
+  const presses = new Map([...m.presses, ...[...went.presses].filter(([key]) => back(key)).map(([key]) => [key, now + ACK_STAY_MS] as const)]);
+  return { stays, deadline: lastEnd(presses), presses };
 }
 
 /**
@@ -570,7 +561,7 @@ export const greyedCount = (m: AckStays): number => [...m.stays.values()].filter
 /** How many of `went` an Undo of the Clear all puts back (putBack). Pure. */
 export const backCount = (went: AckStays): number => [...went.stays.values()].filter((s) => !placeOnly(s)).length;
 
-/** Whose Undo is still out (useAckStay `liveUndo`): kept past the list's timer till the server answers (undoAnswered, undoRefused). */
+/** Whose Undo is still out (useAckStay `liveUndo`): kept past its minute till the server answers (undoAnswered, undoRefused). */
 export const undoStillOut = (s: Stay): boolean => !!s.undoOut;
 
 /**

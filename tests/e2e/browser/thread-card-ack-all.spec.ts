@@ -276,18 +276,13 @@ for (const where of WHERES) {
       await expect(page.locator(cardSelIn(where, id))).toHaveCount(1)
       sameLayout(before, await layoutOf(card), 'greyed whole')
       await stills(page, card, `${where}-whole-after`)
-      // The stay is the list's one timer: ACK_STAY_MS from the press.
+      // The stay is the card's own: ACK_STAY_MS from the press.
       const until = Number(await card.getAttribute('data-ack-until'))
       expect(until).toBeGreaterThanOrEqual(pressedFrom + ACK_STAY_MS)
       expect(until).toBeLessThanOrEqual(answeredBy + ACK_STAY_MS)
-      // He has the Clear all key (threads_ack_clear, on with every experiment), so no clock ends a grey:
-      // the page's clock moves past the stay's end, and the card is greyed still.
-      expect(await endTimer(page)).toBeGreaterThan(0)
-      await framesDrawn(page, 10)
-      await expect(card).toHaveAttribute('data-ack-stay', '')
-      // Its end is his Clear all (a card under his pointer keeps its section, so the pointer leaves it): greyed no more.
-      await card.getByTestId('thread-ack-stay-clear').first().click()
+      // Past it the grey ends by itself, the Clear all key there or not (a card under his pointer keeps its section, so the pointer leaves it).
       await page.mouse.move(5, 5)
+      expect(await endTimer(page)).toBeGreaterThan(0)
       await expect(page.locator(`${cardSelIn(where, id)}[data-ack-stay]`)).toHaveCount(0)
     })
 
@@ -527,15 +522,11 @@ test('rail: a waiting card\'s press reads its replies and the node\'s update; af
   expect((await answered).status()).toBe(200)
   expect(sent[0]!.ack_answers!.map((a) => a.id).sort()).toEqual(['description', mid('rail', CARDS.waiting, 1), mid('rail', CARDS.waiting, 2)].sort())
   await expect(card).toHaveAttribute('data-ack-stay', '')
-  // The stay's end is written on it (ACK_STAY_MS from the press), but he has the Clear all key (threads_ack_clear,
-  // on with every experiment), so no clock ends it: the page's clock moved past that end, the card is greyed still.
+  // The stay's end is written on it (ACK_STAY_MS from the press): past it the grey ends by itself (a card under his pointer
+  // keeps its section, so the pointer leaves it).
   expect(Number(await card.getAttribute('data-ack-until'))).toBeGreaterThanOrEqual(pressedFrom + ACK_STAY_MS)
-  expect(await endTimer(page)).toBeGreaterThan(0)
-  await framesDrawn(page, 10)
-  await expect(card).toHaveAttribute('data-ack-stay', '')
-  // His Clear all ends it (a card under his pointer keeps its section, so the pointer leaves it).
-  await card.getByTestId('thread-ack-stay-clear').first().click()
   await page.mouse.move(5, 5)
+  expect(await endTimer(page)).toBeGreaterThan(0)
   await expect(page.locator(`${cardSelIn('rail', id)}[data-ack-stay]`)).toHaveCount(0)
   await framesDrawn(page, 10)
   await expect(noAckLeft(page, id)).resolves.toBe(0)

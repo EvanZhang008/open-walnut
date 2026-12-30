@@ -32,6 +32,8 @@ const PARTS: Record<string, 'his messages' | 'one answer' | 'its keys' | 'its ti
   // What else the thread keeps beside it, each with its time (request-updates.tsx).
   MoreWords: 'one answer',
   LiveWhen: 'its time line',
+  // The time its grey has left, after its status (stay-ring.tsx).
+  RingSeat: 'its time line',
   // The room of its Acknowledge while its answer is still written.
   LiveRoom: 'its keys',
   HandedTo: 'its keys',

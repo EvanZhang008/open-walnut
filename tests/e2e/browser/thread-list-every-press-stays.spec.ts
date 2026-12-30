@@ -448,9 +448,7 @@ for (const width of WIDTHS) {
       else await expect.poll(async () => (await row())?.messages.some((m) => m.text.includes('frost get the buds')) ?? false, { timeout: 15_000 }).toBe(true)
       await still(page, `${width}-${shot}-3-stay`)
       if (key) {
-        // No clock lets it go where he has the key: the clock moved past the stay's old end, it is greyed there still.
-        await endTimer(page)
-        expect(await framesWithout(page, `${inFromSel}[data-ack-stay]`), 'greyed in its group past the stay\'s old end (frames it was not)').toBe(0)
+        // His Hide all lets it go before its minute is over (that end: thread-stay-minute.spec.ts).
         await clearAll(card)
         // A card under his pointer keeps its section: the pointer leaves it.
         await page.mouse.move(5, 5)
@@ -612,9 +610,7 @@ for (const width of WIDTHS) {
       await page.waitForTimeout(4_200)
       expect(await driftOf(page), 'its place and height, and the card below it (px, every frame for 4 s)').toEqual({ card: 0, height: 0, next: 0, gone: 0, view: 0 })
       if (key) {
-        // No clock ends it where he has the key: greyed past the stay's old end, till his Clear all.
-        await endTimer(page)
-        expect(await framesWithout(page, `${cardSel(pressed)}[data-ack-stay]`), 'greyed past the stay\'s old end (frames it was not)').toBe(0)
+        // His Hide all ends it before its minute is over.
         await clearAll(card)
         await page.mouse.move(5, 5)
       } else {
@@ -989,11 +985,6 @@ test('800 px: news that is not his and re-sorts a card in its own group waits fo
   expect({ card: d.card, gone: d.gone, view: d.view }, 'its top, in the list and in the window (px, every frame for 6 s)').toEqual({ card: 0, gone: 0, view: 0 })
   expect(await drawnIn(page, group), 'held where it stood for the stay').toEqual([first, pressed, last])
   await still(page, '800-resort-2-stay')
-  // He has the Clear all key (threads_ack_clear, on with every experiment): no clock ends the stay. The page's
-  // clock past its old end, the order holds, every frame.
-  expect(await endTimer(page)).toBeGreaterThan(0)
-  await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
-  expect(await drawnIn(page, group), 'held where it stood past the stay\'s old end').toEqual([first, pressed, last])
   // His Clear all ends the stay: the card takes the place the list holds for it, first.
   await clearAll(card)
   await page.mouse.move(5, 5)

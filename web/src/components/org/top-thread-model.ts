@@ -135,7 +135,7 @@ export function nextToAnswer(list: readonly Pick<OrgThread, 'id'>[], i: number, 
  * key every greyed card offers): the card he answered stays on show, greyed, as a card of the Threads list
  * does (decided 2026-12-23: an answered card greys in place, and the card on show changes only by his
  * own action). The bar's "1 / N" and "N more" still say what waits, and its arrows are his own move. With
- * no such key a greyed card could only wait out the list's timer, so the top goes on as before
+ * no such key a greyed card could only wait out its minute, so the top goes on as before
  * (nextToAnswer). Pure.
  */
 export function onwardOnceAnswered(list: readonly Pick<OrgThread, 'id'>[], i: number, done: (id: string) => boolean, tillClear: boolean): number {

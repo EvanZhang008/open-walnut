@@ -4,8 +4,8 @@
  *  - the model: every greyed card and box of the list lets go, a card that holds only its place and
  *    one kept by his words too, and the list then holds none; another list's model is untouched;
  *  - the hook, with real React on a DOM and fake clocks: Clear all in one list lets its greyed cards
- *    go now, through the timer's own release (the close motion is told, as at the timer's end), writes
- *    nothing, and leaves the other list's greyed cards and timer as they were; with the switch off
+ *    go now (the close motion is told), writes
+ *    nothing, and leaves the other list's greyed cards and their minutes as they were; with the switch off
  *    no list offers it;
  *  - the label: "Clear all" after Undo on the side away from the row's edge (so Undo keeps its place),
  *    named with how many it clears; none drawn without a clear.
@@ -125,7 +125,7 @@ describe('the hook: Hide all in one list', () => {
   /** The Clear all a list's labels are offered (useStayClear), none while nothing is greyed. */
   const offered = (node: string) => lists.get(node)!.clear
 
-  it('lets every greyed card of that list go now, told to the close motion as at the timer, writes nothing, and leaves the other list as it was', async () => {
+  it('lets every greyed card of that list go now, told to the close motion, writes nothing, and leaves the other list as it was', async () => {
     await draw([BEANS, SHED, GATE], [HEDGE])
     expect(offered('node-beds'), 'nothing greyed: no Hide all').toBeNull()
     await ack('node-beds', BEANS.id)
@@ -136,16 +136,16 @@ describe('the hook: Hide all in one list', () => {
     const writes = update.mock.calls.length
     await act(async () => { offered('node-beds')!.run() })
     expect(update.mock.calls.length, 'nothing is written').toBe(writes)
-    expect(releasedAt([BEANS.id]), 'the close motion was told, as at the timer').not.toBeNull()
+    expect(releasedAt([BEANS.id]), 'the close motion was told').not.toBeNull()
     expect(releasedAt([SHED.id])).not.toBeNull()
     expect(releasedAt([HEDGE.id]), 'nothing of the other list').toBeNull()
     expect(offered('node-beds'), 'none greyed is left there').toBeNull()
     expect(offered('node-orchard')?.n).toBe(1)
     expect(drawn('node-beds'), 'the list draws its own rows again, none held').toEqual([BEANS, SHED, GATE])
-    // No clock takes the other list's card away: it leaves at its own Clear all.
-    await act(async () => { vi.advanceTimersByTime(ACK_STAY_MS + 50) })
+    // The other list's card leaves at the end of its own minute, the key there or not.
+    await act(async () => { vi.advanceTimersByTime(ACK_STAY_MS - 50) })
     expect(offered('node-orchard')?.n).toBe(1)
-    await act(async () => { offered('node-orchard')!.run() })
+    await act(async () => { vi.advanceTimersByTime(100) })
     expect(offered('node-orchard')).toBeNull()
   })
 

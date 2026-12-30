@@ -1,8 +1,8 @@
 /**
  * The stays of a list that holds every press (useAckStay `every`) beyond the grey of an Acknowledge
  * (ack-stay.ts): his Snooze and his × greying the card in place, and the stay that holds a card's place
- * alone once its grey ended (news, a new approval on it, his Undo), drawn live till the list's timer.
- * A stay that holds its place alone keeps what his press did that the timer still owes (his × folds the
+ * alone once its grey ended (news, a new approval on it, his Undo), drawn live till its minute is over.
+ * A stay that holds its place alone keeps what his press did that its end still owes (his × folds the
  * card then: `folded`; `snoozed`), so news on the card ends its grey and nothing else (2026-12-10 review
  * M1: news on a card greyed by his × folded it at once, 800 px gone under his hand).
  *
@@ -11,13 +11,14 @@
 import type { OrgThread } from '@/api/org-threads';
 import { replyOfBox } from '../../../../src/core/org/thread-requests';
 import { ACK_STAY_MS, DECISION_BOX, NO_BOXES, gaveOf, localPress, readBase, stayChose, type AckStays, type FiledPress, type Stay } from './ack-stay';
+import { endOf, lastEnd, ownPress } from './ack-stay-ends';
 import { asksHim } from './kept-question';
 import { FOLDED_WORD, SNOOZED_WORD } from './stay-words';
 
 /**
  * His Snooze of `row` on a list that holds every press (useAckStay `every`: the Threads list and the
  * retired request view's old cards): the card greys whole in its place saying "Snoozed", drawn as it
- * stood at his press (so it is not drawn as put aside, and no list takes it away) until the timer, as
+ * stood at his press (so it is not drawn as put aside, and no list takes it away) until its minute is over, as
  * his choice is (stayChose). Its Undo puts back the snooze it had at his press (`was`, the time it was
  * snoozed to then; '' when it was not, then the Undo is his Unsnooze): a new time picked on a card
  * snoozed already is undone to the old time, never to no snooze (2026-12-10 review M1). Pure.
@@ -46,7 +47,7 @@ export const foldHeld = (m: AckStays, id: string): boolean => { const s = m.stay
 
 /**
  * What opens each card his × greyed again (useAckStay `unfolds`), kept only for the cards his fold still
- * holds in `m`: a fold stay its timer, Clear all, news or his own act ended lets its closure go (review r2
+ * holds in `m`: a fold stay its minute, Clear all, news or his own act ended lets its closure go (review r2
  * m3: they piled up for the life of the list). Edits `opens` itself.
  */
 export function keepHeldFolds(opens: Map<string, () => void>, m: AckStays): void {
@@ -90,7 +91,7 @@ export const snoozeUndoOf = (m: AckStays, id: string): string | undefined => (sn
 /**
  * A live approval came on the card of `row` (the list's row now) while it is greyed whole: news for him,
  * as news on the thread is: its grey ends, its place stays (placeOf: on the Threads list till his next
- * input, releaseAtTimer), so the approval is drawn and answered there (2026-12-10 review M-C). Pure.
+ * input), so the approval is drawn and answered there (2026-12-10 review M-C). Pure.
  */
 export function approvalNews(m: AckStays, row: OrgThread, own = false): AckStays {
   const s = m.stays.get(row.id);
@@ -117,8 +118,8 @@ export function approvalRow(live: OrgThread | undefined, s: Stay | undefined): {
  * A stay that holds only the card's place (`place`): on a list that holds every press, news on a card
  * he pressed ends its grey but not its place (useAckStay `every`; 2026-12-10 review L6: the asking
  * session's words after his Approve took the card out of its section mid-stay). Drawn live, in no grey,
- * it keeps its place past the list's timer, till his next input elsewhere in a Threads list
- * (ack-stay-draw.ts releaseAtTimer, letPlacesGo). Pure.
+ * it keeps its place past its minute, till his next input elsewhere in a Threads list
+ * (stay-minute.ts, ack-stay-draw.ts letPlacesGo). Pure.
  */
 export const placeOnly = (s: Stay): boolean => !!s.place && !s.whole && !s.said && !s.pending && !s.boxes.size;
 
@@ -169,7 +170,8 @@ export function stayAside(m: AckStays, row: OrgThread, now: number): AckStays {
     return { ...m, stays: new Map(m.stays).set(row.id, { ...rest, row }) };
   }
   const place = placeOf(row, { row, base: readBase(row), filed: false, done: false, whole: false, boxes: NO_BOXES });
-  return { ...m, stays: new Map(m.stays).set(row.id, place), deadline: m.deadline ?? now + ACK_STAY_MS };
+  const end = now + ACK_STAY_MS;
+  return { stays: new Map(m.stays).set(row.id, place), deadline: Math.max(m.deadline ?? 0, end), presses: new Map(m.presses).set(row.id, end) };
 }
 
 /**
@@ -210,7 +212,7 @@ export function pressWordsOn(m: AckStays, id: string, words?: string): AckStays 
 
 /**
  * His Undo on a list that holds every press took the stay of `id` away (`after`, from `m`): its place is
- * held till the timer, drawn live, so the card is back usable where it was and nothing moves, whatever
+ * held till its minute is over, drawn live, so the card is back usable where it was and nothing moves, whatever
  * the server's next read says of it meanwhile (QA 2026-12-10 r3: after an Undo the card left the
  * section, or came back taller), a close his Undo took back included (`ownClose`). Nothing of the press
  * he took back stays (no fold, no snooze, no words).
@@ -220,7 +222,9 @@ export function placeAfterUndo(m: AckStays, after: AckStays, id: string): AckSta
   const s = m.stays.get(id);
   if (!s || after.stays.has(id)) return after;
   const { folded: _f, snoozed: _s, pressWords: _w, ...place } = placeOf(s.row, s);
-  return { stays: new Map(after.stays).set(id, { ...place, ownClose: true, undone: true }), deadline: after.deadline ?? m.deadline, presses: after.presses.size ? after.presses : m.presses };
+  // Its place ends when the press he took back would have.
+  const presses = new Map([...[...m.presses].filter(([key]) => ownPress(key, id)), ...after.presses]);
+  return { stays: new Map(after.stays).set(id, { ...place, ownClose: true, undone: true }), deadline: lastEnd(presses) ?? m.deadline, presses };
 }
 
 /**
@@ -238,8 +242,8 @@ export function undoAtOnce(m: AckStays, after: AckStays, id: string): AckStays {
 
 /**
  * The server took his Undo of `id`: the card is drawn from the list's row again, its own from then on.
- * The list's timer ran out while it was out (the timer keeps such a card: useAckStay letGo): it lets go
- * now (`now`), with the rest it would have gone with. Pure.
+ * Its minute ran out while it was out (the clock keeps such a card: stay-minute.ts): it lets go
+ * now (`now`). Pure.
  */
 export function undoAnswered(m: AckStays, id: string, now: number): AckStays {
   const s = m.stays.get(id);
@@ -258,10 +262,9 @@ export function undoAnswered(m: AckStays, id: string, now: number): AckStays {
 export function undoRefused(m: AckStays, was: AckStays, id: string, now: number): AckStays {
   const s = was.stays.get(id);
   if (!s || !m.stays.get(id)?.undoOut) return m;
-  const presses = new Map(m.presses);
-  for (const [k, end] of was.presses) if (k === id || k.startsWith(`${id}\n`)) presses.set(k, end);
-  const end = Math.max(m.deadline ?? 0, was.deadline ?? 0);
-  return { stays: new Map(m.stays).set(id, s), presses, deadline: end > now ? end : now + ACK_STAY_MS };
+  const presses = new Map(m.presses), over = (endOf(was, id) ?? 0) <= now;
+  for (const [k, end] of was.presses) if (ownPress(k, id)) presses.set(k, over ? now + ACK_STAY_MS : end);
+  return { stays: new Map(m.stays).set(id, s), presses, deadline: lastEnd(presses) ?? now + ACK_STAY_MS };
 }
 
 /**

@@ -198,6 +198,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     StayLabel: card('what he did on a decision he answered that the thread is past, in its last row (threads_keys_below, thread-decided.ts): by his answer, never by an acknowledge'),
     RequestAsked: card('his messages the decision answers, under their Request\'s name (threads_request_response): by the decision, never by an acknowledge'),
     BoxLine: card('a box, whole or as its one line: his own one leaves with its close (ENTRY_ROWS); one drawn or taken away meanwhile in its card waits'),
+    RingSeat: card('the small ring of a greyed answer\'s minute, after its status in its last row (stay-ring.tsx): with his acknowledge, in a row that keeps its height'),
     ThreadCompactBox: card('several unread replies as one box in the place of the newest of them (threads_compact, ThreadCompactBox.tsx): a box like the others, with their data-entry and data-ack-id, so his Acknowledge of its replies takes it away with its close; one drawn or taken away meanwhile in its card waits'),
     'div.org-thread-boxes-earlier-row': card('"Earlier · N": drawn when his acknowledge puts the first box behind it; its count is a row per number, so a new count is a row drawn and the old one taken away, both held in his answer\'s card'),
     EarlierVersions: card('one quiet line under the words of the decision that waits on him (EarlierVersions.tsx): there while the decision was put before with other words, by its askings, never by an acknowledge (a decision has none); its words open in place'),
@@ -246,6 +247,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'h4.org-request-head': card('the Request\'s number and what he asks, over his messages: by its stored words, never by an acknowledge'),
     'span.org-request-state': card('its status at the end of its name, or of the line it folds to: the word in a room kept for it'),
     'org-request-state': card('its status beside its name; his Acknowledge changes the word where it stands, its room kept'),
+    TitleRing: card('the small ring of a greyed card of one Request, after the word at the end of its title (stay-ring.tsx): with his acknowledge, in the room kept for that word'),
     'org-thread-entry': card('a Request he is done with, one line in its place (request-folds.tsx): folded only as the card is drawn anew out of his sight, never by his press'),
     FoldName: card('that line, and the name that folds an opened one again: his own click'),
     HandledRun: card('the line of the next one: by the drawing, never by his Acknowledge'),
@@ -261,6 +263,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     CardBoxMenu: card('its "..." once it is acknowledged (Mark unread), where its Acknowledge stood: never in the visit of the press, whose label stands there'),
     CardWriteFailure: card('the line saying his write was refused: by the refusal, never by an acknowledge going through'),
     'span.org-request-says': card('its status word, in its last row: his Acknowledge changes the word where it stands'),
+    StayRing: card('the small ring of its minute, right after that word: with his Acknowledge, in the same row'),
   },
   // Several unread replies drawn as one box (threads_compact): a box of the boxed card, in the place of the newest of its replies.
   'web/src/components/org/ThreadCompactBox.tsx': {
@@ -297,7 +300,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
   },
   'web/src/components/org/ThreadGroupHead.tsx': {
     'span.thread-light-group-dot': row('the dot between a group\'s word and its number (threads_light_card): by the switch'),
-    AckStayRing: row('"N acknowledged" and its ring after the count, drawn at his press: inside the head\'s own line, it changes no height'),
+    'thread-ack-stay-head': row('"N acknowledged" after the count, drawn at his press: inside the head\'s own line, it changes no height'),
     'org-thread-group-unread': row('a folded head\'s unread dot: inside the head\'s own line, it changes no height'),
     'org-thread-group-related': row('the Tree head\'s "+ N related" beside its count: inside the head\'s own line, it changes no height; an acknowledge that takes the last relative out of a group drops the words, never a line'),
   },

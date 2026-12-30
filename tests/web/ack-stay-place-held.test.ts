@@ -9,11 +9,12 @@
  */
 import { describe, expect, it } from 'vitest'
 import { NO_STAYS, placeOnly, stayChose } from '../../web/src/components/org/ack-stay'
-import { drawStays, releaseAtTimer, releaseIds, settleStays } from '../../web/src/components/org/ack-stay-draw'
+import { drawStays, releaseIds, settleStays } from '../../web/src/components/org/ack-stay-draw'
 import { REPLIED_WORD } from '../../web/src/components/org/stay-words'
 import { foldReads, withHeldRows, type StayReads } from '../../web/src/components/org/stay-row-read'
 import { listedForHim } from '../../src/core/org/thread-view'
 import type { OrgThread } from '../../web/src/api/org-threads'
+import { pastMinute } from './stay-minute-run'
 
 const T0 = Date.parse('2026-12-11T09:00:00.000Z')
 const iso = (min: number) => new Date(T0 + min * 60_000).toISOString()
@@ -45,16 +46,16 @@ describe('a card held for its place once news ended its grey', () => {
     expect(drawStays([MINE, ANSWERED], m)!.find((t) => t.id === ASKS.id), 'drawn live: the answer on it').toBe(ANSWERED)
   })
 
-  it('a read that no longer lists it keeps it drawn as last read, past the timer (his next input lets it go: ack-stay-place-input.test.ts)', () => {
+  it('a read that no longer lists it keeps it drawn as last read, past its minute (his next input lets it go: ack-stay-place-input.test.ts)', () => {
     const m = held()
     const after = settleStays(m, [MINE], listed([MINE]), true)
     expect(after.stays.has(ASKS.id), 'the stay kept').toBe(true)
     const drawn = drawStays([MINE], after)!
     expect(drawn.map((t) => t.id), 'still drawn').toEqual([MINE.id, ASKS.id])
     expect(drawn.find((t) => t.id === ASKS.id), 'as it was last read: the answer on it').toBe(ANSWERED)
-    const timer = releaseAtTimer(after)
-    expect(timer.ids, 'the timer does not let it go').not.toContain(ASKS.id)
-    expect(drawStays([MINE], timer.next)!.find((t) => t.id === ASKS.id), 'still drawn past the timer').toBe(ANSWERED)
+    const past = pastMinute(after)
+    expect(past.stays.has(ASKS.id), 'its minute does not let it go').toBe(true)
+    expect(drawStays([MINE], past)!.find((t) => t.id === ASKS.id), 'still drawn past it').toBe(ANSWERED)
   })
 
   it('a newer read before it leaves the list is what stays drawn', () => {
@@ -82,7 +83,7 @@ describe('a held card whose thread merged while the list no longer holds it (rev
     expect(new Set(ids).size, 'no id drawn twice').toBe(ids.length)
     expect(ids.filter((id) => id === INTO.id), 'the thread it went into, once').toHaveLength(1)
     expect(drawn.find((t) => t.id === ASKS.id), 'the held card as last read').toBe(ASKS)
-    expect(releaseIds(after), 'it leaves with the timer').toContain(ASKS.id)
+    expect(releaseIds(after), 'it leaves at its end').toContain(ASKS.id)
     // Not listed: the thread it went into is never drawn for the stay.
     const alone = withHeldRows([MINE], new Map([[ASKS.id, INTO]]), m)!
     expect(drawStays(alone, settleStays(m, alone, listed(alone), true))!.map((t) => t.id)).toEqual([MINE.id, ASKS.id])
@@ -101,11 +102,11 @@ describe('a card held only for its place whose thread then left for good (review
     return { rows, m: settleStays(m, rows, listed(rows), true, reads.away) }
   }
 
-  it('case A: off the list, its own read answers it, the timer runs, then it merges: it leaves at the read that says so', () => {
+  it('case A: off the list, its own read answers it, its minute runs out, then it merges: it leaves at the read that says so', () => {
     const own = foldReads(NONE, [[ASKS.id, ANSWERED]])
     let { m } = settle(held(), [MINE], own)
-    m = releaseAtTimer(m).next
-    expect(placeOnly(m.stays.get(ASKS.id)!), 'held past the timer while its read answers it').toBe(true)
+    m = pastMinute(m)
+    expect(placeOnly(m.stays.get(ASKS.id)!), 'held past its minute while its read answers it').toBe(true)
     const merged = foldReads(own, [[ASKS.id, INTO]])
     expect(merged.rows.has(ASKS.id), 'the row read of it before is dropped').toBe(false)
     expect(merged.away.has(ASKS.id), 'named away').toBe(true)
@@ -114,9 +115,9 @@ describe('a card held only for its place whose thread then left for good (review
     expect(drawStays(after.rows, after.m)!.map((t) => t.id)).toEqual([MINE.id, INTO.id])
   })
 
-  it('a merged card is not drawn beside the thread it merged into, before the timer too', () => {
+  it('a merged card is not drawn beside the thread it merged into, before its minute is over too', () => {
     const m = held()
-    expect(m.deadline, 'the timer still runs').not.toBeNull()
+    expect(m.deadline, 'its minute still runs').not.toBeNull()
     const after = settleStays(m, [MINE, INTO], listed([MINE, INTO]), true, new Set([ASKS.id]))
     expect(drawStays([MINE, INTO], after)!.map((t) => t.id)).toEqual([MINE.id, INTO.id])
   })
@@ -129,10 +130,10 @@ describe('a card held only for its place whose thread then left for good (review
     expect(back.rows.get(ASKS.id)).toBe(ANSWERED)
   })
 
-  it('a card of a task below whose own read still answers it keeps its place past the timer', () => {
+  it('a card of a task below whose own read still answers it keeps its place past its minute', () => {
     const own = foldReads(NONE, [[ASKS.id, ANSWERED]])
-    const m = releaseAtTimer(settle(held(), [MINE], own).m).next
-    expect(m.deadline, 'past the timer').toBeNull()
+    const m = pastMinute(settle(held(), [MINE], own).m)
+    expect(m.deadline, 'past its minute').toBeNull()
     const after = settle(m, [MINE], own)
     expect(after.m.stays.has(ASKS.id), 'kept').toBe(true)
     expect(drawStays(after.rows, after.m)!.find((t) => t.id === ASKS.id), 'drawn from its own read').toBe(ANSWERED)
@@ -143,18 +144,18 @@ describe('a card held only for its place whose thread then left for good (review
     const OWN_ANSWERED = { ...ANSWERED, id: OWN_ASKS.id, title: OWN_ASKS.title, owner: undefined } as unknown as OrgThread
     const ownHeld = () => { const rows = [MINE, OWN_ANSWERED]; return settleStays(stayChose(NO_STAYS, OWN_ASKS, T0, REPLIED_WORD, false), rows, listed(rows), true) }
 
-    it('its row leaves the list: drawn as last read till the timer, gone at the timer', () => {
+    it('its row leaves the list: drawn as last read for its minute, then gone', () => {
       const m = settleStays(ownHeld(), [MINE], listed([MINE]), true)
-      expect(placeOnly(m.stays.get(OWN_ASKS.id)!), 'held till the timer').toBe(true)
-      const timer = releaseAtTimer(m).next
-      const after = settleStays(timer, [MINE], listed([MINE]), true)
-      expect(after.stays.has(OWN_ASKS.id), 'gone at the timer').toBe(false)
+      expect(placeOnly(m.stays.get(OWN_ASKS.id)!), 'held for its minute').toBe(true)
+      const past = pastMinute(m)
+      const after = settleStays(past, [MINE], listed([MINE]), true)
+      expect(after.stays.has(OWN_ASKS.id), 'gone at its end').toBe(false)
       expect(drawStays([MINE], after)!.map((t) => t.id)).toEqual([MINE.id])
     })
 
-    it('its row leaves the list after the timer ran: it leaves at once', () => {
-      const past = releaseAtTimer(ownHeld()).next
-      expect(placeOnly(past.stays.get(OWN_ASKS.id)!), 'listed: held past the timer').toBe(true)
+    it('its row leaves the list after its minute ran out: it leaves at once', () => {
+      const past = pastMinute(ownHeld())
+      expect(placeOnly(past.stays.get(OWN_ASKS.id)!), 'listed: held past its minute').toBe(true)
       expect(settleStays(past, [MINE], listed([MINE]), true).stays.has(OWN_ASKS.id)).toBe(false)
     })
   })

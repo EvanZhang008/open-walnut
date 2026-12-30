@@ -164,6 +164,8 @@ const NO_PAINTED_WORDS: Record<string, string> = {
   'web/src/components/notes/useBesideCaret.ts :: inline (1)': CONTROL,
   // The status a greyed card or message had (ConversationStatus.tsx ConversationWord: a dot and a word of Walnut's own), its room kept.
   'web/src/styles/thread-ack-stay.css :: :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-conversation-status:not(:where([data-waits] *))': CONTROL,
+  // The seat of the small ring of a greyed message's minute, while its status says another word than "Acknowledged": a drawing, no words (stay-ring.tsx RingSeat).
+  "web/src/styles/thread-ack-stay.css :: .org-conversation-status:not([data-status='acknowledged']) + .thread-ack-stay-seat": 'a ring, with no words in it',
   // The time of a decision he answered on a narrow card, which gives way to what he chose where the two meet, its room kept.
   'web/src/styles/thread-keys-below.css :: .org-thread.is-keys-below:not([data-ack-gone]) .org-thread-box.is-decision:is([data-ack-stay-box], [data-ack-stay] .is-decision) > .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label[data-stay-chose]:not([data-stay-fits])) > .org-thread-entry-by': 'the time of an answer, never words a painter marks',
   'web/src/styles/thread-keys-below.css :: .org-thread.is-keys-below:not([data-ack-gone], .thread-light) .org-thread-box.is-decision:is([data-ack-stay-box], [data-ack-stay] .is-decision) > .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label) > .org-conversation-status': CONTROL,

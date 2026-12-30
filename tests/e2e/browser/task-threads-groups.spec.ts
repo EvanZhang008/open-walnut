@@ -345,14 +345,14 @@ test('widths and looks: heads, counts and folded lines fit in the pane at 360, 4
   }
 })
 
-/** The page's clock moves past the list's Acknowledge timer, as after a sleep (useAckStay.tsx armDeadline). */
+/** The page's clock moves more than 10 s past the end of every greyed card, as after a sleep (stay-minute.ts). */
 async function endAckTimer(page: Page): Promise<void> {
   await page.evaluate(() => {
     const ends = [...new Set(Array.from(document.querySelectorAll<HTMLElement>('[data-ack-until]')).map((e) => Number(e.dataset.ackUntil)))]
     if (!ends.length) return
     const w = window as unknown as { __ackReal?: () => number; __ackShift?: number }
     if (!w.__ackReal) { const real = Date.now.bind(Date); w.__ackReal = real; w.__ackShift = 0; Date.now = () => real() + w.__ackShift! }
-    w.__ackShift! += Math.max(0, Math.max(...ends) + 50 - Date.now())
+    w.__ackShift! += Math.max(0, Math.max(...ends) + 11_000 - Date.now())
     document.dispatchEvent(new Event('visibilitychange'))
   })
 }
@@ -388,7 +388,7 @@ test('pane: Acknowledge greys the card where it stands, then it leaves its group
     const list = (await (await request.get(`/api/v1/tasks/${ids.task}/threads`)).json()) as { threads: Array<{ id: string; messages: Array<{ text: string }> }> }
     return list.threads.find((t) => t.id === T.read1)?.messages.some((m) => m.text === 'Which shelf are they on?') ?? false
   }, { timeout: 30_000 }).toBe(true)
-  // Acknowledge on the other: greyed in place, nothing moves, it stays in Needs you until the timer.
+  // Acknowledge on the other: greyed in place, nothing moves, it stays in Needs you until its minute is over.
   const key = cardIn(root, T.read2)
   const ack = key.locator('[data-testid="org-thread-entry-ack"], [data-testid="org-thread-ack"]').first()
   // In view first: the click's own scroll is not the list moving.
@@ -400,15 +400,9 @@ test('pane: Acknowledge greys the card where it stands, then it leaves its group
   const greyed = await topsInView(root)
   for (const [id, y] of Object.entries(tops)) if (id in greyed) expect(Math.abs(greyed[id]! - y), `${id} keeps its place`).toBeLessThanOrEqual(2)
   expect((await cardRuns(root)).find((c) => c.id === T.read2)?.in).toBe('needs')
-  // He has the Clear all key (threads_ack_clear, on with every experiment): no clock lets a greyed card go.
-  // The page's clock past the stay's old end, the card is greyed where it stood, and so is the one he followed up on.
-  await endAckTimer(page)
-  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
-  await expect(key).toHaveAttribute('data-ack-stay', '')
-  await expect(potatoes).toHaveCount(1)
-  // His Clear all lets every greyed card of the list go; a card under his pointer keeps its section, so the pointer leaves it.
-  await key.getByTestId('thread-ack-stay-clear').first().click()
+  // Past its end it goes by itself, the Clear all key there or not; a card under his pointer keeps its section, so the pointer leaves it.
   await page.mouse.move(5, 5)
+  await endAckTimer(page)
   await expect(cardIn(root, T.read2)).toHaveCount(0, { timeout: 15_000 })
   resultRead = true
   await expect(cardIn(root, T.read1)).toHaveCount(0, { timeout: 15_000 })

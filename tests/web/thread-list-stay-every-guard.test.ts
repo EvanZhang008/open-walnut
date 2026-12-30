@@ -131,7 +131,7 @@ interface Key { how: 'follow-up' | 'snooze'; run: (s: State, t: Thread) => Promi
 const KEYS: readonly Key[] = [
   // As useLeaveCard.ts sends his Follow up that names no box: the store's leave when it has one (threads_leave_at_once), else the
   // list's hold. The server reads the whole card with it, its unread answer too, so the card greys whole. One that names a box: below.
-  { how: 'follow-up', run: async (s, t) => { if (s.leave) { s.leave(t.id, 'follow-up', 'Did the frost get the buds?', 'card-1')(true, undefined); return } s.hold?.(t.id, 'follow-up', 'Did the frost get the buds?') } },
+  { how: 'follow-up', run: async (s, t) => { if (s.leave) { s.leave(t.id, 'follow-up', 'Did the frost get the buds?', 'card-1')(true, undefined); return } s.hold?.(t.id, 'follow-up', 'Did the frost get the buds?')?.(true) } },
   { how: 'snooze', run: (s, t) => s.update(t.id, { snooze: iso(600) }, 'card-1') },
 ]
 
@@ -323,7 +323,7 @@ describe('his Approve or Deny on the Threads list: one rule with the new screen 
   it('the last thing on the card his: the card greys whole in place, drawn as at his press, and leaves when the stay ends', async () => {
     await draw([vine], false, LIST)
     for (const [how, id] of [['approve', 'ap-vine000001'], ['deny', 'ap-vine000002']] as const) {
-      await act(async () => { out!.state.approved!(vine.id, how, id, false) })
+      await act(async () => { out!.state.approved!(vine.id, how, id, false)!(true) })
       expect(cardGreyed(out!.greyed, vine.id), `${how}: greyed whole`).toBe(true)
       await act(async () => { vi.advanceTimersByTime(ACK_STAY_MS + 1_000) })
       expect(out!.greyed.stays.has(vine.id), `${how}: let go when the stay ends`).toBe(false)

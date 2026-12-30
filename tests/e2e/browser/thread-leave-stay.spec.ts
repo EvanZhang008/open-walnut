@@ -17,12 +17,11 @@
  *     card has one: drawn with threads_card_boxes off on the page) reads the words he saw, which stand
  *     as a reply of their own; the new words stay unread and are drawn live, no failure line;
  *  4. a Follow up whose send fails: his words stay in the box, with its "Not sent" line;
- *  5. the stay's end: he has the Clear all key (threads_ack_clear, on with every experiment), so no
- *     clock lets a greyed box go (main d5ae3ab7a9); at his Clear all what is greyed fades and goes;
- *  6. the card above a chat: his Acknowledge greys it in place, at the stay's end a plain fade;
+ *  5. at his Clear all (threads_ack_clear, on with every experiment) what is greyed fades and goes;
+ *  6. the card above a chat: his Acknowledge greys it in place, at the end of its minute it is gone;
  *  7. at 800 x 600, walk 1 again and a refused box press: no part of a box's foot overlaps another;
  *  8. a reload during a stay: nothing greyed, no error, the box read on the server;
- * 10. with no Clear all key, a stay's end seen two seconds late still fades what is greyed.
+ * 10. with no Clear all key, a greyed card is gone at the end of its minute, no fade.
  * Over every walk the retired striped box (.thread-leaving-fill) is never in the page. Stills into
  * LEAVESTAY_OUT/stills, the incident's video into LEAVESTAY_OUT. Never production.
  */
@@ -226,17 +225,12 @@ async function nodeMoves(page: Page, request: APIRequestContext, id: string, vid
 }
 
 /**
- * Walk 5: the stay's end. He has the Clear all key, so no clock lets what is greyed go: the page's clock
- * moves past every stay's end and it is greyed still. His Clear all lets it go: it fades and goes, nothing striped.
+ * Walk 5: his Clear all lets what is greyed go: it fades and goes, nothing striped. (Its minute's end: thread-ack-stays.spec.ts.)
  */
 async function stayEnds(page: Page): Promise<void> {
   expect((await untils(page)).length).toBeGreaterThan(0)
   const greyed = page.locator(`${RAIL} :is([data-ack-stay], [data-ack-stay-box])`)
-  const had = await greyed.count()
-  expect(had, 'something greyed in the list').toBeGreaterThan(0)
-  expect(await endTimer(page)).toBeGreaterThan(0)
-  await framesDrawn(page, 10)
-  expect(await greyed.count(), 'no clock lets a greyed box or card go').toBe(had)
+  expect(await greyed.count(), 'something greyed in the list').toBeGreaterThan(0)
   const fading = sampleFade(page, 2_000)
   await page.locator(`${RAIL} [data-testid="thread-ack-stay-clear"]`).first().click()
   // A card under his pointer keeps its section: the pointer leaves the list.
@@ -423,13 +417,8 @@ test('walk 6: the card above a chat greys in place on his Acknowledge, stays pas
   expect(Math.abs((await card.boundingBox())!.height - cardH), `its height (${cardH} px at his click)`).toBeLessThanOrEqual(1)
   fs.mkdirSync(`${OUT}/stills`, { recursive: true })
   await still(page, strip, 'top-card-acked-1440-light')
-  // Where he has the Clear all key no clock ends a stay (2026-12-23, the page stays still): past its end the
-  // card is greyed where it was; his Clear all lets it go.
+  // Its minute over, it goes by itself, the Clear all key there or not.
   expect(await endTimer(page)).toBeGreaterThan(0)
-  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
-  await expect(card).toHaveAttribute('data-ack-stay', '')
-  expect(Math.abs((await y(card)) - cardTop), 'still in place past the end').toBeLessThanOrEqual(1)
-  await card.getByTestId('thread-ack-stay-clear').click()
   await expect(strip.locator('[data-ack-stay], [data-ack-stay-box]')).toHaveCount(0, { timeout: 15_000 })
 })
 
@@ -497,10 +486,8 @@ test('walk 9: a card with one box, its update rewritten behind the page: his pre
   expect((await stored(request, C.oneBox)).state, 'the card is still his to read').toBe('answered')
 })
 
-// 2026-12-08 review M2: a page whose main thread held past the stay's end (a loaded machine: two
-// seconds) dropped the greyed card with no fade (stay-clock.ts LATE_MS was one second). Only a stay
-// with no Clear all key ends by its clock (settleStays), so this page has the key off.
-test('walk 10: with no Hide all key, the stay\'s end seen two seconds late on a busy page: the greyed card still fades, never a jump to gone', async ({ page }) => {
+// A stay that ends by its minute plays no fade (2026-12-30, stay-minute.ts): a fading copy keeps its room, and what he reads would move.
+test('walk 10: with no Hide all key, the greyed card is gone at the end of its minute, no fade and no copy', async ({ page }) => {
   await preparePage(page, W1440, PROD, ['threads_ack_clear'])
   await openLead(page, PROJECT, C.late)
   const card = await openCard(page, C.late)
@@ -508,13 +495,10 @@ test('walk 10: with no Hide all key, the stay\'s end seen two seconds late on a 
   await expect(card, 'greyed whole: nothing on it waits for him').toHaveAttribute('data-ack-stay', '')
   await expect(page.getByTestId('thread-ack-stay-clear'), 'no Hide all key').toHaveCount(0)
   const fading = sampleFade(page, 3_000)
-  expect(await endTimer(page, 'last', 2_000)).toBeGreaterThan(0)
+  expect(await endTimer(page)).toBeGreaterThan(0)
   const f = await fading
-  console.log('leavestay late end fade', JSON.stringify(f))
-  expect(f.opacityAnimations, 'it fades').toBeGreaterThan(0)
-  // Its fade played to its end with the copy still in the page, not whole then gone (frames drawn: f.mid).
-  expect(f.ranOut, 'its fade ran out before the copy went').toBeGreaterThan(0)
-  expect(f.fadedTo).toBeLessThan(0.2)
+  console.log('leavestay end', JSON.stringify(f))
+  expect(f.opacityAnimations, 'no fade').toBe(0)
   await expect(page.locator('[data-ack-stay], [data-ack-stay-box], [data-testid="thread-leaving"]')).toHaveCount(0, { timeout: 15_000 })
   await expect(card, 'it left the list').toHaveCount(0)
 })

@@ -58,7 +58,7 @@
 import { closePlan } from './close-motion';
 import { backInPlace, stayInPlace, wentFor, type Went } from './leave-motion-stay';
 import type { Handoff, LeaveMotion, LeaveOptions } from './leave-motion-types';
-import { bottomUp, isRelease, ownEntry, ownLineAfter, releasedAt, releasedBoxAt } from './ack-stay-release';
+import { bottomUp, goesStill, isRelease, ownEntry, ownLineAfter, releasedAt, releasedBoxAt } from './ack-stay-release';
 import { motionMode } from '@/utils/motion';
 import { putBackEvent, roomBelow } from '@/hooks/scroll-anchor';
 import { CARD_ROWS, COVERS_ATTR, COVER_LIST_ATTR, LEAVING_ATTR, MAX_AT_ONCE, answersLeftByHimAt, besideOf, cardsIn, drawnAs, dropParent, entryDrawnAs, entryLeftByHimAt, focusKeeper, focusNearest, gapOf,
@@ -180,7 +180,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     }
     const { taken, arrivals, others } = recordsOf(records);
     // What a copy held unseen goes as it is: no copy of its own (leave-own-rows.ts takeUnseen).
-    const removed = takeUnseen(ghosts, taken);
+    const removed = takeUnseen(ghosts, taken).filter((r) => !goesStill(r)); // One whose minute was over goes as it is.
     // A card drawn again (a write that failed brings it back, or news on it), or its thread in another look, takes its copy away at once.
     if (arrivals.size || others.length) for (const g of [...ghosts]) if (g.state !== 'new' && !lets.has(g) && (g.state === 'stay' ? backInPlace(g, drawnOf(g)) : drawnAgain(g) && !ownLines(g))) cancel(g);
     // A card drawn beside one already holding (the next thread above a chat, a frame after his action) waits unseen too.

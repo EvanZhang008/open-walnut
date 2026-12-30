@@ -49,12 +49,12 @@ export const GONE_WORD = 'No longer in this list';
 export const MERGED_SHORT = 'Merged';
 export const MOVED_SHORT = 'Moved';
 export const GONE_SHORT = 'Gone';
-/** The ring's hover text on a group's greyed count says when they leave: timed from his last Acknowledge (each press starts the clock again), */
-export const RING_AFTER_ACK = 'after your last Acknowledge';
-/** or from his last action when a press of his other than Acknowledge is among them (the group's head says "handled": ThreadGroupHead.tsx groupStayed), */
-export const RING_AFTER_PRESS = 'after your last action';
-/** or, with no press of his in the list, from the first card another's write took out of it (one joins a running clock: gone-stay.ts). */
-export const RING_AFTER_GONE = 'after the first one left';
+/** The hover text of the ring beside a greyed card's word (stay-ring.tsx): the time it has left, */
+export const hidesInWords = (seconds: number): string => `Hides by itself in ${seconds} s`;
+/** or, its minute over while he is still in it, what lets it go. */
+export const HIDES_AS_YOU_LEAVE = 'Hides once you leave this card';
+/** The same while words of his not sent yet stand on it. */
+export const HIDES_AS_WORDS_GO = 'Hides once you send or clear your words';
 
 /** The longest option label a stay says whole; a longer one is cut. */
 export const CHOSE_LABEL_MAX = 40;

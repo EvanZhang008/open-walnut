@@ -2,15 +2,17 @@
  * His Undo on the old cards ends the grey at once (web/src/components/org/ack-stay-place.ts undoAtOnce); a
  * refusal puts the grey back (undoRefused) only while that card still waits on that Undo (review ov6 r1 M1):
  * a second press of his while the Undo is out, or another node shown, keeps what it has. A refusal that
- * comes after the list's timer ran out still greys the card for him to see, and an answer then lets it go
- * (ack-stay-draw.ts releaseAtTimer keeps a card whose Undo is out). Invented garden data.
+ * comes after its minute ran out still greys the card for him to see, and an answer then lets it go
+ * (stay-minute.ts keeps a card whose Undo is out). Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
 
+const { endOf } = await import('../../web/src/components/org/ack-stay-ends')
+const { pastMinute } = await import('./stay-minute-run')
 const stay = await import('../../web/src/components/org/ack-stay')
 const gone = await import('../../web/src/components/org/gone-stay')
 const { ACK_STAY_MS, NO_STAYS, cardGreyed, stayAcked, undoAnswered, undoAtOnce, undoRefused } = stay
-const { dropStay, releaseAtTimer, undoStillOut } = await import('../../web/src/components/org/ack-stay-draw')
+const { dropStay } = await import('../../web/src/components/org/ack-stay-draw')
 type Stays = import('../../web/src/components/org/ack-stay').AckStays
 type Thread = import('../../web/src/api/org-threads').OrgThread
 
@@ -48,18 +50,17 @@ describe('undoRefused: the grey back only while the card waits on that Undo', ()
     const same = stayAcked(NO_STAYS, BEANS, T0 + 2_000)
     expect(undoRefused(same, was, BEANS.id, T0 + 3_000)).toBe(same)
   })
-  it('the timer ran out while it was out: the card is kept, a refusal greys it with time to see it, an answer lets it go', () => {
+  it('its minute ran out while it was out: the card is kept, a refusal greys it with time to see it, an answer lets it go', () => {
     const { was, out } = undoOut()
-    const timer = releaseAtTimer(out, undoStillOut)
-    expect(timer.ids, 'not told to leave').toEqual([])
-    expect(timer.next.stays.get(BEANS.id)?.undoOut).toBe(true)
+    const past = pastMinute(out, false)
+    expect(past.stays.get(BEANS.id)?.undoOut).toBe(true)
     const late = T0 + ACK_STAY_MS + 60_000
-    const back = undoRefused(timer.next, was, BEANS.id, late)
+    const back = undoRefused(past, was, BEANS.id, late)
     expect(cardGreyed(back, BEANS.id)).toBe(true)
     expect(back.deadline!, 'a time still to come').toBeGreaterThan(late)
-    const taken = undoAnswered(timer.next, BEANS.id, late)
+    const taken = undoAnswered(past, BEANS.id, late)
     expect(taken.stays.get(BEANS.id)?.undoOut).toBeUndefined()
-    expect(taken.deadline, 'let go now').toBe(late)
+    expect(endOf(taken, BEANS.id)!, 'let go now').toBeLessThanOrEqual(late)
   })
 })
 

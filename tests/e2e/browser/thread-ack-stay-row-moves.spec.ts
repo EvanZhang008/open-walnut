@@ -150,17 +150,13 @@ test('the card of a task below his press closes stays greyed through the read th
   await expect(card, 'the read without its row keeps it greyed in place').toHaveAttribute('data-ack-stay', '')
   await expect(card.getByTestId('thread-ack-stay-label').first()).toHaveText(ACK_WORD)
   expect((await card.boundingBox())!.height, 'its height as at his press').toBeCloseTo(height, 0)
-  // The page's clock past the stay's end: greyed still, its row long gone from the list.
-  expect(await endTimer(page)).toBeGreaterThan(0)
-  await framesDrawn(page, 10)
-  await expect(card, 'no clock lets it go').toHaveAttribute('data-ack-stay', '')
-  // His Clear all lets it go (a card under his pointer keeps its section, so the pointer leaves it).
-  await card.getByTestId('thread-ack-stay-clear').first().click()
+  // Its minute over, it goes by itself, its row long gone from the list (a card under his pointer keeps its section, so the pointer leaves it).
   await page.mouse.move(5, 5)
-  await expect(card, 'gone at his Hide all').toHaveCount(0, { timeout: 15_000 })
+  expect(await endTimer(page)).toBeGreaterThan(0)
+  await expect(card, 'gone at its end').toHaveCount(0, { timeout: 15_000 })
 })
 
-test('a card placed in Waiting after his Acknowledge, its last box read, stays where it was drawn, greyed, until his Hide all, never by the clock', async ({ page, request }) => {
+test('a card placed in Waiting after his Acknowledge, its last box read, stays where it was drawn, greyed, until its minute is over', async ({ page, request }) => {
   const id = tid(WAITING)
   await expect.poll(() => listedIds(request), { timeout: 30_000 }).toContain(id)
   await preparePage(page, V, PROD)
@@ -189,13 +185,8 @@ test('a card placed in Waiting after his Acknowledge, its last box read, stays w
   await expect(card, 'greyed whole in place').toHaveAttribute('data-ack-stay', '')
   await expect(card.getByTestId('thread-ack-stay-label').first()).toHaveText(ACK_WORD)
   expect((await card.boundingBox())!.height, 'its height as at his press').toBeCloseTo(height, 0)
-  // The page's clock past the stay's end: greyed still, in the group it had at his press.
-  expect(await endTimer(page)).toBeGreaterThan(0)
-  await framesDrawn(page, 10)
-  await expect(card, 'no clock lets it go').toHaveAttribute('data-ack-stay', '')
-  expect(await groupAt(), 'in the group it had at his press, past the stay\'s end').toBe(group)
-  // His Clear all lets it go (a card under his pointer keeps its section, so the pointer leaves it).
-  await card.getByTestId('thread-ack-stay-clear').first().click()
+  // Its minute over, it goes by itself (a card under his pointer keeps its section, so the pointer leaves it).
   await page.mouse.move(5, 5)
-  await expect(page.locator(`${RAIL} section[data-testid="org-thread-group"][data-group="${group}"] [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`), 'gone from its group at his Hide all').toHaveCount(0, { timeout: 15_000 })
+  expect(await endTimer(page)).toBeGreaterThan(0)
+  await expect(page.locator(`${RAIL} section[data-testid="org-thread-group"][data-group="${group}"] [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`), 'gone from its group at its end').toHaveCount(0, { timeout: 15_000 })
 })

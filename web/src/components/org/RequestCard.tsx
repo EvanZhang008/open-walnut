@@ -39,7 +39,7 @@ import { answeredInFront, useDrawingOf, waitedAsDrawn } from './drawn-open';
 import { besideOwn, ownWords } from './request-more-answers';
 import { lastWaits, waitsOn } from './waits-on';
 import { acksOf } from './request-one-answer';
-import { AtPressRoot, BoxAloneContext, useBoxStay } from './stay-label';
+import { AtPressRoot, BoxAloneContext, useBoxStay } from './stay-label'; import { TitleRing } from './stay-ring';
 import { Bubble } from './thread-bubble';
 import { answerDraftKey, repliesIn, takeAnswerDraft } from './thread-box-draft';
 import { useBoxReply, type BoxReplyTo } from './thread-box-reply';
@@ -314,7 +314,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   if (left.length) sent.current = acks;
   const ends = !stay.end || sent.current.some((a) => a.id === stay.end) || all.some((x) => x.each.own?.id === stay.end);
   const label = !left.length && ends && stay.last > (cardRead || !served || (lone.current && !left.length) ? 0 : one) ? stay.label : null;
-  const readAs = (x: Piece) => cardRead || (greyed(x.b) && !x.each.acks.length);
+  const ring = !light && !alone && !needs && !open && !!says && new Set([...heads.values()].map((x) => x.id)).size === 1 && all.every((x) => x.each.status === 'acknowledged' || x.each.status === 'read') && <TitleRing threadId={t.id} names={sent.current.map((a) => a.id)} />, readAs = (x: Piece) => cardRead || (greyed(x.b) && !x.each.acks.length);
   // Its one message is what its menu is of; with more, each has its own (EachResponse).
   const sole = all.length === 1 && !label ? all[0]!.each : null;
   const onUnread = sole?.unread ? () => markUnread(leave, sole.unread!, sole.own!.id) : null;
@@ -353,8 +353,8 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
           {/* What he chose stands marked in the decision below: said here too it took the name's line, and changed as he picked again (2026-12-27: at 390 one word a row). */}
           {light ? <LightTitle h={h} name={<Name h={h} his={hisOwn} />} earlier={earlier.key} fold={fold && <FoldName open opened={opened} turn={fold} h={h} his={hisOwn} says={null} />} />
             : fold
-            ? <FoldName open opened={opened} turn={fold} h={h} his={hisOwn} says={withoutPick(says)} />
-            : <><h4 className="org-request-head"><Name h={h} his={hisOwn} /></h4><span className="org-request-state" data-needs={needs ? '' : undefined} data-testid="org-request-state">{needs ? eachWord('read') : says}</span></>}
+            ? <FoldName open opened={opened} turn={fold} h={h} his={hisOwn} says={ring ? <>{withoutPick(says)}{ring}</> : withoutPick(says)} />
+            : <><h4 className="org-request-head"><Name h={h} his={hisOwn} /></h4><span className="org-request-state" data-needs={needs ? '' : undefined} data-testid="org-request-state">{needs ? eachWord('read') : says}{ring}</span></>}
         </div>
         {!light && h.about && <div className="org-thread-tldr org-request-about" data-testid="org-request-about">{h.about}</div>}
         {/* On the lighter card each answer is grey or not by its own status, and its Request's name and his words never are: a box's mark is of one of its answers alone (2026-12-28: one he had not read went grey as he replied to another). */}

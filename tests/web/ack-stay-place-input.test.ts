@@ -6,9 +6,9 @@
  * has it in one of his groups): then it is drawn live where it stands; else it stays greyed there, the
  * answer drawn on it (until 2026-12-23 a card that did not need him stood live in Needs you with no
  * word).
- * What lets it go: where he has the Clear all key (threads_ack_clear) only that key, never his input
- * elsewhere and never the clock; without the key, as before: a card drawn live after news at his next
- * input outside it, a greyed one at the list's timer.
+ * What lets it go: a greyed one leaves at the end of its own minute, with the Hide all key and without it.
+ * One drawn live after news stays past it: where he has the key (threads_ack_clear) only that key lets it go,
+ * never his input elsewhere; without the key, his next input outside it.
  * Real React on a DOM; frames run by hand. Invented garden data.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -102,6 +102,7 @@ beforeAll(() => {
   g.document = dom.document
   g.Node = dom.window.Node
   g.IS_REACT_ACT_ENVIRONMENT = true
+  g.getComputedStyle = () => ({ overflowY: 'visible' })
   g.requestAnimationFrame = (f: () => void) => frames.push(f)
   g.cancelAnimationFrame = (n: number) => { if (n > 0) frames[n - 1] = () => {} }
 })
@@ -175,10 +176,10 @@ describe('the answer to his reply never moves the card', () => {
   })
 })
 
-for (const clear of [false, true]) describe(clear ? 'where he has the Hide all key, nothing but it lets a held card go' : 'without the Hide all key, his next input elsewhere in a Threads list lets a card drawn live go', () => {
+for (const clear of [false, true]) describe(clear ? 'where he has the Hide all key, nothing but it lets a card drawn live go' : 'without the Hide all key, his next input elsewhere in a Threads list lets a card drawn live go', () => {
   beforeEach(() => { page.clear = clear })
 
-  it('the list\'s timer does not move a card drawn live after news', async () => {
+  it('its minute over does not move a card drawn live after news', async () => {
     await answeredInList(OWN, OWN_ANSWERED)
     await act(async () => { vi.advanceTimersByTime(ACK_STAY_MS + 1_000) })
     expect(await draw([OWN_ANSWERED, CHIVES, PEAS])).toEqual(SAME)
@@ -202,7 +203,7 @@ for (const clear of [false, true]) describe(clear ? 'where he has the Hide all k
     expect(out!.greyed.stays.has(OWN.id), 'no stay is left of it').toBe(false)
   })
 
-  it(clear ? 'a card with no news: greyed in place through his input elsewhere and past the timer' : 'a card with no news: greyed in place through his input elsewhere, and it leaves at the timer', async () => {
+  it('a card with no news: greyed in place through his input elsewhere, and it leaves at the end of its minute', async () => {
     expect(await draw([ASKS, CHIVES, PEAS])).toEqual(SAME)
     await replyOn(ASKS.id)
     const keys = cardsOf(ASKS.id, CHIVES.id)
@@ -210,8 +211,7 @@ for (const clear of [false, true]) describe(clear ? 'where he has the Hide all k
     expect(await draw([ASKS, CHIVES, PEAS])).toEqual(SAME)
     expect(cardGreyed(out!.greyed, ASKS.id), 'still greyed').toBe(true)
     await act(async () => { vi.advanceTimersByTime(ACK_STAY_MS + 1_000) })
-    if (clear) expect(cardGreyed(out!.greyed, ASKS.id), 'no clock takes it').toBe(true)
-    else expect(out!.greyed.stays.size, 'the timer let it go').toBe(0)
+    expect(out!.greyed.stays.size, 'gone at its end').toBe(0)
   })
 })
 

@@ -107,13 +107,13 @@ async function cardOf(page: Page, rail: Locator, id: string): Promise<Locator> {
   return card
 }
 
-/** The stay ends now: the page's clock moves past its end and the page hears visibilitychange (useAckStay.tsx armDeadline). */
+/** The stay ends now: the page's clock moves more than 10 s past its end and the page hears visibilitychange (stay-minute.ts). */
 async function endTimer(page: Page): Promise<void> {
   await page.evaluate((rail) => {
     const ends = [...new Set(Array.from(document.querySelectorAll<HTMLElement>(`${rail} [data-ack-until]`)).map((e) => Number(e.dataset.ackUntil)))]
     if (!ends.length) return
     const real = Date.now.bind(Date)
-    const shift = Math.max(0, Math.max(...ends) + 50 - real())
+    const shift = Math.max(0, Math.max(...ends) + 11_000 - real())
     Date.now = () => real() + shift
     document.dispatchEvent(new Event('visibilitychange'))
   }, RAIL)

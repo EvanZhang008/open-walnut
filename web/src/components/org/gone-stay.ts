@@ -4,11 +4,9 @@
  * answer here. One rule for every way out (2026-12-23, QA: a close stayed so, while a move or a snooze by
  * another task took the card at once and the next one came under his pointer, so his press landed on it).
  *
- * It is one more stay of the list's greyed set (ack-stay.ts), so it runs on the same clock as his own
- * Acknowledge: one timer per list, and every greyed card of the list leaves together when it runs out.
- * It joins a clock already running, never starts it again (review 1 of 2026-12-10: a sweep or tasks
- * completing every few minutes kept his acknowledged cards greyed for ever); with none running it starts
- * one of ACK_STAY_MS. Only a card he could see stays: drawn for him to read in the last read (open in the
+ * It is one more stay of the list's greyed set (ack-stay.ts), so it leaves as a card of his own
+ * Acknowledge does: a minute of its own (ACK_STAY_MS), which touches no other card's (review 1 of 2026-12-10: a sweep or
+ * tasks completing every few minutes kept his acknowledged cards greyed for ever). Only a card he could see stays: drawn for him to read in the last read (open in the
  * List, its row in the Tree: useAckStay.tsx useCardOpen), not snoozed, not in a folded group. His own act stays by its own press, and a card still open for him in this list
  * (moved to a task below, its state changed among what waits on him) has not left it; one that waited on him
  * and, by another's write, waits on him no more (the node took its ask back and works on) has left what he
@@ -63,7 +61,7 @@ export function goneBetween(was: readonly OrgThread[] | null, now: readonly OrgT
 
 /**
  * Each card of `cards` greyed whole in its place, drawn as it stood before (`row`), its row now kept
- * (`gone`), on the list's timer: the one running, or one started at `now` when none runs. A card already
+ * (`gone`), for a minute from `now`. A card already
  * greyed keeps that stay; one held for its place alone (news ended its grey: placeOnly) is live, so it greys
  * again: closed again by a task that had reopened it, or his Reopen refused. `m` itself with none to add. Pure.
  */
@@ -72,12 +70,12 @@ export function stayGone(m: AckStays, cards: ReadonlyArray<readonly [OrgThread, 
   if (!add.length) return m;
   const stays = new Map(m.stays);
   const presses = new Map(m.presses);
-  const deadline = m.deadline ?? now + ACK_STAY_MS;
+  const deadline = now + ACK_STAY_MS;
   for (const [row, gone] of add) {
     stays.set(gone.id, { row, base: readBase(gone), filed: false, done: !!gone.closed, whole: true, boxes: new Set(), gone });
     presses.set(pressKey(gone.id), deadline);
   }
-  return { stays, deadline, presses };
+  return { stays, deadline: Math.max(deadline, m.deadline ?? 0), presses };
 }
 
 /** Closed where it is: neither merged into another thread nor moved to another task. Pure. */

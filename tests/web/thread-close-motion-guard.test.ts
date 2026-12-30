@@ -457,7 +457,7 @@ describe('what his own acknowledge draws below its copy waits until the copy lea
     expect(code.match(/back\.push\(\.\.\.keepTaken\(ghosts, removed, root\)\);\s*holdBeside\(others\);\s*putBackTold\(back\);/g)).toHaveLength(2)
     // What a copy held unseen and React then took away goes with no copy of its own (2026-12-05: a
     // second grey box), before any close, entry or kept row is read from what went.
-    expect(code).toMatch(/const removed = takeUnseen\(ghosts, taken\);[\s\S]*const closes = removed\.map/)
+    expect(code).toMatch(/const removed = takeUnseen\(ghosts, taken\)\.filter\(\(r\) => !goesStill\(r\)\);[\s\S]*const closes = removed\.map/)
     // The commit's rows read once (leave-motion-parts.ts recordsOf), then only takeUnseen reads them.
     expect(code.match(/\btaken\b/g)).toHaveLength(2)
     expect(code).toMatch(/const \{ taken, arrivals, others \} = recordsOf\(records\);/)

@@ -12,7 +12,7 @@
 import type { OrgThread } from '@/api/org-threads';
 import { snoozedNow } from '@open-walnut/thread-view';
 import { answeredByHim, type ThreadReply } from '../../../../src/core/org/thread-requests';
-import { DECISION_BOX, answersDecision, elseWaits, placeOnly, rowOf, stayAside, stayChose, type AckStays, type Stay } from './ack-stay';
+import { ACK_STAY_MS, DECISION_BOX, answersDecision, elseWaits, placeOnly, pressKey, rowOf, stayAside, stayChose, type AckStays, type Stay } from './ack-stay';
 import { asAsked, asksHim, besideBox, heldAsAsked, withQuestion, type Gave } from './kept-question';
 import { REPLIED_WORD, choseWord } from './stay-words';
 import { withSent, type StaySent } from './stay-sent';
@@ -54,8 +54,10 @@ export function stayThere(m: AckStays, cards: readonly AnsweredThere[], now: num
     if (s && (s.whole || s.pending || s.undoOut || s.undoing || (answersDecision(s) && !placeOnly(s)))) return held;
     const as = heldAsAsked(row), owed = elseWaits(held, row.id, acks(row.id), as, [{ id: DECISION_BOX, there: true }]);
     const next = stayChose(held, as, now, pick ? choseWord(pick) : REPLIED_WORD, owed), stay = next.stays.get(row.id)!;
-    // His press is the one he made: the list's clock and its Clear all stay with that card (stay-label.tsx).
-    const there = { ...next, ...(held.presses.size ? { presses: held.presses, deadline: held.deadline } : {}), stays: new Map(next.stays).set(row.id, { ...stay, there: true as const }) };
+    // His press is the one he made: the list's Clear all stays with that card (stay-label.tsx, ack-stay.ts lastPress), so this one's minute is
+    // the first of the presses and ends no later than that one, or is a whole one when that is over (he still reads the card: stay-minute.ts).
+    const key = pressKey(row.id, owed ? [DECISION_BOX] : undefined), last = held.deadline ?? 0, end = last > now ? Math.min(now + ACK_STAY_MS, last) : now + ACK_STAY_MS;
+    const there = { ...next, ...(held.presses.size ? { presses: new Map([[key, end], ...[...held.presses].filter(([k]) => k !== key)]), deadline: Math.max(last, end) } : {}), stays: new Map(next.stays).set(row.id, { ...stay, there: true as const }) };
     return pick ? withSent(there, row.id, pickSent(pick)) : there;
   }, m);
 }

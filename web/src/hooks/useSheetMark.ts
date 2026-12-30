@@ -41,6 +41,12 @@ function hold(sheet: Element, attr: string, by: 1 | -1): void {
   sheet.removeAttribute(attr);
 }
 
+/** `box` carries `attr` until the returned function is called, or until the last of several that asked for it: a mark on any other box, for the same reason. */
+export function markBox(box: Element, attr: string): () => void {
+  hold(box, attr, 1);
+  return () => hold(box, attr, -1);
+}
+
 /** Every sheet that holds `el`, nearest first; `el` itself is never one of them. */
 function sheetsAround(el: Element): Element[] {
   const out: Element[] = [];

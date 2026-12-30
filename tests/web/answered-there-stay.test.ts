@@ -5,7 +5,8 @@
  * Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { DECISION_BOX, NO_STAYS, answersDecision, elseWaits, stayChose, type AckStays } from '../../web/src/components/org/ack-stay'
+import { ACK_STAY_MS, DECISION_BOX, NO_STAYS, answersDecision, elseWaits, stayChose, type AckStays } from '../../web/src/components/org/ack-stay'
+import { endOf } from '../../web/src/components/org/ack-stay-ends'
 import { drawStays, settleStays } from '../../web/src/components/org/ack-stay-draw'
 import { doneOn } from '../../web/src/components/org/ConversationStatus'
 import { headLeft, pressesIn } from '../../web/src/components/org/stay-head-part'
@@ -60,11 +61,15 @@ describe('a decision he answered on another card', () => {
     expect(repickHeld(now as never, { askId: 'ask-b' })).toBeNull()
   })
 
-  it('leaves the list its last press: the card he pressed keeps the Hide all key', () => {
+  it('has a minute, over no later than his press\'s, and leaves the list its last press: the card he pressed keeps the Hide all key', () => {
     const was = asking(), pressed = stayChose(NO_STAYS, { ...asking(), id: 'th-0000000000a0' }, T0, 'Chose South bed', false)
     const m = stayThere(pressed, answeredThereBetween([was], [ended(was)]), T0 + 1000)
     expect([...m.stays.keys()]).toEqual(['th-0000000000a0', was.id])
-    expect([m.presses, m.deadline]).toEqual([pressed.presses, pressed.deadline])
+    expect([...m.presses].at(-1), 'the last press is still his').toEqual([...pressed.presses].at(-1))
+    expect([endOf(m, 'th-0000000000a0'), endOf(m, was.id)]).toEqual([T0 + ACK_STAY_MS, T0 + ACK_STAY_MS])
+    // His press's minute over and its card still read: this one has a whole minute, not none.
+    const late = T0 + ACK_STAY_MS + 5_000
+    expect(endOf(stayThere(pressed, answeredThereBetween([was], [ended(was)]), late), was.id)).toBe(late + ACK_STAY_MS)
   })
 
   it('is drawn as he saw it till its parts hear of its stay', () => {

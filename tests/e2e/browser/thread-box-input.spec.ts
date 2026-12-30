@@ -404,16 +404,16 @@ test('a card waiting on his decision, drawn with threads_one_card off: one field
   await still(e, '9-needs-one-card-off-1440-light')
 })
 
-/** The ends of the list's timers on the page: each greyed card, box and head carries its list's (data-ack-until). */
+/** The ends on the page: each greyed card's and box's own, each head's last of its group (data-ack-until). */
 async function untils(page: Page): Promise<number[]> {
   return page.evaluate(() => [...new Set(Array.from(document.querySelectorAll<HTMLElement>('[data-testid="threads-only-view"] [data-ack-until]')).map((e) => Number(e.dataset.ackUntil)))])
 }
-/** The list's timer runs out now: the page's clock moves to just past its end and the page hears visibilitychange, as after a sleep (thread-ack-stays.spec.ts endTimer). */
+/** Every greyed card's minute is over now: the page's clock moves more than 10 s past the last end and the page hears visibilitychange, as after a sleep (thread-ack-stays.spec.ts endTimer). */
 async function endTimer(page: Page): Promise<void> {
   await page.evaluate((ends) => {
     const w = window as unknown as { __ackReal?: () => number; __ackShift?: number }
     if (!w.__ackReal) { const real = Date.now.bind(Date); w.__ackReal = real; w.__ackShift = 0; Date.now = () => real() + w.__ackShift! }
-    w.__ackShift! += Math.max(0, Math.max(...ends) + 50 - Date.now())
+    w.__ackShift! += Math.max(0, Math.max(...ends) + 11_000 - Date.now())
     document.dispatchEvent(new Event('visibilitychange'))
   }, await untils(page))
 }
@@ -485,8 +485,8 @@ test('his words filed under the card\'s last unread box: that box "Replied", nev
   await expect.poll(async () => (await stored(request, T.f)).messages.find((x) => x.text === 'Can it bake on a stone?')?.re, { timeout: 30_000 }).toBe('tm-00000000b16a2')
   expect((await stored(request, T.f)).state).toBe('working')
   await expect(f).toHaveAttribute('data-group', group!)
-  // The one timer runs out: the card goes to the group its state puts it in.
-  expect(await untils(page), 'one timer').toHaveLength(1)
+  // Its minute is over: the card goes to the group its state puts it in.
+  expect(await untils(page), 'an end on the page').not.toHaveLength(0)
   await endTimer(page)
   await expect(view.locator(`[data-testid="org-thread-group"][data-group="needs"] [data-testid="org-thread"][data-thread-id="${T.f}"]:not([data-copy])`)).toHaveCount(0, { timeout: 10_000 })
   const working = view.locator('[data-testid="org-thread-group"][data-group="working"]')

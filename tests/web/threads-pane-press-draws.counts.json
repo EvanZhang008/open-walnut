@@ -40,9 +40,11 @@
         "RequestAsked": 2,
         "RequestCard": 2,
         "Responses": 2,
+        "Ring": 2,
         "RowWords": 2,
         "Seat": 2,
         "StayLabel": 3,
+        "StayRing": 5,
         "StayWord": 2,
         "ThreadApprovals": 2,
         "ThreadCard": 2,
@@ -61,7 +63,6 @@
       "others": {},
       "otherCards": 0,
       "page": {
-        "AckStayRing": 1,
         "CardsSoon": 2,
         "DisclosureButton": 2,
         "DisclosureChevron": 2,
@@ -127,9 +128,11 @@
         "RequestAsked": 2,
         "RequestCard": 2,
         "Responses": 2,
+        "Ring": 1,
         "RowWords": 2,
         "Seat": 2,
         "StayLabel": 3,
+        "StayRing": 5,
         "StayWord": 3,
         "ThreadApprovals": 2,
         "ThreadCard": 2,
@@ -146,37 +149,34 @@
         "WordsAtEnd": 2
       },
       "others": {
-        "AgentText": 10,
-        "Asked": 5,
-        "AtPressDrawn": 5,
-        "AtPressRoot": 5,
-        "Bubble": 5,
-        "CardBoxMenu": 10,
-        "CardWords": 5,
-        "Fold": 5,
-        "FoldStayHead": 5,
-        "HisOwnWords": 5,
-        "LeftReplies": 5,
-        "LightAckAll": 5,
-        "LightAnswer": 5,
-        "LightOpening": 5,
-        "LightSaid": 5,
-        "LightTime": 10,
-        "LightTitle": 5,
-        "LiveWhen": 5,
-        "Name": 5,
-        "RequestAsked": 5,
-        "RequestCard": 5,
-        "Responses": 5,
-        "RowWords": 5,
-        "Seat": 10,
-        "ThreadApprovals": 5,
-        "ThreadReplyDescription": 5,
-        "Words": 5
+        "AgentText": 2,
+        "Asked": 1,
+        "AtPressDrawn": 1,
+        "AtPressRoot": 1,
+        "Bubble": 1,
+        "CardBoxMenu": 2,
+        "CardWords": 1,
+        "Fold": 1,
+        "HisOwnWords": 1,
+        "LeftReplies": 1,
+        "LightAnswer": 1,
+        "LightOpening": 1,
+        "LightSaid": 1,
+        "LightTime": 2,
+        "LightTitle": 1,
+        "LiveWhen": 1,
+        "Name": 1,
+        "RequestAsked": 1,
+        "RequestCard": 1,
+        "Responses": 1,
+        "RowWords": 1,
+        "Seat": 1,
+        "StayRing": 1,
+        "ThreadReplyDescription": 1,
+        "Words": 1
       },
-      "otherCards": 5,
+      "otherCards": 1,
       "page": {
-        "AckStayRing": 1,
         "CardsSoon": 2,
         "DisclosureButton": 2,
         "DisclosureChevron": 2,
@@ -238,7 +238,6 @@
       "others": {},
       "otherCards": 0,
       "page": {
-        "AckStayRing": 1,
         "CardsSoon": 2,
         "DisclosureButton": 3,
         "DisclosureChevron": 3,
@@ -582,55 +581,55 @@
     {
       "at": "acknowledge a card's last box, five cards greyed > others > AgentText",
       "from": 0,
-      "to": 10,
+      "to": 2,
       "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > Bubble",
       "from": 0,
-      "to": 5,
+      "to": 1,
       "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > CardWords",
       "from": 0,
-      "to": 5,
+      "to": 1,
       "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > Fold",
       "from": 0,
-      "to": 5,
+      "to": 1,
       "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > HisOwnWords",
       "from": 0,
-      "to": 5,
+      "to": 1,
       "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > LiveWhen",
       "from": 0,
-      "to": 5,
+      "to": 1,
       "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > RowWords",
       "from": 0,
-      "to": 5,
+      "to": 1,
       "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > ThreadReplyDescription",
       "from": 0,
-      "to": 5,
+      "to": 1,
       "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > Words",
       "from": 0,
-      "to": 5,
+      "to": 1,
       "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
@@ -762,19 +761,19 @@
     {
       "at": "acknowledge a card's last box, five cards greyed > others > Asked",
       "from": 0,
-      "to": 5,
+      "to": 1,
       "why": "threads_request_response: a question's box is a RequestCard with its parts, where it was a CardBoxRow (the test has every experiment on)"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > RequestAsked",
       "from": 0,
-      "to": 5,
+      "to": 1,
       "why": "threads_request_response: a question's box is a RequestCard with its parts, where it was a CardBoxRow (the test has every experiment on)"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > RequestCard",
       "from": 0,
-      "to": 5,
+      "to": 1,
       "why": "threads_request_response: a question's box is a RequestCard with its parts, where it was a CardBoxRow (the test has every experiment on)"
     },
     {
@@ -822,13 +821,13 @@
     {
       "at": "acknowledge a card's last box, five cards greyed > others > Name",
       "from": 0,
-      "to": 5,
+      "to": 1,
       "why": "the Request number and title, on its head or on its line: one per Request of the pressed card, in place of RequestLine"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > Responses",
       "from": 0,
-      "to": 5,
+      "to": 1,
       "why": "the messages of a Request in order of time, the read ones in one line (RequestCard.tsx): one per run of messages of the pressed card"
     },
     {
@@ -1300,57 +1299,45 @@
       "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
     },
     {
-      "at": "acknowledge a card's last box, five cards greyed > others > CardBoxMenu",
-      "from": 5,
-      "to": 10,
-      "why": "a card that holds a greyed answer takes the Undo off it at his press on another card, as on the main line; the lighter card (threads_light_card) does that with parts of its own"
-    },
-    {
       "at": "acknowledge a card's last box, five cards greyed > others > LeftReplies",
       "from": 0,
-      "to": 5,
-      "why": "a card that holds a greyed answer takes the Undo off it at his press on another card, as on the main line; the lighter card (threads_light_card) does that with parts of its own"
-    },
-    {
-      "at": "acknowledge a card's last box, five cards greyed > others > LightAckAll",
-      "from": 0,
-      "to": 5,
+      "to": 1,
       "why": "a card that holds a greyed answer takes the Undo off it at his press on another card, as on the main line; the lighter card (threads_light_card) does that with parts of its own"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > LightAnswer",
       "from": 0,
-      "to": 5,
+      "to": 1,
       "why": "a card that holds a greyed answer takes the Undo off it at his press on another card, as on the main line; the lighter card (threads_light_card) does that with parts of its own"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > LightOpening",
       "from": 0,
-      "to": 5,
+      "to": 1,
       "why": "a card that holds a greyed answer takes the Undo off it at his press on another card, as on the main line; the lighter card (threads_light_card) does that with parts of its own"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > LightSaid",
       "from": 0,
-      "to": 5,
+      "to": 1,
       "why": "a card that holds a greyed answer takes the Undo off it at his press on another card, as on the main line; the lighter card (threads_light_card) does that with parts of its own"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > LightTime",
       "from": 0,
-      "to": 10,
+      "to": 2,
       "why": "a card that holds a greyed answer takes the Undo off it at his press on another card, as on the main line; the lighter card (threads_light_card) does that with parts of its own"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > LightTitle",
       "from": 0,
-      "to": 5,
+      "to": 1,
       "why": "a card that holds a greyed answer takes the Undo off it at his press on another card, as on the main line; the lighter card (threads_light_card) does that with parts of its own"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > Seat",
       "from": 0,
-      "to": 10,
+      "to": 1,
       "why": "a card that holds a greyed answer takes the Undo off it at his press on another card, as on the main line; the lighter card (threads_light_card) does that with parts of its own"
     },
     {
@@ -1448,6 +1435,36 @@
       "from": 0,
       "to": 1,
       "why": "the line of what is late draws itself where the card had it, and nothing when nothing is late (card-late.tsx): one small part per card"
+    },
+    {
+      "at": "acknowledge a card's last box > card > Ring",
+      "from": 0,
+      "to": 2,
+      "why": "the time left stands beside the greyed answer's own word (stay-ring.tsx): one small part, moved here from the group's head"
+    },
+    {
+      "at": "acknowledge a card's last box > card > StayRing",
+      "from": 0,
+      "to": 5,
+      "why": "the time left stands beside the greyed answer's own word (stay-ring.tsx): one small part, moved here from the group's head"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > Ring",
+      "from": 0,
+      "to": 1,
+      "why": "the time left stands beside the greyed answer's own word (stay-ring.tsx): one small part, moved here from the group's head"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > StayRing",
+      "from": 0,
+      "to": 5,
+      "why": "the time left stands beside the greyed answer's own word (stay-ring.tsx): one small part, moved here from the group's head"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > others > StayRing",
+      "from": 0,
+      "to": 1,
+      "why": "the time left stands beside the greyed answer's own word (stay-ring.tsx): one small part, moved here from the group's head"
     }
   ]
 }

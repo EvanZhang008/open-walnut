@@ -128,7 +128,7 @@ describe('his choice on a decision', () => {
   it('greys the decision box alone when another answer on the card is still unread: the whole card greys only when nothing else on it is unread (2026-12-24)', async () => {
     const t = decision('th-basil0000003', true)
     await draw([t])
-    await act(async () => { out!.state.leave!(t.id, 'choice', NOW, 'card-1') })
+    await act(async () => { out!.state.leave!(t.id, 'choice', NOW, 'card-1')(true, undefined) })
     expect(leave, 'his choice names no other box: the server reads the decision alone').toHaveBeenCalledWith(t.id, 'choice', NOW, undefined, undefined, undefined)
     expect(cardGreyed(out!.greyed, t.id), 'never the whole card').toBe(false)
     expect(boxGreyed(out!.greyed, t.id, DECISION_BOX)).toBe(true)
@@ -200,7 +200,7 @@ describe('his choice on a decision', () => {
   it('the card of a task below stays drawn, greyed, when its row leaves the lead\'s list', async () => {
     const t = decision('th-basil0000006', false, 'task-below-1')
     await draw([t])
-    await act(async () => { out!.state.leave!(t.id, 'choice', NOW, 'card-1') })
+    await act(async () => { out!.state.leave!(t.id, 'choice', NOW, 'card-1')(true, undefined) })
     expect(cardGreyed(out!.greyed, t.id)).toBe(true)
     await draw([])
     expect(drawn(t.id)?.state).toBe('needs')
@@ -211,7 +211,7 @@ describe('his choice on a decision', () => {
   it('a card of a task below with an answer still unread greys its decision box and stays drawn as at his press when its row leaves the lead\'s list', async () => {
     const t = decision('th-basil0000008', true, 'task-below-1')
     await draw([t])
-    await act(async () => { out!.state.leave!(t.id, 'choice', NOW, 'card-1') })
+    await act(async () => { out!.state.leave!(t.id, 'choice', NOW, 'card-1')(true, undefined) })
     expect(boxGreyed(out!.greyed, t.id, DECISION_BOX)).toBe(true)
     expect(cardGreyed(out!.greyed, t.id), 'the answer is still his to read').toBe(false)
     // His words filed on the task below: the lead's list holds the thread no more.

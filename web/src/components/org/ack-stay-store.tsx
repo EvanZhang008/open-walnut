@@ -2,8 +2,8 @@
  * The greyed cards of a list, read per card: a card draws again only when what it reads of them
  * changed, never on another card's press (2026-12-16: his Acknowledge on one card drew every card of
  * the Threads pane, the greyed set being one context value every card read). Each door below reads one
- * card's part: useAckStaysOf a primitive of it, useAckStaysFor the card's own record (with the list's
- * timer while it has one, and its own presses), kept the same object till that part changes. No door
+ * card's part: useAckStaysOf a primitive of it, useAckStaysFor the card's own record (with its own end
+ * and its own presses), kept the same object till that part changes. No door
  * hands a card the whole set (2026-12-17 review: the whole-set door drew every reader at any press).
  *
  * The list (useAckStay.tsx) keeps its set here, one store per list and the only copy of it (staysModel): the
@@ -23,6 +23,7 @@ import { createContext, useContext, useMemo, useRef, useSyncExternalStore } from
 import type { OrgThread } from '@/api/org-threads';
 import { writeAfterPaint } from '@/utils/write-after-paint';
 import { NO_STAYS, cardGreyed, type AckStays, type Stay } from './ack-stay';
+import { endOf, ownPress } from './ack-stay-ends';
 
 export interface AckStaysStore { get: () => AckStays; subscribe: (fn: () => void) => () => void }
 
@@ -96,7 +97,7 @@ export function staysModel(first: StaysHeld, kept?: (m: AckStays) => void): Stay
   };
 }
 
-/** What one card reads of its list's greyed set: `select` returns a primitive, or the card's own record (one object till what a card draws of it changes), so the card draws again only when it changed: never as another card's press moves the list's timer. */
+/** What one card reads of its list's greyed set: `select` returns a primitive, or the card's own record (one object till what a card draws of it changes), so the card draws again only when it changed: never at another card's press. */
 export function useAckStaysOf<T extends string | number | boolean | Stay | null | undefined>(select: (m: AckStays) => T): T {
   const store = useContext(AckStaysStoreContext);
   const kept = useRef<T | undefined>(undefined);
@@ -123,19 +124,16 @@ export function useAckStaysNow(): () => AckStays {
 /** The list the card is drawn in, as a key for what is kept per list (thread-decided.ts): it reads nothing of the set, and draws nothing when it changes. */
 export const useAckStaysList = (): AckStaysStore => useContext(AckStaysStoreContext);
 
-/** A press's key in `presses` is the card's id, or its id and the boxes it read (ack-stay.ts pressKey). */
-const ownPress = (key: string, id: string): boolean => key === id || key.startsWith(`${id}\n`);
-
 /**
  * The part of the set `m` card `id` reads (every reader of a card's grey reads only its own record:
- * ack-stay.ts cardGreyed, boxGreyed, undoOf and the rest take the card's id): its record, the list's
- * timer while it has one, its own presses. NO_STAYS for a card with none. Pure.
+ * ack-stay.ts cardGreyed, boxGreyed, undoOf and the rest take the card's id): its record, its
+ * own end (`deadline`), its own presses. NO_STAYS for a card with none. Pure.
  */
 export function cardPartOf(m: AckStays, id: string): AckStays {
   const stay = m.stays.get(id);
   const presses = [...m.presses].filter(([k]) => ownPress(k, id));
   if (!stay && !presses.length) return NO_STAYS;
-  return { stays: stay ? new Map([[id, stay]]) : NO_STAYS.stays, deadline: m.deadline, presses: presses.length ? new Map(presses) : NO_STAYS.presses };
+  return { stays: stay ? new Map([[id, stay]]) : NO_STAYS.stays, deadline: endOf(m, id), presses: presses.length ? new Map(presses) : NO_STAYS.presses };
 }
 
 /** Two parts of card `id` read the same. Pure. */
@@ -174,7 +172,7 @@ export const stayAttrsOf = (until: string | null, gone: boolean): StayAttrs => (
 
 /** A card's row attributes of its grey (useAckStay.tsx ackStayAttrs), read per card. */
 export function useAckStayAttrs(threadId: string): StayAttrs {
-  const until = useAckStaysOf((m) => (cardGreyed(m, threadId) ? String(m.deadline) : null));
+  const until = useAckStaysOf((m) => (cardGreyed(m, threadId) ? String(endOf(m, threadId)) : null));
   const gone = useAckStaysOf((m) => !!m.stays.get(threadId)?.gone);
   return useMemo(() => stayAttrsOf(until, gone), [until, gone]);
 }

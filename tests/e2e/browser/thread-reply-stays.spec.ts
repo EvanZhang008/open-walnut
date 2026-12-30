@@ -391,7 +391,7 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     await shot(card, `${shotName}-4-let-go`)
     // His Acknowledge of the answer: the lead's list no longer lists it, and the card leaves the list, never under his eyes:
     // under the grouped list at his next input elsewhere (useAckStay.tsx letPlacesGo), in the flat list at the end of the
-    // stay's five minutes (ack-stay.ts ACK_STAY_MS), which the page's clock is moved past here.
+    // stay's minute (ack-stay.ts ACK_STAY_MS), which the page's clock is moved past here.
     await ack.click()
     await expect.poll(() => leadLists(request, id), { timeout: 30_000 }).toBe(false)
     await framesDrawn(page, 4)
@@ -400,7 +400,7 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     if (!lines.includes(GROUPED)) {
       await framesDrawn(page, 4)
       await expect(card, 'the flat list keeps it for the stay').toHaveCount(1)
-      await page.evaluate((ms) => { const now = Date.now; Date.now = () => now() + ms; document.dispatchEvent(new Event('visibilitychange')); Date.now = now }, ACK_STAY_MS)
+      await page.evaluate((ms) => { const now = Date.now; Date.now = () => now() + ms + 11_000; document.dispatchEvent(new Event('visibilitychange')); Date.now = now }, ACK_STAY_MS)
     }
     await expect(card, 'gone once its stay is over').toHaveCount(0, { timeout: 30_000 })
     numbers[shotName] = { heightBefore: Math.round(before.height), afterReply: Math.round(reply.height), blankAfterReply: reply.blank, afterAnswer: Math.round(after.height), letGoMoved }

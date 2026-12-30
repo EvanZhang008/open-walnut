@@ -36,6 +36,10 @@ const { status5Of } = await import('../../src/core/org/thread-status5')
 const { groupThreads } = await import('../../src/core/org/thread-groups')
 const { requestSwitches } = await import('../helpers/request-page')
 const { MADE_UP_NOW: NOW, madeUpThread, seeded } = await import('../helpers/made-up-threads')
+const { AckStaysStoreContext, NO_LIST } = await import('../../web/src/components/org/ack-stay-store')
+const { ACK_STAY_MS, NO_STAYS, stayAcked, stayBoxes } = await import('../../web/src/components/org/ack-stay')
+const { noteReleased } = await import('../../web/src/components/org/ack-stay-release')
+const { useForHim } = await import('../../web/src/components/org/time-for-him')
 type Conversation = import('../../web/src/components/org/thread-time-model').Conversation
 
 const ON = ['threads_ack_stays', 'threads_ack_clear', 'threads_ack_every_card', 'threads_box_input', 'threads_card_boxes', 'threads_one_card', 'threads_one_matter', 'threads_reply_is_card', 'threads_reply_tag', 'threads_conversation_status', 'threads_requests', 'threads_keys_below', 'threads_choice_reads_box', 'threads_request_response', 'threads_done_group', 'threads_holding_ack', 'threads_light_card', 'ask_threads']
@@ -59,15 +63,18 @@ beforeAll(() => {
 })
 const shut = async () => { if (root) { await act(async () => { root!.unmount() }); root = null } await new Promise((r) => { setTimeout(r, 0) }); document.body.innerHTML = '' }
 beforeEach(() => { requestSwitches(true); for (const k of ON) flags[k] = true })
-afterEach(async () => { await shut(); requestSwitches(false); localStorage.clear(); for (const k of Object.keys(flags)) delete flags[k] })
+afterEach(async () => { await shut(); greyed = NO_STAYS; requestSwitches(false); localStorage.clear(); for (const k of Object.keys(flags)) delete flags[k] })
 /** Told as he leaves the page the list is on, and as he is back. */
 let shows: ((here: boolean) => void) | null = null
 const signal = { shown: true, watch: (fn: (here: boolean) => void) => { shows = fn; return () => {} } }
+/** The list's greyed cards. */
+let greyed = NO_STAYS
+const store = { ...NO_LIST, get: () => greyed }
 async function draw(threads: readonly any[], anew = true): Promise<void> {
   if (anew) { await shut(); host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host) }
   const state = { threads, error: null, update: async () => true, split: async () => true, heard: () => {}, failureOf: () => null }
   const node = createElement(ConversationList, { threads, root: { current: host }, handle: null, name: 'Orchard', shared: NOBODY, tasks: [], state, onFollowUp: () => {}, now: NOW, owner: undefined, toCard: () => {}, whole: () => null, onNeeds: () => {}, waiting: 0 } as never)
-  await act(async () => { root!.render(createElement(MemoryRouter, null, createElement(RouteShownSignalContext.Provider, { value: signal } as never, node))) })
+  await act(async () => { root!.render(createElement(MemoryRouter, null, createElement(RouteShownSignalContext.Provider, { value: signal } as never, createElement(AckStaysStoreContext.Provider, { value: store } as never, node)))) })
 }
 const click = (el: Element) => act(async () => { el.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
 const text = (el: Element) => el.textContent!.replace(/\s+/g, ' ').trim()
@@ -206,4 +213,64 @@ it('what waits in a thread he, or its agent, put aside stands under "Snoozed" as
     await click(all(`thread-time-rest-${line}`)[0]!)
     expect([...new Set([...host.querySelectorAll('[data-testid="thread-time-list-rest"] [data-thread-id]')].map((el) => el.getAttribute('data-thread-id')))].sort(), line).toEqual(idsIn(g))
   }
+})
+
+/** The items of the orchard, by their Request, and whether each is its line. */
+const drawnAs = () => Object.fromEntries([...host.querySelectorAll('[data-testid="thread-time-item"]')].map((el) => [/Oil the ladder|Turn the compost|Tie the wires|Prune the pears/.exec(text(el))![0], el.classList.contains('is-line')]))
+const ORCHARD = 'th-0a1b2c3d6e01'
+/** The list as its clock lets go (stay-minute.ts): told first, then the greyed set and the rows as the server has them in one draw. */
+const minuteOver = async (live: any[], ids: string[], boxes: Array<[string, string]> = [], still = true) => { await act(async () => { noteReleased(ids, boxes, { still }) }); greyed = NO_STAYS; await draw(live, false) }
+const greys = async (unread: readonly number[], m: typeof greyed) => { await draw([orchard(unread)]); greyed = m; await draw([orchard(unread)], false) }
+
+it('By conversation an item greyed whole is its line as its minute is over, and never before', async () => {
+  await greys([2, 3, 4], stayAcked(NO_STAYS, orchard([2, 3, 4]), NOW))
+  expect(drawnAs()).toEqual({ 'Oil the ladder': false, 'Turn the compost': false, 'Tie the wires': false })
+  await minuteOver([orchard([])], [ORCHARD])
+  expect([drawnAs(), lines()]).toEqual([{}, ['3 handled Requests']])
+  expect(ACK_STAY_MS).toBe(60_000)
+})
+
+it('of a card that stays, only what that minute was of: not one still unread, nor what news came on, nor another thread\'s', async () => {
+  const b = itemsOf([orchard([3, 4])]).find((c) => c.title === 'Turn the compost')!.b!.ack!
+  await greys([3, 4], stayBoxes(NO_STAYS, orchard([3, 4]), [b.id], NOW))
+  await minuteOver([orchard([4])], [], [[ORCHARD, b.id]])
+  expect(drawnAs()).toEqual({ 'Oil the ladder': false, 'Turn the compost': true })
+  // News on one of them in the read that comes with it: drawn whole.
+  greyed = NO_STAYS
+  await greys([2, 3], stayAcked(NO_STAYS, orchard([2, 3]), NOW))
+  await minuteOver([orchard([3])], [ORCHARD])
+  expect(drawnAs()['Turn the compost']).toBe(false)
+  // Another thread's minute, or a list that let go with no minute over, folds nothing here.
+  for (const [ids, still] of [[['th-0a1b2c3d6e99'], true], [[ORCHARD], false]] as const) {
+    greyed = NO_STAYS
+    await greys([3, 4], stayAcked(NO_STAYS, orchard([3, 4]), NOW))
+    await minuteOver([orchard([])], [...ids], [], still)
+    expect(drawnAs(), `${ids} ${still}`).toEqual({ 'Oil the ladder': false, 'Turn the compost': false })
+  }
+})
+
+it('one he opened from its line stays open through it', async () => {
+  await draw([orchard([3])])
+  await click(all('thread-time-rest-done')[0]!)
+  await click(all('thread-time-handled-key')[0]!)
+  await click(all('thread-time-line').find((el) => text(el).includes('Tie the wires'))!)
+  greyed = stayAcked(NO_STAYS, orchard([3]), NOW)
+  await draw([orchard([3])], false)
+  await minuteOver([orchard([])], [ORCHARD])
+  expect(drawnAs()).toMatchObject({ 'Tie the wires': false, 'Turn the compost': true })
+})
+
+it('By thread a card goes under the line at the end as its minute is over, and stays with something left for him', async () => {
+  await shut()
+  host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host)
+  let forHim = new Set(['a', 'b', 'c']), seen: { top: string[]; rest: string[] } = { top: [], rest: [] }
+  const List = () => { const { top, rest } = useForHim('Orchard/thread', 0, ['a', 'b', 'c'], (x) => x, (x) => forHim.has(x)); seen = { top, rest }; return null }
+  const again = () => act(async () => { root!.render(createElement(List)) })
+  await again()
+  forHim = new Set(['c'])
+  await again()
+  expect(seen, 'handled while he looks: where they are').toEqual({ top: ['a', 'b', 'c'], rest: [] })
+  await act(async () => { noteReleased(['a', 'c'], [], { still: true }) })
+  await again()
+  expect(seen).toEqual({ top: ['b', 'c'], rest: ['a'] })
 })

@@ -159,6 +159,7 @@ import { useAckStay, useCardOpen } from './useAckStay';
 import { newsShows } from './ack-stay';
 import { leftOnPress } from './thread-pressed';
 import { backIds, heldIds } from './ack-stay-draw';
+import { endOf } from './ack-stay-ends';
 import { AtPressRoot, CardStayLabel, FoldStayHead, GoneStayLabel } from './stay-label';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { CARD_ROWS } from './leave-motion-names';
@@ -963,10 +964,9 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // the close motion: leave-motion-stay.ts), in place of the "Moved to" line (thread-moves.ts). With threads_keys_below
   // no copy is drawn (useLeaveMotion.ts), so the line says it.
   const staysOn = useExperimental('threads_ack_stays');
-  const motionOn = useExperimental('threads_close_motion');
-  const stays = staysOn && motionOn;
+  const motionOn = useExperimental('threads_close_motion'), stays = staysOn && motionOn;
   // What happened is read from the node's rows as the server has them (`given`), never a card drawn as at his press.
-  const went = useWentOf(stays && groups ? groups : null, given.threads, (id, g) => { if (g && !shown.has(g)) openFold(g, true); if (owner) askThreadFocus(owner.id, id); }, (id) => (greyed.stays.has(id) ? greyed.deadline ?? undefined : undefined));
+  const went = useWentOf(stays && groups ? groups : null, given.threads, (id, g) => { if (g && !shown.has(g)) openFold(g, true); if (owner) askThreadFocus(owner.id, id); }, (id) => (greyed.stays.has(id) ? endOf(greyed, id) ?? undefined : undefined));
   // A card that leaves fades and the cards below glide up (threads_close_motion):
   // before the hold below, so its scroll keeper sees the card still in its place in this commit.
   // Its key is what the root shows, the node and the view: the Tree in place of the cards is another

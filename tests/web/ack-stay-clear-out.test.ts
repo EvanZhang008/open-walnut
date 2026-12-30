@@ -2,8 +2,8 @@
  * His Clear all lets go a card whose write is still on its way to the server only once it is answered (experiment
  * threads_ack_clear: web/src/components/org/ack-stay-draw.ts clearPast, stay-clear-all.ts `sending`), and
  * the focus after it never lands on a card that leaves in it (ack-stay-focus.ts clearFocusOf):
- *  - the model: with nothing out, a clear is the timer's release; a card named out and a press on a
- *    last box not answered (`pending`) keep their stays, the list's timer and their presses' ends;
+ *  - the model: with nothing out, a clear lets everything go; a card named out and a press on a
+ *    last box not answered (`pending`) keep their stays and their presses' ends;
  *  - the hook, with real React on a DOM and fake clocks: an Undo in flight (the card is not told to
  *    the close motion, then comes back live once the server answers; on the Threads list it keeps its
  *    grey till then, on the old cards it is live at once); a press in flight that then
@@ -53,13 +53,13 @@ const HEDGE = row('th-hedge0000001', 'hedge trim')
 const MOSS = row('th-moss00000001', 'moss on the path')
 
 describe('the model: a clear keeps what is still out', () => {
-  it('with nothing out it is the timer\'s release', () => {
+  it('with nothing out it lets everything go', () => {
     let m = stayAcked(NO_STAYS, BEANS, T0)
     m = stayBoxes(m, SHED, ['tm-shed00000001'], T0 + 1)
     const all = releaseAll(m)
     expect(clearPast(m, new Set())).toEqual(all)
   })
-  it('a card named out and a press on a last box not answered keep their stays, the timer and their presses\' ends', () => {
+  it('a card named out and a press on a last box not answered keep their stays and their presses\' ends', () => {
     let m = stayAcked(NO_STAYS, BEANS, T0)
     m = stayAcked(m, SHED, T0 + 1)
     m = stayLastBox(m, GATE, 'tm-gate00000001', T0 + 2)
@@ -69,7 +69,7 @@ describe('the model: a clear keeps what is still out', () => {
     expect(c.boxes).toEqual([])
     expect([...c.next.stays.keys()]).toEqual([SHED.id, GATE.id])
     expect(c.next.stays.get(SHED.id)).toBe(m.stays.get(SHED.id))
-    expect(c.next.deadline, 'the list keeps its timer for them').toBe(m.deadline)
+    expect(c.next.deadline, 'the last end left is theirs').toBe(T0 + 2 + ACK_STAY_MS)
     expect([...c.next.presses.keys()].sort()).toEqual([pressKey(SHED.id), pressKey(GATE.id, ['tm-gate00000001'])].sort())
   })
 })
@@ -258,11 +258,11 @@ describe('the hook: Hide all while a write is out', () => {
     expect(releasedAt([MOSS.id])).not.toBeNull()
     expect(releasedAt([PEAS.id])).toBeNull()
     expect(cardGreyed(list.greyed, PEAS.id), 'his newer press keeps its stay').toBe(true)
-    expect(list.greyed.deadline, 'and its timer').toBe(T0 + ACK_STAY_MS)
-    // No clock takes it away where he has the key: it leaves at his next Clear all.
-    await act(async () => { vi.advanceTimersByTime(ACK_STAY_MS + 50) })
+    expect(list.greyed.deadline, 'and its end').toBe(T0 + ACK_STAY_MS)
+    // It leaves by itself at the end of its own minute.
+    await act(async () => { vi.advanceTimersByTime(ACK_STAY_MS - 50) })
     expect(cardGreyed(list.greyed, PEAS.id)).toBe(true)
-    await act(async () => { list.clear!.run() })
+    await act(async () => { vi.advanceTimersByTime(100) })
     expect(list.greyed).toBe(NO_STAYS)
   })
 
