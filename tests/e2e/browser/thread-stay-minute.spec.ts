@@ -38,6 +38,8 @@ const CARDS = 14
 const hex = STAMP.slice(-4).replace(/[^0-9a-f]/g, '0')
 const id = (kind: string, run: number, n: number) => `${kind}-0a5c${hex}${run}${String(n).padStart(3, '0')}`
 const BEDS = ['north bed', 'south bed', 'herb plot', 'bean poles', 'apple tree', 'rain barrel', 'shed roof', 'garden gate', 'compost heap', 'seed tray', 'rose arch', 'pond pump', 'gravel path', 'cold frame']
+/** A Request whose title just fills its line at some width: a word or a ring put at the end of it at his press broke it into two. */
+const LONG = 12, LONG_TITLE = 'Is the soil of the north bed dry enough for the bulbs and are the seed trays?'
 /** The cards of walk 3, the last ones: a decision that waits on him, and three Requests on one card. */
 const DECIDES = CARDS, THREE = CARDS + 1
 const more = (run: number) => {
@@ -53,7 +55,7 @@ const more = (run: number) => {
 const threadsOf = (run: number) => Array.from({ length: CARDS }, (_, n) => {
   const min = 30 + n * 5, answer = { id: id('rp', run, n), name: 'A1', from: 'answer', kind: 'answer', placed: true, at: at(min), filedAt: at(min), text: `The ${BEDS[n]} was looked at twice this week, on Monday and again on Thursday after the rain. All of it is fine, and nothing else is needed before the weekend.` }
   return { id: id('th', run, n), title: `The ${BEDS[n]}`, titled: true, by: 'agent', tno: n + 1, createdAt: at(min + 60), updatedAt: at(min), latest: `The ${BEDS[n]} is fine`, state: 'answered',
-    messages: [{ id: id('tm', run, n), at: at(min + 30), text: `How is the ${BEDS[n]} doing?`, via: 'chat', readsNothing: true, req: 1, round: 'A', asks: `Look at the ${BEDS[n]}`, replies: [answer] }] }
+    messages: [{ id: id('tm', run, n), at: at(min + 30), text: `How is the ${BEDS[n]} doing?`, via: 'chat', readsNothing: true, req: 1, round: 'A', asks: run === ABOVE && n === LONG ? LONG_TITLE : `Look at the ${BEDS[n]}`, replies: [answer] }] }
 })
 
 const made: string[] = [], leads: Array<{ lead: string; sid: string }> = []
@@ -148,7 +150,7 @@ for (const [run, width] of WIDTHS.entries()) {
         return was - without
       })
       expect(tall, 'no taller for its rings').toBe(0)
-      if (n !== DECIDES) expect((await apart(card(n))).off, 'each right after its word').toEqual([])
+      expect((await apart(card(n))).off, 'each right after its word').toEqual([])
       expect(await crowded(card(n)), 'nothing wraps or is cut').toEqual([])
       return rings.first()
     }
@@ -264,11 +266,11 @@ test('1568 wide: what he pressed leaves above the line he reads, wherever his po
     const box = async (id: string) => (await card(id).boundingBox())!
     const acknowledge = async (id: string) => {
       expect(await press(page, key(card(id), 'Acknowledge').first(), id), 'his press is taken').toBe(200)
-      await expect(card(id)).toHaveAttribute('data-ack-stay', '')
+      await expect(greyed(id), 'grey from his press on').toHaveCount(1)
     }
     /** It stands whole: in the List and By thread it is gone after its minute, By conversation it is its line. */
     const whole = (id: string) => page.locator(`${CARD}[data-thread-id="${id}"]`)
-    const greyed = (id: string) => page.locator(`${CARD}[data-thread-id="${id}"][data-ack-stay]`)
+    const greyed = (id: string) => page.locator(`${CARD}[data-thread-id="${id}"]${view === 'By conversation' ? '.is-greyed' : '[data-ack-stay]'}`)
     for (const rests of ['on it', 'out of the list']) {
       const id = await pick(5)
       await center(card(id))
@@ -327,6 +329,7 @@ test('the ring stands right after the word on the card without the lighter look,
   const { sid } = leads[ABOVE]!, flags = { ...FLAGS, threads_light_card: false }
   await page.setViewportSize({ width: 2504, height: 900 })
   await isolateUiPrefs(page)
+  await page.addInitScript(() => { try { localStorage.setItem('walnut.motion', 'full') } catch { /* storage blocked */ } })
   await pinPageFlags(page, flags)
   await seedColumns(page, [sid])
   await loadHome(page)
@@ -339,6 +342,26 @@ test('the ring stands right after the word on the card without the lighter look,
     await card.getByRole('button', { name: /^Acknowledge/ }).last().click()
     await expect(card).toHaveAttribute('data-ack-stay', '', { timeout: 15_000 })
   }
+  // At the least width that keeps the long title on one line, his press moves nothing.
+  const long = pane.locator(`[data-testid="org-thread"][data-thread-id="${id('th', ABOVE, LONG)}"]`).first(), title = long.locator('.org-request-head').first()
+  const lines = () => title.evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el); return new Set(Array.from(r.getClientRects()).filter((x) => x.width > 1).map((x) => Math.round(x.bottom / 12))).size })
+  let fits = 0
+  for (let width = 1568; width >= 1000; width -= 6) {
+    await page.setViewportSize({ width, height: 900 })
+    await framesDrawn(page, 2)
+    if (await lines() > 1) break
+    fits = width
+  }
+  await page.setViewportSize({ width: fits, height: 900 })
+  await center(long)
+  expect(await lines(), `on one line at ${fits}`).toBe(1)
+  const was = (await long.boundingBox())!.height
+  await long.getByRole('button', { name: /^Acknowledge/ }).last().click()
+  await expect(long).toHaveAttribute('data-ack-stay', '', { timeout: 15_000 })
+  await framesDrawn(page, 20)
+  const grew = (await long.boundingBox())!.height - was
+  console.log(`stay-minute ${fits}, today's look, a title that just fills its line: the card grew ${Math.round(grew * 100) / 100} px at his press`)
+  expect(Math.abs(grew), 'his press moves nothing').toBeLessThanOrEqual(0.5)
   for (const width of [2504, 1568, 390]) {
     await page.setViewportSize({ width, height: 900 })
     for (const [card, name] of [[single, 'one'], [many, 'three']] as const) {
@@ -347,9 +370,8 @@ test('the ring stands right after the word on the card without the lighter look,
       console.log(`stay-minute ${width}, today's look, ${name}: ${JSON.stringify(seen)}`)
       const shots = process.env.STAY_MINUTE_SHOTS
       if (shots) await card.screenshot({ path: `${shots}/today-${name}-${width}.png`, animations: 'disabled' })
-      // A card of one Request has one, whatever its rows say (TitleRing).
-      if (name === 'one') expect.soft(seen.rings, `${name} at ${width}`).toBe(1)
-      else expect.soft(seen.rings, `${name} at ${width}`).toBeGreaterThan(0)
+      // One a message, right after its word, and none beside the Undo or at a title.
+      expect.soft(seen.rings, `${name} at ${width}`).toBe(name === 'one' ? 1 : 3)
       expect.soft(seen.off, `${name} at ${width}`).toEqual([])
     }
   }

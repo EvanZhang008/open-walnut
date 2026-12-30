@@ -251,7 +251,6 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'h4.org-request-head': card('the Request\'s number and what he asks, over his messages: by its stored words, never by an acknowledge'),
     'span.org-request-state': card('its status at the end of its name, or of the line it folds to: the word in a room kept for it'),
     'org-request-state': card('its status beside its name; his Acknowledge changes the word where it stands, its room kept'),
-    TitleRing: card('the small ring of a greyed card of one Request, after the word at the end of its title (stay-ring.tsx): with his acknowledge, in the room kept for that word'),
     'org-thread-entry': card('a Request he is done with, one line in its place (request-folds.tsx): folded only as the card is drawn anew out of his sight, never by his press'),
     FoldName: card('that line, and the name that folds an opened one again: his own click'),
     HandledRun: card('the line of the next one: by the drawing, never by his Acknowledge'),

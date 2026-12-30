@@ -72,7 +72,8 @@ export function EachResponse({ t, each, leave, read, menu, only, apart, when, ch
       <DecisionAckPlace.Provider value={placeSeat}>{children}</DecisionAckPlace.Provider>
       <div className="org-request-foot">
         <span className="org-request-when">{when}{says && <> {'\u00b7'} <span className="org-request-says" data-needs={needs ? '' : undefined}>{eachWord(status, each.ended, stay.followed || each.replied, each.later)}</span></>}</span>
-        {says && done && <StayRing threadId={t.id} names={names.map((a) => a.id)} mark="data-ring-row" />}
+        {/* Read by his press on the whole card too: the ring knows which of its messages that press read. */}
+        {says && !needs && <StayRing threadId={t.id} names={names.map((a) => a.id)} row />}
         {own && !only && <CardWriteFailure failure={leave.failure} box={own.id} />}
         <span className="org-request-foot-end">{seat && <DecisionSeat seat={seat} />}{end ?? more}</span>
       </div>

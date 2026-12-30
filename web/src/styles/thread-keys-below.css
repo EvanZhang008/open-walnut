@@ -159,8 +159,6 @@
 :is(.org-thread.is-keys-below, .thread-decision-only, .thread-time-item) .org-thread-entry-meta:has(> .org-conversation-status[data-status='acknowledged']) .thread-ack-stay-label[data-stay-ack].is-slot { min-height: 28px; }
 :is(.org-thread.is-keys-below, .thread-decision-only, .thread-time-item) .org-thread-entry-meta:has(> .org-conversation-status[data-status='acknowledged']) .thread-ack-stay-label[data-stay-ack].is-slot > .thread-ack-stay-label { position: absolute; width: 1px; height: 1px; min-height: 0; margin: -1px; padding: 0; overflow: clip; clip-path: inset(50%); }
 :is(.org-thread.is-keys-below, .thread-decision-only, .thread-time-item) .org-thread-entry-meta:has(> .org-conversation-status[data-status='acknowledged']) .thread-ack-stay-label[data-stay-ack]:not(.is-slot) { padding-inline: 0; background-color: transparent !important; }
-/* So does its ring, which stands right after that status (stay-ring.tsx RingSeat). */
-:is(.org-thread.is-keys-below, .thread-decision-only, .thread-time-item) .org-thread-entry-meta[data-ring-seat] .thread-ack-stay-label[data-stay-ack] .thread-ack-stay-time { display: none; }
 /* A decision he answered: all of its row stands where it was, what he did said in the free middle of it, before its Reply. */
 .org-thread.is-keys-below .org-thread-box.is-decision > .org-thread-entry-meta > .org-thread-box-end > .thread-ack-stay-label { order: -1; }
 .org-thread.is-keys-below .org-thread-box.is-decision > .org-thread-entry-meta > .org-thread-box-end > .org-thread-box-menu { display: inline-flex; }
@@ -192,8 +190,6 @@
 .org-thread.is-keys-below[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-start .thread-ack-stay-key { flex: none; }
 @container keys-held (max-width: 296px) {
   .thread-ack-stay-label[data-stay-ack] .thread-ack-stay-said { position: absolute; width: 1px; height: 1px; overflow: clip; clip-path: inset(50%); white-space: nowrap; }
-  /* The ring stands after the word: with the word in a message's own row it is there, not beside this check mark. */
-  .org-thread[data-ring-row] .thread-ack-stay-label[data-stay-ack] > .thread-ack-stay-time { display: none; }
 }
 @container keys-held (max-width: 212px) { .thread-ack-stay-label .thread-ack-stay-more { display: none; } }
 @container keys-held (max-width: 168px) { .thread-ack-stay-label .thread-ack-stay-key.is-clear { display: none; } }

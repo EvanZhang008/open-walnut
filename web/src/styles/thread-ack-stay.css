@@ -300,14 +300,10 @@ html .wn-notice.wn-notice.is-stay.is-stay { background: var(--ack-stay-ground); 
 .thread-ack-stay-seat > .thread-ack-stay-time { flex: 0 1 12px; min-width: 0; margin: 0; }
 .thread-ack-stay-seat > .thread-ack-stay-time > .thread-ack-stay-ring { flex: 0 1 12px; min-width: 0; }
 .org-conversation-status:not([data-status='acknowledged']) + .thread-ack-stay-seat { visibility: hidden; }
-/* A card of one Request greyed whole says its press at the end of the Request's title: the one ring of the card stands there (TitleRing), its room
-   in the word's own column before the press too. A narrow card has it at its foot, where the word is. */
-.org-request-state > .thread-ack-stay-time { display: none; margin-inline: 8px 0; }
-@container thread-cards (min-width: 640.02px) {
-  .org-thread:not(.thread-light) :is(.org-request-title, .org-request-title[data-open] > .org-request-line-key) > .org-request-state { min-width: 112px; }
-  .org-request-state > .thread-ack-stay-time { display: inline-flex; }
-  .org-thread[data-ring-title] :is(.org-request-foot, .thread-ack-stay-label, .thread-ack-stay-seat) > .thread-ack-stay-time { display: none; }
-}
+/* A decision's stands in the room kept beside its word, and takes none (ConversationStatus.tsx). */
+.org-thread-state-stay > span > .thread-ack-stay-time { position: absolute; margin: 4px 0 0 4px; }
+/* With a ring after a message's word there is none beside the Undo (stay-ring.tsx useRowMark), but for a message whose word and Undo are one label in its row. */
+[data-ring-row] .thread-ack-stay-label:not(.org-request-foot *) .thread-ack-stay-time { display: none; }
 .thread-ack-stay-ring { width: 12px; height: 12px; flex: none; transform: rotate(-90deg); }
 /* A pie of the time left: the time gone is a wedge of the track. */
 .thread-ack-stay-ring-track { fill: none; stroke: color-mix(in srgb, var(--fg) 14%, transparent); stroke-width: 8; }

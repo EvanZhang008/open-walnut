@@ -36,6 +36,7 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { contrastOf, fieldBoxOnGround, removeTask, send } from './thread-reply-card-helpers'
+import { framesDrawn } from './thread-close-motion-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -485,9 +486,13 @@ test('his words filed under the card\'s last unread box: that box "Replied", nev
   await expect.poll(async () => (await stored(request, T.f)).messages.find((x) => x.text === 'Can it bake on a stone?')?.re, { timeout: 30_000 }).toBe('tm-00000000b16a2')
   expect((await stored(request, T.f)).state).toBe('working')
   await expect(f).toHaveAttribute('data-group', group!)
-  // Its minute is over: the card goes to the group its state puts it in.
+  // Its minute is over while he is in its field: it stays. Once he leaves the field it goes to the group its state puts it in.
   expect(await untils(page), 'an end on the page').not.toHaveLength(0)
   await endTimer(page)
+  await framesDrawn(page, 30)
+  await expect(f, 'he is in its field').toHaveAttribute('data-group', group!)
+  await expect(fieldOf(f)).toBeFocused()
+  await fieldOf(f).blur()
   await expect(view.locator(`[data-testid="org-thread-group"][data-group="needs"] [data-testid="org-thread"][data-thread-id="${T.f}"]:not([data-copy])`)).toHaveCount(0, { timeout: 10_000 })
   const working = view.locator('[data-testid="org-thread-group"][data-group="working"]')
   await expect(working).toHaveCount(1)

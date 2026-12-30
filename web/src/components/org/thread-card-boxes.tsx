@@ -338,7 +338,7 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
       {b.handedTo && <div className="org-thread-box-handed"><HandedTo ids={b.handedTo} tasks={tasks} /></div>}
       {below && <BoxLast />}
       <div className="org-thread-entry-meta" data-replies={reply.key ? '' : undefined}>
-        {below && status}{below && status && stands && <RingSeat threadId={t.id} name={stands.id} />}
+        {below && status}{below && status && (stands ?? pressed) && <RingSeat threadId={t.id} name={(stands ?? pressed)!.id} />}
         {(timed || b.shared) && <span className="org-thread-entry-by" title={b.at ? fullTime(b.at) : undefined}>
           {timed && <LiveWhen t={t} live={live}>{foot}</LiveWhen>}
           {b.shared ? `${timed ? ' · one' : 'One'} reply to this and another thread` : ''}

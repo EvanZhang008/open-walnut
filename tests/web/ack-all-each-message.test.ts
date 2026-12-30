@@ -143,15 +143,10 @@ async function draw() {
   await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
   marksSayTheRings()
 }
-/** A card's marks say which of its rings stand (stay-ring.tsx): the sheets read them where a `:has()` over the whole card read the page. */
-const RING_AT = { 'data-ring-title': '.org-request-state > .thread-ack-stay-time', 'data-ring-row': ".org-conversation-status[data-status='acknowledged'] + .thread-ack-stay-seat > .thread-ack-stay-time, .org-request-foot > .thread-ack-stay-time" }
-const marked = { 'data-ring-title': 0, 'data-ring-row': 0 }
+/** A card says that one of its rings stands after a message's word (stay-ring.tsx): the sheet reads it, and draws none beside the Undo then. */
+const IN_ROW = ".org-conversation-status[data-status='acknowledged'] + .thread-ack-stay-seat > .thread-ack-stay-time, .org-request-foot > .thread-ack-stay-time, .org-conversation-status .thread-ack-stay-time"
 function marksSayTheRings(): void {
-  for (const card of host.querySelectorAll('.org-thread')) for (const [mark, at] of Object.entries(RING_AT)) {
-    expect(card.hasAttribute(mark), `${mark}: ${words(card)}`).toBe(!!card.querySelector(at))
-    if (card.hasAttribute(mark)) marked[mark as keyof typeof marked]++
-  }
-  for (const row of host.querySelectorAll('.org-thread-entry-meta')) expect(row.hasAttribute('data-ring-seat'), words(row)).toBe(!!row.querySelector(".org-conversation-status[data-status='acknowledged'] + .thread-ack-stay-seat"))
+  for (const card of host.querySelectorAll('.org-thread, .thread-time-item')) expect(card.hasAttribute('data-ring-row'), words(card)).toBe(!!card.querySelector(IN_ROW))
 }
 const words = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ')
 /** What the store holds unread, the first post's messages too. */
@@ -234,20 +229,24 @@ describe.each(CARDS)('%s: he acknowledged the newest of the two', (_what, card, 
   })
 })
 
-it.each([['one answer', [one], 1], ['two answers', [two], 1], ['two Requests', [two, one], 0]] as const)('%s he acknowledged: a card of one Request has its ring after the word at the end of the title, one of two has none there', async (_what, messages, n) => {
-  const card = (messages: object[]) => ({ id: ID, title: 'Beds', titled: true, state: 'answered', createdAt: at(20), updatedAt: at(1), nextN: 9, messages })
-  const rings = () => [...host.querySelectorAll('.org-request-state > [data-testid="thread-ack-stay-ring"]')]
-  await put(card([...messages])); await draw()
-  expect(rings(), 'before his press').toHaveLength(0)
-  // Two answers in one Request have a key each, and no key for all.
-  do await click(foot() ?? keys()[0]!); while (keys().length)
-  expect(await unread()).toEqual([])
-  expect(host.querySelector('.org-thread')!.hasAttribute('data-ack-stay'), words(host)).toBe(true)
-  expect(rings(), words(host)).toHaveLength(n)
-  if (n) expect(words(rings()[0]!.parentElement)).toBe('Acknowledged')
-  await click(undoKeys()[0]!)
-  expect([...host.querySelectorAll('.org-thread')].filter((c) => c.hasAttribute('data-ring-title')), 'its Undo takes the mark').toHaveLength(0)
-  expect(marked['data-ring-title'] > 0, JSON.stringify(marked)).toBe(true)
+it.each([['one answer', [one], 1], ['two answers', [two], 2], ['two Requests', [two, one], 3]] as const)('each message he acknowledged has its ring after its word, and none stands beside the Undo or at a title: %s', async (_what, messages, n) => {
+  for (const seen of ['list', 'by conversation'] as const) {
+    view = seen
+    await clear(); closeThreadsDb(); await fsp.rm(`${WALNUT_HOME}/org`, { recursive: true, force: true })
+    await put({ id: ID, title: 'Beds', titled: true, state: 'answered', createdAt: at(20), updatedAt: at(1), nextN: 9, messages: [...messages] }); await draw()
+    const rings = (at: string) => host.querySelectorAll(at)
+    expect(rings('.thread-ack-stay-time'), `${seen}: before his press`).toHaveLength(0)
+    // Two answers in one Request have a key each, and no key for all.
+    do await click(foot() ?? keys()[0]!); while (keys().length)
+    expect(await unread(), seen).toEqual([])
+    // As the sheet draws them (thread-ack-stay.css): beside the Undo only where no message's word has one.
+    const drawn = [...rings('.thread-ack-stay-time')].filter((x) => !x.closest('.thread-ack-stay-label') || x.closest('.org-request-foot') || !x.closest('[data-ring-row]'))
+    expect(drawn.map((x) => !!x.closest('.org-request-foot, .org-thread-entry-meta')), `${seen}: ${words(host)}`).toEqual(Array(n).fill(true))
+    for (const row of rings('.org-request-foot')) expect(row.querySelectorAll('.thread-ack-stay-time').length, `${seen}, one a message: ${words(row)}`).toBeLessThanOrEqual(1)
+    expect(rings('.org-request-title .thread-ack-stay-time'), seen).toHaveLength(0)
+    for (let k; (k = undoKeys()[0]);) await click(k)
+    expect(rings('[data-ring-row], .thread-ack-stay-time'), `${seen}: his Undo takes them`).toHaveLength(0)
+  }
 })
 
 it('above a chat a press reads what the card draws and nothing behind it, and the card opened whole counts and reads the older one', async () => {

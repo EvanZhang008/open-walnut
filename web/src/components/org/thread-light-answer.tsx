@@ -96,7 +96,7 @@ export function LightAnswer({ t, each, leave, now, b, p, request, to, read, lone
             {!until && <span title={p.at ? fullTime(p.at) : undefined}><LiveWhen t={t} live={live}>{p.at ? <LightTime at={p.at} now={now} /> : ''}</LiveWhen></span>}
             {says && !each.untouched && <span className="org-request-says" aria-live="polite" data-needs={needs && !done && !seat?.acked ? '' : undefined} {...(until ? { title: `Said ${fullTime(p.at)}` } : {})}>{until ? `${eachWord('wait')} until ${pointInTimeBrief(until, { now })}` : eachWord(says, each.ended, stay.followed || each.replied, each.later)}</span>}
           </span>
-          {done && says && !each.untouched && <StayRing threadId={t.id} names={was.current} mark="data-ring-row" />}
+          {(done || !needs) && says && !each.untouched && <StayRing threadId={t.id} names={was.current} row />}
           {!live && <CardBoxMenu live label="More for this answer" onShow={onShow} snooze={each.reply ? answerSnooze(t, leave, each.reply.id, each.status, each.own?.id) : snooze} copy={p.text?.trim() ? p.text : null} />}
           {own && <CardWriteFailure failure={leave.failure} box={lone?.id ?? own.id} />}
           <span className="org-request-foot-end">

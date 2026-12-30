@@ -62,6 +62,10 @@ export const BACKGROUND_PASSES = {
     files: ['web/src/components/org/WatchedCard.tsx'],
     reads: 'which of the new words of a watched thread\'s open card are in sight, once the card stands still',
   },
+  'stay minute': {
+    files: ['web/src/components/org/stay-minute.ts'],
+    reads: 'which greyed cards whose minute is over he is still in, and whether the line he reads can be held as they leave',
+  },
 } as const;
 export type BackgroundPass = keyof typeof BACKGROUND_PASSES;
 

@@ -5,11 +5,11 @@
  * the card go. With less motion (Reduce Motion, styles/motion.css's data-motion) it is not drawn (thread-ack-stay.css) and
  * nothing is timed. Drawn in the room of the row it stands in, so its coming moves nothing.
  */
-import { createContext, memo, use, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import { createContext, memo, use, useLayoutEffect, useRef, type RefObject } from 'react';
 import { useExperimental } from '@/hooks/useExperimental';
 import { markBox } from '@/hooks/useSheetMark';
 import { fullMotion } from '@/utils/motion';
-import { ACK_STAY_MS, boxGreyed, cardGreyed } from './ack-stay';
+import { ACK_STAY_MS, boxGreyed } from './ack-stay';
 import { endOf } from './ack-stay-ends';
 import { useAckStaysOf } from './ack-stay-store';
 import { HIDES_AS_YOU_LEAVE, HIDES_AS_WORDS_GO, hidesInWords } from './stay-words';
@@ -33,19 +33,16 @@ export const ringWords = (left: number, words = false): string => (left > 0 ? hi
 /** The cards under it have no clock (useAckStay `noClock`), so no ring. */
 export const NoStayClock = createContext(false);
 
-/** On a card while a ring stands after the word at the end of its title, and while one stands after "Acknowledged" in a message's own row: of a card's rings one is drawn (thread-ack-stay.css, thread-keys-below.css). */
-type RingMark = 'data-ring-title' | 'data-ring-row';
-/** On a message's own row while its ring's seat stands after "Acknowledged" in it: a label in that row draws none. */
-const SEAT_MARK = 'data-ring-seat';
-const CARD = '.org-thread', ROW = '.org-thread-entry-meta';
-/** The `box` around `at` carries `mark` while `says`, read after every draw. A mark, as a `:has()` over a whole card is looked up at each change in it. */
-function useBoxMark(at: RefObject<Element | null>, box: string, mark: RingMark | typeof SEAT_MARK | undefined, says: (el: Element) => boolean): void {
+/** On a card, or an item of By conversation, while a ring stands after the word of a message in its own row: then none stands beside an Undo of it (thread-ack-stay.css). */
+const ROW_MARK = 'data-ring-row';
+/** The card around `at` carries that mark while `says`, read after every draw. A mark, as a `:has()` over a whole card is looked up at each change in it. */
+function useRowMark(at: RefObject<Element | null>, says: (el: Element) => boolean): void {
   const off = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
-    const el = at.current, around = mark && el && says(el) ? el.closest(box) : null;
+    const el = at.current, around = el && says(el) ? el.closest('.org-thread, .thread-time-item') : null;
     if (!!around === !!off.current) return;
     off.current?.();
-    off.current = around && markBox(around, mark!);
+    off.current = around && markBox(around, ROW_MARK);
   });
   useLayoutEffect(() => () => { off.current?.(); off.current = null; }, []);
 }
@@ -61,32 +58,22 @@ function useRingEnd(threadId: string, names?: readonly string[]): number | null 
 }
 
 /** The ring of card `threadId`, or of the message or decision on it he pressed by one of `names`; null while no press of this visit greys it. */
-export function StayRing({ threadId, names, mark }: { threadId: string; names?: readonly string[] | undefined; /** What it says of its card by standing here. */ mark?: RingMark }) {
+export function StayRing({ threadId, names, row }: { threadId: string; names?: readonly string[] | undefined; /** It stands after the word of a message, in its own row. */ row?: boolean }) {
   const until = useRingEnd(threadId, names);
-  return until === null ? null : <Ring until={until} {...(mark ? { mark } : {})} />;
+  return until === null ? null : <Ring until={until} row={!!row} />;
 }
 
 /** The ring of the message his press named `name`, right after its word in a row where its time follows: its room is there before his press, so that time stands. */
 export function RingSeat({ threadId, name }: { threadId: string; name: string }) {
   const seat = useRef<HTMLSpanElement>(null), until = useRingEnd(threadId, [name]);
   // Its word is the message's status before it, and it is seen after "Acknowledged" alone.
-  const said = (el: Element) => el.previousElementSibling?.getAttribute('data-status') === 'acknowledged';
-  useBoxMark(seat, ROW, SEAT_MARK, said);
-  useBoxMark(seat, CARD, 'data-ring-row', (el) => until !== null && said(el));
-  return useExperimental('threads_ack_stays') ? <span ref={seat} className="thread-ack-stay-seat">{until !== null && <Ring until={until} />}</span> : null;
+  useRowMark(seat, (el) => until !== null && el.previousElementSibling?.getAttribute('data-status') === 'acknowledged');
+  return useExperimental('threads_ack_stays') ? <span ref={seat} className="thread-ack-stay-seat">{until !== null && <Ring until={until} row={false} />}</span> : null;
 }
 
-/**
- * The ring of a card of one Request that his press on the whole card greyed, after the word at the end of the Request's title (`names`: what
- * was his to read in it at that press). The card's foot has no room for its word there, and a ring alone beside its keys says nothing.
- */
-export function TitleRing({ threadId, names }: { threadId: string; names: readonly string[] }) {
-  return useAckStaysOf((m) => cardGreyed(m, threadId)) ? <StayRing threadId={threadId} names={names} mark="data-ring-title" /> : null;
-}
-
-const Ring = memo(function Ring({ until, mark }: { until: number; mark?: RingMark }) {
-  const at = useRef<HTMLSpanElement>(null), left = useRef<SVGCircleElement>(null), tick = useRef<ReturnType<typeof setInterval>>(undefined);
-  useBoxMark(at, CARD, mark, () => true);
+const Ring = memo(function Ring({ until, row }: { until: number; row: boolean }) {
+  const at = useRef<HTMLSpanElement>(null), left = useRef<SVGCircleElement>(null);
+  useRowMark(at, () => row);
   useLayoutEffect(() => {
     const c = left.current;
     if (!c || !fullMotion()) return;
@@ -100,13 +87,10 @@ const Ring = memo(function Ring({ until, mark }: { until: number; mark?: RingMar
     step();
     return () => clearTimeout(id);
   }, [until]);
-  // Counted as the pointer comes and once a second while it rests there: written on the element, so nothing is drawn for it.
+  // Counted as the pointer comes: the browser shows the words it had then. Written on the element, so nothing is drawn for it.
   const say = () => { const el = at.current, card = el?.closest('[data-thread-id]'); if (el) el.title = ringWords(until - Date.now(), !!card && holdsWords(card)); };
-  const rest = () => { clearInterval(tick.current); say(); tick.current = setInterval(say, 1_000); };
-  const leave = () => clearInterval(tick.current);
-  useEffect(() => () => clearInterval(tick.current), [until]);
   return (
-    <span ref={at} className="thread-ack-stay-time" data-testid="thread-ack-stay-ring" aria-hidden="true" onPointerEnter={rest} onPointerLeave={leave}>
+    <span ref={at} className="thread-ack-stay-time" data-testid="thread-ack-stay-ring" aria-hidden="true" onPointerEnter={say}>
       <svg className="thread-ack-stay-ring" viewBox="0 0 16 16">
         <circle className="thread-ack-stay-ring-track" cx="8" cy="8" r="4" />
         <circle ref={left} className="thread-ack-stay-ring-left" cx="8" cy="8" r="4" strokeDasharray={RING} />

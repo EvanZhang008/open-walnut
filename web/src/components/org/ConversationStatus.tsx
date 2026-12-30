@@ -154,13 +154,13 @@ type BoxStatus = NonNullable<ReturnType<typeof boxStatusOf>>;
 export const boxWord = ({ status, until, ended }: BoxStatus, now: number, brief = false): string => (ended && status === 'acknowledged' ? endedWord(ended) : until ? `${STATUS_LOOK[status].word} until ${(brief ? pointInTimeBrief : pointInTime)(until, { now })}` : STATUS_LOOK[status].word);
 
 /** A box's own status: its dot and word, a snoozed one with the time it comes back. The one element every card's box draws it with. `room`: the word whose room it takes. */
-export function ConversationWord({ now, room, brief, ...s }: BoxStatus & { now: number; room?: string; brief?: boolean }) {
+export function ConversationWord({ now, room, brief, ring, ...s }: BoxStatus & { now: number; room?: string; brief?: boolean; /** The time its grey has left, right after the word, in the room kept beside it. */ ring?: ReactNode }) {
   const word = boxWord(s, now, brief);
   // One that is history says nothing of itself (decision-ended.ts), and holds the room of the word it had.
   if (!word) return room ? <WordRoom s={s} word={room} /> : null;
   return (
     <span className="org-conversation-status" data-testid="org-conversation-status" data-status={s.status} data-ended={s.ended?.how}>
-      <NoticeStatus tone={STATUS_LOOK[s.status].tone} whole>{room && room !== word ? <span className="org-thread-state-stay" data-was={room}><span>{word}</span></span> : word}</NoticeStatus>
+      <NoticeStatus tone={STATUS_LOOK[s.status].tone} whole>{room && room !== word ? <span className="org-thread-state-stay" data-was={room}><span>{word}{ring}</span></span> : <>{word}{ring}</>}</NoticeStatus>
     </span>
   );
 }
@@ -198,7 +198,7 @@ export function ConversationWordKept({ id, s, now, brief, choice, after = STATUS
   const room = stays && most && most.word.length >= (said?.word.length ?? 0) ? most : said;
   if (most?.word !== room?.word) setMost(() => room);
   // While the stay holds that room the option he picked is said beside it, by his answer's own label: the word here never grows.
-  if (s) return <><ConversationWord {...s} {...(s.ended && first !== s ? { ended: { how: s.ended.how } } : {})} now={now} {...(brief ? { brief } : {})} room={room!.word} />{choice && <StayRing threadId={id} names={HIS_CHOICE} />}</>;
+  if (s) return <ConversationWord {...s} {...(s.ended && first !== s ? { ended: { how: s.ended.how } } : {})} now={now} {...(brief ? { brief } : {})} room={room!.word} {...(choice ? { ring: <StayRing threadId={id} names={HIS_CHOICE} row /> } : {})} />;
   return room && <WordRoom s={room.s} word={room.word} />;
 }
 

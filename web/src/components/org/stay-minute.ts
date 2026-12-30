@@ -14,7 +14,9 @@
  * heights that are about to go. One timeout for the next end of the list, never one a card; read again when the page is shown again.
  */
 import { useEffect, useState } from 'react';
+import { whenPressServed } from '@/utils/press-served';
 import { scrollBoxOf } from '@/utils/scroll-box';
+import { subscribeWorkingSecond } from '@/utils/working-clock';
 import type { AckStays, Stay } from './ack-stay';
 import { clearPast, undoStillOut } from './ack-stay-draw';
 import { endOf, nextEnd, overAt, withoutEnds } from './ack-stay-ends';
@@ -30,8 +32,6 @@ import { MIC_AT_WORK, cardsDrawn, writingIn } from './stay-writing';
 
 /** What a scroll says when it has ended: no engine but the newest tells it. */
 const SCROLL_END_MS = 150;
-/** What no event tells (a mic at work, a write on its way) is asked for again this often. */
-const ASK_AGAIN_MS = 1_000;
 
 /** What the clock of one list asks it. */
 export interface MinuteOf {
@@ -70,7 +70,8 @@ function focusGoes({ ids, boxes }: { ids: readonly string[]; boxes: ReadonlyArra
 export function stayMinutes(of: MinuteOf): { follow: () => void; stop: () => void } {
   let armed: number | null = null, disarm: (() => void) | null = null;
   let unwatch: (() => void) | null = null, unpress: (() => void) | null = null;
-  let again: ReturnType<typeof setTimeout> | undefined, soon: ReturnType<typeof setTimeout> | undefined;
+  // What no event tells (a mic at work, a write on its way) is asked for again with the page's one second clock.
+  let again: (() => void) | null = null, soon: ReturnType<typeof setTimeout> | undefined, turn = 0;
   const drawn = (id: string): HTMLElement[] => (typeof document === 'undefined' ? [] : cardsDrawn(id, endOf(of.latest.current, id)));
 
   const arm = (): void => {
@@ -81,9 +82,16 @@ export function stayMinutes(of: MinuteOf): { follow: () => void; stop: () => voi
     disarm = end === null ? null : armDeadline(end, (late) => { disarm = null; armed = null; look(late); });
   };
 
-  /** Lets go of every card whose minute is over and that nothing holds. */
+  /** It reads where the cards stand, so it waits for a press being served: his press draws first. */
   function look(away = false): void {
-    clearTimeout(again); clearTimeout(soon);
+    const asked = turn;
+    whenPressServed('stay minute', arm, () => { if (asked === turn) letGo(away); });
+  }
+  const quiet = (): void => { again?.(); again = null; };
+
+  /** Lets go of every card whose minute is over and that nothing holds. */
+  function letGo(away: boolean): void {
+    clearTimeout(soon);
     const m = of.latest.current, over = overAt(m, Date.now());
     const kept = of.tillInput() ? placeOnly : undoStillOut;
     const places = over.filter(([, s]) => kept(s)), due = over.filter(([, s]) => !kept(s));
@@ -110,7 +118,8 @@ export function stayMinutes(of: MinuteOf): { follow: () => void; stop: () => voi
     const waits = held.some((why) => why);
     if (waits && !unwatch) unwatch = watchHim(look);
     if (!waits) { unwatch?.(); unwatch = null; }
-    if (held.some((why) => why === 'wait')) again = setTimeout(look, ASK_AGAIN_MS);
+    if (!held.some((why) => why === 'wait')) quiet();
+    else again ??= subscribeWorkingSecond(Date.now(), look);
     arm();
   }
 
@@ -120,9 +129,9 @@ export function stayMinutes(of: MinuteOf): { follow: () => void; stop: () => voi
       const m = of.latest.current;
       if (m.stays.size && !unpress && typeof document !== 'undefined') unpress = watchPresses();
       if (!m.stays.size) { unpress?.(); unpress = null; }
-      if (overAt(m, Date.now()).length) { clearTimeout(soon); soon = setTimeout(look, 0); } else { unwatch?.(); unwatch = null; clearTimeout(again); arm(); }
+      if (overAt(m, Date.now()).length) { clearTimeout(soon); soon = setTimeout(look, 0); } else { unwatch?.(); unwatch = null; quiet(); arm(); }
     },
-    stop: () => { disarm?.(); disarm = null; armed = null; unwatch?.(); unwatch = null; unpress?.(); unpress = null; clearTimeout(again); clearTimeout(soon); },
+    stop: () => { disarm?.(); disarm = null; armed = null; unwatch?.(); unwatch = null; unpress?.(); unpress = null; turn++; quiet(); clearTimeout(soon); },
   };
 }
 
