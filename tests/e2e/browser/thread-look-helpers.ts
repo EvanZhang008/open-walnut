@@ -80,9 +80,9 @@ export async function cleanLook(request: APIRequestContext, look: Look | undefin
   for (const id of look.made) await removeTask(request, id)
 }
 
-/** The lead's Threads on the Org page at `v`; a phone's width is opened wide (the side bar leads to the node), then narrowed. */
-export async function openLook(page: Page, look: Look, v: View, phone = false): Promise<Locator> {
-  await preparePage(page, phone ? { width: 1256, height: 775, theme: v.theme } : v, FLAGS)
+/** The lead's Threads on the Org page at `v`; a phone's width is opened wide (the side bar leads to the node), then narrowed. `off`: flags pinned off, whatever FLAGS turns on. */
+export async function openLook(page: Page, look: Look, v: View, phone = false, off: readonly string[] = []): Promise<Locator> {
+  await preparePage(page, phone ? { width: 1256, height: 775, theme: v.theme } : v, FLAGS, off)
   const rail = await openLead(page, look.project, T.pond)
   await expect(rail.getByTestId('thread-organize-key')).toBeVisible({ timeout: 30_000 })
   if (phone) {

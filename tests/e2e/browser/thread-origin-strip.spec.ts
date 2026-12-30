@@ -3,7 +3,7 @@
  * (web/src/components/org/ThreadOriginFilter.tsx, thread-cards-tree.tsx; a review of the list's
  * navigation at 390 and 359 px):
  *
- *  - the task filter is ONE line that scrolls sideways (ChipGroup `strip`,
+ *  - the task filter, drawn where the list has no column of places (threads_by_place off), is ONE line that scrolls sideways (ChipGroup `strip`,
  *    web/src/styles/choice-controls.css), never a line per chip: with a chip per task below, each a
  *    long name, the chips took five lines and the first card started half a screen down, on a phone
  *    and in a wide window's 388 px side pane alike. The chip in use is in view when the list opens
@@ -118,7 +118,8 @@ const fingers = (page: Page) => page.evaluate((chips) => {
 
 for (const p of VIEWS) {
   test(`the task filter is one line that scrolls sideways: ${p.name}`, async ({ page }) => {
-    await openLook(page, look!, p.view, p.phone)
+    // The column of places takes the chips' place (threads_by_place, thread-places.spec.ts): the chips are drawn with it off.
+    await openLook(page, look!, p.view, p.phone, ['threads_by_place'])
     await expect(page.locator(CHIP)).toHaveCount(2 + 1 + BELOW.length, { timeout: 30_000 })
     await expect.poll(async () => (await stripOf(page)).more, { message: 'the strip marks its right edge' }).toBe('right')
     const open = await stripOf(page)
