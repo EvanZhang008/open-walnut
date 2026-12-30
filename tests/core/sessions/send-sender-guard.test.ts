@@ -132,6 +132,7 @@ const CALL_SITES: Record<string, number> = {
   'src/core/sessions/status-push.ts': 1,
   'src/core/sessions/voice-aside.ts': 1,           // the words the session said aloud beside its step
   'src/core/sessions/subtask-notices.ts': 1,
+  'src/core/sessions/switch-asker.ts': 1,          // a switch or a move that did not happen, told to the agent that asked: walnut-notify
   'src/core/sessions/task-session-claim.ts': 1,
   'src/core/sessions/task-start.ts': 3,            // frameStartText; a continued conversation (and a move off a lost host) passes the start's source
   // The one wake of a session that owes the user an answer: a Walnut envelope, source wait-until like needs-recheck.

@@ -96,12 +96,12 @@ async function askerSession(by: string): Promise<SessionRecord | null> {
 /** One end in words: what did not happen and why, where the task is now, and what became of the message. */
 async function endLine(end: SwitchEnd): Promise<string> {
   const { getTask } = await import('../task-manager.js');
-  const { taskConversation } = await import('./task-session-claim.js');
+  const { conversationToContinue } = await import('./task-session-claim.js');
   const { hostLabel } = await import('../transfer/transfer.js');
   const { normalizeHost } = await import('../transfer/planner.js');
   const { engineCaps, resolveEngine } = await import('../agents/engine-registry.js');
   const title = (await getTask(end.taskId).catch(() => null))?.title;
-  const now = await taskConversation(end.taskId).catch(() => null);
+  const now = (await conversationToContinue(end.taskId).catch(() => undefined))?.record;
   const engine = (e: string | undefined) => engineCaps(resolveEngine(e as never)).displayName;
   const what = `The ${end.kind} of ${title ? `"${title}" (${end.taskId})` : end.taskId}`
     + (end.kind === 'move' ? ` to ${hostLabel(normalizeHost(end.host))}` : end.kind === 'switch' ? ` to ${engine(end.engine)}` : '');

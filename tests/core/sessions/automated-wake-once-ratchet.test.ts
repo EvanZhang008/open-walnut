@@ -102,6 +102,7 @@ const SENDERS: Record<string, Kind> = {
   'src/core/sessions/reply-outbox.ts': { kind: 'once', why: 'the outbox messageId on disk, checked against the queue and written lines' },
   'src/core/sessions/adopt-notice.ts': { kind: 'once', why: 'one per PATCH that changed the parent link, only into a mid-turn session' },
   'src/core/sessions/engine-switch-watch.ts': { kind: 'once', why: 'engine_switch.state=failed written on disk before the tell' },
+  'src/core/sessions/switch-asker.ts': { kind: 'once', why: 'one per switch that ended: engine_switch left pending or switching on disk before the tell, or the call was refused before any record' },
   'src/core/sessions/session-request-notify.ts': { kind: 'once', why: 'settleNotified / claimSilentNotice / claimReminder on disk before the send' },
   'src/core/sessions/subtask-notices.ts': { kind: 'once', why: 'queuedEventRow by the notice key: a pending one is edited, not added' },
   'src/core/subagents/registry.ts': { kind: 'once', why: 'sa-end-<run>-<turn> id and tell.told saved with the run' },

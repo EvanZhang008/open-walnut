@@ -215,12 +215,13 @@ describe('a switch that ends after its asker was answered', () => {
     await updateTaskRaw(b, (cur) => ({ engine_switch: { ...cur.engine_switch!, at: new Date(Date.now() - SWITCH_PENDING_MAX_MS - 1).toISOString() } }), { source: 'ui' });
     await updateSessionRecord('worker-2', { process_status: 'running' } as never);
     edges.fail = new Error('the engine would not start');
+    const asked = new Date().toISOString();
     await runLine(line);
     expect(await inbox(ASKER)).toHaveLength(1);
     const waits = (await getTask(b)).engine_switch!;
     expect(waits.state).toBe('pending');
     expect(waits.in_line).toBeUndefined();
-    expect(Date.now() - Date.parse(waits.at)).toBeLessThan(SWITCH_PENDING_MAX_MS);
+    expect(waits.at >= asked).toBe(true);
     // One already over never runs again.
     await runLine([line[0]]);
     expect(edges.starts).toHaveLength(1);
