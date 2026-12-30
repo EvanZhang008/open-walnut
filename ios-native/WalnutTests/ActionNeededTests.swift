@@ -66,6 +66,14 @@ final class ActionNeededTests: XCTestCase {
         XCTAssertLessThanOrEqual(OrgThreadModel.width(fold ?? ""), ActionNeededModel.detailBudget + 2)
     }
 
+    /// The id of a thing a close left goes with the words of its own box; every other item, and an older server, has none.
+    func testAThingACloseLeftNamesItself() throws {
+        let json = #"{"state":"needs","actions":[{"kind":"ask","id":"ask:1","summary":"Who winds up the hose?","hold":"hold-5f4e3d2c1b0a","left":true},{"kind":"ask","id":"ask:2","summary":"Bamboo?"}]}"#
+        let items = try XCTUnwrap(JSONDecoder().decode(WalnutUserStatus.self, from: Data(json.utf8)).actions)
+        XCTAssertEqual(items.map(\.hold), ["hold-5f4e3d2c1b0a", nil])
+        XCTAssertEqual(try JSONDecoder().decode(WalnutActionItem.self, from: JSONEncoder().encode(items[0])), items[0])
+    }
+
     func testAnOlderServerSendsNoActions() throws {
         let s = try JSONDecoder().decode(WalnutUserStatus.self, from: Data(#"{"state":"working"}"#.utf8))
         XCTAssertNil(s.actions)

@@ -24,6 +24,8 @@ final class AskThreadRowUITests: XCTestCase {
     private var posts: [[String: Any]] = []
     /// Set once an answer came: the task is served as no longer asking.
     private var answered = false
+    /// What a close left for the user, each a box of its own: the words that name its id end it and no other.
+    private var held: [(hold: String, summary: String)] = []
 
     override func setUpWithError() throws {
         try super.setUpWithError()
@@ -36,10 +38,10 @@ final class AskThreadRowUITests: XCTestCase {
             defer { self.lock.unlock() }
             switch (method, path) {
             case ("GET", "/api/v1/tasks"):
-                let list: [String: Any] = ["tasks": [Self.task(asking: !self.answered)], "syncedAt": "2026-12-01T04:00:00.000Z"]
+                let list: [String: Any] = ["tasks": [Self.task(asking: !self.answered, held: self.held)], "syncedAt": "2026-12-01T04:00:00.000Z"]
                 return (200, list)
             case ("GET", "/api/v1/tasks/\(Self.taskID)"):
-                let one: [String: Any] = ["task": Self.task(asking: !self.answered)]
+                let one: [String: Any] = ["task": Self.task(asking: !self.answered, held: self.held)]
                 return (200, one)
             case ("GET", "/api/v1/focus/tasks"):
                 // The board lists pinned work: the task is pinned in Focus.
@@ -54,7 +56,8 @@ final class AskThreadRowUITests: XCTestCase {
             case ("POST", Self.messagesPath):
                 let sent = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
                 self.posts.append(sent)
-                self.answered = true
+                self.held.removeAll { $0.hold == sent["threadAsk"] as? String }
+                if self.held.isEmpty { self.answered = true }
                 let accepted: [String: Any] = ["messageId": "qm-garden-\(self.posts.count)"]
                 return (200, accepted)
             default:
@@ -74,7 +77,7 @@ final class AskThreadRowUITests: XCTestCase {
 
     /// The task as the server sends it with `ask_threads` on (server tests/e2e/ask-threads.test.ts):
     /// asking, its `ask` item with its form, options and `threadId`; once answered, working.
-    private static func task(asking: Bool) -> [String: Any] {
+    private static func task(asking: Bool, held: [(hold: String, summary: String)] = []) -> [String: Any] {
         var row = ChatPlaceFixtureServer.taskRow(id: taskID, title: "Plan the bean bed", phase: "IN_PROGRESS")
         row["status"] = "in_progress"
         row["project"] = "Garden"
@@ -83,6 +86,16 @@ final class AskThreadRowUITests: XCTestCase {
         guard asking else {
             let working: [String: Any] = ["state": "working", "now": "Ordering the trellis", "at": "2026-12-01T04:05:00.000Z"]
             row["user_status"] = working
+            return row
+        }
+        if let first = held.first {
+            row["user_status"] = [
+                "state": "needs", "source": "session", "ask": first.summary, "category": "decide",
+                "at": "2026-12-01T04:00:00.000Z", "checkedAt": "2026-12-01T04:00:00.000Z", "askBy": "self", "askSessionId": sessionID,
+                "actions": held.map { h -> [String: Any] in
+                    ["kind": "ask", "id": "ask:\(h.hold)", "summary": h.summary, "sessionId": sessionID, "hold": h.hold, "left": true, "at": "2026-12-01T04:00:00.000Z"]
+                },
+            ] as [String: Any]
             return row
         }
         let options: [[String: Any]] = [["id": "o1", "label": "Bamboo", "recommended": true], ["id": "o2", "label": "Metal"]]
@@ -164,6 +177,44 @@ final class AskThreadRowUITests: XCTestCase {
         let sent = try waitForPost()
         XCTAssertEqual(sent["text"] as? String, #"Answer to "Bamboo or metal for the bean trellis?": Metal. only by the north wall"#)
         assertCardGone(app, step: "7-words-then-option-after-fold")
+    }
+
+    /// Two things a close left: the words in one's box name it, and end it alone; the other still waits, and is answered by its own.
+    func testWordsInTheBoxOfAThingACloseLeftNameItAndEndItAlone() throws {
+        let soil = (hold: "hold-0a1b2c3d4e5f", summary: "Is the new soil deep enough?"), hose = (hold: "hold-5f4e3d2c1b0a", summary: "Who winds up the hose?")
+        lock.withLock { held = [soil, hose] }
+        let app = launchOnBoard()
+        XCTAssertTrue(element(app, "board.row.actions.\(Self.taskID)").waitForExistence(timeout: 45), "the task's row shows no ask card")
+        let next = element(app, "action.page.next.\(Self.taskID)")
+        XCTAssertTrue(next.waitForExistence(timeout: 10), "the two things are not two pages")
+        if !next.isHittable { revealInList(app, next) }
+        next.tap()
+        for (n, one) in [hose, soil].enumerated() {
+            XCTAssertTrue(element(app, "action.summary.ask:\(one.hold)").waitForExistence(timeout: 10), "\(one.summary) has no box")
+            let field = element(app, "action.reply.ask:\(one.hold).input")
+            XCTAssertTrue(field.waitForExistence(timeout: 10), "\(one.summary) has no words box")
+            if !field.isHittable { revealInList(app, field) }
+            focus(field, app)
+            clear(field)
+            field.typeWhole("Yes, as it is")
+            let send = element(app, "action.reply.ask:\(one.hold).send")
+            XCTAssertTrue(waitToMatch(send, "isEnabled == true"), "Send never turned on")
+            waitStill(send)
+            shot(app, "\(8 + n)-left-thing-\(n + 1)-before-send")
+            send.tap()
+            XCTAssertTrue(waitUntil(timeout: 20) { self.lock.withLock { self.posts.count == n + 1 } }, "the words did not go once")
+            let sent = try XCTUnwrap(lock.withLock { posts.last })
+            XCTAssertEqual(sent["threadAsk"] as? String, one.hold, "the words do not name the thing they answer: \(sent)")
+            XCTAssertNil(sent["threadId"], "the words name a thread: \(sent)")
+            XCTAssertEqual(lock.withLock { held.map(\.hold) }, n == 0 ? [soil.hold] : [], "the words ended another thing")
+            if n == 0 {
+                XCTAssertTrue(waitUntil(timeout: 15) { self.fixture?.taskEventsConnected == true }, "no task feed")
+                XCTAssertTrue(fixture?.publishTask(Self.task(asking: true, held: [soil])) == true)
+                let back = element(app, "action.page.prev.\(Self.taskID)")
+                if back.waitForExistence(timeout: 5), back.isEnabled { back.tap() }
+            }
+        }
+        XCTAssertTrue(waitOffScreen(element(app, "board.row.actions.\(Self.taskID)"), timeout: 10), "a card stayed with nothing left to answer")
     }
 
     // MARK: - Shared steps

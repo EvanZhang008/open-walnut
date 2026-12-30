@@ -40,9 +40,10 @@ AskQuestionCardUITests/testEveryQuestionAndOptionIsOnScreen	25.3	1
 AskQuestionCardUITests/testSubmitGatesUntilAnsweredThenEmitsAnswers	19.4	1
 AskQuestionCardUITests/testTallCardScrollsWithinCapAndKeepsTranscriptVisible	23.4	1
 AskQuestionCardUITests/testTypingAWrappingAnswerKeepsItInViewAndADragPutsTheKeyboardAway	27.1	1
-AskThreadRowUITests	123.2	3
+AskThreadRowUITests	183.2	4
 AskThreadRowUITests/testAnOptionAnswersTheAskAndTheCardGoes	46.4	1
 AskThreadRowUITests/testAnOptionTakesTheWordsTypedInTheBox	37.6	1
+AskThreadRowUITests/testWordsInTheBoxOfAThingACloseLeftNameItAndEndItAlone	60.0	1
 AskThreadRowUITests/testWordsTypedInTheBoxAnswerTheAsk	39.2	1
 BoardOrderParityUITests	2.1	3
 BoardOrderParityUITests/testACurrentReplicaDrawsTheSameOrder	1.9	1

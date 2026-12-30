@@ -349,7 +349,7 @@ struct ActionNeededView: View {
         let key = "ask-send:\(task.id):\(item.id)"
         let messageId = SendAttemptIds.id(key, fingerprint: SendAttemptIds.fingerprint(text, images: images))
         do {
-            let receipt = try await WalnutAPI().sendSessionMessage(id: sid, text: text, images: images, messageId: messageId)
+            let receipt = try await WalnutAPI().sendSessionMessage(id: sid, text: text, images: images, messageId: messageId, hold: item.hold)
             SendAttemptIds.taken(key, id: messageId)
             return receipt
         } catch {

@@ -493,14 +493,23 @@ struct WalnutAPI {
     func sendSessionMessage(
         id: String, text: String, images: [ImagePayload] = [], messageId: String? = nil
     ) async throws -> SessionSendReceipt {
-        struct Body: Encodable { let text: String; let images: [ImagePayload]?; let messageId: String? }
+        try await sendSessionMessage(id: id, text: text, images: images, messageId: messageId, hold: nil)
+    }
+
+    /// The same send from the box of one thing a close left for the user: `hold` is its id (`WalnutActionItem.hold`), which the
+    /// server ends by these words. It goes as `threadAsk` with no thread, as from the web; an older server reads neither.
+    func sendSessionMessage(
+        id: String, text: String, images: [ImagePayload], messageId: String?, hold: String?
+    ) async throws -> SessionSendReceipt {
+        struct Body: Encodable { let text: String; let images: [ImagePayload]?; let messageId: String?; let threadAsk: String? }
         struct Accepted: Codable { let messageId: String; let queued: Bool? }
         let accepted: Accepted = try await send(
             "POST", "/sessions/\(escape(id))/messages",
             body: Body(
                 text: text,
                 images: images.isEmpty ? nil : images,
-                messageId: messageId.flatMap { SendRetryPolicy.isValidMessageId($0) ? $0 : nil }
+                messageId: messageId.flatMap { SendRetryPolicy.isValidMessageId($0) ? $0 : nil },
+                threadAsk: hold
             ),
             timeout: images.isEmpty ? nil : 180,
             // A send carrying a client-minted `qm-*` id IS idempotent: the
