@@ -7,7 +7,8 @@
  *      unread answer of the kept thread unread;
  *   3. the picture pasted beside them is there with them;
  *   4. after the Undo they are on their own card again, and only there;
- *   5. a second window with his caret in them loses nothing.
+ *   5. a second window with his caret in them loses nothing;
+ *   9. a word typed right before a reload is in the field after it, in the List and By thread, at 1568 and 390 px.
  *
  * Real browser and server, invented orchard data, at 1440 and 390 px.
  */
@@ -285,4 +286,25 @@ test('8. words at a card\'s end stand on the white of its own field, and stay in
   await expect(left).toBeVisible()
   await expect(left).toHaveValue('Plant one more')
   await shot(page, b, 'agent-opened-greyed')
+})
+
+for (const width of [1568, 390]) test(`9. the last word before a reload is kept, in the List and By thread, ${width} wide`, async ({ page, request }) => {
+  const list = await opened(request, `Gate hinge ${width}`, 'The hinge is dry.'), time = await opened(request, `Gate latch ${width}`, 'The latch is stiff.')
+  await open(page, list)
+  for (const [view, x] of [['List', list], ['By thread', time]] as const) {
+    if (view === 'By thread') { await page.getByTestId('org-rail').getByTestId('org-threads-view-time').click(); await page.getByTestId('org-rail').getByTestId('org-threads-time-thread').click() }
+    await page.setViewportSize({ width, height: width === 390 ? 844 : V.height })
+    await framesDrawn(page, 10)
+    if (width === 390) { await page.getByTestId('org-rail-fullscreen').click(); await framesDrawn(page, 10) }
+    const field = (await openCard(page, x)).locator('textarea').last()
+    await field.click()
+    await page.keyboard.type('Oil the')
+    await saved(page, 'Oil the')
+    // The last word, and the reload with no wait: inside the field's own 300 ms.
+    await page.keyboard.type(' hinge')
+    await page.reload()
+    await page.setViewportSize({ width: V.width, height: V.height })
+    await openCard(page, x)
+    await expect.poll(() => shows(page, x), { timeout: 30_000, message: view }).toEqual(['Oil the hinge'])
+  }
 })

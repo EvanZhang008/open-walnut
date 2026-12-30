@@ -17,7 +17,7 @@
  * is no draft.
  */
 import { useCallback, useEffect, useRef, useState, type SetStateAction } from 'react';
-import { discardedSince, draftRevision, draftSaveMark, isSentDraftCopy, markDraftSent, onDraftSendNews, readDraft, refusedInFront, settleSentDraft, shownDraft, subscribeDraft, writeDraft } from '@/utils/drafts';
+import { discardedSince, draftRevision, draftSaveMark, isSentDraftCopy, markDraftSent, onDraftSendNews, onPageGoing, readDraft, refusedInFront, settleSentDraft, shownDraft, subscribeDraft, writeDraft } from '@/utils/drafts';
 import { DRAFT_FLUSH_EVENT, noteDraftWrite, type DraftFlushDetail } from '@/utils/unsaved-work';
 
 const DEBOUNCE_MS = 300;
@@ -116,7 +116,8 @@ export function useDraft(key: string | null | undefined, opts: { baseline?: stri
     setTextState(baseline);
   }, [baseline]);
 
-  useEffect(() => () => flush(), [flush]);
+  // Unmounted, or the page going right after a key: written now, not with the timer.
+  useEffect(() => { const off = onPageGoing(flush); return () => { off(); flush(); }; }, [flush]);
 
   const setText = useCallback((next: SetStateAction<string>) => {
     const value = typeof next === 'function' ? (next as (prev: string) => string)(textRef.current) : next;

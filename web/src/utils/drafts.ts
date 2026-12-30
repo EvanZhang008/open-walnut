@@ -9,7 +9,8 @@
  * after the thing it belongs to (`draftKey('question', sessionId, threadKey)`),
  * and only a successful send, or the person clearing the box, removes it.
  * Leaving the page, switching sessions, closing a popover, a reload and an app
- * restart all keep it. A message composer does this through ChatInput's
+ * restart all keep it. A box may hold typed words a moment before it writes them
+ * (its debounce); as the page goes it writes them at once (onPageGoing). A message composer does this through ChatInput's
  * `draftKey`; any other box through `useDraft` (hooks/useDraft.ts). A ratchet
  * (tests/web/draft-inputs-ratchet.test.ts) fails on a box that does neither.
  *
@@ -459,6 +460,16 @@ function emit(key: string): void {
   for (const cb of listeners.get(key) ?? []) { try { cb(text); } catch { /* one box never stops another */ } }
 }
 
+// ── Words a box holds a moment before it writes them ──
+
+const owing = new Set<() => void>();
+/**
+ * `save` writes the words a box still owes the store; called as the page goes (a reload, a close, the
+ * window hidden), when the box's own timer would never fire. It writes what was typed here and is not
+ * written yet, nothing else: a box with nothing owed may show older words than another window stored.
+ */
+export function onPageGoing(save: () => void): () => void { owing.add(save); return () => { owing.delete(save); }; }
+
 let started = false;
 
 /**
@@ -475,6 +486,7 @@ export async function initDraftSync(opts: { firstRead?: 'before-render' | 'backg
     isSentCopy: (key, text, stampedAt) => isSentDraftCopy(key, text, undefined, stampedAt),
     adopted: (key) => { revisions.set(key, { mark: ++saveSeq }); },
     show: emit,
+    saveOwed: () => { for (const save of [...owing]) { try { save(); } catch { /* one box never stops another */ } } },
   }, opts);
   started = true;
   // Another tab of this browser wrote a draft: open boxes here follow it.

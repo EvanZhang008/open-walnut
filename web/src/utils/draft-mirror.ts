@@ -23,6 +23,8 @@ export interface DraftMirrorStore {
   adopted(key: string): void;
   /** Tell the key's open boxes what it holds now. */
   show(key: string): void;
+  /** The page is going: every box writes the words it still holds, before the last save goes up. */
+  saveOwed(): void;
 }
 let store: DraftMirrorStore | null = null;
 
@@ -120,6 +122,7 @@ function onWrite(key: string, value: string | null): void {
 }
 
 function flushKeepalive(): void {
+  store?.saveOwed();
   // The save still on its way goes too: the page leaving may cut it.
   const all = new Map(sending ?? []);
   for (const [key, entry] of pending) foldPending(all, key, entry);

@@ -38,7 +38,7 @@ import { SendsVoiceNow, markedText, textBack } from '@/voice/said-now';
 import { NO_AUTOFILL_PROPS } from '@/utils/no-autofill';
 import { pasteRichTextAsMarkdown } from '@/utils/html-to-markdown';
 import { DRAFT_FLUSH_EVENT, noteDraftWrite, type DraftFlushDetail } from '@/utils/unsaved-work';
-import { claimFailedDraft, discardedSince, draftKeysChanged, draftSaveMark, draftSentBack, draftTaking, isSentDraftCopy, markDraftSent, onDraftSendNews, readDraft, refusedInFront, refusedRowHolds, settleSentDraft, shownDraft, subscribeDraft, unmarkDraftSent, writeDraft, type DraftOrigin } from '@/utils/drafts';
+import { claimFailedDraft, discardedSince, draftKeysChanged, draftSaveMark, draftSentBack, draftTaking, isSentDraftCopy, markDraftSent, onDraftSendNews, onPageGoing, readDraft, refusedInFront, refusedRowHolds, settleSentDraft, shownDraft, subscribeDraft, unmarkDraftSent, writeDraft, type DraftOrigin } from '@/utils/drafts';
 import { ComposerDirectControl } from './ComposerDirectControl';
 import { ComposerMoreMenu } from './ComposerMoreMenu';
 import { PlusMenuActionRows } from './PlusMenuActionRows';
@@ -928,9 +928,10 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   // (utils/composer-caret-keep.ts), so the keys after a re-mount are not typed onto the page.
   useLayoutEffect(() => { caretBackOnMount(textareaRef.current); }, []);
 
-  // Unmount: the pending save is written now, not dropped with its timer.
+  // Unmount, or the page going right after a key: the pending save is written now, not dropped with its timer.
   useEffect(() => {
-    return () => { flushDraft(); };
+    const off = onPageGoing(flushDraft);
+    return () => { off(); flushDraft(); };
   }, [flushDraft]);
 
   // External prefill (e.g. "Create by chat" agent-builder template): replace the
