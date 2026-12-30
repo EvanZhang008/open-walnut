@@ -6504,7 +6504,7 @@ function copyShimCoreInBackground(src: string, dst: string, stampPath: string, t
   const startedAt = Date.now()
   void (async () => {
     // A copy that lands while this daemon stops would put its program over a successor's.
-    const stillOurs = () => { if (daemonStopping || !ownsDaemonDir()) throw new Error('the dir is not this daemon\'s any more') }
+    const stillOurs = () => { if (daemonStopping || !ownsDaemonDir()) throw new Error('the dir belongs to another Walnut server now, or this one is stopping') }
     try {
       // Asked first: a copy that cannot fit would fill the disk for everyone, then fail. macOS clones it, for no space.
       const disk = await fs.promises.statfs(path.dirname(dst))
@@ -8467,7 +8467,7 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
     door: () => [GATEWAY_SOCK_PATH, GATEWAY_SHIM_PATH, walnutCliArgv[0]], access: (p) => fs.promises.access(p),
     ours: () => !daemonStopping && ownsDaemonDir(),
     restore: (missing, first) => {
-      if (first) logMsg('warn', 'the dir was emptied under this daemon: its files are made again', { missing })
+      if (first) logMsg('warn', 'the dir was emptied under this Walnut server: its files are made again', { missing })
       const dir = path.dirname(GATEWAY_SOCK_PATH)
       try {
         fs.mkdirSync(dir, { recursive: true, mode: 0o700 })

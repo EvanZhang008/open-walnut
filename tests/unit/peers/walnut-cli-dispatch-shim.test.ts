@@ -162,7 +162,7 @@ describe('writeWalnutShim', () => {
     // parent's port-file wait is timing.
     const start = standaloneSrc.indexOf('function ensureShimCoreCopy(');
     const body = standaloneSrc.slice(start, standaloneSrc.indexOf('\n}', start));
-    expect(body).toMatch(/path\.resolve\(path\.dirname\(process\.execPath\)\) === path\.resolve\(DAEMON_DIR\)/);
+    expect(body).toMatch(/path\.resolve\(path\.dirname\(process\.execPath\)\) === path\.resolve\(DAEMON_DIR\) && fs\.existsSync\(process\.execPath\)/);
   });
 
   it('copies atomically (temp name in the SAME dir + rename) and stamps the version', () => {
@@ -173,7 +173,8 @@ describe('writeWalnutShim', () => {
     expect(body).toMatch(/tmp = dst \+ '\.tmp-' \+ process\.pid/);
     // COPYFILE_FICLONE: a same-volume copy becomes a COW clone (fast, and the
     // clone survives the source being deleted, which is the whole point).
-    expect(body).toMatch(/copyFileSync\(process\.execPath, tmp, fs\.constants\.COPYFILE_FICLONE\)/);
+    expect(body).toMatch(/const src = runningProgram\(\)/);
+    expect(body).toMatch(/copyFileSync\(src, tmp, fs\.constants\.COPYFILE_FICLONE\)/);
     expect(body).toMatch(/renameSync\(tmp, dst\)/);
     // Stamp AFTER the rename, so a crash mid-copy re-copies next boot.
     expect(body.indexOf('renameSync(tmp, dst)')).toBeLessThan(body.indexOf('writeFileSync(stampPath'));
