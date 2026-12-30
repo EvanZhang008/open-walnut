@@ -113,6 +113,8 @@ export interface SubtaskNoticeInput {
   repliedRecently?: boolean;
   /** When that answer reached the parent (ISO): a `completed` notice is then one line naming it. */
   repliedAt?: string;
+  /** The person closed the task by hand (a `completed` notice): no news to them. */
+  byPerson?: boolean;
   /** No lastMessage because the transcript could not be read (never because the turn wrote none). */
   wordsUnread?: EnvelopeWordsUnread;
 }
@@ -566,6 +568,7 @@ export function createEnvelopeKit(): EnvelopeKit {
     const { child, kind } = input;
     const title = sessionHandle(child.title, undefined) || 'untitled';
     const who = `Your subtask "${title}" (${child.taskId})`;
+    const closed = input.byPerson ? { 'closed-by': 'user' } : {};
     // Its answer reached the parent a moment ago and holds the result: the completion is one line
     // pointing at it (2026-11-12, the org reflection: 13 of 20 completed notices a VP read quoted
     // again, in 2-3K chars, the reply it had just read).
@@ -580,6 +583,7 @@ export function createEnvelopeKit(): EnvelopeKit {
           'about-session': child.sessionId,
           'about-task': child.taskId,
           outcome: kind,
+          ...closed,
           note: NOTE_NOTIFICATION,
         },
         body: `${who} completed; its result is in its ${at} UTC reply to you.`,
@@ -607,7 +611,7 @@ export function createEnvelopeKit(): EnvelopeKit {
     // A question is yours to answer (your message closes it); a tool prompt is the user's.
     const asking = input.blockedOn === 'AskUserQuestion';
     const lead =
-      kind === 'completed' ? `${who} completed its task.${replied}${pointer}`
+      kind === 'completed' ? `${who} ${input.byPerson ? 'is complete: the user closed it.' : 'completed its task.'}${replied}${pointer}`
       : kind === 'error' ? `${who} ended its turn with an ERROR${errorText ? `: ${errorText}` : ''}. The work likely did not finish.${pointer}`
         // 2026-11-09, the CEO for the user: retrying what an agent broke is never the user's decision.
         + ' Walnut already retried a passing error (a dropped connection, an overloaded or 5xx answer) by itself, so it is yours now:'
@@ -640,6 +644,7 @@ export function createEnvelopeKit(): EnvelopeKit {
         'about-session': child.sessionId,
         'about-task': child.taskId,
         outcome: kind,
+        ...closed,
         note: NOTE_NOTIFICATION,
       },
       body: [

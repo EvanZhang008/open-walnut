@@ -64,6 +64,7 @@ import {
   type SubtaskNotice,
 } from '../../src/core/sessions/subtask-notices.js';
 import { _clearHeldNotices, pendingHeldNotices } from '../../src/core/sessions/held-notices.js';
+import { isTaskReport } from '../../src/core/sessions/line-taken.js';
 import { heldParents, resetHeld } from '../../src/core/sessions/subtask-batch.js';
 import { bus, EventNames } from '../../src/core/event-bus.js';
 import { noteTaskInput, resetTaskInputClockForTest } from '../../src/core/sessions/task-input-clock.js';
@@ -669,6 +670,17 @@ describe('what is left of the team (2026-10-28: count what is open, wake an idle
     expect(text).toContain('PARTIAL: its result says these are not done:\n- iOS not tested');
     expect(text).toContain('task_not_done_settle {"id":"a"');
     expect(parseSessionEnvelopes(text)).toHaveLength(1);
+  });
+
+  it('a task the person closed by hand says so, and is no report to read to them', async () => {
+    getTask.mockImplementation(async (id: string) => (id === parent.id ? parent
+      : id === 'a' ? { id: 'a', title: 'A', phase: 'COMPLETE', completed_by_person: true } : null));
+    getChildTasks.mockResolvedValue([child('a', 'COMPLETE')]);
+    await queueSubtaskNotice(completed('a'));
+    await flushNow();
+    const { text } = delivered();
+    expect(text).toContain('(a) is complete: the user closed it.');
+    expect(isTaskReport(text)).toBe(false);
   });
 
   it('the last one says so, and a burst of completions counts once, on the last envelope', async () => {

@@ -31,6 +31,8 @@ const pasted = `Is this one right?\n\n${notice('completed')}\n\nIt says green.`
 describe('which line is a report', () => {
   it('a task that ended, and a reply to what the session asked', () => {
     expect(isTaskReport(notice('completed'))).toBe(true)
+    // The person closed it by hand: no news to them.
+    expect(isTaskReport(notice('completed', { 'closed-by': 'user' }))).toBe(false)
     expect(isTaskReport(notice('error'))).toBe(true)
     expect(isTaskReport(notice('completed', { request: 'rq-1' }))).toBe(true)
     expect(isTaskReport(reply)).toBe(true)

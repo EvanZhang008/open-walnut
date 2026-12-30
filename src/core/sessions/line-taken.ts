@@ -17,11 +17,12 @@ import { transcriptSentBy } from './transcript-sent-by.js';
 /** The notices that say a task's work ended (sessions/wake-policy.ts NOTICE_WAKES): done, or failed. */
 const ENDED: ReadonlySet<string> = new Set(['completed', 'error']);
 
-/** Does this line bring the report of a task: its reply to what the session asked, or Walnut's word that it ended? */
+/** Does this line bring the report of a task: its reply to what the session asked, or Walnut's word that it ended?
+ *  Not the word of a task the person closed by hand: they know. */
 export function isTaskReport(text: string): boolean {
   if (!text.includes('<walnut-message')) return false;
   return parseWalnutMessages(text).envelopes.some((e) => e.kind === 'reply'
-    || (e.kind === 'notification' && ENDED.has(e.attrs.outcome ?? '') && !!(e.attrs['about-task'] || e.attrs.request)));
+    || (e.kind === 'notification' && ENDED.has(e.attrs.outcome ?? '') && e.attrs['closed-by'] !== 'user' && !!(e.attrs['about-task'] || e.attrs.request)));
 }
 
 /**

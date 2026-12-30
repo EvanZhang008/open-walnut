@@ -108,6 +108,8 @@ export interface SubtaskNotice {
   remaining?: string;
   /** completed: what the child's result left not done (peers/structured-reply.ts), when Partial. */
   partial?: string;
+  /** completed: the person closed the task by hand (the task's completed_by_person). */
+  byPerson?: boolean;
   /** When it was queued (ms): a stop is undone only by a turn that started after it. */
   queuedAt?: number;
 }
@@ -124,24 +126,30 @@ export function ackOnlyStop(kind: SubtaskNoticeKind, words: NoticeLastMessage | 
 
 /** A stopped / completed notice names the child's card when the parent has a Board (plain text, no wakeup). */
 export async function attachCardLine(n: SubtaskNotice): Promise<SubtaskNotice> {
-  if (n.kind === 'completed' && n.partial === undefined) n = { ...n, partial: await partialOf(n.child.id) };
+  if (n.kind === 'completed' && n.partial === undefined) n = { ...n, ...(await recordOf(n.child.id)) };
   if (!CARD_KINDS.has(n.kind) || n.cardLine !== undefined) return n;
   const cardLine = await boardCardLine(n.parentTaskId, n.child.id);
   return cardLine ? { ...n, cardLine } : n;
 }
 
-/** "PARTIAL: it says these are not done: …" when the child's latest result left things not done. */
-async function partialOf(childId: string): Promise<string> {
+/** What the child's record says of a completion: who closed it, and what its result left not done. */
+async function recordOf(childId: string): Promise<Pick<SubtaskNotice, 'partial' | 'byPerson'>> {
   try {
     const { getTask } = await import('../task-manager.js');
-    const { isPartial } = await import('../peers/structured-reply.js');
-    const r = (await getTask(childId))?.result_report;
-    if (!isPartial(r)) return '';
-    return `PARTIAL: its result says these are not done:\n${r!.not_done!.map((x) => `- ${x}`).join('\n')}\n`
-      + `Take them up or settle them: task_not_done_settle {"id":"${childId}","how":"taken"|"dropped"}.`;
+    const child = await getTask(childId);
+    return { partial: await partialOf(child), byPerson: child?.completed_by_person === true };
   } catch {
-    return '';
+    return { partial: '' };
   }
+}
+
+/** "PARTIAL: it says these are not done: …" when the child's latest result left things not done. */
+async function partialOf(child: Task): Promise<string> {
+  const { isPartial } = await import('../peers/structured-reply.js');
+  const r = child.result_report;
+  if (!isPartial(r)) return '';
+  return `PARTIAL: its result says these are not done:\n${r!.not_done!.map((x) => `- ${x}`).join('\n')}\n`
+    + `Take them up or settle them: task_not_done_settle {"id":"${child.id}","how":"taken"|"dropped"}.`;
 }
 
 /** A completion whose result already reached the parent in the child's reply: a one-line notice. */
@@ -289,6 +297,7 @@ export function buildSubtaskNoticeText(n: SubtaskNotice): string {
     blockedOn: n.blockedOn,
     waitUntil: n.waitUntil,
     repliedRecently: n.repliedRecently,
+    ...(n.kind === 'completed' && n.byPerson ? { byPerson: true } : {}),
     ...(n.kind === 'completed' && n.repliedAt ? { repliedAt: n.repliedAt } : {}),
     wordsUnread: n.lastWords ? undefined : n.wordsUnread,
   });
@@ -544,7 +553,7 @@ async function withRemaining(parentTaskId: string, notices: SubtaskNotice[]): Pr
   // The PARTIAL line as it stands now: a held completion's items may have been settled since.
   // One at a time: a few reads, and concurrent first imports of one module can stall under bun.
   const fresh: SubtaskNotice[] = [];
-  for (const n of notices) fresh.push(n.kind === 'completed' ? { ...n, partial: await partialOf(n.child.id) } : n);
+  for (const n of notices) fresh.push(n.kind === 'completed' ? { ...n, ...(await recordOf(n.child.id)) } : n);
   return { notices: fresh.map((n, i) => (i === last ? { ...n, remaining: line } : n.kind === 'completed' ? { ...n, remaining: undefined } : n)), shown };
 }
 
