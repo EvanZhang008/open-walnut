@@ -48,7 +48,7 @@ function linkTo(pod: string, m: SavedManifest): ReadLink {
     // Its size is no file's: a download would be headers for bytes that never come.
     if (cmd !== 'fs.ls' && cmd !== 'fs.find' && !isFile(rel)) return no(cmd, `${asked} is a folder (ENOTFILE)`)
     const got = await answers[cmd]({ ...params, path: path.join(here, rel) }, undefined)
-    if (!got.ok) return { ok: false, error: got.error.replaceAll(here, m.home) }
+    if (!got.ok) return { ok: false, error: got.error.replaceAll(here, () => m.home) }
     const data = got.data
     if (cmd === 'fs.ls') {
       const entries = (data.entries as Array<{ name: string }>).filter((e) => listed(path.posix.join(rel, e.name)))

@@ -23,6 +23,7 @@ import { ownGroups } from './own-files.js';
 import { TransferCommandError } from './transfer-errors.js';
 import { interruptedByShutdown } from '../server-stopping.js';
 import { WALNUT_HOME } from '../../constants.js';
+import { clause } from '../../utils/format.js';
 import { LOCAL_HOST } from './planner.js';
 import type { PackMeta, PackOptions, PackReply } from './daemon-transfer-client.js';
 
@@ -148,7 +149,7 @@ export async function ownOf(o: OwnOfOptions): Promise<OwnOf> {
   const failed = (what: string, err: unknown) => {
     // Only the host's own answer about this one is a reason to leave it: a lost link ends the move.
     if (!(err instanceof TransferCommandError)) throw err;
-    out.stayed.push(`${what} stayed on the old host: ${err.message}.`);
+    out.stayed.push(`${what} stayed on the old host: ${clause(err.message)}.`);
   };
   for (const g of groups) {
     // By its real path: a session often names its files through the link (`~`) and its folder without it.

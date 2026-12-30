@@ -125,6 +125,8 @@ export function tasksShallowEqual(a: Task, b: Task): boolean {
   }
   // The isolated workspace (task.workspace): its writes leave updated_at alone, so
   // without this every progress line and state change bailed as "equal".
+  // Its pod (task.pod, core/pods/types.ts): what it waits for and when it goes are drawn in the details and the chat.
+  if (JSON.stringify(a.pod ?? null) !== JSON.stringify(b.pod ?? null)) return false;
   const wa = a.workspace;
   const wb = b.workspace;
   if (wa !== wb && (wa?.state !== wb?.state || wa?.updated_at !== wb?.updated_at || wa?.progress !== wb?.progress

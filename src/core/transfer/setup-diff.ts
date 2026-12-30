@@ -6,6 +6,7 @@
  */
 import type { HostSetup } from '../../providers/host-facts-types.js';
 import type { SessionEngine } from '../types.js';
+import { engineCaps } from '../agents/engine-registry.js';
 
 export type SetupGapKind =
   | 'mcp' | 'mcp_folder' | 'instructions' | 'rules' | 'hooks' | 'plugins' | 'skills' | 'agents' | 'commands' | 'env' | 'login' | 'tools';
@@ -52,7 +53,7 @@ function instructions(file: string, from: Memory, to: Memory): SetupGap[] {
 
 /** Engines whose own setup is compared; any other compares its tools and sign-ins alone. */
 export function setupCompared(engine: SessionEngine): boolean {
-  return engine === 'claude' || engine === 'codex';
+  return !!engineCaps(engine).hostSetup;
 }
 
 /**
@@ -61,7 +62,8 @@ export function setupCompared(engine: SessionEngine): boolean {
  */
 export function setupGaps(engine: SessionEngine, from: HostSetup, to: HostSetup): SetupGap[] | null {
   const out: SetupGap[] = [];
-  if (engine === 'claude') {
+  const own = engineCaps(engine).hostSetup;
+  if (own === 'claude') {
     const a = from.claude, b = to.claude;
     if (!a || !b) return null;
     const mcp = b.mcp.map((m) => m.name);
@@ -77,7 +79,7 @@ export function setupGaps(engine: SessionEngine, from: HostSetup, to: HostSetup)
       ...lacks('commands', a.commands, b.commands),
       ...lacks('env', a.env, b.env),
     );
-  } else if (engine === 'codex') {
+  } else if (own === 'codex') {
     const a = from.codex, b = to.codex;
     if (!a || !b) return null;
     out.push(...lacks('mcp', a.mcp, b.mcp), ...instructions('~/.codex/AGENTS.md', a.memory, b.memory));

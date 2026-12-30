@@ -78,6 +78,7 @@ const KNOWN = [
   'web/server.ts /api/v1/tasks/:id/board',
   'web/routes/engine-switch-v1.ts /tasks/:id/switch-engine',
   'web/routes/task-move-v1.ts /tasks/:id/move',
+  'web/routes/task-move-v1.ts /tasks/:id/move-check',
   'web/routes/transfer-v1.ts /hosts/:host/profile',
   'web/routes/transfer-v1.ts /tasks/:id/transfer',
 ].sort()

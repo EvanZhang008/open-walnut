@@ -142,7 +142,6 @@ const PANEL_ROUTER: Record<string, string> = {
   'components/tasks/TaskFieldEditor.tsx': 'useNavigate 1',
   'components/tasks/TaskStatusControl.tsx': 'useNavigate 1',
   'components/topics/topic-entry.tsx': 'useNavigate 1',
-  'plugins/LinkCaptureHost.tsx': 'useNavigate 1',
 }
 
 const ROUTER_IMPORT = /import\s+(?!type\b)[^;]*?from\s+['"]react-router(?:-dom)?['"]/g

@@ -184,7 +184,7 @@ async function targetFindings(host: string, engine: SessionEngine): Promise<Find
       const words = await switchHostBlocker(host, engine);
       return words ? { ...none, blockers: [{ code: 'engine_not_on_host', words: `${clause(words)}.` }] } : none;
     })(),
-    engine === 'claude' ? claudeFindings(host, hostName, ms) : otherEngineFindings(engine, host, hostName, ms),
+    engineCaps(engine).runtimeKind === 'native' ? claudeFindings(host, hostName, ms) : otherEngineFindings(engine, host, hostName, ms),
     (async (): Promise<Findings> => {
       const { hostLoads, placeMinDiskBytes } = await import('../hosts/host-loads.js');
       const { getConfig } = await import('../config-manager.js');

@@ -42,6 +42,7 @@ const EXPECTED: Record<string, { by: 'copy' | 'mac'; why: string }> = {
   '/tasks/:id/threads-watched': { by: 'mac', why: 'the watched threads of the tasks below a node, kept only on the primary' },
   '/tasks/:id/card-seen': { by: 'mac', why: 'the seen marks of a node\'s thread cards (org/card-seen.json), kept only on the primary beside its Threads' },
   '/tasks/:id/threads/:thread': { by: 'mac', why: 'an Org node\'s Threads, kept only on the primary' },
+  '/tasks/:id/move-check': { by: 'mac', why: 'the look at the target host goes over the Mac\'s links, with the session records' },
   '/tasks/:id/transfer-options': { by: 'mac', why: 'the hosts and their profiles' },
   '/tasks/:id/wake-sources': { by: 'mac', why: 'the routines and triggers' },
 }

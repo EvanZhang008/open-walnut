@@ -198,6 +198,12 @@ export interface EngineCapabilities {
    * (providers/codex-launch-mode.ts). Codex only today.
    */
   readonly approvalPresets?: boolean;
+  /**
+   * Which part of a host's setup facts (providers/host-facts-types.ts HostSetup) is this engine's own: its MCP
+   * servers, instruction files, skills. A move compares it on both hosts (transfer/setup-diff.ts). Absent = none is
+   * read, so a move compares the host's tools and sign-ins alone.
+   */
+  readonly hostSetup?: 'claude' | 'codex';
 }
 
 const CLAUDE: EngineCapabilities = {
@@ -223,6 +229,7 @@ const CLAUDE: EngineCapabilities = {
   modelCatalog: 'static',
   cacheWriteLifetime: '1h',
   settings: CLAUDE_SETTINGS,
+  hostSetup: 'claude',
 };
 
 // Every axis the ACP-worker family shares. Codex adds its settings schema on
@@ -259,6 +266,7 @@ const CODEX: EngineCapabilities = {
   approvalPresets: true,
   slashCommands: CODEX_COMMANDS,
   settings: CODEX_SETTINGS,
+  hostSetup: 'codex',
 };
 
 // The other ACP engines ride the SAME acp-worker transport as codex, so they

@@ -111,7 +111,7 @@ describe('a column keeps its key while its id changes in place', () => {
     const block = src.slice(at)
     expect(block).toMatch(/<div\s+key=\{colKey\}\s+className=\{`main-page-session-column/)
     expect(block).not.toMatch(/<(Fragment|div) key=\{sid\}/)
-    for (const panel of ['DraftSessionPanel', 'WorkspacePreparingPanel', 'PendingSessionPanel']) {
+    for (const panel of ['DraftSessionPanel', 'LaunchWaitPanel', 'PendingSessionPanel']) {
       expect(block, `${panel} remounts for its new id`).toMatch(new RegExp(`<${panel} key=\\{sid\\}`))
     }
     // The session panel remounts for its new id too, unless the experiment stable_chat_scrollers

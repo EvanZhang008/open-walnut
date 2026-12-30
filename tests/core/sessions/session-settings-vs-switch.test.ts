@@ -24,6 +24,11 @@ vi.mock('../../../src/core/agents/host-engines.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/core/agents/host-engines.js')>()),
   hostEngineAvailability: async () => null,
 }));
+// The look at the target of a move asks a real host; `cloud` is a row and no machine.
+vi.mock('../../../src/core/transfer/move-check.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/core/transfer/move-check.js')>()),
+  moveRefusal: async () => null,
+}));
 vi.mock('../../../src/core/config-manager.js', async (orig) => {
   const real = await orig<typeof import('../../../src/core/config-manager.js')>();
   return { ...real, getConfig: async () => ({ ...(await real.getConfig()), hosts: { cloud: { hostname: 'cloud', enabled: true } } }) };
