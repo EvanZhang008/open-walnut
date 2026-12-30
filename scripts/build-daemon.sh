@@ -494,6 +494,9 @@ SOURCES=(
   src/providers/write-part-frame.ts
   src/providers/frame-chunks.ts
   src/providers/transfer-pack-core.ts
+  src/providers/transfer-stays-core.ts
+  src/providers/transfer-refs-core.ts
+  src/lib/secret-names.ts
   src/providers/host-facts-core.ts
   src/providers/host-vitals-core.ts
   src/providers/desktop-update-core.ts

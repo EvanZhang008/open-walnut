@@ -569,7 +569,7 @@ describe('task_move', () => {
     // Never another writer's files.
     expect(fs.readFileSync(path.join(shared, 'a.txt'), 'utf8')).toBe('FOREIGN edit\n');
     expect(fs.existsSync(path.join(shared, 'foreign.txt'))).toBe(true);
-    expect(said).toMatch(/Left on the old host: 2 changed files .* that this task's edit tools did not write \((a\.txt, foreign\.txt|foreign\.txt, a\.txt)\)/);
+    expect(said).toMatch(/Left on the old host: 2 changed files .* that this task's record does not name \((a\.txt, foreign\.txt|foreign\.txt, a\.txt)\)/);
     expect((await getSessionByClaudeId(sid))?.archived).toBe(true);
   }, 120_000);
 
@@ -587,11 +587,11 @@ describe('task_move', () => {
 
     expect(res).toMatchObject({ state: 'done', host: 'cloud' });
     const destTaskDir = `${W.homes.cloud}/tasks/${taskId}`;
-    expect(W.starts[0]).toMatchObject({ cwd: destTaskDir });
+    expect(W.starts[0]).toMatchObject({ cwd: targetBase });
     expect(fs.readdirSync(destTaskDir).filter((n) => n.startsWith('marina'))).toEqual([]);
     const said = res.moved!.join('\n');
-    // What changed there by command or by another session is named, not passed over in silence.
-    expect(said).toMatch(/: a shared checkout; the session changed no file there with its edit tools; the 2 files changed there \((a\.txt, foreign\.txt|foreign\.txt, a\.txt)\) stayed: a change made by a command or by another session does not ride\. Nothing of it was copied \(its commits are shared, never the task's\)\. The session continues in the task directory; .*cloud-workplace\/marina is cloud's own checkout of it\./);
+    // What changed there is named, not passed over in silence; the session goes on in the cloud's own checkout.
+    expect(said).toMatch(/: a shared checkout; the session's record names no file it changed there; the 2 files changed there \((a\.txt, foreign\.txt|foreign\.txt, a\.txt)\) stayed: the session's record does not name them, .*\. Nothing of it was copied \(its commits are shared, never the task's\)\. The session continues in .*\/marina, cloud's own checkout of it \(main at [0-9a-f]{12}\): others may work there too\./);
     // No bundle was ever made for it, on either host.
     const bundles = (dir: string) => (fs.existsSync(dir) ? execFileSync('find', [dir, '-name', 'repo.bundle*'], { encoding: 'utf8' }).trim() : '');
     expect(bundles(W.homes.__local__)).toBe('');
@@ -671,7 +671,7 @@ describe('task_move', () => {
     expect(said).toMatch(/: not copied \(a home, system or temp folder.*only what this task's record says it wrote there\. Every other file there stayed\./);
     expect(said).toMatch(/1 file this task changed in .* did not ride \(notes\/gone\.md\)/);
     expect(said).toMatch(/3 files this task changed under dot folders of .* \(cfg\/b\.txt, \.config\/tool\.toml, \.open-walnut\/memory\/note\.md\) stayed on the old host/);
-    expect(said).toMatch(/1 file this task changed outside .* \(\/work\/elsewhere\/x\.txt\) stayed on the old host/);
+    expect(said).toMatch(/1 file this task changed in \/work\/elsewhere stayed on the old host: the folder is gone/);
     // The home is as it was but for the checkout's own file, which moved.
     expect(fs.readFileSync(path.join(home, 'notes', 'own.md'), 'utf8')).toBe('the task\'s note\n');
     expect(fs.readFileSync(path.join(repo, 'foreign.txt'), 'utf8')).toBe('FOREIGN untracked\n');
@@ -2951,15 +2951,15 @@ describe('task_transfer keeps the task', () => {
     expect(await getSessionByClaudeId(sid)).toMatchObject({ taskId, archived: true, supersededBy: res.sessionId });
   }, 120_000);
 
-  it('a workspace the session did not run in stays as it was, and the task leaves it all the same', async () => {
+  it('a workspace the session did not run in rides whole too, and the task leaves it all the same', async () => {
     const { taskId, sid, wt, head } = await taskInWorkspace();
     await updateSessionRecord(sid, { cwd: shared } as never);
     const { transferInTask } = await import('../../../src/core/transfer/in-task.js');
     const res = await transferInTask({ taskId, host: 'cloud' });
     expect(res).toMatchObject({ taskId, switchState: 'done' });
-    expect(String(W.starts[0].message)).toContain(`${wt}: the task's isolated workspace stayed on this Mac as it was`);
+    expect(String(W.starts[0].message)).toContain(`${wt}: the task's isolated workspace; it moved whole`);
     expect((await getTask(taskId)).workspace).toMatchObject({ root: wt, left: { to_host: 'cloud' } });
-    expect(fs.existsSync(`${W.homes.cloud}/tasks/${taskId}/marina-ws`)).toBe(false);
+    expect(git(`${W.homes.cloud}/tasks/${taskId}/marina-ws`, ['rev-parse', 'HEAD'])).toBe(head);
     expect(git(wt, ['rev-parse', 'HEAD'])).toBe(head);
   }, 120_000);
 

@@ -4112,6 +4112,10 @@ export interface EngineSwitchState {
   from_host_lost?: { at: string; error: string };
   /** What the move carried, one plain line per piece (describeMovedWork). */
   moved?: string[];
+  /** The task's files as records: what the move carried and what stayed, with why (transfer/move-files.ts). */
+  files?: import('./transfer/move-files.js').MoveFiles;
+  /** The folders on the new host the work returned into, the copies it had left there (a move back). */
+  returned_into?: string[];
   /** The move carries Claude Code's own records of the session's folder too (transfer/engine-records.ts):
    *  asked for by the move (an org node following a new leader), or the `move_carries_engine_data` experiment. */
   carry_records?: boolean;
@@ -4358,7 +4362,7 @@ export interface SessionRecord {
     fromHost?: string; fromCwd?: string;
     /** A move: the task directory's repositories as they left `fromHost`, so a move back returns
      *  each into its copy there while it is unchanged (transfer/task-work.ts). */
-    leftCopies?: Array<{ path: string; head: string; print?: string }>;
+    leftCopies?: Array<{ path: string; head: string; print?: string; to?: string; stayed?: string[] }>;
   };
   /** Set on the session an engine switch replaced: the session that took over. */
   supersededBy?: string;

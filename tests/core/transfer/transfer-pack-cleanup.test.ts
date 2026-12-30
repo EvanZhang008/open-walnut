@@ -158,9 +158,9 @@ describe('dropSourcePack', () => {
     await vi.dynamicImportSettled()
     await new Promise((r) => setTimeout(r, 0))
     expect(removePath).not.toHaveBeenCalled()
-    // task-work.ts (backupFrom) must never ask for the drop.
-    const src = fs.readFileSync(path.join(SRC, 'core/transfer/task-work.ts'), 'utf8')
-    expect(src).toContain('backupFrom: pack.outDir')
-    expect(src).not.toMatch(/dropSource/)
+    // The plan names the pack to back up from (backupFrom), and what carries it out must never ask for the drop.
+    const [plan, work] = ['work-plan.ts', 'task-work.ts'].map((f) => fs.readFileSync(path.join(SRC, 'core/transfer', f), 'utf8'))
+    expect(plan).toContain('backupFrom: pack.outDir')
+    expect(plan! + work!).not.toMatch(/dropSource/)
   })
 })

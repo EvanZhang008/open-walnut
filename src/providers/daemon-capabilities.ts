@@ -1259,6 +1259,13 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // folder then takes the files it wrote there. Read only of the folder, not bridge-reachable, not for
   // followers. Optional: without it those files are named as left behind.
   'task-move-own-v1',
+  // 'task-move-whole-v1' (transfer-pack-core.ts, transfer-stays-core.ts, transfer-refs-core.ts):
+  // `transfer.pack` takes `whole`: every file of the task's rides or is named in meta.stays with
+  // the reason (a key, git ignores it, build output, past the size cap), repositories inside are
+  // listed (meta.inner), and the other branches and the stashes ride in refs.bundle, which
+  // `transfer.apply` sets up; and `published` (a shared checkout at the newest commit a remote has).
+  // Not bridge-reachable, not for followers. Optional: without it a move packs as before.
+  'task-move-whole-v1',
   // 'host-vitals-v1' (host-vitals-core.ts): `host.vitals {days?, bucketMinutes?}` answers
   // how this host is doing (CPU use, load, memory available, uptime, linked, running
   // sessions) and folds the minute ledger the daemon writes under HOME (31 days) into

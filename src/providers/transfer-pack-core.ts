@@ -21,15 +21,25 @@
  *                   target, __pycache__; cut and deleted past maxTarBytes (meta.tooLarge);
  *                   with `paths`, only those files of it ('task-move-own-v1')
  *
+ * With `whole` ('task-move-whole-v1', a task's move) everything of the task's rides or is named in
+ * meta.stays (transfer-stays-core.ts): what fits under a cap rides instead of nothing, a repository
+ * inside (a submodule, a clone git does not track) is listed in meta.inner to ride as one of its own,
+ * the other branches and the stashes ride in refs.bundle (transfer-refs-core.ts), a file that by its
+ * name holds a key or a sign-in never rides, and what git ignores is named. `look` answers the same
+ * meta and writes nothing at all: what a move would carry and leave, before it is asked for.
+ *
  * The reply lists each file with its size and a streamed sha256.
  *
- * Imported by daemon-standalone.ts (createTransferPack). The factory body references NOTHING at module scope, every capability comes from `deps`, and it carries no backticks.
+ * Imported by daemon-standalone.ts (createTransferPack). Every capability comes from `deps`.
  */
 
 import type fsType from 'node:fs'
 import type pathType from 'node:path'
 import type cryptoType from 'node:crypto'
 import { removeTree } from '../utils/remove-tree.js'
+import { staysAsSecret } from '../lib/secret-names.js'
+import { fit, ignoredWhy, stayList, walkFolder, type Stay, type StayList } from './transfer-stays-core.js'
+import { createTransferRefs, REFS_FILE, SET_ASIDE, type MovedRefs, type SetUpRefs, type SharedRefs } from './transfer-refs-core.js'
 
 export interface PackChild {
   stdin: { end(data?: unknown): void; on(ev: string, cb: (...a: unknown[]) => void): void } | null
@@ -99,7 +109,22 @@ export interface PackMeta {
     /** Each listed path as packed: its content's sha256 (null: missing) and whether HEAD has it ('task-move-clear-v1'). */
     files?: PackedFile[]
   }
+  // `whole` ('task-move-whole-v1')
+  /** What of it stayed on this host, and why. */
+  stays?: Stay[]
+  /** Repositories inside it, relative to root: none of their files are in this pack. */
+  inner?: Array<{ path: string; submodule?: true }>
+  refs?: MovedRefs
+  sharedRefs?: SharedRefs
+  /** Untracked files that stayed (secret, large), by name: a return never sets them aside. */
+  stayedFiles?: string[]
+  /** Tracked files with uncommitted changes that ride. */
+  changedFiles?: { count: number; sample: string[] }
+  /** With `published`: head is the newest commit of HEAD's history a remote has, this many behind HEAD. */
+  unpublished?: number
   // dir only
+  /** `whole`: the files that ride, with their own sizes. */
+  folder?: { count: number; bytes: number; sample: string[] }
   /** A probe's answer for a folder the packs themselves are written under (a home folder, or a
    *  repository around one): never packed whole. `relCwd` is where cwd lies in it. */
   holdsTransfers?: boolean
@@ -162,6 +187,8 @@ export interface ApplyReply {
   into?: boolean
   /** `into`: the uncommitted files that copy held when its work left were set aside as a git stash. */
   setAside?: boolean
+  /** The other branches and the stashes that came along ('task-move-whole-v1'). */
+  refs?: SetUpRefs
 }
 
 /** Self-contained factory: see the file comment before adding any reference outside it. */
@@ -177,7 +204,7 @@ export function createTransferPack(deps: TransferPackDeps) {
   var BUNDLE_MAX_MS = 8 * 60000
   var PACK_BUDGET_MS = 9 * 60000
   var SKIPPED_CAP = 200
-  var NAMES = ['meta.json', 'changes.patch', 'untracked.tgz', 'repo.bundle', 'workspace.tgz']
+  var NAMES = ['meta.json', 'changes.patch', 'untracked.tgz', 'repo.bundle', 'workspace.tgz', REFS_FILE]
   var DIR_EXCLUDES = ['node_modules', '.git', '.venv', 'dist', 'build', 'target', '__pycache__']
   // Mirrors GIT_REPO_REDIRECT_VARS in src/lib/git-env.ts: an inherited one outranks cwd.
   var REDIRECT_VARS = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY',
@@ -263,6 +290,8 @@ export function createTransferPack(deps: TransferPackDeps) {
   function git(cwd: string, args: string[], extra?: { outFile?: string; timeoutMs?: number; input?: string; env?: Record<string, string> }): Promise<RunResult> {
     return run(['git'].concat(args), { cwd: cwd, git: true, outFile: extra && extra.outFile, timeoutMs: extra && extra.timeoutMs, input: extra && extra.input, env: extra && extra.env })
   }
+
+  var moveRefs = createTransferRefs({ git: git, fs: deps.fs, path: deps.path, lastLine: lastLine })
 
   function text(r: RunResult): string { return r.code === 0 ? r.stdout.toString('utf8').trim() : '' }
 
@@ -393,7 +422,7 @@ export function createTransferPack(deps: TransferPackDeps) {
   }
 
   /** Files git would carry as untracked (or, with no commit yet, every file), split by size cap. */
-  async function untrackedFiles(root: string, noCommits: boolean): Promise<{ files: string[]; bytes: number; nested: string[] }> {
+  async function untrackedFiles(root: string, noCommits: boolean): Promise<{ files: string[]; bytes: number; nested: string[]; sizes: Record<string, number> }> {
     var args = ['ls-files', '-z', '--others', '--exclude-standard']
     if (noCommits) args.push('--cached')
     var r = await git(root, args)
@@ -402,6 +431,7 @@ export function createTransferPack(deps: TransferPackDeps) {
     var seen: Record<string, boolean> = {}
     var files: string[] = []
     var nested: string[] = []
+    var sizes: Record<string, number> = {}
     var bytes = 0
     for (var i = 0; i < names.length; i += 64) {
       var batch = names.slice(i, i + 64)
@@ -417,10 +447,11 @@ export function createTransferPack(deps: TransferPackDeps) {
         var st = stats[j]
         if (!st || !(st.isFile() || st.isSymbolicLink())) continue
         files.push(n)
-        bytes += st.isFile() ? st.size : 0
+        sizes[n] = st.isFile() ? st.size : 0
+        bytes += sizes[n]
       }
     }
-    return { files: files, bytes: bytes, nested: nested }
+    return { files: files, bytes: bytes, nested: nested, sizes: sizes }
   }
 
   var gnuTar: boolean | null = null
@@ -439,6 +470,29 @@ export function createTransferPack(deps: TransferPackDeps) {
     argv.push('-T', '-')
     var r = await run(argv, { cwd: root, input: list, timeoutMs: TAR_MS })
     if (r.code !== 0) throw fail('tar_failed', 'tar: ' + (r.timedOut ? 'timed out' : lastLine(r.stderr)))
+  }
+
+  /**
+   * The same for a folder others may be writing in: cut past `maxOut` (0: no limit), and a file that
+   * went away or grew while it was read is a warning, not a failed pack.
+   */
+  async function tarOf(root: string, outFile: string, files: string[], maxOut: number): Promise<{ overLimit: boolean; outBytes: number; warning?: string }> {
+    var gnu = await isGnuTar(root)
+    var warning: string | undefined
+    for (var again = 0; ; again++) {
+      var list = files.map(function (n) { return './' + n }).join('\u0000') + '\u0000'
+      var argv = ['tar', '-cz', '-f', '-', '--no-recursion', '--null'].concat(gnu ? ['--no-unquote'] : [], ['-T', '-'])
+      var r = await run(argv, { cwd: root, input: list, outFile: outFile, maxOut: maxOut || undefined, timeoutMs: TAR_MS })
+      if (r.overLimit) return { overLimit: true, outBytes: r.outBytes }
+      if (r.code === 0) return { overLimit: false, outBytes: r.outBytes, warning: warning }
+      // GNU tar: 1 is "a file changed as we read it", and the archive is whole.
+      if (gnu && r.code === 1) return { overLimit: false, outBytes: r.outBytes, warning: lastLine(r.stderr) || 'tar exited with code 1' }
+      if (r.timedOut || again >= 4) throw fail('tar_failed', 'tar: ' + (r.timedOut ? 'timed out' : lastLine(r.stderr)))
+      warning = lastLine(r.stderr)
+      var there: string[] = []
+      for (var i = 0; i < files.length; i++) if (await deps.fs.promises.lstat(deps.path.join(root, files[i])).then(function () { return true }, function () { return false })) there.push(files[i])
+      files = there
+    }
   }
 
   /** The ref a bundle can stop at: upstream, else origin/HEAD, else any remote-tracking ref. */
@@ -483,7 +537,7 @@ export function createTransferPack(deps: TransferPackDeps) {
   }
 
   async function packGit(cwd: string, root: string, outDir: string, maxUntracked: number, written: string[], only: string[] | null, ownBefore: Record<string, unknown> | null,
-    bundleOpts: { noFullBundle: boolean; noBundle: boolean; haves: string[]; startedAt: number }): Promise<PackMeta> {
+    bundleOpts: { noFullBundle: boolean; noBundle: boolean; haves: string[]; startedAt: number; whole: boolean; published: boolean; look: boolean }): Promise<PackMeta> {
     var noFullBundle = bundleOpts.noFullBundle
     var realCwd = await deps.fs.promises.realpath(cwd).then(function (p) { return p }, function () { return cwd })
     var relCwd = deps.path.relative(root, realCwd)
@@ -514,6 +568,7 @@ export function createTransferPack(deps: TransferPackDeps) {
       untracked: { count: 0, bytes: 0, skipped: [] }, bundle: null, createdAt: '',
     }
     if (deep && deep.url) meta.upstreamUrl = deep.url
+    var stays = stayList()
     // Only these paths ride (a shared checkout: the files this task changed there).
     var onlySet: Record<string, boolean> | null = null
     // Each listed file's content before the patch is taken: one that changes during the pack is never cleared.
@@ -524,6 +579,15 @@ export function createTransferPack(deps: TransferPackDeps) {
       for (var hb = 0; hb < only.length && hb < 500; hb++) hashedBefore[only[hb]] = await contentHash(deps.path.join(root, only[hb]))
     }
     var pathspec: string[] = only ? ['--'].concat(only) : []
+    // An uncommitted change to a file that holds keys stays, whatever git tracks: only what is committed rides.
+    var keyEdits: string[] = []
+    if (head && bundleOpts.whole && !(only && !only.length)) {
+      keyEdits = text(await run(['git', 'diff', '--name-only', '--no-renames', '-z', 'HEAD'].concat(pathspec), { cwd: root, git: true, env: only ? { GIT_LITERAL_PATHSPECS: '1' } : undefined })).split('\u0000').filter(Boolean).filter(staysAsSecret)
+      keyEdits.forEach(function (n) { stays.add('secret', n) })
+      if (keyEdits.length && only) pathspec = ['--'].concat(only.filter(function (n) { return keyEdits.indexOf(n) < 0 }))
+      else if (keyEdits.length) pathspec = ['--', '.'].concat(keyEdits.map(function (n) { return ':(exclude,literal)' + n }))
+    }
+    var noPatch = !!only && pathspec.length < 2
     if (!head) meta.noCommits = true
     // Only an identity the repository itself sets (its own config, or an includeIf
     // for its directory): the identity git uses outside any repository belongs to
@@ -535,12 +599,30 @@ export function createTransferPack(deps: TransferPackDeps) {
     // Field by field: a repository that sets only its email keeps the target's own name.
     if (idName && idName !== hostName) meta.identity = { name: idName }
     if (idEmail && idEmail !== hostEmail) meta.identity = Object.assign(meta.identity || {}, { email: idEmail })
+    if (bundleOpts.published && head && !headOnRemote && portable) {
+      // A checkout others share, set up elsewhere without its commits: at the newest one a remote has.
+      var pub: string | null = null
+      if (deep) for (var pd = 0; pd < deep.tips.length && !pub; pd++) pub = text(await git(root, ['merge-base', 'HEAD', deep.tips[pd]])) || null
+      else pub = await bundleBase(root, upstreamFull && upstreamFull.indexOf('refs/remotes/') === 0 ? upstreamFull : null)
+      if (pub) {
+        meta.unpublished = Number(text(await git(root, ['rev-list', '--count', pub + '..HEAD']))) || 0
+        meta.head = pub
+        meta.headOnRemote = true
+        return meta
+      }
+    }
 
-    if (head) {
+    if (head && bundleOpts.whole && !noPatch) {
+      var changedNames = text(await run(['git', 'diff', '--name-only', '-z', '--ignore-submodules=dirty', 'HEAD'].concat(pathspec), { cwd: root, git: true, env: only ? { GIT_LITERAL_PATHSPECS: '1' } : undefined })).split('\u0000').filter(Boolean)
+      if (changedNames.length) meta.changedFiles = { count: changedNames.length, sample: changedNames.slice(0, 8) }
+    }
+    if (head && !bundleOpts.look) {
       var patchPath = deps.path.join(outDir, 'changes.patch')
-      var d = only && !only.length
+      var d = noPatch
         ? { code: 0, outBytes: 0, timedOut: false, stderr: '' }
-        : await git(root, ['diff', '--binary', '--no-color', '--no-ext-diff', '--no-textconv', '--src-prefix=a/', '--dst-prefix=b/', 'HEAD'].concat(pathspec), {
+        : await git(root, ['diff', '--binary', '--no-color', '--no-ext-diff', '--no-textconv', '--src-prefix=a/', '--dst-prefix=b/']
+          // Only the commit a submodule is at: what changed inside it rides as its own (meta.inner).
+          .concat(bundleOpts.whole ? ['--ignore-submodules=dirty'] : [], ['HEAD'], pathspec), {
           outFile: patchPath, env: only ? { GIT_LITERAL_PATHSPECS: '1' } : undefined,
         })
       if (d.code !== 0) throw fail('git_failed', 'git diff: ' + (d.timedOut ? 'timed out' : lastLine(d.stderr)))
@@ -558,15 +640,32 @@ export function createTransferPack(deps: TransferPackDeps) {
         paths: only!.length, leftOutTracked: leftTracked.length, leftOutUntracked: leftUntracked.length,
         leftOut: leftTracked.concat(leftUntracked).slice(0, 20),
       }
-      u = { files: u.files.filter(function (n) { return set[n] }), bytes: 0, nested: u.nested }
-      for (var w = 0; w < u.files.length; w++) {
-        var stw = await deps.fs.promises.lstat(deps.path.join(root, u.files[w])).then(function (x) { return x }, function () { return null })
-        if (stw && stw.isFile()) u.bytes += stw.size
-      }
+      if (bundleOpts.whole) await nameIgnoredOwn(root, only!, changed.concat(u.files), stays)
+      u = { files: u.files.filter(function (n) { return set[n] }), bytes: 0, nested: u.nested, sizes: u.sizes }
+      for (var w = 0; w < u.files.length; w++) u.bytes += u.sizes[u.files[w]] || 0
     }
+    var anyUntracked = u.files.length > 0
     var untracked: PackUntracked = { count: u.files.length, bytes: u.bytes, skipped: [] }
     if (u.nested.length) untracked.nestedRepos = u.nested
-    if (u.files.length && u.bytes > maxUntracked) {
+    if (bundleOpts.whole && u.files.length) {
+      // What is no key rides, the smallest first, up to the cap; the rest is named.
+      var open = u.files.filter(function (n) { return !staysAsSecret(n) })
+      var fits = fit(open.map(function (n) { return { name: n, size: u.sizes[n] || 0 } }), maxUntracked)
+      var stayed = u.files.filter(function (n) { return staysAsSecret(n) })
+      stayed.forEach(function (n) { stays.add('secret', n) })
+      fits.stay.forEach(function (f) { stays.add('large', f.name, f.size); stayed.push(f.name) })
+      if (stayed.length) meta.stayedFiles = stayed.slice(0, 5000)
+      if (fits.stay.length) { untracked.skipped = fits.stay.slice(0, SKIPPED_CAP).map(function (f) { return f.name }); untracked.skippedCount = fits.stay.length }
+      var riding: Record<string, boolean> = {}
+      fits.ride.forEach(function (f) { riding[f.name] = true })
+      u.files = u.files.filter(function (n) { return riding[n] })
+      untracked.count = u.files.length
+      untracked.bytes = fits.ride.reduce(function (sum, f) { return sum + f.size }, 0)
+      if (u.files.length && !bundleOpts.look) {
+        await tarList(root, deps.path.join(outDir, 'untracked.tgz'), u.files)
+        written.push('untracked.tgz')
+      }
+    } else if (u.files.length && u.bytes > maxUntracked) {
       untracked.skipped = u.files.slice(0, SKIPPED_CAP)
       untracked.skippedCount = u.files.length
     } else if (u.files.length) {
@@ -574,19 +673,32 @@ export function createTransferPack(deps: TransferPackDeps) {
       written.push('untracked.tgz')
     }
     meta.untracked = untracked
-    if (onlySet && meta.limited) {
+    if (onlySet && meta.limited && !bundleOpts.look) {
       // Only what really rode (in the patch, or in untracked.tgz) may ever be cleared: an ignored
       // file, or untracked files past the size cap, stay where they are.
-      var rode = changed!.filter(function (n) { return onlySet![n] })
+      var rode = changed!.filter(function (n) { return onlySet![n] && keyEdits.indexOf(n) < 0 })
       if (written.indexOf('untracked.tgz') >= 0) rode = rode.concat(u.files)
       meta.limited.files = await packedFiles(root, rode, !!head, hashedBefore, ownBefore)
     }
-    if (!onlySet && head) meta.print = await workPrint(root, outDir)
+    if (!onlySet && head && !bundleOpts.look) meta.print = await workPrint(root, outDir)
     if (onlySet && head && branch) {
       var ahead0 = await aheadOfDefault(root, branch)
       if (ahead0) meta.branchAhead = ahead0
     }
-    meta.dirty = onlySet ? written.indexOf('changes.patch') >= 0 || u.files.length > 0 : !!tracked || u.files.length > 0
+    meta.dirty = onlySet ? written.indexOf('changes.patch') >= 0 || !!meta.changedFiles || anyUntracked : !!tracked || anyUntracked
+    if (bundleOpts.whole && !onlySet) {
+      await nameIgnored(root, stays)
+      meta.inner = (await submodules(root)).map(function (p) { return { path: p, submodule: true as const } })
+        .concat(u.nested.map(function (p) { return { path: p.replace(/\/+$/, '') } }) as never[])
+      if (head) {
+        var tips = !portable ? null : deep ? deep.tips : text(await git(root, ['for-each-ref', '--format=%(objectname)', 'refs/remotes'])).split('\n').filter(Boolean).slice(0, 200)
+        var pr2 = await moveRefs.packRefs({ root: root, outDir: outDir, head: head, branch: branch, maxBytes: maxUntracked, remoteTips: tips, stays: stays, look: bundleOpts.look })
+        if (pr2.refs) meta.refs = pr2.refs
+        if (pr2.sharedRefs) meta.sharedRefs = pr2.sharedRefs
+        if (pr2.file) written.push(pr2.file)
+      }
+    }
+    if (bundleOpts.whole) meta.stays = stays.list()
 
     // `noBundle` ('task-move-base-v1'): what it is and its own files only, never its commits. A
     // probe (`noFullBundle`) of a repository no other host can clone bundles only from a commit the
@@ -613,6 +725,10 @@ export function createTransferPack(deps: TransferPackDeps) {
         meta.ahead = 0
         return meta
       }
+      if (bundleOpts.look) {
+        meta.ahead = Number(text(await git(root, ['rev-list', '--count', 'HEAD'].concat(base ? ['^' + base] : [])))) || 0
+        return meta
+      }
       var args = ['bundle', 'create', deps.path.join(outDir, 'repo.bundle')]
       if (base) args.push('^' + base)
       args.push('HEAD')
@@ -624,6 +740,68 @@ export function createTransferPack(deps: TransferPackDeps) {
       var ahead = Number(text(await git(root, ['rev-list', '--count', 'HEAD'].concat(base ? ['^' + base] : []))))
       if (isFinite(ahead)) meta.ahead = ahead
     }
+    return meta
+  }
+
+  /** Files a list names that git ignores: they cannot ride as untracked files, so they are named. */
+  async function nameIgnoredOwn(root: string, only: string[], known: string[], stays: StayList): Promise<void> {
+    var seen: Record<string, boolean> = {}
+    known.forEach(function (n) { seen[n] = true })
+    var rest = only.filter(function (n) { return !seen[n] })
+    if (!rest.length) return
+    var r = await run(['git', 'check-ignore', '-z', '--stdin'], { cwd: root, git: true, input: rest.join('\u0000') + '\u0000' })
+    r.stdout.toString('utf8').split('\u0000').filter(Boolean).forEach(function (n) { stays.add(staysAsSecret(n) ? 'secret' : 'ignored', n) })
+  }
+
+  /** What git ignores here, the outermost folder of each, and why it stays. */
+  async function nameIgnored(root: string, stays: StayList): Promise<void> {
+    var r = await git(root, ['ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--directory'])
+    if (r.code !== 0) { stays.add('failed', 'what git ignores', undefined, 'it could not be listed: ' + (r.timedOut ? 'timed out' : lastLine(r.stderr))); return }
+    var names = r.stdout.toString('utf8').split('\u0000').filter(Boolean)
+    // A folder that also holds tracked files is not ignored itself, though git names it on the way.
+    for (var i = 0; i < names.length; i++) {
+      if (names[i].charAt(names[i].length - 1) === '/' && i + 1 < names.length && names[i + 1].indexOf(names[i]) === 0) continue
+      stays.add(ignoredWhy(names[i]), names[i])
+    }
+  }
+
+  /** The submodules checked out here (one never set up is as empty there). */
+  async function submodules(root: string): Promise<string[]> {
+    var r = await git(root, ['ls-files', '-z', '--stage'])
+    var paths = r.stdout.toString('utf8').split('\u0000').filter(function (l) { return l.indexOf('160000 ') === 0 }).map(function (l) { return l.slice(l.indexOf('\t') + 1) })
+    var there = await Promise.all(paths.map(function (p) { return deps.fs.promises.lstat(deps.path.join(root, p, '.git')).then(function () { return true }, function () { return false }) }))
+    return paths.filter(function (_p, i) { return there[i] })
+  }
+
+  /** `whole`: the folder with everything that is not made again, not a repository and not a key; past the cap, the files that fit. */
+  async function packDirWhole(cwd: string, outDir: string, maxTar: number, written: string[], exclude: string[], look: boolean): Promise<PackMeta> {
+    var root = await deps.fs.promises.realpath(cwd).then(function (p) { return p }, function () { return cwd })
+    var stays = stayList()
+    var walk = await walkFolder({ fs: deps.fs, path: deps.path, root: root, skip: exclude, stays: stays })
+    var meta: PackMeta = { kind: 'dir', root: root, relCwd: '', createdAt: '', inner: walk.repos.map(function (p) { return { path: p } }) }
+    var sum = function (l: Array<{ size: number }>) { return l.reduce(function (n, f) { return n + f.size }, 0) }
+    var riding = walk.files
+    var tarPath = deps.path.join(outDir, 'workspace.tgz')
+    var over = false
+    // By the files' own sizes for a look: an archive of them may be smaller, and then more of them ride.
+    if (look) over = sum(riding) > maxTar
+    else if (riding.length || walk.empty.length) {
+      var r = await tarOf(root, tarPath, riding.map(function (f) { return f.name }).concat(walk.empty), maxTar)
+      if (r.overLimit) { over = true; meta.tarBytes = r.outBytes; await deps.fs.promises.unlink(tarPath).catch(function () { /* already gone */ }) }
+      else if (r.warning) { meta.tarWarning = r.warning; stays.add('failed', r.warning, undefined, 'it changed or went away while it was packed') }
+    }
+    if (over) {
+      var fits = fit(riding, maxTar)
+      fits.stay.forEach(function (f) { stays.add('large', f.name, f.size) })
+      riding = fits.ride
+      if (riding.length && !look) await tarOf(root, tarPath, riding.map(function (f) { return f.name }).concat(walk.empty), 0)
+      if (!riding.length) meta.tooLarge = true
+    }
+    meta.folder = { count: riding.length, bytes: sum(riding), sample: riding.slice(0, 8).map(function (f) { return f.name }) }
+    meta.stays = stays.list()
+    if (look || meta.tooLarge || !(riding.length || walk.empty.length)) return meta
+    meta.tarBytes = (await deps.fs.promises.stat(tarPath)).size
+    written.push('workspace.tgz')
     return meta
   }
 
@@ -655,22 +833,25 @@ export function createTransferPack(deps: TransferPackDeps) {
   }
 
   /** Only the files of `only` that are still there as plain files, never one of the packs themselves. */
-  async function packOwn(cwd: string, outDir: string, maxTar: number, written: string[], only: string[]): Promise<PackMeta> {
+  async function packOwn(cwd: string, outDir: string, maxTar: number, written: string[], only: string[], whole: boolean, look: boolean): Promise<PackMeta> {
     var root = await deps.fs.promises.realpath(cwd).then(function (p) { return p }, function () { return cwd })
-    var realOut = await deps.fs.promises.realpath(outDir)
+    var realOut = await realOrNearest(outDir)
     var own: string[] = []
+    var stays = stayList()
     var bytes = 0
     for (var i = 0; i < only.length; i++) {
       var abs = deps.path.join(root, only[i])
       if (inside(abs, realOut) || inside(abs, outDir)) continue
       var st = await deps.fs.promises.lstat(abs).then(function (x) { return x }, function () { return null })
       if (!st || !st.isFile()) continue
+      if (whole && staysAsSecret(only[i])) { stays.add('secret', only[i]); continue }
       own.push(only[i])
       bytes += st.size
     }
     var meta: PackMeta = { kind: 'dir', root: root, relCwd: '', createdAt: '', own: own, tarBytes: bytes }
+    if (whole) meta.stays = stays.list()
     if (bytes > maxTar) meta.tooLarge = true
-    else if (own.length) {
+    else if (own.length && !look) {
       await tarList(root, deps.path.join(outDir, 'workspace.tgz'), own)
       written.push('workspace.tgz')
     }
@@ -831,19 +1012,44 @@ export function createTransferPack(deps: TransferPackDeps) {
     var origBranch = text(await git(dest, ['symbolic-ref', '-q', '--short', 'HEAD']))
     // What the copy held when its work left (the outbound pack's head and print): uncommitted
     // files are no change when they are exactly those. They are set aside as a stash, never lost.
-    var expect = cmd.expect && typeof cmd.expect === 'object' ? cmd.expect as { head?: unknown; print?: unknown } : null
-    var stashed = false
+    var expect = cmd.expect && typeof cmd.expect === 'object' ? cmd.expect as { head?: unknown; print?: unknown; stayed?: unknown } : null
+    // Files that stayed here when the work left (keys, files past the cap): it never brings them back,
+    // so nothing below sets them aside or removes them.
+    var stayedHere = relList(expect && expect.stayed, 'expect.stayed') || []
+    var butStayed = stayedHere.length ? ['--', '.'].concat(stayedHere.map(function (n) { return ':(exclude,literal)' + n })) : []
+    var topStash = async function () { return text(await git(dest, ['rev-parse', '-q', '--verify', 'refs/stash'])) }
+    var stashed = ''
     if (dirty.stdout.toString('utf8').trim()) {
       if (!expect || typeof expect.head !== 'string' || typeof expect.print !== 'string') throw fail('dest_changed', dest + ' has uncommitted or untracked files')
       if (expect.head !== origHead) throw fail('dest_changed', dest + ' moved on since the work left it (HEAD ' + origHead.slice(0, 12) + ')')
       if ((await workPrint(dest, bundleDir)) !== expect.print) throw fail('dest_changed', dest + ': its uncommitted or untracked files changed since the work left it')
-      var sp = await git(dest, ['stash', 'push', '-q', '--include-untracked', '-m', 'walnut: what this checkout held when its work moved away'])
+      var stashBefore = await topStash()
+      // A repository inside is listed as one name with a slash: it is its own, and never set aside.
+      var open = dirty.stdout.toString('utf8').split('\n').some(function (l) { return !!l.trim() && !/^\?\? .*\/"?$/.test(l) })
+      var sp = !open ? dirty : await git(dest, ['stash', 'push', '-q', '--include-untracked', '-m', SET_ASIDE].concat(butStayed))
       if (sp.code !== 0) throw stepFail('set the old uncommitted files aside', sp, steps, dest)
-      stashed = true
-      steps.push('set the uncommitted files it held when the work left aside (git stash list)')
+      // Nothing but the files that stay: git made no stash, and the newest one is the user's own.
+      var stashAfter = await topStash()
+      if (stashAfter !== stashBefore) {
+        stashed = stashAfter
+        steps.push('set the uncommitted files it held when the work left aside (git stash list)')
+      }
     }
     var unstash = async function () {
-      if (stashed) { await git(dest, ['stash', 'pop', '-q']); stashed = false }
+      if (stashed && await topStash() === stashed) await git(dest, ['stash', 'pop', '-q'])
+      stashed = ''
+    }
+    // What lies here untracked now was here before the work came: a set-up that fails never removes it.
+    var othersHere = async function () {
+      var lo = await git(dest, ['ls-files', '-z', '--others', '--exclude-standard'])
+      // No list is not an empty one: everything here would then read as brought by this set-up.
+      if (lo.code !== 0) throw stepFail('list the untracked files', lo, steps, dest)
+      return lo.stdout.toString('utf8').split('\u0000').filter(Boolean)
+    }
+    var before: Record<string, boolean> = {}
+    try { (await othersHere()).forEach(function (n) { before[n] = true }) } catch (err) {
+      await unstash().catch(function () { /* the listing's error is the one to report */ })
+      throw err
     }
     var headRef = meta.head
     try {
@@ -882,8 +1088,14 @@ export function createTransferPack(deps: TransferPackDeps) {
         else await git(dest, ['branch', '-q', '-D', meta.branch])
       }
       if (origBranch) await git(dest, ['reset', '-q', '--hard', origHead])
-      // The tree was clean before (or set aside): every untracked file is this apply's.
-      await git(dest, ['clean', '-q', '-f', '-d'])
+      // By name: `git clean -d` with an excluded path in a folder of new files removes the whole folder.
+      var brought = (await othersHere().catch(function () { return [] as string[] })).filter(function (n) { return !before[n] && n.charAt(n.length - 1) !== '/' })
+      for (var bi = 0; bi < brought.length; bi++) {
+        await deps.fs.promises.unlink(deps.path.join(dest, brought[bi])).catch(function () { /* gone */ })
+        for (var up = deps.path.dirname(brought[bi]); up !== '.'; up = deps.path.dirname(up)) {
+          if (!await deps.fs.promises.rmdir(deps.path.join(dest, up)).then(function () { return true }, function () { return false })) break
+        }
+      }
       await unstash()
     }
     try {
@@ -923,13 +1135,32 @@ export function createTransferPack(deps: TransferPackDeps) {
       }
       var nowHead = text(await git(dest, ['rev-parse', '-q', '--verify', 'HEAD'])) || null
       if (nowHead !== headRef) throw fail('apply_failed', 'check: HEAD is ' + nowHead + ', the source was at ' + headRef)
-      return { dest: dest, kind: 'git', head: nowHead, branch: meta.branch || null, steps: steps, untracked: untracked, patched: patched, into: true, setAside: stashed }
+      var movedRefs = await refsOf(meta, dest, bundleDir, false, async function () { return (await git(dest, ['fetch', '-q', 'origin'], { timeoutMs: CLONE_MS })).code === 0 }, CLONE_MS, steps)
+      return { ...(movedRefs ? { refs: movedRefs } : {}), dest: dest, kind: 'git', head: nowHead, branch: meta.branch || null, steps: steps, untracked: untracked, patched: patched, into: true, setAside: !!stashed }
     } catch (err) {
       await putBack().catch(function () { /* reported below */ })
       var data = (err as { data?: Record<string, unknown> }).data
       if (data) data.putBack = true
       throw err
     }
+  }
+
+  async function refsOf(meta: PackMeta, dest: string, bundleDir: string, fresh: boolean, fetchRemote: () => Promise<boolean>, timeoutMs: number, steps: string[]): Promise<SetUpRefs | undefined> {
+    if (!meta.refs) return undefined
+    // The checkout itself is set up: a branch or a stash that could not follow is said, never a reason to undo it.
+    var out = await moveRefs.setUpRefs({ dest: dest, bundleDir: bundleDir, refs: meta.refs, current: meta.branch || null, fresh: fresh, fetchRemote: fetchRemote, timeoutMs: timeoutMs })
+      .catch(function (err) { return { branches: [], beside: [], stashes: 0, failed: String((err as Error).message || err) } as SetUpRefs })
+    steps.push('set up ' + (out.branches.length + out.beside.length) + ' other branches and ' + out.stashes + ' stashes')
+    return out
+  }
+
+  /** A submodule set up as a clone of its own: its repository's config names it, so git's submodule commands see it. */
+  async function joinParent(dest: string, steps: string[]): Promise<void> {
+    var up = deps.path.dirname(dest)
+    var top = text(await git(up, ['rev-parse', '--show-toplevel']))
+    if (!top) return
+    var rel = deps.path.relative(top, await deps.fs.promises.realpath(dest).then(function (p) { return p }, function () { return dest }))
+    if ((await git(top, ['submodule', '--quiet', 'init', '--', rel])).code === 0) steps.push('named as a submodule of ' + top)
   }
 
   async function applyGit(
@@ -1042,7 +1273,17 @@ export function createTransferPack(deps: TransferPackDeps) {
     }
     var nowHead = text(await git(dest, ['rev-parse', '-q', '--verify', 'HEAD'])) || null
     if (headRef && nowHead !== headRef) throw fail('apply_failed', 'check: HEAD is ' + nowHead + ', the source was at ' + headRef)
-    return { dest: dest, kind: 'git', head: nowHead, branch: meta.branch || null, clonedFrom: clonedFrom, steps: steps, untracked: untracked, patched: patched }
+    if (cmd.submodule === true) await joinParent(dest, steps)
+    var movedRefs = await refsOf(meta, dest, bundleDir, true, fetchOrigin, CLONE_MS, steps)
+    return { ...(movedRefs ? { refs: movedRefs } : {}), dest: dest, kind: 'git', head: nowHead, branch: meta.branch || null, clonedFrom: clonedFrom, steps: steps, untracked: untracked, patched: patched }
+  }
+
+  /** A path's real name, or that of the nearest folder above it that exists (`look` makes none). */
+  async function realOrNearest(p: string): Promise<string> {
+    for (var at = p; ; at = deps.path.dirname(at)) {
+      var real = await deps.fs.promises.realpath(at).then(function (x) { return x }, function () { return '' })
+      if (real || at === deps.path.dirname(at)) return deps.path.join(real || at, deps.path.relative(at, p))
+    }
   }
 
   /** A probe's answer for a folder the packs are written under: what it is, nothing in it read. */
@@ -1060,28 +1301,36 @@ export function createTransferPack(deps: TransferPackDeps) {
     if (!st || !st.isDirectory()) throw fail('not_found', 'cwd is not a folder: ' + cwd)
     var maxUntracked = posInt(cmd.maxUntrackedBytes, 50 * 1024 * 1024)
     var maxTar = posInt(cmd.maxTarBytes, 200 * 1024 * 1024)
+    var whole = cmd.whole === true
     var only = relList(cmd.paths, 'paths')
     var exclude = relList(cmd.exclude, 'exclude') || []
     // A task directory may sit inside a repository (a HOME kept in git): packed as a folder.
-    var top = cmd.asDir === true ? '' : text(await git(cwd, ['rev-parse', '--show-toplevel']))
+    var asked = cmd.asDir === true ? null : await git(cwd, ['rev-parse', '--show-toplevel'])
+    // No answer is not "a plain folder": a repository copied as one would lose its history.
+    if (asked && asked.timedOut) throw fail('git_failed', 'git did not answer in time about ' + cwd)
+    var top = asked ? text(asked) : ''
     var root = top ? deps.path.resolve(top) : await deps.fs.promises.realpath(cwd).then(function (p) { return p }, function () { return cwd })
-    await deps.fs.promises.mkdir(outDir, { recursive: true })
-    var realOut = await deps.fs.promises.realpath(outDir)
+    // What a move would do, with nothing written (`look`).
+    var look = whole && cmd.look === true
+    if (!look) await deps.fs.promises.mkdir(outDir, { recursive: true })
+    var realOut = await realOrNearest(outDir)
     var probe = !!only && only.length === 0
     var holds = inside(realOut, root) || inside(outDir, root)
     // Named files of a plain folder never sweep the packs in, so they may lie under it.
     if (holds && !probe && !(only && !top)) throw fail('bad_request', 'outDir must lie outside the workspace ' + root)
-    for (var i = 0; i < NAMES.length; i++) await deps.fs.promises.unlink(deps.path.join(outDir, NAMES[i])).catch(function () { /* none */ })
+    for (var i = 0; i < NAMES.length && !look; i++) await deps.fs.promises.unlink(deps.path.join(outDir, NAMES[i])).catch(function () { /* none */ })
     var written: string[] = []
     // `paths: []` of a plain folder asks only what it is (a probe): nothing is archived.
     var ownBefore = cmd.ownBefore && typeof cmd.ownBefore === 'object' ? cmd.ownBefore as Record<string, unknown> : null
     var haves = Array.isArray(cmd.haves) ? cmd.haves.filter(function (h): h is string { return typeof h === 'string' && /^[0-9a-f]{40}$/.test(h) }).slice(0, 64) : []
     var meta = holds && probe ? await holder(cwd, root)
-      : top ? await packGit(cwd, root, outDir, maxUntracked, written, only, ownBefore, { noFullBundle: cmd.noFullBundle === true, noBundle: cmd.noBundle === true, haves: haves, startedAt: startedAt })
+      : top ? await packGit(cwd, root, outDir, maxUntracked, written, only, ownBefore, { noFullBundle: cmd.noFullBundle === true, noBundle: cmd.noBundle === true, haves: haves, startedAt: startedAt, whole: whole, published: cmd.published === true, look: look })
       : probe ? { kind: 'dir' as const, root: root, relCwd: '', createdAt: '' }
-      : only ? await packOwn(cwd, outDir, maxTar, written, only)
+      : only ? await packOwn(cwd, outDir, maxTar, written, only, whole, look)
+      : whole ? await packDirWhole(cwd, outDir, maxTar, written, exclude, look)
       : await packDir(cwd, outDir, maxTar, written, exclude)
     meta.createdAt = new Date(now()).toISOString()
+    if (look) return { outDir: outDir, meta: meta, files: [] }
     await deps.fs.promises.writeFile(deps.path.join(outDir, 'meta.json'), JSON.stringify(meta, null, 2) + '\n')
     written.unshift('meta.json')
     var files: PackFile[] = []

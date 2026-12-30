@@ -13,6 +13,8 @@
  *   GET  /tasks/:id/move-check?host=&engine=   (the same answer as `check_only: true` on the move)
  *                          → what the move would meet there, asked before it: what blocks it, what the
  *                          new host lacks, what could not be read (core/transfer/move-check.ts). Changes nothing.
+ *   GET  /tasks/:id/move-files?host=  { known, goes, stays, notes }: what of its files a move there would carry
+ *                          and what would stay, with why. Nothing is packed or written (core/transfer/work-look.ts).
  *   GET  /hosts/load       { hosts: [...] } each host's numbers, whether it is over a cap and why
  */
 import { Router, type Request, type Response, type NextFunction } from 'express'
@@ -180,6 +182,24 @@ taskMoveV1Router.post('/tasks/:id/move', async (req: Request, res: Response, nex
     }
     if ('e' in outcome) { sendSwitchError(res, outcome.e, next); return }
     res.status(outcome.r.state === 'pending' ? 202 : 200).json({ ...outcome.r, ...teamField })
+  } catch (err) { sendSwitchError(res, err, next) }
+})
+
+/** A task directory of many files takes a while to walk; past this the answer is that it is not known. */
+const FILES_LOOK_MS = 45_000
+
+taskMoveV1Router.get('/tasks/:id/move-files', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (isFollower()) { res.status(501).json({ error: 'A move runs on your Mac only', code: 'not_supported_cloud' }); return }
+    const host = typeof req.query.host === 'string' ? req.query.host.trim() : ''
+    if (!host) { res.status(400).json({ error: 'host names where the task would go', code: 'host_required' }); return }
+    const { getTask } = await import('../../core/task-manager.js')
+    if (!(await getTask(String(req.params.id)).catch(() => null))) { res.status(404).json({ error: 'No such task', code: 'not_found' }); return }
+    const { lookAtMoveFiles } = await import('../../core/transfer/work-look.js')
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const slow = new Promise<null>((r) => { timer = setTimeout(() => r(null), FILES_LOOK_MS) })
+    const look = await Promise.race([lookAtMoveFiles(String(req.params.id), host), slow]).finally(() => clearTimeout(timer))
+    res.json(look ?? { known: false, code: 'slow', error: `Looking at the task's files took longer than ${FILES_LOOK_MS / 1000} seconds` })
   } catch (err) { sendSwitchError(res, err, next) }
 })
 

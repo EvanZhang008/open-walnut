@@ -38,6 +38,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { structuredPatch } from 'diff';
 import { WALNUT_HOME } from '../constants.js';
+import { isSecretFile } from '../lib/secret-names.js';
 import { log } from '../logging/index.js';
 import { hostTryLevel } from './session-channel/leader-links.js';
 import { SessionControlError } from './sessions/session-controls.js';
@@ -125,11 +126,9 @@ export function diffSummaryHash(
 }
 
 /** Filenames whose content we never ship into a prompt, even though the
- *  session itself may have touched them. Matched on the basename. */
-const SENSITIVE_BASENAME_RE = /^(\.env(\..*)?|\.npmrc|\.netrc|credentials(\..*)?|secrets?\..*|id_(rsa|ed25519|ecdsa|dsa)(\..*)?)$|\.(pem|key|p12|pfx|keystore|jks)$/i;
-
+ *  session itself may have touched them (lib/secret-names.ts). */
 export function isSensitivePath(relPath: string): boolean {
-  return SENSITIVE_BASENAME_RE.test(path.basename(relPath));
+  return isSecretFile(relPath);
 }
 
 /** NUL byte in the head = binary; mojibake tells the model nothing. */

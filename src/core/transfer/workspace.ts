@@ -187,6 +187,7 @@ export function workspaceInstructions(moved: MovedWorkspace, target: { repoRoot:
         : `A clone copies no git config, so give it the identity the old host's repository sets for itself (${id.who}): \`${id.command}\`.`);
     }
     if (has('repo.bundle')) lines.push(`The commits that are not on the remote are in repo.bundle${m.bundle?.base ? ` (based on ${m.bundle.base})` : ' (a full bundle)'}: \`git fetch <bundle> ${m.branch ?? 'HEAD'}\` and move the branch to it.`);
+    if (has('refs.bundle')) lines.push('Its other branches and stashes are in refs.bundle, listed under `refs` in meta.json: `git fetch <refs.bundle> "+refs/walnut-refs/*:refs/walnut-refs/*"`, then `git branch <name> <sha>` for each branch and, the last one first, `git stash store -m "<message>" <sha>` for each stash.');
     if (has('changes.patch')) lines.push('Then apply the uncommitted changes, leaving them uncommitted and unstaged as they were: `git apply changes.patch` (use --3way if it does not apply cleanly).');
     if (has('untracked.tgz')) lines.push('Unpack untracked.tgz at the repository root for the files git does not track.');
     if (!target.known && m.relCwd) lines.push(`The work was in ${m.relCwd} inside the repository: continue there once it is set up.`);

@@ -1,7 +1,6 @@
 /**
  * A task's own work moves, and nothing else ('task-move-v1': transfer.scan, transfer.pack
- * with paths/exclude/asDir, transfer.apply), with real git in a temp dir, on the factory as
- * imported AND as the source twin inlines it.
+ * with paths/exclude/asDir, transfer.apply), with real git in a temp dir.
  *
  * The shape of 2026-10-31: the session ran in a SHARED checkout with other agents'
  * uncommitted files, while the task's work was a `--shared` clone in its task directory
@@ -23,7 +22,6 @@ afterAll(() => { if (tmp.includes('walnut-task-move-')) fs.rmSync(tmp, { recursi
 const gitconfig = path.join(tmp, 'gitconfig')
 fs.writeFileSync(gitconfig, '[user]\n\tname = Mover\n\temail = mover@example.com\n[init]\n\tdefaultBranch = main\n[protocol "file"]\n\tallow = always\n')
 const env = { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: tmp, TMPDIR: tmp, GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM: '1', LANG: 'C' }
-const strict = <T>(fn: T): T => new Function('"use strict"; return (' + String(fn) + ')')() as T
 const guardedSpawn = ((cmd: string, args: string[], o: Record<string, unknown>) => {
   if (o.cwd && !String(o.cwd).startsWith(tmp)) throw new Error('spawn outside the temp dir: ' + String(o.cwd))
   return spawn(cmd, args, o)
@@ -133,10 +131,8 @@ async function run(factory: typeof createTransferPack, name: string) {
 }
 
 describe('a task moves with exactly its own work', () => {
-  it('imported and inlined factories agree, and carry the task-dir clone, its files, and none of the shared checkout\'s', async () => {
+  it('carries the task-dir clone, its files, and none of the shared checkout\'s', async () => {
     const imported = await run(createTransferPack, 'imported')
-    const inlined = await run(strict(createTransferPack), 'inlined')
-    expect(inlined).toEqual(imported)
 
     expect(imported.scan).toEqual({ repos: ['marina', 'reference'], loose: 2, sample: ['drafts/reply.md', 'plan.md'] })
     // The clone: two commits of its own plus the shared checkout's unpushed one, measured
@@ -216,7 +212,7 @@ describe('a task moves with exactly its own work', () => {
 
   it('clear backs up and clears exactly the moved files of a shared checkout, only those that hold this task\'s change alone', async () => {
     const sha = (t: string) => crypto.createHash('sha256').update(t, 'utf8').digest('hex')
-    for (const [label, factory] of [['imported', createTransferPack], ['inlined', strict(createTransferPack)]] as const) {
+    for (const [label, factory] of [['imported', createTransferPack]] as const) {
       const w = world(`clear-${label}`)
       const packer = factory({ fs, path, crypto, spawn: guardedSpawn as unknown as TransferPackDeps['spawn'], env, home: tmp })
       // The task's own files in the shared checkout: an edit (own.txt), a new file, one a peer

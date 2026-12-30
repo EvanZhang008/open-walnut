@@ -3,6 +3,9 @@
  * engine-records.ts), apart from the code that moves them.
  */
 
+import type { Stay } from '../../providers/transfer-stays-core.js';
+import type { SetUpRefs, SharedRefs } from '../../providers/transfer-refs-core.js';
+
 export interface WorkPiece {
   kind: 'repo' | 'files' | 'checkout';
   /** On the source host. */
@@ -10,6 +13,17 @@ export interface WorkPiece {
   /** Under the task directory on the target ('' = the task directory itself). */
   rel: string;
   own?: MovedPiece['own'];
+}
+
+/** A repository the move left on its source host, as it was packed (its HEAD and workPrint). */
+export interface LeftCopy {
+  path: string; head: string; print?: string;
+  /** Where it was set up on the host it moved to. */
+  to?: string;
+  /** Files in it that never went (keys, files past the size cap): a return leaves them where they are. */
+  stayed?: string[];
+  /** Its folder on the host the task runs on now, through every move since (leftCopiesOn). */
+  now?: string;
 }
 
 export interface MovedPiece {
@@ -29,6 +43,11 @@ export interface MovedPiece {
   leftOut?: { count: number; sample: string[] };
   /** `files` out of a folder never copied whole (a home folder): only these, the ones the task wrote there. */
   own?: { count: number; sample: string[] };
+  /** What of it stayed on the old host, and why. */
+  stays?: Stay[];
+  sharedRefs?: SharedRefs;
+  /** Its other branches and stashes, as they were set up. */
+  refs?: SetUpRefs;
   bytes: number;
   error?: string;
   /** The new session's steps when the target did not set it up. */

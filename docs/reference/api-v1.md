@@ -3435,7 +3435,17 @@ directory on that host.
   switch-engine, its `error` then says where the copied work stays). `Task.engine_switch` carries
   `move: true`, `from_host`, `from_cwd`, `moved`, `user_words`;
   `switched_from` of the new session carries `fromHost`/`fromCwd`. `501
-  not_supported_cloud` on the companion.
+  not_supported_cloud` on the companion. `Task.engine_switch.files`
+  (additive, 2026-12) is the task's files as records: `goes: [{ code:
+  "repository"|"folder"|"files", words, names?, count?, bytes? }]` and `stays:
+  [{ code: "secret"|"ignored"|"rebuild"|"large"|"failed"|"others"|"shared"|"folder",
+  words, names?, count?, bytes?, why, again? }]`; `again: true` is made again there by
+  an install or a build. A key or a sign-in is named, never carried.
+- `GET /api/v1/tasks/:id/move-files?host=` (additive, 2026-12) → `200 { known:
+  true, from, to, goes, stays, notes }`: the same records before a move, with
+  nothing packed and nothing written on either host. `known: false` with `code`
+  (`host_offline`, `host_too_old`, `no_session`, `same_host`, `slow`) and `error`
+  when it cannot say.
 - `GET /api/v1/hosts/load` → `200 { hosts: [{ host, label, known, cpus, load1,
   loadPerCpu, cpuBusy, memAvailShare, diskFreeBytes, running, runningLimit,
   busy, reasons, score, weight, note?, autoPick? }], caps }`. The list has every host,

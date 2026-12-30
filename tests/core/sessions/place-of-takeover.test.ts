@@ -57,6 +57,15 @@ describe('takeoverPlace', () => {
     expect(takeoverPlace({}, { to: to() }, '__local__', '__local__', '/work/folder-b')).toEqual({});
   });
 
+  it('a move back into the workspace it left makes it the task\'s again; anywhere else it stays left', () => {
+    const left = { ...ws, left: { to_host: 'cloud', at: '2026-12-01T00:00:00Z' } };
+    expect(takeoverPlace({ workspace: left }, { move: true, to: to() }, 'cloud', '__local__', '/wt/marina-ws/pkg')).toMatchObject({ workspace: ws, cwd: '/wt/marina-ws/pkg', cwd_place: { host: '__local__' } });
+    expect(takeoverPlace({ workspace: left }, { move: true, to: to() }, 'cloud', '__local__', '/wt/marina-ws')).not.toHaveProperty('workspace.left');
+    // Its work returned into it while the session runs in the task directory.
+    expect(takeoverPlace({ workspace: left }, { move: true, to: to(), returned_into: ['/wt/marina-ws'] }, 'cloud', '__local__', '/tasks/t1')).toMatchObject({ workspace: ws });
+    for (const [host, cwd] of [['__local__', '/tasks/t1/marina'], ['laptop', '/wt/marina-ws']]) expect(takeoverPlace({ workspace: left }, { move: true, to: to() }, 'cloud', host!, cwd)).not.toHaveProperty('workspace');
+  });
+
   it('a move off the task\'s workspace leaves it (kept as a record), with no start or resume owed there', () => {
     const cur = { workspace: { ...ws, pending_start: { at: 'x' }, remade: { at: 'y', resume: true } } as never };
     const patch = takeoverPlace(cur, { move: true, to: to() }, '__local__', 'cloud', '/srv/tasks/t1/marina-ws');

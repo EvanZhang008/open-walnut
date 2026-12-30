@@ -44,7 +44,7 @@ describe('packWorkspace callers say what a pack may bundle', () => {
 
   it('finds the callers (the scan itself works)', () => {
     const names = found.map((x) => x.file)
-    for (const f of ['core/transfer/task-work.ts', 'core/sessions/start-placement.ts', 'core/transfer/move-resume.ts', 'core/transfer/target-base.ts']) expect(names).toContain(f)
+    for (const f of ['core/transfer/work-plan.ts', 'core/sessions/start-placement.ts', 'core/transfer/move-resume.ts', 'core/transfer/target-base.ts']) expect(names).toContain(f)
   })
 
   it('each call passes noBundle, haves or asDir, or is listed with its reason', () => {

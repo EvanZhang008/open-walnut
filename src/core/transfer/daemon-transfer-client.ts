@@ -186,6 +186,14 @@ export interface PackOptions {
   haves?: string[]
   /** Never the repository's commits: what it is and its own files only ('task-move-base-v1'). */
   noBundle?: boolean
+  /** Everything of the task's rides or is named in meta.stays ('task-move-whole-v1'; older daemons
+   *  ignore it and pack as before). */
+  whole?: boolean
+  /** With `whole`: the same meta and nothing written, no file named in the reply. */
+  look?: boolean
+  /** A checkout others share, whose commits never ride: meta.head is the newest commit of its history
+   *  a remote has ('task-move-whole-v1'). */
+  published?: boolean
 }
 
 /** Pack the workspace at `cwd` on `host` into `outDir` there (meta.json and friends). */
@@ -250,6 +258,14 @@ export async function hostCanPackOwn(host: string): Promise<boolean> {
   }
 }
 
+/** The host's daemon packs a task whole and names what stays ('task-move-whole-v1'). Offline throws. */
+export async function hostPacksWhole(host: string): Promise<boolean> {
+  try { await connectionFor(host, 'task-move-whole-v1'); return true } catch (err) {
+    if (err instanceof DaemonNeedsUpgradeError) return false
+    throw err
+  }
+}
+
 /** The host's daemon packs with `haves` and `noBundle` ('task-move-base-v1'). Offline throws. */
 export async function hostHasMoveBase(host: string): Promise<boolean> {
   try { await connectionFor(host, TASK_MOVE_BASE_CAPABILITY); return true } catch (err) {
@@ -274,8 +290,13 @@ export async function hostCanMoveInto(host: string): Promise<boolean> {
  */
 export function applyPack(host: string, opts: {
   dest: string; bundleDir: string; cloneFrom?: string; url?: string; into?: boolean
-  /** `into`: what that copy held when its work left; its uncommitted files are then no change. */
-  expect?: { head: string; print: string }; timeoutMs?: number
+  /** `into`: what that copy held when its work left; its uncommitted files are then no change, and
+   *  `stayed` (files that did not go) are left where they are. */
+  expect?: { head: string; print: string; stayed?: string[] }; timeoutMs?: number
+  /** dest is a submodule of the repository around it. */
+  submodule?: boolean
+  /** How long a clone or a fetch may take (default 10 minutes). */
+  cloneTimeoutMs?: number
 }): Promise<ApplyReply> {
   const { timeoutMs, ...params } = opts
   return call<ApplyReply>(host, opts.into ? TASK_MOVE_INTO_CAPABILITY : TASK_MOVE_CAPABILITY, 'transfer.apply', params, timeoutMs ?? 12 * 60_000)

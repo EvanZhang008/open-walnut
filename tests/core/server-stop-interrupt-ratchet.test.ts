@@ -216,7 +216,8 @@ describe('a long transfer waits out a dropped link', () => {
   /** Each file that calls a long transfer step, its count, and how a dropped link is handled there. */
   const CALLERS: Record<string, { count: number; way: string }> = {
     'src/core/sessions/engine-switch.ts': { count: 1, way: 'task_move: runEngineSwitch runs a move under the link wait up to its start' },
-    'src/core/transfer/task-work.ts': { count: 6, way: 'inside moveWork, which moveTaskWork runs under withLinkWait' },
+    'src/core/transfer/task-work.ts': { count: 2, way: 'inside moveWork, which moveTaskWork runs under withLinkWait' },
+    'src/core/transfer/work-plan.ts': { count: 4, way: 'planWork: called from moveWork (under withLinkWait), and from the look before a move (work-look.ts), whose route has a deadline and says the host is away' },
     'src/core/transfer/held-folder.ts': { count: 3, way: 'lookAtFolder and ownOf: called from moveWork and from work-copy\'s place, each under withLinkWait' },
     'src/core/transfer/move-resume.ts': { count: 1, way: 'copyNow, the probe pack, called from moveWork only' },
     'src/core/transfer/target-base.ts': { count: 3, way: 'packAgainstTarget: called from moveWork (under withLinkWait) and from start-placement\'s setUpOn (its own deadline)' },

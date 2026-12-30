@@ -1140,13 +1140,14 @@ async function handOver(
     // The task is on the engine its user picked now: a fallback start's note is done.
     engine_fallback: null,
     // Its folder, and the isolated workspace it leaves (engine-switch-place.ts).
-    ...takeoverPlace(cur, state, old.host, host, ranIn),
+    ...takeoverPlace(cur, { ...state, ...(prepared.returnedInto ? { returned_into: prepared.returnedInto } : {}) }, old.host, host, ranIn),
     engine_switch: {
       ...state, state: 'done', message: undefined, display_text: undefined, dictation: undefined, held_rows: undefined, left_running: undefined, session_id: sessionId,
       error: undefined, interrupted: undefined, carried_turns: prepared.carried.carriedTurns, trimmed_turns: prepared.carried.trimmedTurns,
       ...(prepared.transcriptPath ? { transcript_path: prepared.transcriptPath } : {}),
       ...(prepared.moved ? { moved: prepared.moved } : {}),
       ...(state.move && prepared.running.length ? { running: prepared.running } : {}),
+      ...(prepared.files ? { files: prepared.files } : {}), ...(prepared.returnedInto ? { returned_into: prepared.returnedInto } : {}),
       ...(prepared.records ? { records: prepared.records } : {}),
     },
   }), { source: 'engine-switch', emitEvent: true });
@@ -1191,6 +1192,8 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   }
   let moveMeta: NonNullable<Parameters<typeof renderCarriedContext>[1]['move']> | undefined;
   let moved: string[] | undefined;
+  let files: import('../transfer/move-files.js').MoveFiles | undefined;
+  let returnedInto: string[] | undefined;
   let clearable: Pick<import('../transfer/task-work.js').MovedWork, 'clearable' | 'waiting'> | undefined;
   let leftCopies: import('../transfer/task-work.js').LeftCopy[] | undefined;
   /** Why the old folder did not ride whole when it never does (transfer/held-folder.ts), as the move of the work found it. */
@@ -1222,10 +1225,10 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
     // The task's own work, packed on the old host and set up under its task directory here.
     const { moveTaskWork } = await import('../transfer/task-work.js');
     // A move back: what the move here left on that host returns into its copies while they are unchanged.
-    const leftOnTarget = old.engineSwitch?.fromHost !== undefined && normalizeHost(old.engineSwitch.fromHost) === host ? old.engineSwitch.leftCopies : undefined;
+    const leftOnTarget = (await import('../transfer/left-copies.js')).leftCopiesOn(host, old, rows);
     // The task's isolated workspace on the old host is all the task's own: it rides whole, and the task leaves it there.
     const work = await moveTaskWork({
-      task, session: old, sourceHost: oldHost, targetHost: host, moveId: `xf-${state.id.replace(/^es-/, '')}`, ...(leftOnTarget ? { leftOnTarget } : {}),
+      task, session: old, sourceHost: oldHost, targetHost: host, moveId: `xf-${state.id.replace(/^es-/, '')}`, ...(leftOnTarget.length ? { leftOnTarget } : {}),
       ...(wsRoot ? { ownRoots: [wsRoot] } : {}),
       ...(state.override_readiness || state.interrupted ? { anyRoom: true } : {}),
       // What a run a server stop cut short set up, or was setting up: kept, or set up again in place, never made beside it.
@@ -1236,10 +1239,13 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
       onApplied: (piece) => { progress.applying.delete(piece.dest); progress.applied.push(piece); },
     });
     cwd = work.cwd;
-    // The task runs on the new host now, so its workspace is left behind either way (handOver, engine-switch-place.ts); one the session did not run in stayed as it was.
-    moved = wsRoot && !work.ownRootMoved
-      ? [...work.summary, `${wsRoot}: the task's isolated workspace stayed on ${label(oldHost)} as it was (the session did not run in it, so nothing of it rode); the task no longer runs in it.`]
-      : work.summary;
+    // The task runs on the new host now, so its workspace is left behind either way (handOver, engine-switch-place.ts).
+    moved = work.summary;
+    files = work.files;
+    // By the place, not the piece's mark: one a cut run had set up carries none.
+    const homes = new Set(leftOnTarget.map((l) => l.path.replace(/\/+$/, '')));
+    const into = work.pieces.filter((p) => p.applied && homes.has(p.dest.replace(/\/+$/, ''))).map((p) => p.dest);
+    if (into.length) returnedInto = into;
     clearable = work;
     leftCopies = work.leftCopies;
     pieces = work.pieces;
@@ -1391,7 +1397,7 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   const { mode, codexPreset } = state.to.permission_mode ? { mode: state.to.permission_mode, codexPreset: undefined } : await carriedPermission(old, engine, host);
   const { model, effort } = kept;
   return {
-    message, context: words ? undefined : blocks.join('\n'), cwd, carried, transcriptPath, compacted: ctx.compacted, source: ctx.source, mode, codexPreset, model, effort, left, moved, clearable, leftCopies, records, running: running.items,
+    message, context: words ? undefined : blocks.join('\n'), cwd, carried, transcriptPath, compacted: ctx.compacted, source: ctx.source, mode, codexPreset, model, effort, left, moved, files, returnedInto, clearable, leftCopies, records, running: running.items,
     ...(fork ? { fork, ...(forkCut ? { forkCut } : {}) } : {}),
     ...(resume && resumeBlock ? { resume: { ...resume, message: words ? composeHinted(words, { before: [resumeBlock], after: [] }) : '', context: words ? undefined : resumeBlock } } : {}),
   };
