@@ -74,7 +74,7 @@ const ROWS: Array<[string, string, string[]]> = [
   ['src/ops/mcp.ts', STATIC, ['read; all: also mcp_call from this Mac;', 's: all` in mcp_servers). From this Mac only. If the answer times out']],
   ['src/ops/origin-policy.ts', CALLER_SIDE, ['runs only for callers on this Mac.']],
   ['src/ops/places.ts', STATIC, ['serves it only to sessions on this Mac and never syncs or relays it;', 'ported state, how many visits this Mac holds, the first and last, an', 'Labels stay on this Mac; places_status lists them.']],
-  ['src/ops/time.ts', TIMELINE, ['call on this Mac (overlaps screen time, never', 'attendance` from the calls on this Mac:', 'rt. Places and health stay on this Mac: summarise ("gym 1h05"), neve', 'only available to sessions on this Mac', 'answer; never guess. Kept on this Mac.', 'Meeting answers are kept on this Mac, so they can only be set by s']],
+  ['src/ops/time.ts', TIMELINE, ['call on this Mac (overlaps screen time, never', 'attendance` from the calls on this Mac:', 'rt. Places and health stay on this Mac: summarise ("library 1h00"),', 'only available to sessions on this Mac', 'answer; never guess. Kept on this Mac.', 'Meeting answers are kept on this Mac, so they can only be set by s']],
   ['src/ops/transfer.ts', STATIC, ['t runs work on, one row each (this Mac first): alias, label, whether']],
   ['src/providers/daemon-busy-retry.ts', STATIC, ['this Mac: startManagedUpdate notes a b']],
   ['src/providers/daemon-connection.ts', LOG, ['ne runs on this host wait for this Mac', 'DaemonConnection: what this Mac sends no longer reaches the d', 'box daemon lacks capabilities this Mac expects; using it as is', 'rk machine lacks capabilities this Mac expects; using it as is']],

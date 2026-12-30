@@ -336,7 +336,6 @@
     "src/core/org/choice-reads.ts#inDecision same",
     "src/core/org/choice-reads.ts#questionMessage same",
     "src/core/org/held-ask-view.ts#isCopyOf same",
-    "src/core/org/own-card-asks.ts#settled same",
     "src/core/org/plain-reaction.ts#APPROVAL_ZH words",
     "src/core/org/plain-reaction.ts#CONSENT words",
     "src/core/org/plain-reaction.ts#CONSENT_ZH words",

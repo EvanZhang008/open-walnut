@@ -133,7 +133,6 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/undecided.ts': [3, 'judge'],
   'src/core/recent-answers.ts': [1, 'task'],
   'src/core/same-ask.ts': [2, 'task'],
-  'src/core/sessions/ask-answer.ts': [1, 'task'],
   'src/core/sessions/owed-waits.ts': [1, 'judge'],
   'src/core/sessions/own-ask-write.ts': [2, 'task'],
   'src/core/sessions/pick-follow.ts': [1, 'own'],
