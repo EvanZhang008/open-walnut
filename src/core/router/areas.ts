@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { readJsonFile, updateJsonFile } from '../../utils/fs.js'
-import { readJsonFileKept } from '../../utils/json-kept.js'
+import { deepFreeze, readJsonFileKept } from '../../utils/json-kept.js'
 import { ROUTER_SOURCE_KINDS, type RouterSource, type RouterSourceKind } from './types.js'
 import { ensureRouterDataVersion, RouterDataVersionError } from './data-version.js'
 
@@ -420,13 +420,24 @@ export function assertNoReassignment(before: RouterAreasFile, after: RouterAreas
 /**
  * The areas as stored. The file is parsed once per version of it and shared (utils/json-kept.ts):
  * the live server read it about 560 times in 10 minutes (2026-11-22) while it changed a few
- * times a day. normalizeRouterAreas copies every field, so a reader may change what it gets.
+ * times a day.
+ *
+ * Checked once per version too, and shared: every request of a session asks for it
+ * (gateway-policy.ts areaOpsForCaller, about 10,000 an hour), and checking 2,030 items again cost
+ * 1.2 ms and a copy of them all each time (2026-12-30). Frozen, so a reader that changed it throws
+ * instead of changing it for the others; a change goes through updateRouterAreas, which reads its own.
  */
 export async function readRouterAreas(home: string): Promise<RouterAreasFile> {
-  const file = routerAreasPath(home)
-  const raw = await readJsonFileKept<unknown>(file, emptyFile(), { readErrors: 'throw' })
-  return normalizeRouterAreas(raw)
+  const raw = await readJsonFileKept<object>(routerAreasPath(home), emptyFile(), { readErrors: 'throw' })
+  const known = checkedAreas.get(raw)
+  if (known) return known
+  const checked = deepFreeze(normalizeRouterAreas(raw))
+  if (isRecord(raw)) checkedAreas.set(raw, checked)
+  return checked
 }
+
+/** The checked areas of each parsed file still in use, by the parsed value json-kept shares. */
+const checkedAreas = new WeakMap<object, RouterAreasFile>()
 
 /** The task store stamped for isolated areas (core/router/data-version.ts), as a RouterAreaError. */
 export async function ensureAreasDataVersion(home: string): Promise<void> {

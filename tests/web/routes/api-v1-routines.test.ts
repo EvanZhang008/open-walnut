@@ -84,6 +84,18 @@ afterEach(async () => {
 })
 
 describe('routines CRUD through /api/v1', () => {
+  it('GET /routines?view=row leaves out the long text; the plain list keeps it', async () => {
+    const app = createApp(service)
+    const text = 'Read the build log and say what failed. '.repeat(50)
+    const made = await request(app).post('/api/v1/routines').send({ ...validJob, payload: { kind: 'systemEvent', text } })
+    expect(made.status).toBe(201)
+    const whole = await request(app).get('/api/v1/routines?includeDisabled=true')
+    const rows = await request(app).get('/api/v1/routines?includeDisabled=true&view=row')
+    expect(whole.text).toContain('Read the build log')
+    expect(rows.text).not.toContain('Read the build log')
+    expect(rows.body.jobs.map((j: { id: string }) => j.id)).toEqual(whole.body.jobs.map((j: { id: string }) => j.id))
+  })
+
   it('POST creates (201) and GET lists + fetches the routine', async () => {
     const app = createApp(service)
     const created = await request(app).post('/api/v1/routines').send(validJob)

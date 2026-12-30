@@ -197,6 +197,34 @@ function ackFields(job: ListedJob): Record<string, unknown> {
   return n >= ACK_STREAK_LINE ? { ackStreak: n } : {}
 }
 
+/**
+ * A routine without the text no short row shows: its prompts, what each fire said, its run log.
+ * `GET /routines?view=row` answers these: 368 routines were 4.0 MB whole and are about 1 MB so
+ * (2026-12-30), read about 40 times an hour to show 25 short rows. A field compactRow comes to read
+ * must stay in here: tests/unit/ops/trigger-list-view-row.test.ts compares the two rows.
+ */
+export function leanForRow<T extends object>(routine: T): T {
+  const { payload: _payload, ...job } = routine as T & ListedJob & { payload?: unknown }
+  const config = job.executor?.config
+  const { dueFired: _due, runLog: _runs, ...state } = (job.state ?? {}) as NonNullable<ListedJob['state']> & { dueFired?: unknown; runLog?: unknown }
+  return {
+    ...job,
+    ...(config ? { executor: { ...job.executor, config: { target: config.target } } } : {}),
+    ...(job.state ? {
+      state: {
+        ...state,
+        ...(Array.isArray(state.fireLog) ? { fireLog: state.fireLog.map(leanEntry) } : {}),
+        ...(Array.isArray(state.checkLog) ? { checkLog: state.checkLog.map(leanEntry) } : {}),
+      },
+    } : {}),
+  } as unknown as T
+}
+
+function leanEntry(entry: AuditEntry): AuditEntry {
+  const { injected: _injected, delivery, ...rest } = entry
+  return { ...rest, ...(delivery ? { delivery: { status: delivery.status } } : {}) }
+}
+
 /** One short row: facts only, the last check and the last fire as one line each. */
 export function compactRow(job: ListedJob, extra: Record<string, unknown> = {}): Record<string, unknown> {
   const target = targetOf(job)

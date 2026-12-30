@@ -277,8 +277,8 @@ describe('a high footprint', () => {
       if (v.ask) asks++
       expect(v).toEqual(v.ask ? { ask: true, emergency: null } : { ask: false, reason: 'gap' })
     }
-    // 150 looks 2 s apart: five minutes.
-    expect(asks).toBe(10)
+    // 150 looks 2 s apart: five minutes, so one ask at the start and one after the gap.
+    expect(asks).toBe(2)
   })
 
   it('an emergency\'s collection counts for that gap too', () => {

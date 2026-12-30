@@ -238,7 +238,7 @@ path on the companion".
 | GET/POST | `/api/v1/notes/attachment` | Read / paste-upload a vault attachment |
 | POST | `/api/v1/notes/move` | Rename/move a note or attachment |
 | POST | `/api/v1/notes/folder` | Create a vault folder |
-| GET | `/api/v1/routines?includeDisabled=` | List routines (cloud relays) |
+| GET | `/api/v1/routines?includeDisabled=&view=` | List routines (cloud relays). `view=row`: each without its prompts, what its fires said and its run log |
 | GET | `/api/v1/routines/actions` | Registered action catalog (cloud relays) |
 | GET | `/api/v1/routines/status` | Scheduler status (cloud relays) |
 | GET | `/api/v1/routines/executors` | Executor definitions + form options (cloud relays) |

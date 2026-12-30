@@ -15,6 +15,7 @@ import {
   type RouterAreasFile,
 } from '../../src/core/router/areas.js'
 import type { RouterSource } from '../../src/core/router/types.js'
+import { _setRacyMsForTest } from '../../src/utils/json-kept.js'
 import { seedTaskStore } from '../helpers/router-task-store.js'
 
 let home: string
@@ -376,5 +377,28 @@ describe('the folders a router watches', () => {
     for (const folders of [Array.from({ length: 51 }, (_, i) => `F${i}`), ['x'.repeat(201)]]) {
       await expectAreaError(() => updateRouterAreas(home, () => ({ ...twoAreas(), areas: [area('personal', { ...twoAreas().areas[0], folders })] })), 'invalid_areas', 400)
     }
+  })
+})
+
+describe('readers of an unchanged file', () => {
+  beforeEach(() => _setRacyMsForTest(0))
+  afterEach(() => _setRacyMsForTest(null))
+
+  // Every request of a session asks for the areas: checking them again each time copied every item.
+  it('share one checked value, which none of them can change, until the file changes', async () => {
+    await updateRouterAreas(home, () => twoAreas())
+    const first = await readRouterAreas(home)
+    expect(await readRouterAreas(home)).toBe(first)
+    expect(() => { first.areas[0].taskIds.push('task-x') }).toThrow(TypeError)
+    expect(() => { first.items.length = 0 }).toThrow(TypeError)
+
+    await updateRouterAreas(home, (file) => {
+      file.routers = file.routers.filter((one) => one.taskId !== 'task-p2')
+      return file
+    })
+    const next = await readRouterAreas(home)
+    expect(next).not.toBe(first)
+    expect(next.routers.map((one) => one.taskId)).toEqual(['task-p1'])
+    expect(first.routers).toHaveLength(2)
   })
 })

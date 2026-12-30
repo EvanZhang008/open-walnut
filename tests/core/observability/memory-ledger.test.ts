@@ -13,7 +13,7 @@ import {
   watchMemoryBurst, startMemoryBurstProbe, BURST_PROBE_EVERY_MS, BURST_HEAP_WALK_MB, BURST_FOOTPRINT_MB, BURST_FOOTPRINT_EVERY_MS, footprintCategories, _setFootprintRunnerForTesting, registerBurstContext, onMemoryBurst, BURST_RISE_MB, BURST_WINDOW_MS, BURST_EVERY_MS,
 } from '../../../src/core/observability/memory-ledger.js';
 import { log } from '../../../src/logging/index.js';
-import { GC_NUDGE_HIGH_MB } from '../../../src/core/observability/gc-nudge-gate.js';
+import { GC_NUDGE_HIGH_GAP_MS, GC_NUDGE_HIGH_MB } from '../../../src/core/observability/gc-nudge-gate.js';
 
 const ROOT = path.resolve(__dirname, '../../..');
 
@@ -138,8 +138,8 @@ describe('sampledStringChars', () => {
 const HEAP = 10_000;
 
 describe('nudgeGcUnderPressure', () => {
-  // These say when the ledger wants an ask; whether it may (a person waiting, a wake, 30 s since the
-  // last) is tests/core/observability/gc-nudge-gate.test.ts's, so the asks here are 30 s apart.
+  // These say when the ledger wants an ask; whether it may (a person waiting, a wake, the gap since the
+  // last) is tests/core/observability/gc-nudge-gate.test.ts's.
 
   it('asks for a full collection over the threshold, at most once per interval, and logs what it freed', () => {
     const info = vi.spyOn(log.obs, 'info').mockImplementation(() => {});
@@ -194,13 +194,13 @@ describe('nudgeGcUnderPressure', () => {
       // Not again within GC_NUDGE_MIN_GAP_MS, however far it climbs.
       expect(nudgeGcOnRise(t0 + 6_000, gc, 6000, HEAP)).toBe(false);
       // The rise is measured from the lowest reading since the ask: down to 4650 MB, then up half a gigabyte.
-      expect(nudgeGcOnRise(t0 + 34_000, gc, 4650, HEAP)).toBe(false);
-      expect(nudgeGcOnRise(t0 + 36_000, gc, 4650 + GC_NUDGE_RISE_MB, HEAP)).toBe(true);
+      expect(nudgeGcOnRise(t0 + GC_NUDGE_HIGH_GAP_MS + 2_000, gc, 4650, HEAP)).toBe(false);
+      expect(nudgeGcOnRise(t0 + GC_NUDGE_HIGH_GAP_MS + 4_000, gc, 4650 + GC_NUDGE_RISE_MB, HEAP)).toBe(true);
       expect(gc).toHaveBeenCalledTimes(2);
       // Under the floor nothing is asked, whatever the rise.
       _resetMemoryLedgerForTesting();
-      expect(nudgeGcOnRise(t0 + 40_000, gc, 100, HEAP)).toBe(false);
-      expect(nudgeGcOnRise(t0 + 42_000, gc, GC_NUDGE_HIGH_MB - 1, HEAP)).toBe(false);
+      expect(nudgeGcOnRise(t0 + GC_NUDGE_HIGH_GAP_MS + 8_000, gc, 100, HEAP)).toBe(false);
+      expect(nudgeGcOnRise(t0 + GC_NUDGE_HIGH_GAP_MS + 10_000, gc, GC_NUDGE_HIGH_MB - 1, HEAP)).toBe(false);
       // What an ask gave back is logged at the next ask's reading, marked as the probe's.
       expect(info).toHaveBeenCalledWith('memory gc nudge', expect.objectContaining({ beforeMb: 4700 + GC_NUDGE_RISE_MB, via: 'rise' }));
     } finally { info.mockRestore(); }
@@ -226,8 +226,8 @@ describe('nudgeGcUnderPressure', () => {
       nudgeGcUnderPressure(t0 + 3 * GC_NUDGE_EVERY_MS, gc, 4700, 1024 + GC_NUDGE_GARBAGE_MB);
       expect(gc).toHaveBeenCalledTimes(3);
       // A footprint that climbs while the heap stays near what was left: no garbage to take.
-      expect(nudgeGcOnRise(t0 + 3 * GC_NUDGE_EVERY_MS + 40_000, gc, 4700 + GC_NUDGE_RISE_MB, 1024 + GC_NUDGE_GARBAGE_MB - 1)).toBe(false);
-      expect(nudgeGcOnRise(t0 + 3 * GC_NUDGE_EVERY_MS + 42_000, gc, 4700 + GC_NUDGE_RISE_MB, 1024 + GC_NUDGE_GARBAGE_MB)).toBe(true);
+      expect(nudgeGcOnRise(t0 + 3 * GC_NUDGE_EVERY_MS + GC_NUDGE_HIGH_GAP_MS, gc, 4700 + GC_NUDGE_RISE_MB, 1024 + GC_NUDGE_GARBAGE_MB - 1)).toBe(false);
+      expect(nudgeGcOnRise(t0 + 3 * GC_NUDGE_EVERY_MS + GC_NUDGE_HIGH_GAP_MS + 2_000, gc, 4700 + GC_NUDGE_RISE_MB, 1024 + GC_NUDGE_GARBAGE_MB)).toBe(true);
       expect(info).toHaveBeenCalledWith('memory gc nudge', expect.objectContaining({ beforeMb: 4700, liveMb: 1024, gcMs: expect.any(Number) }));
     } finally { info.mockRestore(); }
   });
@@ -243,16 +243,16 @@ describe('nudgeGcUnderPressure', () => {
       // with heapUsed at 1671 on every reading, 374 MB over what was left: under GC_NUDGE_GARBAGE_MB.
       nudgeGcUnderPressure(t0, gc, 4700, 2000);
       expect(gc).toHaveBeenCalledTimes(1);
-      expect(nudgeGcOnRise(t0 + 60_000, gc, 4764, 1671)).toBe(false);
-      expect(nudgeGcOnRise(t0 + 62_000, gc, 4764 + GC_NUDGE_RISE_MB - 1, 1671)).toBe(false);
-      expect(nudgeGcOnRise(t0 + 64_000, gc, 4764 + GC_NUDGE_RISE_MB, 1671)).toBe(true);
+      expect(nudgeGcOnRise(t0 + GC_NUDGE_HIGH_GAP_MS, gc, 4764, 1671)).toBe(false);
+      expect(nudgeGcOnRise(t0 + GC_NUDGE_HIGH_GAP_MS + 2_000, gc, 4764 + GC_NUDGE_RISE_MB - 1, 1671)).toBe(false);
+      expect(nudgeGcOnRise(t0 + GC_NUDGE_HIGH_GAP_MS + 4_000, gc, 4764 + GC_NUDGE_RISE_MB, 1671)).toBe(true);
       expect(gc).toHaveBeenCalledTimes(2);
       // After an ask the reading starts over: the same number read again is no evidence by itself.
-      expect(nudgeGcOnRise(t0 + 70_000, gc, 4700, 1671)).toBe(false);
-      expect(nudgeGcOnRise(t0 + 72_000, gc, 4700 + GC_NUDGE_RISE_MB - 1, 1671)).toBe(false);
+      expect(nudgeGcOnRise(t0 + 2 * GC_NUDGE_HIGH_GAP_MS + 10_000, gc, 4700, 1671)).toBe(false);
+      expect(nudgeGcOnRise(t0 + 2 * GC_NUDGE_HIGH_GAP_MS + 12_000, gc, 4700 + GC_NUDGE_RISE_MB - 1, 1671)).toBe(false);
       // A heap reading that moves is the engine collecting: the garbage check alone decides.
-      expect(nudgeGcOnRise(t0 + 100_000, gc, 5000, 1500)).toBe(false);
-      expect(nudgeGcOnRise(t0 + 102_000, gc, 5000 + GC_NUDGE_RISE_MB, 1501)).toBe(false);
+      expect(nudgeGcOnRise(t0 + 2 * GC_NUDGE_HIGH_GAP_MS + 40_000, gc, 5000, 1500)).toBe(false);
+      expect(nudgeGcOnRise(t0 + 2 * GC_NUDGE_HIGH_GAP_MS + 42_000, gc, 5000 + GC_NUDGE_RISE_MB, 1501)).toBe(false);
       expect(gc).toHaveBeenCalledTimes(2);
     } finally { info.mockRestore(); }
   });
@@ -261,26 +261,27 @@ describe('nudgeGcUnderPressure', () => {
     const info = vi.spyOn(log.obs, 'info').mockImplementation(() => {});
     try {
       const gc = vi.fn(() => 1297 * 1048576);
+      // Past the emergency line, where asks may come 30 s apart: under it GC_NUDGE_HIGH_GAP_MS is as long as the hold.
       const t0 = 9_500_000_000;
       const stillAsk = (at: number) => {
         _resetMemoryLedgerForTesting();
         gc.mockClear();
-        nudgeGcUnderPressure(at, gc, 4610, 2000);
-        expect(nudgeGcOnRise(at + 60_000, gc, 4620, 1671)).toBe(false);
-        expect(nudgeGcOnRise(at + 64_000, gc, 4620 + GC_NUDGE_RISE_MB, 1671)).toBe(true);
+        nudgeGcUnderPressure(at, gc, 6150, 2000);
+        expect(nudgeGcOnRise(at + 60_000, gc, 6160, 1671)).toBe(false);
+        expect(nudgeGcOnRise(at + 64_000, gc, 6160 + GC_NUDGE_RISE_MB, 1671)).toBe(true);
         expect(gc).toHaveBeenCalledTimes(2);
       };
       // Growth outside the heap: the footprint never falls after the ask, and keeps climbing.
       stillAsk(t0);
-      expect(nudgeGcOnRise(t0 + 70_000, gc, 5140, 1671)).toBe(false);
-      expect(nudgeGcOnRise(t0 + 100_000, gc, 5140 + GC_NUDGE_RISE_MB, 1671)).toBe(false);
-      expect(nudgeGcOnRise(t0 + 64_000 + GC_NUDGE_EVERY_MS - 1, gc, 5140 + GC_NUDGE_RISE_MB + 100, 1671)).toBe(false);
-      expect(nudgeGcOnRise(t0 + 64_000 + GC_NUDGE_EVERY_MS, gc, 5140 + GC_NUDGE_RISE_MB + 100, 1671)).toBe(true);
+      expect(nudgeGcOnRise(t0 + 70_000, gc, 6680, 1671)).toBe(false);
+      expect(nudgeGcOnRise(t0 + 100_000, gc, 6680 + GC_NUDGE_RISE_MB, 1671)).toBe(false);
+      expect(nudgeGcOnRise(t0 + 64_000 + GC_NUDGE_EVERY_MS - 1, gc, 6680 + GC_NUDGE_RISE_MB + 100, 1671)).toBe(false);
+      expect(nudgeGcOnRise(t0 + 64_000 + GC_NUDGE_EVERY_MS, gc, 6680 + GC_NUDGE_RISE_MB + 100, 1671)).toBe(true);
       expect(gc).toHaveBeenCalledTimes(3);
       // Garbage: the footprint fell half a gigabyte after the ask, so the next still climb asks again at once.
       stillAsk(t0 + 1_000_000);
-      expect(nudgeGcOnRise(t0 + 1_070_000, gc, 4620, 1671)).toBe(false);
-      expect(nudgeGcOnRise(t0 + 1_100_000, gc, 4620 + GC_NUDGE_RISE_MB, 1671)).toBe(true);
+      expect(nudgeGcOnRise(t0 + 1_070_000, gc, 6160, 1671)).toBe(false);
+      expect(nudgeGcOnRise(t0 + 1_100_000, gc, 6160 + GC_NUDGE_RISE_MB, 1671)).toBe(true);
       expect(gc).toHaveBeenCalledTimes(3);
     } finally { info.mockRestore(); }
   });

@@ -4,7 +4,7 @@
  * the web routes (src/web/routes/cron.ts) because both call the SAME shared
  * core (src/core/routines/routines-core.ts).
  *
- *   GET    /routines?includeDisabled=true → { jobs }
+ *   GET    /routines?includeDisabled=true → { jobs }  (view=row: without the text a short row never shows)
  *   GET    /routines/actions             → { actions }
  *   GET    /routines/status              → engine status
  *   GET    /routines/executors           → { executors, options }
@@ -42,6 +42,7 @@ import { log } from '../../logging/index.js'
 import { relayControlAction, sendV1Error as sendError, v1ErrorCode } from './v1-control-relay.js'
 import { requestOrigin } from '../middleware/request-origin.js'
 import { handsToAppErrorHandler } from '../middleware/link-failure-answer.js'
+import { leanForRow } from '../../ops/trigger-list-rows.js'
 import { ANSWER_BY_HEADER, parseAnswerBy } from '../../lib/answer-by.js'
 
 export const routinesV1Router = Router()
@@ -113,15 +114,19 @@ async function runLocal(
 routinesV1Router.get('/routines', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const includeDisabled = req.query.includeDisabled === 'true'
+    const view = (jobs: unknown[]): unknown[] => (req.query.view === 'row' ? jobs.map((job) => leanForRow(job as object)) : jobs)
     if (CLOUD_MODE) {
-      if (await answeredFromCopy(res, includeDisabled, (jobs) => ({ jobs }))) return
+      if (await answeredFromCopy(res, includeDisabled, (jobs) => ({ jobs: view(jobs) }))) return
       await relayControlAction(res, 'server.routines', SERVER_RELAY_SID, { includeDisabled }, 200)
       return
     }
     // Read without the store's lock (cron ops.listKept): behind a run of recorded trigger checks
     // the locked list waited 7 to 11 s, past trigger_list's 10 s self-call limit (2026-11-23).
     const { listRoutines } = await import('../../core/routines/routines-core.js')
-    await runLocal(res, next, 200, () => listRoutines(includeDisabled, { kept: true }))
+    await runLocal(res, next, 200, async () => {
+      const { jobs } = await listRoutines(includeDisabled, { kept: true })
+      return { jobs: view(jobs) }
+    })
   } catch (err) {
     next(err)
   }

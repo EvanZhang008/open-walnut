@@ -381,7 +381,8 @@ defineOp({
     const limit = pageLimit(args.limit, full)
     // includeDisabled is pinned rather than exposed: a trigger that was
     // auto-disabled for check errors is exactly what a caller needs to see.
-    const body = await call('GET', '/routines?includeDisabled=true') as { jobs?: unknown[] } | undefined
+    // Short rows take the routines without their long text (leanForRow); an older server answers them whole.
+    const body = await call('GET', `/routines?includeDisabled=true${full ? '' : '&view=row'}`) as { jobs?: unknown[] } | undefined
     const jobs = (Array.isArray(body?.jobs) ? body.jobs : []) as ListedJob[]
     const matched = byActivity(jobs
       // A task's view lists its plain routines too: they wake it just the same.

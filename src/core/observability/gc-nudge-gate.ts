@@ -51,8 +51,13 @@ export const GC_NUDGE_PERSON_TAIL_MS = 1_000;
 export const GC_NUDGE_WAKE_QUIET_MS = 5 * 60_000;
 /** The footprint under which nothing but an emergency asks (the numbers are in the file comment). */
 export const GC_NUDGE_HIGH_MB = 4608;
-/** From that line up an ask at most this often, counted from the last ask of either kind. */
-export const GC_NUDGE_HIGH_GAP_MS = 30_000;
+/**
+ * From that line up an ask at most this often, counted from the last ask of either kind. Six asks
+ * with none shortly before them freed a median of 1,140 MB in 650 ms; the one that came 99 s after
+ * another freed 373 MB in 1,306 ms, reading a compressed heap back twice (2026-12-26 to 12-30). The
+ * emergency line holds a climb that does not wait this long.
+ */
+export const GC_NUDGE_HIGH_GAP_MS = 3 * 60_000;
 /**
  * The footprint that asks even while the person is here. The Mac's peaks ran 3 to 5 GB in the
  * week before (5.1 GB the highest on 12-14 and 12-15), so 6 GB is past every ordinary peak: a
