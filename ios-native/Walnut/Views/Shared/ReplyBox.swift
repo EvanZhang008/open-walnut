@@ -229,6 +229,8 @@ struct ReplyBox: View {
             if isFocused { OrgThreadsPerf.tapped(); picking = false; suggest.prefetchCommands() } else { onLeave?(); leftEmpty() }
         }
         .onChange(of: letsGo) { _, away in if away, focused { focused = false } }
+        // The keyboard can go while his words are still on their way: the box he left is empty once they went.
+        .onChange(of: sending) { _, on in if !on, !focused { leftEmpty() } }
         .onChange(of: focusRequest) { _, _ in if !letsGo, !inert { focused = true } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(idPrefix)
