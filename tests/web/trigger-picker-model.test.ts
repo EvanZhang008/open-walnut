@@ -33,9 +33,9 @@ describe('trigger picker words', () => {
   })
 
   it('hands a template to the AI by its exact id, with what the user filled', () => {
-    expect(templateHandoffText(false, TEMPLATE, { channel: '#eng-oncall' })).toBe(
+    expect(templateHandoffText(false, TEMPLATE, { channel: '#garden-club' })).toBe(
       '/walnut-trigger Use the "New message in a channel" trigger from the Slack plugin '
-      + '(template slack:channel-message, channel #eng-oncall). When it fires, ',
+      + '(template slack:channel-message, channel #garden-club). When it fires, ',
     )
     expect(templateHandoffText(true, TEMPLATE, {})).toContain('(template slack:channel-message). When it fires, ')
     expect(filledParamsText(TEMPLATE, { channel: ' #a ', contains: 'deploy' })).toBe('channel #a, contains deploy')

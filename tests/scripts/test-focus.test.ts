@@ -82,7 +82,7 @@ describe('what a focus run does', () => {
     expect(focusPlan(['--', 'tests/core', '-t', 'reorder'], {}, REPO, some)).toEqual({ run: ['run', '--config', 'vitest.focus.config.ts', 'tests/core', '-t', 'reorder'] })
   })
 
-  // 2026-12-21, task 9bceb9f2: tests/org/guidance-kept.test.ts for tests/core/org/guidance-kept.test.ts
+  // 2026-12-21: tests/org/guidance-kept.test.ts for tests/core/org/guidance-kept.test.ts
   // matched nothing, vitest said nothing, and 4 of the 5 files ran green.
   it('refuses a run when any path it names matches no test file, and names each such path', () => {
     const plan = focusPlan(['tests/core/a.test.ts', 'tests/org/guidance-kept.test.ts', 'tests/web/nope.test.ts'], {}, REPO, some)

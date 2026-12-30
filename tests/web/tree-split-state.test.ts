@@ -26,12 +26,12 @@ import type { ThreadMetaIndex } from '@/utils/thread-meta';
 /** Main > 6 > 6.1 > 6.1.2, with siblings 4 (beside 6), 6.2 (beside 6.1), 6.1.1 (beside 6.1.2). */
 function fixtureTree(): ThreadTree {
   const spec: Array<{ key: string; parentKey?: string; head: string; label: string }> = [
-    { key: 'k4', parentKey: ROOT_THREAD_KEY, head: 'h4', label: 'Pod creation implies access' },
-    { key: 'k6', parentKey: ROOT_THREAD_KEY, head: 'h6', label: 'Who may impersonate' },
-    { key: 'k61', parentKey: 'k6', head: 'h61', label: 'Same namespace' },
-    { key: 'k62', parentKey: 'k6', head: 'h62', label: 'Cross namespace' },
-    { key: 'k611', parentKey: 'k61', head: 'h611', label: 'Edit role' },
-    { key: 'k612', parentKey: 'k61', head: 'h612', label: 'Binding as resource policy' },
+    { key: 'k4', parentKey: ROOT_THREAD_KEY, head: 'h4', label: 'Seed list includes herbs' },
+    { key: 'k6', parentKey: ROOT_THREAD_KEY, head: 'h6', label: 'When to water' },
+    { key: 'k61', parentKey: 'k6', head: 'h61', label: 'Front beds' },
+    { key: 'k62', parentKey: 'k6', head: 'h62', label: 'Back beds' },
+    { key: 'k611', parentKey: 'k61', head: 'h611', label: 'Rose bed' },
+    { key: 'k612', parentKey: 'k61', head: 'h612', label: 'Watering as morning routine' },
   ];
   const root: ThreadNode = {
     key: ROOT_THREAD_KEY, parent: '', depth: 0, hue: 0, topIndex: -1, headId: '', at: 0, label: '', turnIds: [], childKeys: [],
@@ -382,9 +382,9 @@ describe('the path bar model', () => {
     const segs = pathBarSegments([...FULL, 'pending:x'], segmentRoles(5, 4, 2), tree, index, labels);
     expect(segs.map((s) => [s.number ?? '', s.title, s.role])).toEqual([
       ['', 'Main conversation', null],
-      ['6', 'Who may impersonate', null],
-      ['6.1', 'Same namespace', null],
-      ['6.1.2', 'Binding as resource policy', 'L'],
+      ['6', 'When to water', null],
+      ['6.1', 'Front beds', null],
+      ['6.1.2', 'Watering as morning routine', 'L'],
       ['', 'New question', 'R'],
     ]);
   });

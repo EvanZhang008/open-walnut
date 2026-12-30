@@ -56,7 +56,7 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
-const SEND = { to: 'mt0v0wao-fc03', title: 'Draft ready', text: 'The draft is in the folder.' }
+const SEND = { to: 'mab101cd-a101', title: 'Draft ready', text: 'The draft is in the folder.' }
 
 describe('the in-session CLI (wn-cli.ts)', () => {
   async function run(argv: string[]): Promise<{ code: number; err: string; out: string }> {

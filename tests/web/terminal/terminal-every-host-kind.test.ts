@@ -1,9 +1,8 @@
 /**
  * Class guard: a terminal opens on EVERY kind of host, whatever the connection:
  * the transport is an abstraction, so no feature of a host may depend on which one
- * it uses. 2026-11-18: two hosts moved from SSH to the host
- * network and every session there lost its Terminal, because a terminal was an
- * `ssh -tt` and nothing else.
+ * it uses. A terminal that is only an `ssh -tt` would disappear from every session
+ * of a host that moves from SSH to the host network.
  *
  * The kinds are read from the source, not listed by hand: every member of the
  * `transport` union of a config host (src/core/types.ts) and of host-status's
@@ -81,7 +80,7 @@ const LINK_KIND_TERMINAL: Record<string, string> = {
 }
 
 const REMOTE_DTACH = '/home/u/.local/bin/walnut-dtach'
-const SID = '7b370f7c-c1bd-4961-b7cf-2a69d34d5854'
+const SID = '00000000-0000-4000-8000-000000000001'
 const ptySpawn = vi.fn((_file: string, _args: string[]) => ({ via: 'ssh' }))
 
 type Def = { hostname: string; user?: string; transport?: string; cloud_box?: boolean; endpoint?: string; label?: string }
@@ -159,7 +158,7 @@ describe('every kind of host opens a terminal', () => {
   }
 
   it('an SSH host whose daemon is connected with terminal streams rides that connection: a refused fresh ssh login never costs its Terminal', async () => {
-    // 2026-11-19: newdev's sessions and previews ran over its daemon's tunnel while every new `ssh newdev` was refused.
+    // A connected daemon's tunnel keeps carrying sessions and previews while a new `ssh devbox` is refused, so the terminal uses it too.
     const ssh = { hostname: 'dev.example.test', user: 'alice' }
     ;(getConfig as unknown as Mock).mockResolvedValue({ hosts: { devbox: ssh } })
     const connected = (caps: string[]) => (getConnectedDaemonConnection as unknown as Mock).mockReturnValue({ hasCapability: (c: string) => caps.includes(c) })

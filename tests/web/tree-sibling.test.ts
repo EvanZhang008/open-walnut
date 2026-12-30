@@ -1,8 +1,8 @@
 /**
  * Tree Mode's sibling page (web/src/utils/tree-sibling.ts): which sibling sits
- * above a page on screen (every column, 2026-11-16), at most one of them (2026-11-04: a column
- * holds two pages at most, the current one and the previous one, even with 10 siblings), and a
- * swap trading the two places.
+ * above a page on screen (in every column), at most one of them (a column holds two pages
+ * at most, the current one and the previous one, even with 10 siblings), and a swap trading
+ * the two places.
  */
 import { describe, expect, it } from 'vitest'
 import { buildThreadTree } from '@/utils/thread-tree'
@@ -18,10 +18,10 @@ function treeWith(n: number) {
   const anchors: Array<{ msgId: string; parent: string; quote: { exact: string }; source: 'selection'; at: string }> = []
   for (let i = 1; i <= n; i++) {
     messages.push({ role: 'user', text: `> passage ${i}\n\nq${i}`, msgId: `q${i}` }, { role: 'assistant', text: `r${i}`, msgId: `r${i}` })
-    anchors.push({ msgId: `q${i}`, parent: 'a0', quote: { exact: `passage ${i}` }, source: 'selection', at: '2026-11-05T00:00:00.000Z' })
+    anchors.push({ msgId: `q${i}`, parent: 'a0', quote: { exact: `passage ${i}` }, source: 'selection', at: '2026-01-01T00:00:00.000Z' })
   }
   messages.push({ role: 'user', text: 'deep', msgId: 'd1' }, { role: 'assistant', text: 'deep answer', msgId: 'dr1' })
-  anchors.push({ msgId: 'd1', parent: 'r1', quote: { exact: 'r1' }, source: 'selection', at: '2026-11-05T00:00:00.000Z' })
+  anchors.push({ msgId: 'd1', parent: 'r1', quote: { exact: 'r1' }, source: 'selection', at: '2026-01-01T00:00:00.000Z' })
   const tree = buildThreadTree(messages, anchors)
   const keyOf = (head: string) => tree.threads.find((t) => t.headId === head)!.key
   return { tree, keyOf }
@@ -85,7 +85,7 @@ describe('the sibling above the right page', () => {
 
 /** Main's answer with q1, q2 asked on it, and d1, d2 asked on q1's answer: Main > 1 > 1.1 with a sibling at both levels. */
 function twoLevels() {
-  const at = '2026-11-16T00:00:00.000Z'
+  const at = '2026-01-01T00:00:00.000Z'
   const messages: Array<{ role: 'user' | 'assistant'; text: string; msgId: string }> = [
     { role: 'user', text: 'start', msgId: 'u0' },
     { role: 'assistant', text: 'answer', msgId: 'a0' },
@@ -105,13 +105,13 @@ function twoLevels() {
   return { tree, keyOf }
 }
 
-describe('every column has its sibling box (2026-11-16: "3 veirficle pannel, each pannel cna have 2 current and previous")', () => {
+describe('every column has its sibling box: up to three columns, each with the current page and the previous one', () => {
   const off = () => false
 
-  it('his window (a 1568 x 1000 chat area) on 1.1: three columns, and each page with a sibling shows it above', () => {
+  it('a wide chat area (1600 x 1000) on 1.1: three columns, and each page with a sibling shows it above', () => {
     const { tree, keyOf } = twoLevels()
     const path = [tree.rootKey, keyOf('q1'), keyOf('d1')]
-    const width = 1568
+    const width = 1600
     const n = paneCount({ cap: paneCap(NO_TREE_SPLIT), width, pathLength: path.length })
     expect(n).toBe(3)
     const panes = path.slice(path.length - n)

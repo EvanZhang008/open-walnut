@@ -3,9 +3,9 @@
  * tests/e2e/browser/pw-gate.ts.
  *
  * Per-run caps (maxWorkers + per-worker heap) bound ONE run at ~8GB, but K
- * concurrent agent sessions each running `npm test` stack K × 8GB — observed
- * 2026-07-25: three simultaneous runs = 13 live fork workers while the machine
- * was already swapping. Nothing coordinated between runs; this gate does.
+ * concurrent agent sessions each running `npm test` stack K × 8GB, which can
+ * push the machine into swap. The per-run caps do not coordinate between runs;
+ * this gate does.
  *
  * Design (deliberately approximate; fails open on its own errors, never past a live run):
  *   - A "run group" = one logical test invocation. scripts/test-parallel.mjs
@@ -15,8 +15,8 @@
  *     pid file per runner process. A group is "live" if any of its pids is.
  *   - At most MAX_GROUPS live groups may run; later groups poll-wait and log a
  *     clear "queuing" line, again every WAIT_TIMEOUT. They wait as long as a
- *     live group holds the slot (2026-11-09: runs that proceeded after 15
- *     minutes ran together at a load of 200 to 400); a stuck gate cannot hold
+ *     live group holds the slot (proceeding after a timeout would let queued
+ *     runs pile up and overload the machine); a stuck gate cannot hold
  *     them for good, since a dead group or one past GROUP_TTL is swept.
  *   - Self-heals: groups whose pids are all dead (SIGKILLed runner) or whose
  *     registration outlived GROUP_TTL are swept before counting.
@@ -46,9 +46,8 @@ const GATE_DIR = process.env.WALNUT_VITEST_GATE_DIR ?? path.join(os.tmpdir(), 'w
  *
  * 1 (default): one run at a time. A run is already capped at maxWorkers(4) ×
  * 2GB heap ≈ 8GB, so this keeps the whole test workload under ~10GB including
- * the runner processes. 2 slots would allow ~16GB, which on this 48GB box —
- * shared with the prod server, browsers, simulators and ~3GB of mandated
- * security agents — was enough to reach swap during the 2026-07-25 incident.
+ * the runner processes. 2 slots would allow ~16GB, which can reach swap on a
+ * machine that also runs a server, browsers and other programs.
  * Serializing costs wall-clock, not throughput: a queued run starts the moment
  * the other finishes, and each run still uses all 4 workers.
  */
@@ -62,14 +61,12 @@ const WAIT_TIMEOUT_MS = positiveFromEnv(process.env.WALNUT_VITEST_SLOT_WAIT_MS, 
 const POLL_MS = 3_000
 
 /**
- * Load-aware admission (added after the 2026-08-09 incidents): a slot being
- * free does not mean the MACHINE is free. Four times that day the box sat at
- * load 60-95 (14 cores) from security agents + recovery storms; admitting a
- * test run at that point was the last straw that starved Finder, upon which
- * loginwindow tore down the user's whole GUI session.
+ * Load-aware admission: a slot being free does not mean the MACHINE is free.
+ * Admitting a test run under heavy load from other processes can starve the
+ * GUI, upon which the OS may tear down the whole desktop session.
  * So: with the slot in hand, still wait while the machine has no CPU to spare.
  * Fail-open stays (a busy-forever box must not block tests permanently), but
- * the wait gives recovery storms time to drain instead of piling on.
+ * the wait gives load spikes time to drain instead of piling on.
  *
  * It waits by the machine gates' one rule (tests/setup/cpu-idle.ts): the load at most
  * 2 per core (or WALNUT_VITEST_MAX_LOAD as a 1-minute load), memory not tight, and
@@ -179,7 +176,7 @@ async function waitForSaneLoad(): Promise<void> {
       announced = true
       console.log(
         `[vitest-gate] machine busy (${v.why}): waiting for it to drain before starting tests ` +
-        `(starving the GUI tears down the user's session; see 2026-08-09 incidents). ` +
+        `(starving the GUI can tear down the desktop session). ` +
         `WALNUT_MIN_IDLE_PCT and WALNUT_VITEST_MAX_LOAD override.`,
       )
     }
@@ -209,9 +206,8 @@ export async function acquireTestSlot(): Promise<void> {
       }
       if (now >= deadline) {
         // A live run holds the slot, so this one waits on: a run that died, or one holding it past
-        // GROUP_TTL_MS, is swept above, so the wait never hangs on a dead run. (2026-11-09: queued
-        // runs that each started after 15 minutes of waiting ran together beside a deploy build and
-        // an iOS build, at a load of 200 to 400.)
+        // GROUP_TTL_MS, is swept above, so the wait never hangs on a dead run. Starting after a
+        // timeout instead would let queued runs run together and overload the machine.
         console.log(`[vitest-gate] still queued behind ${live.join(', ')}; a run holds the slot at most ${GROUP_TTL_MS / 60_000} min. WALNUT_VITEST_GATE=0 skips.`)
         deadline = now + WAIT_TIMEOUT_MS
       }

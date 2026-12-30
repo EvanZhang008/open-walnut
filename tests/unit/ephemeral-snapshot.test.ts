@@ -275,7 +275,7 @@ describe('ephemeralChildEnv', () => {
       WALNUT_FORCE_STREAMS_MIGRATION: '1',
       WALNUT_DAEMON_PARENT_PID: '123',
       WALNUT_AGENT_SOCKET: '/tmp/open-walnut/agent-gateway.sock',
-      WALNUT_SESSION_ID: 'e2001501-c999-4d32-8b69-58a6c4f03241',
+      WALNUT_SESSION_ID: 'ab0080cd-1111-4111-8111-000000000080',
       OPEN_WALNUT_API_URL: 'http://127.0.0.1:3456',
       WALNUT_SERVER_URL: 'http://localhost:3456',
     }

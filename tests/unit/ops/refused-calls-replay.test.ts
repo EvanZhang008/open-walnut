@@ -1,11 +1,10 @@
 /**
- * Every call real use saw refused for its arguments, replayed (src/ops/arg-hints.ts, parseOpArgs).
+ * Calls whose arguments are easy to get wrong, replayed (src/ops/arg-hints.ts, parseOpArgs).
  *
- * 2026-11-29, the audit of 11-27 to 29 (usage_watch errors, code bad_args: 15 calls of 9 tools, on
- * the Mac and clouddev; the keys and values below are the calls' own, their texts left out). Each
- * one is either read as it was meant, or refused with a line naming what to send instead, so the
- * next call is right. Most came from a tool whose schema was not loaded yet (Claude Code's deferred
- * tools): the caller guessed keys from other tools. A new case seen in real use joins the table.
+ * The keys below are typical wrong guesses (usage_watch errors, code bad_args); the values are
+ * examples. Each call is either read as it was meant, or refused with a line naming what to send
+ * instead, so the next call is right. A caller guesses keys from other tools when a tool's schema
+ * is not loaded yet (Claude Code's deferred tools). A new kind of wrong guess joins the table.
  */
 import { describe, expect, it } from 'vitest'
 import { getOp, listOps, parseOpArgs } from '../../../src/ops/index.js'
@@ -20,7 +19,7 @@ const CASES: Case[] = [
   { op: 'host_exec', args: { host: '__local__', command: 'true', timeout: 60 }, told: /the time limit is "timeout_ms", in milliseconds/ },
   { op: 'host_exec_read', args: { host: '__local__', job_id: 'hx-1', wait_for: 'walnut drops' }, told: /wait_for is: Return as soon as one holds: \{output/ },
   { op: 'task_list', args: { scope: 'all', sort: 'updated', limit: 500 }, told: /did you mean "updated_desc"\?/ },
-  // 2026-12-29: one agent's nine calls in two minutes, its loops printing no refusal ("0 tasks").
+  // Read as meant: a caller's loop that prints no refusal would take one for an empty list.
   { op: 'task_list', args: { scope: 'all', phase: 'NEED_ACTION', sort: 'updated_desc', limit: 200 }, read: { phases: 'NEED_ACTION' } },
   {
     op: 'task_list', args: { scope: 'all', phases: ['IN_PROGRESS', 'WAITING'], last_hours: 20, limit: 300, fields: ['id', 'title', 'updated_at', 'execution', 'project'] },
@@ -28,22 +27,22 @@ const CASES: Case[] = [
   },
   { op: 'task_get', args: { id: 't-1', compact: true }, told: /name "fields".*task_history "compact"/ },
   { op: 'trigger_list', args: { all: true }, told: new RegExp(`lists the triggers by default.*"limit" of them \\(default ${DEFAULT_LIMIT}, up to ${MAX_LIMIT}; "more" counts the rest\\)`) },
-  { op: 'host_copy', args: { from_host: 'clouddev', src: '/a/b', dest: '/c/d' }, read: { from: '/a/b', to: '/c/d' } },
-  { op: 'host_copy', args: { host: 'clouddev', src: '/a/b', dest: '/c/d' }, told: /"from_host" is the sending host and "to_host" the receiving one/ },
+  { op: 'host_copy', args: { from_host: 'box-one', src: '/a/b', dest: '/c/d' }, read: { from: '/a/b', to: '/c/d' } },
+  { op: 'host_copy', args: { host: 'box-one', src: '/a/b', dest: '/c/d' }, told: /"from_host" is the sending host and "to_host" the receiving one/ },
   { op: 'task_note_write', args: { id: 't-1', section: 'Summary', content: 'x' }, told: /put a heading in content/ },
   { op: 'human_inbox_list', args: { q: 'sign-in' }, told: /the inbox has no word search/ },
-  // Sent again as `q` on 2026-12-24, so memory_read finds words now, and with no doc it reads both.
+  // memory_read finds words: `query` is read as `q`, and with no doc it reads both.
   { op: 'memory_read', args: { query: 'companion deploy' }, read: { q: 'companion deploy' } },
-  // 2026-11-29, after the hints above went live (the same audit, a day on).
+  // Keys that belong to another op, or to another name for the same thing.
   { op: 'task_history', args: { id: 't-1', q: 'tag release', limit: 6 }, told: /"q" is no key here: this has no word search; search "q" finds/ },
   { op: 'thread_create', args: { title: 'x', state: 'needs', user_kind: 'user_own', user_kind_why: 'his own pick here', ask: 'Which one?' }, told: /"ask" is no key here: what the user decides goes in "text"/ },
   { op: 'trigger_create', args: { name: 'x', run: 'true', everyMinutes: 10, prompt: 'p', description: 'd' }, told: /"everyMinutes" is no key here: how often is "every"/ },
-  { op: 'host_exec_read', args: { job_id: 'hx-inv46249', wait_ms: 2000 }, told: /host: [^;]*; host is required: / },
+  { op: 'host_exec_read', args: { job_id: 'hx-0000', wait_ms: 2000 }, told: /host: [^;]*; host is required: / },
   // What search does not hold is never pointed there: the op's own keys narrow it, listed after.
   { op: 'trigger_list', args: { q: 'deploy' }, told: /"q" is no key here: this has no word search; the keys it takes narrow it; trigger_list takes: / },
 ]
 
-describe('every call refused for its arguments in real use is read as meant, or told what to send', () => {
+describe('every call with wrongly guessed arguments is read as meant, or told what to send', () => {
   for (const c of CASES) {
     it(`${c.op} ${JSON.stringify(c.args)}`, () => {
       const o = getOp(c.op)

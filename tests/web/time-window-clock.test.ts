@@ -1,12 +1,12 @@
 /**
- * What moves with the minute clock in a task list, and only that (2026-11-23, task 9bceb9f2; the
- * clock: web/src/utils/minute-clock.ts):
+ * What moves with the minute clock in a task list, and only that (the clock:
+ * web/src/utils/minute-clock.ts):
  *  - clockKey (Home's filter) changes exactly when the clock moves a task in or out: a deferred
  *    task's start arriving, a due time passing for Overdue, a task leaving a relative window;
  *  - timeWindowKey keys only a relative window (an absolute one never moves) and reuses its pass
  *    for an equal window object;
  *  - useNormalizedTaskQuery (the Dashboard and the task views) reads `now` again for a new task
- *    list, so a task updated again inside "the last 24 hours" never drops out (review, 11-24);
+ *    list, so a task updated again inside "the last 24 hours" never drops out;
  *  - a row's start and due pills move with the clock by themselves, the row never drawing.
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -31,7 +31,7 @@ beforeAll(async () => {
 })
 afterEach(() => { vi.useRealTimers() })
 
-const START = Date.UTC(2026, 10, 23, 10, 0, 30)
+const START = Date.UTC(2026, 10, 10, 10, 0, 30)
 const MIN = 60_000
 const iso = (ms: number) => new Date(ms).toISOString()
 

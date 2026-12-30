@@ -1,5 +1,5 @@
 /**
- * The three Threads modes of the + menu's Threads row (experiment threads_modes, 2026-11-30):
+ * The three Threads modes of the + menu's Threads row (experiment threads_modes):
  * Off, On (chat and Threads together) and Threads only. The web reads Threads only by the server's own
  * rule (src/core/org/keeps-threads.ts threadsOnlyFor), and the bottom box of Threads only files every
  * message by subject, naming no thread (threads-only-sends.ts; tests/web/thread-send-explicit-guard.test.ts).
@@ -45,30 +45,30 @@ describe('threads mode', () => {
 describe('the bottom box of Threads only', () => {
   it('finds the thread a send was filed under by its words, not an older same message', () => {
     const at = Date.parse('2026-11-30T10:00:00Z')
-    const send: OnlySend = { id: 1, sessionId: 's', text: 'Is the hotel  refundable?', at, from: null, known: new Set() }
-    const old = { id: 'th-old', messages: [{ text: 'Is the hotel refundable?', at: '2026-11-29T10:00:00Z' }] }
-    const now = { id: 'th-now', messages: [{ text: 'Is the hotel refundable?', at: '2026-11-30T10:00:01Z' }] }
+    const send: OnlySend = { id: 1, sessionId: 's', text: 'Is the seed list  complete?', at, from: null, known: new Set() }
+    const old = { id: 'th-old', messages: [{ text: 'Is the seed list complete?', at: '2026-11-29T10:00:00Z' }] }
+    const now = { id: 'th-now', messages: [{ text: 'Is the seed list complete?', at: '2026-11-30T10:00:01Z' }] }
     expect(filedUnder(send, [old])).toBeNull()
     expect(filedUnder(send, [old, now])?.id).toBe('th-now')
   })
 
   it('a thread his send opened is found even when Walnut changed its words on the way', () => {
     const at = Date.parse('2026-12-01T10:00:00Z')
-    const send: OnlySend = { id: 2, sessionId: 's', text: 'Book the car', at, from: null, known: new Set(['th-had']) }
-    const had = { id: 'th-had', messages: [{ text: 'Flights', at: '2026-12-01T10:00:01Z' }] }
-    const opened = { id: 'th-new', messages: [{ text: '[quote] Book the car', at: '2026-12-01T10:00:00.400Z', via: 'chat' }] }
+    const send: OnlySend = { id: 2, sessionId: 's', text: 'Water the beds', at, from: null, known: new Set(['th-had']) }
+    const had = { id: 'th-had', messages: [{ text: 'Shelf labels', at: '2026-12-01T10:00:01Z' }] }
+    const opened = { id: 'th-new', messages: [{ text: '[quote] Water the beds', at: '2026-12-01T10:00:00.400Z', via: 'chat' }] }
     expect(filedUnder(send, [had])).toBeNull()
     expect(filedUnder(send, [had, opened])?.id).toBe('th-new')
   })
 
   it('a second send never takes the first one\'s new thread, nor one a mail or the node opened', () => {
     const at = Date.parse('2026-12-01T10:00:00Z')
-    const first = { id: 'th-a', messages: [{ text: 'Book the car', at: '2026-12-01T10:00:00.200Z', via: 'chat' }] }
-    const second: OnlySend = { id: 3, sessionId: 's', text: 'Also a booster seat', at: at + 1000, from: null, known: new Set() }
+    const first = { id: 'th-a', messages: [{ text: 'Water the beds', at: '2026-12-01T10:00:00.200Z', via: 'chat' }] }
+    const second: OnlySend = { id: 3, sessionId: 's', text: 'Also a second trowel', at: at + 1000, from: null, known: new Set() }
     expect(filedUnder(second, [first])).toBeNull()
-    const mail = { id: 'th-m', messages: [{ text: 'Also a booster seat', at: '2026-12-01T10:00:02Z', via: 'mail' }] }
-    expect(filedUnder({ ...second, text: 'booster' }, [mail])).toBeNull()
-    const node = { id: 'th-n', opener: { text: 'x' }, messages: [{ text: 'Also a booster seat now', at: '2026-12-01T10:00:02Z', via: 'chat' }] }
+    const mail = { id: 'th-m', messages: [{ text: 'Also a second trowel', at: '2026-12-01T10:00:02Z', via: 'mail' }] }
+    expect(filedUnder({ ...second, text: 'trowel' }, [mail])).toBeNull()
+    const node = { id: 'th-n', opener: { text: 'x' }, messages: [{ text: 'Also a second trowel now', at: '2026-12-01T10:00:02Z', via: 'chat' }] }
     expect(filedUnder(second, [node])).toBeNull()
   })
 
@@ -93,7 +93,7 @@ describe('the bottom box of Threads only', () => {
 
 describe('Pending triage: a new thread waits there before it is placed, not in Working', () => {
   const now = Date.parse('2026-12-01T10:00:00Z')
-  const base = { id: 'th-a', title: 'Book the car', state: 'new', messages: [{ id: 'tm-1', text: 'Book the car', at: '2026-12-01T09:59:00Z', via: 'chat' }], createdAt: '2026-12-01T09:59:00Z', updatedAt: '2026-12-01T09:59:00Z' }
+  const base = { id: 'th-a', title: 'Water the beds', state: 'new', messages: [{ id: 'tm-1', text: 'Water the beds', at: '2026-12-01T09:59:00Z', via: 'chat' }], createdAt: '2026-12-01T09:59:00Z', updatedAt: '2026-12-01T09:59:00Z' }
   it('a thread his message opened and the agent has not placed waits in Pending triage, its card saying so', () => {
     const t = { ...base, forNow: '2026-12-01T09:59:00Z' }
     expect(awaitsTriage(t, now)).toBe(true)
@@ -133,14 +133,14 @@ describe('Pending triage: a new thread waits there before it is placed, not in W
     expect(inPendingTriage(merged, [merged, into], now)).toBe(true)
     resetTriageMemoryForTest()
   })
-  // An item that is already acknowledged must no longer show (2026-12-23).
+  // An item that is already acknowledged must no longer show.
   it('a thread he acknowledged never waits in Pending triage, placed or not', () => {
     const acked = { ...base, state: 'pending', ackedAt: '2026-12-01T09:59:30Z' }
     expect(inPendingTriage(acked, [acked], now)).toBe(false)
     expect(inPendingTriage({ ...acked, ackedResult: false } as never, [], now)).toBe(false)
   })
   it('Pending triage is folded at first, its click kept, and his unfiled message stands above the fold', () => {
-    // The list's folds live in one hook (useThreadListFolds.ts) since 2026-12-06.
+    // The list's folds live in one hook (useThreadListFolds.ts).
     const view = fs.readFileSync(`${process.cwd()}/web/src/components/org/useThreadListFolds.ts`, 'utf8')
     // This one must collapse automatically as well.
     expect(view).toMatch(/usePageView\('org', 'threads\.showTriage', false, isBoolean\)/)
@@ -154,7 +154,7 @@ describe('Pending triage: a new thread waits there before it is placed, not in W
     expect(group).toMatch(/\{open && count > 0 && <ul/)
   })
   it('both layouts draw Pending triage after the cards for him and before In progress', () => {
-    // Order (decided 2026-12-03): below Needs you and above In progress.
+    // Order: below Needs you and above In progress.
     const at = (src: string, re: RegExp) => { const m = re.exec(src); expect(m, String(re)).not.toBeNull(); return m!.index }
     const threads = fs.readFileSync(`${process.cwd()}/web/src/components/org/OrgThreads.tsx`, 'utf8')
     const render = threads.slice(at(threads, /<InTimeContext\.Provider value=/))
@@ -164,7 +164,7 @@ describe('Pending triage: a new thread waits there before it is placed, not in W
     expect(render).toMatch(/<OrgThreadsFlat [^\n]*triage=\{time \? null : triageGroup\}/)
     // The Time view has no groups, so it draws none of them.
     // The flat list (OrgThreadsFlat.tsx): his open cards (Needs you, then the results), Pending triage,
-    // then the folds; with every group folding (threads_fold_by_state, 2026-12-06), Pending triage last.
+    // then the folds; with every group folding (threads_fold_by_state), Pending triage last.
     const flat = fs.readFileSync(`${process.cwd()}/web/src/components/org/OrgThreadsFlat.tsx`, 'utf8')
     expect(at(flat, /data-show="open"/)).toBeLessThan(at(flat, /\{foldsOn \? watching : triage\}/))
     expect(at(flat, /\{foldsOn \? watching : triage\}/)).toBeLessThan(at(flat, /data-testid="org-threads-snoozed"/))

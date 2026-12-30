@@ -1,10 +1,10 @@
 /**
  * THE machine-wide worker budget — single source of truth for every vitest tier.
  *
- * 2026-07-25: this Mac hard-crashed (screen flashing, then a full reboot) while
- * tests ran. Per-run caps were NOT enough, because "one run" of `npm test` fanned
- * out into 6 parallel tier processes, each with its own worker pool and its own
- * multi-GB heaps — so a `maxWorkers: 4` config actually permitted 6 × 4 workers.
+ * Too many test workers can exhaust memory and crash the whole machine. Per-run
+ * caps are NOT enough: if one `npm test` fans out into parallel tier processes,
+ * each has its own worker pool and its own multi-GB heaps, so the real limit is
+ * the tier count multiplied by the configured `maxWorkers`.
  *
  * The rule: no more than `maxWorkers()` worker processes machine-wide, EVER,
  * regardless of tier count, run count, or how many agent sessions are active.
@@ -12,19 +12,19 @@
  *
  *   1. This module → `test.maxWorkers` in every vitest.*.config.ts.
  *   2. scripts/test-parallel.mjs runs tiers SEQUENTIALLY, so the tier count can
- *      never multiply the budget (this was the hole that crashed the machine).
+ *      never multiply the budget.
  *   3. tests/setup/test-gate.ts admits ONE run group machine-wide, so a second
  *      agent session queues instead of doubling the budget.
  *
  * Deliberately conservative: 1 worker × 2GB heap ≈ 2GB peak. Tests take longer;
  * that is the right trade — a crashed machine costs far more than a slow suite.
- * This box also carries ~3GB of mandated security agents, the prod server on
- * :3456, simulators and browsers, and 128 test files spawn REAL servers/daemons
+ * A development machine also runs other programs, such as the prod server on
+ * :3456, simulators and browsers, and many test files spawn REAL servers/daemons
  * whose memory sits outside any V8 heap cap.
  *
- * 2026-08-05: crashed the machine AGAIN at 2 workers (concurrent agent
- * sessions + real spawned servers/daemons outside the heap cap pushed it
- * over). Default is now 1 — one vitest worker machine-wide, period.
+ * The default is 1 vitest worker machine-wide: with 2, concurrent agent sessions
+ * plus real spawned servers/daemons outside the heap cap can exceed the memory
+ * of the machine.
  *
  * One-off override on an idle machine only: WALNUT_TEST_WORKERS=2 npm test
  */
@@ -48,7 +48,7 @@ export function maxWorkers(): number {
   return 1
 }
 
-/** Per-worker V8 heap cap. One uncapped worker was measured at 4.7GB RSS. */
+/** Per-worker V8 heap cap. An uncapped worker can grow to several GB of RSS. */
 /**
  * The e2e files share one test home (tests/setup/global-setup.ts) and its instance
  * lock, so two of them in parallel workers refuse each other with InstanceLockError.

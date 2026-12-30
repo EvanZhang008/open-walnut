@@ -1,21 +1,20 @@
 /**
  * Regression tests for the `web --ephemeral` snapshot registry + reaper.
  *
- * The incident these pin (2026-08-27): 9.8G of snapshot dirs sat in /tmp for 5
- * days. Two independent causes, one test each below — the reaper could only see
- * the CURRENT os.tmpdir() (so a snapshot born under an overridden TMPDIR was
- * invisible forever), and a launcher killed mid-copy never wrote a control file
- * (so the pid-liveness branch could not judge it either).
+ * Stale snapshot dirs must not pile up in the tmp base. Two independent cases,
+ * one test each below: a snapshot born under an overridden TMPDIR must still be
+ * found (scanning only the CURRENT os.tmpdir() would never see it), and a
+ * launcher killed mid-copy never writes a control file (so the pid-liveness
+ * branch cannot judge its snapshot).
  *
- * The second incident (2026-09-10): the fix for the first one deleted every
- * `open-walnut-*` directory in the tmp base that had no control file and was
- * older than an hour — which described the deploy script's stage directory for
- * the LIVE production server (`open-walnut-stage.<epoch>.<pid>`) and its rollback
- * snapshot (`open-walnut-lkg`). This suite itself used to be one of the
- * triggers: it called the reaper against the REAL os.tmpdir(), so any
- * `npm run test:quick` took production's web assets away. Every call below
- * therefore scans a private directory, and the reaper only ever deletes the
- * one directory shape the launcher creates.
+ * The reaper must also leave other `open-walnut-*` directories alone. Age plus
+ * a missing control file is not enough to delete one: that also describes the
+ * deploy script's stage directory for a LIVE production server
+ * (`open-walnut-stage.<epoch>.<pid>`) and its rollback snapshot
+ * (`open-walnut-lkg`). Running the reaper against the REAL os.tmpdir() from a
+ * test could remove a live server's web assets. Every call below therefore
+ * scans a private directory, and the reaper only ever deletes the one
+ * directory shape the launcher creates.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
@@ -312,15 +311,15 @@ describe('ephemeral runtime dirs', () => {
     expect(ephemeralRuntimeDirs('/var/folders/x/T/open-walnut-4242-AbC123', '/r'))
       .toEqual(['/r/open-walnut-eph-4242-AbC123', '/r/open-walnut-eph-4242-AbC123-streams'])
     expect(ephemeralRuntimeDir('/tmp/open-walnut')).toBeNull()
-    expect(ephemeralRuntimeDir('/tmp/open-walnut-stage.1790193970.34116')).toBeNull()
+    expect(ephemeralRuntimeDir('/tmp/open-walnut-stage.1700000000.12345')).toBeNull()
     expect(ephemeralRuntimeDir('/tmp/open-walnut-demo')).toBeNull()
   })
 
   it('keeps every unix socket the daemon creates under the 104-byte macOS limit', () => {
     // Worst case: a 7-digit ppid. The daemon puts agent-gateway.sock and
     // term/walnut-<uuid>.dsock (DTACH_SOCKET_DIR) under its dir.
-    const dir = ephemeralRuntimeDir('/var/folders/ph/qftcnrrx0wb8n18r4j_pd9m00000gq/T/open-walnut-4194304-AbC123')!
-    const uuid = '0d194657-0ab8-4c3f-a07e-36aff35e406b'
+    const dir = ephemeralRuntimeDir('/var/folders/zz/000000000000000000000000000000/T/open-walnut-4194304-AbC123')!
+    const uuid = '00000000-0000-4000-8000-000000000001'
     expect(path.join(dir, 'agent-gateway.sock').length).toBeLessThan(104)
     expect(path.join(dir, 'term', `walnut-${uuid}.dsock`).length).toBeLessThan(104)
   })

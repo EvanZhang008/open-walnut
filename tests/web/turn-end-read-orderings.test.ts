@@ -3,7 +3,7 @@
  * readsTurnEnds), so it must read it in every order the turn's end, its own mount and its first
  * read's answer can come in, and read a delta whenever a read already gave it a cursor, 0 included.
  *
- * 2026-12-13 (task 9bceb9f2), tests/e2e/browser/history-keeps-shown.spec.ts red on main's CI: a
+ * 2026-12-13, tests/e2e/browser/history-keeps-shown.spec.ts red on main's CI: a
  * column whose first read answered empty (cursor 0) treated its turn end as a first load, so it
  * sent no delta; only the session cache's background `?since=0` read had, and that read was left
  * to the chat by de4086f03f. The decision is web/src/hooks/turn-end-read.ts; the hook takes every

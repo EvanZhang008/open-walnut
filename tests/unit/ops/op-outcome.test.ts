@@ -66,7 +66,7 @@ function mapped(name: string, body: unknown, args: Record<string, unknown> = {})
 
 const TASK = { id: 't_9f2a41', title: 'Fix the flaky auth test' }
 /** What POST /tasks/:id/start really answers (202 + a preassigned session id). */
-const ACCEPTED = { taskId: TASK.id, title: TASK.title, sessionId: '7f0aa681-4b7e-4c1a-9d2e-0f1a2b3c4d5e', started: false }
+const ACCEPTED = { taskId: TASK.id, title: TASK.title, sessionId: 'ab0046cd-4b7e-4c1a-9d2e-0f1a2b3c4d5e', started: false }
 const RUNNING = { ...ACCEPTED, started: true }
 
 /** task_create against a stub that answers the create, then whatever the test wants. */
@@ -588,7 +588,7 @@ describe('reads answer a DERIVED execution state', () => {
 
   it('renders the live process status and drops the raw bookkeeping', () => {
     const r = mapped('task_get', taskBody({
-      session_id: '7f0aa681', exec_session_id: '7f0aa681', session_ids: ['7f0aa681'],
+      session_id: 'ab0046cd', exec_session_id: 'ab0046cd', session_ids: ['ab0046cd'],
       session_status: { process_status: 'running', mode: 'bypass' },
       exec_session_status: { process_status: 'running' },
     }), { id: TASK.id })
@@ -606,7 +606,7 @@ describe('reads answer a DERIVED execution state', () => {
 
   it('a pending permission prompt outranks the process status', () => {
     const r = mapped('task_get', taskBody({
-      session_id: '7f0aa681',
+      session_id: 'ab0046cd',
       session_status: { process_status: 'running', pendingPermissionTool: 'Bash' },
     }), { id: TASK.id })
     expect(rec(rec(r.task).execution).state).toBe('waiting')
@@ -623,7 +623,7 @@ describe('reads answer a DERIVED execution state', () => {
   it('a session id with no status slot is unknown, not idle', () => {
     // The row says a session exists but not what it is doing. Answering "idle"
     // would invent liveness the body never reported.
-    const r = mapped('task_get', taskBody({ session_id: '7f0aa681', session_ids: ['7f0aa681'] }), { id: TASK.id })
+    const r = mapped('task_get', taskBody({ session_id: 'ab0046cd', session_ids: ['ab0046cd'] }), { id: TASK.id })
     expect(rec(rec(r.task).execution)).toEqual({ state: 'unknown' })
     expect(r.next).toContain('task_history')
   })
@@ -686,7 +686,7 @@ describe('reads answer a DERIVED execution state', () => {
     const r = runner('task_list', async () => ({
       tasks: [{
         id: TASK.id, title: TASK.title, phase: 'IN_PROGRESS', project: 'marina', updated_at: '2026-09-16T00:00:00.000Z',
-        status: 'in_progress', session_id: '7f0aa681', session_ids: ['7f0aa681'],
+        status: 'in_progress', session_id: 'ab0046cd', session_ids: ['ab0046cd'],
         session_status: { process_status: 'idle' },
       }],
       total: 1,
@@ -873,10 +873,10 @@ describe('task_history resolves the task, then its transcript', () => {
   const SESSIONS_READ = `GET /tasks/${TASK.id}/sessions`
 
   it('reads the task, then that session transcript', async () => {
-    const r = historyRunner({ id: TASK.id, session_id: '7f0aa681', session_ids: ['7f0aa681'] },
+    const r = historyRunner({ id: TASK.id, session_id: 'ab0046cd', session_ids: ['ab0046cd'] },
       async () => ({ messages: [{ role: 'user', text: 'Reproduce, then fix.' }] }))
     const history = rec(await r.invoke({ id: TASK.id }))
-    expect(r.paths()).toEqual([TASK_READ, SESSIONS_READ, 'GET /sessions/7f0aa681/transcript?ids=1'])
+    expect(r.paths()).toEqual([TASK_READ, SESSIONS_READ, 'GET /sessions/ab0046cd/transcript?ids=1'])
     expect(history.taskId).toBe(TASK.id)
     expect((history.messages as unknown[]).length).toBe(1)
   })
@@ -897,9 +897,9 @@ describe('task_history resolves the task, then its transcript', () => {
   })
 
   it('fresh=true forces the live read on the primary box', async () => {
-    const r = historyRunner({ id: TASK.id, exec_session_id: '7f0aa681' }, async () => ({ messages: [] }))
+    const r = historyRunner({ id: TASK.id, exec_session_id: 'ab0046cd' }, async () => ({ messages: [] }))
     await r.invoke({ id: TASK.id, fresh: true })
-    expect(r.paths().at(-1)).toBe('GET /sessions/7f0aa681/transcript?fresh=1&ids=1')
+    expect(r.paths().at(-1)).toBe('GET /sessions/ab0046cd/transcript?fresh=1&ids=1')
   })
 
   it('a placeholder answers not_started and no messages, with no transcript read', async () => {
@@ -923,18 +923,18 @@ describe('task_history resolves the task, then its transcript', () => {
   it('a transcript failure propagates — it never becomes an empty conversation', async () => {
     // "No messages" and "the read failed" are opposite answers. Swallowing the
     // failure would report a conversation that exists as empty.
-    const r = historyRunner({ id: TASK.id, session_id: '7f0aa681' },
+    const r = historyRunner({ id: TASK.id, session_id: 'ab0046cd' },
       async () => { throw new Error('Walnut API error (503): transcript_unavailable') })
     await expect(r.invoke({ id: TASK.id })).rejects.toThrow(/transcript_unavailable/)
   })
 
   it('an empty transcript body invents no message list', async () => {
-    const r = historyRunner({ id: TASK.id, session_id: '7f0aa681' }, async () => null)
+    const r = historyRunner({ id: TASK.id, session_id: 'ab0046cd' }, async () => null)
     await expect(r.invoke({ id: TASK.id })).rejects.toThrow('Transcript response is incomplete')
   })
 
   it('a task body with no id is refused', async () => {
-    const r = historyRunner({ title: TASK.title, session_id: '7f0aa681' },
+    const r = historyRunner({ title: TASK.title, session_id: 'ab0046cd' },
       async () => { throw new Error('must not read a transcript') })
     await expect(r.invoke({ id: TASK.id })).rejects.toThrow(/no id/i)
     expect(r.paths()).toEqual([TASK_READ])
@@ -944,7 +944,7 @@ describe('task_history resolves the task, then its transcript', () => {
 describe('task_send: queued, deferred, and replies', () => {
   it('while the leader is away: one the session has says so, one held for the leader says it is not delivered', () => {
     const args = { to: TASK.id, text: 'One more thing.' }
-    const here = mapped('task_send', { delivery: 'queued', via: 'host', host: 'devbox', offline: true, targetSessionId: '7f0aa681', targetTaskId: TASK.id }, args)
+    const here = mapped('task_send', { delivery: 'queued', via: 'host', host: 'devbox', offline: true, targetSessionId: 'ab0046cd', targetTaskId: TASK.id }, args)
     expect(here.outcome).toContain(`Message delivered on this host to ${TASK.id}`)
     const held = mapped('task_send', { delivery: 'queued', held: true, targetSessionId: null, targetTaskId: TASK.id }, args)
     expect(held.outcome).toContain('not delivered yet')
@@ -955,7 +955,7 @@ describe('task_send: queued, deferred, and replies', () => {
 
   it('a queued message names the target task and refuses a resend', () => {
     const r = mapped('task_send', {
-      delivery: 'queued', targetSessionId: '7f0aa681', targetTaskId: TASK.id, requestId: 'rq-a1b2c3',
+      delivery: 'queued', targetSessionId: 'ab0046cd', targetTaskId: TASK.id, requestId: 'rq-a1b2c3',
     }, { to: TASK.id, text: 'One more thing.' })
     expect(r.outcome).toContain(`Message queued for ${TASK.id}`)
     expect(r.outcome).toContain('not a completed reply')
@@ -965,7 +965,7 @@ describe('task_send: queued, deferred, and replies', () => {
   })
 
   it('a deferred message says it is parked on a human prompt', () => {
-    const r = mapped('task_send', { delivery: 'deferred', targetSessionId: '7f0aa681' },
+    const r = mapped('task_send', { delivery: 'deferred', targetSessionId: 'ab0046cd' },
       { to: TASK.id, text: 'One more thing.' })
     expect(r.outcome).toContain('parked on a human permission prompt')
     expect(r.outcome).toContain('Do NOT resend')
@@ -1028,7 +1028,7 @@ describe('task_update writes the board, not the execution', () => {
 
   it('points at the live session when the body says one is attached', async () => {
     const r = runner('task_update', async () => ({
-      task: { id: TASK.id, status: 'in_progress', session_ids: ['7f0aa681'], session_status: { process_status: 'running' } },
+      task: { id: TASK.id, status: 'in_progress', session_ids: ['ab0046cd'], session_status: { process_status: 'running' } },
     }))
     const updated = await r.speak({ id: TASK.id, title: 'Fix the flaky auth test again' })
     expect(updated.next).toContain('task_send')
@@ -1075,7 +1075,7 @@ describe('task_complete says what completion does', () => {
   const cases: Array<{ label: string; task: Record<string, unknown>; state: string }> = [
     {
       label: 'a live session on it',
-      task: { id: TASK.id, title: TASK.title, session_ids: ['7f0aa681'], session_status: { process_status: 'running' } },
+      task: { id: TASK.id, title: TASK.title, session_ids: ['ab0046cd'], session_status: { process_status: 'running' } },
       state: 'running',
     },
     { label: 'no session ever', task: { id: TASK.id, title: TASK.title, session_ids: [] }, state: 'not_started' },
@@ -1182,8 +1182,8 @@ describe('the legacy session_* writes still speak', () => {
   })
 
   it('session_send shapes its result exactly like task_send', () => {
-    const body = { delivery: 'queued', targetSessionId: '7f0aa681', targetTaskId: TASK.id }
-    const args = { to: '7f0aa681', text: 'One more thing.' }
+    const body = { delivery: 'queued', targetSessionId: 'ab0046cd', targetTaskId: TASK.id }
+    const args = { to: 'ab0046cd', text: 'One more thing.' }
     expect(mapped('session_send', body, args)).toEqual(mapped('task_send', body, args))
   })
 })

@@ -17,8 +17,8 @@ const thread = (id: string, over: Partial<OrgThread> = {}): OrgThread => ({
   id, title: `Thread ${id}`, state: 'answered', messages: [], createdAt: '2026-11-29T09:00:00.000Z', updatedAt: '2026-11-29T10:00:00.000Z', ...over,
 });
 const approval = (id: string, taskId?: string): Approval => ({
-  id, what: 'Pay $30.00', digest: 'd', mode: 'tap', untilBack: true, status: 'pending',
-  requester: { host: 'mac', ...(taskId ? { taskId, taskTitle: 'Pay the power bill' } : {}) },
+  id, what: 'Water the beds', digest: 'd', mode: 'tap', untilBack: true, status: 'pending',
+  requester: { host: 'mac', ...(taskId ? { taskId, taskTitle: 'Look after the garden' } : {}) },
   createdAt: '2026-11-29T10:00:00.000Z', expiresAt: '2026-12-29T10:00:00.000Z',
 } as Approval);
 const ids = (m: Map<string, Approval[]>) => Object.fromEntries([...m].map(([k, v]) => [k, v.map((a) => a.id)]));
@@ -27,7 +27,7 @@ describe('which thread card shows an approval', () => {
   it('the thread its asking task works for, by every way a thread names its work', () => {
     const threads = [
       thread('th-tasks', { tasks: ['t-a'] }),
-      thread('th-asked', { askedIn: { task: 't-b', title: 'B', ask: 'Pay?', via: 'owner' } }),
+      thread('th-asked', { askedIn: { task: 't-b', title: 'B', ask: 'Water?', via: 'owner' } }),
       thread('th-below', { owner: { task_id: 't-c', title: 'C' } }),
       thread('th-letter', { letter: { id: 'lt-1', task: 't-d', options: [] } }),
       thread('th-other', { tasks: ['t-z'] }),
@@ -59,8 +59,8 @@ describe('which thread card shows an approval', () => {
 });
 
 describe('every card of a list shares one reading of it', () => {
-  // 2026-12-11, his data: every card of the Org page indexed his whole task list on each draw of the
-  // list, nearly always to place no approval (2 s of 2 minutes under live traffic).
+  // The cards of the Org page share one index of the task list: indexing it per card on each draw
+  // is slow with many tasks, and wasted when no approval waits.
   const counted = <T extends object>(list: T[]) => {
     const reads = { n: 0 };
     const map = list.map.bind(list);
@@ -89,7 +89,7 @@ describe('a folded card with an approval comes into sight', () => {
     const threads = [thread('th-a', { tasks: ['t-a'], state: 'working' }), thread('th-b', { tasks: ['t-b'], state: 'pending' })];
     const seen = new Set<string>();
     expect(threadsToReveal(threads, [approval('apr-1', 't-a')], [], seen).map((t) => t.id)).toEqual(['th-a']);
-    // He folds it again: the same approval does not open it a second time.
+    // Folded again by hand: the same approval does not open it a second time.
     expect(threadsToReveal(threads, [approval('apr-1', 't-a')], [], seen)).toEqual([]);
     expect(threadsToReveal(threads, [approval('apr-1', 't-a'), approval('apr-2', 't-b'), approval('apr-3', 't-a')], [], seen).map((t) => t.id)).toEqual(['th-a', 'th-b']);
     expect([...seen].sort()).toEqual(['apr-1', 'apr-2', 'apr-3']);
@@ -97,10 +97,10 @@ describe('a folded card with an approval comes into sight', () => {
 
   it('the Threads view and the phone open the fold for it', () => {
     const view = fs.readFileSync(path.join(ROOT, 'web/src/components/org/OrgThreads.tsx'), 'utf8');
-    // The grouped view's folds and the flat list's lists, plain state of this visit: never his kept show-this choices.
+    // The grouped view's folds and the flat list's lists, plain state of this visit: never the kept show-this choices.
     expect(view).toMatch(/useRevealApprovalThreads\(foldNode, all, tasks, revealCard\)/);
     const reveal = /const revealCard = useLeanCallback\(([^]*?)\}, \[/.exec(view)?.[1] ?? '';
-    // `false`: for this visit only, never kept (Threads only keeps the folds he opened himself).
+    // `false`: for this visit only, never kept (Threads only keeps the folds opened by hand).
     expect(reveal).toMatch(/openFold\(g, true, false\)/);
     expect(reveal).toMatch(/openList\('hidden', true\)/);
     expect(reveal).toMatch(/openList\('snoozed', true\)/);
@@ -111,7 +111,7 @@ describe('a folded card with an approval comes into sight', () => {
   });
 });
 
-describe('a line never says nothing is for him while an approval waits there', () => {
+describe('a line never says nothing is for the user while an approval waits there', () => {
   it('says how many wait instead', () => {
     expect(waitingWords(1)).toBe('1 approval waits for you');
     expect(waitingWords(3)).toBe('3 approvals wait for you');
@@ -122,9 +122,9 @@ describe('a line never says nothing is for him while an approval waits there', (
     expect(quietTitle(0)).toBe('Nothing for you now');
   });
 
-  // 2026-11-29: the default flat list opened its "1 in progress, nothing for you" list for an
-  // approval waiting on a card in it. Every quoted "nothing for you" in the web app and the phone
-  // reads the waiting approvals on its own line; a new one that does not fails here.
+  // A list label must not say "nothing for you" while an approval waits on a card in it.
+  // Every quoted "nothing for you" in the web app and the phone reads the waiting approvals
+  // on its own line; a new one that does not fails here.
   it('every such line, on the web and the phone, reads the waiting approvals', () => {
     const roots = ['web/src', 'ios-native/Walnut'];
     const hits: string[] = [];

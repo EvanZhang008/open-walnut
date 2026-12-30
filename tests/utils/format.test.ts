@@ -8,11 +8,11 @@ import {
 
 describe('parseProjectFromListName', () => {
   it('takes the trailing segment of a legacy "Category / Project" list name', () => {
-    expect(parseProjectFromListName('Work / VPA')).toBe('VPA');
+    expect(parseProjectFromListName('Garden / SEEDS')).toBe('SEEDS');
   });
 
   it('title-cases a lowercase trailing segment', () => {
-    expect(parseProjectFromListName('us / ca')).toBe('Ca');
+    expect(parseProjectFromListName('garden / shed')).toBe('Shed');
   });
 
   it('title-cases a plain list name (the new, project-named list)', () => {
@@ -28,11 +28,11 @@ describe('parseProjectFromListName', () => {
   });
 
   it('a slash without surrounding spaces is not a separator', () => {
-    expect(parseProjectFromListName('work/vpa')).toBe('Work/vpa');
+    expect(parseProjectFromListName('garden/seeds')).toBe('Garden/seeds');
   });
 
   it('a slash-space without a leading space is not a separator', () => {
-    expect(parseProjectFromListName('work/ vpa')).toBe('Work/ vpa');
+    expect(parseProjectFromListName('garden/ seeds')).toBe('Garden/ seeds');
   });
 
   it('handles CJK names with no separator', () => {
@@ -46,7 +46,7 @@ describe('parseProjectFromListName', () => {
   it('does NOT apply the Inbox/Quick Start routing rule (that is the pull layer)', () => {
     // The raw split is shape-only. Sync pulls must go through
     // routePulledListToProject; this documents that they are NOT the same fn.
-    expect(parseProjectFromListName('Passion / Quick Start')).toBe('Quick Start');
+    expect(parseProjectFromListName('Garden / Quick Start')).toBe('Quick Start');
     expect(parseProjectFromListName('Inbox')).toBe('Inbox');
   });
 });
@@ -55,8 +55,8 @@ describe('parseProjectFromListName', () => {
 
 describe('routePulledListToProject', () => {
   it('routes a trailing "Quick Start" segment to Inbox under ANY category', () => {
-    // The exact remote list names that resurrected 'Quick Start' as a project.
-    expect(routePulledListToProject('Passion / Quick Start')).toBe('');
+    // Remote list names like these must not recreate 'Quick Start' as a project.
+    expect(routePulledListToProject('Garden / Quick Start')).toBe('');
     expect(routePulledListToProject('Inbox / Quick Start')).toBe('');
     expect(routePulledListToProject('Work / quick start')).toBe('');
     expect(routePulledListToProject('Quick Start')).toBe('');
@@ -69,7 +69,7 @@ describe('routePulledListToProject', () => {
   });
 
   it('keeps a real project name, including a legacy two-level list', () => {
-    expect(routePulledListToProject('Work / VPA')).toBe('VPA');
+    expect(routePulledListToProject('Garden / SEEDS')).toBe('SEEDS');
     expect(routePulledListToProject('personal')).toBe('Personal');
     expect(routePulledListToProject('工作 / 项目A')).toBe('项目A');
   });
@@ -80,9 +80,9 @@ describe('routePulledListToProject', () => {
   });
 
   it('keeps an "Inbox" LEADING segment — only the trailing segment names a project', () => {
-    // "Inbox / Marina" is category Inbox + project Marina → the project survives
+    // "Inbox / Lighthouse" is category Inbox + project Lighthouse → the project survives
     // (promoteLegacyGroup only sends the degenerate Inbox group to Inbox).
-    expect(routePulledListToProject('Inbox / Marina')).toBe('Marina');
+    expect(routePulledListToProject('Inbox / Lighthouse')).toBe('Lighthouse');
   });
 
   it('handles empty / whitespace list names', () => {

@@ -1,5 +1,5 @@
 /**
- * Group chip sentinels in the pinned tiers (2026-08-22 fix).
+ * Group chip sentinels in the pinned tiers.
  *
  * The chip that heads a virtual group is a real dnd-kit sortable unit, and its id has
  * to be in the tier's SortableContext items for dnd-kit to displace it and to measure
@@ -198,15 +198,15 @@ describe('into-folder target ids', () => {
   });
 });
 
-// Project labels ride the sortable items (2026-09-30): a label left out stayed put
-// while the rows around it slid, so a slot opened mid-drag was drawn under the wrong
-// project and the drop then went somewhere the preview never showed.
+// Project labels ride the sortable items: a label left out stays put while the rows
+// around it slide, so a slot opened mid-drag is drawn under the wrong project and the
+// drop then goes somewhere the preview never shows.
 describe('project label sentinels', () => {
   const proj: Record<string, string> = { a1: 'A', a2: 'A', b1: 'B', b2: 'B', i1: '' };
   const projectOf = (id: string) => proj[id];
 
   it('round-trips a project name that holds a colon, and Inbox', () => {
-    expect(tierLabelProject(tierLabelId('focus', 'Ops: Alarms'))).toBe('Ops: Alarms');
+    expect(tierLabelProject(tierLabelId('focus', 'Garden: Seeds'))).toBe('Garden: Seeds');
     expect(tierLabelProject(tierLabelId('ct_1234', ''))).toBe('');
     expect(isTierLabelId(tierLabelId('focus', 'A'))).toBe(true);
     expect(isGroupSentinel(tierLabelId('focus', 'A'))).toBe(false);

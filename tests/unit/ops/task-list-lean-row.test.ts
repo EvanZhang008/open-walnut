@@ -22,7 +22,7 @@ import { agentAnswer } from '../../../src/ops/answer.js'
 
 /** One row shaped like what GET /api/tasks?fields=list actually returns. */
 const FAT_ROW = {
-  id: 'mtev5rha-3a0c',
+  id: 'mab105cd-a105',
   title: 'Draft Model Picker',
   project: 'Walnut',
   phase: 'NEED_ACTION',
@@ -39,9 +39,9 @@ const FAT_ROW = {
   source: 'local',
   cwd: '/workspace/marina',
   ledger_desc: 'Work session for fixing walnut project issues',
-  session_id: '7f0aa681',
-  exec_session_id: '7f0aa681',
-  session_ids: ['7f0aa681'],
+  session_id: 'ab0046cd',
+  exec_session_id: 'ab0046cd',
+  session_ids: ['ab0046cd'],
   last_session_update: '2026-08-29T18:31:37.148Z',
   session_status: { process_status: 'stopped', mode: 'bypass' },
   exec_session_status: { process_status: 'stopped', mode: 'bypass' },
@@ -94,7 +94,7 @@ describe('task_list lean row', () => {
 
   it('keeps the keys a sorted or windowed result needs to be explainable', async () => {
     const [row] = await listWith([FAT_ROW])
-    expect(row.id).toBe('mtev5rha-3a0c')
+    expect(row.id).toBe('mab105cd-a105')
     expect(row.title).toBe('Draft Model Picker')
     expect(row.project).toBe('Walnut')
     expect(row.updated_at).toBe('2026-08-29T18:31:37.148Z')

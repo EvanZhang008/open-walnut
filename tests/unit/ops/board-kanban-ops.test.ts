@@ -29,8 +29,8 @@ function run(name: string, reply: Reply) {
   }
 }
 
-const ME = { kind: 'worker', task: { id: 'lead01', title: 'Payments queue' } }
-const OWN = { task_id: 'lead01', title: 'Payments queue', self: true, has_board: true }
+const ME = { kind: 'worker', task: { id: 'lead01', title: 'Garden queue' } }
+const OWN = { task_id: 'lead01', title: 'Garden queue', self: true, has_board: true }
 const KANBAN = { lanes_effective: TRIAGE_LANES, cards: {}, team: [{ id: 'w1', phase: 'IN_PROGRESS' }] }
 const REFUSED = 'Walnut API error (status_set_by_user): The user placed this card in "Waiting on CR" at 2026-10-04T08:00:00.000Z. '
   + 'Leave lane out to keep their pick, or pass override_user: true to replace it. '
@@ -59,10 +59,10 @@ function server(opts: { refuse?: boolean } = {}): Reply {
 describe('board_card_set (C41)', () => {
   it('writes the card on the team board by default and names the new lane', async () => {
     const r = run('board_card_set', server())
-    const got = await r.speak({ card: 'w1', lane: 'mitigating', summary: 'Refund job stuck on one shard' })
+    const got = await r.speak({ card: 'w1', lane: 'mitigating', summary: 'Oven timer stuck on one shelf' })
     expect(r.paths()).toEqual(['GET /me', 'GET /tasks/lead01/board/owner', 'PUT /tasks/lead01/board/cards/w1',
       'GET /tasks/lead01/board?fields=kanban'])
-    expect(r.seen[2].body).toEqual({ lane: 'mitigating', summary: 'Refund job stuck on one shard' })
+    expect(r.seen[2].body).toEqual({ lane: 'mitigating', summary: 'Oven timer stuck on one shelf' })
     expect(got.outcome).toBe('Card w1 on lead01\'s board is in "Mitigating"; summary set.')
     expect(got.next).toContain('worker reports')
   })
@@ -100,7 +100,7 @@ describe('board_lanes_set (C41)', () => {
 })
 
 describe('the card lines in ops the leader already reads (C79)', () => {
-  const created = { task: { id: 'w9', title: 'V1000000140 checkout latency' }, placement: { project: 'acme', parent_task_id: 'lead01' } }
+  const created = { task: { id: 'w9', title: 'T-100001 repaint the shed' }, placement: { project: 'acme', parent_task_id: 'lead01' } }
   const createServer = (hasBoard: boolean): Reply => (method, path) => {
     if (method === 'POST' && path === '/tasks') return created
     if (path === '/tasks/lead01/board/owner') return { ...OWN, has_board: hasBoard, task_id: hasBoard ? 'lead01' : 'root01' }
@@ -109,9 +109,9 @@ describe('the card lines in ops the leader already reads (C79)', () => {
   }
 
   it('task_create: a direct subtask of an owner with a board hears where its card is; none without a board', async () => {
-    const withBoard = await run('task_create', createServer(true)).speak({ title: 'V1000000140 checkout latency', record_only: true })
+    const withBoard = await run('task_create', createServer(true)).speak({ title: 'T-100001 repaint the shed', record_only: true })
     expect(withBoard.outcome).toContain('Its card is in New on your Board; keep it current with board_card_set (summary, lane, waiting_on).')
-    const without = await run('task_create', createServer(false)).speak({ title: 'V1000000140 checkout latency', record_only: true })
+    const without = await run('task_create', createServer(false)).speak({ title: 'T-100001 repaint the shed', record_only: true })
     expect(without.outcome).not.toContain('board_card_set')
     expect(without.outcome).not.toContain('Its card')
   })

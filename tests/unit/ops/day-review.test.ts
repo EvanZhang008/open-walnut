@@ -11,7 +11,7 @@ import { DAY_REVIEW_SECTIONS, DAY_REVIEW_TIMEOUT_MS, defaultReviewDate, runDayRe
 
 const DATE = '2026-09-21'
 const NEXT = '2026-09-22'
-/** Breakfast on the morning after DATE, New York. */
+/** 09:00 on the day after DATE, at a fixed UTC-4 offset. */
 const NOW = Date.parse('2026-09-22T09:00:00-04:00')
 const MIN = 60_000
 
@@ -30,7 +30,7 @@ function fakeCall(routes: Record<string, Answer>) {
 }
 
 const night = (date: string, over: Record<string, unknown> = {}) => ({
-  date, status: 'ok', asleepMin: 420, bedtime: `${date}T00:10:00-04:00`, wake: `${date}T07:10:00-04:00`,
+  date, status: 'ok', asleepMin: 420, bedtime: `${date}T00:00:00-04:00`, wake: `${date}T07:00:00-04:00`,
   hypnogram: [{ stage: 'core' }], otherSources: [], naps: [], ...over,
 })
 
@@ -82,8 +82,8 @@ describe('day_review', () => {
     const out = await runDayReview({ date: DATE, sections: 'sleep' }, call as never, { now: NOW }) as any
     expect(seen).toContain(`GET /api/health/sleep?from=${DATE}&to=${NEXT}`)
     expect(out.sections.sleep).toMatchObject({ wakeDate: NEXT, asleepMin: 400 })
-    // Before that night has settled (07:10 wake, read at 07:20) the date's own night is the latest completed one.
-    const early = await runDayReview({ date: DATE, sections: 'sleep' }, call as never, { now: Date.parse('2026-09-22T07:20:00-04:00') }) as any
+    // Until a night has settled (read only minutes after its wake time), the date's own night is the latest completed one.
+    const early = await runDayReview({ date: DATE, sections: 'sleep' }, call as never, { now: Date.parse('2026-09-22T07:05:00-04:00') }) as any
     expect(early.sections.sleep).toMatchObject({ wakeDate: DATE, asleepMin: 420 })
     // Reviewing today never asks for tomorrow's night.
     const today = fakeCall(PRESENT)
@@ -181,7 +181,7 @@ describe('day_review', () => {
   })
 
   it('a night with a recording gap tells the agent not to state its wake time', async () => {
-    const gap = { side: 'after', start: `${NEXT}T03:00:00-04:00`, end: `${NEXT}T04:10:00-04:00`, min: 70, unrecordedMin: 70, otherSleepMin: 170 }
+    const gap = { side: 'after', start: `${NEXT}T03:00:00-04:00`, end: `${NEXT}T04:00:00-04:00`, min: 60, unrecordedMin: 60, otherSleepMin: 180 }
     const { call } = fakeCall({ ...PRESENT, '/api/health/sleep': { nights: [night(DATE), night(NEXT, { wake: `${NEXT}T03:00:00-04:00`, unrecordedGaps: [gap] })] } })
     const out = await runDayReview({ date: DATE, sections: 'sleep' }, call as never, { now: NOW }) as any
     expect(out.sections.sleep).toMatchObject({ wakeDate: NEXT, unrecordedGaps: [gap] })

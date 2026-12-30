@@ -3,7 +3,7 @@
  * asks for what came after nothing (`since: 0`), and a chat switched to another session asks the
  * new one nothing with the old one's cursor.
  *
- * 2026-12-13 (task 9bceb9f2): tests/e2e/browser/history-keeps-shown.spec.ts red on main's CI, an
+ * 2026-12-13: tests/e2e/browser/history-keeps-shown.spec.ts red on main's CI, an
  * empty column sent no delta at its turn's end (web/src/hooks/turn-end-read.ts). Review of the
  * fix: in the render where a chat moves from A to B, the bump still read B as a delta with A's
  * cursor (`cursor.at > 0`), a request aborted at once.

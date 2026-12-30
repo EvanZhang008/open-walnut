@@ -1,8 +1,7 @@
 /**
  * A machine on hold, or in its quiet night, starts no test run, at every test entry point
- * (src/lib/machine-hold.ts; 2026-11-09: review scripts drove Playwright WebKit and started
- * fixture servers on a Mac from 00:25 to 01:39 under its hold file: they took the browser
- * lease and ran the ephemeral launcher themselves, and neither read the hold).
+ * (src/lib/machine-hold.ts). A script can take the browser lease or run the ephemeral
+ * launcher itself, without a test runner, so each of those must read the hold too.
  *
  * Here: the rule and its preload twin on one case table; every entry point enumerated from
  * the source reaches the check (a new vitest or Playwright config that does not fails); and
@@ -31,7 +30,7 @@ function home(name: string, files: Record<string, string>): string {
   for (const [f, text] of Object.entries(files)) fs.writeFileSync(path.join(h, '.config', 'walnut', f), text)
   return h
 }
-const at = (hour: number, minute = 0) => new Date(2026, 10, 9, hour, minute)
+const at = (hour: number, minute = 0) => new Date(2030, 0, 1, hour, minute)
 
 interface Twin { machineHold(home?: string, now?: Date, cwd?: string): string | null }
 const preloadFile = path.join(tmp, 'pw-silence-preload.cjs')
@@ -41,14 +40,14 @@ const twin = require(preloadFile) as Twin
 describe('the rule, and its preload twin', () => {
   const CASES: Array<[string, Record<string, string>, Date, RegExp | null]> = [
     ['no file', {}, at(3), null],
-    ['a hold, any hour', { hold: 'Evan asleep until 08:00\nmore' }, at(14), /hold: Evan asleep until 08:00\)/],
+    ['a hold, any hour', { hold: 'shelf labels printing\nmore' }, at(14), /hold: shelf labels printing\)/],
     ['an empty hold', { hold: '' }, at(14), /~\/\.config\/walnut\/hold\)/],
     ['night-quiet at 22:00', { 'night-quiet': '' }, at(22), /22:00 to 08:00/],
     ['night-quiet at 00:50', { 'night-quiet': '' }, at(0, 50), /22:00 to 08:00/],
     ['night-quiet at 07:59', { 'night-quiet': '' }, at(7, 59), /22:00 to 08:00/],
     ['night-quiet at 08:00', { 'night-quiet': '' }, at(8), null],
     ['night-quiet at 21:59', { 'night-quiet': '' }, at(21, 59), null],
-    ['both, by day', { hold: 'lent', 'night-quiet': '' }, at(12), /hold: lent/],
+    ['both, by day', { hold: 'paused', 'night-quiet': '' }, at(12), /hold: paused/],
   ]
   for (const [name, files, now, want] of CASES) {
     it(name, () => {
@@ -60,8 +59,8 @@ describe('the rule, and its preload twin', () => {
     })
   }
 
-  // A hold lets runs through from the folders its writer names (2026-12-16: walnut-cloud's quiet
-  // window names the Mac queue's own clone, whose runner lets only its real-data runs go).
+  // A hold lets runs through from the folders its writer names, so a queue runner with its own
+  // clone can go on while every other folder on the machine is held.
   const runner = path.join(tmp, 'queue-clone'), inside = path.join(runner, 'web'), other = path.join(tmp, 'agent-clone')
   for (const d of [inside, other]) fs.mkdirSync(d, { recursive: true })
   const link = path.join(tmp, 'queue-link'); fs.symlinkSync(runner, link)
@@ -170,8 +169,8 @@ describe('every test entry point reaches it (enumerated from the source)', () =>
 
 describe('refused for real', () => {
   it('a lease, a gate and a worker budget on a held machine', async () => {
-    process.env.HOME = home('lease', { hold: 'asleep' })
-    expect(() => assertNoMachineHold()).toThrow(/\[machine-hold\] This test run did not start: .*hold: asleep/)
+    process.env.HOME = home('lease', { hold: 'busy' })
+    expect(() => assertNoMachineHold()).toThrow(/\[machine-hold\] This test run did not start: .*hold: busy/)
     const { acquireSync } = await import('../e2e/browser/pw-concurrency')
     expect(() => acquireSync(3457, 1)).toThrow(/\[machine-hold\]/)
     const { maxWorkers } = await import('./worker-budget')
@@ -185,7 +184,7 @@ describe('refused for real', () => {
     const run = (h: string) => spawnSync(process.execPath.includes('bun') ? 'node' : process.execPath, ['--require', preloadFile, script], {
       cwd: tmp, encoding: 'utf8', timeout: 60_000, env: { ...process.env, HOME: h },
     }).stdout
-    expect(run(home('held-run', { hold: 'asleep' }))).toMatch(/REFUSED [\s\S]*\[machine-hold\] This browser did not start: .*hold: asleep/)
+    expect(run(home('held-run', { hold: 'busy' }))).toMatch(/REFUSED [\s\S]*\[machine-hold\] This browser did not start: .*hold: busy/)
     const free = run(home('free-run', {}))
     expect(free, 'with no hold the same script runs (or fails for its own reasons, never the hold)').not.toMatch(/\[machine-hold\]/)
   }, 90_000)
@@ -208,9 +207,9 @@ describe('refused for real', () => {
       const own = Object.getOwnPropertySymbols(WebKit.prototype).map(String)
       console.log('WRAPPED ' + own.includes('Symbol(walnut.pwSilence.noActivate)'))
       WebKit.prototype._prepareToLaunch.call({}, {}).then(() => console.log('PREPARED'), (e) => console.log('REFUSED ' + e.message))`,
-      home('webkit-held', { hold: 'asleep' }))
+      home('webkit-held', { hold: 'busy' }))
     expect(out).toContain('WRAPPED true')
-    expect(out).toMatch(/REFUSED \[machine-hold\] This browser did not start: .*hold: asleep/)
+    expect(out).toMatch(/REFUSED \[machine-hold\] This browser did not start: .*hold: busy/)
   })
 
   it("the deploy's first-paint check still launches its browser on a held machine (it is no test run)", () => {
@@ -220,18 +219,18 @@ describe('refused for real', () => {
       const { BrowserType } = require(${JSON.stringify(path.join(core, 'lib/server/browserType.js'))})
       try { await BrowserType.prototype._prepareToLaunch.call({ _name: 'x' }, {}) } catch (e) { if (/machine-hold/.test(e.message)) { console.log('REFUSED'); process.exit(0) } }
       console.log('PASSED-HOLD')`
-    const h = home('deploy', { hold: 'asleep' })
+    const h = home('deploy', { hold: 'busy' })
     expect(underPreload('', body, h, path.join(tmp, 'repo', 'scripts', 'devprod-render-check.mjs'))).toContain('PASSED-HOLD')
     expect(underPreload('other-check.mjs', body, h)).toContain('REFUSED')
   })
 
   it('the ephemeral test server', () => {
-    const h = home('ephemeral', { hold: 'asleep' })
+    const h = home('ephemeral', { hold: 'busy' })
     const r = spawnSync('bun', [path.join(ROOT, 'src/cli.ts'), 'web', '--ephemeral'], {
       cwd: ROOT, encoding: 'utf8', timeout: 90_000, env: { ...process.env, HOME: h, OPEN_WALNUT_HOME: path.join(h, '.open-walnut') },
     })
     expect(r.status).toBe(1)
-    expect(r.stdout).toMatch(/"reason":"The test server did not start: this machine holds every new test run for now \(~\/\.config\/walnut\/hold: asleep\)/)
+    expect(r.stdout).toMatch(/"reason":"The test server did not start: this machine holds every new test run for now \(~\/\.config\/walnut\/hold: busy\)/)
     expect(fs.readdirSync(os.tmpdir()).filter((d) => d.startsWith(`open-walnut-${process.pid}-`)), 'no snapshot dir made').toEqual([])
   }, 120_000)
 })

@@ -182,8 +182,8 @@ describe('legend grouping', () => {
   });
 
   it('collapses everything under two minutes into one group', () => {
-    // The real day that broke this: three destinations plus a tail of 11s / 2s /
-    // 1s touches, all printed as equals.
+    // A few long rows plus a tail of touches lasting only seconds must not be
+    // printed as equals: the tail would bury the rows that matter.
     const rows = [row('big', 40 * 60_000), row('mid', 5 * 60_000), row('a', 11_000), row('b', 2_000), row('c', 1_000)];
     const g = groupLegend(rows);
     expect(g.main.map((r) => r.title)).toEqual(['big', 'mid']);

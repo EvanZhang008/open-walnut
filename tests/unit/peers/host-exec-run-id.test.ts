@@ -2,9 +2,8 @@
  * A host_exec run's id is chosen by the CALLER (src/providers/host-exec-run-id.ts), so a
  * run whose answer never comes back can still be read.
  *
- * 2026-11-03: a session on another host called host_exec on the Mac, the Mac was slow, and
- * the call came back `hub_timeout: primary server timed out` after 20 s with no job id,
- * although the command had started there; its output was lost. Now every client face picks
+ * When the target host is slow, a call can come back `hub_timeout: primary server timed out`
+ * although the command has started there; without a job id its output would be lost. So every client face picks
  * `hx-<uuid>` before the call leaves and sends it as `job_id`: the in-session CLI
  * (wn-cli.ts) and the MCP server on a host (walnut-mcp-stdio.ts). When no answer comes, each prints that id and the
  * exact host_exec_read to run. A server older than the field refuses it before anything runs,
@@ -113,12 +112,12 @@ describe('the rule', () => {
   })
 
   it('a lost answer names the job and the exact read, quoted for the shell', () => {
-    const lines = lostRunLines('host_exec', { host: "o'brien-mac" }, 'hx-1234')
-    expect(lines[0]).toBe("walnut: host_exec may have started on o'brien-mac as job hx-1234: do not run it again. Read it first:")
-    expect(lines[1]).toBe(`  walnut tools call host_exec_read '{"host":"o'\\''brien-mac","job_id":"hx-1234","wait_ms":10000}'`)
+    const lines = lostRunLines('host_exec', { host: "o'clock-box" }, 'hx-1234')
+    expect(lines[0]).toBe("walnut: host_exec may have started on o'clock-box as job hx-1234: do not run it again. Read it first:")
+    expect(lines[1]).toBe(`  walnut tools call host_exec_read '{"host":"o'\\''clock-box","job_id":"hx-1234","wait_ms":10000}'`)
     expect(lines[2]).toContain('host_exec_list')
     expect(lostRunLines('task_get', {}, 'x')).toEqual([])
-    // A call that waited for something: the read waits for the same, from the run's start (2026-11-05 review).
+    // A call that waited for something: the read waits for the same, from the run's start.
     const waited = lostRunLines('host_exec', { host: 'mac', wait_for: { output: 'READY' }, wait_ms: 20_000 }, 'hx-5678')
     expect(waited[1]).toBe(`  walnut tools call host_exec_read '{"host":"mac","job_id":"hx-5678","offset":0,"wait_for":{"output":"READY"},"wait_ms":20000}'`)
     expect(lostRunLines('host_exec', { host: 'mac', wait_for: { port: 80 } }, 'hx-5678')[1]).toContain('"wait_for":{"port":80},"wait_ms":10000')

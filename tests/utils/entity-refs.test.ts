@@ -18,7 +18,7 @@ describe('stripEntityRefs', () => {
   });
 
   it('replaces legacy bracket refs with their label', () => {
-    expect(stripEntityRefs('see [mr9i88ys-87a4|Some Label] here')).toBe('see Some Label here');
+    expect(stripEntityRefs('see [mab094cd-a094|Some Label] here')).toBe('see Some Label here');
   });
 
   it('leaves plain text untouched', () => {

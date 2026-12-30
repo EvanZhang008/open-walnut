@@ -1,9 +1,9 @@
 /**
  * A "$14.99" the shell already ate is refused, not delivered.
  *
- * 2026-10-30: a lead passed its reply to `walnut tools call` with the JSON in double quotes,
- * zsh expanded "$14" and "$52" as positional parameters (empty), and Main read the prices as
- * ".99" and ".52". Nothing in Walnut saw a problem.
+ * When the JSON for `walnut tools call` is in double quotes, zsh expands "$14" as a positional
+ * parameter (empty), so the receiver reads ".99". Nothing later in the pipeline can see the loss,
+ * so the command has to be refused before it runs.
  *
  * Driven through a real shell here. zsh leaves "$14.99" as ".99"; sh and bash read "$14" as "$1"
  * then "4" and leave "4.99", which no check of the parsed text can tell from a real price. So every
@@ -25,12 +25,12 @@ const REPO = path.resolve(__dirname, '../../..');
 
 const HAS_ZSH = spawnSync('zsh', ['-c', 'true']).status === 0;
 const shells = ['/bin/sh', ...(HAS_ZSH ? ['zsh'] : [])];
-const TEXT = 'white peach oolong $14.99';
+const TEXT = 'seeded rye loaf $14.99';
 // Exactly what an agent typed: the JSON inside double quotes.
-const DOUBLE = `tools call task_send "{\\"to\\":\\"t_9f3a\\",\\"title\\":\\"Tea\\",\\"text\\":\\"${TEXT}\\"}"`;
-const SINGLE = `tools call task_send '{"to":"t_9f3a","title":"Tea","text":"${TEXT}"}'`;
-const HEREDOC = `tools call task_send - <<'EOF'\n{"to":"t_9f3a","title":"Tea","text":"it's $14.99"}\nEOF`;
-const LOOSE_HEREDOC = `tools call task_send - <<EOF\n{"to":"t_9f3a","title":"Tea","text":"${TEXT}"}\nEOF`;
+const DOUBLE = `tools call task_send "{\\"to\\":\\"t_9f3a\\",\\"title\\":\\"Rye\\",\\"text\\":\\"${TEXT}\\"}"`;
+const SINGLE = `tools call task_send '{"to":"t_9f3a","title":"Rye","text":"${TEXT}"}'`;
+const HEREDOC = `tools call task_send - <<'EOF'\n{"to":"t_9f3a","title":"Rye","text":"it's $14.99"}\nEOF`;
+const LOOSE_HEREDOC = `tools call task_send - <<EOF\n{"to":"t_9f3a","title":"Rye","text":"${TEXT}"}\nEOF`;
 
 /** The hook's answer to a command, the way the engine asks it (JSON on stdin). */
 function hookDenies(command: string): boolean {
@@ -47,11 +47,11 @@ describe('the Bash hook reads the command as typed', () => {
   it('refuses every form the shell would expand, and passes every quoted one', () => {
     expect(hookDenies(`walnut ${DOUBLE}`)).toBe(true);
     expect(hookDenies(`walnut ${LOOSE_HEREDOC}`)).toBe(true);
-    expect(hookDenies(`cat > a.json <<EOF\n{"text":"$52.52"}\nEOF\nwalnut tools call task_send @a.json`)).toBe(true);
-    expect(hookDenies(`walnut tools call board_post --text "paid $5,000"`)).toBe(true);
+    expect(hookDenies(`cat > a.json <<EOF\n{"text":"$12.50"}\nEOF\nwalnut tools call task_send @a.json`)).toBe(true);
+    expect(hookDenies(`walnut tools call board_post --text "shelf label $5,000"`)).toBe(true);
     expect(hookDenies(`walnut ${SINGLE}`)).toBe(false);
     expect(hookDenies(`walnut ${HEREDOC}`)).toBe(false);
-    expect(hookDenies(`walnut tools call task_send "{\"text\":\"Tea \\$14.99\"}"`)).toBe(false);
+    expect(hookDenies(`walnut tools call task_send "{\"text\":\"Rye \\$14.99\"}"`)).toBe(false);
     // Braced is meant; a command that is not a walnut call is not this hook's.
     expect(hookDenies('f() { walnut tools call task_get "{\\"id\\":\\"${1}\\"}"; }')).toBe(false);
     expect(hookDenies('echo "$1" && ls')).toBe(false);
@@ -60,7 +60,7 @@ describe('the Bash hook reads the command as typed', () => {
     expect(hookDenies('walnut-dev run sh -c "echo $1"')).toBe(false);
     expect(hookDenies('~/.local/bin/walnut tools call y "{\\"t\\":\\"$1\\"}"')).toBe(true);
     // A here-string is a quoted word like any other.
-    expect(hookDenies(`walnut tools call x - <<< '{"a":"Tea $14"}'`)).toBe(false);
+    expect(hookDenies(`walnut tools call x - <<< '{"a":"Rye $14"}'`)).toBe(false);
     expect(hookDenies(`walnut tools call x - <<< "{\"a\":\"$14\"}"`)).toBe(true);
     // An apostrophe in a comment opens no quote.
     expect(hookDenies(`# don't forget\nwalnut tools call y "{\"t\":\"$1\"}"`)).toBe(true);
@@ -77,7 +77,7 @@ describe('the Bash hook reads the command as typed', () => {
   it.each(shells)('what %s does to a double-quoted $14.99 without it: the loss the hook stops', (shell) => {
     const r = spawnSync(shell, ['-c', `printf '%s' "${TEXT}"`], { encoding: 'utf8' });
     expect(r.stdout).not.toContain('$14.99');
-    expect(r.stdout).toMatch(shell === 'zsh' ? /oolong \.99$/ : /oolong 4\.99$/);
+    expect(r.stdout).toMatch(shell === 'zsh' ? /loaf \.99$/ : /loaf 4\.99$/);
   });
 });
 
@@ -127,10 +127,10 @@ describe('the CLI (wn-cli.ts) sends the text it was given', () => {
 
   it('words that look like a cut price arrive as written, from a file and typed on the command line', async () => {
     const file = path.join(dir, 'args.json');
-    fs.writeFileSync(file, JSON.stringify({ to: 't_9f3a', title: 'Tea', text: 'oolong .99' }));
+    fs.writeFileSync(file, JSON.stringify({ to: 't_9f3a', title: 'Rye', text: 'loaf .99' }));
     const r = await call('/bin/sh', `tools call task_send @${file}`);
     expect(r.code, r.err).toBe(0);
-    expect(r.received).toContain('oolong .99');
+    expect(r.received).toContain('loaf .99');
     const typed = await call('/bin/sh', `tools call task_send '{"to":"t_9f3a","title":"Ratio","text":"the ratio is .99 now"}'`);
     expect(typed.code, typed.err).toBe(0);
     expect(typed.received).toContain('ratio is .99');

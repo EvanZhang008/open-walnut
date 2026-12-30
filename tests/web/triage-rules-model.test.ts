@@ -21,7 +21,7 @@ describe('routing rule lines in Settings', () => {
 
   it('says what it routed last', () => {
     expect(routedLine({})).toBe('Nothing routed yet');
-    expect(routedLine({ routedCount: 1, recent: [{ at, item: 'Your offer' }] })).toBe('Routed 1 item, last "Your offer" · Nov 5, 2025');
+    expect(routedLine({ routedCount: 1, recent: [{ at, item: 'Seed list' }] })).toBe('Routed 1 item, last "Seed list" · Nov 5, 2025');
     expect(routedLine({ routedCount: 3, recent: [{ at, item: 'Weekly' }] })).toBe('Routed 3 items, last "Weekly" · Nov 5, 2025');
   });
 
@@ -34,25 +34,25 @@ describe('routing rule lines in Settings', () => {
 
 describe('the task picker', () => {
   const tasks = [
-    { id: 't-1', title: 'Offer review', project: 'Acme', phase: 'IN_PROGRESS' },
-    { id: 't-2', title: 'Review the offer letter draft', project: 'Acme', phase: 'TODO' },
-    { id: 't-3', title: 'Offer archive', project: 'Acme', phase: 'COMPLETE' },
-    { id: 't-4', title: 'Gym plan', project: 'Health', phase: 'TODO' },
+    { id: 't-1', title: 'Seeds review', project: 'Garden', phase: 'IN_PROGRESS' },
+    { id: 't-2', title: 'Review the seeds label draft', project: 'Garden', phase: 'TODO' },
+    { id: 't-3', title: 'Seeds archive', project: 'Garden', phase: 'COMPLETE' },
+    { id: 't-4', title: 'Shelf plan', project: 'Library', phase: 'TODO' },
   ];
   it('finds open tasks by every word, title starts first, never a completed one', () => {
-    expect(pickTasks(tasks, 'offer').map((t) => t.id)).toEqual(['t-1', 't-2']);
-    expect(pickTasks(tasks, 'acme letter').map((t) => t.id)).toEqual(['t-2']);
+    expect(pickTasks(tasks, 'seeds').map((t) => t.id)).toEqual(['t-1', 't-2']);
+    expect(pickTasks(tasks, 'garden label').map((t) => t.id)).toEqual(['t-2']);
     // An empty query offers the open tasks (the picker's list on focus), never a completed one.
     expect(pickTasks(tasks, '  ').every((t) => t.phase !== 'COMPLETE')).toBe(true);
     expect(pickTasks(tasks, '  ').length).toBeGreaterThan(0);
-    expect(pickTasks(tasks, 'health').map((t) => t.id)).toEqual(['t-4']);
+    expect(pickTasks(tasks, 'library').map((t) => t.id)).toEqual(['t-4']);
   });
 });
 
 describe('a rule another rule hides', () => {
   const r = (id: string, match: { from?: string; subject?: string }, enabled = true) => ({ id, match, enabled, matchText: id });
   it('names the earlier rule that matches everything this one would', () => {
-    const rules = [r('a', { from: 'acme' }), r('b', { from: 'hr@acme.example' }), r('c', { from: 'acme', subject: 'offer' }), r('d', { subject: 'tax' })];
+    const rules = [r('a', { from: 'acme' }), r('b', { from: 'bob@acme.example' }), r('c', { from: 'acme', subject: 'seeds' }), r('d', { subject: 'shelf' })];
     expect(shadowingRule(rules, 0)).toBeNull();
     expect(shadowingRule(rules, 1)?.id).toBe('a');
     expect(shadowingRule(rules, 2)?.id).toBe('a');
@@ -69,7 +69,7 @@ describe('a rule another rule hides', () => {
     expect(shadowingRule([gone, r('c', { from: 'acme' })], 1)).toBeNull();
   });
   it('a pasted "Name <address>" keeps the address', () => {
-    expect(senderNeedle('Contractor Bob <bob@kitchenpros.example>')).toBe('bob@kitchenpros.example');
+    expect(senderNeedle('Baker Bob <bob@bakery.example>')).toBe('bob@bakery.example');
     expect(senderNeedle(' acme.example ')).toBe('acme.example');
   });
 });

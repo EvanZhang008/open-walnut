@@ -2,9 +2,9 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-// 2026-11-12: in a demo, a colleague's new board showed every pin in one block under Pinned,
-// with no Focus or Satellite heading. The old rule (spec 5.10) kept
-// tier names off a board until the user picked a tier once, and kept a flag for it.
+// Every board, including a new one, shows its Focus and Satellite headings, so pins never
+// collapse into one unlabelled block under Pinned. Tier names must not wait for a first
+// tier pick (the old rule in spec 5.10), and no flag may be kept for it.
 const root = resolve(import.meta.dirname, '../..');
 const webFiles = (readdirSync(resolve(root, 'web/src'), { recursive: true }) as string[])
   .map((f) => `web/src/${f.split(sep).join('/')}`)

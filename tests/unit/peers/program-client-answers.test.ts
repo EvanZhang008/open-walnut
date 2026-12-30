@@ -1,8 +1,8 @@
 /**
- * A program that reads an op's answer as data gets it whole on every host, the same as on the Mac
- * (2026-11-23, apr-kCUkpVWwmbBH: `walnut approve --single-use` on a remote host read approval_request's
- * answer shaped for an agent, found no single-use envelope in its cut detail, and withdrew the ask as
- * "not made as a single-use approval"; the Git push it guarded never ran).
+ * A program that reads an op's answer as data gets it whole on every host, the same as on the Mac.
+ * `walnut approve --single-use` checks the single-use envelope in approval_request's detail. In an
+ * answer shaped for an agent that detail is cut, so the check finds no envelope, withdraws the ask as
+ * "not made as a single-use approval", and the Git push it guards never runs.
  *
  * The class: an op's answer is shaped for an agent (ops/answer.ts) only when its client prints it to
  * one. Over a host's gateway the client names itself, so every tools.call a client sends names its
@@ -283,10 +283,10 @@ describe('why: the approve loop cannot check a single-use ask from a cut answer'
     const { getOp } = await import('../../../src/ops/index.js')
     // What cli-core.ts reads from the detail: the envelope's own context.
     const envelopeOf = (d: unknown): { context?: string } | null => { try { return typeof d === 'string' ? JSON.parse(d) : null } catch { return null } }
-    // The sizes of apr-kCUkpVWwmbBH's record: a Git gate's context of about 950 characters, a summary and a why.
+    // The sizes of a typical Git gate record: a context of about 950 characters, a summary and a why.
     const context = JSON.stringify({ repo: '/work/repo', argv: ['git', 'push', 'origin', 'main'], sha: 'ab'.repeat(20), refs: 'refs/heads/main '.repeat(50) })
     const detail = JSON.stringify({ version: 'walnut-single-use-v1', sessionId: 's-1', taskId: 't-1', host: 'devbox', nonce: 'a'.repeat(64), context,
-      why: 'Push the Slack fix the task made to its own branch, as the user asked.', context_summary: 'One push of one commit. '.repeat(15) })
+      why: 'Push the seed list page the task made to its own branch, ready to read.', context_summary: 'One push of one commit. '.repeat(15) })
     expect(detail.length).toBeGreaterThan(1_500)
     const whole = { approval: { id: 'apr-1', status: 'pending', what: 'Allow one Git push?', mode: 'tap', singleUse: true, detail, digest: 'd'.repeat(64),
       requester: { host: 'devbox', taskId: 't-1', sessionId: 's-1' }, createdAt: 'a', expiresAt: 'b' }, waitToken: 'tok' }

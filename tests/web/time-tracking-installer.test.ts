@@ -4,8 +4,8 @@
  * interval, and a real multi-hour gap.
  *
  * time-tracking-lease.test.ts already pins the pure state machine. This file
- * exists because the doubt that prompted it was about the WIRING, not the
- * arithmetic ("I never worked 8 hours"):
+ * covers the WIRING, not the arithmetic, because a wiring fault can overcount
+ * time even when the state machine is correct:
  *
  *   (a) a parked cursor, and a laptop that SLEEPS for hours, must bank at most
  *       ONE lease. The dangerous implementation is a flush that computes
@@ -97,9 +97,9 @@ afterEach(() => {
 
 describe('an automation-driven browser', () => {
   // Playwright/CDP browsers set navigator.webdriver; their clicks are real DOM
-  // events, so without this gate every UI-verification run against the live
-  // console banks hours of fake human time (the 2026-08-30 "8h42m overnight"
-  // incident). The gate lives at install time: nothing is wired at all.
+  // events, so without this gate every automated UI run against a live
+  // console would bank fake human time. The gate lives at install time:
+  // nothing is wired at all.
   // Node's own globalThis.navigator is getter-only; defineProperty shadows it.
   const setNavigator = (value: unknown): void => {
     Object.defineProperty(globalThis, 'navigator', { value, configurable: true, writable: true });

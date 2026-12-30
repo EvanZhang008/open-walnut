@@ -2,9 +2,9 @@
  * Principal propagation (src/lib/caller-origin.ts): who a loopback self-call acts
  * for, and what it may reach when that caller is not on this Mac.
  *
- * The gate's bypass: a remote host's `walnut tools call api` reached
- * /api/health/* and /api/v1/health/* over loopback, which the "this machine only"
- * checks trusted, and deleted the store. These pin the pieces that close it:
+ * A remote host's `walnut tools call api` must not reach /api/health/* or
+ * /api/v1/health/* over loopback, because the "this machine only" checks trust
+ * loopback and those routes can delete the store. These pin the pieces that ensure it:
  * the origin arithmetic (it can only go down), the request classifier (a header
  * cannot raise trust), the executor's refusals, the `api` passthrough's path
  * policy under every canonicalization trick, and the registry ratchet that keeps
@@ -209,7 +209,7 @@ describe('the api passthrough for a caller off this Mac', () => {
       ['GET', '/api/v1/tasks'],
       ['DELETE', '/api/v1/tasks/abc123/wait'],
       ['GET', '/api/time/summary?days=14'],
-      ['GET', '/api/v1/notes/health-plan.md'],
+      ['GET', '/api/v1/notes/health-of-seedlings.md'],
       ['GET', '/api/v1/notes/100%'],
     ] as const
     for (const [method, path] of allowed) expect(selfCallRefusal('api', method, path, HOST), `${method} ${path}`).toBeNull()

@@ -24,8 +24,8 @@ const at = (min: number) => new Date(NOW - min * 60_000).toISOString()
 const A = 'th-00000000aaaa'
 const B = 'th-00000000bbbb'
 const C = 'th-00000000cccc'
-// "The fifth version reads the platform table for marked beds; everything else is unchanged." (long form)
-const LONG_ZH = '\u7b2c 5 \u7248\u548c\u4f60\u8bf4\u7684\u505a\u6cd5\u4e00\u6837\uff1a\u751f\u6210\u62a5\u544a\u65f6\uff0c\u88ab\u6807\u8bb0\u7684\u82b1\u5e8a\u53ea\u6362\u90a3\u4e2a\u63d2\u4ef6\u3002'.repeat(6)
+// "The seed list of bed 5 is on the wooden shelf: before watering, read the label, then put it back." (repeated to be long)
+const LONG_ZH = '\u7b2c 5 \u53f7\u82b1\u5e8a\u7684\u79cd\u5b50\u6e05\u5355\u5728\u6728\u67b6\u4e0a\uff1a\u6d47\u6c34\u4e4b\u524d\uff0c\u5148\u770b\u6807\u7b7e\uff0c\u518d\u653e\u56de\u6728\u67b6\u3002'.repeat(6)
 
 afterEach(() => { store.resetThreadRefsForTest(); probe.calls = []; probe.fail = false; probe.home = 'task-child' })
 
@@ -47,7 +47,7 @@ describe('the ids a reply names', () => {
     const named = [A, B, C, 'th-00000000dddd', 'th-00000000eeee', 'th-000000009999']
     expect(refsToDraw(named, found, 'task-lead', null)).toEqual([{ id: A, node: 'task-child', asked: A, below: false }])
     expect(refsToDraw(named, found, 'task-lead', new Set([A]))).toEqual([])
-    // One he clicked is drawn whoever owns it, never twice.
+    // A clicked one is drawn whoever owns it, never twice.
     const auto = refsToDraw(named, found, 'task-lead', null)
     expect(withPicked(auto, [C, B], found).map((r) => [r.id, r.clicked])).toEqual([[A, false], [B, true]])
   })
@@ -92,7 +92,7 @@ describe('the lookups', () => {
     expect(probe.calls).toHaveLength(calls + 1)
   })
 
-  it('a thread that moved is followed each time it moves, and his click asks where it is now', async () => {
+  it('a thread that moved is followed each time it moves, and a click asks where it is now', async () => {
     const look = () => store.threadRefOf('task-lead', A)?.task_id
     await store.resolveThreadRef('task-lead', A)
     for (const home of ['task-second', 'task-third']) {

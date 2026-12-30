@@ -1,7 +1,7 @@
 /**
  * The first thread above a chat is the first of the ones that wait on him (experiment top_thread;
  * web/src/components/org/top-thread-model.ts, src/core/org/thread-groups.ts threadsForHim;
- * on 2026-11-20 the top counted 1 while Threads held 16). Every item is a thread, with no second kind;
+ * the top's count must match the one Threads shows). Every item is a thread, with no second kind;
  * the top shows the first one and the number that remain, and it can be hidden.
  *
  *  - its N is the header's and the Threads tab's count (threadCounts.shown), with threads of tasks
@@ -41,7 +41,7 @@ function thread(state: OrgThread['state'], updated: number, extra: Partial<OrgTh
   } as OrgThread
 }
 
-/** A node like the user's VP: several that need him, many to read, plus every kind his view leaves out. */
+/** A busy node: several threads that need him, many to read, plus every kind his view leaves out. */
 function realNode(): OrgThread[] {
   seq = 0
   return [
@@ -222,8 +222,8 @@ describe('Action needed items above the top thread', () => {
     expect(actionsNotThreads(items, [])).toEqual(items)
   })
 
-  // 2026-11-23, the user, on an ask he snoozed in the strip that still filled the top of his chat:
-  // that he had snoozed it and it still showed. Every kind he can snooze leaves the strip until its time, then comes back.
+  // A snoozed item must not keep filling the top of the chat, or the snooze has no effect there.
+  // Every kind he can snooze leaves the strip until its time, then comes back.
   it('leaves out every item he snoozed until its time, of every kind, and brings it back after', () => {
     const kinds = Object.keys(HELD_BY_THREAD) as ActionItem['kind'][]
     const later = new Date(NOW + 60 * 60_000).toISOString()
@@ -238,19 +238,19 @@ describe('Action needed items above the top thread', () => {
   it("draws one decision once: a task's ask, a letter or a Board choice a listed thread holds shows only as that thread", () => {
     seq = 200
     const ask = item('ask', 'ask-6vao06')
-    const choice = { ...item('choice', 'ch-1'), board: 'mvm0n3bu-6910' }
+    const choice = { ...item('choice', 'ch-1'), board: 'mab116cd-a116' }
     const letter = item('letter', 'lt-held')
     const holding = [
       thread('needs', 60, { heldAsk: { id: 'ask-6vao06', ask: 'What happens when the payment provider is down for 10 minutes?', was: 'answered' }, askId: 'ask-6vao06' }),
-      thread('needs', 61, { choice: { board: 'mvm0n3bu-6910', id: 'ch-1', options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }] } }),
-      thread('needs', 62, { letter: { id: 'lt-held', task: 'mvm0n3bu-6910', options: [] } }),
+      thread('needs', 61, { choice: { board: 'mab116cd-a116', id: 'ch-1', options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }] } }),
+      thread('needs', 62, { letter: { id: 'lt-held', task: 'mab116cd-a116', options: [] } }),
     ]
     const listed = topThreads(holding, NOW)
     expect(listed).toHaveLength(3)
     expect(actionsNotThreads([ask, choice, letter], listed)).toEqual([])
     // Another decision, or one a thread no longer holds (the choice ended), still shows.
-    const ended = thread('needs', 63, { choice: { board: 'mvm0n3bu-6910', id: 'ch-2', options: [], done: true } })
-    const other = [item('ask', 'ask-other'), { ...item('choice', 'ch-2'), board: 'mvm0n3bu-6910' }]
+    const ended = thread('needs', 63, { choice: { board: 'mab116cd-a116', id: 'ch-2', options: [], done: true } })
+    const other = [item('ask', 'ask-other'), { ...item('choice', 'ch-2'), board: 'mab116cd-a116' }]
     expect(actionsNotThreads(other, topThreads([...holding, ended], NOW)).map((i) => i.id)).toEqual(['ask-other', 'ch-2'])
   })
 
@@ -259,7 +259,7 @@ describe('Action needed items above the top thread', () => {
     const ask = item('ask', 'ask-second')
     // Review 2026-11-22: "1 / 2" on screen, the ask on the second thread.
     const list = topThreads([
-      thread('needs', 80, { choice: { board: 'mvm0n3bu-6910', id: 'ch-9', options: [] } }),
+      thread('needs', 80, { choice: { board: 'mab116cd-a116', id: 'ch-9', options: [] } }),
       thread('needs', 79, { heldAsk: { id: 'ask-second', ask: 'Which cache?', was: 'answered' }, askId: 'ask-second' }),
     ], NOW)
     const second = list.findIndex((t) => t.askId === 'ask-second')

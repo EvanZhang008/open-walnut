@@ -186,13 +186,13 @@ describe('board ops', () => {
       get: {
         ...BOARD,
         choices: {
-          when: { option: 'now', label: 'Run it now', text: 'Tell the on-call\nfirst.' },
+          when: { option: 'now', label: 'Run it now', text: 'Water the beds\nfirst.' },
           venue: { option: '', text: long },
         },
       },
     }))
     const got = await r.speak({ task: 'lead01' })
-    expect(got.outcome).toContain(' 2 choices answered: when "Run it now", in their words: "Tell the on-call first."; venue in their own words: "')
+    expect(got.outcome).toContain(' 2 choices answered: when "Run it now", in their words: "Water the beds first."; venue in their own words: "')
     expect(got.outcome).toContain(`${long.slice(0, 120)}…"`)
     expect(got.outcome).not.toContain('then go.')
     expect(got.choices).toMatchObject({ venue: { option: '', text: long } })

@@ -2,11 +2,10 @@
  * A long stored text an agent reads back shortened can still be changed in part (ops/answer.ts
  * `partial`, lib/text-edits.ts).
  *
- * 2026-12-18: a session read a health trigger's 6,524 character prompt with trigger_list, got it
- * back cut to fit its answer ("... [Walnut cut: 1292 more characters]"), added one sentence and
- * wrote it back with trigger_update: refused (shortened_text), since storing the cut text would
- * delete the rest. The sentence was never added. trigger_update now takes prompt_edits and
- * prompt_append, and the refusal names them.
+ * trigger_list cuts a long prompt to fit its answer ("... [Walnut cut: N more characters]").
+ * Writing that text back with trigger_update is refused (shortened_text), since storing the cut
+ * text would delete the rest. An agent still needs a way to add or change one sentence, so
+ * trigger_update takes prompt_edits and prompt_append, and the refusal names them.
  *
  * Two guards: the round trip itself (read the long prompt as an agent does, change one sentence
  * of what it shows, write that change: it succeeds and the rest is kept), and the class: every
@@ -20,16 +19,16 @@ import { LOCAL_ORIGIN } from '../../../src/lib/caller-origin.js'
 import { SHORTENED_TEXT_CODE, BAD_INPUT_CODE } from '../../../src/ops/own-refusal.js'
 import { appendText, applyTextEdits } from '../../../src/lib/text-edits.js'
 
-const ID = 'mx-health-1'
+const ID = 'mx-garden-1'
 /** A long prompt: 400 distinct sentences, about 19,000 characters, past every surface's cap. */
 const LONG_PROMPT = Array.from({ length: 400 }, (_, i) => `Step ${i + 1}: read check ${i + 1} and say what it found.`).join(' ')
 
 function job(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    id: ID, name: 'VP worker health', enabled: true, state: {},
-    description: 'Checks the worker every 5 minutes and wakes the task when it stops.',
+    id: ID, name: 'Oven timer check', enabled: true, state: {},
+    description: 'Checks the oven timer every 5 minutes and wakes the task when it stops.',
     schedule: { kind: 'every', everyMs: 300_000 },
-    check: { run: 'python3 check.py', host: 'devbox', cwd: '/work', timeoutSeconds: 60 },
+    check: { run: 'python3 check.py', host: 'box-one', cwd: '/work', timeoutSeconds: 60 },
     executor: { type: 'session', config: { target: 'task-1', prompt: LONG_PROMPT } },
     ...over,
   }
@@ -68,7 +67,7 @@ describe('trigger_update changes part of a prompt the agent read shortened', () 
       const read = await executeOp('trigger_list', { name: ID, full: true }, asAgent(surface))
       expect(read.ok, read.ok ? '' : read.message).toBe(true)
       const shown = String(((read as { result: { triggers: { prompt: string }[] } }).result.triggers[0]).prompt)
-      // The read is cut, as it was in real use: what follows is about what an agent can do with it.
+      // The read is cut: what follows is about what an agent can do with it.
       expect(shown).toContain('[Walnut cut:')
       const sentence = 'Step 2: read check 2 and say what it found.'
       expect(shown).toContain(sentence)
@@ -81,13 +80,13 @@ describe('trigger_update changes part of a prompt the agent read shortened', () 
       expect((whole as { message: string }).message).toContain('prompt_append')
       expect(s.patches).toHaveLength(0)
 
-      const changed = 'Step 2: read check 2, and when it is unswept, read the sweep log first.'
+      const changed = 'Step 2: read check 2, and when the lighthouse model is blue, count its windows first.'
       const edit = await executeOp('trigger_update', { id: ID, prompt_edits: [{ old: sentence, new: changed }] }, asAgent(surface))
       expect(edit.ok, edit.ok ? '' : edit.message).toBe(true)
       expect(s.prompt()).toBe(LONG_PROMPT.replace(sentence, changed))
       expect(s.prompt().endsWith('Step 400: read check 400 and say what it found.')).toBe(true)
 
-      const added = 'On an unswept item, never close the runs by hand.'
+      const added = 'When the paper boat is green, draw a small star on its sail.'
       const append = await executeOp('trigger_update', { id: ID, prompt_append: added }, asAgent(surface))
       expect(append.ok, append.ok ? '' : append.message).toBe(true)
       expect(s.prompt()).toBe(`${LONG_PROMPT.replace(sentence, changed)}\n${added}`)

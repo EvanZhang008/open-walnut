@@ -43,9 +43,9 @@ corpus:
     updated_at: 2026-06-10
   - kind: task
     ref: t-cr-review
-    title: "Review code change CR-291543784 for the ingest pipeline"
+    title: "Review code change CR-100000001 for the seed list parser"
     note: "Standard review, focus on the retry budget change."
-    identifiers: ["CR-291543784"]
+    identifiers: ["CR-100000001"]
     updated_at: 2026-08-10
   - kind: session
     ref: s-commit-fix
@@ -95,7 +95,7 @@ corpus:
     updated_at: 2026-08-16
   - kind: task
     ref: t-junk-echo
-    title: "Burst message echo test"
+    title: "Flood message echo test"
     project: E2E-Test
     note: "fixture task created by an automated test run"
     updated_at: 2026-08-18
@@ -226,11 +226,11 @@ corpus:
     meta: "project:logistics"
     updated_at: 2026-08-04
 
-  # -- long-body vs bare-title docs (2026-09-21 coverage/ranking regression) --
+  # -- long-body vs bare-title docs (coverage and ranking) --
   # A body that mentions the topic repeatedly among enough neutral prose to be
   # length-penalized by bm25's row-level D, and a bare stub carrying two of the
-  # three query terms in its title and the third in meta. Modelled on a real
-  # 22KB task note that an empty task titled "Test <topic>" outranked.
+  # three query terms in its title and the third in meta. A long note about the
+  # topic must not be outranked by an empty task that only names it in the title.
   - kind: task
     ref: t-longbody-topic
     title: "Warehouse label printer firmware"
@@ -310,7 +310,7 @@ queries:
     max_latency_ms: 50
   - id: ident-cr-number
     family: identifier
-    query: "CR-291543784"
+    query: "CR-100000001"
     top1: task:t-cr-review
     max_latency_ms: 50
   - id: ident-commit-sha-prefix

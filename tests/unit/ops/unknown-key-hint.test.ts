@@ -1,12 +1,12 @@
 /**
  * Unknown op argument keys (src/ops/arg-hints.ts, used by parseOpArgs in src/ops/executor.ts).
  *
- * An agent calling `search` with `query` used to read only
- * `Unrecognized key: "query"` and had to fetch the op's help to learn the key is
- * `q`. A key whose meaning is certain (a spelling of a declared key, another name
+ * An agent calling `search` with `query` must not be left with only
+ * `Unrecognized key: "query"`, which forces it to fetch the op's help to learn the
+ * key is `q`. A key whose meaning is certain (a spelling of a declared key, another name
  * for the task, thread or letter the call is about, a usual other name) is read as
- * that key when the call then validates, and the answer's note says so
- * (2026-11-23: 1,389 such refusals on one host in three days). Anything else is
+ * that key when the call then validates, and the answer's note says so,
+ * which saves the agent a refused call and a retry. Anything else is
  * refused, from the call as it came, with a hint that names the intended key when
  * it is clear (a one or two character typo, or the only missing required key next
  * to the only unknown one) and stays silent otherwise.
@@ -602,7 +602,7 @@ describe('a value of the wrong kind names what its key takes', () => {
   it('a list where one comma-separated string goes keeps its own spelled-out line', () => {
     // Walnut's own comma keys take a list too (value-list.ts); a plugin's string key may not.
     const plugin = { name: 'acme_rows', title: 'Rows', description: 'Rows by id.', input: { ids: z.string().describe('Comma list of row ids') }, tags: { readonly: true, remote: 'allow' } } as unknown as WalnutOp
-    const msg = refusal(plugin, { ids: ['mw72orri-8a87'] })
+    const msg = refusal(plugin, { ids: ['mtest0a1-0000'] })
     expect(msg).toContain('ids takes one comma-separated string')
     expect(msg).not.toContain('ids is:')
   })
