@@ -6,7 +6,9 @@
  *  - with the stays on (threads_ack_stays): the card (or one box of a boxed card) greys in place,
  *    exactly its rectangle (its height too, within 1 px: the label is drawn in the room its controls
  *    had), "Acknowledged" on one line inside it, its words and its label read at 4.5:1 or more on its
- *    ground; the row below does not move (1 px); at the stay's end it fades and goes;
+ *    ground; the row below does not move (1 px); its minute over, it is gone with no copy and no fade
+ *    (stay-minute.ts: a copy that fades keeps its room, and the line being read would move); what
+ *    Hide all lets go, an act of the reader's own, still fades and goes;
  *  - with the stays off: the card fades at once where it stands, no grey layer over it, then goes.
  * Cases: a whole card light and dark at 1440 and 800, one box light and dark at 1440 and light at 800.
  * Stills under test-results/ackgrey-shots/ (`<case>-before.png` at his click, `<case>.png` greyed). Invented garden data, written into each node's file before
@@ -17,7 +19,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
-import { pinPageFlags } from './page-flags'
+import { pinPageFlags, type PageFlags } from './page-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { cssColorToRgba } from './css-color'
@@ -91,7 +93,7 @@ test.afterAll(async ({ request }) => {
   for (const id of made) await removeTask(request, id)
 })
 
-async function openLead(page: Page, c: Case, project: string): Promise<Locator> {
+async function openLead(page: Page, c: Case, project: string): Promise<{ rail: Locator; pins: PageFlags }> {
   await page.setViewportSize({ width: c.width, height: 900 })
   await isolateUiPrefs(page)
   await page.emulateMedia({ colorScheme: c.theme })
@@ -106,7 +108,7 @@ async function openLead(page: Page, c: Case, project: string): Promise<Locator> 
     else document.addEventListener('DOMContentLoaded', start)
   })
   const flags = [...BASE, ...(c.kind === 'box' ? ['threads_card_boxes'] : []), ...(c.stays ? ['threads_ack_stays'] : [])]
-  await pinPageFlags(page, flags, c.stays ? [] : ['threads_ack_stays'])
+  const pins = await pinPageFlags(page, flags, c.stays ? [] : ['threads_ack_stays'])
   await loadHome(page)
   await page.getByTestId('sidebar-org').click()
   await expect(page.getByTestId('org-page')).toBeVisible()
@@ -117,7 +119,7 @@ async function openLead(page: Page, c: Case, project: string): Promise<Locator> 
   const rail = page.getByTestId('org-rail')
   await expect(rail.getByTestId('org-thread-groups')).toBeVisible({ timeout: 30_000 })
   expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe(c.theme)
-  return rail
+  return { rail, pins }
 }
 const fills = (page: Page) => page.evaluate(() => ((window as unknown as { __fills: number }).__fills) + document.querySelectorAll('.thread-leaving-fill').length)
 
@@ -160,12 +162,12 @@ function contrast(a: string, b: string): number {
 for (const c of CASES) {
   const what = c.kind === 'card' ? 'a whole card' : 'one box of a boxed card'
   test(c.stays
-    ? `his Acknowledge of ${what}, ${c.theme}, ${c.width} wide: greyed in place with "Acknowledged" on one line, never a striped box, then it fades`
+    ? `his Acknowledge of ${what}, ${c.theme}, ${c.width} wide: greyed in place with "Acknowledged" on one line, never a striped box, gone with no fade at its minute's end, and what Hide all lets go fades`
     : `his Acknowledge of ${what} with the stays off, ${c.theme}, ${c.width} wide: it fades at once where it stands, never a striped box`, async ({ page }) => {
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
     const n = nodes.get(name(c))!
-    const rail = await openLead(page, c, n.project)
+    const { rail, pins } = await openLead(page, c, n.project)
     const card = await shown(page, rail, n.target)
     const below = await shown(page, rail, n.below)
     const part = c.kind === 'card' ? card : card.locator(`[data-testid="org-thread-entry"][data-ack-id="${n.ackId}"]`)
@@ -248,15 +250,36 @@ for (const c of CASES) {
     const belowMoved = (await below.boundingBox())!.y - belowAt
     console.log(`ack grey look ${name(c)} row below moved`, belowMoved)
     expect(Math.abs(belowMoved), 'the row below keeps its place').toBeLessThanOrEqual(1)
-    // The stay's end: it fades and goes, still no striped box.
-    const fading = sampleFade(page)
+    // Its minute over: gone in one commit, no copy drawn and nothing faded, so the line being read stands.
+    const ending = sampleFade(page, 3_000)
     expect(await endTimer(page)).toBeGreaterThan(0)
-    const f = await fading
-    console.log(`ack grey look ${name(c)} end`, JSON.stringify(f))
-    expect(f.most, 'a copy leaves').toBeGreaterThan(0)
-    expect(f.minOpacity, 'it fades').toBeLessThan(0.6)
-    await expect(page.locator(`${RAIL} [data-testid="thread-leaving"], ${RAIL} [data-testid="thread-entry-leaving"]`)).toHaveCount(0, { timeout: 15_000 })
+    const end = await ending
+    console.log(`ack grey look ${name(c)} end`, JSON.stringify(end))
+    expect(end.greyedLeft, 'it went while the frames were read').toBe(0)
+    expect(end.most, 'no copy leaves at the end of its minute').toBe(0)
+    expect(end.opacityAnimations, 'nothing fades at the end of its minute').toBe(0)
     if (c.kind === 'card') await expect(page.locator(cardSel(n.target))).toHaveCount(0)
+    else await expect(card.locator(`[data-testid="org-thread-boxes"] > ol:not(.is-earlier) > [data-ack-id="${n.ackId}"]`)).toHaveCount(0)
+    // Hide all is the reader's own act: what it lets go fades and goes, still no striped box.
+    await pins.set({ threads_ack_clear: true })
+    const answeredBelow = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(n.below), { timeout: 30_000 })
+    await below.getByTestId('org-thread-entry-ack').or(below.getByTestId('org-thread-ack')).first().click()
+    expect((await answeredBelow).status()).toBe(200)
+    await expect(below).toHaveAttribute('data-ack-stay', '')
+    const hideAll = below.getByTestId('thread-ack-stay-clear')
+    await expect(hideAll).toBeVisible()
+    const fading = sampleFade(page)
+    await hideAll.click()
+    // A card under the pointer keeps its section: the pointer leaves the list.
+    await page.mouse.move(5, 5)
+    const f = await fading
+    console.log(`ack grey look ${name(c)} hide all`, JSON.stringify(f))
+    expect(f.most, 'a copy leaves').toBeGreaterThan(0)
+    expect(f.opacityAnimations, 'it fades').toBeGreaterThan(0)
+    // Read from the fade itself, not from how many frames a loaded page drew of it.
+    expect(f.fadedTo, 'it fades out').toBeLessThan(0.6)
+    await expect(page.locator(`${RAIL} [data-testid="thread-leaving"], ${RAIL} [data-testid="thread-entry-leaving"]`)).toHaveCount(0, { timeout: 15_000 })
+    await expect(page.locator(cardSel(n.below))).toHaveCount(0)
     expect(await fills(page), 'no striped box').toBe(0)
     expect(errors).toEqual([])
   })
