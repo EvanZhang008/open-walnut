@@ -24,7 +24,7 @@ const WORDS = {
 export function MacEditionRow() {
   const state = useAppUpdateState();
   const navigate = useNavigate();
-  const [step, setStep] = useState<'download' | 'restart' | null>(null);
+  const [running, setRunning] = useState<'download' | 'restart' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [held, setHeld] = useState<UnsavedWork | null>(null);
   const here = useRef(true);
@@ -42,8 +42,8 @@ export function MacEditionRow() {
     else notifyAppUpdate({ kind: 'operation-error', toastReason: 'failure', severity: 'error', persistent: false, title: 'Could not switch the Mac app', body: message, dedupKey: 'mac-edition-failed' });
   };
   const run = async (what: 'download' | 'restart', ask: () => Promise<AppUpdateActionResult>) => {
-    if (step) return;
-    setStep(what);
+    if (running) return;
+    setRunning(what);
     setError(null);
     try {
       const result = await ask();
@@ -55,7 +55,7 @@ export function MacEditionRow() {
     } catch (err) {
       log.warn('app-update', 'changing the Mac app failed', { step: what, error: String(err) });
       failed(err instanceof Error ? err.message : String(err));
-    } finally { setStep(null); }
+    } finally { setRunning(null); }
   };
   const restart = (force: boolean, otherWindows: number) => run('restart', async () => {
     // Other windows saved their drafts during the check, on their own clocks.
@@ -70,7 +70,7 @@ export function MacEditionRow() {
   };
 
   const downloading = isChangingEdition(state);
-  const label = step === 'restart' ? 'Restarting...' : downloading ? 'Downloading...' : other.step === 'downloaded' ? 'Restart to Switch' : 'Download';
+  const label = running === 'restart' ? 'Restarting...' : downloading ? 'Downloading...' : other.step === 'downloaded' ? 'Restart to Switch' : 'Download';
   const help = downloading ? `Downloading (${Math.floor(state.downloadPercent ?? 0)}%).`
     : error ?? (state.errorContext === 'change' ? state.message : null)
       ?? (other.step === 'downloaded' ? 'Downloaded. Walnut closes for a few seconds and opens again.'
@@ -78,7 +78,7 @@ export function MacEditionRow() {
   return <>
     <SettingsRow label={words.label} help={help} data-testid="settings-mac-edition-row"
       control={<StableButton label={label} labels={LABELS} onClick={() => { void press(); }}
-        disabled={step !== null || state.status === 'downloading' || state.status === 'checking'}
+        disabled={running !== null || state.status === 'downloading' || state.status === 'checking'}
         secondary testId="settings-mac-edition-btn" ariaLabel={`${words.label}: ${label}`} />} />
     {held && <UnsavedWorkDialog work={held} verb="restart" onCancel={() => setHeld(null)}
       onAnyway={() => { const { otherWindows } = held; setHeld(null); void restart(true, otherWindows); }} />}
