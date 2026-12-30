@@ -52,7 +52,7 @@ export function DecidedOptions({ chose: { options, pick, change } }: { chose: Ch
   };
   return (
     <div ref={rows} className={`org-decided-options${light ? ` ${LIGHT_CHOICES}` : ''}`}>
-      <LightOptionsPlace><AskOptions testId="org-thread-decided-options" options={options.map(({ label, detail }) => ({ value: label, label, ...(detail ? { title: detail } : {}) }))} {...(recommended ? { recommended } : {})} chosen={next ?? pick ?? ''} disabled onPick={NO_PICK} {...(send && change ? { onChange: (label: string) => void press(label), failed } : {})} /></LightOptionsPlace>
+      <LightOptionsPlace><AskOptions testId="org-thread-decided-options" options={options.map(({ label, detail }) => ({ value: label, label, ...(detail ? { title: detail } : {}) }))} {...(recommended ? { recommended } : {})} chosen={next ?? pick ?? ''} disabled onPick={NO_PICK} {...(change?.goesOut ? { changeOut: change.goesOut } : {})} {...(send && change ? { onChange: (label: string) => void press(label), failed } : {})} /></LightOptionsPlace>
     </div>
   );
 }

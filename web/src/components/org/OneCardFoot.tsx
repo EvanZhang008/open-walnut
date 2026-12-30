@@ -5,18 +5,21 @@
  */
 import { useEffect, useReducer, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { useSecondNow } from '@/utils/working-clock';
-import { choseWordOf, DECISION_BOX, undoOf, type AckStays } from './ack-stay';
+import { approvalBox, choseWordOf, DECISION_BOX, undoOf, type AckStays } from './ack-stay';
 import { useAckStaysOf } from './ack-stay-store';
 import type { Shown } from './one-card-things';
 import { ACK_WORD, SNOOZED_WORD } from './stay-words';
 import { dropUnheard, heldUntil, keptWrites, onKeptChange, retryUnheard, unheardWrites, type KeptWrite } from '@/api/kept-writes';
 import { clipOf, type KeptVoice } from '@/voice/kept-voice';
+import type { OrgThread } from '@/api/org-threads';
+import { discardDraft, draftKey, draftKeysWith, onDraftKeys, shownDraft } from '@/utils/drafts';
+import { cardDraftKey } from './thread-box-draft';
 
 /** What he did last here. */
-export interface Did { /** The thing as he left it, for the way back to it. */ was: Shown; /** One row each: the thing's id, and for a part of it that part. */ key: string; id: string; /** A part of it, the rest still waited. */ part?: true; thread: string; name: string; ack: string | undefined; /** What it said as he did it: the list lets go of that after a minute. */ word: string; /** When (ms). */ at: number; /** He wrote; else he pressed. */ sent?: true; /** The press that waits before it goes (kept-writes.ts claimHold). */ hold?: string; /** It did not go, and is in the line again. */ failed?: true }
+export interface Did { /** The thing as he left it, for the way back to it. */ was: Shown; /** One row each: the thing's id, and for a part of it that part. */ key: string; id: string; /** A part of it, the rest still waited. */ part?: true; thread: string; name: string; ack: string | undefined; /** What it said as he did it: the list lets go of that after a minute. */ word: string; /** What it said he chose before that: said again once he takes it back. */ had?: string; /** When (ms). */ at: number; /** He wrote; else he pressed. */ sent?: true; /** The press that waits before it goes (kept-writes.ts claimHold). */ hold?: string; /** It did not go, and is in the line again. */ failed?: true }
 
 /** What a press of his here says. */
-export const didWord = (m: AckStays, d: Omit<Did, 'word'>): string => choseWordOf(m, d.thread, d.ack) ?? choseWordOf(m, d.thread) ?? (m.stays.get(d.thread)?.snoozed ? SNOOZED_WORD : undoOf(m, d.thread, d.ack, true) ? ACK_WORD : d.sent ? 'Sent' : d.part && d.ack !== DECISION_BOX ? ACK_WORD : '');
+export const didWord = (m: AckStays, d: Omit<Did, 'word'>): string => choseWordOf(m, d.thread, d.ack) ?? choseWordOf(m, d.thread) ?? (m.stays.get(d.thread)?.snoozed ? SNOOZED_WORD : undoOf(m, d.thread, d.ack, true) ? ACK_WORD : d.sent ? 'Sent' : d.ack && d.ack !== DECISION_BOX && !d.ack.startsWith(approvalBox('')) ? ACK_WORD : '');
 
 /** What he did last and the way back to it, and beside it each that has not gone yet: its Undo outlives his next press. */
 export function OneCardDid({ did, at, onBack }: { did: readonly Did[]; /** The one on show. */ at: string | null; onBack: (d: Did) => void }) {
@@ -31,7 +34,7 @@ export function OneCardDid({ did, at, onBack }: { did: readonly Did[]; /** The o
 function DidOne({ d, here, onBack }: { d: Did; /** A part of the one on show: nothing to go back to but its Undo. */ here: boolean; onBack: (d: Did) => void }) {
   const [, again] = useReducer((n: number) => n + 1, 0), until = d.hold ? heldUntil(d.hold) : null, now = useSecondNow(until !== null, undefined, until ?? undefined);
   useEffect(() => onKeptChange(again), []);
-  const word = useAckStaysOf((m) => didWord(m, d) || d.word), undo = useAckStaysOf((m) => !!undoOf(m, d.thread, d.ack, true)), voice = useVoiceSent(d.thread);
+  const word = useAckStaysOf((m) => didWord(m, d) || d.word), undo = useAckStaysOf((m) => !!undoOf(m, d.thread, d.ack, true) || (d.word === ACK_WORD && m.stays.has(d.thread))), voice = useVoiceSent(d.thread);
   const said = voice === 'way' ? 'Sending your voice' : voice === 'unheard' ? 'Voice not sent' : d.failed ? 'Not sent' : word;
   return (
     <div className="one-card-did-one" data-thing={d.id}>
@@ -66,6 +69,31 @@ export function UnheardVoices({ nameOf, onOpen }: { /** The thread's name; undef
           {w.voice && <PlayClip voice={w.voice} />}
           <button type="button" className="btn btn-sm" data-testid="one-card-unheard-retry" onClick={() => { void retryUnheard(w.id)?.catch(() => undefined); }}>Try again</button>
           <button type="button" className="btn btn-sm btn-link" data-testid="one-card-unheard-drop" onClick={() => dropUnheard(w.id)}>Discard</button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** How long after a thread closed the words he left on it are still said. */
+const LEFT_MS = 3 * 86_400_000;
+/** Every thread's words not sent, listed once for all of them. */
+const FOLLOWS = draftKey('thread-follow', '');
+const leftKeys = (id: string): string[] => draftKeysWith(FOLLOWS).filter((k) => k.startsWith(cardDraftKey(id)));
+const leftOn = (id: string): string => [...new Set(leftKeys(id).map((k) => shownDraft(k).trim()).filter(Boolean))].join(' ');
+
+/** Words he began on a thread that an agent closed before he sent them: it is in the line no more, and they are not lost. */
+export function LeftWords({ every, at, onOpen }: { every: readonly OrgThread[]; /** The one on show has them in sight. */ at: string | undefined; onOpen: (t: OrgThread) => void }) {
+  const shut = every.filter((t) => t.closed && t.closed.by !== 'human' && t.id !== at && Date.now() - Date.parse(t.closed.at) < LEFT_MS);
+  const read = () => shut.filter((t) => leftOn(t.id)).map((t) => t.id).join(' '), ids = useSyncExternalStore(onDraftKeys, read, read).split(' ');
+  const left = shut.filter((t) => ids.includes(t.id));
+  return left.length === 0 ? null : (
+    <ul className="one-card-unheard" data-testid="one-card-left-words">
+      {left.map((t) => (
+        <li key={t.id} data-thread-id={t.id}>
+          <span className="one-card-unheard-name"><b>{t.title}</b> {'\u00b7'} {`Closed meanwhile. Not sent: \u201c${leftOn(t.id)}\u201d`}</span>
+          <button type="button" className="btn btn-sm btn-link" onClick={() => onOpen(t)}>Open</button>
+          <button type="button" className="btn btn-sm btn-link" data-testid="one-card-left-drop" onClick={() => { for (const k of leftKeys(t.id)) discardDraft(k); }}>Discard</button>
         </li>
       ))}
     </ul>

@@ -35,6 +35,7 @@ const WRITES: Record<string, string> = {
   'OneCardView.tsx: el.scrollTop = 0;': 'the Card view\'s middle, a box of its own with one thing in it: each comes at its start as his press brings it, and no list of cards is in it',
   'OneCardView.tsx: if (at.top > view.bottom - 80 || at.bottom < view.top + 40) body.scrollBy({ top: at.top - view.top - 64, behavior: matchMedia(\'(prefers-reduced-motion: reduce)\').matches ? \'auto\' : \'smooth\' });':
     'the same box: after his press on a part of a whole card, the next part that waits for him is brought in sight',
+  'OneCardView.tsx: if (more > 8) body.scrollBy(0, Math.min(more + 8, body.clientHeight - 72)); else next.key.click();': 'the same box: his Enter on an answer whose end is below brings that in sight, as Space does',
   'leave-scroll.ts: if (Math.abs(b.scrollTop - to) >= 0.5) { markProgrammaticScroll(b); b.scrollTop = to; }':
     'writeScroll, the close motion\'s one write: closeUp\'s (the scroll where it stood, or less by the gap when he reads below the card) and takeFraction\'s (a kept close\'s part of a pixel); every copy placed in the box moved back by it',
   'OrgNodeDetail.tsx: if (teamShown && el && saved?.key === row.key && saved.top) el.scrollTop = saved.top;':

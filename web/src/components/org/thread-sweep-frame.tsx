@@ -203,6 +203,14 @@ export function sweepAckOf(frame: Element): { keys: HTMLButtonElement[] } | null
   const own = [...frame.querySelectorAll<HTMLButtonElement>(LIGHT_ANSWER_KEY)].filter((b) => pressable(b) && shownKey(b) && !isUnopened(b));
   return boxes.length + own.length ? { keys: [...boxes, ...own] } : null;
 }
+/** The answer his Enter reads next in the Card view (OneCardView.tsx), one at each press, and what it ends with: never the whole card's key, which reads what he has not seen. Null: none has a key of its own. */
+export function nextReadOf(frame: Element): { key: HTMLButtonElement; answer: Element } | null {
+  for (const ids of [SWEEP_ANSWER_KEYS, SWEEP_BOX_KEYS]) {
+    const key = [...frame.querySelectorAll<HTMLButtonElement>(ids.map((id) => `button[data-testid="${id}"]`).join(', '))].find((b) => pressable(b) && shownKey(b) && !isUnopened(b));
+    if (key) return { key, answer: key.closest('.org-request-response, .org-thread-box') ?? key };
+  }
+  return null;
+}
 /** An answer of the card (the marked one, where one is) is left to acknowledge, and he has not opened it. */
 export const unopenedLeft = (frame: Element): boolean => [...(markedIn(frame) ?? frame).querySelectorAll<HTMLButtonElement>(LIGHT_ANSWER_KEY)].some((b) => pressable(b) && shownKey(b) && isUnopened(b));
 

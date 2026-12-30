@@ -263,7 +263,7 @@ export function holdPress(thread: string, ms: number): void {
   for (let i = holds.length - 1; i >= 0; i--) if (holds[i]!.after + PRESS_MS < now) holds.splice(i, 1);
   holds.push({ id: mintOpId(), thread, until: now + PRESS_MS, after: now + ms });
 }
-const holdOf = (made: NewKept): Hold | undefined => (made.thread && !NO_ANSWER.has(made.how ?? '') ? holds.filter((h) => h.thread === made.thread && Date.now() < h.until && !(h.back && h.wrote)).pop() : undefined);
+const holdOf = (made: NewKept): Hold | undefined => (made.thread && !NO_ANSWER.has(made.how ?? '') ? holds.filter((h) => h.thread === made.thread && Date.now() < h.until && !h.wrote).pop() : undefined);
 const heldFor = (w: KeptWrite): number => (w.after ? Date.parse(w.after) - Date.now() : 0);
 const ownHold = (w: KeptWrite): Hold | undefined => (w.hold ? holds.find((h) => h.id === w.hold) : undefined);
 /** A press whose page ended before it went: it waits here for what is left of it, and this page can take it back. */
@@ -278,6 +278,8 @@ function heldAgain(w: KeptWrite): Hold | undefined {
 export const heldOver = (): string[] => holds.filter((h) => h.over && !h.claimed && heldUntil(h.id) !== null).map((h) => h.thread);
 /** The threads with an answer of his that has not gone yet, whichever page made it. */
 export const heldThreads = (): ReadonlySet<string> => new Set(keptWrites().flatMap((w) => (w.thread && !w.refused && !w.unheard && heldFor(w) > 0 ? [w.thread] : [])));
+/** What the press of `hold` chose, as the card says it: known from the write itself, so after a reload too. */
+export const heldPick = (hold: string): string => { const b = keptWrites().find((w) => w.hold === hold)?.body, pick = b?.threadPick; return typeof pick === 'string' ? `Chose ${pick}` : ''; };
 /** The hold of the press he just made on `thread`, for who undoes it; each is given once, so what he does there next has none. */
 export function claimHold(thread: string): string | undefined {
   const h = holds.filter((x) => x.thread === thread && !x.claimed && !x.back).pop();

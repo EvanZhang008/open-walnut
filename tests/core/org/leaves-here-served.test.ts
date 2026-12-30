@@ -95,6 +95,14 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect([(await stored(TWO)).userKind, (await served(TWO)).leavesHere]).toEqual([undefined, undefined])
   })
 
+  it('answered: its message still says it, for another pick on it goes out as the first did; one that stays here says nothing', async () => {
+    const asked = async () => ((await served()).messages as Raw[]).concat((await served()).opener ?? []).flatMap((m) => m.replies ?? []).filter((r: Raw) => r.kind === 'ask').map((r: Raw) => [r.ask, r.leavesHere, !!r.acted])
+    await ask('outward'); await says('Send it')
+    expect(await asked()).toEqual([[Q, true, true]])
+    await ask('user_own', LID, ID, ['Pine', 'Oak']); await says('Oak')
+    expect(await asked()).toContainEqual([LID, undefined, true])
+  })
+
   it('his words taken back put the decision before him with its kind', async () => {
     await ask('outward'); await says('Send it')
     const t = await stored(), m = t.messages.at(-1)

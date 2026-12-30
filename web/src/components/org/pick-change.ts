@@ -28,7 +28,7 @@ export function pickPlaceOn(t: OrgThread, asked: OrgThread): PickPlace | null {
 }
 
 /** For AskOptions: the press of another option, and the one that did not go. `change` undefined: none can be pressed. His last press says how it went. */
-export function usePickChange(options: ReadonlyArray<{ id: string; label: string }>, change: ((label: string) => Promise<boolean>) | undefined): { onChange?: (id: string) => void; failed?: string | null } {
+export function usePickChange(options: ReadonlyArray<{ id: string; label: string }>, change: ((label: string) => Promise<boolean>) | undefined, /** The thread, where that press may leave this machine. */ goesOut?: string): { onChange?: (id: string) => void; failed?: string | null; changeOut?: string } {
   const [failed, setFailed] = useState<string | null>(null), last = useRef(0);
   if (!change) return {};
   const press = async (label: string) => {
@@ -37,5 +37,5 @@ export function usePickChange(options: ReadonlyArray<{ id: string; label: string
     const ok = await change(label).catch(() => false);
     if (mine === last.current) setFailed(ok ? null : label);
   };
-  return { onChange: (id) => void press(options.find((o) => o.id === id)!.label), failed: options.find((o) => o.label === failed)?.id ?? null };
+  return { onChange: (id) => void press(options.find((o) => o.id === id)!.label), failed: options.find((o) => o.label === failed)?.id ?? null, ...(goesOut ? { changeOut: goesOut } : {}) };
 }

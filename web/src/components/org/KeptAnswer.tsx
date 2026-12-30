@@ -80,7 +80,7 @@ function KeptAnswer({ t, live, to, onGave }: { t: OrgThread; live: OrgThread; to
     const ok = await to.pick(place, label, was).catch(() => false);
     if (!ok) mark(label, was);
     return ok;
-  } : undefined);
+  } : undefined, place?.goesOut);
   return (
     <AnswerFieldsContext.Provider value={fields}>
       <div ref={root} className={`ask-card-answer org-thread-box-choices${light ? ` ${LIGHT_CHOICES}` : ''}`} data-testid="org-thread-kept-answer" data-answered={gave ? '' : undefined}>

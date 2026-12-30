@@ -39,4 +39,11 @@
 /* One whole thread: what he decides by, not what it is filed under. */
 .one-card .org-thread > .org-thread-id, .one-card .org-thread > .org-thread-description-row:has(> .org-thread-description-add) { display: none; }
 /* What he is through with is greyed: his choices fade into that ground. */
-.one-card .org-thread[data-ack-stay], .one-card .org-thread-box:is([data-grey], [data-ack-stay-box]) { --item-ground: var(--ack-stay-ground); }
+.one-card .org-thread[data-ack-stay], .one-card .org-thread-box:is([data-grey], [data-ack-stay-box]) { --item-ground: var(--ack-stay-ground, var(--bg-secondary)); }
+/* Come back to: he changes his choice, or writes by Reply. The held picture of the empty field takes neither. */
+.one-card[data-back] .thread-stay-field[data-empty] { display: none; }
+/* A long answer's own key stays in sight while its words are. */
+.one-card-list .org-request-response[data-needs-him] > .org-request-foot { position: sticky; bottom: 0; z-index: 1; background: var(--item-ground, var(--bg)); }
+/* It is here because it is his: said once, at the answer or the decision itself, and no empty row over the words. */
+.one-card[data-way='thread'] .org-thread-head > .org-thread-state:is([data-group='needs'], [data-group='read']), .one-card[data-way='thread'] .org-thread-boxes > li:only-child .org-request-state[data-needs] { display: none; }
+.one-card .org-thread-head > .org-thread-tldr.is-empty, .one-card .org-request-all-row { display: none; }

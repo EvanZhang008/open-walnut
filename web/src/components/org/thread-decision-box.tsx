@@ -65,9 +65,9 @@ const PAST: Record<`data-${string}`, string> = { 'data-kind': 'decided', 'data-e
 /** `decided`: one he answered, and what with (thread-decided.ts); the thread `past` it, no decision to answer, to him or to what looks for one. */
 export function DecisionBox({ root, saidAt, askedAgain = null, parts, description: given, lead, label, stay, status: given5, reply, menu: own, when, decided }: { root?: Ref<HTMLLIElement>; /** When it was put to him (land-on-decision.ts newsIn). */ saidAt?: string; /** It asks him no more, for something that waits behind "1 new" (news-later.ts): what it says then. It stands as it stood, and nothing in it answers. */ askedAgain?: string | null; decided?: DecidedWith & { typed?: StaySent }; parts: DecisionParts; description?: ReactNode; lead?: ReactNode; label?: string | null; stay?: DecisionStay; status?: ReactNode; when?: ReactNode; reply?: { key: ReactNode; field: ReactNode }; menu?: ReactNode }) {
   const { controls } = parts, status = askedAgain ? <span className="thread-light-word">{askedAgain}</span> : given5;
-  const past = !!decided?.past, pick = decided?.pick, change = decided?.change;
+  const past = !!decided?.past, pick = decided?.pick, change = decided?.change, goesOut = decided?.goesOut;
   const has = !!decided;
-  const answered = useMemo(() => (has ? { past, ...(pick ? { pick } : {}), ...(change ? { change } : {}) } : undefined), [has, past, pick, change]);
+  const answered = useMemo(() => (has ? { past, ...(pick ? { pick } : {}), ...(change ? { change } : {}), ...(goesOut ? { goesOut } : {}) } : undefined), [has, past, pick, change, goesOut]);
   const below = useKeysBelow(), light = useLightCard(), ownField = useOwnAnswerField();
   // The box has a last row, and with the keys below what he chose is said there; with no such row, where it was before.
   const cardKey = useContext(CardReplyKey);

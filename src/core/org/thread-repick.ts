@@ -20,10 +20,12 @@ import type { ThreadReply } from './thread-requests.js';
 export interface Repick { was: string; options: string[]; askId?: string }
 
 /** A decision he made, as its options are drawn, each with its detail: the one he picked, by its label, and where another goes while it can still be his (repickAt). */
-export interface Chose { options: AskChoice[]; pick?: string; change?: { re: string; replies: string[] } }
+export interface Chose { options: AskChoice[]; pick?: string; change?: RepickPlace }
+/** Where another pick goes. `goesOut`: the thread it is on, where that pick may leave this machine as the first did (leaves-here-served.ts). */
+export interface RepickPlace { re: string; replies: string[]; goesOut?: string }
 
 type Said = { id: string; at: string; text?: string; re?: string; reReplies?: string[]; quoted?: true; images?: string[]; via?: string; answers?: { ask_id: string }; took?: { askId?: string }; onQuestion?: OnQuestion; repick?: Repick; beside?: true; delivery?: { withdrawn?: true; by?: string }; answer?: { at: string }; replies?: ThreadReply[] };
-export interface RepickThread { messages: readonly Said[]; opener?: { replies?: ThreadReply[] }; state?: string; askId?: string; closed?: unknown; replyAt?: string; reply_by?: string; by?: string; updatedAt?: string }
+export interface RepickThread { id?: string; messages: readonly Said[]; opener?: { replies?: ThreadReply[] }; state?: string; askId?: string; closed?: unknown; replyAt?: string; reply_by?: string; by?: string; updatedAt?: string }
 
 /** `repick` as read from disk; undefined when it is no such record. Pure. */
 export function validRepick(raw: unknown): Repick | undefined {
@@ -125,10 +127,10 @@ export function wroteSince(t: RepickThread, at: string, whose?: string): boolean
 }
 
 /** Where another option of the decision `r` goes, held by box `re`; null once its pick stands: the node wrote since, the thread is over, or a letter holds it. `held`: he picked in this visit, and the card's row still asks it, the pick on it as `acted` alone; one he picked on another card (`there`) is changed on that card. Pure. */
-export function repickAt(t: RepickThread, r: ThreadReply, re: string, held = false): { re: string; replies: string[] } | null {
+export function repickAt(t: RepickThread, r: ThreadReply, re: string, held = false): RepickPlace | null {
   const here = held && !!r.askId && t.askId === r.askId && r.acted?.how === 'choice' && !r.acted.there;
   const by = pickOf(r, t)?.by ?? (here ? { at: r.acted!.at, via: undefined } : undefined);
-  return by && by.via !== 'letter' && !t.closed && (t.state !== 'needs' || here) && !wroteSince(t, by.at, r.by) ? { re, replies: [r.name] } : null;
+  return by && by.via !== 'letter' && !t.closed && (t.state !== 'needs' || here) && !wroteSince(t, by.at, r.by) ? { re, replies: [r.name], ...(r.leavesHere && t.id ? { goesOut: t.id } : {}) } : null;
 }
 
 /** The asks of the decision `askId` of `t` that something acted on (none: of every decision), each with the box that holds it, the newest first. */
@@ -137,7 +139,7 @@ const actedAsks = (t: RepickThread, askId?: string): Array<{ r: ThreadReply; re:
   .reverse().sort((a, b) => (a.r.at < b.r.at ? 1 : a.r.at > b.r.at ? -1 : 0));
 
 /** repickAt for the decision `askId` of `t` (none: the newest he picked on). Pure. */
-export function repickOn(t: RepickThread, askId?: string, held = false): { re: string; replies: string[] } | null {
+export function repickOn(t: RepickThread, askId?: string, held = false): RepickPlace | null {
   const last = actedAsks(t, askId)[0];
   return last ? repickAt(t, last.r, last.re, held) : null;
 }
@@ -146,7 +148,7 @@ export function repickOn(t: RepickThread, askId?: string, held = false): { re: s
 export const repickHeld = (t: RepickThread, asked: { askId?: string }) => (asked.askId ? repickOn(t, asked.askId, true) : null);
 
 /** repickHeld for every decision of `t` something acted on, by its id: what a card drawn as it stood at his press says of the thread as it is. None: no such decision. Pure. */
-export function repicksHeld(t: RepickThread): Record<string, { re: string; replies: string[] } | null> | undefined {
+export function repicksHeld(t: RepickThread): Record<string, RepickPlace | null> | undefined {
   const ids = new Set(actedAsks(t).flatMap(({ r }) => r.askId ?? []));
   return ids.size ? Object.fromEntries([...ids].map((askId) => [askId, repickHeld(t, { askId })])) : undefined;
 }

@@ -2741,12 +2741,20 @@ List.
   as he saw it, greyed and out of use, until he steps on. More words on the thread he is on are said where the
   way's switch stands, and shown at his press. When he is through, what is new waits behind a press (`rest`, `goOn`).
 - **The way back**: the foot names what he did last. Back shows it with his pick marked, to change; Undo takes
-  back an Acknowledge, or an answer that has not gone yet, also after his next press and after a reload.
+  back an Acknowledge, or an answer that has not gone yet, also after his next press and after a reload. A part
+  of the thread on show has its own line there while the rest of it waits.
+- **Keys**: 1 to 9 pick an option (one he came back to too), Enter reads one answer, never one whose end he has
+  not seen: that comes in sight first (`nextReadOf`). Words that came on the whole thread on show are shown before
+  an option of it takes a press.
 - **Two ways**: one Request (the first time), or one whole thread; the pick is kept with the view.
 - **Two presses** (`press-twice.ts`): an option of a decision served with `leavesHere`
   (`src/core/org/leaves-here-served.ts`: it goes out to people, spends, opens an access, deletes in the
   cloud or cannot be taken back) is marked by the first press and answers at the second. Its write then
-  waits 10 seconds in the browser (`kept-writes.ts` `holdPress`), and Undo in the foot sends nothing.
+  waits 10 seconds in the browser (`kept-writes.ts` `holdPress`), and Undo in the foot sends nothing. Another
+  pick on one that went is the same (`RepickPlace.goesOut`). The hold is that one press's: words he sends on
+  the thread meanwhile go, whatever he takes back.
+- **Words he began** stay on their card as a draft. On one an agent closed they stand in the foot, with the way
+  to the thread (`LeftWords`).
 - **Send goes before the voice is words** (`voice/said-now.ts`): the message leaves with a mark in place of
   the words, the write keeps the recording (`voice/kept-voice.ts`), and the words are put in before anything
   reaches the server. One that cannot be heard stands in the foot with Play, Try again and Discard.

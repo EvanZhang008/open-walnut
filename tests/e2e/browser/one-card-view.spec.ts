@@ -196,6 +196,12 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect(acks).toHaveCount(three)
     await expect(at(page, 'one-card-did')).not.toContainText(PLANTS)
     await expect(thing(page)).toHaveAttribute('data-thing', was!)
+    // Enter reads one answer at a time, never one he has not come to: where its end is below, it comes in sight first.
+    await at(page, 'one-card-body').focus()
+    const reads = async () => { const before = await acks.count(); for (let i = 0; i < 8 && (await acks.count()) === before; i++) { await page.keyboard.press('Enter'); await framesDrawn(page, 6) } return before - (await acks.count()) }
+    expect(await reads(), 'one answer a press').toBe(1)
+    await page.keyboard.press('z')
+    await expect(acks).toHaveCount(three)
     for (let i = 0; i < 6 && (await thing(page).getAttribute('data-thing')) === was; i++) { await acks.first().click(); await framesDrawn(page, 6); await still(page, `7-thread-ack-${i}`, w) }
     await expect(thing(page)).not.toHaveAttribute('data-thing', was!)
     await expect.poll(async () => (await threadsOf(request, w)).find((t) => t.title === PLANTS)!.messages.every((m) => m.replies!.every((r) => !!r.acted))).toBe(true)
@@ -308,6 +314,22 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect(page.locator(`[data-testid="one-card-list"][data-thing="${barrel}"]`)).toHaveCount(0)
     await expect(at(page, 'one-card-did')).toContainText(/The barrel.*(Sent|Replied)/)
     await expect.poll(async () => (await threadsOf(request, w)).find((t) => t.title === 'The barrel')!.messages.map((m) => m.text)).toContain('Water the beds with it')
+    // Another pick on one that went out goes out too: two presses, and its own wait.
+    await nodeOpens(request, lead, { title: 'The notice', text: 'The notice for the neighbours is written.', state: 'needs', options: [{ id: 'a', label: 'Hand it out' }, { id: 'b', label: 'Keep it' }], user_kind: 'outward', user_kind_why: 'It goes to the neighbours' })
+    await go('The notice')
+    const press = async (n: 0 | 1) => { await options(page).nth(n).click(); await expect(at(page, 'org-answer-option-again')).toBeVisible(); const armed = await now(); await expect.poll(now).toBeGreaterThan(armed + 550); await options(page).nth(n).click(); await expect(at(page, 'one-card-goes')).toBeVisible() }
+    await press(1)
+    await expect(at(page, 'one-card-goes'), 'it went').toHaveCount(0, { timeout: 30_000 })
+    await expect.poll(async () => (await threadsOf(request, w)).find((t) => t.title === 'The notice')?.state).not.toBe('needs')
+    await at(page, 'one-card-back').click()
+    await expect(thing(page)).toContainText('The notice')
+    await expect(options(page).nth(0)).toBeEnabled()
+    await press(0)
+    await still(page, 'f-other-goes', w)
+    await at(page, 'one-card-back').click()
+    await expect(thing(page)).toContainText('The notice')
+    await still(page, 'g-other-undone', w)
+    expect((await threadsOf(request, w)).find((t) => t.title === 'The notice')!.messages.map((m) => m.text)).not.toContain('Hand it out')
     // Beside a decision too: what he wrote there is his doing, never "Handled elsewhere".
     await ask('The ladder', 'The ladder has a loose step.', ['Mend the step', 'Buy a ladder'])
     await go('The ladder')

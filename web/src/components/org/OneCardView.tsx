@@ -24,13 +24,14 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { scrollBoxOf } from '@/utils/open-at-newest';
 import { answersDecision, choseWordOf, undoOf, DECISION_BOX, NO_BOXES, type AckStays, type Stay } from './ack-stay';
+import { ACK_WORD } from './stay-words';
 import { useAckStaysNow, useAckStaysOf } from './ack-stay-store';
-import { didWord, OneCardDid, UnheardVoices, type Did } from './OneCardFoot';
+import { didWord, LeftWords, OneCardDid, UnheardVoices, type Did } from './OneCardFoot';
 import { PressTwiceContext } from './press-twice';
 import { comesBack, dealtWith, goOn, openQueue, placeOf, rest, stepTo, takeIn, takenBack, type CardQueue, type QueuedThread } from './card-queue';
 import { useLightCard } from './light-card';
 import { thingsOf, threadKey, type Shown } from './one-card-things';
-import { decidedOptionsOf, sweepAckOf, sweepOptionsOf } from './thread-sweep-frame';
+import { decidedOptionsOf, nextReadOf, sweepAckOf, sweepOptionsOf } from './thread-sweep-frame';
 import { OpensLines } from './request-folds';
 import { TimeItem, factsOf, greyedIn, pressedAck } from './ThreadTimeList';
 import { asksAnew } from './thread-decided';
@@ -46,7 +47,7 @@ import { inputPressedAt } from '@/utils/input-time';
 import { draftHolds, onDraftKeys } from '@/utils/drafts';
 import { cardDraftKey } from './thread-box-draft';
 import { SendsVoiceNow } from '@/voice/said-now';
-import { claimHold, heldOver, heldThreads, heldUntil, notSentSince, onKeptChange, takeBackHeld, wordsOn } from '@/api/kept-writes';
+import { claimHold, heldOver, heldPick, heldThreads, heldUntil, notSentSince, onKeptChange, takeBackHeld, wordsOn } from '@/api/kept-writes';
 import { frameLater } from '@/utils/frame-later';
 import '@/styles/thread-time.css';
 import '@/styles/one-card-view.css';
@@ -143,9 +144,9 @@ export function OneCardView({ way, wayKey, threads: listed, every, opened, root,
   const at = queue.at, now1 = at ? byId.get(at) : undefined;
   // It asked him and does not any more, by no press of his: it stays as he saw it till he steps on.
   const asked = landed.current?.id === at && landed.current?.needed === true;
-  if (now1 && (now1.needs || !asked || drawn.current?.id !== at)) drawn.current = now1;
+  if (now1 && (now1.needs || !asked || drawn.current?.id !== at) && !(drawn.current?.whole && !now1.needs && drawn.current.id === at)) drawn.current = now1;
   // One he came back to that is no item of its thread any more: the thread's card, what he chose in it.
-  const backs = !now1 && at && backTo?.id === at && (drawn.current?.id !== at || drawn.current.whole) ? threads.find((t) => threadKey(t) === threadKey(backTo.was.t)) : undefined;
+  const backs = at && backTo?.id === at && !now1?.needs && (!now1 || !staysNow().stays.has(backTo.thread)) && (drawn.current?.id !== at || drawn.current.whole) ? threads.find((t) => threadKey(t) === threadKey(backTo.was.t)) : undefined;
   if (backs && drawn.current?.t !== backs) drawn.current = { ...backTo!.was, t: backs, needs: false, whole: true };
   const cur = at && drawn.current?.id === at ? drawn.current : undefined;
   if (cur) last.set(root, { thread: threadKey(cur.t), id: cur.id });
@@ -161,7 +162,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, opened, root,
       const hold = claimHold(x.t.id);
       if (!hold) continue;
       dealt.current.set(x.id, { gone: !x.needs, said: x.said, ...(way === 'thread' ? { hold } : {}) });
-      setDid((d) => [...d.filter((p) => p.key !== x.id), { was: x, key: x.id, id: x.id, thread: x.t.id, name: x.name, ack: DECISION_BOX, word: '', at: Date.now(), hold }]);
+      setDid((d) => [...d.filter((p) => p.key !== x.id), { was: x, key: x.id, id: x.id, thread: x.t.id, name: x.name, ack: DECISION_BOX, word: heldPick(hold), at: Date.now(), hold }]);
     }
     for (const [id, was] of dealt.current) {
       const x = byId.get(id);
@@ -185,15 +186,17 @@ export function OneCardView({ way, wayKey, threads: listed, every, opened, root,
       if (landed.current?.id !== q.at) landed.current = { id: q.at, stay, with: new Map(t ? ofThread(t).map((y) => [y.id, y.said]) : []), needed: false, word, sent: false, boxes: stay?.boxes ?? NO_BOXES, words: wordsOn(t?.id), wrote: false };
       const l = landed.current;
       if (x?.needs) l.needed = true;
-      if (!word) l.word = '';
+      // None now, or the one his Undo put back: no new choice of his.
+      if (!word || (!l.needed && backTo?.id === q.at && word === backTo.had)) l.word = word;
       // An Undo of his ended it: what comes is no press of his.
       if (!stay) l.stay = undefined;
-      const words = wordsOn(t?.id), spoke = words > l.words, pressed = (stay !== l.stay && !stay?.gone) || spoke || l.wrote;
+      // By a thread's words only where it is shown whole: another Request of the same thread was not written on.
+      const words = wordsOn(t?.id), spoke = way === 'thread' && words > l.words, pressed = (stay !== l.stay && !stay?.gone) || spoke || l.wrote;
       // One he came back to asks nothing: another pick on it, or words, and he is through again.
       if (l.sent || (l.needed ? !x?.needs && pressed : spoke || (!!word && word !== l.word))) {
-        const y = x ?? cur!, id = q.at, hold = claimHold(y.t.id), box = [...(stay?.boxes ?? NO_BOXES)].filter((k) => !l.boxes.has(k)).pop() ?? stay?.pending?.box ?? stay?.lastBox;
+        const y = x ?? cur!, id = q.at, hold = claimHold(y.t.id), box = lastOf(stay?.boxes ?? NO_BOXES, l.boxes) ?? stay?.pending?.box ?? stay?.lastBox;
         const wrote = l.sent || spoke || (box ? !!stay?.followed?.has(box) : l.wrote);
-        const one = { was: y, key: id, id, thread: y.t.id, name: y.name, ...(wrote ? { sent: true as const } : {}), ack: way === 'thread' ? (wrote ? undefined : box) : ackOf(stays, y.c), at: Date.now(), ...(hold ? { hold } : {}) };
+        const one = { was: y, key: id, id, thread: y.t.id, name: y.name, ...(wrote ? { sent: true as const } : {}), ack: way === 'thread' ? (wrote ? undefined : box) : ackOf(stays, y.c), had: l.word, at: Date.now(), ...(hold ? { hold } : {}) };
         dealt.current.set(id, { gone: !x?.needs, said: y.said });
         // What he did on it before that is said by this one, but for what has not gone yet: that keeps its own Undo.
         setDid((d) => [...d.filter((p) => p.id !== id || (p.key !== id && !!p.hold && heldUntil(p.hold) !== null)), { ...one, word: didWord(stays, one) }]);
@@ -201,9 +204,9 @@ export function OneCardView({ way, wayKey, threads: listed, every, opened, root,
         q = dealtWith(q);
       } else if (l.needed && x?.needs) {
         // A part of the one he is on: said at the foot as the last thing he did, with the way back from it, while the rest of it waits.
-        const on = stay && !stay.whole ? stay.boxes : NO_BOXES, came = [...on].filter((k) => !l.boxes.has(k)).pop(), left = [...l.boxes].filter((k) => !on.has(k));
+        const on = stay && !stay.whole ? stay.boxes : NO_BOXES, came = lastOf(on, l.boxes), left = [...l.boxes].filter((k) => !on.has(k));
         if (came || left.length) l.boxes = on;
-        if (spoke) { l.words = words; l.wrote = true; }
+        if (spoke) { l.words = words; l.wrote = true; leaves.current = true; leaveField(); }
         if (came || spoke) {
           const hold = claimHold(x.t.id), wrote = spoke || !!stay?.followed?.has(came!);
           const one = { was: x, key: `${x.id} ${came ?? WORDS}`, id: x.id, part: true as const, thread: x.t.id, name: x.name, ...(wrote ? { sent: true as const } : {}), ack: came ?? WORDS, at: Date.now(), ...(hold ? { hold } : {}) };
@@ -227,6 +230,9 @@ export function OneCardView({ way, wayKey, threads: listed, every, opened, root,
   const [wroteOn, setWroteOn] = useState<string | null>(null);
   const step = useLeanCallback((by: 1 | -1) => { dealtAt.current = -Infinity; setQueue((q) => (overHere && (by === 1 || q.ids.length < 2) ? dealtWith(q) : stepTo(q, by))); }, [overHere]);
   const lastDid = did[did.length - 1];
+  // An Undo pressed before its press was filed is done once it is.
+  const [owed, setOwed] = useState<Did | null>(null), can = useAckStaysOf((m) => !!owed && !!undoOf(m, owed.thread, owed.ack, true));
+  useEffect(() => { if (owed && can) { setOwed(null); undo?.(owed.thread, owed.ack); } }, [owed, can, undo]);
   const back = useLeanCallback((d: Did) => {
     // A part of the one on show: that part is his again, and he stays where he is.
     const here = d.part && d.id === at;
@@ -238,6 +244,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, opened, root,
       setBackTo(d);
     }
     if (d.hold && takeBackHeld(d.hold)) { /* nothing of it went */ } else if (undoOf(staysNow(), d.thread, d.ack, true)) undo?.(d.thread, d.ack);
+    else if (d.word === ACK_WORD && staysNow().stays.has(d.thread) && !undoOf(staysNow(), d.thread, d.ack, true)) setOwed(d);
     if (!here) setQueue((q) => takenBack(q, d.id));
   }, [undo, staysNow, at]);
   const nameOf = (id: string) => threads.find((t) => t.id === id)?.title;
@@ -245,6 +252,9 @@ export function OneCardView({ way, wayKey, threads: listed, every, opened, root,
   const show = (id: string) => { dealtAt.current = -Infinity; setQueue((q) => takenBack(q, id)); };
 
   const viewRef = useRef<HTMLDivElement>(null), bodyRef = useRef<HTMLDivElement>(null);
+  // His words went and the rest of the thread waits: the caret leaves the emptied field, so his keys are the card's again, till he presses a field himself.
+  const leaves = useRef(false);
+  const leaveField = () => { const on = document.activeElement; if (leaves.current && on && bodyRef.current?.contains(on) && isEmptyField(on)) bodyRef.current.focus({ preventScroll: true }); };
   const [, seen] = useReducer((n: number) => n + 1, 0);
   const showFresh = () => {
     const x = fresh[0]!, body = bodyRef.current, l = landed.current;
@@ -288,16 +298,29 @@ export function OneCardView({ way, wayKey, threads: listed, every, opened, root,
     if (!body || (!digit && (e.key !== 'Enter' || el.closest('button, a'))) || early(e)) return;
     if (elsewhere) { if (!digit) { e.preventDefault(); if (fresh.length) showFresh(); else step(1); } return; }
     // One he came back to, to change it: the numbers are its options too.
+    if (digit && newsFirst()) { e.preventDefault(); return; }
+    if (!digit) {
+      const next = nextReadOf(body);
+      if (next) {
+        e.preventDefault();
+        // Never what he has not seen: a long one comes on by a page first, and is read at its end.
+        const more = next.answer.getBoundingClientRect().bottom - body.getBoundingClientRect().bottom;
+        if (more > 8) body.scrollBy(0, Math.min(more + 8, body.clientHeight - 72)); else next.key.click();
+        return;
+      }
+    }
     const key = digit ? (backTo?.id === at && !now1?.needs ? decidedOptionsOf(body) : sweepOptionsOf(body))[digit - 1] : sweepAckOf(body)?.keys[0];
     if (key) { e.preventDefault(); key.click(); }
   };
+  // Words came on a whole thread since he came to it: they are in sight before he answers what stood there.
+  const newsFirst = () => { if (way !== 'thread' || !fresh.length || elsewhere) return false; showFresh(); return true; };
   // The second of two quick presses was made for the card before: no key of the one that just came takes it. By the press, not by when the card came.
   const early = (e: { timeStamp: number }) => { const at = inputPressedAt(e); if (at - dealtAt.current < SETTLE_MS) return true; pressedAt.current = at; return false; };
   // One closed or handled elsewhere that he still writes on keeps its field, and nothing else of it takes a press.
-  const outOfUse = (e: { target: EventTarget }) => elsewhere && !(e.target as Element).closest('.wn-input, textarea');
-  const onClickCapture = (e: ReactMouseEvent) => { pressedIn.current = true; if (outOfUse(e) || early(e)) { e.preventDefault(); e.stopPropagation(); } };
+  const outOfUse = (e: { target: EventTarget }) => elsewhere && !(e.target as Element).closest('.wn-input, textarea, .reply-composer, .answer-box, .org-thread-reopen');
+  const onClickCapture = (e: ReactMouseEvent) => { pressedIn.current = true; if (outOfUse(e) || early(e) || ((e.target as Element).closest('.org-answer-options') && newsFirst())) { e.preventDefault(); e.stopPropagation(); } };
   // A key held down is one press: it neither answers the next card nor confirms the first of two.
-  const onKeyDownCapture = (e: KeyboardEvent<HTMLElement>) => { if ((e.key === 'Enter' || e.key === ' ') && !(e.target as HTMLElement).closest('textarea, input, select, [contenteditable="true"]') && (e.repeat || outOfUse(e) || early(e))) { e.preventDefault(); e.stopPropagation(); } else if (e.key === 'Enter') pressedAt.current = inputPressedAt(e); };
+  const onKeyDownCapture = (e: KeyboardEvent<HTMLElement>) => { leaves.current = false; if ((e.key === 'Enter' || e.key === ' ') && !(e.target as HTMLElement).closest('textarea, input, select, [contenteditable="true"]') && (e.repeat || outOfUse(e) || early(e))) { e.preventDefault(); e.stopPropagation(); } else if (e.key === 'Enter') pressedAt.current = inputPressedAt(e); };
   // The key he pressed left the card with his press: his keys still act on what he sees.
   const pressedIn = useRef(false);
   useEffect(() => { const off = (e: Event) => { pressedIn.current = !!viewRef.current?.contains(e.target as Node); }; document.addEventListener('pointerdown', off, true); return () => document.removeEventListener('pointerdown', off, true); }, []);
@@ -315,7 +338,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, opened, root,
 
   const place = placeOf(queue), waits = rest(queue);
   return (
-    <div ref={viewRef} className="one-card" data-testid="one-card" data-way={way} onKeyDown={onKeyDown}>
+    <div ref={viewRef} className="one-card" data-testid="one-card" data-way={way} data-back={backTo?.id === at && !now1?.needs ? '' : undefined} onKeyDown={onKeyDown} onClick={() => { if (document.activeElement === document.body) bodyRef.current?.focus({ preventScroll: true }); }}>
       <div className="one-card-nav">
         <button type="button" className="btn btn-icon btn-sm" data-testid="one-card-prev" aria-label="Previous" disabled={!place || (place.of < 2 && !overHere)} onClick={stepKey(-1)}>{ICON_CHEVRON_LEFT}</button>
         <span className="one-card-pos" data-testid="one-card-pos" aria-live="polite">{place ? `${place.at} / ${place.of}` : ''}</span>
@@ -324,8 +347,8 @@ export function OneCardView({ way, wayKey, threads: listed, every, opened, root,
         <span className="one-card-way">{elsewhere && fresh.length === 0 ? <button type="button" className="btn btn-sm" data-testid="one-card-over" onClick={() => step(1)}>{closed ? 'Closed meanwhile' : 'Handled elsewhere'} {'\u00b7'} Next</button>
           : fresh.length > 0 ? <button type="button" className="btn btn-sm" data-testid="one-card-fresh" onClick={showFresh}>{elsewhere ? 'Changed meanwhile' : `${fresh.length} new on this`} {'\u00b7'} Show</button> : wayKey}</span>
       </div>
-      <OpensLines.Provider value={way === 'thread' && !!at && backTo?.id === at}><NewsLaterOf.Provider value={news}><PressTwiceContext.Provider value><SendsVoiceNow.Provider value>
-        <div ref={bodyRef} className="one-card-body" tabIndex={-1} data-testid="one-card-body" onInput={() => setWroteOn(at)} onClickCapture={onClickCapture} onKeyDownCapture={onKeyDownCapture}>
+      <OpensLines.Provider value={(way === 'thread' || !!cur?.whole) && !!at && backTo?.id === at}><NewsLaterOf.Provider value={news}><PressTwiceContext.Provider value><SendsVoiceNow.Provider value>
+        <div ref={bodyRef} className="one-card-body" tabIndex={-1} data-testid="one-card-body" onInput={() => setWroteOn(at)} onFocusCapture={leaveField} onPointerDownCapture={() => { leaves.current = false; }} onClickCapture={onClickCapture} onKeyDownCapture={onKeyDownCapture}>
           {cur ? (
             <ul key={cur.id} className={`org-thread-list${way === 'request' ? ' thread-time-list' : ''} one-card-list`} data-testid="one-card-list" data-thing={cur.id} data-over={elsewhere ? '' : undefined} inert={elsewhere && !begun && wroteOn !== at}>
               {way === 'thread' || !cur.c.b || cur.whole ? whole(cur.t) : (
@@ -340,12 +363,15 @@ export function OneCardView({ way, wayKey, threads: listed, every, opened, root,
         </div>
       </SendsVoiceNow.Provider></PressTwiceContext.Provider></NewsLaterOf.Provider></OpensLines.Provider>
       <UnheardVoices nameOf={nameOf} onOpen={open} />
+      <LeftWords every={every} at={cur?.t.id} onOpen={toCard} />
       <OneCardDid key={at} did={did} at={at} onBack={back} />
     </div>
   );
 }
 
 const NOTHING = () => {};
+/** The box a press of his greyed since `had`: his choice, where what he read by it greyed too. */
+const lastOf = (now: ReadonlySet<string>, had: ReadonlySet<string>): string | undefined => { const came = [...now].filter((k) => !had.has(k)); return came.includes(DECISION_BOX) ? DECISION_BOX : came.pop(); };
 /** Brings `el` in sight in the view's middle, where it is not. */
 function toSee(body: HTMLElement | null, el: Element | null | undefined): void {
   if (!body || !el) return;

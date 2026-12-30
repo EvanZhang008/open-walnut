@@ -21,7 +21,7 @@ import '@/components/common/option-label.css';
  * the answer. With threads_one_card off (core/org/one-card.ts) the buttons read as before it: in
  * their own order, the recommended one only highlighted.
  */
-export function AskOptions({ options, recommended, onPick, testId, disabled, chosen: given, alone, onChange, failed, of }: {
+export function AskOptions({ options, recommended, onPick, testId, disabled, chosen: given, alone, onChange, changeOut, failed, of }: {
   options: ReadonlyArray<{ value: string; label: string; title?: string }>;
   recommended?: string;
   /** The pick, with the words and pictures he left for this decision (answer-fields.tsx). */
@@ -35,6 +35,8 @@ export function AskOptions({ options, recommended, onPick, testId, disabled, cho
   chosen?: string;
   /** Once he picked: another one is still his to press (core/org/thread-repick.ts), on its greyed card too. */
   onChange?: (value: string) => void;
+  /** The thread that other one is on, where it may leave this machine as the first did: two presses in the Card view too. */
+  changeOut?: string;
   /** The one he pressed that did not go: said on its row's outline, so no option moves, and in sight on a card greyed by his pick (2026-12-27: it stood hidden, in 18 px of its own). */
   failed?: string | null;
   /** The question they answer, where it is not the card's own (AnswerCard): one whose answer leaves this machine takes two presses in the Card view (press-twice.ts). */
@@ -46,7 +48,7 @@ export function AskOptions({ options, recommended, onPick, testId, disabled, cho
   const decided = useContext(DecidedPick);
   const chosen = given ?? (decided && !alone ? options.find((o) => o.label === decided.pick)?.value ?? '' : undefined);
   const change = chosen === undefined ? undefined : onChange;
-  const card = useContext(AnswerCard), twice = usePressTwice(alone ? null : of ?? card, options.map((o) => o.value).join('\n'));
+  const card = useContext(AnswerCard), twice = usePressTwice(alone ? null : change && changeOut ? { id: changeOut, leavesHere: true } : of ?? card, options.map((o) => o.value).join('\n'));
   // Drawn at the foot of that view, in a short pane only a few of them; never those that go out (styles/one-card-view.css).
   const pins = !twice.here || twice.on || alone ? undefined : options.length > 3 ? 'tall' : 'any';
   // A label that carries its own "(Recommended)" shows without it and is the recommended one,

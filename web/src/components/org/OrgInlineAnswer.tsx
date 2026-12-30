@@ -80,7 +80,7 @@ export function ThreadOptions({ thread, onAnswer }: {
   const sig = `${thread.id}:${options.map((o) => `${o.id}=${o.label}`).join('|')}`;
   const [busy, setBusy] = useState<string | null>(null);
   const decided = useDecided(thread.id);
-  const change = usePickChange(options, decided?.change);
+  const change = usePickChange(options, decided?.change, decided?.goesOut);
   if (!options.length) return null;
   const recommended = options.find((o) => o.recommended)?.id;
   return (

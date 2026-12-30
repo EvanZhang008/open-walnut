@@ -255,4 +255,13 @@ describe('a press that waits before it goes out (holdPress)', () => {
     await vi.advanceTimersByTimeAsync(10_000)
     expect([await first, await read]).toEqual(['sent', 'sent'])
   })
+  it('words he sends beside it go, also when he takes that press back', async () => {
+    kept.holdPress('th-fair', 10_000)
+    const first = ends(write('th-fair')), words = ends(write('th-fair', 'reply')), hold = kept.claimHold('th-fair')!
+    await vi.advanceTimersByTimeAsync(2_000)
+    kept.takeBackHeld(hold)
+    expect(await first).toBeInstanceOf(kept.TakenBack)
+    expect(await words).toBe('sent')
+    expect(net.posts).toHaveLength(1)
+  })
 })
