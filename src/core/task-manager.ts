@@ -4203,9 +4203,32 @@ export function isPushInflight(taskId: string): boolean {
  *  push. Returns a release function. The reconciler's mid-push guards (skip
  *  update / skip adopt / skip removal) key on this map, and the window is
  *  otherwise impossible to hold open deterministically in a test. */
-export function markPushInflightForTesting(taskId: string): () => void {
-  pushInflight.set(taskId, Promise.resolve({ success: true }));
+export function markPushInflightForTesting(taskId: string, push: Promise<SyncResult> = Promise.resolve({ success: true })): () => void {
+  pushInflight.set(taskId, push);
   return () => { pushInflight.delete(taskId); };
+}
+
+/** How long an import waits for the first push of a task made here (firstPushesSettled). */
+const FIRST_PUSH_WAIT_MS = 15_000;
+/** Pushes an import already waited out: a pull of many items waits once for a slow one. */
+const waitedOut = new WeakSet<Promise<SyncResult>>();
+
+/**
+ * A task made here whose first push is still out has no remote id yet, and a pull may meet the item that
+ * push just created: the import waits for the push, so the two are matched by that id.
+ */
+async function firstPushesSettled(source: Task['source']): Promise<void> {
+  if (!pushInflight.size || !source || source === 'local') return;
+  const byId = new Map((await readStore()).tasks.map((t) => [t.id, t] as const));
+  const first = [...pushInflight].filter(([id, push]) => {
+    const t = byId.get(id);
+    return !waitedOut.has(push) && t?.source === source && !remoteIdsFromExt(source, t.ext).ids.length;
+  });
+  if (!first.length) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<void>((resolve) => { timer = setTimeout(resolve, FIRST_PUSH_WAIT_MS); timer.unref?.(); });
+  await Promise.race([Promise.allSettled(first.map(([, push]) => push)), limit]).finally(() => clearTimeout(timer));
+  for (const [, push] of first) waitedOut.add(push);
 }
 
 /** Pushes nobody awaits (asyncPush, trailing re-pushes, raw-update pushes), until they settle. */
@@ -10618,6 +10641,7 @@ export async function reorderTasks(
  * Plugins use task.ext for deduplication via a lookup key convention.
  */
 export async function addTaskFull(taskData: Omit<Task, 'id'>): Promise<Task> {
+  await firstPushesSettled(taskData.source);
   return withWriteLock(async () => {
   // Guard: never create tasks with missing or empty titles (e.g. from partial delta responses)
   if (!taskData.title || taskData.title.trim() === '') {
@@ -10643,11 +10667,13 @@ export async function addTaskFull(taskData: Omit<Task, 'id'>): Promise<Task> {
   const store = await readStore();
 
   // Plugin-generic dedup: find an existing task with matching ext data.
-  // Plugins store a unique remote ID in task.ext (e.g. ext['ms-todo'].id).
-  // If the incoming taskData.ext has keys, try to match against existing tasks.
+  // Plugins store a unique remote ID in task.ext (e.g. ext['ms-todo'].id). The id alone joins the two:
+  // a title is no identity, two items of one list may share it.
   if (taskData.ext && Object.keys(taskData.ext).length > 0) {
+    const pulledIds = remoteIdsFromExt(taskData.source, taskData.ext).ids;
     const existing = store.tasks.find((t) => {
       if (t.source !== taskData.source || !t.ext) return false;
+      if (pulledIds.length && remoteIdsFromExt(t.source, t.ext).ids.some((id) => pulledIds.includes(id))) return true;
       // Match on first shared key with equal value
       for (const [key, val] of Object.entries(taskData.ext!)) {
         if (val != null && t.ext[key] != null && t.ext[key] === val) return true;
@@ -10692,24 +10718,6 @@ export async function addTaskFull(taskData: Omit<Task, 'id'>): Promise<Task> {
       await writeStore(store);
       emitPhaseChanged(existing, priorPhase, 'sync');
       return existing;
-    }
-  }
-
-  // Race-condition guard: title + project + source match → update ext
-  if (taskData.ext && Object.keys(taskData.ext).length > 0) {
-    // Project identity is case-insensitive everywhere else (NOCASE PK) — a
-    // remote casing change must not defeat this dedup and mint a duplicate.
-    const dup = store.tasks.find((t) =>
-      t.source === taskData.source &&
-      t.title === taskData.title &&
-      sameProject(t.project, taskData.project),
-    );
-    if (dup) {
-      dup.ext = { ...dup.ext, ...taskData.ext };
-      if (taskData.external_url) dup.external_url = taskData.external_url;
-      dup.updated_at = taskData.updated_at ?? new Date().toISOString();
-      await writeStore(store);
-      return dup;
     }
   }
 

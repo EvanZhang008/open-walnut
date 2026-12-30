@@ -20,6 +20,7 @@ import {
   addTask,
   addTaskFull,
   getTask,
+  markPushInflightForTesting,
   updateTask,
   updateTaskRaw,
   updateTasksBulk,
@@ -115,6 +116,33 @@ describe('addTaskFull dedup merge (pull-create path)', () => {
 
     expect(merged.id).toBe(task.id);
     expect(merged.due_date).toBe(TIME_LEVEL);
+  });
+
+  const pulled = (id: string) => ({
+    title: 'Water the garden', status: 'todo', phase: 'TODO', priority: 'none', project: 'Marina',
+    source: 'acme', ext: { acme: { id } }, session_ids: [],
+    created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+  }) as any;
+
+  it('joins by the remote id alone: two items of one title stay two', async () => {
+    const first = await addTaskFull(pulled('r-1'));
+    const second = await addTaskFull(pulled('r-2'));
+    expect(second.id).not.toBe(first.id);
+    expect((await addTaskFull({ ...pulled('r-1'), title: 'Water the beds' })).id).toBe(first.id);
+  });
+
+  it('waits for the first push of a task made here, then joins the item by the id it brought', async () => {
+    const { task } = await addTask({ title: 'Water the garden', project: 'Marina' });
+    await _setSourceForTesting(task.id, 'acme' as never, {});
+    let arrived!: () => void;
+    const push = new Promise<void>((resolve) => { arrived = resolve; })
+      .then(() => _setSourceForTesting(task.id, 'acme' as never, { acme: { id: 'r-9' } }))
+      .then(() => ({ success: true }));
+    const done = markPushInflightForTesting(task.id, push);
+    const joined = addTaskFull(pulled('r-9'));
+    arrived();
+    expect((await joined).id).toBe(task.id);
+    done();
   });
 });
 
