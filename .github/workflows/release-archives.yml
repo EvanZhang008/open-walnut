@@ -7,6 +7,7 @@ name: Release archives
 #             installed from GitHub with brew, tested, attached as open-walnut.rb
 #   mac-app   Walnut.app carrying the release's darwin file (mac-app.yml)
 #   windows-app  Walnut-Setup-x64.exe, the Windows app, and its latest.yml (windows-app.yml)
+#   newest    names the release GitHub's latest, once every linked file is on it (scripts/release-latest.mjs)
 #   archives  the old self-contained Node archives (jobs support, build, publish)
 #
 # By hand: rebuild any released version's formula or archives (each upload replaces
@@ -305,3 +306,29 @@ jobs:
     secrets: inherit
     permissions:
       contents: write
+
+  # The links (the site, the READMEs, install.sh, the join commands, the Mac app's updater) read
+  # releases/latest. The release takes that name last, when each file they ask for is on it; until
+  # then they serve the one before. Whatever the jobs above concluded: the files decide.
+  newest:
+    name: v${{ inputs.version }} is the latest release
+    needs: [files, publish, homebrew, mac-app, windows-app]
+    if: ${{ !cancelled() && needs.files.outputs.has_files == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # One release at a time, whatever its version: two that read the latest together could leave the older one named.
+    concurrency:
+      group: release-latest
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun scripts/release-latest.mjs --version "$VERSION"

@@ -342,7 +342,7 @@ describe('release.yml promote steps', { timeout: 120_000 }, () => {
     const gh = ghCalls(state)
     const created = gh.indexOf(`release create ${RELEASE} --draft --title Open Walnut ${VERSION} --notes-file ${path.join(runner, 'notes.md')}`)
     const sums = gh.findIndex((c) => c.startsWith(`release upload ${RELEASE} `) && c.includes('/SHA256SUMS'))
-    const published = gh.indexOf(`release edit ${RELEASE} --draft=false --latest`)
+    const published = gh.indexOf(`release edit ${RELEASE} --draft=false --latest=false`)
     expect(created).toBeGreaterThan(-1)
     expect(sums).toBeGreaterThan(created)
     expect(published).toBeGreaterThan(sums)

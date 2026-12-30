@@ -670,7 +670,7 @@ describe('release.yml', () => {
     for (const job of ['stable', 'promote']) {
       const create = stepIndex(job, 'gh release create')
       const attach = stepIndex(job, 'sh scripts/release-attach.sh "$TAG" "$RUNNER_TEMP/release/assets"')
-      const goPublic = stepIndex(job, 'gh release edit "$TAG" --draft=false --latest')
+      const goPublic = stepIndex(job, 'gh release edit "$TAG" --draft=false --latest=false')
       const archives = stepIndex(job, 'gh workflow run release-archives.yml')
       expect(create, job).toBeGreaterThan(stepIndex(job, 'bun scripts/npm-packages.mjs publish'))
       expect(doc.jobs[job]!.steps[create]!.run, job).toMatch(/gh release create "[^"]+" --draft /)

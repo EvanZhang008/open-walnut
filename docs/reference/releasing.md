@@ -288,8 +288,12 @@ with every row of the binary matrix it calls (`scripts/ci-gate.mjs`).
   `walnut-<version>-<target>.gz` for each target (gzip -9), `install.sh`, and `SHA256SUMS`, which
   lists every `.gz` and the plain file inside it (`walnut-<version>-<target>`), uploaded last so
   the release never lists a checksum for a file that is not up yet. The release is made as a
-  draft and goes public (as the latest) only once `SHA256SUMS` is on it, so
-  `releases/latest/download` never serves a release without its files. A release that has
+  draft and goes public only once `SHA256SUMS` is on it, and not yet as GitHub's latest: its Mac and
+  Windows apps are attached later, so the last job of `release-archives.yml` (`newest`,
+  `scripts/release-latest.mjs`) gives it that name when every file our links read from
+  `releases/latest/download` is on it. Until then the links serve the release before it. An app
+  built by hand with `mac-app.yml` does not give the name: run `release-archives.yml` for that version. When an app
+  cannot be built at all and the rest must not wait: `gh release edit v<version> --latest`. A release that has
   `SHA256SUMS` already has its files, and a re-run uploads nothing again; a `gh` that cannot
   list the assets stops the script instead of uploading over a finished release.
 - **`install.sh`** (`curl -fsSL https://github.com/EvanZhang008/open-walnut/releases/latest/download/install.sh | sh`):

@@ -286,9 +286,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          # install.sh, the formula and the Mac app read releases/latest/download: a
-          # release goes public only with its files on it. An earlier attempt may
-          # have published it already; then it is left as it is.
+          # A release goes public only with its files on it, and not yet as the latest:
+          # the links read releases/latest/download, and its Mac and Windows apps come
+          # later (release-archives.yml, job `newest`). An earlier attempt may have
+          # published it already; then it is left as it is.
           draft="$(gh release view "$TAG" --json isDraft --jq .isDraft)"
           if [ "$draft" != true ]; then
             echo "the $TAG GitHub Release is already published"
@@ -299,7 +300,7 @@ jobs:
             echo "::error::$TAG has no SHA256SUMS, so not all of its files are up: it stays a draft"
             exit 1
           fi
-          gh release edit "$TAG" --draft=false --latest
+          gh release edit "$TAG" --draft=false --latest=false
           echo "published the $TAG GitHub Release"
       - name: Its Homebrew formula, Mac app and Node archives (release-archives.yml)
         env:
@@ -860,9 +861,10 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: v${{ needs.promote-plan.outputs.version }}
         run: |
-          # install.sh, the formula and the Mac app read releases/latest/download: a
-          # release goes public only with its files on it. An earlier attempt may
-          # have published it already; then it is left as it is.
+          # A release goes public only with its files on it, and not yet as the latest:
+          # the links read releases/latest/download, and its Mac and Windows apps come
+          # later (release-archives.yml, job `newest`). An earlier attempt may have
+          # published it already; then it is left as it is.
           draft="$(gh release view "$TAG" --json isDraft --jq .isDraft)"
           if [ "$draft" != true ]; then
             echo "the $TAG GitHub Release is already published"
@@ -873,7 +875,7 @@ jobs:
             echo "::error::$TAG has no SHA256SUMS, so not all of its files are up: it stays a draft"
             exit 1
           fi
-          gh release edit "$TAG" --draft=false --latest
+          gh release edit "$TAG" --draft=false --latest=false
           echo "published the $TAG GitHub Release"
       # The package is out; this only keeps main's CHANGELOG and version in step. A
       # failure here is red, not a warning: left alone, the next stable's notes would
