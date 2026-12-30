@@ -271,8 +271,11 @@ async function openNow(taskId: string): Promise<void> {
     const { relayFile } = await import('../transfer/daemon-transfer-client.js')
     const files = await restoreSaved(pod.name, copy.cwd, (from, to) => relayFile('__local__', from, pod.name, to, {}))
     // Nothing kept here (its disk was lost, not deleted): the copy outside the cluster.
-    const fromBucket = files ? null : await (await import('./bucket.js')).restoreCopy(b, pod.name, copy.cwd, `walnut/${taskId}`)
-    log.session.info('pods: what was kept is back', { taskId, pod: pod.name, files, ...(fromBucket ? { fromBucket } : {}) })
+    if (!files && pod.bucket) {
+      const missing = await (await import('./bucket.js')).restoreCopy(b, pod.name, copy.cwd, pod.bucket)
+      copy.note = `This pod was made again from the copy of ${pod.bucket.at}: the one before was lost with its disk.${missing ? ` Not in it: ${clause(missing)}.` : ''}`
+    }
+    log.session.info('pods: what was kept is back', { taskId, pod: pod.name, files, fromBucket: !files && !!pod.bucket })
   }
   const brought = ask.from && ask.paths?.length ? await bringFiles({ pod: pod.name, taskId, from: ask.pathsHost ?? (ask.from.host || '__local__'), paths: ask.paths }) : []
   await say(taskId, {
@@ -348,7 +351,7 @@ export async function wakeForHost(host: string | undefined, why: string): Promis
     // Deleted with its disk after its task was done, and somebody writes to it again: a new pod, with its conversation put back.
     const kept = row ? null : await taskOfKeptPod(host)
     if (!kept || !await podsOn(config)) return false
-    await editTaskPod(kept.id, (p) => (p ? { backend: p.backend, name: p.name, state: 'wanted', at: now(), wants: 'open', again: true, message: 'Opening a pod again for this task.', ...(p.saved ? { saved: p.saved } : {}), ...(p.cwd ? { cwd: p.cwd } : {}) } : undefined))
+    await editTaskPod(kept.id, (p) => (p ? { backend: p.backend, name: p.name, state: 'wanted', at: now(), wants: 'open', again: true, message: 'Opening a pod again for this task.', ...(p.saved ? { saved: p.saved } : {}), ...(p.bucket ? { bucket: p.bucket } : {}), ...(p.cwd ? { cwd: p.cwd } : {}) } : undefined))
     log.session.info('pods: opening again', { taskId: kept.id, pod: host, why })
     void driveOpen(kept.id)
     return true
@@ -385,7 +388,7 @@ async function wakeNow(taskId: string): Promise<void> {
   const b = podBackend(await configNow(), pod.backend)
   if (!b) throw new Error(`The ${pod.backend} pods are no longer set up`)
   const up = await wakeUp(b, pod.name, Date.now() + OPEN_DEADLINE_MS, { say: (p) => say(taskId, p), wanted: async () => true })
-  if (up === 'gone') await say(taskId, { state: 'closed', wants: undefined, message: 'Its pod is gone from the cluster, and its disk with it.' })
+  if (up === 'gone') await lostPod(taskId, pod.name)
   if (up !== 'up') return
   // The model proxy's own service may need a moment after a new start.
   await waitForClaude(taskId, pod.name, Date.now() + 90_000).catch((err: unknown) => log.session.info('pods: woken, and Claude Code did not check out yet', { pod: pod.name, error: String(err) }))
@@ -457,6 +460,9 @@ export async function sleepPodQuiet(name: string): Promise<void> {
   if (!b) return
   // Its last turn's copy, before the machine goes. One that fails still lets it sleep: its disk keeps all.
   await savePodCopy(name).catch((err: unknown) => log.session.warn('pods: no copy before its sleep', { pod: name, error: String(err) }))
+  // That took a while when there was much to send: a message may have come, and work begun.
+  const busy = task.pod!.bucket || (await taskOf(task.id))?.pod?.bucket ? await busyReason(name, (await polledStatus(b)).capabilities.includes('live-sleep')) : null
+  if (busy) { quiet.set(name, Date.now()); return }
   await setPodRowOn(name, false)
   try {
     const view = await podsClient(b).sleep(name)
@@ -479,7 +485,7 @@ export async function sleepPod(name: string): Promise<{ state: string }> {
   const why = task.pod!.wants ? 'it is on its way' : await busyReason(name, live)
   if (why) throw Object.assign(new Error(`It stays awake: ${clause(why)}.`), { statusCode: 409 })
   await sleepPodQuiet(name)
-  return { state: 'sleeping' }
+  return { state: (await taskOf(task.id))?.pod?.state === 'awake' ? 'awake' : 'sleeping' }
 }
 
 export async function wakePod(name: string, why: string): Promise<{ state: string; message?: string }> {
@@ -546,6 +552,25 @@ async function dropLeftRows(hosts: Record<string, { pod?: { task?: string } } | 
   }
 }
 
+/** Gone from its cluster with its disk. A message that waits opens it again at once, from the copy outside the cluster when there is one. */
+async function lostPod(taskId: string, name: string): Promise<void> {
+  const copy = (await taskOf(taskId))?.pod?.bucket
+  await say(taskId, { state: 'closed', wants: undefined, message: copy ? `Its pod was lost with its disk. A message makes it again from the copy of ${copy.at}.` : 'Its pod is gone from the cluster, and its disk with it.' })
+  await removePodHost(name).catch((err: unknown) => log.session.warn('pods: the host of a lost pod could not be removed; the next pass tries again', { pod: name, error: String(err) }))
+  if (copy && await hasPending(name)) await wakeForHost(name, 'a message waits, and its pod was lost')
+}
+
+/** An awake pod whose last turn is in no copy (the save failed, or this Walnut was restarted): made now, at most every 10 minutes. */
+const savedTry = new Map<string, number>()
+async function catchUpCopy(b: PodBackendConfig, pod: TaskPod): Promise<void> {
+  if (Date.now() - (savedTry.get(pod.name) ?? 0) < 10 * 60_000 || !await (await import('./bucket.js')).keepsCopies(b)) return
+  const { listSessionsWhere } = await import('../session-tracker.js')
+  const last = Math.max(0, ...(await listSessionsWhere((s) => s.host === pod.name)).map((s) => Date.parse(s.lastActiveAt ?? '') || 0))
+  if (!last || (pod.bucket && !pod.bucket.failed && Date.parse(pod.bucket.at) >= last)) return
+  savedTry.set(pod.name, Date.now())
+  void savePodCopy(pod.name).catch((err: unknown) => log.session.warn('pods: a pod\'s copy was not made', { pod: pod.name, error: String(err) }))
+}
+
 async function sweepOne(b: PodBackendConfig, was: Task, status: PodsStatus, live: boolean, readAt: number): Promise<void> {
   if (driving.has(was.id)) return
   // The pass takes a while with many pods: one that changed since the cluster was read is the next pass's.
@@ -562,11 +587,17 @@ async function sweepOne(b: PodBackendConfig, was: Task, status: PodsStatus, live
   const view = status.pods.find((p) => p.name === pod.name)
   if (!view) {
     // A failed open leaves nothing; anything else is news the task must show.
-    if (pod.state !== 'failed') await say(task.id, { state: 'closed', wants: undefined, message: 'Its pod is gone from the cluster, and its disk with it.' })
-    await removePodHost(pod.name).catch(() => {})
+    if (pod.state !== 'failed') await lostPod(task.id, pod.name)
+    else await removePodHost(pod.name).catch(() => {})
     return
   }
   if (view.monthUsd !== undefined && view.monthUsd !== pod.month_usd) await say(task.id, { month_usd: view.monthUsd })
+  // Lost for good in its cluster, with a copy outside it: the remains go, and a message makes it again.
+  if (view.lost && pod.bucket) {
+    await (await import('./closing.js')).dropLostPod(b, pod.name)
+    await lostPod(task.id, pod.name)
+    return
+  }
   if (view.lost) {
     if (pod.state !== 'failed') await say(task.id, { state: 'failed', wants: undefined, message: view.message ?? 'Its pod was lost, and nothing of it was kept.' })
     return
@@ -584,6 +615,7 @@ async function sweepOne(b: PodBackendConfig, was: Task, status: PodsStatus, live
   }
   if (view.state !== 'awake') return
   if (pod.state !== 'awake' && pod.state !== 'failed') { await setPodRowOn(pod.name, true); await say(task.id, { state: 'awake', message: undefined }) }
+  await catchUpCopy(b, pod)
   const why = await busyReason(pod.name, live)
   if (why) { quiet.set(pod.name, Date.now()); return }
   const since = quiet.get(pod.name)

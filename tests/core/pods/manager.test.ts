@@ -11,7 +11,7 @@ const w = vi.hoisted(() => ({
   rows: new Map<string, { on: boolean }>(),
   joins: true, runs: [] as string[] | null, sessions: [] as Array<Record<string, unknown>>, pending: [] as string[],
   work: { alive: false, working: false, inTurn: false, outliving: [] as string[] } as object | null,
-  beingClosed: false, away: 0, told: [] as string[], dropped: [] as string[], restored: [] as string[], sent: [] as string[], poked: 0, copyFails: false, slept: 0,
+  beingClosed: false, copied: [] as object[], keptFiles: 2, away: 0, told: [] as string[], dropped: [] as string[], restored: [] as string[], sent: [] as string[], poked: 0, copyFails: false, slept: 0,
 }))
 vi.mock('../../../src/lib/sleep-ledger.js', async (orig) => ({ ...await orig<object>(), awakeBetween: (from: number, to: number) => Math.max(0, to - from - w.slept) }))
 vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: async () => ({ ...w.config, hosts: Object.fromEntries([...w.rows].map(([n, r]) => [n, { enabled: r.on, pod: { backend: 'one', task: n.slice(4) } }])) }) }))
@@ -31,8 +31,9 @@ vi.mock('../../../src/core/pods/host.js', () => ({
 vi.mock('../../../src/core/net/net-invites.js', () => ({ makeInvite: async () => ({ id: 'i', link: 'https://join.example/x', command: '' }) }))
 vi.mock('../../../src/core/net/net-mac.js', () => ({ syncNet: async () => ({}) }))
 vi.mock('../../../src/core/sessions/start-queue.js', () => ({ pokeStarts: () => { w.poked++ } }))
-vi.mock('../../../src/core/pods/closing.js', () => ({ beingClosed: () => w.beingClosed, dropUnusedPod: async (_b: unknown, n: string) => { w.dropped.push(n) } }))
-vi.mock('../../../src/core/pods/saved.js', () => ({ restoreSaved: async (n: string) => { w.restored.push(n); return 2 } }))
+vi.mock('../../../src/core/pods/closing.js', () => ({ beingClosed: () => w.beingClosed, dropLostPod: async (_b: unknown, n: string) => { w.dropped.push(n); cluster.pods.delete(n) }, dropUnusedPod: async (_b: unknown, n: string) => { w.dropped.push(n) } }))
+vi.mock('../../../src/core/pods/bucket.js', () => ({ keepsCopies: async () => false, saveCopy: async () => null, restoreCopy: async (_b: unknown, _p: string, _c: string, copy: object) => { w.copied.push(copy); return 'the branch of demo' } }))
+vi.mock('../../../src/core/pods/saved.js', () => ({ restoreSaved: async (n: string) => { w.restored.push(n); return w.keptFiles } }))
 vi.mock('../../../src/core/event-bus.js', () => ({ EventNames: { SESSION_SEND: 'send' }, bus: { emit: (_e: string, d: { sessionId: string }) => { w.sent.push(d.sessionId) } } }))
 vi.mock('../../../src/core/notifications/store.js', () => ({ addNotification: async (n: { dedupKey: string }) => { w.told.push(n.dedupKey) } }))
 vi.mock('../../../src/core/session-tracker.js', () => ({ listSessionsWhere: async (k: (s: unknown) => boolean) => w.sessions.filter(k) }))
@@ -63,7 +64,7 @@ const put = (pod: object, id = 't1') => w.tasks.set(id, { id, title: id, phase: 
 
 beforeEach(() => {
   cluster = new Cluster(); forgetPolled('one'); forgetPolled('two')
-  Object.assign(w, { joins: true, beingClosed: false, away: 0, told: [], runs: [], sessions: [], pending: [], work: { alive: false, working: false, inTurn: false, outliving: [] }, dropped: [], restored: [], sent: [], poked: 0, copyFails: false, slept: 0 })
+  Object.assign(w, { joins: true, beingClosed: false, keptFiles: 2, away: 0, told: [], runs: [], sessions: [], pending: [], work: { alive: false, working: false, inTurn: false, outliving: [] }, dropped: [], restored: [], sent: [], poked: 0, copyFails: false, slept: 0 })
   w.tasks.clear(); w.rows.clear()
   w.config = { experimental: { task_pods: true }, pods: { backends: [{ id: 'one', host: 'ctl', idle_sleep_minutes: 0 }] } }
   const c = new PodController(cluster, { maxAwake: 1, monthUsd: 100, awakeUsdPerHour: 1, keptUsdPerGbMonth: 0.1 })
@@ -272,6 +273,34 @@ describe('sleeping', () => {
   it('a pod whose task was deleted sleeps and is never closed', async () => {
     w.tasks.clear(); await sweepPods()
     expect(cluster.pods.get('pod-t1')!.state).toBe('asleep')
+  })
+})
+
+describe('a pod lost with its disk', () => {
+  const bucket = { at: '2030-01-01T00:00:00Z', talk: 'a', work: 'b' }
+  beforeEach(() => {
+    w.config = { ...w.config, pods: { ...(w.config.pods as object), repos: [{ name: 'marina', url: 'u' }] } }
+    put({ state: 'asleep', ready_at: 'T', cwd: '/home/w/t/marina', bucket }); w.rows.set('pod-t1', { on: false })
+    w.copied = []; w.keptFiles = 0
+  })
+  it('is made again from the copy outside the cluster by the next message, and the task is told of what is not in it', async () => {
+    await sweepPods()
+    expect(podOf()).toMatchObject({ state: 'closed', bucket, message: expect.stringContaining('A message makes it again') })
+    w.sessions = [{ claudeSessionId: 's', host: 'pod-t1', process_status: 'stopped' }]; w.pending = ['s']
+    expect(await wakeForHost('pod-t1', 'm')).toBe(true)
+    await driveOpen('t1')
+    expect(w.copied).toEqual([bucket])
+    expect(podOf()).toMatchObject({ state: 'awake', bucket, note: expect.stringContaining('Not in it: the branch of demo.') })
+    expect(w.sent).toEqual(['s'])
+  })
+  it('one with a message waiting is made again at once; one its cluster calls lost is cleared first', async () => {
+    cluster.pods.set('pod-t1', { name: 'pod-t1', taskId: 't1', state: 'crashed', lost: true })
+    w.sessions = [{ claudeSessionId: 's', host: 'pod-t1', process_status: 'stopped' }]; w.pending = ['s']
+    await sweepPods()
+    expect(w.dropped).toEqual(['pod-t1'])
+    await driveOpen('t1')
+    expect(podOf()).toMatchObject({ state: 'awake' })
+    expect(w.sent).toEqual(['s'])
   })
 })
 

@@ -1,23 +1,29 @@
 /**
  * A copy of every pod's conversations and of its work that is nowhere else, outside the cluster, after
- * each turn and before each sleep, so a pod can be made again from it: its disk lost, its zone out of
- * machines, or its disk deleted (docs/reference/kubernetes-pods.md, "The copy outside the cluster").
- * The pod uploads and downloads with addresses its controller signs for that one file; it holds no
- * credential. Only a backend whose controller has a bucket ('save') keeps one.
+ * each turn and before each sleep, so a pod can be made again from it when its disk is lost
+ * (docs/reference/kubernetes-pods.md, "The copy outside the cluster"). The pod uploads and downloads
+ * with addresses its controller signs for that one file; it holds no credential. Only a backend whose
+ * controller has a bucket ('save') keeps one.
  */
 import { log } from '../../logging/index.js'
+import { SAVE_PARTS } from '../../pods/protocol.js'
 import type { PodBackendConfig, TaskPod } from './types.js'
 import { podsClient } from './client.js'
 import { polledStatus } from './status.js'
-import { RESTORE, SAVE_BUILD, SAVE_DROP, SAVE_PUT } from './bucket-scripts.js'
+import { RESTORE_TALK, RESTORE_WORK, SAVE_BUILD, SAVE_DROP, SAVE_PUT } from './bucket-scripts.js'
 import { linesOf } from './scripts.js'
 import { isTestPod } from './test-pod-name.js'
 
-const WORK_MAX_BYTES = 4 * 1024 ** 3
-/** A turn's end waits this long for the next one, so a busy session saves once a minute or so. */
+type Copy = NonNullable<TaskPod['bucket']>
+
+/** One upload takes at most 5 GB. */
+const PART_MAX_BYTES = 4 * 1024 ** 3
+/** A turn's end waits this long for the next one, so a busy session is saved once a minute or so. */
 const SETTLE_MS = 45_000
 const BUILD_MS = 10 * 60_000
-const PUT_MS = 16 * 60_000
+const MOVE_MS = 15 * 60_000
+/** Saves made at once over all pods: each packs on its own pod, and asks its controller for addresses. */
+const AT_ONCE = 12
 
 type Run = (host: string, script: string, args: string[], timeoutMs: number) => Promise<string>
 const runOn: Run = async (host, script, args, timeoutMs) => {
@@ -33,49 +39,69 @@ export async function keepsCopies(b: PodBackendConfig): Promise<boolean> {
   return (await polledStatus(b).catch(() => null))?.capabilities.includes('save') ?? false
 }
 
-/** One save of one pod at a time; one asked meanwhile runs once after it. */
-const saving = new Map<string, Promise<TaskPod['bucket'] | null>>()
+let free = AT_ONCE
+const waiting: Array<() => void> = []
+async function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  if (free > 0) free--
+  else await new Promise<void>((r) => waiting.push(r))
+  try { return await work() } finally {
+    const next = waiting.shift()
+    if (next) next()
+    else free++
+  }
+}
+
+/** One save of a pod at a time. One asked meanwhile is made after it: a turn may have ended since it began. */
+const saving = new Map<string, Promise<Copy | null>>()
 const again = new Set<string>()
 
-/**
- * Build, and upload what changed since `last`. The new record, or null when the backend keeps none.
- * Throws when the copy could not be made: the caller says so.
- */
-export function saveCopy(b: PodBackendConfig, pod: string, last: TaskPod['bucket'] | undefined): Promise<TaskPod['bucket'] | null> {
+/** Pack, and upload what changed since `last`. The new record (`failed` says what is not in it), or null when the backend keeps no copy. */
+export function saveCopy(b: PodBackendConfig, pod: string, last: TaskPod['bucket'] | undefined): Promise<Copy | null> {
   const running = saving.get(pod)
   if (running) { again.add(pod); return running }
   const job = (async () => {
     if (isTestPod(pod) || !await keepsCopies(b)) return null
-    const out = linesOf(await run(pod, SAVE_BUILD, [String(WORK_MAX_BYTES)], BUILD_MS))
-    try {
-      if (out.bad) throw new Error(out.bad)
-      const next: NonNullable<TaskPod['bucket']> = { at: new Date().toISOString() }
-      for (const part of ['talk', 'work'] as const) {
-        const [sha] = (out[part] ?? '').split(' ')
-        if (!sha) continue
-        next[part] = sha
-        if (last?.[part] === sha) continue
-        const { url } = await podsClient(b).saveUrl(pod, { op: 'put', part })
-        await run(pod, SAVE_PUT, [`${out.dir}/${part}.tgz`, url], PUT_MS)
-      }
-      return next
-    } finally {
-      if (out.dir) await run(pod, SAVE_DROP, [out.dir], 30_000).catch(() => '')
-    }
-  })().finally(() => {
-    saving.delete(pod)
-    if (again.delete(pod)) log.session.debug('pods: a save was asked during one; the next turn makes it', { pod })
-  })
+    let rec = last
+    do {
+      again.delete(pod)
+      rec = await inTurn(() => saveOnce(b, pod, rec))
+    } while (again.has(pod))
+    return rec!
+  })().finally(() => { saving.delete(pod); again.delete(pod) })
   saving.set(pod, job)
   return job
 }
 
-/** On a new pod, over a fresh `cwd`: what the bucket holds of it. What it said, or null when there is none. */
-export async function restoreCopy(b: PodBackendConfig, pod: string, cwd: string, branch: string): Promise<Record<string, string> | null> {
-  if (!await keepsCopies(b)) return null
-  const [talk, work] = await Promise.all([podsClient(b).saveUrl(pod, { op: 'get', part: 'talk' }), podsClient(b).saveUrl(pod, { op: 'get', part: 'work' })])
-  const out = linesOf(await run(pod, RESTORE, [talk.url, work.url, cwd, branch], 20 * 60_000))
-  return out.talk || out.work ? out : null
+async function saveOnce(b: PodBackendConfig, pod: string, last: TaskPod['bucket'] | undefined): Promise<Copy> {
+  const out = linesOf(await run(pod, SAVE_BUILD, [String(PART_MAX_BYTES)], BUILD_MS))
+  try {
+    // A part that could not be packed or sent keeps the copy it had.
+    const next: Copy = { at: new Date().toISOString(), ...(last?.talk ? { talk: last.talk } : {}), ...(last?.work ? { work: last.work } : {}) }
+    const failed: string[] = []
+    for (const part of SAVE_PARTS) {
+      const what = part === 'talk' ? 'its conversations' : 'its work'
+      if (out[`bad${part}`]) { failed.push(`${what}: ${out[`bad${part}`]}`); continue }
+      const sha = out[part]?.split(' ')[0]
+      if (!sha || last?.[part] === sha) continue
+      try {
+        const { url } = await podsClient(b).saveUrl(pod, { op: 'put', part })
+        await run(pod, SAVE_PUT, [`${out.dir}/${part}.tgz`, url], MOVE_MS)
+        next[part] = sha
+      } catch (err) { failed.push(`${what}: ${(err as Error).message.slice(0, 160)}`) }
+    }
+    return { ...next, ...(failed.length ? { failed: failed.join('; ') } : {}) }
+  } finally {
+    if (out.dir) await run(pod, SAVE_DROP, [out.dir], 30_000).catch(() => '')
+  }
+}
+
+/** On a new pod, over a fresh `cwd`: what `copy` says the bucket holds. What did not come back, in words; null when all did. */
+export async function restoreCopy(b: PodBackendConfig, pod: string, cwd: string, copy: Copy): Promise<string | null> {
+  // Each address is signed right before its use: it is good for fifteen minutes.
+  if (copy.talk) await run(pod, RESTORE_TALK, [(await podsClient(b).saveUrl(pod, { op: 'get', part: 'talk' })).url], MOVE_MS)
+  if (!copy.work) return copy.failed ?? null
+  const out = linesOf(await run(pod, RESTORE_WORK, [(await podsClient(b).saveUrl(pod, { op: 'get', part: 'work' })).url, cwd], 20 * 60_000))
+  return [out.lost, copy.failed].filter(Boolean).join('; ') || null
 }
 
 // ── When ──

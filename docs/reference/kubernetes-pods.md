@@ -88,7 +88,9 @@ each turn of its session (when it was quiet 45 seconds) and before each sleep th
   committed (a patch), and the files git neither tracks nor ignores; and the task directories' files
   outside any repository. Never packages, caches, ignored files, or Walnut's own data (notes, memory).
 
-A part whose file is the same as last time is not sent again. Each goes up with an address the
+A file named `.env` that git does not ignore is among them, as it is in the leader's own copy before a
+delete. A part whose file is the same as last time is not sent again; one that could not be packed whole
+leaves the copy before as it is, and the task's record says what is missing. Each goes up with an address the
 controller signs for that one file and fifteen minutes; the pod holds no credential, and the leader no
 cloud account. A task whose pod is gone with nothing kept on the leader (its disk was lost, not deleted)
 is opened again from this copy on the next message, over a new checkout of the newest main. Lines with
@@ -99,7 +101,8 @@ The controller's `config.json` takes `save: { bucket, region, prefix?, endpoint?
 the service account `pod-controller` of `walnut-pods`. `endpoint` is an S3-compatible store that is not
 AWS (https), with `{bucket}` in its host or not; its keys then go in the controller's environment
 (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`). Keep the bucket private, encrypted, and expire what is
-in it (the cluster here: 180 days after its last write). A controller without `save` keeps no copy.
+in it (for example 180 days after its last write), and keep older versions for a few days: only
+the newest is ever read, so a bad one can be put back by hand. A controller without `save` keeps no copy.
 
 
 `closing.ts` is the only code that deletes a pod. `pods.delete_after_days` (default 2) after its task

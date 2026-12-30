@@ -424,6 +424,15 @@ export async function dropUnusedPod(b: PodBackendConfig, name: string): Promise<
   await deps.removeHost(name)
 }
 
+/** What the cluster still lists of a pod it says is lost for good (`lost`): nothing of it was kept there. */
+export async function dropLostPod(b: PodBackendConfig, name: string): Promise<void> {
+  if (!mayClose()) throw new Error('This server closes no pods')
+  const view = (await deps.client(b).status()).pods.find((p) => p.name === name)
+  if (view && !view.lost) throw new Error(`${name} is not lost`)
+  if (view) await deps.client(b).close(name)
+  forgetPolled(b.id)
+}
+
 /** A test pod's delete (test-pods.ts dropTestPod, which knows it for one). */
 export async function closeTestPod(b: PodBackendConfig, name: string): Promise<void> {
   if (!mayClose()) throw new Error('This server closes no pods')

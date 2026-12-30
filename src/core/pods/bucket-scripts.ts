@@ -1,92 +1,144 @@
 /**
  * The scripts on a pod for its copy outside the cluster (bucket.ts): POSIX sh, run over the pod's link.
  * The copy is two files: `talk` (the conversations) and `work` (for each repository in the task
- * directories: the commits on no remote, what is not committed, and the files git does not track nor
- * ignore; and the task directories' files outside any repository). Never the packages, the caches, or
+ * directories: the commits on no remote, what is not committed, and the files git neither tracks nor
+ * ignores; and the task directories' files outside any repository). Never the packages, the caches, or
  * anything of Walnut's own data.
+ *
+ * A part is named only when it was packed whole and reads back whole: a full disk or a tar that failed
+ * must never replace a good copy with a cut one.
  */
 
-const ARCHIVE = 'tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner'
+const SKIP = '\\( -name node_modules -o -name .cache -o -name __pycache__ -o -name .venv \\) -prune'
+/** The same files give the same archive, so a part that did not change is not sent again. */
+const TAR = 'tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner'
 
-/** Builds both into a new folder. Prints `dir=`, then `talk=<sha256> <bytes>` and `work=<sha256> <bytes>` for each made; `bad=<why>` when the work is over $1 bytes. */
+/**
+ * $1 the most bytes of either part. Prints `dir=`, then for each part `talk=<sha256> <bytes>` or
+ * `badtalk=<why>`, and the same for `work`. A part with nothing in it is not named.
+ */
 export const SAVE_BUILD = `set -u
 export LC_ALL=C GIT_OPTIONAL_LOCKS=0
+MAX=$1
 H=$(cd "$HOME" && pwd -P) || exit 3
-T="$H/.local/state/open-walnut/tasks"
-sum() { sha256sum < "$1" | cut -d' ' -f1; }
+T=.local/state/open-walnut/tasks
+# What a run that was cut off left.
+rm -rf "$H"/.walnut-save.*
 D=$(mktemp -d "$H/.walnut-save.XXXXXX") || exit 3
 echo "dir=$D"
-cd "$H"
-set --  "$1"; MAX=$1
-talk=''
-for p in .claude/projects .codex/sessions; do [ -d "$p" ] && talk="$talk $p"; done
-if [ -n "$talk" ]; then
-  ${ARCHIVE} -cf - $talk 2>/dev/null | gzip -n > "$D/talk.tgz"
-  echo "talk=$(sum "$D/talk.tgz") $(wc -c < "$D/talk.tgz" | tr -d ' ')"
+cd "$H" || exit 3
+part() {
+  # $1 its name; $D/$1.tar was made with exit code $2.
+  if [ "$2" != 0 ]; then echo "bad$1=it could not be packed whole"; rm -f "$D/$1.tar"; return; fi
+  n=$(wc -c < "$D/$1.tar" | tr -d ' ')
+  if [ "$n" -gt "$MAX" ]; then echo "bad$1=it is $((n / 1048576)) MB, more than is copied"; rm -f "$D/$1.tar"; return; fi
+  if gzip -n < "$D/$1.tar" > "$D/$1.tgz" && gzip -t "$D/$1.tgz" 2>/dev/null; then
+    echo "$1=$(sha256sum < "$D/$1.tgz" | cut -d' ' -f1) $(wc -c < "$D/$1.tgz" | tr -d ' ')"
+  else echo "bad$1=it could not be packed whole"; fi
+  rm -f "$D/$1.tar"
+}
+set --
+for p in .claude/projects .codex/sessions; do [ ! -d "$p" ] || set -- "$@" "$p"; done
+if [ $# -gt 0 ]; then
+  # 1: a conversation grew while it was read. Its lines so far are whole or are read as cut.
+  ${TAR} -cf "$D/talk.tar" "$@" 2>/dev/null; c=$?; [ "$c" != 1 ] || c=0
+  part talk "$c"
 fi
-S="$D/work"; mkdir -p "$S/repos"
-if [ -d "$T" ]; then
-  find "$T" \\( -name node_modules -o -name .cache -o -name __pycache__ -o -name .venv \\) -prune -o -name .git -print -prune > "$D/git" 2>/dev/null
-  while IFS= read -r g; do
-    r=\${g%/.git}; rel=\${r#"$H"/}; o="$S/repos/$rel"; mkdir -p "$o"
+[ -d "$T" ] || exit 0
+S="$D/work"; mkdir -p "$S/repos"; bad=0
+find "$T" ${SKIP} -o -name .git -print -prune > "$D/git" 2>/dev/null
+i=0
+while IFS= read -r g; do
+  r=\${g%/.git}; i=$((i + 1)); o="$S/repos/$i"; mkdir "$o"
+  printf '%s\\n' "$r" > "$o/path"
+  git -C "$r" config --get remote.origin.url > "$o/url" 2>/dev/null || rm -f "$o/url"
+  if git -C "$r" rev-parse -q --verify HEAD > "$o/head" 2>/dev/null; then
+    git -C "$r" symbolic-ref -q --short HEAD > "$o/branch" 2>/dev/null || rm -f "$o/branch"
+    # What a new checkout has: the remotes, and for a task's own copy the commit it began at, as far
+    # as the image's checkout has it.
+    set -- --remotes
     base=$(git -C "$r" config --get walnut.base 2>/dev/null || true)
-    git -C "$r" rev-parse HEAD > "$o/head" 2>/dev/null || { rm -rf "$o"; continue; }
-    git -C "$r" symbolic-ref -q --short HEAD > "$o/branch" 2>/dev/null || true
-    git -C "$r" bundle create -q "$o/commits.bundle" --branches --tags --not --remotes $base 2>/dev/null || rm -f "$o/commits.bundle"
-    git -C "$r" diff --binary HEAD > "$o/changes.patch" 2>/dev/null; [ -s "$o/changes.patch" ] || rm -f "$o/changes.patch"
-    git -C "$r" ls-files -o --exclude-standard -z > "$o/untracked" 2>/dev/null
-    if [ -s "$o/untracked" ]; then tar -C "$r" --null -T "$o/untracked" -cf "$o/untracked.tar" 2>/dev/null; fi
-    rm -f "$o/untracked"
-  done < "$D/git"
-  find "$T" \\( -name node_modules -o -name .cache -o -name __pycache__ -o -name .venv \\) -prune -o -type d -exec test -e '{}/.git' \\; -prune -o -type f -print 2>/dev/null | sed "s|^$H/||" > "$D/files"
-  if [ -s "$D/files" ]; then tar -C "$H" -T "$D/files" -cf "$S/files.tar" 2>/dev/null; fi
-fi
-n=$(du -sb "$S" | cut -f1)
-if [ "$n" -gt "$MAX" ]; then echo "bad=its work to keep is $((n / 1048576)) MB"; exit 0; fi
-${ARCHIVE} -C "$S" -cf - . | gzip -n > "$D/work.tgz"
-echo "work=$(sum "$D/work.tgz") $(wc -c < "$D/work.tgz" | tr -d ' ')"
+    seed=$(git -C "repos/$(basename "$r")" rev-parse -q --verify HEAD 2>/dev/null || true)
+    if [ -n "$base" ]; then
+      from=$base; [ -z "$seed" ] || from=$(git -C "$r" merge-base "$base" "$seed" 2>/dev/null || echo "$base")
+      set -- "$@" "$from"
+    fi
+    if [ -n "$(git -C "$r" rev-list -n 1 HEAD --branches --not "$@" 2>/dev/null)" ]; then
+      git -C "$r" bundle create -q "$o/commits.bundle" HEAD --branches --not "$@" 2>/dev/null || bad=1
+    fi
+    git -C "$r" diff --binary HEAD > "$o/changes.patch" 2>/dev/null || bad=1
+    [ -s "$o/changes.patch" ] || rm -f "$o/changes.patch"
+  else rm -f "$o/head"; fi
+  git -C "$r" ls-files -o --exclude-standard -z > "$D/new" 2>/dev/null || bad=1
+  if [ -s "$D/new" ]; then tar -C "$r" --null -T "$D/new" -cf "$o/new.tar" 2>/dev/null || bad=1; fi
+done < "$D/git"
+find "$T" ${SKIP} -o -type d -exec test -e '{}/.git' \\; -prune -o -type f -print0 > "$D/files" 2>/dev/null
+if [ -s "$D/files" ]; then tar --null -T "$D/files" -cf "$S/files.tar" 2>/dev/null || bad=1; fi
+if [ "$bad" = 0 ]; then ${TAR} -C "$S" -cf "$D/work.tar" . 2>/dev/null; bad=$?; fi
+rm -rf "$S"
+part work "$bad"
 `
 
 /** $1 the file, $2 the address it goes to. */
 export const SAVE_PUT = `set -u
-curl -fsS --retry 2 --max-time 900 -o /dev/null -T "$1" "$2"
+curl -fsS --retry 2 --max-time 840 -o /dev/null -T "$1" "$2"
 `
 
 /** $1 a folder SAVE_BUILD made: gone. */
 export const SAVE_DROP = `case "$1" in "$HOME"/.walnut-save.*) rm -rf "$1" ;; esac`
 
-/**
- * On a new pod: $1 talk's address, $2 work's, $3 the new checkout (its repository is put back on top
- * of it), $4 the task's branch. What is already there is kept. Prints `talk=1` and `work=<repositories>`
- * for what came back, `none` for a copy that is not there.
- */
-export const RESTORE = `set -u
+const GET = `set -u
 export LC_ALL=C
 H=$(cd "$HOME" && pwd -P) || exit 3
 D=$(mktemp -d "$H/.walnut-restore.XXXXXX") || exit 3
 trap 'rm -rf "$D"' EXIT
-# 404 (or a file address with no file, in tests): there is no copy. Anything else is an error.
-get() { curl -fsS --retry 2 --max-time 900 -o "$2" "$1" 2>"$D/err" || { grep -qE ' 404|\(37\)' "$D/err" && return 1; cat "$D/err" >&2; exit 4; }; }
-if get "$1" "$D/talk.tgz"; then tar -C "$H" --skip-old-files -xzf "$D/talk.tgz" && echo "talk=1"; else echo "none=talk"; fi
-get "$2" "$D/work.tgz" || { echo "none=work"; exit 0; }
-mkdir "$D/w"; tar -C "$D/w" -xzf "$D/work.tgz"
+curl -fsS --retry 2 --max-time 840 -o "$D/part.tgz" "$1" || exit 4
+gzip -t "$D/part.tgz" || exit 5
+`
+
+/** On a new pod: $1 the address of `talk`. What is there already is kept. */
+export const RESTORE_TALK = `${GET}
+tar -C "$H" --skip-old-files -xzf "$D/part.tgz"
+`
+
+/**
+ * On a new pod: $1 the address of `work`, $2 the new checkout, which its repository is put back on.
+ * Prints `back=<repositories>`, and `lost=<what did not come back>` when something did not.
+ */
+export const RESTORE_WORK = `${GET}
+mkdir "$D/w"; tar -C "$D/w" -xzf "$D/part.tgz" || exit 5
 [ ! -f "$D/w/files.tar" ] || tar -C "$H" --skip-old-files -xf "$D/w/files.tar"
-n=0
-for o in $(cd "$D/w/repos" 2>/dev/null && find . -name head -type f | sed 's|^\\./||; s|/head$||'); do
-  r="$H/$o"; s="$D/w/repos/$o"
-  if [ ! -d "$r/.git" ]; then
-    [ -f "$s/commits.bundle" ] || continue
-    git clone -q "$s/commits.bundle" "$r" || continue
-  elif [ -f "$s/commits.bundle" ]; then
-    git -C "$r" fetch -q "$s/commits.bundle" '+refs/heads/*:refs/walnut-saved/*' || true
+n=0; lost=''
+no() { lost="$lost\${lost:+; }$1 of $p"; }
+for s in "$D/w/repos"/*/; do
+  s=\${s%/}; [ -f "$s/path" ] || continue
+  p=$(cat "$s/path"); r="$H/$p"; url=$(cat "$s/url" 2>/dev/null || true)
+  if [ ! -e "$r/.git" ]; then
+    mkdir -p "$(dirname "$r")"
+    { [ -n "$url" ] && git clone -q "$url" "$r" 2>/dev/null; } || git init -q "$r"
+    [ -z "$url" ] || git -C "$r" remote add origin "$url" 2>/dev/null || true
   fi
-  head=$(cat "$s/head"); b=$(cat "$s/branch" 2>/dev/null || true)
-  if git -C "$r" cat-file -e "$head^{commit}" 2>/dev/null; then
-    if [ "$r" = "$3" ] && [ -z "$(git -C "$r" status --porcelain)" ]; then git -C "$r" checkout -q -B "\${b:-$4}" "$head"; fi
+  if [ -f "$s/commits.bundle" ]; then
+    git -C "$r" fetch -q "$s/commits.bundle" '+HEAD:refs/walnut-saved/HEAD' '+refs/heads/*:refs/walnut-saved/heads/*' 2>/dev/null \\
+      || { git -C "$r" fetch -q origin 2>/dev/null; git -C "$r" fetch -q "$s/commits.bundle" '+HEAD:refs/walnut-saved/HEAD' '+refs/heads/*:refs/walnut-saved/heads/*' 2>/dev/null; } \\
+      || no 'the commits'
   fi
-  [ ! -f "$s/changes.patch" ] || git -C "$r" apply --whitespace=nowarn "$s/changes.patch" 2>/dev/null || echo "patch_failed=$o"
-  [ ! -f "$s/untracked.tar" ] || tar -C "$r" --skip-old-files -xf "$s/untracked.tar"
+  if [ -f "$s/head" ]; then
+    h=$(cat "$s/head"); b=$(cat "$s/branch" 2>/dev/null || true)
+    git -C "$r" cat-file -e "$h^{commit}" 2>/dev/null || git -C "$r" fetch -q origin 2>/dev/null || true
+    if [ -n "$b" ]; then git -C "$r" checkout -q -B "$b" "$h" 2>/dev/null || no 'the branch'
+    else git -C "$r" checkout -q --detach "$h" 2>/dev/null || no 'the commit it was at'; fi
+    git -C "$r" for-each-ref --format='%(refname) %(objectname)' refs/walnut-saved/heads | while read -r ref id; do
+      k=\${ref#refs/walnut-saved/heads/}
+      git -C "$r" show-ref -q --verify "refs/heads/$k" || git -C "$r" update-ref "refs/heads/$k" "$id"
+      git -C "$r" update-ref -d "$ref"
+    done
+    git -C "$r" update-ref -d refs/walnut-saved/HEAD 2>/dev/null || true
+  fi
+  [ ! -f "$s/changes.patch" ] || git -C "$r" apply --whitespace=nowarn "$s/changes.patch" 2>/dev/null || { cp "$s/changes.patch" "$r.uncommitted.patch"; no 'the uncommitted changes (kept beside it as a .uncommitted.patch)'; }
+  [ ! -f "$s/new.tar" ] || tar -C "$r" --skip-old-files -xf "$s/new.tar" || no 'the new files'
   n=$((n + 1))
 done
-echo "work=$n"
+echo "back=$n"
+[ -z "$lost" ] || echo "lost=$lost"
 `

@@ -8,7 +8,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { RESTORE, SAVE_BUILD, SAVE_DROP, SAVE_PUT } from '../../../src/core/pods/bucket-scripts.js'
+import { RESTORE_TALK, RESTORE_WORK, SAVE_BUILD, SAVE_DROP, SAVE_PUT } from '../../../src/core/pods/bucket-scripts.js'
 import { linesOf } from '../../../src/core/pods/scripts.js'
 
 let root: string
@@ -39,44 +39,80 @@ describe('a pod\'s copy', () => {
     git(home, repo, 'checkout', '-qb', 'walnut/t1'); git(home, repo, 'config', 'walnut.base', base)
     write(path.join(repo, 'b.txt'), 'two\n'); git(home, repo, 'add', '-A'); git(home, repo, 'commit', '-qm', 'two')
     write(path.join(repo, 'a.txt'), 'one, changed\n')
-    write(path.join(repo, 'new.txt'), 'not added\n')
+    write(path.join(repo, 'new file.txt'), 'not added\n')
     write(path.join(repo, 'node_modules/x/index.js'), 'ignored\n'); write(path.join(repo, '.gitignore'), 'node_modules\n')
     write(path.join(task, 'notes.md'), 'a note\n')
+    const other = path.join(task, 'side copy')
+    execFileSync('git', ['clone', '-q', remote, other], { env: env(home) })
+    git(home, other, 'checkout', '-q', '--detach'); write(path.join(other, 'c.txt'), 'three\n'); git(home, other, 'add', '-A'); git(home, other, 'commit', '-qm', 'side')
+    execFileSync('git', ['init', '-q', path.join(task, 'empty')]); write(path.join(task, 'empty', 'first.txt'), 'no commit yet\n')
     write(path.join(home, '.claude/projects/-demo/s1.jsonl'), '{"type":"user"}\n')
     write(path.join(home, '.open-walnut/notes/private.md'), 'never copied\n')
 
     const out = linesOf(sh(home, SAVE_BUILD, [String(1024 ** 3)]))
     expect(out.talk).toMatch(/^[0-9a-f]{64} \d+$/)
     expect(out.work).toMatch(/^[0-9a-f]{64} \d+$/)
-    // The same home gives the same files: a turn that changed nothing uploads nothing.
-    const again = linesOf(sh(home, SAVE_BUILD, [String(1024 ** 3)]))
-    expect([again.talk, again.work]).toEqual([out.talk, out.work])
     const store = path.join(root, 'store'); fs.mkdirSync(store)
     for (const part of ['talk', 'work']) sh(home, SAVE_PUT, [`${out.dir}/${part}.tgz`, `file://${store}/${part}.tgz`])
-    sh(home, SAVE_DROP, [out.dir]); sh(home, SAVE_DROP, [again.dir])
+    // The same home gives the same files (a turn that changed nothing sends nothing), and a run cut off before leaves nothing.
+    const again = linesOf(sh(home, SAVE_BUILD, [String(1024 ** 3)]))
+    expect([again.talk, again.work]).toEqual([out.talk, out.work])
+    expect(fs.readdirSync(home).filter((n) => n.startsWith('.walnut-save'))).toEqual([path.basename(again.dir)])
+    sh(home, SAVE_DROP, [again.dir])
     expect(fs.readdirSync(home).filter((n) => n.startsWith('.walnut-save'))).toEqual([])
-    const listing = execFileSync('tar', ['-tzf', `${store}/work.tgz`], { encoding: 'utf8' })
-    expect(listing).not.toContain('node_modules')
-    expect(listing).not.toContain('private.md')
+    const inside = fs.mkdtempSync(path.join(root, 'look-'))
+    execFileSync('tar', ['-C', inside, '-xzf', `${store}/work.tgz`])
+    const all = execFileSync('sh', ['-c', 'cd "$1" && find . -name "*.tar" -exec tar -tf {} \\;', 'sh', inside], { encoding: 'utf8' })
+    expect(all).toContain('new file.txt')
+    expect(all).not.toContain('node_modules')
+    expect(all).not.toContain('private.md')
 
     // A new pod: a fresh checkout of main, as a new pod's open makes it.
     const home2 = path.join(root, 'home2'); const repo2 = path.join(home2, '.local/state/open-walnut/tasks/t1/demo')
     execFileSync('git', ['clone', '-q', remote, repo2], { env: env(home2) })
     git(home2, repo2, 'checkout', '-qb', 'walnut/t1')
-    const back = linesOf(sh(home2, RESTORE, [`file://${store}/talk.tgz`, `file://${store}/work.tgz`, repo2, 'walnut/t1']))
-    expect(back).toMatchObject({ talk: '1', work: '1' })
+    sh(home2, RESTORE_TALK, [`file://${store}/talk.tgz`])
+    expect(linesOf(sh(home2, RESTORE_WORK, [`file://${store}/work.tgz`, repo2]))).toEqual({ back: '3' })
+    // Another checkout it had made, on no branch, and one with no commit yet.
+    const side = path.join(home2, '.local/state/open-walnut/tasks/t1/side copy')
+    expect(git(home2, side, 'log', '-1', '--format=%s')).toBe('side')
+    expect(fs.readFileSync(path.join(home2, '.local/state/open-walnut/tasks/t1/empty/first.txt'), 'utf8')).toBe('no commit yet\n')
     expect(fs.readFileSync(path.join(home2, '.claude/projects/-demo/s1.jsonl'), 'utf8')).toContain('user')
     expect(git(home2, repo2, 'log', '-1', '--format=%s')).toBe('two')
     expect(git(home2, repo2, 'symbolic-ref', '--short', 'HEAD')).toBe('walnut/t1')
     expect(fs.readFileSync(path.join(repo2, 'a.txt'), 'utf8')).toBe('one, changed\n')
-    expect(fs.readFileSync(path.join(repo2, 'new.txt'), 'utf8')).toBe('not added\n')
+    expect(fs.readFileSync(path.join(repo2, 'new file.txt'), 'utf8')).toBe('not added\n')
     expect(fs.readFileSync(path.join(home2, '.local/state/open-walnut/tasks/t1/notes.md'), 'utf8')).toBe('a note\n')
   })
-  it('says none for a copy that is not there, and stops at its size', () => {
-    const home = path.join(root, 'h'); fs.mkdirSync(home)
-    const store = path.join(root, 'empty'); fs.mkdirSync(store)
-    expect(linesOf(sh(home, RESTORE, [`file://${store}/talk.tgz`, `file://${store}/work.tgz`, path.join(home, 'x'), 'b']))).toMatchObject({ none: 'work' })
-    write(path.join(home, '.local/state/open-walnut/tasks/t/big.bin'), 'x'.repeat(4096))
-    expect(linesOf(sh(home, SAVE_BUILD, ['100'])).bad).toMatch(/its work to keep/)
+  it('a part too large, or one that cannot be packed whole, is named bad and never as made', () => {
+    const home = path.join(root, 'h')
+    write(path.join(home, '.claude/projects/-d/s.jsonl'), '{}\n')
+    write(path.join(home, '.local/state/open-walnut/tasks/t/big.bin'), 'x'.repeat(40_000))
+    const out = linesOf(sh(home, SAVE_BUILD, ['20000']))
+    expect(out.badwork).toMatch(/more than is copied/)
+    expect(out.work).toBeUndefined()
+    expect(out.talk).toMatch(/^[0-9a-f]{64} /)
+    // tar that fails half way (a full disk): the copy before stays the copy.
+    const bin = path.join(root, 'bin'); write(path.join(bin, 'tar'), '#!/bin/sh\necho cut\nexit 2\n'); fs.chmodSync(path.join(bin, 'tar'), 0o755)
+    const r = spawnSync('sh', ['-c', SAVE_BUILD, 'sh', '1000000'], { env: { ...env(home), PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' })
+    expect(linesOf(r.stdout)).toMatchObject({ badtalk: 'it could not be packed whole', badwork: 'it could not be packed whole' })
+    expect(linesOf(r.stdout).talk).toBeUndefined()
+  })
+  it('a download that is missing or cut is an error, not an empty restore', () => {
+    const home = path.join(root, 'h2'); fs.mkdirSync(home)
+    expect(() => sh(home, RESTORE_WORK, [`file://${root}/none.tgz`, path.join(home, 'x')])).toThrow(/exit 4/)
+    write(path.join(root, 'cut.tgz'), 'not gzip')
+    expect(() => sh(home, RESTORE_TALK, [`file://${root}/cut.tgz`])).toThrow(/exit 5/)
+  })
+  it('changes that do not apply any more are kept beside the checkout and said', () => {
+    const home = path.join(root, 'h3'); const repo = path.join(home, '.local/state/open-walnut/tasks/t/demo')
+    execFileSync('git', ['init', '-q', '-b', 'main', repo]); write(path.join(repo, 'a'), '1\n'); git(home, repo, 'add', '-A'); git(home, repo, 'commit', '-qm', 'one')
+    write(path.join(repo, 'a'), '2\n')
+    const out = linesOf(sh(home, SAVE_BUILD, [String(1024 ** 3)]))
+    fs.copyFileSync(`${out.dir}/work.tgz`, path.join(root, 'w.tgz'))
+    const home2 = path.join(root, 'h4'); const repo2 = path.join(home2, '.local/state/open-walnut/tasks/t/demo')
+    execFileSync('git', ['init', '-q', '-b', 'main', repo2]); write(path.join(repo2, 'a'), 'x\n')
+    const back = linesOf(sh(home2, RESTORE_WORK, [`file://${root}/w.tgz`, repo2]))
+    expect(back.lost).toContain('demo')
   })
 })
