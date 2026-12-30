@@ -44,6 +44,8 @@ export interface OverlayLayerOptions {
   onEscape?(e: KeyboardEvent): boolean;
   /** Default true: Tab cycles inside the layer's first ref. */
   trapFocus?: boolean;
+  /** With the focus on none of its stops yet, Tab takes the first one from this element on (Shift+Tab the one before it): what the layer opened at. None: its first stop. */
+  tabFrom?(): Element | null;
   /** The click after a press that closed this layer goes through (a light confirm, where the
    *  press outside means "do that instead"). Default false: it is swallowed. */
   passOutsideClick?: boolean;
@@ -135,15 +137,29 @@ function overlayTabStops(root: HTMLElement): HTMLElement[] {
 /**
  * Moves the focus to the next of `stops` (the one before, with `back`), round the ends, and returns
  * the element that holds the focus then; null when none of them can take it. A stop that cannot
- * take the focus is passed over (utils/focus-walk.ts).
+ * take the focus is passed over (utils/focus-walk.ts). One in full sight where it stands is not scrolled to: "nearest" counts a
+ * key pinned at the top as covered by the room kept for what is pinned there, and moved the words under it at every Tab.
  */
-function walkStops(stops: HTMLElement[], back: boolean): Element | null {
+function walkStops(stops: HTMLElement[], back: boolean, start: Element | null = null): Element | null {
   const at = stops.indexOf((typeof document !== 'undefined' ? document.activeElement : null) as HTMLElement);
-  // From outside the list (the layer's trigger): Tab takes the first stop, Shift+Tab the last.
-  const from = at < 0 ? (back ? stops.length - 1 : 0) : (back ? at - 1 : at + 1);
+  // From outside the list (the layer's trigger): Tab takes the first stop from `start` on, Shift+Tab the one before it (none: the first, the last).
+  const first = start ? Math.max(0, stops.findIndex((s) => start.contains(s) || !!(start.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING))) : 0;
+  const from = at < 0 ? (back ? first - 1 : first) : (back ? at - 1 : at + 1);
   const held = focusStopFrom(stops, from, back, { preventScroll: true }) as HTMLElement | null;
-  held?.scrollIntoView?.({ block: 'nearest' });
+  if (held && !inFullSight(held)) held.scrollIntoView?.({ block: 'nearest' });
   return held;
+}
+
+/** Nothing covers or cuts `el` where it stands, at the middle of each of its sides; one that is pinned there: at its middle. */
+function inFullSight(el: HTMLElement): boolean {
+  if (typeof document.elementFromPoint !== 'function' || typeof el.getBoundingClientRect !== 'function') return false;
+  const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+  if (r.width < 4 || r.height < 4) return false;
+  const shows = (px: number, py: number) => { const hit = document.elementFromPoint(px, py); return !!hit && el.contains(hit); };
+  if (!shows(x, y)) return false;
+  // Pinned, no scroll shows more of it.
+  for (let up: Element | null = el; up; up = up.parentElement) if (getComputedStyle(up).position === 'sticky') return true;
+  return shows(x, r.top + 1) && shows(x, r.bottom - 1) && shows(r.left + 1, y) && shows(r.right - 1, y);
 }
 
 /** The Tab walk of a layer whose keys a component handles itself (the plugin dialog): the same walk, on `root`. */
@@ -162,7 +178,7 @@ function cycleTab(e: KeyboardEvent): void {
   // A layer that lists no stop is not a trap: Tab stays the page's. One whose stops all refuse still holds Tab.
   if (stops.length === 0) return;
   e.preventDefault();
-  walkStops(stops, e.shiftKey);
+  walkStops(stops, e.shiftKey, top.opts.current.tabFrom?.() ?? null);
 }
 
 function onKeyDownCapture(e: KeyboardEvent): void {

@@ -1,8 +1,7 @@
 /**
- * The threads he watches, one key each, in the middle of the bar over the Threads list (experiment threads_watch_bar; 2026-12-28,
- * the user: "show each watched one in the global bar, so that when I want to monitor some thread I can"). A key has the thread's
- * name and, from the first word written on it for him until he has it in sight here, the red dot (core/org/thread-watch-news.ts). A press
- * opens the thread's whole card under the key (ThreadRefCard.tsx); the list under it stays as it is.
+ * The threads he watches, one key each, in the middle of the bar over the Threads list (experiment threads_watch_bar), so
+ * what he follows is in sight whatever the list shows. A key has the thread's name and, from the first word written on it for him
+ * until he has it in sight here, the red dot (core/org/thread-watch-news.ts). A press opens the thread's whole card under the key (ThreadRefCard.tsx); the list under it stays as it is.
  *
  * Nothing here moves by itself: the keys stand in the order he watched them, or dragged them into, whatever happens on them; the
  * dot has its seat while it is out; and the bar stays one line tall, for the keys with no room stand under "+3" at the end (with a

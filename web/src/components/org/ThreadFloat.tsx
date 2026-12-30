@@ -8,7 +8,7 @@ import { createPortal } from 'react-dom';
 import { useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
-import { landOnDecision } from './land-on-decision';
+import { landedAt, landOnDecision } from './land-on-decision';
 import '@/styles/top-thread-row.css';
 
 /** The most the floating card takes of the window's height: it never fills the screen (rule 8). */
@@ -65,6 +65,8 @@ export function ThreadFloat({ id, testId, anchorRef, insideRef, boundsRef, width
   useOverlayLayer({
     open: true,
     refs: [floatRef, anchorRef, ...(insideRef ? [insideRef] : [])],
+    // Opened to be read, the keys start at what he reads, not at the card's head far above it.
+    tabFrom: () => (since !== undefined && floatRef.current ? landedAt(floatRef.current) : null),
     closeOnEscape: () => (fieldIn(floatRef.current) ? 'if-unclaimed' : true),
     onClose,
   });

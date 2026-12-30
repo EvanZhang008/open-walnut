@@ -277,9 +277,25 @@ for (const light of [false, true]) test(`an answer filed after it was said is wh
   await shot(page, `read-16-late${light ? '-light' : ''}`)
   const was = await top()
   expect(was, 'far down a long card').toBeGreaterThan(300)
-  await page.keyboard.press('Tab')
-  await framesDrawn(page, 10)
-  expect(Math.abs(await top() - was), 'a Tab').toBeLessThan(200)
+  // The keys start at the new words: the first Tabs are on its own keys, and nothing moves (2026-12-30: the first went to the card's
+  // head, the second took a lighter card to its top).
+  for (const press of ['Tab', 'Tab', 'Shift+Tab']) {
+    await page.keyboard.press(press)
+    await framesDrawn(page, 10)
+    expect(Math.abs(await top() - was), press).toBeLessThanOrEqual(1)
+    expect(await whole(words), press).toBe(true)
+    expect(await float.locator('[data-said-at], .org-thread-box').filter({ has: page.locator(':focus') }).last().textContent(), press).toContain(light ? 'And it holds water.' : 'The pond is dug.')
+  }
+  // Nor on the way round, over what is pinned under them and over them.
+  if (!light) {
+    const onEye = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.testid === 'org-thread-watch')
+    for (let i = 0; i < 25 && !(await onEye()); i++) {
+      await page.keyboard.press('Tab')
+      await framesDrawn(page, 4)
+      expect(Math.abs(await top() - was), `Tab ${i + 1} on the way round`).toBeLessThanOrEqual(1)
+    }
+    expect(await onEye()).toBe(true)
+  }
   await float.getByRole('button', { name: 'Reply', exact: true }).last().click()
   await framesDrawn(page, 20)
   await shot(page, `read-17-reply${light ? '-light' : ''}`)

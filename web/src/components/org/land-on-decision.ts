@@ -109,7 +109,7 @@ export const forHimIn = (card: HTMLElement): HTMLElement | null => card.querySel
 
 /**
  * The first thing on a card of Requests that waits for him, a message to read or a decision to make, when the card from
- * its own top would not show it; null: it is in sight there (2026-12-24, the user, scrolling for it: "which one is unread").
+ * its own top would not show it; null: it is in sight there.
  * `head`: what stays pinned over it, the card's name and its Request's.
  */
 export function forHimPastEnd(card: HTMLElement, room: number): { decision: HTMLElement; head: number } | null {
@@ -139,6 +139,17 @@ function fillTo(box: HTMLElement, card: HTMLElement, at: number): void {
   if (Math.abs(lacks - had) > 1) ground.style.setProperty('--land-room', `${lacks}px`);
 }
 
+/** What each box was last brought to. */
+const landed = new WeakMap<HTMLElement, Element>();
+/** What of the card in `box` he reads now: what it was brought to, while that is in sight, else the first message there; null: the card stands at its top. */
+export function landedAt(box: HTMLElement): Element | null {
+  const view = box.getBoundingClientRect(), card = box.querySelector<HTMLElement>('.org-thread'), at = landed.get(box);
+  if (!card || box.scrollTop <= 1) return null;
+  const top = view.top + pinnedOf(card).under, shows = (el: Element) => { const r = el.getBoundingClientRect(); return r.height > 0 && r.bottom > top && r.top < view.bottom; };
+  if (at && box.contains(at) && shows(at)) return at;
+  return [...card.querySelectorAll<HTMLElement>(SAID)].find(shows) ?? null;
+}
+
 /**
  * The card just put in `box` starts at its top, or, waiting on him, with its decision in sight, kept there until
  * he does something; one that says an answer of his did not arrive starts at that. It fills the box as long as it
@@ -159,7 +170,8 @@ export function landOnDecision(box: HTMLElement, since?: string, had: ReadonlySe
     // A message is brought up as it stands; a decision's long words give way to its choices.
     const decision = at, asks = !!at?.matches(DECISION);
     fillTo(box, card, decision ? box.scrollTop : 0);
-    if (!decision) return;
+    if (!decision) { landed.delete(box); return; }
+    landed.set(box, decision);
     // The card's head and its last rows stay pinned over its words: what they cover is not in sight.
     const pinned = pinnedOf(card), { foot } = pinned, view = box.getBoundingClientRect(), end = Math.min(view.bottom, foot);
     const over = box.querySelector<HTMLElement>(FLOAT_HEAD)?.offsetHeight ?? 0;
