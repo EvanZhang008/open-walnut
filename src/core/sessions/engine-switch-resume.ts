@@ -27,6 +27,7 @@ import { engineCaps, isAcpEngine, resolveEngine } from '../agents/engine-registr
 import { normalizeHost } from '../transfer/planner.js';
 import { isSupersededSession } from './engine-switch-marker.js';
 import { takeoverPlace } from './engine-switch-place.js';
+import { transcriptPointer } from './transcript-pointer.js';
 import {
   CARRY_WINDOW_SHARE, ENGINE_SWITCH_HINT, estimateTokens, readActiveContext, renderOwnTurns, type ActiveContext,
 } from './engine-switch-context.js';
@@ -70,7 +71,7 @@ function hasSwitchHint(m: SessionHistoryMessage): boolean {
  * is gone from its context).
  */
 function ownPart(ctx: ActiveContext, resumed: boolean): SessionHistoryMessage[] | null {
-  if (!resumed) return ctx.compacted ? null : ctx.messages;
+  if (!resumed) return ctx.compacted || ctx.missing ? null : ctx.messages;
   let at = -1;
   for (let i = ctx.messages.length - 1; i >= 0; i--) if (hasSwitchHint(ctx.messages[i])) { at = i; break; }
   if (at < 0) return null;
@@ -123,6 +124,7 @@ export async function planResume(args: {
   model?: string;
   windowTokens: number;
   transcriptPath?: string;
+  transcriptGaps?: string[];
 }): Promise<{ plan?: ResumePlan; reason: string }> {
   const { active, activeCtx, rows, engine, host } = args;
   const byId = new Map(rows.map((r) => [r.claudeSessionId, r]));
@@ -152,7 +154,7 @@ export async function planResume(args: {
     const started = next.engineSwitch?.fromSessionId === at.claudeSessionId || (lost && !next.engineSwitch && !next.resumedBySwitch);
     const resumed = next.resumedBySwitch?.fromSessionId === at.claudeSessionId;
     if (!started && !resumed) return { reason: 'a later session did not take over from it' };
-    if (!resumed && (next.engineSwitch?.trimmedTurns ?? 0) > 0) return { reason: 'a later switch left older turns out' };
+    if (!resumed && ((next.engineSwitch?.trimmedTurns ?? 0) > 0 || next.engineSwitch?.partial)) return { reason: 'a later switch left older turns out' };
     links.push({ rec: next, resumed });
     at = next;
   }
@@ -181,7 +183,7 @@ export async function planResume(args: {
   const header = [
     `You are back on this task after it ran on ${engines}. Below are the ${missedTurns} turn${missedTurns === 1 ? '' : 's'} you missed, in order (the newest last); `
       + 'everything before them you already have. Continue from where it stands; do not redo work already done. The user\'s new message, when there is one, follows.',
-    ...(args.transcriptPath ? [`The full transcript of the task is at ${args.transcriptPath}; if you find you do not hold the earlier conversation, read it there.`] : []),
+    ...(args.transcriptPath ? [transcriptPointer(args.transcriptPath, args.transcriptGaps)] : []),
     'Paths, branches and results in it are from this same task; check live state before relying on it.',
   ].join(' ');
   const text = `${header}\n\n${parts.join('\n\n') || '[The other engine held no turns.]'}`;

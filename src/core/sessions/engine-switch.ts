@@ -76,6 +76,7 @@ import {
   CARRY_WINDOW_SHARE, ENGINE_SWITCH_HINT, estimateTokens, readActiveContext, readCachedContext, renderCarriedContext, toolWords, renderResumedMoveContext, targetWindowTokens,
   owedLine, unansweredPersonWords,
 } from './engine-switch-context.js';
+import { transcriptPointer } from './transcript-pointer.js';
 
 /** How long a switch waits to read what a failed start's session still owes the user. */
 const OWED_READ_MS = 5_000;
@@ -1091,7 +1092,7 @@ async function handOver(
       marks: true,
       fromSessionId: old.claudeSessionId, ...(old.engine ? { fromEngine: old.engine } : {}),
       ...((old.cliModel || old.model || old.acpModel) ? { fromModel: old.cliModel || old.model || old.acpModel } : {}),
-      at, carriedTurns: prepared.carried.carriedTurns, trimmedTurns: prepared.carried.trimmedTurns,
+      at, carriedTurns: prepared.carried.carriedTurns, trimmedTurns: prepared.carried.trimmedTurns, carriedAs: prepared.carriedAs, ...(prepared.carried.partial ? { partial: true as const } : {}),
       compacted: prepared.compacted, ...(prepared.transcriptPath ? { transcriptPath: prepared.transcriptPath } : {}),
       ...(state.move ? { fromHost: normalizeHost(old.host), ...(old.cwd ? { fromCwd: old.cwd } : {}), ...(prepared.leftCopies?.length ? { leftCopies: prepared.leftCopies } : {}) } : {}),
     },
@@ -1299,11 +1300,18 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   const left = await contextFingerprint(ctx.messages);
   const readMs = Date.now() - t0;
   let transcriptError: unknown;
-  const transcriptPath = await writeTaskTranscript(task, rows, host, state.id, lostHost ? { cachedFrom: lostHost } : undefined).catch((err: unknown) => {
+  const transcript = await writeTaskTranscript(task, rows, host, state.id, lostHost ? { cachedFrom: lostHost } : undefined).catch((err: unknown) => {
     log.session.warn('engine switch: the full transcript could not be written', { taskId: task.id, error: err instanceof Error ? err.message : String(err) });
     transcriptError = err;
     return undefined;
   });
+  const transcriptPath = transcript?.path;
+  const transcriptGaps = transcript?.gaps.length ? { transcriptGaps: transcript.gaps } : {};
+  if (ctx.missing || transcript?.gaps.length) {
+    log.session.warn('engine switch: the earlier conversation could not be read back to its start; the new session is told', {
+      taskId: task.id, switchId: state.id, ...(ctx.missing ? { missing: ctx.missing } : {}), transcriptGaps: transcript?.gaps.length ?? 0,
+    });
+  }
   const transcriptMs = Date.now() - t0 - readMs;
   // A move that carries the engine's records never goes without the whole transcript: the new session is told
   // to read it for what the text leaves out (design, section 11: a transcript that failed must stop the move).
@@ -1346,7 +1354,7 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   // prefix. Never on a move: the work was set up anew in another place.
   const planned = state.move ? { reason: 'a move starts a new session' } : state.brief ? { reason: 'a brief starts a new session' } : await planResume({
     active: old, activeCtx: ctx, rows, engine, host, cwd, model: kept.model, windowTokens: window,
-    ...(transcriptPath ? { transcriptPath } : {}),
+    ...(transcriptPath ? { transcriptPath } : {}), ...transcriptGaps,
   }).catch((err: unknown) => ({ reason: `the check failed: ${err instanceof Error ? err.message : String(err)}` }));
   log.session.info(`engine switch: ${'plan' in planned && planned.plan ? 'resumes the earlier session' : 'starts a new session'}`, {
     taskId: task.id, switchId: state.id, engine, reason: planned.reason, readMs, transcriptMs, planMs: Date.now() - t0 - readMs - transcriptMs,
@@ -1360,9 +1368,9 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   // turns it took back: the fork starts at the point it went back to, as every copy of it does (copy-source.ts).
   const forkCut = fork ? await (await import('./copy-source.js')).pendingCutOf(old).catch(() => undefined) : undefined;
   const brief = state.brief ? await briefOf(task, old, ctx.messages, oldHost) : undefined;
-  const carried = fork && moveMeta ? renderResumedMoveContext(ctx.messages, moveMeta, { ...(transcriptPath ? { transcriptPath } : {}), ...(records?.resumed?.asOf ? { copyAsOf: records.resumed.asOf } : {}) }) : await renderCarriedContext(ctx.messages, {
+  const carried = fork && moveMeta ? renderResumedMoveContext(ctx.messages, moveMeta, { ...(transcriptPath ? { transcriptPath } : {}), ...transcriptGaps, ...(records?.resumed?.asOf ? { copyAsOf: records.resumed.asOf } : {}) }) : await renderCarriedContext(ctx.messages, {
     fromEngine: resolveEngine(old.engine), fromModel: old.cliModel || old.model || old.acpModel || undefined,
-    toEngine: engine, ...(transcriptPath ? { transcriptPath } : {}),
+    toEngine: engine, ...(transcriptPath ? { transcriptPath } : {}), ...transcriptGaps, ...(ctx.missing ? { missing: ctx.missing } : {}),
     ...(ctx.rawTranscriptPath ? { rawTranscriptPath: hostPath(ctx.rawTranscriptPath, oldHost, host) } : {}), compacted: ctx.compacted,
     ...(moveMeta ? { move: moveMeta } : {}),
     ...(!moveMeta && state.to.cwd && cwd ? { folder: { to: cwd, ...(old.cwd ? { from: old.cwd } : {}) } } : {}),
@@ -1385,14 +1393,14 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   const unread = (await tracker.getSessionByClaudeId(old.claudeSessionId).catch(() => undefined))?.switchContext?.text;
   const budget = Math.floor(window * CARRY_WINDOW_SHARE);
   // One budget for everything the next message carries (review round 5: two blocks each under it
-  // could pass the window together): over it, the task's whole transcript (written above for this
+  // could pass the window together): over it, the task's transcript (written above for this
   // switch) is named instead.
   let dropped = false;
   const fit = (parts: string[]): string[] => {
     if (!transcriptPath || estimateTokens(parts.join('\n')) <= budget) return parts;
     dropped = true;
     log.session.info('engine switch: the carried context does not fit the target window; it points at the transcript', { taskId: task.id, budget });
-    return [renderHintBlock(ENGINE_SWITCH_HINT, `The conversation carried from the engines before is too long for this engine's context window, so it is not repeated here. The task's whole transcript is at ${transcriptPath}: read the parts you need before you go on.${cut}`)];
+    return [renderHintBlock(ENGINE_SWITCH_HINT, `The conversation carried from the engines before is too long for this engine's context window, so it is not repeated here: read the parts you need before you go on. ${transcriptPointer(transcriptPath, transcript?.gaps)}${cut}`)];
   };
   const blocks = fit(unread
     ? [...(ctx.messages.some((m) => m.role === 'user' || m.role === 'assistant') ? [renderHintBlock(ENGINE_SWITCH_HINT, carried.text)] : []),
@@ -1402,7 +1410,7 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   // continued after all, the move's own lines), so a move that is done has lost nothing.
   if (guardsConversation(state) && !fork) {
     const short = await carryShortfall(ctx, { from: old.engine, to: engine, windowTokens: window, ...(unread ? { unread } : {}) });
-    if (short || dropped || carried.trimmedTurns > 0) throw lossRefusal(short, host, switchError, true).as;
+    if (short || dropped || carried.partial) throw lossRefusal(short, host, switchError, true).as;
   }
   if (carried.trimmedTurns > 0) {
     // The user is told in the session (a system row) as well as the model in its context.
@@ -1420,8 +1428,9 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   // The switch's own, else what the old session ran in, never wider (carried-permission.ts).
   const { mode, codexPreset } = state.to.permission_mode ? { mode: state.to.permission_mode, codexPreset: undefined } : await carriedPermission(old, engine, host);
   const { model, effort, subagentModel } = kept;
+  const carriedAs = fork ? 'transcript' as const : brief ? 'brief' as const : 'text' as const;
   return {
-    message, context: words ? undefined : blocks.join('\n'), cwd, carried, transcriptPath, compacted: ctx.compacted, source: ctx.source, mode, codexPreset, model, effort, subagentModel, left, moved, files, returnedInto, clearable, leftCopies, records, running: running.items,
+    carriedAs, message, context: words ? undefined : blocks.join('\n'), cwd, carried, transcriptPath, compacted: ctx.compacted, source: ctx.source, mode, codexPreset, model, effort, subagentModel, left, moved, files, returnedInto, clearable, leftCopies, records, running: running.items,
     ...(fork ? { fork, ...(forkCut ? { forkCut } : {}) } : {}),
     ...(resume && resumeBlock ? { resume: { ...resume, message: words ? composeHinted(words, { before: [resumeBlock], after: [] }) : '', context: words ? undefined : resumeBlock } } : {}),
   };

@@ -4377,6 +4377,10 @@ export interface SessionRecord {
   engineSwitch?: {
     fromSessionId: string; fromEngine?: SessionEngine; fromModel?: string; at: string;
     carriedTurns: number; trimmedTurns: number; compacted?: boolean; transcriptPath?: string;
+    /** How the conversation came: the old transcript itself continued, its text in the first message, or a brief of it (absent: before this was kept). */
+    carriedAs?: 'transcript' | 'text' | 'brief';
+    /** The text it started from was not all of the old session's context (cut to fit, or its start could not be read). */
+    partial?: true;
     /** Set when the switch moved the task to another host (task_move): where it ran before. */
     fromHost?: string; fromCwd?: string;
     /** A move: the task directory's repositories as they left `fromHost`, so a move back returns

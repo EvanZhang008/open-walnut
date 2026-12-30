@@ -52,6 +52,8 @@ export interface TranscriptMeta {
   engine: string;
   host: string;
   cwd?: string;
+  /** What of this session the text does not hold (engine-switch-io.ts writeTaskTranscript). */
+  gap?: string;
 }
 
 /** The whole conversation as markdown. Thinking is left out (it is the old model's scratch work). */
@@ -59,7 +61,7 @@ export function renderTranscriptMarkdown(messages: readonly SessionHistoryMessag
   const body = messages
     .filter((m) => m.text.trim() || (m.tools?.length ?? 0) > 0)
     .map((m) => renderMessage(m, TOOL_RESULT_CHARS_FULL));
-  return `${transcriptHeader(messages, meta)}\n${body.join('\n\n')}\n`;
+  return transcriptMarkdown(body, turnCount(messages), meta);
 }
 
 /**
@@ -69,6 +71,11 @@ export function renderTranscriptMarkdown(messages: readonly SessionHistoryMessag
 export async function renderTranscriptMarkdownChunked(
   messages: readonly SessionHistoryMessage[], meta: TranscriptMeta, sliceSize = 200,
 ): Promise<string> {
+  return transcriptMarkdown([await renderTranscriptRows(messages, sliceSize)], turnCount(messages), meta);
+}
+
+/** `messages` as the transcript's text with no header: one part of a session read a window at a time. */
+export async function renderTranscriptRows(messages: readonly SessionHistoryMessage[], sliceSize = 200): Promise<string> {
   const body: string[] = [];
   for (let i = 0; i < messages.length; i += sliceSize) {
     for (const m of messages.slice(i, i + sliceSize)) {
@@ -76,15 +83,24 @@ export async function renderTranscriptMarkdownChunked(
     }
     await new Promise<void>((resolve) => setImmediate(resolve));
   }
-  return `${transcriptHeader(messages, meta)}\n${body.join('\n\n')}\n`;
+  return body.join('\n\n');
 }
 
-function transcriptHeader(messages: readonly SessionHistoryMessage[], meta: TranscriptMeta): string {
+/** Messages to the session: what the transcript's header counts as turns. */
+export const turnCount = (messages: readonly SessionHistoryMessage[]): number => messages.filter((m) => m.role === 'user' && !m.injected).length;
+
+/** One session's transcript of `turns` turns, from its parts oldest first (renderTranscriptRows). */
+export function transcriptMarkdown(parts: readonly string[], turns: number, meta: TranscriptMeta): string {
+  return `${transcriptHeader(turns, meta)}\n${parts.filter(Boolean).join('\n\n')}\n`;
+}
+
+function transcriptHeader(turns: number, meta: TranscriptMeta): string {
   return [
     `# Conversation transcript: ${meta.title}`,
     '',
     `Engine: ${meta.engine}. Host: ${meta.host}.${meta.cwd ? ` Directory: ${meta.cwd}.` : ''}`,
-    `Turns: ${messages.filter((m) => m.role === 'user' && !m.injected).length}. Tool results are cut to ${TOOL_RESULT_CHARS_FULL} characters.`,
+    `Turns: ${turns}. Tool results are cut to ${TOOL_RESULT_CHARS_FULL} characters.`,
+    ...(meta.gap ? [`Not the whole conversation: ${meta.gap}.`] : []),
     '',
   ].join('\n');
 }

@@ -867,7 +867,7 @@ describe('engine switch inside a task', () => {
     const pi = await requestEngineSwitch({ taskId, engine: 'pi', source: 'ui' });
     const ctx = (await getSessionByClaudeId(pi.sessionId!))?.switchContext?.text ?? '';
     expect(ctx).toContain('too long for this engine');
-    expect(ctx).toMatch(/transcript is at \S+/);
+    expect(ctx).toMatch(/The full transcript, from the very start, is at \S+/);
     expect(ctx).not.toContain('BRAVO line 8000');
   });
 

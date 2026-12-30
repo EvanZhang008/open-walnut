@@ -1,5 +1,5 @@
 /**
- * The engine switch's reads and writes (engine-switch.ts): the task's whole transcript
+ * The engine switch's reads and writes (engine-switch.ts): the task's transcript
  * written on the target host, and the old session's waiting queue rows taken off and
  * put back.
  */
@@ -10,6 +10,7 @@ import { engineCaps } from '../agents/engine-registry.js';
 import { LOCAL_HOST, normalizeHost } from '../transfer/planner.js';
 import { HINT_AUTHOR, HINT_TAG } from '../hints/hint-format.js';
 import { ENGINE_SWITCH_HINT } from './engine-switch-context.js';
+import { fileSizeText } from './transcript-pointer.js';
 import { closeTaken, leftParked, stampTaken } from '../queue-held-spans.js';
 import { keepStoreWork } from '../../lib/kept-work.js';
 
@@ -28,36 +29,132 @@ export async function briefOf(task: Task, old: SessionRecord, messages: readonly
   return brief.text;
 }
 
-/** The task's whole conversation, every session oldest first, as one markdown file on `host`. */
+/** The task's conversation written as a file, and what of it the file does not hold. */
+export interface TaskTranscript { path: string; gaps: string[] }
+
+/**
+ * The task's conversation, every session oldest first, as one markdown file on `host`. A session
+ * that could not be read, or not back to its start, is named in `gaps` and in the file itself:
+ * the new session is told of the file (transcript-pointer.ts), and must not take it for the whole.
+ */
 export async function writeTaskTranscript(
   task: Task, rows: SessionRecord[], host: string, switchId: string,
   /** A host that cannot be reached: its sessions are read from Walnut's own copy (host-lost.ts). */
   opts?: { cachedFrom?: string },
-): Promise<string | undefined> {
-  const { readProviderSessionHistory } = await import('./session-lifecycle.js');
-  const { renderTranscriptMarkdownChunked } = await import('../transfer/transcript.js');
+): Promise<TaskTranscript | undefined> {
+  const { transcriptMarkdown } = await import('../transfer/transcript.js');
   const transfer = await import('../transfer/transfer.js');
   const { transfersDir } = await import('../transfer/workspace.js');
   const ordered = [...rows].sort((a, b) => (a.startedAt ?? '').localeCompare(b.startedAt ?? ''));
   // Read side by side: the user waits on the switch, and each read is its own host round trip.
-  const { readHistoryCache } = await import('../history-disk-cache.js');
   const cachedOnly = (r: SessionRecord) => opts?.cachedFrom !== undefined && normalizeHost(r.host) === normalizeHost(opts.cachedFrom);
-  const histories = await Promise.all(ordered.map((r) => (cachedOnly(r)
-    ? readHistoryCache(r.claudeSessionId).then((c) => ({ messages: c?.messages ?? [] }))
-    : readProviderSessionHistory(r.claudeSessionId, r, r.host, true)).catch(() => ({ messages: [] }))));
+  const until = Date.now() + TRANSCRIPT_DEADLINE_MS;
+  const read = await Promise.all(ordered.map((r) => sessionTranscript(r, host, cachedOnly(r), until)));
   const parts: string[] = [];
+  const gaps: string[] = [];
   for (const [i, r] of ordered.entries()) {
-    const { messages } = histories[i];
-    if (messages.length === 0) continue;
-    parts.push(await renderTranscriptMarkdownChunked(messages, {
-      title: `${task.title} (session ${i + 1} of ${ordered.length})`, engine: engineCaps(r.engine).displayName,
-      host: transfer.hostLabel(normalizeHost(r.host)), ...(r.cwd ? { cwd: r.cwd } : {}),
+    const { text, turns, gap } = read[i];
+    const engine = engineCaps(r.engine).displayName;
+    if (gap) gaps.push(ordered.length > 1 ? `of session ${i + 1} of ${ordered.length} (${engine}), ${gap}` : gap);
+    if (text.length === 0) continue;
+    parts.push(transcriptMarkdown(text, turns, {
+      title: `${task.title} (session ${i + 1} of ${ordered.length})`, engine,
+      host: transfer.hostLabel(normalizeHost(r.host)), ...(r.cwd ? { cwd: r.cwd } : {}), ...(gap ? { gap } : {}),
     }));
   }
   if (parts.length === 0) return undefined;
   const path = `${transfersDir(host)}/${switchId}/transcript.md`;
   await transfer.writeTargetFile(host, path, parts.join('\n\n---\n\n'));
-  return path;
+  return { path, gaps };
+}
+
+/** How long the reads of one transcript file may take together: the user waits on the switch. */
+const TRANSCRIPT_DEADLINE_MS = 60_000;
+/** The most characters one session's part of the file may hold. */
+const TRANSCRIPT_MAX_CHARS = 32 * 1024 * 1024;
+/** A session too large to read whole is read this much at a time, the newest first. */
+const TRANSCRIPT_WINDOW_BYTES = 4 * 1024 * 1024;
+/** Windows of one session read at once. */
+const TRANSCRIPT_WINDOWS_AT_ONCE = 3;
+
+interface SessionTranscript { text: string[]; turns: number; gap?: string }
+
+/** One session's conversation as transcript text, oldest part first, and what of it is not there. Never throws. */
+async function sessionTranscript(r: SessionRecord, host: string, cached: boolean, until: number): Promise<SessionTranscript> {
+  const { renderTranscriptRows, turnCount } = await import('../transfer/transcript.js');
+  const of = async (messages: readonly SessionHistoryMessage[], gap?: string): Promise<SessionTranscript> => (
+    { text: messages.length ? [await renderTranscriptRows(messages)] : [], turns: turnCount(messages), ...(gap ? { gap } : {}) });
+  try {
+    if (cached) {
+      const { readHistoryCache } = await import('../history-disk-cache.js');
+      const messages = (await readHistoryCache(r.claudeSessionId))?.messages ?? [];
+      return await of(messages, messages.length ? 'its newest turns may be missing, for it is Walnut\'s own copy of a session on a host that could not be reached' : 'nothing could be read, for its host could not be reached');
+    }
+    const { readProviderSessionHistory } = await import('./session-lifecycle.js');
+    const { messages, windowed, sourceAvailable } = await readProviderSessionHistory(r.claudeSessionId, r, r.host, true);
+    // No file, and no failure either: said only of a session that ran a turn (one never spoken to has none by nature).
+    if (messages.length === 0 && sourceAvailable === false) {
+      const { turnEvidenceAt } = await import('./turn-evidence.js');
+      return await of([], r.firstTurnAt || turnEvidenceAt(r) ? 'nothing is there, for its own record is gone' : undefined);
+    }
+    if (!windowed) return await of(messages);
+    // Over the reader's ceiling that read is the file's end alone: the rest a window at a time.
+    const whole = engineCaps(r.engine).historySource === 'acp-journal' ? null : await windowedTranscript(r, host, until).catch(() => null);
+    return whole ?? await of(messages, `only its newest part is there, for it is too large to read whole; the whole of it is ${await ownFile(r, host)}`);
+  } catch {
+    return { text: [], turns: 0, gap: `nothing could be read; it is ${await ownFile(r, host)}` };
+  }
+}
+
+/** Where the session's own record is, as the new session on `host` reads it. */
+async function ownFile(r: SessionRecord, host: string): Promise<string> {
+  const from = normalizeHost(r.host);
+  if (engineCaps(r.engine).historySource === 'acp-journal') return `in Walnut's own journal of session ${r.claudeSessionId}`;
+  const { isSafeForProjectEncoding, remoteJsonlPath } = await import('../session-file-reader.js');
+  const at = r.cwd && isSafeForProjectEncoding(r.cwd) ? remoteJsonlPath(r.claudeSessionId, r.cwd, from) : `${r.claudeSessionId}.jsonl in Claude Code's own project folders`;
+  return `at ${hostPath(at, from, host)}`;
+}
+
+/**
+ * A Claude Code session of any size as transcript text: its file read window by window from the
+ * end (the reads older pages of the chat use, each parsed on the session's own host), only the
+ * text of each kept. Null when its file cannot be read this way.
+ */
+async function windowedTranscript(r: SessionRecord, host: string, until: number): Promise<SessionTranscript | null> {
+  const { readSessionHistoryRange } = await import('../session-history.js');
+  const { renderTranscriptRows, turnCount } = await import('../transfer/transcript.js');
+  const range = (start: number, end: number) => readSessionHistoryRange(r.claudeSessionId, r.cwd, r.host ?? undefined, start, end);
+  // Past every end: nothing is read, and the answer says how large the file is.
+  const size = (await range(Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER))?.fileSize;
+  if (!size) return null;
+  const newestFirst: string[] = [];
+  const { olderNotHeld } = await import('../history-same-send.js');
+  /** What says which rows are written already: a row can be read in two windows (history-same-send.ts). */
+  const held: Array<Pick<SessionHistoryMessage, 'msgId' | 'timestamp' | 'role' | 'text'>> = [];
+  let start = size;
+  let turns = 0;
+  let chars = 0;
+  while (start > 0 && Date.now() < until && chars < TRANSCRIPT_MAX_CHARS) {
+    const windows: Array<[number, number]> = [];
+    for (let end = start; end > 0 && windows.length < TRANSCRIPT_WINDOWS_AT_ONCE; end -= TRANSCRIPT_WINDOW_BYTES) windows.push([Math.max(0, end - TRANSCRIPT_WINDOW_BYTES), end]);
+    const read = await Promise.all(windows.map(([from, to]) => range(from, to).catch(() => null)));
+    for (const [i, part] of read.entries()) {
+      // One that fails ends the text there: a hole in the middle would read as a whole conversation.
+      if (!part) { until = 0; break; }
+      const rows = olderNotHeld(part.messages, held);
+      for (const m of rows) if (m.msgId) held.push({ msgId: m.msgId, timestamp: m.timestamp, role: m.role, text: m.msgId.startsWith('queue-') ? m.text : '' });
+      const text = await renderTranscriptRows(rows);
+      turns += turnCount(rows);
+      chars += text.length;
+      newestFirst.push(text);
+      start = windows[i][0];
+    }
+  }
+  if (newestFirst.length === 0) return null;
+  return {
+    text: newestFirst.reverse(), turns,
+    ...(start > 0 ? { gap: `the oldest ${fileSizeText(start)} of ${fileSizeText(size)} were left out; the whole of it is ${await ownFile(r, host)}` } : {}),
+  };
 }
 
 export type HeldRow = import('../session-queue-store.js').QueuedMessage;

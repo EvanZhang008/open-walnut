@@ -543,7 +543,7 @@ describe('task_move', () => {
       expect(guardsConversation({ move: true, from_host_lost: { error: 'no answer' } as never })).toBe(false);
       const ctx = { messages: rounds(2, 10) as never, compacted: false, source: 'history' as const };
       expect(await carryShortfall(ctx, { from: 'claude', to: 'claude', windowTokens: 200_000 })).toBeNull();
-      expect(await carryShortfall({ ...ctx, startCut: true }, { from: 'claude', to: 'claude', windowTokens: 200_000 })).toMatchObject({ why: 'start_unreadable' });
+      expect(await carryShortfall({ ...ctx, missing: {} }, { from: 'claude', to: 'claude', windowTokens: 200_000 })).toMatchObject({ why: 'start_unreadable' });
       // A context an earlier switch left and nobody read yet goes along too: it counts.
       expect(await carryShortfall(ctx, { from: 'claude', to: 'claude', windowTokens: 200_000, unread: 'word '.repeat(100_000) })).toMatchObject({ why: 'unread' });
     });

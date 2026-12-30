@@ -12,8 +12,11 @@
  *    what the CLI would load on a resume.
  *  - ACP engines: Walnut's own journal is the conversation (no compaction of ours).
  *
- * When it does not fit the target engine's window, the OLDEST turns after the
- * summary go first, and the text says how many (never a failed switch).
+ * When it does not fit the target engine's window, the OLDEST messages after the
+ * summary go first, and the text says how many turns (never a failed switch).
+ *
+ * What the new session is told of what it holds is always true: a conversation that could not be
+ * read back to its start says so (`missing`), and so does a transcript file (transcript-pointer.ts).
  */
 import { cutQuote } from './user-words-readback.js';
 import type { SessionHistoryMessage, SessionHistoryTool } from '../session-history.js';
@@ -21,6 +24,8 @@ import type { SessionRecord } from '../types.js';
 import { engineCaps, isAcpEngine, resolveEngine } from '../agents/engine-registry.js';
 import { log } from '../../logging/index.js';
 import { noteTranscriptLinesParsed } from '../../providers/line-parse-count.js';
+import { readChainBackwards, transcriptLinesOf, type BackLine } from './transcript-back-read.js';
+import { fileSizeText, transcriptPointer, withoutFullTranscriptClaim } from './transcript-pointer.js';
 import { viaJudgingHost } from './host-history-reads.js';
 import { readHostOf } from './session-row-owner.js';
 
@@ -30,15 +35,12 @@ export const ENGINE_SWITCH_HINT = 'engine-switch';
 export const CARRY_TOOL_RESULT_MAX = 60_000;
 const CARRY_TOOL_INPUT_MAX = 20_000;
 /**
- * The raw transcript read stays inside the reader's own ceiling (32 MB by default);
- * a bigger file falls back to the parsed history, which reads a bounded window.
- * Parsing costs about 3 ms per MB of the event loop (replica/host-history.ts), and
- * the line pass yields every 2000 lines, so one switch never stalls the server.
+ * A transcript within the reader's own ceiling (32 MB by default) is read whole; a larger one from
+ * its end back to the latest compaction or its first line (transcript-back-read.ts), holding no
+ * more than that ceiling, for at most this many times it and this long.
  */
-async function maxTranscriptBytes(): Promise<number> {
-  const { DaemonFileReader } = await import('../daemon-file-reader.js');
-  return DaemonFileReader.maxReadBytes();
-}
+const BACK_READ_CEILINGS = 8;
+const BACK_READ_DEADLINE_MS = 45_000;
 /** Share of the target window the carried context may take: the new session needs room to work. */
 export const CARRY_WINDOW_SHARE = 0.6;
 
@@ -49,8 +51,26 @@ export interface ActiveContext {
   source: 'cli-chain' | 'acp-journal' | 'history' | 'history-cache';
   /** The old session's own transcript file (Claude Code's JSONL), when Walnut found it. */
   rawTranscriptPath?: string;
-  /** Only the end of the transcript was read (it is over the read limit), and no compaction is in it: older turns are missing. */
-  startCut?: boolean;
+  /** The oldest part of that context could not be read: `messages` begins inside it. Sizes when known. */
+  missing?: { skippedBytes?: number; totalBytes?: number };
+  /** `history` only: that read was of the whole file. A host of an older Walnut never says it, and may have read only the end. */
+  wholeHistory?: true;
+}
+
+/** The most characters of rows one context holds: many times any budget, and within what a host may answer (host-history-answer.ts). */
+const CONTEXT_MAX_CHARS = 24_000_000;
+
+/** `ctx` within CONTEXT_MAX_CHARS: its oldest messages after the summary go first, and it says so. */
+async function withinAnswer(ctx: ActiveContext): Promise<ActiveContext> {
+  let chars = 0;
+  for (let i = ctx.messages.length - 1; i >= 0; i--) {
+    if (i % 200 === 199) await tick();
+    chars += JSON.stringify(ctx.messages[i]).length;
+    if (chars <= CONTEXT_MAX_CHARS) continue;
+    const summary = ctx.compacted ? ctx.messages.slice(0, Math.min(2, i)) : [];
+    return { ...ctx, messages: [...summary, ...ctx.messages.slice(i + 1)], missing: ctx.missing ?? {} };
+  }
+  return ctx;
 }
 
 /** Yield to the event loop every so often: a long transcript is tens of MB. */
@@ -63,16 +83,16 @@ const tick = () => new Promise<void>((r) => setImmediate(r));
  * switch never carries an empty context in place of the real one.
  */
 export async function readActiveContext(record: SessionRecord): Promise<ActiveContext> {
-  const ctx = await viaJudgingHost(record.claudeSessionId, record.host, 'readActiveContext', [], () => readActiveContextHere(record));
-  // A host whose Walnut is older than `startCut` does not say: not known to be whole is not whole.
-  return ctx.source === 'history' && !ctx.compacted && ctx.startCut === undefined ? { ...ctx, startCut: true } : ctx;
+  const ctx = await viaJudgingHost(record.claudeSessionId, record.host, 'readActiveContext', [], async () => withinAnswer(await readActiveContextHere(record)));
+  // One that begins at a compaction holds all there is; any other read of the parsed history must have said so.
+  return ctx.source === 'history' && !ctx.compacted && !ctx.wholeHistory && !ctx.missing ? { ...ctx, missing: {} } : ctx;
 }
 
 async function readActiveContextHere(record: SessionRecord): Promise<ActiveContext> {
   if (engineCaps(record.engine).historySource === 'acp-journal') {
     const { readProviderSessionHistory } = await import('./session-lifecycle.js');
     const { messages, windowed } = await readProviderSessionHistory(record.claudeSessionId, record, record.host, true);
-    return { messages, compacted: false, source: 'acp-journal', ...(windowed ? { startCut: true } : {}) };
+    return { messages, compacted: false, source: 'acp-journal', ...(windowed ? { missing: {} } : {}) };
   }
   try {
     const chain = await readClaudeChain(record);
@@ -84,9 +104,11 @@ async function readActiveContextHere(record: SessionRecord): Promise<ActiveConte
   }
   const { readProviderSessionHistory } = await import('./session-lifecycle.js');
   const { messages } = await readProviderSessionHistory(record.claudeSessionId, record, record.host, true);
-  const { isWindowedHistory } = await import('../session-history.js');
   const cut = lastCompactionIndex(messages);
-  return { messages: cut >= 0 ? messages.slice(cut) : messages, compacted: cut >= 0, source: 'history', startCut: cut < 0 && isWindowedHistory(messages) };
+  // Past the reader's ceiling this read is a tail window: whole only when a compaction lies in it.
+  const { isWindowedHistory } = await import('../session-history.js');
+  const missing = !isWindowedHistory(messages) ? { wholeHistory: true as const } : cut < 0 ? { missing: {} } : {};
+  return { messages: cut >= 0 ? messages.slice(cut) : messages, compacted: cut >= 0, source: 'history', ...missing };
 }
 
 /**
@@ -114,24 +136,35 @@ function lastCompactionIndex(messages: readonly SessionHistoryMessage[]): number
  * every project folder (fs.find) only when it is not there. The search took 49 s on a Mac with a
  * full ~/.claude/projects at load 136 (2026-11-05), and the user waits on a switch.
  */
-async function readTranscriptBytes(record: SessionRecord, host: string): Promise<{ path: string; bytes: Buffer } | null> {
+async function readTranscriptBytes(record: SessionRecord, host: string): Promise<{ path: string; size: number; lines: BackLine[]; skippedBytes: number } | null> {
   const { DaemonFileReader } = await import('../daemon-file-reader.js');
   const reader = new DaemonFileReader(host);
-  const max = await maxTranscriptBytes();
+  const max = DaemonFileReader.maxReadBytes();
   const cwd = record.cwd ?? '';
   const { isSafeForProjectEncoding, remoteJsonlPath } = await import('../session-file-reader.js');
+  const readAt = async (path: string) => {
+    const size = (await reader.stat(path))?.size;
+    if (size === undefined) return null;
+    if (size <= max) {
+      const bytes = await reader.readFileBytes(path, max);
+      return bytes && { path, size, lines: await transcriptLinesOf(bytes), skippedBytes: 0 };
+    }
+    const t0 = Date.now();
+    const back = await readChainBackwards(reader, path, size, { keepBytes: max, readBytes: max * BACK_READ_CEILINGS, deadlineMs: BACK_READ_DEADLINE_MS });
+    log.session.info('engine switch: a transcript over the read ceiling was read from its end', {
+      sessionId: record.claudeSessionId, host, fileSize: size, lines: back.lines.length, skippedBytes: back.skippedBytes, ms: Date.now() - t0,
+    });
+    return { path, size, ...back };
+  };
   // macOS keeps /tmp and /var under /private, and Claude Code names the folder by its real path.
   const cwds = cwd && isSafeForProjectEncoding(cwd) ? [cwd, ...(/^\/(tmp|var)(\/|$)/.test(cwd) ? [`/private${cwd}`] : [])] : [];
   for (const c of cwds) {
-    const path = remoteJsonlPath(record.claudeSessionId, c, host);
-    const bytes = await reader.readFileBytes(path, max).catch(() => null);
-    if (bytes) return { path, bytes };
+    const read = await readAt(remoteJsonlPath(record.claudeSessionId, c, host)).catch(() => null);
+    if (read) return read;
   }
   const { findTranscript } = await import('../transfer/daemon-transfer-client.js');
   const found = await findTranscript(host, record.claudeSessionId);
-  if (found.kind !== 'one') return null;
-  const bytes = await reader.readFileBytes(found.path, max);
-  return bytes ? { path: found.path, bytes } : null;
+  return found.kind === 'one' ? readAt(found.path) : null;
 }
 
 /**
@@ -164,33 +197,47 @@ async function readClaudeChain(record: SessionRecord): Promise<ActiveContext | n
   const host = readHostOf(record) ?? '__local__';
   const read = await readTranscriptBytes(record, host);
   if (!read) return null;
-  const { bytes } = read;
-  const found = { path: read.path };
-  const rawLines = bytes.toString('utf8').split('\n');
-  const parsed: Array<{ uuid?: string } & Record<string, unknown>> = [];
-  const raws: string[] = [];
-  for (let i = 0; i < rawLines.length; i++) {
-    if (i % 2000 === 1999) await tick();
-    const raw = rawLines[i];
-    if (!raw.trim()) continue;
-    noteTranscriptLinesParsed(1);
-    try { parsed.push(JSON.parse(raw)); raws.push(raw); } catch { /* a torn line: the CLI skips it too */ }
-  }
+  noteTranscriptLinesParsed(read.lines.length);
+  const missing = read.skippedBytes > 0 ? { missing: { skippedBytes: read.skippedBytes, totalBytes: read.size } } : {};
+  return { ...await activeChainMessages(read.lines), source: 'cli-chain', rawTranscriptPath: read.path, ...missing };
+}
+
+/** The rows of the chain the CLI would load from these transcript lines, and whether it starts at a compaction. */
+export async function activeChainMessages(lines: readonly BackLine[]): Promise<Pick<ActiveContext, 'messages' | 'compacted'>> {
   const { computeCliLoadedChain } = await import('../transcript-chain.js');
-  const { chainUuids } = computeCliLoadedChain(parsed as never);
-  if (chainUuids.size === 0) return { messages: [], compacted: false, source: 'cli-chain', rawTranscriptPath: found.path };
+  const { chainUuids } = computeCliLoadedChain(lines.map((l) => l.line));
+  if (chainUuids.size === 0) return { messages: [], compacted: false };
   const kept: string[] = [];
+  const takenAt = new Set<string>();
   let compacted = false;
-  for (let i = 0; i < parsed.length; i++) {
+  for (let i = 0; i < lines.length; i++) {
     if (i % 5000 === 4999) await tick();
-    const uuid = parsed[i].uuid;
-    if (typeof uuid !== 'string' || !chainUuids.has(uuid)) continue;
-    if (parsed[i].type === 'system' && parsed[i].subtype === 'compact_boundary') compacted = true;
-    kept.push(raws[i]);
+    const { raw, line } = lines[i];
+    if (typeof line.uuid !== 'string' || !chainUuids.has(line.uuid)) continue;
+    if (line.type === 'system' && line.subtype === 'compact_boundary') compacted = true;
+    kept.push(midTurnTake(line, takenAt) ?? raw);
   }
   const { parseSessionMessages } = await import('../session-history.js');
-  const messages = parseSessionMessages(kept.join('\n'), { toolResultMaxAll: CARRY_TOOL_RESULT_MAX });
-  return { messages, compacted, source: 'cli-chain', rawTranscriptPath: found.path };
+  // `startsMidFile`: a message sent while the session worked is in the chain only as the attachment
+  // that handed it to the model; the queue line the parser pairs it with has no uuid, so it is never
+  // on the chain. The parser then makes its row from the attachment alone.
+  const messages = parseSessionMessages(kept.join('\n'), { toolResultMaxAll: CARRY_TOOL_RESULT_MAX, startsMidFile: true });
+  return { messages, compacted };
+}
+
+/**
+ * The attachment that handed the model a message sent mid-turn, rewritten when the parser could not
+ * tell it from another: its row is named by the time it was queued, so one with no time of its own
+ * takes its line's, and one queued in the same millisecond as another takes the next free one.
+ */
+function midTurnTake(line: BackLine['line'], takenAt: Set<string>): string | undefined {
+  const att = line.attachment as { type?: string; timestamp?: unknown } | undefined;
+  if (line.type !== 'attachment' || att?.type !== 'queued_command') return undefined;
+  const own = typeof att.timestamp === 'string' ? att.timestamp : undefined;
+  let at = own ?? line.timestamp ?? new Date(0).toISOString();
+  for (let ms = Date.parse(at); takenAt.has(at) && Number.isFinite(ms);) at = new Date(++ms).toISOString();
+  takenAt.add(at);
+  return at === own ? undefined : JSON.stringify({ ...line, attachment: { ...att, timestamp: at } });
 }
 
 // ── Rendering ──
@@ -220,21 +267,20 @@ function renderTool(tool: SessionHistoryTool): string {
   return parts.join('\n');
 }
 
-function renderRow(m: SessionHistoryMessage, switchHints = true): string {
+const LABEL = { user: '### User', assistant: '### Assistant', context: '### Context (not typed by the user)', sent: '### Sent to the session (not typed by the user)' } as const;
+const COMPACTED_NO_SUMMARY = '[The conversation was compacted here. The summary it left could not be read.]';
+const COMPACTED_LINE = '[The conversation was compacted here. The summary below stands for everything before it.]';
+
+/** One row as text. The context an earlier switch carried in is not in it: that is pieces of its own (piecesOf). */
+function renderRow(m: SessionHistoryMessage): string {
   if (m.role === 'system') {
     return m.systemVariant === 'compact'
-      ? '[The conversation was compacted here. The summary below stands for everything before it.]'
+      ? COMPACTED_LINE
       : `[${m.text.trim()}]`;
   }
   // A row the CLI says nobody typed (another session's mail, a /loop's prompt fired again) is not the
   // user saying it again: the next engine reads who a line is from by this label alone.
-  const who = m.role !== 'user' ? 'Assistant'
-    : m.injected ? 'Context (not typed by the user)'
-      : m.agentOrigin ? 'Sent to the session (not typed by the user)' : 'User';
-  const parts = [`### ${who}`];
-  // The context an earlier switch carried in is part of that session's context
-  // (a round trip keeps everything); Walnut's other per-message hints are not.
-  if (switchHints) for (const hint of m.hints ?? []) if (hint.kind === ENGINE_SWITCH_HINT) parts.push(hint.text);
+  const parts: string[] = [m.role !== 'user' ? LABEL.assistant : m.injected ? LABEL.context : m.agentOrigin ? LABEL.sent : LABEL.user];
   const text = m.text.trim();
   if (text) parts.push(text);
   for (const tool of m.tools ?? []) parts.push(renderTool(tool));
@@ -264,16 +310,100 @@ export async function renderOwnTurns(messages: readonly SessionHistoryMessage[])
   const out: string[] = [];
   for (let i = 0; i < turns.length; i++) {
     if (i % 50 === 49) await tick();
-    out.push(turns[i].map((m) => renderRow(m, false)).join('\n\n'));
+    out.push(turns[i].map(renderRow).join('\n\n'));
   }
   return { text: out.join('\n\n'), turns: turns.length };
 }
 
+/** One message of the conversation as text, the unit the budget keeps or drops. */
+interface Piece {
+  text: string;
+  /** A turn begins here: someone's message to the session. */
+  startsTurn: boolean;
+  /** A compaction's line and its summary: they stand for everything before them, so they are kept when older messages go. */
+  pinned: boolean;
+}
+
+/**
+ * Marks which of `pieces` are pinned: a compaction's line, and the context right after it (its summary). Nothing else
+ * is. A line whose summary is not there says that instead of pointing at one.
+ */
+function pinSummaries(pieces: Piece[]): Piece[] {
+  pieces.forEach((p, i) => {
+    if (!p.text.startsWith(COMPACTED_LINE)) return;
+    const summary = pieces[i + 1];
+    if (summary?.text.startsWith(`${LABEL.context}\n`)) p.pinned = summary.pinned = true;
+    else p.text = COMPACTED_NO_SUMMARY;
+  });
+  return pieces;
+}
+
+/**
+ * Where one message ends and the next begins in a rendered conversation: at renderRow's own labels, each on a line of
+ * its own. Not at a blank line before them: a hint read back from a transcript has none left (hint-format.ts parseHinted).
+ */
+const PIECE_STARTS = [...Object.values(LABEL).map((l) => `${l}\n`), COMPACTED_LINE];
+function splitPieces(text: string): string[] {
+  const out: string[] = [];
+  let from = 0;
+  for (let at = text.indexOf('\n'); at >= 0; at = text.indexOf('\n', at + 1)) {
+    if (!PIECE_STARTS.some((s) => text.startsWith(s, at + 1))) continue;
+    out.push(text.slice(from, at).trimEnd());
+    from = at + 1;
+  }
+  out.push(text.slice(from));
+  return out;
+}
+
+/**
+ * The context an earlier switch or move carried in, as the messages it holds. It rides one message
+ * (that session's first), so counted with it the whole conversation before the move was one turn,
+ * the oldest one: the first to go when the next move was over the budget, all of it at once.
+ */
+function carriedPieces(text: string): Piece[] {
+  return splitPieces(text).map((part, i) => ({
+    text: i === 0 && !part.startsWith('### ') ? `${LABEL.context}\n${part}` : part,
+    startsTurn: part.startsWith(`${LABEL.user}\n`) || part.startsWith(`${LABEL.sent}\n`),
+    pinned: false,
+  }));
+}
+
+async function piecesOf(messages: readonly SessionHistoryMessage[]): Promise<Piece[]> {
+  const { head, turns } = splitTurns(messages);
+  const pieces: Piece[] = head.map((m) => ({ text: renderRow(m), startsTurn: false, pinned: false }));
+  for (let i = 0; i < turns.length; i++) {
+    if (i % 50 === 49) await tick();
+    turns[i].forEach((m, at) => {
+      // The context an earlier switch carried in is part of that session's context
+      // (a round trip keeps everything); Walnut's other per-message hints are not.
+      const carried = (m.hints ?? []).filter((h) => h.kind === ENGINE_SWITCH_HINT);
+      for (const hint of carried) pieces.push(...carriedPieces(withoutFullTranscriptClaim(hint.text)));
+      if (carried.length === 0 || m.text.trim() || m.tools?.length) pieces.push({ text: renderRow(m), startsTurn: at === 0, pinned: false });
+    });
+  }
+  return pinSummaries(pieces);
+}
+
+/** The newest part of `piece` that takes about `tokens`, under the piece's own label. */
+function newestPart(piece: Piece, tokens: number): Piece {
+  const label = /^### .*\n/.exec(piece.text)?.[0] ?? '';
+  const body = piece.text.slice(label.length);
+  const share = Math.min(1, tokens / Math.max(1, estimateTokens(body)));
+  if (share === 1) return piece;
+  const tail = body.slice(Math.floor(body.length * (1 - share))).replace(/^[\udc00-\udfff]/, '');
+  return { ...piece, text: `${label}[... the start of this message was cut to fit]\n${tail}` };
+}
+/** A message that does not fit whole goes in part when at least this many tokens are left for it. */
+const PART_MIN_TOKENS = 500;
+
 export interface CarriedContext {
   text: string;
+  /** Turns the text holds, the oldest of them maybe without its start. */
   carriedTurns: number;
   /** Oldest turns after the summary left out to fit the target window. */
   trimmedTurns: number;
+  /** The text does not hold all of the context: turns were left out or cut, or its start could not be read. */
+  partial?: boolean;
   tokens: number;
   budgetTokens: number;
 }
@@ -283,9 +413,13 @@ export interface CarryMeta {
   fromModel?: string;
   toEngine: string;
   transcriptPath?: string;
+  /** What that transcript file does not hold, one phrase each (engine-switch-io.ts writeTaskTranscript). */
+  transcriptGaps?: string[];
   /** The old session's own transcript file, kept where its engine wrote it. */
   rawTranscriptPath?: string;
   compacted: boolean;
+  /** The context could not be read back to its start (ActiveContext). */
+  missing?: ActiveContext['missing'];
   /** The new session runs in another folder of the same host than the earlier one (a transfer to another directory). */
   folder?: { from?: string; to: string };
   /** The new session starts from this handoff brief instead of the turns (a transfer's brief mode, transfer/brief.ts). */
@@ -303,44 +437,47 @@ export interface CarryMeta {
 
 /**
  * The carried context as one text: a short header, the summary (when compacted),
- * then every turn in order. Turns that do not fit `budgetTokens` are left out
+ * then every message in order. Messages that do not fit `budgetTokens` are left out
  * oldest first; the summary is kept (only its own head is cut when it alone is too big).
  */
 export async function renderCarriedContext(
   messages: readonly SessionHistoryMessage[], meta: CarryMeta, budgetTokens: number,
 ): Promise<CarriedContext> {
-  const { head, turns } = splitTurns(messages);
-  const headText = head.map((m) => renderRow(m)).join('\n\n');
-  const rendered: string[] = [];
-  for (let i = 0; i < turns.length; i++) {
-    if (i % 50 === 49) await tick();
-    rendered.push(turns[i].map((m) => renderRow(m)).join('\n\n'));
-  }
-  const costs = rendered.map(estimateTokens);
-  const fixed = 400; // the header and the notes
+  const pieces = await piecesOf(messages);
+  const pinned = pieces.filter((p) => p.pinned);
+  const rest = pieces.filter((p) => !p.pinned);
+  const headText = pinned.map((p) => p.text).join('\n\n');
+  const fixed = 500; // the header and the notes
   let headKept = headText;
   let budget = budgetTokens - fixed - estimateTokens(headText);
-  if (budget < 0) {
+  const summaryCut = budget < 0;
+  if (summaryCut) {
     // The summary alone is over: keep its newest part.
     const share = Math.max(0, budgetTokens - fixed) / Math.max(1, estimateTokens(headText));
     headKept = `[... the start of the summary was cut to fit]\n${headText.slice(Math.floor(headText.length * (1 - share)))}`;
     budget = 0;
   }
-  let first = rendered.length;
-  for (let i = rendered.length - 1; i >= 0; i--) {
-    if (costs[i] > budget) break;
-    budget -= costs[i];
-    first = i;
+  let first = rest.length;
+  while (first > 0) {
+    const cost = estimateTokens(rest[first - 1].text) + 1;
+    if (cost > budget) break;
+    budget -= cost;
+    first--;
   }
-  // The newest turn always goes, cut to the budget, so the new engine knows where things stand.
-  const kept = rendered.slice(first);
-  if (kept.length === 0 && rendered.length > 0) {
-    const last = rendered[rendered.length - 1];
-    const room = Math.max(2000, Math.floor((budgetTokens - fixed) * 3));
-    kept.push(last.length > room ? `[... the start of this turn was cut to fit]\n${last.slice(last.length - room)}` : last);
-    first = rendered.length - 1;
-  }
-  const trimmedTurns = first;
+  const kept = rest.slice(first);
+  // The message that did not fit goes in part: the newest one always, so the new engine knows where things stand.
+  const room = kept.length === 0 ? Math.max(PART_MIN_TOKENS, budget) : budget;
+  const inPart = first > 0 && room >= PART_MIN_TOKENS;
+  if (inPart) kept.unshift(newestPart(rest[--first], room - 20));
+  const starts = (from: number, to: number) => rest.slice(from, to).filter((p) => p.startsTurn).length;
+  // What is kept begins inside a turn when its first message starts none and one started before it.
+  const inside = first < rest.length && !rest[first].startsTurn && starts(0, first) > 0;
+  const carriedTurns = starts(first, rest.length) + (inside ? 1 : 0);
+  const trimmedTurns = starts(0, rest.length) - carriedTurns;
+  const cutTurn = carriedTurns > 0 && (inside || (inPart && starts(first, first + 1) > 0));
+  // Anything left out at all: a long stretch of work with no turn of its own in it counts too.
+  const leftOut = first > 0 || inPart || summaryCut;
+  const partial = !meta.brief && (leftOut || !!meta.missing);
   const from = `${engineCaps(meta.fromEngine as never).displayName}${meta.fromModel ? ` (${meta.fromModel})` : ''}`;
   const folder = meta.folder ? ` You run in ${meta.folder.to}${meta.folder.from ? `; the earlier session ran in ${meta.folder.from}` : ''}.` : '';
   const sameEngine = engineCaps(meta.fromEngine as never).id === engineCaps(meta.toEngine as never).id;
@@ -353,7 +490,9 @@ export async function renderCarriedContext(
   const lines: string[] = [
     situation + (meta.brief
       ? 'The user chose to start you from a handoff brief: below is that brief of the earlier conversation, not its turns. '
-      : `Below is everything the earlier session had in its context, ${meta.compacted ? 'its compaction summary and then every turn after it' : 'every turn'}, in order (the newest last). `)
+      : partial
+        ? `Below is the newest part of what the earlier session had in its context${pinned.length ? ', after its compaction summary' : ''}, in order (the newest last). `
+        : `Below is everything the earlier session had in its context, ${pinned.length ? 'its compaction summary and then every turn after it' : 'every turn'}, in order (the newest last). `)
       + 'Continue from where it stands; do not redo work it already did. The user\'s new message, when there is one, follows the context.',
   ];
   if (meta.move?.lost) {
@@ -375,26 +514,35 @@ export async function renderCarriedContext(
     if (meta.move.records?.length) lines.push(...meta.move.records);
   }
   if (trimmedTurns > 0 && !meta.brief) {
-    lines.push(`${trimmedTurns} older turn${trimmedTurns === 1 ? '' : 's'} after the summary did not fit your context window and ${trimmedTurns === 1 ? 'is' : 'are'} left out here.`);
+    lines.push(`${trimmedTurns} older turn${trimmedTurns === 1 ? '' : 's'}${pinned.length ? ' after the summary' : ''} did not fit your context window and ${trimmedTurns === 1 ? 'is' : 'are'} left out here.`);
   }
-  if (meta.transcriptPath) lines.push(`The full transcript, from the very start, is at ${meta.transcriptPath}; read it (newest part first) when you need something older.`);
+  if (cutTurn && !meta.brief) lines.push('The oldest turn below is without its start, which did not fit.');
+  else if (leftOut && trimmedTurns === 0 && !meta.brief) lines.push(`${first > 0 ? 'The oldest part of it' : 'The start of its summary'} did not fit your context window and is left out here.`);
+  if (meta.missing) {
+    const { skippedBytes, totalBytes } = meta.missing;
+    lines.push(`The earlier session's own transcript file is too large to read whole${skippedBytes && totalBytes
+      ? `: its oldest ${fileSizeText(skippedBytes)} of ${fileSizeText(totalBytes)} were not read`
+      : ': only its end was read'}, so ${meta.brief ? 'the brief knows nothing of' : 'nothing here is from'} before that. `
+      + 'Never take the oldest thing you see here for the start of the conversation.');
+  }
+  if (meta.transcriptPath) lines.push(transcriptPointer(meta.transcriptPath, meta.transcriptGaps));
   if (meta.rawTranscriptPath) lines.push(`The earlier session's own transcript file is still at ${meta.rawTranscriptPath}.`);
   lines.push('Paths, branches and results in it are from this same task; check live state before relying on it.');
   if (meta.brief) {
     const text = `${lines.join(' ')}\n\n## Handoff brief\n\n${meta.brief}`;
     return { text, carriedTurns: 0, trimmedTurns: 0, tokens: estimateTokens(text), budgetTokens };
   }
-  const body = [headKept, ...(trimmedTurns > 0 ? [`[${trimmedTurns} older turn${trimmedTurns === 1 ? '' : 's'} left out here]`] : []), ...kept]
+  const body = [headKept, ...(meta.missing ? ['[What came before this could not be read]'] : []), ...(trimmedTurns > 0 ? [`[${trimmedTurns} older turn${trimmedTurns === 1 ? '' : 's'} left out here]`] : []), ...kept.map((p) => p.text)]
     .filter((p) => p.trim());
   const text = `${lines.join(' ')}\n\n${body.length ? body.join('\n\n') : '[The earlier session held no conversation yet.]'}`;
-  return { text, carriedTurns: kept.length, trimmedTurns, tokens: estimateTokens(text), budgetTokens };
+  return { text, carriedTurns, trimmedTurns, ...(partial ? { partial: true as const } : {}), tokens: estimateTokens(text), budgetTokens };
 }
 
 /**
  * The second tier's context (a move whose new session forks the old transcript, engine-records.ts `resumed`): the
  * conversation is the session's own, so only where it is now and what came along is said, never the turns again.
  */
-export function renderResumedMoveContext(messages: readonly SessionHistoryMessage[], move: NonNullable<CarryMeta['move']>, o: { transcriptPath?: string; copyAsOf?: string } = {}): CarriedContext {
+export function renderResumedMoveContext(messages: readonly SessionHistoryMessage[], move: NonNullable<CarryMeta['move']>, o: { transcriptPath?: string; transcriptGaps?: string[]; copyAsOf?: string } = {}): CarriedContext {
   const lines = [
     `This task moved from ${move.fromHost} to ${move.toHost}: same task, and the conversation above is its own, continued from a copy of the earlier session's transcript. `
       + `You are its session now, on ${move.toHost} in ${move.cwd}.${move.fromCwd ? ` The earlier session ran in ${move.fromCwd} there.` : ''}`,
@@ -408,7 +556,7 @@ export function renderResumedMoveContext(messages: readonly SessionHistoryMessag
       'Paths in the conversation above name the old host; the same work lives at the places above now. Work only there: the old host\'s copies stay as a backup, never edit them.']),
     ...(move.steps.length ? [`Set up what the move could not, first:\n${move.steps.join('\n\n')}`] : []),
     ...(move.records ?? []),
-    ...(o.transcriptPath ? [`The task's whole transcript as text is at ${o.transcriptPath}.`] : []),
+    ...(o.transcriptPath ? [transcriptPointer(o.transcriptPath, o.transcriptGaps)] : []),
     'Check live state before relying on what the conversation says of files, branches or processes.',
   ];
   const text = lines.join(' ');
@@ -431,10 +579,14 @@ export async function targetWindowTokens(
   engine: string, model: string | undefined, host: string, earlier: readonly SessionRecord[],
 ): Promise<number> {
   const target = resolveEngine(engine as never);
-  const same = earlier
-    .filter((r) => resolveEngine(r.engine) === target && (r.host || '__local__') === (host || '__local__') && r.modelMaxWindow)
-    .filter((r) => !model || model === 'default' || (r.cliModel || r.model || r.acpModel) === model)
-    .sort((a, b) => (b.lastActiveAt ?? '').localeCompare(a.lastActiveAt ?? ''))[0];
+  const reported = (r: Readonly<SessionRecord>): boolean => !!r.modelMaxWindow && resolveEngine(r.engine) === target && (r.host || '__local__') === (host || '__local__')
+    && (!model || model === 'default' || (r.cliModel || r.model || r.acpModel) === model);
+  const newest = (rows: ReadonlyArray<Readonly<SessionRecord>>) => rows.filter(reported).sort((a, b) => (b.lastActiveAt ?? '').localeCompare(a.lastActiveAt ?? ''))[0];
+  // The task's own sessions first, else any on that host: a model picked by its family's name ("opus")
+  // says nothing of its window, and a task new to a host read 200K for a model that runs with 1M there,
+  // so a move carried a fifth of what fits.
+  const { sessionRowsWhere } = await import('../session-tracker.js');
+  const same = newest(earlier) ?? (model && model !== 'default' ? newest(await sessionRowsWhere(reported).catch(() => [])) : undefined);
   if (same?.modelMaxWindow) return Math.min(same.modelMaxWindow, same.autoCompactAt ?? Infinity);
   let named: number | undefined;
   try {

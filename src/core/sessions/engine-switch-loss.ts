@@ -40,11 +40,13 @@ const k = (tokens: number): string => `${Math.max(1, Math.round(tokens / 1000))}
 export async function carryShortfall(
   ctx: ActiveContext, o: { from?: SessionEngine; to: SessionEngine; windowTokens: number; unread?: string },
 ): Promise<Shortfall | null> {
-  if (ctx.startCut) return { why: 'start_unreadable', words: 'this conversation\'s file is too large to read back to its start, so its older part would be lost' };
-  const whole = await renderCarriedContext(ctx.messages, { fromEngine: resolveEngine(o.from), toEngine: o.to, compacted: ctx.compacted }, Infinity);
-  const needs = whole.tokens + HEADER_TOKENS + (o.unread ? estimateTokens(o.unread) : 0);
+  if (ctx.missing) return { why: 'start_unreadable', words: 'this conversation\'s file is too large to read back to its start, so its older part would be lost' };
+  const meta = { fromEngine: resolveEngine(o.from), toEngine: o.to, compacted: ctx.compacted };
   const budget = Math.floor(o.windowTokens * CARRY_WINDOW_SHARE);
-  if (needs <= budget) return null;
+  const extra = HEADER_TOKENS + (o.unread ? estimateTokens(o.unread) : 0);
+  // The very cut the new session's text would get (renderCarriedContext), so the two never disagree.
+  if (extra < budget && !(await renderCarriedContext(ctx.messages, meta, budget - extra)).partial) return null;
+  const needs = (await renderCarriedContext(ctx.messages, meta, Infinity)).tokens + extra;
   return { why: o.unread ? 'unread' : 'too_long', words: `this conversation is too long to go along whole (about ${k(needs)} tokens; the new session has room for ${k(budget)}), so its older part would be lost` };
 }
 

@@ -130,20 +130,24 @@ function seedHostStream(streamsDir: string): void {
   fs.writeFileSync(path.join(streamsDir, `${HOST_SID}.jsonl`), lines.map((l) => JSON.stringify(l)).join('\n') + '\n', { mode: 0o600 })
 }
 
+/** The file a cluster's CLI keeps session `sid` of folder `cwd` in, under that machine's made-up home. */
+export const cliTranscriptPath = (home: string, cwd: string, sid: string): string =>
+  path.join(home, '.claude', 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${sid}.jsonl`)
+
 /**
  * The same turn in the CLI's own transcript on the host (`~/.claude/projects/<cwd>/<sid>.jsonl`),
  * where the CLI files every turn: what WP6's history reads on this host.
  */
 function seedHostTranscript(hostHome: string, cwd: string): void {
-  const dir = path.join(hostHome, '.claude', 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'))
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const file = cliTranscriptPath(hostHome, cwd, HOST_SID)
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
   const at = (s: number) => new Date(Date.now() - 600_000 + s * 1000).toISOString()
   const shared = { sessionId: HOST_SID, cwd, isSidechain: false, version: '2.1.0' }
   const lines = [
     { ...shared, type: 'user', uuid: 'u-seed-1', parentUuid: null, timestamp: at(0), message: { role: 'user', content: HOST_TURN.asked } },
     { ...shared, type: 'assistant', uuid: 'a-seed-1', parentUuid: 'u-seed-1', timestamp: at(1), message: { id: 'msg_seed_1', type: 'message', role: 'assistant', model: 'mock-model', content: [{ type: 'text', text: HOST_TURN.answered }] } },
   ]
-  fs.writeFileSync(path.join(dir, `${HOST_SID}.jsonl`), lines.map((l) => JSON.stringify(l)).join('\n') + '\n', { mode: 0o600 })
+  fs.writeFileSync(file, lines.map((l) => JSON.stringify(l)).join('\n') + '\n', { mode: 0o600 })
 }
 
 /** The one daemon there is (daemon-standalone.ts); kept so a suite can still name it. */

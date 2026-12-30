@@ -178,6 +178,7 @@ const ACP_BRANCH_FILES: Record<string, { reads: true } | { reads: false; why: st
   'src/core/session-projection.ts': { reads: true },
   'src/core/session-title-reconciler.ts': { reads: true },
   'src/core/sessions/engine-switch-context.ts': { reads: true },
+  'src/core/sessions/engine-switch-io.ts': { reads: true },
   'src/core/sessions/session-lifecycle.ts': { reads: true },
   'src/core/sessions/open-history-read.ts': { reads: true },
   'src/web/routes/sessions.ts': { reads: true },
