@@ -64,8 +64,8 @@ export const isClickPart = (v: unknown): v is ClickPart => typeof v === 'string'
 export interface PartStats { n: number; p50: number; p95: number; max: number; sum: number }
 
 /**
- * The boxes a scroll is told apart by (web/src/utils/scroll-latency.ts): a threads list, a chat's
- * history, the notes, the task list, and any other. Fixed names only: a report never says which
+ * The boxes a scroll is told apart by (web/src/utils/scroll-latency.ts): a threads list or its card,
+ * a chat's history, the notes, the tasks (a list or a Board), and any other. Fixed names only: a report never says which
  * list, chat or note it was.
  */
 export const SCROLL_BOXES = ['threads', 'chat', 'notes', 'tasks', 'other'] as const
@@ -79,7 +79,7 @@ export interface ScrollSample {
   /** Its frames over the budget, and all of them. */
   longFrames: number
   frames: number
-  /** From its first scroll event to its last. */
+  /** From the wheel that began it to its last scroll event. */
   ms: number
 }
 /** The scrolls of one box over one window, summed: longFrames of frames says how rough they were. */

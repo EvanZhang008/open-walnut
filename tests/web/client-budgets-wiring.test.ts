@@ -35,8 +35,8 @@ const WIRING: Record<(typeof BUDGET_NAMES)[number], { file: string; has: RegExp[
   // client-budgets.ts recordClick files under `click`), then its work settled.
   click: { file: 'utils/click-latency.ts', has: [/document\.addEventListener\('click', \(e\) => c\.onClick\(e\), true\)/, /m\.paintMs = painted - m\.t0;\n\s*m\.parts = clickParts\([^\n]*\);\n\s*deps\.recordClick\(m\.paintMs, m\.parts\)/, /const t0 = inputPressedAt\(e, now\)/] },
   clickSettled: { file: 'utils/click-latency.ts', has: [/deps\.record\('clickSettled', settledMs\)/] },
-  // A box the reader's wheel moved, from its first scroll event until its frames show it still.
-  scroll: { file: 'utils/scroll-latency.ts', has: [/watchWheelScrolls\(\);\n\s*onWheelScrolled\(\(box\) => s\.onScroll\(box\)\)/, /record: \(sample\) => clientBudgets\(\)\.recordScroll\(sample\)/] },
+  // A box the reader's wheel moved, from the wheel's own time until its frames show it still.
+  scroll: { file: 'utils/scroll-latency.ts', has: [/addEventListener\('wheel', [^\n]*s\.onWheel\(e\.target as Node, inputPressedAt\(e\)\)[^\n]*, on\)/, /addEventListener\('scroll', [^\n]*s\.onScroll\(e\.target as Element\)[^\n]*, on\)/, /record: \(sample\) => clientBudgets\(\)\.recordScroll\(sample\)/] },
   send: { file: 'hooks/useSessionSend.ts', has: [/clientBudgets\(\)\.start\('send', eventStart\(\)\)/, /await sendSessionMessage\([^\n]*\n\s*acked\?\.mark\('rpc'\);\n\s*(\/\/[^\n]*\n\s*)?acked\?\.done\(\)/] },
 };
 

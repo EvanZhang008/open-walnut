@@ -4,11 +4,13 @@
  * were over the budget, how many there were, and how long it went on.
  *
  * Why: a scroll that stutters had no number in real use, so no change could be shown to help it.
+ * The number is the main thread's: what the page held up during a scroll. A frame the engine
+ * dropped with the main thread free is not in it.
  *
- * One scroll runs from its box's first scroll event to the last one with none after it for QUIET_MS.
+ * One scroll runs from the wheel that began it, at that event's own time (a page busy when the
+ * wheel turned is part of it), to its box's last scroll event with none after it for QUIET_MS.
  * While it runs a frame callback times each frame against the one before, the same in WebKit (the
  * Mac app) and Chromium. The browser sends a frame's scroll events before its frame callbacks, so:
- *   - the first frame is timed from the first scroll event: the page's own scroll handlers;
  *   - the frame after a scroll event always counts: it ends once that scroll is drawn;
  *   - frames after that count only if the scroll went on. What the page does once it is still is no
  *     stutter of the scroll.
@@ -16,33 +18,48 @@
  * scroll there and lose that frame. The quiet then stands for one frame more, since the scroll
  * events a long frame held back may come with the next one.
  *
- * Only the reader's scrolls (wheel-scrolled.ts: a wheel aimed inside the box just before). A page
- * scrolls its own boxes too: a chat following a streamed answer writes its scroll every frame for
- * minutes, which would be one endless scroll timing the stream. A finger, a key and a dragged
- * scrollbar are not measured.
+ * A wheel that scrolls nothing (a list at its end) is no scroll: its frame callbacks stop after
+ * START_FRAMES frames and nothing is recorded.
  *
- * Cost: at rest only wheel-scrolled.ts's passive listeners, no frame callback, timer or observer.
- * A scroll adds one frame callback of a few comparisons that reads no layout. Only numbers and the
- * box's fixed name leave here (ScrollSample): no element, text or id.
+ * Only the reader's scrolls: a scroll event counts when its box holds what the last wheel was aimed
+ * at, and that wheel came within WHEEL_MS or at most WHEEL_FRAMES frames ago (a page held for longer
+ * than WHEEL_MS draws none meanwhile). A page scrolls its own boxes too: a chat following a
+ * streamed answer writes its scroll every frame for minutes, which would be one endless scroll
+ * timing the stream. A finger, a key and a dragged scrollbar are not measured.
  *
- * A scroll the page was hidden during is dropped: a hidden page draws no frames.
+ * A wheel aimed outside the scrolling box ends that scroll and starts the next. One that passes from
+ * an inner box to the box around it stays one scroll, under the inner box's name.
+ *
+ * Cost: at rest two passive listeners, no frame callback, timer or observer. A scroll adds one frame
+ * callback of a few comparisons that reads no layout. Only numbers and the box's fixed name leave
+ * here (ScrollSample): no element, text or id.
+ *
+ * Dropped: a scroll the page was hidden during (a hidden page draws no frames), and one with a gap
+ * over the clicks' CAP_MS (a sleeping machine, a modal alert).
  */
 import { CLIENT_BUDGETS, type ScrollBox, type ScrollSample } from '../../../src/core/usage-watch/client-budgets';
+import { CAP_MS } from './click-latency';
 import { clientBudgets } from './client-budgets';
-import { onWheelScrolled, watchWheelScrolls } from './wheel-scrolled';
+import { inputPressedAt } from './input-time';
+import { WHEEL_MS } from './wheel-scrolled';
 
 /** A scroll is over once this long passes with no scroll event. */
 export const QUIET_MS = 150;
+/** A wheel whose scroll has not begun after this many frames scrolled nothing. */
+export const START_FRAMES = 6;
+/** A scroll event this few frames after the wheel is the wheel's, however long the frames took. */
+export const WHEEL_FRAMES = 2;
 
 /**
  * What tells the boxes apart: the nearest of these at or around the box that scrolled (a code block
- * scrolled inside a chat is the chat's).
+ * scrolled inside a chat is the chat's). The box that scrolls is often around the list it is named
+ * for: tests/web/scroll-boxes.ts holds every main box of the app beside its kind.
  */
 export const BOX_CLASSES: Record<Exclude<ScrollBox, 'other'>, readonly string[]> = {
-  threads: ['session-threads-body', 'threads-only-view', 'threads-search-layer', 'top-thread-list'],
-  chat: ['session-history'],
-  notes: ['notes-editor-content', 'notes-tree-body', 'notes-popup-body', 'global-notes-body'],
-  tasks: ['todo-panel-list'],
+  threads: ['session-threads-body', 'threads-only-view', 'threads-search-layer', 'org-rail-threads', 'top-thread-list'],
+  chat: ['session-history', 'chat-panel', 'thread-card-body'],
+  notes: ['notes-editor-content', 'notes-editor-pane', 'notes-tree-pane', 'notes-popup-body', 'global-notes-body'],
+  tasks: ['home-navigation-scroll', 'home-board-column-body', 'board-kanban', 'org-task-sections'],
 };
 const KINDS = Object.entries(BOX_CLASSES) as Array<[Exclude<ScrollBox, 'other'>, readonly string[]]>;
 const ANY_BOX = KINDS.flatMap(([, classes]) => classes.map((c) => `.${c}`)).join(',');
@@ -64,62 +81,94 @@ export interface ScrollLatencyDeps {
 }
 
 export interface ScrollLatency {
-  /** A scroll event of a box the reader moved. */
+  /** A wheel aimed at `target`, turned at `at` (the event's own time). */
+  onWheel(target: Node, at: number): void;
+  /** A scroll event of `box`, whoever moved it. */
   onScroll(box: Element): void;
 }
 
+interface Running {
+  wheel(target: Node): void;
+  scrolled(box: Element): void;
+  /** The wheel is aimed outside the box this scroll moves. */
+  left(target: Node): boolean;
+  finish(): void;
+}
+
+const none = () => ({ longest: 0, longFrames: 0, frames: 0 });
+
 export function createScrollLatency(deps: ScrollLatencyDeps): ScrollLatency {
   /** The scroll being timed; null when the page is still. */
-  let running: { scrolled(): void } | null = null;
+  let running: Running | null = null;
 
-  const begin = (el: Element) => {
-    const box = scrollBoxOf(el);
-    const first = deps.now();
+  const begin = (aimed: Node, first: number) => {
+    let target = aimed;
+    let wheelAt = deps.now();
+    let framesSinceWheel = 0;
+    /** The box that scrolls; null until its first scroll event. */
+    let box: Element | null = null;
     let last = first;
     let prev = first;
-    let longest = 0;
-    let longFrames = 0;
-    let frames = 0;
+    let started = 0;
+    const counted = none();
     /** Frames since the last one that counted: they count once the scroll goes on. */
-    let waiting = { longest: 0, longFrames: 0, frames: 0 };
+    let waiting = none();
     /** A scroll event came since the frame before; it came in the frame before. */
-    let fresh = true;
+    let fresh = false;
     let drawing = false;
     /** The quiet had passed at the frame before. */
     let due = false;
     let cancel = () => {};
     const stop = () => { cancel(); unwatch(); running = null; };
     const unwatch = deps.onHidden(stop);
+    const finish = () => {
+      stop();
+      if (box && counted.frames) deps.record({ box: scrollBoxOf(box), ...counted, ms: last - first });
+    };
     const frame = () => {
       const at = deps.now();
       const gap = at - prev;
       prev = at;
+      framesSinceWheel++;
+      if (gap > CAP_MS || (!box && ++started >= START_FRAMES)) { stop(); return; }
       waiting.frames++;
       if (gap > CLIENT_BUDGETS.scroll) waiting.longFrames++;
       if (gap > waiting.longest) waiting.longest = gap;
       if (fresh || drawing) {
-        frames += waiting.frames;
-        longFrames += waiting.longFrames;
-        longest = Math.max(longest, waiting.longest);
-        waiting = { longest: 0, longFrames: 0, frames: 0 };
+        counted.frames += waiting.frames;
+        counted.longFrames += waiting.longFrames;
+        counted.longest = Math.max(counted.longest, waiting.longest);
+        waiting = none();
       }
-      const over = due && !fresh;
-      due = !fresh && at - last >= QUIET_MS;
+      if (due && !fresh) { finish(); return; }
+      due = !!box && !fresh && at - last >= QUIET_MS;
       drawing = fresh;
       fresh = false;
-      if (!over) { cancel = deps.raf(frame); return; }
-      stop();
-      deps.record({ box, longest, longFrames, frames, ms: last - first });
+      cancel = deps.raf(frame);
     };
-    running = { scrolled() { last = deps.now(); fresh = true; } };
+    running = {
+      wheel(to) { target = to; wheelAt = deps.now(); framesSinceWheel = 0; },
+      scrolled(el) {
+        const at = deps.now();
+        if (!el.contains(target) || (at - wheelAt > WHEEL_MS && framesSinceWheel > WHEEL_FRAMES)) return;
+        box ??= el;
+        last = at;
+        fresh = true;
+      },
+      left: (to) => !!box && !box.contains(to),
+      finish,
+    };
     cancel = deps.raf(frame);
   };
 
   return {
-    onScroll(box) {
-      if (running) running.scrolled();
-      else if (!deps.hidden()) begin(box);
+    onWheel(target, at) {
+      if (deps.hidden()) return;
+      if (running?.left(target)) running.finish();
+      if (running) running.wheel(target);
+      else begin(target, at);
     },
+    onScroll(box) { running?.scrolled(box); },
   };
 }
 
@@ -140,6 +189,8 @@ export function initScrollLatency(): void {
     },
     record: (sample) => clientBudgets().recordScroll(sample),
   });
-  watchWheelScrolls();
-  onWheelScrolled((box) => s.onScroll(box));
+  const on = { capture: true, passive: true };
+  window.addEventListener('wheel', (e) => { if (e.target) s.onWheel(e.target as Node, inputPressedAt(e)); }, on);
+  // The document's own scroll (target: the document) is no box of the app's.
+  window.addEventListener('scroll', (e) => { if ((e.target as Node | null)?.nodeType === 1) s.onScroll(e.target as Element); }, on);
 }

@@ -72,7 +72,6 @@ const SPEED_BUDGET_SPECS = [
   'page-switch-working-draws.webkit.spec.ts', // the same count in WebKit
   'phone-boot-latency.spec.ts', // phone startup through a slow tunnel
   'review-card-click-paragraphs.spec.ts', // a review card's click in full screen restyles none of the chat's paragraphs
-  'scroll-latency.spec.ts', // a scroll of a long chat holds no frame over the budget, and its record says so when one does
   'search-param-pick-at-once.spec.ts', // a picked node shows before the next click, with the CPU slowed
   'send-long-chat-budget.spec.ts', // a send in a long chat restyles a fraction of it
   'session-thread-perf.spec.ts', // no long task on a thread push or pop
@@ -109,6 +108,7 @@ const NOT_SPEED: Record<string, string> = {
   'pinned-drag-storm.spec.ts': 'storm is a burst of task updates during a drag: a regression test of a crash',
   'request-reply-reads-all.spec.ts': 'reads is which messages of a Request his reply counts as read, not a count of requests',
   'request-reads-what-was-drawn.spec.ts': 'reads is which messages his reply or his press counts as read, not a count of requests',
+  'scroll-latency.spec.ts': 'it holds the main thread on purpose and checks that the record of the scroll says so, and under which box: never how fast a scroll is',
   'session-cost-picker.spec.ts': 'cost is money: the model picker shows a session cost',
   'session-speed-readout.spec.ts': 'speed is a model output rate shown in the picker, not the app',
   'session-usage-budget.spec.ts': 'budget is a session token allowance and its pauses',

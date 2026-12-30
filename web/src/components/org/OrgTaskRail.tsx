@@ -527,7 +527,8 @@ export function OrgTaskRail({ row, rows, tasks, tabs, alerts, approvals, flipped
       ) : view === 'threads' ? (<>
         <ThreadsSearchRow search={search} />
         <ThreadsSearchHost search={search} cut={cut}>
-          <RailBody cut={cut}>
+          {/* The class names this list for the scroll record (utils/scroll-latency.ts); it styles nothing. */}
+          <RailBody cut={cut} className="org-rail-threads">
             <SessionCardStream sessionId={streamSession}>
               <OrgThreads name={title} owner={contact} state={threads} onFollowUp={onThreadFollowUp} place="org-rail" />
             </SessionCardStream>

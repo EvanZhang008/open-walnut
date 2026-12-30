@@ -18,7 +18,7 @@
  *   click, clickSettled  click-latency.ts: every click to its first frame drawn, and to the end of
  *             the work it started (no long frame for a short quiet window)
  *   scroll    scroll-latency.ts: the longest time between two frames of one scroll by the
- *             reader's wheel, from its first scroll event to its last
+ *             reader's wheel, from the wheel's own time to its last scroll event
  *
  * "Drawn" is a requestAnimationFrame and then a task: the frame's callbacks run before its style,
  * layout and paint, and a task posted from one runs after them. The same in WebKit (the Mac app)

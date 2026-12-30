@@ -13,7 +13,10 @@ import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { parseHTML } from 'linkedom';
-import { BOX_CLASSES, QUIET_MS, createScrollLatency, scrollBoxOf } from '../../web/src/utils/scroll-latency';
+import { BOX_CLASSES, QUIET_MS, START_FRAMES, createScrollLatency, scrollBoxOf } from '../../web/src/utils/scroll-latency';
+import { CAP_MS } from '../../web/src/utils/click-latency';
+import { WHEEL_MS } from '../../web/src/utils/wheel-scrolled';
+import { SCROLL_BOX_TABLE, type Row } from './scroll-boxes';
 import { BudgetWindow, SCROLL_BOXES, readBudgetReport, scrollLogFields, type ScrollSample } from '../../src/core/usage-watch/client-budgets';
 
 const el = (html: string, pick: string): Element => parseHTML(`<html><body>${html}</body></html>`).document.querySelector(pick)!;
@@ -38,15 +41,20 @@ function harness() {
     samples,
     asked: () => asked,
     waiting: () => frames.size + hides.size,
+    /** The wheel turned over `box` and is handled now; `ago`: how long the page took to get to it. */
+    wheel: (box: Element, ago = 0) => { s.onWheel(box, t - ago); },
     /** One frame, `gap` ms after the last: its scroll event first (as a browser orders them), then its callbacks. */
-    frame: (gap: number, scrolled: Element | null = null) => {
+    draw: (gap: number, scrolled: Element | null = null) => {
       t += gap;
       if (scrolled) s.onScroll(scrolled);
       const run = [...frames.values()];
       frames.clear();
       for (const cb of run) cb();
     },
+    /** A frame of a scroll by the wheel: the wheel, then the frame that scrolls. No box: a frame with neither. */
+    frame: (gap: number, scrolled: Element | null = null) => { if (scrolled) h.wheel(scrolled); h.draw(gap, scrolled); },
     frames: (n: number, gap: number, scrolled: Element | null = null) => { for (let i = 0; i < n; i++) h.frame(gap, scrolled); },
+    rest: (ms: number) => { t += ms; },
     hide: () => { hidden = true; for (const then of [...hides]) then(); },
     show: () => { hidden = false; },
   };
@@ -64,7 +72,7 @@ describe('one scroll', () => {
     expect(h.samples).toEqual([]);
     h.frames(20, 16);
     // 16 frames with a scroll event, and the one after the last, which drew it.
-    expect(h.samples).toEqual([{ box: 'chat', longest: 120, longFrames: 2, frames: 17, ms: 9 * 16 + 120 + 4 * 16 + 70 }]);
+    expect(h.samples).toEqual([{ box: 'chat', longest: 120, longFrames: 2, frames: 17, ms: 10 * 16 + 120 + 4 * 16 + 70 }]);
   });
 
   it('leaves no frame callback and no listener once it is over', () => {
@@ -124,7 +132,75 @@ describe('one scroll', () => {
     later.frame(16);
     later.frame(300);
     later.frames(20, 16);
-    expect(later.samples).toEqual([{ box: 'chat', longest: 16, longFrames: 0, frames: 6, ms: 64 }]);
+    expect(later.samples).toEqual([{ box: 'chat', longest: 16, longFrames: 0, frames: 6, ms: 80 }]);
+  });
+
+  it('the rest before a scroll is no part of it, the first of the page or a later one', () => {
+    const h = harness();
+    for (let i = 0; i < 2; i++) {
+      h.rest(9_000);
+      h.frames(5, 16, CHAT);
+      h.frames(20, 16);
+    }
+    expect(h.samples).toEqual(Array(2).fill({ box: 'chat', longest: 16, longFrames: 0, frames: 6, ms: 80 }));
+  });
+
+  it('a page held before the first scroll event is part of it: before the wheel is handled, and after', () => {
+    const before = harness();
+    before.wheel(CHAT, 300);
+    before.draw(16, CHAT);
+    before.frames(20, 16);
+    expect(before.samples[0]).toMatchObject({ longest: 316, longFrames: 1 });
+    // Longer than WHEEL_MS with no frame drawn: the scroll event is still the wheel's.
+    const after = harness();
+    after.wheel(CHAT);
+    after.draw(WHEEL_MS + 200, CHAT);
+    after.frames(20, 16);
+    expect(after.samples[0]).toMatchObject({ longest: WHEEL_MS + 200, longFrames: 1 });
+  });
+
+  it('a gap no page work makes (a sleeping machine) drops it, as it does a click', () => {
+    const h = harness();
+    h.frames(5, 16, CHAT);
+    h.frame(CAP_MS + 1, CHAT);
+    expect(h.waiting()).toBe(0);
+    h.rest(1_000);
+    h.frames(3, 16, CHAT);
+    h.frame(CAP_MS, CHAT);
+    h.frames(20, 16);
+    expect(h.samples.map((s) => s.longest)).toEqual([CAP_MS]);
+  });
+
+  it('a wheel that scrolls nothing is no scroll and soon asks for no more frames', () => {
+    const h = harness();
+    h.wheel(CHAT);
+    h.frames(START_FRAMES, 16);
+    expect(h.waiting()).toBe(0);
+    h.frames(20, 16);
+    expect([h.samples, h.asked()]).toEqual([[], START_FRAMES]);
+  });
+
+  it("the page's own scroll is not the reader's: no wheel, one over another box, or one long before", () => {
+    const h = harness();
+    const list = el('<div class="home-navigation-scroll"></div>', 'div');
+    for (let i = 0; i < 20; i++) h.draw(16, CHAT);
+    h.wheel(list);
+    for (let i = 0; i < 20; i++) h.draw(16, CHAT);
+    expect(h.samples).toEqual([]);
+    // A chat that follows a streamed answer goes on scrolling itself: the reader's scroll ends all the same.
+    h.wheel(CHAT);
+    for (let i = 0; i < 100; i++) h.draw(16, CHAT);
+    expect(h.samples).toHaveLength(1);
+    expect(h.samples[0]!.ms).toBeLessThanOrEqual(WHEEL_MS + 16);
+  });
+
+  it('a wheel over another box starts a scroll of its own at once', () => {
+    const h = harness();
+    const list = el('<div class="home-navigation-scroll"></div>', 'div');
+    h.frames(5, 16, CHAT);
+    h.frames(5, 90, list);
+    h.frames(20, 16);
+    expect(h.samples.map((s) => [s.box, s.longest, s.longFrames])).toEqual([['chat', 16, 0], ['tasks', 90, 5]]);
   });
 
   it('a page that stays slow after it does not keep it open', () => {
@@ -178,20 +254,67 @@ describe('what leaves the page', () => {
     expect(Object.keys(scrollLogFields(readBudgetReport(report)!)!)).toEqual(['threads']);
   });
 
-  it('names a box by the nearest known one around it', () => {
-    expect(scrollBoxOf(el('<div class="session-history"><pre></pre></div>', 'pre'))).toBe('chat');
-    expect(scrollBoxOf(el('<div class="notes-editor-content"><div class="session-history"></div></div>', '.session-history'))).toBe('chat');
-    expect(scrollBoxOf(el('<div class="threads-only-view is-narrow"></div>', 'div'))).toBe('threads');
-    expect(scrollBoxOf(el('<div class="notes-tree-body"></div>', 'div'))).toBe('notes');
-    expect(scrollBoxOf(el('<div class="todo-panel-list"></div>', 'div'))).toBe('tasks');
-    expect(scrollBoxOf(el('<div class="settings-page"></div>', 'div'))).toBe('other');
+});
+
+/** The box of a row as the app nests it; the element that scrolls. */
+function drawn(row: Row): Element {
+  const around = row.around ?? [];
+  const own = `${row.cls}${row.also ? ` ${row.also}` : ''}`;
+  return el(`${around.map((c) => `<div class="${c}">`).join('')}<div class="${own}" id="it"></div>${'</div>'.repeat(around.length)}`, '#it');
+}
+
+describe('which box is which', () => {
+  const root = path.resolve(import.meta.dirname, '../..');
+  const sources = execFileSync('git', ['ls-files', 'web/src'], { cwd: root, encoding: 'utf8' }).split('\n');
+  const read = (f: string) => readFileSync(path.join(root, f), 'utf8');
+
+  /** The classes the parts of the app the table is about name their boxes with. */
+  const OURS = /^(?:home-navigation|home-board|todo-p|board-kanban|kanban-lane|threads-|session-threads|session-history|chat-panel|top-thread|org-(?:rail|list|detail|task|thread)|notes-(?:tree|editor|popup)|global-notes|settings-|thread-card|thread-drawer)/;
+
+  /** Every element of those parts the style sheets make a vertical scroller, by the classes of the rule's last compound. */
+  function scrollers(css: string): string[][] {
+    const out: string[][] = [];
+    for (const [, selectors, body] of css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (!/overflow(?:-y)?:\s*(?:\w+\s+)?(?:auto|scroll)\b/.test(body!)) continue;
+      for (const selector of selectors!.split(/,(?![^(]*\))/)) {
+        const subject = selector.trim().split(/\s*[>+~]\s*|\s+(?![^(]*\))/).pop()!;
+        const classes = [...subject.matchAll(/\.([\w-]+)/g)].map((m) => m[1]!).filter((c) => OURS.test(c));
+        if (classes.length) out.push(classes);
+      }
+    }
+    return out;
+  }
+  const scrolls = sources.filter((f) => f.endsWith('.css')).flatMap((f) => scrollers(read(f)));
+  const listed = new Set(SCROLL_BOX_TABLE.map((r) => r.cls));
+
+  it.each(SCROLL_BOX_TABLE.map((r) => [r.place, r.kind, r] as const))('%s: %s', (_place, kind, row) => {
+    expect(scrollBoxOf(drawn(row))).toBe(kind);
   });
 
-  it('every class it tells a box by is one the app still draws', () => {
-    const root = path.resolve(import.meta.dirname, '../..');
-    const files = execFileSync('git', ['ls-files', 'web/src'], { cwd: root, encoding: 'utf8' }).split('\n').filter((f) => f.endsWith('.tsx'));
-    const drawn = files.map((f) => readFileSync(path.join(root, f), 'utf8')).join('\n');
-    for (const cls of Object.values(BOX_CLASSES).flat()) expect(drawn, `${cls}: renamed? follow it in scroll-latency.ts`).toMatch(new RegExp(`className=[^\\n]*[\`"' ]${cls}[\`"' $]`));
+  it('a box inside a named one is that one, and a box of no name is other', () => {
+    expect(scrollBoxOf(el('<div class="session-history"><pre></pre></div>', 'pre'))).toBe('chat');
+    expect(scrollBoxOf(el('<div class="notes-editor-pane"><div class="session-history"></div></div>', '.session-history'))).toBe('chat');
+    expect(scrollBoxOf(el('<div class="somewhere"></div>', 'div'))).toBe('other');
+  });
+
+  it('every box these parts of the app scroll is in the table', () => {
+    // A `:is(.a, .b)` is a box for each of its classes; `.a.b` is one box, listed by either.
+    const missing = scrolls.filter((classes) => !classes.some((c) => listed.has(c))).map((c) => c.join('.'));
+    expect([...new Set(missing)], 'a scrolling box with no kind: add it to tests/web/scroll-boxes.ts, and its class to BOX_CLASSES (web/src/utils/scroll-latency.ts) unless it is other').toEqual([]);
+  });
+
+  it('every box in the table still scrolls and is still drawn', () => {
+    const styled = new Set(scrolls.flat());
+    expect([...listed].filter((c) => !styled.has(c)), 'no style sheet makes it scroll: renamed? follow it in tests/web/scroll-boxes.ts').toEqual([]);
+    const code = sources.filter((f) => /\.tsx?$/.test(f) && !f.endsWith('/scroll-latency.ts')).map(read).join('\n');
+    const names = [...SCROLL_BOX_TABLE.filter((r) => !r.builtName).flatMap((r) => [r.cls, r.also, ...(r.around ?? [])]), ...Object.values(BOX_CLASSES).flat()];
+    const gone = [...new Set(names)].filter((c): c is string => !!c && !new RegExp(`["'\`\\s]${c}(?![\\w-])`).test(code));
+    expect(gone, 'no component draws it: renamed? follow it in scroll-latency.ts and scroll-boxes.ts').toEqual([]);
+  });
+
+  it('every class a box is told by is in the table', () => {
+    const used = new Set(SCROLL_BOX_TABLE.flatMap((r) => [r.cls, r.also, ...(r.around ?? [])]));
+    expect(Object.values(BOX_CLASSES).flat().filter((c) => !used.has(c))).toEqual([]);
   });
 });
 
@@ -199,10 +322,10 @@ describe('on the page', () => {
   let fire: (type: string, target: EventTarget) => void;
   let recorded: ScrollSample[];
   let box: Element;
-  let elsewhere: Element;
+  let visibility = 'visible';
 
   beforeAll(async () => {
-    const dom = parseHTML('<!DOCTYPE html><html><body><div class="session-history"><p></p></div><div class="todo-panel-list"></div></body></html>');
+    const dom = parseHTML('<!DOCTYPE html><html><body><div class="session-history"><p></p></div></body></html>');
     const handlers = new Map<string, Array<{ fn: (e: Event) => void; options: unknown }>>();
     // A window of its own that keeps each listener with its options (linkedom's hands `addEventListener` to the document).
     const win = {
@@ -210,16 +333,15 @@ describe('on the page', () => {
       addEventListener: (type: string, fn: (e: Event) => void, options: unknown) => { handlers.set(type, [...(handlers.get(type) ?? []), { fn, options }]); },
       removeEventListener: () => {},
     };
-    Object.defineProperty(dom.document, 'visibilityState', { configurable: true, value: 'visible' });
+    Object.defineProperty(dom.document, 'visibilityState', { configurable: true, get: () => visibility });
     vi.stubGlobal('window', win);
     vi.stubGlobal('document', dom.document);
     vi.stubGlobal('Element', dom.window.Element);
     // Bun has no frames of its own: one is a (fake) timer here, so the timer count holds it too.
     vi.stubGlobal('requestAnimationFrame', (cb: () => void) => setTimeout(cb, 16));
     vi.stubGlobal('cancelAnimationFrame', (id: ReturnType<typeof setTimeout>) => clearTimeout(id));
-    fire = (type, target) => { for (const { fn } of handlers.get(type) ?? []) fn({ type, target } as unknown as Event); };
+    fire = (type, target) => { for (const { fn } of handlers.get(type) ?? []) fn({ type, target, timeStamp: performance.now() } as unknown as Event); };
     box = dom.document.querySelector('.session-history')!;
-    elsewhere = dom.document.querySelector('.todo-panel-list')!;
     const { clientBudgets } = await import('../../web/src/utils/client-budgets');
     vi.spyOn(clientBudgets(), 'recordScroll').mockImplementation((s) => { recorded.push(s); });
     const { initScrollLatency } = await import('../../web/src/utils/scroll-latency');
@@ -233,12 +355,14 @@ describe('on the page', () => {
     ]);
   });
   beforeEach(() => { recorded = []; });
+  /** The wheel turned over the chat for `n` frames. */
+  const turn = (n: number) => { for (let i = 0; i < n; i++) { fire('wheel', box.firstElementChild!); fire('scroll', box); vi.advanceTimersByTime(16); } };
   afterAll(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
   it('a wheel that scrolls a box is one sample, with nothing left waiting after it', () => {
     vi.advanceTimersByTime(1_000);
     expect(vi.getTimerCount(), 'nothing runs before a scroll').toBe(0);
-    for (let i = 0; i < 6; i++) { fire('wheel', box.firstElementChild!); fire('scroll', box); vi.advanceTimersByTime(16); }
+    turn(6);
     expect(vi.getTimerCount()).toBe(1);
     vi.advanceTimersByTime(1_000);
     expect(recorded).toHaveLength(1);
@@ -246,14 +370,26 @@ describe('on the page', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("the page's own scroll asks for no frame: no wheel before it, or one over another box", () => {
+  it("the page's own scroll asks for no frame", () => {
     vi.advanceTimersByTime(5_000);
     fire('scroll', box);
+    fire('scroll', document);
     expect(vi.getTimerCount()).toBe(0);
-    fire('wheel', elsewhere);
-    fire('scroll', box);
+  });
+
+  it('the page hidden in the middle drops the scroll and its frame callback; the next one is measured', () => {
+    turn(3);
+    expect(vi.getTimerCount()).toBe(1);
+    visibility = 'hidden';
+    document.dispatchEvent(new (document.defaultView as unknown as typeof globalThis).Event('visibilitychange'));
     expect(vi.getTimerCount()).toBe(0);
+    turn(3);
+    expect(vi.getTimerCount(), 'a wheel in a hidden page').toBe(0);
+    visibility = 'visible';
     vi.advanceTimersByTime(1_000);
     expect(recorded).toEqual([]);
+    turn(3);
+    vi.advanceTimersByTime(1_000);
+    expect(recorded).toHaveLength(1);
   });
 });
