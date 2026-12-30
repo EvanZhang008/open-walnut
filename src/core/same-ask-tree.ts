@@ -26,6 +26,7 @@ import { sameTaskArea } from './router/same-area.js';
 import { personInputAtOf, reportQuestionIds } from './sessions/person-inputs.js';
 import { taskIsOpen as open, teammatesIndex, treeAround } from './task-tree-index.js';
 import { answerContextOf, askDecisionQuestion } from './ask-decision.js';
+import { keptQuestion } from './sessions/hold-items.js';
 import { askMatter, matterIndex, matterNamedIn, matterWords, sharedMatter } from './ask-matter.js';
 import {
   FOLDABLE_SOURCES, askByIds, askKey, outletVerb, taskNamed, type AskOutlet, answeredAskMessage, ownAskMessage, answerFor, answersOf, answersToDecision, askedInWords, SameAskError, sameMatterMessage, sameAskReasonOf, type AnswerDecision, type RelativeAsk, type TreeAsk,
@@ -469,7 +470,7 @@ export async function sameAskQuestionFor(taskId: string): Promise<string> {
   }
   // Its own decision first: the id it keeps across rewordings (ask-decision.ts).
   const ended = await (await import('./sessions/card-end.js')).pointerEndLine(self).catch(() => '');
-  const own = `${askDecisionQuestion(self?.status_report)}${ended && `\n\n${ended}`}${self ? await letterQuestion(self, everything).catch(() => '') : ''}`;
+  const own = `${askDecisionQuestion(self?.status_report, self && keptQuestion(self.result_report, self.status_report))}${ended && `\n\n${ended}`}${self ? await letterQuestion(self, everything).catch(() => '') : ''}`;
   // A stored fold names its task only when that task is known and in the same area (one stored
   // before the area mark, or naming a task gone from the store, is left out).
   const stored = self?.user_status?.sameAsk;

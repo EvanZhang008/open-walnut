@@ -679,7 +679,7 @@ export async function noteResultReport(
       // The merged list mixes an earlier writer's items: its writer is unknown, result/evidence stay this one's.
       if (held) report = { ...report, owed: held, not_done: [...new Set([...(report.not_done ?? []), ...held.items])], not_done_by: 'unknown' };
       // What he ended of one that is over stays known, so the next close does not put it to him again (hold-items.ts).
-      else if (head.via === 'reply') report = { ...report, ...endsKept(was) };
+      else report = { ...report, ...endsKept(was) };
       return { result_report: report, ...reviewScore };
     }, { source: 'result-report', push: false });
     if (!changed) return undefined;

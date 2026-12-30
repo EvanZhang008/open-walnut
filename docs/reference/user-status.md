@@ -65,9 +65,27 @@ afterwards whether a card was his to decide, or how it reads.
   answer that question, so a second box would lose it. After it, each item has a box, and `ActionItem.hold` is its id
   (`owed.item_ids`): the page sends it as `threadAsk` with no `threadId`, the words speak to that item alone
   (`personInputs[].to`) and end it (`src/core/sessions/hold-box.ts`). Words with no id end nothing of the hold.
+- **A question the report asked before is asked beside a new one** (`hold-items.ts` `idBesideHeld`): a report that asks in other
+  words than the question the hold keeps, and does not name its `ask_id`, asks a question of its own, whatever else it says of it
+  (`new`, a place it leaves it to): he has not answered the one before. That one stays
+  in the hold with its choices (`owed.forms`) and is drawn with its own box, under the id it had, also while the new one waits
+  (`UserStatusInput.heldQuestions`). Words sent with no id go to it when their frame quotes its sentence. A report that names a
+  held question's id, or asks it word for word, asks that one again.
+- **Such a question keeps its card** (`ask-threads.ts` `AskScope.kept`, `thread-report-ask.ts` `withHeldAsk`): the card that held it goes on
+  asking it beside the card of the new one, so what he typed there stays; his answer on it ends the item (`decision-twins.ts` `heldMoved`).
+- **How such a question ends**: his answer, or the task's own word. The report that put the other beside it is told both
+  wait, and the id to send if they are one; one that asks nothing is told the question still waits, by its id (`ask_kept`); the
+  turn-end question names it as the task's ask once the report asks nothing (`ask-decision.ts` `askDecisionQuestion`); and
+  `close_why` ends it, only for the id it names: `ask_id` of the report, or the question the turn-end question named (`heldAfterReport`).
 - **What he ended himself is not owed to him again** (`hold-items.ts` `endedByHim`, asked by `owed-to-user.ts`): the line of
   the note, or the letter, choice or card, may still stand. A new hold keeps the ends (`owed.ended`). An end with no answer
-  of his does not count, his take-back undoes it, and a task closed and given more work owes him anew (`owed.round`).
+  of his does not count and his take-back undoes it. A close and a reopen do not: the note is one text with no time per line,
+  so a line in the same words stays answered (an agent that needs the decision again asks it in its report), and every close
+  owes what nobody answered.
+- **An item that is a decision of a card elsewhere is answered there too** (`owed.asked`: a card's task and the decision's id,
+  read by `hold-items.ts` `askedElsewhere`): the card of a lead the report left it to, or one that names the task. His words in
+  the item's box are filed on that card by that id (`hold-box.ts`, through `org/thread-reply.ts` `replyOnThread`), his answer
+  there ends the item, and words he takes back are back at both.
 - **A letter or a Board choice is asked at its own place while that shows it** (`user-status-sync.ts` `heldForHim`, the one
   reader): the hold keeps which one an item is (`owed.places`), asks a letter itself once nothing lists it any more
   (`src/core/sessions/hold-places.ts` `quietLetters`), and drops the item when that is over. A choice it keeps is not

@@ -164,6 +164,7 @@ const DOORS: Record<string, string> = {
   'src/core/org/thread-reply.ts fileThreadMessage(': 'an agent choosing in his place',
   'src/core/org/thread-follow.ts fileThreadMessage(': 'a click on a choice',
   'src/core/org/thread-capture.ts fileThreadMessage(': 'typed words that name it',
+  'src/core/sessions/hold-box.ts replyOnThread(': 'an answer naming the decision',
   'src/core/org/thread-capture.ts replyOnThread(': 'typed words that name it',
   'src/core/org/threads-store.ts fileThreadMessage(': 'a click on a choice',
 }

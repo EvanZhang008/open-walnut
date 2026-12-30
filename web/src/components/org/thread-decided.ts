@@ -8,7 +8,7 @@
  * on the card, in that place, for as long as the list holds any stay on it, whatever that stay turns into
  * (greyed, live again with news, acknowledged): what was drawn above it then is above it, and everything
  * else the card draws, however it is timed, is under it. The decision is drawn live again only when the
- * thread still asks that very question with no answer of his holding it (his send was refused). The stay
+ * thread still asks that very question with no answer of his holding it (his send was refused, or he took it back). The stay
  * over (his Clear all), the card is what the thread says; so it is in the next drawing of the card (drawn-open.ts; `over`), where the
  * question is one line with his answer.
  *
@@ -24,7 +24,7 @@ import { DECISION_BOX, answersDecision, type Stay } from './ack-stay';
 import type { AckStaysStore } from './ack-stay-store';
 import { besideDecided } from './beside-decided';
 import { besidePick } from './decision-answer';
-import { asAsked, asksHim } from './kept-question';
+import { answerTakenBack, asAsked, asksHim } from './kept-question';
 import { eachOf } from './request-each';
 import { without } from './request-more-answers';
 import { ownPart } from './request-runs';
@@ -143,6 +143,9 @@ export function placeDecided(store: AckStaysStore, card: string, t: OrgThread, s
   if (!stay) cards?.delete(card);
   const said = !!stay && answersDecision(stay);
   let kept = (stay && cards?.get(card)) || [];
+  // Taken back: no answer of his stands on the question, which the card asks again, so its picture is over for good (a second answer has its own).
+  const held = kept.filter((d) => !answerTakenBack(d.row, t));
+  if (held.length !== kept.length) cards!.set(card, (kept = held));
   const place = (n: number): string => (n ? `${DECISION_BOX}:${n}` : DECISION_BOX);
   // A press is one record (its row: a new press is a new row): the same question answered again, his first answer refused, stands as the card is now.
   if (said && !kept.some((d) => d.row === stay.row)) {

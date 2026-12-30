@@ -44,6 +44,7 @@ import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-b
 import { wordsTakenBack } from './thread-take-back.js';
 import type { AnswerThere, TakenThere } from './answered-there.js';
 import { answersMoved, endsBy, endTwins, holdsOldAnswer, pickStandsAgain, type AnswersMoved } from './answered-twins.js';
+import { heldOnCards, type HeldOnCard } from './held-on-card.js';
 import { takenBackThere } from './undecided-write.js';
 import { leavesUnread, namesReply, pressedReplies, type Pressed, type PressRefusal } from './thread-press-replies.js';
 import { heldReply, pressActsOn, withRequests, type NamedReply, type RequestActs, type WithRequestsOpts } from './thread-requests-write.js';
@@ -79,6 +80,7 @@ import { hisOwnMessage } from './thread-answer-facts.js';
 import { withNewsEndingSnooze } from './news-ends-snooze.js';
 import { withNewsOpening } from './news-opens-card.js';
 import { askThreadsView, askThreadsWriteView, type AskScope } from './ask-threads.js';
+import { withoutLeftToo } from '../action-needed.js';
 import { keepThreadDecisions, stampAskIds, threadsPopUpNow } from './thread-popup-rules.js';
 import { stampWatchNews } from './thread-watch-stamp.js';
 import { giveOwnCardsDecisions } from './card-decision.js';
@@ -424,12 +426,13 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   let identity = null as IdentityChange | null;
   let written = null as ThreadsFile | null;
   // His answers this write filed or took back: what else asks him the same is told of them (sessions/decision-twins.ts).
-  let answers = null as AnswersMoved | null;
+  let answers = null as AnswersMoved | null, onCard = null as HeldOnCard | null;
   const step = (read: ThreadsFile): ThreadsFile => {
     const made = written = stepAll(read);
     if (marks) marks.moved = !onlyMarksMoved(read, made);
     identity = opts.identityTold === true ? null : identityChange(read, made);
     answers = standIn || opts.move ? null : answersMoved(read.threads, made.threads);
+    onCard = standIn || opts.move ? null : heldOnCards(read.threads, made.threads);
     return made;
   };
   // What an agent writes files nothing under a line of his it surely has not seen: one that still waits in a session's queue.
@@ -518,7 +521,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   const told = typeof opts.identityTold === 'function' ? opts.identityTold() : opts.identityTold === true;
   if (identity && !told) emit({ taskId, ...identity });
   if (opts.saidOut) toldAnew(opts.saidOut, saidAnswered, saidRefused);
-  if (answers) { const moved = answers; void import('../sessions/decision-twins.js').then((m) => m.answersMovedOn(taskId, moved)).catch(() => {}); }
+  if (answers || onCard) { const moved = answers ?? { given: [], back: [] }, held = onCard; void import('../sessions/decision-twins.js').then((m) => m.answersMovedOn(taskId, moved, held)).catch(() => {}); }
   const left = numberMarksNow(taskId);
   if (left.req > keptMarks.req || left.thread > keptMarks.thread) {
     // A lost mark only ever starts higher: the next write reads the highest number its threads hold too.
@@ -1879,12 +1882,12 @@ export function askThreadsPlaced(taskId: string, file: ThreadsFile, ask: TaskAsk
 
 /**
  * The thread Walnut opens for a task's question (ask-threads.ts): the question its title, the ask's
- * detail its first post, written as the task's own words; stored pending with no summary (it shows
+ * detail its first post (what else a close left is read beside it while it waits, never kept in the post), written as the task's own words; stored pending with no summary (it shows
  * nothing by itself, never in needs, so it buzzes nothing: enteredNeeds), marked for that decision,
  * and holding its place. Walnut's own open: none of a node's open checks run (the ask passed its own door).
  */
 function openAskThreadIn(file: ThreadsFile, ask: TaskAsk, taskId: string, at: string): ThreadsFile {
-  const r = openThread(file, { title: ask.ask, text: ask.more?.trim() || ask.ask, from: 'task', state: 'pending', quiet_summary: ask.ask, id: idToOpenUnder(taskId, file.threads) }, `task:${taskId}`, at);
+  const r = openThread(file, { title: ask.ask, text: withoutLeftToo(ask.more)?.trim() || ask.ask, from: 'task', state: 'pending', quiet_summary: ask.ask, id: idToOpenUnder(taskId, file.threads) }, `task:${taskId}`, at);
   const { reply: _r, replyAt: _a, reply_by: _b, reply_sid: _s, reply_host: _h, ...opened } = r.thread;
   const thread: OrgThread = { ...opened, askThread: { id: ask.id, at }, reportAsk: askPlaceOf(ask, at) };
   return { ...r.file, threads: r.file.threads.map((t) => (t.id === r.thread.id ? thread : t)) };

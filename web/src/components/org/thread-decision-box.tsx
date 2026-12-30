@@ -45,6 +45,8 @@ export interface DecisionParts {
   controls?: ReactNode;
   /** A line about the answer he acts on (sent, failed, snoozed until). */
   status?: ReactNode;
+  /** Said after it, only while the decision waits for him: what else a close left (ActionNeeded.tsx). One he answered keeps the parts it was drawn with, less this. */
+  whileWaits?: ReactNode;
   /** Its controls draw the stay's word where the field was (stay-said.tsx HeldField): none over the choices. */
   stayInField?: true;
   /** Kept on the box (a held ask's id: data-ask-id). */
@@ -102,6 +104,7 @@ export function DecisionBox({ root, saidAt, askedAgain = null, parts, descriptio
           {!light && words}
           {controls && <div className={`ask-card-answer org-thread-box-choices${light ? ` ${LIGHT_CHOICES}` : ''}`} data-testid="org-thread-decision-answer" inert={!!askedAgain}>{!inRow && !parts.stayInField && (lost ? <LostChoice lost={lost} /> : stay?.label)}<DecisionAckPlace.Provider value={placeAck}><StayInRow.Provider value={inRow}><DecidedPick.Provider value={answered}><DecidedTyped.Provider value={decided?.typed}>{controls}</DecidedTyped.Provider></DecidedPick.Provider></StayInRow.Provider></DecisionAckPlace.Provider></div>}
           {parts.status}
+          {parts.whileWaits}
         </LightOptionsPlace></AnswerPlaceholder.Provider>
       {/* threads_keys_below: its status and time in its last row, beside its Reply, as every message's. */}
       {below && <BoxLast />}

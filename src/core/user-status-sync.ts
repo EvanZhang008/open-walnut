@@ -67,7 +67,7 @@ import { heldLetterIds, holdsLettersNow, isLetterThread, lettersAsThreadsNow } f
 import { briefOffNow, setBriefOff } from './org/brief-off.js';
 import { threadsPopUpNow as popUpNow } from './org/thread-popup-rules.js';
 import { isChoiceThread } from './boards/choice-threads.js';
-import { applyActions, ownItemOf, withLeftToo, wordsItemId, type ActionItem } from './action-needed.js';
+import { applyActions, detailOf, ownItemOf, withLeftToo, wordsItemId, type ActionItem } from './action-needed.js';
 import { leftQuestion } from './sessions/hold-box.js';
 import { askedBeside, cut, heldPlain, heldWords, isHeldItem } from './sessions/hold-items.js';
 import { placeOf, quietLetters } from './sessions/hold-places.js';
@@ -1047,7 +1047,7 @@ function heldForHim(task: Task, facts: StatusFacts): UserStatusInput['owedHold']
     const place = placeOf(owed, item, { letters, choices }), box = owed.item_ids?.[item], line = { words: heldWords(item), plain: cut(heldPlain(item)) };
     if (place && 'letter' in place && !facts.quietLetters?.has(place.letter)) return letters.some((l) => l.id === place.letter) ? [{ ...line, letter: place.letter }] : [];
     const choice = place && 'choice' in place ? choices.find((c) => c.id === place.choice && c.board === place.board) : undefined;
-    return place && 'choice' in place && !choice ? [] : [{ ...line, ...(box ? { box } : {}), ...(choice ? { choice: { id: choice.id, board: choice.board, title: choice.title } } : {}) }];
+    return place && 'choice' in place && !choice ? [] : [{ ...line, ...(box ? { box } : {}), ...(box && owed.forms?.[item] ? { form: owed.forms[item], ...(owed.ids?.[item] ? { id: owed.ids[item] } : {}) } : {}), ...(choice ? { choice: { id: choice.id, board: choice.board, title: choice.title } } : {}) }];
   });
   return items.length ? { ask: items.find((i) => !i.choice && !i.letter)?.words ?? '', at: owed.at, items } : null;
 }
@@ -1410,10 +1410,12 @@ function shownStatusOf(
   const input = statusInputOf(task, facts, nowMs);
   if (!input.owedHold || task.org_role) return shownOf(input, task, facts, childrenOf, nowMs);
   // Where the report's own question stands is read as if nothing else were left: that alone says whether it speaks here.
-  const asked = shownOf({ ...input, owedHold: null }, task, facts, childrenOf, nowMs), { sameAsk, answeredFor } = asked.own ?? asked.status;
+  // A question it asked before is a question still, with its own choices and box: it is asked beside that one.
+  const { at, items = [] } = input.owedHold, before = items.filter((i) => i.form);
+  const asked = shownOf({ ...input, owedHold: null, ...(before.length ? { heldQuestions: { at, items: before } } : {}) }, task, facts, childrenOf, nowMs), { sameAsk, answeredFor } = asked.own ?? asked.status;
   const elsewhere = !!(sameAsk || answeredFor);
-  // While it waits on this task, put aside or not, it is the one thing with a box, and the rest is read beside it (withLeftToo).
-  if (!elsewhere && reportAsksUser(askingReportOf(input))) return { ...asked, input, status: withLeftToo(markLeft(asked.status, input), input.owedHold.items?.flatMap((i) => (i.letter ? [] : [i.plain])) ?? []) };
+  // While it waits on this task, put aside or not, no step of a note has a box: those are read beside it (withLeftToo).
+  if (!elsewhere && reportAsksUser(askingReportOf(input))) return { ...asked, input, status: withLeftToo(markLeft(asked.status, input), items.flatMap((i) => (i.letter || i.form ? [] : [i.plain]))) };
   const held = shownOf({ ...input, reportAskElsewhere: elsewhere }, task, facts, childrenOf, nowMs);
   if (!sameAsk || !held.status.heldAsk) return held;
   const { ask: _words, ...heldFold } = sameAsk;
@@ -1493,12 +1495,12 @@ export function actionItemsOf(task: Task, facts: StatusFacts): ActionItem[] {
 
 /** Beside the one thing the status shows, the others a close left for him: each once, with a box of its own, a Board choice as that choice. */
 function askedToo(input: UserStatusInput, status: UserStatus): ActionItem[] {
-  const hold = input.owedHold;
+  const hold = input.owedHold ?? input.heldQuestions;
   if (!hold || status.state !== 'needs' || !['session', 'choice', 'letter'].includes(status.source ?? '')) return [];
   const at = [status.checkedAt ?? '', hold.at].sort().pop();
-  return (hold.items ?? []).flatMap(({ words, choice: c, letter }): ActionItem[] => (letter ? [] : c
+  return (hold.items ?? []).flatMap(({ words, choice: c, letter, form, id }): ActionItem[] => (letter ? [] : c
     ? status.choice?.id === c.id && status.choice.board === c.board ? [] : [{ kind: 'choice', id: c.id, summary: c.title, board: c.board, at }]
-    : words === status.ask ? [] : [{ kind: 'ask', id: wordsItemId(words), summary: words, at }]));
+    : words === status.ask ? [] : [{ kind: 'ask', id: id ?? wordsItemId(words), summary: words, ...detailOf(form?.more, words, Number.POSITIVE_INFINITY), at }]));
 }
 
 /** The items a close left for him, marked so, and an ask with the id its box sends with his words (sessions/hold-box.ts). */
@@ -1506,7 +1508,7 @@ function markLeft(s: UserStatus, input: UserStatusInput): UserStatus {
   const lines = input.owedHold?.items ?? [];
   const lineOf = (i: ActionItem): HeldLine | undefined => lines.find((l) => (l.letter ? i.id === l.letter : l.choice ? i.kind === 'choice' && i.id === l.choice.id && i.board === l.choice.board : i.kind === 'ask' && !i.form && i.summary === l.words));
   if (!lines.length || !s.actions?.length) return s;
-  return { ...s, actions: s.actions.map((i) => { const l = lineOf(i); return l ? { ...i, left: true as const, ...(l.box && i.kind === 'ask' ? { hold: l.box } : {}) } : i; }) };
+  return { ...s, actions: s.actions.map((i) => { const l = lineOf(i); return l ? { ...i, left: true as const, ...(l.box && i.kind === 'ask' ? { hold: l.id ?? l.box, ...(l.form ? { form: l.form, ...(l.form.options ? { options: l.form.options } : {}) } : {}) } : {}) } : i; }) };
 }
 
 /** That question, by the id its box sends with his words where no card holds it: a line that names nothing does not answer it. */
@@ -1521,7 +1523,7 @@ function withActions(task: Task, facts: StatusFacts, status: UserStatus, nowMs: 
   const held = facts.teamStopped?.has(task.id) || !!snoozedUntil(task, facts.tasksById, nowMs);
   // ask_threads: the status as it reads off, its ask item naming the thread that holds it (withAskThreads).
   const places = facts.askPlaces?.get(task.id);
-  const out = withAskThreads(nameLeftQuestion(markLeft(applyActions(status, [...actionItemsOf(task, facts), ...askedToo(input, status)], task.action_snoozes, { orgNode: !!task.org_role, held, sessionId: task.session_id, nowMs }), input), task), places, places?.size ? standingAskId(status, task.status_report) : undefined);
+  const out = withAskThreads(nameLeftQuestion(markLeft(applyActions(status, [...actionItemsOf(task, facts), ...askedToo(input, status)], task.action_snoozes, { orgNode: !!task.org_role, held, heldId: input.owedHold?.items?.find((l) => l.form && l.words === status.ask)?.id, sessionId: task.session_id, nowMs }), input), task), places, places?.size ? standingAskId(status, task.status_report) : undefined);
   // Its lines (task-lines.ts), only with two or more: one line is what its row already says. Under
   // the experiment task_threads every line is a thread of the task's own (org/line-threads.ts), so
   // one is kept too.

@@ -9,7 +9,7 @@ import { summaryAt, waitsForAnswer } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 import { replyOfBox } from '../../../../src/core/org/thread-requests';
 import { keepEqual } from '@/utils/keep-equal';
-import { asAsked, asksHim, withGave, type AskedRow } from './kept-question';
+import { answerTakenBack, asAsked, asksHim, withGave, type AskedRow } from './kept-question';
 import type { StayHold } from './thread-moves';
 import { REPLIED_WORD } from './stay-words';
 import { cameForHim, leftOnPress } from './thread-pressed';
@@ -124,16 +124,12 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
 }
 
 /**
- * The words of his that ended the decision of `now` were taken back (src/core/org/thread-take-back.ts: `delivery.withdrawn` on
- * the message whose `took` names what it ended), and it asks him again: his choice this stay holds is no choice any more.
- * One taken back before this press is on the stay's own row and says nothing of it. An answer he gave on another card (`there`)
- * has no message here: that very question asked again is that answer taken back. Pure.
+ * The answer this stay holds was taken back (kept-question.ts answerTakenBack): it is no choice any more. An answer he gave on
+ * another card (`there`) has no message here: that very question asked again is that answer taken back. Pure.
  */
 function choiceTakenBack(s: Stay, now: OrgThread): boolean {
   if (!s.said || !asksHim(now) || now.closed) return false;
-  if (s.there) return asAsked(now).askId === asAsked(s.row).askId && asAsked(now).ask === asAsked(s.row).ask;
-  const last = now.messages.filter((x) => x.took).at(-1);
-  return !!last?.delivery?.withdrawn && !s.row.messages.some((x) => x.id === last.id);
+  return s.there ? asAsked(now).askId === asAsked(s.row).askId && asAsked(now).ask === asAsked(s.row).ask : answerTakenBack(s.row, now);
 }
 
 /**

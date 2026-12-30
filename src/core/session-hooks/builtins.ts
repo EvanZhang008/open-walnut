@@ -22,6 +22,7 @@ import type { SessionRecord, Task } from '../types.js';
 import type { StatusReport, TaskBrief, WaitKind } from '../user-status.js';
 import { choiceCountHolds } from '../ask-choice-count.js';
 import { recommendedFirst } from '../ask-options.js';
+import { askedDecisionIn } from '../ask-decision.js';
 import type { SubtaskNoticeKind } from '../sessions/subtask-notices.js';
 import type {
   SessionHookDefinition,
@@ -663,8 +664,8 @@ export function readStatusReport(report: string, now: Date = new Date()): Status
     if (decisionId) out.ask_id = decisionId;
     if (newFact) out.ask_new = newFact;
   }
-  // Why its open question is over (open-ask-kept.ts), read only where it asks nothing.
-  const over = state === 'needs' && out.ask ? undefined : read('FOR_USER_ASK_CLOSE_WHY');
+  // Why the question it was asked about is over (open-ask-kept.ts), also beside another it asks now (sessions/hold-items.ts).
+  const over = read('FOR_USER_ASK_CLOSE_WHY');
   if (over) out.close_why = over;
   const waiting = read('FOR_USER_WAITING_ON');
   if (state === 'waiting' && waiting) {
@@ -1076,6 +1077,7 @@ export async function runTriage(p: OnTurnCompletePayload, opts: { final?: boolea
     // When the team's statuses were read for the ask: the Brief is dated then.
     let memory: { title: string; current?: import('../sessions/agent-memory.js').AgentMemory } | undefined;
     const askedAt = Date.now();
+    let asked: string | undefined;
     // Its status was asked at the turn end on its own (sessions/status-question.ts): not again here.
     const statusOwned = statusQuestionOwns(p.sessionId);
     try {
@@ -1121,6 +1123,7 @@ export async function runTriage(p: OnTurnCompletePayload, opts: { final?: boolea
       const sameAsk = !statusOwned && taskPhase !== 'COMPLETE' && p.taskId
         ? await import('../same-ask-tree.js').then((m) => m.sameAskQuestionFor(p.taskId!)).catch(() => '')
           + (await import('../org/own-turns.js')).sameWaitQuestion(p.taskId) : '';
+      asked = askedDecisionIn(sameAsk);
       selfReport = (await sessionRunner.requestTurnCompleteSelfReport(
         p.sessionId,
         buildSelfReportPrompt(existingNote, promptedTitle, { uiLanguage, mainAgent, localNote, complete: taskPhase === 'COMPLETE', status: !statusOwned, ...(memory ? { memory } : {}), ...(links.length ? { links } : {}) }) + sameAsk, SELF_REPORT_TIMEOUT_MS,
@@ -1361,7 +1364,7 @@ export async function runTriage(p: OnTurnCompletePayload, opts: { final?: boolea
     if (statusReport) {
       try {
         // When the turn it reports on ended: the report itself may be read minutes later.
-        await applyStatusAnswer(taskId, p.sessionId, statusReport, lastTurnEnd(p.sessionId) ?? askedAt);
+        await applyStatusAnswer(taskId, p.sessionId, statusReport, lastTurnEnd(p.sessionId) ?? askedAt, { asked });
       } catch (err) {
         log.session.debug('turn-complete-summary: status report persist skipped', {
           sessionId: p.sessionId, taskId, error: err instanceof Error ? err.message : String(err),

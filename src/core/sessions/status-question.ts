@@ -110,7 +110,7 @@ export function storedIsNewer(stored: Pick<StatusReport, 'at' | 'turn_ended_at'>
 
 /** The task's own words on where it stands: stored, and moving its phase as its report. */
 export async function applyStatusAnswer(
-  taskId: string, sessionId: string, report: StatusReport, turnEndedMs: number, opts: { midTurn?: boolean; askedAtMs?: number; turn?: EndedTurn; bound?: TurnBound } = {},
+  taskId: string, sessionId: string, report: StatusReport, turnEndedMs: number, opts: { midTurn?: boolean; askedAtMs?: number; turn?: EndedTurn; bound?: TurnBound; asked?: string } = {},
 ): Promise<boolean> {
   // A pointer binds under the decision-owner lock (report-set.ts), also one the session's own ask
   // brings back over this answer (own-ask-write.ts).
@@ -170,7 +170,7 @@ async function turnEndReport(
   const { readDeclared } = await import('../ask-decision.js');
   const saidId = readDeclared(report.ask_id, undefined).id;
   // The decision it asks keeps its id across rewordings (ask-decision.ts).
-  report = askStamped(report, prev, open);
+  report = askStamped(report, prev, open, open.kept ? {} : (await import('./hold-items.js')).idBesideHeld(current, prev, report));
   // ...and when that decision began to be asked: his words for it must follow (user-spoke.ts).
   const { askSinceStamp } = await import('./user-spoke.js');
   const askSince = askSinceStamp(report, prev);
@@ -217,7 +217,7 @@ async function boundReport(current: Task, sessionId: string, report: StatusRepor
 }
 
 async function saveStatusAnswer(
-  taskId: string, sessionId: string, report: StatusReport, turnEndedMs: number, opts: { midTurn?: boolean; askedAtMs?: number; turn?: EndedTurn; bound?: TurnBound },
+  taskId: string, sessionId: string, report: StatusReport, turnEndedMs: number, opts: { midTurn?: boolean; askedAtMs?: number; turn?: EndedTurn; bound?: TurnBound; asked?: string },
 ): Promise<boolean> {
   const { getTask, updateTaskRaw } = await import('../task-manager.js');
   const { withTakenCarried } = await import('../org/ask-taken-report.js');
@@ -263,7 +263,7 @@ async function saveStatusAnswer(
   // The writer is the session asked, recorded here; a session_id the parsed answer carried is dropped.
   const stamp = (r: StatusReport): StatusReport => ({ ...r, rule: STATUS_RULE_VERSION, ...(endedAt ? { turn_ended_at: endedAt } : {}), ...(answered ? { answered_person: true } : {}), ...(reacted ? { reacted } : {}), session_id: sessionId });
   const derive: Parameters<typeof turnEndReport>[6] = { taskId, holdsAsk, midTurn: opts.midTurn };
-  const held = await (await import('./report-set.js')).heldWith(current, prev);
+  const held = await (await import('./report-set.js')).heldWith(current, prev), why = (await import('../org/thread-node-close.js')).closeWhyOf(settled.close_why), over = why ? { why, by: `task:${taskId}`, ...(opts.asked ? { id: opts.asked } : {}) } : undefined;
   // What the session wrote itself in this turn (task_report_set) is this turn's report, as written (own-ask-write.ts).
   const { ownWriteOfTurn, keepOwnTurnWrite, cardForOwnAsk } = await import('./own-ask-write.js');
   const { askSnoozeCarried } = await import('../action-needed.js');
@@ -276,7 +276,8 @@ async function saveStatusAnswer(
     if (unused) report = notUsed(report, prev, settled.same_as!, unused, derive);
     if (card) report = await boundReport(current, sessionId, { ...report, same_as: card }, prev, derive);
   } else {
-    const derived = await turnEndReport(current, sessionId, settled, prev, rec, stamp, derive);
+    const about = (await import('./hold-items.js')).saidOfAnother(over, prev) ? { ...settled, close_why: undefined } : settled;
+    const derived = await turnEndReport(current, sessionId, about, prev, rec, stamp, derive);
     if (!derived) return false;
     report = derived;
   }
@@ -284,7 +285,7 @@ async function saveStatusAnswer(
   // The ask a card took off the stored report goes on with this one while it asks nothing itself,
   // read against the report as stored at the write; `prev` is what this one was made from, so an ask
   // asked again meanwhile is not lost (org/ask-taken-report.ts withTakenCarried).
-  await updateTaskRaw(taskId, (cur) => ({ status_report: withTakenCarried(report, cur.status_report, prev), ...askSnoozeCarried(cur, report), ...held(cur, report) }), {
+  await updateTaskRaw(taskId, (cur) => ({ status_report: withTakenCarried(report, cur.status_report, prev), ...askSnoozeCarried(cur, report), ...held(cur, report, over) }), {
     emitEvent: true, source: 'status-report',
     // Checked again inside the write: a report put while the answer was being stored wins too.
     shouldUpdate: (cur) => {
@@ -446,7 +447,7 @@ export async function askStatus(taskId: string, sessionId: string, turnEndedMs: 
       log.session.warn('status question: no status in the answer', { sessionId, taskId, why, head: answer.slice(0, 200) });
       return false;
     }
-    stored = await applyStatusAnswer(taskId, sessionId, report, turnEndedMs, { midTurn: why === 'watch' && sessionRunner.isTurnRunning(sessionId), askedAtMs: askedAt, bound, ...(turn ? { turn } : {}) });
+    stored = await applyStatusAnswer(taskId, sessionId, report, turnEndedMs, { midTurn: why === 'watch' && sessionRunner.isTurnRunning(sessionId), askedAtMs: askedAt, bound, ...(turn ? { turn } : {}), asked: (await import('../ask-decision.js')).askedDecisionIn(sameAsk) });
     if (cuts.length) await (await import('../org/reply-card-told.js')).tellLineCuts({ taskId, sessionId, cuts });
     if (stored) await afterStore?.();
     // What it was listed of his answers, once more in its conversation when its question ended on them (recent-answers.ts); not beside the line above, which names the one it was.

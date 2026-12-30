@@ -87,7 +87,7 @@ export async function fileDeliveredSend(input: DeliveredSend): Promise<'filed' |
     return 'answered';
   }
   // Typed in the box of a thing a close left him: that thing is over, as on the leader's own route.
-  if (!input.threadId) await (await import('../sessions/hold-box.js')).saidInHoldBox(task.id, { id: input.messageId, sessionId: input.sessionId, at: new Date(input.at).toISOString() }, input.press);
+  if (!input.threadId) await (await import('../sessions/hold-box.js')).saidInHoldBox(task.id, { id: input.messageId, sessionId: input.sessionId, text: words, at: new Date(input.at).toISOString() }, input.press);
   // Words with pictures on a thread whose decision is open stayed a follow-up: the node is told why, once, quietly.
   const left = input.threadId && !input.box ? await (await import('./follow-up-answer.js')).picturesLeftDecision(task.id, input.threadId, words, input.pictures) : null;
   if (left) await (await import('./follow-up-answer.js')).tellPicturesLeftDecision(input.sessionId, input.messageId, left);

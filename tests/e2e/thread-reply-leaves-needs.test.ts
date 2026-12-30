@@ -86,6 +86,7 @@ const PATHS: Record<string, string> = {
   // these through the one judgment, org/follow-up-answer.ts (tests/e2e/follow-up-answers-decision.test.ts
   // walks the relay and the drain).
   'src/core/org/follow-up-answer.ts answerLetterOnThread': 'tests/e2e/letter-thread-follow-up.test.ts',
+  'src/core/sessions/hold-box.ts replyOnThread': 'tests/e2e/hold-box.test.ts',
   'src/core/org/follow-up-answer.ts answerChoiceOnThread': 'tests/e2e/brief-off.test.ts',
 }
 const covered = new Set<string>()

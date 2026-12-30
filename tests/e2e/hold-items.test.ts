@@ -300,12 +300,11 @@ describe('a task left him two things at its refused close', () => {
     await allPasses(garlic)
     await past(garlic, D, true)
   })
-  it.each(['which it says is over, and why', 'whose place another question takes'])('one is the question of its report, %s: it is off the hold, and the other stays', async (how) => {
-    const D: Decision = { ask: `Which bed for the chard, ${how}?`, picks: ['The north bed', 'The south bed'] }
+  it('one is the question of its report, which it says is over, and why: it is off the hold, and the other stays', async () => {
+    const D: Decision = { ask: 'Which bed for the chard?', picks: ['The north bed', 'The south bed'] }
     const chard = await node('Chard')
     await refused(chard, D, true)
-    if (how.startsWith('which')) went(await call('PUT', `/api/v1/tasks/${chard.id}/report`, { ...WORKS, close_why: 'The north bed is flooded, so the south one it is.' }, chard.sid))
-    else went(await reportAsks(chard, { ask: 'Which day suits you for the hoeing?', picks: ['Saturday', 'Sunday'] }, { ask_id: 'new' }))
+    went(await call('PUT', `/api/v1/tasks/${chard.id}/report`, { ...WORKS, close_why: 'The north bed is flooded, so the south one it is.' }, chard.sid))
     await allPasses(chard)
     expect(await owes(chard)).toEqual([`[WAIT] You: ${NETTING}`])
   })

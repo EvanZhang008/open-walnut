@@ -4953,7 +4953,7 @@ export class DaemonConnection {
         host: this.hostKey, relayId, sessionId, messageId,
       })
       // The try before this one may have ended between its row and the thing his words were for (words he took back read 'removed' above).
-      if (framed.threadAsk) await this.relayedFromHoldBox((await (await import('../core/session-tracker.js')).getSessionByClaudeId(sessionId).catch(() => null))?.taskId, { id: messageId, sessionId }, framed)
+      if (framed.threadAsk) await this.relayedFromHoldBox((await (await import('../core/session-tracker.js')).getSessionByClaudeId(sessionId).catch(() => null))?.taskId, { id: messageId, sessionId, text: message }, framed)
       reply = { relayId, result: { messageId } }
     } else {
       const { getSessionByClaudeId } = await import('../core/session-tracker.js')
@@ -5022,7 +5022,7 @@ export class DaemonConnection {
           clock.mark('enqueue')
           await outputMode.commit()
           clock.mark('commit')
-          if (!threadId) await this.relayedFromHoldBox(record.taskId, { id: msg.id, sessionId: msg.sessionId ?? sessionId }, framed)
+          if (!threadId) await this.relayedFromHoldBox(record.taskId, { id: msg.id, sessionId: msg.sessionId ?? sessionId, text: message }, framed)
           log.session.info('DaemonConnection: message relay enqueued (durable)', {
             host: this.hostKey, relayId, sessionId, messageId: msg.id,
           })
@@ -5036,7 +5036,7 @@ export class DaemonConnection {
   }
 
   /** A relayed frame that names no thread may name the box of a thing a close left him: over once his words are queued, as on the leader's routes (core/sessions/hold-box.ts). */
-  private async relayedFromHoldBox(taskId: string | undefined, sent: { id: string; sessionId: string }, framed: { threadId?: unknown; person?: unknown; threadAsk?: unknown; threadPick?: unknown }): Promise<void> {
+  private async relayedFromHoldBox(taskId: string | undefined, sent: { id: string; sessionId: string; text: string }, framed: { threadId?: unknown; person?: unknown; threadAsk?: unknown; threadPick?: unknown }): Promise<void> {
     const box = await this.holdBoxOf(framed)
     if (box) await (await import('../core/sessions/hold-box.js')).saidInHoldBox(taskId, sent, box)
   }

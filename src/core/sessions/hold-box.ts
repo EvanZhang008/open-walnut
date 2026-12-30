@@ -7,13 +7,23 @@
  * The question the task's report asks is one of the items too. No card may hold it, so its box names it by its own id
  * (ActionItem.hold): his words there answer it, and end its item.
  *
- * An older page and the phone name nothing: their words are a line in the chat, and end no item.
+ * An item that is a decision a card elsewhere asks (hold-items.ts askedElsewhere: the card of a lead the report left it to, or one
+ * that names this task) is that decision: his words are filed on that card too, as a reply typed in its own box is
+ * (org/thread-reply.ts replyOnThread), so the card reads answered and whoever waits on it is told. By the id alone: with the card
+ * closed, or asking that decision no more, his words are to this task only. Taken back here, they are taken back there.
+ *
+ * An older page and the phone name nothing: their words are a line in the chat, and end no item. But for a question the hold keeps
+ * with its choices (TaskOwed.forms), which is asked beside another: the sentence their words are framed in
+ * (user-status.ts askAnswerText) says which of the two they answer, word for word.
  */
 import { log } from '../../logging/index.js';
-import { endHeldItems, heldAgain, heldItems, isItemBox, itemOfBox } from './hold-items.js';
+import { askedElsewhere, endHeldItems, heldAgain, heldItems, heldWords, isItemBox, itemOfBox } from './hold-items.js';
 import { inputSpeaksTo } from './person-input-stamp.js';
 import { asksByName } from './person-inputs.js';
-import { openOwed } from '../peers/structured-reply.js';
+import type { HeldCardEnd } from '../org/held-on-card.js';
+import { openOwed, type HeldDecision, type HeldItemEnd } from '../peers/structured-reply.js';
+import { askFormFrom, cardAnswerReadings, cardAnswerWordsOn } from '../user-status.js';
+import { askedInWords } from '../same-ask.js';
 import type { Task } from '../types.js';
 import type { PressRef } from '../org/box-ref.js';
 
@@ -28,28 +38,60 @@ export function leftQuestion(task: Pick<Task, 'status_report' | 'result_report'>
   return r?.state === 'needs' && heldItems(openOwed(task.result_report), { ask: r.ask, id: r.ask_id }).length > 0;
 }
 
-/** The items of the open hold the box `ask` is of: the one of that box, or the question of the report that goes by that id. */
+/** The items of the open hold the box `ask` is of: the one of that box, the question of the report that goes by that id, or the one the hold has by it (a page drew its box while the report asked it). */
 function itemsOfBox(cur: Pick<Task, 'result_report' | 'status_report'>, ask: string): string[] {
-  const item = isItemBox(ask) ? itemOfBox(cur.result_report, ask) : undefined, r = cur.status_report;
-  return item !== undefined ? [item] : asksByName(r, ask) ? heldItems(openOwed(cur.result_report), { ask: r.ask, id: r.ask_id }) : [];
+  const item = isItemBox(ask) ? itemOfBox(cur.result_report, ask) : undefined, r = cur.status_report, owed = openOwed(cur.result_report);
+  return item !== undefined ? [item] : asksByName(r, ask) ? heldItems(owed, { ask: r.ask, id: r.ask_id }) : heldItems(owed, { id: ask });
+}
+
+/** `ask` names a question the task asks, or a thing its close left him, over or not. */
+const namesOne = (cur: Pick<Task, 'result_report' | 'status_report'>, ask: string): boolean =>
+  isItemBox(ask) || asksByName(cur.status_report, ask) || heldItems(openOwed(cur.result_report), { id: ask }).length > 0 || !!cur.result_report?.owed?.ended?.some((e) => e.id?.toLowerCase() === ask.toLowerCase());
+
+/** The sentences his words from the box of `item` may be framed in: the whole one, and a long one as its box shows it. */
+const framesOf = (item: string): string[] => [item, heldWords(item), askFormFrom(heldWords(item)).summary];
+
+/** What he sent from a box: the queue row it went as, its words and pictures, and when, where this leader hears of it later. */
+interface SentWords { id: string; sessionId: string; text: string; images?: string[]; at?: string }
+
+/** His words in the box of `item`, filed on the card that asks that decision, under the row they went to `taskId` as. The task has them from its box, so no line tells it. */
+async function answerOnCard(taskId: string, sent: SentWords, { item, asked }: { item: string; asked: HeldDecision }, at: string): Promise<void> {
+  const [{ readThreads }, { askingById }, { replyOnThread }] = await Promise.all([import('../org/threads-store.js'), import('../org/answered-twins.js'), import('../org/thread-reply.js')]);
+  // A letter or a Board choice is answered at its own place alone.
+  const card = (await readThreads(asked.task)).threads.find((t) => !t.letter && !t.choice && askingById(t, asked.id));
+  if (!card) return;
+  await replyOnThread({ viewer: taskId, node: asked.task, threadId: card.id, text: cardAnswerWordsOn(sent.text, framesOf(item)), ...(sent.images?.length ? { images: sent.images } : {}), askId: asked.id, by: 'human', at, key: sent.id, viewerHeard: true });
+}
+
+/** The box of the question of the open hold that `text`, sent with no id, answers by the sentence it is framed in; undefined: none, or the one the report asks, which such words answer there. */
+function questionFramed(task: Task, text: string): string | undefined {
+  const owed = openOwed(task.result_report), r = task.status_report, said = owed?.forms ? cardAnswerReadings(text) : [];
+  const asked = r?.state === 'needs' ? heldItems(owed, { ask: r.ask, id: r.ask_id }) : [];
+  const item = said.length ? owed!.items.find((i) => owed!.forms![i] && !asked.includes(i) && said.some((x) => framesOf(i).some((f) => askedInWords(x.ask, f)))) : undefined;
+  return item && owed!.item_ids?.[item];
 }
 
 /**
- * He sent `row` from the box `press` names: when that is an item `taskId` left him, it is over. Called once the words are queued,
+ * He sent `sent` from the box `named` names, or one it answers by its sentence: when that is an item `taskId` left him, it is over. Called once the words are queued,
  * or, where the session had them without this leader, when it hears of them (`at`: when he sent them). Never throws.
  */
-export async function saidInHoldBox(taskId: string | undefined, sent: { id: string; sessionId: string; at?: string }, press: PressRef | undefined): Promise<boolean> {
-  if (!taskId || !press) return false;
+export async function saidInHoldBox(taskId: string | undefined, sent: SentWords, named: PressRef | undefined): Promise<boolean> {
+  if (!taskId || (!named && !cardAnswerReadings(sent.text).length)) return false;
   try {
     const { getTask, updateTaskRaw } = await import('../task-manager.js');
-    if (!isItemBox(press.ask) && !asksByName((await getTask(taskId)).status_report, press.ask)) return false;
+    const task = await getTask(taskId), press = named?.ask ?? questionFramed(task, sent.text);
+    if (!press || !namesOne(task, press)) return false;
     const at = new Date().toISOString();
+    let there: { item: string; asked: HeldDecision } | undefined;
     const { changed } = await updateTaskRaw(taskId, (cur) => {
-      const next = endHeldItems(cur.result_report, itemsOfBox(cur, press.ask), { at, by: 'human', note: ANSWERED_IN_BOX, row: sent.id });
+      const over = itemsOfBox(cur, press), asked = over[0] !== undefined ? askedElsewhere(cur, over[0]) : undefined;
+      there = asked && { item: over[0]!, asked };
+      const next = endHeldItems(cur.result_report, over, { at, by: 'human', note: ANSWERED_IN_BOX, row: sent.id, ...(asked ? { asked } : {}) });
       return next.result_report ? next : null;
     }, { emitEvent: true, source: 'status-report' });
     // Over already, answered on another page: the words are to it all the same, never to a question asked since.
-    await inputSpeaksTo(sent.sessionId, sent.id, press.ask, sent.at ?? at);
+    await inputSpeaksTo(sent.sessionId, sent.id, press, sent.at ?? at);
+    if (changed && there) await answerOnCard(taskId, sent, there, at).catch(failed('words in the box of a thing a close left him were not filed on the card that asks it', { taskId, messageId: sent.id }));
     return changed;
   } catch (err) {
     failed('words in the box of a thing a close left him ended nothing', { taskId, messageId: sent.id })(err);
@@ -57,12 +99,40 @@ export async function saidInHoldBox(taskId: string | undefined, sent: { id: stri
   }
 }
 
+/**
+ * The question of the open hold of `taskId` that a card of its own asks is over there (org/held-on-card.ts): by his words, which are his answer
+ * on the card elsewhere that asks it too, as words in its box are; or by the close of that card. Never throws.
+ */
+export async function endedOnCard(taskId: string, { id, said, ...end }: HeldCardEnd): Promise<void> {
+  try {
+    const { updateTaskRaw } = await import('../task-manager.js');
+    let there: { item: string; asked: HeldDecision } | undefined;
+    const { changed } = await updateTaskRaw(taskId, (cur) => {
+      const over = heldItems(openOwed(cur.result_report), { id }), asked = said && over[0] !== undefined ? askedElsewhere(cur, over[0]) : undefined;
+      // Said on that very card, his words are there already, and are taken back there.
+      const onIt = asked?.id.toLowerCase() === id.toLowerCase();
+      there = asked && !onIt ? { item: over[0]!, asked } : undefined;
+      const next = endHeldItems(cur.result_report, over, { ...end, ...(said && !onIt ? { row: said.id } : {}), ...(asked ? { asked } : {}) });
+      return next.result_report ? next : null;
+    }, { emitEvent: true, source: 'status-report' });
+    if (changed && there) await answerOnCard(taskId, { ...said!, sessionId: '' }, there, end.at);
+  } catch (err) { failed('a question a card ended was not ended where the close left it', { taskId, ask: id })(err); }
+}
+
 /** What went as `rows` was taken back before the task read it, by him or by the companion that delivers it another way: an item those words ended is his again. Never throws. */
 export async function holdBoxTakenBack(taskId: string | undefined, rows: readonly string[]): Promise<void> {
-  if (!taskId) return;
+  if (taskId) await heldTakenBack(taskId, (e) => !!e.row && rows.includes(e.row));
+}
+
+/** The items of `taskId` whose end `was` says he took back are his again, and his words are off the card elsewhere they were filed on. Never throws. */
+export async function heldTakenBack(taskId: string, was: (e: HeldItemEnd) => boolean): Promise<void> {
   const { updateTaskRaw } = await import('../task-manager.js');
+  let filed: Array<{ task: string; row: string }> = [];
   await updateTaskRaw(taskId, (cur) => {
-    const next = heldAgain(cur.result_report, (e) => !!e.row && rows.includes(e.row));
+    const its = (cur.result_report?.owed?.ended ?? []).filter(was);
+    filed = its.flatMap((e) => (e.asked && e.row ? [{ task: e.asked.task, row: e.row }] : []));
+    const next = heldAgain(cur.result_report, (e) => its.includes(e));
     return next.result_report ? next : null;
   }, { emitEvent: true, source: 'status-report' }).catch(failed('a thing a close left him was not put back', { taskId }));
+  for (const f of filed) await (await import('../org/thread-reply.js')).takeBackReply(f.task, f.row).catch(failed('his words were not taken back from the card that asks it', { taskId, messageId: f.row }));
 }

@@ -44,6 +44,16 @@ describe('placeDecided', () => {
     expect(keys(placeDecided(s, CARD, row({ state: 'answered' }), undefined, [box('a')], {}, before))).toEqual(['a'])
     expect(decidedStands(s, CARD)).toBe(false)
   })
+  it('gives the decision back for good once he took his answer back, asked at a new moment', () => {
+    for (const mark of [{ took: 'ask-1' }, { onQuestion: { askId: 'ask-1' } }]) {
+      const s = store(), his = (withdrawn: boolean) => ({ id: 'm1', author: 'user', text: 'Sunday', at: '2026-01-01T01:00:00Z', ...mark, ...(withdrawn ? { delivery: { withdrawn: true } } : {}) }) as unknown as OrgThreadMessage
+      placeDecided(s, CARD, row(), stay(), drawn, PARTS, before)
+      expect(keys(placeDecided(s, CARD, row({ state: 'answered', askId: undefined, needsAt: undefined, ask: undefined, messages: [his(false)] }), stay({ said: undefined } as Partial<Stay>), [box('a')], {}, before))).toEqual(['a', 'decision past'])
+      const again = row({ needsAt: '2026-01-01T02:00:00Z', messages: [his(true)] })
+      expect(keys(placeDecided(s, CARD, again, stay({ said: undefined } as Partial<Stay>), drawn, PARTS, before))).toEqual(['a', 'decision'])
+      expect(keys(placeDecided(s, CARD, again, stay({ row: again }), drawn, PARTS, before))).toEqual(['a', 'decision held'])
+    }
+  })
   it('keeps his pick marked when an answer that does not need him takes what he sent off the stay', () => {
     const s = store(), asked = row()
     placeDecided(s, CARD, row(), stay({ row: asked }), drawn, PARTS, before)

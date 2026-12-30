@@ -39,7 +39,7 @@
 import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
 import { extractProgressLines } from '../task-progress.js';
-import { openOwed, type HeldPlace, type StructuredReply, type TaskOwed, type TaskResultReport } from '../peers/structured-reply.js';
+import { openOwed, type HeldDecision, type HeldPlace, type StructuredReply, type TaskOwed, type TaskResultReport } from '../peers/structured-reply.js';
 import type { UserStatus } from '../user-status.js';
 import { answeredAbove, answersOf, askedInWords } from '../same-ask.js';
 import { userSaidLine } from './user-spoke.js';
@@ -51,8 +51,8 @@ import { choiceItemText, letterItemText } from './hold-places.js';
 
 /** Every kind of thing a close owes the user. tests/e2e/owed-close.test.ts holds a close by each one. */
 export type OwedSource = 'progress' | 'ask' | 'letter' | 'choice' | 'thread' | 'held';
-/** `id`: the decision it asks, where one is certain. `place`: the letter or the Board choice it stands for (hold-places.ts). */
-export interface OwedItem { source: OwedSource; text: string; id?: string; place?: HeldPlace }
+/** `id`: the decision it asks, where one is certain. `place`: the letter or the Board choice it stands for (hold-places.ts). `asked`: the decision of a card elsewhere it is (hold-box.ts). */
+export interface OwedItem { source: OwedSource; text: string; id?: string; place?: HeldPlace; asked?: HeldDecision }
 
 /**
  * How each kind of Needs you the one status gives (UserStatus.source) is owed at a close.
@@ -124,12 +124,12 @@ function askIdOf(task: Pick<Task, 'user_status' | 'status_report'>, ask: string)
 export async function owedToUser(task: Task): Promise<OwedItem[]> {
   const out: OwedItem[] = [];
   const seen = new Set<string>();
-  const add = (source: OwedSource, text: string | undefined, id?: string, place?: HeldPlace) => {
+  const add = (source: OwedSource, text: string | undefined, id?: string, place?: HeldPlace, asked?: HeldDecision) => {
     const t = (text ?? '').replace(/\s+/g, ' ').trim();
     const key = t.toLowerCase();
     if (!t || seen.has(key)) return;
     seen.add(key);
-    out.push({ source, text: t, ...(id ? { id } : {}), ...(place ? { place } : {}) });
+    out.push({ source, text: t, ...(id ? { id } : {}), ...(place ? { place } : {}), ...(asked ? { asked } : {}) });
   };
   // What he ended himself of the last hold (hold-items.ts endedByHim) is owed no more, though the line of the note that named
   // it, or the letter, the choice or the card he did not answer at its own place, still stands.
@@ -169,12 +169,17 @@ export async function owedToUser(task: Task): Promise<OwedItem[]> {
       if (!past(text, { place })) add('choice', text, undefined, place);
     }
     const { threadWaitItems } = await import('./owed-waits.js');
-    for (const t of await threadWaitItems(task, all)) if (!past(t.text, { id: t.decision })) add('thread', t.text, t.decision);
+    for (const t of await threadWaitItems(task, all)) if (!past(t.text, { id: t.decision })) add('thread', t.text, t.decision, undefined, t.decision ? { task: t.node, id: t.decision } : undefined);
   } catch { /* unread: nothing */ }
   // A hold stays until it is settled (a forced close with a reason, the not-done settle, a person's
   // close): what it named counts even after the line that named it changed, however an older Walnut
   // found it (`said`: from the task's own conclusion): it is on his Needs you, so only a settle ends it.
-  for (const t of held?.items ?? []) add('held', t, held?.ids?.[t], held?.places?.[t]);
+  for (const t of held?.items ?? []) {
+    // A card asks it in the same words: the one item, by the id the hold has it by.
+    const card = held?.ids?.[t] ? out.find((i) => i.source === 'thread' && i.text === t) : undefined;
+    if (card) card.id = held!.ids![t];
+    else add('held', t, held?.ids?.[t], held?.places?.[t], held?.asked?.[t]);
+  }
   return onePerPlace(out);
 }
 
@@ -298,6 +303,7 @@ async function holdOpen(task: Task, items: OwedItem[], closer: Closer, callerSid
   const ask = heldAskOf(texts);
   const ids = Object.fromEntries(items.flatMap((i) => (i.id ? [[i.text, i.id]] : [])));
   const places = Object.fromEntries(items.flatMap((i) => (i.place ? [[i.text, i.place]] : [])));
+  const asked = Object.fromEntries(items.flatMap((i) => (i.asked ? [[i.text, i.asked]] : [])));
   const at = new Date().toISOString();
   // Every hold carries its kind, so an answer in the user's place to one only he decides needs his words.
   const { keptHoldKind, newHoldKind } = await import('./owed-kind.js');
@@ -326,8 +332,8 @@ async function holdOpen(task: Task, items: OwedItem[], closer: Closer, callerSid
         via: 'complete', at, ...head,
         not_done: [...new Set([...own, ...texts])],
         ...(mixed ? { not_done_by: 'unknown' as const } : {}),
-        owed: ownedBy(same ? { ...open!, told, ...(renew ? { at } : {}), ...keptHoldKind(open!, k) } : { items: texts, ask, at, by, told, ...kindOf, ...(Object.keys(ids).length ? { ids } : {}),
-          item_ids: Object.fromEntries(texts.map((t) => [t, open?.item_ids?.[t] ?? newItemBox()])), ...(Object.keys(places).length ? { places } : {}), ...(ended.length ? { ended } : {}), ...(cur.reopens ? { round: cur.reopens } : {}),
+        owed: ownedBy(same ? { ...open!, told, ...(Object.keys(asked).length ? { asked } : {}), ...(renew ? { at } : {}), ...keptHoldKind(open!, k) } : { items: texts, ask, at, by, told, ...kindOf, ...(Object.keys(ids).length ? { ids } : {}),
+          item_ids: Object.fromEntries(texts.map((t) => [t, open?.item_ids?.[t] ?? newItemBox()])), ...(Object.keys(places).length ? { places } : {}), ...(Object.keys(asked).length ? { asked } : {}), ...(open?.forms ? { forms: Object.fromEntries(Object.entries(open.forms).filter(([t]) => texts.includes(t))) } : {}), ...(ended.length ? { ended } : {}),
           // Its lines changed, the hold goes on: its lead is told only the new ones (owed-note-lines.ts).
           ...(fromNote && open?.fromNote && open.lead_told ? { lead_told: open.lead_told } : {}) },
           byLead && (!same || open!.toCloser === true), fromNote),
@@ -480,7 +486,9 @@ async function recordSettle(settle: CloseSettle, fields?: StructuredReply | null
     const items = settle.items.map((i) => i.text);
     const owed = {
       items, ask: was?.owed?.ask ?? cut(itemsText(settle.items)), at: was?.owed?.at ?? at, by: was?.owed?.by ?? settle.by,
-      ...(was?.owed?.told ? { told: was.owed.told } : {}), settled,
+      ...(was?.owed?.told ? { told: was.owed.told } : {}), ...(was?.owed?.ended?.length ? { ended: was.owed.ended } : {}),
+      // By their ids the cards of its questions end with it (org/ask-threads.ts askScopeOf).
+      ...(was?.owed?.ids ? { ids: was.owed.ids } : {}), settled,
     };
     // A person's close: what they wrote with it is the result, from its writer (`human` on the
     // primary, or `unknown` with no host); else the old one keeps its own writer, all settled. A

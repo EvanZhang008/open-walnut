@@ -484,7 +484,7 @@ export function registerSessionChatRpc(): void {
     // be silently lost.
     await outputMode.commit()
     clock.mark('commit')
-    if (holdBox) await (await import('../../core/sessions/hold-box.js')).saidInHoldBox(record?.taskId, { id: msg.id, sessionId: msg.sessionId ?? data.sessionId }, holdBox)
+    if (!namedThread && person) await (await import('../../core/sessions/hold-box.js')).saidInHoldBox(record?.taskId, { id: msg.id, sessionId: msg.sessionId ?? data.sessionId, text: data.message as string, images: savedPaths }, holdBox)
 
     // Lane-bound session (thin-layer main-AI chat): the transcript lives in the
     // CLI's JSONL, so chat-history's touchConversation never runs — feed the

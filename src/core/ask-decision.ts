@@ -425,13 +425,17 @@ export function readDeclared(idWord: string | undefined, newWord: string | undef
   return out;
 }
 
+const ASKED_HEAD = '\n\nYour ask to the user is decision ';
+
 /**
  * The turn-end status question's part on the task's own decision: '' when it asks none now. A
  * decision it stopped asking is never named as its ask (2026-11-13: a compacted session read an
  * answered decision from here and asked it again); asked again in its words, stamping still keeps
  * its id (stampAskDecision, ASK_MEMORY_MS).
  */
-export function askDecisionQuestion(prev: StatusReport | null | undefined): string {
+export function askDecisionQuestion(report: StatusReport | null | undefined, held?: { ask: string; id?: string }): string {
+  // A question a refused close keeps is asked still, though the report asks nothing (sessions/hold-items.ts keptQuestion).
+  const prev = report && held?.id && !(report.state === 'needs' && report.ask?.trim()) ? { state: 'needs' as const, at: report.at, ask: held.ask, ask_id: held.id } : report;
   // A needs report with no ask is his reply to read, not a decision: the one it asked before (last_ask,
   // kept so a rewording keeps its id) is never named as "your ask" (2026-11-26: an answered ask, dropped
   // at the turn end, was named again in the next turn's question).
@@ -440,11 +444,17 @@ export function askDecisionQuestion(prev: StatusReport | null | undefined): stri
   if (!memory) return '';
   const words = memory.ask.replace(/\s+/g, ' ').slice(0, 200);
   const last = memory.new ? ` The last new thing you named about it: "${memory.new.replace(/\s+/g, ' ').slice(0, 160)}".` : '';
-  return `\n\nYour ask to the user is decision ${memory.id}: "${words}".${last}\n`
+  return `${ASKED_HEAD}${memory.id}: "${words}".${last}\n`
     + `FOR_USER_ASK_ID: needs-you only: ${memory.id} while you ask the user that same decision, in whatever words (Walnut keeps it as one ask, and tells no one it changed); "new" when you now ask the user a different decision. Otherwise none.\n`
     + 'FOR_USER_ASK_NEW: needs-you with the same decision only: what is really new about it since you last asked, in one line: a new fact, a new option or a new deadline. Other words, added detail or a time estimate are not new. Otherwise none.\n'
     + 'FOR_USER_ASK_CLOSE_WHY: only when that decision is over though the user has not answered it, or he answered it on another card: why, in one line he reads on its card. Without it the question stays with him, for a report that asks nothing ends no question. Otherwise none.';
 }
+
+/** The decision a turn-end question with that part (askDecisionQuestion) names: the one its answer's close_why is about, whatever he answered while it was on its way. */
+export const askedDecisionIn = (question: string): string | undefined => {
+  const at = question.indexOf(ASKED_HEAD);
+  return at < 0 ? undefined : ASK_ID_RE.exec(question.slice(at + ASKED_HEAD.length))?.[0];
+};
 
 /**
  * A report as a writer hands it in, its `ask_id` and `ask_new` being what the session (or the

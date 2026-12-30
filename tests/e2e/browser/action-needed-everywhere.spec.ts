@@ -22,7 +22,10 @@ import { holdApprovalsLock } from './approvals-lock'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { asksOf, endRunningTurn, pageToAsk, presetPanelDesign, setStatusSectionOpen, showSectionCard, startRunningTurn } from './status-section-helpers'
-import { serverFlags } from './server-flags'
+import { holdServerFlags, serverFlags } from './server-flags'
+import { pinPageFlags } from './page-flags'
+import { PROD } from './thread-leave-stay-helpers'
+import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 import { withAfterPick } from '../../helpers/choice-card'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -46,8 +49,8 @@ async function post<T>(request: APIRequestContext, url: string, data: unknown, h
   return (await res.json()) as T
 }
 
-async function createTask(request: APIRequestContext, title: string): Promise<string> {
-  const { task } = await post<{ task: { id: string } }>(request, '/api/tasks', { title, project: PROJECT, source: 'local' })
+async function createTask(request: APIRequestContext, title: string, parent?: string): Promise<string> {
+  const { task } = await post<{ task: { id: string } }>(request, '/api/tasks', { title, project: PROJECT, source: 'local', ...(parent ? { parent_task_id: parent } : {}) })
   made.push(task.id)
   return task.id
 }
@@ -341,6 +344,184 @@ test('what a refused close left him: read beside the open question with no box o
   expect((await open()).settled).toBeUndefined()
   await expect.poll(actionsOf, { timeout: 60_000 }).toMatchObject([{ kind: 'ask', summary: 'Left for you when this task was closed: oil the hinge' }])
 })
+
+type HeldAsk = { summary: string; also?: string[]; hold?: string }
+/** A task whose report asked him `ask` with those choices, and whose close was refused over it and two steps of its note. */
+async function refusedOver(request: APIRequestContext, title: string, ask: string, picks: string[], more = 'The seed is on the bench, and both beds are dug.', parent?: string) {
+  const task = await createTask(request, title, parent)
+  const sid = await startSession(request, task, `${title} ready`)
+  const from = { 'x-walnut-caller-sid': sid }
+  await expect.poll(async () => (await (await request.get(`/api/tasks/${task}`)).json()).task?.phase, { timeout: 90_000 }).toBe('NEED_ACTION')
+  const report = async (words: string, options: string[], why: string) => {
+    const res = await request.put(`/api/v1/tasks/${task}/report`, { headers: from, data: { state: 'needs', ask: words, ask_kind: 'single', ask_options: options, ask_more: why, user_kind: 'user_own', user_kind_why: 'He works in the garden himself' } })
+    expect(res.ok(), await res.text()).toBe(true)
+  }
+  const asks = async () => ((await statusOf(request, task)).actions ?? []) as unknown as HeldAsk[]
+  await report(ask, picks, more)
+  await expect.poll(asks, { timeout: 60_000 }).toMatchObject([{ summary: ask }])
+  const noted = await request.put(`/api/tasks/${task}/note`, { data: { content: '## Progress\n- [WAIT] You: order the netting by Friday\n- [WAIT] You: oil the hinge\n' } })
+  expect(noted.ok(), await noted.text()).toBe(true)
+  const closed = await request.post(`/api/v1/tasks/${task}/complete`, { headers: from, data: {} })
+  expect(closed.status(), await closed.text()).toBe(409)
+  await expect.poll(asks, { timeout: 60_000 }).toMatchObject([{ summary: ask, also: ['order the netting by Friday', 'oil the hinge'] }])
+  const owed = async () => ((await (await request.get(`/api/tasks/${task}`)).json()).task?.result_report?.owed?.items ?? []) as string[]
+  return { task, sid, report, asks, owed }
+}
+
+test('its report asks another thing: each question is a card of its own words, choices and box, and a press on one answers that one', async ({ page, request }) => {
+  const bed = `Which bed for the sorrel ${STAMP}?`, day = `Which day suits you for the hoeing ${STAMP}?`
+  const t = await refusedOver(request, `Sorrel bed ${STAMP}`, bed, ['The north bed', 'The south bed'])
+  await openHome(page, t.sid)
+  const strip = stripOf(page, t.sid), item = strip.getByTestId('action-item')
+  await expect(item.getByTestId('action-summary')).toHaveText(bed, { timeout: 30_000 })
+  await t.report(day, ['Saturday', 'Sunday'], 'The ground is soft until Monday.')
+  await expect.poll(t.asks, { timeout: 60_000 }).toMatchObject([{ summary: day }, { summary: bed, hold: expect.stringMatching(/^ask-/) }])
+  const cardOf = (words: string) => strip.locator('[data-testid="action-item"]', { hasText: words })
+  const draws = async (words: string, why: string, picks: string[]) => {
+    await pageToAsk(strip, cardOf(words))
+    await expect(item).toHaveCount(1)
+    await expect(item.getByTestId('action-summary')).toHaveText(words)
+    await expect(item.getByTestId('action-detail')).toHaveText(why)
+    await expect(item.getByTestId('org-answer-option')).toHaveText(picks)
+    await expect(item.getByTestId('org-answer-input')).toHaveCount(1)
+  }
+  await draws(day, 'The ground is soft until Monday.', ['Saturday', 'Sunday'])
+  await draws(bed, 'The seed is on the bench, and both beds are dug.', ['The north bed', 'The south bed'])
+  if (process.env.HOLD_SHOTS) await strip.screenshot({ path: `${process.env.HOLD_SHOTS}/two-questions-old.png` })
+  await item.getByTestId('org-answer-option').filter({ hasText: 'The south bed' }).click()
+  await expect.poll(t.owed, { timeout: 30_000 }).not.toContain(bed)
+  await expect.poll(async () => (await t.asks()).map((a) => a.summary), { timeout: 90_000 }).toEqual([day])
+})
+
+test('a card he answered stays greyed without what else the close left, and no reload is needed', async ({ page, request }) => {
+  const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
+  const THREADS = [...PROD, 'ask_threads', 'threads_leave_at_once', 'threads_time_view', 'threads_choice_reads_box', 'threads_requests']
+  const release = await holdServerFlags(request, walnutHome, { ...LIVE_THREADS_FLAGS, ...Object.fromEntries(THREADS.map((k) => [k, true])) })
+  try {
+    const LINE = 'Also left for you when this task was closed'
+    for (const how of ['press', 'words'] as const) {
+      const bed = `Which bed for the ${how === 'press' ? 'chervil' : 'lovage'} ${STAMP}?`
+      const t = await refusedOver(request, `Herbs by ${how} ${STAMP}`, bed, ['The north bed', 'The south bed'])
+      expect((await request.patch(`/api/tasks/${t.task}`, { data: { threads_on: true, threads_only: true } })).ok()).toBe(true)
+      await isolateUiPrefs(page)
+      await pinPageFlags(page, THREADS, [])
+      await seedColumns(page, [t.sid])
+      await loadHome(page)
+      const pane = panelOf(page, t.sid).getByTestId('threads-only-view')
+      await pane.getByTestId('org-threads-view-list').click()
+      const card = pane.locator('[data-testid="org-thread"]:not([data-copy])', { hasText: bed }).first(), box = card.locator('[data-decision-box]').last()
+      await expect(box).toContainText(LINE, { timeout: 60_000 })
+      if (how === 'press') await box.getByTestId('org-answer-option').filter({ hasText: 'The south bed' }).click()
+      else { const field = box.locator('textarea').first(); await field.fill('Neither, wait for the rain'); await field.press('Enter') }
+      // Greyed where it stands: his press is held in the decision's box.
+      const greyed = card.locator('[data-ack-stay-box]').first()
+      await expect(greyed).toBeVisible({ timeout: 15_000 })
+      if (process.env.HOLD_SHOTS) await card.screenshot({ path: `${process.env.HOLD_SHOTS}/greyed-${how}.png` })
+      await expect(card).not.toContainText(LINE)
+      // Still the greyed card, once the things are asks of their own.
+      await expect.poll(async () => (await t.asks()).filter((a) => a.hold).length, { timeout: 90_000 }).toBeGreaterThan(0)
+      await expect(greyed).toBeVisible()
+      await expect(card).not.toContainText(LINE)
+    }
+  } finally { await release(request) }
+})
+
+for (const width of [1568, 390]) {
+  test(`another question comes while he types under the first, at ${width}: its card keeps asking it with his words, and what he sends ends that one alone`, async ({ page, request }) => {
+    const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
+    const THREADS = [...PROD, 'ask_threads', 'threads_leave_at_once', 'threads_time_view', 'threads_choice_reads_box', 'threads_requests']
+    const release = await holdServerFlags(request, walnutHome, { ...LIVE_THREADS_FLAGS, ...Object.fromEntries(THREADS.map((k) => [k, true])) })
+    try {
+      const bed = `Which bed for the violas ${width} ${STAMP}?`, day = `Which day suits you for the raking ${width} ${STAMP}?`
+      const t = await refusedOver(request, `Violas ${width} ${STAMP}`, bed, ['The north bed', 'The south bed'])
+      expect((await request.patch(`/api/tasks/${t.task}`, { data: { threads_on: true, threads_only: true } })).ok()).toBe(true)
+      await page.setViewportSize({ width, height: 900 })
+      await isolateUiPrefs(page)
+      await pinPageFlags(page, THREADS, [])
+      await seedColumns(page, [t.sid])
+      await loadHome(page)
+      const pane = panelOf(page, t.sid).getByTestId('threads-only-view')
+      await pane.getByTestId('org-threads-view-list').click()
+      const cardOf = (words: string) => pane.locator('[data-testid="org-thread"]:not([data-copy])', { hasText: words }).first()
+      const field = cardOf(bed).locator('[data-decision-box]').last().locator('textarea').first()
+      await field.click()
+      await field.pressSequentially('The north bed, ')
+      await t.report(day, ['Saturday', 'Sunday'], 'The ground is soft until Monday.')
+      await expect(cardOf(day)).toBeVisible({ timeout: 60_000 })
+      await expect.poll(async () => (await t.asks()).map((a) => a.summary), { timeout: 60_000 }).toEqual([day, bed])
+      await expect(field).toHaveValue('The north bed, ')
+      await expect(field).toBeFocused()
+      await expect(cardOf(bed)).not.toContainText('Dropped')
+      await field.pressSequentially('it is dry')
+      await field.press('Enter')
+      await expect.poll(t.owed, { timeout: 30_000 }).not.toContain(bed)
+      await expect.poll(async () => (await t.asks()).map((a) => a.summary), { timeout: 90_000 }).toEqual([day])
+    } finally { await release(request) }
+  })
+}
+
+for (const { how, width } of [{ how: 'press', width: 1568 }, { how: 'words', width: 390 }] as const) {
+  test(`he stops the turn before his answer is read (${how}, at ${width}): the card he answered asks again where it stands, and his second answer ends it on his task and on its lead's card`, async ({ page, request }) => {
+    const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
+    test.setTimeout(600_000)
+    const THREADS = [...PROD, 'ask_threads', 'threads_leave_at_once', 'threads_time_view', 'threads_choice_reads_box', 'threads_requests', 'asks_once_across_org']
+    const release = await holdServerFlags(request, walnutHome, { ...LIVE_THREADS_FLAGS, ...Object.fromEntries(THREADS.map((k) => [k, true])) })
+    try {
+      const bed = `Which bed for the asters ${width} ${STAMP}?`, picks = ['The north bed', 'The south bed'], kind = { user_kind: 'user_own', user_kind_why: 'He works in the garden himself' }
+      const shed = await createTask(request, `Shed ${width} ${STAMP}`), lead = await startSession(request, shed, `Shed ${width} ready`)
+      const from = { headers: { 'x-walnut-caller-sid': lead } }
+      const opened = await request.post(`/api/v1/tasks/${shed}/threads/open`, { ...from, data: { title: `The asters ${width}`, text: 'The asters came up.', reply: 'Looking at it.', from: 'task', state: 'answered' } })
+      expect(opened.status(), await opened.text()).toBe(201)
+      const card = ((await opened.json()) as { thread: { id: string } }).thread.id
+      const put = await request.patch(`/api/v1/tasks/${shed}/threads/${card}`, { ...from, data: { state: 'needs', ask: bed, reply: 'Both beds are dug.', options: picks.map((label) => ({ label })), ...kind } })
+      expect(put.ok(), await put.text()).toBe(true)
+      type Card = { id: string; state: string; closed?: object; messages: object[] }
+      const leads = async () => ((await (await request.get(`/api/v1/tasks/${shed}/threads?rows=whole&limit=100`)).json()) as { threads: Card[] }).threads.find((x) => x.id === card)!.state
+      const t = await refusedOver(request, `Asters ${width} ${STAMP}`, bed, picks, undefined, shed)
+      expect((await request.patch(`/api/tasks/${t.task}`, { data: { threads_on: true, threads_only: true } })).ok()).toBe(true)
+      const report = async (data: object) => { const r = await request.put(`/api/v1/tasks/${t.task}/report`, { headers: { 'x-walnut-caller-sid': t.sid }, data }); expect(r.ok(), await r.text()).toBe(true) }
+      await report({ state: 'needs', ask: bed, ask_kind: 'single', ask_options: picks, ask_more: 'Both beds are dug.', ...kind, same_as: card })
+      const says = async (text: string) => { const r = await request.post(`/api/v1/sessions/${t.sid}/messages`, { data: { text } }); expect(r.status(), await r.text()).toBe(202) }
+      const running = async () => ((await (await request.get(`/api/sessions/${t.sid}`)).json()) as { session?: { work_status?: string; process_status?: string } }).session?.process_status
+      await says('The gate squeaks again, by the way.')
+      await expect.poll(running, { timeout: 60_000 }).not.toBe('running')
+      await report({ state: 'working', next: 'Sweep the path meanwhile' })
+      await expect.poll(t.owed, { timeout: 30_000 }).toContain(bed)
+      await page.setViewportSize({ width, height: 900 })
+      await isolateUiPrefs(page)
+      await pinPageFlags(page, THREADS, [])
+      await seedColumns(page, [t.sid])
+      await loadHome(page)
+      const panel = panelOf(page, t.sid), pane = panel.getByTestId('threads-only-view')
+      await pane.getByTestId('org-threads-view-list').click()
+      const own = pane.locator('[data-testid="org-thread"]:not([data-copy])', { hasText: bed }).first()
+      const answers = async (pick: string) => {
+        const box = own.locator('[data-decision-box]').last()
+        await expect(box.getByTestId('org-answer-option').filter({ hasText: pick })).toBeEnabled({ timeout: 60_000 })
+        if (how === 'press') await box.getByTestId('org-answer-option').filter({ hasText: pick }).click({ timeout: 60_000 })
+        else { const field = box.locator('textarea').first(); await field.fill(`${pick}, it is dry`); await field.press('Enter') }
+        await expect.poll(async () => [(await t.owed()).includes(bed), await leads()], { timeout: 30_000 }).toEqual([false, 'working'])
+      }
+      await expect(own.locator('[data-decision-box]').last().getByTestId('org-answer-option')).toHaveCount(2, { timeout: 90_000 })
+      // The task goes to work on something else first, so his answer waits in its queue. A task at work asks nothing, so he
+      // answers on the page as it was a moment before: what it reads of its threads is kept back until then.
+      let hears = () => {}
+      const late = new Promise<void>((r) => { hears = r }), reads = (url: URL) => url.pathname === `/api/v1/tasks/${t.task}/threads`
+      await page.route(reads, async (route) => { await late; await route.fallback().catch(() => {}) })
+      await says('slow:900000 Rake the path first.')
+      await answers(picks[0]!).finally(hears)
+      await page.unroute(reads)
+      await panel.locator('.chat-stop-btn-icon').first().click()
+      await expect.poll(async () => [(await t.owed()).includes(bed), await leads()], { timeout: 60_000 }).toEqual([true, 'needs'])
+      // No reload and no other page: the choices and the field are his again where they were.
+      const box = own.locator('[data-decision-box]').last()
+      await expect(box.getByTestId('org-answer-option').filter({ hasText: picks[1]! })).toBeEnabled({ timeout: 30_000 })
+      await expect(own.locator('[data-ack-stay-box]')).toHaveCount(0)
+      await answers(picks[1]!)
+      await expect.poll(async () => (await t.asks()).some((a) => a.summary === bed), { timeout: 60_000 }).toBe(false)
+    } finally { await release(request) }
+  })
+}
 
 test('the switch off: no strip', async ({ page, request }) => {
   await setFlag(request, false)

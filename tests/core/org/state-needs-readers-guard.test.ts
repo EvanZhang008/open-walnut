@@ -51,6 +51,8 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/card-pointer.ts': [2, 'own'],
   'src/core/org/choice-reads.ts': [2, 'own'],
   'src/core/org/held-marks.ts': [1, 'own'],
+  // Which question his words on the card are to: the one it asked itself before they came.
+  'src/core/org/held-on-card.ts': [1, 'own'],
   'src/core/org/held-over.ts': [2, 'own'],
   'src/core/org/held-thread-model.ts': [1, 'own'],
   'src/core/org/line-threads.ts': [1, 'line'],
@@ -133,6 +135,7 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/undecided.ts': [3, 'judge'],
   'src/core/recent-answers.ts': [1, 'task'],
   'src/core/same-ask.ts': [2, 'task'],
+  'src/core/sessions/hold-items.ts': [6, 'task'],
   'src/core/sessions/owed-waits.ts': [1, 'judge'],
   'src/core/sessions/own-ask-write.ts': [2, 'task'],
   'src/core/sessions/pick-follow.ts': [1, 'own'],

@@ -26,6 +26,7 @@ import { askedOnCard, memoryOf, stampSaidDecision, type AskFields } from '../ask
 import { asksOnceOn } from '../ask-repeat.js';
 import { whyThere, type AnswerThere, type TakenThere } from '../org/answered-there.js';
 import { askingById, asksWhatHeSaid, type AnswersMoved } from '../org/answered-twins.js';
+import type { HeldOnCard } from '../org/held-on-card.js';
 import { offersMore, threadWords } from '../org/ask-alike.js';
 import { choiceShapes } from '../org/ask-card.js';
 import { replyAsksDecision } from '../org/ask-id-words.js';
@@ -44,7 +45,8 @@ import type { StatusReport } from '../user-status.js';
 import { tellCardFollowers } from './card-answered.js';
 import { mayBeTold, quoted } from './card-end.js';
 import { moveOwed, oweAnswer } from './pick-follow.js';
-import { endHeld, heldAgain, type HoldChange } from './hold-items.js';
+import { openOwed, type HeldItemEnd } from '../peers/structured-reply.js';
+import { endHeld, heldItems, type HoldChange } from './hold-items.js';
 
 type Given = AnswersMoved['given'][number];
 
@@ -55,9 +57,9 @@ const failed = (what: string, taskId: string) => (err: unknown): void => log.tas
 
 let line: Promise<unknown> = Promise.resolve();
 /** His answers on the cards of `node` changed (threads-store.ts, after the write): carried to every other place that asks the same. Never throws. */
-export function answersMovedOn(node: string, moved: AnswersMoved): Promise<void> {
+export function answersMovedOn(node: string, moved: AnswersMoved, held?: HeldOnCard | null): Promise<void> {
   const run = async (): Promise<void> => {
-    await heldMoved(moved).catch(failed('what a task left him at its close was not read', node));
+    await heldMoved(moved, held).catch(failed('what a task left him at its close was not read', node));
     if (!eachMessageRead() || !(await asksOnceOn())) return;
     if (moved.back.length) await takeBack(node, moved.back);
     if (moved.given.length) await endTwins(node, moved.given);
@@ -67,16 +69,22 @@ export function answersMovedOn(node: string, moved: AnswersMoved): Promise<void>
   return mine;
 }
 
-/** What a task left him at its refused close (hold-items.ts), by the decision id alone: an item ends with his answer to it on any card, and is his again once he takes that answer back. */
-async function heldMoved({ given, back }: AnswersMoved): Promise<void> {
-  const { taskStoreSnapshot, updateTaskRaw } = await import('../task-manager.js');
-  const change = (cur: Pick<Task, 'result_report'>): HoldChange => [
-    ...back.map((g) => (r: Task['result_report']) => heldAgain(r, (e) => e.by === 'human' && e.at === g.at)),
-    ...given.filter((a) => a.said.certain && a.said.decision).map((a) => (r: Task['result_report']) => endHeld(r, { id: a.said.decision }, { at: a.said.at, by: 'human', note: whyThere(a) })),
-  ].reduce<HoldChange>((h, step) => ({ ...h, ...step(h.result_report ?? cur.result_report) }), {});
+/**
+ * What a task left him at its refused close (hold-items.ts), by the decision id alone: an item ends with his answer to it on any card,
+ * and with his words on the card that asks it or that card's close (org/held-on-card.ts); it is his again once he takes that back.
+ */
+async function heldMoved({ given, back }: AnswersMoved, held?: HeldOnCard | null): Promise<void> {
+  const [{ taskStoreSnapshot, updateTaskRaw }, { endedOnCard, heldTakenBack }] = await Promise.all([import('../task-manager.js'), import('./hold-box.js')]);
+  const gone = new Set([...back.map((g) => g.at), ...(held?.back ?? [])]), takenOff = (e: HeldItemEnd): boolean => e.by === 'human' && gone.has(e.at);
+  const change = (cur: Pick<Task, 'result_report'>): HoldChange => given.filter((a) => a.said.certain && a.said.decision)
+    .reduce<HoldChange>((h, a) => ({ ...h, ...endHeld(h.result_report ?? cur.result_report, { id: a.said.decision }, { at: a.said.at, by: 'human', note: whyThere(a) }) }), {});
   for (const task of await taskStoreSnapshot()) {
-    if (over(task) || !task.result_report?.owed || !change(task).result_report) continue;
-    await updateTaskRaw(task.id, (cur) => { const next = change(cur); return next.result_report ? next : null; }, { emitEvent: true, source: 'status-report' });
+    const owed = task.result_report?.owed;
+    if (over(task) || !owed) continue;
+    if (owed.ended?.some(takenOff)) await heldTakenBack(task.id, takenOff);
+    // Before a choice he picked: the card elsewhere that asks the same is told by this one.
+    for (const end of held?.over ?? []) if (heldItems(openOwed(task.result_report), { id: end.id }).length) await endedOnCard(task.id, end);
+    if (change(task).result_report) await updateTaskRaw(task.id, (cur) => { const next = change(cur); return next.result_report ? next : null; }, { emitEvent: true, source: 'status-report' });
   }
 }
 

@@ -299,7 +299,7 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
     steps.mark('enqueue')
     await outputMode.commit()
     steps.mark('commit')
-    if (holdBox) await (await import('../../core/sessions/hold-box.js')).saidInHoldBox(record.taskId, { id: msg.id, sessionId: msg.sessionId ?? sessionId }, holdBox)
+    if (!namedThread && routeIsPerson(req)) await (await import('../../core/sessions/hold-box.js')).saidInHoldBox(record.taskId, { id: msg.id, sessionId: msg.sessionId ?? sessionId, text, images: savedPaths }, holdBox)
     const { isAfterTurnHold } = await import('../../core/sessions/queue-after-turn.js')
     const heldForTurn = afterTurn && isAfterTurnHold(msg)
     log.web.info('mobile session send accepted', { sessionId, messageId: msg.id, imageCount: images.length, voice, interrupt, afterTurn: heldForTurn })

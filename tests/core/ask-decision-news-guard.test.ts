@@ -633,7 +633,7 @@ describe('every path that tells an ask changed compares the decision', () => {
     expect(writers).toEqual(['src/core/org/thread-report-ask.ts', 'src/core/sessions/report-set.ts', 'src/core/sessions/status-question.ts'])
     // open-ask-kept.ts askStamped is that stamp, but for an open question kept as it was asked, which is the stored decision.
     for (const f of writers) expect(code(f), `${f}: run stampSaidDecision before storing`).toMatch(/(?:stampSaidDecision|askStamped)\(/)
-    expect(code('src/core/open-ask-kept.ts')).toMatch(/if \(kept && said\.ask_id\) return said;\s*const report = stampSaidDecision\(said, prev\);/)
+    expect(code('src/core/open-ask-kept.ts')).toMatch(/if \(kept && said\.ask_id\) return said;\s*const stamped = stampSaidDecision\([^\n]*, prev\);/)
   })
 
   it('the status lines carry the decision both ways', () => {

@@ -41,11 +41,11 @@ import { choiceShapes } from './ask-card.js';
 import { declaresTaskDecision, sameDecisionExactly, threadWords, type DecisionLine } from './ask-alike.js';
 import { asksHim, asksOwn, decisionOn, hadByAnother, inNeeds, needsThreadOf, openTaskAsk, putUpByTask, reportWords } from './card-decision.js';
 import { endedUnanswered, repliesOn } from './thread-return.js';
-import { ownItemOf } from '../action-needed.js';
+import { ownItemOf, type ActionItem } from '../action-needed.js';
 import { answerFor, answersOf } from '../same-ask.js';
 import { placesAskOnThread } from '../sessions/status-threads.js';
 import { mayPlaceAsk } from './ask-place-brake.js';
-import { askedElsewhere, askNotPlaced, askScopeOf, closeEndedAskThreads, repliedSinceAsk, reportOwnDecision, reportQuestion, standingAskId, type AskNotPlacedWhy, type AskScope } from './ask-threads.js';
+import { askedElsewhere, askNotPlaced, holdsKept, askScopeOf, closeEndedAskThreads, repliedSinceAsk, reportOwnDecision, reportQuestion, standingAskId, type AskNotPlacedWhy, type AskScope } from './ask-threads.js';
 
 export { repliedSinceAsk };
 import { askThreadsNow, threadsOnNow } from './keeps-threads.js';
@@ -108,13 +108,20 @@ export function taskAskNow(t: Pick<Task, 'phase' | 'status' | 'user_status'> | n
   const s: UserStatus | undefined = t.user_status ?? undefined;
   if (!s || s.sameAsk || s.answeredFor || s.snoozed) return null;
   const item = (s.actions ?? []).find((i) => i.kind === 'ask') ?? (s.state === 'needs' && s.source === 'session' ? ownItemOf(s) : null);
-  if (!item || item.snoozedUntil) return null;
+  return !item || item.snoozedUntil ? null : askOfItem(item);
+}
+
+/** An ask item of the status as a card shows it. */
+function askOfItem(item: ActionItem): TaskAsk {
   // Its choices are the thread's (ask-options.ts: one shape wherever a choice is shown).
   const options = item.options ?? item.form?.options;
   return { id: item.id, ask: item.summary, ...(item.detail?.trim() ? { more: item.detail.trim().slice(0, ASK_MORE_MAX) } : {}), ...(options?.length ? { options } : {}) };
 }
 
 /** The decision a stored report asks him: its id and words; null for none, or one another task holds. Pure. */
+/** The questions of `task` that a refused close alone asks now, as its status lists them (sessions/hold-items.ts). */
+const keptItems = (task: AskingTask | null | undefined): ActionItem[] => (task?.user_status?.actions ?? []).filter((i) => i.kind === 'ask' && !!i.left && !!i.form);
+
 export const reportAskOf = (r: StatusReport | null | undefined): TaskAsk | null => askOfReport(r, reportOwnDecision(r));
 
 function askOfReport(r: StatusReport | null | undefined, d: { id: string; ask: string } | null): TaskAsk | null {
@@ -316,7 +323,7 @@ export function placeOnThreads(
   // pool) are one rule: judged by two, a place was taken off here and given back there on every
   // look, for as long as the server ran (2026-12-23, ask-place-brake.ts).
   const words = ask ? taskAskWords(ask) : null, over = (ask && overByHisAct(file.threads, ask)) ?? undefined;
-  const takes = (t: OrgThread) => t === over || (!scope.markedOnly || !!t.askThread)
+  const takes = (t: OrgThread) => t === over || !holdsKept(t, scope) && (!scope.markedOnly || !!t.askThread)
     && (!t.askThread || t.askThread.id === ask?.id || (!!words && t.reportAsk?.id === words.id && (openNotWaiting(t) || closedOnHisWord(t)) && !askThreadOfAnother(t, words)));
   const base = ask ? onePlace(freeClosedPlace(file, ask.id), ask.id, takes, over) : file;
   const pool: ThreadsFile = { ...base, threads: base.threads.filter(takes) };
@@ -332,10 +339,10 @@ export function placeOnThreads(
   for (const t of base.threads) {
     if (inPool.has(t.id)) { const n = byId.get(t.id); if (n) threads.push(n); continue; }
     // Another decision's ask thread keeps no place for this one.
-    if (t.askThread && t.reportAsk && t.reportAsk.id !== ask?.id) { threads.push(withoutPlace(t)); changed = true; } else threads.push(t);
+    if (t.askThread && t.reportAsk && t.reportAsk.id !== ask?.id && !holdsKept(t, scope)) { threads.push(withoutPlace(t)); changed = true; } else threads.push(t);
   }
   for (const t of placed.threads) if (!inPool.has(t.id)) threads.push(t);
-  const merged = changed ? { ...file, threads } : file;
+  const merged = (scope.again ?? []).reduce((f, kept) => (kept.id === ask?.id || f.threads.some((t) => t.reportAsk?.id === kept.id) ? f : ownAskThreadAgain(f, kept, at) ?? f), changed ? { ...file, threads } : file);
   return closeEndedAskThreads(merged, scope, ask ? (holder ? askedOnCard(holder.title) : ASK_OVER.replaced) : ASK_OVER.unasked, at);
 }
 
@@ -452,6 +459,7 @@ function withoutPlace(t: OrgThread): OrgThread {
  * again. A question he typed in one of its boxes is no answer: while a turn answers it (the status
  * shows no ask then), the card keeps the decision its task's report still asks (held-through-box.ts).
  * With threads_one_card off (one-card.ts) every thread reads as stored: the places are kept, unread.
+ * Each question a refused close keeps asking beside that one (sessions/hold-items.ts) is asked on the card that holds it, the same way.
  */
 export function withHeldAsk<T extends OrgThread>(task: AskingTask | null | undefined, threads: readonly T[], clock?: ViewClock): Array<T & { heldAsk?: ThreadHeldAsk }> {
   // His snooze reads the time: through the view's clock when it has one (view-clock.ts).
@@ -459,6 +467,14 @@ export function withHeldAsk<T extends OrgThread>(task: AskingTask | null | undef
   // threads_one_card, or ask_threads (ask-threads.ts): either one reads the held ask.
   const on = (oneCardNow() || askThreadsNow()) && placesAskOnThread(task);
   const ask = on ? taskAskNow(task) : null;
+  const kept = on ? keptItems(task).filter((i) => !i.snoozedUntil && i.id !== ask?.id) : [];
+  if (kept.length) {
+    const besides = { ...task!, user_status: { ...task!.user_status!, actions: task!.user_status!.actions!.filter((i) => !kept.includes(i)) } };
+    return withHeldAsk(besides, threads, clock).map((t) => {
+      const item = t.heldAsk || !openNotWaiting(t) || snoozed(t) ? undefined : kept.find((i) => i.id === t.reportAsk?.id);
+      return item && !repliedSinceAsk(t, t.reportAsk!.at) ? heldOn(t, askOfItem(item), t.reportAsk!.at) : t;
+    });
+  }
   if (!ask) {
     // No ask on the status while a turn answers his question from one of a card's boxes: that card
     // keeps the decision its task's report still asks (held-through-box.ts; 2026-12-08 review, C2).
@@ -475,8 +491,8 @@ export function withHeldAsk<T extends OrgThread>(task: AskingTask | null | undef
   // (2026-12-28: read as two questions, it was drawn twice), and `heldAsk` names the item, which the page draws the choices from.
   const reported = askHereOf(task), placedId = placedAskId(task!, ask, reported) ?? ask.id, asked = reported?.asked ? { asked: reported.asked } : {};
   // A card keeps that very decision open (a place from before the report's was taken off): it is asked there alone, by its own message.
-  const kept = threads.some((t) => t.reportAsk?.id === placedId) ? decisionOn(threads, taskAskWords({ ...ask, id: placedId, ...asked })) : null;
-  if (kept && kept.as !== kept.card) return [...threads];
+  const decided = threads.some((t) => t.reportAsk?.id === placedId) ? decisionOn(threads, taskAskWords({ ...ask, id: placedId, ...asked })) : null;
+  if (decided && decided.as !== decided.card) return [...threads];
   // He answered it there before the turn that asked it ended: the end moved the status's time and asked nothing anew.
   if (task?.status_report && overByHisAct(threads, { ...ask, id: placedId, reported: askedAtBy(task.status_report) })) return [...threads];
   return threads.map((t) => {
@@ -540,7 +556,8 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
     const placeKey = task.status_report?.at ?? '';
     // ask_threads (ask-threads.ts): the same rule, run on the file as read, says whether anything moves.
     const base = reported ? askScopeOf(task, task.status_report) : await askScopeNow(task, task.status_report);
-    const scope = carried ? askedElsewhere(base, ask!.id, placeKey, carried.id) : base;
+    const again = base?.kept ? keptItems(task).filter((i) => base.kept!.includes(i.id)).map(askOfItem) : [];
+    const kept = base && again.length ? { ...base, again } : base, scope = carried ? askedElsewhere(kept, ask!.id, placeKey, carried.id) : kept;
     if (scope) {
       const file: ThreadsFile = { version: 1, taskId: task.id, threads: [...(await read())] };
       const next = store.askThreadsPlaced(task.id, file, placed, new Date().toISOString(), undefined, scope);
@@ -565,11 +582,19 @@ export async function askScopeNow(task: Parameters<typeof askScopeOf>[0] & Pick<
   return { ...scope, over: { id: report.ask_id, why: await (await import('../sessions/decision-twins.js')).askedThereNow(task.id, ref), at: report.at } };
 }
 
-/** The question a completed task asked him is moot: off its cards, the one opened for it closed with that as its reason. Never throws. */
-export async function endAskOnCompletion(task: Pick<Task, 'id' | 'org_role' | 'threads_on' | 'status_report'>, id = task.status_report?.ask_id): Promise<boolean> {
+/**
+ * What a completed task asked him is moot: the question of its report (`id`) and each one a refused close kept (sessions/hold-items.ts)
+ * off its cards, the ones opened for them closed with that as their reason, but for one that had ended with a reason of its own. Never throws.
+ */
+export async function endAskOnCompletion(task: Pick<Task, 'id' | 'org_role' | 'threads_on' | 'status_report' | 'result_report'>, id = task.status_report?.ask_id): Promise<boolean> {
   const scope = askScopeOf(task, task.status_report);
-  if (!scope || !id) return false;
-  return (await import('./threads-store.js')).placeTaskAsk(task.id, null, { ...scope, over: { id, why: COMPLETE_CLOSE_WHY, at: new Date().toISOString() } });
+  if (!scope) return false;
+  const { kept: _kept, ended: ends = [], ...rest } = scope, moot = { why: COMPLETE_CLOSE_WHY, at: new Date().toISOString() };
+  // The close itself settles the rest of the hold: a lead's word on it is their reason, a person's close says no more than that the task is done.
+  const whole = task.result_report?.owed?.settled, ended = whole && !whole.by?.startsWith('task:') ? ends.filter((e) => e.at !== whole.at || e.why !== whole.note) : ends;
+  const left = Object.values(task.result_report?.owed?.ids ?? {}).filter((x) => x !== id && !ended.some((e) => e.id === x));
+  if (!id && !left.length && !ended.length) return false;
+  return (await import('./threads-store.js')).placeTaskAsk(task.id, null, { ...rest, ...(id ? { over: { id, ...moot } } : {}), ended: [...ended, ...left.map((x) => ({ id: x, ...moot }))] });
 }
 
 /**

@@ -344,7 +344,7 @@ export interface StatusLine {
 
 /** One thing a close left for him: `words` as an ask of its own, `plain` beside a question, `box` the id his words in its box name
  *  (sessions/hold-box.ts), `choice` the open Board choice it is, asked as that, `letter` the letter it is, which his Needs you lists itself. */
-export interface HeldLine { words: string; plain: string; box?: string; choice?: { id: string; board: string; title: string }; letter?: string }
+export interface HeldLine { words: string; plain: string; box?: string; form?: AskForm; id?: string; choice?: { id: string; board: string; title: string }; letter?: string }
 
 /** The facts a status is derived from. Everything optional: a missing fact never invents a state. */
 export interface UserStatusInput {
@@ -452,6 +452,8 @@ export interface UserStatusInput {
    *  Needs you until they are settled, whatever its later turns report. `ask`: the first of them, in the words he reads
    *  ('' when each is a letter or a Board choice, asked as that). `items`: every one that is asked nowhere else (sessions/hold-items.ts). */
   owedHold?: { ask: string; at: string; items?: HeldLine[] } | null;
+  /** Of those, the questions the task asked before: each in a box of its own also while its report asks another. */
+  heldQuestions?: { at: string; items: HeldLine[] };
   /** The question of its current report waits at another place, or was answered there or above: it does
    *  not speak before the hold (user-status-sync.ts shownStatusOf). */
   reportAskElsewhere?: boolean;

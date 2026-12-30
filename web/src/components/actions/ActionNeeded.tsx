@@ -135,6 +135,8 @@ const settled: AnswerSettle = () => {};
 /** An ask card's parts, for a place that draws them in its own frame (a thread card's decision box: org/thread-card-decision.tsx). */
 export interface AskCardParts {
   question?: ReactNode; detail?: ReactNode; status: ReactNode; controls: ReactNode; tools?: ReactNode;
+  /** Said after the status, only while it waits for him: a place that keeps an answered one drawn (org/thread-decided.ts) leaves it out. */
+  whileWaits?: ReactNode;
   data: Record<`data-${string}`, string | undefined>;
   /** Snoozed now (its page greys out with its time and an Unsnooze). */
   snoozed: boolean;
@@ -255,8 +257,8 @@ export function useAskCardParts(props: AskCardProps | null): AskCardParts | null
         </div>
       ) : null}
       {note ? <div className="org-answer-error" role="alert" data-testid="action-snooze-note">{note}</div> : null}
-      {item.also?.length && !answered ? <LeftToo also={item.also} /> : null}
     </>,
+    ...(item.also?.length && !answered ? { whileWaits: <LeftToo also={item.also} /> } : {}),
     controls: answer,
     tools: snooze || pager || tools ? <>{tools}{pager}{snooze}</> : undefined,
     snoozed: !!until,
@@ -274,7 +276,7 @@ export const AskCard = memo(function AskCard(props: AskCardProps) {
     <AskCardFrame
       testId="action-item"
       className={`action-needed-item${answered ? ' is-answered' : p.snoozed ? ' is-snoozed' : ''}`}
-      data={p.data} question={p.question} detail={p.detail} status={p.status} answer={p.controls} tools={p.tools}
+      data={p.data} question={p.question} detail={p.detail} status={<>{p.status}{p.whileWaits}</>} answer={p.controls} tools={p.tools}
       {...(onClose ? { onClose, closeLabel, closeTestId } : {})}
     />
   );

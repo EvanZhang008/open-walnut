@@ -126,6 +126,32 @@ export async function replyOnThread(input: ThreadReplyInput): Promise<FileMessag
   return res;
 }
 
+/**
+ * He took back the reply filed on `owner`'s threads as `key` (from a box that is no card's: sessions/hold-box.ts): out of the queue
+ * while it waits there, the other replies of its row sent again, and the decision it ended is before him again unless
+ * something came after it (thread-take-back.ts).
+ */
+export async function takeBackReply(owner: string, key: string): Promise<void> {
+  const store = await import('./threads-store.js');
+  const at = new Date().toISOString();
+  const waits: ThreadDelivery[] = [];
+  const back = await store.updateReplyDeliveries(owner, (_t, m) => {
+    if (m.key !== key || m.delivery!.withdrawn) return undefined;
+    if (deliveryOpen(m)) waits.push(m.delivery!);
+    return { ...m.delivery!, state: 'dropped', at, withdrawn: true };
+  });
+  if (!back.length) return;
+  for (const { state, queued: qm } of waits) {
+    if (state !== 'claimed' || !qm) continue;
+    queuedRows.delete(qm);
+    const { row, taken } = await takeBackRow(qm, (await sessionOf(owner).catch(() => null))?.claudeSessionId);
+    const others = taken ? await store.updateReplyDeliveries(owner, (_t, m) => (m.delivery!.state === 'claimed' && m.delivery!.queued === qm ? backToPending(m.delivery!, at) : undefined)) : [];
+    if (others.length) wakeOwner(owner);
+    else if (row && !taken) queuedRows.set(qm, owner);
+  }
+  await store.noteWordsTakenBack(owner, key);
+}
+
 /** His words in the viewer's line, at most this many characters. */
 const VIEWER_WORDS_MAX = 160;
 

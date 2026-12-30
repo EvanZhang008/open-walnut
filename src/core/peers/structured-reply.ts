@@ -15,6 +15,7 @@
  *
  * Pure: the server, the CLI and the web app import it.
  */
+import type { AskForm } from '../user-status.js';
 
 export interface StructuredReply {
   result?: string;
@@ -151,18 +152,23 @@ export interface TaskOwed {
   item_ids?: Record<string, string>;
   /** The letter or the Board choice an item stands for: he is asked there, never by the hold too, and the item ends with it (sessions/hold-places.ts). */
   places?: Record<string, HeldPlace>;
-  /** The items that are over, and how each ended: no part of `items` any more. A new hold of the same `round` keeps them. */
+  /** The decision of a card elsewhere an item stands for: it ends with his answer there, and his words in its box are that answer (sessions/hold-box.ts). Ids alone: the task may not be told that card. */
+  asked?: Record<string, HeldDecision>;
+  /** The question of the task's report an item was, as it was asked: with its choices, once the hold asks it itself. */
+  forms?: Record<string, AskForm>;
+  /** The items that are over, and how each ended: no part of `items` any more. Every later hold and close keeps them. */
   ended?: HeldItemEnd[];
-  /** How often the task had been reopened when this hold was written (Task.reopens): what he ended speaks for that round of work alone. */
-  round?: number;
   settled?: { at: string; by?: string; how: 'taken' | 'dropped'; note?: string };
 }
 
 /** Where he answers an item of a hold: a letter of the task, or a choice on a Board. */
 export type HeldPlace = { letter: string } | { choice: string; board: string };
 
+/** A decision a card asks: the task whose card it is, and its id. */
+export interface HeldDecision { task: string; id: string }
+
 /** One item of a hold that is over (sessions/hold-items.ts): when, by whom (`human`: he ended it himself) and why. `row`: the queue row of his words in the item's own box. */
-export interface HeldItemEnd { item: string; id?: string; place?: HeldPlace; at: string; by?: string; note?: string; row?: string }
+export interface HeldItemEnd { item: string; id?: string; place?: HeldPlace; asked?: HeldDecision; form?: AskForm; at: string; by?: string; note?: string; row?: string }
 
 /** A result's writer from what a route resolved: a task only when its caller resolved, never the person when a header came. Pure. */
 export function resultWriterOf(actorSid: string | undefined, callerTaskId: string | undefined, callerSessionId?: string): Pick<TaskResultReport, 'by' | 'sessionId' | 'host'> {

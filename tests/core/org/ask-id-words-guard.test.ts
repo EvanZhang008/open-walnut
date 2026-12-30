@@ -23,6 +23,7 @@ const SRC = path.resolve(new URL('.', import.meta.url).pathname, '../../../src')
 const NOT_CARD: Readonly<Record<string, string>> = {
   'web/routes/org-threads-v1.ts#post /tasks/:id/threads': 'his reply names the ask his card showed (ThreadReply answers)',
   'core/sessions/turn-end-ask.ts#admitTurnEndAsk': 'a log line',
+  'core/sessions/hold-box.ts#answerOnCard': 'his reply from the box of a held thing names the ask its card shows, by the id the hold stored',
   'core/sessions/ask-answer.ts#decisionOfAsk': 'an answer to a task\'s ask names it',
   'core/sessions/ask-withdraw.ts#withdrawAskAnswer': 'the record of an answer taken back keeps the id that answer had',
   'thread-requests-replies.ts#askOf': 'a request\'s reply event names the ask it shows',

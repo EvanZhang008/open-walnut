@@ -16,7 +16,7 @@ import { AskOptionsError, readAskOptions } from '../ask-options.js';
 import { askSinceStamp, needsSinceOf, settleCheck, type UserSaid } from './user-spoke.js';
 import { answerContextOf, readDeclared, stampSaidDecision } from '../ask-decision.js';
 import { openOwed } from '../peers/structured-reply.js';
-import { ANSWERED_THERE, endHeld, heldAfterReport, heldAgain, type HoldChange } from './hold-items.js';
+import { ANSWERED_THERE, endHeld, heldAfterReport, heldAgain, heldItems, idBesideHeld, keptQuestion, saidOfAnother, type HoldChange, type SaidOver } from './hold-items.js';
 import { asksItAgain, askStamped, keepOpenQuestion } from '../open-ask-kept.js';
 import { placesAskOnThread } from './status-threads.js';
 import { SameAskError, sameAskReasonOf } from '../same-ask.js';
@@ -45,7 +45,7 @@ export interface ReportChange {
   user_kind_about?: string;
   /** working or waiting: why the question its report asked him is over, though he did not answer it (open-ask-kept.ts). */
   close_why?: string;
-  /** needs: the decision it is (ask-decision.ts): its id, kept in other words, or "new" for another decision. */
+  /** needs: the decision it is (ask-decision.ts): its id, kept in other words, or "new" for another decision. With close_why: the id of the question that is over. */
   ask_id?: string;
   /** needs, the same decision: what is really new about it (a fact, an option, a deadline). */
   ask_new?: string;
@@ -89,7 +89,7 @@ export function reportOfChange(raw: unknown, by: StatusLineBy, byName: string | 
   const waitingOn = text(c.waiting_on);
   const next = text(c.next);
   // The one field for "over, and why" (org/thread-node-close.ts), on a report that asks nothing: a question asked now ends the one before it.
-  if (c.close_why !== undefined && c.state === 'needs') throw new ReportChangeError('report.close_why ends the question the report before asked: it goes with working or waiting. A new question replaces the old one by itself.');
+  if (c.close_why !== undefined && c.state === 'needs') throw new ReportChangeError('report.close_why ends the question the report before asked: it goes with working or waiting. A new question replaces the old one by itself, but for one a refused close left the user.');
   const closeWhy = c.close_why === undefined ? undefined : closeWhyOf(c.close_why);
   // It ends a question he has not answered: with no reason he would only see it gone.
   if (closeWhy === '') throw new ReportChangeError('report.close_why is empty: say in one line why the question is over.');
@@ -252,16 +252,24 @@ export async function changeReportAsk(taskId: string, next: (r: StatusReport) =>
 }
 
 /** What the task's hold of now becomes with the report `next` in place of `prev` (hold-items.ts heldAfterReport), for the write that stores it. */
-export async function heldWith(task: Task, prev: StatusReport | null | undefined): Promise<(cur: Pick<Task, 'result_report'>, next: StatusReport) => HoldChange> {
+export async function heldWith(task: Task, prev: StatusReport | null | undefined): Promise<(cur: Pick<Task, 'result_report'>, next: StatusReport, said?: SaidOver) => HoldChange> {
   if (!openOwed(task.result_report)) return () => ({});
   const { answeredWhereLeft } = await import('../decision-owner.js');
   const answered = await answeredWhereLeft(task, prev);
-  return (cur, next) => heldAfterReport(cur.result_report, prev, next, answered);
+  return (cur, next, said) => heldAfterReport(cur.result_report, prev, next, answered, said);
 }
 
 /** What a report that asks nothing is told of the question it left standing: how to end it. */
-const askKeptLine = (ask: string, own: boolean): string =>
+const askKeptLine = ({ ask }: { ask: string }, own: boolean): string =>
   `${own ? 'Your' : 'Its'} question still waits on the user, who has not answered it: "${ask.slice(0, 120)}". Over? Send a working or waiting report with close_why (one line he reads on its card), or ask the new question that replaces it.`;
+
+/** The same of a question a refused close keeps: no other question replaces it, and its own id says which one is over. */
+const askHeldLine = (kept: { ask: string; id?: string }, own: boolean): string =>
+  `${own ? 'Your' : 'Its'} question still waits on the user, who has not answered it: "${kept.ask.slice(0, 120)}"${kept.id ? ` (${kept.id}). Over? Send a working or waiting report with ask_id ${kept.id} and close_why (one line he reads on its card)` : ''}.`;
+
+/** What a report that asks a question of its own beside one a refused close keeps is told: that he has both before him, and how the two are one. */
+const askBesideLine = (kept: { ask: string; id?: string }, own: boolean): string =>
+  `${own ? 'Your' : 'Its'} question before this one still waits on the user beside it: "${kept.ask.slice(0, 120)}"${kept.id ? ` (${kept.id}). Is this one the same decision in other words? Send this report again with ask_id ${kept.id}, so he is asked once` : ''}.`;
 
 const asReportError = (err: unknown): never => { throw err instanceof SameAskError ? new ReportChangeError(err.message, err.code, err.status) : err; };
 
@@ -319,11 +327,15 @@ async function saveTaskReport(
   const sid = known?.sessionId?.trim();
   // A question he has not answered outlives a report that asks nothing (open-ask-kept.ts).
   const prev = task.status_report;
-  const open = await keepOpenQuestion(task, given, rest, prev, known ? `task:${known.taskId}` : 'agent');
+  // Which question its close_why is about, by the id it names; none: the one its last report asked.
+  const why = closeWhyOf(rest.close_why), closes = why ? readDeclared(text((raw as ReportChange).ask_id), undefined).id : undefined;
+  const over: SaidOver | undefined = why ? { why, by: known ? `task:${known.taskId}` : 'agent', ...(closes ? { id: closes } : {}) } : undefined;
+  const open = await keepOpenQuestion(task, given, saidOfAnother(over, prev) ? { ...rest, close_why: undefined } : rest, prev, known ? `task:${known.taskId}` : 'agent');
   const changed: StatusReport = sid ? { ...open.report, session_id: sid } : open.report;
   const needsSince = needsSinceOf(changed, task.status_report);
-  // The decision it asks keeps its id across rewordings, unless the caller says it is new (ask-decision.ts).
-  const decided: StatusReport = askStamped(needsSince ? { ...changed, needs_since: needsSince } : changed, prev, open);
+  // The decision it asks keeps its id across rewordings, unless the caller says it is new (ask-decision.ts), or a refused close holds the one before (hold-items.ts).
+  const beside = open.kept ? {} : idBesideHeld(task, prev, changed);
+  const decided: StatusReport = askStamped(needsSince ? { ...changed, needs_since: needsSince } : changed, prev, open, beside);
   // When that decision began to be asked: the user's words for it must follow (user-spoke.ts).
   const askSince = askSinceStamp(decided, task.status_report);
   const report: StatusReport = askSince ? { ...decided, ask_since: askSince } : decided;
@@ -355,7 +367,7 @@ async function saveTaskReport(
   // his own too; `task.status_report` is what this one was made from (org/ask-taken-report.ts withTakenCarried).
   const { withTakenCarried } = await import('../org/ask-taken-report.js');
   const held = await heldWith(task, prev);
-  await updateTaskRaw(task.id, (cur) => ({ status_report: withTakenCarried(report, cur.status_report, task.status_report), ...askSnoozeCarried(cur, report), ...held(cur, report) }), { emitEvent: true, source: 'report-set' });
+  await updateTaskRaw(task.id, (cur) => ({ status_report: withTakenCarried(report, cur.status_report, task.status_report), ...askSnoozeCarried(cur, report), ...held(cur, report, over) }), { emitEvent: true, source: 'report-set' });
   // The question of one of its cards: what this report says under it goes on that card (org/ask-explained.ts).
   await (await import('../org/ask-explained.js')).explainOnCard(task.id, task.status_report);
   // The line that an earlier place did not hold (status-question.ts) is over: this one does.
@@ -385,5 +397,10 @@ async function saveTaskReport(
   }
   const { log } = await import('../../logging/index.js');
   log.task.info('task report set', { taskId: task.id, by, state: report.state, phase });
-  return { task: (await getTask(task.id).catch(() => task)) ?? task, phase, ...(userSaid ? { userSaid } : {}), ...(open.kept ? { ask_kept: askKeptLine(prev!.ask!, by === 'self') } : {}) };
+  // The question of its last report comes first; one it asked before is told once that one is over.
+  const now = (await getTask(task.id).catch(() => task)) ?? task, self = by === 'self';
+  const waits = open.kept ? { ask: report.ask!, ...(report.ask_id ? { id: report.ask_id } : {}) } : beside.own || !report.ask ? keptQuestion(now.result_report, report) : undefined;
+  const isHeld = !!waits && (!open.kept || heldItems(openOwed(now.result_report), waits).length > 0);
+  const keptLine = waits && (beside.own ? askBesideLine : isHeld ? askHeldLine : askKeptLine)(waits, self);
+  return { task: now, phase, ...(userSaid ? { userSaid } : {}), ...(keptLine ? { ask_kept: keptLine } : {}) };
 }

@@ -177,8 +177,8 @@ export const withoutLeftToo = (words: string | undefined): string | undefined =>
  * a box that names nothing (the phone, an older page) are a line in the chat, which ends none of them (sessions/hold-items.ts). Pure.
  */
 export function withLeftToo(s: UserStatus, also: readonly string[]): UserStatus {
-  if (!also.length || !s.actions?.some((i) => i.kind === 'ask')) return s;
-  return { ...s, actions: s.actions.map((i) => (i.kind === 'ask' ? { ...i, also: [...also], detail: [i.detail, leftTooLine(also)].filter(Boolean).join('\n\n') } : i)) };
+  if (!also.length || !s.actions?.some((i) => i.kind === 'ask' && !i.left)) return s;
+  return { ...s, actions: s.actions.map((i) => (i.kind === 'ask' && !i.left ? { ...i, also: [...also], detail: [i.detail, leftTooLine(also)].filter(Boolean).join('\n\n') } : i)) };
 }
 
 /** What a status asks him beside its `ask`: the open things a close left for him. Pure. */
@@ -218,15 +218,16 @@ export function hashWords(words: string): string {
  * The status a task reads with its actions (see the header). `items` are the live facts (an
  * approval, a prompt, a letter) without the status's own ask, which this adds from the status.
  * `orgNode`: Main and a lead keep their own rule (their asks are in chat and Threads), so their
- * status carries the items but never changes for them. Pure.
+ * status carries the items but never changes for them. `heldId`: the id of the question a refused close asks alone (`heldAsk`), the
+ * one it went by before, so what he put aside or typed there stays his. Pure.
  */
 export function applyActions(
   s: UserStatus, items: readonly ActionItem[], snoozes: readonly ActionSnooze[] | null | undefined,
-  opts: { orgNode?: boolean; held?: boolean; sessionId?: string; nowMs?: number } = {},
+  opts: { orgNode?: boolean; held?: boolean; heldId?: string; sessionId?: string; nowMs?: number } = {},
 ): UserStatus {
   const nowMs = opts.nowMs ?? Date.now();
   if (s.state === 'done') return s;
-  const own = ownItemOf(s, opts.sessionId);
+  const it = ownItemOf(s, opts.sessionId), own = it && s.heldAsk && opts.heldId ? { ...it, id: opts.heldId } : it;
   // The prompt a status already names is the live item itself (`items` carries it).
   const all = markSnoozes(own && !items.some((i) => i.id === own.id) ? [own, ...items] : items, snoozes, nowMs);
   if (!all.length) return s;

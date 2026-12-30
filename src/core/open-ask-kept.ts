@@ -28,6 +28,7 @@ import { sameDecisionExactly } from './org/ask-alike.js';
 import { sameDecisionId } from './org/ask-id-words.js';
 import { askTakenOf } from './org/ask-taken-report.js';
 import { closeWhyOf } from './org/thread-node-close.js';
+import type { BesideHeld } from './sessions/hold-items.js';
 
 /** What he did about the open question since it was asked. */
 export interface AskFacts { /** A card of the task's own holds it now. */ onOwnCard?: boolean; /** On its card, or in words that name it. */ onCard?: boolean; inChat?: boolean; /** He closed its card. */ closed?: boolean; /** Who answered it for him. */ forHim?: string; /** This report put that very question, and it is asked elsewhere from now on: on `card` of the task's own, or by the `node` it was handed to (their titles). */ takenBy?: { card?: string; node?: string } }
@@ -101,11 +102,12 @@ async function takerOf(taskId: string, report: StatusReport): Promise<{ card?: s
 /**
  * `report`, as withOpenQuestion left it (`open`), with the decision it asks: a kept question is the one it was, never one the
  * session names now (its id told as said would be another item of his list); any other is stamped (ask-decision.ts), and
- * remembers how the decision `prev` asked ended. Pure.
+ * remembers how the decision `prev` asked ended. `held`: what it is beside the questions a refused close keeps (sessions/hold-items.ts). Pure.
  */
-export function askStamped(said: StatusReport, prev: StatusReport | null | undefined, { kept, over }: { kept?: true; over?: AskOver }): StatusReport {
+export function askStamped(said: StatusReport, prev: StatusReport | null | undefined, { kept, over }: { kept?: true; over?: AskOver }, held: BesideHeld = {}): StatusReport {
   if (kept && said.ask_id) return said;
-  const report = stampSaidDecision(said, prev);
+  const stamped = stampSaidDecision(held.own ? { ...said, ask_id: 'new' } : said, prev);
+  const report: StatusReport = held.again && stamped.ask_id !== held.again ? { ...stamped, ask_id: held.again } : stamped;
   const memory = over && !report.ask ? report.last_ask ?? memoryOf(prev) : null;
   return memory ? { ...report, last_ask: { ...memory, over } } : report;
 }

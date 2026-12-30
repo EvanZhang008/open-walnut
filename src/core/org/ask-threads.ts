@@ -37,6 +37,7 @@ import { reportDecision } from '../ask-decision.js';
 import type { StatusReport, UserStatus } from '../user-status.js';
 import { ASK_OVER, askedOnCard, type AskOver } from '../ask-decision.js';
 import type { ThreadWriter } from './thread-message-types.js';
+import { openOwed, type TaskResultReport } from '../peers/structured-reply.js';
 import { log } from '../../logging/index.js';
 import { askThreadsNow, holdsAskThreads, keepsThreads, setAskThreads, type ThreadKeeper } from './keeps-threads.js';
 import { openNotWaiting, snoozedNow, watchedNow } from './thread-view.js';
@@ -81,15 +82,27 @@ export function askThreadsServed<T extends Pick<OrgThread, 'askThread'>>(task: T
  * read by the session). Undefined: the experiment off, or a task that holds no ask threads, so the
  * place rule runs as before (thread-report-ask.ts placeOnThreads).
  */
-export interface AskScope { markedOnly: boolean; reportAt?: string; /** The decision the report asked last, and how it ended (open-ask-kept.ts). */ over?: { id: string; /** The card of the task that asks it now. */ card?: string } & AskOver }
+export interface AskScope { markedOnly: boolean; reportAt?: string; /** The decision the report asked last, and how it ended (open-ask-kept.ts). */ over?: { id: string; /** The card of the task that asks it now. */ card?: string } & AskOver; /** The questions a refused close keeps asking (sessions/hold-items.ts): each stays on the card that holds it. */ kept?: readonly string[]; /** Those as the status asks them now: one whose card lost its place, he took his answer back, gets it again. */ again?: readonly KeptAsk[]; /** Those of them that are over, and how. */ ended?: ReadonlyArray<{ id: string } & AskOver> }
 
-export function askScopeOf(task: ThreadKeeper | null | undefined, report?: StatusReport | null, on = askThreadsNow()): AskScope | undefined {
+/** What a card shows of a question a refused close keeps (thread-report-ask.ts TaskAsk, which this file cannot import: a cycle). */
+export type KeptAsk = import('./thread-report-ask.js').TaskAsk;
+
+export function askScopeOf(task: (ThreadKeeper & { result_report?: TaskResultReport }) | null | undefined, report?: StatusReport | null, on = askThreadsNow()): AskScope | undefined {
   if (!on || !holdsAskThreads(task, on)) return undefined;
   // One a card of its own took off the report is asked there (ask-taken-report.ts, which this file cannot import: a cycle).
   const { ask: at, thread: card } = (report as { ask_taken?: { thread?: string; ask?: { ask_id?: string } } } | null | undefined)?.ask_taken ?? {}, taken = at?.ask_id;
   const { id, over } = report?.last_ask?.over ? report.last_ask : { id: taken, over: taken ? { why: ASK_OVER.elsewhere, at: report!.at, ...(card ? { card } : {}) } : undefined };
-  return { markedOnly: !keepsThreads(task), ...(report?.at ? { reportAt: report.at } : {}), ...(id && over ? { over: { id, ...over } } : {}) };
+  // The write of a report may follow this read, so the question the report says is over is none of them, whatever the hold says yet:
+  // but for one that is over by a line of his in the chat, which may be about anything, so the hold asks it on (heldAfterReport).
+  const hold = task?.result_report?.owed, kept = Object.values(openOwed(task?.result_report)?.ids ?? {}).filter((x) => x !== report?.ask_id && !(over && x === id && over.why !== ASK_OVER.chat));
+  const ends = (hold?.ended ?? []).flatMap((e) => (e.id && e.note ? [{ id: e.id, why: e.note, at: e.at, ...(e.by ? { by: e.by } : {}) }] : []));
+  // Settled as a whole (a lead's word), each question it still held ended with that.
+  const whole = hold?.settled, ended = [...ends, ...(whole?.note ? Object.values(hold!.ids ?? {}).filter((x) => !ends.some((e) => e.id === x)).map((x) => ({ id: x, why: whole.note!, at: whole.at, ...(whole.by ? { by: whole.by } : {}) })) : [])];
+  return { markedOnly: !keepsThreads(task), ...(report?.at ? { reportAt: report.at } : {}), ...(id && over ? { over: { id, ...over } } : {}), ...(kept.length ? { kept } : {}), ...(ended.length ? { ended } : {}) };
 }
+
+/** `t` holds a question a refused close keeps asking: no placement of another moves it or closes its card. Pure. */
+export const holdsKept = (t: Pick<OrgThread, 'reportAsk'>, scope: Pick<AskScope, 'kept'>): boolean => !!t.reportAsk && !!scope.kept?.includes(t.reportAsk.id);
 
 /**
  * Still only what Walnut made of it (openAskThreadIn): the quiet state it was opened with (or the
@@ -119,9 +132,9 @@ function endedAskThread(t: OrgThread, reportAt: string | undefined): boolean {
  * The file with every ended ask thread closed, saying why (`closed.why`): how its report's question ended (`over`), by the
  * task that said so, else `left`, what the caller knows of where the question went. The same file when none ended. Pure.
  */
-export function closeEndedAskThreads(file: ThreadsFile, { reportAt, over }: Pick<AskScope, 'reportAt' | 'over'>, left: string, at: string): ThreadsFile {
+export function closeEndedAskThreads(file: ThreadsFile, { reportAt, over, ended }: Pick<AskScope, 'reportAt' | 'over' | 'ended'>, left: string, at: string): ThreadsFile {
   const closedAs = (t: OrgThread) => {
-    const its = over?.id === t.askThread!.id ? over : undefined;
+    const its = over?.id === t.askThread!.id ? over : ended?.find((e) => e.id === t.askThread!.id) as AskScope['over'];
     // The card that asks it now, by its title.
     const holder = its?.card && its.card !== t.id && its.why === ASK_OVER.elsewhere ? file.threads.find((x) => x.id === its.card) : undefined;
     return { ...t, updatedAt: at, by: (its?.by ?? 'agent') as ThreadWriter, closed: { how: 'dropped' as const, at, by: (its?.by ?? 'agent') as ThreadWriter, why: holder ? askedOnCard(holder.title) : its?.why ?? left, told: true } };

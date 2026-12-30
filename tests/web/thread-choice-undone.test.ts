@@ -50,6 +50,16 @@ describe('a choice he took back before anything read it', () => {
     expect([drawn.state, drawn.options]).toEqual(['needs', OPTIONS])
     expect(settle(back, BACK), 'and the list is at rest').toBe(back)
   })
+  it('to the question of its task the card only holds, which his message names and no message of the thread took: live again too', () => {
+    const named = (row: OrgThread): OrgThread => ({ ...row, askId: 'ask-aaaaaa', messages: row.messages.map((m) => (m.id === PICK ? { ...m, took: undefined, onQuestion: { askId: 'ask-aaaaaa', named: true } } : m)) }) as OrgThread
+    const went = settle(chose(NO_STAYS, false, named(ASKS)), named(WENT))
+    expect(cardGreyed(went, ID)).toBe(true)
+    const back = settle(went, named(BACK))
+    expect(cardGreyed(back, ID)).toBe(false)
+    expect(placeOnly(back.stays.get(ID)!)).toBe(true)
+    // One to another question of the card says nothing of this one.
+    expect(cardGreyed(settle(went, { ...named(BACK), askId: 'ask-bbbbbb' } as OrgThread), ID)).toBe(true)
+  })
   it('with a box he greyed beside it: that box stays greyed, his withdrawn words no act of his after it', () => {
     const back = settle(settle(chose(stayBoxes(NO_STAYS, ASKS, [PRUNED], T0), true), WENT), BACK)
     expect(cardGreyed(back, ID)).toBe(false)
