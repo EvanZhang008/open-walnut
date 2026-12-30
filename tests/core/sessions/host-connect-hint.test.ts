@@ -140,11 +140,10 @@ describe('describeConnectPhase', () => {
 const ECHO = 'Command failed: ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ControlPath=/tmp/walnut-ssh-devbox-1 me@devbox.example.test sh -s';
 
 /**
- * An SSH proxy (ProxyCommand) whose own sign-in expired, in the shape one really
- * printed on 2026-09-27 (names neutralized): red terminal codes, the proxy's
- * sentence, then ssh's "Connection closed by UNKNOWN port 65535". It read as a
- * plain `proxy` failure, so the host retried every 3 seconds for 3 hours while
- * nothing but the user's login could fix it.
+ * An SSH proxy (ProxyCommand) whose own sign-in expired: red terminal codes, the
+ * proxy's sentence, then ssh's "Connection closed by UNKNOWN port 65535". It must
+ * not read as a plain `proxy` failure, because that kind is retried quickly and
+ * only a new login by the user can fix this one.
  */
 const PROXY_LOGIN_EXPIRED = [
   ECHO,
