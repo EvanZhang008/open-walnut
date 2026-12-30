@@ -72,7 +72,7 @@ defineOp({
     + 'label. Only for a name the user gave or confirmed: ask "is the place at 1 Main St your office?" rather than guessing. '
     + 'Labels stay on this Mac; places_status lists them. ' + PRIVACY,
   input: {
-    label: z.string().min(1).max(40).describe('The user\'s name for the place, e.g. home, office, gym, Mom\'s'),
+    label: z.string().min(1).max(40).describe('The user\'s name for the place, e.g. home, office, gym'),
     kind: z.enum(['home', 'office', 'gym', 'school', 'shop', 'food', 'outdoors', 'other']).optional().describe('What kind of place'),
     visit_id: z.string().max(100).optional().describe('A visit id from places_visits whose point the label takes'),
     place: z.string().max(100).optional().describe('Or: text in a visit\'s place name or address (the latest match is used)'),
