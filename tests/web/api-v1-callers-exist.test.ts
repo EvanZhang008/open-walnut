@@ -41,6 +41,11 @@ const NOT_IN_TEST_BOOT: Array<{ path: string; why: string }> = [
   { path: '/api/v1/net', why: "routes/net-v1.ts, mounted only where bootPolicy('host-network-door') holds (the companion)" },
 ]
 
+/** Addresses of another server's API, which happens to be under /api/v1 too. Walnut may serve nothing under them. */
+const ANOTHER_API: Array<{ path: string; why: string }> = [
+  { path: '/api/v1/namespaces', why: "the Kubernetes core API, asked of the cluster (src/pods/substrate.ts)" },
+]
+
 /** Literals a function returns as a base its callers complete, each with where it is completed. */
 const BASES: Array<{ literal: string; why: string }> = [
   { literal: '/api/v1/human-inbox/${encodeURIComponent(letterId)}/items/${encodeURIComponent(itemId)}', why: 'itemRoute() in web/src/api/human-inbox-items.ts; every caller adds /prepare, /execute, /execution or /tasks' },
@@ -165,6 +170,7 @@ describe('/api/v1 callers', () => {
   it('the walk sees the app', () => {
     expect(routes.length).toBeGreaterThan(200)
     expect(routes.some((r) => r.path === '/api/v1/tasks')).toBe(true)
+    expect(routes.filter((r) => ANOTHER_API.some((o) => r.path.startsWith(o.path)))).toEqual([])
   })
 
   it('every /api/v1 address the code names is served', () => {
@@ -177,6 +183,7 @@ describe('/api/v1 callers', () => {
       checked++
       const joined = `/${c.segments.join('/')}`
       if (NOT_IN_TEST_BOOT.some((m) => joined === m.path || joined.startsWith(`${m.path}/`))) continue
+      if (ANOTHER_API.some((o) => joined.startsWith(`${o.path}/`))) continue
       if (shapes.some((shape) => serves(shape, c.segments, c.prefix))) continue
       missing.push(`${lit}  (${where.slice(0, 3).join(', ')}${where.length > 3 ? `, +${where.length - 3}` : ''})`)
     }
