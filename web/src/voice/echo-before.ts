@@ -16,17 +16,28 @@
  *
  * By the time a clip is cut, a fifth of a second after its sound ended, it is known that there was a
  * sound and where it began. So the last seconds of both sounds are kept here beside the filter as it
- * was every tenth of a second, and the clip is made again from the microphone with the filter of just
- * before its sound: one that never heard the word. With it the same word was left whole (1.00 to
- * 1.01) in all three places and stood 7 to 13 times over the rest.
+ * was every 40 ms, and the clip's sound is made again from the microphone with the filter of just
+ * before it: one that never heard the word. With it the same word was left whole (1.00 to 1.01) in
+ * all three places and stood 7 to 13 times over the rest.
  * The filter that goes on learning is not touched, so what is cut, and when, stays as it was.
+ *
+ * Only the sound is made again. A filter held still leaves more of the answer than the one that goes
+ * on learning, which follows the answer's sound of each moment (the same thing that bends a word):
+ * with nobody talking, 32 clips of 20 kept takes made again whole held 1.8 times the power of the clip
+ * as cut (median; 8.4 times at most), and before their sound 1.1 times (8.7 at most). What such a clip
+ * holds is the answer, and the more of it there is, the more of its words a speech engine reads. So
+ * before the sound the clip is the clip as cut, sample for sample; after the sound it is whichever of
+ * the two leaves less; and where the sound made again holds over SOUND_OVER times the power of the
+ * sound as cut, the filter held still did not fit the room and the clip as cut is read. Inside the
+ * sound nothing tells a word from the answer better than that: the learning filter takes the one out
+ * as readily as the other, which is why this file is here.
  *
  * Where the delay moved under the sound (the machine's audio skipped a block: 3 of those 12 takes) the
  * filter of before it fits only what came before the move: alone it left the answer's next words in the
  * clip, and the engine read "Stop. Sorry.". A filter held still takes out only what the played sound
  * explains, so of two such filters the one that leaves far less of a stretch is the one that fits the
  * room there. From where on the filter of now (a fifth of a second after the sound) leaves far less
- * than the one of before, to the clip's end, the clip is made with that one (PICK_OVER).
+ * than the one of before, to the clip's end, the sound is made with that one (PICK_OVER).
  *
  * Pure numbers at 16 kHz, like the subtraction.
  */
@@ -54,10 +65,10 @@ export const SINC = (() => {
   return table;
 })();
 
-/** The filter is kept this often (samples heard), before the block that reaches it. */
-const KEEP_EVERY = 1600;
+/** The filter is kept this often (samples heard), before the block that reaches it: the one taken for a sound is then the filter of right before it. */
+const KEEP_EVERY = 640;
 /** So many of them: the longest clip (1.9 s, stop-word.ts) began before the oldest still kept. */
-const KEPT_FILTERS = 28;
+const KEPT_FILTERS = 80;
 /** Both sounds are kept this long: the longest clip, and before it what the filter reads back from the clip's first sample (the longest delay and its own span). */
 const KEPT_SOUND = 16_000 * 3;
 /** The filter taken is the last kept this long before the sound's first loud block or earlier: a word's soft first sound is already the word. */
@@ -73,6 +84,14 @@ const PICK_BLOCK = 320;
  * four times.
  */
 const PICK_OVER = 4;
+/** Where the sound made again meets the clip as cut, the one fades into the other over this many samples (5 ms). */
+const SEAM = 80;
+/**
+ * The sound made again may hold this many times the power of the sound as cut, and no more. The learning filter
+ * took at most 0.59 of a word's level out (0.41 kept, a word said close by 1.1 s into an answer; 2026-12-29, 113
+ * clips of words mixed into kept takes), which is 5.9 times in power; over that, what it took out was not a word.
+ */
+const SOUND_OVER = 6;
 
 interface Kept {
   /** Samples heard when it was kept; -1: none. */
@@ -133,37 +152,68 @@ export class FiltersBefore {
   }
 
   /**
-   * What is left of the microphone over the `length` samples that ended `ago` samples before the last one
-   * heard, taken out with the filter as it was before the sound in them began (`lead`: the samples of the
-   * stretch before that sound's first loud block), held still; and from where the delay moved under the sound,
-   * if it did, with the filter as it is now (`w`, at delay `at`, moving `rate` a sample), held still too.
-   * Null where neither is there (no delay known now, and none kept from then), or the stretch is longer ago
-   * than what is kept: the stretch stays as it was cut.
+   * The clip `cut` (what the learning filter left of the samples that ended `ago` samples before the last one
+   * heard) with its sound made again: `lead` samples of it lie before the sound's first loud block and `tail`
+   * after its last. The sound is taken out of the microphone with the filter as it was before it, held still;
+   * and from where the delay moved under it, if it did, with the filter as it is now (`w`, at delay `at`, moving
+   * `rate` a sample), held still too. Before the sound the clip is as it was cut, after it whichever leaves less.
+   * Null, and the clip stays as it was cut: no filter is kept from before the sound, the stretch is longer ago
+   * than what is kept, nothing was played under it, or the sound made again holds over SOUND_OVER times the
+   * power of the sound as cut.
    */
-  left(length: number, ago: number, lead: number, w: Float32Array | null, at: number, rate: number): Float32Array | null {
+  left(cut: Float32Array, ago: number, lead: number, tail: number, w: Float32Array | null, at: number, rate: number): Float32Array | null {
+    const length = cut.length;
     const to = this.heardOf - ago;
     const from = to - length;
+    // The sound: from where the filter is held still, a little before its first loud block, to its last loud block.
+    const s0 = Math.max(0, lead - BEFORE_SOUND);
+    const s1 = Math.max(s0, length - Math.max(0, tail));
+    if (s1 === s0) return null;
     let one: Kept | null = null;
     for (const k of this.kept) if (k.n >= 0 && k.n <= from + lead - BEFORE_SOUND && (one === null || k.n > one.n)) one = k;
-    const before = one && this.with(one, from, to);
-    const now = w && this.with({ n: this.heardOf, at, rate, w }, from, to);
-    if (!before || !now) return before ?? now ?? null;
-    // From where on the filter of now is taken: where, to the stretch's end, it leaves the most less (PICK_OVER).
-    let cut = length;
-    let most = 0;
-    let sum = 0;
-    for (let b = Math.floor((length - 1) / PICK_BLOCK) * PICK_BLOCK; b >= 0; b -= PICK_BLOCK) {
-      for (let i = b; i < Math.min(length, b + PICK_BLOCK); i++) sum += before[i]! * before[i]! - PICK_OVER * now[i]! * now[i]!;
-      if (sum > most) {
-        most = sum;
-        cut = b;
+    const made = one && this.with(one, from + s0, to);
+    if (!made) return null;
+    const now = w && this.with({ n: this.heardOf, at, rate, w }, from + s0, to);
+    if (now) {
+      // From where on the filter of now is taken: where, to the stretch's end, it leaves the most less (PICK_OVER).
+      let pick = made.length;
+      let most = 0;
+      let sum = 0;
+      for (let b = Math.floor((made.length - 1) / PICK_BLOCK) * PICK_BLOCK; b >= 0; b -= PICK_BLOCK) {
+        for (let i = b; i < Math.min(made.length, b + PICK_BLOCK); i++) sum += made[i]! * made[i]! - PICK_OVER * now[i]! * now[i]!;
+        if (sum > most) {
+          most = sum;
+          pick = b;
+        }
       }
+      made.set(now.subarray(pick), pick);
     }
-    before.set(now.subarray(cut), cut);
-    return before;
+    const out = cut.slice();
+    let madeSound = 0;
+    let cutSound = 0;
+    for (let i = s0; i < s1; i++) {
+      // The clip as cut fades into the sound made again.
+      const share = Math.min(1, (i - s0 + 1) / (SEAM + 1));
+      out[i] = (1 - share) * cut[i]! + share * made[i - s0]!;
+      madeSound += out[i]! * out[i]!;
+      cutSound += cut[i]! * cut[i]!;
+    }
+    if (madeSound > SOUND_OVER * cutSound) return null;
+    // After the sound: whichever leaves less. The one that learned on was bent by a word and is still coming back; the one held still may no longer fit.
+    let madeTail = 0;
+    let cutTail = 0;
+    for (let i = s1; i < length; i++) {
+      madeTail += made[i - s0]! * made[i - s0]!;
+      cutTail += cut[i]! * cut[i]!;
+    }
+    for (let i = s1; i < length; i++) {
+      const share = madeTail <= cutTail ? 1 : Math.max(0, 1 - (i - s1 + 1) / (SEAM + 1));
+      out[i] = share * made[i - s0]! + (1 - share) * cut[i]!;
+    }
+    return out;
   }
 
-  /** The stretch `from`..`to` (samples heard) with `one` held still, its delay moving on as it usually did; null where the sound it reads is no longer kept. */
+  /** The stretch `from`..`to` (samples heard) with `one` held still, its delay moving on as it usually did; null where the sound it reads is no longer kept, or nothing was played in it (what is left is then the microphone, as it was cut). */
   private with(one: Kept, from: number, to: number): Float32Array | null {
     const { taps, emphasis, size } = this;
     const delay = (n: number): number => Math.max(SINC_HALF, one.at + one.rate * (n - one.n));
@@ -173,6 +223,7 @@ export class FiltersBefore {
     // The played sound as the filter gets it (emphasised, read at the delay), from the first sample its window reaches.
     const sample = (x: Float32Array, n: number): number => x[n % size]! - emphasis * x[(n - 1 + size) % size]!;
     const fed = new Float32Array(to - first);
+    let played = false;
     for (let n = first; n < to; n++) {
       const at = delay(n);
       const whole = Math.floor(at);
@@ -180,7 +231,9 @@ export class FiltersBefore {
       let x = 0;
       for (let j = 0, i = n - whole + SINC_HALF - 1; j < SINC_HALF * 2; j++, i--) x += SINC[row + j]! * sample(this.played, i);
       fed[n - first] = x;
+      if (x !== 0) played = true;
     }
+    if (!played) return null;
     const out = new Float32Array(to - from);
     const w = one.w;
     let last = 0;

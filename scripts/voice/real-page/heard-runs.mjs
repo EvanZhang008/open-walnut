@@ -13,6 +13,22 @@ export const RECORD_TAKES = 3
  * The page itself gives a reading 10 s (READ_DEADLINE_MS).
  */
 export const ENGINE_SLOW_MS = 6000
+/** How long before the answer the waiting cue must have begun for a take to be one (ms): about the second real use has. */
+export const CUE_BEFORE_MS = [700, 1300]
+
+/**
+ * Why a take's wait was not the one asked for, or null. `notesBeforeMs`: how long before the answer each note of
+ * the waiting cue began in this wait (none: no cue sounded). With the cue, one must have begun about a second
+ * before the answer: a cue that had only just begun (a wait that came back late) or began long before is another
+ * test. With none asked for (--no-cue), none may have sounded: said from what the page did, not from when the
+ * answer was handed over.
+ */
+export function cueWrong(cue, notesBeforeMs) {
+  if (!cue) return notesBeforeMs.length ? 'a waiting cue sounded before the answer, in a take made with --no-cue' : null
+  if (!notesBeforeMs.length) return 'the waiting cue did not sound before the answer'
+  if (!notesBeforeMs.some((ms) => ms >= CUE_BEFORE_MS[0] && ms <= CUE_BEFORE_MS[1])) return `the waiting cue began ${notesBeforeMs.join(', ')} ms before the answer, not about a second`
+  return null
+}
 
 const TALK_OVER = ['voice-activity', 'answer-duck']
 const STOP = ['echo-subtract', 'stop-word']
@@ -40,16 +56,31 @@ const FORMS = {
   'r-room-stop-near1-3rd': ['stop', 'a quick lone "Stop." said close by in a made-up room, 1 s into the third answer of a conversation'],
 }
 
+/**
+ * What a run says of the answer it had read aloud when that is not the first one (answers.mjs, --answer): what the
+ * speech engine makes of a clip depends on the answer's words, and these hold the stop words or words like them.
+ */
+const ANSWER_SAYS = {
+  report: 'another answer read aloud ("report")',
+  halt: 'an answer that says stop, wait and start read aloud ("halt")',
+  still: 'an answer that says still, stop, wait and start read aloud ("still")',
+  words: 'an answer of short sentences of stop, wait, start and still read aloud ("words")',
+  zh: 'a Chinese answer that says its words for stop and wait read aloud ("zh")',
+}
+
 /** The kind of run a scenario is in the record, or null when the record has no form for it. */
 export const recordable = (id) => (Object.hasOwn(FORMS, id) ? FORMS[id][0] : null)
 
 /** A take's answer was stopped: cut, or left hanging. A pause that read on is none, nor a take that never had its answer. */
 const stopped = (r) => r.pieces > 0 && r.readToEnd === false
+/** A take's answer was held for a while by the talk-over rule, whether it then read on or not. */
+const held = (r) => (r.holds ?? 0) > 0
 /**
  * The takes of one scenario that count: every one that is a test of the rules, and of a control also
- * every one whose answer stopped, whatever else was wrong with it: a false stop is never left out.
+ * every one whose answer stopped or was held, whatever else was wrong with it: a false stop or a false
+ * hold is never left out.
  */
-const counted = (kind, all) => all.filter((r) => !r.spoiled || (kind === 'control' && stopped(r)))
+const counted = (kind, all) => all.filter((r) => !r.spoiled || (kind === 'control' && (stopped(r) || held(r))))
 
 /** Whether a take counts as heard; for a control, whether the answer was stopped. */
 function heard(kind, r) {
@@ -73,12 +104,15 @@ export function heardRuns(takes, { commit, date, stopWord, muted, gain, bed, cue
     'a voice further than about a metre with the speaker on',
   ]
   const groups = new Map()
-  for (const r of takes) if (recordable(r.scenario)) groups.set(`${r.scenario}/${r.set}`, [...(groups.get(`${r.scenario}/${r.set}`) ?? []), r])
+  // One run per scenario, dip setting and answer read aloud.
+  const of = (r) => `${r.scenario}/${r.set}/${r.answer ?? 'repo'}`
+  for (const r of takes) if (recordable(r.scenario)) groups.set(of(r), [...(groups.get(of(r)) ?? []), r])
   for (const all of groups.values()) {
     const { scenario, set } = all[0]
+    const answer = all[0].answer ?? 'repo'
     const [kind, words] = FORMS[scenario]
     // Every run says which order it was made in: the answer a second after the waiting cue began, or at once with no cue.
-    const how = [`voice_answer_dip ${set}`, ...(stopWord ? ['voice_stop_word on'] : []), ...(muted ? ['headphones'] : []), ...(gain !== 1 ? [`the answer at ${gain} of its level`] : []), ...(bed ? ['room noise under it'] : []), cue ? 'the waiting cue a second before the answer' : 'no waiting cue before the answer']
+    const how = [`voice_answer_dip ${set}`, ...(stopWord ? ['voice_stop_word on'] : []), ...(muted ? ['headphones'] : []), ...(gain !== 1 ? [`the answer at ${gain} of its level`] : []), ...(bed ? ['room noise under it'] : []), ...(answer !== 'repo' ? [ANSWER_SAYS[answer] ?? `the answer "${answer}" read aloud`] : []), cue ? 'the waiting cue a second before the answer' : 'no waiting cue before the answer']
     const what = `${words} (${how.join(', ')})`
     // With the dip off, no rule of answer-duck.ts has a part in the take.
     const talkOver = set === 'on' ? TALK_OVER : TALK_OVER.filter((m) => m !== 'answer-duck')
@@ -89,7 +123,7 @@ export function heardRuns(takes, { commit, date, stopWord, muted, gain, bed, cue
     for (const why of new Set(all.filter((r) => r.spoiled).map((r) => r.spoiled))) {
       const left = all.filter((r) => r.spoiled === why && !good.includes(r)), kept = all.filter((r) => r.spoiled === why && good.includes(r))
       if (left.length) notTested.push(`${takes(left.length)} left out of "${what}": ${why}${kind === 'control' ? '' : ` (the answer stopped in ${left.filter(stopped).length})`}`)
-      if (kept.length) notTested.push(`${takes(kept.length)} of "${what}" stopped the answer and so ${kept.length === 1 ? 'is' : 'are'} counted, though: ${why}`)
+      if (kept.length) notTested.push(`${takes(kept.length)} of "${what}" stopped or held the answer and so ${kept.length === 1 ? 'is' : 'are'} counted, though: ${why}`)
     }
     if (good.length < RECORD_TAKES && all.length > good.length) notTested.push(`"${what}" has ${takes(good.length)} that count, under the ${RECORD_TAKES} a run of the record needs: ${all.length - good.length} left out`)
   }
@@ -132,7 +166,8 @@ function stopWays(heardTakes, all) {
 /** The run in lines a person reads: per scenario and setting the takes that count, and each one left out with its reason. */
 export function summary(takes) {
   const groups = new Map()
-  for (const r of takes) groups.set(`${r.set} ${r.scenario}`, [...(groups.get(`${r.set} ${r.scenario}`) ?? []), r])
+  const of = (r) => `${r.set} ${r.scenario}${(r.answer ?? 'repo') === 'repo' ? '' : ` (answer ${r.answer})`}`
+  for (const r of takes) groups.set(of(r), [...(groups.get(of(r)) ?? []), r])
   const lines = []
   for (const [key, all] of groups) {
     // A lone stop word is counted as one whether the record has a form for its scenario or not (a later answer of a conversation).
@@ -143,11 +178,11 @@ export function summary(takes) {
     // With the clips only kept (--stt defer) the page stops for no stop word: what its clips hold is read afterwards.
     const later = all.some((r) => r.sttDeferred)
     const said = kind === 'stop' && later ? '; whether the word was read is said afterwards (read-deferred.mjs)'
-      : kind === 'control' && good.length ? `; the answer stopped in ${good.filter(stopped).length} of them${later ? ' (by the talk-over rules; whether a clip held a stop word is said afterwards, read-deferred.mjs)' : ''}`
+      : kind === 'control' && good.length ? `; the answer stopped in ${good.filter(stopped).length} of them and was held in ${good.filter(held).length}${later ? ' (by the talk-over rules; whether a clip held a stop word is said afterwards, read-deferred.mjs)' : ''}`
         : kind && good.length ? `; heard in ${good.filter((r) => heard(kind, r)).length} of them${kind === 'stop' ? stopWays(good.filter((r) => heard(kind, r)), good) : ''}` : ''
     const short = kind && good.length < RECORD_TAKES && all.length > good.length ? `; under the ${RECORD_TAKES} takes a run of the record needs, with ${all.length - good.length} left out` : ''
     lines.push(`${key}: ${good.length} of ${all.length} takes count${said}${short}${loads.length ? `; load ${Math.min(...loads)} to ${Math.max(...loads)}` : ''}${good.length ? `; ${JSON.stringify(tally)}` : ''}`)
-    for (const r of all.filter((x) => x.spoiled)) lines.push(`  ${good.includes(r) ? 'counted, as its answer stopped' : 'left out'}, #${r.rep}: ${r.spoiled} (it ended as: ${r.outcome})`)
+    for (const r of all.filter((x) => x.spoiled)) lines.push(`  ${good.includes(r) ? 'counted, as its answer stopped or was held' : 'left out'}, #${r.rep}: ${r.spoiled} (it ended as: ${r.outcome})`)
   }
   return lines
 }

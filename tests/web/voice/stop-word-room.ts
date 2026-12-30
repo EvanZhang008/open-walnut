@@ -134,12 +134,13 @@ export function creeping(mic: Float32Array, msPerS: number): Float32Array {
 
 /**
  * One stretch through the whole path, in the chunks the worker gets; what was left, the clips with the
- * time (ms) each came, when the delay was first known and clips first cut, and every delay that was in use.
+ * time (ms) each came and the stretch each was cut from as the learning filter left it, when the delay was first known and clips first cut, and every delay that was in use.
  */
 export function listen(played: Float32Array, mic: Float32Array, cutter = new ClipCutter(RATE)) {
   const CHUNK = 683; // 2048 frames at 48 kHz, brought down
   const left = new Float32Array(mic.length);
-  const clips: { atMs: number; clip: Float32Array }[] = [];
+  // `cut`: the same stretch as the filter that goes on learning left it; `lead`, `tail`: its samples before its sound's first loud block and after its last.
+  const clips: { atMs: number; clip: Float32Array; cut: Float32Array; lead: number; tail: number }[] = [];
   const lags = new Set<number>();
   let knownAtMs: number | null = null;
   let readyAtMs: number | null = null;
@@ -151,7 +152,11 @@ export function listen(played: Float32Array, mic: Float32Array, cutter = new Cli
     if (cutter.lagMs !== null) { lags.add(cutter.lagMs); knownAtMs ??= atMs; }
     if (cutter.ready) readyAtMs ??= atMs;
     else if (readyAtMs !== null) lostReady = true;
-    if (clip) clips.push({ atMs, clip });
+    if (clip) {
+      const { ago, lead, tail } = cutter.lastClip;
+      const to = i + CHUNK - ago;
+      clips.push({ atMs, clip, cut: left.slice(to - clip.length, to), lead, tail });
+    }
   }
   return { left, clips, cutter, knownAtMs, readyAtMs, lostReady, lags: [...lags] };
 }

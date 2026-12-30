@@ -15,8 +15,8 @@
  * while the delay was looked for, several times over (KEPT_PASSES), so the room is known when the
  * delay is and not seconds later. No rule stops it learning while a
  * person talks: its step is small enough that a word moves it little (MU below), and what it still
- * takes of a word is put right in the word's clip, which is made again with the filter of before
- * the word (echo-before.ts). A delay that
+ * takes of a word is put right in the word's clip, whose sound is made again with the filter of
+ * before the word (echo-before.ts). A delay that
  * creeps (two devices on two clocks) is followed sample by sample (FOLLOW_STEP below).
  * (Tried first and dropped, 2026-12-22, on simulated rooms with reverberation: a filter that
  * stops learning while something louder than the echo sounds, and a learner whose copy
@@ -307,11 +307,11 @@ export class EchoSubtractor {
   }
 
   /**
-   * A clip made again: what is left of the `length` samples that ended `ago` samples ago, taken out with the filter
-   * held still, as it was before the clip's sound (`lead` samples into it) and as it is now (echo-before.ts). Null: the clip stays as it was cut.
+   * The clip `cut` (what was left of the samples that ended `ago` samples ago; `lead` of them before its sound, `tail` after it) with its sound made again:
+   * taken out with the filter held still, as it was before the sound and as it is now (echo-before.ts). Null: the clip stays as it was cut.
    */
-  clipAgain(length: number, ago: number, lead: number): Float32Array | null {
-    return this.before.left(length, ago, lead, this.back === null ? null : this.w, this.at, this.usualRate);
+  clipAgain(cut: Float32Array, ago: number, lead: number, tail: number): Float32Array | null {
+    return this.before.left(cut, ago, lead, tail, this.back === null ? null : this.w, this.at, this.usualRate);
   }
 
   /** The delay in use (ms), for the log; null before one was found. */

@@ -33,7 +33,7 @@
 // --collect: a text with no file in tts-cache/ is answered with half a second of silence and its
 // text is written to tts-cache/texts.json (to make the real files from). Without it such a text ends the run.
 import { connect } from './cdp.mjs'
-import { RECORD_TAKES, heardRuns, recordable, spoiledWhy, summary } from './heard-runs.mjs'
+import { RECORD_TAKES, cueWrong, heardRuns, recordable, spoiledWhy, summary } from './heard-runs.mjs'
 import { delayJump, loopEvents } from './loop-jump.mjs'
 import { cueScript, duckScript, micScript, mockWsScript, sendScript } from './page-scripts.mjs'
 import { guardBroken, pageTools } from './page-tools.mjs'
@@ -107,8 +107,6 @@ const film = (page, file) => recordPage(page, file, { sound: SOUND })
  */
 const CUE = !args['no-cue']
 const CUE_WAIT_MS = 3000
-/** How long before the answer the cue must have begun for the take to be one (ms): about the second real use has. */
-const CUE_BEFORE_MS = [700, 1300]
 /** A control has no moment a voice comes at: its audio is judged on the 6 s of its answer that lost the most, as long as the longest wait for a lone "Stop.". */
 const CONTROL_WINDOW_MS = 6000
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -118,7 +116,6 @@ const load = () => os.loadavg().map((x) => Math.round(x))
 const ANSWER_ID = args.answer ?? 'repo'
 if (!Object.hasOwn(ANSWERS, ANSWER_ID)) refuse(`--answer=${ANSWER_ID}: one of ${Object.keys(ANSWERS).join(', ')}`)
 if (ANSWER_ID !== 'repo' && args.walk) refuse('--walk with --answer: the walk has its own answers')
-if (ANSWER_ID !== 'repo' && args.runs) refuse('--runs with --answer: the record is made with the first answer only')
 const ANSWER = ANSWERS[ANSWER_ID]
 
 // ---------- the room (browser B) ----------
@@ -672,17 +669,19 @@ async function takeOne(mic, set, sc, rep) {
     const cueNotes = async () => ((await ev('window.__cueNotes')) ?? []).filter((t) => t >= waitFrom)
     if (CUE) {
       await sleep(CUE_WAIT_MS)
-      // How long before the answer was handed to the page each note began: about a second, as in real use. A cue
-      // that had only just begun (a wait that came back late) or began long before is another test.
+      // How long before the answer was handed to the page each note began: about a second, as in real use (cueWrong).
       result.cueNotesBeforeMs = (await cueNotes()).map((t) => Date.now() - t)
-      if (!result.cueNotesBeforeMs.length) return await save('setup: the waiting cue did not sound before the answer')
-      if (!result.cueNotesBeforeMs.some((ms) => ms >= CUE_BEFORE_MS[0] && ms <= CUE_BEFORE_MS[1])) return await save(`setup: the waiting cue began ${result.cueNotesBeforeMs.join(', ')} ms before the answer, not about a second`)
+      const wrong = cueWrong(true, result.cueNotesBeforeMs)
+      if (wrong) return await save(`setup: ${wrong}`)
     }
     const injectedAt = Date.now()
     await injectEvent('session:result', { sessionId: MOCK_SESSION_ID, result: answerOf(round) })
     if (!(await reach('speaking', 20_000))) return await save('setup: the answer was never read')
-    // A take made with --no-cue is one in which no cue sounded: said from what the page did, not from when the answer was handed over.
-    if (!CUE && (await cueNotes()).length) return await save('setup: a waiting cue sounded before the answer, in a take made with --no-cue')
+    // A take made with --no-cue is one in which no cue sounded (cueWrong).
+    if (!CUE) {
+      const wrong = cueWrong(false, await cueNotes())
+      if (wrong) return await save(`setup: ${wrong}`)
+    }
     // Half a second before now, or before the page's own time of `speaking` where the wait came back late.
     const speakingT = (await phases()).filter((p) => p.phase === 'speaking' && p.t >= injectedAt - 50).at(-1)?.t ?? Date.now()
     const since = Math.min(Date.now(), speakingT + 300) - 500

@@ -128,7 +128,7 @@ function run(mic: Float32Array, played: Float32Array, rate: number, msOf: (n: nu
     }
     out.rows.push({ t: msOf(i + CH), mic: rms(m), left: rms(cutter.lastLeft), played: loud, ready: cutter.ready });
     if (clip) {
-      const to = n16 - cutter.lastClipAgo;
+      const to = n16 - cutter.lastClip.ago;
       out.clips.push({ from: to - clip.length, to, sound: clip.slice() });
     }
   }

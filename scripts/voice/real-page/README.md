@@ -223,8 +223,10 @@ listener's sound through the page, which only `--dump-streams` does.
 A take with 20 ms or more on either side is `spoiled: "the audio fell behind the clock by N ms"`: it
 is left out of the counts, like a take the canceller or the speech engine spoiled, and named with its
 reason in the take's line, in `results.jsonl` and in the lines that end the run. That is the machine,
-not the page. One thing is never left out: a control whose answer stopped is counted and named, however
-spoiled the take, because a false stop must not vanish with its take. The lines that end the run also
+not the page. One thing is never left out: a control whose answer stopped or was held by the talk-over
+rule is counted and named, however spoiled the take, because a false stop or a false hold must not vanish
+with its take (the line of a control says in how many of its takes the answer stopped and in how many it
+was held; the record's own count is of the stops). The lines that end the run also
 say when the takes left out leave a scenario under the three a run of the record needs. The walk
 reads the numbers before its lone "Stop." the same way (`audioLostMs` and `captureLostMs` in
 `walk.json`; `audioLostTalkOverMs` is the same under the first answer and spoils nothing;
@@ -236,7 +238,10 @@ The word was cut and sent, and the answer read on while the engine sat on it, so
 of the page. The line was taken from the takes of 2026-12-29: where the engine kept up a reading took
 1.7 to 3.3 s and 5 in 100 took over 6 s; in the one folder where it was stuck the usual reading took
 7.2 s. The rule is the same for every side of a comparison, so compare sides only by the takes that
-count, and make enough takes that each side still has as many as you need.
+count, and make enough takes that each side still has as many as you need. Two things to say with any
+number that rests on it: the line was picked from the same day's takes it then judged, not beforehand;
+and a stuck engine makes a miss sooner than a hit (the word is read too late to stop anything), so the
+rule leaves out more misses than hits. Give a cell both ways, with the takes left out and without.
 
 For a lone stop word the lines that end the run also say how the takes that heard it ended: by the stop
 word alone, or by the stop word read while a talk-over hold held the answer; and how many a hold ended
@@ -312,10 +317,10 @@ take is transcribed to (the true words of the file played), and the answer's voi
 | `d-stop1` | the quick one with headphones 1 s into the answer; needs the same |
 | `d-near`, `d-mid`, `d-far` | a sentence with headphones at three levels; needs `--muted`, not in the record |
 | `r-room-sentence-near`, `-1m`, `-3m` | the sentence as a made-up room gives it from that distance |
-| `r-room-stop-*`, `r-room-stopslow-*` | a lone "Stop." the same way; not in the record |
+| `r-room-stop-*`, `r-room-stopslow-*` | a lone "Stop." the same way; in the record from close by and from a metre (`-near`, `-1m`), not from further |
 | `r-room-...1`, `...2`, `...6`, `...12` (any of the room scenarios with that number after it) | the same 1, 2, 6 or 12 s into the answer instead of 3: how soon after an answer's first sound the stop word's listener hears a word |
 | `r-room-...-2nd` | the same 3 s into a second answer of the round |
-| `r-room-...1-2nd`, `r-room-...1-3rd` | the same 1 s into the second and into the third answer of a conversation: the earlier answers are read to their end with nobody talking, and the one the take is about comes after the waiting cue like a first one; not in the record |
+| `r-room-...1-2nd`, `r-room-...1-3rd` | the same 1 s into the second and into the third answer of a conversation: the earlier answers are read to their end with nobody talking, and the one the take is about comes after the waiting cue like a first one; `r-room-stop-near1-2nd` and `-3rd` are in the record, the others not |
 | `r-room-ting-*`, `r-room-dengyixia-*` | a lone Chinese stop word the same way (made by `make-speech.sh` when a Chinese voice is there: `VOICE_ZH_SPEAK`, else `espeak-ng -v cmn`); check first that the engine reads the clean file as that word |
 | `r-room-start-*`, `-still-*`, `-top-*`, `-store-*` | a lone word that only sounds like "stop", the same way: the answer must read on (a stop is a false one); needs `--stt`, not in the record |
 | `r-room-sida-*`, `r-room-sidabu-*`, `r-room-dabo-*` | the same in Chinese ("si da", "si da bu", "da bo": the sounds of "stop" as Mandarin has them), made with the Chinese stop words |
@@ -341,10 +346,12 @@ it met an answer after the cue with what the cue's one soft note had taught it. 
 order (its steps time their answers themselves).
 
 `--answer <id>` has another answer read aloud (`answers.mjs`): `repo` (the one every take had, and the
-only one the record and the walk use), `report`, and four that hold the stop words themselves or words
+only one the walk uses), `report`, and four that hold the stop words themselves or words
 that sound like them: `halt`, `still`, `words` and `zh` (Chinese). What is left of an answer after the
 subtraction goes to a speech engine, so what the engine makes of it depends on the answer's own words.
-A take's result names its answer.
+A take's result names its answer, and so does a run of the record made with another answer than `repo`
+(`--runs`): nobody talking under an answer that says "stop" and "start" is the control of a clip made
+again holding more of the answer than it should.
 
 ## Files
 

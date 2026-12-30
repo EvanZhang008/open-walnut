@@ -107,13 +107,14 @@ export class ShortSoundFinder {
   private began: number | null = null;
   private lastLoudEnd = 0;
   private blocks = 0;
-  /** Of the clip answered last: the sample after its last one, and the samples in it before its sound's first loud block. */
+  /** Of the clip answered last: the sample after its last one, and the samples in it before its sound's first loud block and after its last. */
   private clipTo = 0;
   private clipLead = 0;
+  private clipTail = 0;
 
-  /** Where the clip answered last lies: the samples fed since its last one, and the samples in it before its sound's first loud block. */
-  get lastClip(): { ago: number; lead: number } {
-    return { ago: this.written - this.clipTo, lead: this.clipLead };
+  /** Where the clip answered last lies: the samples fed since its last one, and the samples in it before its sound's first loud block and after its last. */
+  get lastClip(): { ago: number; lead: number; tail: number } {
+    return { ago: this.written - this.clipTo, lead: this.clipLead, tail: this.clipTail };
   }
 
   /**
@@ -202,6 +203,7 @@ export class ShortSoundFinder {
     for (let i = from; i < to; i++) clip[i - from] = this.ring[i % RING]!;
     this.clipTo = to;
     this.clipLead = began - from;
+    this.clipTail = to - this.lastLoudEnd;
     return clip;
   }
 }
@@ -290,9 +292,9 @@ export class ClipCutter {
     return this.left.subarray(0, this.count);
   }
 
-  /** How many samples (16 kHz) before the last one pushed the last clip ended: a tool places the clip in the take by it. */
-  get lastClipAgo(): number {
-    return this.finder.lastClip.ago;
+  /** Where the last clip lies (samples at 16 kHz): how long before the last sample pushed it ended, and how much of it is before its sound and after it. A tool or a test places the clip in the take by it. */
+  get lastClip(): { ago: number; lead: number; tail: number } {
+    return this.finder.lastClip;
   }
 
   /** One chunk of the mic and of what was played over the same time, at the context's rate. */
@@ -320,9 +322,9 @@ export class ClipCutter {
     }
     const clip = this.finder.feed(left, echo);
     if (!clip) return null;
-    // The clip once more, with the filter as it was before its sound: the one that goes on learning took part of a word for the answer (echo-before.ts).
-    const { ago, lead } = this.finder.lastClip;
-    return this.subtractor.clipAgain(clip.length, ago, lead) ?? clip;
+    // The clip's sound once more, with the filter as it was before it: the one that goes on learning took part of a word for the answer (echo-before.ts).
+    const { ago, lead, tail } = this.finder.lastClip;
+    return this.subtractor.clipAgain(clip, ago, lead, tail) ?? clip;
   }
 }
 
