@@ -362,7 +362,7 @@ approvalsV1Router.get('/approvals', (req: Request, res: Response, next: NextFunc
     // (always asked) can read it and skip its own ask while approvals are off. `keys` is always
     // empty: no device key exists any more, and an iPhone app built before that still decodes it.
     const { asksPerson } = await import('../../core/approvals/ask-me.js')
-    return { approvals: await listApprovals({ status, viewer: ambientTestRun(), forHost: requestOrigin(req).startsWith('host:'), person: isPersonCaller(req) }), keys: [], askMe: await asksPerson(), ...(led ? macAwayField() : {}) }
+    return { approvals: await listApprovals({ status, viewer: ambientTestRun(), forHost: requestOrigin(req).startsWith('host:'), macAsks: isPersonCaller(req) }), keys: [], askMe: await asksPerson(), ...(led ? macAwayField() : {}) }
   }, { list: true })
 })
 

@@ -381,9 +381,15 @@ describe('the same step asked again on the companion meanwhile', () => {
     expect(await getApproval(y.body.approval.id)).toMatchObject({ status, supersedes: rec.id, answer: { decision, device: { name: 'my-phone', kind: 'iphone' } } })
     expect(await list(), 'he is not asked the step a second time').toEqual([])
     // The command run once more is another step: one tap let one through.
-    const later = await askAgain(rec, token, decision === 'approve' ? {} : { what: 'Rotate the marina key' })
-    expect(later.body.approval, JSON.stringify(later.body)).toMatchObject({ status: 'pending' })
-    expect(await list()).toEqual([later.body.approval.id])
+    const later = await askAgain(rec, token)
+    if (decision === 'approve') {
+      expect(later.body.approval, JSON.stringify(later.body)).toMatchObject({ status: 'pending' })
+      expect(await list()).toEqual([later.body.approval.id])
+    } else {
+      // A step he denied is not put before him again (single-use-fence.ts).
+      expect(later.status, JSON.stringify(later.body)).toBeGreaterThanOrEqual(400)
+      expect(await list()).toEqual([])
+    }
   })
 
   it('two copies of the command ask again at once: his one yes is given to one of them', async () => {
