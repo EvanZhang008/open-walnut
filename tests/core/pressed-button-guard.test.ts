@@ -101,8 +101,8 @@ describe('a pressed button reaches a session as a press', () => {
     const inFile: Record<string, string[]> = {
       // The answer's bus event, the replica's and the primary's turn: each hands the label to buildLetterDeliveryText.
       'src/core/human-inbox/letter-ops.ts': ['emitLetterAnswered', 'answerLetterAndDeliver', 'deliverPendingAnswer'],
-      // Whether his words ended the question (a press does not).
-      'src/core/org/thread-capture.ts': ['endsAskThread'],
+      // Whether his words ended the question (a press does not), and whether the question his Acknowledge names was over before it.
+      'src/core/org/thread-capture.ts': ['endsAskThread', 'closesNothing'],
     }
     for (const file of new Set(DELIVERS.map((d) => d.file))) {
       const names = [...code(file).matchAll(/^(?:export )?(?:async )?function (\w+)/gm)].map((m) => m[1]!)

@@ -7,7 +7,7 @@
  * answered, the task that asked is told, and a server or a client from before this reads plain words that say the same. Only
  * his press on that decision writes it: "Acknowledge all" and his words in the chat never settle a decision. Pure, browser-safe.
  */
-import { cardAnswerReadings } from '../user-status.js';
+import { cardAnswerReadings } from '../card-answer.js';
 
 /** What his press sends. The task that asked reads it as it stands. Never reworded without the old text kept in READ_AS. */
 export const DECISION_ACK_TEXT = 'I acknowledged this question and closed it without choosing. This approves none of its options, the recommended one included. Ask me again only if you still need it and have something new to say.';
