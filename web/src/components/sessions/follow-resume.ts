@@ -24,6 +24,15 @@ export interface FollowLeave {
 }
 
 /**
+ * His leaving point once he turned following off at `scrollTop`. The first one stands while he reads on. One that is
+ * not his does not: the hold that landed a kept place (`'place'`) set it where the box stood then, and with rows
+ * drawn above since, a small wheel up read as below it and brought following back.
+ */
+export function leaveAt(scrollTop: number, leave: FollowLeave | null, following: boolean, atCard: boolean | 'choice' | 'row' | 'place'): FollowLeave {
+  return following || !leave || atCard === 'place' ? { leftAt: scrollTop, highestSinceLeft: scrollTop } : leave;
+}
+
+/**
  * How far up the view must have gone before coming back to the end counts as the
  * reader's return: a flick's first momentum frames (and a half-pixel step on a
  * high-density screen) move 1 or 2px up from an end-aligned leave, and that is

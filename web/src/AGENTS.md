@@ -659,7 +659,8 @@ show inline after the open ones, other completed hits that show the query fold i
   (Conversation Mode's main conversation shares Main's), by content (the rows on screen and their
   height, or "at the end"), in memory and localStorage (the newest 30 sessions, so a Mac app
   restart keeps it too); what a window shows as it is left is that window's own (sessionStorage,
-  `keepAsLeft`), and it alone goes back there first after a reload, until he scrolls that page; `useReadingPlace`, inside
+  `keepAsLeft`; stored only while a box of the window shows that page), and it alone goes back there
+  first after a reload, until he scrolls that page; `useReadingPlace`, inside
   SessionChatHistory, is its one owner: it records a box the reader moved, and the page a box
   leaves as it shows it (the stack's capture, `keep`), restores before
   paint on every mount, page change and view switch (Main moving into a Tree Mode side page, a

@@ -9,7 +9,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { downInputResumesAtEnd, followResumes, giveCardHold, heldNearEnd, noCardHold, takeCardHold } from '../../web/src/components/sessions/follow-resume'
+import { downInputResumesAtEnd, followResumes, giveCardHold, heldNearEnd, leaveAt, noCardHold, takeCardHold } from '../../web/src/components/sessions/follow-resume'
 
 // The reader left at the end of the transcript: scrollTop 3399, gap 0.
 const LEFT = 3399
@@ -35,6 +35,17 @@ describe('followResumes', () => {
     expect(followResumes(hold, LEFT, 0, false, 'place')).toBe(false)
     expect(followResumes(hold, LEFT - 20, 20, true, 'place')).toBe(true)
     expect(followResumes(hold, LEFT, 0, true, 'place')).toBe(true)
+  })
+
+  it('a small wheel up from a kept place is his leaving, not a return below where the hold took the box', () => {
+    // The hold took the box, then 286 px of rows came above and it put his row back.
+    const hold = { leftAt: 3554, highestSinceLeft: 3554 }
+    const his = leaveAt(3850, hold, false, 'place')
+    expect(followResumes(his, 3840, 60)).toBe(false)
+    // While he reads on, the point he left at stands; following again, the next one is new.
+    expect(leaveAt(3700, his, false, false)).toEqual(his)
+    expect(leaveAt(3900, his, true, false)).toEqual({ leftAt: 3900, highestSinceLeft: 3900 })
+    expect(leaveAt(3900, null, false, 'row')).toEqual({ leftAt: 3900, highestSinceLeft: 3900 })
   })
 
   it('a scroll that did not bring the view down never resumes', () => {

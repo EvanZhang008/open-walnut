@@ -39,7 +39,7 @@ import { latestTurnStartTop, READER_SCROLL_EVENT, readerAsked } from './phone-se
 import { passageBy, rowBy, startJump, tellJump, type JumpLanding } from './jump-landing';
 import { wheelAsks } from './reader-scroll-judge';
 import { watchDownByHand } from './down-by-hand';
-import { downInputResumesAtEnd, followResumes, giveCardHold, heldNearEnd, noCardHold, READER_DOWN_MS, takeCardHold, type FollowLeave } from './follow-resume';
+import { downInputResumesAtEnd, followResumes, giveCardHold, heldNearEnd, leaveAt, noCardHold, READER_DOWN_MS, takeCardHold, type FollowLeave } from './follow-resume';
 import { watchOpenedRows } from './opened-row-reveal';
 import { liveOutputSize, phoneTurnStartStep, PHONE_TURN_START_WINDOW_MS, type TimelineContent } from './phone-turn-start';
 import { isPhoneLayout } from '@/hooks/usePhoneLayout';
@@ -2929,7 +2929,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     let leave: FollowLeave | null = null;
     atCard.current = false;
     const readerLeaves = () => {
-      if (isAtBottom.current || !leave) leave = { leftAt: el.scrollTop, highestSinceLeft: el.scrollTop };
+      leave = leaveAt(el.scrollTop, leave, isAtBottom.current, atCard.current);
       isAtBottom.current = false;
       atCard.current = false;
       readerLeftSeq.current++;

@@ -21,9 +21,9 @@ let hand: DownByHand
 beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(100_000)
-  document.body.innerHTML = '<div id="box"><p id="row">words <button id="in">Reply</button></p></div><textarea id="field"></textarea><button id="out">Other</button>'
-  box = document.getElementById('box')!
-  row = document.getElementById('row')!
+  document.body.innerHTML = '<div id="box"><p id="row">words <button id="in">Reply</button></p></div><div id="box2"><p id="row2">words</p></div><ul role="menu"><li id="item" role="menuitem" tabindex="-1">One</li></ul><textarea id="field"></textarea><button id="out">Other</button>'
+  box = el('box')
+  row = el('row')
   hand = watchDownByHand(box)
 })
 afterEach(() => { fire(document.body, 'pointerup'); hand.end(); vi.useRealTimers() })
@@ -33,8 +33,10 @@ function fire(on: Element, type: string, more: Record<string, unknown> = {}): vo
   for (const [k, value] of Object.entries(more)) Object.defineProperty(e, k, { value })
   on.dispatchEvent(e)
 }
+const press = (on: Element): void => { fire(on, 'pointerdown'); fire(on, 'pointerup') }
+const el = (id: string): HTMLElement => document.getElementById(id)!
 /** He read 50 px over the end, the chat landed there, and a scroll brings it down to its end: whether it follows again. */
-const follows = (): boolean => followResumes({ leftAt: 3850, highestSinceLeft: 3850 }, 3900, 0, hand.his(), 'place')
+const follows = (of: DownByHand = hand): boolean => followResumes({ leftAt: 3850, highestSinceLeft: 3850 }, 3900, 0, of.his(), 'place')
 
 describe('a chat that landed 50 px over its end', () => {
   it('does not follow by a scroll no hand of his made', () => {
@@ -60,29 +62,70 @@ describe('a chat that landed 50 px over its end', () => {
   })
 
   it('does not by a press on a row or a button in it', () => {
-    for (const el of [row, document.getElementById('in')!]) {
-      fire(el, 'pointerdown')
-      expect(follows(), el.id).toBe(false)
-      fire(el, 'pointerup')
+    for (const on of [row, el('in')]) {
+      fire(on, 'pointerdown')
+      expect(follows(), on.id).toBe(false)
+      fire(on, 'pointerup')
     }
   })
 
-  it.each(['End', 'PageDown', 'ArrowDown', ' '])('follows by the key "%s" with the focus on the page', (key) => {
+  // A divider he drags narrows the chat, and the app scrolls it down to keep his line.
+  it('does not by a press held somewhere else, however he pressed the chat before', () => {
+    press(box)
+    vi.advanceTimersByTime(60_000)
+    fire(el('out'), 'pointerdown')
+    expect(follows()).toBe(false)
+    vi.advanceTimersByTime(5_000)
+    expect(follows()).toBe(false)
+  })
+
+  it('does not by a press on the chat before the last one, just let go', () => {
+    press(box)
+    fire(el('out'), 'pointerdown')
+    expect(follows()).toBe(false)
+  })
+
+  it.each(['End', 'PageDown', 'ArrowDown', ' '])('follows by the key "%s" after a click on its text, with nothing focused', (key) => {
+    press(row)
     fire(document.body, 'keydown', { key })
     expect(follows()).toBe(true)
     vi.advanceTimersByTime(READER_DOWN_MS + 100)
     expect(follows()).toBe(false)
   })
 
-  it('does not by a key that goes up, by one typed in a field, nor by one the chat hears itself', () => {
-    fire(document.body, 'keydown', { key: 'ArrowUp' })
-    fire(document.body, 'keydown', { key: ' ', shiftKey: true })
-    fire(document.getElementById('field')!, 'keydown', { key: ' ' })
-    fire(document.getElementById('in')!, 'keydown', { key: ' ' })
+  it('by a key only the chat pressed last does', () => {
+    const other = watchDownByHand(el('box2'))
+    press(row)
+    fire(document.body, 'keydown', { key: 'End' })
+    expect([follows(), follows(other)]).toEqual([true, false])
+    vi.advanceTimersByTime(READER_DOWN_MS + 100)
+    press(el('row2'))
+    fire(document.body, 'keydown', { key: 'End' })
+    expect([follows(), follows(other)]).toEqual([false, true])
+    other.end()
+  })
+
+  it.each<[string, string, Record<string, unknown>]>([
+    ['on a menu item', 'item', { key: 'ArrowDown' }],
+    ['on a button outside it', 'out', { key: ' ' }],
+    ['typed in a field', 'field', { key: ' ' }],
+    ['on a button in it, which it hears itself', 'in', { key: ' ' }],
+    ['that goes up', '', { key: 'ArrowUp' }],
+    ['that goes up, Space with Shift', '', { key: ' ', shiftKey: true }],
+    ['a menu took', '', { key: 'ArrowDown', defaultPrevented: true }],
+  ])('does not by a key %s', (_name, on, key) => {
+    press(row)
+    fire(on ? el(on) : document.body, 'keydown', key)
+    expect(follows()).toBe(false)
+  })
+
+  it('does not by a key with no press on the chat before it', () => {
+    fire(document.body, 'keydown', { key: 'End' })
     expect(follows()).toBe(false)
   })
 
   it('hears nothing once it ended', () => {
+    press(row)
     hand.end()
     fire(document.body, 'keydown', { key: 'End' })
     fire(box, 'pointerdown')
