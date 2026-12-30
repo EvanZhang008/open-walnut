@@ -618,6 +618,12 @@ Mac server ──wss /daemon-tunnel (machine token)──▶ Caddy ──▶ rep
   built: the replica would have to keep it in a file that same user can read,
   which stops no process running as that user, and the only other users on a
   companion box are its admins.
+- **The replica answers for its own sessions itself.** Every `/api/v1` call about a
+  `__cloud__` session (its detail, transcript, history, controls, stop and the rest)
+  is answered on the replica, the Mac up or away: the Mac holds no such session.
+  One exception: messages saved for later (`/saved`) live in the Mac's store alone.
+  The forward checks it first (`src/web/v1-forward/proxy.ts` `ownSession`), then each
+  route (`relaysToPrimary`, `src/web/routes/v1-control-relay.ts`).
 - **Alias `__cloudbox__`, label Cloud.** `__cloud__` already names sessions the
   replica runs for itself, so the Mac's sessions use their own alias. The row
   lives in memory only and is never written to `config.yaml`, so Settings never

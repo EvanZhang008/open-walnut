@@ -511,16 +511,17 @@ describe('the transcript of a host-run session, the Mac away', () => {
     expect(res.body.degraded).toMatchObject({ reason: 'source_failed', savedAt: SAVED_AT })
   })
 
-  it('no mark where no live read applies: the companion\'s own session, an ACP stream, a stopped session, no host', async () => {
+  it('no mark where no live read applies: an ACP stream, a stopped session, no host', async () => {
     // An ACP session's stream is keyed by its runtime id: a read by the session id answers no lines.
     k.readHistory = (sid) => (sid === ACP ? { ok: true, main: '' } : { ok: false, error: 'read-history: a session of another Walnut', errorKind: 'not_owner' })
-    for (const sid of [OWNED, ACP, STOPPED, NOHOST]) {
+    for (const sid of [ACP, STOPPED, NOHOST]) {
       const res = await get(`/sessions/${sid}/transcript?fresh=1`)
       expect(res.status, `${sid}: ${JSON.stringify(res.body)}`).toBe(200)
       expect((res.body.messages as Array<{ text: string }>).map((m) => m.text), sid).toEqual(['first question', 'first answer'])
       expect(res.body.degraded, sid).toBeUndefined()
     }
-    // The stopped one was still asked (its last turn may be newer than the copy); the companion's own never was.
+    // The stopped one was still asked (its last turn may be newer than the copy). A session the
+    // companion runs itself is read on its own disk: tests/e2e/cloud-own-session-phone-e2e.test.ts.
     expect(k.calls.filter((c) => c[1] === 'read-history').map((c) => c[2].sid).sort()).toEqual([ACP, STOPPED].sort())
   })
 

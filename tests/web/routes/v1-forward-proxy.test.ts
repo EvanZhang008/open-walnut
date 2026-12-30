@@ -20,6 +20,7 @@ import express from 'express'
 import request from 'supertest'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { activityRef } from '../../../src/core/activity-detail.js'
 import { createV1Forward, macAnswers, type CallOutcome, type PrimarySnapshot } from '../../../src/web/v1-forward/proxy.js'
 import { IMAGES_DIR } from '../../../src/constants.js'
 
@@ -34,7 +35,7 @@ const reply = (status: number, value: unknown, headers: Record<string, string> =
   return { ok: true, result: { status, headers, size: buf.byteLength, data: buf.toString('base64') } }
 }
 
-function harness(opts: { primary?: () => PrimarySnapshot | null; call?: (p: Record<string, unknown>, t: number) => Promise<CallOutcome>; enabled?: boolean; ownToken?: string; bridgeBack?: (ms: number) => Promise<boolean> } = {}) {
+function harness(opts: { primary?: () => PrimarySnapshot | null; call?: (p: Record<string, unknown>, t: number) => Promise<CallOutcome>; enabled?: boolean; ownToken?: string; bridgeBack?: (ms: number) => Promise<boolean>; ownSession?: (sessionId: string) => boolean } = {}) {
   let now = NOW
   const calls: Array<{ params: Record<string, unknown>; timeoutMs: number }> = []
   const fwd = createV1Forward({
@@ -48,6 +49,7 @@ function harness(opts: { primary?: () => PrimarySnapshot | null; call?: (p: Reco
       return opts.call ? opts.call(params, timeoutMs) : reply(200, { from: 'mac' })
     },
     ...(opts.bridgeBack ? { bridgeBack: opts.bridgeBack } : {}),
+    ...(opts.ownSession ? { ownSession: opts.ownSession } : {}),
     rest: async (ms) => { now += ms },
   })
   const app = express()
@@ -135,6 +137,24 @@ describe('the forward middleware', () => {
     expect(h.calls[0].timeoutMs).toBe(25_000)
     expect(p.timeoutMs).toBe(23_000)
     expect(h.fwd.status().forwarded).toBe(1)
+  })
+
+  it('every call about a session this box runs itself stays here, the Mac up; any other session\'s goes to the Mac', async () => {
+    const h = harness({ ownSession: (sid) => sid === 'own-1' })
+    const row = encodeURIComponent(activityRef('own-1', 'msg-1', { kind: 'tool', index: 0 }) ?? '')
+    expect(row).not.toBe('')
+    const own: Array<[string, string]> = [
+      ['get', '/sessions/own-1'], ['patch', '/sessions/own-1'], ['post', '/sessions/own-1/interrupt'],
+      ['get', '/sessions/own-1/settings?details=1'], ['delete', '/sessions/own-1/queue/m1'], ['get', `/activity/detail?ref=${row}`],
+    ]
+    for (const [method, url] of own) {
+      const res = await request(h.app)[method as 'get'](`/api/v1${url}`)
+      expect([url, res.headers['x-walnut-answered-by']]).toEqual([url, 'companion'])
+    }
+    expect(h.calls).toHaveLength(0)
+    for (const url of ['/sessions/mac-1', '/sessions/recent', '/tasks/own-1/threads']) {
+      expect((await request(h.app).get(`/api/v1${url}`)).headers['x-walnut-answered-by']).toBe('primary')
+    }
   })
 
   it('a picture uploaded to this box goes to the Mac inline; one that is not here is refused here, the Mac never asked', async () => {

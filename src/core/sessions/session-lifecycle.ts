@@ -262,6 +262,7 @@ export async function changeSessionMode(
   mode: SessionMode,
   updates: Partial<SessionRecord> = {},
 ): Promise<SessionRecord> {
+  await (await import('./cloud-chat-lane.js')).assertModeFree(existingRecord, mode);
   if (judgeOf(sessionId) === 'host') return (await import('./host-judged-mode.js')).changeModeOnHost(existingRecord, sessionId, mode, updates);
   return changeSessionModeHere(existingRecord, sessionId, mode, updates);
 }
@@ -1766,6 +1767,7 @@ export async function executeContinueSession(sessionId: string, source: string):
   const { getSessionByClaudeId, updateSessionRecord } = await import('../session-tracker.js');
   const session = await getSessionByClaudeId(sessionId);
   if (!session) throw new SessionControlError('Session not found', 404);
+  await (await import('./cloud-chat-lane.js')).assertModeFree(session);
   if (!session.planCompleted && !session.fromPlanSessionId) {
     throw new SessionControlError('Not a plan or execution session', 400);
   }

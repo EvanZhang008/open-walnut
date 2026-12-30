@@ -26,18 +26,19 @@
  * the action string opaquely, so no daemon protocol change is needed; an old
  * PRIMARY that predates these actions answers "Unknown control action" → 400.
  * Failure ladder mirrors session-control-v1.ts (needs_upgrade / bridge_offline
- * / verbatim 4xx passthrough).
+ * / verbatim 4xx passthrough). A session the companion runs itself is answered here, as
+ * the primary answers its own (relaysToPrimary).
  *
  * Frozen-contract note: everything here is additive (docs/reference/api-v1.md).
  */
 
 import { logRouteError } from './route-error-log.js'
 import { Router, type Request, type Response, type NextFunction } from 'express'
-import { CLOUD_MODE } from '../../constants.js'
-import { isCompanion } from '../../core/server-role.js'
+import { cloudOwnedHostAlias } from '../../core/cloud-owned-session.js'
+import { runsSessions } from '../../core/server-role.js'
 import { log } from '../../logging/index.js'
 import { computeContentHash } from '../../utils/file-ops.js'
-import { relayControlAction, sendV1Error as sendError, v1ErrorCode } from './v1-control-relay.js'
+import { relayControlAction, relaysToPrimary, sendV1Error as sendError, v1ErrorCode } from './v1-control-relay.js'
 import { isImageAttachError } from './images.js'
 import { markHandledFailure } from '../middleware/handled-failure.js'
 import { handsToAppErrorHandler } from '../middleware/link-failure-answer.js'
@@ -251,6 +252,14 @@ async function degradedSessionDetail(sessionId: string): Promise<Record<string, 
   }
 }
 
+/**
+ * A session the companion runs itself is stored with no host, which the phone reads as "on the Mac":
+ * an answer names the companion, as its row in the list does (core/cloud-exec.ts unionOwnedSessions).
+ */
+function namedHere<T extends { session: { host?: string } }>(detail: T): T {
+  return runsSessions() || detail.session.host ? detail : { ...detail, session: { ...detail.session, host: cloudOwnedHostAlias } }
+}
+
 // GET /api/v1/sessions/:id — full session detail: the liveness-corrected
 // record + live pending permission prompts (pair with POST …/permission).
 sessionLifecycleV1Router.get('/sessions/:id', async (req: Request, res: Response, next: NextFunction) => {
@@ -258,7 +267,7 @@ sessionLifecycleV1Router.get('/sessions/:id', async (req: Request, res: Response
     if (RESERVED_SESSION_SUBPATHS.has(String(req.params.id))) { next(); return }
     const sessionId = validSid(req, res)
     if (!sessionId) return
-    if (CLOUD_MODE) {
+    if (await relaysToPrimary(sessionId)) {
       // A session its host judges, the host linked (host-run-read.ts): the Mac's detail when it
       // answers in time, else the host's own word, as its listener link told it.
       const read = await (await import('./host-run-read.js')).hostRunRead(sessionId, 'detail')
@@ -310,7 +319,7 @@ sessionLifecycleV1Router.get('/sessions/:id', async (req: Request, res: Response
       return
     }
     const { getSessionDetail } = await import('../../core/sessions/session-lifecycle.js')
-    await runLocal(res, next, 200, () => getSessionDetail(sessionId))
+    await runLocal(res, next, 200, async () => namedHere(await getSessionDetail(sessionId)))
   } catch (err) {
     next(err)
   }
@@ -346,7 +355,7 @@ sessionLifecycleV1Router.patch('/sessions/:id', async (req: Request, res: Respon
       sendError(res, 400, 'bad_request', 'At least one of title, archived, mode, human_note, output_mode, thread_anchors, thread_meta is required')
       return
     }
-    if (CLOUD_MODE) {
+    if (await relaysToPrimary(sessionId)) {
       // A note the Mac would refuse is refused here at once: kept for it, the refusal would come after a 200.
       if (body.human_note !== undefined) {
         const { assertSessionNote } = await import('../../core/sessions/session-lifecycle.js')
@@ -413,7 +422,7 @@ sessionLifecycleV1Router.patch('/sessions/:id', async (req: Request, res: Respon
       return
     }
     const { patchSession } = await import('../../core/sessions/session-lifecycle.js')
-    await runLocal(res, next, 200, async () => ({ session: await patchSession(sessionId, versioned) }))
+    await runLocal(res, next, 200, async () => namedHere({ session: await patchSession(sessionId, versioned) }))
   } catch (err) {
     next(err)
   }
@@ -445,7 +454,7 @@ sessionLifecycleV1Router.post('/sessions/:id/terminate', async (req: Request, re
     if (!sessionId) return
     const force = (req.body ?? {}).force === true
     if (await refuseSessionControl(req, res, sessionId, 'stop')) return
-    if (CLOUD_MODE) {
+    if (await relaysToPrimary(sessionId)) {
       const { cloudTerminate } = await import('./session-stop-v1.js')
       await cloudTerminate(res, sessionId, force)
       return
@@ -472,7 +481,7 @@ sessionLifecycleV1Router.post('/sessions/:id/restart', async (req: Request, res:
     const sessionId = validSid(req, res)
     if (!sessionId) return
     if (await refuseSessionControl(req, res, sessionId, 'restart')) return
-    if (CLOUD_MODE) {
+    if (await relaysToPrimary(sessionId)) {
       await relayControlAction(res, 'restart', sessionId, undefined, 200)
       return
     }
@@ -488,7 +497,7 @@ sessionLifecycleV1Router.post('/sessions/:id/retry', async (req: Request, res: R
   try {
     const sessionId = validSid(req, res)
     if (!sessionId) return
-    if (CLOUD_MODE) {
+    if (await relaysToPrimary(sessionId)) {
       await relayControlAction(res, 'retry', sessionId, { person: routeIsPerson(req) }, 200)
       return
     }
@@ -506,7 +515,7 @@ sessionLifecycleV1Router.post('/sessions/:id/recheck', async (req: Request, res:
   try {
     const sessionId = validSid(req, res)
     if (!sessionId) return
-    if (CLOUD_MODE) {
+    if (await relaysToPrimary(sessionId)) {
       await relayControlAction(res, 'recheck', sessionId, undefined, 200)
       return
     }
@@ -524,7 +533,7 @@ sessionLifecycleV1Router.post('/sessions/:id/interrupt', async (req: Request, re
     const sessionId = validSid(req, res)
     if (!sessionId) return
     if (await refuseSessionControl(req, res, sessionId, 'stop')) return
-    if (isCompanion()) {
+    if (await relaysToPrimary(sessionId)) {
       // A session its host judges, the Mac away: the host stops its own turn (companion-host-ops.ts).
       const ops = await import('../../core/session-channel/companion-host-ops.js')
       const route = await ops.hostRoute(sessionId)
@@ -552,7 +561,7 @@ sessionLifecycleV1Router.post('/sessions/:id/permission', async (req: Request, r
     const sessionId = validSid(req, res)
     if (!sessionId) return
     const body = (req.body ?? {}) as Record<string, unknown>
-    if (CLOUD_MODE) {
+    if (await relaysToPrimary(sessionId)) {
       // A session its host judges, the Mac away: the host proves the prompt is pending, then answers it.
       const ops = await import('../../core/session-channel/companion-host-ops.js')
       const route = await ops.hostRoute(sessionId)
@@ -604,7 +613,7 @@ sessionLifecycleV1Router.post('/sessions/:id/execute-continue', async (req: Requ
   try {
     const sessionId = validSid(req, res)
     if (!sessionId) return
-    if (CLOUD_MODE) {
+    if (await relaysToPrimary(sessionId)) {
       await relayControlAction(res, 'execute-continue', sessionId, { recentSource: routeSource('mobile', req) }, 200)
       return
     }
@@ -630,7 +639,7 @@ sessionLifecycleV1Router.get('/sessions/:id/changes', async (req: Request, res: 
       light: req.query.light === '1' || req.query.light === 'true',
       refresh: req.query.refresh === '1' || req.query.refresh === 'true',
     }
-    if (CLOUD_MODE) {
+    if (await relaysToPrimary(sessionId)) {
       await relayControlAction(res, 'changes', sessionId, input, 200)
       return
     }
@@ -662,7 +671,7 @@ sessionLifecycleV1Router.get('/sessions/:id/changes/file', async (req: Request, 
       commit: str(req.query.commit),
       repo: str(req.query.repo),
     }
-    if (isCompanion()) {
+    if (await relaysToPrimary(sessionId)) {
       await relayControlAction(res, 'changes.file', sessionId, input, 200)
       return
     }
@@ -680,7 +689,7 @@ sessionLifecycleV1Router.get('/sessions/:id/changes/refs', async (req: Request, 
   try {
     const sessionId = validSid(req, res)
     if (!sessionId) return
-    if (isCompanion()) {
+    if (await relaysToPrimary(sessionId)) {
       await relayControlAction(res, 'changes.refs', sessionId, undefined, 200)
       return
     }
@@ -709,7 +718,7 @@ sessionLifecycleV1Router.get('/sessions/:id/history', async (req: Request, res: 
       }
       tail = Math.min(n, HISTORY_TAIL_MAX)
     }
-    if (CLOUD_MODE) {
+    if (await relaysToPrimary(sessionId)) {
       await relayControlAction(res, 'history', sessionId, tail !== undefined ? { tail } : undefined, 200)
       return
     }

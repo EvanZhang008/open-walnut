@@ -900,6 +900,8 @@ export async function forkSessionToTask(
   const sourceRecord = await getSessionByClaudeId(sourceSessionId);
   if (!sourceRecord) throw new SessionControlError('Source session not found', 404);
   await assertMayCopy(sourceRecord);
+  // The fork starts without its source's profile, so without the tool list that keeps the chat lane closed.
+  await (await import('./cloud-chat-lane.js')).assertModeFree(sourceRecord);
 
   // Codex sessions run through ACP. The installed adapter does not advertise
   // ACP session.fork, and falling through to Claude's native --fork-session

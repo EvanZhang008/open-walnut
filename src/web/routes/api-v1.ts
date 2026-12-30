@@ -47,7 +47,7 @@ import { CLOUD_MODE } from '../../constants.js'
 import * as chatHistory from '../../core/chat-history.js'
 import { answerJoin, closeJoin, joinedReceiptOf, offerJoin, openJoin, PERSON_TURN_SOURCE, type JoinOffer } from './api-v1-join.js'
 import { listConversations, createConversation } from '../../core/conversations.js'
-import { followerKind, isCompanion, isFollower } from '../../core/server-role.js'
+import { followerKind, isCompanion, isFollower, runsSessions } from '../../core/server-role.js'
 import { hasCapability } from '../../core/capabilities.js'
 import { serverFacts } from '../server-facts.js'
 import { enqueueAgentTurn, getQueueStatus } from '../agent-turn-queue.js'
@@ -4243,6 +4243,8 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
     const { readSessionTranscript, exportSessionTranscripts, buildSessionTranscript, TRANSCRIPT_VISIBLE_MAX } = await import('../../core/session-projection.js')
     const { isTranscriptCursor: isTime, isTranscriptRowId, markSinceFromRows } = await import('./session-transcript-relay.js')
     const sessionId = paramStr(req.params.id)
+    /** The primary holds the session, this box only copies: false on the primary, and for a session the companion runs itself. */
+    const relayed = await (await import('./v1-control-relay.js')).relaysToPrimary(sessionId)
     const wantFresh = req.query.fresh === '1'
     const wantRich = req.query.rich === '1'
     // A session's own call (an agent's task_history) builds in that session's slots; the app's never waits.
@@ -4336,9 +4338,9 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
     // that doesn't exist — the mobile app polls this exact window right after
     // POST /sessions. The predicate (and the reasoning behind each of its
     // conditions) lives in isPreSpawnSession, shared with the lane read above.
-    // NOT gated to primary-only by accident: CLOUD_MODE replicas have no session
-    // DB to consult and can't create sessions, so the window doesn't exist there.
-    if (!CLOUD_MODE && safeId) {
+    // For a session the primary holds there is no record here to consult, so the window
+    // is answered further down (the launch seed).
+    if (!relayed && safeId) {
       const { getSessionByClaudeId } = await import('../../core/session-tracker.js')
       const record = await getSessionByClaudeId(sessionId)
       sessionHost = record?.host || undefined
@@ -4355,7 +4357,7 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
         return
       }
     }
-    if (CLOUD_MODE && (wantRich || rawBefore !== undefined)) {
+    if (relayed && (wantRich || rawBefore !== undefined)) {
       if (!safeId) {
         sendError(res, 404, 'not_found', `No transcript for session: ${sessionId}`)
         return
@@ -4370,7 +4372,7 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
       const [{ relayTranscriptToPrimary }, { hostRunSkipsMac }] = await Promise.all([import('./session-transcript-relay.js'), import('../../core/session-channel/companion-host-ops.js')])
       const macIs = await hostRunSkipsMac(sessionId)
       const skipsMac = macIs !== null && (rawBefore === undefined || macIs !== 'suspect') ? macIs : null
-      const relayed: import('./session-transcript-relay.js').RelayedTranscript = skipsMac
+      const viaMac: import('./session-transcript-relay.js').RelayedTranscript = skipsMac
         ? { ok: false, reason: `the session's host judges it and the Mac is ${skipsMac === 'away' ? 'away' : 'not answering'}` }
         : await relayTranscriptToPrimary(sessionId, {
           rich: wantRich,
@@ -4383,9 +4385,9 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
       // An empty newest page is not an answer the replica can trust over its own
       // copies (the primary builds empty for a session whose JSONL is gone, and
       // the synced file may still hold it), so it falls through below.
-      const rows = relayed.ok ? relayed.body.messages as unknown[] : []
-      if (relayed.ok && (rawBefore !== undefined || rows.length > 0)) {
-        answer(relayed.body, wantRich, true)
+      const rows = viaMac.ok ? viaMac.body.messages as unknown[] : []
+      if (viaMac.ok && (rawBefore !== undefined || rows.length > 0)) {
+        answer(viaMac.body, wantRich, true)
         return
       }
       if (rawBefore !== undefined) {
@@ -4414,7 +4416,7 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
         }
         // The Mac answered and could not read the session: never "the Mac cannot be reached", which
         // sends the reader to look at a Mac that is fine. Its machine away is said in that machine's name.
-        const answered = relayed.ok ? undefined : relayed.answered
+        const answered = viaMac.ok ? undefined : viaMac.answered
         if (answered) {
           if (answered.code === HOST_RECONNECTING) sendError(res, 503, HOST_RECONNECTING, keptOnThatMachine(answered.message))
           else sendError(res, 503, 'page_unavailable', 'The session could not be read right now')
@@ -4467,7 +4469,7 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
     let freshMissed: 'slow_source' | 'source_failed' | undefined
     /** A window of the session's stream file that was cut and held no row: answered only where there is no copy to serve. */
     let freshEmptyWindow: Record<string, unknown> | undefined
-    if ((wantFresh || wantRich) && !CLOUD_MODE && safeId) {
+    if ((wantFresh || wantRich) && !relayed && safeId) {
       builtOnce = true
       const built = await buildTranscriptWithin(() => buildSessionTranscript(sessionId, buildOpts), FRESH_READ_DEADLINE_MS, transcriptCaller, noteFailed)
       if (built === 'timeout' || built === 'busy' || built === 'failed') {
@@ -4485,7 +4487,7 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
         return
       }
     }
-    if (wantFresh && CLOUD_MODE && safeId) {
+    if (wantFresh && relayed && safeId) {
       // Cloud fresh path: the session's host builds the page where it runs and judges
       // the session; else read the live jsonl over the daemon bridge, bounded by the
       // bridge request's own deadline (a slow host's read still lands) and by the read's
@@ -4521,7 +4523,7 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
     let transcript = await readSessionTranscript(sessionId)
     /** The sweep file is slim by definition; only an inline build can be rich. */
     let builtRich = false
-    if (!CLOUD_MODE && safeId) {
+    if (!relayed && safeId) {
       // Primary box: the sweep may simply not have run yet, for a live session or
       // for one that just ended (a leader reads its subtask's result the moment it
       // completes, and this read 404'd). Build just THIS session inline (one read)
@@ -4571,9 +4573,10 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
           builtRich = wantRich
         }
       }
-      if (!transcript || stale) exportSessionTranscripts().catch(() => { /* background; throttled internally */ })
+      // The export is the primary's alone: the companion's own sessions never enter it (core/cloud-owned-session.ts).
+      if ((!transcript || stale) && runsSessions()) exportSessionTranscripts().catch(() => { /* background; throttled internally */ })
     }
-    if (!transcript && CLOUD_MODE && safeId) {
+    if (!transcript && relayed && safeId) {
       // Replica just launched this session itself (launch-seed hit): the
       // synced transcript file and the projection both lag the launch by
       // minutes, and the bridge jsonl may not exist yet either. Serve the
@@ -4668,7 +4671,7 @@ apiV1Router.get('/activity/detail', async (req: Request, res: Response, next: Ne
       sendError(res, 400, 'bad_request', opts)
       return
     }
-    if (CLOUD_MODE) {
+    if (await (await import('./v1-control-relay.js')).relaysToPrimary(ref.sessionId)) {
       // A replica has no session record and no way to reach the JSONL, exactly as
       // for the lane message read — so it relays rather than inventing an answer.
       // An older primary that does not know the action answers needs_upgrade,

@@ -249,6 +249,23 @@ export function isSpokenNowCall(method: string, rel: string): boolean {
   return method.toUpperCase() === 'POST' && /^\/(sessions\/[^/]+\/voice\/(cut|aside)|stt\/warmup)$/i.test(rel)
 }
 
+/**
+ * The session a call is about: `/sessions/:id` and everything under it, or a row's whole text
+ * (`/activity/detail?ref=`, whose ref names its session; `refSession` reads it). A session this box
+ * runs itself is answered here (proxy.ts ownSession): the Mac holds no such session and answers 404.
+ * `rel` is the path under /api/v1, as it came. A list under /sessions (`recent`, `summaries`) reads as
+ * an id no session has.
+ */
+export function sessionCallOf(rel: string, ref?: unknown, refSession?: (ref: string) => string | null): string | null {
+  if (/^\/activity\/detail$/i.test(rel)) return typeof ref === 'string' ? refSession?.(ref) ?? null : null
+  const m = /^\/sessions\/([^/]+)(\/|$)/i.exec(rel)
+  if (!m) return null
+  try {
+    const id = decodeURIComponent(m[1]!)
+    return /^[A-Za-z0-9_-]+$/.test(id) ? id : null
+  } catch { return null }
+}
+
 /** Why the companion answers this call itself, or null when the Mac should. `rel` is the path under /api/v1. */
 export function companionAnswers(method: string, rel: string): CompanionReason | null {
   // Express answers a HEAD with the GET handler, so a GET route kept here keeps its HEAD.

@@ -481,6 +481,7 @@ export async function executeCompactSession(
   const { getSessionByClaudeId, updateSessionRecord } = await import('../session-tracker.js');
   const sourceRecord = await getSessionByClaudeId(sessionId);
   if (!sourceRecord) throw new SessionControlError('Session not found', 404);
+  await (await import('./cloud-chat-lane.js')).assertModeFree(sourceRecord);
 
   // Follow one hop to the source plan session.
   let actualPlanSessionId = sessionId;

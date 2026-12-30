@@ -29,10 +29,9 @@
 import { logRouteError } from './route-error-log.js'
 import { routeSource } from '../../core/sessions/send-sent-by.js'
 import { Router, type Request, type Response, type NextFunction } from 'express'
-import { CLOUD_MODE } from '../../constants.js'
 import { log } from '../../logging/index.js'
 import type { SessionControlAction } from '../../core/sessions/session-controls.js'
-import { driveControlRelay } from './v1-control-relay.js'
+import { driveControlRelay, relaysToPrimary } from './v1-control-relay.js'
 import { handsToAppErrorHandler } from '../middleware/link-failure-answer.js'
 import { isOnBehalfOfRemote } from '../middleware/request-origin.js'
 
@@ -136,18 +135,6 @@ async function relayControlAction(
   // that failed, and the phone keys its wording on it), else the kind.
   const code = typeof reply.errorCode === 'string' && reply.errorCode ? reply.errorCode : errorKind
   sendError(res, relayErrorStatus(errorKind), code, reason)
-}
-
-/**
- * On a REPLICA, should this request cross the bridge? Not for a session THIS box
- * runs (cloud exec, or the companion's own chat lane): the primary has no such
- * record or process, and the request is most often made exactly while it is out
- * of reach. Own registry first, the ordering rule in core/cloud-owned-session.ts.
- */
-async function relaysToPrimary(sessionId: string): Promise<boolean> {
-  if (!CLOUD_MODE) return false
-  const { cloudOwnedSession } = await import('../../core/cloud-owned-session.js')
-  return (await cloudOwnedSession(sessionId)) === null
 }
 
 /** The Mac is away by the companion's view (web/v1-forward/proxy.ts). Never throws. */
@@ -317,7 +304,7 @@ sessionControlV1Router.post('/sessions/:id/fork', async (req: Request, res: Resp
       ...(typeof body.title === 'string' ? { title: body.title } : {}),
       ...(typeof body.model === 'string' ? { model: body.model } : {}),
     }
-    if (CLOUD_MODE) {
+    if (await relaysToPrimary(sessionId)) {
       await relayControlAction(res, 'fork', sessionId, { ...params, recentSource: routeSource('mobile', req) }, 201)
       return
     }
@@ -346,7 +333,7 @@ sessionControlV1Router.post('/sessions/:id/background-tasks/:taskId/stop', async
     const sessionId = validSid(req, res)
     if (!sessionId) return
     const taskId = String(req.params.taskId ?? '')
-    if (CLOUD_MODE) {
+    if (await relaysToPrimary(sessionId)) {
       await relayControlAction(res, 'background-task.stop', sessionId, { taskId }, 200)
       return
     }

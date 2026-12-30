@@ -31,7 +31,8 @@
  * actions opaquely — no daemon protocol change; an old PRIMARY answers
  * "Unknown control action" → 400 session_control_needs_upgrade). list-dirs
  * rides the box-level `server.list-dirs` action ('__server__' placeholder).
- * Failure ladder identical to session-lifecycle-v1.ts. The companion's own chat
+ * Failure ladder identical to session-lifecycle-v1.ts. A session the companion
+ * runs itself is answered here (relaysToPrimary). The companion's own chat
  * lane (core/sessions/cloud-chat-lane.ts) answers /controls here: one fixed mode.
  *
  * Frozen-contract note: everything here is additive (docs/reference/api-v1.md).
@@ -41,9 +42,9 @@ import { logRouteError } from './route-error-log.js'
 import { routeSource } from '../../core/sessions/send-sent-by.js'
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { CLOUD_MODE } from '../../constants.js'
-import { isCompanion, runsSessions } from '../../core/server-role.js'
+import { isCompanion } from '../../core/server-role.js'
 import { log } from '../../logging/index.js'
-import { relayControlAction, sendRelayFailure, sendRelayReplyError, sendV1Error as sendError, tryControlRelay, v1ErrorCode } from './v1-control-relay.js'
+import { relayControlAction, relaysToPrimary, sendRelayFailure, sendRelayReplyError, sendV1Error as sendError, tryControlRelay, v1ErrorCode } from './v1-control-relay.js'
 import { markHandledFailure } from '../middleware/handled-failure.js'
 import { handsToAppErrorHandler } from '../middleware/link-failure-answer.js'
 import { callerUnprovenOf } from '../../lib/caller-unproven.js'
@@ -171,14 +172,14 @@ sessionExtrasV1Router.get('/sessions/:id/controls', async (req: Request, res: Re
   try {
     const sessionId = validSid(req, res)
     if (!sessionId) return
-    if (CLOUD_MODE) {
-      // The companion's own chat lane runs here, on a mode it cannot leave.
-      const { cloudChatLaneControls } = await import('../../core/sessions/cloud-chat-lane.js')
-      const fixed = await cloudChatLaneControls(sessionId)
-      if (fixed) {
-        res.json(fixed)
-        return
-      }
+    // The companion's own chat lane runs here, on a mode it cannot leave.
+    const { cloudChatLaneControls } = await import('../../core/sessions/cloud-chat-lane.js')
+    const fixed = await cloudChatLaneControls(sessionId)
+    if (fixed) {
+      res.json(fixed)
+      return
+    }
+    if (await relaysToPrimary(sessionId)) {
       // A session its host runs and judges, the host linked: the Mac's answer when it comes in time,
       // else the host's word (host-run-read.ts; companion-host-rows.ts controlsViaHost), never the
       // daemon's direct path around its judge.
@@ -224,21 +225,7 @@ sessionExtrasV1Router.post('/sessions/:id/controls', async (req: Request, res: R
     const { modeChangeRefusal } = await import('../../core/sessions/delegated-mode.js')
     const refused = body.id === 'mode' ? await modeChangeRefusal(callerSidOrOutside(req), body.value, { unproven: callerUnprovenOf(req) }) : null
     if (refused) { sendError(res, 403, 'mode_above_caller', refused); return }
-    if (CLOUD_MODE) {
-      const { cloudChatLaneControls, CLOUD_CHAT_MODE } = await import('../../core/sessions/cloud-chat-lane.js')
-      const fixed = await cloudChatLaneControls(sessionId)
-      if (fixed) {
-        // Its mode is its tool posture (cloud-chat-lane.ts): nobody can answer a
-        // prompt here, so a switch is refused rather than relayed to a primary
-        // that has no such session.
-        if (body.id === 'mode' && body.value === CLOUD_CHAT_MODE) {
-          res.json(fixed)
-          return
-        }
-        sendError(res, 409, 'conflict',
-          'The cloud companion answers in a fixed mode, so this chat\'s mode cannot be changed while it answers')
-        return
-      }
+    if (await relaysToPrimary(sessionId)) {
       // A session its host runs and judges, the Mac away or silent and the host linked: the host takes the
       // mode (companion-host-rows.ts applyControlViaHost), as GET reads it.
       const route = await (await import('../../core/session-channel/companion-host-ops.js')).hostRoute(sessionId)
@@ -267,7 +254,12 @@ sessionExtrasV1Router.post('/sessions/:id/controls', async (req: Request, res: R
       return
     }
     const { applySessionControl } = await import('../../core/sessions/session-extras.js')
-    await runLocal(res, next, 200, () => applySessionControl(sessionId, body.id, body.value))
+    // The companion's own chat lane refuses any mode but its own (assertModeFree), and answers its one option.
+    const { cloudChatLaneControls } = await import('../../core/sessions/cloud-chat-lane.js')
+    await runLocal(res, next, 200, async () => {
+      const applied = await applySessionControl(sessionId, body.id, body.value)
+      return await cloudChatLaneControls(sessionId) ?? applied
+    })
   } catch (err) {
     next(err)
   }
@@ -282,7 +274,7 @@ sessionExtrasV1Router.get('/sessions/:id/settings', async (req: Request, res: Re
     const sessionId = validSid(req, res)
     if (!sessionId) return
     const details = req.query.details === '1' || req.query.details === 'true'
-    if (CLOUD_MODE) {
+    if (await relaysToPrimary(sessionId)) {
       await relayControlAction(res, 'settings', sessionId, details ? { details: true } : undefined, 200)
       return
     }
@@ -298,14 +290,14 @@ sessionExtrasV1Router.get('/sessions/:id/settings', async (req: Request, res: Re
 // GET /api/v1/sessions/:id/cost — what the session cost (the web's GET
 // /api/sessions/:id/cost payload) and its budget, for the phone's model sheet.
 // Degraded within its deadlines (cost 'unavailable', budget null), never hung.
-// A box that runs no sessions (the companion) relays it to the leader, which
+// The companion relays it to the leader (not for a session it runs itself), which
 // reads the session's usage on its host (an older leader: needs_upgrade); a
 // host replica reads it through its own daemon, as the web cost route does.
 sessionExtrasV1Router.get('/sessions/:id/cost', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const sessionId = validSid(req, res)
     if (!sessionId) return
-    if (!runsSessions()) {
+    if (await relaysToPrimary(sessionId)) {
       await relayControlAction(res, 'cost', sessionId, undefined, 200)
       return
     }
@@ -323,7 +315,7 @@ sessionExtrasV1Router.get('/sessions/:id/side-questions', async (req: Request, r
   try {
     const sessionId = validSid(req, res)
     if (!sessionId) return
-    if (CLOUD_MODE) {
+    if (await relaysToPrimary(sessionId)) {
       await relayControlAction(res, 'side-questions', sessionId, undefined, 200)
       return
     }
@@ -342,7 +334,7 @@ sessionExtrasV1Router.post('/sessions/:id/side-question', async (req: Request, r
     const sessionId = validSid(req, res)
     if (!sessionId) return
     const question = (req.body ?? {}).question
-    if (CLOUD_MODE) {
+    if (await relaysToPrimary(sessionId)) {
       await relayControlAction(res, 'side-question.ask', sessionId, { question }, 200)
       return
     }
@@ -359,7 +351,7 @@ sessionExtrasV1Router.post('/sessions/:id/side-question/:qid/promote', async (re
     const sessionId = validSid(req, res)
     if (!sessionId) return
     const qid = String(req.params.qid ?? '')
-    if (CLOUD_MODE) {
+    if (await relaysToPrimary(sessionId)) {
       await relayControlAction(res, 'side-question.promote', sessionId, { id: qid, recentSource: routeSource('mobile', req) }, 200)
       return
     }
@@ -376,7 +368,7 @@ sessionExtrasV1Router.delete('/sessions/:id/side-question/:qid', async (req: Req
     const sessionId = validSid(req, res)
     if (!sessionId) return
     const qid = String(req.params.qid ?? '')
-    if (CLOUD_MODE) {
+    if (await relaysToPrimary(sessionId)) {
       await relayControlAction(res, 'side-question.delete', sessionId, { id: qid }, 200)
       return
     }
@@ -397,7 +389,7 @@ sessionExtrasV1Router.get('/sessions/:id/workflow', async (req: Request, res: Re
   try {
     const sessionId = validSid(req, res)
     if (!sessionId) return
-    if (CLOUD_MODE) {
+    if (await relaysToPrimary(sessionId)) {
       const { driveControlRelay, sendRelayReplyError } = await import('./v1-control-relay.js')
       const reply = await driveControlRelay(res, 'workflow', sessionId, undefined)
       if (!reply) return // bridge offline — error already sent
@@ -431,7 +423,7 @@ sessionExtrasV1Router.get('/sessions/:id/plan', async (req: Request, res: Respon
   try {
     const sessionId = validSid(req, res)
     if (!sessionId) return
-    if (CLOUD_MODE) {
+    if (await relaysToPrimary(sessionId)) {
       await relayControlAction(res, 'plan', sessionId, undefined, 200)
       return
     }
@@ -453,7 +445,7 @@ sessionExtrasV1Router.get('/sessions/:id/subagent/:agentId/history', async (req:
     if (!sessionId) return
     const agentId = String(req.params.agentId ?? '')
     const isWorkflow = req.query.workflow === '1' || req.query.workflow === 'true'
-    if (CLOUD_MODE) {
+    if (await relaysToPrimary(sessionId)) {
       await relayControlAction(res, 'subagent-history', sessionId, { agentId, workflow: isWorkflow }, 200)
       return
     }
@@ -480,7 +472,7 @@ sessionExtrasV1Router.post('/sessions/:id/execute-compact', async (req: Request,
       instructions: typeof body.instructions === 'string' ? body.instructions : undefined,
       mode: typeof body.mode === 'string' ? body.mode : undefined,
     }
-    if (CLOUD_MODE) {
+    if (await relaysToPrimary(sessionId)) {
       await relayControlAction(res, 'execute-compact', sessionId, { ...input, recentSource: routeSource('mobile', req) }, 200)
       return
     }
@@ -502,7 +494,7 @@ sessionExtrasV1Router.get('/sessions/:id/queue', async (req: Request, res: Respo
   try {
     const sessionId = validSid(req, res)
     if (!sessionId) return
-    if (CLOUD_MODE) {
+    if (await relaysToPrimary(sessionId)) {
       const held = await companionHeldRows(sessionId)
       const ids = new Set(held.map((row) => row.id))
       // A session its host runs and judges, the Mac away and the host linked: the rows the host
@@ -611,7 +603,7 @@ sessionExtrasV1Router.patch('/sessions/:id/queue/:messageId', async (req: Reques
     const messageId = String(req.params.messageId ?? '')
     const text = (req.body ?? {}).text
     const caller = await rowCallerOf(req)
-    if (CLOUD_MODE) {
+    if (await relaysToPrimary(sessionId)) {
       // A host-run session, the Mac away: refused as the Mac refuses an edit of a host's row (companion-host-rows.ts).
       const onHost = await (await import('../../core/session-channel/companion-host-rows.js')).editViaHost(sessionId)
       if (onHost) { res.status(onHost.status).json(onHost.body); return }
@@ -632,7 +624,7 @@ sessionExtrasV1Router.delete('/sessions/:id/queue/:messageId', async (req: Reque
     if (!sessionId) return
     const messageId = String(req.params.messageId ?? '')
     const caller = await rowCallerOf(req)
-    if (CLOUD_MODE) {
+    if (await relaysToPrimary(sessionId)) {
       // A host-run session, the Mac away: its host removes its row (companion-host-rows.ts discardViaHost).
       const onHost = await (await import('../../core/session-channel/companion-host-rows.js')).discardViaHost(sessionId, messageId, caller)
       if (onHost) { res.status(onHost.status).json(onHost.body); return }

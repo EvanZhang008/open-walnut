@@ -22,11 +22,26 @@ import type { Response } from 'express'
 import type { SessionControlAction } from '../../core/sessions/session-controls.js'
 import { log } from '../../logging/index.js'
 import { bridgeOfflineMessage } from './bridge-offline-copy.js'
+import { runsSessions } from '../../core/server-role.js'
 import { notePrimaryAnswered, notePrimaryUnanswered } from '../../core/leader/primary-answers.js'
 
 /** Frozen v1 error shape: { error: { code, message } }. */
 export function sendV1Error(res: Response, status: number, code: string, message: string, extra?: Record<string, unknown>): void {
   res.status(status).json({ error: { code, message }, ...(extra ?? {}) })
+}
+
+/**
+ * Whether a call about this session is the primary's to answer: only on a box that runs none of
+ * the user's sessions (the companion), and there not for one it runs itself (cloud exec, or its own
+ * chat lane). The primary has no record and no process of such a session and answers 404, and the
+ * call is most often made exactly while it is out of reach. EVERY `/sessions/:id` route that relays
+ * asks this, never "is this the companion": 2026-12-30, a session started on the companion ran and
+ * answered, and the phone could read none of it. Ratchet: tests/web/routes/own-session-routes-guard.test.ts.
+ */
+export async function relaysToPrimary(sessionId: string): Promise<boolean> {
+  if (runsSessions()) return false
+  const { cloudOwnedSession } = await import('../../core/cloud-owned-session.js')
+  return (await cloudOwnedSession(sessionId)) === null
 }
 
 /** HTTP status → frozen v1 error code (same vocabulary as session-launch-v1). */

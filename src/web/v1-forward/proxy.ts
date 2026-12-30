@@ -30,11 +30,12 @@ import { setLeaderPresence } from '../../core/server-role.js'
 import { LEADER_HEARTBEAT_MS } from '../../core/leader/protocol.js'
 import { picturesGoInline } from './inline-pictures.js'
 import type { RelayFailure } from '../routes/v1-control-relay.js'
-import { MAX_FORWARD_REQUEST_BYTES, companionAnswers, forwardRequestHeaders, heldCallOf, isSpokenNowCall, isTaskCopyWrite, onlyLeaderAnswers, ownAskIdOf, parseConsoleCopyCall, parseConsoleTaskWrite, parseForwardUrl, phoneCopyReadOf, voiceCutCallOf } from './policy.js'
+import { MAX_FORWARD_REQUEST_BYTES, companionAnswers, forwardRequestHeaders, heldCallOf, isSpokenNowCall, isTaskCopyWrite, onlyLeaderAnswers, ownAskIdOf, parseConsoleCopyCall, parseConsoleTaskWrite, parseForwardUrl, sessionCallOf, phoneCopyReadOf, voiceCutCallOf } from './policy.js'
 import { VOICE_CUT_HEARD_MAX, noteVoiceCut } from '../../core/sessions/voice-cut.js'
 import { HELD_WHY, companionHeldFor, type HeldCall } from './held.js'
 import { refuseWhenDiskFull } from '../middleware/disk-guard.js'
 import { forwardOnStream, passLeaderHeaders } from './stream-forward.js'
+import { parseActivityRef } from '../../core/activity-detail.js'
 import { markCountedOnMac } from './counted-on-mac.js'
 import { notePrimaryAnswered } from '../../core/leader/primary-answers.js'
 
@@ -89,6 +90,11 @@ export interface ForwardDeps {
    * ask. Absent or false: forwarded as before.
    */
   servesLedAsk?: (id: string) => boolean | Promise<boolean>
+  /**
+   * This box runs the session itself (core/cloud-owned-session.ts): every call about it is answered
+   * here, the Mac up or not, for only this box has its record, its process and its transcript.
+   */
+  ownSession?: (sessionId: string) => boolean | Promise<boolean>
   /** Whether the Mac answers a ping now (core/leader/mac-heard.ts), asked before a call about what is said aloud (policy.ts isSpokenNowCall). */
   answersNow?: () => Promise<boolean>
   /** Resolves true once the Mac's bridge is up (at once when it is), false after `timeoutMs`. */
@@ -191,7 +197,7 @@ export function createV1Forward(deps: ForwardDeps) {
     status.answeredHere[why] = (status.answeredHere[why] ?? 0) + 1
     status.lastAnsweredHere = { why, at: deps.now() }
     // Says why the Mac was not asked, once per change: a sleeping Mac would log every poll.
-    if (why !== lastLoggedWhy && !/^(stream|send|chat|identity|bytes|device-data|task-copy|paged|launch|own-call|own-ask)$/.test(why)) {
+    if (why !== lastLoggedWhy && !/^(stream|send|chat|identity|bytes|device-data|task-copy|paged|launch|own-call|own-ask|own-session)$/.test(why)) {
       lastLoggedWhy = why
       log.web.info('v1 forward: the companion answers itself', { why, method: req.method, path: req.path })
     }
@@ -239,6 +245,8 @@ export function createV1Forward(deps: ForwardDeps) {
     if (deps.ownCall?.(req)) return answerHere('own-call', req, res, next)
     const ownAsk = deps.servesLedAsk ? ownAskIdOf(method, req.path) : null
     if (ownAsk && await deps.servesLedAsk!(ownAsk)) return answerHere('own-ask', req, res, next)
+    const session = deps.ownSession ? sessionCallOf(req.path, req.query?.ref, (ref) => parseActivityRef(ref)?.sessionId ?? null) : null
+    if (session && await deps.ownSession!(session)) return answerHere('own-session', req, res, next)
     const kept = companionAnswers(method, req.path)
     // A kept read of a copy turned off for this box (policy.ts phoneCopyReadOf): the Mac's while it answers.
     if (kept && !(await keptReadOff(method, req.path))) return answerHere(kept, req, res, next)
@@ -575,6 +583,7 @@ export function getV1Forward(): ReturnType<typeof createV1Forward> {
     answersNow: async () => (await import('../../core/leader/mac-heard.js')).macAnswersNow(),
     bridgeBack: async (timeoutMs) => (await import('../ws/bridge-registry.js')).waitForBridge('__local__', timeoutMs),
     rest: (ms) => new Promise((done) => { setTimeout(done, ms) }),
+    ownSession: async (id) => (await (await import('../../core/cloud-owned-session.js')).cloudOwnedSession(id)) !== null,
     servesLedAsk: async (id) => (await import('../../core/approvals/led-asks.js')).servesLedAsk(id),
     stream: {
       capable: async () => {

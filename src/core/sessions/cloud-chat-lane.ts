@@ -40,7 +40,7 @@ import { bus, EventNames } from '../event-bus.js';
 import { getConfig } from '../config-manager.js';
 import { withFileLock } from '../../utils/file-lock.js';
 import { writeJsonFile } from '../../utils/fs.js';
-import type { SessionProfile } from '../types.js';
+import type { SessionProfile, SessionRecord } from '../types.js';
 import type { LaneSession } from './personal-ai-lane.js';
 import { log } from '../../logging/index.js';
 import { attributedUnlessAutomated } from './send-frame.js';
@@ -86,6 +86,7 @@ The user's primary Walnut box (their Mac) is unreachable right now, so Walnut's 
  */
 export const CLOUD_CHAT_MODE = 'dontAsk' as const;
 
+
 const CLOUD_CHAT_LANE_PREFIX = 'cloud-chat:';
 
 /** The lane key a companion-answered conversation is bound to. */
@@ -96,6 +97,17 @@ export function cloudChatLaneKey(agentId: string, conversationId: string): strin
 /** True for a record bound to a companion chat lane. */
 export function isCloudChatLaneKey(lane: string | undefined | null): boolean {
   return typeof lane === 'string' && lane.startsWith(CLOUD_CHAT_LANE_PREFIX);
+}
+
+/**
+ * Every way to change a session's mode asks this first, in the core, whatever route it came by
+ * (`mode`: the mode asked for; absent = a run that picks a looser one itself, or a copy): the chat
+ * lane keeps its own. 409 for it, nothing for any other session.
+ */
+export async function assertModeFree(record: Pick<SessionRecord, 'lane'>, mode?: string): Promise<void> {
+  if (!isCloudChatLaneKey(record.lane) || mode === CLOUD_CHAT_MODE) return;
+  const { SessionControlError } = await import('./session-controls.js');
+  throw new SessionControlError('The cloud companion answers in a fixed mode, so this chat\'s mode cannot be changed while it answers', 409);
 }
 
 /**

@@ -408,6 +408,21 @@ describe('the Mac is provably away and this box answers turns: the engine is its
     const same = await call('POST', `/api/v1/sessions/${sid}/controls`, { id: 'mode', value: 'dontAsk' })
     expect(same.status).toBe(200)
     expect(same.body).toEqual(controls.body)
+
+    // Every other way to change the mode is answered here too, and refused the same: the lane's mode is what keeps its tools closed.
+    for (const [method, p, body] of [
+      ['PATCH', `/api/v1/sessions/${sid}`, { mode: 'bypass' }],
+      ['POST', `/api/v1/sessions/${sid}/execute-continue`, {}],
+      ['POST', `/api/v1/sessions/${sid}/execute-compact`, { mode: 'bypass' }],
+      ['POST', `/api/v1/sessions/${sid}/fork`, { task_id: 'any-task' }],
+      ['PATCH', `/api/sessions/${sid}`, { mode: 'bypass' }],
+      ['POST', `/api/sessions/${sid}/execute-compact`, { mode: 'bypass' }],
+    ] as const) {
+      const r = await call(method, p, body)
+      expect([p, r.status]).toEqual([p, 409])
+      if (p.startsWith('/api/v1/')) expect([p, errorCode(r.body)]).toEqual([p, 'conflict'])
+    }
+    expect((await getSessionByClaudeId(sid))?.mode).toBe('dontAsk')
   }, 60_000)
 })
 
@@ -523,10 +538,12 @@ describe('the Mac is reachable: nothing changes', () => {
       const options = await call('GET', '/api/v1/sessions/cloud-exec-sess-1/model-options')
       expect(options.status).toBe(200)
       expect(primary.controlFrames('model-options')).toHaveLength(0)
-      // ...but its controls are outside this change (they relay as before).
+      // ...and so do its controls, with every mode to pick from.
       const controls = await call('GET', '/api/v1/sessions/cloud-exec-sess-1/controls')
-      expect(controls.body).not.toMatchObject({ controls: [{ currentValue: 'dontAsk' }] })
-      expect(primary.controlFrames('controls')).toHaveLength(1)
+      expect(controls.status).toBe(200)
+      expect(controls.body).toMatchObject({ controls: [{ currentValue: 'default' }] })
+      expect((controls.body as { controls: Array<{ options: unknown[] }> }).controls[0].options.length).toBeGreaterThan(1)
+      expect(primary.controlFrames('controls')).toHaveLength(0)
     } finally {
       primary.close()
     }

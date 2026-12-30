@@ -45,6 +45,7 @@ import { resolveHostOrAnswer } from './cloud-session-send.js'
 import { postSessionMessage, getSessionMessageStatus } from './session-send-v1.js'
 import { putLocalUploadChunk, putSessionUploadChunk, uploadChunkBody } from './session-upload-v1.js'
 import { readTailWindowPage, tailReadOf, TAIL_STATUS_MS, type TailRead, type TailWant } from '../../core/sessions/transcript-tail-window.js'
+import { relaysToPrimary } from './v1-control-relay.js'
 import { hostBuiltTranscript } from './session-host-page.js'
 import { log } from '../../logging/index.js'
 import { drawnBefore } from '../../core/sessions/caught-up.js'
@@ -392,11 +393,7 @@ sessionStreamV1Router.get('/sessions/:id/stream', async (req: Request, res: Resp
     // Cloud-owned session: its CLI is on THIS box, so its stream comes from the
     // local event bus exactly like on the primary — there is no bridge to attach
     // (a self-bridge would loop our own frames back at us). Falls through below.
-    const ownedLocally = CLOUD_MODE
-      ? (await (await import('../../core/cloud-owned-session.js')).cloudOwnedSession(sessionId)) !== null
-      : false
-
-    if (CLOUD_MODE && !ownedLocally) {
+    if (await relaysToPrimary(sessionId)) {
       // A session its host judges, its host linked to this companion: the host's own facts and
       // flow say this stream (core/session-channel/companion-listener.ts), never the daemon's
       // jsonl tail around its judge.
@@ -476,9 +473,9 @@ sessionStreamV1Router.get('/sessions/:id/stream', async (req: Request, res: Resp
     // (audit IO-3). The phone renders only the newest ~96K chars anyway.
     // Without the words of a reply the stream holds for its language (session-event-sse.ts).
     const snapshot = withoutHeldWords(sessionId, budgetSnapshotBlocks(sessionStreamBuffer.getSnapshot(sessionId)))
-    // ownedLocally is the ONLY thing that unlatches the bus subscriber on a
-    // cloud box: we have already proved this session's CLI is here.
-    addInterest(sessionId, ownedLocally)
+    // Past relaysToPrimary above, this session's CLI is proved to be here: the ONLY
+    // thing that unlatches the bus subscriber on a cloud box.
+    addInterest(sessionId, true)
     attachSse(channelKey(sessionId), req, res, {
       saysReplay: true,
       onAttach: (write) => {

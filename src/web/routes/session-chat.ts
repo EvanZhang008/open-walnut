@@ -267,6 +267,7 @@ export function registerSessionChatRpc(): void {
     // session stores the requested mode for its next cold resume.
     if (typeof data.mode === 'string') {
       const nextMode = data.mode as SessionMode
+      if (record) await (await import('../../core/sessions/cloud-chat-lane.js')).assertModeFree(record, nextMode)
       const application = await sessionRunner.changePermissionMode(data.sessionId, nextMode)
       const { pickedModeFields } = await import('../../core/sessions/imported-mode.js')
       await updateSessionRecord(data.sessionId, { mode: nextMode, modeChosen: true, ...pickedModeFields(record) })
