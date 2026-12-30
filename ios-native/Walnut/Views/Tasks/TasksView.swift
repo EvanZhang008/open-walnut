@@ -4,7 +4,7 @@ import SwiftUI
 /// (see `TaskBoardList`). A tap on any task here opens its SESSION on the tab's page.
 ///
 /// The board is the PINNED working set and it is the tab's only task list — the
-/// "All Tasks" pill is gone ("已经有 pin 了,为什么还会有 all task"), together with
+/// "All Tasks" pill is gone (the pinned set made it redundant), together with
 /// the board's own "Everything else" band. Both were the whole task store rendered as
 /// rows, which is where a 3,175-row `All` chip and a 460ms scroll hitch came from.
 /// Unpinned work is reachable through SEARCH: typing a query still appends the
@@ -13,7 +13,7 @@ import SwiftUI
 ///
 /// ONE way to make work: the toolbar's `+`, whose page picks the project and can save
 /// the text as a todo instead of starting a session. The per-band, per-heading and
-/// top-of-list add rows are gone (the user: a section needs no add row of its own).
+/// top-of-list add rows are gone: sections do not carry their own add row.
 struct TasksView: View {
     @Environment(ConnectionStore.self) private var connection
     @Environment(TasksStore.self) private var tasks
@@ -527,7 +527,7 @@ struct TasksView: View {
                 // completed tasks that match, and the Mac's keyword + semantic search over
                 // tasks and session transcripts (`SearchArrangement`). A hit opens its
                 // task's SESSION like every other task tap on this tab, never a task page
-                // first (the user: a task maps one to one to its session).
+                // first, since each task pairs with a single session.
                 //
                 // AUGMENTS, so it is handed what is already on screen (`BoardSearchHitDedup`).
                 if !query.isEmpty {
