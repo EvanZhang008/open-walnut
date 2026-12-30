@@ -51,7 +51,7 @@ import { letterJoinedBy, matterLetterFor, noteJoinedOp, alertLettersAbout, adopt
 import { credentialAskBeyond, credentialAskWithin, credentialFullNote } from './credential-full.js';
 import { foldKeepOf, readFoldKeep, restoreFold, restoreFolds, writeFoldKeep, type FoldKeep } from './fold-keep.js';
 import { walnutLetterLanguage, type LetterLang } from './walnut-letters/languages.js';
-import { resolveCredentialAsk, findCredentialLetter, storedCredentialAskOf, credentialAskContext, credentialFoldAddsTurn, credentialAfterFold, credentialStopsChanged, credentialAskLeft, type CredentialKind, type RenewedSignIn, credentialScopes, type CredentialAsk } from './credential-ask.js';
+import { resolveCredentialAsk, findCredentialLetter, storedCredentialAskOf, credentialAskContext, credentialFoldAddsTurn, credentialAfterFold, credentialStopsChanged, credentialAskLeft, noteSignInsAsked, type CredentialKind, type RenewedSignIn, credentialScopes, type CredentialAsk } from './credential-ask.js';
 import { joinedLetterOf, type JoinedLetter } from './joined-letter.js';
 import { copyCallerCounter } from '../observability/memory-ledger.js';
 import type { BoxRef } from '../org/box-ref.js';
@@ -792,6 +792,7 @@ export async function narrowSignIn(id: string, done: RenewedSignIn | undefined, 
       return 'settled' as const;
     }
     if (JSON.stringify(credentialScopes(left)) === JSON.stringify(credentialScopes(kept.credentialAsk))) return 'unchanged' as const;
+    noteSignInsAsked(kept);
     kept.credentialAsk = left;
     return 'narrowed' as const;
   }));

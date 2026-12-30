@@ -13,6 +13,7 @@
  * An index with it is read as it is, whoever wrote it (another process, another machine's copy taken
  * by the sync), so a narrowed ask stays narrowed (2026-12-22 review: comparing write times put a
  * narrowing by another process back). An older Walnut never reads the file, so it never undoes it.
+ * `credentialAsked` is not kept here: lost to an older Walnut it costs one wrong reminder, and no ask.
  */
 import path from 'node:path';
 import { writeJsonFile } from '../../utils/fs.js';

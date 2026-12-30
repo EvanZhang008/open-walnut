@@ -182,6 +182,20 @@ export function credentialAfterFold(asked: CredentialAsk, first: CredentialAsk):
   return withAlso(own!, others)
 }
 
+/**
+ * Keep what the user was asked before a part leaves the letter's ask.
+ * 2026-12-30: the user renewed one machine, its part left the letter, and the watch over early
+ * reminders read that machine as never asked and had its task told to ask again.
+ */
+export function noteSignInsAsked(letter: LetterRecord): void {
+  const asked = letter.credentialAsk
+  if (asked) letter.credentialAsked = letter.credentialAsked ? credentialAfterFold(asked, letter.credentialAsked) : asked
+}
+
+/** Every sign-in a letter asked, renewed since or not. */
+export const signInsEverAsked = (letter: Pick<LetterRecord, 'credentialAsk' | 'credentialAsked'>): CredentialScope[] =>
+  [letter.credentialAsk, letter.credentialAsked].flatMap((a) => (a ? credentialScopes(a) : []))
+
 /** Server context is shared by core, plugin, route and task sends. No credential reads. */
 export async function credentialAskContext(given?: Config): Promise<CredentialAskContext> {
   const config = given ?? await (await import('../config-manager.js')).getConfig()

@@ -256,6 +256,11 @@ export interface LetterRecord {
   origin?: LetterOrigin;
   /** Credential owner and kind, independent of its login targets or the sending task. */
   credentialAsk?: CredentialAsk;
+  /**
+   * What it asked before a renewal took a part out of `credentialAsk` (noteSignInsAsked): that field
+   * says what is still to do, never what the user was told. Read both through signInsEverAsked.
+   */
+  credentialAsked?: CredentialAsk;
   /** Its writer named the sign-in in `credential_ask` (absent on a letter of before 2026-12-23, whose ask may be a guess from its words). */
   credentialNamed?: true;
   /**

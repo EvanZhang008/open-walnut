@@ -61,7 +61,7 @@ describe('an early reminder that never went out on 12-22 17:44Z', () => {
     const w = world(at('2026-12-22T16:30:00Z'), { jobs: [watching()], reads: { letters: async () => [otherAsk] } });
     await w.runTo(at('2026-12-22T19:10:00Z'));
     expect(w.sent.map((s) => [s.at, s.to])).toEqual([['2026-12-22T17:55:00.000Z', 'owner'], ['2026-12-22T18:25:00.000Z', 'lead']]);
-    expect(w.sent[0]!.text).toContain("no letter to the user asks for devbox's sign-in that runs out at 2026-12-22T19:14:48.000Z");
+    expect(w.sent[0]!.text).toContain("no letter to the user asked for devbox's sign-in that runs out at 2026-12-22T19:14:48.000Z");
   });
 
   it('a letter that asks for this very sign-in, in time, is the reminder: nobody is told', async () => {

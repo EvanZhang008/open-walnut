@@ -250,6 +250,7 @@ function normalizeRecord(raw: unknown): LetterRecord | null {
     // A rewrite must keep it: it is how the node's next update of the absence finds its thread.
     ...awayThreadOf(r.awayThread),
     ...(normalizeCredentialAsk(r.credentialAsk) ? { credentialAsk: normalizeCredentialAsk(r.credentialAsk)! } : {}),
+    ...(normalizeCredentialAsk(r.credentialAsked) ? { credentialAsked: normalizeCredentialAsk(r.credentialAsked)! } : {}),
     ...(r.credentialNamed === true ? { credentialNamed: true as const } : {}),
     ...(typeof r.signInDoneAt === 'number' && Number.isFinite(r.signInDoneAt) ? { signInDoneAt: r.signInDoneAt } : {}),
   });

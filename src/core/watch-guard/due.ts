@@ -5,7 +5,8 @@
  */
 import type { CronJob } from '../cron/types.js';
 import type { CheckDue } from '../../providers/trigger-due-core.js';
-import { credentialScopes, type CredentialAsk } from '../human-inbox/credential-ask.js';
+import { credentialParts, signInsEverAsked } from '../human-inbox/credential-ask.js';
+import type { LetterRecord } from '../human-inbox/types.js';
 
 /** Past the time itself and one of the watch's own periods, this much more: a check's run, a delivery. */
 export const DUE_GRACE_MS = 2 * 60_000;
@@ -14,17 +15,17 @@ const FIRED_EARLY_MS = 24 * 60 * 60_000;
 /** Two readings of one expiry may differ by this. */
 const SAME_EXPIRY_MS = 5 * 60_000;
 
-/** What a letter asks the user to renew. */
-export interface AskedSignIn { credentialAsk?: CredentialAsk }
+/** What a letter asked the user to renew, done since or not. */
+export type AskedSignIn = Pick<LetterRecord, 'credentialAsk' | 'credentialAsked'>;
 
-/** The machines the letters ask about. */
+/** The machines the letters asked about. */
 export const askedHosts = (letters: readonly AskedSignIn[]): string[] =>
-  letters.flatMap((l) => (l.credentialAsk ? credentialScopes(l.credentialAsk).map((s) => s.host) : []));
+  letters.flatMap((l) => signInsEverAsked(l).map((s) => s.host));
 
-/** Whether a letter asks for this machine's sign-in up to this expiry. One whose expiry is unknown or older is about another sign-in. */
+/** Whether a letter asked for this machine's sign-in up to this expiry. One whose expiry is unknown or older is about another sign-in. */
 export function signInAsked(due: NonNullable<CheckDue['signIn']>, letters: readonly AskedSignIn[], sameHost: (a: string, b: string) => boolean): boolean {
-  return letters.some((l) => l.credentialAsk && credentialScopes(l.credentialAsk).some((s) => sameHost(s.host, due.host)
-    && [s, ...(s.folded ?? [])].some((k) => k.expiresAt !== undefined && k.expiresAt >= due.expiresMs - SAME_EXPIRY_MS)));
+  return letters.some((l) => signInsEverAsked(l).some((s) => sameHost(s.host, due.host)
+    && credentialParts(s).some((k) => k.expiresAt !== undefined && k.expiresAt >= due.expiresMs - SAME_EXPIRY_MS)));
 }
 
 /** What `job` said it must have told by now and that never went out. */

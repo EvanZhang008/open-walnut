@@ -18,13 +18,14 @@ vi.mock('../../src/providers/ssh-credential-evidence.js', async (importOriginal)
 }))
 import { WALNUT_HOME } from '../../src/constants.js'
 import { saveConfig } from '../../src/core/config-manager.js'
-import { sendLetterOnce, getLetter, setLetterState } from '../../src/core/human-inbox/store.js'
+import { sendLetterOnce, getLetter, readLetterIndexForReplica, setLetterState } from '../../src/core/human-inbox/store.js'
 import { clearRenewedSignIns, reportSignInRenewed } from '../../src/core/human-inbox/sign-in-renewed.js'
 import { credentialAskLeft } from '../../src/core/human-inbox/credential-ask.js'
 import { joinedInstruction } from '../../src/core/human-inbox/joined-letter.js'
 import { handleHumanInboxRelayAction } from '../../src/core/human-inbox/relay.js'
 import { startCertExpiryAlert, runningCertExpiryAlert } from '../../src/core/hosts/ssh-cert-expiry-alert.js'
 import { wipeInbox } from '../helpers/wipe-inbox.js'
+import { missedDue } from '../../src/core/watch-guard/due.js'
 
 const HOUR = 3_600_000
 const OLD = Date.now() - HOUR
@@ -228,5 +229,70 @@ describe('a renewed sign-in leaves the open letters', () => {
     const joined = { id: 'lt-1', why: 'same_sign_in' as const, yours: false, sentBy: 'Walnut itself', turnAdded: true, answerHere: false, machine: 'cloudbox' }
     expect(joinedInstruction(joined)).toContain('human_inbox_mark {"id":"lt-1","renewed":{"host":"cloudbox"}}')
     expect(joinedInstruction({ ...joined, why: 'same_matter', machine: undefined })).not.toContain('renewed')
+  })
+})
+
+/**
+ * 2026-12-30: the dev box's check had asked in the Mac's letter, the user signed in, the check reported
+ * its two credentials renewed, each left the letter, and a minute later the watch over early reminders
+ * told the task that nothing had gone out and to ask the user again.
+ */
+describe('what the user was asked stays asked, whatever the letter still asks', () => {
+  const COOKIE = OLD + HOUR / 2
+  const owed = async (host: string, expiresMs: number) => missedDue({
+    schedule: { kind: 'every', everyMs: 300_000 }, state: { due: [{ id: `sign-in-${host}`, atMs: OLD - 2 * HOUR, what: 'the sign-in runs out', signIn: { host, expiresMs } }] },
+  } as never, await readLetterIndexForReplica(), Date.now()).map((d) => d.id)
+  const asked = async () => {
+    const { letter } = await macWarning(OLD)
+    const { letter: into } = await sendLetterOnce({ subject: 'cloudbox runs out', type: 'review', markdown: 'On cloudbox.', sender: { sessionId: 'external' },
+      credentialAsk: { host: 'cloudbox', kind: 'ssh-certificate', expiresAt: OLD, also: [
+        { host: 'cloudbox', kind: 'login-cookie', expiresAt: COOKIE }, { host: '__local__', kind: 'ssh-certificate', expiresAt: OLD }] } }, { quiet: true })
+    // One letter holds both machines: a letter of its own would lose nothing to a renewal.
+    expect(into.id).toBe(letter.id)
+    return letter.id
+  }
+  const narrowed = async (id: string, done: object) => expect((await reportSignInRenewed(id, done)).renewed).toBe('narrowed')
+  const cookie = { host: 'cloudbox', kinds: ['login-cookie'] }
+  const certificate = { host: 'cloudbox', kinds: ['ssh-certificate'] }
+  it.each<[string, (id: string) => Promise<unknown>]>([
+    ['each credential on its own', async (id) => { await narrowed(id, certificate); await narrowed(id, cookie) }],
+    ['one credential only', (id) => narrowed(id, cookie)],
+    ['the whole machine', (id) => narrowed(id, { host: 'cloudbox' })],
+    ['the Mac first', async (id) => { await clearMac(); await reportSignInRenewed(id, { host: 'cloudbox' }) }],
+    ['the machine, then the Mac, which closes it', async (id) => { await narrowed(id, { host: 'cloudbox' }); await clearMac() }],
+    ['the user archives it', (id) => setLetterState(id, { archived: true })],
+  ])('renewed: %s', async (_how, renew) => {
+    const id = await asked()
+    await renew(id)
+    for (const [host, at] of [['cloudbox', OLD], ['cloudbox', COOKIE], ['__local__', OLD]] as const) expect(await owed(host, at), host).toEqual([])
+    // A later sign-in and another machine were never asked.
+    expect(await owed('cloudbox', OLD + 20 * HOUR)).toHaveLength(1)
+    expect(await owed('otherbox', OLD)).toHaveLength(1)
+  })
+  it('what is still to do is not what was asked: a renewed part never comes back into the ask', async () => {
+    const id = await asked()
+    await narrowed(id, { host: 'cloudbox' })
+    const kept = await getLetter(id)
+    expect([kept?.credentialAsk?.host, kept?.credentialAsk?.also]).toEqual(['__local__', undefined])
+  })
+  it('guard: whatever takes a part out of a letter\'s ask keeps it as asked first', async () => {
+    const dir = path.resolve(__dirname, '../../src/core')
+    const files = (await fsp.readdir(dir, { recursive: true })).filter((f) => f.endsWith('.ts'))
+    const shrinks: string[] = []
+    for (const file of files) {
+      const lines = (await fsp.readFile(path.join(dir, file), 'utf8')).split('\n')
+      lines.forEach((line, i) => {
+        if (!/\.credentialAsk\s*=[^=]|delete\s+[\w.!]+\.credentialAsk\b/.test(line)) return
+        // A fold only adds.
+        if (/\.credentialAsk = credentialAfterFold\(/.test(line) || /^\s*noteSignInsAsked\(/.test(lines[i - 1] ?? '')) return
+        shrinks.push(`${file}: ${line.trim()}`)
+      })
+    }
+    expect(shrinks.sort(), 'call noteSignInsAsked on the line before, or list it here with why').toEqual([
+      // Fills back what an older Walnut dropped.
+      'human-inbox/fold-keep.ts: if (whole) letter.credentialAsk = whole;',
+      // A new letter, before it is stored: the rest of its ask goes into the full letter.
+      'human-inbox/store.ts: record.credentialAsk = beyond;',
+    ])
   })
 })

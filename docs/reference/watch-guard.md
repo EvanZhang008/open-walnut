@@ -37,8 +37,10 @@ task above hears after 2 hours and 4 minutes.
 ## A promise with a time
 
 A check may print `due` on a quiet run: what it must have told, and by when (skill `walnut-trigger`).
-Walnut judges it by what it saw go out itself (a fire with that id; for a sign-in, a letter that asks
-for that host up to that expiry), never by what the check believes it told.
+Walnut judges it by what it saw go out itself (a fire with that id; for a sign-in, a letter that asked
+for that host up to that expiry), never by what the check believes it told. A letter that asked counts
+after a renewal took that part out of it too: `credentialAsk` is what is still to do, `credentialAsked`
+what the user was asked before (2026-12-30: a renewed machine was read as never asked).
 
 ## Adding a watch or a clock
 
