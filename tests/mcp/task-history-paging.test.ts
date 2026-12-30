@@ -41,7 +41,7 @@ describe('task_history pages back', () => {
     const out = await run({ id: 't-1', before: '2026-11-03T08:51:17.309Z' }, fakeCall(paths, {
       truncated: false, messages: [{ role: 'user', text: 'the night before', timestamp: '2026-11-02T20:04:06.418Z' }],
     }))
-    expect(paths).toContain(`/sessions/s-1/transcript?ids=1&before=${encodeURIComponent('2026-11-03T08:51:17.309Z')}&wait=15000`)
+    expect(paths.map((p) => p.replace(/&wait=\d+$/, '&wait=N'))).toContain(`/sessions/s-1/transcript?ids=1&before=${encodeURIComponent('2026-11-03T08:51:17.309Z')}&wait=N`)
     expect(out.older).toBeUndefined()
     expect(olderPage('t-1', { truncated: true, messages: [] })).toEqual({})
   })
@@ -149,10 +149,50 @@ describe('an older page asks the route to wait for it', () => {
     const paths: string[] = []
     await run({ id: 't-1', before: '2026-11-19T16:00:00Z', since: '2026-11-19T04:00:00Z', limit: 200 }, fakeCall(paths, { truncated: false, messages: [] }))
     const page = paths.find((p) => p.includes('/transcript'))!
-    expect(new URLSearchParams(page.split('?')[1]).get('wait')).toBe('15000')
+    // All of task_history's 18 s but the margin its answer needs: one ask, which keeps its place in the
+    // route's queue. A shorter wait left a second ask nobody stayed for (2026-12-30).
+    const wait = Number(new URLSearchParams(page.split('?')[1]).get('wait'))
+    expect(wait).toBeGreaterThan(17_000)
+    expect(wait).toBeLessThanOrEqual(17_500)
     const plain: string[] = []
     await run({ id: 't-1', fresh: true }, fakeCall(plain, { truncated: false, messages: [] }))
     expect(plain.find((p) => p.includes('/transcript'))).not.toContain('wait=')
+  })
+
+  it('every session of all:true waits as long, and one that could not be read is named', async () => {
+    const paths: string[] = []
+    const call: Call = async (_m, path) => {
+      if (path.startsWith('/tasks/t-1/sessions')) return { sessions: [{ session_id: 's-0', engine: 'claude' }, { session_id: 's-1', engine: 'claude', active: true }] }
+      if (path.startsWith('/tasks/')) return { task: { id: 't-1', session_id: 's-1' } }
+      paths.push(path)
+      if (path.includes('/s-0/')) throw Object.assign(new Error('late'), { status: 503 })
+      return { truncated: false, messages: [{ role: 'user', text: 'hello', timestamp: '2026-11-19T10:00:00Z', msgId: 'm-1' }] }
+    }
+    const out = await run({ id: 't-1', all: true, before: '2026-11-19T16:00:00Z', before_id: 'm-9' }, call) as { messages: Array<{ text: string }> }
+    expect(paths).toHaveLength(2)
+    for (const p of paths) {
+      expect(Number(new URLSearchParams(p.split('?')[1]).get('wait'))).toBeGreaterThan(17_000)
+      expect(p).not.toContain('beforeId')
+    }
+    expect(out.messages.map((m) => m.text).join('\n')).toMatch(/s-0 could not be read/)
+  })
+
+  it('a page the route held for its whole wait is asked once', async () => {
+    vi.useFakeTimers()
+    try {
+      let reads = 0
+      const call: Call = async (_m, path) => {
+        if (path.startsWith('/tasks/t-1/sessions')) return { sessions: [] }
+        if (path.startsWith('/tasks/')) { await new Promise((r) => setTimeout(r, 2_000)); return { task: { id: 't-1', session_id: 's-1' } } }
+        reads++
+        await new Promise((r) => setTimeout(r, Number(new URLSearchParams(path.split('?')[1]).get('wait'))))
+        throw pageMiss()
+      }
+      const settled = run({ id: 't-1', before: '2026-11-19T16:00:00Z' }, call).then(() => 'ok', (e: Error) => e.message)
+      await vi.advanceTimersByTimeAsync(18_000)
+      expect(await settled).toContain('page_unavailable')
+      expect(reads).toBe(1)
+    } finally { vi.useRealTimers() }
   })
 
   it('the op waits longer than the 10 s default for that', () => {

@@ -32,6 +32,7 @@ import path from 'node:path'
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { NeedsLeaderError } from '../../core/replication/needs-leader.js'
 import { handsToAppErrorHandler } from '../middleware/link-failure-answer.js'
+import { markLateRead } from '../middleware/handled-failure.js'
 import { logRouteError } from './route-error-log.js'
 import { replicaNotesReads } from '../../replica/notes-routes.js'
 import { companionNoteWrites } from '../../replica/companion-note-writes.js'
@@ -870,16 +871,17 @@ const STALE_REFRESH_MISSED_MAX = 5_000
 
 /**
  * A build within its deadline. A call that names its session (`caller`, x-walnut-caller-sid, or `automation`)
- * builds in one of that caller's slots (core/transcript-build-slots.ts); a slot that comes too late is 'busy',
+ * builds in one of that caller's slots of the place that builds (`where`: the session's host when its own
+ * Walnut server builds the page; core/transcript-build-slots.ts); a slot that comes too late is 'busy',
  * never a build. `onFailed` hears why a build threw: its answer says so (session-read-failed.ts).
  */
-async function buildTranscriptWithin<T>(build: () => Promise<T>, budgetMs: number, caller: string | undefined, onFailed: (err: unknown) => void): Promise<T | 'timeout' | 'busy' | 'failed'> {
+async function buildTranscriptWithin<T>(build: () => Promise<T>, budgetMs: number, caller: { id: string; where?: string } | undefined, onFailed: (err: unknown) => void): Promise<T | 'timeout' | 'busy' | 'failed'> {
   const ms = Number(process.env.WALNUT_TRANSCRIPT_READ_DEADLINE_MS) || budgetMs
   const giveUpAt = Date.now() + ms
   const { withTranscriptBuildSlot, SlotExpiredError } = await import('../../core/transcript-build-slots.js')
   const clock = deadline(Math.max(0, giveUpAt - Date.now()))
   // 'busy': no slot came in time and nothing was built (a slow source is 'timeout').
-  const work = withTranscriptBuildSlot(caller, giveUpAt, build)
+  const work = withTranscriptBuildSlot(caller?.id, giveUpAt, build, Date.now, caller?.where)
     .catch((err) => {
       if (err instanceof SlotExpiredError) return 'busy' as const
       onFailed(err)
@@ -4240,8 +4242,11 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
     const wantFresh = req.query.fresh === '1'
     const wantRich = req.query.rich === '1'
     // A session's own call (an agent's task_history) builds in that session's slots; the app's never waits.
-    const transcriptCaller = req.get('x-walnut-caller-sid')?.trim()
+    const callerId = req.get('x-walnut-caller-sid')?.trim()
       || (req.get(CALLER_KIND_HEADER) === 'automation' ? 'automation' : undefined)
+    const transcriptCaller: { id: string; where?: string } | undefined = callerId ? { id: callerId } : undefined
+    /** The session's host, for the answer of a page that came too late. */
+    let sessionHost: string | undefined
     const rawBefore = typeof req.query.before === 'string' ? req.query.before : undefined
     if (rawBefore !== undefined && !isTime(rawBefore)) {
       sendError(res, 400, 'invalid_before', 'before must be an ISO-8601 timestamp')
@@ -4332,6 +4337,12 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
     if (!CLOUD_MODE && safeId) {
       const { getSessionByClaudeId } = await import('../../core/session-tracker.js')
       const record = await getSessionByClaudeId(sessionId)
+      sessionHost = record?.host || undefined
+      if (transcriptCaller && sessionHost) {
+        // The host builds only the pages of sessions it judges (host-history-reads.ts viaJudgingHost).
+        const { readGoesToHost } = await import('../../core/sessions/host-history-reads.js')
+        if (await readGoesToHost(sessionId, sessionHost, [])) transcriptCaller.where = sessionHost
+      }
       if (record && isPreSpawnSession(record)) {
         // Keep this shape in sync with buildSessionTranscript's SessionTranscript
         // output — the iOS client decodes it strictly. `rich: true` on an empty
@@ -4430,8 +4441,14 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
       const page = await buildTranscriptWithin(() => buildSessionTranscript(sessionId, buildOpts), share.pageDeadlineMs(req.query.wait, FRESH_READ_DEADLINE_MS), joins ? undefined : transcriptCaller, noteFailed)
       // retryAfter marks the miss a retry can fix: the build goes on (a failed one is not kept); a
       // read that got no slot built nothing, and its retry asks for one again.
-      if (page === 'timeout' || page === 'busy') res.status(503).json({ error: { code: 'page_unavailable', message: 'The session could not be read in time; retry shortly', retryAfter: 1 } })
-      else if (page === 'failed') await sendSessionReadFailed(res, sessionId, failedWith, { code: 'page_unavailable', message: 'The session could not be read right now' })
+      if (page === 'timeout' || page === 'busy') {
+        markLateRead(req, res, sessionHost, page)
+        // 'busy': never started, for the slots were taken; said so, so an agent reads fewer at once.
+        const message = page === 'busy'
+          ? 'This read did not start in time: it waited behind other transcript reads running now. Read fewer at once, and retry shortly'
+          : 'The session could not be read in time; retry shortly'
+        res.status(503).json({ error: { code: 'page_unavailable', message, retryAfter: 1 } })
+      } else if (page === 'failed') await sendSessionReadFailed(res, sessionId, failedWith, { code: 'page_unavailable', message: 'The session could not be read right now' })
       else answer(page, wantRich, true)
       return
     }

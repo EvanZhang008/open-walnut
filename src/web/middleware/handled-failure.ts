@@ -217,3 +217,21 @@ function ruleKey(req: HostCallRequest, code: string): string {
   const route = typeof req.route?.path === 'string' ? req.route.path : req.path
   return `${req.method} ${route}\u0000${hosts}\u0000${callerOf(req)}\u0000${code}`
 }
+
+/**
+ * A read that ran out of its own time and is worth asking again (an older transcript page: its build
+ * goes on, or it never got a build slot). An agent reading many sessions of a slow host gets one late
+ * page after another, so in a clock hour the first warns and the rest log at info. A source too slow
+ * (`timeout`) is its host's condition, counted once for every caller, as hostConditionKey does; a read
+ * that never started (`busy`) waited behind reads of its caller, and is counted for that caller.
+ */
+const LATE_READ = Symbol('walnut.lateRead')
+export function markLateRead(req: Pick<Request, 'headers'>, res: Response, host: string | undefined, why: 'timeout' | 'busy', now = Date.now()): void {
+  (res as Response & { [LATE_READ]?: true })[LATE_READ] = true
+  const who = why === 'busy' ? callerOf(req) : ''
+  if (noteFinalAnswer(`late-read\u0000${why}\u0000${host ?? ''}\u0000${who}\u0000${Math.floor(now / 3_600_000)}`) > 0) markRepeatAnswer(res)
+}
+/** True when the route said this 503 is a read past its own time (markLateRead). */
+export function isLateRead(res: Response): boolean {
+  return (res as Response & { [LATE_READ]?: true })[LATE_READ] === true
+}

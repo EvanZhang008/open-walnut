@@ -286,9 +286,12 @@ const HISTORY_BUDGET_MS = 18_000;
 /**
  * How long the route may build an older page for task_history (`wait=`). An older page has
  * no saved copy, and the phone's 5 s missed for agents paging many whale JSONLs on one host
- * at once (2026-11-19 and 11-20: 37 and 41 x 503 in one run, those histories lost).
+ * at once (2026-11-19 and 11-20: 37 and 41 x 503 in one run, those histories lost). It is all of
+ * what is left of HISTORY_BUDGET_MS but this margin: a shorter wait and a second ask in the last 3 s
+ * gave up its place in the route's queue, and left the route working for a caller already gone
+ * (2026-12-30: 16 of one agent's pages never came, each asked twice).
  */
-const PAGE_WAIT_MS = 15_000;
+const PAGE_ANSWER_MARGIN_MS = 500;
 /** Least time left worth one more read of an older page that missed its deadline. */
 const PAGE_RETRY_MIN_MS = 1_000;
 
@@ -372,18 +375,22 @@ defineOp({
     const query = new URLSearchParams({
       ...(live ? { fresh: '1' } : {}),
       ids: '1',
-      ...(before ? { before: String(before), ...(before_id ? { beforeId: String(before_id) } : {}), wait: String(PAGE_WAIT_MS) } : {}),
+      ...(before ? { before: String(before), ...(before_id ? { beforeId: String(before_id) } : {}) } : {}),
       ...(shape.limit ? { visible: String(shape.limit) } : {}),
       ...(shape.since ? { since: shape.since } : {}),
     }).toString();
-    const read = async (sessionId: string, q = query) => {
-      const get = () => call('GET', `/sessions/${encodeURIComponent(sessionId)}/transcript${q ? `?${q}` : ''}`) as Promise<Record<string, unknown> | undefined>;
+    const read = async (sessionId: string, q = query, page = !!before && q === query) => {
+      const get = () => {
+        const wait = Math.max(0, HISTORY_BUDGET_MS - PAGE_ANSWER_MARGIN_MS - (Date.now() - startedAt));
+        const asked = page ? `${q}&wait=${wait}` : q;
+        return call('GET', `/sessions/${encodeURIComponent(sessionId)}/transcript${asked ? `?${asked}` : ''}`) as Promise<Record<string, unknown> | undefined>;
+      };
       let h: Record<string, unknown> | undefined;
       try {
         h = await get();
       } catch (err) {
-        // An older page that missed the route's deadline is still being built, and the
-        // route keeps it for the retry (transcript-page-share.ts): ask once more in what is left.
+        // An older page a route answered early for (one that waits less than it was asked) is still
+        // being built, and kept for the retry (transcript-page-share.ts): ask once more in what is left.
         const left = HISTORY_BUDGET_MS - (Date.now() - startedAt);
         if (!isPageMiss(err) || left < PAGE_RETRY_MIN_MS) throw err;
         h = await withinMs(left, get(), undefined);
@@ -410,10 +417,15 @@ defineOp({
       // A row id names a place in one session only: the others page by the time.
       const each = new URLSearchParams(query);
       each.delete('beforeId');
-      const reads = await Promise.all(sessions.map((r) => read(r.session_id, each.toString()).catch(() => ({ messages: [] as unknown[] } as Record<string, unknown>))));
+      const reads = await Promise.all(sessions.map((r) => read(r.session_id, each.toString(), !!before).catch((err) => ({ messages: [] as unknown[], unread: err instanceof Error ? err.message : String(err) } as Record<string, unknown>))));
       const degradedOnes: Array<Record<string, unknown>> = [];
       for (const [i, r] of sessions.entries()) {
         const h = reads[i];
+        // Said, never drawn as a session with nothing in it: the reader would take its rows for not there.
+        if (h.unread !== undefined) {
+          messages.push({ role: 'system', kind: 'notification', text: `Session on ${r.engine}: ${r.session_id} could not be read, so its messages are missing here (${String(h.unread)})` });
+          continue;
+        }
         if (h.degraded) degradedOnes.push({ session_id: r.session_id, ...(h.degraded as Record<string, unknown>) });
         let rows = hisRowsOwn(h.messages as Record<string, unknown>[]);
         if (shaped) {

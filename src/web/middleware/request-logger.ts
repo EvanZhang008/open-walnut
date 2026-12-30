@@ -39,7 +39,7 @@ import { log } from '../../logging/index.js'
 import { observe } from '../../core/observability/metrics.js'
 import { routeLogMessage, routeRecoveryKey } from '../../core/notifications/route-condition.js'
 import { createRecoveryTransitionTracker } from '../../core/notifications/recovery-transition.js'
-import { isHandledFailure, isRepeatAnswer, isRepeatJudged } from './handled-failure.js'
+import { isHandledFailure, isLateRead, isRepeatAnswer, isRepeatJudged } from './handled-failure.js'
 import { noteRuleRefusal, RULE_REFUSAL_QUIET } from './rule-refusal.js'
 import { noteRouteAnswered, noteRouteAway, routeAwayCounted } from './away-repeat.js'
 import { isQuietLookupMiss, noteLookupMiss } from './lookup-miss.js'
@@ -477,12 +477,13 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
       // only receives error level).
       // A 4xx the route marked as the same answer again (a poll of a gone job) is info: one warn per cause.
       // So is a 503 saying its host is away that its route marked as a repeat (a poll through an outage).
+      // So is a page that ran out of its time again under one condition (markLateRead).
       // A 503 for work this server's own stop cut short is info: the stop is logged once (`SERVER EXIT`).
       // So is a 503 saying the notes are still being indexed, which the page asks again until they are.
       // So is a host-away answer (or a link failure's 504) repeated to the same caller by the same route.
       // So is an agent's 404 read past its first few on one route (a sweep of ids: lookup-miss.ts).
       // So is a rule's refusal of a write, past which the same caller refused the same way again warns (rule-refusal.ts).
-      if (status >= 400 && !quietRefusal && !((status < 500 || isHostUnreachableAnswer(res)) && isRepeatAnswer(res)) && !(awayRepeats && awayRepeats > 0) && !isQuietLookupMiss(misses) && !isServerStopAnswer(res) && !isIndexBuildingAnswer(res)) log.web.warn(line, meta)
+      if (status >= 400 && !quietRefusal && !((status < 500 || isHostUnreachableAnswer(res) || isLateRead(res)) && isRepeatAnswer(res)) && !(awayRepeats && awayRepeats > 0) && !isQuietLookupMiss(misses) && !isServerStopAnswer(res) && !isIndexBuildingAnswer(res)) log.web.warn(line, meta)
       else if (isQuietPath(req.path)) log.web.debug(line, meta)
       else log.web.info(line, meta)
       // Recovery edge: this endpoint answered. A 4xx (or a designed 501, or a

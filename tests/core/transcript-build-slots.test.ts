@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
   withTranscriptBuildSlot, transcriptBuildSlotsNow, SlotExpiredError,
-  TRANSCRIPT_BUILDS_PER_CALLER, TRANSCRIPT_BUILDS_AGENTS_TOTAL, TRANSCRIPT_SLOT_MIN_LEFT_MS, _resetTranscriptBuildSlotsForTesting,
+  TRANSCRIPT_BUILDS_PER_CALLER, TRANSCRIPT_HOST_BUILDS_PER_CALLER, TRANSCRIPT_BUILDS_AGENTS_TOTAL, TRANSCRIPT_BUILDS_EVERYWHERE, TRANSCRIPT_SLOT_MIN_LEFT_MS, _resetTranscriptBuildSlotsForTesting,
 } from '../../src/core/transcript-build-slots.js';
 
 const ROOT = resolve(__dirname, '../..');
@@ -92,6 +92,35 @@ describe('transcript build slots', () => {
     for (let i = 0; i < 40 && gates.length; i++) { gates.splice(0).forEach((g) => g()); await new Promise((r) => setTimeout(r, 0)); }
     await Promise.all(runs);
     expect(order).toHaveLength(13);
+  });
+
+  it('a host that stalls holds up only the reads of its own sessions', async () => {
+    const g = gate();
+    const far = Date.now() + 60_000;
+    const at = (where: string | undefined, build: () => Promise<unknown>) => withTranscriptBuildSlot('a', far, build, Date.now, where);
+    const stuck = Array.from({ length: TRANSCRIPT_BUILDS_AGENTS_TOTAL + 2 }, () => at('stalled', () => g.p));
+    await Promise.resolve();
+    expect(transcriptBuildSlotsNow()).toMatchObject({ running: TRANSCRIPT_HOST_BUILDS_PER_CALLER, waiting: stuck.length - TRANSCRIPT_HOST_BUILDS_PER_CALLER });
+    // The same caller's reads elsewhere start at once.
+    expect(await at('other', async () => 'other')).toBe('other');
+    expect(await at(undefined, async () => 'here')).toBe('here');
+    // One host still builds at most the total for all callers.
+    const more = ['b', 'c', 'd'].map((c) => withTranscriptBuildSlot(c, far, () => g.p, Date.now, 'stalled'));
+    await Promise.resolve();
+    expect(transcriptBuildSlotsNow().running).toBe(TRANSCRIPT_BUILDS_AGENTS_TOTAL);
+    g.open();
+    await Promise.all([...stuck, ...more]);
+    expect(transcriptBuildSlotsNow()).toMatchObject({ running: 0, waiting: 0 });
+  });
+
+  it('all places together stay under one limit', async () => {
+    const g = gate();
+    const runs = Array.from({ length: 24 }, (_, i) => withTranscriptBuildSlot(`c${i}`, Date.now() + 60_000, () => g.p, Date.now, `host-${i % 4}`));
+    await Promise.resolve();
+    expect(transcriptBuildSlotsNow().running).toBe(TRANSCRIPT_BUILDS_EVERYWHERE);
+    g.open();
+    await Promise.all(runs);
+    expect(transcriptBuildSlotsNow()).toMatchObject({ running: 0, waiting: 0 });
   });
 
   it('a build that throws gives its slot back', async () => {
