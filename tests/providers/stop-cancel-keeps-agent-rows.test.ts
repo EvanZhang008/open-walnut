@@ -23,6 +23,7 @@ import { enqueueMessage, getQueue, markProcessing, resetCache, type QueuedMessag
 import { parkIfQueued, setAsideHeld } from '../../src/core/session-queue-park.js'
 import { CANCELLED_UNRUN_REASON, STOP_PARKED_REASON } from '../../src/core/relay-fates.js'
 import { sweepDeliveryRetries } from '../../src/core/sessions/delivery-retry.js'
+import { _resetSwitchFlightForTesting, inFlight } from '../../src/core/sessions/switch-flight.js'
 import { endPersonStop, markPersonStop } from '../../src/core/sessions/person-stop.js'
 import { ClaudeCodeSession, sessionRunner } from '../../src/providers/claude-code-session.js'
 import { awaitLine, resetLineConsumption } from '../../src/providers/line-consumption.js'
@@ -48,6 +49,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  _resetSwitchFlightForTesting()
   await endKeptWork()
   vi.restoreAllMocks()
   resetCache()
@@ -111,6 +113,27 @@ describe('a Stop that cancels a queued line', () => {
     await vi.waitFor(() => expect(h.inner._cancelReturnsInFlight.size).toBe(0))
     expect(h.returned).toHaveLength(1)
     expect(parkedIds(await getQueue(SID))).toEqual([h.agent.id, h.unknown.id])
+  })
+
+  // The turn a move cuts: its rows go to the session that takes over (task-move.test.ts), a person's typed words with them.
+  it.each([
+    ['cancelled by the CLI', true, false],
+    ['not written yet', false, false],
+    ['not written yet, and he pressed Stop meanwhile', false, true],
+  ] as const)('a session its task is leaving, %s: nothing goes back to the composer unless he stopped it', async (_what, written, hisStop) => {
+    const h = await queuedLine(written)
+    inFlight.set('stop-cancel-task', { switchId: 'es-1', from: SID, work: new Promise(() => {}), maxMs: 1, move: true })
+    if (hisStop) await markPersonStop(SID, 'person', 'turn')
+    if (written) h.inner.handleStreamLine(JSON.stringify({ type: 'command_lifecycle', command_uuid: h.uuid, state: 'cancelled' }))
+    else expect(await h.session.cancelUnwrittenBatch(h.batch)).toBe(true)
+    await vi.waitFor(() => expect(h.inner._cancelReturnsInFlight.size).toBe(0))
+    if (hisStop) {
+      await vi.waitFor(() => expect(h.returned).toHaveLength(1))
+      expect(parkedIds(await getQueue(SID), STOP_PARKED_REASON)).toEqual([h.agent.id, h.unknown.id])
+      return
+    }
+    await vi.waitFor(async () => expect(parkedIds(await getQueue(SID), CANCELLED_UNRUN_REASON)).toEqual([h.agent.id, h.person.id, h.unknown.id]))
+    expect(h.returned).toEqual([])
   })
 
   it('a Stop before the batch was written: the agent rows stay parked, only the person\'s row goes back', async () => {

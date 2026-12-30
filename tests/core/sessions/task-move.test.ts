@@ -1489,7 +1489,10 @@ describe('task_move', () => {
   describe('a line written into the old CLI that it never read', () => {
     const NOTE = '<walnut-message kind="peer-note" from="Other task [aaaa1111]">\nMark OSPREY.\n</walnut-message>';
     const WORDS = 'Also add a test for the plover case.';
-    const at = (s: number) => new Date(Date.now() + s * 1000).toISOString();
+    // One clock for a test's rows: two of one moment, a millisecond apart on a busy machine, read as one after the other.
+    let now: number | undefined;
+    beforeEach(() => { now = undefined; });
+    const at = (s: number) => new Date((now ??= Date.now()) + s * 1000).toISOString();
     const op = (operation: string, s: number, content?: string) => ({ type: 'queue-operation', operation, timestamp: at(s), ...(content === undefined ? {} : { content }) });
     const user = (text: string, s: number) => ({ type: 'user', timestamp: at(s), uuid: `u${s}`, message: { role: 'user', content: text } });
     const said = (text: string, s: number) => ({ type: 'assistant', timestamp: at(s), uuid: `a${s}`, message: { role: 'assistant', content: [{ type: 'text', text }] } });
@@ -1507,6 +1510,20 @@ describe('task_move', () => {
       expect(await all('OSPREY')).toMatchObject([{ sid: res.sessionId, status: 'pending', sentBy: 'agent' }]);
       expect(await all('plover')).toMatchObject([{ sid: res.sessionId, status: 'pending', sentBy: 'person' }]);
       expect(await all('water the garden beds')).toEqual([]);
+    }, 120_000);
+
+    it('cut with the turn before it ran: goes at once and in its place, unless a person stopped the session after it', async () => {
+      const { taskId, sid } = await taskInSharedCheckout();
+      const { CANCELLED_UNRUN_REASON } = await import('../../../src/core/relay-fates.js');
+      const row = (id: string, message: string, s: number, more = {}) => ({ id, sessionId: sid, message, status: 'pending', sentBy: 'person', enqueuedAt: at(s), ...more }) as never;
+      const cut = { status: 'parked', parkedReason: CANCELLED_UNRUN_REASON, parkedAt: at(-3) };
+      await mutateStore((s) => {
+        s.queues[sid] = [row('qm-cut', 'Water the roses.', -6, cut), row('qm-stopped', 'Prune the hedge.', -5, { ...cut, stopFence: 'a-stop-before' }), row('qm-later', 'Then paint the fence.', -2)];
+      }, true, true);
+      const res = await move(taskId, 'now');
+      const rows = (await getStore()).queues[res.sessionId!]!.filter((r) => r.id.startsWith('qm-'));
+      expect(rows.map((r) => [r.id, r.status])).toEqual([['qm-cut', 'pending'], ['qm-stopped', 'parked'], ['qm-later', 'pending']]);
+      expect(rows[0]!.parkedReason).toBeUndefined();
     }, 120_000);
 
     it('sent before a message that still waited: goes before it, and what the switch carries leads them both', async () => {

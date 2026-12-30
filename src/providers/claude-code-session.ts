@@ -267,6 +267,7 @@ import { clearModeUntold, markModeUntold, modeIsUntold, savedModeToStartIn } fro
 import { takeModelHeldForSpawn } from '../core/sessions/model-held-for-spawn.js'
 import type { RespawnOpts } from '../core/sessions/prompt-refresh-respawn.js'
 import { noteLiveSession } from './claude-code-session-census.js'
+import { switchingFrom } from '../core/sessions/switch-flight.js'
 import { endPersonStop, keepsStopped, markPersonStop, personStopHolds, personStopNow, type StoppedBy } from '../core/sessions/person-stop.js'
 import { isPersonsEnd, type EndCause } from '../core/sessions/end-cause.js'
 import { holdQueueForPersonStop } from '../core/session-queue-park.js'
@@ -7792,9 +7793,13 @@ export class ClaudeCodeSession {
       // open, or become the person's draft with one: it stays queued, parked with its
       // Retry (2026-11-23). A cancel that was no Stop (an engine switch, a lane drain, a
       // send-now interrupt) is sent again by itself (delivery-retry.ts).
-      const cancelled = why === 'cancelled' ? CANCELLED_UNRUN_REASON : STOP_PARKED_REASON
+      // A turn an engine switch or a move cuts is no Stop: every row goes on to the new session
+      // (engine-switch-io.ts takeQueuedRows), his own words too, never back to a composer. His own Stop meanwhile wins.
+      const leaving = !!this.claudeSessionId && switchingFrom(this.claudeSessionId) !== undefined
+        && !stoppedByHim && !(await personStopNow(this.claudeSessionId))
+      const cancelled = why === 'cancelled' || leaving ? CANCELLED_UNRUN_REASON : STOP_PARKED_REASON
       const setAside = this.claudeSessionId
-        ? new Set((await parkIfQueued(queued.filter((r) => r.sentBy !== 'person'), cancelled)).map((r) => r.id))
+        ? new Set((await parkIfQueued(leaving ? queued : queued.filter((r) => r.sentBy !== 'person'), cancelled)).map((r) => r.id))
         : new Set<string>()
       // His words from the phone stay in the queue too, as not sent: its app takes nothing back into its
       // composer, so they were in no queue at all, under a bubble that read Delivered. After his own

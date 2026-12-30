@@ -12,7 +12,7 @@ import { HINT_AUTHOR, HINT_TAG } from '../hints/hint-format.js';
 import { ENGINE_SWITCH_HINT } from './engine-switch-context.js';
 import { fileSizeText } from './transcript-pointer.js';
 import type { HandoffBrief } from '../transfer/brief.js';
-import { closeTaken, leftParked, stampTaken } from '../queue-held-spans.js';
+import { closeTaken, leaveParked, leftParked, stampTaken } from '../queue-held-spans.js';
 import { keepStoreWork } from '../../lib/kept-work.js';
 
 /** A path on the old session's host, as the new session reads it (another host's path says where it lives). */
@@ -159,7 +159,7 @@ async function windowedTranscript(r: SessionRecord, host: string, until: number)
 
 export type HeldRow = import('../session-queue-store.js').QueuedMessage;
 
-import { MOVE_HELD_REASON } from '../relay-fates.js';
+import { CANCELLED_UNRUN_REASON, MOVE_HELD_REASON } from '../relay-fates.js';
 export { MOVE_HELD_REASON };
 
 /** A row held for a move, deliverable again. */
@@ -210,6 +210,16 @@ export async function releaseToOldSession(taskId: string, sessionId: string): Pr
 }
 
 /**
+ * A row the turn's end cut before it ran goes with the others, in its place: left to the resend clock (delivery-retry.ts)
+ * it came minutes later, behind what was sent after it. One a person's Stop came after (`fence`) stays set aside.
+ */
+function releaseCut(r: HeldRow, fence: string | null | undefined, now: number): void {
+  if (r.status !== 'parked' || r.parkedReason !== CANCELLED_UNRUN_REASON || (r.stopFence ?? null) !== fence) return;
+  leaveParked(r, now);
+  r.status = 'pending';
+}
+
+/**
  * Take the old session's waiting rows out of its queue (a row already in a CLI stays) into the
  * switch's transit (session-queue-transit.ts), in one strict write: from here until putQueuedRows
  * they wait in the queue file under `switchId`, never only in this run's memory, so a crash or a
@@ -220,7 +230,11 @@ export async function takeQueuedRows(sessionId: string, switchId: string, to?: s
   const { takeIntoTransit } = await import('../session-queue-transit.js');
   // Out of any queue from now until putQueuedRows: that wait is the move's (queue-held-spans.ts).
   const now = Date.now();
-  return takeIntoTransit(switchId, 'switch', sessionId, (r) => r.status !== 'processing' && !r.lineInDoubt, (r) => stampTaken(r, now), to);
+  const fence = await fenceNow(sessionId);
+  return takeIntoTransit(switchId, 'switch', sessionId, (r) => r.status !== 'processing' && !r.lineInDoubt, (r) => {
+    releaseCut(r, fence, now);
+    stampTaken(r, now);
+  }, to);
 }
 
 /**
