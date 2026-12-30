@@ -1,13 +1,13 @@
 /**
  * ⌘C inside the Files panel's markdown editor copies WHAT WAS SELECTED.
  *
- * The 2026-09-10 report: selecting a few words inside a table cell and copying
- * put a one-cell markdown table on the clipboard:
+ * Selecting a few words inside a table cell and copying must not put a one-cell
+ * markdown table on the clipboard:
  *
- *   | Isolation between plugins is ours to build and prove. |
+ *   | Water the beds before the seed list is updated. |
  *   | --- |
  *
- * tiptap-markdown's copy serializer wrote the slice's open ancestors (table →
+ * tiptap-markdown's own copy serializer writes the slice's open ancestors (table →
  * row → cell) around the words. `MarkdownCopy` (markdown-copy.ts) replaces it;
  * the pure rule has its own unit corpus (tests/web/notes-roundtrip/
  * markdown-copy.test.ts). This spec is the wiring proof through the real
@@ -62,7 +62,10 @@ test('words selected inside a table cell copy as those words, not a table', asyn
   await page.screenshot({ path: `${SCREENSHOT_DIR}/cell-words-selected.png`, fullPage: false })
   expect(partial).toBe('ours to build')
 
-  const sentence = 'Isolation between plugins is ours to build and prove.'
+  // The whole cell, read from the page so the fixture stays the only source of its text.
+  const cell = explorer.locator('.fv-wysiwyg-editor td').filter({ hasText: 'ours to build' }).first()
+  const sentence = ((await cell.textContent()) ?? '').trim()
+  expect(sentence.length).toBeGreaterThan('ours to build'.length)
   expect(await selectAndCopy(page, sentence)).toBe(sentence)
 
   expect(await selectAndCopy(page, 'Functions')).toBe('Functions')

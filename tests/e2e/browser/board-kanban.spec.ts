@@ -179,7 +179,7 @@ test('C21 C46 C94: title, ticket link, Sev chip, 3 line summary, Markdown as wri
   const pane = await openBoard(page)
   const perm = card(pane, team.perm)
   const link = perm.locator('[data-testid="kanban-card-ticket"] a[target="_blank"]')
-  await expect(link).toHaveText(/V1000000101/)
+  await expect(link).toHaveText(/T1000000101/)
   await expect(perm.getByTestId('kanban-card-sev')).toHaveText('Sev 1')
   await expect(card(pane, team.idle[1]).getByTestId('kanban-card-sev')).toHaveText('Sev 2')
   // A click on the ticket link opens the ticket, never the card, never a drag.
@@ -206,14 +206,14 @@ test('C21 C46 C94: title, ticket link, Sev chip, 3 line summary, Markdown as wri
   expect(lt.sw).toBeLessThanOrEqual(lt.w + 1)
   expect(lt.text).toBe(team.titles[team.longTitle])
   await expect(card(pane, team.nonLatin).getByTestId('kanban-card-title')).toContainText(NON_LATIN_WORDS)
-  // C94: Markdown in a summary renders as written (2026-11-10, agent text links its references):
+  // C94: Markdown in a summary renders as written, because agent text links its references:
   // no `**` or backtick shows, the words read as the sentence; it is whole already, so a click on it
-  // opens nothing (2026-11-22: the click used to unfold a clamped summary).
-  await call(api, 'PUT', `/api/v1/tasks/${team.leader}/board/cards/${team.idle[2]}`, { summary: 'Root cause is **the retry budget** in `ledger-sync`; rollback is out.' })
+  // opens nothing (there is no clamped summary to unfold).
+  await call(api, 'PUT', `/api/v1/tasks/${team.leader}/board/cards/${team.idle[2]}`, { summary: 'Next step is **the seed list** in `garden-plan`; the shed is painted.' })
   const md = card(pane, team.idle[2]).getByTestId('kanban-card-summary')
-  await expect(md).toHaveText('Root cause is the retry budget in ledger-sync; rollback is out.', { timeout: 15_000 })
-  expect(await md.locator('strong').allInnerTexts()).toEqual(['the retry budget'])
-  expect(await md.locator('code').allInnerTexts()).toEqual(['ledger-sync'])
+  await expect(md).toHaveText('Next step is the seed list in garden-plan; the shed is painted.', { timeout: 15_000 })
+  expect(await md.locator('strong').allInnerTexts()).toEqual(['the seed list'])
+  expect(await md.locator('code').allInnerTexts()).toEqual(['garden-plan'])
   await md.click()
   await expect(pane).toBeVisible()
   await expect(page.locator(`${REAL_PANEL}[data-session-id="${team.sessions[team.idle[2]]}"]`)).toHaveCount(0)

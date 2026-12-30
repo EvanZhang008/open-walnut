@@ -32,11 +32,11 @@ const ONE_LINE = 'threads:Walnut hid 1 thread line';
 const LINES_AND_TASKS = 'threads:Walnut hid 2 thread lines and 1 task line';
 /** Its card lines and the turn-end marker: one closed line. */
 const LINES_AND_END = 'threads:Walnut hid 2 thread lines and 1 turn-end line';
-const OPEN_A = '<walnut-card open="th-5eb5fa81b1fd"/>';
-const END_A = '<walnut-card thread="th-5eb5fa81b1fd" state="answered" latest="the line is at the reply\'s end"/>';
+const OPEN_A = '<walnut-card open="th-000000000302"/>';
+const END_A = '<walnut-card thread="th-000000000302" state="answered" latest="the line is at the reply\'s end"/>';
 const OPEN_B = '<walnut-card open="th-9c41d07ab2e3"/>';
 const END_B = '<walnut-card thread="th-9c41d07ab2e3" state="working"/>';
-const ABOUT = '<walnut-about tasks="mvm0n3bu-6910"/>';
+const ABOUT = '<walnut-about tasks="mtest0a1-0000"/>';
 const ACK = '<walnut-turn status="agent-ack"/>';
 
 const WORDS_1 = 'HP_ONE the line is the last line of the reply.\n\n- it shows only in the raw view';
@@ -47,10 +47,10 @@ const WORDS_3 = 'HP_THREE no raw copy of this one.';
 /** The rows as the chat's own read gets them, and each reply as written. */
 const ROWS = [
   { role: 'user', text: 'HP_ASK where is the line?', timestamp: at(0), msgId: 'hp-u1', hints: [
-    { kind: 'threads', text: 'HP_HINT_THREADS this message is in thread th-5eb5fa81b1fd.' },
+    { kind: 'threads', text: 'HP_HINT_THREADS this message is in thread th-000000000302.' },
     { kind: 'rich-output', text: 'HP_HINT_RICH rich output mode is on:\nmarkdown first, then the rest.' },
   ] },
-  { role: 'assistant', timestamp: at(1), msgId: 'hp-1', text: WORDS_1, hidden: `${OPEN_A}\n${END_A}`, about: ['mvm0n3bu-6910'], aboutTagged: true },
+  { role: 'assistant', timestamp: at(1), msgId: 'hp-1', text: WORDS_1, hidden: `${OPEN_A}\n${END_A}`, about: ['mtest0a1-0000'], aboutTagged: true },
   { role: 'user', text: 'HP_ASK2 and two threads?', timestamp: at(2) },
   { role: 'assistant', timestamp: at(3), msgId: 'hp-2', text: `${WORDS_2A}\n\n${WORDS_2B}`, hidden: `${OPEN_A}\n${END_A}\n${OPEN_B}\n${END_B}` },
   { role: 'user', text: 'HP_ASK3 an older one?', timestamp: at(4) },
@@ -135,7 +135,7 @@ test('on: a saved reply shows its hidden lines where they were written, in the h
   await cards.locator('.tool-run-toggle').click();
   await expect(cards.getByTestId('hidden-mark')).toHaveText([OPEN_A, END_A, ABOUT]);
   await expect(cards.getByTestId('hidden-about')).toContainText('the line that names the tasks the reply is about');
-  await expect(one.getByTestId('hidden-card-id').first()).toHaveText('th-5eb5fa81b1fd');
+  await expect(one.getByTestId('hidden-card-id').first()).toHaveText('th-000000000302');
 
   // One colour for every hidden line, on its own tint, as wide as its words (never the column).
   const mark = cards.getByTestId('hidden-mark').first();
@@ -246,7 +246,7 @@ test('on: the hints Walnut sent with his message are one line under his bubble t
   // Each hint whole, as the model received it: one item per hint, its line break kept.
   const marks = fold.getByTestId('hidden-mark');
   await expect(marks).toHaveCount(2);
-  await expect(marks.nth(0)).toHaveText('Walnut (threads): HP_HINT_THREADS this message is in thread th-5eb5fa81b1fd.');
+  await expect(marks.nth(0)).toHaveText('Walnut (threads): HP_HINT_THREADS this message is in thread th-000000000302.');
   await expect(marks.nth(1)).toHaveText('Walnut (rich-output): HP_HINT_RICH rich output mode is on:\nmarkdown first, then the rest.');
   e = await edges();
   expect(Math.abs((e.b.x + e.b.width) - (e.f.x + e.f.width))).toBeLessThanOrEqual(2);
@@ -1135,7 +1135,7 @@ test('on: a saved reply whose only hidden line is its about tag has its closed l
   const WORDS = 'HP_ABOUT_ONLY the beds are dug.\n\nThe mulch goes on next week.';
   const rows = [
     { role: 'user', text: 'HP_ASK the beds?', timestamp: at(0), msgId: 'hp-ab-u' },
-    { role: 'assistant', timestamp: at(1), msgId: 'hp-ab', text: WORDS, about: ['mvm0n3bu-6910'], aboutTagged: true },
+    { role: 'assistant', timestamp: at(1), msgId: 'hp-ab', text: WORDS, about: ['mtest0a1-0000'], aboutTagged: true },
     { role: 'user', text: 'HP_ASK2 thanks', timestamp: at(2) },
   ];
   const { hist, errors, rawReads } = await openChat(page, rows, { 'hp-ab': `${WORDS}\n${ABOUT}` }, hold);

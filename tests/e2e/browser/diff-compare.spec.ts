@@ -271,7 +271,7 @@ test('one commit: only its files, its own content, named in the strip; Ignore wh
   await expect(panel.locator('.session-diff-compare-trigger')).toContainText(/Commit [0-9a-f]{7} · Reindent the formatter/)
   const strip = panel.locator('.session-diff-compare-strip[data-compare="commit"]')
   await expect(strip).toContainText('Reindent the formatter')
-  await expect(strip).toContainText('Riley Park')
+  await expect(strip).toContainText('Alice')
   await expect(strip).toContainText('vs parent')
   await expect.poll(() => treeNames(panel), { timeout: 15_000 }).toEqual(['format.ts'])
   await expect(panel.locator('.session-diff-main')).toContainText('const out: string[] = []')

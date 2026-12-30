@@ -71,14 +71,14 @@ test('tree toggle hides the tree, preview takes full width, toggle restores', as
   // toggle. incident-report.md: no other spec mutates it (refresh-target.txt
   // is rewritten mid-test by file-explorer-refresh.spec.ts).
   await explorer.locator('.sfe-name', { hasText: 'incident-report.md' }).click()
-  await expect(preview).toContainText('Controller restart loop', { timeout: 10_000 })
+  await expect(preview).toContainText('Lighthouse model lamp log', { timeout: 10_000 })
   const wideBefore = (await preview.boundingBox())!.width
 
   // Collapse: tree + divider disappear, preview keeps the open file and widens.
   await explorer.getByRole('button', { name: 'Hide file tree' }).click()
   await expect(tree).toHaveCount(0)
   await expect(explorer.locator('.sfe-divider')).toHaveCount(0)
-  await expect(preview).toContainText('Controller restart loop')
+  await expect(preview).toContainText('Lighthouse model lamp log')
   const wideAfter = (await preview.boundingBox())!.width
   expect(wideAfter).toBeGreaterThan(wideBefore + 100)
   await page.screenshot({ path: `${SCREENSHOT_DIR}/step1-collapsed.png` })

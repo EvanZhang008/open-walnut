@@ -2,16 +2,16 @@
  * A code block inside a box that shrinks to fit its content (the person's own
  * bubble, `width: fit-content`) never makes that box change width by itself.
  *
- * The bug (2026-11-17, an Org page VP chat in the Mac app): a pasted message
- * with one fenced line pulsed about 10px wider and narrower, over and over.
+ * Without this rule, a pasted message with one fenced line pulses wider and
+ * narrower, over and over.
  * code-block-actions.ts trims a <pre>'s right padding when a line reaches only
  * into it; in a shrink-to-fit box that trim narrows the box too, so the next
  * measure found the same overflow again, trimmed one more pixel, and at half
  * the padding gave up and put it all back: a loop driven by its own resize.
  *
  * Scenario matrix:
- *  - single-line fences of many lengths in user bubbles, the reported message's
- *    shape among them, each line reaching a few pixels into the <pre>'s right
+ *  - single-line fences of many lengths in user bubbles, a pasted multi-speaker
+ *    chat among them, each line reaching a few pixels into the <pre>'s right
  *    padding past the width the bubble shrank to (macOS's font metrics did
  *    that by rounding; here a nudge in the fixture's stylesheet does it on
  *    every engine): every bubble keeps one width over many frames
@@ -26,25 +26,25 @@ const SESSION_ID = 'pw-code-bubble-width';
 const TASK_ID = 'pw-task-code-bubble-width';
 export const SHOT_DIR = `${process.env.WALNUT_TASK_DIR || '/tmp'}/shots/code-block-bubble-width`;
 
-const WORDS = ['token', 'cache', 'readable', 'bearer', 'holds', 'world', 'json', 'path', 'mcp', 'acme', 'is', 'and'];
+const WORDS = ['label', 'cache', 'repotted', 'garden', 'holds', 'water', 'json', 'path', 'box', 'seed', 'is', 'and'];
 /** Lines from 24 to about 110 characters, each a different mix, so their
  *  rendered widths fall on many different fractions of a pixel. */
 const LINES = Array.from({ length: 12 }, (_, i) => {
-  let s = `/tmp/acme-${'x'.repeat(i % 7)}-token-cache.json`;
+  let s = `/tmp/seed-${'x'.repeat(i % 7)}-label-cache.json`;
   let k = i;
   while (s.length < 24 + i * 5) { s += ` ${WORDS[k % WORDS.length]}`; k += 5; }
   return s;
 });
 
 const userText = (line: string, i: number) =>
-  `Sam Lee [3:${String(10 + (i % 50)).padStart(2, '0')} PM]\nHey, a quick one to triage:\n\n\`\`\`\n${line}\n\`\`\`\nopen a task check if this is a risk`;
+  `Alice [2:${String(10 + (i % 50)).padStart(2, '0')} PM]\nHi, one for the seed list:\n\n\`\`\`\n${line}\n\`\`\`\nadd a task to water the beds today`;
 
-/** The reported message's shape (names and path made neutral). */
+/** A pasted multi-speaker chat: short lines, blank lines and one fenced line. */
 const REPORTED = [
-  'Sam Lee [3:54 PM]', '', 'Hey, my agent might have found a problem with the demo app, I\u2019ll let you triage:', '',
-  '```', '/tmp/acme-mcp-token-cache.json is world-readable and holds bearer tokens', '```', '',
-  'Alex Kim [3:55 PM]', '', 'will take a look', '', '[3:55 PM]', '', 'thanks!', '', '[3:55 PM]', '',
-  'should be low risk as this is only in the dev', '', '', 'open a task check if this is a risk',
+  'Alice [2:10 PM]', '', 'Hi, the seed list might be missing a label for the herb bed, I\u2019ll let you look:', '',
+  '```', '/tmp/seed-box-label-cache.json is freshly-sorted and holds garden labels', '```', '',
+  'Bob [2:20 PM]', '', 'the herbs are next', '', '[2:20 PM]', '', 'labels!', '', '[2:20 PM]', '',
+  'the spare labels are in a tin inside the shed', '', '', 'add a task to water the beds today',
 ].join('\n');
 
 const history = [
@@ -60,8 +60,8 @@ async function installHarness(page: Page) {
   // Each user bubble's code reaches 4px past the width the bubble shrank to,
   // into the <pre>'s right padding: a zero-width box shifted right adds
   // scrollable overflow without adding to the bubble's fit-content width.
-  // That is what macOS WebKit's fractional font metrics gave the reported
-  // line; Linux fonts round the other way, so the fixture makes it explicit.
+  // macOS WebKit's fractional font metrics can do that by themselves;
+  // Linux fonts round the other way, so the fixture makes it explicit.
   await page.addInitScript(() => {
     document.addEventListener('DOMContentLoaded', () => {
       const style = document.createElement('style');
@@ -144,10 +144,10 @@ export async function expectBubblesKeepTheirWidth(page: Page, engine: string) {
     .evaluate((pre) => { const ours = (pre as HTMLElement).style.paddingRight; (pre as HTMLElement).style.paddingRight = ''; const p = parseFloat(getComputedStyle(pre).paddingRight); (pre as HTMLElement).style.paddingRight = ours; return p; });
   expect(pad).toBeGreaterThanOrEqual(8);
   const users = await movingRows(page, '.session-history .session-msg-user', 90);
-  // The timeline may keep its oldest rows behind "earlier"; the reported
-  // message's shape and most of the others must be sampled.
+  // The timeline may keep its oldest rows behind "earlier"; the multi-speaker
+  // chat and most of the others must be sampled.
   expect(users.count).toBeGreaterThanOrEqual(10);
-  await expect(page.locator('.session-history .session-msg-user', { hasText: 'acme-mcp-token-cache' })).toHaveCount(1);
+  await expect(page.locator('.session-history .session-msg-user', { hasText: 'seed-box-label-cache' })).toHaveCount(1);
   await page.locator('.session-history .session-msg-user').last().screenshot({ path: `${SHOT_DIR}/${engine}-bubble.png` });
   expect(users.moving, 'a user bubble changed width by itself').toEqual([]);
   const replies = await movingRows(page, '.session-history .session-msg-assistant .md-code', 30);
@@ -180,7 +180,7 @@ export async function expectPaddingTrimStillWorks(page: Page) {
     // One line that reaches a quarter of the way into the right padding: into it,
     // never past it. An exact width, not a count of characters: a whole number of
     // characters lands anywhere within one character's width, which at some column
-    // widths stops short of the padding (2026-11-22, the 496 px reading column).
+    // widths (a 496 px reading column, for one) stops short of the padding.
     const probe = document.createElement('span');
     probe.style.display = 'inline-block';
     probe.style.width = `${pre.clientWidth - left - pad + pad / 4}px`;

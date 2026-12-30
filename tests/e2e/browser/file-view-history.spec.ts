@@ -189,7 +189,7 @@ test('‹ › walk back and forward through the files viewed, browser style', as
   await expect(forward(explorer)).toHaveCount(0)
 
   await explorer.locator('.sfe-name', { hasText: 'incident-report.md' }).click()
-  await expect(explorer.locator('.fv-md-preview, .fv-wysiwyg-editor')).toContainText('Controller restart loop', { timeout: 15_000 })
+  await expect(explorer.locator('.fv-md-preview, .fv-wysiwyg-editor')).toContainText('Lighthouse model lamp log', { timeout: 15_000 })
   // One file deep on a fresh stack: nowhere to go, so the ‹ › pair is not drawn
   // (an inherited stack would draw Back here, aimed at the other spec's file).
   await expect(back(explorer)).toHaveCount(0)
@@ -203,7 +203,7 @@ test('‹ › walk back and forward through the files viewed, browser style', as
 
   // Back → the previous file, and the tree selection follows it.
   await back(explorer).click()
-  await expect(explorer.locator('.fv-md-preview, .fv-wysiwyg-editor')).toContainText('Controller restart loop', { timeout: 15_000 })
+  await expect(explorer.locator('.fv-md-preview, .fv-wysiwyg-editor')).toContainText('Lighthouse model lamp log', { timeout: 15_000 })
   expect(await selectedName(explorer)).toBe('incident-report.md')
   await expect(back(explorer)).toBeDisabled()
   await expect(forward(explorer)).toBeEnabled()
@@ -222,13 +222,13 @@ test('⌘[ / ⌘] drive the same history from the keyboard', async ({ page }) =>
   const explorer = await openFiles(panel)
 
   await explorer.locator('.sfe-name', { hasText: 'incident-report.md' }).click()
-  await expect(explorer.locator('.fv-md-preview, .fv-wysiwyg-editor')).toContainText('Controller restart loop', { timeout: 15_000 })
+  await expect(explorer.locator('.fv-md-preview, .fv-wysiwyg-editor')).toContainText('Lighthouse model lamp log', { timeout: 15_000 })
   await explorer.locator('.sfe-name', { hasText: 'second-doc.md' }).click()
   await expect(explorer.locator('.fv-md-preview, .fv-wysiwyg-editor')).toContainText('Second doc', { timeout: 15_000 })
 
   const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
   await page.keyboard.press(`${mod}+BracketLeft`)
-  await expect(explorer.locator('.fv-md-preview, .fv-wysiwyg-editor')).toContainText('Controller restart loop', { timeout: 15_000 })
+  await expect(explorer.locator('.fv-md-preview, .fv-wysiwyg-editor')).toContainText('Lighthouse model lamp log', { timeout: 15_000 })
   await page.keyboard.press(`${mod}+BracketRight`)
   await expect(explorer.locator('.fv-md-preview, .fv-wysiwyg-editor')).toContainText('Second doc', { timeout: 15_000 })
   await explorer.screenshot({ path: `${SCREENSHOT_DIR}/step5-keyboard.png` })
@@ -239,7 +239,7 @@ test('the history survives closing and reopening the panel', async ({ page }) =>
   let explorer = await openFiles(panel)
 
   await explorer.locator('.sfe-name', { hasText: 'incident-report.md' }).click()
-  await expect(explorer.locator('.fv-md-preview, .fv-wysiwyg-editor')).toContainText('Controller restart loop', { timeout: 15_000 })
+  await expect(explorer.locator('.fv-md-preview, .fv-wysiwyg-editor')).toContainText('Lighthouse model lamp log', { timeout: 15_000 })
   await explorer.locator('.sfe-name', { hasText: 'second-doc.md' }).click()
   await expect(explorer.locator('.fv-md-preview, .fv-wysiwyg-editor')).toContainText('Second doc', { timeout: 15_000 })
 
@@ -261,6 +261,6 @@ test('the history survives closing and reopening the panel', async ({ page }) =>
   await expect(explorer.locator('.fv-md-preview, .fv-wysiwyg-editor')).toContainText('Second doc', { timeout: 15_000 })
   await expect(back(explorer)).toBeEnabled()
   await back(explorer).click()
-  await expect(explorer.locator('.fv-md-preview, .fv-wysiwyg-editor')).toContainText('Controller restart loop', { timeout: 15_000 })
+  await expect(explorer.locator('.fv-md-preview, .fv-wysiwyg-editor')).toContainText('Lighthouse model lamp log', { timeout: 15_000 })
   await explorer.screenshot({ path: `${SCREENSHOT_DIR}/step6-history-persisted.png` })
 })

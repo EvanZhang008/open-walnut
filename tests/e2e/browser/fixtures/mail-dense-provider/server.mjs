@@ -8,8 +8,8 @@
  *
  * Every name here is invented. Addresses are `*.invalid` (RFC 2606) and nothing resolves.
  *
- * The shape is copied from the real cache this slice was measured against, because every number the
- * sidebar prints is only interesting at that density:
+ * The shape is synthetic and deliberately dense, because every number the sidebar prints is only
+ * interesting at that density:
  *
  * - Account A has 64 folders: 6 roles and 58 ordinary labels, alphabetically INTERLEAVED with the role
  *   folders (the server orders inbox first, then by name), which is what buries `Sent` and `Archive` in
@@ -24,7 +24,7 @@
  *   (account, mailbox) pairs mixes folders together, and a row that prints its mailbox id instead of its
  *   account name prints 90 characters of noise.
  * - A's inbox has ZERO unread and B's has 7, so the interesting number is never the first account's.
- * - A's Archive declares 177 unread, B's Junk 37 and B's Trash 2,609: the roles nobody triages carry the
+ * - A's Archive declares 150 unread, B's Junk 37 and B's Trash 2,500: the roles nobody triages carry the
  *   biggest numbers in the pane, which is what buried the smart row's own count on the real install.
  * - B's inbox row declares unread 7 while its cached rows hold 18 unread: the provider-count against
  *   cached-count divergence the merged header has to explain rather than hide.
@@ -80,9 +80,8 @@ function recordSend(entry) {
 /**
  * B's sent folder id: EXACTLY 90 characters.
  *
- * One provider on the machine this fixture copies answers with 86 to 93 character folder ids, and the
- * merged list has a slot that used to print the raw mailbox id. Built and checked rather than typed, so
- * an edit cannot quietly shorten the evidence.
+ * A provider may answer with folder ids of about this length, and the merged list must never print the
+ * raw mailbox id. Built and checked rather than typed, so an edit cannot quietly shorten the id.
  */
 function longId(prefix) {
   const padded = `${prefix}${'-segment'.repeat(12)}`.slice(0, 90);
@@ -100,30 +99,30 @@ const B_SENT = longId('marina/all-mail/sent');
  * this slice collapses. Checked at load, because miscounting a hand-written list is silent.
  */
 const LABELS = [
-  'Accounts', 'Alerts', 'Appliances', 'Backups', 'Bills', 'Bookings', 'Calendar notes', 'Certificates',
-  'Charity', 'Clubs', 'Contracts', 'Courses', 'Deliveries', 'Deposits', 'Devices', 'Digests',
-  'Editors', 'Events', 'Expenses', 'Feedback', 'Ferries', 'Forums', 'Gardening', 'Groceries',
-  'Guides', 'Hardware', 'Hosting', 'Insurance', 'Invoices', 'Jobs', 'Journals', 'Landlord',
-  'Leases', 'Libraries', 'Licences', 'Mailing lists', 'Meetups', 'Newsletters', 'Notices', 'Offers',
-  'Orders', 'Parking', 'Permits', 'Pledges', 'Receipts', 'Refunds', 'Renewals', 'Reports',
-  'Reservations', 'Rewards', 'Schedules', 'Shipping', 'Statements', 'Subscriptions', 'Tickets',
-  'Utilities', 'Vouchers', 'Warranties',
+  'Acorns', 'Alerts', 'Appliances', 'Backups', 'Beds', 'Boats', 'Calendar notes', 'Catalogue',
+  'Charity', 'Clubs', 'Compost', 'Courses', 'Deliveries', 'Designs', 'Devices', 'Digests',
+  'Editors', 'Events', 'Exhibits', 'Feedback', 'Ferries', 'Forums', 'Gardening', 'Groceries',
+  'Guides', 'Hardware', 'Hosting', 'Ideas', 'Inventory', 'Jars', 'Journals', 'Lanterns',
+  'Leaflets', 'Libraries', 'Lighthouses', 'Mailing lists', 'Meetups', 'Newsletters', 'Notices', 'Offers',
+  'Orders', 'Paper boats', 'Picnics', 'Pledges', 'Receipts', 'Recipes', 'Renewals', 'Reports',
+  'Reservations', 'Rewards', 'Schedules', 'Shipping', 'Stencils', 'Subscriptions', 'Tickets',
+  'Utensils', 'Vouchers', 'Warranties',
 ];
 if (LABELS.length !== 58) throw new Error(`the dense fixture needs 58 labels, has ${LABELS.length}`);
 
 /**
  * The six labels that hold unread nobody is going to read, and their counts.
  *
- * Copied from the real account (55, 47, 40, 28, 28, 2 = 200 unread across six archived labels). None of
- * them ever receives mail during a session, which is the whole case: a promotion rule keyed on unread
- * would lift all six out of the tail every single day.
+ * Invented counts that add up to 200 unread across six labels. None of them ever receives mail during a
+ * session, which is the whole case: a promotion rule keyed on unread would lift all six out of the tail
+ * permanently.
  */
 const STALE_UNREAD = {
-  Newsletters: 55,
-  Digests: 47,
+  Newsletters: 60,
+  Digests: 50,
   Offers: 40,
-  Forums: 28,
-  'Mailing lists': 28,
+  Forums: 30,
+  'Mailing lists': 18,
   Receipts: 2,
 };
 
@@ -144,10 +143,10 @@ function mailboxesA() {
   // different one, so a spec can only hold one expected row order for both if the sidebar imposes it.
   const roles = [
     { mailboxId: 'INBOX', name: 'INBOX', role: 'inbox' },
-    // Archive holds unread nobody is ever going to act on, which is the real shape: on the account this
-    // fixture copies the loudest number in the sidebar was an Archive row's 177, three rows under the
-    // eight on All Inboxes, and the second account's Trash carried 2,609.
-    { mailboxId: 'Archive', name: 'Archive', role: 'archive', declared: { total: 320, unread: 177 } },
+    // Archive holds unread nobody is ever going to act on, and so does the second account's Trash. Both
+    // counts are far larger than the one on All Inboxes, so a sidebar that prints them would make the
+    // least useful rows the loudest.
+    { mailboxId: 'Archive', name: 'Archive', role: 'archive', declared: { total: 300, unread: 150 } },
     { mailboxId: 'Drafts', name: 'Drafts', role: 'drafts' },
     { mailboxId: 'Sent', name: 'Sent', role: 'sent' },
     { mailboxId: 'Spam', name: 'Spam', role: 'spam' },
@@ -178,9 +177,9 @@ function mailboxesB() {
     /* `Junk` and `Bin`, so this account's folder NAMES sort into a different ROLE order than A's: the
        server lists folders inbox first and then by name, so B reads inbox, archive, trash, drafts, spam,
        sent where A reads inbox, archive, drafts, sent, spam, trash. Two six row lists in two orders on one
-       screen is what two real accounts do here, and a fixture that gave both the same order hid it. */
+       screen is the case to cover, and a fixture that gave both the same order would hide it. */
     { mailboxId: 'junk', name: 'Junk', role: 'spam', declared: { total: 60, unread: 37 } },
-    { mailboxId: 'bin', name: 'Bin', role: 'trash', declared: { total: 3_200, unread: 2_609 } },
+    { mailboxId: 'bin', name: 'Bin', role: 'trash', declared: { total: 3_000, unread: 2_500 } },
     ...(tailOne ? [{ mailboxId: 'marina/label/berths', name: 'Berths', role: 'other', declared: { total: 9, unread: 4 } }] : []),
     ...(nested ? [
       { mailboxId: 'Projects', name: 'Projects', role: 'other' },

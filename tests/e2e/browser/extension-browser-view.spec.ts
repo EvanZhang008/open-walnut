@@ -1,10 +1,10 @@
 /**
  * A task's Browser view, with the real extension in Chromium (packages/browser-extension/src/
  * agent-view.ts, agent-window.ts; server routes/browser-view-v1.ts; web
- * components/sessions/SessionBrowserCard.tsx). On 2026-11-07 a session was reported to have driven
- * the person's browser in a window they never saw and signed in to their bank again. A task that
- * uses the browser therefore also shows the browser's screen in the task. The picture may lag a
- * bit; what matters is that the person knows the browser is in use.
+ * components/sessions/SessionBrowserCard.tsx). A session can drive the person's browser in a window
+ * they do not see, including on sites where they are signed in. A task that uses the browser
+ * therefore also shows the browser's screen in the task. The picture may lag a bit; what matters
+ * is that the person knows the browser is in use.
  *
  * A real task session (the mock CLI) opens a page in the person's browser through the `browser`
  * act route, as its agent would. Its session panel's header on Home then shows a Browser pill by
@@ -14,7 +14,7 @@
  * ends the agent's use (the tab stays open) and the view says so. The open names the window and
  * tab, and lists the person's own tab on the same site. Every click is real mouse input.
  *
- * Sites are *.bank.test, mapped to this machine by Chromium's host resolver.
+ * Sites are *.library.test, mapped to this machine by Chromium's host resolver.
  */
 import { expect, test, chromium, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
@@ -46,9 +46,9 @@ let agentTab = 0
 const site = (host: string, p: string) => `http://${host}:${port}${p}`
 
 const PAGES: Record<string, { title: string; body: string }> = {
-  '/home': { title: 'Account overview', body: '<h1 style="background:#1d6b4f;color:#fff;padding:40px">Account overview</h1><p>Checking 1,204.18</p>' },
-  '/signin': { title: 'Sign in to Test Bank', body: '<h1 style="background:#7a3b12;color:#fff;padding:40px">Sign in</h1><label>Email <input id="e"></label>' },
-  '/statement': { title: 'Statement for October', body: '<h1 style="background:#23408e;color:#fff;padding:60px">Statement for October</h1><table><tr><td>Rent</td><td>1,800.00</td></tr></table>' },
+  '/home': { title: 'Library overview', body: '<h1 style="background:#1d6b4f;color:#fff;padding:40px">Library overview</h1><p>Returns box: 12 books</p>' },
+  '/signin': { title: 'Sign in to Test Library', body: '<h1 style="background:#7a3b12;color:#fff;padding:40px">Sign in</h1><label>Email <input id="e"></label>' },
+  '/statement': { title: 'Shelf labels for October', body: '<h1 style="background:#23408e;color:#fff;padding:60px">Shelf labels for October</h1><table><tr><td>Garden books</td><td>24</td></tr></table>' },
 }
 
 function startSites(): Promise<void> {
@@ -104,7 +104,7 @@ test.beforeAll(async ({ browser }, info) => {
     channel: 'chromium',
     headless: true,
     viewport: { width: 1100, height: 760 },
-    args: [`--disable-extensions-except=${path.join(dir, 'chrome')}`, `--load-extension=${path.join(dir, 'chrome')}`, '--host-resolver-rules=MAP *.bank.test 127.0.0.1'],
+    args: [`--disable-extensions-except=${path.join(dir, 'chrome')}`, `--load-extension=${path.join(dir, 'chrome')}`, '--host-resolver-rules=MAP *.library.test 127.0.0.1'],
   })
   let sw = ctx.serviceWorkers()[0]
   if (!sw) sw = await ctx.waitForEvent('serviceworker')
@@ -136,7 +136,7 @@ test.beforeAll(async ({ browser }, info) => {
   }, { timeout: 20_000 }).not.toBe('')
   // Any site, as by default (another agent spec may have left Ask me first).
   expect((await api.request.put(`${base}/api/v1/browser/settings`, { data: { mode: 'any' } })).ok()).toBe(true)
-  const created = await api.request.post(`${base}/api/tasks`, { data: { title: `Pay the electricity bill (${info.project.name})`, source: 'local', project: 'Walnut' } })
+  const created = await api.request.post(`${base}/api/tasks`, { data: { title: `Fix the lighthouse model (${info.project.name})`, source: 'local', project: 'Walnut' } })
   const body = await created.json() as { task?: { id: string }; id?: string }
   taskId = body.task?.id ?? body.id ?? ''
   expect(taskId).not.toBe('')
@@ -190,17 +190,17 @@ test('the Browser view shows itself when the task\'s session opens a page, follo
   // No browser use yet: no pill.
   await expect(chip(page)).toHaveCount(0)
 
-  // The person is signed in to the bank in a tab of their own.
+  // The test library's overview page is open in a tab outside the agent window.
   const mine = await ctx.newPage()
-  await mine.goto(site('www.bank.test', '/home'))
-  // The agent opens the bank's sign-in page: the answer names the window and tab, and the person's tab.
-  const opened = await act(page, { action: 'open', url: site('login.bank.test', '/signin') })
+  await mine.goto(site('www.library.test', '/home'))
+  // The agent opens the test library's sign-in page: the answer names the window and tab, and the other open tab.
+  const opened = await act(page, { action: 'open', url: site('login.library.test', '/signin') })
   expect(opened.status, JSON.stringify(opened.body)).toBe(200)
   agentTab = opened.body.tab
   expect(opened.body.window).toBe('agent')
-  expect(opened.body.where).toMatch(new RegExp(`^In Walnut's agent window \\(behind theirs, not minimized\\), tab ${agentTab} "Sign in to Test Bank"`))
-  expect(opened.body.person_tabs).toEqual([expect.objectContaining({ title: 'Account overview' })])
-  expect(opened.body.person_tabs_note).toMatch(/They already have bank\.test open in tab \d+ \("Account overview"/)
+  expect(opened.body.where).toMatch(new RegExp(`^In Walnut's agent window \\(behind theirs, not minimized\\), tab ${agentTab} "Sign in to Test Library"`))
+  expect(opened.body.person_tabs).toEqual([expect.objectContaining({ title: 'Library overview' })])
+  expect(opened.body.person_tabs_note).toMatch(/They already have library\.test open in tab \d+ \("Library overview"/)
   // Walnut's agent window: a window of its own, not minimized.
   const sw = ctx.serviceWorkers()[0]
   const win = await sw.evaluate(async (tab: number) => {
@@ -219,8 +219,8 @@ test('the Browser view shows itself when the task\'s session opens a page, follo
   await expect(column(page).locator('.session-panel-body [data-testid^="session-browser-"]')).toHaveCount(0)
   await press(page, chip(page))
   await expect(card(page)).toBeVisible({ timeout: 20_000 })
-  await expect(card(page).getByTestId('session-browser-title')).toHaveText('Sign in to Test Bank')
-  await expect(card(page).getByTestId('session-browser-url')).toHaveText(site('login.bank.test', '/signin'))
+  await expect(card(page).getByTestId('session-browser-title')).toHaveText('Sign in to Test Library')
+  await expect(card(page).getByTestId('session-browser-url')).toHaveText(site('login.library.test', '/signin'))
   // One line: which window, which browser; the tooltip adds that it is not minimized and the tab.
   await expect(card(page).getByTestId('session-browser-where')).toHaveText(/^Walnut's agent window, behind yours · [^·]+$/)
   await expect(card(page).getByTestId('session-browser-where')).toHaveAttribute('title', new RegExp(`^Walnut's agent window, behind yours \\(not minimized\\) · tab ${agentTab} · `))
@@ -232,8 +232,8 @@ test('the Browser view shows itself when the task\'s session opens a page, follo
   await page.screenshot({ path: path.join(SHOTS, 'light.png') })
 
   // The agent moves on: the view follows (title and a new picture).
-  expect((await act(page, { action: 'navigate', tab: agentTab, url: site('login.bank.test', '/statement') })).status).toBe(200)
-  await expect(card(page).getByTestId('session-browser-title')).toHaveText('Statement for October', { timeout: 20_000 })
+  expect((await act(page, { action: 'navigate', tab: agentTab, url: site('login.library.test', '/statement') })).status).toBe(200)
+  await expect(card(page).getByTestId('session-browser-title')).toHaveText('Shelf labels for October', { timeout: 20_000 })
   await expect.poll(async () => (await picture.getAttribute('src')) !== first, { timeout: 20_000 }).toBe(true)
 
   // Larger draws the picture large; dark looks right too.
@@ -275,9 +275,9 @@ test('the Browser view shows itself when the task\'s session opens a page, follo
     const t = await chrome.tabs.get(tab)
     return t.groupId !== undefined && t.groupId >= 0 ? (await chrome.tabGroups.get(t.groupId)).title : null
   }, agentTab)
-  expect(group).toBe('walnut-pay-the-electricity-bill')
+  expect(group).toBe('walnut-fix-the-lighthouse-model')
 
-  // Open in Chrome (2026-11-17): one click brings the task's tab to the front of the agent window
+  // Open in Chrome: one click brings the task's tab to the front of the agent window
   // and that window forward, with the agent still driving it.
   await mine.bringToFront()
   await press(page, card(page).getByTestId('session-browser-reveal'))
@@ -297,14 +297,14 @@ test('the Browser view shows itself when the task\'s session opens a page, follo
   expect((await act(page, { action: 'snapshot', tab: agentTab })).status).toBe(200)
 
   // The agent asks the person to sign in themselves: the view asks, Take over, Done, and the agent goes on.
-  const ask = await act(page, { action: 'request_sign_in', tab: agentTab, text: 'the bank sends a code to your phone' })
+  const ask = await act(page, { action: 'request_sign_in', tab: agentTab, text: 'the site asks for a one-time code' })
   expect(ask.status, JSON.stringify(ask.body)).toBe(202)
   const hand = card(page).getByTestId('session-browser-hand')
-  await expect(hand).toContainText('The agent asks you to sign in to bank.test yourself', { timeout: 20_000 })
+  await expect(hand).toContainText('The agent asks you to sign in to library.test yourself', { timeout: 20_000 })
   await expect(chip(page)).toHaveText('Sign in', { timeout: 20_000 })
   await page.screenshot({ path: path.join(SHOTS, 'sign-in-ask.png') })
   await press(page, hand.getByRole('button', { name: 'Take over to sign in' }))
-  await expect(hand).toContainText('Sign in to bank.test there, then press Done', { timeout: 20_000 })
+  await expect(hand).toContainText('Sign in to library.test there, then press Done', { timeout: 20_000 })
   const waiting = act(page, { action: 'request_sign_in', tab: agentTab, request: ask.body.request, wait_ms: 20_000 })
   await press(page, hand.getByRole('button', { name: 'Done' }))
   expect((await waiting).body).toMatchObject({ done: true, signIn: 'done' })
@@ -341,14 +341,14 @@ test('Open in Chrome after the agent closed its tab opens the task\'s last page 
   await loadHome(page)
   await expect(column(page)).toBeVisible({ timeout: 30_000 })
   // The agent opens the statement, then closes its own tab.
-  const opened = await act(page, { action: 'open', url: site('login.bank.test', '/statement') })
+  const opened = await act(page, { action: 'open', url: site('login.library.test', '/statement') })
   expect(opened.status, JSON.stringify(opened.body)).toBe(200)
   await expect(chip(page)).toHaveText('Browser', { timeout: 20_000 })
   expect((await act(page, { action: 'close', tab: opened.body.tab })).status).toBe(200)
   await expect(chip(page)).not.toHaveText('Browser', { timeout: 20_000 })
   // The person's own tab is in front, as it is while they work.
   const mine = await ctx.newPage()
-  await mine.goto(site('www.bank.test', '/home'))
+  await mine.goto(site('www.library.test', '/home'))
   await mine.bringToFront()
   await press(page, chip(page))
   await expect(popover(page).getByTestId('session-browser-ended')).toContainText('The agent closed its browser tab', { timeout: 20_000 })
@@ -358,10 +358,10 @@ test('Open in Chrome after the agent closed its tab opens the task\'s last page 
   const reveal = replay.getByTestId('session-browser-replay-reveal')
   await press(page, reveal)
   // The tab is the task's again: the popover's replay gives way to the live view of it.
-  await expect(card(page).getByTestId('session-browser-title')).toHaveText('Statement for October', { timeout: 30_000 })
+  await expect(card(page).getByTestId('session-browser-title')).toHaveText('Shelf labels for October', { timeout: 30_000 })
   // A new tab of the task's (Walnut lists it), in Walnut's agent window, on the last page, in front and focused.
   const view = await (await page.request.get(`/api/v1/browser/view?task=${taskId}`)).json() as { tabs: Array<{ tab: number; url?: string; window?: string }> }
-  expect(view.tabs).toEqual([expect.objectContaining({ url: site('login.bank.test', '/statement'), window: 'agent' })])
+  expect(view.tabs).toEqual([expect.objectContaining({ url: site('login.library.test', '/statement'), window: 'agent' })])
   const again = view.tabs[0].tab
   expect(again).not.toBe(opened.body.tab)
   const inAgentWindow = await ctx.serviceWorkers()[0].evaluate(async (id: number) => {
@@ -407,7 +407,7 @@ test('the pill\'s Walnut goes back to the task: a new Walnut tab first, then tha
   await seedColumns(page, [sid])
   await loadHome(page)
   await expect(column(page)).toBeVisible({ timeout: 30_000 })
-  const opened = await act(page, { action: 'open', url: site('login.bank.test', '/statement') })
+  const opened = await act(page, { action: 'open', url: site('login.library.test', '/statement') })
   expect(opened.status, JSON.stringify(opened.body)).toBe(200)
   const tab = opened.body.tab as number
   await expect(chip(page)).toHaveText('Browser', { timeout: 20_000 })
@@ -416,7 +416,7 @@ test('the pill\'s Walnut goes back to the task: a new Walnut tab first, then tha
   await press(page, card(page).getByTestId('session-browser-takeover'))
   await expect(chip(page)).toHaveText('Yours', { timeout: 20_000 })
   // The newest page on it: the last test's tab of the same page may still be listed.
-  const agentPage = ctx.pages().filter((p) => p.url() === site('login.bank.test', '/statement')).at(-1)!
+  const agentPage = ctx.pages().filter((p) => p.url() === site('login.library.test', '/statement')).at(-1)!
   expect(agentPage).toBeTruthy()
   await agentPage.bringToFront()
   let at: { x: number; y: number } | undefined
@@ -430,10 +430,10 @@ test('the pill\'s Walnut goes back to the task: a new Walnut tab first, then tha
   const walnut = await newTab
   await walnut.waitForLoadState('domcontentloaded')
   expect(walnut.url()).toContain(`/tasks/${taskId}`)
-  await expect(walnut.getByText(/Pay the electricity bill/).first()).toBeVisible({ timeout: 60_000 })
+  await expect(walnut.getByText(/Fix the lighthouse model/).first()).toBeVisible({ timeout: 60_000 })
   const walnutTab = await ctx.serviceWorkers()[0].evaluate(async (origin: string) => (await chrome.tabs.query({})).find((t) => (t.url ?? '').startsWith(origin))?.id ?? -1, new URL(base).origin)
   // In front of the person's window, which is focused. Headless Chromium calls every window focused
-  // and never moves getLastFocused off the window clicked last (checked 2026-12-04), so frontOf's
+  // and never moves getLastFocused off the window clicked last, so frontOf's
   // last-focused test cannot tell here: the window's own flag is read instead.
   const shown = () => ctx.serviceWorkers()[0].evaluate(async (id: number) => {
     const t = await chrome.tabs.get(id)
@@ -459,7 +459,7 @@ test('the pill\'s Walnut goes back to the task: a new Walnut tab first, then tha
   expect(ctx.pages().length).toBe(pagesBefore)
   expect(await walnut.evaluate(() => (window as unknown as { __sameDocument?: number }).__sameDocument)).toBe(1)
   await expect.poll(() => new URL(walnut.url()).pathname, { timeout: 20_000 }).not.toBe('/settings')
-  await expect(walnut.getByText(/Pay the electricity bill/).first()).toBeVisible({ timeout: 20_000 })
+  await expect(walnut.getByText(/Fix the lighthouse model/).first()).toBeVisible({ timeout: 20_000 })
   await walnut.screenshot({ path: path.join(SHOTS, 'pill-walnut-same-tab.png') })
 
   // The agent's use of the tab is as it was: still the person's until they hand it back.

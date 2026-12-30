@@ -42,9 +42,9 @@ let loginPassword = ''
 /** The asks this file seeds (deleted after it), as a person's list holds them. */
 const seeded: string[] = []
 const SEEDED_ASKS: Array<{ title: string; lastWords?: string; asks?: string }> = [
-  { title: 'Compare these two laptops', lastWords: 'Zen 14 wins on battery and weight.' },
-  { title: 'Summarize this PR', lastWords: '3 risks, 1 missing test.' },
-  { title: 'Draft a reply to Maya about Friday', asks: 'Should the reply say yes to 3 pm?' },
+  { title: 'Compare these two oven timers', lastWords: 'The round one wins on size and weight.' },
+  { title: 'Summarize this page', lastWords: '3 steps, 1 missing photo.' },
+  { title: 'Draft a label for the seed shelf', asks: 'Should the label list the herbs too?' },
 ]
 
 async function shot(p: Page, name: string, dark = false): Promise<void> {

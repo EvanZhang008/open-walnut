@@ -280,7 +280,7 @@ for (const fail of [false, true]) {
     const explorer = panel.locator('.session-file-explorer');
     await expect(explorer.locator('.sfe-root-section').first()).toHaveAttribute('data-root-path', fixture.home);
     await expect.poll(delay.reads).toBeGreaterThan(0);
-    await expect(explorer.locator('.file-content-view')).toContainText('Controller restart loop');
+    await expect(explorer.locator('.file-content-view')).toContainText('Lighthouse model lamp log');
     await explorer.locator('.sfe-root-path').click();
     const input = explorer.locator('.sfe-root-path-input');
     await input.fill(`${fixture.project}/readme.txt`);
@@ -472,7 +472,7 @@ test('Files starts at the host home and preserves a chosen file across reopening
   await row('projects').click();
   await row('editor-fixture').click();
   await row('incident-report.md').click();
-  await expect(explorer.locator('.file-content-view')).toContainText('Controller restart loop');
+  await expect(explorer.locator('.file-content-view')).toContainText('Lighthouse model lamp log');
   const backgrounds = await explorer.locator('.fv-html-toolbar').evaluate(withCssColor(toRgba => (toolbar: HTMLElement) => {
     const root = document.documentElement;
     const previous = root.getAttribute('data-theme');
@@ -489,10 +489,10 @@ test('Files starts at the host home and preserves a chosen file across reopening
   await expect(explorer).toHaveCount(0);
   await panel.getByRole('button', { name: 'Files', exact: true }).click();
   await expect(explorer.locator('.sfe-root-section').first()).toHaveAttribute('data-root-path', listing.path);
-  await expect(explorer.locator('.file-content-view')).toContainText('Controller restart loop');
+  await expect(explorer.locator('.file-content-view')).toContainText('Lighthouse model lamp log');
   await expect(explorer.locator('.session-file-explorer-node.selected')).toContainText('incident-report.md');
   await page.reload();
-  await expect(panel.locator('.session-file-explorer .file-content-view')).toContainText('Controller restart loop', { timeout: 60_000 });
+  await expect(panel.locator('.session-file-explorer .file-content-view')).toContainText('Lighthouse model lamp log', { timeout: 60_000 });
   await Promise.all(networkReads);
   await testInfo.attach('reload-network-evidence', { body: JSON.stringify({ errors, errorDetails, notesNetwork }), contentType: 'application/json' });
   expect(errors).toEqual([]);
@@ -614,7 +614,7 @@ test('phone Back stays on the tree when a delayed HOME restore finishes', async 
   }
   await row('incident-report.md').click();
   await expect(body).toHaveClass(/is-phone-file/);
-  await expect(preview).toContainText('Controller restart loop');
+  await expect(preview).toContainText('Lighthouse model lamp log');
   await expect(bar.locator('.phone-topbar-title-text')).toHaveText('editor-fixture');
   await expect(preview.locator('.fv-doc-bar .sfe-crumb.is-last')).toHaveText('incident-report.md');
 
@@ -644,7 +644,7 @@ test('phone Back stays on the tree when a delayed HOME restore finishes', async 
     await expect.poll(() => heldReads).toBeGreaterThan(0);
     // The fresh root answer is still held, so the restored preview came from cache.
     await expect(body).toHaveClass(/is-phone-file/);
-    await expect(preview).toContainText('Controller restart loop');
+    await expect(preview).toContainText('Lighthouse model lamp log');
     expect(answered).toBe(false);
     await expect(bar.locator('.phone-topbar-title-text')).toHaveText('editor-fixture');
     await expect(preview.locator('.fv-doc-bar .sfe-crumb.is-last')).toHaveText('incident-report.md');

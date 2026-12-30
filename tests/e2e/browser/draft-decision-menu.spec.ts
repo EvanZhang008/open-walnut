@@ -9,7 +9,7 @@
  * inside a 1280x800 and an 800x600 viewport, Due calendar open included (C25 C25b);
  * the lit tier's second click unpins (no "Don't pin", no "Not pinned" chip), the
  * lit priority accepts, and `Use Walnut's pick` (C56 C61 C65); Start / Due /
- * Start unread rows only while set (2026-09-25);
+ * Start unread rows only while set;
  * the legend (C34); keyboard entry, Mod+. included (C40); typing closes the menu
  * (C46); the fade-in and its reduced-motion opt-out (C48 C66); ARIA names (C62);
  * the exactly-7-days date words (C64).
@@ -481,10 +481,10 @@ for (const reduced of [false, true]) {
 test('a due exactly seven days ahead reads its date, never a weekday, on the chip and in the menu', async ({ page }) => {
   const mock = await boot(page, { due_date: isoDay(7) })
   const panel = await openDraft(page)
-  await typeAndSettle(page, mock, 'send the marina invoice a week from today')
+  await typeAndSettle(page, mock, 'send the garden seed list a week from today')
   expect(await chipLabel(draftDecisionChip(panel, 'dueDate'))).toBe(`Due ${dayWords(7)}`)
-  // C64: a week out says its date, never a weekday that could mean today. Since the one way to write a time, every
-  // screen writes a day as "Dec 5" ("Dec 5, 2027" in another year), no longer "12/5".
+  // C64: a week out says its date, never a weekday that could mean today. Every screen
+  // writes a day the same way, as "Dec 5" ("Dec 5, 2027" in another year), never "12/5".
   expect(dayWords(7)).toMatch(/^[A-Z][a-z]{2} \d{1,2}(, \d{4})?$/)
   const menu = await openDraftSettings(panel, 'dueDate')
   await expect(menu.locator('.task-kebab-date-label').filter({ hasText: /^Due/ })).toHaveText(`Due: ${dayWords(7)}`)

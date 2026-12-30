@@ -1,5 +1,5 @@
 /**
- * A session's Drawing tab at the user's window size (2560x1378): the drawings list folds from its
+ * A session's Drawing tab in a large window (2560x1440): the drawings list folds from its
  * own header, the editor's style panel sits at the bottom left and folds under its Style key (the
  * choice kept), a text box continues lists on Enter (an item put in between counts the ones below
  * on), a text box's side edge wraps the text at the same size, a list item under its own words,
@@ -17,7 +17,7 @@ import { openKebabGroup } from './kebab-group-helpers';
 const SHOTS = '/tmp/drawing-canvas-panels';
 const fixture = useDrawingFixture();
 test.describe.configure({ mode: 'default', timeout: 240_000 });
-test.use({ viewport: { width: 2560, height: 1378 } });
+test.use({ viewport: { width: 2560, height: 1440 } });
 
 interface TextEl { id: string; type: string; x: number; y: number; width: number; height: number; text?: string; originalText?: string; fontSize?: number; autoResize?: boolean; isDeleted?: boolean }
 
@@ -67,7 +67,7 @@ test('the Drawing tab: lists and style fold away, the style sits bottom left, te
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   const res = await page.request.post('/api/sessions/quick-start', {
-    data: { cwd: path.join(fixture.home(), 'projects'), message: 'Design a cron scheduler', project: 'Drawing Panels', engine: 'claude' },
+    data: { cwd: path.join(fixture.home(), 'projects'), message: 'Sketch the garden seed list', project: 'Drawing Panels', engine: 'claude' },
   });
   expect(res.ok(), await res.text()).toBe(true);
   const { sessionId: sid } = await res.json() as { sessionId: string };
@@ -184,8 +184,8 @@ test('a session opens its project\'s last used drawing, else its newest, where i
     expect(res.ok(), await res.text()).toBe(true);
     return await res.json() as { sessionId: string; taskId: string };
   };
-  const one = await start('Plan the order flow');
-  const two = await start('Plan the payment flow');
+  const one = await start('Plan the rye order');
+  const two = await start('Plan the shelf labels');
   const make = async (title: string) => {
     const res = await page.request.post('/api/drawings', { data: { title, taskId: one.taskId, firstText: title } });
     expect(res.ok(), await res.text()).toBe(true);

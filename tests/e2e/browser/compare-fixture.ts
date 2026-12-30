@@ -143,7 +143,7 @@ export async function buildCompareFixture(tmpBase: string): Promise<{ repo: stri
   for (const k of Object.keys(env)) if (k.startsWith('GIT_') && k !== 'GIT_CONFIG_NOSYSTEM') delete env[k]
   let clock = Math.floor(Date.now() / 1000) - 6 * 3600
   const git = (cwd: string, ...args: string[]) => execFileSync('git', [
-    '-c', 'user.name=Riley Park', '-c', 'user.email=riley@example.invalid', '-c', 'init.defaultBranch=main', '-c', 'commit.gpgsign=false', ...args,
+    '-c', 'user.name=Alice', '-c', 'user.email=alice@example.com', '-c', 'init.defaultBranch=main', '-c', 'commit.gpgsign=false', ...args,
   ], { cwd: inBase(cwd), env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
   const write = (rel: string, body: string) => {
     const p = inBase(path.join(repo, rel))
@@ -154,7 +154,7 @@ export async function buildCompareFixture(tmpBase: string): Promise<{ repo: stri
     clock += 37 * 60
     const date = `${clock} +0000`
     git(repo, 'add', '-A')
-    execFileSync('git', ['-c', 'user.name=Riley Park', '-c', 'user.email=riley@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-qm', message], {
+    execFileSync('git', ['-c', 'user.name=Alice', '-c', 'user.email=alice@example.com', '-c', 'commit.gpgsign=false', 'commit', '-qm', message], {
       cwd: repo, env: { ...env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }, stdio: ['ignore', 'pipe', 'pipe'],
     })
   }

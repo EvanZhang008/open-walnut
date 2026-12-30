@@ -11,7 +11,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { draftComposer, draftPanel, openDraft } from './draft-helpers'
 import { expectSameGeometry, geometry, openHome, shot, tile, v6, watchErrors } from './project-first-start-helpers'
 
-// Evan's window (1200 x 794), light theme.
+// The reference window (1200 x 794), light theme.
 test.use({ viewport: { width: 1200, height: 794 }, deviceScaleFactor: 1, colorScheme: 'light' })
 // One after another: the experiment is a server-wide setting.
 test.describe.configure({ mode: 'default' })
@@ -80,7 +80,7 @@ test('Fix Walnut sits under Recent, says where, and Quick chat keeps its slot', 
   await tile(panel, 'task').click()
   await expect(fixKey(page)).toBeVisible()
   await expectSameGeometry(panel, base, 'back to Start task')
-  // A narrow draft (about 515 px, Evan's column): the key stays whole, only the folder words cut.
+  // A narrow draft (about 515 px, the reference column): the key stays whole, only the folder words cut.
   await page.setViewportSize({ width: 860, height: 794 })
   await expect(fixKey(page)).toBeVisible()
   const key = (await fixKey(page).boundingBox())!
@@ -152,8 +152,8 @@ test('every way back gives the draft its place again: the pressed key, the \u00d
     await expect(slot(page), step).toHaveCount(0)
     await expect(fixKey(page), step).toHaveAttribute('aria-pressed', 'false')
   }
-  // The places used before are the list under the row (e6b38437d8 turned the Recent chips into
-  // DraftRecentList rows). Folder rows only: a folder row's title ends with the folder it picks.
+  // The places used before are the list under the row (DraftRecentList rows). Folder rows only: a
+  // folder row's title ends with the folder it picks.
   const places = panel.getByTestId('draft-v6-recent-list').locator('[data-testid="draft-v6-recent-row"][data-kind="folder"]')
   // The list fills in when the page's working-dirs answer lands: wait for it, never read it once.
   await expect.poll(() => places.count(), { message: 'the fixture has Recent folders' }).toBeGreaterThan(1)

@@ -1,12 +1,12 @@
 // Opening btw on a session that keeps a side thread, at every column width.
 //
-// 2026-11-18: clicking btw took the whole session panel down ("Maximum update depth
-// exceeded"). The side-thread drawer opens INSIDE the composer's controls bar, with a
-// composer of its own; the bar measured that composer's spacer as its own row's, so
-// its room changed with its own fold and condense and it flipped between the two on
-// every render. It needed a kept thread (the drawer opens on its conversation and
-// composer) and a column near one width (480px in Chromium here; WebKit's fonts move
-// it), so the wide single-column check never saw it. This walks the widths.
+// Clicking btw must not take the session panel down ("Maximum update depth exceeded").
+// The side-thread drawer opens INSIDE the composer's controls bar, with a composer of
+// its own; if the bar measures that composer's spacer as its own row's, its room
+// changes with its own fold and condense and it flips between the two on every render.
+// The loop needs a kept thread (the drawer opens on its conversation and composer) and
+// a column near one width (480px in Chromium; WebKit's fonts move it), so a wide
+// single-column check cannot see it. This walks the widths.
 // Runs in both engines: `--project chromium`, and `PW_WEBKIT=1 --project webkit`.
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import {
@@ -15,12 +15,12 @@ import {
 } from './composer-controls-overflow-helpers';
 
 const THREAD_SID = 'pw-btw-thread-fork';
-/** The thread the report showed, as the session kept it. */
+/** A side thread the session keeps, so btw opens on its conversation. */
 const KEPT_THREAD = {
-  id: 'sth-1794513692384-37a72a2c', sessionId: CTRL_SESSION,
-  question: 'u are talki ng about the report table right, before I rmemebr we only has in progress and compelte right',
-  threadSessionId: THREAD_SID, title: 'Report table status options',
-  createdAt: '2026-11-12T20:01:32.433Z', archived: false,
+  id: 'sth-1767225600000-00000001', sessionId: CTRL_SESSION,
+  question: 'does the garden seed list need a row label for every bed, or only one for the herbs and one for the beans',
+  threadSessionId: THREAD_SID, title: 'Garden seed list row labels',
+  createdAt: '2026-01-01T00:00:00.000Z', archived: false,
 };
 
 async function mockKeptThread(page: Page): Promise<void> {
@@ -68,12 +68,12 @@ test('btw opens its kept thread at every column width, and the panel and its con
   await mockControlsSession(page, CTRL_SESSION);
   await mockControlsSession(page, CTRL_FILLER);
   await mockKeptThread(page);
-  // Two columns, as on the report (the session beside another one).
+  // Two columns: the session beside another one.
   const panel = await openControlsSession(page, { narrow: true, width: 1280 });
   const popover = panel.locator('.session-panel-input .side-question-popover--threads');
-  // The steps and waits of the run that reproduced it every time: the loop needed
-  // the click to land while the row was still taking the new width's shape, as a
-  // click does while a window or a column is being resized. Keep them as they are.
+  // These steps and waits reproduce the loop reliably: it needs the click to land
+  // while the row is still taking the new width's shape, as a click does while a
+  // window or a column is being resized. Keep them as they are.
   const crashedAt: string[] = [];
   for (let width = 240; width <= 640; width += 8) {
     await clampColumn(page, width, { exact: true });
@@ -91,11 +91,11 @@ test('btw opens its kept thread at every column width, and the panel and its con
   expect(crashedAt, `a part of the panel crashed (or its row looped) on opening btw: ${loops.join(' | ')}`).toEqual([]);
   expect(loops).toEqual([]);
 
-  // At the width of the report's crash, btw shows the kept thread and the row holds still.
+  // At the width most prone to the loop, btw shows the kept thread and the row holds still.
   await clampColumn(page, 480, { exact: true });
   await page.waitForTimeout(150);
   await openBtw(page, panel, popover);
-  await expect(popover.locator('.side-thread-chip:not(.side-thread-chip-new) .wn-chip-label')).toHaveText('Report table status options');
+  await expect(popover.locator('.side-thread-chip:not(.side-thread-chip-new) .wn-chip-label')).toHaveText('Garden seed list row labels');
   expect(await rowShapes(page), 'the controls row kept changing with btw open').toHaveLength(1);
   const threadBox = popover.locator('.side-question-composer textarea');
   await threadBox.fill('a follow-up typed in the thread');

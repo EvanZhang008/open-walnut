@@ -1,8 +1,7 @@
 /**
- * Settings → Phones & Cloud as five tabs (layout decided 2026-11-03), each with a
- * description of the way at its top, and each way with its own paired or connected
- * devices (since 2026-11-18: a device listed apart from the way it uses, such as Cloud
- * companion, was confusing):
+ * Settings → Phones & Cloud as five tabs, each with a description of the way at its
+ * top, and each way with its own paired or connected devices (a device listed apart
+ * from the way it uses, such as Cloud companion, is hard to place):
  *
  *   1. Cloud companion, Tailscale, the tunnel, Same Wi-Fi and All devices are tabs; Phones &
  *      Cloud opens the tab the phone uses. A tab's dot says On or Off (a screen reader
@@ -21,10 +20,10 @@
  *      phone's new code asks first (it signs the phone out), the code says how to
  *      scan it, and the dialog cannot be closed while the code is being made.
  *   5. All devices lists phones, browsers, the extension and other Macs; pairing is on each
- *      way's tab (Wi-Fi's too, since 2026-11-21), and this Mac's own record and simulators are folded under Device records
- *      in Settings > Advanced (2026-11-18).
+ *      way's tab (Wi-Fi's too), and this Mac's own record and simulators are folded under Device records
+ *      in Settings > Advanced.
  *
- * Real density, the shape of the user's own list: a phone paired through the
+ * A dense invented list that covers every kind of device: a phone paired through the
  * companion and copied to this Mac, an older phone paired with this Mac only, a third
  * phone, a signed-in browser, the Walnut extension, this Mac's own cloud record,
  * another Mac on the companion and sixteen simulators. The list, the mint, the
@@ -57,7 +56,7 @@ const simulators = () => Array.from({ length: 16 }, (_, i) => ({ name: `sim-${i 
 const devices = () => [
   { name: 'desk-phone', createdAt: day(100), lastUsedAt: day(60), role: 'phone' },
   { name: 'spare-phone', createdAt: day(50), lastUsedAt: day(50), role: 'phone', info: { model: 'iPhone18,2', os: 'iOS 26.0.1', appVersion: '1.0.0 (57)' } },
-  // Paired through the companion and copied here, as the user's own phone is.
+  // Paired through the companion and copied here (adoptedFrom: 'cloud').
   { name: 'pocket-phone', createdAt: ago(60), role: 'phone', adoptedFrom: 'cloud', info: { model: 'iPhone18,2', os: 'iOS 27.0', appVersion: '1.0.2 (165)' } },
   { name: 'browser-1a2b3c', createdAt: day(14), lastUsedAt: day(2), role: 'browser' },
   { name: 'extension-4d5e6f', createdAt: day(14), lastUsedAt: ago(5), role: 'browser', info: { deviceName: 'Walnut extension (Chrome on Mac)', appVersion: '0.6.33' } },

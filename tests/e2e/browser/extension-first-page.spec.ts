@@ -1,5 +1,5 @@
 /**
- * The extension's first page (design C with a side bar, 2026-11-07; web/src/popout/ExtHome.tsx,
+ * The extension's first page (a side bar beside each page; web/src/popout/ExtHome.tsx,
  * ExtHomeTasks.tsx, ExtRelay.tsx, ExtControl.tsx; packages/browser-extension/src/panel-ask.ts,
  * panel-rail.ts, panel-look-home.ts), through the real extension in Chromium, with real mouse and
  * keyboard input:
@@ -60,12 +60,12 @@ let panel: Page
 /** Every task this file makes (deleted after it). */
 const made: string[] = []
 
-const PROJECTS = ['Ops', 'Home', 'Travel', 'Garden']
+const PROJECTS = ['Ops', 'Home', 'Workshop', 'Garden']
 /** A board as a person's holds them: more than 100 tasks over a few projects, a few that need them. */
 const NEEDS = [
   { title: 'Rotate the expired API key on Lab Accounts', project: 'Ops', ask: 'Rotate now or wait for the release?' },
-  { title: 'Renew the parking permit', project: 'Home', ask: 'The form is filled, submit it?' },
-  { title: 'Book the Denver hotel for Dec 12', project: 'Travel', ask: 'Two rooms left under $180, pick one' },
+  { title: 'Water the garden beds', project: 'Home', ask: 'The cans are filled, start now?' },
+  { title: 'Pick the paper for the boat race', project: 'Workshop', ask: 'Two colors left in the box, pick one' },
 ]
 
 async function shot(p: Page, name: string, dark = false): Promise<void> {
@@ -382,7 +382,7 @@ test('typing and Send start a task that knows the page; it opens here, and Back 
   const before = await listTop(panel)
   const box = v.locator('[data-testid="ext-home-composer"] textarea')
   await box.click()
-  const words = 'Find the receipt for order 40917 echo-input'
+  const words = 'Find the label for shelf 10001 echo-input'
   await panel.keyboard.type(words)
   await shots(panel, 'panel-typing')
   await panel.keyboard.press('Enter')
@@ -422,13 +422,13 @@ test('typing and Send start a task that knows the page; it opens here, and Back 
   await expect(box).toHaveValue('')
   await expect.poll(async () => (await kept())?.mode?.mode, { timeout: 15_000 }).toBe('home')
   await firstInRecent(taskId)
-  // Its row is titled with his words at once, never "Session: <id>" (review round 5, Sol #1),
+  // Its row is titled with his words at once, never "Session: <id>",
   // and search finds it by them.
-  expect(String((await getTask(taskId)).title)).toContain('Find the receipt for order 40917')
+  expect(String((await getTask(taskId)).title)).toContain('Find the label for shelf 10001')
   const search = v.locator('.ext-home-tasks .todo-search-input')
   await search.click()
-  await panel.keyboard.type('receipt for order 40917')
-  await expect(v.locator('.ext-home-tasks').getByText(/Find the receipt for order 40917/).first()).toBeVisible({ timeout: 30_000 })
+  await panel.keyboard.type('label for shelf 10001')
+  await expect(v.locator('.ext-home-tasks').getByText(/Find the label for shelf 10001/).first()).toBeVisible({ timeout: 30_000 })
   await expect(v.locator('.ext-home-tasks').getByText(/^Session: /)).toHaveCount(0)
   await panel.keyboard.press('Escape')
   await expect(search).toHaveValue('')
@@ -473,7 +473,7 @@ test('the grown composer picks the folder and the project; the task files there,
   await expect(folderPill).toHaveText(/Folder:\s*its own/)
   await expect(composer.getByTestId('draft-folder-clear')).toHaveCount(0)
   await expect(projectChip).toHaveText(/Project:\s*Inbox/)
-  // The project: the chip opens More, its Project row the project list; pick Travel.
+  // The project: the chip opens More, its Project row the project list; pick Workshop.
   await projectChip.click()
   const menu = v.getByTestId('draft-task-menu')
   await expect(menu).toBeVisible()
@@ -482,12 +482,12 @@ test('the grown composer picks the folder and the project; the task files there,
   await menu.locator('.draft-task-menu-project .task-kebab-project-current').click()
   const flyout = v.locator('.task-kebab-project-flyout')
   await expect(flyout).toBeVisible()
-  await flyout.locator('.task-kebab-project-opt').filter({ hasText: /^\s*Travel\s*$/ }).click()
-  await expect(projectChip).toHaveText(/Project:\s*Travel/, { timeout: 10_000 })
+  await flyout.locator('.task-kebab-project-opt').filter({ hasText: /^\s*Workshop\s*$/ }).click()
+  await expect(projectChip).toHaveText(/Project:\s*Workshop/, { timeout: 10_000 })
   await expect(menu).toHaveCount(0)
   await expect(composer).toHaveAttribute('data-docked', 'false')
   await box.click()
-  const words = 'Plan the Lisbon day trip echo-input'
+  const words = 'Plan the spring seed list echo-input'
   await panel.keyboard.type(words)
   await shots(panel, 'panel-project-picked')
   await panel.keyboard.press('Enter')
@@ -498,19 +498,19 @@ test('the grown composer picks the folder and the project; the task files there,
   expect(taskId).not.toBe('')
   made.push(taskId)
   const task = await getTask(taskId)
-  expect(task.project).toBe('Travel')
+  expect(task.project).toBe('Workshop')
   // No folder picked: still its own task directory.
   expect(String(task.cwd ?? '')).toContain(taskId)
   await v.getByTestId('ext-task-back').click()
   await expect(v.getByTestId('ext-home')).toBeVisible()
   // The next task starts where this one did, also after the panel opens again.
   await box.click()
-  await expect(projectChip).toHaveText(/Project:\s*Travel/)
+  await expect(projectChip).toHaveText(/Project:\s*Workshop/)
   await panel.close()
   panel = await openFirstPage()
   const v2 = askView(panel)
   await v2.locator('[data-testid="ext-home-composer"] textarea').click()
-  await expect(v2.locator('[data-testid="ext-home-composer"] .draft-composer-bar .draft-project-chip')).toHaveText(/Project:\s*Travel/)
+  await expect(v2.locator('[data-testid="ext-home-composer"] .draft-composer-bar .draft-project-chip')).toHaveText(/Project:\s*Workshop/)
   // Back to the Inbox for the tests after this one.
   await v2.locator('[data-testid="ext-home-composer"] .draft-composer-bar .draft-project-chip').click()
   await v2.getByTestId('draft-task-menu').locator('.draft-task-menu-project .task-kebab-project-current').click()
@@ -999,7 +999,7 @@ test('the popup opens on New task; a question there goes on in the side panel', 
   const pickedMode = modeBefore === 'plan' ? 'auto' : 'plan'
   await pickMode(modePill, pickedMode)
   await expect(modePill).toHaveAttribute('data-mode', pickedMode)
-  // So is the project picked here (2026-11-10: the popup's place goes with its question).
+  // So is the project picked here (the popup's place goes with its question).
   const popProject = v.locator('[data-testid="ext-home-composer"] .draft-composer-bar .draft-project-chip')
   await popProject.click()
   await v.getByTestId('draft-task-menu').locator('.draft-task-menu-project .task-kebab-project-current').click()
@@ -1008,8 +1008,8 @@ test('the popup opens on New task; a question there goes on in the side panel', 
   // A pick closes the menu by itself (an Escape now would close the popup).
   await expect(v.getByTestId('draft-task-menu')).toHaveCount(0)
   await v.locator('[data-testid="ext-home-composer"] textarea').click()
-  await pop.keyboard.type('Compare the two hotel rooms')
-  // Grown in the popup, the send button keeps its room (review round 5, Sol #4).
+  await pop.keyboard.type('Compare the two shelf labels')
+  // Grown in the popup, the send button keeps its room.
   expect(await sendOverhang(v)).toBeLessThanOrEqual(-2)
   expect(await actWordsCut(v)).toBe(0)
   await shots(pop, 'popup-typing')
@@ -1019,7 +1019,7 @@ test('the popup opens on New task; a question there goes on in the side panel', 
   await sp.setViewportSize({ width: 400, height: 760 })
   const sv = askView(sp)
   await expect(sv.getByTestId('ext-task-head')).toBeVisible({ timeout: 90_000 })
-  await expect(sv.getByTestId('ext-task-title')).toHaveText('Compare the two hotel rooms')
+  await expect(sv.getByTestId('ext-task-title')).toHaveText('Compare the two shelf labels')
   const s = sv.getByTestId('ask-object-session')
   await expect(s).toBeVisible({ timeout: 60_000 })
   const handedSid = (await s.getAttribute('data-session-id')) ?? ''

@@ -192,7 +192,7 @@ test('C62: two windows count the same, one window marking all seen reaches the o
   test.setTimeout(180_000)
   await seenAll()
   await leaderSet(team.all[10], { lane: 'investigating' })
-  await leaderSet(team.all[11], { summary: 'Leader note two: refunds drained, closing after one more check.' })
+  await leaderSet(team.all[11], { summary: 'Leader note two: seed trays watered, closing after one more check.' })
   const a = await openBoard(page)
   const otherCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } })
   await pickCardsView(otherCtx, team.leader)
@@ -267,7 +267,7 @@ test('C88: What changed lists the changes in time order inside the viewport, and
   await leaderSet(team.all[10], { lane: 'investigating' })
   const worker = team.all[8]
   await call(api, 'PUT', `/api/v1/tasks/${team.leader}/board/cards/${team.all[11]}`,
-    { summary: 'Worker note: the ledger export is caught up, verifying totals.' }, { 'x-walnut-caller-sid': team.sessions[worker] })
+    { summary: 'Worker note: the shelf label list is caught up, verifying labels.' }, { 'x-walnut-caller-sid': team.sessions[worker] })
   const pane = await openBoard(page)
   const changed = chip(pane, 'changed')
   await expect.poll(() => chipCount(changed), { timeout: 30_000 }).toBeGreaterThanOrEqual(2)
@@ -304,8 +304,8 @@ test('C29 C87: a card with no progress for 3 days is stale, and Waiting 3d in a 
   // Done, running and a parked WAITING card with a future wait_until are never stale.
   for (const id of [...team.running, team.waiting, team.done[0], team.oldDone[0]]) await expect(card(pane, id).getByTestId('kanban-card-stale')).toHaveCount(0)
   // A board edit is not progress: the leader rewriting its summary leaves it stale.
-  await leaderSet(team.stale, { summary: 'Card reader timeouts: still waiting on the vendor, no change since Thursday.' })
-  await expect(stale.getByTestId('kanban-card-summary')).toHaveText(/^Card reader timeouts: still waiting/, { timeout: 15_000 })
+  await leaderSet(team.stale, { summary: 'Library shelf labels: still waiting on the label paper, no change so far.' })
+  await expect(stale.getByTestId('kanban-card-summary')).toHaveText(/^Library shelf labels: still waiting/, { timeout: 15_000 })
   await expect(stale.getByTestId('kanban-card-stale')).toHaveText('Stale 3d')
   // In a wait lane it says Waiting 3d, and still counts.
   await cardMenu(page, stale, 'kanban-card-menu-move')

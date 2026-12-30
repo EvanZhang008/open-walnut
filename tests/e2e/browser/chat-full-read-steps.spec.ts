@@ -1,11 +1,10 @@
 /**
  * A long chat's full read draws its rows a step a frame (render-window.ts `growth`).
  *
- * 2026-11-16, task 9bceb9f2: the Mac app held its main thread 1.8 s on the Org page right after
- * the chat opened beside it got its full read (Evan's 16599b79: the server's first screen of 40
- * rows, then the 400-row tail). Ten turns of an agent's session are most of that tail (102 user
- * rows, under ten of them typed), and the turn window has no row bound, so that one render drew
- * some 360 rows: on a 4x slower Chromium a 2.2 s task, the chat's DOM from 1,200 nodes to 6,700.
+ * A chat opened beside the Org page gets the server's first screen of 40 rows, then its full read,
+ * a 400-row tail. Ten turns of an agent's session can be most of that tail (most user rows are
+ * deliveries, few are typed), and the turn window has no row bound, so drawing it in one render
+ * adds hundreds of rows at once and holds the main thread in one long task.
  *
  * Here the same shape (400 rows, a 40-row first screen, a few typed turns among deliveries) lands
  * beside the Org page, and:
@@ -34,7 +33,7 @@ const md = (n: number, words: string) => `## Step ${n}\n\n${words.repeat(3)}\n\n
 /** An agent's session: each turn a delivery or a typed message (`typed`), two tool calls, an answer. */
 function transcript(typed: (turn: number) => boolean): Array<Record<string, unknown>> {
   const out: Array<Record<string, unknown>> = []
-  const t0 = Date.parse('2026-11-16T08:00:00Z')
+  const t0 = Date.parse('2026-01-15T08:00:00Z')
   let i = 0
   const at = () => new Date(t0 + (i++) * 7000).toISOString()
   for (let turn = 0; out.length < ROWS; turn++) {
@@ -61,7 +60,7 @@ async function serveHistory(page: Page, typed = SPARSE): Promise<{ release: () =
     const streams = new URL(route.request().url()).searchParams.get('source') === 'streams'
     if (!streams) await held
     const messages = streams ? rows.slice(-FIRST_SCREEN) : rows
-    await route.fulfill({ json: { messages, total: 762, windowed: true, ...(streams ? { firstPaintSource: 'snapshot' } : { cursor: 123456 }) } })
+    await route.fulfill({ json: { messages, total: 800, windowed: true, ...(streams ? { firstPaintSource: 'snapshot' } : { cursor: 123456 }) } })
   })
   return { release }
 }

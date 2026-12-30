@@ -2,11 +2,11 @@
  * `<` and `>` typed as prose in the Files-panel editor stay `<` and `>` on the
  * clipboard, in the composer, and on disk.
  *
- * The 2026-09-23 report: a sentence in a design doc (`Orchestrator -> Service
- * URL -> Pod`) was copied out of the Files panel with ⌘C, pasted into the
- * session composer, and read `-&gt;` there; the message went to the CLI that
- * way. tiptap-markdown's text serializer HTML-escaped every text node, so the
- * plain-text copy flavour AND every save carried entities. `LiteralText`
+ * A sentence with arrows (`Seed list -> Garden shed -> Bed`) copied out of the
+ * Files panel with ⌘C and pasted into the session composer must not read
+ * `-&gt;` there, because the message goes to the CLI as it stands.
+ * tiptap-markdown's own text serializer HTML-escapes every text node, which puts
+ * entities in the plain-text copy flavour AND in every save. `LiteralText`
  * (web/src/components/notes/extensions/literal-text.ts) replaces that
  * serializer; the pure rule has its unit corpus in
  * tests/web/notes-roundtrip/angle-brackets.test.ts. This spec is the wiring
@@ -25,16 +25,16 @@ const TASK = 'pw-task-vscode'
 /** Not under test-results/: that dir is wiped by every concurrent run. */
 const SCREENSHOT_DIR = '/tmp/walnut-files-panel/angle-brackets'
 
-const SENTENCE = 'Sync: Orchestrator -> Service URL -> Pod Rev1 and Rev2 both in pool but different ratio, as traffic control.'
-const DOC = `# Traffic control
+const SENTENCE = 'Plan: Seed list -> Garden shed -> Bed One and Two both get water but different amounts, as watering plan.'
+const DOC = `# Watering plan
 
 ${SENTENCE}
 
 Editable line: original.
 
-| Flow | Ratio |
+| Beds | Water |
 | --- | --- |
-| Rev1 -> Rev2 | 90 / 10 |
+| Bed1 -> Bed2 | 70 / 30 |
 `
 
 const preview = (p: Page) => p.locator('.fv-wysiwyg-editor .ProseMirror')
@@ -59,7 +59,7 @@ async function open(p: Page, text: string) {
   await expect(explorer).toBeVisible()
   await goToSessionFolder(explorer)
   await explorer.locator('.sfe-name', { hasText: name }).locator('xpath=..').click()
-  await expect(preview(p)).toContainText('Traffic control')
+  await expect(preview(p)).toContainText('Watering plan')
   await expect(saveState(p)).toHaveText('Saved')
   return { abs, name, panel }
 }
@@ -88,17 +88,17 @@ test('copying an arrow sentence and pasting it into the composer keeps the arrow
   expect(copied).toBe(SENTENCE)
   expect(copied).not.toContain('&gt;')
 
-  // The user's next move: paste into this session's composer.
+  // Paste into this session's composer.
   const composer = panel.locator('.session-panel-input .chat-input-textarea')
   await composer.click()
   await page.keyboard.press('ControlOrMeta+V')
-  await expect(composer).toHaveValue(new RegExp('Orchestrator -> Service URL -> Pod'))
+  await expect(composer).toHaveValue(new RegExp('Seed list -> Garden shed -> Bed'))
   await expect(composer).not.toHaveValue(/&gt;/)
   await page.screenshot({ path: `${SCREENSHOT_DIR}/composer-after-paste.png`, fullPage: false })
 
   // Words around an arrow inside a table cell copy as those words.
-  await selectTextInEditor(preview(page), 'Rev1 -> Rev2')
-  expect(await copyEditorSelection(page)).toBe('Rev1 -> Rev2')
+  await selectTextInEditor(preview(page), 'Bed1 -> Bed2')
+  expect(await copyEditorSelection(page)).toBe('Bed1 -> Bed2')
 })
 
 test('typing an arrow in the editor writes the arrow to disk', async ({ page }) => {
@@ -117,6 +117,6 @@ test('typing an arrow in the editor writes the arrow to disk', async ({ page }) 
   expect(saved).not.toContain('&lt;')
   // The untouched arrows elsewhere in the file are still arrows too.
   expect(saved).toContain(SENTENCE)
-  expect(saved).toContain('| Rev1 -> Rev2 | 90 / 10 |')
+  expect(saved).toContain('| Bed1 -> Bed2 | 70 / 30 |')
   await page.screenshot({ path: `${SCREENSHOT_DIR}/editor-after-save.png`, fullPage: false })
 })

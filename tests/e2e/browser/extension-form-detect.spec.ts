@@ -191,9 +191,9 @@ for (const c of WALLET_CASES) {
 /**
  * A saved login filled with nobody in the form (an agent's fill_login, content-fill.ts fillLogin):
  * a sign-in gets both, and a sign-up gets the password in every new-password field (an agent making
- * an account with the password Walnut generated and saved first; 2026-12-18 a Mozilla sign-up page,
- * one new-password field and no username, filled nothing). A password change never gets the saved
- * password as its new one.
+ * an account with the password Walnut generated and saved first). A sign-up step with one
+ * new-password field and no username must be filled too, since some sites ask for the email on an
+ * earlier page. A password change never gets the saved password as its new one.
  */
 async function fillSaved(page: Page, html: string): Promise<{ filled: boolean; values: Record<string, string> }> {
   await page.setContent(`<!doctype html><html><body>${html}</body></html>`)

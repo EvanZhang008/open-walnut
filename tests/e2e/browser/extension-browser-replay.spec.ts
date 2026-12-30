@@ -4,15 +4,15 @@
  * web components/sessions/SessionBrowserReplay.tsx). Each browser action's picture is kept for a
  * configurable number of days (7 by default) and can be played back.
  *
- * A real task session's agent opens the bank's sign-in page, types an email, clicks Continue and
- * goes to the statement, through the `browser` act route, as its agent would. Each step's picture
+ * A real task session's agent opens a test site's sign-in page, types an email, clicks Continue and
+ * goes to the shelf labels, through the `browser` act route, as its agent would. Each step's picture
  * is taken by the extension after its answer and kept by Walnut. In the task's Browser view,
  * Replay plays the run back: one stop per step on a scrubber (arrow keys), Play / Pause, a list of
  * steps that says what each did (never the typed text), and Live goes back. After Stop the pill
  * turns into a grey Replay that opens it directly. Settings, Browser extension, sets the days kept:
  * Off deletes every recorded step. Every click and key is real input.
  *
- * Sites are *.bank.test, mapped to this machine by Chromium's host resolver.
+ * Sites are *.library.test, mapped to this machine by Chromium's host resolver.
  */
 import { expect, test, chromium, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
@@ -44,9 +44,9 @@ let agentTab = 0
 const site = (host: string, p: string) => `http://${host}:${port}${p}`
 
 const PAGES: Record<string, { title: string; body: string }> = {
-  '/home': { title: 'Account overview', body: '<h1 style="background:#1d6b4f;color:#fff;padding:40px">Account overview</h1><p>Checking 1,204.18</p>' },
-  '/signin': { title: 'Sign in to Test Bank', body: '<h1 style="background:#7a3b12;color:#fff;padding:40px">Sign in</h1><form action="/home"><label>Email <input id="e" name="email"></label> <button type="submit">Continue</button></form>' },
-  '/statement': { title: 'Statement for October', body: '<h1 style="background:#23408e;color:#fff;padding:60px">Statement for October</h1><table><tr><td>Rent</td><td>1,800.00</td></tr></table>' },
+  '/home': { title: 'Library overview', body: '<h1 style="background:#1d6b4f;color:#fff;padding:40px">Library overview</h1><p>Seed list: 12 packets</p>' },
+  '/signin': { title: 'Sign in to Test Library', body: '<h1 style="background:#7a3b12;color:#fff;padding:40px">Sign in</h1><form action="/home"><label>Email <input id="e" name="email"></label> <button type="submit">Continue</button></form>' },
+  '/labels': { title: 'Shelf label list', body: '<h1 style="background:#23408e;color:#fff;padding:60px">Shelf label list</h1><table><tr><td>Paper boats</td><td>18 labels</td></tr></table>' },
 }
 
 function startSites(): Promise<void> {
@@ -102,7 +102,7 @@ test.beforeAll(async ({ browser }, info) => {
     channel: 'chromium',
     headless: true,
     viewport: { width: 1100, height: 760 },
-    args: [`--disable-extensions-except=${path.join(dir, 'chrome')}`, `--load-extension=${path.join(dir, 'chrome')}`, '--host-resolver-rules=MAP *.bank.test 127.0.0.1'],
+    args: [`--disable-extensions-except=${path.join(dir, 'chrome')}`, `--load-extension=${path.join(dir, 'chrome')}`, '--host-resolver-rules=MAP *.library.test 127.0.0.1'],
   })
   let sw = ctx.serviceWorkers()[0]
   if (!sw) sw = await ctx.waitForEvent('serviceworker')
@@ -134,7 +134,7 @@ test.beforeAll(async ({ browser }, info) => {
   }, { timeout: 20_000 }).not.toBe('')
   // Any site, as by default (another agent spec may have left Ask me first).
   expect((await api.request.put(`${base}/api/v1/browser/settings`, { data: { mode: 'any' } })).ok()).toBe(true)
-  const created = await api.request.post(`${base}/api/tasks`, { data: { title: `Check the bank statement (${info.project.name})`, source: 'local', project: 'Walnut' } })
+  const created = await api.request.post(`${base}/api/tasks`, { data: { title: `Check the library shelf labels (${info.project.name})`, source: 'local', project: 'Walnut' } })
   const body = await created.json() as { task?: { id: string }; id?: string }
   taskId = body.task?.id ?? body.id ?? ''
   expect(taskId).not.toBe('')
@@ -179,28 +179,28 @@ test('an agent\'s browser steps are recorded and play back in the task\'s Browse
   await expect(column(page)).toBeVisible({ timeout: 30_000 })
 
   // The agent's run: open, type, click, go to another page.
-  const opened = await act(page, { action: 'open', url: site('login.bank.test', '/signin') })
+  const opened = await act(page, { action: 'open', url: site('login.library.test', '/signin') })
   expect(opened.status, JSON.stringify(opened.body)).toBe(200)
   agentTab = opened.body.tab
   const snap = (await act(page, { action: 'snapshot', tab: agentTab })).body.snapshot as string
-  const typed = await act(page, { action: 'type', tab: agentTab, ref: refOf(snap, /textbox "Email"/), text: 'me@bank.test' })
+  const typed = await act(page, { action: 'type', tab: agentTab, ref: refOf(snap, /textbox "Email"/), text: 'me@library.test' })
   expect(typed.status, JSON.stringify(typed.body)).toBe(200)
   const clicked = await act(page, { action: 'click', tab: agentTab, ref: refOf(snap, /button "Continue"/) })
   expect(clicked.status, JSON.stringify(clicked.body)).toBe(200)
-  expect((await act(page, { action: 'navigate', tab: agentTab, url: site('login.bank.test', '/statement') })).status).toBe(200)
+  expect((await act(page, { action: 'navigate', tab: agentTab, url: site('login.library.test', '/labels') })).status).toBe(200)
 
   // Each acting step is recorded with its picture (the snapshot, a read, is not); what was typed is not.
   await expect.poll(async () => (await steps(page)).length, { timeout: 30_000 }).toBe(4)
   const got = await steps(page)
   expect(got.map((s) => s.action)).toEqual(['open', 'type', 'click', 'navigate'])
   expect(got.map((s) => s.label)).toEqual([
-    `Open login.bank.test:${port}/signin`,
-    'Type 12 characters into textbox "Email"',
+    `Open login.library.test:${port}/signin`,
+    'Type 15 characters into textbox "Email"',
     'Click button "Continue"',
-    `Go to login.bank.test:${port}/statement`,
+    `Go to login.library.test:${port}/labels`,
   ])
   expect(got.every((s) => s.picture)).toBe(true)
-  expect(JSON.stringify(got)).not.toContain('me@bank.test')
+  expect(JSON.stringify(got)).not.toContain('me@library.test')
   const first = await page.request.get(`${base}/api/v1/browser/view/replay/frame?task=${taskId}&id=${got[0].id}`)
   const img = (await first.json()).image as string
   expect(img).toMatch(/^data:image\/jpeg;base64,/)
@@ -226,14 +226,14 @@ test('an agent\'s browser steps are recorded and play back in the task\'s Browse
   await expect(where).toContainText('step 4 of 4')
   // The step in plain words (browser-view-model.ts replayStepWords); the recorded label is its tooltip.
   const said = replay(page).getByTestId('session-browser-replay-step')
-  await expect(said).toContainText('Went to Statement for October')
-  await expect(said).toHaveAttribute('title', `Go to login.bank.test:${port}/statement`)
-  await expect(replay(page).getByTestId('session-browser-replay-title')).toHaveText('Statement for October')
+  await expect(said).toContainText('Went to Shelf label list')
+  await expect(said).toHaveAttribute('title', `Go to login.library.test:${port}/labels`)
+  await expect(replay(page).getByTestId('session-browser-replay-title')).toHaveText('Shelf label list')
   const pic = replay(page).getByTestId('session-browser-replay-picture')
   await expect(pic).toBeVisible({ timeout: 20_000 })
   await expect(pic).toHaveAttribute('data-step', got[3].id)
   await expect(rows(page)).toHaveCount(4)
-  await expect(rows(page).nth(1)).toContainText('Typed 12 characters')
+  await expect(rows(page).nth(1)).toContainText('Typed 15 characters')
   await expect(rows(page).nth(2)).toContainText('Clicked \u201cContinue\u201d')
   // The filmstrip: a frame per step, each with its thumbnail, the last one current.
   const frames = replay(page).getByTestId('session-browser-replay-strip').locator('button')
@@ -251,10 +251,10 @@ test('an agent\'s browser steps are recorded and play back in the task\'s Browse
   await page.keyboard.press('Home')
   await expect(where).toContainText('step 1 of 4')
   await expect(pic).toHaveAttribute('data-step', got[0].id, { timeout: 20_000 })
-  await expect(replay(page).getByTestId('session-browser-replay-title')).toHaveText('Sign in to Test Bank')
+  await expect(replay(page).getByTestId('session-browser-replay-title')).toHaveText('Sign in to Test Library')
   await page.keyboard.press('ArrowRight')
   await expect(where).toContainText('step 2 of 4')
-  await expect(said).toContainText('Typed 12 characters')
+  await expect(said).toContainText('Typed 15 characters')
   await expect(said).toContainText('in \u201cEmail\u201d')
   await expect(pic).toHaveAttribute('data-step', got[1].id, { timeout: 20_000 })
   // A step in the list goes to it, and the filmstrip and the ruler show the same step.
@@ -337,10 +337,10 @@ test('an agent\'s browser steps are recorded and play back in the task\'s Browse
   // A new step while the replay is open at its last step: it follows.
   await press(page, scrub)
   await page.keyboard.press('End')
-  expect((await act(page, { action: 'navigate', tab: agentTab, url: site('login.bank.test', '/home') })).status).toBe(200)
+  expect((await act(page, { action: 'navigate', tab: agentTab, url: site('login.library.test', '/home') })).status).toBe(200)
   await expect(rows(page)).toHaveCount(5, { timeout: 20_000 })
   await expect(where).toContainText('step 5 of 5')
-  await expect(replay(page).getByTestId('session-browser-replay-title')).toHaveText('Account overview')
+  await expect(replay(page).getByTestId('session-browser-replay-title')).toHaveText('Library overview')
 
   // Live goes back to the live picture.
   await press(page, replay(page).getByTestId('session-browser-replay-back'))

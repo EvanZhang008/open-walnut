@@ -2,17 +2,17 @@
  * Playwright browser tests for the Files panel: markdown strikethrough correctness
  * and "resume where I left off".
  *
- * Two regressions from the 2026-07-28 report, both verified through real UI clicks:
+ * Two requirements, both verified through real UI clicks:
  *
- * 1. RENDERING — marked's default `del` tokenizer opens on a SINGLE `~`, so two
- *    unrelated approximations in one paragraph ("watching ~550K objects … cache
- *    (~20 min rebuild)") paired up and struck out everything between them,
- *    including the bold runs. Fixed by requiring `~~` on the shared marked
- *    singleton (the note renderer already did this locally).
+ * 1. RENDERING: marked's default `del` tokenizer opens on a SINGLE `~`, so two
+ *    unrelated approximations in one paragraph ("sow ~30 seeds ... water the beds
+ *    (~10 min)") would pair up and strike out everything between them,
+ *    including the bold runs. The shared marked singleton therefore requires
+ *    `~~` (the note renderer also does this locally).
  *
- * 2. RESUME — the preview pane kept no memory: reopening the Files panel showed
- *    the empty pane (then "Select a file to preview", now "No file open"), so the user had to hunt for and
- *    re-click the file every time, and it always reopened scrolled to the top.
+ * 2. RESUME: the preview pane remembers its state. Reopening the Files panel
+ *    restores the last open file and its scroll position instead of the empty
+ *    pane ("No file open"), so the file need not be found and clicked again.
  */
 import { test, expect, type Page } from '@playwright/test'
 import { goToSessionFolder, isolateUiPrefs } from './todo-panel-helpers'
@@ -89,9 +89,9 @@ test('lone ~ approximations do not strike out the paragraph', async ({ page }) =
   await explorer.locator('.sfe-name', { hasText: 'incident-report.md' }).click()
   const preview = mdPreview(explorer)
   await expect(preview).toBeVisible({ timeout: 10_000 })
-  await expect(preview).toContainText('~550K objects')
+  await expect(preview).toContainText('~400 paper bricks')
 
-  // THE regression: the whole span between `~550K` and `~20 min` used to render
+  // THE regression: the whole span between `~400` and `~5 min` used to render
   // struck out. The only strike in this file is the real `~~…~~` one. The
   // marked pipeline emits <del>; the WYSIWYG editor (now the Preview tab for
   // editable markdown) emits <s> — match either.
@@ -100,9 +100,9 @@ test('lone ~ approximations do not strike out the paragraph', async ({ page }) =
 
   // The approximations survive as literal text, and the bold run that sat inside
   // the bogus strike range is still bold (and NOT struck).
-  await expect(preview).toContainText('~694 times')
-  await expect(preview).toContainText('~20 min cold')
-  const strong = preview.locator('strong', { hasText: 'silently losing its lease' })
+  await expect(preview).toContainText('~12 times')
+  await expect(preview).toContainText('~5 min warm')
+  const strong = preview.locator('strong', { hasText: 'slowly turning its lamp and pausing' })
   await expect(strong).toHaveCount(1)
   const strikeOnBold = await strong.evaluate((el) => {
     // line-through applied by an ancestor <del> shows up on the computed style.

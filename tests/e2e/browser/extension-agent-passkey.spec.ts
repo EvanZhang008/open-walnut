@@ -1,8 +1,8 @@
 /**
  * A page in an agent's tab asks for a passkey, with the real extension in Chromium and a real site
- * that checks every answer itself (passkey-rp-site.ts). On 2026-12-03 a task told the person to
- * press Touch ID while the sign-in page sat in the agent's window behind theirs, and they saw no
- * prompt: the browser puts a passkey prompt on the tab that asked, behind the person's window.
+ * that checks every answer itself (passkey-rp-site.ts). The browser puts a passkey
+ * prompt on the tab that asked. When that tab is in the agent's window, behind the person's, they
+ * cannot see the prompt, so the tab must come up before the browser gets the request.
  *
  * A real task session (the mock CLI) opens the site in the agent window and clicks "Sign in with a
  * passkey", as its agent would. Then, with no further step of the agent's:
@@ -579,11 +579,10 @@ test('an agent\'s own request_sign_in rings the person too: the card asks, Appro
 const lateCards = async (page: Page): Promise<Array<{ id: string; what: string }>> =>
   ((await (await page.request.get(`${base}/api/v1/approvals?status=pending`)).json()) as { approvals?: Array<{ id: string; what: string }> }).approvals?.filter((a) => a.what.startsWith(`Ready to use your passkey on ${RP}`)) ?? []
 
-// 2026-12-05, real use: the notification was held by the person's Focus, the page's request ran out
-// after 4 minutes, the agent gave up waiting, and their Approve an hour later brought an expired
-// page up and woke nobody. With PASSKEY_REAL_WAIT=1 the page's own 4 minutes pass for real (a proof
-// run: the extension lets the request go, and Walnut's own timer notices); else the fixture says
-// they passed.
+// A page's request runs out after 4 minutes, and the person can answer later than that. A late
+// Approve must wake the task and lead to a fresh request, not bring up an expired page.
+// With PASSKEY_REAL_WAIT=1 the page's own 4 minutes pass for real (a proof run: the extension lets
+// the request go, and Walnut's own timer notices); else the fixture says they passed.
 test('the page stopped waiting before the person came: the card says so, their Approve wakes the task, the agent does the step again, and the tab comes up with the prompt', async ({ page }) => {
   const real = process.env.PASSKEY_REAL_WAIT === '1'
   test.setTimeout(real ? 780_000 : 300_000)

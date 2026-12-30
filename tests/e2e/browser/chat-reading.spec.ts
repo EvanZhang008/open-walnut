@@ -1,12 +1,12 @@
 /**
- * The session chat reads cleanly (2026-11-21, the UI audit of the user's own chats:
- * headings, paragraphs and lists in one dense block; the turn's "Worked for" line read like a grey footnote;
- * a VP chat drew the folder-gone notice at its top and the same failure with the same
- * button again above the composer). web/src/styles/chat-reading.css holds the layout.
+ * The session chat reads cleanly: headings, paragraphs and lists are spaced apart, not one
+ * dense block; the turn's "Worked for" line reads as a control, not a grey footnote; and a
+ * folder-gone failure shows once, not at the top and again with the same button above the
+ * composer. web/src/styles/chat-reading.css holds the layout.
  *
  * Measured here, on a long reply with every block kind:
  *   - the timeline and the composer fill the panel with its plain gutter: no centred column and
- *     no wide margins around the composer (the user, 2026-11-22); every row, code block, table and
+ *     no wide margins around the composer; every row, code block, table and
  *     the person's bubble stays inside the history (a long code line scrolls in its block);
  *   - headings follow one scale (15 px titles, 14 px bold), weight 600;
  *   - the turn's line is secondary grey (not muted), its chevron shows, and it fills on hover;
@@ -21,10 +21,10 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { MOCK_SESSION_ID as SID, mockSession, open } from './mock-session-harness';
 
 const SHOTS = process.env.CHAT_READING_SHOTS ?? '/tmp/chat-reading';
-const at = (n: number) => new Date(Date.UTC(2026, 10, 21, 6, 0, n)).toISOString();
-const SENTENCE = 'When you speak English, every chunk of the live preview was heard a second time to see if it should be Chinese, which cost about one second on each chunk.';
+const at = (n: number) => new Date(Date.UTC(2026, 10, 1, 6, 0, n)).toISOString();
+const SENTENCE = 'When the top shelf is full, every tray on the lower bench is turned a second time to see if it should be moved, which adds about one minute to each tray.';
 const REPLY = [
-  "**Today's check** (74 takes, 57 minutes of audio): nothing new was mis-heard.",
+  "**Garden check** (12 beds, 40 trays of seedlings): nothing new was out of place.",
   '',
   '## What was slow',
   '',
@@ -33,28 +33,28 @@ const REPLY = [
   `- **Fix:** ${SENTENCE}`,
   `- **Verified:** ${SENTENCE}`,
   '',
-  '### How the fixer picks a word',
+  '### How the list picks a bed',
   '',
-  `1. that one piece of transcript; ${SENTENCE}`,
-  '2. your word list;',
+  `1. that one row of the seed list; ${SENTENCE}`,
+  '2. your bed list;',
   '',
   '```ts',
   `const line = "${'a long line of code that runs well past the measure of the prose around it '.repeat(3)}";`,
   '```',
   '',
-  '| Model | First words | Full text | A note on the run that is long enough to fill the row |',
+  '| Tray | First sprouts | Full tray | A note on the tray that is long enough to fill the row |',
   '| --- | --- | --- | --- |',
-  `| small | 1.1 s | 1.4 s | ${SENTENCE} |`,
+  `| small | 3 days | 9 days | ${SENTENCE} |`,
   '',
-  `Report: /home/someone/.local/state/open-walnut/tasks/9bbc9ae1-1a69-5f9a-acb5-dbdcc13be80c/bench-adapt/report.html`,
+  `Report: /home/someone/.local/state/open-walnut/tasks/00000000-0000-4000-8000-000000000001/garden-beds/report.html`,
 ].join('\n');
 
 const HISTORY = [
-  { role: 'user', text: 'CR_ASK how did the voice check go?', timestamp: at(0) },
+  { role: 'user', text: 'CR_ASK how did the garden check go?', timestamp: at(0) },
   { role: 'assistant', text: REPLY, msgId: 'cr-a1', timestamp: at(90) },
   // The last turn ran a tool: its "Worked for" line sits near the bottom, on screen.
   { role: 'user', text: 'CR_ASK2 and the folder?', timestamp: at(100) },
-  { role: 'assistant', text: '', msgId: 'cr-a2', timestamp: at(101), tools: [{ name: 'Bash', toolUseId: 'cr-t1', input: { command: 'ls -la', description: 'List the bench folder' }, result: 'ok' }] },
+  { role: 'assistant', text: '', msgId: 'cr-a2', timestamp: at(101), tools: [{ name: 'Bash', toolUseId: 'cr-t1', input: { command: 'ls -la', description: 'List the garden folder' }, result: 'ok' }] },
   { role: 'assistant', text: 'CR_DONE The folder holds the report.', msgId: 'cr-a3', timestamp: at(150) },
 ];
 
@@ -103,7 +103,7 @@ async function noticeTexts(panel: Locator): Promise<string[]> {
 }
 
 async function mount(page: Page, width: number, record: Record<string, unknown> = {}, rpcs: Record<string, unknown> = {}) {
-  await mockSession(page, HISTORY, 'idle', undefined, { cwd: '/home/someone/projects/voice', ...record }, rpcs);
+  await mockSession(page, HISTORY, 'idle', undefined, { cwd: '/home/someone/projects/garden', ...record }, rpcs);
   const hist = await open(page);
   await page.setViewportSize({ width, height: 900 });
   await expect(hist).toContainText('CR_DONE', { timeout: 60_000 });
@@ -117,7 +117,7 @@ for (const width of [1280, 1512]) {
     const r = await proseReport(hist);
     console.log(`[chat-reading] ${width}px ${JSON.stringify(r)}`);
     // The chat fills the panel with its plain gutter: no centred column, no wide margins around
-    // the composer (decided 2026-11-22).
+    // the composer.
     expect(r.leftGap, `the prose starts at the panel's gutter (${r.leftGap} px in)`).toBeLessThanOrEqual(64);
     expect(r.rightGap, `the prose ends at the panel's gutter (${r.rightGap} px in)`).toBeLessThanOrEqual(64);
     expect(r.pre!.width, 'a code block stays in the panel').toBeLessThanOrEqual(r.column + 1);
@@ -167,7 +167,7 @@ for (const width of [1280, 1512]) {
 }
 
 test('one condition is one notice: a folder-gone session with a parked message shows one Continue button', async ({ page }) => {
-  const gone = '/home/someone/projects/voice/gone-folder';
+  const gone = '/home/someone/projects/garden/gone-folder';
   const { panel, hist } = await mount(page, 1280, {
     process_status: 'stopped', cwd: gone, cwdGone: { cwd: gone, at: new Date().toISOString(), history: 'found' },
   }, {

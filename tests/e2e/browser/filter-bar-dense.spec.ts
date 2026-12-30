@@ -1,5 +1,5 @@
 /**
- * The Filter bar on the owner's dense board (S7 to S11): 400 tasks, 30 projects, two sources, 80 tags.
+ * The Filter bar on a generated dense board (S7 to S11): many tasks, projects and tags, from two sources.
  * Page one lists the properties (then the display rows); page two one property's values, all of them,
  * behind the menu's search box. Data comes from filter-bar-fixtures.ts (`stubBoard`), never from the
  * shared fixture board.
@@ -12,12 +12,12 @@ import {
 } from './filter-bar-helpers'
 import { SHOTS, box, clipAround, focusedLabel, openHome, ownerSeeds, row, settled, stubBoard } from './filter-bar-fixtures'
 
-// 400 rows and many menu round trips: a busy machine needs more than 30s.
+// Many rows and many menu round trips: a busy machine needs more than 30s.
 test.describe.configure({ timeout: 150_000 })
 
 test.beforeAll(async () => { await fs.mkdir(SHOTS, { recursive: true }) })
 
-test.describe('Owner: dense board', () => {
+test.describe('Dense board', () => {
   test.beforeEach(async ({ page }) => {
     await stubBoard(page, ownerSeeds())
     await openHome(page)

@@ -9,7 +9,7 @@
  * board-markdown.frame.js, the page text in board-elements.frame.js. A token that
  * names no task, an id in a path and an id inside a longer code span stay text.
  *
- * Seed tasks (test-server.ts): mpwidref-7c2e (open), mpwidrf2-9b10 (done), the
+ * Seed tasks (test-server.ts, whose titles must match the ones expected here): mpwidref-7c2e (open), mpwidrf2-9b10 (done), the
  * UUID task 9c1d4e2a-… The chromium and webkit projects share one fixture server,
  * so each engine writes the Board of its own fixture task.
  */
@@ -104,7 +104,7 @@ test('task ids in the Board text and its messages become live chips', async ({ p
 
   // The page text: the bare id and the first segment are chips with the names.
   const prose = frame.locator('#sec-a p.prose')
-  await expect(prose.locator(`walnut-task[id="${OPEN_ID}"] .wn-title`)).toHaveText('Quarterly invoice reconciliation', { timeout: 20_000 })
+  await expect(prose.locator(`walnut-task[id="${OPEN_ID}"] .wn-title`)).toHaveText('Quarterly orchard watering', { timeout: 20_000 })
   await expect(prose.locator('walnut-task[id="mpwidrf2"] .wn-title')).toHaveText('Rotate the staging API keys')
   await expect(prose.locator('walnut-task[id="mpwidrf2"] .wn-phase')).toHaveText('Completed')
   await expect(prose.locator('walnut-task')).toHaveCount(2)
@@ -115,13 +115,13 @@ test('task ids in the Board text and its messages become live chips', async ({ p
 
   // The message: a bare id, a backticked id and a task-ref by a UUID segment.
   const msg = frame.locator('walnut-thread .wn-msg .wn-text').last()
-  await expect(msg.locator(`a.task-link:not(.task-link-code)[data-task-id="${OPEN_ID}"]`)).toHaveText('Quarterly invoice reconciliation', { timeout: 20_000 })
+  await expect(msg.locator(`a.task-link:not(.task-link-code)[data-task-id="${OPEN_ID}"]`)).toHaveText('Quarterly orchard watering', { timeout: 20_000 })
   await expect(msg.locator(`a.task-link[data-task-id="${DONE_ID}"]`)).toHaveText('Rotate the staging API keys')
   await expect(msg.locator(`a.task-link[data-task-id="${UUID_ID}"]`)).toHaveText('Chat order fixture')
   await expect(msg.locator('a.task-link')).toHaveCount(4)
   await expect(msg).toContainText('hash 2ac8891 and')
   await expect(msg.locator('code')).toHaveText(`git log ${OPEN_ID}`)
-  // The thread may draw its messages again as the board settles (2026-11-10 gate: the element went away mid-scroll).
+  // The thread may draw its messages again as the board settles, which can detach the element mid-scroll, so retry.
   await expect(async () => { await msg.scrollIntoViewIfNeeded({ timeout: 2_000 }) }).toPass({ timeout: 20_000 })
   await page.screenshot({ path: `${SHOTS}/${info.project.name}-board.png` })
 

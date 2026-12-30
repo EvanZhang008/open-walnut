@@ -1,45 +1,45 @@
 /**
  * Playwright: pasting rich text into the composer keeps its list structure.
  *
- * A nested numbered list copied from a wiki editor used to land in the
- * <textarea> as the clipboard's text/plain flavour: no markers, no nesting,
- * blank lines between every block (2026-09-03). The composer now rebuilds
- * markdown from the text/html flavour. Prose-only HTML must still go through
- * the browser's native paste so nothing changes for ordinary text.
+ * The text/plain flavour of a nested numbered list copied from a wiki editor
+ * has no markers, no nesting, and blank lines between every block, so the
+ * composer rebuilds markdown from the text/html flavour. Prose-only HTML must
+ * still go through the browser's native paste so nothing changes for ordinary
+ * text.
  */
 import { test, expect, type Page } from '@playwright/test';
 
-const WIKI_HTML = `<meta charset='utf-8'><p></p><p>AI</p>
+const WIKI_HTML = `<meta charset='utf-8'><p></p><p>Garden</p>
 <ol>
-  <li><p>Why EKS over SFN</p>
+  <li><p>Why beans over peas</p>
     <ol>
-      <li><p>My thinking is</p>
-        <ol><li><p>SFN is hard to test</p></li><li><p>More flexible</p></li></ol>
+      <li><p>The main reasons</p>
+        <ol><li><p>Peas are hard to reach</p></li><li><p>Longer harvest</p></li></ol>
       </li>
-      <li><p>The downside is maintenance</p></li>
+      <li><p>The downside is watering</p></li>
     </ol>
   </li>
-  <li><p>Permission</p></li>
+  <li><p>Seed list</p></li>
   <li><p></p></li>
 </ol>
-<p></p><p>Non goal :</p><ol><li><p>20h</p></li></ol>`;
+<p></p><p>Not this year :</p><ol><li><p>12 pots</p></li></ol>`;
 
 // What the same selection looks like as text/plain: every marker gone.
-const WIKI_PLAIN = '\n\nAI\n\nWhy EKS over SFN\n\nMy thinking is\n\nSFN is hard to test\n\nMore flexible\n\nThe downside is maintenance\n\nPermission\n\n\n\nNon goal :\n\n20h\n';
+const WIKI_PLAIN = '\n\nGarden\n\nWhy beans over peas\n\nThe main reasons\n\nPeas are hard to reach\n\nLonger harvest\n\nThe downside is watering\n\nSeed list\n\n\n\nNot this year :\n\n12 pots\n';
 
 const EXPECTED_MD = [
-  'AI',
+  'Garden',
   '',
-  '1. Why EKS over SFN',
-  '   1. My thinking is',
-  '      1. SFN is hard to test',
-  '      2. More flexible',
-  '   2. The downside is maintenance',
-  '2. Permission',
+  '1. Why beans over peas',
+  '   1. The main reasons',
+  '      1. Peas are hard to reach',
+  '      2. Longer harvest',
+  '   2. The downside is watering',
+  '2. Seed list',
   '',
-  'Non goal :',
+  'Not this year :',
   '',
-  '1. 20h',
+  '1. 12 pots',
 ].join('\n');
 
 /**
@@ -118,14 +118,14 @@ test.describe('Composer: rich paste keeps list structure', () => {
 });
 
 /**
- * Copying cells out of Excel pasted a SCREENSHOT of the cells: Office puts a
- * rendered picture on the clipboard next to the real HTML, and the composer's
- * image branch ran first (2026-09-04). The sniff for Office HTML now wins.
+ * Cells copied out of Excel must paste as text, not as a picture: Office puts a
+ * rendered picture on the clipboard next to the real HTML, so the sniff for
+ * Office HTML must win over the composer's image branch.
  */
 test.describe('Composer: Excel cells paste as text, not a picture', () => {
   const EXCEL_HTML = `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta name=Generator content="Microsoft Excel 15">`
     + `<style>.xl65 { mso-number-format:General; }</style></head><body><table>`
-    + `<tr><td class=xl65>Region</td><td class=xl65>Cost</td></tr><tr><td>us-west-2</td><td>412</td></tr></table></body></html>`;
+    + `<tr><td class=xl65>Plant</td><td class=xl65>Seeds</td></tr><tr><td>bean-row-2</td><td>120</td></tr></table></body></html>`;
 
   test('an Excel range becomes a markdown table and attaches no image', async ({ page }) => {
     const textarea = await openComposer(page);
@@ -134,10 +134,10 @@ test.describe('Composer: Excel cells paste as text, not a picture', () => {
 
     const result = await paste(page, '.chat-input-textarea', {
       'text/html': EXCEL_HTML,
-      'text/plain': 'Region\tCost\nus-west-2\t412',
+      'text/plain': 'Plant\tSeeds\nbean-row-2\t120',
     }, true);
     expect(result.defaultPrevented).toBe(true);
-    await expect(textarea).toHaveValue('| Region | Cost |\n| --- | --- |\n| us-west-2 | 412 |');
+    await expect(textarea).toHaveValue('| Plant | Seeds |\n| --- | --- |\n| bean-row-2 | 120 |');
     await expect(page.locator('.chat-image-preview')).toHaveCount(0);
     await page.screenshot({ path: '/tmp/composer-rich-paste/excel-as-table.png', clip: { x: 0, y: 0, width: 1280, height: 900 } });
   });

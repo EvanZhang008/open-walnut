@@ -2,11 +2,10 @@
  * A path inside a code block is a link, a line range is linked whole, and a
  * click lands the Files view on every line of the range.
  *
- * Reported 2026-10-27: a reply's Go block opened with
- * `// /workplace/<user>/remotessh/<repo>/…/pkg/remote/object.go:31-34` and the
- * user's message quoting it (``` opened mid-line, closed on the last line)
- * rendered the path wrong; in prose `…/objectmeta_validation.go:237-239` linked
- * only up to `:237`. Rule and unit matrix: tests/web/markdown/code-block-paths.test.ts.
+ * Covers a Go block that opens with a path comment (`// /…/object.go:31-34`), a
+ * user message quoting it (``` opened mid-line, closed on the last line), and a
+ * prose path ending in `:237-239`, which must not be linked only up to `:237`.
+ * Rule and unit matrix: tests/web/markdown/code-block-paths.test.ts.
  *
  * Seed: pw-codepath-session (test-server.ts), neutral paths, every file line
  * carrying a `LINE_<n>_MARKER`.
@@ -49,7 +48,7 @@ test('a path comment in a Go code block opens the file on lines 31-34', async ({
   await expect(block).toBeVisible({ timeout: 20_000 })
   const link = block.locator('a.file-link')
   await expect(link).toHaveCount(1)
-  await expect(link).toHaveText(/\/remotessh\/acme\/src\/marina\/pkg\/remote\/object\.go:31-34$/)
+  await expect(link).toHaveText(/^\/.*\/object\.go:31-34$/)
   await expect(link).toHaveAttribute('data-file-line', '31')
   await expect(link).toHaveAttribute('data-file-end-line', '34')
   // The block's text is still exactly the code (what select-and-copy yields).
@@ -60,7 +59,7 @@ test('a path comment in a Go code block opens the file on lines 31-34', async ({
 
   // The user's message: ``` opened mid-line and closed on the last line is a
   // code span to marked. Its path is one link, and no escaped markup shows.
-  const userRow = panel.locator('.markdown-body', { hasText: 'did u find it?' })
+  const userRow = panel.locator('.markdown-body', { has: page.locator(':not(pre) > code a.file-link') })
   await expect(userRow).toBeVisible()
   await expect(userRow.locator('code a.file-link')).toHaveCount(1)
   await expect(userRow.locator('code a.file-link')).toHaveAttribute('data-file-end-line', '34')
@@ -79,9 +78,9 @@ test('a path comment in a Go code block opens the file on lines 31-34', async ({
 
 test('a prose path with :237-239 is linked whole and opens on lines 237-239', async ({ page }) => {
   const panel = await openSessionPanel(page)
-  const link = panel.locator('a.file-link', { hasText: 'objectmeta_validation.go:237-239' })
+  const link = panel.locator('a.file-link', { hasText: '.go:237-239' })
   await expect(link).toHaveCount(1)
-  await expect(link).toHaveText(/objectmeta_validation\.go:237-239$/)
+  await expect(link).toHaveText(/^\/.*\.go:237-239$/)
   await expect(link).toHaveAttribute('data-file-line', '237')
   await expect(link).toHaveAttribute('data-file-end-line', '239')
   // Nothing of the range is left outside the anchor.

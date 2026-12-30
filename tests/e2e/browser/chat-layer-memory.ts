@@ -1,10 +1,9 @@
 /**
  * How much compositing memory a long session chat costs in macOS WebKit, and which layers hold it.
  *
- * 2026-12-01: the Mac app's page held 1 GB of graphics as soon as a fresh page process drew Home
- * with three long session columns (about 200 tiles of 4 MB, 800 layers), and 2.9 GB after a
- * reload in the same process. That is several times what the visible area plus WebKit's tile
- * margins should cost. Linux WebKit composites a chat differently (it does not scroll overflow on
+ * The Mac app's page can hold far more graphics memory than the visible area plus WebKit's tile
+ * margins should cost when Home shows several long session columns, and a reload in the same page
+ * process can add to it. Linux WebKit composites a chat differently (it does not scroll overflow on
  * its own layers), so only macOS WebKit can say which layers hold the memory; this spec runs on
  * GitHub's macOS runners (.github/workflows/webkit-macos-trial.yml) and prints, through the Web
  * Inspector's LayerTree domain, every composited layer: its size, backing memory, the reasons
@@ -100,11 +99,11 @@ async function report(page: Page, label: string, out: Record<string, unknown>, t
 }
 
 /**
- * The layers an action makes, read every 150 ms while it runs: on Evan's Mac the page's graphics
- * grew about 480 MB an hour of use (2026-12-01, 20:43 to 00:12) while its live layers stayed near
- * 400, and the app process mapped 1,296 surfaces against 85 layers with contents. A layer that is
- * made and torn down leaves its surfaces held by the app (the full-screen sheet, 2026-11-29), so
- * what grows is the count of layers made, not the count alive. Per action: how many layers it made,
+ * The layers an action makes, read every 150 ms while it runs: the page's graphics memory can grow
+ * with use while its live layer count stays flat, and the app process can map many more surfaces
+ * than there are layers with contents. A layer that is made and torn down (the full-screen sheet,
+ * for example) can leave its surfaces held by the app, so what grows is the count of layers made,
+ * not the count alive. Per action: how many layers it made,
  * how many of those are gone again by its end, and their largest backing memory.
  */
 async function layerChurn(page: Page, label: string, action: () => Promise<void>, out: Record<string, unknown>) {
@@ -228,11 +227,10 @@ export function chatLayerMemoryReport(): void {
   await fs.writeFile(file, JSON.stringify(out, null, 2));
   expect(Object.keys(out).length).toBeGreaterThan(4);
 });
-    // 2026-12-01 on Evan's Mac: Home at 2560x1378 held 1.4 to 1.8 GB of graphics while its
-    // scrollers' content added up to 25 to 100 CSS megapixels, and each in-place reload added
-    // more (1565 -> 1848 MB). One chat at 1440x900 costs 79 MB (the test above). So this walks
-    // what he does that the test above does not: his window size, reading up a long chat with
-    // the wheel, moving the window to the laptop screen and back, a visit to Org, and the
+    // Home in a large window can hold far more graphics memory than its scrollers' content
+    // explains, and each in-place reload can add more. The test above covers one chat at
+    // 1440x900 only. So this walks the steps it leaves out: a large window, reading up a long
+    // chat with the wheel, resizing to a smaller screen and back, a visit to Org, and the
     // watchdog's reload in place, three times; each step prints the layers and what macOS charges.
     test('Home at the Mac app window size: resize, a visit to Org and reloads in place', async ({ page, browserName }) => {
       test.setTimeout(600_000);
@@ -309,8 +307,7 @@ export function chatLayerMemoryReport(): void {
         await streamTools(page, Array.from({ length: 10 }, (_, i) => [`churn-tool-${i}`, `ls -la /tmp/part-${i}`, `file-${i}\n`.repeat(20)] as const));
         await page.waitForTimeout(1000);
       }, out);
-      // 2026-12-03 03:52 to 04:04 on Evan's Mac: idle, window shown, two sessions working with up
-      // to ten tool dots pulsing at once; graphics 1908 -> 2315 MB and the app's layers 851 -> 1105.
+      // Pulsing tool dots can grow graphics memory and the app's layer count even without user input.
       // Tools that run for a while, several at a time, each with its pulsing dot, then finish.
       await layerChurn(page, 'tools run a while, five at a time', async () => {
         for (let round = 0; round < 4; round++) {
@@ -381,9 +378,8 @@ export function chatLayerMemoryReport(): void {
       expect(working.goneMB, 'MB of layers cited tasks starting and stopping make and drop').toBeLessThan(2);
     });
 
-    // 2026-12-02 19:03 to 19:06 on Evan's Mac, the build with the rule above: loading one more
-    // session's history into Home took the app's layers from 467 to 1205 and the page's graphics
-    // from 877 to 1356 MB at 2560x1378, and the memory notice came at 19:20. A positioned message
+    // Even with the rule above, loading one more session's history into Home can multiply the app's
+    // layers and add enough graphics memory to raise the memory notice. A positioned message
     // box that lies over an earlier composited layer is an "overlap" layer of its own, its backing
     // drawn again over the history's tiles. Per rule: the layers a long chat keeps (by reason, in
     // paint order up to the first overlap) and what a streamed code block makes and drops, so the
@@ -436,10 +432,9 @@ export function chatLayerMemoryReport(): void {
       expect(Object.keys(out).length).toBe(variants.length * 2);
     });
 
-    // 2026-12-03 03:52 to 04:04 on Evan's Mac: he was idle with Home shown while agents worked,
-    // and the page's graphics grew 400 MB with no session streaming much. Home also lists his
-    // tasks under sticky group headers, and each change of a task (its phase, its title) redraws
-    // its row. A list of tasks that agents keep changing, and the layers that makes and drops.
+    // The page's graphics memory can grow while Home is shown and agents work, even with little
+    // session streaming. Home also lists tasks under sticky group headers, and each change of a
+    // task (its phase, its title) redraws its row. A list of tasks that agents keep changing, and the layers that makes and drops.
     test('Home\'s task list while agents change tasks: layers made and dropped', async ({ page, browserName }) => {
       test.setTimeout(900_000);
       expect(browserName).toBe('webkit');
@@ -476,11 +471,11 @@ export function chatLayerMemoryReport(): void {
       }
     });
 
-    // Evan's Home has three session columns of about 840 px at 2560x1378, where agents' code lines
-    // and tables overflow and each overflowing block is a scroller WebKit composites on its own
-    // (overflowScrollingTouch, 21 MB for one block at 2x in an earlier run). One such column, read
-    // with the wheel, per rule: the layers it keeps and what reading makes and drops.
-    test('one of his Home columns: what code and table scrollers keep and drop', async ({ page, browserName }) => {
+    // Home can show several session columns side by side, where agents' code lines and tables
+    // overflow and each overflowing block is a scroller WebKit composites on its own
+    // (overflowScrollingTouch), which can cost many megabytes per block at 2x. One such column,
+    // read with the wheel, per rule: the layers it keeps and what reading makes and drops.
+    test('one Home column: what code and table scrollers keep and drop', async ({ page, browserName }) => {
       test.setTimeout(900_000);
       expect(browserName).toBe('webkit');
       const msgs: unknown[] = [];

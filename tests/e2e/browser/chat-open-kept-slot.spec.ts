@@ -2,17 +2,16 @@
  * A chat's first screen does not wait for the browser's other reads (api/client.ts
  * INTERACTIVE_RESERVED).
  *
- * 2026-11-16 22:06Z, Evan's Mac app: a chat opened beside the Org page took 3.8 s. Its first-screen
- * read spent 0.7 s on the server and about 1.25 s in the client's connection queue: all six
- * connections were held by draft saves of 3 to 12 s and remote reads of 4 to 9 s, ten more reads
- * waited ahead of it. Here forty slow reads hold every shared connection, then the chat opens: its
- * first-screen read goes out at once and its rows are drawn while the slow reads still hang. On the
- * old code the read waits behind them (25 s).
+ * Slow draft saves and remote reads can hold every shared connection, with more reads queued behind
+ * them. A first-screen read that joins that queue makes the open slow even when the server answers
+ * fast. Here forty slow reads hold every shared connection, then the chat opens: its first-screen
+ * read goes out at once and its rows are drawn while the slow reads still hang. Without the kept
+ * slot the read waits behind them.
  *
  * The class is every read the open's first screen draws from, not only its rows: the session record
- * draws the header, the mode and model and the note band over them. 2026-11-17 (composer-in-flow,
- * WebKit): the rows took the kept slot and the record waited behind the boot's forty queued reads,
- * so the chat was drawn with no note band and the band popped in 0.7 s later. So when the rows show,
+ * draws the header, the mode and model and the note band over them. If only the rows take the kept
+ * slot, the record waits behind the queued reads of the boot, so the chat is drawn with no note band
+ * and the band pops in later (composer-in-flow, WebKit). So when the rows show,
  * no read of this chat may still wait in the client's queue, except the ones named in MAY_WAIT,
  * each with the reason it is not part of the first screen. A new read of the open lands here red
  * until it takes the kept slot or earns a line there.
@@ -30,7 +29,7 @@ const SID = 'pw-history-turns-session'
 const TASK = 'pw-task-history-turns'
 
 /** Reads of this chat that may wait for a shared connection: none draws the first screen (its
- *  rows, the header, the composer and its note band). Measured 2026-11-17 on this fixture. */
+ *  rows, the header, the composer and its note band). */
 const MAY_WAIT: Array<[RegExp, string]> = [
   [/^GET \/api\/sessions\/[^/?]+\/history\?(?!.*source=streams)/, 'the full read: it may stand behind the record for a moment, and must go out all the same (below)'],
   [/^GET \/api\/sessions\/[^/?]+\/permission-decisions$/, 'the answer lines under past tool prompts: notes on rows already drawn'],
@@ -40,7 +39,7 @@ const MAY_WAIT: Array<[RegExp, string]> = [
   [/^GET \/api\/sessions\/[^/?]+\/slash-commands/, 'the "/" palette, read before it is opened, low priority'],
   [/^GET \/api\/sessions\/[^/?]+\/servers$/, 'the dev servers the session started'],
   [/^GET \/api\/sessions\/git-status\?/, 'the git glance chip'],
-  // useSessionCostPrefetch (1f97d45a47): a low-priority warm-up, so the picker's Cost toggle
+  // useSessionCostPrefetch: a low-priority warm-up, so the picker's Cost toggle
   // has a number when it is opened; the closed pill draws nothing from it.
   [/^GET \/api\/sessions\/[^/?]+\/cost$/, "the model picker's cost, warmed before the picker opens"],
 ]
@@ -56,8 +55,8 @@ test('a chat opened while every shared connection is busy reads its first screen
     if (streams && !firstScreenAt) firstScreenAt = Date.now()
     if (!streams) fullReads++
     const messages = [
-      { role: 'user', text: 'Which build broke the tests?', timestamp: '2026-11-16T08:00:00Z', msgId: 'ks-u-0' },
-      { role: 'assistant', text: 'The kept slot answer is here.', timestamp: '2026-11-16T08:00:05Z', msgId: 'ks-a-0' },
+      { role: 'user', text: 'Which shelf holds the seed list?', timestamp: '2026-01-01T08:00:00Z', msgId: 'ks-u-0' },
+      { role: 'assistant', text: 'The kept slot answer is here.', timestamp: '2026-01-01T08:00:05Z', msgId: 'ks-a-0' },
     ]
     await route.fulfill({ json: { messages, total: 2, ...(streams ? { firstPaintSource: 'snapshot' } : { cursor: 1 }) } })
   })
@@ -107,9 +106,9 @@ test('a full read cut for a first screen asks again, is drawn, and is timed from
     // The first ask is never answered: only its cut ends it.
     if (!streams && counting && ++fullReads === 1) return never()
     const messages = [
-      { role: 'user', text: 'Which build broke the tests?', timestamp: '2026-11-16T08:00:00Z', msgId: 'ks-u-0' },
-      { role: 'assistant', text: 'The kept slot answer is here.', timestamp: '2026-11-16T08:00:05Z', msgId: 'ks-a-0' },
-      ...(streams ? [] : [{ role: 'assistant', text: 'And the full read brought this.', timestamp: '2026-11-16T08:00:09Z', msgId: 'ks-a-1' }]),
+      { role: 'user', text: 'Which shelf holds the seed list?', timestamp: '2026-01-01T08:00:00Z', msgId: 'ks-u-0' },
+      { role: 'assistant', text: 'The kept slot answer is here.', timestamp: '2026-01-01T08:00:05Z', msgId: 'ks-a-0' },
+      ...(streams ? [] : [{ role: 'assistant', text: 'And the full read brought this.', timestamp: '2026-01-01T08:00:09Z', msgId: 'ks-a-1' }]),
     ]
     await route.fulfill({ json: { messages, total: messages.length, ...(streams ? { firstPaintSource: 'snapshot' } : { cursor: messages.length }) } })
   })

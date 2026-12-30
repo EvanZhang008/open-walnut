@@ -1,7 +1,7 @@
 /**
  * Playwright browser test: merged-batch bubble absorption in a BIG chat.
  *
- * THE BUG (inc-1785888617044, the 9th of this family): when several sends sit in the
+ * THE FAILURE MODE: when several sends sit in the
  * CLI's queue during one long turn, the CLI drains them into ONE prompt and logs a
  * SINGLE canonical user line — the messages joined with a single '\n'. Every defense
  * missed that one shape at once:
@@ -9,16 +9,15 @@
  *     the CLI's '\n' form never bound ⇒ walnutMessageId stayed null
  *   · no individual bubble's text equals the merged line ⇒ text multiset missed
  *   · the batch-completed ids were lost to the setActiveProcessing overwrite ⇒ ids=0
- * With zero evidence the bubbles could never be hidden: three "Delivered ✓" bubbles
- * stayed pinned BELOW newer content, in the wrong chronological order, forever.
+ * With zero evidence the bubbles can never be hidden: the "Delivered ✓" bubbles
+ * stay pinned BELOW newer content, in the wrong chronological order, forever.
  *
- * Why a BIG chat: the user reported this happens more in long chats. Turn DURATION is
- * the real driver (measured: 24% orphan rate under 30s → 84% at ≥900s, because long
- * turns give the queue time to accumulate 2+ sends). A big chat doesn't raise the RATE,
- * it makes the damage a visible WALL — up to 56 stale bubbles at once — and it stresses
- * the scan window, so both modes below run against a several-hundred-message history.
+ * Why a BIG chat: turn DURATION is the real driver, because long turns give the queue
+ * time to accumulate 2+ sends. A big chat doesn't raise the RATE, it makes the damage
+ * a visible WALL of stale bubbles, and it stresses the scan window, so both modes below
+ * run against a several-hundred-message history.
  *
- * Two modes, exactly as requested:
+ * Two modes:
  *   MODE 1 (long response): one long turn + several sends injected DURING it ⇒ the CLI
  *           merges them ⇒ history returns the merged line. All bubbles must clear.
  *   MODE 2 (short rapid turns): many quick turns, each echoing its own line ⇒ no bubble
@@ -145,10 +144,10 @@ async function mockSessionDetail(page: Page) {
 test.describe('merged-batch bubble absorption (big chat)', () => {
   test('MODE 1 — long response with 3 mid-turn sends: CLI merges them, no bubble is left pinned', async ({ page }) => {
     const base = buildBigHistory();
-    // The three sends the user makes DURING the long turn (the incident's real texts).
-    const S1 = 'also check the cache-level projection';
-    const S2 = 'we have another filter on delivery';
-    const S3 = 'discus with me first';
+    // Three sends made DURING the long turn.
+    const S1 = 'also check the seed list for the beds';
+    const S2 = 'there is another label on the shelf';
+    const S3 = 'water the beds first';
     // What the CLI logs when it drains all three into one prompt: ONE '\n'-joined line.
     const MERGED = [S1, S2, S3].join('\n');
 

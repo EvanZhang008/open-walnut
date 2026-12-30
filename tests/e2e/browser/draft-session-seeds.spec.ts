@@ -9,7 +9,7 @@
  *                                   folder, each ✦-badged, and a human's own pick
  *                                   is FINAL against every later parse
  *
- * 2026-09-24 (visible decisions): every task field the draft carries is a chip
+ * Visible decisions: every task field the draft carries is a chip
  * above the pills. A tier SEED (R8) shows as a tier chip WITHOUT ✦ (the user's own
  * "+") and no parse may overwrite it; the parse (R9) now applies its tier too, with a
  * ✦ chip, because a tier the user can see and change no longer files the task
@@ -105,7 +105,7 @@ test('project header "+" opens a draft in one click with the project AND its def
   // the task list), and the task is what makes the header — and its "+" — reachable.
   const stamp = Date.now()
   const taskRes = await page.request.post('/api/tasks', {
-    // Not pinned: a new task defaults to the pinned board (ddda11ac4), where the All
+    // Not pinned: a new task defaults to the pinned board, where the All
     // view lists it under Pinned with no project header to click.
     data: { title: `plus-seed anchor ${stamp}`, source: 'local', project: PLUS_PROJECT, pinned: false },
   })

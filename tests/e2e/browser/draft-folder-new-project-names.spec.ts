@@ -1,6 +1,6 @@
 /**
- * "A folder is a project" (2026-09-28). A team folder inside a shared checkout
- * was launched and landed in the checkout's project. Now a folder pick sets the
+ * "A folder is a project". A team folder inside a shared checkout must not land
+ * in the checkout's project, so a folder pick sets the
  * project that declares EXACTLY that folder, else a new project named after the
  * folder; when another project already has the name, the parent folder goes in
  * front (then the host, then a number). The launch stamps the new project with
@@ -59,9 +59,9 @@ async function startDraft(page: Page, panel: Locator, text: string): Promise<str
 test("a team folder inside a checkout with a project gets its own project, not the checkout's", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
   const stamp = Date.now().toString(36)
-  const checkout = folder(`hub-${stamp}`)
-  const team = folder(`hub-${stamp}`, 'teams', `marina-${stamp}`)
-  const OWNER = `Hub Agent ${stamp}`
+  const checkout = folder(`library-${stamp}`)
+  const team = folder(`library-${stamp}`, 'teams', `shelves-${stamp}`)
+  const OWNER = `Village Library ${stamp}`
   await claimFolder(page, OWNER, `${checkout}/`)
   const log = await captureDraftRequests(page)
   await loadHome(page)
@@ -73,7 +73,7 @@ test("a team folder inside a checkout with a project gets its own project, not t
   await expect(draftProjectPill(panel)).toHaveText(`New project (auto-created): ${TEAM}`)
   await panel.locator('.draft-composer-bar').screenshot({ path: `${SHOTS}/team-folder-new-project.png` })
 
-  const taskId = await startDraft(page, panel, `triage the team tickets ${stamp}`)
+  const taskId = await startDraft(page, panel, `sort the shelf labels ${stamp}`)
   const sent = await nthRequest(log, 'quickStart')
   expect(sent.project).toBe(TEAM)
   expect(sent.projectFromFolder).toBe(true)

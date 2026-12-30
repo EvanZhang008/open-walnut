@@ -372,8 +372,8 @@ test('a long message reads whole in the side panel\'s Ask card before Approve: t
     await expect(card).toBeVisible({ timeout: 60_000 })
     // The title is cut before the message's end: its last words are not in it.
     await expect(card.locator('.ext-ask-approval-what')).not.toContainText(tail)
-    // The request in words is read whole on the card, with no click (2026-11-14, the user: the
-    // summary always shows; Details only for the command).
+    // The request in words is read whole on the card, with no click: the summary always shows, and
+    // Details is only for the command.
     const detail = card.getByTestId('approval-detail-words')
     await expect(detail.locator('summary')).toHaveCount(0)
     // Read through the real view: the whole message, its last words on screen inside the card.
@@ -527,10 +527,10 @@ test('a window the page opens from the agent tab is the agent\'s, named in the c
   expect((await act(page, { action: 'close', tab: child })).body).toMatchObject({ closed: true })
 })
 
-// 2026-11-19, the user's Chrome: an agent's evaluate clicked a site's "Sign in with GitHub"; its
-// window.open made a popup window in front of him, listed as his, which the agent could not close.
-// Chrome shows the opener's window for any window a page opens itself (2026-11-20: a tab instead of
-// the popup still brought the agent window in front of him), so in an agent's own tab the page's
+// A click made by an agent's evaluate can run window.open. The popup must not cover the person's
+// window or be listed as the person's, because the agent could then not close it.
+// Chrome shows the opener's window for any window a page opens itself (a tab instead of the popup
+// still brings the agent window to the front), so in an agent's own tab the page's
 // window.open asks the extension, which opens a background tab of the agent window; the page gets a
 // stand-in window. A popup window that still comes (an early copy) is the agent's and is minimized.
 test('a popup a page opens from an evaluate is the agent\'s tab in the agent window, not a window over the person\'s', async () => {

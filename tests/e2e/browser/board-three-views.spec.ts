@@ -1,8 +1,8 @@
 /**
  * The Board's three views on the kanban fixture team (board-kanban-fixture.ts:
  * 37 cards, every live state), with board projects defined the way a lead uses
- * them: the bar reads Status | Cards | Page and opens on Status (BoardStatusView,
- * the user's pick of 2026-10-25), whose states and counts are the server's one
+ * them: the bar reads Status | Cards | Page and opens on Status (BoardStatusView),
+ * whose states and counts are the server's one
  * user status (src/core/user-status.ts), the same numbers the Org page reports;
  * a chip filters, a row opens its task on Home, and a task that moves moves its row live.
  * Cards names each card's project, a project chip shows that project's cards
@@ -35,9 +35,9 @@ const leaderHeaders = () => ({ 'x-walnut-caller-sid': team.leaderSid })
 /** Three areas of the queue: the running and prompt cards, five idle cards plus the handed back one, one done card. */
 function areas(): Record<string, { title: string; status: string; tasks: string[] }> {
   return {
-    payments: { title: 'Card payments failing', status: 'wip', tasks: [...team.running, team.perm, team.question] },
-    refunds: { title: 'Refund delays', status: 'decide', tasks: [...team.idle.slice(0, 5), team.handedBack] },
-    ledger: { title: 'Ledger drift', status: 'done', tasks: [team.done[0]] },
+    payments: { title: 'Beds need water', status: 'wip', tasks: [...team.running, team.perm, team.question] },
+    refunds: { title: 'Shelf labels', status: 'decide', tasks: [...team.idle.slice(0, 5), team.handedBack] },
+    ledger: { title: 'Oven timer', status: 'done', tasks: [team.done[0]] },
   }
 }
 
@@ -49,7 +49,7 @@ test.beforeAll(async ({}, info) => {
   api = kanbanApi(TEST_PORT, fixtureRoot)
   team = await seedKanbanTeam(api, { engine, litter })
   // The leader's first card write makes the board file (no page yet), as it does on a real team; projects need one.
-  await call(api, 'PUT', `/api/v1/tasks/${team.leader}/board/cards/${team.idle[7]}`, { summary: 'Waiting on the bank\'s reply.' }, leaderHeaders())
+  await call(api, 'PUT', `/api/v1/tasks/${team.leader}/board/cards/${team.idle[7]}`, { summary: 'Waiting on the baker\'s reply.' }, leaderHeaders())
   for (const [id, body] of Object.entries(areas())) {
     await call(api, 'PUT', `/api/v1/tasks/${team.leader}/board/projects/${id}`, body, leaderHeaders())
   }
@@ -186,7 +186,7 @@ test('Cards names each card\'s project; a project chip shows that project only, 
   const refundsChip = card(pane, a.refunds.tasks[0]).getByTestId('kanban-card-project')
   await refundsChip.click()
   const filter = pane.getByTestId('kanban-project-filter')
-  await expect(filter).toHaveText(/Project: Refund delays/)
+  await expect(filter).toHaveText(/Project: Shelf labels/)
   await expect(refundsChip).toHaveAttribute('aria-pressed', 'true')
   await expect.poll(() => shownIds(pane)).toEqual(openOf(a.refunds.tasks).sort())
   // A click on the card's chip did not open the card.
@@ -215,7 +215,7 @@ test('Cards names each card\'s project; a project chip shows that project only, 
   await filter.click()
   await expect(filter).toHaveCount(0)
   await paymentsChip.click()
-  await expect(pane.getByTestId('kanban-project-filter')).toHaveText(/Project: Card payments failing/)
+  await expect(pane.getByTestId('kanban-project-filter')).toHaveText(/Project: Beds need water/)
   await expect.poll(() => shownIds(pane)).toEqual(openOf(a.payments.tasks).sort())
   await paymentsChip.click()
   await expect(pane.getByTestId('kanban-project-filter')).toHaveCount(0)
@@ -228,8 +228,8 @@ test('the Cards pick is remembered, and a renamed or removed project changes the
   await cardsView(pane)
   expect(await page.evaluate((o) => localStorage.getItem(`walnut:board-view.v1:${o}`), team.leader)).toBe('cards')
   const a = areas()
-  await call(api, 'PUT', `/api/v1/tasks/${team.leader}/board/projects/refunds`, { ...a.refunds, title: 'Refund delays (bank side)' }, leaderHeaders())
-  await expect(card(pane, a.refunds.tasks[0]).getByTestId('kanban-card-project')).toHaveText('Refund delays (bank side)', { timeout: 15_000 })
+  await call(api, 'PUT', `/api/v1/tasks/${team.leader}/board/projects/refunds`, { ...a.refunds, title: 'Shelf labels (back room)' }, leaderHeaders())
+  await expect(card(pane, a.refunds.tasks[0]).getByTestId('kanban-card-project')).toHaveText('Shelf labels (back room)', { timeout: 15_000 })
   // A filter on a project that goes away shows every card again, never an empty board.
   await card(pane, a.payments.tasks[0]).getByTestId('kanban-card-project').click()
   await expect(pane.getByTestId('kanban-project-filter')).toBeVisible()

@@ -1,7 +1,7 @@
 /**
- * `PW_MAIL_GROUPS_DENSE=1`: 1,500 rows per account at the proportions measured on a real cache
- * (spec 14.1), NOT a round robin over the named shapes. A round robin makes Important look small and
- * even; the real inbox is dominated by a few prolific senders that are not people.
+ * `PW_MAIL_GROUPS_DENSE=1`: 1,500 rows per account at fixed, uneven proportions (spec 14.1), NOT a
+ * round robin over the named shapes. A round robin makes Important look small and even; the grouping
+ * must also hold when a few prolific senders that are not people dominate an inbox.
  *
  * Deterministic: a seeded shuffle spreads the shapes over time, so the newest page is a mix and the
  * same run twice produces the same rows. Every row carries `kind` (the generator's label for its
@@ -23,7 +23,7 @@ export const FERRY_ORG_NAMES = [
   ['Ferry Line Updates', 22], ['Brand Tide to Shore', 20], ['Terminal Services', 20], ['Quayside Facilities', 20],
   ['Fleet Office', 20], ['Berth Planning', 20], ['Timetable Office', 20], ['Cargo Desk', 20], ['Pier Canteen', 20],
 ];
-/** Names with one or two mails: about a tenth of the non-person rows, as measured. */
+/** Names with one or two mails: about a tenth of the non-person rows. */
 const FERRY_TAIL_ROWS = 73;
 
 const LAST_FIRST = [
@@ -31,8 +31,8 @@ const LAST_FIRST = [
   'Quay, Jo', 'Mast, Rowan', 'Brine, Sky', 'Cove, Lane', 'Pier, Zo\u00eb', 'Strand, Eli',
 ];
 const FERRY_MACHINE = [
-  'noreply-oncall-notifications@page.example.invalid', 'issues@tickets.example.invalid',
-  'no-reply@review.example.invalid', 'alerts@cost.example.invalid', 'notifications@change.example.invalid',
+  'noreply-lighthouse-notifications@lamp.example.invalid', 'issues@tickets.example.invalid',
+  'no-reply@shelf.example.invalid', 'alerts@oven.example.invalid', 'notifications@garden.example.invalid',
 ];
 const OTHER_NAMES = ['Morgan Keel', 'Harbour Radio', 'Ferry Friends Club', '\u6e2f\u53e3\u6e21\u8f6e'];
 
@@ -94,7 +94,7 @@ export function denseFerry(row, _me, _aliases) {
       from: { name: shape.name, address: shape.address ?? '' },
       subject: `${automated ? 'Notice' : 'Update'} ${i + 1} from ${titleOf(shape.name)}`,
       sentAt: START - (6 + i * 2.8) * HOUR,
-      // Automated mail is almost all unread (the 1,200-mail bulk case); people and orgs about half.
+      // Automated mail is almost all unread (the bulk action case); people and orgs about half.
       unread: automated ? i % 240 !== 7 : i % 2 === 0,
       ...(automated ? { bulkHeaders: AUTO } : {}),
     });

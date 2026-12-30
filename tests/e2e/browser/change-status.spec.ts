@@ -2,7 +2,7 @@
  * Change status in link tags (experiment `change_status`; web ChangePill.tsx, ChangeCard.tsx):
  *   - off, a change link pill is the plain link it always was;
  *   - on (switched while the page is open), the session header's change pill reads its status
- *     after the name, a dot in its tone (`CR-1001 · prod-w1 baking`); a GitHub pull request stays
+ *     after the name, a dot in its tone (`CR-1001 · race-1 baking`); a GitHub pull request stays
  *     the plain link, since its own pull request pill on the title row shows it;
  *   - a click opens the card under the tags list instead of the link: the review, what to read
  *     first (where it stands and who moves next), the track and the stages that ask for a look,
@@ -102,8 +102,8 @@ test('change link pills read their status, and the card opens a stage', async ({
         detail: {
           stage: url.searchParams.get('stage'),
           steps: [
-            { name: 'Integration Test prod-c01', status: 'done', note: '6 tests, 0 failed', url: 'https://tests.acme.dev/run/1' },
-            { name: 'Bake Time', status: 'waiting', note: 'fixed 12 hours' },
+            { name: 'Float test pond-one', status: 'done', note: '6 tests, 0 failed', url: 'https://tests.acme.dev/run/1' },
+            { name: 'Drying', status: 'waiting', note: 'fixed 12 hours' },
           ],
           blockers: [{ kind: 'bake', text: '6 hours 59 minutes left' }],
         },
@@ -131,7 +131,7 @@ test('change link pills read their status, and the card opens a stage', async ({
   // On, while the page is open: the status arrives in the same pills.
   await setFlag(request, true)
   await expect(crPill.locator('[data-testid="change-pill-status"]')).toBeVisible({ timeout: 15_000 })
-  await expect(crPill).toHaveText('CR-1001 · prod-w1 baking')
+  await expect(crPill).toHaveText('CR-1001 · race-1 baking')
   await expect(crPill).toHaveAttribute('data-tone', 'waiting')
   await expect(crPill).toHaveAttribute('role', 'button')
   await expect(prPill).toHaveText('app#41')
@@ -146,28 +146,28 @@ test('change link pills read their status, and the card opens a stage', async ({
   await expect(crPill).toHaveAttribute('aria-expanded', 'true')
   expect(page.url()).not.toContain('review.acme.dev')
   await expect(card.locator('[data-testid="change-card-state"]')).toHaveText('Merged')
-  await expect(card.locator('[data-testid="change-card-title"]')).toHaveText('Move the controller onto the new instance type')
+  await expect(card.locator('[data-testid="change-card-title"]')).toHaveText('Fold the paper boats from thicker paper')
   await expect(card.locator('[data-testid="change-card-facts"]')).toContainText('1/1 approvals')
   await expect(card.locator('[data-testid="change-card-facts"]')).toContainText('4 checks passed')
-  await expect(card.locator('[data-testid="change-card-now"]')).toContainText('Baking at prod-w1')
+  await expect(card.locator('[data-testid="change-card-now"]')).toContainText('Baking at race-1')
   await expect(card.locator('[data-testid="change-card-next"]')).toHaveText('Moves on by itself')
   await expect(card.locator('[data-testid="change-deploy-count"]')).toHaveText('2 of 12 deployed')
   await expect(card.locator('[data-testid="change-track"] button')).toHaveCount(12)
   const stages = card.locator('[data-testid="change-stage"]')
   await expect(stages).toHaveCount(2)
   await expect(stages.first()).toContainText('Baking')
-  await expect(stages.first().locator('button')).toHaveAttribute('title', 'Bake Time: 6 hours 59 minutes left')
+  await expect(stages.first().locator('button')).toHaveAttribute('title', 'Drying: 6 hours 59 minutes left')
   const fold = card.locator('[data-testid="change-stage-fold"]')
   await expect(fold).toHaveCount(2)
   await expect(fold.first()).toContainText('2 deployed')
   await expect(fold.last()).toContainText('8 not reached')
   await expect(card.locator('[data-testid="change-card-open"]')).toHaveAttribute('href', 'https://review.acme.dev/CR-1001')
-  await expect(card.locator('[data-testid="change-card-open-pipeline"]')).toHaveAttribute('href', 'https://pipelines.acme.dev/acme-deployer')
+  await expect(card.locator('[data-testid="change-card-open-pipeline"]')).toHaveAttribute('href', 'https://boats.example.com/paper-boat-race')
   const read = card.locator('[data-testid="change-card-read"]')
   await expect(async () => expect(await read.textContent()).toBe(await storedReadText(request))).toPass({ timeout: 15_000 })
   // A full commit hash (what a provider stores) reads short, the whole one on hover.
-  await expect(card.locator('.change-card-commit')).toHaveText('a1b2c3d')
-  await expect(card.locator('.change-card-commit')).toHaveAttribute('title', 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678')
+  await expect(card.locator('.change-card-commit')).toHaveText('0000000')
+  await expect(card.locator('.change-card-commit')).toHaveAttribute('title', '0000000000000000000000000000000000000001')
   // Under the tags list (never over its other pills), inside the window.
   const box = (await card.boundingBox())!
   const list = (await flyout.boundingBox())!
@@ -188,14 +188,14 @@ test('change link pills read their status, and the card opens a stage', async ({
   await expect(stages).toHaveCount(10)
 
   // A stage opens its steps and blockers, read live.
-  await card.locator('[data-stage="prod-w1"] > button').click()
-  const detail = card.locator('[data-stage="prod-w1"] [data-testid="change-stage-detail"]')
+  await card.locator('[data-stage="race-1"] > button').click()
+  const detail = card.locator('[data-stage="race-1"] [data-testid="change-stage-detail"]')
   await expect(detail).toBeVisible()
   await expect(detail.locator('[data-testid="change-stage-step"]')).toHaveCount(2)
-  await expect(detail.locator('[data-testid="change-stage-step"]').first()).toContainText('Integration Test prod-c01')
+  await expect(detail.locator('[data-testid="change-stage-step"]').first()).toContainText('Float test pond-one')
   await expect(detail.locator('[data-testid="change-stage-step"] .change-card-step-name').first()).toHaveAttribute('title', 'https://tests.acme.dev/run/1')
   await expect(detail.locator('.change-card-blocker')).toContainText('6 hours 59 minutes left')
-  expect(stageAsks).toEqual(['https://review.acme.dev/CR-1001|prod-w1'])
+  expect(stageAsks).toEqual(['https://review.acme.dev/CR-1001|race-1'])
   await shot(page, 'stage', card)
 
   // A press inside the card keeps it and the tags list open.
@@ -217,8 +217,8 @@ test('change link pills read their status, and the card opens a stage', async ({
   await crPill.click()
   await expect(card).toBeVisible()
   await card.locator('[data-testid="change-track"] button').nth(6).click()
-  await expect(card.locator('[data-stage="prod-w5"] [data-testid="change-stage-detail"]')).toBeVisible()
-  expect(stageAsks.at(-1)).toBe('https://review.acme.dev/CR-1001|prod-w5')
+  await expect(card.locator('[data-stage="race-5"] [data-testid="change-stage-detail"]')).toBeVisible()
+  expect(stageAsks.at(-1)).toBe('https://review.acme.dev/CR-1001|race-5')
   await flyout.click({ position: { x: 3, y: 3 } })
   await expect(card).toHaveCount(0)
   await expect(flyout).toHaveCount(1)
@@ -245,7 +245,7 @@ test('the card shows the watcher\'s latest read, and why a merged change has no 
         enabled: true,
         changes: [{
           provider: 'acme:reviews', url: 'https://review.acme.dev/CR-1001', label: 'CR-1001',
-          title: 'Move the controller onto the new instance type',
+          title: 'Fold the paper boats from thicker paper',
           review: { state: 'merged', revision: 1, approvals: { got: 1, need: 1 }, checks: { passed: 4, failed: 0, pending: 0 } },
           deployIssue: { code: 'failed', message: 'the pipeline did not answer' },
           checkedAt: new Date(Date.now() - 5_000).toISOString(),
@@ -288,7 +288,7 @@ test('an approved change whose checks still wait reads as waiting, not failed an
         enabled: true,
         changes: [{
           provider: 'acme:reviews', url: 'https://review.acme.dev/CR-1001', label: 'CR-1001',
-          title: 'Move the controller onto the new instance type',
+          title: 'Fold the paper boats from thicker paper',
           review: { state: 'approved', revision: 1, approvals: { got: 1, need: 1 }, checks: { passed: 3, failed: 0, pending: 4 } },
           checkedAt: new Date(Date.now() - 5_000).toISOString(),
         }],
