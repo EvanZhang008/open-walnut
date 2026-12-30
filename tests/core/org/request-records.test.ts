@@ -12,6 +12,7 @@ import { MADE_UP_NOW, madeUpThread, seeded } from '../../helpers/made-up-threads
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-request-records'))
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
+import { DECISION_ACK_TEXT } from '../../../src/core/org/decision-ack.js'
 import { recordsPut, withoutRecords } from '../../../src/core/org/request-records-step.js'
 import { recordsNow } from '../../../src/core/org/request-records.js'
 import { drawnRequests } from '../../../src/core/org/request-groups.js'
@@ -118,6 +119,19 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect(t.reqs.map((r: Any) => r.said)).toEqual(['snoozed'])
     const { reqs: _r, ...older } = t
     expect(recordsNow(older, Date.now()).requests.map((q) => q.said)).toEqual(['snoozed'])
+  })
+
+  it('his Acknowledge of a decision ends it: its Request is done, his press is in it, and it is at work again once the agent says so', async () => {
+    const node = `garden-acked-${++n}`, id = (await his(node, 'Is the hedge cut?')).thread.id
+    await agent(node, id, { state: 'needs', ask: 'Cut it low?', reply: 'It is two metres high.', options: [{ label: 'Low' }, { label: 'High' }], user_kind: 'user_own', user_kind_why: 'It is his garden.' })
+    const askId = (await read(node, id)).askId
+    await store.fileThreadMessage(node, { text: DECISION_ACK_TEXT, via: 'follow-up', at: now(), threadId: id, answers: { ask_id: askId } } as Any); later()
+    const t = await read(node, id), press = t.messages.at(-1), said = t.messages[0].replies.find((r: Any) => r.askId === askId)
+    expect([said.acted.how, said.acted.ended, press.act]).toEqual(['close', true, true])
+    expect(t.reqs.map((r: Any) => [r.said, r.id])).toEqual([['done', press.in]])
+    holds(t)
+    await agent(node, id, { state: 'working', reply: 'The far side is cut meanwhile.' })
+    expect((await read(node, id)).reqs.map((r: Any) => r.said)).toEqual(['wip'])
   })
 
   it('what an older release answered counts, on the next write and on the step alike', async () => {
