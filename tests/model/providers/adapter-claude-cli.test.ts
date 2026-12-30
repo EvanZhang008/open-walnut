@@ -26,10 +26,12 @@ describe('buildArgs — text-only argv on the CLI\'s own login', () => {
     expect(args).not.toContain('*');
   });
 
-  it('does not override the user\'s settings (their auth, Bedrock or subscription, applies as-is)', () => {
+  it('overrides no setting of the user\'s but their hooks (their auth, Bedrock or subscription, applies as-is)', () => {
     // The old --settings '{"env":{"CLAUDE_CODE_USE_BEDROCK":""}}' forced the
     // subscription and broke the provider for everyone whose Claude Code runs on Bedrock.
-    expect(buildArgs(opts())).not.toContain('--settings');
+    const args = buildArgs(opts());
+    expect(args.filter((a) => a === '--settings')).toHaveLength(1);
+    expect(JSON.parse(args[args.indexOf('--settings') + 1]!)).toEqual({ disableAllHooks: true });
   });
 
   it('NEVER uses --bare (that would force API-key-only)', () => {

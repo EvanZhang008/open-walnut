@@ -139,9 +139,8 @@ async function ask(question: string, input: PrivacyInput): Promise<PrivacyVerdic
       messages: [{ role: 'user', content: question }],
       config: { maxTokens: 200, ...(model ? { model } : {}) },
       signal: controller.signal,
-      // Without the CLAUDE.md files of the server's folder and the user's own (what to keep out of a
-      // repository, say): the CLI adds them to every call otherwise, and the model judged by them too.
-      selfContained: true,
+      // Each task's text is asked about once.
+      uncached: true,
       usage: { source: 'privacy-check', agentId: 'privacy-check' },
     });
     return parseVerdict(fastCallText(result, budgetMs));

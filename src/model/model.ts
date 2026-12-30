@@ -247,8 +247,8 @@ export async function sendMessage(opts: {
   purpose?: CallPurpose;
   /** `send` to have the model see the messages' pictures on every provider (AdapterCallOptions.images). */
   images?: 'send';
-  /** One turn whose prompt holds everything: no memory files, MCP servers or cache write (AdapterCallOptions.selfContained). */
-  selfContained?: boolean;
+  /** The prompt is not written to the prompt cache (AdapterCallOptions.uncached). */
+  uncached?: boolean;
   /** Record the call in the usage table under this feature (CallUsage). */
   usage?: CallUsage;
 }): Promise<ModelResult> {
@@ -259,7 +259,7 @@ export async function sendMessage(opts: {
       system: opts.system, messages: opts.messages, tools: opts.tools,
       signal: opts.signal, betas: r.betas, thinking: r.thinking, purpose: opts.purpose,
       ...(opts.images ? { images: opts.images } : {}),
-      ...(opts.selfContained ? { selfContained: true } : {}),
+      ...(opts.uncached ? { uncached: true } : {}),
       ...(verbatim ? { modelVerbatim: true } : {}),
     }));
     recordCallUsage(opts.usage, result, r.model, startedAt);

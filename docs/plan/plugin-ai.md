@@ -102,7 +102,7 @@ Walnut already has three ways to make a quick model call. Two of them are the "m
 | `src/providers/micro-claude.ts` (`runMicroClaude`) | One slim `claude -p` turn: the system prompt REPLACED, `--bare`, `--setting-sources ''`, a neutral tmp cwd, no tools unless named, auth from the CLI's own login plus the env in the user's `settings.json` | the ✦ AI task search | prefix about 133 tokens with no tools, against about 32.5k for a stock child |
 | `src/providers/micro-claude-warm.ts` | A pool of ONE pre-booted stream-json child per spec (model, system, tools, effort), single use, replaced right after takeout, reaped after 15 min idle | same, `warm: true` | 4.6 s cold to 2.0 s warm, send to result (2026-08-30 measurement) |
 | `src/providers/inline-subagent.ts` | The runner under micro-Claude, also the Personal AI's `create_subagent` tool; at most 3 at once | as named | cold path only |
-| `src/model/providers/adapter-claude-cli.ts` | The `claude_cli` provider behind `sendMessage`: `--tools ''`, but NOT slim (the user's settings and context apply), conversations via `--resume`, 3 slots, 120 s per turn | every background helper, `model.fastText` | cold boot every call |
+| `src/model/providers/adapter-claude-cli.ts` | The `claude_cli` provider behind `sendMessage`: `--tools ''`; it reads the caller's prompt only (no CLAUDE.md, MCP server or hook), while the user's other settings and sign-in apply, conversations via `--resume`, 3 slots, 120 s per turn | every background helper, `model.fastText` | cold boot every call |
 
 What this changes in the design:
 

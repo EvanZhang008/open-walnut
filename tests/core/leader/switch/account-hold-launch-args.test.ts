@@ -2,8 +2,8 @@
  * Guard: the hold a host replica puts on its account doors (holdAccountDoorsUntilLeader, and the
  * leader-counted sender that lifts it) is NOT a copy of the person's data, so no CLI launch picks
  * `--strict-mcp-config` because of it. That flag takes the person's own MCP servers away from a
- * session or a model call, which a replica of the real data must keep (only a copy drops them).
- * Four launchers choose it by asking accountDoorsClosedWhy(); folding the hold into that answer, or
+ * session or a slim run, which a replica of the real data must keep (only a copy drops them).
+ * Three launchers choose it by asking accountDoorsClosedWhy(); folding the hold into that answer, or
  * choosing the flag from another door question, would silently strip the MCP servers of every
  * session a placed plugin's machine runs.
  *
@@ -45,10 +45,10 @@ const LAUNCHERS = [
   'providers/claude-code-session.ts',
   'providers/inline-subagent.ts',
   'providers/micro-claude-warm.ts',
-  'model/providers/adapter-claude-cli.ts',
 ]
-/** Other readers of it, which choose no CLI argument. */
-const OTHER_READERS = ['core/integration-loader.ts', 'core/plugins/backend-leader-sends.ts', 'core/plugins/solo-counting.ts']
+/** Other readers of it, which choose no CLI argument by it. The model adapter always passes the flag and drops it
+ *  only for a claude that refuses it; on a copy it never does. */
+const OTHER_READERS = ['model/providers/adapter-claude-cli.ts', 'core/integration-loader.ts', 'core/plugins/backend-leader-sends.ts', 'core/plugins/solo-counting.ts']
 
 afterEach(() => {
   doors.installReplicaOutwardSender(null)
@@ -81,7 +81,7 @@ describe('every place that reads accountDoorsClosedWhy() (source)', () => {
       const text = code(path.join(SRC, file))
       const pushes = [...text.matchAll(/(?:else\s+)?if\s*\((.+?)\)\s*[\w.]+\.push\([^)]*'--strict-mcp-config'/g)].map((m) => m[1])
       expect(pushes.length, `${file} no longer pushes --strict-mcp-config under an if: update this guard`).toBeGreaterThan(0)
-      for (const cond of pushes) expect(['accountDoorsClosedWhy()', 'slim', 'opts.selfContained'], `${file}: --strict-mcp-config under (${cond})`).toContain(cond)
+      for (const cond of pushes) expect(['accountDoorsClosedWhy()', 'slim'], `${file}: --strict-mcp-config under (${cond})`).toContain(cond)
       expect(pushes, `${file} has no accountDoorsClosedWhy() push`).toContain('accountDoorsClosedWhy()')
       expect(text, `${file} must not choose arguments by the hold or the leader-counted sender`).not.toMatch(/accountDoorsGuarded|replicaSendPathInstalled|holdAccountDoorsUntilLeader|installReplicaOutwardSender/)
     }
@@ -89,7 +89,8 @@ describe('every place that reads accountDoorsClosedWhy() (source)', () => {
 
   it('every other --strict-mcp-config in src is a listed, door-free reason', () => {
     const others = all.filter((f) => !LAUNCHERS.includes(rel(f)) && /--strict-mcp-config/.test(code(f))).map(rel)
-    // The cron supervisor's relaunch keeps a flag its session already had; types.ts is a comment.
-    expect(others).toEqual(['providers/daemon-cron-supervision.ts'])
+    // The cron supervisor's relaunch keeps a flag its session already had. The model adapter always pushes it:
+    // its calls have every tool off, so no server of the person's is of use to them.
+    expect(others.sort()).toEqual(['model/providers/adapter-claude-cli.ts', 'providers/daemon-cron-supervision.ts'])
   })
 })

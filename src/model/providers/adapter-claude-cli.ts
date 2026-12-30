@@ -24,6 +24,8 @@
  *    every AWS/Anthropic variable and forced the subscription via --settings,
  *    which made the provider unusable for everyone whose Claude Code runs on
  *    Bedrock. Only CLAUDECODE (the nested-session marker) is removed.
+ *  - The caller's prompt is all the model reads: no CLAUDE.md or memory file, MCP server or hook joins it
+ *    (NO_INSTRUCTION_FILES_ENV, buildArgs).
  *  - NEVER `--bare` (that forces API-key-only and never reads the subscription).
  *  - We never read a credential VALUE anywhere — auth is entirely the CLI's job.
  *  - At most MAX_CONCURRENT_CLI turns run at once: each is a whole `claude`
@@ -100,6 +102,8 @@ export class ClaudeCliAdapter implements ProtocolAdapter {
 
   /** conversationKey → CLI session for --resume chaining. In-process only. */
   private sessions = new Map<string, CliSession>();
+  /** Claudes that refused --strict-mcp-config: their organization manages MCP, so they are started without it. */
+  private readonly managedMcp = new Set<string>();
 
   /**
    * Process gate: MAX_CONCURRENT_CLI turns at once. A turn someone waits on
@@ -311,7 +315,15 @@ export class ClaudeCliAdapter implements ProtocolAdapter {
       const standing = opts.purpose === 'background' && !opts.signal?.aborted ? standingCliVersionRefusal(asked, cli.binary) : null;
       if (standing) throw new ClaudeCliOutdatedError(standing);
       try {
-        const result = await this.execCli(cli.command, args, env, input, opts.signal, onTextDelta, opts.purpose);
+        const run = (argv: string[]) => this.execCli(cli.command, argv, env, input, opts.signal, onTextDelta, opts.purpose);
+        const withoutStrict = () => run(args.filter((a) => a !== '--strict-mcp-config'));
+        // On a copy of the person's data the flag stays whatever it costs: no server may reach their real accounts.
+        const mayDrop = !accountDoorsClosedWhy();
+        const result = mayDrop && this.managedMcp.has(cli.binary) ? await withoutStrict() : await run(args).catch((err: unknown) => {
+          if (!mayDrop || !STRICT_MCP_REFUSED.test((err as Error)?.message ?? '')) throw err;
+          this.managedMcp.add(cli.binary);
+          return withoutStrict();
+        });
         if (!result.aborted) clearCliVersionRefusal(asked);
         return result;
       } catch (err) {
@@ -328,7 +340,8 @@ export class ClaudeCliAdapter implements ProtocolAdapter {
     overridePrompt?: string,
   ): Promise<ModelResult> {
     const env = buildSpawnEnv();
-    if (opts.selfContained) Object.assign(env, SELF_CONTAINED_ENV);
+    Object.assign(env, NO_INSTRUCTION_FILES_ENV);
+    if (opts.uncached) env.DISABLE_PROMPT_CACHING = '1';
 
     const key = conversationKey(systemKeyOf(opts), opts.messages);
     const now = Date.now();
@@ -579,6 +592,9 @@ export class ClaudeCliAdapter implements ProtocolAdapter {
   }
 }
 
+/** What claude says, starting nothing, on a machine whose organization manages its MCP servers (managed-mcp.json). */
+const STRICT_MCP_REFUSED = /cannot use --strict-mcp-config/i;
+
 /** Assemble the argv for a text-only `claude -p` turn on the CLI's own login. */
 export function buildArgs(opts: AdapterCallOptions): string[] {
   const args = [
@@ -589,12 +605,12 @@ export function buildArgs(opts: AdapterCallOptions): string[] {
     // Input stays default (text): we write the whole prompt to stdin and close.
     // A call that sends its pictures adds `--input-format stream-json` (cliTurnInput).
     '--tools', '',                      // disable ALL built-in tools (deny-all)
-    // No --settings override: the user's settings.json (and so their auth) applies as-is.
+    // The caller's own prompt is all the model reads: no MCP server's tool list (every tool is off here),
+    // and no hook, which may add text of its own at the start. The user's other settings, their auth
+    // among them, apply as they are.
+    '--strict-mcp-config',
+    '--settings', '{"disableAllHooks":true}',
   ];
-  // On a copy of the person's data (closeAccountDoors) no MCP server of his own loads: they reach his real accounts.
-  if (accountDoorsClosedWhy()) args.push('--strict-mcp-config');
-  // A self-contained call has no use for one: its tools are off, and the servers' tool lists alone were 11K tokens a call.
-  else if (opts.selfContained) args.push('--strict-mcp-config');
   // The Personal AI persona replaces the CLI's default coding-agent system prompt so
   // it answers as the Personal AI, not as a code assistant. --system-prompt (replace)
   // is verified to exist in the fork.
@@ -675,8 +691,13 @@ function systemToText(system: string | TextBlockParam[]): string {
     : system.map((b) => (b.type === 'text' ? b.text : '')).join('\n');
 }
 
-/** A self-contained call: no CLAUDE.md or memory file joins it, and its prompt is not written to the prompt cache. */
-export const SELF_CONTAINED_ENV = { CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1', DISABLE_PROMPT_CACHING: '1' } as const;
+/**
+ * No CLAUDE.md or memory file joins a call of this adapter. `claude -p` adds the user's and the folder's
+ * to every prompt otherwise: about 75K tokens around a two-line one, and the model obeys them. A check
+ * that asks "is this private?" then also judged by whatever a repository's rules forbid. With
+ * the argv's --strict-mcp-config and hooks off, about 1K is left (measured 2026-12-30).
+ */
+export const NO_INSTRUCTION_FILES_ENV = { CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' } as const;
 
 /** Build the spawn env: inherit as-is (the CLI's auth lives in the env and in
  *  its settings file), drop only the nested-session marker. Never injects a credential. */

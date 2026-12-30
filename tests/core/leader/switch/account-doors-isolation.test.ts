@@ -277,6 +277,9 @@ const CLAUDE_LAUNCH_STRICT_BY: Record<string, string> = {
   'providers/claude-session-argv.ts': 'providers/claude-code-session.ts',
 }
 
+/** Launchers that load none of the person's servers anywhere, a copy or not. */
+const CLAUDE_LAUNCH_ALWAYS_STRICT = ['model/providers/adapter-claude-cli.ts']
+
 describe('every claude launcher loads none of the person\'s MCP servers on a copy', () => {
   const files: string[] = []
   const walk = (d: string) => {
@@ -291,6 +294,10 @@ describe('every claude launcher loads none of the person\'s MCP servers on a cop
   it.each(files)('%s', (rel) => {
     const by = CLAUDE_LAUNCH_STRICT_BY[rel] ?? rel
     const src = fs.readFileSync(path.join(SRC, by), 'utf-8')
+    if (CLAUDE_LAUNCH_ALWAYS_STRICT.includes(by)) {
+      expect(src, `${by}: '--strict-mcp-config' in the fixed argv`).toMatch(/const args = \[(?:(?!\n {2}\];)[\s\S])*'--strict-mcp-config'/)
+      return
+    }
     expect(src, `${by}: push '--strict-mcp-config' when accountDoorsClosedWhy() names a copy`).toMatch(/accountDoorsClosedWhy\(\)\)\s*(?:sessionArgs|args)\.push\('--strict-mcp-config'\)/)
   })
 

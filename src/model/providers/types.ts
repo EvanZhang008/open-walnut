@@ -155,11 +155,9 @@ export interface AdapterCallOptions {
    *  included: only the claude-cli adapter reads it (`--model`), for a call asked again after a refusal
    *  (refusal-fallback.ts). */
   modelVerbatim?: boolean;
-  /** The prompt holds all the model needs and nothing asks it on: one turn, no memory files, no MCP servers, no
-   *  prompt cache write. Only the claude-cli adapter reads it: `claude -p` otherwise adds the CLAUDE.md files of the
-   *  server's folder and every MCP server's tool list to each call (measured 2026-12-28: 44K tokens around a
-   *  two-word prompt) and pays the cache-write price for a prompt no later call reads. */
-  selfContained?: boolean;
+  /** No later call reads this prompt from the cache, so it is not written there (a cache write costs more than a
+   *  plain read). Only the claude-cli adapter reads it. */
+  uncached?: boolean;
 }
 
 export type CallPurpose = 'interactive' | 'background';
