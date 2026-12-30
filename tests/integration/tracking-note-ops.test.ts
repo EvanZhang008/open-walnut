@@ -275,8 +275,8 @@ describe('concurrent writers — the Log anchor is safe, a Workstreams edit is n
   async function seedWorkstreamRows(notePath: string): Promise<void> {
     const separator = '| --- | --- | --- | --- | --- |\n'
     const rows = separator
-      + '| Design review | in progress | [[task:ab12cd34]] | Sep 21 | mail: RFC v3 |\n'
-      + '| Implementation | blocked | [[task:7f0c91de]] | Sep 19 | slack: #design-review |\n'
+      + '| Shelf labels | in progress | [[task:ab12cd34]] | Sep 21 | mail: label list v3 |\n'
+      + '| Implementation | blocked | [[task:7f0c91de]] | Sep 19 | slack: #village-library |\n'
     const added = await op('note_edit', { path: notePath, old_str: separator, new_str: rows })
     expect(added.ok, added.ok ? '' : added.message).toBe(true)
   }
@@ -293,14 +293,14 @@ describe('concurrent writers — the Log anchor is safe, a Workstreams edit is n
 
     // A appends WITHOUT its stale hash. The anchor is still there, so its line
     // lands under the heading and B's line is untouched.
-    expect((await appendLog(notePathStr, 'A: RFC v3 arrived')).ok).toBe(true)
+    expect((await appendLog(notePathStr, 'A: shelf labels arrived')).ok).toBe(true)
 
     const after = await okOp('note_read', { path: notePathStr })
     const content = String(after.content)
-    expect(content).toContain('- A: RFC v3 arrived')
+    expect(content).toContain('- A: shelf labels arrived')
     expect(content).toContain('- B: newsletter, no action')
     // Newest first, directly under the heading.
-    expect(content.indexOf('- A: RFC v3 arrived')).toBeLessThan(content.indexOf('- B: newsletter, no action'))
+    expect(content.indexOf('- A: shelf labels arrived')).toBeLessThan(content.indexOf('- B: newsletter, no action'))
     expect(after.contentHash).not.toBe(aRead.contentHash)
   })
 
@@ -335,8 +335,8 @@ describe('concurrent writers — the Log anchor is safe, a Workstreams edit is n
     // B lands its row edit first, under the hash they both hold.
     expect((await op('note_edit', {
       path: notePathStr,
-      old_str: '| Design review | in progress |',
-      new_str: '| Design review | done |',
+      old_str: '| Shelf labels | in progress |',
+      new_str: '| Shelf labels | done |',
       expectedHash: staleHash,
     })).ok).toBe(true)
 
@@ -357,7 +357,7 @@ describe('concurrent writers — the Log anchor is safe, a Workstreams edit is n
     expect(message).toContain(String(current.contentHash))
 
     // B's edit survived; A's never landed.
-    expect(String(current.content)).toContain('| Design review | done |')
+    expect(String(current.content)).toContain('| Shelf labels | done |')
     expect(String(current.content)).toContain('| Implementation | blocked |')
   })
 
@@ -384,13 +384,13 @@ describe('concurrent writers — the Log anchor is safe, a Workstreams edit is n
     // The agent's edit, on its now-stale hash, must fail rather than overwrite.
     const clobber = await op('note_edit', {
       path: notePathStr,
-      old_str: '| Design review | in progress |',
-      new_str: '| Design review | done |',
+      old_str: '| Shelf labels | in progress |',
+      new_str: '| Shelf labels | done |',
       expectedHash: agentRead.contentHash,
     })
     expect(clobber.ok).toBe(false)
     expect(await noteOnDisk(notePathStr)).toContain('HUMAN: hold off, the review slipped a week.')
-    expect(await noteOnDisk(notePathStr)).toContain('| Design review | in progress |')
+    expect(await noteOnDisk(notePathStr)).toContain('| Shelf labels | in progress |')
   })
 })
 

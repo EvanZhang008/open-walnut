@@ -1,9 +1,9 @@
 /**
- * He answers a decision card in the chat, not by its button (2026-12-22, real use: the card kept asking and stayed under
- * "Waiting on him"). The session that read his words says that they answer it, on its card line (words="...") or by an op, and
- * the question ends with his message as the answer (src/core/org/asked-answer.ts). With no such word his message is
- * kept on the card and the question stays, whatever he wrote and whatever the line says: Walnut reads nothing into his words
- * (2026-12-27: two tries that did ended questions he had not answered). For every kind of decision a card holds.
+ * A decision card can be answered in the chat, not only by its button, and must then stop asking and leave the waiting
+ * list. The session that read the user's words says that they answer it, on its card line (words="...") or by an op, and
+ * the question ends with the user's message as the answer (src/core/org/asked-answer.ts). With no such word the message is
+ * kept on the card and the question stays, whatever the message or the line says: Walnut reads nothing into the words,
+ * because a guess can end a question that is not answered. For every kind of decision a card holds.
  *
  * What's real: server, routes, stores, the ops, the send path, the turn end. Mocked: constants, the
  * daemon file reader, the CLI and the side question's answer. Made-up garden data.
@@ -294,9 +294,9 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a d
   }, 120_000)
 
   it('a choice quoted out of a longer message is no pick: his answer is the whole message; the choice alone is one', async () => {
-    const PICKS = ['By hand', 'With the digger']
-    for (const [i, [words, quote, pick]] of ([['Not by hand, please, my back hurts.', 'by hand', undefined], ['With the digger only if it rains, else ask me again.', 'With the digger', undefined], ['by hand.', 'by hand', 'By hand']] as const).entries()) {
-      const id = await asked(`Trench ${i}${N}`, `How is trench ${i} dug${N}?`, PICKS)
+    const PICKS = ['Option blue', 'Option green']
+    for (const [i, [words, quote, pick]] of ([['Not option blue, the paper boat has a blue flag.', 'option blue', undefined], ['Option green only if the paper boat has two sails, else a plain sail.', 'Option green', undefined], ['option blue.', 'option blue', 'Option blue']] as const).entries()) {
+      const id = await asked(`Paper boat ${i}${N}`, `Which sail is on paper boat ${i}${N}?`, PICKS)
       await chats(id, [words], `state="wip" words="${quote}" latest="On it"`)
       const [q] = await questions(id)
       expect([q.acted?.how, q.acted?.pick?.label], words).toEqual([pick ? 'choice' : 'reply', pick])

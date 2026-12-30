@@ -224,11 +224,11 @@ beforeAll(async () => {
   base = fs.mkdtempSync(path.join(os.tmpdir(), 'whrt-'))
   writeNote('Projects/Release plan.md', '---\nid: n_rel01\n---\n# Release plan\nShip on Friday.')
   writeNote('Projects/Retro.md', RETRO)
-  writeNote('health/Checkup.md', '# Checkup\nMarble count on Friday.')
+  writeNote('drafts/Seeds.md', '# Seeds\nMarble count is twelve.')
   writeNote('_attachment/scan.md', 'ocr')
   // The pictures of the notes: one kept, one in a folder this host leaves out.
   writeNote('Projects/_attachment/diagram.png', DIAGRAM)
-  writeNote('health/_attachment/xray.png', 'left out')
+  writeNote('drafts/_attachment/leaf.png', 'left out')
   fs.mkdirSync(path.dirname(MEMORY_FILE), { recursive: true })
   fs.writeFileSync(MEMORY_FILE, '# Memory\n- deploy with the script\n')
   // The rest of the memory dir rides along (a daily log that also says "deploy script").
@@ -263,7 +263,7 @@ describe.skipIf(!BUN)("standalone daemon: reads from the host's copy while the s
     await primary.connect()
     expect((await primary.send('host.slice', { slice: slice(d) })).ok).toBe(true)
     forgetHostReplica(HOST)
-    config = { hosts: { [HOST]: { hostname: 'h', keep: { notes_exclude: ['health'] } } } }
+    config = { hosts: { [HOST]: { hostname: 'h', keep: { notes_exclude: ['drafts'] } } } }
     // The daemon keeps the pictures too (attachment-copy-v1): the round sends them after the kinds.
     const round = await syncHostReplica({ hostKey: HOST, send: primary.send, attachments: true })
     expect(round.map((r) => `${r.kind}:${r.action}`)).toEqual(['notes:synced', 'memory:synced', 'skills:synced'])
@@ -338,7 +338,7 @@ describe.skipIf(!BUN)("standalone daemon: reads from the host's copy while the s
       const remembered = await gatewayCall(d, 'search', { q: 'deploy script', types: 'memory' })
       expect(remembered.ok && remembered.result.results).toEqual([expect.objectContaining({ type: 'memory', path: 'MEMORY.md' })])
       // A left-out folder is not in the copy: its notes are the Mac's, never a plain miss (4f).
-      const leftOut = await gatewayCall(d, 'note_read', { path: 'health/Checkup' })
+      const leftOut = await gatewayCall(d, 'note_read', { path: 'drafts/Seeds' })
       expect(leftOut, JSON.stringify(leftOut)).toMatchObject({ ok: false, error: { code: 'needs_leader', message: expect.stringMatching(/kept only on your Mac/), detail: { why: 'not_kept_here' } } })
       // Its own task: written here at once, journaled for the server.
       since = Date.now()

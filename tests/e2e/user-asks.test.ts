@@ -1,8 +1,8 @@
 /**
  * The user's unanswered messages in a task's own chat, on a real server (src/core/sessions/user-asks.ts).
- * Until 2026-11-03 such a message could be missed: a worker asked a question in its own chat said it
- * would check first and report back, two compactions dropped the question, and its lead's
- * team note had counted it answered because the worker's turn ended after it.
+ * Such a message must not be missed: a worker may promise to check and report back, a compaction can
+ * drop the question, and the end of the worker's turn alone must not make its lead's team note count
+ * it as answered.
  *
  *   1. a message he types into a worker's chat is kept as an ask it owes; a retry is one; a lead's
  *      chat keeps a thread instead, and a side question nothing;
@@ -79,7 +79,7 @@ beforeAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  workerId = (await addTask({ title: 'Tunnel sign-in link', project: 'Orchard' })).task.id
+  workerId = (await addTask({ title: 'Shelf label link', project: 'Orchard' })).task.id
   leadId = (await ensureProjectLead('Orchard')).id
   await createSessionRecord(WORKER_SID, workerId, 'Orchard', WALNUT_HOME)
   await updateSessionRecord(WORKER_SID, { process_status: 'stopped' })
@@ -159,7 +159,7 @@ describe('the user asks a task owes', () => {
     const lead = (await import('../../src/core/task-manager.js')).getTask
     const text = await teamSnapshotText((await lead(leadId))!)
     expect(text).toContain('Owes the user an answer')
-    expect(text).toContain('"Tunnel sign-in link"')
+    expect(text).toContain('"Shelf label link"')
     expect(text).toContain('Can\'t scan it')
   })
 

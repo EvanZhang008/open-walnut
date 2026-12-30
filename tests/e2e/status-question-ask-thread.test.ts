@@ -1,7 +1,7 @@
 /**
  * The task's own ask lives on its thread, on a real server with only the CLI faked
- * (src/core/org/thread-report-ask.ts; seen 2026-11-20 on a task with Threads on: its thread read
- * "Done" while its ask card still waited for the user above the chat, so one ask had two entries that disagreed).
+ * (src/core/org/thread-report-ask.ts). A thread must not read "Done" while the task's ask card still
+ * waits for the user above the chat: one ask would then have two entries that disagree.
  *
  * Under the experiment task_threads, a task with two of his threads is asked where it stands; its
  * answer asks him a decision and names the thread it is about (FOR_USER_ASK_THREAD). The Threads
@@ -38,21 +38,21 @@ let base = ''
 let taskId = ''
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 
-const PRACTICE = 'th-a5c0de01'
-const READING = 'th-a5c0de02'
-const ASK = 'Design the donation record tables and the API for them, then send them here'
+const LABELS = 'th-a5c0de01'
+const SEEDS = 'th-a5c0de02'
+const ASK = 'Design the shelf label tables and the API for them, then send them here'
 
 function fixture(): OrgThread[] {
   return [
-    { id: PRACTICE, title: 'System design practice 2', titled: true, state: 'answered', reply: 'Walked through the donation flow.', createdAt: ago(60), updatedAt: ago(5),
+    { id: LABELS, title: 'Shelf label design 2', titled: true, state: 'answered', reply: 'Walked through the label flow.', createdAt: ago(60), updatedAt: ago(5),
       messages: [
-        { id: 'tm-a5c0de01', at: ago(60), text: 'Let us do system design practice', via: 'chat', answer: { text: 'The topic is a donation site.', at: ago(59) } },
+        { id: 'tm-a5c0de01', at: ago(60), text: 'Let us do the shelf label design', via: 'chat', answer: { text: 'The topic is a village library.', at: ago(59) } },
         { id: 'tm-a5c0de02', at: ago(6), text: 'Ok what next', via: 'chat' },
       ] },
     // He read its summary (he reacted 10 minutes after it; storedThreads writes the mark that says so): a line may move it. An answer he has
     // not read stays in his sight whatever the line says (status-threads-consistency.test.ts).
-    { id: READING, title: 'Reading list for the week', titled: true, state: 'answered', reply: 'Three chapters picked.', replyAt: ago(45), reactedAt: ago(35), createdAt: ago(50), updatedAt: ago(35),
-      messages: [{ id: 'tm-a5c0de03', at: ago(50), text: 'Pick my reading for the week', via: 'chat' }] },
+    { id: SEEDS, title: 'Seed list for the week', titled: true, state: 'answered', reply: 'Three packets picked.', replyAt: ago(45), reactedAt: ago(35), createdAt: ago(50), updatedAt: ago(35),
+      messages: [{ id: 'tm-a5c0de03', at: ago(50), text: 'Pick my seeds for the week', via: 'chat' }] },
   ]
 }
 
@@ -88,7 +88,7 @@ beforeAll(async () => {
   expect(put.status).toBe(200)
   // The held ask is the one-card experiment's (threads_one_card); its off case is the last test.
   await vi.waitFor(() => expect(threadsForEveryTask() && oneCardNow()).toBe(true), { timeout: 5000 })
-  taskId = (await addTask({ title: 'Interview practice', project: 'Study' })).task.id
+  taskId = (await addTask({ title: 'Library shelf labels', project: 'Library' })).task.id
   await updateTaskRaw(taskId, { phase: 'IN_PROGRESS', session_id: SID }, { source: 'test' })
   const dir = path.join(WALNUT_HOME, 'org', 'threads')
   await fs.mkdir(dir, { recursive: true })
@@ -107,9 +107,9 @@ describe('the task\'s ask lives on its thread', () => {
     const fake = fakeSession((q) => [
       'FOR_USER_STATE: needs-you',
       `FOR_USER_ASK: ${ASK}`,
-      'FOR_USER_ASK_OWN: user_own: it is his own practice design',
-      `FOR_USER_ASK_THREAD: ${refOf(q, 'Reading list for the week')}`,
-      `FOR_USER_THREAD: ${refOf(q, 'System design practice 2')} | answered | Walked through the donation flow.`,
+      'FOR_USER_ASK_OWN: user_own: it is his own label design',
+      `FOR_USER_ASK_THREAD: ${refOf(q, 'Seed list for the week')}`,
+      `FOR_USER_THREAD: ${refOf(q, 'Shelf label design 2')} | answered | Walked through the label flow.`,
     ].join('\n'))
     expect(await askStatus(taskId, SID, Date.now())).toBe(true)
     expect(fake.askSideQuestion.mock.calls[0][0] as string).toContain('FOR_USER_ASK_THREAD: <ref>')
@@ -121,7 +121,7 @@ describe('the task\'s ask lives on its thread', () => {
     expect(id).toMatch(/^ask-/)
     // Stored as the place only: no thread is stored in needs (no buzz, no overdue clock of its own).
     const stored = (await readThreads(taskId)).threads
-    expect(stored.find((t) => t.id === READING)?.reportAsk?.id).toBe(id)
+    expect(stored.find((t) => t.id === SEEDS)?.reportAsk?.id).toBe(id)
     expect(stored.filter((t) => t.state === 'needs')).toEqual([])
 
     await derive()
@@ -132,12 +132,12 @@ describe('the task\'s ask lives on its thread', () => {
     expect(status.threads?.needs ?? 0).toBe(0)
 
     const threads = await threadsRead()
-    const held = threads.find((t) => t.id === READING)!
-    expect(held).toMatchObject({ state: 'needs', askId: id, heldAsk: { id, ask: ASK, reply: 'Three chapters picked.' } })
+    const held = threads.find((t) => t.id === SEEDS)!
+    expect(held).toMatchObject({ state: 'needs', askId: id, heldAsk: { id, ask: ASK, reply: 'Three packets picked.' } })
     expect(held.reply?.startsWith(ASK)).toBe(true)
     // The other thread reads as stored: no Done, no second ask.
-    expect(threads.find((t) => t.id === PRACTICE)).toMatchObject({ state: 'answered' })
-    expect(threads.find((t) => t.id === PRACTICE)?.heldAsk).toBeUndefined()
+    expect(threads.find((t) => t.id === LABELS)).toMatchObject({ state: 'answered' })
+    expect(threads.find((t) => t.id === LABELS)?.heldAsk).toBeUndefined()
   })
 
   it('the next answer asks nothing: his question stands on the thread, until an answer says it is over and why', async () => {
@@ -154,11 +154,11 @@ describe('the task\'s ask lives on its thread', () => {
       'FOR_USER_STATE: working',
       ...more,
       'FOR_USER_NOW: Reviewing the tables he sent.',
-      `FOR_USER_THREAD: ${refOf(q, 'Reading list for the week')} | working | Reading the tables.`,
+      `FOR_USER_THREAD: ${refOf(q, 'Seed list for the week')} | working | Reading the tables.`,
     ].join('\n')
-    expect((await next()).find((t) => t.id === READING)).toMatchObject({ state: 'needs', askId: id, heldAsk: { id, ask: ASK } })
-    const threads = await next('FOR_USER_ASK_CLOSE_WHY: He picked it with his tutor.')
-    const was = threads.find((t) => t.id === READING)!
+    expect((await next()).find((t) => t.id === SEEDS)).toMatchObject({ state: 'needs', askId: id, heldAsk: { id, ask: ASK } })
+    const threads = await next('FOR_USER_ASK_CLOSE_WHY: He picked it with Alice today.')
+    const was = threads.find((t) => t.id === SEEDS)!
     expect(was.state).toBe('working')
     expect(was.heldAsk).toBeUndefined()
     expect(threads.filter((t) => t.state === 'needs')).toEqual([])
@@ -172,20 +172,20 @@ describe('the task\'s ask lives on its thread', () => {
     const at = new Date().toISOString()
     await updateTaskRaw(taskId, {
       phase: 'NEED_ACTION', phase_changed_at: at,
-      status_report: { state: 'needs', ask: 'Pick the next practice topic', ask_id: 'ask-older1', at, turn_ended_at: at, session_id: SID },
+      status_report: { state: 'needs', ask: 'Pick the next shelf label', ask_id: 'ask-older1', at, turn_ended_at: at, session_id: SID },
     }, { source: 'test' })
     await derive()
     await vi.waitFor(async () => {
       const placed = (await readThreads(taskId)).threads.filter((t) => t.reportAsk)
-      // His newest message is in the practice thread: the ask goes there.
-      expect(placed.map((t) => [t.id, t.reportAsk!.id])).toEqual([[PRACTICE, 'ask-older1']])
+      // His newest message is in the shelf label thread: the ask goes there.
+      expect(placed.map((t) => [t.id, t.reportAsk!.id])).toEqual([[LABELS, 'ask-older1']])
     }, { timeout: 5000 })
     const before = await fs.readFile(file, 'utf8')
     await derive()
     await derive()
     // Idempotent: the next derives write nothing.
     expect(await fs.readFile(file, 'utf8')).toBe(before)
-    const held = (await threadsRead()).find((t) => t.id === PRACTICE)!
+    const held = (await threadsRead()).find((t) => t.id === LABELS)!
     expect(held).toMatchObject({ state: 'needs', askId: 'ask-older1', heldAsk: { id: 'ask-older1' } })
   })
 
@@ -194,9 +194,9 @@ describe('the task\'s ask lives on its thread', () => {
     expect(put.status).toBe(200)
     await vi.waitFor(() => expect(oneCardNow()).toBe(false), { timeout: 5000 })
     // The stored place stays (an upgrade reads it again), unread.
-    expect((await readThreads(taskId)).threads.find((t) => t.id === PRACTICE)?.reportAsk?.id).toBe('ask-older1')
+    expect((await readThreads(taskId)).threads.find((t) => t.id === LABELS)?.reportAsk?.id).toBe('ask-older1')
     const threads = await threadsRead()
-    expect(threads.find((t) => t.id === PRACTICE)).toMatchObject({ state: 'answered' })
+    expect(threads.find((t) => t.id === LABELS)).toMatchObject({ state: 'answered' })
     expect(threads.every((t) => !t.heldAsk && !('one_card' in t))).toBe(true)
     await updateTaskRaw(taskId, { phase: 'IN_PROGRESS' }, { source: 'test' })
     const fake = fakeSession(() => 'FOR_USER_STATE: working\nFOR_USER_NOW: Reading.')

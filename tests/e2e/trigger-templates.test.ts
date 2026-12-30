@@ -67,8 +67,8 @@ async function call(method: string, p: string, body?: unknown, headers: Record<s
 }
 
 const CHANNELS = [
-  { id: 'C0AAAAAAA', name: 'eng-oncall' },
-  { id: 'C0BBBBBBB', name: "o'brien-team" },
+  { id: 'C0AAAAAAA', name: 'garden-bed' },
+  { id: 'C0BBBBBBB', name: "o'clock-bake" },
   // Unicode data: e-acute and two CJK characters.
   { id: 'C0CCCCCCC', name: 'caf\u00e9-\u4e2d\u6587' },
 ]
@@ -143,8 +143,8 @@ describe('listing', () => {
   })
 
   it('answers the choices for a param, filtered, and nothing for a param without choices', async () => {
-    const r = await call('GET', '/api/v1/trigger-templates/chatdemo%3Achannel-message/options?param=channel&q=eng')
-    expect(r.json.options).toEqual([{ value: 'C0AAAAAAA', label: '#eng-oncall' }])
+    const r = await call('GET', '/api/v1/trigger-templates/chatdemo%3Achannel-message/options?param=channel&q=garden')
+    expect(r.json.options).toEqual([{ value: 'C0AAAAAAA', label: '#garden-bed' }])
     const none = await call('GET', '/api/v1/trigger-templates/chatdemo%3Achannel-message/options?param=contains&q=')
     expect(none.json.options).toEqual([])
     const unknown = await call('GET', '/api/v1/trigger-templates/nope%3Ax/options?param=channel')
@@ -164,7 +164,7 @@ describe('listing', () => {
 describe('arming a template', () => {
   it('stores an ordinary check on this machine, named and described by the template', async () => {
     const r = await call('POST', '/api/v1/routines/trigger', {
-      template: 'chatdemo:channel-message', params: { channel: '#eng-oncall' }, session: taskId, wait: false,
+      template: 'chatdemo:channel-message', params: { channel: '#garden-bed' }, session: taskId, wait: false,
     })
     expect(r.status, JSON.stringify(r.json)).toBe(201)
     const job = r.json.job
@@ -172,11 +172,11 @@ describe('arming a template', () => {
     expect(job.check.host).toBe('__local__')
     expect(job.check.cwd).toBeUndefined()
     expect(job.check.maxFiresPerDay).toBe(288)
-    expect(job.check.template).toEqual({ id: 'chatdemo:channel-message', params: { channel: 'C0AAAAAAA' }, label: '#eng-oncall: new messages' })
-    expect(job.name).toBe('#eng-oncall: new messages')
-    expect(job.description).toBe('Watches #eng-oncall for new messages. Checks every 5 minutes.')
+    expect(job.check.template).toEqual({ id: 'chatdemo:channel-message', params: { channel: 'C0AAAAAAA' }, label: '#garden-bed: new messages' })
+    expect(job.name).toBe('#garden-bed: new messages')
+    expect(job.description).toBe('Watches #garden-bed for new messages. Checks every 5 minutes.')
     expect(job.schedule.everyMs).toBe(300_000)
-    expect(job.executor.config).toMatchObject({ target: taskId, prompt: 'Read each new message in #eng-oncall.' })
+    expect(job.executor.config).toMatchObject({ target: taskId, prompt: 'Read each new message in #garden-bed.' })
     expect(r.json.wait.parked).toBe(false)
     // It survives a read back from the store (normalize keeps the template).
     const back = await call('GET', `/api/v1/routines/${job.id}`)
@@ -190,8 +190,8 @@ describe('arming a template', () => {
     })
     expect(r.status, JSON.stringify(r.json)).toBe(201)
     expect(r.json.job.schedule.everyMs).toBe(900_000)
-    expect(r.json.job.description).toBe('Watches #eng-oncall for new messages. Checks every 15 minutes.')
-    expect(r.json.job.executor.config.prompt).toMatch(/^Summarize it for me\.\n\nFrom the #eng-oncall: new messages trigger/)
+    expect(r.json.job.description).toBe('Watches #garden-bed for new messages. Checks every 15 minutes.')
+    expect(r.json.job.executor.config.prompt).toMatch(/^Summarize it for me\.\n\nFrom the #garden-bed: new messages trigger/)
     expect(r.json.job.check.run).toContain('"contains":"deploy"')
   })
 
@@ -285,13 +285,13 @@ describe('arming a template', () => {
 
   it('puts the user\'s words first and keeps the template\'s own prompt after them', async () => {
     const r = await call('POST', '/api/v1/routines/trigger', {
-      template: 'chatdemo:channel-message', params: { channel: 'eng-oncall' }, session: taskId, wait: false,
+      template: 'chatdemo:channel-message', params: { channel: 'garden-bed' }, session: taskId, wait: false,
       prompt: 'Summarize each message for me.',
     })
     expect(r.status, JSON.stringify(r.json)).toBe(201)
     const prompt: string = r.json.job.executor.config.prompt
     expect(prompt.startsWith('Summarize each message for me.')).toBe(true)
-    expect(prompt).toContain('Read each new message in #eng-oncall.')
+    expect(prompt).toContain('Read each new message in #garden-bed.')
   })
 })
 

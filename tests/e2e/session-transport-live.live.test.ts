@@ -2,13 +2,13 @@
  * Live E2E test for the Unified Session Transport Layer.
  *
  * ZERO MOCKS — verifies the real pipeline end-to-end:
- *   Real server → Real SSH to devbox → Real Claude CLI on remote → JSONL streaming back
+ *   Real server → Real SSH to a remote host → Real Claude CLI on remote → JSONL streaming back
  *
  * Prerequisites:
  *   - WALNUT_LIVE_TEST=1 (env var gate)
- *   - SSH access to devbox (passwordless, BatchMode=yes)
- *   - Claude CLI installed on devbox (~/.local/bin/claude)
- *   - Real ~/.open-walnut/ config with hosts.devbox
+ *   - SSH access to the remote host under test (passwordless, BatchMode=yes)
+ *   - Claude CLI installed on that host (~/.local/bin/claude)
+ *   - Real ~/.open-walnut/ config with that host listed under hosts
  *
  * Run with:
  *   WALNUT_LIVE_TEST=1 bun --bun vitest run tests/e2e/session-transport-live.live.test.ts --config vitest.live.config.ts

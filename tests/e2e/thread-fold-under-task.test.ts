@@ -1,8 +1,7 @@
 /**
- * One subject shows once on the user's lead's Threads. On 2026-11-24 one subject was seen as two
- * cards: his VP's card was his own request with the designs' result on it (Done),
- * beside the card of the task it was handed to, which asked him to pick; he answered on the VP's
- * and the task's kept waiting.
+ * One subject shows once on the user's lead's Threads. A request handed to a task must not show as
+ * two cards, the VP's with the result on it (Done) beside the task's that asks for a pick: an
+ * answer given on the VP's card would leave the task's waiting.
  *
  *   Orchard VP (his request, its result in, naming the task) ─ "Ten panel designs" (Threads on, its card asks him)
  *
@@ -13,7 +12,7 @@
  * again (news). A result of the VP on another subject stays in his sight throughout.
  *
  * What's real: server, task store, threads store, status sync. Mocked: constants, the CLI.
- * Chinese test data is written with \u escapes (his titles of that day).
+ * Chinese test data is written with \u escapes.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -35,8 +34,8 @@ import type { OrgThread } from '../../src/core/org/threads-model.js'
 let server: Server
 let port: number
 const ids = { main: '', vp: '', ten: '', three: '', result: '', other: '', tenAsk: '' }
-const HIS_REQUEST = '\u65b0\u4efb\u52a1\u9762\u677f\u592a\u5c0f\uff0c\u8981 10 \u4e2a\u8bbe\u8ba1\u9009'
-const PICK_OF_TEN = '\u65b0\u5efa\u4efb\u52a1\u9762\u677f\uff1a10 \u4e2a\u65b9\u6848\uff0c\u8bf7\u6311\u4e00\u4e2a'
+const TEN_DESIGNS_TITLE = '\u65b0\u706f\u5854\u6a21\u578b\uff1a10 \u4e2a\u8bbe\u8ba1\u65b9\u6848'
+const PICK_OF_TEN = '\u65b0\u5efa\u706f\u5854\u6a21\u578b\uff1a10 \u4e2a\u65b9\u6848\uff0c\u8bf7\u6311\u4e00\u4e2a'
 const KIND = { user_kind: 'user_own', user_kind_why: 'A look of his own screen that only he picks' }
 // Each design says what it is in its own line (a card is refused when nothing on it says what A is).
 const PICKS = [
@@ -90,10 +89,10 @@ beforeAll(async () => {
   ids.three = (await addTask({ title: 'Three panel designs', project: 'Orchard', parent_task_id: ids.vp })).task.id
   for (const id of [ids.ten, ids.three]) await updateTaskRaw(id, { threads_on: true, phase: 'IN_PROGRESS' } as never, { emitEvent: true })
   const result = (title: string, text: string, task = ids.ten) => openNodeThread(ids.vp, { title, text, from: 'node', state: 'answered', reply: text, tasks: [task] }, `task:${ids.vp}`)
-  // His own request to the VP, handed to a task, its result in (Done): no ask of the VP's.
-  ids.result = (await result(HIS_REQUEST, 'Ten designs are on one page: /tmp/panel/ten.html')).id
+  // A request to the VP, handed to a task, its result in (Done): no ask of the VP's.
+  ids.result = (await result(TEN_DESIGNS_TITLE, 'Ten designs are on one page: /tmp/panel/ten.html')).id
   // Another result of the VP, handed to another task.
-  ids.other = (await result('Spring seed budget for the orchard: 40 trays ordered', 'Forty trays are ordered for the east rows.', ids.three)).id
+  ids.other = (await result('Spring seed list for the orchard: 40 trays labelled', 'Forty trays are labelled for the east rows.', ids.three)).id
 }, 120_000)
 
 afterAll(async () => {
@@ -103,7 +102,7 @@ afterAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 }, 60_000)
 
-describe('the 2026-11-24 VP: its result card beside the card of the task it was handed to', () => {
+describe('a VP that handed a request on: its result card beside the card of the task it was handed to', () => {
   it('before the task asks: both results of the VP are in his sight', async () => {
     const r = await vpReads()
     expect(r.inSight).toEqual([ids.result, ids.other].sort())
@@ -134,7 +133,7 @@ describe('the 2026-11-24 VP: its result card beside the card of the task it was 
   })
 
   it('he answers on the task\'s card: nothing of the subject is left for him, and the result does not come back', async () => {
-    expect((await api('POST', `/tasks/${ids.vp}/threads`, { text: '6 and 8 are fine, 9 is not', thread: ids.tenAsk })).status).toBe(200)
+    expect((await api('POST', `/tasks/${ids.vp}/threads`, { text: '2 and 5 fit the shelf, 9 does not', thread: ids.tenAsk })).status).toBe(200)
     expect((await readThreads(ids.ten)).threads.find((t) => t.id === ids.tenAsk)?.state).not.toBe('needs')
     const r = await vpReads()
     expect(r.inSight).toEqual([ids.other])

@@ -39,7 +39,7 @@ beforeAll(async () => {
   vi.spyOn(sessionRunner as unknown as { processNext(sessionId: string, mode?: string): Promise<void> }, 'processNext').mockResolvedValue(undefined)
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  taskId = (await addTask({ title: 'Spring break trip', project: 'Home' })).task.id
+  taskId = (await addTask({ title: 'Paper boat race', project: 'Home' })).task.id
 })
 
 afterAll(async () => {
@@ -93,10 +93,10 @@ describe('Threads only', () => {
   })
 })
 
-// Main and a lead too, under the experiment (2026-11-30): a leader's Threads can also be turned off.
+// Main and a lead too, under the experiment: a leader's Threads can also be turned off.
 describe('a leader\'s Threads modes', () => {
   it('Off: its prompt says so, its thread routes answer threads_off; the experiment off, it keeps them', async () => {
-    const lead = (await addTask({ title: 'Home VP', project: 'Home', source: 'local', org_role: 'lead' } as never)).task
+    const lead = (await addTask({ title: 'Garden lead', project: 'Home', source: 'local', org_role: 'lead' } as never)).task
     const res = await fetch(`${base}/api/tasks/${lead.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ threads_on: false, threads_only: null }) })
     expect(res.status).toBe(200)
     const off = await getTask(lead.id)
@@ -120,7 +120,7 @@ describe('a leader\'s Threads modes', () => {
   })
 })
 
-// The phone's route (frozen /api/v1, additive 2026-12-01): the same switch, and the rows it reads
+// The phone's route (frozen /api/v1, additive fields only): the same switch, and the rows it reads
 // the mode from carry it for Main and a lead too, never for a router.
 describe('the phone\'s /api/v1', () => {
   async function v1Patch(id: string, body: Record<string, unknown>): Promise<Response> {
@@ -132,7 +132,7 @@ describe('the phone\'s /api/v1', () => {
   }
 
   it('PATCH takes threads_only, refuses a value that is no boolean, and null clears it', async () => {
-    const id = (await addTask({ title: 'Phone trip', project: 'Home' })).task.id
+    const id = (await addTask({ title: 'Shelf labels', project: 'Home' })).task.id
     expect((await v1Patch(id, { threads_only: 'yes' })).status).toBe(400)
     // threads_only alone is an updatable field (no "at least one field" refusal).
     const only = await v1Patch(id, { threads_on: true, threads_only: true })
@@ -150,7 +150,7 @@ describe('the phone\'s /api/v1', () => {
   })
 
   it('a lead\'s row says its mode; a router\'s never carries the switch', async () => {
-    const lead = (await addTask({ title: 'Phone VP', project: 'Home', source: 'local', org_role: 'lead' } as never)).task
+    const lead = (await addTask({ title: 'Library lead', project: 'Home', source: 'local', org_role: 'lead' } as never)).task
     const res = await v1Patch(lead.id, { threads_on: true, threads_only: true })
     expect(res.status).toBe(200)
     expect((await res.json() as { task: Record<string, unknown> }).task.threads_only).toBe(true)

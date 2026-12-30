@@ -333,14 +333,14 @@ describe('Fix 4: project field E2E', () => {
     const createRes = await fetch(apiUrl('/api/tasks'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title: 'GET verify', project: 'Taxes' }),
+      body: JSON.stringify({ title: 'GET verify', project: 'Seeds' }),
     });
     const { task } = await createRes.json() as { task: { id: string; project: string } };
 
     const getRes = await fetch(apiUrl(`/api/tasks/${task.id}`));
     const body = await getRes.json() as { task: { project: string } };
 
-    expect(body.task.project).toBe('Taxes');
+    expect(body.task.project).toBe('Seeds');
   });
 
   it('PATCH updates the project', async () => {
@@ -348,11 +348,11 @@ describe('Fix 4: project field E2E', () => {
     const res = await fetch(apiUrl(`/api/tasks/${task.id}`), {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ project: 'Ai eureka' }),
+      body: JSON.stringify({ project: 'Rye order' }),
     });
     const body = await res.json() as { task: { project: string } };
 
-    expect(body.task.project).toBe('Ai eureka');
+    expect(body.task.project).toBe('Rye order');
   });
 });
 

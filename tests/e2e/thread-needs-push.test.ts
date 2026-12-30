@@ -1,6 +1,6 @@
 /**
- * A thread that waits on the user buzzes his phone, against a real server (2026-11-04, Walnut VP
- * for the user: "Evan wants no duplicates, not no reminders"; push/thread-push.ts). Each case has
+ * A thread that waits on the user buzzes his phone, against a real server (push/thread-push.ts):
+ * avoiding duplicate updates must not remove the reminder. Each case has
  * its own lead, whose session moves its threads through thread_update and thread_create; Apple's
  * service is the only stand-in, so what reaches it is what the phone would get. Every move into
  * needs logs one `thread push` line, which the cases wait on instead of a sleep. Covered: the push
@@ -32,11 +32,11 @@ import { choiceOptions } from '../helpers/choice-card.js';
 
 let server: Server;
 let root: string;
-const KIND = { user_kind: 'spending', user_kind_why: 'It buys a paid plan for the team' };
+const KIND = { user_kind: 'spending', user_kind_why: 'It buys red paint for the model' };
 /** The choices on its card, given again each time it goes back to him (an answer takes them off). */
-const PLANS = choiceOptions('Buy the team plan', 'Stay on the free tier');
+const PLANS = choiceOptions('Buy the red paint', 'Stay with plain white');
 /** The background a card handed to him carries. */
-const BG = 'The team plan costs $96 a year for five seats; the free tier caps us at two.';
+const BG = 'A tin of red paint gives the lighthouse model its stripes; without it the tower stays white.';
 /** Every `thread push` line: one per move into needs (push/thread-push.ts). */
 const lines: Array<{ threadId?: string; sent?: number; reason?: string }> = [];
 
@@ -88,17 +88,17 @@ describe('a thread that waits on him', () => {
     const lead = await newLead();
     await away(lead);
     const letters = (await listLetters()).letters.length;
-    const id = await asked(lead, 'Should we buy the paid plan?');
-    await run(lead, 'thread_update', { id, title: 'Buy the paid plan?', ask: 'Pick a plan for the team', reply: BG, options: PLANS, state: 'needs', ...KIND });
+    const id = await asked(lead, 'Should we buy the red paint?');
+    await run(lead, 'thread_update', { id, title: 'Buy the red paint?', ask: 'Pick a look for the model', reply: BG, options: PLANS, state: 'needs', ...KIND });
     expect(await pushLine(id)).toMatchObject({ sent: 1 });
     expect(sendApns).toHaveBeenCalledTimes(1);
-    expect(pushed()[0]).toMatchObject({ aps: { alert: { title: 'Buy the paid plan?', body: 'Pick a plan for the team' } }, type: 'org_thread', taskId: lead.id, threadId: id });
+    expect(pushed()[0]).toMatchObject({ aps: { alert: { title: 'Buy the red paint?', body: 'Pick a look for the model' } }, type: 'org_thread', taskId: lead.id, threadId: id });
     expect((await listLetters()).letters.length).toBe(letters);
     await buzzMark(lead, id);
 
     // Still in needs with a new summary, then answered, then pending: no new line, no buzz.
-    await run(lead, 'thread_update', { id, reply: 'Still waiting: the team plan or the solo one' });
-    await run(lead, 'thread_update', { id, state: 'answered', reply: 'Bought the team plan' });
+    await run(lead, 'thread_update', { id, reply: 'Still waiting: the red stripes or plain white' });
+    await run(lead, 'thread_update', { id, state: 'answered', reply: 'Bought the red paint' });
     await run(lead, 'thread_update', { id, state: 'pending' });
     // Back into needs: a new entry buzzes again. Its line is the second: nothing came in between.
     await run(lead, 'thread_update', { id, state: 'needs', reply: BG, options: PLANS, ...KIND });
@@ -110,12 +110,12 @@ describe('a thread that waits on him', () => {
   it('a second thread of the same absence stays quiet: one buzz per absence', async () => {
     const lead = await newLead();
     await away(lead);
-    const first = await asked(lead, 'Buy the plan?');
+    const first = await asked(lead, 'Buy the paint?');
     await run(lead, 'thread_update', { id: first, state: 'needs', reply: BG, ...KIND, options: [{ label: 'Go ahead' }, { label: 'Hold it' }] });
     expect(await pushLine(first)).toMatchObject({ sent: 1 });
     await buzzMark(lead, first);
     const second = await asked(lead, 'Renew the domain?');
-    await run(lead, 'thread_update', { id: second, state: 'needs', reply: 'The domain expires on Friday; renewing it costs $12 for a year.', ...KIND, options: [{ label: 'Go ahead' }, { label: 'Hold it' }] });
+    await run(lead, 'thread_update', { id: second, state: 'needs', reply: 'The example.com domain lapses soon; renewing it keeps the lighthouse model page online.', ...KIND, options: [{ label: 'Go ahead' }, { label: 'Hold it' }] });
     expect(await pushLine(second)).toMatchObject({ sent: 0, reason: expect.stringMatching(/another thread/) });
     expect(sendApns).toHaveBeenCalledTimes(1);
   });

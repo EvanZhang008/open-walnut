@@ -140,19 +140,19 @@ describe('Walnut opened under another name', () => {
   }
 
   it('a heartbeat teaches the server the page\'s hostname, so that browser tab stops reading as another app', async () => {
-    // The sampler saw Chrome on mac-mini.lan from 08:00 to 08:10.
+    // The sampler saw Chrome on box-one.lan from 08:00 to 08:10.
     const outsideFile = path.join(WALNUT_HOME, 'time-tracking', 'outside', `${D}.jsonl`)
     await fs.mkdir(path.dirname(outsideFile), { recursive: true })
     await fs.appendFile(outsideFile, Array.from({ length: 120 }, (_, i) => JSON.stringify({
-      date: D, ts: new Date(at(8, 0).getTime() + i * 5_000).toISOString(), durationMs: 5_000, app: 'Google Chrome', bundleId: 'com.google.Chrome', host: 'mac-mini.lan',
+      date: D, ts: new Date(at(8, 0).getTime() + i * 5_000).toISOString(), durationMs: 5_000, app: 'Google Chrome', bundleId: 'com.google.Chrome', host: 'box-one.lan',
     })).join('\n') + '\n')
     // A lease from a loopback page: the server has not seen that name yet, so it is cut.
     expect((await post('/api/time/heartbeats', { samples: [{ ts: at(8, 0).toISOString(), durationMs: 120_000, kind: 'chat' }] })).status).toBe(204)
     const before = await getJson(`/api/time/report?from=${D}&to=${D}&kinds=chat`)
     expect(before.body.totals.wholeDay).toMatchObject({ walnutMin: 0, overlapMin: 2 })
-    // The page on mac-mini.lan sends a heartbeat: from now on that site is Walnut.
-    expect(await postAs('mac-mini.lan', '/api/time/heartbeats', { samples: [{ ts: at(8, 5).toISOString(), durationMs: 60_000, kind: 'chat' }] })).toBe(204)
-    await waitForFile(path.join(WALNUT_HOME, 'time-tracking', 'outside', 'walnut-hosts.json'), (t) => t.includes('mac-mini.lan'))
+    // The page on box-one.lan sends a heartbeat: from now on that site is Walnut.
+    expect(await postAs('box-one.lan', '/api/time/heartbeats', { samples: [{ ts: at(8, 5).toISOString(), durationMs: 60_000, kind: 'chat' }] })).toBe(204)
+    await waitForFile(path.join(WALNUT_HOME, 'time-tracking', 'outside', 'walnut-hosts.json'), (t) => t.includes('box-one.lan'))
     const after = await getJson(`/api/time/report?from=${D}&to=${D}&kinds=chat`)
     expect(after.body.totals.wholeDay).toMatchObject({ walnutMin: 3, overlapMin: 0 })
   })

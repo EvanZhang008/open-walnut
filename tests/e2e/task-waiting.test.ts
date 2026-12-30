@@ -366,7 +366,7 @@ describe('wait_until: the clock', () => {
   })
 
   it('with no session to wake, the task comes back as Need Action with a red dot and a notice', async () => {
-    const created = await req('POST', '/api/tasks', { title: 'Reply from legal', project: 'p' })
+    const created = await req('POST', '/api/tasks', { title: 'Reply from library', project: 'p' })
     expect(created.status, JSON.stringify(created.json)).toBeLessThan(300)
     const id = created.json.task?.id ?? created.json.id
     const until1h = new Date(Date.now() + 3_600_000).toISOString()

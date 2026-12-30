@@ -93,8 +93,8 @@ async function expandGlob(absPattern: string): Promise<string | null> {
  * Ceiling on bytes ONE read may materialize — mirrors the real
  * DaemonFileReader.maxReadBytes(). The double MUST enforce it: without it, a test
  * that sets WALNUT_MAX_FILE_READ_BYTES to force the degradation path silently gets
- * a full read instead and passes for the wrong reason (exactly how an empty-history
- * regression for a 197 MB session reached production behind a green test).
+ * a full read instead and passes for the wrong reason, which would hide an
+ * empty-history regression for sessions larger than the ceiling.
  */
 function maxReadBytes(): number {
   const raw = process.env.WALNUT_MAX_FILE_READ_BYTES;

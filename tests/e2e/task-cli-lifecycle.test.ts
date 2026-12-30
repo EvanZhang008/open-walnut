@@ -11,7 +11,7 @@ const isolation = vi.hoisted(() => {
   const dir = `/tmp/walnut-task-cli-daemon-${process.pid}-${Date.now()}`
   process.env.WALNUT_DAEMON_DIR = dir
   // The test runs the built daemon binary as a program in that dir: the server must dial it, never
-  // take the dir over in its own process (in_process_daemon, on by default since 2026-11-24).
+  // take the dir over in its own process (in_process_daemon, on by default).
   process.env.WALNUT_IN_PROCESS_DAEMON = '0'
   return { dir, previous, previousInProcess }
 })
@@ -27,7 +27,7 @@ let daemon: ChildProcess | undefined
 let base: string
 const cliPath = process.env.WALNUT_VERIFY_CLI || path.resolve('src/cli-fast.ts')
 const streamFilePath = (sid: string) => path.join(`${isolation.dir}-streams`, `${sid}.jsonl`)
-// This machine's build: the suite runs on the Mac and on CI's Linux runners.
+// The build for the current host: the suite runs on macOS and on Linux.
 const daemonBin = path.join(process.env.WALNUT_VERIFY_DAEMON_DIR || path.resolve('dist/daemon-binaries'), HOST_DAEMON_BINARY)
 
 async function cli(name: string, args: Record<string, unknown> = {}) {
@@ -44,9 +44,9 @@ async function cli(name: string, args: Record<string, unknown> = {}) {
 }
 
 beforeAll(async () => {
-  await fs.mkdir(path.join(WALNUT_HOME, '.toolbox/bin'), { recursive: true })
+  await fs.mkdir(path.join(WALNUT_HOME, '.local/bin'), { recursive: true })
   await fs.mkdir(isolation.dir, { recursive: true })
-  await fs.writeFile(path.join(WALNUT_HOME, '.toolbox/bin/claude'),
+  await fs.writeFile(path.join(WALNUT_HOME, '.local/bin/claude'),
     `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(path.resolve('tests/providers/mock-claude.mjs'))} "$@"\n`, { mode: 0o755 })
   const port = await new Promise<number>((resolve, reject) => {
     daemon = spawn(daemonBin, ['--start'], {

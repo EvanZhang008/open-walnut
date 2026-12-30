@@ -1,12 +1,12 @@
 /**
- * The node, or he, takes a wrongly attached answer off his message (thread_update `answer_off`;
- * src/core/org/thread-answer-off.ts), and the answers job never puts it back. 2026-11-30: Walnut
- * filed the chat's next reply under his question and nothing could take it off.
+ * The node, or the person, takes a wrongly attached answer off a message (thread_update `answer_off`;
+ * src/core/org/thread-answer-off.ts), and the answers job never puts it back. The job can file an
+ * unrelated reply under a question, so there must be a way to take it off.
  *
- * Walked as in use: he types through the phone's send route, the CLI takes the line, the turn ends
- * with the runner's event and the answers job files the reply under his message. Then the session
+ * Walked as in use: a person types through the phone's send route, the CLI takes the line, the turn ends
+ * with the runner's event and the answers job files the reply under that message. Then the session
  * calls the op through the real route as itself (agent parity: a session caller is never refused for
- * being one), and he does the same through the route as a person; the next turn's answers job
+ * being one), and a person does the same through the route; the next turn's answers job
  * leaves the message without that reply, and a second take-off is refused.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -34,7 +34,7 @@ afterAll(stopFlow)
 
 const threadNow = async (id: string) => of((await readThreads(flow.taskId)).threads, id)!
 
-/** He asks; the turn answers with `reply`; the answers job files it under his message. */
+/** A person asks; the turn answers with `reply`; the answers job files it under the message. */
 async function askAndAnswer(question: string, reply: string): Promise<{ thread: string; message: string }> {
   await say(question)
   const rows = await cliTakes()
@@ -46,7 +46,7 @@ async function askAndAnswer(question: string, reply: string): Promise<{ thread: 
 
 describe('answer_off through the route', () => {
   it('the session takes the answer off as itself: the receipt says so, the thread works, the next turn leaves it off', async () => {
-    const q = await askAndAnswer('Which train reaches the coast before nine on Saturday?', WRONG)
+    const q = await askAndAnswer('Which shelf holds the spare labels for the village library?', WRONG)
     const r = await executeOp('thread_update', { id: q.thread, answer_off: q.message }, { apiBase: `${flow.base}/api/v1`, callerSid: SID, origin: LOCAL_ORIGIN })
     expect(r.ok, JSON.stringify(r)).toBe(true)
     expect(JSON.stringify(r)).toContain(`The answer under ${q.message} is off and never goes back`)
@@ -65,7 +65,7 @@ describe('answer_off through the route', () => {
     expect(JSON.stringify(again)).toContain('holds no answer')
   }, 60_000)
 
-  it('he takes one off through the same route as a person', async () => {
+  it('a person takes one off through the same route', async () => {
     const q = await askAndAnswer('When does the frost usually start here?', 'The posts go in on Monday and the wire on Tuesday.')
     const res = await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads/${q.thread}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ answer_off: q.message }) })
     expect(res.status, await res.clone().text()).toBe(200)

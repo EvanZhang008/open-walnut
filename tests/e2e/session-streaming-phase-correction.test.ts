@@ -19,7 +19,7 @@
  * SO THE FILE NOW PINS THE RETIREMENT: both streaming signals still reach the
  * server bus handlers (the emit sites and enforceStreamingPhase are untouched, and
  * enforceStreamingPhase still owns the 'error' record self-heal of incident
- * 10e7df54), but NO phase write comes out the other side, for ANY phase. If
+ * ab0007cd), but NO phase write comes out the other side, for ANY phase. If
  * someone re-points session:streaming at a real phase, these fail.
  *
  * This drives the REAL server bus handler (not the phase pure-function) by
@@ -172,7 +172,7 @@ describe('text-delta alone: session:streaming writes no phase', () => {
   });
 });
 
-// Fix C2 (incident 10e7df54): a REPLAYED delta must never raise the phase.
+// Fix C2 (incident ab0007cd): a REPLAYED delta must never raise the phase.
 // After a server restart the fresh session object has an empty stream-dedup set,
 // so a daemon-replayed text-delta passes upstream dedup and reaches
 // enforceStreamingPhase looking like live output. The tell is the persisted

@@ -20,7 +20,7 @@
  * THREE scenarios, serial, one server + one daemon + ≤2 mock CLI processes:
  *   1. send → converge (shadow): a clean turn settles the record to 'idle' and
  *      the daemon's projection AGREES (zero shadow divergences for that sid).
- *   2. incident ed347bde shape (Fix E live): result → bare init → streaming with
+ *   2. init-after-result shape (Fix E live): result → bare init → streaming with
  *      no idle between. The record must go BACK to 'running' and the task phase
  *      back to IN_PROGRESS while turn 2 streams, then converge idle/NEED_ACTION.
  *      REVERT-PROOF: disabling Fix E's init-edge block fails this scenario.
@@ -93,11 +93,11 @@ const HAVE_BIN = fs.existsSync(DAEMON_BIN) && process.platform === 'darwin' && p
 // ALWAYS send args[0]='claude' (remote-session-manager.ts startPayload), and the
 // daemon spawns it through a login shell whose preamble sources the user's
 // .zshrc — which hard-resets PATH and thereby defeats a PATH= override on the
-// daemon's env (measured: the real CLI won, and the test silently exercised the
+// daemon's env (the real CLI would win, and the test would silently exercise the
 // live model). Two things make the shim authoritative instead:
-//   1. a FAKE HOME whose `.toolbox/bin/claude` IS the shim — the daemon's own
-//      PATH bootstrap puts $HOME/.toolbox/bin FIRST, and the spawn preamble
-//      appends it again, so it wins at both stages;
+//   1. a FAKE HOME whose first bootstrap bin directory holds the shim as `claude`:
+//      the daemon's own PATH bootstrap puts that directory FIRST, and the spawn
+//      preamble appends it again, so it wins at both stages;
 //   2. SHELL=/bin/sh so the preamble's `case "$SHELL"` matches neither zsh nor
 //      bash and no RC file is sourced at all.
 // Scenario 1 asserts the mock actually won (model === 'mock-model'), so this can
@@ -233,7 +233,7 @@ beforeAll(async () => {
       env: {
         ...process.env,
         WALNUT_DAEMON_DIR: isolatedDaemon.dir,
-        // The shim lives at $HOME/.toolbox/bin/claude, which the daemon's PATH
+        // The shim lives in a bin directory under this HOME, which the daemon's PATH
         // bootstrap AND its spawn preamble both put ahead of anything else.
         HOME: fakeHome,
         // No RC sourcing (the preamble's `case "$SHELL"` matches neither branch),
@@ -412,7 +412,7 @@ describe.runIf(HAVE_BIN)('snapshot source-of-truth — live stack (real daemon +
     }
   }, 180_000)
 
-  // ── Scenario 2: incident ed347bde shape — Fix E live ──
+  // ── Scenario 2: incident ab0152cd shape — Fix E live ──
   it('2. result → bare init → streaming (no idle between): record goes BACK to running + phase IN_PROGRESS, then converges', async () => {
     expect(sid, 'scenario 1 must have produced a session').toBeTruthy()
 
@@ -444,7 +444,7 @@ describe.runIf(HAVE_BIN)('snapshot source-of-truth — live stack (real daemon +
       //     to IN_PROGRESS purely because of that init. Without Fix E's
       //     init-after-result edge nothing writes either one: the record stays
       //     idle and the task stays NEED_ACTION for turn B's whole duration —
-      //     exactly incident ed347bde, and exactly what this poll fails on.
+      //     exactly incident ab0152cd, and exactly what this poll fails on.
       const midTurn = await pollUntil(async () => {
         const r = await record(sid)
         if (r?.process_status !== 'running') return undefined

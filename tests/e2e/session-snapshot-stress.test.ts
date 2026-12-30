@@ -31,16 +31,16 @@
  *      getState snapshot has v === the stream file's byte size (fold consumed
  *      every byte; a dropped torn line would leave v short and turnActive true).
  *   3. EVENT-LOOP + MEMORY — lag sampled in the TEST process every 100ms across
- *      scenario 1, p99 asserted < 2000ms (generous: this box carries mandated
- *      security agents and other agent sessions); heapUsed delta after
+ *      scenario 1, p99 asserted < 2000ms (generous: the host may also be
+ *      running unrelated background processes); heapUsed delta after
  *      everything settles asserted < 200MB. Both numbers are REPORTED, so a
  *      regression is visible even when it stays inside the budget.
  *
- * HARD BOUNDS (law — this box has wedged on test fan-out before):
+ * HARD BOUNDS (required: unbounded test fan-out can wedge the host):
  *   - LOAD GATE in beforeAll: os.loadavg()[0] > STRESS_LOAD_CEILING skips the
  *     whole suite with an explicit message (pw-gate philosophy). A skip is an
- *     ACCEPTABLE outcome, not a failure — external load on this machine is
- *     routinely 90+, and piling six CLI processes onto that is how the Mac
+ *     ACCEPTABLE outcome, not a failure: external load on a shared machine
+ *     can be high, and piling six CLI processes onto that is how the machine
  *     wedges. Override for a deliberate run: WALNUT_STRESS_LOAD_CEILING=<n>.
  *   - ONE daemon, ≤6 concurrent CLI processes, tests serial (this file assumes
  *     serial execution — run it with --no-file-parallelism).

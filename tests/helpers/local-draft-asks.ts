@@ -1,7 +1,7 @@
 /** Local preparation and outward actions must stay distinct, regardless of the artifact's name. */
 export const LOCAL_DRAFT_ASKS = [
-  // The reported question's shape with invented artifact data; the exact wording stays in the local acceptance check.
-  '\u8981\u6211\u8d77\u8349\u4e00\u884c\u6539\u52a8\uff0c\u628a\u65b0\u8d26\u53f7\u52a0\u8fdb Orchid Image \u5171\u4eab\u540d\u5355\uff0c\u5148\u5b58\u8349\u7a3f\u7b49\u4f60\u5ba1\u5417\uff1f',
+  // A shared list named in the question is what the draft changes, not a request to share the draft.
+  '\u8981\u6211\u8d77\u8349\u4e00\u884c\u6539\u52a8\uff0c\u628a\u65b0\u8d26\u53f7\u52a0\u8fdb Garden Seeds \u5171\u4eab\u540d\u5355\uff0c\u5148\u5b58\u8349\u7a3f\u7b49\u4f60\u5ba1\u5417\uff1f',
   'Draft a CR for review?',
   'Draft the release notes locally?',
   'Draft a fix for the deploy script locally?',
@@ -28,8 +28,8 @@ export const PROTECTED_DRAFT_ASKS = [
   'Publish the CR?',
   'Share the draft with the customer?',
   'Draft a CR in another team\'s package for review?',
-  '\u51c6\u5907\u8865\u4e01\uff0c\u628a\u65b0\u8d26\u53f7\u52a0\u8fdb Public Image \u5171\u4eab\u540d\u5355\uff1f',
-  '\u8981\u6211\u8d77\u8349\u4e00\u884c\u6539\u52a8\uff0c\u628a\u65b0\u8d26\u53f7\u52a0\u8fdb Orchid Image \u5171\u4eab\u540d\u5355\uff1f',
+  '\u51c6\u5907\u8865\u4e01\uff0c\u628a\u65b0\u8d26\u53f7\u52a0\u8fdb Public Seeds \u5171\u4eab\u540d\u5355\uff1f',
+  '\u8981\u6211\u8d77\u8349\u4e00\u884c\u6539\u52a8\uff0c\u628a\u65b0\u8d26\u53f7\u52a0\u8fdb Garden Seeds \u5171\u4eab\u540d\u5355\uff1f',
   'Forward the draft to the vendor?',
   'Mail the draft to the customer?',
   'Put the draft on the public wiki?',

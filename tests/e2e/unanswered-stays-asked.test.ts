@@ -103,22 +103,22 @@ afterAll(async () => {
 
 describe('a card named for another question', () => {
   const PAINT = 'Approve 400 for the bench paint and the varnish?'
-  const BOILER = 'Restart the boiler tonight or wait for Monday?'
-  const asksBoiler = (id: string) => `FOR_USER_STATE: needs-you\nFOR_USER_ASK: ${BOILER}\nFOR_USER_ASK_OWN: irreversible: the pipes cool down\nFOR_USER_ASK_SAME: ${id}\nFOR_USER_NOW: waiting on the boiler`
+  const SPRINKLER = 'Restart the sprinkler tonight or wait for Monday?'
+  const asksSprinkler = (id: string) => `FOR_USER_STATE: needs-you\nFOR_USER_ASK: ${SPRINKLER}\nFOR_USER_ASK_OWN: irreversible: the seed bed dries out\nFOR_USER_ASK_SAME: ${id}\nFOR_USER_NOW: waiting on the sprinkler`
 
   it('with no id in the answer, the question the task put up itself stays before him, through his answer on that card and the next turn', async () => {
     const s = await subtask('Paint bench')
-    await putCard('th-ca0e0001', 'ask-boil0001', BOILER)
+    await putCard('th-ca0e0001', 'ask-spri0001', SPRINKLER)
     expect((await own(s, PAINT)).status).toBe(200)
     const mine = (await getTask(s.id)).status_report!.ask_id
-    expect(await turnEnds(s, asksBoiler('th-ca0e0001'))).toBe(true)
+    expect(await turnEnds(s, asksSprinkler('th-ca0e0001'))).toBe(true)
     expect(await status(s)).toMatchObject({ state: 'needs', ask: PAINT })
     // The session is told which question was not moved.
     expect(ridingKeys(s.sid)).toContain(`same-as:${s.id}`)
-    await replyOnThread({ viewer: lead, node: lead, threadId: 'th-ca0e0001', text: 'Restart it tonight', askId: 'ask-boil0001', by: 'human', at: new Date().toISOString() })
+    await replyOnThread({ viewer: lead, node: lead, threadId: 'th-ca0e0001', text: 'Restart it tonight', askId: 'ask-spri0001', by: 'human', at: new Date().toISOString() })
     await settle()
     await runCardAnswers()
-    expect(await turnEnds(s, 'FOR_USER_STATE: waiting\nFOR_USER_WAITING_ON: the boiler to come back up\nFOR_USER_NOW: restarting the boiler')).toBe(true)
+    expect(await turnEnds(s, 'FOR_USER_STATE: waiting\nFOR_USER_WAITING_ON: the sprinkler to come back up\nFOR_USER_NOW: restarting the sprinkler')).toBe(true)
     expect(await status(s)).toMatchObject({ state: 'needs', ask: PAINT })
     expect((await getTask(s.id)).status_report).toMatchObject({ ask: PAINT, ask_id: mine })
     expect(sent.filter((m) => m.sid === s.sid && /do not ask/i.test(m.text))).toEqual([])
@@ -126,10 +126,10 @@ describe('a card named for another question', () => {
 
   it('with the id of that question, it waits on the card', async () => {
     const s = await subtask('Paint door')
-    await putCard('th-ca0e0002', 'ask-boil0002', BOILER)
-    expect((await own(s, 'The boiler room cannot be painted before you say when it restarts.')).status).toBe(200)
+    await putCard('th-ca0e0002', 'ask-spri0002', SPRINKLER)
+    expect((await own(s, 'The sprinkler shed cannot be painted before you say when it restarts.')).status).toBe(200)
     const mine = (await getTask(s.id)).status_report!.ask_id
-    expect(await turnEnds(s, `${asksBoiler('th-ca0e0002')}\nFOR_USER_ASK_ID: ${mine}`)).toBe(true)
+    expect(await turnEnds(s, `${asksSprinkler('th-ca0e0002')}\nFOR_USER_ASK_ID: ${mine}`)).toBe(true)
     expect(await status(s)).toMatchObject({ state: 'waiting', sameAsk: { id: lead } })
     expect(ridingKeys(s.sid)).not.toContain(`same-as:${s.id}`)
   }, 60_000)

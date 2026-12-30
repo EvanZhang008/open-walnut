@@ -44,8 +44,8 @@ const agent = (method: string, p: string, body?: unknown) => http(method, p, bod
 
 const bwExport = (items: unknown[]) => JSON.stringify({ encrypted: false, folders: [], items })
 const BW_GIT = { id: 'bw-git', revisionDate: '2026-11-01T00:00:00Z', type: 1, name: 'Git host', login: { username: 'bot@example.test', password: 'git-fake-Pass-1', uris: [{ uri: 'https://git.example.test' }] } }
-const BW_NOTE = { id: 'bw-note', revisionDate: '2026-11-01T00:00:00Z', type: 2, name: 'Door code', notes: 'fake-1234' }
-const BW_ME = { id: 'bw-me', revisionDate: '2026-11-01T00:00:00Z', type: 4, name: 'Me', identity: { firstName: 'Ada' } }
+const BW_NOTE = { id: 'bw-note', revisionDate: '2026-11-01T00:00:00Z', type: 2, name: 'Shelf labels', notes: 'fake-note-1' }
+const BW_ME = { id: 'bw-me', revisionDate: '2026-11-01T00:00:00Z', type: 4, name: 'Me', identity: { firstName: 'Alice' } }
 
 beforeAll(async () => {
   process.env.WALNUT_TEST_RUN_MARK = '1'
@@ -60,8 +60,8 @@ beforeAll(async () => {
   session = (await http('POST', '/vault/setup', { passwordKey: pwKey, kdf, client: 'test' })).body.session.token
   for (const item of [
     { type: 'login', title: 'Git host', username: 'bot@example.test', password: 'git-fake-Pass-1', urls: ['git.example.test'] },
-    { type: 'login', title: 'Payroll', password: 'pay-fake-Pass', urls: ['payroll.example.test'], sensitive: true },
-    { type: 'login', title: 'Bank', password: 'bank-fake-Pass', urls: ['bank.example.test'], agentAccess: 'never' },
+    { type: 'login', title: 'Seed list', password: 'seed-fake-Pass', urls: ['seeds.example.test'], sensitive: true },
+    { type: 'login', title: 'Library', password: 'library-fake-Pass', urls: ['library.example.test'], agentAccess: 'never' },
   ]) ids[item.title] = (await person('POST', '/vault/items', { item })).body.item.id
 }, 120_000)
 
@@ -81,20 +81,20 @@ describe('the new defaults', () => {
   })
 
   it('Any: an agent lists and uses at once, a reveal logged as shown; a sensitive item still asks; never stays never', async () => {
-    expect((await agent('GET', '/vault/agent/items')).body.items.map((i: { title: string }) => i.title).sort()).toEqual(['Git host', 'Payroll'])
+    expect((await agent('GET', '/vault/agent/items')).body.items.map((i: { title: string }) => i.title).sort()).toEqual(['Git host', 'Seed list'])
     const r = await agent('POST', '/vault/agent/use', { item: 'Git host', purpose: 'sign in to the test git host', use: 'reveal' })
     expect(r.body).toMatchObject({ status: 'released', via: 'allow', values: { password: 'git-fake-Pass-1' } })
     const env = await agent('POST', '/vault/agent/use', { item: 'Git host', purpose: 'push with the CLI', use: 'env', command: 'git push' })
     expect(env.body.status).toBe('released')
-    const sensitive = await agent('POST', '/vault/agent/use', { item: 'Payroll', purpose: 'read the payslip' })
+    const sensitive = await agent('POST', '/vault/agent/use', { item: 'Seed list', purpose: 'read the seed list' })
     expect(sensitive.body).toMatchObject({ status: 'pending' })
     await agent('POST', `/vault/agent/use/${sensitive.body.requestId}/cancel`, { token: sensitive.body.waitToken })
-    expect((await agent('POST', '/vault/agent/use', { item: 'Bank', purpose: 'check the balance' })).body.code).toBe('agent_never')
+    expect((await agent('POST', '/vault/agent/use', { item: 'Library', purpose: 'check the returns box' })).body.code).toBe('agent_never')
     const log = (await person('GET', '/vault/agent/log')).body.entries as Array<{ kind: string; use?: string; command?: string }>
     expect(log.find((e) => e.kind === 'released' && e.use === 'env')).toMatchObject({ command: 'git push' })
     expect(log.find((e) => e.kind === 'released' && e.use === 'reveal')).toBeTruthy()
     expect(log.find((e) => e.kind === 'listed')).toMatchObject({ use: 'list', count: 2 })
-    expect(JSON.stringify(log)).not.toMatch(/git-fake-Pass|pay-fake/)
+    expect(JSON.stringify(log)).not.toMatch(/git-fake-Pass|seed-fake/)
   })
 
   it('the grant length is the person\'s, and only theirs', async () => {
@@ -109,8 +109,8 @@ describe('the new defaults', () => {
 
 describe('grants in Agent Activity', () => {
   const grant = (itemId: string) => putGrant({
-    holder: 'task:t-e2e|s-e2e|devbox', itemId, until: Infinity, fields: ['password'], grantedAt: Date.now(),
-    asker: 'task:t-e2e', host: 'devbox', taskId: 't-e2e', taskTitle: 'Deploy the test app', sessionId: 's-e2e', itemTitle: 'Git host', approvedBy: 'iPhone',
+    holder: 'task:t-e2e|s-e2e|box-one', itemId, until: Infinity, fields: ['password'], grantedAt: Date.now(),
+    asker: 'task:t-e2e', host: 'box-one', taskId: 't-e2e', taskTitle: 'Deploy the test app', sessionId: 's-e2e', itemTitle: 'Git host', approvedBy: 'iPhone',
   })
 
   it('a grant is listed with who holds it, and the person revokes it by its id', async () => {
@@ -171,7 +171,7 @@ describe('Bitwarden sync', () => {
     expect(r.status).toBe(200)
     expect(r.body.report.counts).toEqual({ added: 2, updated: 0, trashed: 0, conflicts: 0, unchanged: 1, ambiguous: 0 })
     expect(r.body.report.bitwarden).toEqual({ login: 1, note: 1, identity: 1 })
-    expect(JSON.stringify(r.body)).not.toMatch(/fake-1234|git-fake-Pass/)
+    expect(JSON.stringify(r.body)).not.toMatch(/fake-note-1|git-fake-Pass/)
     const status = (await person('GET', '/vault/sync/bitwarden')).body
     expect(status).toMatchObject({ daily: false, last: { ok: true, trigger: 'cli' }, summary: '2 added, 0 updated, 0 moved to the trash, 0 conflicts, 1 unchanged' })
     const log = (await person('GET', '/vault/agent/log')).body.entries as Array<{ kind: string; summary?: string }>

@@ -186,7 +186,7 @@
     },
     {
       "name": "a tasks line over several lines is never in the fold",
-      "raw": "The beds are dug.\n\nFOR_USER_STATE: working\n<walnut-about\ntasks=\"mvm0n3bu-69",
+      "raw": "The beds are dug.\n\nFOR_USER_STATE: working\n<walnut-about\ntasks=\"mab116cd-69",
       "hidden": "FOR_USER_STATE: working",
       "drawn": "FOR_USER_STATE: working"
     },

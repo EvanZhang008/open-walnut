@@ -48,10 +48,10 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   session = (await http('POST', '/vault/setup', { passwordKey: pwKey, kdf, client: 'test' })).body.session.token
   for (const item of [
-    { type: 'api_key', title: 'Stripe test key', password: 'sk_test_fake_0000', envName: 'STRIPE_API_KEY', agentAccess: 'allow' },
+    { type: 'api_key', title: 'Northwind test key', password: 'sk_test_fake_0000', envName: 'NORTHWIND_API_KEY', agentAccess: 'allow' },
     { type: 'login', title: 'Git host', username: 'bot@example.test', password: 'git-fake-Pass-1', urls: ['git.example.test'] },
-    { type: 'login', title: 'Bank', password: 'bank-fake-Pass', urls: ['bank.example.test'], agentAccess: 'never' },
-    { type: 'login', title: 'Payroll', password: 'pay-fake-Pass', urls: ['payroll.example.test'], sensitive: true },
+    { type: 'login', title: 'Bakery', password: 'bakery-fake-Pass', urls: ['bakery.example.test'], agentAccess: 'never' },
+    { type: 'login', title: 'Library', password: 'library-fake-Pass', urls: ['library.example.test'], sensitive: true },
   ]) ids[item.title] = (await person('POST', '/vault/items', { item })).body.item.id
   // This file walks the Ask switch with one-use approvals; the Any default and grant lengths
   // are in vault-agent-modes.test.ts.
@@ -73,13 +73,13 @@ describe('an agent and the vault', () => {
   it('lists what it may ask for, without secrets and without the items kept from agents', async () => {
     const r = await agent('GET', '/vault/agent/items')
     expect(r.status).toBe(200)
-    expect(r.body.items.map((i: { title: string }) => i.title).sort()).toEqual(['Git host', 'Payroll', 'Stripe test key'])
-    expect(JSON.stringify(r.body)).not.toMatch(/sk_test_fake|git-fake-Pass|bank-fake/)
+    expect(r.body.items.map((i: { title: string }) => i.title).sort()).toEqual(['Git host', 'Library', 'Northwind test key'])
+    expect(JSON.stringify(r.body)).not.toMatch(/sk_test_fake|git-fake-Pass|bakery-fake/)
     expect((await person('GET', '/vault/agent/policy')).body).toMatchObject({ agents: 'ask', grants: [] })
   })
 
   it('gets an item that allows agents at once', async () => {
-    const r = await agent('POST', '/vault/agent/use', { item: 'STRIPE_API_KEY', purpose: 'run the billing test suite' })
+    const r = await agent('POST', '/vault/agent/use', { item: 'NORTHWIND_API_KEY', purpose: 'run the seed list test suite' })
     expect(r.body).toMatchObject({ status: 'released', via: 'allow', values: { password: 'sk_test_fake_0000' } })
   })
 
@@ -119,7 +119,7 @@ describe('an agent and the vault', () => {
   })
 
   it('never gives an item kept from agents, lists nothing and asks for each item with the switch off, and only a person moves the switch', async () => {
-    expect((await agent('POST', '/vault/agent/use', { item: 'Bank', purpose: 'check the balance' })).body.code).toBe('agent_never')
+    expect((await agent('POST', '/vault/agent/use', { item: 'Bakery', purpose: 'check the rye order' })).body.code).toBe('agent_never')
     expect((await http('PUT', '/vault/agent/policy', { agents: 'allow' }, { ...AGENT, 'x-walnut-vault-session': session })).body.code).toBe('human_only')
     // A plain approval (walnut approve) is not guarded: a tap answers it as before.
     const plain = await http('POST', '/approvals', { what: 'restart the test service' })
@@ -127,11 +127,11 @@ describe('an agent and the vault', () => {
     expect((await http('POST', `/approvals/${plain.body.approval.id}/answer`, { decision: 'approve' })).status).toBe(200)
     expect((await person('PUT', '/vault/agent/policy', { agents: 'off' })).body.agents).toBe('off')
     // Off: no list, and even an item that allows agents waits for the person.
-    const off = await agent('POST', '/vault/agent/use', { item: 'STRIPE_API_KEY', purpose: 'run the billing test suite' })
+    const off = await agent('POST', '/vault/agent/use', { item: 'NORTHWIND_API_KEY', purpose: 'run the seed list test suite' })
     expect(off.body.status).toBe('pending')
     await agent('POST', `/vault/agent/use/${off.body.requestId}/cancel`, { token: off.body.waitToken })
     expect((await agent('GET', '/vault/agent/items')).body).toMatchObject({ items: [], off: true })
-    expect((await agent('POST', '/vault/agent/use', { item: 'Bank', purpose: 'check the balance' })).body.code).toBe('agent_never')
+    expect((await agent('POST', '/vault/agent/use', { item: 'Bakery', purpose: 'check the rye order' })).body.code).toBe('agent_never')
     expect((await person('PUT', '/vault/agent/policy', { agents: 'allow' })).body.agents).toBe('allow')
     expect((await agent('POST', '/vault/agent/use', { item: 'Git host', purpose: 'merge the test pull request' })).body).toMatchObject({ status: 'released', via: 'allow' })
     expect((await person('PUT', '/vault/agent/policy', { agents: 'ask' })).body.agents).toBe('ask')
@@ -140,7 +140,7 @@ describe('an agent and the vault', () => {
   it('an op call reads the refusal code the route answers (the flat {error, code} shape)', async () => {
     await import('../../src/ops/index.js')
     const { executeOp } = await import('../../src/ops/executor.js')
-    const r = await executeOp('password_use', { item: 'Bank', purpose: 'check the balance' }, { apiBase: `${base}/api/v1`, origin: '__local__', sender: 'vault-test' })
+    const r = await executeOp('password_use', { item: 'Bakery', purpose: 'check the rye order' }, { apiBase: `${base}/api/v1`, origin: '__local__', sender: 'vault-test' })
     expect(r.ok).toBe(false)
     if (!r.ok) expect(r.message).toMatch(/^Walnut API error \(agent_never\): /)
   })
@@ -155,14 +155,14 @@ describe('an agent and the vault', () => {
     const p = await ask()
     expect((await person('POST', '/vault/lock', { all: true })).status).toBe(200)
     expect((await http('GET', `/approvals/${p.requestId}`)).body.approval.status).toBe('canceled')
-    const r = await agent('POST', '/vault/agent/use', { item: 'STRIPE_API_KEY', purpose: 'run the billing test suite' })
+    const r = await agent('POST', '/vault/agent/use', { item: 'NORTHWIND_API_KEY', purpose: 'run the seed list test suite' })
     expect(r.status).toBe(423)
     expect(r.body.code).toBe('vault_locked')
   })
 
   it('an agent polling the locked vault gets the same 423 each time, and only the first is a warn line', async () => {
-    // 2026-11-26: a trigger's check asked password_list every 2 minutes all night while the vault
-    // stayed locked, one warn line each, until the log-spike alarm rang (src/web/routes/vault-answer.ts).
+    // A trigger's check may poll password_list for as long as the vault stays locked. A warn line for
+    // each poll would flood the log, so only the first one warns (src/web/routes/vault-answer.ts).
     const first = await agent('GET', '/vault/agent/items')
     expect(first.status).toBe(423)
     expect(first.body.code).toBe('vault_locked')
@@ -172,7 +172,7 @@ describe('an agent and the vault', () => {
     expect(again.body.code).toBe('vault_locked')
     expect(again.headers.get('x-walnut-repeat-answer')).toBe('1')
     // Each route counts on its own: the case above already got this refusal from /vault/agent/use once.
-    const use = await agent('POST', '/vault/agent/use', { item: 'STRIPE_API_KEY', purpose: 'run the billing test suite' })
+    const use = await agent('POST', '/vault/agent/use', { item: 'NORTHWIND_API_KEY', purpose: 'run the seed list test suite' })
     expect(use.status).toBe(423)
     expect(use.headers.get('x-walnut-repeat-answer')).toBe('1')
   })
@@ -187,7 +187,7 @@ describe('an agent and the vault', () => {
   })
 
   it('a sensitive item too: a tap on any device the person is signed in on releases it, never the agent\'s own call', async () => {
-    const s = await ask('Payroll')
+    const s = await ask('Library')
     const rec = (await http('GET', `/approvals/${s.requestId}`)).body.approval
     expect(rec.mode).toBe('tap')
     expect((await agent('POST', `/approvals/${s.requestId}/answer`, { decision: 'approve' })).body.code).toBe('human_only')
@@ -197,6 +197,6 @@ describe('an agent and the vault', () => {
     const tap = await http('POST', `/approvals/${s.requestId}/answer`, { decision: 'approve', digest: rec.digest, device: { name: 'Test iPhone', kind: 'iphone' } }, { authorization: `Bearer ${paired.body.token}` })
     expect(tap.status).toBe(200)
     expect(tap.body.approval.answer).toMatchObject({ decision: 'approve', mode: 'tap', device: { kind: 'iphone' } })
-    expect((await agent('POST', `/vault/agent/use/${s.requestId}/wait`, { token: s.waitToken, wait_ms: 0 })).body.values).toEqual({ password: 'pay-fake-Pass' })
+    expect((await agent('POST', `/vault/agent/use/${s.requestId}/wait`, { token: s.waitToken, wait_ms: 0 })).body.values).toEqual({ password: 'library-fake-Pass' })
   })
 })

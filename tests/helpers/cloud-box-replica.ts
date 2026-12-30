@@ -137,12 +137,12 @@ export async function startCloudBoxReplica(base: string, release?: DaemonRelease
     tunnelDir: path.join(base, 'box', 'tunnel-daemon'),
     projects: path.join(base, 'box', 'home', 'projects'),
   }
-  for (const d of [box.data, box.daemonDir, path.join(box.projects, 'alpha'), path.join(box.projects, 'beta'), path.join(box.home, '.toolbox', 'bin'), path.join(base, 'hub')]) {
+  for (const d of [box.data, box.daemonDir, path.join(box.projects, 'alpha'), path.join(box.projects, 'beta'), path.join(box.home, '.local', 'bin'), path.join(base, 'hub')]) {
     await fsp.mkdir(d, { recursive: true })
   }
   await fsp.writeFile(path.join(box.projects, 'alpha', 'README.md'), '# alpha on the box\n')
   // The box's `claude`: the mock CLI, answering --version like a current release.
-  await fsp.writeFile(path.join(box.home, '.toolbox', 'bin', 'claude'),
+  await fsp.writeFile(path.join(box.home, '.local', 'bin', 'claude'),
     `#!/bin/sh\n[ "$1" = "--version" ] && { echo "9.9.9 (Claude Code)"; exit 0; }\nexec ${JSON.stringify(BUN)} ${JSON.stringify(MOCK_CLI)} "$@"\n`, { mode: 0o755 })
   await fsp.writeFile(path.join(box.data, 'config.yaml'),
     `version: 1\nuser:\n  name: Box\ncloud:\n  exec:\n    enabled: true\n    cwd_roots:\n      - ${box.projects}\n`)

@@ -1,6 +1,6 @@
 /**
- * Inbox Triage routing rules against a real server (2026-11-05: a routing the user asked for in one
- * triage run's chat was gone by the next run, since every run is a new task that completes).
+ * Inbox Triage routing rules against a real server. A rule must outlive the triage run it was set in,
+ * since every run is a new task that completes.
  *
  * Pins: who may write a rule (a person, Main, a VP; never another task or a test run), that the
  * ops reach the routes end to end, that a rule rides the next batch, and that `triage_route` hands
@@ -47,9 +47,9 @@ import { executeOp } from '../../src/ops/index.js';
 import { buildTriageBatch } from '../../src/core/triage/batch.js';
 import type { TriagePendingSlack } from '../../src/core/triage/state.js';
 
-/** One Slack message as the collector buffers it (the batch carries Slack only since 2026-11-14). */
+/** One Slack message as the collector buffers it (the batch carries Slack only). */
 function slackItem(alias: string, text: string, ts: string): TriagePendingSlack {
-  return { conversation: '#offers', isDm: false, isMention: false, alias, ts, permalink: '', text, atMs: 1 };
+  return { conversation: '#seed-list', isDm: false, isMention: false, alias, ts, permalink: '', text, atMs: 1 };
 }
 import { readRoutingRules, routingRulesPath } from '../../src/core/triage/routing-rules.js';
 
@@ -86,7 +86,7 @@ beforeAll(async () => {
   await createSessionRecord(WORKER_SID, worker.id, 'Acme');
   const run = (await addTask({ title: 'Triage · 09:00 · 2 items', project: 'Ask Inbox Triage', source: 'local', agent_id: 'triage' } as never)).task;
   await createSessionRecord(RUN_SID, run.id, 'Ask Inbox Triage');
-  const owner = (await addTask({ title: 'Offer review', project: 'Acme', source: 'local' } as never)).task;
+  const owner = (await addTask({ title: 'Rye order', project: 'Acme', source: 'local' } as never)).task;
   ownerId = owner.id;
   await createSessionRecord(OWNER_SID, owner.id, 'Acme');
   doneId = (await addTask({ title: 'Old work', project: 'Acme', source: 'local' } as never)).task.id;
@@ -96,21 +96,21 @@ afterAll(async () => { delete process.env.WALNUT_TEST_RUN_MARK; await stopServer
 
 describe('who writes routing rules', () => {
   it('a person adds one through the route, and it lists with its task and author', async () => {
-    const res = await http('POST', '/triage/routing-rules', { from: 'acme.example', task_id: ownerId, note: 'Offer mail' });
+    const res = await http('POST', '/triage/routing-rules', { from: 'acme.example', task_id: ownerId, note: 'Bakery mail' });
     expect(res.status, await res.clone().text()).toBe(201);
     const { rule } = await res.json() as { rule: Record<string, any> };
-    expect(rule).toMatchObject({ match: { from: 'acme.example' }, taskId: ownerId, taskTitle: 'Offer review', enabled: true, author: { by: 'human' } });
+    expect(rule).toMatchObject({ match: { from: 'acme.example' }, taskId: ownerId, taskTitle: 'Rye order', enabled: true, author: { by: 'human' } });
     const list = await ok('triage_rule_list', {});
     expect(list.rules.map((r: { id: string }) => r.id)).toContain(rule.id);
-    expect(list.rules.find((r: { id: string }) => r.id === rule.id).task).toMatchObject({ id: ownerId, title: 'Offer review' });
+    expect(list.rules.find((r: { id: string }) => r.id === rule.id).task).toMatchObject({ id: ownerId, title: 'Rye order' });
   });
 
   it('a VP and Main write rules through the op, recorded as theirs', async () => {
-    const byVp = await ok('triage_rule_set', { subject: 'offer letter', task_id: ownerId }, VP_SID);
+    const byVp = await ok('triage_rule_set', { subject: 'rye order', task_id: ownerId }, VP_SID);
     expect(byVp.rule.author).toMatchObject({ by: 'task', name: 'Acme VP' });
     expect(byVp.outcome).toMatch(/Added routing rule rr-/);
-    const changed = await ok('triage_rule_set', { rule_id: byVp.rule.id, from: 'hr@acme.example' }, MAIN_SID);
-    expect(changed.rule).toMatchObject({ id: byVp.rule.id, match: { from: 'hr@acme.example', subject: 'offer letter' }, author: { by: 'task', name: 'Main' }, createdBy: { by: 'task', name: 'Acme VP' } });
+    const changed = await ok('triage_rule_set', { rule_id: byVp.rule.id, from: 'alice@acme.example' }, MAIN_SID);
+    expect(changed.rule).toMatchObject({ id: byVp.rule.id, match: { from: 'alice@acme.example', subject: 'rye order' }, author: { by: 'task', name: 'Main' }, createdBy: { by: 'task', name: 'Acme VP' } });
     const gone = await ok('triage_rule_delete', { rule_id: byVp.rule.id }, MAIN_SID);
     expect(gone.deleted).toBe(true);
   });
@@ -153,12 +153,12 @@ describe('every batch reads the rules, and an item goes to its task named by its
   it('the batch lists the rule and the items it already matches', async () => {
     const rules = await readRoutingRules(WALNUT_HOME);
     const batch = buildTriageBatch({
-      slack: [slackItem('hr@acme.example', 'Your offer', '1'), slackItem('news@other.example', 'Weekly', '2')],
+      slack: [slackItem('alice@acme.example', 'Your rye list', '1'), slackItem('news@other.example', 'Weekly', '2')],
       droppedSlack: 0, sinceMs: 0, nowMs: 1, rules,
     });
     const rule = rules.find((r) => r.match.from === 'acme.example')!;
-    expect(batch.body).toContain(`${rule.id}: sender contains "acme.example" → task ${ownerId} ("Offer review")`);
-    expect(batch.body).toMatch(new RegExp(`from "hr@acme.example" → ${rule.id}`));
+    expect(batch.body).toContain(`${rule.id}: sender contains "acme.example" → task ${ownerId} ("Rye order")`);
+    expect(batch.body).toMatch(new RegExp(`from "alice@acme.example" → ${rule.id}`));
     expect(batch.body).not.toMatch(/other\.example" →/);
     expect(batch.body).toContain('triage_route');
   });
@@ -166,22 +166,22 @@ describe('every batch reads the rules, and an item goes to its task named by its
   it('triage_route sends the item to the rule\'s task with the rule named, and records it', async () => {
     const rule = (await readRoutingRules(WALNUT_HOME)).find((r) => r.match.from === 'acme.example')!;
     deliveries.length = 0;
-    const out = await ok('triage_route', { rule_id: rule.id, item: 'Your offer', text: 'HR sent the offer letter (#offers, 1); it asks for a signature by Friday.', source: 'slack' }, RUN_SID);
+    const out = await ok('triage_route', { rule_id: rule.id, item: 'Your rye list', text: 'Alice sent the rye order (#bakery, 1); it asks for a count of loaves.', source: 'slack' }, RUN_SID);
     expect(out.delivered).toBeTruthy();
     expect(deliveries).toHaveLength(1);
     expect(deliveries[0]!.sessionId).toBe(OWNER_SID);
     expect(deliveries[0]!.message).toContain(`routing rule ${rule.id} (sender contains "acme.example")`);
-    expect(deliveries[0]!.message).toContain('Item: Your offer');
+    expect(deliveries[0]!.message).toContain('Item: Your rye list');
     const after = (await readRoutingRules(WALNUT_HOME)).find((r) => r.id === rule.id)!;
     expect(after.routedCount).toBe(1);
-    expect(after.recent?.[0]).toMatchObject({ item: 'Your offer', source: 'slack' });
+    expect(after.recent?.[0]).toMatchObject({ item: 'Your rye list', source: 'slack' });
   });
 
   it('a rule\'s task that never ran is started with the item as its first message, on its own place', async () => {
-    const fresh = (await addTask({ title: 'Placeholder for kitchen mail', project: 'Home', source: 'local' } as never)).task;
-    const rule = await ok('triage_rule_set', { from: 'kitchenpros.example', task_id: fresh.id });
+    const fresh = (await addTask({ title: 'Placeholder for shed mail', project: 'Garden', source: 'local' } as never)).task;
+    const rule = await ok('triage_rule_set', { from: 'shedpaint.example', task_id: fresh.id });
     starts.length = 0;
-    const out = await ok('triage_route', { rule_id: rule.rule.id, item: 'Quote ready', text: 'Bob sent the quote (#kitchen, 9).', source: 'slack' }, RUN_SID);
+    const out = await ok('triage_route', { rule_id: rule.rule.id, item: 'Paint ready', text: 'Bob sent the paint list (#garden, 9).', source: 'slack' }, RUN_SID);
     expect(out.started).toBeTruthy();
     expect(starts).toHaveLength(1);
     expect(starts[0]).toMatchObject({ taskIdPrefix: fresh.id, source: 'api-agent' });

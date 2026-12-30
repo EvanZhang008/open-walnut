@@ -2,10 +2,9 @@
  * A wait that a turn only interrupted comes back when that turn ends
  * (src/core/task-wait-resume.ts, wired in src/core/phase.ts).
  *
- * 2026-10-25: a worker parked on an armed trigger, its tests still queued,
- * flipped to NEED_ACTION seven times in three and a half hours: a leader's
- * message, a Walnut notice or its own background work ran a turn, the turn
- * ended, the task was handed back and its wait_until was gone. Now such a turn
+ * A worker parked on an armed trigger can have a turn run by a leader's
+ * message, a Walnut notice or its own background work. The end of that turn
+ * must not hand the task back as NEED_ACTION and drop its wait_until: the turn
  * ends back in WAITING with the same clock while the task still has an armed
  * trigger. What still ends a wait for good: the trigger's own fire, the clock,
  * a person's message, a prompt for the human, a session error, a phase write in
@@ -434,9 +433,9 @@ describe('turn ends that are not a plain result', () => {
     expect((await task(a.taskId)).phase).toBe('NEED_ACTION')
   })
 
-  // 2026-11-14 (136609e0, parked until 11-16 17:30Z): a peer note interrupted the wait, the
-  // session ended out of band and was handed back, and its turn-end report parked it again with no
-  // clock named: the store gave it the 4-hour default, which woke it for nothing at 10:08Z.
+  // When a peer note interrupts a wait, the session ends out of band and is handed back, its
+  // turn-end report can park it again with no clock named. The interrupted clock must be restored:
+  // the store's 4-hour default would wake the task for nothing before the wait is over.
   it('parked again after an out-of-band hand-back, by its report or by itself: the clock it was interrupted on', async () => {
     const far = new Date(Date.now() + 50 * HOUR).toISOString()
     for (const parkAgain of [
@@ -763,11 +762,11 @@ describe('a prompt for the human, and the way back to work', () => {
     expect((await task(a.taskId)).phase).toBe('COMPLETE')
   })
 
-  // 2026-11-01: a letter watch's scheduled fire came while its task waited on the user's review of
-  // a draft; the fire's turn ended back in WAITING and took the ask off the user's list for 2 hours.
+  // A standing routine can fire while its task waits on the user. The fire's turn must not end in
+  // WAITING: that would take the open ask off the user's list until the next fire.
   it('a fire of a standing routine while the task stands on the user ends where it stood: Need Action', async () => {
-    const b = await startWorker('keep the draft current')
-    const t = await createTrigger(b, 'review-letter-watch')
+    const b = await startWorker('keep the seed list current')
+    const t = await createTrigger(b, 'seed-list-watch')
     for (const seq of [1, 2]) {
       await handleTriggerFired('__local__', {
         type: 'trigger.fired', id: t, epoch: 'epoch-u', seq, atMs: Date.now(),

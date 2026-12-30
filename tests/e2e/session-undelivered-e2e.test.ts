@@ -2,15 +2,14 @@
  * A message that never reaches its session is reported as not delivered, never
  * as a turn that ended.
  *
- * 2026-10-28: a lead's task_send and then task_start to a stopped session on a
- * remote host were both refused by the daemon's one-CLI-per-session guard (the
- * user had `claude -r <sid>` open in a terminal on that host). The server put
- * the message back to be retried on every reconnect, the task was handed back
- * as if a turn had ended, and the request watch told the asker "Its turn ended
- * WITHOUT an explicit reply", quoting the session's message from 3.5 hours
- * before as if it were the answer. The session was 108 MB, which looked like
- * the cause but was not; the large-transcript case below pins that a session
- * that size still resumes and answers.
+ * The daemon's one-CLI-per-session guard refuses a task_send or task_start to a
+ * stopped session on a remote host while another process has it open (for
+ * example `claude -r <sid>` in a terminal there). The refused message must not
+ * be retried on every reconnect, the task must not be handed back as if a turn
+ * had ended, and the request watch must not tell the asker "Its turn ended
+ * WITHOUT an explicit reply" or quote an older session message as the answer.
+ * Transcript size is not a cause of the refusal: the large-transcript case
+ * below pins that a very large session still resumes and answers.
  *
  * What's real: server, WS, bus, queue, request store, hooks, user status.
  * Mocked: constants, the daemon (MockDaemon: the cli-owner refusal envelope),
@@ -131,14 +130,14 @@ describe('the host refuses the session (another CLI holds it)', () => {
     const target = await startOn('Held elsewhere')
     await updateTaskRaw(target.taskId, { parent_task_id: parent.taskId }, { source: 'test' })
     await reaped(target.sid)
-    // It had parked itself, as the real one had.
+    // The session parks itself before the message is sent.
     await fetch(`http://127.0.0.1:${port}/api/v1/tasks/${target.taskId}`, {
       method: 'PATCH', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': target.sid },
       body: JSON.stringify({ phase: 'WAITING' }),
     })
     daemon.injectStartFault(REFUSAL, SESSION_LIVE)
     const startsBefore = daemon.getCommandHistoryFor('start').filter((c) => c.payload.sid === target.sid).length
-    const rq = await ask(target.taskId, 'The CRD call is settled: go ahead.')
+    const rq = await ask(target.taskId, 'The shed color is settled: go ahead.')
 
     // The asker hears at once that nothing was delivered, and why. No quote.
     await vi.waitFor(() => expect(noticesFor(rq)).toHaveLength(1), { timeout: 20_000 })
@@ -192,8 +191,8 @@ describe('the host refuses the session (another CLI holds it)', () => {
       resetCache()
       expect(await getQueue(target.sid)).toEqual([])
       expect(daemon.getCommandHistoryFor('start').filter((c) => c.payload.sid === target.sid && c.payload.resume)
-        .some((c) => String(c.payload.message ?? '').includes('The CRD call is settled'))
-        || daemon.getFifoWrites().some((w) => w.sid === target.sid && w.message.includes('The CRD call is settled'))).toBe(true)
+        .some((c) => String(c.payload.message ?? '').includes('The shed color is settled'))
+        || daemon.getFifoWrites().some((w) => w.sid === target.sid && w.message.includes('The shed color is settled'))).toBe(true)
     }, { timeout: 30_000 })
   }, 150_000)
 })

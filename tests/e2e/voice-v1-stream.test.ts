@@ -272,9 +272,9 @@ describe('/api/v1/voice/speak engine and voice: one reply, one voice', () => {
 
   it('a voice name a header cannot hold is percent-encoded, never a failed piece', async () => {
     const was = qwen.voice
-    qwen.voice = '\u5c0f\u5f20 voice'
+    qwen.voice = '\u706f\u5854 voice'
     try {
-      expect(await readBy(await post({ text: 'named piece', language: 'zh-CN' }))).toEqual(['qwen/fake-qwen', encodeURIComponent('\u5c0f\u5f20 voice')])
+      expect(await readBy(await post({ text: 'named piece', language: 'zh-CN' }))).toEqual(['qwen/fake-qwen', encodeURIComponent('\u706f\u5854 voice')])
     } finally { qwen.voice = was }
   })
 })

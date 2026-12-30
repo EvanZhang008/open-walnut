@@ -1,6 +1,6 @@
 /**
  * A thread that sat too long with nothing from the node wakes the node, on a real server
- * (since 2026-11-07: a thread left that long without a reply is treated as a fault, so the node is
+ * (a thread left that long without a reply is treated as a fault, so the node is
  * told to answer it, and if it does not, the system shows it; src/core/org/thread-recheck.ts).
  * Each case has its own lead with a session; a pass is run by hand at a chosen time (the timer
  * only calls the same function). Covered: one note into the lead's session naming the overdue
@@ -65,10 +65,10 @@ afterAll(async () => { toldLog.stop(); _resetOrgEnabledForTesting(); await stopS
 describe('a thread with no reply for too long', () => {
   it('wakes its lead once with the thread named, then shows to him; a pending one never', async () => {
     const lead = await newLead();
-    const late = (await fileThreadMessage(lead.id, { text: 'why is it still queued?', via: 'chat', at: ago(90) })).thread.id;
-    const fresh = (await fileThreadMessage(lead.id, { text: 'and the extension?', via: 'chat', at: ago(5) })).thread.id;
-    const handed = (await fileThreadMessage(lead.id, { text: 'build the phone button', via: 'chat', at: ago(120) })).thread.id;
-    await run(lead, 'thread_update', { id: handed, state: 'pending', title: 'Phone button' });
+    const late = (await fileThreadMessage(lead.id, { text: 'why is the rye order still open?', via: 'chat', at: ago(90) })).thread.id;
+    const fresh = (await fileThreadMessage(lead.id, { text: 'and the oven timer?', via: 'chat', at: ago(5) })).thread.id;
+    const handed = (await fileThreadMessage(lead.id, { text: 'repaint the shed', via: 'chat', at: ago(120) })).thread.id;
+    await run(lead, 'thread_update', { id: handed, state: 'pending', title: 'Shed paint' });
 
     expect(await shownOnRoute(lead)).toMatchObject({ [late]: true, [fresh]: false, [handed]: false });
     expect(await runThreadRecheck()).toContain(lead.id);
@@ -92,8 +92,8 @@ describe('a thread with no reply for too long', () => {
     expect(await notes(lead)).toHaveLength(1);
 
     // The lead answers on the thread: a new stretch, no longer overdue, and the summary is the card.
-    await setThreadAnswers(lead.id, new Map([[marked.messages[0].id, { text: 'It waits for a start slot.', at: new Date().toISOString() }]]));
-    const res = await run(lead, 'thread_update', { id: late, reply: 'Waiting for a start slot; the cap is lifted in the next deploy.' });
+    await setThreadAnswers(lead.id, new Map([[marked.messages[0].id, { text: 'It waits for the flour.', at: new Date().toISOString() }]]));
+    const res = await run(lead, 'thread_update', { id: late, reply: 'Waiting for the flour; the order goes out with the next delivery.' });
     const after = (await readThreads(lead.id)).threads.find((t) => t.id === late)!;
     expect(after).toMatchObject({ state: 'answered', replyAt: expect.any(String) });
     expect(res).toBeTruthy();
@@ -116,19 +116,19 @@ describe('a thread with no reply for too long', () => {
 
   it('a handoff answer on a working thread stays out of his view until the lead gives it a state', async () => {
     const lead = await newLead();
-    const id = (await fileThreadMessage(lead.id, { text: 'can it skip opening the app?', via: 'chat', at: ago(1) })).thread.id;
-    await run(lead, 'thread_update', { id, state: 'working', title: 'Skip opening the app' });
+    const id = (await fileThreadMessage(lead.id, { text: 'can the timer skip the second bell?', via: 'chat', at: ago(1) })).thread.id;
+    await run(lead, 'thread_update', { id, state: 'working', title: 'Skip the second bell' });
     const msgId = (await readThreads(lead.id)).threads.find((t) => t.id === id)!.messages[0].id;
-    await setThreadAnswers(lead.id, new Map([[msgId, { text: 'Both went to the action button team.', at: new Date().toISOString() }]]));
+    await setThreadAnswers(lead.id, new Map([[msgId, { text: 'Both went to the oven timer team.', at: new Date().toISOString() }]]));
     expect((await shownOnRoute(lead))[id]).toBe(false);
-    await run(lead, 'thread_update', { id, reply: 'iOS allows it; a new build ships it.' });
+    await run(lead, 'thread_update', { id, reply: 'The timer allows it; a new version ships it.' });
     expect((await shownOnRoute(lead))[id]).toBe(true);
   });
 
   it('nothing for a team the user stopped (even with no member to bring back) or a session he stopped', async () => {
     const stoppedTeam = await newLead();
     await fileThreadMessage(stoppedTeam.id, { text: 'is the build green?', via: 'chat', at: ago(120) });
-    // Review 2026-11-07: a stop records only members with something to resume, so a lead with none has members: [].
+    // A stop records only members with something to resume, so a lead with none has members: [].
     await updateTaskRaw(stoppedTeam.id, { team_stop: { at: new Date().toISOString(), by: 'human', when: 'now', members: [] } } as never);
     const stoppedSession = await newLead();
     await fileThreadMessage(stoppedSession.id, { text: 'is the deploy out?', via: 'chat', at: ago(120) });
@@ -170,7 +170,7 @@ describe('a thread with no reply for too long', () => {
 });
 
 describe('his message outdates a thread summary', () => {
-  // On 2026-11-08 a thread kept its old summary after a reply was sent in it. The system has to prevent
+  // A thread must not keep its old summary after a reply is sent in it. The system has to prevent
   // that itself: the Stop hook names a thread its reply has no line for (reply-card-stop.ts).
   const stopHook = async (lead: Lead) => {
     const res = await fetch(`${root}/api/v1/me/open?hook=stop&last_lines=On%20it.`, { headers: { 'x-walnut-caller-sid': lead.sid } })
@@ -179,13 +179,13 @@ describe('his message outdates a thread summary', () => {
 
   it('holds the turn end with the thread named, shows the card stale, and lets go once rewritten', async () => {
     const lead = await newLead()
-    const id = (await fileThreadMessage(lead.id, { text: 'who is on the home PC?', via: 'chat', at: ago(20) })).thread.id
-    await run(lead, 'thread_update', { id, title: 'Home PC sign-in', reply: 'Is it you on the home PC?', state: 'answered' })
+    const id = (await fileThreadMessage(lead.id, { text: 'who is on the seed list?', via: 'chat', at: ago(20) })).thread.id
+    await run(lead, 'thread_update', { id, title: 'Seed list owner', reply: 'Is it you on the seed list?', state: 'answered' })
     expect(await stopHook(lead)).toBeNull()
 
     await fileThreadMessage(lead.id, { text: 'yes, it is me', via: 'follow-up', threadId: id, sid: lead.sid, at: new Date().toISOString() })
     const held = await stopHook(lead)
-    expect(held?.reason).toContain(`no card line for thread ${id} "Home PC sign-in"`)
+    expect(held?.reason).toContain(`no card line for thread ${id} "Seed list owner"`)
     const t = (await readThreads(lead.id)).threads.find((x) => x.id === id)!
     expect(cardView(t).summary).toMatchObject({ by: 'node', stale: true })
 
@@ -196,19 +196,19 @@ describe('his message outdates a thread summary', () => {
     expect((await stopHook(lead))?.reason).toContain(id)
     expect(await stopHook(lead)).toBeNull()
 
-    await run(lead, 'thread_update', { id, reply: 'It is you: the read-only check starts now.', state: 'answered' })
+    await run(lead, 'thread_update', { id, reply: 'It is you: the seed order starts now.', state: 'answered' })
     expect(await stopHook(lead)).toBeNull()
     expect(cardView((await readThreads(lead.id)).threads.find((x) => x.id === id)!).summary.stale).toBeUndefined()
   })
 
-  it('a summary written before replyAt existed stays stale through a state-only write (review 2026-11-08)', async () => {
+  it('a summary written before replyAt existed stays stale through a state-only write', async () => {
     const lead = await newLead()
     // As an older build left it: a summary with no replyAt, then his answer filed as the last write.
     const legacy = { version: 1, taskId: lead.id, threads: [{
-      id: 'th-00000000aea1', title: 'Is it you', titled: true, state: 'needs', reply: 'Is it you on the home PC?',
+      id: 'th-00000000aea1', title: 'Is it you', titled: true, state: 'needs', reply: 'Is it you on the seed list?',
       createdAt: ago(30), updatedAt: ago(10), by: 'human',
       messages: [
-        { id: 'tm-00000000aea1', at: ago(30), text: 'who is on the home PC?', via: 'chat', answer: { at: ago(29), text: 'Is it you?' } },
+        { id: 'tm-00000000aea1', at: ago(30), text: 'who is on the seed list?', via: 'chat', answer: { at: ago(29), text: 'Is it you?' } },
         { id: 'tm-00000000aea2', at: ago(10), text: 'yes, it is me', via: 'follow-up' },
       ],
     }] }

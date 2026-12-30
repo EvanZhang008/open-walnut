@@ -79,38 +79,38 @@ afterAll(async () => {
 
 describe('folder ops', () => {
   it('lists, moves a folder with its subfolder and tasks, and files tasks into a folder', async () => {
-    const a = await newTask('redesign the pipeline', 'Hub Context')
-    const b = await newTask('measure the latency', 'Hub Context')
-    const c = await newTask('draw the diagram', 'Hub Context')
-    const loose = await newTask('unrelated work', 'Hub Context')
-    const elsewhere = await newTask('other project work', 'Tidepool')
-    const folder = (await api('POST', '/api/tasks/groups', { task_ids: [a, b], label: 'Pipeline Redesign' })).group_id as string
-    const sub = (await api('POST', '/api/tasks/folders', { label: 'Diagrams', project: 'Hub Context', parent_id: folder })).group_id as string
+    const a = await newTask('repaint the shed', 'Garden Beds')
+    const b = await newTask('water the beds', 'Garden Beds')
+    const c = await newTask('draw the seed map', 'Garden Beds')
+    const loose = await newTask('unrelated work', 'Garden Beds')
+    const elsewhere = await newTask('other project work', 'Paper Boats')
+    const folder = (await api('POST', '/api/tasks/groups', { task_ids: [a, b], label: 'Shed Repaint' })).group_id as string
+    const sub = (await api('POST', '/api/tasks/folders', { label: 'Seed Maps', project: 'Garden Beds', parent_id: folder })).group_id as string
     await api('POST', `/api/tasks/groups/${sub}/add`, { task_ids: [c] })
 
-    const listed = await okOp('folder_list', { project: 'hub context' })
+    const listed = await okOp('folder_list', { project: 'garden beds' })
     const rows = listed.folders as Array<{ id: string; label: string; project: string; task_count: number; parent_id?: string }>
     expect(rows.map((r) => r.id).sort()).toEqual([folder, sub].sort())
-    expect(rows.find((r) => r.id === folder)).toMatchObject({ label: 'Pipeline Redesign', project: 'Hub Context', task_count: 2 })
+    expect(rows.find((r) => r.id === folder)).toMatchObject({ label: 'Shed Repaint', project: 'Garden Beds', task_count: 2 })
     expect(rows.find((r) => r.id === sub)).toMatchObject({ parent_id: folder, task_count: 1 })
-    expect((await okOp('folder_list', { project: 'Tidepool' })).count).toBe(0)
+    expect((await okOp('folder_list', { project: 'Paper Boats' })).count).toBe(0)
 
-    const moved = await okOp('folder_move', { id: folder, project: 'Cluster View' })
+    const moved = await okOp('folder_move', { id: folder, project: 'Library Shelves' })
     expect((moved.moved_task_ids as string[]).sort()).toEqual([a, b, c].sort())
     expect((moved.moved_folder_ids as string[]).sort()).toEqual([folder, sub].sort())
-    expect(String(moved.outcome)).toContain('Moved 2 folder(s) and 3 task(s) to Cluster View')
-    for (const id of [a, b, c]) expect((await projectOf(id)).project).toBe('Cluster View')
+    expect(String(moved.outcome)).toContain('Moved 2 folder(s) and 3 task(s) to Library Shelves')
+    for (const id of [a, b, c]) expect((await projectOf(id)).project).toBe('Library Shelves')
     expect((await projectOf(c)).group_id).toBe(sub)
-    expect((await projectOf(loose)).project).toBe('Hub Context')
+    expect((await projectOf(loose)).project).toBe('Garden Beds')
     const projects = (await api('GET', '/api/projects')).projects as Array<{ name: string }>
-    expect(projects.map((p) => p.name)).toContain('Cluster View')
+    expect(projects.map((p) => p.name)).toContain('Library Shelves')
 
-    const again = await okOp('folder_move', { id: folder, project: 'cluster view' })
+    const again = await okOp('folder_move', { id: folder, project: 'library shelves' })
     expect(again.moved_task_ids).toEqual([])
     expect(String(again.outcome)).toContain('already in')
 
     // Same project: filed. Another project: refused, and nothing moves.
-    await api('PATCH', `/api/tasks/${loose}`, { project: 'Cluster View' })
+    await api('PATCH', `/api/tasks/${loose}`, { project: 'Library Shelves' })
     const filed = await okOp('folder_add_tasks', { id: folder, task_ids: [loose] })
     expect((filed.member_ids as string[]).sort()).toEqual([a, b, loose].sort())
     const refused = await op('folder_add_tasks', { id: folder, task_ids: [elsewhere] })
@@ -119,32 +119,32 @@ describe('folder ops', () => {
   })
 
   it('folder_create nests under a parent, and folder_move re-parents ("" = top level)', async () => {
-    const top = await okOp('folder_create', { label: 'Sev2 Board', project: 'Marina' })
+    const top = await okOp('folder_create', { label: 'Oven Board', project: 'Bakery' })
     expect(top.id).toMatch(/^g_/)
-    expect(top).toMatchObject({ project: 'Marina', label: 'Sev2 Board' })
+    expect(top).toMatchObject({ project: 'Bakery', label: 'Oven Board' })
     expect('parent_id' in top).toBe(false)
-    expect(String(top.outcome)).toContain('created at the top level in Marina')
+    expect(String(top.outcome)).toContain('created at the top level in Bakery')
     expect(String(top.next)).toContain(`folder_add_tasks '{"id":"${top.id}"`)
 
     // No project named: the parent decides.
     const sub = await okOp('folder_create', { label: 'Workers', parent_id: top.id })
-    expect(sub).toMatchObject({ project: 'Marina', parent_id: top.id })
+    expect(sub).toMatchObject({ project: 'Bakery', parent_id: top.id })
     expect(String(sub.outcome)).toContain(`created under folder ${top.id}`)
-    const rows = (await okOp('folder_list', { project: 'Marina' })).folders as Array<{ id: string; parent_id?: string }>
+    const rows = (await okOp('folder_list', { project: 'Bakery' })).folders as Array<{ id: string; parent_id?: string }>
     expect(rows.find((r) => r.id === sub.id)?.parent_id).toBe(top.id)
 
     // A task filed into the subfolder with task_create's group_id, then another by folder_add_tasks.
-    const w1 = await newTask('worker one', 'Marina')
+    const w1 = await newTask('worker one', 'Bakery')
     const filed = await okOp('folder_add_tasks', { id: String(sub.id), task_ids: [w1] })
     expect(filed.member_ids).toEqual([w1])
     // move=true takes a task from another project along.
-    const far = await newTask('far away', 'Tidepool')
+    const far = await newTask('far away', 'Paper Boats')
     const pulled = await okOp('folder_add_tasks', { id: String(sub.id), task_ids: [far], move: true })
     expect((pulled.member_ids as string[]).sort()).toEqual([w1, far].sort())
-    expect(await projectOf(far)).toMatchObject({ project: 'Marina', group_id: sub.id })
+    expect(await projectOf(far)).toMatchObject({ project: 'Bakery', group_id: sub.id })
 
     // Re-parent: a second subfolder moves under the first, then back to the top.
-    const other = await okOp('folder_create', { label: 'Reviews', parent_id: top.id })
+    const other = await okOp('folder_create', { label: 'Rye Orders', parent_id: top.id })
     const nested = await okOp('folder_move', { id: String(other.id), parent_id: String(sub.id) })
     expect(nested.parent_id).toBe(sub.id)
     expect(String(nested.outcome)).toContain(`now sits under folder ${sub.id}`)
@@ -153,23 +153,23 @@ describe('folder ops', () => {
     expect(String(lifted.outcome)).toContain('top-level folder')
 
     // Both moves in one call, or neither: refused before anything is sent.
-    expect((await op('folder_move', { id: String(other.id), parent_id: String(sub.id), project: 'Marina' })).ok).toBe(false)
+    expect((await op('folder_move', { id: String(other.id), parent_id: String(sub.id), project: 'Bakery' })).ok).toBe(false)
     expect((await op('folder_move', { id: String(other.id) })).ok).toBe(false)
     // A parent in another project, or a parent that is not a folder: the server refuses.
-    expect((await op('folder_create', { label: 'Lost', project: 'Tidepool', parent_id: top.id })).ok).toBe(false)
+    expect((await op('folder_create', { label: 'Lost', project: 'Paper Boats', parent_id: top.id })).ok).toBe(false)
     expect((await op('folder_create', { label: 'Lost', parent_id: 'g_nosuchfolder' })).ok).toBe(false)
   })
 
   it('folder_create with no project and no parent lands in the calling session\'s project, else the Inbox', async () => {
     const { addTask } = await import('../../src/core/task-manager.js')
     const { createSessionRecord } = await import('../../src/core/session-tracker.js')
-    const { task } = await addTask({ title: 'Leader', project: 'Marina' })
+    const { task } = await addTask({ title: 'Leader', project: 'Bakery' })
     const sid = '33333333-4444-5555-6666-000000000777'
-    await createSessionRecord(sid, task.id, 'Marina', '/repo/marina', { title: 'Leader', initialProcessStatus: 'running' })
+    await createSessionRecord(sid, task.id, 'Bakery', '/repo/bakery', { title: 'Leader', initialProcessStatus: 'running' })
 
     const mine = await executeOp('folder_create', { label: 'My workers' }, { apiBase: root(), callerSid: sid })
     expect(mine.ok, mine.ok ? '' : mine.message).toBe(true)
-    expect((mine as { result: Record<string, unknown> }).result.project).toBe('Marina')
+    expect((mine as { result: Record<string, unknown> }).result.project).toBe('Bakery')
 
     const nobody = await okOp('folder_create', { label: 'Loose' })
     expect(nobody.project).toBe('Inbox')

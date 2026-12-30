@@ -91,7 +91,7 @@ export function labHost(dirs: { work: string; home: string; made: Set<string> },
         try { return { ok: true, ...(await core.writePart({ ...params, data })) } } catch (e) { return { ok: false, error: (e as Error).message, code: (e as { code?: string }).code } }
       }
       if (cmd === 'fs.read') {
-        if (o.readFails?.()) throw new Error('DaemonConnection not connected to studio-mac')
+        if (o.readFails?.()) throw new Error('DaemonConnection not connected to box-one')
         try { return { ok: true, data: fs.readFileSync(String(params.path), 'utf8') } } catch (e) { return { ok: false, error: (e as Error).message } }
       }
       if (cmd === 'exec.run') {
@@ -99,7 +99,7 @@ export function labHost(dirs: { work: string; home: string; made: Set<string> },
         const line = argv ? argv[2] : String(params.command)
         host.lines.push(line)
         // dash (/bin/sh on Debian and Ubuntu) reads every `$((` as arithmetic; bash, a Mac's /bin/sh,
-        // forgives `$((cmd) | x)`. Caught here so a Mac run fails as CI's does (2026-11-19).
+        // forgives `$((cmd) | x)`. Caught here so a Mac run fails as CI's does.
         const at = notArithmetic(line)
         if (at >= 0) throw new Error(`a line dash cannot parse: \`$((\` that is not arithmetic: ${line.slice(Math.max(0, at - 60), at + 60)}`)
         o.beforeRun?.(line)

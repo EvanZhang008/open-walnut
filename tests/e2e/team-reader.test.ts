@@ -136,7 +136,7 @@ function assistantEventWithUuid(text: string, uuid: string): string {
 // ── Shared Fixture: Team Config ──
 
 const TEAM_NAME = 'test-investigation';
-const SESSION_ID = 'b8ef03d0-1234-5678-9abc-def012345678';
+const SESSION_ID = 'ab0068cd-1234-5678-9abc-def012345678';
 const CWD = '/home/user/project';
 
 function buildTeamConfig(overrides?: Partial<TeamConfig>): TeamConfig {
@@ -733,7 +733,7 @@ describe('D. Remote session bug reproductions', () => {
     // 2. Subagent JSONL is on remote host → local findSubagentJsonlByPrompt returns null
     // 3. session:team-agent-subscribe returns empty
 
-    const freezeSid = 'freeze-session-b8ef03d0';
+    const freezeSid = 'freeze-session-ab0068cd';
     const freezeCwd = '/home/clouddev/investigation';
     const freezeTeam = 'freeze-investigation';
 

@@ -1,8 +1,8 @@
 {
   "about": "Task mentions shared by web and iOS: links (pill), plain labels (label), and code or other text left as written (source). Read by tests/web/markdown/task-ref-code-safety.test.ts and ios-native/WalnutTests/TaskAnchorHTMLTests.swift.",
   "tasks": {
-    "mpwidref-7c2e": "Quarterly invoice reconciliation",
-    "mvu0ubnq-a02d": "Garden fence repair"
+    "mpwidref-7c2e": "Library shelf labels",
+    "mab119cd-a119": "Garden fence repair"
   },
   "cases": [
     { "name": "canonical anchor in prose", "expect": "pill", "id": "mpwidref-7c2e",
@@ -19,16 +19,16 @@
       "in": "Assigned to `<a href=\"/tasks/mpwidref-7c2e\" class=\"task-link\" data-task-id=\"mpwidref-7c2e\">Old title</a>`." },
     { "name": "task-ref quoted whole in backticks", "expect": "pill", "id": "mpwidref-7c2e",
       "in": "Assigned to `<task-ref id=\"mpwidref-7c2e\" label=\"Old title\"/>` for review." },
-    { "name": "task-ref with a non-ASCII label in backticks", "expect": "pill", "id": "mvu0ubnq-a02d",
-      "in": "Filed ` <task-ref id=\"mvu0ubnq-a02d\" label=\"\u5185\u5b58 RCA\"/> ` today." },
+    { "name": "task-ref with a non-ASCII label in backticks", "expect": "pill", "id": "mab119cd-a119",
+      "in": "Filed ` <task-ref id=\"mab119cd-a119\" label=\"\u82b1\u56ed MAP\"/> ` today." },
     { "name": "entity-escaped anchor in prose", "expect": "pill", "id": "mpwidref-7c2e",
       "in": "Assigned to &lt;a href=&quot;/tasks/mpwidref-7c2e&quot; class=&quot;task-link&quot;&gt;Old title&lt;/a&gt; now." },
     { "name": "entity-escaped task-ref in backticks", "expect": "pill", "id": "mpwidref-7c2e",
       "in": "Assigned to `&lt;task-ref id=&quot;mpwidref-7c2e&quot; label=&quot;Old title&quot;/&gt;` now." },
-    { "name": "two anchors in one line", "expect": "pill", "id": "mvu0ubnq-a02d",
-      "in": "<a href=\"/tasks/mpwidref-7c2e\" class=\"task-link\">One</a> and <a href=\"/tasks/mvu0ubnq-a02d\" class=\"task-link\">Two</a>" },
+    { "name": "two anchors in one line", "expect": "pill", "id": "mab119cd-a119",
+      "in": "<a href=\"/tasks/mpwidref-7c2e\" class=\"task-link\">One</a> and <a href=\"/tasks/mab119cd-a119\" class=\"task-link\">Two</a>" },
     { "name": "data-task-id conflicts with the href", "expect": "label", "label": "Conflict",
-      "in": "See <a href=\"/tasks/mpwidref-7c2e\" class=\"task-link\" data-task-id=\"mvu0ubnq-a02d\" onclick=\"bad()\">Conflict</a> here." },
+      "in": "See <a href=\"/tasks/mpwidref-7c2e\" class=\"task-link\" data-task-id=\"mab119cd-a119\" onclick=\"bad()\">Conflict</a> here." },
     { "name": "marked anchor with an external href", "expect": "label", "label": "External",
       "in": "See <a href=\"https://example.com/tasks/mpwidref-7c2e\" class=\"task-link\" data-task-id=\"mpwidref-7c2e\">External</a> here." },
     { "name": "marked anchor with a malformed id", "expect": "label", "label": "Broken",
