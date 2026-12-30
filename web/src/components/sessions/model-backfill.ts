@@ -9,7 +9,7 @@
  * with no `model` field at all comes from a host on an older version (forwarded as that host sent
  * it, session-channel/leader-boot.ts): only then the record is read again, bounded (backfillAsks).
  *
- * 2026-12-12 (task 9bceb9f2): the panel read its record again on status changes for the model,
+ * 2026-12-12: the panel read its record again on status changes for the model,
  * three times on a first send under load (the send guard allows two:
  * tests/e2e/browser/app-responsiveness-budget.spec.ts); skipping `running` to save those made the
  * header wait for the turn's end, and an idle launch's `idle` after init went unread.

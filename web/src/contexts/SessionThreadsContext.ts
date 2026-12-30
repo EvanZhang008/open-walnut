@@ -128,7 +128,7 @@ const DERIVED_FIELDS = Object.keys(DERIVED_KEYED) as Array<keyof ThreadDerived>;
  * The same marks to draw. The timeline rebuilds these maps whenever a send, a stream edge or a
  * queue change moves its inputs, mostly to the same contents (a send in the main thread changes
  * none of them); published anyway, each one handed every reader of the threads context a new
- * value and redrew the chat history twice a send (2026-11-16, task 9bceb9f2).
+ * value and redrew the chat history twice a send (2026-11-16).
  */
 export function sameThreadDerived(a: ThreadDerived, b: ThreadDerived): boolean {
   if (a === b) return true;

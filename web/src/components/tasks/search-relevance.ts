@@ -9,11 +9,11 @@
  *
  * A server hit that shows the typed text in its own title or snippet is real
  * evidence. One that doesn't came from the semantic lane alone (look-alike
- * words, a shared digit): for one short token in the report that was 34 of 40
- * rows, and dozens of those arriving at once read as "my result was replaced",
- * so they fold into one "Related (N)" row. Raw scores can't make this call: the lanes
- * score on different scales, and the same query's noise scored 0.08 one day and
- * 0.3 the next.
+ * words, a shared digit): for a short token that can be most of the rows, and
+ * many of them arriving at once would bury the literal results, so they fold
+ * into one "Related (N)" row. Raw scores can't make this call: the lanes score
+ * on different scales, and the noise score of a single query is not stable as
+ * the index changes.
  */
 
 export interface LiteralFields {
@@ -64,9 +64,9 @@ export function queryTerms(query: string): string[] {
  * multi-term queries, each term weighted by rarity: 4 = the rare terms are all
  * there, at most a common word missing). That is keyword evidence, not a
  * semantic guess, even when the ~80-character snippet cannot show all the terms
- * at once: a task titled "... CRON - Dock Hub KB sync" whose note says
- * "cron job" matched "dockhub sync cron job" in full and still folded into
- * Related because its snippet had no room for "job".
+ * at once: when some terms are only in the title and others only in the note,
+ * the row matches the query in full and must not fold into Related because its
+ * snippet has no room for the last term.
  */
 const FULL_COVERAGE_TIER = 4;
 
@@ -89,14 +89,14 @@ export function serverRowShowsQuery(
 
 /**
  * The text with the separators between words removed, so a name typed as one
- * word shows in a row that writes it as two: "dockhub" in "Dock Hub KB sync". The
- * server matches compounds both ways; without this the task it found for
- * "dockhub sync" still folded into "Related" for not showing the query.
- * (Two words typed for one written word already pass: "dock" and "hub" are both
- * substrings of "dockhub".) The typed term is joined too, so a version typed
- * with other separators shows: "opus-4-8" in "Opus 4.8 upgrade", or
- * "2026-07-01" in "2026/07/01", which the server matches and which otherwise
- * hid behind the Done chip.
+ * word shows in a row that writes it as two: "seedlist" in "Seed List shelf labels".
+ * The server matches compounds both ways; without this a task it finds for
+ * "seedlist labels" would fold into "Related" for not showing the query.
+ * (Two words typed for one written word already pass: "seed" and "list" are both
+ * substrings of "seedlist".) The typed term is joined too, so a version typed
+ * with other separators shows: "model-1-2" in "Model 1.2 lighthouse", or
+ * "2000-01-02" in "2000/01/02", which the server matches and which would
+ * otherwise hide behind the Done chip.
  */
 function joinWords(text: string): string {
   return text.replace(/([\p{L}\p{N}])[\s_./-]{1,3}(?=[\p{L}\p{N}])/gu, '$1');
@@ -114,8 +114,8 @@ export interface SearchMatchFacts<T> {
 
 /**
  * Completed title hits shown inline: a finished task must be findable by its own
- * title, but a broad word matches dozens of them (90 done vs 12 open for one
- * word in real data), and a wall of history would push live work out of view.
+ * title, but a broad word can match far more completed tasks than open ones, and
+ * a wall of history would push live work out of view.
  */
 export const INLINE_COMPLETED_HITS = 3;
 

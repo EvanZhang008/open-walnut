@@ -627,7 +627,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // the fetch below brings it current.
   const [sessionRecord, setSession] = useState<SessionRecord | null>(() => peekSessionRecord(sessionId));
   // Event re-reads of the record (status, result, error, reconnect): a send brings several within
-  // half a second, each was a read and a redraw (2026-11-16, task 9bceb9f2: four a send). One read
+  // half a second, each was a read and a redraw (2026-11-16: four a send). One read
   // for a burst, one more if an event lands while it is out, and an unchanged record keeps its object.
   const recordSidRef = useCommittedRef(sessionId);
   const recordHeldRef = useCommittedRef(sessionRecord);

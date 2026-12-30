@@ -204,7 +204,7 @@ export const StreamingBlockView = memo(function StreamingBlockView({ block, sess
 
   // Suppress empty placeholder tool_call blocks from old stream buffers
   // (leftover from when content_block_start early-emitted with empty input —
-  // see session a9f24f9a). A `calling` block with no input keys and no result
+  // see session ab0207cd). A `calling` block with no input keys and no result
   // is a ghost; the real block with populated input arrives from the final
   // assistant JSONL line and replaces it.
   const inputKeys = block.input ? Object.keys(block.input).length : 0;

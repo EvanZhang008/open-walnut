@@ -1,8 +1,8 @@
 /**
- * A decision he answered, on the chat card that asked it, once the box he answered in is gone (a reload, his Clear): the
- * question, every option greyed with his pick marked, and the words he typed, read from the thread by the one reader the
- * Threads page draws it from (org/request-decided.ts decidedOn) and drawn by that page's own parts. 2026-12-25: after a
- * reload the options were gone and the card said "Chose 15 November" alone, or only "Read" over an answer he had typed.
+ * An answered decision, on the chat card that asked it, once the answer box is gone (a reload, a Clear): the question,
+ * every option greyed with the pick marked, and any typed words, read from the thread by the one reader the Threads page
+ * draws it from (org/request-decided.ts decidedOn) and drawn by that page's own parts. After a reload the card must keep
+ * the options and the typed answer: "Chose Blue shelf labels" alone, or only "Read", does not show what was decided.
  */
 import type { OrgThread } from '@/api/org-threads';
 import { DecidedOptions, DecidedQuestion } from '@/components/org/decided-parts';

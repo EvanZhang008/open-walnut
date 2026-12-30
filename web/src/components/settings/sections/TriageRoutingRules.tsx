@@ -139,7 +139,7 @@ function RuleEditor({ rule, tasks, onSaved, onCancel }: {
       <label className="trr-field">
         <span>{ROUTING_COPY.from}</span>
         <input className="settings-input" autoFocus data-testid="triage-rule-from" onKeyDown={onFieldKey} data-draft-key={keys.from} value={from.text}
-          placeholder="e.g. kitchenpros.example" onChange={(e) => { from.setText(e.target.value); setError(null); }} />
+          placeholder="e.g. seedshop.example" onChange={(e) => { from.setText(e.target.value); setError(null); }} />
         {from.text.trim() && senderNeedle(from.text) !== from.text.trim() && (
           <span className="trr-hint" data-testid="triage-rule-from-hint">Saved as {senderNeedle(from.text)}: the address, not the name.</span>
         )}
@@ -147,7 +147,7 @@ function RuleEditor({ rule, tasks, onSaved, onCancel }: {
       <label className="trr-field">
         <span>{ROUTING_COPY.subject}</span>
         <input className="settings-input" data-testid="triage-rule-subject" onKeyDown={onFieldKey} data-draft-key={keys.subject} value={subject.text}
-          placeholder="e.g. kitchen remodel" onChange={(e) => { subject.setText(e.target.value); setError(null); }} />
+          placeholder="e.g. seed list" onChange={(e) => { subject.setText(e.target.value); setError(null); }} />
       </label>
       <div className="trr-field">
         <span>{ROUTING_COPY.task}</span>
@@ -197,7 +197,7 @@ function RuleEditor({ rule, tasks, onSaved, onCancel }: {
         <MicField fieldClassName="settings-mic-field trr-note-field" boxRef={noteBox} text={note.text} setText={(t) => { note.setText(t); setError(null); }} handleRef={noteMic} target={keys.note} disabled={saving}>
           <textarea ref={noteBox} className="settings-input trr-note-input" rows={3} data-testid="triage-rule-note" onKeyDown={onFieldKey}
             data-draft-key={keys.note} value={note.text} maxLength={500}
-            placeholder="optional, e.g. the contractor for the kitchen job" onChange={(e) => { note.setText(e.target.value); setError(null); }} />
+            placeholder="optional, e.g. the seed shop for the garden beds" onChange={(e) => { note.setText(e.target.value); setError(null); }} />
         </MicField>
       </label>
       {error && <p className="settings-row-error trr-error" role="alert" data-testid="triage-rule-error">{error}</p>}

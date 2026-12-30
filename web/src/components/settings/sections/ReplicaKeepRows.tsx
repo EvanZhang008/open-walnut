@@ -93,7 +93,7 @@ export function ReplicaKeepRows({ idOf, name, keep, excludeText, onKeep, onExclu
               onChange={(e) => onExcludeText(e.target.value)}
               onBlur={() => onExcludeCommit?.()}
               onKeyDown={(e) => { if (e.key === 'Enter' && onExcludeCommit) { e.preventDefault(); onExcludeCommit(); } }}
-              placeholder="health, finance/taxes.md"
+              placeholder="garden, library/shelf-labels.md"
               spellCheck={false}
               data-testid={idOf('exclude')}
             />

@@ -2,7 +2,7 @@
  * A backup secret (a bucket's secret access key, a Google client secret).
  *
  * The server never sends a saved one back, only its mask; the field then reads
- * "Saved (...NEVG)". Typing replaces it; an emptied field keeps the saved one.
+ * "Saved (...0000)". Typing replaces it; an emptied field keeps the saved one.
  */
 import { SecretInput } from '../../inputs/SecretInput'
 

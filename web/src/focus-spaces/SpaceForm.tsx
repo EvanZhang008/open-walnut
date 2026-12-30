@@ -112,7 +112,7 @@ export function SpaceForm({ space, length, onDone }: {
       <div className="focus-panel-title">{space ? `Edit ${space.name}` : 'New focus space'}</div>
       <label className="focus-form-field">
         <span className="focus-panel-caption">Name</span>
-        <MicInput value={name} setText={setName} micRef={nameMic} placeholder="Interview prep" maxLength={60} autoFocus data-no-draft="rename" data-testid="focus-form-name" />
+        <MicInput value={name} setText={setName} micRef={nameMic} placeholder="Garden plan" maxLength={60} autoFocus data-no-draft="rename" data-testid="focus-form-name" />
       </label>
       <div className="focus-panel-caption">{`Projects (${projects.length} of ${projectNames.length} picked)`}</div>
       {projectNames.length > PROJECT_FIND_AT && (

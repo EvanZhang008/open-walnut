@@ -36,7 +36,7 @@
  * (ten turns of an agent's session can be its whole 400-row tail) and the
  * server's first screen is 40 rows, so the full read landing after it drew some
  * 360 rows in one task: 1.8 s on the Mac app beside the Org page (2026-11-16,
- * task 9bceb9f2), 2.2 s on a 4x slower Chromium. The caller draws the next step
+ * task ab0143cd), 2.2 s on a 4x slower Chromium. The caller draws the next step
  * after the frame; `held` says how many rows the window still owes.
  *
  * The window has an END too (`bound`): a reader who does not follow the bottom keeps at most

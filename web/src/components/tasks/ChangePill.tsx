@@ -1,6 +1,6 @@
 /**
  * A change link tag with its status (experiment `change_status`): the link's pill with a dot in
- * its tone and a few words (`CR-1001 · prod-w1 baking`, changePillState), and on a click its
+ * its tone and a few words (`CR-100001 · stage-one baking`, changePillState), and on a click its
  * status card (ChangeCard.tsx) instead of the link; the card's "Open review" is the old click.
  * The task's snapshot (Task.change_status, written by the server's watcher) arrives with every
  * task:updated; the watcher writes it only when a read finds news, so an open card also takes the

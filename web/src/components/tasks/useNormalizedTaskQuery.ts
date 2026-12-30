@@ -6,7 +6,7 @@
  * moves a task across a relative window's edge (timeWindowKey), never once a minute for the whole
  * view (minute-clock.ts). The task list counts: a task updated after the clock's last tick is inside
  * "the last 24 hours" only for a window that ends now, not at that tick (2026-11-24 review of task
- * 9bceb9f2: with the list left out, such a task dropped out of the view until another task crossed
+ * ab0143cd: with the list left out, such a task dropped out of the view until another task crossed
  * the window's edge).
  */
 import { useMemo } from 'react';

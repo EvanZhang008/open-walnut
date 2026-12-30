@@ -1,7 +1,7 @@
 /**
  * The host half of a session's error banner (spec 2.3, G15): what the lid-open
  * user reads first. A reconnect names its host and the last failure
- * ('Reconnecting to Dev box' / 'Last attempt: Connecting to Dev box timed out');
+ * ('Reconnecting to box-one' / 'Last attempt: Connecting to box-one timed out');
  * a failed host gets the shared HostFailureText and a Retry that runs through
  * useHostActions (the same connect route as the banner and Settings); a
  * connected host whose Claude Code cannot run says the readiness sentence under
@@ -149,9 +149,9 @@ function SessionHostIdleText({ host, label }: { host: string; label: string }) {
 export const HOST_DOWN_MESSAGES_NOTE = 'Messages you send wait and go out by themselves once the connection is back; replies written meanwhile show then.';
 
 /**
- * How long a re-dial runs before the panel says the host cannot be reached (2026-11-11: a
- * link a relay kept ending came back in 3 to 5 s each time, and the notice blinked on and
- * off with every drop). A failed or switched-off host is said at once.
+ * How long a re-dial runs before the panel says the host cannot be reached: a link that
+ * drops and comes back within a few seconds must not make the notice blink on and off
+ * with every drop. A failed or switched-off host is said at once.
  */
 export const HOST_DOWN_GRACE_MS = 10_000;
 
@@ -177,7 +177,7 @@ export function hostSitsIdle(status: { connected?: boolean; phase?: string; remo
 /**
  * The host is not connected and a dial is in flight with no failure recorded yet: what a dropped
  * link reads as for its first half minute (hostProblemOf answers null then), so the grace counts
- * from the drop itself (2026-11-12: counted only from the first failure, the notice came 40 s late).
+ * from the drop itself (counted only from the first failure, the notice would come too late).
  */
 export function hostDialsAfterDrop(status: { connected?: boolean; phase?: string; removed?: boolean } | undefined, p: HostProblem | null): boolean {
   return !!status && !status.removed && !status.connected && !p && isConnectingPhaseWire(status.phase);
@@ -185,7 +185,7 @@ export function hostDialsAfterDrop(status: { connected?: boolean; phase?: string
 
 /**
  * A live session whose host nothing reaches now, said once the link has been down a few
- * seconds (2026-11-06: a host's sign-in expired and its tasks' panels said nothing; the
+ * seconds (a host whose sign-in expires must not leave its tasks' panels silent: the
  * record turns 'error' only after five minutes down, and the main banner waits two). Nothing
  * for a host that is fine or only not ready: the error banner speaks for a session in error.
  */

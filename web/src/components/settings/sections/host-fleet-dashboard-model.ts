@@ -364,8 +364,8 @@ export const NAME_CHARS = { plain: 16, marked: 9 } as const;
 
 /**
  * A host's name as the lines it takes in a diagram node, never cut (standard.md, "Text that does
- * not fit"; 2026-11-22 audit: "Garden-Laptop-Pro" ran past its node and a longer name lost its end
- * to an ellipsis). A line breaks at a space or after a hyphen, a dot or an underscore past its first
+ * not fit"): a 17 character name must not run past its node, and a longer one must not lose its end
+ * to an ellipsis. A line breaks at a space or after a hyphen, a dot or an underscore past its first
  * third, and inside a word only when no such place is there.
  */
 export function nameLines(name: string, perLine: number): string[] {

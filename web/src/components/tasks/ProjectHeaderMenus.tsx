@@ -115,7 +115,7 @@ export interface PlusAction {
  */
 function PlusControl({ actions, restLabel, wrapClassName }: {
   actions: PlusAction[];
-  /** Tooltip / aria text ("Immigration", "Focus"). */
+  /** Tooltip / aria text ("Garden", "Focus"). */
   restLabel: string;
   wrapClassName?: string;
 }) {

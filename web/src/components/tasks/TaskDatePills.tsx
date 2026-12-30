@@ -1,7 +1,7 @@
 /**
  * A task row's start and due pills ("→ 2h", "Overdue"). They read the shared minute clock
  * themselves, so a start time arriving or a due time passing redraws these two pills and never the
- * row around them (minute-clock.ts; 2026-11-23, task 9bceb9f2: the memoized row read the time once
+ * row around them (minute-clock.ts; 2026-11-23: the memoized row read the time once
  * at its render, so its pills went stale until something else drew it).
  */
 import { useMinuteValue } from '@/utils/minute-clock';

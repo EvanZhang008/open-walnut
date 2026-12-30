@@ -531,11 +531,9 @@ export function refreshFolderProject<T extends Pick<DraftColumn, 'project' | 'pr
  *
  * A launcher column lives as long as the tab does (days, in the Mac app), so the
  * project it remembers can be one the human has since deleted or renamed
- * somewhere else. Launching with that stale name is a WRITE: the server used to
- * re-create the project from it, which is how a project deleted at 21:15 was back
- * at 19:35 the same evening (2026-09-08). The server now refuses that write; this
- * keeps the pill honest so the user isn't told the task is going somewhere it
- * isn't.
+ * somewhere else. Launching with that stale name is a WRITE that would re-create
+ * the deleted project, so the server refuses it; this keeps the pill honest so
+ * the user isn't told the task is going somewhere it isn't.
  *
  * Driven by the EVENT, never by "this name is missing from the project list": a
  * draft holding an unknown name is normally the user TYPING a new project, which

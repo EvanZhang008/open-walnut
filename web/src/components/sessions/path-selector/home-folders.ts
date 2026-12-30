@@ -1,12 +1,12 @@
 /**
- * HOME FOLDERS: suggestions for a bare word ("work", "proj") typed into the
+ * HOME FOLDERS: suggestions for a bare word ("gard", "proj") typed into the
  * folder picker.
  *
- * A bare word used to search session history only. A fresh install (or a remote
- * host added a minute ago) has none, so typing `work` showed nothing and the user
- * concluded `~/workplace` could not be found. The picker now also lists `~/` on the
- * host(s) in view and matches the word against the home folder NAMES. History
- * matches keep the top of the list; these come after them under their own heading.
+ * Session history alone is not enough for a bare word: a fresh install (or a newly
+ * added remote host) has none, so `gard` would show nothing even when
+ * `~/garden` exists. The picker therefore also lists `~/` on the host(s) in
+ * view and matches the word against the home folder NAMES. History matches keep
+ * the top of the list; these come after them under their own heading.
  *
  * Matching is on the folder's own name only, never on the home path: "home" or
  * the user name must not match every row through "/home/alice".

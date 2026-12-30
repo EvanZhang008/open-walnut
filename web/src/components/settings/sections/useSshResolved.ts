@@ -1,7 +1,7 @@
 /**
  * What ssh resolves for the name a host row dials (`ssh -G`, read on the Walnut machine from
- * ~/.ssh/config: src/core/hosts/ssh-resolve.ts), for the Port and User fields left empty
- * (2026-11-10 review: Add host "demo-devbox-c" showed port 22 while the config said 3461).
+ * ~/.ssh/config: src/core/hosts/ssh-resolve.ts), for the Port and User fields left empty:
+ * the form must not show port 22 when the config sets another port for that name.
  * Shown as the fields' placeholders and one line under Port; never written into the row, so
  * an empty field keeps following ~/.ssh/config.
  */

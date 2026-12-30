@@ -12,9 +12,9 @@ interface TagChipProps {
   active?: boolean;       // Highlight when used as filter
   /** The display rules keep this tag off task pills (the tag editor still lists it). */
   hiddenOnTasks?: boolean;
-  /** Never squeezed in a row of pills: a short tag ("sev:2") clipped reads as nonsense. */
+  /** Never squeezed in a row of pills: a short tag ("bed:2") clipped reads as nonsense. */
   whole?: boolean;
-  /** The display rules show only the value ("V1234567890" for "ticket:V1234567890"); the
+  /** The display rules show only the value ("T-100001" for "ticket:T-100001"); the
    *  tooltip still names the whole tag. */
   valueOnly?: boolean;
   /** The tag is a link (a link rule, src/core/tag-display-rules.ts): the pill opens it in a new
@@ -27,7 +27,7 @@ interface TagChipProps {
    *  the pill reads the name the tag makes on its own. */
   linkName?: string;
   /** A change link with a status (ChangePill.tsx): a dot in its tone and a few words after the
-   *  name (`CR-1001 · prod-w1 baking`). */
+   *  name (`CR-100001 · stage-one waiting`). */
   status?: { tone: string; text: string };
   /** The pill opens a card of its own instead of the link (a change's status card); `expanded`
    *  says the card is open, and the hover card stays away meanwhile. */
@@ -52,7 +52,7 @@ const keepToLink = (e: React.SyntheticEvent) => { e.stopPropagation(); };
 export function TagChip({ tag, inline, onRemove, onClick, active, hiddenOnTasks, whole, valueOnly, href, onOpenPath, linkName, status, onActivate, expanded, anchorRef }: TagChipProps) {
   const colonIdx = tag.indexOf(':');
   const hasPrefix = colonIdx > 0 && colonIdx < tag.length - 1;
-  // A link tag reads as its name (`Fix plan r5b`, a ticket's id) after an icon for its kind,
+  // A link tag reads as its name (`Seed list`, a ticket's id) after an icon for its kind,
   // whatever a value-only rule says; the hover card has the kind and the URL or path.
   const ownUrl = linkUrlOfTag(tag);
   const ownPath = ownUrl ? undefined : linkPathOfTag(tag);

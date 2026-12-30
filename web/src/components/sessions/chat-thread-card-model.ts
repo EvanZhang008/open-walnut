@@ -12,8 +12,8 @@
  * the words only choose between boxes of those times (one row answering two of his messages). A part
  * filed at neither (one that became the card's summary has no answer time; a row with no entry for the
  * thread has no `turnAt`) is the box whose words ARE the part's, or those cut short by the store's own
- * cut (thread-answer-max.ts isCutShortOf replays it), time only choosing between several (2026-12-11:
- * 10 of 33 cards missed so). An answer to one of his messages is taken by its words only when it was
+ * cut (thread-answer-max.ts isCutShortOf replays it), time only choosing between several (matching
+ * on time alone misses such cards). An answer to one of his messages is taken by its words only when it was
  * filed at or after the row: an answer another, earlier turn filed is never this row's, the same words
  * or not (a merged thread's too); only the node's own boxes (summary, opener, earlier updates), whose
  * time is a write's, may be older. So an Acknowledge reads only the words this card draws. Its Acknowledge is
@@ -113,15 +113,15 @@ export function partAnswerOf(t: OrgThread, shared: ReadonlySet<string>, now: num
  *   read     its box, read by him as the store records it (an answer's known mark, the summary's read):
  *            greyed, said "Acknowledged" where his Acknowledge read it (`how`), else "Read"
  *   replaced its box sits behind Earlier only because newer words replaced it (an earlier update,
- *            `history`) with no record he read it, so never "Read" (amendment 1 of 2026-12-11; his Acknowledge of it before, here or in the Threads list, makes it `read`); its
+ *            `history`) with no record he read it, so never "Read" (his Acknowledge of it before, here or in the Threads list, makes it `read`); its
  *            Acknowledge is the card's own seen mark (src/core/org/card-seen.ts), as for kept,
  *            updated and missing (chat-thread-card-grey.ts SEEN_BY)
  *   kept     its box, open with nothing to press and no read of his recorded (a card closed another way, an
  *            answer still asked about)
  *   updated  no box holds these words, and the card has words filed after this row
  *   missing  no box holds them, and nothing newer
- * Every one draws a foot (PART_FOOTS; 2026-12-12, the user, paraphrased: a finished card always
- * has an action unless it is acknowledged, then one greyed look).
+ * Every one draws a foot (PART_FOOTS): a finished card always has an action unless it is
+ * acknowledged, then one greyed look, so no card is left without a next step.
  *   null     no foot yet: the row streams, the part's end line has not come, or the row has no time
  */
 export type PartFoot = 'ack' | 'read' | 'replaced' | 'kept' | 'updated' | 'missing';
@@ -185,8 +185,8 @@ export function plainOneLine(words: string): boolean {
 
 /**
  * A part drawn as ONE compact line (chat-thread-card-light.tsx) instead of a full card: it only says the
- * work goes on, with nothing for him (2026-12-13, the user, paraphrased: a bare "working on it" is one
- * light line, quick to scan; real explanation above a working line stays a card he acknowledges). So:
+ * work goes on, with nothing for him. A bare working line is one light line so the chat is quick to
+ * scan; real explanation above a working line stays a full card with an Acknowledge. So:
  * finished (its own end line came), that line's state working or waiting (LIGHT_STATES), never an update
  * (CardTag `update`: news for him, read as working), its words bare holding words (bareHold, the store's
  * own cut) in plain prose on one line (plainOneLine). Decided at the part's own end line, never at the
@@ -367,8 +367,8 @@ export function rowPlacesOf(pieces: ReadonlyArray<Readonly<ChatPiece>>): Readonl
 /**
  * Whether the line of thread `t`, as the page read it, is from before the reply of `rowAt` that wrote `latest`. The turn's end
  * stores a reply and its line in two writes, and the page can read the thread before or between them: the newest card, saved a
- * moment ago, then said the line of the reply before ("Chose 1 November", his answer on the card above it, on two cards at
- * once; 2026-12-27). Till the thread has a line as new as the reply, the card says its reply's own. Pure.
+ * moment ago, then said the line of the reply before (such as "Chose the blue shelf labels", an answer on the card above it),
+ * so two cards showed the same line at once. Till the thread has a line as new as the reply, the card says its reply's own. Pure.
  */
 export function lineBeforeReply(t: Pick<OrgThread, 'latest' | 'latest_at' | 'latestSaid'>, rowAt: string, latest: string | undefined): boolean {
   const said = t.latest_at ?? t.latestSaid;

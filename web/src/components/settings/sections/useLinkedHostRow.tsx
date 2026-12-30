@@ -10,8 +10,8 @@
  *                      reboot) when its reading asks for it, else none
  *   off                Turn on (the caller's: it is a config change)
  *
- * A connected host has a green dot; what it still needs is its own warning line (2026-11-04
- * review: a "Connected" row drew an orange square). Each row reads its own status, so a push
+ * A connected host has a green dot; what it still needs is its own warning line, so a
+ * "Connected" row never draws an orange square. Each row reads its own status, so a push
  * re-renders one row, never the section (which holds the auto-saving editor).
  */
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
@@ -218,8 +218,8 @@ export function useLinkedHostRow({ alias, name, enabled, saved, card, now, boot,
     primary = problem.kind === 'not_linux' && via === 'ssh'
       ? { label: 'Join with a link', reserve: ['Join with a link'], testId: 'rh-row-join', ariaLabel: `Join ${label} with a link`, onClick: requestJoinWithLink }
       : connect(true, 'retry');
-    // Why, on the row itself (2026-11-10 review: "Could not connect to demo-devbox-c" with no
-    // reason while Details were closed). Details then leave the hint out (rowProblem 'connect').
+    // Why, on the row itself: "Could not connect to box-one" alone gives no reason while
+    // Details are closed. Details then leave the hint out (rowProblem 'connect').
     // A walked failure says it in its own steps above.
     const why = walk ? null : connectReasonLine(problem.hint, problem.summary);
     // A failed press here says its own failure line below instead (connectFailedLine).

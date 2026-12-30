@@ -1,7 +1,7 @@
 /**
  * The sentence the new project picker shows under its chips: what the chosen service is and who
- * can see what syncs there (2026-11-01: bare plugin names let private tasks be filed into a
- * tracker the user's team reads). Pure, so tests read it without React.
+ * can see what syncs there. A plugin name alone does not tell who reads the service, so the
+ * audience is spelled out before a project is created. Pure, so tests read it without React.
  */
 
 /** Who reads a service: only the user, or other people too (unknown counts as shared). */

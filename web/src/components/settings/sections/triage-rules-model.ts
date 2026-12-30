@@ -26,7 +26,7 @@ function whoOf(a: Author): string {
   return a.by === 'human' ? 'you' : a.name?.trim() || 'a Walnut task';
 }
 
-/** `Added by you · Nov 5`, `Added by Walnut VP · Nov 5 · changed by you Nov 6`. */
+/** `Added by you · Nov 5`, `Added by Garden helper · Nov 5 · changed by you Nov 6`. */
 export function provenanceLine(rule: Pick<TriageRoutingRuleView, 'author' | 'createdBy' | 'createdAt' | 'updatedAt'>): string {
   const added = rule.createdBy ?? rule.author;
   const head = `Added by ${whoOf(added)}${rule.createdAt > 0 ? ` · ${dayDate(rule.createdAt)}` : ''}`;
@@ -38,7 +38,7 @@ export function provenanceLine(rule: Pick<TriageRoutingRuleView, 'author' | 'cre
   return `${head} · changed by ${whoOf(rule.author)} ${dayDate(rule.updatedAt)}`;
 }
 
-/** `Routed 3 items, last "Offer letter" · Nov 5`, or `Nothing routed yet`. */
+/** `Routed 3 items, last "Rye order" · Nov 5`, or `Nothing routed yet`. */
 export function routedLine(rule: Pick<TriageRoutingRuleView, 'recent' | 'routedCount'>): string {
   const count = rule.routedCount ?? 0;
   const last = rule.recent?.[0];
@@ -87,7 +87,7 @@ function covers(outer: string | undefined, inner: string | undefined): boolean {
 /**
  * The earlier enabled rule that matches every item this one would (the first matching rule wins,
  * so this one never fires), or null. A rule `sender contains "acme"` above `sender contains
- * "hr@acme.example"` shadows it; the same match twice does too.
+ * "orders@acme.example"` shadows it; the same match twice does too.
  */
 export function shadowingRule<R extends MatchOf>(rules: readonly R[], index: number): R | null {
   const me = rules[index];
@@ -100,7 +100,7 @@ export function shadowingRule<R extends MatchOf>(rules: readonly R[], index: num
 }
 
 /**
- * `Contractor Bob <bob@kitchenpros.example>` as `bob@kitchenpros.example`; other text as typed.
+ * `Baker Bob <bob@bakery.example>` as `bob@bakery.example`; other text as typed.
  * Twin of `senderNeedle` in src/core/triage/routing-rules.ts, which stores the same.
  */
 export function senderNeedle(raw: string): string {

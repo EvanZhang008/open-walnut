@@ -109,8 +109,8 @@ export interface TakenRow { cwd: string; host: string | null }
 /**
  * The history row a confirm on a tab that infers its host (All, Removed hosts) starts in, for the
  * folder `cwd`. The row the user took is the host authority: the same folder on another host (one
- * `~/work/api` on two boxes) never wins over it, whichever of the two ranks first (2026-12-15: a
- * Removed hosts pick of Old box's folder started on Cert box, whose same folder ranked above it).
+ * `~/work/api` on two boxes) never wins over it, whichever of the two ranks first: a Removed hosts
+ * pick must start on the host its row names, even when another host's same folder ranks above it.
  * A typed folder, or one the user took on no row, takes the first row for it in the tab's order.
  */
 export function confirmedHistoryRow(

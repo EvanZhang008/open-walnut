@@ -1,11 +1,11 @@
 /**
  * Watch: the user keeps a task in front of them, at the top of the home task panel
- * (its Watching section), whatever its phase, tier or pin (since 2026-10-29). Not called
+ * (its Watching section), whatever its phase, tier or pin. Not called
  * "pin": Focus and the pinned board already are pins. One field, `watched_at`, the
  * time the watch began; clearing it ends the watch. Nothing else about the task moves.
  *
- * Background is the other end of the same list (since 2026-11-11), for long-running work such as
- * a CR review or a cron job that must not surface on a state change: one field, `background_at`,
+ * Background is the other end of the same list, for long-running work such as a scheduled
+ * job that must not surface on a state change: one field, `background_at`,
  * holds an open task in the Background group at the foot of the panel whatever its state. Both
  * marks are written the same way, so they share one toggle (useListMark); the server keeps a
  * task in one of the two at most.
@@ -26,7 +26,7 @@ const markKey = (field: ListMarkField, id: string) => `${field}:${id}`;
 /**
  * A plain PATCH's value, per task and mark, until its echo (or a failure) arrives, so the eye and the menu
  * row answer the click. Kept outside any component: the kebab's row unmounts with the menu, and a
- * menu opened again before the echo still reads the click (2026-11-09 review).
+ * menu opened again before the echo still reads the click.
  */
 interface PendingWatch { value: string; settled: boolean }
 const pendingWatch = new Map<string, PendingWatch>();
@@ -43,7 +43,7 @@ function subscribePending(l: () => void): () => void {
 /**
  * One Watch write per task at a time, the latest click last: a click while a write is out only
  * replaces what goes next, so the server applies the clicks in order and ends on the last one
- * (2026-11-09 review: two PATCHes reaching the server in the opposite order kept the first click).
+ * (two PATCHes reaching the server in the opposite order would keep the first click).
  */
 const watchWriting = new Set<string>();
 const watchNext = new Map<string, string>();
@@ -91,7 +91,7 @@ function useListMark(task: MarkTask, field: ListMarkField, isOn: (t: MarkTask) =
   const base = task[field] ?? null;
   // The task moved after the latest click's write came back (its echo, or anyone's later write):
   // that is the truth now. A move while that write is still out is an older click's echo, and the
-  // latest click stays (2026-11-09 review: Watch, then Stop watching, the first echo first).
+  // latest click stays (Watch, then Stop watching, the first echo first).
   useEffect(() => {
     const p = pendingWatch.get(key);
     if (p?.settled) setPendingWatch(key, null);
@@ -157,7 +157,7 @@ export function WatchMenuItem({ task, afterAction }: { task: Task; afterAction?:
   );
 }
 
-/** The row menu's Move to Background / Take out of Background item (2026-11-11). */
+/** The row menu's Move to Background / Take out of Background item. */
 export function BackgroundMenuItem({ task, afterAction }: { task: Task; afterAction?: () => void }) {
   const { inBackground, toggle } = useBackgroundToggle(task);
   return (

@@ -404,7 +404,7 @@ export function SessionPathSelector({
 
   const currentHost = hostOfTab(hostFilter);
   const currentHostLabel = hostTabs.find(t => t.key === hostFilter)?.label;
-  // Alias → label for the per-host rows ("Big remote host", not "clouddev-2").
+  // Alias → label for the per-host rows ("Box Two", not "box-two").
   const hostLabels = useMemo(() => new Map<string, string>(hostTabs.map(t => [t.key, t.label])), [hostTabs]);
 
   // ── Candidates: live children (+preloaded deep hits) merged with history ──
@@ -776,7 +776,7 @@ export function SessionPathSelector({
         // Ghost accept — only when the caret sits at the end of the input;
         // otherwise let the default caret move happen. Same one-segment descend
         // as Tab, and same REAL-casing rule: never `editingPath + ghost` (typed
-        // 'eksai' + suffix would fabricate a wrong-cased path that doesn't exist
+        // 'garden' + suffix would fabricate a wrong-cased path that doesn't exist
         // on case-sensitive hosts) — rebuild from the candidate's actual segment.
         const input = e.currentTarget;
         if (ghost && input.selectionStart === input.value.length && input.selectionEnd === input.value.length) {
@@ -794,8 +794,8 @@ export function SessionPathSelector({
         fillPath(deleteLastSegment(editingPath));
       } else if (e.key === 'Tab') {
         // Tab: shell-style — complete the CURRENT segment only and descend one
-        // level, using the candidate's REAL casing (typed 'eksai' → the actual
-        // 'EKSAI…' directory name, never `typed + ghost` concatenation, which
+        // level, using the candidate's REAL casing (typed 'garden' → the actual
+        // 'GARDEN…' directory name, never `typed + ghost` concatenation, which
         // fabricates wrong-cased paths on case-sensitive hosts). Never jumps
         // deeper than one level, even when the highlighted row is a deep path.
         // Full-row cwd is the last resort (fuzzy/substring hits, no segment rule).

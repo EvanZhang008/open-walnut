@@ -320,7 +320,7 @@ export function SessionsSection({ config, onSave }: Props) {
               type="text"
               className="settings-input settings-input--long"
               fieldClassName="settings-mic-field settings-mic-field-long"
-              placeholder="Answer me in Chinese; code and commits stay English."
+              placeholder="Example: Reply in French; keep code in English."
               maxLength={300}
               {...replyLanguage.micInputProps}
             />

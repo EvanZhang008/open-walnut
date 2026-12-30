@@ -7,7 +7,7 @@ import { taskUserState } from '@/utils/session-status'
 import type { ActiveFocus } from './focus-store'
 import { clockTime } from '@/utils/time'
 
-/** "Walnut, Interview · 2 tasks": what a space or a focus holds, in a few words. */
+/** "Walnut, Garden · 2 tasks": what a space or a focus holds, in a few words. */
 export function scopeLine(scope: { projects?: readonly string[]; tasks?: readonly string[] }, titleOf?: (id: string) => string | undefined): string {
   const projects = (scope.projects ?? []).map((p) => p || 'Inbox')
   const tasks = scope.tasks ?? []

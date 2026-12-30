@@ -110,7 +110,7 @@ export function useTasksRefreshing(watch: boolean): boolean {
  * The same list, read one row at a time. TasksContext changes with every task update, so a
  * component that reads it re-renders for every task anywhere: each open chat column drew its
  * whole panel and history again for every agent's status write (about 13 a minute on the
- * user's Mac, 2026-11-16, task 9bceb9f2). A surface that shows ONE task reads it here
+ * user's Mac, 2026-11-16). A surface that shows ONE task reads it here
  * (useStoreTask) and re-renders only when that row changes. The object is the provider's for
  * its whole life; `latest` is the list on screen (set at commit, in a layout effect, never
  * during a render that may be thrown away), and the subscribers hear of it in the same effect,

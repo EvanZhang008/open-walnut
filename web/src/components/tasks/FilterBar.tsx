@@ -203,7 +203,7 @@ export function FilterBar({ controller: c }: FilterBarProps) {
   // out already (or, as the row goes, the correction's own scroll read would), so it costs
   // nothing more. It used to be read in the render, where it made
   // the browser lay the page out mid-render on every draw of the bar (2026-11-16, task
-  // 9bceb9f2: 150 ms of a boot task on a 4x slower CPU), then in an effect after every
+  // ab0143cd: 150 ms of a boot task on a 4x slower CPU), then in an effect after every
   // commit, where it laid the whole page out before the frame did, once for every
   // task:updated push on Home (2026-12-14, the user's page weight:
   // tests/e2e/browser/home-task-push-reads.ts). The list's ref is a stable callback

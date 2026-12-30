@@ -38,7 +38,7 @@ interface Props {
   /**
    * Pre-seeded dates (e.g. the calendar slot the user clicked, or a drag-
    * selected start→end range). They pre-fill the form; an AI-parsed date still
-   * overwrites them — typing "call mom tomorrow 3pm" beats the clicked slot.
+   * overwrites them — typing "water the beds tomorrow 3pm" beats the clicked slot.
    * Never badged as AI.
    */
   initialDates?: { start?: string; end?: string; due?: string };

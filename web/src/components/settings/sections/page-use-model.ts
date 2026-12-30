@@ -46,7 +46,7 @@ const UNLISTED_NAMES: Readonly<Record<string, string>> = { popout: 'Browser exte
 /**
  * A counted key that no known place names (an app since removed, a page with no sidebar entry):
  * a readable name from the key itself, never the key, which stays for the row's tooltip.
- * `app:interview-practice~main` -> "Interview practice", App.
+ * `app:seed-list~main` -> "Seed list", App.
  */
 export function placeOfKey(key: string): Omit<KnownPlace, 'key'> {
   const [kind, rest = ''] = key.split(/:(.*)/s);

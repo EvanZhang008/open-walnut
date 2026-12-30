@@ -5,7 +5,7 @@
  * Only the tags the display rules show (src/core/tag-display-rules.ts): Walnut's
  * machine tags ("walnut:…") are types with a pill of their own (Imported), and
  * any tag or key the user or a plugin hid stays off. A tag whose rule says value
- * reads as its value alone ("V1234567890", a label's word), the same on every row.
+ * reads as its value alone ("T-100001", a label's word), the same on every row.
  * A row or a pinned card shows two next to its title (an id and its severity read
  * together); the rest fold into "+N", whose tooltip names them. The detail pane
  * passes a larger max.
@@ -30,7 +30,7 @@ type TaggedTask = ChangeTask & { tags?: readonly string[]; created_at?: string; 
 
 /** The tags a task list shows, in order (the /tasks cards and table filter through this).
  *  Given the task, its own dates (`created:` / `updated:`) count too, for a rule that shows them.
- *  Link tags stay off every list: they belong to the session header (2026-10-23). */
+ *  Link tags stay off every list: they belong to the session header. */
 export function useShownTags(tags: readonly string[] | undefined, task?: TaggedTask): string[] {
   const { compiled } = useTagDisplay();
   return shownTags(task ? effectiveTags(task) : tags, compiled).filter((tag) => !isLinkTag(tag));
@@ -121,7 +121,7 @@ function OverflowMenu({ rest, compiled, onOpenPath, links }: { rest: string[]; c
 export function TaskTagPills({ tags, task, max = 1, className, linksFirst, menu, onOpenPath, pathHost }: {
   tags?: readonly string[]; task?: TaggedTask; max?: number; className?: string;
   /** Shows the link tags, before the other tags: the session header, where a link is what one
-   *  opens. Every other surface (a task row, a card) leaves link tags off (2026-10-23). */
+   *  opens. Every other surface (a task row, a card) leaves link tags off. */
   linksFirst?: boolean;
   /** "+N" opens the rest as a list instead of naming them in a tooltip. */
   menu?: boolean;
@@ -153,7 +153,7 @@ export function TaskTagPills({ tags, task, max = 1, className, linksFirst, menu,
   return (
     <span className={className ? `task-tag-pills ${className}` : 'task-tag-pills'} data-testid="task-tag-pills">
       {head.slice(0, -1).map((tag) => <Pill key={tag} tag={tag} compiled={compiled} onOpenPath={onOpenPath} links={links} />)}
-      {/* "+N" rides inside the last pill ("thread +3"), never as a pill of its own (2026-10-23). */}
+      {/* "+N" rides inside the last pill ("thread +3"), never as a pill of its own. */}
       {/* The "+N" chip is the group's direct child (row-pills.css `.tag-pill-group > .tag-chip-overflow`):
           written inline, so no wrapper is needed to keep the badge's text in an element. */}
       {rest.length > 0

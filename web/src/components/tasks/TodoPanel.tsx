@@ -5543,7 +5543,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
         topLevel.push(task);
         continue;
       }
-      // parent_task_id may be a short prefix (e.g. "mlk71mm5") — resolve via prefix match.
+      // parent_task_id may be a short prefix (e.g. "mab157cd") — resolve via prefix match.
       // Nesting stays inside one project: a subtask filed into another project
       // is a top-level row there (the list buckets rows by project below, so
       // nesting it would move it under the parent's project header).

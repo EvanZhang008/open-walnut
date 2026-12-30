@@ -24,7 +24,7 @@ import { setThreadsOn, threadsOnNow } from '@open-walnut/keeps-threads';
  * may predate the change), and an answer that lands after a newer one is dropped. A view
  * that mounts while a read is out joins it.
  *
- * A view redraws only when what it reads changed (2026-11-25, task 9bceb9f2): an answer equal to
+ * A view redraws only when what it reads changed (2026-11-25): an answer equal to
  * the last one tells no one, and `useExperimental` reads its one switch, so a change to another
  * experiment draws nothing. Every config change and reconnect read the flags again and handed
  * every reader a new object: each open session panel (it reads six) drew its whole body again.

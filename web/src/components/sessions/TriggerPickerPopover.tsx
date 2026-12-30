@@ -328,7 +328,7 @@ function TemplateForm({ template, taskId, sessionId, onHandoff, onDone }: {
         >
           {saving ? 'Creating…' : 'Create trigger'}
         </button>
-        {/* The words the user sees ("#eng-oncall"), not the ids: the AI resolves a name through the template. */}
+        {/* The words the user sees ("#garden-club"), not the ids: the AI resolves a name through the template. */}
         <button type="button" className="btn btn-sm" onClick={() => onHandoff(shown)}>
           Describe it to the AI instead
         </button>

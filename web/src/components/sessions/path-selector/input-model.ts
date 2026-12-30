@@ -15,10 +15,9 @@
 
 export type InputState =
   /** `homeWord`: set when the query is one bare word (no '/', no whitespace).
-   *  A fresh install has no history, so a history-only search for "work" showed
-   *  nothing and the user concluded the folder could not be found: the picker
-   *  also lists `~/` on the host(s) in view and matches this word against the
-   *  home folder names. */
+   *  A fresh install has no history, so a history-only search would show
+   *  nothing even when the folder exists: the picker also lists `~/` on the
+   *  host(s) in view and matches this word against the home folder names. */
   | { kind: 'browse'; query: string; homeWord?: string }
   | { kind: 'dir-browse'; dir: string }
   | { kind: 'segment'; dir: string; partial: string }
@@ -30,9 +29,9 @@ function isPathLike(raw: string): boolean {
 
 /**
  * A path typed after another one starts over, as in a shell's file prompt:
- * `…/~/x` reads as `~/x` and `…//x` as `/x` (2026-11-08: a new user's picker
- * opens on their home, `/Users/a/`; typing `~/Documents` there became
- * `/Users/a/~/Documents`, and Enter offered to create that folder).
+ * `…/~/x` reads as `~/x` and `…//x` as `/x`. The picker can open on the home
+ * folder, `/Users/a/`; without this rule, typing `~/Documents` there gives
+ * `/Users/a/~/Documents`, and Enter offers to create that folder.
  */
 export function restartTypedPath(raw: string): string {
   const tilde = Math.max(raw.lastIndexOf('/~/'), raw.endsWith('/~') ? raw.length - 2 : -1);
@@ -189,7 +188,7 @@ export function pathValidity(state: InputState, hosts: Iterable<HostListingLite>
  *
  *  Completes the candidate's NEXT path segment relative to the typed dir, not
  *  its leaf. Two things this buys:
- *   - A deep history candidate ('/a/b/mcps/amazon-eks-mcp') yields 'cps' for
+ *   - A deep history candidate ('/a/b/mcps/seed-list-mcp') yields 'cps' for
  *     typed '/a/b/m' the INSTANT history renders — the prediction never waits
  *     on the (slow, SSH) live listing whose direct child would carry the leaf.
  *   - A deep row's leaf can no longer fabricate a nonexistent direct child
@@ -219,10 +218,10 @@ export function ghostSuffix(state: InputState, candidateCwd: string | null): str
  *  Returns `dir + segment + '/'` where `segment` is the candidate's actual
  *  next path segment (original casing) — never the candidate's full depth,
  *  and never a concatenation of the user's typed text. This matters because
- *  ghost matching is case-INSENSITIVE: typed 'marina' matches candidate
- *  'MarinaCapabilities-development', and accepting must produce
- *  '…/MarinaCapabilities-development/' (like fish/zsh case-correcting
- *  completion) — NOT '…/marina' + suffix, which fabricates a path that does
+ *  ghost matching is case-INSENSITIVE: typed 'garden' matches candidate
+ *  'GardenPlanner-seeds', and accepting must produce
+ *  '…/GardenPlanner-seeds/' (like fish/zsh case-correcting
+ *  completion), NOT '…/garden' + suffix, which fabricates a path that does
  *  not exist on case-sensitive (Linux) hosts.
  *
  *  Also covers the exact-match case ghostSuffix can't (typed 'mcps',

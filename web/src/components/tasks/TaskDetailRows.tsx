@@ -19,7 +19,7 @@ function activate(e: React.KeyboardEvent, run: () => void) {
   if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); run(); }
 }
 
-/** Last two path segments, "myCode/walnut": enough to tell two checkouts apart. */
+/** Last two path segments, "projects/seed-list": enough to tell two checkouts apart. */
 function shortCwd(p: string): string {
   const segments = p.split('/').filter(Boolean);
   return segments.length > 0 ? segments.slice(-2).join('/') : p;
