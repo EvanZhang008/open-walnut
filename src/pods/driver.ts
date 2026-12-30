@@ -11,6 +11,7 @@ export interface DriverPod {
   since?: string
   createdAt?: string
   message?: string
+  lost?: boolean
   keptGb?: number
 }
 

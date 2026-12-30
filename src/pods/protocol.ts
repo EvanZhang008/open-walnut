@@ -45,6 +45,8 @@ export interface PodView {
   createdAt?: string
   /** One plain sentence: why it is not ready, or why it failed. */
   message?: string
+  /** Failed for good: nothing of it was kept, so neither wake nor recover can bring it back. */
+  lost?: boolean
   /** What it keeps while asleep, in GB (a disk's size, or a snapshot's). */
   keptGb?: number
   /** Estimated cost of this pod in the current month, US dollars. */

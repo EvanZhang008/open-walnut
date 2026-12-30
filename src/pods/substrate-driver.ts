@@ -80,7 +80,8 @@ export class SubstrateDriver implements PodDriver {
       const crash = actor.status?.crash
       let state = job?.state ?? STATES[actor.status?.state ?? ''] ?? 'failed'
       let said = failure?.message ?? crash?.message
-      if (state === 'crashed' && !savedOnce(actor)) {
+      const lost = state === 'crashed' && !savedOnce(actor)
+      if (lost) {
         state = 'failed'
         said = NEVER_SAVED
       } else if (!job && failure && (failure.opening || (state !== 'awake' && state !== 'crashed'))) state = 'failed'
@@ -91,7 +92,7 @@ export class SubstrateDriver implements PodDriver {
         ...(job ? { since: new Date(job.since).toISOString() } : crash?.crashTime ? { since: crash.crashTime } : {}),
         ...(actor.metadata?.createTime ? { createdAt: actor.metadata.createTime } : {}),
         ...(said && (state === 'failed' || state === 'crashed') ? { message: said } : {}),
-        keptGb: this.o.snapshotGb,
+        ...(lost ? { lost } : { keptGb: this.o.snapshotGb }),
       })
     }
     return pods

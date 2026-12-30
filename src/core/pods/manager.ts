@@ -468,6 +468,10 @@ async function sweepOne(b: PodBackendConfig, task: Task, status: PodsStatus, liv
     return
   }
   if (view.monthUsd !== undefined && view.monthUsd !== pod.month_usd) await say(task.id, { month_usd: view.monthUsd })
+  if (view.lost) {
+    if (pod.state !== 'failed') await say(task.id, { state: 'failed', wants: undefined, message: view.message ?? 'Its pod was lost, and nothing of it was kept.' })
+    return
+  }
   if (pod.wants === 'wake') { void driveWake(task.id); return }
   if (view.state === 'crashed') { await say(task.id, { wants: 'wake', state: 'crashed', message: 'Its pod was lost; Walnut brings back its last saved state.' }); void driveWake(task.id); return }
   if (view.state === 'asleep' || view.state === 'sleeping') {

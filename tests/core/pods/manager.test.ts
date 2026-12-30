@@ -185,6 +185,16 @@ describe('waking', () => {
     await sweepPods(); await driveWake('t1')
     expect(podOf().state).toBe('awake')
   })
+  it('a pod lost with nothing kept says so once, and no wake is tried again and again', async () => {
+    cluster.capabilities = ['recover']
+    Object.assign(cluster.pods.get('pod-t1')!, { state: 'failed', lost: true, message: 'It was lost before its first save.' })
+    const wake = vi.spyOn(cluster, 'wake')
+    w.tasks.get('t1')!.pod = { ...podOf(), wants: 'wake' }
+    await sweepPods(); await sweepPods()
+    expect(podOf()).toMatchObject({ state: 'failed', message: 'It was lost before its first save.' })
+    expect(podOf().wants).toBeUndefined()
+    expect(wake).not.toHaveBeenCalled()
+  })
   it('a crashed pod is brought back by itself', async () => {
     cluster.capabilities = ['recover']; cluster.pods.get('pod-t1')!.state = 'crashed'
     await sweepPods(); await driveWake('t1')

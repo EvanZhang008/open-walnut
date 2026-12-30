@@ -140,7 +140,7 @@ describe('the Substrate backend', () => {
   it('says that a pod lost before its first save is gone, instead of bringing back an empty one', async () => {
     const f = fake()
     f.actors.set(NAME, { state: 'ACTOR_STATE_CRASHED', crash: 'worker pod went away' })
-    expect(await f.one()).toMatchObject({ state: 'failed', message: expect.stringContaining('before its first save') })
+    expect(await f.one()).toMatchObject({ state: 'failed', lost: true, message: expect.stringContaining('before its first save') })
     await expect(f.driver.recover(NAME)).rejects.toThrow('before its first save')
     expect(f.calls).toEqual([])
   })
