@@ -157,17 +157,18 @@ describe('the whole list, again on a change', () => {
   const t = (n: number, over: Partial<OrgThread> = {}) => ({ id: `th-${String(n).padStart(12, '0')}`, title: `Bed ${n}`, state: 'answered', messages: [], createdAt: at(1), updatedAt: at(n), latest: `Bed ${n} is dug.`, opener: { text: 'x', at: at(1), from: 'node', by: ME }, ...over } as unknown as OrgThread)
   const send = (rec: Rec, threads: OrgThread[]) => {
     const plan = planHints({ hints: effectiveHints(null).filter((h) => h.kind === 'threads-held'), target: { sessionId: rec.claudeSessionId, role: 'lead' }, record: rec as never, config: null, threadsHeld: heldStateOf('node-1', threads, [], Date.parse(at(30))) })
-    rec.hintState = advanceHintState(rec.hintState, rec as never, plan.told, { now: Date.parse(at(30)) })
+    rec.hintState = advanceHintState(rec.hintState, rec as never, plan.told, { now: Date.now() })
     return plan.carried[0]?.text ?? null
   }
-  it('a change through someone else sends the whole list with each one line, so the next 10 count from a whole one', () => {
+  it('a change through someone else sends that row alone, with its one line', () => {
     const rec: Rec = { claudeSessionId: 's-explicit-held' }
     expect(send(rec, [t(1)])).toMatch(/^Your 1 open threads/)
     send(rec, [t(1)])
     const byOther = t(2, { opener: { text: 'y', at: at(2), from: 'task', by: 'task:other' } })
     const text = send(rec, [t(1), byOther])!
-    expect(text).toMatch(/^Your 2 open threads/)
+    expect(text).toMatch(/^Your list of open threads changed since you last read it \(2 on it now/)
     expect(text).toContain('"Bed 2": Bed 2 is dug.')
+    expect(text).not.toContain('"Bed 1"')
   })
 })
 

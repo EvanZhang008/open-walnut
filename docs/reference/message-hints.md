@@ -320,8 +320,8 @@ After the whole list only what changed since the last note is told (`threadsHeld
 new or say something else (their marks are in the hint's identity, `heldKeyOf`) and the ids that left. A
 change through someone else (a task below opened or closed one shown here, his close, a merge Walnut made: the
 merger is kept with the merge, `wasBy`) goes out on the next message, never on two in a row (`heldIdentity`,
-`HELD_MIN_GAP`); anything else, and what the list asks of the node, 10 messages after the last note; nothing
-when nothing changed. A node whose list changed through someone else since (`heldChangedSince`) and that got a
+`HELD_MIN_GAP`); anything else, and what the list asks of the node, 10 messages or 4 hours after the last note;
+nothing when nothing changed. A node whose list changed through someone else since (`heldChangedSince`) and that got a
 message after it but sends nothing for 4 hours is woken once by the re-check pass to be told
 (`src/core/org/threads-held-wake.ts`).
 

@@ -4,7 +4,7 @@
  * which are named over the cap, and that the line survives the inventory's byte cut. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { HELD_TITLES_BYTES, heldStateOf, threadsHeldText } from '../../../src/core/org/threads-held.js'
+import { heldStateOf, threadsHeldText } from '../../../src/core/org/threads-held.js'
 import { CLOSE_WHY_FIELD, finishedCloseRefusal } from '../../../src/core/org/thread-node-close.js'
 import { TIDY_STALE_MIN, TIDY_STALE_MS, TIDY_STALE_NAMED, staleAnswered, staleLine, stalePileOf } from '../../../src/core/org/thread-tidy-stale.js'
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
@@ -102,9 +102,8 @@ describe('the inventory of a node holding a stale pile', () => {
     const many = Array.from({ length: 200 }, (_, i) => thread(i + 1, { title: 'Compost heap turning schedule for the long bed, week by week' }))
     const s = heldStateOf(NODE, many, [], NOW, true)
     const text = threadsHeldText(s)!
-    expect(Buffer.byteLength(text, 'utf8')).toBeLessThanOrEqual(HELD_TITLES_BYTES)
     expect(text.split('\n').at(-1)).toBe(staleLine(s.stale!()!))
     expect(s.stale!()!.more).toBe(200 - TIDY_STALE_NAMED)
-    expect(text).toContain('thread_list')
+    for (const t of many) expect(text).toContain(t.id)
   })
 })

@@ -43,7 +43,7 @@ describe('the open-thread list four hours on', () => {
   })
   it('the note says how long and asks only for what changed', () => {
     const m = heldWakeMessage(4)
-    expect(m).toContain('4 hours since your last list of open threads')
+    expect(m).toContain('4 hours since you were last told your open threads')
     expect(m).toContain('thread_update')
   })
   it('each row says how many replies on it he has not read', () => {
@@ -97,7 +97,7 @@ describe('the pass that wakes a node', () => {
     heldOpen.add('n-same')
     vi.doMock('../../../src/core/org/threads-held.js', async (orig) => ({ ...(await orig<typeof import('../../../src/core/org/threads-held.js')>()), threadsHeldFor: async (t: { id: string }) => (heldOpen.has(t.id) ? { node: t.id, own: [{ id: 'th-0a1d000000aa', title: 'Seed tray', state: 'working', updatedAt: ago(1) }], below: [], closedDay: 0, openedBy: t.id === 'n-same' ? { 'th-0a1d000000aa': `task:${t.id}` } : {}, endedBy: {}, endedAt: {} } : null) }))
     const wake = await import('../../../src/core/org/threads-held-wake.js')
-    const four = { ...hints(HELD_WAKE_MS).hintState, told: { 'threads-held': { send: 11, hash: 'held:|', at: ago(HELD_WAKE_MS) } } }
+    const four = { ...hints(HELD_WAKE_MS).hintState, told: { 'threads-held': { send: 11, hash: 'held2:||', at: ago(HELD_WAKE_MS) } } }
     for (const [id, more] of [['n-due', {}], ['n-stopped', { stoppedByHim: true }], ['n-turn', { inTurn: true }], ['n-none', {}], ['n-listless', {}], ['n-same', {}]] as const) {
       sessions[id] = [{ claudeSessionId: id.replace('n-', 's-'), hintState: structuredClone(four), ...more }]
     }

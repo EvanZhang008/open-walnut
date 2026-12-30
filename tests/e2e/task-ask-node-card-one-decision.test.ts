@@ -258,8 +258,8 @@ describe('the replay\'s shape: the node opens a needs card for the task\'s quest
     await cardTook(id, card, request, askId)
     const plain = await call(`/tasks/${id}/threads/${request}`, 'PATCH', { merge_into: card, left_open: 'none' }, sid)
     expect(plain.status, message(plain)).toBe(409)
-    expect(message(plain)).toContain(`merge them again once he has decided: Walnut does not do it by itself`)
-    // The other way names the stated merge.
+    // Both ways name the stated merge.
+    expect(message(plain)).toContain(`thread_update {"id":"${request}","merge_into":"${card}","decision":"same","left_open":"..."}`)
     const other = await call(`/tasks/${id}/threads/${card}`, 'PATCH', { merge_into: request, left_open: 'none' }, sid)
     expect(other.status, message(other)).toBe(409)
     expect(message(other)).toContain(`thread_update {"id":"${request}","merge_into":"${card}","decision":"same","left_open":"..."}`)

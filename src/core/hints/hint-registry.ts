@@ -36,7 +36,7 @@ import { ASK_THREAD_RE, askHintText, askNameOf } from '../sessions/ask-thread.js
 import { briefHintText, type BriefHintState } from '../sessions/brief-hint.js';
 import { threadHintText, threadsTidyText, type ThreadHintState, type ThreadsTidyState } from '../org/thread-capture.js';
 import { tasksDoneNamed, type TasksDoneSaid } from '../org/thread-tasks-done.js';
-import { heldIdentity, heldKeyOf, threadsHeldChangeText, threadsHeldText, type ThreadsHeldState } from '../org/threads-held.js';
+import { heldIdentity, heldKeyOf, heldStale, threadsHeldChangeText, threadsHeldText, type ThreadsHeldState } from '../org/threads-held.js';
 import { pilesDue, pileText } from '../org/unread-pile.js';
 import { ROLE_RULES_HINT, USER_WORDS_HINT, WALNUT_ONLY_KINDS } from './hint-origin.js';
 import { threadsOnNow } from '../org/keeps-threads.js';
@@ -294,7 +294,7 @@ const BUILT_IN: readonly HintSpec[] = [
   {
     kind: 'threads-held',
     label: 'Threads you hold',
-    description: 'Main, the leads and a task with Threads on: the ids and titles of all their open threads, and of those of the tasks below (the first ones each with its one-line summary and how many replies he has not read), grouped by what each waits on, with counts. Whole at session start and after a compaction; from then on only the rows that are new or say something else and the ids that left: on the next message when someone else changed them, else 10 messages after the last note, and nothing when nothing changed. Never on two messages in a row for a change, never with no open thread. A node whose threads someone else changed and that sends nothing for 4 hours is woken once to be told.',
+    description: 'Main, the leads and a task with Threads on: the ids and titles of all their open threads, and of those of the tasks below (the first ones each with its one-line summary and how many replies he has not read), grouped by what each waits on, with counts. Whole at session start and after a compaction; from then on only the rows that are new or say something else and the ids that left: on the next message when someone else changed them, else 10 messages or 4 hours after the last note, and nothing when nothing changed. Never on two messages in a row for a change, never with no open thread. A node whose threads someone else changed and that sends nothing for 4 hours is woken once to be told.',
     allowed: SCHEDULED,
     // 2026-11-29, the user, paraphrased: the node must know which threads it holds, after a compaction and every so many turns, like a todo list.
     defaults: { enabled: true, triggers: ['session_start', 'after_compaction', 'every_n_turns', 'on_change'], every_turns: 10, placement: 'after' },
@@ -303,7 +303,7 @@ const BUILT_IN: readonly HintSpec[] = [
     // (a whole list told again for one or two rows costs the context of all the others).
     render: (i, reasons) => {
       if (!i.threadsHeld) return null;
-      const asks = [...reasons].some((r) => r !== 'on_change');
+      const asks = [...reasons].some((r) => r !== 'on_change') || heldStale(i.toldAt, Date.now());
       const change = reasons.has('after_compaction') ? null : threadsHeldChangeText(i.threadsHeld, i.toldHash, i.toldAt, asks);
       const text = change ?? threadsHeldText(i.threadsHeld);
       const done = asks || change === null ? tasksDoneNamed(i.threadsHeld.tasksDone ?? []) : [];

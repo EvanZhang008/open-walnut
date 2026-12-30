@@ -144,7 +144,7 @@ describe('the reply that answers his message joins it to the thread of its subje
     // A join is a call (a card line's merge= merges nothing): the session's thread_update is refused.
     const join = await asSession('thread_update', { id: tall, merge_into: decision.id })
     expect(join.ok).toBe(false)
-    expect((join as { message: string }).message).toContain(`Thread ${decision.id} waits on his decision, so his words in ${tall} do not join it: leave them apart`)
+    expect((join as { message: string }).message).toContain(`Thread ${decision.id} waits on his decision and ${tall} holds words of his. If they are one matter, this call makes them one, and the decision waits on: thread_update {"id":"${tall}","merge_into":"${decision.id}","decision":"same"`)
     await turnEnds(rows, `Yes, three metres reaches the top branches.\n\n<walnut-card thread="${tall}" state="answered" title="Ladder height"/>`)
     await new Promise((r) => setTimeout(r, 1500))
     expect((await thread(tall)).closed).toBeUndefined()

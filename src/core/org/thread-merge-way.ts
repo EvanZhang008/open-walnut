@@ -228,7 +228,7 @@ export function keptInstead(from: OrgThread, into: OrgThread, stated = false): s
 }
 
 /** The merge call of `from` into `into`, saying they are one decision when `stated`. */
-const mergeCall = (from: string, into: string, stated: boolean): string =>
+export const mergeCall = (from: string, into: string, stated: boolean): string =>
   `thread_update {"id":"${from}","merge_into":"${into}"${stated ? ',"decision":"same"' : ''}${LEFT_OPEN_ARG}}`;
 
 /** A refusal of the merge of `from` into `into` by what each holds, before the reverse is tried. */

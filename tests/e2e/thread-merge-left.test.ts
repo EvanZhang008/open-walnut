@@ -165,7 +165,7 @@ describe('a session that merges says what is left open', () => {
     const join = () => api<{ error: { message: string } }>('PATCH', `/tasks/${parent.id}/threads/th-e0000a`, { merge_into: 'th-e0000b', left_open: 'The spare stand still needs a label.' }, parent.sid)
     const refused = await join()
     expect(refused.status).toBe(409)
-    expect(refused.json.error.message).toContain('merge them again once he has decided: Walnut does not do it by itself')
+    expect(refused.json.error.message).toContain('this call makes them one, and the decision waits on: thread_update {"id":"th-e0000a","merge_into":"th-e0000b","decision":"same"')
     expect((await stored(parent.id, 'th-e0000a'))?.mergedInto).toBeUndefined()
     // His decision and the node's answer to it join nothing by themselves; the node asks again.
     expect((await api('POST', `/tasks/${parent.id}/threads`, { text: 'Cork', thread: 'th-e0000b' })).status).toBeLessThan(300)

@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import {
-  BENEATH_HEAD, CREATED_LINES_MAX, HELD_TITLES_BYTES, HELD_TLDRS_BYTES, HELD_TLDRS_MAX, NO_DESCRIPTION, NO_TLDR, changedByOthers, createdAnswer, foreignChanges, heldIdentity, heldKeyOf, heldStateOf, threadsHeldChangeText, threadsHeldText,
+  BENEATH_HEAD, CREATED_LINES_MAX, HELD_TLDRS_BYTES, HELD_TLDRS_MAX, NO_DESCRIPTION, NO_TLDR, changedByOthers, createdAnswer, foreignChanges, heldIdentity, heldKeyOf, heldStateOf, threadsHeldChangeText, threadsHeldText,
   type HeldRow, type ThreadsHeldState,
 } from '../../../src/core/org/threads-held.js'
 import { choiceOptions } from '../../helpers/choice-card.js'
@@ -104,22 +104,28 @@ describe('the inventory text', () => {
     const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `th-${hex(500 + i)}`, title: `Shed shelf ${i}`, updatedAt: at(i), latest: 'Sawing', task: { id: 'sub-task-2', title: 'Shelves' } }))
     const own = heldStateOf(NODE, [thread(1, DECIDE), thread(2)], [below(7)], NOW), text = threadsHeldText({ ...own, beneath: rows(2) })!, lines = text.split('\n')
     expect(lines.slice(0, 5)).toEqual(threadsHeldText(own)!.split('\n').slice(0, 5))
-    expect(lines.slice(lines.indexOf(BENEATH_HEAD), lines.indexOf(BENEATH_HEAD) + 3)).toEqual([BENEATH_HEAD, `- ${rows(1)[0]!.id} "Shed shelf 0": Sawing (task "Shelves" sub-task-2)`, `- ${rows(2)[1]!.id} "Shed shelf 1": Sawing (task "Shelves" sub-task-2)`])
+    expect(lines.slice(lines.indexOf(BENEATH_HEAD), lines.indexOf(BENEATH_HEAD) + 4)).toEqual([BENEATH_HEAD, '"Shelves" sub-task-2:', `- ${rows(1)[0]!.id} "Shed shelf 0": Sawing`, `- ${rows(2)[1]!.id} "Shed shelf 1": Sawing`])
     // Many of them: every one is named, the first rows with their one line too.
     const many = threadsHeldText({ ...own, beneath: rows(40) })!, shown = many.split('\n').filter((l) => l.startsWith('- '))
     expect(shown).toHaveLength(43)
     for (const r of rows(40)) expect(many).toContain(`- ${r.id} "${r.title}"`)
     expect(shown.filter((l) => l.includes('": Sawing'))).toHaveLength(HELD_TLDRS_MAX - 3)
     expect(many).not.toContain('more: thread_list')
-    // A list no node should have ends in a count.
-    const huge = threadsHeldText({ ...own, beneath: rows(400) })!, some = huge.split('\n').filter((l) => l.startsWith('- ')).length
-    expect(Buffer.byteLength(huge, 'utf8')).toBeLessThanOrEqual(HELD_TITLES_BYTES)
-    expect(huge).toContain(`and ${403 - some} more: thread_list (with task="<its id>" a task below's).`)
+    // However many, and in a script of three bytes a character: none is left out, for none left out would ever be told.
+    const long = rows(400).map((r, i) => ({ ...r, title: `${'\u82b1\u56ed\u91cc\u7684\u6728\u68da'.repeat(4)} ${i}`, task: { id: `sub-task-${i % 9}`, title: `Shelves ${i % 9}` } }))
+    const huge = threadsHeldText({ ...own, beneath: long })!
+    for (const r of long) expect(huge).toContain(r.id)
+    // A task is named once, over its threads.
+    for (let i = 0; i < 9; i++) expect(huge.split(`"Shelves ${i}" sub-task-${i}:`)).toHaveLength(2)
     // One opened there makes no note of its own; the next note names it, once.
     const key = heldIdentity(own, undefined, undefined)!, more = { ...own, beneath: rows(1) }
     expect(heldIdentity(more, key, 5, at(1))).toBe(key)
-    expect(threadsHeldChangeText(more, key, at(1))).toContain(`${BENEATH_HEAD}\n- ${rows(1)[0]!.id} "Shed shelf 0"`)
+    expect(threadsHeldChangeText(more, key, at(1))).toContain(`${BENEATH_HEAD}\n"Shelves" sub-task-2:\n- ${rows(1)[0]!.id} "Shed shelf 0"`)
     expect(threadsHeldChangeText(more, heldKeyOf(more), at(1))).toBe('')
+    // Closed there: the next note says it is open no more. One that waited on him and does no more is open still.
+    expect(threadsHeldChangeText(own, heldKeyOf(more), at(1))).toMatch(new RegExp(`thread_get says which\\): ${rows(1)[0]!.id}\\.$`))
+    const waits = { ...rows(1)[0]!, status: 'decide' as const }, told = heldKeyOf({ ...own, below: [...own.below, waits] })
+    expect(threadsHeldChangeText(more, told, at(1))).not.toContain('Open no more')
     // A node that holds none itself hears of them.
     const none = { ...heldStateOf(NODE, [], [], NOW), beneath: rows(1) }
     expect(threadsHeldText(none)).toContain(rows(1)[0]!.id)
@@ -226,7 +232,7 @@ describe('the hint\'s schedule', () => {
     // One is renamed, one read by him: those two rows, once.
     threads = threads.map((t) => (t.id === thread(2).id ? { ...t, title: 'Garden rows by the wall' } : t))
     expect(send(rec, heldStateOf(NODE, threads, [], NOW))).toEqual(['every_n_turns'])
-    expect(lastText).toBe(`Your list of open threads changed since you last read it (4 on it now; thread_list reads them all):\nNew or changed on it:\n- ${thread(2).id} [FYI] "Garden rows by the wall": Dug over${UNREAD}`)
+    expect(lastText).toBe(`Your list of open threads changed since you last read it (4 on it now; thread_list reads them all):\nNew or changed on it:\n- ${thread(2).id} [Needs you] "Garden rows by the wall": Dug over${UNREAD}`)
     for (let i = 0; i < 12; i++) expect(send(rec, heldStateOf(NODE, threads, [], NOW))).toBeNull()
   })
 
@@ -235,7 +241,7 @@ describe('the hint\'s schedule', () => {
     const s = heldStateOf(NODE, [whole(1), thread(2)], [], NOW)
     const sent = Array.from({ length: 21 }, () => { const r = send(rec, s); return r ? lastText! : null })
     expect(sent.map((t, i) => (t ? i : -1)).filter((i) => i >= 0)).toEqual([0, 10, 20])
-    expect(sent[10]).toContain(`Your 2 open threads (thread_list reads them all):\n- ${thread(2).id} [FYI] "Garden row 2"${UNREAD_MARKS}\n1 of yours to fix now (each marked [fix: ...])`)
+    expect(sent[10]).toContain(`Your 2 open threads (thread_list reads them all):\n- ${thread(2).id} [Needs you] "Garden row 2"${UNREAD_MARKS}\n1 of yours to fix now (each marked [fix: ...])`)
     expect(sent[10]).not.toContain(thread(1).id)
   })
 
@@ -268,7 +274,7 @@ describe('the hint\'s schedule', () => {
     // One that left: named by its id.
     expect(send(rec, heldStateOf(NODE, [thread(1)], [below(8)], NOW))).toBeNull()
     expect(send(rec, heldStateOf(NODE, [thread(1)], [below(8)], NOW))).toEqual(['on_change'])
-    expect(lastText).toBe(`Your list of open threads changed since you last read it (2 on it now; thread_list reads them all):\nOff it now (closed, merged, or its task took it back to work; thread_get says which): ${thread(7).id}.`)
+    expect(lastText).toBe(`Your list of open threads changed since you last read it (2 on it now; thread_list reads them all):\nOpen no more, or on no task of yours (thread_get says which): ${thread(7).id}.`)
     Object.assign(rec, { hintState: undefined })
     expect(send(rec, heldStateOf(NODE, [thread(1)], [below(8)], NOW))).toEqual(['session_start'])
     send(rec, heldStateOf(NODE, [thread(1)], [below(7), below(8)], NOW))
@@ -299,7 +305,7 @@ describe('the hint\'s schedule', () => {
     send(rec, moved)
     expect(send(rec, moved)).toEqual(['on_change'])
     expect(lastText).toContain(`- ${thread(2).id} [Needs you]`)
-    expect(lastText).not.toContain('Off it now')
+    expect(lastText).not.toContain('Open no more')
   })
 
   it('never on a node with no open thread', () => {

@@ -139,10 +139,10 @@ describe('a card named in supersedes', () => {
 })
 
 describe('a merge into a card that waits on his decision', () => {
-  it('is refused, says to merge again once he has decided, and is never made by Walnut', async () => {
+  it('is refused, names the call that goes, is never made by Walnut, and goes as asked once it is decided', async () => {
     const his = await answered()
     const asks = await askHim({ title: 'Basil spot', text: SPOT, ask: SPOT, reply: SUMMARY, options: SPOTS })
-    await expect(store.mergeThread(NODE, his.id, asks.id, BY())).rejects.toThrow(/merge them again once he has decided/)
+    await expect(store.mergeThread(NODE, his.id, asks.id, BY())).rejects.toThrow(/this call makes them one, and the decision waits on: thread_update .*"decision":"same"/)
     await later((await one(asks.id)).needsAt!)
     await store.fileThreadMessage(NODE, { text: 'Balcony rail', via: 'follow-up', threadId: asks.id, at: new Date().toISOString() })
     await store.patchThread(NODE, asks.id, { state: 'answered', reply: 'The basil stands on the rail now.' }, BY())

@@ -70,6 +70,10 @@ export function joinRefusal(from: Pick<OrgThread, 'id' | 'messages' | 'chatOnly'
   return `Thread ${into.id} waits on his decision, so his words in ${from.id} do not join it: ${under}leave them apart (give ${from.id} its own line), and if they answer that decision, say so on ${into.id}. If they are one matter, merge them again once he has decided: Walnut does not do it by itself.`;
 }
 
+/** The refusal of such a join where the merge goes on the agent's word that the two are one matter: it names that call (`call`), so it costs one more call and no thought. Pure. */
+export const oneMatterWords = (into: string, from: string, call: string): string =>
+  `Thread ${into} waits on his decision and ${from} holds words of his. If they are one matter, this call makes them one, and the decision waits on: ${call}.`;
+
 /**
  * The mark a new thread of his chat words gets at filing, with the switch on (thread-for-now.ts A): when
  * its session asked card lines (`asksLines`: the condition its turn end settles under, reply-card.ts

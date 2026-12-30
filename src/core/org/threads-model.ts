@@ -52,7 +52,6 @@
  * Pure: every function takes the file and returns the next one, or throws ThreadError. The
  * store (threads-store.ts) runs them under the file lock.
  */
-import { LEFT_OPEN_ARG } from './thread-agent-files-switch.js';
 import type { ThreadVia } from './thread-row-words.js';
 import { mergedTurnWrites, normalizeTurnWrites } from './turn-write-mark.js';
 import { kindNamed, userKindVerdict, type UserKindInput } from './user-kind.js';
@@ -61,7 +60,7 @@ import { SUMMARY_FIELDS } from './thread-kept-fields.js';
 import { asksThere, endedReportAsk, givenByRefusal, picksChoice, returnRefusal, returnedReply, sameOptions, wroteSinceNeeds } from './thread-return.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { judged } from './asked-answer.js';
-import { forNowMark, joinRefusal, waitsOnHisDecision } from './thread-one-matter.js';
+import { forNowMark, joinRefusal, oneMatterWords, waitsOnHisDecision } from './thread-one-matter.js';
 import type { AskOption } from '../user-status.js';
 import { AskOptionsError, threadOptionsOf } from './thread-options.js';
 import { tookOf, validOnQuestion, validTook } from './thread-take-back.js';
@@ -142,7 +141,7 @@ export { HIDDEN_STATES, THREAD_STATES, THREAD_TITLE_MAX, type ThreadState };
 export type { ThreadVia };
 import { holdsForHim, type Status5Thread } from './thread-status5.js';
 import { validAckUndo } from './thread-ack-undo.js';
-import { carriedDecision, shareDecisionId, waitingOn, wayRefusal, type MergeRefusal } from './thread-merge-way.js';
+import { carriedDecision, mergeCall, shareDecisionId, waitingOn, wayRefusal, type MergeRefusal } from './thread-merge-way.js';
 import { normalizeCompact } from './thread-compact.js';
 import { OUTDATED_WITH_CLOSE, outdatedHolds, outdatedWhyOf, validOutdated } from './organize/outdated.js';
 import { handledBy, type HisAct } from './request-replied.js';
@@ -2118,7 +2117,7 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   if (apart) {
     // Named only when that merge goes (a trial with the caller's word: nothing written).
     const sayIt = !opts.trial && (() => { try { mergeThreads(file, fromId, intoId, by, at, { ...opts, trial: true, sameDecision: true }); return true; } catch { return false; } })();
-    const words = sayIt ? `${apart} If his words there are about that decision, say so in the merge: thread_update {"id":"${fromId}","merge_into":"${intoId}","decision":"same"${LEFT_OPEN_ARG}}.` : apart;
+    const words = sayIt ? oneMatterWords(intoId, fromId, mergeCall(fromId, intoId, true)) : apart;
     throw refuse('join', new ThreadError('bad_input', 409, words));
   }
   // The decision `from` waits on him for goes onto the card that stays: its needs and the task's own question.

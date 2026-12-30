@@ -17,7 +17,7 @@
  *     threads, a list cut at 18 left a second thread for the same matter in 9 of 30 runs, one with
  *     every title in 6, and still 3 of 20 when a hundred messages had come after it;
  *   - what changed (`threadsHeldChangeText`): from then on only the rows that say something else, on
- *     the next message for a change someone else made, else ten messages after the last note;
+ *     the next message for a change someone else made, else ten messages or HELD_WAKE_MS after the last note;
  *   - the create answer (`createdAnswer`): after thread_create, the node's other open threads, those
  *     of the tasks the new one names and those handed to it, with how to join the new one to one of them.
  * No word comparison picks or orders a line. The readers (threadsHeldFor, createdAnswerFor) never throw.
@@ -74,19 +74,18 @@ export interface ThreadsHeldState {
 /**
  * The inventory names EVERY open thread by its title: one it leaves out is one the node opens a second time
  * (a list cut at 18 lines never names most of 40). The first HELD_TLDRS_MAX
- * rows carry their one line too, fewer when the list would pass HELD_TLDRS_BYTES. HELD_TITLES_BYTES only stops
- * a list no node should have (some 130 rows): the rest is then a count that points to thread_list.
+ * rows carry their one line too, fewer when the list would pass HELD_TLDRS_BYTES. No title is ever left out: what
+ * the node was told is what the next notes are measured by, so one left out here would never be told.
  */
 export const HELD_TLDRS_MAX = 18;
 export const HELD_TLDRS_BYTES = 5_000;
-export const HELD_TITLES_BYTES = 12_000;
 const LATEST_CUT = 120;
 /** The create answer: at most this many lines, and the characters they take together (the receipt is 2,000: answer.ts RECEIPT_MAX_CHARS). */
 export const CREATED_LINES_MAX = 12;
 export const CREATED_LINES_MAX_CHARS = 1_000;
 /** A hint told on one message is not told on the next for a change alone: never twice in a row. */
 export const HELD_MIN_GAP = 2;
-/** How long after a node was last told its list a change made by someone else wakes it (threads-held-wake.ts). */
+/** How long after its last note a node is told on any message what changed, so one that gets few messages does not wait for ten; and a change made by someone else wakes it then (threads-held-wake.ts). */
 export const HELD_WAKE_MS = 4 * 3600_000;
 /** What was told at `toldAt` is HELD_WAKE_MS old. Pure. */
 export const heldStale = (toldAt: string | undefined, nowMs: number): boolean => !!toldAt && nowMs - Date.parse(toldAt) >= HELD_WAKE_MS;
@@ -202,6 +201,13 @@ function asksOf(s: ThreadsHeldState, marked: number): string[] {
   return [...(label ? [label] : []), ...(ended ? [ended] : []), ...(pile ? [staleLine(pile)] : [])];
 }
 
+/** The other open threads of tasks below: each task once, its threads under it, the task that changed last first. */
+function beneathLines(rows: readonly BeneathRow[], line: (r: BeneathRow) => string): string[] {
+  const by = new Map<string, BeneathRow[]>();
+  for (const r of rows) by.set(r.task.id, [...(by.get(r.task.id) ?? []), r]);
+  return rows.length ? [BENEATH_HEAD, ...[...by.values()].flatMap((of) => [`${JSON.stringify(cut(of[0]!.task.title, TASK_CUT))} ${of[0]!.task.id}:`, ...of.map(line)])] : [];
+}
+
 /** The inventory text: every open thread's title, the first ones with their one line; null for a node with none. Pure. */
 export function threadsHeldText(s: ThreadsHeldState): string | null {
   const all = [...s.own, ...s.below], beneath = s.beneath ?? [];
@@ -209,40 +215,27 @@ export function threadsHeldText(s: ThreadsHeldState): string | null {
   const counts = GROUPS.map((g) => ({ ...g, n: all.filter((r) => g.of.includes(r.status)).length })).filter((g) => g.n);
   const head = !all.length ? 'You hold no open thread. Check a new subject against these:' : `Your ${all.length} open threads by the status his page shows (thread_get reads one): ${counts.map((g) => `${g.n} ${g.head}`).join(', ')}`
     + `${s.below.length ? ` (${s.below.length} held by other tasks, each marked with its task: ${BELOW_WRITES})` : ''}; ${s.closedDay} closed in the last 24 hours. Check a new subject against them.${tldrAsk(s.own)}`;
-  const lines = GROUPS.flatMap((g) => {
-    // A decision before what he only reads, under the one word.
-    const rows = g.of.flatMap((s) => all.filter((r) => r.status === s).sort(newestFirst));
-    return rows.length ? [{ head: `${g.head}${g.say ?? ''}:` }, ...rows.map((r) => ({ row: r }))] : [];
-  });
-  // The node's own first: with many tasks below, theirs take the room that is left, those changed last before the others.
-  const theirs = beneath.length ? [{ head: BENEATH_HEAD }, ...beneath.map((r) => ({ beneath: r }))] : [];
-  const total = all.length + beneath.length, bytes = (text: string) => Buffer.byteLength(text, 'utf8');
-  const render = (n: number, tldrs: number): string => {
+  // `tldrs`: how many rows still carry their one line.
+  const render = (tldrs: number): string => {
     let shown = 0, marked = 0;
-    const out: string[] = [head];
-    for (const l of [...lines, ...theirs]) {
-      if ('head' in l) { if (shown < n) out.push(l.head); continue; }
-      if (shown >= n) continue;
-      shown++;
-      if ('beneath' in l) { out.push(`- ${l.beneath.id} ${JSON.stringify(cut(l.beneath.title, TITLE_CUT))}${shown <= tldrs ? tldrOf(l.beneath) : ''}${onTask(l.beneath)}`); continue; }
-      const mark = markOf(l.row, marked < LABEL_MARKS_MAX);
+    const said = (r: Pick<HeldRow, 'latest' | 'task'>) => (++shown <= tldrs ? tldrOf(r) : '');
+    const line = (r: HeldRow): string => {
+      const mark = markOf(r, marked < LABEL_MARKS_MAX);
       if (mark) marked++;
-      out.push(`- ${l.row.id} ${JSON.stringify(cut(l.row.title, TITLE_CUT))}${shown <= tldrs ? tldrOf(l.row) : ''}${unreadOf(l.row)}${mark}${onTask(l.row)}`);
-    }
-    // A group head with no line under it after the cut says nothing.
-    const kept = out.filter((x, i) => i === 0 || x.startsWith('- ') || (out[i + 1] ?? '').startsWith('- '));
-    // What the list asks of the node is kept whatever the cut.
-    return [...kept, ...(total > shown ? [`and ${total - shown} more: thread_list${beneath.length ? ' (with task="<its id>" a task below\'s)' : ''}.`] : []), ...asksOf(s, marked)].join('\n');
+      return `- ${r.id} ${JSON.stringify(cut(r.title, TITLE_CUT))}${said(r)}${unreadOf(r)}${mark}${onTask(r)}`;
+    };
+    const own = GROUPS.flatMap((g) => {
+      // A decision before what he only reads, under the one word.
+      const rows = g.of.flatMap((s) => all.filter((r) => r.status === s).sort(newestFirst));
+      return rows.length ? [`${g.head}${g.say ?? ''}:`, ...rows.map(line)] : [];
+    });
+    // The node's own first, then those of tasks below.
+    const theirs = beneathLines(beneath, (r) => `- ${r.id} ${JSON.stringify(cut(r.title, TITLE_CUT))}${said(r)}`);
+    return [head, ...own, ...theirs, ...asksOf(s, marked)].join('\n');
   };
-  for (let tldrs = Math.min(total, HELD_TLDRS_MAX); tldrs > 0; tldrs--) {
-    const text = render(total, tldrs);
-    if (bytes(text) <= HELD_TLDRS_BYTES) return text;
-  }
-  for (let n = total; n > 0; n--) {
-    const text = render(n, 0);
-    if (bytes(text) <= HELD_TITLES_BYTES) return text;
-  }
-  return render(0, 0);
+  let tldrs = Math.min(all.length + beneath.length, HELD_TLDRS_MAX);
+  while (tldrs > 0 && Buffer.byteLength(render(tldrs), 'utf8') > HELD_TLDRS_BYTES) tldrs--;
+  return render(tldrs);
 }
 
 /**
@@ -315,14 +308,16 @@ export function heldChangedSince(s: ThreadsHeldState, toldHash: string | undefin
 /**
  * The hint's identity (its `on_change` compares it): what it holds now when that changed through someone
  * else since it was told, at least HELD_MIN_GAP messages ago; else what it was told, so its own writes and
- * a change right after a note say nothing. Null with no open thread. `sinceTold`: messages since it was
- * last told (none: never); `toldAt`: when. Pure.
+ * a change right after a note say nothing. HELD_WAKE_MS after a note it is due on any message, however few
+ * came since. Null with no open thread. `sinceTold`: messages since it was last told (none: never);
+ * `toldAt`: when. Pure.
  */
-export function heldIdentity(s: ThreadsHeldState | null | undefined, toldHash: string | undefined, sinceTold: number | undefined, toldAt?: string): string | null {
+export function heldIdentity(s: ThreadsHeldState | null | undefined, toldHash: string | undefined, sinceTold: number | undefined, toldAt?: string, nowMs: number = Date.now()): string | null {
   if (!s || (!s.own.length && !s.below.length && !s.beneath?.length)) return null;
   const now = heldKeyOf(s);
   const told = parseKey(toldHash);
   if (!told || toldHash === undefined) return now;
+  if (heldStale(toldAt, nowMs)) return `${now}|@${toldAt}`;
   if (sinceTold !== undefined && sinceTold < HELD_MIN_GAP) return toldHash;
   const { added, removed } = foreignChanges(told, s, toldAt);
   if (!added.length && !removed.length) return toldHash;
@@ -346,20 +341,20 @@ export function threadsHeldChangeText(s: ThreadsHeldState, toldHash: string | un
   const says = (was: Rows, r: HeldRow) => was.has(r.id) && !isNew.has(r.id) && was.get(r.id) !== markOfRow(r);
   const rows = [...added, ...[...s.own.filter((r) => says(told.own, r)), ...s.below.filter((r) => says(told.below, r))].sort(newestFirst)];
   const beneath = (s.beneath ?? []).filter((r) => told.beneath.get(r.id) !== beneathMark(r));
-  // One that moved between the node and a task below is on the list still: it is new there, not gone.
-  const left = removed.filter((id) => !isNew.has(id));
+  // One that moved between the node and a task below, or that waits on him no more there, is open still: not gone.
+  const open = new Set((s.beneath ?? []).map((r) => r.id)), here = new Set([...s.own, ...s.below].map((r) => r.id));
+  const left = [...removed, ...[...told.beneath.keys()].filter((id) => !here.has(id))].filter((id) => !isNew.has(id) && !open.has(id));
   // The ones it is asked to label are named too, changed or not: the list that marked them may be long ago.
   const toFix = asks ? s.own.filter((r) => r.gaps?.length).slice(0, LABEL_MARKS_MAX) : [], fixes = new Set(toFix.map((r) => r.id)), listed = new Set(rows.map((r) => r.id));
   const more = asks ? asksOf(s, toFix.length) : [];
   const line = (r: HeldRow): string => `- ${r.id} [${STATUS5_WORDS[r.status]}] ${JSON.stringify(cut(r.title, TITLE_CUT))}${tldrOf(r)}${unreadOf(r)}${markOf(r, fixes.has(r.id))}${onTask(r)}`;
   const changed = rows.length + beneath.length + left.length > 0;
   if (!changed && !more.length) return '';
-  // "Off your list" claims no close: a thread of a task below is listed only while it waits on him.
   const text = [
     changed ? `Your list of open threads changed since you last read it (${s.own.length + s.below.length} on it now; thread_list reads them all):` : `Your ${s.own.length + s.below.length} open threads (thread_list reads them all):`,
     ...(rows.length ? ['New or changed on it:', ...rows.map(line)] : []),
-    ...(beneath.length ? [BENEATH_HEAD, ...beneath.map((r) => `- ${r.id} ${JSON.stringify(cut(r.title, TITLE_CUT))}${tldrOf(r)}${onTask(r)}`)] : []),
-    ...(left.length ? [`Off it now (closed, merged, or its task took it back to work; thread_get says which): ${left.join(', ')}.`] : []),
+    ...beneathLines(beneath, (r) => `- ${r.id} ${JSON.stringify(cut(r.title, TITLE_CUT))}${tldrOf(r)}`),
+    ...(left.length ? [`Open no more, or on no task of yours (thread_get says which): ${left.join(', ')}.`] : []),
     ...toFix.filter((r) => !listed.has(r.id)).map(line), ...more,
   ].join('\n');
   return text.length < (threadsHeldText(s)?.length ?? 0) ? text : null;

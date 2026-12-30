@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TASKS_DONE_NAMED, tasksDone, tasksDoneLine } from '../../../src/core/org/thread-tasks-done.js'
-import { heldStateOf, HELD_TITLES_BYTES } from '../../../src/core/org/threads-held.js'
+import { heldStateOf } from '../../../src/core/org/threads-held.js'
 import { effectiveHints } from '../../../src/core/hints/hint-registry.js'
 import { advanceHintState, planHints } from '../../../src/core/hints/hint-send.js'
 import { moveThreadIn, THREAD_STATES, type OrgThread } from '../../../src/core/org/threads-model.js'
@@ -63,7 +63,7 @@ describe('said by the list, once', () => {
   const send = (rec: Rec, box: { threads: OrgThread[] }, tasks: never): string | null => {
     const s = { ...heldStateOf(NODE, box.threads, [], Date.now()), tasksDone: tasksDone(NODE, box.threads, tasks, Date.now()) }
     const plan = planHints({ hints: effectiveHints(null).filter((h) => h.kind === 'threads-held'), target: { sessionId: rec.claudeSessionId, role: 'lead' }, record: rec, config: null, threadsHeld: s })
-    rec.hintState = advanceHintState(rec.hintState, rec as never, plan.told, { now: Date.now(), ...(plan.part ? { part: plan.part } : {}) })
+    rec.hintState = advanceHintState(rec.hintState, rec as never, plan.told, { now: Date.now() })
     const said = new Map(plan.tasksDone?.said.map((d) => [d.id, d.at]))
     box.threads = box.threads.map((t) => (said.has(t.id) ? { ...t, tasksDoneSaid: said.get(t.id)! } : t))
     return plan.carried[0]?.text ?? null
@@ -73,7 +73,7 @@ describe('said by the list, once', () => {
   const run = (rec: Rec, box: { threads: OrgThread[] }, tasks: never, from: number, n = 40) =>
     Array.from({ length: n }, (_, i) => { vi.setSystemTime(from + i * 60_000); return send(rec, box, tasks) }).filter((t): t is string => !!t)
 
-  it('the next whole list names it, no later one, not in a new conversation, until a task completes again', () => {
+  it('the next note that asks things of the node names it, no later one, not in a new conversation, until a task completes again', () => {
     const rec: Rec = { claudeSessionId: 's-1' }, box = { threads: [card('th-a')] }
     expect(send(rec, box, store(['t-fence', 'IN_PROGRESS']))).not.toContain('is complete')
     const done = store(['t-fence', 'COMPLETE', -0.5])
@@ -83,7 +83,7 @@ describe('said by the list, once', () => {
     expect(texts.slice(1).filter((t) => t.includes('is complete'))).toEqual([])
     expect(send({ claudeSessionId: 's-new' }, box, done)).not.toContain('is complete')
     vi.setSystemTime(NOW + 6 * HOUR)
-    expect(send(rec, box, store(['t-fence', 'COMPLETE', -5.5]))).toContain(NAMES)
+    expect(run(rec, box, store(['t-fence', 'COMPLETE', -5.5]), NOW + 6 * HOUR, 11).filter((t) => t.includes(NAMES))).toHaveLength(1)
   })
 
   // The completion is older than the list the session holds in each (review 2026-12-29).
@@ -102,11 +102,10 @@ describe('said by the list, once', () => {
     }
   })
 
-  it('many come eight a list, each once, within the list\'s bytes', () => {
+  it('many come eight a list, each once', () => {
     const ids = Array.from({ length: 60 }, (_, i) => `th-${String(i).padStart(12, '0')}`)
     const box = { threads: ids.map((id, i) => card(id, { title: `Garden row ${i} by the long wall`, latest: 'Waits for the paint to dry before the next coat goes on, then the gate' } as never)) }
     const texts = run({ claudeSessionId: 's-2' }, box, store(['t-fence', 'COMPLETE', 10]), NOW, 81)
-    for (const t of texts) expect(Buffer.byteLength(t, 'utf8')).toBeLessThanOrEqual(HELD_TITLES_BYTES)
     const named = texts.flatMap((t) => /^Every task on (.*?) is complete/m.exec(t)?.[1]!.split(', ') ?? [])
     expect(named.sort()).toEqual(ids)
   })
