@@ -12,7 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import {
-  attachmentBlocks, findShippableFiles, rewriteShipped, shipFile, SHIP_FAILED_NOTE, type DaemonSend, type ShipRoots,
+  CARRIED_UPLOAD_PREFIX, attachmentBlocks, findShippableFiles, rewriteShipped, shipFile, SHIP_FAILED_NOTE, type DaemonSend, type ShipRoots,
 } from '../../src/providers/outbound-uploads.js'
 import { FILES_ATTACHED_LINE, withFilePaths } from '../../src/core/sessions/session-uploads.js'
 import { MAX_UPLOAD_FRAME_BYTES } from '../../src/providers/ssh-upload-budget.js'
@@ -103,6 +103,13 @@ describe('findShippableFiles', () => {
       `${FILES_ATTACHED_LINE}\nsee ${owned}`,
     ]
     for (const text of cases) expect(findShippableFiles(text, roots), text).toEqual([])
+  })
+
+  it('finds a file a move brought here behind an envelope too, and no other file named there', () => {
+    const carried = upload(`${CARRIED_UPLOAD_PREFIX}11111111-aaaa`, 'seed plan.pdf', 'x')
+    const other = upload('up-22222222-bbbb', 'other.pdf', 'x')
+    const text = `<walnut-message kind="peer-note" from="Marina repairs">\n${withFilePaths('look', [carried, other])}\n</walnut-message>`
+    expect(findShippableFiles(text, roots).map((f) => f.localPath)).toEqual([carried])
   })
 
   it('reads CRLF lines', () => {

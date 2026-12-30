@@ -38,6 +38,8 @@ export interface UnreadLine { at: string; raw: string; text: string; sentBy: 'pe
 /** The host's own note of a line it wrote. `ordered`: made inside that write, so never after the CLI's log of it. */
 export interface WrittenMark { at: number; id: string; text: string; ordered: boolean }
 
+/** How the id of a row made of an unread line starts. */
+const UNREAD_ROW_ID = 'qm-unread-';
 /** How much of the transcript's end is read: what waits in a CLI's input is among its newest lines. */
 const TAIL_BYTES = 4 * 1024 * 1024;
 /** The marks of one write are made in one go, and its line is logged right after. */
@@ -111,12 +113,23 @@ export function unreadLines(lines: readonly RawLine[], o: { after?: number; cutA
     }
   });
   // Whose mark is whose: by its words; a line logged with none has the newest picture written before it that no
-  // prompt before it holds.
-  const loose: WrittenMark[] = [];
-  for (const m of o.marks ?? []) {
-    const by = waiting.filter((w) => ms(w.line) >= m.at - CLOCK_SLACK_MS && holds(w.words || (w.removedWords ?? ''), m.text));
-    by.forEach((w) => w.marks.push(m));
-    if (!by.length) loose.push(m);
+  // prompt before it holds. Each mark is of one line. Of lines with the same words the newest has the newest mark: a
+  // message said twice gave both lines the first one's time and id, and one of the two was lost (2026-12-30).
+  const loose: WrittenMark[] = [...(o.marks ?? [])];
+  const wordsOf = (w: Waiting): string => w.words || (w.removedWords ?? '');
+  const newestOf = (w: Waiting, fits: (m: WrittenMark) => boolean): WrittenMark | undefined => {
+    const m = loose.filter((x) => x.at <= ms(w.line) + ONE_WRITE_MS && fits(x)).at(-1);
+    return m && loose.splice(loose.indexOf(m), 1)[0];
+  };
+  for (const w of [...waiting].reverse()) {
+    const m = wordsOf(w).trim() ? newestOf(w, (x) => byName(x.text) === byName(wordsOf(w))) : undefined;
+    if (m) w.marks.push(m);
+  }
+  // One line joins several messages: a mark of each.
+  for (const w of [...waiting].reverse()) {
+    if (w.marks.length || !wordsOf(w).trim()) continue;
+    const got = new Set<string>();
+    for (let m; (m = newestOf(w, (x) => !got.has(byName(x.text)) && holds(wordsOf(w), x.text)));) { got.add(byName(m.text)); w.marks.unshift(m); }
   }
   const take = (m: WrittenMark): WrittenMark => loose.splice(loose.indexOf(m), 1)[0]!;
   const bare = waiting.filter((w) => !w.words.trim() && !w.removedWords);
@@ -283,7 +296,10 @@ export async function takeUnreadLines(old: SessionRecord, sw: Pick<EngineSwitchS
   const { engineCaps } = await import('../agents/engine-registry.js');
   if (engineCaps(old.engine).historySource === 'acp-journal') return [];
   try {
-    const stops = [old.personStop?.at, old.stopRequest && !isSwitchStop(old.stopRequest) ? old.stopRequest.requestedAt : undefined].map((t) => Date.parse(t ?? '')).filter(Number.isFinite);
+    // As it is now: a person can press Stop while the switch works.
+    const { getSessionByClaudeId } = await import('../session-tracker.js');
+    const now = await getSessionByClaudeId(sid).catch(() => null) ?? old;
+    const stops = [now.personStop?.at, now.stopRequest && !isSwitchStop(now.stopRequest) ? now.stopRequest.requestedAt : undefined].map((t) => Date.parse(t ?? '')).filter(Number.isFinite);
     const [tail, marks] = await Promise.all([
       transcriptTail(old),
       marksOf(old).catch((err: unknown) => {
@@ -303,21 +319,30 @@ export async function takeUnreadLines(old: SessionRecord, sw: Pick<EngineSwitchS
     const { STOP_PARKED_REASON } = await import('../relay-fates.js');
     const store = await getStore();
     const own = [...inCli, ...(store.queues[sid] ?? []), ...(store.transit?.[sw.id]?.rows ?? []), ...Object.values(store.cancelled?.[sid] ?? {}).flatMap((c) => c.rows)];
-    const carries = (l: UnreadLine, r: QueuedMessage) => l.ids.includes(r.id) || holds(l.raw, r.message);
+    // Whose line each row's is: by its mark, else by its words. Two rows of the same words are two lines, and a line
+    // whose mark names another message is not this row's.
+    const carriedBy = new Map<UnreadLine, QueuedMessage[]>();
+    for (const r of new Map(own.map((x) => [x.id, x] as const)).values()) {
+      const l = lines.find((x) => x.ids.includes(r.id)) ?? lines.find((x) => holds(x.raw, r.message)
+        && !(x.ids.length && !r.id.startsWith(UNREAD_ROW_ID) && byName(x.raw) === byName(r.message))
+        && !carriedBy.get(x)?.some((c) => byName(c.message) === byName(r.message)));
+      if (l) carriedBy.set(l, [...(carriedBy.get(l) ?? []), r]);
+    }
+    const inALine = new Set([...carriedBy.values()].flat().map((r) => r.id));
     const setAside = (r: QueuedMessage) => r.status === 'processing' || !!r.lineInDoubt || (r.status === 'parked' && r.parkedReason === STOP_PARKED_REASON && (r.parkedAt ?? '') >= sw.at);
     // A line logged with no words, on a host whose server marks none: that of a row of Walnut's own with pictures, when there is one.
-    const pictured = new Set(own.filter((r) => r.message.includes(IMAGES_ATTACHED_LINE) && !lines.some((l) => carries(l, r))).map((r) => r.id).slice(0, lost.length));
-    const back = await takeIntoTransit(sw.id, 'switch', sid, (r) => setAside(r) && (pictured.has(r.id) || lines.some((l) => carries(l, r))), (r) => {
+    const pictured = new Set(own.filter((r) => r.message.includes(IMAGES_ATTACHED_LINE) && !inALine.has(r.id)).map((r) => r.id).slice(0, lost.length));
+    const back = await takeIntoTransit(sw.id, 'switch', sid, (r) => setAside(r) && (pictured.has(r.id) || inALine.has(r.id)), (r) => {
       if (r.status === 'parked') leaveParked(r);
       r.status = 'pending';
       delete r.lineUuid; delete r.lineTries; delete r.lineTracked; delete r.lineInDoubt; delete r.lineAt;
     });
-    const row = (at: string, raw: string, message: string, sentBy: 'person' | 'agent'): QueuedMessage => ({
-      id: `qm-unread-${createHash('sha256').update(`${sid}\n${at}\n${raw}`).digest('hex').slice(0, 32)}`,
+    const row = (at: string, raw: string, message: string, sentBy: 'person' | 'agent', ids: readonly string[] = []): QueuedMessage => ({
+      id: `${UNREAD_ROW_ID}${createHash('sha256').update([sid, at, raw, ...ids].join('\n')).digest('hex').slice(0, 32)}`,
       sessionId: sid, message, status: 'pending', enqueuedAt: at, sentBy,
     });
-    const made = await Promise.all(lines.filter((l) => !own.some((r) => carries(l, r)))
-      .map(async (l) => row(l.at, l.raw, sw.move ? await withPicturesHere(l.text, old) : l.text, l.sentBy)));
+    const made = await Promise.all(lines.filter((l) => !carriedBy.has(l))
+      .map(async (l) => row(l.at, l.raw, sw.move ? await withPicturesHere(l.text, old) : l.text, l.sentBy, l.ids)));
     const unseen = lost.slice(pictured.size);
     if (unseen.length) {
       const { hostDisplayName } = await import('../hosts/host-display-name.js');

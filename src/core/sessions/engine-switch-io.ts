@@ -160,6 +160,8 @@ async function windowedTranscript(r: SessionRecord, host: string, until: number)
 export type HeldRow = import('../session-queue-store.js').QueuedMessage;
 
 import { CANCELLED_UNRUN_REASON, heldForNextSession, MOVE_HELD_REASON } from '../relay-fates.js';
+import { heldByPersonStop } from './person-stop.js';
+import { overtakenByStop } from './switch-stop.js';
 export { MOVE_HELD_REASON };
 
 /** A row held for a move, deliverable again. */
@@ -181,17 +183,18 @@ function withFence<T extends { stopFence?: string }>(row: T, fence: string | nul
   return { ...rest, ...(fence ? { stopFence: fence } : {}) } as T;
 }
 
-/** Release the rows held for a move on `sessionId`, in place. How many were released. */
-export async function releaseMoveHeldRows(sessionId: string): Promise<number> {
+/** Release the rows held for a move on `sessionId`, in place, and with `cut` those the switch's stop of the turn cut. How many were released. */
+export async function releaseMoveHeldRows(sessionId: string, opts: { cut?: boolean } = {}): Promise<number> {
   const { mutateStore } = await import('../session-queue-store.js');
   // Under the session's stop now (putQueuedRows): one held before the move asked for its stop would read as
   // from before it, and be set aside.
   const fence = await fenceNow(sessionId);
+  const rec = opts.cut ? await recordOf(sessionId) : null;
   const released = await mutateStore((s) => {
     const rows = s.queues[sessionId];
     const ids: string[] = [];
     if (rows) s.queues[sessionId] = rows.map((r) => {
-      const out = releaseMoveHeld(r);
+      const out = opts.cut && setAsideBySwitch(r, CANCELLED_UNRUN_REASON, rec) ? { ...leftParked(r), status: 'pending' as const } : releaseMoveHeld(r);
       if (out === r) return r;
       ids.push(r.id);
       return withFence(out, fence);
@@ -203,20 +206,48 @@ export async function releaseMoveHeldRows(sessionId: string): Promise<number> {
 }
 
 /** A move that ended without a new session: what was held for it is the old session's again, and goes now. */
-export async function releaseToOldSession(taskId: string, sessionId: string): Promise<void> {
-  if (!await releaseMoveHeldRows(sessionId)) return;
+export async function releaseToOldSession(taskId: string, sessionId: string, opts?: { cut?: boolean }): Promise<void> {
+  if (!await releaseMoveHeldRows(sessionId, opts)) return;
   const { bus, EventNames } = await import('../event-bus.js');
   bus.emit(EventNames.SESSION_SEND, { sessionId, taskId, message: '' }, ['session-runner'], { source: 'engine-switch' });
 }
 
 /**
- * A row the turn's end cut before it ran goes with the others, in its place: left to the resend clock (delivery-retry.ts)
- * it came minutes later, behind what was sent after it. One a person's Stop came after (`fence`) stays set aside.
+ * Whether `r`, set aside for `reason`, is one the switch itself set aside: no stop came ahead of it but a switch's own
+ * (switch-stop.ts), nor a person's Stop of the turn (person-stop.ts), pressed before the switch or while it works.
  */
-function releaseCut(r: HeldRow, fence: string | null | undefined, now: number): void {
-  if (r.status !== 'parked' || r.parkedReason !== CANCELLED_UNRUN_REASON || (r.stopFence ?? null) !== fence) return;
+function setAsideBySwitch(r: HeldRow, reason: string, rec: SessionRecord | null): boolean {
+  const his = heldByPersonStop(rec);
+  return r.status === 'parked' && r.parkedReason === reason && !overtakenByStop(rec?.stopRequest, r.stopFence ?? null)
+    && !(his && r.enqueuedAt <= his.at);
+}
+
+/**
+ * A row the turn's end cut before it ran goes with the others, in its place: left to the resend clock (delivery-retry.ts)
+ * it came minutes later, behind what was sent after it.
+ */
+function releaseCut(r: HeldRow, rec: SessionRecord | null, now: number): void {
+  if (!setAsideBySwitch(r, CANCELLED_UNRUN_REASON, rec)) return;
   leaveParked(r, now);
   r.status = 'pending';
+}
+
+const recordOf = async (sessionId: string): Promise<SessionRecord | null> =>
+  (await import('../session-tracker.js')).getSessionByClaudeId(sessionId).then((r) => r ?? null, () => null);
+
+/** The rows that waited on `sessionId` (`ids`) as a switch stopped its process, whose stop set them aside: in line again. */
+export async function putBackStopped(sessionId: string, ids: ReadonlySet<string>): Promise<void> {
+  if (!ids.size) return;
+  const rec = await recordOf(sessionId);
+  const { STOP_PARKED_REASON } = await import('../relay-fates.js');
+  const { mutateStore } = await import('../session-queue-store.js');
+  await mutateStore((s) => {
+    for (const r of s.queues[sessionId] ?? []) {
+      if (!ids.has(r.id) || !setAsideBySwitch(r, STOP_PARKED_REASON, rec)) continue;
+      leaveParked(r);
+      r.status = 'pending';
+    }
+  }, false, true);
 }
 
 /**
@@ -230,9 +261,9 @@ export async function takeQueuedRows(sessionId: string, switchId: string, to?: s
   const { takeIntoTransit } = await import('../session-queue-transit.js');
   // Out of any queue from now until putQueuedRows: that wait is the move's (queue-held-spans.ts).
   const now = Date.now();
-  const fence = await fenceNow(sessionId);
+  const rec = await recordOf(sessionId);
   return takeIntoTransit(switchId, 'switch', sessionId, (r) => r.status !== 'processing' && !r.lineInDoubt, (r) => {
-    releaseCut(r, fence, now);
+    releaseCut(r, rec, now);
     stampTaken(r, now);
   }, to);
 }
@@ -270,7 +301,8 @@ export async function putQueuedRows(sessionId: string, rows: HeldRow[], switchId
  */
 export async function landHeldRows(sessionId: string, rows: HeldRow[], switchId: string, opts?: { release?: boolean }): Promise<boolean> {
   try {
-    if (await putQueuedRows(sessionId, rows, switchId, opts)) void keepStoreWork(deliverLanded(sessionId)).catch(() => { /* the stuck-row sweep asks (delivery-retry.ts) */ });
+    const { withCarriedFiles } = await import('./carried-files.js');
+    if (await putQueuedRows(sessionId, await withCarriedFiles(rows, switchId, sessionId), switchId, opts)) void keepStoreWork(deliverLanded(sessionId)).catch(() => { /* the stuck-row sweep asks (delivery-retry.ts) */ });
     return true;
   } catch (err) {
     const { abandonTransit } = await import('../session-queue-transit.js');

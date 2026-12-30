@@ -47,7 +47,7 @@ import type { EngineSwitchState, SessionEffort, SessionEngine, SessionMode, Sess
 import { engineCaps, isAcpEngine, resolveEngine } from '../agents/engine-registry.js';
 import { engineHostBlocker, LOCAL_HOST, normalizeHost } from '../transfer/planner.js';
 import { engineSwitchedReason, isSupersededSession } from './engine-switch-marker.js';
-import { contextFingerprint, planResume, resumeEarlier } from './engine-switch-resume.js';
+import { contextFingerprint, planResume, resumeEarlier, sendResumeMessage } from './engine-switch-resume.js';
 import { owedFrom, takeoverPlace } from './engine-switch-place.js';
 import { carriedPermission } from './carried-permission.js';
 import { acpModelChanged, carriedRow, keptSettings } from './takeover-settings.js';
@@ -58,8 +58,8 @@ import { keepRunning, keptWork } from '../../lib/kept-work.js';
 import { writeMarksWhenHere } from './held-session-marks.js';
 import { rowsInCli, takeUnreadLines } from './unread-lines.js';
 import { pushHostSliceForSession, takeSessionFromHostCopy } from '../host-slice-sync.js';
-import { carryPersonStop } from './person-stop.js';
-import { briefOf, hostPath, landHeldRows, releaseMoveHeld, releaseToOldSession, stashSwitchContext, takeQueuedRows, untilRowHere, writeTaskTranscript, type HeldRow } from './engine-switch-io.js';
+import { carryPersonStop, heldByPersonStop } from './person-stop.js';
+import { briefOf, hostPath, landHeldRows, putBackStopped, releaseMoveHeld, releaseToOldSession, stashSwitchContext, takeQueuedRows, untilRowHere, writeTaskTranscript, type HeldRow } from './engine-switch-io.js';
 import { newSwitchProgress, pauseForRestart, type SwitchProgress } from './engine-switch-restart.js';
 import { interruptedByShutdown, isServerStopping } from '../server-stopping.js';
 import { engineSignInOf, SIGN_IN_REQUIRED } from '../../providers/delivery-failure.js';
@@ -1094,6 +1094,11 @@ async function handOver(
 
   let sessionId: string | undefined;
   const startedAt = new Date().toISOString();
+  // A person's Stop, pressed before or while this worked: the new session runs nothing until they speak, and what it
+  // was to start with waits there for that (person-stop.ts). Read now, not as the switch began.
+  const stoppedByPerson = async () => (state.by === 'human' ? null : heldByPersonStop(await tracker.getSessionByClaudeId(old.claudeSessionId).catch(() => null) ?? old));
+  const waits = prepared.message && await stoppedByPerson() ? prepared.message : undefined;
+  if (waits) log.session.info('engine switch: a person stopped the task; the new session starts idle', { taskId, switchId: state.id, from: old.claudeSessionId });
   try {
     // On record before anything starts: a server that dies here (no stop to write `interrupted`) must not take a session
     // nobody confirmed for the one that took over.
@@ -1103,11 +1108,11 @@ async function handOver(
     }
     const { startSessionForTask } = await import('./task-start.js');
     const started = await startSessionForTask({
-      taskIdPrefix: taskId, message: prepared.message, cwd: prepared.cwd, host: host === LOCAL_HOST ? '__local__' : host,
+      taskIdPrefix: taskId, message: waits ? '' : prepared.message, cwd: prepared.cwd, host: host === LOCAL_HOST ? '__local__' : host,
       engine, ...(prepared.model ? { model: prepared.model } : {}), ...(prepared.effort ? { effort: prepared.effort } : {}),
       ...(prepared.subagentModel ? { subagentModel: prepared.subagentModel } : {}),
       ...(prepared.mode ? { mode: prepared.mode } : {}), ...(prepared.codexPreset ? { codexPreset: prepared.codexPreset } : {}), expectReply: false, source: 'engine-switch', ownMove: true, awaitStart: true,
-      ...(prepared.message ? {} : { idle: true }),
+      ...(prepared.message && !waits ? {} : { idle: true }),
       ...(prepared.fork ? { forkedFromSessionId: prepared.fork, ...(prepared.forkCut ? { forkCut: prepared.forkCut } : {}) } : {}),
     });
     sessionId = started.sessionId;
@@ -1185,7 +1190,23 @@ async function handOver(
     log.session.warn('engine switch: the new session\'s switch mark could not be written', { taskId, sessionId, error: errClause(err) });
   });
   // A task the person stopped stays stopped wherever something other than them moves it (person-stop.ts).
-  if (state.by !== 'human') await carryPersonStop(old, sessionId).catch((err: unknown) => log.session.warn('engine switch: the person\'s stop was not carried over', { taskId, sessionId, error: errClause(err) }));
+  const stop = await stoppedByPerson();
+  if (stop) {
+    const carriedOver = await carryPersonStop({ ...left, personStop: stop }, sessionId).then(() => true, (err: unknown) => {
+      log.session.warn('engine switch: the person\'s stop was not carried over', { taskId, sessionId, error: errClause(err) });
+      return false;
+    });
+    // Pressed while the new session started: its first turn is what they stopped.
+    if (!waits && prepared.message) await interruptAs(sessionId, stop.by);
+    // Held there under that mark. Kept for their next message when it cannot be.
+    if (waits) {
+      const queued = carriedOver && await sendResumeMessage(taskId, state, sessionId, waits).then(() => true, (err: unknown) => {
+        log.session.warn('engine switch: what the new session was to start with could not be queued there; its next message carries it', { taskId, sessionId, error: errClause(err) });
+        return false;
+      });
+      if (!queued) await stashSwitchContext(sessionId, waits, state.id, []).catch(() => {});
+    }
+  }
   await tracker.updateSessionRecord(old.claudeSessionId, { supersededBy: sessionId, ...(state.move && state.from_host_lost ? { workLeft: { at } } : {}) }).catch(() => {});
   // It may have answered again while the new session started: its connect found no mark then.
   if (state.move && state.from_host_lost) void import('../transfer/fetch-left-work.js').then((m) => m.fetchLeftWorkIfBack(normalizeHost(old.host))).catch(() => { /* said there */ });
@@ -1624,15 +1645,20 @@ async function switchWords(state: EngineSwitchState): Promise<string> {
   return frameAsWalnut(state.message, state.by ?? 'engine-switch');
 }
 
+/** Stop the running turn of `sessionId` as `stoppedBy` does. */
+async function interruptAs(sessionId: string, stoppedBy: 'person' | 'stand-in' | 'walnut'): Promise<void> {
+  const { bus, EventNames } = await import('../event-bus.js');
+  bus.emit(EventNames.SESSION_INTERRUPT, { sessionId, stoppedBy }, ['session-runner'], { source: 'engine-switch' });
+}
+
 /**
  * Stop the session's running turn the way the Stop button does, and wait (bounded) for it to
  * end, so the context read next holds the whole turn. A turn still running after
  * SWITCH_TURN_STOP_MS ends with its process, stopped here before the read.
  */
 async function stopTurnForSwitch(sessionId: string): Promise<void> {
-  const { bus, EventNames } = await import('../event-bus.js');
   const tracker = await import('../session-tracker.js');
-  bus.emit(EventNames.SESSION_INTERRUPT, { sessionId, stoppedBy: 'walnut' }, ['session-runner'], { source: 'engine-switch' });
+  await interruptAs(sessionId, 'walnut');
   const until = Date.now() + switchTurnStopMs;
   while (Date.now() < until) {
     await new Promise((r) => setTimeout(r, 250));
@@ -1645,18 +1671,26 @@ async function stopTurnForSwitch(sessionId: string): Promise<void> {
   // Stopped before the context is read (review round 3): a turn that ran on during the read could
   // finish a step the read misses, and the new engine would do it again.
   log.session.warn('engine switch: the running turn did not stop in time; its process is stopped', { sessionId, waitedMs: switchTurnStopMs });
+  // Read before that stop: it sets aside all that waits, and only what no CLI was handed goes back in line after it.
+  const { getQueue } = await import('../session-message-queue.js');
+  const waiting = new Set((await getQueue(sessionId).catch(() => [])).filter((r) => r.status === 'pending').map((r) => r.id));
+  let stopId: string | undefined;
   try {
     const { terminateSession } = await import('./session-lifecycle.js');
-    await terminateSession(sessionId, { force: true, by: 'walnut', why: 'session_replaced' });
+    const res = await terminateSession(sessionId, { force: true, by: 'walnut', why: 'session_replaced' });
+    stopId = res?.stopRequest?.state === 'pending' ? res.stopRequest.id : undefined;
   } catch (err) {
     log.session.warn('engine switch: stopping the old process failed', { sessionId, error: err instanceof Error ? err.message : String(err) });
   }
   const settled = Date.now() + switchTurnStopMs;
   while (Date.now() < settled) {
     const rec = await tracker.getSessionByClaudeId(sessionId).catch(() => null);
-    if (!rec || !LIVE.has(rec.process_status)) return;
+    if (!rec || !LIVE.has(rec.process_status)) return putBackStopped(sessionId, waiting);
     await new Promise((r) => setTimeout(r, 250));
   }
+  // The task stays on it: the stop would end it later, and hold its messages until then (replaced-session.ts).
+  if (stopId) await (await import('./session-stop.js')).sessionStops.withdraw(sessionId, stopId, 'the turn the switch or move stopped did not end').catch(() => false);
+  await putBackStopped(sessionId, waiting);
   // Never read and start over a turn that may still be changing files: the switch fails and the
   // task stays on this session (the caller restores it).
   throw new EngineSwitchError('The running turn could not be stopped, so the task stays on this session. Stop it, then pick the engine again', 409, 'turn_not_stopped');
@@ -1698,7 +1732,8 @@ async function restore(taskId: string, old: SessionRecord, newSid: string | unde
     // The switch's transit goes back (a put that fails leaves it to the sweep, which puts it here).
     await landHeldRows(old.claudeSessionId, [], switchId);
     // Messages held during a failed move are the old session's again.
-    await releaseToOldSession(taskId, old.claudeSessionId);
+    // So are those cut with the turn this switch stopped, in their place, not minutes later (delivery-retry.ts).
+    await releaseToOldSession(taskId, old.claudeSessionId, { cut: true });
   });
 }
 

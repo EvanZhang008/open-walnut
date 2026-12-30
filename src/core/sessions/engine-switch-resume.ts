@@ -27,6 +27,7 @@ import { engineCaps, isAcpEngine, resolveEngine } from '../agents/engine-registr
 import { normalizeHost } from '../transfer/planner.js';
 import { isSupersededSession } from './engine-switch-marker.js';
 import { takeoverPlace } from './engine-switch-place.js';
+import { carryPersonStop } from './person-stop.js';
 import { transcriptPointer } from './transcript-pointer.js';
 import {
   carryBudget, ENGINE_SWITCH_HINT, readActiveContext, renderOwnTurns, type ActiveContext,
@@ -225,6 +226,8 @@ export async function resumeEarlier(
   await tm.linkSession(taskId, prev.claudeSessionId);
   // His words this switch carries are filed with the session that gets them, before it reads them (engine-switch-words.ts).
   if (plan.message && state.file_words) await (await import('./engine-switch-words.js')).fileSwitchWords(taskId, state.display_text ?? state.message, prev.claudeSessionId);
+  // A task the person stopped stays stopped here too, unless they asked for the switch: the message below is held (person-stop.ts).
+  if (state.by !== 'human') await carryPersonStop(left!, prev.claudeSessionId).catch((err: unknown) => log.session.warn('engine switch: the person\'s stop was not carried over', { taskId, sessionId: prev.claudeSessionId, error: err instanceof Error ? err.message : String(err) }));
   if (plan.message) await sendResumeMessage(taskId, state, prev.claudeSessionId, plan.message, mode);
   // From here the switch is done: the earlier session holds the task's conversation again.
   // Nothing below may throw (the caller would start a second session for the same message).

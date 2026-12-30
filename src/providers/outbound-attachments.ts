@@ -52,10 +52,8 @@ const isThere = (p: string): Promise<boolean> => fs.promises.access(p).then(() =
 async function localAttachmentPaths(message: string): Promise<string[]> {
   if (!message) return []
   const found = new Set(await findLocalImagePaths(message))
-  for (const block of attachmentBlocks(message)) {
-    if (block.kind === 'narration') continue
-    for (const p of block.paths) if (path.isAbsolute(p) && await isThere(p)) found.add(p)
-  }
+  const listed = attachmentBlocks(message).filter((block) => block.kind !== 'narration').flatMap((block) => block.paths)
+  for (const p of new Set([...listed, ...attachedFilePaths(message)])) if (path.isAbsolute(p) && await isThere(p)) found.add(p)
   return [...found]
 }
 
@@ -262,7 +260,7 @@ export class OutboundAttachments {
       for (const file of files) failed.set(file.localPath, "this host's Walnut server cannot take files yet")
       this.tellUndelivered(failed, owner)
       for (const [p, why] of failed) record?.failed.set(p, why)
-      return rewriteShipped(message, shipped, failed)
+      return rewriteShipped(message, shipped, failed, { anywhere: true })
     }
     for (const file of files) {
       const outcome = await this.shipOnce(file, conn, owner)
@@ -270,7 +268,7 @@ export class OutboundAttachments {
       else { failed.set(file.localPath, outcome.reason); record?.failed.set(file.localPath, outcome.reason) }
     }
     this.tellUndelivered(failed, owner)
-    return rewriteShipped(message, shipped, failed)
+    return rewriteShipped(message, shipped, failed, { anywhere: true })
   }
 
   /** One file to the host, at most one ship of it at a time; a shipped one is not sent again. */

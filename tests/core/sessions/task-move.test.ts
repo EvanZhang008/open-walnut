@@ -78,6 +78,8 @@ const W = vi.hoisted(() => {
     failTranscript: false,
     /** Its host's answer to a stop, waited for: the stop then runs through the real session-stop.ts (null: stopped at once). */
     stopAnswer: null as Promise<Record<string, unknown>> | null,
+    /** Run as the new session starts. */
+    atStart: null as (() => void) | null,
     /** The old sessions' own transcript files, by session (unread-lines.ts reads their end). */
     transcripts: {} as Record<string, string>,
     /** What a host's server wrote into a session (its stream file), and the pictures that lie on that host. */
@@ -87,6 +89,8 @@ const W = vi.hoisted(() => {
     /** What the old host's word that it knows is, one per ask; past the end it knows. */
     hostKnows: [] as boolean[],
     pictures: {} as Record<string, Buffer>,
+    /** A size the host tells of a file, other than the bytes a test gave it. */
+    sizes: {} as Record<string, number>,
     /** What the owner does as a stop is asked, before the CLI ends. */
     onStop: null as ((sid: string) => Promise<unknown>) | null,
     /** Sessions that went back in place and wrote no line since: the point each went back to (copy-source.ts pendingCutOf). */
@@ -142,7 +146,7 @@ vi.mock('../../../src/core/daemon-file-reader.js', () => {
     DaemonFileReader: class {
       constructor(private host: string) {}
       private kept(p: string) { return (p.includes('streams/') ? W.streams : W.transcripts)[p.split('/').pop()!.replace('.jsonl', '')]; }
-      async stat(p: string) { const t = this.kept(p); return t === undefined ? null : { mtimeMs: 1, size: Buffer.byteLength(t) }; }
+      async stat(p: string) { const t = W.pictures[p] ?? this.kept(p); return t === undefined ? null : { mtimeMs: 1, size: W.sizes[p] ?? Buffer.byteLength(t) }; }
       async readFileRangeBuffer(p: string, start: number) { const b = Buffer.from(this.kept(p) ?? ''); return { buf: b.subarray(start), fileSize: b.length }; }
       async writeFile(p: string, content: string) {
         const f = expand(this.host, p);
@@ -161,6 +165,10 @@ vi.mock('../../../src/core/daemon-file-reader.js', () => {
         (await import('node:fs')).rmSync(f, { recursive: true, force: true });
       }
       async readFileBytes(p: string) { return W.pictures[p] ?? null; }
+      async readRangeBytes(p: string, start: number, length: number) {
+        const b = W.pictures[p];
+        return b ? { buf: b.subarray(start, start + length), fileSize: b.length, eof: start + length >= b.length } : null;
+      }
       async gitFileShow(cwd: string, p: string, sha: string) {
         const { execFileSync: run } = await import('node:child_process');
         const rel = (await import('node:path')).relative(cwd, p);
@@ -207,6 +215,7 @@ vi.mock('../../../src/core/sessions/task-start.js', async (orig) => ({
   startSessionForTask: async (params: Record<string, unknown>) => {
     W.starts.push(params);
     W.stopsAtStart.push([...W.stops]);
+    W.atStart?.();
     if (W.gate) await W.gate;
     const { createSessionRecord, updateSessionRecord } = await import('../../../src/core/session-tracker.js');
     const sid = `moved-sid-${++W.nextSid}`;
@@ -238,7 +247,7 @@ import { keptWork } from '../../../src/lib/kept-work.js';
 import { closeDb as closeTaskDb } from '../../../src/core/task-db.js';
 import { closeDb as closeSessionDb } from '../../../src/core/session-db.js';
 import { createSessionRecord, getSessionByClaudeId, getSessionsForTask, updateSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js';
-import { requestEngineSwitch } from '../../../src/core/sessions/engine-switch.js';
+import { _setSwitchTurnStopMsForTesting, requestEngineSwitch } from '../../../src/core/sessions/engine-switch.js';
 import { taskConversation } from '../../../src/core/sessions/task-session-claim.js';
 import { createSessionRequest, getSessionRequest } from '../../../src/core/session-requests.js';
 import { getStore, mutateStore } from '../../../src/core/session-queue-store.js';
@@ -395,7 +404,7 @@ beforeEach(async () => {
   __setOwnerViewForTesting(async (rec) => W.owner.get(rec.claudeSessionId) ?? null);
   W.starts.length = 0; W.stops.length = 0; W.failStart = false; W.failWith = null; W.stopAtStart = false; W.history = {}; W.changes = []; W.changesFail = false; W.packs = []; W.bundles = []; W.lacks = []; W.gate = null; W.failList = false; W.failApply = false; W.failTranscript = false;
   // Claude Code's own records are a describe of their own: elsewhere a move carries the work and the conversation as text.
-  W.claudeVersion = null; W.experimental = { move_carries_engine_data: false }; W.wentBack = {}; W.stopAnswer = null; W.transcripts = {}; W.streams = {}; W.pictures = {}; W.hostTold = []; W.hostKnows = []; W.onStop = null;
+  W.claudeVersion = null; W.experimental = { move_carries_engine_data: false }; W.wentBack = {}; W.stopAnswer = null; W.atStart = null; W.transcripts = {}; W.streams = {}; W.pictures = {}; W.sizes = {}; W.hostTold = []; W.hostKnows = []; W.onStop = null;
   await mutateStore((st) => { st.queues = {}; }, false, true);
   _resetSwitchFlightForTesting();
   __setTransferConnectionResolverForTesting(async (host) => (W.homes[host] ? [daemonFor(host)] : []));
@@ -1717,6 +1726,87 @@ describe('task_move', () => {
       expect(await all('message-not-carried')).toEqual([]);
     }, 120_000);
 
+    // A file that is no picture is uploaded to the session's own host, and the message names it there.
+    describe('a file of the host the task leaves', () => {
+      const up = (id: string, name: string) => `/home/sam/.open-walnut/uploads/up-${id}/${name}`;
+      const PDF = up('11111111-aaaa', 'seed plan (1).pdf');
+      const STILL = up('22222222-bbbb', 'still-1.jpg');
+      const GONE = up('33333333-cccc', 'watering.csv');
+      const FILES = '[Files attached \u2014 use the Read tool to view them]';
+      const NOTED = ' (could not be copied to this host: ';
+      const envelope = (inside: string) => `<walnut-message kind="peer-note" from="Marina repairs" note="automatic">\n${inside}\n</walnut-message>`;
+      const named = (text: string) => [...text.matchAll(/^- (\/[^\n]+?)(?: \(could not be copied[^\n]*)?$/gm)].map((m) => m[1]!);
+      /** Two sessions of one task and rows on their way from the first: what a move has as it puts them on the second. */
+      const landed = async (messages: string[], hosts: [string | undefined, string | undefined] = ['cloud', undefined], land = async (rows: never[]) => { await (await import('../../../src/core/sessions/engine-switch-io.js')).landHeldRows('new-sid', rows, 'es-files'); }) => {
+        const { task } = await addTask({ title: 'Plan the beds', project: 'Marina' } as never);
+        await createSessionRecord('old-sid', task.id, 'Marina', '/home/sam/marina', { host: hosts[0] } as never);
+        await updateSessionRecord('old-sid', { archived: true, archive_reason: 'engine_switched:claude' } as never);
+        await linkSession(task.id, 'new-sid');
+        await createSessionRecord('new-sid', task.id, 'Marina', '/home/sam/marina', { host: hosts[1] } as never);
+        const rows = messages.map((message, i) => ({ id: `qm-f${i}`, sessionId: 'old-sid', message, status: 'pending', sentBy: 'person', enqueuedAt: at(-5 + i) }) as never);
+        await mutateStore((s) => { s.transit = { 'es-files': { kind: 'switch', from: 'old-sid', rows, at: Date.now(), pid: process.pid } as never }; }, true, true);
+        await land(rows);
+        const s = await getStore();
+        expect(s.transit?.['es-files']).toBeUndefined();
+        return s.queues['new-sid']!.map((r) => r.message);
+      };
+      const bytes = (p: string) => fs.readFileSync(p, 'utf8');
+
+      beforeEach(() => { W.pictures[PDF] = Buffer.from('pdf-bytes'); W.pictures[STILL] = Buffer.from('still-bytes'); });
+
+      it('comes along wherever the message names it; one that is gone is named with where it was', async () => {
+        const [plain, wrapped] = await landed([`${FILES}\n- ${PDF}\n\n${WORDS}`, envelope(`[Video stills \u2014 frames of walk.webm (0:42), time in each name; use the Read tool to view them]\n- ${STILL}\n\n${FILES}\n- ${GONE}\n\nWatch this.`)]);
+        expect(plain).toContain(WORDS);
+        expect(plain).not.toContain(NOTED);
+        expect(named(plain!).map(bytes)).toEqual(['pdf-bytes']);
+        expect(path.basename(named(plain!)[0]!)).toBe('seed plan (1).pdf');
+        expect(bytes(named(wrapped!)[0]!)).toBe('still-bytes');
+        expect(wrapped).toContain(`- ${GONE}${NOTED}sent before the task moved, it was left at this path on cloud; no such file there any more)`);
+      });
+
+      it('one Walnut did not put there, and one too large, stay and are named', async () => {
+        const other = '/home/sam/.ssh/id_ed25519';
+        W.pictures[other] = Buffer.from('never');
+        W.sizes[PDF] = 300 * 1024 * 1024;
+        const [text] = await landed([`${FILES}\n- ${other}\n- ${PDF}\n\n${WORDS}`]);
+        expect(named(text!)).toEqual([other, PDF]);
+        expect(text).toContain('Walnut did not put it there, so it is not copied)');
+        expect(text).toContain('it is 300 MB, and Walnut brings at most 256 MB with a move)');
+      });
+
+      it('a file that ends early on its host is named, never sent in part', async () => {
+        W.sizes[PDF] = 5_000;
+        const [text] = await landed([`${FILES}\n- ${PDF}\n\n${WORDS}`]);
+        expect(text).toContain(`- ${PDF}${NOTED}`);
+        expect(text).toContain('it changed or went away while it was copied)');
+      });
+
+      it('stays as it is when the task stays on its host', async () => {
+        const text = `${FILES}\n- ${PDF}\n\n${WORDS}`;
+        expect(await landed([text], ['cloud', 'cloud'])).toEqual([text]);
+      });
+
+      it('comes along too with a row the sweep places after a restart', async () => {
+        const { settleStrandedTransits, resetTransitState } = await import('../../../src/core/session-queue-transit.js');
+        const [text] = await landed([`${FILES}\n- ${PDF}\n\n${WORDS}`], ['cloud', undefined], async () => {
+          resetTransitState();
+          expect(await settleStrandedTransits({ switches: true })).toBe(1);
+        });
+        expect(named(text!).map(bytes)).toEqual(['pdf-bytes']);
+      });
+
+      it('with the conversation in front of it: its own file comes, the conversation is left as it is', async () => {
+        const before = `What was said before the move:\n\n${FILES}\n- ${GONE}\n\nAn older message.\n\n`;
+        const own = `${FILES}\n- ${PDF}\n\n${WORDS}`;
+        const [text] = await landed([own], ['cloud', undefined], async (rows) => {
+          const led = (rows as unknown as Array<{ message: string }>).map((r) => ({ ...r, message: before + r.message })) as never[];
+          await (await import('../../../src/core/sessions/engine-switch-io.js')).landHeldRows('new-sid', led, 'es-files');
+        });
+        expect(text!.startsWith(before)).toBe(true);
+        expect(bytes(named(text!)[1]!)).toBe('pdf-bytes');
+      });
+    });
+
     it('one whose words are nowhere: the new session is told, so a person reads that it did not arrive', async () => {
       const { taskId, sid } = await taskInSharedCheckout();
       W.transcripts[sid] = file(op('enqueue', -5), user(CUT, -4));
@@ -1784,6 +1874,38 @@ describe('task_move', () => {
       expect(lines.map((l) => [l.text, l.at])).toEqual([[`${SHOT}one`, at(-9)], ['two', at(-7)], ['marked by nobody', at(-1)]]);
     });
 
+    it('said twice in the same words: each line keeps its own mark and time, also when an older one was read long ago', async () => {
+      const { unreadLines, writtenMarks } = await import('../../../src/core/sessions/unread-lines.js');
+      const said3 = (rows: unknown[], marks: unknown[]) => unreadLines(rows as never, { marks: writtenMarks(file(...marks)) }).lines.map((l) => [l.text, l.at, l.ids.join()]);
+      expect(said3([op('enqueue', -9, 'continue'), op('enqueue', -8, 'use blue'), op('enqueue', -7, 'continue')],
+        [mark('a', -9, 'continue'), mark('b', -8, 'use blue'), mark('c', -7, 'continue')]))
+        .toEqual([['continue', at(-9), 'a'], ['use blue', at(-8), 'b'], ['continue', at(-7), 'c']]);
+      // Read hours ago; its words come again, and inside a longer message.
+      expect(said3([op('enqueue', -7200, 'continue'), op('dequeue', -7199), user('continue', -7198), said('ok', -7197), op('enqueue', -8, 'use blue'), op('enqueue', -7, 'continue'), op('enqueue', -6, 'then:\ncontinue')],
+        [mark('a', -7200, 'continue'), mark('b', -8, 'use blue'), mark('c', -7, 'continue'), mark('d', -6, 'then:\ncontinue')]))
+        .toEqual([['use blue', at(-8), 'b'], ['continue', at(-7), 'c'], ['then:\ncontinue', at(-6), 'd']]);
+      // The older one's line is before the end that was read: its mark is no newer line's.
+      expect(said3([op('enqueue', -8, 'use blue'), op('enqueue', -7, 'continue')], [mark('a', -7200, 'continue'), mark('b', -8, 'use blue'), mark('c', -7, 'continue')]))
+        .toEqual([['use blue', at(-8), 'b'], ['continue', at(-7), 'c']]);
+    });
+
+    it.each([['marked by its host', true], ['on a host whose server marks nothing', false]])('said twice in the same words, %s: both go, once each, also when one of the two is Walnut\'s own row', async (_name, marked) => {
+      const { taskId, sid } = await taskInSharedCheckout();
+      W.transcripts[sid] = file(op('enqueue', -9, WORDS), op('enqueue', -8, WORDS), op('enqueue', -7, WORDS), user(CUT, -4));
+      if (marked) W.streams[sid] = file(mark('m-1', -9, WORDS), mark('qm-own', -8, WORDS), mark('m-3', -7, WORDS));
+      await mutateStore((s) => {
+        s.queues[sid] = [{ id: 'qm-own', sessionId: sid, message: WORDS, status: 'processing', sentBy: 'person', enqueuedAt: at(-8) } as never];
+      }, true, true);
+      const { parkMessages, getQueue } = await import('../../../src/core/session-message-queue.js');
+      const { STOP_PARKED_REASON } = await import('../../../src/core/relay-fates.js');
+      W.onStop = async () => parkMessages(await getQueue(sid), STOP_PARKED_REASON, true);
+      const res = await move(taskId, 'now');
+      const rows = await all('plover');
+      expect(rows.map((r) => [r.sid, r.status])).toEqual(Array(3).fill([res.sessionId, 'pending']));
+      expect(new Set(rows.map((r) => r.id)).size).toBe(3);
+      expect(rows.filter((r) => r.id === 'qm-own')).toHaveLength(1);
+    }, 120_000);
+
     it('is told apart from every line that was read, or dropped on purpose', async () => {
       const { unreadLines } = await import('../../../src/core/sessions/unread-lines.js');
       const words = (rows: unknown[], o?: { after?: number; cutAt?: number }) => unreadLines(rows as never, o).lines.map((l) => l.text);
@@ -1830,6 +1952,98 @@ describe('task_move', () => {
       expect(rows.map((r) => [r.id, r.status, r.stopFence])).toEqual([[row.id, 'pending', fence], ['qm-earlier', 'pending', fence]]);
     } finally { deps.connection = real; }
   }, 120_000);
+
+  // The turn does not end on the interrupt: its process is stopped, by the stop a person's Stop asks for too.
+  describe('a turn that ends only with its process', () => {
+    const now = (s: number) => new Date(Date.now() + s * 1000).toISOString();
+    const row = (sid: string, id: string, message: string, more = {}) => ({ id, sessionId: sid, message, status: 'pending', sentBy: 'person', enqueuedAt: now(-20), ...more }) as never;
+    const stuckTurn = async (reply: Record<string, unknown>, run: (taskId: string, sid: string) => Promise<void>) => {
+      const { taskId, sid } = await taskInSharedCheckout();
+      const { sessionStops } = await import('../../../src/core/sessions/session-stop.js');
+      const { CANCELLED_UNRUN_REASON } = await import('../../../src/core/relay-fates.js');
+      const deps = (sessionStops as unknown as { deps: { connection: unknown } }).deps;
+      const real = deps.connection;
+      await updateSessionRecord(sid, { process_status: 'running' } as never);
+      W.owner.set(sid, { alive: true, hold: 'turn' });
+      W.stopAnswer = Promise.resolve(reply);
+      deps.connection = async () => ({ connected: true, hasCapability: () => true, send: () => W.stopAnswer });
+      _setSwitchTurnStopMsForTesting(loadScaled(800));
+      await mutateStore((s) => {
+        s.queues[sid] = [
+          row(sid, 'qm-read', 'What the turn is on.', { status: 'processing', enqueuedAt: now(-30) }),
+          row(sid, 'qm-cut', 'Cut by the interrupt.', { status: 'parked', parkedReason: CANCELLED_UNRUN_REASON, parkedAt: now(-1), enqueuedAt: now(-25) }),
+          row(sid, 'qm-waits', 'Waits behind it.'),
+        ];
+      }, true, true);
+      try { await run(taskId, sid); } finally { deps.connection = real; _setSwitchTurnStopMsForTesting(); }
+    };
+    const rowsOf = async (sid: string) => ((await getStore()).queues[sid] ?? []).filter((r) => /^qm-(read|cut|waits)$/.test(r.id)).map((r) => [r.id, r.status]);
+
+    it('what waited goes on with the task, in its order; what the turn was on does not run a second time', async () => {
+      await stuckTurn({ ok: true, stopped: true }, async (taskId, sid) => {
+        const res = await requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test', when: 'now' });
+        const rows = [...await rowsOf(res.sessionId!), ...await rowsOf(sid)];
+        expect(rows.filter(([, st]) => st === 'pending')).toEqual([['qm-cut', 'pending'], ['qm-waits', 'pending']]);
+        expect(rows.filter(([id]) => id === 'qm-read').every(([, st]) => st === 'parked')).toBe(true);
+      });
+    }, 120_000);
+
+    it('a process that does not end either: the task stays, its stop is withdrawn, and what waited is in line again', async () => {
+      await stuckTurn({ ok: false, error: 'not now' }, async (taskId, sid) => {
+        await expect(requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test', when: 'now' })).rejects.toMatchObject({ code: 'turn_not_stopped' });
+        expect((await getSessionByClaudeId(sid))?.stopRequest?.state).toBe('failed');
+        expect((await rowsOf(sid)).filter(([id]) => id !== 'qm-read')).toEqual([['qm-cut', 'pending'], ['qm-waits', 'pending']]);
+      });
+    }, 120_000);
+  });
+
+  describe('a person presses Stop while another task\'s move works', () => {
+    /** Stop pressed as the old session's process ends, with another task's message cut by the move behind its turn. */
+    const stoppedMove = async (by: string) => {
+      const { taskId, sid } = await taskInSharedCheckout();
+      const { markPersonStop } = await import('../../../src/core/sessions/person-stop.js');
+      const { CANCELLED_UNRUN_REASON } = await import('../../../src/core/relay-fates.js');
+      await mutateStore((s) => {
+        s.queues[sid] = [{ id: 'qm-note', sessionId: sid, message: 'The other half is ready.', status: 'parked', parkedReason: CANCELLED_UNRUN_REASON, parkedAt: new Date(Date.now() - 1_000).toISOString(), sentBy: 'agent', enqueuedAt: new Date(Date.now() - 2_000).toISOString() } as never];
+      }, true, true);
+      W.onStop = async () => { W.onStop = null; await markPersonStop(sid, 'person', 'turn'); };
+      const res = await requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: by });
+      const { personStopNow } = await import('../../../src/core/sessions/person-stop.js');
+      return { res, stop: await personStopNow(res.sessionId!), rows: (await getStore()).queues[res.sessionId!] ?? [] };
+    };
+
+    it('the new session starts idle and stays stopped, and what the move was to say to it waits there for the person', async () => {
+      const { res, stop, rows } = await stoppedMove('test');
+      expect(W.starts).toHaveLength(1);
+      expect(W.starts[0]).toMatchObject({ message: '', idle: true });
+      expect(stop).toMatchObject({ by: 'person', how: 'turn' });
+      const { PERSON_STOP_REASON } = await import('../../../src/core/relay-fates.js');
+      const first = rows.filter((r) => r.message.includes('Carry on.'));
+      expect(first).toMatchObject([{ id: `qm-${res.switchId}`, status: 'parked', parkedReason: PERSON_STOP_REASON }]);
+      expect(first[0]!.message).toContain('HERON');
+    }, 120_000);
+
+    it('a move the person asked for starts as they said', async () => {
+      const { stop } = await stoppedMove('ui');
+      expect(String(W.starts[0]!.message)).toContain('Carry on.');
+      expect(stop).toBeNull();
+    }, 120_000);
+
+    it('a message cut before that Stop is not put back in line by the take', async () => {
+      const { taskId, sid } = await taskInSharedCheckout();
+      const { markPersonStop } = await import('../../../src/core/sessions/person-stop.js');
+      const { CANCELLED_UNRUN_REASON } = await import('../../../src/core/relay-fates.js');
+      const { takeQueuedRows, releaseToOldSession } = await import('../../../src/core/sessions/engine-switch-io.js');
+      const note = (id: string) => ({ id, sessionId: sid, message: 'The other half is ready.', status: 'parked', parkedReason: CANCELLED_UNRUN_REASON, parkedAt: new Date(Date.now() - 1_000).toISOString(), sentBy: 'agent', enqueuedAt: new Date(Date.now() - 2_000).toISOString() }) as never;
+      await mutateStore((s) => { s.queues[sid] = [note('qm-1')]; }, true, true);
+      await releaseToOldSession(taskId, sid, { cut: true });
+      expect((await getStore()).queues[sid]).toMatchObject([{ id: 'qm-1', status: 'pending' }]);
+      await mutateStore((s) => { s.queues[sid] = [note('qm-2')]; }, true, true);
+      await markPersonStop(sid, 'person', 'turn');
+      await releaseToOldSession(taskId, sid, { cut: true });
+      expect(await takeQueuedRows(sid, 'es-his-stop')).toMatchObject([{ id: 'qm-2', status: 'parked' }]);
+    }, 120_000);
+  });
 
   it('a message sent while the task moves is held at once (never waits for the copy) and goes with the task', async () => {
     const { taskId, sid } = await taskInSharedCheckout();

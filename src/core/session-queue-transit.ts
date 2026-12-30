@@ -222,10 +222,11 @@ export async function settleStrandedTransits(opts: { switches?: boolean } = {}):
         const { activeSessionFor } = await import('./sessions/engine-switch.js');
         to = await activeSessionFor(t.from);
       }
-      // Its owner may have taken it up again while the address was looked up.
+      const rows = t.kind === 'switch' ? await (await import('./sessions/carried-files.js')).withCarriedFiles([], id, to) : [];
+      // Its owner may have taken it up again while the address was looked up and the files were brought.
       if (live.has(id)) continue;
       const n = t.kind === 'switch'
-        ? await (await import('./sessions/engine-switch-io.js')).putQueuedRows(to, [], id, { release: true })
+        ? await (await import('./sessions/engine-switch-io.js')).putQueuedRows(to, rows, id, { release: true })
         : await landTransit(id, to, { front: true });
       if (n === 0) continue;
       placed += t.rows.length;

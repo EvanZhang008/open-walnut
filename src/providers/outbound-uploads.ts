@@ -69,9 +69,18 @@ export function attachmentBlocks(text: string): Array<{ kind: AttachmentKind; pa
   return readAttachmentBlocks(text.split('\n'), { paste: true }).blocks.map(({ kind, paths }) => ({ kind, paths }))
 }
 
+/**
+ * The upload ids of the files a move brought here from the host its task left (core/sessions/carried-files.ts). The
+ * words that name them were sent once already, so their block may stand behind an envelope or further down; the id is
+ * random, so no other message can name one it was not given.
+ */
+export const CARRIED_UPLOAD_PREFIX = 'up-moved-'
+
 /** Every path listed under a files or paste header: these take the chunked lane, never the picture one. */
 export function attachedFilePaths(text: string): Set<string> {
-  return new Set(attachmentBlocks(text).filter((b) => b.kind !== 'images' && b.kind !== 'narration').flatMap((b) => b.paths))
+  const carried = text.includes(`/${CARRIED_UPLOAD_PREFIX}`)
+    ? everyAttachmentBlock(text.split('\n')).map((b) => ({ ...b, paths: b.paths.filter((p) => path.basename(path.dirname(p)).startsWith(CARRIED_UPLOAD_PREFIX)) })) : []
+  return new Set([...attachmentBlocks(text), ...carried].filter((b) => b.kind !== 'images' && b.kind !== 'narration').flatMap((b) => b.paths))
 }
 
 /** Where Walnut keeps the files it may ship (see the top of this file). */
@@ -103,7 +112,11 @@ export interface ShippableFile {
   name: string
 }
 
-/** The Walnut-owned files `text` lists under a files or paste header at its top. */
+/** The file of Walnut's own upload folders `p` names (`roots`: localShipRoots), or null: nothing else may be sent. */
+export const walnutFile = (p: string, roots: ShipRoots): ShippableFile | null =>
+  shippable(p, { uploads: realRoots(roots.uploads), tasks: realRoots(roots.tasks), pastes: realRoots(roots.pastes) })
+
+/** The Walnut-owned files `text` lists under a files or paste header at its top (or anywhere, one a move brought). */
 export function findShippableFiles(text: string, roots: ShipRoots): ShippableFile[] {
   const out: ShippableFile[] = []
   // Most messages list no file: nothing is asked of the disk for them.
