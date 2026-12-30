@@ -254,6 +254,28 @@ final class VoiceTurnsTests: XCTestCase {
         XCTAssertNil(store.voiceTurns.purpose)
     }
 
+    /// Idle with no `turn-end`: what comes next is a new turn, whose words do not join the old ones.
+    func testAStartAfterIdleIsANewTurn() {
+        for lineFirst in [true, false] {
+            let store = page("voice-turns-idle-\(lineFirst)", mine: "m1")
+            func frame(_ event: String, _ data: String = "{}") { store.handle(SSEEvent(id: nil, event: event, data: data)) }
+            frame("snapshot", #"{"isStreaming":false,"completedLen":0,"processStatus":"idle","blocks":[]}"#)
+            frame("replay", #"{"through":0}"#)
+            frame("line-taken", #"{"messageIds":["m1"]}"#)
+            frame("turn-start")
+            write("Two things need you.", on: store)
+            frame("status", #"{"processStatus":"idle"}"#)
+            let line = #"{"messageIds":["vp"]}"#
+            if lineFirst { frame("line-taken", line) }
+            frame("turn-start")
+            if !lineFirst { frame("line-taken", line) }
+            write("For the VP.", on: store)
+            XCTAssertEqual(store.voiceTurns.purpose, .other, "line first: \(lineFirst)")
+            frame("turn-end")
+            XCTAssertTrue(store.messages.contains { $0.text == "For the VP." }, "line first: \(lineFirst)")
+        }
+    }
+
     /// The companion has no snapshot: it says what its replay is of, and that frames are gone.
     func testTheCompanionsReplayIsLateAndAGapForgets() {
         let store = page("voice-turns-cloud", mine: "m1")

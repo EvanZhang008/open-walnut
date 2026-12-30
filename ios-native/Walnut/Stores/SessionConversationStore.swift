@@ -2702,8 +2702,10 @@ final class SessionConversationStore {
     @ObservationIgnored private(set) var snapshotDecodeTask: Task<Void, Never>?
     /// Frames up to this id happened before this connection (the `replay` frame; all of them until it came).
     @ObservationIgnored private var replayedThrough = Int.max
-    /// Frames of the running turn were lost: its end may be one of them.
+    /// The turn on the page may be over with no end said: frames of it were lost, or the session said it is idle.
     @ObservationIgnored private var missedFrames = false
+    /// It said so, and no line was taken since: the next one is a new turn's.
+    @ObservationIgnored private var idleInTurn = false
     /// Generation gate for decode completions: a task cancelled by suspend()
     /// must not, on late completion, clear a NEWER task's pointer or replay
     /// its queue (same late-arrival-needs-a-generation lesson as turnGen).
@@ -2825,7 +2827,7 @@ final class SessionConversationStore {
             }
             awaitingFirstTurn = false // the real turn takes over the indicator
             if startsNoTurn { break }
-            missedFrames = false
+            (missedFrames, idleInTurn) = (false, false)
             if !(streamKind == .primary && isReplay(event)) { voiceTurns.turnStarted(after: streaming ? liveText + pendingDelta : "") }
             setStreaming(true)
             cardStream.feedTurnStart()
@@ -2841,6 +2843,8 @@ final class SessionConversationStore {
             if streamKind == .primary, isReplay(event) { break }
             if let line = try? JSONDecoder().decode(VoiceTurns.Line.self, from: data) {
                 // A new turn's line may come before its `turn-start`.
+                if streaming, idleInTurn { voiceTurns.lost() }
+                idleInTurn = false
                 voiceTurns.took(line, shown: streaming ? liveText + pendingDelta : "", isLate: isReplay(event))
             }
         case "replay":
@@ -2861,6 +2865,7 @@ final class SessionConversationStore {
             if let p = try? JSONDecoder().decode(StatusPayload.self, from: data) {
                 if !p.processStatus.isEmpty { streamStatusCount += 1 }
                 applyStatus(p.processStatus)
+                if streaming, SessionStatus(p.processStatus) == .idle { (missedFrames, idleInTurn) = (true, true) }
             }
         case "turn-end":
             finalizeTurn()
