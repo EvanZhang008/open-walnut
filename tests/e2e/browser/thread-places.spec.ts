@@ -207,6 +207,7 @@ async function stillAsItIsPressed(page: Page, width: number): Promise<void> {
     await expect(page.getByTestId('thread-places-key')).toContainText(p)
     const now = await at()
     expect(now.map((v, i) => Math.round(v - was[i]!)), `the popover at ${width}, ${p} pressed`).toEqual([0, 0])
+    if (p.includes('Garden')) await shot(page, `narrow-${width}`)
   }
   await page.keyboard.press('Escape')
   await page.getByTestId('thread-places-clear').click()
@@ -219,7 +220,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page.getByTestId('thread-places-column')).toHaveCount(0)
     await shot(page, `mid-1-${theme}`)
     // The side pane as it opens: a long name leaves the key that clears it under his pointer.
-    for (const width of [1256, 1100, 1400, 1520]) {
+    for (const width of [862, 960, 1100, 1256]) {
       await page.setViewportSize({ width, height: 775 })
       await stillAsItIsPressed(page, width)
     }
