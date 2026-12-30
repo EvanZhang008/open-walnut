@@ -3,9 +3,16 @@
  * stream and queue events into the page one by one, so a live turn really runs
  * (the composer-stop-and-indicator.spec.ts harness, shared).
  */
-import type { Page } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
 
-export const MOCK_SESSION_ID = 'pw-mock-session';
+/**
+ * One session per worker: what a spec sends to it reaches the real server, whose events go to every
+ * page that shows the session, another worker's too. What it leaves there is swept (sweepQueue below).
+ */
+export const MOCK_SESSION_ID = `pw-mock-session${process.env.TEST_PARALLEL_INDEX ? `-${process.env.TEST_PARALLEL_INDEX}` : ''}`;
+
+/** The tests whose queue was swept: a context is one test's, and a second page of it keeps that test's rows. */
+const swept = new WeakSet<BrowserContext>();
 
 export async function injectEvent(page: Page, name: string, data: unknown) {
   await page.evaluate(
@@ -49,7 +56,9 @@ export async function takeLine(page: Page, ...rowIds: string[]) {
  *  `record`: more fields of the session record (its question anchors, say).
  *  `rpcs`: socket requests answered here by method (e.g. `session:get-queue`), the rest go to the server. */
 export async function mockSession(page: Page, messages: unknown[], status: 'running' | 'idle', stream: { blocks: unknown[]; isStreaming: boolean } = { blocks: [], isStreaming: false }, record: Record<string, unknown> = {}, rpcs: Record<string, unknown> = {}) {
-  await page.addInitScript(({ stream, rpcs }) => {
+  const sweep = !swept.has(page.context());
+  swept.add(page.context());
+  await page.addInitScript(({ stream, rpcs, sid, sweep }) => {
     const OrigWebSocket = window.WebSocket;
     window.WebSocket = class PatchedWebSocket extends OrigWebSocket {
       constructor(url: string | URL, protocols?: string | string[]) {
@@ -58,6 +67,23 @@ export async function mockSession(page: Page, messages: unknown[], status: 'runn
         if (socketUrl.pathname === '/ws' && !(window as any).__capturedWs) {
           (window as any).__capturedWs = this;
           const origSend = this.send.bind(this);
+          // A message an earlier spec sent to this session waits in the server's queue (no agent runs, so it reads
+          // "Not delivered") and would stand in this test's chat: 2026-12-29, 9 turn folds were cut in two by one.
+          // So the first read of the queue in a test waits until those rows are deleted. A reload sweeps nothing.
+          const SWEEP = 'mock-sweep-', held: string[] = [];
+          let sweeping = sweep && !sessionStorage.getItem('mock-swept'), left = 0;
+          const readOn = () => { sweeping = false; sessionStorage.setItem('mock-swept', '1'); for (const x of held.splice(0)) origSend(x); };
+          this.addEventListener('message', (e) => {
+            if (typeof e.data !== 'string' || !e.data.includes(SWEEP)) return;
+            const res = JSON.parse(e.data) as { id?: string; payload?: { messages?: { id: string }[] } };
+            if (!res.id?.startsWith(SWEEP)) return;
+            e.stopImmediatePropagation();
+            if (res.id !== `${SWEEP}read`) { if (--left === 0) readOn(); return; }
+            const rows = res.payload?.messages ?? [];
+            left = rows.length;
+            if (!left) return readOn();
+            for (const row of rows) origSend(JSON.stringify({ type: 'req', id: `${SWEEP}${row.id}`, method: 'session:delete-queued', payload: { sessionId: sid, messageId: row.id } }));
+          });
           this.send = (data: string | ArrayBufferLike | Blob | ArrayBufferView) => {
             try {
               const parsed = JSON.parse(data as string);
@@ -86,6 +112,10 @@ export async function mockSession(page: Page, messages: unknown[], status: 'runn
                 })), 10);
                 return;
               }
+              if (sweeping && parsed.type === 'req' && parsed.method === 'session:get-queue' && parsed.payload?.sessionId === sid) {
+                if (held.push(data as string) === 1) origSend(JSON.stringify({ type: 'req', id: `${SWEEP}read`, method: 'session:get-queue', payload: { sessionId: sid } }));
+                return;
+              }
             } catch { /* non-JSON */ }
             origSend(data);
           };
@@ -97,7 +127,7 @@ export async function mockSession(page: Page, messages: unknown[], status: 'runn
         try { (window.WebSocket as any)[key] = (OrigWebSocket as any)[key]; } catch { /* read-only */ }
       }
     }
-  }, { stream, rpcs });
+  }, { stream, rpcs, sid: MOCK_SESSION_ID, sweep });
   await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
     const since = new URL(route.request().url()).searchParams.get('since');
     if (since !== null) return route.fulfill({ json: { messages: messages.slice(Number(since)), cursor: messages.length, delta: true } });
