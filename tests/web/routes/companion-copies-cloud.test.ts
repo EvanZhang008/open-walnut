@@ -243,9 +243,9 @@ describe('a round of every kind from the Mac', () => {
     expect(results.map((r) => `${r.target}:${r.kind}:${r.action}`).sort()).toEqual([
       'companion:boards:synced', 'companion:config:synced', 'companion:conversation-bodies:synced', 'companion:conversations:synced', 'companion:inbox-bodies:synced', 'companion:inbox:synced',
       'companion:model-catalogs:synced', 'companion:notifications:synced', 'companion:personas:synced', 'companion:prefs:synced', 'companion:push-targets:synced', 'companion:requests:synced', 'companion:routines:synced', 'companion:sessions:synced',
-      'companion:stt-vocab:synced', 'companion:threads:synced',
+      'companion:stt-vocab:synced',
     ])
-    expect([...new Set(read)].sort()).toEqual(['boards', 'config', 'conversation-bodies', 'conversations', 'inbox', 'inbox-bodies', 'model-catalogs', 'personas', 'prefs', 'push-targets', 'requests', 'routines', 'sessions', 'stt-vocab', 'notifications', 'threads'].sort())
+    expect([...new Set(read)].sort()).toEqual(['boards', 'config', 'conversation-bodies', 'conversations', 'inbox', 'inbox-bodies', 'model-catalogs', 'personas', 'prefs', 'push-targets', 'requests', 'routines', 'sessions', 'stt-vocab', 'notifications'].sort())
     expect(await ownFiles()).toEqual(before)
     // (The box's own engine rewrote its file at boot, in its own layout: still its one job.)
     expect(before[0]).toEqual(BOX_REQUESTS)

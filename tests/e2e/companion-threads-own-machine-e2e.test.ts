@@ -125,7 +125,7 @@ describe('a session on the companion\'s own machine reads its Threads while the 
   it('what it wrote since, held on that machine for the Mac, shows over the copy, and goes with the frame that no longer names it', async () => {
     const threadWrites = [
       held(1, 'thread_update', { id: THREAD, latest: 'The herb bed is first' }),
-      held(2, 'thread_create', { title: 'Order the seeds', text: 'Two packs of basil' }, { newThread: NEW_THREAD }),
+      held(2, 'thread_create', { title: 'Order the seeds', text: 'Two packs of basil', from: 'node', state: 'wip' }, { newThread: NEW_THREAD }),
     ]
     const list = await box.call('thread_list', {}, { frame: { threadWrites } })
     expect(list.ok, JSON.stringify(list)).toBe(true)
@@ -138,7 +138,7 @@ describe('a session on the companion\'s own machine reads its Threads while the 
   }, 60_000)
 
   it('a write the Mac took shows until a round of the copy from after it, then the copy speaks', async () => {
-    const taken = (ackLeaderAt: number) => ({ frame: { threadWrites: [{ ...held(3, 'thread_create', { title: 'Order the seeds', text: 'Two packs' }, { newThread: NEW_THREAD }), ackLeaderAt }] } })
+    const taken = (ackLeaderAt: number) => ({ frame: { threadWrites: [{ ...held(3, 'thread_create', { title: 'Order the seeds', text: 'Two packs', from: 'node', state: 'wip' }, { newThread: NEW_THREAD }), ackLeaderAt }] } })
     const before = await box.call('thread_list', {}, taken(Date.now() + 60_000))
     expect(JSON.stringify(before.result)).toContain('Order the seeds')
     const after = await box.call('thread_list', {}, taken(1))
@@ -157,7 +157,7 @@ describe('a session on the companion\'s own machine reads its Threads while the 
   }, 60_000)
 
   it('a phone still hears the threads need the Mac', async () => {
-    const phone = await createDevice('Test phone')
+    const phone = await createDevice('test-phone')
     const res = await deviceCall(port, phone.token, 'GET', `/api/v1/tasks/${mine}/threads`)
     expect(res.status).toBe(503)
     expect(JSON.stringify(res.body)).not.toContain('Plan the garden')

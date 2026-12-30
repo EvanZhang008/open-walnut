@@ -44,6 +44,7 @@ describe('a thread read asked of the companion', () => {
     const { host, hold } = machine('__cloudbox__')
     hold('thread_update', { id: THREAD, latest: 'The herb bed is first' })
     const seq = host.threadWritesFor(JHOME, { name: 'thread_list' }).threadWrites![0]!.seq as number
+    host.drain(JHOME, [...MAC_DRAINS])
     host.ack(JHOME, { seqs: [seq], leaderNow: 1_798_600_000_000 })
     hold('thread_update', { id: THREAD, latest: 'The herb bed is planted' })
     const rows = host.threadWritesFor(JHOME, { name: 'thread_list' }).threadWrites!

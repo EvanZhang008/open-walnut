@@ -196,8 +196,10 @@ describe('every call a host cannot answer while the Mac is away says what the co
 
   it('the refusals of 2026-12-23 that were no needs_leader: another task\'s threads and a conversation elsewhere are stated parts', () => {
     for (const op of ['thread_get', 'thread_list']) {
-      // Since a host keeps the Threads of the tasks that live on it (kinds/threads.ts), only another task's need the leader.
-      expect(AWAY_OP_DECISIONS[op], op).toMatchObject({ answer: 'host', companionPart: { answer: 'refused' } })
+      // Since a host keeps the Threads of the tasks that live on it (kinds/threads.ts), only another task's need the leader,
+      // and the companion answers those of its own machine alone (backup-gateway.ts BOX_THREAD_READS).
+      expect(AWAY_OP_DECISIONS[op], op).toMatchObject({ answer: 'host', companionPart: { answer: 'answers' } })
+      expect(AWAY_OP_DECISIONS[op]!.companionPart!.why, op).toContain('Any other host\'s call takes nothing there')
       expect(opsAnsweredHere(), op).toContain(op)
     }
     for (const op of ['task_history', 'session_transcript']) expect(AWAY_OP_DECISIONS[op]!.companionPart, op).toMatchObject({ answer: 'refused' })
@@ -283,7 +285,8 @@ describe('the checker fails on each rule (doctored tables and facts)', () => {
       .toEqual(['host_list: companion answers, without saying whether its answer carries task content'])
     // A watch's answer carries its task's title only because the companion takes nothing for a kept task itself.
     expect(companionClassProblems(AWAY_OP_DECISIONS, { ...f, companionRefusesKept: [] }))
-      .toEqual(['task_watch: companion answers with task content, for an op a kept-local task\'s call reaches', 'brief_write: companion answers with task content, for an op a kept-local task\'s call reaches'])
+      .toEqual(['task_watch: companion answers with task content, for an op a kept-local task\'s call reaches', 'brief_write: companion answers with task content, for an op a kept-local task\'s call reaches',
+        ...BOX_THREAD_READS.map((op) => `${op}: companionPart answers with task content, for an op a kept-local task's call reaches`)])
   })
 
   it('6. a bridge command that runs or writes on a host', () => {

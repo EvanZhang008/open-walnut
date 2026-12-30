@@ -1581,7 +1581,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     // WP11: a note the Mac took stays held here until a copy round from after this ack.
     const ackedAt = typeof leaderNow === 'number' && Number.isFinite(leaderNow) ? leaderNow : deps.now() + (leaderOffsets.get(home) ?? 0)
     notesAcked(home, r.acked as unknown as Array<Record<string, unknown>>, ackedAt)
-    threadsAcked(home, r.acked, ackedAt)
+    threadsAcked(home, r.acked as unknown as OfflineJournalRecord[], ackedAt)
     const handed = new Set<string>()
     for (const x of r.acked) if (x.kind === 'row') handed.add((x as unknown as { row: OfflineRequestRow }).row.id)
     for (const x of r.acked) heldClosesTaken.get(home)?.delete(x.seq)
