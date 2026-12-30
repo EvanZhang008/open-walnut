@@ -2,8 +2,7 @@
 # Removes the push gate's refs whose run is over: `refs/gate/<sha>` and the older
 # `refs/heads/gate/<sha>` branches (scripts/push-gate.sh). The hook deletes its own ref when it
 # ends; a hook that was killed (SIGKILL, a host that went away) cannot, and each such branch put a
-# "had recent pushes / Compare & pull request" banner on the repository's page (2026-11-07, the
-# user: "why has so many of this").
+# "had recent pushes / Compare & pull request" banner on the repository's page (seen 2026-11-07).
 #
 #   push-gate-sweep.sh <remote> <owner/repo>
 #

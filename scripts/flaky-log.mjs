@@ -2,8 +2,7 @@
 /**
  * The flaky-test record: every test that failed and then passed when its file ran again alone
  * is written down, and a file that did so twice within a week fails the gate until it is fixed
- * or removed (2026-11-09, the user on tests that pass and fail at random: "这种测试我们能不能废啊？
- * 把这个 test 把搞成 more reliable 啊？"). A second chance hides a flaky test; this keeps it seen.
+ * or removed. A second chance hides a flaky test; this keeps it seen.
  *
  * A run fails only on a file that flaked in that run too: a file on the record whose tests all passed
  * in this run hides nothing in it, so it is named as still on the record and the run goes on

@@ -13,8 +13,8 @@
  *         main the land goes onto, so HEAD^..HEAD is the land alone.
  *
  * Why: every land ran the whole quick tier, 11 jobs for 13 to 15 minutes, so about two lands an
- * hour fit GitHub's runners (2026-11-08, the user: "why does landing check eleven machines? eleven
- * for one commit?"). The whole tier still runs on every push of main, which carries the lands
+ * hour fit GitHub's runners (as of 2026-11-08 a landing ran on eleven machines, too many for a
+ * single commit). The whole tier still runs on every push of main, which carries the lands
  * since the last push; a red push is traced to the land that caused it.
  *
  *   files a few named test files (`Walnut-Gate: files` and one `Walnut-Gate-Test: <path>` line per

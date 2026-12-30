@@ -47,8 +47,8 @@ export function newerBase(a, b) {
 
 /**
  * Hours a nightly waits after the last one. None: a commit whose whole CI passed is
- * published at once (2026-12-02, the maintainer: "just release when the all test is
- * green and then release, immediately"). Every run of main's CI that ends asks for
+ * published at once (since 2026-12-02), with no further wait once every test is
+ * green. Every run of main's CI that ends asks for
  * one (scripts/ci-start.mjs), and the pick still skips a commit that is already the
  * last nightly or while an older run builds one. Until then it was 4.5 hours, a
  * nightly about every six. The release watch dispatches a nightly when no check comes.

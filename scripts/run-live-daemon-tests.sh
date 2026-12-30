@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the L4 live daemon E2E tests against a real remote host via SSH.
 #
-# The user's directive: "I want it to run each time the real test."
+# Every run of this script must exercise the real tests, not a stand-in.
 #
 # Policy:
 #   - Uses WALNUT_LIVE_HOST if set, otherwise defaults to `clouddev`

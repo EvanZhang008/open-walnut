@@ -72,7 +72,7 @@ export const LOCAL_BROAD_SCAN_MS = 15_000
  * the deep test. A file costs about a second of wall time on a dev host whatever its measured test
  * time (worker start, transform, collect), which the measured times leave out: 2026-12-21, a branch
  * of 62 changed files chose 396 to 525 files "of 32 s measured" and ran 504 s, again after every
- * edit (the user: "make the local development super light weight ... keep the minimum necessary").
+ * edit. Local development has to stay fast, so this layer runs only the tests it cannot do without.
  */
 export const LOCAL_MAX_FILES = 100
 /** Where the local layer's left-over files run: never a reason to run more here. */
@@ -263,8 +263,8 @@ export const HUB_IMPORTERS = 60
  * What each layer holds. The land layer runs every test the change needs to the end, whatever it
  * costs: its own tests (of any tier), every test importing a changed file by any chain short of
  * the shared modules (HUB_IMPORTERS) or naming one, and the scan
- * tests; it is fast because it holds only those (2026-11-08, the user: tests in layers, "and the
- * tests it needs, run them"; no timer, no budget). The local layer is the quick look while
+ * tests; it is fast because it holds only those (decided 2026-11-08: no timer, no budget).
+ * The local layer is the quick look while
  * editing: the same, with only fast reached files.
  */
 export const LIMITS = {
