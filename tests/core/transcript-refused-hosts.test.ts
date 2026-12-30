@@ -29,6 +29,9 @@ import { createSessionRecord, updateSessionRecordConditionally } from '../../src
 import { encodeProjectPath } from '../../src/core/session-history.js'
 import { exportSessionProjection, exportSessionTranscripts, readSessionTranscript, _resetTranscriptSweepForTesting } from '../../src/core/session-projection.js'
 import { writeTranscriptCache } from '../../src/core/projection-cache.js'
+import { RETRY_MS } from '../../src/core/sessions/transcript-refused-hosts.js'
+import { link, refusalOf, resetLinkTargetsForTest, HOST_REFUSALS } from '../../src/core/hosts/link.js'
+import type { Config } from '../../src/core/types.js'
 
 const CWD = '/Users/test/transcript-refused'
 const START = Date.now() - 60_000
@@ -97,5 +100,29 @@ describe('the transcript sweep and a host Walnut does not dial', () => {
     await updateSessionRecordConditionally(sid, { process_status: 'stopped' }, () => true, { setLastActiveAt: new Date(START + 30_000).toISOString() })
     expect(await mine()).toEqual([sid])
     expect(await mine()).toEqual([])
+    // Nothing changed for a while: once more, in case the failure was this machine's own.
+    const later = Date.now() + RETRY_MS
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(later)
+    try { expect(await mine()).toEqual([sid]) } finally { clock.mockRestore() }
+  })
+})
+
+describe('refusalOf', () => {
+  it('says what the link itself refuses, for every reason', async () => {
+    const rows: Record<string, unknown> = {
+      off: OFF,
+      waiting: { hostname: 'box.example', discovered: true, connect: 'ask' },
+      empty: null,
+    }
+    const expected: Record<string, string> = { off: 'off', waiting: 'waiting', empty: 'unknown', missing: 'unknown' }
+    expect([...new Set(Object.values(expected))].sort()).toEqual([...HOST_REFUSALS].sort())
+    state.hosts = rows
+    resetLinkTargetsForTest()
+    for (const [host, why] of Object.entries(expected)) {
+      expect(await refusalOf(host, { hosts: rows } as unknown as Config), host).toBe(why)
+      await expect(link(host), host).rejects.toMatchObject({ name: 'UnknownHostError', why })
+    }
+    expect(await refusalOf('', { hosts: rows } as unknown as Config)).toBeNull()
+    expect(await refusalOf('box', { hosts: { box: { hostname: 'box.example' } } } as unknown as Config)).toBeNull()
   })
 })

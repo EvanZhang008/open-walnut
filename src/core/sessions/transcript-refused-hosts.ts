@@ -7,8 +7,9 @@
  * minute: each failure took one of the few re-freezes a sweep makes, so ten sessions on sleeping
  * pods would have kept every older session on a host that answers from being rebuilt. So a read
  * that failed is not made again while its host is refused for the same reason. It is still made
- * once: a session's own cached parse, an ACP journal here, or the kept copy of a deleted pod may
- * answer it. A host that is dialled again, a new reason or a later end is a new try.
+ * once: the kept copy of a deleted pod, or the kept answer of a session its host judges, may serve
+ * it. A host that is dialled again, a new reason or a later end is a new try, and so is
+ * RETRY_MS: the failure may have been this machine's own (a full disk, a slow first load).
  */
 import { getConfig } from '../config-manager.js'
 import { refusalOf, type HostRefusal } from '../hosts/link.js'
@@ -16,8 +17,10 @@ import { refusalOf, type HostRefusal } from '../hosts/link.js'
 interface SweepRow { id: string; host: string; last_active_at: string }
 
 const MAX = 5_000
-/** sid → the end and the refusal its read failed under. */
-const failedFor = new Map<string, string>()
+/** How long a failed read stands with nothing else changed. */
+export const RETRY_MS = 30 * 60_000
+/** sid → the end and the refusal its read failed under, and when. */
+const failedFor = new Map<string, { key: string; at: number }>()
 
 export interface RefusedHosts {
   /** Its read failed already, and nothing that could change that has. */
@@ -40,13 +43,14 @@ export async function refusedHosts(rows: readonly SweepRow[]): Promise<RefusedHo
   return {
     waits: (row) => {
       const key = keyOf(row)
-      return key !== null && failedFor.get(row.id) === key
+      const last = failedFor.get(row.id)
+      return key !== null && last?.key === key && Date.now() - last.at < RETRY_MS
     },
     failed: (row) => {
       const key = keyOf(row)
       if (key === null) return void failedFor.delete(row.id)
       if (failedFor.size >= MAX) failedFor.clear()
-      failedFor.set(row.id, key)
+      failedFor.set(row.id, { key, at: Date.now() })
     },
   }
 }

@@ -8,8 +8,8 @@
  * The guard covers the class by kind: every LinkFailureKind is listed below, so
  * a new kind fails here until someone decides whether it is host-level news.
  * A host Walnut refuses to dial is covered by reason (HostRefusal), through the
- * real reader and the real link: the transcript sweep reads a sleeping pod's
- * session again every minute, and each of those reads was a warn.
+ * real reader and the real link: the transcript sweep used to read a sleeping
+ * pod's session again every minute, and each of those reads was a warn.
  */
 import { describe, it, expect, afterEach, vi } from 'vitest';
 

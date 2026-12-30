@@ -107,8 +107,9 @@ export async function refusalOf(host: string, config: Config): Promise<HostRefus
   const { isSelfHost } = await import('../../replica/self-host.js')
   if (isLocal(host) || isSelfHost(host)) return null
   const rows = config.hosts ?? {}
-  if (!Object.hasOwn(rows, host)) return 'unknown'
-  return isOwnHostRow(config, host) ? null : dialRefusal(rows[host])
+  const def = Object.hasOwn(rows, host) ? rows[host] : undefined
+  if (!def) return 'unknown'
+  return isOwnHostRow(config, host) ? null : dialRefusal(def)
 }
 
 /** The transport target for a host, from config: the only place one is built. */
