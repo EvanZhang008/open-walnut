@@ -75,6 +75,17 @@ describe('the boxes of a card drawn as Requests', () => {
     expect(card(opened, node(12))).toEqual([[why, null]])
   })
 
+  // Asked over words of his that wait, a question answers none of them (ThreadReply.noAnswer): its box is made last, and said its words with no question once he answered it.
+  it('a question that answers none of his messages names what it asked once it is over', () => {
+    const why = 'It stands in the way of the path.'
+    const ask = (h: number, more: object = {}) => ({ ...reply(why, h, 'ask'), id: `rp-${h}`, name: `A${h}`, from: 'ask', ask: `Which gate goes, ${h}?`, options: ['North', 'South'], askId: `ask-gate-${h}`, noAnswer: true, ...more })
+    const over = { acted: { at: at(14), how: 'reply', ended: true } }
+    const drawn = (...asks: unknown[]) => { const c = requestBoxes(boxes([], [box('m1', at(9), null)]), thread(msg('m1', 9, asks), msg('m2', 14))) as unknown as { open: Array<B & { decided?: string }>; earlier: Array<B & { decided?: string }> }; return [...c.earlier, ...c.open].filter((b) => b.text).map((b) => [b.text, b.decided ?? null]) }
+    expect(drawn(ask(10, over))).toEqual([[why, 'Which gate goes, 10?']])
+    // Two with the very same words: each its own question, known by the stored message.
+    expect(drawn(ask(10, over), ask(12, over))).toEqual([[why, 'Which gate goes, 10?'], [why, 'Which gate goes, 12?']])
+  })
+
   it('a question with holding words alone still waits, where it was', () => {
     const card = boxes([box('m1', at(9), null)])
     expect(requestBoxes(card, thread(msg('m1', 9, [reply('On it.', 10, 'working')])))).toBe(card)

@@ -10,6 +10,7 @@ import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { earlierHeadFor, notesIn } from '../../../../src/core/org/thread-reply-view';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import { sameEnd } from '../../../../src/core/org/one-reply';
+import type { NamesQuestion } from './request-decided';
 import { without } from './request-more-answers';
 import { ownPart } from './request-runs';
 import { flat, saysNote, type CardBox, type CardBoxes } from './thread-card-boxes-model';
@@ -47,13 +48,14 @@ function notAnswered<B extends CardBoxes<OrgThreadMessage>>(boxes: B, t: OrgThre
   return [...open, ...earlier].every((b, i) => b === [...boxes.open, ...boxes.earlier][i]) ? boxes : { ...boxes, open, earlier };
 }
 
-/** `boxes`, made of `withoutUnnamed(t)`, with each of those words as a box: the card's own update where it says them, else one more. What he has not read gets its key, and comes into view, as any other (request-unread-in-view.ts). */
-export function withUnnamed<B extends CardBoxes<OrgThreadMessage>>(given: B, t: OrgThread): B {
+/** `boxes`, made of `withoutUnnamed(t)`, with each of those words as a box: the card's own update where it says them, else one more. Those of a question that is over say it (`asks`: request-decided.ts questionNamer): it was asked over words of his that wait, so it answers none, and its box is made here, after the others got theirs (2026-12-30: his card kept the words and not what was asked). What he has not read gets its key, and comes into view, as any other (request-unread-in-view.ts). */
+export function withUnnamed<B extends CardBoxes<OrgThreadMessage>>(given: B, t: OrgThread, asks: NamesQuestion): B {
   const unnamed = unnamedIn(t).sort((a, b) => a.at.localeCompare(b.at));
   if (!unnamed.length) return given;
   const boxes = notAnswered(given, t);
   const nodes = (b: Box): boolean => b.kind === 'update' && !b.messages.length && !b.live && !!b.text?.trim();
   const now = new Map<Box, Box>(), more: Box[] = [];
+  const asked = (b: Box, r: ThreadReply): Box => asks(b, r, (ask) => flat(b.text!).includes(ask));
   const all = [...(boxes.decision ? [boxes.decision] : []), ...boxes.open, ...boxes.earlier];
   for (const r of unnamed) {
     const words = flat(ownPart(r.text)), key = `unnamed:${r.name}:${r.at}`;
@@ -64,8 +66,8 @@ export function withUnnamed<B extends CardBoxes<OrgThreadMessage>>(given: B, t: 
     // The older words it carries stand in boxes of their own; what stands nowhere stays with it.
     const said = (n: string): boolean => all.some((b) => b !== u && [b.text, ...(b.more ?? []).map((x) => x.text)].some((x) => !!x && saysNote(x, n))) || unnamed.some((x) => x !== r && saysNote(ownPart(x.text), n));
     const head = ownPart(r.text), text = [head, ...notesIn(r.text).filter((n) => !said(n)).map((n) => `${earlierHeadFor(head, n)} ${n}`)].join('\n\n');
-    if (u) now.set(u, { ...u, key, text, at: r.at });
-    else more.push({ key, ackId: key, kind: 'update', messages: [], text, at: r.at, ack: null, exchange: { n: 0, messages: [], answer: { text, at: r.at, ...(r.sid ? { sid: r.sid } : {}), ...(r.host ? { host: r.host } : {}) }, known: true } });
+    if (u) now.set(u, asked({ ...u, key, text, at: r.at }, r));
+    else more.push(asked({ key, ackId: key, kind: 'update', messages: [], text, at: r.at, ack: null, exchange: { n: 0, messages: [], answer: { text, at: r.at, ...(r.sid ? { sid: r.sid } : {}), ...(r.host ? { host: r.host } : {}) }, known: true } }, r));
   }
   const nowOf = (b: Box): Box => now.get(b) ?? b;
   return { ...boxes, open: boxes.open.map(nowOf), earlier: [...boxes.earlier.map(nowOf), ...more] };

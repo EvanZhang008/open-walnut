@@ -21,7 +21,7 @@ import { waitsIn } from './waits-on';
 import { withLastWordOnce, withOlderWords } from './request-older-words';
 import { withAnsweredAt } from './request-answered-at';
 import { withAnswersInPlace } from './decision-answer';
-import { withAnsweredAtHome, withDecidedQuestions, withQuestionAtHome } from './request-decided';
+import { questionNamer, withAnsweredAtHome, withDecidedQuestions, withQuestionAtHome } from './request-decided';
 import { withUnreadInView } from './request-unread-in-view';
 import { withUnnamed } from './request-unnamed';
 import { readsWait } from './drawn-keys';
@@ -140,7 +140,7 @@ export function itemsOfThread(t: OrgThread, shared: ReadonlySet<string>, now: nu
   // His short word on an answer stands in the item of what it is about, as in the List (request-reactions.ts), never as an item of its own.
   // The decision's item says its own words alone: what was said on the way to it is an item of its own while he has it to read.
   const alone = <B extends CardBoxes<OrgThreadMessage>>(b: B): B => (b.decision?.more ? { ...b, decision: { ...b.decision, more: undefined } } : b);
-  const boxes = facts.once ? lessEmptyPost(withAnswersInPlace(withAnsweredAt(withOlderWords(withLastWordOnce(waitingAsServed(withHisWords(withUnreadInView(withUnnamed(alone(withQuestionAtHome(withDecidedQuestions(decisionApart(oneAnswerOnce(withMoreAnswers(withPost(each, kept), kept), t), homed), t), t)), whole), t, conversationsOf(t))), t), t), t), t), heads)) : each;
+  const boxes = facts.once ? lessEmptyPost(withAnswersInPlace(withAnsweredAt(withOlderWords(withLastWordOnce(waitingAsServed(withHisWords(withUnreadInView(withUnnamed(alone(withQuestionAtHome(withDecidedQuestions(decisionApart(oneAnswerOnce(withMoreAnswers(withPost(each, kept), kept), t), homed), t), t)), whole, questionNamer(t)), t, conversationsOf(t))), t), t), t), t), heads)) : each;
   const conv = facts.status ? conversationsOf(t) : null, unanswered = waitsIn(t);
   // A decision's item asks him, whatever stands beside it.
   const owed = (b: CardBox<OrgThreadMessage>): boolean => !!facts.once && b.kind !== 'decision' && unanswered(b);
