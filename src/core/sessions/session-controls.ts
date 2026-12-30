@@ -1708,7 +1708,8 @@ export async function handleSessionControlRelay(
         const semanticDeadlineMs = extras.clampSemanticWaitMs(p.semanticWaitMs);
         const results = await search(q, { types, limit, semanticDeadlineMs });
         const tasks = extras.wantsHitTasks(p.tasks) ? await extras.searchHitTasks(results) : undefined;
-        result = tasks ? { results, tasks } : { results };
+        const { linksForSearch } = await import('../link-tags-apply.js');
+        result = { ...(await linksForSearch(q)), results, ...(tasks ? { tasks } : {}) };
         break;
       }
       case 'server.asks': {

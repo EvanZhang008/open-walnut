@@ -24,6 +24,9 @@ import { errorHandler } from '../../../src/web/middleware/error-handler.js'
 import { handleSessionControlRelay } from '../../../src/core/sessions/session-controls.js'
 import { clampSemanticWaitMs, wantsHitTasks } from '../../../src/core/search-hit-tasks.js'
 import { addTask, completeTask, updateTaskRaw, _resetForTesting } from '../../../src/core/task-manager.js'
+import { addLinkTags } from '../../../src/core/link-tags-apply.js'
+import { searchRows } from '../../../src/ops/core.js'
+import { getOp } from '../../../src/ops/registry.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
 
 function createApp() {
@@ -138,5 +141,33 @@ describe('parameter parsing', () => {
   it('wantsHitTasks takes 1, true and the JSON true only', () => {
     expect([true, '1', 'true'].every(wantsHitTasks)).toBe(true)
     expect([false, '0', 'yes', 1, undefined].some(wantsHitTasks)).toBe(false)
+  })
+})
+
+describe('one link asked for, on every way an agent or a page searches', () => {
+  const PR = 'https://github.com/acme/app/pull/57'
+
+  it('the v1 route, its relay and the search op name the task that made it', async () => {
+    const { task } = await addTask({ title: 'Plan the marina picnic', project: 'Life' })
+    await addLinkTags(task.id, [`pr:${PR}`], 'session-command', undefined, { made: true })
+    searchMock.mockResolvedValue([{ type: 'task', title: task.title, snippet: 'picnic', taskId: task.id, score: 1, matchField: 'title' }])
+
+    const app = createApp()
+    const v1 = await request(app).get('/api/v1/search?q=app%2357')
+    expect(v1.body.links[0]).toMatchObject({ target: PR, made_by: { id: task.id } })
+    // First in the answer: one cut to an agent's size keeps it.
+    expect(Object.keys(v1.body)[0]).toBe('links')
+
+    const relayed = await handleSessionControlRelay('server.search', '__server__', { q: 'app#57' }) as unknown as { result?: { links?: unknown[] }; links?: unknown[] }
+    expect((relayed.result ?? relayed).links?.[0]).toMatchObject({ made_by: { id: task.id } })
+
+    const op = getOp('search')!
+    const answer = await op.handler!({ q: 'app#57' } as never, (async (_method: string, path: string) => (await request(app).get(`/api/v1${path}`)).body) as never)
+    expect((searchRows(answer) as { links: unknown[] }).links[0]).toMatchObject({ target: PR, made_by: { id: task.id } })
+  })
+
+  it('any other search has no links', async () => {
+    searchMock.mockResolvedValue([])
+    expect((await request(createApp()).get('/api/v1/search?q=picnic')).body).toEqual({ results: [] })
   })
 })

@@ -154,7 +154,9 @@ searchMemoryV1Router.get('/search', async (req: Request, res: Response, next: Ne
       res.json({ ...(await withTasks(await search(q, { types, limit }))), offline: true, degraded: 'offline-keyword', ...partial })
       return
     }
-    res.json(await withTasks(await search(q, { types, limit, semanticDeadlineMs })))
+    // Agents' `search` reads this route: one link asked for names the task that made it.
+    const { linksForSearch } = await import('../../core/link-tags-apply.js')
+    res.json({ ...(await linksForSearch(q)), ...(await withTasks(await search(q, { types, limit, semanticDeadlineMs }))) })
   } catch (err) {
     next(err)
   }

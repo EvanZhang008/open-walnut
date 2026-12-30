@@ -5117,6 +5117,12 @@ like the other conversation endpoints (absent → `general`).
   copy answers, with `"offline": true` and `"degraded": "offline-keyword"`; its
   session lane holds only the sessions the replica runs itself. Before 2026-10
   that case was `501 not_supported_cloud`.
+  When the whole `q` is one link or its id (a review, pull request or commit:
+  `CR-1042`, `app#57`, a page's URL) the answer also has `"links": [ { target, kind,
+  made_by, also_changed_by?, linked_on?, threads? } ]` (additive, 2026-12-30):
+  `made_by` is the task whose session created it, by the record kept at that
+  moment, `null` when there is none; `linked_on` the tasks that only hold it. A
+  replica that answers itself leaves `links` out.
 - `GET /api/v1/search` phone extras (additive, 2026-10-08), both opt-in:
   `tasks=1` adds `"tasks": [ProjectedTask]`, the task each task or session row
   names (once each, in row order, completed ones of any age included; memory rows

@@ -85,6 +85,9 @@ export async function tagMadeLink(taskId: string, url: string, source: string): 
 /** The links a search names when the whole of it is one link or its id (link-record.ts), with the
  *  task that made each. Undefined for any other search. */
 export async function linksAsked(q: string): Promise<LinkFound[] | undefined> {
+  // A replica's rows carry no link record: it says nothing rather than "no record".
+  const { isFollower } = await import('./server-role.js')
+  if (isFollower()) return undefined
   const query = linkQuery(q, await linkPatterns())
   if (!query) return undefined
   const { taskStoreSnapshot } = await import('./task-manager.js')
@@ -96,6 +99,13 @@ export async function linksAsked(q: string): Promise<LinkFound[] | undefined> {
     if (threads.length) f.threads = threads
   }
   return found
+}
+
+/** `links` as every search answer carries it (/api/search, /api/v1/search and its relay): first in the
+ *  answer, so one cut to fit keeps it; nothing for a search that is not one link. */
+export async function linksForSearch(q: string): Promise<{ links?: LinkFound[] }> {
+  const links = await linksAsked(q)
+  return links ? { links } : {}
 }
 
 /** The open threads that name the task as doing their work: its own, and its lead's. */
