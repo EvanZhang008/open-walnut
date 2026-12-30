@@ -191,7 +191,7 @@ describe('one scroll', () => {
     h.wheel(CHAT);
     for (let i = 0; i < 100; i++) h.draw(16, CHAT);
     expect(h.samples).toHaveLength(1);
-    expect(h.samples[0]!.ms).toBeLessThanOrEqual(WHEEL_MS + 16);
+    expect(h.samples[0]!.ms).toBeLessThanOrEqual(WHEEL_MS + 16); // wall-clock-ok: the harness's own clock, which the test moves 16 ms a frame; no real clock is read
   });
 
   it('a wheel over another box starts a scroll of its own at once', () => {

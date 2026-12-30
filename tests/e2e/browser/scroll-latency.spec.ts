@@ -117,7 +117,7 @@ test("each page's own scrolling box is recorded under its name", async ({ page, 
     await file.click()
     await wheel(page, page.locator('.notes-editor-pane .notes-editor-content').first(), 60)
 
-    await page.locator('a[href^="/settings"]').first().click()
+    await page.locator('.sidebar-nav a[href^="/settings"]').first().click()
     await page.getByTestId('settings-nav-experimental').click()
     await wheel(page, page.locator('.settings-content').first(), 60)
 
