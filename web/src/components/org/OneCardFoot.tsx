@@ -5,7 +5,7 @@
  */
 import { useEffect, useReducer, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { useSecondNow } from '@/utils/working-clock';
-import { choseWordOf, undoOf, type AckStays } from './ack-stay';
+import { choseWordOf, DECISION_BOX, undoOf, type AckStays } from './ack-stay';
 import { useAckStaysOf } from './ack-stay-store';
 import type { Shown } from './one-card-things';
 import { ACK_WORD, SNOOZED_WORD } from './stay-words';
@@ -13,31 +13,31 @@ import { dropUnheard, heldUntil, keptWrites, onKeptChange, retryUnheard, unheard
 import { clipOf, type KeptVoice } from '@/voice/kept-voice';
 
 /** What he did last here. */
-export interface Did { /** The thing as he left it, for the way back to it. */ was: Shown; id: string; thread: string; name: string; ack: string | undefined; /** When (ms). */ at: number; /** He wrote; else he pressed. */ sent?: true; /** The press that waits before it goes (kept-writes.ts claimHold). */ hold?: string; /** It did not go, and is in the line again. */ failed?: true }
+export interface Did { /** The thing as he left it, for the way back to it. */ was: Shown; /** One row each: the thing's id, and for a part of it that part. */ key: string; id: string; /** A part of it, the rest still waited. */ part?: true; thread: string; name: string; ack: string | undefined; /** What it said as he did it: the list lets go of that after a minute. */ word: string; /** When (ms). */ at: number; /** He wrote; else he pressed. */ sent?: true; /** The press that waits before it goes (kept-writes.ts claimHold). */ hold?: string; /** It did not go, and is in the line again. */ failed?: true }
 
 /** What a press of his here says. */
-const wordOf = (m: AckStays, d: Did): string => choseWordOf(m, d.thread, d.ack) ?? choseWordOf(m, d.thread) ?? (m.stays.get(d.thread)?.snoozed ? SNOOZED_WORD : undoOf(m, d.thread, d.ack, true) ? ACK_WORD : d.sent ? 'Sent' : '');
+export const didWord = (m: AckStays, d: Omit<Did, 'word'>): string => choseWordOf(m, d.thread, d.ack) ?? choseWordOf(m, d.thread) ?? (m.stays.get(d.thread)?.snoozed ? SNOOZED_WORD : undoOf(m, d.thread, d.ack, true) ? ACK_WORD : d.sent ? 'Sent' : d.part && d.ack !== DECISION_BOX ? ACK_WORD : '');
 
 /** What he did last and the way back to it, and beside it each that has not gone yet: its Undo outlives his next press. */
-export function OneCardDid({ did, onBack }: { did: readonly Did[]; onBack: (d: Did) => void }) {
-  const goes = useSyncExternalStore(onKeptChange, () => did.slice(0, -1).filter((d) => d.hold && heldUntil(d.hold) !== null).map((d) => d.id).join('\n'), () => '').split('\n');
-  const rows = did.filter((d, i) => i === did.length - 1 || goes.includes(d.id)), most = useRef(0);
+export function OneCardDid({ did, at, onBack }: { did: readonly Did[]; /** The one on show. */ at: string | null; onBack: (d: Did) => void }) {
+  const goes = useSyncExternalStore(onKeptChange, () => did.slice(0, -1).filter((d) => d.hold && heldUntil(d.hold) !== null).map((d) => d.key).join('\n'), () => '').split('\n');
+  const rows = did.filter((d, i) => i === did.length - 1 || goes.includes(d.key)), most = useRef(0);
   // One that went leaves its room till the next card (the caller's key): nothing above moves by itself.
   most.current = Math.max(most.current, rows.length, 1);
-  return <div className="one-card-did" data-testid="one-card-did" style={{ '--rows': most.current } as CSSProperties}>{rows.map((d) => <DidOne key={d.id} d={d} onBack={onBack} />)}</div>;
+  return <div className="one-card-did" data-testid="one-card-did" style={{ '--rows': most.current } as CSSProperties}>{rows.map((d) => <DidOne key={d.key} d={d} here={!!d.part && d.id === at} onBack={onBack} />)}</div>;
 }
 
 /** One of them: its press undone where it can be, else the card with what he chose, to change. */
-function DidOne({ d, onBack }: { d: Did; onBack: (d: Did) => void }) {
+function DidOne({ d, here, onBack }: { d: Did; /** A part of the one on show: nothing to go back to but its Undo. */ here: boolean; onBack: (d: Did) => void }) {
   const [, again] = useReducer((n: number) => n + 1, 0), until = d.hold ? heldUntil(d.hold) : null, now = useSecondNow(until !== null, undefined, until ?? undefined);
   useEffect(() => onKeptChange(again), []);
-  const word = useAckStaysOf((m) => wordOf(m, d)), undo = useAckStaysOf((m) => !!undoOf(m, d.thread, d.ack, true)), voice = useVoiceSent(d.thread);
+  const word = useAckStaysOf((m) => didWord(m, d) || d.word), undo = useAckStaysOf((m) => !!undoOf(m, d.thread, d.ack, true)), voice = useVoiceSent(d.thread);
   const said = voice === 'way' ? 'Sending your voice' : voice === 'unheard' ? 'Voice not sent' : d.failed ? 'Not sent' : word;
   return (
     <div className="one-card-did-one" data-thing={d.id}>
       <span className="one-card-did-words" title={said ? `${d.name}: ${said}` : d.name}><b>{d.name}</b>{said && ` \u00b7 ${said}`}</span>
       {until !== null && <span className="one-card-did-goes" data-testid="one-card-goes">{`goes out in ${Math.max(1, Math.ceil((until - now) / 1000))} s`}</span>}
-      <button type="button" className="btn btn-sm btn-link" data-testid="one-card-back" onClick={() => onBack(d)}>{undo || until !== null ? 'Undo' : 'Back'}</button>
+      {(!here || undo || until !== null) && <button type="button" className="btn btn-sm btn-link" data-testid="one-card-back" onClick={() => onBack(d)}>{undo || until !== null ? 'Undo' : 'Back'}</button>}
     </div>
   );
 }

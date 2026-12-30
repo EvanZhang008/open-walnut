@@ -23,14 +23,14 @@ import { ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT } from '@/components/common/Icons
 import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { scrollBoxOf } from '@/utils/open-at-newest';
-import { answersDecision, choseWordOf, undoOf, DECISION_BOX, type AckStays, type Stay } from './ack-stay';
+import { answersDecision, choseWordOf, undoOf, DECISION_BOX, NO_BOXES, type AckStays, type Stay } from './ack-stay';
 import { useAckStaysNow, useAckStaysOf } from './ack-stay-store';
-import { OneCardDid, UnheardVoices, type Did } from './OneCardFoot';
+import { didWord, OneCardDid, UnheardVoices, type Did } from './OneCardFoot';
 import { PressTwiceContext } from './press-twice';
 import { comesBack, dealtWith, goOn, openQueue, placeOf, rest, stepTo, takeIn, takenBack, type CardQueue, type QueuedThread } from './card-queue';
 import { useLightCard } from './light-card';
 import { thingsOf, threadKey, type Shown } from './one-card-things';
-import { sweepAckOf, sweepOptionsOf } from './thread-sweep-frame';
+import { decidedOptionsOf, sweepAckOf, sweepOptionsOf } from './thread-sweep-frame';
 import { OpensLines } from './request-folds';
 import { TimeItem, factsOf, greyedIn, pressedAck } from './ThreadTimeList';
 import { asksAnew } from './thread-decided';
@@ -46,7 +46,7 @@ import { inputPressedAt } from '@/utils/input-time';
 import { draftHolds, onDraftKeys } from '@/utils/drafts';
 import { cardDraftKey } from './thread-box-draft';
 import { SendsVoiceNow } from '@/voice/said-now';
-import { claimHold, heldOver, heldThreads, heldUntil, notSentSince, onKeptChange, takeBackHeld } from '@/api/kept-writes';
+import { claimHold, heldOver, heldThreads, heldUntil, notSentSince, onKeptChange, takeBackHeld, wordsOn } from '@/api/kept-writes';
 import { frameLater } from '@/utils/frame-later';
 import '@/styles/thread-time.css';
 import '@/styles/one-card-view.css';
@@ -55,6 +55,8 @@ import '@/styles/one-card-view.css';
 const SETTLE_MS = 400;
 /** The least room the view takes, however short the pane. */
 const MIN_PX = 200;
+/** A part he did by words of his that greyed no box. */
+const WORDS = 'words';
 /** The room under its foot. */
 const END_PX = 8;
 
@@ -133,8 +135,8 @@ export function OneCardView({ way, wayKey, threads: listed, every, opened, root,
   const dealt = useRef<Map<string, { gone: boolean; said: string; /** Answered on a page that ended: what of its thread is still his comes back once that went. */ hold?: string }>>(null as never);
   dealt.current ??= new Map(things.filter((x) => x.asks && x.needs && heldThreads().has(x.t.id)).map((x) => [x.id, { gone: false, said: x.said }]));
   // The one on show as he came to it: its thread's stay and what of the thread needed him then, whether it needed him since, what
-  // it said he chose, and whether he sent words from it.
-  const landed = useRef<{ id: string; stay: Stay | undefined; with: ReadonlyMap<string, string>; needed: boolean; word: string; sent: boolean } | null>(null);
+  // it said he chose, whether he sent words from it, and which of its boxes and words his presses took so far.
+  const landed = useRef<{ id: string; stay: Stay | undefined; with: ReadonlyMap<string, string>; needed: boolean; word: string; sent: boolean; boxes: ReadonlySet<string>; words: number; wrote: boolean } | null>(null);
   // His last press, and the one whose answer brought the next one; none once he steps himself.
   const pressedAt = useRef(-Infinity), dealtAt = useRef(-Infinity);
   const [, sent] = useReducer((n: number) => n + 1, 0);
@@ -150,6 +152,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, opened, root,
 
   // Drawn again as a write of his ends, so one that did not go is met.
   useSyncExternalStore(onKeptChange, () => did.filter((d) => notSentSince(d.thread, d.at)).map((d) => d.id).join('\n'), () => '');
+  useSyncExternalStore(onKeptChange, () => wordsOn(cur?.t.id), () => 0);
   const over = useSyncExternalStore(onKeptChange, () => heldOver().join(' '), () => '');
   useLayoutEffect(() => {
     // Answered on a page that ended, and not gone yet: he can still take it back here.
@@ -158,7 +161,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, opened, root,
       const hold = claimHold(x.t.id);
       if (!hold) continue;
       dealt.current.set(x.id, { gone: !x.needs, said: x.said, ...(way === 'thread' ? { hold } : {}) });
-      setDid((d) => [...d.filter((p) => p.id !== x.id), { was: x, id: x.id, thread: x.t.id, name: x.name, ack: DECISION_BOX, at: Date.now(), hold }]);
+      setDid((d) => [...d.filter((p) => p.key !== x.id), { was: x, key: x.id, id: x.id, thread: x.t.id, name: x.name, ack: DECISION_BOX, word: '', at: Date.now(), hold }]);
     }
     for (const [id, was] of dealt.current) {
       const x = byId.get(id);
@@ -179,21 +182,37 @@ export function OneCardView({ way, wayKey, threads: listed, every, opened, root,
     if (!q.at) landed.current = null;
     if (q.at) {
       const x = byId.get(q.at), t = x?.t ?? cur?.t, stays = staysNow(), stay = t && stays.stays.get(t.id), word = (t && choseWordOf(stays, t.id)) ?? '';
-      if (landed.current?.id !== q.at) landed.current = { id: q.at, stay, with: new Map(t ? ofThread(t).map((y) => [y.id, y.said]) : []), needed: false, word, sent: false };
+      if (landed.current?.id !== q.at) landed.current = { id: q.at, stay, with: new Map(t ? ofThread(t).map((y) => [y.id, y.said]) : []), needed: false, word, sent: false, boxes: stay?.boxes ?? NO_BOXES, words: wordsOn(t?.id), wrote: false };
       const l = landed.current;
       if (x?.needs) l.needed = true;
       if (!word) l.word = '';
       // An Undo of his ended it: what comes is no press of his.
       if (!stay) l.stay = undefined;
-      const pressed = stay !== l.stay && !stay?.gone;
+      const words = wordsOn(t?.id), spoke = words > l.words, pressed = (stay !== l.stay && !stay?.gone) || spoke || l.wrote;
       // One he came back to asks nothing: another pick on it, or words, and he is through again.
-      if (l.sent || (l.needed ? !x?.needs && pressed : !!word && word !== l.word)) {
-        const y = x ?? cur!;
-        const id = q.at, hold = claimHold(y.t.id);
+      if (l.sent || (l.needed ? !x?.needs && pressed : spoke || (!!word && word !== l.word))) {
+        const y = x ?? cur!, id = q.at, hold = claimHold(y.t.id), box = [...(stay?.boxes ?? NO_BOXES)].filter((k) => !l.boxes.has(k)).pop() ?? stay?.pending?.box ?? stay?.lastBox;
+        const wrote = l.sent || spoke || (box ? !!stay?.followed?.has(box) : l.wrote);
+        const one = { was: y, key: id, id, thread: y.t.id, name: y.name, ...(wrote ? { sent: true as const } : {}), ack: way === 'thread' ? (wrote ? undefined : box) : ackOf(stays, y.c), at: Date.now(), ...(hold ? { hold } : {}) };
         dealt.current.set(id, { gone: !x?.needs, said: y.said });
-        setDid((d) => [...d.filter((p) => p.id !== id), { was: y, id, thread: y.t.id, name: y.name, ...(l.sent ? { sent: true as const } : {}), ack: way === 'thread' ? undefined : ackOf(stays, y.c), at: Date.now(), ...(hold ? { hold } : {}) }]);
+        // What he did on it before that is said by this one, but for what has not gone yet: that keeps its own Undo.
+        setDid((d) => [...d.filter((p) => p.id !== id || (p.key !== id && !!p.hold && heldUntil(p.hold) !== null)), { ...one, word: didWord(stays, one) }]);
         dealtAt.current = pressedAt.current;
         q = dealtWith(q);
+      } else if (l.needed && x?.needs) {
+        // A part of the one he is on: said at the foot as the last thing he did, with the way back from it, while the rest of it waits.
+        const on = stay && !stay.whole ? stay.boxes : NO_BOXES, came = [...on].filter((k) => !l.boxes.has(k)).pop(), left = [...l.boxes].filter((k) => !on.has(k));
+        if (came || left.length) l.boxes = on;
+        if (spoke) { l.words = words; l.wrote = true; }
+        if (came || spoke) {
+          const hold = claimHold(x.t.id), wrote = spoke || !!stay?.followed?.has(came!);
+          const one = { was: x, key: `${x.id} ${came ?? WORDS}`, id: x.id, part: true as const, thread: x.t.id, name: x.name, ...(wrote ? { sent: true as const } : {}), ack: came ?? WORDS, at: Date.now(), ...(hold ? { hold } : {}) };
+          setDid((d) => [...d.filter((p) => p.key !== one.key && p.key !== `${x.id} ${WORDS}`), { ...one, word: didWord(stays, one) }]);
+        } else if (left.length) {
+          // His again (an Undo on the card itself), not only let go of after its minute.
+          const live = new Set(ofThread(x.t).flatMap((y) => boxesIn(y.c)).flatMap((b) => (b.kind === 'decision' ? [DECISION_BOX] : b.ack ? [b.ack.id] : [])));
+          setDid((d) => (d.some((p) => p.part && p.id === x.id && live.has(p.ack!) && left.includes(p.ack!)) ? d.filter((p) => !(p.part && p.id === x.id && live.has(p.ack!) && left.includes(p.ack!))) : d));
+        }
       }
     }
     if (q !== queue) setQueue(q);
@@ -209,14 +228,18 @@ export function OneCardView({ way, wayKey, threads: listed, every, opened, root,
   const step = useLeanCallback((by: 1 | -1) => { dealtAt.current = -Infinity; setQueue((q) => (overHere && (by === 1 || q.ids.length < 2) ? dealtWith(q) : stepTo(q, by))); }, [overHere]);
   const lastDid = did[did.length - 1];
   const back = useLeanCallback((d: Did) => {
-    dealt.current.delete(d.id);
+    // A part of the one on show: that part is his again, and he stays where he is.
+    const here = d.part && d.id === at;
     dealtAt.current = -Infinity;
-    landed.current = drawn.current = null;
-    setDid((all) => all.filter((x) => x.id !== d.id));
-    setBackTo(d);
+    setDid((all) => all.filter((x) => (here ? x.key !== d.key : x.id !== d.id || (x.key !== d.key && !!x.hold && heldUntil(x.hold) !== null))));
+    if (!here) {
+      dealt.current.delete(d.id);
+      landed.current = drawn.current = null;
+      setBackTo(d);
+    }
     if (d.hold && takeBackHeld(d.hold)) { /* nothing of it went */ } else if (undoOf(staysNow(), d.thread, d.ack, true)) undo?.(d.thread, d.ack);
-    setQueue((q) => takenBack(q, d.id));
-  }, [undo, staysNow]);
+    if (!here) setQueue((q) => takenBack(q, d.id));
+  }, [undo, staysNow, at]);
   const nameOf = (id: string) => threads.find((t) => t.id === id)?.title;
   const open = (thread: string) => { const x = things.find((y) => y.t.id === thread); if (x) show(x.id); };
   const show = (id: string) => { dealtAt.current = -Infinity; setQueue((q) => takenBack(q, id)); };
@@ -258,15 +281,14 @@ export function OneCardView({ way, wayKey, threads: listed, every, opened, root,
     if (e.defaultPrevented || e.repeat || e.metaKey || e.ctrlKey || e.altKey || el.closest('textarea, input, select, [contenteditable="true"]')) return;
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); step(e.key === 'ArrowRight' ? 1 : -1); return; }
     if (e.key.toLowerCase() === 'z') {
-      // A part of this one he read a moment ago, before the card he did before it.
-      const part = cur && landed.current?.id === at && undo ? staysNow().stays.get(cur.t.id) : undefined;
-      if (part && part !== landed.current!.stay && part.lastBox && undoOf(staysNow(), cur!.t.id, part.lastBox, true)) { e.preventDefault(); undo!(cur!.t.id, part.lastBox); } else if (lastDid) { e.preventDefault(); back(lastDid); }
+      if (lastDid) { e.preventDefault(); back(lastDid); }
       return;
     }
     const body = bodyRef.current, digit = /^[1-9]$/.test(e.key) ? Number(e.key) : 0;
     if (!body || (!digit && (e.key !== 'Enter' || el.closest('button, a'))) || early(e)) return;
     if (elsewhere) { if (!digit) { e.preventDefault(); if (fresh.length) showFresh(); else step(1); } return; }
-    const key = digit ? sweepOptionsOf(body)[digit - 1] : sweepAckOf(body)?.keys[0];
+    // One he came back to, to change it: the numbers are its options too.
+    const key = digit ? (backTo?.id === at && !now1?.needs ? decidedOptionsOf(body) : sweepOptionsOf(body))[digit - 1] : sweepAckOf(body)?.keys[0];
     if (key) { e.preventDefault(); key.click(); }
   };
   // The second of two quick presses was made for the card before: no key of the one that just came takes it. By the press, not by when the card came.
@@ -318,7 +340,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, opened, root,
         </div>
       </SendsVoiceNow.Provider></PressTwiceContext.Provider></NewsLaterOf.Provider></OpensLines.Provider>
       <UnheardVoices nameOf={nameOf} onOpen={open} />
-      <OneCardDid key={at} did={did} onBack={back} />
+      <OneCardDid key={at} did={did} at={at} onBack={back} />
     </div>
   );
 }

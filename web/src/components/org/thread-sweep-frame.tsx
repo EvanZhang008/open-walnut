@@ -243,6 +243,11 @@ export function sweepOptionsOf(frame: Element): HTMLButtonElement[] {
   if ((marked && !marked.matches(LIGHT_DECIDES)) || unmarkedMany(frame)) return [];
   return  [...(marked ?? frame).querySelectorAll<HTMLButtonElement>(SWEEP_OPTION)].filter((b) => !b.closest(NOT_ASKED));
 }
+/** The options of the newest decision he answered on it, where he came back to change it by his own press (OneCardView.tsx): nowhere else does a number change one. */
+export function decidedOptionsOf(frame: Element): HTMLButtonElement[] {
+  const picks = [...frame.querySelectorAll<HTMLElement>(`${SWEEP_OPTION}[aria-pressed="true"]`)].filter((el) => el.getClientRects().length > 0);
+  return [...(picks.pop()?.closest('.org-answer-options')?.querySelectorAll<HTMLButtonElement>(SWEEP_OPTION) ?? [])];
+}
 
 /**
  * Whether `el` is on screen now: inside the part of the window it can be seen in (clip-ancestors.ts

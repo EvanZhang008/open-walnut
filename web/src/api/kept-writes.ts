@@ -377,6 +377,10 @@ function start(w: KeptWrite, opts: KeptOpts, again = false): Promise<unknown> {
 /** Web Locks where the page has them (https and localhost). Without them the one op id still applies a write once. */
 const locks = (): LockManager | undefined => (typeof navigator === 'undefined' ? undefined : navigator.locks);
 
+/** How often he sent words of his on each thread from this page, a pick among options not counted. */
+const wrote = new Map<string, number>();
+export const wordsOn = (thread: string | undefined): number => (thread && wrote.get(thread)) || 0;
+
 /** Send `made`, kept from now until the server answered. Rejects only with the server's refusal, or as too late. */
 let presses = 0;
 export function keepWrite<T>(made: NewKept, opts: KeptOpts = {}): Promise<T> {
@@ -384,6 +388,7 @@ export function keepWrite<T>(made: NewKept, opts: KeptOpts = {}): Promise<T> {
   const voice = made.voice ?? voiceIn(made.body);
   const hold = holdOf(made);
   if (hold) hold.wrote = true;
+  if (made.thread && made.how === 'reply') wrote.set(made.thread, wordsOn(made.thread) + 1);
   if (made.thread && !hold?.back) tookBack.delete(made.thread);
   const w: KeptWrite = { ...made, ...(voice ? { voice } : {}), ...(hold ? { after: new Date(hold.after).toISOString(), hold: hold.id } : {}), id, opId: id, at: new Date().toISOString(), n: ++presses };
   // Not on the disk (storage off or full): then a reload would lose it, and is told so.
