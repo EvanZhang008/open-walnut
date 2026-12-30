@@ -79,10 +79,12 @@ describe('the last save of a text is kept until the server has it', () => {
       'UNREAD_HASH', // a note being made has someone's text: its save is refused, so merged
       'UNREAD_HASH', // a new note, and someone made it meanwhile: the same
       'UNREAD_HASH', // a note being made that may be there, by a read that was refused: the same
+      'UNREAD_HASH', // a note being made whose first read failed half way: the same
       'contentHash', // the load of a note just opened
       'draft.hash ?? UNREAD_HASH', // held text shown, with its own version
       'left.hash', // text on its way shown, with its own version
       'null', 'null', // another note opens; a note that is not there
+      'null', // a note being made goes to another name: what was said of the note that has this one is not of it
       'r.contentHash', // the file just made for a new note, read back empty: what is typed stays in the editor
       'r.contentHash', // the save before a delete
       'saved.contentHash', // this editor's own save
