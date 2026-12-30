@@ -85,7 +85,7 @@ test.afterAll(async ({ request }) => {
 const shot = async (page: Page, file: string) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${file}.png` }) }
 const card = (page: Page, title: string) => page.locator(cardSel(threadId[title]!))
 const place = (page: Page, label: string) => page.getByTestId('thread-place').filter({ has: page.locator('.thread-place-label', { hasText: label }) })
-const GAS = ORG.Garden!.Kitchen![0]!, PLUM = ORG.Garden!.Orchard![0]!, SLATE = ORG.House!.Roof![0]!
+const KITCHEN_CARD = ORG.Garden!.Kitchen![0]!, PLUM = ORG.Garden!.Orchard![0]!, SLATE = ORG.House!.Roof![0]!
 
 async function openCeo(page: Page): Promise<void> {
   await loadHome(page)
@@ -94,7 +94,7 @@ async function openCeo(page: Page): Promise<void> {
   const detail = page.getByTestId('org-detail')
   if ((await detail.getByTestId('org-top').getAttribute('data-view')) !== 'threads') await detail.getByTestId('org-top-threads').click()
   await expect(page.locator(RAIL).getByTestId('org-thread-groups')).toBeVisible({ timeout: 90_000 })
-  await expect(card(page, GAS)).toBeVisible({ timeout: 90_000 })
+  await expect(card(page, KITCHEN_CARD)).toBeVisible({ timeout: 90_000 })
   await framesDrawn(page, 20)
 }
 const wide = async (page: Page) => { await page.getByTestId('org-rail-fullscreen').click(); await expect(page.getByTestId('thread-places-column')).toBeVisible() }
@@ -113,14 +113,14 @@ test('the CEO in a wide pane: a column of VPs; one opens to its projects; a pick
   await expect(place(page, name('Kitchen'))).toHaveCount(0)
   await place(page, name('Garden')).getByTestId('thread-place-name').click()
   await expect(card(page, SLATE)).toHaveCount(0)
-  await expect(card(page, GAS)).toBeVisible()
+  await expect(card(page, KITCHEN_CARD)).toBeVisible()
   await shot(page, 'ceo-2-vp')
   await place(page, name('Kitchen')).getByTestId('thread-place-name').click()
   await expect(card(page, PLUM)).toHaveCount(0)
-  await expect(card(page, GAS)).toBeVisible()
+  await expect(card(page, KITCHEN_CARD)).toBeVisible()
   await shot(page, 'ceo-3-project')
   await page.reload()
-  await expect(card(page, GAS)).toBeVisible({ timeout: 90_000 })
+  await expect(card(page, KITCHEN_CARD)).toBeVisible({ timeout: 90_000 })
   if (!(await column.isVisible())) await wide(page)
   await expect(card(page, PLUM)).toHaveCount(0)
   // Everything again, but for a project he does not want to see.
@@ -128,14 +128,39 @@ test('the CEO in a wide pane: a column of VPs; one opens to its projects; a pick
   await expect(card(page, SLATE)).toBeVisible()
   await page.getByTestId('thread-places-ticks').click()
   await place(page, name('Kitchen')).locator('label').click()
-  await expect(card(page, GAS)).toHaveCount(0)
+  await expect(card(page, KITCHEN_CARD)).toHaveCount(0)
   await expect(card(page, PLUM)).toBeVisible()
   await shot(page, 'ceo-4-ticks')
   await page.getByTestId('thread-places-ticks').click()
   await expect(place(page, name('Kitchen'))).toHaveCount(0)
   await expect(page.getByTestId('thread-places-foot')).toContainText('2 threads hidden by you')
   await page.getByTestId('thread-places-show-hidden').click()
-  await expect(card(page, GAS)).toBeVisible()
+  await expect(card(page, KITCHEN_CARD)).toBeVisible()
+  // Everything hidden: nothing of his reads as seen.
+  await page.getByTestId('thread-places-ticks').click()
+  for (const vp of ['Garden', 'House']) await place(page, `${name(vp)} VP`).locator('label').click()
+  await expect(page.locator(RAIL).getByTestId('thread-sweep-said')).toHaveText(/^0 of \d+ need you$/)
+  await shot(page, 'ceo-6-all-hidden')
+  await page.getByTestId('thread-places-ticks').click()
+  await page.getByTestId('thread-places-show-hidden').click()
+  await expect(card(page, KITCHEN_CARD)).toBeVisible()
+  // The line he reads stands still as the column goes and comes.
+  await card(page, SLATE).scrollIntoViewIfNeeded()
+  await framesDrawn(page, 30)
+  const line = await page.evaluateHandle(() => {
+    const at = document.querySelector('.org-thread')!.getBoundingClientRect(), pane = document.querySelector('[data-testid="org-rail"]')!.getBoundingClientRect()
+    for (const down of [0, 16, -16, 32, -32]) { const el = document.elementFromPoint(at.left + at.width / 3, (pane.top + pane.bottom) / 2 + down)?.closest('p, li'); if (el) return el }
+    return document.querySelector('.org-thread p')!
+  })
+  const lineY = () => line.evaluate((el) => (el as Element).getBoundingClientRect().top)
+  const y = await lineY()
+  await page.getByTestId('thread-places-away').click()
+  await framesDrawn(page, 60)
+  expect(Math.abs((await lineY()) - y), 'as the column goes').toBeLessThan(1.5)
+  await page.getByTestId('thread-places-key').click()
+  await page.getByTestId('thread-places-column-on').click()
+  await framesDrawn(page, 60)
+  expect(Math.abs((await lineY()) - y), 'as it comes back').toBeLessThan(1.5)
   // The column put away: the key stands in the bar, with the same list.
   await page.getByTestId('thread-places-away').click()
   await expect(column).toHaveCount(0)
@@ -163,10 +188,10 @@ test('a press on a place chooses in every view of the list', async ({ page }) =>
     await go()
     await place(page, name('House')).getByTestId('thread-place-name').first().click()
     await expect(says(SLATE).or(says(ORG.House!.House![0]!)).first(), `${at}: the chosen VP's threads`).toBeVisible()
-    await expect(says(GAS), `${at}: no thread from elsewhere`).toHaveCount(0)
+    await expect(says(KITCHEN_CARD), `${at}: no thread from elsewhere`).toHaveCount(0)
     await shot(page, `view-${at}`)
     await page.getByTestId('thread-place-all').click()
-    if (at !== 'card') await expect(says(GAS).first(), `${at}: everything again`).toBeVisible()
+    if (at !== 'card') await expect(says(KITCHEN_CARD).first(), `${at}: everything again`).toBeVisible()
   }
 })
 
@@ -176,6 +201,14 @@ for (const theme of ['light', 'dark'] as const) {
     await openCeo(page)
     await expect(page.getByTestId('thread-places-column')).toHaveCount(0)
     await shot(page, `mid-1-${theme}`)
+    // The side pane as it opens: a long name leaves the key that clears it under his pointer.
+    await page.getByTestId('thread-places-key').click()
+    await place(page, name('Garden')).getByTestId('thread-place-name').click()
+    await place(page, name('Orchard')).getByTestId('thread-place-name').click()
+    await page.keyboard.press('Escape')
+    await shot(page, `mid-2-${theme}`)
+    await page.getByTestId('thread-places-clear').click({ timeout: 10_000 })
+    await expect(page.getByTestId('thread-places-key')).toHaveText('Filter')
     await page.setViewportSize({ width: 390, height: 844 })
     const key = page.getByTestId('thread-places-key')
     await expect(key).toBeVisible()
@@ -197,14 +230,17 @@ for (const theme of ['light', 'dark'] as const) {
     await shot(page, `phone-2-${theme}`)
     await page.getByTestId('thread-places-close').click()
     await expect(key).toContainText('House')
+    // What the rest of the list holds is said beside the count, and the name whole.
+    await expect(page.locator(RAIL).getByTestId('thread-sweep-key')).toContainText(/3 of \d+ need you/)
+    await expect(page.locator('.thread-sweep-where')).toHaveText(`in ${name('House')} VP`)
     await expect(card(page, SLATE)).toBeVisible()
-    await expect(card(page, GAS)).toHaveCount(0)
+    await expect(card(page, KITCHEN_CARD)).toHaveCount(0)
     await shot(page, `phone-3-${theme}`)
     await page.reload()
     await expect(card(page, SLATE)).toBeVisible({ timeout: 60_000 })
     await page.getByTestId('thread-places-clear').click()
     await expect(key).toHaveText('Filter')
-    await expect(card(page, GAS)).toHaveCount(1)
+    await expect(card(page, KITCHEN_CARD)).toHaveCount(1)
     // The whole list from its start, not from the card he was at.
     await expect(card(page, ORG.Garden!.Garden![0]!)).toBeInViewport({ timeout: 10_000 })
   })
@@ -221,10 +257,10 @@ test('a VP chooses a project directly, and what he decides apart from what he re
   await shot(page, 'vp-1-rest')
   await place(page, name('Orchard')).getByTestId('thread-place-name').click()
   await expect(card(page, PLUM)).toBeVisible()
-  await expect(card(page, GAS)).toHaveCount(0)
+  await expect(card(page, KITCHEN_CARD)).toHaveCount(0)
   await page.getByTestId('thread-place-all').click()
   await page.getByTestId('thread-place-read').click()
   await expect(card(page, SHELF)).toBeVisible()
-  await expect(card(page, GAS)).toHaveCount(0)
+  await expect(card(page, KITCHEN_CARD)).toHaveCount(0)
   await shot(page, 'vp-2-read')
 })

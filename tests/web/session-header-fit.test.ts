@@ -457,6 +457,7 @@ describe('guard: no ResizeObserver callback renders React synchronously', () => 
   const ALLOWED: Record<string, string> = {
     'components/common/FileThreadLayer.tsx': 'flushSync runs from its MutationObserver and effect only; its ResizeObserver goes through requestAnimationFrame (later)',
     'components/org/useLightBar.ts': 'flushSync runs in land alone, from his press on a key of the bar, a row of its menu or a card\'s key; its ResizeObserver asks for one look a frame later (frameLater), which reads and never lands',
+    'components/org/ThreadPlaces.tsx': 'flushSync runs in his press on "N more" only; its ResizeObserver reads the pane and asks for an ordinary update',
     'components/org/thread-light-opening.tsx': 'flushSync runs in his press on Show less only; its ResizeObserver stops, puts whole blocks out of sight by hand and asks for an ordinary update',
   };
   it('every file with both is listed with why', async () => {

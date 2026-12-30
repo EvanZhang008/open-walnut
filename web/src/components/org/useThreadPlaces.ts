@@ -12,6 +12,7 @@ import type { OrgThread } from '@/api/org-threads';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { usePageViewOf } from '@/utils/view-memory';
+import { asksDecision } from '../../../../src/core/org/undecided';
 import type { ServedStatus5 } from './conversation-status';
 import { onlyShown, type ThreadOriginPick } from './ThreadOriginFilter';
 import { NO_CHOICE, choiceShowing, hiddenHere, isPlaceChoice, kidsOf, placeOf, placeShows, placeSteps, placeTree, type Place, type PlaceChoice, type PlaceStep, type PlaceViewer, type PlacedThread } from './thread-places';
@@ -30,8 +31,8 @@ export interface ThreadPlaces extends Omit<ThreadOriginPick, 'choices' | 'setPic
   choose: (next: PlaceChoice) => string[];
 }
 
-/** Whether he decides on the thread, by the status the server serves (thread-status5.ts), by its state from an older one. */
-const decides = (t: OrgThread): boolean => { const said = (t as ServedStatus5).status5?.thread; return said === undefined ? t.state === 'needs' : said === 'decide'; };
+/** Whether he decides on the thread, by the status the server serves (thread-status5.ts), by what it asks from an older one. */
+const decides = (t: OrgThread): boolean => { const said = (t as ServedStatus5).status5?.thread; return said === undefined ? asksDecision(t) : said === 'decide'; };
 const keyOf = (t: OrgThread): string => `${t.owner?.task_id ?? ''}/${t.id}`;
 
 /** The page is not on his screen now. */

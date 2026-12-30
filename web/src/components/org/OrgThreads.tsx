@@ -74,7 +74,7 @@ import { AtWorkProvider, tasksOfThreads, useAtWork, useWorkingTasks, workingOf }
 import { useThreadTasks } from './thread-tasks';
 import { pickBrings, SeenElsewhere, threadOrigin } from './thread-origin';
 import { ThreadOriginFilter, useThreadOrigin } from './ThreadOriginFilter';
-import { PlacesColumn, PlacesFoot, PlacesKey, usePlacesSeat, type OnPlaces } from './ThreadPlaces';
+import { keyWords, PlacesColumn, PlacesFoot, PlacesKey, usePlacesSeat, type OnPlaces } from './ThreadPlaces';
 import { pickOf, placeViewer, useThreadPlaces } from './useThreadPlaces';
 import { ThreadState } from './ThreadState';
 import { CardHeadName, useCardNames, useConversations, useHeadBadge, useHeadStatus, useHeadLine, useStayHeld, useStayLive } from './ConversationStatus';
@@ -1056,7 +1056,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // A card greyed whole is filed on the server already: no news; one drawn live in its stay is (ack-stay.ts newsShows).
   // The sweep (threads_sweep, useThreadSweep.ts): the count of the cards he has not seen, the jump to the next and the keys on it; its count is the left of the list's bar row (ThreadListBar.tsx).
   const [timeNeeds, setTimeNeeds] = useState<TimeNeeds | null>(null);
-  const sweep = useThreadSweep({ time: timeNeeds, node: owner?.id, root: rootRef, rows: given.threads, groups: time ? inGroups : hold.groups, stays: greyed.stays, listed: listedIds, triage: triageIds, shared, now: clock, reveal: (t, stop) => showCard(t, undefined, stop), failureOf: given.failureOf, subscribeFailures: given.subscribeLeft });
+  const sweep = useThreadSweep({ time: timeNeeds, part: places && places.pick !== 'all' ? { all: (needs ?? forHimIds).size, where: seat.column ? null : keyWords(places) } : null, node: owner?.id, root: rootRef, rows: given.threads, groups: time ? inGroups : hold.groups, stays: greyed.stays, listed: listedIds, triage: triageIds, shared, now: clock, reveal: (t, stop) => showCard(t, undefined, stop), failureOf: given.failureOf, subscribeFailures: given.subscribeLeft });
   const newsOf = (g: FoldName, list: readonly OrgThread[]) => groupHasNews(g, list, clock, (t) => newsShows(greyed, t.id) && serverShows(t, listedIds.has(t.id)));
   // Watching: his watched threads, each also drawn in its own group below (a thread of a task
   // below is watched in that task's own Threads, never from here).

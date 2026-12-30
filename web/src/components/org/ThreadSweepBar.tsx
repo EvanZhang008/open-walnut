@@ -70,7 +70,7 @@ function useOnceDrawn(on: boolean): boolean {
 
 function SweepBar({ sweep, node }: { sweep: ThreadSweep; node: string }) {
   const { words } = sweep, light = useLightCard();
-  const note = <span className="thread-sweep-note" role="status" data-testid="thread-sweep-note">{sweep.note && <>{sweep.note}{sweep.note !== NOTHING_TO_ACK && sweep.note !== OPEN_FIRST && <>{' \u00b7 '}<kbd className="wn-key">Space</kbd> scrolls</>}</>}</span>;
+  const note = <span className="thread-sweep-note" role="status" data-testid="thread-sweep-note">{sweep.note && <>{sweep.note}{sweep.note !== NOTHING_TO_ACK && sweep.note !== OPEN_FIRST && <>{' \u00b7 '}<kbd className="wn-key">Space</kbd> scrolls</>}</>}{!sweep.note && !light && sweep.where && <span className="thread-sweep-where">in {sweep.where}</span>}</span>;
   const olderLine = useOnceDrawn(sweep.older > 0);
   // What an Undo brought back, said until the list has it: the line never reads 0 in between.
   const [brought, setBrought] = useState(0);
@@ -124,7 +124,7 @@ function SweepBar({ sweep, node }: { sweep: ThreadSweep; node: string }) {
       {light ? <LightSweepTop sweep={sweep} note={note} /> : <div className="thread-sweep-top">
         {words.key
           ? <button type="button" className="btn btn-sm" data-testid="thread-sweep-key" {...{ [SWEEP_RUN_KEY]: '' }} aria-label={countKeyName(words.key, sweep.talks)} title={countKeyName(words.key, sweep.talks)} onClick={sweep.next}>{words.key}<span className="thread-sweep-go">{ICON_ARROW_DOWN}</span></button>
-          : <span className="thread-sweep-said" data-testid="thread-sweep-said">{ICON_CHECK}{words.said}</span>}
+          : <span className="thread-sweep-said" data-testid="thread-sweep-said">{!words.part && ICON_CHECK}{words.said}</span>}
         {note}
       </div>}
       {doneLine ? (

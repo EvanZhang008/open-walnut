@@ -27,6 +27,7 @@ const OTHERS: Record<string, string> = {
   'web/src/components/org/OrgTaskRail.tsx': 'the name of the region of tasks that ask',
   'web/src/components/org/org-ask-form.ts': 'a task\'s ask with no words of its own',
   'web/src/components/org/org-channels-model.ts': 'a task\'s ask in a channel\'s line',
+  'web/src/components/org/ThreadPlaces.tsx': 'the key that ends his ticking of the places to hide',
   'web/src/components/org/OrgThreadSnooze.tsx': 'the Snooze key\'s own name while it is on',
 }
 const OLD = /[Nn]eed you to (read|decide)|Followed up|snoozed until \$\{pointInTime|(['"`>])Wait\2/

@@ -58,6 +58,8 @@ const ALLOWED: Record<string, RegExp[]> = {
   'web/src/components/chat/SuggestCard.tsx': [/state\.phase === 'done' \? ICON_CHECK : ICON_CROSS/],
   // A subagent's run: done, or failed.
   'web/src/components/chat/SubagentBlock.tsx': [/block\.status === 'done' \? ICON_CHECK : ICON_CROSS/],
+  // The Threads bar once every card is seen, not when only a part of the list says so: a state of the list, nothing is picked.
+  'web/src/components/org/ThreadSweepBar.tsx': [/!words\.part && ICON_CHECK/],
   // A system check that passed (hosts, the data backup), beside the warning of one that did not.
   'web/src/components/common/NotificationSystemPane.tsx': [/tone === 'ok' \? ICON_CHECK : ICON_PHASE_TODO/, /gitOk \? ICON_CHECK : ICON_WARNING/],
 }

@@ -3,6 +3,8 @@
 
 /* The column lies in the root's own left padding, so every part of the list keeps its layout with less width. It takes
    no height in the flow and stays at the pane's top; the root is at least as tall as the pane, so a short list holds it whole. */
+@property --places-pane { syntax: '*'; inherits: false; }
+.thread-places-rail, .thread-places-column { --places-pane: inherit; }
 .org-threads.has-places { padding-left: 280px; min-height: var(--places-pane, 0); box-sizing: border-box; }
 .thread-places-rail { position: sticky; top: 0; z-index: 1; height: 0; margin: -12px 0 4px -280px; width: 264px; }
 .thread-places-column {
@@ -39,19 +41,24 @@
 
 /* Among the bar's keys, before List / Tree / Time. */
 .thread-places-key { display: inline-flex; align-items: center; min-width: 0; }
-.thread-places-word { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The name gives way in a full row, never the key that clears it (under the views' keys it could not be pressed). */
+.thread-places-key > [data-testid='thread-places-key'] { flex: 0 1 auto; min-width: 0; }
+.thread-places-key > .btn-icon { flex: none; }
+.thread-places-word { min-width: 0; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The place he looks at, whole, beside the count where the key has no room for its name (below). */
+.thread-sweep-where { display: none; }
 /* In a narrow row the keys have a line of their own under the count, this one at its start. */
 @container thread-list-bar (max-width: 640px) {
   .thread-list-bar.has-filter > .thread-sweep ~ .thread-list-bar-keys { grid-column: 1 / -1; grid-row: 2; justify-self: stretch; margin-left: 0; }
   .thread-list-bar.has-filter > .thread-watch-bar { grid-column: 2 / -1; }
   .thread-list-bar.has-filter .thread-places-key { margin-right: auto; }
   .thread-list-bar.has-filter .thread-places-word { max-width: 96px; }
+  .thread-list-bar.has-filter .thread-sweep-where { display: inline; }
 }
 
 .thread-places-menu { width: min(340px, calc(100vw - 16px)); box-sizing: border-box; padding: 6px; overflow: hidden auto; overscroll-behavior: contain; }
 .thread-places-menu:focus { outline: none; }
 .thread-places-menu-foot { position: sticky; bottom: -6px; display: flex; justify-content: flex-end; gap: 8px; margin: 4px -6px -6px; padding: 8px; border-top: 1px solid var(--border); background: var(--bg-elevated); }
-.thread-places-foot { display: flex; align-items: center; gap: 8px; margin: 0; padding: 4px 6px; font-size: var(--font-size-sm); color: var(--fg-muted); }
 
 /* A finger on a phone: a row is 44 px tall, its chevron as wide. */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {

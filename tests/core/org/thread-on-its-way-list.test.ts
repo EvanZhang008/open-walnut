@@ -36,6 +36,8 @@ describe('a card from below whose reply is on its way', () => {
     // The fifth: the ones he replies on in the ones in progress stay drawn there.
     expect(src).toContain("useThreadLists(all, now, tick, [useLiveIdsKey(true), replied.listed].filter(Boolean).join(' '), replied.below, ")
     // The chips count the cards that still need him (thread-needs-him.ts); with the sweep off, the cards drawn for him.
-    expect(src).toContain('useThreadOrigin(foldNode, all, needs ?? forHimIds)')
+    expect(src).toContain('useThreadOrigin(foldNode, byPlace ? null : all, needs ?? forHimIds)')
+    // Chosen by place (threads_by_place), the places count the same cards.
+    expect(src).toContain('useThreadPlaces(foldNode, name, placeViewer(owner), all, needs ?? forHimIds)')
   })
 })

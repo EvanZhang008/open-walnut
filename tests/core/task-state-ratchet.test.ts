@@ -224,6 +224,7 @@ const OLD_WORD_OK: Record<string, string> = {
   'web/src/components/sessions/TriggerPickerPopover.tsx': 'an example prompt the user may type, not a state',
   'web/src/components/common/NotificationProblems.tsx': 'counts remote hosts that need him ("2 need you"), not tasks',
   'src/core/org/thread-sweep.ts': 'counts the Threads view\'s cards that need him, to read or to decide ("16 need you"), not tasks',
+  'web/src/components/org/ThreadPlaces.tsx': 'counts a place\'s threads that need him ("Kitchen, 3 need you"), not tasks',
   'src/core/experimental.ts': 'quotes that count of cards in the switch\'s description ("3 need you")',
   'web/src/components/org/top-thread-model.ts': 'counts threads waiting on him ("16 threads (1 needs you)"), not tasks',
 }

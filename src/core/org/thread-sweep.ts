@@ -221,14 +221,17 @@ export function sweepAsks(items: readonly Served5[], now: number): SweepAsks {
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
 /** The head's words: the count key's (`key`), or with none left what stands in its place (`said`). */
-export interface SweepWords { key: string | null; said: string | null }
+export interface SweepWords { key: string | null; said: string | null; /** `said` is of a part of the list alone: nothing is over. */ part?: true }
 
 /**
  * The words of the head: ONE number (2026-12-24, the user: whether a card asks him to read or to decide
  * does not matter, it needs him), of every card that still needs him (sweepCount `needs`), the ones from
  * before the switch too. "16 need you" / "1 needs you"; "All seen" only when there is none.
+ * `all`: how many need him in the whole list while he looks at a part of it (the places he chose): the rest is said
+ * beside the part's own, "13 of 43 need you", so a part with none left never reads as all of it.
  */
-export function sweepWords(needs: number): SweepWords {
+export function sweepWords(needs: number, all = needs): SweepWords {
+  if (all > needs) return needs > 0 ? { key: `${needs} of ${all} need you`, said: null } : { key: null, said: `0 of ${all} need you`, part: true };
   return needs > 0 ? { key: `${needs} ${needs === 1 ? 'needs' : 'need'} you`, said: null } : { key: null, said: 'All seen' };
 }
 

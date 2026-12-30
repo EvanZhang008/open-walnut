@@ -180,6 +180,12 @@ describe('sweepCount', () => {
 })
 
 describe('sweepWords', () => {
+  it('a part of the list says how many the whole has, and never "All seen" while the rest needs him', () => {
+    expect(sweepWords(13, 43)).toEqual({ key: '13 of 43 need you', said: null });
+    expect(sweepWords(0, 44)).toEqual({ key: null, said: '0 of 44 need you', part: true });
+    expect(sweepWords(4, 4)).toEqual({ key: '4 need you', said: null });
+    expect(sweepWords(0, 0)).toEqual({ key: null, said: 'All seen' });
+  });
   it('one number, to read or to decide alike; "All seen" only when none is left', () => {
     expect(sweepWords(16)).toEqual({ key: '16 need you', said: null })
     expect(sweepWords(1)).toEqual({ key: '1 needs you', said: null })

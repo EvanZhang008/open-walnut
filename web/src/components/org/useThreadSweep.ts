@@ -74,6 +74,8 @@ export interface ThreadSweepList {
   now: number;
   /** By conversation: what of its list needs him (time-needs.ts), so the number and its key go by what is drawn. */
   time?: TimeNeeds | null;
+  /** While he looks at a part of the list alone (useThreadPlaces.ts): how many need him in all of it, and the part's name where nothing else on the page says it whole. */
+  part?: { all: number; where: string | null } | null;
   /** The list's own way to make a card show: its group or its list opens, a card waiting behind a dot lands. `stop`: which of its conversations, By conversation. */
   reveal: (t: OrgThread, stop: string) => void;
   /** His last write on a card that did not go, and a call when one comes or goes (the node's thread store). */
@@ -93,6 +95,8 @@ export interface ThreadSweep {
   day: string;
   /** What the bar says about the focused card ("Read to the end first"), or null. */
   note: string | null;
+  /** The part of the list he looks at, by name. */
+  where?: string | null;
   /** The card the sweep pressed on and left, whose write then did not go (`press`: its Acknowledge, or an option of its decision), or null. */
   refused: { id: string; thread: string; title: string; press: SweepPress } | null;
   /** By conversation: how many conversations the number counts. */
@@ -132,7 +136,7 @@ const barFloorOf = (root: HTMLElement | null): number | undefined => (root ? bar
 interface Held { id: string; on: Landing | null; thread: string; frame: HTMLElement; shown: number; endSeen: boolean; away: boolean; returned: boolean; back: () => void; stop: () => void }
 
 export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
-  const { node, root, rows, groups, stays, listed, triage, shared, now, time, reveal, failureOf, subscribeFailures } = list;
+  const { node, root, rows, groups, stays, listed, triage, shared, now, time, part, reveal, failureOf, subscribeFailures } = list;
   // The flags as one object: the moment the switch came on rides the same read (useExperimental.ts experimentOnAt).
   const switchOn = experimentalEnabled(useExperimentalFlags(), SWEEP_ID);
   const on = switchOn && !!node && !!groups;
@@ -142,7 +146,7 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     return pageSweep({ groups, rows, held: heldBy(stays), shown: (t) => serverShows(t, listed.has(t.id)), shared, triage }, since, now);
   }, [on, rows, groups, stays, listed, triage, shared, since, now]);
   const sweep = useMemo((): ReturnType<typeof countDrawn> => (on ? countDrawn(cards, time) : cards), [on, cards, time]);
-  const words = on && rows ? sweepWords(sweep.count.needs.length) : NO_WORDS;
+  const words = on && rows ? sweepWords(sweep.count.needs.length, sweep.of && sweep.count.needs.length ? undefined : part?.all) : NO_WORDS;
 
   const [note, setNote] = useState<string | null>(null);
   const [refused, setRefused] = useState<ThreadSweep['refused']>(null);
@@ -475,5 +479,5 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
   }, [press, root, align, bringBack]);
 
   if (!on) return OFF;
-  return { on: rows !== null, node, words, ...(sweep.of ? { talks: sweep.count.needs.length } : {}), older: sweep.count.older.length, day: sweepDay(since, now), note, refused, back, dismissRefused, next, light: rows ? { sweep, rows, stays, now, root, go } : null, rootProps: { [SWEEP_LIST]: '', onKeyDown } };
+  return { on: rows !== null, node, words, where: part?.where ?? null, ...(sweep.of ? { talks: sweep.count.needs.length } : {}), older: sweep.count.older.length, day: sweepDay(since, now), note, refused, back, dismissRefused, next, light: rows ? { sweep, rows, stays, now, root, go } : null, rootProps: { [SWEEP_LIST]: '', onKeyDown } };
 }

@@ -14,10 +14,12 @@ import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { ICON_CLOSE, ICON_FILTER, ICON_PANEL_LEFT, ICON_PANEL_LEFT_FILLED } from '@/components/common/Icons';
 import { Checkbox, DisclosureChevron } from '@/components/controls';
+import { EmptyState } from '@/components/common/EmptyState';
 import { ListMoreRow } from '@/components/common/ListMoreRow';
 import { menuPlacementStyle, useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
+import { keepAt, placeInList, type Place as StoodAt } from '@/hooks/scroll-jump';
 import { isBoolean, usePageView, usePageViewOf } from '@/utils/view-memory';
 import { scrollBoxOf } from '@/utils/open-at-newest';
 import { NO_CHOICE, covers, hiddenPlaces, kidsOf, placeAt, placeTick, showHiddenHere, tickPlace, type Place, type PlaceChoice } from './thread-places';
@@ -36,10 +38,10 @@ export type OnPlaces = (next: PlaceChoice) => void;
 const LEVEL_WORDS = { main: 'By VP', lead: 'By project', task: 'By task' } as const;
 
 /** A row he presses: the shared nav item, its name, how many there need him. */
-function RowKey({ label, count, testId, onPress, ...current }: { label: string; count: number; testId: string; onPress: () => void; 'aria-current'?: 'page' }) {
+function RowKey({ label, count, zero, testId, onPress, ...current }: { label: string; count: number; /** None is said too. */ zero?: boolean; testId: string; onPress: () => void; 'aria-current'?: 'page' }) {
   return (
     <button type="button" {...current} className="wn-nav-item thread-place-key" aria-label={count ? `${label}, ${count} need you` : label} title={label} data-testid={testId} onClick={onPress}>
-      <span className="thread-place-label"><span className="thread-place-words">{label}</span></span><span className="thread-place-count">{count || ''}</span>
+      <span className="thread-place-label"><span className="thread-place-words">{label}</span></span><span className="thread-place-count">{count || (zero ? 0 : '')}</span>
     </button>
   );
 }
@@ -100,7 +102,7 @@ function PlaceList({ node, p, onPlaces }: { node: string; p: ThreadPlaces; onPla
   const everything = choice.only === null && choice.kind === 'all';
   return (
     <div className="thread-places-list" data-testid="thread-places-list">
-      <RowKey label="All" count={p.total} testId="thread-place-all" aria-current={everything ? 'page' : undefined} onPress={() => onPlaces({ ...choice, only: null, kind: 'all' })} />
+      <RowKey label="All" count={p.total} zero={hides > 0} testId="thread-place-all" aria-current={everything ? 'page' : undefined} onPress={() => onPlaces({ ...choice, only: null, kind: 'all' })} />
       {viewer !== 'main' && ([['decide', 'To decide', p.decide], ['read', 'To read', p.read]] as const).map(([kind, words, n]) => (
         <RowKey key={kind} label={words} count={n} testId={`thread-place-${kind}`} aria-current={choice.kind === kind ? 'page' : undefined} onPress={() => onPlaces({ ...choice, kind: choice.kind === kind ? 'all' : kind })} />
       ))}
@@ -114,8 +116,23 @@ function PlaceList({ node, p, onPlaces }: { node: string; p: ThreadPlaces; onPla
 }
 
 /** Whether the list's pane has room for the column, and whether he keeps it there. The pane's height is set on the list's root: the column is as tall. */
+/** The line he reads: of the words across the middle of the list as his window shows it. */
+function lineRead(root: HTMLElement | null): { el: Element; at: StoodAt } | null {
+  const card = root?.querySelector('.org-thread'), view = root && scrollBoxOf(root)?.getBoundingClientRect();
+  if (!card || !view || typeof document.elementFromPoint !== 'function') return null;
+  const { left, width } = card.getBoundingClientRect(), middle = (Math.max(view.top, 0) + Math.min(view.bottom, window.innerHeight)) / 2;
+  for (const down of [0, 16, -16, 32, -32]) {
+    const el = document.elementFromPoint(left + width / 3, middle + down)?.closest('p, li, h1, h2, h3, h4, h5, h6, pre, tr, .org-thread');
+    if (el && root.contains(el)) return { el, at: placeInList(el) };
+  }
+  return null;
+}
+
 export function usePlacesSeat(root: RefObject<HTMLElement | null>, on: boolean): { column: boolean; room: boolean; setColumn: (on: boolean) => void } {
-  const [kept, setColumn] = usePageView('org', 'threads.placesColumn', true, isBoolean);
+  const [kept, keepColumn] = usePageView('org', 'threads.placesColumn', true, isBoolean);
+  // The cards get narrower or wider by his press, and their words wrap anew: the line he reads stays where it is.
+  const read = useRef<ReturnType<typeof lineRead>>(null);
+  const setColumn = (to: boolean) => { read.current = lineRead(root.current); keepColumn(to); };
   const [room, setRoom] = useState(false);
   useLayoutEffect(() => {
     const el = root.current;
@@ -131,7 +148,9 @@ export function usePlacesSeat(root: RefObject<HTMLElement | null>, on: boolean):
     ro.observe(pane, { box: 'border-box' });
     return () => { ro.disconnect(); el.style.removeProperty('--places-pane'); };
   }, [root, on]);
-  return { column: on && room && kept, room, setColumn };
+  const column = on && room && kept;
+  useLayoutEffect(() => { const was = read.current; read.current = null; if (was?.el.isConnected) keepAt(was.el, was.at); }, [column]);
+  return { column, room, setColumn };
 }
 
 /** The column at the left of the threads. */
@@ -140,7 +159,7 @@ export function PlacesColumn({ node, p, onPlaces }: { node: string; p: ThreadPla
 }
 
 /** What the key says: the place he looks at, else what he left out. */
-function keyWords({ choice, tree }: ThreadPlaces): string {
+export function keyWords({ choice, tree }: ThreadPlaces): string {
   const hides = hiddenPlaces(tree, choice.hidden);
   const kind = choice.kind === 'all' ? [] : [choice.kind === 'decide' ? 'To decide' : 'To read'];
   const place = choice.only !== null ? [placeAt(tree, choice.only)?.label ?? 'One place'] : hides && !kind.length ? [`${hides} hidden`] : [];
@@ -179,7 +198,7 @@ export function PlacesKey({ node, p, seat, onPlaces }: { node: string; p: Thread
       <button ref={key} type="button" className="btn btn-sm" aria-haspopup="dialog" aria-expanded={showing} aria-pressed={chosen} aria-label={chosen ? `Filter: ${words}` : 'Filter'} title={chosen ? words : 'Choose whose threads to see'} data-testid="thread-places-key" onClick={press}>
         {ICON_FILTER}<span className="thread-places-word">{words}</span>
       </button>
-      {chosen && <button type="button" className="btn btn-icon btn-sm" aria-label={clear} title={clear} data-testid="thread-places-clear" onClick={() => onPlaces(picked ? { ...choice, only: null, kind: 'all' } : NO_CHOICE)}>{ICON_CLOSE}</button>}
+      {chosen && <button type="button" className="btn btn-icon" aria-label={clear} title={clear} data-testid="thread-places-clear" onClick={() => onPlaces(picked ? { ...choice, only: null, kind: 'all' } : NO_CHOICE)}>{ICON_CLOSE}</button>}
       {showing && createPortal(
         <div ref={box} className={`thread-places-menu wn-overlay${phone ? ' is-phone-layer' : ''}`} role="dialog" aria-label="Filter" tabIndex={-1} data-testid="thread-places-menu" style={menuPlacementStyle(placement)} onPointerDown={(e) => e.stopPropagation()}>
           <PlaceList key={node} node={node} p={p} onPlaces={onPlaces} />
@@ -199,13 +218,13 @@ export function PlacesFoot({ p, empty, onPlaces }: { p: ThreadPlaces; empty: boo
   const { choice } = p;
   const picked = choice.only !== null || choice.kind !== 'all';
   if (!p.hiddenHere && !(empty && (picked || choice.hidden.length > 0))) return null;
+  // Hidden with something in it, everything hidden with nothing in it, or a place he picked with nothing open.
+  const [words, key, next] = p.hiddenHere > 0 ? [`${p.hiddenHere} ${p.hiddenHere === 1 ? 'thread' : 'threads'} hidden by you.`, 'Show them', showHiddenHere(choice)] as const
+    : picked ? ['Nothing open from there now.', 'Show all', { ...choice, only: null, kind: 'all' as const }] as const
+      : ['Nothing open outside what you hid.', 'Show it', showHiddenHere(choice)] as const;
   return (
-    <p className="thread-places-foot" data-testid="thread-places-foot">
-      {p.hiddenHere > 0
-        ? <><span>{p.hiddenHere} {p.hiddenHere === 1 ? 'thread' : 'threads'} hidden by you.</span><button type="button" className="btn btn-link btn-sm" data-testid="thread-places-show-hidden" onClick={() => onPlaces(showHiddenHere(choice))}>Show them</button></>
-        : !picked
-        ? <><span>Nothing open outside what you hid.</span><button type="button" className="btn btn-link btn-sm" data-testid="thread-places-show-hidden" onClick={() => onPlaces(showHiddenHere(choice))}>Show it</button></>
-        : <><span>Nothing open from there now.</span><button type="button" className="btn btn-link btn-sm" onClick={() => onPlaces({ ...choice, only: null, kind: 'all' })}>Show all</button></>}
-    </p>
+    <div data-testid="thread-places-foot">
+      <EmptyState size="row" title={words} action={{ label: key, onClick: () => onPlaces(next), testId: key === 'Show all' ? 'thread-places-show-all' : 'thread-places-show-hidden' }} />
+    </div>
   );
 }
