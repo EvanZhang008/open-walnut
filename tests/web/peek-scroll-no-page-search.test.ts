@@ -1,12 +1,13 @@
 /**
- * A list that scrolls under a still pointer never searches the whole page (web/src/utils/truncation-peek.ts).
- * Chromium sends pointerover each time the row under a pointer that does not move changes. Each one
- * asked whether an overlay shows, a querySelectorAll over the whole page, for a row that was gone a
- * frame later (2026-12-30: 581 of the 761 ms of script in 3 s of scrolling Home's task list on a page
- * of 24,700 nodes). Any page-wide search on this path fails here, whatever function makes it: every
- * search method of the document, <html> and <body> is counted.
- * What a person sees stays: the row the list stops on opens after the same rest, a row the pointer
- * moves to opens after its own, and neither opens over a menu.
+ * Rows that pass under the pointer never cost a search of the whole page (web/src/utils/truncation-peek.ts).
+ * Chromium sends pointerover each time the row under the pointer changes, a list scrolling under it
+ * included. Each one asked whether an overlay shows, a querySelectorAll over the whole page, for a row that
+ * was gone a frame later (2026-12-30: 581 of the 761 ms of script in 3 s of scrolling Home's task list on a
+ * page of 24,700 nodes). The question is asked once, right before a row opens.
+ * Any such search on this path fails here, whatever function makes it: one from the document or from any
+ * element the list is in (<html>, <body>, the app's root) is counted, and so is one of the whole list.
+ * What a person sees stays: a row opens after the same rest, none opens over a menu, and a row already open
+ * closes when the list scrolls or the pointer goes to another row under a menu.
  */
 import { parseHTML } from 'linkedom';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,14 +16,14 @@ const opened = vi.hoisted(() => ({ rows: [] as string[] }));
 vi.mock('../../web/src/utils/truncation-peek-row', async (original) => ({
   ...(await original<typeof import('../../web/src/utils/truncation-peek-row')>()),
   // What the top layer would show; the real one is walked in tests/e2e/browser/truncation-peek.spec.ts.
-  expandRow: (row: Element) => { opened.rows.push(row.id); return [[row, 'data-peek-expanded']]; },
+  expandRow: (row: Element) => { opened.rows.push(row.id); row.setAttribute('data-peek-expanded', ''); return [[row, 'data-peek-expanded']]; },
 }));
 
 const ROWS = 40;
 const html = `<!doctype html><html><body>
-  <div data-peek-zone="" id="list">${Array.from({ length: ROWS }, (_, i) => `
+  <div id="root"><div data-peek-zone="" id="list">${Array.from({ length: ROWS }, (_, i) => `
     <div data-peek-row="" data-task-id="t${i}" id="row-${i}"><span class="cut" id="text-${i}">Invented task ${i} with a title its column cuts off</span></div>`).join('')}
-  </div>
+  </div></div>
   <div role="menu" id="menu" hidden=""></div>
 </body></html>`;
 
@@ -32,7 +33,7 @@ let doc: Document;
 let win: Window & typeof globalThis;
 let under: Element | null = null;
 let menuShows = false;
-/** Every search of the whole page, by the method that made it. */
+/** Every search of the page or of a box that holds the list, by the method that made it. */
 const searches: string[] = [];
 const SEARCH = ['querySelector', 'querySelectorAll', 'getElementsByClassName', 'getElementsByTagName', 'getElementsByTagNameNS', 'getElementsByName', 'evaluate', 'createTreeWalker', 'createNodeIterator'];
 
@@ -42,6 +43,7 @@ function send(type: string, target: Element, x = 40, y = 20): void {
   for (const [k, v] of Object.entries({ clientX: x, clientY: y, buttons: 0, pointerType: 'mouse' })) Object.defineProperty(e, k, { value: v });
   target.dispatchEvent(e);
 }
+const isOpen = (i: number) => el(`row-${i}`).hasAttribute('data-peek-expanded');
 /** The pointer moves onto row `i` from elsewhere. */
 function moveTo(i: number): void {
   send('pointermove', el(`text-${i}`), 400, 20);
@@ -49,12 +51,13 @@ function moveTo(i: number): void {
   send('pointerover', under);
   send('pointermove', under);
 }
-/** A wheel's frame: the list scrolls and row `i` comes under the pointer, which has not moved. */
-function scrollTo(i: number): void {
-  send('wheel', under!);
+/** A wheel's frame: the list scrolls and row `i` comes under the pointer, which is at `x` (40: it has not moved). */
+function scrollTo(i: number, x = 40): void {
+  send('wheel', under!, x);
   send('scroll', el('list'));
   under = el(`text-${i}`);
-  send('pointerover', under);
+  send('pointerover', under, x);
+  if (x !== 40) send('pointermove', under, x);
 }
 
 beforeAll(async () => {
@@ -84,11 +87,21 @@ beforeAll(async () => {
     return matches.call(this, sel);
   } });
   (doc as unknown as { elementFromPoint: () => Element | null }).elementFromPoint = () => under;
-  for (const root of [doc, doc.documentElement, doc.body] as unknown as Array<Record<string, unknown>>) {
-    for (const name of SEARCH) {
-      const real = root[name];
-      if (typeof real !== 'function') continue;
-      Object.defineProperty(root, name, { configurable: true, value: (...args: unknown[]) => { searches.push(`${name}(${String(args[0])})`); return real.apply(root, args); } });
+  // Counted where each method is defined, so a search from any element is seen; one made inside another is the same search.
+  let inside = false;
+  for (const name of SEARCH) {
+    const owners = new Set<object>();
+    for (const from of [doc, el('list')]) for (let o: object | null = from; o; o = Object.getPrototypeOf(o) as object | null) if (Object.hasOwn(o, name)) { owners.add(o); break; }
+    for (const owner of owners) {
+      const real = (owner as Record<string, (...args: unknown[]) => unknown>)[name]!;
+      Object.defineProperty(owner, name, { configurable: true, writable: true, value(this: Node, ...args: unknown[]) {
+        // These name what they search in an argument.
+        const from = (name === 'evaluate' ? args[1] : name.startsWith('create') ? args[0] : this) as Node;
+        if (!inside && (from === doc || from.contains(el('list')))) searches.push(`${name}(${String(args[0])})`);
+        const outer = inside;
+        inside = true;
+        try { return real.apply(this, args); } finally { inside = outer; }
+      } });
     }
   }
   vi.useFakeTimers();
@@ -107,15 +120,27 @@ beforeEach(() => {
   searches.length = 0;
 });
 
-describe('a list scrolled under a still pointer', () => {
-  it('searches the whole page not once, however many rows pass under the pointer', () => {
-    moveTo(0);
-    searches.length = 0;
-    for (let i = 1; i < ROWS; i++) { vi.advanceTimersByTime(40); scrollTo(i); }
-    expect(searches, `${ROWS - 1} rows passed under a pointer that did not move`).toEqual([]);
-    expect(opened.rows, 'no row opens while the list moves').toEqual([]);
+describe('rows that pass under the pointer', () => {
+  it('the count sees a search from any box the list is in, not one of a single row', () => {
+    for (const root of [doc, doc.documentElement, doc.body, el('root')]) root.querySelectorAll('[role="menu"]');
+    expect(searches.length).toBe(4);
+    el('row-0').querySelectorAll('*');
+    expect(searches.length).toBe(4);
   });
 
+  it.each([
+    ['a list scrolled under a still pointer', (i: number) => scrollTo(i)],
+    ['a list scrolled while the hand drifts a pixel a row', (i: number) => scrollTo(i, 40 + i)],
+    ['a pointer swept across the rows', (i: number) => moveTo(i)],
+  ])('%s searches the page not once', (_what, pass) => {
+    moveTo(0);
+    for (let i = 1; i < ROWS; i++) { vi.advanceTimersByTime(40); pass(i); }
+    expect(searches, `${ROWS - 1} rows passed under the pointer`).toEqual([]);
+    expect(opened.rows, 'no row opens on the way').toEqual([]);
+  });
+});
+
+describe('a list scrolled under a still pointer', () => {
   it('opens the row it stops on 140 ms after that row came under the pointer, asking once for a menu', () => {
     moveTo(0);
     vi.advanceTimersByTime(40);
@@ -173,12 +198,53 @@ describe('a pointer that moves onto a row', () => {
     expect(opened.rows).toEqual(['row-3']);
   });
 
-  it('opens nothing while a menu shows, nor once a menu that showed as it came has gone', () => {
+  it('opens nothing while a menu shows', () => {
+    menuShows = true;
+    moveTo(3);
+    vi.advanceTimersByTime(2_000);
+    expect(opened.rows).toEqual([]);
+  });
+
+  it('opens it when the menu that showed as the pointer came has gone before it opens', () => {
     menuShows = true;
     moveTo(3);
     vi.advanceTimersByTime(60);
     menuShows = false;
+    vi.advanceTimersByTime(80);
+    expect(opened.rows).toEqual(['row-3']);
+  });
+});
+
+describe('a row already open when a menu opens', () => {
+  beforeEach(() => {
+    moveTo(3);
+    vi.advanceTimersByTime(140);
+    expect(isOpen(3)).toBe(true);
+    menuShows = true;
+  });
+
+  it('closes as the list scrolls, and no row opens after it', () => {
+    send('scroll', el('list'));
+    expect(isOpen(3)).toBe(false);
+    scrollTo(4);
     vi.advanceTimersByTime(2_000);
-    expect(opened.rows).toEqual([]);
+    expect(opened.rows).toEqual(['row-3']);
+  });
+
+  it('closes when the pointer moves to another row, which stays closed', () => {
+    moveTo(4);
+    vi.advanceTimersByTime(220);
+    expect(isOpen(3)).toBe(false);
+    vi.advanceTimersByTime(2_000);
+    expect(opened.rows).toEqual(['row-3']);
+  });
+
+  it('closes at the second row of a pointer that moves on', () => {
+    moveTo(4);
+    vi.advanceTimersByTime(40);
+    moveTo(5);
+    expect(isOpen(3)).toBe(false);
+    vi.advanceTimersByTime(2_000);
+    expect(opened.rows).toEqual(['row-3']);
   });
 });

@@ -73,8 +73,7 @@ describe('the truncation peek widens only in its zones', () => {
     expect(find, 'a role counts only out of the flow or in the top layer').toMatch(/FLOATING_KIND\) \|\| style\.position === 'fixed' \|\| style\.position === 'absolute' \|\| inTopLayer\(el\)/)
     expect(find, 'the top layer is an open popover or a modal').toMatch(/function inTopLayer\(el: Element\): boolean \{\s*try \{ return el\.matches\(':popover-open, :modal'\); \} catch \{ return false; \}/)
     const peek = fs.readFileSync(path.join(WEB_SRC, 'utils/truncation-peek.ts'), 'utf8')
-    expect(peek, 'over() asks first when the pointer came there itself').toMatch(/function over\([^)]*\)[^{]*\{[\s\S]{0,200}if \(came && overlayShowing\(\)\)/)
-    expect(peek, 'the open timer asks right before a row opens, whatever brought the row under the pointer').toMatch(/setTimeout\(\(\) => \{[\s\S]{0,160}overlayShowing\(\)/)
+    expect(peek, 'the open timer asks right before a row opens, whatever brought the row under the pointer').toMatch(/setTimeout\(\(\) => \{[\s\S]{0,250}overlayShowing\(\)/)
     expect(peek, 'a right-click closes an open peek').toMatch(/addEventListener\('contextmenu', hidePeek/)
   });
 
