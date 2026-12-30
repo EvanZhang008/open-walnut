@@ -63,9 +63,11 @@ describe('M2: his own act after a press that filed no words of his', () => {
   })
   it('a box Follow up: its own words end nothing, a second question of his ends the stay', () => {
     const m = stayFollowed(NO_STAYS, t, 'tm-leek1', 1_000, true, 'Water them too?')
-    const own = [row({ messages: [...msgs, ask('tm-leek2', 'Water them too?', { re: 'tm-leek1' })], state: 'working' })]
+    // The server files the Follow up with a mark on the answer it was typed under: that mark reads it, never how late his words came.
+    const read = { ...msgs[0] as object, readAt: '2026-12-10T09:05:00.000Z' }
+    const own = [row({ messages: [read, ask('tm-leek2', 'Water them too?', { re: 'tm-leek1' })], state: 'working' })]
     expect(settleStays(m, own, listed, true).stays.has('th-leek'), 'his Follow up is the press').toBe(true)
-    const again = [row({ messages: [...msgs, ask('tm-leek2', 'Water them too?', { re: 'tm-leek1' }), ask('tm-leek3', 'And the onions?')], state: 'working' })]
+    const again = [row({ messages: [read, ask('tm-leek2', 'Water them too?', { re: 'tm-leek1' }), ask('tm-leek3', 'And the onions?')], state: 'working' })]
     greysOrEnds(m, again)
   })
 })

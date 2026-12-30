@@ -111,7 +111,9 @@ for (const [label, set] of SWITCHES) {
       const limited = (t: OrgThread, what: string, by = 0): OrgThread => {
         const { over, task } = LIMITS[what]!, n = t.id.slice(-4), id = `task-limit-${n}`
         if (task) rig.store!.latest = [...rig.store!.latest, { title: `Hedge work ${n}`, status: 'in_progress', phase: 'IN_PROGRESS', session_ids: [], ...(moved(task, by) as object), id } as never]
-        return { ...t, ...JSON.parse(JSON.stringify(moved(over, by)).replaceAll('task-bed-0004', id).replace(/"id":"tm-(\w+)"/g, `"id":"tm-$1-${n}"`)) as object } as OrgThread
+        // A row says `undefined` for what its card has none of: JSON drops such a key, and the full thread's own reply would stand there, unread.
+        const none = Object.fromEntries(Object.entries(over).filter(([, v]) => v === undefined))
+        return { ...t, ...none, ...JSON.parse(JSON.stringify(moved(over, by)).replaceAll('task-bed-0004', id).replace(/"id":"tm-(\w+)"/g, `"id":"tm-$1-${n}"`)) as object } as OrgThread
       }
 
       /** The first `n` of them with their last messages alone: a case about a limit mounts its list again and again. */

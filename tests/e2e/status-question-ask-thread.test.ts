@@ -31,6 +31,7 @@ import { threadsForEveryTask } from '../../src/core/org/keeps-threads.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { oneCardNow } from '../../src/core/org/one-card.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { storedThreads } from '../helpers/numbered-threads.js'
 
 const SID = 'ask-thread-session'
 let base = ''
@@ -48,7 +49,7 @@ function fixture(): OrgThread[] {
         { id: 'tm-a5c0de01', at: ago(60), text: 'Let us do system design practice', via: 'chat', answer: { text: 'The topic is a donation site.', at: ago(59) } },
         { id: 'tm-a5c0de02', at: ago(6), text: 'Ok what next', via: 'chat' },
       ] },
-    // He read its summary (he reacted 10 minutes after it): a line may move it. An answer he has
+    // He read its summary (he reacted 10 minutes after it; storedThreads writes the mark that says so): a line may move it. An answer he has
     // not read stays in his sight whatever the line says (status-threads-consistency.test.ts).
     { id: READING, title: 'Reading list for the week', titled: true, state: 'answered', reply: 'Three chapters picked.', replyAt: ago(45), reactedAt: ago(35), createdAt: ago(50), updatedAt: ago(35),
       messages: [{ id: 'tm-a5c0de03', at: ago(50), text: 'Pick my reading for the week', via: 'chat' }] },
@@ -91,7 +92,7 @@ beforeAll(async () => {
   await updateTaskRaw(taskId, { phase: 'IN_PROGRESS', session_id: SID }, { source: 'test' })
   const dir = path.join(WALNUT_HOME, 'org', 'threads')
   await fs.mkdir(dir, { recursive: true })
-  await fs.writeFile(path.join(dir, `${taskId}.json`), JSON.stringify({ version: 1, taskId, threads: fixture() }))
+  await fs.writeFile(path.join(dir, `${taskId}.json`), storedThreads({ version: 1, taskId, threads: fixture() }))
 })
 
 afterAll(async () => {
