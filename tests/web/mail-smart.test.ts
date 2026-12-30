@@ -10,9 +10,9 @@
  *   the header cannot disagree. No abbreviation, no estimate, and a per-row round so a provider's
  *   non-integer cannot render as "3.0001".
  * - A folder is lifted out of the collapsed tail because mail ARRIVED in it during this session, not
- *   because it holds unread. Six of the real account's 58 labels hold 200 unread between them and are
- *   months dead: an unread rule promotes all six, every day, and answers "keep the important ones" with
- *   the noise the collapse exists to remove.
+ *   because it holds unread. Labels that no longer receive mail can still hold old unread: an unread
+ *   rule promotes all of them, every day, and answers "keep the important ones" with the noise the
+ *   collapse exists to remove.
  * - Promotion is capped at three and taken in SERVER order, so which three survive does not depend on
  *   why each was wanted.
  * - Expanded is ONE list: every label exactly once, no promotion block, no holes.
@@ -193,9 +193,9 @@ describe('which folders stay out of the collapsed tail', () => {
   });
 
   it('does NOT promote a label that only holds stale unread (C56)', () => {
-    // The real numbers: six archived labels, 200 unread between them, nothing arriving.
+    // Several labels hold old unread and nothing is arriving, so none of them may be promoted.
     const stale: number[] = [];
-    [0, 7, 19, 26, 33, 44].forEach((index, at) => { stale[index] = [55, 47, 40, 28, 28, 2][at]!; });
+    [0, 7, 19, 26, 33, 44].forEach((index, at) => { stale[index] = [50, 40, 40, 30, 30, 10][at]!; });
     const rows = { [A]: denseA({ staleUnread: stale }) };
     const folders = importantFolders(rows, A, { arrivals: {} });
     expect(folders.promoted).toEqual([]);

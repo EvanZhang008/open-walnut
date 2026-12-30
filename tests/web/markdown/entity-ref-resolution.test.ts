@@ -84,9 +84,9 @@ describe('task-ref resolves the CURRENT task title', () => {
   });
 
   it('legacy [id|label] pill resolves through the taskLink marked extension', () => {
-    syncTasks([{ id: 'mr9i88ys-87a4', title: 'Fresh Legacy Title' }]);
-    const html = renderMarkdownWithRefs('[mr9i88ys-87a4|Old Embedded Title]');
-    expect(html).toContain('data-task-id="mr9i88ys-87a4"');
+    syncTasks([{ id: 'mab094cd-a094', title: 'Fresh Legacy Title' }]);
+    const html = renderMarkdownWithRefs('[mab094cd-a094|Old Embedded Title]');
+    expect(html).toContain('data-task-id="mab094cd-a094"');
     expect(html).toContain('>Fresh Legacy Title</a>');
     expect(html).not.toContain('Old Embedded Title');
     // Unresolvable legacy id keeps its embedded title.

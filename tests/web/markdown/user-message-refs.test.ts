@@ -5,17 +5,17 @@ import { resetEntityLabelsForTesting, syncTasks } from '@/stores/entity-label-st
 /**
  * The Personal AI chat's user bubble keeps the typed text verbatim and names the
  * tasks in it (bare ids and task-refs) like every other chat surface. A task-ref
- * that names no task is its words, escaped exactly once (review 2026-10-31: the
- * bubble showed `&amp;quot;`).
+ * that names no task is its words, escaped exactly once, so the bubble never
+ * shows `&amp;quot;`.
  */
 describe('renderUserMessage names tasks and escapes once', () => {
   beforeEach(() => {
     resetEntityLabelsForTesting();
-    syncTasks([{ id: 'mpwidref-7c2e', title: 'Quarterly invoice reconciliation' }]);
+    syncTasks([{ id: 'mpwidref-7c2e', title: 'Sort the garden seed list' }]);
   });
   it('a bare id the user typed is a pill; typed markup stays text', () => {
     const html = renderUserMessage('check mpwidref-7c2e\n<b>not bold</b> & co');
-    expect(html).toContain('>Quarterly invoice reconciliation</a>');
+    expect(html).toContain('>Sort the garden seed list</a>');
     expect(html).toContain('&lt;b&gt;not bold&lt;/b&gt; &amp; co');
   });
   it('a task-ref that names nothing is its label, escaped once', () => {
@@ -26,10 +26,10 @@ describe('renderUserMessage names tasks and escapes once', () => {
     expect(html).not.toContain('<a');
   });
   it('a source picked from "@" is its pill, not escaped tag text', () => {
-    const html = renderUserMessage('ask <source-ref id="slack:user:U1" label="Dana Lee"/> about mpwidref-7c2e');
+    const html = renderUserMessage('ask <source-ref id="slack:user:U1" label="Alice Bob"/> about mpwidref-7c2e');
     expect(html).toContain('<span class="source-link" data-source="slack"');
-    expect(html).toContain('>Dana Lee</span>');
+    expect(html).toContain('>Alice Bob</span>');
     expect(html).not.toContain('&lt;source-ref');
-    expect(html).toContain('>Quarterly invoice reconciliation</a>');
+    expect(html).toContain('>Sort the garden seed list</a>');
   });
 });

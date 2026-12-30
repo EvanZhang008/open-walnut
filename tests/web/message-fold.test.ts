@@ -10,8 +10,8 @@ import {
 
 describe('fallbackTitle', () => {
   it('is the first sentence once it can stand alone', () => {
-    expect(fallbackTitle('Ack: now the only worker for the event. State at 18:57Z: the shift completed.'))
-      .toBe('Ack: now the only worker for the event.');
+    expect(fallbackTitle('Note: the seed list now has one owner. State at 10:00Z: the beds are watered.'))
+      .toBe('Note: the seed list now has one owner.');
   });
 
   it('keeps a short opener with the sentence after it, so the title says something', () => {
@@ -46,8 +46,8 @@ describe('fallbackTitle', () => {
 
 describe('noticeTitle', () => {
   it('drops the child a subtask notice names (the sender line names it) and keeps the outcome', () => {
-    const long = 'Pulse orphan cleanup: class A (17) delete via Lambda, class B (rest) by hand, then verify each "x" row';
-    expect(noticeTitle(`Your subtask "${long}" (mun152w6-c369) stopped without completing its task; its last turn `
+    const long = 'Garden seed list: shelf A (3) sorted by colour, shelf B (rest) by hand, then check each "x" row';
+    expect(noticeTitle(`Your subtask "${long}" (task0000-c001) stopped without completing its task; its last turn `
       + 'was started by the user. It is waiting for input. Its last message is quoted below.'))
       .toBe('Stopped without completing its task; its last turn was started by the user.');
     expect(noticeTitle('Your subtask "Ship it" (pw-task-001) completed its task. Its last message is quoted below.'))

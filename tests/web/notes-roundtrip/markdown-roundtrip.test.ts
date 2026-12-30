@@ -126,24 +126,24 @@ describe('round-trip: [[wiki links]]', () => {
 // ─── ![[embed]] — atom inline node, literal-write serialize (BUG 2) ──────────
 // The disk form MUST stay literally `![[path]]`. Without the WikiEmbedNode the
 // default text serializer escapes `[` `]` `_` → `!\[\[...\]\]` / `\_attachment`
-// (data corruption). These cases lock the byte-clean contract for every real
+// (data corruption). These cases lock the byte-clean contract for every
 // vault embed form (bare name, vault-relative, legacy `Notion/` prefix, pdf,
 // multi-embed on one line) — and that `![alt](url)` images are NOT captured.
 describe('round-trip: ![[embeds]]', () => {
   it('bare shortest-unique image name', () =>
-    expectByteClean('![[5C01F4A6-94F9-4A9A-8EC5-B113D96E3E7E.png]]'));
+    expectByteClean('![[0000A000-0000-4000-8000-00000000000B.png]]'));
   it('vault-relative path with an _attachment folder (underscore preserved)', () =>
-    expectByteClean('![[Areas/Travel/_attachment/Untitled.png]]'));
+    expectByteClean('![[Areas/Garden/_attachment/Untitled.png]]'));
   it('legacy Notion/-rooted path stays byte-clean (resolution is backend-side)', () =>
-    expectByteClean('![[Notion/Areas/Travel/_attachment/Untitled.png]]'));
+    expectByteClean('![[Notion/Areas/Garden/_attachment/Untitled.png]]'));
   it('pdf embed with spaces in the name', () =>
-    expectByteClean('![[Quarterly Report Draft 2026-03-14.pdf]]'));
+    expectByteClean('![[Garden Seed List Draft 2026-03-14.pdf]]'));
   it('two embeds on ONE line each survive', () =>
     expectByteClean('![[a.png]] ![[b.png]]'));
   it('embed sits in a paragraph between text', () =>
     expectByteClean('above\n\n![[Areas/x/_attachment/foo.png]]\n\nbelow'));
   it('unknown extension (.base) still round-trips literally', () =>
-    expectByteClean('![[Notion/Areas/Travel/New database/New database.base]]'));
+    expectByteClean('![[Notion/Areas/Garden/Seed list/Seed list.base]]'));
   it('a real ![alt](url) image is NOT swallowed by the embed rule', () =>
     expectByteClean('![alt text](https://example.com/x.png)'));
 });
@@ -213,7 +213,7 @@ describe('round-trip: callouts (each frozen kind)', () => {
 
 describe('round-trip: tables (owned GFM serializer)', () => {
   it('table with per-column alignment (:-- / :-: / --:)', () =>
-    expectByteClean('| Name | Role | Action |\n| :-- | :-: | --: |\n| Ana | Lead | ship |\n'));
+    expectByteClean('| Name | Role | Action |\n| :-- | :-: | --: |\n| Alice | Baker | knead |\n'));
 
   it('table with no alignment (---)', () =>
     expectByteClean('| A | B |\n| --- | --- |\n| 1 | 2 |\n'));
@@ -237,10 +237,10 @@ describe('round-trip: tables (owned GFM serializer)', () => {
 
   // A cell renders into a scratch buffer, and tiptap-markdown trims each bold or
   // italic mark at offsets it recorded into the output buffer. The cell's offsets
-  // once stayed on the shared stack and were applied to the document's own text:
-  // a `）` in a later cell became `*************` and the note's first line lost
-  // characters (2026-11-09, a real note). Every mark that trims, at the start,
-  // middle and end of a cell, over several rows, with prose around the table.
+  // must not stay on the shared stack: applied to the document's own text, they
+  // overwrite characters in later cells with `*` and drop characters from the
+  // first line. Covers every mark that trims, at the start, middle and end of a
+  // cell, over several rows, with prose around the table.
   describe('marks in body cells leave every other byte alone', () => {
     const marks = ['**bold**', '*italic*', '~~gone~~', '**两个**']
     for (const mark of marks) {
@@ -250,11 +250,11 @@ describe('round-trip: tables (owned GFM serializer)', () => {
           expectByteClean([
             'Intro line before the table.',
             '',
-            '| Plan | Price | Note |',
+            '| Bed | Seeds | Note |',
             '| --- | --- | --- |',
-            `| ${cell(1)} | USD 299（25/月） | plain |`,
-            `| Elite | ${cell(2)} | 1,599（两个） |`,
-            `| Base | 999（一个） | ${cell(3)} |`,
+            `| ${cell(1)} | ROW 120（12/行） | plain |`,
+            `| Beans | ${cell(2)} | 1,200（两袋） |`,
+            `| Peas | 600（一袋） | ${cell(3)} |`,
             '',
             'Outro line after the table.',
           ].join('\n')))
@@ -286,20 +286,20 @@ describe('round-trip: tables (owned GFM serializer)', () => {
         })
       }
     }
-    it('the shape of the 2026-11-09 note: bold rows then plain rows', () =>
+    it('two tables in one note: bold rows then plain rows', () =>
       expectByteClean([
         'A first paragraph that must keep every character.',
         '',
-        '| Part | What | Price | Verdict |',
+        '| Plant | What | Seeds | Spot |',
         '| --- | --- | --- | --- |',
-        '| **Pillow Cover**（有） | 加温控，**需要 Hub** | 999（一个）/ 1,599（两个） | 小众 |',
-        '| Protector | thin | 119 | ok |',
+        '| **Runner Beans**（有） | 爬藤，**需要 Pole** | 600（一袋）/ 1,200（两袋） | 靠墙 |',
+        '| Radish | small | 150 | ok |',
         '',
-        '| Tier | US | CA | Includes |',
+        '| Shelf | Left | Right | Includes |',
         '| --- | --- | --- | --- |',
-        '| Standard | USD 199 | CAD 299 | alarms, **2 年保修** |',
-        '| Enhanced | USD 299 | CAD 399 | Standard + **5 年保修** |',
-        '| Elite | USD 399 | CAD 499 | more |',
+        '| Lower | ROW 10 | BOX 20 | labels, **2 层书架** |',
+        '| Middle | ROW 20 | BOX 30 | Lower + **5 层书架** |',
+        '| Upper | ROW 30 | BOX 40 | more |',
         '',
         'Last line.',
       ].join('\n')))

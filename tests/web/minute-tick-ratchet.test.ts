@@ -1,7 +1,7 @@
 /**
  * No component keeps its own minute tick in state: time labels read the one shared minute clock.
  *
- * 2026-11-23 (task 9bceb9f2): on the Mac app with about 1,169 tasks, the Org page's root
+ * 2026-11-23: on the Mac app with about 1,169 tasks, the Org page's root
  * (useMinuteNow), Home's task list (TodoPanel's `_tick`), the Dashboard, the task views and the
  * Tasks table each set a counter in their own state every 60 s, so every minute the whole page
  * drew again, 100 to 470 ms of main thread, to move a few "5m ago" labels. They now read

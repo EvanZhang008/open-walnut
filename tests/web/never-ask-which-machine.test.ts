@@ -1,11 +1,11 @@
 /**
  * Walnut finds which machine a clicked path is on; it never asks the person to pick one.
  *
- * On 2026-11-23, on a Threads card whose summary's writer Walnut had not recorded, the viewer
- * read "Couldn't find … on home-pc" over a row of machine buttons. Walnut must work out the machine
+ * A "Couldn't find" line over a row of machine buttons leaves the person to do the lookup, for
+ * example on a Threads card whose summary has no recorded writer. Walnut must work out the machine
  * and the task by itself.
  * A writer that is unknown, a session that is gone or cannot be read, or several writers on several
- * machines now look the path up on every machine (files-locate.ts `anywhere`), the task the words
+ * machines look the path up on every machine (files-locate.ts `anywhere`), the task the words
  * belong to first.
  *
  * The class is every surface that, for a path, asks the person which machine has it. This scans
@@ -87,8 +87,8 @@ describe('a clicked path is found, never asked about', () => {
   it('the line for a path no machine had names who was asked and who did not answer, never "this machine" for no one', async () => {
     const { missingPathLine } = await import('../../web/src/hooks/useClickedPathOpener')
     expect(missingPathLine('/a/b', ['Local', 'Dev box'], true)).toBe("Couldn't find /a/b on Local or Dev box.")
-    expect(missingPathLine('/a/b', ['Local'], true, ['home-pc'])).toBe("Couldn't find /a/b on Local. home-pc did not answer, so the file may be there.")
-    expect(missingPathLine('/a/b', [], true, ['home-pc', 'Dev box'])).toBe("Couldn't look for /a/b: home-pc or Dev box did not answer, so the file may be there.")
+    expect(missingPathLine('/a/b', ['Local'], true, ['box-one'])).toBe("Couldn't find /a/b on Local. box-one did not answer, so the file may be there.")
+    expect(missingPathLine('/a/b', [], true, ['box-one', 'Dev box'])).toBe("Couldn't look for /a/b: box-one or Dev box did not answer, so the file may be there.")
     expect(missingPathLine('/a/b', [], true)).toBe("Couldn't look for /a/b: no machine could be asked.")
     expect(missingPathLine('src/a.ts', [], true)).toMatch(/relative path/)
     // A named machine's miss reads as before.

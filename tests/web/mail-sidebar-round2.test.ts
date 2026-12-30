@@ -1,12 +1,11 @@
 /**
  * The arithmetic and the words behind the second review round, each pinned by the case that found it.
  *
- * - THE COLLAPSE ROW'S SECOND NUMBER COUNTS FOLDERS (F2) AND SAYS SO (round 3, N1/C55). It printed the
- *   unread MAIL first ("58 folders, 200 unread" over a hover text saying 6); the bare `6 unread` that
- *   replaced it was then read as six unread messages while the row stood over 202, so the clause names
- *   its unit: `6 with unread`.
- * - THE FIRST NUMBER IS A REMAINDER, so it needs the word `more` (F3). The account has 64 folders and six
- *   are drawn above the line; "58 folders" printed a remainder as if it were a total.
+ * - THE COLLAPSE ROW'S SECOND NUMBER COUNTS FOLDERS (F2) AND SAYS SO (round 3, N1/C55). A count of
+ *   unread MAIL would contradict the hover text, which counts folders, and a bare `5 unread` reads as
+ *   five unread messages, so the clause names its unit: `5 with unread`.
+ * - THE FIRST NUMBER IS A REMAINDER, so it needs the word `more` (F3). With 40 folders and six drawn
+ *   above the line, "34 folders" would print a remainder as if it were a total.
  * - ROLE ROWS KEEP THE SERVER'S ORDER (F6 reversed in round 3, C9). Sorting them into one canonical role
  *   sequence re-ordered every install's rows, including the single account one this slice promised to
  *   leave DOM-identical.
@@ -60,38 +59,38 @@ function rolesB(): MailboxDto[] {
 }
 
 describe('the collapse row says how many folders, and how many hold unread (F2, F3)', () => {
-  it('keeps `more` in both cases, because 58 is a remainder of 64', () => {
-    expect(tailLabel(58, false)).toBe('58 more folders');
+  it('keeps `more` in both cases, because 34 is a remainder of 40', () => {
+    expect(tailLabel(34, false)).toBe('34 more folders');
     expect(tailLabel(1, false)).toBe('1 more folder');
     expect(tailLabel(2, false)).toBe('2 more folders');
     expect(tailLabel(1_284, false)).toBe('1,284 more folders');
-    expect(tailLabel(58, true)).toBe('Show fewer folders');
+    expect(tailLabel(34, true)).toBe('Show fewer folders');
   });
 
   it('counts the FOLDERS that hold unread, never the mail in them', () => {
-    // The measured shape: six of 58 hidden labels hold 200 unread between them. The row says six.
-    expect(tailClause(6)).toBe('6 with unread');
+    // Example: five of 34 hidden labels hold 120 unread between them. The row says five.
+    expect(tailClause(5)).toBe('5 with unread');
     expect(tailClause(1)).toBe('1 with unread');
-    expect(`${tailLabel(58, false)}, ${tailClause(6)}`).toBe('58 more folders, 6 with unread');
+    expect(`${tailLabel(34, false)}, ${tailClause(5)}`).toBe('34 more folders, 5 with unread');
   });
 
   it('has no second clause at all when nothing hidden holds unread, and none when expanded', () => {
     expect(tailClause(0)).toBeNull();
     expect(tailClause(-3)).toBeNull();
-    expect(tailClause(6, true)).toBeNull();
+    expect(tailClause(5, true)).toBeNull();
   });
 
   it('names the unit of the mail count in the hover text, where there is room for it', () => {
-    const title = tailTitle(false, { folders: 6, unread: 200 });
-    expect(title).toBe(`${TAIL_TITLE_COLLAPSED} 6 of them hold unread mail (200 messages).`);
-    // The row's number and the hover text's number are the SAME number, which is the contradiction that
-    // shipped: the element read 200 and its own title read 6.
-    expect(title).toContain(`${tailClause(6)?.split(' ')[0]} of them`);
-    // Singular agrees: `1 of them hold` was a grammar slip in the one case a person is most likely to read.
+    const title = tailTitle(false, { folders: 5, unread: 120 });
+    expect(title).toBe(`${TAIL_TITLE_COLLAPSED} 5 of them hold unread mail (120 messages).`);
+    // The row's number and the hover text's number must be the SAME number, so the element and its own
+    // title never contradict each other.
+    expect(title).toContain(`${tailClause(5)?.split(' ')[0]} of them`);
+    // The verb agrees with a singular count: `1 of them holds`, not `1 of them hold`.
     expect(tailTitle(false, { folders: 1, unread: 1 })).toContain('1 of them holds unread mail (1 message).');
     expect(tailTitle(false, { folders: 2, unread: 9 })).toContain('2 of them hold unread mail (9 messages).');
     expect(tailTitle(false, { folders: 0, unread: 0 })).toBe(TAIL_TITLE_COLLAPSED);
-    expect(tailTitle(true, { folders: 6, unread: 200 })).toBe(TAIL_TITLE_EXPANDED);
+    expect(tailTitle(true, { folders: 5, unread: 120 })).toBe(TAIL_TITLE_EXPANDED);
   });
 });
 
@@ -112,7 +111,7 @@ describe('role rows keep the order the server gave them, in every account (C9)',
 
   it('draws what the server gave, in the pane, for both accounts', () => {
     const mailboxes = {
-      [A]: [...rolesA(), mailbox(A, 'harbour/label/offers', 'other', { name: 'Offers' })],
+      [A]: [...rolesA(), mailbox(A, 'harbour/label/seeds', 'other', { name: 'Seeds' })],
       [B]: rolesB(),
     };
     expect(importantFolders(mailboxes, A, { arrivals: {} }).shown.map((one) => one.mailboxId))
@@ -121,7 +120,7 @@ describe('role rows keep the order the server gave them, in every account (C9)',
       .toEqual(rolesB().map((one) => one.mailboxId));
     // The ordinary label is still the tail's business and never joins the role rows.
     expect(importantFolders(mailboxes, A, { arrivals: {} }).hidden.map((one) => one.mailboxId))
-      .toEqual(['harbour/label/offers']);
+      .toEqual(['harbour/label/seeds']);
   });
 
   it('keeps two folders of one role, and an unknown role, exactly where the server put them', () => {

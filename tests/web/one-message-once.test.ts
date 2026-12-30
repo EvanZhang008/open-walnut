@@ -79,7 +79,7 @@ const withWords = (t: Thread, words: string): Box => t.items.flatMap(boxesIn).fi
 beforeAll(() => requestSwitches(true))
 afterAll(() => requestSwitches(false))
 
-const FLOWERS = 'Did the flowers freeze?', FROZE = 'None of them froze last night.', PAID = 'and who paid for it', YOU = 'You paid for it, 40 in May.'
+const FLOWERS = 'Did the flowers freeze?', FROZE = 'None of them froze last night.', COVER = 'and who covered them up', YOU = 'You covered them, with the old blanket.'
 const ALARM = 'Can the old alarm go off?', DOOR = 'The door has a bell of its own since May.', ROSES = 'and are the roses fine too', BELL = 'The bell rings in the kitchen and on your phone.'
 
 /** A question the node's turn answered. */
@@ -91,11 +91,11 @@ describe('his Reply in a card', () => {
     answered(t, FLOWERS, FROZE)
     if (read) t.ack()
     const before = t.items[0]!.id
-    t.his(PAID, withWords(t, FROZE))
-    expect(seen(t)).toEqual([[[FLOWERS, PAID], [FROZE]]])
+    t.his(COVER, withWords(t, FROZE))
+    expect(seen(t)).toEqual([[[FLOWERS, COVER], [FROZE]]])
     expect(t.items.map((c) => [c.id, c.read])).toEqual([[before, false]])
     t.answer(t.messages[1]!.id, YOU)
-    expect(seen(t)).toEqual([[[FLOWERS, PAID], [FROZE, YOU]]])
+    expect(seen(t)).toEqual([[[FLOWERS, COVER], [FROZE, YOU]]])
     // The same item, his to read again, by one key more.
     expect(t.items.map((c) => [c.id, c.read, c.his])).toEqual([[before, false, false]])
     expect(t.items[0]!.b!.text).toBe(YOU)

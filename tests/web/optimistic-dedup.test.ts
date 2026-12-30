@@ -1,13 +1,12 @@
 /**
- * REGRESSION: optimistic-message dedup vs /compact history rewrite
- * (inc-1783472776601 — "my message stuck at the bottom even after new input").
+ * REGRESSION: optimistic-message dedup vs /compact history rewrite.
  *
- * The dedup scan window is [prevMsgLen, messages.length) — correct while
- * history only grows. /compact REWRITES the JSONL: 4792 messages became 438,
- * so the old window start pointed past the end of the array and the window
- * was empty forever. Delivered optimistic bubbles ("just put all the
- * knowledge…", "/compact") could never match their persisted twins and stayed
- * pinned at the bottom, below newer messages, in the wrong order.
+ * The dedup scan window is [prevMsgLen, messages.length), which is correct
+ * while history only grows. /compact REWRITES the JSONL into a much shorter
+ * one, so the old window start points past the end of the array and the window
+ * stays empty. Delivered optimistic bubbles (a plain prompt, "/compact") then
+ * never match their persisted twins and stay pinned at the bottom, below newer
+ * messages, in the wrong order.
  *
  * Rule pinned here: shrink (messagesLen < prevMsgLen) ⇒ the rewritten array
  * is the new truth ⇒ scan ALL of it.
@@ -39,17 +38,17 @@ describe('dedupeOptimisticMessages', () => {
     expect(out.map(m => m.text)).toEqual(['hi']);
   });
 
-  it('THE incident: /compact shrink still consumes delivered bubbles', () => {
+  it('/compact shrink still consumes delivered bubbles', () => {
     // Pre-compact the client saw thousands of messages; post-compact the
     // rewritten history contains the summary + the user's recent sends.
     const messages = [
       user('This session is being continued from a previous conversation…'),
       user('/compact'),
-      user('just put all the knowledge it need to know'),
-      asst('好, 我先把 SKILL.md 读完'),
+      user('list all the seeds the garden needs'),
+      asst('好, 我先把种子清单读完'),
     ];
-    const optimistic = [opt('just put all the knowledge it need to know'), opt('/compact')];
-    const out = dedupeOptimisticMessages(optimistic, messages, 4792); // stale huge prevMsgLen
+    const optimistic = [opt('list all the seeds the garden needs'), opt('/compact')];
+    const out = dedupeOptimisticMessages(optimistic, messages, 5000); // stale huge prevMsgLen
     expect(out).toEqual([]); // both matched — nothing left pinned at the bottom
   });
 
@@ -214,7 +213,7 @@ describe('dedupeOptimisticMessages — attachment text augmentation', () => {
   const IMG_PREFIX = '[Images attached — use the Read tool to view them]\n- /img/a.png\n\n';
 
   it('matches the persisted AUGMENTED echo via dedupText (bubble is absorbed)', () => {
-    const typed = 'why is the category summary empty?';
+    const typed = 'why is the seed list empty?';
     const persisted = [user(IMG_PREFIX + typed)];
     const bubble = { text: typed, status: 'delivered', queueId: 'qm-1', dedupText: IMG_PREFIX + typed };
 
@@ -223,7 +222,7 @@ describe('dedupeOptimisticMessages — attachment text augmentation', () => {
   });
 
   it('without dedupText an augmented echo does NOT absorb the bubble (the bug)', () => {
-    const typed = 'why is the category summary empty?';
+    const typed = 'why is the seed list empty?';
     const persisted = [user(IMG_PREFIX + typed)];
     const bubble = opt(typed, 'delivered', 'qm-1'); // no dedupText — pre-fix shape
     expect(dedupeOptimisticMessages([bubble], persisted, 0)).toHaveLength(1);
@@ -268,19 +267,19 @@ describe('dedupeOptimisticMessages — attachment text augmentation', () => {
  * proves the whole run from the merged line alone.
  */
 describe('dedupeOptimisticMessages — merged batch (CLI drained N sends into one prompt)', () => {
-  // Verbatim from the incident's canonical JSONL (history idx 1893, 5 lines).
-  const SEG_A = 'also for the filer Cache-level: mandatory TransformFunc projection\n\nin the EO we do filter base don allwolist right';
-  const SEG_B = 'we have another filter on delivery';
-  const SEG_C = 'discus with me first';
+  // SEG_A contains a blank line itself, so the merged history line spans 5 lines.
+  const SEG_A = 'also for the garden Seed-list: sort the packets by sowing month\n\nin the shed we keep the labels on the top shelf right';
+  const SEG_B = 'we have another box of labels';
+  const SEG_C = 'water the beds first';
 
   it('absorbs all three bubbles from the single merged history line', () => {
     const merged = [SEG_A, SEG_B, SEG_C].join('\n');
     const bubbles = [
-      opt(SEG_A, 'delivered', 'qm-xz9sm3'),
-      opt(SEG_B, 'delivered', 'qm-mlrmcv'),
-      opt(SEG_C, 'delivered', 'qm-jdqh2h'),
+      opt(SEG_A, 'delivered', 'qm-000001'),
+      opt(SEG_B, 'delivered', 'qm-000002'),
+      opt(SEG_C, 'delivered', 'qm-000003'),
     ];
-    // Pre-fix this returned all 3 (the exact stuck-bubble screenshot).
+    // Without the join-run pass this returns all 3 and the bubbles stay stuck.
     expect(dedupeOptimisticMessages(bubbles, [user(merged)], 0)).toEqual([]);
   });
 

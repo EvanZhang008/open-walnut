@@ -2,13 +2,12 @@
  * Several sends Claude Code drains into ONE user line: every bubble of the run is
  * absorbed, whichever of their uuids the line carries.
  *
- * inc-1794638780357 (2026-11-14): two messages sent while a turn ran reached the
- * model as one line, the two texts joined by "\n". Claude Code 2.1.322 writes that line
- * under the LAST send's uuid and lists the others in `mergedSendUuids`. The uuid
- * pass (U22, 2026-11-10) proved the second bubble by the line's uuid and retired
- * the line from the text multisets, so the merged-run passes could no longer see
- * it: the first bubble had no evidence left and stayed "Delivered ✓" at the bottom
- * of the timeline, under five later messages.
+ * Messages sent while a turn runs can reach the model as one line, their texts
+ * joined by "\n". Claude Code 2.1.322 writes that line under the LAST send's uuid
+ * and lists the others in `mergedSendUuids`. The uuid pass proves the last bubble
+ * by the line's uuid; if it also retires the line from the text multisets, the
+ * merged-run passes cannot see it, and the earlier bubbles have no evidence left
+ * and stay "Delivered ✓" at the bottom of the timeline, under later messages.
  *
  * Guards: the whole run/anchor/separator matrix below, with and without the
  * line's `mergedUuids`, and a source scan that every place in web/src that
@@ -22,7 +21,7 @@ import { dedupeOptimisticMessages, historyUuidsOf, settleShownByUuid } from '@/c
 import { sendUuidsOfRow } from '@/utils/send-uuids'
 
 const uuid = (n: number) => `22222222-aaaa-4bbb-8ccc-${String(n).padStart(12, '0')}`
-const T0 = Date.UTC(2026, 10, 14, 6, 43, 0)
+const T0 = Date.UTC(2026, 0, 1, 12, 0, 0)
 const at = (s: number) => new Date(T0 + s * 1000).toISOString()
 const user = (text: string, extra: Record<string, unknown> = {}) => ({ role: 'user', text, ...extra })
 const asst = (text: string, s: number) => ({ role: 'assistant', text, timestamp: at(s) })
@@ -30,16 +29,16 @@ const bubble = (text: string, n: number, s: number, extra: Record<string, unknow
   text, status: 'delivered', queueId: `qm-${n}`, userUuid: uuid(n), timestamp: at(s), ...extra,
 })
 
-describe('the incident: two mid-turn sends merged into one line', () => {
-  const A = bubble('cr why is it neede', 1, 27)
-  const B = bubble('is the draft cr done', 2, 34)
+describe('two mid-turn sends merged into one line', () => {
+  const A = bubble('why is the shed red', 1, 27)
+  const B = bubble('is the seed list done', 2, 34)
   const history = [
-    user('bor why u add this?', { msgId: uuid(9), timestamp: at(23) }),
+    user('which beds get water?', { msgId: uuid(9), timestamp: at(23) }),
     asst('first answer', 42),
     // The CLI wrote the merged line under B's uuid, A's in mergedSendUuids.
-    user('cr why is it neede\nis the draft cr done', { msgId: uuid(2), timestamp: at(43) }),
+    user('why is the shed red\nis the seed list done', { msgId: uuid(2), timestamp: at(43) }),
     asst('second answer', 61),
-    user('I meanwhy i create it', { msgId: uuid(10), timestamp: at(132) }),
+    user('now sort the shelf labels', { msgId: uuid(10), timestamp: at(132) }),
     asst('third answer', 141),
   ]
 
@@ -55,12 +54,12 @@ describe('the incident: two mid-turn sends merged into one line', () => {
     expect(dedupeOptimisticMessages([A, B], withMerged, 4)).toEqual([])
     // Exact ids: a bubble whose text no longer reconstructs the line (Walnut wrapped
     // it) is still proven by its own uuid.
-    const wrapped = { ...A, dedupText: '[Images attached]\ncr why is it neede' }
+    const wrapped = { ...A, dedupText: '[Images attached]\nwhy is the shed red' }
     expect(dedupeOptimisticMessages([wrapped, B], withMerged, 4)).toEqual([])
   })
 
   it('a later bubble the history does not hold stays on screen', () => {
-    const C = bubble('what is this tim fix why he ask u i am confused', 3, 165)
+    const C = bubble('which shelf does the returns box go on this week', 3, 165)
     expect(dedupeOptimisticMessages([A, B, C], history, 4)).toEqual([C])
   })
 
@@ -113,7 +112,7 @@ describe('every merged-run shape absorbs exactly its own bubbles', () => {
     expect(dedupeOptimisticMessages(run, history, 0)).toEqual([run[0]])
   })
 
-  // Review finding: the same words sent again right after a merged batch ("ok",
+  // The same words sent again right after a merged batch ("ok",
   // "ok", then "ok") reconstruct the line too; the third is live and must stay.
   for (const listed of [true, false]) {
     for (const third of ['pending', 'parked'] as const) {
@@ -156,7 +155,7 @@ describe('sendUuidsOfRow is the one reader of the uuids a user row stands for', 
 
   it('no file in web/src collects or looks up a row sourceUuid in a set or map by hand', () => {
     // Collecting `sourceUuid` by hand is how a collector forgets `mergedUuids`: the
-    // merged line then proves only one of its sends (inc-1794638780357).
+    // merged line then proves only one of its sends.
     const helper = path.join(WEB_SRC, 'utils/send-uuids.ts')
     const offenders = files(WEB_SRC).filter((f) => f !== helper).flatMap((f) =>
       fs.readFileSync(f, 'utf8').split('\n').flatMap((l, i) =>

@@ -18,16 +18,16 @@ import { growth } from '../../helpers/wall-clock-cures';
 
 describe('global marked inline extensions (registered by @/utils/markdown alone)', () => {
   it('renders legacy [id|label] as a clickable task pill', () => {
-    const html = renderMarkdownWithRefs('Done: [m1k5q7zr8-a3f1|HomeLab / Fix tax filing]');
-    expect(html).toContain('data-task-id="m1k5q7zr8-a3f1"');
+    const html = renderMarkdownWithRefs('Done: [m0a0b0cc0-a0b0|Garden / Water the beds]');
+    expect(html).toContain('data-task-id="m0a0b0cc0-a0b0"');
     expect(html).toContain('class="task-link"');
-    expect(html).toContain('HomeLab / Fix tax filing');
+    expect(html).toContain('Garden / Water the beds');
     // The raw bracket syntax must be consumed, not rendered as text
-    expect(html).not.toContain('[m1k5q7zr8-a3f1|');
+    expect(html).not.toContain('[m0a0b0cc0-a0b0|');
   });
 
   it('escapes HTML in the pill label', () => {
-    const html = renderMarkdownWithRefs('[m1k5q7zr8-a3f1|<b>bold</b> & co]');
+    const html = renderMarkdownWithRefs('[m0a0b0cc0-a0b0|<b>bold</b> & co]');
     expect(html).toContain('&lt;b&gt;bold&lt;/b&gt; &amp; co');
     expect(html).not.toContain('<b>bold</b>');
   });
@@ -79,16 +79,16 @@ describe('global marked inline extensions (registered by @/utils/markdown alone)
 
   // ⚠ PERF pin: start() scans a bounded window and returns a boundary hint.
   // A match sitting far beyond START_SCAN_WINDOW (2048) must still be found
-  // via repeated windowed calls — and complete fast (the 2026-07-23 freeze
-  // was quadratic scanning on ~15KB messages).
+  // via repeated windowed calls, and complete fast: quadratic scanning
+  // freezes the UI on long messages.
   it('finds a task pill beyond the 2KB scan window in long messages (bounded-scan contract)', async () => {
-    const deep = (n: number) => `${'word '.repeat(n)}[m1k5q7zr8-a3f1|Deep Pill] tail`; // n=1200: ~6KB of special-char-free text
-    expect(renderMarkdownWithRefs(deep(1200))).toContain('data-task-id="m1k5q7zr8-a3f1"');
+    const deep = (n: number) => `${'word '.repeat(n)}[m0a0b0cc0-a0b0|Deep Pill] tail`; // n=1200: ~6KB of special-char-free text
+    expect(renderMarkdownWithRefs(deep(1200))).toContain('data-task-id="m0a0b0cc0-a0b0"');
     expect(await growth(deep, renderMarkdownWithRefs, 120)).toBeLessThan(3);
   });
 
   it('tool-result rendering also gets the extensions (same singleton)', () => {
-    const html = renderToolResultWithRefs('created [m1k5q7zr8-a3f1|Quick Task]');
-    expect(html).toContain('data-task-id="m1k5q7zr8-a3f1"');
+    const html = renderToolResultWithRefs('created [m0a0b0cc0-a0b0|Quick Task]');
+    expect(html).toContain('data-task-id="m0a0b0cc0-a0b0"');
   });
 });

@@ -18,7 +18,7 @@ function anchors(html: string): { text: string; title: string | null; attrs: str
   return out;
 }
 
-const LONG_PATH = '/Users/someone/.local/state/open-walnut/tasks/b89f10f0-bdd0-5134/design-t3/index.html';
+const LONG_PATH = '/Users/someone/.local/state/open-walnut/tasks/ab0067cd-bdd0-5134/design-t3/index.html';
 const LONG_URL = 'https://reviews.example.com/projects/acme/changes/4471/revisions/2';
 
 describe('short link labels in a card', () => {

@@ -4,20 +4,20 @@ import { renderNoteMarkdown } from '@/utils/markdown';
 /**
  * Contract for the task-NOTE renderer (renderNoteMarkdown / noteMarked instance).
  * Notes are agent-written technical prose, so two GFM behaviors are retuned
- * (2026-07-19 fix — a real note's `~100 commits … ~25 CRs` pair struck out whole
- * paragraphs, and a literal `<a href>` example rendered as a live anchor):
+ * (otherwise a pair of approximate numbers like `~100 … ~25` strikes out the text
+ * between them, and a literal `<a href>` example renders as a live anchor):
  *  - del requires DOUBLE tildes; a lone `~` stays literal.
  *  - raw inline/block HTML is escaped to visible text (then DOMPurify runs).
  * These pin the custom tokenizer/renderer against marked version bumps.
  */
 describe('renderNoteMarkdown (noteMarked instance)', () => {
-  it('lone tildes (approx numbers) stay literal — no paragraph-wide strikethrough', () => {
+  it('lone tildes (approx numbers) stay literal, no paragraph-wide strikethrough', () => {
     const html = renderNoteMarkdown(
-      'local git UNDERCOUNTS ~100 commits. rollout is ~25 CRs across 15+ accounts.',
+      'seed list UNDERCOUNTS ~100 packets. planting is ~25 trays across 15+ beds.',
     );
     expect(html).not.toContain('<del>');
-    expect(html).toContain('~100 commits');
-    expect(html).toContain('~25 CRs');
+    expect(html).toContain('~100 packets');
+    expect(html).toContain('~25 trays');
   });
 
   it('double-tilde still produces <del>, including single-char content', () => {
@@ -32,9 +32,9 @@ describe('renderNoteMarkdown (noteMarked instance)', () => {
 
   it('a literal <a href> example in prose renders as visible text, not a live anchor', () => {
     const html = renderNoteMarkdown(
-      'every commit is <a href="/packages/PKG/commits/SHA">, header line states "N changes"',
+      'every label is <a href="/shelves/SHELF/labels/ID">, header line states "N labels"',
     );
-    expect(html).not.toMatch(/<a\s+href="\/packages/);
+    expect(html).not.toMatch(/<a\s+href="\/shelves/);
     expect(html).toContain('&lt;a href=');
   });
 
@@ -57,13 +57,13 @@ describe('renderNoteMarkdown (noteMarked instance)', () => {
   /**
    * A markdown comment is the ONE html shape that is dropped rather than escaped.
    * Obsidian hides comments and the global Marked instance loses them to DOMPurify,
-   * so escaping them here made Walnut the only reader that printed them — which is
-   * how a project tracking note's format examples (`<!-- example row: … -->`)
-   * showed up as prose in the project detail pane.
+   * so escaping them here would make Walnut the only reader that prints them, and
+   * a note's format examples (`<!-- example row: ... -->`) would show up as prose
+   * in the project detail pane.
    */
   describe('markdown comments are invisible, like every other reader of these bytes', () => {
     it('drops a block comment instead of printing it', () => {
-      const html = renderNoteMarkdown('## Log\n\n<!-- example: - 2026-09-21 triage: nothing new -->\n');
+      const html = renderNoteMarkdown('## Log\n\n<!-- example: - 2026-01-01 garden: beds watered -->\n');
       expect(html).toContain('<h2>Log</h2>');
       expect(html).not.toContain('&lt;!--');
       expect(html).not.toContain('example:');
@@ -71,11 +71,11 @@ describe('renderNoteMarkdown (noteMarked instance)', () => {
 
     it('keeps a header-only table intact when a comment sits under it', () => {
       const html = renderNoteMarkdown(
-        '| Item | State |\n| --- | --- |\n<!-- example row: | Design review | in progress | -->\n',
+        '| Item | State |\n| --- | --- |\n<!-- example row: | Repaint the shed | in progress | -->\n',
       );
       expect(html).toContain('<th>Item</th>');
       // The comment must not become a visible table row, nor visible text.
-      expect(html).not.toContain('Design review');
+      expect(html).not.toContain('Repaint the shed');
       expect(html).not.toContain('&lt;!--');
     });
 

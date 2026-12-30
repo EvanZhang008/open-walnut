@@ -1,13 +1,11 @@
 /**
  * Every way a note can name a picture draws it, on every notes surface.
  *
- * The reported bug (2026-11-05): images in notes did not show. The vault's
- * editor used the plain TipTap Image node, so a standard markdown image with a
- * relative path, `![](photo.jpeg)` (how Notion exports and most editors write
- * one), was handed to the browser as is and resolved against the app's origin:
- * nothing drew. A real vault held 171 of them, 39 percent-encoded
- * (`Untitled%201.jpeg`), which the server also answered 404. Only `![[embeds]]`
- * worked.
+ * The plain TipTap Image node hands a standard markdown image with a relative
+ * path, `![](photo.jpeg)` (how Notion exports and most editors write one), to
+ * the browser as is. It then resolves against the app's origin and nothing
+ * draws. Relative paths, including percent-encoded ones (`Untitled%201.jpeg`),
+ * must draw just as `![[embeds]]` do.
  *
  * The class is "an image reference a notes surface paints without resolving it".
  * This file pins each member:
@@ -33,7 +31,7 @@ import {
   type ResolveImageSrcContext,
 } from '@/components/notes/extensions/resolved-image';
 
-const NOTE = 'Trips/Spring/Plan.md';
+const NOTE = 'Garden/Spring/Plan.md';
 const VAULT: ResolveImageSrcContext = { notePath: NOTE };
 
 const vault = (p: string, exact = 'note', written = p) => {
@@ -79,9 +77,9 @@ describe('every image form a vault note can hold paints a fetchable src', () => 
   });
 
   it('a relative path is tried beside the note, then from the vault root; a leading slash from the root, then as a file', () => {
-    expect(resolveImageCandidates('/Travel/shared/map.png', VAULT)).toEqual([
-      vault('/Travel/shared/map.png', 'vault'),
-      local('/Travel/shared/map.png'),
+    expect(resolveImageCandidates('/Bakery/shared/map.png', VAULT)).toEqual([
+      vault('/Bakery/shared/map.png', 'vault'),
+      local('/Bakery/shared/map.png'),
     ]);
     expect(resolveImageCandidates('photo.jpeg', VAULT)).toEqual([vault('photo.jpeg'), vault('photo.jpeg', 'vault')]);
     expect(resolveImageCandidates('https://e.com/a.png', VAULT)).toEqual(['https://e.com/a.png']);
@@ -99,8 +97,8 @@ describe('every image form a vault note can hold paints a fetchable src', () => 
 });
 
 it('the HTML form of a resolved picture sets loading before src (WebKit loads at src)', () => {
-  // 2026-11-05, macOS WebKit: TipTap builds this HTML in the page's document, and
-  // a missing picture was asked again on every note switch.
+  // TipTap builds this HTML in the page's document, so with src set first, macOS
+  // WebKit asks for a missing picture again on every note switch.
   const render = (ResolvedImage.config.renderHTML as (this: unknown, p: { HTMLAttributes: Record<string, unknown> }) => [string, Record<string, unknown>])
     .bind({ options: { HTMLAttributes: {}, notePath: NOTE }, storage: {}, editor: undefined });
   const [tag, attrs] = render({ HTMLAttributes: { src: 'photo.jpeg', alt: 'p' } });
@@ -119,37 +117,37 @@ describe('a copied vault image pastes back as the path it was written with', () 
   });
 
   it('into another note it becomes the path from that note, never an /api/ URL', () => {
-    // 2026-11-05 review: a cross-note paste saved `/api/notes-v2/attachment?...`.
+    // A cross-note paste must not save `/api/notes-v2/attachment?...` in the note.
     const from = (src: string) => resolveImageSrc(src, VAULT);
-    expect(unproxyImageSrc(from('photo.jpeg'), { notePath: 'Trips/Summer/Log.md' })).toBe('../Spring/photo.jpeg');
-    expect(unproxyImageSrc(from('Untitled%201.jpeg'), { notePath: 'Home.md' })).toBe('Trips/Spring/Untitled%201.jpeg');
-    expect(unproxyImageSrc(from('../shared/map.png'), { notePath: 'Trips/Spring/Other.md' })).toBe('../shared/map.png');
-    expect(unproxyImageSrc(from('a (1).png'), { notePath: 'Notes/x.md' })).toBe('../Trips/Spring/a%20%281%29.png');
+    expect(unproxyImageSrc(from('photo.jpeg'), { notePath: 'Garden/Summer/Log.md' })).toBe('../Spring/photo.jpeg');
+    expect(unproxyImageSrc(from('Untitled%201.jpeg'), { notePath: 'Home.md' })).toBe('Garden/Spring/Untitled%201.jpeg');
+    expect(unproxyImageSrc(from('../shared/map.png'), { notePath: 'Garden/Spring/Other.md' })).toBe('../shared/map.png');
+    expect(unproxyImageSrc(from('a (1).png'), { notePath: 'Notes/x.md' })).toBe('../Garden/Spring/a%20%281%29.png');
     // A folder name with a space would end a markdown link: encoded.
-    const spaced = resolveImageSrc('p.png', { notePath: 'Spring trip/Plan.md' });
-    expect(unproxyImageSrc(spaced, { notePath: 'Home.md' })).toBe('Spring%20trip/p.png');
+    const spaced = resolveImageSrc('p.png', { notePath: 'Rye order/Plan.md' });
+    expect(unproxyImageSrc(spaced, { notePath: 'Home.md' })).toBe('Rye%20order/p.png');
     // The clipboard may carry it HTML-escaped or as a full URL on this origin.
-    expect(unproxyImageSrc(from('photo.jpeg').replace(/&/g, '&amp;'), { notePath: 'Home.md' })).toBe('Trips/Spring/photo.jpeg');
+    expect(unproxyImageSrc(from('photo.jpeg').replace(/&/g, '&amp;'), { notePath: 'Home.md' })).toBe('Garden/Spring/photo.jpeg');
   });
 
   it('a plain-text paste from another note rebases the written path (ImageClipboard)', () => {
-    expect(rebaseImageSrc('../shared/route%20map.png', 'Travel/Spring trip/A.md', 'Travel/B.md')).toBe('shared/route%20map.png');
-    expect(rebaseImageSrc('photo.png', 'Travel/Spring trip/A.md', 'Travel/Spring trip/C.md')).toBe('photo.png');
+    expect(rebaseImageSrc('../shared/shelf%20map.png', 'Bakery/Rye order/A.md', 'Bakery/B.md')).toBe('shared/shelf%20map.png');
+    expect(rebaseImageSrc('photo.png', 'Bakery/Rye order/A.md', 'Bakery/Rye order/C.md')).toBe('photo.png');
     for (const kept of ['https://e.com/a.png', '/home/dev/a.png', '/api/images/a.png', 'data:image/png;base64,AA']) {
       expect(rebaseImageSrc(kept, 'A/x.md', 'B/y.md')).toBe(kept);
     }
   });
 
   it('the drawn URL names its file, and a paste elsewhere names that file', () => {
-    // 2026-11-05 review: `shared/map.png` in A/Note.md drew the vault-root file
-    // (nothing beside the note); rebased as written it became ../A/shared/map.png.
+    // `shared/map.png` in A/Note.md draws the vault-root file when nothing is beside
+    // the note; rebasing it as written would wrongly give ../A/shared/map.png.
     const fromRoot = vault('shared/map.png', 'vault');
     expect(vaultFileOf(fromRoot)).toBe('shared/map.png');
-    expect(vaultFileOf(vault('../shared/map.png'))).toBe('Trips/shared/map.png');
-    expect(vaultFileOf(vault('Untitled 1.jpeg', 'note', 'Untitled%201.jpeg'))).toBe('Trips/Spring/Untitled 1.jpeg');
+    expect(vaultFileOf(vault('../shared/map.png'))).toBe('Garden/shared/map.png');
+    expect(vaultFileOf(vault('Untitled 1.jpeg', 'note', 'Untitled%201.jpeg'))).toBe('Garden/Spring/Untitled 1.jpeg');
     // The URL that drew names one spelling: a literal % file is that file, never its decoding.
-    expect(vaultFileOf(vault('photo%41.png'))).toBe('Trips/Spring/photo%41.png');
-    expect(unproxyImageSrc(vault('photo%41.png'), { notePath: 'Trips/Summer/Log.md' })).toBe('../Spring/photo%2541.png');
+    expect(vaultFileOf(vault('photo%41.png'))).toBe('Garden/Spring/photo%41.png');
+    expect(unproxyImageSrc(vault('photo%41.png'), { notePath: 'Garden/Summer/Log.md' })).toBe('../Spring/photo%2541.png');
     // A URL that let the server pick (exact=1, or any spelling) names no one file.
     expect(vaultFileOf('/api/notes-v2/attachment?path=a.png&note=n.md&exact=1')).toBeNull();
     expect(vaultFileOf('/api/notes-v2/attachment?path=a.png&note=n.md&exact=note')).toBeNull();
@@ -201,8 +199,8 @@ describe('every notes surface paints images through ResolvedImage', () => {
   });
 
   it('every notes surface that draws a vault picture tells a missing file from an undrawable one', () => {
-    // 2026-11-05 review: the tree's preview drew a broken image for a HEIC
-    // that the inline views showed as "Can't preview here" with a download.
+    // The tree's preview must treat an undrawable HEIC as the inline views do:
+    // "Can't preview here" with a download, not a broken image.
     const notesDir = path.join(WEB_SRC, 'components/notes');
     const code = (f: string) => fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
     // The zoom draws only a picture that already drew in the note (a missing one
@@ -216,7 +214,7 @@ describe('every notes surface paints images through ResolvedImage', () => {
     ]);
     for (const f of drawers) {
       expect(fs.readFileSync(f, 'utf8'), rel(f)).toMatch(/\bfailureOf\(/);
-      // And asks a missing one again when the user comes back (round 6 review).
+      // And asks a missing one again when the user comes back to the page.
       expect(fs.readFileSync(f, 'utf8'), rel(f)).toMatch(/\bonPageReturn\(/);
     }
   });

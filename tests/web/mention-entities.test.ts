@@ -33,7 +33,7 @@ const storeTask = (over: Partial<Task>): Task => ({
   ...over,
 } as Task);
 
-const SESSION = '9af9e0b9-1111-2222-3333-444444444444';
+const SESSION = 'ab0307cd-1111-2222-3333-444444444444';
 
 describe('taskEntity', () => {
   it('a task that never ran: phase · project, idle', () => {

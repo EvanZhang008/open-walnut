@@ -4,9 +4,8 @@ import { renderMarkdownWithRefs, renderNoteMarkdown, markdownToRichHtml } from '
 /**
  * Contract: `**加粗句。**下一句` renders bold in CJK prose.
  *
- * The reported bug (2026-09-01, screenshot of a session reply): four literal
- * asterisks in the middle of a paragraph — `**便签的比喻还成立。**之前我说:`. Not a
- * regression and not a marked bug: CommonMark closes `**` only on a RIGHT-FLANKING
+ * Without the extension, `**种子清单还能用。**接下来看:` shows four literal asterisks in
+ * the middle of a paragraph. That is not a marked bug: CommonMark closes `**` only on a RIGHT-FLANKING
  * run, and a run preceded by punctuation and followed by a letter is not
  * right-flanking. English earns that rule (`**a.**b` is ambiguous). Chinese does
  * not: a bold sentence ends in `。` or `?` and the next sentence starts
@@ -22,15 +21,15 @@ function inline(md: string): string {
   return renderMarkdownWithRefs(md).replace(/^<p>/, '').replace(/<\/p>\n?$/, '').trim();
 }
 
-describe('the reported shapes now bold', () => {
-  it('the exact reported clause', () => {
-    expect(inline('**便签的比喻还成立,错的是"谁在改便签"。**之前我说:host 表那边一直在变'))
-      .toBe('<strong>便签的比喻还成立,错的是&quot;谁在改便签&quot;。</strong>之前我说:host 表那边一直在变');
+describe('CJK sentences closed by punctuation render bold', () => {
+  it('a clause with halfwidth quotes that ends in a full stop', () => {
+    expect(inline('**种子清单还能用,缺的是"谁来浇花坛"。**接下来看:shed 那边还没有刷漆'))
+      .toBe('<strong>种子清单还能用,缺的是&quot;谁来浇花坛&quot;。</strong>接下来看:shed 那边还没有刷漆');
   });
 
-  it('a halfwidth question mark inside Chinese prose (the second reported clause)', () => {
-    expect(inline('**那和 STRICT_DNS 还有什么区别?**区别在"一张便签"还是"整张表":'))
-      .toBe('<strong>那和 STRICT_DNS 还有什么区别?</strong>区别在&quot;一张便签&quot;还是&quot;整张表&quot;:');
+  it('a halfwidth question mark inside Chinese prose', () => {
+    expect(inline('**那和 SHELF_LABEL 还有什么区别?**区别在"一张标签"还是"整排书":'))
+      .toBe('<strong>那和 SHELF_LABEL 还有什么区别?</strong>区别在&quot;一张标签&quot;还是&quot;整排书&quot;:');
   });
 
   it('every punctuation mark a Chinese sentence can end on', () => {
@@ -44,8 +43,8 @@ describe('the reported shapes now bold', () => {
   });
 
   it('keeps inline code inside the bold run', () => {
-    expect(inline('**配置带 `DnsRefreshRate: 15s`。**而 Envoy 是定时器驱动的'))
-      .toBe('<strong>配置带 <code>DnsRefreshRate: 15s</code>。</strong>而 Envoy 是定时器驱动的');
+    expect(inline('**配置带 `OvenTimer: 15s`。**而 Lighthouse 是手动点亮的'))
+      .toBe('<strong>配置带 <code>OvenTimer: 15s</code>。</strong>而 Lighthouse 是手动点亮的');
   });
 
   it('reaches the notes renderer and the copy-as-rich-text path too', () => {

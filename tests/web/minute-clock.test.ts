@@ -1,7 +1,7 @@
 /**
  * The shared minute clock (web/src/utils/minute-clock.ts) and structural sharing
  * (web/src/utils/keep-equal.ts), the two pieces that keep a minute and a task update from
- * drawing whole pages (2026-11-23, task 9bceb9f2; browser guard:
+ * drawing whole pages (2026-11-23; browser guard:
  * tests/e2e/browser/org-home-redraw-budget.spec.ts).
  *
  *  - the clock fires on the wall minute, runs only while subscribed, and sleeps while hidden

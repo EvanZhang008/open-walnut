@@ -84,12 +84,12 @@ describe('a row in the notification center', () => {
     }
     // A session nobody titled reads by its short id, as the toast names it.
     expect(feedRowSource({ sessionId: 'abc12345-6789-0000' }).text).toBe('Session abc12345\u2026');
-    const fork = feedRowSource({ sessionTitle: 'Fork of Session: walnut \u2014 Claude finished the response', host: 'local', sessionId: 'cffc7f02-1111' });
+    const fork = feedRowSource({ sessionTitle: 'Fork of Session: walnut \u2014 Claude finished the response', host: 'local', sessionId: 'ab0211cd-1111' });
     // A fork reads by its own name, as its avatar does, never by the machine prefix (2026-11-22 review).
     expect(fork.text).toBe('walnut \u2014 Claude finished the response');
     expect(fork.detail).toContain('Session: Fork of Session');
     expect(fork.detail).toContain('Host: This Mac');
-    expect(feedRowSource({ sessionTitle: 'cffc7f02-aaaa-bbbb' }).text).toBeNull();
+    expect(feedRowSource({ sessionTitle: 'ab0211cd-aaaa-bbbb' }).text).toBeNull();
     expect(feedRowSource({ project: 'Walnut' })).toEqual({ text: 'Walnut', detail: null });
     expect(feedRowSource({ sessionTitle: 'Walnut', project: 'Walnut' }).text).toBe('Walnut');
     expect(feedRowSource({})).toEqual({ text: null, detail: null });
@@ -99,9 +99,9 @@ describe('a row in the notification center', () => {
     expect(avatarName('Fork of Session: garden \u2014 the chart draft')).toBe('garden \u2014 the chart draft');
     expect(avatarName('Fork of Session: Fork of Session: garden')).toBe('garden');
     expect(avatarName('Fix the login')).toBe('Fix the login');
-    expect(avatarName('cffc7f02-1111-2222')).toBe('');
-    expect(avatarName('cffc7f02\u2026')).toBe('');
-    expect(avatarName('Fork of Session: cffc7f02')).toBe('');
+    expect(avatarName('ab0211cd-1111-2222')).toBe('');
+    expect(avatarName('ab0211cd\u2026')).toBe('');
+    expect(avatarName('Fork of Session: ab0211cd')).toBe('');
     expect(avatarName(undefined)).toBe('');
   });
 });

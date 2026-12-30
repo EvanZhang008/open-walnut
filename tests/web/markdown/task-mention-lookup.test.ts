@@ -15,13 +15,13 @@ import { isTaskLookupToken, isTaskPrefixToken, taskTokensIn } from '@/utils/task
  * Every task a chat message names reads as the task's name and is clickable.
  * On 2026-10-31 an Org chat was seen to cite tasks three ways the old
  * renderer left as raw text or as an id pill: a full id beside its title, an
- * id's first segment ("Ask here is being changed by mvkghc5v"), and a synced
- * task's UUID prefix ("the Chat order task (2ac88910)"). Ids are invented in
+ * id's first segment ("Ask here is being changed by mab115cd"), and a synced
+ * task's UUID prefix ("the Chat order task"). Ids are invented in
  * the real shapes; CJK test data is escaped.
  */
 
-const SHORT = 'mvkghc5v-278c';
-const UUID = '2ac88910-c19a-566b-a690-10048f4e1d02';
+const SHORT = 'mab115cd-a115';
+const UUID = 'ab0020cd-1111-5111-a111-000000000020';
 const T_SHORT = 'Ask here thread layout';
 const T_UUID = 'Chat order';
 
@@ -30,20 +30,20 @@ const pills = (html: string, id: string) =>
 
 describe('task id shapes', () => {
   it('a prefix needs 7+ characters and a letter; only one with a digit is ever looked up', () => {
-    expect(isTaskPrefixToken('mvkghc5v')).toBe(true);
-    expect(isTaskPrefixToken('2ac88910')).toBe(true);
+    expect(isTaskPrefixToken('mab115cd')).toBe(true);
+    expect(isTaskPrefixToken('ab0020cd')).toBe(true);
     // An all-letter time segment is a real id shape (about one in fourteen): matched against the list only.
     expect(isTaskPrefixToken('mpwidref')).toBe(true);
     expect(isTaskLookupToken('mpwidref')).toBe(false);
     expect(isTaskLookupToken('because')).toBe(false);
-    expect(isTaskLookupToken('mvkghc5v')).toBe(true);
+    expect(isTaskLookupToken('mab115cd')).toBe(true);
     expect(isTaskPrefixToken('20261031')).toBe(false);
     expect(isTaskPrefixToken('ab12')).toBe(false);
   });
 
   it('finds tokens standing alone, never inside paths, files, addresses or longer ids', () => {
-    expect(taskTokensIn(`by mvkghc5v, see ${UUID} and \u4EFB\u52A1\uFF082ac88910\uFF09`)).toEqual(['mvkghc5v', UUID, '2ac88910']);
-    expect(taskTokensIn('/tmp/mvkghc5v/x mvkghc5v.json a@mvkghc5v mvkghc5v_x')).toEqual([]);
+    expect(taskTokensIn(`by mab115cd, see ${UUID} and \u4EFB\u52A1\uFF08ab0020cd\uFF09`)).toEqual(['mab115cd', UUID, 'ab0020cd']);
+    expect(taskTokensIn('/tmp/mab115cd/x mab115cd.json a@mab115cd mab115cd_x')).toEqual([]);
   });
 });
 
@@ -60,14 +60,14 @@ describe('prefixes and UUIDs resolve against the task list', () => {
 
   it('the reported Org chat lines read as names', () => {
     const html = renderMarkdownWithRefs(
-      '\u8FD9\u4E2A\u95EE\u9898\u4EA4\u7ED9 Chat order \u4EFB\u52A1\uFF082ac88910\uFF09\u3002Ask here \u6B63\u7531 mvkghc5v \u5728\u6539\u3002',
+      '\u8FD9\u4E2A\u95EE\u9898\u4EA4\u7ED9 Chat order \u4EFB\u52A1\uFF08ab0020cd\uFF09\u3002Ask here \u6B63\u7531 mab115cd \u5728\u6539\u3002',
     );
     expect(pills(html, UUID)).toEqual([`<a href="/tasks/${UUID}" class="task-link" data-task-id="${UUID}" title="Walnut / ${T_UUID}">${T_UUID}</a>`]);
     expect(pills(html, SHORT)).toEqual([expect.stringContaining(`>${T_SHORT}</a>`)]);
   });
 
   it('a full UUID and a two-segment prefix link too; an ambiguous prefix stays text', () => {
-    const html = renderMarkdownWithRefs(`${UUID} and 2ac88910-c19a, but mvaaaaa1 is two tasks`);
+    const html = renderMarkdownWithRefs(`${UUID} and ab0020cd-1111, but mvaaaaa1 is two tasks`);
     expect(pills(html, UUID)).toHaveLength(2);
     expect(html).toContain('but mvaaaaa1 is two tasks');
   });
@@ -76,15 +76,15 @@ describe('prefixes and UUIDs resolve against the task list', () => {
     // Not a segment boundary: a hash that happens to start the same way.
     expect(renderMarkdownWithRefs('commit 2ac8891 landed')).not.toContain('<a ');
     // Inside longer code the token stays as written, linked in place.
-    const code = renderMarkdownWithRefs('`walnut task show mvkghc5v`');
+    const code = renderMarkdownWithRefs('`walnut task show mab115cd`');
     expect(code).toContain(`<code>walnut task show <a href="/tasks/${SHORT}" class="task-link task-link-code"`);
-    expect(code).toContain('>mvkghc5v</a></code>');
+    expect(code).toContain('>mab115cd</a></code>');
   });
 
   it('task-ref: empty id is plain text, a prefix id names the full task', () => {
     expect(entityRefsToHtml('<task-ref id="" label="Some task"/>')).toBe('Some task');
     expect(entityRefsToHtml('<task-ref id=""/>')).toBe('');
-    expect(entityRefsToHtml('<task-ref id="mvkghc5v" label="old words"/>')).toContain(`data-task-id="${SHORT}"`);
+    expect(entityRefsToHtml('<task-ref id="mab115cd" label="old words"/>')).toContain(`data-task-id="${SHORT}"`);
     expect(entityRefsToHtml('<task-ref id="TBD" label="later"/>')).toBe('later');
     // Letters only and not in the list: no lookup will ever name it, so it is text now.
     expect(entityRefsToHtml('<task-ref id="mvnothere" label="Words"/>')).toBe('Words');

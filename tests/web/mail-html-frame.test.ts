@@ -139,8 +139,8 @@ describe('buildMailSrcdoc', () => {
    *
    * The first answer, a stylesheet rule dropping every declared width (`width: auto !important`),
    * fitted the paper and broke every card: a card is a stack of one-row 610px tables whose cells
-   * carry the side borders, and `auto` shrank each row to its own content (measured 82 to 977px on
-   * one account notice, eighteen tables, one intended width). So the frame carries no table width
+   * carry the side borders, and `auto` shrinks each row to its own content, so rows meant to share
+   * one width all end up different. So the frame carries no table width
    * rule and no table margin at all; the fit is `fitFixedTable`'s `min()` in the string pass,
    * tested below.
    */
@@ -301,8 +301,8 @@ describe('a fixed-width table fits the paper without losing its width', () => {
 });
 
 /**
- * Other declarations that hold the paper open the same way (2026-11-24: a pricing notice's 600px
- * wrapper also said `min-width:600px`, so its fitted width yielded and the minimum did not).
+ * Other declarations that hold the paper open the same way: when a 600px wrapper also says
+ * `min-width:600px`, its fitted width yields and the minimum does not.
  */
 describe('a pixel minimum or a box width fits the paper too', () => {
   it('drops a collapsing table\'s side padding in the frame, which WebKit adds to the scroll width', () => {
@@ -327,7 +327,7 @@ describe('a pixel minimum or a box width fits the paper too', () => {
   it('gives a box auto width, capped at its pixel width and held at it while the paper allows', () => {
     expect(hardenMailHtml('<div style="width: 400px; color: #333">x</div>'))
       .toContain('<div style="color: #333;width:auto !important;max-width:400px !important;min-width:min(400px,100%) !important">');
-    // The sign-in notice's button: 280px of content plus 60px of padding and 1px of border each side.
+    // A padded button: 280px of content plus 60px of padding and 1px of border each side.
     expect(hardenMailHtml('<a href="https://example.invalid/r" style="padding: 12px 60px; border: 1px solid #308bbf; display: inline-block; width: 280px">Review</a>'))
       .toContain('max-width:280px !important;min-width:min(280px,100% - 122px) !important');
     // The sender's own smaller cap stays the cap.
@@ -459,8 +459,8 @@ describe('a blocked remote image is its alt text, not a broken frame', () => {
   });
 
   it('keeps Unicode alt text as written', () => {
-    // A Chinese newsletter's banner alt ("account funded"), escaped so this file stays ASCII.
-    const alt = '\u8d44\u91d1\u5df2\u5230\u8d26';
+    // A Chinese banner alt ("garden seed list"), escaped so this file stays ASCII.
+    const alt = '\u82b1\u56ed\u79cd\u5b50\u5355';
     expect(holdRemoteImages(`<img src="https://cdn.example.invalid/b.png" alt="${alt}">`)).toContain(alt);
   });
 });

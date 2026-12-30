@@ -6,11 +6,11 @@ import { growth } from '../../helpers/wall-clock-cures';
  * A markdown link whose destination is a LOCAL path renders as one file-link
  * carrying the model's label, not as literal brackets around a bare path link.
  *
- * The 2026-09-15 report, verbatim shape: the model wrote
- * `[eventprocessor.go:58-75](/repo/.../eventprocessor.go#L58)` inside CJK prose
- * (full-width parentheses U+FF08/U+FF09) and the screen showed
- * `[eventprocessor.go:58-75](` + a path link + `#L58))`. The absolute-path
- * pre-pass had rewritten the destination before marked saw the link. Same on the
+ * The shape to support: the model writes
+ * `[seedcatalog.go:58-75](/repo/.../seedcatalog.go#L58)` inside CJK prose
+ * (full-width parentheses U+FF08/U+FF09). The screen must not show
+ * `[seedcatalog.go:58-75](` + a path link + `#L58))`, which happens if the
+ * absolute-path pre-pass rewrites the destination before marked sees the link. Same on the
  * rich path, since both share renderMarkdownWithRefs.
  *
  * Division of labour under test: filePathsToHtml only FENCES link spans; marked
@@ -18,25 +18,25 @@ import { growth } from '../../helpers/wall-clock-cures';
  * whether the destination is a local path (fileLinkAttrsForDestination).
  */
 
-const ABS = '/workplace/acme/hub/src/pkg/eventprocessor/eventprocessor.go';
+const ABS = '/Users/alice/hub/src/pkg/seedcatalog/seedcatalog.go';
 const CWD = '/repo';
-// CJK test data as escapes: U+FF08/U+FF09 are the full-width parentheses of the
-// report, U+51E0... is the surrounding prose.
-const CJK_BEFORE = '\u51E0\u767E\u5FAE\u79D2\u5185 transform+\u5199\u5B8C\uFF08';
-const CJK_AFTER = '\uFF09\uFF0C\u800C\u540C\u4E00\u4E2A pod';
+// CJK test data as escapes: U+FF08/U+FF09 are the full-width parentheses around
+// the link, U+51E0... is the surrounding prose.
+const CJK_BEFORE = '\u51E0\u5929\u4E4B\u5185\u5C31 timer+\u5199\u5B8C\uFF08';
+const CJK_AFTER = '\uFF09\uFF0C\u800C\u540C\u4E00\u4E2A bed';
 
 /** Number of anchor OPEN tags in a rendered string. */
 const anchors = (html: string) => (html.match(/<a[\s>]/gi) ?? []).length;
 
-describe('markdown link to a local path (the report)', () => {
-  const md = `${CJK_BEFORE}[eventprocessor.go:58-75](${ABS}#L58)${CJK_AFTER}`;
+describe('markdown link to a local path (line-range label in CJK prose)', () => {
+  const md = `${CJK_BEFORE}[seedcatalog.go:58-75](${ABS}#L58)${CJK_AFTER}`;
 
   it('renders ONE file-link with the label as text and #L58 as the line', () => {
     const html = renderMarkdownWithRefs(md);
     expect(anchors(html)).toBe(1);
-    expect(html).toContain(`<a class="file-link" data-file-path="${ABS}" data-file-line="58" href="#">eventprocessor.go:58-75</a>`);
+    expect(html).toContain(`<a class="file-link" data-file-path="${ABS}" data-file-line="58" href="#">seedcatalog.go:58-75</a>`);
     // No link syntax leaks around the anchor.
-    expect(html).not.toContain('[eventprocessor.go');
+    expect(html).not.toContain('[seedcatalog.go');
     expect(html).not.toContain('](');
     expect(html).not.toContain('#L58');
     // The surrounding CJK parentheses stay where the model put them.
@@ -80,16 +80,16 @@ describe('destination shapes that become a file-link', () => {
   });
 
   it('a heading fragment opens the file (headings are not addressable in the viewer)', () => {
-    const html = renderMarkdownWithRefs('[Menus](/workplace/acme/hub/web/src/AGENTS.md#menus--overlays--hard-rules)');
-    expect(html).toContain('<a class="file-link" data-file-path="/workplace/acme/hub/web/src/AGENTS.md" href="#">Menus</a>');
+    const html = renderMarkdownWithRefs('[Menus](/Users/alice/hub/web/src/AGENTS.md#menus--overlays--hard-rules)');
+    expect(html).toContain('<a class="file-link" data-file-path="/Users/alice/hub/web/src/AGENTS.md" href="#">Menus</a>');
     const rel = renderMarkdownWithRefs('[Testing](./docs/reference/testing-pipeline.md#tiers)', CWD);
     expect(rel).toContain(`<a class="file-link" data-rel-path="docs/reference/testing-pipeline.md" data-cwd="${CWD}" href="#">Testing</a>`);
   });
 
   it('absolute directory, with and without a trailing slash', () => {
-    for (const dest of ['/workplace/acme/hub/src', '/workplace/acme/hub/src/']) {
+    for (const dest of ['/Users/alice/hub/src', '/Users/alice/hub/src/']) {
       const html = renderMarkdownWithRefs(`[src](${dest})`);
-      expect(html).toContain('<a class="file-link" data-file-path="/workplace/acme/hub/src" href="#">src</a>');
+      expect(html).toContain('<a class="file-link" data-file-path="/Users/alice/hub/src" href="#">src</a>');
       expect(anchors(html)).toBe(1);
     }
   });
@@ -100,8 +100,8 @@ describe('destination shapes that become a file-link', () => {
   });
 
   it('relative paths carry rel + cwd (resolution happens on click)', () => {
-    const html = renderMarkdownWithRefs('[ctl](src/pkg/eventcontroller.go:1041) and [readme](./README.md) and [core](src/core)', CWD);
-    expect(html).toContain(`<a class="file-link" data-rel-path="src/pkg/eventcontroller.go" data-cwd="${CWD}" data-file-line="1041" href="#">ctl</a>`);
+    const html = renderMarkdownWithRefs('[lbl](src/pkg/shelflabels.go:1200) and [readme](./README.md) and [core](src/core)', CWD);
+    expect(html).toContain(`<a class="file-link" data-rel-path="src/pkg/shelflabels.go" data-cwd="${CWD}" data-file-line="1200" href="#">lbl</a>`);
     expect(html).toContain(`<a class="file-link" data-rel-path="README.md" data-cwd="${CWD}" href="#">readme</a>`);
     expect(html).toContain(`<a class="file-link" data-rel-path="src/core" data-cwd="${CWD}" href="#">core</a>`);
     expect(anchors(html)).toBe(3);
@@ -114,35 +114,35 @@ describe('destination shapes that become a file-link', () => {
   });
 
   it('a link to an image marked does NOT render inline (svg) opens in the Files panel', () => {
-    const html = renderMarkdownWithRefs('[logo](/workplace/acme/hub/assets/logo.svg)');
-    expect(html).toContain('<a class="file-link" data-file-path="/workplace/acme/hub/assets/logo.svg" href="#">logo</a>');
+    const html = renderMarkdownWithRefs('[logo](/Users/alice/hub/assets/logo.svg)');
+    expect(html).toContain('<a class="file-link" data-file-path="/Users/alice/hub/assets/logo.svg" href="#">logo</a>');
     expect(anchors(html)).toBe(1);
   });
 
   it("CommonMark's angle-bracket destination carries spaces, a parenthesized tag and an apostrophe", () => {
-    const p = "/Users/me/.open-walnut/notes/Projects/Marina Renewal/2026-08-08 Bob's Status Ping to Acme (draft).md";
-    const html = renderMarkdownWithRefs(`draft: [status ping](<${p}>)`);
-    expect(html).toContain(`<a class="file-link" data-file-path="${p}" href="#">status ping</a>`);
+    const p = "/Users/me/.open-walnut/notes/Projects/Village Library/2026-01-01 Bob's Shelf Labels for Alice (draft).md";
+    const html = renderMarkdownWithRefs(`draft: [shelf labels](<${p}>)`);
+    expect(html).toContain(`<a class="file-link" data-file-path="${p}" href="#">shelf labels</a>`);
     expect(anchors(html)).toBe(1);
   });
 
   it('a bare destination with spaces is not a link to marked, so the text stays literal and its path links as before', () => {
-    const p = '/Users/me/.open-walnut/notes/Projects/Marina Renewal/H1 2026 Overview.md';
-    const html = renderMarkdownWithRefs(`draft: [status ping](${p})`);
-    expect(html).toContain('[status ping](<a class="file-link"');
+    const p = '/Users/me/.open-walnut/notes/Projects/Village Library/Returns Box Overview.md';
+    const html = renderMarkdownWithRefs(`draft: [shelf labels](${p})`);
+    expect(html).toContain('[shelf labels](<a class="file-link"');
     expect(html).toContain(`data-file-path="${p}"`);
     expect(anchors(html)).toBe(1);
   });
 
   it('CJK in label and destination', () => {
-    const p = '/Users/me/.open-walnut/notes/Areas/\u804C\u4E1A/\u534A\u5E74\u603B\u7ED3.md';
-    const html = renderMarkdownWithRefs(`\u89C1 [\u534A\u5E74\u603B\u7ED3](${p})`);
-    expect(html).toContain(`<a class="file-link" data-file-path="${p}" href="#">\u534A\u5E74\u603B\u7ED3</a>`);
+    const p = '/Users/me/.open-walnut/notes/Areas/\u82B1\u56ED/\u79CD\u5B50\u6E05\u5355.md';
+    const html = renderMarkdownWithRefs(`\u89C1 [\u79CD\u5B50\u6E05\u5355](${p})`);
+    expect(html).toContain(`<a class="file-link" data-file-path="${p}" href="#">\u79CD\u5B50\u6E05\u5355</a>`);
   });
 
   it('a title after the destination rides along as the title attribute', () => {
-    const html = renderMarkdownWithRefs(`[x](${ABS} "Event processor")`);
-    expect(html).toContain(`<a class="file-link" data-file-path="${ABS}" title="Event processor" href="#">x</a>`);
+    const html = renderMarkdownWithRefs(`[x](${ABS} "Seed catalog")`);
+    expect(html).toContain(`<a class="file-link" data-file-path="${ABS}" title="Seed catalog" href="#">x</a>`);
   });
 
   it('an empty label shows the destination as written', () => {
@@ -164,8 +164,8 @@ describe('destination shapes that become a file-link', () => {
   });
 
   it('label markdown survives: a code-span label renders as <code> INSIDE the one anchor', () => {
-    const html = renderMarkdownWithRefs(`see [\`src/pkg/eventprocessor.go\`](${ABS})`, CWD);
-    expect(html).toContain(`<a class="file-link" data-file-path="${ABS}" href="#"><code>src/pkg/eventprocessor.go</code></a>`);
+    const html = renderMarkdownWithRefs(`see [\`src/pkg/seedcatalog.go\`](${ABS})`, CWD);
+    expect(html).toContain(`<a class="file-link" data-file-path="${ABS}" href="#"><code>src/pkg/seedcatalog.go</code></a>`);
     // linkifyPathsInCode must not grow a second anchor inside the first.
     expect(anchors(html)).toBe(1);
   });
@@ -177,9 +177,9 @@ describe('destination shapes that become a file-link', () => {
   });
 
   it('several links and a bare path in one paragraph, in order', () => {
-    const html = renderMarkdownWithRefs(`[a](${ABS}#L1), then /workplace/acme/hub/README.md, then [b](/workplace/acme/hub/docs/guide.md)`);
+    const html = renderMarkdownWithRefs(`[a](${ABS}#L1), then /Users/alice/hub/README.md, then [b](/Users/alice/hub/docs/guide.md)`);
     const order = [...html.matchAll(/href="#">([^<]+)<\/a>/g)].map((m) => m[1]);
-    expect(order).toEqual(['a', '/workplace/acme/hub/README.md', 'b']);
+    expect(order).toEqual(['a', '/Users/alice/hub/README.md', 'b']);
   });
 });
 
@@ -194,10 +194,10 @@ describe('links that stay ordinary links', () => {
   });
 
   it('a path in the LABEL of an external link is not linkified (no nested anchors)', () => {
-    const html = renderMarkdownWithRefs('[/workplace/acme/hub/src/x.ts](https://github.com/acme/hub/blob/main/src/x.ts)', CWD);
+    const html = renderMarkdownWithRefs('[/Users/alice/hub/src/x.ts](https://github.com/acme/hub/blob/main/src/x.ts)', CWD);
     expect(anchors(html)).toBe(1);
     expect(html).toContain('href="https://github.com/acme/hub/blob/main/src/x.ts"');
-    expect(html).toContain('>/workplace/acme/hub/src/x.ts</a>');
+    expect(html).toContain('>/Users/alice/hub/src/x.ts</a>');
     expect(html).not.toContain('file-link');
   });
 
@@ -238,10 +238,10 @@ describe('links that stay ordinary links', () => {
   });
 
   it('a relative destination with no cwd is left to marked (nothing to resolve against)', () => {
-    const html = renderMarkdownWithRefs('[ctl](src/pkg/eventcontroller.go:1041)');
+    const html = renderMarkdownWithRefs('[lbl](src/pkg/shelflabels.go:1200)');
     expect(anchors(html)).toBe(1);
     expect(html).not.toContain('file-link');
-    expect(html).toContain('>ctl</a>');
+    expect(html).toContain('>lbl</a>');
   });
 
   it.each([
@@ -249,7 +249,7 @@ describe('links that stay ordinary links', () => {
     ['a single-segment file (the resolver would answer with any same-named file)', '[readme](README.md)'],
     ['a relative file outside the code extensions, like the bare-path pass', '[report](out/summary.docx)'],
     ['a relative image, like the bare-path pass', '[shot](assets/logo.png)'],
-    ['an extensionless directory with spaces (declined, like the bare-path pass)', '[r](</workplace/acme/hub/notes/Report (2024)>)'],
+    ['an extensionless directory with spaces (declined, like the bare-path pass)', '[r](</Users/alice/hub/notes/Report (2024)>)'],
   ])('%s is left to marked', (_name, md) => {
     const html = renderMarkdownWithRefs(md, CWD);
     expect(anchors(html)).toBe(1);
@@ -258,8 +258,8 @@ describe('links that stay ordinary links', () => {
   });
 
   it('prose in parentheses after a bracketed word is not a link; the paths inside it link as before', () => {
-    const html = renderMarkdownWithRefs('Fixed [1](see /workplace/acme/hub/src/a.ts and /workplace/acme/hub/src/b.ts for details) today.', CWD);
-    expect(html).toContain('[1](see <a class="file-link" data-file-path="/workplace/acme/hub/src/a.ts"');
+    const html = renderMarkdownWithRefs('Fixed [1](see /Users/alice/hub/src/a.ts and /Users/alice/hub/src/b.ts for details) today.', CWD);
+    expect(html).toContain('[1](see <a class="file-link" data-file-path="/Users/alice/hub/src/a.ts"');
     expect(html).toContain('for details) today.');
     expect(anchors(html)).toBe(2);
   });
@@ -273,7 +273,7 @@ describe('links that stay ordinary links', () => {
   it('an image whose source has a non-image extension is not rewritten either', () => {
     // Before, only the extension filter kept image sources intact; a `.md` source
     // was linkified inside the parentheses and the image syntax fell apart.
-    const html = renderMarkdownWithRefs('![diagram](/workplace/acme/hub/docs/flow.svg.md)');
+    const html = renderMarkdownWithRefs('![diagram](/Users/alice/hub/docs/flow.svg.md)');
     expect(html).toContain('<img');
     expect(html).not.toContain('file-link');
     expect(html).not.toContain('![');
@@ -306,7 +306,7 @@ describe('the pre-pass fence', () => {
 
 describe('code spans next to anchors (linkifyPathsInCode)', () => {
   it('a stray </a> before a code-label link does not produce a nested anchor', () => {
-    const html = renderMarkdownWithRefs(`stray </a> then [\`src/lib/util.ts\`](/workplace/acme/hub/src/lib/util.ts)`, CWD);
+    const html = renderMarkdownWithRefs(`stray </a> then [\`src/lib/util.ts\`](/Users/alice/hub/src/lib/util.ts)`, CWD);
     expect(anchors(html)).toBe(1);
     expect(html).toContain('<code>src/lib/util.ts</code></a>');
   });
@@ -348,8 +348,8 @@ describe('attribute safety', () => {
   });
 
   it('an ampersand in a path is escaped in the attribute and decodes back to the path', () => {
-    const html = renderMarkdownWithRefs('[x](/workplace/acme/hub/a&b.md)');
-    expect(html).toContain('data-file-path="/workplace/acme/hub/a&amp;b.md"');
+    const html = renderMarkdownWithRefs('[x](/Users/alice/hub/a&b.md)');
+    expect(html).toContain('data-file-path="/Users/alice/hub/a&amp;b.md"');
   });
 
   it('a raw </a> in the label cannot close the file-link early', () => {

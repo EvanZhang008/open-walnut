@@ -74,7 +74,7 @@ describe('isPersonAtLeaderConsole', () => {
       remote('console-machine-b', 'machine-b'),
       // A machine outside the leader set.
       remote('console-machine-c', 'machine-c'),
-      remote('evan-phone'),
+      remote('alice-phone'),
       remote(),
       remote('console-machine-a', 'machine-a', { 'x-walnut-caller-sid': 'sess-1' }),
       remote('console-machine-a', 'machine-a', { 'x-walnut-caller-kind': 'automation' }),

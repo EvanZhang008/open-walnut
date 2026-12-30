@@ -46,7 +46,7 @@ function envelope(accountId: string, seen: boolean) {
     rfcMessageId: `<${DUP}.${accountId}@example.invalid>`,
     from: { address: accountId === A ? 'first@example.invalid' : 'second@example.invalid' },
     to: [{ address: 'me@example.invalid' }],
-    subject: accountId === A ? 'Roof inspection' : 'Quarterly plan',
+    subject: accountId === A ? 'Shelf labels' : 'Rye order',
     snippet: 'a sentence',
     sentAt: Date.parse('2026-09-17T09:00:00Z'),
     flags: seen ? [SEEN] : [],
@@ -152,7 +152,7 @@ describe('two accounts holding the same message id', () => {
     // Same flags, same sender, same subject: nothing about A moved.
     expect(rowOf(A).flags).toEqual(before.flags);
     expect(rowOf(A).from.address).toBe('first@example.invalid');
-    expect(rowOf(A).subject).toBe('Roof inspection');
+    expect(rowOf(A).subject).toBe('Shelf labels');
     expect(mailboxUnread(A)).toBe(3);
     expect(mailboxUnread(B)).toBe(2);
     expect(getMailSnapshot().accounts.find((one) => one.accountId === A)!.unread).toBe(3);
@@ -167,8 +167,8 @@ describe('two accounts holding the same message id', () => {
 
     await markReadIfAllowed(envelope(B, false) as never);
 
-    expect(rowOf(B).subject).toBe('Quarterly plan');
-    expect(rowOf(A).subject).toBe('Roof inspection');
+    expect(rowOf(B).subject).toBe('Rye order');
+    expect(rowOf(A).subject).toBe('Shelf labels');
     expect(rowOf(A).from.address).toBe('first@example.invalid');
     // And still two rows: neither replaced the other.
     expect(getMailSnapshot().messages).toHaveLength(2);
@@ -194,7 +194,7 @@ describe('two accounts holding the same message id', () => {
     await markReadIfAllowed(envelope(B, false) as never);
 
     // The reader is showing A's message, and B's write must not rewrite it.
-    expect(getMailSnapshot().open!.message!.subject).toBe('Roof inspection');
+    expect(getMailSnapshot().open!.message!.subject).toBe('Shelf labels');
     expect(getMailSnapshot().open!.accountId).toBe(A);
   });
 });

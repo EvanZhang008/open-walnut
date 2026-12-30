@@ -5,10 +5,10 @@ import { renderMarkdownWithRefs, renderNoteMarkdown, markdownToRichHtml, renderT
  * Contract: a bare URL autolinked inside CJK prose ends at the first CJK
  * punctuation mark — the prose after it is NOT part of the link.
  *
- * The recurring bug (reported 2026-08-12, screenshot: Personal AI chat): marked's
+ * Reason: marked's
  * GFM `url` rule stops only at whitespace, but Chinese puts no space around
- * punctuation, so "打开 https://…/machine-learning-specialization,个人账户,enroll"
- * rendered with `,个人账户,enroll` INSIDE the anchor — a broken href and half
+ * punctuation, so "打开 https://…/spring-seed-list,花园清单,water"
+ * would render with `,花园清单,water` INSIDE the anchor: a broken href and half
  * the sentence styled as a link. The retune lives on the global marked
  * singleton (cjkAwareUrlTokenizer, @/utils/markdown) with the cut semantics in
  * @/utils/url-display (trimUrlCjkTail), shared with the plain-text tokenizer.
@@ -24,25 +24,25 @@ function firstAnchorText(html: string): string | null {
   return /<a[^>]*>([^<]*)<\/a>/.exec(html)?.[1] ?? null;
 }
 
-describe('autolink stops at CJK punctuation (the reported bug)', () => {
-  const COURSERA = 'https://www.coursera.org/specializations/machine-learning-specialization';
+describe('autolink stops at CJK punctuation', () => {
+  const SEED_LIST = 'https://www.example.com/garden/spring-seed-list';
 
-  it('the exact reported message: fullwidth commas end the link', () => {
-    const html = renderMarkdownWithRefs(`打开 ${COURSERA},个人账户,enroll CSCA 5622,开始学。`);
-    expect(firstHref(html)).toBe(COURSERA);
-    expect(firstAnchorText(html)).toBe(COURSERA);
+  it('commas between CJK prose and the URL end the link', () => {
+    const html = renderMarkdownWithRefs(`打开 ${SEED_LIST},花园清单,water BEDS 0000,开始种。`);
+    expect(firstHref(html)).toBe(SEED_LIST);
+    expect(firstAnchorText(html)).toBe(SEED_LIST);
     // The prose after the link survives as text, outside the anchor.
-    expect(html).toContain('个人账户');
-    expect(html).not.toContain('%E4%B8%AA%E4%BA%BA'); // "个人" percent-encoded into the href
+    expect(html).toContain('花园清单');
+    expect(html).not.toContain('%E8%8A%B1%E5%9B%AD'); // "花园" percent-encoded into the href
   });
 
-  it('the reported message verbatim: bold-wrapped URL + prose (session transcript form)', () => {
-    // The actual transcript line: **打开 URL,个人账户,enroll CSCA 5622,开始学。**
-    const html = renderMarkdownWithRefs(`**打开 ${COURSERA},个人账户,enroll CSCA 5622,开始学。**`);
-    expect(firstHref(html)).toBe(COURSERA);
+  it('bold-wrapped URL + prose (session transcript form)', () => {
+    // Input shape: **打开 URL,花园清单,water BEDS 0000,开始种。**
+    const html = renderMarkdownWithRefs(`**打开 ${SEED_LIST},花园清单,water BEDS 0000,开始种。**`);
+    expect(firstHref(html)).toBe(SEED_LIST);
     expect(html).toContain('<strong>');
-    expect(html).toContain('个人账户');
-    expect(html).not.toContain('%E4%B8%AA%E4%BA%BA');
+    expect(html).toContain('花园清单');
+    expect(html).not.toContain('%E8%8A%B1%E5%9B%AD');
   });
 
   it('fullwidth ideographic period 。 ends the link', () => {
@@ -158,12 +158,12 @@ describe('non-CJK behavior is unchanged', () => {
 });
 
 describe('every renderer shares the contract (same singleton / same rules)', () => {
-  const CASE = '打开 https://a.com/x,个人账户 继续';
+  const CASE = '打开 https://a.com/x,花园清单 继续';
 
   it('copy-as-rich-text (markdownToRichHtml)', () => {
     const html = markdownToRichHtml(CASE);
     expect(firstHref(html)).toBe('https://a.com/x');
-    expect(html).toContain('个人账户');
+    expect(html).toContain('花园清单');
   });
 
   it('tool results (renderToolResultWithRefs)', () => {
@@ -174,7 +174,7 @@ describe('every renderer shares the contract (same singleton / same rules)', () 
   it('task notes (renderNoteMarkdown, separate Marked instance)', () => {
     const html = renderNoteMarkdown(CASE);
     expect(firstHref(html)).toBe('https://a.com/x');
-    expect(html).toContain('个人账户');
+    expect(html).toContain('花园清单');
   });
 
   it('fenced code blocks get the same cut via linkifyPathsInCode', () => {

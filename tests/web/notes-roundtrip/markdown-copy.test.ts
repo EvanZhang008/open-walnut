@@ -1,11 +1,11 @@
 /**
  * ⌘C plain-text flavour: what `markdownForCopiedSlice` writes for a selection.
  *
- * Pins the 2026-09-10 report: words selected inside a table cell in the Files
- * panel copied as a one-cell table (`| words |` + `| --- |`), because the
- * shipped tiptap-markdown serializer wrote the slice's open ancestors too. The
- * rule under test: a selection inside ONE textblock copies its inline run only;
- * a selection across blocks still copies as markdown blocks.
+ * Words selected inside a table cell in the Files panel must not copy as a
+ * one-cell table (`| words |` + `| --- |`), which is what the stock
+ * tiptap-markdown serializer gives, because it writes the slice's open ancestors
+ * too. The rule under test: a selection inside ONE textblock copies its inline
+ * run only; a selection across blocks still copies as markdown blocks.
  *
  * Slices are built the way ProseMirror builds them for the clipboard
  * (`doc.slice(from, to)` on a real parsed doc), so open depths match the live
@@ -42,25 +42,25 @@ function copy(md: string, from: string, to: string = from): string {
   return markdownForCopiedSlice(doc.slice(a, b, true), h.schema, h.serializer);
 }
 
-const TABLE = '| What | EKS |\n| --- | --- |\n| Summary | Isolation between plugins is ours to build and prove. |';
+const TABLE = '| What | Garden |\n| --- | --- |\n| Summary | The seed list is ready to sort and label. |';
 
 describe('copy as markdown: selection inside one block copies its text only', () => {
-  it('words inside a table cell (the reported bug)', () => {
-    expect(copy(TABLE, 'ours to build')).toBe('ours to build');
+  it('words inside a table cell', () => {
+    expect(copy(TABLE, 'ready to sort')).toBe('ready to sort');
   });
   it('a whole table cell', () => {
-    expect(copy(TABLE, 'Isolation between plugins is ours to build and prove.'))
-      .toBe('Isolation between plugins is ours to build and prove.');
+    expect(copy(TABLE, 'The seed list is ready to sort and label.'))
+      .toBe('The seed list is ready to sort and label.');
   });
   it('a header cell', () => {
-    expect(copy(TABLE, 'EKS')).toBe('EKS');
+    expect(copy(TABLE, 'Garden')).toBe('Garden');
   });
   it('inline marks inside a cell survive', () => {
-    const md = '| a |\n| --- |\n| run `evaluate(ctx)` on **our** SDK |';
-    expect(copy(md, 'run', 'SDK')).toBe('run `evaluate(ctx)` on **our** SDK');
+    const md = '| a |\n| --- |\n| run `water(ctx)` on **our** bed |';
+    expect(copy(md, 'run', 'bed')).toBe('run `water(ctx)` on **our** bed');
   });
   it('words inside a heading carry no #', () => {
-    expect(copy('# Plugin isolation model', 'isolation')).toBe('isolation');
+    expect(copy('# Paper lighthouse model', 'lighthouse')).toBe('lighthouse');
   });
   it('words inside a list item carry no bullet', () => {
     expect(copy('- first item\n- second item', 'second')).toBe('second');
@@ -75,12 +75,12 @@ describe('copy as markdown: selection inside one block copies its text only', ()
     expect(copy('Para one.\n\nPara two.', 'one')).toBe('one');
   });
   it('a parent-less inline slice (transformCopied output) keeps its marks', () => {
-    const doc = h.mdToDoc('| a |\n| --- |\n| run **our** SDK |');
+    const doc = h.mdToDoc('| a |\n| --- |\n| run **our** bed |');
     const a = posOf(doc, 'run');
-    const b = posOf(doc, 'SDK') + 3;
+    const b = posOf(doc, 'bed') + 3;
     const slice = doc.slice(a, b);
     expect(slice.openStart).toBe(0);
-    expect(markdownForCopiedSlice(slice, h.schema, h.serializer)).toBe('run **our** SDK');
+    expect(markdownForCopiedSlice(slice, h.schema, h.serializer)).toBe('run **our** bed');
   });
 });
 

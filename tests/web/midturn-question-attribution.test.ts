@@ -1,15 +1,13 @@
 /**
- * A question taken mid-turn claims only the words under its own tag
- * (2026-11-03: a thread showed text that did not answer its question as the
- * thread's result).
+ * A question taken mid-turn claims only the words under its own tag, so a
+ * thread never shows text that does not answer its question as its result.
  *
- * The main conversation's turn was running when the user asked a question on a
- * passage. Claude Code took the question at a tool boundary and the turn went on
- * with its own work; its final reply (no `[Qn]` tag) was filed under the
- * question: live (web/src/stream/chat-order.ts liveLineOwners gave every block
- * after the question's line to the question) and once the transcript landed
- * (tagged-reply-split.ts left an untagged stretch as the transcript has it, so
- * every row reader filed the turn's rest under the question's row).
+ * A question on a passage can arrive while the main conversation's turn runs.
+ * Claude Code takes it at a tool boundary and the turn goes on with its own
+ * work, so the turn's final reply (no `[Qn]` tag) must not be filed under the
+ * question: neither live (web/src/stream/chat-order.ts liveLineOwners) nor once
+ * the transcript lands (tagged-reply-split.ts, whose row order every row reader
+ * files by).
  *
  * The rule, the same live and stored: a line taken mid-turn that asked a
  * question never owns the turn by position. A text block (a reply row) opening
@@ -49,13 +47,13 @@ const tagOf = (b: StreamingBlock) => {
 const owners = (blocks: StreamingBlock[], ends: number[] = []) => liveLineOwners(blocks, takenLinesOf(blocks), keyOf, seqsOf, tagOf, ends);
 
 describe('live: a question taken while the main turn runs', () => {
-  it('the screenshot: the turn\'s reply after the question\'s line, with no tag, is the main conversation\'s', () => {
-    const blocks = [line('main'), text('Building the page.'), tool('t1'), line('q3'), tool('t2'), text('Revision 4 is built: 25 sections.')];
+  it('the turn\'s reply after the question\'s line, with no tag, is the main conversation\'s', () => {
+    const blocks = [line('main'), text('Writing the seed list.'), tool('t1'), line('q3'), tool('t2'), text('The seed list is ready: beans and peas.')];
     expect(owners(blocks)).toEqual(['', '', '', '', '', '']);
   });
 
   it('the part under its own tag is the question\'s; the turn\'s work and reply after it are not', () => {
-    const blocks = [line('main'), tool('t1'), line('q3'), text('[Q3]\nYes, through the pod spec.'), tool('t2'), text('Revision 4 is built.')];
+    const blocks = [line('main'), tool('t1'), line('q3'), text('[Q3]\nYes, along the lower wire.'), tool('t2'), text('The seed list is ready.')];
     expect(owners(blocks)).toEqual(['', '', '', 'K3', '', '']);
   });
 
@@ -97,7 +95,7 @@ const midTurn = (msgId: string, sourceUuid: string, t: string, seq: number): Row
   ({ role: 'user', msgId, sourceUuid, text: t, hints: [{ kind: 'question', arg: String(seq) }] });
 const reply = (msgId: string, t: string, extra: Partial<Row> = {}): Row => ({ role: 'assistant', msgId, text: t, ...extra });
 const anchor = (msgId: string, parent: string, exact: string): SessionThreadAnchor =>
-  ({ msgId, parent, quote: { exact }, source: 'selection', at: '2026-11-03T00:00:00Z' });
+  ({ msgId, parent, quote: { exact }, source: 'selection', at: '2026-01-01T00:00:00Z' });
 
 function read(rows: Row[], more: SessionThreadAnchor[] = []) {
   const split = splitTaggedReplies(rows);
@@ -114,11 +112,11 @@ describe('stored: a question the CLI took mid-turn', () => {
   it('no tag: the turn keeps its reply, the question reads No answer', () => {
     const { split, tree, key, stats, card } = read([
       ...HEAD,
-      user('u1', 'Build the page.'),
+      user('u1', 'Write the seed list.'),
       reply('a1', '', { tools: [{ name: 'Bash' }] }),
-      midTurn('queue-1', 'src-q3', 'Can a pod use another namespace\'s account?', 3),
+      midTurn('queue-1', 'src-q3', 'Can the beans use the pea bed\'s trellis?', 3),
       reply('a2', '', { tools: [{ name: 'Bash' }] }),
-      reply('a3', 'Revision 4 is built.'),
+      reply('a3', 'The seed list is ready.'),
     ]);
     expect(split.map((r) => r.msgId)).toEqual(['u0', 'a0', 'u1', 'a1', 'a2', 'a3', 'queue-1']);
     expect(tree.byRow.get('a3')?.key).toBe(ROOT_THREAD_KEY);
@@ -138,23 +136,23 @@ describe('stored: a question the CLI took mid-turn', () => {
   it('its tag: the tagged part is its answer, the turn\'s reply after it stays the turn\'s', () => {
     const { split, tree, key, stats, card } = read([
       ...HEAD,
-      user('u1', 'Build the page.'),
+      user('u1', 'Write the seed list.'),
       reply('a1', '', { tools: [{ name: 'Bash' }] }),
-      midTurn('queue-1', 'src-q3', 'Can a pod use another namespace\'s account?', 3),
-      reply('a2', '[Q3]\nYes, through the pod spec.'),
+      midTurn('queue-1', 'src-q3', 'Can the beans use the pea bed\'s trellis?', 3),
+      reply('a2', '[Q3]\nYes, along the lower wire.'),
       reply('a3', '', { tools: [{ name: 'Bash' }] }),
-      reply('a4', 'Revision 4 is built.'),
+      reply('a4', 'The seed list is ready.'),
     ]);
     expect(split.map((r) => r.msgId)).toEqual(['u0', 'a0', 'u1', 'a1', 'a3', 'a4', 'queue-1', 'a2']);
     expect(tree.byRow.get('a4')?.key).toBe(ROOT_THREAD_KEY);
     expect(tree.byRow.get('a2')?.key).toBe(key);
     expect(stats.answered.has('src-q3')).toBe(true);
     expect(stats.turnEnds.has('src-q3')).toBe(false);
-    expect(card[0].replies.map((r) => r.text)).toEqual(['[Q3]\nYes, through the pod spec.']);
+    expect(card[0].replies.map((r) => r.text)).toEqual(['[Q3]\nYes, along the lower wire.']);
   });
 
   it('a question asked while idle is its own turn: an untagged reply is still its answer', () => {
-    const rows = [...HEAD, { ...user('u2', 'Can a pod use another namespace\'s account?'), hints: [{ kind: 'question', arg: '3' }] }, reply('a2', 'Yes, through the pod spec.')];
+    const rows = [...HEAD, { ...user('u2', 'Can the beans use the pea bed\'s trellis?'), hints: [{ kind: 'question', arg: '3' }] }, reply('a2', 'Yes, along the lower wire.')];
     const anchors = [anchor('u2', 'a0', 'Alpha line.')];
     const split = splitTaggedReplies(rows);
     expect(split).toBe(rows);
@@ -169,12 +167,12 @@ describe('stored: a question the CLI took mid-turn', () => {
   it('two lines of one question taken in one main turn, untagged: both wait, neither takes the reply', () => {
     const { split, tree, key, stats } = read([
       ...HEAD,
-      user('u1', 'Build the page.'),
+      user('u1', 'Write the seed list.'),
       reply('a1', '', { tools: [{ name: 'Bash' }] }),
-      midTurn('queue-1', 'src-q3', 'Can a pod use another namespace\'s account?', 3),
+      midTurn('queue-1', 'src-q3', 'Can the beans use the pea bed\'s trellis?', 3),
       reply('a2', '', { tools: [{ name: 'Bash' }] }),
-      midTurn('queue-2', 'src-q3b', 'And a job?', 3),
-      reply('a3', 'Revision 4 is built.'),
+      midTurn('queue-2', 'src-q3b', 'And the squash?', 3),
+      reply('a3', 'The seed list is ready.'),
     ], [anchor('src-q3b', 'a0', 'Alpha line.')]);
     expect(split.map((r) => r.msgId)).toEqual(['u0', 'a0', 'u1', 'a1', 'a2', 'a3', 'queue-1', 'queue-2']);
     expect(tree.byRow.get('queue-2')?.key).toBe(key);
@@ -190,9 +188,9 @@ describe('stored: a question the CLI took mid-turn', () => {
   it('a follow-up of the question the turn answers, taken mid-turn, stays in that turn', () => {
     const rows = [
       ...HEAD,
-      { ...user('u2', 'Can a pod use another namespace\'s account?'), hints: [{ kind: 'question', arg: '3' }] },
+      { ...user('u2', 'Can the beans use the pea bed\'s trellis?'), hints: [{ kind: 'question', arg: '3' }] },
       reply('a2', '', { tools: [{ name: 'Bash' }] }),
-      midTurn('queue-2', 'src-f3', 'And a job?', 3),
+      midTurn('queue-2', 'src-f3', 'And the squash?', 3),
       reply('a3', 'Yes for both.'),
     ];
     expect(splitTaggedReplies(rows)).toBe(rows);

@@ -4,18 +4,17 @@ import { codeRegions, filePathsToHtml, renderMarkdownWithRefs } from '@/utils/ma
 /**
  * Paths inside code, and line ranges, become ONE whole link.
  *
- * The 2026-10-27 report: a reply's Go block opened with a path comment,
- * `// /workplace/<user>/remotessh/<repo>/…/pkg/remote/object.go:31-34`, and the
- * user's own message quoting it (`did u find it?```go` + that line + "```")
- * rendered wrong; in prose `/tmp/k8s-src/objectmeta_validation.go:237-239`
- * linked only up to `:237`. Three causes, each pinned here:
- *   1. the bare-path regexes took `:42` only, so `-34` / `#L5-L9` / `(42,7)`
- *      were left outside the anchor;
- *   2. codeRegions read a closing ``` on the LAST line, right under prose, as a
- *      fence opener, while marked (which needs a newline after a fence line to
- *      interrupt a paragraph) read a code span: the pre-pass then injected an
- *      anchor into that span and marked printed it as escaped `<a class=…>` text;
- *   3. `./lib/x.ts` and `../lib/x.ts` were read as the absolute `/lib/x.ts`.
+ * This covers a path comment in a code block (`// /a/b/object.go:31-34`), the
+ * same line in a code span that follows prose (`text```go` + that line + "```"),
+ * and a range in prose (`/tmp/seed-src/seedlist_validation.go:120-122`).
+ * Three requirements, each pinned here:
+ *   1. the bare-path regexes take every position form, not `:42` only, or `-34` /
+ *      `#L5-L9` / `(42,7)` is left outside the anchor;
+ *   2. codeRegions must not read a closing ``` on the LAST line, right under
+ *      prose, as a fence opener: marked (which needs a newline after a fence line
+ *      to interrupt a paragraph) reads a code span, so an anchor injected into
+ *      that span by the pre-pass is printed as escaped `<a class=…>` text;
+ *   3. `./lib/x.ts` and `../lib/x.ts` are not the absolute `/lib/x.ts`.
  *
  * The rule for a path in code (fenced block or inline span), and in prose:
  *   - absolute (`/a/b.ext`, `~/a/b.ext`; a directory needs 3+ segments) and not
@@ -35,7 +34,7 @@ import { codeRegions, filePathsToHtml, renderMarkdownWithRefs } from '@/utils/ma
  *     data-file-end-line; a column lands on its line (the viewer has no column).
  */
 
-const P = '/workplace/dev/remotessh/acme/src/marina/pkg/remote/object.go';
+const P = '/srv/dev/northwind/garden/src/beds/pkg/remote/object.go';
 const CWD = '/repo';
 
 const anchors = (html: string) => (html.match(/<a[\s>]/gi) ?? []).length;
@@ -139,10 +138,10 @@ describe('a path in a fenced code block', () => {
 });
 
 describe('a line range in prose', () => {
-  it('the report: `:237-239` is linked whole, not up to `:237`', () => {
-    const html = renderMarkdownWithRefs('Read /tmp/k8s-src/objectmeta_validation.go:237-239 first.', CWD);
+  it('`:120-122` is linked whole, not up to `:120`', () => {
+    const html = renderMarkdownWithRefs('Read /tmp/seed-src/seedlist_validation.go:120-122 first.', CWD);
     expect(fileAnchors(html)).toEqual([
-      '<a class="file-link" data-file-path="/tmp/k8s-src/objectmeta_validation.go" data-file-line="237" data-file-end-line="239" href="#">/tmp/k8s-src/objectmeta_validation.go:237-239</a>',
+      '<a class="file-link" data-file-path="/tmp/seed-src/seedlist_validation.go" data-file-line="120" data-file-end-line="122" href="#">/tmp/seed-src/seedlist_validation.go:120-122</a>',
     ]);
     expect(html).toContain('</a> first.');
   });
@@ -174,8 +173,8 @@ describe('a line range in prose', () => {
   });
 });
 
-describe('a code span closed by ``` on the last line (the user\'s message)', () => {
-  const msg = `did u find it?\`\`\`go\n// ${P}:31-34\n\`\`\``;
+describe('a code span closed by ``` on the last line, right after prose', () => {
+  const msg = `is the list here?\`\`\`go\n// ${P}:31-34\n\`\`\``;
 
   it('codeRegions agrees with marked: the span is code, the last ``` opens no fence', () => {
     const regions = codeRegions(msg);
@@ -203,7 +202,7 @@ describe('a code span closed by ``` on the last line (the user\'s message)', () 
   });
 
   it('inside a list item, marked ends the item at the last-line fence, and so does codeRegions', () => {
-    const md = `- did u find it?\`\`\`go\n// ${P}:31-34\n\`\`\``;
+    const md = `- is the list here?\`\`\`go\n// ${P}:31-34\n\`\`\``;
     const html = renderMarkdownWithRefs(md, CWD);
     expect(html).toContain('<li>');
     expect(fileAnchors(html)).toHaveLength(1);
@@ -220,7 +219,7 @@ describe('a code span closed by ``` on the last line (the user\'s message)', () 
       expect(html, JSON.stringify(md)).not.toContain('&lt;a');
       expect(html, JSON.stringify(md)).not.toContain('language-&lt;');
     }
-    const befores = ['did u find it?```go\n', 'text\n```go\n', 'text\n\n```go\n', '# Title\n```go\n', '- item\n```go\n', '- did u find it?```go\n', '- item\n\nback out```go\n', '> quote\n```go\n', '---\n```go\n', 'Title\n--\n', '    code\n```go\n', 'a ```go\n', ''];
+    const befores = ['is the list here?```go\n', 'text\n```go\n', 'text\n\n```go\n', '# Title\n```go\n', '- item\n```go\n', '- is the list here?```go\n', '- item\n\nback out```go\n', '> quote\n```go\n', '---\n```go\n', 'Title\n--\n', '    code\n```go\n', 'a ```go\n', ''];
     const closers = ['```', '```\n', '~~~', '````', '  ```'];
     for (const before of befores) {
       for (const closer of closers) {

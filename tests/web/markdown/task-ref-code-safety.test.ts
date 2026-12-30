@@ -159,7 +159,7 @@ describe('task references never inject escaped anchors', () => {
   });
 
   it('a missing task stays a label and conflicting anchors never open a task', () => {
-    const conflict = renderMarkdownWithRefs(`<a href="/tasks/${id}" data-task-id="mvu0ubnq-a02d">Conflict</a>`);
+    const conflict = renderMarkdownWithRefs(`<a href="/tasks/${id}" data-task-id="mab119cd-a119">Conflict</a>`);
     expect(conflict).toContain('Conflict');
     expect(conflict).not.toContain('<a ');
     const external = renderMarkdownWithRefs(`<a href="https://example.com/tasks/${id}" class="task-link">External</a>`);
@@ -221,9 +221,9 @@ describe('task references never inject escaped anchors', () => {
   });
 
   it('duplicate attributes use the first value, as the browser does', () => {
-    const html = renderMarkdownWithRefs(`<a href="/tasks/${id}" href="/tasks/mvu0ubnq-a02d" class="task-link">Old</a>`);
+    const html = renderMarkdownWithRefs(`<a href="/tasks/${id}" href="/tasks/mab119cd-a119" class="task-link">Old</a>`);
     expect(html).toContain(`>${title}</a>`);
-    expect(html).not.toContain('data-task-id="mvu0ubnq-a02d"');
+    expect(html).not.toContain('data-task-id="mab119cd-a119"');
   });
 
   it('keeps a known legacy task ID clickable', () => {

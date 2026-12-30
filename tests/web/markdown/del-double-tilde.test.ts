@@ -5,36 +5,35 @@ import { renderMarkdownWithRefs, renderNoteMarkdown, markdownToRichHtml } from '
  * Contract: strikethrough requires DOUBLE tildes on EVERY renderer, not just the
  * task-note one.
  *
- * The 2026-07-28 bug: marked's default `del` tokenizer opens on a SINGLE `~`, so
- * two unrelated approximations in one paragraph ("watching ~550K objects … cache
- * (~20 min rebuild)") paired up and struck out everything between them — including
- * the <strong> runs. It surfaced in the session Files tab rendering an incident
- * write-up, but the same global `marked` singleton backs chat, the Changed tab's
- * markdown rows, the context inspector and copy-as-rich-text.
+ * marked's default `del` tokenizer opens on a SINGLE `~`, so two unrelated
+ * approximations in one paragraph ("holding ~300K seeds … tray (~15 min refill)")
+ * pair up and strike out everything between them, including the <strong> runs.
+ * The same global `marked` singleton backs the session Files tab, chat, the
+ * Changed tab's markdown rows, the context inspector and copy-as-rich-text.
  *
- * The note renderer had a LOCAL fix from 2026-07-19; these tests pin the retune at
- * the shared level so a marked bump or a new consumer can't silently regress it.
+ * The note renderer has its own LOCAL rule; these tests pin the retune at the
+ * shared level so a marked bump or a new consumer can't silently regress it.
  * GitHub itself only strikes on `~~`, so double-tilde is the GFM-correct behavior.
  */
 
-/** The shape of the paragraph from the report (names genericized), which rendered fully struck. */
-const INCIDENT_PROSE =
-  'The primary controller (watching ~550K K8s objects, largest in the fleet) has been ' +
-  '**silently losing its leader lease and restarting** — recently ~694 times per two ' +
-  'weeks, roughly every 30 minutes, with no alarm ever firing on it (a recorded ' +
-  'detection gap). Each restart wipes the in-memory cache (~20 min cold rebuild), ' +
-  'loses DELETE events during the window, and feeds the repair storms of Layer 2.';
+/** Several lone tildes around a bold run; a "(~" can close a strike under the single-tilde rule. */
+const GARDEN_PROSE =
+  'The garden seed cabinet (holding ~300K seeds, the largest in the village) is ' +
+  '**sorted by colour and then by season**, with ~120 labels on each of the ' +
+  'shelves, one for every kind of flower, and a spare drawer at the bottom (for ' +
+  'empty packets). Each sorting round empties the top tray (~15 min to refill), ' +
+  'updates the SEED list on the door, and leaves the watering cans on Shelf 2.';
 
 describe('del requires double tildes (global marked singleton)', () => {
-  it('the reported paragraph renders with NO strikethrough', () => {
-    const html = renderMarkdownWithRefs(INCIDENT_PROSE);
+  it('a paragraph with several approximations renders with NO strikethrough', () => {
+    const html = renderMarkdownWithRefs(GARDEN_PROSE);
     expect(html).not.toContain('<del>');
     // The approximations survive as literal text…
-    expect(html).toContain('~550K');
-    expect(html).toContain('~694');
-    expect(html).toContain('~20 min');
+    expect(html).toContain('~300K');
+    expect(html).toContain('~120');
+    expect(html).toContain('~15 min');
     // …and the bold run inside the former strike range is still bold.
-    expect(html).toContain('<strong>silently losing its leader lease and restarting</strong>');
+    expect(html).toContain('<strong>sorted by colour and then by season</strong>');
   });
 
   it('a single pair of lone tildes cannot strike across a paragraph', () => {
@@ -72,8 +71,8 @@ describe('del requires double tildes (global marked singleton)', () => {
     expect(markdownToRichHtml('a ~~struck~~ b')).toContain('<del>struck</del>');
   });
 
-  it('the note renderer keeps its own (already-fixed) behavior', () => {
-    const html = renderNoteMarkdown('local git UNDERCOUNTS ~100 commits, rollout is ~25 CRs.');
+  it('the note renderer keeps its own double-tilde behavior', () => {
+    const html = renderNoteMarkdown('the seed list HOLDS ~100 packets, the shed has ~25 pots.');
     expect(html).not.toContain('<del>');
     expect(renderNoteMarkdown('a ~~struck~~ b')).toContain('<del>struck</del>');
   });

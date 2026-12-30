@@ -1,10 +1,10 @@
 /**
  * Property + fuzz coverage for the collapsed folder tail (C13).
  *
- * The checklist asked for an invariant that cannot hold as written: "no hidden row received mail this
- * session" contradicts the promotion cap of three (C56), and the cap is the P0. A fourth arrival in one
- * session HAS to stay hidden, or 58 labels can walk back into the pane one tick at a time. So the
- * invariant is stated the only way it can be true, and this is the corrected form:
+ * The simpler invariant cannot hold: "no hidden row received mail this
+ * session" contradicts the promotion cap of three (C56), and the cap takes priority. A fourth arrival in one
+ * session HAS to stay hidden, or every label can walk back into the pane one tick at a time. So the
+ * invariant is stated the only way it can be true:
  *
  *   1. NOTHING IS LOST OR DOUBLED. Every ordinary label appears exactly once across `promoted` and
  *      `hidden`, and every role row appears in `shown`, whatever the reasons say.
@@ -49,7 +49,7 @@ interface Shape {
 }
 
 /**
- * One account's folder list, at a random density around the measured one (64 folders, 58 of them labels).
+ * One account's folder list, at a random density from no labels at all to a crowded pane (up to 69 labels).
  *
  * Arrivals, selection and the recent list are drawn INDEPENDENTLY of each other and of unread, because
  * the three reasons to lift a row overlap in production: the row you just opened is often the row that
@@ -69,7 +69,7 @@ function shapeOf(rng: () => number): Shape {
       mailboxId: `label-${String(index).padStart(2, '0')}`,
       name: `Label ${index}`,
       role: 'other',
-      // Heavy tails and zeros both matter: six of the real account's labels hold 2 to 55 stale unread.
+      // Heavy tails and zeros both matter: most labels hold no unread, and a few hold a large stale count.
       unread: rng() > 0.7 ? Math.floor(rng() * 60) : 0,
       total: Math.floor(rng() * 400),
     });

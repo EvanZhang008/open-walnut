@@ -87,9 +87,9 @@ describe('a write cut by its server\'s stop', () => {
     await listen();
     hold = true;
     const ac = new AbortController();
-    const first = post('op-cut-1', 'Invoice for Acme', ac.signal).catch((e: unknown) => e);
+    const first = post('op-cut-1', 'Water the beds', ac.signal).catch((e: unknown) => e);
     await until(() => release !== null);
-    expect(applied).toEqual(['Invoice for Acme']);
+    expect(applied).toEqual(['Water the beds']);
     // The stop: the client's connection is cut, the handler never answers, the process ends.
     ac.abort();
     await first;
@@ -101,16 +101,16 @@ describe('a write cut by its server\'s stop', () => {
     hold = false;
     await listen();
     for (let i = 0; i < 2; i++) {
-      const again = await post('op-cut-1', 'Invoice for Acme');
+      const again = await post('op-cut-1', 'Water the beds');
       expect(again.status).toBe(409);
       expect(again.headers.get('x-walnut-op-replayed')).toBe('1');
       const body = await again.json() as { error: { code: string; message: string } };
       expect(body.error.code).toBe('op_cut_by_restart');
       expect(body.error.message).toMatch(/still running when Walnut restarted/);
     }
-    expect(applied).toEqual(['Invoice for Acme']);
+    expect(applied).toEqual(['Water the beds']);
     // A new action (a new op id) runs as usual.
-    expect((await post('op-cut-2', 'Invoice for Acme, again')).status).toBe(201);
+    expect((await post('op-cut-2', 'Water the beds, again')).status).toBe(201);
     expect(applied).toHaveLength(2);
   });
 

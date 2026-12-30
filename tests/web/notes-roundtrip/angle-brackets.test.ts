@@ -1,11 +1,11 @@
 /**
  * `<` and `>` typed as prose must survive save and copy as themselves.
  *
- * Pins the 2026-09-23 report: a sentence written in the Files-panel editor
- * (`Orchestrator -> Service URL -> Pod`) was copied with ⌘C and pasted into the
- * session composer, where it read `-&gt;`, and was sent to the CLI that way.
- * `tiptap-markdown`'s text serializer runs `escapeHTML` over EVERY text node,
- * so any `<`/`>` came out as an entity on save and on copy alike.
+ * A sentence with arrows (`Seed list -> Garden shed -> Bed`) copied with ⌘C from
+ * the Files-panel editor and pasted into the session composer must not read
+ * `-&gt;`, because the composer sends its text to the CLI as is.
+ * `tiptap-markdown`'s own text serializer runs `escapeHTML` over EVERY text node,
+ * which turns any `<`/`>` into an entity on save and on copy alike.
  *
  * The rule under test: a bare `<` or `>` (an arrow, a comparison) is plain
  * markdown text and serializes verbatim; only a run that CommonMark would read
@@ -40,10 +40,10 @@ function copy(md: string, from: string, to: string = from): string {
   return markdownForCopiedSlice(doc.slice(a, b, true), h.schema, h.serializer);
 }
 
-const ARROWS = 'Sync: Orchestrator -> Service URL -> Pod Rev1 and Rev2 both in pool but different ratio, as traffic control.';
+const ARROWS = 'Plan: Seed list -> Garden shed -> Bed One and Bed Two both in use but different soil, as watering test.';
 
 describe('angle brackets in prose: save writes them verbatim', () => {
-  it('an ASCII arrow (the reported sentence)', () => {
+  it('ASCII arrows in a full sentence', () => {
     expect(h.roundTrip(ARROWS)).toBe(ARROWS);
   });
   it('comparisons and other arrow spellings', () => {
@@ -51,7 +51,7 @@ describe('angle brackets in prose: save writes them verbatim', () => {
     expect(h.roundTrip(md)).toBe(md);
   });
   it('a file already carrying the entity form heals to the arrow on save', () => {
-    expect(h.roundTrip('Orchestrator -&gt; Service URL')).toBe('Orchestrator -> Service URL');
+    expect(h.roundTrip('Seed list -&gt; Garden shed')).toBe('Seed list -> Garden shed');
   });
   it('an arrow inside a table cell', () => {
     const md = '| Flow | Note |\n| --- | --- |\n| A -> B | ok |';
@@ -125,12 +125,12 @@ describe('angle brackets in prose: markup-shaped runs keep the entity form', () 
 });
 
 describe('angle brackets in prose: copy as markdown', () => {
-  it('the reported sentence copies with its arrows', () => {
-    expect(copy(ARROWS, 'Sync:', 'control.')).toBe(ARROWS);
+  it('a full sentence copies with its arrows', () => {
+    expect(copy(ARROWS, 'Plan:', 'test.')).toBe(ARROWS);
   });
   it('a few words around an arrow inside a table cell', () => {
-    const md = '| Flow |\n| --- |\n| Orchestrator -> Service URL -> Pod |';
-    expect(copy(md, 'Orchestrator', 'Pod')).toBe('Orchestrator -> Service URL -> Pod');
+    const md = '| Flow |\n| --- |\n| Seed list -> Garden shed -> Bed |';
+    expect(copy(md, 'Seed list', 'Bed')).toBe('Seed list -> Garden shed -> Bed');
   });
   it('a selection across two paragraphs', () => {
     const md = 'A -> B\n\nC <- D';

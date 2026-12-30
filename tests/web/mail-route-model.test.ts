@@ -247,8 +247,8 @@ describe('the route line on every surface', () => {
   });
 });
 
-// Until 2026-11-16 a workshop invitation the router had sent to the person as a letter was shown as a
-// grey "Not routed". The line names the router that processed the mail first, then its decision.
+// Mail the router sends to the person as a letter must not be shown as a grey "Not routed", because it
+// was handled. The line names the router that processed the mail first, then its decision.
 describe('two layers: which router processed it, then what it decided', () => {
   const router = { id: 'router-1', name: 'Personal mail router', available: true };
   it('a letter to the person reads as a letter, never as not routed', () => {

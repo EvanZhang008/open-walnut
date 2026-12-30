@@ -34,22 +34,22 @@ const visible = (html: string) => html
   .trim();
 
 describe('the rendered reply names the task once', () => {
-  it('a real reply: bold quoted title before the id', () => {
+  it('a bold quoted title before the id is absorbed', () => {
     const html = renderMarkdownWithRefs(FIXTURE.cases[0]!.in);
     expect(visible(html)).toBe('\u662f [[Home task panel: Flat layout and status sections]]\u3002\u9996\u9875');
   });
   it('a data surface keeps what was written', () => {
-    const src = 'mvu0ubnq (Home task panel: Flat layout and status sections)';
-    expect(visible(renderMarkdownWithRefs(src, undefined, undefined, { taskIds: 'links' }))).toBe('[[mvu0ubnq]] (Home task panel: Flat layout and status sections)');
+    const src = 'mab119cd (Home task panel: Flat layout and status sections)';
+    expect(visible(renderMarkdownWithRefs(src, undefined, undefined, { taskIds: 'links' }))).toBe('[[mab119cd]] (Home task panel: Flat layout and status sections)');
   });
   it('a lead shown as its VP still absorbs the stored title', () => {
-    syncTasks([{ id: 'mvm0n3bu-6910', title: 'Walnut lead', org_role: 'lead' }]);
-    expect(absorbWrittenTaskTitles('Ask "Walnut lead" (mvm0n3bu) first')).toBe('Ask mvm0n3bu first');
+    syncTasks([{ id: 'mva0b0cd-0001', title: 'Walnut lead', org_role: 'lead' }]);
+    expect(absorbWrittenTaskTitles('Ask "Walnut lead" (mva0b0cd) first')).toBe('Ask mva0b0cd first');
   });
   it('an id the list does not know yet keeps the title until it resolves', () => {
     resetEntityLabelsForTesting();
-    syncTasks([{ id: 'mpwidref-7c2e', title: 'Quarterly invoice reconciliation' }]);
-    const src = 'Home task panel: Flat layout and status sections (mvu0ubnq-a02d)';
+    syncTasks([{ id: 'mpwidref-7c2e', title: 'Village library shelf labels' }]);
+    const src = 'Home task panel: Flat layout and status sections (mab119cd-a119)';
     expect(absorbWrittenTaskTitles(src)).toBe(src);
   });
 });
