@@ -359,6 +359,39 @@ describe('the slices of short holds', () => {
     expect(records()).toHaveLength(2)
   })
 
+  it('a hold of half a second or more has places of its own past the hourly count, up to their own number', async () => {
+    await start({ sliceMaxPerHour: 1, longHoldsMaxPerHour: 1 })
+    for (const [i, ms] of [260, 300, 620, 700].entries()) _noteShortHoldForTest(gap(5 + i * 900, ms))
+    await _rotateNowForTest()
+    await vi.waitFor(() => expect(stats().capped).toBe(2), { timeout: 30_000, interval: 20 })
+    await vi.waitFor(() => expect(records()).toHaveLength(2), { timeout: 30_000, interval: 20 })
+    expect(records().map((r) => r.gapMs)).toEqual([260, 620])
+    expect((records()[1]!.stacks as unknown[]).length).toBeGreaterThan(0)
+    // Not cut yet: a short hold finds no place, and a long one finds none either once theirs are taken.
+    _noteShortHoldForTest(gap(4_000, 900))
+    expect(_recorderObserverForTest().shortHolds!(-Infinity).at(-1)).toMatchObject({ gapMs: 900, cap: 'full' })
+  })
+
+  it('while the short holds\' places are full, a long hold not cut yet is not marked as past the cap', async () => {
+    await start({ sliceMaxPerHour: 1, longHoldsMaxPerHour: 1 })
+    _noteShortHoldForTest(gap(5, 260))
+    await _rotateNowForTest()
+    await vi.waitFor(() => expect(records()).toHaveLength(1), { timeout: 30_000, interval: 20 })
+    _noteShortHoldForTest(gap(1_000, 300))
+    _noteShortHoldForTest(gap(2_000, 800))
+    expect(_recorderObserverForTest().shortHolds!(-Infinity).slice(1).map((h) => h.cap ?? null)).toEqual(['full', null])
+  })
+
+  it('past the hourly bytes a long hold keeps its record and its stacks, without the file', async () => {
+    await start({ sliceMaxBytesPerHour: 1 })
+    _noteShortHoldForTest(gap(5, 700))
+    await _rotateNowForTest()
+    await vi.waitFor(() => expect(records()).toHaveLength(1), { timeout: 30_000, interval: 20 })
+    expect(records()[0]).toMatchObject({ gapMs: 700, slice: null, reason: 'past-hourly-bytes' })
+    expect((records()[0]!.stacks as unknown[]).length).toBeGreaterThan(0)
+    expect(sliceFiles()).toEqual([])
+  })
+
   it('each hold on a stall line says what the cap made of it: the one that took the last slot has its record and no mark', async () => {
     await start({ sliceMaxPerHour: 2 })
     const observer = _recorderObserverForTest()

@@ -153,9 +153,11 @@ export interface StallRecorderOptions {
   sliceMaxFiles?: number;
   sliceMaxAgeMs?: number;
   sliceMaxBytes?: number;
-  /** At most this many short hold records (with a slice or without), and this many bytes of slices, per hour; the holds past either are only counted. */
+  /** At most this many short hold records (with a slice or without), and this many bytes of slices, per hour; a hold past either is only counted, but for one of LONG_HOLD_MS (longHoldsMaxPerHour). */
   sliceMaxPerHour?: number;
   sliceMaxBytesPerHour?: number;
+  /** Records an hour past sliceMaxPerHour, for the holds of LONG_HOLD_MS and more alone (stall-recorder-short.ts). */
+  longHoldsMaxPerHour?: number;
   /** A slice larger than this is not written (its flight record still carries the stacks). */
   sliceMaxFileBytes?: number;
   /**
@@ -281,14 +283,13 @@ const observer: ProbeObserver = {
   shortHolds(sinceMono: number): ShortHoldMark[] {
     // A hold that has just ended may not be noted yet: its timer and the caller's came due inside it.
     lookForGapNow();
-    let full: boolean | undefined;
     // By its middle: a hold noted inside the caller's last look ended a moment after the time that
     // look is known by, and it was on that look's line already.
     return recentHolds.filter((h) => h.toMono - h.gapMs / 2 >= sinceMono).map(({ id, gapMs, hold }) => {
       if (!hold) return { id, gapMs, unfiled: true as const };
       if (hold.pastCap) return { id, gapMs, cap: 'past' as const };
-      // Not cut yet: the cap as it is now (asked once for the line).
-      if (!hold.done && (full ??= running && opts.slices && sliceCapFull(opts))) return { id, gapMs, cap: 'full' as const };
+      // Not cut yet: the cap as it is now, for a hold of its length.
+      if (!hold.done && running && opts.slices && sliceCapFull(opts, hold.gapMs)) return { id, gapMs, cap: 'full' as const };
       return { id, gapMs };
     });
   },
@@ -769,6 +770,7 @@ export async function startStallRecorder(options: StallRecorderOptions = {}): Pr
     sliceMaxBytes: options.sliceMaxBytes ?? 16 * 1048576,
     sliceMaxPerHour: options.sliceMaxPerHour ?? 30,
     sliceMaxBytesPerHour: options.sliceMaxBytesPerHour ?? 2 * 1048576,
+    longHoldsMaxPerHour: options.longHoldsMaxPerHour ?? 20,
     sliceMaxFileBytes: options.sliceMaxFileBytes ?? 256 * 1024,
     starvedRecordsMaxPerHour: options.starvedRecordsMaxPerHour ?? 10,
     platform: options.platform ?? process.platform,

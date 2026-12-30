@@ -39,7 +39,7 @@ export const HISTOGRAM_STALL_MESSAGE = 'event-loop stall detected (histogram)'
  * The stall flight recorder's lines for the short holds (stall-recorder-short.ts): the flight
  * record of a hold of 250 ms and up that kept no whole profile window, and the line that counts
  * such holds past their hourly cap. Left to the stall alarms like the two above: the records come
- * to 30 in a bad hour (their cap), which is the log spike's floor, and the holds are the ones the
+ * to 60 in a bad hour (their caps), over the log spike's floor of 30, and the holds are the ones the
  * histogram line already reports.
  *
  * The record has a name of its own, apart from a stall's `event-loop stall flight record`, because

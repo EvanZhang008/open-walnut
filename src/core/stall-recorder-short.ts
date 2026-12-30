@@ -30,6 +30,8 @@ export interface ShortHoldLimits {
   sliceMaxBytes: number;
   sliceMaxPerHour: number;
   sliceMaxBytesPerHour: number;
+  /** Records an hour beyond sliceMaxPerHour that only a hold of LONG_HOLD_MS or more may take. */
+  longHoldsMaxPerHour: number;
   sliceMaxFileBytes: number;
   /** Records an hour of gaps that read starved, where one is kept (macOS): a cap of their own. */
   starvedRecordsMaxPerHour: number;
@@ -157,15 +159,25 @@ function hourOfSlices(now: number): number {
 }
 
 /**
- * The hourly cap of records is full now (by count or by bytes): a hold cut now keeps no flight
+ * The hourly cap of records is full now (by count or by bytes): a hold of this length cut now keeps no flight
  * record, only the count in the cap line. sliceOne judges each hold by it; a stall line marks a
  * hold not cut yet by it (stall-recorder.ts shortHolds, `cap: 'full'`).
  */
-export function sliceCapFull(opts: Pick<ShortHoldLimits, 'sliceMaxPerHour' | 'sliceMaxBytesPerHour'>, now = Date.now()): boolean {
-  return capReached(opts, hourOfSlices(now));
+export function sliceCapFull(opts: CapLimits, gapMs: number, now = Date.now()): boolean {
+  return capReached(opts, hourOfSlices(now), gapMs);
 }
 
-function capReached(opts: Pick<ShortHoldLimits, 'sliceMaxPerHour' | 'sliceMaxBytesPerHour'>, bytesThisHour: number): boolean {
+/**
+ * A hold with a gap this long has room of its own past the hourly cap: in a bad hour the first thirty holds,
+ * most of them under 400 ms, took every place, and the longest ones after them kept no cause
+ * (2026-12-29 17:46Z to 18:15Z on the Mac: most of 30 stalls, up to 1.3 s each, have none).
+ */
+export const LONG_HOLD_MS = 500;
+type CapLimits = Pick<ShortHoldLimits, 'sliceMaxPerHour' | 'sliceMaxBytesPerHour' | 'longHoldsMaxPerHour'>;
+
+/** Whether a hold of `gapMs` finds no place this hour. The hour's bytes never refuse a long one: its record goes without the file. */
+function capReached(opts: CapLimits, bytesThisHour: number, gapMs: number): boolean {
+  if (gapMs >= LONG_HOLD_MS) return slicesThisHour.length >= opts.sliceMaxPerHour + opts.longHoldsMaxPerHour;
   return slicesThisHour.length >= opts.sliceMaxPerHour || bytesThisHour >= opts.sliceMaxBytesPerHour;
 }
 
@@ -305,7 +317,7 @@ export async function sliceOne(opts: ShortHoldLimits, h: ShortHold, win: HoldWin
   if (full) { sliceStats.unfiled += 1; noteCutMs(t0); return true; }
   const now = Date.now();
   const bytesThisHour = hourOfSlices(now);
-  if (capReached(opts, bytesThisHour)) { noteCutMs(t0); pastTheCap(opts, h); return true; }
+  if (capReached(opts, bytesThisHour, h.gapMs)) { noteCutMs(t0); pastTheCap(opts, h); return true; }
   let slice: ReturnType<typeof cutSlice> = null;
   let profileHold: ProfileHold | null = null;
   let body: string | null = null;
@@ -333,6 +345,7 @@ export async function sliceOne(opts: ShortHoldLimits, h: ShortHold, win: HoldWin
       });
       const bytes = Buffer.byteLength(body);
       if (bytes > opts.sliceMaxFileBytes) { body = null; reason = 'too-large'; }
+      else if (bytesThisHour + bytes > opts.sliceMaxBytesPerHour && h.gapMs >= LONG_HOLD_MS) { body = null; reason = 'past-hourly-bytes'; }
       else if (bytesThisHour + bytes > opts.sliceMaxBytesPerHour) { noteCutMs(t0); pastTheCap(opts, h); return true; }
     }
   }

@@ -191,7 +191,7 @@ no slice, because the loop may have waited for its own memory where the sampler 
   inside the kernel for a few pages back from the compressor or the swap file adds involuntary
   switches and few faults, so the counts cannot tell it from a thread kept off the CPU; read the
   record's `memoryPressure`, `load1` and `voluntarySwitches` to tell. At most 10 an hour
-  (`shortHoldsStarvedRecords`), apart from the holds' 30; on Linux a starved gap is only counted.
+  (`shortHoldsStarvedRecords`), apart from the holds' own cap; on Linux a starved gap is only counted.
 
 The hourly stats line also says what the gaps that kept nothing looked like, so the floors above
 can be set from real hours: `shortGapsNotHeld: { starved, unseen }`, each with `n` and the largest
@@ -202,7 +202,8 @@ wall clock ran a second or more past the monotonic one) is counted as `shortHold
 
 `slice` is null and `reason` says why when no file was written: the two above, `window-too-large`
 (a window of over 12,000 nodes is not indexed), `no-samples`, `too-large` (the slice was over
-256 KB) or `write-failed`. When the window of a short hold is kept whole anyway (a long stall in
+256 KB), `past-hourly-bytes` (a hold of 500 ms or more once the hour's 2 MB of slices are used:
+its record still has the stacks) or `write-failed`. When the window of a short hold is kept whole anyway (a long stall in
 the same minute), its record names that file in `profile` and no slice is written.
 
 The same id is on the stall lines of the hold's span (`holds: [{ id, gapMs, cap?, unfiled? }]` on `event-loop
@@ -222,7 +223,8 @@ line (`event-loop short holds past the hourly slice cap`) names the first 30 of 
 
 A slice holds function names, where each function is (a file's url, line and column) and sample
 times, and nothing else. Limits of their own: 200 files, 16 MB, 3 days, and 30 records or 2 MB in
-any hour; past the hourly cap the holds are counted in one `event-loop short holds past the hourly
+any hour, and 20 more records that only a hold of 500 ms or more may take,
+so short holds do not use up the hour for the long ones; past that the holds are counted in one `event-loop short holds past the hourly
 slice cap` line. `stalls` lists a starved gap's record as `unsampled gap` and counts it apart.
 Both lines belong to the stall alarms (`STALL_LOG_LINES` in `src/core/health-monitor/alarms.ts`),
 so their number raises no log alarm. `WALNUT_STALL_SLICES=0` turns the slices off alone.
