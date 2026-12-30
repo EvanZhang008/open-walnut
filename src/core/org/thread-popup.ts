@@ -26,6 +26,7 @@ import { log } from '../../logging/index.js';
 import { keepsThreads } from './keeps-threads.js';
 import { orgNodesAbove, orgPlaces, type OrgPlaces } from './thread-follow.js';
 import { orgDisplayTitle } from './org-tree.js';
+import { threadWhere, type ThreadWhere } from './thread-where.js';
 import { movedAway, type OrgThread } from './threads-model.js';
 import { mergedAway } from './thread-merged-record.js';
 import { aboveOn, DONE_TASK_REASONS, mayListAbove, sharedAnswers, watchedNow, type AboveReasonName } from './thread-view.js';
@@ -110,6 +111,12 @@ async function context(all?: readonly Task[]): Promise<{ all: readonly Task[]; b
     contexts.set(tasks, c);
   }
   return { all: tasks, byId: c.byId, places: c.places, kept: c };
+}
+
+/** Where a thread sits in the org, as the Threads of `viewer` read it (thread-where.ts); none while the org is off. */
+export async function wheresFor(viewer: string): Promise<(t: OrgThread) => ThreadWhere | undefined> {
+  const { places } = await context();
+  return (t) => (places ? threadWhere(t, places, viewer) : undefined);
 }
 
 let viewerMapBuilds = 0;

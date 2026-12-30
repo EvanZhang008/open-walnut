@@ -52,6 +52,8 @@ export interface ThreadListBarProps {
   watch?: ReactNode;
   /** Some thread is watched: a narrow row over lighter cards gives the eye its room (thread-watch-bar.css). */
   watching?: boolean;
+  /** Where the threads come from (ThreadPlaces.tsx), before the view's keys. */
+  filter?: ReactNode;
   /** What stands for that line among the keys of a narrow row over lighter cards. */
   lineKey?: ReactNode;
 }
@@ -85,10 +87,10 @@ function overCounts(bar: HTMLElement): number {
   return counts && keys && counts.offsetTop >= keys.offsetTop + keys.offsetHeight ? counts.offsetTop : 0;
 }
 
-export function ThreadListBar({ sweep, children, three, line, lineKey, watch, watching }: ThreadListBarProps) {
+export function ThreadListBar({ sweep, children, three, line, lineKey, watch, watching, filter }: ThreadListBarProps) {
   const swept = !!sweep && sweepDrawn(sweep);
   const more = Children.toArray(children);
-  const row = barRow(swept, more.length);
+  const row = barRow(swept, more.length + (filter ? 1 : 0));
   const rowRef = useRef<HTMLDivElement>(null);
   // Kept at the top of the list's view, all of it or the lines that fit in its share of the view (barStays).
   // Read as the row and the view change size; every line keeps its place in the list, so the reading moves nothing.
@@ -151,11 +153,11 @@ export function ThreadListBar({ sweep, children, three, line, lineKey, watch, wa
   }, [keptAtTop]);
   if (row === 'none') return null;
   return (
-    <div ref={rowRef} className={`${BAR_ROW}${three ? ' has-three' : ''}${line ? ' has-line' : ''}${light ? ' thread-light-bar' : ''}${watch ? ` has-watch${watching ? ' is-watching' : ''}` : ''}`} data-testid="thread-list-bar" {...(keptAtTop ? { [LIST_BAR]: '' } : { 'data-scrolls-away': '' })}
+    <div ref={rowRef} className={`${BAR_ROW}${three ? ' has-three' : ''}${line ? ' has-line' : ''}${filter ? ' has-filter' : ''}${light ? ' thread-light-bar' : ''}${watch ? ` has-watch${watching ? ' is-watching' : ''}` : ''}`} data-testid="thread-list-bar" {...(keptAtTop ? { [LIST_BAR]: '' } : { 'data-scrolls-away': '' })}
       {...(keptAtTop && tucks ? { [BAR_TUCKS]: tucks, ...(under ? { [BAR_LINE]: under } : {}), ...(stands.level === 2 ? { 'data-tucks-line': '' } : {}), style: { '--bar-tucks': `${tucks}px`, '--bar-pad': `${stands.pad}px`, '--bar-gap': `${stands.gap}px`, '--bar-head': `${stands.head}px`, '--bar-keys': `${stands.keys}px` } as CSSProperties } : {})}>
       {swept && sweep && <ThreadSweepBar sweep={sweep} />}
       {watch}
-      {more.length > 0 && <div className="thread-list-bar-keys" data-testid="thread-list-bar-keys">{light && lineKey ? [more[0], lineKey, ...more.slice(1)] : more}</div>}
+      {(more.length > 0 || filter) && <div className="thread-list-bar-keys" data-testid="thread-list-bar-keys">{filter}{light && lineKey ? [more[0], lineKey, ...more.slice(1)] : more}</div>}
       {line && <div className="thread-list-bar-line">{line}</div>}
     </div>
   );

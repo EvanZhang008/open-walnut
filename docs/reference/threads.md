@@ -2714,6 +2714,19 @@ Threads screens (`web/src/components/org/ThreadListBar.tsx`, `thread-list-bar-mo
 `ThreadSweepBar.tsx`). At its right, the list's keys: List / Tree (`threads_cards_tree`), Time
 beside them (`threads_time_view`), and the Organize key (`threads_organize`, `ThreadOrganize.tsx`).
 
+**By place** (2026-12-30, `threads_by_place`, off by default; `ThreadPlaces.tsx`,
+`useThreadPlaces.ts`, `thread-places.ts`, `web/src/styles/thread-places.css`). Which part of the
+work below a node the list shows, chosen level by level: on the CEO each VP, its projects, a
+project's leaders; on a VP the projects; on a leader the tasks below it. It reads each thread's
+`where` (`src/core/org/thread-where.ts`) and takes the place of the row of task names.
+- Two seats, one list: a column at the left of the threads from 880 px of pane, else one Filter key
+  left of List / Tree, which says what is chosen.
+- Two choices, kept apart per node: the one place looked at (a press on its name), and the places
+  hidden (the ticks under "Hide some"). A jump to a thread the choice leaves out makes it show.
+- A row keeps its place while the node is on the page, and a card shown under To decide or To read
+  stays until the choice changes: nothing moves or leaves by itself. The counts are of the one number
+  of cards that still need him, without what is hidden; the foot says how many are hidden.
+
 **Time** (2026-12-23, `threads_time_view`, off by default; `ThreadTimeList.tsx`,
 `thread-time-model.ts`). The same threads in one plain list, the newest content first, with no group,
 no Watching and no fold line. A second switch, a line of the bar row, says what one item is, kept per

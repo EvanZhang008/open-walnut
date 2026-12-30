@@ -25,6 +25,10 @@ export interface ThreadOriginPick {
   /** The pick on show (ORIGIN_ALL, ORIGIN_OWN or a task's id). */
   pick: string;
   setPick: (pick: string) => void;
+  /** Whether the pick shows `t`. */
+  shows: (t: OrgThread) => boolean;
+  /** A jump to `t`, which the pick leaves out: it shows. */
+  showOne: (t: OrgThread) => void;
   /** The threads of `xs` the pick shows; `xs` itself under All. */
   only: <T extends OrgThread>(xs: T[]) => T[];
   /** The same over every group of the grouped view. */
@@ -41,7 +45,7 @@ export function useThreadOrigin(node: string, threads: readonly OrgThread[] | nu
     const onlyGroups = <T extends OrgThread>(groups: Record<ThreadGroup, T[]>): Record<ThreadGroup, T[]> => (pick === ORIGIN_ALL
       ? groups
       : Object.fromEntries(Object.entries(groups).map(([g, xs]) => [g, only(xs)])) as Record<ThreadGroup, T[]>);
-    return { choices, pick, setPick, only, onlyGroups };
+    return { choices, pick, setPick, only, onlyGroups, shows: (t: OrgThread) => fromOrigin(t, pick), showOne: () => setPick(ORIGIN_ALL) };
   }, [choices, pick, setPick]);
 }
 

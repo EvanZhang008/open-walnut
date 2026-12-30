@@ -1,0 +1,195 @@
+/**
+ * The Threads of the CEO and of a VP chosen by place (experiment threads_by_place; ThreadPlaces.tsx): the column at the
+ * left of the threads in a wide pane, one Filter key with the same list in a narrow one and on a phone.
+ *
+ * Made-up projects, two VPs; every thread is of a task below. PLACES_SHOTS=<dir> keeps the stills.
+ */
+import fs from 'node:fs'
+import { expect, test, type Page } from '@playwright/test'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { loadHome } from './draft-helpers'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { removeTask, send } from './thread-reply-card-helpers'
+import { PROD, RAIL, cardSel, preparePage } from './thread-leave-stay-helpers'
+import { framesDrawn } from './thread-close-motion-helpers'
+import { storedThreads } from '../../helpers/numbered-threads.js'
+
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const SHOTS = process.env.PLACES_SHOTS ?? ''
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const FLAGS = [...PROD, 'threads_compact', 'threads_organize', 'threads_cards_tree', 'threads_time_view', 'threads_sweep', 'threads_watch_bar', 'threads_keys_below', 'threads_by_place']
+const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_card_boxes: true, threads_compact: true, threads_organize: true, threads_pop_up: true, threads_by_place: true }
+
+const name = (p: string) => `${p} ${STAMP}`
+/** A VP's own project first, then the ones under it; the threads of each project's one task. */
+const ORG: Record<string, Record<string, string[]>> = {
+  Garden: {
+    Garden: ['Which seeds to order for the spring beds'],
+    Kitchen: ['Which oven to keep: the gas one bakes evenly, the electric one is cheaper to run', 'Is the tap still dripping'],
+    Orchard: ['When to prune the plum trees'],
+  },
+  House: { House: ['Which paint for the hall'], Roof: ['Slate or tile for the north side of the roof', 'Is the gutter clear'] },
+}
+const made: string[] = []
+const threadId: Record<string, string> = {}
+const leadOf: Record<string, string> = {}
+const SHELF = 'Is the kitchen shelf up'
+let release: RestoreServerFlags | undefined
+
+test.setTimeout(180_000)
+
+test.beforeAll(async ({ request }) => {
+  if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
+  const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
+  release = await holdServerFlags(request, walnutHome, SERVER_ON)
+  fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
+  const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+  let n = 0
+  for (const [vp, projects] of Object.entries(ORG)) {
+    for (const [project, titles] of Object.entries(projects)) {
+      const task = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `${project} work ${STAMP}`, project: name(project), source: 'local' })).task.id
+      made.push(task)
+      await send(request, 'patch', `/api/tasks/${task}`, { threads_on: true })
+      const threads = titles.map((title) => {
+        const min = 40 + 10 * ++n
+        const id = (threadId[title] = `th-0b${n.toString(16).padStart(2, '0')}`.padEnd(15, '0'))
+        return {
+          id, title, titled: true, state: 'needs', createdAt: ago(min + 600), updatedAt: ago(min),
+          messages: [{ id: `tm-0b00${n.toString(16).padStart(6, '0')}`, at: ago(min + 2), text: title, via: 'chat', readsNothing: true, answer: { text: `Here is what was found about it: ${title.toLowerCase()}. Two ways are open and both can be undone later.`, at: ago(min), part: true } }],
+        }
+      })
+      fs.writeFileSync(`${walnutHome}/org/threads/${task}.json`, storedThreads({ version: 1, taskId: task, threads }))
+      const lead = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: name(project) })).task.id
+      made.push(lead)
+      leadOf[project] = lead
+      if (project !== vp) await send(request, 'post', '/api/v1/org/vp', { project: name(project), vp: name(vp) })
+      // One of the VP's own, answered and unread: it only wants reading. It names the kitchen's task.
+      if (project === 'Kitchen') {
+        const at = ago(12)
+        fs.writeFileSync(`${walnutHome}/org/threads/${leadOf.Garden}.json`, storedThreads({ version: 1, taskId: leadOf.Garden!, threads: [{
+          id: (threadId[SHELF] = 'th-0bff00000000'), title: SHELF, titled: true, state: 'answered', tasks: [task], createdAt: ago(400), updatedAt: at,
+          messages: [{ id: 'tm-0b00ffffff', at: ago(14), text: SHELF, via: 'chat', readsNothing: true, answer: { text: 'The shelf is up, level and holds 40 kg.', at, part: true } }],
+        }] }))
+      }
+    }
+  }
+  await send(request, 'post', '/api/v1/org/main', {})
+  if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true })
+})
+
+test.afterAll(async ({ request }) => {
+  await release?.(request)
+  for (const id of made) await removeTask(request, id)
+})
+
+const shot = async (page: Page, file: string) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${file}.png` }) }
+const card = (page: Page, title: string) => page.locator(cardSel(threadId[title]!))
+const place = (page: Page, label: string) => page.getByTestId('thread-place').filter({ has: page.locator('.thread-place-name', { hasText: label }) })
+const GAS = ORG.Garden!.Kitchen![0]!, PLUM = ORG.Garden!.Orchard![0]!, SLATE = ORG.House!.Roof![0]!
+
+async function openCeo(page: Page): Promise<void> {
+  await loadHome(page)
+  await page.getByTestId('sidebar-org').click()
+  await page.getByTestId('org-channel-main').click()
+  const detail = page.getByTestId('org-detail')
+  if ((await detail.getByTestId('org-top').getAttribute('data-view')) !== 'threads') await detail.getByTestId('org-top-threads').click()
+  await expect(page.locator(RAIL).getByTestId('org-thread-groups')).toBeVisible({ timeout: 30_000 })
+  await expect(card(page, GAS)).toBeVisible({ timeout: 30_000 })
+  await framesDrawn(page, 20)
+}
+const wide = async (page: Page) => { await page.getByTestId('org-rail-fullscreen').click(); await expect(page.getByTestId('thread-places-column')).toBeVisible() }
+
+test('the CEO in a wide pane: a column of VPs; one opens to its projects; a pick, a hidden project and both after a reload', async ({ page }) => {
+  await preparePage(page, { width: 1680, height: 980, theme: 'light' }, FLAGS)
+  await openCeo(page)
+  await expect(page.getByTestId('thread-places-key')).toBeVisible()
+  await shot(page, 'ceo-0-rail')
+  await wide(page)
+  await shot(page, 'ceo-1-rest')
+  const column = page.getByTestId('thread-places-column')
+  await expect(column).toBeVisible()
+  // Closed at first: the VPs alone.
+  await expect(place(page, name('Garden'))).toHaveCount(1)
+  await expect(place(page, name('Kitchen'))).toHaveCount(0)
+  await place(page, name('Garden')).getByTestId('thread-place-name').click()
+  await expect(card(page, SLATE)).toHaveCount(0)
+  await expect(card(page, GAS)).toBeVisible()
+  await shot(page, 'ceo-2-vp')
+  await place(page, name('Kitchen')).getByTestId('thread-place-name').click()
+  await expect(card(page, PLUM)).toHaveCount(0)
+  await expect(card(page, GAS)).toBeVisible()
+  await shot(page, 'ceo-3-project')
+  await page.reload()
+  await expect(card(page, GAS)).toBeVisible({ timeout: 30_000 })
+  if (!(await column.isVisible())) await wide(page)
+  await expect(card(page, PLUM)).toHaveCount(0)
+  // Everything again, but for a project he does not want to see.
+  await page.getByTestId('thread-place-all').click()
+  await expect(card(page, SLATE)).toBeVisible()
+  await page.getByTestId('thread-places-ticks').click()
+  await place(page, name('Kitchen')).locator('label').click()
+  await expect(card(page, GAS)).toHaveCount(0)
+  await expect(card(page, PLUM)).toBeVisible()
+  await shot(page, 'ceo-4-ticks')
+  await page.getByTestId('thread-places-ticks').click()
+  await expect(place(page, name('Kitchen'))).toHaveCount(0)
+  await expect(page.getByTestId('thread-places-foot')).toContainText('2 hidden by you')
+  await page.getByTestId('thread-places-show-hidden').click()
+  await expect(card(page, GAS)).toBeVisible()
+  // The column put away: the key stands in the bar, with the same list.
+  await page.getByTestId('thread-places-away').click()
+  await expect(column).toHaveCount(0)
+  await page.getByTestId('thread-places-key').click()
+  await expect(page.getByTestId('thread-places-menu')).toBeVisible()
+  await shot(page, 'ceo-5-key')
+  await page.getByTestId('thread-places-column-on').click()
+  await expect(column).toBeVisible()
+})
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`the CEO on a phone (${theme}): one Filter key, its list, the pick named on it`, async ({ page }) => {
+    await preparePage(page, { width: 1256, height: 775, theme }, FLAGS)
+    await openCeo(page)
+    await expect(page.getByTestId('thread-places-column')).toHaveCount(0)
+    await shot(page, `mid-1-${theme}`)
+    await page.setViewportSize({ width: 390, height: 844 })
+    const key = page.getByTestId('thread-places-key')
+    await expect(key).toBeVisible()
+    await shot(page, `phone-1-${theme}`)
+    // The bar's keys stay inside the screen.
+    const keys = (await page.getByTestId('thread-list-bar-keys').boundingBox())!
+    expect(keys.x).toBeGreaterThanOrEqual(0)
+    expect(keys.x + keys.width).toBeLessThanOrEqual(390)
+    await key.click()
+    await expect(page.getByTestId('thread-places-menu')).toBeVisible()
+    await place(page, name('House')).getByTestId('thread-place-name').click()
+    await shot(page, `phone-2-${theme}`)
+    await page.getByTestId('thread-places-close').click()
+    await expect(key).toContainText('House')
+    await expect(card(page, SLATE)).toBeVisible()
+    await expect(card(page, GAS)).toHaveCount(0)
+    await shot(page, `phone-3-${theme}`)
+    await page.getByTestId('thread-places-clear').click()
+    await expect(key).toHaveText('Filter')
+    await expect(card(page, GAS)).toHaveCount(1)
+  })
+}
+
+test('a VP chooses a project directly, and what he decides apart from what he reads', async ({ page }) => {
+  await preparePage(page, { width: 1680, height: 980, theme: 'light' }, FLAGS)
+  await openCeo(page)
+  await page.locator(`[data-testid="org-channel"][data-key="project:${name('Garden').toLowerCase()}"]`).click()
+  await expect(page.getByTestId('org-detail')).toHaveAttribute('data-key', `project:${name('Garden').toLowerCase()}`)
+  await expect(card(page, PLUM)).toBeVisible({ timeout: 30_000 })
+  if (!(await page.getByTestId('thread-places-column').isVisible())) await wide(page)
+  await framesDrawn(page, 20)
+  await shot(page, 'vp-1-rest')
+  await place(page, name('Orchard')).getByTestId('thread-place-name').click()
+  await expect(card(page, PLUM)).toBeVisible()
+  await expect(card(page, GAS)).toHaveCount(0)
+  await page.getByTestId('thread-place-all').click()
+  await page.getByTestId('thread-place-read').click()
+  await expect(card(page, SHELF)).toBeVisible()
+  await expect(card(page, GAS)).toHaveCount(0)
+  await shot(page, 'vp-2-read')
+})

@@ -4,6 +4,7 @@ import { errorBodyCode } from './coming-back-codes';
 import { keepWrite, type KeptOpts } from './kept-writes';
 import { draftKey } from '@/utils/drafts';
 import { ownerField } from './thread-owner';
+import type { ThreadWhere } from '../../../src/core/org/thread-where-types';
 import { asStored, onThreads } from '../../../src/core/org/kept-served';
 import type { ImageAttachment } from './chat';
 import type { AckPlaced, AckWaits, BranchVia, LayerParent, ThreadBranchOf, ThreadGroup } from '@open-walnut/thread-groups';
@@ -188,6 +189,8 @@ export interface OrgThread {
   askedIn?: { task: string; title: string; ask: string; via: 'owner' | 'thread'; thread?: string; decision?: string; answered?: true; result?: true };
   /** A thread of a task below this node, listed here while it waits on him (experiment threads_pop_up, src/core/org/thread-popup.ts). */
   owner?: { task_id: string; title: string };
+  /** Projected on a list read: the VP, the project and the leader of its work (core/org/thread-where.ts). A write's answer has none. */
+  where?: ThreadWhere;
   /** With `owner`: the only reasons it may be listed here for (a completed task's: core/org/thread-view.ts aboveReasonsOf); absent: every reason. Additive. */
   above?: Array<'his' | 'carried' | 'on_its_way' | 'reply_unread'>;
   /** With `owner`: its result answers the subject of this node's own thread of this id (core/org/thread-subject-pairs.ts). */

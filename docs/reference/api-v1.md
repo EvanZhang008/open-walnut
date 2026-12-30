@@ -2233,6 +2233,13 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   Acknowledge, a seen mark or a reworded title). Every list of threads is drawn newest `changedAt`
   first inside each group; two equal times keep the order served. A client orders by this field
   and works none out itself.
+  A thread whose place is known carries `where` (additive, since 2026-12-30, under no experiment):
+  `{ project?, vp?: { id, title }, leader?: { id, title } }`, where its work sits in the org
+  (`src/core/org/thread-where.ts`): the project (`''` the Inbox), the VP that project is under, and
+  the top task of the team that does it, the one right below the task read where that task leads it.
+  A thread from below is placed by the task holding it, the node's own by the tasks it names when all
+  are of one project; no `where` when they are of several or it names none. A write's answer carries
+  no `where`: the one last read stands.
   Until 2026-12-27 each thread also carried `entered`, when it came into its group; no client had
   read it since every list is drawn newest `changedAt` first, so it is no longer worked out, stored or sent.
   `shown_count` counts the `counted` ones

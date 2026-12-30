@@ -1,0 +1,54 @@
+/* Whose threads the list shows, chosen by place (experiment threads_by_place; components/org/ThreadPlaces.tsx): the
+   column at the left of the threads, and the same list in the popover of the bar's Filter key. */
+
+/* The column lies in the root's own left padding, so every part of the list keeps its layout with less width. It takes
+   no height in the flow and stays at the pane's top; the root is at least as tall as the pane, so a short list holds it whole. */
+.org-threads.has-places { padding-left: 280px; min-height: var(--places-pane, 0); box-sizing: border-box; }
+.thread-places-rail { position: sticky; top: 0; z-index: 2; height: 0; margin: -12px 0 4px -280px; width: 264px; }
+.thread-places-column {
+  height: var(--places-pane, 100vh); box-sizing: border-box; padding: 12px 8px 16px; overflow: hidden auto; overscroll-behavior: contain;
+  border-right: 1px solid var(--border); background: var(--bg);
+}
+/* The dots of the list's own layer stand in the middle of the cards, not of the column and the cards. */
+.org-threads.has-places > .thread-feed-layer { left: 264px; }
+
+.thread-places-list, .thread-place-branch { display: flex; flex-direction: column; min-width: 0; }
+.thread-place { display: flex; align-items: center; min-height: 32px; padding-right: 10px; border-radius: var(--radius-sm); }
+.thread-place:hover { background: var(--bg-hover); }
+.thread-place[data-on] { background: var(--accent-subtle); }
+.thread-place[data-depth='1'] { padding-left: 16px; }
+.thread-place[data-depth='2'] { padding-left: 32px; }
+.thread-place[data-depth='3'] { padding-left: 48px; }
+.thread-place-open { flex: none; width: 24px; }
+.thread-place-name {
+  flex: 1; min-width: 0; padding: 6px 4px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--fg);
+  font: inherit; font-size: var(--font-size-md); line-height: 20px; text-align: left; overflow-wrap: anywhere; cursor: pointer;
+}
+.thread-place-name:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.thread-place.is-top > .thread-place-name { padding-left: 8px; }
+.thread-place[data-off] > .thread-place-name, .thread-place-more { color: var(--fg-muted); }
+.thread-place-count { flex: none; padding-left: 8px; font-size: var(--font-size-sm); color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+.thread-places-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 10px 4px 8px; font-size: var(--font-size-sm); line-height: 16px; color: var(--fg-muted); }
+
+/* Among the bar's keys, before List / Tree / Time. */
+.thread-places-key { display: inline-flex; align-items: center; min-width: 0; }
+.thread-places-word { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* In a narrow row the keys have a line of their own under the count, this one at its start. */
+@container thread-list-bar (max-width: 640px) {
+  .thread-list-bar.has-filter > .thread-sweep ~ .thread-list-bar-keys { grid-column: 1 / -1; grid-row: 2; justify-self: stretch; margin-left: 0; }
+  .thread-list-bar.has-filter > .thread-watch-bar { grid-column: 2 / -1; }
+  .thread-list-bar.has-filter .thread-places-key { margin-right: auto; }
+  .thread-list-bar.has-filter .thread-places-word { max-width: 96px; }
+}
+
+.thread-places-menu { width: min(340px, calc(100vw - 16px)); box-sizing: border-box; padding: 6px; overflow: hidden auto; overscroll-behavior: contain; }
+.thread-places-menu:focus { outline: none; }
+.thread-places-menu-foot { position: sticky; bottom: -6px; display: flex; justify-content: flex-end; gap: 8px; margin: 4px -6px -6px; padding: 8px; border-top: 1px solid var(--border); background: var(--bg-elevated); }
+.thread-places-foot { display: flex; align-items: center; gap: 8px; margin: 0; padding: 4px 6px; font-size: var(--font-size-sm); color: var(--fg-muted); }
+
+/* A finger on a phone: a row is 44 px tall, its chevron as wide. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  .thread-place { min-height: 44px; }
+  .thread-place-name { min-height: 44px; }
+  .thread-place-open { width: 44px; }
+}

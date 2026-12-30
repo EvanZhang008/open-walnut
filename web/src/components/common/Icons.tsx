@@ -333,6 +333,8 @@ export const ICON_PAUSE = rowIcon(<path d="M5.5 3.5v9M10.5 3.5v9" strokeWidth="2
 export const ICON_GRIP = rowIcon(<g fill="currentColor" stroke="none"><circle cx="5.5" cy="3.5" r="1.2" /><circle cx="10.5" cy="3.5" r="1.2" /><circle cx="5.5" cy="8" r="1.2" /><circle cx="10.5" cy="8" r="1.2" /><circle cx="5.5" cy="12.5" r="1.2" /><circle cx="10.5" cy="12.5" r="1.2" /></g>);
 /** A plain list: every row. */
 export const ICON_LIST = rowIcon(<path d="M2.5 4h11M2.5 8h11M2.5 12h11" />);
+/** Filter: lines that get shorter. */
+export const ICON_FILTER = rowIcon(<path d="M2.5 4h11M4.5 8h7M6.5 12h3" />);
 /** Bring back: an arrow turning back on itself. */
 export const ICON_UNDO = rowIcon(<><path d="M2 8a6 6 0 1 0 1.8-4.3" /><polyline points="2 2 2 4.5 4.5 4.5" /></>);
 /** A state that is on (running, live, unsaved): a full dot, the size the typed one had (0.79em). */

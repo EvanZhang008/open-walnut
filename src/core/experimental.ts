@@ -984,6 +984,14 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_by_place',
+    name: 'Threads by VP, project and leader',
+    description: 'Choose which part of the work below a node its Threads list shows. In a wide pane the parts stand in a column at the left: on the CEO each VP, under it the projects, under a project its leaders; on a VP the projects; on a leader the tasks below it. Only the first level shows until you open one. A press on a name shows only the threads from there, and "Hide some" leaves out the parts you do not want to see. In a narrower pane and on a phone the same list is behind one key, Filter. Your choice is kept for each node, and the foot of the list says how many threads you hid. It takes the place of the row of task names over the list.',
+    summary: 'A column of VPs, projects and leaders beside the Threads list, or one Filter key where there is less room.',
+    default: false,
+    inThreadsSet: false,
+  },
+  {
     id: 'threads_watch_bar',
     name: 'Watched threads in the bar',
     description: 'An eye beside the name of each thread\'s card watches that thread, and the bar over the Threads list then keeps a key for every thread you watch, in List, Tree and Time. A key gets a red dot when something is written on its thread for you; a press opens the thread\'s whole card under it and the dot goes. The keys stay in your order (drag one to move it), and those with no room stand under "+3" at the end. The Watching group in the list stays as it is. It keeps its own switch, so "Every experiment on" does not turn it on. Off: the eye is at the foot of the card, and nothing stands in the bar.',

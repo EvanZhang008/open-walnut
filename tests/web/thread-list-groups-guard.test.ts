@@ -194,7 +194,7 @@ describe('the one rule for a Threads list in groups by state', () => {
     expect(listProblems(mutated(LIST, (s) => swap(s, 'const byState = useGroupsByState(place, owner);', "const byState = useExperimental('brief_off');"))).length).toBeGreaterThan(0)
     expect(listProblems(mutated(LIST, (s) => swap(s, '{!groups && all !== null && (', '{all !== null && ('))).join('\n')).toMatch(/drawn when grouped/)
     // A pick that lands every card again (a new one waiting behind its dot too).
-    expect(listProblems(mutated(LIST, (s) => swap(s, 'hold.feed?.land(pickBrings(all ?? [], origin.pick, p))', 'hold.feed?.land((all ?? []).map((t) => t.id))'))).join('\n')).toMatch(/pickBrings/)
+    expect(listProblems(mutated(LIST, (s) => swap(s, 'hold.feed?.land(pickBrings(all ?? [], fromTasks.pick, p))', 'hold.feed?.land((all ?? []).map((t) => t.id))'))).join('\n')).toMatch(/pickBrings/)
     // A reformat of the same code is no mutation.
     expect(listProblems(mutated(LIST, (s) => swap(s, 'const byState = useGroupsByState(place, owner);', 'const byState =\n    useGroupsByState(place, owner);')))).toEqual([])
     // 3. A new file that draws a list, by a part of it or by its class.

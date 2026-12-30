@@ -8,24 +8,16 @@
  */
 import { orgDisplayTitle } from './org-tree.js';
 import { isNode, type FollowTask, type OrgPlaces } from './thread-follow.js';
+import type { ThreadWhere, WhereNamed } from './thread-where-types.js';
 
-export interface WhereNamed { id: string; title: string }
-
-export interface ThreadWhere {
-  /** The project of the work; '' is the Inbox. Absent on a VP's own threads, which are of no single project. */
-  project?: string;
-  /** The VP the project is under. */
-  vp?: WhereNamed;
-  /** The top task of the team that does it: the task itself when it has none above it. Absent on an Org node's own threads. */
-  leader?: WhereNamed;
-}
+export type { ThreadWhere, WhereNamed } from './thread-where-types.js';
 
 const named = (t: FollowTask): WhereNamed => ({ id: t.id, title: orgDisplayTitle(t) });
 /** A lead that answers for projects besides its own. */
-const isVp = (t: FollowTask | undefined): t is FollowTask => t?.org_role === 'lead' && !!t.org_leads?.length;
+const isVp = (t: FollowTask): boolean => t.org_role === 'lead' && !!t.org_leads?.length;
 
-/** Where the work of `task` sits. */
-export function whereOf(task: FollowTask, p: OrgPlaces): ThreadWhere {
+/** Where the work of `task` sits, as the Threads of `viewer` read it: under a task that leads others, the leader is the one right below it. */
+export function whereOf(task: FollowTask, p: OrgPlaces, viewer?: string): ThreadWhere {
   if (task.org_role === 'main') return {};
   if (isVp(task)) return { vp: named(task) };
   let top = task;
@@ -33,21 +25,23 @@ export function whereOf(task: FollowTask, p: OrgPlaces): ThreadWhere {
   for (let id = task.parent_task_id; id && !seen.has(id); id = top.parent_task_id) {
     seen.add(id);
     const parent = p.byId.get(id);
-    if (!parent || isNode(parent)) break;
+    if (!parent || isNode(parent) || id === viewer) break;
     top = parent;
   }
   const vp = p.leadOf(top.project);
-  return { project: top.project ?? '', ...(isVp(vp) ? { vp: named(vp) } : {}), ...(isNode(task) ? {} : { leader: named(top) }) };
+  return { project: top.project ?? '', ...(vp && isVp(vp) ? { vp: named(vp) } : {}), ...(isNode(task) ? {} : { leader: named(top) }) };
 }
 
-/** The same for every task the threads of one list name, by task id; one that is not on this machine is left out. */
-export function wheresOf(threads: ReadonlyArray<{ owner?: { task_id: string }; tasks?: readonly string[] }>, p: OrgPlaces): Record<string, ThreadWhere> {
-  const out: Record<string, ThreadWhere> = {};
-  for (const t of threads) {
-    for (const id of t.owner ? [t.owner.task_id] : t.tasks ?? []) {
-      const task = out[id] ? undefined : p.byId.get(id);
-      if (task) out[id] = whereOf(task, p);
-    }
-  }
-  return out;
+/**
+ * Where one thread sits: a thread from below by the task holding it, a node's own by the tasks it names, when they
+ * all sit in one project; undefined when its tasks are of several, it names none, or none can be read here.
+ */
+export function threadWhere(t: { owner?: { task_id: string }; tasks?: readonly string[] }, p: OrgPlaces, viewer?: string): ThreadWhere | undefined {
+  const found = (t.owner ? [t.owner.task_id] : t.tasks ?? []).flatMap((id) => { const task = p.byId.get(id); return task && id !== viewer ? [whereOf(task, p, viewer)] : []; });
+  const first = found[0];
+  if (!first || found.some((w) => w.project !== first.project || w.vp?.id !== first.vp?.id)) return undefined;
+  // Several leaders of one project: the project is what they share.
+  if (found.every((w) => w.leader?.id === first.leader?.id)) return first;
+  const { leader: _several, ...shared } = first;
+  return shared;
 }

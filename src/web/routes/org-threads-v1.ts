@@ -123,7 +123,8 @@ import { markRuleRefusal } from '../middleware/rule-refusal.js'
 import { sendOwnAnswer } from '../middleware/coded-refusal-answer.js'
 import { keepsThreads, threadsForEveryTask, threadsLeader, threadsOnNow } from '../../core/org/keeps-threads.js'
 import { askThreadsOn, askThreadsServed, holdsAskThreadsOnly, isAskThread } from '../../core/org/ask-threads.js'
-import { carriedRows, elsewhereThread, poppedIndex, poppedOne, threadsPopUpOn, threadWhereItLives, watchedBelow } from '../../core/org/thread-popup.js'
+import type { ThreadWhere } from '../../core/org/thread-where.js'
+import { carriedRows, elsewhereThread, poppedIndex, poppedOne, threadsPopUpOn, threadWhereItLives, watchedBelow, wheresFor } from '../../core/org/thread-popup.js'
 import { checkRequestCalls, requestCallOf, requestDone, writeRequestCalls } from '../../core/org/request-call.js'
 import { requestResponseNow } from '../../core/org/request-response-switch.js'
 import { requestsField } from '../../core/org/requests-served.js'
@@ -514,10 +515,12 @@ orgThreadsV1Router.get('/tasks/:id/threads', fromCopyOr(leaderOnly), route(async
   const undoable = await undoableRows(f.threads, all, below, now)
   const fieldsOf = (t: OrgThread, isBelow = false) => {
     // `changedAt`: when its content last changed for him (thread-view.ts changedForHimAt), the key every list orders by, newest first. Additive.
-    const fields = { ...(groupOf ? groupOf(t, listedSet!.has(t), shared) : {}), changedAt: changedForHimAt(t), ...(t.mergedInto ? { mergedInto: mergedEnd(t, byId) } : {}), ...(undoable.has(t) ? { undoable: undoable.get(t) } : {}) }
+    const fields = { ...(groupOf ? groupOf(t, listedSet!.has(t), shared) : {}), changedAt: changedForHimAt(t), ...whereField(whereAt(t)), ...(t.mergedInto ? { mergedInto: mergedEnd(t, byId) } : {}), ...(undoable.has(t) ? { undoable: undoable.get(t) } : {}) }
     // What a merged record keeps for a split back (thread-merged-record.ts MergeKept: the merged thread's own words) stays on the server.
     return 'mergeKept' in t ? { ...fields, mergeKept: undefined } : fields
   }
+  // `where`: the VP, the project and the leader of its work (org/thread-where.ts), what the filter over the list offers. Additive.
+  const whereAt = await wheresFor(task.id)
   const layers = await layerFields(task.id, all, now, threads.map((t) => t.id))
   // threads_card_stream: the node's turn ends whose card lines are written, by session (org/turn-cards-read.ts).
   const cardsRead = cardStreamNow() ? turnCardsRead(task.id) : undefined
@@ -563,6 +566,8 @@ orgThreadsV1Router.get('/tasks/:id/threads', fromCopyOr(leaderOnly), route(async
   }
   res.json(asked ? threadsPage(answer, asked) : answer)
 }))
+
+const whereField = (where: ThreadWhere | undefined) => (where ? { where } : {})
 
 /** Each listed thread's changes he can take back, by the records as stored (`stored`: this node's own), as the Undo reads them; none on most, so most rows carry no field. */
 async function undoableRows(stored: readonly OrgThread[], all: readonly OrgThread[], below: ReadonlyArray<OrgThread & { owner?: { task_id: string } }>, now: number): Promise<Map<OrgThread, UndoableChange[]>> {
