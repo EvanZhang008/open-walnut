@@ -20,8 +20,13 @@ const ciYml = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8
 const ci = parseYaml(ciYml) as { jobs: Record<string, { name?: string; needs?: string[]; uses?: string; strategy?: { matrix?: Record<string, unknown> } }> }
 const patterns = requiredLegPatterns(ciYml)
 
-type Job = { id: number; name: string; conclusion: string; runner_name: string; steps: { name: string; conclusion: string }[] }
+type Job = { id: number; name: string; conclusion: string; runner_name: string; steps: { name: string; conclusion: string | null; status?: string; started_at?: string }[] }
 const ran = (id: number, name: string, conclusion = 'success'): Job => ({ id, name, conclusion, runner_name: `GitHub Actions ${id}`, steps: [{ name: 'Set up job', conclusion: 'success' }] })
+/** A leg whose machine died: GitHub ended it at its limit with this step still going, as its API lists it. */
+const lost = (id: number, name: string, step: string): Job => ({ id, name, conclusion: 'cancelled', runner_name: `GitHub Actions ${id}`, steps: [
+  { name: 'Set up job', conclusion: 'success', status: 'completed', started_at: '2026-12-29T18:52:20Z' },
+  { name: step, conclusion: null, status: 'in_progress', started_at: '2026-12-29T18:53:11Z' },
+  { name: 'A later step', conclusion: null, status: 'pending' }] })
 const dropped = (id: number, name: string): Job => ({ id, name, conclusion: 'cancelled', runner_name: '', steps: [] })
 
 // Run 42851742614's jobs that matter here, as GitHub listed them.
@@ -94,6 +99,23 @@ describe('planRetry', () => {
     for (const red of [ran(11, 'Test (slow)', 'failure'), ran(12, 'Release rehearsal (ubuntu-24.04)', 'cancelled')]) {
       expect(planRetry([...run42851742614(), red], patterns, 1), red.name).toMatchObject({ action: 'job', ids: [130007400115] })
     }
+  })
+
+  it('runs a leg whose machine died under it again, whatever step it was in, beside red ones too', () => {
+    const green = run42851742614().map((j) => (j.id === 130007400115 ? ran(j.id, j.name) : j))
+    for (const step of ['Run actions/checkout@v5', 'Run actions/cache@v4', 'Run actions/download-artifact@v4', 'Run bun scripts/build-binary.mjs --all']) {
+      const jobs = [...green.filter((j) => j.name !== 'Archive (darwin-x64)'), lost(31, 'Archive (darwin-x64)', step)]
+      expect(planRetry(jobs, patterns, 1), step).toMatchObject({ action: 'job', ids: [31], why: 'Archive (darwin-x64) lost its runner' })
+      expect(planRetry([...jobs, ran(32, 'Test (quick 1/8)', 'failure')], patterns, 1), step).toMatchObject({ action: 'job', ids: [31], ranRed: true })
+      expect(planRetry(jobs, patterns, MAX_ATTEMPT).action).toBe('none')
+    }
+  })
+
+  it('never takes a leg our own code hung for one that lost its machine: its steps are finished', () => {
+    // CI run 52495348418, "Test (e2e 3/12)": the limit ended the test step, and the machine said so.
+    const cut: Job = { ...ran(33, 'Test (e2e 3/12)', 'cancelled'), steps: [{ name: 'e2e tests', conclusion: 'cancelled', status: 'completed', started_at: '2026-12-29T10:35:00Z' }] }
+    const green = run42851742614().map((j) => (j.id === 130007400115 ? ran(j.id, j.name) : j))
+    expect(planRetry([...green, cut], patterns, 1).action).toBe('none')
   })
 
   it('runs a report-only leg that got no runner again, the 2026-12-02 run: two iOS UI shards, CI OK red on legs that ran', () => {

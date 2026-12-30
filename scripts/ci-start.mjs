@@ -36,7 +36,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { MAX_ATTEMPT, neverRan, neverRanInTurn, planRetry, requiredLegPatterns, startRetry } from './ci-runner-retry.mjs'
+import { MAX_ATTEMPT, noVerdict, noVerdictInTurn, planRetry, requiredLegPatterns, startRetry } from './ci-runner-retry.mjs'
 import { isTransientGhFailure } from './lib/gh-transient.mjs'
 import { isMainRun } from './lib/main-runs.mjs'
 import { allJobs, jobsPage } from './lib/run-jobs.mjs'
@@ -146,18 +146,18 @@ export const IOS_BUILD_JOB = 'iOS app (build)'
 
 /**
  * What to run again of an ended run of the iOS app's tests. No gate job there, so no leg is a
- * required one. A build that got no Mac is run again only when no leg ran: a leg without it builds
- * for itself, and running it again would run all ten again, the passed ones too (2026-12-21, run
+ * required one. A build that got no Mac, or lost it, is run again only when no leg ran: a leg
+ * without it builds for itself, and running it again would run all ten again, the passed ones too (2026-12-21, run
  * 50840057378: the unit leg and six shards had passed). Then a leg at a time, as "every failed
  * job" would take the build along.
  */
 export function iosRetryPlan(legs, attempt) {
   const rest = legs.filter((j) => j.name !== IOS_BUILD_JOB)
-  if (rest.length === legs.length || !legs.some((j) => j.name === IOS_BUILD_JOB && neverRan(j)) || rest.every(neverRan)) return planRetry(legs, [], attempt)
+  if (rest.length === legs.length || !legs.some((j) => j.name === IOS_BUILD_JOB && noVerdict(j)) || rest.every(noVerdict)) return planRetry(legs, [], attempt)
   const plan = planRetry(rest, [], attempt)
   if (plan.action !== 'failed') return plan
-  const leg = neverRanInTurn(rest)[0]
-  return { action: 'job', ids: [leg.id], names: [leg.name], why: `${plan.names.length} legs never got a runner and neither did the build; one per attempt` }
+  const leg = noVerdictInTurn(rest)[0]
+  return { action: 'job', ids: [leg.id], names: [leg.name], why: `${plan.names.length} legs never got a runner or lost it, and so did the build; one per attempt` }
 }
 
 /** A commit's runs that are runs of main, one copy each. */

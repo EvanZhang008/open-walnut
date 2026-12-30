@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
- * Runs again a CI leg that GitHub never gave a machine, so every run of main ends with every leg
- * run (the maintainer, 2026-11-26: a run has to run to the end, never be cut short).
+ * Runs again a CI leg that GitHub never gave a machine, or whose machine died under it, so every
+ * run of main ends with every leg run: a leg cut short leaves its commit red with nothing learned.
  *
  * 2026-11-10, CI run 42851742614: "Release rehearsal, live update (macos-26)" waited 21 minutes for
  * a macOS runner, GitHub gave up ("The job was not acquired by Runner of type hosted even after
@@ -90,38 +90,53 @@ export function neverRan(job) {
 }
 
 /**
- * The legs that never got a machine, the one GitHub gave up on longest ago first, so each attempt
+ * The machine died under the leg: GitHub ended it with a step still going, which a machine that
+ * answers always finishes, even at the job's limit. Its log is gone, so it says nothing about the
+ * commit. Five macos-26-intel legs on 2026-12-28 and 12-29 (CI runs 52273958584, 52303114175,
+ * 52588920203, 52604189992), each in another step: a checkout, a cache restore, a download, a
+ * build. Each kept its required gate red. A step's own limit cannot end it: nothing is there to.
+ */
+export function lostItsMachine(job) {
+  return (job.conclusion === 'cancelled' || job.conclusion === 'failure') && !!job.runner_name &&
+    (job.steps ?? []).some((s) => s.started_at && s.status !== 'completed')
+}
+
+/** GitHub ended the leg with nothing learned about the commit: it is run again. */
+export const noVerdict = (job) => neverRan(job) || lostItsMachine(job)
+
+/**
+ * The legs with no verdict, the one GitHub gave up on longest ago first, so each attempt
  * takes the next one. A leg an attempt did not run keeps the times of the attempt that did
  * (2026-12-24, CI run 51645084293: four attempts all took the rehearsal, and three more legs that
  * waited beside it had no second try).
  */
-export function neverRanInTurn(jobs) {
-  return jobs.filter(neverRan).sort((a, b) => String(a.completed_at ?? '').localeCompare(String(b.completed_at ?? '')))
+export function noVerdictInTurn(jobs) {
+  return jobs.filter(noVerdict).sort((a, b) => String(a.completed_at ?? '').localeCompare(String(b.completed_at ?? '')))
 }
 
 /**
  * What to do about one finished run, from its jobs (the latest attempt) and the required patterns:
  * `none`, `job` (run this one again, with what needs it: one at a time is all GitHub takes) or
- * `failed` (several legs never ran and no job that ran is red: run every failed or cancelled job
- * again). A leg that never got a machine is run again whatever else is red, a required one first;
- * a leg that ran is never run again. `ranRed`: a leg that ran is red, so this run stays red whatever
- * the leg run again says (ci-start.mjs then tests main's newer head instead).
+ * `failed` (several legs have no verdict and no job that ran is red: run every failed or cancelled
+ * job again). A leg that never got a machine, or lost it, is run again whatever else is red, a
+ * required one first; a leg that ran is never run again. `ranRed`: a leg that ran is red, so this
+ * run stays red whatever the leg run again says (ci-start.mjs then tests main's newer head instead).
  */
 export function planRetry(jobs, patterns, attempt) {
   if (attempt >= MAX_ATTEMPT) return { action: 'none', why: `attempt ${attempt} is the last this runs` }
   const gate = jobs.find((j) => j.name === GATE_JOB)
   const isRequired = (j) => j.name !== GATE_JOB && patterns.some((p) => p.test(j.name))
   const required = jobs.filter(isRequired)
-  const never = neverRanInTurn(jobs.filter((j) => j.name !== GATE_JOB)).sort((a, b) => Number(isRequired(b)) - Number(isRequired(a)))
+  const never = noVerdictInTurn(jobs.filter((j) => j.name !== GATE_JOB)).sort((a, b) => Number(isRequired(b)) - Number(isRequired(a)))
   if (never.length) {
-    const ranRed = jobs.some((j) => j.name !== GATE_JOB && !never.includes(j) && !neverRan(j) && isRed(j))
+    const ranRed = jobs.some((j) => j.name !== GATE_JOB && !never.includes(j) && !noVerdict(j) && isRed(j))
     if (never.length === 1 || ranRed) {
       const why = never.length === 1
-        ? `${never[0].name} never got a runner`
-        : `${never.length} legs never got a runner and a leg that ran is red; one per attempt`
+        ? `${never[0].name} ${lostItsMachine(never[0]) ? 'lost its runner' : 'never got a runner'}`
+        : `${never.length} legs never got a runner or lost it and a leg that ran is red; one per attempt`
       return { action: 'job', ids: [never[0].id], names: [never[0].name], why, ranRed }
     }
-    return { action: 'failed', names: never.map((j) => j.name), why: 'legs never got a runner and nothing that ran is red' }
+    return { action: 'failed', names: never.map((j) => j.name), why: 'legs never got a runner or lost it and nothing that ran is red' }
   }
   if (!gate || gate.conclusion !== 'failure') return { action: 'none', why: `every leg ran and ${GATE_JOB} is ${gate?.conclusion ?? 'missing'}` }
   // Every required leg passed and CI OK is still red: it judged them before a leg's rerun (one
