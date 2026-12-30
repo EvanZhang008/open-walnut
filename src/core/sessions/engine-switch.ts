@@ -59,6 +59,7 @@ import { writeMarksWhenHere } from './held-session-marks.js';
 import { rowsInCli, takeUnreadLines } from './unread-lines.js';
 import { pushHostSliceForSession, takeSessionFromHostCopy } from '../host-slice-sync.js';
 import { carryPersonStop, heldByPersonStop } from './person-stop.js';
+import { isSwitchStop } from './switch-stop.js';
 import { briefOf, hostPath, landHeldRows, putBackStopped, releaseMoveHeld, releaseToOldSession, stashSwitchContext, takeQueuedRows, untilRowHere, writeTaskTranscript, type HeldRow } from './engine-switch-io.js';
 import { newSwitchProgress, pauseForRestart, type SwitchProgress } from './engine-switch-restart.js';
 import { interruptedByShutdown, isServerStopping } from '../server-stopping.js';
@@ -1098,7 +1099,11 @@ async function handOver(
   // was to start with waits there for that (person-stop.ts). Read now, not as the switch began.
   const stoppedByPerson = async () => (state.by === 'human' ? null : heldByPersonStop(await tracker.getSessionByClaudeId(old.claudeSessionId).catch(() => null) ?? old));
   const waits = prepared.message && await stoppedByPerson() ? prepared.message : undefined;
-  if (waits) log.session.info('engine switch: a person stopped the task; the new session starts idle', { taskId, switchId: state.id, from: old.claudeSessionId });
+  if (waits) {
+    log.session.info('engine switch: a person stopped the task; the new session starts idle', { taskId, switchId: state.id, from: old.claudeSessionId });
+    // Noted first, so a restart before it is queued there queues it then (engine-switch-watch.ts).
+    await tm.updateTaskRaw(taskId, (cur) => (cur.engine_switch?.id === state.id ? { engine_switch: { ...cur.engine_switch, start_message: waits } } : null), { source: 'engine-switch', emitEvent: false });
+  }
   try {
     // On record before anything starts: a server that dies here (no stop to write `interrupted`) must not take a session
     // nobody confirmed for the one that took over.
@@ -1191,21 +1196,23 @@ async function handOver(
   });
   // A task the person stopped stays stopped wherever something other than them moves it (person-stop.ts).
   const stop = await stoppedByPerson();
+  let carriedOver = true;
   if (stop) {
-    const carriedOver = await carryPersonStop({ ...left, personStop: stop }, sessionId).then(() => true, (err: unknown) => {
+    carriedOver = await carryPersonStop({ ...left, personStop: stop }, sessionId).then(() => true, (err: unknown) => {
       log.session.warn('engine switch: the person\'s stop was not carried over', { taskId, sessionId, error: errClause(err) });
       return false;
     });
     // Pressed while the new session started: its first turn is what they stopped.
     if (!waits && prepared.message) await interruptAs(sessionId, stop.by);
-    // Held there under that mark. Kept for their next message when it cannot be.
-    if (waits) {
-      const queued = carriedOver && await sendResumeMessage(taskId, state, sessionId, waits).then(() => true, (err: unknown) => {
-        log.session.warn('engine switch: what the new session was to start with could not be queued there; its next message carries it', { taskId, sessionId, error: errClause(err) });
-        return false;
-      });
-      if (!queued) await stashSwitchContext(sessionId, waits, state.id, []).catch(() => {});
-    }
+  }
+  // Held there under that mark, or run at once when the person spoke meanwhile, ahead of what they said. Kept for the
+  // session's next message when it cannot be queued.
+  if (waits) {
+    const queued = carriedOver && await sendResumeMessage(taskId, state, sessionId, waits).then(() => true, (err: unknown) => {
+      log.session.warn('engine switch: what the new session was to start with could not be queued there; its next message carries it', { taskId, sessionId, error: errClause(err) });
+      return false;
+    });
+    if (!queued) await stashSwitchContext(sessionId, waits, state.id, []).catch(() => {});
   }
   await tracker.updateSessionRecord(old.claudeSessionId, { supersededBy: sessionId, ...(state.move && state.from_host_lost ? { workLeft: { at } } : {}) }).catch(() => {});
   // It may have answered again while the new session started: its connect found no mark then.
@@ -1267,7 +1274,7 @@ async function handOver(
     ...takeoverPlace(cur, { ...state, ...(prepared.returnedInto ? { returned_into: prepared.returnedInto } : {}) }, old.host, host, ranIn),
     engine_switch: {
       ...state, state: 'done', message: undefined, display_text: undefined, dictation: undefined, held_rows: undefined, left_running: undefined, session_id: sessionId,
-      error: undefined, interrupted: undefined, step: undefined, carried: prepared.carry, carried_turns: prepared.carried.carriedTurns, trimmed_turns: prepared.carried.trimmedTurns,
+      error: undefined, interrupted: undefined, step: undefined, start_message: undefined, carried: prepared.carry, carried_turns: prepared.carried.carriedTurns, trimmed_turns: prepared.carried.trimmedTurns,
       ...(prepared.transcriptPath ? { transcript_path: prepared.transcriptPath } : {}),
       ...(prepared.moved ? { moved: prepared.moved } : {}),
       ...(state.move && prepared.running.length ? { running: prepared.running } : {}),
@@ -1689,7 +1696,7 @@ async function stopTurnForSwitch(sessionId: string): Promise<void> {
     await new Promise((r) => setTimeout(r, 250));
   }
   // The task stays on it: the stop would end it later, and hold its messages until then (replaced-session.ts).
-  if (stopId) await (await import('./session-stop.js')).sessionStops.withdraw(sessionId, stopId, 'the turn the switch or move stopped did not end').catch(() => false);
+  if (stopId) await (await import('./session-stop.js')).sessionStops.withdraw(sessionId, stopId, 'the turn the switch or move stopped did not end', isSwitchStop).catch(() => false);
   await putBackStopped(sessionId, waiting);
   // Never read and start over a turn that may still be changing files: the switch fails and the
   // task stays on this session (the caller restores it).

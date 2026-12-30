@@ -263,10 +263,16 @@ async function resumeOne(task: Pick<Task, 'id'>, sw: EngineSwitchState): Promise
       // The new session started (or the earlier one was resumed) before the restart:
       // finish what follows it (each step is idempotent).
       const to = holding;
-      if (sw.resume_session_id === to && sw.resume_message) {
+      // A person's Stop goes along before anything is sent there, as in the cut run (person-stop.ts).
+      const stopped = sw.by === 'human' ? null : await getSessionByClaudeId(sw.from_session_id).catch(() => null);
+      if (stopped) await (await import('./person-stop.js')).carryPersonStop(stopped, to).catch((err: unknown) => log.session.warn('engine switch: the person\'s stop was not carried over after a restart', {
+        taskId: task.id, sessionId: to, error: err instanceof Error ? err.message : String(err),
+      }));
+      const first = sw.resume_session_id === to ? sw.resume_message : sw.start_message;
+      if (first) {
         // Its message may not have been queued yet; the same id collapses onto it when it was.
         const { sendResumeMessage } = await import('./engine-switch-resume.js');
-        await sendResumeMessage(task.id, sw, to, sw.resume_message, sw.to.permission_mode).catch((err: unknown) => log.session.warn('engine switch: resending the resume message failed', {
+        await sendResumeMessage(task.id, sw, to, first, sw.to.permission_mode).catch((err: unknown) => log.session.warn('engine switch: resending the resume message failed', {
           taskId: task.id, sessionId: to, error: err instanceof Error ? err.message : String(err),
         }));
       }
@@ -300,7 +306,7 @@ async function resumeOne(task: Pick<Task, 'id'>, sw: EngineSwitchState): Promise
         ...takeoverPlace(cur, sw, replaced?.host ?? sw.from_host, normalizeHost(holder?.host ?? sw.to.host), holder?.cwd),
         engine_switch: {
           ...sw, state: 'done', message: undefined, display_text: undefined, dictation: undefined, held_rows: undefined, error: undefined, interrupted: undefined,
-          resume_session_id: undefined, resume_message: undefined, session_id: to, ...(sw.resume_session_id === to ? { resumed: true } : {}),
+          resume_session_id: undefined, resume_message: undefined, start_message: undefined, session_id: to, ...(sw.resume_session_id === to ? { resumed: true } : {}),
         },
       }), { source: 'engine-switch', emitEvent: true });
       cutMoveDecided(task.id);

@@ -4218,6 +4218,8 @@ export interface EngineSwitchState {
    *  message, so a restart before the message was queued still sends it. */
   resume_session_id?: string;
   resume_message?: string;
+  /** What the new session, started idle for a person's Stop, was to start with, until it is queued there (person-stop.ts). */
+  start_message?: string;
   /** This server's stop (a deploy, a restart) cut the switch short: it stays `switching` and the
    *  next boot runs it again (sessions/engine-switch-restart.ts); `error` says so in plain words. */
   interrupted?: EngineSwitchInterrupted;

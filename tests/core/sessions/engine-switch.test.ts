@@ -415,6 +415,27 @@ describe('engine switch inside a task', () => {
     expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'done', resumed: true, session_id: sid });
   });
 
+  it('a restart after a new session started idle for a person\'s Stop: the stop goes along, and what it was to start with waits there, once', async () => {
+    const { taskId, sid } = await taskOn('claude');
+    const { markPersonStop, personStopNow } = await import('../../../src/core/sessions/person-stop.js');
+    await markPersonStop(sid, 'person', 'turn');
+    await updateSessionRecord(sid, { archived: true, archive_reason: 'engine_switched:codex' } as never);
+    await createSessionRecord('codex-idle', taskId, 'Marina', '/work/repo');
+    await linkSession(taskId, 'codex-idle');
+    await updateTaskRaw(taskId, {
+      engine_switch: {
+        id: 'es-idle', state: 'switching', at: new Date().toISOString(), from_session_id: sid, to: { engine: 'codex', host: '__local__' },
+        message: 'Go on.', start_message: 'HINTED Go on.', by: 'task:other',
+      },
+    } as never, { source: 'ui' });
+    await resumeEngineSwitches();
+    await resumeEngineSwitches();
+    expect(await personStopNow('codex-idle')).toMatchObject({ by: 'person', how: 'turn' });
+    const rows = ((await getStore()).queues['codex-idle'] ?? []).filter((r) => r.message.includes('HINTED Go on.'));
+    expect(rows).toMatchObject([{ id: 'qm-es-idle', status: 'parked' }]);
+    expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'done', session_id: 'codex-idle' });
+  });
+
   it('a session whose history changed since the task left it is not resumed: a new session carries the context', async () => {
     const { taskId, sid } = await taskOn('claude');
     const first = await requestEngineSwitch({ taskId, engine: 'codex', message: 'Continue on Codex.', source: 'ui' });

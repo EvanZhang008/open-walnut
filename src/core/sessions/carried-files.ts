@@ -74,14 +74,18 @@ async function bring(paths: string[], host: string, sessionId: string): Promise<
   const here = new Map<string, string>();
   const stayed = new Map<string, string>();
 
+  /**
+   * Whether `p` is a file of this machine: the words of a message sent from here name its own. One Walnut keeps gets the
+   * id of one that came along too: with the conversation in front of it, its block no longer stands at the top, where a
+   * send looks for this machine's files.
+   */
+  const isHere = async (p: string): Promise<boolean> => {
+    if (!await fsp.access(p).then(() => true, () => false)) return false;
+    const mine = walnutFile(p, roots);
+    if (mine) await keep(mine.name, (file) => fsp.copyFile(mine.readPath, file, fsp.constants.COPYFILE_FICLONE)).then((file) => { here.set(p, file); }, () => { /* named as it was */ });
+    return true;
+  };
   const one = async (p: string): Promise<void> => {
-    // The words of a message this machine sent name its own file. It gets the id of one that came along too: with the
-    // conversation in front of it, its block no longer stands at the top, where a send looks for this machine's files.
-    if (await fsp.access(p).then(() => true, () => false)) {
-      const mine = walnutFile(p, roots);
-      if (mine) here.set(p, await keep(mine.name, (file) => fsp.copyFile(mine.readPath, file, fsp.constants.COPYFILE_FICLONE)));
-      return;
-    }
     const name = uploadedName(p);
     if (!name) throw new Error('Walnut did not put it there, so it is not copied');
     if (!reader) throw new Error('no such file there any more');
@@ -109,6 +113,8 @@ async function bring(paths: string[], host: string, sessionId: string): Promise<
   };
 
   for (const p of paths) {
+    // This machine's own files wait for no host, however long the others took.
+    if (await isHere(p)) continue;
     let timer: ReturnType<typeof setTimeout> | undefined;
     // A host that is gone answers nothing: the wait ends with the time, whatever the read does.
     const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error(`${hostDisplayName(host)} did not answer in time`)), Math.max(0, until - Date.now())); timer.unref?.(); });

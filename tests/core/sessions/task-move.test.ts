@@ -79,7 +79,7 @@ const W = vi.hoisted(() => {
     /** Its host's answer to a stop, waited for: the stop then runs through the real session-stop.ts (null: stopped at once). */
     stopAnswer: null as Promise<Record<string, unknown>> | null,
     /** Run as the new session starts. */
-    atStart: null as (() => void) | null,
+    atStart: null as (() => unknown) | null,
     /** The old sessions' own transcript files, by session (unread-lines.ts reads their end). */
     transcripts: {} as Record<string, string>,
     /** What a host's server wrote into a session (its stream file), and the pictures that lie on that host. */
@@ -215,7 +215,7 @@ vi.mock('../../../src/core/sessions/task-start.js', async (orig) => ({
   startSessionForTask: async (params: Record<string, unknown>) => {
     W.starts.push(params);
     W.stopsAtStart.push([...W.stops]);
-    W.atStart?.();
+    await W.atStart?.();
     if (W.gate) await W.gate;
     const { createSessionRecord, updateSessionRecord } = await import('../../../src/core/session-tracker.js');
     const sid = `moved-sid-${++W.nextSid}`;
@@ -1906,6 +1906,20 @@ describe('task_move', () => {
       expect(rows.filter((r) => r.id === 'qm-own')).toHaveLength(1);
     }, 120_000);
 
+    it('a note in its envelope whose words a waiting message has too: both go', async () => {
+      const { taskId, sid } = await taskInSharedCheckout();
+      const note = `<walnut-message kind="peer-note" from="Marina repairs" note="automatic">\n${WORDS}\n</walnut-message>`;
+      W.transcripts[sid] = file(op('enqueue', -9, note), user(CUT, -4));
+      W.streams[sid] = file(mark('peer-1', -9, note));
+      await mutateStore((s) => {
+        s.queues[sid] = [{ id: 'qm-own', sessionId: sid, message: WORDS, status: 'pending', sentBy: 'person', enqueuedAt: at(-5) } as never];
+      }, true, true);
+      const res = await move(taskId, 'now');
+      const rows = await all('plover');
+      expect(rows).toHaveLength(2);
+      expect(rows.every((r) => r.sid === res.sessionId && r.status === 'pending')).toBe(true);
+    }, 120_000);
+
     it('is told apart from every line that was read, or dropped on purpose', async () => {
       const { unreadLines } = await import('../../../src/core/sessions/unread-lines.js');
       const words = (rows: unknown[], o?: { after?: number; cutAt?: number }) => unreadLines(rows as never, o).lines.map((l) => l.text);
@@ -1988,6 +2002,20 @@ describe('task_move', () => {
       });
     }, 120_000);
 
+    it('a person stops the session while that stop waits: theirs is not withdrawn, and nothing goes back in line', async () => {
+      await stuckTurn({ ok: false, error: 'not now' }, async (taskId, sid) => {
+        const { sessionStops } = await import('../../../src/core/sessions/session-stop.js');
+        const moving = requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test', when: 'now' }).catch((e: unknown) => e);
+        await vi.waitFor(async () => expect((await getSessionByClaudeId(sid))?.stopRequest?.state).toBe('pending'), { timeout: loadScaled(30_000), interval: 20 });
+        await sessionStops.request(sid, { by: 'human', why: 'asked' });
+        expect(await moving).toMatchObject({ code: 'turn_not_stopped' });
+        const stop = (await getSessionByClaudeId(sid))?.stopRequest;
+        expect(stop).toMatchObject({ state: 'pending', by: 'human' });
+        expect((await rowsOf(sid)).filter(([, st]) => st === 'pending')).toEqual([]);
+        await sessionStops.withdraw(sid, stop!.id, 'the test is over');
+      });
+    }, 120_000);
+
     it('a process that does not end either: the task stays, its stop is withdrawn, and what waited is in line again', async () => {
       await stuckTurn({ ok: false, error: 'not now' }, async (taskId, sid) => {
         await expect(requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test', when: 'now' })).rejects.toMatchObject({ code: 'turn_not_stopped' });
@@ -2021,6 +2049,21 @@ describe('task_move', () => {
       const first = rows.filter((r) => r.message.includes('Carry on.'));
       expect(first).toMatchObject([{ id: `qm-${res.switchId}`, status: 'parked', parkedReason: PERSON_STOP_REASON }]);
       expect(first[0]!.message).toContain('HERON');
+    }, 120_000);
+
+    it('they speak while it starts: the new session gets what the move was to say, with the conversation, and then their words', async () => {
+      const { endPersonStop } = await import('../../../src/core/sessions/person-stop.js');
+      W.atStart = async () => { await endPersonStop('mac-sid', 'a message'); };
+      const { res, stop, rows } = await stoppedMove('test');
+      expect(W.starts[0]).toMatchObject({ message: '', idle: true });
+      expect(stop).toBeNull();
+      const first = rows.filter((r) => r.id === `qm-${res.switchId}`);
+      expect(first).toHaveLength(1);
+      expect(first[0]!.status).not.toBe('parked');
+      expect(first[0]!.message).toContain('HERON');
+      const task = await getTask((await getSessionByClaudeId(res.sessionId!))!.taskId!);
+      expect(task.engine_switch).toMatchObject({ state: 'done' });
+      expect(task.engine_switch).not.toHaveProperty('start_message');
     }, 120_000);
 
     it('a move the person asked for starts as they said', async () => {

@@ -61,7 +61,6 @@ const KNOWN: Record<string, 'defines' | 'builds' | 'calls' | 'reads'> = {
   'core/session-hooks/builtins.ts': 'reads', // a comment about titles
   'core/sessions/transcript-from-jsonl.ts': 'reads', // a comment
   'providers/user-line-images-core.ts': 'reads', // the daemon turns the header's paths into image blocks
-  'core/sessions/carried-files.ts': 'reads', // finds the files a carried message names on the host its task leaves
   'core/sessions/unread-lines.ts': 'reads', // finds the pictures of a line a replaced session never read
   'providers/outbound-uploads.ts': 'reads', // a comment: it copies a file header's paths to the session's host
   // Outside src/ (paths from the repo root).

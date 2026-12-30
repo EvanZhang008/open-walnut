@@ -364,7 +364,7 @@ export async function shipForHostSession(host: string, message: string, owner: A
   const words = record ? withCopied(message, record) : message
   const local = await localAttachmentPaths(words)
   if (local.length === 0) return words
-  if (record && local.every((p) => record.failed.has(p))) return rewriteShipped(words, new Map(), record.failed)
+  if (record && local.every((p) => record.failed.has(p))) return rewriteShipped(words, new Map(), record.failed, { anywhere: true })
   const hosts = alias && alias !== host && !isOwnMachineHost(alias) ? [host, alias] : [host]
   // A revoked host's session channel takes nothing (revoked-reach.ts `channel`): these words will
   // not reach it, so no file of theirs is written there either.

@@ -281,13 +281,15 @@ export class SessionStopCoordinator {
    * The asker no longer wants this stop (a switch or move it was for was refused because the
    * CLI still runs: replaced-session.ts). Its tries end, its fence is lifted and the rows its
    * park set aside go back, so the session the task stays on works as before; a later stop
-   * request starts afresh. Returns whether it withdrew that pending stop.
+   * request starts afresh. `still`: whether it is the asker's yet; a person who pressed Stop while it
+   * waited made it theirs under the same id (request), and it stands. Returns whether it withdrew that pending stop.
    */
-  withdraw(sid: string, id: string, why: string): Promise<boolean> {
+  withdraw(sid: string, id: string, why: string, still?: (request: StopRequest) => boolean): Promise<boolean> {
     return this.serial(sid, async () => {
       const current = await this.deps.get(sid)
       const request = current?.stopRequest
       if (request?.state !== 'pending' || request.id !== id) return false
+      if (still && !still(request)) return false
       // A lost host's stop is the only thing that ends its CLI when it returns: it stays.
       if (current?.hostLost && !current.hostLost.endedAt) return false
       this.retries.get(sid)?.cancel()

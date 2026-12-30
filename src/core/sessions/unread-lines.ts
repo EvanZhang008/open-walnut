@@ -34,7 +34,7 @@ interface RawLine extends LineSender {
   attachment?: { type?: string; prompt?: unknown };
 }
 /** `raw`: the line as it was written, which a row of Walnut's own queue is found by; `text`: what is sent again. */
-export interface UnreadLine { at: string; raw: string; text: string; sentBy: 'person' | 'agent'; ids: string[] }
+export interface UnreadLine { at: string; raw: string; text: string; sentBy: 'person' | 'agent'; ids: string[]; /** The words of each of its marks (`ids`). */ marked: string[] }
 /** The host's own note of a line it wrote. `ordered`: made inside that write, so never after the CLI's log of it. */
 export interface WrittenMark { at: number; id: string; text: string; ordered: boolean }
 
@@ -165,20 +165,20 @@ export function unreadLines(lines: readonly RawLine[], o: { after?: number; cutA
   const out: UnreadLine[] = [];
   const lost: string[] = [];
   /** `line`: the CLI's own log of it, which can say who sent it. */
-  const add = (at: string, text: string, ids: string[], line: LineSender = {}): void => {
+  const add = (at: string, text: string, marks: readonly WrittenMark[], line: LineSender = {}): void => {
     const by = transcriptSentBy({ role: 'user', text, agentOrigin: nonHumanLine(line) });
     // The CLI's own (a background task's end): what ran is told by the move itself (left-running.ts).
     if (by === 'cli' || text.trimStart().startsWith('<task-notification>')) return;
     // The notes Walnut put round a person's words are made anew for the next line.
-    out.push({ at, raw: text, text: by === 'person' ? typedUserText(text) || text : text, sentBy: by, ids });
+    out.push({ at, raw: text, text: by === 'person' ? typedUserText(text) || text : text, sentBy: by, ids: marks.map((m) => m.id), marked: marks.map((m) => m.text) });
   };
   for (const w of waiting) {
     const at = w.line.timestamp;
     if (w.read || dropped(w) || w.at < lastRead || !at || Date.parse(at) < (o.after ?? -Infinity)) continue;
     // A CLI still starting logs its input late, all at once: a message sent meanwhile would go before these (2026-12-30).
     const written = (...ms: WrittenMark[]) => new Date(Math.min(Date.parse(at), ...ms.map((m) => m.at))).toISOString();
-    if (w.words.trim()) add(written(...w.marks), w.words, w.marks.map((m) => m.id), w.line);
-    else if (w.marks.length) w.marks.forEach((m) => add(written(m), m.text, [m.id], w.line));
+    if (w.words.trim()) add(written(...w.marks), w.words, w.marks, w.line);
+    else if (w.marks.length) w.marks.forEach((m) => add(written(m), m.text, [m], w.line));
     else if (w.removedWords) add(at, w.removedWords, [], w.line);
     else lost.push(at);
   }
@@ -193,7 +193,7 @@ export function unreadLines(lines: readonly RawLine[], o: { after?: number; cutA
     for (const m of loose) {
       if (!m.ordered || m.at < (o.after ?? -Infinity) || prompts.some((p) => ms(lines[p.at]!) >= m.at && holds(p.text, m.text))) continue;
       const behind = m.at > lastTaken && taken.size > 0 && !waiting.some((w) => !w.marks.length && ms(w.line) >= m.at);
-      if (m.at > end || behind) add(new Date(m.at).toISOString(), m.text, [m.id]);
+      if (m.at > end || behind) add(new Date(m.at).toISOString(), m.text, [m]);
     }
   }
   return { lines: out, lost };
@@ -319,12 +319,12 @@ export async function takeUnreadLines(old: SessionRecord, sw: Pick<EngineSwitchS
     const { STOP_PARKED_REASON } = await import('../relay-fates.js');
     const store = await getStore();
     const own = [...inCli, ...(store.queues[sid] ?? []), ...(store.transit?.[sw.id]?.rows ?? []), ...Object.values(store.cancelled?.[sid] ?? {}).flatMap((c) => c.rows)];
-    // Whose line each row's is: by its mark, else by its words. Two rows of the same words are two lines, and a line
-    // whose mark names another message is not this row's.
+    // Whose line each row's is: by its mark, else by its words. Two rows of the same words are two lines, and words that
+    // a mark of the line gives to another message are not this row's (a peer's "continue" in its envelope, beside his own).
     const carriedBy = new Map<UnreadLine, QueuedMessage[]>();
     for (const r of new Map(own.map((x) => [x.id, x] as const)).values()) {
       const l = lines.find((x) => x.ids.includes(r.id)) ?? lines.find((x) => holds(x.raw, r.message)
-        && !(x.ids.length && !r.id.startsWith(UNREAD_ROW_ID) && byName(x.raw) === byName(r.message))
+        && (r.id.startsWith(UNREAD_ROW_ID) || !x.marked.some((t) => holds(t, r.message)))
         && !carriedBy.get(x)?.some((c) => byName(c.message) === byName(r.message)));
       if (l) carriedBy.set(l, [...(carriedBy.get(l) ?? []), r]);
     }
