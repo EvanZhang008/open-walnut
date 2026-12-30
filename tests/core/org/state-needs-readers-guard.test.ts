@@ -110,7 +110,7 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/thread-requests-ack.ts': [1, 'own'],
   'src/core/org/thread-requests-also.ts': [2, 'line'],
   // One of them: a question asked by this write under words of his own, which are filed as his first, never as its text.
-  'src/core/org/thread-requests-replies.ts': [10, 'move'],
+  'src/core/org/thread-requests-replies.ts': [11, 'move'],
   'src/core/org/thread-requests-write.ts': [11, 'move'],
   'src/core/org/thread-requests.ts': [4, 'judge'],
   'src/core/org/thread-return.ts': [4, 'move'],

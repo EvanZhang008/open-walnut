@@ -88,6 +88,36 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect(its.filter((r) => r.text.includes('The wood')).map((r) => r.acted?.how)).toEqual(['choice'])
   })
 
+  // He writes something else on the card, so the question stays open and its message says less than the card.
+  it.each(Object.keys(NEXT).concat('the agent answers').flatMap((next) => ['above', 'below'].map((more) => [more, next] as const)))('he never answered it, and the card holds words more %s: they stay his to read when %s', async (more, next) => {
+    const [line, end, only] = more === 'above' ? [`${HEAD}\n\n${NEWER}`, NEWER, HEAD] : [`${NEWER}\n\n${HEAD}`, NEWER, HEAD]
+    await start(); await asks(ASK, ['Green', 'Grey'], line, end); later()
+    await store.fileThreadMessage(node, { text: 'And the gate, number 5?', via: 'follow-up', threadId: id, at: now() } as Any); later()
+    const was = await read(), asked = replies(was).find((r) => r.id === was.last)
+    expect([was.state, asked.kind, asked.text, asked.acted]).toEqual(['working', 'ask', end, undefined])
+    await says(NEXT[next] ?? { state: 'answered', reply: 'It is all painted.' }); later()
+    expect(unread(await read()).some((x) => x.includes(only))).toBe(true)
+  })
+
+  it('an answer he acknowledged, taken back after the next write: it is his to read again, and no word of it is lost', async () => {
+    const [line, end] = TURNS['the line has a paragraph more above']!
+    await start()
+    const began = now(), row = `msg-${++turns}`, mine = (await read()).messages.at(-1)
+    await writtenByTurn({ sid: SID, at: began, row } as Any, () => says({ state: 'answered', reply: line }))
+    later(1)
+    await store.setThreadAnswers(node, new Map([[mine.id, { text: end, at: now(), sid: SID, msgId: row }]]) as Any)
+    later()
+    const its = (await read()).messages.find((m: Any) => m.replies?.some((r: Any) => !r.acted && r.text.includes(end))), said = its.replies.find((r: Any) => !r.acted && r.text.includes(end))
+    const pressed = await store.patchThread(node, id, { ack_replies: [{ req: its.req, name: said.name }] } as Any, 'human') as Any; later()
+    expect(unread(await read())).toEqual([])
+    await says({ state: 'working', reply: 'The brushes are ordered.' }); later()
+    const press = pressed.ackUndo.at(-1)
+    await store.patchThread(node, id, { unack: { at: press.at, boxes: press.boxes } } as Any, 'human')
+    const t = await read()
+    expect(unread(t).some((x) => x.includes(end))).toBe(true)
+    for (const w of [line, end]) expect(replies(t).some((r) => r.text.includes(w)), w.slice(0, 40)).toBe(true)
+  })
+
   it.each(Object.keys(TURNS))('%s, and he has not answered when another decision takes its place: no word of it turns read or is lost', async (k) => {
     const [line, end] = TURNS[k]!
     await start(); await asks(ASK, ['Green', 'Grey'], line, end); later()

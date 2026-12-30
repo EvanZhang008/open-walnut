@@ -772,8 +772,8 @@ function replacedWords(before: OrgThread, now: string, stored = false): string[]
 
 /**
  * The card's own words, about to be replaced, are the message it names (thread-said.ts lastMessageOf), so no other is filed for them. The two can
- * differ: the turn's end puts its shorter words into the message the line had filed. Then that message takes the card's words whole, where he has
- * not acted on it, or answered it as a decision with these words before him. Such a decision that says other words keeps the card's behind Earlier,
+ * differ: the turn's end puts its shorter words into the message the line had filed. Then that message takes the card's words whole, where it is
+ * still his to read, or a decision he answered with these words before him. Such a decision that says other words keeps the card's behind Earlier,
  * read. False: they are filed as any others. A report's part under them is no word of the card's own.
  */
 function lastSaysAll(e: Edit, before: OrgThread, at: string): boolean {
@@ -782,6 +782,9 @@ function lastSaysAll(e: Edit, before: OrgThread, at: string): boolean {
   if (standsOn(e, own)) return true;
   const r = head.replies().find((x) => x.id === id)!, part = norm(r.text).replace(/\u2026$/, '').trimEnd(), answered = r.kind === 'ask' && hisOwnAct(r.acted?.how);
   if (r.acted && !answered) return false;
+  // One he has not answered may end in this very write: what he has not read of the card's words is filed unread, never inside it. While the card
+  // asks, those words are the question's own and are filed nowhere else, so they stay with it.
+  if (r.kind === 'ask' && !answered && before.state !== 'needs' && summaryUnread(before as unknown as ViewThread)) return false;
   if (part && norm(own).includes(part)) { head.set({ replies: head.replies().map((x) => (x.id === id ? { ...x, text: own } : x)) }); return true; }
   if (!answered) return false;
   fileCarried(head, e.round(head.key, FIRST_ROUND), { ...summaryAsReply(before, own, 'update'), noAnswer: true, filedAt: at, placed: true, acted: { at, how: 'legacy' }, stoodUnder: r.askId ?? before.id });
