@@ -9,7 +9,7 @@
  * (it holds the links and the grants).
  */
 import { Router, type Request, type Response, type NextFunction } from 'express'
-import { markHostRefusalRepeat, noteHostAnswered } from '../middleware/handled-failure.js'
+import { markHostRefusalRepeat } from '../middleware/handled-failure.js'
 import { isFollower } from '../../core/server-role.js'
 import { callerGone } from '../caller-gone.js'
 
@@ -40,7 +40,6 @@ async function answer(req: Request, res: Response, next: NextFunction, work: () 
     // A trigger check's call acts for its trigger's task (trigger-caller.ts): its token rides along.
     const { CALLER_TRIGGER_HEADER, withTriggerCaller } = await import('../../core/hosts/trigger-caller.js')
     const body = await withAnswerBy(parseAnswerBy(req.headers[ANSWER_BY_HEADER]), () => withTriggerCaller(req.headers[CALLER_TRIGGER_HEADER], work))
-    noteHostAnswered(req)
     res.json(body)
   } catch (err) {
     if (err instanceof HostExecError) {

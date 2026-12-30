@@ -16,7 +16,7 @@ import type { Request, Response } from 'express'
 import { EventEmitter } from 'node:events'
 import { noteFinalAnswer, resetFinalAnswersForTest } from '../../../src/core/hosts/repeat-answers.js'
 import { requestLogger } from '../../../src/web/middleware/request-logger.js'
-import { markRepeatAnswerIf, markHostRefusalRepeat, noteHostAnswered } from '../../../src/web/middleware/handled-failure.js'
+import { markRepeatAnswerIf, markHostRefusalRepeat } from '../../../src/web/middleware/handled-failure.js'
 import { HOST_AWAY_CODES, SERVER_STOP_CODE } from '../../../src/web/middleware/host-unreachable-answer.js'
 import { log } from '../../../src/logging/index.js'
 import { callerRunId, lostRunLines, RUN_ID_OPS } from '../../../src/providers/host-exec-run-id.js'
@@ -282,50 +282,74 @@ function away(jobId: string, { host = 'clouddev', sid = 'sid-a', code = 'host_of
 }
 
 describe('request log: a host that is away, polled through the outage', () => {
-  // 2026-12-01: while the Mac slept, a session's six job reads of clouddev answered 503 host_offline
-  // 31 times in an hour, a warn line each, until the log-spike alarm rang.
-  it('the first away answer is a warn line; every later one for that caller and host is info, whichever job it reads', () => {
-    expect(away('hx-1')).toEqual({ warn: 1, info: 0 })
-    expect(away('hx-1')).toEqual({ warn: 0, info: 1 })
-    expect(away('hx-2')).toEqual({ warn: 0, info: 1 })
-    expect(away('hx-3')).toEqual({ warn: 0, info: 1 })
-  })
-
-  it('another host or another caller is its own signal', () => {
-    expect(away('hx-1')).toEqual({ warn: 1, info: 0 })
-    expect(away('hx-1', { host: 'olddev' })).toEqual({ warn: 1, info: 0 })
-    expect(away('hx-1', { sid: 'sid-b' })).toEqual({ warn: 1, info: 0 })
-  })
-
-  it('once the host answers that caller again, its next outage warns again', () => {
-    expect(away('hx-1')).toEqual({ warn: 1, info: 0 })
-    expect(away('hx-1')).toEqual({ warn: 0, info: 1 })
-    noteHostAnswered({ method: 'GET', path: '/hosts/clouddev/exec/hx-1', params: { host: 'clouddev' }, headers: { 'x-walnut-caller-sid': 'sid-a' } } as unknown as Request)
-    expect(away('hx-1')).toEqual({ warn: 1, info: 0 })
-  })
-
-  // 2026-12-10: clouddev at load 110 answered one held job read in eight too late (host-exec-target.ts
-  // hostLostError, answerLate); the reads between succeeded, so each late one was a first again: 36 warn
-  // lines in an hour and the log-spike alarm. A slow host is one condition for the hour, answers or not.
-  it('a slow host is one warn line per caller and host for the hour, though the calls between its late answers succeed', () => {
-    const answered = (sid = 'sid-a') => noteHostAnswered({ method: 'GET', path: '/hosts/clouddev/exec/hx-1', params: { host: 'clouddev' }, headers: { 'x-walnut-caller-sid': sid } } as unknown as Request)
-    // Inside one clock hour, whenever the test runs.
+  // A host away or slow is that host's condition: one warn line each clock hour, whoever polls it and
+  // whatever was answered in between. 2026-12-30: a link that went slow and back several times under
+  // eleven callers was 36 warn lines in an hour while the count was kept per caller and forgotten at
+  // each success, and the log-spike alarm rang.
+  const inOneHour = (body: () => void) => {
     vi.useFakeTimers({ toFake: ['Date'] })
-    try {
-      vi.setSystemTime(Date.UTC(2026, 11, 10, 9, 0, 30))
+    try { vi.setSystemTime(Date.UTC(2026, 11, 30, 4, 0, 30)); body() } finally { vi.useRealTimers() }
+  }
+
+  /** The same read answered 200 through the request logger: a success between two failures. */
+  const answered = (jobId: string, sid: string) => {
+    const url = `/api/v1/hosts/clouddev/exec/${jobId}?offset=93&wait_ms=20000`
+    const res = Object.assign(new EventEmitter(), { statusCode: 200, setHeader: () => res, getHeader: () => undefined, json: () => res }) as unknown as Response & EventEmitter
+    requestLogger({ method: 'GET', originalUrl: url, path: url.split('?')[0], params: { host: 'clouddev', jobId }, query: {}, headers: { 'x-walnut-caller-sid': sid } } as unknown as Request, res, () => {})
+    res.emit('finish')
+  }
+
+  it('one host condition is one warn line for the hour, whichever caller, job or route meets it', () => {
+    inOneHour(() => {
+      for (const late of [false, true]) {
+        let warn = 0
+        for (let i = 0; i < 40; i++) {
+          warn += away(`hx-${i}`, { sid: `sid-${i % 11}`, late }).warn
+          answered(`hx-${i}`, `sid-${i % 11}`)
+          vi.setSystemTime(Date.now() + 60_000)
+        }
+        expect(warn, late ? 'late' : 'away').toBe(1)
+        vi.setSystemTime(Date.UTC(2026, 11, 30, 4, 0, 30))
+      }
+    })
+  })
+
+  it('another host, and a loss of the link beside late answers, is its own signal', () => {
+    inOneHour(() => {
       expect(away('hx-1', { late: true })).toEqual({ warn: 1, info: 0 })
-      answered()
-      expect(away('hx-2', { late: true })).toEqual({ warn: 0, info: 1 })
-      answered()
-      expect(away('hx-3', { late: true })).toEqual({ warn: 0, info: 1 })
-      // Another caller, another host: its own first.
-      expect(away('hx-1', { late: true, sid: 'sid-b' })).toEqual({ warn: 1, info: 0 })
-      expect(away('hx-1', { late: true, host: 'olddev' })).toEqual({ warn: 1, info: 0 })
-      // A real loss of the link stays its own signal, and ends with the next answer as before.
       expect(away('hx-1')).toEqual({ warn: 1, info: 0 })
-      answered()
-      expect(away('hx-1')).toEqual({ warn: 1, info: 0 })
-    } finally { vi.useRealTimers() }
+      expect(away('hx-1', { host: 'olddev' })).toEqual({ warn: 1, info: 0 })
+    })
+  })
+
+  it('no host route forgets a condition when a call succeeds: a link that comes and goes would warn each time', () => {
+    for (const f of ['routes/host-exec-v1.ts', 'routes/host-copy-v1.ts', 'middleware/handled-failure.ts']) {
+      expect(read(`src/web/${f}`), f).not.toMatch(/forgetFinalAnswer|noteHostAnswered/)
+    }
+  })
+
+  it('copies between other hosts are their own signal; the same two hosts are one', () => {
+    inOneHour(() => {
+      const quiet = (from: string, to: string, sid: string) => {
+        const set = vi.fn()
+        markHostRefusalRepeat({ method: 'POST', path: '/host-copy', body: { from_host: from, to_host: to }, route: { path: '/host-copy' }, headers: { 'x-walnut-caller-sid': sid } } as unknown as Request,
+          { setHeader: set } as unknown as Response, { status: 503, code: 'host_offline', data: {} })
+        return set.mock.calls.length > 0
+      }
+      expect([quiet('a', 'b', 's1'), quiet('a', 'b', 's2'), quiet('a', 'c', 's2')]).toEqual([false, true, false])
+    })
+  })
+
+  it('reads of different copies through one outage are one warn line: a copy names no host, so its route counts', () => {
+    inOneHour(() => {
+      const marked = ['hc-1', 'hc-2', 'hc-3'].map((id) => {
+        const set = vi.fn()
+        markHostRefusalRepeat({ method: 'GET', path: `/host-copy/${id}`, params: { copyId: id }, route: { path: '/host-copy/:copyId' }, headers: {} } as unknown as Request,
+          { setHeader: set } as unknown as Response, { status: 503, code: 'host_offline', data: {} })
+        return set.mock.calls.length
+      })
+      expect(marked).toEqual([0, 1, 1])
+    })
   })
 
   it('a host slow all day says so once each clock hour, though its late answers never stop', () => {
@@ -350,8 +374,8 @@ describe('request log: a host that is away, polled through the outage', () => {
     }
     expect(codes).toContain('host_offline')
     for (const code of codes) {
-      expect(away('hx-x', { code, sid: `sid-${code}` }), code).toEqual({ warn: 1, info: 0 })
-      expect(away('hx-y', { code, sid: `sid-${code}` }), code).toEqual({ warn: 0, info: 1 })
+      expect(away('hx-x', { code, host: `host-${code}`, sid: 'sid-a' }), code).toEqual({ warn: 1, info: 0 })
+      expect(away('hx-y', { code, host: `host-${code}`, sid: 'sid-b' }), code).toEqual({ warn: 0, info: 1 })
     }
   })
 
@@ -379,10 +403,6 @@ describe('request log: a host that is away, polled through the outage', () => {
     for (const h of makers) expect(h, h).toMatch(/\b503\s*,\s*'server_restarting'/)
     expect(read('src/core/server-stopping.ts')).toMatch(/readonly code = 'server_restarting'\s*\n\s*readonly status = 503/)
     expect(SERVER_STOP_CODE).toBe('server_restarting')
-  })
-
-  it('a route whose host call answers marks that its host answered', () => {
-    for (const r of ['host-exec-v1.ts', 'host-copy-v1.ts']) expect(read(`src/web/routes/${r}`), r).toMatch(/noteHostAnswered\(req\)\s*\n\s*res\.json\(/)
   })
 })
 

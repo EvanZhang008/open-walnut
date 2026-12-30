@@ -14,7 +14,7 @@
  */
 import type { Request, Response } from 'express'
 import { createHash } from 'node:crypto'
-import { forgetFinalAnswer, noteFinalAnswer, noteRuleRefusal, RULE_WARNS_PER_HOUR } from '../../core/hosts/repeat-answers.js'
+import { noteFinalAnswer, noteRuleRefusal, RULE_WARNS_PER_HOUR } from '../../core/hosts/repeat-answers.js'
 import { HOST_AWAY_CODES } from './host-unreachable-answer.js'
 import { countBusyCall } from '../../core/hosts/busy-count.js'
 import { requestOrigin } from './request-origin.js'
@@ -122,14 +122,13 @@ function requestPrint(body: unknown): string {
  *    at most RULE_WARNS_PER_HOUR warn lines each clock hour, whatever each asked. 2026-12-22: a
  *    session's script copied a new file name off the Mac every minute, refused user_data_copy each
  *    round, 30 warn lines in an hour.
- *  - a host away (a code in HOST_AWAY_CODES, host_offline): one outage is one signal for each caller
- *    and host, whichever of its jobs or methods a call names, until that host answers it again
- *    (noteHostAnswered). 2026-12-01: while the Mac slept, a session's six job reads of clouddev
- *    answered host_offline 31 times in an hour, a warn line each, until the log-spike alarm rang.
- *  - a host slow to answer (`answerLate`, host-exec-target.ts hostLostError): the link stayed up and
- *    the calls between the late ones were answered, so a success does not end it; one warn per caller
- *    and host each clock hour. 2026-12-10: an overloaded clouddev answered one job read in eight too
- *    late, each a first again after the read before it succeeded, 36 warn lines in an hour.
+ *  - a host away or slow (a code in HOST_AWAY_CODES; slow: `answerLate`, host-exec-target.ts
+ *    hostLostError): the host's condition, not its caller's, so one warn per host and kind each clock
+ *    hour, whoever asks and whatever was answered in between (hostConditionKey). A lost link is also
+ *    counted by the host.link and host.down alarms; for a slow host this hourly line is the signal.
+ *    2026-12-30: one host's link went slow and back several times under eleven callers polling jobs
+ *    there; counted per caller and forgotten at each success, that was 36 warn lines in an hour and
+ *    the log-spike alarm rang.
  * The first answer is the signal (warn); its repeats within the hour log at info and carry
  * `repeats` (the refusals of it before this one), so a loop reading its answer can tell it is stuck.
  */
@@ -137,7 +136,7 @@ export function markHostRefusalRepeat(req: HostCallRequest, res: Response, err: 
   markRepeatJudged(res)
   if (typeof err.data.repeats === 'number') { markRepeatAnswerIf(res, err.data); return }
   if (HOST_AWAY_CODES.has(err.code)) {
-    if (noteFinalAnswer(err.data.answerLate === true ? hostLateKey(req) : hostAwayKey(req)) > 0) markRepeatAnswer(res)
+    if (noteFinalAnswer(hostConditionKey(req, err.data.answerLate === true ? 'late' : err.code)) > 0) markRepeatAnswer(res)
     return
   }
   if (err.code === 'busy') {
@@ -183,23 +182,24 @@ function hostOfCall(req: HostCallRequest): string {
   return typeof named === 'string' && named.trim() ? named.trim().slice(0, 120) : req.path
 }
 
-function hostAwayKey(req: HostCallRequest): string {
-  return `away\u0000${hostOfCall(req)}\u0000${callerOf(req)}`
-}
-
 /**
- * A slow host's late answers to this caller in this clock hour: never forgotten by an answer between
- * them, and a new hour's first is a warn again, so a host slow all day says so once an hour (review:
- * the repeat window slides from the last answer, which would have kept a day of them at info).
+ * A host's condition (away, by its code, or `late`) in this clock hour, the same for every caller. A
+ * new hour's first is a warn again, so a host away or slow all day says so once an hour (the repeat
+ * window alone slides from the last answer and would keep a day of them at info). A copy counts by
+ * its two hosts; a read of a copy names none, so it counts by its route, never by the id in its path.
  */
-function hostLateKey(req: HostCallRequest, now = Date.now()): string {
-  return `late\u0000${hostOfCall(req)}\u0000${callerOf(req)}\u0000${Math.floor(now / 3_600_000)}`
+function hostConditionKey(req: HostCallRequest, kind: string, now = Date.now()): string {
+  const b = req.body && typeof req.body === 'object' ? req.body as Record<string, unknown> : {}
+  const copy = [b.from_host, b.to_host].map((h) => (typeof h === 'string' ? h.trim().slice(0, 120) : ''))
+  const named = hostOfCall(req)
+  const where = named !== req.path ? named : copy.some(Boolean) ? copy.join('>') : typeof req.route?.path === 'string' ? req.route.path : named
+  return `host\u0000${where}\u0000${kind}\u0000${Math.floor(now / 3_600_000)}`
 }
 
 /**
  * A full cap this caller met on its host in this clock hour, on this route: never forgotten by a call
  * that got a slot between (a cap full for minutes frees and fills again many times), and a new hour's
- * first is a warn again, as a slow host's late answers (hostLateKey). Each cap (`data.cap`: the
+ * first is a warn again, as a host's condition (hostConditionKey). Each cap (`data.cap`: the
  * task's own, the host's for work, the host's for waits) is its own signal: a task at its own four
  * does not hide a host full for everyone.
  */
@@ -216,9 +216,4 @@ function ruleKey(req: HostCallRequest, code: string): string {
   const hosts = [req.params?.host, b.host, b.from_host, b.to_host].map((h) => (typeof h === 'string' ? h.slice(0, 120) : '')).join('>')
   const route = typeof req.route?.path === 'string' ? req.route.path : req.path
   return `${req.method} ${route}\u0000${hosts}\u0000${callerOf(req)}\u0000${code}`
-}
-
-/** This caller's call on its host was answered: the host's next away answer is a new outage's first (warn). */
-export function noteHostAnswered(req: HostCallRequest): void {
-  forgetFinalAnswer(hostAwayKey(req))
 }

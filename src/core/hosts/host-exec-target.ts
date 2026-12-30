@@ -55,7 +55,7 @@ export async function sayHostUpdating(err: unknown, host: string): Promise<unkno
  * A command sent to `host` that failed before its answer came: the link closed under it ("Walnut lost
  * <host>"), or the call's own timer ran out first (link-failure.ts `no-answer`), which says so. When
  * the caller also saw the link still up after it (`linked`), the host was slow, not lost:
- * `answerLate: true`, which the request log counts as one condition per caller and host each clock
+ * `answerLate: true`, which the request log counts as one condition per host each clock
  * hour (web/middleware/handled-failure.ts markHostRefusalRepeat), whatever answered in between.
  * 2026-12-10: clouddev at load 110 on 48 cores answered held job reads 2 to 8 s after their wait; 36 an
  * hour came back "Walnut lost clouddev while it answered", each a warn line since the reads between
