@@ -2723,6 +2723,8 @@ project's leaders; on a VP the projects; on a leader the tasks below it. It read
   left of List / Tree, which says what is chosen.
 - Two choices, kept apart per node: the one place looked at (a press on its name), and the places
   hidden (the ticks under "Hide some"). A jump to a thread the choice leaves out makes it show.
+- Whether a node has anything to choose is settled when he comes to it: a second place that comes up while he reads
+  brings no column. A choice stands the list at its start.
 - A row keeps its place while the node is on the page, and a card shown under To decide or To read
   stays until the choice changes: nothing moves or leaves by itself. The counts are of the one number
   of cards that still need him, without what is hidden; the foot says how many are hidden.
