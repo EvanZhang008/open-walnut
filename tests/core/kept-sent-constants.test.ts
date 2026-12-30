@@ -32,7 +32,8 @@ describe('the constants of a server with no overrides', () => {
       }));
     `)
     const r = spawnSync(process.execPath, [script, path.join(ROOT, 'src/constants.ts')], {
-      env: { PATH: process.env.PATH ?? '', ...env }, encoding: 'utf8', timeout: 60_000,
+      // The script lies outside the checkout, so it names the default home itself (src/lib/unnamed-home.ts).
+      env: { PATH: process.env.PATH ?? '', OPEN_WALNUT_HOME: path.join(env.HOME ?? dir, '.open-walnut'), ...env }, encoding: 'utf8', timeout: 60_000,
     })
     expect(r.status, r.stderr).toBe(0)
     return JSON.parse(r.stdout.trim().split('\n').at(-1)!) as Record<string, string>

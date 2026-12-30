@@ -7,6 +7,7 @@ import { localLogDirChoice } from './lib/daemon-dir.js';
 import { chooseKeptLogDir, KEPT_LOG_KINDS } from './lib/kept-log-dir.js';
 import { chooseKeptSentDir } from './lib/kept-sent-dirs.js';
 import { demoTerminalDirFromEnv } from './lib/demo-terminal-dir.js';
+import { unnamedHomeRefusal } from './lib/unnamed-home.js';
 
 export const WALNUT_HOME = resolveOpenWalnutHome();
 
@@ -42,6 +43,7 @@ export const CLOUD_MODE = process.env.WALNUT_CLOUD_MODE === '1';
  * Resolve OPEN_WALNUT_HOME with guards against:
  * 1. Test processes touching production data (~/.open-walnut/)
  * 2. Leaked ephemeral env vars from parent processes
+ * 3. Scripts outside the checkout's own programs that named no home (src/lib/unnamed-home.ts)
  *
  * Test guard: When VITEST or NODE_ENV=test is detected, OPEN_WALNUT_HOME is forced to
  * a temp dir (/tmp/open-walnut-test-{pid}/) unless OPEN_WALNUT_HOME is already explicitly
@@ -70,7 +72,16 @@ function resolveOpenWalnutHome(): string {
     return testHome
   }
 
-  if (!envHome) return productionHome
+  // The default home is for Walnut's own programs: a script that named none is refused.
+  const defaultHome = (): string => {
+    const refusal = unnamedHomeRefusal({
+      module: fileURLToPath(import.meta.url), entry: process.argv[1], runtime: process.execPath, env: process.env, home: productionHome,
+    })
+    if (refusal) throw new Error(refusal)
+    return productionHome
+  }
+
+  if (!envHome) return defaultHome()
 
   // A true ephemeral child (argv-identified, cannot be inherited) trusts
   // OPEN_WALNUT_HOME as-is — web.ts pointed it at the snapshot tmpdir.
@@ -78,6 +89,7 @@ function resolveOpenWalnutHome(): string {
 
   // Check if OPEN_WALNUT_HOME looks like an ephemeral temp dir (leaked from parent)
   if (isEphemeralTmpDir(envHome)) {
+    defaultHome()
     process.stderr.write(
       `WARNING: OPEN_WALNUT_HOME=${envHome} looks like a leaked ephemeral temp dir.\n` +
       `  Overriding to ${productionHome}. (Only --_ephemeral-child processes may use one.)\n`,
@@ -86,6 +98,7 @@ function resolveOpenWalnutHome(): string {
     return productionHome
   }
 
+  if (path.resolve(envHome) === productionHome) defaultHome()
   return envHome
 }
 
