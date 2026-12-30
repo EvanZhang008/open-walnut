@@ -48,6 +48,7 @@ import { pointerHeld } from '@/utils/still-watch';
 import { ROWS_HELD_EVENT } from './line-anchor';
 import { keepFrom, placeShift, pressable, readerPlaceIn, sendsInto, type ReaderPlace } from './reader-place';
 import { pressOnScrollbar } from '@/utils/scrollbar-press';
+import { watchRows } from './late-rows';
 
 /** Frames a write made in the ResizeObserver phase is watched: WebKit can take it back at the frame's commit. */
 const CHASE_FRAMES = 4;
@@ -63,17 +64,7 @@ export const SEND_HOLD_MS = 30_000;
 export const JUMP_MS = 10_000;
 /** The keys that scroll the box. */
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
-/**
- * The class of a live row's wrapper (SessionChatHistory.tsx), which draws no box of its own
- * (globals.css: `display: contents`): the rows in it are watched, not it. Told by its class, never
- * by its style: a row added under the chat is looked at right after the commit that added it, and
- * asking its style there has the browser work out the style of all that commit changed, before the
- * frame does (2026-12-14, WebKit, Org > Home: 'getComputedStyle div.session-msg-bare' and
- * '... div.session-msg--threaded', a forced layout in the switch for each row added).
- * tests/web/live-row-wrapper.test.ts holds this name, the chat's wrapper and the stylesheet's rule
- * for it to one source.
- */
-export const LIVE_ROW_CLASS = 'session-live-row';
+export { LIVE_ROW_CLASS } from './late-rows';
 export interface ReaderAnchorArgs {
   boxRef: RefObject<HTMLElement | null>;
   /** The chat this box draws: a place never crosses to another chat. */
@@ -381,49 +372,18 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut, onClamped
 
     // A row that changes size by itself: a child's own commit (a thread card when its store
     // answers), a picture, a code block laid out late. After layout, before the frame is drawn.
-    const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver((entries) => {
+    const unwatchRows = watchRows(box, (entries) => {
       // A row the layer release has out keeps its height on purpose: that pass's doing, no growth.
       if (entries.every((e) => e.target.hasAttribute(LAYER_RELEASE_ATTR))) return;
       settle('resize');
     });
-    const rows = sizes && typeof MutationObserver !== 'undefined' ? new MutationObserver((records) => {
-      for (const r of records) {
-        for (const n of r.removedNodes) if (n instanceof Element) unwatch(n);
-        for (const n of r.addedNodes) if (n instanceof Element) watch(n);
-      }
-    }) : null;
-    /** Watch a row's size; a live row's wrapper, with no box of its own, is watched by its children,
-     *  those it has and those it gets. */
-    const watch = (el: Element) => {
-      if (!sizes) return;
-      if (el.classList.contains(LIVE_ROW_CLASS)) {
-        rows?.observe(el, { childList: true });
-        for (const child of el.children) watch(child);
-      } else {
-        // Its border box: a row whose own padding changes moves what is under it, with no content box
-        // changed (2026-12-28: 240 px, tests/e2e/browser/chat-still-while-reading.spec.ts).
-        sizes.observe(el, { box: 'border-box' });
-      }
-    };
-    /** A row that left the chat is let go of, with what a wrapper was watched by: an observer keeps its targets. */
-    const unwatch = (el: Element) => {
-      if (!sizes) return;
-      if (el.classList.contains(LIVE_ROW_CLASS)) for (const child of el.children) unwatch(child);
-      else sizes.unobserve(el);
-    };
-    rows?.observe(box, { childList: true });
-    for (const row of box.children) watch(row);
-    // The box's own room: what lies over its top (the header, the strip under it: its padding)
-    // gets taller when a thread's card loads, and every row moves down with no row changing size
-    // (this can come well after the first draw, as after a reload).
-    sizes?.observe(box);
-    // And its border box: a change of the size `putBack` compares (clientWidth, clientHeight) that
-    // its padding alone makes, the content box the same (the bottom padding, in WebKit on
-    // the exit of full screen). Unseen, the size read stays the old one, and the next row that grows
-    // above the reader is taken for a change of the box's size and left to the line anchor, which
-    // has seen none either: the reader's line moves down. Seen, it is the line anchor's
+    // The box's own border box beside its rows and its room (watchRows): a change of the size `putBack`
+    // compares (clientWidth, clientHeight) that its padding alone makes, the content box the same (the
+    // bottom padding, in WebKit on the exit of full screen). Unseen, the size read stays the old one, and
+    // the next row that grows above the reader is taken for a change of the box's size and left to the
+    // line anchor, which has seen none either: the reader's line moves down. Seen, it is the line anchor's
     // (useLineAnchor watches the same box) and the size read is the new one.
-    const frame = sizes ? new ResizeObserver(() => settle('resize')) : null;
+    const frame = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => settle('resize'));
     frame?.observe(box, { box: 'border-box' });
 
     door.current = {
@@ -464,9 +424,8 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut, onClamped
       stopChase();
       if (seek) cancelAnimationFrame(seek);
       clearTimeout(pressTimer);
-      sizes?.disconnect();
+      unwatchRows();
       frame?.disconnect();
-      rows?.disconnect();
       box.removeEventListener(ROWS_HELD_EVENT, onRowsHeld);
       box.removeEventListener('scroll', onScroll);
       box.removeEventListener('wheel', scrollsOn);

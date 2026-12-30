@@ -1,6 +1,6 @@
 /**
  * The reader anchor tells a live row's wrapper from a row by its class, never by its style
- * (web/src/components/sessions/reader-anchor.ts LIVE_ROW_CLASS): asking a row's style right after
+ * (web/src/components/sessions/late-rows.ts LIVE_ROW_CLASS): asking a row's style right after
  * the commit that added it has the browser work out all that commit changed (2026-12-14, WebKit, Org
  * > Home: one forced layout in the switch for each row added). The class stands for the style only
  * while the three agree, so they come from one name:
@@ -16,7 +16,7 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { LIVE_ROW_CLASS } from '../../web/src/components/sessions/reader-anchor'
+import { LIVE_ROW_CLASS } from '../../web/src/components/sessions/late-rows'
 
 const WEB_SRC = path.resolve(__dirname, '../../web/src')
 const E2E = path.resolve(__dirname, '../e2e')
@@ -145,7 +145,7 @@ describe('a live row\'s wrapper is told by one class, which the stylesheet draws
     const chat = fs.readFileSync(path.join(WEB_SRC, 'components/sessions/SessionChatHistory.tsx'), 'utf8')
     expect(chat, 'the live row\'s wrapper is drawn with LIVE_ROW_CLASS').toMatch(/<div key=\{`live:\$\{key\}`\}[^>]*\bclassName=\{LIVE_ROW_CLASS\}/)
     const naming = files(WEB_SRC, /\.tsx?$/).filter((f) => named.test(fs.readFileSync(f, 'utf8'))).map((f) => path.relative(WEB_SRC, f))
-    expect(naming, 'only LIVE_ROW_CLASS names the live row\'s class').toEqual(['components/sessions/reader-anchor.ts'])
+    expect(naming, 'only LIVE_ROW_CLASS names the live row\'s class').toEqual(['components/sessions/late-rows.ts'])
   })
 
   it('the browser specs that look for the wrapper by its class name it as LIVE_ROW_CLASS is, all of them listed', () => {

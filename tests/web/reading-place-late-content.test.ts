@@ -18,6 +18,7 @@ import { createElement, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 import { clearPlacesForTest, getPlace, setPlace } from '../../web/src/components/sessions/reading-place'
 import { useReadingPlace, type ReadingPlaceApi } from '../../web/src/components/sessions/useReadingPlace'
+import { LIVE_ROW_CLASS, watchRows } from '../../web/src/components/sessions/late-rows'
 import { READER_SCROLL_EVENT } from '../../web/src/components/sessions/phone-session-layer'
 
 const rect = (top: number, height: number) => ({ top, bottom: top + height, height, left: 0, right: 600, width: 600, x: 0, y: top, toJSON() {} }) as DOMRect
@@ -91,7 +92,7 @@ async function landed() {
   const began = clock
   await act(async () => { root!.render(createElement(Timeline)) })
   expect(c.topOf('a')).toBe(-150)
-  return { c, over, began, wait, landing: () => api!.landing(), api: () => api! }
+  return { c, over, began, wait, isAtBottom, landing: () => api!.landing(), api: () => api! }
 }
 
 describe('a kept place landing and what lands late above it', () => {
@@ -382,6 +383,30 @@ describe('the place kept as the page leaves is what he sees then', () => {
     expect(getPlace('s', '')!.rows[0]).toMatchObject({ id: 'a', top: -345 })
   })
 
+  it('a chat that follows its end, grown since the last follow: its end', async () => {
+    const { c, isAtBottom } = await landed()
+    await pass(1700)
+    await scrolls(c, 99_999)
+    isAtBottom.current = true
+    expect(getPlace('s', '')!.atBottom).toBe(true)
+    // A reply comes in behind another tab, where the follow waits for a frame.
+    c.state.late = 300
+    leaves()
+    expect(getPlace('s', '')!.atBottom).toBe(true)
+  })
+
+  it('a box with no row drawn keeps no place: it is not at the end of anything', async () => {
+    const { c, isAtBottom } = await landed()
+    await pass(1700)
+    await scrolls(c, 1300)
+    isAtBottom.current = true
+    // Emptied, its end is where it stands.
+    c.state.scrollTop = 4700 - 800
+    for (const row of [...c.box.children]) row.remove()
+    leaves()
+    expect(getPlace('s', '')!).toMatchObject({ atBottom: false, rows: [{ id: 'a', top: -300 }, { id: 'b' }, { id: 'd' }] })
+  })
+
   it('a chat that followed its end after his scroll near it: its end', async () => {
     const { c } = await landed()
     await pass(1700)
@@ -400,5 +425,77 @@ describe('the place kept as the page leaves is what he sees then', () => {
     c.state.scrollTop += 45
     leaves()
     expect(getPlace('s', '')!.rows[0]).toMatchObject({ id: 'a', top: -150 })
+  })
+})
+
+describe('one chat in two windows', () => {
+  const KEY = 'walnut:reading-place.v1:s'
+  const store = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v) }, removeItem: (k: string) => { m.delete(k) } } }
+  const place = (id: string) => ({ rows: [{ id, top: 5, height: 9 }], width: 600, atBottom: false, at: 2, box: 'another' })
+  const shared = () => JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, { rows: Array<{ id: string }> }>
+  /** The place store as a page has it that begins now. */
+  const page = async () => { vi.resetModules(); return import('../../web/src/components/sessions/reading-place') }
+  const another = async (pageKey: string, id: string) => { const b = await page(); b.setPlace('s', pageKey, place(id)); b.flushPlaces() }
+  beforeEach(() => { vi.stubGlobal('localStorage', store()); vi.stubGlobal('sessionStorage', store()) })
+  const readHere = async () => {
+    const { c } = await landed()
+    await pass(1700)
+    document.dispatchEvent(new window.Event('keydown'))
+    c.box.scrollTop = 1300
+    c.box.dispatchEvent(new window.Event('scroll'))
+    await pass(700)
+    expect(shared()['']!.rows[0]!.id).toBe('a')
+    return c
+  }
+  const leaves = () => window.dispatchEvent(new window.Event('pagehide'))
+
+  it('a place another window kept for another page of the chat is still there once this one has left', async () => {
+    await readHere()
+    await another('q1', 'x')
+    expect(shared().q1).toBeTruthy()
+    leaves()
+    expect(shared().q1!.rows[0]!.id).toBe('x')
+  })
+
+  it('a window hidden long ago that goes last does not put its older place over the later one', async () => {
+    await readHere()
+    leaves()
+    await pass(5000)
+    await another('', 'd')
+    leaves()
+    expect(shared()['']!.rows[0]!.id).toBe('d')
+  })
+
+  it('and it comes back to its own place, a new window to the one kept last', async () => {
+    const c = await readHere()
+    await another('', 'd')
+    c.state.scrollTop += 45
+    leaves()
+    const again = await page()
+    expect(again.getPlace('s', '')!.rows[0]).toMatchObject({ id: 'a', top: -345 })
+    // His next scroll of that page here is the place from then on, for every window.
+    again.setPlace('s', '', place('b'))
+    expect(again.getPlace('s', '')!.rows[0]!.id).toBe('b')
+    again.flushPlaces()
+    vi.stubGlobal('sessionStorage', store())
+    expect((await page()).getPlace('s', '')!.rows[0]!.id).toBe('b')
+  })
+})
+
+describe('the one watch of the rows', () => {
+  it('watches the rows in a live row\'s wrapper, which has no box of its own, and every row by its border box', () => {
+    const seen = new Map<Element, unknown>()
+    vi.stubGlobal('ResizeObserver', class { observe(e: Element, o?: { box?: string }) { seen.set(e, o?.box) } unobserve(e: Element) { seen.delete(e) } disconnect() { seen.clear() } })
+    const [box, plain, wrap, row] = [0, 1, 2, 3].map(() => document.createElement('div') as HTMLElement) as [HTMLElement, HTMLElement, HTMLElement, HTMLElement]
+    wrap.className = LIVE_ROW_CLASS
+    wrap.appendChild(row)
+    box.append(plain, wrap)
+    const end = watchRows(box, () => {}, true)
+    expect(seen.get(plain)).toBe('border-box')
+    expect(seen.get(row)).toBe('border-box')
+    expect(seen.has(wrap)).toBe(false)
+    expect(seen.has(box)).toBe(true)
+    end()
+    expect(seen.size).toBe(0)
   })
 })

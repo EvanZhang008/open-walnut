@@ -15,8 +15,9 @@
  * when the box itself leaves a page for another (`keep`, the stack's capture,
  * right before the rows swap): a reader scroll still to be written is written, and a
  * page with no place yet keeps what the box shows of it, as last seen on screen.
- * As the page leaves (`leave`), the box that wrote the place writes what it shows now: after the last
- * reader scroll the chat may have followed its end, or the reader anchor kept the line under rows that grew.
+ * As the page leaves (`leave`), the box that wrote the place keeps what it shows now, for this window
+ * alone: after the last reader scroll the chat may have followed its end, or the reader anchor kept the
+ * line under rows that grew. A box the reader never scrolled keeps nothing: it comes back to where it landed.
  *
  * Restores: before paint whenever the box shows a page (mount, another page, the
  * other view). A page with a kept place goes back there: the first kept row it
@@ -28,11 +29,11 @@
  * The row goes back each frame, and in the frame that draws a row anew, before its paint (late-rows.ts).
  */
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, type MutableRefObject, type RefObject } from 'react';
-import { NO_FRAME_MS, whenRowsChange } from './late-rows';
+import { NO_FRAME_MS, watchRows } from './late-rows';
 import { isShown, RouteShownSignalContext, whileShown } from '@/contexts/RouteShownContext';
 import { afterLayout } from '@/utils/after-layout';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
-import { applyPlace, flushPlaces, getPlace, placeDrift, readPlace, setPlace, type ReadingPlace } from './reading-place';
+import { applyPlace, flushPlaces, getPlace, keepAsLeft, placeDrift, readPlace, setPlace, type ReadingPlace } from './reading-place';
 import { READER_SCROLL_EVENT } from './phone-session-layer';
 import { readerScrollJudge, wheelAsks, type ReaderInput } from './reader-scroll-judge';
 import { READER_HOLD_INPUTS } from '@/utils/reader-hold-input';
@@ -137,17 +138,20 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
   /** This box, as places it reads name it (a remount is another box). */
   const boxId = useRef(`b${Math.random().toString(36).slice(2, 10)}`).current;
 
-  const record = useCallback(() => {
+  const record = useCallback((asLeft = false) => {
     clearTimeout(recordTimer.current);
     recordTimer.current = undefined;
     const el = containerRef.current;
     const key = keyRef.current;
     if (!shown() || !el || key === null || pending.current || hold.current) return;
     const place = readPlace(el, boxId);
-    if (!place || (!place.atBottom && place.rows.length === 0)) return;
+    // A box with no row drawn stands at its end too: no place of his.
+    if (!place || (place.rows.length === 0 && (!place.atBottom || !el.querySelector('[data-message-id]')))) return;
+    // Left while it follows its end, it may have grown with the follow still to come (a hidden tab draws no frame): the end is his place.
+    if (asLeft) { keepAsLeft(argsRef.current.sessionId, key, isAtBottom.current ? { ...place, atBottom: true } : place); return; }
     setPlace(argsRef.current.sessionId, key, place);
     recordOwed.current = false;
-  }, [containerRef, boxId]);
+  }, [containerRef, boxId, isAtBottom]);
 
   const stopHold = useCallback(() => {
     hold.current?.stop();
@@ -210,7 +214,7 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
       }
       leftAt = el.scrollTop;
     };
-    const rowsEnd = whenRowsChange(el, follow);
+    const rowsEnd = watchRows(el, follow, true);
     const tick = () => {
       const at = performance.now();
       if (at - frameAt > NO_FRAME_MS) { startedAt += at - frameAt; until += at - frameAt; }
@@ -409,10 +413,12 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
       // A page leaving runs no timer: his last scroll is written before it goes (flushPlaces).
       // A phone hides a page before it throws it away and seldom says pagehide, and a hidden
       // page's timers stop: hidden is a leave too.
-      // And what he sees as he goes is his place, where this box keeps it: his scroll may be old by now.
+      // And what he sees as he goes is where this window comes back to, where this box keeps the place:
+      // his scroll may be old by now.
       const leave = () => {
         const key = keyRef.current;
-        if ((recordTimer.current !== undefined && !moved.current) || (key !== null && getPlace(argsRef.current.sessionId, key)?.box === boxId)) record();
+        if (recordTimer.current !== undefined && !moved.current) record();
+        if (key !== null && getPlace(argsRef.current.sessionId, key)?.box === boxId) record(true);
         flushPlaces();
       };
       const onHidden = () => { if (document.visibilityState === 'hidden') leave(); };

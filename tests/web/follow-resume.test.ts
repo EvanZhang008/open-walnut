@@ -99,6 +99,8 @@ describe('the timeline scroll handler', () => {
     const calls = effect.match(/followResumes\([^\n]*/g) ?? []
     expect(calls.length).toBeGreaterThanOrEqual(1)
     for (const c of calls) expect(c, c).toMatch(/,\s*readerDownNow\(\), !!atCard\.current\)/)
+    // After a kept place landed over the end, where the hold stood is no leaving of his: only his own way down counts.
+    for (const c of calls) expect(c, c).toContain("followResumes(atCard.current === 'place' ? null : leave,")
     // The input itself, at the end, decides through the end-only rule.
     expect(effect).toContain('downInputResumesAtEnd(leave,')
   })

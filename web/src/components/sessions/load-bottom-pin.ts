@@ -22,7 +22,7 @@
  * loads would let a frame of its growth show.
  */
 import { switchInFlight } from '@/utils/press-served';
-import { NO_FRAME_MS, whenRowsChange } from './late-rows';
+import { NO_FRAME_MS, watchRows } from './late-rows';
 import { READER_SCROLL_EVENT } from './phone-session-layer';
 
 /** The longest a pin runs: a load that never settles is left to the other follow paths. */
@@ -91,7 +91,7 @@ export function pinBottomWhileLoading(args: BottomPinArgs): () => void {
     rowsEnd = () => {};
     heard = el;
     if (!el) return;
-    rowsEnd = whenRowsChange(el, () => pin(null));
+    rowsEnd = watchRows(el, () => pin(null), true);
     // A landing the reader owns (the phone's turn start, a restored place).
     el.addEventListener(READER_SCROLL_EVENT, stop);
     el.addEventListener('wheel', onWheel, { passive: true });

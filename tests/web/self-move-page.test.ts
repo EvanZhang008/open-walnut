@@ -144,38 +144,39 @@ describe('what counts as having come back', () => {
     expect(judged(before(was), now)).toBeNull()
   })
 
-  it.each<[string, string, Shape, Shape?]>([
+  // The number: how far down it stands from where it was, where that could be measured.
+  it.each<[string, string, Shape, number?]>([
     ['his session was closed', 'session panel', { panel: 's2' }],
     ['the chat is not drawn yet', 'chat', { chat: null }],
     ['every row he read was folded away', 'chat row', { chat: { rows: [{ id: 'm40', y: 10 }] } }],
     ['the card he read is gone, the list where it was', 'thread card', { cards: [{ id: 't1', y: -60 }, { id: 't3', y: 48 }] }],
     ['cards still to be drawn', 'thread card', { cards: [{ id: 't2', y: 300 }], soon: true }],
-    ['the card he read got a reply and is the first now', 'thread card', { top: 0, cards: [{ id: 't2', y: 8 }, { id: 't1', y: 120 }] }],
-    ['the cards under his folded, and the list ends too soon to reach it', 'thread card', { top: 700, full: 1200, cards: [{ id: 't1', y: 20 }, { id: 't2', y: 340 }] }],
-    ['the chat under his row folded, and it ends too soon', 'chat row', { chat: { top: 300, full: 800, rows: [{ id: 'm4', y: 200 }] } }],
+    ['the card he read got a reply and is the first now', 'thread card', { top: 0, cards: [{ id: 't2', y: 8 }, { id: 't1', y: 120 }] }, -40],
+    ['the cards under his folded, and the list ends too soon to reach it', 'thread card', { top: 700, full: 1200, cards: [{ id: 't1', y: 20 }, { id: 't2', y: 340 }] }, 292],
+    ['the chat under his row folded, and it ends too soon', 'chat row', { chat: { top: 300, full: 800, rows: [{ id: 'm4', y: 200 }] } }, 230],
     ['the view was chosen in another window', 'threads view', { view: 'org-threads-view-time' }],
     ['the header has no room for the tool now', 'panel view', { tools: '' }],
-  ])('%s: it says it does not know, and nothing is lost', (_name, part, now, was = {}) => {
-    expect(judged(before(was), now)).toMatchObject({ part, lost: false })
+  ])('%s: it says it does not know, and nothing is lost', (_name, part, now, px) => {
+    expect(judged(before(), now)).toEqual({ part, lost: false, ...(px === undefined ? {} : { px }) })
   })
 
-  it.each<[string, Shape]>([
-    ['thread card', { cards: [{ id: 't1', y: -60 }, { id: 't2', y: 90 }] }],
+  it.each<[string, Shape, number?]>([
+    ['thread card', { cards: [{ id: 't1', y: -60 }, { id: 't2', y: 90 }] }, 42],
     ['thread card', { top: 0, cards: [{ id: 't30', y: 0 }] }],
-    ['thread card', { top: 0, cards: [{ id: 't30', y: 0 }, { id: 't2', y: 3000 }] }],
-    ['thread card', { top: 4500, cards: [{ id: 't2', y: -1400 }, { id: 't40', y: 48 }] }],
-    ['chat row', { chat: { rows: [{ id: 'm4', y: 90 }] } }],
-    ['chat row', { chat: { top: 4500, rows: [{ id: 'm4', y: -300 }, { id: 'm12', y: 300 }] } }],
+    ['thread card', { top: 0, cards: [{ id: 't30', y: 0 }, { id: 't2', y: 3000 }] }, 2952],
+    ['thread card', { top: 4500, cards: [{ id: 't2', y: -1400 }, { id: 't40', y: 48 }] }, -1448],
+    ['chat row', { chat: { rows: [{ id: 'm4', y: 90 }] } }, 120],
+    ['chat row', { chat: { top: 4500, rows: [{ id: 'm4', y: -300 }, { id: 'm12', y: 300 }] } }, -270],
     ['panel view', { tools: '<button data-header-id="threads" aria-pressed="false"></button>' }],
-  ])('put back elsewhere, the %s is lost', (part, now) => {
-    expect(judged(before(), now)).toMatchObject({ part, lost: true })
+  ])('put back elsewhere, the %s is lost', (part, now, px) => {
+    expect(judged(before(), now)).toEqual({ part, lost: true, ...(px === undefined ? {} : { px }) })
   })
 
   it('a card that got shorter over what he reads in it is judged by that, as the list comes back by it', () => {
     const was = before({ cards: [{ id: 't1', y: -900, h: 1400, entry: 100 }] })
     expect(was.lists['n1@s1']!.parts).toEqual([{ id: 't1', key: 'e-t1', offset: 100 }])
     expect(judged(was, { cards: [{ id: 't1', y: -200, h: 700, entry: 100 }] })).toBeNull()
-    expect(judged(was, { cards: [{ id: 't1', y: -900, h: 1400, entry: 400 }] })).toMatchObject({ part: 'thread card', lost: true })
+    expect(judged(was, { cards: [{ id: 't1', y: -900, h: 1400, entry: 400 }] })).toEqual({ part: 'thread card', lost: true, px: 300 })
   })
 
   it('a loss is said over what is not known beside it, and another page is lost', () => {

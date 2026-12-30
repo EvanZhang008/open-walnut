@@ -51,7 +51,8 @@ export const READER_DOWN_MS = 500;
  * moved the view since. A scroll is not his then: the card above the chat left
  * as he chose, the chat got taller, the browser moved it to its new end, and
  * that scroll took following back, so his own row pushed the card he had pressed
- * up 109 px (2026-12-29).
+ * up 109 px (2026-12-29). A kept place that landed over the end is the same (`place`), and there `leave`
+ * is asked as null: the hold that landed it told the chat of a scroll, which no one but the hold made.
  */
 export function followResumes(leave: FollowLeave | null, scrollTop: number, gap: number, readerDown = false, atCard = false): boolean {
   if (!leave) return !atCard || readerDown;

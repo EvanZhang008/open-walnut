@@ -2082,6 +2082,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     loading: () => writtenUnread.current,
     // From here on what grows above the reader is the anchor's to put back (reader-anchor.ts). Its scrolls bring
     // him to no end: read 50 px over it, a chat followed its end once one was heard late (2026-12-30).
+    // Nor does where the box stood as the hold took it (`leave`): that is no leaving of his.
     onLanded: () => { readerAnchor.landed(); if (!isAtBottom.current) atCard.current ||= 'place'; },
   });
   // The reading pane never lets go of its place: a send, a bubble or "to the end"
@@ -3083,7 +3084,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       if (!nearBottom) readerLeaves();
       // A jump on its way starts from the end: its first frames there are not his return to it.
       else if (jumping.current?.onWay()) { /* not his */ }
-      else if (prev || followResumes(leave, el.scrollTop, el.scrollHeight - el.scrollTop - el.clientHeight, readerDownNow(), !!atCard.current)) { isAtBottom.current = true; atCard.current = false; leave = null; }
+      else if (prev || followResumes(atCard.current === 'place' ? null : leave, el.scrollTop, el.scrollHeight - el.scrollTop - el.clientHeight, readerDownNow(), !!atCard.current)) { isAtBottom.current = true; atCard.current = false; leave = null; }
       // Log only on transitions (not every scroll tick)
       if (isAtBottom.current !== lastLoggedAtBot) {
         lastLoggedAtBot = isAtBottom.current;

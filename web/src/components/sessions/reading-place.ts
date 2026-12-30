@@ -17,7 +17,10 @@
  *
  * Kept in memory and in localStorage per session (the newest MAX_SESSIONS
  * sessions), so a reload and a restart of the Mac app, whose web view drops
- * sessionStorage, land there too. The pure part is here; the hook that records and restores
+ * sessionStorage, land there too. Only his scroll writes that one, which every
+ * window of his shares. What a window showed as it was left (`keepAsLeft`) is its own:
+ * it goes to the tab's sessionStorage, and that window alone goes back there first,
+ * until he scrolls that page again. The pure part is here; the hook that records and restores
  * is useReadingPlace (same folder).
  */
 
@@ -107,8 +110,36 @@ function writePlaces(sessionId: string): void {
   } catch { /* full or off */ }
 }
 
+/** This window's own places: what each page showed as the window was left, the session left last at the end. */
+const WINDOW_KEY = 'walnut:reading-place.window.v1';
+let own: Map<string, Record<string, ReadingPlace>> | null = null;
+function ownPlaces(): Map<string, Record<string, ReadingPlace>> {
+  if (own) return own;
+  own = new Map();
+  try {
+    const kept: unknown = JSON.parse(sessionStorage.getItem(WINDOW_KEY) ?? '[]');
+    if (Array.isArray(kept)) for (const [id, pages] of kept as Array<[string, Record<string, ReadingPlace>]>) {
+      own.set(id, Object.fromEntries(Object.entries(pages).filter(([, p]) => p && Array.isArray(p.rows))));
+    }
+  } catch { /* nothing kept */ }
+  return own;
+}
+function writeOwn(): void {
+  try { sessionStorage.setItem(WINDOW_KEY, JSON.stringify([...ownPlaces()])); } catch { /* full or off */ }
+}
+
+/** The page shows `place` as this window is left. No other window hears of it. */
+export function keepAsLeft(sessionId: string, pageKey: string, place: ReadingPlace): void {
+  const all = ownPlaces();
+  const pages = { ...all.get(sessionId), [pageKey]: place };
+  all.delete(sessionId);
+  all.set(sessionId, pages);
+  while (all.size > MAX_SESSIONS) all.delete(all.keys().next().value as string);
+  writeOwn();
+}
+
 export function getPlace(sessionId: string, pageKey: string): ReadingPlace | undefined {
-  return sessionPlaces(sessionId).get(pageKey);
+  return ownPlaces().get(sessionId)?.[pageKey] ?? sessionPlaces(sessionId).get(pageKey);
 }
 
 export function setPlace(sessionId: string, pageKey: string, place: ReadingPlace): void {
@@ -116,6 +147,8 @@ export function setPlace(sessionId: string, pageKey: string, place: ReadingPlace
   m.delete(pageKey);
   m.set(pageKey, place);
   while (m.size > MAX_PAGES_PER_SESSION) m.delete(m.keys().next().value as string);
+  const pages = ownPlaces().get(sessionId);
+  if (pages?.[pageKey]) { delete pages[pageKey]; writeOwn(); }
   persist(sessionId);
 }
 
@@ -217,4 +250,6 @@ export function readerPlaceKey(pageKey: string, reader: boolean): string {
 /** For tests: forget every place. */
 export function clearPlacesForTest(): void {
   places.clear();
+  own = null;
+  try { sessionStorage.removeItem(WINDOW_KEY); } catch { /* none */ }
 }
