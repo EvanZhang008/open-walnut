@@ -305,20 +305,25 @@ test('a title another note has gets the next number, and that note is untouched'
   await test.step('the write fails without saying why, and another note has the name: the words get a name of their own', async () => {
     const asked: string[] = []
     const isWrite = (url: URL) => url.pathname === '/api/v1/notes'
+    let typed = () => {} // the answer waits for the words: its dialog takes the keys that come after it
+    const words = `Fifth bird ${STAMP}`
+    const allTyped = new Promise<void>((resolve) => { typed = resolve })
     await page.route(isWrite, async (route) => {
       if (route.request().method() !== 'POST') { await route.fallback(); return }
       asked.push(route.request().postDataJSON().path)
       if (asked.length > 1) { await route.fallback(); return }
       made.add(asked[0]!)
       expect((await request.post('/api/v1/notes', { data: { path: asked[0], content: 'Someone else was here.\n' } })).status()).toBe(201)
+      await allTyped
       await route.fulfill({ status: 500, json: { error: 'broken' } })
     })
-    const words = `Fifth bird ${STAMP}`
     made.add(`${words}.md`)
     await page.getByTitle('New note', { exact: true }).click()
     await page.keyboard.type(words)
+    await expect(editor(page)).toHaveText(words)
+    typed()
     await page.getByRole('button', { name: 'OK', exact: true }).click()
-    await soft.poll(() => text(`${words}.md`), { timeout: 20_000 }).toContain('Fifth')
+    await soft.poll(() => text(`${words}.md`), { timeout: 20_000 }).toContain(words)
     soft(await text(asked[0]!)).toBe('Someone else was here.\n')
     await page.unroute(isWrite)
     expect((await request.delete(notePath(asked[0]!))).ok()).toBe(true)
