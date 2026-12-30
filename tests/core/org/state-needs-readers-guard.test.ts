@@ -93,7 +93,8 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/thread-for-now-propose.ts': [1, 'words'],
   'src/core/org/thread-groups.ts': [2, 'judge'],
   'src/core/org/request-replied.ts': [1, 'own'],
-  'src/core/org/request-records.ts': [1, 'line'],
+  // What this write made of the card: a question put is done with, and one that ended by its own item is no word of the agent's.
+  'src/core/org/request-records.ts': [2, 'move'],
   'src/core/org/thread-holds.ts': [1, 'own'],
   'src/core/org/thread-late.ts': [1, 'own'],
   'src/core/org/thread-merge-carry.ts': [1, 'words'],
