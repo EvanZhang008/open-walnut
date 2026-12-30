@@ -29,7 +29,7 @@ import { readHostProfile } from '../hosts/host-profile.js';
 import { interruptedByShutdown } from '../server-stopping.js';
 import { packAgainstTarget, setUpFrom } from './target-base.js';
 import { ownFiles } from './own-files.js';
-import { lookAtFolder, ownOf, realOn, type Held, type OwnOf } from './held-folder.js';
+import { lookAtFolder, ownOf, realOn, type LeftFolder, type OwnOf } from './held-folder.js';
 import { count, describeStays, FETCH_OWN, OTHERS_WHY, packFiles, type FileStays, type MoveFiles } from './move-files.js';
 import type { LeftCopy, WorkPiece } from './carry-types.js';
 import { cloneUrlOf, sameRepoUrl, TaskWorkError } from './work-words.js';
@@ -65,7 +65,7 @@ export interface WorkPlan {
   /** Plain words beside the pieces' own lines. */
   notes: string[];
   stays: FileStays[];
-  held: Held | null;
+  held: LeftFolder | null;
   clearable: Array<{ root: string; files: PackedFile[]; backupFrom: string; leftUntracked?: number }>;
   ownRootsMoved: string[];
   /** A free name under the target's task directory (targetNamer). */
@@ -300,8 +300,8 @@ export async function planWork(o: PlanWorkOptions): Promise<WorkPlan> {
 
   if (!cwdPiece && cwd && !inTaskDir) {
     const at = await lookAtFolder(client, sourceHost, cwd, outDir(n++), wholly);
-    // The folder's own records (its scheduled tasks, its memory) are the others' too, and stay with it (engine-records.ts).
-    plan.held = at.kind === 'held' ? at.held : at.kind === 'plain' ? 'shared' : null;
+    // Which of the folder's own records come (its memory) or stay with it (its scheduled tasks) goes by this (engine-records.ts).
+    plan.held = at.kind === 'held' ? at.held : at.kind === 'plain' ? 'plain' : null;
     if (at.kind === 'git') for (const p of [at.root, at.meta.relCwd ? cwd.slice(0, -at.meta.relCwd.length) : cwd]) coveredItself.add(trimDir(p));
     else for (const p of [at.root, cwd]) covered.add(p);
     if (at.kind === 'git') cwdPiece = await takeShared(at.meta);

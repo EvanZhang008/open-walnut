@@ -73,6 +73,13 @@ const DATA_FOLDER_PATHS: readonly string[] = ((named) => (fs.existsSync(named) ?
 /** Why a folder is never copied whole: everyone on the machine works in it, or it is Walnut's own data (of which nothing rides at all). */
 export type Held = 'shared' | 'data';
 
+/**
+ * What a session's folder was to the move of its work: held, or `plain`, any other folder outside the task directory.
+ * Of a plain one others' files and scheduled tasks stay, but its memory comes (a copy: theirs stays as it was), as a
+ * repository's does. A home's memory is about everything done on that machine, so it stays.
+ */
+export type LeftFolder = Held | 'plain';
+
 /** The answer by the path alone, for a folder nothing looked at. */
 export function heldByPath(dir: string, host: string): Held | null {
   return isWalnutDataFolder(dir, host) ? 'data' : homeOrTemp(dir) ? 'shared' : null;

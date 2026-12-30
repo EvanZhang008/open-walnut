@@ -174,7 +174,7 @@ describe('the task\'s own files come from wherever they are', () => {
     expect(looked).toEqual(work.files);
     // The repository keeps its place beside the files, where the session's own paths lead.
     expect(files(W.taskDir('two'))).toEqual(['notes/our-repo/new.txt', 'notes/our-repo/o.txt', 'notes/plans/mine.md']);
-    expect(work).toMatchObject({ cwd: path.join(W.taskDir('two'), 'notes'), held: 'shared' });
+    expect(work).toMatchObject({ cwd: path.join(W.taskDir('two'), 'notes'), held: 'plain' });
     expect(work.files.stays).toContainEqual(expect.objectContaining({ code: 'folder', names: [notes], why: expect.stringContaining('others may work there too') }));
     expect(work.summary.join('\n')).toMatch(/notes: not copied \(a folder outside the task directory.*only what this task's record says it wrote there\. Every other file there stayed, among them .*theirs\.md, .*their-repo\/\. If a command of this task made one of them, copy it from there\./);
     expect(files(notes)).toContain('plans/mine.md');

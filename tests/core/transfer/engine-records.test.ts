@@ -283,6 +283,19 @@ describe('carryEngineRecords', () => {
     expect(fs.existsSync(crons)).toBe(true);
   });
 
+  it('of a plain folder others may work in, the memory comes (a copy) and the scheduled tasks stay', async () => {
+    seedSource();
+    const crons = path.join(srcCwd, '.claude', 'scheduled_tasks.json');
+    put(crons, '[{"cron":"*/5 * * * *"}]');
+    const { carry, lines } = await carryEngineRecords({ ...input(), held: 'plain', sharedCwd: true });
+    expect(carry.memory).toMatchObject({ files: 2, placed: 2, verified: true });
+    expect(fs.readFileSync(path.join(projects(B, dstCwd), 'memory', 'rule.md'), 'utf8')).toBe('The answer is 42.\n');
+    expect(fs.readFileSync(path.join(projects(A, srcCwd), 'memory', 'rule.md'), 'utf8')).toBe('The answer is 42.\n');
+    expect(lines.join('\n')).not.toContain('The memory of');
+    expect(carry.missed.join(' ')).toContain('other sessions share them');
+    expect(fs.existsSync(crons)).toBe(true);
+  });
+
   it('a cron file the new folder has of its own is never set aside for: the old host\'s stays and runs there; one the work brought is', async () => {
     seedSource();
     const crons = path.join(srcCwd, '.claude', 'scheduled_tasks.json');

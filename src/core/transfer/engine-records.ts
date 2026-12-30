@@ -42,7 +42,7 @@ import { interruptedByShutdown } from '../server-stopping.js';
 import { errClause } from '../../utils/format.js';
 import { LOCAL_HOST } from './planner.js';
 import { transfersDir } from './workspace.js';
-import { heldByPath, isWalnutDataFolder, type Held } from './held-folder.js';
+import { heldByPath, isWalnutDataFolder, type LeftFolder } from './held-folder.js';
 import { memoryRootOn } from './engine-memory-root.js';
 import { forEachBounded } from '../../providers/fs-find-core.js';
 import type { EngineRecordsCarry, MissedPiece } from './carry-types.js';
@@ -94,7 +94,7 @@ export interface CarryRecordsInput {
    */
   copy?: { host: string; engineDir: string };
   /** The old folder is one never copied whole (MovedWork.held), as the move of the work found it; unset: by its path. */
-  held?: Held | null;
+  held?: LeftFolder | null;
   io?: RecordsIo;
 }
 
@@ -337,7 +337,7 @@ async function carryPlans(io: RecordsIo, i: CarryRecordsInput, plans: string[], 
   if (placed.length) out.plans = placed;
 }
 
-const heldOf = (i: CarryRecordsInput): Held | null => (i.held !== undefined ? i.held : i.sourceCwd ? heldByPath(i.sourceCwd, i.sourceHost) : null);
+const heldOf = (i: CarryRecordsInput): LeftFolder | null => (i.held !== undefined ? i.held : i.sourceCwd ? heldByPath(i.sourceCwd, i.sourceHost) : null);
 
 async function carryImages(io: RecordsIo, i: CarryRecordsInput, images: string[], to: string, out: EngineRecordsCarry, by: number): Promise<void> {
   const inside = (p: string, dir?: string) => !!dir && (p === dir || p.startsWith(dir.replace(/\/+$/, '') + '/'));

@@ -33,7 +33,7 @@ import { copyNow, earlierPiece } from './move-resume.js';
 import { planFiles, planWork, targetNamer, type CleanRepo, type Packed } from './work-plan.js';
 import { describeStays, FETCH_OWN, type MoveFiles } from './move-files.js';
 import { cloneUrlOf, TaskWorkError } from './work-words.js';
-import type { Held } from './held-folder.js';
+import type { LeftFolder } from './held-folder.js';
 import type { LeftCopy, MovedPiece } from './carry-types.js';
 export { TaskWorkError, cloneUrlOf, sameRepoUrl } from './work-words.js';
 export { targetNamer } from './work-plan.js';
@@ -52,7 +52,7 @@ export interface MovedWork {
   /** Plain words for the outcome and the new session: what moved and what did not. */
   summary: string[];
   /** Why the session's folder did not ride whole when it never does (held-folder.ts), else null. */
-  held: Held | null;
+  held: LeftFolder | null;
   /** The `ownRoots` folders that rode. */
   ownRootsMoved: string[];
   /** What went and what stayed, as records (Task.engine_switch.files). */

@@ -98,6 +98,13 @@ describe('parseBashFileOps — conservative refusals (correctness over recall)',
     expect(parseBashFileOps('mv a b', undefined)).toEqual([]);
   });
 
+  it('after a cd to the task directory, a relative path is of no known place, never of the session\'s folder', () => {
+    for (const dir of ['"$WALNUT_TASK_DIR"', '${WALNUT_TASK_DIR}', '$WALNUT_TASK_DIR/notes']) {
+      expect(parseBashFileOps(`cd ${dir} && printf x > notes.md && cd made-here && touch a.txt`, CWD)).toEqual([]);
+    }
+    expect(parseBashFileOps('cd $WALNUT_TASK_DIR && touch a.txt && cd /other && touch b.txt', CWD)).toEqual([{ kind: 'create', path: '/other/b.txt' }]);
+  });
+
   it('ignores non-file commands and comments', () => {
     expect(parseBashFileOps('# just a comment\nls -la\ngrep foo bar.ts', CWD)).toEqual([]);
     expect(parseBashFileOps('git commit -m "x"', CWD)).toEqual([]);
