@@ -1,8 +1,7 @@
 /**
- * A browser under automation makes no sound and opens no audio output (2026-11-08: a
- * Playwright WebKit run on someone else's Mac, with a person near it, switched its speaker
- * on at every page's first click, through the reminder chime's audio unlock; muted output
- * was not enough: the person heard it).
+ * A browser under automation makes no sound and opens no audio output. Muted output is not
+ * enough: in WebKit the reminder chime's audio unlock, run at a page's first click, opens
+ * the output device, and switching a speaker on can be audible by itself.
  *
  * "Under automation" is `navigator.webdriver`, which every Playwright, WebDriver and
  * MCP-driven browser sets, in every frame. A person's browser and the Mac app are
@@ -18,7 +17,7 @@
  *   capture node and a synthetic microphone still work; anywhere else (WebKit) making one
  *   throws `NotSupportedError`, which every caller in the web app treats as "no Web Audio",
  *   except in the WebKit voice specs, whose user agent ends ` WalnutVoiceTest` (a synthetic
- *   microphone needs a context; Macs run them only by day and muted);
+ *   microphone needs a context; the Mac runners start them only in set hours and muted);
  * - Web Audio wired to a destination goes through a gain of zero as well;
  * - speech is never spoken.
  *

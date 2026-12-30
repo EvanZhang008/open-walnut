@@ -19,8 +19,8 @@
 //    ("to", "with", "of", …) that must be followed by another chunk, so a
 //    connector can never end the filename. A closed list — not "any short
 //    lowercase word" — keeps prose after a path from being swallowed. Personal AI
-//    notes use sentence-style titles like "2026-08-08 – Status Ping to Acme
-//    (draft).md" and "Reply to X with Resume (draft).md" — all shapes occur.
+//    notes use sentence-style titles like "2026-01-01 - Rye Order to Alice
+//    (draft).md" and "Reply to Bob with Seed List (draft).md": all shapes occur.
 //  - the chunk quantifier is LAZY: the shortest match that still reaches `.ext`
 //    wins, so a real path followed by Title-Case prose ("see /a/b.md See
 //    Section 2.5") stops at `b.md` instead of swallowing the sentence.

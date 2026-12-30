@@ -1,7 +1,7 @@
 /**
  * A one-shot model call the model's safeguards refuse is asked again on the next model family, as a
- * refused session moves (2026-12-07 audit: five reflection judge calls on Opus 5.5 were refused by the
- * cyber safeguards, none tried another model, and two of the user's angry messages went unjudged).
+ * refused session moves. The safeguards of one family can refuse a harmless background call (a reflection
+ * judge call, for example), and without another model to try, its input would go unprocessed.
  *
  *   refused (stopReason 'refusal') ──► next family the engine serves (safeguard-stop.ts
  *   pickFallbackModel: Opus, Fable, Sonnet, then another maker's; never one already refused)
@@ -89,7 +89,7 @@ export async function askAgainOnRefusal(first: ModelResult, firstModel: string, 
     family = next.family;
     let r: ModelResult;
     // A model this account cannot run (not enabled, a value the CLI rejects, a timeout) is skipped, never the end
-    // of the chain (review of the fallback); a stop by the caller ends it.
+    // of the chain; a stop by the caller ends it.
     try { r = await callOn(next.row.id, verbatim); } catch (err) {
       if (signal?.aborted || (err as Error)?.name === 'AbortError') throw err;
       log.agent.warn('model call asked again after a refusal failed: the next model is tried', { model: next.row.id, error: err instanceof Error ? err.message : String(err) });

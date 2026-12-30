@@ -1,24 +1,22 @@
 /**
  * Which slice of a mailbox the next poll asks for, and where that leaves the cursor.
  *
- * This file exists because of one bug with a long tail. The poll used to fetch `1:*` on a cold
- * container and `${lastUid + 1}:*` on every page after it: ranges with no upper bound, which ask
- * the server to stream the WHOLE remaining mailbox. Taking `limit` messages and breaking out of
+ * A poll must never fetch `1:*` on a cold container or `${lastUid + 1}:*` on a later page: those
+ * ranges have no upper bound, so they ask the server to stream the WHOLE remaining mailbox. Taking `limit` messages and breaking out of
  * the loop does not stop that, because IMAP has no cancel and imapflow's generator only drains
  * what is already in flight (`lib/imap-flow.js`: the FETCH promise settles when the server
  * finishes, not when the consumer stops reading; its own docs warn against `1:*`). On a
- * 37,832-message INBOX the first poll therefore spent minutes inside a 12s budget, the account's
- * tick threw, its backoff doubled to half an hour, and the other 66 mailboxes never got a turn:
- * an account whose credentials were perfect showed an empty mailbox forever, with nothing in the
- * UI to say why. A deadline can only stop WAITING. It cannot make the request smaller.
+ * large INBOX the first poll would therefore outlast its time budget, the account's tick would
+ * throw, its backoff would grow, and the other mailboxes would never get a turn: an account with
+ * valid credentials would show an empty mailbox, with nothing in the UI to say why. A deadline can only stop WAITING. It cannot make the request smaller.
  *
  * So: every range this planner emits is bounded at BOTH ends, and the cost of a page is the size
  * of the page rather than the size of the mailbox. Three consequences worth keeping:
  *
  * - A COLD container starts at the newest page, addressed by SEQUENCE number (`exists` is what
  *   SELECT just reported), because that is the only bound available before any UID is known. It
- *   is also the only order a human would call correct: `1:*` handed back the OLDEST messages in
- *   the box, so a fresh Gmail account's first page was mail from a decade ago.
+ *   is also the only order a human would call correct: `1:*` hands back the OLDEST messages in
+ *   the box, so a newly added account's first page would be its most outdated mail.
  * - A QUIET container costs ZERO fetches. UIDNEXT says whether anything new exists, so there is
  *   nothing left to filter: the old code had to discard the newest message on every poll, forever,
  *   because `n:*` answers with it even when nothing is at or above `n`.
@@ -70,13 +68,13 @@ export function planPoll({ held, limit, exists, uidNext }: PollShape): PollPlan 
   //
   // A ceiling thousands of UIDs under the mailbox's top can mean a long outage, a container whose
   // cursor was written by an older build, or a mailbox that just grew by a lot. Climbing from the
-  // ceiling treats all of them as "catch up in UID order", which is oldest-first: the real Gmail
-  // INBOX this was found on climbed 1,000 UIDs a tick from 2012 forward while the retention sweep
-  // deleted every row it fetched, so the human's actual recent mail stayed invisible for an hour
-  // of steady work. The newest page is what somebody is waiting for, and the floor walk then fills
+  // ceiling treats all of them as "catch up in UID order", which is oldest-first: a large mailbox
+  // would climb one page a tick from its oldest messages while the retention sweep deletes every
+  // row it fetches, so recent mail stays invisible until the climb reaches it.
+  // The newest page is what somebody is waiting for, and the floor walk then fills
   // the gap downward and stops at the horizon, so nothing is skipped and nothing old is refetched.
   // Deliberately NOT gated on the mailbox being bigger than a page: a container holding four
-  // messages under a UIDNEXT of 40,000 (an inbox somebody archives from) is the worst case for
+  // messages under a very high UIDNEXT (an inbox that is regularly archived) is the worst case for
   // climbing, since every page is empty, and the best case for the newest page, which is `1:4`.
   const farBehind = !!held && top > 0 && top - held.lastUid > page
   if (!held || farBehind) {
@@ -131,13 +129,13 @@ export function advanceCursor(input: {
   switch (plan.mode) {
     case 'newest': {
       // `from === 1` means the page covered the whole mailbox, so there is no history below it
-      // whatever the UIDs happen to be. Without this line a box of 51 messages numbered 900-950
-      // would spend eighteen pages walking a floor of 900 down to 1 through UIDs that never existed.
+      // whatever the UIDs happen to be. Without this line a small box whose UIDs start high
+      // would spend many pages walking the floor down to 1 through UIDs that hold no messages.
       const bottom = plan.from === 1 || past ? 0 : page.lowest
       // A whole page ends at the newest message, so every UID above it up to UIDNEXT is gone (deleted,
-      // or moved out). Covering only up to `highest` left a folder whose newest mail was deleted "far
-      // behind" for good: Gmail Drafts, 3 drafts with UIDs up to 182 under a UIDNEXT of 267, was opened
-      // as a cold container on every tick, 1,157 times in one day (2026-11-11). The caller passes
+      // or moved out). Covering only up to `highest` would leave a folder whose newest mail was deleted "far
+      // behind" for good: once the gap up to UIDNEXT exceeds a page, the folder would be opened as a
+      // cold container on every tick. The caller passes
       // `uidNext` only for a page that came back whole.
       const top = page.highest > 0 ? ceilingOf(input.uidNext ?? 0) : 0
       return { lastUid: Math.max(lastUid, page.highest, top), floorUid: bottom > 1 ? bottom : 0 }

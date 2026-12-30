@@ -20,13 +20,13 @@ const URL_RE = new RegExp(URL_RUN_SRC, 'g');
 //
 // Autolink regexes (marked's GFM url rule, URL_RE above) stop only at
 // whitespace — but Chinese/Japanese prose puts NO space around punctuation, so
-// "打开 https://a.com/x,个人账户,enroll" swallows half the sentence into the
-// link (recurring report, 2026-08-12). Two cut signals, checked over the whole
-// run (not just the tail — the prose continues with more non-space chars):
+// "打开 https://example.com/x,种子清单,garden" swallows half the sentence into
+// the link. Two cut signals, checked over the whole run (not just the tail,
+// because the prose continues with more non-space chars):
 //  - any fullwidth/CJK punctuation char (,。、「」【】…): never legal in a real
 //    URL, so the first one marks where the link ends and the prose resumes;
 //  - a halfwidth , ; ! immediately followed by a CJK letter: IME users mix
-//    halfwidth commas into CJK prose ("https://a.com/x,继续").
+//    halfwidth commas into CJK prose ("https://example.com/x,继续").
 // Deliberately KEPT in the URL: CJK letters (wiki/机器学习 is a real URL), en
 // dash and middots (wiki/Mexican–American_War, wiki/ウォルター・ホワイト),
 // halfwidth `?` before CJK (?词=天气 is a legit query start). Known trade-off:

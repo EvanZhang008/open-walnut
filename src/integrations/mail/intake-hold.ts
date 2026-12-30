@@ -4,11 +4,11 @@
  * ledger holds a route for the mail), at most INTAKE_HOLD_MAX_MS from the first hold. The router
  * decides on the copy it was handed, so the move after it loses nothing.
  *
- * Why (2026-12-16/17): a filter rule filed every "[owner/repo] Run failed" GitHub mail into "CI
- * notifications" 1.5 s after it was listed and deleted its cached inbox row. The intake enters an
- * arrival only after the poll's body prefetch, found no row and dropped it; an arrival it did enter
- * could still be dropped by the router's wake (account-intake.ts followOpenArrivals) when the moved
- * copy was not cached yet. 13 of 15 run failure mails in a day never reached the router.
+ * Why: a filter rule (say, one that files every "Seed list" mail into "Garden") can move a mail right
+ * after it is listed, which deletes its cached inbox row. The intake enters an arrival only after the
+ * poll's body prefetch, so it would find no row and drop it; an arrival it did enter could still be
+ * dropped by the router's wake (account-intake.ts followOpenArrivals) while the moved copy is not
+ * cached yet. Without the hold, such mail may never reach the router.
  *
  * Only new mail waits (received in the last NEW_MAIL_MS), and only while the mailbox's router is
  * open and deciding (it decided something in the last ROUTER_DECIDING_MS): a mailbox no router

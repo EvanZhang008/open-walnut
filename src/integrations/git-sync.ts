@@ -1039,8 +1039,8 @@ recording-state.json
 /Pasted image *
 /未命名*
 
-# Obsidian's own state. .obsidian/ holds PLUGIN CONFIG, which in a real vault
-# contained S3 credentials; .smart-env is the Smart Connections embeddings store
+# Obsidian's own state. .obsidian/ holds PLUGIN CONFIG, which can contain
+# credentials; .smart-env is the Smart Connections embeddings store
 # (large, binary, regenerable). Neither is user content — notes/ is.
 .obsidian/
 .smart-env
@@ -2184,13 +2184,12 @@ export function noteNetworkSuccess(): void {
   streakTold.clear();
 }
 
-// ── Bundle-push fallback (T65) ───────────────────────────────────────────────
-// Endpoint-security TLS filters on some machines corrupt long sustained
-// uploads: a push whose pack exceeds a few dozen MB dies mid-stream with
-// "SSL bad record mac" — reproducibly (2026-08-22 controlled experiment; the
-// hub accepted the same 250MB pack pushed locally in 20s). One-off failures
-// are ordinary network weather; a STREAK of them while local commits pile up
-// is the filter signature, so after PUSH_FAILURES_FOR_BUNDLE consecutive
+// ── Bundle-push fallback ─────────────────────────────────────────────────────
+// Some network paths corrupt long sustained uploads: a push with a large pack
+// can die mid-stream with "SSL bad record mac" on every attempt, even though
+// the hub itself accepts a pack of that size. One-off failures are ordinary
+// network weather; a STREAK of them while local commits pile up suggests such
+// a path, so after PUSH_FAILURES_FOR_BUNDLE consecutive
 // failures the delta is delivered through the chunked bundle channel
 // (git-bundle-client.ts — small requests, one fresh connection each).
 
@@ -2896,18 +2895,17 @@ async function syncInner(): Promise<{ pulled: number; pushed: number; conflicts:
         // deferred or failed, so origin holds a commit HEAD does not) is not a
         // transport failure: it must not feed the streak below, because the
         // bundle channel's ref update would then replace the hub's commit with
-        // ours (2026-10-01: three times, each dropping one cloud auto-save and
-        // triggering a reset on the other box). The next tick's pull merges
-        // and the push goes through.
+        // ours, dropping a cloud auto-save and triggering a reset on the
+        // other box. The next tick's pull merges and the push goes through.
         if (!(await localContainsRemoteTip(branch))) {
           log.git.warn('git-sync: push rejected — local branch diverged from origin; waiting for the next pull', { branch });
         } else {
-          // Endpoint-security TLS filters kill large sustained pushes mid-stream
-          // (T65) — a push that keeps failing while commits pile up locally is
-          // that signature, and retrying it every 30s just re-packs the same
-          // doomed pack. After a few consecutive failures, deliver the delta
-          // through the chunked bundle channel instead (small requests, one
-          // connection each — the filters never see a long stream).
+          // Some network paths break large sustained pushes mid-stream. A push
+          // that keeps failing while commits pile up locally suggests such a
+          // path, and retrying it every 30s just re-packs the same doomed pack.
+          // After a few consecutive failures, deliver the delta through the
+          // chunked bundle channel instead (small requests, one connection
+          // each, so no single upload runs long).
           pushFailureStreak++;
           if (pushFailureStreak >= PUSH_FAILURES_FOR_BUNDLE) {
             const delivered = await tryBundlePushFallback(branch);

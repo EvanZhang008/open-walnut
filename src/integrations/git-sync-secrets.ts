@@ -17,8 +17,8 @@ interface SecretRule {
   minEntropy?: number;
 }
 
-// An escaped quote too: a JSON document stored as a string inside JSON (the MSAL
-// cache in the 2026-07-26 file) writes every key as \"key\".
+// An escaped quote too: a JSON document stored as a string inside JSON (such as a
+// serialized token cache) writes every key as \"key\".
 const Q = String.raw`\\?["']`;
 const FIELD_VALUE = String.raw`\s*[:=]\s*${Q}(?<v>[A-Za-z0-9._~+/=!*-]{32,})${Q}`;
 

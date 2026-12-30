@@ -79,7 +79,7 @@ export interface ProviderConfig {
   auth_header?: boolean;       // Use Authorization header instead of x-api-key
   headers?: Record<string, string>;  // Extra headers (e.g., OpenRouter site headers)
   /** claude-cli: override the `claude` binary path (defaults to PATH lookup).
-   *  Used when a specific install must win (e.g. the logged-in toolbox binary). */
+   *  Used when a specific install must win (e.g. the one that is logged in). */
   claude_cli_command?: string;
   /** User-defined model overrides. Merged with code-level MODEL_CATALOG at runtime.
    *  Matching IDs override catalog entries; new IDs are appended. */

@@ -1,6 +1,6 @@
 /**
- * The one line under each group's name: what the unread mail in it is ABOUT ("SIM tickets on the
- * storage fleet and the DNS rollout"), so a person can tell whether to open the group without opening
+ * The one line under each group's name: what the unread mail in it is ABOUT ("Shelf labels for the
+ * library and the rye order"), so a person can tell whether to open the group without opening
  * it. The group's name already says what KIND of mail it is; this says which things.
  *
  * Who writes it:
@@ -40,7 +40,7 @@ export const SUMMARY_SYSTEM = [
   'the kind of mail, because the group name already says that. No counts, no dates, no greeting, no',
   'quotes, no trailing period. Write in the language of the subjects.',
   'Answer with ONE JSON object and nothing else, one entry per group with the same "g":',
-  '{"groups":[{"g":0,"summary":"Storage fleet tickets and a DNS rollout approval"}]}',
+  '{"groups":[{"g":0,"summary":"Library shelf labels and a rye order confirmation"}]}',
 ].join('\n')
 
 export const SUMMARY_MAX_TOKENS = MAX_TOKENS

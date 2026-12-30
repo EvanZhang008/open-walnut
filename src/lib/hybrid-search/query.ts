@@ -4,7 +4,7 @@
  *   Lane A (precision): all query orig tokens AND-ed, any column — precision
  *     comes from requiring EVERY term, not from excluding the sub columns
  *     (excluding them locked out the canonical doc whose title says
- *     `AcmeEventOperator` when the query says `event operator`; per-field
+ *     `AcmeSeedCatalog` when the query says `seed catalog`; per-field
  *     column weights already rank title/sub/body hits apart). CJK runs
  *     compile to ORDERED bigram phrases on the sub columns ("自动重试" →
  *     {tsub…}:"自动 动重 重试"), so distant co-occurrence can't fake a hit.
@@ -287,23 +287,23 @@ interface Term {
 }
 
 /**
- * Compound spellings: one name written as one word or as two. "dockhub" and
- * "Dock Hub" are the same name, and so are "setup"/"set up" and "timeout"/"time
- * out", but the tokenizer sees `dockhub` in one and `dock`, `hub` in the other, so
- * every lane missed the task titled "... Dock Hub KB sync" when the user typed
- * "dockhub sync" (2026-09-28), and the AI search, which judges only what this
- * engine hands it, never saw that task either. camelCase already bridged the gap
- * (`DockHub` indexes `dockhub` plus the sub parts `dock`, `hub`); a lowercase word
+ * Compound spellings: one name written as one word or as two. "seedlist" and
+ * "Seed List" are the same name, and so are "setup"/"set up" and "timeout"/"time
+ * out", but the tokenizer sees `seedlist` in one and `seed`, `list` in the other, so
+ * without this every lane misses a task titled "... Seed List spring order" for the
+ * query "seedlist order", and the AI search, which judges only what this engine
+ * hands it, never sees that task either. camelCase already bridges the gap
+ * (`SeedList` indexes `seedlist` plus the sub parts `seed`, `list`); a lowercase word
  * and a spaced pair have no shared token at all.
  *
  * The fix lives on the query side, as extra OR forms of a term, so the index is
  * untouched (joining every adjacent word pair at index time would roughly double
  * the sub streams of every transcript for a rare query shape):
  *   split  a single-word term also matches its two halves as an adjacent PHRASE
- *          ("dockhub" → "dock hub"), adjacency being what keeps it a compound and
+ *          ("seedlist" → "dock hub"), adjacency being what keeps it a compound and
  *          not two words anywhere in the doc;
  *   join   two adjacent query terms also match their concatenation as one token
- *          ("dock hub" → "dockhub"), credited to BOTH terms, so strict AND and
+ *          ("dock hub" → "seedlist"), credited to BOTH terms, so strict AND and
  *          coverage count the pair as present.
  * A form is kept only when the index holds it: the joined token, or the split
  * PHRASE itself, not merely its two halves (a bounded `LIMIT 1` probe each,
@@ -364,7 +364,7 @@ function compoundForms(
     // A version or date is written with any separator: "opus-4-8", "Opus 4.8"
     // and "claude-opus-4-8" all index the digit groups as adjacent parts, and
     // "2026-07-01" matches "2026/07/01". Never run together: "4.8" is not "48".
-    // Only words and numbers between the separators: "mrik05mv-73ca" is an id.
+    // Only words and numbers between the separators: "mab095cd-a095" is an id.
     if (!token.split(/[-_.']+/).every((seg) => /^\p{L}+$/u.test(seg) || /^\p{N}+$/u.test(seg))) continue;
     const dotted: string[] = [];
     for (const part of parts) {
@@ -408,10 +408,10 @@ function splitPhrases(token: string, exists: (token: string) => boolean): string
 
 /**
  * Word forms: the same word reaching the index in a shape no tokenizer rule
- * joins, found by perturbing real titles (scripts/search-robustness-eval.mjs,
- * 2026-09-28). Keyword-only, a doc whose control query ranked it top-3 dropped
+ * joins, found by perturbing titles (scripts/search-robustness-eval.mjs).
+ * Keyword-only, a doc whose control query ranked it top-3 dropped
  * out of the top 8 for 13-21% of these rewrites:
- *   inflection  "doctors" for "doctor", "failed" for "fail", "syncing" for "sync"
+ *   inflection  "gardens" for "garden", "failed" for "fail", "syncing" for "sync"
  *   typo        "failled", "notifcation": a word the index has (almost) never
  *               seen, one edit away from a word it holds hundreds of times
  *   unfinished  "sync fai": the last word cut off where the typing paused
@@ -460,8 +460,8 @@ const TERM_WEIGHT_FLOOR = 0.1;
 const COMPLETION_SCAN = 3000;
 const COMPLETION_CANDIDATES = 16;
 /** When none of the commonest endings occurs with the rest of the query, the
- *  next ones are checked: "teeth floss wee" means "weeds" (1 doc), which sits
- *  far below "week" and "weekly" by doc count. */
+ *  next ones are checked: "garden beds wee" means "weeds", which can sit far
+ *  below "week" and "weekly" by doc count. */
 const COMPLETION_CANDIDATES_WIDE = 48;
 const COMPLETION_MAX = 5;
 /** A last word in at most this many docs may still be unfinished (see wordForms). */
@@ -593,8 +593,8 @@ function wordForms(
     // both as common as the df gate rejects and far commoner than the word is
     // another word in practice: "filing" → "file" (27x) and "times" → "time"
     // (3x) matched thousands of docs, so any long transcript passed lane A' and
-    // the term's coverage weight fell to the floor (a tax filing query lost to
-    // docs about files). "alarms" → "alarm" (1.9x) is the same word; and
+    // the term's coverage weight fell to the floor (a query about filing seed
+    // lists lost to docs about files). "alarms" → "alarm" (1.9x) is the same word; and
     // "failuring" has no reading but "failure", however common.
     const rare = own <= TYPO_MAX_DF;
     const inflected = (candidates.get(word) ?? []).map((f) => [f, df(f)] as [string, number])
@@ -632,7 +632,7 @@ function wordForms(
     try {
       if (word.length >= TYPO_MIN_WORD) spelling.push(...spellingFixes(db, word, own, context));
       // A form is written apart in the index too, as the typed word would be:
-      // "dockhuub" → "dockhub" → "dock hub" (camelCase sub parts).
+      // "dockhuub" → "seedlist" → "dock hub" (camelCase sub parts).
       for (const form of spelling) split.push(...splitPhrases(form, exists));
       if (cutOff) spelling.push(...completions(db, word, own, context, word !== last));
     } catch {
@@ -645,8 +645,8 @@ function wordForms(
 }
 
 /** Words one edit from a word the index barely holds. With other query words
- *  to go on, the ones that occur alongside them win, however rare ("ddb looes
- *  alarm" → "loose", not the commoner "looks"; a misspelled rare name still
+ *  to go on, the ones that occur alongside them win, however rare ("shed looes
+ *  hinge" → "loose", not the commoner "looks"; a misspelled rare name still
  *  finds its one task). With nothing else to go on, only a much commoner word
  *  counts as the fix. */
 function spellingFixes(db: SearchDb, word: string, own: number, context: readonly string[]): string[] {
@@ -665,9 +665,9 @@ function spellingFixes(db: SearchDb, word: string, own: number, context: readonl
 /** `candidates` (term, doc count) that occur in some doc with the `context`
  *  words, most often first; `byShare` orders them by the share of the
  *  candidate's own docs that hold the context instead. A spelling fix wants
- *  the share: the raw count favoured whatever is common everywhere, and for
- *  "ddb looes alarm" "looks" sat beside ddb and alarm in 50 docs (of 725),
- *  "loose" in 7 (of 60), with only two fixes kept. A completion wants the
+ *  the share: the raw count favours whatever is common everywhere, so for
+ *  "shed looes hinge" a common "looks" can sit beside shed and hinge in more
+ *  docs than "loose" does, with only two fixes kept. A completion wants the
  *  count: the commonest ending is usually the word, and the share ordering
  *  cost the prefix class 4 of its top-8 hits. */
 function alongside(
@@ -728,19 +728,18 @@ function endings(db: SearchDb, prefix: string): Array<readonly [string, number]>
 /**
  * Longer words a query word may stand for ("mar picnic" → "marina"), read
  * only when some doc's TITLE holds the longer word beside the rest of the query.
- * The reported case (2026-10-31): a first name typed as its first three letters
- * beside another word. The short form is a word of its own in 136 docs, so
- * completions() kept it as typed, and the task titled with the full name and
- * that word matched no lane at all. Co-occurrence ANYWHERE is weak evidence
+ * The short form can be a common word of its own, so completions() keeps it as
+ * typed, and without this a task titled with the full word and the rest of the
+ * query matches no lane at all. Co-occurrence ANYWHERE is weak evidence
  * for a short word: by count it picks the commonest endings ("market" and
  * "march" for "mar"), by share it picks
- * rare noise, and for "engine switch ins" neither picked the "inside" of the
- * task titled "Engine switch inside one task". On the perturbation eval's
+ * rare noise, and for "lamp switch ins" neither picks the "inside" of a
+ * task titled "Lamp switch inside the lighthouse model". On the perturbation eval's
  * shortened-word classes those found 33-35 docs a top 8 had missed and lost
  * 5-9 it had; asked of titles, 42 and none. A title is a doc's name, so a
  * title holding the ending and the rest says the shortened query names
  * something. It must hold every other word (at most two), else one of them:
- * in "mar lopez pic" the "pic" is cut short too, and no title holds it.
+ * in "mar garden pic" the "pic" is cut short too, and no title holds it.
  * Gated:
  *   - the word as typed beside the rest is rare (under COMPLETION_CONTEXT_CAP
  *     docs): with many exact matches there is nothing to rescue, and the
@@ -809,10 +808,10 @@ function compileTerm(
   const quoted = ftsQuote(token);
   const subParts = tokenize(token).sub;
   // Each form counts only where the term itself is absent. Unguarded, a
-  // camelCase doc matched twice for one occurrence (`EventOperator` indexes the
-  // joined token AND its sub parts), bm25 summed both, and on
-  // "kind event operator reconciler" two notes that merely mention the
-  // component rose above the task named for it. Guarded, a doc earns one form's
+  // camelCase doc matches twice for one occurrence (`SeedCatalog` indexes the
+  // joined token AND its sub parts), bm25 sums both, and on
+  // "paper seed catalog printer" notes that merely mention the catalog can
+  // rise above the task named for it. Guarded, a doc earns one form's
   // credit per term, so the forms find new docs without reranking the old ones.
   const guarded = forms.map((form) => `(${form} NOT ${quoted})`);
   // One-token forms ride the bounded per-candidate probe with the term itself;
@@ -1026,7 +1025,7 @@ function searchKeyword(
   const strictRows = runLane(terms.map((t) => t.strictExpr).join(' AND '));
 
   // ── lane A': strict AND over each term's word forms too ──
-  // Reaches the doc that says "book doctor" for "book doctors", or "failed" for
+  // Reaches the doc that says "water bed" for "water beds", or "failed" for
   // "failled", without letting it outscore the docs that say what was typed:
   // bm25 scores a form on its own idf, so a rarer form ("fail" beside the
   // typed "failed") or a busier one ("question" for "quest") outranked the
@@ -1050,11 +1049,11 @@ function searchKeyword(
 
   // Gated-pair phrases: the df gate keeps common tokens out of the OR lane,
   // but a doc whose ONLY overlap with the query is those common tokens (title
-  // "…on load-test cluster" vs "…load test cluster") becomes unreachable
+  // "…on shelf-label printer" vs "…shelf label printer") becomes unreachable
   // through every lane — semantics can't rescue a doc that never enters the
   // candidate pool. An ADJACENT PAIR of gated terms is selective again
-  // (df("load test") ≪ df(load)), matches the sub streams of joined
-  // identifiers ("load test" hits load-test's subwords), and each phrase is
+  // (df("shelf label") ≪ df(shelf)), matches the sub streams of joined
+  // identifiers ("shelf label" hits shelf-label's subwords), and each phrase is
   // df-gated itself so a genuinely common collocation stays out.
   // Each candidate pair costs one bounded df probe on this synchronous path,
   // so cap the lane: a pasted paragraph must not turn into dozens of probes
@@ -1237,8 +1236,8 @@ function searchKeyword(
     return typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1;
   };
   // Only a doc WITH a summary is discounted: its summary says what it is, and it does not say the
-  // query. A doc with none has its note as its only description (the 2026-09-21 "tablet reader app"
-  // case: a full note beside an empty stub titled with the query must still win).
+  // query. A doc with none has its note as its only description (a full note beside an empty stub
+  // titled with the query must still win).
   const shareOf = (r: { kind: string; has_summary: number }): number => (r.has_summary ? noteOnlyShare(r.kind) : 1);
   const discounted = docRows.filter((r) => shareOf(r) < 1).map((r) => r.id);
   const focusSql = `SELECT rowid FROM doc_fts WHERE doc_fts MATCH ? AND rowid IN (${discounted.join(',')})`;

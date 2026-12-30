@@ -125,7 +125,7 @@ defineOp({
     template: z.string().optional().describe('A plugin trigger template id from trigger_templates (e.g. "slack:channel-message"). '
       + 'With it, Walnut builds the check itself: no script, no trigger_test; run/host/cwd are not used, and every/prompt/description '
       + 'default to the template\'s'),
-    params: z.record(z.string(), z.string()).optional().describe('The template\'s params, e.g. {"channel":"#eng-oncall"}'),
+    params: z.record(z.string(), z.string()).optional().describe('The template\'s params, e.g. {"channel":"#garden-news"}'),
     every: z.union([z.number().int().positive(), z.string().min(1)]).optional()
       .describe('Poll interval: "30s" | "5m" | "1h", or milliseconds. Minimum 10s. Required unless `template` is given'),
     prompt: z.string().min(1).optional().describe('What the session should DO when it fires — the message it receives. '

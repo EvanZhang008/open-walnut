@@ -16,10 +16,9 @@
  *   block the event loop.
  * - ONE CONTAINER FAILING IS ONE CONTAINER FAILING. Any code but `auth` is logged, counted and
  *   stepped over; the sweep carries on and the account is only called down when EVERY container it
- *   reached failed. This is the rule the 2026-09-17 report came down to: a Gmail label the server
- *   refuses to SELECT threw out of the container loop, which ended the sweep, so the 55 folders
- *   after it in order were never polled once and each showed its true size (the mailbox LIST works)
- *   over an empty message list. It ran every ten minutes for a day.
+ *   reached failed. Without this rule, a label the server refuses to SELECT throws out of the
+ *   container loop and ends the sweep, so the folders after it in order are never polled and each
+ *   shows its true size (the mailbox LIST works) over an empty message list.
  * - PER ACCOUNT BACKOFF, and an `auth` failure STOPS that account. Retrying a wrong password
  *   every two minutes is how an account gets locked out; the account waits for the human, one
  *   recoverable notification says so, and the next good poll retires it.
@@ -665,13 +664,12 @@ export class MailSync {
         try {
           outcome = await this.syncContainer(accountId, mailbox, spec, deadlineAt)
         } catch (error) {
-          // ONE CONTAINER FAILING IS ONE CONTAINER FAILING. This used to escape to the account's
-          // catch, which ended the sweep, so every folder after the bad one was never reached —
-          // and because the rotation cursor is only advanced on the deadline path below, the next
-          // wide sweep restarted at the same index and died at the same folder. Permanently. A real
-          // Gmail account with 67 folders spent a whole day polling the same 11 and refusing to
-          // select the 12th (a label with children that the server will not open), so the other 55,
-          // Sent Mail among them, showed the folder's true size next to an empty list forever.
+          // ONE CONTAINER FAILING IS ONE CONTAINER FAILING. If this escaped to the account's catch,
+          // it would end the sweep and every folder after the bad one would never be reached. The
+          // rotation cursor is only advanced on the deadline path below, so the next wide sweep
+          // would restart at the same index and fail at the same folder, permanently. One label the
+          // server will not open (for example, a parent label that only holds children) would leave
+          // every later folder showing its true size next to an empty list.
           //
           // `auth` is the one code that still stops the sweep: the credential belongs to the
           // ACCOUNT, so carrying on would be sixty more wrong sign-ins on the way to a lockout.

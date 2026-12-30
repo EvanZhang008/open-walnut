@@ -2,24 +2,22 @@
  * Client half of the chunked bundle push channel (see
  * src/web/routes/git-bundle-push.ts for the server and the full why).
  *
- * One-line why: endpoint-security TLS filters on some client machines corrupt
- * long sustained HTTPS uploads, so any `git push` whose pack exceeds a few
- * dozen MB dies mid-stream ("SSL bad record mac") — reproducibly, forever.
+ * One-line why: a long sustained HTTPS upload can be corrupted on an unreliable
+ * network path, so a `git push` with a large pack can die mid-stream ("SSL bad
+ * record mac") on every retry.
  * Short requests survive. So: pack the outgoing commits into a git bundle,
  * split it into small chunks, and send each chunk as its OWN HTTP request on
- * its OWN connection. This is the same trick the daemon deployer has used
- * successfully against the same filters since day one.
+ * its OWN connection. The daemon deployer uses the same technique.
  *
  * Used as the automatic fallback wherever git-sync/compaction push to the
  * hub: try `git push` first (cheap, normal case), and when it fails on a
  * large pack, deliver via bundle instead of retrying into the same wall.
  *
- * CONVERGENCE (2026-08-22, round 2). Splitting the payload is not enough once
- * the payload is big enough: at 2.5GB of pack the bundle is ~210 chunks, the
- * filter kills a few of them at random, and the FIRST chunk to burn its retries
- * used to abort the whole run (observed: chunk 104 of 210). The next attempt
- * started again at chunk 1, so nothing ever landed. Three mechanisms fix that,
- * in order of how much of the problem they own:
+ * CONVERGENCE. Splitting the payload is not enough once the payload is big
+ * enough: a multi-GB pack becomes hundreds of chunks, and a few of them can
+ * fail at random. If the FIRST chunk to burn its retries aborted the whole run
+ * and the next attempt started again at chunk 1, nothing would ever land.
+ * Three mechanisms prevent that, in order of how much of the problem they own:
  *
  *   1. Within-run sweeps. After the sequential pass stalls, wait (seconds to a
  *      minute) and walk again from the chunk that failed — the chunks before it

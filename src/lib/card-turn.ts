@@ -1,6 +1,6 @@
 /**
- * A turn's messages read as one reply for its opening lines (experiment threads_card_stream;
- * 2026-12-05 review, M1): a thread's words may start in one message and end, with its line, in a
+ * A turn's messages read as one reply for its opening lines (experiment threads_card_stream):
+ * a thread's words may start in one message and end, with its line, in a
  * later one of the same turn (text, a tool call, more text: the pair holds; the Stop check sending
  * the turn back for a missing line, then the line alone in the next message). Each message is read
  * by readCardTags with what the messages before it left open (card-pairs.ts PairCarry); only the
@@ -48,8 +48,8 @@ export const onlyTells = (c: Pick<CardTag, 'state' | 'update'>): boolean => (c.s
 
 /**
  * Whether a thread's line (`part`: its own words) takes the turn's other words for that thread: every line but a close
- * on his words, and a decision with no words of its own, which keeps the description it has (2026-12-24: "Joined this
- * with the bed question." became one, and the store refused the decision). One rule for what is stored
+ * on his words, and a decision with no words of its own, which keeps the description it has (a passing remark from
+ * another message is no description, and the store refuses a decision with one). One rule for what is stored
  * (core/org/turn-words.ts) and what the chat draws (card-chat-pieces.ts). Pure.
  */
 export const takesTurnWords = (c: Pick<CardTag, 'state' | 'words' | 'merge' | 'part'>): boolean => !closesNow(c) && (c.state !== 'needs' || !!c.part?.trim());
@@ -112,14 +112,13 @@ export function turnPairsRow(reads: readonly CardRead[]): { pairs?: string[]; in
 }
 
 /**
- * The turn's text outside every thread's words (threads_card_stream; review round 3): a message read
+ * The turn's text outside every thread's words (threads_card_stream): a message read
  * by pairs gives what no pair holds, one read before the turn's first opening its whole text, card
  * lines left out; a message of plain lines (no opening: each line's part is the words above it), the
- * words after its last line (2026-12-16 review of the misanswer fix); a message with no line, its whole
+ * words after its last line; a message with no line, its whole
  * text. In order, a blank line between messages, '' for none. Words of a pair that is not read (a
  * thread opened again, a malformed opening) are inside a pair, never outside. The only text of a turn
- * whose lines name threads that could be the answer to a thread no line names (read by the answered
- * check, removed 2026-12-19 with threads_each_question). `texts`: the messages `reads` were read from, in order. Pure.
+ * whose lines name threads that could be the answer to a thread no line names. `texts`: the messages `reads` were read from, in order. Pure.
  */
 export function turnTextOutsidePairs(reads: readonly CardRead[], texts: ReadonlyArray<string | undefined>): string {
   return reads.map((r, i) => (r.outside ?? (r.tagged ? textAfterLastLine(texts[i]) : r.text)).trim()).filter(Boolean).join('\n\n');

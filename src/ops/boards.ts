@@ -437,8 +437,8 @@ defineOp({
     summary: z.string().max(2000).optional().describe('What this area is, in one to three sentences (the card\'s overview); "" clears'),
     latest: z.string().max(2000).optional().describe('The latest update, newest facts first; Walnut stamps when it changed; "" clears'),
     next: z.string().max(1000).optional().describe('The next step, and who takes it; "" clears'),
-    waiting: z.string().max(120).optional().describe('What it waits on, a few words ("3 CRs to deploy"); "" clears'),
-    meta: z.string().max(80).optional().describe('A short note for the end of the title row ("6 tickets"); "" clears'),
+    waiting: z.string().max(120).optional().describe('What it waits on, a few words ("2 shelf labels to print"); "" clears'),
+    meta: z.string().max(80).optional().describe('A short note for the end of the title row ("6 seed beds"); "" clears'),
     delete: z.boolean().optional().describe('Remove the project'),
     override_user: z.boolean().optional().describe(
       'true: replace (or remove) a status the user picked on the page; without it that status stays'),

@@ -713,7 +713,7 @@ function nextNativeStart(text: string, from: number): number {
  * Two things this deliberately does NOT do. It does not read the `[ref]` inside a
  * CLI name as a session-id prefix: those are the CLI's own disambiguation tokens
  * and are NOT id prefixes (a live `fixture-96 [310819]` had session id
- * `6c055e2b…`), so the ref stays inside the title verbatim and only `from-session`
+ * `ab0040cd…`), so the ref stays inside the title verbatim and only `from-session`
  * can produce a link. And it does not treat the framing prose as content: it is
  * part of `raw`, never a text segment beside the card.
  */

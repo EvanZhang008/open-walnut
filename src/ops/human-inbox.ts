@@ -1,13 +1,13 @@
 /**
  * Human-inbox ops — how an agent writes to the ONE human who reads its letters.
  *
- * The default is NOT to send (2026-10-05, the user: "only the most important
- * information"; notifications go to the inbox only when the user asked).
+ * The default is NOT to send: the inbox holds only what matters most, and
+ * notifications go to it only when the user asked for them.
  *
  * Send a letter, reply in an existing letter's thread; and read the inbox the way
  * the user does (list, one letter by id, read / pin / archive), since whatever a
- * person can do in Walnut an agent can do too (2026-10-27: Main could not read a
- * letter it wanted to pass on). The envelope (which session, task, project, host)
+ * person can do in Walnut an agent can do too (Main must be able to read a letter
+ * before it passes it on). The envelope (which session, task, project, host)
  * is stamped server-side from the caller's session id, so the descriptions below
  * spend their words on the thing the model actually has to get right: writing a
  * letter worth reading. A task may answer a letter in the user's place, recorded as
@@ -378,7 +378,7 @@ defineOp({
     pinned: z.boolean().optional().describe('Pinned to the top (true) or not (false)'),
     archived: z.boolean().optional().describe('Archived (true) or back in the inbox (false)'),
     settled: z.string().min(3).max(200).optional().describe(
-      'Settle an unanswered decision letter: one line saying why nobody needs to answer it now (e.g. "The agreement was accepted; build 140 uploaded")'),
+      'Settle an unanswered decision letter: one line saying why nobody needs to answer it now (e.g. "The seed list was merged; the new build is uploaded")'),
     renewed: z.object({
       host: z.string().min(1).max(200).describe('The machine whose sign-in was renewed, by its key or name in Settings ("__local__" = the machine Walnut\'s own server runs on)'),
       kinds: z.array(z.enum(CREDENTIAL_KINDS)).min(1).max(CREDENTIAL_KINDS.length).optional().describe('Only these parts of its sign-in; left out: all of it'),

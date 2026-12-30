@@ -66,7 +66,7 @@ export const EXAMPLE_RULES_FILE = `# Walnut mail sorting rules.
 # top to bottom, and the first rule that matches wins. Each rule: when (every listed condition
 # must hold) and then (Important, Not important, or a group name). Not important keeps the
 # model's group; a group name puts the mail in that group.
-# Conditions: from (address glob like "issues@*" or "@example.invalid", or a display name),
+# Conditions: from (address glob like "seeds@*" or "@example.invalid", or a display name),
 #   fromContains (text the sender's address or name contains), subject (text it contains, or { re: "pattern" }), listId, addressedToMe (true/false),
 #   cc (true), sender (person, bulk, transactional, automated, unknown), account, message,
 #   group (the group the model put the mail in).
@@ -74,10 +74,10 @@ export const EXAMPLE_RULES_FILE = `# Walnut mail sorting rules.
 #   arrives (unread), while Walnut is running. Only with a group in then.
 # moveTo: "Folder name" files the mail into that folder (a Gmail label) instead, made when missing.
 # Example:
-#   - when: { from: ["issues@*", "noreply-oncall-notifications@*"] }
-#     then: On-call & tickets
+#   - when: { from: ["seeds@*", "library-newsletter@*"] }
+#     then: Garden & library
 #     source: user
-#     note: "Pages and tickets"
+#     note: "Seed lists and library news"
 version: 1
 groups: []
 rules: []

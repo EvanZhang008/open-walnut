@@ -1190,9 +1190,9 @@ export class MailService {
    * teach it the opposite, because a message read in another client simply LEAVES that answer, and an
    * absence writes nothing. Nothing else corrects it either on a provider whose poll walks newest-first
    * down to a watermark (the Outlook one): a conversation already below the line is never listed again,
-   * so this is the only listing that can carry the new flag. Measured on a real account on 2026-09-21:
-   * the folder badge said 4 unread, the cache listed 12, and eight had been read hours earlier on a
-   * phone. IMAP has it as well (a quiet folder's poll fetches nothing) and answers `unreadIds` instead,
+   * so this is the only listing that can carry the new flag. Without it the cache keeps listing messages
+   * as unread after another client has read them, and its count stays above the folder badge.
+   * IMAP has it as well (a quiet folder's poll fetches nothing) and answers `unreadIds` instead,
    * which `correctReadState` reads; this is the path for a provider without it (or whose `unreadIds`
    * could not answer).
    *

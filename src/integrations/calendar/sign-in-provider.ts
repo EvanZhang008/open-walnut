@@ -50,8 +50,8 @@ export function canonicalAddress(address: string): string {
 /**
  * Whether a sign-in as `signedInAs` is the mail account `address` itself: the same address as
  * its provider reads it, or (a Google Workspace or Microsoft 365 account) any name on the same
- * work domain, since a sign-in name is often not the mail address (a UPN like rlee@ for
- * robin.lee@). Anything else is another account, which the person must choose to use.
+ * work domain, since a sign-in name is often not the mail address (a UPN like alice1@example.com
+ * for the address alice@example.com). Anything else is another account, which the person must choose to use.
  */
 export function sameAccount(signedInAs: string, address: string): boolean {
   const a = canonicalAddress(signedInAs)

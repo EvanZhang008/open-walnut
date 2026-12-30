@@ -1041,7 +1041,7 @@ export function clearListIdCache(): void {
  *
  * The target list name comes from the project registry via `remoteListNameFor`:
  * a project migrated off the retired two-level model keeps its `remote_list`
- * alias (e.g. "Work / HomeLab") so pushes stay in the existing remote list,
+ * alias (e.g. "Garden / Seed List") so pushes stay in the existing remote list,
  * while a new project pushes to a list named after the project itself.
  */
 export async function resolveListIdForTask(task: Task): Promise<string> {
@@ -1393,8 +1393,8 @@ function isStoreUnavailableError(err: unknown): boolean {
  * as a create-time throw; skipping is the same outcome without the noise.
  *
  * The alias is written only when the project has none yet (first writer wins).
- * Two legacy lists can flatten onto one project ("Work / VPA" + "Personal / VPA"
- * → "VPA"); silently repointing pushes at whichever list was pulled last would
+ * Two legacy lists can flatten onto one project ("Garden / Labels" + "Library / Labels"
+ * → "Labels"); silently repointing pushes at whichever list was pulled last would
  * shuffle tasks between remote lists on every tick. Updating an existing alias
  * happens only from the rename detector below, which knows it is the same list.
  *

@@ -1,9 +1,9 @@
 /**
  * Where the sentences of one line end: THE ONE READER of it for a card's head line and what stands under it. A full stop, a question or
  * an exclamation mark before a space, and their CJK marks. A full stop is none where the sentence goes on after it: before a number or
- * a small letter ("No. 5", "e.g. brass"), as Intl.Segmenter reads it, and after a short title before a name ("Mrs. Reed", "Dr. Hill"),
- * which the segmenter takes for an end (2026-12-28: a decision that opened "Hello Mrs. Reed," had "Hello Mrs." taken off it as its
- * head's line, and its box began at "Reed,"). Pure, browser-safe.
+ * a small letter ("No. 5", "e.g. rye"), as Intl.Segmenter reads it, and after a short title before a name ("Mrs. Alice", "Mr. Bob"),
+ * which the segmenter takes for an end: a text that opens with "Hello Mrs. Alice," must not be split into a head line "Hello Mrs."
+ * and a box that begins at "Alice,". Pure, browser-safe.
  */
 const MARKS = /[.!?]+[*_`]*(?=\s|$)|[\u3002\uff01\uff1f]+[*_`]*/gu;
 /** A title as it is written before a name, by its shape: a capital and small consonants alone, which no word of a sentence is. */

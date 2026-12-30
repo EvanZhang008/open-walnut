@@ -55,7 +55,7 @@ export function messageRuleLabel(rule: Pick<Rule, 'label' | 'when'>): string {
   return `Only one mail (id ${(rule.when.message ?? '').slice(0, 12)})`
 }
 
-/** `From issues@* or noreply-oncall-notifications@* → On-call & tickets`. */
+/** `From seeds@* or noreply-garden-club@* → Garden & seeds`. */
 export function summarizeRule(rule: Pick<Rule, 'when' | 'then' | 'label'> & Pick<Partial<Rule>, 'moveTo'>, ctx: SummaryContext = {}): string {
   const group = rule.then.trim()
   const folder = rule.moveTo?.trim()

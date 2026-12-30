@@ -101,7 +101,7 @@ function owners(rows: unknown): unknown {
 }
 
 /**
- * router_context for an agent: 2026-11-21, 319 calls, median 10,700 and up to 52,900 characters.
+ * router_context for an agent: full histories can make the answer very long, so they are folded by owner.
  * Folded on the whole rows, then framed again: the outside fields stay inside the envelope.
  */
 export function routerContextShown(result: unknown): unknown {

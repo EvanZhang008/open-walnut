@@ -9,9 +9,9 @@
  *
  * Zero imports on purpose: the markdown test tier runs in a bare node env.
  *
- * A task id is `<base36 time>-<4 hex>` (`mvu0ubnq-a02d`) or, for a task synced
+ * A task id is `<base36 time>-<4 hex>` (`mab119cd-a119`) or, for a task synced
  * from another service, a UUID. Sessions also cite a task by the id's first
- * segment (`mvkghc5v`, `2ac88910`): a PREFIX, which names a task only when
+ * segment (`mab115cd`, `ab0020cd`): a PREFIX, which names a task only when
  * exactly one id starts with that segment.
  */
 

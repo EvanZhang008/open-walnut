@@ -1,14 +1,12 @@
 /**
- * A machine on hold, or in its quiet night, starts no test run (2026-11-09: review scripts
- * drove Playwright WebKit and started fixture servers on a Mac from 00:25 to 01:39 while
- * its hold file said its person was asleep; they called the browser lease and the
- * ephemeral launcher themselves, and neither read the hold).
+ * A machine on hold, or in its quiet night, starts no test run. The browser lease and the
+ * ephemeral launcher read the hold themselves, because a hand-written script can call them
+ * directly, without a test runner, to drive a browser or start fixture servers.
  *
  *   ~/.config/walnut/hold         no test run while it exists (its first line says why), but
  *                                 one run from a folder a line `allow-under: <absolute path>` of it
- *                                 names (the hold's writer chooses: walnut-cloud's quiet window
- *                                 names the Mac queue's own clone, whose runner lets only its
- *                                 real-data runs through, 2026-12-16)
+ *                                 names (the hold's writer chooses, for example the clone of a
+ *                                 test queue whose runner limits which runs it lets through)
  *   ~/.config/walnut/night-quiet  no test run from 22:00 to 08:00, the machine's own clock
  *
  * Read at every test entry point: every vitest config (`maxWorkers()`), every Playwright

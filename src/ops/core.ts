@@ -563,9 +563,9 @@ export async function readNote(
   try {
     body = await call('GET', `/notes/content/${encodeVaultPath(notePath)}`)
   } catch (err) {
-    // A path that does not exist may still be a TITLE ("Work achievement
-    // datapoint"). Answering a name question with ENOENT is the bug; try the
-    // resolver once before giving up.
+    // A path that does not exist may still be a TITLE ("Garden seed list").
+    // A name question must not be answered with ENOENT, so try the resolver
+    // once before giving up.
     const message = err instanceof Error ? err.message : String(err)
     if (!/not_found|404/.test(message)) throw err
     notePath = await resolveNoteTarget({ id: notePath }, call)

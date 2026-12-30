@@ -25,7 +25,7 @@ Inside a Walnut session, prefer the ops (they work from remote hosts too):
 
 ```bash
 walnut tools call calendar_query '{"from":"2026-08-03","to":"2026-08-09"}'
-walnut tools call calendar_event_create '{"title":"Dentist","start":"2026-08-05T15:00:00","end":"2026-08-05T16:00:00"}'
+walnut tools call calendar_event_create '{"title":"Water the beds","start":"2026-08-05T15:00:00","end":"2026-08-05T16:00:00"}'
 walnut tools call calendar_event_update '{"id":"<id>","start":"2026-08-06T15:00:00","end":"2026-08-06T16:00:00"}'
 walnut tools call calendar_event_delete '{"id":"<id>"}'
 walnut tools call calendar_event_visibility '{"id":"<id>","hidden":true}'
@@ -43,7 +43,7 @@ Leave the calendar out. A create with no `calendar_id` (tool) or `calendarId`
 Accounts → Default calendar. That is the right place for focus blocks,
 reminders and every other personal event.
 
-- Pass a calendar only when the user names one ("put it on the Family
+- Pass a calendar only when the user names one ("put it on the Garden
   calendar"). Never pick a work or Exchange calendar on your own, not even
   when most of the events you just read live there.
 - `calendar_query` with `list_calendars:true` marks the default with
@@ -141,13 +141,13 @@ through both.
 # Add "calendarId":"<id from /sources>" only when the user named a calendar.
 curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" -X POST http://localhost:3456/api/calendar/events \
   -H 'Content-Type: application/json' \
-  -d '{"title":"Dentist","start":"2026-08-05T15:00:00","end":"2026-08-05T16:00:00"}'
+  -d '{"title":"Water the beds","start":"2026-08-05T15:00:00","end":"2026-08-05T16:00:00"}'
 # All-day: use date-only start/end (end inclusive) and "allDay": true.
 
 # Move / retime / rename a private Walnut-created block (start AND end required)
 curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" -X PATCH 'http://localhost:3456/api/calendar/events/<url-encoded id>' \
   -H 'Content-Type: application/json' \
-  -d '{"start":"2026-08-06T15:00:00","end":"2026-08-06T16:00:00","title":"Dentist (moved)"}'
+  -d '{"start":"2026-08-06T15:00:00","end":"2026-08-06T16:00:00","title":"Water the beds (moved)"}'
 
 # Delete a private Walnut-created block. Use hide for remove/skip a meeting.
 curl -s -H "x-walnut-caller-task: ${WALNUT_TASK_DIR##*/}" -X DELETE 'http://localhost:3456/api/calendar/events/<url-encoded id>'

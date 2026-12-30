@@ -3,9 +3,9 @@
  *
  * The op executor reaches this server over loopback HTTP, and loopback is what
  * the "this machine only" checks trust. Without a label, every self-call made
- * on behalf of a remote session, a paired phone or the cloud bridge looked like
- * a request typed on this Mac: a remote host's `walnut tools call api` read and
- * deleted the Apple Health store that way (2026-09 gate). So every self-call
+ * on behalf of a remote session, a paired phone or the cloud bridge would look
+ * like a request typed on this Mac, and a remote host's `walnut tools call api`
+ * could read or delete data reserved for local callers. So every self-call
  * carries the ORIGINAL caller's class in `x-walnut-origin`:
  *
  *   `__local__`         a caller on this Mac (the local daemon, the console, a CLI)

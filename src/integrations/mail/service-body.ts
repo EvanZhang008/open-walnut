@@ -85,14 +85,14 @@ export function fillAddressesFromBody(stored: StoredAddresses, body: MailBody): 
   for (const field of ['to', 'cc', 'replyTo'] as const) {
     const offered = body[field]
     // A list of display names with no address in any of them is still a gap: a conversation
-    // listing names its participants that way, and treating those names as "already known" left
-    // reply-all with nobody to copy (2026-10-14, an Outlook thread).
+    // listing names its participants that way, and treating those names as "already known" would
+    // leave reply-all with nobody to copy.
     if (!offered?.length || fill.payload[field]?.some((one) => !!one?.address?.trim())) continue
     const usable = usableList(offered)
     if (usable.length < offered.length) fill.dropped.push(field)
     if (usable.length === 0) continue
     // A person offered by name only stays on the list by name: a reply has to be able to say who it misses,
-    // and a list with them left out reads as complete (2026-12-24).
+    // and a list with them left out reads as complete.
     const named = field === 'replyTo' ? usable : offered.flatMap((one) => {
       const name = (one?.name ?? '').trim()
       return usableAddress(one) ?? (name ? { name, address: '' } : [])
@@ -225,10 +225,9 @@ export interface StoredInstant {
  * cannot change: an IMAP UID is one message forever. A conversation-shaped transport breaks that
  * assumption. Its row IS the thread, `messageId` is `<folder>:<conversation id>`, and the body it
  * hands over is "the newest message in the thread" as of the read. When a reply lands, the poll
- * returns the same id with a later delivery time, the base rewrote the envelope and kept the body,
- * and the reader showed the new sender and time over a message from weeks earlier (measured on a
- * real mailbox: a 42 KB body from August under a header dated September, `body_ref` still in the
- * August bucket).
+ * returns the same id with a later delivery time. Rewriting the envelope while keeping the body
+ * would show the new sender and time over an older message, with `body_ref` still pointing into the
+ * bucket of the older delivery month.
  *
  * The signal is the timestamp pair and nothing else. A new message always moves the delivery time.
  * A flag change, a move between folders, a re-decoded subject and a sender a body later filled in

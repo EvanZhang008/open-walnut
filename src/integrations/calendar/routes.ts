@@ -320,8 +320,8 @@ export function registerCalendarRoutes(
       end?: string
       allDay?: boolean
     }
-    // `calendar_id` too: the tool spells it that way, and an agent that sent it here got a 400,
-    // then retried with whichever calendar id it had seen most (the work calendar).
+    // Accept `calendar_id` too: the tool spells it that way, and rejecting it with a 400 invites
+    // an agent to retry with a guessed id, which can put the event on the wrong calendar.
     const rawCalendarId = body.calendarId ?? body.calendar_id
     if (rawCalendarId !== undefined && rawCalendarId !== null && typeof rawCalendarId !== 'string') {
       return { status: 400, json: { error: 'calendarId must be a string', code: 'usage' } }

@@ -5,13 +5,13 @@
  * Who may use it (tests/core/hints/no-reply-language-reminder.test.ts pins the list):
  *  - the send gate (src/ops/reply-language-gate.ts): a session's words the user reads (a message to
  *    another task, a thread, a letter, the Board, the Brief, a report, an AskUserQuestion prompt) in
- *    another language are not sent, and the session is told to write them again. 2026-11-23, Main for
- *    the user: a reply to him with no Chinese in it must not go out, held by the product rather than
- *    by each session remembering; option A: only what a session sends, never its chat reply.
- *  - since 2026-11-30 (Walnut VP for the user) a chat reply with no word in his language, sent back at
- *    the turn end by a note no chat draws (core/sessions/reply-language-stop.ts, lib/hidden-from-chat.ts).
- * Never a reminder or a note beside a send that went out, and never a correction in the chat: the
- * user removed those on 2026-11-20 ("remove this remidner, we don't need").
+ *    another language are not sent, and the session is told to write them again. The product holds
+ *    this rule, so it does not depend on each session remembering it. The gate covers only what a
+ *    session sends, never its chat reply.
+ *  - the turn-end check: a chat reply with no word in the user's language is sent back at the turn
+ *    end by a note no chat draws (core/sessions/reply-language-stop.ts, lib/hidden-from-chat.ts).
+ * Never a reminder or a note beside a send that went out, and never a correction in the chat: those
+ * add noise without changing what was sent.
  *
  * Code, commands, paths, URLs, identifiers, acronyms and quoted words are taken out first: they stay
  * as they are in any language by the user's own rule, and a quote keeps the words it quotes.
@@ -138,10 +138,10 @@ export function measureScript(text: string, script: Script): ScriptMeasure {
 /** Fewer words of prose than this are never judged: "Done.", an id, a path, a one-word label. */
 export const GATE_MIN_WORDS = 5
 /**
- * Under this share of the asked script, the words read in another language. Measured on the user's
- * November letters and messages from sessions: every Chinese one was at 0.25 or more (one asking
- * approval of an English mail, at 0.26), every English one under 0.11; "Conclusion below." in
- * Chinese ahead of an English paragraph is 0.16, and is held.
+ * Under this share of the asked script, the words read in another language. The threshold sits
+ * between the two groups it separates: Chinese prose that names many English terms is expected at
+ * 0.25 or more, English prose with a few Chinese words under 0.11. A short Chinese opening line
+ * ahead of an English paragraph (about 0.16) is held.
  */
 export const GATE_MIN_SHARE = 0.2
 

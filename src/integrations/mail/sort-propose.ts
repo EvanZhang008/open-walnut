@@ -8,8 +8,8 @@
  *   sender-subject                     the sender plus the subject's key fragment (sort-subject-fragment.ts)
  *   sender                             the address, or the display name when the row has no address
  *   message                            only this mail, with a server-written label
- * A condition on a display name (no `@`) also names the account: a name is a weak identity, and a
- * work account's "payroll" must not catch a same-named sender in a personal one.
+ * A condition on a display name (no `@`) also names the account: a name is a weak identity, and one
+ * account's "Seed List" must not catch a same-named sender in another account.
  *
  * The model draft is tried only when a note was written (and `model` is not `false`), through the
  * injected `RuleModel` (sort-rule-model.ts). Its failure is a status, never an error: the local drafts

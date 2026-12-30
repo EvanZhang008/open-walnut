@@ -456,7 +456,7 @@ export function createImapProvider(deps: {
      *
      * Every range is bounded at BOTH ends. The reason is the whole of poll-range.ts: an
      * open-ended `1:*` asks the server to stream the entire mailbox, and breaking out of the loop
-     * after `limit` messages does not stop it, so a 37,832-message INBOX could never answer inside
+     * after `limit` messages does not stop it, so a very large INBOX could never answer inside
      * the run budget and the account's whole tick died with it.
      */
     async poll(accountId: string, request: MailPollRequest): Promise<MailPollResult> {
@@ -519,9 +519,9 @@ export function createImapProvider(deps: {
         })
         // Numbers only, never a subject or an address. The FIRST page of a container is the one
         // worth a line everybody can see: it is where the window comes from, it happens once per
-        // container per epoch, and reconstructing it afterwards from cached rows is guesswork
-        // (the guess was wrong once, which is why this line exists). Every other page stays at
-        // debug, where a per-page line for 67 mailboxes cannot drown the log.
+        // container per epoch, and reconstructing it afterwards from cached rows is unreliable
+        // guesswork. Every other page stays at debug, where a per-page line for an account with
+        // many mailboxes cannot drown the log.
         const page = {
           accountId,
           mailbox: request.mailbox,
@@ -721,7 +721,7 @@ export function createImapProvider(deps: {
      * (contract 1.13.0).
      *
      * The poll cannot carry a read flag: a quiet folder costs a SELECT and no FETCH (poll-range.ts), so
-     * mail read in Gmail on a phone kept its unread dot here for good (2026-11-11). The search is bounded
+     * without this a message read in another client would keep its unread dot here. The search is bounded
      * by the ids asked (at most 1,000, in sets of 200), so the answer is as long as the question however
      * many unread messages the folder holds, and no `*` or open range is ever sent, which keeps an
      * ESEARCH reply exact. Numbers only, no envelope, and nothing changes on the server (SEARCH never

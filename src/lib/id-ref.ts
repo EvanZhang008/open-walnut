@@ -1,8 +1,8 @@
 /**
  * An id reference (a whole id, or the start of one) resolved the one way every
  * reader agrees on: the item whose id IS the reference wins, and only when none
- * does is the reference read as a prefix. Ids vary in length (`muudy83e-d669`,
- * a UUID, `mvu1ubwm-45b6`), so one task's whole id can be the start of
+ * does is the reference read as a prefix. Ids vary in length (`mab111cd-a111`,
+ * a UUID, `mab120cd-a120`), so one task's whole id can be the start of
  * another's; a plain prefix match then named both and answered "ambiguous" for
  * an id given in full. `tests/lib/id-ref-ratchet.test.ts` fails on a new
  * prefix match of an id that does not go through here.

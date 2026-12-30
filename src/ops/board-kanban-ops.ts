@@ -71,7 +71,7 @@ defineOp({
   description:
     'Update the card of one subtask on your team\'s Board kanban (or of the task you name). Keep every worker\'s ' +
     'card current: set summary (<= 300 chars, what the ticket is and where it stands) when a worker reports, set ' +
-    'lane when the ticket moves in the process, set waiting_on when it blocks on a CR, a team or a customer; a card ' +
+    'lane when the ticket moves in the process, set waiting_on when it blocks on a review, a person or a delivery; a card ' +
     'the user placed keeps their lane unless override_user. Plain text, no markdown; the first 100 characters are ' +
     'what a card shows. "" clears a field (lane "" = back to automatic placement).',
   input: {
@@ -79,7 +79,7 @@ defineOp({
     card: z.string().min(1).describe('The subtask whose card this is (full id or unique prefix)'),
     lane: z.string().max(64).optional().describe('A lane id from board_get lanes_effective; "" = automatic'),
     summary: z.string().max(300).optional().describe('What the ticket is and where it stands; "" clears'),
-    waiting_on: z.string().max(80).optional().describe('Who or what it waits on (a CR, a team, a customer); "" clears'),
+    waiting_on: z.string().max(80).optional().describe('Who or what it waits on (a review, a person, a delivery); "" clears'),
     override_user: z.boolean().optional().describe('true: replace a lane the user picked; without it their lane stays'),
   },
   handler: async (args, call) => {

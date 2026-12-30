@@ -8,7 +8,7 @@ import type { AdfDocument } from './adf.js';
 
 export interface JiraIssue {
   id: string;           // Numeric ID (e.g. "10042")
-  key: string;          // Issue key (e.g. "CIS-123")
+  key: string;          // Issue key (e.g. "PROJ-123")
   self: string;         // API URL
   fields: JiraIssueFields;
 }
@@ -53,7 +53,7 @@ export interface JiraIssueType {
 
 export interface JiraProject {
   id: string;
-  key: string;         // e.g. "CIS"
+  key: string;         // e.g. "PROJ"
   name: string;
 }
 
