@@ -13,7 +13,10 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-request-r
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { recordsPut, withoutRecords } from '../../../src/core/org/request-records-step.js'
+import { recordsNow } from '../../../src/core/org/request-records.js'
 import { drawnRequests } from '../../../src/core/org/request-groups.js'
+import { setStatusReads } from '../../../src/core/org/thread-groups.js'
+import { setEachMessageRead, setReadsNothingRead } from '../../../src/core/org/thread-view.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { noteHandedOn } from '../../../src/core/org/thread-handed-on.js'
@@ -104,5 +107,36 @@ describe('the step for older cards', () => {
       expect(recordsPut(p.made, (x) => as(x), MADE_UP_NOW).made, String(i)).toBe(p.made)
     }
     expect(put).toBeGreaterThan(300)
+  })
+})
+
+describe('the Requests of an older card', () => {
+  const NOW = Date.parse('2026-01-05T18:00:00.000Z'), at = (min: number) => new Date(NOW - 600 * 60_000 + min * 60_000).toISOString()
+  let made = 0
+  const said = (kind: string, min: number, more: Any = {}): Any => { made += 1; return { id: `rp-${String(made).padStart(12, '0')}`, name: `A${made}`, at: at(min), filedAt: at(min), kind, text: `Bed ${made} is dug.`, from: kind === 'ask' ? 'ask' : 'answer', placed: true, ...more } }
+  const his = (k: number, min: number, replies: Any[] = [], more: Any = {}): Any => ({ id: `tm-${k}`, req: k, round: 'A', via: 'chat', by: 'human', at: at(min), text: `What about bed ${k}?`, asks: `Bed ${k}`, replies, ...more })
+  const card = (messages: Any[], more: Any = {}): Any => ({ id: 'th-beds', title: 'Beds', state: 'answered', tno: 1, createdAt: at(0), updatedAt: at(500), messages, ...more })
+  const read = (min: number, how = 'ack', more: Any = {}): Any => ({ acted: { how, at: at(min), by: 'human', ...more } }), of = (t: Any) => recordsNow(t, NOW)
+  beforeAll(() => { setReadsNothingRead(() => true); setEachMessageRead(() => true); setStatusReads(() => true) })
+  afterAll(() => { setReadsNothingRead(() => false); setEachMessageRead(() => false); setStatusReads(() => false) })
+  const handed = (hold: Any = {}, later: Any[] = []): Any => card([his(1, 1, [said('update', 5, { told: true, acted: { how: 'told', at: at(5) }, text: 'The seed task counts them.' })], { answer: { text: 'The seed task counts them.', interim: true, part: true, handedTo: ['task-seeds'], at: at(5), ...hold } }), ...later], { state: 'working' })
+
+  it('one that went to a task is at work until the result came, whatever was said there since', () => {
+    const since = [his(2, 20, [said('answer', 60, read(70))], { sameAs: 'tm-1' })]
+    for (const t of [handed(), handed({}, since)]) expect(of(t).requests).toMatchObject([{ said: 'wip', with: ['task-seeds'], held: ['tm-1'] }])
+    const over = of(handed({ handedAsks: ['rq-0c0c0c000001'], handedSettledAt: at(50) }, since)).requests
+    expect([over.length, over[0]!.said, over[0]!.held, over[0]!.with]).toEqual([1, 'done', undefined, undefined])
+  })
+
+  const asked = (more: Any[], acted: Any, state = 'answered'): Any => card([his(1, 1, [said('ask', 5, { ask: 'Which bed first?', askId: 'ak-1', options: ['North', 'South'], ...acted })]), his(2, 10, [said('answer', 12, read(13))]), ...more], { state })
+  it('his pick is in the Request of the decision it answered, and what he typed in the one that went on then', () => {
+    const pick = { id: 'tm-pick', via: 'follow-up', act: true, picked: true, reactsTo: { req: 9 }, by: 'human', at: at(20), text: 'North', onQuestion: { at: at(5), askId: 'ak-1' }, replies: [] }
+    const typed = { id: 'tm-typed', via: 'follow-up', reactsTo: { req: 9 }, by: 'human', at: at(30), text: 'Thanks.', replies: [] }
+    const r = of(asked([pick, typed], read(20, 'choice')))
+    expect([r.in.get('tm-pick'), r.in.get('tm-typed'), r.none, r.requests.map((q) => q.said)]).toEqual(['tm-1', 'tm-2', [], ['done', 'done']])
+  })
+
+  it('a decision he acknowledged with no choice owes nothing', () => {
+    expect(of(asked([], read(20))).requests.map((q) => [q.said, q.held])).toEqual([['done', undefined], ['done', undefined]])
   })
 })
