@@ -11,6 +11,7 @@ import { LOCAL_HOST, normalizeHost } from '../transfer/planner.js';
 import { HINT_AUTHOR, HINT_TAG } from '../hints/hint-format.js';
 import { ENGINE_SWITCH_HINT } from './engine-switch-context.js';
 import { closeTaken, leftParked, stampTaken } from '../queue-held-spans.js';
+import { keepStoreWork } from '../../lib/kept-work.js';
 
 /** A path on the old session's host, as the new session reads it (another host's path says where it lives). */
 export function hostPath(p: string, fromHost: string, toHost: string): string {
@@ -158,7 +159,7 @@ export async function putQueuedRows(sessionId: string, rows: HeldRow[], switchId
  */
 export async function landHeldRows(sessionId: string, rows: HeldRow[], switchId: string, opts?: { release?: boolean }): Promise<boolean> {
   try {
-    if (await putQueuedRows(sessionId, rows, switchId, opts)) void deliverLanded(sessionId).catch(() => { /* the stuck-row sweep asks (delivery-retry.ts) */ });
+    if (await putQueuedRows(sessionId, rows, switchId, opts)) void keepStoreWork(deliverLanded(sessionId)).catch(() => { /* the stuck-row sweep asks (delivery-retry.ts) */ });
     return true;
   } catch (err) {
     const { abandonTransit } = await import('../session-queue-transit.js');
