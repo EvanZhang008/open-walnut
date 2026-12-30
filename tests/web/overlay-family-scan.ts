@@ -39,6 +39,7 @@ export const NOT_OVERLAY: Record<string, string> = {
   'components/common/KeptBox.tsx': 'fills a chat panel\'s kept page element in place (stable_chat_scrollers), never a floating surface',
   'components/common/corner-stack.tsx': 'the corner stack of notices (NoticeCard is their family)',
   'components/content/ContentActionsHost.tsx': 'a host that portals other components into place',
+  'components/notes/useEditorAhead.tsx': 'puts the open note\'s editor in its place on the page, never a floating surface',
   'components/sessions/DraftPanelWarmup.tsx': 'an off-screen warm-up mount, never seen',
   'components/settings/settings-pane-context.tsx': 'portals a settings pane into its column',
   'components/settings/SettingsSection.tsx': 'portals a section\'s buttons into its header',

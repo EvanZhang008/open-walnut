@@ -11,7 +11,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseHTML } from 'linkedom';
 import { createElement, act, useEffect, useState } from '../../web/node_modules/react/index.js';
 import { createRoot } from '../../web/node_modules/react-dom/client.js';
-import { createPortal } from '../../web/node_modules/react-dom/index.js';
 
 let mounts = 0;
 let gone: number[] = [];
@@ -21,6 +20,7 @@ let host: HTMLElement;
 type Mod = typeof import('../../web/src/components/notes/useEditorAhead');
 let useEditorAhead: Mod['useEditorAhead'];
 let EditorSlotPlace: Mod['EditorSlotPlace'];
+let inSlot: Mod['inSlot'];
 
 /** Says which mount it is and which note it was last given. */
 function FakeEditor({ note }: { note: string }) {
@@ -34,7 +34,7 @@ function Panel({ note, text, on = true }: { note: string; text: string; on?: boo
   const { taken, spare } = slots;
   return createElement('div', null,
     taken ? createElement(EditorSlotPlace, { key: taken.id, el: taken.el }) : createElement(FakeEditor, { key: note, note }),
-    [taken && createPortal(createElement(FakeEditor, { note }), taken.el, taken.id), spare && createPortal(createElement(FakeEditor, { note: 'none' }), spare.el, spare.id)]);
+    [inSlot(taken, createElement(FakeEditor, { note })), inSlot(spare, createElement(FakeEditor, { note: 'none' }))]);
 }
 const show = (note: string, text: string, on?: boolean) => act(async () => { root!.render(createElement(Panel, { note, text, on })); });
 const rest = () => act(async () => { for (const run of idle.splice(0)) run(); });
@@ -50,7 +50,7 @@ beforeEach(async () => {
   vi.stubGlobal('window', dom.window); vi.stubGlobal('document', dom.document); vi.stubGlobal('HTMLElement', dom.HTMLElement); vi.stubGlobal('Node', dom.Node);
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   mounts = 0; gone = []; idle = [];
-  ({ useEditorAhead, EditorSlotPlace } = await import('../../web/src/components/notes/useEditorAhead'));
+  ({ useEditorAhead, EditorSlotPlace, inSlot } = await import('../../web/src/components/notes/useEditorAhead'));
   host = dom.document.getElementById('host') as unknown as HTMLElement;
   root = createRoot(host);
 });

@@ -1,4 +1,5 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
 /**
  * One editor mounted before the note it will hold: on an empty note, while the page is idle, in a node that
@@ -13,11 +14,10 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 export interface EditorSlot { id: string; el: HTMLElement }
 
 let made = 0;
-function newSlot(): EditorSlot {
-  const el = document.createElement('div');
-  el.style.display = 'contents'; // the editor is laid out as if it stood here itself
-  return { id: `ahead-${++made}`, el };
-}
+const newSlot = (): EditorSlot => ({ id: `ahead-${++made}`, el: document.createElement('div') });
+
+/** `editor` drawn in `slot`, on the page or not; the same mounted one as long as the slot is the same. */
+export const inSlot = (slot: EditorSlot | null, editor: ReactNode) => slot && createPortal(editor, slot.el, slot.id);
 
 /**
  * Where a slot's editor stands on the page. Put there once: moved again, even to the same place, the browser
@@ -26,7 +26,7 @@ function newSlot(): EditorSlot {
 export const EditorSlotPlace = memo(function EditorSlotPlace({ el }: { el: HTMLElement }) {
   const at = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { at.current?.append(el); }, [el]);
-  return <div ref={at} style={{ display: 'contents' }} />;
+  return <div ref={at} />;
 });
 
 /** Safari (the Mac app's WKWebView) has no requestIdleCallback. */
@@ -44,7 +44,7 @@ function whenIdle(run: () => void): () => void {
 
 /**
  * `taken`: the slot whose editor holds the open note, null when the note has one made for it. `spare`: the
- * slot to keep an empty editor in. Draw both by their `id`, so the editor stays the same one when it is taken.
+ * slot to keep an empty editor in. Draw both with `inSlot`, so the editor stays the same one when it is taken.
  */
 export function useEditorAhead(on: boolean, docKey: string, empty: boolean): { taken: EditorSlot | null; spare: EditorSlot | null } {
   const [next, setNext] = useState<EditorSlot | null>(null);

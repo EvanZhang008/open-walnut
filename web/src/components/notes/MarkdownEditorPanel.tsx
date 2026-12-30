@@ -1,10 +1,9 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, type ComponentProps } from 'react';
-import { createPortal } from 'react-dom';
 import { isPhoneLayout, usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { fullTime, lineStart, pointInTime, timeAgo } from '@/utils/time';
 import type { Editor } from '@tiptap/core';
 import { NOTES_PLACEHOLDER, NotesEditor } from './NotesEditor';
-import { EditorSlotPlace, useEditorAhead } from './useEditorAhead';
+import { EditorSlotPlace, inSlot, useEditorAhead } from './useEditorAhead';
 import { NotesFormatToolbar } from './NotesFormatToolbar';
 import { BacklinksPanel } from './BacklinksPanel';
 import { RawMarkdownView } from './RawMarkdownView';
@@ -512,9 +511,8 @@ export function MarkdownEditorPanel({
   const editorAhead = useEditorAhead(emptyEditorAhead && !readOnly, editorKey, content === '');
   const { spare } = editorAhead;
   // The options an editor is built with are the same as below: they are read once, when it is made.
-  const spareEditor = useMemo(() => spare && createPortal(
+  const spareEditor = useMemo(() => inSlot(spare,
     <NotesEditor ahead content="" onDirty={nothing} placeholder={placeholder ?? NOTES_PLACEHOLDER} enableWikiLinks={enableWikiLinks} enableBlockTools={enableBlockTools} dictation={false} autoFocus={autoFocus} />,
-    spare.el, spare.id,
   ), [spare, placeholder, enableWikiLinks, enableBlockTools, autoFocus]);
 
   if (content === null) {
@@ -665,7 +663,7 @@ export function MarkdownEditorPanel({
             TipTap instance survives a flush. */}
         <div style={rawMode ? { display: 'none' } : undefined} className="notes-rendered-wrap">
           {editorAhead.taken ? <EditorSlotPlace key={editorAhead.taken.id} el={editorAhead.taken.el} /> : <NotesEditor key={editorKey} {...editorProps} />}
-          {[editorAhead.taken && createPortal(<NotesEditor {...editorProps} />, editorAhead.taken.el, editorAhead.taken.id), spareEditor]}
+          {[inSlot(editorAhead.taken, <NotesEditor {...editorProps} />), spareEditor]}
         </div>
         {rawMode && showRawToggle && (
           <RawMarkdownView value={rawText} onChange={onRawChange} />
