@@ -38,6 +38,8 @@ import { closeDb as closeTaskDb } from '../../../src/core/task-db.js';
 import { closeDb as closeSessionDb } from '../../../src/core/session-db.js';
 import { createSessionRecord, getSessionByClaudeId, updateSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js';
 import { requestEngineSwitch, keptSettings } from '../../../src/core/sessions/engine-switch.js';
+import { __setOwnerViewForTesting } from '../../../src/core/sessions/replaced-session.js';
+import { __setTransferConnectionResolverForTesting } from '../../../src/core/transfer/daemon-transfer-client.js';
 import { mutateStore } from '../../../src/core/session-queue-store.js';
 import { _resetHostModelCatalogCache } from '../../../src/core/host-model-catalog.js';
 import * as controls from '../../../src/core/sessions/session-controls.js';
@@ -63,10 +65,16 @@ beforeEach(async () => {
   await fsp.mkdir(WALNUT_HOME, { recursive: true });
   await mutateStore((st) => { st.queues = {}; }, false, true);
   _resetHostModelCatalogCache();
+  // The look before a move (transfer/move-check.ts) asks for a link to `cloud`: none here, and no ssh. A move that waits for a turn is not refused for it.
+  __setTransferConnectionResolverForTesting(async () => []);
+  // The session's own daemon says its turn runs. Unanswered, a local daemon that came up meanwhile says it holds no such session, and the switch starts at once.
+  __setOwnerViewForTesting(async () => ({ alive: true, hold: 'turn' }));
 });
 
 afterEach(async () => {
   await endKeptWork();
+  __setTransferConnectionResolverForTesting(null);
+  __setOwnerViewForTesting(null);
   closeTaskDb(); closeSessionDb();
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
 });
