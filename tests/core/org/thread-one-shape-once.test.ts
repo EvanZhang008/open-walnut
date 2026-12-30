@@ -13,7 +13,7 @@ import { MADE_UP_NOW, madeUpThread, seeded } from '../../helpers/made-up-threads
 
 type Raw = Record<string, any>
 /** Without `asked_time`, which gives a question put again its own time: of what joins, only the steps before it tell. */
-const STEPS = SHAPE_STEPS.filter((s) => s !== 'asked_time' && s !== 'in_request')
+const STEPS = SHAPE_STEPS.filter((s) => s !== 'asked_time' && s !== 'question_words' && s !== 'in_request')
 const T0 = Date.parse('2026-11-10T09:00:00.000Z')
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
 const PART = 'The pear trees along the wall are pruned and tied.', FULL = `${PART} The plums wait for a dry day.\n\nTwine is on order.`
@@ -165,7 +165,8 @@ it('a text that is not in the message that stays is told', () => {
 
 it('made-up threads of every shape, some of their words stored twice: every number adds up, each comes back, a second run finds nothing', () => {
   // An old text with no message gets one of its own, and two copies that differ are stored as one text, by later steps that join no messages: thread-text-said.test.ts, thread-copies-joined.test.ts. The one that joins a decision and its own answer has made-up cards of its own: thread-decision-pairs.test.ts.
-  const MADE = SHAPE_STEPS.filter((s) => s !== 'old_texts' && s !== 'copies_joined' && s !== 'decision_pairs' && s !== 'last_word_id' && s !== 'in_request')
+  // A decision stored with no id gets one by a step that joins nothing either: thread-ask-ids.test.ts.
+  const MADE = SHAPE_STEPS.filter((s) => s !== 'old_texts' && s !== 'copies_joined' && s !== 'decision_pairs' && s !== 'last_word_id' && s !== 'ask_ids' && s !== 'question_words' && s !== 'in_request')
   const rnd = seeded(41), pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)]!
   let joined = 0, unread = 0, n = 0
   const why = new Set<string>()
