@@ -32,6 +32,8 @@ import type { Said } from './thread-chat-first.js';
 import type { ReplyTurn } from './thread-question.js';
 import type { OrgThread, ThreadApart, ThreadsFile } from './threads-model.js';
 import { closedToday, settledByWalnut } from './thread-closed-by.js';
+import { lateEndsReading } from './turn-end-late.js';
+import { cardWriteWaits } from '../sessions/status-thread-carded.js';
 
 /**
  * C: the threads `t` could belong to, newest first: open on this node, not `t`, not one waiting on
@@ -108,6 +110,8 @@ export function apartOf(c: Pick<CardTag, 'apart'> | undefined): string | null {
  */
 export interface ForNowTurn {
   taskId: string; sessionId: string; reply: string | undefined; replies?: readonly string[]; stopRan: boolean; after?: string; turn: ReplyTurn;
+  /** A newer end was written before this one: it settles only what the newer end left to it (outrunSettles); every other mark is that one's. */
+  outrun?: boolean;
   /** The end was not cut off (reply-card.ts sets it); read by nothing since the turn end's judge went (2026-12-19). */
   judge: boolean;
   held?: readonly CardTag[];
@@ -143,6 +147,21 @@ export function unreadByTurn(t: Pick<OrgThread, 'messages'>, turn: Pick<ReplyTur
   return his.length > 0 && his.every((m) => !!turn.queuedAll || m.at > turn.upTo || !!turn.queued?.includes(m.id));
 }
 
+/** The turn names what it read (ReplyTurn.read), and no message of his there is one: another turn's end places it. Pure. */
+export function otherTurns(t: Pick<OrgThread, 'messages'>, turn: Pick<ReplyTurn, 'read'> | undefined): boolean {
+  return !!turn?.read && !t.messages.some((m) => turn.read!.includes(m.id));
+}
+/** His held chat this very turn read, by name. Pure. */
+export const ownRead = (t: Pick<OrgThread, 'messages'>, turn: Pick<ReplyTurn, 'read'>): boolean => !!turn.read?.length && !otherTurns(t, turn);
+/**
+ * Every message there is of a turn over and filed (at or before what the last end read), and no other end of the session is
+ * being read or waits for its write: no end to come places it, so it is chat with no answer.
+ */
+export const leftBehind = (t: Pick<OrgThread, 'messages'>, input: Pick<ForNowTurn, 'sessionId' | 'turn' | 'after'>): boolean =>
+  !lateEndsReading(input.sessionId) && !cardWriteWaits(input.sessionId) && t.messages.every((m) => m.at <= (input.turn.after ?? input.after ?? ''));
+/** What an end behind a newer one settles: his held chat it read itself, by name, and, once it is the last late one, what no end is left to place. */
+const outrunSettles = (t: OrgThread, input: ForNowTurn): boolean => !!t.chatOnly && (ownRead(t, input.turn) || leftBehind(t, input));
+
 /**
  * At every turn end, after the reply's lines are written (reply-card.ts turnEndedWith: a follow-up
  * or withheld end while a helper still runs too, and a cut-off or failed one;
@@ -170,10 +189,10 @@ export async function settleForNow(input: ForNowTurn): Promise<void> {
     const row = (provisional: string, more: Record<string, unknown>) => log.task.info('one matter: placed', { taskId: input.taskId, provisional, stopRan: input.stopRan, ...more });
     // The node's apart on a thread Walnut placed under a parent once its mark had gone takes that placement off too,
     // and its apart on a thread Walnut proposed joining another is recorded; a line that places a proposed thread answers it.
-    await apartOverWalnut(input.taskId, file, now, `task:${input.taskId}`);
-    await settleProposals(input.taskId, now, file.threads, (c) => !!(c.merge || c.under || apartOf(c)));
+    if (!input.outrun) await apartOverWalnut(input.taskId, file, now, `task:${input.taskId}`);
+    if (!input.outrun) await settleProposals(input.taskId, now, file.threads, (c) => !!(c.merge || c.under || apartOf(c)));
     // The session's own joins and branches are logged by the store's write that makes them (threads-store.ts mergeThread, patchThread).
-    const marked = file.threads.filter((t) => t.forNow && (hisIn(t, input.sessionId) || !t.messages.some((m) => m.sid)));
+    const marked = file.threads.filter((t) => t.forNow && (hisIn(t, input.sessionId) || !t.messages.some((m) => m.sid)) && (!input.outrun || outrunSettles(t, input)));
     if (!marked.length) return;
     const at = new Date().toISOString();
     const clear: string[] = [];

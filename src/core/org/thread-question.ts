@@ -27,6 +27,7 @@ const REPLY_TURN_MS = 6 * 3600_000;
 /** `q` is a message of his this reply answers (ReplyTurn). Pure. */
 export function inReplyTurn(q: Pick<ThreadMessage, 'id' | 'sid' | 'at'>, turn?: ReplyTurn): boolean {
   if (!turn || turn.queuedAll || q.sid !== turn.sid || q.at > turn.upTo || turn.queued?.includes(q.id)) return false;
+  if (turn.read) return turn.read.includes(q.id);
   return turn.after ? q.at > turn.after : Date.parse(turn.upTo) - Date.parse(q.at) <= REPLY_TURN_MS;
 }
 

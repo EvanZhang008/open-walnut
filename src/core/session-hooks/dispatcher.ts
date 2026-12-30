@@ -44,6 +44,7 @@ import { remoteWaitStrands } from '../remote-wait.js';
 import { isSideThreadLane } from '../sessions/side-thread-fork.js';
 import { sessionOfEvent, taskSideOnLeader } from '../sessions/judge-of.js';
 import { noteEndHeard } from '../../providers/lines-taken-since.js';
+import { endSaid } from '../sessions/turn-ends.js';
 
 const DEFAULT_HANDLER_TIMEOUT_MS = 30_000;
 /** The hook points of a turn's end: their payload is read fresh (payload.ts `fresh`). */
@@ -281,7 +282,7 @@ export class HookDispatcher {
     if (!sessionId) return;
 
     // Before anything is awaited: a line the CLI takes from here on was not read by the turn that ended.
-    if (hookPoints.some((h) => TURN_END_POINTS.has(h.hookPoint))) noteEndHeard(event.traceId, sessionId, typeof data.turnGen === 'number' ? data.turnGen : undefined);
+    if (hookPoints.some((h) => TURN_END_POINTS.has(h.hookPoint))) noteEndHeard(event.traceId, sessionId, typeof data.turnGen === 'number' ? data.turnGen : undefined, hookPoints.some((h) => h.hookPoint === 'onTurnComplete' && endSaid(h.extraPayload as Parameters<typeof endSaid>[0])));
 
     // Track activity for turn-state bookkeeping.
     getOrCreateSessionState(this.sessionState, sessionId).lastActivityAt = Date.now();

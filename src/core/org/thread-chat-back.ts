@@ -17,6 +17,7 @@ import { log } from '../../logging/index.js';
 import { withChatPlaced } from './thread-chat-first.js';
 import { chatKeyOf, readChatKept, type ChatKept } from './thread-chat-kept.js';
 import { openedFor } from './news-opens-card.js';
+import type { ReplyTurn } from './thread-mark-types.js';
 import { opensForNews } from './thread-closed-by.js';
 import { threadIdNow, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 
@@ -84,12 +85,12 @@ export async function chatLinesBack(taskId: string, sid: string, file: ThreadsFi
  * that gives each line's words to one of his questions. A closed card its lines may open is read with his lines on it too, and nothing is
  * written there: whether it opens is known only from the words (card-opened-for-line.ts).
  */
-export async function chatAsFiled(taskId: string, sid: string, file: ThreadsFile, reads: readonly Pick<CardRead, 'cards'>[]): Promise<{ file: ThreadsFile; asFiled: ThreadsFile }> {
+export async function chatAsFiled(taskId: string, sid: string, file: ThreadsFile, reads: readonly Pick<CardRead, 'cards'>[], turn?: Pick<ReplyTurn, 'read'>): Promise<{ file: ThreadsFile; asFiled: ThreadsFile }> {
   try {
     const back = await backOn(taskId, sid, file, reads, (t) => !t.closed || opensForNews(t)), now = takesNow();
     const cards = reads.flatMap((r) => r.cards).flatMap((c) => [c, ...(c.also ?? [])]);
     const here = (b: Back): boolean => { const t = file.threads.find((x) => x.id === b.into)!; return cards.some((c) => threadIdNow(file, c.merge ?? c.thread) === t.id && names(c, b.kept) && now(t, c)); };
     const next = await putBack(taskId, sid, file, back.filter(here));
-    return { file: next, asFiled: withChatPlaced({ ...next, threads: next.threads.map((t) => withBack(t, back)) }, sid, reads) };
-  } catch (err) { failed(taskId, sid, err); return { file, asFiled: withChatPlaced(file, sid, reads) }; }
+    return { file: next, asFiled: withChatPlaced({ ...next, threads: next.threads.map((t) => withBack(t, back)) }, sid, reads, turn) };
+  } catch (err) { failed(taskId, sid, err); return { file, asFiled: withChatPlaced(file, sid, reads, turn) }; }
 }

@@ -38,6 +38,7 @@ import { opensForNews } from './thread-closed-by.js';
 import { waitsOnHisDecisionFor } from './thread-one-matter.js';
 import { cutEnd } from '../text-cut.js';
 import type { ForNowTurn } from './thread-for-now.js';
+import type { ReplyTurn } from './thread-mark-types.js';
 import { cardSays } from './thread-said.js';
 
 /** Where a turn end puts one chat-only thread of his. */
@@ -136,8 +137,8 @@ export function placeTurn(threads: readonly OrgThread[], lines: readonly CardTag
  * neither on the card yet, a number named nothing there, and the answers to two of his chat questions were one reply under one of
  * them (2026-12-28). Nothing is written. Pure but for placeTurn's switches.
  */
-export function withChatPlaced(file: ThreadsFile, sid: string, reads: readonly Pick<CardRead, 'cards'>[]): ThreadsFile {
-  const marked = chatOnlyOf(file.threads, sid);
+export function withChatPlaced(file: ThreadsFile, sid: string, reads: readonly Pick<CardRead, 'cards'>[], turn?: Pick<ReplyTurn, 'read'>): ThreadsFile {
+  const marked = chatOnlyOf(file.threads, sid).filter((t) => !turn?.read || t.messages.some((m) => turn.read!.includes(m.id)));
   if (!marked.length) return file;
   // A closed card a line may open takes them when it does (card-opened-for-line.ts), so it is read as open.
   const lines = placementLines(file, reads), places = placeTurn(file.threads.map((t) => (opensForNews(t) ? { ...t, closed: undefined } : t)), lines, marked);
@@ -209,14 +210,14 @@ export async function joinBeforeLines(input: ForNowTurn, stored: readonly OrgThr
     const threads = opens?.size ? stored.map((t) => (opens.has(t.id) ? { ...t, closed: undefined } : t)) : stored;
     const marked = chatOnlyOf(threads, input.turn.sid);
     if (!marked.length || !hadWords(input)) return false;
-    const { unreadByTurn } = await import('./thread-for-now.js');
+    const { otherTurns, unreadByTurn } = await import('./thread-for-now.js');
     const lines = placementLines({ threads: [...threads] }, reads);
     const places = placeTurn(threads, lines, marked);
     const put = (input.put ??= new Map<string, Said[]>());
     let any = false;
     for (const t of marked) {
       const place = places.get(t.id);
-      if (place?.how !== 'join' || unreadByTurn(t, input.turn) || (!decided && joinsAfter(lines, place.into, t))) continue;
+      if (place?.how !== 'join' || unreadByTurn(t, input.turn) || otherTurns(t, input.turn) || (!decided && joinsAfter(lines, place.into, t))) continue;
       if (!(await joinTurn(input, t, place.into, !decided, !!opens?.has(place.into)))) continue;
       any = true;
       put.set(place.into, [...(put.get(place.into) ?? []), ...saidIn(t)]);
@@ -241,7 +242,7 @@ export async function settleChatFirst(input: ForNowTurn, threads: readonly OrgTh
     const row = (provisional: string, more: Record<string, unknown>) => log.task.info('one matter: placed', { taskId: input.taskId, provisional, stopRan: input.stopRan, chatFirst: true, ...more });
     // Cut off, failed, settled only, or no words: nothing was said of his messages yet; the next end with words places them.
     if (!hadWords(input)) { for (const t of marked) row(t.id, { by: 'none', how: 'next_end', kept: t.id }); return; }
-    const { unreadByTurn } = await import('./thread-for-now.js');
+    const { leftBehind, otherTurns, ownRead, unreadByTurn } = await import('./thread-for-now.js');
     const places = placeTurn(threads, placementLines({ threads: [...threads] }, reads), marked);
     const opened: string[] = [];
     const chat: OrgThread[] = [];
@@ -254,8 +255,12 @@ export async function settleChatFirst(input: ForNowTurn, threads: readonly OrgTh
       // names them. They keep their mark for the session that got them (review 2026-12-20: any session's end
       // removed them, and told a session that never had them; before 2026-12-19 Walnut made a card of them).
       else if (!t.messages.some((m) => m.sid === input.turn.sid)) row(t.id, { by: 'none', how: t.messages.some((m) => m.sid) ? 'other_session' : 'no_session', kept: t.id });
+      // Not read by this end, which is behind a newer one: here only because no end is left to place it (outrunSettles).
+      else if (input.outrun && !ownRead(t, input.turn)) chat.push(t);
       // Still queued, or filed after the end, whenever its mark was set: the turn that reads it places it.
       else if (unreadByTurn(t, input.turn)) row(t.id, { by: 'none', how: 'unread', kept: t.id });
+      // Another turn read it: that turn's end, heard late, places it by its own lines (turn-read-his.ts), never this one's.
+      else if (otherTurns(t, input.turn)) { if (leftBehind(t, input)) chat.push(t); else row(t.id, { by: 'none', how: 'other_turn', kept: t.id }); }
       else if (place.how === 'join') {
         if (await joinTurn(input, t, place.into)) {
           row(t.id, { by: 'session', how: 'turn', kept: place.into });
@@ -286,6 +291,7 @@ export async function settleChatFirst(input: ForNowTurn, threads: readonly OrgTh
  * `lineToCome`: the turn's line for `into` is written after this join
  * (joinBeforeLines) and alone says answered (2026-12-25: his new message stood on a card
  * called answered with only "handed to another task" under it).
+ * An end behind a newer one (`input.outrun`) moves no state: the newer reply says where the card stands.
  * `opens`: a line of the turn opens `into`, which is closed: opened first, as news opens it (news-opens-card.ts openedFor).
  * Answers whether it joined.
  */
@@ -300,6 +306,7 @@ async function joinTurn(input: ForNowTurn, t: OrgThread, into: string, lineToCom
     await store.mergeThread(input.taskId, t.id, into, `task:${input.taskId}`, {
       replyTurn: input.turn,
       ...(lineToCome ? { lineToCome } : {}),
+      ...(input.outrun ? { stateStays: true } : {}),
       // It was never a card he saw: it leaves no closed "Merged into" row behind (2026-12-17 QA: one row per follow-up in Closed).
       record: false,
       when: (cur) => {

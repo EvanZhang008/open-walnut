@@ -118,6 +118,7 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/thread-requests-also.ts > asTurnRead': 'a message with any answer was read by the node: holding words are proof of it',
   'src/core/org/thread-answer-ack.ts > legacyReadMarks': 'an old known mark gives read times to the answers it covered; the held fact is asked when reading (ackAnswerOn)',
   'src/core/org/thread-answer-off.ts > carryAnswer': 'one message from two copies keeps the answer either holds, holding marks and all',
+  'src/core/org/threads-store.ts > splitThread': 'whether the message an agent took out kept a reply at all, holding words too: the call says when the one it shared stayed behind',
   'src/core/org/thread-answer-off.ts > normalizedAnswerOff': 'the stored shape of a mark that took a reply off',
   'src/core/org/thread-answer-refs.ts > expandAnswerRefs': 'the database reads an answer back whole, holding marks and all',
   'src/core/org/thread-answer-refs.ts > storedMessages': 'the database keeps an answer by reference, holding marks and all',

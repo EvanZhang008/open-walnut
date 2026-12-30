@@ -96,6 +96,11 @@ export interface ReplyTurn {
    */
   unpaired?: string;
   queued?: readonly string[];
+  /**
+   * The messages of his this turn read, by id, where its span of time holds more than this turn (several ended while the
+   * leader's link was down) or its start is not known: these and no others (turn-read-his.ts). Absent: every one in the span.
+   */
+  read?: readonly string[];
   queuedAll?: true;
 }
 

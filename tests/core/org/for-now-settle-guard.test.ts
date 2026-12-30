@@ -38,10 +38,6 @@ const FOR_NOW = code(read('src/core/org/thread-for-now.ts'))
 const BUILTINS = code(read('src/core/session-hooks/builtins.ts'))
 const DERIVE = code(read('src/core/session-hooks/derive/session.ts'))
 
-/** Each term of the settle's own condition, and why an end it is false for leaves no mark behind. */
-const SETTLE_TERMS: Record<string, string> = {
-  '!outrun': 'an end older than one already written: the newer end ran the settle, after it read the same messages',
-}
 /** Each early return of the one entry, and why that end leaves no mark behind. */
 const RETURNS: Record<string, string> = {
   'if (!task || !sessionId) return Promise.resolve(undefined);': 'no task\'s turn: no thread of a task is marked by it',
@@ -98,12 +94,11 @@ describe('every way a turn end reaches or skips the settle of the threads his me
     expect(closureSkips(ENTRY)).toEqual([])
   })
 
-  it('each term of the settle\'s condition is listed with its reason (a withheld end is no reason)', () => {
-    const cond = /if \(([^)]*)\) await settle\(\);/.exec(ENTRY)?.[1]
-    expect(cond, 'the settle is not under one plain if').toBeDefined()
-    const terms = cond!.split('&&').map((t) => t.trim())
-    expect(terms.sort()).toEqual(Object.keys(SETTLE_TERMS).sort())
-    expect(terms.some((t) => /withheld/.test(t))).toBe(false)
+  it('the settle is under no condition: a withheld end settles, and an outrun one its own messages', () => {
+    expect(ENTRY).toMatch(/^      await settle\(\);$/m)
+    // The newer end left an outrun end's messages to it (turn-read-his.ts); every other mark is the newer end's.
+    expect(ENTRY).toMatch(/^    if \(outrun\) forNow\.outrun = true;$/m)
+    expect(fnBody(FOR_NOW, 'settleForNow')).toMatch(/const marked = file\.threads\.filter\([^\n]*&& \(!input\.outrun \|\| outrunSettles\(t, input\)\)\);/)
   })
 
   it('each early return of the one entry is listed with its reason', () => {

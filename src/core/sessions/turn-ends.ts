@@ -45,7 +45,8 @@ function oneEach(sorted: readonly number[]): number[] {
  * order, so a late end goes in its place; an end heard again a moment later (SAME_END_MS) is the
  * end already kept, and answers the same.
  */
-export function noteTurnEnd(sessionId: string, at: number): number | undefined {
+export function noteTurnEnd(sessionId: string, at: number, said = true): number | undefined {
+  noteMute(sessionId, at, said);
   const all = oneEach([...(ended.get(sessionId) ?? []).filter((e) => e !== at), at].sort((x, y) => x - y));
   // The newest last, so only the session silent the longest is forgotten (a whole-map clear gave
   // every session one turn with no bound: review 2026-12-02).
@@ -56,6 +57,29 @@ export function noteTurnEnd(sessionId: string, at: number): number | undefined {
   let i = all.length - 1;
   while (i > 0 && all[i] > at) i -= 1;
   return i > 0 ? all[i - 1] : undefined;
+}
+
+/** Ends of each session that said nothing (cut off, failed, no words): the newest KEPT, in memory. */
+const mute = new Map<string, number[]>();
+const near = (a: number, b: number): boolean => Math.abs(a - b) < SAME_END_MS;
+
+/** Whether a turn's end had words: one that failed or said nothing answered no message of his, and leaves them to the next end (org/thread-chat-first.ts hadWords). Pure. */
+export const endSaid = (end: { result?: string; replies?: readonly string[]; endedOnError?: boolean }): boolean =>
+  !end.endedOnError && (!!end.result?.trim() || !!end.replies?.some((r) => r.trim()));
+
+/** The end heard at `at` had words (`said`), or none: one hearing with words is enough for the end. */
+function noteMute(sessionId: string, at: number, said: boolean): void {
+  const was = mute.get(sessionId) ?? [];
+  const now = said ? was.filter((m) => !near(m, at)) : (ended.get(sessionId) ?? []).some((e) => near(e, at)) ? was : [...was, at].slice(-KEPT);
+  mute.delete(sessionId);
+  if (now.length) mute.set(sessionId, now);
+  while (mute.size > MAX) mute.delete(mute.keys().next().value!);
+}
+
+/** endsOf, without the ends known to have said nothing: each of these may have answered a message of his. */
+export function answeringEnds(sessionId: string, rec: Pick<SessionRecord, 'turnEnds'> | null | undefined): number[] {
+  const none = mute.get(sessionId) ?? [];
+  return endsOf(sessionId, rec).filter((e) => !none.some((m) => near(m, e)));
 }
 
 /**
@@ -178,6 +202,6 @@ async function persistOpenEnds(sessionId: string, openEnds: OpenEnd[]): Promise<
 
 /** Tests only (and the triage reset): forget every turn end, as a restart does. */
 export function resetTurnEnds(): void {
-  ended.clear();
+  ended.clear(); mute.clear();
   open.clear();
 }

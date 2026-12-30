@@ -1367,7 +1367,7 @@ export class ThreadChangedError extends ThreadError {
  * `when`: read inside the lock before the merge; false leaves the file as it is and throws
  * ThreadChangedError (a merge decided on an earlier read, thread-for-now.ts).
  */
-export async function mergeThread(taskId: string, fromId: string, intoId: string, by: ThreadWriter, opts: Pick<MergeOptions, 'userWords' | 'replyTurn' | 'lineToCome' | 'record' | 'carry' | 'sameDecision' | 'home'> & { when?: (cur: ThreadsFile) => boolean; hisWords?: ThreadDoor['hisWords'] } = {}): Promise<OrgThread> {
+export async function mergeThread(taskId: string, fromId: string, intoId: string, by: ThreadWriter, opts: Pick<MergeOptions, 'userWords' | 'replyTurn' | 'lineToCome' | 'stateStays' | 'record' | 'carry' | 'sameDecision' | 'home'> & { when?: (cur: ThreadsFile) => boolean; hisWords?: ThreadDoor['hisWords'] } = {}): Promise<OrgThread> {
   const at = new Date().toISOString();
   const lang = opts.userWords ? await letterLang() : undefined;
   let joined = false;
@@ -1377,7 +1377,7 @@ export async function mergeThread(taskId: string, fromId: string, intoId: string
     if (opts.hisWords && opts.userWords) cur = withHisWordsFrom(cur, fromId, opts.userWords, opts.hisWords);
     // The thread Walnut opened for his message, joined by a session's or his own merge (Walnut's own judge logs its join itself, thread-for-now.ts).
     joined = by !== 'agent' && !!cur.threads.find((t) => t.id === fromId)?.forNow;
-    const r = mergeThreads(cur, fromId, intoId, by, at, { ...(opts.userWords ? { userWords: opts.userWords } : {}), ...(opts.replyTurn ? { replyTurn: opts.replyTurn } : {}), ...(opts.lineToCome ? { lineToCome: true } : {}), ...(opts.record === false ? { record: false } : {}), ...(opts.carry ? { carry: true } : {}), ...(opts.sameDecision ? { sameDecision: true } : {}), ...(opts.home ? { home: opts.home } : {}) });
+    const r = mergeThreads(cur, fromId, intoId, by, at, { ...(opts.userWords ? { userWords: opts.userWords } : {}), ...(opts.replyTurn ? { replyTurn: opts.replyTurn } : {}), ...(opts.lineToCome ? { lineToCome: true } : {}), ...(opts.stateStays ? { stateStays: true } : {}), ...(opts.record === false ? { record: false } : {}), ...(opts.carry ? { carry: true } : {}), ...(opts.sameDecision ? { sameDecision: true } : {}), ...(opts.home ? { home: opts.home } : {}) });
     // His words asking to combine them, filed on a third thread, go under the one that keeps (carryHisWords).
     const file = opts.userWords ? carryHisWords(r.file, intoId, opts.userWords, by, at, lang, undefined, opts.replyTurn) : r.file;
     return { file, out: file.threads.find((t) => t.id === intoId) ?? r.thread };
@@ -1447,7 +1447,7 @@ export interface SplitThreadOptions {
  * One message out of a thread: into a new thread of its own, or with `mergeInto` straight into
  * another open thread, in one locked write. `closedFrom`: the source closed with it.
  */
-export async function splitThread(taskId: string, threadId: string, messageId: string, by: ThreadWriter, opts: SplitThreadOptions = {}): Promise<{ thread: OrgThread; from: OrgThread; closedFrom: boolean; mergedInto?: string; already?: boolean }> {
+export async function splitThread(taskId: string, threadId: string, messageId: string, by: ThreadWriter, opts: SplitThreadOptions = {}): Promise<{ thread: OrgThread; from: OrgThread; closedFrom: boolean; mergedInto?: string; already?: boolean; answerStayed?: boolean }> {
   const at = new Date().toISOString();
   const lang = await letterLang();
   const keep = { keepOpen: opts.keepOpen === true, ...(opts.replyTurn ? { replyTurn: opts.replyTurn } : {}) };
@@ -1465,7 +1465,7 @@ export async function splitThread(taskId: string, threadId: string, messageId: s
     emit({ taskId, kind: 'split', threadId: out.thread.id });
     return out;
   }
-  const res = await mutateThreads(taskId, (cur) => {
+  const res = await mutateThreads(taskId, (cur): { file: ThreadsFile; out: { thread: OrgThread; from: OrgThread; closedFrom: boolean; mergedInto?: string; already?: true; answerStayed?: true } } => {
     // The subject check at filing may have taken it out already (thread-join-check.ts).
     const moved = splitWhereItIs(cur, threadId, messageId, into, by, at, lang);
     if (moved) return { file: moved.file, out: { thread: moved.thread, from: moved.from, closedFrom: false, already: true as const, ...(into ? { mergedInto: into } : {}) } };
@@ -1476,7 +1476,8 @@ export async function splitThread(taskId: string, threadId: string, messageId: s
     // a message a merge brought in, split back out, undoes that merge: another matter, so it stands alone.
     const file = into || ('undo' in r && r.undo) ? r.file : splitBranch(r.file, r.thread.id, threadId, by, at);
     const thread = file.threads.find((t) => t.id === r.thread.id) ?? r.thread;
-    return { file, out: { thread, from: r.from, closedFrom: r.closedFrom, ...(into ? { mergedInto: into } : {}) } };
+    const answered = (ts: readonly OrgThread[]): boolean => ts.some((t) => t.messages.some((m) => m.id === messageId && !!m.answer));
+    return { file, out: { thread, from: r.from, closedFrom: r.closedFrom, ...(into ? { mergedInto: into } : {}), ...(answered(cur.threads) && !answered(file.threads) ? { answerStayed: true } : {}) } };
   }, { move: {}, identityTold: true });
   if (into || !('already' in res)) emit(into ? { taskId, kind: 'merged', threadId: into } : { taskId, kind: 'split', threadId: res.thread.id });
   return res;

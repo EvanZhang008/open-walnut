@@ -40,6 +40,9 @@ import { answerStands } from './request-groups.js';
 import { asItWaits, unnamedAnswer } from './unnamed-answer.js';
 import { isTold, type RequestThread, type ThreadReply } from './thread-requests.js';
 
+/** The turn as these rules read it (thread-mark-types.ts ReplyTurn). */
+type TurnSpan = { after?: string; upTo: string; read?: readonly string[] };
+
 /** The most of a reply one description holds: the cap an answer under his message has. */
 export const REPLY_PART_MAX = THREAD_ANSWER_MAX;
 
@@ -81,15 +84,19 @@ export function partWords(c: Pick<CardTag, 'state' | 'update' | 'summary' | 'lat
  * thread's last answer or description (review round 2, M2: a loss is acceptable, a wrong filing is
  * not; "every message with no answer" took an old one the description had answered). Pure.
  */
-export function hisInTurn(t: Pick<OrgThread, 'messages' | 'replyAt'>, turn: { after?: string; upTo: string } | undefined, saw: (m: ThreadMessage) => boolean): boolean {
+export function hisInTurn(t: Pick<OrgThread, 'messages' | 'replyAt'>, turn: TurnSpan | undefined, saw: (m: ThreadMessage) => boolean): boolean {
   return turnMessages(t, turn, saw).length > 0;
 }
 
+/** His message is one the turn read: one it names (turn-read-his.ts), else one in its span. Pure. */
+export const readInTurn = (m: Pick<ThreadMessage, 'id' | 'at'>, turn: Pick<TurnSpan, 'after' | 'read'>): boolean => (turn.read ? turn.read.includes(m.id) : !turn.after || m.at > turn.after);
+
 /** Those messages of his (hisInTurn), oldest first: the ones a part is filed under (reply-part-answers.ts). Pure. */
-export function turnMessages(t: Pick<OrgThread, 'messages' | 'replyAt'>, turn: { after?: string; upTo: string } | undefined, saw: (m: ThreadMessage) => boolean): ThreadMessage[] {
+export function turnMessages(t: Pick<OrgThread, 'messages' | 'replyAt'>, turn: TurnSpan | undefined, saw: (m: ThreadMessage) => boolean): ThreadMessage[] {
   if (!turn) return [];
   const his = t.messages.filter((m) => saw(m) && m.via !== 'letter' && m.at <= turn.upTo);
-  if (turn.after) return his.filter((m) => m.at > turn.after!);
+  // The messages it read, named where its span holds more than this turn (turn-read-his.ts).
+  if (turn.read || turn.after) return his.filter((m) => readInTurn(m, turn));
   const newest = his[his.length - 1];
   if (!newest || !waitsForAnswer(t, newest)) return [];
   let wrote = t.replyAt ?? '';
@@ -130,7 +137,7 @@ export function heldFills(t: OrgThread, threads: readonly OrgThread[], lined: Re
  * the live card passes none), so they fill no holding words here. The one rule of both the store
  * (partAnswers) and the live card (web card-live-thread.ts liveAnswers). Pure.
  */
-export function partMessageIds(t: Pick<OrgThread, 'messages' | 'replyAt' | 'reply' | 'reply_by' | 'replyIs' | 'state'>, turn: { after?: string; upTo: string } | undefined, saw: (m: ThreadMessage) => boolean, also?: (m: ThreadMessage) => boolean, full = false, held = true): string[] {
+export function partMessageIds(t: Pick<OrgThread, 'messages' | 'replyAt' | 'reply' | 'reply_by' | 'replyIs' | 'state'>, turn: TurnSpan | undefined, saw: (m: ThreadMessage) => boolean, also?: (m: ThreadMessage) => boolean, full = false, held = true): string[] {
   const his = turnMessages(t, turn, saw);
   const now = new Set(his.filter((m) => !isInterim(m)).map((m) => m.id));
   const owed = new Set(full ? owedBefore(t, turn, saw).filter((m) => !!m.arrivedAt || !his.some(asksOwnAnswer)).map((m) => m.id) : []);
@@ -160,7 +167,7 @@ function gaveNews(m: ThreadMessage & { replies?: ReadonlyArray<Pick<ThreadReply,
  * after its own turn, or one outside every later turn's window, kept no answer, and the overdue
  * recheck kept sending the node back to a thread it had answered. Pure.
  */
-export function owedBefore(t: Pick<OrgThread, 'messages' | 'replyAt' | 'reply' | 'reply_by' | 'replyIs'>, turn: { after?: string; upTo: string } | undefined, saw: (m: ThreadMessage) => boolean): ThreadMessage[] {
+export function owedBefore(t: Pick<OrgThread, 'messages' | 'replyAt' | 'reply' | 'reply_by' | 'replyIs'>, turn: TurnSpan | undefined, saw: (m: ThreadMessage) => boolean): ThreadMessage[] {
   // No start of the turn known (a new session's first turn): what it read is not known either, and a loss is
   // acceptable where a wrong filing is not (review round 2, M2).
   if (!turn?.after) return [];
@@ -174,7 +181,9 @@ export function owedBefore(t: Pick<OrgThread, 'messages' | 'replyAt' | 'reply' |
   // there for these words to be meant for. An older one keeps repro C (owedPlain).
   const newest = [...t.messages].reverse().find(asksAnswer);
   const last = newest && !newest.answer && asksOwnAnswer(newest) ? newest : undefined;
-  return t.messages.filter((m) => m.at <= readTo && m.at <= turn.upTo && saw(m) && (m === last || owedPlain(t, m, full)));
+  // One in the span another turn read is that turn's to answer.
+  const others = (m: ThreadMessage): boolean => !!turn.read && m.at > turn.after! && !turn.read.includes(m.id);
+  return t.messages.filter((m) => m.at <= readTo && m.at <= turn.upTo && saw(m) && !others(m) && (m === last || owedPlain(t, m, full)));
 }
 
 /**

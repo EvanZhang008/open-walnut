@@ -140,7 +140,9 @@ describe('late turn ends heard together', () => {
     const TURN_ROWS = 3
     fake.near.set(sid(0), 2); fake.near.set(sid(1), TURN_ROWS); fake.near.set(sid(2), TURN_ROWS + 1); fake.near.set(sid(3), 3); fake.near.set(sid(4), TURN_ROWS + EDGE_ROWS)
     const got = [await lateOf(0, 2), await lateOf(1, 2), await lateOf(2, 2), await lateOf(3, 1), await lateOf(4, 2)]
-    expect(got).toEqual(wide)
+    // The lines sent in around the turn (`his.other`) are those the read holds; the turn's own are the same in both.
+    const own = (all: typeof got) => all.map((l) => (l?.his ? { ...l, his: { own: l.his.own } } : l))
+    expect(own(got)).toEqual(own(wide))
     const asked = (k: number) => fake.reads.filter((r) => r.sid === sid(k)).map((r) => r.bytes)
     for (const k of [0, 1, 2, 3]) expect(asked(k), `session ${k}`).toEqual([LATE_FIRST_READ_BYTES, TAIL_READ_BYTES])
     expect(asked(4)).toEqual([LATE_FIRST_READ_BYTES])
@@ -296,7 +298,7 @@ describe('late turn ends heard together', () => {
     const cutRun = lateTurnMessages({ sessionId: sid(0), task, result: words(0, 2), ...streamed }, endMs(1), endMs(2))
     await step(TURN_READ_MS + 100)
     expect(asked(0)).toEqual([LATE_FIRST_READ_BYTES])
-    expect(await cutRun).toEqual({ ...streamed, earlierUnread: true, replyRow: { unread: true } })
+    expect(await cutRun).toEqual({ ...streamed, earlierUnread: true, replyRow: { unread: true }, his: null })
     // A short read of 5 s leaves 3 s: a wide read of 4 s runs out of it, never the 8 s of a deadline of its own.
     fake.delayMs = 5_000; fake.wideDelayMs = 4_000
     const p = lateOf(1, 2)

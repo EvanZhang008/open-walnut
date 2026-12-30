@@ -395,6 +395,37 @@ between, the same end heard again across a restart, a late result's phase and no
 his between an end and its hearing) and `tests/e2e/reply-card-late-order.test.ts` (an older end's
 read finishing last, late then late and late then live).
 
+### A turn answers what it read (2026-12-30)
+
+Rule: a reply stands only under the messages its own turn read. Where that cannot be told, the message stays unanswered:
+the user sees an unanswered message and can ask again, while one called answered by words about something else is lost.
+
+A turn's messages used to be named by a span of time: from what the end before it read to its own end. That holds while the
+leader hears every end as it happens. When its link to the host is down, several turns end unheard, and the end written first
+after it comes back is often the newest (a follow-up's settle is dated when it is heard and reads no transcript). Its span
+held the messages of all of them, so they joined its line's thread and got its words, the turns that had answered them were
+filed afterwards as older ends and found no message, and the next answer on that thread filled every one again.
+
+So `turnEndedWith` names the messages the turn read (`ReplyTurn.read`, `src/core/org/turn-read-his.ts` `turnReadOf`) wherever
+the span may hold more than one turn. The evidence, best first: the session's transcript (his line is a row of this turn or of
+another, `turn-lines-durable.ts` `hisRowsOf`); the order the leader heard the CLI take lines and end turns
+(`src/providers/lines-taken-since.ts` `takenByTurn`); an end known between his message and this end, which makes it no
+message of this turn. An end that failed or said nothing counts in none of these: it answered nothing, and the next one that
+speaks does (`turn-ends.ts` `endSaid`). With no evidence the span is one turn. `inReplyTurn` and `turnMessages` read the names, so every
+reader of a turn (the join, the parts, held back answers) follows them.
+
+- **A message another turn read** stays held as chat until that turn's own end places it (`how: other_turn`), also when that end
+  is filed behind a newer one, which moves no state: the newer reply says where the card stands. Once no late end is left to
+  be read, it is chat, unanswered (`thread-for-now.ts` `leftBehind`).
+- **`thread_create` from chat** leaves out his held chat an end came after, unless the CLI took it since the last end; a
+  message named by its number is always taken.
+- **`thread_split` by an agent** leaves an answer behind that messages which stay share (`sharedAnswerStays`): the one that goes is
+  a question with no answer, and the call's reply says so (`answer_stayed`). An answer of its own goes with it, and the user's
+  own Branch out keeps what he saw.
+
+Tests: `tests/core/org/turn-read-his.test.ts` (the evidence and its order), `tests/e2e/turn-reads-after-gap.test.ts` (a real
+server: the newest of three ends written first, no transcript to read, several messages one turn read together).
+
 ## Requests and replies: the new model's storage (2026-12-08)
 
 The first step of the new Threads model (a thread starts with a request; every reply of the node

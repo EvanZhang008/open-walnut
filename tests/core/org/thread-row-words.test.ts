@@ -237,7 +237,7 @@ describe('every match of a thread message against a chat row goes through the on
   }
 
   it('the one function reads the row; rowMatches and the resend read go through it', () => {
-    expect(sites(/\bhisWordsInRow\(/g)).toEqual(['src/core/org/thread-elsewhere.ts hisChatSince', 'src/core/org/thread-row-words.ts rowMatches'])
+    expect(sites(/\bhisWordsInRow\(/g)).toEqual(['src/core/org/thread-elsewhere.ts hisChatSince', 'src/core/org/thread-row-words.ts rowHolds', 'src/core/org/thread-row-words.ts rowMatches'])
     const src = read('src/core/org/thread-answer-rows.ts')
     const resend = src.slice(src.indexOf('export function resendsMessage('), src.indexOf('function resentAfter('))
     expect(resend).toMatch(/rowMatches\(\{ role: 'user', text: [^}]*\}, m, \{ whole: true \}\)/)
@@ -248,6 +248,7 @@ describe('every match of a thread message against a chat row goes through the on
   const ROW_MATCHERS: Record<string, string> = {
     'src/core/org/thread-answer-rows.ts rowsOfMessages': 'the answers job and its turn-over count (answersFromRows, turnsOver): which row is his message',
     'src/core/org/thread-answer-rows.ts resendsMessage': 'a resend note\'s item, as a row of its own',
+    'src/core/org/turn-read-his.ts placedIn': 'which row of the transcript is his message: a row of this turn, or of another',
     'src/core/org/reply-thread-index.ts holds': 'a served row carries the thread of the message it is',
     'src/core/org/reply-queued.ts readsAs': 'a queued line no id links: the one unanswered message of his with its words (a queue row, never a chat row); the fence and whether the CLI took his message (queueFateOf) both read this placement',
   }
@@ -316,7 +317,8 @@ describe('every match of a thread message against a chat row goes through the on
     'src/core/org/thread-answer-reach.ts': 'how far back a read reached: the oldest row\'s time only, never a row\'s words',
     'src/core/org/thread-answer-row-cache.ts': 'keeps the rows a read paged back through for the next read: their times and places, never a row\'s words',
     'src/core/org/reply-thread-index.ts': 'the history index: a served row\'s thread, his rows through rowMatches',
-    'src/core/org/turn-lines-durable.ts': 'a late turn\'s own reply rows from the transcript, by the turn rule: never matched to a thread message',
+    'src/core/org/turn-lines-durable.ts': 'a late turn\'s own reply rows from the transcript, by the turn rule, and the lines sent in, handed on: never matched to a thread message',
+    'src/core/org/turn-read-his.ts': 'the lines a turn read, through that match, after the queue row a line names',
   }
   /** Every function of those files (but the matcher's) that reads a text: its lines that read one, and why none compares his row with his message. */
   const TEXT_READS: Record<string, [number, string]> = {
@@ -332,6 +334,7 @@ describe('every match of a thread message against a chat row goes through the on
     'src/core/org/reply-thread-index.ts readIndex': [1, 'the head of an answer kept on a message'],
     'src/core/org/reply-thread-index.ts resolveReplyThreads': [1, 'the node\'s reply row against the answer kept from it, never his words'],
     'src/core/org/turn-lines-durable.ts textOf': [1, 'a reply row\'s words as the session wrote them, its lines in place'],
+    'src/core/org/turn-lines-durable.ts sent': [1, 'the lines sent into the session, handed on (turn-read-his.ts): matched to no message'],
   }
 
   it('every file of the threads code that gets transcript rows is listed', () => {

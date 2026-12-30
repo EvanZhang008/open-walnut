@@ -40,7 +40,7 @@ import { endpointWaitEnabled } from '../sessions/endpoint-unreachable.js';
 import { isAwaitingTurnEnd } from '../sessions/self-complete-stop.js';
 import { agentMemoryPrompt, applyAgentMemoryAnswer, keepsAgentMemory, readAgentMemoryField, splitAgentMemory } from '../sessions/agent-memory.js';
 import { setReportPending, __resetReportPending } from '../sessions/report-pending.js';
-import { lastTurnEnd, latestEnd, noteTurnEnd, persistTurnEnd, resetTurnEnds, SAME_END_MS, settledEndAt, turnBegan } from '../sessions/turn-ends.js';
+import { endSaid, lastTurnEnd, latestEnd, noteTurnEnd, persistTurnEnd, resetTurnEnds, SAME_END_MS, settledEndAt, turnBegan } from '../sessions/turn-ends.js';
 import { settleAnnouncer } from '../sessions/turn-end-announcers.js';
 import { detachTurnWork } from './detached-turn-work.js';
 import { armStatusQuestion, cancelStatusQuestion, statusQuestionOwns, applyStatusAnswer, routerScopedStatus } from '../sessions/status-question.js';
@@ -1506,7 +1506,7 @@ export const turnCompleteTriageHook: SessionHookDefinition = {
       const at = Number.isFinite(parsed) ? parsed : Date.now();
       const newest = latestEnd(p.sessionId, p.session);
       const outrun = newest !== undefined && newest - at >= SAME_END_MS;
-      noteTurnEnd(p.sessionId, at);
+      noteTurnEnd(p.sessionId, at, endSaid(p));
       const prevEnded = turnBegan(p.sessionId, p.session, at);
       // The record keeps the session's newest ends (turn-ends.ts): an outrun end is older than them.
       if (!outrun) void persistTurnEnd(p.sessionId, at, prevEnded);
@@ -1515,7 +1515,7 @@ export const turnCompleteTriageHook: SessionHookDefinition = {
       // Handed on, not awaited: the read waits its turn among its host's (LATE_READS_AT_ONCE) and the
       // write in the session's queue, each bounded there; awaiting them held this hook past its own
       // bound whenever a link came back with many ends (detached-turn-work.ts, 2026-12-15).
-      detachTurnWork({ what: 'late turn end', sessionId: p.sessionId, taskId: p.taskId, traceId: p.traceId }, () => inEndOrder(p.sessionId, at, lateTurnMessages(p, prevEnded, at), ({ replies, replyIds, earlierUnread, replyRow }) => turnEndedWith({ task: p.task, sessionId: p.sessionId, reply: p.result, ...(replies ? { replies } : {}), ...(replyIds ? { replyIds } : {}), ...(p.turnGen !== undefined ? { turnGen: p.turnGen } : {}), ...(p.event !== EventNames.SESSION_RESULT ? { settledBy: p.settledBy ?? 'settle' } : {}), ...(p.wordsHeard ? { wordsHeard: true } : {}), ...(p.reread ? { reread: true } : {}), ...(p.endedOnError ? { endedOnError: true } : {}), endedAt: new Date(at).toISOString(), ...(prevEnded !== undefined ? { prevEndedAt: new Date(prevEnded).toISOString() } : {}), ...(p.withheld ? { withheld: true } : {}), ...(outrun ? { outrun: true } : {}), ...(earlierUnread ? { earlierUnread: true } : {}), ...(replyRow ? { replyRow } : {}), ...(p.session ? { record: p.session } : {}), trace: p.traceId })));
+      detachTurnWork({ what: 'late turn end', sessionId: p.sessionId, taskId: p.taskId, traceId: p.traceId }, () => inEndOrder(p.sessionId, at, lateTurnMessages(p, prevEnded, at), ({ replies, replyIds, earlierUnread, replyRow, his }) => turnEndedWith({ task: p.task, sessionId: p.sessionId, reply: p.result, ...(replies ? { replies } : {}), ...(replyIds ? { replyIds } : {}), ...(p.turnGen !== undefined ? { turnGen: p.turnGen } : {}), ...(p.event !== EventNames.SESSION_RESULT ? { settledBy: p.settledBy ?? 'settle' } : {}), ...(p.wordsHeard ? { wordsHeard: true } : {}), ...(p.reread ? { reread: true } : {}), ...(p.endedOnError ? { endedOnError: true } : {}), endedAt: new Date(at).toISOString(), ...(prevEnded !== undefined ? { prevEndedAt: new Date(prevEnded).toISOString() } : {}), ...(p.withheld ? { withheld: true } : {}), ...(outrun ? { outrun: true } : {}), ...(earlierUnread ? { earlierUnread: true } : {}), ...(replyRow ? { replyRow } : {}), ...(his !== undefined ? { his } : {}), ...(p.session ? { record: p.session } : {}), trace: p.traceId })));
       return;
     }
     // A follow-up end while the runner still holds work open (a helper, a detached command, a team):
@@ -1536,7 +1536,7 @@ export const turnCompleteTriageHook: SessionHookDefinition = {
     // (turn-ends.ts); a follow-up turn's own settle when it was heard (sessions/turn-end-announcers.ts).
     const settled = p.event !== EventNames.SESSION_RESULT;
     const boundAt = !settled || !settleAnnouncer(p.settledBy).datedAtIdle ? endedAt : settledEndAt(p.session, endedAt);
-    noteTurnEnd(p.sessionId, boundAt);
+    noteTurnEnd(p.sessionId, boundAt, endSaid(p));
     const prevEnded = turnBegan(p.sessionId, p.session, boundAt);
     void persistTurnEnd(p.sessionId, boundAt, prevEnded);
     // Whether it left him anything to read, for its lines' write and the question below (org/message-reactions.ts).

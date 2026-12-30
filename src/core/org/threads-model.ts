@@ -102,7 +102,7 @@ import { ackHoldsResult, lineMay, NO_LINE_REPLY } from './thread-known.js';
 import { reactionHomeClear } from './thread-agent-files.js';
 import { inReplyTurn, isPlainReaction, mergedState, wordsKey, type ReplyTurn } from './thread-question.js';
 import { mergedAway, mergeKeptOf, normalizeMergedRecord, threadsAfterMerge, validMerged } from './thread-merged-record.js';
-import { carryAnswer, normalizedAnswerOff, takeAnswerOff } from './thread-answer-off.js';
+import { carryAnswer, normalizedAnswerOff, sharedAnswerStays, takeAnswerOff } from './thread-answer-off.js';
 import { fileAnswer, THREAD_ANSWER_MAX, verifiedSource, withSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
 import { isTold, normalizeRequestFields, numberedHolds, stillHis, validTno, type RequestThread } from './thread-requests.js';
 import { asideNow } from './thread-message-fields.js';
@@ -2053,6 +2053,8 @@ export interface MergeOptions {
   replyTurn?: ReplyTurn;
   /** The turn's line for the kept card is written after this merge and says where the card stands: until then his words wait for their answer (mergeThreads `turn`). */
   lineToCome?: boolean;
+  /** The reply that answers his words is older than what the kept card says now (an end filed behind a newer one): its state stays. */
+  stateStays?: boolean;
   /** False: the merged thread leaves no record (a thread made in the same write only to carry one message on). */
   record?: boolean;
   /**
@@ -2145,7 +2147,7 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   // thread merged into one that is not would follow again.
   const quoteKept = [into.quoteKept, from.quoteKept].filter((k): k is QuoteKept => !!k).sort((a, b) => a.at.localeCompare(b.at))[0];
   // With the turn's line still to come, only that line says answered.
-  const turn = mergedState(from, into, opts.lineToCome ? undefined : opts.replyTurn);
+  const turn = opts.stateStays ? {} : mergedState(from, into, opts.lineToCome ? undefined : opts.replyTurn);
   // The turns that wrote `from` wrote this thread from now on: their replies list it (turn-wrote.ts).
   const turnWrites = mergedTurnWrites(into.turnWrites, from.turnWrites);
   // A thread of its own came in, not a chat message filed onto the card.
@@ -2445,10 +2447,12 @@ export function withoutMessages(cur: OrgThread, going: ReadonlySet<string>, by: 
 export function splitThreadMessage(file: ThreadsFile, threadId: string, messageId: string, by: ThreadWriter, at: string, newId?: string, lang: LetterLang = 'en', opts: SplitOptions = {}): { file: ThreadsFile; thread: OrgThread; from: OrgThread; closedFrom: boolean; undo?: boolean } {
   file = stampLegacyReplyAt(file);
   const found = find(file, threadId);
-  const cur = preserveReaction(found);
-  const msg = cur.messages.find((m) => m.id === messageId);
-  if (!msg) throw new ThreadError('no_message', 404, `No message ${messageId} in thread ${threadId}.`);
-  const going = new Set([messageId, ...(opts.along ?? []).filter((id) => cur.messages.some((m) => m.id === id))]);
+  const was = preserveReaction(found);
+  if (!was.messages.some((m) => m.id === messageId)) throw new ThreadError('no_message', 404, `No message ${messageId} in thread ${threadId}.`);
+  const going = new Set([messageId, ...(opts.along ?? []).filter((id) => was.messages.some((m) => m.id === id))]);
+  // An answer that others of his here share is this thread's: an agent that takes one of them elsewhere leaves it (thread-answer-off.ts). His own Branch out keeps what he saw.
+  const cur = by === 'human' ? was : { ...was, messages: sharedAnswerStays(was.messages, going, by, at) };
+  const msg = cur.messages.find((m) => m.id === messageId)!;
   const from = withoutMessages(cur, going, by, at);
   // The first message names a thread Walnut titled: it follows the message that is now first.
   if (!from.titled && from.messages.length) from.title = fallbackTitle(from.messages[0].text, lang);

@@ -21,7 +21,7 @@ let order = 0
 /** By session, by row id: the row, and its place in the order it was last taken in (a line sent again is taken again). */
 const taken = new Map<string, Map<string, { row: TakenRow; at: number }>>()
 /** By the end's event (BusEvent.traceId): its place in the same order. */
-const ends = new Map<string, { sid: string; at: number; turn?: number }>()
+const ends = new Map<string, { sid: string; at: number; turn?: number; mute?: true }>()
 
 /** The CLI took these rows' line (ClaudeCodeSession.settleTakenLine; session-message-queue.ts markProcessing and markNextProcessing for one that never says so). */
 export function noteLinesTaken(sessionId: string, rows: readonly TakenRow[]): void {
@@ -35,8 +35,8 @@ export function noteLinesTaken(sessionId: string, rows: readonly TakenRow[]): vo
 }
 
 /** A turn's end is heard. Called while its event is emitted, before the CLI's next word is read. `turn`: its generation, when the event says it. */
-export function noteEndHeard(trace: string, sessionId: string, turn?: number): void {
-  ends.set(trace, { sid: sessionId, at: ++order, ...(turn !== undefined ? { turn } : {}) })
+export function noteEndHeard(trace: string, sessionId: string, turn?: number, said = true): void {
+  ends.set(trace, { sid: sessionId, at: ++order, ...(turn !== undefined ? { turn } : {}), ...(said ? {} : { mute: true as const }) })
   if (ends.size > ENDS_MAX) ends.delete(ends.keys().next().value!)
 }
 
@@ -52,6 +52,18 @@ export function takenSinceEnd(sessionId: string, trace: string | undefined): Tak
  * said again (a settle after its result) counts where it was first heard: the CLI may be on his next line by then.
  */
 export function takenBeforeLastEnd(sessionId: string): string[] {
+  const last = lastEndOf(sessionId)
+  return [...(taken.get(sessionId) ?? [])].filter(([, t]) => t.at < last).map(([id]) => id)
+}
+
+/** The ids of the rows it took since its last turn that said something ended: what the turn it is in now answers. */
+export function takenSinceLastEnd(sessionId: string): Set<string> {
+  const last = saidTurns(sessionId).at(-1)?.from ?? 0
+  return new Set([...(taken.get(sessionId) ?? [])].filter(([, t]) => t.at > last).map(([id]) => id))
+}
+
+/** The place its newest turn's end was first heard in; 0 with none heard. */
+function lastEndOf(sessionId: string): number {
   let last = 0
   const turns = new Set<number>()
   for (const e of ends.values()) {
@@ -59,7 +71,34 @@ export function takenBeforeLastEnd(sessionId: string): string[] {
     if (e.turn !== undefined) turns.add(e.turn)
     last = e.at
   }
-  return [...(taken.get(sessionId) ?? [])].filter(([, t]) => t.at < last).map(([id]) => id)
+  return last
+}
+
+/**
+ * The turns of `sessionId` heard to end, in order: where each was first heard (`from`), and its ends. One turn's end said again
+ * (a settle after its result) is the same turn; a turn number met again after another turn's end is a new process's. One
+ * whose ends said nothing (cut off, failed) answered none of his lines: the next turn that says something does.
+ */
+function turnsHeard(sessionId: string): Array<{ from: number; turn?: number; said: boolean; traces: Set<string> }> {
+  const out: ReturnType<typeof turnsHeard> = []
+  for (const [trace, e] of [...ends].filter(([, x]) => x.sid === sessionId).sort((a, b) => a[1].at - b[1].at)) {
+    const last = out.at(-1)
+    if (last && e.turn !== undefined && last.turn === e.turn) { last.traces.add(trace); last.said ||= !e.mute }
+    else out.push({ from: e.at, ...(e.turn !== undefined ? { turn: e.turn } : {}), said: !e.mute, traces: new Set([trace]) })
+  }
+  return out
+}
+const saidTurns = (sessionId: string) => turnsHeard(sessionId).filter((t) => t.said)
+
+/**
+ * The ids of the rows `sessionId`'s CLI took for the turn whose end is `trace`: since the last turn before it that said
+ * something ended, and before this one was first heard to. None for an end not known.
+ */
+export function takenByTurn(sessionId: string, trace: string | undefined): Set<string> {
+  const mine = trace === undefined ? undefined : turnsHeard(sessionId).find((t) => t.traces.has(trace))
+  if (!mine) return new Set()
+  const before = saidTurns(sessionId).filter((t) => t.from < mine.from).at(-1)?.from ?? 0
+  return new Set([...(taken.get(sessionId) ?? [])].filter(([, t]) => t.at > before && t.at < mine.from).map(([id]) => id))
 }
 
 /** Tests only: forget everything, as a restart does. */

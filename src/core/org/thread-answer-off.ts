@@ -16,6 +16,7 @@
  */
 import crypto from 'node:crypto';
 import { exchangesOf, type ViewThread } from './thread-view.js';
+import { markedAnswer } from './thread-said.js';
 
 export interface ThreadAnswerOff {
   /** When it was taken off, and by whom ('human', 'agent' or `task:<id>`). */
@@ -92,7 +93,34 @@ export function takeAnswerOff<T extends ViewThread<OffMessage> & { id: string; c
   if (answer.from === 'letter') return { code: 'bad_input', status: 409, message: `The answer under ${messageId} is your own reply in the letter he wrote in: Walnut did not pick it, so it stays.` };
   const exchange = exchangesOf(t).find((x) => x.messages.some((y) => y.id === messageId));
   if (exchange?.known) return { code: 'he_has_it', status: 409, message: `Thread ${t.id}: he reacted to the answer under ${messageId}, so it stays. Answer what he asks now in your reply.` };
+  return t.messages.map((x, k) => (k === i ? unanswered(m, answer, by, at) : x)) as T['messages'];
+}
+
+/** `m` with its answer `off` gone and the mark that keeps that reply from coming back. Pure. */
+function unanswered<M extends { answer?: unknown }>(m: M, off: { text: string; at: string; clipped?: boolean }, by: string, at: string): Omit<M, 'answer'> & { answerOff: ThreadAnswerOff } {
   const { answer: _gone, ...rest } = m;
-  const marked = { ...rest, answerOff: { at, by, replyAt: answer.at, sig: answerSig(answer.text, answer.clipped) } };
-  return t.messages.map((x, k) => (k === i ? marked : x)) as T['messages'];
+  return { ...rest, answerOff: { at, by, replyAt: off.at, sig: answerSig(off.text, off.clipped) } };
+}
+
+type SharedMessage = { id: string; answer?: { at: string; text: string; clipped?: boolean; from?: string }; answerOff?: ThreadAnswerOff; answerFiled?: string; replies?: ReadonlyArray<{ from: string; at: string; text: string }> };
+
+/**
+ * `messages` as an agent takes those of `going` out of their thread (thread_split): one reply that stands under some that go
+ * and some that stay was the answer said on this thread, so it stays here, and one that goes is a question with no answer
+ * until the agent gives it one: taken along, it would stand under his question on another card as words about something else.
+ * A reply all of whose messages go goes with them. Where the reply was kept under one that goes, the newest that stays holds
+ * it from now on (`answerFiled` off: thread-requests-replies.ts files the slot again). Pure.
+ */
+export function sharedAnswerStays<M extends SharedMessage>(messages: readonly M[], going: ReadonlySet<string>, by: string, at: string): M[] {
+  const says = (r: { at: string; text: string }): string => `${r.at} ${r.text}`;
+  const stays = new Map<string, string>(), held = new Set<string>();
+  for (const m of messages) { const a = markedAnswer(m); if (a && a.from !== 'letter' && !going.has(m.id)) stays.set(says(a), m.id); }
+  const out = messages.map((m) => {
+    const a = going.has(m.id) ? markedAnswer(m) : undefined, holder = a && stays.get(says(a));
+    if (!a || !holder) return m;
+    const { answerFiled: _filed, replies, ...rest } = unanswered(m, a, by, at), left = replies?.filter((r) => r.from !== 'answer' || says(r) !== says(a));
+    if (left && left.length < replies!.length) held.add(holder);
+    return { ...rest, ...(left?.length ? { replies: left } : {}) } as unknown as M;
+  });
+  return held.size ? out.map((m) => { if (!held.has(m.id)) return m; const { answerFiled: _again, ...rest } = m; return rest as M; }) : out;
 }

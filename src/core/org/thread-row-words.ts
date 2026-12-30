@@ -170,3 +170,11 @@ export function rowMatches(row: AnswerRow, m: Pick<FiledMessage, 'text' | 'image
   return squash(own) === squash(filed) || squash(row.text).includes(squash(projectUserText(own).text));
 }
 
+/** Does this chat row hold the message he filed as whole paragraphs beside others: messages that waited together go in as one row, a blank line between them. Pure. */
+export function rowHolds(row: AnswerRow, m: Pick<FiledMessage, 'text' | 'images' | 'via'>): boolean {
+  if (row.role !== 'user' || m.via === 'letter') return false;
+  const parts = (s: string): string => `\n${s.split(/\n\s*\n/).map(squash).filter(Boolean).join('\n')}\n`;
+  const his = parts(withoutFraming(filedWords(m)));
+  return his.trim() !== '' && parts(hisWordsInRow(row, true)?.text ?? '').includes(his);
+}
+

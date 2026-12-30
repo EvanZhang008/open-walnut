@@ -376,12 +376,12 @@ export async function noticeTurnEnds(notice: string, reply: string): Promise<num
  * card lines only, the turn's own end comes later (resultEnds). `gen`: the runner's turn the settle
  * names (runnerGen; null: an older host or server that names none). Answers when it ended.
  */
-export async function followupTurnEnds(notice: string, reply: string, opts: { as: 'snapshot' | 'followup'; streamed?: boolean; withheld?: true; gen?: number | null }): Promise<number> {
+export async function followupTurnEnds(notice: string, reply: string, opts: { as: 'snapshot' | 'followup'; streamed?: boolean; withheld?: true; gen?: number | null; host?: true }): Promise<number> {
   await writeChat([{ type: 'user', text: notice }, { type: 'assistant', text: reply }])
   if (opts.streamed !== false) bus.emit(EventNames.SESSION_TEXT_DELTA, { sessionId: flow.sid, taskId: flow.taskId, delta: reply, msgId: `msg-${seq}` }, ['main-ai'], { source: 'session-runner', urgency: 'urgent' })
   const at = Date.now()
   if (opts.as === 'followup') {
-    bus.emit(EventNames.SESSION_TURN_SETTLED, { sessionId: flow.sid, taskId: flow.taskId, source: 'followup-result', result: reply, ...genOf(opts.gen), ...(opts.withheld ? { withheld: true } : {}) }, ['*'], { source: 'session-runner' })
+    bus.emit(EventNames.SESSION_TURN_SETTLED, { sessionId: flow.sid, taskId: flow.taskId, source: 'followup-result', result: reply, ...genOf(opts.gen), ...(opts.withheld ? { withheld: true } : {}) }, ['*'], { source: opts.host ? 'host-channel' : 'session-runner' })
   } else await snapshotSettles({ gen: opts.gen })
   return at
 }

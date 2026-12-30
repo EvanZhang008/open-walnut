@@ -177,6 +177,9 @@ export async function inEndOrder<T>(sessionId: string, endedMs: number, read: Pr
   await done;
 }
 
+/** Late ends of `sessionId` are still being read: each has yet to file what its own turn answered. */
+export const lateEndsReading = (sessionId: string): boolean => !!reading.get(sessionId)?.length;
+
 /**
  * The words a turn end is read with (sessions/turn-end-announcers.ts). A result's own text, else the
  * last message the turn streamed (the same messages it hands as `replies`): a settle (`settledBy`, a

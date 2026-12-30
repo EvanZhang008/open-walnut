@@ -75,11 +75,16 @@ export function takenByOpen(threads: readonly OrgThread[], sid: string, waiting:
  * still being filed, the lines that turn had read: its own write puts them where its lines say, and a create at the next
  * turn's start took them first, so its answer had nowhere to go (2026-12-28). A message the session names by number (`named`) is its own word.
  */
-async function notForThisOpen(sid: string | null, named: boolean): Promise<ReadonlySet<string> | 'all'> {
+async function notForThisOpen(taskId: string, sid: string | null, named: boolean): Promise<ReadonlySet<string> | 'all'> {
   if (!sid) return 'all';
-  const [{ waitingRowIds }, { cardWriteRuns }, { takenBeforeLastEnd }] = await Promise.all([import('./reply-queued.js'), import('../sessions/status-thread-carded.js'), import('../../providers/lines-taken-since.js')]);
+  const [{ waitingRowIds }, { cardWriteRuns }, { takenBeforeLastEnd, takenSinceLastEnd }, { answeringEnds }, { readThreads }] = await Promise.all([import('./reply-queued.js'), import('../sessions/status-thread-carded.js'), import('../../providers/lines-taken-since.js'), import('../sessions/turn-ends.js'), import('./threads-store.js')]);
   const waiting = await waitingRowIds(sid);
-  return waiting === 'all' || named || !cardWriteRuns(sid) ? waiting : new Set([...waiting, ...takenBeforeLastEnd(sid)]);
+  if (waiting === 'all' || named) return waiting;
+  // His held chat an end that said something came after since he wrote it, unless the CLI took it after that end, was an earlier turn's, whose own
+  // end, heard late, places it (turn-read-his.ts): with the link to its host down no end had placed it yet.
+  const ends = answeringEnds(sid, null), now = takenSinceLastEnd(sid);
+  const older = (await readThreads(taskId)).threads.filter(heldAsChat).flatMap((t) => t.messages.filter((m) => m.sid === sid && m.key && !now.has(m.key) && ends.some((e) => e > Date.parse(m.at))).map((m) => m.key!));
+  return new Set([...waiting, ...(cardWriteRuns(sid) ? takenBeforeLastEnd(sid) : []), ...older]);
 }
 
 /** His message's own number on this node (#N), as a line's continues names it: none for another node's number. */
@@ -217,7 +222,7 @@ export function chatOpenedWords(o: ChatOpened, tldrAsked: string): string {
 export async function attachChat(taskId: string, intoId: string, by: ThreadWriter, source?: { sid: string; host?: string }, replay = false, pick?: readonly number[]): Promise<ChatOpened> {
   const [store, model] = await Promise.all([import('./threads-store.js'), import('./threads-model.js')]);
   const sid = source && !replay ? source.sid : null;
-  const waiting = await notForThisOpen(sid, !!pick?.length);
+  const waiting = await notForThisOpen(taskId, sid, !!pick?.length);
   const file = await store.readThreads(taskId);
   const into = file.threads.find((t) => t.id === model.threadIdNow(file, intoId));
   if (!into || into.closed || into.movedTo) throw new model.ThreadError(into ? 'thread_closed' : 'no_thread', into ? 409 : 404, `${intoId} is no open thread of this node: name one of open_threads as "into", or give "separate_reason" to open a new one.`);
@@ -264,7 +269,7 @@ export const freshForChat = (input: ChatOpenInput, by: ThreadWriter, at: string,
 export async function openChatThread(taskId: string, input: ChatOpenInput, by: ThreadWriter, source?: { sid: string; host?: string }, replay = false, pick?: readonly number[]): Promise<ChatOpened> {
   const [store, model] = await Promise.all([import('./threads-store.js'), import('./threads-model.js')]);
   const sid = source && !replay ? source.sid : null;
-  const waiting = await notForThisOpen(sid, !!pick?.length);
+  const waiting = await notForThisOpen(taskId, sid, !!pick?.length);
   const at = new Date().toISOString();
   const fresh = (): OrgThread => freshForChat(input, by, at, source, input.id ?? model.newThreadId());
   return store.writeThreadsFor(taskId, (cur) => {

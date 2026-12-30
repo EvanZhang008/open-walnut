@@ -520,7 +520,7 @@ const SPLIT_INPUT = {
   task: TASK_ARG,
 }
 
-type SplitAnswer = { thread: ThreadView; from?: ThreadView; from_closed?: boolean; merged_into?: string; already_split?: boolean }
+type SplitAnswer = { thread: ThreadView; from?: ThreadView; from_closed?: boolean; merged_into?: string; already_split?: boolean; answer_stayed?: boolean }
 
 /** What became of a split's `title`: `thread` is the thread with it; `words` say why it was not applied. */
 interface SplitTitle { thread?: ThreadView; words: string }
@@ -612,6 +612,7 @@ defineOp({
       return withOutcome(marked(), `Already done: ${String(args.message)} is its own thread ${body.thread.id}${named}.${titleWords}`, giveTitle(' if it has none'))
     }
     const source = splitSourceWords(body.from, body.from_closed === true)
+      + (body.answer_stayed === true ? ' The answer it shared with his other messages there stayed there: this one has none yet.' : '')
     const ignored = notAppliedWords(given, body)
     if (ignored.keys.length) {
       return withOutcome(marked(ignored.keys), `The message is its own thread now: ${body.thread.id}${named}.${source} ${ignored.words}${titleWords}`,

@@ -153,9 +153,9 @@ describe('M1: the older end\'s transcript read finishes after the newer end is h
       const file = await readThreads(flow.taskId)
       expect(readBefore(SID)).toBe(file.threads.flatMap((t) => t.messages).find((m) => m.text === `And how cold should the shed be (${newer})?`)!.at)
       expect(Math.abs(Date.parse(turnAgain(SID, { sid: SID, upTo: new Date(Date.now() + 60_000).toISOString() }).filedAt!) - e2)).toBeLessThan(1000)
-      // Each end in order settles once and records its lines once; an outrun one does neither, and its line is told.
+      // Each end settles once (an outrun one only what it read itself: thread-for-now.ts outrunSettles), and one in order records its lines once; an outrun one's line is told.
       const ends = newer === 'late' ? 2 : 1
-      expect(ran.settle.filter((s) => s === SID).length - settles).toBe(ends)
+      expect(ran.settle.filter((s) => s === SID).length - settles).toBe(2)
       expect(ran.carded.filter((t) => t === flow.taskId).length - carded).toBe(ends)
       expect(newerTold() - told).toBe(newer === 'live' ? 1 : 0)
     }, 120_000)
