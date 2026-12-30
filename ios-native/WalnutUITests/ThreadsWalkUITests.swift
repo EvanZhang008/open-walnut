@@ -188,9 +188,8 @@ final class ThreadsWalkUITests: XCTestCase {
 
     private func typeAReply() {
         let id = "org.thread.followUp.\(D.long)", input = element("\(id).input")
-        let reply = card(D.long).buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "org.thread.box.reply", "Two hinges")).firstMatch
-        guard bring(reply, "reply-key") else { return }
-        reply.tap()
+        guard bring(input, "the-cards-field") else { return }
+        input.tap()
         guard keyboardComes(app), input.exists else { return missing("keyboard-in-the-reply-field") }
         rest(1)
         shot("reply-field-open")

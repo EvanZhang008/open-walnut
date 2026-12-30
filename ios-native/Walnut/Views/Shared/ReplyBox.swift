@@ -57,6 +57,8 @@ struct ReplyBox: View {
     var focusRequest = 0
     /// He left the field (the keyboard went).
     var onLeave: (() -> Void)? = nil
+    /// He left it with nothing in it, and nothing of its own (its picker, a take) had him leave: the owner may put it away.
+    var onEmpty: (() -> Void)? = nil
     /// Beside options (`AnswerFields`): an option pressed takes this box's words with it.
     var answers: AnswerFields? = nil
     /// Words this box sent, while they still stand where he typed them (a card his answer greyed).
@@ -78,6 +80,8 @@ struct ReplyBox: View {
     @Environment(\.orgCardID) private var card
     @State private var fieldRow = OrgThreadFeedHold.fieldKey(UUID().uuidString)
     @State private var focused = false
+    /// Its picture picker took the focus: it comes back with a picture, or with none.
+    @State private var picking = false
     @State private var sending = false
     /// What was read and is on its way: it stays in the draft till the answer, and the field shows only what
     /// he writes after it (2026-12-25: a second after Send the same words stood on the card and here).
@@ -222,12 +226,23 @@ struct ReplyBox: View {
             if holds, let drew { drafts.begins(draftKey, on: drew(), anew: onItsWay != nil) }
         }
         .onChange(of: focused) { _, isFocused in
-            if isFocused { OrgThreadsPerf.tapped(); suggest.prefetchCommands() } else { onLeave?() }
+            if isFocused { OrgThreadsPerf.tapped(); picking = false; suggest.prefetchCommands() } else { onLeave?(); leftEmpty() }
         }
         .onChange(of: letsGo) { _, away in if away, focused { focused = false } }
         .onChange(of: focusRequest) { _, _ in if !letsGo, !inert { focused = true } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(idPrefix)
+    }
+
+    /// A moment later: a key of its own he pressed has said by then why the keyboard went.
+    private func leftEmpty() {
+        guard let onEmpty else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !focused, !picking, !sending, !gate.isDictating, !gate.isWaiting,
+                  drafts.draft(draftKey).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, drafts.images(draftKey).isEmpty else { return }
+            onEmpty()
+        }
     }
 
     private var fieldBesideKeys: some View {
@@ -237,7 +252,7 @@ struct ReplyBox: View {
             if acceptsPictures {
                 ReplyPictureButton(
                     images: pictures, notice: $pictureNotice, idPrefix: idPrefix,
-                    disabled: blocked, onWillPresent: { field.endEditing() }
+                    disabled: blocked, onWillPresent: { picking = true; field.endEditing() }
                 )
                 .modifier(ReplyBoxKeyShown(shown: keysShown))
             }

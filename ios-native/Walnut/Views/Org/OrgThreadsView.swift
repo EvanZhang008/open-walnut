@@ -2596,7 +2596,15 @@ struct OrgThreadCard: View {
                 return true
             },
             field: { b, readsNothing, focus, send in replyField(b, readsNothing: readsNothing, focus: focus, send: send) },
-            canReply: canFollowUp)
+            canReply: canFollowUp, cardField: cardFieldBox)
+    }
+
+    /// The conversation the card's own field stands for with nothing typed in it, whatever he acknowledged since:
+    /// an Acknowledge never brings another field in under his finger. Nil beside an open decision, which it answers.
+    private var cardFieldBox: String? {
+        guard canFollowUp, !closed, !boxFieldsOn, ServerClientSettings.shared.isOn(OrgThreadBoxes.boxInputID),
+              case .conversation(let b, _) = OrgKeysBelow.fieldTarget(boxes, open: decisionLock, lock: nil, greyed: []) else { return nil }
+        return b.key
     }
 
     /// Where the words in the card's own field go now, and what they would be fixed on if begun now.
@@ -2644,7 +2652,7 @@ struct OrgThreadCard: View {
                 draftFamily: (OrgThreadFollowUpDraft.prefix, OrgThreadFollowUpDraft.kept),
                 busy: OrgThreadFollowUpSends.shared.inFlight.contains(card),
                 failureNote: "Not sent. Your words and pictures are still here.",
-                requiresWords: false, failureWords: boxRefusals[b.key], focusRequest: focus, answers: answerFields, drew: { t.drawn_to }
+                requiresWords: false, failureWords: boxRefusals[b.key], focusRequest: focus, onEmpty: { send(.left) }, answers: answerFields, drew: { t.drawn_to }
             ) { text, images in
                 guard OrgThreadFollowUpSends.shared.begin(card, from: draft) else { return false }
                 defer { OrgThreadFollowUpSends.shared.end(card) }

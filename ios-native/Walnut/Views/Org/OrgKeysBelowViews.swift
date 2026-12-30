@@ -143,6 +143,8 @@ struct OrgBoxBelow {
     let field: (OrgThreadBoxes.Box, _ readsNothing: Bool, _ focus: Int, _ send: @escaping (OrgThreadBoxSend) -> Void) -> AnyView
     /// Something takes his words (the node has a chat).
     let canReply: Bool
+    /// The conversation the card's own field, drawn under them all, takes the words of; nil: none, or it draws no field.
+    var cardField: String? = nil
 }
 
 /// The last row of a conversation: its status at the left, its keys at the right; on two lines when

@@ -50,7 +50,7 @@ struct OrgThreadBoxStack: View {
     /// What a conversation's height comes from: its words, whether it is drawn as read or as a line, its heading
     /// and what his replies in it name.
     private struct Drawn: Equatable {
-        let row: OrgThreadBoxes.Box; let read: Bool; let line: Bool; let plain: Bool; let place: OrgThreadHeadings.Place?; let replyTo: [String: String]
+        let row: OrgThreadBoxes.Box; let read: Bool; let line: Bool; let plain: Bool; let place: OrgThreadHeadings.Place?; let replyTo: [String: String]; let fieldHere: Bool; let last: Bool
     }
     @State private var earlierOpen = false
     @Environment(\.orgFeedHold) private var list
@@ -123,6 +123,19 @@ struct OrgThreadBoxStack: View {
             case .run(let run): return his.isOpen(run.map(\.key)) ? run : []
             }
         }, in: requests)
+    }
+
+    /// The boxes standing open that hold an input box at their bottom (`OrgThreadHeadings.fields`), and the one right
+    /// over the card's own field where that takes the same words.
+    private func fields(_ rows: [OrgBoxRow], _ inPlace: OrgDrawnOpen.Boxes?) -> (at: Set<String>, under: String?) {
+        guard let below, below.canReply else { return ([], nil) }
+        let whole = rows.compactMap { r -> OrgThreadBoxes.Box? in
+            guard case .one(let b, _) = r else { return nil }
+            let line = (inPlace?.lines.contains(b.key) ?? true) && b.over == nil && status(b).map { OrgKeysBelow.quiet(b, status: $0) } == true
+            return line && !stayedBoxes.contains(OrgAckStay.stayKey(b)) ? nil : b
+        }
+        return (OrgThreadHeadings.fields(whole, in: OrgThreadHeadings.requests(of: thread), cardField: below.cardField),
+                below.cardField == whole.last?.key ? below.cardField : nil)
     }
 
     private func status(_ b: OrgThreadBoxes.Box) -> OrgKeysBelow.Status? {
@@ -244,15 +257,15 @@ struct OrgThreadBoxStack: View {
 
     /// One conversation. `read`: behind Earlier before its keys were at the bottom. `line`: one line till he opens it.
     @ViewBuilder
-    private func conversation(_ b: OrgThreadBoxes.Box, read: Bool, line: Bool, slot: OrgCardStream.Slot?, plain: Bool, place: OrgThreadHeadings.Place?) -> some View {
+    private func conversation(_ b: OrgThreadBoxes.Box, read: Bool, line: Bool, slot: OrgCardStream.Slot?, plain: Bool, place: OrgThreadHeadings.Place?, fieldHere: Bool = false, last: Bool = false) -> some View {
         let live = liveIn(b, slot), replyTo = replyTo(b)
         if live != nil || !b.onlyPicked {
             // Its views only while it is near his screen (`OrgCardWindow`).
-            OrgWindowed(window: cardWindow, key: "\(windowKey)\n\(b.key)", thread: thread.id, shows: Drawn(row: b, read: read, line: line, plain: plain, place: place, replyTo: replyTo),
+            OrgWindowed(window: cardWindow, key: "\(windowKey)\n\(b.key)", thread: thread.id, shows: Drawn(row: b, read: read, line: line, plain: plain, place: place, replyTo: replyTo, fieldHere: fieldHere, last: last),
                         held: live != nil, identifier: "org.thread.box.\(b.kind.rawValue)", card: windowKey) {
                 OrgThreadBoxRow(thread: thread, box: b.drawn, name: name, now: now, busy: busy, earlier: read, taskOf: taskOf, onEdit: onEdit,
                                 live: live, focus: $keyFocus, field: fieldOf(b), below: below, choices: below == nil ? nil : choicesOf(b),
-                                choseWord: choseWord, carried: read ? carriedAck(b) : nil, asLine: line, plain: plain, place: place, replyTo: replyTo)
+                                choseWord: choseWord, carried: read ? carriedAck(b) : nil, asLine: line, plain: plain, place: place, replyTo: replyTo, fieldHere: fieldHere, underCardField: last)
                     // The decision box greys under its own key (his choice), every other box under its Acknowledge's.
                     .modifier(OrgAckStayBoxLook(on: stayedBoxes.contains(OrgAckStay.stayKey(b)), fading: fadingBoxes.contains(OrgAckStay.stayKey(b)),
                                                 followed: followedBoxes.contains(OrgAckStay.stayKey(b))))
@@ -296,11 +309,11 @@ struct OrgThreadBoxStack: View {
         let inPlace = inPlace
         VStack(alignment: .leading, spacing: 8) {
             let rows = rows(slot, inPlace)
-            let places = places(rows), plain = plain
+            let places = places(rows), plain = plain, fields = fields(rows, inPlace)
             ForEach(rows) { r in
                 switch r {
                 case .one(let b, let read):
-                    conversation(b, read: read, line: inPlace?.lines.contains(b.key) ?? true, slot: slot, plain: plain.contains(b.key), place: places[b.key])
+                    conversation(b, read: read, line: inPlace?.lines.contains(b.key) ?? true, slot: slot, plain: plain.contains(b.key), place: places[b.key], fieldHere: fields.at.contains(b.key), last: fields.under == b.key)
                 case .run(let run):
                     runLine(run)
                     if his.isOpen(run.map(\.key)) {
@@ -416,10 +429,17 @@ struct OrgThreadBoxRow: View {
     var place: OrgThreadHeadings.Place? = nil
     /// What each reply of his in it answers, by its id, where that has to be said (`OrgKeysBelow.repliesTo`).
     var replyTo: [String: String] = [:]
+    /// It is the last of its Request: its input box stands at its bottom with nothing to press first (`OrgBoxFieldRow`).
+    var fieldHere = false
+    /// The card's own field stands right under it and takes the same words.
+    var underCardField = false
 
     @State private var ackRoom = OrgAckRoom()
     /// The field under it is open; its focus requests; a send of it was taken (it closes once its words are gone).
     @State private var replyOpen = false
+    /// Which of its two rows the open field stands in, as it was opened: a newer message under his, or a question that
+    /// comes, must not draw the field he types in anew (the keyboard would go).
+    @State private var openedInRow = false
     @State private var replyFocus = 0
     @State private var replyTaken = false
     @State private var replyHolds = false
@@ -612,6 +632,7 @@ struct OrgThreadBoxRow: View {
             replyHolds = holds
             // Words kept from before (or handed back unsent) show their field again; a sent one closes.
             let open = holds || (replyOpen && !replyTaken)
+            if open, !replyOpen { openedInRow = standsField(k) }
             replyOpen = open
             if !holds { replyTaken = false; k.holds(box, false) }
             // Open and empty, it is held for what is asked now: words he speaks count from the press.
@@ -712,33 +733,47 @@ struct OrgThreadBoxRow: View {
                 }
             }
         }
-        OrgConversationFoot {
-            belowStatus(k)
-        } keys: {
-            if k.canReply {
-                // Never hidden: he can reply to every conversation, whatever its status, a greyed one too.
-                Button { pressReply(k) } label: { Text("Reply").lineLimit(1) }
-                    .buttonStyle(.walnut(.tool, size: .small))
-                    .accessibilityLabel(OrgThreadBoxes.replyLabel(box))
-                    .accessibilityIdentifier("org.thread.box.reply")
-                    // Beside his own answer's row it would be the same key twice; its room is kept, so nothing
-                    // moves when he chooses.
-                    .orgDrawnHidden(asksOwnAnswer(k) || box.sending != nil)
-            }
-            // Pressed, it keeps its room for the visit (its Undo stands there once filed), so Reply never
-            // slides to where he just pressed, also when the thread's own copy has nothing left to read.
-            if live == nil, let ack = ackRoom.keep(earlier ? carried : box.ack) {
-                Button { OrgThreadsPerf.tapped(); onEdit(.ackAnswers([ack])) } label: { Text("Acknowledge").lineLimit(1) }
-                    .buttonStyle(.walnut(.secondary, size: .small))
-                    .disabled(busy)
-                    .accessibilityLabel("Acknowledge this message")
-                    .accessibilityIdentifier("org.thread.box.ack")
-                    .modifier(OrgAckFocus(focus: focus, key: box.key, hidden: readable == nil))
-                    .overlay(alignment: .trailing) {
-                        if boxStayed, !boxFollowed, let id = box.ack?.id, let undo, undoBoxes.contains(id) {
-                            OrgAckUndoKey { undo(id) }.fixedSize()
+        Group {
+            if holdsField(k) {
+                OrgBoxFieldRow(writing: replyOpen) {
+                    belowStatus(k)
+                } stand: {
+                    Button { pressReply(k) } label: { OrgBoxFieldStand() }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(OrgThreadBoxes.replyLabel(box))
+                        .accessibilityIdentifier("org.thread.box.reply")
+                        .orgDrawnHidden(box.sending != nil)
+                } field: {
+                    replyField(k)
+                } ack: {
+                    ackKey
+                } smallAck: {
+                    if live == nil, let ack = readable {
+                        Button { OrgThreadsPerf.tapped(); onEdit(.ackAnswers([ack])) } label: {
+                            Text("Acknowledge").font(.footnote.weight(.semibold)).foregroundStyle(Theme.secondaryOnCard).walnutTouchTarget()
                         }
+                        .buttonStyle(.plain)
+                        .disabled(busy)
+                        .accessibilityLabel("Acknowledge this message")
+                        .accessibilityIdentifier("org.thread.box.ack")
                     }
+                }
+            } else {
+                OrgConversationFoot {
+                    belowStatus(k)
+                } keys: {
+                    if k.canReply {
+                        // Never hidden: he can reply to every conversation, whatever its status, a greyed one too.
+                        Button { pressReply(k) } label: { Text("Reply").lineLimit(1) }
+                            .buttonStyle(.walnut(.tool, size: .small))
+                            .accessibilityLabel(OrgThreadBoxes.replyLabel(box))
+                            .accessibilityIdentifier("org.thread.box.reply")
+                            // Beside his own answer's row it would be the same key twice; its room is kept, so nothing
+                            // moves when he chooses. Nor over the card's own field, which takes the same words.
+                            .orgDrawnHidden(asksOwnAnswer(k) || box.sending != nil || (underCardField && !stayed))
+                    }
+                    ackKey
+                }
             }
         }
         // Never over the choices of a decision: they are pressed one by one.
@@ -746,15 +781,42 @@ struct OrgThreadBoxRow: View {
             OrgKeysBelowLook.box.overlay { if stayed || handled { Color.primary.opacity(OrgAckStayLook.ground(colorScheme)) } }
         }
         .orgPinReplying(box.key, k.canReply && replyOpen)
-        if k.canReply, replyOpen {
-            k.field(box, readable == nil, replyFocus) { phase in
-                guard case .taken = phase else { return }
-                // The words may have left the draft already, at the receipt (`replyWatch` saw them go): it closes
-                // now. Words he wrote since keep it open.
-                if replyHolds { replyTaken = true } else { replyOpen = false; k.holds(box, false) }
-            }
-            // Its `@` list floats up over the row above it.
-            .zIndex(2)
+        // Its `@` list floats up over the row above it.
+        .zIndex(2)
+        if k.canReply, replyOpen, !holdsField(k) { replyField(k).zIndex(2) }
+    }
+
+    /// Its input box stands at its bottom. A decision that waits has his own answer among its choices instead.
+    private func holdsField(_ k: OrgBoxBelow) -> Bool { replyOpen ? openedInRow : standsField(k) }
+    private func standsField(_ k: OrgBoxBelow) -> Bool { fieldHere && k.canReply && !ownAnswer(k) }
+
+    private func replyField(_ k: OrgBoxBelow) -> some View {
+        k.field(box, readable == nil, replyFocus) { phase in
+            // Left with nothing in it: the row is as it stood, its Acknowledge beside the box again.
+            if case .left = phase, holdsField(k), !replyHolds { replyOpen = false; k.holds(box, false) }
+            guard case .taken = phase else { return }
+            // The words may have left the draft already, at the receipt (`replyWatch` saw them go): it closes
+            // now. Words he wrote since keep it open.
+            if replyHolds { replyTaken = true } else { replyOpen = false; k.holds(box, false) }
+        }
+    }
+
+    /// Pressed, it keeps its room for the visit (its Undo stands there once filed), so Reply never
+    /// slides to where he just pressed, also when the thread's own copy has nothing left to read.
+    @ViewBuilder
+    private var ackKey: some View {
+        if live == nil, let ack = ackRoom.keep(earlier ? carried : box.ack) {
+            Button { OrgThreadsPerf.tapped(); onEdit(.ackAnswers([ack])) } label: { Text("Acknowledge").lineLimit(1) }
+                .buttonStyle(.walnut(.secondary, size: .small))
+                .disabled(busy)
+                .accessibilityLabel("Acknowledge this message")
+                .accessibilityIdentifier("org.thread.box.ack")
+                .modifier(OrgAckFocus(focus: focus, key: box.key, hidden: readable == nil))
+                .overlay(alignment: .trailing) {
+                    if boxStayed, !boxFollowed, let id = box.ack?.id, let undo, undoBoxes.contains(id) {
+                        OrgAckUndoKey { undo(id) }.fixedSize()
+                    }
+                }
         }
     }
 
@@ -816,9 +878,10 @@ struct OrgThreadBoxRow: View {
 
     private func pressReply(_ k: OrgBoxBelow) {
         list?.hold(card: row)
-        if !replyOpen, k.cardTakes(box) { return }
+        if !replyOpen, !holdsField(k), k.cardTakes(box) { return }
         // A second press closes an empty field; one with words gets the focus.
         if replyOpen, !replyHolds { replyOpen = false; k.holds(box, false); return }
+        openedInRow = standsField(k)
         replyOpen = true
         k.holds(box, true)
         // Asked for once the field is drawn.
@@ -896,7 +959,7 @@ struct OrgUnreadDot: View {
 
 /// How a send from a box's own field goes, told to the boxes (threads_box_input): it started (the box
 /// may leave at once, read by the store's prediction), it read nothing (refused, or held by the
-/// companion), or the server took it.
+/// companion), or the server took it. `left`: he left the field with nothing in it.
 enum OrgThreadBoxSend {
-    case started, notRead, taken
+    case started, notRead, taken, left
 }

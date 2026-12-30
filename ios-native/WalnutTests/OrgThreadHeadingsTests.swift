@@ -5,6 +5,27 @@ import XCTest
 /// (src/core/org/requests-served.ts): which box has it, and what that box then says.
 final class OrgThreadHeadingsTests: XCTestCase {
     private typealias Box = OrgThreadBoxes.Box
+    // MARK: Where an input box stands
+
+    private func fields(_ drawn: [Box], card: String? = nil) -> [String] {
+        let on = OrgThreadHeadings.fields(drawn, in: [shelf, paint], cardField: card)
+        return drawn.map(\.key).filter(on.contains)
+    }
+
+    func testAnInputBoxStandsAtTheLastMessageOfEachRequest() {
+        let more = box(text: "It is sold out.", key: "rp-2", under: "tm-1")
+        XCTAssertEqual(fields([box("tm-1"), more, box("tm-2")]), ["rp-2", "tm-2"])
+        XCTAssertEqual(fields([box("tm-1"), box("tm-2"), box("tm-3")]), ["tm-1", "tm-2", "tm-3"], "it came back to the first Request")
+        XCTAssertEqual(fields([box("tm-8"), box("tm-9")]), ["tm-8", "tm-9"], "a message of no Request takes a reply of its own")
+    }
+
+    func testTheOneOverTheCardsOwnFieldHasNoBoxOfItsOwn() {
+        XCTAssertEqual(fields([box("tm-1"), box("tm-2")], card: "tm-2"), ["tm-1"])
+        // The card's field stands at the foot: one further up keeps its own.
+        XCTAssertEqual(fields([box("tm-1"), box("tm-2")], card: "tm-1"), ["tm-1", "tm-2"])
+        XCTAssertEqual(fields([]), [])
+    }
+
     private let shelf = OrgThreadRequest(ids: ["tm-1", "tm-3"], title: "Shelf for the hall", about: "One that takes the boots")
     private let paint = OrgThreadRequest(ids: ["tm-2"], title: "Paint")
 

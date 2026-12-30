@@ -272,7 +272,8 @@ final class ThreadKeysBelowUITests: XCTestCase {
         XCTAssertEqual(labels(app, Self.hose, "org.thread.box.waits"), ["No reply yet"], "his question nobody answered says nothing of it")
         // The one at work is whole too: he looks for its answer there.
         XCTAssertEqual(labels(app, Self.hose, "org.thread.box.line"), [])
-        XCTAssertEqual(labels(app, Self.hose, "org.thread.box.reply").count, 3)
+        // The last one's words go in the card's own field, right under it.
+        XCTAssertEqual(labels(app, Self.hose, "org.thread.box.reply").count, 2)
         XCTAssertEqual(labels(app, Self.hose, "org.thread.box.ack").count, 2)
         shot(app, "1-three-conversations")
 
@@ -326,6 +327,37 @@ final class ThreadKeysBelowUITests: XCTestCase {
         shot(app, "3-sent")
     }
 
+    /// Each question of his has its input box standing at its bottom, Acknowledge at its right: a touch puts the
+    /// caret there and nothing on the card moves, and a box left empty is as it was.
+    func testAnInputBoxStandsUnderEachQuestionAndATouchMovesNothing() throws {
+        let app = try launch(at: Self.hose)
+        let box = reply(app, Self.hose, to: "How long a hose"), card = element(app, "org.thread.\(Self.hose)")
+        XCTAssertTrue(bringIntoSight(app, box), "no input box under the first question")
+        let ack = card.buttons.matching(identifier: "org.thread.box.ack").firstMatch
+        XCTAssertEqual(ack.frame.midY, box.frame.midY, accuracy: 4, "Acknowledge is not beside the box")
+        XCTAssertGreaterThan(box.frame.width, ack.frame.width, "the box is no wider than a key")
+        shot(app, "1-boxes-at-rest")
+        let tall = card.frame.height, was = box.frame.minY - card.frame.minY
+        box.tap()
+        let input = element(app, "org.thread.boxReply.\(Self.hose).tm-f10101.input")
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 8), "a touch gave no keyboard")
+        XCTAssertTrue(input.exists)
+        XCTAssertEqual(input.frame.minY - card.frame.minY, was, accuracy: 2, "the field is not where the box stood")
+        XCTAssertEqual(card.frame.height, tall, accuracy: 2, "the card changed its height under his touch")
+        XCTAssertTrue(ack.exists, "Acknowledge went away")
+        shot(app, "2-touched")
+        // Another field takes the keyboard: this one, with nothing in it, is as it stood.
+        let other = element(app, "org.thread.followUp.\(Self.hose).input")
+        XCTAssertTrue(bringIntoSight(app, other), "the card's field is not in sight")
+        other.tap()
+        XCTAssertTrue(poll { !input.exists && box.exists }, "the empty field stayed open")
+        XCTAssertEqual(card.frame.height, tall, accuracy: 2, "the card did not come back to its height")
+        XCTAssertTrue(bringIntoSight(app, box))
+        box.tap()
+        let sent = try send(app, "Is ten metres enough?", in: "org.thread.boxReply.\(Self.hose).tm-f10101", shot: "3-typed")
+        XCTAssertEqual(sent["threadRe"] as? String, "tm-f10101")
+    }
+
     /// Walk of 2026-12-23: typed near the top of the list, his second line pushed the first up under the bar.
     func testAFieldNearTheTopGrowsDownward() throws {
         long = true
@@ -333,7 +365,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
         let first = reply(app, Self.hose, to: "How long a hose")
         XCTAssertTrue(bringIntoSight(app, first), "the first conversation's Reply is not in sight")
         let bar = app.navigationBars.firstMatch.frame.maxY
-        let from = first.coordinate(withNormalizedOffset: CGVector(dx: -1.5, dy: 0.5))
+        let from = first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: -0.3))
         from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: bar + 12 - first.frame.minY)), withVelocity: .slow, thenHoldForDuration: 0.4)
         XCTAssertLessThan(first.frame.minY, bar + 60, "its Reply did not come to the top")
         first.tap()
@@ -386,9 +418,10 @@ final class ThreadKeysBelowUITests: XCTestCase {
         input.typeText("Fit it ")
         let was = try XCTUnwrap(rest(input), "the field never came to rest")
         shot(app, "1-typing")
+        let stood = labels(app, Self.hose, "org.thread.box.reply").count
         for (comes, name) in [(1, "2-answers-came"), (2, "3-a-decision-came")] {
             state.comes = comes
-            XCTAssertTrue(tellUntil { comes == 1 ? self.labels(app, Self.hose, "org.thread.box.reply").count == 4 : self.labels(app, Self.hose, "org.thread.option.o1").count == 1 },
+            XCTAssertTrue(tellUntil { comes == 1 ? self.labels(app, Self.hose, "org.thread.box.reply").count > stood : self.labels(app, Self.hose, "org.thread.option.o1").count == 1 },
                           "\(name): not drawn")
             let now = try XCTUnwrap(rest(input), "\(name): his field is gone")
             shot(app, name)
@@ -466,13 +499,21 @@ final class ThreadKeysBelowUITests: XCTestCase {
 
     func testTheNewestsReplyUsesTheCardsFieldAndALineSaysWhereTheWordsGo() throws {
         let app = try launch(at: Self.hose)
-        let newest = reply(app, Self.hose, to: "Is it rated")
-        XCTAssertTrue(bringIntoSight(app, newest), "the newest conversation's Reply is not in sight")
-        newest.tap()
+        XCTAssertFalse(reply(app, Self.hose, to: "Is it rated").exists, "a Reply stands right over the field that takes it")
+        let id = "org.thread.followUp.\(Self.hose)", field = element(app, "\(id).input")
+        XCTAssertTrue(bringIntoSight(app, field), "the card's field is not in sight")
+        field.tap()
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 8), "the field got no keyboard")
+        field.typeText("Up to ")
         let line = element(app, "org.thread.fieldLine")
         XCTAssertTrue(line.waitForExistence(timeout: 8), "nothing says where the words go")
         XCTAssertEqual(line.label, "Reply to the newest message")
-        let sent = try send(app, "Up to sixty degrees?", in: "org.thread.followUp.\(Self.hose)", shot: "1-the-cards-field")
+        field.typeText("sixty degrees?")
+        XCTAssertTrue(waitForValue(field, "Up to sixty degrees?"))
+        shot(app, "1-the-cards-field")
+        element(app, "\(id).send").tap()
+        XCTAssertTrue(poll { self.state.allSends.count == 1 }, "the words were not sent once")
+        let sent = try XCTUnwrap(state.allSends.first)
         XCTAssertEqual(sent["threadRe"] as? String, "tm-f10303")
         XCTAssertTrue(poll { !line.exists }, "the line stays under an empty field")
     }
@@ -598,11 +639,8 @@ final class ThreadKeysBelowUITests: XCTestCase {
         let ack = card.buttons["org.thread.box.ack"].firstMatch
         XCTAssertTrue(bringIntoSight(app, ack), "Acknowledge is not in sight")
         let was = card.frame
-        let reply = card.buttons["org.thread.box.reply"].firstMatch
-        let replyWas = reply.frame
         ack.tap()
         XCTAssertTrue(poll { !self.labels(app, Self.garden, "org.thread.acked").isEmpty }, "it does not say he acknowledged it")
-        XCTAssertEqual(reply.frame.minX, replyWas.minX, accuracy: 2, "Reply slid to where he pressed")
         let line = card.buttons["org.thread.row"].firstMatch
         XCTAssertFalse(line.waitForExistence(timeout: 3), "his press folded the card")
         XCTAssertFalse(labels(app, Self.garden, "org.thread.acked").isEmpty, "the clock took the greyed card")
