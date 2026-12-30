@@ -150,9 +150,11 @@ export function isTaskCopyWrite(method: string, rel: string): boolean {
  * `task-writes` (a task write: the Mac would take a newer write of a field before the older
  * one, which reads as two writers), `inbox` (any inbox call: the Mac's letter would come back
  * without the held reply, and a new reply would reach the session ahead of it), `session-patch`
- * (a session's metadata patch: the Mac takes those by arrival, so the held older one would win).
+ * (a session's metadata patch: the Mac takes those by arrival, so the held older one would win),
+ * `approvals` (the list, and an ask of the Mac's he answered here: the Mac would show it as still
+ * waiting, and he would answer it a second time).
  */
-export type HeldFamily = 'task-writes' | 'inbox' | 'session-patch'
+export type HeldFamily = 'task-writes' | 'inbox' | 'session-patch' | 'approvals'
 
 /**
  * Every kind the companion's journal holds for the Mac (core/companion-journal.ts), with the
@@ -173,7 +175,7 @@ export const HELD_FOR_MAC: Readonly<Record<string, { family: HeldFamily } | { no
   // A led ask's state for the Mac's mirror: the ask itself is never the Mac's to answer, so no forwarded call passes it.
   'approval-state': { none: 'a call on a led ask is answered here whoever leads (ownAskIdOf), and the Mac relays its own here; the record only keeps its mirror' },
   // The person's answer to an ask of the Mac's own, given here while the Mac was away.
-  'approval-answer': { none: 'an answer forwarded meanwhile is a newer tap on the same ask: the Mac keeps the first that reaches it and reads the other as already answered' },
+  'approval-answer': { family: 'approvals' },
   'inbox-reply': { family: 'inbox' },
   'inbox-reply-pictures': { family: 'inbox' },
   'inbox-reply-direct': { family: 'inbox' },
@@ -189,9 +191,13 @@ export const HELD_FOR_MAC: Readonly<Record<string, { family: HeldFamily } | { no
 }
 
 /** The held family a call belongs to (beside task writes, isTaskCopyWrite), or null. `rel` is under /api/v1. */
-export function heldCallOf(method: string, rel: string): { family: 'inbox' } | { family: 'session-patch'; sessionId: string } | null {
+export function heldCallOf(method: string, rel: string): { family: 'inbox' } | { family: 'session-patch'; sessionId: string } | { family: 'approvals'; askId?: string } | null {
   const key = ruleKey(rel)
   if (/^\/human-inbox(\/|$)/.test(key)) return { family: 'inbox' }
+  const read = ['GET', 'HEAD'].includes(method.toUpperCase())
+  if (read && /^\/approvals\/?$/.test(key)) return { family: 'approvals' }
+  const askId = macAskAnswerOf(method, rel) ?? (read ? macAskAnswerOf('POST', `${rel}/answer`) : null)
+  if (askId) return { family: 'approvals', askId }
   const session = /^\/sessions\/([^/]+)$/i.exec(rel)
   if (session && method.toUpperCase() === 'PATCH') {
     try { return { family: 'session-patch', sessionId: decodeURIComponent(session[1]) } } catch { return null }

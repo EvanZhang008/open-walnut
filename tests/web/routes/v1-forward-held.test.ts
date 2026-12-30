@@ -168,6 +168,7 @@ describe('every kind the companion journal holds for the Mac is classed (the cla
       expect(await companionHeldFor(call)).toBe(true)
       // A session patch waits only behind its own session's.
       if (family === 'session-patch') expect(await companionHeldFor({ family, sessionId: 's-2' })).toBe(false)
+      if (family === 'approvals') expect(await companionHeldFor({ family, askId: 'apr-Zz3_xYz09-Qw' })).toBe(false)
       // Parked by a Mac that went back to a release that does not drain the kind: it keeps nothing.
       journal.notDrained = new Set([kind])
       try { expect(await companionHeldFor(call)).toBe(false) } finally { journal.notDrained = new Set() }
@@ -178,7 +179,13 @@ describe('every kind the companion journal holds for the Mac is classed (the cla
     expect(heldCallOf('GET', '/human-inbox/hl-1')).toEqual({ family: 'inbox' })
     expect(heldCallOf('PATCH', '/sessions/s-1')).toEqual({ family: 'session-patch', sessionId: 's-1' })
     expect(heldCallOf('GET', '/sessions/s-1')).toBeNull()
+    // An ask of the Mac's he answered here, the Mac not told yet: the list and that ask are read here, another ask on the Mac.
+    const ask = 'apr-Ab3_xYz09-Qw'
+    expect(heldCallOf('GET', '/approvals')).toEqual({ family: 'approvals' })
+    expect(heldCallOf('GET', `/approvals/${ask}`)).toEqual({ family: 'approvals', askId: ask })
+    expect(heldCallOf('POST', `/approvals/${ask}/answer`)).toEqual({ family: 'approvals', askId: ask })
+    for (const [m, p] of [['POST', '/approvals'], ['POST', `/approvals/${ask}/wait`], ['POST', `/approvals/${ask}/consume`]] as const) expect(heldCallOf(m, p), `${m} ${p}`).toBeNull()
     const families = new Set(Object.values(HELD_FOR_MAC).flatMap((c) => ('family' in c ? [c.family] : [])))
-    expect([...families].sort()).toEqual(['inbox', 'session-patch', 'task-writes'])
+    expect([...families].sort()).toEqual(['approvals', 'inbox', 'session-patch', 'task-writes'])
   })
 })

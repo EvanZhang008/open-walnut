@@ -13,7 +13,7 @@
  */
 import { log } from '../../logging/index.js'
 import type { HeldTell } from './held-asks.js'
-import { answerHeardAt, type ApprovalRecord } from './types.js'
+import type { ApprovalRecord } from './types.js'
 
 /** How long a waiting command has to read the decision itself before Walnut tells the session. */
 export const ASKER_GRACE_MS = 15_000
@@ -24,9 +24,9 @@ export const ASKER_GRACE_MS = 15_000
  */
 export const REARM_WITHIN_MS = 30 * 60_000
 
-/** When the decision could first be read, on the clock of the store that keeps it: the answer (answerHeardAt), or the end of one that ran out. NaN for no decision. */
+/** When the decision was made, on the clock of the store that made it: the answer, or the end of one that ran out. NaN for no decision. */
 export function decidedAtMs(rec: Pick<ApprovalRecord, 'status' | 'answer' | 'expiresAt'>): number {
-  return rec.answer ? answerHeardAt(rec) : Date.parse(rec.status === 'expired' ? rec.expiresAt : '')
+  return Date.parse(rec.answer?.at ?? (rec.status === 'expired' ? rec.expiresAt : ''))
 }
 
 const pending = new Set<string>()
@@ -48,7 +48,7 @@ export function askerNoticeFor(rec: NoticeInput): { outcome: 'approved' | 'denie
     // Every answer is a person's tap on a device they are signed in on (types.ts).
     const by = 'a tap'
     const where = rec.answer?.device.name ? ` on ${rec.answer.device.name}` : ''
-    const at = rec.answer?.at ? ` at ${rec.answer.at}` : ''
+    const at = rec.answer?.at ? ` at ${rec.answer.tappedAt ?? rec.answer.at}` : ''
     if (rec.status === 'approved') {
       // Asked with --request-only: the command ended, so the session runs it again to go on.
       const rerun = rec.requestOnly

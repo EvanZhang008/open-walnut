@@ -47,7 +47,6 @@ afterAll(async () => {
 beforeEach(async () => { await w.wipe() })
 afterEach(() => { vi.useRealTimers() })
 
-const HOUR = 60 * 60_000
 const PHONE = { name: 'my-phone', kind: 'iphone' as const }
 
 const macAsk = (over: Record<string, unknown> = {}) => w.mac.store.createApproval({
@@ -55,43 +54,41 @@ const macAsk = (over: Record<string, unknown> = {}) => w.mac.store.createApprova
   requester: { host: HOST, taskId: w.taskId, sessionId: SID, identity: 'verified' }, ...over,
 })
 type Made = Awaited<ReturnType<typeof macAsk>>
-/** The companion kept his answer (approvals/mac-asks-away.ts), `agoMs` before now. */
-const kept = (a: Made['approval'], decision: string, over: Record<string, unknown> = {}, agoMs = 0) => {
-  const r = w.companion.journal.appendForMac({ kind: 'approval-answer', askId: a.id, decision, digest: a.digest, device: PHONE, madeAt: Date.now() - agoMs, ...over }, { opId: `aa-${a.id}`, limit: true })
+/** The companion kept his answer (approvals/mac-asks-away.ts). */
+const kept = (a: Made['approval'], decision: string, over: Record<string, unknown> = {}) => {
+  const r = w.companion.journal.appendForMac({ kind: 'approval-answer', askId: a.id, decision, digest: a.digest, device: PHONE, madeAt: Date.now(), ...over }, { opId: `aa-${a.id}-${Date.now()}`, coalesce: false, limit: true })
   expect(r).toMatchObject({ ok: true })
 }
 const spend = (m: Made) => w.mac.store.consumeApproval(m.approval.id, { token: m.waitToken, digest: m.approval.digest, detail: DETAIL, requester: w.asker })
 
 describe('his answer, given while the Mac was away, on the Mac', () => {
-  it('a yes given longer ago than a yes is taken for: recorded at his tap, and its command spends it once from when the Mac heard it', async () => {
+  it('a yes given longer ago than a yes may be used for: it counts from when the Mac recorded it, for its command and for every reader of the record', async () => {
+    const { ANSWER_TAKE_MS } = await import('../../../src/core/approvals/types.js')
+    // Asked and answered longer ago than a yes may be used for; the Mac slept through it.
+    const back = Date.now()
+    const tapped = back - ANSWER_TAKE_MS - 14 * 60_000
+    vi.useFakeTimers({ toFake: ['Date'], now: tapped })
     const m = await macAsk()
-    // The ask is older than the tap; both are older than the hour a yes is taken for (ANSWER_TAKE_MS).
-    const file = `${w.HOME}/approvals/approvals.json`
-    const { default: fsp } = await import('node:fs/promises')
-    const tapped = Date.now() - 2 * HOUR
-    kept(m.approval, 'approve', {}, 2 * HOUR)
-    const store = JSON.parse(await fsp.readFile(file, 'utf8')) as { approvals: Array<Record<string, unknown>> }
-    expect(store.approvals).toHaveLength(1)
-
+    kept(m.approval, 'approve')
+    vi.useRealTimers()
     expect(await w.drain()).toMatchObject({ failed: 0 })
     const rec = (await w.mac.store.getApproval(m.approval.id))!
     expect(rec).toMatchObject({ status: 'approved', answer: { decision: 'approve', mode: 'tap', device: PHONE } })
-    // Never a tap from before the ask itself, whatever the other box's clock said.
-    expect(Date.parse(rec.answer!.at)).toBe(Math.max(tapped, Date.parse(rec.createdAt)))
-    expect(Date.now() - Date.parse(rec.answer!.heardAt!)).toBeLessThan(30_000)
+    expect(Date.parse(rec.answer!.at)).toBeGreaterThanOrEqual(back)
+    // When he tapped is kept beside it.
+    expect(Math.abs(Date.parse(rec.answer!.tappedAt!) - tapped)).toBeLessThan(60_000)
 
     expect((await w.mac.store.waitApproval(m.approval.id, m.waitToken, 0)).approval.status).toBe('approved')
-    expect(await spend(m)).toMatchObject({ used: true })
+    const used = await spend(m)
+    expect(used).toMatchObject({ used: true })
+    // The rule a script outside Walnut checks on the record (docs/reference/approvals.md): used within the time of `answer.at`.
+    expect(Date.parse(used.approval.consumedAt!) - Date.parse(used.approval.answer!.at)).toBeLessThanOrEqual(ANSWER_TAKE_MS)
     await expect(spend(m)).rejects.toMatchObject({ code: 'approval_used' })
     expect(w.companion.journal.companionJournalRecords().filter((r) => r.kind === 'approval-answer'), 'taken off the journal').toEqual([])
   })
 
-  it('the time to take a yes counts from when the Mac heard it, and still ends', async () => {
-    const { answerHeardAt, ANSWER_TAKE_MS } = await import('../../../src/core/approvals/types.js')
-    const at = '2026-12-01T10:00:00.000Z', heardAt = '2026-12-01T12:00:00.000Z'
-    const answer = { decision: 'approve' as const, at, mode: 'tap' as const, device: PHONE }
-    expect(answerHeardAt({ answer: { ...answer, heardAt } })).toBe(Date.parse(heardAt))
-    expect(answerHeardAt({ answer })).toBe(Date.parse(at))
+  it('and that time still ends', async () => {
+    const { ANSWER_TAKE_MS } = await import('../../../src/core/approvals/types.js')
     const m = await macAsk()
     kept(m.approval, 'approve')
     await w.drain()
@@ -175,10 +172,13 @@ describe('his answer, given while the Mac was away, on the Mac', () => {
 
     it('its command never heard of the new one and waits on the Mac\'s: that yes stands and is used', async () => {
       const m = await macAsk()
-      await carried(m, 'approve', false)
+      const y = await carried(m, 'approve', false)
       await w.drain()
       await vi.waitFor(async () => expect((await w.mac.store.getApproval(m.approval.id))?.status).toBe('approved'), { timeout: 10_000 })
       expect(await spend(m)).toMatchObject({ used: true })
+      // The yes the new one was made with goes too: one tap leaves no second yes standing.
+      await w.mac.effects.askedAgainSeenHere(m.approval.id)
+      await vi.waitFor(async () => expect(await w.companion.store.getApproval(y.approval.id)).toMatchObject({ status: 'canceled', earlierStands: true }), { timeout: 10_000 })
     })
 
     it('a no stays his no on the Mac, marked read: its session is not told a second time', async () => {

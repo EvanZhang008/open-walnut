@@ -48,8 +48,9 @@
  *     names it as the one to answer (askedAgainAs). Approved and already read by its command (so
  *     the command went on with X): an open Y nobody waits on is withdrawn;
  *   - he answered X on the companion while the leader was away (mac-asks-away.ts): the companion
- *     gives that same answer to Y, and the leader hears it for X too (ApprovalAnswer heardAt). A yes
- *     is one yes: once Y has it and its command waits on Y, X's, not used, is withdrawn. A no
+ *     gives that same answer to Y, and the leader hears it for X too (ApprovalAnswer tappedAt). A yes
+ *     is one yes: once Y has it and its command waits on Y, X's, not used, is withdrawn, and the
+ *     other way round when the command waits on X or used it. A no
  *     stays on X, marked read, so its session is not told it a second time.
  *
  * One place reads the claim: the leader (led-mirror-effects.ts, on Y's state, on a wait on X, on
@@ -169,10 +170,12 @@ export function settleOf(earlier: ApprovalRecord | undefined, y: AskedAgain, see
       if (y.view.status === 'denied') return { do: 'withdraw_earlier', denied: true }
       return open && waitsHere ? { do: 'withdraw_again', how: 'kept' } : { do: 'nothing', why: open ? 'not_taken' : 'ended' }
     case 'denied':
-      if (y.view.status === 'denied' && taken && earlier.answer?.heardAt && !earlier.readAt) return { do: 'note_read' }
+      if (y.view.status === 'denied' && taken && earlier.answer?.tappedAt && !earlier.readAt) return { do: 'note_read' }
       return open ? { do: 'withdraw_again', how: 'denied' } : { do: 'nothing', why: 'ended' }
     case 'approved':
-      if (y.view.status === 'approved' && taken && earlier.answer?.heardAt && !earlier.consumedAt) return { do: 'withdraw_earlier', carried: true }
+      if (y.view.status === 'approved' && taken && earlier.answer?.tappedAt && !earlier.consumedAt) return { do: 'withdraw_earlier', carried: true }
+      // Both have the one yes and the command went on with X: Y's, not used, is withdrawn.
+      if (y.view.status === 'approved' && !taken && !y.lost && !y.view.consumedAt && (waitsHere || earlier.consumedAt)) return { do: 'withdraw_again', how: 'kept' }
       if (!open) return { do: 'nothing', why: 'ended' }
       if (taken) return earlier.askedAgainAs ? { do: 'nothing', why: 'ended' } : { do: 'name_again' }
       // Read by its command already: the command went on with X.

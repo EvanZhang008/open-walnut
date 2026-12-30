@@ -4,7 +4,7 @@
  * capability. The Mac's side is its round of the `open-asks` and `config` copy kinds over the real
  * /bridge/replica door, and its drain of the real /bridge/journal door; the asks are made up here.
  *
- * The class this file keeps out (2026-12-29): an ask made on the Mac a moment before it went to
+ * The class this file keeps out: an ask made on the Mac a moment before it went to
  * sleep, opened from its push on the phone. Reading it and every Approve answered 503, so the yes
  * was not kept anywhere and had to be given again once the Mac was back.
  *
@@ -37,6 +37,8 @@ vi.mock('../../../src/web/routes/v1-control-relay.js', async (orig) => ({
 }))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
+import { updateConfig } from '../../../src/core/config-manager.js'
+import { getSelfCallToken } from '../../../src/lib/self-api-root.js'
 import { startServer, stopServer } from '../../../src/web/server.js'
 import { _resetDeviceAuthForTesting } from '../../../src/core/device-auth.js'
 import { _resetCloudIngestForTesting, postToCloudReplica } from '../../../src/core/cloud-ingest.js'
@@ -46,12 +48,13 @@ import { copyStateFile } from '../../../src/core/replication/kinds/gate.js'
 import { openAskRowsOf } from '../../../src/core/replication/kinds/open-asks.js'
 import { configCopyRows } from '../../../src/core/replication/config-allowlist.js'
 import { ackCompanionJournal, companionJournalRecords, drainCompanionJournal } from '../../../src/core/companion-journal.js'
-import { createApproval, getApproval, viewOf } from '../../../src/core/approvals/store.js'
+import { createApproval, getApproval, viewOf, waitApproval } from '../../../src/core/approvals/store.js'
 import { proofsOf } from '../../../src/core/approvals/supersedes.js'
 import { supersedesProofOf } from '../../../src/core/approvals/cli-token.js'
 import { holdLedAsk } from '../../../src/core/approvals/relay-proof.js'
-import { LEADER_ONLY_WORDS, ledAsksFile } from '../../../src/core/approvals/led-asks.js'
+import { ledAsksFile } from '../../../src/core/approvals/led-asks.js'
 import { approvalDigest } from '../../../src/core/approvals/digest.js'
+import { LEADER_OWNS_WORDS } from '../../../src/web/routes/approvals-led.js'
 import { macAskAnswersAcked, _resetMacAsksAwayForTesting } from '../../../src/core/approvals/mac-asks-away.js'
 import type { ApprovalRecord } from '../../../src/core/approvals/types.js'
 
@@ -70,7 +73,9 @@ function macAsk(over: Partial<ApprovalRecord> = {}): { rec: ApprovalRecord; toke
   const createdAt = new Date(Date.now() - 60_000).toISOString()
   const expiresAt = new Date(Date.now() + 86_400_000).toISOString()
   const token = crypto.randomBytes(24).toString('base64url')
-  const base = { id, what: WHAT, detail: DETAIL, mode: 'tap' as const, createdAt, expiresAt }
+  // A single-use ask's detail is its envelope, as the store makes it.
+  const detail = over.singleUse ? JSON.stringify({ version: 'walnut-single-use-v1', sessionId: SID, taskId: TASK, host: HOST, nonce: 'ab'.repeat(32), context: DETAIL }) : DETAIL
+  const base = { id, what: WHAT, detail, mode: 'tap' as const, createdAt, expiresAt }
   return {
     token,
     rec: {
@@ -129,6 +134,8 @@ beforeAll(async () => {
   port = (server.address() as { port: number }).port
   bridgeCfg = { enabled: true, url: `ws://127.0.0.1:${port}/bridge`, token: T.local }
   _resetCloudIngestForTesting()
+  // The companion's own switch; the Mac's comes with its settings copy (mac.on).
+  await updateConfig({ experimental: { companion_owns_asks: true } })
 }, 60_000)
 
 afterAll(async () => {
@@ -172,7 +179,7 @@ describe('an ask of the Mac\'s, the Mac away', () => {
     expect(answersKept()[0]).toMatchObject({ askId: rec.id, decision: 'approve', digest: rec.digest, device: { name: 'my-phone', kind: 'iphone' } })
     expect(answersKept()[0]!.madeAt).toBeGreaterThanOrEqual(before)
 
-    // The second and the third press of that day: told it is approved, and nothing more is kept.
+    // A second and a third press: told it is approved, and nothing more is kept.
     for (const again of ['approve', 'deny']) {
       const r = await tap(rec, again)
       expect(r.status).toBe(409)
@@ -231,6 +238,11 @@ describe('an ask of the Mac\'s, the Mac away', () => {
       const r = await read(rec.id, headers)
       expect(r.status).toBe(503)
       expect(r.text).not.toContain(WHAT)
+      // Nor does the list tell one of it.
+      const l = await call('GET', '/approvals', undefined, headers)
+      expect(l.status).toBe(200)
+      expect(l.text).not.toContain(rec.id)
+      expect(l.text).not.toContain(WHAT)
       const a = await tap(rec, 'approve', headers)
       expect([a.status, a.body.code]).toEqual([403, 'human_only'])
     }
@@ -239,7 +251,7 @@ describe('an ask of the Mac\'s, the Mac away', () => {
 
   it('no copy of the ask, or a Mac that would not take the answer: refused as before, and nothing is kept', async () => {
     const { rec } = macAsk()
-    const refused = { error: LEADER_ONLY_WORDS, code: 'leader_only' }
+    const refused = { error: LEADER_OWNS_WORDS, code: 'leader_only', owner: 'leader' }
     for (const r of [await read(rec.id), await tap(rec, 'approve')]) expect([r.status, r.body]).toEqual([503, refused])
     mac.asks = [rec]
     await round()
@@ -312,12 +324,46 @@ describe('the same step asked again on the companion meanwhile', () => {
     expect((await tap(rec, 'approve')).body.code).toBe('already_approved')
   })
 
+  it('he answers the new one from his list before its command heard of it: the Mac\'s ask gets the same answer', async () => {
+    const { rec, token } = macAsk()
+    mac.asks = [rec]
+    await round()
+    const y = (await askedAgain(rec, supersedesProofOf(token))).approval
+    expect((await tap(y, 'approve')).status).toBe(200)
+    expect(answersKept().map((a) => [a.askId, a.decision, a.digest])).toEqual([[rec.id, 'approve', rec.digest]])
+  })
+
+  it('its command waits on the new one: his answer is that ask\'s alone, and nothing waits for the Mac', async () => {
+    const { rec, token } = macAsk()
+    mac.asks = [rec]
+    await round()
+    const y = await askedAgain(rec, supersedesProofOf(token))
+    await waitApproval(y.approval.id, y.waitToken, 0)
+    const yes = await tap(rec, 'approve')
+    expect(yes.status, yes.text).toBe(200)
+    expect(yes.body.waitsForMac).toBeUndefined()
+    expect((await getApproval(y.approval.id))?.status).toBe('approved')
+    expect(answersKept()).toEqual([])
+  })
+
+  it('the tap and the asking again at the same moment: one answer for both, and nothing is left to ask', async () => {
+    for (let i = 0; i < 6; i++) {
+      const { rec, token } = macAsk({ singleUse: true })
+      mac.asks = [rec]
+      await round()
+      const both = [() => tap(rec, 'approve'), () => askAgain(rec, token)]
+      const got = await Promise.all((i % 2 ? both.reverse() : both).map((f) => f()))
+      expect(got.map((g) => g.status), JSON.stringify(got.map((g) => g.body))).toEqual([200, 200])
+      expect(await list()).toEqual([])
+    }
+  })
+
   /** The command's own request, as the backup gateway relays it while this box leads the host (relay-proof.ts holdLedAsk). */
   const askAgain = async (x: ApprovalRecord, token: string, over: Record<string, unknown> = {}) => {
     const proof = holdLedAsk({ v: 1, verified: true, pid: 4242 }, SID, HOST, 2, { taskId: TASK })!
     const r = await fetch(`http://127.0.0.1:${port}/api/v1/approvals`, {
       method: 'POST',
-      headers: { 'x-walnut-origin': `host:${HOST}`, 'x-walnut-caller-sid': SID, 'x-walnut-caller-proof': proof, 'content-type': 'application/json' },
+      headers: { Authorization: `Bearer ${getSelfCallToken()}`, 'x-walnut-origin': `host:${HOST}`, 'x-walnut-caller-sid': SID, 'x-walnut-caller-proof': proof, 'content-type': 'application/json' },
       body: JSON.stringify({ what: WHAT, detail: DETAIL, single_use: true, supersedes: x.id, supersedes_proof: supersedesProofOf(token), ...over }),
     })
     return { status: r.status, body: await r.json() as Record<string, any> }

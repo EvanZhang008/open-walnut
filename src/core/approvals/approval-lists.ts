@@ -7,7 +7,7 @@
  * A mirror is listed, never decided here: an answer in the console is relayed to the companion
  * (web/routes/approvals-relay.ts). With the experiment off, or on a follower, this is the store's
  * own list, as before. On the cloud companion, the leader's asks it holds a copy of are listed beside
- * its own, for the person only (mac-asks-away.ts).
+ * its own, for the person only (mac-asks-away.ts): `person`, which the route says of its caller.
  */
 import { ledAskFor } from './led-asks.js'
 import { listLedMirrors } from './led-mirrors.js'
@@ -21,10 +21,10 @@ import type { ApprovalView } from './types.js'
  * and the summary of an ask the companion keeps never reach a host, through the leader (its
  * mirrors) or from the box that keeps the ask (its own). The leader's own asks are listed as before.
  */
-export async function listApprovalsWithMirrors(opts: { status?: 'pending' | 'all'; limit?: number; viewer?: string; forHost?: boolean } = {}): Promise<ApprovalView[]> {
+export async function listApprovalsWithMirrors(opts: { status?: 'pending' | 'all'; limit?: number; viewer?: string; forHost?: boolean; person?: boolean } = {}): Promise<ApprovalView[]> {
   const forHost = opts.forHost === true
   const [own, mirrors, leaders] = await Promise.all([
-    listApprovals(opts), listLedMirrors({ status: opts.status, viewer: opts.viewer }), forHost ? [] : macAsksHere({ status: opts.status, viewer: opts.viewer }),
+    listApprovals(opts), listLedMirrors({ status: opts.status, viewer: opts.viewer }), opts.person && !forHost ? macAsksHere({ status: opts.status, viewer: opts.viewer }) : [],
   ])
   const owned = forHost ? own.map((a) => ledAskFor(a, true)) : own
   if (!mirrors.length && !leaders.length) return owned

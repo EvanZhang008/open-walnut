@@ -1,11 +1,11 @@
 /**
  * `approval-answer`: the person's answer to one of this leader's own asks, given on the cloud
  * companion while this leader was away (core/approvals/mac-asks-away.ts). It is recorded in the
- * leader's store as his answer, at the time he gave it, by the store's own rules: the first answer
+ * leader's store as his answer, by the store's own rules: the first answer
  * wins, an ask withdrawn or ended meanwhile stays as it is.
  *
- * The time its asker has to take a yes starts when the answer reaches this leader (types.ts
- * ApprovalAnswer heardAt), never at the tap: nothing could read it before.
+ * It counts from when this leader records it: its asker has the whole usual time to use a yes, since
+ * nothing could read it before. When he tapped is kept beside it (types.ts ApprovalAnswer tappedAt).
  *
  * Only the companion's journal carries it: a host's word never decides an approval.
  * Idempotent: a record met again finds the ask answered and changes nothing.
@@ -33,7 +33,7 @@ export async function applyApprovalAnswer(ctx: V2Context, record: V2Record): Pro
   if (decision === 'approve' && (await getApproval(askId))?.needsPasswords) throw new RefusedWrite('approving this needs your Passwords master password: approve it on your Mac');
   const at = typeof madeAt === 'number' && Number.isFinite(madeAt) && madeAt > 0 ? madeAt + ctx.offset : ctx.at;
   try {
-    await answerApproval(askId, { decision, digest, device: { name: by.name, kind: by.kind as ApprovalDeviceKind }, given: at });
+    await answerApproval(askId, { decision, digest, device: { name: by.name, kind: by.kind as ApprovalDeviceKind }, tappedAt: at });
   } catch (err) {
     if (!(err instanceof ApprovalError)) throw err;
     if (err.code.startsWith('already_')) {

@@ -481,21 +481,26 @@ phone: Approve ─► companion ─► its journal, `approval-answer` ─► the
   person's screens read them, with no wait token's hash. Companion only, never a host; none of a
   test run's. It is used under the same rule as the phone rows: while the Mac's word is recent enough
   and the switch was on in it.
-- **His answer** (`src/core/approvals/mac-asks-away.ts`) is one journal record per ask, under the id
-  `aa-<ask>`: the first answer stands, and a later press reads "already approved". The route answers
+- **His answer** (`src/core/approvals/mac-asks-away.ts`) is a journal record, one at a time per ask:
+  the first answer stands, and a later press reads "already approved". The route answers
   200 with `waitsForMac: true`. The person check of the route comes first, as everywhere. An
   approval that needs the Passwords master password is refused there (401): only the Mac checks it.
 - **On the Mac** (`src/core/offline-merge/apply-approval-answer.ts`) it is recorded by the store's own
   rules: the digest he saw, first answer wins, an ask that ended meanwhile stays ended. `answer.at` is
-  his tap and `answer.heardAt` the moment the Mac heard it; the hour a yes may be used counts from
-  `heardAt`, since nothing could read it before. A host's journal can never carry one.
+  when the Mac recorded it, so every limit on using a yes (the store's, a browser step's, a script's
+  own check of the record) counts from the moment something could use it. When he tapped is
+  `answer.tappedAt`. A host's journal can never carry an answer.
+- **Until the Mac took it**, the approvals list and that ask are still answered by the companion after
+  the Mac is back (`HELD_FOR_MAC`, `src/web/v1-forward/policy.ts`): the Mac would show it waiting.
 - **Nobody waits on it there.** A wait, consume or withdrawal of the Mac's id stays 503 on the
   companion. A command on a host asks the step again as an ask of the companion's (`supersedes`).
   When its claim is proven, by a proof the copy carries, that ask stands in the list in place of the
   Mac's, and he answers the step once, in either order: his answer to the Mac's ask is given to the
-  new one, or the new one is made with the answer he gave before it existed. The Mac hears the
-  answer too, for a command that never heard of the new ask; a yes both have is used once, since
-  the Mac withdraws its own, not used, once the command waits on the new one.
+  new one, or the new one is made with the answer he gave before it existed. While
+  the command has not waited on the new ask, the Mac hears the answer for its own ask too, since
+  the command may never have heard of the new one. A yes both have is used once: the Mac withdraws
+  its own, not used, once the command waits on the new ask, and the new one once the command waits
+  on the Mac's. An answer is given to a new ask whenever he gave it while the Mac was away, once.
 - **Not covered:** an ask the Mac could not copy before it went away (it lost its network first) is
   refused as before. A session on the Mac, or one whose turn ended, hears the answer once the Mac is back.
 - **A tap that was already on its way to the Mac** when it stopped answering is kept on the companion
@@ -832,9 +837,10 @@ Not built, and what happens instead:
   Your approval did not apply to the new request.", then "Open the new request" while Y waits, or
   "The new request is no longer waiting." once it does not (`approval-marks.tsx`
   `AskedAgainLine`, `tests/e2e/browser/approval-marks.spec.ts`). The phone app does not show it yet.
-- **A yes to a Y nobody waits on.** Its answer was lost on the way and he approved it on the phone
-  before the Mac was back: nobody holds Y's token, so nothing spends it, X stays open for the
-  command that waits on it, and he is asked the step once more, on X. Never two spends.
+- **A yes to a Y nobody waits on, with no copy of X on the companion.** Its answer was lost on the
+  way and he approved it on the phone before the Mac was back: nobody holds Y's token, so nothing
+  spends it, X stays open for the command that waits on it, and he is asked the step once more, on
+  X. Never two spends. With a copy of X, X gets the same answer.
 - **A wait on X at most 12 s after Y's state.** When Y's state reaches the Mac before the command's
   next wait on X does, X and Y are both open until that wait (the command sends one every 12 s).
 - **The Mac and the companion naming one host differently.** For a session known only by its

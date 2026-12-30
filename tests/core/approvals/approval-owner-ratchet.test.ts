@@ -844,7 +844,7 @@ describe('the leader\'s copy of a led ask is a mirror nobody here decides', () =
     expect(read(ANSWER).indexOf('ctx.hostKey !== COMPANION_HANDOVER_HOST')).toBeGreaterThan(-1)
     // Only the answer route takes one, behind its person check; only the asking route carries one to a new ask.
     expect(src.filesWith(/\banswerMacAsk\(/).sort()).toEqual([AWAY, 'src/web/routes/approvals-v1.ts'].sort())
-    expect(src.filesWith(/\banswerToCarry\(/).sort()).toEqual([AWAY, 'src/web/routes/approvals-v1.ts'].sort())
+    expect(src.filesWith(/\baskWithHisAnswer(<[^(]*>)?\(/).sort()).toEqual([AWAY, 'src/web/routes/approvals-v1.ts'].sort())
     // On the companion only its own asks are ever decided in its store.
     expect(read(AWAY).match(/\banswerApproval\((\w+)/g)).toEqual(['answerApproval(again'])
     expect(read(AWAY)).not.toMatch(/\b(waitApproval|consumeApproval|cancelApproval|cancelInternal|updateJsonFile|writeJsonFile)\(/)

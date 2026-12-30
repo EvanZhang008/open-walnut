@@ -40,7 +40,7 @@ import { askedHereToo, mirrorsOnHisDevices } from './led-mirror-effects.js'
 import type { SupersedesClaim } from './supersedes.js'
 import {
   ANSWER_TAKE_MS, APPROVAL_DEFAULT_TIMEOUT_MS, APPROVAL_DETAIL_MAX, APPROVAL_KEEP_MAX, APPROVAL_KEEP_MS, APPROVAL_MAX_TIMEOUT_MS,
-  APPROVAL_MIN_TIMEOUT_MS, APPROVAL_WAIT_MAX_MS, APPROVAL_WHAT_MAX, answerHeardAt, isTerminal,
+  APPROVAL_MIN_TIMEOUT_MS, APPROVAL_WAIT_MAX_MS, APPROVAL_WHAT_MAX, isTerminal,
   type ApprovalAnswer, type ApprovalDecision, type ApprovalDeviceKind, type ApprovalRecord,
   type ApprovalRequester, type ApprovalsFile, type ApprovalView,
 } from './types.js'
@@ -361,10 +361,10 @@ export interface CreateInput {
   supersedes?: SupersedesClaim
   /**
    * The person's answer to that earlier ask, given on this box before the step was asked again on it
-   * (mac-asks-away.ts answerToCarry, which proved the claim): the ask is made with it, asks nobody
-   * and rings nothing. Only for a led ask, and once per earlier ask.
+   * (mac-asks-away.ts askWithHisAnswer, which proved the claim): the ask is made with it, asks nobody
+   * and rings nothing. Only for a led ask.
    */
-  answered?: Pick<AnswerInput, 'decision' | 'device'>
+  answered?: Pick<AnswerInput, 'decision' | 'device' | 'tappedAt'>
 }
 
 const fenceError = (r: FenceRefusal) => new ApprovalError(r.code === 'too_many_pending' ? 429 : 409, r.code, r.message)
@@ -505,7 +505,7 @@ export async function createApproval(input: CreateInput): Promise<{ approval: Ap
       ...(input.supersedes ? { supersedes: input.supersedes.id, supersedesProof: input.supersedes.proof } : {}),
       ...(answered ? {
         status: answered.decision === 'approve' ? 'approved' as const : 'denied' as const,
-        answer: answerOn(answered, now, now),
+        answer: answerOn(answered, now, 0),
       } : {}),
       // Approvals off: nobody is asked; the record says the step went ahead and who took it.
       ...(input.unasked ? {
@@ -536,8 +536,6 @@ export async function createApproval(input: CreateInput): Promise<{ approval: Ap
     // copy's token, before any fence or cap, which counted it when it was made (ask-again.ts).
     again = keyHash ? askedBefore(file.approvals, { keyHash, what, detail: givenDetail, singleUse: input.singleUse === true, requester, testRun: input.testRun }) : undefined
     if (again) { takeWaitToken(again, sha(waitToken)); return file }
-    // One tap lets a step through once: two copies of the asking command at the same time carry it once.
-    if (answered && file.approvals.some((a) => a.supersedes === input.supersedes!.id && a.answer)) throw new ApprovalError(409, 'answer_carried', 'The answer to the earlier approval was already given to another ask of this step; ask again.')
     // This task's own single-use ask still waiting is replaced by its newer one when that one may be
     // asked now: its step moved on (a rebased commit, a new session that cannot use the old one), and
     // with no clock to end the old one it would hold every later ask of the task behind it. When the
@@ -609,6 +607,8 @@ export async function createApproval(input: CreateInput): Promise<{ approval: Ap
   if (before) {
     log.web.info('approval asked again by a copy of the write that asked it: the same ask', { approvalId: before.id, status: before.status, host: requester.host, taskId: requester.taskId })
     if (settled.length) announce(settled)
+    // The copy's token is a new proof of the ask: the companion's copy of the waiting asks follows (replication/kinds/open-asks.ts). Never a ring.
+    if (owner === 'mac' && before.status === 'pending') bus.emit(APPROVAL_CHANGED, { id: before.id, status: before.status, approval: viewOf(before) }, ['web-ui'], { source: 'approvals' })
     return { approval: viewOf(before), waitToken, again: true }
   }
   // Every ask of a step that went through ends its held ask asked the same way: a fenced one, and one its host kept while this leader was away.
@@ -650,16 +650,16 @@ export interface AnswerInput {
   /** The digest of the request the answering device showed: another one is refused (it changed). */
   digest?: string
   device: { name: string; kind: ApprovalDeviceKind }
-  /** When he gave it (epoch ms), for one given on the cloud companion while this leader was away (offline-merge/apply-approval-answer.ts). */
-  given?: number
+  /** When he gave it (epoch ms), for one recorded here later than that (types.ts ApprovalAnswer tappedAt). */
+  tappedAt?: number
 }
 
-/** The person's answer as a record keeps it. One given on another box (`given`) is never from before `from` nor from after now, whatever that box's clock said. */
-function answerOn(input: Pick<AnswerInput, 'decision' | 'device' | 'given'>, now: number, from: number): ApprovalAnswer {
+/** The person's answer as a record keeps it. A tap told by another box is never from before `from` nor from after now, whatever that box's clock said. */
+function answerOn(input: Pick<AnswerInput, 'decision' | 'device' | 'tappedAt'>, now: number, from: number): ApprovalAnswer {
   return {
     decision: input.decision,
-    ...(input.given === undefined ? { at: new Date(now).toISOString() }
-      : { at: new Date(Math.min(now, Math.max(from, input.given))).toISOString(), heardAt: new Date(now).toISOString() }),
+    at: new Date(now).toISOString(),
+    ...(input.tappedAt === undefined ? {} : { tappedAt: new Date(Math.min(now, Math.max(from, input.tappedAt))).toISOString() }),
     mode: 'tap',
     device: { name: deviceLabel(input.device.name.slice(0, 80), input.device.kind), kind: input.device.kind },
   }
@@ -737,11 +737,11 @@ export async function waitApprovalByTokenHash(id: string, tokenHash: string, wai
 /** The sha256 a wait token is kept as. */
 export const waitTokenHashOf = (token: string): string => sha(token)
 
-/** A yes on an ask open until he answered, first read longer than ANSWER_TAKE_MS after it could be read (answerHeardAt). */
+/** A yes on an ask open until he answered, first read longer than ANSWER_TAKE_MS after he gave it. */
 function staleYes(rec: ApprovalRecord, now: number): boolean {
   if (!rec.untilBack || rec.status !== 'approved' || rec.consumedAt) return false
-  const heard = answerHeardAt(rec)
-  return !(Number.isFinite(heard) && now - heard <= ANSWER_TAKE_MS)
+  const tapped = Date.parse(rec.answer?.at ?? '')
+  return !(Number.isFinite(tapped) && now - tapped <= ANSWER_TAKE_MS)
 }
 
 /**
@@ -867,9 +867,9 @@ export async function consumeApproval(id: string, input: ConsumeInput): Promise<
     if (rec.status !== 'approved' || rec.answer?.decision !== 'approve' || rec.answer.device.kind === 'setting') {
       throw new ApprovalError(403, 'not_approved', 'Nobody approved this operation.')
     }
-    // Open until he answered: his yes is taken within ANSWER_TAKE_MS of when it could be, never weeks after.
-    const heard = answerHeardAt(rec)
-    if (rec.untilBack && !(Number.isFinite(heard) && now - heard <= ANSWER_TAKE_MS)) {
+    // Open until he answered: his yes is taken within ANSWER_TAKE_MS of it, never weeks after.
+    const tapped = Date.parse(rec.answer.at)
+    if (rec.untilBack && !(Number.isFinite(tapped) && now - tapped <= ANSWER_TAKE_MS)) {
       throw new ApprovalError(409, 'approval_expired', `The person approved this more than ${Math.round(ANSWER_TAKE_MS / 60_000)} minutes ago and it was not used then; ask again.`)
     }
     const spentAt = Date.now()
@@ -1019,6 +1019,8 @@ export async function cancelApproval(id: string, token: string | undefined, reas
 export async function withdrawAskedAgain(id: string, earlier: { id: string; how: 'kept' | 'denied' }, reason: string): Promise<ApprovalView> {
   return cancelInternal(id, reason, earlier.id, {
     marks: earlier.how === 'denied' ? ['earlierStands', 'deniedElsewhere'] : ['earlierStands'],
+    // The leader's ask got the same yes and its command uses that one: a yes here nobody used goes too.
+    ...(earlier.how === 'kept' ? { unspentYes: true as const } : {}),
     refuse: (rec) => (rec.supersedes !== earlier.id ? new ApprovalError(409, 'not_asked_again', 'This approval was not asked again for that one; it is not withdrawn.')
       : earlier.how === 'kept' && rec.askerWaitedAt ? new ApprovalError(409, 'asker_waits', 'The asking command waits on this approval; it is not withdrawn.')
         : null),

@@ -276,12 +276,12 @@ export async function askedAgainSeenHere(earlierId: string, seen: { waited?: boo
 
 /**
  * A wait on an ask of this leader's own reached it. With the ask's own token it is its command's:
- * the command waits here, so an open ask on the companion that claims this one and that nobody
- * waits on is withdrawn there. The token is read only when such an ask exists. Never throws.
+ * the command waits here, so an ask on the companion that claims this one, open or approved and not
+ * used, and that nobody waits on is withdrawn there. The token is read only when such an ask exists. Never throws.
  */
 export async function askerWaitsHere(id: string, token: string | undefined): Promise<void> {
   try {
-    const open = (await ledMirrorsClaiming(id)).filter((m) => !m.lost && m.view.status === 'pending' && !m.view.askerWaitedAt)
+    const open = (await ledMirrorsClaiming(id)).filter((m) => !m.lost && !m.view.askerWaitedAt && (m.view.status === 'pending' || (m.view.status === 'approved' && !m.view.consumedAt)))
     if (!open.length) return
     const { askOfWaitToken } = await import('./store.js')
     if (!(await askOfWaitToken(id, token))) return

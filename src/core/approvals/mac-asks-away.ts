@@ -3,17 +3,17 @@
  *
  * The leader keeps such an ask for its whole life (approval-owner.ts): only its store decides it,
  * and only that store's tokens wait on it or spend it. What this box does is what a person needs
- * who is asked and whose Mac went to sleep a moment later (2026-12-29: Approve on the phone answered
- * 503 three times, and the step went on 74 minutes later than it had to):
+ * whose Mac went to sleep a moment after it asked: the push is on the phone, and nothing but this
+ * box answers it.
  *
  *   - it shows the ask, from its copy of the leader's waiting asks (replication/kinds/open-asks.ts);
  *   - it takes the person's answer and keeps it for the leader in its journal, kind
- *     `approval-answer`, one per ask: the first answer stands, as in the leader's store. The leader
- *     records it as he gave it when it drains (offline-merge/apply-approval-answer.ts), before the
+ *     `approval-answer`, one at a time per ask: the first answer stands, as in the leader's store. The leader
+ *     records it when it drains (offline-merge/apply-approval-answer.ts), before the
  *     asker reads anything. Here the ask reads as answered from then on;
  *   - the same step asked again on this box meanwhile (supersedes.ts), with a proof that holds, is
  *     the one its command waits on: it is listed in place of the leader's, and his answer to the
- *     leader's is its answer too, given before (answerToCarry) or after (answerMacAsk) it was
+ *     leader's is its answer too, given before (askWithHisAnswer) or after (answerMacAsk) it was
  *     asked, so one tap decides the step once. The leader hears the answer all the same: its
  *     command may never have heard of the new ask, and a yes both have is used once (supersedes.ts).
  *
@@ -24,6 +24,7 @@
  */
 import { log } from '../../logging/index.js'
 import { bus } from '../event-bus.js'
+import type { AppendResult } from '../../providers/offline-journal-core.js'
 import { appendForMac, companionJournalRecords } from '../companion-journal.js'
 import { openAsksHere, type OpenAskRow } from '../replication/kinds/open-asks.js'
 import { ownerOfApprovalId } from './approval-owner.js'
@@ -87,21 +88,57 @@ export async function macAsksHere(opts: { status?: 'pending' | 'all'; viewer?: s
   return (await kept()).filter((k) => !k.again && (opts.status === 'all' || k.view.status === 'pending')).map((k) => k.view)
 }
 
+/** One at a time: his tap on an ask and the same step asked again for it never pass each other, whichever came first. */
+let line: Promise<unknown> = Promise.resolve()
+function oneAtATime<T>(work: () => Promise<T>): Promise<T> {
+  const run = line.then(work)
+  line = run.catch(() => undefined)
+  return run
+}
+
+/** His answer to the leader's ask, kept for it. Null: this leader does not take one (an older one). Each accepted answer has an id of its own: the leader could have given an earlier one up. */
+function keepForLeader(view: ApprovalView, input: Pick<AnswerInput, 'decision' | 'device'>): AppendResult | null {
+  const madeAt = Date.now()
+  const r = appendForMac({ kind: 'approval-answer', askId: view.id, decision: input.decision, digest: view.digest, device: input.device, madeAt }, { opId: `aa-${view.id}-${madeAt}`, coalesce: false, limit: true })
+  if (r?.ok) log.web.info('approvals: the person\'s answer to an ask of the leader\'s is kept for it', { approvalId: view.id, decision: input.decision, device: input.device.name, seq: r.seq })
+  else if (r) log.web.error('approvals: an answer to an ask of the leader\'s could not be kept', { approvalId: view.id, code: r.code, why: r.why, error: r.message })
+  return r
+}
+
 /**
  * The answer an ask made here now is made with (store.ts CreateInput answered): he answered the
  * leader's ask of the same step on this box a moment ago, and its command, which could not hear
  * that, asks the step again. Only for a claim that holds, only while the leader has not taken the
- * answer (it could have let the step through already), and a yes only once: a later run of the
- * command is a new step, and he is asked.
+ * answer (it could have let the step through already), and only once: a later run of the command is
+ * a new step, and he is asked.
  */
-export async function answerToCarry(claim: SupersedesClaim, by: Omit<SupersedingAsk, 'id' | 'detail'>, detail: string | undefined): Promise<Pick<AnswerInput, 'decision' | 'device'> | undefined> {
+async function answerToCarry(claim: SupersedesClaim, by: Omit<SupersedingAsk, 'id' | 'detail'>, detail: string | undefined): Promise<Pick<AnswerInput, 'decision' | 'device' | 'tappedAt'> | undefined> {
   const a = answersWaiting().find((x) => x.askId === claim.id)
   if (!a) return undefined
   const row = (await openAsksHere()).rows.find((r) => r.ask.id === claim.id)
   if (!row || claimProblemOf(row.ask, row.proofs, claim, { ...by, id: '' }, detail)) return undefined
   if ((await asksAsStored()).some((y) => y.supersedes === claim.id && y.answer)) return undefined
   log.web.info('approvals: the person answered the leader\'s ask of this step here already; the ask asked again has that answer', { approvalId: claim.id, decision: a.decision })
-  return { decision: a.decision, device: a.device }
+  return { decision: a.decision, device: a.device, tappedAt: a.madeAt }
+}
+
+/** A step asked again here for the leader's ask `claim.id`: `make` makes the ask, with the answer he gave to that one already, if he did. */
+export function askWithHisAnswer<T>(claim: SupersedesClaim, by: Omit<SupersedingAsk, 'id' | 'detail'>, detail: string | undefined, make: (answered?: Pick<AnswerInput, 'decision' | 'device' | 'tappedAt'>) => Promise<T>): Promise<T> {
+  return oneAtATime(async () => make(await answerToCarry(claim, by, detail)))
+}
+
+/**
+ * He answered `againId`, an ask of this box's. Asked again for one of the leader's and not heard of
+ * by its command yet, it may never be: the command then waits on the leader's, which gets the same
+ * answer. Nothing for any other ask.
+ */
+export function askedAgainAnswered(againId: string): Promise<void> {
+  return oneAtATime(async () => {
+    const y = (await asksAsStored()).find((a) => a.id === againId)
+    if (!y?.supersedes || !y.answer || y.askerWaitedAt || answersWaiting().some((a) => a.askId === y.supersedes)) return
+    const ask = (await kept()).find((k) => k.again?.id === againId)
+    if (ask) keepForLeader(ask.view, y.answer)
+  }).catch((err) => { log.web.warn('approvals: an answer was not kept for the leader\'s ask of the same step', { approvalId: againId, error: err instanceof Error ? err.message : String(err) }) })
 }
 
 /**
@@ -109,42 +146,36 @@ export async function answerToCarry(claim: SupersedesClaim, by: Omit<Superseding
  * Undefined when this box cannot take it (no copy of the ask, or a leader that would not take the
  * record): the caller answers as before. Refused as the leader refuses: an ask already answered, a
  * request that is not the one the device showed, a yes that needs the leader's own Passwords.
+ * `waitsForMac`: nothing goes on by it until the leader is back.
  */
-export async function answerMacAsk(id: string, input: AnswerInput): Promise<ApprovalView | undefined> {
-  if (input.decision !== 'approve' && input.decision !== 'deny') throw new ApprovalError(400, 'bad_request', 'decision is approve or deny.')
-  if (ownerOfApprovalId(id) !== 'mac') return undefined
-  const ask = (await kept()).find((k) => k.view.id === id)
-  if (!ask) return undefined
-  const { view, again } = ask
-  if (input.digest !== undefined && input.digest !== view.digest) throw new ApprovalError(409, 'changed', 'This approval is not the one your device showed; reload it.')
-  if (isTerminal(view.status)) throw new ApprovalError(409, `already_${view.status}`, `This approval is already ${view.status}.`)
-  if (input.decision === 'approve' && view.needsPasswords) {
-    throw new ApprovalError(401, 'master_password_needed', 'Approving this needs your Passwords master password, which only your Mac can check: approve it there once it is back. You can deny it from here.')
-  }
-  if (again) {
-    // Its command waits on this box's ask of the same step: that one is decided first.
-    await answerApproval(again.id, { decision: input.decision, digest: again.digest, device: input.device })
-    log.web.info('approvals: an answer to an ask of the leader\'s was given to the same step asked again here', { approvalId: id, askedAgainAs: again.id, decision: input.decision })
-  }
-  // For the leader, also when that one was decided: its command may never have heard of it, and then waits on the leader's.
-  const r = appendForMac({ kind: 'approval-answer', askId: id, decision: input.decision, digest: view.digest, device: input.device, madeAt: Date.now() }, { opId: `aa-${id}`, limit: true })
-  if (!again) {
-    if (!r) return undefined
-    if (!r.ok) {
-      log.web.error('approvals: an answer to an ask of the leader\'s could not be kept', { approvalId: id, code: r.code, why: r.why, error: r.message })
-      throw new ApprovalError(503, 'answer_not_kept', 'Your answer could not be kept here while your Mac is away. Nothing was decided: try again in a moment.')
+export function answerMacAsk(id: string, input: AnswerInput): Promise<{ approval: ApprovalView; waitsForMac?: true } | undefined> {
+  return oneAtATime(async () => {
+    if (input.decision !== 'approve' && input.decision !== 'deny') throw new ApprovalError(400, 'bad_request', 'decision is approve or deny.')
+    if (ownerOfApprovalId(id) !== 'mac') return undefined
+    const ask = (await kept()).find((k) => k.view.id === id)
+    if (!ask) return undefined
+    const { view, again } = ask
+    if (input.digest !== undefined && input.digest !== view.digest) throw new ApprovalError(409, 'changed', 'This approval is not the one your device showed; reload it.')
+    if (isTerminal(view.status)) throw new ApprovalError(409, `already_${view.status}`, `This approval is already ${view.status}.`)
+    if (input.decision === 'approve' && view.needsPasswords) {
+      throw new ApprovalError(401, 'master_password_needed', 'Approving this needs your Passwords master password, which only your Mac can check: approve it there once it is back. You can deny it from here.')
     }
-    // Two devices at once: the first answer is in the journal, and this one was not taken.
-    if (r.duplicate) {
-      const first = (await macAskHere(id))?.status ?? 'approved'
-      throw new ApprovalError(409, `already_${first}`, `This approval is already ${first}.`)
+    if (again) {
+      // Its command waits on this box's ask of the same step: that one is decided first.
+      await answerApproval(again.id, { decision: input.decision, digest: again.digest, device: input.device })
+      log.web.info('approvals: an answer to an ask of the leader\'s was given to the same step asked again here', { approvalId: id, askedAgainAs: again.id, decision: input.decision })
+      // For the leader too unless its command took the new one: it may never have heard of it, and then waits on the leader's.
+      if (!again.askerWaitedAt) keepForLeader(view, input)
+    } else {
+      const r = keepForLeader(view, input)
+      if (!r) return undefined
+      if (!r.ok) throw new ApprovalError(503, 'answer_not_kept', 'Your answer could not be kept here while your Mac is away. Nothing was decided: try again in a moment.')
     }
-    log.web.info('approvals: the person\'s answer to an ask of the leader\'s is kept for it', { approvalId: id, decision: input.decision, device: input.device.name, seq: r.seq })
-  }
-  const done = await macAskHere(id) ?? view
-  // The screens only: the ask is the leader's, and nothing here rings or tells its session.
-  bus.emit(APPROVAL_CHANGED, { id, status: done.status, approval: done }, ['web-ui'], { source: 'approvals' })
-  return done
+    const approval = await macAskHere(id) ?? view
+    // The screens only: the ask is the leader's, and nothing here rings or tells its session.
+    bus.emit(APPROVAL_CHANGED, { id, status: approval.status, approval }, ['web-ui'], { source: 'approvals' })
+    return { approval, ...(again ? {} : { waitsForMac: true as const }) }
+  })
 }
 
 /** Tests only. */

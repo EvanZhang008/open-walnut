@@ -34,6 +34,7 @@ import { requestOrigin } from '../middleware/request-origin.js'
 import { LOCAL_ORIGIN, hostOrigin } from '../../lib/caller-origin.js'
 import { isPersonCaller } from './person-caller.js'
 import type { ApprovalRequester } from '../../core/approvals/types.js'
+import type { CreateInput } from '../../core/approvals/store.js'
 import { ambientTestRun } from '../../core/test-run.js'
 import type { SessionProc } from '../../core/approvals/caller-proof.js'
 import { clause } from '../../utils/format.js'
@@ -73,7 +74,8 @@ function owned(
   void approvalOwnerRule(id, on.list ? 'list' : 'ask').then(async (rule) => {
     if (!rule.own && 'refusal' in rule) {
       const refuse = () => { res.status(rule.refusal.status).json(rule.refusal.body) }
-      if (!on.away) return refuse()
+      // `owner`: an ask of the leader's, on a box that takes led asks; with the switch off here every route answers as before.
+      if (rule.refusal.body.owner !== 'leader' || !on.away) return refuse()
       if (on.gate && !on.gate()) return undefined
       return answer(res, next, on.away, refuse)
     }
@@ -305,8 +307,6 @@ approvalsV1Router.post('/approvals', (req: Request, res: Response, next: NextFun
       if (by.what && await noteAskIsHere(kept, supersedes, by, opIdOf(req))) void askedAgainSeenHere(kept.id)
       throw new ApprovalError(409, ASK_IS_HERE, ASK_IS_HERE_WORDS)
     }
-    // He answered that earlier ask on this box before its command asked the step again: this one has his answer (mac-asks-away.ts).
-    const answered = supersedes && led ? await (await import('../../core/approvals/mac-asks-away.js')).answerToCarry(supersedes, stepOf(), stepDetail) : undefined
     const { readAskerContext } = await import('../../core/approvals/asker-context.js')
     const context = led ? ledContext(body, str(body.what, 300) ?? '') : await readAskerContext({
       ...(requester.sessionId ? { sessionId: requester.sessionId } : {}),
@@ -320,7 +320,7 @@ approvalsV1Router.post('/approvals', (req: Request, res: Response, next: NextFun
     // A copy of this write (its answer lost on the way, sent again with its call id) is the same ask (ask-again.ts).
     const { opIdOf } = await import('../middleware/op-id.js')
     const askKey = opIdOf(req)
-    const { approval, waitToken, again } = await createApproval({
+    const make = (answered?: CreateInput['answered']) => createApproval({
       ...(askKey ? { askKey } : {}),
       outsideSwitch: true,
       what: String(body.what ?? ''),
@@ -340,6 +340,9 @@ approvalsV1Router.post('/approvals', (req: Request, res: Response, next: NextFun
       ...(supersedes ? { supersedes } : {}),
       ...(answered ? { answered } : {}),
     })
+    // He may have answered that earlier ask on this box before its command asked the step again: this one then has his answer.
+    const { approval, waitToken, again } = supersedes && led
+      ? await (await import('../../core/approvals/mac-asks-away.js')).askWithHisAnswer(supersedes, stepOf(), stepDetail, make) : await make()
     // A led ask goes back to its host as the host view, and no summary is written here (approvals-led.ts ledContext).
     if (led) return hostAnswer({ approval, waitToken, ...(again ? { again: true as const } : {}) })
     // An asker that said no why gets a summary Walnut writes, in the background (summary.ts), once.
@@ -359,7 +362,7 @@ approvalsV1Router.get('/approvals', (req: Request, res: Response, next: NextFunc
     // (always asked) can read it and skip its own ask while approvals are off. `keys` is always
     // empty: no device key exists any more, and an iPhone app built before that still decodes it.
     const { asksPerson } = await import('../../core/approvals/ask-me.js')
-    return { approvals: await listApprovals({ status, viewer: ambientTestRun(), forHost: requestOrigin(req).startsWith('host:') }), keys: [], askMe: await asksPerson(), ...(led ? macAwayField() : {}) }
+    return { approvals: await listApprovals({ status, viewer: ambientTestRun(), forHost: requestOrigin(req).startsWith('host:'), person: isPersonCaller(req) }), keys: [], askMe: await asksPerson(), ...(led ? macAwayField() : {}) }
   }, { list: true })
 })
 
@@ -453,6 +456,8 @@ approvalsV1Router.post('/approvals/:id/answer', (req: Request, res: Response, ne
     const approval = await answerApproval(param(req.params.id), answerOf(body, (req as Request & { deviceName?: string }).deviceName))
     // His answer to an ask of the leader's own is his answer to the step: an ask asked again for it on the companion follows (supersedes.ts).
     if (!led) void askedAgainSeenHere(param(req.params.id))
+    // And the other way round, for an ask of this box's asked again for one of the leader's.
+    else await (await import('../../core/approvals/mac-asks-away.js')).askedAgainAnswered(approval.id)
     return { approval }
   }, {
     gate: () => personOnly(req, res, 'answers an approval'), relay: () => relayAnswer(req, param(req.params.id)),
@@ -460,8 +465,7 @@ approvalsV1Router.post('/approvals/:id/answer', (req: Request, res: Response, ne
     away: async () => {
       if (ambientTestRun()) return undefined
       const { answerMacAsk } = await import('../../core/approvals/mac-asks-away.js')
-      const approval = await answerMacAsk(param(req.params.id), answerOf((req.body ?? {}) as Record<string, unknown>, (req as Request & { deviceName?: string }).deviceName))
-      return approval && { approval, waitsForMac: true }
+      return answerMacAsk(param(req.params.id), answerOf((req.body ?? {}) as Record<string, unknown>, (req as Request & { deviceName?: string }).deviceName))
     },
   })
 })
