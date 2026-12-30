@@ -20039,10 +20039,14 @@ export class SessionRunner {
       return now !== held.target || (now?.stopEpoch ?? 0) === held.stopEpoch
     }
     if (this.heldSendRetries.get(sessionId) !== held) return
-    if (!same()) { this.cancelHeldSendRetry(sessionId); return }
+    const gone = held.live && held.target && this.findSessionByClaudeId(sessionId) === held.target
+      && !holdsPipe(held.target) && held.target.stopEpoch === held.stopEpoch
+    if (!gone && !same()) { this.cancelHeldSendRetry(sessionId); return }
     const { getSessionByClaudeId } = await sessionPort().records.loadTracker()
     const record = await getSessionByClaudeId(sessionId)
     const rows = await getQueue(sessionId)
+    // Its process ended with no Stop: the line keeps a clock, the one of a session with no process.
+    if (gone) { this.armHeldSendRetry(sessionId, rows.filter((row) => row.status === 'pending' && held.ids.has(row.id))); return }
     if (!same()) return
     const first = rows.find((row) => row.status === 'pending')
     if (!record || record.archived || record.stopRequest?.state === 'pending'
@@ -20051,6 +20055,12 @@ export class SessionRunner {
       this.cancelHeldSendRetry(sessionId)
       return
     }
+    // With no process a delivery starts one: never on a finished task's work (delivery-retry.ts leftAlone).
+    if (!held.live && await (await import('../core/sessions/delivery-retry.js')).leftAlone(sessionId)) {
+      if (this.heldSendRetries.get(sessionId) === held) this.cancelHeldSendRetry(sessionId)
+      return
+    }
+    if (!same()) return
     // Reuse the queue's oldest line and its uuid; never create a message for a
     // retry. A stopped target cannot take this timer.
     if (this.findSessionByClaudeId(sessionId)) this.recoveryDeliveries.add(sessionId)
@@ -20138,7 +20148,9 @@ export class SessionRunner {
     if (linkHost !== null) { this.armSlowHostRetry(sessionId, left.map((m) => m.id), 'link', linkHost); return }
     // A slow host with no live pipe has a clock of its own (armSlowHostRetry, below): never two on one row.
     const slow = isSlowHostFailure(err)
-    const at = slow && !holdsPipe(this.findSessionByClaudeId(sessionId)) ? null : this.armHeldSendRetry(sessionId, left)
+    const live = holdsPipe(this.findSessionByClaudeId(sessionId))
+    if (slow && !live) this.cancelHeldSendRetry(sessionId)
+    const at = slow && !live ? null : this.armHeldSendRetry(sessionId, left)
     if (!slow) {
       reportBatchFailed(sessionId, left.map((m) => m.id), err.message)
       return

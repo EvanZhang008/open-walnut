@@ -7,6 +7,9 @@ vi.mock('../../src/providers/cloud-session-link.js', () => ({ CloudSessionLink: 
 
 import { getQueue, enqueueMessage, markProcessing, removeProcessed } from '../../src/core/session-message-queue.js'
 import { updateSessionRecord } from '../../src/core/session-tracker.js'
+import { updateTask } from '../../src/core/task-manager.js'
+// Loaded before the fake clock runs: the retry imports it on its first use.
+import '../../src/core/sessions/delivery-retry.js'
 import { BudgetCheckingError, BudgetPausedError, SendHeldError, SendOutcomeUnknownError } from '../../src/providers/delivery-failure.js'
 import { harness, probeSetup, probeTeardown, SID, type Harness } from '../helpers/runner-probe-harness.js'
 
@@ -74,12 +77,11 @@ describe('held native sends retry the oldest existing queue line', () => {
     expect(await getQueue(SID)).toHaveLength(1)
   })
 
-  it.each(['epoch', 'replacement', 'dead', 'archived', 'stop-fence', 'parked', 'removed'])('does not redeliver when %s invalidates the timer', async (change) => {
+  it.each(['epoch', 'replacement', 'archived', 'stop-fence', 'parked', 'removed'])('does not redeliver when %s invalidates the timer', async (change) => {
     const rows = await hold()
     const deliver = vi.spyOn(internals, 'deliverRest').mockImplementation(() => {})
     if (change === 'epoch') Object.assign(h.session, { _stopEpoch: h.session.stopEpoch + 1 })
     if (change === 'replacement') internals.sessions.clear()
-    if (change === 'dead') Object.assign(h.session, { _active: false })
     if (change === 'archived') await updateSessionRecord(SID, { archived: true })
     if (change === 'stop-fence') await updateSessionRecord(SID, { stopRequest: { id: 'new-stop', state: 'pending', requestedAt: new Date().toISOString() } } as never)
     if (change === 'parked') await internals.settleUnansweredLine(SID, rows, new SendHeldError(), true)
@@ -191,12 +193,24 @@ describe('a held line with no live process gets the clock too', () => {
     expect(deliver).toHaveBeenCalledExactlyOnceWith(SID)
   })
 
-  it.each(['epoch', 'archived', 'stop-fence', 'parked'])('%s still ends it', async (change) => {
+  it('a process that ends before its retry leaves the line on the clock of a session with none', async () => {
+    await hold()
+    const deliver = vi.spyOn(internals, 'deliverRest').mockImplementation(() => {})
+    noProcess['its process ended']()
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(deliver).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(deliver).toHaveBeenCalledExactlyOnceWith(SID)
+  })
+
+  it.each(['epoch', 'archived', 'completed', 'stop-fence', 'parked'])('%s still ends it', async (change) => {
     noProcess['its pipe is gone']()
     const rows = await hold()
+    expect(internals.heldSendRetries.size).toBe(1)
     const deliver = vi.spyOn(internals, 'deliverRest').mockImplementation(() => {})
     if (change === 'epoch') Object.assign(h.session, { _stopEpoch: h.session.stopEpoch + 1 })
     if (change === 'archived') await updateSessionRecord(SID, { archived: true })
+    if (change === 'completed') await updateTask('gate-task', { phase: 'COMPLETE' })
     if (change === 'stop-fence') await updateSessionRecord(SID, { stopRequest: { id: 'new-stop', state: 'pending', requestedAt: new Date().toISOString() } } as never)
     if (change === 'parked') await internals.settleUnansweredLine(SID, rows, new SendHeldError(), true)
     await vi.advanceTimersByTimeAsync(600_000)

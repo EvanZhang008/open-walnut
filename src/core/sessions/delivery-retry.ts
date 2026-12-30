@@ -159,7 +159,7 @@ export async function retryTimesOf(sessionId: string, rows: readonly QueuedMessa
 }
 
 /** An archived session, or one whose task is complete: a send would start work nobody waits on. */
-async function leftAlone(sessionId: string): Promise<boolean> {
+export async function leftAlone(sessionId: string): Promise<boolean> {
   return (await leftAloneWhy(sessionId)) !== null;
 }
 

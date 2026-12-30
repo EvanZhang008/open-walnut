@@ -12,6 +12,8 @@ vi.mock('../../src/constants.js', () => createMockConstants('new-machine-never-r
 vi.mock('../../src/providers/daemon-connection.js', async (original) => ({ ...await original<object>(), disconnectAllDaemons: vi.fn() }))
 
 import { enqueueMessage, getQueue } from '../../src/core/session-message-queue.js'
+// Loaded before the fake clock runs: the retry imports it on its first use.
+import '../../src/core/sessions/delivery-retry.js'
 import { RemoteSessionManager } from '../../src/providers/remote-session-manager.js'
 import { harness, probeSetup, probeTeardown, SID, type Harness } from '../helpers/runner-probe-harness.js'
 
@@ -36,7 +38,7 @@ function onNewMachine(host: string, holder: { is: Holder }, hasPipe: boolean) {
       sent.push(cmd)
       if (cmd === 'send') return { ok: false, reason: 'not_found' }
       if (cmd === 'attach') return { ok: false, error: `attach: session not found: ${SID}` }
-      if (cmd === 'cli.holder') return holder.is === 'unreadable' ? { ok: false, error: 'cli.holder: no process table' } : { ok: true, holder: holder.is === 'live' ? { kind: 'live', pid: 77 } : null }
+      if (cmd === 'cli.holder') return holder.is === 'unreadable' ? { ok: false, error: 'cli.holder: it could not be read' } : { ok: true, holder: holder.is === 'live' ? { kind: 'live', pid: 77 } : null }
       return { ok: true }
     },
   }
