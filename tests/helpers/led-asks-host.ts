@@ -58,6 +58,8 @@ export interface LedHostWorld {
   sockets: Set<WebSocket>
   /** The caller a frame names when the call does not: the session, and the task and title its host gives it. */
   callerOf: (alias: string) => { sid: string; taskId: string; title: string }
+  /** What this host answers a command the stand-in does not know (its fields after `ok`); undefined: a bare ok. */
+  answer?: (cmd: Record<string, any>, alias: string) => Record<string, unknown> | undefined
 }
 
 export async function fakeLedHost(world: LedHostWorld, alias: string, capabilities: string[]): Promise<FakeLedHost> {
@@ -90,7 +92,7 @@ export async function fakeLedHost(world: LedHostWorld, alias: string, capabiliti
       // A note for a session here, from the box that leads this host (offline-host-core.ts deliverFromLeader).
       delivered.push(cmd)
       send({ id: cmd.id, ok: true, result: { delivered: true, targetSessionId: cmd.delivery?.toSid, messageId: cmd.delivery?.messageId } })
-    } else send({ id: cmd.id, ok: true })
+    } else send({ id: cmd.id, ok: true, ...world.answer?.(cmd, alias) })
   })
   const registered = new Promise<void>((resolve) => {
     const off = addBridgeConnectedHandler((a) => { if (a === alias) { off(); resolve() } })

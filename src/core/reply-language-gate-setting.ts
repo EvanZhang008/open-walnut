@@ -6,6 +6,7 @@
  * ops/reply-language-check.ts). Config only.
  */
 import { getConfig } from './config-manager.js'
+import type { Config } from './types.js'
 import { experimentalEnabled } from './experimental.js'
 import { replyLanguageText } from './sessions/output-mode.js'
 import { gateScript, type Script } from '../lib/reply-language.js'
@@ -14,8 +15,9 @@ import { outwardSettingOf, type OutwardSetting } from '../lib/outward-language.j
 /** `outward`: the language of words for other people and where it is held (lib/outward-language.ts); null when unset. */
 export interface ReplyLanguageGate { rule: string | null; script: Script | null; on: boolean; outward: OutwardSetting | null }
 
-export async function readReplyLanguageGate(): Promise<ReplyLanguageGate> {
-  const config = await getConfig().catch(() => null)
+/** `settings`: read these instead of this server's own (the companion's copy of the user's). */
+export async function readReplyLanguageGate(settings?: Config): Promise<ReplyLanguageGate> {
+  const config = settings ?? await getConfig().catch(() => null)
   const rule = replyLanguageText(config)
   const on = experimentalEnabled(config?.experimental, 'reply_language_gate')
   return { rule, script: on ? gateScript(rule) : null, on, outward: outwardSettingOf(config?.session?.outward_language) }

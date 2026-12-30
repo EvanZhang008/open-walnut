@@ -1,0 +1,88 @@
+/**
+ * The rules of the companion as its own machine's Walnut server (src/core/leader/companion-own-server.ts)
+ * and the reads it answers there (src/replica/companion-own-reads.ts). The walk of every op over a real
+ * server is tests/e2e/companion-own-machine-ops-e2e.test.ts.
+ */
+import { describe, expect, it, vi } from 'vitest'
+import type { NextFunction, Request, Response } from 'express'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-companion-own-server'))
+
+import { answersAsOwnServer, isOwnServerOp, needsPrimaryOf, withoutKept } from '../../../src/core/leader/companion-own-server.js'
+import { ownMachineReadNeeds, ownMachineReads, ownMachineWriteTaken, type OwnMachineNeed } from '../../../src/replica/companion-own-reads.js'
+import { AWAY_OP_DECISIONS } from '../../../src/replica/away-op-decisions.js'
+
+describe('what the companion takes for its own machine', () => {
+  it('is every op a host answers itself, read from that table and from no list of its own', () => {
+    for (const [op, d] of Object.entries(AWAY_OP_DECISIONS)) expect({ op, takes: isOwnServerOp(op) }).toEqual({ op, takes: d.answer === 'host' })
+  })
+
+  it('no server but the companion answers as one', async () => {
+    expect(await answersAsOwnServer('__cloudbox__')).toBe(false)
+    expect(await answersAsOwnServer('devbox')).toBe(false)
+  })
+
+  it('a refusal for want of the primary took nothing; any other outcome is the answer', () => {
+    expect(needsPrimaryOf({ ok: false, code: 'needs_leader', message: 'This box keeps no copy of your memory yet; your Mac answers this.' })).toBe('This box keeps no copy of your memory yet; your Mac answers this.')
+    // A failed relay names a link: the caller is told what it needs instead.
+    expect(needsPrimaryOf({ ok: false, code: 'bridge_offline', message: 'No live bridge to the primary box.' })).not.toMatch(/bridge/)
+    expect(needsPrimaryOf({ ok: false, code: 'not_supported_cloud', message: 'Walnut API error (not_supported_cloud): Boards are written on the primary box' })).toMatch(/needs your Mac.*\(Boards are written/)
+    for (const r of [{ ok: true }, { ok: false, code: 'not_found', message: 'x' }, { ok: false, message: 'x' }, { ok: false, code: 'needs_leader', message: 'x', lost: true }]) expect(needsPrimaryOf(r)).toBeNull()
+  })
+})
+
+describe('a task kept off the machine', () => {
+  const kept = { tasks: new Set(['mquiet01-aaaa']), sessions: new Set(['11111111-2222-4333-8444-555555555555']) }
+
+  it('its rows leave every list, and the answer says how many', () => {
+    const answer = { tasks: [{ id: 'mgarden1-bbbb', subtasks: [{ id: 'mquiet01-aaaa', title: 'Quiet' }] }, { id: 'mquiet01-aaaa' }, { id: 'mbeds001-cccc', note: 'see /tasks/mquiet01-aaaa' }] }
+    const told = withoutKept(answer, kept)!
+    expect(told.tasks).toEqual([{ id: 'mgarden1-bbbb', subtasks: [] }])
+    expect(told.left_out_here).toMatch(/^3 rows name a task that is kept only on your Mac/)
+  })
+
+  it('an answer that is about it is not given at all, a session of it too', () => {
+    expect(withoutKept({ content: 'Session 11111111-2222-4333-8444-555555555555 said so' }, kept)).toBeNull()
+    expect(withoutKept({ byTask: { 'mquiet01-aaaa': 1 } }, kept)).toBeNull()
+  })
+
+  it('with nothing kept the answer is the very same', () => {
+    const answer = { tasks: [{ id: 'mquiet01-aaaa' }] }
+    expect(withoutKept(answer, { tasks: new Set(), sessions: new Set() })).toBe(answer)
+  })
+})
+
+describe('the reads answered from the copies', () => {
+  it('a path no row names is the primary\'s; the v1 and the web path of one route need the same', () => {
+    for (const p of ['/tasks', '/v1/tasks', '/tasks/']) expect(ownMachineReadNeeds(p)).toEqual(['tasks'])
+    expect(ownMachineReadNeeds('/human-inbox/lt-1/body')).toEqual(['inbox'])
+    for (const p of ['/config', '/me/open', '/browser/status', '/topics', '/tasks/meta/tag-display', '/tasks/mgarden1/agent-skills', '/devices', '/projects/Acme/unknown']) expect({ p, needs: ownMachineReadNeeds(p) }).toEqual({ p, needs: null })
+  })
+
+  it('a write is taken where another host\'s own server takes it; a start waits for the primary as before', () => {
+    for (const [m, p] of [['PATCH', '/api/v1/tasks/mgarden1'], ['PUT', '/api/focus/tasks/mgarden1/tier'], ['POST', '/api/v1/tasks/mgarden1/complete'], ['PUT', '/api/notes-v2/content/garden/beds.md']] as const) expect({ p, taken: ownMachineWriteTaken(m, p) }).toEqual({ p, taken: true })
+    for (const [m, p] of [['PUT', '/api/config'], ['POST', '/api/v1/tasks/mgarden1/start'], ['POST', '/api/v1/sessions'], ['POST', '/api/devices'], ['DELETE', '/api/devices/phone'], ['POST', '/api/sessions/quick-start'], ['DELETE', '/api/v1/tasks/mgarden1'], ['POST', '/api/plugins/seeds/run'], ['POST', '/api/anything/new']] as const) expect({ p, taken: ownMachineWriteTaken(m, p) }).toEqual({ p, taken: false })
+  })
+
+  async function ask(method: string, path: string, held: OwnMachineNeed[], mine = true): Promise<number | 'route'> {
+    return new Promise((resolve, reject) => {
+      let status = 200
+      const res = { status: (n: number) => { status = n; return res }, set: () => res, json: () => resolve(status) }
+      const mw = ownMachineReads({ from: async () => mine, held: async (n) => held.includes(n) })
+      mw({ method, path } as Request, res as unknown as Response, ((err?: unknown) => (err ? reject(err as Error) : resolve('route'))) as NextFunction)
+    })
+  }
+
+  it('reaches its route only with every copy it needs held; nobody else\'s read is looked at', async () => {
+    expect(await ask('GET', '/tasks/mgarden1/sessions', ['tasks', 'sessions'])).toBe('route')
+    expect(await ask('GET', '/tasks/mgarden1/sessions', ['tasks'])).toBe(503)
+    expect(await ask('GET', '/browser/status', ['tasks', 'sessions', 'config'])).toBe(503)
+    expect(await ask('GET', '/browser/status', [], false)).toBe('route')
+    // A write goes where another host's would (replica/route-table.ts), never to this companion's own settings; the one POST that only reads is judged as a read.
+    expect(await ask('POST', '/v1/tasks', [])).toBe('route')
+    expect(await ask('PUT', '/config', [])).toBe(503)
+    expect(await ask('PUT', '/config', [], false)).toBe('route')
+    expect(await ask('POST', '/tasks/start-check', ['tasks'])).toBe(503)
+  })
+})

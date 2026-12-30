@@ -54,6 +54,15 @@ export async function ensureTaskDirOnHost(taskId: string, host?: string | null):
     const dir = await ensureTaskDir(localTaskDirRoot(), taskId, WALNUT_HOME)
     return dir ? { path: dir, host: '__local__' } : { error: 'the task directory could not be made on this host', status: 500 }
   }
+  const { answersAsOwnServer } = await import('../leader/companion-own-server.js')
+  if (await answersAsOwnServer(host)) {
+    // The machine this server runs on, by the primary's name for it: made here, in the same root its
+    // sessions get (the runtime they run on is this process's, with its HOME and env). No owner is
+    // named: a directory a session's start made keeps its own, and the primary's next start stamps a new one.
+    const { ensureTaskDir } = await import('../../providers/task-dir-core.js')
+    const dir = await ensureTaskDir(localTaskDirRoot(), taskId)
+    return dir ? { path: dir, host: host! } : { error: 'the task directory could not be made on this host', status: 500 }
+  }
   const { getConfig } = await import('../config-manager.js')
   const { hostEntryOf } = await import('../../replica/self-host.js')
   const hostDef = hostEntryOf((await getConfig()).hosts, host!)

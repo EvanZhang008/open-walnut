@@ -3382,6 +3382,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // one writer (replica plan WP13, v1-forward/proxy.ts consoleMiddleware). Away, or refused by
   // an older Mac, they fall through to the routes below: a local write, then an op or the queue.
   if (bootPolicy('v1-forward')) {
+    // A read by a session on the companion's own machine: from the copies held here, or it needs the Mac.
+    app.use('/api', (await import('../replica/companion-own-reads.js')).ownMachineReads())
     const { getV1Forward } = await import('./v1-forward/proxy.js')
     app.use(['/api/tasks', '/api/focus'], getV1Forward().consoleMiddleware)
     // A console read of a copy kind turned off for the box: the Mac's while it answers (4f).

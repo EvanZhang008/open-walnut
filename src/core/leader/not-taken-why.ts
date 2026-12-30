@@ -25,6 +25,7 @@ export const NOT_TAKEN_WHY = {
   led_ask: 'an ask for the user\'s yes that this box does not keep, or could not make here',
   op: 'an op this box does not run for a host',
   companion_field: 'a field this box writes only when the primary merges it, or a task it may not tell of',
+  own_machine: 'a call of this box\'s own machine that its route leaves to the primary, or about a task kept off it',
   own_close: 'a session\'s close of its own task: the primary\'s, with the checks it makes',
 } as const
 

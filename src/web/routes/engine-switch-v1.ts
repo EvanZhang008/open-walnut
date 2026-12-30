@@ -60,8 +60,12 @@ export function sessionHistoryRow(r: SessionRecord, activeId: string | undefined
  * The answer of GET /tasks/:id/sessions for a task row: the route's, and a host replica's for a
  * task its journal made while the Mac is away (replica/away-reads.ts), whose sessions run there.
  */
-export async function taskSessionsAnswer(task: Pick<Task, 'id' | 'session_id' | 'legacy_session_ids' | 'engine_switch'>): Promise<Record<string, unknown>> {
-  const { getSessionsForTask } = await import('../../core/session-tracker.js')
+export async function taskSessionsAnswer(
+  task: Pick<Task, 'id' | 'session_id' | 'legacy_session_ids' | 'engine_switch'>,
+  /** The task's sessions, when they are not in this server's own store (the companion's copy of the primary's). */
+  sessionsOf?: (taskId: string) => Promise<SessionRecord[]>,
+): Promise<Record<string, unknown>> {
+  const getSessionsForTask = sessionsOf ?? (await import('../../core/session-tracker.js')).getSessionsForTask
   const { taskConversation } = await import('../../core/sessions/task-session-claim.js')
   const active = (await taskConversation(task.id))?.claudeSessionId ?? task.session_id
   const rows = (await getSessionsForTask(task.id))
@@ -82,6 +86,12 @@ engineSwitchV1Router.get('/tasks/:id/sessions', async (req: Request, res: Respon
     const { getTask } = await import('../../core/task-manager.js')
     const task = await getTask(String(req.params.id)).catch(missingIsNull)
     if (!task) { res.status(404).json({ error: 'Task not found', code: 'not_found' }); return }
+    const { fromOwnMachine } = await import('../../replica/companion-own-reads.js')
+    if (await fromOwnMachine(req)) {
+      const { readCompanionSessions } = await import('../../core/replication/kinds/sessions.js')
+      res.json(await taskSessionsAnswer(task, async (id) => (await readCompanionSessions()).filter((r) => r.taskId === id)))
+      return
+    }
     res.json(await taskSessionsAnswer(task))
   } catch (err) { next(err) }
 })

@@ -478,6 +478,25 @@ own reason. A bulk read the host can partly answer stays row by row, and a host'
 tasks are not listed yet. A refusal about a task the Mac keeps local (`task_kept_local`) is never
 relayed to the companion (`follower-gateway-core.ts`). Integration: `tests/integration/companion-made-task-twins.test.ts`.
 
+**On the companion's own machine the companion is the host's own Walnut server** (experiment
+`companion_own_machine`, off by default; `src/core/leader/companion-own-server.ts`). The leader's
+sessions there are the host `__cloudbox__`, and one machine runs one server, so no replica program
+answers them while the Mac is away. With the experiment on, the companion that leads takes from that
+host every op a host answers itself (the `host` rows of `src/replica/away-op-decisions.ts`, no list of
+its own), through its own routes, over its copies and its journal:
+- a read is answered only when the copies its route reads are held (`src/replica/companion-own-reads.ts`);
+  a route no row there names, or a copy not held, answers `needs_leader`, never an empty list;
+- a write goes where another host's would (`src/replica/route-table.ts`); one its route leaves to the Mac
+  took nothing (`hub_unreachable`), so the process manager holds it as before. What that process manager
+  keeps itself (its triggers, its Board writes, its letters, its MEMORY.md appends) the companion
+  never journals, so nothing is in two journals;
+- a task kept off hosts is in no answer, and a call about it takes nothing;
+- its `leader.claim` says `ownServer`, and the process manager then asks it for a task list before its
+  slice, with the task writes held there laid over the answer. An older companion says nothing (the
+  slice answers) and an older process manager reads nothing of it.
+Starting and stopping sessions still waits for the Mac. Every other host gets what it got.
+E2E: `tests/e2e/companion-own-machine-ops-e2e.test.ts` (a new `host` row with no case there fails).
+
 **A write nothing can take while the leader is away is held for it, not refused.** The daemon keeps
 it in the host's journal as an `op` record under the call's own id (`held-<call id>`; a retry meets the
 first), marked `held`, and the caller hears `held: true` with nothing to redo (`offline-host-core.ts`

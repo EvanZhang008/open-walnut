@@ -344,6 +344,11 @@ export async function taskReplicaSupersedes(projectionExportedAt: string | undef
   return !Number.isFinite(at) || at <= s.asOf
 }
 
+/** When the primary's rows of the last round of the task copy were read (its clock, ms); 0 before one came. */
+export async function taskCopyRound(): Promise<number> {
+  return isFollower() ? (await load()).asOf || 0 : 0
+}
+
 /** Whether this row is the primary's own, as its last round sent it (no write here since). */
 export async function taskReplicaHoldsRow(id: string): Promise<boolean> {
   if (!isFollower()) return false

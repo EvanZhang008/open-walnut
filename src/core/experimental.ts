@@ -1167,6 +1167,16 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'companion_own_machine',
+    category: 'hosts',
+    name: 'The cloud companion answers its own sessions while your Mac is away',
+    summary: 'While your Mac is away, a session on the cloud companion\'s machine gets the same answers as one on your other machines.',
+    description: 'Your other machines each run a Walnut server that answers the sessions there from its copy while your Mac is away. On the cloud companion\'s machine the companion is that server. With this on, a session there can list all your tasks, read conversations, projects, your inbox and its own directory, and pin a task, without waiting for your Mac. What the companion keeps no copy of still says it needs your Mac, and a task you keep only on your Mac is never told there. Starting and stopping sessions still waits for your Mac. Off: such a session gets fewer answers, as before. It keeps its own switch: "every experiment on" does not turn it on.',
+    default: false,
+    // It widens what a session reads and writes while the Mac is away: only its own switch turns it on.
+    ownSwitchOnly: true,
+  },
+  {
     id: 'restart_handover',
     category: 'hosts',
     name: 'Restarts without a disconnect',

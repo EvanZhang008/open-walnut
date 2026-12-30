@@ -4596,6 +4596,21 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
       answer(freshEmptyWindow, false)
       return
     }
+    if (!transcript && safeId) {
+      const { fromOwnMachine } = await import('../../replica/companion-own-reads.js')
+      if (await fromOwnMachine(req)) {
+        // Asked by a session on this box's own machine, with no copy here: a session that runs there is
+        // read from its own stream (a fresh read did already). One that runs elsewhere is the
+        // primary's to read: "no transcript" would say it has none.
+        const { buildTranscriptViaBridge, freshReadBudgetMs } = await import('./session-stream-v1.js')
+        const own = wantFresh ? null : await buildTranscriptViaBridge(sessionId, {
+          rich: wantRich, ...(wantIds ? { ids: true } : {}), ...(rawSince ? { since: rawSince } : {}), ...(visible ? { visible } : {}),
+        }, freshReadBudgetMs(Date.now() - readBeganAt)).catch(() => null)
+        if (own?.ok) { answer(own.transcript, own.rich === true, true); return }
+        const { NeedsLeaderError } = await import('../../core/replication/needs-leader.js')
+        throw new NeedsLeaderError('session_on_mac', 'This conversation is not in the copy here and its session\'s machine did not give it; your Mac reads it.')
+      }
+    }
     if (!transcript) {
       sendError(res, 404, 'not_found', `No transcript for session: ${sessionId}`)
       return

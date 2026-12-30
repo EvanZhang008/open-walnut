@@ -9,8 +9,10 @@ import { readReplyLanguageGate } from '../../core/reply-language-gate-setting.js
 
 export const replyLanguageV1Router = Router()
 
-replyLanguageV1Router.get('/me/reply-language', async (_req: Request, res: Response) => {
-  const gate = await readReplyLanguageGate()
+replyLanguageV1Router.get('/me/reply-language', async (req: Request, res: Response) => {
+  const { fromOwnMachine } = await import('../../replica/companion-own-reads.js')
+  // A session on the companion's machine is held to the user's setting, in the companion's copy: its own names none.
+  const gate = await readReplyLanguageGate(await fromOwnMachine(req) ? await (await import('../../core/config-manager.js')).replicaConfig() : undefined)
   // `holdLive`: the script live views hold a streaming reply to (lib/reply-language-live.ts); null
   // while the turn-end check is off by WALNUT_REPLY_LANGUAGE_GATE=0, as it then sends none back.
   const holdLive = process.env.WALNUT_REPLY_LANGUAGE_GATE === '0' ? null : gate.script

@@ -191,7 +191,9 @@ export async function readStoredConfig(): Promise<Partial<Config> | null> {
 let replicaBuilt: { key: string; config: Config; leaderMachine: unknown } | null = null;
 
 /**
- * getConfig() on a host replica (docs/plan/walnut-replica-servers-impl.md WP5): the
+ * getConfig() on a host replica (docs/plan/walnut-replica-servers-impl.md WP5), and what the
+ * companion answers a session on its own machine from (replica/companion-own-reads.ts), whose
+ * getConfig() is its own settings: the
  * Mac's config as the copy holds it (allowlisted keys only, replication/config-allowlist.ts)
  * over the defaults, the defaults alone before the first round. No ssh hosts merged,
  * no cloud box row: a replica reaches no host of its own. `favorites` is not in
@@ -205,7 +207,7 @@ let replicaBuilt: { key: string; config: Config; leaderMachine: unknown } | null
  * changes its config changes no other's. A host replica asks for its config many times a
  * second while it starts.
  */
-async function replicaConfig(): Promise<Config> {
+export async function replicaConfig(): Promise<Config> {
   const [configCopy, prefsCopy] = await Promise.all([import('./replication/kinds/config.js'), import('./replication/kinds/prefs.js')]);
   const key = `${configCopy.configCopyVersion()}:${prefsCopy.prefsCopyVersion()}`;
   let built = replicaBuilt?.key === key ? replicaBuilt : null;
