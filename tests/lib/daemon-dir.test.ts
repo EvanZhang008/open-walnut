@@ -11,10 +11,10 @@ import {
   exitTraceFileFor,
   isProductionDaemonDir,
   realDaemonDirDeps,
+  rootsOwnHome,
   userDaemonDir,
   type DaemonDirDeps,
 } from '../../src/lib/daemon-dir.js'
-import { accountInfo } from '../../src/lib/account.js'
 import { GATEWAY_SOCKET_FILENAME } from '../../src/providers/gateway-core.js'
 import { programRegistryFile } from '../../src/providers/session-registry-path.js'
 
@@ -271,9 +271,13 @@ describe('chooseLocalDaemonDir: the session daemon\'s own dir', () => {
   })
 
   it('the home passwd names is root\'s own whoever owns it (a mounted /root); another account\'s is not', () => {
-    expect(realDaemonDirDeps.rootsOwnHome(`${accountInfo().homedir}/`)).toBe(true)
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dd-'))
-    try { expect(realDaemonDirDeps.rootsOwnHome(dir)).toBe(process.getuid?.() === 0) } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+    try {
+      const noEntry = () => { throw new Error('no passwd entry') }
+      expect(rootsOwnHome(`${dir}/`, () => dir)).toBe(true)
+      expect(rootsOwnHome('/', noEntry)).toBe(fs.statSync('/').uid === 0)
+      for (const passwd of [() => '/somewhere/else', noEntry]) expect(rootsOwnHome(dir, passwd)).toBe(process.getuid?.() === 0)
+    } finally { fs.rmSync(dir, { recursive: true, force: true }) }
   })
 
   // Root can write anywhere, so a dir it cannot write needs an ordinary account.

@@ -317,6 +317,7 @@ SOURCES=(
   src/core/bash-file-ops.ts
   src/providers/daemon-instance-lock.ts
   src/providers/daemon-lost-files.ts
+  src/providers/daemon-door-keeper.ts
   src/providers/daemon-older-release-door.ts
   src/providers/session-registry-path.ts
   src/providers/daemon-shared-places.ts

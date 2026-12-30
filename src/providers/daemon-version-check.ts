@@ -438,6 +438,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/core/bash-file-ops.ts',
   'src/providers/daemon-instance-lock.ts',
   'src/providers/daemon-lost-files.ts',
+  // Makes the socket and walnut command again when the runtime dir was emptied.
+  'src/providers/daemon-door-keeper.ts',
   'src/providers/daemon-older-release-door.ts',
   'src/providers/session-registry-path.ts',
   'src/providers/daemon-shared-places.ts',

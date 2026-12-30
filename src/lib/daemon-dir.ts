@@ -135,10 +135,7 @@ export const realDaemonDirDeps: DaemonDirDeps = {
   userName: () => { try { return accountInfo().username } catch { return null } },
   platform: process.platform,
   bootTimeMs: () => Date.now() - os.uptime() * 1000,
-  rootsOwnHome: (home) => {
-    try { if (path.resolve(accountInfo().homedir) === path.resolve(home)) return true } catch { /* no passwd entry */ }
-    try { return fs.statSync(home).uid === 0 } catch { return false }
-  },
+  rootsOwnHome: (home) => rootsOwnHome(home, () => accountInfo().homedir),
   dirProblem: (dir, room = FRESH_ROOM) => {
     if (!runtimeDirSocketsFit(dir)) return 'its socket paths would be too long'
     // The dir, or the nearest parent that exists: ours to write in, and a real directory.
@@ -156,6 +153,12 @@ export const realDaemonDirDeps: DaemonDirDeps = {
       at = up
     }
   },
+}
+
+/** `home` is the one passwd names for this account (it throws with no entry), or root owns it. */
+export function rootsOwnHome(home: string, passwdHome: () => string): boolean {
+  try { if (path.resolve(passwdHome()) === path.resolve(home)) return true } catch { /* no passwd entry */ }
+  try { return fs.statSync(home).uid === 0 } catch { return false }
 }
 
 /** The free disk a dir needs to be chosen new: with less, the daemon could not write the files it starts with. */

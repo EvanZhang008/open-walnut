@@ -125,7 +125,7 @@ import { fillAccountEnv, fillHome } from '../lib/account-env.js'
 import { dirStartRefusal, recordOwnerHome, startedInSession, type DirStart } from './daemon-dir-owner.js'
 import { chooseLocalDaemonDir, isProductionDaemonDir } from '../lib/daemon-dir.js'
 import { applyServiceStartDir } from './daemon-service-dir-move.js'
-import { DOOR_LOOK_MS, createDoorKeeper } from './daemon-door-keeper.js'
+import { DOOR_LOOK_MS, doorKeeper } from './daemon-door-keeper.js'
 import { SHARED_PLACES_LEFT_ALONE, defaultDaemonDir, sharedPlacesAreOurs } from './daemon-shared-places.js'
 import { resolveAgentCommand } from './agent-command-map.js'
 import { createDaemonGit } from './daemon-git.js'
@@ -8463,7 +8463,7 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
   // Whose the dir is, links not followed. It need not be this account's: a container's mounted home.
   const dirOwner = (dir: string): number | null => { try { return fs.lstatSync(dir).uid } catch { return null } }
   const ownerAtStart = dirOwner(path.dirname(GATEWAY_SOCK_PATH))
-  const lookAtDoor = createDoorKeeper({
+  const lookAtDoor = doorKeeper({
     door: () => [GATEWAY_SOCK_PATH, GATEWAY_SHIM_PATH, walnutCliArgv[0]], access: (p) => fs.promises.access(p),
     ours: () => !daemonStopping && ownsDaemonDir(),
     restore: (missing, first) => {

@@ -29,7 +29,7 @@ export interface DoorKeeperIo {
  * One look: what was missing and tried again, none when all is there or the dir is not ours. A try
  * that leaves something missing (a full disk) is made again less and less often.
  */
-export function createDoorKeeper(io: DoorKeeperIo): () => Promise<string[]> {
+export function doorKeeper(io: DoorKeeperIo): () => Promise<string[]> {
   let looking = false
   let failed = 0
   let skip = 0

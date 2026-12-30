@@ -3,14 +3,14 @@
  * with its dir emptied: tests/providers/daemon-runtime-keep-twins-e2e.test.ts.
  */
 import { describe, it, expect } from 'vitest'
-import { MAX_SKIPPED_LOOKS, createDoorKeeper } from '../../src/providers/daemon-door-keeper.js'
+import { MAX_SKIPPED_LOOKS, doorKeeper } from '../../src/providers/daemon-door-keeper.js'
 
 const DOOR = ['/d/agent-gateway.sock', '/d/bin/walnut', '/d/daemon-linux-x64']
 
 /** A dir that holds `have`; `repair` is what a try puts there. */
 function keeper(have: Set<string>, repair: () => void, ours = () => true) {
   const tries: Array<{ missing: string[]; first: boolean }> = []
-  const look = createDoorKeeper({
+  const look = doorKeeper({
     door: () => DOOR,
     access: async (f) => { if (!have.has(f)) throw Object.assign(new Error('gone'), { code: 'ENOENT' }) },
     ours,
