@@ -88,6 +88,9 @@ export interface PlanWorkOptions {
   apart?: boolean;
 }
 
+/** What stayed of a folder nothing rode from, as a pack's own answer. */
+const staysOnly = (root: string, stays: NonNullable<PackMeta['stays']>): PackMeta => ({ kind: 'dir', root, relCwd: '', createdAt: '', tooLarge: true, stays });
+
 export const trimDir = (p: string): string => p.replace(/\/+$/, '');
 export const hostLabel = (h: string): string => (h === LOCAL_HOST ? thisMachine() : h);
 
@@ -230,24 +233,36 @@ export async function planWork(o: PlanWorkOptions): Promise<WorkPlan> {
     }
   }
 
-  /** Of a folder others may work in, what the session's record says it wrote. `rel`: the name its loose files' folder gets. */
-  const takeOwnOf = async (root: string, from: string, elsewhere: boolean, rel: string): Promise<{ some: boolean; loose?: Packed }> => {
+  /**
+   * Of a folder others may work in, what the session's record says it wrote. `rel`: the name its loose files' folder gets.
+   * `beside`: the session goes on in that folder, so the repositories in it keep their places there. `named`: what of it is dealt with, relative.
+   */
+  const takeOwnOf = async (root: string, from: string, elsewhere: boolean, rel: string, beside = false): Promise<{ some: boolean; loose?: Packed; named: string[]; unread?: true }> => {
     const own = await ownOf({
-      client, host: sourceHost, session, root, cwd: from, taskDir: sourceTaskDir, maxBytes: MAX_PIECE_BYTES, outDir: () => outDir(n++),
+      client, host: sourceHost, session, root, cwd: from, home: path.posix.dirname(transfersDir(sourceHost)), taskDir: sourceTaskDir, maxBytes: MAX_PIECE_BYTES, outDir: () => outDir(n++),
       covered: elsewhere ? (p) => coveredItself.has(p) || packed.some((x) => x.piece.kind === 'checkout' && x.piece.source === p)
         || [...covered, ...packed.filter((x) => x.piece.kind !== 'checkout' && !x.piece.own).map((x) => x.piece.source), ...plan.cleanRepos.map((r) => r.source)].some((c) => inside(p, c)) : undefined,
       packWith: wholly, outsideIsAskedApart: whole,
       packCheckout: (meta, opts) => packAgainstTarget(against(rootsOf(meta)), { ...opts, outDir: outDir(n++), ...wholly }),
     });
+    // Of a home nobody expects a copy; a folder of its own is the work, and would arrive empty.
+    if (own.unread && beside) {
+      throw new TaskWorkError(`Which files the session wrote in ${root} could not be read in time, and only those move from a folder others may work in: nothing moved, so none of them is lost. Try the move again`, 503, 'changes_unread');
+    }
     const loose: Packed | undefined = own.loose && { piece: { kind: 'files', source: root, rel: nameFor(rel), own: own.loose.own }, pack: own.loose.pack };
     if (loose) packed.push(loose);
     for (const c of own.checkouts) {
-      packed.push({ piece: { kind: 'checkout', source: c.root, rel: nameFor(path.posix.basename(c.root)) }, pack: c.pack });
+      const at = beside && loose && c.at ? { parent: loose, at: c.at } : {};
+      packed.push({ piece: { kind: 'checkout', source: c.root, rel: at.at ? `${loose!.piece.rel}/${at.at}` : nameFor(path.posix.basename(c.root)) }, pack: c.pack, ...at });
       // A checkout the session only reached into keeps its files: the copy is the task's.
       if (!elsewhere && c.clear) noteClearable(c.root, c.pack);
     }
+    if (own.looseStays) {
+      plan.stays.push(...packFiles(root, staysOnly(root, own.looseStays)).stays);
+      notes.push([`${root}: of the files this task wrote there, none could ride.`, ...describeStays({ stays: own.looseStays })].join('\n'));
+    }
     for (const s of own.stayed) stayed(s, 'folder', s, 'not carried');
-    return { some: !!loose || own.checkouts.length > 0, ...(loose ? { loose } : {}) };
+    return { some: !!loose || own.checkouts.length > 0, named: [...own.named, ...own.checkouts.map((c) => c.at)], ...(own.unread ? { unread: true as const } : {}), ...(loose ? { loose } : {}) };
   };
 
   if (!cwdPiece && cwd && !inTaskDir) {
@@ -263,14 +278,25 @@ export async function planWork(o: PlanWorkOptions): Promise<WorkPlan> {
       // A home is everyone's by its nature; any other folder may be: another task's files lie beside this one's,
       // and nothing but the record tells them apart.
       const base = path.posix.basename(at.root) || 'root';
-      const own = await takeOwnOf(at.root, cwd, false, at.kind === 'held' ? `${base}-files` : base);
+      const own = await takeOwnOf(at.root, cwd, false, at.kind === 'held' ? `${base}-files` : base, at.kind === 'plain');
       // The files keep their places under it, so the session goes on beside them; of a home, in the task directory.
       if (at.kind === 'plain' && own.loose) { cwdPiece = own.loose; plan.relCwd = ''; }
       const [what, why] = at.kind === 'held'
         ? ['a home, system or temp folder, or one that holds Walnut\'s data', 'a home, system or temp folder is never copied']
         : ['a folder outside the task directory, where others may work too', 'others may work there too, so only the files this task is known to have written move'];
-      stayed(`${at.root}: not copied (${what})${own.some ? ', only what this task\'s record says it wrote there' : '; its record names no file it wrote there that could ride'}. Every other file there stayed. ${FETCH_OWN} The session continues in ${cwdPiece ? 'the folder with its files' : 'the task directory'}.`, 'folder', at.root, why);
+      const left = at.kind === 'plain' ? await othersIn(at.root, own.named) : '';
+      stayed(`${at.root}: not copied (${what})${own.some ? ', only what this task\'s record says it wrote there' : own.unread ? '' : '; its record names no file it wrote there that could ride'}. Every other file there stayed${left && `, among them ${left}`}. ${FETCH_OWN} The session continues in ${cwdPiece ? 'the folder with its files' : 'the task directory'}.`, 'folder', at.root, why);
     }
+  }
+
+  /** Names of what else a folder holds, for the session to know a script's output by. */
+  async function othersIn(root: string, mine: string[]): Promise<string> {
+    let seen: ScanReply;
+    // Only names: without them the move is as whole as with them.
+    try { seen = await client.scanWorkDir(sourceHost, root); } catch (err) { if (interruptedByShutdown(err)) throw err; return ''; }
+    const known = new Set(mine);
+    const names = [...seen.loose.sample, ...seen.repos.map((r) => `${r.rel}/`)].filter((p) => !known.has(p.replace(/\/$/, '')));
+    return `${names.slice(0, 5).join(', ')}${names.length > 5 ? ', ...' : ''}`;
   }
 
   /** The checkout the session ran in, others may share it. */
@@ -387,7 +413,7 @@ export function planFiles(plan: Pick<WorkPlan, 'packed' | 'cleanRepos' | 'stays'
   return {
     goes: all.flatMap((f) => f.goes),
     stays: [...all.flatMap((f) => f.stays), ...plan.stays,
-      ...plan.cleanRepos.flatMap((r) => (r.stays ? packFiles(r.source, { kind: 'dir', root: r.source, relCwd: '', createdAt: '', tooLarge: true, stays: r.stays }).stays : [])),
+      ...plan.cleanRepos.flatMap((r) => (r.stays ? packFiles(r.source, staysOnly(r.source, r.stays)).stays : [])),
       ...plan.cleanRepos.map((r): FileStays => ({ code: 'folder', words: r.source, names: [r.source], why: r.why ?? 'nothing in it a remote lacks', ...(r.url ? { again: true as const } : {}) }))],
   };
 }

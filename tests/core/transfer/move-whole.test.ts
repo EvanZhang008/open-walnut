@@ -86,7 +86,7 @@ client.__setTransferConnectionResolverForTesting(async (host) => {
       if (cmd === 'transfer.scan') return answer(() => pack.scan(p));
       if (cmd === 'transfer.apply') return answer(() => pack.apply(p));
       if (cmd === 'transfer.recent') return answer(() => pack.recent(p));
-      if (cmd === 'transfer.realpath') return answer(async () => ({ path: fs.realpathSync(String(p.path)) }));
+      if (cmd === 'transfer.realpath') return answer(async () => ({ path: fs.realpathSync(String(p.path).replace(/^~/, home)) }));
       if (cmd === 'fs.writePart') return answer(() => core.writePart(p, { boundHome: null, origin: null }));
       if (cmd === 'fs.readRange') {
         const buf = fs.readFileSync(String(p.path).replace(/^~/, home));
@@ -171,16 +171,48 @@ describe('the task\'s own files come from wherever they are', () => {
     const looked = planFiles(await planWork({ client, session: s, sourceHost: 'one', targetHost: 'two', moveId: 'look', sourceTaskDir: W.taskDir('one'), targetTaskDir: 'the task directory', existing: [], targetMoves: true, canInto: false, look: true }));
     const work = await move(s, 'two');
     expect(looked).toEqual(work.files);
-    expect(files(W.taskDir('two'))).toEqual(['notes/plans/mine.md', 'our-repo/new.txt', 'our-repo/o.txt']);
+    // The repository keeps its place beside the files, where the session's own paths lead.
+    expect(files(W.taskDir('two'))).toEqual(['notes/our-repo/new.txt', 'notes/our-repo/o.txt', 'notes/plans/mine.md']);
     expect(work).toMatchObject({ cwd: path.join(W.taskDir('two'), 'notes'), held: 'shared' });
     expect(work.files.stays).toContainEqual(expect.objectContaining({ code: 'folder', names: [notes], why: expect.stringContaining('others may work there too') }));
-    expect(work.summary.join('\n')).toMatch(/notes: not copied \(a folder outside the task directory.*only what this task's record says it wrote there.*If a command of this task made one of them, copy it from there\./);
+    expect(work.summary.join('\n')).toMatch(/notes: not copied \(a folder outside the task directory.*only what this task's record says it wrote there\. Every other file there stayed, among them .*theirs\.md, .*their-repo\/\. If a command of this task made one of them, copy it from there\./);
     expect(files(notes)).toContain('plans/mine.md');
     // One whose record names nothing there: nothing rides, and the session goes on in the task directory.
     W.changes = [];
     const none = await move(session(notes), 'three');
     expect(none.cwd).toBe(W.taskDir('three'));
     expect(files(W.taskDir('three'))).toEqual([]);
+  }, 60_000);
+
+  it('of such a folder, everything the record names goes: a repository committed and never pushed, dot files, and past the cap what fits', async () => {
+    const dir = path.join(W.root, 'code/one/projects');
+    const tool = path.join(dir, 'newtool');
+    write(path.join(tool, 'main.txt'), 'm\n'); git(tool, 'init', '-q'); commit(tool, 'the task made it');
+    const theirs = path.join(dir, 'theirs');
+    write(path.join(theirs, 't.txt'), 't\n'); git(theirs, 'init', '-q'); commit(theirs, 'not the task');
+    write(path.join(dir, 'a.md'), 'a\n'); write(path.join(dir, '.gitignore'), 'x\n'); write(path.join(dir, '.github/workflows/ci.yml'), 'on: push\n'); write(path.join(dir, '.env'), 'KEY=made-up\n');
+    fs.writeFileSync(path.join(dir, 'huge.bin'), ''); fs.truncateSync(path.join(dir, 'huge.bin'), 201 * 1024 * 1024);
+    W.changes = [wrote(tool, 'main.txt'), wrote(theirs, 'only-read.txt'), wrote(dir, 'a.md', '.gitignore', '.github/workflows/ci.yml', '.env', 'huge.bin')];
+    const work = await move(session(dir), 'two');
+    const t = W.taskDir('two');
+    expect(files(t)).toEqual(['projects/.github/workflows/ci.yml', 'projects/.gitignore', 'projects/a.md', 'projects/newtool/main.txt']);
+    expect(git(path.join(t, 'projects/newtool'), 'log', '-1', '--format=%s')).toBe('the task made it');
+    expect(work.files.stays).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'secret', names: ['.env'] }), expect.objectContaining({ code: 'large', names: ['huge.bin'] })]));
+    expect(work.summary.join('\n')).toMatch(/theirs: nothing this task changed there is uncommitted.*1 commit there no remote has, none of them to a file of this task\./);
+    expect(work.summary.join('\n')).not.toMatch(/dot folders/);
+    // Only a key: nothing rides, and it is named as one.
+    W.changes = [wrote(dir, '.env')];
+    const key = await move(session(dir), 'three');
+    expect(files(W.taskDir('three'))).toEqual([]);
+    expect(key.files.stays).toContainEqual(expect.objectContaining({ code: 'secret', names: ['.env'] }));
+    expect(key.summary.join('\n')).toMatch(/none could ride\.\n {2}Keys and sign-ins never move.*\.env/);
+  }, 60_000);
+
+  it('while what the task wrote in such a folder cannot be read, nothing moves', async () => {
+    write(path.join(W.root, 'code/one/notes/mine.md'), 'mine\n');
+    W.changes = null as never;
+    await expect(move(session(path.join(W.root, 'code/one/notes')), 'two')).rejects.toMatchObject({ code: 'changes_unread', status: 503 });
+    expect(fs.existsSync(W.taskDir('two')) ? files(W.taskDir('two')) : []).toEqual([]);
   }, 60_000);
 
   it('an edit in a submodule of the shared checkout is no part of it, and still comes', async () => {

@@ -257,7 +257,7 @@ function daemonFor(host: string): TransferConn {
   const home = W.homes[host];
   const pack = createTransferPack({ fs, path, crypto, spawn: guardedSpawn as unknown as TransferPackDeps['spawn'], env, home });
   const core = createTransferCore({ fs, path, crypto, spawn: guardedSpawn as unknown as TransferCoreDeps['spawn'], env, home });
-  const expand = (p: string) => (p.startsWith('~/') ? `${home}${p.slice(1)}` : p);
+  const expand = (p: string) => p.replace(/^~(?=\/|$)/, home);
   const answer = async (fn: () => Promise<unknown>) => {
     try { return { ok: true, ...(await fn() as Record<string, unknown>) }; } catch (err) {
       const e = err as Error & { code?: string; data?: Record<string, unknown> };

@@ -102,6 +102,8 @@ export interface PackMeta {
   /** A whole repository's pack: what its uncommitted and untracked files were (workPrint), so a
    *  move back can tell the copy left here is unchanged since ('task-move-into-v1'). */
   print?: string
+  /** A look (`noBundle`) with `paths`: the commits of HEAD no remote has, and how many of them touch those files. */
+  unpushed?: { all: number; own: number }
   /** Packed with `paths`: only those files' changes rode; the rest of the checkout's
    *  dirty files belong to someone else and were left (counts, and the first names). */
   limited?: {
@@ -130,6 +132,8 @@ export interface PackMeta {
   holdsTransfers?: boolean
   /** Packed with `paths`: the files that rode (those still there as plain files). */
   own?: string[]
+  /** Packed with `paths`, `whole`: those that are no plain file there now. */
+  gone?: string[]
   tooLarge?: boolean
   /** Bytes of workspace.tgz; a lower bound when tooLarge (the tar was cut there). */
   tarBytes?: number
@@ -568,6 +572,18 @@ export function createTransferPack(deps: TransferPackDeps) {
       untracked: { count: 0, bytes: 0, skipped: [] }, bundle: null, createdAt: '',
     }
     if (deep && deep.url) meta.upstreamUrl = deep.url
+    if (only && only.length && head && bundleOpts.noBundle) {
+      // Work a task committed on the default branch and never pushed is nowhere else.
+      var none = { all: 0, own: 0 }
+      if (headOnRemote) meta.unpushed = none
+      else {
+        var past = ['rev-list', '--count', 'HEAD'].concat(!portable ? [] : deep ? deep.tips.map(function (x) { return '^' + x }) : ['--not', '--remotes'])
+        var allN = await git(root, past)
+        var ownN = await git(root, past.concat(['--'], only), { env: { GIT_LITERAL_PATHSPECS: '1' } })
+        if (allN.code !== 0 || ownN.code !== 0) throw fail('git_failed', 'git rev-list: ' + (allN.timedOut || ownN.timedOut ? 'timed out' : lastLine(allN.stderr || ownN.stderr)))
+        meta.unpushed = { all: Number(text(allN)) || 0, own: Number(text(ownN)) || 0 }
+      }
+    }
     var stays = stayList()
     // Only these paths ride (a shared checkout: the files this task changed there).
     var onlySet: Record<string, boolean> | null = null
@@ -832,24 +848,34 @@ export function createTransferPack(deps: TransferPackDeps) {
     return meta
   }
 
-  /** Only the files of `only` that are still there as plain files, never one of the packs themselves. */
+  /** Only the files of `only` that are still there as plain files, never one of the packs themselves. `whole`: past the cap, the ones that fit. */
   async function packOwn(cwd: string, outDir: string, maxTar: number, written: string[], only: string[], whole: boolean, look: boolean): Promise<PackMeta> {
     var root = await deps.fs.promises.realpath(cwd).then(function (p) { return p }, function () { return cwd })
     var realOut = await realOrNearest(outDir)
     var own: string[] = []
+    var sized: Array<{ name: string; size: number }> = []
+    var gone: string[] = []
     var stays = stayList()
     var bytes = 0
     for (var i = 0; i < only.length; i++) {
       var abs = deps.path.join(root, only[i])
       if (inside(abs, realOut) || inside(abs, outDir)) continue
       var st = await deps.fs.promises.lstat(abs).then(function (x) { return x }, function () { return null })
-      if (!st || !st.isFile()) continue
+      if (!st || !st.isFile()) { gone.push(only[i]); continue }
       if (whole && staysAsSecret(only[i])) { stays.add('secret', only[i]); continue }
       own.push(only[i])
+      sized.push({ name: only[i], size: st.size })
       bytes += st.size
     }
+    if (whole && bytes > maxTar) {
+      var fits: Record<string, boolean> = {}
+      var parts = fit(sized, maxTar)
+      parts.ride.forEach(function (f) { fits[f.name] = true })
+      parts.stay.forEach(function (f) { stays.add('large', f.name, f.size); bytes -= f.size })
+      own = own.filter(function (n) { return fits[n] })
+    }
     var meta: PackMeta = { kind: 'dir', root: root, relCwd: '', createdAt: '', own: own, tarBytes: bytes }
-    if (whole) meta.stays = stays.list()
+    if (whole) { meta.stays = stays.list(); meta.gone = gone }
     if (bytes > maxTar) meta.tooLarge = true
     else if (own.length && !look) {
       await tarList(root, deps.path.join(outDir, 'workspace.tgz'), own)
