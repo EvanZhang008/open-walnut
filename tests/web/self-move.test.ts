@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
-  AWAY_MS, CHECK_MS, NEVER_LEFT_MS, RETRY_MS, SELF_MOVE_LAST_KEY, SELF_MOVE_NOTE_KEY, SELF_MOVE_OFF_KEY, SETTLE_MS, WOKE_MS,
+  AWAY_MS, CHECK_MS, NEVER_LEFT_MS, RETRY_MS, SELF_MOVE_LAST_KEY, SELF_MOVE_NOTE_KEY, SELF_MOVE_OFF_KEY, SELF_MOVE_ON_KEY, SETTLE_MS, WOKE_MS,
   checkSelfMove, createSelfMove, selfMoveOff, type CheckDeps, type SelfMove, type SelfMoveDeps,
 } from '../../web/src/utils/self-move'
 
@@ -29,6 +29,8 @@ function page(before?: Page): Page {
     asked: 0, whileAsked: () => {}, running: 'NEW', gone: false,
   }
   const session = before?.session ?? storage(), local = before?.local ?? storage()
+  // The move is held back for every browser but one that carries the mark: these pages are of one that does.
+  if (!before?.local) local.held.set(SELF_MOVE_ON_KEY, '1')
   const lines: Array<{ level: string; line: string; data?: Record<string, unknown> }> = []
   const timers = new Map<number, { fn: () => void; due: number }>()
   const visibility = new Set<() => void>(), inputs = new Set<() => void>()
@@ -265,6 +267,25 @@ describe('a hidden page moves itself to the build served', () => {
 
   it('what an older build kept as its last move, a time, stops nothing', async () => {
     const p = leaving((x) => { x.session.held.set(SELF_MOVE_LAST_KEY, String(x.at.t)) })
+    await p.pass(AWAY_MS)
+    expect(p.at.reloads).toBe(1)
+  })
+
+  it('held back: a browser without the mark never moves, asks the server nothing and reports the move as off', async () => {
+    const p = leaving((x) => { x.local.held.delete(SELF_MOVE_ON_KEY) })
+    expect(selfMoveOff(p.deps.local, 'OLD')).toBe('held back')
+    await p.pass(AWAY_MS + 3 * 60 * 60_000)
+    expect(p.at.reloads).toBe(0)
+    expect(p.at.asked, 'no question to the server either: nothing it answers would move this page').toBe(0)
+    expect(p.session.held.has(SELF_MOVE_NOTE_KEY)).toBe(false)
+    expect(p.lines.filter((l) => l.line.includes('does not move to it yet')).map((l) => l.data?.why)).toEqual(['turned off'])
+    // Any other value is no mark; with the mark the same page moves.
+    p.local.held.set(SELF_MOVE_ON_KEY, 'yes')
+    expect(selfMoveOff(p.deps.local, 'OLD')).toBe('held back')
+    p.local.held.set(SELF_MOVE_ON_KEY, '1')
+    expect(selfMoveOff(p.deps.local, 'OLD')).toBeNull()
+    p.show(false)
+    p.show(true)
     await p.pass(AWAY_MS)
     expect(p.at.reloads).toBe(1)
   })

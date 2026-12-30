@@ -20,7 +20,13 @@
  *    a newer build. What only changed meanwhile (the row is gone, another window left the full screen) is
  *    no fault of the move and turns nothing off.
  *
- * To turn it on again by hand: `localStorage.removeItem('walnut.selfMove.off')`. There is no other switch.
+ * Held back since 2026-12-30 (`SELF_MOVE_ON_KEY`): both of the first two moves in real use came back with a
+ * chat's row away from where it was read for the first seconds, and a page that jumps under its reader costs
+ * him more than one a few builds old. Until a page that moved shows every chat at its row in its first frame,
+ * only a browser that carries the mark moves itself (the walks set it); every other one keeps the notice and
+ * the reader's own reload, and reports the move as off.
+ *
+ * To turn it on again by hand after a failed check: `localStorage.removeItem('walnut.selfMove.off')`.
  *
  * Any doubt means no move: storage that cannot keep what the last move was, the note or the off
  * mark, a server that does not answer, a timer that ran out while the machine slept.
@@ -45,6 +51,8 @@ export const NEVER_LEFT_MS = 30_000;
 
 /** localStorage: `{ at, why, build }` once the check failed on `build`. It holds while a page runs that build. */
 export const SELF_MOVE_OFF_KEY = 'walnut.selfMove.off';
+/** localStorage: `1` lets this browser move itself while the move is held back for every other one (the header says why). */
+export const SELF_MOVE_ON_KEY = 'walnut.selfMove.on';
 /** sessionStorage: `{ from, to }`, the builds of this tab's last move, until a page of it runs another than `from`. */
 export const SELF_MOVE_LAST_KEY = 'walnut.selfMove.last';
 /**
@@ -87,7 +95,10 @@ export interface SelfMoveDeps {
 /** Whether the move is off in this browser for a page that runs `running`, and why. Storage that cannot be read counts: it could not be turned off. */
 export function selfMoveOff(local: () => Store, running: string | null): string | null {
   let raw: string | null;
-  try { raw = local().getItem(SELF_MOVE_OFF_KEY); } catch { return 'storage'; }
+  try {
+    if (local().getItem(SELF_MOVE_ON_KEY) !== '1') return 'held back';
+    raw = local().getItem(SELF_MOVE_OFF_KEY);
+  } catch { return 'storage'; }
   if (raw === null) return null;
   try {
     const off = JSON.parse(raw) as { why?: unknown; build?: unknown };

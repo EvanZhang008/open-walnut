@@ -35,6 +35,8 @@ function before({ sids, flags, visitor }: { sids: string[]; flags: string[]; vis
     if (!sessionStorage.getItem('pw-seeded')) {
       sessionStorage.setItem('pw-seeded', '1')
       for (const { name, value } of visitor) localStorage.setItem(name, value)
+      // The move is held back for every browser but one that carries this mark (web/src/utils/self-move.ts SELF_MOVE_ON_KEY).
+      localStorage.setItem('walnut.selfMove.on', '1')
       sessionStorage.setItem('open-walnut-home-session-columns', JSON.stringify(sids.map((id) => ({ id, locked: false }))))
     }
   } catch { return }

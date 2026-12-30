@@ -11,6 +11,8 @@ export const MIN = 60_000
 export async function hidesOnDemand(page: Page): Promise<void> {
   await page.clock.install()
   await page.addInitScript(() => {
+    // The move is held back for every browser but one that carries this mark (web/src/utils/self-move.ts SELF_MOVE_ON_KEY).
+    try { localStorage.setItem('walnut.selfMove.on', '1') } catch { /* storage off: the walk fails where it expects a move */ }
     const hidden = () => { try { return sessionStorage.getItem('pw-hidden') === '1' } catch { return false } }
     Object.defineProperty(Document.prototype, 'visibilityState', { configurable: true, get: () => (hidden() ? 'hidden' : 'visible') })
     Object.defineProperty(Document.prototype, 'hidden', { configurable: true, get: hidden })
