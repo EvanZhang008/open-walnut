@@ -760,6 +760,8 @@ struct SessionConversationView: View {
         // On to its cards and back changes the drawing alone.
         let settings = ServerClientSettings.shared, stays = pick.mode == .on && threadsMode == .on && settings.isOn(ChatCardsChoice.experimentID)
         guard settings.isOn(ThreadsMode.experimentID), !stays else { return }
+        // A thread's link that waited for Threads to be on is over: he picked how the chat reads.
+        if pick == .cards, followsOrgLinks, let taskId = session.taskId { _ = OrgNodePageLink.shared.take(nodeId: taskId, sessionId: session.id) }
         await pickThreadsMode(pick.mode, opens: pick != .cards)
     }
 

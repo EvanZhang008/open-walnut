@@ -190,6 +190,14 @@ final class ChatThreadCardsUITests: XCTestCase {
                                        "-walnut.debugThreadPush", "\(Self.taskID) \(Self.hoseID)"])
         if !again { app.pairIfAsked(token) }
         XCTAssertTrue(element(app, "session.menu").waitForExistence(timeout: 45), "no chat opened for the task")
+        // With Threads on, the push he taps brings them up over the chat: he goes back to the chat.
+        if again {
+            let done = element(app, "task.threads.done")
+            XCTAssertTrue(done.waitForExistence(timeout: 30), "the push did not open the threads")
+            waitStill(done)
+            done.tap()
+            XCTAssertTrue(done.waitForNonExistence(timeout: 10), "the threads stayed over the chat")
+        }
         return app
     }
 
@@ -261,6 +269,7 @@ final class ChatThreadCardsUITests: XCTestCase {
         let bulbs = element(app, "chat.card.title.\(Self.bulbsID)")
         XCTAssertTrue(hose.waitForExistence(timeout: 20), "the hose's part is no card")
         XCTAssertTrue(bulbs.waitForExistence(timeout: 20), "the bulbs' part is no card")
+        XCTAssertFalse(element(app, "task.threads.done").exists, "the Threads page came up over the chat he picked cards for")
         XCTAssertEqual(settledLabel(hose, "Needs you, Garden hose"), "Needs you, Garden hose")
         for text in [Self.ownWords, Self.hoseWords, Self.bulbWords, Self.lastWords] {
             XCTAssertTrue(words(app, text).waitForExistence(timeout: 10), "words of the reply went: \(text)")
