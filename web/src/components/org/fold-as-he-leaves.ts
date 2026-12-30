@@ -8,6 +8,7 @@
  */
 import { flushSync } from 'react-dom';
 import { holdInBox, keepAt, placeInList, scrollerOf, type Place } from '@/hooks/scroll-jump';
+import { pinOf } from '@/hooks/scroll-anchor-field';
 import { insideAwayHome } from '@/utils/home-away';
 
 /** What a thread is drawn as: its card, or an item of By conversation. */
@@ -48,13 +49,16 @@ export function greysTillHeLeaves(of: Greys): () => void {
 }
 
 /** One thing that may stand still, and the place it stands at. `id`: the thread of a card, which may be drawn anew as its one line. */
-interface Hold { el: HTMLElement; at: Place; id?: string | undefined; /** The group it stood in: gone to another one, its place is no more. */ group?: string | undefined }
+interface Hold { el: HTMLElement; at: Place; id?: string | undefined; /** His field: the card it is in and its words, by which it is found drawn anew. */ field?: { of: string; words: string }; /** The group it stood in: gone to another one, its place is no more. */ group?: string | undefined }
 const groupOf = (el: Element): string | undefined => el.closest<HTMLElement>('[data-testid="org-thread-group"]')?.dataset.group;
 /** Answers and decisions he has not dealt with, and Requests that hold one: no fold takes them. */
 const STANDS = '.org-thread-boxes > li, .org-request-response[data-needs-him], [data-decision-box]';
 
+/** His fields with words not sent in a card. */
+const fieldsOf = (card: Element): HTMLTextAreaElement[] => [...card.querySelectorAll('textarea')].filter((f) => !!f.value.trim());
 /**
- * What to hold in `box`, best first: what he read nearest the middle of his view that no fold takes, then a card whose head he sees. With
+ * What to hold in `box`, best first: a field with words of his (what is over it in its own message may be drawn again as he comes back:
+ * 2026-12-30, held by that message it stood 163 px lower), but one pinned to the view's bottom, then what he read nearest the middle of his view that no fold takes, then a card whose head he sees. With
  * none of those what filled his view folds, and its place is gone: the nearest of that card that stands, then its line, come into his view.
  */
 function toHold(box: HTMLElement | null): Hold[] {
@@ -62,11 +66,12 @@ function toHold(box: HTMLElement | null): Hold[] {
   const off = (r: DOMRect) => (r.top > mid ? r.top - mid : Math.max(0, mid - r.bottom)), sees = (r: DOMRect) => r.height > 0 && r.bottom > view.top && r.top < view.bottom;
   const cards = [...(box ?? document).querySelectorAll<HTMLElement>(CARDS)].map((el) => ({ el, r: el.getBoundingClientRect() })).filter(({ r }) => sees(r)).sort((a, b) => off(a.r) - off(b.r));
   const rows = cards.flatMap(({ el }) => [...el.querySelectorAll<HTMLElement>(STANDS)].filter((x) => (x.matches('li') ? standsAsHeFolds(x) : true))).map((el) => ({ el, r: el.getBoundingClientRect() })).filter(({ r }) => r.height > 0);
+  const fields = cards.flatMap(({ el }) => fieldsOf(el).map((f) => ({ el: f, r: f.getBoundingClientRect(), of: el.dataset.threadId ?? '', card: el }))).filter(({ el, r, card }) => sees(r) && !pinOf(el, card)).sort((a, b) => off(a.r) - off(b.r));
   // Of two as near, the smaller: more of its card may fold over it inside the larger.
   const near = rows.filter(({ r }) => sees(r)).sort((a, b) => off(a.r) - off(b.r) || a.r.height - b.r.height), heads = cards.filter(({ r }) => r.top >= view.top), over = cards[0];
   const beside = over ? rows.filter(({ el, r }) => !sees(r) && over.el.contains(el)).sort((a, b) => off(a.r) - off(b.r)).slice(0, 2) : [];
   const hold = ({ el, r }: { el: HTMLElement; r: DOMRect }, top = r.top): Hold => ({ el, at: placeInList(el, top), ...(el.matches(CARDS) ? { id: el.dataset.threadId, group: groupOf(el) } : {}) });
-  return [...near.slice(0, 6).map((x) => hold(x)), ...heads.slice(0, 2).map((x) => hold(x)), ...beside.map((x) => hold(x, Math.min(Math.max(x.r.top, view.top + 8), low))), ...(over ? [hold(over, view.top + 8)] : [])];
+  return [...fields.slice(0, 1).map(({ el, r, of }) => ({ ...hold({ el, r }), field: { of, words: el.value } })), ...near.slice(0, 6).map((x) => hold(x)), ...heads.slice(0, 2).map((x) => hold(x)), ...beside.map((x) => hold(x, Math.min(Math.max(x.r.top, view.top + 8), low))), ...(over ? [hold(over, view.top + 8)] : [])];
 }
 
 type Held = ReadonlyMap<HTMLElement | null, readonly Hold[]>;
@@ -93,8 +98,9 @@ function leave(of: (el: HTMLElement) => boolean, stay = NONE, stood?: Held): Hel
 function stand(held: Held): void {
   for (const [box, all] of held) {
     for (const h of all) {
-      const el = h.el.isConnected ? h.el : h.id ? (box ?? document).querySelector<HTMLElement>(`:is(${CARDS})[data-thread-id="${CSS.escape(h.id)}"]`) : null;
-      if (!el || (h.id && groupOf(el) !== h.group)) continue;
+      const id = h.id ?? h.field?.of, card = h.el.isConnected || !id ? null : (box ?? document).querySelector<HTMLElement>(`:is(${CARDS})[data-thread-id="${CSS.escape(id)}"]`);
+      const el = h.el.isConnected ? h.el : h.field && card ? fieldsOf(card).find((f) => f.value === h.field!.words) : card;
+      if (!el || (h.field && !el.getClientRects().length) || (h.id && groupOf(el) !== h.group)) continue;
       keepAt(el, h.at);
       if (box) holdInBox(box, { el });
       break;

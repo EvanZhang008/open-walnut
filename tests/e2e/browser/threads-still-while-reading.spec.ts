@@ -366,9 +366,21 @@ for (const way of ['Time and the List again', 'the Threads key off and on', 'ano
 }
 
 // 2026-12-29: his field stood in a Request he was done with, another row was held for it, and what he wrote in was 2,502 px away.
-test('he leaves half a sentence in a Request he is done with: its field stands where it was as he comes back', async ({ page }) => {
+for (const what of ['a Request', 'a Request he wrote on again'] as const) {
+test(`he leaves half a sentence in ${what} he is done with: its field stands where it was as he comes back`, async ({ page, request }) => {
+  const again = what === 'a Request' ? null : await thread(request)
   await open(page)
-  const his = page.locator(`${BOX()} ${CARD}`).nth(3), mine = page.locator(`${BOX()} ${CARD}[data-thread-id="${await his.getAttribute('data-thread-id')}"]`)
+  const mine = page.locator(`${BOX()} ${CARD}[data-thread-id="${again ?? await page.locator(`${BOX()} ${CARD}`).nth(3).getAttribute('data-thread-id')}"]`)
+  // An answer over the field, read and out of the way: drawn again as he comes back.
+  if (again) {
+    const second = mine.getByTestId('org-thread-entry').filter({ hasText: `Bed ${n} second, line 1` }).first()
+    await second.getByTestId('org-thread-box-reply').first().click()
+    await mine.locator('textarea:focus').pressSequentially('Then put the netting on')
+    await page.keyboard.press('Enter')
+    await expect(mine).toContainText('Then put the netting on')
+    await agent(request, again, { latest: 'The netting is on', reply: 'The netting is on, held by nine pegs.', state: 'answered' })
+    await shows(page, again, 'nine pegs')
+  }
   const key = mine.getByRole('button', { name: /^Acknowledge( all \d+)?$/ }).filter({ visible: true })
   while (await key.count()) { await key.last().click(); await rests(page, 400) }
   await mine.getByTestId('org-thread-box-reply').filter({ visible: true }).nth(1).click()
@@ -385,6 +397,7 @@ test('he leaves half a sentence in a Request he is done with: its field stands w
   expect(back, 'his field, with his words in it, is on the page').not.toBeNull()
   expect(Math.abs(back! - at!), 'his field moved (px)').toBeLessThanOrEqual(1)
 })
+}
 
 // 2026-12-29: two lines written at the foot of a card in Time, the List looked at and back: every card stood 526 px lower. That foot stays
 // at the view's bottom while its card goes on below, and at the card's end once that is in view: both are left and come back to.
@@ -578,7 +591,8 @@ test('he loads the page again after the order of the list has changed, and press
   const over = await page.evaluate(({ box, card, id }) => { const all = [...document.querySelectorAll(`${box} ${card}`)].map((c) => c.getAttribute('data-thread-id')!); return all[all.indexOf(id) - 1]! }, { box: BOX(), card: CARD, id })
   await agent(request, over, { latest: 'The gate is up', reply: 'The gate is up and it opens to the path.', state: 'answered' })
   await rests(page, 1500)
-  const top = () => page.evaluate(({ box, card, id }) => { const b = document.querySelector(box), c = b?.querySelector(`${card}[data-thread-id="${id}"]`); return b && c ? c.getBoundingClientRect().top - b.getBoundingClientRect().top : null }, { box: BOX(), card: CARD, id })
+  // In the window, and in the list: a notice over the list that goes meanwhile moves the list, and he sees the window.
+  const top = () => page.evaluate(({ box, card, id }) => { const b = document.querySelector(box), c = b?.querySelector(`${card}[data-thread-id="${id}"]`), y = c?.getBoundingClientRect().top; return b && y !== undefined ? { seen: y, list: y - b.getBoundingClientRect().top } : null }, { box: BOX(), card: CARD, id })
   const was = (await top())!
   await page.addInitScript((box) => {
     const press = () => { const c = document.querySelector(`${box} li.org-thread`); if (!c) { requestAnimationFrame(press); return } requestAnimationFrame(() => window.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))) }
@@ -588,5 +602,87 @@ test('he loads the page again after the order of the list has changed, and press
   await expect.poll(top, { timeout: 60_000 }).not.toBeNull()
   await expect(page.locator(`${BOX()} .is-soon`)).toHaveCount(0, { timeout: 30_000 })
   await rests(page, 2500)
-  expect(Math.abs((await top())! - was), 'the card he reads (px)').toBeLessThanOrEqual(1)
+  const now = (await top())!
+  expect(Math.min(Math.abs(now.seen - was.seen), Math.abs(now.list - was.list)), `the card he reads (px): ${JSON.stringify({ was, now })}`).toBeLessThanOrEqual(1)
+})
+
+/** The page's clock moved to just past the end of every greyed card in the list, and the page told it is shown again: its timers look at the clock (thread-ack-stays.spec.ts). */
+const minutePasses = (page: Page) => page.evaluate((box) => {
+  const ends = [...document.querySelectorAll<HTMLElement>(`${box} [data-ack-until]`)].map((e) => Number(e.dataset.ackUntil)).filter((x) => x > 0)
+  if (!ends.length) throw new Error('no greyed card carries its end')
+  const real = Date.now.bind(Date), by = Math.max(...ends) + 200 - real()
+  Date.now = () => real() + by
+  document.dispatchEvent(new Event('visibilitychange'))
+}, BOX())
+
+// What he is done with leaves by itself a minute after his press: the line he reads stays where it is, whatever left; what he
+// reads in waits, and goes once he has scrolled off it.
+for (const where of ['above the line he reads', 'under his pointer, above that line', 'under his pointer, below that line', 'the card he reads in'] as const) {
+  test(`a card he acknowledged leaves by itself, ${where}: the line he reads does not move`, async ({ page, request }) => {
+    for (let k = 0; k < 6; k++) ids.threads.push(await thread(request, []))
+    await open(page)
+    const cards = page.locator(`${BOX()} ${CARD}`), at = 3
+    const id = (await cards.nth(at).getAttribute('data-thread-id'))!, card = page.locator(`${BOX()} ${CARD}[data-thread-id="${id}"]`)
+    /** Its place: its foot over the middle of the list, its head well under it, or its own middle on it. */
+    await page.evaluate(({ box, card, id, where }) => {
+      const b = document.querySelector<HTMLElement>(box)!, r = b.getBoundingClientRect(), c = b.querySelector(`${card}[data-thread-id="${id}"]`)!.getBoundingClientRect(), mid = r.top + r.height / 2
+      b.scrollTop += where.includes('above') ? c.bottom - mid + 60 : where.includes('below') ? c.top - mid - 160 : c.top + c.height / 2 - mid
+    }, { box: BOX(), card: CARD, id, where })
+    await card.getByTestId('org-thread-entry-ack').first().click()
+    await expect(card).toHaveAttribute('data-ack-stay', '')
+    const list = (await page.locator(BOX()).boundingBox())!
+    // Its key stood out of sight: the press brought it into view. He scrolls back, his pointer on its head.
+    if (where.includes('below')) {
+      await page.mouse.move(list.x + list.width * 0.35, list.y + 200)
+      const by = await card.evaluate((c, box) => { const r = document.querySelector(box)!.getBoundingClientRect(); return c.getBoundingClientRect().top - (r.top + r.height / 2) - 100 }, BOX())
+      await page.mouse.wheel(0, by)
+      await rests(page, 800)
+      await page.mouse.move(list.x + list.width * 0.35, list.y + list.height / 2 + 140)
+    }
+    if (!where.startsWith('under')) await page.mouse.move(list.x + list.width + 200, list.y + 300)
+    await rests(page, 1500)
+    const read = await watch(page)
+    expect(read.card === id, 'he reads in the card that is to leave').toBe(where.startsWith('the card'))
+    await minutePasses(page)
+    if (where.startsWith('the card')) {
+      await rests(page, 3000)
+      await expect(card, 'it waits while he reads in it').toHaveAttribute('data-ack-stay', '')
+      expect.soft(Math.abs((await seen(page)).far), 'the line he reads, past the minute (px)').toBeLessThanOrEqual(1)
+      await page.mouse.move(list.x + list.width * 0.35, list.y + list.height / 2)
+      await page.mouse.wheel(0, 600)
+      await rests(page, 1200)
+      await watch(page)
+    }
+    await expect(card, 'it has left').toHaveCount(0, { timeout: 15_000 })
+    await rests(page, 1500)
+    console.log('[left]', where, JSON.stringify(await seen(page)))
+    expect(Math.abs((await seen(page)).far), 'the line he reads, as it left (px)').toBeLessThanOrEqual(1)
+  })
+}
+
+test('a Request he acknowledged leaves by itself out of a card with more to read: the line he reads under it does not move', async ({ page, request }) => {
+  const id = await thread(request)
+  await open(page)
+  const card = page.locator(`${BOX()} ${CARD}[data-thread-id="${id}"]`), grey = card.locator('[data-ack-stay-box]')
+  await card.getByTestId('org-thread-entry-ack').first().click()
+  await expect(grey).toHaveCount(1)
+  // He reads on in the last answer of that card, his pointer in the chat.
+  await card.evaluate((c, box) => { const b = document.querySelector<HTMLElement>(box)!, r = b.getBoundingClientRect(); b.scrollTop += c.getBoundingClientRect().bottom - (r.top + r.height / 2) - 260 }, BOX())
+  const list = (await page.locator(BOX()).boundingBox())!
+  await page.mouse.move(list.x + list.width + 200, list.y + 300)
+  await rests(page, 1500)
+  expect((await watch(page)).card, 'the line at the middle is of that card').toBe(id)
+  await minutePasses(page)
+  await rests(page, 3000)
+  console.log('[request-left] in the card', JSON.stringify(await seen(page)), 'grey', await grey.count())
+  expect.soft(Math.abs((await seen(page)).far), 'the line he reads in the same card, past the minute (px)').toBeLessThanOrEqual(1)
+  // He goes on to the next card.
+  await page.mouse.move(list.x + list.width * 0.35, list.y + list.height / 2)
+  await page.mouse.wheel(0, 700)
+  await rests(page, 200)
+  expect((await watch(page)).card, 'he reads another card').not.toBe(id)
+  await expect(grey, 'it has left').toHaveCount(0, { timeout: 15_000 })
+  await rests(page, 1500)
+  console.log('[request-left] from the next card', JSON.stringify(await seen(page)))
+  expect(Math.abs((await seen(page)).far), 'the line he reads in the next card (px)').toBeLessThanOrEqual(1)
 })

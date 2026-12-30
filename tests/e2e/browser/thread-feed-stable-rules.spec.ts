@@ -1034,7 +1034,8 @@ test('while the page is hidden the node moves a card he sees out of what waits o
   const was = await top()
   await awayAndBack(page, async () => {
     await call(request, 'patch', `/api/v1/tasks/${lead.task}/threads/${moved}`, { state: 'working' }, lead.sid)
-    await page.waitForTimeout(1_500)
+    // The hidden page has heard it: the card asks him no more, greyed or gone.
+    await expect(page.locator(`${box} [data-testid="org-thread-group"][data-group="needs"] [data-testid="org-thread"][data-thread-id="${moved}"]:not([data-copy], [data-ack-stay])`)).toHaveCount(0, { timeout: 15_000 })
   })
   await expect(page.locator(`${box} [data-testid="org-thread-group"][data-group="needs"] [data-testid="org-thread"][data-thread-id="${moved}"]:not([data-copy])`)).toHaveCount(0, { timeout: 15_000 })
   await settled(page, box)
@@ -1046,10 +1047,10 @@ test('while the page is hidden the node moves a card he sees out of what waits o
 // on) while he is not in the window: the card went at the node's write with no line left and the
 // next card came 315 px up into its place; on a shown page it shrank to one line and the card above
 // came 263 px down, and five minutes on that line went too. With his switches on the card stays where
-// it stood, greyed, saying where it went, until his Clear all: whether the page is shown or its
-// window unfocused, with the motion a person's browser has (full), by no clock.
+// it stood, greyed, saying where it went, whether the page is shown or its window unfocused, with the motion a person's browser has
+// (full). Its minute over, it leaves by itself (stay-minute.ts), or at his Hide all where he reads in it; the card he reads stays put.
 for (const away of ['he looks at the list', 'the window unfocused then focused'] as const) {
-  test(`while ${away} the node moves a card he sees out of what waits on him: it stays greyed in its place, nothing moves at his return or seven minutes on, and it leaves at his Hide all`, async ({ page, request }) => {
+  test(`while ${away} the node moves a card he sees out of what waits on him: it stays greyed in its place, nothing moves at his return, and the card he reads stays where it is as the minute ends`, async ({ page, request }) => {
     for (const id of needsMade.splice(0)) await ackHim(request, lead, id)
     for (let i = 0; i < 4; i++) await nodeThread(request, lead, 'answered')
     const moved = await nodeThread(request, lead, 'needs')
@@ -1103,25 +1104,28 @@ for (const away of ['he looks at the list', 'the window unfocused then focused']
     // Its own height follows what it draws (the keys of a card that waits on him went, its label came).
     const grew = await middleHeld(page, box, shown, at, t0, t1)
     test.info().annotations.push({ type: 'moved-card-height-change-px', description: String(grew) })
-    // His return, then seven minutes of the page's clock on (what a stay's clock reads): nothing he sees moves or leaves.
+    // His return: nothing he sees moves or leaves.
     await settled(page, box)
     const t2 = await read()
-    await page.evaluate(() => { const real = Date.now.bind(Date); Date.now = () => real() + 7 * 60_000; document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('focus')) })
-    await page.waitForTimeout(1_500)
+    shown.forEach((id, k) => {
+      expect(t2[k], `card ${id} at his return`).not.toBeNull()
+      expect(Math.abs(t2[k]!.top - t1[k]!.top), `card ${id} at his return`).toBeLessThanOrEqual(1)
+      expect(Math.abs(t2[k]!.height - t1[k]!.height), `card ${id}'s height at his return`).toBeLessThanOrEqual(1)
+    })
+    await still(page, box, `away-moved-${away.startsWith('he looks') ? 'shown' : 'unfocused'}`)
+    // The card he reads: the one the middle of the view runs through, or nearest it.
+    const mid = await page.locator(box).evaluate((el) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2 })
+    const off = (c: { top: number; height: number }) => Math.max(0, c.top - mid, mid - c.top - c.height)
+    const reads = t2.reduce((best, c, k) => (off(c!) < off(t2[best]!) ? k : best), 0)
+    // The page's clock moved to just past the end of the grey (threads-still-while-reading.spec.ts minutePasses): far past it would say he was away.
+    await card.evaluate((c) => { const real = Date.now.bind(Date), by = Number((c as HTMLElement).dataset.ackUntil) + 200 - real(); Date.now = () => real() + by; document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('focus')) })
+    if (reads !== at) await expect(card).toHaveCount(0, { timeout: 15_000 })
     await settled(page, box)
     const t3 = await read()
-    shown.forEach((id, k) => {
-      for (const [when, t] of [['at his return', t2], ['seven minutes on', t3]] as const) {
-        expect(t[k], `card ${id} ${when}`).not.toBeNull()
-        expect(Math.abs(t[k]!.top - t1[k]!.top), `card ${id} ${when}`).toBeLessThanOrEqual(1)
-        expect(Math.abs(t[k]!.height - t1[k]!.height), `card ${id}'s height ${when}`).toBeLessThanOrEqual(1)
-      }
-    })
-    await expect(card).toHaveAttribute('data-ack-stay', '')
-    await still(page, box, `away-moved-${away.startsWith('he looks') ? 'shown' : 'unfocused'}`)
-    // It leaves at his Clear all, the key on the card itself (the only greyed card of the list).
-    await card.getByTestId('thread-ack-stay-clear').click()
-    // At once, his pointer still on it: no other hold keeps a card its stay let go (kept-order.ts enteredIn).
+    expect(t3[reads], 'the card he reads, past the minute').not.toBeNull()
+    expect(Math.abs(t3[reads]!.top - t2[reads]!.top), 'the card he reads, past the minute (px)').toBeLessThanOrEqual(1)
+    // Where he reads in the moved card itself it waits, and leaves at the Hide all key on it, his pointer still on it.
+    if (reads === at) await card.getByTestId('thread-ack-stay-clear').click()
     await expect(card).toHaveCount(0, { timeout: 15_000 })
   })
 }

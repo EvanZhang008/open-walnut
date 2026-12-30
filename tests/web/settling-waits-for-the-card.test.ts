@@ -3,22 +3,20 @@
  * whileSettling, `waits`): an input that picks no other place ends nothing until that card is drawn. The place is
  * taken once more as it is, and then that input ends it. An input that does pick a place ends it at once.
  */
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
 
 let resized: () => void = () => {}
-let whileSettling: typeof import('../../web/src/components/org/thread-focus').whileSettling
-
-beforeAll(async () => {
-  const dom = parseHTML('<!DOCTYPE html><html><head></head><body><div id="list"></div><textarea></textarea></body></html>')
-  const g = globalThis as unknown as Record<string, unknown>
-  g.window = dom.window
-  g.document = dom.document
-  g.requestAnimationFrame = () => 1
-  g.cancelAnimationFrame = () => {}
-  g.ResizeObserver = class { constructor(run: () => void) { resized = run } observe() {} disconnect() { resized = () => {} } }
-  whileSettling = (await import('../../web/src/components/org/thread-focus')).whileSettling
+const dom = parseHTML('<!DOCTYPE html><html><head></head><body><div id="list"></div><textarea></textarea></body></html>')
+Object.assign(globalThis, {
+  window: dom.window,
+  document: dom.document,
+  requestAnimationFrame: () => 1,
+  cancelAnimationFrame: () => {},
+  ResizeObserver: class { constructor(run: () => void) { resized = run } observe() {} disconnect() { resized = () => {} } },
 })
+const { whileSettling } = await import('../../web/src/components/org/thread-focus')
+
 beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }) })
 afterEach(() => { vi.useRealTimers() })
 

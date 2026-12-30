@@ -29,6 +29,7 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/thread-ack.ts': [1, 'his Acknowledge, placed in Closed'],
   'src/core/org/ask-threads.ts': [1, 'a thread Walnut opened for a task\'s question whose place came off, holding nothing of his unread (closeEndedAskThreads)'],
   'src/core/org/thread-supersede.ts': [1, 'an ask a newer ask replaced, nothing on its card still his (holdsForHim): the decision is asked there'],
+  'web/src/components/org/gone-stay.ts': [1, 'drawn only, nothing written: a greyed card moved to another task, read where it lives now, drawn on the list it left as the pointer that move left there (asLeftHere)'],
   'web/src/components/org/thread-drawn-now.ts': [1, 'his own click, drawn before the server answers: an Acknowledge'],
   'web/src/components/org/thread-left.ts': [1, 'his own click, drawn before the server answers: "Acknowledge all" when it reads every entry left (answersReadOn, thread-answer-ack.ts ackClosesCard, the server\'s own rule)'],
   'src/core/org/thread-answer-ack.ts': [1, 'his own Acknowledge of one answer (ack_answer), holding words as of their own time; a node\'s only on his word, checked in updateThread as finishedCloseRefusal'],
