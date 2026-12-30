@@ -9,16 +9,16 @@ import { describe, it, expect } from 'vitest';
 import { functionContext, hiddenFunctionContext, splitSourceLines } from '@/components/sessions/diffFuncContext';
 
 const java = splitSourceLines([
-  'package acme;',                                        // 1
+  'package garden;',                                      // 1
   '',                                                     // 2
-  'public class EventDelivery {',                         // 3
+  'public class SeedCatalog {',                         // 3
   '    private static final int MAX = 3;',                // 4
   '',                                                     // 5
   '    @SuppressWarnings("checkstyle")',                  // 6
-  '    private void deliverEventsToConsumers(JsonNode event,', // 7
-  '            Record record) throws ConfigException {',  // 8
-  '        log.debug("deliver");',                        // 9
-  '        boolean isAccount = accounts.contains(id);',   // 10
+  '    private void copySeedsToGardenBeds(JsonNode seed,', // 7
+  '            Shelf shelf) throws IOException {',        // 8
+  '        log.debug("water");',                          // 9
+  '        boolean isPlanted = beds.contains(id);',       // 10
   '        int x = 1;',                                   // 11
   '    }',                                                // 12
   '}',                                                    // 13
@@ -26,7 +26,7 @@ const java = splitSourceLines([
 
 describe('functionContext', () => {
   it('finds the enclosing Java method (and its line) for an indented body line', () => {
-    expect(functionContext(java, 10)).toEqual({ text: 'private void deliverEventsToConsumers(JsonNode event,', line: 7 });
+    expect(functionContext(java, 10)).toEqual({ text: 'private void copySeedsToGardenBeds(JsonNode seed,', line: 7 });
   });
 
   it('names the definition itself when the line IS the definition', () => {
@@ -34,7 +34,7 @@ describe('functionContext', () => {
   });
 
   it('falls back to the class above the methods', () => {
-    expect(functionContext(java, 4)).toEqual({ text: 'public class EventDelivery', line: 3 });
+    expect(functionContext(java, 4)).toEqual({ text: 'public class SeedCatalog', line: 3 });
   });
 
   it('skips annotations and comments while scanning up', () => {
@@ -43,8 +43,8 @@ describe('functionContext', () => {
   });
 
   it('handles go func receivers and ts arrow consts', () => {
-    const go = splitSourceLines(['func (f *Factory) HasSynced(gate []string) bool {', '\treturn true'].join('\n'));
-    expect(functionContext(go, 2)?.text).toBe('func (f *Factory) HasSynced(gate []string) bool');
+    const go = splitSourceLines(['func (s *Shed) HasPaint(colors []string) bool {', '\treturn true'].join('\n'));
+    expect(functionContext(go, 2)?.text).toBe('func (s *Shed) HasPaint(colors []string) bool');
     const ts = splitSourceLines(['export const load = async (id: string) => {', '  fetch(id);'].join('\n'));
     expect(functionContext(ts, 2)?.text).toBe('export const load = async (id: string) =>');
   });
@@ -71,7 +71,7 @@ describe('hiddenFunctionContext', () => {
   it('pins the RAW definition line (indentation intact) when hidden in the gap', () => {
     // Gap hides lines [4, 10); def at 7 is hidden → pin.
     expect(hiddenFunctionContext(java, 10, 4, 10)).toEqual({
-      raw: '    private void deliverEventsToConsumers(JsonNode event,',
+      raw: '    private void copySeedsToGardenBeds(JsonNode seed,',
       line: 7,
     });
   });

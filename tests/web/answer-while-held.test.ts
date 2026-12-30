@@ -1,8 +1,8 @@
 /**
  * What the agent writes on a thread while his press holds its card is on the card at once, unread, with its own
- * Acknowledge, whatever he pressed and wherever the thread is drawn (2026-12-25: he picked an option, the result came on
- * the same Request, and the card said "Needs you" with no such words on it till he left the view and came back: the
- * picture of the decision he answered and the box the result came in had one name, and only the first was drawn).
+ * Acknowledge, whatever is pressed and wherever the thread is drawn. The picture of an answered decision and the box a
+ * later result comes in on the same Request need different names: with one name only the first is drawn, and the card
+ * says "Needs you" without the result's words until the view is opened again.
  *
  * Every act of his x every way an agent writes x every view that holds a press. The thread is the store's own, served as
  * the list route serves it; his press goes through the list's own hook (useAckStay.tsx) and is filed in the store, and
@@ -257,12 +257,12 @@ describe.each(['list', 'by conversation'] as const)('%s: what came after his cho
 
   it('the next question asked under the same message stands with its keys, and nothing is said twice', async () => {
     await chosen()
-    await store.patchThread(NODE, ID, { reply: 'The van is booked, one thing is left.', state: 'needs', ask: 'Who opens the gate?', user_kind: 'user_own', user_kind_why: 'who is at home that day is his to say', options: [{ id: 'g1', label: 'The neighbour' }, { id: 'g2', label: 'I do' }] } as never, `task:${NODE}` as never)
+    await store.patchThread(NODE, ID, { reply: 'The bark is ordered, one thing is left.', state: 'needs', ask: 'Who opens the gate?', user_kind: 'user_own', user_kind_why: 'who holds the garden key is his to say', options: [{ id: 'g1', label: 'The gardener' }, { id: 'g2', label: 'I do' }] } as never, `task:${NODE}` as never)
     await draw(await served())
     // The reply field names the question it answers: that is no second one.
     const drawn = words(host).replace('Answers: Who opens the gate?', '')
-    for (const x of ['Who opens the gate?', 'The van is booked, one thing is left.', DAY, FITS]) expect(drawn.split(x), `${x}: ${words(host)}`).toHaveLength(2)
-    const keys = [...host.querySelectorAll('button')].filter((b) => /The neighbour/.test(words(b)))
+    for (const x of ['Who opens the gate?', 'The bark is ordered, one thing is left.', DAY, FITS]) expect(drawn.split(x), `${x}: ${words(host)}`).toHaveLength(2)
+    const keys = [...host.querySelectorAll('button')].filter((b) => /The gardener/.test(words(b)))
     expect(keys, words(host)).toHaveLength(1)
     expect((keys[0] as HTMLButtonElement).disabled || keys[0]!.getAttribute('aria-disabled') === 'true').toBe(false)
     expect(words(host)).toMatch(/Chose On Monday/)
@@ -270,11 +270,11 @@ describe.each(['list', 'by conversation'] as const)('%s: what came after his cho
 
   it('an answer to another message of the same Request stands beside it too', async () => {
     await chosen({ messages: [...CARDS['decision over an unread answer'].messages, { id: 'tm-000000800009', at: at(60), text: 'And who waters them on Sunday?', via: 'follow-up', readsNothing: true, req: 1, round: 'B' }] })
-    await store.setThreadAnswers(NODE, new Map([['tm-000000800009', { text: 'The neighbour waters them.', at: new Date().toISOString() }]]) as never)
+    await store.setThreadAnswers(NODE, new Map([['tm-000000800009', { text: 'The gardener waters them.', at: new Date().toISOString() }]]) as never)
     await result(RESULT)
     const after = await served()
     await draw(after)
-    expect(unreadOf(after)).toContain('The neighbour waters them.')
+    expect(unreadOf(after)).toContain('The gardener waters them.')
     for (const x of unreadOf(after)) expect(sees(x), `${x}: ${words(host)}`).toEqual(SEEN)
     expect(words(host)).toMatch(/Chose On Monday/)
   })

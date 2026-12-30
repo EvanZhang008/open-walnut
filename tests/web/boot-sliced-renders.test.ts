@@ -2,7 +2,7 @@
  * The big draws after a page load are drawn in slices (React transitions), so a key or a click
  * between slices goes first, and no draw lays the page out in the middle of a render.
  *
- * 2026-11-16, task 9bceb9f2: a Chromium boot of Home at the user's density on a 4x slower CPU
+ * 2026-11-16: a Chromium boot of Home at the user's density on a 4x slower CPU
  * held the main thread 1.2 to 1.3 s in one task (the first mount, drawn at once); the Mac app
  * logged a 1.6 s block 3.2 s after a load, holding a chat's first content. Each check below
  * fails on the code before.

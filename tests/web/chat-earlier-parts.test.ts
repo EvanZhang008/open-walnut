@@ -13,18 +13,18 @@ const row = (id: string, role: 'user' | 'assistant', text: string, kind?: ChatEa
 describe('earlierParts', () => {
   it('keeps text rows in order and folds each run of steps into one count', () => {
     const parts = earlierParts([
-      row('m0', 'user', 'Find the invoice'),
+      row('m0', 'user', 'Find the seed list'),
       row('m1', 'assistant', 'Thinking about it', 'thinking'),
       row('m2', 'assistant', 'Bash', 'tool'),
       row('m3', 'assistant', 'Read', 'tool'),
-      row('m4', 'assistant', 'Found it in the mail.'),
+      row('m4', 'assistant', 'Found it in the garden notes.'),
       row('m5', 'assistant', 'Grep', 'tool'),
       row('m6', 'user', 'Thanks'),
     ])
     expect(parts).toEqual([
-      { kind: 'text', row: row('m0', 'user', 'Find the invoice') },
+      { kind: 'text', row: row('m0', 'user', 'Find the seed list') },
       { kind: 'steps', key: 'm1', count: 3 },
-      { kind: 'text', row: row('m4', 'assistant', 'Found it in the mail.') },
+      { kind: 'text', row: row('m4', 'assistant', 'Found it in the garden notes.') },
       { kind: 'steps', key: 'm5', count: 1 },
       { kind: 'text', row: row('m6', 'user', 'Thanks') },
     ])

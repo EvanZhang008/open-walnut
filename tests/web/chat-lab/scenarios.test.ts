@@ -42,7 +42,7 @@ function plainTurn(n: number): void {
   client.result();
 }
 
-describe('chat-lab: incident d9df1a86 / inc-1786072428043 — subagent finishes after the turn ended', () => {
+describe('chat-lab: incident ab0078cd / inc-1786072428043 — subagent finishes after the turn ended', () => {
   /** The production event order, verified from the incident bundle:
    *  turn ends while a background Agent still runs → its lane blocks stream on
    *  → CLI appends the task-notification AFTER the client's last delta →
@@ -126,7 +126,7 @@ describe('chat-lab: incident d9df1a86 / inc-1786072428043 — subagent finishes 
   });
 });
 
-describe('chat-lab: incident ec058eb7 / inc-1785993576822 — whale sliding window drops the newest rows', () => {
+describe('chat-lab: incident ab0083cd / inc-1785993576822 — whale sliding window drops the newest rows', () => {
   function playIncident(c: HeadlessChatClient, s: ScriptedServer): void {
     // A long transcript the client has fully synced.
     for (let i = 0; i < 30; i++) s.append(assistantRow(`old content row ${i}`));

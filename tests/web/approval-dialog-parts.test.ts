@@ -1,6 +1,6 @@
 /**
  * The approval dialog's body (web/src/components/approvals/approval-context.tsx). It must make
- * clear which task asked and where it acts; on 2026-11-12 a Git push dialog did not.
+ * clear which task asked and where it acts, for a Git push too.
  * The summary on top, in full (the
  * asker's own words, else the one Walnut wrote); then two lines, the task that asked and where it
  * acts (repo and branch, or folder, and the machine); the request's sentence when it says more; the
@@ -25,7 +25,7 @@ function approval(over: Partial<Approval> = {}, requester: Partial<Approval['req
     createdAt: '2026-11-11T00:00:00.000Z', expiresAt: '2026-11-11T00:05:00.000Z',
     requester: {
       host: 'clouddev', taskId: 't-1', taskTitle: 'Git approval live test', sessionId: 's-1',
-      cwd: '/local/home/u/scratch', command: 'git -C /home/u/scratch push origin cd-3-timeout',
+      cwd: '/home/u/scratch', command: 'git -C /home/u/scratch push origin cd-3-timeout',
       ranBy: 'python3 /home/u/.claude/scripts/gate_hook.py', identity: 'verified', ...requester,
     },
     context: {
@@ -38,27 +38,27 @@ function approval(over: Partial<Approval> = {}, requester: Partial<Approval['req
 }
 
 function render(a: Approval): string {
-  return renderToStaticMarkup(createElement(MemoryRouter, null, createElement(ApprovalContextRows, { a, hostName: 'New big clouddev' })));
+  return renderToStaticMarkup(createElement(MemoryRouter, null, createElement(ApprovalContextRows, { a, hostName: 'box-one' })));
 }
 
-// The Git gate's context, as the push of 2026-11-12 carried it (names neutral).
+// The Git gate's context, in the shape a push carries it.
 const GIT_CONTEXT = JSON.stringify({
-  argv: ['git', '-C', '/home/u/.local/state/open-walnut/tasks/t-9/meta-fresh', 'push', 'origin', 'HEAD:refs/heads/mainline'],
-  command: 'git -C /home/u/.local/state/open-walnut/tasks/t-9/meta-fresh push origin HEAD:refs/heads/mainline',
-  commitSha: 'da21d9c6ebf95b2d1003c6af76bb17894603c207', operation: 'push', remote: 'origin',
+  argv: ['git', '-C', '/home/u/.local/state/open-walnut/tasks/t-9/garden-notes', 'push', 'origin', 'HEAD:refs/heads/mainline'],
+  command: 'git -C /home/u/.local/state/open-walnut/tasks/t-9/garden-notes push origin HEAD:refs/heads/mainline',
+  commitSha: '0a1b2c3d4e5f60718293a4b5c6d7e8f901234567', operation: 'push', remote: 'origin',
   remoteRef: 'refs/heads/mainline', localRef: 'refs/heads/mainline',
-  repository: '/local/home/u/.local/state/open-walnut/tasks/t-9/meta-fresh', version: 'walnut-git-operation-v1',
+  repository: '/home/u/.local/state/open-walnut/tasks/t-9/garden-notes', version: 'walnut-git-operation-v1',
 });
 const gitPush = (over: Partial<Approval> = {}) => approval({
-  what: 'Push commit da21d9c to origin mainline in meta-fresh',
+  what: 'Push commit 0a1b2c3 to origin mainline in garden-notes',
   detail: JSON.stringify({ version: 'walnut-single-use-v1', context: GIT_CONTEXT, nonce: 'n' }), ...over,
-}, { taskTitle: 'Platform Lead', command: 'git -C /home/u/.local/state/open-walnut/tasks/t-9/meta-fresh push origin HEAD:refs/heads/mainline' });
+}, { taskTitle: 'Shelf labels', command: 'git -C /home/u/.local/state/open-walnut/tasks/t-9/garden-notes push origin HEAD:refs/heads/mainline' });
 
 /** The text before the Details fold: what the person reads at a glance. */
 const glance = (html: string) => html.split('<details')[0]!;
 
 describe('the approval dialog leads with the task and the path', () => {
-  const SUMMARY = 'Pushes the two progress-table commits to the shared repo, so the team sees today\'s numbers before the review.';
+  const SUMMARY = 'Pushes the two seed-list commits to the shared repo, so the garden club sees today\'s list before watering the beds.';
 
   it('a Git push reads as Walnut\'s summary, then Task and Repo with its branch and machine; the rest is folded', () => {
     const html = render(gitPush({ context: { ...approval().context, summary: SUMMARY } }));
@@ -68,23 +68,23 @@ describe('the approval dialog leads with the task and the path', () => {
     expect(top).toContain(`>${SUMMARY.replace("'", '&#x27;')}<`);
     expect(top).toContain('Walnut’s summary of the task’s session: the lines below are what you approve');
     expect(top).toContain('data-testid="approval-task-link"');
-    expect(top).toContain('Platform Lead');
+    expect(top).toContain('Shelf labels');
     expect(top).toContain('>Repo<');
-    expect(top).toContain('~/.local/state/open-walnut/tasks/t-9/meta-fresh → mainline (New big clouddev)');
+    expect(top).toContain('~/.local/state/open-walnut/tasks/t-9/garden-notes → mainline (box-one)');
     // The sentence repeats the Repo line, the command and the JSON are in Details, closed.
     expect(top).not.toContain('Push commit');
     expect(top).not.toContain('git -C');
     expect(top).not.toContain('argv');
     expect(html).toMatch(/<details class="approval-detail approval-details" data-testid="approval-detail"><summary>Details<\/summary>/);
     expect(html).not.toMatch(/<details[^>]* open/);
-    expect(html).toContain('data-testid="approval-command">git -C /home/u/.local/state/open-walnut/tasks/t-9/meta-fresh push');
+    expect(html).toContain('data-testid="approval-command">git -C /home/u/.local/state/open-walnut/tasks/t-9/garden-notes push');
     expect(html).toContain('Exact detail (used once)');
     expect(html.match(/<details/g)).toHaveLength(1);
   });
 
   it('until Walnut\'s summary arrives (or if it is never written) the request\'s own line is on top', () => {
     const top = glance(render(gitPush()));
-    expect(top).toContain('data-testid="approval-asks">Push commit da21d9c to origin mainline in meta-fresh<');
+    expect(top).toContain('data-testid="approval-asks">Push commit 0a1b2c3 to origin mainline in garden-notes<');
     expect(top.indexOf('data-testid="approval-asks"')).toBeLessThan(top.indexOf('data-testid="approval-task"'));
     expect(top).not.toContain('approval-summary-by');
     expect(top).toContain('>Repo<');
@@ -101,7 +101,7 @@ describe('the approval dialog leads with the task and the path', () => {
     const html = render(approval({ what: 'Send the weekly report to the team?', singleUse: false, detail: 'notes: 4 lines' }, { command: 'release.sh' }));
     const top = glance(html);
     expect(top).toContain('>Folder<');
-    expect(top).toContain('/local/home/u/scratch'.replace('/local/home/u', '~') + ' (New big clouddev)');
+    expect(top).toContain('~/scratch (box-one)');
     expect(top).toContain('data-testid="approval-asks"');
     expect(top).toContain('Send the weekly report to the team?');
     expect(top).not.toContain('release.sh');
@@ -144,9 +144,9 @@ describe('the approval dialog leads with the task and the path', () => {
   });
 
   it('a push whose sentence is not the gate\'s own keeps it in sight (a force push, words of the asker\'s own)', () => {
-    const forced = glance(render(gitPush({ what: 'Force push commit da21d9c to origin mainline in meta-fresh' })));
+    const forced = glance(render(gitPush({ what: 'Force push commit 0a1b2c3 to origin mainline in garden-notes' })));
     expect(forced).toContain('data-testid="approval-asks"');
-    expect(forced).toContain('Force push commit da21d9c');
+    expect(forced).toContain('Force push commit 0a1b2c3');
     expect(forced).toContain('>Repo<');
   });
 
@@ -158,10 +158,10 @@ describe('the approval dialog leads with the task and the path', () => {
   });
 
   it('this computer is said as such, and a request with no folder names only the machine', () => {
-    expect(render(gitPush({ requester: { ...gitPush().requester, local: true } }))).toContain('meta-fresh → mainline (this computer)');
+    expect(render(gitPush({ requester: { ...gitPush().requester, local: true } }))).toContain('garden-notes → mainline (this computer)');
     const noCwd = glance(render(approval({}, { cwd: undefined })));
     expect(noCwd).toContain('>Host<');
-    expect(noCwd).toContain('New big clouddev');
+    expect(noCwd).toContain('box-one');
   });
 });
 
@@ -169,7 +169,7 @@ describe('the paths read short and the Git fields come only from the Git gate\'s
   it('says each home folder as ~', () => {
     expect(shortPath('/Users/u/work/x')).toBe('~/work/x');
     expect(shortPath('/home/u/x')).toBe('~/x');
-    expect(shortPath('/local/home/u/x')).toBe('~/x');
+    expect(shortPath('/home/u/x')).toBe('~/x');
     expect(shortPath('/root/x')).toBe('~/x');
     expect(shortPath('/srv/u/x')).toBe('/srv/u/x');
     expect(shortPath('/home/u')).toBe('~');
@@ -180,7 +180,7 @@ describe('the paths read short and the Git fields come only from the Git gate\'s
   });
 
   it('reads repository, branch and commit from the Git gate\'s context, nothing from plain text', () => {
-    expect(gitOperation(gitPush())).toEqual({ repository: '/local/home/u/.local/state/open-walnut/tasks/t-9/meta-fresh', operation: 'push', remote: 'origin', branch: 'mainline', commitSha: 'da21d9c6ebf95b2d1003c6af76bb17894603c207' });
+    expect(gitOperation(gitPush())).toEqual({ repository: '/home/u/.local/state/open-walnut/tasks/t-9/garden-notes', operation: 'push', remote: 'origin', branch: 'mainline', commitSha: '0a1b2c3d4e5f60718293a4b5c6d7e8f901234567' });
     // Not single-use, or not the Git gate's version: no Repo line.
     expect(gitOperation(gitPush({ singleUse: false }))).toBeNull();
     expect(gitOperation(approval({ detail: JSON.stringify({ version: 'walnut-single-use-v1', context: '{"repository":"/x"}' }) }))).toBeNull();
@@ -207,14 +207,14 @@ describe('the exact detail reads one field per line', () => {
 });
 
 // The summary is always read whole, never behind a click; Details holds only the technical part,
-// such as the command and its exact detail (decided 2026-11-14). Every kind of
+// such as the command and its exact detail. Every kind of
 // approval, in every state its summary can be in: each case names the words the person must read
 // without a click, and none of them may sit inside the Details fold.
 describe('leadLines: what sits above every Approve', () => {
   it('leads with Walnut\'s summary, the approved line under it; the asker\'s why under its own line', () => {
-    expect(leadLines(gitPush({ context: { summary: 'Pushes the report commits.' } }))).toEqual({ text: 'Pushes the report commits.', request: 'Push commit da21d9c to origin mainline in meta-fresh' });
+    expect(leadLines(gitPush({ context: { summary: 'Pushes the report commits.' } }))).toEqual({ text: 'Pushes the report commits.', request: 'Push commit 0a1b2c3 to origin mainline in garden-notes' });
     expect(leadLines(approval({ what: 'Publish?', context: { why: 'The launch links to it.', whyFrom: 'asker' } }))).toEqual({ text: 'Publish?', why: 'The launch links to it.' });
-    expect(leadLines(gitPush())).toEqual({ text: 'Push commit da21d9c to origin mainline in meta-fresh' });
+    expect(leadLines(gitPush())).toEqual({ text: 'Push commit 0a1b2c3 to origin mainline in garden-notes' });
   });
   it('a summary that says the same as the request line does not say it twice', () => {
     expect(leadLines(approval({ what: 'Publish?', context: { summary: 'Publish?' } }))).toEqual({ text: 'Publish?' });
@@ -224,7 +224,7 @@ describe('leadLines: what sits above every Approve', () => {
     expect(approvalAskWords(same, { summary: same.what })).toEqual({ question: same.what });
   });
   it('the Action needed card says the item\'s own words until the store holds the approval', () => {
-    expect(approvalAskWords(undefined, { summary: 'Push commit da21d9c', detail: 'more' })).toEqual({ question: 'Push commit da21d9c', detail: 'more' });
+    expect(approvalAskWords(undefined, { summary: 'Push commit 0a1b2c3', detail: 'more' })).toEqual({ question: 'Push commit 0a1b2c3', detail: 'more' });
   });
 });
 
@@ -232,7 +232,7 @@ describe('the summary never lands inside Details', () => {
   const words = (a: Approval) => [a.what, a.context?.whyFrom === 'asker' ? a.context.why : '', a.context?.summary, a.detailRole === 'summary' ? a.detail : ''].filter(Boolean) as string[];
   const browserStep = 'The task "Notes" wants to click "Send" in your browser, which would send something in your name (a reply).\nPage: https://mail.example.test/inbox\nMessage it sends: Thanks, see you Friday.\nApprove to let it take this one step; deny and it stops there.';
   const CASES: Array<[string, Approval, string[]]> = [
-    ['a Git push before its summary is written', gitPush(), ['Push commit da21d9c to origin mainline in meta-fresh']],
+    ['a Git push before its summary is written', gitPush(), ['Push commit 0a1b2c3 to origin mainline in garden-notes']],
     ['a Git push with the summary Walnut wrote', gitPush({ context: { summary: 'Pushes the report commits.' } }), ['Pushes the report commits.']],
     ['a script that said why', approval({ what: 'Publish?', singleUse: false, detail: 'diff: 3 files', context: { why: 'The launch links to it.', whyFrom: 'asker' } }), ['Publish?', 'The launch links to it.']],
     ['an agent\'s browser step', approval({ what: 'Let "Notes" click "Send" on mail.example.test?', singleUse: false, detail: browserStep, detailRole: 'summary', context: undefined }, { command: undefined }), ['Let "Notes" click "Send" on mail.example.test?', 'Message it sends: Thanks, see you Friday.']],

@@ -13,7 +13,7 @@ import {
 } from '../../web/src/components/settings/sections/cloud/agents-follow-model';
 
 const ORIGINAL_TZ = process.env.TZ;
-// The switch at 9:40 PM, done at 9:48 PM, read at 9:50 PM, all on Nov 28 in Los Angeles.
+// Invented times: done 8 minutes after the switch, read 2 minutes later. In the fixed zone below, the local date is one day before the UTC date.
 const SWITCH_AT = '2026-11-29T05:40:00.000Z';
 const DONE_AT = '2026-11-29T05:48:00.000Z';
 const NOW = Date.parse('2026-11-29T05:50:00.000Z');
@@ -29,15 +29,15 @@ afterAll(() => {
 /** Spaces for the no-break spaces the card puts between a number and its noun, and a time and its AM/PM. */
 const sp = (s: string) => s.replace(/\u00a0/g, ' ');
 
-const LABELS: Record<string, string> = { 'marina-mac': 'Marina’s Mac', studio: 'Studio Mac' };
-const NAMES: Names = { old: 'Marina’s Mac', here: 'devbox', host: (k) => (k === '__local__' ? 'devbox' : LABELS[k] ?? k) };
-const CURRENT = { switchId: 'sw-a', state: 'led', from: 'm-old', to: 'm-new', oldMachineHost: 'marina-mac', at: SWITCH_AT };
+const LABELS: Record<string, string> = { 'alice-mac': 'Alice’s Mac', studio: 'Studio Mac' };
+const NAMES: Names = { old: 'Alice’s Mac', here: 'devbox', host: (k) => (k === '__local__' ? 'devbox' : LABELS[k] ?? k) };
+const CURRENT = { switchId: 'sw-a', state: 'led', from: 'm-old', to: 'm-new', oldMachineHost: 'alice-mac', at: SWITCH_AT };
 
 const node = (title: string, over: Partial<FollowNode> = {}): FollowNode => ({
   taskId: `t-${title.toLowerCase().replace(/\W+/g, '-')}`, title, state: 'queued', at: SWITCH_AT, tries: 0, ...over,
 });
 const record = (nodes: FollowNode[], over: Partial<FollowRecord> = {}): FollowRecord => ({
-  switchId: 'sw-a', oldMachine: 'marina-mac', startedAt: SWITCH_AT, nodes, ...over,
+  switchId: 'sw-a', oldMachine: 'alice-mac', startedAt: SWITCH_AT, nodes, ...over,
 });
 const answer = (follow: FollowRecord | null, over: Partial<AgentsFollowAnswer> = {}): AgentsFollowAnswer => ({
   follow, current: CURRENT, here: { mac: false, name: 'devbox' }, ...over,
@@ -53,13 +53,13 @@ const line = (n: FollowNode, rec?: FollowRecord, names?: Names) => sp(row(n, rec
 const brief = (rows: RowView[]) => rows.map((r) => `${r.title}: ${sp(r.status)}`);
 
 const ALL_CAME = { memory: 4, missed: [], stayed: [] };
-const WHICH = 'Marina’s Mac to devbox, today 9:40 PM';
+const WHICH = 'Alice’s Mac to devbox, today 9:40 PM';
 
 // ── The design's examples ──
 
 /** Example A, in progress: Walnut VP refused at the start (its model is not offered here), one moved, four to go. */
 const exampleA = (): FollowNode[] => [
-  node('Walnut VP', { state: 'stayed', outcome: 'not_moved', errorCode: 'model_not_offered', host: 'marina-mac', tries: 1, why: 'model global.x is not offered on devbox' }),
+  node('Walnut VP', { state: 'stayed', outcome: 'not_moved', errorCode: 'model_not_offered', host: 'alice-mac', tries: 1, why: 'model global.x is not offered on devbox' }),
   node('Research lead', { state: 'moving', tries: 1 }),
   node('Calendar lead', { state: 'waiting', wait: 'turn', tries: 1 }),
   node('Home VP', { state: 'moving', wait: 'retry', errorCode: 'server_restarting', tries: 1 }),
@@ -73,7 +73,7 @@ const exampleADone = (): FollowRecord => record(exampleA().map((n) => (n.state =
 /** Example B: all six moved, Claude Code's records four ways. */
 const exampleB = (): FollowRecord => record([
   node('Walnut VP', { state: 'moved', tries: 1, session: 'continued', records: ALL_CAME }),
-  node('Calendar lead', { state: 'moved', tries: 1, session: 'text', records: { memory: 2, missed: ['memory note notes/trip.md', 'plan calendar-cleanup.md'], stayed: [{ kind: 'memory', name: 'notes/trip.md' }, { kind: 'plan', name: 'calendar-cleanup.md' }] } }),
+  node('Calendar lead', { state: 'moved', tries: 1, session: 'text', records: { memory: 2, missed: ['memory note notes/seeds.md', 'plan calendar-cleanup.md'], stayed: [{ kind: 'memory', name: 'notes/seeds.md' }, { kind: 'plan', name: 'calendar-cleanup.md' }] } }),
   node('Home VP', { state: 'moved', tries: 2, session: 'continued', records: { memory: 3, missed: ['its scheduled tasks'], stayed: [{ kind: 'scheduled' }] } }),
   node('Mail lead', { state: 'moved', tries: 1, session: 'text', recordsNotCarried: 'host_lost' }),
   node('Research lead', { state: 'moved', tries: 1 }),
@@ -83,8 +83,8 @@ const exampleB = (): FollowRecord => record([
 /** Example C: every outcome in one list. */
 const exampleC = (): FollowRecord => record([
   node('Finance lead', { state: 'moved', tries: 1, session: 'continued', records: ALL_CAME }),
-  node('Walnut VP', { state: 'stayed', outcome: 'not_moved', errorCode: 'model_not_offered', host: 'marina-mac', tries: 1 }),
-  node('Home VP', { state: 'stayed', outcome: 'not_moved', errorCode: 'transcript_not_written', oldStopped: true, host: 'marina-mac', tries: 1 }),
+  node('Walnut VP', { state: 'stayed', outcome: 'not_moved', errorCode: 'model_not_offered', host: 'alice-mac', tries: 1 }),
+  node('Home VP', { state: 'stayed', outcome: 'not_moved', errorCode: 'transcript_not_written', oldStopped: true, host: 'alice-mac', tries: 1 }),
   node('Mail lead', { state: 'stayed', outcome: 'not_known', reads: 3 }),
   node('Research lead', { state: 'queued', wait: 'read', reads: 2 }),
   node('Notes lead', { state: 'stayed', outcome: 'no_move' }),
@@ -100,10 +100,10 @@ describe('example A', () => {
       'Walnut VP: Not moved', 'Research lead: Moving', 'Calendar lead: Waiting', 'Home VP: Waiting', 'Mail lead: Queued', 'Finance lead: Moved',
     ]);
     expect(c.rows!.map((r) => sp(r.line))).toEqual([
-      '1 try · Still answering on Marina’s Mac · Refused before its old session was stopped: its model is not offered on devbox',
+      '1 try · Still answering on Alice’s Mac · Refused before its old session was stopped: its model is not offered on devbox',
       '1 try · Moving its session to devbox',
       '1 try · Waits for its current turn to end; a turn is never cut, so it moves right after',
-      '1 try · Walnut restarted during the move; tries again in a minute, and after 3 tries it stays on Marina’s Mac',
+      '1 try · Walnut restarted during the move; tries again in a minute, and after 3 tries it stays on Alice’s Mac',
       'Not tried yet · Moves when the ones above are done, one at a time',
       '1 try · Continues the old session · Records: all came, 4 memory files',
     ]);
@@ -114,7 +114,7 @@ describe('example A', () => {
 
   it('done: 5 of 6 moved, the one left named with where it still answers', () => {
     const c = cardFor(exampleADone());
-    expect(sp(c.summary)).toBe(`${WHICH} · Done at 9:48 PM: 5 of 6 moved, Walnut VP still answering on Marina’s Mac`);
+    expect(sp(c.summary)).toBe(`${WHICH} · Done at 9:48 PM: 5 of 6 moved, Walnut VP still answering on Alice’s Mac`);
     // A time never breaks from its PM.
     expect(c.summary).toContain('9:48\u00a0PM');
     expect(c.summary).toContain('9:40\u00a0PM');
@@ -127,7 +127,7 @@ describe('example A', () => {
 describe('example B: all moved, the records four ways', () => {
   it('the summary counts each records case with the words of its rows', () => {
     const c = cardFor(exampleB());
-    expect(sp(c.summary)).toBe(`${WHICH} · Done at 9:48 PM: all 6 moved · Records: some stayed on Marina’s Mac for 2, none came for 1, not known for 1`);
+    expect(sp(c.summary)).toBe(`${WHICH} · Done at 9:48 PM: all 6 moved · Records: some stayed on Alice’s Mac for 2, none came for 1, not known for 1`);
     expect(c.status).toBeNull();
   });
 
@@ -139,11 +139,11 @@ describe('example B: all moved, the records four ways', () => {
       ['Walnut VP', 'moved'], ['Finance lead', 'moved'],
     ]);
     const by = Object.fromEntries(rows.map((r) => [r.title, r]));
-    expect(sp(by['Calendar lead']!.line)).toBe('1 try · Old session as text · Records: some stayed on Marina’s Mac, 2 memory files came');
-    expect(by['Calendar lead']!.stayed).toEqual(['Memory file notes/trip.md', 'Plan calendar-cleanup.md']);
-    expect(sp(by['Home VP']!.line)).toBe('2 tries · Continues the old session · Records: some stayed on Marina’s Mac (scheduled tasks), 3 memory files came');
+    expect(sp(by['Calendar lead']!.line)).toBe('1 try · Old session as text · Records: some stayed on Alice’s Mac, 2 memory files came');
+    expect(by['Calendar lead']!.stayed).toEqual(['Memory file notes/seeds.md', 'Plan calendar-cleanup.md']);
+    expect(sp(by['Home VP']!.line)).toBe('2 tries · Continues the old session · Records: some stayed on Alice’s Mac (scheduled tasks), 3 memory files came');
     expect(by['Home VP']!.stayed).toBeNull();
-    expect(sp(by['Mail lead']!.line)).toBe('1 try · Old session as text · Records: none came, Marina’s Mac could not be reached during the move');
+    expect(sp(by['Mail lead']!.line)).toBe('1 try · Old session as text · Records: none came, Alice’s Mac could not be reached during the move');
     expect(sp(by['Research lead']!.line)).toBe('1 try · Session and records: not known, the move’s record does not say');
     expect(sp(by['Walnut VP']!.line)).toBe('1 try · Continues the old session · Records: all came, 4 memory files');
     expect(sp(by['Finance lead']!.line)).toBe('1 try · Old session as text · Records: all came, it had no memory files');
@@ -171,24 +171,24 @@ describe('example C: every outcome in one list', () => {
     ]);
     expect(rows.map((r) => sp(r.line))).toEqual([
       'Not tried · Its session could not be read in 3 rounds, a minute apart, so it is not known which machine it runs on',
-      '1 try · Still answering on Marina’s Mac · Refused before its old session was stopped: its model is not offered on devbox',
-      '1 try · Back on its old session on Marina’s Mac · Its old session was stopped for the move, then the move failed: the task’s history could not be written on devbox',
+      '1 try · Still answering on Alice’s Mac · Refused before its old session was stopped: its model is not offered on devbox',
+      '1 try · Back on its old session on Alice’s Mac · Its old session was stopped for the move, then the move failed: the task’s history could not be written on devbox',
       'Not tried yet · Its session could not be read (round 2 of 3, a minute apart); if round 3 fails too, it shows as Not known',
       '1 try · Continues the old session · Records: all came, 4 memory files',
       'Not tried · It has no session any more, so there was nothing to move',
-      'Not tried · Its session runs on Studio Mac, not Marina’s Mac, so it stays there',
+      'Not tried · Its session runs on Studio Mac, not Alice’s Mac, so it stays there',
     ]);
   });
 });
 
 describe('outcomes not in the examples', () => {
   it('an old machine that could not be reached says only that: whether its old session answers is not known', () => {
-    expect(line(node('Mail lead', { state: 'stayed', outcome: 'not_moved', errorCode: 'host_unreachable', tries: 3 }))).toBe('3 tries · Marina’s Mac could not be reached');
+    expect(line(node('Mail lead', { state: 'stayed', outcome: 'not_moved', errorCode: 'host_unreachable', tries: 3 }))).toBe('3 tries · Alice’s Mac could not be reached');
   });
 
   it('a refusal with a code it does not know reads in plain words, never the raw code', () => {
     expect(line(node('Mail lead', { state: 'stayed', outcome: 'not_moved', errorCode: 'brand_new_code', tries: 1 })))
-      .toBe('1 try · Still answering on Marina’s Mac · Refused before its old session was stopped: the move did not go through');
+      .toBe('1 try · Still answering on Alice’s Mac · Refused before its old session was stopped: the move did not go through');
   });
 
   it('done with more than one left, or one the old machine could not answer for, counts them', () => {
@@ -200,7 +200,7 @@ describe('outcomes not in the examples', () => {
     expect(sp(cardFor(lost).summary)).toBe(`${WHICH} · Done at 9:48 PM: 5 of 6 moved, 1 not moved`);
     const back = exampleADone();
     back.nodes[0] = { ...back.nodes[0]!, oldStopped: true };
-    expect(sp(cardFor(back).summary)).toBe(`${WHICH} · Done at 9:48 PM: 5 of 6 moved, Walnut VP back on its old session on Marina’s Mac`);
+    expect(sp(cardFor(back).summary)).toBe(`${WHICH} · Done at 9:48 PM: 5 of 6 moved, Walnut VP back on its old session on Alice’s Mac`);
   });
 
   it('a not known among them makes the page row red even with none not moved', () => {
@@ -213,14 +213,14 @@ describe('outcomes not in the examples', () => {
 describe('the waits: each says what it waits for and what happens if it never comes', () => {
   it('the old machine to connect: no time limit (a Mac, or another machine)', () => {
     const n = node('Mail lead', { state: 'waiting', wait: 'link' });
-    expect(line(n)).toBe('Not tried yet · Waits for Marina’s Mac to connect, with no time limit; it moves once that Mac is online');
+    expect(line(n)).toBe('Not tried yet · Waits for Alice’s Mac to connect, with no time limit; it moves once that Mac is online');
     expect(row(n).status).toBe('Waiting');
     expect(line(n, record([n]), { ...NAMES, old: 'olddev' })).toBe('Not tried yet · Waits for olddev to connect, with no time limit; it moves once that machine is online');
   });
 
   it('the old machine to connect after a takeover: or to be known gone', () => {
     const n = node('Mail lead', { state: 'waiting', wait: 'link' });
-    expect(line(n, record([n], { takeover: true }))).toBe('Not tried yet · Waits for Marina’s Mac to connect, or to be known gone; it moves once either happens');
+    expect(line(n, record([n], { takeover: true }))).toBe('Not tried yet · Waits for Alice’s Mac to connect, or to be known gone; it moves once either happens');
   });
 
   it('a conversation read again: round 1 says rounds 2 and 3, round 2 says round 3', () => {
@@ -231,7 +231,7 @@ describe('the waits: each says what it waits for and what happens if it never co
 
   it('a retry names its reason, a turn waits for its end, and a pending move with no wait is Moving or Queued', () => {
     expect(line(node('Home VP', { state: 'moving', wait: 'retry', errorCode: 'start_failed', tries: 2 })))
-      .toBe('2 tries · The new session did not start on devbox; tries again in a minute, and after 3 tries it stays on Marina’s Mac');
+      .toBe('2 tries · The new session did not start on devbox; tries again in a minute, and after 3 tries it stays on Alice’s Mac');
     expect(row(node('Mail lead', { state: 'moving', tries: 1 })).status).toBe('Moving');
     expect(row(node('Mail lead')).status).toBe('Queued');
   });
@@ -265,7 +265,7 @@ describe('an older record (written before these fields) reads as not known, neve
 
   it('records with sentences only (no pieces): the sentences are what stayed, under the fold even for one', () => {
     const r = row(node('Research lead', { state: 'moved', tries: 1, session: 'text', records: { memory: 1, missed: ['its scheduled tasks (the folder is not known)'] } }));
-    expect(sp(r.line)).toBe('1 try · Old session as text · Records: some stayed on Marina’s Mac, 1 memory file came');
+    expect(sp(r.line)).toBe('1 try · Old session as text · Records: some stayed on Alice’s Mac, 1 memory file came');
     expect(r.stayed).toEqual(['its scheduled tasks (the folder is not known)']);
   });
 
@@ -277,7 +277,7 @@ describe('an older record (written before these fields) reads as not known, neve
     // Alone, the page row's count is grey too; beside one sure to answer on the old machine it is amber.
     const alone = cardOf(readAnswered(NO_READS, answer(record([n])), NOW), true, NAMES);
     expect(alone.shown && alone.status).toEqual({ tone: 'muted', word: '1 not moved' });
-    const sure = node('Home VP', { state: 'stayed', tries: 1, outcome: 'not_moved', errorCode: 'model_not_offered', host: 'marina-mac' });
+    const sure = node('Home VP', { state: 'stayed', tries: 1, outcome: 'not_moved', errorCode: 'model_not_offered', host: 'alice-mac' });
     const both = cardOf(readAnswered(NO_READS, answer(record([n, sure])), NOW), true, NAMES);
     expect(both.shown && both.status).toEqual({ tone: 'warn', word: '2 not moved' });
   });
@@ -291,9 +291,9 @@ describe('an older record (written before these fields) reads as not known, neve
 describe('this machine\'s name', () => {
   it('a Mac is "This Mac"; any other server goes by the switch\'s name for it, its host name only when the switch gave none', () => {
     const cur = { switchId: 'sw-a', to: 'devbox' };
-    expect(hereName({ mac: true, name: 'marinas-mbp' }, cur, 'This Mac')).toBe('This Mac');
-    expect(hereName({ mac: false, name: 'bb3402c3bd48' }, cur, 'This Mac')).toBe('devbox');
-    expect(hereName({ mac: false, name: 'bb3402c3bd48' }, { switchId: 'sw-a' }, 'This Mac')).toBe('bb3402c3bd48');
+    expect(hereName({ mac: true, name: 'box-one' }, cur, 'This Mac')).toBe('This Mac');
+    expect(hereName({ mac: false, name: '0000abcd0001' }, cur, 'This Mac')).toBe('devbox');
+    expect(hereName({ mac: false, name: '0000abcd0001' }, { switchId: 'sw-a' }, 'This Mac')).toBe('0000abcd0001');
     expect(hereName({ mac: false, name: '' }, null, 'This Mac')).toBe('this machine');
     // A server before it answered `here` (older): Settings' own name.
     expect(hereName(undefined, cur, 'This Mac')).toBe('This Mac');
@@ -311,7 +311,7 @@ describe('records pieces', () => {
   it('pieces of one kind and name are said once; a piece with no name says its kind', () => {
     const r = row(node('Calendar lead', { state: 'moved', tries: 1, session: 'text', records: { memory: 0, missed: ['a', 'b', 'c'], stayed: [{ kind: 'subagents' }, { kind: 'subagents' }, { kind: 'transcript' }, { kind: 'rest' }] } }));
     expect(r.stayed).toEqual(['Subagent transcripts', 'Raw transcript', 'The rest of its records']);
-    expect(sp(r.line)).toBe('1 try · Old session as text · Records: some stayed on Marina’s Mac, no memory files came');
+    expect(sp(r.line)).toBe('1 try · Old session as text · Records: some stayed on Alice’s Mac, no memory files came');
   });
 });
 
@@ -320,7 +320,7 @@ describe('the read states', () => {
 
   it('no list yet: getting it, with every agent on the old machine meanwhile; no Details', () => {
     const c = cardFor(null);
-    expect(sp(c.summary)).toBe(`${WHICH} · Getting the move list... Until it comes, every agent works on Marina’s Mac as before; checking every 5 seconds`);
+    expect(sp(c.summary)).toBe(`${WHICH} · Getting the move list... Until it comes, every agent works on Alice’s Mac as before; checking every 5 seconds`);
     expect([c.rows, c.status]).toEqual([null, null]);
   });
 

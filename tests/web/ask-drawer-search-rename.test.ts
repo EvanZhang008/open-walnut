@@ -4,12 +4,12 @@
  * `nextShownTitles` / `matchesShownAsk` in src/core/sessions/ask-list.ts).
  *
  * The class: a row reads one title, the person types it into the search, and
- * the title changes before they click. Members seen so far: the ask just
+ * the title changes before they click. Members of the class: an ask just
  * launched reads its question until the store carries the task, then the
  * stored title ("Quick question" for the placeholder); the auto-title renames
- * an ask after its first turn. Matched on the current title alone, the row left
- * the list and the click waited on nothing (tests/e2e/browser/quick-question-names.spec.ts
- * failed about one run in ten that way).
+ * an ask after its first turn. Matched on the current title alone, the row leaves
+ * the list and the click waits on nothing, which makes
+ * tests/e2e/browser/quick-question-names.spec.ts flaky.
  *
  * Scenario matrix:
  *   placeholder title -> stored title while a query is typed: the row stays
@@ -93,18 +93,18 @@ describe('the drawer search keeps a row renamed while the person types its title
     expect(titleOf('ask-new')).toBe('Quick question')
 
     // The auto-title names it after its first turn.
-    draw(true, [{ id: 'ask-new', title: 'Lease renewal for Bob' }, OTHER])
+    draw(true, [{ id: 'ask-new', title: 'Seed list for the garden' }, OTHER])
     expect(listed()).toEqual(['ask-new'])
   })
 
   it('a new open matches only what that open shows', () => {
     draw(true, [{ id: 'ask-new', title: QUESTION }, OTHER])
-    draw(true, [{ id: 'ask-new', title: 'Lease renewal for Bob' }, OTHER])
-    draw(false, [{ id: 'ask-new', title: 'Lease renewal for Bob' }, OTHER])
-    draw(true, [{ id: 'ask-new', title: 'Lease renewal for Bob' }, OTHER])
+    draw(true, [{ id: 'ask-new', title: 'Seed list for the garden' }, OTHER])
+    draw(false, [{ id: 'ask-new', title: 'Seed list for the garden' }, OTHER])
+    draw(true, [{ id: 'ask-new', title: 'Seed list for the garden' }, OTHER])
     type(QUESTION)
     expect(listed()).toEqual([])
-    type('lease')
+    type('seed')
     expect(listed()).toEqual(['ask-new'])
   })
 })

@@ -359,8 +359,8 @@ describe("Home's row: the session area's width is derived from the layout", () =
   });
 
   it('beside an empty Quick question slot the columns keep the graduated width', () => {
-    // 2026-11-22 audit: a CEO chat with no history took half the row and cut the title of the
-    // long session beside it. Nothing to read keeps the smaller share; a conversation gets its column's.
+    // A chat with no history must not take half the row, because that cuts the title of a long
+    // session beside it. Nothing to read keeps the smaller share; a conversation gets its column's.
     expect([1, 2, 3].map((n) => shown(none, n, 'empty'))).toEqual([65, 65, 70]);
     expect(shown(none, 1, 'shown')).toBe(50);
     // The user's own width still wins over both.

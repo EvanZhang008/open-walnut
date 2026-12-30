@@ -1,6 +1,6 @@
 /**
- * What a card says he must do is on the card, whatever way its words were stored (the user's own cards, counted 2026-12-27; the
- * shapes here are made up): a card that says "Needs you" holds a choice or a field for his own words, in every view.
+ * What a card says the user must do is on the card, whatever way its words were stored:
+ * a card that says "Needs you" holds a choice or a field for the user's own words, in every view.
  */
 import fsp from 'node:fs/promises'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -358,12 +358,12 @@ describe('words kept with no reply of their own say their status, as every other
   })
 
   it('a reply that says one sentence of it is not it: the whole text has its own status and key', async () => {
-    const BILL = 'Done. The bill is 400 dollars; please pay it by Friday.', short = reply('A1', 'Done.', 100)
-    for (const t of [card({ messages: [kept([short], { answer: { text: BILL, at: at(190) }, answerFiled: undefined })] }), card({ opener: post({ text: BILL, replies: [] }), messages: [kept([short], { req: 2, via: 'chat', readsNothing: true, answer: undefined, answerFiled: undefined })] })]) {
+    const WHOLE = 'Done. The order is 400 labels; please check it by Friday.', short = reply('A1', 'Done.', 100)
+    for (const t of [card({ messages: [kept([short], { answer: { text: WHOLE, at: at(190) }, answerFiled: undefined })] }), card({ opener: post({ text: WHOLE, replies: [] }), messages: [kept([short], { req: 2, via: 'chat', readsNothing: true, answer: undefined, answerFiled: undefined })] })]) {
       await wipe(); await show('list', t)
-      expect([saysOf(BILL), saysOf('Done.').length]).toEqual([['unread'], 2])
-      await press(BILL)
-      expect(saysOf(BILL)).not.toContain('unread')
+      expect([saysOf(WHOLE), saysOf('Done.').length]).toEqual([['unread'], 2])
+      await press(WHOLE)
+      expect(saysOf(WHOLE)).not.toContain('unread')
       expect(saysOf('Done.')).toContain('unread')
       expect((await served()).status5.thread).toBe('read')
     }
@@ -449,7 +449,7 @@ describe('the first post of a card, beside a question that has a box of its own,
 })
 
 describe('one stored reply is one text on the card', () => {
-  const FIRST = 'The beds are dug. Rosa waters the ferns until Friday, twice a day.', NEWEST = 'The beds are dug. Rosa waters the ferns until Sunday, as the heat stays.'
+  const FIRST = 'The beds are dug. Alice waters the ferns until Friday, twice a day.', NEWEST = 'The beds are dug. Alice waters the ferns until Sunday, as the heat stays.'
   const its = (more: Raw = {}): Raw => reply('A1', NEWEST, 300, { kind: 'update', from: 'opener', ...more })
   const count = (text: string) => words(host).split(text).length - 1
   const SHAPES: Record<string, () => Raw> = {
@@ -464,7 +464,7 @@ describe('one stored reply is one text on the card', () => {
     view = v; await put(SHAPES[how]!()); await draw()
     const noted = how.includes('written again') ? 1 : 0
     expect([count(NEWEST), count(FIRST), saysOf(NEWEST)]).toEqual([1, noted, ['unread']])
-    if (noted) expect(words(host)).toMatch(/Earlier.*The beds are dug\. Rosa waters the ferns until Friday/)
+    if (noted) expect(words(host)).toMatch(/Earlier.*The beds are dug\. Alice waters the ferns until Friday/)
     await press(NEWEST)
     expect([count(NEWEST), count(FIRST), saysOf(NEWEST)]).toEqual([1, noted, ['read']])
     expect((await served()).status5.thread).toBe('done')
@@ -502,10 +502,10 @@ describe('one stored reply is one text on the card', () => {
   const MORE = `${FIRST}\n\nThe hose is in the shed; please lock it.`
   const TWICE: Record<string, [string, string]> = {
     'the older copy has one more paragraph': [MORE, FIRST],
-    'the older copy has lines between those of the newer': [`The beds are dug.\nThe hose leaks.\nRosa waters the ferns.`, 'The beds are dug.\nRosa waters the ferns.'],
+    'the older copy has lines between those of the newer': [`The beds are dug.\nThe hose leaks.\nAlice waters the ferns.`, 'The beds are dug.\nAlice waters the ferns.'],
     'the newer has one more paragraph': [FIRST, MORE],
     'no line of one is in the other': ['The larch came late.\nThe saw is dull.', 'Paint the shed on Monday.'],
-    'some lines are': ['The beds are dug.\nThe hose leaks.', 'The beds are dug.\nRosa mended the hose.'],
+    'some lines are': ['The beds are dug.\nThe hose leaks.', 'The beds are dug.\nAlice mended the hose.'],
   }
   const PLACES: Record<string, (old: string, now: string, more?: Raw) => Raw> = {
     'the first post': (old, now, more) => card({ ...LINE, opener: post({ id: 'rp-0000000000a1', text: old, replies: [its({ text: now, ...more })] }) }),

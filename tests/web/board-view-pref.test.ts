@@ -1,7 +1,7 @@
 /**
  * The Board view pick (board-view-pref.ts): Status | Cards | Page. With no pick,
- * or one the board cannot show, Status (the default since 2026-10-25, the user's
- * pick); a pick is kept per owner and comes back once the board can show it; the
+ * or one the board cannot show, Status (the default);
+ * a pick is kept per owner and comes back once the board can show it; the
  * retired Projects view and the 'overview' of before it read as Status.
  */
 import { describe, expect, it } from 'vitest';
@@ -74,12 +74,12 @@ describe('projectsOfTeam: each card\'s project, by the board\'s project sections
 
   it('maps every row of a project section to that project, and nothing for the rest', () => {
     const m = projectsOfTeam([
-      section('project', 'dns', 'DNS timeouts', ['t1', 't2']),
-      section('project', 'quota', 'Quota alarms', ['t3']),
+      section('project', 'seeds', 'Seed list', ['t1', 't2']),
+      section('project', 'shelf', 'Shelf labels', ['t3']),
       section('rest', '_rest', 'Other tasks', ['t4']),
     ]);
-    expect(m.get('t1')).toEqual({ id: 'dns', title: 'DNS timeouts', status: 'wip' });
-    expect(m.get('t3')?.id).toBe('quota');
+    expect(m.get('t1')).toEqual({ id: 'seeds', title: 'Seed list', status: 'wip' });
+    expect(m.get('t3')?.id).toBe('shelf');
     expect(m.has('t4')).toBe(false);
   });
 
@@ -91,17 +91,17 @@ describe('projectsOfTeam: each card\'s project, by the board\'s project sections
   });
 
   it('keepIfSame keeps the old map while every card keeps its project, so a status push re-renders no card', () => {
-    const before = projectsOfTeam([section('project', 'dns', 'DNS timeouts', ['t1', 't2'])]);
-    const rebuilt = projectsOfTeam([section('project', 'dns', 'DNS timeouts', ['t1', 't2'])]);
+    const before = projectsOfTeam([section('project', 'seeds', 'Seed list', ['t1', 't2'])]);
+    const rebuilt = projectsOfTeam([section('project', 'seeds', 'Seed list', ['t1', 't2'])]);
     expect(rebuilt).not.toBe(before);
     expect(keepIfSame(before, rebuilt)).toBe(before);
-    const renamed = projectsOfTeam([section('project', 'dns', 'DNS timeouts (resolver)', ['t1', 't2'])]);
+    const renamed = projectsOfTeam([section('project', 'seeds', 'Seed list (spring)', ['t1', 't2'])]);
     expect(keepIfSame(before, renamed)).toBe(renamed);
-    const moved = projectsOfTeam([section('project', 'dns', 'DNS timeouts', ['t1']), section('project', 'q', 'Quota', ['t2'])]);
+    const moved = projectsOfTeam([section('project', 'seeds', 'Seed list', ['t1']), section('project', 'q', 'Shelf', ['t2'])]);
     expect(keepIfSame(before, moved)).toBe(moved);
-    const grown = projectsOfTeam([section('project', 'dns', 'DNS timeouts', ['t1', 't2', 't3'])]);
+    const grown = projectsOfTeam([section('project', 'seeds', 'Seed list', ['t1', 't2', 't3'])]);
     expect(keepIfSame(before, grown)).toBe(grown);
-    const done = projectsOfTeam([{ ...section('project', 'dns', 'DNS timeouts', ['t1', 't2']), status: 'done' }]);
+    const done = projectsOfTeam([{ ...section('project', 'seeds', 'Seed list', ['t1', 't2']), status: 'done' }]);
     expect(keepIfSame(before, done)).toBe(done);
     expect(keepIfSame(before, NO_PROJECTS)).toBe(NO_PROJECTS);
   });

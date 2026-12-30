@@ -2,9 +2,9 @@
  * A poll through one host outage is one warn line per caller and route, not one per poll
  * (src/web/middleware/away-repeat.ts).
  *
- * 2026-12-04: clouddev's tunnel dropped for five minutes; three open session panels polled
- * `GET /api/usage/sessions/:id` every 15 s, each poll logged two warn lines (sendLinkFailure's and
- * the request log's), 123 in all, and the log-spike alarm rang.
+ * Open session panels poll `GET /api/usage/sessions/:id` on a timer, and a failed poll can write two
+ * warn lines (sendLinkFailure's and the request log's). Without counting repeats, a short tunnel
+ * drop floods the log and sets off the log-spike alarm.
  *
  * The class: any route answering a host-away 503 (every code in HOST_AWAY_CODES, a link failure's
  * 503 or 504, a coded refusal saying the host is away), and every line a route writes itself for such
@@ -26,8 +26,8 @@ import { setErrorNotificationSink } from '../../src/logging/subsystem.js'
 import { log } from '../../src/logging/index.js'
 
 const ROOT = path.resolve(__dirname, '../..')
-const SID_A = '5f99d2dc-3ee3-41c9-902b-f8955adcb256'
-const SID_B = 'fe01eb83-f12f-4c4b-ad64-e58a6150fe63'
+const SID_A = '00000000-0000-4000-8000-00000000000a'
+const SID_B = '00000000-0000-4000-8000-00000000000b'
 
 let up = false
 /** Sessions whose host answers (a panel of a healthy host beside an away one). */
@@ -41,7 +41,7 @@ function app() {
   // Like GET /api/usage/sessions/:sid: the host's link fails, the route answers it with sendLinkFailure.
   server.get('/api/usage/sessions/:sid', (_req: Request, res: Response, next: NextFunction) => {
     if (up || upSids.has(String(_req.params.sid))) { res.json({ ok: true }); return }
-    next(markLinkFailure(new Error('Reconnecting to New big clouddev'), kind))
+    next(markLinkFailure(new Error('Reconnecting to box-one'), kind))
   })
   server.post('/api/usage/sessions/:sid/budget', (_req: Request, _res: Response, next: NextFunction) => {
     next(markLinkFailure(new Error('connection closed'), 'lost'))

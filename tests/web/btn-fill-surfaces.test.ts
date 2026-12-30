@@ -3,7 +3,7 @@
  *
  * The key's fill used to be the text colour mixed into the PAGE colour (`--bg`). In dark that was
  * #2c2c2c, and the cards and settings groups it sits on are `--bg-tertiary` #2c2c2e: 29 keys on the
- * Apps, Usage, Rhythm and notes-import pages read as bare text (2026-11-27 UI audit, task 1d0a8c4d).
+ * Apps, Usage, Rhythm and notes-import pages read as bare text (2026-11-27 UI audit).
  * The fill is now a tint of the text colour over whatever is under the key.
  *
  * This fails when:

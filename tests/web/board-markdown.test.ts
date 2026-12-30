@@ -270,21 +270,21 @@ describe('task mentions become live chips (2026-10-31: every task a message name
     new Function('window', SRC)({ __wnBoardKit: kit })
     return kit.richText as (text: unknown) => string
   }
-  const ref = { id: 'mvu0ubnq-a02d', title: 'Home task panel', phase: 'IN_PROGRESS', status: '' }
-  const render = withRefs({ 'mvu0ubnq-a02d': ref, mvkghc5v: { ...ref, id: 'mvkghc5v-278c' } })
+  const ref = { id: 'mab119cd-a119', title: 'Home task panel', phase: 'IN_PROGRESS', status: '' }
+  const render = withRefs({ 'mab119cd-a119': ref, mab115cd: { ...ref, id: 'mab115cd-a115' } })
   const chip = (t: string) => `<walnut-task id="${t}" data-wn-text="${t}"></walnut-task>`
 
   it('a bare id, a prefix, a backticked id and a task-ref become chips', () => {
-    expect(render('done by mvu0ubnq-a02d and mvkghc5v')).toBe(`done by ${chip('mvu0ubnq-a02d')} and ${chip('mvkghc5v')}`)
-    expect(render('see `mvu0ubnq-a02d`')).toBe(`see ${chip('mvu0ubnq-a02d')}`)
-    expect(render('<task-ref id="mvu0ubnq-a02d" label="old"/> ok')).toBe(`${chip('mvu0ubnq-a02d')} ok`)
-    expect(render('\u4EFB\u52A1\uFF08mvkghc5v\uFF09')).toBe(`\u4EFB\u52A1\uFF08${chip('mvkghc5v')}\uFF09`)
+    expect(render('done by mab119cd-a119 and mab115cd')).toBe(`done by ${chip('mab119cd-a119')} and ${chip('mab115cd')}`)
+    expect(render('see `mab119cd-a119`')).toBe(`see ${chip('mab119cd-a119')}`)
+    expect(render('<task-ref id="mab119cd-a119" label="old"/> ok')).toBe(`${chip('mab119cd-a119')} ok`)
+    expect(render('\u4EFB\u52A1\uFF08mab115cd\uFF09')).toBe(`\u4EFB\u52A1\uFF08${chip('mab115cd')}\uFF09`)
   })
 
   it('an unknown token, a path, longer code and an empty task-ref stay text', () => {
-    expect(render('hash 2ac88910 and mzzzzzzz-0000')).toBe('hash 2ac88910 and mzzzzzzz-0000')
-    expect(render('/tmp/mvu0ubnq-a02d/x')).toBe('/tmp/mvu0ubnq-a02d/x')
-    expect(render('`walnut task show mvu0ubnq-a02d`')).toBe('<code>walnut task show mvu0ubnq-a02d</code>')
+    expect(render('hash ab0020cd and mzzzzzzz-0000')).toBe('hash ab0020cd and mzzzzzzz-0000')
+    expect(render('/tmp/mab119cd-a119/x')).toBe('/tmp/mab119cd-a119/x')
+    expect(render('`walnut task show mab119cd-a119`')).toBe('<code>walnut task show mab119cd-a119</code>')
     expect(render('<task-ref id="" label="A &quot;quoted&quot; task"/>')).toBe('A &quot;quoted&quot; task')
     expect(render('<task-ref id="mzzzzzzz-0000" label="<b>x</b>"/>')).toBe('&lt;b&gt;x&lt;/b&gt;')
   })
@@ -329,7 +329,7 @@ describe('task citations written as HTML (tests/fixtures/task-anchor-refs.json, 
   const esc = coreEsc()
   const chip = (t: string) => `<walnut-task id="${t}" data-wn-text="${t}"></walnut-task>`
   const id = 'mpwidref-7c2e'
-  const other = 'mvu0ubnq-a02d'
+  const other = 'mab119cd-a119'
   const LEAKED = ['&lt;a ', '&lt;task-ref', '&amp;lt;', '&lt;/a&gt;', 'onclick']
 
   it.each(FIXTURE.cases.map((c) => [c.name, c] as const))('%s', (_name, c) => {

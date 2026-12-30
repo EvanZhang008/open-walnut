@@ -229,7 +229,7 @@ describe('the part he looks at, itself cut by the list\'s top edge, holds by its
     expect(cutReadTop(-31, 422, 462, 673, false, partSeen(held, 0, 673))).toBe(-71)
   })
 
-  // Review of 9bceb9f2 round 2 (F3): the stay label (stay-label.tsx, thread-ack-stay.css: position
+  // Review of ab0143cd round 2 (F3): the stay label (stay-label.tsx, thread-ack-stay.css: position
   // absolute in the box it greys, drawn at his press and gone after) lies over the part's words. Its
   // words are not the ones he reads, and they go with it: the line held is the part's own.
   it('passes over a label laid over the part: the line at the edge is the part\'s own words', () => {

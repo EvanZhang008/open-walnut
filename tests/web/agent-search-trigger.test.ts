@@ -19,7 +19,7 @@ describe('isAgentSearchEligible', () => {
 
   it('rejects pasted ids and urls — those are navigation commands', () => {
     expect(isAgentSearchEligible('12345678-1234-4abc-8def-1234567890ab')).toBe(false);
-    expect(isAgentSearchEligible('mt65k8x5-8c2d')).toBe(false);
+    expect(isAgentSearchEligible('mab104cd-a104')).toBe(false);
     expect(isAgentSearchEligible('https://github.com/some/repo/pull/42')).toBe(false);
   });
 

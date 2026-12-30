@@ -1,8 +1,8 @@
 /**
  * The draft of an "ask about this object" drawer (web/src/components/chat/ask-object-draft.ts).
  *
- * Asked for on 2026-09-25: the drawer defaults to Ask Walnut, can switch to Start Task with its own
- * folder and host, the new task starts in Focus, and More edits the task fields. What is pinned here:
+ * The drawer defaults to Ask Walnut, can switch to Start Task with its own folder and host, the new
+ * task starts in Focus, and More edits the task fields. What is pinned here:
  *   . the row opens as Ask Walnut through the same transition the tab uses, so Start Task restores a
  *     plain Home draft (no folder, Inbox, Focus) and switching back re-seeds the Ask Walnut project;
  *   . the launch body in each mode (walnut flag and project vs folder, host, engine, project);
@@ -25,7 +25,7 @@ import type { DraftColumn } from '../../web/src/components/sessions/draft-column
 
 const ID = 'ask-object:general:mail:["fixture:a","INBOX:1:31"]';
 const TIERS = makeTierKnown([], true);
-const MESSAGE = '[Mail you are asking about]\nFrom: Keeper Reports\n[/Mail you are asking about]\n\nQ';
+const MESSAGE = '[Mail you are asking about]\nFrom: Alice <alice@example.com>\n[/Mail you are asking about]\n\nQ';
 
 function body(draft: DraftColumn, agentId = 'general') {
   return askLaunchBody({ draft, agentId, message: MESSAGE, tierKnown: TIERS, catalog: DEFAULT_ENGINE_CATALOG });
@@ -72,25 +72,25 @@ describe('the launch in Ask Walnut mode', () => {
 
 describe('the launch in Start Task mode', () => {
   it('runs in the picked folder and host, with the project the folder gave it', () => {
-    const draft = inFolder(leaveWalnutDraft(initialAskDraft(ID)), '/work/marina-app', 'devbox');
+    const draft = inFolder(leaveWalnutDraft(initialAskDraft(ID)), '/work/paper-boats', 'box-one');
     const launch = body(draft);
-    expect(launch).toMatchObject({ cwd: '/work/marina-app', host: 'devbox', message: MESSAGE });
+    expect(launch).toMatchObject({ cwd: '/work/paper-boats', host: 'box-one', message: MESSAGE });
     expect(launch).not.toHaveProperty('walnutAgent');
     expect(launch.taskMeta?.pinTier).toBe('focus');
     // The folder named the project, so the server may remember the folder for a new project row.
-    expect(launch.project).toBe('marina-app');
+    expect(launch.project).toBe('paper-boats');
     expect(launch.projectFromFolder).toBe(true);
   });
 
   it('keeps a project the person picked, and does not claim the folder named it', () => {
-    const picked = { ...inFolder(leaveWalnutDraft(initialAskDraft(ID)), '/work/marina-app'), project: 'Harbour', projectSource: 'user' as const };
+    const picked = { ...inFolder(leaveWalnutDraft(initialAskDraft(ID)), '/work/paper-boats'), project: 'Garden', projectSource: 'user' as const };
     const launch = body(picked);
-    expect(launch.project).toBe('Harbour');
+    expect(launch.project).toBe('Garden');
     expect(launch).not.toHaveProperty('projectFromFolder');
   });
 
   it('drops a local-only engine on a remote host, and the model picked under it', () => {
-    const base = inFolder(leaveWalnutDraft(initialAskDraft(ID)), '/work/marina-app', 'devbox');
+    const base = inFolder(leaveWalnutDraft(initialAskDraft(ID)), '/work/paper-boats', 'box-one');
     const draft = { ...base, meta: { ...base.meta, engine: 'custom' as const, model: 'custom-model' } };
     const launch = body(draft);
     expect(launch.engine).toBeUndefined();
@@ -114,15 +114,15 @@ describe('the tier, from More', () => {
 });
 
 describe('a task for later', () => {
-  const CONTEXT = 'The mail I am looking at in Walnut:\n\nSubject: Quarterly keeper report\nLink: http://127.0.0.1:3456/mail?x';
+  const CONTEXT = 'The mail I am looking at in Walnut:\n\nSubject: Seed list for the garden\nLink: http://127.0.0.1:3456/mail?x';
 
   it('takes the first line as the title and keeps the object\'s context in the description', () => {
-    const draft = inFolder(leaveWalnutDraft(initialAskDraft(ID)), '/work/marina-app');
-    const input = askTaskForLater({ draft, text: 'Reply to the keeper\nBy Friday.', contextBlock: CONTEXT, tierKnown: TIERS });
-    expect(input?.title).toBe('Reply to the keeper');
-    expect(input?.description).toBe(`By Friday.\n\n${CONTEXT}`);
+    const draft = inFolder(leaveWalnutDraft(initialAskDraft(ID)), '/work/paper-boats');
+    const input = askTaskForLater({ draft, text: 'Reply to Alice\nAdd the seed list.', contextBlock: CONTEXT, tierKnown: TIERS });
+    expect(input?.title).toBe('Reply to Alice');
+    expect(input?.description).toBe(`Add the seed list.\n\n${CONTEXT}`);
     expect(input).toMatchObject({ pinned: true, focus_tier: 'focus', priority: 'none' });
-    expect(input?.project).toBe('marina-app');
+    expect(input?.project).toBe('paper-boats');
   });
 
   it('files nothing without a title, and keeps Unicode intact (\\u00e9, \\u4f60\\u597d)', () => {
@@ -135,8 +135,8 @@ describe('a task for later', () => {
 
   it('stays Local unless the Sync chip picked the project\'s service, on a todo and on a launch alike', () => {
     // An explicit 'local' outranks a project's service on the server (task-manager addTask), so the
-    // chip's default "Local" is what happens; before, a todo in a synced project took its service.
-    const draft = inFolder(leaveWalnutDraft(initialAskDraft(ID)), '/work/marina-app');
+    // chip's default "Local" must be sent, or a todo in a synced project would take its service.
+    const draft = inFolder(leaveWalnutDraft(initialAskDraft(ID)), '/work/paper-boats');
     expect(askTaskForLater({ draft, text: 'T', contextBlock: '', tierKnown: TIERS })?.source).toBe('local');
     const toService = { ...draft, meta: { ...draft.meta, sync: 'project' as const } };
     expect(askTaskForLater({ draft: toService, text: 'T', contextBlock: '', tierKnown: TIERS })).not.toHaveProperty('source');

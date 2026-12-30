@@ -29,7 +29,7 @@ describe('agent document references', () => {
     expect(claimAgentRef(href)).toBe(false);
   });
   it('task and letter references preserve validated ids', () => {
-    expect(parseAgentRef(link({ kind: 'task', id: 'mvu0ubnq-a02d' }))?.ref).toEqual({ kind: 'task', id: 'mvu0ubnq-a02d' });
+    expect(parseAgentRef(link({ kind: 'task', id: 'mab119cd-a119' }))?.ref).toEqual({ kind: 'task', id: 'mab119cd-a119' });
     expect(parseAgentRef(link({ kind: 'letter', id: 'lt-m9x2k1-a4f7' }))?.ref).toEqual({ kind: 'letter', id: 'lt-m9x2k1-a4f7' });
     expect(parseAgentRef(link({ kind: 'letter', id: 'not-a-letter' }))).toBeNull();
   });

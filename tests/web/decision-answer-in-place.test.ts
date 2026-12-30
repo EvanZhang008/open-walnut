@@ -1,9 +1,9 @@
 /**
- * A decision he answered is one line that says the question and what he answered, with the page drawn anew, and a press shows it
- * whole, his answer under its greyed options (his lead, 2026-12-26: the reply repeats what he asked): whoever asked it, in his own
- * words or an option with words. While nobody has replied his answer stands by itself after that line and says so (2026-12-29:
- * the whole question stood there with it, its options grey, though nothing in it waited). The store's own writes make the threads, real React draws the
- * cards, and a few made at random are counted: each of his answers is drawn once. Invented garden data.
+ * An answered decision is one line that says the question and the answer, with the page drawn anew, and a press shows it
+ * whole, the answer under its greyed options, because the reply already repeats the question. This holds whoever asked it, for an
+ * answer in free words or an option with words. While nobody has replied, the answer stands by itself after that line and says so:
+ * the whole question with grey options is not drawn there, since nothing in it waits. The store's own writes make the threads,
+ * real React draws the cards, and a few made at random are counted: each answer is drawn once. Invented garden data.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'

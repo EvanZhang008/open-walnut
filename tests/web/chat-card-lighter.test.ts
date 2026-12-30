@@ -15,19 +15,19 @@ const textOf = (node: unknown) => renderToStaticMarkup(node as never).replace(/<
 const reply = (id: string, min: number, extra: object) => ({ id: `rp-${id}`, name: 'A1', at: at(min), filedAt: at(min), placed: true, ...extra })
 const his = (id: string, req: number, min: number, asks: string | undefined, replies: object[]) => ({ id, at: at(min), text: `words ${id}`, via: 'chat', req, round: 'A', ...(asks ? { asks } : {}), readsNothing: true, replies })
 const thread = (asking = true) => ({
-  id: 'th-1', title: 'Kitchen', createdAt: at(0), updatedAt: at(40), state: 'needs', ...(asking ? { ask: ASK, askId: 'ak-1' } : {}),
+  id: 'th-1', title: 'Garden', createdAt: at(0), updatedAt: at(40), state: 'needs', ...(asking ? { ask: ASK, askId: 'ak-1' } : {}),
   messages: [
-    his('m1', 1, 1, 'The pipes', [reply('1', 5, { kind: 'answer', from: 'answer', text: 'The pipes are 18 years old.' })]),
-    his('m2', 2, 10, 'The stone', [reply('2', 12, { kind: 'ask', from: 'ask', text: 'Quartz takes a week.', ask: ASK, askId: 'ak-1', ...(asking ? {} : { acted: { how: 'choice', at: at(13) } }) })]),
+    his('m1', 1, 1, 'The seeds', [reply('1', 5, { kind: 'answer', from: 'answer', text: 'The seeds are in the shed.' })]),
+    his('m2', 2, 10, 'The beds', [reply('2', 12, { kind: 'ask', from: 'ask', text: 'Watering takes an hour.', ask: ASK, askId: 'ak-1', ...(asking ? {} : { acted: { how: 'choice', at: at(13) } }) })]),
     his('m3', 3, 20, undefined, [reply('3', 22, { kind: 'answer', from: 'answer', text: 'It is dry.' })]),
   ],
 }) as unknown as OrgThread
 
 describe('the Request of a chat card', () => {
   it('is the one its stored reply stands under: by the reply it is, else by its words at its time', () => {
-    expect(requestOfCard(thread(), { words: 'x', at: at(5), replies: [{ id: 'rp-1', at: at(5) }], asks: false })).toMatchObject({ n: 1, title: 'The pipes' })
-    expect(requestOfCard(thread(), { words: 'The pipes are 18 years old.', at: at(5), asks: false })?.n).toBe(1)
-    expect(requestOfCard(thread(), { words: 'The pipes are 18 years old.', at: at(300), asks: false }), 'the same words at another time are another reply').toBeUndefined()
+    expect(requestOfCard(thread(), { words: 'x', at: at(5), replies: [{ id: 'rp-1', at: at(5) }], asks: false })).toMatchObject({ n: 1, title: 'The seeds' })
+    expect(requestOfCard(thread(), { words: 'The seeds are in the shed.', at: at(5), asks: false })?.n).toBe(1)
+    expect(requestOfCard(thread(), { words: 'The seeds are in the shed.', at: at(300), asks: false }), 'the same words at another time are another reply').toBeUndefined()
   })
   it('of a decision is the one it is asked under, once he answered it too', () => {
     expect(requestOfCard(thread(), { words: '', at: at(12), ask: ASK, asks: true })?.n).toBe(2)

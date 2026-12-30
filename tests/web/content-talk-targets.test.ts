@@ -1,13 +1,13 @@
 /**
  * Who the Talk to box opens on (web/src/utils/content-actions.ts pickTarget): the CEO by default,
  * the node asked for by id, and for a mail's Ask router the router of THAT mail's area only. An area
- * whose router is gone opens on the CEO, never on another area's router (2026-11-16 review: the box
- * would have named the wrong router and the send would have looked intended).
+ * whose router is gone opens on the CEO, never on another area's router: otherwise the box would
+ * name the wrong router and the send would look intended.
  */
 import { describe, expect, it } from 'vitest';
 import { CEO_TARGET, pickTarget, routerOfArea, type ContentTarget } from '../../web/src/utils/content-actions';
 
-const ceo: ContentTarget = { id: 'mvil3n7t-5e42', kind: 'ceo', name: 'CEO' };
+const ceo: ContentTarget = { id: 't0000001-0001', kind: 'ceo', name: 'CEO' };
 const personal: ContentTarget = { id: 'router-personal', kind: 'router', name: 'Personal mail router', areaId: 'personal' };
 const work: ContentTarget = { id: 'router-work', kind: 'router', name: 'Work mail router', areaId: 'work' };
 const vp: ContentTarget = { id: 'vp-walnut', kind: 'vp', name: 'Walnut VP' };

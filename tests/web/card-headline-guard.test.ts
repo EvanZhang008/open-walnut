@@ -1,20 +1,20 @@
 /**
  * Every thread card starts with its name and one line under it (experiment
  * threads_conversation_status; web/src/components/org/thread-tldr.ts headTldrOf, questionSaysTitle).
- * Since 2026-12-18 each card must draw a title and a line under it, and that line is the thread's own
- * TLDR (its maintained `latest`) whenever it has one. The card that went wrong: a thread a task below
- * opened, waiting on the user's decision, its title its ask, a long opener and a long summary; the head
- * drew no line, its decision box drew the title again as its question, and its first box's status word
- * was glued to the words after it.
+ * Each card must draw a title and a line under it, and that line is the thread's own TLDR (its
+ * maintained `latest`) whenever it has one. The hardest shape: a thread a task below opened, waiting on
+ * a decision, its title its ask, with a long opener and a long summary. Its head must still draw a line,
+ * its decision box must not draw the title again as its question, and its first box's status word must
+ * stay apart from the words after it.
  *
  * Every card kind, as each card hands its words to its head: the node's own card (boxed, its own
  * decision; plain), a thread of a task below (boxed with its decision box; plain with its question
  * row), the chat card (full, light). Every surface draws one of these: the Threads page and a task's
  * own Threads tab (SessionThreadsPane) both draw OrgThreads, whose cards are ThreadCard and
- * PoppedThreadCard; the chat draws its chat card. Shapes: his, short, CJK (as \u escapes), no summary,
+ * PoppedThreadCard; the chat draws its chat card. Shapes: long, short, CJK (as \u escapes), no summary,
  * no ask, with its own latest. For each: the head has a line, not the title; the title's words are on
- * the card once (the decision box drops a question its title says, and only that: review r1 of
- * 2026-12-18, the head's line is one plain cut line and never stands in for it); with a `latest` written
+ * the card once (the decision box drops a question its title says, and only that: the head's line is
+ * one plain cut line and never stands in for it); with a `latest` written
  * for the current description, the line is it, and a stale one falls to the fallback as the folded row
  * does (freshLatest).
  * The browser half: tests/e2e/browser/thread-card-headline.spec.ts. Invented garden data.
@@ -284,13 +284,13 @@ describe('every after-work group and row kind: a line that is not the title, or 
     expect(headTldrOf({ title: TITLE, state: 'answered', ask: TITLE, messages: [] }, { drawn: drawnOnFoldedRow() })).toBe(null)
   })
   /**
-   * Review r1 of 2026-12-18: the server squashed the lines of `went` and cut it before the credential rule
-   * (line based) could drop a line that is only a code, and a cut halved a password the rule then no
-   * longer knew. The record's line is the line the thread it went into draws itself, code and key out.
+   * The credential rule is line based, so it must run before the lines of `went` are squashed and cut:
+   * squashing hides a line that is only a code, and a cut can halve a password so the rule no longer
+   * knows it. The record's line is the line the thread it went into draws itself, code and key out.
    */
   it.each([
-    { name: 'an answer whose code is on a line of its own', answer: 'Padlock for the shed\n4839' },
-    { name: 'a description whose code is on a line of its own', reply: 'Padlock for the shed\n4839\nOil the hasp in spring.' },
+    { name: 'an answer whose code is on a line of its own', answer: 'Pretend padlock for the toy lighthouse\n1234' },
+    { name: 'a description whose code is on a line of its own', reply: 'Pretend padlock for the toy lighthouse\n1234\nOil the hasp in spring.' },
     { name: 'a long answer with a password across the cut', answer: PAST_CUT },
     { name: 'a long description with a password across the cut', reply: PAST_CUT },
     { name: 'a plain answer', answer: ANSWER },
@@ -298,11 +298,11 @@ describe('every after-work group and row kind: a line that is not the title, or 
     const into = { id: 'th-into', title: TITLE, state: 'answered', createdAt: ago(3 * DAY), updatedAt: ago(3 * DAY), ...(reply ? { reply, replyAt: ago(DAY) } : {}), messages: [{ id: 'tm-1', at: ago(3 * DAY), text: TITLE, via: 'chat', ...(answer ? { answer: { at: ago(3 * DAY), text: answer } } : {}) }] } as unknown as OrgThread
     const own = headTldrOf(into as never, { drawn: drawnOnFoldedRow(), desc: reply ? { at: ago(DAY) } : null })
     const record = { ...base, ...merged, went: wentWordsOf(into)! }
-    // An answer alone draws no line (2026-12-19); a description does.
+    // An answer alone draws no line; a description does.
     if (reply) expect(own, 'the thread draws a line').toBeTruthy()
     else expect(own).toBe(null)
     expect(headTldrOf(record as never, { drawn: drawnOnFoldedRow() })).toBe(own)
-    expect(JSON.stringify(record.went)).not.toMatch(/4839|Tr0ub/)
+    expect(JSON.stringify(record.went)).not.toMatch(/1234|Tr0ub/)
   })
   it('the rows draw it: the merged record row its head line, the list route its `went`', () => {
     const row = read('web/src/components/org/MergedThreadRow.tsx')

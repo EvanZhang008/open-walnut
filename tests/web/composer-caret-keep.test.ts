@@ -1,8 +1,8 @@
 /**
  * A composer replaced under the caret takes it back (web/src/utils/composer-caret-keep.ts), but
- * only when the person did not choose something else first. 2026-11-12: the extension panel's
- * Save as task re-keys its composer after the click on Save, and the new box took the caret back,
- * so the composer stayed grown instead of docking (extension-first-page.spec.ts). A press anywhere
+ * only when the person did not choose something else first. The extension panel's
+ * Save as task re-keys its composer after the click on Save; if the new box took the caret back,
+ * the composer would stay grown instead of docking (extension-first-page.spec.ts). A press anywhere
  * outside the box the person typed in is their choice: no remount after it pulls the caret back.
  * What a send does to the focus: caret-after-send.test.ts.
  */
@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 class FakeBox {
   isConnected = true
   disabled = false
-  value = 'Renew the card'
+  value = 'Water the beds'
   selectionStart = 14
   selectionEnd = 14
   dataset: Record<string, string>
@@ -82,8 +82,8 @@ describe('composer caret keep', () => {
     expect(typedThenReplaced(false).focused).toBe(true)
   })
   // The one rule for a place the person types in (focus-unless-typing.ts isTypingPlace, its table in
-  // focus-unless-typing.test.ts). 2026-12-18: this file had a copy of its own, which read a reset,
-  // an image and a hidden input as text boxes the person had moved to.
+  // focus-unless-typing.test.ts). The composer uses that shared rule, so a reset, an image and a
+  // hidden input do not count as text boxes the person moved to.
   it.each([
     ['a text input', { tagName: 'INPUT', type: 'text' }, false],
     ['a search input', { tagName: 'INPUT', type: 'search' }, false],
@@ -130,7 +130,7 @@ describe('a box taken away with the focus put on a button in its place', () => {
     doc.fire('keydown', head, { key: 'a' })
     return fresh.focused
   }
-  it('the next letter goes to the box that took its place, unless he pressed that button', () => {
+  it('the next letter goes to the box that took its place, unless that button was pressed', () => {
     expect(taken(false)).toBe(true)
     expect(taken(true)).toBe(false)
   })

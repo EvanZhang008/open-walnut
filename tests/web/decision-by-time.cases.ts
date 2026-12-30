@@ -157,11 +157,11 @@ export async function answered(opens: string, words: string | null): Promise<voi
   const [outcome, his] = held === 'choice' ? [choiceOutcome(answer as never), words ? choiceHisWords('board-beds', 'bench', answer as never, (x) => x) : undefined] : [letterOutcome(letter, 'withdrawn')!, letterHisWords(letter)]
   await writeHeldThread(NODE, id, (cur) => { const r = settleHeldInWords(cur, id, held, outcome, his, min); return r && { file: r.file, changed: 'settled' as const } })
 }
-/** `t` as the store would hold it otherwise: shapes counted on real cards that its doors no longer write. */
+/** `t` as the store would hold it otherwise: older shapes that its doors no longer write but a stored file can still hold. */
 export const remade = async (as: (t: Record<string, any>) => Record<string, any>) => { const file = `${WALNUT_HOME}/org/threads/${NODE}.json`, f = JSON.parse(await fsp.readFile(file, 'utf8')); f.threads = f.threads.map((t: Record<string, any>) => (t.id === id ? as(t) : t)); await fsp.writeFile(file, JSON.stringify(f)) }
 export const isAsk = (r: { kind: string }) => r.kind === 'ask'
 Object.assign(OPENS, {
-  // 2026-12-29, his own card: asked at 1:25, stored under what he wrote at 1:27.
+  // A question can be stored under words written after it was asked: here asked at w10, stored under the words of w12.
   'stored under words he wrote after it was asked': async () => {
     await he(1, 'The path'); await says(5); await asks(10); await he(12, 'The gate')
     await remade((t) => { const ask = t.messages.flatMap((m: any) => m.replies ?? []).find(isAsk), back = { ...ask }; delete back.acted; delete back.undecided; delete back.keptOpen

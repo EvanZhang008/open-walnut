@@ -57,7 +57,7 @@ describe('shortenCwd', () => {
   })
 
   it('an opaque head (a temp dir) gives the budget to the tail, so the repo still shows', () => {
-    const tmp = '/var/folders/ph/qftcnrrx0wb8n18r4j_pd9m00000gq/T/walnut-browser-abc123/projects/work'
+    const tmp = '/var/folders/00/0000example0000example0000000000/T/walnut-browser-abc123/projects/work'
     const a = shortenCwd(`${tmp}/repo-a/services/api`)
     const b = shortenCwd(`${tmp}/repo-b/services/api`)
     expect(a).toBe('/var/folders/…/projects/work/repo-a/services/api')
@@ -65,7 +65,7 @@ describe('shortenCwd', () => {
   })
 
   it('a Linux temp root whose head would fit still gives the budget to the tail first', () => {
-    const tmp = '/tmp/walnut-pw-1794499621398/ps-fixture/0123456789abcdef/work'
+    const tmp = '/tmp/walnut-pw-1000000000000/ps-fixture/0123456789abcdef/work'
     const a = shortenCwd(`${tmp}/repo-a/services/api`)
     const b = shortenCwd(`${tmp}/repo-b/services/api`)
     expect(a).toContain('repo-a')

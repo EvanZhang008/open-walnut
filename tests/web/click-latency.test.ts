@@ -126,7 +126,7 @@ describe('createClickLatency', () => {
 
   it('a slow first paint is over budget and names the click and its traced action', () => {
     const h = harness();
-    const { document } = parseHTML('<div class="session-panel-head" data-testid="session-panel-fullscreen-key"><button class="btn btn-icon panel-fs-btn" aria-label="Buy milk on Friday"><svg><path id="p"/></svg></button></div>');
+    const { document } = parseHTML('<div class="session-panel-head" data-testid="session-panel-fullscreen-key"><button class="btn btn-icon panel-fs-btn" aria-label="Repaint the shed"><svg><path id="p"/></svg></button></div>');
     const path = document.getElementById('p');
     h.setTime(1_010);
     h.click(1_000, path);
@@ -142,7 +142,7 @@ describe('createClickLatency', () => {
       target: 'button.panel-fs-btn < div.session-panel-head', action: 'fullscreen-enter',
       paintMs: 404, budget: { paint: CLIENT_BUDGETS.click, settled: CLIENT_BUDGETS.clickSettled },
     });
-    expect(JSON.stringify(h.notes)).not.toMatch(/milk/); // never the label's words
+    expect(JSON.stringify(h.notes)).not.toMatch(/shed/); // never the label's words
   });
 
   it('a script click is not counted, nor a click the page was hidden during', () => {
@@ -223,7 +223,7 @@ describe('describeClickTarget', () => {
   const doc = (html: string) => parseHTML(html).document;
 
   it('the control: tag, role and most specific class, and its parent\'s class; never text or a test id', () => {
-    const d = doc('<ul class="todo-list" data-testid="host-profile-mybox"><li role="option" class="task-row selected" title="Call the bank" data-testid="row-callbank"><span id="s">Call the bank</span></li></ul>');
+    const d = doc('<ul class="todo-list" data-testid="host-profile-box-one"><li role="option" class="task-row selected" title="Water the beds" data-testid="row-waterbeds"><span id="s">Water the beds</span></li></ul>');
     expect(describeClickTarget(d.getElementById('s'))).toBe('li[option].task-row < ul.todo-list');
   });
 

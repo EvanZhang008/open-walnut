@@ -10,8 +10,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { COMING_BACK_CODES } from '../../web/src/api/coming-back-codes'
 import { comingBackRoute, noteComingBack, noteRouteAnswered, resetComingBackRepeatsForTest } from '../../web/src/api/coming-back-repeats'
 
-const A = '/api/usage/sessions/5f99d2dc-3ee3-41c9-902b-f8955adcb256'
-const B = '/api/usage/sessions/fe01eb83-f12f-4c4b-ad64-e58a6150fe63'
+const A = '/api/usage/sessions/ab0038cd-1111-4111-9111-000000000038'
+const B = '/api/usage/sessions/ab0087cd-1111-4111-a111-000000000087'
 
 let lines: { level: 'error' | 'warn' | 'info'; text: string }[]
 

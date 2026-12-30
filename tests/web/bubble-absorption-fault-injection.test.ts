@@ -1,23 +1,21 @@
 /**
  * FAULT INJECTION — optimistic-bubble absorption must survive the loss of EVERY
- * server-side removal signal (inc-1785888617044 and its 8 predecessors).
+ * server-side removal signal.
  *
- * The bubble-absorption model has exactly one hard invariant, set by the product
- * owner: a delivered message may briefly render TWICE, but it must never vanish
- * and must never stay pinned below newer content. Every incident in this family
- * was the second failure — a bubble with no surviving evidence.
+ * The bubble-absorption model has exactly one hard invariant: a delivered message
+ * may briefly render TWICE, but it must never vanish and must never stay pinned
+ * below newer content. These cases cover the second failure: a bubble with no
+ * surviving evidence.
  *
- * The corpus measurements that motivate these cases (450 deliveries / 247 orphaned
- * qm-ids over the logged window):
- *   · 150 (60.7%) partial ids — `setActiveProcessing` OVERWRITES batchMessageIds,
- *     so a turn that re-enters after the 60s safety timeout under-reports.
- *   ·  85 (34.4%) no batch-completed at all (sid mismatch / `no activeProcessing
- *     match` / process death).
- *   ·  12  (4.9%) explicit ids=0.
- *   · the safety timeout co-signals 89.9% of them, and turn DURATION predicts the
- *     orphan rate monotonically (24% under 30s → 84% at ≥900s) while history size
- *     does NOT — long turns, not big chats, are the driver. Big chats merely make
- *     the damage visible as a wall of stale bubbles (56 observed at once).
+ * The ways a qm-id can be orphaned:
+ *   · partial ids: `setActiveProcessing` OVERWRITES batchMessageIds, so a turn
+ *     that re-enters after the 60s safety timeout under-reports.
+ *   · no batch-completed at all (sid mismatch / `no activeProcessing match` /
+ *     process death).
+ *   · explicit ids=0.
+ *   · long turns raise the risk because they reach the safety timeout; history
+ *     size does not. Big chats merely make the damage more visible as a wall of
+ *     stale bubbles.
  *
  * Conclusion pinned by these tests: the server signal is treated as a NICE-TO-HAVE
  * status hint, never as removal proof. Absorption is decided purely from persisted
@@ -35,37 +33,37 @@ const hAsst = (text: string) => ({ role: 'assistant', text });
 const bubble = (text: string, queueId: string, status = 'delivered') => ({ text, status, queueId });
 
 /**
- * The incident's five real sends, verbatim from session 9800cccf's canonical JSONL.
- * The first two were absorbed normally; the last three are the stuck bubbles in the
- * user's screenshot. The CLI drained #3-#5 into ONE prompt joined with a single '\n'.
+ * Five example sends. The first two are logged as separate history lines; the last
+ * three model a queue drain, where the CLI merges #3-#5 into ONE prompt joined with
+ * a single '\n'. S3 contains a blank line of its own to cover multi-line sends.
  */
-const S1 = 'lets talk about the pipeline first';
-const S2 = 'ok now the delivery side';
-const S3 = 'also for the filer Cache-level: mandatory TransformFunc projection\n\nin the EO we do filter base don allwolist right';
-const S4 = 'we have another filter on delivery';
-const S5 = 'discus with me first';
-/** What the CLI actually logged for the merged batch — one line, '\n'-joined. */
+const S1 = 'start with the seed list please';
+const S2 = 'now water the beds';
+const S3 = 'also for the library Shelf-labels: print one label per shelf\n\nthe returns box needs a label as well';
+const S4 = 'add another label for the shed';
+const S5 = 'show me the draft first';
+/** What the CLI logs for a merged batch: one history entry, '\n'-joined. */
 const MERGED = [S3, S4, S5].join('\n');
 
 describe('bubble absorption — no server signal is required for correctness', () => {
-  it('THE INCIDENT: 3 orphaned ids + one merged history line ⇒ zero stuck bubbles', () => {
-    // Server delivered 5, browser only ever saw batch-completed for the first two,
-    // then ids=0. echo-claims bound qmIds[0] of the merged batch only (…xz9sm3).
+  it('3 orphaned ids + one merged history line ⇒ zero stuck bubbles', () => {
+    // Five sends are delivered, but batch-completed covers only the first two, then
+    // reports ids=0. echo-claims binds qmIds[0] of the merged batch only (qm-ex0003).
     const bubbles = [
-      bubble(S3, 'qm-xz9sm3'),
-      bubble(S4, 'qm-mlrmcv'),
-      bubble(S5, 'qm-jdqh2h'),
+      bubble(S3, 'qm-ex0003'),
+      bubble(S4, 'qm-ex0004'),
+      bubble(S5, 'qm-ex0005'),
     ];
     const history = [
-      hUser(S1, 'qm-08wfi5'), hAsst('…'),
-      hUser(S2, 'qm-4tudbu'), hAsst('…'),
-      hUser(MERGED, 'qm-xz9sm3'), hAsst('…'),
+      hUser(S1, 'qm-ex0001'), hAsst('…'),
+      hUser(S2, 'qm-ex0002'), hAsst('…'),
+      hUser(MERGED, 'qm-ex0003'), hAsst('…'),
     ];
-    // Pre-fix: all three survived and rendered below 20 minutes of newer content.
+    // All three must clear, or they would stay pinned below newer content.
     expect(dedupeOptimisticMessages(bubbles, history, 0)).toEqual([]);
   });
 
-  it('signal loss #1 — batch-completed never arrives (sid mismatch, 34.4% of orphans)', () => {
+  it('signal loss #1 — batch-completed never arrives (sid mismatch)', () => {
     // No removal event at all: history is the only evidence, and it suffices.
     const bubbles = [bubble(S4, 'qm-1'), bubble(S5, 'qm-2')];
     const history = [hUser(`${S4}\n${S5}`)]; // claim never bound either → no wmid
@@ -79,7 +77,7 @@ describe('bubble absorption — no server signal is required for correctness', (
     expect(dedupeOptimisticMessages(bubbles, [hUser(MERGED)], 0)).toEqual([]);
   });
 
-  it('signal loss #3 — partial ids after re-entry (60.7% of orphans): later batch still clears', () => {
+  it('signal loss #3 — partial ids after re-entry: later batch still clears', () => {
     // Turn A's ids were overwritten by turn B's when processNext re-entered post
     // timeout. Both turns' bubbles are on screen; history holds both echoes.
     const bubbles = [bubble(S1, 'qm-a1'), bubble(S2, 'qm-a2'), bubble(S4, 'qm-b1'), bubble(S5, 'qm-b2')];
@@ -104,15 +102,15 @@ describe('bubble absorption — no server signal is required for correctness', (
   });
 
   it('compounded worst case: restart + merged batch + /compact rewrite (window collapse)', () => {
-    // Every signal gone AND the scan window invalidated: /compact rewrote history
-    // from 4792 messages to 6, so the stale prevMsgLen points past the end.
+    // Every signal gone AND the scan window invalidated: /compact rewrites a long
+    // history to a few messages, so the stale prevMsgLen points past the end.
     const bubbles = [bubble(S4, 'qm-1'), bubble(S5, 'qm-2')];
     const history = [
       hUser('This session is being continued from a previous conversation…'),
       hAsst('…'), hUser(`${S4}\n${S5}`),
     ];
-    expect(dedupScanStart(4792, history.length)).toBe(0); // shrink ⇒ scan all
-    expect(dedupeOptimisticMessages(bubbles, history, 4792)).toEqual([]);
+    expect(dedupScanStart(5000, history.length)).toBe(0); // shrink ⇒ scan all
+    expect(dedupeOptimisticMessages(bubbles, history, 5000)).toEqual([]);
   });
 
   it("mid-turn injection: walnut's own '\\n\\n' delivery join is also accepted", () => {
@@ -200,13 +198,12 @@ describe('bubble absorption — never hides a message history does not contain',
   });
 
   /**
-   * REGRESSION (found by adversarial probe, not by the incident): an id-anchored run
-   * must RETIRE its persisted line from the windowed multiset. The id already proves
-   * that batch, so decrementing looks pointless — but without it the text-only run
-   * matches the SAME line again for a second identical batch whose messages are NOT
-   * in history yet. Measured pre-fix: 1 merged line + 2 identical 3-message batches
-   * hid all SIX bubbles instead of three. That is the forbidden direction (hiding a
-   * live send), so it is pinned here separately from the incident cases.
+   * An id-anchored run must RETIRE its persisted line from the windowed multiset.
+   * The id already proves that batch, so decrementing looks pointless, but without
+   * it the text-only run matches the SAME line again for a second identical batch
+   * whose messages are NOT in history yet: 1 merged line + 2 identical 3-message
+   * batches would hide all SIX bubbles instead of three. That is the forbidden
+   * direction (hiding a live send), so it is pinned separately from the cases above.
    */
   it('one merged line accounts for ONE batch even when the first is id-bound', () => {
     const merged = `${S3}\n${S4}\n${S5}`;

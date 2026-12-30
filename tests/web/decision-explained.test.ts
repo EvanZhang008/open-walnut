@@ -1,6 +1,6 @@
 /**
- * A decision that waits on him is drawn with its explanation (2026-12-26: on two of 88 waiting cards the question and its
- * options stood there and the words he chooses by were nowhere). Its message is known by its id or by the question it asks
+ * A decision that waits on the user is drawn with its explanation: a question and its options alone do not give the words
+ * needed to choose by. Its message is known by its id or by the question it asks
  * (choice-reads.ts questionMessage), so the words are its own whatever the thread was told since; they are left out of its
  * box only where the same card draws them whole. The store's own writes make the cards at random: asked again under
  * another id, named anew, with updates and a merge between, the explanation beginning with the question in bold. Every
@@ -33,7 +33,7 @@ const { seeded } = await import('../helpers/made-up-threads')
 
 const NOW = Date.parse('2026-12-10T12:00:00.000Z')
 const at = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString()
-const ASK = 'Your call: send the two drafts below to Rosa for review?', PICKS = ['Send both', 'Beds only', 'Neither']
+const ASK = 'Your call: send the two drafts below to Alice for review?', PICKS = ['Send both', 'Beds only', 'Neither']
 const ON = ['threads_ack_stays', 'threads_box_input', 'threads_card_boxes', 'threads_one_card', 'threads_one_matter', 'threads_reply_is_card', 'threads_reply_tag', 'threads_conversation_status', 'threads_requests', 'threads_keys_below', 'threads_choice_reads_box', 'threads_request_response', 'threads_done_group', 'threads_holding_ack', 'threads_ack_every_card']
 
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null
@@ -82,7 +82,7 @@ class Card {
   /** The agent of a task opens it with the question. */
   opens(why: string): this {
     this.step('open')
-    this.put([{ id: ID, title: 'Drafts for Rosa', titled: true, createdAt: at(this.min), updatedAt: at(this.min), by: 'agent', messages: [], opener: { text: why, at: at(this.min), from: 'task', by: 'agent' }, ...this.question(why) }, ...this.file.threads])
+    this.put([{ id: ID, title: 'Drafts for Alice', titled: true, createdAt: at(this.min), updatedAt: at(this.min), by: 'agent', messages: [], opener: { text: why, at: at(this.min), from: 'task', by: 'agent' }, ...this.question(why) }, ...this.file.threads])
     return this
   }
   /** It asks the same question once more: as the same decision, or as a new one. */
@@ -144,12 +144,12 @@ async function draw(view: typeof VIEWS[number], own: Loose): Promise<string> {
   return text
 }
 
-const END = 'so Rosa reads that one last.'
+const END = 'so Alice reads that one last.'
 /** An explanation as agents write one: the question first, in bold or not, or no question at all. */
 const why = (n: number, how: number): string => `${how < 0.6 ? `**${ASK}** ` : how < 0.8 ? `${ASK}\n\n` : ''}I suggest both, round ${n}.\n\n| Draft | Length |\n|---|---|\n| Beds | 2 pages |\n\nThe path one waits for the gravel price, ${END}`
 
 const times = (words: string, text: string): number => text.split(words).length - 1
-const FIRST = 'Two drafts are ready, and Rosa saw neither.', NEWS = 'The gravel price came in today.'
+const FIRST = 'Two drafts are ready, and Alice saw neither.', NEWS = 'The gravel price came in today.'
 
 describe.each(VIEWS)('%s', (view) => {
   it.each<[string, () => Card, string]>([
@@ -196,7 +196,7 @@ it('cards made at random by the store\'s writers: whatever came between, each vi
     if (r() < 0.4) c.renamed()
     if (r() < 0.25) c.answered().bare()
     else if (r() < 0.15) c.bare()
-    if (r() < 0.3) c.adds('The post office is open till six.')
+    if (r() < 0.3) c.adds('The returns box is open till six.')
     if (r() < 0.3) c.read()
     if (r() < 0.4) c.drift(1 + Math.floor(r() * 4))
     const t = c.page, words = c.asked.includes(END) ? END : c.asked
@@ -207,10 +207,10 @@ it('cards made at random by the store\'s writers: whatever came between, each vi
   }
 }, 60_000)
 
-// The two cards of 2026-12-26, as the store holds them: the question the card asks now has an id of its own, and the task's report still
-// names the older one, in other words.
-describe.each(VIEWS)('%s, as two real cards are stored', (view) => {
-  const OLD = 'Shall Rosa see the two drafts?', oldAsk = (c: Card, late: boolean) => ({ id: 'ask-0c1b2c3d1', at: late ? at(c.min - 1) : at(11_940), ask: OLD, ...(late ? {} : { options: ['Both', 'Beds', 'None'] }) })
+// Two stored shapes: the question the card asks now has an id of its own, and the task's report still names the older one,
+// in other words.
+describe.each(VIEWS)('%s, with a report that names the older question', (view) => {
+  const OLD = 'Shall Alice see the two drafts?', oldAsk = (c: Card, late: boolean) => ({ id: 'ask-0c1b2c3d1', at: late ? at(c.min - 1) : at(11_940), ask: OLD, ...(late ? {} : { options: ['Both', 'Beds', 'None'] }) })
   const opened = (c: Card) => { c.opens(FIRST); c.t.ask = OLD; c.t.opener.replies.find((r: Loose) => r.kind === 'ask').ask = OLD; return c }
   it('the explanation begins with the question, after a merge and an unread update', async () => {
     const c = opened(new Card().other(true)).merged().says(NEWS).again(why(1, 0))
@@ -219,7 +219,7 @@ describe.each(VIEWS)('%s, as two real cards are stored', (view) => {
     expect(times(END, text), text).toBe(1)
   })
   it('it was put first a week ago, and the report names the older question after it', async () => {
-    const c = opened(new Card()).says('Rosa is away.'), first = at(c.min - 60)
+    const c = opened(new Card()).says('The beds are watered.'), first = at(c.min - 60)
     c.again(FIRST); c.step('a week', 9000); c.again(why(1, 1)); c.t.needsAt = first
     const text = await draw(view, { ...c.page, reportAsk: oldAsk(c, true), askThread: { id: 'ask-0c1b2c3d1', at: at(11_940) } })
     expect(PICKS.every((p) => text.includes(p)), text).toBe(true)

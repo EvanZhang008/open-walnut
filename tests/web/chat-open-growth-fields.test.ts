@@ -4,7 +4,7 @@
  * it waited (session-open-latency.ts growthTimes). Three chats of 400 rows opened together share the
  * page's one line of steps (growth-turns.ts), and their numbers add up to the steps that line ran.
  *
- * 2026-12-24 (task 9bceb9f2): three columns stood still seconds after their last answer, and the row
+ * 2026-12-24: three columns stood still seconds after their last answer, and the row
  * could not say whether they owed more rows, took slower steps, or waited for each other.
  *
  * Real: SessionPanel, SessionChatHistory, the line of steps and the measurement, on a DOM

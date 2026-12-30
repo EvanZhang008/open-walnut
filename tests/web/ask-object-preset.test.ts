@@ -41,7 +41,7 @@ class FakeStorage {
   removeItem(key: string): void { this.map.delete(key) }
 }
 
-const BLOCK = 'Context from Mail (Inbox, Bo Marina, Sep 21):\n> Can we ship the whiteboard today?\n\n'
+const BLOCK = 'Context from Mail (Inbox, Alice Example, Jan 1):\n> Can we repaint the shed today?\n\n'
 const KEY = 'mail:acct-1:msg-1'
 const AGENT = 'walnut'
 /** The scope a latch belongs to: this object, under this agent. */

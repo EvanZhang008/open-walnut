@@ -1,13 +1,12 @@
 /**
  * The conversation behind an "ask about this object" drawer.
  *
- * Every rule here is one the drawer cannot be trusted to enforce by itself, and three of them are
- * bugs the Slack copy of this file shipped before the discipline existed:
+ * Every rule here is one the drawer cannot be trusted to enforce by itself:
  *
  *   . ONE conversation per object, so reopening a mail lands in the chat that already has the answer;
  *   . ONE request in flight per object, because the drawer's effect re-runs the moment a display name
- *     resolves — the racing pair used to make two conversations, and the one that wrote localStorage
- *     LAST was not the one on screen;
+ *     resolves. A racing pair would make two conversations, and the one that writes localStorage
+ *     LAST may not be the one on screen;
  *   . a remembered id the server no longer knows makes a NEW conversation instead of a chat that
  *     renders forever empty — but a FAILED list read is not an empty answer and must keep the id;
  *   . a refusal surfaces as an error the user can retry, never as a permanent spinner;
@@ -67,11 +66,11 @@ function host(overrides: Partial<Host> = {}): Host {
 
 describe('askObjectTitle', () => {
   it('reads as "<where>: <subject>" and never exceeds 60 characters', () => {
-    expect(askObjectTitle('Mail: Bo Marina', 'Can we ship the whiteboard today?'))
-      .toBe('Mail: Bo Marina: Can we ship the whiteboard today?')
-    expect(askObjectTitle('Mail: Bo Marina', 'x'.repeat(200))).toHaveLength(60)
+    expect(askObjectTitle('Mail: Alice', 'Can we repaint the shed today?'))
+      .toBe('Mail: Alice: Can we repaint the shed today?')
+    expect(askObjectTitle('Mail: Alice', 'x'.repeat(200))).toHaveLength(60)
     // Nothing to say about: the head stands alone rather than ending in a bare colon.
-    expect(askObjectTitle('Mail: Bo Marina', '   ')).toBe('Mail: Bo Marina')
+    expect(askObjectTitle('Mail: Alice', '   ')).toBe('Mail: Alice')
     expect(askObjectTitle('', '')).toBe('Quick question')
     // Whitespace in a subject is folded, so a quoted mail body cannot make a multi-line title.
     expect(askObjectTitle('Mail', 'two\n\nlines  here')).toBe('Mail: two lines here')
@@ -84,9 +83,9 @@ describe('askObjectTitle', () => {
 describe('askObjectConversationFor', () => {
   it('makes ONE conversation per object and reuses it on reopen', async () => {
     const deps = host()
-    const first = await askObjectConversationFor(KEY, askObjectTitle('Mail: Bo Marina', 'Ship it?'), deps)
+    const first = await askObjectConversationFor(KEY, askObjectTitle('Mail: Alice', 'Ship it?'), deps)
     expect(first).toBe('conv-1')
-    expect(deps.created).toEqual(['Mail: Bo Marina: Ship it?'])
+    expect(deps.created).toEqual(['Mail: Alice: Ship it?'])
     expect(deps.storage.getItem(STORE_KEY)).toContain('conv-1')
 
     const second = await askObjectConversationFor(KEY, 'a title nobody needs', deps)
@@ -109,7 +108,7 @@ describe('askObjectConversationFor', () => {
     const deps = host()
     const [a, b] = await Promise.all([
       askObjectConversationFor('mail:acct-1:racy', askObjectTitle('Mail', 'first words'), deps),
-      askObjectConversationFor('mail:acct-1:racy', askObjectTitle('Mail: Bo Marina', 'first words'), deps),
+      askObjectConversationFor('mail:acct-1:racy', askObjectTitle('Mail: Alice', 'first words'), deps),
     ])
     expect(a).toBe('conv-1')
     expect(b).toBe('conv-1')
@@ -126,7 +125,7 @@ describe('askObjectConversationFor', () => {
     deps.storage.setItem(STORE_KEY, JSON.stringify({ id: 'conv-deleted', at: Date.now() }))
     deps.known = ['conv-someone-elses']
 
-    const id = await askObjectConversationFor(KEY, 'Mail: Bo Marina: Ship it?', deps)
+    const id = await askObjectConversationFor(KEY, 'Mail: Alice: Ship it?', deps)
     expect(id).toBe('conv-1')
     expect(deps.created).toHaveLength(1)
     expect(deps.storage.getItem(STORE_KEY)).toContain('conv-1')

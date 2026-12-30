@@ -8,13 +8,13 @@
  *  - at most 6 fetches dispatched at once, the rest queue client-side: every
  *    request shares 5 of them (SHARED_FETCH_SLOTS) and the 6th is kept for a
  *    `priority: 'interactive'` GET, the read the person is waiting on; in the shared
- *    slots it waits its turn (2026-11-16, see the reserved-slot block at the end)
+ *    slots it waits its turn (see the reserved-slot block at the end)
  *  - the timeout timer starts at DISPATCH, not at enqueue
  *  - writes (non-GET) jump the queue ahead of background GETs, UNLESS the caller
- *    marks them `background: true` (2026-09-17 — see the `background` block below)
+ *    marks them `background: true` (see the `background` block below)
  *  - `priority: 'low'` GETs (palette lists, workflow reconstruction) never hold
  *    more than 2 slots and never leave ahead of a waiting normal request
- *    (2026-09-23 — see the low-lane block at the end)
+ *    (see the low-lane block at the end)
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -378,12 +378,12 @@ describe('fetch admission control', () => {
 
   it('quickParseTask is wired as a background write, so it does not outrank the screen', async () => {
     // Starting state: gate idle. Same assertion as above but through the real
-    // product call site — the flag is only useful if the caller actually passes it.
+    // product call site: the flag is only useful if the caller actually passes it.
     const blockers = Array.from({ length: SHARED_FETCH_SLOTS }, (_, i) => apiGet(`/api/hold${i}`).catch(() => {}));
     await new Promise((r) => setTimeout(r, 0));
 
     const paint = apiGet('/api/files/list', { path: '/' }).catch(() => {});
-    const parse = quickParseTask('lunch with sam tomorrow 12pm').catch(() => {});
+    const parse = quickParseTask('water the beds tomorrow 12pm').catch(() => {});
     await new Promise((r) => setTimeout(r, 0));
     expect(getFetchQueueStats()).toEqual({ inFlight: SHARED_FETCH_SLOTS, queued: 2 });
 

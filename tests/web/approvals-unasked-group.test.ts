@@ -1,7 +1,7 @@
 /**
  * Settings > General, "Went ahead without asking": the same step from the same task, several times,
- * is one entry with its count at the place of its newest (2026-11-22 audit: five near-identical
- * lines read as a wall).
+ * is one entry with its count at the place of its newest, because near-identical lines in a row
+ * are hard to scan.
  */
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -34,16 +34,16 @@ describe('groupSame', () => {
   })
 })
 
-// One scannable row (2026-11-22 audit: long paths filled the row's words): a path's folders move to
-// the meta line and the file's name stays in the words; a URL's slashes are not folders.
+// One scannable row, not filled by long paths: a path's folders move to the meta line and the
+// file's name stays in the words; a URL's slashes are not folders.
 describe('splitPaths', () => {
   it('moves each path\'s folders out and keeps the file name in place', () => {
     expect(splitPaths('Upload ~/.local/state/walnut/tasks/t1/promo/demo.mp4 from this computer into example.org')).toEqual({
       text: 'Upload demo.mp4 from this computer into example.org',
       dirs: ['~/.local/state/walnut/tasks/t1/promo/'],
     })
-    expect(splitPaths('Upload ~/Desktop/Screen Recording at 12.32.01 PM.mov from this computer into 127.0.0.1')).toEqual({
-      text: 'Upload Screen Recording at 12.32.01 PM.mov from this computer into 127.0.0.1',
+    expect(splitPaths('Upload ~/Desktop/Example Video part 00.00.00 XL.mov from this computer into 127.0.0.1')).toEqual({
+      text: 'Upload Example Video part 00.00.00 XL.mov from this computer into 127.0.0.1',
       dirs: ['~/Desktop/'],
     })
     expect(splitPaths('Upload /tmp/a/x.gif and /tmp/a/y.gif into example.org').dirs).toEqual(['/tmp/a/'])
@@ -56,8 +56,8 @@ describe('splitPaths', () => {
   })
 })
 
-// The folders are shown whole under the row, wrapping after a "/" (2026-11-22, the audit's third
-// look: on one cut line with a hover peek, an upload's source path could not be read).
+// The folders are shown whole under the row, wrapping after a "/": on one cut line with a hover
+// peek, an upload's source path cannot be read.
 describe('the meta line under a step', () => {
   const src = readFileSync(join(__dirname, '../../web/src/components/settings/sections/ApprovalsAskRow.tsx'), 'utf8')
   const css = readFileSync(join(__dirname, '../../web/src/styles/approvals-ask-row.css'), 'utf8')

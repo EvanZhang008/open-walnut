@@ -24,7 +24,7 @@ describe('sourceMakes and the Project menu order', () => {
     expect(wi.sourceMakes({ ...git, provider: 'auto', provider_name: undefined })).toBe('workspace');
     expect(wi.sourceMakes(git)).toBe('git worktree');
     expect(wi.sourceMakes(plugin)).toBe('Fake multi-repo workspace');
-    // A provider whose own name already ends in workspace / worktree (2026-11-20, real data).
+    // A provider whose own name already ends in workspace / worktree keeps that name, with no second suffix.
     for (const name of ['Monorepo workspace', 'Team Workspaces', 'Sparse worktree']) {
       expect(wi.sourceMakes({ ...plugin, provider_name: name })).toBe(name);
     }
@@ -340,7 +340,7 @@ describe('per-project memory, derived from the folders Walnut records', () => {
   const dirs = [
     dir('/repos/marina', 'big-box', 'Marina', '2026-11-18T00:00:00Z'),
     dir('/home/u/.open-walnut-worktrees/marina/fix-1', 'big-box', 'Marina', '2026-11-20T00:00:00Z'),
-    dir('/work/es-dupfix', 'big-box', 'Acme', '2026-11-19T00:00:00Z', { hostLabel: 'Big box' }),
+    dir('/work/shelf-labels', 'big-box', 'Acme', '2026-11-19T00:00:00Z', { hostLabel: 'Big box' }),
     dir('/ws/acme-123', null, 'Acme', '2026-11-10T00:00:00Z'),
     dir('/tmp/plugin-ws/t-9', null, 'Life', '2026-11-21T00:00:00Z'),
   ];
@@ -348,7 +348,7 @@ describe('per-project memory, derived from the folders Walnut records', () => {
 
   it('the newest folder of the project wins; a worktree or a task workspace there reads as Auto on its host', () => {
     expect(wi.derivedPlace('marina', dirs, roots)).toEqual({ auto: true, host: 'big-box', at: '2026-11-20T00:00:00Z' });
-    expect(wi.derivedPlace('Acme', dirs, roots)).toEqual({ auto: false, host: 'big-box', cwd: '/work/es-dupfix', hostLabel: 'Big box', at: '2026-11-19T00:00:00Z' });
+    expect(wi.derivedPlace('Acme', dirs, roots)).toEqual({ auto: false, host: 'big-box', cwd: '/work/shelf-labels', hostLabel: 'Big box', at: '2026-11-19T00:00:00Z' });
     expect(wi.derivedPlace('Life', dirs, roots)).toEqual({ auto: true, host: '__local__', at: '2026-11-21T00:00:00Z' });
     expect(wi.derivedPlace('Never', dirs, roots)).toBeNull();
     expect(wi.derivedPlace('', dirs, roots)).toBeNull();
@@ -389,10 +389,10 @@ describe('the line under the row: one slot, first match wins', () => {
   it('Last used reads the folder, Auto or a first time; narrow drops the project', () => {
     const ctx = { hostName: (k: string) => (k === 'big-box' ? 'Big box' : 'This Mac'), folderName: (c: string) => c.split('/').pop()!, ago: () => 'yesterday' };
     const text = (parts: Array<{ text: string }>) => parts.map((p) => p.text).join('');
-    expect(text(wi.lastUsedParts({ project: 'Acme', place: { auto: false, host: 'big-box', cwd: '/work/es-dupfix', at: 'x' } }, ctx)))
-      .toBe('Last used for Acme: es-dupfix on Big box, yesterday.');
-    expect(text(wi.lastUsedParts({ project: 'Acme', place: { auto: false, host: 'big-box', cwd: '/work/es-dupfix', at: 'x' } }, { ...ctx, narrow: true })))
-      .toBe('Last used: es-dupfix on Big box, yesterday.');
+    expect(text(wi.lastUsedParts({ project: 'Acme', place: { auto: false, host: 'big-box', cwd: '/work/shelf-labels', at: 'x' } }, ctx)))
+      .toBe('Last used for Acme: shelf-labels on Big box, yesterday.');
+    expect(text(wi.lastUsedParts({ project: 'Acme', place: { auto: false, host: 'big-box', cwd: '/work/shelf-labels', at: 'x' } }, { ...ctx, narrow: true })))
+      .toBe('Last used: shelf-labels on Big box, yesterday.');
     expect(text(wi.lastUsedParts(restored, ctx))).toBe('Last used for Marina: Auto on Big box, yesterday.');
     expect(text(wi.lastUsedParts({ project: 'Life', place: { auto: true, host: '__local__', first: true } }, ctx)))
       .toBe('First time with Life: Auto on This Mac, its usual host.');
@@ -408,7 +408,7 @@ describe('Recent chips and the Host menu\'s words', () => {
       dir('/home/u/notes', null, '', '2026-11-20T00:00:00Z'),
       dir('/home/u/.open-walnut-worktrees/app/x', null, '', '2026-11-22T00:00:00Z'),
       dir('/srv/thing', 'big-box', 'Ghost', '2026-11-18T00:00:00Z'),
-      // A task's own folder is Walnut's, never a place (Evan's list showed one, 2026-11-25).
+      // A task's own folder is Walnut's, never a place, so it must not show up as a chip.
       dir('/home/u/.local/state/open-walnut/tasks/t-1', null, '', '2026-11-23T00:00:00Z'),
     ];
     const known = (n: string) => (n.toLowerCase() === 'marina' ? 'Marina' : null);
