@@ -44,7 +44,7 @@ afterAll(async () => {
 
 describe.each([['JSON files', false], ['the Threads database', true]] as const)('on %s', (_, db) => {
   let id = '', lampId = ''
-  /** What asks him on the card: each question with the words it stands with, by its text. */
+  /** What the card serves as waiting for his choice (each message's status, as his page reads it): each question with the words it stands with, by its text. */
   const waits = async () => statusItemsOf(await read(id) as never).flatMap((x) => (messageStatus(x.item, Date.now()) === 'decide' && x.reply ? [[x.reply.r.ask, x.reply.r.text.replace(x.reply.r.ask!, '').trim()]] : [])).sort((a, b) => (a[0]! < b[0]! ? -1 : 1))
   beforeEach(async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: NOW })
@@ -90,5 +90,21 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const before = await read(id)
     await expect(op({ decision: 'ask-zzzz99', reply: WHOLE })).rejects.toMatchObject({ status: 400, message: expect.stringContaining('the id of a question that waits on this card') })
     expect(await read(id)).toEqual(before)
+  })
+
+  // One of two questions is answered and put again with no word of which it is: the other one is still open.
+  it.each([['the card\'s own', ASK, 'Order it', LAMP_ASK], ['the one beside it', LAMP_ASK, 'The tall one', ASK]].flatMap((q) => (['a thread_update', 'a card line'] as const).map((by) => [q[0]!, by, q[1]!, q[2]!, q[3]!] as const)))('%s, answered, told by %s how it goes, and then put again in the same words with no id: the other one still waits', async (_n, by, answered, pick, other) => {
+    const stood = (await waits()).find(([q]) => q === other)
+    const its = [(await read(id)).opener, ...(await read(id)).messages].flatMap((m) => (m as { replies?: Array<{ ask?: string; askId?: string }> } | undefined)?.replies ?? []).find((r) => r.ask === answered)!
+    vi.setSystemTime(NOW - 40 * 60_000)
+    await store.fileThreadMessage(NODE, { text: pick, via: 'follow-up', at: ago(40), threadId: id, press: { ask: its.askId, pick, drewTo: ago(40) } } as never)
+    expect(await waits(), 'his answer ends that one alone').toEqual([stood])
+    vi.setSystemTime(NOW - 35 * 60_000)
+    if (by === 'a card line') await ends(`Done: it comes on Friday.\n\n<walnut-card thread="${id}" state="done" latest="On its way"/>`, 41, 35)
+    else await store.patchThread(NODE, id, { state: 'answered', reply: 'Done: it comes on Friday.' } as ThreadPatch, `task:${NODE}`, { sid: SID } as never, { author: true })
+    expect(await waits(), 'a plain answer ends nothing').toEqual([stood])
+    await op({ ask: answered, reply: NEW, options: answered === ASK ? [{ label: 'Order it' }, { label: 'Not yet' }] : [{ label: 'The tall one' }, { label: 'The low one' }] })
+    expect((await waits()).map(([q]) => q)).toEqual([answered, other].sort())
+    expect((await waits()).find(([q]) => q === other), 'as it stood').toEqual(stood)
   })
 })
