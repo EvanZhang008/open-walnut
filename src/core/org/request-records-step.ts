@@ -5,10 +5,10 @@
  * (`apart`): it stays as it is. Asked again, it puts right a card an older release wrote on since. Pure.
  */
 import { drawnRequests } from './request-groups.js';
-import { recordsNow, withRecords } from './request-records.js';
+import { withRecords } from './request-records.js';
 import { isRaw, movedAs, repliesIn, withHeads, type Raw } from './thread-one-shape.js';
 import type { ReadBy } from './thread-one-shape-once.js';
-import type { Status5Thread } from './thread-status5.js';
+import { validReplies } from './thread-requests.js';
 import type { OrgThread } from './threads-model.js';
 
 export interface RecordsPut { made: Raw; requests: number; messages: number; wip: number; none: string[]; apart?: true; open: boolean }
@@ -17,7 +17,7 @@ export function recordsPut(kept: Raw, read: ReadBy, now: number): RecordsPut {
   const t = read(kept), out: RecordsPut = { made: kept, requests: 0, messages: 0, wip: 0, none: [], open: !kept.closed };
   if (!t || t.movedTo || t.mergedInto) return out;
   const at = new Date(now).toISOString(), made = withRecords(t, { was: t, at, moves: true, earlier: new Map((t.reqs ?? []).map((r) => [r.id, r])) });
-  out.none = recordsNow(t as unknown as Status5Thread, now).none;
+  out.none = [made.opener, ...made.messages].flatMap((h, i) => [...(i ? [h] : []), ...validReplies((h as { replies?: unknown } | undefined)?.replies)]).flatMap((x) => (x && !(x as { in?: string }).in ? [x.id ?? ''] : []));
   if (made === t) return out;
   if (!asDrawn(made)) return { ...out, apart: true };
   out.made = movedAs(kept, t as unknown as Raw, made as unknown as Raw);
