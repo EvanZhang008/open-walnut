@@ -3,7 +3,7 @@
  * request number of their own; the agent's reply stands in the answer slot of those words and is filed under the request. The older
  * card names a press on it by his message, the newer one by the reply. The page says at the press whether the whole card is dealt with
  * (web/src/components/org/thread-pressed.ts leftOnPress); where the server then says otherwise the card leaves under him with no Undo,
- * or stands grey over something unread (2026-12-30). Each row is made and pressed through the store, on both backends. Invented garden data.
+ * or stands grey over something unread. Each row is made and pressed through the store, on both backends. Invented garden data.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'

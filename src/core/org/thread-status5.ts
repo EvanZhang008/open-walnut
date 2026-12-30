@@ -217,7 +217,7 @@ function hisOf(t: Status5Thread, requests: readonly RequestView[]): ReadonlyMap<
 /**
  * The replies of its request that stand in the box of a message of his that has no number, once its answer slot is filed as one of
  * them (RequestFields.answerFiled): a card that draws no Requests has them there, so a press on that box names his message, and the
- * request's own box is not on it (2026-12-30: his Acknowledge there read nothing here, the server read it, and the card left with no
+ * request's own box is not on it (his Acknowledge there read nothing here, the server read it, and the card left with no
  * Undo). The one the slot holds, and of those before it what the server reads with it (thread-requests-write.ts saidIn). Pure.
  */
 function inSlotOf(t: Status5Thread, { m, unnumbered, answers }: His, replies: readonly ThreadReply[]): readonly ThreadReply[] {
