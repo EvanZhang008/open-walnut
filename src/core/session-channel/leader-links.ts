@@ -126,13 +126,23 @@ export function isSessionRead(route: string, body: unknown): boolean {
 }
 
 /**
+ * `err`, a request the host took and never answered, tagged as the link failure it is when it was a read:
+ * its link went (the host's server was replaced under it), or it said nothing in time. 2026-12-30: untagged,
+ * such a read counted as failed for itself, so an engine switch was not told to ask again. A write stays
+ * untagged: whether the host did it is not known, and nothing may take it for one to repeat.
+ */
+export function readLinkFailure(route: string, body: unknown, err: unknown, silent: boolean): unknown {
+  return isSessionRead(route, body) ? markLinkFailure(err, silent ? 'no-answer' : 'lost') : err
+}
+
+/**
  * One POST to the host's server on a stream of its own: `session-call`, written once the host's
  * server accepted the stream, or `session-read` for a read, written with the open where the
  * host's daemon holds it until the accept (lib/link-stream.ts earlyData): one round trip, not two.
  */
 export async function requestOverStream(openStream: (hostKey: string, purpose: string) => Promise<Duplex>, hostKey: string, route: string, body: unknown, timeoutMs: number): Promise<HostCallAnswer> {
   // Loaded before the open: nothing is awaited between a stream written with its open and its request.
-  const [{ requestOver }, { streamOpenFailure }] = await Promise.all([import('../host-server/request-over.js'), import('../../lib/link-stream.js')])
+  const [{ requestOver, endedByBound }, { streamOpenFailure }] = await Promise.all([import('../host-server/request-over.js'), import('../../lib/link-stream.js')])
   let stream: Duplex
   // No stream: nothing reached the host (not connected, the stream refused). The caller knows the
   // host never saw it, unlike a request sent whose answer was lost.
@@ -148,7 +158,7 @@ export async function requestOverStream(openStream: (hostKey: string, purpose: s
     // for the accept fails above.
     const open = streamOpenFailure(stream)
     if (open) throw new HostRequestNotSent(hostKey, open)
-    throw err
+    throw readLinkFailure(route, body, err, endedByBound(err))
   }
   const text = await answerText(res)
   // 2026-12-10: these answers were 304 MB of one host's stream data in a server's first 20 minutes,

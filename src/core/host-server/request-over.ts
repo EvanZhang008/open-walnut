@@ -28,6 +28,11 @@ const PIECE = 64 * 1024
 /** The whole call's bound, as a multiple of its idle bound. */
 export const TOTAL_FACTOR = 10
 
+/** The errors that are this module's own bounds: the peer kept the stream and said nothing in time. */
+const bounded = new WeakSet<object>()
+/** Whether `err` is requestOver's own bound running out, not the stream ending under the request. */
+export const endedByBound = (err: unknown): boolean => !!err && typeof err === 'object' && bounded.has(err)
+
 /**
  * One HTTP request to the host server over a stream, answered as a fetch Response. `headers`: the
  * request's own (a plugin route forwarded as it was asked, core/plugins/backend-forward.ts); absent,
@@ -56,6 +61,7 @@ function requestOverNow(stream: Duplex, method: string, route: string, body: Buf
     const cut = (why: string): void => {
       finish(() => {
         const err = new Error(why)
+        bounded.add(err)
         req.destroy(err)
         stream.destroy()
         reject(err)

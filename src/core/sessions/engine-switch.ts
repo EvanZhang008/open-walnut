@@ -71,6 +71,7 @@ import { settingPreflight, settingRefusal } from './engine-switch-setting.js';
 import { carryShortfall, fellThrough, guardsConversation, lossRefusal, moveShortfall, writesSummary, type Shortfall } from './engine-switch-loss.js';
 import { writeHandoffSummary, type HandoffSummary } from './handoff-summary.js';
 import { carriesRecords, carryForMove, carryRecordsWanted, notContinuedText, continuesOn, continuesTranscript, hostTookStart, stopInDoubtStart } from './engine-switch-records.js';
+import { jobWaitsForHost } from './host-history-reads.js';
 import { FIRST_STEP_LINK_WAIT_MS, MOVE_LINK_WAIT_MS, noLinkWait, SWITCH_READ_WAIT_MS, withLinkWait, withReadWait } from '../transfer/link-wait.js';
 import { errClause, clause } from '../../utils/format.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
@@ -691,10 +692,12 @@ export function runEngineSwitch(taskId: string, state: EngineSwitchState, opts: 
   const marker = markSwitchRunning(taskId, state.move ? `move to ${normalizeHost(state.to.host)}` : `switch to ${resolveEngine(state.to.engine)}`);
   // A move's steps up to the new session's start wait out a dropped link to either host
   // (link-wait.ts): the work's copy, the transcript written there, the reads of the old session.
-  // A switch in place waits only in its reads, for a host that is expected back (its server's restart).
+  // Its reads of the old session, a move's or a switch's in place, wait while that session's host is
+  // expected back (its server's restart), and take no older copy of the conversation.
   // From the start on, and a step with its own deadline, leave the wait (noLinkWait).
-  const run = () => execute(taskId, state, opts);
-  const work = (state.move ? withLinkWait(MOVE_LINK_WAIT_MS, run) : withReadWait(SWITCH_READ_WAIT_MS, run)).then(async (r) => {
+  const run = async () => withReadWait(state.move ? MOVE_LINK_WAIT_MS : SWITCH_READ_WAIT_MS,
+    (await (await import('../session-tracker.js')).getSessionByClaudeId(state.from_session_id))?.host ?? LOCAL_HOST, () => execute(taskId, state, opts));
+  const work = (state.move ? withLinkWait(MOVE_LINK_WAIT_MS, run) : run()).then(async (r) => {
     inFlight.delete(taskId);
     if (r.state === 'done' && r.fromSessionId && r.sessionId) await carryLateRows(taskId, r.fromSessionId, r.sessionId);
     // It waits for the session's turn: that session takes messages meanwhile, one held at this look included.
@@ -931,6 +934,8 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
   let rows: SessionRecord[];
   try {
     // A turn running now (its own message still reads `processing` in the queue, so the hold may say `queue`).
+    // A host whose server is out may have ended that turn already, and could not be told to stop it.
+    if (opts.now && !holdsNothing(hold) && !state.from_host_lost) await jobWaitsForHost(old.host);
     if (opts.now && !holdsNothing(hold) && (await turnHold(old, { queue: false, owner: true })) === 'turn') {
       state = { ...state, turn_cut: true, ...(hold === 'person' ? { asked_person: true as const } : {}) };
       // On the task before the stop: a run after a restart still tells the new session its turn was cut.
@@ -1000,6 +1005,8 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
   // no stop, and the old CLI worked on beside the new session). A stop that does not take puts
   // the task back on the old session and fails the switch.
   const retire = async (left?: { fingerprint: string; messages: number }): Promise<HeldRow[]> => {
+    // Not while the host's server is being replaced: its stop would not be confirmed.
+    if (!state.from_host_lost) await jobWaitsForHost(old.host);
     await tracker.updateSessionRecord(old.claudeSessionId, {
       archived: true, archive_reason: engineSwitchedReason(engine), ...(left ? { leftContext: { ...left, at: new Date().toISOString() } } : {}),
     });

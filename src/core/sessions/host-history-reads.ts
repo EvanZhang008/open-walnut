@@ -34,9 +34,10 @@
  *             and goes to it when it does (2026-12-04: 444 of 522 stale reads of clouddev in a day
  *             came within 20 s of one of the Mac's 40 restarts, 78 more within seconds of a
  *             reconnect; a median window of 7.6 s answered every agent's task_history degraded).
- *             A job's read (an engine switch, a task move: link-wait.ts currentReadWait) waits as long
- *             as its job allows instead, and a link lost under its ask is asked again: a job that gave
- *             up has to be started again by hand, and an older kept copy would drop the newest turns.
+ *             A job's read of the session it replaces (an engine switch, a task move: link-wait.ts
+ *             withReadWait) waits as long as its job allows instead, and a link lost under its ask is
+ *             asked again: a job that gave up has to be started again by hand. It never takes an older
+ *             kept copy, which would drop the newest turns with no word of it.
  *   here      anything else (a legacy session, a host never seen answering reads: an older one, or
  *             one whose own host_runs_sessions switch is off, so its report has no SESSION_HISTORY_CAP;
  *             arguments JSON cannot carry): read here, as before, and its parsed lines count for
@@ -66,7 +67,7 @@ import { _resetFinalRangesForTesting, finalRangeAnswer, hostConfirmedSince } fro
 import { asksItsHost, dropHeldProof, heldGatheringOf, isHeldOpenOf, judgeHeld, noteHeldOutcome } from './history-held-proof.js'
 import { READ_HERE_MARK, drawsHiddenParts, readOnHost, type AskIo, type Caller } from './host-history-ask.js'
 import { logHostWait } from './host-history-delta.js'
-import { awaitReads, currentReadWait, linkPollMs, type ReadWait } from '../transfer/link-wait.js'
+import { awaitReads, currentReadWait, hostWasOutInJob, jobReadsOf, linkPollMs, type ReadWait } from '../transfer/link-wait.js'
 import { ServerStoppingError } from '../server-stopping.js'
 
 export type { HostHistoryRead }
@@ -266,7 +267,7 @@ async function viaHost<T>(sid: string, host: string, member: HostHistoryRead, ex
     if (!kept.has(key)) await heldFromDisk(host, sid, member, key)
     const diskMs = Date.now() - waitAt
     // Back in seconds (a restart's or a reconnect's window): read from it once it answers.
-    const job = currentReadWait()
+    const job = currentReadWait(host)
     const ms = job ? 0 : staleWaitFor(host, key)
     const back = job ? inBackWindow(host, job.since) && await waitBackForJob(host, job) : ms > 0 && await waitBack(host, ms)
     logHostWait(host, sid, member, diskMs, Date.now() - waitAt - diskMs, back)
@@ -281,7 +282,7 @@ async function viaHost<T>(sid: string, host: string, member: HostHistoryRead, ex
   // A fetch before the click joins no read begun before it looked at the file, and what it brought stands for no
   // read after it: an open moments later still asks its host. The page's question joins none at all.
   // A job's read joins no page's: that one answers an older copy when the link goes.
-  const job = currentReadWait()
+  const job = currentReadWait(host)
   const flight = gathering ? `${key}\u0000held` : alone ? `${key}\u0000ask ${++asksAlone}` : job ? `${key}\u0000job` : key
   const read = () => sharedHostRead(flight, host, (spent) => readOnHost(sid, host, member, extra, key, askIo(!gathering, !!job), spent),
     async (got) => (got === READ_HERE_MARK ? await inTranscriptReadOf(sid, here) : got) as T, sid)
@@ -390,13 +391,34 @@ function inBackWindow(host: string, jobSince = Infinity): boolean {
   return left !== undefined && (left >= jobSince || Date.now() - left < BACK_SOON_MS)
 }
 
+/** How long a host whose server just came back has to open its session channel, which follows its first report within seconds. */
+const CHANNEL_BACK_MS = 15_000
+
+/**
+ * A job about to stop a session on `host` and start another (engine-switch.ts retire): when that host's server is
+ * out, or was during the job, waits for it as the reads do, then for its session channel, which links after its
+ * first report. In between it answers reads, while a stop is not confirmed and a start goes past its own service.
+ * Never throws: the step that follows says what is wrong with a host that stays away.
+ */
+export async function jobWaitsForHost(host: string | null | undefined): Promise<void> {
+  const job = isRemote(host) ? currentReadWait(host) : null
+  if (!job || !(await knownHosts()).has(host!)) return
+  const out = !answering.has(host!)
+  if (!out && !hostWasOutInJob(host!)) return
+  try {
+    if (out && !(inBackWindow(host!, job.since) && await waitBackForJob(host!, job))) return
+    await (await import('../session-channel/leader-boot.js')).activeLeaderSide()?.whenLinked(host!, CHANNEL_BACK_MS)
+  } catch { /* this server stops: the step that follows meets it too */ }
+}
+
 /** A job's wait for `host` to answer reads again, as long as its job allows; it gives up on nothing for the pages. */
 async function waitBackForJob(host: string, job: ReadWait, first?: Promise<unknown>): Promise<boolean> {
   let before = first
   return awaitReads(job, {
     // Back as an older service, it is no longer known to answer: its session is read here.
     ready: () => !before && ((!!caller && answering.has(host)) || (!!known && !known.has(host))),
-    over: () => stopped,
+    // Still answering by its report: only the ask's own link went.
+    over: () => stopped || (!answering.has(host) && !inBackWindow(host, job.since)),
     nap: async (ms) => { await (before ?? waitBack(host, ms, false)); before = undefined },
     stopping: () => new ServerStoppingError(),
   })
@@ -491,7 +513,7 @@ async function unavailable(sid: string, host: string, key: string, member: HostH
   // A restart while the host is away still has the answer it kept on disk (servesWhileAway says how old).
   if (member !== 'readSessionHistory' && !kept.has(key)) await heldFromDisk(host, sid, member, key)
   const held = kept.peek(key)
-  const serves = servesWhileAway(held)
+  const serves = !jobReadsOf(host) && servesWhileAway(held)
   await noteDegraded(host, member, why, serves)
   if (member !== 'readSessionHistory' && serves) return held.value
   switch (member) {

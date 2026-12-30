@@ -7,8 +7,8 @@
  * finds no link to its host waits for it to come back, up to the wait's bound, then goes on from
  * that step; a relay resumes from the bytes the receiver already holds, and a link lost under a
  * chunk is not counted as a failed chunk. Outside it nothing changes: one dial, then offline.
- * A read of a session its host judges waits too (sessions/host-history-reads.ts): there also inside
- * withReadWait, which an engine switch in place runs under.
+ * An engine switch's and a move's reads of the session they replace wait too, for its host alone
+ * (withReadWait; sessions/host-history-reads.ts).
  * This server's own stop ends every wait at once (server-stopping.ts). The members that run
  * under it are pinned by tests/core/server-stop-interrupt-ratchet.test.ts.
  */
@@ -25,15 +25,14 @@ export const MOVE_LINK_WAIT_MS = 10 * 60_000
 export const FIRST_STEP_LINK_WAIT_MS = 2 * 60_000
 
 /**
- * How long a job's reads of a host's sessions wait for that host, over the whole job: `usedMs` is what its
- * waits took so far, so a host that stays away costs the job one bound, never one per read. A page's read
+ * How long a job's reads of the sessions on `host` wait for that host, over the whole job: `usedMs` is what its
+ * waits took so far, so a host that stays away costs the job one bound, never one per read. Its reads of any
+ * other host (one the task ran on long ago) are a page's: the job does not depend on them. A page's read
  * has none (it answers a kept copy in seconds). 2026-12-30: the first reopen of a task after a deploy failed
  * with "the host does not answer reads now": its reads ran under a page's 4 s while the host's Walnut server
  * was replaced, and it was back 0.6 s after they gave up.
  */
-export interface ReadWait { readonly ms: number; readonly since: number; usedMs: number; waiters: number; running?: { ms(): number } }
-
-const readWait = (ms: number): ReadWait => ({ ms, since: Date.now(), usedMs: 0, waiters: 0 })
+export interface ReadWait { readonly host: string; readonly ms: number; readonly since: number; usedMs: number; waiters: number; running?: { ms(): number } }
 
 /** How long an engine switch in place waits, in all, for the old session's host to answer reads: under what a message for the task waits for the switch (SWITCH_WAIT_MS). */
 export const SWITCH_READ_WAIT_MS = 60_000
@@ -67,18 +66,37 @@ export function linkPollMs(): number { return pollMs }
 
 /** Run `fn` with each transfer command in it waiting up to `ms` for a dropped link to come back. */
 export function withLinkWait<T>(ms: number, fn: () => Promise<T>): Promise<T> {
-  return store.run({ ms, reads: readWait(ms) }, fn)
+  return store.run({ ms, reads: store.getStore()?.reads ?? null }, fn)
 }
 
-/** Run `fn` with only its reads of a host's sessions waiting, up to `ms` in all, for a host that is expected back. */
-export function withReadWait<T>(ms: number, fn: () => Promise<T>): Promise<T> {
-  return store.run({ ms: 0, reads: readWait(ms) }, fn)
+/**
+ * Run `fn` with its reads of the sessions on `host` waiting, up to `ms` in all, while that host is expected back.
+ * What it leaves running once it ended (an event's listener) reads as a page does.
+ */
+export async function withReadWait<T>(ms: number, host: string, fn: () => Promise<T>): Promise<T> {
+  const reads: ReadWait = { host, ms, since: wallNow(), usedMs: 0, waiters: 0 }
+  try {
+    return await store.run({ ms: store.getStore()?.ms ?? 0, reads }, fn)
+  } finally {
+    reads.usedMs = Infinity
+  }
 }
 
-/** What is left of the read wait the calling code runs under, or null (a page's read, or the bound is used up). */
-export function currentReadWait(): ReadWait | null {
+/** The read wait the calling code runs under for `host`, with some of its bound left, or null (a page's read). */
+export function currentReadWait(host: string): ReadWait | null {
   const w = store.getStore()?.reads
-  return w && readWaitLeft(w) > 0 ? w : null
+  return w && w.host === host && readWaitLeft(w) > 0 ? w : null
+}
+
+/** Whether `host` was out while the calling job ran, long enough for one of its reads or steps to wait for it. */
+export function hostWasOutInJob(host: string): boolean {
+  const w = store.getStore()?.reads
+  return !!w && w.host === host && w.usedMs > 0
+}
+
+/** Whether the calling code is a job that needs `host`'s sessions as they are now, its bound used up or not. */
+export function jobReadsOf(host: string): boolean {
+  return store.getStore()?.reads?.host === host
 }
 
 const readWaitLeft = (w: ReadWait): number => w.ms - w.usedMs - (w.running?.ms() ?? 0)

@@ -34,7 +34,7 @@ import crypto from 'node:crypto'
 import { WebSocketServer, type WebSocket } from '#ws'
 import { closeGoingAway } from '../../lib/ws-going-away.js'
 import { selectWsProtocol } from '../../lib/ws-bearer-protocol.js'
-import { HostRequestNotSent, type ChannelSocket } from './leader-links.js'
+import { HostRequestNotSent, readLinkFailure, type ChannelSocket } from './leader-links.js'
 import { meterRemoteWait } from '../remote-wait.js'
 import { doorKeysOf, hostCredentialName, hostCredentialOf, MACHINE_ID_RE, type DoorKey } from './host-credentials.js'
 import { hostRevokedNow } from './revoked-hosts.js'
@@ -347,9 +347,9 @@ export function linkDoorSocket(ws: WebSocket, link: { hostKey: string; name: str
     call: (method, route, body, timeoutMs) => meterRemoteWait(hostKey, () => new Promise<{ status: number; body: unknown }>((resolve, reject) => {
       if (closed || ws.readyState !== ws.OPEN) { reject(new HostRequestNotSent(hostKey, new Error('the host-dialed link is closed'))); return }
       const id = crypto.randomBytes(9).toString('hex')
-      const timer = setTimeout(() => { calls.delete(id); reject(new Error(`the host did not answer ${route} in ${timeoutMs} ms`)) }, timeoutMs)
+      const timer = setTimeout(() => { calls.delete(id); reject(readLinkFailure(route, body, new Error(`the host did not answer ${route} in ${timeoutMs} ms`), true)) }, timeoutMs)
       timer.unref?.()
-      calls.set(id, { resolve, reject, timer })
+      calls.set(id, { resolve, reject: (err) => reject(readLinkFailure(route, body, err, false)), timer })
       const call: DoorFrame = { ch: 'door', op: 'call', id, method, path: route, body }
       try { ws.send(JSON.stringify(call)) } catch (err) {
         calls.delete(id)
