@@ -515,7 +515,7 @@ async function takeOne(mic, set, sc, rep) {
   let answerSince = Number.MAX_SAFE_INTEGER
   let answerAt = null
   let voiceRec = null
-  const result = { mic, set, scenario: sc.id, answer: ANSWER_ID, rep, cue: CUE, leak: MUTED ? 0 : sc.leak, muted: MUTED, answerGain: ANSWER_GAIN, portA: PORT_A, bed: BED, file: sc.file ?? null, voice: sc.voice, phrase: sc.phrase ?? 'flow', what: sc.what, airBusyMs, at: new Date().toISOString(), load: loadAt, onsetMs: ONSET_MS }
+  const result = { mic, set, scenario: sc.id, answer: ANSWER_ID, rep, cue: CUE, leak: MUTED ? 0 : sc.leak, muted: MUTED, answerGain: ANSWER_GAIN, portA: PORT_A, bed: BED, file: sc.file ?? null, voice: sc.voice, phrase: sc.phrase ?? 'flow', what: sc.what, airBusyMs, at: new Date().toISOString(), load: loadAt, cpus: os.cpus().length, onsetMs: ONSET_MS }
   const save = async (outcome, more = {}) => {
     await Promise.allSettled(voices.map((v) => v.done))
     await logsReady()
@@ -737,8 +737,11 @@ async function takeOne(mic, set, sc, rep) {
     return await save(outcome, { ...more, heardAfterMs })
   } catch (e) {
     run.errors.push(`harness: ${e?.stack ?? e}`)
+    // What the page had said of its answers by then goes with the broken take, so a stop or a hold in it is still counted (heard-runs.mjs).
+    const lefts = run.logs.filter((l) => l.text.startsWith('[voice] speaking ->'))
+    const partial = lefts.length ? { holds: lefts.filter((l) => l.data?.event === 'barge-in').length, readToEnd: lefts.some((l) => l.data?.event === 'speech-done'), lastEvent: lefts.at(-1).data?.event ?? null } : {}
     // The same object either way: `fatal` is put on it below.
-    return await save(`harness error: ${String(e).slice(0, 200)}`).catch(() => Object.assign(result, { outcome: `harness error: ${e}` }))
+    return await save(`harness error: ${String(e).slice(0, 200)}`, partial).catch(() => Object.assign(result, { outcome: `harness error: ${e}`, ...partial, cuts: run.cuts, pieces: run.speaks.length }))
   } finally {
     // Not in the next take: the jump of a take that ended before its time.
     clearTimeout(jumpTimer)
@@ -795,6 +798,9 @@ outer: for (let rep = 0; rep < maxReps; rep++) for (const sc of SCENARIOS.filter
     const setupFailed = /^(setup|harness)/.test(r.outcome ?? '')
     const spoiled = spoiledWhy(r, { stopWord: STOP_WORD })
     console.log(`${new Date().toISOString().slice(11, 19)} ${set} ${sc.id} #${label}: ${r.outcome}; heardAfterMs ${r.heardAfterMs ?? null}; sent ${r.sent ?? null}; residual ${r.answerResidual ?? null}${aecFailed ? ' (CANCELLER DID NOT WORK)' : ''}; pieces ${r.pieces ?? null}; load ${r.load}; audio lost ${r.audioLostMs ?? null} ms (capture ${r.captureLostMs ?? null}); guard ${JSON.stringify(g ? { onLoop: g.onLoop, failed: g.failed, refusedMics: g.refusedMics, speech: g.speech, mics: g.mics } : null)}; ${Math.round((Date.now() - t) / 1000)} s${r.errors?.length ? `; errors ${JSON.stringify(r.errors).slice(0, 300)}` : ''}${spoiled ? `; LEFT OUT: ${spoiled}` : ''}`)
+    // A take that hung, or ended the run, is still a take: it is named among those left out (what its answer did is not known for one that hung).
+    if (r.hung) fs.appendFileSync(path.join(OUT, 'results.jsonl'), JSON.stringify({ mic: 'fix', set, scenario: sc.id, answer: ANSWER_ID, rep: label, cue: CUE, muted: MUTED, bed: BED, phrase: sc.phrase ?? 'flow', at: new Date().toISOString(), ...r, spoiled }) + '\n')
+    if (r.hung || r.fatal) taken.push({ mic: 'fix', set, scenario: sc.id, answer: ANSWER_ID, cue: CUE, muted: MUTED, bed: BED, phrase: sc.phrase ?? 'flow', ...r, rep: label, spoiled })
     if (r.hung) { stop = 'a take hung'; break outer }
     if (r.fatal) { stop = r.fatal; break outer }
     // A take that never got to its page has no guard to read; any other is judged by it.

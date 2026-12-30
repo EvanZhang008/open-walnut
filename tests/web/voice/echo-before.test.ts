@@ -98,7 +98,25 @@ describe('a clip\'s sound made again with the filter held still', () => {
     const beside = less(before.left(cut, 0, LEAD, tail, room(34), AT, 0)!, wordIn(length, word));
     // All but the block the move is in: nothing but the word.
     expect(rms(beside, LEAD - BEFORE_SOUND + SEAM, at(movedAt) - 320)).toBeLessThan(1e-6);
-    expect(rms(beside, at(movedAt) + 320)).toBeLessThan(1e-6);
+    expect(rms(beside, at(movedAt) + 320 + SEAM)).toBeLessThan(1e-6);
+  });
+
+  it('where the filter of now takes over, the one sound fades into the other over 5 ms, with no step in one sample', () => {
+    const movedAt = 102_000;
+    const { before, word, length, tail, at } = heard(movedAt);
+    // (As cut the sound is loud here, so the bound on the sound made again is not what is looked at.)
+    const cut = asCut(length, word, 10);
+    const both = before.left(cut, 0, LEAD, tail, room(34), AT, 0)!;
+    // The same clip with the filter of before all through, and with the filter of now all through.
+    const first = heard(movedAt).before.left(cut, 0, LEAD, tail, null, AT, 0)!;
+    const second = heard(movedAt, () => room(34)).before.left(cut, 0, LEAD, tail, null, AT, 0)!;
+    const pick = differAt(both, first, LEAD - BEFORE_SOUND);
+    expect(Math.abs(pick - at(movedAt))).toBeLessThanOrEqual(320);
+    for (let i = pick; i < pick + SEAM; i++) {
+      const share = (i - pick + 1) / (SEAM + 1);
+      expect(Math.abs(both[i]! - ((1 - share) * first[i]! + share * second[i]!)), `sample ${i - pick} of the join`).toBeLessThan(1e-6);
+    }
+    expect(differAt(both, second, pick + SEAM, LEAD + WORD)).toBe(-1);
   });
 
   // The guard of the class "a sound made again that holds more of the answer than the clip as cut": a filter held

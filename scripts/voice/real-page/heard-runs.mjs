@@ -13,6 +13,14 @@ export const RECORD_TAKES = 3
  * The page itself gives a reading 10 s (READ_DEADLINE_MS).
  */
 export const ENGINE_SLOW_MS = 6000
+/**
+ * A take begun while the machine's 1-minute load was this many times its processors or more is no test of the
+ * page either: other work had the machine. Picked on 2026-12-30 after seeing that day's takes, not beforehand (a
+ * host of 16 processors that other work kept at a load of 30 to 66: of the takes begun at 40 or more, 43 in 100
+ * were spoiled by the rules above, against 4 to 12 in 100 under 40), and like the 6 s line it leaves out more
+ * misses than hits. A take says how many processors its machine has (`cpus`); one that does not is not judged by this.
+ */
+export const BUSY_LOAD_PER_CPU = 2.5
 /** How long before the answer the waiting cue must have begun for a take to be one (ms): about the second real use has. */
 export const CUE_BEFORE_MS = [700, 1300]
 
@@ -71,8 +79,12 @@ const ANSWER_SAYS = {
 /** The kind of run a scenario is in the record, or null when the record has no form for it. */
 export const recordable = (id) => (Object.hasOwn(FORMS, id) ? FORMS[id][0] : null)
 
-/** A take's answer was stopped: cut, or left hanging. A pause that read on is none, nor a take that never had its answer. */
-const stopped = (r) => r.pieces > 0 && r.readToEnd === false
+/**
+ * A take's answer was stopped: cut, or left hanging. A pause that read on is none, nor a take that never had its
+ * answer. A take that broke off before the harness could say how the answer ended (no `readToEnd`) counts as
+ * stopped when the page had cut the reading by then (`cuts`): a false stop must not vanish with the take that broke.
+ */
+const stopped = (r) => r.pieces > 0 && (r.readToEnd === false || (r.readToEnd == null && r.cuts > 0))
 /** A take's answer was held for a while by the talk-over rule, whether it then read on or not. */
 const held = (r) => (r.holds ?? 0) > 0
 /**
@@ -123,7 +135,9 @@ export function heardRuns(takes, { commit, date, stopWord, muted, gain, bed, cue
     for (const why of new Set(all.filter((r) => r.spoiled).map((r) => r.spoiled))) {
       const left = all.filter((r) => r.spoiled === why && !good.includes(r)), kept = all.filter((r) => r.spoiled === why && good.includes(r))
       if (left.length) notTested.push(`${takes(left.length)} left out of "${what}": ${why}${kind === 'control' ? '' : ` (the answer stopped in ${left.filter(stopped).length})`}`)
-      if (kept.length) notTested.push(`${takes(kept.length)} of "${what}" stopped or held the answer and so ${kept.length === 1 ? 'is' : 'are'} counted, though: ${why}`)
+      // A spoiled take that was only held is no test of the stop word, yet it adds to the takes the record counts stops over: said here.
+      const onlyHeld = kept.filter((r) => !stopped(r)).length
+      if (kept.length) notTested.push(`${takes(kept.length)} of "${what}" stopped or held the answer and so ${kept.length === 1 ? 'is' : 'are'} counted, though: ${why}${onlyHeld ? ` (${onlyHeld} of them only held: among the takes the stops are counted over, and no test of them)` : ''}`)
     }
     if (good.length < RECORD_TAKES && all.length > good.length) notTested.push(`"${what}" has ${takes(good.length)} that count, under the ${RECORD_TAKES} a run of the record needs: ${all.length - good.length} left out`)
   }
@@ -136,7 +150,8 @@ export function heardRuns(takes, { commit, date, stopWord, muted, gain, bed, cue
  * not settled (read from the microphone, which with the stop word on is the unprocessed one and says
  * nothing of it), a clip nobody read or one the speech engine sat on (ENGINE_SLOW_MS), the listener's sound took the detour of --dump-streams, the
  * machine's audio fell behind the clock under the answer (rendering it, or capturing the microphone),
- * or nobody read that clock over the whole of it (a take that was not measured is no clean take).
+ * nobody read that clock over the whole of it (a take that was not measured is no clean take), or other work
+ * had the machine when the take began (BUSY_LOAD_PER_CPU).
  */
 export function spoiledWhy(r, { stopWord }) {
   if (/^(setup|harness)/.test(r.outcome ?? '')) return 'the page was not ready or the take broke off'
@@ -145,7 +160,10 @@ export function spoiledWhy(r, { stopWord }) {
   const slowest = Math.max(0, ...(r.stopClips ?? []).map((c) => c.ms ?? 0))
   if (slowest > ENGINE_SLOW_MS) return `the speech engine took ${Math.round(slowest / 100) / 10} s over one clip`
   if (r.streams) return 'made with --dump-streams: the listener got its sound by a detour through the page'
-  return clockSpoiled(r.audioLostMs, r.audioClock?.capture ?? null)
+  const clock = clockSpoiled(r.audioLostMs, r.audioClock?.capture ?? null)
+  if (clock) return clock
+  if (typeof r.cpus === 'number' && Array.isArray(r.load) && r.load[0] >= BUSY_LOAD_PER_CPU * r.cpus) return `the machine was busy with other work (a load of ${r.load[0]} on its ${r.cpus} processors)`
+  return null
 }
 
 /**

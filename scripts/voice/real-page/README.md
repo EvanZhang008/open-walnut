@@ -243,6 +243,16 @@ number that rests on it: the line was picked from the same day's takes it then j
 and a stuck engine makes a miss sooner than a hit (the word is read too late to stop anything), so the
 rule leaves out more misses than hits. Give a cell both ways, with the takes left out and without.
 
+A machine other work had spoils a take too: one begun while the 1-minute load was two and a half times
+the machine's processors or more is `spoiled: "the machine was busy with other work ..."`
+(`BUSY_LOAD_PER_CPU` in `heard-runs.mjs`; a take says its machine's processors in `cpus`, and its load
+alone: no idle CPU is on record for it). This line
+too was picked after seeing the takes it then judged (2026-12-30, a host of 16 processors at a load of
+30 to 66: of the takes begun at 40 or more, 43 in 100 were spoiled by the other rules, against 4 to 12
+in 100 under 40), and it too leaves out more misses than hits: say so with any number that rests on it.
+A take of nobody talking whose answer stopped or was held is counted whatever spoiled it, and so is
+one that broke off after the page had cut the reading (`cuts`).
+
 For a lone stop word the lines that end the run also say how the takes that heard it ended: by the stop
 word alone, or by the stop word read while a talk-over hold held the answer; and how many a hold ended
 with no stop word read, which is in none of the counts of heard. A take's result has `endedBy`

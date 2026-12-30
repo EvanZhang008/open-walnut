@@ -37,7 +37,8 @@
  * clip, and the engine read "Stop. Sorry.". A filter held still takes out only what the played sound
  * explains, so of two such filters the one that leaves far less of a stretch is the one that fits the
  * room there. From where on the filter of now (a fifth of a second after the sound) leaves far less
- * than the one of before, to the clip's end, the sound is made with that one (PICK_OVER).
+ * than the one of before, to the clip's end, the sound is made with that one (PICK_OVER), the one
+ * fading into the other over 5 ms (SEAM).
  *
  * Pure numbers at 16 kHz, like the subtraction.
  */
@@ -84,12 +85,14 @@ const PICK_BLOCK = 320;
  * four times.
  */
 const PICK_OVER = 4;
-/** Where the sound made again meets the clip as cut, the one fades into the other over this many samples (5 ms). */
+/** Where two of these sounds meet (the clip as cut and the sound made again, the filter of before and the filter of now), the one fades into the other over this many samples (5 ms). */
 const SEAM = 80;
 /**
- * The sound made again may hold this many times the power of the sound as cut, and no more. The learning filter
- * took at most 0.59 of a word's level out (0.41 kept, a word said close by 1.1 s into an answer; 2026-12-29, 113
- * clips of words mixed into kept takes), which is 5.9 times in power; over that, what it took out was not a word.
+ * The sound made again may hold this many times the power of the sound as cut, and no more: one that holds more
+ * goes out as it was cut. The learning filter took at most 0.59 of a word's level out (0.41 kept, a word said
+ * close by 1.1 s into an answer; 2026-12-29, 113 clips of words mixed into kept takes), which is 5.9 times in
+ * power, so no word measured needs more. That is all the bound says: a word bent further is read as cut (missed
+ * as before this file), and under six times the sound made again is handed on whatever it holds.
  */
 const SOUND_OVER = 6;
 
@@ -186,7 +189,11 @@ export class FiltersBefore {
           pick = b;
         }
       }
-      made.set(now.subarray(pick), pick);
+      // The filter of before fades into the filter of now there, like every other join: a switch in one sample is a click.
+      for (let i = pick; i < made.length; i++) {
+        const share = Math.min(1, (i - pick + 1) / (SEAM + 1));
+        made[i] = (1 - share) * made[i]! + share * now[i]!;
+      }
     }
     const out = cut.slice();
     let madeSound = 0;

@@ -3,10 +3,10 @@
  * that leaves takes out of a count can hide what the count is for. A take whose speech engine was stuck is no test
  * of the page, on any code; a take whose waiting cue was not the one asked for is another test; and a control take
  * left out for any reason is still counted when its answer stopped or was held, as a false stop or a false hold
- * must never go unseen.
+ * must never go unseen, also in a take that broke off before the harness could say how its answer ended.
  */
 import { describe, expect, it } from 'vitest';
-import { CUE_BEFORE_MS, cueWrong, ENGINE_SLOW_MS, heardRuns, spoiledWhy, summary } from '../../../scripts/voice/real-page/heard-runs.mjs';
+import { BUSY_LOAD_PER_CPU, CUE_BEFORE_MS, cueWrong, ENGINE_SLOW_MS, heardRuns, spoiledWhy, summary } from '../../../scripts/voice/real-page/heard-runs.mjs';
 
 /** A take of the page that went as it should: its answer read to the end, the audio clock read and not behind. */
 const take = (more: Record<string, unknown> = {}) => ({
@@ -27,6 +27,17 @@ describe('a take is no test of the rules', () => {
   it('when a clip was never read, or the audio fell behind the clock', () => {
     expect(spoiledWhy(take({ unreadClips: 1 }), { stopWord: true })).toBe('the speech engine did not read every clip');
     expect(spoiledWhy(take({ audioLostMs: undefined }), { stopWord: true })).toBe('the audio clock was not read');
+  });
+
+  it('when other work had the machine as the take began: a 1-minute load of two and a half times its processors', () => {
+    expect(BUSY_LOAD_PER_CPU).toBe(2.5);
+    expect(spoiledWhy(take({ cpus: 16, load: [39, 30, 20] }), { stopWord: true })).toBeNull();
+    expect(spoiledWhy(take({ cpus: 16, load: [40, 30, 20] }), { stopWord: true })).toBe('the machine was busy with other work (a load of 40 on its 16 processors)');
+    // The same load on a machine three times as large is no busy machine, and a take that does not say its processors is not judged by it.
+    expect(spoiledWhy(take({ cpus: 48, load: [40, 30, 20] }), { stopWord: true })).toBeNull();
+    expect(spoiledWhy(take({ load: [90, 30, 20] }), { stopWord: true })).toBeNull();
+    // Any other reason is said first: it is what happened in the take.
+    expect(spoiledWhy(take({ cpus: 16, load: [60, 30, 20], stopClips: [{ ms: 7000 }] }), { stopWord: true })).toBe('the speech engine took 7 s over one clip');
   });
 });
 
@@ -63,7 +74,8 @@ describe('a control take that was left out', () => {
     // Five takes count: the three clean ones, the held one and the stopped one. A stop is what the record's count is of.
     expect(runs[0]).toMatchObject({ takes: 5, heard: 1, said: false });
     expect(notTested).toContain(`1 take left out of "${runs[0]!.what}": ${why}`);
-    expect(notTested).toContain(`2 takes of "${runs[0]!.what}" stopped or held the answer and so are counted, though: ${why}`);
+    // The held one adds to the five the stops are counted over though it was no test of them: the record says so.
+    expect(notTested).toContain(`2 takes of "${runs[0]!.what}" stopped or held the answer and so are counted, though: ${why} (1 of them only held: among the takes the stops are counted over, and no test of them)`);
   });
 
   it('and the lines a person reads say how many stopped and how many were held', () => {
@@ -71,6 +83,23 @@ describe('a control take that was left out', () => {
     expect(lines[0]).toMatch(/^off a: 5 of 6 takes count; the answer stopped in 1 of them and was held in 1;/);
     expect(lines.filter((l) => l.includes('counted, as its answer stopped or was held'))).toHaveLength(2);
     expect(lines.filter((l) => l.trim().startsWith('left out'))).toHaveLength(1);
+  });
+});
+
+describe('a control take that broke off', () => {
+  // The harness threw after the page had cut the reading: the take was saved with no word on how its answer ended.
+  const broke = (more: Record<string, unknown>) => take({ outcome: 'harness error: Error: the page was closed', spoiled: 'the page was not ready or the take broke off', readToEnd: undefined, holds: undefined, ...more });
+
+  it('is counted as a stop when the page had cut its reading, and stays out when it had not', () => {
+    const { runs, notTested } = heardRuns([take({ rep: 1 }), take({ rep: 2 }), take({ rep: 3 }), broke({ rep: 4, cuts: 1 }), broke({ rep: 5, cuts: 0 })], RUN);
+    expect(runs[0]).toMatchObject({ takes: 4, heard: 1, said: false });
+    expect(notTested).toContain(`1 take left out of "${runs[0]!.what}": the page was not ready or the take broke off`);
+    expect(notTested).toContain(`1 take of "${runs[0]!.what}" stopped or held the answer and so is counted, though: the page was not ready or the take broke off`);
+  });
+
+  it('and one the harness could still say something of keeps that: a hold seen before it broke is a hold', () => {
+    const { runs } = heardRuns([take({ rep: 1 }), take({ rep: 2 }), take({ rep: 3 }), broke({ rep: 4, cuts: 0, holds: 1, readToEnd: true })], RUN);
+    expect(runs[0]).toMatchObject({ takes: 4, heard: 0 });
   });
 });
 

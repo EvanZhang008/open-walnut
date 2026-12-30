@@ -102,6 +102,7 @@ const REPORTS: Record<string, string> = {
   'scripts/leader-switch/real/preflight.sh': 'prints the other machine\'s load for rehearsal (b)\'s one-time go or no-go (real-world.ts judgeFacts: refuse at or above the core count), never waits on it',
   'scripts/pw-cleanup.sh': 'prints the load in its status',
   'scripts/voice/real-page/harness.mjs': 'writes the load into each take\'s result and its last line, never waits on it',
+  'scripts/voice/real-page/heard-runs.mjs': 'leaves a take that began on a busy machine out of the self-test record\'s count and names it there (spoiledWhy; the takes record the load and no idle CPU), never holds a run',
   'src/core/file-pool-watch.ts': 'writes the machine load into a held file pool line, never waits on it',
   'src/core/machine-load-log.ts': 'writes the load, with the machine CPU in use and the busiest processes, into a line once a minute, and warns of a start on an overloaded machine (on macOS only with the CPU busy too), never waits on it',
   'src/core/session-health-monitor.ts': 'writes the load per core into its slow-tick warning, never waits on it',
