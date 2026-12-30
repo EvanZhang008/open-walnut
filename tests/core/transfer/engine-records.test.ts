@@ -18,7 +18,7 @@ vi.mock('../../../src/providers/ephemeral-session-gate.js', async (orig) => ({
   ...(await orig<typeof import('../../../src/providers/ephemeral-session-gate.js')>()),
   ownCarriedTranscript: (from: string, to: string, sid: string) => { carried.push([from, to, sid]); },
 }));
-import { carryEngineRecords, finishEngineRecords, mergeMemoryIndex, openTaskLines, recordsLines, sessionCronLines, setAsideName } from '../../../src/core/transfer/engine-records.js';
+import { carryEngineRecords, finishEngineRecords, mergeMemoryIndex, openTaskLines, recordsLines, sessionCronLines, setAsideName, namedPaths } from '../../../src/core/transfer/engine-records.js';
 import { encodeProjectPath } from '../../../src/core/session-file-reader.js';
 import { folderRecordsIo, type FolderHosts } from '../../helpers/records-io.js';
 import type { SessionHistoryMessage } from '../../../src/core/history-parse.js';
@@ -328,5 +328,15 @@ describe('engine records: the small rules', () => {
 
   it('nothing carried, nothing said', () => {
     expect(recordsLines({ missed: [] })).toEqual([]);
+  });
+});
+
+describe('the paths a conversation names', () => {
+  it('a long line with no space in it (a pasted blob) is read in one pass, and the paths beside it are still named', () => {
+    // Every "/" could start a path: unbounded, this read took minutes, and nothing else ran meanwhile.
+    const text = `${'/a'.repeat(200_000)} /tmp/x/shot.png ~/pics/y.jpeg /home/u/.claude/plans/p-1.md ~/.claude/plans/q.md`;
+    const named = namedPaths([{ role: 'user', text, timestamp: '' }]);
+    expect(named.images).toEqual(['/tmp/x/shot.png', '~/pics/y.jpeg']);
+    expect(named.plans).toEqual(['/home/u/.claude/plans/p-1.md', '~/.claude/plans/q.md']);
   });
 });

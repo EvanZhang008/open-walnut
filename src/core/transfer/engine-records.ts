@@ -256,9 +256,13 @@ async function carryTasks(io: RecordsIo, i: CarryRecordsInput, from: string, to:
 export function namedPaths(messages: readonly SessionHistoryMessage[]): { plans: string[]; images: string[] } {
   const plans = new Set<string>();
   const images = new Set<string>();
+  // Word by word, and only a word that holds such a path is looked into: read as one text, a long line with no
+  // space in it (a pasted base64 blob) held the event loop for seconds.
   const scan = (text: string) => {
-    for (const m of text.matchAll(/(?:~|\/[^\s'"`()<>]*)\/\.claude\/plans\/[A-Za-z0-9._-]+\.md/g)) plans.add(m[0]);
-    for (const m of text.matchAll(/(?:~|\/)[^\s'"`()<>]*\.(?:png|jpe?g|gif|webp)\b/gi)) if (isImagePath(m[0])) images.add(m[0]);
+    for (const [word] of text.matchAll(/[^\s'"`()<>]+/g)) {
+      if (word.includes('/.claude/plans/')) for (const m of word.matchAll(/(?:~|\/.{0,1024})\/\.claude\/plans\/[A-Za-z0-9._-]{1,255}\.md/g)) plans.add(m[0]);
+      if (/\.(?:png|jpe?g|gif|webp)\b/i.test(word)) for (const m of word.matchAll(/(?:~|\/).{0,1024}\.(?:png|jpe?g|gif|webp)\b/gi)) if (isImagePath(m[0])) images.add(m[0]);
+    }
   };
   for (const msg of messages) {
     if (msg.text) scan(msg.text);
