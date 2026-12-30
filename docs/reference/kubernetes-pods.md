@@ -73,7 +73,8 @@ completed, and only when all of these hold:
 
 One that does not hold keeps the pod, says why on the task and in Settings, and is looked at again
 every 6 hours. Reopening the task cancels the deletion. Once a pod is gone, its conversation and
-files are read from the leader's copy, and a new message to the task opens a pod again: the kept
+files are read from the leader's copy (never while its row is in `hosts`, awake or asleep: the pod may
+have gone on since), and a new message to the task opens a pod again: the kept
 files are put back and the conversation goes on, in a new checkout of the newest main. Deleting a task never deletes its pod's disk:
 the pod only goes to sleep.
 

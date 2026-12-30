@@ -205,9 +205,20 @@ export async function restoreSaved(pod: string, copy: string, relay: (from: stri
 
 const gunzip = promisify(zlib.gunzip)
 
-/** A session's conversation as kept from its pod, or null. */
+/**
+ * The manifest of a pod that is gone; null while the pod is still a host, awake or asleep. The three
+ * readers below all ask this: a pod checked and kept, or opened again, has gone on since its copy was
+ * made, and the copy would read as its conversation now (and replace the newer rows cached here).
+ */
+async function goneManifest(host: string | undefined): Promise<SavedManifest | null> {
+  if (!host || !POD_NAME_RE.test(host)) return null
+  const { getConfig } = await import('../config-manager.js')
+  return Object.hasOwn((await getConfig()).hosts ?? {}, host) ? null : readManifest(host)
+}
+
+/** A session's conversation as kept from its pod that is gone, or null. */
 export async function savedTranscript(host: string | undefined, sessionId: string): Promise<string | null> {
-  const m = host ? await readManifest(host) : null
+  const m = await goneManifest(host)
   const hit = m?.files.filter((f) => [`${sessionId}.jsonl`, `${sessionId}.jsonl.gz`].includes(path.posix.basename(f.path))).sort((a, b) => b.bytes - a.bytes)[0]
   if (!hit) return null
   const raw = await fsp.readFile(localOf(host!, hit.path)).catch(() => null)
@@ -217,7 +228,7 @@ export async function savedTranscript(host: string | undefined, sessionId: strin
 /** Its subagents' conversations as kept, by agent id. */
 export async function savedSubagents(host: string | undefined, sessionId: string): Promise<Map<string, string>> {
   const out = new Map<string, string>()
-  const m = host ? await readManifest(host) : null
+  const m = await goneManifest(host)
   for (const f of m?.files ?? []) {
     const at = f.path.indexOf(`/${sessionId}/subagents/agent-`)
     if (at < 0 || !f.path.endsWith('.jsonl')) continue
@@ -229,11 +240,8 @@ export async function savedSubagents(host: string | undefined, sessionId: string
 
 /** Where a file of a pod that is gone is on this machine, or null (the pod is still a host, or it was not kept). */
 export async function savedFile(host: string | undefined, file: string): Promise<string | null> {
-  if (!host || !POD_NAME_RE.test(host)) return null
-  const { getConfig } = await import('../config-manager.js')
-  if (Object.hasOwn((await getConfig()).hosts ?? {}, host)) return null
-  const m = await readManifest(host)
+  const m = await goneManifest(host)
   if (!m) return null
   const rel = file.startsWith('~/') ? file.slice(2) : file.startsWith(`${m.home}/`) ? file.slice(m.home.length + 1) : null
-  return rel && m.files.some((f) => f.path === rel) ? localOf(host, rel) : null
+  return rel && m.files.some((f) => f.path === rel) ? localOf(host!, rel) : null
 }
