@@ -1,8 +1,7 @@
 /**
- * Where the external-session importer files a machine's sessions (2026-11-03: a machine
- * joined over the host network and its imports landed in a new "Imported from <machine>"
- * project with no VP, alone on the Org page, while the other import projects sat under the
- * user's Operations VP).
+ * Where the external-session importer files a machine's sessions. A machine that joins over
+ * the host network must not get a new "Imported from <machine>" project with no VP, alone on
+ * the Org page, while the other import projects sit under a VP.
  *
  *   - One machine, one project: a row found in ~/.ssh/config that joinedTwins() names as a
  *     joined machine's is not scanned; the joined row is (src/core/hosts/joined-twins.ts).
@@ -11,7 +10,7 @@
  *   - A new import project goes under the VP of the other import projects, only in the run
  *     that made it (src/core/sessions/import-project-vp.ts), so a project the user gives
  *     back its own VP stays where they put it. With none, under the Others VP, which a new
- *     install's first import makes (2026-11-12: a new install's import became its own VP). The vote reads the org outside its lock, so
+ *     install's first import makes, so that import does not become its own VP. The vote reads the org outside its lock, so
  *     an org that changed before the move leaves the project where it is; a test run never
  *     places one.
  *
@@ -108,7 +107,7 @@ import { WALNUT_HOME } from '../../src/constants.js';
 const MAC = 'a'.repeat(64);
 const LOCAL = externalImportProject('__local__');
 const DEVBOX = externalImportProject('devbox');
-const STUDIO = externalImportProject('Studio-MacBook');
+const STUDIO = externalImportProject('Studio-BoxOne');
 
 async function rmWalnutHome(): Promise<void> {
   for (let i = 0; i < 3; i++) {
@@ -160,18 +159,18 @@ async function seedImportsUnderOperations(): Promise<{ id: string }> {
   return ops;
 }
 
-/** studio-mac, found in ~/.ssh/config at a private address the joined Mac reported itself. */
+/** studio-box, found in ~/.ssh/config at a private address the joined Mac reported itself. */
 function foundStudioTwin(): void {
-  configHosts['studio-mac'] = { hostname: '10.20.30.40', user: 'sam', discovered: true, enabled: true };
+  configHosts['studio-box'] = { hostname: '10.20.30.40', user: 'alice', discovered: true, enabled: true };
   configNet = { enabled: true, where: { [MAC]: { addrs: ['10.20.30.40:62955'], self: ['10.20.30.40:62955'] } } };
 }
 
-/** Studio-MacBook joins over the host network (a `net` row), connected with these sessions. */
+/** Studio-BoxOne joins over the host network (a `net` row), connected with these sessions. */
 function joinStudio(sessionIds: string[]): FakeHost {
-  configHosts['Studio-MacBook'] = {
-    hostname: 'Studio-MacBook.walnut-net.invalid', label: 'Studio-MacBook', transport: 'net', endpoint: MAC, enabled: true,
+  configHosts['Studio-BoxOne'] = {
+    hostname: 'Studio-BoxOne.walnut-net.invalid', label: 'Studio-BoxOne', transport: 'net', endpoint: MAC, enabled: true,
   };
-  return setHost('Studio-MacBook', sessionIds.map((id) => candidate(id)));
+  return setHost('Studio-BoxOne', sessionIds.map((id) => candidate(id)));
 }
 
 async function resetAll(): Promise<void> {
@@ -209,27 +208,27 @@ describe('one machine is scanned once', () => {
     foundStudioTwin();
     const studio = joinStudio(['studio-1']);
     // Its SSH row has a warm daemon too, offering the very same session.
-    const twin = setHost('studio-mac', [candidate('studio-1')]);
+    const twin = setHost('studio-box', [candidate('studio-1')]);
     setHost('devbox', [candidate('devbox-1')]);
 
     const result = await importExternalSessions();
-    expect(result.hostsScanned.sort()).toEqual(['Studio-MacBook', 'devbox']);
-    expect(result.hostsSkipped).toContain('studio-mac');
+    expect(result.hostsScanned.sort()).toEqual(['Studio-BoxOne', 'devbox']);
+    expect(result.hostsSkipped).toContain('studio-box');
     expect(twin.calls).toEqual([]);
     expect(studio.calls).toContain('sessions.discoverExternal');
     expect(await projectOf('studio-1')).toBe(STUDIO);
     // A found row that is no joined machine is scanned as before.
     expect(await projectOf('devbox-1')).toBe(DEVBOX);
-    expect(await queryTasks({ projects: [externalImportProject('studio-mac')] })).toEqual([]);
+    expect(await queryTasks({ projects: [externalImportProject('studio-box')] })).toEqual([]);
   });
 
   it('folders the user excluded on the found row stay out of the joined row\'s scan', async () => {
     foundStudioTwin();
-    configExcluded = { 'studio-mac': ['/Users/sam/private'], 'Studio-MacBook': ['/Users/sam/tmp'] };
+    configExcluded = { 'studio-box': ['/Users/alice/private'], 'Studio-BoxOne': ['/Users/alice/tmp'] };
     const studio = joinStudio([]);
-    studio.candidates = [candidate('studio-1', { cwd: '/Users/sam/private/notes' }), candidate('studio-2')];
+    studio.candidates = [candidate('studio-1', { cwd: '/Users/alice/private/notes' }), candidate('studio-2')];
     await importExternalSessions();
-    expect(studio.scanParams?.excludedCwds).toEqual(['/Users/sam/tmp', '/Users/sam/private']);
+    expect(studio.scanParams?.excludedCwds).toEqual(['/Users/alice/tmp', '/Users/alice/private']);
     expect(await getSessionByClaudeId('studio-1')).toBeFalsy();
     expect(await projectOf('studio-2')).toBe(STUDIO);
   });
@@ -237,30 +236,30 @@ describe('one machine is scanned once', () => {
   it('an import by id on the found row files under the joined row', async () => {
     foundStudioTwin();
     joinStudio([]).described = { 'studio-9': candidate('studio-9') };
-    const twin = setHost('studio-mac', [], { 'studio-9': candidate('studio-9') });
-    expect((await importSessionsById('studio-mac', ['studio-9'])).imported).toEqual(['studio-9']);
+    const twin = setHost('studio-box', [], { 'studio-9': candidate('studio-9') });
+    expect((await importSessionsById('studio-box', ['studio-9'])).imported).toEqual(['studio-9']);
     expect(await projectOf('studio-9')).toBe(STUDIO);
-    expect((await getSessionByClaudeId('studio-9'))?.host).toBe('Studio-MacBook');
+    expect((await getSessionByClaudeId('studio-9'))?.host).toBe('Studio-BoxOne');
     expect(twin.calls).toEqual([]);
-    expect(await queryTasks({ projects: [externalImportProject('studio-mac')] })).toEqual([]);
+    expect(await queryTasks({ projects: [externalImportProject('studio-box')] })).toEqual([]);
   });
 
   it('an import by id on the found row, with the joined row not connected, answers as an unconnected host', async () => {
     foundStudioTwin();
     joinStudio([]);
-    hosts.delete('Studio-MacBook');
-    const twin = setHost('studio-mac', [], { 'studio-9': candidate('studio-9') });
-    await expect(importSessionsById('studio-mac', ['studio-9'])).rejects.toThrow(/Studio-MacBook .*not connected/);
+    hosts.delete('Studio-BoxOne');
+    const twin = setHost('studio-box', [], { 'studio-9': candidate('studio-9') });
+    await expect(importSessionsById('studio-box', ['studio-9'])).rejects.toThrow(/Studio-BoxOne .*not connected/);
     expect(twin.calls).toEqual([]);
     expect(await getSessionByClaudeId('studio-9')).toBeFalsy();
   });
 
   it('with no joined twin, a found row is scanned as before', async () => {
-    configHosts = { 'studio-mac': { hostname: '10.20.30.40', user: 'sam', discovered: true, enabled: true } };
-    setHost('studio-mac', [candidate('studio-1')]);
+    configHosts = { 'studio-box': { hostname: '10.20.30.40', user: 'alice', discovered: true, enabled: true } };
+    setHost('studio-box', [candidate('studio-1')]);
     const result = await importExternalSessions();
-    expect(result.hostsScanned).toContain('studio-mac');
-    expect(await projectOf('studio-1')).toBe(externalImportProject('studio-mac'));
+    expect(result.hostsScanned).toContain('studio-box');
+    expect(await projectOf('studio-1')).toBe(externalImportProject('studio-box'));
   });
 });
 
@@ -282,7 +281,7 @@ describe('a new import project goes under the VP of the other import projects', 
 
     await setProjectVp(STUDIO, '');
     expect(await vpOfProject(STUDIO)).toBe('');
-    hosts.get('Studio-MacBook')!.candidates = [candidate('studio-2')];
+    hosts.get('Studio-BoxOne')!.candidates = [candidate('studio-2')];
     expect((await importExternalSessions()).imported).toBe(1);
     expect(await projectOf('studio-2')).toBe(STUDIO);
     expect(await vpOfProject(STUDIO)).toBe('');
@@ -340,8 +339,8 @@ describe('a new import project goes under the VP of the other import projects', 
   it('an import asked for by id that makes the project places it too', async () => {
     const ops = await seedImportsUnderOperations();
     joinStudio([]);
-    hosts.get('Studio-MacBook')!.described = { 'studio-9': candidate('studio-9') };
-    expect((await importSessionsById('Studio-MacBook', ['studio-9'])).imported).toEqual(['studio-9']);
+    hosts.get('Studio-BoxOne')!.described = { 'studio-9': candidate('studio-9') };
+    expect((await importSessionsById('Studio-BoxOne', ['studio-9'])).imported).toEqual(['studio-9']);
     expect(await vpOfProject(STUDIO)).toBe('Operations');
     expect((await getTask(ops.id)).org_leads).toContain(STUDIO);
   });
@@ -349,9 +348,9 @@ describe('a new import project goes under the VP of the other import projects', 
   it('a test run\'s import by id never puts its project under a VP', async () => {
     const ops = await seedImportsUnderOperations();
     joinStudio([]);
-    hosts.get('Studio-MacBook')!.described = { 'studio-9': candidate('studio-9') };
+    hosts.get('Studio-BoxOne')!.described = { 'studio-9': candidate('studio-9') };
     afterOrgRead = async () => {};
-    const res = await withTestRun('placement-probe', () => importSessionsById('Studio-MacBook', ['studio-9']));
+    const res = await withTestRun('placement-probe', () => importSessionsById('Studio-BoxOne', ['studio-9']));
     expect(res.imported).toEqual(['studio-9']);
     // It never got as far as a vote (the move would see the test's project only by luck).
     expect(voteRead).toBe(false);
@@ -361,15 +360,15 @@ describe('a new import project goes under the VP of the other import projects', 
   it('a project of the user\'s own named like an import project gets no vote', async () => {
     setHost('__local__', [candidate('local-1')]);
     await importExternalSessions();
-    await addTask({ title: 'Trip plan', project: 'Imported from Japan', source: 'local' });
-    await ensureProjectLead('Travel');
-    await setProjectVp('Imported from Japan', 'Travel');
+    await addTask({ title: 'Rye order', project: 'Imported from Jam jars', source: 'local' });
+    await ensureProjectLead('Bakery');
+    await setProjectVp('Imported from Jam jars', 'Bakery');
     joinStudio(['studio-1']);
     expect((await importExternalSessions()).imported).toBe(1);
     expect(await projectOf('studio-1')).toBe(STUDIO);
-    // It follows this Mac's import (under the Others VP the first import made), never Travel.
+    // It follows this Mac's import (under the Others VP the first import made), never Bakery.
     expect(await vpOfProject(STUDIO)).toBe(OTHERS_VP_NAME);
-    expect(await vpOfProject('Imported from Japan')).toBe('Travel');
+    expect(await vpOfProject('Imported from Jam jars')).toBe('Bakery');
   });
 
   it('a tie between two VPs goes to the VP of the sibling first by name, whichever VP is older', async () => {

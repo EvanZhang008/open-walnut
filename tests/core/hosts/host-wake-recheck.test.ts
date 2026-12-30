@@ -1,8 +1,8 @@
 /**
  * startHostWakeRedial (src/core/hosts/host-connect-action.ts) wires the link recheck into the wake
  * and network signals: after a wake, a link that died out of sight is asked at once whether it
- * answers (2026-11-05 review: the first wiring, on the event-loop monitor, almost never fired on
- * the Mac, whose monotonic clock runs through sleep).
+ * answers. The event-loop monitor cannot carry this signal: on a Mac the monotonic clock runs
+ * through sleep, so the monitor almost never fires.
  *
  * MACHINE SAFETY: the signal and the links are stand-ins; no timer, socket or process.
  */
@@ -38,7 +38,7 @@ import { startHostWakeRedial } from '../../../src/core/hosts/host-connect-action
 
 describe('the wake redial', () => {
   it('asks every link still up on every signal, however lately heard, with a short deadline, the signal counted once', async () => {
-    // Review 4: a link heard within 5 s was skipped, though what it said may have crossed before the
+    // A link heard within the last few seconds is asked too: what it said may have crossed before the
     // path died (bytes in flight at the sleep are read on waking).
     const stop = await startHostWakeRedial(() => ({}))
     expect(typeof seen.deps?.recheck).toBe('function')
@@ -49,8 +49,8 @@ describe('the wake redial', () => {
     stop()
   })
 
-  // 2026-12-14 18:27Z: a reconnect dial begun before a wake waited its whole 30 s through two
-  // network changes, as the per-host redial runs only a pending timer, once a minute.
+  // A reconnect dial begun before a signal must not wait out its whole 30 s: the per-host redial
+  // runs only a pending timer, once a minute, so it does not end such a dial.
   it('cuts the reconnect dials begun before it on every signal, with the signal\'s own time', async () => {
     seen.cuts = []
     const stop = await startHostWakeRedial(() => ({}))
@@ -62,8 +62,8 @@ describe('the wake redial', () => {
     stop()
   })
 
-  // 2026-12-11, a shuttle's Wi-Fi: the server saw the network change at 17:46:40 and walnut-net
-  // never heard of it; the link it held read as linked until QUIC's 30 s idle timeout.
+  // The server must pass a network change on to walnut-net: otherwise a dead link it holds reads as
+  // linked until QUIC's 30 s idle timeout.
   it('a network change also reaches this machine\'s walnut-net; a wake does not (walnut-net sees its own sleep)', async () => {
     seen.asked = []
     told.n = 0
@@ -77,15 +77,15 @@ describe('the wake redial', () => {
     stop()
   })
 
-  // 2026-12-16 18:22Z: walnut-net hung through a sleep's dark wakes; after the full wake only the
-  // hold's two missed looks, 5 s apart, ended it (16 s on), and links came back 19.4 s after the wake.
+  // walnut-net can hang through a sleep's dark wakes. Without a look at the full wake, only the
+  // hold's two missed looks, 5 s apart, end it, and links come back late.
   it('a wake looks at this machine\'s walnut-net at once, and a hung one started again redials every link down on it now', async () => {
     told.looks = 0
     told.n = 0
     told.restarted = false
     told.expedited = []
-    told.reconnecting = ['devbox']
-    const stop = await startHostWakeRedial(() => ({ devbox: { enabled: true } as never }))
+    told.reconnecting = ['box-one']
+    const stop = await startHostWakeRedial(() => ({ 'box-one': { enabled: true } as never }))
     seen.deps!.recheck!('wake')
     await vi.waitFor(() => expect(told.looks).toBe(1))
     // Answered: nothing is redialled for it (the signal's own redial runs elsewhere).
@@ -93,17 +93,17 @@ describe('the wake redial', () => {
     expect(told.n).toBe(0)
     told.restarted = true
     seen.deps!.recheck!('wake')
-    await vi.waitFor(() => expect(told.expedited).toEqual(['devbox']))
+    await vi.waitFor(() => expect(told.expedited).toEqual(['box-one']))
     // A network change's cue finding it hung redials the same way.
     seen.deps!.recheck!('network')
-    await vi.waitFor(() => expect(told.expedited).toEqual(['devbox', 'devbox']))
+    await vi.waitFor(() => expect(told.expedited).toEqual(['box-one', 'box-one']))
     told.restarted = false
     told.reconnecting = []
     stop()
   })
 
-  // Class guard: after a wake, recovery waited on timers (the hold's 5 s looks, a backoff, a poll)
-  // instead of acting on the wake. Every recovery path the signal starts here (the look at walnut-net,
+  // Class guard: after a wake, recovery must act on the wake, not wait on timers (the hold's 5 s
+  // looks, a backoff, a poll). Every recovery path the signal starts here (the look at walnut-net,
   // the cut of dials begun before it, the ask of links still up) runs with no timer firing: one that
   // goes back to waiting on a timer never runs in this test, whose timers never fire.
   it('a wake reaches every recovery path at once, with no timer firing', async () => {

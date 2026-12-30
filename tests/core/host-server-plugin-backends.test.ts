@@ -86,7 +86,7 @@ describe('the replica spec and placed plugin backends', () => {
     expect(JSON.stringify(host.specs[1])).toBe(JSON.stringify(spec))
   })
 
-  it('the replica restarts once when the first plugin is placed and once when the last goes, never when the list changes (eefc72b2)', async () => {
+  it('the replica restarts once when the first plugin is placed and once when the last goes, never when the list changes (ab0154cd)', async () => {
     // What a change restarts: the fields host-server-core.ts runKey compares (the settings are not one).
     const runKey = (sp: (typeof host.specs)[number]) => JSON.stringify([sp.walnutId, sp.command, sp.args, sp.cwd, sp.env, sp.log, sp.port, sp.fallback ?? null])
     expect(fs.readFileSync(path.join(__dirname, '../../src/providers/host-server-core.ts'), 'utf8'))

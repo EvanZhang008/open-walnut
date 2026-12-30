@@ -5,9 +5,9 @@
  * and refined seconds later to `<2-4 word label> - fork of <source>`; the SESSION
  * record was named once, independently, and never revisited. The session's title
  * is the one that becomes the `Title [8hex]` handle `session_list` prints and
- * `session_send` accepts, so on 2026-09-11 that handle was 100+ characters of raw
- * prompt in the shape `<first 48 chars of what was typed>… - fork of <source>`
- * (session 85acbbad), and another session picked the wrong recipient off the list.
+ * `session_send` accepts, so a title built from the raw prompt, in the shape
+ * `<first 48 chars of what was typed>… - fork of <source>`, makes a long handle
+ * that is easy to mistake for another recipient on the list.
  *
  * Real stores against a temp WALNUT_HOME; only the label summarizer is stubbed
  * (nothing may reach a model) and the 'session-runner' subscriber is a FAKE that
@@ -20,7 +20,7 @@ import fsp from 'node:fs/promises';
 import { createMockConstants } from '../helpers/mock-constants.js';
 
 const forkTitle = vi.hoisted(() => ({
-  summarizeForkPrompt: vi.fn(async () => 'Retry Backoff'),
+  summarizeForkPrompt: vi.fn(async () => 'Garden Labels'),
   summarizeGroupLabel: vi.fn(async () => 'Reaper Work'),
 }));
 
@@ -42,8 +42,8 @@ import type { SessionStartEvent } from '../../src/core/event-types.js';
 const SOURCE_SID = '11111111-1111-4111-8111-111111111111';
 /** The kind of first message that used to become the fork's title. */
 const RAW_PROMPT =
-  'Throttling。 I went back through the pre-compaction record: what I wrote there was '
-  + 'a handful of rate facts (Distributed limiter, per-region buckets, retry budget).';
+  'Lighthouse model。 Write a short guide for building a paper lighthouse model: it should cover '
+  + 'the main building steps (Striped tower, per-floor windows, paper lamp).';
 
 let started: SessionStartEvent[] = [];
 
@@ -74,7 +74,7 @@ afterEach(async () => {
 });
 
 /** A source task + its live session, the thing being forked. */
-async function seedSource(title = 'Cluster rearchitecture'): Promise<string> {
+async function seedSource(title = 'Lighthouse model'): Promise<string> {
   const { task } = await addTask({ title, project: 'Marina', pinned: true });
   await createSessionRecord(SOURCE_SID, task.id, 'Marina', '/repo/marina', {
     title: 'Session: marina',
@@ -115,7 +115,7 @@ const sessionTitle = async (sid: string) => (await getSessionByClaudeId(sid))?.t
 describe('fork session title follows the fork TASK title', () => {
   it('is born as the task placeholder, never the prompt, then adopts the refined label', async () => {
     await seedSource();
-    const release = holdLabel('Retry Backoff');
+    const release = holdLabel('Garden Labels');
 
     const fork = await forkSessionToTask(SOURCE_SID, {
       create_child_task: true,
@@ -123,13 +123,13 @@ describe('fork session title follows the fork TASK title', () => {
     });
 
     // The placeholder, exactly as the task wears it.
-    expect(fork.title).toBe('Fork of Cluster rearchitecture');
-    expect(await sessionTitle(fork.sessionId)).toBe('Fork of Cluster rearchitecture');
+    expect(fork.title).toBe('Fork of Lighthouse model');
+    expect(await sessionTitle(fork.sessionId)).toBe('Fork of Lighthouse model');
     // The defect this pins: no fragment of the prompt in the session title.
-    expect(await sessionTitle(fork.sessionId)).not.toContain('Throttling');
+    expect(await sessionTitle(fork.sessionId)).not.toContain('Gardening');
 
     release();
-    const refined = 'Retry Backoff - fork of Cluster rearchitecture';
+    const refined = 'Garden Labels - fork of Lighthouse model';
     expect(await waitFor(async () => (await getTask(fork.taskId)).title, refined)).toBe(refined);
     // …and the SESSION follows the task, which is the whole point.
     expect(await waitFor(() => sessionTitle(fork.sessionId), refined)).toBe(refined);
@@ -141,13 +141,13 @@ describe('fork session title follows the fork TASK title', () => {
     // forkSessionToTask is still seeding the session record — the order in which
     // the refine's own sync finds no session to rename. The post-seed re-read is
     // what closes it.
-    forkTitle.summarizeForkPrompt.mockImplementationOnce(async () => 'Retry Backoff');
+    forkTitle.summarizeForkPrompt.mockImplementationOnce(async () => 'Garden Labels');
 
     const fork = await forkSessionToTask(SOURCE_SID, {
       create_child_task: true, message: RAW_PROMPT,
     });
 
-    const refined = 'Retry Backoff - fork of Cluster rearchitecture';
+    const refined = 'Garden Labels - fork of Lighthouse model';
     expect(await waitFor(async () => (await getTask(fork.taskId)).title, refined)).toBe(refined);
     expect(await waitFor(() => sessionTitle(fork.sessionId), refined)).toBe(refined);
   });
@@ -182,24 +182,24 @@ describe('fork session title follows the fork TASK title', () => {
 describe('adoptForkTaskTitle', () => {
   it('renames only a session wearing a title it was told it may replace', async () => {
     // One session per task: two forks, each with its own session.
-    const { task } = await addTask({ title: 'Fork of Cluster rearchitecture', project: 'Marina' });
+    const { task } = await addTask({ title: 'Fork of Lighthouse model', project: 'Marina' });
     await createSessionRecord('aaaa1111-0000-4000-8000-000000000001', task.id, 'Marina', '/repo/marina', {
-      title: 'Fork of Cluster rearchitecture',
+      title: 'Fork of Lighthouse model',
     });
-    const { task: renamedByHuman } = await addTask({ title: 'Fork of Cluster rearchitecture', project: 'Marina' });
+    const { task: renamedByHuman } = await addTask({ title: 'Fork of Lighthouse model', project: 'Marina' });
     await createSessionRecord('bbbb2222-0000-4000-8000-000000000002', renamedByHuman.id, 'Marina', '/repo/marina', {
       title: 'A name the human typed',
     });
 
     const { updateTask } = await import('../../src/core/task-manager.js');
-    await updateTask(task.id, { title: 'Retry Backoff - fork of Cluster rearchitecture' });
-    await updateTask(renamedByHuman.id, { title: 'Retry Backoff - fork of Cluster rearchitecture' });
+    await updateTask(task.id, { title: 'Garden Labels - fork of Lighthouse model' });
+    await updateTask(renamedByHuman.id, { title: 'Garden Labels - fork of Lighthouse model' });
 
-    expect(await adoptForkTaskTitle(task.id, ['Fork of Cluster rearchitecture'])).toBe(1);
-    expect(await adoptForkTaskTitle(renamedByHuman.id, ['Fork of Cluster rearchitecture'])).toBe(0);
+    expect(await adoptForkTaskTitle(task.id, ['Fork of Lighthouse model'])).toBe(1);
+    expect(await adoptForkTaskTitle(renamedByHuman.id, ['Fork of Lighthouse model'])).toBe(0);
 
     expect(await sessionTitle('aaaa1111-0000-4000-8000-000000000001'))
-      .toBe('Retry Backoff - fork of Cluster rearchitecture');
+      .toBe('Garden Labels - fork of Lighthouse model');
     expect(await sessionTitle('bbbb2222-0000-4000-8000-000000000002')).toBe('A name the human typed');
   });
 

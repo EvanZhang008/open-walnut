@@ -186,7 +186,7 @@ describe('health sync ingest', () => {
 
   it('a new source order re-merges every night on the next read', async () => {
     ok(rawBatch('sleep', [...watchNight('2026-09-20', '2026-09-21'),
-      sleepSample('2026-09-20T22:30:00-04:00', '2026-09-21T07:30:00-04:00', 1, APP)]))
+      sleepSample('2026-09-20T20:00:00-04:00', '2026-09-21T08:00:00-04:00', 1, APP)]))
     expect((await readNights(['2026-09-21'])).get('2026-09-21')!.primarySource?.bundleId).toBe(WATCH.bundleId)
     updateHealthSettings({ sleepSourceOrder: [APP.bundleId] })
     const night = (await readNights(['2026-09-21'])).get('2026-09-21')!
@@ -247,7 +247,7 @@ describe('health sync ingest', () => {
   it('a source first seen in a later upload outranks one seen earlier, device or not', async () => {
     const t1 = Date.parse('2026-09-21T09:00:00-04:00')
     ok(rawBatch('sleep', watchNight('2026-09-20', '2026-09-21')), t1)
-    ok(rawBatch('sleep', [sleepSample('2026-09-20T22:30:00-04:00', '2026-09-21T07:30:00-04:00', 1, APP)]), t1 + 3_600_000)
+    ok(rawBatch('sleep', [sleepSample('2026-09-20T20:00:00-04:00', '2026-09-21T08:00:00-04:00', 1, APP)]), t1 + 3_600_000)
     const night = (await readNights(['2026-09-21'])).get('2026-09-21')!
     expect(night.primarySource?.bundleId).toBe(APP.bundleId)
     expect(night.stages).toBeNull()
@@ -255,18 +255,19 @@ describe('health sync ingest', () => {
 
   it('a stored night with a recording gap carries it to the sleep read, with the caveat', async () => {
     ok(rawBatch('sleep', [
-      sleepSample('2026-09-20T23:00:00-04:00', '2026-09-21T03:00:00-04:00', 3),
-      sleepSample('2026-09-21T04:10:00-04:00', '2026-09-21T07:00:00-04:00', 3),
+      // Synthetic blocks: 240 min asleep, a 90 min gap, then 180 min asleep.
+      sleepSample('2026-09-20T23:30:00-04:00', '2026-09-21T03:30:00-04:00', 3),
+      sleepSample('2026-09-21T05:00:00-04:00', '2026-09-21T08:00:00-04:00', 3),
     ]))
     const out = await healthSleep({ from: '2026-09-21', to: '2026-09-21' }, NOW)
-    expect(out.nights[0].unrecordedGaps).toEqual([expect.objectContaining({ side: 'after', min: 70, otherSleepMin: 170 })])
+    expect(out.nights[0].unrecordedGaps).toEqual([expect.objectContaining({ side: 'after', min: 90, otherSleepMin: 180 })])
     expect(out.caveats).toContain(UNRECORDED_GAP_CAVEAT)
   })
 
   it('a later upload never moves a source\'s first-seen time, so a re-upload keeps its rank', async () => {
     const t1 = Date.parse('2026-09-21T09:00:00-04:00')
     ok(rawBatch('sleep', watchNight('2026-09-20', '2026-09-21')), t1)
-    ok(rawBatch('sleep', [sleepSample('2026-09-20T22:30:00-04:00', '2026-09-21T07:30:00-04:00', 1, APP)]), t1 + 3_600_000)
+    ok(rawBatch('sleep', [sleepSample('2026-09-20T20:00:00-04:00', '2026-09-21T08:00:00-04:00', 1, APP)]), t1 + 3_600_000)
     expect((await readNights(['2026-09-21'])).get('2026-09-21')!.primarySource?.bundleId).toBe(APP.bundleId)
     // The Watch uploads again, into the same night: it was still added FIRST.
     ok(rawBatch('sleep', [sleepSample('2026-09-21T04:00:00-04:00', '2026-09-21T04:05:00-04:00', 2)]), t1 + 7_200_000)
@@ -310,7 +311,7 @@ describe('health sync ingest: generic types', () => {
   const rows = (type: string): number => (getHealthDb().prepare('SELECT COUNT(*) AS n FROM samples WHERE type = ?').get(type) as { n: number }).n
 
   it('stores generic raw samples, pins the first unit, and a resend is a no-op', () => {
-    const batch = rawBatch('q.BodyMass', [sample({ value: 72.4 }), sample({ value: 72.1 })], { unit: 'kg' })
+    const batch = rawBatch('q.BodyMass', [sample({ value: 70 }), sample({ value: 71 })], { unit: 'kg' })
     expect(ok(batch)).toMatchObject({ accepted: 2, inserted: 2 })
     expect(ok(batch)).toMatchObject({ accepted: 2, inserted: 0 })
     expect(rows('q.BodyMass')).toBe(2)
@@ -321,7 +322,7 @@ describe('health sync ingest: generic types', () => {
   })
 
   it('a later call in another unit stores nothing, answers unitMismatch, and still applies its deletions', () => {
-    const first = sample({ value: 72.4 })
+    const first = sample({ value: 70 })
     ok(rawBatch('q.BodyMass', [first], { unit: 'kg' }))
     const out = ok(rawBatch('q.BodyMass', [sample({ value: 160 })], { unit: 'lb', deleted: [first.uuid] }))
     expect(out).toMatchObject({ accepted: 0, inserted: 0, deleted: 1, unitMismatch: { type: 'q.BodyMass', field: 'unit', stored: 'kg', sent: 'lb' } })
@@ -329,7 +330,7 @@ describe('health sync ingest: generic types', () => {
     expect(out.rejected).toBeUndefined()
     expect(rows('q.BodyMass')).toBe(0)
     expect(meta('unit:q.BodyMass')).toBe('kg')
-    expect(ok(rawBatch('q.BodyMass', [sample({ value: 72.6 })], { unit: 'kg' }))).toMatchObject({ inserted: 1 })
+    expect(ok(rawBatch('q.BodyMass', [sample({ value: 71 })], { unit: 'kg' }))).toMatchObject({ inserted: 1 })
   })
 
   it('a mismatched call never resyncs: its end would sweep every row of the type', () => {
@@ -367,7 +368,7 @@ describe('health sync ingest: generic types', () => {
     const seen: unknown[] = []
     bus.subscribe('test-health-generic', (e) => { if (e.name === 'health:ingested') seen.push(e.data) }, { global: true })
     try {
-      ok(rawBatch('q.BloodGlucose', [sample({ value: 101 })], { unit: 'mg/dL' }))
+      ok(rawBatch('q.BloodGlucose', [sample({ value: 100 })], { unit: 'mg/dL' }))
       ok(bucketBatch('q.FlightsClimbed', [{ start: '2026-09-21T00:00:00-04:00', intervalSec: 86_400, sum: 9 }], { unit: 'count', agg: 'sum' }))
     } finally {
       bus.unsubscribe('test-health-generic')

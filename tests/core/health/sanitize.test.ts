@@ -88,7 +88,7 @@ describe('sanitizeHealthSync: generic types', () => {
 
   it('stores a quantity with its unit, a zero-length span included, value within ±1e9', () => {
     const out = sanitizeHealthSync(rawBatch('q.BodyMass', [
-      item({ value: 72.4 }),
+      item({ value: 1.5 }),
       item({ value: -1e9 }),
       item({ value: 1e9 }),
       item({ value: 1e9 + 1 }),
@@ -99,12 +99,12 @@ describe('sanitizeHealthSync: generic types', () => {
     expect(out).toMatchObject({ ok: true, rejected: 4 })
     if (!out.ok) return
     expect(out.batch).toMatchObject({ type: 'q.BodyMass', unit: 'kg' })
-    expect(out.batch.samples.map((s) => s.value)).toEqual([72.4, -1e9, 1e9])
+    expect(out.batch.samples.map((s) => s.value)).toEqual([1.5, -1e9, 1e9])
     expect(out.batch.samples[0].start).toBe(out.batch.samples[0].end)
   })
 
   it('takes integer codes from 0 to 99,999,999, a category with code only and no unit', () => {
-    const out = sanitizeHealthSync(rawBatch('c.MenstrualFlow', [
+    const out = sanitizeHealthSync(rawBatch('c.Generic', [
       item({ code: 0 }), item({ code: 99_999_999 }), item({ code: 3, value: 1 }),
       item({ code: -1 }), item({ code: 100_000_000 }), item({ code: 2.5 }), item({ code: '3' }),
     ]), NOW)
@@ -116,7 +116,7 @@ describe('sanitizeHealthSync: generic types', () => {
 
   it('a quantity call with no unit, or a malformed one, stores nothing and says why; its resync is dropped', () => {
     for (const unit of [undefined, '', 'kg;drop', 'x'.repeat(33), 42]) {
-      const out = sanitizeHealthSync(rawBatch('q.BodyMass', [item({ value: 70 })], {
+      const out = sanitizeHealthSync(rawBatch('q.BodyMass', [item({ value: 1 })], {
         ...(unit === undefined ? {} : { unit }), deleted: ['gone-1'], resync: { phase: 'end', generation: 3 },
       }), NOW)
       expect(out, String(unit)).toMatchObject({ ok: true, rejected: 1, refused: { field: 'unit' } })
@@ -149,7 +149,7 @@ describe('sanitizeHealthSync: generic types', () => {
     for (const bad of ['q.bodyMass', 'z.BodyMass', 'q.B', 'q.Body-Mass', 'Q.BodyMass', 'q..BodyMass']) {
       expect(sanitizeHealthSync(rawBatch(bad, [item({ value: 1 })], { unit: 'kg' }), NOW), bad).toMatchObject({ unsupported: true })
     }
-    expect(accepted(sanitizeHealthSync(rawBatch('x.GAD7', [item({ code: 12 })]), NOW))).toBe(1)
+    expect(accepted(sanitizeHealthSync(rawBatch('x.ABC7', [item({ code: 1 })]), NOW))).toBe(1)
   })
 
   it('keeps the span checks, except for a characteristic, whose times only say when it was read', () => {
@@ -179,12 +179,12 @@ describe('sanitizeHealthSync: generic types', () => {
     expect(sanitizeHealthSync(bucketBatch('q.FlightsClimbed', [b({ sum: 4 })], { unit: 'count', agg: 'max' }), NOW))
       .toMatchObject({ refused: { field: 'agg' } })
     expect(sanitizeHealthSync(bucketBatch('q.FlightsClimbed', [b({ sum: 4 })], { agg: 'sum' }), NOW)).toMatchObject({ refused: { field: 'unit' } })
-    expect(sanitizeHealthSync(bucketBatch('c.Headache', [b({ avg: 2 })], { agg: 'avg' }), NOW)).toMatchObject({ unsupported: true, rejected: 1 })
+    expect(sanitizeHealthSync(bucketBatch('c.Generic', [b({ avg: 2 })], { agg: 'avg' }), NOW)).toMatchObject({ unsupported: true, rejected: 1 })
   })
 
   it('a generic batch survives the relay: unit and agg cross, and a second pass changes nothing', () => {
     for (const body of [
-      rawBatch('q.BloodGlucose', [item({ value: 101 }), item({ value: 97, tz: 'Asia/Tokyo' })], { unit: 'mg/dL' }),
+      rawBatch('q.Generic', [item({ value: 10 }), item({ value: 20, tz: 'Etc/UTC' })], { unit: 'mg/dL' }),
       bucketBatch('q.DietaryEnergyConsumed', [{ start: at, intervalSec: 86_400, sum: 2100, count: 4 }], { unit: 'kcal', agg: 'sum' }),
     ]) {
       const first = sanitizeHealthSync(body, NOW)

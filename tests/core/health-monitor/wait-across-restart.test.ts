@@ -2,12 +2,11 @@
  * A wait that crosses a server restart leaves out what the earlier server knew
  * was not the delivery path's, and the time no server ran.
  *
- * 2026-11-21, the send.resume alarm at 1,633 s and 1,238 s: two messages were
- * queued in dark wakes at 07:33:36 and 07:40:09 UTC, a deploy stopped the server
- * at 07:40:45 in another dark wake, and the next server started at 08:00:21 when
- * the lid opened. The sleep ledger lived in the old process's memory and nothing
- * recorded the twenty minutes no server ran, so the new server read the whole
- * wait as the resume path's (src/lib/sleep-ledger.ts).
+ * A message can be queued in a dark wake, the server stopped in a later one, and
+ * the next server started only when the machine is fully awake. If the sleep
+ * ledger lives only in the old process's memory and nothing records the time no
+ * server ran, the new server reads the whole wait as the resume path's and the
+ * send.resume alarm fires falsely (src/lib/sleep-ledger.ts).
  *
  * The guard: every out-of-path wait a delivery reads (OutOfPathWaits in
  * src/providers/delivery-latency.ts) is named here with the ledger that keeps it
@@ -97,33 +96,33 @@ describe('the sleep ledger across a restart', () => {
 
   const at = (iso: string) => Date.parse(iso)
 
-  it('the 2026-11-21 07:33 send reads its own few seconds, not 1,633 s', async () => {
+  it('a send queued before a sleep and a restart reads its awake time, not the whole wait', async () => {
     const f = files()
-    // The old server, up since 07:06.
-    boot(at('2026-11-21T07:06:08.000Z'))
+    // The old server, up for ten minutes before the send.
+    boot(at('2030-01-01T10:00:00.000Z'))
     await loadSleepLedger(f)
-    awake(at('2026-11-21T07:33:35.000Z') - wall)
-    const enqueuedAt = at('2026-11-21T07:33:36.539Z')
+    awake(at('2030-01-01T10:10:00.000Z') - wall)
+    const enqueuedAt = at('2030-01-01T10:10:01.500Z')
     awake(enqueuedAt - wall)
-    asleep(at('2026-11-21T07:40:06.000Z') - wall) // back to sleep, a dark wake at 07:40:06
-    awake(at('2026-11-21T07:40:45.000Z') - wall) // a deploy stops this server
+    asleep(at('2030-01-01T10:16:00.000Z') - wall) // back to sleep until the next dark wake
+    awake(at('2030-01-01T10:16:40.000Z') - wall) // this server stops here
     await flushSleepLedger()
 
-    // No server ran until the lid opened and the next one started at 08:00:21.
-    boot(at('2026-11-21T08:00:21.210Z'))
+    // No server runs until the next one starts.
+    boot(at('2030-01-01T10:36:00.000Z'))
     await loadSleepLedger(f)
-    awake(at('2026-11-21T08:00:48.939Z') - wall)
+    awake(at('2030-01-01T10:36:30.000Z') - wall)
 
     const waits: OutOfPathWaits = { slept: sleepIntervals, serverDown: serverDownIntervals }
-    const lat = deliveryLatency([{ id: 'qm-1795246409720-uoajc2', enqueuedAt: new Date(enqueuedAt).toISOString() }], wall, undefined, waits)
-    expect(lat.wallMs).toBe(1_632_400)
-    expect(lat.sleptMs).toBe(at('2026-11-21T07:40:06.000Z') - enqueuedAt) // 389 s, seen by the old server
+    const lat = deliveryLatency([{ id: 'qm-0000000000000-aaaaaa', enqueuedAt: new Date(enqueuedAt).toISOString() }], wall, undefined, waits)
+    expect(lat.wallMs).toBe(1_588_500)
+    expect(lat.sleptMs).toBe(at('2030-01-01T10:16:00.000Z') - enqueuedAt) // 358.5 s, seen by the old server
     // The old server's last stamp was at most ALIVE_STAMP_MS before it stopped.
-    expect(lat.serverDownMs).toBeGreaterThanOrEqual(at('2026-11-21T08:00:21.210Z') - at('2026-11-21T07:40:45.000Z'))
-    expect(lat.serverDownMs).toBeLessThanOrEqual(at('2026-11-21T08:00:21.210Z') - at('2026-11-21T07:40:45.000Z') + ALIVE_STAMP_MS)
-    // What is left is the time awake in a server: the dark wake and this server's 27 s.
-    expect(lat.deliveryMs).toBeLessThan(39_000 + 28_000 + ALIVE_STAMP_MS)
-    expect(lat.deliveryMs).toBeGreaterThan(27_000)
+    expect(lat.serverDownMs).toBeGreaterThanOrEqual(at('2030-01-01T10:36:00.000Z') - at('2030-01-01T10:16:40.000Z'))
+    expect(lat.serverDownMs).toBeLessThanOrEqual(at('2030-01-01T10:36:00.000Z') - at('2030-01-01T10:16:40.000Z') + ALIVE_STAMP_MS)
+    // What is left is the time awake in a server: the dark wake and this server's 30 s.
+    expect(lat.deliveryMs).toBeLessThan(40_000 + 30_000 + ALIVE_STAMP_MS)
+    expect(lat.deliveryMs).toBeGreaterThan(29_000)
   })
 
   it('reads back the sleep an earlier server saw', async () => {
@@ -200,7 +199,7 @@ describe('the sleep ledger across a restart', () => {
 })
 
 describe('deliveryLatency with no server running', () => {
-  const T = Date.parse('2026-11-21T07:40:09.899Z')
+  const T = Date.parse('2030-01-01T10:00:00.000Z')
   const span = (s: number, e: number) => (from: number, to: number) =>
     Math.min(to, e) > Math.max(from, s) ? [{ start: Math.max(from, s), end: Math.min(to, e) }] : []
 

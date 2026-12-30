@@ -40,13 +40,13 @@ describe('Walnut Health for an update that waits long', () => {
     expect(audienceOf(item as never)).toBe('health')
   })
 
-  // 2026-12-14: a sleeping laptop's dark-wake links (daemon-update-wait.ts DARK_WAKE_LINK_MS). Every
+  // A sleeping laptop makes short dark-wake links (daemon-update-wait.ts DARK_WAKE_LINK_MS). Every
   // kind Health carries, a new one too: none is raised while the link may be a dark wake's.
   it('no wait kind is raised while the host may be napping, an item up is held; a day behind still is raised', async () => {
     const kinds = (Object.keys(WAIT_HEALTH) as DaemonUpdateWaitKind[]).filter((k) => WAIT_HEALTH[k] !== null)
     expect(kinds.length).toBeGreaterThan(0)
     for (const kind of kinds) {
-      const w: DaemonUpdateWait = { kind, why: 'waiting: an update was tried 385 s ago', since: T, expected: 'build-new' }
+      const w: DaemonUpdateWait = { kind, why: 'waiting: an update was tried 300 s ago', since: T, expected: 'build-new' }
       noteDaemonUpdateWait(`nap-${kind}`, w, T + WAIT_HEALTH[kind]! + 60_000, { napping: true })
       // The same wait on an awake link is raised: the gate is what holds it.
       noteDaemonUpdateWait(`awake-${kind}`, w, T + WAIT_HEALTH[kind]! + 60_000)
@@ -90,7 +90,7 @@ describe('Walnut Health for an update that waits long', () => {
   })
 
   it('a connected host that reads no wait for a sweep while its update still waits keeps its item (no raise and recover loop)', async () => {
-    // The real gap: SSH makes its decision again every minute (clearUpgradeRecheck), the host network
+    // The gap: SSH makes its decision again every minute (clearUpgradeRecheck), the host network
     // updater says "the host is not connected" for a round and settles 20 s after a reconnect.
     noteDaemonUpdateWait('busybox', postponed, T + LONG_POSTPONE_MS)
     await vi.waitFor(() => expect(raised).toHaveLength(1), { timeout: 10_000 })
@@ -115,7 +115,7 @@ describe('Walnut Health for an update that waits long', () => {
     expect(raised.map((i) => i.host).sort()).toEqual(raisedKinds.map((k) => `h-${k}`).sort())
   })
 
-  // 2026-12-03: home-pc, held by its setting (autofix: false), ran a week-old build and nothing said so.
+  // A host held by its setting (autofix: false) must not run an old build without Health saying so.
   it('class guard: a host a day behind reaches Health whatever it waits for, every kind of wait in the source included', async () => {
     const kinds = Object.keys(WAIT_CLOCKS) as DaemonUpdateWaitKind[]
     expect(kinds).toEqual(expect.arrayContaining(['held', 'turned-off', 'shared', 'no-binary', 'postponed']))
@@ -126,24 +126,24 @@ describe('Walnut Health for an update that waits long', () => {
   })
 
   it('a host held by its setting: nothing before a day behind, then one item across new builds, recovered when it runs the build', async () => {
-    const held = (expected: string, since: number): DaemonUpdateWait => ({ kind: 'held', why: 'the host\'s setting says autofix: false, so it is updated only on request (host_daemon_update homebox)', since, expected, behindSince: T })
-    noteDaemonUpdateWait('homebox', held('b1', T), T + BEHIND_HEALTH_MS - 60_000)
+    const held = (expected: string, since: number): DaemonUpdateWait => ({ kind: 'held', why: 'the host\'s setting says autofix: false, so it is updated only on request (host_daemon_update box-one)', since, expected, behindSince: T })
+    noteDaemonUpdateWait('box-one', held('b1', T), T + BEHIND_HEALTH_MS - 60_000)
     await settle()
     expect(raised).toEqual([])
-    noteDaemonUpdateWait('homebox', held('b1', T), T + BEHIND_HEALTH_MS)
+    noteDaemonUpdateWait('box-one', held('b1', T), T + BEHIND_HEALTH_MS)
     await vi.waitFor(() => expect(raised).toHaveLength(1), { timeout: 10_000 })
     const item = raised[0]!
-    expect(item.title).toBe('The Walnut server on homebox has been behind this Walnut\'s build for over a day')
-    expect(String(item.body)).toContain('host_daemon_update homebox updates it now and leaves its setting as it is')
+    expect(item.title).toBe('The Walnut server on box-one has been behind this Walnut\'s build for over a day')
+    expect(String(item.body)).toContain('host_daemon_update box-one updates it now and leaves its setting as it is')
     expect(audienceOf(item as never)).toBe('health')
     // A newer build of this server (its wait clock starts over): the same item, not a new one.
-    for (let i = 1; i <= 3; i++) noteDaemonUpdateWait('homebox', held(`b${i + 1}`, T + BEHIND_HEALTH_MS + i * 3600_000), T + BEHIND_HEALTH_MS + i * 3600_000)
+    for (let i = 1; i <= 3; i++) noteDaemonUpdateWait('box-one', held(`b${i + 1}`, T + BEHIND_HEALTH_MS + i * 3600_000), T + BEHIND_HEALTH_MS + i * 3600_000)
     await settle()
     expect(raised).toHaveLength(1)
     // Updated on request: it runs the build, and the item recovers at once.
-    endUpdateWait('homebox')
-    noteDaemonUpdateWait('homebox', null, T + 2 * BEHIND_HEALTH_MS)
-    await vi.waitFor(() => expect(recovered.at(-1)).toEqual([daemonUpdateWaitKey('homebox')]), { timeout: 10_000 })
+    endUpdateWait('box-one')
+    noteDaemonUpdateWait('box-one', null, T + 2 * BEHIND_HEALTH_MS)
+    await vi.waitFor(() => expect(recovered.at(-1)).toEqual([daemonUpdateWaitKey('box-one')]), { timeout: 10_000 })
   })
 
   it('a host removed from the config recovers its item and loses its clocks', async () => {

@@ -103,11 +103,11 @@ describe('hostProblemOf: one problem per host, by priority', () => {
     expect(q).toMatchObject({ type: 'connect', kind: 'unknown', retryable: true, hint: '' })
     expect(q).not.toHaveProperty('retryAt')
   })
-  // 2026-11-04: an offline PC read only "Reaching home-pc through the host network" for hours:
-  // each dial of the loop (phase tunnel) hid the reason the one before had failed.
+  // Each dial of the loop (phase tunnel) must keep the reason the one before it failed. Otherwise an
+  // offline host reads only "Reaching box-one through the host network" and the cause stays hidden.
   it('a dial of the reconnect loop is still reconnecting, with the last failure', () => {
-    const offline = st({ phase: 'tunnel', lastError: 'home-pc is not online on the host network: this machine could not reach it', lastKind: 'unreachable', lastHint: 'Is home-pc on?', reconnectSince: NOW - 60_000 })
-    expect(hostProblemOf(offline)).toMatchObject({ type: 'reconnecting', kind: 'unreachable', hint: 'Is home-pc on?', since: NOW - 60_000 })
+    const offline = st({ phase: 'tunnel', lastError: 'box-one is not online on the host network: this machine could not reach it', lastKind: 'unreachable', lastHint: 'Is box-one on?', reconnectSince: NOW - 60_000 })
+    expect(hostProblemOf(offline)).toMatchObject({ type: 'reconnecting', kind: 'unreachable', hint: 'Is box-one on?', since: NOW - 60_000 })
     // A first connect's step, with no failure before it, is no problem.
     expect(hostProblemOf(st({ phase: 'tunnel' }))).toBeNull()
   })

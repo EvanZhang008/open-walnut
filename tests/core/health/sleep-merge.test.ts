@@ -148,10 +148,10 @@ describe('assembleNight', () => {
   })
 
   it('keeps an afternoon nap apart from the main night and labels it', () => {
-    const samples = [...watchNight(), s(WATCH, '2026-09-21T14:00:00-04:00', '2026-09-21T14:45:00-04:00', 1)]
+    const samples = [...watchNight(), s(WATCH, '2026-09-21T14:00:00-04:00', '2026-09-21T15:00:00-04:00', 1)]
     const night = assembleNight('2026-09-21', samples, defaultRank([WATCH]))!
     expect(night.asleepMin).toBe(470)
-    expect(night.naps).toEqual([{ start: '2026-09-21T14:00:00-04:00', end: '2026-09-21T14:45:00-04:00', asleepMin: 45 }])
+    expect(night.naps).toEqual([{ start: '2026-09-21T14:00:00-04:00', end: '2026-09-21T15:00:00-04:00', asleepMin: 60 }])
   })
 
   it('joins sleep separated by less than 60 minutes into one night', () => {
@@ -207,7 +207,7 @@ describe('assembleNight', () => {
   })
 
   it('a 70 min awake stretch the Watch recorded stays inside the night and counts as awake', () => {
-    // The gate's fragmented night: without the rule the 04:10 to 07:00 part became a "nap".
+    // Without the rule, the sleep after a long recorded awake stretch would be split off as a "nap".
     const samples = [
       s(WATCH, '2026-09-20T23:00:00-04:00', '2026-09-21T03:00:00-04:00', 3),
       s(WATCH, '2026-09-21T03:00:00-04:00', '2026-09-21T04:10:00-04:00', 2),
@@ -234,9 +234,9 @@ describe('assembleNight', () => {
     expect(split.naps).toHaveLength(1)
   })
 
-  it('an unrecorded 70 min hole is reported on the night, so a 03:00 wake is never stated as fact', () => {
-    // The gate's case: nothing at all between 03:00 and 04:10. Not joined (Apple documents
-    // no rule for joining across a recording gap), but the night says the gap is there.
+  it('an unrecorded 70 min hole is reported on the night, so the wake time before it is never stated as fact', () => {
+    // No samples at all between the two parts. They are not joined (Apple documents
+    // no rule for joining across a recording gap), but the night reports the gap.
     const night = assembleNight('2026-09-21', [
       s(WATCH, '2026-09-20T23:00:00-04:00', '2026-09-21T03:00:00-04:00', 3),
       s(WATCH, '2026-09-21T04:10:00-04:00', '2026-09-21T07:00:00-04:00', 3),
@@ -259,7 +259,7 @@ describe('assembleNight', () => {
       side: 'before', start: '2026-09-21T00:30:00-04:00', end: '2026-09-21T01:40:00-04:00', min: 70, unrecordedMin: 70, otherSleepMin: 90,
     }])
     // Seven hours after the wake, and an evening nap filed under the previous date: no gap.
-    const afternoon = assembleNight('2026-09-21', [...watchNight(), s(WATCH, '2026-09-21T14:00:00-04:00', '2026-09-21T14:45:00-04:00', 1)], defaultRank([WATCH]))!
+    const afternoon = assembleNight('2026-09-21', [...watchNight(), s(WATCH, '2026-09-21T14:00:00-04:00', '2026-09-21T15:00:00-04:00', 1)], defaultRank([WATCH]))!
     expect(afternoon.unrecordedGaps).toBeUndefined()
     expect(afternoon.caveat).toBeUndefined()
     const evening = assembleNight('2026-09-21', [s(WATCH, '2026-09-20T21:00:00-04:00', '2026-09-20T22:00:00-04:00', 1), ...watchNight()], defaultRank([WATCH]))!
@@ -276,11 +276,11 @@ describe('assembleNight', () => {
   it('a night with In Bed samples only is reported: in-bed span, asleep unknown, with a caveat', () => {
     const PHONE = 'com.apple.health.00000000-TEST-PHONE'
     const night = assembleNight('2026-09-24', [
-      { start: at('2026-09-23T23:30:00-04:00'), end: at('2026-09-24T07:15:00-04:00'), code: 0, key: PHONE, bundle: PHONE, name: 'Test Phone', tz: TZ },
+      { start: at('2026-09-23T23:00:00-04:00'), end: at('2026-09-24T07:00:00-04:00'), code: 0, key: PHONE, bundle: PHONE, name: 'Test Phone', tz: TZ },
     ], rankNewestFirst([PHONE])([PHONE]))!
     expect(night).toMatchObject({
-      status: 'in_bed_only', inBedMin: 465, asleepMin: null, awakeMin: null, awakenings: null, stages: null,
-      bedtime: '2026-09-23T23:30:00-04:00', wake: '2026-09-24T07:15:00-04:00', efficiency: null,
+      status: 'in_bed_only', inBedMin: 480, asleepMin: null, awakeMin: null, awakenings: null, stages: null,
+      bedtime: '2026-09-23T23:00:00-04:00', wake: '2026-09-24T07:00:00-04:00', efficiency: null,
       primarySource: { bundleId: PHONE, name: 'Test Phone' },
     })
     expect(night.caveat).toMatch(/Only time in bed was recorded/)

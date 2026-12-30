@@ -67,25 +67,25 @@ describe('parsePreflight + readinessProblems', () => {
   })
 
   it('a PC whose sessions run in WSL: the line names that Linux, and each command runs from PowerShell into it', () => {
-    // 2026-11-03: home-pc said "not installed on home-pc" with a bash line; on Windows that reads as PowerShell.
+    // A line that names only box-one (not the Linux inside box-one) with a bash command would be read as PowerShell on Windows.
     const p = parsePreflight({ claude: { found: false }, compiler: { found: false }, dtach: { found: false }, packageManager: 'apt-get', platform: 'linux', wsl: 'Ubuntu' })!
     expect(p.wsl).toBe('Ubuntu')
-    expect(readinessProblems(p, { hostLabel: 'home-pc' })).toEqual([
-      { kind: 'claude_missing', message: "Claude Code is not installed on home-pc's Ubuntu (WSL).", commands: ['wsl -d Ubuntu -- bash -lc "curl -fsSL https://claude.ai/install.sh | bash"'] },
-      { kind: 'compiler_missing', message: "No C compiler on home-pc's Ubuntu (WSL), so its terminals will not survive a disconnect.", commands: ['wsl -d Ubuntu -- bash -lc "sudo apt-get update && sudo apt-get install -y gcc libc6-dev"'] },
+    expect(readinessProblems(p, { hostLabel: 'box-one' })).toEqual([
+      { kind: 'claude_missing', message: "Claude Code is not installed on box-one's Ubuntu (WSL).", commands: ['wsl -d Ubuntu -- bash -lc "curl -fsSL https://claude.ai/install.sh | bash"'] },
+      { kind: 'compiler_missing', message: "No C compiler on box-one's Ubuntu (WSL), so its terminals will not survive a disconnect.", commands: ['wsl -d Ubuntu -- bash -lc "sudo apt-get update && sudo apt-get install -y gcc libc6-dev"'] },
     ])
     // A distribution it cannot name: the default one, said as Linux.
     const unnamed = parsePreflight({ claude: { found: false }, compiler: { found: true, name: 'cc' }, dtach: { found: true }, wsl: 'WSL' })!
-    expect(readinessProblems(unnamed, { hostLabel: 'home-pc' })[0]).toEqual({
-      kind: 'claude_missing', message: "Claude Code is not installed on home-pc's Linux (WSL).", commands: ['wsl -- bash -lc "curl -fsSL https://claude.ai/install.sh | bash"'],
+    expect(readinessProblems(unnamed, { hostLabel: 'box-one' })[0]).toEqual({
+      kind: 'claude_missing', message: "Claude Code is not installed on box-one's Linux (WSL).", commands: ['wsl -- bash -lc "curl -fsSL https://claude.ai/install.sh | bash"'],
     })
     // This computer's own banner is never re-worded.
     expect(readinessProblems(unnamed, { local: true })[0]!.commands).toEqual([INSTALL])
     // Signing in runs from this Mac over ssh: never wrapped in wsl.
     const signedOut = parsePreflight({ claude: { found: true, kind: 'native', version: '2.1.312', auth: 'not-logged-in' }, compiler: { found: true, name: 'cc' }, dtach: { found: true }, platform: 'linux', wsl: 'Ubuntu' })!
-    expect(readinessProblems(signedOut, { hostLabel: 'home-pc', sshTarget: 'home-pc' }).map((x) => x.commands)).toEqual([['ssh -t home-pc claude']])
+    expect(readinessProblems(signedOut, { hostLabel: 'box-one', sshTarget: 'box-one' }).map((x) => x.commands)).toEqual([['ssh -t box-one claude']])
     // A failed fix's own command runs in WSL too.
-    expect(withFixState(readinessProblems(unnamed, { hostLabel: 'home-pc' }), unnamed, undefined, [
+    expect(withFixState(readinessProblems(unnamed, { hostLabel: 'box-one' }), unnamed, undefined, [
       { action: 'install-claude-native', ok: false, finishedAt: 1, text: 'x', command: 'curl -fsSL https://claude.ai/install.sh | bash' },
     ])[0]!.commands).toEqual(['wsl -- bash -lc "curl -fsSL https://claude.ai/install.sh | bash"'])
   })
@@ -322,8 +322,8 @@ describe('refreshHostReadiness', () => {
     expect(healthy.send).toHaveBeenCalledTimes(2)
 
     const sick = fakeConn(NPM_NO_NODE)
-    await refreshHostReadiness('marina', { getConnection: () => sick.conn, now })
-    await refreshHostReadiness('marina', { getConnection: () => sick.conn, now })
+    await refreshHostReadiness('boxtwo', { getConnection: () => sick.conn, now })
+    await refreshHostReadiness('boxtwo', { getConnection: () => sick.conn, now })
     expect(sick.send).toHaveBeenCalledTimes(2)
   })
 })
@@ -452,15 +452,15 @@ describe('claude_outdated and claude_not_logged_in', () => {
     ])
     // No floor: nothing is sent, nothing is compared.
     const plain = fakeConn(READY)
-    await refreshHostReadiness('marina', { getConnection: () => plain.conn, hostContext: async () => ({ label: 'marina', sshTarget: 'marina', floor: null }) })
+    await refreshHostReadiness('boxtwo', { getConnection: () => plain.conn, hostContext: async () => ({ label: 'boxtwo', sshTarget: 'boxtwo', floor: null }) })
     expect(plain.send).toHaveBeenCalledWith('host.preflight', {}, expect.any(Number))
   })
 
   it('a PC on a daemon older than its own wsl field: the probed WSL kernel still puts the line and command in WSL', async () => {
     const missing = { ok: true, claude: { found: false }, compiler: { found: true, name: 'cc' }, dtach: { found: true }, platform: 'linux' }
-    const ctx = async () => ({ label: 'home-pc', sshTarget: 'home-pc', floor: null, wsl: 'WSL' })
+    const ctx = async () => ({ label: 'box-one', sshTarget: 'box-one', floor: null, wsl: 'WSL' })
     const old = await refreshHostReadiness('pc', { getConnection: () => fakeConn(missing).conn, hostContext: ctx, autofix: false })
-    expect(old?.problems).toEqual([{ kind: 'claude_missing', message: "Claude Code is not installed on home-pc's Linux (WSL).", commands: ['wsl -- bash -lc "curl -fsSL https://claude.ai/install.sh | bash"'] }])
+    expect(old?.problems).toEqual([{ kind: 'claude_missing', message: "Claude Code is not installed on box-one's Linux (WSL).", commands: ['wsl -- bash -lc "curl -fsSL https://claude.ai/install.sh | bash"'] }])
     // The daemon's own word wins over the probe.
     clearHostReadiness()
     const named = await refreshHostReadiness('pc', { getConnection: () => fakeConn({ ...missing, wsl: 'Ubuntu' }).conn, hostContext: ctx, autofix: false })

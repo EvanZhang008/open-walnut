@@ -1,8 +1,8 @@
 /**
- * A thing a task handed the node above it to put before the user is not asked of him again by the
- * task (src/core/handed-asks.ts; 2026-12-01: a task asked its VP to tell the user to lock the phone
- * and tap approve, the VP told him in chat, and the task's turn-end status put the same on his Needs
- * you). The pure parts, and a guard that every place a status ask is written goes through it.
+ * A thing a task handed the node above it to put before the user is not asked of the user again by the
+ * task (src/core/handed-asks.ts): once the node above has the ask, the task's turn-end status must not
+ * put the same ask on the user's Needs you a second time. The pure parts, and a guard that every place
+ * a status ask is written goes through it.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -18,7 +18,7 @@ const task = (id: string, extra: Partial<Task> = {}) => ({ id, title: `Task ${id
 const TASKS = [task('vp-1', { org_role: 'lead' } as never), task('parent-1'), task('me', { parent_task_id: 'parent-1' }), task('peer-1')]
 const byId = new Map(TASKS.map((t) => [t.id, t] as const))
 const row = (id: string, to: string, extra: Partial<SessionRequest> = {}): SessionRequest => ({
-  id, fromSessionId: 'sid-me', toTaskId: to, preview: 'Please tell the user to lock the phone', status: 'replied', createdAt: '2026-12-01T07:00:00Z', deadlineAt: 0, ...extra,
+  id, fromSessionId: 'sid-me', toTaskId: to, preview: 'Please tell the user to close the shed', status: 'replied', createdAt: '2026-12-01T07:00:00Z', deadlineAt: 0, ...extra,
 }) as SessionRequest
 
 describe('the asks a task handed the nodes above it', () => {
@@ -39,7 +39,7 @@ describe('the asks a task handed the nodes above it', () => {
 
   it('a needs that names a handed ask is stored as a wait on that node; a name of no handed ask is dropped', () => {
     const handed = handedAsksFrom([row('rq-000000000001', 'vp-1')], new Set(['sid-me']), byId.get('me')!, byId, NOW)
-    const needs: StatusReport = { state: 'needs', ask: 'Lock the phone and tap approve once', ask_more: 'x', at: '2026-12-01T07:59:00Z', same_as_request: 'rq-000000000001', next: 'import the passwords' }
+    const needs: StatusReport = { state: 'needs', ask: 'Close the shed and set the oven timer once', ask_more: 'x', at: '2026-12-01T07:59:00Z', same_as_request: 'rq-000000000001', next: 'water the beds' }
     const r = handedReport(needs, handed)
     expect(r.state).toBe('waiting')
     // Never 'lead': a task with no parent waiting on its lead reads as the user's own wait.
@@ -48,8 +48,8 @@ describe('the asks a task handed the nodes above it', () => {
     expect(Object.keys(r).filter((k) => /^ask|^same_as|^needs_since/.test(k))).toEqual([])
     expect(r.ask).toBeUndefined()
     expect(r.same_as_request).toBeUndefined()
-    expect(r.handed_ask).toEqual({ request: 'rq-000000000001', taskId: 'vp-1', ask: 'Lock the phone and tap approve once' })
-    expect(r.next).toBe('import the passwords')
+    expect(r.handed_ask).toEqual({ request: 'rq-000000000001', taskId: 'vp-1', ask: 'Close the shed and set the oven timer once' })
+    expect(r.next).toBe('water the beds')
     const kept = handedReport({ ...needs, same_as_request: 'rq-00000000000f' }, handed)
     expect(kept.state).toBe('needs')
     expect(kept.same_as_request).toBeUndefined()

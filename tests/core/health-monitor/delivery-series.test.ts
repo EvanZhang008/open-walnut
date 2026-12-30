@@ -150,7 +150,7 @@ describe('logDeliveryLatency feeds the turn the series and its slowest delivery'
   })
 
   it('a send that arrived during the start alone reads as resume in the health series', () => {
-    // 1fd07654's route line: in at 09:37:49 with its start still in flight, written mid-turn at 09:38:56.
+    // ab0017cd's route line: in at 09:37:49 with its start still in flight, written mid-turn at 09:38:56.
     const s = fakeSession({ inFlight: true, settledAtMs: 0 })
     now = at('09:38:56.554')
     log.call(runner, 'sid-route', 'mid-turn', [row('qm-route', at('09:37:49.814'))], s)

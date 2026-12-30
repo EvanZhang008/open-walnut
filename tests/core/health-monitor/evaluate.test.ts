@@ -18,9 +18,9 @@ const T0 = Date.parse('2026-11-08T12:00:00Z')
 
 describe('signature', () => {
   it('folds ids, numbers, times, paths and quoted values, keeping the words', () => {
-    expect(foldMessage('[api] GET /api/sessions/3ccf06d9-dbdd-49a1-ab98-1537944f64d4/supervision FAILED after 30ms'))
+    expect(foldMessage('[api] GET /api/sessions/ab0029cd-1111-4111-a111-000000000029/supervision FAILED after 30ms'))
       .toBe('[api] GET /api/sessions/<id>/supervision FAILED after #ms')
-    expect(foldMessage('task muudy83e-d669 moved at 2026-11-08T08:17:15.231Z')).toBe('task <id> moved at <time>')
+    expect(foldMessage('task mab111cd-a111 moved at 2026-11-08T08:17:15.231Z')).toBe('task <id> moved at <time>')
     expect(foldMessage('read /tmp/open-walnut/streams/x.jsonl failed')).toBe('read <path> failed')
     expect(foldMessage('host "clouddev" refused')).toBe('host "…" refused')
   })
@@ -35,7 +35,7 @@ describe('signature', () => {
   })
 
   it('two lines differing only in their ids are one kind; different words are two', () => {
-    const a = signatureKey('browser', '[api] PATCH /api/tasks/35bad6c0-e9b2-57d2-a774-06e70ac68eec FAILED after 124ms')
+    const a = signatureKey('browser', '[api] PATCH /api/tasks/ab0023cd-1111-5111-a111-000000000023 FAILED after 124ms')
     const b = signatureKey('browser', '[api] PATCH /api/tasks/11111111-e9b2-57d2-a774-06e70ac68eec FAILED after 8ms')
     expect(a).toBe(b)
     expect(signatureKey('session', 'JSONL read via daemon failed')).not.toBe(signatureKey('session', 'gateway relay refused'))

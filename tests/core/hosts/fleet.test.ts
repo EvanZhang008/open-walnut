@@ -39,11 +39,11 @@ vi.mock('../../../src/core/usage/cost-report.js', () => ({
   },
 }))
 vi.mock('../../../src/core/usage/collection.js', () => ({
-  responseUsageStore: () => ({ rollup: {}, database: {}, timezone: 'America/Los_Angeles' }),
+  responseUsageStore: () => ({ rollup: {}, database: {}, timezone: 'UTC' }),
 }))
 // A host's profile probe writes in the background, after the read that started it returned: counted,
-// so no test ends with one still to land in the next test's emptied home (2026-12-02, a loaded run:
-// the previous test's probe wrote devbox's profile just after this file's beforeEach removed it).
+// so no test ends with one still to land in the next test's emptied home (on a loaded machine a
+// late probe can write devbox's profile just after this file's beforeEach removed it).
 const probeWrites = vi.hoisted(() => ({ running: 0 }))
 vi.mock('../../../src/core/hosts/host-profile.js', async (orig) => {
   const real = await orig<typeof import('../../../src/core/hosts/host-profile.js')>()

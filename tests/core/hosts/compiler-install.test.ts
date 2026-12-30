@@ -1,8 +1,8 @@
 /**
  * The command Walnut names for installing a C compiler fits the host's package manager.
- * 2026-11-03: Settings told an Ubuntu machine (a Windows PC's WSL) to run `sudo yum install -y
- * gcc`, because the hint listed yum first for every Linux. The last block keeps every other
- * place from naming a package-manager command itself.
+ * An Ubuntu host has no yum, so a hint that lists `sudo yum install -y gcc` first for every Linux
+ * gives it a command that cannot run. The last block keeps every other place from naming a
+ * package-manager command itself.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -41,7 +41,7 @@ describe('the Remote Hosts line for a host with no compiler', () => {
   })
 
   it('an Ubuntu host is told apt-get, never yum', () => {
-    const problems = readinessProblems(parsePreflight(ubuntu)!, { local: false, prebuiltDtach: false, hostLabel: 'home-pc' })
+    const problems = readinessProblems(parsePreflight(ubuntu)!, { local: false, prebuiltDtach: false, hostLabel: 'box-one' })
     const line = problems.find((p) => p.kind === 'compiler_missing')
     expect(line?.commands).toEqual(['sudo apt-get update && sudo apt-get install -y gcc libc6-dev'])
   })

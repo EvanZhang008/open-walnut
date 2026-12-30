@@ -26,12 +26,12 @@ describe('custom metrics', () => {
 
   it('an alarm only for an entry with a threshold, held for its minutes, a fix task by default', () => {
     const defs = customAlarmDefs([
-      { id: 'deploy-wait', title: 'Deploy queue wait', command: 'x', unit: 'min', alarm: { comparison: '>', threshold: 60, minutes: 15 }, owner_task: 'mw72orri-1' },
+      { id: 'deploy-wait', title: 'Deploy queue wait', command: 'x', unit: 'min', alarm: { comparison: '>', threshold: 60, minutes: 15 }, owner_task: 'mtest0a1-1' },
       { id: 'free-slots', command: 'y', alarm: { comparison: '<', threshold: 1 } },
       { id: 'just-a-number', command: 'z' },
     ])
     expect(defs.map((d) => d.id)).toEqual(['custom.deploy-wait', 'custom.free-slots'])
-    expect(defs[0]).toMatchObject({ metric: 'custom.deploy-wait', stat: 'max', evaluationPeriods: 15, datapointsToAlarm: 15, ownerTask: 'mw72orri-1', action: { then: 'fix-task' } })
+    expect(defs[0]).toMatchObject({ metric: 'custom.deploy-wait', stat: 'max', evaluationPeriods: 15, datapointsToAlarm: 15, ownerTask: 'mtest0a1-1', action: { then: 'fix-task' } })
     expect(defs[1]).toMatchObject({ stat: 'min', comparison: '<', evaluationPeriods: 15, title: 'free-slots' })
   })
 

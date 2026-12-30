@@ -1,14 +1,13 @@
 /**
  * A machine found in ~/.ssh/config that has joined the host network is listed once, as the
- * joined machine. 2026-11-03: Remote Hosts showed `studio-mac 10.20.30.40 · Not connected` (from
- * ~/.ssh/config) above the joined Studio-MacBook, Connected: the same Mac twice, and the
- * user read it as a join that did not work.
+ * joined machine. Listing both the ~/.ssh/config row (Not connected) and the joined row
+ * (Connected) would show the same machine twice and make a working join look failed.
  *
  * Only the list leaves it out: the config keeps the row (its sessions, server and settings),
  * and a save from the editor writes it back as it was.
  *
  * Real: config.yaml in a temp Walnut home, getConfig, the GET /api/hosts/net route on a real
- * HTTP server. The data is the shape the Mac had that day (documentation addresses here).
+ * HTTP server. The data is invented: private and documentation addresses.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -30,7 +29,7 @@ import { recordDirectory } from '../../../src/core/frequent-dirs.js'
 const MAC = 'a'.repeat(64)
 const PC = 'b'.repeat(64)
 const hosts = () => ({
-  'studio-mac': { hostname: '10.20.30.40', user: 'sam', discovered: true, enabled: true, shell_setup: 'source ~/.profile' },
+  'studio-mac': { hostname: '10.20.30.40', user: 'alice', discovered: true, enabled: true, shell_setup: 'source ~/.profile' },
   'Studio-MacBook': { hostname: 'Studio-MacBook.walnut-net.invalid', label: 'Studio-MacBook', transport: 'net', endpoint: MAC, enabled: true },
   'home-pc': { hostname: 'home-pc.walnut-net.invalid', label: 'home-pc', transport: 'net', endpoint: PC, enabled: true },
   devbox: { hostname: 'dev.example.com', user: 'me', enabled: true },
@@ -51,7 +50,7 @@ describe('joinedTwins', () => {
   })
 
   it('an address only kept from an earlier network, a public IPv4, loopback or link-local names no machine', () => {
-    // 192.168.1.10: where the Mac once reached it (a cafe), not one of its own addresses now.
+    // 192.168.1.10 is only in `addrs` (kept from an earlier network), not in `self`, so it does not match.
     const h = {
       ...hosts(), nas: { hostname: '192.168.1.10', discovered: true }, router: { hostname: '203.0.113.69', discovered: true },
       vm: { hostname: '127.0.0.1', discovered: true }, ll: { hostname: 'fe80::1', discovered: true },
@@ -135,11 +134,11 @@ describe('GET /api/hosts/net and the config', () => {
   })
 
   it('a folder used on the found row before the join is offered on the joined machine, once', async () => {
-    await recordDirectory('/Users/sam/code/app', 'studio-mac')
-    await recordDirectory('/Users/sam/code/app', 'Studio-MacBook')
-    await recordDirectory('/Users/sam/notes', 'studio-mac')
+    await recordDirectory('/Users/alice/code/app', 'studio-mac')
+    await recordDirectory('/Users/alice/code/app', 'Studio-MacBook')
+    await recordDirectory('/Users/alice/notes', 'studio-mac')
     const dirs = (await computeLaunchOptions()).dirs.map((d) => `${d.host}:${d.cwd}`).sort()
-    expect(dirs).toEqual(['Studio-MacBook:/Users/sam/code/app', 'Studio-MacBook:/Users/sam/notes'])
+    expect(dirs).toEqual(['Studio-MacBook:/Users/alice/code/app', 'Studio-MacBook:/Users/alice/notes'])
   })
 
   it('names the found row as the joined machine, and the config keeps it with its settings', async () => {

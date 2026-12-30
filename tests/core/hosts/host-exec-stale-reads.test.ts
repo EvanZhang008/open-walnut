@@ -1,9 +1,9 @@
 /**
  * A loop that reads a host job which can no longer change is told so, once
- * (src/core/hosts/host-exec-stale-reads.ts). 2026-11-21, health alarm log.spike:19jarl4: a session's
- * `until walnut tools call host_exec_read ... | grep -q '"running":false'` never matched the CLI's
- * indented JSON; it read a finished clouddev job every 20 s for an hour, then got 404 unknown_job
- * for half an hour more.
+ * (src/core/hosts/host-exec-stale-reads.ts). A shell loop such as
+ * `until walnut tools call host_exec_read ... | grep -q '"running":false'` never matches the CLI's
+ * indented JSON, so without a notice it keeps reading a finished job, and keeps going after the
+ * host forgets the job and answers 404 unknown_job.
  *
  * Also the class guard: every place that reads a job for a caller reports to the watch, and a new
  * place that reads a job fails here until it is classified.
@@ -17,7 +17,7 @@ import path from 'node:path'
 const daemon = vi.hoisted(() => ({ replies: [] as Array<Record<string, unknown>> }))
 vi.mock('../../../src/core/hosts/host-exec.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/core/hosts/host-exec.js')>()),
-  callerOf: async () => ({ sid: 'sid-loop', taskId: 'task-loop', taskTitle: 'Loop', host: 'mac-b' }),
+  callerOf: async () => ({ sid: 'sid-loop', taskId: 'task-loop', taskTitle: 'Loop', host: 'box-two' }),
   targetHost: async (h: string) => h,
   grantFor: async () => undefined,
   dial: async () => ({}),
@@ -39,7 +39,7 @@ beforeEach(() => {
 afterEach(() => { resetStaleReadsForTest(); vi.useRealTimers() })
 const tick = () => vi.setSystemTime(Date.now() + 20_000)
 
-const job = (over: Partial<JobReadSeen> = {}): JobReadSeen => ({ sid: 's1', taskId: 't1', host: 'clouddev', jobId: 'hx-a', state: 'ended', offset: 99, readTo: 99, exitCode: 0, ...over })
+const job = (over: Partial<JobReadSeen> = {}): JobReadSeen => ({ sid: 's1', taskId: 't1', host: 'box-one', jobId: 'hx-a', state: 'ended', offset: 99, readTo: 99, exitCode: 0, ...over })
 
 describe('the stale-read watch', () => {
   it('an ended job read the same way again and again: its session is told once', () => {
@@ -108,7 +108,7 @@ describe('the stale-read watch', () => {
 
   it('the notice names the job, how it ended, and the trap', () => {
     const ended = staleReadNotice(job(), 5, 100_000, true)
-    expect(ended).toContain('hx-a on clouddev')
+    expect(ended).toContain('hx-a on box-one')
     expect(ended).toContain('exit 0')
     expect(ended).toContain('"running": false, with a space')
     expect(ended).toContain('stop that loop')
@@ -119,18 +119,18 @@ describe('the stale-read watch', () => {
 })
 
 describe('host_exec_read feeds the watch', () => {
-  it('the 2026-11-21 loop: an ended job read every 20 s at offset 99, then 404 unknown_job, is told once', async () => {
-    for (let i = 0; i <= STALE_READ_REPEATS; i++) { tick(); await readHostJob({ host: 'clouddev', job_id: 'hx-6da9', offset: 99, wait_ms: 10_000 }, 'sid-loop') }
+  it('a polling loop: an ended job read every 20 s at offset 99, then 404 unknown_job, is told once', async () => {
+    for (let i = 0; i <= STALE_READ_REPEATS; i++) { tick(); await readHostJob({ host: 'box-one', job_id: 'hx-0001', offset: 99, wait_ms: 10_000 }, 'sid-loop') }
     expect(told).toHaveLength(1)
-    expect(told[0].seen).toMatchObject({ sid: 'sid-loop', taskId: 'task-loop', host: 'clouddev', jobId: 'hx-6da9', state: 'ended', offset: 99 })
-    daemon.replies = Array.from({ length: 10 }, () => ({ ok: false, code: 'unknown_job', error: 'no job hx-6da9 on this host' }))
-    for (let i = 0; i < 10; i++) { tick(); await expect(readHostJob({ host: 'clouddev', job_id: 'hx-6da9', offset: 99 }, 'sid-loop')).rejects.toMatchObject({ status: 404 }) }
+    expect(told[0].seen).toMatchObject({ sid: 'sid-loop', taskId: 'task-loop', host: 'box-one', jobId: 'hx-0001', state: 'ended', offset: 99 })
+    daemon.replies = Array.from({ length: 10 }, () => ({ ok: false, code: 'unknown_job', error: 'no job hx-0001 on this host' }))
+    for (let i = 0; i < 10; i++) { tick(); await expect(readHostJob({ host: 'box-one', job_id: 'hx-0001', offset: 99 }, 'sid-loop')).rejects.toMatchObject({ status: 404 }) }
     expect(told).toHaveLength(1)
   })
 
   it('a job only ever answered 404 is told after the repeats', async () => {
     daemon.replies = Array.from({ length: 10 }, () => ({ ok: false, code: 'unknown_job', error: 'no job' }))
-    for (let i = 0; i <= STALE_READ_REPEATS; i++) { tick(); await readHostJob({ host: 'clouddev', job_id: 'hx-gone' }, 'sid-loop').catch(() => {}) }
+    for (let i = 0; i <= STALE_READ_REPEATS; i++) { tick(); await readHostJob({ host: 'box-one', job_id: 'hx-gone' }, 'sid-loop').catch(() => {}) }
     expect(told).toHaveLength(1)
     expect(told[0].seen.state).toBe('gone')
   })

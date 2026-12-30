@@ -9,10 +9,10 @@ import { quietSuppresses } from '../../../src/core/quiet/quiet-state.js'
 import type { QuietState } from '../../../src/core/event-types.js'
 
 const rows: Record<string, ScopeTask> = {
-  interview: { id: 'interview', project: 'Personal' },
-  mock: { id: 'mock', project: 'Personal', parent_task_id: 'interview' },
-  mockDeep: { id: 'mockDeep', project: 'Personal', parent_task_id: 'mock' },
-  upgrade: { id: 'upgrade', project: 'Acme Infra' },
+  seedList: { id: 'seedList', project: 'Garden' },
+  beds: { id: 'beds', project: 'Garden', parent_task_id: 'seedList' },
+  bedsDeep: { id: 'bedsDeep', project: 'Garden', parent_task_id: 'beds' },
+  shelfLabels: { id: 'shelfLabels', project: 'Village Library' },
   inbox: { id: 'inbox', project: '' },
   loopA: { id: 'loopA', project: 'X', parent_task_id: 'loopB' },
   loopB: { id: 'loopB', project: 'X', parent_task_id: 'loopA' },
@@ -21,24 +21,24 @@ const lookup = (id: string) => rows[id]
 
 describe('taskInScope', () => {
   it('holds a named task and its subtasks at any depth, nothing else', () => {
-    const scope = { tasks: ['interview'] }
-    expect(taskInScope(scope, 'interview', lookup)).toBe(true)
-    expect(taskInScope(scope, 'mockDeep', lookup)).toBe(true)
-    expect(taskInScope(scope, 'upgrade', lookup)).toBe(false)
+    const scope = { tasks: ['seedList'] }
+    expect(taskInScope(scope, 'seedList', lookup)).toBe(true)
+    expect(taskInScope(scope, 'bedsDeep', lookup)).toBe(true)
+    expect(taskInScope(scope, 'shelfLabels', lookup)).toBe(false)
     expect(taskInScope(scope, undefined, lookup)).toBe(false)
   })
 
   it('holds the tasks of a named project, case-insensitively, the Inbox included', () => {
-    expect(taskInScope({ projects: ['acme infra'] }, 'upgrade', lookup)).toBe(true)
+    expect(taskInScope({ projects: ['village library'] }, 'shelfLabels', lookup)).toBe(true)
     expect(taskInScope({ projects: [''] }, 'inbox', lookup)).toBe(true)
-    expect(taskInScope({ projects: [''] }, 'interview', lookup)).toBe(false)
+    expect(taskInScope({ projects: [''] }, 'seedList', lookup)).toBe(false)
     // The Inbox is one project whichever way a row spells it.
     expect(taskInScope({ projects: ['Inbox'] }, 'inbox', lookup)).toBe(true)
   })
 
   it('stops on a parent cycle and on an unknown task', () => {
     expect(taskInScope({ tasks: ['zzz'] }, 'loopA', lookup)).toBe(false)
-    expect(taskInScope({ tasks: ['interview'] }, 'missing', lookup)).toBe(false)
+    expect(taskInScope({ tasks: ['seedList'] }, 'missing', lookup)).toBe(false)
   })
 
   it('normalizes what it stores: trimmed, de-duplicated, capped, junk dropped', () => {
@@ -53,15 +53,15 @@ describe('quietSuppresses with a scope', () => {
   const state = (...holds: object[]): QuietState => ({ active: true, allowPermissions: true, holds: holds as QuietState['holds'] })
 
   it('lets a task inside the scope through and holds the rest', () => {
-    const q = state(hold({ scope: { tasks: ['interview'] } }))
-    expect(quietSuppresses(q, { taskId: 'mock', lookup })).toBe(false)
-    expect(quietSuppresses(q, { taskId: 'upgrade', lookup })).toBe(true)
+    const q = state(hold({ scope: { tasks: ['seedList'] } }))
+    expect(quietSuppresses(q, { taskId: 'beds', lookup })).toBe(false)
+    expect(quietSuppresses(q, { taskId: 'shelfLabels', lookup })).toBe(true)
     expect(quietSuppresses(q, {})).toBe(true)
   })
 
   it('needs every live hold to let it through', () => {
-    const q = state(hold({ scope: { tasks: ['interview'] } }), { source: 'user', since: 2 })
-    expect(quietSuppresses(q, { taskId: 'interview', lookup })).toBe(true)
+    const q = state(hold({ scope: { tasks: ['seedList'] } }), { source: 'user', since: 2 })
+    expect(quietSuppresses(q, { taskId: 'seedList', lookup })).toBe(true)
   })
 
   it('keeps permission asks as before: through unless a hold forbids them', () => {

@@ -1,10 +1,10 @@
 /**
  * This Walnut's tunnel is placed on a machine, never on another name of it (expose/placement.ts machineKeyOf).
  *
- * 2026-12-03: `clouddev` (the host network row, "New big clouddev") and `newdev` (a row found in
- * ~/.ssh/config) are one box and one daemon. The provider's always-on pattern matched only newdev's
- * hostname, so the tunnel was placed on newdev; the host server runs only under the machine's own
- * name (manager.ts `another-name`), so nothing ever carried it there and it stayed on this computer.
+ * Example: `boxone` (the host network row, "Garden boxone") and `boxtwo` (a row found in
+ * ~/.ssh/config) are one box and one daemon. The provider's always-on pattern matches only boxtwo's
+ * hostname, so the tunnel could be placed on boxtwo; the host server runs only under the machine's own
+ * name (manager.ts `another-name`), so nothing would carry it there and it would stay on this computer.
  * Every reader of the placement (GET /api/expose, the runtime's handover, each host server's
  * settings) must name the machine.
  */
@@ -34,15 +34,15 @@ const lookup = (id: string) => (id === def.id ? def : null)
 
 const HOSTS = {
   // The machine's own row: joined the host network, named by the person, its hostname matches nothing.
-  clouddev: { hostname: 'clouddev.walnut-net.invalid', label: 'New big clouddev', transport: 'net', endpoint: 'd'.repeat(64), enabled: true, discovered: false },
+  boxone: { hostname: 'boxone.walnut-net.invalid', label: 'Garden boxone', transport: 'net', endpoint: 'd'.repeat(64), enabled: true, discovered: false },
   // The same machine, found in ~/.ssh/config: only its hostname matches the provider's pattern.
-  newdev: { hostname: 'always-on-box.example.test', user: 'dev', port: 22, enabled: true, discovered: true, connect: 'yes' },
+  boxtwo: { hostname: 'always-on-box.example.test', user: 'dev', port: 22, enabled: true, discovered: true, connect: 'yes' },
 }
 const NET = { enabled: true }
 const EXPOSE = { enabled: true, provider: def.id, options: { name: 'acme-demo' } }
 
 function twins(rows: Record<string, unknown> = HOSTS, net: unknown = NET): void {
-  __setDaemonTwinsForTest([{ aliases: ['clouddev', 'newdev'], rows: rows as never }], net as never)
+  __setDaemonTwinsForTest([{ aliases: ['boxone', 'boxtwo'], rows: rows as never }], net as never)
 }
 
 afterEach(() => { __setDaemonTwinsForTest(null) })
@@ -50,40 +50,40 @@ afterEach(() => { __setDaemonTwinsForTest(null) })
 describe('the tunnel goes to the machine, not to another name of it', () => {
   it('placed by the provider\'s pattern: the machine\'s own name, listed once', () => {
     twins()
-    expect(alwaysOnHosts(def, HOSTS as never, NET)).toEqual(['clouddev'])
-    expect(exposePlacement(undefined, def, HOSTS as never, NET)).toEqual({ where: 'host', hostKey: 'clouddev', label: 'New big clouddev', auto: true })
-    expect(exposePlaces(undefined, def, HOSTS as never, NET).map((p) => [p.id, p.alwaysOn])).toEqual([['clouddev', true], ['here', false]])
+    expect(alwaysOnHosts(def, HOSTS as never, NET)).toEqual(['boxone'])
+    expect(exposePlacement(undefined, def, HOSTS as never, NET)).toEqual({ where: 'host', hostKey: 'boxone', label: 'Garden boxone', auto: true })
+    expect(exposePlaces(undefined, def, HOSTS as never, NET).map((p) => [p.id, p.alwaysOn])).toEqual([['boxone', true], ['here', false]])
   })
 
   it('picked under the other name: the machine', () => {
     twins()
-    expect(exposePlacement('newdev', def, HOSTS as never, NET)).toMatchObject({ where: 'host', hostKey: 'clouddev', auto: false })
+    expect(exposePlacement('boxtwo', def, HOSTS as never, NET)).toMatchObject({ where: 'host', hostKey: 'boxone', auto: false })
   })
 
   it('the machine\'s server carries it, the other name carries nothing', () => {
     twins()
     const config = { hosts: HOSTS as never, net: NET, expose: EXPOSE }
     const off = hostServerSettingsFrom(undefined)
-    expect(withThisWalnutTunnel('clouddev', off, config, lookup)).toMatchObject({ enabled: true, carriesTunnel: true })
-    expect(withThisWalnutTunnel('newdev', off, config, lookup).carriesTunnel).toBeUndefined()
-    expect(hostServerSettingsOf('clouddev', config, lookup)).toMatchObject({ carriesTunnel: true })
+    expect(withThisWalnutTunnel('boxone', off, config, lookup)).toMatchObject({ enabled: true, carriesTunnel: true })
+    expect(withThisWalnutTunnel('boxtwo', off, config, lookup).carriesTunnel).toBeUndefined()
+    expect(hostServerSettingsOf('boxone', config, lookup)).toMatchObject({ carriesTunnel: true })
   })
 
   it('with the provider not registered yet, only the machine keeps what it carries', () => {
     twins()
     const config = { hosts: HOSTS as never, net: NET, expose: EXPOSE }
     const off = hostServerSettingsFrom(undefined)
-    expect(withThisWalnutTunnel('clouddev', off, config, () => null).keepAsConfigured).toBeTruthy()
-    expect(withThisWalnutTunnel('newdev', off, config, () => null).keepAsConfigured).toBeUndefined()
-    const picked = { ...config, expose: { ...EXPOSE, run_on: 'newdev' } }
-    expect(withThisWalnutTunnel('clouddev', off, picked, () => null).keepAsConfigured).toBeTruthy()
-    expect(withThisWalnutTunnel('newdev', off, picked, () => null).keepAsConfigured).toBeUndefined()
+    expect(withThisWalnutTunnel('boxone', off, config, () => null).keepAsConfigured).toBeTruthy()
+    expect(withThisWalnutTunnel('boxtwo', off, config, () => null).keepAsConfigured).toBeUndefined()
+    const picked = { ...config, expose: { ...EXPOSE, run_on: 'boxtwo' } }
+    expect(withThisWalnutTunnel('boxone', off, picked, () => null).keepAsConfigured).toBeTruthy()
+    expect(withThisWalnutTunnel('boxtwo', off, picked, () => null).keepAsConfigured).toBeUndefined()
   })
 
   it('with the host network off, the SSH name is the one the machine goes by, and carries it', () => {
     const net = { enabled: false }
     twins(HOSTS, net)
-    expect(exposePlacement(undefined, def, HOSTS as never, net)).toMatchObject({ where: 'host', hostKey: 'newdev' })
+    expect(exposePlacement(undefined, def, HOSTS as never, net)).toMatchObject({ where: 'host', hostKey: 'boxtwo' })
   })
 
   it('a pair found later never moves the tunnel to another machine', () => {
@@ -98,8 +98,8 @@ describe('the tunnel goes to the machine, not to another name of it', () => {
   })
 
   it('two rows that are not one machine each stay themselves', () => {
-    expect(exposePlacement(undefined, def, HOSTS as never, NET)).toMatchObject({ where: 'host', hostKey: 'newdev' })
-    expect(exposePlacement('clouddev', def, HOSTS as never, NET)).toMatchObject({ where: 'host', hostKey: 'clouddev' })
+    expect(exposePlacement(undefined, def, HOSTS as never, NET)).toMatchObject({ where: 'host', hostKey: 'boxtwo' })
+    expect(exposePlacement('boxone', def, HOSTS as never, NET)).toMatchObject({ where: 'host', hostKey: 'boxone' })
   })
 })
 
@@ -117,7 +117,7 @@ describe('a pair found or dropped places the tunnel again', () => {
     if (!on) return
     for (const [self, selfId, other, otherId] of [['one', A, 'two', B], ['two', B, 'one', A]]) {
       await fs.writeFile(path.join(HOST_PROFILES_DIR, `${self}.json`), JSON.stringify({ host: self,
-        sameDaemon: { [other]: { self: `net:${selfId}`, other: `net:${otherId}`, at: '2026-12-03T00:00:00.000Z' } } }))
+        sameDaemon: { [other]: { self: `net:${selfId}`, other: `net:${otherId}`, at: '2026-01-01T00:00:00.000Z' } } }))
     }
   }
   const seen = vi.fn()

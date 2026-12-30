@@ -1,8 +1,8 @@
 /**
  * A session's view file is written at most once every VIEW_WRITE_GAP_MS (src/core/history-view-snapshot.ts).
  *
- * 2026-12-10: a session at work got its whole view (about 1 MB) written again for each of its
- * turns: 28 to 71 writes and 33 to 71 MB in ten minutes on the live server, for about ten sessions.
+ * A view holds the whole session and can be large, so writing it again for each turn of a busy
+ * session costs far more disk writes than the new rows are worth.
  * Pinned here: the saves of a gap are one write, an open in this process reads the newest all
  * along, the newest reaches the file when the gap is up, when memory lets the view go and when
  * the server stops, and a rewind's delete is not undone by a write that waited.
@@ -136,9 +136,9 @@ describe('a session\'s view file between its writes', () => {
 });
 
 /**
- * A restart does not start a view's gap anew (2026-12-11): the live server restarts dozens of
- * times a day, and each start wrote every working session's view again seconds after the stop's
- * flush had written it (21 MB a start). The gap counts from the file's own time.
+ * A restart does not start a view's gap anew: a server can restart often, and each start would
+ * otherwise write every active session's view again right after the stop's flush had written it.
+ * The gap counts from the file's own time.
  */
 describe('a view file an earlier process wrote', () => {
   /** The restart: this process's memory and write times are gone, the files stay. */

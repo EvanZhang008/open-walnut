@@ -227,9 +227,9 @@ describe('noteHome: the record on disk', () => {
 })
 
 /**
- * 2026-11-27: a copy of the person's data served by a plain `walnut web` wrote to his real accounts,
- * as an ephemeral server did. A hand-made copy on this machine whose original is served here too
- * keeps its account doors closed (web/server.ts); the person's real Walnut is never shut by it.
+ * A copied data dir served by a plain `walnut web` could write to the accounts of the original,
+ * just as an ephemeral server could. A hand-made copy on this machine whose original is served here
+ * too keeps its account doors closed (web/server.ts); the original Walnut is never shut by it.
  */
 describe('copyOfLiveHomeOnThisMachine: a data dir copied by hand on this machine', () => {
   let base: string

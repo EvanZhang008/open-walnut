@@ -3,8 +3,8 @@
  * kind of hidden note that takes a reply out of the chat (lib/hidden-from-chat.ts SENT_BACK_WORDS) is
  * named on the history row (`sentBackFor`) and has its own words on the fold.
  *
- * On 2026-12-16 the fold of a reply the readback check held, whose draft was in
- * Chinese, said "not in your language", the only kind the chat knew. Class guard: a new
+ * The fold must name the check that held the reply: a reply held by the readback check must not say
+ * "not in your language", whatever language its draft is in. Class guard: a new
  * SENT_BACK_FOR_ words constant anywhere in src fails until it is a kind of SENT_BACK_WORDS, and a new
  * kind fails the web build until its fold has words (a Record over the kinds).
  */
@@ -27,13 +27,13 @@ const AT = '2026-12-16T19:00:02.000Z'
 const NOTES: Record<SentBackKind, string[]> = {
   language: [replyLanguageStopReason('Talk to the user in Chinese.'), replyLanguageStopReason('Talk to the user in Chinese.', true)],
   // A retired check's notes, as transcripts written then still hold them.
-  threads: [`${hidden.HIDDEN_FROM_CHAT_MARK} This ${hidden.SENT_BACK_FOR_THREADS}, and a line here is on no thread: he never reads it. Write no word about this note.write the ack line.`],
+  threads: [`${hidden.HIDDEN_FROM_CHAT_MARK} This ${hidden.SENT_BACK_FOR_THREADS}, and a line here is on no thread: the user never reads it. Write no word about this note.write the ack line.`],
   thread_list: [
     `${hidden.HIDDEN_FROM_CHAT_MARK} Your reply ${hidden.SENT_BACK_FOR_THREAD_LIST}, lines of thread ids and states. Write the reply again whole.`,
     `${hidden.HIDDEN_FROM_CHAT_MARK} Your reply ${hidden.SENT_BACK_FOR_THREAD_LIST}: that list is only thread ids and states.`,
   ],
-  // The words of the readback check's note until 2026-12-23: it takes no reply out any more (shown-reply-stays-guard.test.ts).
-  readback: [`${hidden.HIDDEN_FROM_CHAT_MARK} The reply you just wrote ${hidden.SENT_BACK_FOR_READBACK}, so the user does not see it: they read only the reply you write next. Walnut readback: Your reply gives a cause ("because of a lease timeout"), and nothing was read.`],
+  // The words of the readback check's note from when it still took replies out: it takes none out any more (shown-reply-stays-guard.test.ts).
+  readback: [`${hidden.HIDDEN_FROM_CHAT_MARK} The reply you just wrote ${hidden.SENT_BACK_FOR_READBACK}, so the user does not see it: they read only the reply you write next. Walnut readback: Your reply gives a cause ("because of an oven timer"), and nothing was read.`],
 }
 
 function walk(dir: string, out: string[] = []): string[] {
@@ -82,8 +82,8 @@ describe('every kind of sent-back note is named (guard)', () => {
 })
 
 describe('the history row says why its reply was sent back', () => {
-  // The 2026-12-16 reply: Chinese with a task chip and a path, held by the readback check for a cause.
-  const held = '我新开了一个子任务 <task-ref id="t-1" label="lease timeout"/>。开它的原因：今天一共出现 7 次。'
+  // A non-English reply with a task chip and a stated cause: its text must come through unchanged for every kind.
+  const held = '我新建了一个子任务 <task-ref id="t-1" label="oven timer"/>。新建的原因：烤箱定时器没有重置。'
   const transcript = (note: string) => [
     JSON.stringify({ type: 'user', uuid: 'u1', parentUuid: null, timestamp: '2026-12-16T19:00:00.000Z', message: { role: 'user', content: 'what happened?' } }),
     JSON.stringify({ type: 'assistant', uuid: 'a1', parentUuid: 'u1', timestamp: '2026-12-16T19:00:01.000Z', message: { id: 'm1', role: 'assistant', content: [{ type: 'text', text: held }] } }),

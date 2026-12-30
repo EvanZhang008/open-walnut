@@ -1,10 +1,9 @@
 /**
  * A host's Walnut server is said to be not running, stopped or not started only on the host's own
  * word: a check that got no answer in time, or a link that was down, says only that
- * (src/core/host-server/status-unanswered.ts). 2026-12-11 17:47:18Z: host_get for a dev host said
- * "Its Walnut server is not running (stopped on an error)." while that server ran the whole time;
- * this Mac had just woken and the link was in an outage, and the reader passed it on as "the server
- * did not start".
+ * (src/core/host-server/status-unanswered.ts). Otherwise, right after this machine wakes with the
+ * link still down, host_get would say "Its Walnut server is not running (stopped on an error)." of a
+ * server that is running, and a reader would take it to mean the server did not start.
  *
  * Each producer of the host server view's `error` is driven with a link failure of every kind, and
  * every surface that reads the view (the fleet card behind host_get and host_list, its long-running
@@ -175,8 +174,8 @@ describe('every producer of the view\'s error, given a link failure, says no ans
 
   // Ratchet: a setup's link failure reaches Walnut Health only when the host was heard and still did
   // not answer. A quiet link (not a byte from it all the while) is the link's own check and alarm to
-  // judge (2026-12-16: on a phone hotspot every host's link stalled, and each stalled configure raised
-  // a Health error on top). Walks every kind, so a new one must be placed here.
+  // judge: when every host's link stalls at once, each stalled configure would otherwise raise a Health
+  // error on top. Walks every kind, so a new one must be placed here.
   for (const kind of LINK_FAILURE_KINDS) {
     for (const quiet of [false, true]) {
       const tells = kind === 'no-answer' && !quiet

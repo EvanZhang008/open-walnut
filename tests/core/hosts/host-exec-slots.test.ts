@@ -1,7 +1,7 @@
 /**
  * host_exec's caps (src/core/hosts/host-exec-slots.ts): a run that only waits (resumable) takes one
- * of its caller's places for waits and one of its host's, never one for work. 2026-12-09: clouddev's 8 places were held by
- * lands and test runs, two only waiting for a land's result, and 47 calls were refused busy.
+ * of its caller's places for waits and one of its host's, never one for work. Otherwise runs that only wait
+ * for a result could fill a host's places, and calls with real work would be refused as busy.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BESIDE_MAX_MS, MAX_CALLS_BESIDE_PER_HOST, MAX_CALLS_BESIDE_PER_TASK, MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST, MAX_WAITING_PER_TASK, besideSaid, capReached, placeFor, countRunning, holdersOf, holdersSaid, noteSeen, onHost, otherTasksRun, placeOwner, TEST_RUN_PREFIX, TRIGGER_CALLER_SID, refreshHostOnce, resetRefreshesForTest, running, type Slot } from '../../../src/core/hosts/host-exec-slots.js'
@@ -49,8 +49,8 @@ describe('host_exec places', () => {
     expect(capReached('else', 'big', true)).toBeNull()
   })
 
-  // 2026-12-12 host.busy{cap=task,host=clouddev}: the land link relay, a trigger's check acting for
-  // task mvovtlra-95b9, and that task's own session shared one task's places, and each starved the other.
+  // A trigger's check acts for a task. If it shared one set of places with that task's own sessions,
+  // each could starve the other (host.busy with cap=task), so the two are counted apart.
   it('a trigger\'s check has places of its own, apart from its task\'s sessions', () => {
     const session = { sid: 'sess-1', taskId: 'land' }
     const check = { sid: `${TRIGGER_CALLER_SID}relay`, taskId: 'land' }

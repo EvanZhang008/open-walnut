@@ -165,8 +165,8 @@ describe('an alarm that comes back goes to the task that fixed it', () => {
     expect(w.state.lastFix?.['session.hung']).toMatchObject({ taskId: 'fix-1', value: 4 })
     // An older state: the task only on the instance (fixTaskId), no lastFix.
     const old = world()
-    const inst = { ...ringing(def, T0, 4), fixTaskId: 'mxodvipl-73c7' }
-    old.exists.add('mxodvipl-73c7')
+    const inst = { ...ringing(def, T0, 4), fixTaskId: 'mab133cd-a133' }
+    old.exists.add('mab133cd-a133')
     await old.fixes.take(def, inst, 'crossed', T0, undefined)
     expect(old.opened).toHaveLength(0)
     expect(old.reopened[0]?.text).toContain('not recorded')

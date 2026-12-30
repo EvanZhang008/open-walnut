@@ -1,8 +1,8 @@
 /**
  * Which host_exec lines can show a password dialog on a Mac's screen
- * (src/core/hosts/host-exec-prompts.ts). 2026-11-03: `security show-keychain-info` and
- * `security find-generic-password` through host_exec each put a SecurityAgent dialog on
- * someone else's Mac (its login keychain was locked) and hung until stopped.
+ * (src/core/hosts/host-exec-prompts.ts). When a Mac's login keychain is locked,
+ * `security show-keychain-info` and `security find-generic-password` each open a
+ * SecurityAgent dialog and hang until stopped, so host_exec must refuse them.
  *
  * The line is read the way a shell reads it, so a path, a wrapper, a separator, a
  * command substitution or quotes do not hide the run, and a word that only contains
@@ -98,7 +98,7 @@ const NOT_RUNS: string[] = [
   '# security show-keychain-info',
   'bash ./build.sh',
   "sh -c 'security list-keychains'",
-  // Only an interpreter's own script text counts, never its other words (2026-11-03 review).
+  // Only an interpreter's own script text counts, never its other words.
   'python3 -m pytest tests/security',
   'pytest -k security tests/',
   'node x.js && git commit -m "fix security bug"',
@@ -148,7 +148,7 @@ describe('host_exec: a command that can show a password dialog', () => {
 })
 
 describe('host_exec: reading a line costs one pass', () => {
-  it('a chain of -exec words or wrappers is read in a moment (2026-11-03 review: 32 -exec words took over a second)', async () => {
+  it('a chain of -exec words or wrappers is read in a moment, however many words it has', async () => {
     const execs = (n: number) => `find . ${Array.from({ length: n }, () => '-exec').join(' ')} true`
     expect(promptRisk(execs(2000))).toBeNull()
     expect(promptRisk(`find . ${Array.from({ length: 2000 }, () => '-exec').join(' ')} security show-keychain-info \;`)?.what).toBe('security show-keychain-info')

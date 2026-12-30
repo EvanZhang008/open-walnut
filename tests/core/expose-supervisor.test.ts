@@ -130,7 +130,7 @@ describe('resolveRun', () => {
 describe('urlInLine', () => {
   const p = new RegExp(DEF.urlPattern)
   it('finds the URL inside a sentence and drops trailing punctuation', () => {
-    expect(urlInLine('Tunnel ready at https://me-acme-demo.example.test.', p)).toBe('https://me-acme-demo.example.test')
+    expect(urlInLine('Tunnel ready at https://box-one-demo.example.test.', p)).toBe('https://box-one-demo.example.test')
     expect(urlInLine('\u001b[32m(https://a.example.test)\u001b[0m', p)).toBe('https://a.example.test')
     expect(urlInLine('connecting...', p)).toBeNull()
   })
@@ -144,17 +144,17 @@ describe('ExposeSupervisor', () => {
     await h.sup.start(resolveRun(DEF, 5000), 5000)
     expect(h.sup.status().state).toBe('starting')
     expect(h.spawned[0]).toEqual({ command: '/usr/local/bin/faketunnel', args: ['create', '5000', '--name', 'acme-demo'] })
-    h.children[0]!.say('Your tunnel: https://me-acme-demo.example.test')
-    expect(h.sup.status()).toMatchObject({ state: 'connected', url: 'https://me-acme-demo.example.test', port: 5000 })
+    h.children[0]!.say('Your tunnel: https://box-one-demo.example.test')
+    expect(h.sup.status()).toMatchObject({ state: 'connected', url: 'https://box-one-demo.example.test', port: 5000 })
   })
 
   it('with a ready pattern, the URL alone is not connected; the ready line completes it, in either order', async () => {
     const def = { ...DEF, readyPattern: '\\bconnected\\b' }
     await h.sup.start(resolveRun(def, 5000), 5000)
-    h.children[0]!.say('   Public: https://me-acme-demo.example.test')
+    h.children[0]!.say('   Public: https://box-one-demo.example.test')
     expect(h.sup.status().state).toBe('starting')
     h.children[0]!.say('   Connected! Forwarding requests to http://localhost:5000')
-    expect(h.sup.status()).toMatchObject({ state: 'connected', url: 'https://me-acme-demo.example.test' })
+    expect(h.sup.status()).toMatchObject({ state: 'connected', url: 'https://box-one-demo.example.test' })
 
     await h.sup.start(resolveRun(def, 5000), 5000)
     h.children[1]!.say('Connected to the edge')
@@ -166,14 +166,14 @@ describe('ExposeSupervisor', () => {
   it('a sign-in line while connected is needs-sign-in; the ready line after the renewal brings it back', async () => {
     const def = { ...DEF, readyPattern: 'connected!' }
     await h.sup.start(resolveRun(def, 5000), 5000)
-    h.children[0]!.say('Public: https://me-acme-demo.example.test')
+    h.children[0]!.say('Public: https://box-one-demo.example.test')
     h.children[0]!.say('Connected! Forwarding requests')
     expect(h.sup.status().state).toBe('connected')
     h.children[0]!.say('Disconnected: socket closed')
     h.children[0]!.say('Your sign-in expired; connecting once it is renewed.')
     expect(h.sup.status()).toMatchObject({ state: 'needs-sign-in', hint: 'Sign in again, then press Retry.' })
     h.children[0]!.say('Reconnected!')
-    expect(h.sup.status()).toMatchObject({ state: 'connected', url: 'https://me-acme-demo.example.test' })
+    expect(h.sup.status()).toMatchObject({ state: 'connected', url: 'https://box-one-demo.example.test' })
     expect(h.sup.status().hint).toBeUndefined()
   })
 
@@ -235,7 +235,7 @@ describe('ExposeSupervisor', () => {
     expect(h.children[0]!.signals).toEqual(['SIGTERM'])
     expect(h.children).toHaveLength(2)
     expect(h.sup.status().state).toBe('starting')
-    h.children[1]!.say('https://me-acme-demo.example.test')
+    h.children[1]!.say('https://box-one-demo.example.test')
     expect(h.sup.status().state).toBe('connected')
   })
 
@@ -339,8 +339,8 @@ describe('ExposeSupervisor, a missing CLI it installs (installCommand)', () => {
     await flush()
     expect(h.children).toHaveLength(2)
     expect(h.sup.status().activity).toBeUndefined()
-    h.children[1]!.say('https://me-acme-demo.example.test')
-    expect(h.sup.status()).toMatchObject({ state: 'connected', url: 'https://me-acme-demo.example.test' })
+    h.children[1]!.say('https://box-one-demo.example.test')
+    expect(h.sup.status()).toMatchObject({ state: 'connected', url: 'https://box-one-demo.example.test' })
   })
 
   it('a failed install is missing, with its last line and the hint, and runs again on the next timed try by itself', async () => {
@@ -361,7 +361,7 @@ describe('ExposeSupervisor, a missing CLI it installs (installCommand)', () => {
     f.calls[1]!.resolve({ ok: true, output: '' })
     await flush()
     expect(h.children).toHaveLength(3)
-    h.children[2]!.say('https://me-acme-demo.example.test')
+    h.children[2]!.say('https://box-one-demo.example.test')
     expect(h.sup.status()).toMatchObject({ state: 'connected' })
   })
 
@@ -500,19 +500,19 @@ describe('ExposeSupervisor.hold, what a handover reads', () => {
     expect(h.sup.hold()).toEqual({})
     await h.sup.start(resolveRun(DEF, 5000), 5000)
     expect(h.sup.hold()).toEqual({})
-    h.children[0]!.say('https://me-acme-demo.example.test')
-    expect(h.sup.hold()).toEqual({ url: 'https://me-acme-demo.example.test' })
+    h.children[0]!.say('https://box-one-demo.example.test')
+    expect(h.sup.hold()).toEqual({ url: 'https://box-one-demo.example.test' })
     h.children[0]!.exit(1)
-    expect(h.sup.hold()).toEqual({ url: 'https://me-acme-demo.example.test' })
+    expect(h.sup.hold()).toEqual({ url: 'https://box-one-demo.example.test' })
     await h.sup.stop()
     expect(h.sup.hold()).toEqual({})
   })
 })
 
 describe('ExposeSupervisor.refresh: a plugin update that keeps the command', () => {
-  // 2026-11-02: the Tunnels plugin gained an install command, but a host server already running
-  // the tunnel kept the old definition (the command and arguments had not changed, so nothing
-  // restarted), and a colleague's Retry still read "Tunnels is not installed ... Install it with".
+  // An updated plugin can gain an install command while its command and arguments stay the same,
+  // so nothing restarts. A server already running the tunnel must still take the new definition,
+  // or a Retry keeps showing the old "not installed" message instead of running the install.
   const OLD: ExposeProviderDefinition = { ...DEF, title: 'Old tunnel' }
   const NEW: ExposeProviderDefinition = { ...DEF, title: 'Fake tunnel', installCommand: 'sh install.sh' }
   let f: ReturnType<typeof fakeInstall>
@@ -530,13 +530,13 @@ describe('ExposeSupervisor.refresh: a plugin update that keeps the command', () 
     expect(h.sup.status()).toMatchObject({ state: 'starting', activity: 'Installing Fake tunnel...' })
     f.calls[0]!.resolve({ ok: true, output: '' })
     await flush()
-    h.children[2]!.say('https://me-acme-demo.example.test')
+    h.children[2]!.say('https://box-one-demo.example.test')
     expect(h.sup.status()).toMatchObject({ state: 'connected' })
   })
 
   it('a running tunnel is left running, and the next start uses the new definition', async () => {
     await h.sup.start(resolveRun(OLD, 5000), 5000)
-    h.children[0]!.say('https://me-acme-demo.example.test')
+    h.children[0]!.say('https://box-one-demo.example.test')
     h.sup.refresh(resolveRun(NEW, 5000))
     expect(h.children).toHaveLength(1)
     expect(h.sup.status()).toMatchObject({ state: 'connected' })

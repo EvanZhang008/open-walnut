@@ -84,11 +84,10 @@ describe('the host sweep and an update that waits', () => {
     expect(recovered).toHaveLength(1)
   })
 
-  // 2026-12-14 (Walnut Health "Background errors keep happening"): a home laptop slept on battery
-  // with a dark wake every 10 to 17 min (pmset "DarkWake from Deep Idle ... 2 secs"); each wake's link
-  // lived 30 to 90 s and cut the update's upload, and its wait was raised though nothing was wrong.
+  // A laptop asleep on battery still has short dark wakes. The link each one opens can end before
+  // the update's upload does, so a long wait on such a link does not mean that anything is wrong.
   it('a long wait on a young link to a sleeping laptop is no news; a dev box on as young a link raises it', async () => {
-    conn.wait = { kind: 'cooldown', why: 'an update was tried 385 s ago', since: Date.now() - LONG_POSTPONE_MS - 60_000, expected: 'build-new' }
+    conn.wait = { kind: 'cooldown', why: 'an update was tried 300 s ago', since: Date.now() - LONG_POSTPONE_MS - 60_000, expected: 'build-new' }
     profile.kind = 'laptop'
     conn.connectedAt = Date.now() - 60_000
     for (let i = 0; i < 3; i++) await reportHostDownGauges()
@@ -116,12 +115,12 @@ describe('the host sweep and an update that waits', () => {
     profile.kind = 'laptop'
     profile.alwaysOn = true
     conn.connectedAt = Date.now() - 60_000
-    conn.wait = { kind: 'cooldown', why: 'an update was tried 385 s ago', since: Date.now() - LONG_POSTPONE_MS - 60_000, expected: 'build-new' }
+    conn.wait = { kind: 'cooldown', why: 'an update was tried 300 s ago', since: Date.now() - LONG_POSTPONE_MS - 60_000, expected: 'build-new' }
     await reportHostDownGauges()
     await vi.waitFor(() => expect(raised).toHaveLength(1), { timeout: 10_000 })
   })
 
-  it('a laptop just past the bound whose wait is still the dark-wake hold is not raised (the morning after a night asleep)', async () => {
+  it('a laptop just past the bound whose wait is still the dark-wake hold is not raised (the first link after a long sleep)', async () => {
     profile.kind = 'laptop'
     conn.connectedAt = Date.now() - DARK_WAKE_LINK_MS - 2_000
     conn.wait = { kind: 'postponed', why: `waiting: ${DARK_WAKE_HOLD_WHY}`, since: Date.now() - LONG_POSTPONE_MS - 60_000, expected: 'build-new' }
@@ -133,7 +132,7 @@ describe('the host sweep and an update that waits', () => {
   it('a sleeping laptop awake on an old link raises its long wait', async () => {
     profile.kind = 'laptop'
     conn.connectedAt = Date.now() - DARK_WAKE_LINK_MS - 1_000
-    conn.wait = { kind: 'cooldown', why: 'an update was tried 385 s ago', since: Date.now() - LONG_POSTPONE_MS - 60_000, expected: 'build-new' }
+    conn.wait = { kind: 'cooldown', why: 'an update was tried 300 s ago', since: Date.now() - LONG_POSTPONE_MS - 60_000, expected: 'build-new' }
     await reportHostDownGauges()
     await vi.waitFor(() => expect(raised).toHaveLength(1), { timeout: 10_000 })
   })
@@ -141,7 +140,7 @@ describe('the host sweep and an update that waits', () => {
   it('a sleeping laptop a day behind is still raised, dark wake or not', async () => {
     profile.kind = 'laptop'
     conn.connectedAt = Date.now() - 30_000
-    conn.wait = { kind: 'cooldown', why: 'an update was tried 385 s ago', since: Date.now() - LONG_POSTPONE_MS - 60_000, behindSince: Date.now() - BEHIND_HEALTH_MS - 60_000, expected: 'build-new' }
+    conn.wait = { kind: 'cooldown', why: 'an update was tried 300 s ago', since: Date.now() - LONG_POSTPONE_MS - 60_000, behindSince: Date.now() - BEHIND_HEALTH_MS - 60_000, expected: 'build-new' }
     await reportHostDownGauges()
     await vi.waitFor(() => expect(raised).toHaveLength(1), { timeout: 10_000 })
     expect(raised[0]).toMatchObject({ title: 'The Walnut server on Dev box has been behind this Walnut\'s build for over a day' })
@@ -159,8 +158,8 @@ describe('the host sweep and an update that waits', () => {
 
 describe('the host sweep and a host that stays down', () => {
   it('a dial that runs after a failure keeps the host down, with the failure as its evidence, until it connects', async () => {
-    // 2026-12-04: home-pc away for a day, re-dialled every 3 minutes, 30 s in `tunnel` each time:
-    // a sweep inside a dial read 0 and the alarm cleared while the PC was still away.
+    // A host that stays away is dialled again and again, and each dial spends a while in `tunnel`:
+    // a sweep inside a dial must not read 0, or the alarm clears while the host is still away.
     conn.connected = false
     conn.phase = 'failed'
     conn.error = 'connect ETIMEDOUT 10.0.0.9:22'

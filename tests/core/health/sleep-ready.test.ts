@@ -49,8 +49,9 @@ describe('health:sleep-ready', () => {
   })
 
   it('an upload in the middle of the night never calls a half night ready', () => {
-    // First half of the night, uploaded at 03:30 during a bathroom trip: the last
-    // asleep sample is 90 minutes old, but it is not morning yet.
+    // The fixture is cut to its first two samples. The newest one passes the
+    // 30 minute age rule, but the upload is before the morning cutoff, so
+    // `ready` must not fire.
     const half = watchNight('2026-09-20', '2026-09-21').slice(0, 2)
     ingestHealthSync(rawBatch('sleep', half), { now: at('2026-09-21T03:30:00-04:00') })
     expect(fired).toEqual([])
@@ -72,8 +73,9 @@ describe('health:sleep-ready', () => {
   })
 
   it('an In-Bed-only night (an iPhone with no Watch) fires ready, not missing', () => {
-    const inBed = [sleepSample('2026-09-20T23:15:00-04:00', '2026-09-21T07:00:00-04:00', 0, APP)]
-    ingestHealthSync(rawBatch('sleep', inBed), { now: at('2026-09-21T07:40:00-04:00') })
+    // Synthetic input: one eight hour block from midnight, stage 0 (In Bed) only.
+    const syntheticBlock = [sleepSample('2026-09-21T00:00:00-04:00', '2026-09-21T08:00:00-04:00', 0, APP)]
+    ingestHealthSync(rawBatch('sleep', syntheticBlock), { now: at('2026-09-21T08:40:00-04:00') })
     expect(fired).toEqual([{ date: '2026-09-21', status: 'ready' }])
     expect(checkSleepReady(at('2026-09-21T10:30:00-04:00'), { atMissingCheck: true })).toBeNull()
     expect(fired).toHaveLength(1)

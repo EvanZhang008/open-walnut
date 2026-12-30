@@ -888,8 +888,8 @@ export async function activate(walnut) {
   });
 
   it('a clean load of a plugin with no sync loop retires its error cards; a sync plugin\'s wait for the tick', async () => {
-    // The live feed held "Virtual Teammate needs a newer Walnut" for a day after the
-    // newer Walnut had loaded it fine: with no sync() there was no later success point.
+    // A plugin with no sync() has no later success point, so a clean load must retire its
+    // error cards. Otherwise a "needs a newer Walnut" card stays after a newer Walnut loads it.
     const { upsertNotification, listNotifications } = await import('../../src/core/notifications/store.js');
     const card = (pluginId: string) => upsertNotification({
       kind: 'operation-error', severity: 'error', title: `${pluginId} failed to load`,

@@ -85,7 +85,7 @@ beforeEach(async () => {
   fs.writeFileSync(MEMORY_FILE, '# Memory\n- deploy with the script\n')
   write('Projects/Release plan.md', '---\nid: n_rel01\ntitle: Release plan\n---\nShip on Friday.')
   write('Projects/Retro.md', '# Retro\nThe build broke twice.')
-  write('health/Checkup.md', '# Checkup\nBlood test.')
+  write('garden/Seeding.md', '# Seeding\nWater beds.')
   write('.obsidian/workspace.md', 'editor state')
   write('_attachment/scan.md', 'ocr text')
   write('Projects/diagram.png', 'binary')
@@ -110,22 +110,22 @@ afterEach(() => { fs.rmSync(daemonDir, { recursive: true, force: true }) })
 describe('what a host keeps', () => {
   it('everything unless the user turned it off, the same for every target', () => {
     for (const key of ['devbox', 'companion']) expect(hostKeepFor({} as Config, key)).toEqual({ notes: true, notesExclude: [], memory: true, skills: true, attachments: true })
-    const c = { hosts: { devbox: { hostname: 'h', keep: { notes: false, notes_exclude: [' /health/ ', '', 'finance'], skills: false } } } } as unknown as Config
+    const c = { hosts: { devbox: { hostname: 'h', keep: { notes: false, notes_exclude: [' /garden/ ', '', 'finance'], skills: false } } } } as unknown as Config
     // No notes, no pictures of them.
-    expect(hostKeepFor(c, 'devbox')).toEqual({ notes: false, notesExclude: ['health', 'finance'], memory: true, skills: false, attachments: false })
+    expect(hostKeepFor(c, 'devbox')).toEqual({ notes: false, notesExclude: ['garden', 'finance'], memory: true, skills: false, attachments: false })
     expect(hostKeepFor(c, 'oldbox').notes).toBe(true)
     const pics = { hosts: { devbox: { hostname: 'h', keep: { attachments: false } } } } as unknown as Config
     expect(hostKeepFor(pics, 'devbox')).toMatchObject({ notes: true, attachments: false })
   })
 
   it('note text only: no dot folders, no pictures, nothing over 1 MB, none left out', async () => {
-    const entries = await noteEntries(['health'])
+    const entries = await noteEntries(['garden'])
     expect(entries.map((e) => e.k).sort()).toEqual(['Projects/Release plan.md', 'Projects/Retro.md', '_attachment/scan.md'])
     const plan = entries.find((e) => e.k === 'Projects/Release plan.md')!
     expect(plan.h).toBe(sha12(fs.readFileSync(path.join(NOTES_DIR, 'Projects/Release plan.md'), 'utf8')))
     expect(plan.m).toMatchObject({ title: 'Release plan', id: 'n_rel01' })
     expect(entries.find((e) => e.k === 'Projects/Retro.md')!.m).toMatchObject({ title: 'Retro' })
-    expect((await noteEntries([])).map((e) => e.k)).toContain('health/Checkup.md')
+    expect((await noteEntries([])).map((e) => e.k)).toContain('garden/Seeding.md')
   })
 })
 
@@ -148,21 +148,21 @@ describe('a round', () => {
     await syncHostReplica(target)
     calls = []
     write('Projects/Retro.md', '# Retro\nThird time lucky.')
-    fs.rmSync(path.join(NOTES_DIR, 'health/Checkup.md'))
+    fs.rmSync(path.join(NOTES_DIR, 'garden/Seeding.md'))
     await syncHostReplica(target)
     const put = calls.find((c) => c.cmd === 'replica.put')!
     expect((put.params.files as Array<{ k: string }>).map((f) => f.k)).toEqual(['Projects/Retro.md'])
     expect(read('note_read', { path: 'Projects/Retro' })).toMatchObject({ ok: true, result: { content: '# Retro\nThird time lucky.' } })
-    expect(read('note_read', { path: 'health/Checkup' })).toMatchObject({ ok: false, error: { code: 'not_found' } })
+    expect(read('note_read', { path: 'garden/Seeding' })).toMatchObject({ ok: false, error: { code: 'not_found' } })
   })
 
   it('a folder left out, and a kind turned off, are removed from the host', async () => {
     await syncHostReplica(target)
-    config = { hosts: { devbox: { hostname: 'h', keep: { notes_exclude: ['health'], skills: false } } } } as unknown as Config
+    config = { hosts: { devbox: { hostname: 'h', keep: { notes_exclude: ['garden'], skills: false } } } } as unknown as Config
     calls = []
     await syncHostReplica(target)
     // A note left out is the Mac's: never "not found" here.
-    expect(read('note_read', { path: 'health/Checkup' })).toMatchObject({ ok: false, error: { code: 'needs_leader', detail: { why: 'not_kept_here' } } })
+    expect(read('note_read', { path: 'garden/Seeding' })).toMatchObject({ ok: false, error: { code: 'needs_leader', detail: { why: 'not_kept_here' } } })
     // A kind turned off answers needs-the-Mac, never "not found" or nothing.
     expect(read('skill_read', { dirName: 'deploy' })).toMatchObject({ ok: false, error: { code: 'needs_leader', detail: { why: 'not_kept_here' } } })
     // No skill is left there: only the mark that the user turned them off.
@@ -203,8 +203,8 @@ describe('a round', () => {
   })
 
   it('the companion\'s keep settings are cloud_bridge.keep, the same shape and defaults', () => {
-    const c = { cloud_bridge: { keep: { notes_exclude: ['health/Checkup.md'], memory: false } } } as unknown as Config
-    const companion = { notes: true, notesExclude: ['health/Checkup.md'], memory: false, skills: true, attachments: true }
+    const c = { cloud_bridge: { keep: { notes_exclude: ['garden/Seeding.md'], memory: false } } } as unknown as Config
+    const companion = { notes: true, notesExclude: ['garden/Seeding.md'], memory: false, skills: true, attachments: true }
     expect(hostKeepFor(c, 'companion', { companion: true })).toEqual(companion)
     // A host never reads the companion's.
     expect(hostKeepFor(c, 'devbox')).toEqual({ notes: true, notesExclude: [], memory: true, skills: true, attachments: true })
@@ -219,10 +219,10 @@ describe('a round', () => {
   })
 
   it('the search exclusions travel with the manifest', async () => {
-    config = { search: { excluded_folders: ['health'] } } as unknown as Config
+    config = { search: { excluded_folders: ['garden'] } } as unknown as Config
     await syncHostReplica(target)
     // WP11: the folders this host does not keep and the notes too large to copy travel too (its away writes refuse them).
-    expect(calls[0].params.opts).toEqual({ searchExclude: ['health'], keepExclude: [], tooBig: ['Big.md'] })
+    expect(calls[0].params.opts).toEqual({ searchExclude: ['garden'], keepExclude: [], tooBig: ['Big.md'] })
     const r = read('note_search', { q: 'blood' }) as { ok: true; result: { results: unknown[] } }
     expect(r.result.results).toEqual([])
   })
@@ -623,9 +623,9 @@ describe('every target gets the same copy', () => {
   })
 
   it('pictures and files go to a daemon that keeps them, through the real core; none to one without it', async () => {
-    write('health/xray.png', 'left out')
+    write('garden/beds.png', 'left out')
     write('Projects/_attachment/logo.png', 'logo bytes')
-    config = { hosts: { devbox: { hostname: 'h', keep: { notes_exclude: ['health'] } } } } as unknown as Config
+    config = { hosts: { devbox: { hostname: 'h', keep: { notes_exclude: ['garden'] } } } } as unknown as Config
     const picsDir = path.join(extraDir, 'pics')
     const pics = createAttachmentCopy({ fs, path, crypto, dirOf: () => picsDir, log: () => {} })
     const homes: string[] = []
@@ -654,7 +654,7 @@ describe('every target gets the same copy', () => {
     await syncHostReplica(keeper)
     expect(cmds().filter((c) => c.startsWith('attachments.'))).toEqual(['attachments.status:undefined'])
     // Turned off for that host: removed there, and not asked again every round.
-    config = { hosts: { devbox: { hostname: 'h', keep: { notes_exclude: ['health'], attachments: false } } } } as unknown as Config
+    config = { hosts: { devbox: { hostname: 'h', keep: { notes_exclude: ['garden'], attachments: false } } } } as unknown as Config
     calls = []
     await syncHostReplica(keeper)
     expect(cmds().filter((c) => c.startsWith('attachments.'))).toEqual(['attachments.drop:undefined'])
@@ -668,7 +668,7 @@ describe('every target gets the same copy', () => {
     // On again: filled again. Notes off: no pictures either.
     config = { hosts: { devbox: { hostname: 'h' } } } as unknown as Config
     await syncHostReplica(keeper)
-    expect(pics.keys(WALNUT_HOME)).toEqual(['Projects/_attachment/logo.png', 'Projects/diagram.png', 'health/xray.png'])
+    expect(pics.keys(WALNUT_HOME)).toEqual(['Projects/_attachment/logo.png', 'Projects/diagram.png', 'garden/beds.png'])
     config = { hosts: { devbox: { hostname: 'h', keep: { notes: false } } } } as unknown as Config
     await syncHostReplica(keeper)
     expect(pics.held(WALNUT_HOME)).toBe(false)

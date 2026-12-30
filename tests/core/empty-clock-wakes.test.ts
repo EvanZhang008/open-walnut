@@ -1,8 +1,8 @@
 /**
- * Empty clock wakes (2026-11-13, the org reflection: 19 wait_until wakes in one night, 7 answered
- * with only an agent-ack). A lead's turn that reported "waiting on my teams" was parked WAITING
- * with the default 4-hour clock; the clock woke it with "No trigger watches it", it acked, its
- * report parked it again, and one VP read the same wake line twice in one message.
+ * Empty clock wakes: a wait_until wake that is answered with only an agent-ack does no work.
+ * Without these guards, a lead's turn that reports a wait with no trigger is parked WAITING with
+ * the default 4-hour clock; the clock wakes it with "No trigger watches it", it acks, its report
+ * parks it again, and the same wake line can appear twice in one message.
  *
  * Guards for the class:
  *  - a lead parks only on a trigger of its own, for every report a turn can give
@@ -73,14 +73,14 @@ import { buildWalnutMessage } from '../../src/core/peers/walnut-message-tag.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import type { StatusReport, WaitKind } from '../../src/core/user-status.js'
 
-const NOW = Date.parse('2026-11-13T06:35:41Z')
+const NOW = Date.parse('2026-11-13T06:00:00Z')
 const at = new Date(NOW).toISOString()
 
 /** Every report a turn can give that could park a task. */
 const parkingReports: StatusReport[] = [
   { state: 'done', at },
   ...(['outside', 'task', 'lead', 'machine', 'own', 'other', undefined] as (WaitKind | undefined)[])
-    .map((k) => ({ state: 'waiting' as const, at, waiting_kind: k, waiting_on: 'the CR review and my teams' })),
+    .map((k) => ({ state: 'waiting' as const, at, waiting_kind: k, waiting_on: 'the seed list and the shelf labels' })),
 ]
 
 beforeEach(() => {
@@ -197,7 +197,7 @@ describe('the wait_until clock', () => {
     // A new clock is a new wake, under its own id.
     expect(waitWakeMessageId('ios-1', new Date(NOW + 60_000).toISOString(), 'ios-sid')).not.toBe(id)
     // A uuid task id still makes an id the message routes take.
-    expect(waitWakeMessageId('6d91aca7-cd27-5366-a12e-50324a44c2ce', until, '563c0032-8eef-412f-885c-508af3378074')).toMatch(/^qm-[A-Za-z0-9-]{1,64}$/)
+    expect(waitWakeMessageId('ab0041cd-1111-5111-a111-000000000041', until, 'ab0037cd-1111-4111-8111-000000000037')).toMatch(/^qm-[A-Za-z0-9-]{1,64}$/)
     // Another session (the first one replaced) gets its own wake.
     expect(waitWakeMessageId('ios-1', until, 'other-sid')).not.toBe(id)
   })

@@ -81,11 +81,11 @@ function moveIntoTree(): void {
   for (const name of fs.readdirSync(path.join(NOTES_DIR, 'acme'), { recursive: true }) as string[]) {
     if (fs.statSync(path.join(NOTES_DIR, 'acme', name)).isFile()) pairs.push([`acme/${name}`, `projects/Acme/notes/${name}`])
   }
-  pairs.push(['family/a.md', 'notes/family/a.md'])
+  pairs.push(['garden/a.md', 'notes/garden/a.md'])
   fs.mkdirSync(path.join(NOTES_DIR, 'projects/Acme'), { recursive: true })
   fs.renameSync(path.join(NOTES_DIR, 'acme'), path.join(NOTES_DIR, 'projects/Acme/notes'))
   fs.mkdirSync(path.join(NOTES_DIR, 'notes'), { recursive: true })
-  fs.renameSync(path.join(NOTES_DIR, 'family'), path.join(NOTES_DIR, 'notes/family'))
+  fs.renameSync(path.join(NOTES_DIR, 'garden'), path.join(NOTES_DIR, 'notes/garden'))
   // Walnut's own files in the tree: their own kinds, never notes.
   write('memory/task-1/MEMORY.md', '# Task memory')
   write('projects/Acme/memory/task-2/MEMORY.md', '# Task memory 2')
@@ -103,7 +103,7 @@ beforeEach(async () => {
   for (let i = 0; i < COUNT; i++) write(`acme/day-${String(i).padStart(3, '0')}.md`, `# Day ${i}\nShipped build ${i}.`)
   write('acme/_attachment/logo.png', Buffer.from('png-logo'))
   for (let i = 0; i < 210; i++) write(`acme/pics/p${i}.png`, Buffer.from(`png-${i}`))
-  write('family/a.md', '---\nid: n_fam01\n---\n# Family')
+  write('garden/a.md', '---\nid: n_gar01\n---\n# Garden')
   calls = []
   cfg.value = {}
   _resetReplicaStatusForTesting()
@@ -132,7 +132,7 @@ describe('a host that takes moves', () => {
     expect(sync.renamed).toContainEqual(['acme/day-042.md', 'projects/Acme/notes/day-042.md'])
     expect(notePuts()).toEqual([])
     expect(h.replica.answer(WALNUT_HOME, 'note_read', { path: 'projects/Acme/notes/day-042' }, '')).toMatchObject({ ok: true, result: { content: '# Day 42\nShipped build 42.' } })
-    expect(h.replica.answer(WALNUT_HOME, 'note_read', { id: 'n_fam01' }, '')).toMatchObject({ ok: true, result: { path: 'notes/family/a' } })
+    expect(h.replica.answer(WALNUT_HOME, 'note_read', { id: 'n_gar01' }, '')).toMatchObject({ ok: true, result: { path: 'notes/garden/a' } })
     // The next round has nothing to say.
     calls = []
     expect((await syncHostReplica(h.target))[0]).toMatchObject({ kind: 'notes', action: 'unchanged' })

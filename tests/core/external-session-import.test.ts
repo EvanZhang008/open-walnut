@@ -723,13 +723,13 @@ describe('importExternalSessions — idle auto-complete (rolling window)', () =>
     setHost('__local__', { candidates: ['ext-filed', 'ext-adopted', 'ext-elsewhere', 'ext-late'].map((sessionId) => candidate({ sessionId })) });
     await importExternalSessions({ now: AUG10 });
     const [filed, adopted, elsewhere, late] = await Promise.all(['ext-filed', 'ext-adopted', 'ext-elsewhere', 'ext-late'].map(taskForSession));
-    for (const task of [filed, adopted, late]) await updateTask(task.id, { project: 'virtual-teammate-import' }, { source: 'api' });
+    for (const task of [filed, adopted, late]) await updateTask(task.id, { project: 'garden-seed-import' }, { source: 'api' });
     await updateTask(elsewhere.id, { project: 'My real work' }, { source: 'api' });
     await adoptImportedTask(adopted.id, 'test');
 
     // Two holders (a plugin reload overlaps its old instance): releasing one keeps the sweep.
-    const releaseFirst = extendImportLifecycle('Virtual-Teammate-Import');
-    const releaseSecond = extendImportLifecycle('virtual-teammate-import');
+    const releaseFirst = extendImportLifecycle('Garden-Seed-Import');
+    const releaseSecond = extendImportLifecycle('garden-seed-import');
     setHost('__local__', { candidates: [] });
     try {
       expect((await importExternalSessions({ now: AUG10 + 6 * DAY, limits: { sweep: 1 } })).completed).toBe(0);
@@ -897,7 +897,7 @@ describe('importExternalSessions — compaction-summary titles', () => {
 
 describe('importFolderLabel', () => {
   it('collapses the known home and keeps the last two segments', () => {
-    expect(importFolderLabel('/Users/me/workplace/myCode/walnut', '/Users/me')).toBe('myCode/walnut');
+    expect(importFolderLabel('/Users/me/projects/garden/seed-list', '/Users/me')).toBe('garden/seed-list');
     expect(importFolderLabel('/Users/me/.claude', '/Users/me')).toBe('~/.claude');
     expect(importFolderLabel('/Users/me', '/Users/me')).toBe('~');
     expect(importFolderLabel('/Users/me/', '/Users/me/')).toBe('~');

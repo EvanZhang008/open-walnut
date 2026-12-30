@@ -1,10 +1,10 @@
 /**
- * The 2026-09-29 incident, end to end below the ssh layer: a host stayed disconnected
- * after ssh to it worked again. The certificate expired, the host's reconnect
- * loop reached its hourly credential wait, the user renewed the certificate, and
- *   1. nothing noticed the renewal (next attempt 32 minutes away), and
- *   2. the session banner's Reconnect failed fast on the standing cause without
- *      dialling, then crashed the session runner (SESSION_SEND without `message`).
+ * Credential renewal, end to end below the ssh layer: a host must reconnect once
+ * ssh to it works again. After a certificate expires, the host's reconnect loop
+ * backs off to its hourly credential wait, so when the certificate is renewed
+ *   1. the renewal itself must trigger a dial, not wait for the next attempt, and
+ *   2. the session banner's Reconnect must dial despite the standing cause, and
+ *      must not crash the session runner (SESSION_SEND needs a `message`).
  *
  * REAL: the connection pool and its reconnect loop, the reconnect-cause rules,
  * connectHostNow, redialAfterWake, the credential signal, the HostWarmup, the
@@ -12,9 +12,9 @@
  * STUBBED: DaemonConnection.reconnect()/connect() (they would ssh), the
  * conversation probe on the host, and the signal's file/agent reads.
  *
- * The same holds for an SSH proxy whose own login expired (2026-09-27: it read
- * as a transient proxy failure, retried every 3 seconds for 3 hours, and nothing
- * watched the proxy's login file).
+ * The same holds for an SSH proxy whose own login expired: it must read as a
+ * credential failure, not a transient proxy failure retried every few seconds,
+ * and the proxy's login file must be watched.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -62,11 +62,11 @@ const { retrySession } = await import('../../../src/core/sessions/session-lifecy
 const { SessionControlError } = await import('../../../src/core/sessions/session-controls.js')
 
 const CERT_EXPIRED = 'alice@devbox.example.com: Permission denied (publickey).\n'
-  + 'walnut-ssh-evidence: cert-expired (SSH certificate expired at 2026-09-29 06:10)'
-/** A ProxyCommand's refusal in the shape one printed (names neutralized): colour codes, its sentence, ssh's line. */
+  + 'walnut-ssh-evidence: cert-expired (SSH certificate expired at 2026-01-15 08:00)'
+/** An invented ProxyCommand login refusal: colour codes, a sentence naming the login command, then ssh's own line. */
 const PROXY_LOGIN = [
   'Command failed: ssh alice@devbox.example.com sh -s',
-  '\u001b[31m Error: Acme SSH Client returned an error when reaching to Acme SSH Proxy: \u001b[31m An error occured during the Acme authentication process. This is likely because your Acme cookie is invalid or expired. Please run "acme-login" to re-authenticate, then retry.',
+  '\u001b[31m Error: Acme proxy login check failed: \u001b[31m Acme authentication did not succeed. Your Acme cookie is invalid or expired. Please run "acme-login" to re-authenticate.',
   ' \u001b[0m',
   'Connection closed by UNKNOWN port 65535',
 ].join('\n')
