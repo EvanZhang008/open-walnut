@@ -10,7 +10,7 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
     private typealias D = WalkData
 
     private var fixture: ChatPlaceFixtureServer?
-    private let data = WalkData()
+    private var data = WalkData()
     private var app: XCUIApplication!
     private var band: ClosedRange<CGFloat> = 100...700
 
@@ -159,6 +159,42 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
         changed()
         XCTAssertTrue(pollUntil(timeout: 30) { self.moment(D.counter)?.says("Which day does it come?") == true }, "his reply is not on the card with the Mac back")
         shot("reply-3-with-the-mac-back")
+    }
+
+    /// Acknowledge on a question that waits: it greys in its place with Undo, which brings it back; left alone it goes once, with
+    /// no option, and the card says Acknowledged.
+    func testAQuestionIsAcknowledgedInItsPlaceAndCanBeTakenBack() throws {
+        data = WalkData(acks: true)
+        try open(at: D.counter)
+        try toCard(D.counter)
+        let key = card(D.counter).buttons["org.thread.decision.ack"].firstMatch, undo = card(D.counter).buttons["org.thread.ackUndo"].firstMatch
+        try bring(key, "the question's Acknowledge")
+        shot("ack-1-a-question-that-waits")
+        let at = key.frame
+        key.tap()
+        XCTAssertTrue(undo.isThere(within: 5), "nothing takes it back")
+        XCTAssertEqual(undo.frame.midY, at.midY, accuracy: 2, "the card moved under his press")
+        shot("ack-2-acknowledged-with-undo")
+        XCTAssertTrue(try XCTUnwrap(moment(D.counter)).says("Acknowledged"), "it does not say what he did")
+        // An Undo takes no press for its first half second: a double tap is one press.
+        RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+        undo.tap()
+        XCTAssertTrue(pollUntil(timeout: 5) { key.exists && key.isHittable && !undo.exists }, "the question does not wait again")
+        RunLoop.current.run(until: Date().addingTimeInterval(12))
+        XCTAssertTrue(data.sends.isEmpty, "taken back, it went: \(data.sends)")
+        key.tap()
+        XCTAssertTrue(pollUntil(timeout: 25) { self.data.sends.count == 1 }, "it did not go")
+        let sent = data.sends[0]
+        XCTAssertTrue((sent["text"] as? String)?.hasPrefix("I acknowledged this question and closed it without choosing.") == true, "\(sent)")
+        XCTAssertNotNil(sent["threadAsk"], "it names no question")
+        XCTAssertNil(sent["threadPick"])
+        changed()
+        RunLoop.current.run(until: Date().addingTimeInterval(3))
+        let after = try XCTUnwrap(moment(D.counter), "the card is gone")
+        XCTAssertTrue(after.says("Acknowledged"), "the card does not say it is acknowledged")
+        XCTAssertFalse(after.says("closed it without choosing"), "its words are drawn")
+        XCTAssertEqual(data.sends.count, 1, "it went twice")
+        shot("ack-3-gone-for-good")
     }
 
     // MARK: - Steps
