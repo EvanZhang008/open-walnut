@@ -177,10 +177,12 @@ struct BargeIn {
         if let leakDB, knowsLeak, most < leakDB - Self.tooHighDB { self.leakDB = most + Self.overLeastDB }
     }
 
+    private var isQuietRoom: Bool { (roomDB ?? 0) <= Self.quietRoomDB }
+
     /// The least but for a quarter of them: one that fell in a gap of the voice says too little.
     private func measure() -> Measured? {
         guard blocks.count >= Self.blocksToMeasure else { return nil }
-        return Measured(leakDB: blocks.sorted()[(blocks.count - 1) / 4], inQuiet: (roomDB ?? 0) <= Self.quietRoomDB)
+        return Measured(leakDB: blocks.sorted()[(blocks.count - 1) / 4], inQuiet: isQuietRoom)
     }
 
     private func isOverRoom(_ reading: Float) -> Bool { reading > (roomDB ?? -160) + 6 }
@@ -233,6 +235,14 @@ struct BargeIn {
         leakIsOld = false
         stoppedItself = false
         isUntried = true
+    }
+
+    /// The next reading starts with what is kept, or with less. A street, or others talking close by, raised it for
+    /// the reading they were heard in; carried on from there, each reading would ask the person to talk louder.
+    /// Only a quiet reading nobody stopped (`stopped`) is believed as it is: there a higher value is the voice's own.
+    mutating func nextReading(atMost keptLeakDB: Float, stopped: Bool) {
+        guard stopped || !isQuietRoom else { return }
+        leakDB = leakDB.map { min($0, keptLeakDB) }
     }
 
     private mutating func dropLeak() {

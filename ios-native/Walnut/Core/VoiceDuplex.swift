@@ -317,6 +317,9 @@ final class VoiceDuplex {
     /// How loud the room is when nobody talks, once it was heard.
     var roomDB: Float? { bargeIn.roomDB }
 
+    /// How much of the voice comes back, as the reading is judged by.
+    var leakDB: Float? { bargeIn.leakDB }
+
     /// What it heard last has a voice's pitch, though hardly over its room.
     var isSoftlyVoiced: Bool { input.isVoiced(repeats: VoicePitch.soft) }
 
@@ -382,21 +385,24 @@ final class VoiceDuplex {
     /// Somebody, or the voice itself, was heard over the reading.
     private var readingWasStopped = false
 
-    /// What this reading told holds for the first reading of a later voice mode; not where the volume was
+    /// What this reading told holds for the next one, in a later voice mode too; not where the volume was
     /// changed on the way.
     private func keepWhatComesBack() {
         let measured = bargeIn.measured, stopped = readingWasStopped
         readingWasStopped = false
-        guard let output, measured != nil || stopped else { return }
-        readOutput { _, now in
+        guard let output else { return }
+        readOutput { duplex, now in
             guard now == output else { return }
             var leaks = VoiceLeaks.kept()
             if let measured {
                 leaks.learn(measured, output: output.port, volume: output.volume)
-            } else {
+            } else if stopped {
                 leaks.stopped(output: output.port, volume: output.volume)
             }
-            leaks.keep()
+            if measured != nil || stopped { leaks.keep() }
+            if let kept = leaks.leakDB(output: output.port, volume: output.volume) {
+                duplex.bargeIn.nextReading(atMost: kept, stopped: stopped)
+            }
         }
     }
 

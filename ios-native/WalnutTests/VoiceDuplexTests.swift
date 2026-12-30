@@ -293,6 +293,29 @@ final class VoiceDuplexTests: XCTestCase {
         XCTAssertNil(leaks.leakDB(output: "Earphones", volume: 50), "a street alone tells nothing")
     }
 
+    /// A street raised it for the reading it was heard in: the next one is as easy to talk over as the first.
+    func testAReadingOnAStreetLeavesTheNextOneAsItWas() {
+        var b = BargeIn()
+        b.microphoneStarted()
+        b.outputChanged(knownLeakDB: -38)
+        for i in 0..<40 { _ = feed(&b, -42, at: Double(i) * 0.05, playing: false) }
+        for i in 0..<100 { _ = b.feed(level: i % 6 < 3 ? -32 : -44, playing: true, own: -8, at: t0.addingTimeInterval(2 + Double(i) * 0.05)) }
+        XCTAssertGreaterThan(b.leakDB ?? -99, -30, "the street passes for the voice while it is read")
+        _ = feed(&b, -42, at: 7.1, playing: false)
+        b.nextReading(atMost: -38, stopped: false)
+        XCTAssertEqual(b.leakDB, -38)
+        b.nextReading(atMost: -20, stopped: false)
+        XCTAssertEqual(b.leakDB, -38, "what is kept raises nothing")
+        // Kept too low, a quiet reading tells it, and the voice does not stop itself at each start until it is kept.
+        for i in 0..<200 { _ = feed(&b, -62, at: 8 + Double(i) * 0.05, playing: false) }
+        for i in 0..<100 { _ = b.feed(level: i % 8 < 6 ? -39 : -55, playing: true, own: -8, at: t0.addingTimeInterval(20 + Double(i) * 0.05)) }
+        _ = feed(&b, -62, at: 26, playing: false)
+        b.nextReading(atMost: -35, stopped: false)
+        XCTAssertGreaterThan(b.leakDB ?? -99, -33)
+        b.nextReading(atMost: -35, stopped: true)
+        XCTAssertEqual(b.leakDB, -35, "somebody talked: it may be them")
+    }
+
     /// Kept for each place the voice comes out of and volume; one from a much louder phone would ask them to shout.
     func testWhatComesBackIsKeptByOutputAndVolume() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "voice-leaks-\(UUID().uuidString)"))

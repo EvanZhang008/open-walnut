@@ -119,6 +119,28 @@ final class VoiceGoesOnTests: XCTestCase {
         }
     }
 
+    /// A car goes by while it is read: the next answer of the same voice mode is as easy to talk over as this one was.
+    func testAStreetWhileItIsReadLeavesTheNextAnswerAsEasyToTalkOver() async {
+        let p = SilentPhone(store: VoiceRecordingStore(baseDir: tempDir))
+        defer { p.end() }
+        p.room.noiseDB = -50
+        var leaks = VoiceLeaks.kept()
+        leaks.learn(.init(leakDB: -38, inQuiet: true), output: p.room.output.port, volume: p.room.output.volume)
+        leaks.keep()
+        p.voice.begin()
+        await waitUntil("listening") { p.voice.phase == .listening }
+        p.room.talk(SilentRoom.words(seconds: 1))
+        await waitUntil("the first words") { p.sent.count == 1 }
+        p.answer("The lights are on. The heating is set to come on at seven, and the door is locked.")
+        await waitUntil("being read") { p.duplex.speaker.sounds }
+        p.room.noiseDB = -42
+        await waitUntil("raised by the car") { (p.duplex.leakDB ?? -99) > -34 }
+        await waitUntil("read") { !p.duplex.speaker.isSpeaking }
+        p.room.noiseDB = -50
+        await waitUntil("as it was") { (p.duplex.leakDB ?? 0) <= -38 }
+        XCTAssertEqual(p.sent.count, 1, "nobody said anything")
+    }
+
     /// Louder or softer while it was read: what came back is no measure of either volume.
     func testWhatComesBackIsNotKeptWhereTheVolumeChangedOnTheWay() async {
         let p = SilentPhone(store: VoiceRecordingStore(baseDir: tempDir))
