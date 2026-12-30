@@ -16,7 +16,7 @@ const iso = (ms: number): string => new Date(ms).toISOString()
 const after = iso(ASKED + 30 * 60_000)
 const before = iso(ASKED - 30 * 60_000)
 const SID = 'target-session'
-const ASK = 'Look at the 11-07 load spikes on the Mac and say what caused them.'
+const ASK = 'Look at the 2-row seed list gaps in the Bed and say what caused them.'
 
 const row = (over: Partial<SessionRequest>): SessionRequest => ({
   id: 'rq-other', fromSessionId: 'someone', preview: '', status: 'pending', createdAt: before, deadlineAt: ASKED, ...over,
@@ -152,9 +152,9 @@ describe('a target at work is never told silent: every sign since the ask counts
     expect(targetSignSince(facts('Also rotate the disk logs on the build box.'))).toBeNull()
     expect(targetSignSince(facts(`Resending in case it was lost: ${ASK}`))).toBe('it has an earlier ask of the same asker')
     expect(isResendOf(`${ASK.slice(0, 40)}\u2026`, ASK)).toBe(true)
-    expect(isResendOf('  look AT the 11-07 load spikes on the mac and say what caused them. ', ASK)).toBe(true)
+    expect(isResendOf('  look AT the 2-row seed list gaps in the bed and say what caused them. ', ASK)).toBe(true)
     // A short line inside a long one proves nothing.
-    expect(isResendOf('the Mac', ASK)).toBe(false)
+    expect(isResendOf('the Bed', ASK)).toBe(false)
     expect(isResendOf('', '')).toBe(false)
   })
 

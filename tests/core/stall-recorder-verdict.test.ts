@@ -193,10 +193,10 @@ describe('holdVerdict', () => {
     // 1.5 s block's shape at 700 ms, after a 2 s pause).
     ['starved: the thread ran 51% of a 1 s span, then 400 ms more after a 1.5 s pause', { lateByMs: 3_100, windowMs: 4_100, mainCpuMs: 950, holdCpuMs: 510, afterHoldCpuMs: 400, procCpuMs: 952, invCtxSwitches: 3_000, volCtxSwitches: 0, loopIdleMs: 0, holdFromMs: -500, holdToMs: 500, afterWaitMs: 0, afterHoldPauseMs: 1_500, baseCpuShare: 0.3, codeShare: 0.2, profileSamples: 30 }, 'starved'],
     ['cpu: 700 ms that came due in a 3 s stop and ran after the recorder\'s checkpoint', { lateByMs: 7_587, windowMs: 8_587, mainCpuMs: 716, holdCpuMs: 0, afterHoldCpuMs: 700, procCpuMs: 719, invCtxSwitches: 6_000, volCtxSwitches: 0, loopIdleMs: 3_139, holdFromMs: -600, holdToMs: 2_540, afterWaitMs: 0, baseCpuShare: 0.05 }, 'cpu'],
-    // Measured 2026-10-09 by the probe (edge-u, load 99): a real 400 ms block
-    // that came due after the hold's span, stretched to 15 s, past the backlog
-    // of the pause before the hold and the span (afterHoldPauseMs 0 once the
-    // block's own gap is not a pause; it read 17122 and `starved`).
+    // On a heavily loaded host, a 400 ms block that comes due after the hold's
+    // span can stretch to 15 s, past the backlog of the pause before the hold
+    // and the span. The block's own gap is not a pause, so afterHoldPauseMs is
+    // 0; counting that gap as a pause would give `starved`.
     ['cpu: a 400 ms block behind a 2 s span after a 2.4 s pause, a loop 1.7% busy', { lateByMs: 18_320, windowMs: 19_320, mainCpuMs: 414, holdCpuMs: 0, afterHoldCpuMs: 414, procCpuMs: 421, invCtxSwitches: 5_406, volCtxSwitches: 0, gcMs: 4, loopIdleMs: 0, holdFromMs: -1_000, holdToMs: 1_031, afterWaitMs: 2_404, afterHoldPauseMs: 0, baseCpuShare: 0.017, baseTurnMs: 15, codeShare: 1, profileSamples: 13 }, 'cpu'],
     ['starved: the same right after a 2 s pause before the hold', { lateByMs: 7_587, windowMs: 8_587, mainCpuMs: 716, holdCpuMs: 0, afterHoldCpuMs: 700, procCpuMs: 719, invCtxSwitches: 6_000, volCtxSwitches: 0, loopIdleMs: 3_139, holdFromMs: -600, holdToMs: 2_540, afterWaitMs: 2_000, baseCpuShare: 0.05 }, 'starved'],
     ['starved: the same after a 2 s pause behind it', { lateByMs: 7_587, windowMs: 8_587, mainCpuMs: 716, holdCpuMs: 0, afterHoldCpuMs: 700, procCpuMs: 719, invCtxSwitches: 6_000, volCtxSwitches: 0, loopIdleMs: 3_139, holdFromMs: -600, holdToMs: 2_540, afterWaitMs: 0, afterHoldPauseMs: 2_000, baseCpuShare: 0.05 }, 'starved'],

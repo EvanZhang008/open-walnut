@@ -1,23 +1,22 @@
 /**
  * A take a Chinese speaker gave comes back in Chinese, even when the context's
- * English terms tipped the engine into English (2026-11-20, the user's own
- * recordings: 2 of 171 takes in a day were written as English translations; one
- * learned phrase or one word of the 40-term context was enough to tip them).
+ * English terms tipped the engine into English and it wrote a translation (one
+ * learned phrase or one word of a long context can be enough to tip it).
  * The engine hears the clip again with the language set to Chinese; a take
  * really spoken in English stays English and keeps its first answer.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 // A Chinese sentence with English words mixed in.
-const ZH = '哦，不是我错怪你了，但是这有一个东西叫做 answered，为什么有两个呀'
-const EN = 'Oh, not me. I blame you. But the problem is, this has a thing called answered.'
-// A 62 s take of 2026-11-19 (neutral words): its first stretch came back as English
-// sentences, its last line in Chinese ("will there be no network later? how do others do it?").
-const PART_EN = 'Okay. Okay. Then we make a big design, right? Because this thing involves very, very many changes. ' +
-  'That is to say, later our daemon is more lightweight, right? Why does this plugin job need the daemon to manage it? ' +
-  'Should the server not manage it? The daemon is more stable. '
-const PART = PART_EN + '\u751a\u81f3\u4e4b\u540e\u662f\u4e0d\u662f\u5c31\u6ca1\u6709\u7f51\u4e86\uff1f\u522b\u4eba\u662f\u600e\u4e48\u505a\u7684\u5462\uff1f'
-const EN_REAL = 'So the interview is about payments, and the system design round comes after lunch.'
+const ZH = '哦，花园的种子清单在这里，但是这有一个标签叫做 sunflower，为什么有两个呀'
+const EN = 'Oh, the seed list is here. But on this shelf, there is a label called sunflower.'
+// A long take translated only in part: its first stretch is English sentences,
+// its last line is Chinese ("will there be no water tomorrow morning? how is the garden watered?").
+const PART_EN = 'Okay. Okay. Then we paint the big shed, right? Because this garden needs very, very many brushes. ' +
+  'After that, maybe later our paper boat is more lightweight, right? Why does this little boat need the lighthouse to guide it? ' +
+  'Should the library not keep it? The lighthouse is more stable. '
+const PART = PART_EN + '\u660e\u5929\u65e9\u4e0a\u662f\u4e0d\u662f\u5c31\u6ca1\u6709\u6c34\u4e86\uff1f\u82b1\u56ed\u662f\u600e\u4e48\u6d47\u7684\u5462\uff1f'
+const EN_REAL = 'So the morning is about boats, and the paper boat race comes after lunch.'
 
 const calls: string[] = []
 const forced: unknown[] = [] // `forceLanguage` of each engine call
@@ -58,8 +57,8 @@ describe('reading the language of a transcription', () => {
   })
 
   it('mixed Chinese speech with English terms is Chinese, never English', () => {
-    // "Every day look at our voice and text once, then monitor these things" in Chinese.
-    const mixed = '每天看一遍我们的这个 voice，然后 text，就首先你要 monitor 这些东西'
+    // "Every day look at the garden's label and list once, then water these seeds" in Chinese.
+    const mixed = '每天看一遍花园的这个 label，然后 list，就首先你要 water 这些种子'
     expect(readAsEnglish(mixed)).toBe(false)
     expect(readAsChinese(mixed)).toBe(true)
   })
@@ -78,9 +77,9 @@ describe('a take translated only in part', () => {
     expect(mayBeTranslated(PART)).toBe(true)
   })
 
-  it('the user\'s real mixed speech is never heard twice', () => {
-    // His longest real English run in 40 takes was 13 words; terms sit between Chinese.
-    const mixed = '\u6211\u89c9\u5f97 the system design round comes after lunch and then we talk about payments \u5bf9\u5427'
+  it('ordinary mixed speech is never heard twice', () => {
+    // An English run of 13 words between Chinese words is still ordinary mixed speech.
+    const mixed = '\u6211\u89c9\u5f97 the paper boat race comes after lunch and then we talk about lanterns \u5bf9\u5427'
     expect(longestEnglishRun(mixed)).toBe(13)
     expect(mayBeTranslated(mixed)).toBe(false)
     expect(mayBeTranslated(ZH)).toBe(false)
@@ -116,7 +115,7 @@ describe('transcribeAudio for a user whose language setting is Chinese', () => {
 
   it('a take really spoken in English keeps its first answer', async () => {
     withContext = EN_REAL
-    asChinese = 'So the interview is about payment and the system design round comes after lunch.'
+    asChinese = 'So the morning is about boat and the paper boat race comes after lunch.'
     const r = await transcribeAudio(config, { audio: 'AAAA', format: 'wav', prompt: CONTEXT })
     expect(calls).toEqual(['auto', 'zh'])
     expect(r.text).toBe(EN_REAL)

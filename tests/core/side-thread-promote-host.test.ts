@@ -2,9 +2,9 @@
  * A side thread of a session a host runs becomes a task with its session bound to it.
  *
  * The task, its project and the lane are the host's fields of that session's row
- * (src/core/sessions/session-row-owner.ts): written by the leader they were left out, so the
- * "promoted" session stayed a hidden side thread with no task, and a second try answered
- * "already promoted" (2026-12-25, read at the source). The host is asked to bind it
+ * (src/core/sessions/session-row-owner.ts): written by the leader they are left out, so the
+ * "promoted" session would stay a hidden side thread with no task, and a second try would answer
+ * "already promoted". The host is asked to bind it
  * (session-binding.ts), and is asked what the session is bound to before anything is written, so
  * a thread whose host cannot answer stays a side thread with no task made. A bind the host did not
  * confirm after the task was made is finished by the next promote, with that same task.
@@ -81,7 +81,7 @@ afterEach(async () => {
 
 /** A parent session working a task and a named thread forked off it; `hosted`: both rows are their host's. */
 async function seedThread(hosted: boolean): Promise<string> {
-  const { task } = await addTask({ title: 'Cluster rearchitecture', project: 'Marina', pinned: true })
+  const { task } = await addTask({ title: 'Shed repainting', project: 'Marina', pinned: true })
   await createSessionRecord(PARENT, task.id, 'Marina', '/repo/marina', {
     title: 'Session: marina', host: 'devbox', outputFile: '/tmp/streams/parent.jsonl',
   })
@@ -245,7 +245,7 @@ describe('a side thread of a session a host runs, made a task', () => {
   it('is refused, with no task made, while the thread\'s start is still on its way to its host', async () => {
     noteHostBindsSessions('devbox', true)
     setHostJudgeProbe((host) => host === 'devbox')
-    const { task } = await addTask({ title: 'Cluster rearchitecture', project: 'Marina', pinned: true })
+    const { task } = await addTask({ title: 'Shed repainting', project: 'Marina', pinned: true })
     await createSessionRecord(PARENT, task.id, 'Marina', '/repo/marina', { title: 'Session: marina', host: 'devbox', outputFile: '/tmp/streams/parent.jsonl' })
     await updateSessionRecord(PARENT, { judge: 'host' })
     // Asked a moment ago: seeded here, not handed to its host yet. Bound now, the binding would be

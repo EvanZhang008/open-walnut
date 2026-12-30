@@ -1,10 +1,10 @@
 /**
  * A status line never shows the user again what he already has (src/core/org/thread-known.ts lineHeHas
- * and lineMay). Until 2026-11-23 cards came back "New since you acknowledged" after each Acknowledge.
+ * and lineMay): a card must not come back "New since you acknowledged" after an Acknowledge.
  *
- * The bug: his Acknowledge put the thread pending, and the node's next turn-end line (answered or
- * done, in new words) wrote it answered with a fresh summary, so it was news on his card again; he
- * acknowledged three times in one day and it came back each time, on two different nodes.
+ * The reason: Acknowledge puts the thread pending. If the node's next turn-end line (answered or
+ * done, in new words) could write it answered with a fresh summary, it would be news on the card
+ * again after every Acknowledge.
  *
  * The class: every write a status line makes (patchForLine's plan, its fallback, and any other
  * updateThread call with `line`), every line state, every thread whose result he acknowledged (with
@@ -19,7 +19,7 @@ import { ackHoldsResult, backFromKnown, isKnown, KNOWN_CLOSE_MS, knownStep } fro
 import { hasThreadNews, shownToHim } from '../../../src/core/org/thread-view.js'
 import { listForQuestion, patchForLine, planThreadWrites, threadQuestionBlock, THREAD_LINE_STATES, type StatusThreadLine } from '../../../src/core/sessions/status-threads.js'
 
-const at = (min: number) => new Date(Date.UTC(2026, 10, 23, 18, min)).toISOString()
+const at = (min: number) => new Date(Date.UTC(2026, 10, 20, 9, min)).toISOString()
 const NODE = 'task:lead-1'
 
 /** Run the planned writes the way threads-store.ts writeOwnThreads does: each in turn, a refused one left out. */
@@ -36,12 +36,12 @@ function apply(file: ThreadsFile, plan: ReturnType<typeof planThreadWrites>, whe
 const line = (t: OrgThread, state: StatusThreadLine['state'], progress?: string): StatusThreadLine =>
   ({ id: t.id, title: t.title, state, ...(progress ? { progress } : {}), upTo: t.messages[t.messages.length - 1]?.id ?? '' })
 
-/** His request "watch the review until the second approval", answered: approved and merged. */
+/** A request to watch something until it is confirmed, answered: confirmed and in place. */
 function answered(): { f: ThreadsFile; id: string } {
-  let f = fileMessage(emptyThreads('lead-1'), { text: 'watch the oven review until Dana approves it', via: 'chat', at: at(0) }).file
+  let f = fileMessage(emptyThreads('lead-1'), { text: 'watch the oven timer until the test bake is finished', via: 'chat', at: at(0) }).file
   const id = f.threads[0].id
-  f = setAnswers(f, new Map([[f.threads[0].messages[0].id, { text: 'Watching it every 5 minutes; I will tell you when Dana approves.', at: at(1) }]])).file
-  f = updateThread(f, id, { title: 'Dana approved, the oven timer change is merged', state: 'answered', reply: 'Dana approved the oven timer change and it is merged; the rollout goes on in the oven task.', tasks: ['t-oven'] }, NODE, at(2)).file
+  f = setAnswers(f, new Map([[f.threads[0].messages[0].id, { text: 'Watching it every 5 minutes; I will tell you when the test bake is finished.', at: at(1) }]])).file
+  f = updateThread(f, id, { title: 'Test bake finished, the oven timer is set', state: 'answered', reply: 'The test bake is finished and the oven timer is set; the other ovens follow in the oven task.', tasks: ['t-oven'] }, NODE, at(2)).file
   return { f, id }
 }
 
@@ -56,11 +56,11 @@ function nodeOpened(): { f: ThreadsFile; id: string } {
 function acknowledged(): Array<{ name: string; f: ThreadsFile; id: string }> {
   const a = answered()
   const acked = ackKnown(a.f, a.id, at(20)).file
-  // What 11-23's lines left behind: an ack with no record of what he acknowledged, a line flipped it back to answered with new words.
+  // An older stored shape: an ack with no record of what he acknowledged, a line flipped it back to answered with new words.
   const raw = JSON.parse(JSON.stringify(acked)) as ThreadsFile
   delete (raw.threads[0] as Partial<OrgThread>).ackedResult
   delete (raw.threads[0] as Partial<OrgThread>).lineReplyAt
-  const legacy = normalizeThreads({ threads: [{ ...raw.threads[0], state: 'answered', reply: 'Reworded: the oven change was approved by Dana and merged.', replyAt: at(24), lineState: at(24) }] }, 'lead-1')
+  const legacy = normalizeThreads({ threads: [{ ...raw.threads[0], state: 'answered', reply: 'Reworded: the oven timer was set after the test bake.', replyAt: at(24), lineState: at(24) }] }, 'lead-1')
   const n = nodeOpened()
   const nodeAcked = ackKnown(n.f, n.id, at(20)).file
   return [
@@ -70,7 +70,7 @@ function acknowledged(): Array<{ name: string; f: ThreadsFile; id: string }> {
   ]
 }
 
-const WORDS = [undefined, 'Dana approved and it is merged; nothing new since you acknowledged.', 'The oven timer change is merged and the oven task rolls it out.']
+const WORDS = [undefined, 'The test bake is finished and the timer is set; nothing new since you acknowledged.', 'The oven timer is set and the oven task covers the other ovens.']
 
 describe('a status line on a thread whose result he acknowledged', () => {
   it('each is read as such', () => {
@@ -105,14 +105,14 @@ describe('a status line on a thread whose result he acknowledged', () => {
       expect(() => updateThread(c.f, c.id, { state }, NODE, at(30), undefined, { line: true })).toThrow(ThreadError)
     }
     expect(() => updateThread(c.f, c.id, { reply: 'Something in other words.' }, NODE, at(30), undefined, { line: true })).toThrow(ThreadError)
-    expect(updateThread(c.f, c.id, { title: 'Oven timer change merged' }, NODE, at(30), undefined, { line: true }).thread.title).toBe('Oven timer change merged')
+    expect(updateThread(c.f, c.id, { title: 'Oven timer is now set' }, NODE, at(30), undefined, { line: true }).thread.title).toBe('Oven timer is now set')
   })
 
-  it('the real case: acknowledged at 18:20, lines at 18:24 and 18:43 leave it in Acknowledged with nothing new; done closes it', () => {
+  it('two reworded answered lines after an acknowledge leave it in Acknowledged with nothing new; done closes it', () => {
     const a = answered()
     let f = ackKnown(a.f, a.id, at(20)).file
-    f = apply(f, planThreadWrites(f, [line(f.threads[0], 'answered', 'Dana approved and it is merged; the oven task follows the rollout.')], []), at(24))
-    f = apply(f, planThreadWrites(f, [line(f.threads[0], 'answered', 'The oven change was approved by Dana and merged; the rollout is the oven task\'s.')], []), at(43))
+    f = apply(f, planThreadWrites(f, [line(f.threads[0], 'answered', 'The test bake is finished and the timer is set; the oven task follows the other ovens.')], []), at(25))
+    f = apply(f, planThreadWrites(f, [line(f.threads[0], 'answered', 'The oven timer was set after the test bake; the other ovens are the oven task\'s.')], []), at(40))
     const t = f.threads[0]
     expect(isKnown(t)).toBe(true)
     expect(backFromKnown(t)).toBe(false)

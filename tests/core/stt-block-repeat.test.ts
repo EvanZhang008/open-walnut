@@ -1,5 +1,5 @@
 /**
- * The audio an engine reads is heard as it was spoken (2026-11-20): a recording
+ * The audio an engine reads is heard as it was spoken: a recording
  * whose recorder wrote each 10 ms block two or three times is heard once
  * (src/lib/audio-block-repeat.ts), and silences over 2 s are shortened
  * (src/core/stt/long-silence.ts), both in the WAV every engine reads
@@ -181,7 +181,7 @@ describe('shortenLongSilences', () => {
       return rms[Math.floor(rms.length * 0.9)]!;
     };
     /**
-     * `seconds` of words (0.55 s, then 0.25 s between them, as in his take) whose loud
+     * `seconds` of words (0.55 s, then 0.25 s of silence between them) whose loud
      * tenth sits at `p90` RMS, over the dimmed floor.
      */
     const dimmedSpeech = (seconds: number, seed: number, p90 = 0.0011) => {

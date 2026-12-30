@@ -1,8 +1,7 @@
 /**
  * A transcription that reads its context back in place of speech is heard again
- * without the context (2026-11-08: on the user's own recordings Qwen3-ASR put the
- * 313-character term list where about 30 s of a 131 s take was spoken, so those
- * words never reached the text box).
+ * without the context: Qwen3-ASR can put the term list where part of a long take
+ * was spoken, and without a second pass those spoken words never reach the text box.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 

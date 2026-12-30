@@ -1,7 +1,7 @@
 /**
- * The sign-ins he owes show as one card on the main agent's Threads, one thing with their letters
- * (human-inbox/sign-in-card.ts). 2026-12-24: a warning letter lay unread two nights in a row while he
- * worked in his chats and Threads all evening, and both certificates ran out.
+ * The sign-ins the user owes show as one card on the main agent's Threads, one thing with their letters
+ * (human-inbox/sign-in-card.ts). A warning that is only a letter can stay unread while the user works in
+ * chats and Threads, and the sign-in then expires, so the card shows it there too.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'

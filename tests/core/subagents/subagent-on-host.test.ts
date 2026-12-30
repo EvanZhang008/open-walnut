@@ -6,7 +6,7 @@
  * subagent's session start is caught (it is checked to be a full task-session start), and the fake
  * "session" works in the copy, leaves files, and answers.
  *
- * Guards (2026-11-15: a subagent on another host has the same full power as a created task):
+ * Guards (a subagent on another host has the same full power as a created task):
  *   - the subagent gets the caller's commits, uncommitted change (still uncommitted) and untracked file;
  *   - the caller's own folder is left exactly as it was;
  *   - its files come back into the caller's task directory;
@@ -146,7 +146,7 @@ vi.spyOn(sendCore, 'deliverToSession').mockImplementation(async (target, o) => {
 const gitconfig = path.join(W.root, 'gitconfig')
 fs.writeFileSync(gitconfig, '[user]\n\tname = Caller\n\temail = caller@example.com\n[init]\n\tdefaultBranch = main\n')
 const env = { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: W.root, TMPDIR: W.root, GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM: '1', LANG: 'C' }
-const URL = 'https://example.invalid/acme/marina.git'
+const URL = 'https://example.invalid/acme/garden.git'
 const guardedSpawn = ((cmd: string, args: string[], o: Record<string, unknown>) => {
   if (o.cwd && !String(o.cwd).startsWith(W.root)) throw new Error('spawn outside the test root: ' + String(o.cwd))
   return spawn(cmd, args, o)
@@ -224,8 +224,8 @@ function world(): { checkout: string; cloudCheckout: string } {
   const base = path.join(W.root, 'world')
   fs.rmSync(base, { recursive: true, force: true })
   const bare = path.join(base, 'remote.git')
-  checkout = path.join(base, 'mac-workplace', 'marina')
-  const cloudCheckout = path.join(base, 'cloud-workplace', 'marina')
+  checkout = path.join(base, 'mac-checkouts', 'garden')
+  const cloudCheckout = path.join(base, 'cloud-checkouts', 'garden')
   fs.mkdirSync(path.dirname(checkout), { recursive: true })
   fs.mkdirSync(path.dirname(cloudCheckout), { recursive: true })
   execFileSync('git', ['init', '-q', '--bare', bare], { env: gitChildEnv(env) })
@@ -267,7 +267,7 @@ beforeEach(async () => {
   _skipEngineCheckForTest(true)
   _setLateStopCheckMsForTest(50)
   const { cloudCheckout } = world()
-  await recordRepoPath('cloud', repoKey(URL, 'marina'), cloudCheckout)
+  await recordRepoPath('cloud', repoKey(URL, 'garden'), cloudCheckout)
   taskId = (await addTask({ title: 'Fix the panel', project: 'Marina' } as never)).task.id
   // The task's grant on the other host (host_exec's), as the user gives it once per task and host.
   await grant(taskId, 'cloud', 'settings')
@@ -538,14 +538,14 @@ describe('subagent_run on another host', () => {
     // What a run held when the server stopped mid-run: its copy there, its packs here, its live session.
     const entry = `xf-${crypto.randomUUID()}`
     const copyDir = path.join(W.homes.cloud, '.open-walnut-transfers', entry)
-    write(path.join(copyDir, 'work', 'marina', 'a.txt'), 'x')
+    write(path.join(copyDir, 'work', 'garden', 'a.txt'), 'x')
     const packDir = `${WALNUT_HOME.replace(/\/+$/, '')}-transfers/${entry}`
     write(path.join(packDir, '0', 'pack', 'meta.json'), '{}')
     const sid = crypto.randomUUID()
-    await createSessionRecord(sid, '', '', path.join(copyDir, 'work', 'marina'), { lane: `${SUBAGENT_LANE_PREFIX}lsa-x`, host: 'cloud', mode: 'bypass' })
+    await createSessionRecord(sid, '', '', path.join(copyDir, 'work', 'garden'), { lane: `${SUBAGENT_LANE_PREFIX}lsa-x`, host: 'cloud', mode: 'bypass' })
     await noteLeft('sa-gone00001', { dir: { host: 'cloud', dir: `~/.open-walnut-transfers/${entry}` } })
     await noteLeft('sa-gone00001', { dir: { host: '__local__', dir: packDir } })
-    await noteLeft('sa-gone00001', { sessionId: sid, sessionCwd: path.join(copyDir, 'work', 'marina') })
+    await noteLeft('sa-gone00001', { sessionId: sid, sessionCwd: path.join(copyDir, 'work', 'garden') })
     // A run still live is left alone.
     await noteLeft('sa-live00001', { dir: { host: 'cloud', dir: '~/.open-walnut-transfers/xf-00000000-0000-4000-8000-000000000000' } })
     expect(await sweepLeftRuns((id) => id === 'sa-live00001')).toBe(1)
@@ -757,10 +757,9 @@ describe('subagent_run on another host', () => {
 })
 
 /**
- * A deploy restarts Walnut's server many times a day while a subagent's session runs on in its
- * host's daemon (2026-11-16: sa-82bc6450d3, a codex run started from Evan's Interview session,
- * was stopped by a deploy 11 minutes in, its end never reached the session, and it was gone from
- * its list). Every run outlives the server, any engine, any host: it is listed again, the turn the
+ * A deploy can restart Walnut's server at any time while a subagent's session runs on in its
+ * host's daemon. A restart must not stop the run, lose its end, or drop it from its caller's list.
+ * Every run outlives the server, any engine, any host: it is listed again, the turn the
  * restart cut off is answered, and its end reaches its caller by itself.
  */
 describe('a Walnut subagent outlives the server', () => {

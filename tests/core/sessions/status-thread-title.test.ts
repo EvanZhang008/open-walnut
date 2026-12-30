@@ -1,8 +1,7 @@
 /**
  * A title a status answer gives is written as given, one that repeats another open thread too
- * (2026-12-21: freedom first; until then it was held, src/core/sessions/status-thread-title.ts). A
- * title an older build held (`titleHeld`) is still settled: the node's next answer says whether the
- * two are one subject (2026-11-23, the thread monitor's [dup]).
+ * (src/core/sessions/status-thread-title.ts). A title an older build held (`titleHeld`) is still
+ * settled: the node's next answer says whether the two are one subject (the thread monitor's [dup]).
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -22,16 +21,16 @@ const TASK = 'orchard-title-task'
 const NODE = `task:${TASK}` as const
 const T0 = Date.now() - 90 * 60_000
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
-const FIRST = 'Oven timer review: Dana approved, merged'
-const REPEAT = 'Oven timer review: Dana approved, merged, rolling out'
+const FIRST = 'Oven timer sketch: Alice approved, pinned'
+const REPEAT = 'Oven timer sketch: Alice approved, pinned, rolling out'
 
-/** His request, answered and titled; then his second word 40 minutes later, a thread of its own. */
+/** A request, answered and titled; then a second message past the joining window, a thread of its own. */
 function twoCards(): { f: ThreadsFile; first: string; second: string } {
-  let f = fileMessage(emptyThreads(TASK), { text: 'watch the oven timer review until Dana approves it', via: 'chat', at: at(0), joinRecent: SAME_CONVERSATION_MS }).file
+  let f = fileMessage(emptyThreads(TASK), { text: 'watch the oven timer sketch until Alice approves it', via: 'chat', at: at(0), joinRecent: SAME_CONVERSATION_MS }).file
   const first = f.threads[0].id
   // The node's chat reply under his message (Walnut files it), then its summary.
-  f = setAnswers(f, new Map([[f.threads[0].messages[0].id, { text: 'Watching it; I will tell you when Dana approves.', at: at(1) }]])).file
-  f = updateThread(f, first, { title: FIRST, state: 'answered', reply: 'Dana approved the oven timer change and it is merged.' }, NODE, at(2)).file
+  f = setAnswers(f, new Map([[f.threads[0].messages[0].id, { text: 'Watching it; I will tell you when Alice approves.', at: at(1) }]])).file
+  f = updateThread(f, first, { title: FIRST, state: 'answered', reply: 'Alice approved the oven timer sketch and it is pinned.' }, NODE, at(2)).file
   const r = fileMessage(f, { text: 'did it reach every oven yet?', via: 'chat', at: at(42), joinRecent: SAME_CONVERSATION_MS })
   return { f: r.file, first, second: r.thread.id }
 }
@@ -135,7 +134,7 @@ describe('the answer settles it', () => {
     const t = f.threads.find((x) => x.id === first)!
     expect(t.messages.map((m) => m.text)).not.toContain('did it reach every oven yet?')
     // Its words are the node's own to write: the card keeps its summary (stateOnlyLine).
-    expect(t).toMatchObject({ title: FIRST, state: 'answered', reply: 'Dana approved the oven timer change and it is merged.' })
+    expect(t).toMatchObject({ title: FIRST, state: 'answered', reply: 'Alice approved the oven timer sketch and it is pinned.' })
   })
 
   it('no merge line: the held title is written, and it is not asked again', async () => {
@@ -205,7 +204,7 @@ describe('the same answer can merge an untitled thread (review: no wait for the 
     expect(after.threads.find((t) => t.id === second)?.mergedInto).toBeUndefined()
     // The answer's words are written nowhere (stateOnlyLine): an answered card with nothing to read is not written.
     expect(after.threads.find((t) => t.id === second)!.reply).toBeUndefined()
-    expect(after.threads.find((t) => t.id === first)).toMatchObject({ title: FIRST, state: 'answered', reply: 'Dana approved the oven timer change and it is merged.' })
+    expect(after.threads.find((t) => t.id === first)).toMatchObject({ title: FIRST, state: 'answered', reply: 'Alice approved the oven timer sketch and it is pinned.' })
     // The answer gave it no title: it keeps the one it shows, so the next question neither asks it a title nor offers the merge again.
     const own = after.threads.find((t) => t.id === second)!
     expect(own).toMatchObject({ titled: true, title: f.threads.find((t) => t.id === second)!.title })
@@ -253,7 +252,7 @@ describe('the same answer can merge an untitled thread (review: no wait for the 
   })
 
   it('one thread only: no merge line is offered', () => {
-    const f = fileMessage(emptyThreads(TASK), { text: 'watch the oven timer review', via: 'chat', at: at(0) }).file
+    const f = fileMessage(emptyThreads(TASK), { text: 'watch the oven timer sketch', via: 'chat', at: at(0) }).file
     expect(ask(f).block).not.toContain('FOR_USER_THREAD_MERGE')
   })
 })
@@ -315,7 +314,7 @@ describe('lines and marks through a merge', () => {
     expect(after.threads.find((x) => x.id === second)!.mergedInto).toBeUndefined()
     // Its known mark is still written; its line, resting on a seen claim whose reaction of his is on the other card now, is not.
     expect(t.known).toBeTruthy()
-    expect(t).toMatchObject({ state: 'answered', reply: 'Dana approved the oven timer change and it is merged.' })
+    expect(t).toMatchObject({ state: 'answered', reply: 'Alice approved the oven timer sketch and it is pinned.' })
   })
 })
 

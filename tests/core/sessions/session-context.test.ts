@@ -145,12 +145,11 @@ describe('buildSessionContext (identity note)', () => {
   })
 
   it('a worker splits work with its own tools and makes a Walnut task only on the user\'s signal', async () => {
-    // The user's rule (2026-09-25): most work follows the session's native
-    // subagents / agent teams; a Walnut task is for a user who asked for one,
-    // names the parts they want as tasks, or needs it run elsewhere or later.
-    // Size is never the trigger, because "big" is a judgment a model gets wrong
-    // both ways. ("Wants to talk to each part" read as a license to split one
-    // ask by sentence, 2026-10-01.)
+    // Most work belongs to the session's native subagents / agent teams; a
+    // Walnut task is for a user who asks for one, names the parts they want as
+    // tasks, or needs it run elsewhere or later. Size is never the trigger,
+    // because a model misjudges "big" both ways. The wording must also not
+    // allow splitting one ask sentence by sentence.
     for (const id of ['', await seedTask('marina')]) {
       const { systemPrompt } = await buildSessionContext(id)
       expect(systemPrompt).not.toMatch(/create tasks/i)
@@ -395,27 +394,27 @@ describe('buildSessionContext (identity note)', () => {
     // 10800 → 11000 (2026-11-15) for the session's own background jobs: they wake it when they finish,
     // so no trigger or clock on them (a 20-minute trigger on a session's own acceptance run fired four
     // times overnight, each turn an ack only). 10,977.
-    // 11000 → 11100 (2026-11-16) for the deliverable check in the work rule: task_get first, the same
-    // file or package is not the same deliverable (a lead handed an outage fix to a code review's task).
-    // 11100 → 11350 (2026-11-16) for the charter's done line: a look that turned into work is a pivot
-    // of the goal, and done means it happened, not that the user's decision was handed on (a worker
-    // handed a payment decision to its lead and closed, leaving nobody to pay once he answered).
-    // 11350 → 11450 (2026-11-16) for the safeguard line's order and one-turn rule: a lead moved a task to
-    // Sonnet and nothing moved it back, so the task woke on Sonnet hours later.
-    // 11450 → 12050 (2026-11-17) for the charter's user's-own-yes rule (approval-kinds.ts): anything that
-    // involves other people, speaks in the user's name or cannot be undone waits for his own yes, whatever
-    // the Approvals switch says (a lead signed him up for a team event in his name).
-    // 12050 → 12300 (2026-11-18) for the ack line's limit: a turn with work left or waiting on the
-    // session's own job ends in words, never the ack line (40 of 108 overnight acks followed work). 12,240.
-    // 12300 → 13000 (2026-11-20) for the charter's ask-once bullet (answered-there.ts): finish what the
-    // user agreed to, his words cover only what they were about, and read where the answer would be (his
-    // own messages included) before asking (a task asked him for two hours what he had answered in the DM). 12,910.
-    // 13000 → 13600 (2026-11-21) for its sentences on a question that reads on its own and a design
-    // reviewed on another model before he sees it.
-    // 13600 → 13900 (2026-11-21) for a needs card that carries its summary and buttons.
-    // 13900 → 14500 (2026-11-21) for the charter's scope rule (scope-kept.ts): a cut of what the user set is
-    // his, no answer is not a yes, a summary keeps the User Request verbatim, not_done names each part left. 14,343.
-    // 14500 → 15200 (2026-11-21) for its relay rule (delegate-words.ts): checked context only, never steer. 14,818.
+    // 11000 → 11100 for the deliverable check in the work rule: task_get first, the same
+    // file or package is not the same deliverable.
+    // 11100 → 11350 for the charter's done line: a look that turned into work is a pivot
+    // of the goal, and done means it happened, not that the user's decision was handed on,
+    // because a worker that closes early leaves nobody to act on the answer.
+    // 11350 → 11450 for the safeguard line's order and one-turn rule: a temporary model
+    // change must be moved back, or the task wakes on the wrong model later.
+    // 11450 → 12050 for the charter's user's-own-yes rule (approval-kinds.ts): anything that
+    // involves other people, speaks in the user's name or cannot be undone waits for the user's
+    // own yes, whatever the Approvals switch says.
+    // 12050 → 12300 for the ack line's limit: a turn with work left or waiting on the
+    // session's own job ends in words, never the ack line.
+    // 12300 → 13000 for the charter's ask-once bullet (answered-there.ts): finish what the
+    // user agreed to, their words cover only what they were about, and read where the answer
+    // would be (the user's own messages included) before asking.
+    // 13000 → 13600 for its sentences on a question that reads on its own and a design
+    // reviewed on another model before the user sees it.
+    // 13600 → 13900 for a needs card that carries its summary and buttons.
+    // 13900 → 14500 for the charter's scope rule (scope-kept.ts): only the user cuts what the user
+    // set, no answer is not a yes, a summary keeps the User Request verbatim, not_done names each part left.
+    // 14500 → 15200 for its relay rule (delegate-words.ts): checked context only, never steer.
     expect(systemPrompt.length).toBeLessThan(15200)
   })
 

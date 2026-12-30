@@ -2,11 +2,11 @@
  * What a promoted side thread is NAMED.
  *
  * The chip's label is minted client-side by truncating the question, so it is
- * "nobody has named this yet" in disguise. Promote used to pass that straight
- * through as the task's title prefix, which produced the 2026-09-11 handle: task
- * AND session both wearing `<first 48 chars of the question>… - fork of <source>`
- * (session 85acbbad), unreadable in `session_list` and unusable as a
- * `session_send` target. A truncation now hands naming back to the fork shape:
+ * "nobody has named this yet" in disguise. Passed straight through as the task's
+ * title prefix, it would leave task AND session both wearing
+ * `<first 48 chars of the question>… - fork of <source>`, unreadable in
+ * `session_list` and unusable as a `session_send` target. A truncation therefore
+ * hands naming back to the fork shape:
  * `Fork of <source>`, refined to `<2-4 word label> - fork of <source>`, with the
  * SESSION record following the task. A label somebody actually chose still wins.
  *
@@ -20,8 +20,8 @@ import fsp from 'node:fs/promises';
 import { createMockConstants } from '../helpers/mock-constants.js';
 
 const forkTitle = vi.hoisted(() => ({
-  summarizeForkPrompt: vi.fn(async () => 'Retry Backoff'),
-  summarizeGroupLabel: vi.fn(async () => 'Reaper Work'),
+  summarizeForkPrompt: vi.fn(async () => 'Bed Schedule'),
+  summarizeGroupLabel: vi.fn(async () => 'Garden Work'),
 }));
 const syncLane = vi.hoisted(() => vi.fn());
 
@@ -43,10 +43,10 @@ import { promoteSideThread } from '../../src/core/sessions/side-thread-promote.j
 
 const PARENT = '11111111-1111-4111-8111-111111111111';
 const THREAD_SID = '22222222-2222-4222-8222-222222222222';
-const THREAD_ID = 'sth-1757550000-abcd';
+const THREAD_ID = 'sth-1700000000-abcd';
 const QUESTION =
-  'Throttling. I went back through the pre-compaction record: what I wrote there was a '
-  + 'handful of rate facts (distributed limiter, per-region buckets, retry budget).';
+  'Watering. The seed list has a short note about each of the garden beds, and it names a '
+  + 'handful of details (morning watering, one can per bed, a spare hose).';
 /** Exactly what the client mints for the chip: the question, cut short. */
 const DERIVED_LABEL = `${QUESTION.slice(0, 48)}…`;
 
@@ -73,13 +73,13 @@ afterEach(async () => {
 
 /** A parent session working a task, plus a hidden thread forked off it. */
 async function seedThread(label?: string): Promise<string> {
-  const { task } = await addTask({ title: 'Cluster rearchitecture', project: 'Marina', pinned: true });
-  await createSessionRecord(PARENT, task.id, 'Marina', '/repo/marina', {
-    title: 'Session: marina', host: 'clouddev', outputFile: '/tmp/streams/parent.jsonl',
+  const { task } = await addTask({ title: 'Seed list rewrite', project: 'Garden', pinned: true });
+  await createSessionRecord(PARENT, task.id, 'Garden', '/repo/garden', {
+    title: 'Session: garden', host: 'box-one', outputFile: '/tmp/streams/parent.jsonl',
   });
-  await createSessionRecord(THREAD_SID, '', 'Marina', '/repo/marina', {
-    title: `Side: Session: marina`,
-    host: 'clouddev',
+  await createSessionRecord(THREAD_SID, '', 'Garden', '/repo/garden', {
+    title: `Side: Session: garden`,
+    host: 'box-one',
     lane: `side:${PARENT}:${THREAD_ID}`,
     forkedFromSessionId: PARENT,
   });
@@ -102,7 +102,7 @@ async function waitFor(read: () => Promise<string | undefined>, want: string): P
 /**
  * Hold the label summarizer open so the PLACEHOLDER phase can be observed.
  * Without this the stubbed model answers inside the same tick and the refine can
- * beat the assertion (it did, first run) — the ordering is genuinely racy in
+ * beat the assertion. The ordering is genuinely racy in
  * production too, which is exactly why fork-session-title.ts reads the TASK
  * rather than assuming an order.
  */
@@ -119,40 +119,40 @@ const sessionTitle = async (sid: string) => (await getSessionByClaudeId(sid))?.t
 describe('promoteSideThread — naming', () => {
   it('treats a truncated question as unnamed: placeholder now, refined label after', async () => {
     await seedThread(DERIVED_LABEL);
-    const release = holdLabel('Retry Backoff');
+    const release = holdLabel('Bed Schedule');
 
     const res = await promoteSideThread(PARENT, THREAD_ID);
 
     // Phase one: both the task and the session wear the plain placeholder, and
     // neither carries a fragment of the raw question.
-    expect((await getTask(res.taskId)).title).toBe('Fork of Cluster rearchitecture');
-    expect(await sessionTitle(THREAD_SID)).toBe('Fork of Cluster rearchitecture');
-    expect(await sessionTitle(THREAD_SID)).not.toContain('Throttling');
+    expect((await getTask(res.taskId)).title).toBe('Fork of Seed list rewrite');
+    expect(await sessionTitle(THREAD_SID)).toBe('Fork of Seed list rewrite');
+    expect(await sessionTitle(THREAD_SID)).not.toContain('Watering');
 
     // Phase two: the label lands, and the SESSION follows the task.
     release();
-    const refined = 'Retry Backoff - fork of Cluster rearchitecture';
+    const refined = 'Bed Schedule - fork of Seed list rewrite';
     expect(await waitFor(async () => (await getTask(res.taskId)).title, refined)).toBe(refined);
     expect(await waitFor(() => sessionTitle(THREAD_SID), refined)).toBe(refined);
   });
 
   it('an entry with no label at all behaves the same way', async () => {
     await seedThread(undefined);
-    const release = holdLabel('Retry Backoff');
+    const release = holdLabel('Bed Schedule');
 
     const res = await promoteSideThread(PARENT, THREAD_ID);
 
-    expect((await getTask(res.taskId)).title).toBe('Fork of Cluster rearchitecture');
-    expect(await sessionTitle(THREAD_SID)).toBe('Fork of Cluster rearchitecture');
+    expect((await getTask(res.taskId)).title).toBe('Fork of Seed list rewrite');
+    expect(await sessionTitle(THREAD_SID)).toBe('Fork of Seed list rewrite');
     release();
   });
 
   it('honours a real label (the auto-titler’s, or a human’s) and skips the refine', async () => {
-    await seedThread('Step function throttling');
+    await seedThread('Oven timer labels');
 
     const res = await promoteSideThread(PARENT, THREAD_ID);
 
-    const want = 'Step function throttling - fork of Cluster rearchitecture';
+    const want = 'Oven timer labels - fork of Seed list rewrite';
     expect((await getTask(res.taskId)).title).toBe(want);
     expect(await sessionTitle(THREAD_SID)).toBe(want);
     await new Promise((r) => setTimeout(r, 60));
@@ -161,7 +161,7 @@ describe('promoteSideThread — naming', () => {
   });
 
   it('un-hides the session and files the task next to the parent’s', async () => {
-    const parentTaskId = await seedThread('Step function throttling');
+    const parentTaskId = await seedThread('Oven timer labels');
 
     const res = await promoteSideThread(PARENT, THREAD_ID);
 

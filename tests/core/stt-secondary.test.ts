@@ -224,8 +224,8 @@ describe('stripVocabEcho', () => {
   const VOCAB = 'Kubernetes, DynamoDB, PostgreSQL, Walnut, Claude, Anthropic';
 
   it('strips a trailing comma-separated echo of the vocab list', () => {
-    const t = '冷启动和热启动是怎么work的? Kubernetes, DynamoDB, PostgreSQL';
-    expect(stripVocabEcho(t, VOCAB)).toBe('冷启动和热启动是怎么work的?');
+    const t = '花园里的种子清单是怎么sort的? Kubernetes, DynamoDB, PostgreSQL';
+    expect(stripVocabEcho(t, VOCAB)).toBe('花园里的种子清单是怎么sort的?');
   });
 
   it('is case-insensitive and tolerates trailing punctuation', () => {

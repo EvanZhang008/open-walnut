@@ -1847,7 +1847,7 @@ describe('task_move', () => {
   }, 120_000);
 
   // 2026-11-08: a task_send to the TASK while its move copied the work answered
-  // "target_archived: session a841c48c is archived" (the move archives the old session first).
+  // "target_archived: session ab0206cd is archived" (the move archives the old session first).
   it('a send to the task, or to its old session, while it moves is held, never refused, and goes with the task', async () => {
     const { taskId, sid } = await taskInSharedCheckout();
     let open!: () => void;

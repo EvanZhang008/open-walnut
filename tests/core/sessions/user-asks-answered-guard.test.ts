@@ -1,17 +1,14 @@
 /**
  * An ask the task answered is owed to no one (src/core/sessions/user-asks-model.ts owedAsks).
  *
- * 2026-11-10, a VP's reflection: the "Owes the user an answer" line of a lead's team note
- * kept listing a user message long after the task answered it. One worker: a request to clean up
- * old thumbnails came in at 07:48Z; the task gave the user a dry run and
- * "start with this plan?" at 08:59Z (status needs), yet its turn-end verdict kept naming the ask
- * owed (the cleanup was not done), so the note listed it at 6, 10, 12 and 13 hours and an idle wake
- * fired at 18:19Z. Another: the benchmark he asked for was delivered at 03:08Z (status
- * needs), still owed until 04:05Z, and woken about at 02:32Z while it waited on him.
+ * The "Owes the user an answer" line of a lead's team note must not list a user message after the
+ * task answered it. A turn-end verdict can keep naming an ask as owed because the work itself is
+ * not done, although the task already gave a dry run and a question back, or delivered the result
+ * (status needs). Such an ask waits on the user, so it must not be flagged or wake the task.
  *
- * Replays both from their records: once the task's status hands the move back to him after his
+ * Covers both shapes: once the task's status hands the move back to the user after their
  * message, the lead's note (staleOwedOf), the Stop hook and the wake (dueToWake) read nothing owed;
- * the 2026-11-03 class ("I'll check", status working) is still owed. Then the source: every reader
+ * a bare promise ("I'll check", status working) is still owed. Then the source: every reader
  * outside the model reads owed asks through owedAsks, so a new reader cannot skip the check.
  */
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
@@ -33,18 +30,18 @@ const H = 3600_000
 const ASKS_WAKE = { keepsThreads: false, orgOn: true }
 const ms = (iso: string) => Date.parse(iso)
 
-/** The cleanup case as its record held it: filed 07:48Z, judged owed at the 08:59Z turn end. */
+/** The cleanup case: an ask is filed, then judged owed at the turn end that asks a question back. */
 function cleanupCase(): UserAsksFile {
   let f = emptyUserAsks('task-cleanup')
-  f = addAsk(f, { id: 'ua-db12d9f2', at: '2026-11-10T07:48:08.858Z', text: 'clean up the old photo thumbnails', via: 'chat' }).file
-  return applyOwed(f, ['ua-db12d9f2'], new Set(['ua-db12d9f2']), '2026-11-10T08:59:40.291Z').file
+  f = addAsk(f, { id: 'ua-00000001', at: '2026-01-05T08:00:00.000Z', text: 'clean up the old seed list', via: 'chat' }).file
+  return applyOwed(f, ['ua-00000001'], new Set(['ua-00000001']), '2026-01-05T08:55:00.000Z').file
 }
 
-/** The benchmark case: filed 01:22Z, judged owed at 01:23Z and again at the 03:08Z turn end that delivered it. */
+/** The benchmark case: an ask is filed and judged owed at the first turn end, before the result is delivered. */
 function benchmarkCase(): UserAsksFile {
   let f = emptyUserAsks('task-benchmark')
-  f = addAsk(f, { id: 'ua-3298998e', at: '2026-11-10T01:22:09.802Z', text: 'run the benchmark on a big photo library and show me the numbers', via: 'chat' }).file
-  f = applyOwed(f, ['ua-3298998e'], new Set(['ua-3298998e']), '2026-11-10T01:23:56.032Z').file
+  f = addAsk(f, { id: 'ua-00000002', at: '2026-01-05T01:00:00.000Z', text: 'run the benchmark on a big oven timer list and show me the numbers', via: 'chat' }).file
+  f = applyOwed(f, ['ua-00000002'], new Set(['ua-00000002']), '2026-01-05T01:05:00.000Z').file
   return f
 }
 
@@ -55,45 +52,45 @@ describe('an answered ask is owed to no one', () => {
   it('the cleanup case: a dry run and "start with this plan?" hands it back; no flag at 6, 10, 12 or 13 hours, no wake', () => {
     const f = cleanupCase()
     const filed = ms(f.asks[0].at)
-    for (const status of [needs('2026-11-10T08:59:40.306Z', 'Start the cleanup with this plan?'), needs('2026-11-10T08:59:40.306Z')]) {
+    for (const status of [needs('2026-01-05T08:55:00.015Z', 'Start the cleanup with this plan?'), needs('2026-01-05T08:55:00.015Z')]) {
       for (const h of [6, 10, 12, 13]) expect(staleOwed(f, status, NO_THREAD_WORDS, filed + h * H)).toEqual([])
-      expect(dueToWake(f, status, NO_THREAD_WORDS, ms('2026-11-10T18:19:04.249Z'), ASKS_WAKE)).toEqual([])
+      expect(dueToWake(f, status, NO_THREAD_WORDS, ms('2026-01-05T18:30:00.000Z'), ASKS_WAKE)).toEqual([])
     }
-    // Had it said only "I'll check" and kept working, it would still owe him (the 2026-11-03 class).
-    const still = working('2026-11-10T08:59:40.306Z')
-    expect(staleOwed(f, still, NO_THREAD_WORDS, filed + 6 * H).map((a) => a.id)).toEqual(['ua-db12d9f2'])
-    expect(dueToWake(f, still, NO_THREAD_WORDS, ms('2026-11-10T18:19:04.249Z'), ASKS_WAKE).map((a) => a.id)).toEqual(['ua-db12d9f2'])
+    // A task that says only "I'll check" and keeps working still owes the user an answer.
+    const still = working('2026-01-05T08:55:00.015Z')
+    expect(staleOwed(f, still, NO_THREAD_WORDS, filed + 6 * H).map((a) => a.id)).toEqual(['ua-00000001'])
+    expect(dueToWake(f, still, NO_THREAD_WORDS, ms('2026-01-05T18:30:00.000Z'), ASKS_WAKE).map((a) => a.id)).toEqual(['ua-00000001'])
   })
 
-  it('the benchmark case: the delivered result (status needs) hands it back; no wake at 02:32Z, no flag after 03:08Z', () => {
+  it('the benchmark case: the delivered result (status needs) hands it back; no wake while it waits on the user, no flag after delivery', () => {
     let f = benchmarkCase()
-    expect(dueToWake(f, needs('2026-11-10T01:23:56.032Z'), NO_THREAD_WORDS, ms('2026-11-10T02:32:13.937Z'), ASKS_WAKE)).toEqual([])
-    f = applyOwed(f, ['ua-3298998e'], new Set(['ua-3298998e']), '2026-11-10T03:08:50.551Z').file
-    expect(staleOwed(f, needs('2026-11-10T03:08:50.560Z'), NO_THREAD_WORDS, ms('2026-11-10T03:40:00Z'))).toEqual([])
+    expect(dueToWake(f, needs('2026-01-05T01:05:00.000Z'), NO_THREAD_WORDS, ms('2026-01-05T02:15:00.000Z'), ASKS_WAKE)).toEqual([])
+    f = applyOwed(f, ['ua-00000002'], new Set(['ua-00000002']), '2026-01-05T03:00:00.000Z').file
+    expect(staleOwed(f, needs('2026-01-05T03:00:00.010Z'), NO_THREAD_WORDS, ms('2026-01-05T03:40:00Z'))).toEqual([])
   })
 
-  it('a message he writes after the hand-back is owed again; a failed session hands nothing back', () => {
+  it('a message the user writes after the hand-back is owed again; a failed session hands nothing back', () => {
     let f = cleanupCase()
-    f = addAsk(f, { id: 'ua-later001', at: '2026-11-10T10:00:00.000Z', text: 'and the video previews?', via: 'chat' }).file
-    f = applyOwed(f, ['ua-db12d9f2', 'ua-later001'], new Set(['ua-db12d9f2', 'ua-later001']), '2026-11-10T10:01:00.000Z').file
-    expect(owedAsks(f, needs('2026-11-10T08:59:40.306Z'), NO_THREAD_WORDS, ms('2026-11-10T12:00:00Z')).map((a) => a.id)).toEqual(['ua-later001'])
-    // Its own question asked before he wrote again does not answer the new message.
-    expect(owedAsks(f, needs('2026-11-10T08:59:40.306Z', 'Start?'), NO_THREAD_WORDS, ms('2026-11-10T12:00:00Z')).map((a) => a.id)).toEqual(['ua-later001'])
-    // Walnut's live record of what waits on him (a prompt, a letter, a Board choice) is his move whenever he wrote.
-    expect(owedAsks(f, { state: 'needs', source: 'choice', ask: 'Pick a design' }, NO_THREAD_WORDS, ms('2026-11-10T12:00:00Z'))).toEqual([])
+    f = addAsk(f, { id: 'ua-later001', at: '2026-01-05T10:00:00.000Z', text: 'and the shelf labels?', via: 'chat' }).file
+    f = applyOwed(f, ['ua-00000001', 'ua-later001'], new Set(['ua-00000001', 'ua-later001']), '2026-01-05T10:01:00.000Z').file
+    expect(owedAsks(f, needs('2026-01-05T08:55:00.015Z'), NO_THREAD_WORDS, ms('2026-01-05T12:00:00Z')).map((a) => a.id)).toEqual(['ua-later001'])
+    // Its own question asked before the user wrote again does not answer the new message.
+    expect(owedAsks(f, needs('2026-01-05T08:55:00.015Z', 'Start?'), NO_THREAD_WORDS, ms('2026-01-05T12:00:00Z')).map((a) => a.id)).toEqual(['ua-later001'])
+    // Walnut's live record of what waits on the user (a prompt, a letter, a Board choice) is the user's move whenever they wrote.
+    expect(owedAsks(f, { state: 'needs', source: 'choice', ask: 'Pick a design' }, NO_THREAD_WORDS, ms('2026-01-05T12:00:00Z'))).toEqual([])
     // A failed, machine-stopped or limited session carries an ask too, and answered nothing.
-    const late = '2026-11-10T11:00:00Z'
+    const late = '2026-01-05T11:00:00Z'
     expect(handedToUser({ state: 'needs', source: 'error', ask: 'The session failed: restart it?', at: late }, f.asks[1])).toBe(false)
     expect(handedToUser({ state: 'needs', source: 'session', ask: 'Start?', at: late, stoppedBy: 'machine' }, f.asks[1])).toBe(false)
     expect(handedToUser({ state: 'needs', source: 'session', ask: 'Start?', at: late, limit: { engine: 'claude', auto: true } }, f.asks[1])).toBe(false)
     expect(handedToUser({ state: 'needs', source: 'session', ask: 'Start?', at: late }, f.asks[1])).toBe(true)
-    expect(handedToUser({ state: 'read', toRead: 'answer', at: '2026-11-10T11:00:00Z' }, f.asks[1])).toBe(true)
-    expect(handedToUser({ state: 'read', toRead: 'turn', at: '2026-11-10T11:00:00Z' }, f.asks[1])).toBe(false)
+    expect(handedToUser({ state: 'read', toRead: 'answer', at: '2026-01-05T11:00:00Z' }, f.asks[1])).toBe(true)
+    expect(handedToUser({ state: 'read', toRead: 'turn', at: '2026-01-05T11:00:00Z' }, f.asks[1])).toBe(false)
   })
 
   it('the turn-end question counts a plan or a question back as an answer, and "on it" as owed', () => {
-    const block = owedQuestionBlock(cleanupCase().asks, ms('2026-11-10T09:00:00Z'))
-    expect(block).toContain('[ua-db12d9f2]')
+    const block = owedQuestionBlock(cleanupCase().asks, ms('2026-01-05T09:00:00Z'))
+    expect(block).toContain('[ua-00000001]')
     expect(block).toMatch(/"I will check" and "on it" are still owed/)
     expect(block).toMatch(/what he needs to decide \(a plan, a dry run, a question back to him\)/)
     expect(block).toMatch(/Work that still goes on after that answer belongs in your status/)
@@ -112,13 +109,13 @@ describe('the lead\'s note reads the same value', () => {
 
   it('staleOwedOf lists neither task once its status handed the move back, and lists one that only said "on it"', async () => {
     const base = { org_role: undefined, plugin_only: undefined, phase: 'NEED_ACTION' } as const
-    const now = ms('2026-11-10T20:00:00Z')
+    const now = ms('2026-01-05T20:00:00Z')
     const answered = await staleOwedOf([
-      { ...base, id: 'task-cleanup', user_status: needs('2026-11-10T08:59:40.306Z', 'Start?') as never },
-      { ...base, id: 'task-benchmark', user_status: needs('2026-11-10T03:08:50.560Z') as never },
+      { ...base, id: 'task-cleanup', user_status: needs('2026-01-05T08:55:00.015Z', 'Start?') as never },
+      { ...base, id: 'task-benchmark', user_status: needs('2026-01-05T03:00:00.010Z') as never },
     ], now)
     expect([...answered.keys()]).toEqual([])
-    const owed = await staleOwedOf([{ ...base, phase: 'IN_PROGRESS', id: 'task-cleanup', user_status: working('2026-11-10T08:59:40.306Z') as never }], now)
+    const owed = await staleOwedOf([{ ...base, phase: 'IN_PROGRESS', id: 'task-cleanup', user_status: working('2026-01-05T08:55:00.015Z') as never }], now)
     expect([...owed.keys()]).toEqual(['task-cleanup'])
   })
 })

@@ -1,8 +1,8 @@
 /**
  * A sign-in ask goes only into an open letter of its own round, and that letter's title says what
- * it asks now (sign-in-round.ts). 2026-12-22, on the user's own inbox: the warning that the Mac's
- * certificate ran out in three hours went as a turn into a two-month-old letter titled about
- * something else; and a dev box's ask went under last night's title about the Mac, long renewed.
+ * it asks now (sign-in-round.ts). An urgent expiry warning added as a turn to an old letter hides
+ * under a title about something else, and an ask for one machine must not stay under a title about
+ * another machine that is already renewed.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -23,7 +23,7 @@ beforeEach(async () => {
 
 const task = { sessionId: 'session-old', taskId: 'task-old' }
 /** A task's letter that once asked for the Mac's sign-in, still open. */
-const oldLetter = (createdAt: number) => sendLetterOnce({ subject: 'Form 9: please run acmelogin on the Mac', type: 'action_required', markdown: 'The mail check stopped.',
+const oldLetter = (createdAt: number) => sendLetterOnce({ subject: 'Lighthouse model: please run acmelogin on the Mac', type: 'action_required', markdown: 'The mail check stopped.',
   credentialAsk: { host: '__local__', kind: 'login' }, actions: [{ id: 'done', label: 'Done' }], sender: task }, { createdAt, quiet: true })
 const macWarning = (expiresAt: number) => sendLetterOnce({ subject: `The SSH certificate runs out ${expiresAt}`, type: 'review', markdown: 'Run acmelogin on the Mac.',
   credentialAsk: { host: '__local__', kind: 'ssh-certificate', expiresAt }, sender: { sessionId: 'external', host: 'local' } }, { opKey: `ssh-cert-expiry:${expiresAt}`, quiet: true })
@@ -83,6 +83,6 @@ describe('Walnut\'s own sign-in letter is titled by what it asks now', () => {
   it('another sender\'s letter keeps the title its sender gave it', async () => {
     const recent = await oldLetter(Date.now() - HOUR)
     await macWarning(Date.now() + 3 * HOUR)
-    expect((await getLetter(recent.letter.id))?.subject).toBe('Form 9: please run acmelogin on the Mac')
+    expect((await getLetter(recent.letter.id))?.subject).toBe('Lighthouse model: please run acmelogin on the Mac')
   })
 })

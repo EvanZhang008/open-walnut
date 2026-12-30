@@ -1,9 +1,9 @@
 /**
- * A message filed into a thread only for coming right after his last one is checked once by the
- * node, in its status answer (src/core/sessions/status-thread-split.ts; 2026-11-23, Walnut VP, of
- * messages each joined to the thread of the message before it though their subject was another).
- * Since 2026-12-19 no message joins for its timing (only the agent files his chat messages): the
- * marks are an older release's, kept on its data, and the question still asks about each.
+ * A message filed into a thread only for coming right after the user's last one is checked once by
+ * the node, in its status answer (src/core/sessions/status-thread-split.ts), because timing alone
+ * can join a message to a thread about another subject.
+ * No message joins for its timing now (only the agent files the user's chat messages): the marks
+ * are an older release's, kept on its data, and the question still asks about each.
  *
  * The class: every rule of fileMessage that files his message into a thread he did not name. A rule
  * that can join another subject would mark the message, the question asks about it, and a split line
@@ -263,28 +263,28 @@ describe('writing the answer', () => {
     expect(gate.state).not.toBe('answered')
   })
 
-  it('a done line on the source beside a split closes only what is left of it (review round 1)', async () => {
+  it('a done line on the source beside a split closes only what is left of it', async () => {
     // A subject the node opened, answered; his reply to it, then (a minute later) another subject.
     const base = emptyThreads(TASK)
-    const src: OrgThread = { id: 'th-abcdef123456', title: 'Reply to the landlord', titled: true, state: 'answered', messages: [], createdAt: at(0), updatedAt: at(0),
-      reply: 'A draft reply to the landlord is ready.', replyAt: at(0), opener: { text: 'The landlord asks about the lease.', at: at(0), from: 'node', by: `task:${TASK}` } }
+    const src: OrgThread = { id: 'th-abcdef123456', title: 'Reply to the library', titled: true, state: 'answered', messages: [], createdAt: at(0), updatedAt: at(0),
+      reply: 'A draft reply to the library is ready.', replyAt: at(0), opener: { text: 'The library asks about the shelf labels.', at: at(0), from: 'node', by: `task:${TASK}` } }
     let f: ThreadsFile = { ...base, threads: [src] }
     f = fileMessage(f, { text: 'send the draft as is', via: 'follow-up', threadId: src.id, at: at(1) }).file
     // The chat answered it, and he read that: what is left has no question of his open, or no line could close it (thread-status5.ts unansweredOf).
-    f = { ...f, threads: f.threads.map((t) => ({ ...t, messages: t.messages.map((m) => ({ ...m, readAt: at(1), answer: { text: 'Sent to the landlord as it was.', at: at(1) } })) })) }
-    const r = joinedByTiming(f, src.id, 'also book the piano tuner for friday', at(2))
+    f = { ...f, threads: f.threads.map((t) => ({ ...t, messages: t.messages.map((m) => ({ ...m, readAt: at(1), answer: { text: 'Sent to the library as it was.', at: at(1) } })) })) }
+    const r = joinedByTiming(f, src.id, 'also repaint the shed door for friday', at(2))
     expect(r.file.threads.find((t) => t.id === src.id)!.messages.at(-1)!.joined).toBe('recent')
     await seed(r.file)
     const { refs } = ask(r.file)
-    await applyThreadLines(TASK, readThreadLines('FOR_USER_THREAD: t1 | done, nothing for him | Sent the draft to the landlord.\nFOR_USER_THREAD_SPLIT: t1 | Piano tuner | working | Booking the tuner for Friday.', refs))
+    await applyThreadLines(TASK, readThreadLines('FOR_USER_THREAD: t1 | done, nothing for him | Sent the draft to the library.\nFOR_USER_THREAD_SPLIT: t1 | Shed door | working | Repainting the door for Friday.', refs))
     const threads = await get()
     const left = threads.find((t) => t.id === src.id)!
-    const tuner = threads.find((t) => t.id !== src.id)!
+    const shed = threads.find((t) => t.id !== src.id)!
     expect(left.closed).toBeTruthy()
     expect(left.messages.map((m) => m.text)).toEqual(['send the draft as is'])
-    expect(tuner).toMatchObject({ title: 'Piano tuner', state: 'working' })
-    expect(tuner.closed).toBeUndefined()
-    expect(tuner.messages.map((m) => m.text)).toEqual(['also book the piano tuner for friday'])
+    expect(shed).toMatchObject({ title: 'Shed door', state: 'working' })
+    expect(shed.closed).toBeUndefined()
+    expect(shed.messages.map((m) => m.text)).toEqual(['also repaint the shed door for friday'])
   })
 
   it('an answer without the line only takes the mark off: nothing moves, and it is not asked again', async () => {

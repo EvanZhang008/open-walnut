@@ -176,7 +176,7 @@ describe.each(readers)('through %s', (_name, rows) => {
 
 describe('a line the CLI drained from several queued sends', () => {
   const WORDS = 'yes, ship the mill fix';
-  const PEER = '<cross-session-message from="helper [310819]" from-session="6c055e2b-0000-4000-8000-000000000000">\nreview done\n</cross-session-message>';
+  const PEER = '<cross-session-message from="helper [310819]" from-session="ab0040cd-0000-4000-8000-000000000000">\nreview done\n</cross-session-message>';
   /** His words and then `last`, both queued behind a running turn and drained as one line marked `mark`. */
   const drained = (last: string, mark: Record<string, unknown>) => jsonl([
     reply('r0', '2026-12-19T14:00:30.000Z', 'working'),

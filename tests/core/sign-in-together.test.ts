@@ -1,7 +1,7 @@
 /**
  * One command that signs in to several machines (config `sign_in_together`): the letters and the card ask
- * for that one step first and keep each machine's own step as the backup. 2026-12-26: the letter asked for
- * two sign-ins on two machines, while one command on his Mac renewed both.
+ * for that one step first and keep each machine's own step as the backup, so nobody is asked for two
+ * sign-ins when one command renews both machines.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -27,8 +27,8 @@ afterAll(() => { process.env.TZ = ZONE_WAS })
 const HOSTS = { cloudbox: { hostname: 'box.example.test', label: 'Cloud workstation', user: 'dev' }, gpu: { hostname: 'gpu.example.test', label: 'GPU box', user: 'dev' } }
 const GROUP = { machines: ['__local__', 'Cloud Workstation'], run: 'acmelogin-all', steps: ['Touch the key at `key:`.', 'Press Enter at `old:`.'], note: 'The PIN is typed for you.' }
 const conf = (sign_in_together?: unknown) => ({ hosts: HOSTS, ...(sign_in_together !== undefined ? { sign_in_together } : {}) }) as unknown as Config
-const NOW = Date.UTC(2026, 11, 27, 4, 20)
-const AT = Date.UTC(2026, 11, 27, 9, 40)
+const NOW = Date.UTC(2026, 11, 17, 4, 20)
+const AT = Date.UTC(2026, 11, 17, 9, 40)
 const both: CredentialAsk = { host: 'cloudbox', kind: 'ssh-certificate', expiresAt: AT, also: [{ host: '__local__', kind: 'ssh-certificate', expiresAt: AT }] }
 const step = (host: string): SignInStep => ({ command: host === '__local__' ? 'acmelogin' : 'acmelogin -o -s' })
 const nameOf = (h: string) => (HOSTS as Record<string, { label: string }>)[h]?.label ?? h
@@ -73,7 +73,7 @@ describe('one command for several machines', () => {
   })
   it('a label shared by two machines names neither, and a long command is never cut', async () => {
     const run = `acmelogin-all ${'--machine cloudbox '.repeat(20)}`.trim()
-    const config = { hosts: { ...HOSTS, twin: { ...HOSTS.gpu }, five: { hostname: 'five.example.test', label: 5090 } }, sign_in_together: [{ machines: ['GPU box', 'cloudbox'], run }] } as unknown as Config
+    const config = { hosts: { ...HOSTS, twin: { ...HOSTS.gpu }, five: { hostname: 'five.example.test', label: 1234 } }, sign_in_together: [{ machines: ['GPU box', 'cloudbox'], run }] } as unknown as Config
     const read = await togetherReader(config, 'en')
     expect([read('gpu'), read('twin')]).toEqual([undefined, undefined])
     expect(read('cloudbox')!.run).toBe(run)
@@ -121,7 +121,7 @@ describe('an open letter', () => {
 })
 
 describe('what stops, said by the sender (credential_ask stops)', () => {
-  const TOOL = 'the nightly region checks'
+  const TOOL = 'the nightly shelf labels'
   const asked: CredentialAsk = { host: 'cloudbox', kind: 'ssh-certificate', expiresAt: NOW - 3_600_000, folded: [{ kind: 'login-cookie', expiresAt: AT, stops: TOOL }] }
   it('is the first line of the letter and the card and the line under the title, with its time; past it, it says so', async () => {
     for (const lang of ['en', 'zh'] as const) {
@@ -139,7 +139,7 @@ describe('what stops, said by the sender (credential_ask stops)', () => {
     const m = await machines({ ...asked, stops: 'pushes', folded: [{ kind: 'login-cookie', expiresAt: AT, stops: 'x '.repeat(55) }] })
     expect(signInCardWords('en', m, clock)).toMatch(/^\*\*Stops [^\n]+\n\n\*\*Stopped [^\n]+pushes/)
     const { tldr } = signInCardLabel('en', m, clock)
-    expect(tldr).toMatch(/^Stops Dec 27, 1:40 AM unless/)
+    expect(tldr).toMatch(/^Stops Dec 17, 1:40 AM unless/)
     expect(latestFits(tldr)).toBe(true)
   })
   it('one send names two credentials of a machine; the same ask again changes the words with no turn; renewed, they go', async () => {
@@ -151,7 +151,7 @@ describe('what stops, said by the sender (credential_ask stops)', () => {
     const { letter } = await send('the backups')
     const now = async () => (await getLetter(letter.id))!
     expect((await now()).credentialAsk).toEqual({ host: 'cloudbox', kind: 'ssh-certificate', expiresAt: soon, folded: [{ kind: 'login-cookie', expiresAt: soon, stops: 'the backups' }] })
-    for (const [say, want] of [['the region checks', 'the region checks'], [undefined, 'the region checks'], ['', undefined], ['the backups', 'the backups']] as const) {
+    for (const [say, want] of [['the shelf labels', 'the shelf labels'], [undefined, 'the shelf labels'], ['', undefined], ['the backups', 'the backups']] as const) {
       expect((await send(say)).letter.id).toBe(letter.id)
       expect((await now()).credentialAsk!.folded![0]!.stops).toBe(want)
       expect((await now()).thread).toHaveLength(0)

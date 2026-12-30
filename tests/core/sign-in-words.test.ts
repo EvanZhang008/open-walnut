@@ -1,9 +1,8 @@
 /**
  * A sign-in letter of Walnut's own reads as a person would say it, and stays true as time passes
- * (walnut-letters/sign-in-words.ts, sign-in-refresh.ts). 2026-12-23, on the user's own inbox: a letter
- * for two machines said "(first runs out 2026-12-23 10:25 UTC)", kept that title after both ran out,
- * put the config's English step inside a Chinese sentence, and gave the second machine's step only in a
- * later message.
+ * (walnut-letters/sign-in-words.ts, sign-in-refresh.ts). A letter names times on the reader's clock, not
+ * in UTC, changes its title once a sign-in has run out, never puts the config's English step inside a
+ * Chinese sentence, and gives every machine's step at the top, so no step is found only in a later message.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 import fs from 'node:fs'
@@ -28,30 +27,30 @@ const HOUR = 3_600_000
 const ZONE_WAS = process.env.TZ
 beforeAll(() => { process.env.TZ = 'America/Los_Angeles' })
 afterAll(() => { process.env.TZ = ZONE_WAS })
-/** 2:25 at night, and 18:00 the evening before, on that clock. */
-const NIGHT = Date.UTC(2026, 11, 23, 10, 25, 19)
+/** 2:30 at night, and 18:00 the evening before, on that clock. */
+const NIGHT = Date.UTC(2026, 11, 23, 10, 30, 0)
 const EVENING = Date.UTC(2026, 11, 23, 2, 0)
-const HINT = 'run acmelogin on the Mac'
+const HINT = 'run seedlogin on the Mac'
 
 describe('only a certificate runs out', () => {
-  // 2026-12-24: signed in at 22:11, asked again at 7:11 for the certificate that lasts 12 hours.
-  const SIGNED = Date.UTC(2026, 11, 25, 6, 11, 28)
+  // An evening sign-in can work and still be asked for again the next morning: the certificate lasts 12 hours.
+  const SIGNED = Date.UTC(2026, 11, 25, 6, 0, 0)
   const RUNS_OUT = SIGNED + 12 * HOUR
   const MORNING = { now: RUNS_OUT - 3 * HOUR }
-  const mac = (kind: 'ssh-certificate' | 'login', signed?: number) => [{ name: 'your Mac', own: true, step: { command: 'acmelogin' }, runsOut: [{ kind, at: RUNS_OUT, ...(signed ? { signed } : {}) }] }]
+  const mac = (kind: 'ssh-certificate' | 'login', signed?: number) => [{ name: 'your Mac', own: true, step: { command: 'seedlogin' }, runsOut: [{ kind, at: RUNS_OUT, ...(signed ? { signed } : {}) }] }]
 
   it('says it is the certificate alone, that the last sign-in worked, and what stops', () => {
     const cert = mac('ssh-certificate', SIGNED)
-    expect(signInTitle('en', cert, MORNING)).toBe('SSH certificate runs out today at 10:11 AM: sign in again on your Mac')
+    expect(signInTitle('en', cert, MORNING)).toBe('SSH certificate runs out today at 10:00 AM: sign in again on your Mac')
     const card = signInCardWords('en', cert, MORNING)
     expect(card).toMatch(/^What stops without it: new SSH connections, git over SSH, .+ until you sign in again\.$/m)
-    const why = 'This is only about the SSH certificate running out. The certificate on your Mac was signed yesterday at 10:11 PM and lasts 12 hours, so the sign-in then did work.'
+    const why = 'This is only about the SSH certificate running out. The certificate on your Mac was signed yesterday at 10:00 PM and lasts 12 hours, so the sign-in then did work.'
     expect(card).toContain(why)
     expect(signInSteps('en', cert, MORNING)).toContain(why)
-    // "This is only about the SSH certificate" and "yesterday 22:11 ... 12 hours".
+    // "This is only about the SSH certificate" and "yesterday 22:00 ... 12 hours".
     const zhCard = signInCardWords('zh', [{ ...cert[0]!, name: '\u4f60\u7684 Mac' }], MORNING)
     expect(zhCard).toContain('\u8fd9\u6b21\u63d0\u9192\u7684\u53ea\u662f SSH \u8bc1\u4e66\u5230\u671f\u3002')
-    expect(zhCard).toMatch(/\u6628\u5929 22:11 .+ 12 \u5c0f\u65f6/)
+    expect(zhCard).toMatch(/\u6628\u5929 22:00 .+ 12 \u5c0f\u65f6/)
   })
   it('claims no more than it read: no signing time, one that ran out, another kind', () => {
     expect(signInCardWords('en', mac('ssh-certificate'), MORNING)).not.toMatch(/was signed/)
@@ -71,33 +70,33 @@ describe('only a certificate runs out', () => {
     const ask = { host: '__local__', kind: 'ssh-certificate' as const, expiresAt: RUNS_OUT }
     expect(signInMachines('en', ask, (h) => h)[0]!.runsOut).toEqual([{ kind: 'ssh-certificate', at: RUNS_OUT, signed: SIGNED }])
     // The letter says it as it is first sent.
-    expect(SSH_CERT_EXPIRY.render('en', { hosts: ['Dev box'], expiresAt: RUNS_OUT, ...MORNING, hint: HINT }).markdown).toContain('was signed yesterday at 10:11 PM')
+    expect(SSH_CERT_EXPIRY.render('en', { hosts: ['Dev box'], expiresAt: RUNS_OUT, ...MORNING, hint: HINT }).markdown).toContain('was signed yesterday at 10:00 PM')
     // Another machine's certificate is not the one read here.
-    expect(signInMachines('en', { ...ask, host: 'cloudbox' }, (h) => h)[0]!.runsOut).toEqual([{ kind: 'ssh-certificate', at: RUNS_OUT }])
+    expect(signInMachines('en', { ...ask, host: 'gardenbox' }, (h) => h)[0]!.runsOut).toEqual([{ kind: 'ssh-certificate', at: RUNS_OUT }])
   })
 })
 
 describe('the time on the user\'s clock', () => {
   it('says it as a person would, whatever day it is read', () => {
     const at = (now: number) => [whenWords('en', NIGHT, { now }), whenWords('zh', NIGHT, { now })]
-    expect(at(EVENING)).toEqual(['tomorrow at 2:25 AM', '\u660e\u5929\u51cc\u6668 2:25'])
-    expect(at(NIGHT - HOUR)).toEqual(['today at 2:25 AM', '\u4eca\u5929\u51cc\u6668 2:25'])
-    expect(at(NIGHT + 24 * HOUR)).toEqual(['yesterday at 2:25 AM', '\u6628\u5929\u51cc\u6668 2:25'])
-    expect(at(NIGHT + 72 * HOUR)).toEqual(['on Dec 23 at 2:25 AM', '12 \u6708 23 \u65e5 2:25'])
+    expect(at(EVENING)).toEqual(['tomorrow at 2:30 AM', '\u660e\u5929\u51cc\u6668 2:30'])
+    expect(at(NIGHT - HOUR)).toEqual(['today at 2:30 AM', '\u4eca\u5929\u51cc\u6668 2:30'])
+    expect(at(NIGHT + 24 * HOUR)).toEqual(['yesterday at 2:30 AM', '\u6628\u5929\u51cc\u6668 2:30'])
+    expect(at(NIGHT + 72 * HOUR)).toEqual(['on Dec 23 at 2:30 AM', '12 \u6708 23 \u65e5 2:30'])
     expect(whenWords('zh', Date.UTC(2026, 11, 23, 23, 5), { now: EVENING })).toBe('\u660e\u5929 15:05')
   })
-  it('the next morning is never "tonight": a card written at 18:33 for 5:33 the next day', () => {
-    const [sent, cert, cookie] = [Date.UTC(2026, 11, 26, 2, 33), Date.UTC(2026, 11, 26, 5, 33), Date.UTC(2026, 11, 26, 13, 33)]
-    expect(whenWords('zh', cookie, { now: sent })).toBe('\u660e\u5929\u51cc\u6668 5:33')
+  it('the next morning is never "tonight": a card written at 18:30 for 5:30 the next day', () => {
+    const [sent, cert, cookie] = [Date.UTC(2026, 11, 26, 2, 30), Date.UTC(2026, 11, 26, 5, 30), Date.UTC(2026, 11, 26, 13, 30)]
+    expect(whenWords('zh', cookie, { now: sent })).toBe('\u660e\u5929\u51cc\u6668 5:30')
     const all = [{ name: 'your Mac', runsOut: [{ kind: 'ssh-certificate' as const, at: cert }, { kind: 'login-cookie' as const, at: cookie }] }]
-    expect(signInCardWords('en', all, { now: sent })).toContain('SSH certificate runs out tonight at 9:33 PM, login cookie runs out tomorrow at 5:33 AM')
+    expect(signInCardWords('en', all, { now: sent })).toContain('SSH certificate runs out tonight at 9:30 PM, login cookie runs out tomorrow at 5:30 AM')
   })
   it('a card\'s line and description: they fit, say the date, and follow what ran out', () => {
     const m = (name: string, at: number) => ({ name, runsOut: [{ kind: 'login' as const, at }] })
     const two = [m('your Mac', NIGHT), m('Dev box', NIGHT + HOUR)]
-    expect(signInCardLabel('en', two, { now: EVENING }).tldr).toBe('Sign in on 2 machines; first runs out Dec 23, 2:25 AM')
+    expect(signInCardLabel('en', two, { now: EVENING }).tldr).toBe('Sign in on 2 machines; first runs out Dec 23, 2:30 AM')
     expect(signInCardLabel('en', two, { now: NIGHT }).tldr).toBe('Sign in on 2 machines; 1 ran out already')
-    expect(signInCardLabel('en', [two[0]!], { now: EVENING })).toMatchObject({ tldr: 'Sign in once; runs out Dec 23, 2:25 AM', description: expect.stringMatching(/^The sign-in on your Mac lasts [\s\S]+\nDone when: /) })
+    expect(signInCardLabel('en', [two[0]!], { now: EVENING })).toMatchObject({ tldr: 'Sign in once; runs out Dec 23, 2:30 AM', description: expect.stringMatching(/^The sign-in on your Mac lasts [\s\S]+\nDone when: /) })
     const many = Array.from({ length: 32 }, (_, i) => m(`Build machine ${i}`, NIGHT + i * HOUR))
     const lines = (['en', 'zh'] as const).flatMap((l) => [two, [two[0]!], many].flatMap((ms) => [EVENING, NIGHT, NIGHT + 90 * HOUR].map((now) => signInCardLabel(l, ms, { now }).tldr)))
     const last = [SIGN_IN_CARD_DONE, SIGN_IN_CARD_OFF].flatMap((w) => [w.en.tldr, w.zh.tldr])
@@ -106,14 +105,14 @@ describe('the time on the user\'s clock', () => {
   it('the title: ahead, for bed time, run out on one machine, on all', () => {
     const m = (name: string, at?: number) => ({ name, runsOut: [{ kind: 'login' as const, ...(at ? { at } : {}) }] })
     const t = (ms: Array<ReturnType<typeof m>>, now: number) => signInTitle('en', ms, { now })
-    expect(t([m('your Mac', NIGHT), m('Dev box', NIGHT + 10_000)], EVENING)).toBe('Sign-in runs out tomorrow at 2:25 AM: sign in again on your Mac and Dev box before bed')
-    expect(t([m('your Mac', NIGHT), m('Dev box', NIGHT + HOUR)], EVENING)).toMatch(/^Sign-in runs out as early as tomorrow at 2:25 AM/)
+    expect(t([m('your Mac', NIGHT), m('Dev box', NIGHT + 10_000)], EVENING)).toBe('Sign-in runs out tomorrow at 2:30 AM: sign in again on your Mac and Dev box before bed')
+    expect(t([m('your Mac', NIGHT), m('Dev box', NIGHT + HOUR)], EVENING)).toMatch(/^Sign-in runs out as early as tomorrow at 2:30 AM/)
     expect(t([m('your Mac', EVENING + HOUR)], EVENING)).toBe('Sign-in runs out tonight at 7:00 PM: sign in again on your Mac')
     expect(t([m('your Mac', NIGHT), m('Dev box', NIGHT + HOUR)], NIGHT)).toBe('Sign-in ran out on your Mac: sign in again on your Mac and Dev box')
     expect(t([m('your Mac', NIGHT), m('Dev box', NIGHT)], NIGHT)).toBe('Sign-in ran out: sign in again on your Mac and Dev box')
     expect(t([m('Dev box')], NIGHT)).toBe('Sign in again on Dev box')
     // Still up after midnight: before bed holds until the morning.
-    expect(t([m('your Mac', NIGHT)], NIGHT - HOUR)).toBe('Sign-in runs out today at 2:25 AM: sign in again on your Mac before bed')
+    expect(t([m('your Mac', NIGHT)], NIGHT - HOUR)).toBe('Sign-in runs out today at 2:30 AM: sign in again on your Mac before bed')
     // A caller's nanoseconds are no time to name.
     expect(t([m('Dev box', 1.8e18)], NIGHT)).toBe('Sign in again on Dev box')
     expect(t(['a', 'b', 'c', 'd'].map((n) => m(n)), NIGHT)).toBe('Sign in again on a, b, c and 1 more')
@@ -122,10 +121,10 @@ describe('the time on the user\'s clock', () => {
 
 describe('the step', () => {
   it('is the command of the hint, or the hint as written', () => {
-    expect(hintStep(HINT)).toEqual({ command: 'acmelogin' })
-    expect(hintStep('Run `acmelogin -o -s` on this Mac.')).toEqual({ command: 'acmelogin -o -s' })
-    expect(hintStep('run acmelogin and touch your key')).toEqual({ words: 'run acmelogin and touch your key' })
-    expect(hintStep('run acmelogin on cloudbox')).toEqual({ words: 'run acmelogin on cloudbox' })
+    expect(hintStep(HINT)).toEqual({ command: 'seedlogin' })
+    expect(hintStep('Run `seedlogin -o -s` on this Mac.')).toEqual({ command: 'seedlogin -o -s' })
+    expect(hintStep('run seedlogin and touch your key')).toEqual({ words: 'run seedlogin and touch your key' })
+    expect(hintStep('run seedlogin on gardenbox')).toEqual({ words: 'run seedlogin on gardenbox' })
     expect(hintStep('run your login command')).toEqual({ words: 'run your login command' })
     expect(hintStep('open the badge app and tap Renew')).toEqual({ words: 'open the badge app and tap Renew' })
     expect(hintStep(' ')).toBeUndefined()
@@ -152,8 +151,8 @@ describe('guard: no sign-in letter of Walnut\'s own shows UTC or the hint\'s Eng
   ]
   it('in any of its texts', () => {
     for (const text of all()) {
-      expect(text).toContain('acmelogin')
-      expect(text).not.toMatch(/\bUTC\b|\brun acmelogin\b|on the Mac/)
+      expect(text).toContain('seedlogin')
+      expect(text).not.toMatch(/\bUTC\b|\brun seedlogin\b|on the Mac/)
     }
   })
   it('and the certificate check writes the open ones again', () => {
@@ -176,15 +175,15 @@ describe('an open letter is written again for what it asks now', () => {
   beforeEach(async () => {
     await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
     await fsp.mkdir(WALNUT_HOME, { recursive: true })
-    await saveConfig({ ssh_login_hint: HINT, session: { reply_language: 'Talk to the user in Chinese.' }, hosts: { cloudbox: { hostname: 'box.example.test', label: 'Cloud workstation', user: 'dev' } } } as never)
+    await saveConfig({ ssh_login_hint: HINT, session: { reply_language: 'Talk to the user in Chinese.' }, hosts: { gardenbox: { hostname: 'box.example.test', label: 'Garden workstation', user: 'dev' } } } as never)
   })
   const sendMac = (expiresAt: number, now: number) => sendLetterOnce({
-    ...SSH_CERT_EXPIRY.render('en', { hosts: ['Cloud workstation'], owner: 'your Mac', expiresAt, now, hint: HINT }), type: 'review',
+    ...SSH_CERT_EXPIRY.render('en', { hosts: ['Garden workstation'], owner: 'your Mac', expiresAt, now, hint: HINT }), type: 'review',
     credentialAsk: { host: '__local__', kind: 'ssh-certificate', expiresAt }, sender: { sessionId: 'external', host: 'local' },
   }, { opKey: `ssh-cert-expiry:${expiresAt}`, quiet: true })
-  const joinBox = (expiresAt: number) => sendLetterOnce({ subject: 'cloudbox runs out tonight', type: 'review',
-    markdown: 'Checked.\n\n- cloudbox: on cloudbox run `acmelogin -o -s` once.\n- Mac: on the Mac run acmelogin.',
-    credentialAsk: { host: 'cloudbox', kind: 'login-cookie', expiresAt, run: 'acmelogin -o -s', also: [{ host: '__local__', kind: 'ssh-certificate' }] }, sender: { sessionId: 'external' } }, { quiet: true })
+  const joinBox = (expiresAt: number) => sendLetterOnce({ subject: 'gardenbox runs out tonight', type: 'review',
+    markdown: 'Checked.\n\n- gardenbox: on gardenbox run `seedlogin -o -s` once.\n- Mac: on the Mac run seedlogin.',
+    credentialAsk: { host: 'gardenbox', kind: 'login-cookie', expiresAt, run: 'seedlogin -o -s', also: [{ host: '__local__', kind: 'ssh-certificate' }] }, sender: { sessionId: 'external' } }, { quiet: true })
 
   it('a second machine joins: the document starts with both steps; once run out, it says so; nothing goes unread or gains a turn', async () => {
     const soon = Date.now() + 3 * HOUR
@@ -192,8 +191,8 @@ describe('an open letter is written again for what it asks now', () => {
     expect((await joinBox(soon + 1000)).letter.id).toBe(letter.id)
     const both = (await getLetter(letter.id))!
     const top = both.body!.split('\n\n---\n\n')[0]!
-    expect(top).toMatch(/1\. \*\*.+\*\*.+`acmelogin`/)
-    expect(top).toMatch(/2\. \*\*Cloud workstation\*\*.+`acmelogin -o -s`/)
+    expect(top).toMatch(/1\. \*\*.+\*\*.+`seedlogin`/)
+    expect(top).toMatch(/2\. \*\*Garden workstation\*\*.+`seedlogin -o -s`/)
     expect(both.textPreview).toMatch(/each machine|\u6bcf\u53f0\u673a\u5668/)
     await setLetterState(letter.id, 'read', true)
 
@@ -214,10 +213,10 @@ describe('an open letter is written again for what it asks now', () => {
   })
   it('a letter an older Walnut sent gets the steps on top of its own words', async () => {
     const soon = Date.now() + 3 * HOUR
-    const { letter } = await sendLetterOnce({ subject: 'SSH certificate expires at 2026-12-23 10:25 UTC', type: 'review', markdown: 'Old words.',
+    const { letter } = await sendLetterOnce({ subject: 'SSH certificate expires at 2030-01-01 00:00 UTC', type: 'review', markdown: 'Old words.',
       credentialAsk: { host: '__local__', kind: 'ssh-certificate', expiresAt: soon }, sender: { sessionId: 'external', host: 'local' } }, { opKey: `ssh-cert-expiry:${soon}`, quiet: true })
     expect(await refreshSignInLetter(letter.id)).not.toContain('UTC')
-    expect((await getLetter(letter.id))!.body).toMatch(/`acmelogin`[\s\S]+\n\n---\n\nOld words\.$/)
+    expect((await getLetter(letter.id))!.body).toMatch(/`seedlogin`[\s\S]+\n\n---\n\nOld words\.$/)
   })
   it('the Mac leaves a two-machine letter: the box keeps its own command, and nothing left names the Mac\'s time', async () => {
     const soon = Date.now() + 3 * HOUR
@@ -225,11 +224,11 @@ describe('an open letter is written again for what it asks now', () => {
     await joinBox(soon + HOUR)
     await narrowSignIn(letter.id, { host: '__local__', kinds: ['ssh-certificate'] }, () => null)
     const left = (await getLetter(letter.id))!
-    expect(left.body).toMatch(/^[^\n]+\n\n\*\*Cloud workstation\*\*.+`acmelogin -o -s`/)
+    expect(left.body).toMatch(/^[^\n]+\n\n\*\*Garden workstation\*\*.+`seedlogin -o -s`/)
     expect(left.body).not.toMatch(/\d{4}-\d\d-\d\d/)
   })
   it('a failed sign-in\'s letter keeps its own title: the host that refused', async () => {
-    const { subject, markdown } = HOST_SIGN_IN.render('en', { hosts: [{ label: 'Cloud workstation' }], hint: HINT })
+    const { subject, markdown } = HOST_SIGN_IN.render('en', { hosts: [{ label: 'Garden workstation' }], hint: HINT })
     const { letter } = await sendLetterOnce({ subject, markdown, type: 'review', credentialAsk: { host: '__local__', kind: 'login' }, sender: { sessionId: 'external', host: 'local' } }, { opKey: 'host-sign-in:login:1', quiet: true })
     await refreshSignInLetters()
     expect((await getLetter(letter.id))).toMatchObject({ subject, body: markdown })
@@ -237,7 +236,7 @@ describe('an open letter is written again for what it asks now', () => {
   it('one letter with no document never keeps the next from being written', async () => {
     const soon = Date.now() + 3 * HOUR
     const old = await sendMac(soon, Date.now())
-    const newer = await sendLetterOnce({ subject: 'Old title', markdown: 'Old words.', type: 'review', credentialAsk: { host: 'cloudbox', kind: 'login', expiresAt: soon }, sender: { sessionId: 'external', host: 'local' } }, { opKey: 'host-sign-in:login:2', quiet: true })
+    const newer = await sendLetterOnce({ subject: 'Old title', markdown: 'Old words.', type: 'review', credentialAsk: { host: 'gardenbox', kind: 'login', expiresAt: soon }, sender: { sessionId: 'external', host: 'local' } }, { opKey: 'host-sign-in:login:2', quiet: true })
     const dir = path.join(WALNUT_HOME, 'human-inbox', 'bodies')
     await fsp.rm(path.join(dir, `${newer.letter.id}.md`))
     await refreshSignInLetters({ now: soon + HOUR })
@@ -247,6 +246,6 @@ describe('an open letter is written again for what it asks now', () => {
     const { letter } = await joinBox(Date.now() + HOUR)
     await refreshSignInLetters({ now: Date.now() + 2 * HOUR })
     expect(await refreshSignInLetter(letter.id)).toBeNull()
-    expect((await listLetters()).letters.map((l) => l.subject)).toEqual(['cloudbox runs out tonight'])
+    expect((await listLetters()).letters.map((l) => l.subject)).toEqual(['gardenbox runs out tonight'])
   })
 })

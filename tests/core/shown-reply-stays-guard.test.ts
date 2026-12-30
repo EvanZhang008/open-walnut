@@ -1,9 +1,8 @@
 /**
  * A reply the person was shown is never taken out of the chat; what the session writes after it comes below it.
  *
- * 2026-12-23: a reply was on screen for about 10 s and then disappeared; the chat showed only work in progress
- * and tool calls for about 10 s more before the reply came back. A Stop hook (the readback check)
- * held the reply the turn had ended on, the server dropped it from every chat, and the session wrote it again.
+ * When a Stop hook holds the reply a turn ended on and the server drops it from every chat, the reply disappears
+ * after it was read, and only work in progress and tool calls show until the session writes it again.
  *
  * The class: every note a Stop hook writes after a reply. For each, all the readers that build chat rows (the
  * server's parse for the web and the Mac app, the phone's projection of it, a replica's JSONL reader) keep the
@@ -28,21 +27,21 @@ import { replyWasShown } from '../../src/lib/reply-language-live.js'
 import { NO_ACTION_TAG, noActionRows } from '../../src/lib/turn-end-marker.js'
 import { shapeTurns } from '../../web/src/utils/turn-shape.js'
 
-// The notes a check Walnut had until 2026-12-23 wrote into transcripts (old chats still hold them), as it wrote them.
+// The notes the former readback check wrote into transcripts (old chats still hold them), as it wrote them.
 const HELD_NOTE = `${HIDDEN_FROM_CHAT_MARK} The reply you just wrote ${KEPT_AFTER_READBACK}: the user has read it. Never write it again, whole or in part, unless another note here asks for its translation. Do what this note asks, then write below it only what that adds or corrects, in a line or a few. Write no word about this note. `
 const QUIET_NOTE = `${HIDDEN_FROM_CHAT_MARK} The reply you just wrote ${KEPT_AFTER_READBACK}: the user has read it. Never write it again. `
 
 const ROOT = path.resolve(__dirname, '../..')
-const REPLY = 'Yes, version two. It writes only its own table, and customers read the old one.'
-const ADDED = 'Checked: read the three reviews just now, none is merged.'
+const REPLY = 'Yes, the second list. It names only its own seeds, and visitors read the old one.'
+const ADDED = 'Checked: read the three seed labels just now, none is changed.'
 
-/** The turn as Claude Code files it: his question, the reply, the hook's note, a read, the words after it. */
+/** The turn as Claude Code files it: the user's question, the reply, the hook's note, a read, the words after it. */
 function turn(reason: string, opts: { day?: string; end?: string; reply?: string } = {}): string {
   const at = (s: number) => `${opts.day ?? '2026-12-24'}T10:00:${String(s).padStart(2, '0')}.000Z`
   const line = (o: Record<string, unknown>) => JSON.stringify(o)
   const said = (uuid: string, parentUuid: string, s: number, block: unknown) => line({ type: 'assistant', uuid, parentUuid, timestamp: at(s), message: { id: `msg_${uuid}`, role: 'assistant', content: [block] } })
   return [
-    line({ type: 'user', uuid: 'u1', parentUuid: null, timestamp: at(0), message: { role: 'user', content: 'Version two in production?' } }),
+    line({ type: 'user', uuid: 'u1', parentUuid: null, timestamp: at(0), message: { role: 'user', content: 'Is the second seed list up?' } }),
     said('a1', 'u1', 1, { type: 'text', text: opts.reply ?? REPLY }),
     line({ type: 'user', isMeta: true, uuid: 'f1', parentUuid: 'a1', timestamp: at(2), message: { role: 'user', content: `Stop hook feedback:\n${reason}` } }),
     said('a2', 'f1', 3, { type: 'tool_use', id: 'tu_1', name: 'Bash', input: { command: 'make check' } }),
@@ -53,9 +52,9 @@ function turn(reason: string, opts: { day?: string; end?: string; reply?: string
 
 /** Every note a Stop hook may write after a reply that was shown. */
 const NOTES: Record<string, string> = {
-  'the readback check': `${HELD_NOTE}Walnut readback: Your reply gives a cause ("because of a lease"), and nothing was read.`,
+  'the readback check': `${HELD_NOTE}Walnut readback: Your reply gives a cause ("because of a timer"), and nothing was read.`,
   'the readback check, one more update': `${QUIET_NOTE}Walnut readback: one more update before the looking is done.`,
-  'the readback check of a session started before 2026-12-23': `${HIDDEN_FROM_CHAT_MARK} The reply you just wrote ${SENT_BACK_FOR_READBACK}, so the user does not see it: they read only the reply you write next.`,
+  'the readback check of a session started before replies were kept': `${HIDDEN_FROM_CHAT_MARK} The reply you just wrote ${SENT_BACK_FOR_READBACK}, so the user does not see it: they read only the reply you write next.`,
   'the reply-language check, of a reply that was drawn': replyLanguageKeptReason('Talk to the user in Chinese.'),
   'the open-items check': 'Walnut: before this turn ends, you hold a request that waits for your reply.',
   'a hook of the user\'s own': 'Run the linter first.',
@@ -93,19 +92,19 @@ describe.each(Object.entries(NOTES))('a reply stays after a note of %s', (_name,
 
 describe('what a note may still take back', () => {
   it('a reply no chat drew: one in another language from its first words', () => {
-    const english = 'The deploy went out at ten and every check passed. '.repeat(6)
+    const english = 'The beds were watered at ten and every label was read. '.repeat(6)
     expect(replyWasShown(english, 'han')).toBe(false)
     const rows = parseSessionMessages(turn(replyLanguageStopReason('Talk to the user in Chinese.'), { reply: english }))
     expect(rows.some((r) => r.text === english)).toBe(false)
   })
 
-  it('one that began in his language was drawn, whatever its end reads as', () => {
-    const begins = '\u5bf9\uff0c\u662f\u7b2c\u4e8c\u7248\uff0c\u53ea\u5199\u81ea\u5df1\u7684\u65b0\u8868\uff0c\u5ba2\u6237\u8fd8\u662f\u8bfb\u65e7\u7684\u8868\uff0c\u4eca\u5929\u6ca1\u6709\u53d8\u5316\u3002'
-    expect(replyWasShown(begins + ' Every check passed and the rollout goes on tomorrow in the next region.'.repeat(20), 'han')).toBe(true)
+  it('one that began in the language asked for was drawn, whatever its end reads as', () => {
+    const begins = '\u5bf9\uff0c\u662f\u7b2c\u4e8c\u4efd\uff0c\u53ea\u5199\u81ea\u5df1\u7684\u65b0\u79cd\u5b50\uff0c\u8bbf\u5ba2\u8fd8\u662f\u8bfb\u65e7\u7684\u6e05\u5355\uff0c\u4eca\u5929\u6ca1\u6709\u53d8\u5316\u3002'
+    expect(replyWasShown(begins + ' Every bed is watered and the planting goes on tomorrow in the next row.'.repeat(20), 'han')).toBe(true)
   })
 
-  it('a reply the readback check held before 2026-12-23 stays out: its rewrite says all of it', () => {
-    const old = NOTES['the readback check of a session started before 2026-12-23']!
+  it('a reply the readback check held before replies were kept stays out: its rewrite says all of it', () => {
+    const old = NOTES['the readback check of a session started before replies were kept']!
     expect(sentBackReply(`Stop hook feedback:\n${old}`, '2026-12-20T10:00:00.000Z')).toBe(true)
     expect(sentBackReply(`Stop hook feedback:\n${old}`, new Date(READBACK_KEPT_SINCE).toISOString())).toBe(false)
     const rows = parseSessionMessages(turn(old, { day: '2026-12-20' }))
@@ -135,7 +134,7 @@ describe('whoever sends the turn\'s answer on sends all of it', () => {
   it('a topic gets the reply with what was added, and only the rewrite where an older note asked for it whole', () => {
     const at = '2026-12-24T10:00:00.000Z'
     const rows = (wholeAgain: boolean): ReplyRow[] => [
-      { role: 'user', text: buildWalnutMessage({ kind: 'topic', attrs: { from: 'Topic: x', about: TOPIC, title: '1 new message' }, body: 'Robin: is it version two?' }), timestamp: at },
+      { role: 'user', text: buildWalnutMessage({ kind: 'topic', attrs: { from: 'Topic: x', about: TOPIC, title: '1 new message' }, body: 'Alice: is it the second list?' }), timestamp: at },
       { role: 'assistant', text: REPLY, timestamp: at },
       { role: 'assistant', text: 'Bash', kind: 'tool', timestamp: at, opensTurn: true, afterStop: true, ...(wholeAgain ? { wholeAgain: true as const } : {}) },
       { role: 'assistant', text: ADDED, timestamp: at },
@@ -174,7 +173,7 @@ describe('no other way out of the chat (guard)', () => {
     for (const l of calls) expect(l).toContain('!language.kept')
   })
 
-  // 2026-12-23 review: the phone's chat put a turn's result, the added line alone, in the place of the answer.
+  // A turn's result can be the added line alone; a chat that shows only that puts it in the place of the answer.
   it('every reader of a turn end\'s result takes the whole answer, or shows none', () => {
     const NO_ANSWER: Record<string, string> = {
       'src/providers/claude-code-session.ts': 'the error text of a failed turn',
@@ -193,7 +192,7 @@ describe('no other way out of the chat (guard)', () => {
     expect(reads, 'read the answer with turnAnswer (core/sessions/turn-answer.ts), or list the file with why it shows none').toEqual(Object.keys(NO_ANSWER).sort())
   })
 
-  // 2026-12-23: a Codex retry turned the half answer's own row into a notice, and a chat drew the retry in its place.
+  // A Codex retry must not turn the half answer's own row into a notice, or a chat draws the retry in its place.
   it('no engine\'s rows turn a reply already written into another row, or name one a later row replaces', () => {
     expect(using(/\.role = 'system'|\breplacesMsgId\b/)).toEqual([])
     const web = fs.readFileSync(path.join(ROOT, 'web/src/stream/stream-reducer.ts'), 'utf8')

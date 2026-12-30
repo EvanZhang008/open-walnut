@@ -1,7 +1,7 @@
 /**
  * A side thread gets a REAL name, the way a task or a session does — not the first
  * 48 characters of what was typed. The chip row is the only place a thread is
- * identified, so a row of truncations ("another quesitons 1. Why EKS …") is the pile
+ * identified, so a row of truncations ("more questions 1. Why rye …") is the pile
  * this exists to remove.
  *
  * What these tests pin, and why each is a rule rather than a detail:
@@ -34,8 +34,8 @@ import {
 } from '../../src/core/sessions/side-thread-title.js';
 
 const PARENT = 'parent-1';
-const PLACEHOLDER = 'Throttling。 我去压缩前的记录里…';
-const QUESTION = 'Throttling。 我去压缩前的记录里找了一下 step function 的配额';
+const PLACEHOLDER = 'Seedlings。 我去整理前的目录里…';
+const QUESTION = 'Seedlings。 我去整理前的目录里找了一下 tomato bed 的间距';
 
 /** Renames the server announced, in order. */
 function captureRenames(): { seen: Array<{ threadId: string; title: string }>; stop: () => void } {
@@ -60,7 +60,7 @@ beforeEach(async () => {
   await fsp.mkdir(WALNUT_HOME, { recursive: true });
   vi.clearAllMocks();
   backend.backendTitleAvailable.mockReturnValue(true);
-  backend.titleViaBackendModel.mockResolvedValue('Step function quota throttling');
+  backend.titleViaBackendModel.mockResolvedValue('Tomato bed seedling spacing');
 });
 
 describe('side-thread auto title', () => {
@@ -70,8 +70,8 @@ describe('side-thread auto title', () => {
 
     await refineSideThreadTitle(PARENT, id, QUESTION, PLACEHOLDER);
 
-    expect((await getSideQuestion(PARENT, id))?.title).toBe('Step function quota throttling');
-    expect(renames.seen).toEqual([{ threadId: id, title: 'Step function quota throttling' }]);
+    expect((await getSideQuestion(PARENT, id))?.title).toBe('Tomato bed seedling spacing');
+    expect(renames.seen).toEqual([{ threadId: id, title: 'Tomato bed seedling spacing' }]);
     renames.stop();
   });
 
@@ -144,24 +144,24 @@ describe('side-thread auto title', () => {
 /**
  * The chips that were already there. Auto-titling fires on create, so every thread from
  * before it shipped — and every one whose model call failed — keeps the truncated
- * question forever. "Auto title still not here" was mostly THIS: a drawer full of old
+ * question forever. Without a back-fill, the drawer stays full of old
  * chips that nothing would ever rename.
  */
 describe('back-filling the chips that never got a title', () => {
   beforeEach(() => { _resetBackfillCooldownForTesting(); });
 
   it('identifies a client-truncated label without needing a marker field', () => {
-    const q = 'Throttling. I went back through the pre-compaction notes for the quota';
-    expect(isDerivedLabel('Throttling. I went back through…', q)).toBe(true);
+    const q = 'Seedlings. I went back through the spring planting notes for the spacing';
+    expect(isDerivedLabel('Seedlings. I went back through…', q)).toBe(true);
     expect(isDerivedLabel(undefined, q)).toBe(true);
     expect(isDerivedLabel(q, q)).toBe(true);
     // A real title is not a prefix of the question, even when it starts the same way.
-    expect(isDerivedLabel('Throttling quota facts', q)).toBe(false);
-    expect(isDerivedLabel('Step function quota throttling', q)).toBe(false);
+    expect(isDerivedLabel('Seedlings spacing facts', q)).toBe(false);
+    expect(isDerivedLabel('Tomato bed seedling spacing', q)).toBe(false);
   });
 
   it('names only the derived labels, and leaves real titles alone', async () => {
-    backend.titleViaBackendModel.mockResolvedValue('Quota throttling facts');
+    backend.titleViaBackendModel.mockResolvedValue('Seedling spacing facts');
     await addSideThread(PARENT, { id: 'a', question: QUESTION, threadSessionId: 'f1', title: PLACEHOLDER });
     await addSideThread(PARENT, { id: 'b', question: QUESTION, threadSessionId: 'f2', title: 'Already named well' });
 
@@ -170,7 +170,7 @@ describe('back-filling the chips that never got a title', () => {
       { id: 'b', title: 'Already named well', question: QUESTION },
     ]);
 
-    expect((await getSideQuestion(PARENT, 'a'))?.title).toBe('Quota throttling facts');
+    expect((await getSideQuestion(PARENT, 'a'))?.title).toBe('Seedling spacing facts');
     expect((await getSideQuestion(PARENT, 'b'))?.title).toBe('Already named well');
     expect(backend.titleViaBackendModel).toHaveBeenCalledTimes(1);
   });

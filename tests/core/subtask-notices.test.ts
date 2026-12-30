@@ -693,7 +693,7 @@ describe('what is left of the team (2026-10-28: count what is open, wake an idle
     expect(text.lastIndexOf('None of your subtasks')).toBeGreaterThan(text.indexOf('(b) completed'));
   });
 
-  // 2026-11-12, the org reflection (VP mvm0n3bu, 12:58Z-16:04Z): 13 of 20 completed notices came
+  // 2026-11-12, the org reflection (VP mab116cd, 12:58Z-16:04Z): 13 of 20 completed notices came
   // right after the same task's reply and quoted it again, a second completed came 23 s later, and
   // every one listed "Still open: 42 of your subtasks" with the same names.
   describe('a completion carries only what the parent has not read', () => {
@@ -736,7 +736,7 @@ describe('what is left of the team (2026-10-28: count what is open, wake an idle
       expect(sendMessageToSession).toHaveBeenCalledTimes(2);
     });
 
-    // 2026-11-13 (b5a8a84b): its close and its turn end, 4 s apart, each queued the completion; the
+    // 2026-11-13: its close and its turn end, 4 s apart, each queued the completion; the
     // second came while the first was still being sent and went out on its own 3 s later.
     it('a second edge of the same completion that comes while the first is being sent sends nothing', async () => {
       getChildTasks.mockResolvedValue([child('a', 'COMPLETE')]);

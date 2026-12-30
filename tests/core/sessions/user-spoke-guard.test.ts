@@ -1,7 +1,6 @@
 /**
  * A task never settles another task's ask in the user's place without having seen what he wrote in
- * that task (2026-11-07, Main's reflection: "local only" after his "submit the cr", "go ahead, stop
- * asking" after his "discuss before doing").
+ * that task: an answer given without reading his words can contradict them.
  *
  *  1. The rule itself (user-spoke.ts): when the ask appeared, what counts as written since, and what
  *     counts as passing his words back.
@@ -80,25 +79,25 @@ describe('what he wrote since', () => {
   })
 
   it('passing back means quoting each message, case and punctuation aside', () => {
-    const said = userSaidOf([{ at: at(3), text: 'Submit the CR, tag the reviewers!' }, { at: at(4), text: 'and ping Lee' }], at(2))
+    const said = userSaidOf([{ at: at(3), text: 'Sail the Boats, count the lanterns!' }, { at: at(4), text: 'and ping Bob' }], at(2))
     expect(wordsNotPassedBack(said, undefined)).toHaveLength(2)
-    expect(wordsNotPassedBack(said, 'He said submit the cr, tag the reviewers.')).toEqual([{ at: at(4), text: 'and ping Lee' }])
-    expect(wordsNotPassedBack(said, '"submit the CR tag the reviewers" then "And ping Lee"')).toEqual([])
+    expect(wordsNotPassedBack(said, 'The card reads sail the boats, count the lanterns.')).toEqual([{ at: at(4), text: 'and ping Bob' }])
+    expect(wordsNotPassedBack(said, '"sail the Boats count the lanterns" then "And ping Bob"')).toEqual([])
     expect(wordsNotPassedBack(said, 'He agreed with us.')).toHaveLength(2)
     // A short message stands as whole words: "ok" is not passed back by "took".
     const ok = userSaidOf([{ at: at(3), text: 'ok' }], at(2))
     expect(wordsNotPassedBack(ok, 'It took a while')).toHaveLength(1)
     expect(wordsNotPassedBack(ok, 'He said "ok".')).toEqual([])
-    // Spacing and width aside: "\u63d0\u4ea4CR" passed back as "\u63d0\u4ea4 \uff23\uff32".
-    const cjk = userSaidOf([{ at: at(3), text: '\u63d0\u4ea4CR\uff0c\u6807\u6ce8\u5ba1\u9605\u4eba' }], at(2))
-    expect(wordsNotPassedBack(cjk, '\u4ed6\u8bf4\uff1a\u63d0\u4ea4 \uff23\uff32\uff0c\u6807\u6ce8\u5ba1\u9605\u4eba')).toEqual([])
+    // Spacing and width aside: "\u6253\u5f00LED" passed back as "\u6253\u5f00 \uff2c\uff25\uff24".
+    const cjk = userSaidOf([{ at: at(3), text: '\u6253\u5f00LED\uff0c\u7ed9\u82b1\u6d47\u6c34' }], at(2))
+    expect(wordsNotPassedBack(cjk, '\u4ed6\u8bf4\uff1a\u6253\u5f00 \uff2c\uff25\uff24\uff0c\u7ed9\u82b1\u6d47\u6c34')).toEqual([])
     expect(wordsNotPassedBack(cjk, '\u4ed6\u540c\u610f\u4e86')).toHaveLength(1)
     // A picture with no words asks nothing to quote.
     expect(wordsNotPassedBack(userSaidOf([{ at: at(3), text: '' }], at(2)), undefined)).toEqual([])
   })
 
   it('reads as one line each, with the time', () => {
-    expect(quoteWords([{ at: at(3), text: 'submit  the\ncr' }])).toBe('2026-11-07 10:03 UTC: "submit the cr"')
+    expect(quoteWords([{ at: at(3), text: 'water  the\nbeds' }])).toBe('2026-11-07 10:03 UTC: "water the beds"')
     expect(userSaidLine(userSaidOf([{ at: at(3), text: 'go' }], at(2)))).toContain('since it asked')
     expect(userSaidLine(userSaidOf([{ at: at(1), text: 'go' }], at(2)))).toContain('before it asked')
     expect(userSaidLine(userSaidOf([], at(2)))).toBe('')
@@ -107,35 +106,35 @@ describe('what he wrote since', () => {
 
 describe('his words newer than the ones a caller quotes', () => {
   const inTask = [
-    { at: at(1), text: 'no audits, never' },
-    { at: at(30), text: 'I want the vendor to confirm in writing whether an order ships' },
-    { at: at(31), text: 'if he cannot, find other vendors' },
+    { at: at(1), text: 'blue sails, only' },
+    { at: at(30), text: 'The lighthouse model has a green lamp above the second paper step' },
+    { at: at(31), text: 'one tray, then seven paper boats' },
   ]
   it('a quote placed in the task: every later message of his counts, quoted ones aside', () => {
-    const r = wordsAfterQuote(inTask, [], 'He said "no audits, never".', Date.parse(at(40)))!
+    const r = wordsAfterQuote(inTask, [], 'The card reads "blue sails, only".', Date.parse(at(40)))!
     expect(r.quotedAt).toBe(at(1))
     expect(r.after.map((w) => w.text)).toEqual([inTask[1].text, inTask[2].text])
     // Quoting the newest instead: nothing after it.
-    expect(wordsAfterQuote(inTask, [], '"if he cannot, find other vendors"', Date.parse(at(40)))!.after).toEqual([])
+    expect(wordsAfterQuote(inTask, [], '"one tray, then seven paper boats"', Date.parse(at(40)))!.after).toEqual([])
   })
   it('a fragment that is most of a message places it too, in the caller\'s own record as well (a VP\'s thread)', () => {
-    const vp = [{ at: at(20), text: '\u4e0d\u8981inspection\u6c99\u5e01' }]
-    const r = wordsAfterQuote(inTask, vp, 'his words: "\u4e0d\u8981 inspection"', Date.parse(at(40)))!
+    const vp = [{ at: at(20), text: '\u84dd\u8272lighthouse\u6a21\u578b' }]
+    const r = wordsAfterQuote(inTask, vp, 'the card: "\u84dd\u8272 lighthouse"', Date.parse(at(40)))!
     expect(r.quotedAt).toBe(at(20))
     expect(r.after).toHaveLength(2)
     expect(quotesWord(inTask[1], 'no')).toBe(false)
   })
 
-  it('a newer message that only mentions the old words is no source of them, and must be passed back (2026-11-09 review)', () => {
+  it('a newer message that only mentions the old words is no source of them, and must be passed back', () => {
     const words = [
-      { at: at(1), text: 'no audits, never' },
-      { at: at(30), text: 'I changed my mind about no audits, never: send the vendor email now' },
+      { at: at(1), text: 'blue sails, only' },
+      { at: at(30), text: 'The model card has a line, blue sails, only: fold the green paper boat now' },
     ]
-    expect(quotesWord(words[1], '"no audits, never"')).toBe(false)
-    const r = wordsAfterQuote(words, [], '"no audits, never"', Date.parse(at(40)))!
+    expect(quotesWord(words[1], '"blue sails, only"')).toBe(false)
+    const r = wordsAfterQuote(words, [], '"blue sails, only"', Date.parse(at(40)))!
     expect(r.quotedAt).toBe(at(1))
     expect(r.after.map((w) => w.text)).toEqual([words[1].text])
-    expect(passesBack(words[1], '"no audits, never"')).toBe(false)
+    expect(passesBack(words[1], '"blue sails, only"')).toBe(false)
   })
 
   it('words he repeated later never hide what he wrote between: the earliest source places it', () => {
@@ -177,9 +176,9 @@ describe('where his words are read', () => {
   it('any other task: its chat (user-asks.ts); a plugin\'s own task has none', async () => {
     await fsp.mkdir(path.join(WALNUT_HOME, 'user-asks'), { recursive: true })
     await fsp.writeFile(path.join(WALNUT_HOME, 'user-asks', 'mtask-0001.json'), JSON.stringify({
-      version: 1, taskId: 'mtask-0001', asks: [{ id: 'ua-00000001', at: at(3), text: 'submit the cr', via: 'chat', state: 'open' }],
+      version: 1, taskId: 'mtask-0001', asks: [{ id: 'ua-00000001', at: at(3), text: 'water the beds', via: 'chat', state: 'open' }],
     }))
-    expect(await userWordsIn({ id: 'mtask-0001' })).toEqual([{ at: at(3), text: 'submit the cr' }])
+    expect(await userWordsIn({ id: 'mtask-0001' })).toEqual([{ at: at(3), text: 'water the beds' }])
     expect(await userWordsIn({ id: 'mtask-0001', plugin_only: 'x' } as never)).toEqual([])
   })
 })
@@ -281,19 +280,19 @@ describe('every path that settles an ask for the user reads his words first', ()
 })
 
 describe('what the caller reads back', () => {
-  const said = { askSince: at(2), spokeSince: true, words: [{ at: at(3), text: 'submit the cr' }] }
+  const said = { askSince: at(2), spokeSince: true, words: [{ at: at(3), text: 'water the beds' }] }
   it('task_send answers_ask: delivered or recorded, his words are in the outcome', () => {
     const op = getOp('task_send')!
     for (const delivery of ['queued', 'recorded']) {
       const out = op.mapResult!({ body: { delivery, notWoken: 'stopped', targetTaskId: 'mtask-0001', userSaid: said }, args: { to: 'mtask-0001', answers_ask: true } } as never) as Record<string, unknown>
-      expect(String(out.outcome), delivery).toContain('"submit the cr"')
+      expect(String(out.outcome), delivery).toContain('"water the beds"')
     }
   })
   it('task_report_set: his words are in the outcome', async () => {
     const op = getOp('task_report_set')!
-    const call = (async () => ({ task: { id: 'mtask-0001', title: 'Pulse cost' }, phase: null, userSaid: said })) as never
+    const call = (async () => ({ task: { id: 'mtask-0001', title: 'Shelf labels' }, phase: null, userSaid: said })) as never
     const out = await op.handler!({ id: 'mtask-0001', report: { state: 'working' } }, call) as Record<string, unknown>
-    expect(String(out.outcome)).toContain('"submit the cr"')
+    expect(String(out.outcome)).toContain('"water the beds"')
   })
   it('both ops name the refusal and how to pass his words back', () => {
     expect(code('src/ops/work.ts')).toContain('409 user_spoke_since')
@@ -301,10 +300,10 @@ describe('what the caller reads back', () => {
   })
 })
 
-describe('an ask only the user approves stands on his words in Walnut\'s record (2026-11-17, "cahneg")', () => {
+describe('an ask only the user approves stands on his words in Walnut\'s record', () => {
   it('every user_words gate in ask-answer.ts checks the record, never the length of the words', () => {
     const c = code('src/core/sessions/ask-answer.ts')
-    // A length rule refused his own "cahneg"; a long made-up line passed it.
+    // A length rule would refuse a short real message and pass a long made-up line.
     expect(c).not.toMatch(/words\.length\s*<\s*\d+/)
     const gates = c.match(/new AskAnswerError\('user_words'/g) ?? []
     const checked = c.match(/verifyUsersWords\(/g) ?? []
@@ -313,7 +312,7 @@ describe('an ask only the user approves stands on his words in Walnut\'s record 
     // Found, his words go to the task with the answer.
     expect(c).toMatch(/usersWordsLine\(usersWords\)/)
   })
-  it('only the close rule reads one whole sentence of his as his words: every other caller keeps the whole-message rule (review r28 needs r3)', () => {
+  it('only the close rule reads one whole sentence of his as his words: every other caller keeps the whole-message rule', () => {
     // A sentence of his is enough to settle "close this task?", never a decision of his kinds (spending, a send).
     const files: string[] = []
     const walk = (d: string) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (/\.tsx?$/.test(e.name)) files.push(p) } }
@@ -358,15 +357,15 @@ describe('quoting his message for an ask only he approves', () => {
   it('is his whole message, or most of it, never his short word inside a longer line', async () => {
     const { quotesHisMessage, askSinceStamp } = await import('../../../src/core/sessions/user-spoke.js')
     const w = (text: string) => ({ at: T0, text })
-    expect(quotesHisMessage(w('cahneg'), 'cahneg')).toBe(true)
-    expect(quotesHisMessage(w('cahneg'), 'He wrote "cahneg" in the thread')).toBe(true)
-    expect(quotesHisMessage(w('no'), 'no problem, go ahead and buy it')).toBe(false)
+    expect(quotesHisMessage(w('labesl'), 'labesl')).toBe(true)
+    expect(quotesHisMessage(w('labesl'), 'He wrote "labesl" in the thread')).toBe(true)
+    expect(quotesHisMessage(w('no'), 'no lantern sits on the second boat')).toBe(false)
     expect(quotesHisMessage(w('ok'), 'ok')).toBe(true)
-    expect(quotesHisMessage(w('yes rotate the token and the old key too'), 'yes rotate the token and the old key')).toBe(true)
-    expect(quotesHisMessage(w('yes rotate the token and the old key too, and then tell everyone about the change tonight'), 'yes rotate')).toBe(false)
+    expect(quotesHisMessage(w('yes repair the bench and the old bed too'), 'yes repair the bench and the old bed')).toBe(true)
+    expect(quotesHisMessage(w('yes repair the bench and the old bed too, and then tell everyone about the change tonight'), 'yes repair')).toBe(false)
     // The decision's start: kept while the same decision (ask_id) is asked, reset by a new one.
     const prev = { state: 'needs' as const, ask: 'A or B?', ask_id: 'ask-1', at: at(5), ask_since: at(1) }
     expect(askSinceStamp({ state: 'needs', ask: 'A or B, again?', ask_id: 'ask-1', at: at(9) }, prev)).toBe(at(1))
-    expect(askSinceStamp({ state: 'needs', ask: 'Pay $200?', ask_id: 'ask-2', at: at(9) }, prev)).toBe(at(9))
+    expect(askSinceStamp({ state: 'needs', ask: 'Paint it?', ask_id: 'ask-2', at: at(9) }, prev)).toBe(at(9))
   })
 })

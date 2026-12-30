@@ -74,7 +74,7 @@ describe('the status answer writes no thread\'s one line, nor its card\'s words'
     const plan = planThreadWrites(f, [{ id: f.threads[0]!.id, title: 'Bed 0', state: 'working', latest: 'Traps set; check them at dusk.' }], [], {}, false, OP)
     expect(plan.writes.some((w) => w.patch.latest === 'Traps set; check them at dusk.')).toBe(true)
   })
-  it('a thread with no TL;DR yet takes its first card line\'s latest= as its TL;DR (e7d47ac7 rq-aeeccb3e4def)', () => {
+  it('a thread with no TL;DR yet takes its first card line\'s latest= as its TL;DR (ab0151cd rq-aeeccb3e4def)', () => {
     on()
     let f = fileMessage(emptyThreads('lead-1'), { text: 'why are there holes in the cabbage?', via: 'chat', at: at(0) }).file
     const id = f.threads[0]!.id

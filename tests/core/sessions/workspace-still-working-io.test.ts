@@ -32,7 +32,7 @@ import { PROBE_DEADLINE_MS, realStillWorkingIo, stillWorking as gate } from '../
 /** The gate's reason, or null (the `soon` flag is checked on its own). */
 const stillWorking = async (...a: Parameters<typeof gate>) => (await gate(...a))?.why ?? null
 
-const ROOT = '/home/u/.open-walnut-worktrees/open-walnut/threads-e7a5ea6a'
+const ROOT = '/home/u/.open-walnut-worktrees/open-walnut/threads-ab0212cd'
 
 beforeEach(async () => {
   state.alive.clear()
@@ -83,7 +83,7 @@ describe('realStillWorkingIo', () => {
     // a sibling that only starts the same, another folder, and a row with no folder.
     const cwds: Record<string, string | undefined> = {
       's-root': ROOT, 's-sub': `${ROOT}/web/src`, 's-local': `/local${ROOT}`, 's-case': ROOT.toUpperCase(),
-      's-sibling': `${ROOT}-other`, 's-away': '/home/u/elsewhere/threads-e7a5ea6a/x', 's-none': undefined,
+      's-sibling': `${ROOT}-other`, 's-away': '/home/u/elsewhere/threads-ab0212cd/x', 's-none': undefined,
     }
     for (const [sid, cwd] of Object.entries(cwds)) await createSessionRecord(sid, `task-${sid}`, 'Walnut', cwd)
     // Whole records: a spawn prompt's text (in its own table) comes back with the row.
@@ -91,7 +91,7 @@ describe('realStillWorkingIo', () => {
     // The read as it ran on the loop before: the same statement, decoded the same way.
     const { getDb, rowToSession } = await import('../../../src/core/session-db.js')
     const onLoop = (getDb()!.prepare("SELECT * FROM sessions WHERE cwd LIKE ? ESCAPE '\\' OR cwd LIKE ? ESCAPE '\\'")
-      .all('%/open-walnut/threads-e7a5ea6a', '%/open-walnut/threads-e7a5ea6a/%') as Record<string, unknown>[]).map((r) => rowToSession(r))
+      .all('%/open-walnut/threads-ab0212cd', '%/open-walnut/threads-ab0212cd/%') as Record<string, unknown>[]).map((r) => rowToSession(r))
     // Read on the worker: the loop's connection never prepares the scan (its fallback would).
     const loopDb = getDb()!
     const prepare = loopDb.prepare.bind(loopDb)

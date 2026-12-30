@@ -18,17 +18,17 @@ const LIVE_ARGS = [
   '--permission-mode', 'bypassPermissions',
   '--model', 'global.anthropic.claude-fable-5[1m]',
   '--effort', 'max',
-  '--resume', 'c6ce9199-ca8b-4bd2-a111-0b19a9285515',
+  '--resume', '00000000-0000-4000-8000-000000000001',
   '--append-system-prompt', 'You are a coding session opened by Walnut.\n\nExact bytes — 你好.',
   '--input-format', 'stream-json',
 ]
 
 function parent(extra: Partial<SessionRecord> = {}): SessionRecord {
   return {
-    claudeSessionId: 'c6ce9199-ca8b-4bd2-a111-0b19a9285515',
+    claudeSessionId: '00000000-0000-4000-8000-000000000001',
     taskId: 'task-1', project: 'proj', process_status: 'running', mode: 'bypass',
     last_status_change: 't', startedAt: 't', lastActiveAt: 't', messageCount: 3, type: 'interactive',
-    host: 'clouddev',
+    host: 'box-one',
     ...extra,
   } as SessionRecord
 }
@@ -85,7 +85,7 @@ describe('readParentSpawnPrefix', () => {
     expect(p.source).toBe('live-process')
     expect(p.appendSystemPrompt).toContain('opened by Walnut')
     await Promise.resolve()
-    expect(persist).toHaveBeenCalledWith('c6ce9199-ca8b-4bd2-a111-0b19a9285515', p.appendSystemPrompt)
+    expect(persist).toHaveBeenCalledWith('00000000-0000-4000-8000-000000000001', p.appendSystemPrompt)
   })
 
   // The record keeps the prompt the CLI sends, which a later launch does not change until the
@@ -123,7 +123,7 @@ describe('readParentSpawnPrefix', () => {
     expect(p).toEqual({ appendSystemPrompt: null, source: 'unknown' })
   })
 
-  // ── The 2026-09-21 "btw is slow" regression ─────────────────────────────────
+  // ── Model and effort: argv is stale after a live switch ─────────────────────
   // A live session can switch model/effort without respawning, so its argv keeps
   // the LAUNCH values forever. Both are prompt-cache keys, so a fork built from
   // argv pays a full prefix rewrite (and the CLI strips the history's signed

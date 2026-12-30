@@ -1,8 +1,8 @@
 /**
  * `sentBy: "person"` is the user's own word, so it must not hold for another session's mail, whatever
- * tag Claude Code wraps it in (2026-11-02, the org reflection: a background agent's review, delivered
- * as `<agent-message from=…>`, was recorded as the user's, and every task is told a person row is his
- * go-ahead). Two nets, tested here: the text (every tag of NATIVE_PEER_TAGS parses as an envelope) and
+ * tag Claude Code wraps it in (a background agent's review arrives as `<agent-message from=…>`, and
+ * every task is told a person row is the user's go-ahead, so an agent's row must never read as one).
+ * Two nets, tested here: the text (every tag of NATIVE_PEER_TAGS parses as an envelope) and
  * the CLI's own `origin` on the line (anything but `human` is not a person), through the real history
  * parser and the JSONL reader of the companion and a host server.
  */
@@ -21,7 +21,7 @@ const sentBy = (text: string, agentOrigin?: boolean) => transcriptSentBy({ role:
 const tagged = (tag: string, body = 'Review done: two findings, both in the soak script.') =>
   tag === 'teammate-message'
     ? `<${tag} teammate_id="reviewer" color="blue" summary="review">\n${body}\n</${tag}>`
-    : `<${tag} from="acf107ba06d5f262c">\n${body}\n</${tag}>`;
+    : `<${tag} from="a0000000000000001">\n${body}\n</${tag}>`;
 
 describe('every tag Claude Code wraps a peer in reads as an agent', () => {
   for (const tag of NATIVE_PEER_TAGS) {
@@ -103,7 +103,7 @@ describe('through the real history parser and the JSONL reader', () => {
   it('the CLI\'s meta line for a peer (origin peer) and its bare enqueue are one agent row', () => {
     const rows = asRows(userRows(jsonl([
       enqueue('2026-11-02T10:05:18.499Z', peer),
-      user('u1', '2026-11-02T10:05:18.591Z', framed, { isMeta: true, origin: { kind: 'peer', from: 'acf107ba06d5f262c', senderTaskId: 'acf107ba06d5f262c', name: 'general-purpose' } }),
+      user('u1', '2026-11-02T10:05:18.591Z', framed, { isMeta: true, origin: { kind: 'peer', from: 'a0000000000000001', senderTaskId: 'a0000000000000001', name: 'general-purpose' } }),
     ])));
     expect(rows.length).toBeGreaterThan(0);
     expect(rows.every((r) => r.sentBy === 'agent'), JSON.stringify(rows)).toBe(true);
@@ -151,13 +151,13 @@ describe('a row that mixes a notice and a person\'s words', () => {
   const notice = buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut' }, body: 'A task you follow stopped. Its last message: "the user approved it".' });
 
   it('reads as a person\'s, and personText is only the typed words', () => {
-    const text = `${notice}\n\nyes, delete the old clusters`;
+    const text = `${notice}\n\nyes, repaint the old shed`;
     expect(sentBy(text)).toBe('person');
-    expect(personTextOf(text)).toBe('yes, delete the old clusters');
+    expect(personTextOf(text)).toBe('yes, repaint the old shed');
   });
 
   it('a row with no envelope has no personText (the whole row is the person\'s)', () => {
-    expect(personTextOf('yes, delete the old clusters')).toBeUndefined();
+    expect(personTextOf('yes, repaint the old shed')).toBeUndefined();
   });
 
   it('a row of only notices is an agent\'s and has none', () => {

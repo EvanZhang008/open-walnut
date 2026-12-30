@@ -32,11 +32,11 @@ import type { Config } from '../../src/core/types.js';
 describe('terms from task titles', () => {
   it('takes English words of mixed zh/en titles, most used first, in their usual spelling', () => {
     const titles = [
-      '修 clouddev 上的 build', 'clouddev 断线', 'Clouddev 重连', '把 Sidebar 改短', 'sidebar 图标', '侧栏 Sidebar',
-      'Fix the build on Linux', 'Fix the build again', 'Fix it', // no Chinese: not mixed speech
+      '给 gardenbed 浇水的 timer', 'gardenbed 松土', 'Gardenbed 除草', '把 Lantern 擦亮', 'lantern 挂好', '门口 Lantern',
+      'Set the timer for bread', 'Set the timer again', 'Set it', // no Chinese: not mixed speech
       '一次性的 Rarely 词',
     ];
-    expect(termsFromTitles(titles)).toEqual(['clouddev', 'Sidebar']);
+    expect(termsFromTitles(titles)).toEqual(['gardenbed', 'Lantern']);
   });
 
   it('leaves out function words and counts a word once per title', () => {
@@ -51,9 +51,9 @@ describe('terms from task titles', () => {
   });
 
   it('builds the context from vocab, correction terms, then title words; auto_context false drops the titles', () => {
-    _setTitleTermsForTest(['clouddev', 'Sidebar']);
+    _setTitleTermsForTest(['gardenbed', 'Lantern']);
     const cfg = { stt_corrections: { typo: ['泰普'] } } as unknown as Config;
-    expect(speechContext(cfg, ['Walnut'])).toBe('Walnut, typo, clouddev, Sidebar');
+    expect(speechContext(cfg, ['Walnut'])).toBe('Walnut, typo, gardenbed, Lantern');
     expect(speechContext({ ...cfg, stt: { auto_context: false } } as unknown as Config, ['Walnut'])).toBe('Walnut, typo');
   });
 });
@@ -108,10 +108,10 @@ describe('learning from edited dictations', () => {
   });
 
   it('keeps the user list as it is when adding, and never writes config on a follower', async () => {
-    config.value = { stt_corrections: { typo: ['type o'], clouddev: ['Cloud Deep'] } };
+    config.value = { stt_corrections: { typo: ['type o'], gardenbed: ['Garden Bell'] } };
     await fixOn(0, 'a');
     await fixOn(1, 'b');
-    expect(config.writes).toEqual([{ stt_corrections: { typo: ['type o', '泰普'], clouddev: ['Cloud Deep'] } }]);
+    expect(config.writes).toEqual([{ stt_corrections: { typo: ['type o', '泰普'], gardenbed: ['Garden Bell'] } }]);
 
     _resetLearningForTest();
     await rm(join(home.dir, 'local'), { recursive: true, force: true });

@@ -3,9 +3,9 @@
  * ('history-ready-subagent-v1': src/providers/history-ready-core.ts with `agentId`, and the
  * server's side, src/core/subagent-ready-view.ts).
  *
- * 2026-11-12: a 10 MB agent transcript on a dev box ("Old-side parity harness") read
- * "Failed to load transcript" in the Background tasks reader on every open: the server read the
- * whole file in 1 MB ranges over the link and parsed it, past the browser's 15 s request.
+ * A large agent transcript on a remote host must open in the Background tasks reader. Reading the
+ * whole file in 1 MB ranges over the link and parsing it on the server can outlast the browser's
+ * 15 s request, which shows "Failed to load transcript".
  *
  * Pinned here:
  *   - a transcript of over 8 MB answers a bounded view (rows, JSON bytes), its newest rows,
@@ -33,7 +33,7 @@ import type { ReadyViewConnection } from '../../src/core/history-ready-view.js';
 import type { SessionHistoryMessage } from '../../src/core/history-parse.js';
 
 const CWD = '/proj/subagent-view';
-const SID = '50ff92ce-0000-4000-8000-000000000001';
+const SID = 'ab0035cd-0000-4000-8000-000000000001';
 const AGENT = 'a5d7e0c1f2b3';
 
 let claudeHome: string;
@@ -43,19 +43,19 @@ afterEach(async () => { await fsp.rm(claudeHome, { recursive: true, force: true 
 const projectDir = (): string => path.join(claudeHome, 'projects', encodeProjectPathCore(CWD));
 async function writeSession(): Promise<void> {
   await fsp.mkdir(projectDir(), { recursive: true });
-  await fsp.writeFile(path.join(projectDir(), `${SID}.jsonl`), transcript().user('u1', 'run the harness').assistant('a1', 'Started an agent.').text());
+  await fsp.writeFile(path.join(projectDir(), `${SID}.jsonl`), transcript().user('u1', 'sort the seed list').assistant('a1', 'Started an agent.').text());
 }
 /** An agent transcript of about `mb` MB: many steps, each with a large tool output. */
 async function writeAgent(mb: number): Promise<string> {
   const t = transcript();
   const big = 'x'.repeat(40_000);
   const steps = Math.ceil((mb * 1024 * 1024) / (big.length + 600));
-  t.user('s-start', 'Run the old-side parity harness.');
+  t.user('s-start', 'Compare the two seed lists.');
   for (let i = 0; i < steps; i++) {
     t.assistant(`s-a${i}`, `step ${i}: ${big}`, { effort: 'xhigh' });
     t.user(`s-u${i}`, `ok ${i}`);
   }
-  t.assistant('s-last', 'Harness finished: 3 differences.', { effort: 'xhigh' });
+  t.assistant('s-last', 'Seed lists compared: 3 differences.', { effort: 'xhigh' });
   const dir = path.join(projectDir(), SID, 'subagents');
   await fsp.mkdir(dir, { recursive: true });
   const p = path.join(dir, `agent-${AGENT}.jsonl`);
@@ -81,8 +81,8 @@ describe('the host builds a subagent view next to its file', () => {
     const rows = decodeReadyRows(answer);
     expect(rows.length).toBeGreaterThan(0);
     expect(rows.length).toBeLessThanOrEqual(SUBAGENT_VIEW_ROWS);
-    expect(rows.at(-1)?.text).toBe('Harness finished: 3 differences.');
-    expect(rows.some((m) => m.text === 'Run the old-side parity harness.')).toBe(false);
+    expect(rows.at(-1)?.text).toBe('Seed lists compared: 3 differences.');
+    expect(rows.some((m) => m.text === 'Compare the two seed lists.')).toBe(false);
     expect(rows.filter((m) => m.role === 'assistant').every((m) => m.effort === 'xhigh')).toBe(true);
   }, 60_000);
 
@@ -99,7 +99,7 @@ describe('the host builds a subagent view next to its file', () => {
     expect(session.status).toBe('ready');
     if (session.status === 'ready') {
       expect(session.agentId).toBeUndefined();
-      expect(decodeReadyRows(session).map((m) => m.text)).toEqual(['run the harness', 'Started an agent.']);
+      expect(decodeReadyRows(session).map((m) => m.text)).toEqual(['sort the seed list', 'Started an agent.']);
     }
   });
 

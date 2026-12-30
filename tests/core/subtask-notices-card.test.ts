@@ -31,8 +31,8 @@ let bareKid: string
 beforeAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   await fs.mkdir(WALNUT_HOME, { recursive: true })
-  owner = await task('Payments queue')
-  worker = await task('V1000000501 refund stuck', owner, ['ticket:V1000000501'])
+  owner = await task('Village library queue')
+  worker = await task('T-100001 shelf labels stuck', owner, ['ticket:T-100001'])
   await linkSessionSlot(worker, 'aaaaaaaa-0000-0000-0000-000000000501', 'exec')
   await updateTask(worker, { phase: 'NEED_ACTION' })
   await setBoardHtml(owner, '<h1>Team</h1>', { by: 'human' })
@@ -45,7 +45,7 @@ afterAll(async () => {
 })
 
 const notice = (kind: SubtaskNotice['kind'], parent = owner, child = worker): SubtaskNotice =>
-  ({ parentTaskId: parent, child: { id: child, title: 'V1000000501 refund stuck' }, kind })
+  ({ parentTaskId: parent, child: { id: child, title: 'T-100001 shelf labels stuck' }, kind })
 
 describe('the card line in subtask notices', () => {
   it('names the lane the card shows in now (a worker that had a session is in Investigating)', async () => {

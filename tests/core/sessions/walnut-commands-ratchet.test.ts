@@ -29,7 +29,7 @@ import { withoutWalnutRows } from '../../../src/core/sessions/session-extras.js'
 import { transcriptSentBy } from '../../../src/core/sessions/transcript-sent-by.js';
 
 const ROOT = path.resolve(__dirname, '../../..');
-const SID = 'd60bf2be-bcf6-4a0f-8ef4-ca151e942068';
+const SID = 'ab0077cd-1111-4111-8111-000000000077';
 
 /** The lines Claude Code 2.1.312 files for `/compact <args>` (probed 2026-11-05), the command under `commandUuid`. */
 function compactLines(text: string, commandUuid: string, opts: { queued: boolean }) {

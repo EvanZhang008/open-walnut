@@ -7,8 +7,8 @@ describe('the files an answer names', () => {
     expect(pathsNamed('See /tmp/a/video.mp4. Also `~/out/x.png`, and /tmp/a/video.mp4 again; not a/b or http://x/y.')).toEqual(['/tmp/a/video.mp4', '~/out/x.png'])
   })
   it('reads a path into the run\'s folder by another spelling (a linked home) as that folder\'s', () => {
-    const run = '/local/home/u/.open-walnut-transfers/xf-6a237546-b035-4383-8b11-3fab10b7a1b2'
-    expect(inRunDir('/home/u/.open-walnut-transfers/xf-6a237546-b035-4383-8b11-3fab10b7a1b2/out/v.mp4', run)).toBe(`${run}/out/v.mp4`)
+    const run = '/data/home/u/.open-walnut-transfers/xf-00000000-0000-4000-8000-000000000001'
+    expect(inRunDir('/home/u/.open-walnut-transfers/xf-00000000-0000-4000-8000-000000000001/out/v.mp4', run)).toBe(`${run}/out/v.mp4`)
     expect(inRunDir('/tmp/shot.png', run)).toBe('/tmp/shot.png')
   })
   it('keeps two files of one name apart', () => {

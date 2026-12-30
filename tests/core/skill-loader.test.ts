@@ -557,21 +557,21 @@ description: Cached skill
   });
 
   it('discovers categorized skills: skills/<category>/<name>/SKILL.md', async () => {
-    const skillDir = path.join(GLOBAL_SKILLS_DIR, 'finance', 'tax-filing');
+    const skillDir = path.join(GLOBAL_SKILLS_DIR, 'garden', 'seed-list');
     await fsp.mkdir(skillDir, { recursive: true });
     await fsp.writeFile(
       path.join(skillDir, 'SKILL.md'),
       `---
-name: tax-filing
-description: Tax filing knowledge
+name: seed-list
+description: Seed list knowledge
 type: knowledge
 ---
-Tax stuff.`,
+Seed stuff.`,
     );
 
     const result = await buildSkillsPrompt();
-    expect(result).toContain('<category name="finance">');
-    expect(result).toContain('<name>tax-filing</name>');
+    expect(result).toContain('<category name="garden">');
+    expect(result).toContain('<name>seed-list</name>');
     expect(result).toContain('<type>knowledge</type>');
   });
 

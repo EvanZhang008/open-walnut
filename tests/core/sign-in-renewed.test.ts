@@ -1,8 +1,8 @@
 /**
- * A renewed sign-in leaves every open letter that asked for it (sign-in-renewed.ts). 2026-12-22, on
- * the user's own inbox: he had signed in again on the Mac and on the dev box, and the round's letter
- * stayed open under last night's expiry. The certificate alert closed only the letter it held then,
- * and the dev box's check had no way to say its part was done.
+ * A renewed sign-in leaves every open letter that asked for it (sign-in-renewed.ts). A letter can ask
+ * for sign-ins on more than one machine, and it must not stay open under an expiry that is already
+ * renewed. Closing only the letter the certificate alert currently holds is not enough, and a remote
+ * host's check needs a way to report that its part is done.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import fsp from 'node:fs/promises'
