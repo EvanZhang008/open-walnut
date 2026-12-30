@@ -81,6 +81,12 @@ export interface ThreadReply extends ReplyItemFields {
    * So are words that named none of his Requests while several waited (unnamed-answer.ts): his newest is where they are kept.
    */
   noAnswer?: true;
+  /**
+   * The title of the Request this message opens, for a matter he did not ask about, and the line about it: written as his message
+   * keeps its own (RequestFields.asks). The later messages of it name this one in `replyTo`, which every merge, split and undo carries.
+   */
+  asks?: string;
+  asksAbout?: string;
   /** When the agent was told that another Request of his still waited beside these words (unnamed-answer.ts): each is told of once, and these words said again on a line stand for what that line names, no more. */
   othersWaited?: string;
   /** Beside `othersWaited`: the line that said it named its Request, so the same words said for another are an answer of their own there. */
@@ -403,6 +409,7 @@ function validReply(r: unknown): ThreadReply | null {
   if (x.replaces !== undefined && (!isStr(x.replaces) || x.replaces === x.name)) { const { replaces: _bad, ...rest } = out; out = rest; }
   if (x.replacedBy !== undefined && !isStr(x.replacedBy)) { const { replacedBy: _bad, ...rest } = out; out = rest; }
   if (x.noAnswer !== undefined && x.noAnswer !== true) { const { noAnswer: _bad, ...rest } = out; out = rest; }
+  if ((x.asks !== undefined && !isStr(x.asks)) || (x.asksAbout !== undefined && !isStr(x.asksAbout))) { const { asks: _bad, asksAbout: _about, ...rest } = out; out = rest; }
   if (x.byName !== undefined && x.byName !== true) { const { byName: _bad, ...rest } = out; out = rest; }
   if (x.othersWaited !== undefined && !isTime(x.othersWaited)) { const { othersWaited: _bad, ...rest } = out; out = rest; }
   if (x.placed !== undefined && x.placed !== true) { const { placed: _bad, ...rest } = out; out = rest; }

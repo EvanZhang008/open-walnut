@@ -597,6 +597,7 @@ install with Threads on has it (`threads_requests` ended on, 2026-12-25).
   The thread's first post is a Request, number 1, from the start (2026-12-28, the user, of a decision an agent raised: "there must be a request right"): it is called what
   the card is called, and holds what is kept under it, a decision no message of his holds, and his words typed on it that no agent titled
   (`request-groups.ts` `drawnRequests`, the one list and its numbers, for the card and for what the phone is served; read, never stored).
+  An agent titles that one too (`asks` on the first post), and may open one for a matter he did not ask about: the message that opens it keeps the title, the later ones of it name that message in `replyTo`, and his words typed there are in it.
   A Request of his exists only once an agent gave it a title (2026-12-25, the user: "why request has no title etc?"): it is
   opened on purpose, never by Walnut. The title (`asks`) and its description (`asksAbout`) are stored on the message
   the Request stands on (`request-groups.ts`, the one grouping, asked by the card and by every write), by one write whatever the door (`request-titles.ts` titleRequest, writeTitles): a card line;

@@ -17,13 +17,14 @@ const his = (n: number, more: object = {}) => ({
   replies: [{ id: `rp-00000${n}`, at: at(n), text: `Answer ${n}.`, kind: 'answer' }], ...more,
 })
 const thread = (...messages: object[]): RequestThread => ({ id: 'th-000001', title: 'Beds', state: 'answered', openedAt: at(0), updatedAt: at(9), messages }) as unknown as RequestThread
+/** A decision of the agent's, and a card with a first post of its own. */
+const ask = { id: 'rp-0000a1', name: 'A1', from: 'ask', at: at(2), filedAt: at(2), text: 'The bed is dry.', kind: 'ask', ask: 'Water it today?', askId: 'ak-1' }
+const opened = (post: object, ...messages: object[]) => ({ ...thread(...messages), opener: { id: 'op-1', text: 'I looked at the bed.', at: at(0), from: 'node', by: 'task:a', req: 1, replies: [], ...post } }) as unknown as RequestThread
 
 beforeEach(() => { setRequestResponse(true) })
 
 // 2026-12-28, the user, of a decision an agent raised on a card of its own: every decision is in a Request.
 describe('the first post of a thread', () => {
-  const ask = { id: 'rp-0000a1', name: 'A1', from: 'ask', at: at(2), filedAt: at(2), text: 'The bed is dry.', kind: 'ask', ask: 'Water it today?', askId: 'ak-1' }
-  const opened = (post: object, ...messages: object[]) => ({ ...thread(...messages), opener: { id: 'op-1', text: 'I looked at the bed.', at: at(0), from: 'node', by: 'task:a', req: 1, replies: [], ...post } }) as unknown as RequestThread
   const FIRST = { title: 'Beds', first: true }
 
   it('is a Request called what the card is called, with no message of his there', () => {
@@ -58,6 +59,39 @@ describe('the first post of a thread', () => {
   it('stays the same with the question answered and everything read', () => {
     const over = opened({ replies: [{ ...ask, acted: { how: 'choice', at: at(4) } }] }, his(3, { asks: 'The gate' }))
     expect(servedRequests(over)).toEqual(servedRequests(opened({ replies: [ask] }, his(3, { asks: 'The gate' }))))
+  })
+})
+
+describe('a Request an agent titled with no message of his in it', () => {
+  const said = (n: number, more: object = {}) => ({ id: `rp-0000b${n}`, name: `A${n}`, kind: 'update', from: 'summary', text: `Bed ${n} is dug.`, at: at(n), filedAt: at(n), noAnswer: true, ...more })
+  const heads = (t: RequestThread) => [...new Set(requestHeads(t as never).values())].map((h) => [h.n, h.title, h.first])
+
+  it('a first post with a title of its own is called that, and no longer what the card is', () => {
+    const t = opened({ asks: 'Pick a bed', asksAbout: 'Two are free, by the wall and by the pond', replies: [ask] }, his(3, { asks: 'The gate' }))
+    expect(servedRequests(t)).toEqual([{ ids: ['opener', 'op-1', 'description'], title: 'Pick a bed', about: 'Two are free, by the wall and by the pond' }, { ids: ['tm-000003'], title: 'The gate' }])
+    expect(heads(t)).toEqual([[1, 'Pick a bed', true], [2, 'The gate', undefined]])
+  })
+
+  it('a message that opens one is a Request by its time, with the later ones of it and what he types there', () => {
+    const t = thread(
+      his(1, { asks: 'The gate', replies: [said(2, { asks: 'Frost in the beds', asksAbout: 'Two nights below zero' }), said(3), said(4, { replyTo: { thread: 'th-000001', id: 'rp-0000b2' } })] }),
+      his(5, { re: 'tm-000001', reReplies: ['A2'] }), his(6, { asks: 'The path' }),
+    )
+    expect(servedRequests(t)).toEqual([
+      { ids: ['tm-000001'], title: 'The gate' }, { ids: ['rp-0000b2', 'rp-0000b4', 'tm-000005'], title: 'Frost in the beds', about: 'Two nights below zero' }, { ids: ['tm-000006'], title: 'The path' },
+    ])
+    expect(heads(t).map(([n, title]) => [n, title])).toEqual([[1, 'The gate'], [2, 'Frost in the beds'], [3, 'The path']])
+  })
+
+  it('it is one on a card with no title of his, and under a first post, whose own it leaves', () => {
+    const bare = thread(his(1, { replies: [said(2, { asks: 'Frost in the beds' })] }))
+    expect(requestsField(bare)).toEqual({ requests: [{ ids: ['rp-0000b2'], title: 'Frost in the beds' }] })
+    const t = opened({ replies: [ask, said(4, { noAnswer: undefined, asks: 'Frost in the beds' })] }, his(5, { replyTo: { thread: 'th-000001', id: 'rp-0000b4' } }))
+    expect(servedRequests(t).map((r) => [r.ids, r.title])).toEqual([[['opener', 'op-1'], 'Beds'], [['rp-0000b4', 'tm-000005'], 'Frost in the beds']])
+  })
+
+  it('an answer to him keeps its place, whatever title it has', () => {
+    expect(servedRequests(thread(his(1, { asks: 'The gate', replies: [said(2, { noAnswer: undefined, asks: 'Frost' })] })))).toEqual([{ ids: ['tm-000001'], title: 'The gate' }])
   })
 })
 

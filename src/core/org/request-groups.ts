@@ -142,13 +142,18 @@ export function titledIn<M extends { id: string; asks?: string }>(g: RequestGrou
  * server serves the phone (requests-served.ts). Pure.
  */
 export function namedAs(g: RequestGroup, byId: ReadonlyMap<string, { id: string; asks?: string; asksAbout?: string }>): { title?: string; about?: string } {
-  const named = titledIn(g, byId), title = named?.asks!.trim(), about = named?.asksAbout?.trim();
+  return calledBy(titledIn(g, byId));
+}
+/** The title an agent wrote on a message, his, its own or the first post, and the line about it. */
+interface Titled { asks?: string; asksAbout?: string }
+function calledBy(m: Titled | undefined): { title?: string; about?: string } {
+  const title = m?.asks?.trim(), about = m?.asksAbout?.trim();
   return title ? { title, ...(about && !tldrSaid(about, title) ? { about } : {}) } : {};
 }
 
 /** What names a thread's first post wherever a card, a status or a client keys it (thread-status5.ts OPENER_KEY). */
 export const FIRST_POST = 'opener';
-/** A Request as a card draws it. `n`: its number, 0 where no agent has titled it. `first`: the thread's first post's, called what the thread is called. */
+/** A Request as a card draws it. `n`: its number, 0 where no agent has titled it. `first`: the thread's first post's, called what the thread is called until an agent gives it a title. */
 export interface DrawnRequest { ids: string[]; times: number; n: number; title?: string; about?: string; first?: true }
 
 /**
@@ -156,15 +161,16 @@ export interface DrawnRequest { ids: string[]; times: number; n: number; title?:
  * requestHeads) and of what the phone is served (requests-served.ts). The thread's first post is one too (2026-12-28, the user, of a
  * decision an agent raised on a card of its own: "there must be a request right"): it holds what is kept under it, a decision no
  * message of his holds, and the words he typed on it that no agent titled. It is number 1 from the start, whatever he has read. `filed`: as requestGroups. `titledOnly`: without his
- * words no agent titled; most threads have no title, and then cost no grouping. Pure.
+ * words no agent titled; most threads have no title, and then cost no grouping. A Request an agent opened with a message of its own
+ * (openedOn) is one more, numbered by when that message came. Pure.
  */
 export function drawnRequests(t: RequestThread, filed: RequestThread = t, titledOnly = false): DrawnRequest[] {
-  const post = t.opener as { id?: string; text?: string; replies?: unknown } | undefined, its = validReplies(post?.replies);
+  const post = t.opener as ({ id?: string; text?: string; replies?: unknown } & Titled) | undefined, its = validReplies(post?.replies), opened = openedOn(t.messages as unknown as readonly Msg[], its);
   const byId = new Map(t.messages.map((m) => [m.id, m]));
   const first = post && (its.length || post.text?.trim()) ? [FIRST_POST, ...(post.id ? [post.id] : [])] : undefined;
   const on = first && onPost(t.messages as unknown as readonly Msg[], first, its), typed = on ? t.messages.filter((m) => on(m as unknown as Msg)).map((m) => m.id) : [];
-  const read = (titledOnly ? t.messages.some((m) => m.asks) : t.messages.length) ? grouped(t, filed) : undefined, lines = read?.lines ?? NO_LINES;
-  const groups = (read?.groups ?? []).map((g) => ({ g, named: namedAs(g, byId) }));
+  const read = (titledOnly ? opened.length || t.messages.some((m) => m.asks) : t.messages.length) ? grouped(t, filed) : undefined, lines = read?.lines ?? NO_LINES;
+  const groups = withOpened((read?.groups ?? []).map((g) => ({ g, named: namedAs(g, byId) })), opened, t.messages as unknown as readonly Msg[], its);
   const held = new Set(groups.flatMap(({ g, named }) => (named.title ? g.ids : [])));
   // One that asks nothing is here where he typed it here, or where what is right before it is.
   const taken = new Set(first ? [...first, ...typed.filter((id) => !held.has(id) || lines.has(id))] : []);
@@ -172,9 +178,39 @@ export function drawnRequests(t: RequestThread, filed: RequestThread = t, titled
   const own = first ? [...first, ...t.messages.flatMap((m) => (taken.has(m.id) && !first.includes(m.id) ? [m.id] : []))] : [];
   let n = first ? 1 : 0;
   return [
-    ...(first ? [{ ids: own, times: 1, n: 1, first: true as const }] : []),
+    ...(first ? [{ ids: own, times: 1, n: 1, ...calledBy(post), first: true as const }] : []),
     ...groups.flatMap(({ g: { ids, times }, named }) => { const left = typed.length || lines.size ? ids.filter((id) => !taken.has(id)) : ids; return left.length ? [{ ids: left, times, n: named.title ? ++n : 0, ...named }] : []; }),
   ];
+}
+
+/** A Request an agent opened with a message that answers none of his: that message (`id`), what it is called, and the later ones it said are of it (ThreadReply.replyTo). */
+interface Opened { id: string; at: string; ids: string[]; named: { title?: string; about?: string } }
+function openedOn(msgs: readonly Msg[], onPostToo: readonly ThreadReply[]): Opened[] {
+  const all = [...onPostToo, ...msgs.flatMap((m) => (m.replies ?? []).filter((r) => r.noAnswer))].filter((r) => !!r.id);
+  if (!all.some((r) => r.asks?.trim())) return [];
+  const out = new Map(all.filter((r) => r.asks?.trim()).map((r) => [r.id!, { id: r.id!, at: r.at, ids: [r.id!], named: calledBy(r) }]));
+  for (const r of all) if (!out.has(r.id!)) out.get(r.replyTo?.id ?? '')?.ids.push(r.id!);
+  return [...out.values()];
+}
+type Group = { g: RequestGroup; named: { title?: string; about?: string } };
+/** `groups` with those Requests among them, each by its time; words of his typed on a message of one, that no agent titled, are in it. */
+function withOpened(groups: Group[], opened: readonly Opened[], msgs: readonly Msg[], onPostToo: readonly ThreadReply[]): Group[] {
+  if (!opened.length) return groups;
+  const at = new Map(msgs.map((m) => [m.id, m.at ?? ''])), post = new Set(onPostToo.map((r) => r.id)), on = new Map(msgs.map((m) => [m.id, post.has(m.replyTo?.id) ? m.replyTo!.id : typedAt(msgs, m).re])), taken = new Set<Group>();
+  // A line typed on his own words there is of it too: asked until none is left.
+  for (let more = true; more;) {
+    more = false;
+    for (const x of groups) {
+      const to = taken.has(x) || x.named.title ? undefined : opened.find((o) => x.g.ids.some((id) => o.ids.includes(on.get(id) ?? '')));
+      if (to) { to.ids.push(...x.g.ids); taken.add(x); more = true; }
+    }
+  }
+  const out = groups.filter((x) => !taken.has(x));
+  for (const o of [...opened].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))) {
+    const i = out.findIndex((x) => (at.get(x.g.ids[0]!) ?? opened.find((y) => y.id === x.g.ids[0])?.at ?? '') > o.at);
+    out.splice(i < 0 ? out.length : i, 0, { g: { ids: o.ids, times: 1, head: o.id }, named: o.named });
+  }
+  return out;
 }
 
 /**
