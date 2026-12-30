@@ -136,7 +136,7 @@ import { LightHead } from './thread-light-head';
 import { LightReply } from './thread-light-reply';
 import { useRowDisclosure } from '@/components/sessions/row-disclosure';
 import { takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
-import { heldDecisionOf } from './thread-decision-words';
+import { heldDecisionOf, wholeQuestion } from './thread-decision-words';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { backingNode, type WorkingTasks, THREAD_GROUPS, ackCardLine, backFromKnown, doneKind, drawnGroups, groupThreads, inAcknowledged, isKnown, resultOver } from '@open-walnut/thread-groups';
 import { ThreadParentLine, useParentLine } from './ThreadParentLine';
@@ -357,7 +357,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // The decision's words, each once (thread-decision-words.ts): its question only where the title does
   // not say it, its background above the choices (the node's own words for it, whole), and nothing of
   // it under the field; a summary that is a follow-up's answer or an earlier update stays in its box.
-  const heldQuestion = heldItem?.summary ?? held?.ask;
+  const heldQuestion = held ? wholeQuestion(heldItem, held.ask) : undefined;
   const heldWords = useMemo(() => (held ? heldDecisionOf(t, heldQuestion ?? '', shared) : null), [held, heldQuestion, t, shared]);
   // Its item a step behind: the question (unless the title says it) and the description, in the agent's own rendering.
   const heldText = held ? [heldWords?.questionInTitle ? '' : held.ask, heldWords?.detail ?? ''].filter((x) => x.trim()).join('\n\n') || held.ask : '';
@@ -809,7 +809,7 @@ export function ThreadItem({ t: given, all, shared, tasks, state, onFollowUp, na
   // An answer that comes while he has the lighter card in sight waits behind its head's key (useNewsLater.ts).
   const { t, news } = useNewsLater(useReplacedLater(useLostMarked(given)), useLightCard());
   // The card he just took away himself (useLeaveCard.ts) goes in this frame; its other cards with the lists, a frame later.
-  const cardId = useId();
+  const cardId = useId(), below = useContext(KeysBelowPlace);
   // Past the list's first cards: its title now, the card a frame or two after (cards-soon.tsx). A
   // card a link asked for, a Watching copy and a merged record's line draw at once.
   // In the Tree it is one line (thread-tree-row.ts): drawn at once, it takes no place among the List's cards.
@@ -818,7 +818,7 @@ export function ThreadItem({ t: given, all, shared, tasks, state, onFollowUp, na
   if (useLeftNow(state, t.id, cardId)) return null;
   const item = !drawn ? <ThreadSoon t={t} listed={listed} now={now} owner={owner} shared={shared} /> : (
     <NewsLaterOf.Provider value={news}><CardIdWordsOf id={t.id}>{t.closed && t.mergedInto ? <MergedThreadRow t={t} state={state} node={owner?.id} backing={backingNode(owner)} name={name} tasks={tasks} now={now} listed={listed} foldable={foldable} /> : (
-    <ThreadCardId.Provider value={cardId}><KeysBelowPlace.Provider value={!compact || !!compact.keysBelow}>
+    <ThreadCardId.Provider value={cardId}><KeysBelowPlace.Provider value={below && (!compact || !!compact.keysBelow)}>
       {t.owner && owner
         ? <PoppedThreadCard {...(onReadWhole ? { readWhole: true } : {})} node={owner.id} backing={backingNode(owner)} name={name} t={t} state={state} tasks={tasks} now={now} snoozed={snoozed} listed={listed} foldable={foldable} focused={focused} {...(foldPlace ? { foldPlace } : {})} approvals={<ThreadApprovals t={t} all={all} tasks={tasks} state={state} />} />
         : <ThreadCard t={t} all={all} shared={shared} tasks={tasks} state={state} onFollowUp={onFollowUp} name={name} now={now} snoozed={snoozed} owner={owner} focused={focused} listed={listed} foldable={foldable} inList={inList} {...(onReadWhole ? { onReadWhole } : {})} {...(copy ? { copy } : {})} {...(askSlot ? { askSlot } : {})} {...(compact ? { compact } : {})} {...(foldPlace ? { foldPlace } : {})} />}

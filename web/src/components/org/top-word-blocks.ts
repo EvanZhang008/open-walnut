@@ -1,4 +1,4 @@
-/** The decision's own words, fitted by themselves at one level (SessionActionStrip decisionWordsRoom). */
+/** The decision's own words, fitted by themselves at one level (actions/top-give-way.ts). */
 export const DECISION_WORDS_BLOCK = '.org-thread-decision-words';
 
 /**

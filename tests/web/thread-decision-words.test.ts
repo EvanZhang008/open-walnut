@@ -12,7 +12,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { heldDecisionOf, ownQuestionOf } from '../../web/src/components/org/thread-decision-words'
+import { askFormFrom } from '../../src/core/user-status'
+import { heldDecisionOf, ownQuestionOf, wholeQuestion } from '../../web/src/components/org/thread-decision-words'
 import { drawnOnNodeCard, headTldrOf, type Drawn } from '../../web/src/components/org/thread-tldr'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
@@ -48,6 +49,20 @@ describe('the question, once', () => {
       expect(ownQuestionOf(card({ title }))).toBe(REWORDED)
       expect(heldDecisionOf(card({ title }), REWORDED).questionInTitle).toBe(false)
     }
+  })
+  it('is asked whole under a title cut short', () => {
+    const long = `Which of the bulbs go in the front bed by the gate, given ${'the shade of the hedge, '.repeat(6)}and the frost?`
+    // The status item holds its head and, beside it, the question whole: the card asks the whole one.
+    const form = askFormFrom(long, 'text', [], 'Why it matters.'), cut = form.summary
+    expect(cut.endsWith('\u2026')).toBe(true)
+    expect(form.full).toBe(long)
+    expect(wholeQuestion({ summary: cut, form }, cut)).toBe(long)
+    expect(heldDecisionOf(card({ title: cut }), long).questionInTitle).toBe(false)
+    expect(ownQuestionOf(card({ title: cut, ask: long }))).toBe(long)
+    // Nothing more is known of it than the title says: no second line.
+    expect(heldDecisionOf(card({ title: cut }), cut).questionInTitle).toBe(true)
+    expect(askFormFrom('Spread the compost?').full).toBeUndefined()
+    expect(wholeQuestion(undefined, 'Spread the compost?')).toBe('Spread the compost?')
   })
 })
 

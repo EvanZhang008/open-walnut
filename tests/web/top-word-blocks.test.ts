@@ -37,6 +37,12 @@ describe('the top of a chat reads one list of word blocks', () => {
     // A floor of lines here made the plain boxed card take a half at 1440 x 900 (263 to 395 px tall); its
     // window is kept by the card's optional rows instead (top-card-rows.ts).
     '.org-thread-boxes-ground': 'the boxed card\'s stack: its floor is two lines of its newest answer (top-card-rows.ts floorBoxes) and its end fades by a rule of its own (thread-card-boxes.css), with no Show all',
+    // Keys he presses, not words he reads: no floor of lines, and no Show all for them.
+    '.org-thread-title': 'a question that is the title: held to two lines, one in the least room, and marked by actions/top-give-way.ts (markAsked)',
+    '.org-thread-decision-question': 'the question: held to a few lines, marked by markAsked',
+    '.ask-card-question': 'the question of a card of a task below: the same',
+    '.org-thread': 'the whole card, one scroller in the least room (data-one): its field is held at its end',
+    '.org-answer-options': 'a decision\'s options: they end in the middle of one, faded and marked by actions/top-give-way.ts (cutAt, markMore)',
   }
   const scrollRules = () => [...css().matchAll(/([^{}]+)\{([^}]*)\}/g)].filter((m) => /overflow-y:\s*auto/.test(m[2]) && /\.top-thread-list/.test(m[1]))
   /** The blocks a selector list makes scroll: each selector's last part, a `:is(...)` read as each class in it. */

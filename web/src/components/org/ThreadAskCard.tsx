@@ -29,7 +29,7 @@
  * still holds the item (heldThreadOf); until then the row draws the item's own card
  * (useHeldAskThread says which), never nothing and never both.
  */
-import { useMemo, useRef, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Task } from '@open-walnut/core';
 import { askThreadOf, heldAskThreadOf, type HeldAskThread } from '@open-walnut/user-status';
 import { sharedAnswers, snoozedNow } from '@open-walnut/thread-view';
@@ -42,6 +42,8 @@ import { AskFoldLine, FOLD_WORDS, useAskFold } from '@/components/actions/AskFol
 import { markAskAnswered } from '@/components/actions/ask-pages';
 import { AgentText } from '@/components/common/AgentText';
 import { NoticeClose } from '@/components/common/NoticeClose';
+import { DisclosureButton } from '@/components/controls';
+import { CardTextFolds } from './thread-card-text';
 import { useTaskStoreActions } from '@/contexts/TasksContext';
 import { useSessionSend } from '@/hooks/useSessionSend';
 import { taskTextSource } from '@/utils/agent-text-source';
@@ -57,6 +59,9 @@ import { useOpenThread } from './open-thread';
 import { heldThreadOf, threadShown, waitingThreads } from './thread-ask-model';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { COVER_LIST_PROPS } from './leave-motion-names';
+import { besideBox } from './kept-question';
+import { KeysBelowPlace } from './keys-below';
+import { WaitsKey, waitsWords } from './WaitsKey';
 
 /** The fold line's and the ×'s words, as the list's other rows say them. */
 const FOLD_LABEL = 'Fold it to one line: it still waits on you';
@@ -73,7 +78,7 @@ export function useHeldAskThread(task: Task | null | undefined): HeldAskThread |
   return ref && heldThreadOf(threads.threads, ref, now) ? ref : null;
 }
 
-export function ThreadAskCard({ task, head, onAnswer, foldPlace = 'task-thread-ask', tools, onClose }: {
+export function ThreadAskCard({ task, head, onAnswer, foldPlace = 'task-thread-ask', tools, onClose, bar }: {
   task: Task;
   /** The task, named as the list names its other rows (a link that opens it); none under its own row. */
   head?: ReactNode;
@@ -85,6 +90,8 @@ export function ThreadAskCard({ task, head, onAnswer, foldPlace = 'task-thread-a
   tools?: ReactNode;
   /** Its × where the room around it folds instead (the strip above a chat); else the list's fold. */
   onClose?: () => void;
+  /** Above a chat: a key over the card, where the room has it (what else waits on him there, SessionActionStrip StripKey). */
+  bar?: ReactNode;
 }) {
   const own = askThreadOf(task.user_status);
   const held = own ? null : heldAskThreadOf(task.user_status);
@@ -102,6 +109,8 @@ export function ThreadAskCard({ task, head, onAnswer, foldPlace = 'task-thread-a
   const fold = useAskFold(foldPlace, ref ? task.id : '', ref ? `${ref.id}|${ref.ask}` : '');
   // Its thread's card that leaves fades (threads_close_motion), in either form of the card.
   const rootRef = useRef<HTMLDivElement>(null);
+  // The long question he opened whole above a chat: for one look, as every fold; a new question starts cut.
+  const [wholeAsk, setWholeAsk] = useState<string | null>(null);
   useLeaveMotion(rootRef, task.id, 'early');
   // A held ask draws only as its thread: not read, or gone, the row draws the item (useHeldAskThread).
   if (!ref || (held && !t)) return null;
@@ -149,15 +158,27 @@ export function ThreadAskCard({ task, head, onAnswer, foldPlace = 'task-thread-a
   } : null;
   // Others of its threads waiting: the list of them, the task's Threads (not this card again).
   const more = all ? waitingThreads(all, now).filter((w) => w.id !== t.id).length : ref.more;
+  // Above a chat (its × folds the strip) it is the top's card: fitted in the same room by the same rule (SessionActionStrip useTopRoom).
+  const above = !!onClose;
+  // What it asks him besides, in the rows a low window leaves out: said by the bar that window draws.
+  const others = above ? besideBox(t, true).length : 0, barred = !!bar || others > 0;
+  const asking = `${t.id}|${words}`, whole = above && wholeAsk === asking;
   return (
-    <div ref={rootRef} className="thread-ask-card has-close" data-testid="thread-ask-card" {...data}>
+    <div ref={rootRef} className={`thread-ask-card has-close${above ? ' top-thread' : ''}${barred ? ' has-strip-bar' : ''}`} data-testid="thread-ask-card" {...(above ? { 'data-form': 'card' } : {})} {...(whole ? { 'data-ask-whole': '' } : {})} {...data}>
       {close}
+      {/* Drawn where the room holds its question to a few lines (top-thread.css): with Threads off there is no Threads view to read it whole in. */}
+      {above && <DisclosureButton expanded={whole} className="thread-ask-card-whole" data-testid="thread-ask-whole" onClick={() => setWholeAsk(whole ? null : asking)}>{whole ? 'Show less' : 'Show all'}</DisclosureButton>}
+      {barred ? <div className="top-thread-bar is-strip-bar">{bar}{others > 0 && <WaitsKey words={waitsWords(others, !!bar)} testId="top-thread-more-asked" className="is-asked-key" title="Another decision on this card waits on you: open its thread whole" onShow={() => openThread(task.id, t.id, undefined, { beside: true })} />}</div> : null}
       {head ? <div className="ask-card-title thread-ask-card-head">{head}</div> : null}
-      <ul className="org-thread-list" {...COVER_LIST_PROPS}>
+      {/* The same folds as the card of a chat with Threads (a long answer opens in the block of its words), and its form: the list's own, a Request with
+          its keys pinned under it, has no room there (2026-12-29: its choices and field were not drawn, or lay over the chat). */}
+      <CardTextFolds.Provider value={above}><KeysBelowPlace.Provider value={!above}>
+      <ul className={`org-thread-list${above ? ' top-thread-list' : ''}`} {...COVER_LIST_PROPS}>
         <ThreadItem t={t} all={all ?? []} shared={shared} tasks={tasks} state={threads} onFollowUp={followUp}
           name={orgDisplayTitle(task)} now={now} snoozed={snoozedNow(t, now)} owner={task} foldable={false}
           {...(held ? { askSlot: { onAnswer: answeredHeld, ...(tools ? { tools } : {}) } } : {})} />
       </ul>
+      </KeysBelowPlace.Provider></CardTextFolds.Provider>
       {more > 0 && (
         <button type="button" className="btn btn-link btn-sm thread-ask-card-more" data-testid="thread-ask-card-more" {...STAY_LIVE}
           onClick={() => openThread(task.id)}>

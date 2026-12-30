@@ -33,6 +33,12 @@
   mask-image: linear-gradient(to bottom, #000 calc(100% - 2.4em), transparent);
 }
 .org-thread-desc.is-whole { overflow-y: scroll; overscroll-behavior: contain; padding-right: 0; }
+/* In a block that scrolls itself (a card's messages, a decision's words, a list of entries) the opened words are part of what
+   that one scrolls: a box of their own in it was a scroller in a scroller, 234 px in an 87 px window at 390 px wide, its last
+   line out of reach (2026-12-28). They keep the width they had cut. */
+.top-thread-list :is(.org-thread-boxes-ground, .org-thread-decision-words, .org-thread-entries) .org-thread-desc[data-text-fold].is-whole {
+  max-height: none; overflow: visible; padding-right: var(--desc-bar); -webkit-mask-image: none; mask-image: none;
+}
 /* Opened: a thin scrollbar always in sight (it says there is more, in both themes), and the words'
    end fading while more is below, never over the bar. */
 .org-thread-desc.is-whole::-webkit-scrollbar { width: var(--desc-bar); }

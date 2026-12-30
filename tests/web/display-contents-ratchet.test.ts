@@ -89,7 +89,7 @@ const KNOWN_RULES: ReadonlyArray<readonly [string, Finding]> = [
   ['web/src/styles/globals.css :: .fv-office-mount', 'one value'],
   ['web/src/styles/header-fit.css :: .mirrored-icon', 'one value'],
   ['web/src/styles/home-navigation.css :: .home-navigation-scroll:not(.is-stacked) > .todo-tasks-section', 'flips, no container'],
-  ['web/src/styles/inline-answer.css :: .org-answer-inline > .org-answer-options, .org-answer-inline > .org-answer-multi', 'none or contents'],
+  ['web/src/styles/inline-answer.css :: .org-answer-inline > .org-answer-options, .org-answer-inline > .org-answer-multi, .org-answer-multi > .org-answer-options', 'none or contents'],
   ['web/src/styles/org-page.css :: .org-router-overview-facts > div', 'one value'],
   ['web/src/styles/org-threads.css :: .org-thread-held-ask', 'one value'],
   ['web/src/styles/pdf-preview.css :: .fv-pdf-text .markedContent', 'one value'],

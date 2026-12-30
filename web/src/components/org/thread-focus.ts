@@ -11,7 +11,7 @@ import { SCROLL_JUMP_EVENT } from '@/hooks/scroll-anchor';
 import { jumpTo, scrollerOf, untilHisInput } from '@/hooks/scroll-jump';
 import { viewOf } from '@/utils/clip-ancestors';
 import { insideAwayHome } from '@/utils/home-away';
-import { decisionPastEnd, forHimIn, forHimPastEnd } from './land-on-decision';
+import { askedBesideIn, decisionPastEnd, forHimIn, forHimPastEnd } from './land-on-decision';
 import { barPinnedPx } from './thread-list-bar-model';
 import { LIST_BAR, STAND_IN, barEndOf, listBarOf } from './thread-list-read';
 
@@ -29,6 +29,8 @@ export interface FocusAt {
   owner?: string;
   /** He pressed the thread itself in the chat: the one row above it opens its card (TopThread), where a name alone would change. */
   open?: true;
+  /** He was told of a question the thread keeps open beside its own decision (TopThread): that one comes up, never the decision he had before him. */
+  beside?: true;
 }
 const asks = new Map<string, { thread: string; at: number; seq: number; until: number; where: FocusAt }>();
 const listeners = new Set<() => void>();
@@ -257,7 +259,7 @@ export function whileSettling(root: HTMLElement, align: (his: { restart: () => v
  * name pinned above (2026-12-23: opened by Show all he saw the old talk, the question past the view's end). A card of
  * Requests starts at the first message that waits for him, the sweep's too (forHimPastEnd).
  */
-function scrollToTop(root: HTMLElement, find: string | (() => HTMLElement | null), ownTop = false): () => void {
+function scrollToTop(root: HTMLElement, find: string | (() => HTMLElement | null), ownTop = false, beside = false): () => void {
   const moved = new Set<HTMLElement>();
   let first = true;
   return whileSettling(root, (his) => {
@@ -266,7 +268,8 @@ function scrollToTop(root: HTMLElement, find: string | (() => HTMLElement | null
     const bar = barRoomOf(root), view = viewOf(card), list = scrollerOf(card);
     const pad = list ? parseFloat(getComputedStyle(list).scrollPaddingTop) || 0 : 0;
     const room = view.bottom - view.top - pad - bar - HEAD_GAP;
-    const at = forHimPastEnd(card, room) ?? (ownTop ? null : decisionPastEnd(card, room));
+    const told = beside ? askedBesideIn(card) : null;
+    const at = told ? forHimPastEnd(card, room, told) : forHimPastEnd(card, room) ?? (ownTop ? null : decisionPastEnd(card, room));
     moved.add(at?.decision ?? card);
     // Below a bar the list keeps at its top (ThreadListBar.tsx): the card's top is never under it.
     // His own act: the list's keeper holds this card from here, never the row under a still pointer.
@@ -343,7 +346,7 @@ export function useFocusedThread<T extends { id: string }>(node: string | undefi
   useEffect(() => {
     if (!focused) return;
     const el = root.current;
-    const stop = el ? scrollToTop(el, targetOf.current?.(focused.id, focused.where) ?? cardOfThread(focused.id, focused.where.owner)) : undefined;
+    const stop = el ? scrollToTop(el, targetOf.current?.(focused.id, focused.where) ?? cardOfThread(focused.id, focused.where.owner), false, focused.where.beside) : undefined;
     return () => { stop?.(); };
   }, [focused, root]);
   // The mark's moment starts once its card is on the page, never at the ask: a list that holds the

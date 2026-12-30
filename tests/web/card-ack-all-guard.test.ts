@@ -137,6 +137,8 @@ describe('the card button of a card drawn as boxes', () => {
           if (sel === STICKY_ROW || sel.includes(':not(:has(.org-thread-ack-all))')) continue
           // The card with its keys at the bottom places its own last row, the key's or not, in one sheet.
           if (f.endsWith('/thread-keys-below.css') && sel.includes('.is-keys-below')) continue
+          // The bounded card above a chat with its least room places every last row it has, the key's too, by what it measured (top-give-way.ts, land-on-decision.ts).
+          if ((f.endsWith('/top-thread.css') && sel.startsWith('.session-top[data-one] ')) || (f.endsWith('/top-thread-row.css') && sel.startsWith('.top-row-float[data-tight] '))) continue
           loose.push(`${f}: ${sel}`)
         }
       }

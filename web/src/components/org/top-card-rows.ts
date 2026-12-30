@@ -7,15 +7,17 @@
  * the card stands at with them inside it (a third, or a half where it spills) by its own height
  * (--session-top-extra, top-thread.css), so it never takes the newest box's window, and the chat
  * gives up that height and nothing more; unless that level without the growth shows more of that
- * box: then that, as before (newestBoxShown). The top never takes more than MIN_SHARE of the body
- * for them, the most any level takes, nor of the room he sees while the card stands whole there
- * (past it, only what it lacks; SessionActionStrip). Paging between cards of different rows moves
+ * box: then that, as before (newestBoxShown). The top never takes more than half of what he sees for
+ * them, the most any level takes (SessionActionStrip HALF); a card that needs more drops these rows
+ * before any of its words (data-plain, top-thread.css). Paging between cards of different rows moves
  * the card's bottom edge and the chat under it by those rows: accepted, it follows his own click
  * (2026-12-06). The rows are measured, never listed: one the card
  * draws tomorrow counts the day it is drawn. Off a boxed card (its words give way down to their own
  * floor of lines) nothing changes. Guard: tests/web/top-card-rows-guard.test.ts; the class in a
  * browser: tests/e2e/browser/thread-compact-fit.spec.ts.
  */
+
+import { TOP_WORD_BLOCKS_SELECTOR } from './top-word-blocks';
 
 /** The rows every boxed card above a chat has: what its share of the body is made for (its answer row: the plain one, or a card's that waits on him). */
 export const PLAIN_ROWS = ['.org-thread-head', '.org-thread-boxes-ground', '.org-thread-actions', '.org-thread-ask'] as const;
@@ -43,6 +45,21 @@ function rowHeight(row: HTMLElement, gap: number): number {
   const cs = getComputedStyle(row);
   const floor = /px$/.test(cs.minHeight) && (parseFloat(cs.flexShrink) || 0) > 0 ? parseFloat(cs.minHeight) : h;
   return Math.min(h, floor) + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0) + gap;
+}
+
+/** What a card with the least rows still has beside PLAIN_ROWS and its words: their folds, its field, an ask's card and what went wrong. */
+const KEPT_ROWS = ['.org-thread-follow', '.org-thread-held-ask', '.ask-card', '.org-thread-toggle', '.org-thread-error'] as const;
+/** A row that is, or holds, a block of the card's words (top-word-blocks.ts): never optional, whatever it is called. */
+const holdsWords = (row: HTMLElement) => row.matches(TOP_WORD_BLOCKS_SELECTOR) || row.querySelector(TOP_WORD_BLOCKS_SELECTOR) !== null;
+
+/** Marks the shown card's other rows (data-optional): they go before any of its words do (data-plain, top-thread.css). Read while every row is drawn. */
+export function markOptional(top: HTMLElement): void {
+  const card = top.querySelector<HTMLElement>('.top-thread:not(.is-hidden) .top-thread-list > .org-thread');
+  if (!card) return;
+  const mark = (rows: HTMLElement[], kept: readonly string[]) => { for (const row of rows) row.toggleAttribute('data-optional', !kept.some((s) => row.matches(s)) && !holdsWords(row)); };
+  mark(flowRows(card), [...PLAIN_ROWS, ...KEPT_ROWS]);
+  const ground = card.querySelector<HTMLElement>(':scope > .org-thread-boxes-ground');
+  if (ground) mark(flowRows(ground), ['.org-thread-boxes']);
 }
 
 const gapOf = (el: Element) => parseFloat(getComputedStyle(el).rowGap) || 0;
@@ -105,10 +122,11 @@ export function newestAnswer(ground: HTMLElement): { el: HTMLElement; line: numb
  * are brought to the window's top when its question would take it (thread-card-boxes-sight.ts), the
  * rows above them (his question, the line that opens the card whole) scrolled out above. No answer in
  * the newest box: no floor of its own.
+ * `lines`: more of them for an answer he opened.
  */
-export function floorBoxes(top: HTMLElement): void {
+export function floorBoxes(top: HTMLElement, lines = 2): void {
   const ground = top.querySelector<HTMLElement>(BOXES_OF);
   if (!ground) return;
   const answer = newestAnswer(ground);
-  ground.style.minHeight = answer ? `${Math.ceil(2 * answer.line)}px` : '';
+  ground.style.minHeight = answer ? `${Math.ceil(lines * answer.line)}px` : '';
 }

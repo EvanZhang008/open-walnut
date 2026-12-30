@@ -36,7 +36,6 @@ type Role = 'hold' | 'older hold' | 'cause' | 'moves' | 'his input' | 'own box' 
 
 /** `file: the line as written (trimmed)` → what it is; `n`: how many times the file writes that very line (1 when left out). */
 const WRITERS: Record<string, { role: Role; why: string; n?: number }> = {
-  'web/src/components/actions/SessionActionStrip.tsx: if (words) words.scrollTop = read;': { role: 'own box', why: 'the words of a decision in the row above the chat, measured whole and put back where he was in them' },
   'web/src/components/actions/SessionActionStrip.tsx: box.scrollTop += moved;': { role: 'cause', why: 'the row above the chat came, went or changed height: the first row in sight is put back in that same call' },
   'web/src/components/actions/SessionActionStrip.tsx: box.scrollTop = at - px;': { role: 'cause', why: 'the room that row left above the first row goes once he scrolled past it, by the px it had' },
   'web/src/utils/size-try.ts: for (const [box, top] of stood) if (box.scrollTop !== top) box.scrollTop = top;': { role: 'cause', why: 'a size tried beside the chat only to be read (the composer at one line, the card above at each room) had the browser bring the chat up: put back in that same call' },

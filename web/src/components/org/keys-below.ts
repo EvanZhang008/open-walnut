@@ -15,10 +15,12 @@
 import { createContext, useContext, useEffect, type RefObject } from 'react';
 import { useExperimental } from '@/hooks/useExperimental';
 import { frameLater } from '@/utils/frame-later';
+import { lineRow } from './pinned-line';
 
 /**
  * Does the place draw its cards so? Not the bounded card above a chat, which has no room for it: the
- * node's own card and one of a task below read alike there (OrgThreads.tsx ThreadItem gives it, for both).
+ * node's own card and one of a task below read alike there (OrgThreads.tsx ThreadItem gives it, for both; ThreadAskCard.tsx for a task
+ * with Threads off).
  */
 export const KeysBelowPlace = createContext(true);
 export const useKeysBelow = (): boolean => {
@@ -51,6 +53,16 @@ export function pinEnd(el: HTMLElement | null | undefined): number {
   return pin?.position === 'sticky' ? (parseFloat(pin.top) || 0) + el!.offsetHeight : 0;
 }
 
+/**
+ * How far down a Request's name pinned under its card's own reaches; one that does not stay: 0. Read off the card's name as it stands
+ * now: `--thread-head`, which pins it, is told a frame later (request-folds.tsx). Read off that, a fit that made the card's name shorter
+ * gave the next look more room, that look dropped the fit, and the options went 56 px up and down without end (2026-12-30).
+ */
+export function nameEnd(card: HTMLElement, name: HTMLElement): number {
+  if (getComputedStyle(name).position !== 'sticky') return 0;
+  const head = [...card.querySelectorAll<HTMLElement>(HEAD)].find((el) => el.offsetWidth > 0 && getComputedStyle(el).position === 'sticky');
+  return head ? pinEnd(head) - lineRow(head) + name.offsetHeight : pinEnd(name);
+}
 /** What of a card stays pinned over its words now: how tall its head is there, how far down from the list's top it reaches (`under`), and where its last rows start (the window's px; none: Infinity). */
 export function pinnedOf(card: HTMLElement): { head: number; under: number; foot: number } {
   const pinned = (el: HTMLElement) => el.offsetWidth > 0 && getComputedStyle(el).position === 'sticky';

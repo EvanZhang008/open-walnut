@@ -60,7 +60,7 @@
   max-height: var(--menu-max-height, 70vh); overflow-y: auto; overscroll-behavior: contain; padding: 6px;
 }
 .top-row-float:focus-visible { outline: none; }
-/* As tall as its place, whatever its card holds (ThreadFloat.tsx `room`; land-on-decision.ts fillTo lays the room). */
+/* As tall as its place, half of what he sees of the chat (actions/top-half.ts), whatever its card holds (ThreadFloat.tsx `room`; land-on-decision.ts fillTo lays the room). */
 /* Its upper shadow is the page's own ground, so no line of the chat shows in the 4 px between the row and it. */
 html .top-row-float.wn-overlay[data-fills] { height: var(--menu-max-height, 70vh); --overlay-lip: 0 -4px 0 var(--bg); }
 /* The room a floated card has left goes under its messages (thread-keys-below.css adds it to its own margin there). */
@@ -87,13 +87,47 @@ html .top-row-float.wn-overlay[data-fills] { height: var(--menu-max-height, 70vh
 .top-row-float-list .org-thread-box.is-decision > .org-thread-entry-meta > .org-conversation-status[data-status="decide"] { display: none; }
 /* The decision's long words scroll in the room its choices leave (land-on-decision.ts), and fade where more is below. */
 .top-row-float [data-more] {
-  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 2.4em), transparent);
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 2.4em), transparent);
+  -webkit-mask-image: linear-gradient(to bottom, #000 max(calc(100% - 2.4em), 1.5em), transparent);
+  mask-image: linear-gradient(to bottom, #000 max(calc(100% - 2.4em), 1.5em), transparent);
 }
+.top-row-float[data-tight="2"] [data-more] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 8px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 8px), transparent);
+}
+
+/* Held to half of what he sees (ThreadFloat.tsx data-fills), a decision's options are one block that scrolls once its words gave
+   what they can (land-on-decision.ts fitOptions), so the field under them stays in sight. Past
+   either end the card scrolls on: his old talk is over them. */
+.top-row-float[data-fills] .org-thread-box-choices .org-answer-options {
+  display: flex; flex-direction: column; order: 1; flex: 1 1 100%; min-width: 0; overflow-y: auto; margin-inline: -4px; padding-inline: 4px;
+}
+/* While he types, his field stands on the card's pinned last row and grows up over the options: its lower edge and its send key went
+   under that row, or past the card's end, with his second line (2026-12-29, 390 px wide). 12 px: clear of the row's fade. */
+.top-row-float[data-fills] .org-thread-box-choices .org-answer-words:focus-within { position: sticky; bottom: calc(var(--keys-foot, 0px) - var(--list-foot, 0px) + 12px); z-index: 1; }
+/* How many more there are stands at their side (top-thread.css data-counts): without this strip it was drawn past their edge, unseen. */
+.top-row-float[data-fills] .org-thread-box-choices .org-answer-options[data-counts] { padding-inline-end: 64px; }
+.top-row-float[data-fills] .org-thread-box-choices .org-answer-options > :is(.btn, .light-option, .org-answer-check) { flex: none; }
+/* Too low for that with all of its frame (data-tight): its title takes two lines at most (one, then: data-tight 2), the rest of it a scroll away, with nothing under it, and its last row
+   goes with its words, a scroll down, as the card above a chat folds its own. */
+.top-row-float[data-tight] .org-thread.is-keys-below { --keys-foot: 0px !important; --pin-room: 0px !important; }
+.top-row-float[data-tight] .org-thread.is-keys-below > .org-thread-head { padding-block: 8px 6px; }
+.top-row-float[data-tight] .org-thread.is-keys-below > .org-thread-head > .org-thread-title { display: block; max-height: 2lh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; font-size: var(--font-size-md); }
+.top-row-float[data-tight="2"] .org-thread.is-keys-below > .org-thread-head > .org-thread-title { max-height: 1lh; overflow-y: auto; }
+.top-row-float[data-tight] .org-thread-decision-question { max-height: 3lh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.top-row-float[data-tight="2"] .org-thread-decision-question { max-height: 2lh; }
+.top-row-float[data-tight] .org-thread.is-keys-below > .org-thread-head > :is(.org-thread-tldr, .org-thread-meta) { display: none; }
+/* Its Request's name scrolls with its words: pinned under the card's own it left no option whole (2026-12-29, 800 x 600). */
+.top-row-float[data-tight] .org-thread.is-keys-below .org-request-title { position: static; }
+/* Every form of that row (keys-below.ts FOOT). */
+.top-row-float[data-tight] .org-thread.is-keys-below > :is(.org-thread-follow.is-card-field, .ask-card-answer, .org-thread-actions, .ask-card.org-thread-ask),
+.top-row-float[data-tight] .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer { position: relative !important; bottom: auto !important; }
+.top-row-float[data-tight] .org-thread.is-keys-below .org-thread-box.is-decision { padding-top: 8px; }
 
 /* A phone: finger-sized controls. */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   .app-shell-navigation .top-thread-row { height: 44px; }
+  /* The two lines a phone gives a card's name (thread-keys-below.css) scroll here: on a card that waits on him it may be the question. */
+  .top-row-float .org-thread.is-keys-below[data-state="needs"] > .org-thread-head > .org-thread-title:not(.is-renamed-here) { display: block; max-height: 2lh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
   /* What became of his answer is said whole: the counts give it their room. */
   .top-thread-row[data-note] > .top-row-counts { display: none; }
   /* Two lines at most, inside the row's own height. */

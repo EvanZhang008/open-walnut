@@ -613,7 +613,7 @@ test('on, top of the chat in a short window: a decision of a task below keeps it
     // A shorter window folds the card by steps (SessionActionStrip ROOM_LEVELS). At each folded
     // level the question stays, on one line above what is left of the card.
     const levelAt = async (want: 'lean' | 'min') => {
-      for (const height of [1000, 900, 840, 800, 760, 720, 680, 640, 600, 560, 520]) {
+      for (const height of [1000, 900, 840, 800, 760, 720, 680, 640, 600, 560, 520, 480, 440, 400, 360]) {
         await page.setViewportSize({ width: 1280, height })
         await expect.poll(() => room.getAttribute('data-room'), { timeout: 5_000 }).toMatch(/^(full|snug|lean|min|box)$/)
         await page.waitForTimeout(250)
@@ -660,11 +660,12 @@ test('on, top of the chat in a short window: a decision of a task below keeps it
     expect(await room.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1)
     // The rest of the summary is a click away.
     await expect(top.getByTestId('top-thread-whole')).toBeVisible()
-    // lean: the summary gives way; the question, the three choices and the box stay.
+    // lean: the summary gives way to two lines that scroll, never to none (2026-12-28); the question, the three choices and the box stay.
     await levelAt('lean')
     await expect(question).toBeVisible()
     await expect(question).toContainText('Which hedge goes along the north fence')
-    await expect(card.getByTestId('org-thread-reply')).toBeHidden()
+    await expect(card.getByTestId('org-thread-reply')).toBeVisible()
+    expect((await card.locator('.ask-card-detail').boundingBox())!.height).toBeGreaterThanOrEqual(36)
     const q = (await question.boundingBox())!
     const first = (await card.getByTestId('org-answer-option').first().boundingBox())!
     expect(q.height).toBeLessThan(32)
@@ -672,7 +673,7 @@ test('on, top of the chat in a short window: a decision of a task below keeps it
     await expect(card.getByTestId('org-answer-option')).toHaveCount(3)
     // The words it holds and does not show are a click away.
     await expect(top.getByTestId('top-thread-whole')).toBeVisible()
-    // min: the choices give way too; the question still stands above the box.
+    // min, in a window of a few lines (until then the choices scroll in what is left): the choices give way too; the question still stands above the box.
     await levelAt('min')
     await expect(question).toBeVisible()
     const q2 = (await question.boundingBox())!

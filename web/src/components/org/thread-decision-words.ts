@@ -21,7 +21,14 @@ import { withoutLeftToo } from '@open-walnut/user-status';
 import { anothersWords, questionMessage } from '../../../../src/core/org/choice-reads';
 import { heldReplyHost } from '../../../../src/core/org/thread-reply-view';
 import type { OrgThread } from '@/api/org-threads';
+import type { ActionItem } from '@open-walnut/user-status';
 import { sameWords } from '../../../../src/core/org/title-said';
+
+/**
+ * The held question whole. A status item's `summary` is the first 120 characters of what the task asks (user-status.ts
+ * ASK_SUMMARY_MAX), and the card drew that alone: a question of 230 characters ended in an ellipsis, its rest nowhere (2026-12-28). Pure.
+ */
+export const wholeQuestion = (item: Pick<ActionItem, 'summary' | 'form'> | undefined, shown: string): string => (item && item.form?.full?.trim()) || (item?.summary ?? shown);
 
 /** The thread's own question for its decision box, unless its title is that question. Pure. */
 export function ownQuestionOf(t: Pick<OrgThread, 'title' | 'ask'>): string | undefined {

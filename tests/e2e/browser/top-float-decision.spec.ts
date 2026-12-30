@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
-import { pinPageFlags } from './page-flags'
+import { dailyPageFlags, pinPageFlags } from './page-flags'
 import { afterRest } from './thread-close-motion-helpers'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { pickCards } from './chat-cards-mode-helpers'
@@ -81,7 +81,7 @@ async function shot(page: Page, name: string): Promise<void> {
 
 for (const [width, height] of [[1440, 900], [1280, 700], [390, 844]] as const) {
   test(`${width} x ${height}: the floating card opens at its question and choices, also when he pages to it`, async ({ page, request }) => {
-    await pinPageFlags(page, FLAGS)
+    await pinPageFlags(page, dailyPageFlags(FLAGS))
     await mockSession(page, ROWS, 'idle', undefined, { taskId: lead.task, project: PROJECT })
     await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
       if (new URL(route.request().url()).searchParams.get('raw') !== '1') return route.fallback()
@@ -120,27 +120,28 @@ for (const [width, height] of [[1440, 900], [1280, 700], [390, 844]] as const) {
     }
     await asked(ASK)
     await shot(page, `${width}-open`)
-    // The card says its title, so the row over it does not; its end stands on the composer, or over it on a phone.
+    // The card says its title, so the row over it does not; it takes at most half of what he sees of the chat (actions/top-half.ts).
     await expect(top.locator('.top-row-title-words')).toBeHidden()
     await expect(top.getByTestId('top-thread-row-title')).toHaveAttribute('aria-label', /Letter to the north pier/)
     const end = await float.evaluate((el) => el.getBoundingClientRect().bottom)
-    const composer = (await panel.locator('.session-panel-input .chat-input-row').boundingBox())!
-    if (width === 1440) { expect(composer.y - end).toBeLessThanOrEqual(12); expect(composer.y - end).toBeGreaterThanOrEqual(0) }
-    // On a phone, and in a window too low for both, it goes over the composer to the end.
-    if (width !== 1440) expect(end).toBeGreaterThan(height - 16)
+    const composer = (await panel.locator('.session-panel-input').boundingBox())!, from = await panel.evaluate((el) => Math.max(el.querySelector('[data-testid="session-top"]')!.parentElement!.getBoundingClientRect().top, el.querySelector(':scope > .session-panel-header')?.getBoundingClientRect().bottom ?? 0))
+    expect((await float.boundingBox())!.height).toBeLessThanOrEqual((composer.y - from) / 2 + 1)
     // His own answer, the last of the choices, is in sight without a scroll, under none of the card's last row.
     await onTop(float.locator('textarea').last())
     // There is old talk over it: without the landing this says nothing.
     expect(await float.evaluate((el) => el.scrollTop)).toBeGreaterThan(200)
     await onTop(choice)
-    // Long words scroll by themselves where they would push the choices out, and reach their end.
-    const words = float.locator('.org-thread-decision-words').first()
-    if (width === 390) expect(await words.evaluate((el) => { const cut = el.scrollHeight - el.clientHeight; return cut > 100 && el.clientHeight >= 80 })).toBe(true)
-    if (height === 900) expect(await words.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true)
+    // Its choices scroll by themselves under its words, down to the last one, and his field stands still.
+    const options = float.locator('.org-answer-options').first(), fieldAt = (await float.locator('textarea').last().boundingBox())!.y
+    await options.hover()
+    await page.mouse.wheel(0, await options.evaluate((el) => el.scrollHeight - el.clientHeight))
+    await onTop(float.getByTestId('org-answer-option').last())
+    expect((await float.locator('textarea').last().boundingBox())!.y).toBe(fieldAt)
     // It starts right under the card's name: no cut end of the message before it.
     const startsAtHead = () => expect.poll(() => float.evaluate((el) => {
-      const head = el.querySelector('.org-thread-head')!.getBoundingClientRect(), box = el.querySelector('.org-thread-box[data-kind="decision"]')!.getBoundingClientRect()
-      const over = [...el.querySelectorAll('.org-thread-box:not([data-kind="decision"])')].map((b) => b.getBoundingClientRect()).filter((b) => b.bottom > head.bottom + 1 && b.top < box.top)
+      const head = el.querySelector('.org-thread-head')!.getBoundingClientRect(), decision = el.querySelector('.org-thread-box[data-kind="decision"]:not(.is-request)')!, box = decision.getBoundingClientRect()
+      // Its own Request, a box around it, is no message before it.
+      const over = [...el.querySelectorAll('.org-thread-box:not([data-kind="decision"])')].filter((b) => !b.contains(decision)).map((b) => b.getBoundingClientRect()).filter((b) => b.bottom > head.bottom + 1 && b.top < box.top)
       return { cut: over.length, gap: box.top - head.bottom < 16 }
     })).toEqual({ cut: 0, gap: true })
     await startsAtHead()
@@ -164,9 +165,13 @@ for (const [width, height] of [[1440, 900], [1280, 700], [390, 844]] as const) {
     await asked(ASK2)
     // A short card is as tall as its place too, its keys at the bottom: the chat never shows cut under it.
     await expect.poll(() => float.evaluate((el) => el.getBoundingClientRect().bottom)).toBeCloseTo(end, 0)
-    // It fits whole, in the low window too: it stands at its own top, his answer field in sight.
-    await expect.poll(() => float.evaluate((el) => el.scrollTop > 0)).toBe(false)
+    // Whole in its place or not, his field is in sight, and what stands over the decision is whole or gone: the old question he has read is
+    // one line, so the card may fit and start at its own top (2026-12-30), and no message ends cut under its name.
     await onTop(float.locator('textarea').last())
+    await expect.poll(() => float.evaluate((el) => {
+      const name = el.querySelector('.org-thread-head')!.getBoundingClientRect().bottom
+      return [...el.querySelectorAll('.org-thread-box, .org-thread-folded')].filter((b) => !b.querySelector('.org-thread-box')).map((b) => b.getBoundingClientRect()).filter((b) => b.height > 0 && b.top < name - 1 && b.bottom > name + 1).length
+    })).toBe(0)
     expect(await float.evaluate((el) => el.getBoundingClientRect().bottom - el.querySelector('.org-thread')!.getBoundingClientRect().bottom)).toBeLessThan(12)
     await shot(page, `${width}-short`)
     await top.getByTestId('top-thread-prev').click()

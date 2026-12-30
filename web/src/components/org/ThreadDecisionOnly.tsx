@@ -22,7 +22,7 @@ import { asAsked } from './kept-question';
 import { useCardBoxes } from './thread-card-boxes';
 import { storedOfHeld, type CardBox } from './thread-card-boxes-model';
 import { asksAlone } from './light-request';
-import { heldDecisionOf } from './thread-decision-words';
+import { heldDecisionOf, wholeQuestion } from './thread-decision-words';
 import { useAckStaysFor, useAckStaysList } from './ack-stay-store';
 import { decidedStands } from './thread-decided';
 import { WordsAtEnd, sendsFrom, type BoxReplyTo } from './thread-box-reply';
@@ -46,7 +46,7 @@ export function decisionOf(t: OrgThread, a: { owner: Task | undefined; shared: R
   const held = (a.oneCard || a.askThreads) && !t.closed && !t.askedIn ? t.heldAsk : undefined;
   const heldItem = held ? a.owner?.user_status?.actions?.find((i) => i.id === held.id && !i.snoozedUntil) : undefined;
   const kind = decisionKindOf({ t: asks, held: !!held, item: !!heldItem && !!a.owner, oneCard: a.oneCard, letter: answersLetter(asks), choice: !t.closed && answersChoice(asks) });
-  const words = held ? heldDecisionOf(t, heldItem?.summary ?? held.ask, a.shared) : null;
+  const words = held ? heldDecisionOf(t, wholeQuestion(heldItem, held.ask), a.shared) : null;
   return { kind, held, heldItem, words, stored: held ? storedOfHeld(t, words?.boxReply ?? null) : t };
 }
 

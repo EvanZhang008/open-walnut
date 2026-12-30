@@ -49,6 +49,9 @@ export const SCROLL_BOX_TABLE: readonly Row[] = [
   { place: 'The card over a chat, its summary', cls: 'org-thread-summary', kind: 'threads', around: ['session-top', 'top-thread-list'] },
   { place: 'The card over a chat, its unread words', cls: 'org-thread-unread', kind: 'threads', around: ['session-top', 'top-thread-list'] },
   { place: 'The card over a chat, its conversation', cls: 'org-thread-conversation', kind: 'threads', around: ['session-top', 'top-thread-list'] },
+  { place: 'The card over a chat, its question', cls: 'org-thread-decision-question', kind: 'threads', around: ['session-top', 'top-thread-list'] },
+  { place: 'The card over a chat, a name of two lines', cls: 'org-thread-title', kind: 'threads', around: ['session-top', 'top-thread-list'] },
+  { place: 'The card over a chat, the whole of it in the lowest window', cls: 'org-thread', kind: 'threads', around: ['session-top', 'top-thread-list'] },
   { place: 'A thread card, what was sent', cls: 'org-thread-box-sent', kind: 'threads', around: ['session-threads-body'] },
   { place: 'A thread card, a folded text with more than words in it', cls: 'org-thread-fold', kind: 'threads', around: ['session-threads-body'] },
   // Chats

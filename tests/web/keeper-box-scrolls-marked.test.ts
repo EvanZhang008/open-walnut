@@ -107,6 +107,7 @@ const MARK_CALL = /markProgrammaticScroll\(\s*([^,)]*)/g
 
 /** Files that look up the box they scroll whose every write scrolls a box no such keeper holds. */
 const OTHER_BOXES: Record<string, string> = {
+  'web/src/components/actions/top-give-way.ts': 'the card above a chat: its words, its options and itself (never a box around the top)',
   'web/src/components/board/kanban/useHoverAnchor.ts': 'the board\'s columns',
   'web/src/components/chat/ChatInput.tsx': 'the composer\'s own text box',
   'web/src/components/common/corner-stack.tsx': 'the stack of cards in a corner of the page',

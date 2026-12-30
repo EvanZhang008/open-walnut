@@ -405,14 +405,15 @@ function SessionAnswer({ alert, failure, greys, onSend, sessionId, summary, shap
       )}
       {shape === 'multi' && options.length > 0 && (
         <div className="org-answer-multi" data-testid="org-answer-multi">
-          {options.map((o) => (
+          {/* The options apart from their Send: above a chat they scroll, and Send stays in reach (top-thread.css). */}
+          <div className="org-answer-options">{options.map((o) => (
             <label key={o.id} className={`org-answer-check${picked.has(o.id) ? ' is-on' : ''}`} data-testid="org-answer-check" data-value={o.id}>
               <Checkbox
                 checked={picked.has(o.id)}
                 onChange={() => setPicked((s) => { const n = new Set(s); if (n.has(o.id)) n.delete(o.id); else n.add(o.id); return n; })}
               /><span className="option-label" {...(o.recommended || shownOptionLabel(o.label).recommended ? { 'data-recommended': 'true' } : {})}>{shownOptionLabel(o.label).text}</span>
             </label>
-          ))}
+          ))}</div>
           <button
             type="button"
             className="btn btn-sm btn-primary"

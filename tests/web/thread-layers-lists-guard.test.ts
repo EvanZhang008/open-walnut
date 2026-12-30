@@ -75,7 +75,7 @@ export function cardsInCards(code: string, from: string): string[] {
 
 describe('no list draws a thread inside another thread\'s card', () => {
   it('only the known list renderers hold a list of thread cards', () => {
-    const holding = files.filter((f) => /<ul\s+className="org-thread-list\b/.test(codeOf(read(f))))
+    const holding = files.filter((f) => /<ul\s+className=(?:"|\{`)org-thread-list\b/.test(codeOf(read(f))))
     expect(holding.sort()).toEqual(Object.keys(LISTS).sort())
     for (const why of Object.values(LISTS)) expect(why.length).toBeGreaterThan(20)
   })

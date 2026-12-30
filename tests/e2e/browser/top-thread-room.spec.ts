@@ -245,7 +245,7 @@ test('the top keeps to a third of the panel: the long summary scrolls in its car
 })
 
 // With the card's boxes (threads_card_boxes), as he runs Threads: at 800 px the decision's box alone stands (lean,
-// SessionActionStrip ROOM_LEVELS), its own words in the room its choices and its field leave, at most 0.6 of the body.
+// SessionActionStrip ROOM_LEVELS), its own words in the room its choices and its field leave, at most half of what he sees.
 test('a 1280 x 800 window: what the card asks reads in full above its choices and its field, and the chat keeps its share', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -286,7 +286,7 @@ test('a 1280 x 800 window: what the card asks reads in full above its choices an
   const [w, first, f] = [await box(words), await box(choices.first()), await box(field)]
   expect(w.y + w.height).toBeLessThanOrEqual(first.y + 1)
   expect(first.y + first.height).toBeLessThanOrEqual(f.y + 1)
-  await chatKeeps(0.6)
+  await chatKeeps(0.5)
   // No word block is faded over the first line of its words (top-word-fade.ts).
   await expect.poll(() => fadedOverFirstLine(card)).toEqual([])
   // Longer than its room, it scrolls inside itself, down to its last line.

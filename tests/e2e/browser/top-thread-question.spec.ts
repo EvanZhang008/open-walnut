@@ -104,7 +104,7 @@ test('in every room the card says what he decides, the arrows page, and nothing 
       // He turns to the chat: paging holds the height it had (the last test), and this one reads each card's own.
       await hist.dispatchEvent('wheel')
       await settled(room)
-      const level = `${await room.getAttribute('data-room')}${(await room.getAttribute('data-words')) !== null ? '+words' : ''}${(await room.getAttribute('data-question')) !== null ? '+question' : ''}`
+      const level = `${await room.getAttribute('data-room')}${(await room.getAttribute('data-question')) !== null ? '+question' : ''}`
       const where = `${width}x${height} ${id === LETTER ? 'five choices' : 'no choices'} at ${level}`
       seen.push(where)
       await shot(page, `${width}x${height}-${id === LETTER ? 'five' : 'none'}-${level}`)
@@ -116,9 +116,10 @@ test('in every room the card says what he decides, the arrows page, and nothing 
       if (!/^(min|box)$/.test(level)) expect(await question.evaluate((el) => Math.max(el.scrollHeight - el.clientHeight, el.scrollWidth - el.clientWidth)), where).toBeLessThanOrEqual(1)
       await expect(top.getByTestId('top-thread-pos'), where).toBeInViewport({ ratio: 1 })
       expect(await room.evaluate((el) => el.scrollHeight - el.clientHeight), where).toBeLessThanOrEqual(1)
-      // The words that scroll keep about three lines, or all they have, or they are not drawn at all.
+      // The words that scroll keep about three lines, two in the tightest room, and are drawn at every level.
       const words = top.locator('.org-thread-decision-words')
-      if (level === 'lean+words') expect((await words.boundingBox())!.height, where).toBeGreaterThanOrEqual(56)
+      await expect(words, where).toBeVisible()
+      if (/^(lean|min)/.test(level)) expect((await words.boundingBox())!.height, where).toBeGreaterThanOrEqual((await room.getAttribute('data-tight')) === '2' || level.startsWith('min') ? 38 : 56)
       // No frame with nothing in it.
       const empty = await top.evaluate((el) => [...el.querySelectorAll<HTMLElement>('.org-thread-box')].filter((b) => b.getClientRects().length > 0 && !b.innerText.trim() && !b.querySelector('textarea')).length)
       expect(empty, where).toBe(0)

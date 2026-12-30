@@ -53,8 +53,10 @@ const WRITES: Record<string, string> = {
     'his click on New: the form he opened comes into view',
   'thread-reply-card.tsx: useEffect(() => { setWhole(false); if (fold.ref.current) fold.ref.current.scrollTop = 0; }, [text, setWhole, fold.ref]);':
     'a folded description\'s own box starts at its top when its words change (not the list\'s box)',
-  'thread-reply-card.tsx: if (fold.whole && fold.ref.current) fold.ref.current.scrollTop = 0;':
+  'thread-reply-card.tsx: words.scrollTop = 0;':
     'his click folding a description back: its own box to its top (not the list\'s box)',
+  'thread-reply-card.tsx: if (box.scrollTop > 0) { box.scrollTop = Math.max(0, box.scrollTop + words.getBoundingClientRect().top - box.getBoundingClientRect().top); return; }':
+    'the same click, in the block inside the card above a chat that he read it in: to its first line (never past .top-thread-list, so not the list\'s box)',
   'OrgTaskRail.tsx: if (el && bodyRef.current) bodyRef.current.scrollTop += el.getBoundingClientRect().top - bodyRef.current.getBoundingClientRect().top;':
     'his click on a count in the task rail\'s header: its section to the top of the rail',
   'threads-search-place.ts: if (Math.abs(to - scroller.scrollTop) >= 0.5) { markProgrammaticScroll(scroller); scroller.scrollTop = to; }':

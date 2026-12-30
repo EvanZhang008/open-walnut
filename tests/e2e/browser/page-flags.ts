@@ -14,11 +14,20 @@
  * threads_layers and brief_off off, under thread-layers' 800-wide walk, whose rows went away mid-test).
  */
 import type { BrowserContext, Page } from '@playwright/test'
+import { THREADS_BY_RUN } from '../../../src/core/experimental'
+import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags'
 
 export interface PageFlags {
   /** Turns these flags over on this page only (each page of a pinned context), at once: it reads its flags again. */
   set(flags: Record<string, boolean>): Promise<void>
 }
+
+/**
+ * The switches of daily use for one page, `more` on beside them. The test server marks its own Threads (THREADS_BY_RUN),
+ * and a page that reads the mark draws the cards of a Walnut nobody has: with it gone the whole Threads set is on
+ * (2026-12-29: a card with nothing to press above a chat, in daily use alone, passed every spec of that card).
+ */
+export const dailyPageFlags = (more: readonly string[] = []): Record<string, boolean> => ({ ...LIVE_THREADS_FLAGS, [THREADS_BY_RUN]: false, ...Object.fromEntries(more.map((f) => [f, true])) })
 
 /**
  * Pins `flags` (names pinned on, or each flag's value) and `off` off on the page, whatever the server's config says (every_experiment included). Register BEFORE the first load.

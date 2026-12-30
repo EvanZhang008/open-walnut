@@ -11,18 +11,15 @@
  * (compact-fit-cases.ts ROW_CASES; tests/web/top-card-rows-guard.test.ts fails on a row of the card
  * that names no case there), each with the same newest box (a question and a long answer, taller
  * than any window here), at 1440 x 900, 1440 x 700 and 800 x 600:
- *   1. two lines of the newest answer in sight, and the top at most MIN_SHARE of the body (the card
- *      with every row at once too), light and dark;
+ *   1. two lines of the newest answer in sight (three at 800 x 600, the least room), and the top at most half of what he sees between the
+ *      header and the composer (the card with every row at once too, whose rows go before its words
+ *      where they do not fit: top-card-rows.ts markOptional), light and dark;
  *   2. the newest box shows at least as much as on the plain card, and as on the base commit (BASE);
  *   3. the card stands as on the base commit, or the chat keeps what it keeps beside the plain card,
  *      less only what the top grew by;
  *   4. with the thread id line on (the developer switch), the same against the plain card;
  *   5. the reader's own scroll of the boxes stays, and an answer streaming in fits the top at most once a
  *      frame, one pass of the levels on the plain card (numbers in stream-fits.json);
- *   6. the top takes at most MIN_SHARE of the visible room, from where it starts to the composer
- *      (the body's share also counts the part under the header, so on a short window that bound
- *      alone leaves the chat too little to read), while the card stands
- *      whole there; a card that cannot (PAST_SEEN) takes what it lacks, within the body's bound.
  * Stills of every case, light and dark (1440 x 900 and 800 x 600), and the numbers of every pass
  * (1440 x 700 too), to FIT_STILLS (geometry-<pass>.json).
  * Real: the fixture server, a mock CLI session, the threads routes. Condition waits only.
@@ -129,16 +126,8 @@ async function pageTo(top: Locator, id: string): Promise<void> {
   await expect(top).toHaveAttribute('data-thread-id', id)
 }
 
-/** The most of the panel's body the top takes, whatever the rows (SessionActionStrip MIN_SHARE). */
-const MOST = 0.6
-/**
- * The cards that cannot stand whole within MOST of the room he sees: they take what they lack there,
- * within the body's bound, so their two answer lines stay (SessionActionStrip useTopRoom). At
- * 800 x 600 the card with every optional row needs more than the 243 px that MOST of what he sees is:
- * it stands whole at about 272 px, short of the body's 294. With the id line on as well it cannot
- * stand whole even so, and folds within the body's bound as it did.
- */
-const PAST_SEEN: Record<string, Case[]> = { '800x600': ['all'] }
+/** The most of what he sees between the header and the composer the top takes, whatever the rows (SessionActionStrip HALF). */
+const MOST = 0.5
 
 interface Fit {
   boxVisible: number; boxHeight: number; win: number; ackVisible: boolean; topHeight: number; chat: number; room: string
@@ -232,20 +221,15 @@ async function measureAll(page: Page, top: Locator, shot?: (c: Case) => string |
   return fits
 }
 
-/** The most the top may take: MOST of the body, and of the room he sees. */
+/** The most the top may take: MOST of the room he sees, never more of the body. */
 const bound = (f: Fit) => Math.min(f.body, f.seen) * MOST
 /** The top stands at the most it may take: the rows past it give way, its two answer lines stay. */
 const atBound = (f: Fit) => f.topHeight >= bound(f) - 2
 
-/**
- * Two lines of the newest answer in sight, and the top within the most it may take: MOST of the
- * body, and of the room he sees unless the card cannot stand whole there (`past`).
- */
-function expectAnswerAndBound(c: string, f: Fit, past = false): void {
-  expect.soft(f.answerVisible, `${c}: at least two lines of the newest answer in sight`).toBeGreaterThanOrEqual(2 * f.answerLine - 1)
-  expect.soft(f.topHeight, `${c}: the top takes at most ${MOST} of the body, the chat keeps the rest`).toBeLessThanOrEqual(f.body * MOST + 1)
-  if (!past) expect.soft(f.topHeight, `${c}: the top takes at most ${MOST} of the room he sees (${Math.round(f.seen)} px)`).toBeLessThanOrEqual(f.seen * MOST + 1)
-  else expect.soft(f.topHeight, `${c}: a card that cannot stand whole in ${MOST} of the room he sees takes more than that`).toBeGreaterThan(f.seen * MOST + 1)
+/** Two lines of the newest answer in sight, and the top within the most it may take. */
+function expectAnswerAndBound(c: string, f: Fit, lines = 2): void {
+  expect.soft(f.answerVisible, `${c}: at least ${lines} lines of the newest answer in sight`).toBeGreaterThanOrEqual(lines * f.answerLine - 1)
+  expect.soft(f.topHeight, `${c}: the top takes at most ${MOST} of the room he sees (${Math.round(f.seen)} px)`).toBeLessThanOrEqual(bound(f) + 1)
 }
 
 /**
@@ -270,19 +254,11 @@ for (const [width, height] of [[1440, 900], [1440, 700], [800, 600]] as const) {
     const plain = fits.plain!
     expect(plain.boxVisible, 'the plain card shows its newest box').toBeGreaterThan(0)
     const base = BASE[`${width}x${height}`]!
-    const past = PAST_SEEN[`${width}x${height}`] ?? []
     for (const c of CASES) {
       const f = fits[c]!
-      expectAnswerAndBound(c, f, past.includes(c))
-      // Past the room he sees it takes what it lacks and no more: whole, and short of the body's bound.
-      if (past.includes(c)) {
-        expect.soft(f.room, `${c}: past the room he sees the card still stands whole`).toBe('full')
-        expect.soft(f.topHeight, `${c}: it takes what it lacks there, never the whole of the body's bound`).toBeLessThan(f.body * MOST - 3)
-      }
-      // Less than there only by what the room he sees takes from the top it had there (a card past
-      // that room is held by the body's bound alone).
-      const most = past.includes(c) ? f.body * MOST : bound(f)
-      expect.soft(f.boxVisible, `${c}: the newest box shows at least what it showed on the base commit`).toBeGreaterThanOrEqual(base[c].box - 1 - Math.max(0, base[c].top - most))
+      expectAnswerAndBound(c, f, height === 600 ? 3 : 2)
+      // Less than there only by what the half he sees takes from the top it had there.
+      expect.soft(f.boxVisible, `${c}: the newest box shows at least what it showed on the base commit`).toBeGreaterThanOrEqual(base[c].box - 1 - Math.max(0, base[c].top - bound(f)))
       // Every card short of the bound shows at least the plain card's box (at the bound, its two lines).
       if (!atBound(f)) expect.soft(f.boxVisible, `${c}: the newest box shows at least what it shows on the plain card`).toBeGreaterThanOrEqual(plain.boxVisible - 1)
       // The card stands as on the base commit, or the chat gives up what the top grew by beside the plain
@@ -305,7 +281,7 @@ for (const [width, height] of [[1440, 900], [1440, 700], [800, 600]] as const) {
     await page.emulateMedia({ colorScheme: 'dark' })
     for (const c of STILL_CASES) {
       await pageTo(top, ROW_CASES[c])
-      expectAnswerAndBound(`${c} (dark)`, await measureFit(page, top), past.includes(c))
+      expectAnswerAndBound(`${c} (dark)`, await measureFit(page, top), height === 600 ? 3 : 2)
       await top.screenshot({ path: `${STILLS}/${c}-${width}x${height}-dark.png` })
     }
   })
@@ -319,12 +295,12 @@ for (const [width, height] of [[1440, 900], [1440, 700], [800, 600], [1256, 775]
     const plain = await measureFit(page, panelOf(page).getByTestId('top-thread'))
     const top = await openTop(page, width, height, true)
     await pageTo(top, ROW_CASES.plain)
-    await expect(top.getByTestId('org-thread-id')).toBeVisible()
+    // The first row to give way (top-thread.css): the half of an 800 x 600 window has no room for it beside the answer.
+    if (height > 600) await expect(top.getByTestId('org-thread-id')).toBeVisible()
     const fits = await measureAll(page, top, (c) => (c === 'all' ? `${STILLS}/all-ids-${width}x${height}-light.png` : null))
     writeGeometry(`${width}x${height}-ids`, { plainWithoutIds: plain, ...fits })
-    const past = PAST_SEEN[`${width}x${height}`] ?? []
     for (const c of CASES) {
-      expectAnswerAndBound(`${c} with its id line`, fits[c]!, past.includes(c))
+      expectAnswerAndBound(`${c} with its id line`, fits[c]!)
       if (!atBound(fits[c]!)) expect.soft(fits[c]!.boxVisible, `${c} with its id line`).toBeGreaterThanOrEqual(plain.boxVisible - 1)
     }
   })
@@ -367,8 +343,8 @@ const COUNT_FITS = () => {
   }
 }
 
-/** The level steps of one pass that ends at the top's level now (SessionActionStrip ROOM_LEVELS). */
-const STEPS_TO = { 'full/3': 1, 'full/2': 2, 'snug/2': 3, 'lean/2': 4, 'min/3': 5, 'box/3': 6 } as Record<string, number>
+/** The most level steps of one pass that ends at the top's level now (SessionActionStrip ROOM_LEVELS). */
+const STEPS_TO: Record<string, number> = { 'full/3': 1, 'full/2': 2, 'snug/2': 7, 'lean/2': 12, 'min/2': 14, 'min/3': 15, 'box/3': 16 }
 
 test('an answer streaming into the card fits the top at most once a frame, one pass on the plain card', async ({ page }) => {
   await page.addInitScript(COUNT_FITS)
@@ -408,5 +384,5 @@ test('an answer streaming into the card fits the top at most once a frame, one p
   expect(seen.fits.length, 'the top was fitted while the answer streamed').toBeGreaterThan(0)
   expect(report.mostInOneFrame, 'at most one fit an animation frame').toBeLessThanOrEqual(1)
   // The plain card has no optional row: each fit is one pass of the levels, no second.
-  expect(report.mostSteps, `one pass to ${seen.level}`).toBeLessThanOrEqual(STEPS_TO[seen.level] ?? 6)
+  expect(report.mostSteps, `one pass to ${seen.level}`).toBeLessThanOrEqual(STEPS_TO[seen.level] ?? 0)
 })

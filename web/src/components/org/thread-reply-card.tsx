@@ -11,7 +11,8 @@
  *                     fold, the card shows everything by itself; the list scrolls as one). Only the
  *                     card above a chat (CardTextFolds) keeps it in a box of about 12 lines that
  *                     fades at its end with "Show all (N more lines)"; opened, the same box at the
- *                     same height scrolls inside itself, and "Show less" cuts it again.
+ *                     same height scrolls inside itself, or is part of the block around it that scrolls
+ *                     (thread-reply-card.css), and "Show less" cuts it again.
  *   the previous summary  what the card said before this reply: the result the reply replaced
  *                     while he had not seen it (the earlier note) and a stored description older than
  *                     the answer (thread-card-entries.ts `previous`), under ONE folded line of its own,
@@ -70,6 +71,14 @@ export function ThreadReplyDescription({ text: given, title, source, writing = f
   return <FoldedDescription text={text} source={source} />;
 }
 
+/** Cut again, its words start at their first line: in their own box, and in the block around them that he read them in. */
+function backToStart(words: HTMLElement): void {
+  words.scrollTop = 0;
+  for (let box = words.parentElement; box && !box.matches('.top-thread-list'); box = box.parentElement) {
+    if (box.scrollTop > 0) { box.scrollTop = Math.max(0, box.scrollTop + words.getBoundingClientRect().top - box.getBoundingClientRect().top); return; }
+  }
+}
+
 /** The reply in its box of about 12 lines with Show all: the card above a chat only. */
 function FoldedDescription({ text, source }: { text: string; source: AgentTextSource }) {
   const fold = useTextFold({ slack: 2 });
@@ -83,7 +92,7 @@ function FoldedDescription({ text, source }: { text: string; source: AgentTextSo
   const readBelow = () => { const el = fold.ref.current; if (el) setBelow(el.scrollTop + el.clientHeight < el.scrollHeight - 1); };
   const toggle = () => {
     hidePeek();
-    if (fold.whole && fold.ref.current) fold.ref.current.scrollTop = 0;
+    if (fold.whole && fold.ref.current) backToStart(fold.ref.current);
     setBelow(true);
     setWhole(!fold.whole);
   };

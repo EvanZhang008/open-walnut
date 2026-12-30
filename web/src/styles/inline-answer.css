@@ -3,7 +3,7 @@
 /* Buttons flow on one line; a words box, a note or an error takes a line. */
 .org-answer-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .org-answer-inline > * { flex-basis: 100%; }
-.org-answer-inline > .org-answer-options, .org-answer-inline > .org-answer-multi { display: contents; }
+.org-answer-inline > .org-answer-options, .org-answer-inline > .org-answer-multi, .org-answer-multi > .org-answer-options { display: contents; }
 .org-answer-inline:empty { display: none; }
 .org-answer-options .btn { max-width: 100%; white-space: normal; text-align: left; }
 .org-answer-options .btn[data-recommended] { flex-wrap: wrap; }

@@ -41,7 +41,7 @@ import { ThreadCardBoxes } from './thread-card-boxes';
 import { boxesWithDecision, repeatsTitle, type CardBoxes } from './thread-card-boxes-model';
 import type { DecisionParts } from './thread-decision-box';
 import { asAsked, boxQuestionOf, keptQuestionOf } from './kept-question';
-import type { HeldDecision } from './thread-decision-words';
+import { wholeQuestion, type HeldDecision } from './thread-decision-words';
 import { questionSaysTitle, sameWords } from './thread-tldr';
 import { ThreadLetterAnswer, useAnswersLetter } from './ThreadLetterAnswer';
 import { ThreadChoiceAnswer } from './ThreadChoiceAnswer';
@@ -105,7 +105,8 @@ export function CardDecisionBoxes({ kind: put, t: given, owner, boxes, heldItem,
   const held = t.heldAsk;
   // The question is the card's title (thread-tldr.ts questionSaysTitle): no question line.
   const repeats = (q: string | null | undefined): boolean => !!head && questionSaysTitle(q, t.title);
-  const heldAbove = !!heldWords?.questionInTitle || repeats(heldItem?.summary ?? held?.ask);
+  const shown = heldItem?.summary ?? held?.ask, whole = shown === undefined ? undefined : wholeQuestion(heldItem, shown);
+  const heldAbove = !!heldWords?.questionInTitle || repeats(whole);
   // The held ask's own parts (its question, answer row, status and Snooze), from its ask card's
   // state, held here for every kind: the boxes are drawn by the one draw() below whatever the kind,
   // so a change of the task's state (its ask in, a step behind, answered) keeps every box and its
@@ -141,12 +142,12 @@ export function CardDecisionBoxes({ kind: put, t: given, owner, boxes, heldItem,
   const ownQuestion = asked && !repeats(asked) ? words(asked) : undefined;
   if (ask && held) {
     return draw(
-      { question: ask.question, ...(heldDesc ? { description: heldDesc } : {}), controls: ask.controls, status: ask.status, data: { ...ask.data, 'data-ask-id': held.id } },
+      { question: !heldAbove && whole && whole !== shown ? words(whole) : ask.question, ...(heldDesc ? { description: heldDesc } : {}), controls: ask.controls, status: ask.status, data: { ...ask.data, 'data-ask-id': held.id } },
       ask.tools || threadTools ? <div className="ask-card-answer org-thread-actions org-thread-held-foot" data-testid="org-thread-held-foot"><span className="ask-card-tools">{ask.tools}{threadTools}</span></div> : null,
     );
   }
   if (kind === 'behind' && held) {
-    return draw({ question: heldWords?.questionInTitle || repeats(held.ask) ? undefined : words(held.ask), ...(heldDesc ? { description: heldDesc } : {}), controls: choices, stayInField: true, data: { 'data-ask-id': held.id } });
+    return draw({ question: heldAbove ? undefined : words(whole ?? held.ask), ...(heldDesc ? { description: heldDesc } : {}), controls: choices, stayInField: true, data: { 'data-ask-id': held.id } });
   }
   if (kind === 'letter') return draw({ question: ownQuestion, controls: <ThreadLetterAnswer t={t} leave={leave} />, stayInField: true });
   if (kind === 'choice') return draw({ question: ownQuestion, controls: <ThreadChoiceAnswer t={t} leave={leave} />, stayInField: true });

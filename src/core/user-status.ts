@@ -316,6 +316,8 @@ export { ASK_OPTIONS_MAX, ASK_OPTIONS_MIN, choiceCountHolds };
  */
 export interface AskForm {
   summary: string;
+  /** The ask whole, when `summary` is only its head: a card that asks him shows every word of it. */
+  full?: string;
   more?: string;
   kind: AskKind;
   options?: AskOption[];
@@ -1265,7 +1267,7 @@ export function askFormFrom(ask: string, kind?: string, options?: ReadonlyArray<
   const given = (more ?? '').trim() || (summary !== full ? full : '');
   const detail = given.slice(0, cutEnd(given, ASK_MORE_MAX));
   return strip<AskForm>({
-    summary, kind: finalKind,
+    summary, full: summary !== full ? full : undefined, kind: finalKind,
     more: detail || undefined,
     options: finalKind === 'single' || finalKind === 'multi' ? opts : undefined,
   });

@@ -91,7 +91,8 @@ describe('the row and its floating card (source guard)', () => {
     expect(css).toMatch(/\.wn-disclosure\.top-row-title \{[^}]*flex: 0 1 auto;[^}]*min-width: 0/)
     // The key takes its short form by its level, the dot and the arrow, its words its name.
     expect(row).toMatch(/elsewhere\(level >= ROW_LEVELS\.indexOf\('key-short'\)\)/)
-    expect(read('web/src/components/org/TopThread.tsx')).toMatch(/'aria-label': elsewhereWords, 'data-short': 'true'/)
+    expect(read('web/src/components/org/WaitsKey.tsx')).toMatch(/'aria-label': words, 'data-short': 'true'/)
+    expect(read('web/src/components/org/TopThread.tsx')).toMatch(/<WaitsKey words=\{elsewhereWords\}[^>]* short=\{short\}/)
     expect(css).toMatch(/\.top-row-counts \{[^}]*flex: none/)
     expect(css).toMatch(/\.top-row-key \{[^}]*flex: none/)
     expect(css).toMatch(/\.top-row-pager \{[^}]*flex: none/)

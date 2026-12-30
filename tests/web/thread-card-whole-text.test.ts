@@ -80,7 +80,9 @@ const FIELD_UNSEEN = ['.org-thread-box-reply[data-ready][data-stays]']
 /** The words he just sent, standing in the field he wrote them in, at its height, so nothing under his Send moves: longer ones end in "Show all", which draws them whole there (components/org/sent-whole.tsx). */
 const SENT_IN_FIELD = ['.org-thread.is-keys-below .org-thread-box-sent', '.org-thread.is-keys-below .org-thread-box-sent > .org-thread-box-sent-words', '.is-by-time .org-thread-box-sent > .org-thread-box-sent-words']
 /** On a narrow list the name of a card, which stays pinned while he scrolls: two lines, then an ellipsis (2026-12-26: a name of three lines took a phone's page). A name, never his or the node's words. */
-const NAME_ON_NARROW = ['.org-thread.is-keys-below :is(.org-thread-head, .ask-card-question) > .org-thread-title:not(.is-renamed-here)']
+const NAME_ON_NARROW = ['.org-thread.is-keys-below :is(.org-thread-head, .ask-card-question) > .org-thread-title:not(.is-renamed-here)',
+  // The same pinned name on the card that floats over a chat in a low window: half of what he sees holds its choices and his field too (land-on-decision.ts data-tight).
+  '.top-row-float[data-tight] .org-thread.is-keys-below > .org-thread-head > .org-thread-title']
 
 describe('an open thread card shows its words whole', () => {
   it('finds the files that draw a card', () => {
@@ -96,7 +98,9 @@ describe('an open thread card shows its words whole', () => {
       expect(src, `${f}: its fold is gated by CardTextFolds`).toMatch(/if \(!useContext\(CardTextFolds\)\) (return|\{)|const folds = useContext\(CardTextFolds\);[\s\S]*?if \(!folds\) (return|\{)/)
     }
     const providers = sources.filter((f) => /<CardTextFolds\.Provider value(?!=\{false\})/.test(read(f)))
-    expect(providers).toEqual([`${ORG}/TopThread.tsx`])
+    // The card above a chat, with Threads on and with them off: there only where it stands above a chat, in a list it is whole.
+    expect([...providers].sort()).toEqual([`${ORG}/ThreadAskCard.tsx`, `${ORG}/TopThread.tsx`])
+    expect(read(`${ORG}/ThreadAskCard.tsx`)).toMatch(/const above = !!onClose;[\s\S]*<CardTextFolds\.Provider value=\{above\}>/)
     // The words drawn whole carry no fold mark and no toggle.
     const words = read(`${ORG}/thread-card-text.tsx`)
     expect(words).toMatch(/if \(!useContext\(CardTextFolds\)\) return <div className=\{className\} data-testid=\{testId\}>\{children\}<\/div>;/)

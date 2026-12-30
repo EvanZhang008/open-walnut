@@ -1,0 +1,329 @@
+/**
+ * What gives way in a card above a chat that needs more than its room (SessionActionStrip useTopRoom,
+ * top-thread.css): the card takes at most half of what he sees between the panel's header and its
+ * composer (more would push what he reads out of the window).
+ * A decision's own words go first, down to DECISION_WORDS_MIN; then its options, which scroll inside
+ * their own block: at least one whole and the start of the next (part of the first, when that one alone is taller than what is left). The question,
+ * the field for his own answer and the card's keys never give way, so they stand in reach whatever
+ * the options' scroll. Every kind of choice is the same block (AskOptions, a tick list), found by its
+ * class, so a card drawn tomorrow is held by the same rule.
+ *
+ * More below reads at a glance: the block ends in the middle of an option (`cutAt`), under the fade
+ * every cut block of the card has (data-clipped, top-thread.css), gone at the last option. Where not even half of
+ * the next one's line shows (a low window), the block says how many more there are, at its side (data-counts, data-below).
+ */
+import { DECISION_WORDS_BLOCK, TOP_WORD_BLOCKS_SELECTOR } from '@/components/org/top-word-blocks';
+import { newestAnswer } from '@/components/org/top-card-rows';
+
+/** The block of a choice's options, one per choice on the card. */
+export const OPTIONS_BLOCK = '.org-answer-options';
+/** The words that take what the card's rows leave of its room: a decision's own, and the list of a card with no boxes (his question, its answer). */
+const SAID_BLOCK = `:is(${DECISION_WORDS_BLOCK}, .top-thread-list > .org-thread > :is(.org-thread-entries, .org-thread-summary, .org-thread-boxes-ground:not(.has-decision)), .ask-card-detail:not(:has(.has-decision)))`;
+/** The words of what he is asked when they stand outside that block: the question, or the title that is it. Held to a few lines, they scroll there. */
+export const ASKED_BLOCK = ':is(.org-thread-title, .org-thread-decision-question, .ask-card-question)';
+/** The least of a decision's words while anything else can still give way: about three lines. */
+const DECISION_WORDS_MIN = 64;
+/** How far into an option the block's end may fall, as parts of that option: enough of it to read as one more, never all of it. */
+const CUT = { from: 0.6, to: 0.8 };
+/** The least of an option whose words take several lines, where not even one stands whole: its first line. */
+const OPTION_LINE = 28;
+
+const inCard = (top: HTMLElement, block: string) => [...top.querySelectorAll<HTMLElement>(`.top-thread-list ${block}`)].filter((b) => b.offsetHeight > 0);
+const fieldOf = (top: HTMLElement) => [...top.querySelectorAll<HTMLElement>('.top-thread-list textarea')].filter((f) => f.offsetHeight > 0);
+
+/** The least of his own field while he types: the one line it has at rest, its keys beside it. */
+function lineOfField(f: HTMLElement): number {
+  const cs = getComputedStyle(f), px = (v: string) => parseFloat(v) || 0;
+  return Math.ceil(Math.max(px(cs.minHeight), (px(cs.lineHeight) || px(cs.fontSize) * 1.45) + px(cs.paddingTop) + px(cs.paddingBottom) + px(cs.borderTopWidth) + px(cs.borderBottomWidth)));
+}
+
+/** Each option's top and height in its block. */
+function rowsOf(block: HTMLElement): Array<{ top: number; height: number }> {
+  const from = block.getBoundingClientRect().top - block.scrollTop;
+  return [...block.children].map((c) => c.getBoundingClientRect()).filter((r) => r.height > 0).map((r) => ({ top: r.top - from, height: r.height }));
+}
+
+/**
+ * The tallest height up to `most` that ends in the middle of an option, never above the one at `first` (from 0);
+ * all of it when it fits. With no option that must stand whole (`first` 0), the first one is still whole where it
+ * fits, the next one's edge under the fade, and else shows as much as there is, one line at least. Pure.
+ */
+export function cutAt(rows: ReadonlyArray<{ top: number; height: number }>, whole: number, most: number, first = 1): number {
+  if (whole <= most) return whole;
+  const from = (r: { top: number; height: number }) => r.top + r.height * CUT.from;
+  const row = rows.slice(first).filter((r) => from(r) <= most).pop();
+  const head = rows[first];
+  if (!head) return whole;
+  if (first === 0 && (!row || (row === head && most >= head.top + head.height))) return Math.max(most, head.top + Math.min(head.height * CUT.from, OPTION_LINE));
+  return row ? Math.min(most, row.top + row.height * CUT.to) : from(head);
+}
+
+/** How much of an option in sight reads as one more: half of a one-line row (34 px, 44 on a phone), as much of a taller one. */
+const partSeen = (r: { height: number }) => Math.min(r.height, 44) / 2;
+/** Whether a block that ends at `end` shows by itself that more follows the first option: enough of another one is in sight. Pure. */
+export const showsMore = (rows: ReadonlyArray<{ top: number; height: number }>, end: number): boolean => rows.length < 2 || end >= rows[1]!.top + partSeen(rows[1]!);
+/** How many options stand below `end`, the last px of the block in sight. Pure. */
+export const moreBelow = (rows: ReadonlyArray<{ top: number; height: number }>, end: number): number => rows.filter((r) => r.top + partSeen(r) > end).length;
+
+const heightOf = (el: HTMLElement) => el.getBoundingClientRect().height;
+
+/** The least a block of words ever keeps, however low the window: two lines of them, from where they start. The rest is reached by its scroll. */
+export function twoLines(w: HTMLElement): number {
+  const at = [...w.querySelectorAll<HTMLElement>('.org-thread-desc')].filter((d) => !d.closest(EARLIER)).pop() ?? w, cs = getComputedStyle(at);
+  const from = at === w || at.classList.contains('is-whole') ? 0 : at.getBoundingClientRect().top - w.getBoundingClientRect().top + w.scrollTop;
+  return Math.ceil(from + 2 * (parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.5 || 20));
+}
+
+/** Cuts an options block to `height`, never above the one at `least` (cutAt); where its end says nothing of the next one, the block counts them. */
+export function cutOptions(b: HTMLElement, height: number, least: number): void {
+  const rows = rowsOf(b), whole = heightOf(b);
+  const end = Math.max(cutAt(rows, whole, 0, least), cutAt(rows, whole, height, least));
+  b.style.maxHeight = `${end}px`;
+  if (showsMore(rows, end)) return;
+  // The count takes a strip at the options' side: their words may wrap there, so they are measured again.
+  b.dataset.counts = '';
+  b.style.maxHeight = `${cutAt(rowsOf(b), b.scrollHeight, end, least)}px`;
+}
+
+/** The most of a decision's words kept so that the line under short ones, which opens what it said before, is whole. */
+const WORDS_AND_LINE = 90;
+/** What shows of the earlier words as he opens them: when they were said, and two lines (px). */
+const EARLIER_SEEN = 60;
+/** What a decision said before it was put again, opened under its words (org/EarlierVersions.tsx). */
+const EARLIER = '.org-thread-versions-words';
+/** Whether he opened the earlier words of the decision: they are read in the block of its words, and nothing else of the card changes for them. */
+export const readsEarlier = (top: HTMLElement): boolean => !!top.querySelector(`.top-thread-list ${DECISION_WORDS_BLOCK} ${EARLIER}`);
+
+/** The least of a block of words: DECISION_WORDS_MIN, or two lines of its answer where that stands under his question. An earlier version under it is none; `opened`: with the start of that, where he opened it. */
+function leastOf(w: HTMLElement, opened = false): number {
+  const answer = [...w.querySelectorAll<HTMLElement>('.org-thread-desc')].filter((d) => !d.closest(EARLIER)).pop();
+  const line = w.querySelector<HTMLElement>('.org-thread-versions > .org-thread-toggle');
+  const lineEnd = line ? Math.ceil(line.getBoundingClientRect().bottom - w.getBoundingClientRect().top + w.scrollTop) : 0;
+  if (lineEnd && opened && w.querySelector(EARLIER)) return Math.min(w.scrollHeight, Math.max(DECISION_WORDS_MIN, Math.min(lineEnd, WORDS_AND_LINE) + EARLIER_SEEN));
+  if (lineEnd && lineEnd <= WORDS_AND_LINE) return Math.max(DECISION_WORDS_MIN, lineEnd);
+  // One he opened is read past his question, wherever he scrolled it: the question over it asks no room of its own (2026-12-28, 1280 x 700:
+  // the last level that fits it fell to the card as one scroller, 38 px of the answer in sight for 99).
+  if (!answer || answer.classList.contains('is-whole')) return DECISION_WORDS_MIN;
+  return Math.max(DECISION_WORDS_MIN, Math.ceil(answer.getBoundingClientRect().top - w.getBoundingClientRect().top + w.scrollTop + 40));
+}
+
+/** Whether he opened the card's long answer (Show all, thread-reply-card.tsx) or its long question (org/ThreadAskCard.tsx): it then takes the room before the options do. */
+export const readsWhole = (top: HTMLElement): boolean => !!top.querySelector('.top-thread-list .org-thread-desc.is-whole, .thread-ask-card[data-ask-whole]');
+
+/** How tall the card's words stand (0: none drawn), and a cap to keep them so: what comes onto the card then moves nothing under them. */
+export const saidHeight = (top: HTMLElement): number => { const [w] = inCard(top, SAID_BLOCK); return w ? heightOf(w) : 0; };
+export function keepSaid(top: HTMLElement, height: number): void {
+  const [w] = height > 0 ? inCard(top, SAID_BLOCK) : [];
+  // Its floor too: the list of a card with no boxes shrinks before anything under it (thread-reply-entries.css).
+  if (w) w.style.maxHeight = w.style.minHeight = `${height}px`;
+}
+
+/** The card itself: in the least room all of it is one scroller, its field held at the end (top-thread.css data-one). */
+const CARD = '.top-thread-list > .org-thread';
+/** The least of that scroller: his field, and a line of what it answers. */
+const CARD_MIN = 64;
+/** What is held at its end, and the least that stays in sight over it: two lines and the card's own padding. */
+const HELD_AT_END = '.org-thread-box-choices, .ask-card-answer:not(.org-thread-box-choices), :scope > .org-thread-ask, :scope > .org-thread-follow, :scope > .org-thread-actions';
+const SEEN_AS_ONE = 46;
+/** The rows held at the end of the card where it is one scroller. */
+const heldRows = (top: HTMLElement): HTMLElement[] => [...(top.querySelector<HTMLElement>(CARD)?.querySelectorAll<HTMLElement>(HELD_AT_END) ?? [])].filter((k) => k.offsetHeight > 0 && getComputedStyle(k).position === 'sticky');
+/** How tall his field stood while it was empty. */
+const atRest = new WeakMap<HTMLElement, number>();
+
+/** How far the card's rows run past its own inner edge: a card held shorter than its rows draws the last of them over its padding first, which no scroll height says. */
+function pastCard(top: HTMLElement): number {
+  const card = top.querySelector<HTMLElement>('.top-thread-list > .org-thread');
+  if (!card) return 0;
+  const cs = getComputedStyle(card);
+  let end = -Infinity;
+  for (const row of card.children) {
+    const r = row.getBoundingClientRect(), of = getComputedStyle(row);
+    if (of.display !== 'none' && of.position !== 'absolute' && of.position !== 'fixed') end = Math.max(end, r.bottom + (parseFloat(of.marginBottom) || 0));
+  }
+  return end + (parseFloat(cs.paddingBottom) || 0) + (parseFloat(cs.borderBottomWidth) || 0) - card.getBoundingClientRect().bottom;
+}
+
+/** How much more the card needs than `cap`, past what its own flexible blocks already gave (to the fraction of a pixel: the card's height may not drift by one). */
+const over = (top: HTMLElement, cap: number) => Math.max(heightOf(top) - cap, top.scrollHeight - top.clientHeight, pastCard(top));
+
+/** The blocks `of` the card as tall as their words again: before a measure. */
+function takeBack(top: HTMLElement, of: string): void {
+  const card = top.querySelector<HTMLElement>(CARD);
+  if (card) card.style.maxHeight = '';
+  for (const b of top.querySelectorAll<HTMLElement>(`.top-thread-list :is(${of})`)) b.style.maxHeight = '';
+}
+
+/**
+ * The card is one scroller in `cap`: its question and its words whole in it, his field and the first option (the others scroll under it,
+ * counted) held at its end (top-thread.css data-one). Answers whether two lines stay in sight over them; past `cap`, up to `most`, it takes just what those need.
+ */
+function scrollAsOne(top: HTMLElement, cap: number, most = cap): boolean {
+  for (const b of inCard(top, OPTIONS_BLOCK)) { const [first] = rowsOf(b); if (first) cutOptions(b, first.top + Math.min(first.height, 2 * OPTION_LINE), 0); }
+  // As tall as it is empty, whatever he types in it: it scrolls, and what stands over it never moves by a pixel.
+  for (const f of fieldOf(top)) {
+    if (!(f as HTMLTextAreaElement).value) atRest.set(f, heightOf(f));
+    f.style.maxHeight = `${atRest.get(f) ?? lineOfField(f)}px`;
+  }
+  const card = top.querySelector<HTMLElement>(CARD), past = heightOf(top) - cap;
+  if (!card) return heightOf(top) <= cap + 0.5;
+  if (past > 0) card.style.maxHeight = `${Math.max(CARD_MIN, heightOf(card) - past)}px`;
+  const rows = heldRows(top);
+  // What of the card is under them at its end: they are held that far up at every scroll.
+  for (const k of rows) k.style.position = 'static';
+  const start = card.getBoundingClientRect().top + card.clientTop - card.scrollTop, pad = parseFloat(getComputedStyle(card).paddingBottom) || 0;
+  const under = rows.length ? card.scrollHeight - Math.max(...rows.map((k) => k.getBoundingClientRect().bottom - start)) : 0;
+  for (const k of rows) k.style.position = '';
+  card.style.setProperty('--one-end', `${under - pad}px`);
+  const held = rows.reduce((h, k) => h + heightOf(k), under);
+  const lacks = SEEN_AS_ONE - (card.clientHeight - held);
+  if (lacks > 0 && past > 0) card.style.maxHeight = `${heightOf(card) + Math.min(lacks, Math.max(0, most - heightOf(top)))}px`;
+  return heightOf(top) <= most + 0.5 && card.clientHeight - held >= SEEN_AS_ONE;
+}
+
+/**
+ * Fits the card into `cap`: its words first where the level scrolls them (`words`), then its options,
+ * at least `options` of them whole (none given: the options stand whole). `exact`: to the pixel, the
+ * end of the options wherever it falls (he is typing: the card may not change its height), its words as tall as they
+ * stand (or the options under them would move), and what is still missing is taken from the field, which scrolls. `framed`: the card's own padding counts too.
+ * `low`: the words down to two lines (twoLines), never less. `one`: nothing in the card gives way any more, the card itself scrolls. Answers whether it fits.
+ */
+export function giveWay(top: HTMLElement, cap: number, { words, options, exact = false, framed = exact, low = false, one = false, most = cap }: { words: boolean; options?: number; exact?: boolean; framed?: boolean; low?: boolean; one?: boolean; most?: number }): boolean {
+  takeBack(top, exact ? `${OPTIONS_BLOCK}, textarea` : `${SAID_BLOCK}, ${OPTIONS_BLOCK}, textarea`);
+  // The count's room at the options' side is part of the level: it never goes while he types, and comes only with his caret elsewhere.
+  if (!exact) for (const b of top.querySelectorAll<HTMLElement>(`.top-thread-list ${OPTIONS_BLOCK}`)) delete b.dataset.counts;
+  if (one) return scrollAsOne(top, cap, most);
+  const said = words ? inCard(top, SAID_BLOCK) : [];
+  const take = (b: HTMLElement, least: number) => {
+    const o = over(top, cap);
+    if (o > 0 && heightOf(b) > least) b.style.maxHeight = `${Math.max(least, heightOf(b) - o)}px`;
+  };
+  // He reads the long answer: the options are down to their least before its words give a line.
+  if (said.length && options !== undefined && readsWhole(top)) for (const b of inCard(top, OPTIONS_BLOCK)) {
+    const o = over(top, cap);
+    if (o > 0) cutOptions(b, heightOf(b) - o, options);
+  }
+  for (const w of said) {
+    const least = low ? twoLines(w) : leastOf(w, true);
+    // Never under it by the card's own flex either: a list squeezed to its label read as an empty line (1568 x 900).
+    w.style.minHeight = `${Math.min(least, w.scrollHeight > w.clientHeight + 1 ? w.scrollHeight : heightOf(w))}px`;
+    take(w, least);
+  }
+  if (options !== undefined) {
+    for (const b of inCard(top, OPTIONS_BLOCK)) {
+      const o = over(top, cap);
+      if (o <= 0) break;
+      const rows = rowsOf(b), whole = heightOf(b);
+      if (exact) {
+        const end = Math.max(cutAt(rows, whole, 0, 0), whole - o);
+        b.style.maxHeight = `${end}px`;
+        // What comes over a card he has touched (a letter) can take the next option out of sight: then the block counts the rest.
+        if (!showsMore(rows, end) && !top.contains(document.activeElement)) b.dataset.counts = '';
+        continue;
+      }
+      cutOptions(b, whole - o, options);
+    }
+    // The start of the earlier words he opened, as far as the options could make room for it.
+    for (const w of said) if (over(top, cap) > 0 && w.querySelector(EARLIER)) { const least = leastOf(w); w.style.minHeight = `${least}px`; take(w, least); }
+    // What the options' end in the middle of one left over goes back to the words.
+    const left = cap - heightOf(top);
+    for (const w of said) if (left > 0 && w.style.maxHeight) { w.style.maxHeight = `${heightOf(w) + left}px`; break; }
+  }
+  if (exact) for (const f of fieldOf(top)) take(f, lineOfField(f));
+  // The words at their least, the first option still stands whole (one of several lines: two of them), or the card scrolls as one instead.
+  const short = low && inCard(top, OPTIONS_BLOCK).some((b) => { const [first] = rowsOf(b); return !!first && heightOf(b) < first.top + Math.min(first.height, 2 * OPTION_LINE) - 0.5; });
+  return !short && heightOf(top) <= cap + 0.5 && top.scrollHeight - top.clientHeight <= 1 && (!framed || pastCard(top) <= 1);
+}
+
+/**
+ * Where the room folds a decision's last row, its Acknowledge stands in the line of his field (thread-card-boxes.css data-ack-key):
+ * told how tall that field stands and how far its foot is from the box's and from its own row's, so the key is on its middle
+ * whatever the padding of the room and the margins under the field, and where the card is one scroller at every scroll.
+ */
+export function seatAck(top: HTMLElement): void {
+  for (const box of top.querySelectorAll<HTMLElement>('.top-thread-list .org-thread-box.is-decision[data-ack-key]')) {
+    const row = box.querySelector<HTMLElement>(':scope > .org-thread-box-choices');
+    const field = [...(row?.querySelectorAll<HTMLElement>('.wn-input') ?? [])].find((f) => f.offsetHeight > 0);
+    if (!row || !field) { for (const v of ['--ack-line', '--ack-end', '--ack-row-end']) box.style.removeProperty(v); continue; }
+    const f = field.getBoundingClientRect(), b = box.getBoundingClientRect(), r = row.getBoundingClientRect();
+    // An absolute key is placed from the box's padding edge, inside its border.
+    const inner = b.bottom - (parseFloat(getComputedStyle(box).borderBottomWidth) || 0);
+    box.style.setProperty('--ack-line', `${f.height}px`);
+    box.style.setProperty('--ack-end', `${inner - f.bottom}px`);
+    box.style.setProperty('--ack-row-end', `${r.bottom - f.bottom}px`);
+  }
+}
+
+/** What the card's scrolling blocks still hold out of sight (px): how much taller it would stand whole. */
+export const lacksOf = (top: HTMLElement): number => [...top.querySelectorAll<HTMLElement>(`.top-thread-list :is(${TOP_WORD_BLOCKS_SELECTOR}, ${OPTIONS_BLOCK}, .org-thread-boxes-ground)`)]
+  .reduce((px, b) => px + (/auto|scroll/.test(getComputedStyle(b).overflowY) ? Math.max(0, b.scrollHeight - b.clientHeight) : 0), 0);
+
+/** Gives what is left up to `height` to the options that scroll, else to its words: new words on a card he is reading leave it as tall as it was. */
+export function fillTo(top: HTMLElement, height: number): void {
+  const left = height - heightOf(top);
+  const cut = left > 0 ? [...inCard(top, OPTIONS_BLOCK), ...inCard(top, SAID_BLOCK)].find((b) => b.scrollHeight > b.clientHeight + 1) : undefined;
+  if (cut) cut.style.maxHeight = `${heightOf(cut) + left}px`;
+}
+
+/** Marks an options block with more below its end (it fades there, and counts them where it must), and unmarks it at its last option. */
+export function markOptions(b: HTMLElement): void {
+  if (b.scrollTop + b.clientHeight < b.scrollHeight - 1) b.dataset.clipped = 'true';
+  else delete b.dataset.clipped;
+  const more = b.dataset.counts === undefined ? 0 : moreBelow(rowsOf(b), b.scrollTop + b.clientHeight);
+  if (more) b.dataset.below = `${more} more`; else delete b.dataset.below;
+}
+export function markMore(top: HTMLElement): void {
+  for (const b of top.querySelectorAll<HTMLElement>(`.top-thread-list ${OPTIONS_BLOCK}`)) markOptions(b);
+  markAsked(top);
+}
+/** Marks a question held to a few lines with more of it below, and unmarks it at its end. Answers whether any is held so. */
+export function markAsked(root: HTMLElement): boolean {
+  let cut = false;
+  for (const q of root.querySelectorAll<HTMLElement>(ASKED_BLOCK)) {
+    const more = q.scrollHeight > q.clientHeight + 1;
+    cut ||= more;
+    q.toggleAttribute('data-asked-more', more && q.scrollTop + q.clientHeight < q.scrollHeight - 1);
+  }
+  return cut;
+}
+
+/**
+ * Where he scrolled each block that a measure draws whole, which starts it again at its top; answers how to put them back.
+ * A boxed card's stack goes by where its newest answer stands: a row above it that a level hides or shows moves the
+ * same scroll to other words (2026-12-28, 800 x 600: the answer stood 32 px low, one line and a half of it in sight).
+ * `opened`: he opened what the decision said before, just now: its start comes into sight (earlierInSight).
+ */
+export function keepScrolls(top: HTMLElement): (opened?: boolean) => void {
+  const at = [...top.querySelectorAll<HTMLElement>(`.top-thread-list :is(${SAID_BLOCK}, ${OPTIONS_BLOCK}, ${ASKED_BLOCK}, textarea), ${CARD}`)].map((b) => [b, b.scrollTop] as const).filter(([, y]) => y > 0);
+  const ground = top.querySelector<HTMLElement>('.top-thread-list .org-thread-boxes-ground'), card = top.querySelector<HTMLElement>(CARD);
+  // What he reads the answer in: the stack, or the card where that is one scroller. The level may change which, and his place goes with him
+  // (2026-12-28, 800 x 600: an answer opened there was out of sight, his question in the window).
+  const reader = () => (ground && !ground.classList.contains('has-decision') && card ? (top.hasAttribute('data-one') ? card : ground) : ground);
+  const was = reader();
+  const answer = ground && was && was.scrollTop > 0 ? newestAnswer(ground)?.el : undefined;
+  const place = (box: HTMLElement) => answer!.getBoundingClientRect().top - box.getBoundingClientRect().top;
+  const stood = answer ? place(was!) : 0;
+  return (opened = false) => {
+    for (const [b, y] of at) if (b.scrollTop !== y) b.scrollTop = y;
+    const now = answer ? reader() : null;
+    if (now && now.clientHeight > 0 && Math.abs(place(now) - stood) >= 1) now.scrollTop += place(now) - stood;
+    if (opened) earlierInSight(top, () => Math.min(...heldRows(top).map((k) => k.getBoundingClientRect().top)));
+  };
+}
+
+/**
+ * What a decision said before, opened under its line, starts in sight. With a line of it there already nothing moves; else
+ * two lines come up by the least scroll of their box, the line he pressed still in it where both have room (2026-12-29,
+ * 1280 x 700 and 390 px wide: the earlier words were all below the end of the box, and the press seemed to do nothing).
+ * `foot`: where what stays pinned at that box's end starts.
+ */
+export function earlierInSight(root: HTMLElement, foot: () => number): void {
+  const said = root.querySelector<HTMLElement>(EARLIER), text = said?.querySelector<HTMLElement>('p, li') ?? said;
+  if (!text) return;
+  let box = text.parentElement;
+  while (box && box !== root && !(/auto|scroll/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight + 1)) box = box.parentElement;
+  if (!box) return;
+  const cs = getComputedStyle(text), line = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.5 || 20;
+  const at = text.getBoundingClientRect(), view = box.getBoundingClientRect();
+  const past = (lines: number) => at.top + Math.min(at.height, lines * line) - Math.min(view.bottom, foot());
+  if (past(1) > 0.5) box.scrollTop += Math.ceil(Math.min(past(2), at.top - view.top));
+}

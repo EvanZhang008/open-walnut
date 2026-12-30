@@ -5,7 +5,8 @@
  * messages and answers stand over it, and the card opened on them with the question and its choices
  * past its end (2026-12-23, his own data at 1440 x 900: a 630 px card, the question 1043 px down). The
  * old talk gives way first, a scroll up from it; then the decision's own long words, which scroll in the
- * room its question and choices leave (a phone: the choices were a screen further down). It lands again while the card still settles (a picture
+ * room its question and choices leave (a phone: the choices were a screen further down), and in the card over a chat, half of
+ * what he sees at most, its choices scroll too, his own field under them in sight. It lands again while the card still settles (a picture
  * above it loads), until his first input.
  *
  * A card opened to be read (`since`: a watched thread's, a clicked link's) shows what he has not read: the first message for him
@@ -16,8 +17,9 @@
  */
 import { jumpTo, untilHisInput } from '@/hooks/scroll-jump';
 import { frameLater } from '@/utils/frame-later';
-import { groundOf, pinEnd, pinnedOf } from './keys-below';
+import { groundOf, nameEnd, pinnedOf } from './keys-below';
 import { DECISION_WORDS_BLOCK } from './top-word-blocks';
+import { ASKED_BLOCK, OPTIONS_BLOCK, cutOptions, markAsked, markOptions, twoLines } from '@/components/actions/top-give-way';
 
 const DECISION = '.org-thread-box[data-kind="decision"]';
 /** An answer of his that did not arrive, said over the card (undelivered-answers.tsx). */
@@ -32,8 +34,8 @@ const WORDS_LEAST = 84;
  * 1280 x 700 the card's last row lay over half of its field (2026-12-26). */
 const WORDS_FITTED = 42;
 
-/** The decision's words take what its question and choices leave of `room` px, and scroll there; whole where all of it fits. */
-function fitWords(decision: Element, room: number): void {
+/** The decision's words take what its question and choices leave of `room` px, and scroll there; whole where all of it fits. `low`: down to two lines, never less. */
+function fitWords(decision: Element, room: number, low = false): void {
   const words = decision.querySelector<HTMLElement>(DECISION_WORDS_BLOCK);
   if (!words) return;
   words.style.maxHeight = words.style.overflowY = '';
@@ -42,8 +44,8 @@ function fitWords(decision: Element, room: number): void {
   for (const a of ['tabindex', 'role', 'aria-label']) words.removeAttribute(a);
   const over = endOf(decision) - decision.getBoundingClientRect().top - room;
   if (over <= 0) return;
-  const left = words.offsetHeight - over;
-  words.style.maxHeight = `${left >= WORDS_FITTED ? left : WORDS_LEAST}px`;
+  const left = words.offsetHeight - over, two = twoLines(words);
+  words.style.maxHeight = `${left >= Math.max(WORDS_FITTED, two) ? left : low ? two : WORDS_LEAST}px`;
   words.style.overflowY = 'auto';
   // The keys scroll it too (WebKit takes no focus into a plain scroller), and it fades while more is below.
   words.tabIndex = 0;
@@ -52,6 +54,37 @@ function fitWords(decision: Element, room: number): void {
   const mark = () => { if (words.scrollTop + words.clientHeight < words.scrollHeight - 1) words.dataset.more = ''; else delete words.dataset.more; };
   words.onscroll = mark;
   mark();
+}
+
+/**
+ * What the words could not give, the choices do: they scroll in their block, one whole and the start of the next at least; then the
+ * card's frame goes to its narrowest (top-thread-row.css data-tight), then its title to a line and its words to two, and last the first
+ * choice stands alone, the others counted (actions/top-give-way.ts, as the card above a chat). The words are never drawn away (2026-12-28,
+ * 1280 x 640: an answer of 16,000 characters showed none, its earlier version gone with it): what does not fit even so is a scroll of the
+ * card down. A decision with no choices goes the same way to his field. `room`: what the frame leaves the decision, read anew.
+ */
+function fitOptions(box: HTMLElement, decision: Element, room: () => number): void {
+  const block = decision.querySelector<HTMLElement>(OPTIONS_BLOCK);
+  const words = decision.querySelector<HTMLElement>(DECISION_WORDS_BLOCK);
+  const over = () => endOf(decision) - decision.getBoundingClientRect().top - room();
+  const whole = () => { if (block) { block.style.maxHeight = ''; delete block.dataset.counts; } };
+  whole();
+  if (block) block.onscroll = () => markOptions(block);
+  for (const [least, tight] of [[1, 0], [1, 1], [1, 2], [0, 2]] as const) {
+    if (tight) box.dataset.tight = String(tight); else delete box.dataset.tight;
+    if (tight) fitWords(decision, room(), tight === 2);
+    whole();
+    if (over() <= 0) break;
+    if (block) cutOptions(block, block.getBoundingClientRect().height - over(), least);
+    if (over() <= 1) break;
+  }
+  // What the end of the options in the middle of one left over goes back to the words.
+  const left = -over();
+  if (words?.style.maxHeight && left > 0) words.style.maxHeight = `${words.offsetHeight + left}px`;
+  words?.onscroll?.(new Event('scroll'));
+  if (block) markOptions(block);
+  for (const q of box.querySelectorAll<HTMLElement>(ASKED_BLOCK)) q.onscroll = () => markAsked(box);
+  markAsked(box);
 }
 
 /** Where what he decides ends: its choices, or the box itself. */
@@ -97,7 +130,7 @@ function keysUnder(el: Element): number {
   return FADE_PX + (keys && !el.contains(keys) && getComputedStyle(keys).position === 'sticky' ? keys.offsetHeight : 0);
 }
 /** How far down what stays pinned over `el` besides the card's name reaches: its Request's. */
-const nameOver = (el: Element): number => { const name = el.closest('[data-request]')?.querySelector<HTMLElement>('.org-request-title'); return name && !el.contains(name) ? pinEnd(name) : 0; };
+const nameOver = (card: HTMLElement, el: Element): number => { const name = el.closest('[data-request]')?.querySelector<HTMLElement>('.org-request-title'); return name && !el.contains(name) ? nameEnd(card, name) : 0; };
 
 /** A reply he half typed, open again with the card. */
 const DRAFT = '.org-thread-box-follow';
@@ -107,13 +140,15 @@ const draftEnd = (card: HTMLElement, el: Element): number => Math.max(-Infinity,
 /** The first thing on a card of Requests that waits for him: a message to read, the agent's own post too, or a decision to make. */
 export const forHimIn = (card: HTMLElement): HTMLElement | null => card.querySelector<HTMLElement>(`.is-requests :is([data-needs-him], ${DECISION}:not([data-grey]), .org-thread-box:not(.is-request):has([data-testid="org-thread-entry-ack"]))`);
 
+/** The message of the first question a card keeps open beside its own decision (KeptAnswer.tsx), if he has not answered it. */
+export const askedBesideIn = (card: HTMLElement): HTMLElement | null => card.querySelector<HTMLElement>('[data-testid="org-thread-kept-answer"]:not([data-answered])')?.closest<HTMLElement>('.org-request-response, .org-thread-box:not(.is-request)') ?? null;
+
 /**
  * The first thing on a card of Requests that waits for him, a message to read or a decision to make, when the card from
  * its own top would not show it; null: it is in sight there.
- * `head`: what stays pinned over it, the card's name and its Request's.
+ * `head`: what stays pinned over it, the card's name and its Request's. `el`: the message a press named, in its place.
  */
-export function forHimPastEnd(card: HTMLElement, room: number): { decision: HTMLElement; head: number } | null {
-  const el = forHimIn(card);
+export function forHimPastEnd(card: HTMLElement, room: number, el = forHimIn(card)): { decision: HTMLElement; head: number } | null {
   const { head } = pinnedOf(card), last = parseFloat(getComputedStyle(card).getPropertyValue('--keys-foot')) || 0;
   if (!el || !(head > 0)) return null;
   const over = head + (el.closest('[data-request]')?.querySelector<HTMLElement>('.org-request-title')?.offsetHeight ?? 0);
@@ -168,6 +203,8 @@ export function landOnDecision(box: HTMLElement, since?: string, had: ReadonlySe
     const card = box.querySelector<HTMLElement>('.org-thread');
     if (!card) return;
     if (his) { fillTo(box, card, box.scrollTop); return; }
+    // The narrow frame is the last fit's: a card he pages to starts without it.
+    box.removeAttribute('data-tight');
     let unread = since === undefined || box.querySelector(UNDELIVERED) ? [] : unreadOf(card, since, had);
     if (unread.length) first ??= new Set(unread.map(newsKey));
     unread = unread.filter((el) => first!.has(newsKey(el)));
@@ -178,13 +215,17 @@ export function landOnDecision(box: HTMLElement, since?: string, had: ReadonlySe
     if (!decision) { landed.delete(box); return; }
     landed.set(box, decision);
     // The card's head and its last rows stay pinned over its words: what they cover is not in sight.
-    const pinned = pinnedOf(card), { foot } = pinned, view = box.getBoundingClientRect(), end = Math.min(view.bottom, foot);
-    const over = box.querySelector<HTMLElement>(FLOAT_HEAD)?.offsetHeight ?? 0;
-    const down = pinned.head && Math.max(pinned.under, nameOver(decision));
-    const head = Math.max(over, down && down + (parseFloat(getComputedStyle(box).paddingTop) || 0));
+    const view = box.getBoundingClientRect(), over = box.querySelector<HTMLElement>(FLOAT_HEAD)?.offsetHeight ?? 0;
+    const seen = () => {
+      const pinned = pinnedOf(card), end = Math.min(view.bottom, pinned.foot), down = pinned.head && Math.max(pinned.under, nameOver(card, decision));
+      const head = Math.max(over, down && down + (parseFloat(getComputedStyle(box).paddingTop) || 0));
+      return { head, end, room: end - view.top - head - 2 * EDGE };
+    };
     // A message has its own room over its words: at the name's edge, the end of the one before it is all under the name.
     const gap = asks ? EDGE : 0;
-    if (asks) fitWords(decision, end - view.top - head - 2 * EDGE);
+    if (asks) fitWords(decision, seen().room);
+    if (asks && box.dataset.fills !== undefined) fitOptions(box, decision, () => seen().room);
+    const { head, end } = seen();
     box.style.scrollPaddingTop = `${head + gap}px`;
     const top = decision.getBoundingClientRect().top, start = box.scrollTop + top - view.top - head - gap;
     let to: number;

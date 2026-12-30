@@ -8,13 +8,14 @@
  * first thread there instead (org/TopThread.tsx), under the items that are not threads yet (a live
  * prompt, an approval), which still lead as they do today and are not counted in its "1 / N".
  */
-import { memo, useMemo, useLayoutEffect, useRef, type RefObject } from 'react';
+import { memo, useMemo, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { Task } from '@open-walnut/core';
 import type { ActionItem } from '@open-walnut/user-status';
 import { keepsThreads } from '@open-walnut/keeps-threads';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useOrgThreads } from '@/components/org/useOrgThreads';
 import { ThreadAskCard, useHeldAskThread } from '@/components/org/ThreadAskCard';
+import { WaitsKey, waitsWords } from '@/components/org/WaitsKey';
 import { TopThread, useTopCursor, useTopThreads, type TopCursor } from '@/components/org/TopThread';
 import { useReplyOnShow } from '@/components/org/thread-reply-held';
 import { useKeptOnShow, useOnwardOnceAnswered, useShowUndelivered } from '@/components/org/top-onward';
@@ -35,7 +36,9 @@ import { whenRoomGoes } from '@/components/org/leave-handover';
 import { motionMode } from '@/utils/motion';
 import { CHAT_IN_VIEW, ChatBeside } from '@/components/org/thread-chat-beside';
 import { DECISION_WORDS_BLOCK, TOP_WORD_BLOCKS_SELECTOR } from '@/components/org/top-word-blocks';
-import { floorBoxes, newestBoxShown, optionalRowsHeight } from '@/components/org/top-card-rows';
+import { OPTIONS_BLOCK, fillTo, giveWay, keepSaid, keepScrolls, lacksOf, markAsked, markMore, readsEarlier, readsWhole, saidHeight, seatAck } from './top-give-way';
+import { headerOf, topRooms } from './top-half';
+import { floorBoxes, markOptional, newestBoxShown, optionalRowsHeight } from '@/components/org/top-card-rows';
 import { useAckStay } from '@/components/org/useAckStay';
 
 const NONE_UNDELIVERED: readonly UndeliveredAnswer[] = [];
@@ -87,6 +90,23 @@ function StripLine({ task, items, onShow }: { task: Task; items: readonly Action
 }
 
 /**
+ * Where the half has no room for the strip beside a thread's card (top-thread.css, snug and tighter), the strip
+ * goes and the card's bar says how many more wait on him there: a press brings them in the card's place, the card
+ * then one line under them with its own Show (2026-12-28, review: at 1280 x 700 a letter waiting beside a tick
+ * list was hidden with no sign of it). His turn of it is this chat's, and ends once none of them waits.
+ */
+function useStripTurn(taskId: string, waiting: number): { on: boolean; take: () => void; back: () => void } {
+  const [at, setAt] = useState<string | null>(null);
+  if (at && (at !== taskId || !waiting)) setAt(null);
+  return { on: at === taskId && waiting > 0, take: () => setAt(taskId), back: () => setAt(null) };
+}
+
+/** The bar's key to the strip's items while there is no room for them: how many, the first one's words its tooltip. */
+function StripKey({ items, onShow }: { items: readonly ActionItem[]; onShow: () => void }) {
+  return <WaitsKey words={waitsWords(items.length)} testId="action-strip-key" className="is-strip-key" title={items.length === 1 ? items[0]!.summary : 'Show what else waits on you here'} onShow={onShow} />;
+}
+
+/**
  * The strip of a task with no Threads on top: its items, none he snoozed until its time (the clock
  * brings it back). Its ask a thread holds (experiment ask_threads) is that thread's card, once, and
  * the items leave it out; until the thread is read, the item draws as before.
@@ -96,19 +116,23 @@ function PlainStrip({ task, sessionId }: { task: Task; sessionId: string }) {
   const [hidden, setHidden] = useTopHidden();
   const held = useHeldAskThread(task);
   const awake = (task.user_status?.actions ?? []).filter((it) => awakeAt(it, now));
-  if (!awake.length) return null;
+  // Its thread's card is fitted as the first thread of a chat with Threads is; the items alone keep to their third, scrolling.
+  const going = useRef<(() => void) | null>(null);
+  const room = useTopRoom(!!held && !hidden && awake.length > 0, false, false, going);
   const rest = held ? awake.filter((it) => it.id !== held.item) : awake;
-  // The same room as the top of a chat with Threads (top-thread.css .session-top): at most a third of
-  // the body, its card scrolling inside it, never half the window.
+  const turn = useStripTurn(task.id, held && !hidden ? rest.length : 0);
+  if (!awake.length) return null;
+  // The same room as the top of a chat with Threads (top-thread.css .session-top).
   // Above the chat: a thread card's bubble shows its message there (thread-chat-beside.ts).
   return (
     <ChatBeside.Provider value={CHAT_IN_VIEW}>
-    <div className="session-top is-strip-only" data-testid="session-top">
+    <div className="session-top is-strip-only" data-testid="session-top" ref={room}>
       {hidden
         ? <StripLine task={task} items={awake} onShow={() => setHidden(false)} />
         : (<>
-          {held && <ThreadAskCard task={task} onClose={() => setHidden(true)} />}
+          {!turn.on && <>{held && <ThreadAskCard task={task} onClose={() => setHidden(true)} {...(rest.length ? { bar: <StripKey items={rest} onShow={turn.take} /> } : {})} />}</>}
           {rest.length > 0 && <ActionNeeded task={task} variant="strip" sessionId={sessionId} accepts={(it) => awakeAt(it, now) && it.id !== held?.item} onHide={() => setHidden(true)} />}
+          {held && turn.on && <StripLine task={task} items={awake.filter((it) => it.id === held.item)} onShow={turn.back} />}
         </>)}
     </div>
     </ChatBeside.Provider>
@@ -117,34 +141,41 @@ function PlainStrip({ task, sessionId }: { task: Task; sessionId: string }) {
 
 /**
  * How much of the top still shows, tried in order until it fits: everything in a third of the
- * body, then in a half, the card's words (its
- * summary, its unread answers, its open conversation) each keeping a floor of WORDS_FLOOR_LINES
- * lines and scrolling inside it: the text he must read is never the part that folds to nothing
- * while the rest of the card shows (2026-11-20, a 1280 x 800 window read a needs card with no
- * summary at all). Then, in a half, the strip folds away (its letters still in Needs you and the
-inbox) and each block keeps two lines (snug: an open conversation beside the summary, at 800 px
-tall). Then the card keeps its title line, its question, its choices and its box, and the decision's own
- * words scroll in the room those leave (lean with `words`, decisionWordsRoom), then without them (lean); then
- * the title line, the question and the box, the choices behind the bar's "N choices" (min): the
- * question in up to three lines while that is within half the body (`question`), else on one; then the box alone (a phone with its keyboard up leaves a
- * body of a few lines: the box he is typing in stays in sight, the chat keeps the rest). Read by
- * top-thread.css as data-room.
+ * body, then in what the top may take at most (top-half.ts HALF, at every level that shows more than the title, the question and the
+ * box), the card's words (its summary, its unread answers, its open conversation) each keeping a
+ * floor of WORDS_FLOOR_LINES lines and scrolling inside it: the text he must read is never the part
+ * that folds to nothing while the rest of the card shows (2026-11-20, a 1280 x 800 window read a
+ * needs card with no summary at all). Then the strip folds away (its letters still in Needs you and
+ * the inbox) and each block keeps two lines (snug: an open conversation beside the summary, at 800 px
+ * tall), then the rows a plain card has not go (`plain`, top-card-rows.ts markOptional). Then the card
+ * keeps its title line, its question, its options and its box, the decision's own words scrolling in
+ * what those leave (lean with `words`, top-give-way.ts). No level so far cuts an option: a decision that
+ * stands in the half with all of them drawn stands so. One that does not goes through the same levels
+ * with its options scrolling (`options`: how many of them stay whole at least), then `tight`: its frame at
+ * its narrowest, and its title gone where the question stands under it (an 800 x 600 window: those rows
+ * were the room of its first option). Then its question in two lines and its words in two (`low`), then as much of its
+ * first option as is left. The words of what he is asked are never drawn away (2026-12-28): each block of them keeps two
+ * lines and scrolls to its last word, and where even that does not fit the card itself is one scroller in the half, its
+ * question and its words whole in it, its first option and his field held at its end (`one`). Then the options go behind
+ * the bar's "N choices" (min: a phone with its keyboard up), the words in their block, then the card one scroller again;
+ * past the half only where his field and two lines have no room in it (`last`). Read by top-thread.css as data-room.
  */
-const ROOM_LEVELS = [
+interface RoomLevel { room: 'full' | 'snug' | 'lean' | 'min' | 'box'; share: number; floor: number; options?: number; plain?: true; words?: true; tight?: 1 | 2; low?: true; one?: true; question?: true; last?: true }
+const ROOM_LEVELS: readonly RoomLevel[] = [
   { room: 'full', share: 3, floor: 3 }, { room: 'full', share: 2, floor: 3 }, { room: 'snug', share: 2, floor: 2 },
-  { room: 'lean', share: 2, floor: 0, words: true }, { room: 'lean', share: 2, floor: 0 }, { room: 'min', share: 2, floor: 0, question: true }, { room: 'min', share: 3, floor: 0 }, { room: 'box', share: 3, floor: 0 },
-] as const satisfies ReadonlyArray<{ room: string; share: number; floor: number; words?: true; question?: true }>;
-/** The most a level with no cap (lean, min) may take of the body before the next one is tried. */
-const MIN_SHARE = 0.6;
-/**
- * The levels with no cap of their own (top-thread.css): nothing of the card gives way there, so a
- * share smaller than its rows would only cut them. Lean takes what it needs up to MIN_SHARE, as min
- * does, before it folds to min: a decision's choices are its rows, and with lean held to a half they
- * were cut (2026-12-15, a 1280 x 720 window) or went to min, which hides them for the same 60%.
- */
-const UNCAPPED: ReadonlySet<string> = new Set(['lean', 'min']);
-/** The last level that shows every part of the top: the last `full` one. */
-const LAST_WHOLE_LEVEL = ROOM_LEVELS.map((level) => level.room as string).lastIndexOf('full');
+  { room: 'snug', share: 2, floor: 2, plain: true }, { room: 'lean', share: 2, floor: 0, words: true },
+  { room: 'snug', share: 2, floor: 2, options: 2 }, { room: 'snug', share: 2, floor: 2, options: 2, plain: true },
+  { room: 'lean', share: 2, floor: 0, options: 1, words: true }, { room: 'lean', share: 2, floor: 0, options: 1, words: true, tight: 1 },
+  { room: 'lean', share: 2, floor: 0, options: 1, words: true, tight: 2, low: true }, { room: 'lean', share: 2, floor: 0, options: 0, words: true, tight: 2, low: true },
+  { room: 'lean', share: 2, floor: 0, options: 0, tight: 2, one: true },
+  { room: 'min', share: 2, floor: 0, words: true, low: true, question: true }, { room: 'min', share: 2, floor: 0, one: true },
+  { room: 'min', share: 3, floor: 0, one: true, last: true }, { room: 'box', share: 3, floor: 0, one: true, last: true },
+];
+/** The most the last level but one (`last`: a phone with its keyboard up) takes of the body before the box stands alone: nothing of it can give way. */
+const LAST_SHARE = 0.6;
+/** The most a card may lack to be worth the rows of the next level: its last row, a finger's keys. */
+const LAST_ROW = 48;
+
 /**
  * The card's words that give way, each down to its level's floor of lines (top-thread.css scrolls
  * them): a card's own summary, unread answers and open conversation, and the summary of a card that
@@ -153,6 +184,12 @@ const LAST_WHOLE_LEVEL = ROOM_LEVELS.map((level) => level.room as string).lastIn
  * and with entries (org/thread-reply-entries.tsx) their list gives way too, each box inside it.
  */
 const WORDS = `.top-thread-list :is(${TOP_WORD_BLOCKS_SELECTOR})`;
+
+/** The least of an answer he opened (Show all) while rows beside it can still go: fewer lines are no reading room. */
+const OPENED_LINES = 5;
+
+/** How tall the card's head stands. */
+const headHeight = (top: HTMLElement) => top.querySelector<HTMLElement>('.top-thread-list > .org-thread > .org-thread-head')?.offsetHeight ?? 0;
 
 const lineOf = (cs: CSSStyleDeclaration) => parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) || 13) * 1.45;
 
@@ -188,37 +225,15 @@ function floorWords(top: HTMLElement, lines: number): void {
   }
 }
 
-/**
- * The part of the panel's body a person sees, from where the top starts to where the composer
- * starts. The body is taller than that at both ends: the panel's header lies over its first rows
- * (globals.css, the header overlay), and with the glass edges on it runs on under the composer.
- * The start is the lower of the top's own edge and the header's: the top's margin follows the
- * header's measured height a frame late (useHeightVar), the header's box never. Where the header
- * does not reach the body (the Files split, a banner between them, a phone layer) nothing covers
- * it: he sees the whole of it, the top's own small margin included.
- */
-function seenRoom(top: HTMLElement, body: HTMLElement, header: Element | null, aboveComposer: number): number {
-  const from = body.getBoundingClientRect().top;
-  const cover = header?.getBoundingClientRect().bottom ?? from;
-  if (cover <= from + 1) return aboveComposer;
-  return Math.max(0, aboveComposer - (Math.max(top.getBoundingClientRect().top, cover) - from));
+/** Whether he is typing in a field of the card. */
+function typingIn(top: HTMLElement): boolean {
+  const at = document.activeElement;
+  return at instanceof HTMLTextAreaElement && !!at.closest('.top-thread-list') && top.contains(at);
 }
 
-/** The least of a decision's words worth a block of their own: about three lines. */
-const DECISION_WORDS_MIN = 64;
-
-/**
- * The room a decision's own words take at the lean level: what its other rows leave of `cap`, scrolling
- * inside it, never under DECISION_WORDS_MIN (the level then does not fit, and the next one hides them). A null `cap`: no room set (every other level).
- */
-function decisionWordsRoom(top: HTMLElement, cap: number | null): void {
-  const w = top.querySelector<HTMLElement>(`.top-thread-list ${DECISION_WORDS_BLOCK}`);
-  if (!w) return;
-  w.style.maxHeight = '';
-  if (cap === null) return;
-  const over = top.offsetHeight - cap;
-  if (over > 0) w.style.maxHeight = `${Math.max(DECISION_WORDS_MIN, w.offsetHeight - over)}px`;
-}
+/** Whether a block of the card scrolls: it takes all the room it may. */
+const cutShort = (top: HTMLElement) => [...top.querySelectorAll<HTMLElement>(`.top-thread-list :is(${TOP_WORD_BLOCKS_SELECTOR}, ${OPTIONS_BLOCK}, .org-thread-boxes-ground)`)]
+  .some((b) => b.scrollHeight > b.clientHeight + 1);
 
 function useTopRoom(shown: boolean, float: boolean, leaves: boolean, going: Going) {
   const ref = useRef<HTMLDivElement>(null);
@@ -226,111 +241,164 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean, going: Goin
     const el = ref.current;
     const body = el?.parentElement;
     if (!el || !body) return;
-    const header = body.closest('.session-panel')?.querySelector(':scope > .session-panel-header') ?? null;
+    const header = headerOf(body);
+    // The card as it was last fitted: which one, in what room, how tall, whether it was cut there, and how tall its words stood.
+    let last: { card: string; ask: string; room: string; height: number; cut: boolean; said: number; whole: boolean; earlier: boolean; head: number; level: RoomLevel } | null = null;
+    // Whether the earlier words of its decision stood open at the last fit.
+    let earlierRead = false;
     // Each room is tried on the page: the chat under it stands where it stood.
     const fit = () => tryingSizes([el], fitTop);
     const fitTop = () => {
-      // Where he was in the decision's words: the fit measures them whole, which starts them again at the top.
-      const read = el.querySelector<HTMLElement>(`.top-thread-list ${DECISION_WORDS_BLOCK}`)?.scrollTop ?? 0;
+      // Where he was in the words and the options: the fit measures them whole, which starts them again at the top.
+      const back = keepScrolls(el);
+      // And the chat keeps its height: a measure draws the top shorter for a moment, the chat got that room, and a chat near its end
+      // was scrolled up by it for good (2026-12-27: 44 px at a page on, 60 px as he emptied the field).
+      const chat = body.querySelector<HTMLElement>('.session-history'), most = chat?.style.maxHeight ?? '';
+      if (chat) chat.style.maxHeight = `${chat.getBoundingClientRect().height}px`;
       freeHeld(el);
+      el.style.maxHeight = '';
+      el.removeAttribute('data-ask-cut');
       // What the tightest rooms go by (thread-card-boxes.css, top-thread.css): the question drawn under the
-      // title, and a decision box with neither a question nor a field, which would be an empty frame.
+      // title, and a decision box with neither a question, words nor a field, which would be an empty frame.
       const asks = !!el.querySelector('.top-thread-list .org-thread-decision-question');
       el.toggleAttribute('data-asks', asks);
-      const field = !!el.querySelector('.top-thread-list .org-thread-box[data-kind="decision"] textarea');
-      el.toggleAttribute('data-bare', !asks && !field);
+      const decision = '.top-thread-list .org-thread-box[data-kind="decision"]', field = !!el.querySelector(`${decision} textarea`);
+      el.toggleAttribute('data-bare', !asks && !field && !el.querySelector(`${decision} ${DECISION_WORDS_BLOCK}`));
       el.toggleAttribute('data-field', field);
-      fitCard();
+      const { above: h, half } = topRooms(el);
+      const card = el.querySelector<HTMLElement>(':scope > .top-thread')?.dataset.threadId ?? '';
+      // What it asks him: a new question on the same card is fitted anew, never at the level the old one was squeezed to.
+      const ask = el.querySelector(asks ? '.top-thread-list .org-thread-decision-question' : '.top-thread-list :is(.org-thread-title, .ask-card-question)')?.textContent ?? '';
+      const room = `${body.clientWidth}x${h}/${half}`;
+      // He opened its long answer, or cut it again: that is another card to fit.
+      const whole = readsWhole(el), earlier = readsEarlier(el);
+      el.toggleAttribute('data-earlier', earlier);
+      const opened = earlier && !earlierRead;
+      earlierRead = earlier;
+      el.toggleAttribute('data-whole', whole);
+      // The line under his field (where his words go, one on its way) stands beside the card's tools, unless a key is there already (top-thread.css).
+      el.toggleAttribute('data-note-beside', !el.querySelector('.top-thread-list > .org-thread > .org-thread-actions :is(.org-thread-foot-ack, .org-thread-ack-all, .org-thread-ack-all-room)'));
+      const same = last && last.card === card && last.room === room ? last : null;
+      if (same && (typingIn(el) || fieldTaken())) keepAsItStood(same, half);
+      // Its options scrolled already: what comes onto the card (an answer, his own pick) leaves it, and every row of it, as it stood.
+      else if (same?.level.options !== undefined && same.cut && same.ask === ask && same.whole === whole && same.earlier === earlier) {
+        keepAsItStood(same, half);
+        fillTo(el, same.height);
+      } else if (same && earlier && same.ask === ask && same.whole === whole) {
+        keepLevel(same.level, half);
+        last = { ...same, height: el.getBoundingClientRect().height, cut: true, said: saidHeight(el), earlier };
+      } else last = { level: fitCard(h, half), card, ask, room, height: el.getBoundingClientRect().height, cut: cutShort(el), said: saidHeight(el), whole, earlier, head: headHeight(el) };
       keepHeld(el);
-      const words = read ? el.querySelector<HTMLElement>(`.top-thread-list ${DECISION_WORDS_BLOCK}`) : null;
-      if (words) words.scrollTop = read;
+      back(opened);
+      seatAck(el);
+      if (chat) chat.style.maxHeight = most;
+      markMore(el);
+      // Its question is held to a few lines: the card of a chat with no Threads view opens it whole in its place (org/ThreadAskCard.tsx).
+      el.toggleAttribute('data-ask-cut', markAsked(el));
+      for (const f of el.querySelectorAll('.top-thread-list textarea')) if (!fields.has(f)) { fields.add(f); grown.observe(f); }
     };
-    const fitCard = () => {
-      // The body runs on under the composer's glass (a negative bottom margin, session-scroll-glass.css):
-      // its share is of the part above the composer.
-      const h = body.clientHeight + Math.min(0, parseFloat(getComputedStyle(body).marginBottom) || 0);
+    // The field he typed in went with the question a new one took the place of (its box is drawn anew), and his caret is nowhere else yet.
+    let typedIn: Element | null = null;
+    const fieldTaken = () => !!typedIn && !typedIn.isConnected && document.activeElement === document.body;
+    // He types, or something comes onto a card whose options scroll: it keeps its level, so nothing of it folds under him, and its height once it is cut
+    // (a card with room left grows up to the half, as it always did); its options give the lines he adds.
+    const keepAsItStood = (was: NonNullable<typeof last>, half: number) => {
+      const cap = was.cut ? was.height : Math.max(was.height, half);
+      floorWords(el, was.level.floor);
+      floorBoxes(el);
+      el.style.maxHeight = `${cap}px`;
+      // A headline that comes takes its line from the words: nothing under them moves.
+      keepSaid(el, was.said && Math.max(1, was.said - Math.max(0, headHeight(el) - was.head)));
+      giveWay(el, cap, { words: false, options: 1, exact: true, one: !!was.level.one });
+    };
+    // He opened what the decision said before: its words alone take it, up to the half, and scroll (data-earlier, top-thread.css). At a level
+    // of its own the line he pressed went from under his pointer, or the words with it (2026-12-28, 390 px wide).
+    const keepLevel = (level: RoomLevel, half: number) => {
+      floorWords(el, level.floor);
+      floorBoxes(el);
+      el.style.maxHeight = `${half}px`;
+      giveWay(el, half, { words: true, options: level.options ?? 1, low: !!level.low, one: !!level.one, framed: true });
+    };
+    const fitCard = (h: number, half: number): RoomLevel => {
       // With no thread card to make room for, the strip is all the top holds: it scrolls inside half the
-      // body and never folds away (snug), or its Show would open nothing (2026-11-27, a 390 px phone:
+      // room and never folds away (snug), or its Show would open nothing (2026-11-27, a 390 px phone:
       // Show on the strip's one line left the top empty, the question nowhere on the page).
       const stripOnly = !el.querySelector(':scope > .top-thread:not(.is-hidden)');
-      // Two bounds on what the top takes. `loose`: MIN_SHARE of the body, the most it ever takes.
-      // `seen`: MIN_SHARE of the room he sees. The levels' shares are of the body, header included, so
-      // in a short window a half of it left the chat little of what he sees (2026-12-13, his
-      // 1256 x 775 window: a 132 px header, the top 399 px, 134 px of chat).
-      const loose = Math.floor(h * MIN_SHARE);
-      const seen = Math.min(loose, Math.floor(seenRoom(el, body, header, h) * MIN_SHARE));
-      // What the last level tried lacked, in px: its words at their floors and still past its room.
-      let spill = 0;
-      // The levels from `from` to `upTo`, each tried until the top holds its card, none taking more
-      // than `most`; `grow`: the boxed card's rows a plain one has not add their height to the level's
-      // share (top-card-rows.ts), never past `most`; the rows a level hides count nothing. Answers the
-      // level it stopped at (one past `upTo` when none held it; the last level holds whatever it
-      // shows) and the rows measured at its first step.
-      const levels = (most: number, grow: boolean, from = 0, upTo = ROOM_LEVELS.length - 1): { at: number; rows: number } => {
+      // The levels from `from` on, each tried until the top holds its card, none past the half of what he
+      // sees; `grow`: the boxed card's rows a plain one has not add their height to the level's share
+      // (top-card-rows.ts), never past the half; the rows a level hides count nothing. Answers the level
+      // it stopped at (the last one holds whatever it shows) and the rows measured at its first step.
+      // An answer he opened has the half from the start, never a third.
+      const first = readsWhole(el) ? 1 : 0;
+      const levels = (grow: boolean, from = 0): { at: number; rows: number } => {
         let rows0 = -1;
         let at = from;
-        for (; at <= upTo; at++) {
+        for (; at < ROOM_LEVELS.length; at++) {
           const level = ROOM_LEVELS[at]!;
+          const most = level.last ? Math.floor(h * LAST_SHARE) : half;
           const room = Math.min(Math.floor(h / level.share), most);
           el.style.setProperty('--session-top-room', `${room}px`);
           el.dataset.room = level.room;
+          el.toggleAttribute('data-plain', !!level.plain);
+          el.toggleAttribute('data-question', !!level.question);
+          el.toggleAttribute('data-one', !!level.one);
+          if (level.tight) el.dataset.tight = String(level.tight); else delete el.dataset.tight;
           // Measured while the level shows them (full and snug show every block).
-          floorWords(el, level.floor);
+          const opened = first && level.floor > 0;
+          floorWords(el, opened ? OPENED_LINES : level.floor);
           // The boxes of a boxed card keep two lines of their newest answer (top-card-rows.ts
           // floorBoxes), measured at this level.
-          floorBoxes(el);
+          floorBoxes(el, opened ? OPENED_LINES : 2);
           const rows = grow || rows0 < 0 ? optionalRowsHeight(el) : 0;
-          if (rows0 < 0) rows0 = rows;
-          el.style.setProperty('--session-top-extra', `${grow ? Math.min(rows, Math.max(0, most - room)) : 0}px`);
+          if (rows0 < 0) { rows0 = rows; if (from === first && !grow) markOptional(el); }
+          const extra = grow ? Math.min(rows, Math.max(0, most - room)) : 0;
+          el.style.setProperty('--session-top-extra', `${extra}px`);
           el.dataset.share = String(level.share);
-          const words = 'words' in level, question = 'question' in level;
-          el.toggleAttribute('data-question', question);
-          el.toggleAttribute('data-words', words);
-          decisionWordsRoom(el, words ? Math.floor(Math.min(most, h * MIN_SHARE)) : null);
-          if (at === ROOM_LEVELS.length - 1 || (stripOnly && level.room === 'full' && level.share === 2)) break;
-          if (UNCAPPED.has(level.room) ? el.offsetHeight <= Math.min(most, h * (question ? 1 / level.share : MIN_SHARE)) : el.scrollHeight <= el.clientHeight + 1) break;
-          spill = el.scrollHeight - el.clientHeight;
+          // full and snug are capped by their share (top-thread.css), the others by what fits in the half.
+          const capped = level.room === 'full' || level.room === 'snug';
+          const cap = capped ? room + extra : most;
+          const fits = giveWay(el, level.last ? Math.min(half, cap) : cap, { most: cap, words: !!level.words, low: !!level.low, one: !!level.one, framed: cap >= half, ...(level.options !== undefined ? { options: level.options } : {}) });
+          if (fits || at === ROOM_LEVELS.length - 1 || (stripOnly && at === 1)) break;
         }
         return { at, rows: Math.max(0, rows0) };
       };
-      // Where the card stands with `most` as the most it takes, trying the levels from `from` up to
-      // `upTo`; answers its level and its optional rows' height.
-      const stand = (most: number, upTo = ROOM_LEVELS.length - 1, from = 0): { at: number; rows: number } => {
+      const shares = (): number => {
         // The levels as they always were: the level a card stands at with its rows inside its share.
-        const plain = levels(most, false, from, upTo);
+        const plain = levels(false, first);
         // No optional row (a plain card, or no boxed card): that is all, one pass.
-        if (plain.rows === 0) return plain;
+        if (plain.rows === 0) return plain.at;
         // A boxed card with optional rows: that level's share (a half at most, the room a card that
         // spills there gets) grown by its rows, so they never take its newest box's window; unless the
         // level without them shows more of that box. Neither less than a plain card, nor less than before
         // (2026-12-06).
         const before = newestBoxShown(el) ?? 0;
-        const grown = levels(most, true, Math.min(plain.at, 1), upTo);
-        // No level held it without the growth: there is no state of that pass to go back to.
-        if (plain.at > upTo) return { at: grown.at, rows: plain.rows };
-        return { at: (newestBoxShown(el) ?? 0) < before ? levels(most, false, plain.at, upTo).at : grown.at, rows: plain.rows };
+        const grown = levels(true, Math.min(plain.at, 1));
+        return (newestBoxShown(el) ?? 0) < before ? levels(false, plain.at).at : grown.at;
       };
-      // Nothing lies over the body (a phone layer, the Files split): one bound, as it always was.
-      if (seen >= loose) { stand(loose); return; }
-      // Within the room he sees while the top shows every part there: the chat takes that room back
-      // from the card's words and boxes, which scroll inside themselves.
-      const whole = stand(seen, LAST_WHOLE_LEVEL);
-      if (whole.at <= LAST_WHOLE_LEVEL) return;
-      // A top with no optional row takes a level's own share at most: a whole level whose share is
-      // within `seen` stood there as it would under any larger bound, and is not tried again; nor is
-      // a need past the last whole level's share, which no such level can give it.
-      const same = whole.rows > 0 ? 0 : ROOM_LEVELS.findIndex((level, i) => i > LAST_WHOLE_LEVEL || Math.floor(h / level.share) > seen);
-      const reach = whole.rows > 0 ? loose : Math.min(loose, Math.floor(h / ROOM_LEVELS[LAST_WHOLE_LEVEL]!.share) + 1);
-      // It cannot stand whole there: it takes what it lacked (its words at their floors), within the
-      // body's bound, so no part he must read folds for the chat's sake and none takes more than it
-      // needs. A top that cannot stand whole even so stands as it always did, folding as it did.
-      const need = seen + Math.ceil(spill) + 1;
-      if (need < reach && stand(need, LAST_WHOLE_LEVEL, same).at <= LAST_WHOLE_LEVEL) return;
-      stand(loose, ROOM_LEVELS.length - 1, same);
+      // A third is what a card takes while that holds all of it. One whose words scroll there, and that stands whole in the half, takes
+      // what it lacks: cut by a few px, its Acknowledge was half under the fade with the room for it free (2026-12-29, 5 px at 1568 px
+      // wide, 19 on a phone). In the half already, it gives up the rows of snug for its last one (never the strip's items).
+      const at = shares(), lacks = at > 1 || stripOnly ? 0 : lacksOf(el);
+      if (lacks <= 1) return ROOM_LEVELS[at]!;
+      const tries = [...(at === 0 && el.getBoundingClientRect().height + lacks <= half + 0.5 ? [1] : []), ...(lacks <= LAST_ROW && !el.querySelector(':scope > .action-needed.is-strip') ? [2] : [])];
+      for (const k of tries) if (levels(false, k).at === k && lacksOf(el) <= 1) return ROOM_LEVELS[k]!;
+      return ROOM_LEVELS[tries.length ? shares() : at]!;
     };
-    fit();
+    // His field grows with his words, which no change of the card's elements says: fitted before that line is painted, on the frame his
+    // key asks for (a fit in the observer's own delivery changes the box it watches). Words that come with no key (dictation) wait a frame.
+    const fields = new WeakSet<Element>();
+    const grown = new ResizeObserver(() => { if (typingIn(el)) later(); });
+    const typed = () => { if (typingIn(el)) later(); };
+    el.addEventListener('input', typed);
+    const scrolled = () => markMore(el);
+    el.addEventListener('scroll', scrolled, true);
+    // From his caret in the field on, the top's box keeps its height: a line he adds makes the card taller over the chat, whose words
+    // stand (top-held-height.ts). Held before he types: the chat read even the one layout between his line and its fit as less room.
+    const caretIn = () => { typedIn = typingIn(el) ? document.activeElement : null; if (last && typedIn) { holdHeight(el, last.height); fit(); } };
+    el.addEventListener('focusin', caretIn);
     let frame = 0;
     const later = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(fit); };
+    fit();
     const resized = new ResizeObserver(later);
     resized.observe(body);
     const letGo = releaseHeld(el, body, later);
@@ -359,7 +427,7 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean, going: Goin
     // Mode's path bar on glass lies over the body's first 44 px, session-scroll-glass.css).
     const column = body.closest('.session-panel-chat-col');
     if (column) changed.observe(column, { attributes: true, attributeFilter: ['class'] });
-    return () => { letGo(); resized.disconnect(); moved.disconnect(); changed.disconnect(); cancelAnimationFrame(frame); cancelAnimationFrame(moving); };
+    return () => { letGo(); grown.disconnect(); el.removeEventListener('scroll', scrolled, true); el.removeEventListener('focusin', caretIn); el.removeEventListener('input', typed); resized.disconnect(); moved.disconnect(); changed.disconnect(); cancelAnimationFrame(frame); cancelAnimationFrame(moving); };
   }, [shown]);
   useTopFloat(ref, shown && float, leaves, going);
   return ref;
@@ -542,6 +610,7 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float, undelivered 
   const topShown = list.length > 0 && !threadsOpen;
   const shown = items.length > 0 || topShown;
   const [hidden, setHidden] = useTopHidden();
+  const turn = useStripTurn(task.id, topShown && !hidden ? items.length : 0);
   const going = useRef<(() => void) | null>(null);
   const room = useTopRoom(shown, float, useExperimental('threads_close_motion'), going);
   useRowsStayAsItGoes(room, shown, going);
@@ -560,7 +629,8 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float, undelivered 
       {items.length > 0 && (hidden
         ? <StripLine task={task} items={items} onShow={() => setHidden(false)} />
         : <ActionNeeded task={task} variant="strip" sessionId={sessionId} accepts={(it) => stripItems([it], list, at).length > 0} onHide={() => setHidden(true)} />)}
-      {topShown && provide(<TopThread task={task} sessionId={sessionId} threads={threads} note={note?.refused && list.some((x) => x.id === note.id) ? note : undeliveredNote(undelivered, list, moves.t?.id) ?? note} undelivered={undeliveredHere} list={list} at={at} cursor={cursor} decisions={actions && task.phase !== 'COMPLETE' ? all : []} />)}
+      {topShown && provide(<TopThread task={task} sessionId={sessionId} threads={threads} note={note?.refused && list.some((x) => x.id === note.id) ? note : undeliveredNote(undelivered, list, moves.t?.id) ?? note} undelivered={undeliveredHere} list={list} at={at} cursor={cursor} decisions={actions && task.phase !== 'COMPLETE' ? all : []}
+        {...(turn.on ? { onUnfold: turn.back } : items.length > 0 ? { stripKey: <StripKey items={items} onShow={turn.take} /> } : {})} />)}
     </div>
     </ChatBeside.Provider>
   );

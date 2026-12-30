@@ -2,16 +2,19 @@
  * The top of a chat keeps its height while he pages through its cards (2026-12-23, his walk: the first
  * eight cards stood 390, 613, 557, 483, 596, 407, 375 and 375 px tall, and the chat below moved at each).
  * From his first step on, the top's box keeps the height it had: a shorter card leaves the rest of it
- * empty, a taller one lies over the chat's first rows (data-held, top-thread.css). It takes each card's
+ * empty, a taller one lies over the chat's first rows (data-held, top-thread.css). The same from his
+ * caret in the card's field on (SessionActionStrip useTopRoom): his lines make a card with room to grow
+ * taller, over the chat, whose words stand (2026-12-27: his first line pushed a short chat down by it, and
+ * sent a chat left above its end back there, 44 to 113 px under his eyes). It takes each card's
  * own height again once he turns to the chat (a wheel, a finger moving there or a key that scrolls it), its size changes, or
  * the top shows no card.
  */
 const SCROLL_KEYS: ReadonlySet<string> = new Set(['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ']);
 const held = new WeakMap<HTMLElement, number>();
 
-/** Keep `top` as tall as it stands now; a height held already stays. */
-export function holdHeight(top: HTMLElement): void {
-  if (!held.has(top) && cardIn(top)) held.set(top, top.offsetHeight);
+/** Keep `top` as tall as it stands now, or `height`; a height held already stays. */
+export function holdHeight(top: HTMLElement, height = top.offsetHeight): void {
+  if (!held.has(top) && cardIn(top)) held.set(top, height);
 }
 
 /** The top's own element, whatever its form: one element from a card to its one line, so its height is let go in any. */

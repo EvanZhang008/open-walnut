@@ -4,9 +4,11 @@
  *
  *  A. Cards mode off, a 1280 x 720 window: the top at lean, paging to a decision with two choices
  *     showed the first whole and the second cut by the fade at the end of the block that held it.
- *     Every choice the top keeps is whole, inside the top and the window, under no fade and pressable
- *     where it is drawn; with two choices and with five, a boxed card (threads_card_boxes) and a
- *     plain one. (web/src/styles/top-thread.css, SessionActionStrip.tsx useTopRoom.)
+ *     Every choice the top keeps can be brought whole into sight, inside the top and the window, and
+ *     pressed there: where they need more than the room they scroll in one block of their own, and no
+ *     block around it cuts or fades them. The top takes at most half of what he sees between the
+ *     header and the composer. With two choices and with five, a boxed card (threads_card_boxes) and
+ *     a plain one. (web/src/styles/top-thread.css, SessionActionStrip.tsx useTopRoom.)
  *  B. Cards mode on, Home in a 1180 px window with the task panel, the Ask Walnut slot and three chats:
  *     on the walk each column was 187 px, under the 280 px the row was built for, and the row ran 66 px
  *     past it with Show all out of sight. Home splits what is left evenly past its floors (globals.css
@@ -24,7 +26,7 @@ import fs from 'node:fs'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
-import { pinPageFlags } from './page-flags'
+import { dailyPageFlags, pinPageFlags } from './page-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { heightOf, pagePanelCount, rowFits, widths } from './top-thread-row-helpers'
 import { closeMenus, pickCards, pickMode } from './chat-cards-mode-helpers'
@@ -84,7 +86,7 @@ test.afterAll(async ({ request }) => {
 })
 
 async function chatOnLead(page: Page, off: readonly string[] = [], ui: Record<string, unknown> = {}): Promise<void> {
-  await pinPageFlags(page, FLAGS.filter((f) => !off.includes(f)), off, ui)
+  await pinPageFlags(page, dailyPageFlags(FLAGS), off, ui)
   await mockSession(page, ROWS, 'idle', undefined, { taskId: lead.task, project: PROJECT })
 }
 
@@ -96,9 +98,10 @@ async function shot(page: Page, scope: Locator, name: string, height = 620): Pro
 }
 
 /**
- * Each choice the top shows, read where it is drawn: inside the top and the window, inside every box
- * that clips it, under no fade (a mask on it or a box around it), and the choice itself where a press
- * lands on its middle and near its end. Answers the faults found, none when every choice is whole.
+ * Each choice the top shows, brought to the start of the block it scrolls in and read there: inside the
+ * top and the window, inside every box that clips it, under no fade of a box around that block (its own
+ * fade is the sign of more below), and the choice itself where a press lands on its middle and near its
+ * end. Answers the faults found, none when every choice can be had whole.
  */
 function choiceFaults(top: Locator): Promise<string[]> {
   return top.evaluate((root) => {
@@ -107,20 +110,24 @@ function choiceFaults(top: Locator): Promise<string[]> {
     const roomBox = room.getBoundingClientRect()
     const options = [...root.querySelectorAll<HTMLElement>('[data-testid="org-answer-option"]')].filter((o) => o.getClientRects().length > 0)
     for (const o of options) {
+      const block = o.closest<HTMLElement>('.org-answer-options')
+      if (block) block.scrollTop += o.getBoundingClientRect().top - block.getBoundingClientRect().top
       const r = o.getBoundingClientRect()
+      // A room lower than one choice shows as much of it as there is: its start, to press.
+      const end = block ? Math.min(r.bottom, Math.max(block.getBoundingClientRect().bottom, r.top + 20)) : r.bottom
       const name = (o.textContent ?? '').trim().slice(0, 20)
       if (r.top < roomBox.top - 1 || r.bottom > roomBox.bottom + 1) faults.push(`${name}: outside the top (${Math.round(r.top)}..${Math.round(r.bottom)} in ${Math.round(roomBox.top)}..${Math.round(roomBox.bottom)})`)
       if (r.bottom > window.innerHeight + 1) faults.push(`${name}: below the window`)
       for (let el = o.parentElement; el && el !== room.parentElement; el = el.parentElement) {
         const cs = getComputedStyle(el)
         const mask = cs.maskImage || (cs as unknown as { webkitMaskImage?: string }).webkitMaskImage || 'none'
-        if (mask !== 'none') faults.push(`${name}: under the fade of ${el.className}`)
+        if (mask !== 'none' && el !== block) faults.push(`${name}: under the fade of ${el.className}`)
         if (cs.overflowY !== 'visible') {
           const b = el.getBoundingClientRect()
-          if (r.top < b.top - 1 || r.bottom > b.bottom + 1) faults.push(`${name}: cut by ${el.className} (${Math.round(r.bottom)} > ${Math.round(b.bottom)})`)
+          if (r.top < b.top - 1 || (el === block && r.height > b.height ? end : r.bottom) > b.bottom + 1) faults.push(`${name}: cut by ${el.className} (${Math.round(r.bottom)} > ${Math.round(b.bottom)})`)
         }
       }
-      for (const y of [r.top + r.height / 2, r.bottom - 3]) {
+      for (const y of [r.top + Math.min(r.height / 2, (end - r.top) / 2), end - 3]) {
         const hit = document.elementFromPoint(r.left + r.width / 2, y)
         if (!hit || !o.contains(hit)) faults.push(`${name}: a press at ${Math.round(y)} lands on ${hit?.className ?? 'nothing'}`)
       }
@@ -130,7 +137,7 @@ function choiceFaults(top: Locator): Promise<string[]> {
 }
 
 for (const boxed of [true, false]) {
-  test(`cards mode off, 1280 x 720, ${boxed ? 'a boxed card' : 'a plain card'}: every choice the top keeps is whole, with two and with five`, async ({ page }) => {
+  test(`cards mode off, 1280 x 720, ${boxed ? 'a boxed card' : 'a plain card'}: at most half of what he sees, and every choice it keeps can be had whole, with two and with five`, async ({ page }) => {
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
     await chatOnLead(page, boxed ? [] : ['threads_card_boxes'])
@@ -159,9 +166,14 @@ for (const boxed of [true, false]) {
         await page.setViewportSize({ width: 1280, height })
         await page.waitForTimeout(400)
         const level = (await room.getAttribute('data-room')) ?? ''
-        const share = await room.evaluate((el) => Math.round((el.getBoundingClientRect().height / el.parentElement!.getBoundingClientRect().height) * 100))
-        console.log(`[top-fit] ${boxed ? 'boxed' : 'plain'} ${count} choices at 1280x${height}: room ${level}, the top ${share}% of the body`)
+        const { took, seen } = await room.evaluate((el) => {
+          const own = el.closest('.session-panel')!
+          const t = el.getBoundingClientRect(), header = own.querySelector(':scope > .session-panel-header'), composer = own.querySelector('.session-panel-input')
+          return { took: t.height, seen: (composer?.getBoundingClientRect().top ?? el.parentElement!.getBoundingClientRect().bottom) - Math.max(el.parentElement!.getBoundingClientRect().top, header?.getBoundingClientRect().bottom ?? 0) }
+        })
+        console.log(`[top-fit] ${boxed ? 'boxed' : 'plain'} ${count} choices at 1280x${height}: room ${level}, the top ${Math.round(took)} of ${Math.round(seen)} px he sees`)
         levels.push(level)
+        expect(took, `at 1280 x ${height}, ${level}: at most half of what he sees`).toBeLessThanOrEqual(seen / 2 + 1)
         // Nothing of the top runs past it over the chat, at any level.
         expect(await room.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1)
         // The box he types in stays in sight.
@@ -177,7 +189,7 @@ for (const boxed of [true, false]) {
           await expect(card.getByTestId('org-answer-option')).toHaveCount(count)
           for (const o of await card.getByTestId('org-answer-option').all()) await expect(o).toBeVisible()
         }
-        // Whatever the level shows of them, whole: never cut, faded or out of reach.
+        // Whatever the level shows of them can be had whole: never cut by a box around their block, or out of reach.
         expect(await choiceFaults(top), `at 1280 x ${height}, ${level}`).toEqual([])
         if (/^(min|box)$/.test(level)) {
           // The level hides the choices: the bar's key stays over the card, pressable, and is how
@@ -215,7 +227,8 @@ test('cards mode on, Home at 1180 px with the Ask Walnut slot and three chats: t
   page.on('pageerror', (e) => errors.push(e.message))
   await page.setViewportSize({ width: 1180, height: 800 })
   // Three chat columns beside the slot: the fixture's own count is two, and the third one stood out of the row.
-  await chatOnLead(page, [], pagePanelCount('3'))
+  // Without the message box's keys to talk and to save for later: under about 180 px they run past the column by themselves.
+  await chatOnLead(page, ['voice_conversation', 'chat_save_for_later'], pagePanelCount('3'))
   const sides = ['pw-side-a', 'pw-side-b']
   for (const side of sides) {
     await page.route(`**/api/sessions/${side}/history**`, (route) => route.fulfill({ json: { messages: [], cursor: 0, delta: false } }))

@@ -44,6 +44,8 @@ import type { OrgThread } from '@/api/org-threads';
 import { ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT } from '@/components/common/Icons';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { TOP_WORD_BLOCKS_SELECTOR } from './top-word-blocks';
+import { asksHim, besideBox } from './kept-question';
+import { WaitsKey, waitsWords } from './WaitsKey';
 import { CardTextFolds, hisWords } from './thread-card-text';
 import { SessionCardStream } from './card-stream-provider';
 import '@/styles/top-thread.css';
@@ -84,6 +86,16 @@ function useClippedWords(root: RefObject<HTMLElement | null>, key: string | unde
     return () => { ro?.disconnect(); el.removeEventListener('scroll', check, true); };
   }, [root, key]);
   return clipped;
+}
+
+/** Whether the boxed card above the chat draws none of the decision it asks him (`asks`): it has room for one box, and he has a newer answer to read. */
+function useDecisionOut(root: RefObject<HTMLElement | null>, asks: boolean): boolean {
+  const [out, setOut] = useState(false);
+  useLayoutEffect(() => {
+    const card = asks ? root.current?.querySelector('.top-thread-list > .org-thread.is-boxed') : null;
+    setOut(!!card && !card.querySelector('.org-thread-box[data-kind="decision"]'));
+  });
+  return out;
 }
 
 /** The list the top steps through and the clock it was read at, ticking while the chat is open. */
@@ -137,6 +149,10 @@ interface TopThreadProps {
   undelivered?: readonly UndeliveredAnswer[];
   /** The task's Action needed items the strip leaves to the threads: the bar points to one held elsewhere. */
   decisions?: readonly ActionItem[];
+  /** The bar's key to the strip's items, drawn where the room has none for the strip itself (SessionActionStrip StripKey). */
+  stripKey?: ReactNode;
+  /** The strip's items stand in the card's place by his press on that key: the top is its one line, and Show brings it back. */
+  onUnfold?: () => void;
 }
 
 /**
@@ -148,9 +164,10 @@ export function TopThread(props: TopThreadProps) {
   return <SessionCardStream sessionId={props.sessionId}><TopThreadCard {...props} /></SessionCardStream>;
 }
 
-function TopThreadCard({ task, sessionId, threads, list, at, cursor, note, undelivered = [], decisions = [] }: TopThreadProps) {
+function TopThreadCard({ task, sessionId, threads, list, at, cursor, note, undelivered = [], decisions = [], stripKey, onUnfold }: TopThreadProps) {
   const { send } = useSessionSend(sessionId, { sendOnly: true });
-  const [folded, setHidden] = usePageView(TOP_HIDDEN_VIEW.page, TOP_HIDDEN_VIEW.name, false, isBoolean);
+  const [keptFolded, setHidden] = usePageView(TOP_HIDDEN_VIEW.page, TOP_HIDDEN_VIEW.name, false, isBoolean);
+  const folded = keptFolded || !!onUnfold;
   // The chat's cards mode draws the top as one row (topForm), never folded: the row is one line already.
   const form = topForm(useChatCardsOn(), folded);
   const hidden = form === 'line';
@@ -181,6 +198,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, note, undel
   const host = useContext(ReplyThreadContext);
   const openThread = useOpenThread();
   const clipped = useClippedWords(rootRef, hidden || row || !t ? undefined : `${t.id}:${t.updatedAt}`);
+  const undrawn = useDecisionOut(rootRef, form === 'card' && !!t && !t.closed && asksHim(t));
   // Nothing for him: no top.
   if (!t) return null;
   const readWhole = host && host.chat === task.id ? () => { askThreadFocus(task.id, t.id); host.showOwn(); } : undefined;
@@ -195,7 +213,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, note, undel
     const asking = hiddenAsk(list, decisions);
     return (
       <div ref={rootRef} className="top-thread is-hidden" data-testid="top-thread" data-hidden="true" data-count={n}>
-        <FoldedLine testId="top-thread-show" title="Show the first thread above the chat" needs={!!asking} onShow={() => setHidden(false)}>
+        <FoldedLine testId="top-thread-show" title="Show the first thread above the chat" needs={!!asking} onShow={onUnfold ?? (() => setHidden(false))}>
           <LineCount list={list} />
           {/* The question it waits on stays in sight in this one line, never redrawn by the strip. */}
           {asking && <><span aria-hidden="true">{' · '}</span><span className="top-thread-line-title" data-testid="top-thread-hidden-title">{asking.title}</span></>}
@@ -210,12 +228,19 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, note, undel
   // The key to a decision held on another thread. Short (the row, when its words leave the title no
   // room): the dot and the arrow, its words its name and its tooltip.
   const elsewhereKey = (short: boolean) => elsewhereWords !== null && (
-    <button type="button" className="btn btn-link btn-sm top-thread-elsewhere" data-testid="top-thread-elsewhere" onClick={() => { if (nextDecision !== undefined) step(nextDecision); }}
-      {...(short ? { 'aria-label': elsewhereWords, 'data-short': 'true', 'data-hover-tip': `${elsewhereWords}: show it` } : { title: 'A decision of this task is on another thread: show it' })}>
-      <i className="top-thread-dot is-needs" aria-hidden="true" />
-      {/* Short in the row: its words hidden there by its fit (top-thread-row.css), never taken out, so it measures the same. */}
-      <span className="top-thread-elsewhere-words">{elsewhereWords}</span><span className="wn-dir-mark" aria-hidden="true">{ICON_CHEVRON_RIGHT}</span>
-    </button>
+    <WaitsKey words={elsewhereWords} testId="top-thread-elsewhere" short={short} title="A decision of this task is on another thread: show it" tip={`${elsewhereWords}: show it`}
+      onShow={() => { if (nextDecision !== undefined) step(nextDecision); }} />
+  );
+  // The card here draws one decision: any other it keeps open (kept-question.ts besideBox) was said nowhere (2026-12-29: two cards
+  // merged, the older question still his to answer). A press opens the card whole, at that question.
+  const beside = besideBox(t, true).length, more = beside + (undrawn ? 1 : 0);
+  const moreKey = (short: boolean) => more > 0 && (
+    <WaitsKey words={waitsWords(more, !!stripKey)} testId="top-thread-more-asked" className="is-asked-key" short={short} title="Another decision on this card waits on you: open it whole"
+      onShow={() => {
+        const where = beside > 0 ? { beside: true as const } : {};
+        setPopoverOpen(false);
+        if (host?.chat === task.id) { askThreadFocus(task.id, t.id, where); host.showOwn(); } else openThread(task.id, t.id, undefined, where);
+      }} />
   );
   const onward = <OnwardNoteKey note={note} list={list} shown={t.id} onGo={step} />;
   const missed = undelivered.filter((u) => u.threadId === t.id).map((u) => ({ ...u, text: hisWords(u, t) }));
@@ -234,7 +259,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, note, undel
     return (
       <div ref={rootRef} className="top-thread is-row" data-testid="top-thread" data-threads-node={task.id} data-form="row" data-count={n} data-thread-id={t.id}>
         <TopThreadRow t={t} pager={pager} counts={n - i - 1 > 0 ? counts : null}
-          fit={`${i}/${n}/${elsewhereWords ?? ''}`} {...(elsewhereWords !== null ? { elsewhere: elsewhereKey } : {})}
+          fit={`${i}/${n}/${more}/${elsewhereWords ?? ''}`} {...(elsewhereWords !== null || more > 0 ? { elsewhere: (short: boolean) => <>{moreKey(short)}{elsewhereKey(short)}</> } : {})}
           {...(said ? { note: { key: onward, word: note.word, refused: !!note.refused } } : {})} onShowAll={showAll} open={popoverOpen} onOpen={setPopoverOpen}
           card={<>{/* Always there, so the card is fitted again when the notice comes or goes (land-on-decision.ts watches it). */}<div>{notDelivered}</div><ul className="org-thread-list top-row-float-list" {...missedMark} {...COVER_LIST_PROPS} data-testid="top-thread-float-list">{card(true)}</ul></>} />
       </div>
@@ -250,9 +275,12 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, note, undel
     <div ref={rootRef} className="top-thread" data-testid="top-thread" data-threads-node={task.id} data-form="card" data-count={n} data-thread-id={t.id} {...(whole ? { 'data-whole': 'true' } : {})}>
       <div className="top-thread-bar">
         {pager()}
-        {counts}
+        {/* "1 / N" says what "N more" does: beside a decision this card does not show, two counts of "more" would read as one. */}
+        {more > 0 ? null : counts}
         {onward}
+        {moreKey(false)}
         {elsewhereKey(false)}
+        {stripKey}
         {whole && (
           <button type="button" className="top-thread-whole" data-testid="top-thread-whole" onClick={whole} {...(cut ? {} : { 'data-folded-only': 'true' })} {...(choices > 1 ? { 'data-choices': choices } : {})}
             title={cut ? 'Its words are cut off here: open it whole in the Threads view' : 'Its choices do not fit here: open it whole in the Threads view'}><span className="top-thread-whole-all">Show all</span>{choices > 1 && <span className="top-thread-whole-choices">{choices} choices</span>}</button>

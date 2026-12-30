@@ -67,6 +67,7 @@ vi.mock('../../web/src/api/test-run', async (orig) => ({ ...(await orig<Record<s
 const { createRoot } = await import('../../web/node_modules/react-dom/client.js')
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
+const { TopThread } = await import('../../web/src/components/org/TopThread')
 const { useAckStay } = await import('../../web/src/components/org/useAckStay')
 const { status5Of } = await import('../../src/core/org/thread-status5')
 const { conversationsOf, replyStatusOf } = await import('../../web/src/components/org/conversation-status')
@@ -216,6 +217,31 @@ describe('what the short card draws', () => {
     place = 'above a chat'
     await put(beds({ state: 'needs', ask: 'Which seed?', askId: 'ask-seed', needsAt: at(4), options: [{ id: 'o1', label: 'Beans' }, { id: 'o2', label: 'Peas' }] })); await draw()
     expect(!!decision(), words(host)).toBe(true)
+  })
+})
+
+describe('two decisions on one card above a chat', () => {
+  const asks = (n: number, minAgo: number, ask: string, left = false) => ({ id: `rp-0a1b2c3d5a0${n}`, name: 'A1', at: at(minAgo), filedAt: at(minAgo), placed: true, kind: 'ask', from: 'ask', text: 'Either is fine.', ask, askId: `ask-path-${n}`, options: ['Yes', 'No'], choices: [{ id: 'o1', label: 'Yes' }, { id: 'o2', label: 'No' }], ...(left ? { undecided: true, keptOpen: at(minAgo - 2) } : {}) })
+  const card = (state: 'needs' | 'answered', left = true) => ({
+    id: ID, title: 'Path and ferns', titled: true, state, createdAt: at(90), updatedAt: at(4), reply: 'Either is fine.', replyAt: at(4),
+    ...(state === 'needs' ? { ask: 'Which net goes over the ferns?', askId: 'ask-path-2', needsAt: at(10), options: [{ id: 'o1', label: 'Yes' }, { id: 'o2', label: 'No' }] } : {}),
+    messages: [
+      { id: 'tm-0a1b2c3d5a01', at: at(80), text: 'How is the path?', via: 'chat', by: 'human', req: 1, round: 'A', readsNothing: true, replies: [asks(1, 70, 'Gravel or bark for the lower path?', left)] },
+      { id: 'tm-0a1b2c3d5a02', at: at(20), text: 'And the ferns?', via: 'chat', by: 'human', req: 2, round: 'A', readsNothing: true, replies: [asks(2, 10, 'Which net goes over the ferns?', state === 'answered')] },
+    ],
+  })
+  const top = async (t: object) => {
+    const row = { ...t, status5: status5Of(t as never, Date.now()) } as never, state = { threads: [row], error: null, update, split: async () => true, heard: () => {} } as never
+    // linkedom lays nothing out: every element is drawn.
+    ;(HTMLElement.prototype as unknown as { getClientRects: () => unknown[] }).getClientRects = () => [{}]
+    host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host) as never
+    await act(async () => { root!.render(createElement(MemoryRouter, null, createElement(TopThread, { task: LEAD, sessionId: 'sess-garden-1', threads: state, list: [row], at: Date.now(), cursor: { i: 0, t: row, step: () => {}, show: () => {} } } as never))) })
+    return words(host.querySelector('[data-testid="top-thread-more-asked"]'))
+  }
+  it.each([['needs', true, '1 more waits on you'], ['answered', true, '1 more waits on you'], ['needs', false, '']] as const)('the card in %s, an older one left open: %s, its bar says "%s"', async (state, left, says) => {
+    expect(await top(card(state, left))).toBe(says)
+    expect(words(host)).toContain('Which net goes over the ferns?')
+    expect(words(host)).not.toContain('Gravel or bark')
   })
 })
 

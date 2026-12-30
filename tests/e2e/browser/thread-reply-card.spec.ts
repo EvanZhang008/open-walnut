@@ -387,17 +387,17 @@ test('the card above the chat: folded as before, the clamp in place, the chat ne
   await note.scrollIntoViewIfNeeded()
   // Opened, it is in the list's own scroll under the answer (the top's room may hold less than all of it).
   await expect(note).toBeInViewport()
-  const underBox = async () => Math.round((await note.boundingBox())!.y - (await desc.boundingBox())!.y)
-  const noteAt = await underBox()
   await shot(panel.getByTestId('top-thread'), 'chat-top-clamped')
 
-  // Show all: the same box, scrolling inside; the chat under it stays where it was.
+  // Show all: the words whole in the one block that scrolls (2026-12-28: a box of their own in it was a scroller in a scroller); the card
+  // keeps its height, the chat under it stays where it was.
   await more.click()
   await expect(more).toHaveText('Show less')
   await expect(desc).toHaveClass(/is-whole/)
   const open = await look()
-  expect(open).toMatchObject({ chat: before.chat, top: before.top, box: before.box, topRunsOver: false, hidden: [] })
-  expect(await underBox()).toBe(noteAt)
+  expect(open).toMatchObject({ chat: before.chat, top: before.top, topRunsOver: false, hidden: [] })
+  expect(open.box).toBeGreaterThan(before.box)
+  expect(await desc.evaluate((el) => getComputedStyle(el).overflowY)).toBe('visible')
   // The wheel over the part of the box the entries' list shows (the list scrolls around it in the top).
   const seen = await desc.evaluate((el) => {
     const r = el.getBoundingClientRect()
@@ -407,12 +407,11 @@ test('the card above the chat: folded as before, the clamp in place, the chat ne
     return { x: r.left + r.width / 2, y: (top + bottom) / 2 }
   })
   await page.mouse.move(seen.x, seen.y)
-  for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 400)
-  await expect.poll(() => desc.evaluate((el) => el.scrollTop + el.clientHeight >= el.scrollHeight - 2)).toBe(true)
-  // Its last words are reachable inside the box.
+  // Its last words come into sight in the list, by the wheel alone.
   const tail = desc.getByText('The south field gates swing in the wind', { exact: false })
-  const [tBox, boxNow] = [(await tail.boundingBox())!, (await desc.boundingBox())!]
-  expect(tBox.y + tBox.height).toBeLessThanOrEqual(boxNow.y + boxNow.height + 2)
+  const tailShows = () => tail.evaluate((el) => { const r = el.getBoundingClientRect(), l = el.closest('[data-testid="org-thread-entries"]')!.getBoundingClientRect(); return r.bottom <= l.bottom + 2 && r.bottom > l.top })
+  for (let i = 0; i < 40 && !(await tailShows()); i++) { await page.mouse.wheel(0, 60); await page.evaluate(() => new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(f)))) }
+  expect(await tailShows()).toBe(true)
   expect((await look()).chat).toBe(before.chat)
   await shot(panel.getByTestId('top-thread'), 'chat-top-expanded')
 

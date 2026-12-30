@@ -188,7 +188,7 @@ describe('the cards use the rule', () => {
     const dec = read('web/src/components/org/thread-card-decision.tsx')
     expect(dec).toContain('const repeats = (q: string | null | undefined): boolean => !!head && questionSaysTitle(q, t.title);')
     expect(dec).toContain('const ownQuestion = asked && !repeats(asked) ? words(asked) : undefined;')
-    expect(dec).toContain('heldWords?.questionInTitle || repeats(held.ask) ? undefined : words(held.ask)')
+    expect(dec).toContain('heldAbove ? undefined : words(whole ?? held.ask)')
     expect(dec).toMatch(/const heldAbove = !!heldWords\?\.questionInTitle \|\| repeats\(/)
   })
   it('the stale-latest rule is one function: the folded row\'s latestLine and the head\'s line both call freshLatest', () => {

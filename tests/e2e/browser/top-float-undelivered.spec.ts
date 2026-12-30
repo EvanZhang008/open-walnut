@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { MOCK_SESSION_ID, mockSession, open, setMockRpc, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
-import { pinPageFlags } from './page-flags'
+import { dailyPageFlags, pinPageFlags } from './page-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { pickCards } from './chat-cards-mode-helpers'
 import { holdsStill } from './holds-still-helpers'
@@ -43,7 +43,7 @@ test.afterAll(async ({ request }) => { for (const id of made) await removeTask(r
 
 async function onShow(page: Page, width: number, height: number) {
   test.setTimeout(180_000)
-  await pinPageFlags(page, FLAGS)
+  await pinPageFlags(page, dailyPageFlags(FLAGS))
   const rows = [{ role: 'user', msgId: 'tu-1', timestamp: at(40), text: 'TU_ROW how does the pier stand?' }, { role: 'assistant', msgId: 'tu-2', timestamp: at(39), text: 'It stands. TU_LAST' }]
   await mockSession(page, rows, 'idle', undefined, { taskId: lead.task, project: PROJECT }, { 'session:get-queue': { messages: parked() }, 'session:delete-queued': { ok: true, outcome: 'deleted' } })
   const hist = await open(page)
@@ -115,6 +115,7 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
     await expect(notice).toHaveCount(0)
     await expect(top).toHaveAttribute('data-thread-id', NEXT)
     await expect(top).toHaveAttribute('data-count', '1')
-    await expect.poll(async () => { const l = await left(); return l.left < 12 && l.scroll <= l.client + 1 ? 'filled' : JSON.stringify(l) }).toBe('filled')
+    // It fills its place, half of what he sees of the chat (actions/top-half.ts): a longer one scrolls, with no room laid under it.
+    await expect.poll(async () => { const l = await left(); return l.left < 12 && (l.scroll <= l.client + 1 || !parseFloat(l.margin || '0')) ? 'filled' : JSON.stringify(l) }).toBe('filled')
   })
 }
