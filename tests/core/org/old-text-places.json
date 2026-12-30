@@ -31,7 +31,7 @@
   "src/core/org/thread-unrecorded-write.ts": {"answer_read":1},
   "src/core/org/thread-unrecorded.ts": {"answer_read":3},
   "src/core/org/thread-view.ts": {"answer_written":1},
-  "src/core/org/threads-model.ts": {"answer_read":15,"summary_read":34,"summary_written":5,"answer_written":1},
+  "src/core/org/threads-model.ts": {"answer_read":14,"summary_read":34,"summary_written":5,"answer_written":1},
   "src/core/org/threads-store.ts": {"summary_read":5,"answer_read":2,"summary_written":1},
   "src/core/sessions/status-thread-line.ts": {"summary_written":4},
   "src/ops/org-answer-shapes.ts": {"answer_written":1},
