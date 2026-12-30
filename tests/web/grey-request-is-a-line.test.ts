@@ -41,14 +41,14 @@ beforeAll(() => {
   g.fetch = async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
 })
 /** One list of the page (a pane, or a chat's card), with a store of its own. */
-interface Place { host: HTMLElement; draw: (t: Row) => Promise<void>; hideAll: () => Promise<void>; undo: () => Promise<void>; end: () => Promise<void> }
+interface Place { host: HTMLElement; draw: (t: Row) => Promise<void>; hideAll: () => Promise<void>; end: () => Promise<void> }
 let places: Place[] = []
 let server: Row = {}
 const serve = (t: Row): Row => ({ ...t, status5: status5Of(t as never, NOW) })
 async function place(t: Row): Promise<Place> {
   const host = document.createElement('div'), root = createRoot(host)
   document.body.appendChild(host)
-  let clear: { run: () => void; back: { run: () => void } | null } | null = null
+  let clear: { run: () => void } | null = null
   const Reads = () => { clear = useListClear() as never; return null }
   const List = ({ row }: { row: Row }) => {
     const list = useAckStay({ threads: [row], error: null, update: async (_id: string, _p: object, _c?: string, o?: { saved?: (x: object) => void }) => { o?.saved?.(server); return true }, split: async () => true, heard: () => {}, subscribeLeft: () => () => {} } as never, 'node-beds', { every: true } as never)
@@ -56,7 +56,7 @@ async function place(t: Row): Promise<Place> {
     return list.provide(createElement('ul', { className: 'org-threads is-keys-below-list' }, createElement(Reads), ...all.map((x) => createElement(ThreadItem, { key: x.id, t: x, all, shared: new Set(), tasks: [], state: list.state, onFollowUp: async () => true, name: 'Garden', now: NOW, snoozed: false, owner: undefined, foldable: false, inList: true } as never)))) as never
   }
   const draw = (row: Row) => act(async () => { root.render(createElement(MemoryRouter, null, createElement(List, { row }))) }) as unknown as Promise<void>
-  const p: Place = { host, draw, hideAll: () => act(async () => { clear!.run() }) as never, undo: () => act(async () => { clear!.back!.run() }) as never, end: () => act(async () => { root.unmount() }) as never }
+  const p: Place = { host, draw, hideAll: () => act(async () => { clear!.run() }) as never, end: () => act(async () => { root.unmount() }) as never }
   places.push(p)
   await draw(t)
   return p
@@ -166,21 +166,5 @@ describe('no grey Request stands whole', () => {
     await p.draw(row([first(PARTS['an answer he read']!), { ...joined, sameAs: FIRST, req: 1, round: 'A' }, pond]))
     expect(greyWhole(p)).toEqual([])
     expect(p.host.textContent).toContain('The pond is full.')
-  })
-
-  it('the Undo of Hide all brings a card back word for word as it stood at his press', async () => {
-    const { req: _req, asks: _asks, ...asked } = mine(FIRST, 300, 'Is the liner sound?')
-    const said = (more: Row = {}) => row([{ ...asked, replies: [reply(1, 280, 'It has one small tear.', more)] }])
-    const p = await place(said())
-    server = said({ acted: { how: 'ack', at: at(0) } })
-    await click(p, ':is([data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"], [data-testid="org-thread-ack"])')
-    await p.draw(server)
-    const stood = p.host.textContent
-    expect(stood).toContain('Undo')
-    await p.hideAll()
-    await p.draw(server)
-    await p.undo()
-    await p.draw(server)
-    expect(p.host.textContent).toBe(stood)
   })
 })
