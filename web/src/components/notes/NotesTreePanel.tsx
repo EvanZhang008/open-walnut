@@ -9,6 +9,7 @@ import { isImeKey } from '@/hooks/usePanelKeyRouter';
 import { NotesBookmarksGroup } from './NotesBookmarksGroup';
 import { NotesRecentGroup, RECENT_GROUP_KEY } from './NotesRecentGroup';
 import { markOf, protectedNotes } from './LockedMark';
+import { useHeldState } from '@/hooks/held-state';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { HighlightedText, HighlightedTitle } from '@/components/common/HighlightedText';
 import { jumpNeedles, findQueries } from './jump-target';
@@ -210,7 +211,9 @@ const NotesTree = memo(function NotesTree({
   const [searchFolders, setSearchFolders] = useState<SearchFolderGroup[]>([]);
   // Server-tokenized query words for token-wise title/folder highlighting.
   const [searchTokens, setSearchTokens] = useState<string[]>([]);
-  const [expandedFolders, setExpandedFolders] = useState<Set<string>>(readExpandedFolders);
+  const [expandedFolders, expandedFoldersRef, setExpandedFolders] = useHeldState<Set<string>>(readExpandedFolders);
+  /** Folders opened or folded, from the ones open now; an edit that changes none gives them back, and draws nothing. */
+  const editExpandedFolders = useLeanCallback((edit: (open: Set<string>) => Set<string>) => { setExpandedFolders(edit(expandedFoldersRef.current)); }, []);
   // New folder's inline name input: the folder it is made in ('' = vault root).
   // A note needs no name first (onNewNote), so only a folder asks for one.
   const [creatingIn, setCreatingIn] = useState<string | null>(null);
@@ -248,7 +251,7 @@ const NotesTree = memo(function NotesTree({
   // (breadcrumb click) or a note (locate button / tab switch).
   useEffect(() => {
     if (!revealPath) return;
-    setExpandedFolders((prev) => {
+    editExpandedFolders((prev) => {
       // Expand all prefixes EXCEPT the leaf itself when it's a FILE (its parent
       // folders must open, but a .md/attachment leaf isn't a folder — adding it
       // would persist junk paths in the expanded set). For a folder target we
@@ -300,7 +303,7 @@ const NotesTree = memo(function NotesTree({
   const recentExpanded = !expandedFolders.has(RECENT_GROUP_KEY);
   // A sentinel key flipped in the expanded-folders set: Recent (collapsed iff present).
   const toggleKey = useLeanCallback((key: string) => {
-    setExpandedFolders((prev) => {
+    editExpandedFolders((prev) => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
       else next.add(key);
@@ -476,7 +479,7 @@ const NotesTree = memo(function NotesTree({
   }, [searchResults]);
 
   const toggleFolder = useCallback((path: string) => {
-    setExpandedFolders(prev => {
+    editExpandedFolders(prev => {
       const next = new Set(prev);
       if (next.has(path)) next.delete(path);
       else next.add(path);
@@ -489,7 +492,7 @@ const NotesTree = memo(function NotesTree({
   // search results.
   const revealFolderInTree = useCallback((folderPath: string) => {
     handleSearchChange(''); // also drops an answer still on its way
-    setExpandedFolders(prev => {
+    editExpandedFolders(prev => {
       const next = new Set(prev);
       for (const p of ancestorFolderPaths(folderPath)) next.add(p);
       return next;
@@ -598,7 +601,7 @@ const NotesTree = memo(function NotesTree({
   const handleNewItem = useCallback((parentPath: string | null, type: 'file' | 'folder') => {
     // Expand parent folder, so the new note or the folder name input shows inside it.
     if (parentPath) {
-      setExpandedFolders(prev => new Set(prev).add(parentPath));
+      editExpandedFolders(prev => new Set(prev).add(parentPath));
     }
     if (type === 'file') {
       setCreatingIn(null);
@@ -671,7 +674,7 @@ const NotesTree = memo(function NotesTree({
       handleSearchChange(''); // also drops an answer still on its way
       const folder = node.path.includes('/') ? node.path.slice(0, node.path.lastIndexOf('/')) : '';
       if (folder) {
-        setExpandedFolders((prev) => {
+        editExpandedFolders((prev) => {
           const next = new Set(prev);
           for (const f of ancestorFolderPaths(folder)) next.add(f);
           return next;
@@ -899,7 +902,7 @@ const NotesTree = memo(function NotesTree({
               const action = folderRowClickAction(folderNote, isExpanded);
               if (action.open) onSelect(action.open, { newTab: e.metaKey || e.ctrlKey });
               if (action.expand === 'toggle') toggleFolder(node.path);
-              else if (action.expand === 'expand') setExpandedFolders((prev) => new Set(prev).add(node.path));
+              else if (action.expand === 'expand') editExpandedFolders((prev) => new Set(prev).add(node.path));
             }}
             onMouseEnter={folderNote && onHoverNote ? () => onHoverNote(folderNote.path) : undefined}
             onContextMenu={(e) => handleContextMenu(e, node, folderNote ?? undefined)}

@@ -113,7 +113,7 @@ const draw = async (component: unknown, props: Record<string, unknown>) => {
 }
 const nothing = () => {}
 const TREE = {
-  tree: [], selectedPath: null, onSelect: nothing, onPreviewAttachment: nothing, onHoverNote: nothing, onNewNote: nothing, onCreateFolder: nothing,
+  tree: [], filePaths: new Set<string>(), selectedPath: null, onSelect: nothing, onPreviewAttachment: nothing, onHoverNote: nothing, onNewNote: nothing, onCreateFolder: nothing,
   onDeleteNote: nothing, onDeleteFolder: nothing, onDeleteAttachment: nothing, onRenameNote: nothing, onStartRename: nothing, favoriteNotes: [], onToggleFavorite: nothing,
 }
 

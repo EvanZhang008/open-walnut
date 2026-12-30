@@ -5,7 +5,7 @@ import { useLocation, useNavigationType } from 'react-router-dom';
 import { useSearchParamsNow } from '@/hooks/useSearchParamsNow';
 import { useNotesTree, isNotesTreeCacheCurrent } from '@/hooks/useNotesTree';
 import { useNoteContent, type DeletePass } from '@/hooks/useNoteContent';
-import { prefetchNoteOnHover } from '@/stores/note-content-cache';
+import { dropCachedNote, prefetchNoteOnHover } from '@/stores/note-content-cache';
 import { useFavorites } from '@/hooks/useFavorites';
 import { useDragGesture } from '@/hooks/useDragGesture';
 import { NotesTreePanel } from '@/components/notes/NotesTreePanel';
@@ -677,7 +677,8 @@ export function NotesPage() {
 
   // ── Single source of truth for opening a path (§1.3). All programmatic opens
   //    (tree click, Cmd+K, bookmark click, create, rename follow) funnel here. ──
-  const openInTab = useCallback((path: string, kind: TabKind, opts?: { newTab?: boolean }) => {
+  // The same function whatever is open, as all the list is handed: it draws every row again for a new one.
+  const openInTab = useLeanCallback((path: string, kind: TabKind, opts?: { newTab?: boolean }) => {
     choseTabs();
     setTabs((prev) => {
       const existingIdx = prev.findIndex((t) => t.path === path);
@@ -699,7 +700,7 @@ export function NotesPage() {
     });
     setActivePath(path);
     if (kind === 'note') pushRecent(path);
-  }, [activePath]);
+  }, []);
 
   // Thin wrappers preserve the existing prop names consumed by tree / palette /
   // backlinks / wiki-link clicks — they all open in the ACTIVE tab by default.
@@ -781,6 +782,8 @@ export function NotesPage() {
     for (const [p, write] of [...createPathsRef.current]) if (p !== activeNotePath && !write) createPathsRef.current.delete(p);
   }, [activeNotePath]);
   const makeNote = useLeanCallback((path: string, write: Promise<string>) => {
+    // A name no file has now: a text kept of it is of a note that is gone, and the new one opened with it.
+    if (!filePaths.has(path)) dropCachedNote(path);
     createPathsRef.current.set(path, write);
     void write.then(() => { madeNote(path, write); });
   }, []);
@@ -848,7 +851,7 @@ export function NotesPage() {
   // Context-menu "New Note Agent chat": a fresh named conversation of the
   // built-in agent, titled after the clicked note/folder — mirrors the CC
   // session flow but stays inside the conversations API (instant, no spawn).
-  const handleStartAgentChat = useCallback(async (targetPath?: string) => {
+  const handleStartAgentChat = useLeanCallback(async (targetPath?: string) => {
     setChatOpen(true);
     try { localStorage.setItem(LS_CHAT_OPEN_KEY, '1'); } catch { /* ignore */ }
     if (targetPath) {
@@ -865,7 +868,7 @@ export function NotesPage() {
         error: err instanceof Error ? err.message : String(err), targetPath,
       });
     }
-  }, [noteConvs, handleSelect, revealInTree]);
+  }, [handleSelect, revealInTree]);
 
   const handleStartCcSession = useCallback(async (targetPath?: string) => {
     const key = `cc-${Date.now()}`;
@@ -1118,7 +1121,7 @@ export function NotesPage() {
   );
 
   // Deleted folder → drop EVERY tab living under it (notes and attachments alike).
-  const handleDeleteFolder = useCallback(
+  const handleDeleteFolder = useLeanCallback(
     async (folderPath: string) => {
       const prefix = folderPath.replace(/\/+$/, '') + '/';
       // As for one note: a save after the rm would re-create the note AND its parents.
@@ -1134,12 +1137,12 @@ export function NotesPage() {
       const kept = passes.filter((p) => p.done()).map((p) => p.path);
       dropTabs((t) => t.path.startsWith(prefix) && !kept.includes(t.path));
     },
-    [removeFolder, activeNotePath, beforeDelete, dropTabs],
+    [removeFolder, beforeDelete, dropTabs],
   );
 
   // Renamed/moved from the tree: a name the user gave (or a place they chose) ends
   // the note's auto-naming; its open tab follows (retargetTab).
-  const handleRenameNote = useCallback(
+  const handleRenameNote = useLeanCallback(
     async (from: string, to: string) => {
       forgetAutoName(from);
       // The note open in the editor moves in place, as an auto-named one does: what is typed, before the
@@ -1153,7 +1156,7 @@ export function NotesPage() {
       moveUnsavedText(from, to);
       retargetTab(from, to);
     },
-    [renameNote, activeNotePath, protection, renameOpenNote, refreshTree, retargetTab],
+    [renameNote, renameOpenNote, refreshTree, retargetTab],
   );
 
   // Rendered into the tab strip's trailing slot (both the with-tabs and the

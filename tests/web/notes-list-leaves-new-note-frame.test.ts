@@ -83,6 +83,25 @@ describe('the notes list and a New note press', () => {
     expect(draws).toBe(1); // the new props' own draw
   });
 
+  it('is handed the same functions whatever note is open (a new one draws every row again)', () => {
+    const page = readFileSync(new URL('../../web/src/pages/NotesPage.tsx', import.meta.url), 'utf8');
+    const depsOf = (name: string): string[] => {
+      const from = page.indexOf(`const ${name} = use`);
+      if (from < 0) return []; // from a hook or a module
+      const end = /\n {2}\}, \[([^\]]*)\]\);|\n {4}\[([^\]]*)\],\n {2}\);|^[^\n]*\}, \[([^\]]*)\]\);/.exec(page.slice(from))!;
+      return (end[1] ?? end[2] ?? end[3] ?? '').split(',').map((d) => d.trim()).filter(Boolean);
+    };
+    const reach = (name: string, seen = new Set<string>()): Set<string> => {
+      for (const d of depsOf(name)) if (!seen.has(d)) { seen.add(d); reach(d, seen); }
+      return seen;
+    };
+    const drawn = page.slice(page.indexOf('<NotesTreePanel\n'), page.indexOf('/>', page.indexOf('<NotesTreePanel\n')));
+    const handed = [...drawn.matchAll(/\bon\w+=\{(\w+)\}/g)].map((m) => m[1]!);
+    expect(handed).toContain('handleSelect');
+    expect(reach('handleSelect')).toContain('openInTab');
+    for (const name of handed) for (const d of ['activePath', 'activeTab', 'activeNotePath', 'tabs', 'protection', 'noteConvs']) expect([...reach(name)], name).not.toContain(d);
+  });
+
   it('the free name is found from the files that can hold it, sorted out before the click', () => {
     const vault = [...Array.from({ length: 500 }, (_, i) => `Folder ${i % 20}/Made up ${i}.md`), 'untitled.md', 'Folder 1/Untitled.md', 'Untitled things/Plan.md', 'UNTITLED 1.PNG'];
     expect(likeUntitled(vault)).toEqual(['untitled.md', 'Folder 1/Untitled.md', 'UNTITLED 1.PNG']);
