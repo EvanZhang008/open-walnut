@@ -89,6 +89,22 @@ describe('a lead and the projects it leads: every reader agrees', () => {
     expect(standsAbove(task('other', { project: 'Meadow', org_role: 'lead' }), a, all), 'another VP').toBe(false)
   })
 
+  it('a closed lead stands above none of its projects\' tasks, whichever way it led them', () => {
+    const t = task('t', { project: 'Inbox' })
+    for (const led of [{ project: 'Inbox' }, { project: 'Orchard', org_leads: ['Inbox'] }]) {
+      const lead = task('vp', { ...led, org_role: 'lead' })
+      const closed = { ...lead, phase: 'COMPLETE', status: 'done' } as Task
+      expect(standsAbove(lead, t, [lead, t])).toBe(true)
+      expect(standsAbove(closed, t, [closed, t])).toBe(false)
+    }
+  })
+
+  it('an org role nobody decided on is no lead\'s team', () => {
+    const lead = task('vp', { project: 'Inbox', org_role: 'lead' })
+    const t = task('t', { project: 'Inbox', org_role: 'some-new-role' as never })
+    expect(standsAbove(lead, t, [lead, t])).toBe(false)
+  })
+
   it('a blank project on a lead is no project, and a task that is no lead leads none', () => {
     expect([...ledProjectKeys({ project: '', org_role: 'lead', org_leads: ['Seeds', ' '] })]).toEqual(['seeds'])
     expect([...ledProjectKeys({ project: 'Garden', org_leads: ['Seeds'] })]).toEqual([])

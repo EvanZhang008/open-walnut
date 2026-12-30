@@ -21,7 +21,7 @@
  * task is shown his words there, and one he wrote after the ask appeared refuses the answer until
  * it passes them back in user_words (user-spoke.ts).
  */
-import { tasksByIdOf } from '../task-tree-index.js';
+import { taskIsOpen, tasksByIdOf } from '../task-tree-index.js';
 import { log } from '../../logging/index.js';
 import { needsUsersWords } from '../approval-kinds.js';
 import { settlerFor, SettleError, type SettledVia } from './ask-settle.js';
@@ -121,7 +121,7 @@ async function askPutAt(target: Task, where: AskWhere): Promise<string | null> {
   return decisionSinceOf(target.status_report);
 }
 
-/** Whether `caller` stands above `target`: a task it is under, Main, or a lead or VP whose team holds it. Pure. */
+/** Whether `caller` stands above `target`: a task it is under, Main, or an open lead or VP whose team holds it (a closed one leads nothing). Pure. */
 export function standsAbove(caller: Task, target: Task, everything: readonly Task[]): boolean {
   if (caller.id === target.id) return false;
   if (caller.org_role === 'main') return true;
@@ -131,7 +131,7 @@ export function standsAbove(caller: Task, target: Task, everything: readonly Tas
     if (cur.id === caller.id) return true;
     cur = cur.parent_task_id ? byId.get(cur.parent_task_id) : undefined;
   }
-  return caller.org_role === 'lead' && briefTeam(caller, everything).some((t) => t.id === target.id);
+  return caller.org_role === 'lead' && taskIsOpen(caller) && briefTeam(caller, everything).some((t) => t.id === target.id);
 }
 
 /** Whether an answer for the user may be delivered as a message, or why it is only recorded. */
@@ -425,22 +425,22 @@ export async function tellFoldAnswered(task: Pick<Task, 'id' | 'title'>, fold: S
   const told = await noteToLiveSession(self, 'your ask was answered in a teammate', body);
   if (told) await follows();
   if (told) log.task.info('same-ask: a teammate told its folded ask was answered', { taskId: task.id, holder: fold.id });
-  return told;
+  return !!told;
 }
 
 /**
  * A Walnut note into the task's live session (its CLI running or idle), which starts a turn there:
  * the task carries on with an answer the user already gave. A stopped session is never resumed for
- * it and a finished task never reopened (answerReach): false, and the caller says where the task
- * reads it instead. `note`: the envelope's one-line reason. True when the row was stored.
+ * it and a finished task never reopened (answerReach): null, and the caller says where the task
+ * reads it instead. `note`: the envelope's one-line reason. The session the row was stored for, else null.
  */
-export async function noteToLiveSession(task: Pick<Task, 'id' | 'phase'>, note: string, body: string): Promise<boolean> {
+export async function noteToLiveSession(task: Pick<Task, 'id' | 'phase'>, note: string, body: string): Promise<string | null> {
   const { getSessionsForTask } = await import('../session-tracker.js');
   const { pickDeliverySession } = await import('../routines/session-target.js');
   const sessions = (await getSessionsForTask(task.id).catch(() => [])).filter((s) => !s.archived && isLiveSessionStatus(s.process_status));
-  if (!answerReach(task, sessions).wakes) return false;
+  if (!answerReach(task, sessions).wakes) return null;
   const target = pickDeliverySession(sessions);
-  if (!target) return false;
+  if (!target) return null;
   const guard = await liveSendGuard(await liveDelivery(target.claudeSessionId));
   const { buildWalnutMessage } = await import('../peers/walnut-message-tag.js');
   const { sendMessageToSession } = await import('../session-message-queue.js');
@@ -449,8 +449,8 @@ export async function noteToLiveSession(task: Pick<Task, 'id' | 'phase'>, note: 
     await sendMessageToSession(target.claudeSessionId, buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut', note }, body }), { source: WAIT_UNTIL_SEND_SOURCE, taskId: task.id, ...guard });
   } catch (err) {
     // Stopped meanwhile.
-    if (await notDeliveredLive(err)) return false;
+    if (await notDeliveredLive(err)) return null;
     throw err;
   }
-  return true;
+  return target.claudeSessionId;
 }

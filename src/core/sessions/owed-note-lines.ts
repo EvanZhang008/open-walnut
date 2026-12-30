@@ -35,12 +35,14 @@ export async function maySettleNoteHold(task: Task, callerTaskId: string): Promi
   return !!caller && standsAbove(caller, task, all);
 }
 
-/** The lead a note-lines hold is told to, by name, for a refusal that says who settles it. */
+/** The lead a note-lines hold is told to, by name, for a refusal that says who settles it: one maySettleNoteHold lets through, never a follower it then refuses. */
 export async function noteHoldLead(task: Task): Promise<Task | undefined> {
   const { listTasks } = await import('../task-manager.js');
   const { followContext, statusFollowersOf } = await import('./status-push.js');
-  const { byId, vpOf, main } = await followContext(await listTasks());
-  return statusFollowersOf(task, byId, vpOf, main).find((t) => t.phase !== 'COMPLETE' && t.org_role !== 'main');
+  const { standsAbove } = await import('./ask-answer.js');
+  const all = await listTasks();
+  const { byId, vpOf, main } = await followContext(all);
+  return statusFollowersOf(task, byId, vpOf, main).find((t) => t.phase !== 'COMPLETE' && t.org_role !== 'main' && standsAbove(t, task, all));
 }
 
 /** Tasks whose lead is being told now, and the close that came meanwhile: its lines are looked at after. */
@@ -81,13 +83,14 @@ async function tellOnce(task: Task, items: readonly string[], closerTaskId: stri
   const { openOwed } = await import('../peers/structured-reply.js');
   const hold = openOwed((await getTask(task.id)).result_report);
   if (!hold?.fromNote) return null;
-  const { followContext, followerSession, statusFollowersOf } = await import('./status-push.js');
-  const { noteToLiveSession } = await import('./ask-answer.js');
+  const { followContext, statusFollowersOf } = await import('./status-push.js');
+  const { noteToLiveSession, standsAbove } = await import('./ask-answer.js');
   const { getSessionsForTask } = await import('../session-tracker.js');
   const { mayShareTaskContext } = await import('../router/context-sharing.js');
-  const { byId, vpOf, main } = await followContext(await listTasks());
+  const all = await listTasks();
+  const { byId, vpOf, main } = await followContext(all);
   for (const lead of statusFollowersOf(task, byId, vpOf, main)) {
-    if (lead.id === closerTaskId || lead.phase === 'COMPLETE' || lead.org_role === 'main') continue;
+    if (lead.id === closerTaskId || lead.phase === 'COMPLETE' || lead.org_role === 'main' || !standsAbove(lead, task, all)) continue;
     if (!await mayShareTaskContext(task.id, lead.id)) continue;
     const before = hold.lead_told?.id === lead.id ? hold.lead_told : undefined;
     // Read by a session that is still the lead's: only then is a line known to it.
@@ -101,11 +104,12 @@ async function tellOnce(task: Task, items: readonly string[], closerTaskId: stri
       'They are not on his Needs you. You stand above it, so they are yours to settle: if a line is done or not his, settle it (task_not_done_settle with a note, or task_complete with force and a reason);',
       'if one really is his (an outward step, spending, credentials, permissions, a delete, a hard-to-reverse step, a fact only he has), put it before him as an ask that names its kind.',
     ].join('\n');
-    const sid = (await followerSession(lead.id))?.claudeSessionId;
-    if (!await noteToLiveSession(lead, 'a close was held by note lines naming the user', body)) continue;
+    // The session it went to, not the one a status line would pick: those lines are known there alone.
+    const sid = await noteToLiveSession(lead, 'a close was held by note lines naming the user', body);
+    if (!sid) continue;
     await updateTaskRaw(task.id, (cur) => {
       const r = cur.result_report;
-      return r && openOwed(r)?.fromNote ? { result_report: { ...r, owed: { ...r.owed!, lead_told: { id: lead.id, ...(sid ? { sid } : {}), items: [...items] } } } } : null;
+      return r && openOwed(r)?.fromNote ? { result_report: { ...r, owed: { ...r.owed!, lead_told: { id: lead.id, sid, items: [...items] } } } } : null;
     }, { source: 'result-report', push: false });
     log.task.info('note-lines hold: its lead told', { taskId: task.id, lead: lead.id, items: fresh.length });
     return lead.id;

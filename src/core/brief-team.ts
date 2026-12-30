@@ -4,6 +4,7 @@
  * there the two were in one import cycle (tests/core/dynamic-import-cycle-ratchet.test.ts).
  */
 import { ledProjectKeys, projectKey } from './inbox-project.js';
+import type { OrgRole } from './types.js';
 
 /** The fields the Brief's team is read from. */
 export interface BriefTask {
@@ -20,6 +21,13 @@ export interface BriefTask {
 }
 
 /**
+ * Whether a task of each org role is its project lead's team. A router lives in the Inbox and stands
+ * beside the VPs (org-autostart.ts), so leading the Inbox puts no one above it. Every role is named: a
+ * new one does not compile until someone decides it, and one an older build does not know is no one's team.
+ */
+const IN_PROJECT_TEAM: Record<OrgRole, boolean> = { lead: true, main: false, router: false };
+
+/**
  * The work a Brief is about. A lead's: every task in the projects it leads and every task below
  * it. Main's: the leads and every task below Main. Never the owner itself.
  */
@@ -34,12 +42,11 @@ export function briefTeam<T extends BriefTask>(owner: BriefTask, tasks: readonly
     }
     return false;
   };
-  // The Inbox too, when this lead leads it (inbox-project.ts ledProjectKeys). A router lives in the Inbox
-  // and stands beside the VPs (org-autostart.ts): leading the Inbox puts no one above it.
+  // The Inbox too, when this lead leads it (inbox-project.ts ledProjectKeys).
   const projects = ledProjectKeys(owner);
   // A plugin's own task (Task.plugin_only) is no one's team: the Brief never names it.
   return tasks.filter((t) => t.id !== owner.id && !t.plugin_only && (
     below(t)
-    || (owner.org_role === 'main' ? t.org_role === 'lead' : projects.has(projectKey(t.project)) && t.org_role !== 'main' && t.org_role !== 'router')
+    || (owner.org_role === 'main' ? t.org_role === 'lead' : projects.has(projectKey(t.project)) && (!t.org_role || IN_PROJECT_TEAM[t.org_role as OrgRole] === true))
   ));
 }

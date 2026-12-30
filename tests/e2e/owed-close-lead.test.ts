@@ -163,6 +163,38 @@ describe('a VP the user put the Inbox under stands above its tasks like any proj
     await syncUserStatuses(null)
     expect((await getTask(asking.task.id)).user_status?.state).not.toBe('needs')
   }, 60_000)
+
+  it('a question of a kind only the user decides still needs his words from it', async () => {
+    const vp = await vpOf('Inbox')
+    const { task } = await withSession('Inbox purchase', 'Inbox')
+    await updateTaskRaw(task.id, {
+      phase: 'NEED_ACTION', status_report: { state: 'needs', ask: 'Buy the larger greenhouse?', at: new Date().toISOString(), ask_own: { kind: 'spending', why: 'It costs money.' } },
+    } as never, { emitEvent: true })
+    await syncUserStatuses(null)
+    const res = await answerAsk(task, vp.sid, 'Yes, buy it.')
+    expect(res.status).toBe(409)
+    expect(await res.json()).toMatchObject({ error: { code: 'user_words' } })
+    await syncUserStatuses(null)
+    expect((await getTask(task.id)).user_status?.state).toBe('needs')
+  }, 60_000)
+
+  it('the lead a refusal names is one the settle then lets through', async () => {
+    const { maySettleNoteHold, noteHoldLead } = await import('../../src/core/sessions/owed-note-lines.js')
+    await vpOf('Inbox')
+    const kinds: Array<[string, Partial<Task>, boolean]> = [
+      ['a task', {}, true],
+      ['a router, which stands beside the VPs', { org_role: 'router' }, false],
+      ['a plugin\'s own task', { plugin_only: 'practice' } as Partial<Task>, false],
+    ]
+    for (const [name, extra, led] of kinds) {
+      const { id } = (await addTask({ title: `Inbox kind ${++n}`, project: 'Inbox' })).task
+      await updateTaskRaw(id, extra as never)
+      const task = await getTask(id)
+      const lead = await noteHoldLead(task)
+      expect(!!lead, name).toBe(led)
+      if (lead) expect(await maySettleNoteHold(task, lead.id), name).toBe(true)
+    }
+  }, 60_000)
 })
 
 describe('an answer given in the user\'s place to the held ask ends the hold', () => {

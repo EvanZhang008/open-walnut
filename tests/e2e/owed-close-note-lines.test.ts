@@ -14,13 +14,13 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-owed-close-note-lines'))
 /** While set, a note into a live session is kept here and its session stays as it is: with no CLI a delivery ends it. */
-const caught = vi.hoisted(() => ({ notes: null as null | Array<{ to: string; body: string }> }))
+const caught = vi.hoisted(() => ({ notes: null as null | Array<{ to: string; body: string }>, sid: '' }))
 vi.mock('../../src/core/sessions/ask-answer.js', async (load) => {
   const real = await load<typeof import('../../src/core/sessions/ask-answer.js')>()
   return { ...real, noteToLiveSession: async (...a: Parameters<typeof real.noteToLiveSession>) => {
     if (!caught.notes) return real.noteToLiveSession(...a)
     caught.notes.push({ to: a[0].id, body: a[2] })
-    return true
+    return caught.sid
   } }
 })
 
@@ -194,6 +194,7 @@ describe('a hold made only of the note\'s own lines is not his Needs you', () =>
     const notes: Array<{ to: string; body: string }> = caught.notes = []
     try {
       const lead = await worker()
+      caught.sid = lead.sid
       const { task, sid } = await worker()
       await updateTask(task.id, { parent_task_id: lead.task.id })
       await updateTaskRaw(task.id, { note: NOTE('You: choose the seeds for the tomato beds') }, { emitEvent: true })
@@ -235,6 +236,7 @@ describe('a hold made only of the note\'s own lines is not his Needs you', () =>
       const next = `${lead.sid}-next`
       await createSessionRecord(next, lead.task.id, 'NoteLines')
       await updateSessionRecord(next, { process_status: 'idle' })
+      caught.sid = next
       await close()
       await told(4)
       // Settled, then held again later: a new hold, which is news.
@@ -244,6 +246,19 @@ describe('a hold made only of the note\'s own lines is not his Needs you', () =>
       await told(5)
       expect(notes.map((x) => x.to)).toEqual(Array(5).fill(lead.task.id))
     } finally { spy.mockRestore(); caught.notes = null }
+  }, 60_000)
+
+  it('the hold names the session its lead was told in, as the delivery says it', async () => {
+    caught.notes = []
+    caught.sid = 'sess-the-one-it-went-to'
+    try {
+      const lead = await worker()
+      const { task, sid } = await worker()
+      await updateTask(task.id, { parent_task_id: lead.task.id })
+      await updateTaskRaw(task.id, { note: NOTE('You: choose the seeds for the bean rows') }, { emitEvent: true })
+      expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, {}, sid)).status).toBe(409)
+      await expect.poll(async () => (await getTask(task.id)).result_report?.owed?.lead_told?.sid, { timeout: 10_000 }).toBe('sess-the-one-it-went-to')
+    } finally { caught.notes = null }
   }, 60_000)
 
   it('a lead\'s own close is told to nobody else', async () => {
