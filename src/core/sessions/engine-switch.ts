@@ -102,6 +102,11 @@ function signInRefusal(err: unknown, after?: string): { words: Error; as: Engine
   return { words: new Error(words), as: new EngineSwitchError(words, 409, SIGN_IN_REQUIRED, { signIn: signIn.signIn }) };
 }
 
+/** Why a move off a host that is away is refused; the check before a move says the same (transfer/move-check.ts). */
+export const notYetOffWords = (oldHost: string, why: string): string => `The task cannot move off ${oldHost} yet: ${clause(why)}.`;
+export const acpLostWords = (oldHost: string, engine: SessionRecord['engine']): string =>
+  `${oldHost} cannot be reached, and its ${engineCaps(engine).displayName} session there could not be stopped once it is back, so the task stays on it. Wait for ${oldHost}, or end that session there.`;
+
 export interface EngineSwitchRequest {
   taskId: string;
   engine: SessionEngine;
@@ -473,12 +478,12 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
   const fromGone = move && !getConnectedDaemonConnection(oldHost) ? await hostGone(oldHost, { target: host }) : null;
   if (fromGone && !fromGone.gone && fromGone.unreachable) {
     // Packing the work needs the old host; say why it may not go on without it (it was a 502).
-    throw new EngineSwitchError(`The task cannot move off ${oldHost} yet: ${clause(fromGone.why)}.`, 409, 'host_unreachable');
+    throw new EngineSwitchError(notYetOffWords(oldHost, fromGone.why), 409, 'host_unreachable');
   }
   const lost = fromGone?.gone ? { at: new Date().toISOString(), error: fromGone.error } : undefined;
   if (lost && isAcpEngine(old.engine)) {
     // Its host's ACP worker cannot be told to stop when the host comes back: two agents on one task.
-    throw new EngineSwitchError(`${oldHost} cannot be reached, and its ${engineCaps(old.engine).displayName} session there could not be stopped once it is back, so the task stays on it. Wait for ${oldHost}, or end that session there.`, 409, 'host_lost_acp');
+    throw new EngineSwitchError(acpLostWords(oldHost, old.engine), 409, 'host_lost_acp');
   }
   if (lost) log.session.warn('task move: the old host cannot be reached; the session is stopped here and the work goes on', { taskId: task.id, from: oldHost, to: host, error: lost.error });
   const blocker = await switchHostBlocker(host, engine);

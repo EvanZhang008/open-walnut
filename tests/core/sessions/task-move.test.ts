@@ -1367,6 +1367,22 @@ describe('task_move looks at the target before it touches the task (transfer/mov
     await expect(move(taskId)).resolves.toMatchObject({ state: 'done' });
   }, 120_000);
 
+  it('the check says what the move will answer about an old host that is away: not yet, never for an ACP engine, or without its files', async () => {
+    const look = (fromEngine: 'claude' | 'codex' = 'claude') => checkMove({ host: '__local__', fromHost: 'cloud', engine: 'claude', fromEngine });
+    const away = async () => ({ reachable: false, error: 'ssh: connect to host cloud: Operation timed out' });
+    try {
+      __setHostProbeForTesting(away, { lostSince: () => Date.now() - 20_000 });
+      expect(await look()).toMatchObject({ canMove: false, blockers: [{ code: 'host_unreachable', words: expect.stringContaining('cannot move off cloud yet') }] });
+      __setHostProbeForTesting(async (host) => (host === 'cloud' ? away() : { reachable: true }));
+      expect(await look('codex')).toMatchObject({ canMove: false, blockers: [{ code: 'host_lost_acp' }] });
+      const gone = await look();
+      expect(gone.canMove).toBe(true);
+      expect(gone.warnings).toContainEqual({ code: 'old_host_lost', words: expect.stringContaining('its files there do not come') });
+    } finally {
+      __setHostProbeForTesting(null);
+    }
+  }, 60_000);
+
   it('a host away for a moment refuses no move that only waits in line', async () => {
     const { taskId, sid } = await taskInSharedCheckout();
     __setTransferConnectionResolverForTesting(async (host) => (host === 'cloud' ? [] : [daemonFor(host)]));

@@ -21,7 +21,7 @@ import { clause, errClause } from '../../utils/format.js';
 import { thisMachine } from '../own-machine.js';
 import { interruptedByShutdown } from '../server-stopping.js';
 import { hostDisplayName } from '../hosts/host-display-name.js';
-import { engineCaps } from '../agents/engine-registry.js';
+import { engineCaps, isAcpEngine } from '../agents/engine-registry.js';
 import { SIGN_IN_REQUIRED } from '../../ops/own-refusal.js';
 import { LOCAL_HOST } from './planner.js';
 import { MOVE_MIN_FREE_BYTES } from './move-room.js';
@@ -29,8 +29,8 @@ import { setupCompared, setupGaps, type SetupGap } from './setup-diff.js';
 import type { HostLoadView } from '../hosts/host-loads.js';
 
 export type MoveFindingCode =
-  | 'host_unreachable' | 'engine_not_on_host' | 'engine_signed_out' | 'disk_full'
-  | 'engine_outdated' | 'disk_low' | 'host_busy' | 'setup'
+  | 'host_unreachable' | 'host_lost_acp' | 'engine_not_on_host' | 'engine_signed_out' | 'disk_full'
+  | 'old_host_lost' | 'engine_outdated' | 'disk_low' | 'host_busy' | 'setup'
   | 'sign_in_unknown' | 'load_unknown' | 'setup_unknown';
 
 export interface MoveFinding {
@@ -254,16 +254,35 @@ export async function setupLine(from: string, to: string, engine: SessionEngine,
   return `Not set up on ${await nameOf(to)}, though ${await nameOf(from)} has it: ${gaps.map((g) => g.words).join('; ')}. Settings, keys and sign-ins never move by themselves.`;
 }
 
-/** Everything known before the move, for whoever is about to ask for it. */
-export async function checkMove(req: { host: string; fromHost: string; engine: SessionEngine; cwd?: string }): Promise<MoveCheck> {
-  const [target, fromHostName, gaps] = await Promise.all([
-    targetFindings(req.host, req.engine), nameOf(req.fromHost), readSetupGaps(req.fromHost, req.host, req.engine, req.cwd),
+/** The host the task leaves, when it does not answer: the same verdict the move takes (engine-switch.ts switchFrom). */
+async function oldHostFindings(fromHost: string, host: string, engine: SessionEngine): Promise<Findings> {
+  const out: Findings = { blockers: [], warnings: [], unknown: [] };
+  const { hostGone, probeHost } = await import('../sessions/host-lost.js');
+  if ((await probeHost(fromHost)).reachable) return out;
+  const { acpLostWords, notYetOffWords } = await import('../sessions/engine-switch.js');
+  const from = await hostGone(fromHost, { target: host });
+  if (!from.gone) {
+    if (from.unreachable) out.blockers.push({ code: 'host_unreachable', words: notYetOffWords(fromHost, from.why) });
+  } else if (isAcpEngine(engine)) {
+    out.blockers.push({ code: 'host_lost_acp', words: acpLostWords(fromHost, engine) });
+  } else {
+    out.warnings.push({ code: 'old_host_lost', words: `${await nameOf(fromHost)} cannot be reached: the task goes on from Walnut's copy of its conversation, and its files there do not come.` });
+  }
+  return out;
+}
+
+/** Everything known before the move, for whoever is about to ask for it. `fromEngine`: what the task runs on now. */
+export async function checkMove(req: { host: string; fromHost: string; engine: SessionEngine; fromEngine?: SessionEngine; cwd?: string }): Promise<MoveCheck> {
+  const [to, from, fromHostName, gaps] = await Promise.all([
+    targetFindings(req.host, req.engine), oldHostFindings(req.fromHost, req.host, req.fromEngine ?? req.engine),
+    nameOf(req.fromHost), readSetupGaps(req.fromHost, req.host, req.engine, req.cwd),
   ]);
-  const warnings = [...target.warnings];
+  const target = { ...to, blockers: [...from.blockers, ...to.blockers] };
+  const warnings = [...from.warnings, ...target.warnings];
   const unknown = [...target.unknown];
   if (gaps?.length) {
     warnings.push({ code: 'setup', words: `${target.hostName} lacks what the task has on ${fromHostName}: ${gaps.map((g) => g.words).join('; ')}.`, gaps });
-  } else if (!gaps && !target.blockers.some((b) => b.code === 'host_unreachable')) {
+  } else if (!gaps && !to.blockers.some((b) => b.code === 'host_unreachable')) {
     unknown.push({ code: 'setup_unknown', words: `What ${target.hostName} is set up with could not be compared with ${fromHostName}.` });
   }
   if (!setupCompared(req.engine)) {

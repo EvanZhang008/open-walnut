@@ -73,7 +73,7 @@ async function answerCheck(req: Request, res: Response, asked: unknown, askedEng
   }
   const engine = typeof askedEngine === 'string' && isKnownEngine(askedEngine) ? askedEngine as SessionEngine : resolveEngine(found.conversation.engine)
   const { checkMove } = await import('../../core/transfer/move-check.js')
-  res.json({ taskId: found.task.id, ...(await checkMove({ host, fromHost, engine, ...(found.conversation.cwd ? { cwd: found.conversation.cwd } : {}) })) })
+  res.json({ taskId: found.task.id, ...(await checkMove({ host, fromHost, engine, fromEngine: resolveEngine(found.conversation.engine), ...(found.conversation.cwd ? { cwd: found.conversation.cwd } : {}) })) })
 }
 
 taskMoveV1Router.use('/tasks/:id/move-check', followerRefused)

@@ -3397,8 +3397,10 @@ directory on that host.
   taskId, host, hostName, fromHost, fromHostName, engine, checkedAt, canMove, blockers,
   warnings, unknown }`: what the move would meet, asked before it; it changes nothing.
   Each entry is `{ code, words, commands?, overridable?, gaps?, signIn? }`. `blockers`
-  (the move is refused): `host_unreachable`, `engine_not_on_host`, `engine_signed_out`,
-  `disk_full`. `warnings` (it goes ahead): `host_busy`, `disk_low`, `engine_outdated`,
+  (the move is refused): `host_unreachable` (the new host, or the old one away for only a
+  moment), `host_lost_acp`, `engine_not_on_host`, `engine_signed_out`,
+  `disk_full`. `warnings` (it goes ahead): `old_host_lost` (its files there do not come),
+  `host_busy`, `disk_low`, `engine_outdated`,
   `setup` with `gaps: [{ kind, names, state?, words }]`, what the task has now and that
   host lacks (`kind`: `mcp`, `mcp_folder`, `instructions`, `rules`, `hooks`, `plugins`,
   `skills`, `agents`, `commands`, `env`, `login`, `tools`; names only, never a value).
