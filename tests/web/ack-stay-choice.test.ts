@@ -13,6 +13,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { parseHTML } from 'linkedom'
 import { createElement, act, useContext, useLayoutEffect } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
+import { pageFrames, pressed } from './page-frames'
 
 vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: (id: string) => id === 'threads_ack_stays', experimentalOn: () => false }))
 
@@ -81,6 +82,7 @@ beforeAll(() => {
   g.document = dom.document
   g.Node = dom.window.Node
   g.IS_REACT_ACT_ENVIRONMENT = true
+  pageFrames(g)
 })
 beforeEach(() => {
   vi.useFakeTimers({ now: T0 })
@@ -98,13 +100,13 @@ describe('his choice on a decision', () => {
     const t = decision('th-basil0000001')
     await draw([t])
     let done: ((ok: boolean) => void) | undefined
-    await act(async () => { done = out!.state.leave!(t.id, 'choice', NOW, 'card-1') })
+    await pressed(() => { done = out!.state.leave!(t.id, 'choice', NOW, 'card-1') })
     expect(leave).toHaveBeenCalledWith(t.id, 'choice', NOW, undefined, undefined, undefined)
     expect(cardGreyed(out!.greyed, t.id)).toBe(true)
     expect(choseWordOf(out!.greyed, t.id)).toBe(choseWord(NOW))
     expect(out!.greyed.deadline).toBe(T0 + ACK_STAY_MS)
     // The server files his words: the thread at work, his message on it. No news: the card drawn as at his click.
-    await act(async () => { done!(true) })
+    await pressed(() => { done!(true) })
     await draw([filed(t, NOW)])
     expect(cardGreyed(out!.greyed, t.id)).toBe(true)
     expect(drawn(t.id)!.state).toBe('needs')
@@ -118,7 +120,7 @@ describe('his choice on a decision', () => {
   it('ends the stay early only for something newer for him', async () => {
     const t = decision('th-basil0000002')
     await draw([t])
-    await act(async () => { out!.state.leave!(t.id, 'choice', NOW, 'card-1') })
+    await pressed(() => { out!.state.leave!(t.id, 'choice', NOW, 'card-1') })
     await draw([filed(t, NOW)])
     expect(cardGreyed(out!.greyed, t.id)).toBe(true)
     await draw([answered(filed(t, NOW))])
@@ -128,7 +130,7 @@ describe('his choice on a decision', () => {
   it('greys the decision box alone when another answer on the card is still unread: the whole card greys only when nothing else on it is unread (2026-12-24)', async () => {
     const t = decision('th-basil0000003', true)
     await draw([t])
-    await act(async () => { out!.state.leave!(t.id, 'choice', NOW, 'card-1')(true, undefined) })
+    await pressed(() => { out!.state.leave!(t.id, 'choice', NOW, 'card-1')(true, undefined) })
     expect(leave, 'his choice names no other box: the server reads the decision alone').toHaveBeenCalledWith(t.id, 'choice', NOW, undefined, undefined, undefined)
     expect(cardGreyed(out!.greyed, t.id), 'never the whole card').toBe(false)
     expect(boxGreyed(out!.greyed, t.id, DECISION_BOX)).toBe(true)
@@ -148,26 +150,26 @@ describe('his choice on a decision', () => {
     const box = { id: t.messages[1]!.id, at: iso(-12) }
     await draw([t], false, { [t.id]: [box] })
     let done: ((ok?: boolean) => void) | undefined
-    await act(async () => { done = out!.state.hold!(t.id, 'answer', 'Wait two weeks') })
+    await pressed(() => { done = out!.state.hold!(t.id, 'answer', 'Wait two weeks') })
     expect(cardGreyed(out!.greyed, t.id), 'never the whole card').toBe(false)
     expect(boxGreyed(out!.greyed, t.id, DECISION_BOX), 'the letter box greyed').toBe(true)
     expect(choseWordOf(out!.greyed, t.id, DECISION_BOX)).toBe(choseWord('Wait two weeks'))
     expect(boxGreyed(out!.greyed, t.id, box.id), 'the unread box still his, its Acknowledge live').toBe(false)
-    await act(async () => { done!(true) })
+    await pressed(() => { done!(true) })
     // His Acknowledge on that box, during the stay, greys it too: the card is his to read.
-    await act(async () => { await out!.state.update(t.id, { ack_answers: [box] }, 'card-1', { box: box.id }) })
+    await pressed(() => out!.state.update(t.id, { ack_answers: [box] }, 'card-1', { box: box.id }))
     expect(boxGreyed(out!.greyed, t.id, box.id)).toBe(true)
     await advance(ACK_STAY_MS)
     // Nothing else waiting: his answer greys the whole card, as before.
     const u = decision('th-basil0000016')
     await draw([u], false, { [u.id]: [] })
-    await act(async () => { out!.state.hold!(u.id, 'answer', 'Wait two weeks') })
+    await pressed(() => { out!.state.hold!(u.id, 'answer', 'Wait two weeks') })
     expect(cardGreyed(out!.greyed, u.id)).toBe(true)
     // A typed reply on the thread's own decision of a card with an unread box follows the same rule (2026-12-24).
     await advance(ACK_STAY_MS)
     const v = decision('th-basil0000017', true)
     await draw([v], false, { [v.id]: [{ id: v.messages[1]!.id, at: iso(-12) }] })
-    await act(async () => { out!.state.hold!(v.id, 'reply', 'Plant half now') })
+    await pressed(() => { out!.state.hold!(v.id, 'reply', 'Plant half now') })
     expect(cardGreyed(out!.greyed, v.id)).toBe(false)
     expect(boxGreyed(out!.greyed, v.id, DECISION_BOX)).toBe(true)
     expect(boxGreyed(out!.greyed, v.id, v.messages[1]!.id), 'the unread box still his').toBe(false)
@@ -177,8 +179,8 @@ describe('his choice on a decision', () => {
     const t = decision('th-basil0000004')
     await draw([t])
     let done: ((ok: boolean) => void) | undefined
-    await act(async () => { done = out!.state.leave!(t.id, 'choice', NOW, 'card-1') })
-    await act(async () => { done!(false) })
+    await pressed(() => { done = out!.state.leave!(t.id, 'choice', NOW, 'card-1') })
+    await pressed(() => { done!(false) })
     expect(out!.greyed.stays.size).toBe(0)
     expect(settle).toHaveBeenCalledWith(false, undefined, undefined)
   })
@@ -188,19 +190,19 @@ describe('his choice on a decision', () => {
     await draw([t], false)
     expect(out!.state.leave).toBeUndefined()
     let undo: (() => void) | undefined
-    await act(async () => { undo = out!.state.hold!(t.id, 'reply', 'Plant half now, half in two weeks') })
+    await pressed(() => { undo = out!.state.hold!(t.id, 'reply', 'Plant half now, half in two weeks') })
     expect(cardGreyed(out!.greyed, t.id)).toBe(true)
     expect(choseWordOf(out!.greyed, t.id)).toBe(REPLIED_WORD)
     await draw([filed(t, 'Plant half now, half in two weeks')], false)
     expect(cardGreyed(out!.greyed, t.id)).toBe(true)
-    await act(async () => { undo!() })
+    await pressed(() => { undo!() })
     expect(out!.greyed.stays.size).toBe(0)
   })
 
   it('the card of a task below stays drawn, greyed, when its row leaves the lead\'s list', async () => {
     const t = decision('th-basil0000006', false, 'task-below-1')
     await draw([t])
-    await act(async () => { out!.state.leave!(t.id, 'choice', NOW, 'card-1')(true, undefined) })
+    await pressed(() => { out!.state.leave!(t.id, 'choice', NOW, 'card-1')(true, undefined) })
     expect(cardGreyed(out!.greyed, t.id)).toBe(true)
     await draw([])
     expect(drawn(t.id)?.state).toBe('needs')
@@ -211,7 +213,7 @@ describe('his choice on a decision', () => {
   it('a card of a task below with an answer still unread greys its decision box and stays drawn as at his press when its row leaves the lead\'s list', async () => {
     const t = decision('th-basil0000008', true, 'task-below-1')
     await draw([t])
-    await act(async () => { out!.state.leave!(t.id, 'choice', NOW, 'card-1')(true, undefined) })
+    await pressed(() => { out!.state.leave!(t.id, 'choice', NOW, 'card-1')(true, undefined) })
     expect(boxGreyed(out!.greyed, t.id, DECISION_BOX)).toBe(true)
     expect(cardGreyed(out!.greyed, t.id), 'the answer is still his to read').toBe(false)
     // His words filed on the task below: the lead's list holds the thread no more.
@@ -226,7 +228,7 @@ describe('his choice on a decision', () => {
     for (const owner of [undefined, 'task-below-1']) {
       const t = decision(owner ? 'th-basil0000009' : 'th-basil0000010', true, owner)
       await draw([t])
-      await act(async () => { out!.state.leave!(t.id, 'choice', NOW, 'card-1') })
+      await pressed(() => { out!.state.leave!(t.id, 'choice', NOW, 'card-1') })
       await draw([filedRead(t, NOW)])
       expect(boxGreyed(out!.greyed, t.id, DECISION_BOX), `${owner ?? 'own'}: the decision box greyed`).toBe(true)
       expect(drawn(t.id), `${owner ?? 'own'}: drawn as at his press`).toEqual(t)
@@ -241,20 +243,20 @@ describe('his choice on a decision', () => {
     // Its answers all read on the row, but a node update box on the card still carries its Acknowledge: it stays his to read.
     const t = decision('th-basil0000011')
     await draw([t], true, { [t.id]: [{ id: 'description', at: iso(-11) }] })
-    await act(async () => { out!.state.leave!(t.id, 'choice', NOW, 'card-1') })
+    await pressed(() => { out!.state.leave!(t.id, 'choice', NOW, 'card-1') })
     expect(cardGreyed(out!.greyed, t.id), 'not the whole card: a live Acknowledge is left in it').toBe(false)
     expect(boxGreyed(out!.greyed, t.id, DECISION_BOX)).toBe(true)
     await advance(ACK_STAY_MS)
     // The status list says an answer is unread, though the card noted no key of it: never greyed over (2026-12-25, a whole card greyed with an update unread on it).
     const u = decision('th-basil0000012', true)
     await draw([u], true, { [u.id]: [] })
-    await act(async () => { out!.state.leave!(u.id, 'choice', NOW, 'card-1') })
+    await pressed(() => { out!.state.leave!(u.id, 'choice', NOW, 'card-1') })
     expect(cardGreyed(out!.greyed, u.id)).toBe(false)
     expect(boxGreyed(out!.greyed, u.id, DECISION_BOX)).toBe(true)
     await advance(ACK_STAY_MS)
     const w = decision('th-basil0000018')
     await draw([w], true, { [w.id]: [] })
-    await act(async () => { out!.state.leave!(w.id, 'choice', NOW, 'card-1') })
+    await pressed(() => { out!.state.leave!(w.id, 'choice', NOW, 'card-1') })
     expect(cardGreyed(out!.greyed, w.id)).toBe(true)
     expect(choseWordOf(out!.greyed, w.id)).toBe(choseWord(NOW))
   })
@@ -262,7 +264,7 @@ describe('his choice on a decision', () => {
   it('a card greyed whole by his choice stays so when the list holds it out of his view and then lists it again, nothing newer for him on it', async () => {
     const t = decision('th-basil0000014', false, 'task-below-1')
     await draw([t])
-    await act(async () => { out!.state.leave!(t.id, 'choice', NOW, 'card-1') })
+    await pressed(() => { out!.state.leave!(t.id, 'choice', NOW, 'card-1') })
     await draw([filed(t, NOW)])
     await draw([{ ...filed(t, NOW), state: 'answered' } as Thread])
     expect(cardGreyed(out!.greyed, t.id)).toBe(true)
@@ -273,16 +275,16 @@ describe('his choice on a decision', () => {
     const t = decision('th-basil0000013', true)
     const box = { id: t.messages[1]!.id, at: iso(-12) }
     await draw([t], true, { [t.id]: [box] })
-    await act(async () => { await out!.state.update(t.id, { ack_answers: [box] }, 'card-1', { box: box.id }) })
+    await pressed(() => out!.state.update(t.id, { ack_answers: [box] }, 'card-1', { box: box.id }))
     expect(boxGreyed(out!.greyed, t.id, box.id)).toBe(true)
-    await act(async () => { out!.state.leave!(t.id, 'choice', NOW, 'card-1') })
+    await pressed(() => { out!.state.leave!(t.id, 'choice', NOW, 'card-1') })
     expect(cardGreyed(out!.greyed, t.id)).toBe(true)
   })
 
   it('a Follow up or a Snooze through leave is no choice: the card is passed on as before', async () => {
     const t = decision('th-basil0000007')
     await draw([t])
-    await act(async () => { out!.state.leave!(t.id, 'follow-up', 'More mulch?', 'card-1') })
+    await pressed(() => { out!.state.leave!(t.id, 'follow-up', 'More mulch?', 'card-1') })
     expect(leave).toHaveBeenCalledWith(t.id, 'follow-up', 'More mulch?', 'card-1', undefined, undefined)
     expect(out!.greyed.stays.size).toBe(0)
   })

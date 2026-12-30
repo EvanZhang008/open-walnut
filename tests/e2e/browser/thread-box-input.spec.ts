@@ -493,9 +493,10 @@ test('his words filed under the card\'s last unread box: that box "Replied", nev
   await expect(f, 'he is in its field').toHaveAttribute('data-group', group!)
   await expect(fieldOf(f)).toBeFocused()
   // After a send the focus stays in the field till he presses somewhere (web/src/utils/composer-caret-keep.ts), and the card stands on the list's middle line: he scrolls on, till it is out of view.
-  const stood = await f.evaluate((el) => { let b: Element | null = el; while (b && !/auto|scroll/.test(getComputedStyle(b).overflowY)) b = b.parentElement; const r = b!.getBoundingClientRect(); return { top: b!.scrollTop, x: r.left + r.width / 2, y: r.top + 60 } })
+  const stood = await f.evaluate((el) => { let b: Element | null = el; while (b && !/auto|scroll/.test(getComputedStyle(b).overflowY)) b = b.parentElement; const r = b!.getBoundingClientRect(); return { top: b!.scrollTop, toEdge: r.bottom - el.getBoundingClientRect().top, x: r.left + r.width / 2, y: r.top + 60 } })
   await page.mouse.move(stood.x, stood.y)
-  await page.mouse.wheel(0, stood.top >= 900 ? -900 : 900)
+  expect(stood.top, 'the list has room to scroll the card, its last, out below').toBeGreaterThan(stood.toEdge)
+  await page.mouse.wheel(0, -stood.top)
   await expect(view.locator(`[data-testid="org-thread-group"][data-group="needs"] [data-testid="org-thread"][data-thread-id="${T.f}"]:not([data-copy])`)).toHaveCount(0, { timeout: 10_000 })
   const working = view.locator('[data-testid="org-thread-group"][data-group="working"]')
   await expect(working).toHaveCount(1)

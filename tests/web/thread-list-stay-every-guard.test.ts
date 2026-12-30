@@ -17,6 +17,7 @@ import fs from 'node:fs'
 import { parseHTML } from 'linkedom'
 import { createElement, act, useContext } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
+import { pageFrames, pressed } from './page-frames'
 import { blankCommentsAndLiterals } from '../helpers/source-literals'
 
 vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: (id: string) => id === 'threads_ack_stays', experimentalOn: () => false }))
@@ -168,6 +169,7 @@ beforeAll(() => {
   g.document = dom.document
   g.Node = dom.window.Node
   g.IS_REACT_ACT_ENVIRONMENT = true
+  pageFrames(g)
 })
 beforeEach(() => {
   vi.useFakeTimers({ now: T0 })
@@ -191,7 +193,7 @@ for (const atOnce of [true, false]) {
       const rows = [needs('th-apple000001', 'apple tree', -5), pear, needs('th-plum0000001', 'plum tree', -20)]
       const mid = rows[1]!
       await draw(rows, atOnce, LIST)
-      await act(async () => { await key.run(out!.state, mid) })
+      await pressed(() => key.run(out!.state, mid))
       // The server files it: the node's turn, or put aside till later.
       await draw([rows[0]!, filed(mid, key.how), rows[2]!], atOnce, LIST)
       expect(cardGreyed(out!.greyed, mid.id), 'greyed in place').toBe(true)
@@ -211,7 +213,7 @@ for (const atOnce of [true, false]) {
     it.each(KEYS.map((k) => [k.how, k] as const))('without the option, %s is not held (what `every` adds)', async (_how, key) => {
       const rows = [needs('th-apple000001', 'apple tree', -5), needs('th-pear0000001', 'pear tree', -10)]
       await draw(rows, atOnce, { seen: () => true })
-      await act(async () => { await key.run(out!.state, rows[1]!) })
+      await pressed(() => key.run(out!.state, rows[1]!))
       expect(cardGreyed(out!.greyed, rows[1]!.id)).toBe(false)
     })
   })
@@ -235,11 +237,11 @@ describe('his Undo of a Snooze on the Threads list', () => {
   it('takes the snooze off and puts the card back live in its place', async () => {
     const rows = [needs('th-apple000001', 'apple tree', -5), needs('th-pear0000001', 'pear tree', -10)]
     await draw(rows, true, LIST)
-    await act(async () => { await out!.state.update(rows[1]!.id, { snooze: iso(600) }, 'card-1') })
+    await pressed(() => out!.state.update(rows[1]!.id, { snooze: iso(600) }, 'card-1'))
     await draw([rows[0]!, filed(rows[1]!, 'snooze')], true, LIST)
     expect(cardGreyed(out!.greyed, rows[1]!.id)).toBe(true)
     update.mockClear()
-    await act(async () => { undo!(rows[1]!.id); await Promise.resolve() })
+    await pressed(() => { undo!(rows[1]!.id) })
     // The server gave no time of its own (an older one): the time he sent names the Snooze taken back.
     expect(update).toHaveBeenCalledWith(rows[1]!.id, { snooze: '', snooze_undo: iso(600) }, undefined, { undo: true })
     expect(cardGreyed(out!.greyed, rows[1]!.id), 'live again').toBe(false)
@@ -255,9 +257,9 @@ describe('his Undo names the Snooze it takes back (snooze_undo), his Unsnooze ne
   it('by the time the server answered, not the one he sent', async () => {
     await draw(rows, true, LIST)
     update.mockImplementationOnce(answers(iso(605)))
-    await act(async () => { await out!.state.update(pear.id, { snooze: iso(600) }, 'card-1') })
+    await pressed(() => out!.state.update(pear.id, { snooze: iso(600) }, 'card-1'))
     update.mockClear()
-    await act(async () => { undo!(pear.id); await Promise.resolve() })
+    await pressed(() => { undo!(pear.id) })
     expect(update).toHaveBeenCalledWith(pear.id, { snooze: '', snooze_undo: iso(605) }, undefined, { undo: true })
   })
   it('pressed while his Snooze is still out: it waits, then names the answered time', async () => {
@@ -265,16 +267,16 @@ describe('his Undo names the Snooze it takes back (snooze_undo), his Unsnooze ne
     let land = () => {}
     const out1 = new Promise<void>((r) => { land = r })
     update.mockImplementationOnce((async (...a: unknown[]) => { await out1; return (answers(iso(605)) as unknown as (...x: unknown[]) => Promise<boolean>)(...a) }) as never)
-    await act(async () => { void out!.state.update(pear.id, { snooze: iso(600) }, 'card-1'); await Promise.resolve() })
+    await pressed(() => { void out!.state.update(pear.id, { snooze: iso(600) }, 'card-1') })
     update.mockClear()
-    await act(async () => { undo!(pear.id); await Promise.resolve() })
+    await pressed(() => { undo!(pear.id) })
     expect(update).not.toHaveBeenCalled()
     await act(async () => { land(); await vi.advanceTimersByTimeAsync(0) })
     expect(update).toHaveBeenCalledWith(pear.id, { snooze: '', snooze_undo: iso(605) }, undefined, { undo: true })
   })
   it('his Unsnooze goes as he sent it', async () => {
     await draw([rows[0]!, filed(pear, 'snooze')], true, LIST)
-    await act(async () => { await out!.state.update(pear.id, { snooze: '' }, 'card-1') })
+    await pressed(() => out!.state.update(pear.id, { snooze: '' }, 'card-1'))
     expect(update.mock.calls.at(-1)!.slice(0, 2)).toEqual([pear.id, { snooze: '' }])
   })
 })
@@ -284,11 +286,11 @@ describe('his Undo of a new time on a card snoozed already (review M1)', () => {
     const pear = { ...needs('th-pear0000001', 'pear tree', -10), snoozed: { until: iso(300), at: iso(-8), by: 'human' } } as unknown as Thread
     const rows = [needs('th-apple000001', 'apple tree', -5), pear]
     await draw(rows, true, LIST)
-    await act(async () => { await out!.state.update(pear.id, { snooze: iso(600) }, 'card-1') })
+    await pressed(() => out!.state.update(pear.id, { snooze: iso(600) }, 'card-1'))
     await draw([rows[0]!, { ...pear, snoozed: { until: iso(600), at: iso(1), by: 'human' } } as unknown as Thread], true, LIST)
     expect(cardGreyed(out!.greyed, pear.id)).toBe(true)
     update.mockClear()
-    await act(async () => { undo!(pear.id); await Promise.resolve() })
+    await pressed(() => { undo!(pear.id) })
     expect(update).toHaveBeenCalledWith(pear.id, { snooze: iso(300), snooze_undo: iso(600) }, undefined, { undo: true })
     expect(update).toHaveBeenCalledTimes(1)
     expect(cardGreyed(out!.greyed, pear.id), 'live again').toBe(false)
@@ -300,7 +302,7 @@ describe('a folded group\'s news dot on a card he pressed (review M2)', () => {
     const rows = [needs('th-apple000001', 'apple tree', -5), read(needs('th-pear0000001', 'pear tree', -10))]
     const pear = rows[1]!
     await draw(rows, false, LIST)
-    await act(async () => { await KEYS[0]!.run(out!.state, pear) })
+    await pressed(() => KEYS[0]!.run(out!.state, pear))
     const asked = filed(pear, 'follow-up')
     await draw([rows[0]!, asked], false, LIST)
     expect(newsShows(out!.greyed, pear.id), 'greyed: filed on the server already, no news').toBe(false)
@@ -323,7 +325,7 @@ describe('his Approve or Deny on the Threads list: one rule with the new screen 
   it('the last thing on the card his: the card greys whole in place, drawn as at his press, and leaves when the stay ends', async () => {
     await draw([vine], false, LIST)
     for (const [how, id] of [['approve', 'ap-vine000001'], ['deny', 'ap-vine000002']] as const) {
-      await act(async () => { out!.state.approved!(vine.id, how, id, false)!(true) })
+      await pressed(() => { out!.state.approved!(vine.id, how, id, false)!(true) })
       expect(cardGreyed(out!.greyed, vine.id), `${how}: greyed whole`).toBe(true)
       await act(async () => { vi.advanceTimersByTime(ACK_STAY_MS + 1_000) })
       expect(out!.greyed.stays.has(vine.id), `${how}: let go when the stay ends`).toBe(false)
@@ -331,11 +333,11 @@ describe('his Approve or Deny on the Threads list: one rule with the new screen 
   })
   it('another approval on the card still waiting: only that approval greys, the card still his', async () => {
     await draw([vine], false, LIST)
-    await act(async () => { out!.state.approved!(vine.id, 'approve', 'ap-vine000001', true) })
+    await pressed(() => { out!.state.approved!(vine.id, 'approve', 'ap-vine000001', true) })
     expect(boxGreyed(out!.greyed, vine.id, approvalBox('ap-vine000001')), 'the approval greyed').toBe(true)
     expect(cardGreyed(out!.greyed, vine.id), 'the card still his').toBe(false)
     // His Follow up on it then greys it whole.
-    await act(async () => { out!.state.hold!(vine.id, 'follow-up', 'Prune the vine too?') })
+    await pressed(() => { out!.state.hold!(vine.id, 'follow-up', 'Prune the vine too?') })
     expect(cardGreyed(out!.greyed, vine.id), 'his Follow up greys it whole').toBe(true)
   })
   it('an answer on the card he has not read, or its decision, still his: only that approval greys', async () => {
@@ -343,7 +345,7 @@ describe('his Approve or Deny on the Threads list: one rule with the new screen 
     const decides = { ...vine, state: 'needs', needsAt: iso(-5), ask: 'Which trellis?', options: [{ id: 'o-oak', label: 'Oak' }, { id: 'o-ash', label: 'Ash' }] } as unknown as Thread
     for (const t of [unread, decides]) {
       await draw([t], false, LIST)
-      await act(async () => { out!.state.approved!(t.id, 'deny', 'ap-vine000003', false) })
+      await pressed(() => { out!.state.approved!(t.id, 'deny', 'ap-vine000003', false) })
       expect(boxGreyed(out!.greyed, t.id, approvalBox('ap-vine000003'))).toBe(true)
       expect(cardGreyed(out!.greyed, t.id)).toBe(false)
       await act(async () => { vi.advanceTimersByTime(ACK_STAY_MS + 1_000) })

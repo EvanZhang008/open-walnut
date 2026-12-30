@@ -3,7 +3,7 @@
  * web/src/components/org/stay-minute.ts, stay-writing.ts; 2026-12-18 review r2, finding 2). After his
  * Acknowledge or Follow up the greyed card keeps a usable reply field (the task owner, 2026-12-18). Before:
  * at the end the card left for its group while he typed in it, his focus dropped to the page. Now
- * while its field has the focus or words not sent it stays, wherever else he presses (2026-12-30: words not
+ * while its field has the focus and the card is in view, or it holds words not sent, it stays, wherever else he presses (2026-12-30: words not
  * sent are never folded away from him); his leaving the field empty lets it go, its minute never started
  * again. A card he is not writing in leaves at its end. Real React on a DOM; frames run by hand. Invented garden data.
  */
@@ -70,6 +70,8 @@ function cardsOf(...ids: string[]): Record<string, { field: HTMLTextAreaElement;
   document.body.appendChild(l)
   return parts
 }
+/** Where every card stands in the window, 900 px high (this DOM has no layout). */
+let cardTop = 0
 /** Where the focus is (this DOM keeps none of its own). */
 let focused: Element | null = null
 const fire = (el: Element, type: string) => run(() => { const W = el.ownerDocument.defaultView as unknown as { Event: typeof Event }; el.dispatchEvent(new W.Event(type, { bubbles: true })) })
@@ -85,8 +87,11 @@ beforeAll(() => {
   g.window = dom.window
   g.document = dom.document
   g.Node = dom.window.Node
+  g.HTMLElement = dom.window.HTMLElement
   g.IS_REACT_ACT_ENVIRONMENT = true
-  g.getComputedStyle = () => ({ overflowY: 'visible' })
+  g.getComputedStyle = () => ({ overflowX: 'visible', overflowY: 'visible' })
+  Object.assign(dom.window, { innerWidth: 600, innerHeight: 900 })
+  Object.defineProperty(dom.window.HTMLElement.prototype, 'getBoundingClientRect', { configurable: true, value: () => ({ top: cardTop, bottom: cardTop + 200, height: 200, left: 0, right: 600, width: 600 }) })
   g.requestAnimationFrame = (f: () => void) => frames.push(f)
   g.cancelAnimationFrame = (n: number) => { if (n > 0) frames[n - 1] = () => {} }
   Object.defineProperty(dom.document, 'activeElement', { configurable: true, get: () => focused ?? dom.document.body })
@@ -94,7 +99,7 @@ beforeAll(() => {
 beforeEach(() => {
   vi.useFakeTimers({ now: T0, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
   frames.length = 0
-  focused = null
+  focused = null; cardTop = 0
   const host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
@@ -155,6 +160,19 @@ describe('a greyed card he is writing in stays past its minute', () => {
     expect(cardGreyed(out!.greyed, PEAR.id), 'the focus in its field: still greyed').toBe(true)
     await blurFrom(c[PEAR.id]!.field)
     expect(cardGreyed(out!.greyed, PEAR.id), 'he left the field empty: it goes').toBe(false)
+  })
+
+  it('the focus in its empty field, the card scrolled out of view: it leaves at its end; words not sent keep it there too', async () => {
+    const c = cardsOf(PEAR.id, PLUM.id)
+    await draw()
+    await followUp(PEAR.id)
+    await followUp(PLUM.id)
+    focused = c[PEAR.id]!.field
+    words(c[PLUM.id]!.field, 'And the cherry?')
+    cardTop = 1_000
+    await minuteEnds()
+    expect(cardGreyed(out!.greyed, PEAR.id), 'empty and out of view: it goes').toBe(false)
+    expect(cardGreyed(out!.greyed, PLUM.id), 'words not sent: kept').toBe(true)
   })
 
   it('his send from it is a new press: its own stay and minute, then it leaves at that end', async () => {
