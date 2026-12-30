@@ -1,23 +1,21 @@
 /**
  * Long silences in a take, shortened before the engine hears it.
  *
- * 2026-11-20, the user's 152 s dictation held about 110 s of silence (thinking between
- * sentences). Qwen3-ASR filled a long silence with its own context, so the whole
- * take was heard twice (7.4 s of engine time), and the engine spent most of it
- * on nothing. With every silence over 2 s cut to 0.6 s the same take was 43 s of
- * audio, heard in 1.6 s, with no context read back and the same words.
+ * A dictation can be mostly silence (thinking between sentences). Qwen3-ASR can
+ * fill a long silence with its own context, so the whole take has to be heard
+ * twice, and the engine spends most of its time on nothing. With every silence
+ * over 2 s cut to 0.6 s the engine has far less audio to hear, reads no context
+ * back and returns the same words.
  *
  * Only the sound between words is cut, never a word: a stretch counts as silent
  * only while every 10 ms of it stays near the take's own noise floor (under 2
  * times its quietest tenth, at least 0.0015 and under 0.004 RMS), and the
  * 0.3 s at each edge of it are kept, so a word's onset or tail is never touched.
  *
- * Quiet speech is speech too (on 2026-11-25 a 3 s dictation of two sentences
- * came back as one short garbled one):
- * a MacBook's built-in mic in the Mac app records about the first 3 s of a take
- * some 14 dB quieter (304 of 322 takes over 8 s, from 3.0 s on in every one;
- * 8 of 85 on AirPods), so the words there sat at 0.0005 to 0.0018 RMS, under the
- * 0.0015 floor, and 1.6 s of them were cut as silence. So in a clip's first 6 s
+ * Quiet speech is speech too, and cutting it garbles a short dictation:
+ * a built-in laptop mic can record about the first 3 s of a take much quieter
+ * than the rest, so the words there can sit under the 0.0015 floor and would be
+ * cut as silence. So in a clip's first 6 s
  * a quiet 3 s stretch whose loud tenth is far above its own quiet tenth (dimmed
  * words do that, a pause between words does not) is judged against its own
  * floor; the rest of the clip keeps the clip's level, and zeros a capture delivers
@@ -52,14 +50,14 @@ function blockRms(pcm: Int16Array, block: number): Float32Array {
 
 /** Blocks judged together for quiet speech: 3 s. */
 const STRETCH_BLOCKS = 300;
-/** Only a clip's first 6 s can be a dimmed start (his mic's level rises from 3.0 s on, by 6 s in 137 of 139 takes). */
+/** Only a clip's first 6 s can be a dimmed start (a mic's level can take from 3 s to about 6 s to rise). */
 const START_BLOCKS = 600;
 /** A stretch is quiet while its loud tenth stays under this many times the clip's silence level. */
 const QUIET_STRETCH = 4;
 /**
  * A quiet stretch is speech when its loud tenth is this many times its quiet tenth.
- * His takes' dimmed first 3 s: 21 times at the median, 7.3 at the 10th percentile; a
- * pause between his words: 2.3 times, 6.2 at the 90th percentile. SPREAD_DIMMED
+ * Dimmed words spread well above these limits, while a pause between words
+ * usually stays below them. SPREAD_DIMMED
  * applies where the stretch's floor is also far under the clip's own (the dimmed start
  * of a longer take), SPREAD_SPEECH to a first stretch with nothing louder to compare.
  */

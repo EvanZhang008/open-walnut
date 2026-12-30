@@ -3,7 +3,7 @@
  * app holding a call on this Mac (calls.ts) says one ran. This module joins them
  * into an attendance per meeting, PURE, plus the async context it needs.
  *
- * The user's rule for a meeting (all of theirs run on a call):
+ * The rule for a meeting (meetings are assumed to run on a call):
  *   - a call overlaps it: attended. Meeting time = the call's minutes inside the
  *     meeting minus the seconds the user was doing something else on screen
  *     (Walnut input, another app frontmost; the call app itself is the meeting);
@@ -17,9 +17,8 @@
  *     never guessed: the time review asks, and the user's answer
  *     (time_meeting_attendance_set) is kept on this Mac.
  * One call is one meeting (assignCalls): the call the user joined for a meeting
- * stays that meeting's past the calendar end, until it ends (2026-10-07: a
- * 15:15-16:00 meeting's call ran to 16:44, and the 44 minutes read as an ad-hoc
- * call; 2026-10-05: one 97-minute call under a 60-minute slot).
+ * stays that meeting's past the calendar end, until it ends. Otherwise the
+ * overrun would read as a separate ad-hoc call.
  * "No call" is only an answer inside call coverage (the stretch this Mac was
  * watching); outside it the attendance is unknown. One call under two meetings
  * at once is the user's to say too (settleDoubleBooked).

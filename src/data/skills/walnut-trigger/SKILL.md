@@ -86,9 +86,9 @@ channel", "New mail"). Always look before you write one:
 
 ```bash
 walnut tools call trigger_templates '{}'
-# the choices for one param (channels matching "oncall"):
-walnut tools call trigger_templates '{"template":"slack:channel-message","param":"channel","query":"oncall"}'
-walnut tools call trigger_create '{"template":"slack:channel-message","params":{"channel":"#eng-oncall"},"prompt":"...","wait_until":"1d"}'
+# the choices for one param (channels matching "garden"):
+walnut tools call trigger_templates '{"template":"slack:channel-message","param":"channel","query":"garden"}'
+walnut tools call trigger_create '{"template":"slack:channel-message","params":{"channel":"#garden-club"},"prompt":"...","wait_until":"1d"}'
 ```
 
 - The template builds the check, the interval, the description and a default
@@ -427,10 +427,10 @@ a fire sends no letter.
 ## Name writing
 
 The name is a short label, a few plain words for what is watched: "PR 123 review
-comments", "Session cookie watch", "#eng-oncall new messages". Walnut calls the
+comments", "Session cookie watch", "#garden-club new messages". Walnut calls the
 trigger by it everywhere: the task's waiting line, its trigger card,
 `trigger_list`, Routines, notices. Never the prompt's opening: "The check fired.
-Never print cookie..." was read as "the cookie was deleted again" (2026-11-06).
+Never print cookie..." can be misread as news that the cookie was deleted.
 Left out, Walnut makes one from the description's first clause.
 
 ## Description writing
@@ -446,8 +446,8 @@ trigger. One or two plain sentences, 600 characters at most, covering three thin
 
 - Good: "Checks PR 123 for new review comments every 5 minutes. When one arrives,
   the session makes the requested change and replies on the PR."
-- Good: "Watches ~/Downloads for new PDF invoices. Each new one is filed into the
-  Finance notes with its amount and due date."
+- Good: "Watches ~/Downloads for new PDF seed lists. Each new one is filed into the
+  Garden notes with its title and plant names."
 - Bad: "Runs check.sh" (says nothing), "PR watcher" (that is a name), or the
   script explained line by line.
 

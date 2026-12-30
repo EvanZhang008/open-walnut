@@ -14,61 +14,50 @@ import { MISPLACED_MESSAGE_RULE } from './misplaced-message.js'
  * tests/core/team-charter.test.ts checks each one. The prompt carries this short
  * form; the long form with every example is docs/reference/team-charter-long.md.
  *
- * Why (2026-10-24): work was stuck in approvals. Each step passed through the lead
- * and then Main before it could proceed; test scripts were sent back repeatedly, and
- * one plan was on its seventh revision with nothing landed. Messages used code names
- * and numbers, and many needed no action from the reader. Main passed detail on to the
- * user and got involved in implementation; a lead asked Main about things the rules
- * already settled. So a task decides and acts within its own scope, with no chain of
- * sign-offs, to keep work moving.
- * 2026-10-25: Main relayed a request to fold both replies and sent
- * messages as one to fold only the sent messages, a worker shipped
- * that, and the round was lost, so a relay now quotes the user first. Wording
+ * Why: a chain of sign-offs through the lead and Main stalls work, and messages that
+ * need no action cost their readers time. So a task decides and acts within its own
+ * scope, to keep work moving.
+ * A relay quotes the user first, because a paraphrase can narrow the request. Wording
  * may be tuned (marked as such in sessions/instruction-changes.ts, so no running session is told);
- * the meaning may not. 2026-10-29: three bugs reported fixed came back the same
- * day: each fix was checked on another build and covered only the case seen, so the
- * bug line asks for the user's own build, the real data, and the whole class with a guard test. 2026-11-01: a test overwrote the app on the user's simulator, the task asked whether to reinstall it and its lead passed the question up as a decision for the user, though it was too minor to be one, and another task refused a relayed go-ahead because only the user typing in its own session counted: the escalation bullet now lists the user's kinds and names the never-theirs ones, the user's word counts wherever Walnut's record shows it, and Walnut checks the line (org/user-kind.ts). It grants no new authority: outward
- * steps, pushes and destructive actions keep whatever limits they had. 2026-11-02: a one-minute revert ran
- * two browser engines and a review agent for 30 minutes, so the work line scaled testing and review with
- * the change. 2026-12-23: tests must not hold up a release and waiting must be cut to nearly nothing, so
- * one flow replaced those three sizes.
- * 2026-11-06 (Main's reflection): a sync task used an infrastructure role to get past
- * a self-only repair route and re-read colleagues' documents with no grant, so the last bullet says a broader
- * role never gets past an application's own access control (worded without "authorization":
- * session-context.test.ts keeps that word out of the prompt). 2026-11-08: a task started by a message naming
- * one item did only that and reported done twice, though its own description listed four more of the user's
- * items, so a line before the decision bullet asks for a check of every item before done. 2026-11-09 (the
- * org reflection): reviews had been capped at 3 rounds on 11-07, after one ran to about 17,
- * yet two tasks reached rounds 9 and 12 overnight because their lead's brief still said 6, so the work
- * line now says the cap is these instructions' and no brief raises it. The same night a message went
- * to the wrong task, and that task, told so, asked the user to send it again: a line after the relay one
- * says to forward it. 2026-11-16: a worker sent to look at a new document found an invoice to pay, handed
- * the payment decision to its lead and completed, so no task was left to pay once the user answered;
- * the done line now says a look that turned into work changes the goal, and what done means.
- * 2026-12-09 (the CEO's reflection): a task told him a phone feature was live while its switch was off in his
- * config, so he never saw it; the bug line now says a flagged feature counts only when the flag is on for him.
- * 2026-11-17: with approvals off a VP signed the user up for a team event in his name; the
- * bullet of the user's decisions now carries USERS_OWN_YES_RULE (approval-kinds.ts).
- * 2026-11-20: a report thread must carry all the information its reader needs, including links that
- * open directly: not a bullet here (the prompt caps hold, the Walnut VP's call): USER.md carries it for every
+ * the meaning may not. The bug line asks for the user's own build, the real data, and the whole class with a
+ * guard test, because a fix checked on another build or only on the case seen can come back. The escalation
+ * bullet lists the user's kinds and names the never-theirs ones, so minor questions are not passed up; the
+ * user's word counts wherever Walnut's record shows it, so a relayed go-ahead is not refused, and Walnut
+ * checks the line (org/user-kind.ts). It grants no new authority: outward
+ * steps, pushes and destructive actions keep whatever limits they had. The work line keeps testing and review
+ * in proportion to the change: tests must not hold up a release and waiting must be cut to nearly nothing.
+ * The last bullet says a broader role never gets past an application's own access control, since holding
+ * such a role is not a grant to read or change the data behind it (worded without "authorization":
+ * session-context.test.ts keeps that word out of the prompt). A line before the decision bullet asks for a
+ * check of every item before done, because the message that starts a task may name only one of the items in
+ * its description. The work line says the review cap is these instructions' and only the user's own words
+ * raise it, so a lead's brief cannot. A line after the relay one says to forward a message that reached the
+ * wrong task, so the user need not send it again. The done line says a look that turned into work changes the
+ * goal, and what done means: a task that completes while an answer is pending leaves nobody to act on it.
+ * The bug line says a flagged feature counts only when the flag is on in the user's config, for otherwise
+ * they cannot see it.
+ * The bullet of the user's decisions carries USERS_OWN_YES_RULE (approval-kinds.ts), which holds even with
+ * approvals off.
+ * A report thread must carry all the information its reader needs, including links that
+ * open directly: not a bullet here (the prompt caps hold): USER.md carries it for every
  * session, the decision line of Main and the leads and the FOR_USER_ASK_MORE spec say it, and
  * src/lib/missing-links.ts reminds a writer whose words for the user name an id with no link.
- * 2026-11-20, 2026-12-23: TELL_AND_ASK_RULE (tell-and-ask-rule.ts): what is told as fact, ask once and only what is
+ * TELL_AND_ASK_RULE (tell-and-ask-rule.ts): what is told as fact, ask once and only what is
  * theirs, and how a question reads.
- * 2026-11-21: SCOPE_KEPT_RULE and NOT_DONE_BY_NAME (scope-kept.ts): a task skipped three of four phases the user
- * set on its own, its summaries kept the cut as a fact, and it reported done with the gap only in its third paragraph.
- * 2026-11-21: DELEGATE_WORDS_RULE (delegate-words.ts): a relay adds only checked context and never steers the task.
- * 2026-12-01: MISPLACED_MESSAGE_RULE (misplaced-message.ts): the wrong-chat line covered only a message the user
- * SAID was in the wrong chat; one that named another task and answered its question was lost.
+ * SCOPE_KEPT_RULE and NOT_DONE_BY_NAME (scope-kept.ts): a task never cuts the scope the user set on its own, and
+ * a report names what is not done where the reader sees it first.
+ * DELEGATE_WORDS_RULE (delegate-words.ts): a relay adds only checked context and never steers the task.
+ * MISPLACED_MESSAGE_RULE (misplaced-message.ts): covers a message the user SAYS is in the wrong chat and also one
+ * that names another task or answers its question, so neither is lost.
  */
 /**
- * Each bullet of the charter, and who reads it in a task session's prompt (2026-12-11: a prompt carries
+ * Each bullet of the charter, and who reads it in a task session's prompt (a prompt carries
  * only the bullets its reader needs): ALL, every task; LEAD, only a task that leads others (org/leads-others.ts
  * leadsOthers: Main, a VP, a task with an open subtask, made a Director or a Pure leader) and an ask
  * (session-context.ts composeInstructions). A plain worker meets the LEAD bullets' worker side elsewhere:
  * passing on the user's words is in the help of every op that carries message text (MESSAGE_TEXT_HINT,
- * DELEGATE_WORDS_SHORT). The user's word counts is ALL: a worker is the one a relayed go-ahead reaches
- * (review 2026-12-11). The Personal AI, its lanes and the walnut-session-messaging skill read the whole charter. tests/core/team-charter-split-guard.test.ts pins
+ * DELEGATE_WORDS_SHORT). The user's word counts is ALL: a worker is the one a relayed go-ahead reaches.
+ * The Personal AI, its lanes and the walnut-session-messaging skill read the whole charter. tests/core/team-charter-split-guard.test.ts pins
  * which bullets a worker reads, so an edit cannot drop a worker rule by accident.
  */
 const ALL = 'all' as const
@@ -99,7 +88,7 @@ const charterOf = (who: 'all' | 'lead'): string =>
 export const TEAM_CHARTER = charterOf(LEAD)
 /**
  * The charter's sentences that tell their reader to do the work or look for itself, as a role that leads reads
- * them (2026-12-22: a lead told "run no command of your own" kept running them). Each `from` stands once in the
+ * them (left as they are, they would contradict a rule to run no command of its own). Each `from` stands once in the
  * charter (tests/core/org/role-texts-guard.test.ts).
  */
 export const CHARTER_FOR_LEADERS: ReadonlyArray<{ from: string; to: string; pureLeaderOnly?: true }> = [

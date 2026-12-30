@@ -1,9 +1,8 @@
 /**
  * An agent moves one vault item to the trash (password_trash, POST /api/v1/vault/agent/trash).
  *
- * Before it only the person's own Passwords window could trash an item, so a clean-up the person
- * had already said yes to ("move one of each duplicate pair to the trash", 2026-11-29) came back to
- * them as clicks. The trash is the undo: an item stays there 30 days (TRASH_DAYS), where Restore puts
+ * An agent can do this itself so that a clean-up the person already agreed to does not come back to
+ * them as clicks in the Passwords window. The trash is the undo: an item stays there 30 days (TRASH_DAYS), where Restore puts
  * it back, and is removed after; an agent never deletes one itself.
  *
  * The same rules as an agent's use of a password (agent.ts): agent access Off refuses, an item set
@@ -14,7 +13,7 @@
 whose caller cancels the cards), and a move of the switch since the ask, in this process, withdraws it (the epoch). The item is
  * named by its exact id only, never by a name or a site, so one call moves one item the agent chose
  * on purpose. `restore` takes an item back out of the trash (the undo of a wrong pick of which
- * duplicate to keep, 2026-11-29), under the same Off, Never and sensitive rules. Brakes: a few asks waiting at once, and a cap on moves in ten minutes. Asks and the
+ * duplicate to keep), under the same Off, Never and sensitive rules. Brakes: a few asks waiting at once, and a cap on moves in ten minutes. Asks and the
  * brake are kept across a restart (keptMap).
  */
 import { appendAgentLog } from './agent-log.js'
@@ -85,7 +84,7 @@ export async function agentTrash(input: TrashInput, deps: { createApproval: Appr
   const r = input.requester
   const asker = askerOf(r)
   const purpose = String(input.purpose ?? '').replace(/\s+/g, ' ').trim().slice(0, 200)
-  if (purpose.length < 4) throw new VaultError('Say why (purpose), in a few words the person reads: "remove the duplicate Apple login".', 400, 'purpose_required')
+  if (purpose.length < 4) throw new VaultError('Say why (purpose), in a few words the person reads: "remove the duplicate Example login".', 400, 'purpose_required')
   const id = String(input.item ?? '').trim()
   if (!id) throw new VaultError('Name the item by its id (password_list shows it).', 400, 'bad_request')
   if (input.agents === 'off') throw new VaultError('Agent access is Off (Settings, Passwords, Agents): ask the person to move it in Passwords.', 403, 'agents_off')

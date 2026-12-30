@@ -15,9 +15,9 @@ hosts:                                # At least one host required
   local:                              # Host label (any string)
     path: /absolute/path/to/repo      # Absolute filesystem path (required)
     ssh_host: hostname                 # SSH host (optional, for remote hosts)
-  cloud-desktop:
+  box-one:
     path: /home/user/project
-    ssh_host: dev-desktop
+    ssh_host: box-one
 
 # ── Rich context fields (the valuable part) ──
 
@@ -110,4 +110,4 @@ The YAML filename (slug) should be:
 - Hyphenated (use `-` instead of spaces)
 - Short but descriptive
 
-Examples: `walnut.yaml`, `data-pipeline.yaml`, `eks-event-service.yaml`
+Examples: `walnut.yaml`, `data-pipeline.yaml`, `garden-seed-list.yaml`

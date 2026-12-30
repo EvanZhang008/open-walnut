@@ -2,11 +2,9 @@
  * The user's own terms as speech context, found without anyone typing them in.
  *
  * Qwen3-ASR takes a context (the system prompt) that biases it toward the words
- * in it. 2026-10-28, on 33 of the user's mixed zh/en takes: the hand-kept vocab
- * file (7 words, none the user mishears) left 18 of 43 known terms wrong; this
- * context (the vocab file, the 10 terms of the correction list, 30 title words)
- * left 11 wrong with no list applied, 9 with it, at the same speed; 150 words
- * made two takes come back empty. So the context is short and built from what
+ * in it. A small hand-kept vocab file alone misses many terms, and a context that
+ * is too long (around 150 words) can make a take come back empty. A short list
+ * adds no noticeable delay. So the context is short and built from what
  * the user already wrote: the vocab file, the terms of the correction list
  * (stt_corrections, which also learns from the user's own edits:
  * learn-from-sends.ts), then the English words of their mixed zh/en task titles,

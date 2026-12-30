@@ -21,10 +21,10 @@ a question under the section it belongs to, and leaves notes. You keep the board
 Walnut keeps the threads, the notes, the statuses, the read ticks, the answers, the
 reminders and the task state live.
 
-Born 2026-10-01 from a leader that ran 40 tickets through a hand-made HTML file: sections
-by root cause, a status strip, per-section chat, red dots, personal marks. What that file
-could not do, Walnut now does: the user's questions, answers and status picks reach you,
-notes and read ticks are readable by you, task chips and section status show live state.
+A Board does what a hand-made HTML status page cannot. Besides sections by root cause, a
+status strip, per-section chat, red dots and personal marks, Walnut makes it live: the
+user's questions, answers and status picks reach you, notes and read ticks are readable
+by you, task chips and section status show live state.
 
 ## 1. The operations
 
@@ -35,7 +35,7 @@ notes and read ticks are readable by you, task chips and section status show liv
 | `board_edit {task?, edits: [{old, new}]}` | Replace exact strings. Each `old` must occur ONCE in the current html, or nothing is written and the error names the edit. This is the normal way to update. |
 | `board_post {task?, thread, text}` | Your answer or note in a section's thread. One message per post. The outcome names the new message id. |
 | `board_post_delete {task?, thread, id, override_user?}` | Delete a post (a wrong or outdated answer, yours or another's). Anyone may delete any post; Walnut logs who did. A post the user wrote (author `user`) is refused (409 `user_wrote`) unless you pass `override_user: true`; do that only when the user asked for it. |
-| `board_project_set {task?, id, title?, status?, tasks?, summary?, latest?, next?, waiting?, meta?, delete?, override_user?}` | A project's status (`decide`, `wip`, `wait`, `done`, or `""` to clear), title, tasks and card text. The page recolors on its own. A status the user picked stays theirs: changing or removing it is refused unless you pass `override_user: true`. The Board tab's Overview shows every project as a card in the page's order: its status, `tasks` as live chips (a named task's own subtasks follow it; a team member no project names falls to "Other tasks" at the end, so name every task of an area), and your text: `summary` (what this area is, a few sentences), `latest` (the newest update; Walnut stamps its time), `next` (the next step and who takes it), `waiting` (a short tag, "3 CRs to deploy") and `meta` (a short count, "6 tickets"). Light markdown; `""` clears one. Set `latest` and `next` on every update, so the card is never staler than the page; Walnut shows each with its time and marks it old after a day. Plain words only (section 3). The card also shows the choices and threads inside the project's `data-project` section, and the user asks questions there: they arrive like a thread message on the thread with the project's id. |
+| `board_project_set {task?, id, title?, status?, tasks?, summary?, latest?, next?, waiting?, meta?, delete?, override_user?}` | A project's status (`decide`, `wip`, `wait`, `done`, or `""` to clear), title, tasks and card text. The page recolors on its own. A status the user picked stays theirs: changing or removing it is refused unless you pass `override_user: true`. The Board tab's Overview shows every project as a card in the page's order: its status, `tasks` as live chips (a named task's own subtasks follow it; a team member no project names falls to "Other tasks" at the end, so name every task of an area), and your text: `summary` (what this area is, a few sentences), `latest` (the newest update; Walnut stamps its time), `next` (the next step and who takes it), `waiting` (a short tag, "2 changes to deploy") and `meta` (a short count, "2 tasks"). Light markdown; `""` clears one. Set `latest` and `next` on every update, so the card is never staler than the page; Walnut shows each with its time and marks it old after a day. Plain words only (section 3). The card also shows the choices and threads inside the project's `data-project` section, and the user asks questions there: they arrive like a thread message on the thread with the project's id. |
 | `board_remind {task?, target, at, note?, override_user?}` | A reminder on a choice or a thread (`at` is an ISO time, `""` clears). One the user set stays theirs: replacing or clearing it is refused (409 `user_wrote`) unless you pass `override_user: true` because the user asked. |
 | `board_card_set {task?, card, lane?, summary?, waiting_on?, override_user?}` | One worker's card on the Board's kanban. After a worker reports, set its `summary` (plain text, what the ticket is and where it stands); when the ticket moves in the process, set `lane` (an id from `board_get` `lanes_effective`); when it blocks on a CR, a team or a customer, set `waiting_on`. `""` clears a field. A card the user dragged keeps their lane: your lane is refused (409 `status_set_by_user`) and kept on the card as a suggestion the user can accept, unless you pass `override_user: true`. |
 | `board_lanes_set {task?, lanes: [{id?, name, kind}], override_user?}` | The kanban's whole lane list, in column order (kinds `todo`, `active`, `wait`, `review`, `done`; one `done` lane at least). Only when the team's process really differs from the template; the user edits lanes too, and your write over theirs is refused unless `override_user: true`. |
@@ -105,24 +105,23 @@ decide, approve or do, with what to do), **Working** (its session is running), *
 **Stuck** when nothing will wake it), **Done**. Each row's "now" and "next" line is what
 that task's own session wrote at the end of its last turn, with its time, flagged when it
 is a day old. So never copy a task's state into the page, a project card or a kanban card:
-it goes stale the moment the task moves (2026-10-25: a card said "In progress" over a
-stopped task, a section said "1 needs you" under a tile reading "0 needs you", and a
-"Latest" line was a day old). The page is for what a status cannot say: causes,
-decisions, explanations.
+it goes stale the moment the task moves, and then the page contradicts the live status
+beside it (a card says "In progress" over a stopped task). The page is for what a status
+cannot say: causes, decisions, explanations.
 
 **Plain words, always.** The user reads the board without your context. Every line must
 make sense to someone who has not seen your chat:
 - No codenames, abbreviations or labels of your own process: no test-run or round names
-  ("r12", "gate13", "v6", "R1-R8"), no "PASS/FAIL5MEDIUM", no commit hashes, ticket keys
+  ("round 2", "gate-a"), no raw check verdicts ("PASS/FAIL"), no commit hashes, ticket keys
   or file names in a sentence the user reads, no counts of checks unless they asked.
-  Name the thing ("the fix for phone videos"), link the evidence instead.
+  Name the thing ("the fix for the shelf labels"), link the evidence instead.
 - One short sentence per point: what it is, where it stands, who does what next.
 - A word the user may not know gets a few-words explanation the first time.
 - A rule you follow ("do not reuse the old build") is not news; leave it out.
 - Before you write, read it as the user: if a sentence would need your chat to make
   sense, rewrite it.
 
-1. **Ask the user as little as possible.** Decide low-impact things yourself and record the decision on the board. Ask only for production or cloud writes and deletions, messages to other teams, money, customer-facing actions, and design choices that change who gets paged.
+1. **Ask the user as little as possible.** Decide low-impact things yourself and record the decision on the board. Ask only for production or cloud writes and deletions, messages to other teams, spending, customer-facing actions, and design choices that change who gets alerted.
 2. **Never ask the user to resolve or close something whose work is not finished.** List it as a to-do with its trigger ("after change 123 deploys").
 3. **Every ask and every point explains itself in plain words**: what the thing is (an id alone is unreadable), the options, what happens either way, your recommendation, the link.
 4. **Every reference is a link with a plain label**: a change, a ticket, a task chip, a doc, a pipeline, a chat thread.
@@ -197,7 +196,7 @@ make sense to someone who has not seen your chat:
 <body>
 <header>
   <h1>Campaign name</h1>
-  <div class="sub">Last checked 2026-10-01 18:40Z · <walnut-unread></walnut-unread></div>
+  <div class="sub">Last checked YYYY-MM-DD HH:MMZ · <walnut-unread></walnut-unread></div>
   <walnut-strip></walnut-strip>
 </header>
 <main>
@@ -205,39 +204,39 @@ make sense to someone who has not seen your chat:
 <h2>Overview</h2>
 <table>
   <tr><th>Project</th><th>Status</th><th>Latest update</th><th>Next step</th><th>Needs you</th><th>Your note</th></tr>
-  <tr data-choice="area-a-purge">
-    <td><a href="#area-a">Area A: cached settings outlive a change</a></td>
+  <tr data-choice="area-a-refresh">
+    <td><a href="#area-a">Area A: shelf labels show old titles</a></td>
     <td><walnut-project id="area-a"></walnut-project></td>
     <td>The fix is merged and deploying.</td>
-    <td>Purge the cache after change 123 deploys.</td>
-    <td>When to purge (in the section).</td>
+    <td>Refresh the labels after change 123 deploys.</td>
+    <td>When to refresh (in the section).</td>
     <td><walnut-mark id="area-a"></walnut-mark></td>
   </tr>
 </table>
 
 <section class="project" id="area-a" data-project="area-a" data-status="decide">
-  <h3>Area A: cached settings outlive a change <walnut-project id="area-a"></walnut-project></h3>
+  <h3>Area A: shelf labels show old titles <walnut-project id="area-a"></walnut-project></h3>
 
   <h4>Overview</h4>
   <ul class="points">
-    <li><walnut-check id="area-a-cause">Every host keeps a copy of the settings for 24 hours, so a change takes a day to reach all of them.</walnut-check></li>
+    <li><walnut-check id="area-a-cause">Every label screen in the village library keeps its own copy of the titles, so a new title does not show up right away.</walnut-check></li>
   </ul>
 
   <h4>Latest update</h4>
   <ul class="points">
-    <li><walnut-check id="area-a-fix">The fix, <a href="LINK">change 123: keep the copy 5 minutes instead</a>, is merged and deploying (<a href="LINK">pipeline</a>).</walnut-check></li>
+    <li><walnut-check id="area-a-fix">The fix, <a href="LINK">change 123: read the title again on each page turn</a>, is merged and deploying (<a href="LINK">pipeline</a>).</walnut-check></li>
   </ul>
 
   <h4>Needs you</h4>
   <ul class="points">
-    <li><walnut-check id="area-a-options">Waiting for the deploy has no risk, but old copies live up to 24 more hours. Purging now refreshes every host at once and slows reads for about a minute. I recommend waiting.</walnut-check></li>
+    <li><walnut-check id="area-a-options">Waiting for the deploy has no risk, but the old titles stay up until then. Refreshing now updates every screen at once and leaves them blank for a moment. I recommend waiting.</walnut-check></li>
   </ul>
-  <walnut-choice id="area-a-purge" title="When to purge the cache" task="TASK_ID_1"
-    options="wait:Wait for change 123 to deploy,now:Purge now" recommended="wait"></walnut-choice>
+  <walnut-choice id="area-a-refresh" title="When to refresh the labels" task="TASK_ID_1"
+    options="wait:Wait for change 123 to deploy,now:Refresh now" recommended="wait"></walnut-choice>
 
   <h4>To do</h4>
   <ul class="points">
-    <li><walnut-check id="area-a-todo-purge">After change 123 deploys: purge the cache and confirm the hit rate recovers.</walnut-check></li>
+    <li><walnut-check id="area-a-todo-refresh">After change 123 deploys: refresh the labels and confirm the new titles show.</walnut-check></li>
   </ul>
 
   <h4>Done</h4>

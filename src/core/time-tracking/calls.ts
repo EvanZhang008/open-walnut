@@ -89,7 +89,7 @@ export function parseAssertionsNow(text: string, nowMs: number, apps: ReadonlySe
   return out
 }
 
-// `2026-10-05 11:00:08 -0700 Assertions   \tPID 56527(zoom.us) Created NoDisplaySleepAssertion "Describe Activity Type" 00:00:00  id:0x0x500009897 [System: ...]`
+// `2000-01-01 00:00:00 +0000 Assertions   \tPID 1234(zoom.us) Created NoDisplaySleepAssertion "Describe Activity Type" 00:00:00  id:0x0x500000001 [System: ...]`
 const LOG_LINE = /^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d) ([+-]\d\d)(\d\d) Assertions\s+PID (\d+)\((.+?)\) (Created|Released|Summary|ClientDied|TimedOut|TurnedOn|TurnedOff) (\S+) "(.*?)" (\d+):(\d\d):(\d\d)\s+id:(0x\S+)/
 const STAMP = /^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d) ([+-]\d\d)(\d\d) /
 
@@ -185,10 +185,10 @@ const SAME_CALL_START_MS = 5_000
 /**
  * One interval per call, kept apart from the next one: a call app holds one power
  * assertion per call, and joining another meeting releases it and makes a new one
- * (2026-10-09: three meetings back to back, the assertions split at 15:16:29 and
- * 15:33:04, five seconds apart). Records of the same call (log and live, a live call
+ * (back-to-back meetings show up as separate assertions with only a few seconds
+ * between them). Records of the same call (log and live, a live call
  * persisted every few minutes) share its start, so they are joined by app and start;
- * mergeCalls, which joins calls a minute apart, would weld the three into one.
+ * mergeCalls, which joins calls a minute apart, would weld such meetings into one.
  */
 export function callSessions(calls: readonly CallInterval[]): CallInterval[] {
   const sorted = calls.filter((c) => c.endMs > c.startMs).map((c) => ({ ...c })).sort((a, b) => a.app.localeCompare(b.app) || a.startMs - b.startMs)
@@ -235,8 +235,8 @@ export interface FrontSample { app: string; startMs: number; endMs: number; host
 
 /**
  * Was this WebRTC connection a call? A browser holds a peer connection for any
- * real-time page: a cloud game for the whole session (2026-10-07: 103 minutes of
- * a game stream read as an ad-hoc call), a video site that streams peer to peer
+ * real-time page: a cloud game for the whole session (which would otherwise read
+ * as an ad-hoc call), a video site that streams peer to peer
  * while the Mac sits idle. Answers the host the connection was for when it was
  * not a call, otherwise null. Only the same browser's tabs count, from just
  * before the connection opened to its end.

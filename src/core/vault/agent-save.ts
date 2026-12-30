@@ -2,9 +2,9 @@
  * An agent saves a new login or key into Walnut Passwords, or a new password for one it already
  * holds (password_save, POST /api/v1/vault/agent/save, `walnut pass save`).
  *
- * Walnut Passwords is the store agents use unless a request names another one. Until 2026-11-30
- * an agent could read and fill from it but never write to it, so every new or changed login went to
- * Bitwarden by hand (`bw create`).
+ * Walnut Passwords is the store agents use unless a request names another one. An agent
+ * can write to it as well as read and fill from it, so a new or changed login does not have to be
+ * saved by hand in another password manager.
  *
  *   - A new item is saved without asking: it takes nothing away, the trash undoes it, and the
  *     agent log lists it. A login for a site and username already saved is refused (`exists`,
@@ -136,7 +136,7 @@ export async function agentSave(input: SaveInput, deps: { createApproval: Approv
   const r = input.requester
   const asker = askerOf(r)
   const purpose = String(input.purpose ?? '').replace(/\s+/g, ' ').trim().slice(0, 200)
-  if (purpose.length < 4) throw new VaultError('Say why (purpose), in a few words the person reads: "the new Screen Time passcode".', 400, 'purpose_required')
+  if (purpose.length < 4) throw new VaultError('Say why (purpose), in a few words the person reads: "a new login for the seed list site".', 400, 'purpose_required')
   if (input.agents === 'off') throw new VaultError('Agent access is Off (Settings, Passwords, Agents): ask the person to save it in Passwords.', 403, 'agents_off')
 
   if (!input.item) {

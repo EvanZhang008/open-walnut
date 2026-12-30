@@ -1,13 +1,12 @@
 /**
  * A task that asks the user something is never parked by Walnut or by its own session: its park
- * becomes Needs you (NEED_ACTION), whatever triggers, watches or clocks it holds (2026-11-19, the
- * user's rule: an open ask reads Needs you, never Waiting; 2026-12-02, the org reflection: task
- * mvbddhrq-6617 waited on his Touch ID with a thread in needs and a trigger armed, and each restart's
- * stored-report pass parked it again with a 4-hour clock, which woke it three times for nothing).
+ * becomes Needs you (NEED_ACTION), whatever triggers, watches or clocks it holds. An open ask reads
+ * Needs you, never Waiting: otherwise a task with a thread in needs and a trigger armed is parked
+ * again by each restart's stored-report pass, with a clock that wakes it for nothing.
  *
- * "Asks the user" is what Walnut itself shows him: a thread of the task in needs, or the task's own
- * report asking him a decision of its own. Main and the leads never read Needs you (org nodes keep
- * their asks in their chat), and a task he snoozed is his to bring back, so neither is touched.
+ * "Asks the user" is what Walnut itself shows the user: a thread of the task in needs, or the task's
+ * own report asking for a decision of its own. Main and the leads never read Needs you (org nodes keep
+ * their asks in their chat), and a task the user snoozed is theirs to bring back, so neither is touched.
  *
  * Where it is read:
  *  - the writers that decide a park from a report read it fresh from the threads (asksUserFresh):
@@ -57,10 +56,10 @@ export function personWrote(by: unknown): boolean {
 }
 
 /**
- * Whether the Mac takes a companion's op as a person's write. Every companion since 2026-12-03
- * names its writer (server.ts stamps Walnut's own when the event names none); an op naming
- * none is an older companion's, which judged its own writers' parks before sending, so it
- * keeps the old reading (his) until that companion updates.
+ * Whether the Mac takes a companion's op as a person's write. Every current companion names
+ * its writer (server.ts stamps Walnut's own when the event names none); an op naming none is
+ * an older companion's, which judged its own writers' parks before sending, so it keeps the
+ * old reading (a person's) until that companion updates.
  */
 export function opByPerson(by: unknown): boolean {
   return by === undefined || personWrote(by);

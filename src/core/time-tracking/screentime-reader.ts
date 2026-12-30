@@ -65,9 +65,8 @@
  * be requested programmatically and never prompts, so a missing grant looks
  * exactly like nothing happening.
  *
- * Observed 2026-10-02 on macOS 26: the store's directory refuses even a process
- * that HOLDS Full Disk Access (tccd answered "allowed" for Walnut, and an MDM
- * security agent with the grant logged a sandbox deny on the same directory). So a
+ * On macOS 26 the store's directory can refuse even a process that HOLDS Full
+ * Disk Access: tccd answers "allowed" while the sandbox still denies the read. So a
  * denial here is not proof of a missing grant; the Permission Doctor judges the
  * grant by every protected file in use (src/core/permissions/darwin-fda.ts).
  *

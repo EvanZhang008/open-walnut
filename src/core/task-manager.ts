@@ -4047,8 +4047,8 @@ export async function setProjectMetadata(
 }
 
 /**
- * A project stops syncing: its registry row turns Local (2026-11-02, the user: "move all from
- * Microsoft to local ... using walnut existing tool or process"). Its tasks must already be local
+ * A project stops syncing: its registry row turns Local, so a whole project can leave an
+ * outside service through the existing tools. Its tasks must already be local
  * (makeTaskLocal, one by one, so each releases its remote identity and its outside copy is
  * handled); a task still synced refuses the switch, because a local row over a synced task is
  * the mismatch the pull reports forever. A pull of the service's list of the same name then
@@ -6428,8 +6428,8 @@ function recordDeletedRemoteIds(tasks: Task[], skipRemoteIds?: Set<string>): voi
 /**
  * Take a task off its outside service as part of a project move: it becomes LOCAL in
  * `newProject`, its remote identity released in the ledger (the post-lock cleanup marks the
- * old copy moved). A move never gives a task another outside service (2026-11-01: a move into
- * a project that synced to the work tracker pushed the user's personal tasks there): when the
+ * old copy moved). A move never gives a task another outside service, because filing a task
+ * under a synced project is not consent to publish its content there: when the
  * destination syncs elsewhere, `hold` says where it would go, and only releaseSyncHold (the
  * user's "Sync to ...", or the privacy gate) sends it there.
  *
@@ -6673,9 +6673,8 @@ export async function updateTask(
           // Brand-new project name: its row is LOCAL, whatever the moved task syncs to. Only
           // a person's (or an agent's) explicit choice at the create says a project syncs to a
           // service (POST /api/projects, project_create); inheriting the moved task's service
-          // made "Walnut-Idea" a work-tracker project nobody chose (2026-06-24), and personal
-          // tasks moved into it later were pushed there. A synced task moved here leaves its
-          // service, as into any local project.
+          // would make a synced project nobody chose, and tasks moved into it later could be
+          // pushed there. A synced task moved here leaves its service, as into any local project.
           store.projects = { ...projects, [newProject]: { source: 'local' } };
           createdProject = { name: newProject, source: 'local' };
           if (task.source !== 'local') {
@@ -9694,7 +9693,7 @@ export async function togglePin(taskId: string): Promise<{ pinned: boolean; pinn
       // launcher can pin with a preset tier (quick-start.ts). Worse, the pinned
       // area clusters a group at its FIRST member's slot, so a fork that joined an
       // existing group dragged that whole group to the very top the moment it was
-      // created — the reported "有新的 conversation / fork 就直接跑到最前面".
+      // created, so a new conversation or fork jumped ahead of every other row.
       // Bottom placement keeps a new member the LAST of its group, which leaves the
       // group's anchor (and every other row) exactly where the user put it.
       // Matches the quick-add path, which has always appended (useFocusBar.addLocalPin).
@@ -10866,8 +10865,8 @@ function prepareRawUpdate(
   opts?: { reopenTerminal?: boolean; leaveHeld?: boolean; pulledTags?: boolean; pluginRunMarker?: boolean; source?: string; writer?: Parameters<typeof parkOnUserAsk>[2]; closedAt?: string; byReport?: MovingReport },
 ): Partial<Task> | null {
   const { id: _ignoreId, ...safeUpdates } = updates as Record<string, unknown>;
-  // A raw write never gives a task an outside service it was not on (2026-11-01: a move pushed
-  // the user's personal tasks to a work tracker). Taking it off one (`'local'`) is allowed; only
+  // A raw write never gives a task an outside service it was not on, because that would publish
+  // its content without an explicit choice. Taking it off one (`'local'`) is allowed; only
   // releaseSyncHold, a person's Sync or the privacy gate's verdict, sends a task to a service.
   if (safeUpdates.source !== undefined && safeUpdates.source !== task.source && safeUpdates.source !== 'local') {
     log.task.warn('raw write tried to give a task another outside service: source dropped', {
@@ -12105,8 +12104,8 @@ export interface MadeLocal {
 }
 
 /**
- * Turn a task local in the same project (2026-11-01, the user: "we can turn a task from [the
- * tracker] to local, of the same project"): it stops syncing and keeps every bit of its content.
+ * Turn a task local in the same project, with no move needed: it stops syncing and keeps every
+ * bit of its content.
  * Its remote identity is released in the ledger, so no pull imports the outside copy again, and
  * the outside copy is kept as it is, archived (completed there), or neutralized (its title,
  * description and notes replaced, then completed). Its subtasks synced to the same service go

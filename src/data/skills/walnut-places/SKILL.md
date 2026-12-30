@@ -3,8 +3,8 @@ name: walnut-places
 description: >-
   Answer questions about where the user has been, from the visits Walnut on the
   iPhone records once the user turns Places on: "where was I on Tuesday", "how
-  long was I at the office this week", "when did I get home", "have I been to the
-  gym lately". Use when the user asks about places they went or time spent at one.
+  long was I at the library this week", "when did I leave the bakery", "have I been
+  to the garden lately". Use when the user asks about places they went or time spent at one.
 ---
 
 # Places
@@ -21,7 +21,7 @@ walnut tools call places_visits '{"last_days":7}'
 ```
 
 Other windows: `{"from":"2026-10-01","to":"2026-10-03"}` (dates are inclusive),
-or one place: `{"last_days":30,"place":"gym"}`.
+or one place: `{"last_days":30,"place":"library"}`.
 
 The answer holds `visits` (oldest first) and `places` (the same visits grouped by
 place, longest total first). Per visit:
@@ -44,8 +44,8 @@ the data reaches this Mac, and do not walk the user through Settings.
 
 ## 3. Answer
 
-- Lead with the answer to what was asked ("You got to the office at 9:12 and
-  left at 6:40, 9 h 28 min").
+- Lead with the answer to what was asked ("You got to the library at 10:00 and
+  left at 11:30, 1 h 30 min").
 - For a week, use `places`: a few lines, the main places with their totals.
 - Say plainly what is missing (a day with no visit, an unknown departure). Never
   fill a gap.

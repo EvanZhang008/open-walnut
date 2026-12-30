@@ -6,8 +6,8 @@
  *            Always says what to do: the prompt, the letter, the Board choice, the failure, or
  *            the session's own ask.
  *   read     To read: nothing is asked, only something to read (ToRead): it finished and its
- *            result is there, or its turn answered the user's message (until 2026-11-02 these
- *            sat under Waiting wearing the needs ring, though they were not waiting).
+ *            result is there, or its turn answered the user's message. These are not
+ *            waiting, so they must not sit under Waiting or wear the needs ring.
  *   working  Working: a turn runs, or the task's own work goes on without one (its build, test
  *            run, CI run, deploy or land, which wakes it: ownWork), or its session's own work runs
  *            on after its turn (a background subagent or command, a team, a wakeup or a /loop:
@@ -18,9 +18,9 @@
  *            `stuck` when it was in progress and nothing will wake it.
  *   done     Done: COMPLETE.
  *
- * The state is the task's own phase, never a guess that can contradict it (2026-10-26: one
- * surface counted 5 "need you" while the tasks' phases said 1, from letters, Board choices and
- * reports read on their own). The task keeps its phase right itself: its turn's own report moves
+ * The state is the task's own phase, never a guess that can contradict it: a surface that
+ * reads letters, Board choices and reports on their own would count more "need you" than the
+ * tasks' phases say. The task keeps its phase right itself: its turn's own report moves
  * it (session-hooks/builtins.ts), a standing routine goes back to WAITING at its turn's end
  * (phase.ts), its leader or the user may set it, and an answer is a message, which starts a turn.
  * The facts and the session's report (`task.status_report`) only give the words.
@@ -98,8 +98,8 @@ export function hasAbove(input: Pick<UserStatusInput, 'hasLeader' | 'isMain' | '
 /**
  * On whom a waiting report waits. A task with no lead above it that says `lead` means another task (the
  * lead of the work it waits for, its VP), never the user: the status question keeps a wait on them for
- * needs-you. Read as theirs, "the platform lead swaps the plugin, nothing for you to do" stood in Needs
- * you and was re-checked and reminded five times in a day (2026-12-25).
+ * needs-you. Read as theirs, a report that asks nothing of the user would stand in Needs you and be
+ * re-checked and reminded again and again.
  */
 export function reportWaitKind(report: Pick<StatusReport, 'waiting_kind'>, hasLeader: boolean): WaitKind | undefined {
   return report.waiting_kind === 'lead' && !hasLeader ? 'task' : report.waiting_kind;
@@ -1656,20 +1656,20 @@ function derive(input: UserStatusInput, nowMs: number): UserStatus {
   // that found nothing new read as Needs you while it was only waiting): its park says what it
   // waits on, read below.
   // Nor a program's run nobody asked for: it has no one's question to answer, so words with no ask
-  // are its program's to take (2026-11-22: a ticket run reported needs-you with "nothing for you to
-  // decide" and read "It answered your question"); its real ask was read above.
+  // are its program's to take (a run that reports needs-you with nothing to decide must not read
+  // "It answered your question"); its real ask was read above.
   if (report?.state === 'needs' && none(report.ask) && !report.kindless_ask && !report.answered_person && !input.isMain && !input.isLead && input.phase !== 'WAITING') {
     return input.programRun ? programRunWait(w) : toRead('answer', ANSWER_TO_READ, w);
   }
   const own = ownWork(input, report, w, nowMs);
   // Its start waits for room on a host (sessions/start-queue.ts; a start clears it), whatever its
   // phase: a first start, a retry after a failed one, a parked task started again. A person's own
-  // mark of Needs you still says so (review round 3, Sol).
+  // mark of Needs you still says so.
   if (input.startQueue && !input.markedByPerson) {
     return strip({ state: 'waiting', kind: 'machine', waitingOn: queuedWaitingOn(input.startQueue), ...w });
   }
   // Its start did not happen (no host had room, the spawn failed) and nothing ran since: the row
-  // says why, so its lead and the user see it (2026-11-06: a start that did not happen counts as
+  // says why, so its lead and the user see it (a start that did not happen counts as
   // an error). A person's own mark of Needs you still says so.
   // A TODO's start that made a session record before it failed: that record never ran a turn.
   if (input.startFailed && (!input.hasSession || input.phase === 'TODO') && !input.markedByPerson) {

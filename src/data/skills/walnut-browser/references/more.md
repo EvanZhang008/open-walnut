@@ -16,7 +16,7 @@ The task's session panel shows a live picture of your tab (the Browser view) wit
 
 - `find "Place order" --role button` finds elements by their words (refs to act on);
   `form-values` lists every field with its label, name, type and value;
-  `fill-form "Full name=Ana" "Size=Large" e14=true` fills several fields at once (a field it
+  `fill-form "Full name=Alice" "Size=Large" e14=true` fills several fields at once (a field it
   cannot find fills nothing).
 - `hover e3` for menus that open on hover; `scroll bottom`, `scroll right --by 400`;
   `scroll e9 down --by 300` (or `scroll --at 600,400 down`) scrolls the box at that element or
@@ -32,7 +32,7 @@ The task's session panel shows a live picture of your tab (the Browser view) wit
   full pixel resolution, for small print the screenshot shrinks.
 - `text --all-frames` gives each frame's text on its own (`--json`: `frames: [{frame, url, text}]`,
   each string inside an `<external-content>` block: what a page wrote always comes framed).
-- `upload e5 ./invoice.pdf` puts a file from your machine into a file field (10 MB in all);
+- `upload e5 ./seed-list.pdf` puts a file from your machine into a file field (10 MB in all);
   `upload --selector '#image-upload' ./a.png` reaches a file field the page hides behind a
   button of its own (snapshot does not list it).
 - A bigger file, or one on the browser's machine (the Mac when you work on a cloud box):
@@ -66,7 +66,7 @@ The task's session panel shows a live picture of your tab (the Browser view) wit
   where to turn it back on (the extension's icon, the gear, the switch): pass it on as it is.
 - **Page dialogs** (an alert, confirm, prompt or "Leave site?"): do a step that may open one with
   `--trusted`. Its answer then says a dialog opened and what it says, and the page waits for you:
-  `dialog` reads it again, `dialog accept --text "Ana"` answers a prompt, `dialog accept` is OK,
+  `dialog` reads it again, `dialog accept --text "Alice"` answers a prompt, `dialog accept` is OK,
   `dialog dismiss` is Cancel. You decide every dialog yourself; never ask the user, except that OK
   on a confirm that buys or pays waits for the user's yes, like the click that would do it. Anything
   else on the page answers `dialog_open` until then. One nobody answers within 5 minutes Walnut

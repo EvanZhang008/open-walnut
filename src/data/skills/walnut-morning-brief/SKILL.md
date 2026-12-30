@@ -49,8 +49,8 @@ walnut tools call human_inbox_send '{"type":"info","subject":"Morning brief: <we
 Body, in this order, one phone screen:
 
 1. **Sleep**: hours asleep, bedtime and wake, and one comparison with the
-   baseline when `baseline28.n` is at least 14 (for example "40 minutes less than
-   your usual"). Mention stages only when `stagesCoverage` is at least 0.8.
+   baseline when `baseline28.n` is at least 14 (for example "<n> minutes more
+   or less than your usual"). Mention stages only when `stagesCoverage` is at least 0.8.
 2. **Yesterday**: tasks completed, time on tasks, anything notable, in two sentences.
 3. **Today**: the calendar in time order, and the focus state if Rhythm is installed.
 4. One line of caveat: consumer sleep stages are estimates and this is not

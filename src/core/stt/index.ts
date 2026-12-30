@@ -449,8 +449,8 @@ export async function transcribeAudio(config: Config, req: SttRequest, opts: Tra
         // A comparison hearing is not the speaker talking now: it leaves the live memory alone.
         if (!opts.comparison) englishPreviewsUntil = chinese ? 0 : req.preview ? Date.now() + ENGLISH_PREVIEW_PAUSE_MS : englishPreviewsUntil;
         // Info, not warn: both outcomes are this check working. A take or a
-        // ~10 s take-ahead piece spoken in English logs it every time (2026-11-30:
-        // 31 in an hour of an English call raised a log-spike alarm).
+        // ~10 s take-ahead piece spoken in English logs it every time, so at warn
+        // a long stretch of English speech would raise a log-spike alarm.
         log.stt.info(chinese
           ? 'Language recheck: an English answer for a user whose language is Chinese came back in Chinese, kept that'
           : 'Language recheck: an English answer for a user whose language is Chinese stayed English, kept the first');

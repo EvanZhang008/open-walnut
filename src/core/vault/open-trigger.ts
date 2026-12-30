@@ -3,9 +3,9 @@
  * so a task that hit `vault_locked` goes on within a minute of the person's unlock, and never on
  * anything else.
  *
- * Before it, each task wrote its own watcher around `password_list` (2026-11-28: a task's script
- * read a 20 s timeout, while the Mac woke from sleep and the server answered in 30 s, as "unlocked";
- * the task woke, found Passwords locked and could not pay a bill, and the person was asked again).
+ * A task must not write its own watcher around `password_list`: a script can read a timeout (a slow
+ * answer while the machine wakes from sleep) as "unlocked", so the task wakes, finds Passwords still
+ * locked, and the person is asked to unlock again.
  * Here the check is the server's own state, read in its process: the vault open for agents (as an
  * agent's call sees it: closeIfNobody first, so a vault no window keeps open reads closed). A
  * server it cannot reach is a check error, never a fire. The item id names this open (the process

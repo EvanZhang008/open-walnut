@@ -22,7 +22,7 @@ Each imported session becomes **its own task**, titled with the session's own
 name, grouped under a per-host project: **"Imported from this Mac"** /
 **"Imported from \<host\>"**. Inside that project the tasks sit in **one
 sub-folder per working directory** (label = the cwd's last two segments, home
-collapsed to `~`: `myCode/walnut`, `src/server`, `~/.claude`).
+collapsed to `~`: `projects/seed-list`, `src/server`, `~/.claude`).
 
 On the Org page a new import project goes under the VP its sibling import
 projects are under, else under the **Others** VP (a new install's first import

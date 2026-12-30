@@ -4887,7 +4887,7 @@ export interface SessionRecord {
    *  turn-lifecycle event this server PROCESSED (result handled / turn completed).
    *  Survives restarts so replay-vs-new is decided by position, not by a boolean:
    *  a replayed result with v > this was never processed and must go through
-   *  (incident 10e7df54 — the resultEmitted proxy lied and swallowed a real
+   *  (incident ab0007cd — the resultEmitted proxy lied and swallowed a real
    *  result forever). Monotonic: writes only ever advance it. Reset (cleared)
    *  on session-ID rename — the new stream file has its own coordinates.
    *  Number.MAX_SAFE_INTEGER is a transport-layer sentinel and must NEVER be
@@ -4904,7 +4904,7 @@ export interface SessionRecord {
    *  with a DIFFERENT epoch, the file was recreated (reboot wiped /tmp, fresh
    *  spawn) and its byte coordinates restarted at 0 — the stored watermark is
    *  garbage from a dead file and MUST be reset instead of vetoing the new
-   *  file's evidence (incident 019a7fe5). Spilled into `payload` (no column). */
+   *  file's evidence (incident ab0001cd). Spilled into `payload` (no column). */
   streamEpoch?: string;
 
   /** Trusted for a matching PID; resumed processes restore the transcript cost-state baseline instead. */

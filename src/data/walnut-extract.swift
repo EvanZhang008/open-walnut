@@ -6,7 +6,7 @@
 //
 // PDFs: use the embedded text layer when present; pages without one (scans)
 // are rendered at 2x and OCR'd. Images: straight to OCR. Recognition languages
-// cover the vault's content (Simplified Chinese + English).
+// are set by OCR_LANGS (Simplified Chinese and English).
 import Foundation
 import PDFKit
 import Vision

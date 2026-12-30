@@ -114,13 +114,13 @@ interface ReconcileDiffResult {
  * for the next cycle.
  */
 const REPUSH_BATCH = 50;
-/** Two at a time: four tripped the tracker's rate limit (22 of 50 pushes throttled). */
+/** Two at a time: higher concurrency can trip a remote's rate limit and get pushes throttled. */
 const REPUSH_CONCURRENCY = 2;
 
 /** Clock skew allowance between this machine and the remote server. */
 const ECHO_GRACE_MS = 10_000;
 
-/** The remote refused for rate, not for content (the tracker says "ThrottlingException: Rate exceeded"). */
+/** The remote refused for rate, not for content (wording differs per remote, e.g. "Too many requests"). */
 function isRateLimitError(error: string | undefined): boolean {
   return /throttl|rate exceeded|rate limit|too many requests|\b429\b/i.test(error ?? '');
 }
@@ -171,7 +171,7 @@ function remoteMissedOurCompletion(local: Task, remote: RemoteSyncItem, graceMs:
  * still open here. Ordinarily the LWW check already takes this (remote newer than
  * the watermark), but the watermark can lie: see the toUpdate branch that
  * re-checks against updated_at alone. The grace runs in the REMOTE's favour on
- * purpose: the tracker's last-updated stamp has been observed a second behind the
+ * purpose: a remote's last-updated stamp can lag slightly behind the
  * push that closed the task, and a close is terminal, so a local reopen inside
  * that window whose own push was lost gives way to the remote (a reopen that did
  * reach the remote leaves it open and never enters this branch).

@@ -6,10 +6,10 @@
  * the turn is what the task waited for (its trigger fired, its wait_until
  * passed, a reply or a subtask's result came in) or when a person wrote to it.
  * It is wrong when a peer task's message, a Walnut status notice or the
- * session's own background work merely ran a turn in between: on 2026-10-25 a
- * worker parked on an armed trigger with its tests still queued flipped to
- * NEED_ACTION seven times in three and a half hours, and every flip put one
- * more item in the user's "needs you" count that did not need them.
+ * session's own background work merely ran a turn in between: a worker parked
+ * on an armed trigger would flip to NEED_ACTION after every such turn, and
+ * every flip would put one more item in the user's "needs you" count that does
+ * not need them.
  *
  * So when the session machine moves a task out of WAITING for such a turn, the
  * wait is remembered here, and at that turn's clean end (phase.ts) the task goes
@@ -321,10 +321,10 @@ export async function resumableWait(task: Readonly<Task>, sessionId: string | un
  * that ends a wait came in: a person, a fire, the clock) and its clock is still ahead. A wait that
  * had no clock comes back with none. Consumes the memory.
  *
- * 2026-11-14 (136609e0, parked until 11-16 17:30Z): a peer note interrupted the wait, the session
- * then ended out of band (after its background work) and was handed back, its turn-end report
- * parked it again with no clock named, and the store gave it the 4-hour default, which woke it for
- * nothing at 10:08Z. Every path that parks a task again now gets the clock it was interrupted on.
+ * Without this, a task parked on a far clock loses it when a peer note interrupts the wait, the
+ * session ends out of band (after its background work) and is handed back, and its turn-end report
+ * parks it again with no clock named: the store's 4-hour default would wake it for nothing. Every
+ * path that parks a task again gets the clock it was interrupted on.
  */
 export function returningWaitUntil(taskId: string, defaultUntil: () => string, nowMs: number = Date.now()): string | undefined {
   const entry = interrupted.get(taskId);
@@ -413,10 +413,9 @@ const FIRE_TURN_TTL_MS = 6 * 60 * 60_000;
  * Every send into a task's session: a fire marks the turn as the routine's, a person's unmarks it.
  * `parked`: the task stood parked (WAITING) when the fire came, by its own choice. Only such a
  * turn is a routine's between fires, whose end brings that park back: a fire into a task on the
- * user or at work ends where the task stood, and its own report may park it (2026-11-01: a letter
- * watch's fire took a task whose draft waited on the user's review off their list for two hours;
- * 2026-11-18, the user: Waiting only when the task itself puts it there, a test-results watch's
- * fire parked a task that still had its fix to make).
+ * user or at work ends where the task stood, and its own report may park it. A task goes to
+ * WAITING only when it puts itself there: parking it after any fire would take a task that waits
+ * on the user's review off their list, or park one that still has work to do.
  */
 export function noteTurnSend(taskId: string, fire: boolean, person: boolean, waitUntil?: string | null, parked = true): void {
   if (fire && !parked) fireTurns.delete(taskId);

@@ -1,7 +1,7 @@
 /**
  * Per-day usage sums for the Usage & Costs page, small enough to read on the
- * event loop. `response_usage` holds one row per response (1.2M on a busy Mac;
- * one GROUP BY over it took 16 s), so every read goes through this table:
+ * event loop. `response_usage` holds one row per response (it can reach
+ * millions, too slow for a GROUP BY per read), so every read goes through this table:
  * one row per day x host x source x engine x session x model x agent x prompt
  * band. Claude rows are rebuilt from `response_usage` for the (session, day)
  * pairs an import touched; other engines (Codex, OpenCode) come from their
@@ -249,8 +249,8 @@ export class CostRollup {
 
   /**
    * One response, one row. Before one machine was read once (collection.ts), each name of it
-   * (`clouddev`, `newdev`, `clouddev-net`: one box) stored every response it read under its own
-   * name, so the box's sums counted each response two and three times (2026-11-20). The copies
+   * (`box-one`, `box-one-alt`, `box-one-net`: one box) stored every response it read under its own
+   * name, so the box's sums counted each response once per name. The copies
    * of one response are in the same session on the same day; the one under the best-ranked name
    * stays (the earliest stored among equals), the others go: each is the same response, the
    * same tokens. Walks the (session, day) index in pages, with a yield between them.

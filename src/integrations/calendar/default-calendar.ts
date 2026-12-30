@@ -9,8 +9,8 @@ import { thisMachine } from '../../core/own-machine.js';
  *
  * `id` is the calendar a create with no calendar id goes to, or null when there is none.
  * A configured id that is gone or read-only is NOT replaced by some other calendar: the
- * create is refused with `warning` instead, because guessing is how agent-made blocks kept
- * landing on a work calendar.
+ * create is refused with `warning` instead, because a guess can put
+ * an event on a calendar the user did not choose.
  */
 export interface CalendarDefaultState {
   id: string | null;

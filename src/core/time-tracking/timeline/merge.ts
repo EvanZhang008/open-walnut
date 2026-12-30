@@ -300,7 +300,7 @@ const TWIN_SLACK_MS = 5 * 60_000
 /**
  * Calendar entries at the same time (within TWIN_SLACK_MS at both ends) where one
  * title holds the other are one entry: a room booking, or the same meeting in two
- * calendars (2026-10-06: one at 13:29, its copy at 13:30, read as a double booking).
+ * calendars (a copy saved a minute off must not read as a double booking).
  */
 function dedupePlanned(planned: SourcedSegment[]): SourcedSegment[] {
   const out: SourcedSegment[] = []

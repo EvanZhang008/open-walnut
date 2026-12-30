@@ -215,7 +215,7 @@ function extraOf(doc: StatusDoc): TailscaleExtra {
       const { HostName, DNSName, OS, Online } = p as { HostName?: unknown; DNSName?: unknown; OS?: unknown; Online?: unknown }
       // The tailnet's machine name (the DNSName's first label, what the Tailscale
       // app and admin console show) beats the OS hostname: an iPhone reports
-      // HostName "localhost" while its machine name is "iphone182".
+      // HostName "localhost" while its machine name is, say, "desk-phone".
       const dnsLabel = typeof DNSName === 'string' ? DNSName.split('.')[0] : ''
       const hostName = dnsLabel || (typeof HostName === 'string' ? HostName : '')
       if (!hostName) continue

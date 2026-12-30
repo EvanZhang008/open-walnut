@@ -61,7 +61,7 @@ the ops below; never parse the JSONL files under the data directory by hand.
 - **Sleep and workouts in detail**: `health_sleep`, `health_daily`.
 - **What was on the calendar**: the calendar plugin's query op, read only
   (`time_timeline` already reads it).
-- **The user's work hours**: `time_work_hours_set` (`{"start":"08:30","end":"17:30","days":["mon","tue","wed","thu","fri"]}`,
+- **The user's work hours**: `time_work_hours_set` (`{"start":"09:00","end":"18:00","days":["mon","tue","wed","thu","fri"]}`,
   or `{"reset":true}`).
 - **Whether the user attended a meeting the timeline could not decide**:
   `time_meeting_attendance_set` with the meeting's `eventId` and the user's
@@ -211,8 +211,8 @@ Each meeting in `time_timeline` `plan` carries `attendance` and why
 `summary.meetingMin` the part of it with nothing else on screen, each second
 once (two overlapping meetings never count the same call twice, and the call
 under a double booking counts though which meeting it was is open). Meeting
-time overlaps screen time, so in a review give meetings their own line ("8h10
-in meetings, 6h of it also working in Walnut and Slack") instead of a share
+time overlaps screen time, so in a review give meetings their own line ("<total>
+in meetings, <part> of it also with other apps on screen") instead of a share
 that adds up with the screen buckets. `summary.meetings` counts each
 attendance. Meetings the user asked to leave out (`time_meetings_ignore_set`)
 are not checked (`summary.ignoredMeetings`).
@@ -308,8 +308,8 @@ that happened.
 
 ## 7. Lessons from earlier reviews
 
-- A high share of ops work does not mean an on-call week. Check the calendar or
-  the tasks for an on-call rotation, or ask; never state it as fact.
+- A high share of one kind of work does not explain why it was high. Check the
+  calendar or the tasks for the reason, or ask; never state a guess as fact.
 - Confirm the window when the user says "last week".
 - Session minutes are the user's attention; agent minutes cost none. Mixing them
   inflates the user's day.
@@ -342,7 +342,7 @@ that happened.
   3. Write into that folder and follow its README: its file names, where it
      keeps attachments (an HTML report, charts), and its line format. Add one
      dated line with the conclusion to its README
-     (`- 2026-10-10: week of 10-05: ops took 38% of work hours; two deep blocks.`).
+     (`- <YYYY-MM-DD>: week of <MM-DD>: <main conclusion in one sentence>.`).
   4. Only when no such topic exists, create `time-review/README.md` at the vault
      root (one line on what the folder holds, then the dated lines) and write
      the report as `time-review/<YYYY-MM-DD>-<short-name>.md` with `note_write`.

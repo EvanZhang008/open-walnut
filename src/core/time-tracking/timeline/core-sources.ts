@@ -39,19 +39,19 @@ const HUMAN_KINDS = new Set(['session', 'triage', 'chat', 'app'])
 const WALNUT_JOIN_MS = 90_000
 /** Same app (and site), closer than this: one segment (the sampler runs every ~5 s). */
 const APP_JOIN_MS = 15_000
-/** A workout this long is more likely a watch left running than a workout. */
+/** A workout this long is more likely a recording that was never stopped. */
 const LONG_WORKOUT_MIN = 240
 /** Two visits this close in time with different places: the gap is travel. */
 const TRAVEL_MAX_MS = 3 * 3_600_000
-/** A workout the watch kept recording into the night is shown as its first this-long. */
+/** A workout that overlaps a later sleep interval is cut to at most this length. */
 export const LEFT_RUNNING_KEEP_MS = 2 * 3_600_000
 
 /**
- * A workout that runs into a night of sleep is a watch left running (2026-10-07: a
- * pickleball game "lasted" from 20:41 to 08:11). Sleep already wins the night, but
- * the hours between the game and bed, and between waking and the stop, were still
- * drawn as exercise. Keep the first LEFT_RUNNING_KEEP_MS, ending at bedtime when that
- * comes first. A workout that starts inside a night is left as it is (sleep covers it).
+ * A workout interval that overlaps a later sleep interval is treated as a recording that
+ * was never stopped. Sleep already takes priority where the two overlap, but the parts of
+ * the workout before and after the sleep interval would still be drawn as exercise.
+ * Keep the first LEFT_RUNNING_KEEP_MS, ending at the sleep start when that comes first.
+ * A workout that starts inside a sleep interval is left as it is (sleep covers it).
  */
 export function trimLeftRunningWorkout(startMs: number, endMs: number, sleeps: ReadonlyArray<readonly [number, number]>): { endMs: number; trimmed: boolean } {
   const night = sleeps.filter(([s, e]) => startMs < e && endMs > s).sort((x, y) => x[0] - y[0])[0]

@@ -6,7 +6,7 @@
 //
 // Subcommands:
 //   stream   long-running; ONE NDJSON line every 5s on stdout:
-//            {"ts":"2026-08-29T10:04:12","app":"Slack","bundleId":"…",
+//            {"ts":"2000-01-01T10:00:00","app":"Slack","bundleId":"…",
 //             "idleSecs":3.2,"locked":false,"host":"github.com"}
 //            `host` only for a known browser; `browserErr":"permission"` when
 //            the Automation grant is missing. Exits on a closed stdout.
@@ -38,12 +38,12 @@ import Foundation
 // v3: the inter-tick wait SERVICES THE RUN LOOP. NSWorkspace's frontmost app is a
 // cache that AppKit refreshes when it processes workspace notifications, so a
 // process that only slept between ticks reported whatever was frontmost at its
-// first tick for the rest of its life: a helper spawned 8 hours earlier banked
-// "loginwindow" all evening while the user typed in Walnut. Measured on this Mac,
-// one long-running process, forced app switches: with Thread.sleep the value never
-// moved off the app seen at startup (10/10 ticks); with run-loop servicing it
-// tracked iTerm2 → Finder → iTerm2. NSWorkspace.runningApplications
-// .first(isActive) is the SAME cache and was equally frozen — not a fallback.
+// first tick for the rest of its life: a helper started at the lock screen would
+// keep reporting "loginwindow" after another app came to the front. In one
+// long-running process with forced app switches, Thread.sleep leaves the value
+// stuck on the app seen at startup, while run-loop servicing tracks each switch
+// (for example TextEdit → Finder → TextEdit). NSWorkspace.runningApplications
+// .first(isActive) is the SAME cache and is equally frozen, so it is not a fallback.
 // v4 is not a source change: it exists to replace the cached ad-hoc binary with a
 // certificate-signed one so the Automation grant stops resetting on every upgrade.
 // See src/core/helper-build.ts and the note beside HELPER_VERSION in

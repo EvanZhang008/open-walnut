@@ -1,8 +1,8 @@
 /**
  * Keeps `task.user_status` (src/core/user-status.ts) current on the leader, so every surface
  * (web REST and WS, the iOS v1 projection, the Org page, the Board) reads ONE stored value
- * instead of each deriving its own from the phase (2026-10-25: the same team read "0 needs
- * you" on a Board tile, "1 needs you" on a section and "11 handed back" on the Org page).
+ * instead of each deriving its own from the phase, which lets the same team read a different
+ * count on a Board tile, on a section and on the Org page.
  *
  * The facts live in several stores, none keyed by task: the session records (running, a
  * prompt, an error), the inbox (an unanswered action_required letter), the Boards (an
@@ -1134,11 +1134,11 @@ const sameStatus = (a: UserStatus | undefined, b: UserStatus): boolean => JSON.s
 
 /**
  * How long a hand-back with nothing asked waits before it is stored (ToRead `turn`). The phase moves at
- * once; the stored status the surfaces read keeps its last value meanwhile. On 2026-10-28, 134
- * of 519 moves into NEED_ACTION were undone by a new turn within 30 s (112 within 20 s): a turn
- * end right before the CLI's follow-up turn, or a message that woke the task at once. Each one
- * turned the task red for a few seconds on the Org page, the Board and the phone, and moved the
- * counts ("the ORG webpage is really flaky, flashing").
+ * once; the stored status the surfaces read keeps its last value meanwhile. Many moves into
+ * NEED_ACTION are undone by a new turn within seconds: a turn end right before the CLI's
+ * follow-up turn, or a message that wakes the task at once. Without the wait, each one turns the
+ * task red for a few seconds on the Org page, the Board and the phone, and moves the counts, so
+ * the surfaces flicker.
  */
 export const HANDBACK_SETTLE_MS = 20_000;
 
@@ -1602,11 +1602,11 @@ function foldRelatives(task: Task, facts: StatusFacts, derived: UserStatus): Rel
 
 /**
  * A step after the derive that took the task's own ask off Needs you (a sign-in held, a fold under
- * another task's same ask, an answer from above, his snooze of its ask item) never hides a thread
- * card of the task that still waits on him: that card is its Needs you then, as the derive makes it
- * for any other non-ask status (user-status.ts taskThreadNeeds). 2026-12-22: a task's stale sign-in
- * ask was held as a wait once sign-in worked, and its card asking another decision (whether to nudge
- * a team that had not answered) left his Needs you with it. Kept from the steps: the subtasks' asks
+ * another task's same ask, an answer from above, the user's snooze of its ask item) never hides a
+ * thread card of the task that still waits on the user: that card is its Needs you then, as the
+ * derive makes it for any other non-ask status (user-status.ts taskThreadNeeds). Example: a stale
+ * sign-in ask is held as a wait once sign-in works, but a card asking another decision (which color
+ * to repaint the shed) must stay in Needs you. Kept from the steps: the subtasks' asks
  * carried up, the fold (sameAsk) and the answer above (answeredFor), which the next derive and the
  * teammates read, and the items and lines. A card asking the very ask the steps took off is that
  * ask, not raised again. The steps never touch a status taken from a card (FOLDABLE_SOURCES).

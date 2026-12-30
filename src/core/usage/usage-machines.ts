@@ -4,7 +4,7 @@ import type { CostRollup } from './cost-rollup.js';
 /**
  * Every name a usage row carries, read as its machine's (one machine, one host: hosts/joined-twins.ts). The rollup is told how to
  * keep one of the copies of a response stored under several names (cost-rollup.ts rankOf): the machine's own name, then a name
- * found in ~/.ssh/config, then another name of the machine, then a name Walnut no longer knows (an older alias, as `clouddev-net`).
+ * found in ~/.ssh/config, then another name of the machine, then a name Walnut no longer knows (an older alias, as `box-two`).
  * The rank holds without the daemon's pairs too (a found row ranks below the row the person added), so a first read of the pairs
  * that failed never keeps a copy under the found name. `refresh`: read the pairs again first (a collection pass).
  */

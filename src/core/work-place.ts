@@ -6,16 +6,15 @@
  * read in `walnut tools list` even when it was spawned before the rule;
  * tests/core/work-place-rule.test.ts checks each one.
  *
- * Why (2026-10-25): a Mac restart emptied /tmp, and with it several tasks'
- * temporary clones, one task's only copy of an unmerged commit, and evidence
- * kept for later. The program side is the task directory (src/lib/task-dir.ts),
+ * Why: a restart empties /tmp, and with it any temporary clone, the only copy
+ * of an unmerged commit, or evidence kept for later.
+ * The program side is the task directory (src/lib/task-dir.ts),
  * made by the host's daemon for every session, and the guard that refuses a
  * git clone, worktree or commit in a temp directory
- * (src/providers/git-tmp-guard-hook.ts). That a draft or plan belongs there too
- * (2026-10-26: a Slack draft and a plan in /tmp were swept the same day) is said
- * here and nowhere else. 2026-10-26: task dirs grew 7GB in two hours (one
- * DerivedData copy per variant, full clones), so the rule also says how to keep
- * them small.
+ * (src/providers/git-tmp-guard-hook.ts). That a draft or plan belongs in the task
+ * directory too (cleaners can sweep /tmp at any time) is said here and nowhere
+ * else. Task dirs grow fast with full clones and one build output (such as
+ * DerivedData) per variant, so the rule also says how to keep them small.
  */
 import { TASK_DIR_KEEP_DAYS } from '../lib/task-dir.js'
 

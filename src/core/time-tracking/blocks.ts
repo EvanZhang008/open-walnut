@@ -14,8 +14,8 @@
  * that is what its length on the timeline means. `trackedMs` is the recorded
  * time inside it, which is smaller whenever the merge bridged a gap. Publishing
  * only the span would make the timeline visibly disagree with the totals in the
- * other tabs, and "these numbers contradict each other" is exactly the reaction
- * this feature area has already been burned by.
+ * other tabs, and a reader who sees contradicting numbers stops trusting all of
+ * them.
  *
  * NOTHING IS SILENTLY LOST, and the two reasons are reported SEPARATELY because
  * they mean different things to a reader: `shortMs` is real work too short to
@@ -56,9 +56,9 @@ const KINDS = new Set<string>(TIME_KINDS);
 /** Records of one (task, kind) closer than this become a single block. */
 export const MERGE_GAP_MS = 5 * 60 * 1000;
 /**
- * Floor for a drawn block. Deliberately LOW: on a real 75-minute day, 23 minutes
- * of it arrived as sub-minute touches, and a 60s floor made a third of the day
- * invisible. Short work is real work — it draws, as a tick.
+ * Floor for a drawn block. Deliberately LOW: a large share of tracked time can
+ * arrive as sub-minute touches, and a 60s floor would make all of it invisible.
+ * Short work is real work, so it draws, as a tick.
  */
 export const MIN_BLOCK_MS = 30 * 1000;
 /**

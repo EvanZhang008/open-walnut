@@ -4,8 +4,8 @@
  * reach), so what the composer shows is what the server does. Pure and browser-safe: no imports.
  *
  * A live member (pending or active, never one who left) is named by its full name, and by a short
- * form while that form is no other live member's full name or short form: "@Robin" names
- * "Robin (test)", but names no one while "Robin Hale" is in the topic too. Full names are tried
+ * form while that form is no other live member's full name or short form: "@Alice" names
+ * "Alice (test)", but names no one while "Alice Example" is in the topic too. Full names are tried
  * first, each group longest first, so "@Acme VP" is the VP and not a member called "Acme", and the
  * longest exact full name always wins.
  */

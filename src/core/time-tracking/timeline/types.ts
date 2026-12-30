@@ -41,21 +41,21 @@ export interface TimelineSegmentInput {
    * its own word (e.g. `drive`); it is shown as given.
    */
   kind: string
-  /** A few words a person reads: the task title, the app, "Pickleball", "Home". */
+  /** A few words a person reads: the task title, the app, "Paper-boat race", "Library". */
   label: string
   confidence: TimelineConfidence
   /** Overrides the source's lane for this one segment. */
   lane?: TimelineLane
   /** Small structured facts (ids, a category). Never raw samples or coordinates. */
   detail?: Record<string, string | number | boolean | null>
-  /** Short warnings a report must repeat ("the watch may have been left running"). */
+  /** Short warnings a report must repeat ("the recording may have been left running"). */
   flags?: string[]
 }
 
 /** What a source could see in the range. `available: false` means its segments are absent, not zero. */
 export interface TimelineCoverage {
   available: boolean
-  /** Why not available, or what is partial ("recording began 2026-10-09"). */
+  /** Why not available, or what is partial ("recording began YYYY-MM-DD"). */
   note?: string
 }
 

@@ -168,11 +168,11 @@ async function collect(since: string | undefined, until: string) {
   const rollup = responseUsageStore().rollup;
   rollup.setThresholds(priceThresholds(config.usage?.prices));
   const sinceFor = (host: string) => since === INCREMENTAL ? hostSince(host) : since;
-  // Read only: the pass reads fields of every row (a copy of all ~8.5k rows per pass before).
+  // Read only: the pass reads fields of every row (copying every row on each pass is wasteful).
   const sessions = await sessionRowsWhere(() => true);
   // One machine is read once, under its own name: every other name of it (a found ~/.ssh/config row of a joined machine, an alias
   // its daemon confirmed is the same process: hosts/joined-twins.ts) reads the same transcripts, and read under each it stored each
-  // response once per name (2026-11-20: clouddev, newdev and clouddev-net were one box, and its week counted about three times).
+  // response once per name (box-one, box-two and box-three as names of one box would count its usage three times).
   const { machineOf } = await usageMachines(config, rollup, { refresh: true });
   const { joinedTwins, pickableHosts } = await import('../hosts/joined-twins.js');
   const hosts = new Map<string, UsageOwner[]>();
