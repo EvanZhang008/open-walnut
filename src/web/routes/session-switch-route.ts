@@ -4,7 +4,7 @@
  * its facts), and who hears of one that comes after the answer.
  */
 import type { NextFunction, Request, Response } from 'express'
-import { switchFailureReason, tellSwitchAsker, type SwitchEnd } from '../../core/sessions/switch-asker.js'
+import { endOfFailure, tellSwitchAsker, type SwitchEnd } from '../../core/sessions/switch-asker.js'
 import { QuickStartError } from '../../core/sessions/quick-start.js'
 import { callerSidOrOutside } from './changed-by.js'
 
@@ -30,9 +30,9 @@ export function sendSwitchError(res: Response, err: unknown, next: NextFunction)
 /** A failure its caller did not get as its answer: told to the session that asked (switch-asker.ts). */
 export function tellLateFailure(req: Request, err: unknown, asked: Omit<SwitchEnd, 'by' | 'error'>): void {
   const caller = callerSid(req)
-  const error = switchFailureReason(err)
-  if (!caller || error === null) return
-  void tellSwitchAsker([{ ...asked, by: `caller:${caller}`, error }])
+  const by = caller && `caller:${caller}`
+  const end = by && endOfFailure(err, { ...asked, by })
+  if (end) void tellSwitchAsker([{ ...end, by }])
 }
 
 /**

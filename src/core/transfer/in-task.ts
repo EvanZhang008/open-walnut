@@ -20,6 +20,7 @@ import type { Task } from '../types.js';
 import { normalizeHost, planTransfer, TransferError, type TransferRequest } from './planner.js';
 import { expandHome, hostLabel, type TransferResult } from './transfer.js';
 import { readHostProfile } from '../hosts/host-profile.js';
+import { sameFailure } from '../sessions/switch-asker.js';
 
 /** What a host move starts with when the asker typed nothing: task_move's own words. */
 const MOVE_TEXT = 'Continue the work from where it stood.';
@@ -108,7 +109,7 @@ export async function transferInTask(req: TransferRequest, transferId = `xf-${ra
     };
   } catch (err) {
     // The switch's refusals keep their words, status and code (a sign-in, a running switch, a setting).
-    if (err instanceof EngineSwitchError) throw new TransferError(err.message, err.status, err.code);
+    if (err instanceof EngineSwitchError) throw sameFailure(new TransferError(err.message, err.status, err.code), err);
     throw err;
   }
 }

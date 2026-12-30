@@ -32,10 +32,11 @@ function sites(re: RegExp): Record<string, number> {
 
 describe('a switch that ends without a new session is told to its asker', () => {
   it('every caller that asks for one: its refusal is the call\'s answer, or is told', () => {
-    expect(sites(/(?<!function )\brequestEngineSwitch\(\{/g)).toEqual({
+    expect(sites(/(?<!function )\brequestEngineSwitch\(/g)).toEqual({
       // Both wait a bounded while, then tell what comes later (session-switch-route.ts switchWithin).
       'src/web/routes/engine-switch-v1.ts': 1,
-      // The second is a team's members, asked after the answer: told in one notice (tellSwitchAsker).
+      // The second is a team's members, recorded in line after the answer: a refusal is told (tellSwitchAsker),
+      // a failed run by runInLine, or by the boot's resume after a restart.
       'src/web/routes/task-move-v1.ts': 2,
       // `detach`: a refusal is the send's answer, a later failure is told by engine-switch.ts.
       'src/web/routes/session-chat.ts': 1,
@@ -48,17 +49,18 @@ describe('a switch that ends without a new session is told to its asker', () => 
       'src/core/org/agents-follow.ts': 1,
     });
     for (const f of ['src/web/routes/engine-switch-v1.ts', 'src/web/routes/task-move-v1.ts']) expect(code.get(f), f).toContain('switchWithin(req, res, work, waitFor');
-    expect(code.get('src/web/routes/task-move-v1.ts')).toContain('await tellSwitchAsker(failed)');
+    expect(code.get('src/web/routes/task-move-v1.ts')).toContain('await tellSwitchAsker(refused)');
     expect(code.get('src/web/routes/transfer-v1.ts')).toContain('tellLateFailure(req');
   });
 
   it('every run of a recorded one: awaited by its caller, or its failure told', () => {
     expect(sites(/(?<!function )\brunEngineSwitch\(/g)).toEqual({
-      // The caller's own (returned), and the detached one below.
-      'src/core/sessions/engine-switch.ts': 2,
+      // The caller's own (returned), the detached one, and a team's line (both below).
+      'src/core/sessions/engine-switch.ts': 3,
       'src/core/sessions/engine-switch-watch.ts': 1,
     });
     expect(code.get('src/core/sessions/engine-switch.ts')).toMatch(/void runEngineSwitch\([^;]*?\.catch\(\(err: unknown\) => tellSwitchFailed\(/);
+    expect(code.get('src/core/sessions/engine-switch.ts')).toMatch(/await runEngineSwitch\(taskId, state\)\.catch\([\s\S]{0,200}?return tellSwitchFailed\(/);
     expect(code.get('src/core/sessions/engine-switch-watch.ts')).toMatch(/await runEngineSwitch\([\s\S]{0,300}?await tellSwitchFailed\(taskId, pending, err\)/);
   });
 
@@ -69,7 +71,7 @@ describe('a switch that ends without a new session is told to its asker', () => 
       // The wait ran out, and a cut start that may still run: both tell.
       'src/core/sessions/engine-switch-watch.ts': 2,
     });
-    expect([...code.get('src/core/sessions/engine-switch.ts')!.matchAll(/\btellSwitchAsker\(\[/g)]).toHaveLength(2);
+    expect([...code.get('src/core/sessions/engine-switch.ts')!.matchAll(/\btellSwitchAsker\(\[/g)]).toHaveLength(3);
     expect([...code.get('src/core/sessions/engine-switch-watch.ts')!.matchAll(/\btellSwitchAsker\(\[/g)]).toHaveLength(2);
   });
 });

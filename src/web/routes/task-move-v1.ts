@@ -12,9 +12,10 @@
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { thisMachine } from '../../core/own-machine.js'
 import { isFollower } from '../../core/server-role.js'
+import { isServerStopping } from '../../core/server-stopping.js'
 import type { SessionEngine, Task } from '../../core/types.js'
 import { log } from '../../logging/index.js'
-import { switchFailureReason, tellSwitchAsker, type SwitchEnd } from '../../core/sessions/switch-asker.js'
+import { endOfFailure, tellSwitchAsker, type SwitchEnd } from '../../core/sessions/switch-asker.js'
 import { startRouteSource } from '../../core/sessions/send-sent-by.js'
 import { callerUnprovenOf } from '../../lib/caller-unproven.js'
 import { callerSid, sendSwitchError, switchWithin } from './session-switch-route.js'
@@ -80,27 +81,35 @@ taskMoveV1Router.post('/tasks/:id/move', async (req: Request, res: Response, nex
     const asked = (taskId: string) => ({ taskId, kind: 'move' as const, host, ...(typed ? { text } : {}) })
     const team = body.team === true ? await teamToMove(task, host) : []
     const work = normalizeHost(conversation.host) === host && team.length > 0 ? null : ask(task.id)
-    // The team follows one at a time: each move packs and copies on the same two hosts.
+    // The team follows one at a time: each move packs and copies on the same two hosts. Each member is recorded
+    // first (`inLine`), so a restart that ends this line leaves none behind: the boot runs what is recorded.
     const followers = team.length ? (async () => {
-      if (work) await work.catch(() => {})
-      // A detached move (wait_ms 0) answers while it still copies: the team waits for it to end.
-      const { awaitSwitch } = await import('../../core/sessions/engine-switch.js')
-      await awaitSwitch(task.id).catch(() => false)
-      // The call was answered before these: what did not move is told to its asker, in one notice.
-      const failed: SwitchEnd[] = []
+      const line: Array<{ taskId: string; switchId: string }> = []
+      // The call was answered before these: what is refused is told to its asker, in one notice.
+      const refused: SwitchEnd[] = []
       for (const t of team) {
         try {
-          await requestEngineSwitch({
-            taskId: t.id, engine: resolveEngine((await taskConversation(t.id))?.engine), host, message: text,
+          const r = await requestEngineSwitch({
+            taskId: t.id, engine: resolveEngine((await taskConversation(t.id))?.engine), host, message: text, inLine: true,
             ...(userWords ? { userWords } : {}), ...(reason ? { reason } : {}), callerSid: caller, callerUnproven: callerUnprovenOf(req), source,
           })
+          line.push({ taskId: t.id, switchId: r.switchId })
         } catch (err) {
-          const why = switchFailureReason(err)
-          if (why !== null) failed.push({ ...asked(t.id), ...(caller ? { by: `caller:${caller}` } : {}), error: why })
           log.session.warn('task move: a team member did not move', { root: task.id, taskId: t.id, error: err instanceof Error ? err.message : String(err) })
+          const end = endOfFailure(err, { ...asked(t.id), ...(caller ? { by: `caller:${caller}` } : {}) })
+          if (end) refused.push(end)
         }
       }
-      await tellSwitchAsker(failed)
+      await tellSwitchAsker(refused)
+      if (work) await work.catch(() => {})
+      // A detached move (wait_ms 0) answers while it still copies: the team waits for it to end.
+      const { awaitSwitch, runInLine } = await import('../../core/sessions/engine-switch.js')
+      await awaitSwitch(task.id).catch(() => false)
+      for (const m of line) {
+        // This server stops: the boot runs the rest.
+        if (isServerStopping()) return
+        await runInLine(m.taskId, m.switchId)
+      }
     })() : null
     followers?.catch(() => {})
     if (!work) {

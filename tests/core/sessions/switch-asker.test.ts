@@ -54,11 +54,12 @@ import { closeDb as closeTaskDb } from '../../../src/core/task-db.js';
 import { closeDb as closeSessionDb } from '../../../src/core/session-db.js';
 import { createSessionRecord, updateSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js';
 import { getStore, mutateStore } from '../../../src/core/session-queue-store.js';
-import { cancelPendingSwitch, requestEngineSwitch, runEngineSwitch } from '../../../src/core/sessions/engine-switch.js';
-import { SWITCH_PENDING_MAX_MS, watchPendingSwitch } from '../../../src/core/sessions/engine-switch-watch.js';
+import { cancelPendingSwitch, requestEngineSwitch, runEngineSwitch, runInLine } from '../../../src/core/sessions/engine-switch.js';
+import { tellSwitchFailed } from '../../../src/core/sessions/switch-asker.js';
+import { SWITCH_PENDING_MAX_MS, resumeEngineSwitches, watchPendingSwitch } from '../../../src/core/sessions/engine-switch-watch.js';
 import { ServerStoppingError, markServerStopping, resetServerStopping } from '../../../src/core/server-stopping.js';
 import { __setOwnerViewForTesting } from '../../../src/core/sessions/replaced-session.js';
-import { _resetSwitchFlightForTesting } from '../../../src/core/sessions/switch-flight.js';
+import { _resetSwitchFlightForTesting, inFlight } from '../../../src/core/sessions/switch-flight.js';
 import { pendingHeldNotices } from '../../../src/core/sessions/held-notices.js';
 import { engineSwitchV1Router } from '../../../src/web/routes/engine-switch-v1.js';
 
@@ -189,6 +190,39 @@ describe('a switch that ends after its asker was answered', () => {
     await vi.waitFor(async () => expect((await getTask(taskId)).engine_switch?.state).toBe('done'), { timeout: 10_000, interval: 50 });
   }, 20_000);
 
+  it('an asker that is itself on the move gets it on the session it leaves, whose messages go with it', async () => {
+    const taskId = await taskWith('worker', 'Fix the parser');
+    let open!: () => void;
+    await updateSessionRecord(ASKER, { archived: true, archive_reason: 'engine_switched:claude' } as never);
+    inFlight.set(askerTask, { switchId: 'es-asker', from: ASKER, work: new Promise((r) => { open = () => r({} as never); }), maxMs: 60_000, move: true });
+    edges.fail = new Error('the engine would not start');
+    await runEngineSwitch(taskId, { id: 'es-w', state: 'pending', at: new Date().toISOString(), from_session_id: 'worker', to: { engine: 'codex' }, by: `task:${askerTask}` })
+      .catch((err: unknown) => tellSwitchFailed(taskId, { id: 'es-w', state: 'pending', at: '', from_session_id: 'worker', to: { engine: 'codex' }, by: `task:${askerTask}` }, err));
+    expect(await told()).toContain('the engine would not start');
+    inFlight.delete(askerTask);
+    open();
+  }, 20_000);
+
+  it('a team\'s member waits in line, on record: run when its place comes, and by the boot when a restart ended the line', async () => {
+    const [a, b] = [await taskWith('worker', 'Fix the parser'), await taskWith('worker-2', 'Fix the lexer')];
+    const first = await ask(a, { inLine: true });
+    await ask(b, { inLine: true });
+    expect([first.state, (await getTask(a)).engine_switch, (await getTask(b)).engine_switch]).toMatchObject(['pending', { state: 'pending', in_line: true }, { state: 'pending', in_line: true }]);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(edges.starts).toEqual([]);
+    edges.fail = new Error('the engine would not start');
+    await runInLine(a, first.switchId);
+    expect(await inbox(ASKER)).toHaveLength(1);
+    // The line ended with its server; the next one finds the second.
+    edges.fail = undefined;
+    await resumeEngineSwitches();
+    await vi.waitFor(async () => expect((await getTask(b)).engine_switch?.state).toBe('done'), { timeout: 10_000, interval: 50 });
+    // One already over, or cancelled, never runs again.
+    await runInLine(a, first.switchId);
+    expect(edges.starts).toHaveLength(2);
+    expect(await inbox(ASKER)).toHaveLength(1);
+  }, 30_000);
+
   it('cut by this server\'s stop: nothing is said, the next boot runs it again', async () => {
     const taskId = await taskWith('worker', 'Fix the parser');
     let cut!: () => void;
@@ -223,6 +257,19 @@ describe('POST /tasks/:id/switch-engine', () => {
     await mutateStore((st) => { st.queues = {}; }, false, true);
     expect((await post(taskId, {})).status).toBe(502);
     expect(await inbox(ASKER)).toEqual([]);
+  }, 30_000);
+
+  it('the message an earlier ask left, carried by this one, is named when both reached nobody', async () => {
+    const taskId = await taskWith('worker', 'Fix the parser', 'running');
+    expect((await post(taskId, { text: 'Keep these words.' })).body.state).toBe('pending');
+    await updateSessionRecord('worker', { process_status: 'idle' } as never);
+    let open!: () => void;
+    edges.gate = new Promise<void>((r) => { open = r; });
+    edges.fail = new Error('the engine would not start');
+    expect((await post(taskId, { text: '', when: 'now', wait_ms: 1 })).status).toBe(202);
+    await vi.waitFor(() => expect(edges.starts).toHaveLength(1), { timeout: 10_000, interval: 20 });
+    open();
+    expect(await told()).toContain('reached nobody: "Keep these words."');
   }, 30_000);
 
   it('a refusal that comes after the wait, before the switch began, is told too', async () => {

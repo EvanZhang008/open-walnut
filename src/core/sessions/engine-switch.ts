@@ -60,7 +60,7 @@ import { newSwitchProgress, pauseForRestart, type SwitchProgress } from './engin
 import { interruptedByShutdown } from '../server-stopping.js';
 import { engineSignInOf, SIGN_IN_REQUIRED } from '../../providers/delivery-failure.js';
 import { clearSwitchRunning, markSwitchRunning } from './running-switches.js';
-import { endOfSwitch, isRecordedFailure, noteRecordedFailure, tellSwitchAsker, tellSwitchFailed } from './switch-asker.js';
+import { endOfSwitch, isRecordedFailure, noteRecordedFailure, tellSwitchAsker, tellSwitchFailed, type SwitchEnd } from './switch-asker.js';
 import { cutMoveDecided, inFlight, isSwitching, movingFrom, switchingFrom } from './switch-flight.js';
 export { isSwitching, movingFrom, switchingFrom };
 import { settingPreflight, settingRefusal } from './engine-switch-setting.js';
@@ -146,6 +146,9 @@ export interface EngineSwitchRequest {
    *  the turn. Default: now for a person, turn_end for an agent. A move, and the replaced
    *  session asking for itself (it cannot cut its own turn), always wait. */
   when?: 'now' | 'turn_end';
+  /** Recorded as waiting and not run yet: a team's members move one after another (runInLine), and one
+   *  recorded survives a restart that ends the line. */
+  inLine?: boolean;
 }
 
 export interface EngineSwitchResult {
@@ -167,6 +170,7 @@ export interface EngineSwitchResult {
 }
 
 const LIVE = new Set(['running', 'idle']);
+const SWITCH_BUSY = 'This task is switching engines right now; send your message once the new session is up';
 /** A move copies and sets up repositories (a clone can take minutes). A message for the
  *  session it replaces never waits for it: it is held on the old session's queue
  *  (MOVE_HELD_REASON) and goes with the task (or back to the old session when the move fails). */
@@ -373,7 +377,7 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
   const tm = await import('../task-manager.js');
   const message = req.message ?? '';
   if (isSwitching(task.id)) {
-    throw new EngineSwitchError('This task is switching engines right now; send your message once the new session is up', 409, 'switch_in_progress');
+    throw new EngineSwitchError(SWITCH_BUSY, 409, 'switch_in_progress');
   }
   const { taskConversation } = await import('./task-session-claim.js');
   const old = await taskConversation(task.id);
@@ -501,8 +505,9 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
   // The task's own session asking (an agent moving itself) is not "another task" by name.
   const framed = caller.kind === 'session' ? await framingCallerOf(caller.record) : undefined;
   const asker = by(req.callerSid, caller.kind === 'session' ? caller.record.taskId : undefined, req.source);
-  // Another asker's waiting pick gives way to this one: that asker counts on it still.
-  if (waiting && replaced && waiting.by !== asker) {
+  // A waiting pick gives way to this one: another asker counts on it still, and the same asker's words
+  // are not carried when this pick has its own.
+  if (waiting && replaced && (waiting.by !== asker || (waiting.message && message))) {
     void tellSwitchAsker([endOfSwitch(task.id, waiting, `a newer ${move ? 'move' : 'switch'}${asker === 'human' ? ' the user asked for' : ''} took its place`)]);
   }
   // A newer pick with no message of its own replaces a waiting switch: that switch's message goes
@@ -536,16 +541,20 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
     ...(framed?.title && caller.kind === 'session' && caller.record.taskId !== task.id ? { by_name: framed.title.slice(0, 120) } : {}),
     ...(carry ? { message: carry.message, ...(carry.display_text ? { display_text: carry.display_text } : {}), ...(carry.dictation ? { dictation: carry.dictation } : {}) } : {}),
   };
-  if (busy && !now) {
+  if ((busy && !now) || req.inLine) {
     // A switch a setting refuses is refused now, not parked until the turn ends (the run asks again).
     const setting = await settingPreflight({ engine, host }, { engine: old.engine, move }, switchError);
     if (setting) throw await fail(task.id, state, setting.words, setting.as);
-    await tm.updateTaskRaw(task.id, { engine_switch: state }, { source: 'engine-switch', emitEvent: true });
+    await tm.updateTaskRaw(task.id, { engine_switch: { ...state, ...(req.inLine ? { in_line: true as const } : {}) } }, { source: 'engine-switch', emitEvent: true });
+    // Its asker runs it when its place comes (runInLine); after a restart the boot's resume does.
+    if (req.inLine) return { state: 'pending', taskId: task.id, switchId, fromSessionId: old.claudeSessionId, engine, host };
     const { watchPendingSwitch } = await import('./engine-switch-watch.js');
     watchPendingSwitch(task.id, old.claudeSessionId);
     log.session.info('engine switch: pending until the turn ends', { taskId: task.id, switchId, from: old.claudeSessionId, to: engine });
     return { state: 'pending', taskId: task.id, switchId, fromSessionId: old.claudeSessionId, engine, host };
   }
+  // Another began while this one was checked: refused as its answer, before it reads as under way.
+  if (isSwitching(task.id)) throw new EngineSwitchError(SWITCH_BUSY, 409, 'switch_in_progress');
   if (busy) log.session.info('engine switch: runs now, stopping the running turn first', { taskId: task.id, switchId, from: old.claudeSessionId, to: engine });
   if (req.detach) {
     // Its caller has its answer already: a failure is on the task (engine_switch.error), and its asker is told.
@@ -576,24 +585,32 @@ export async function cancelPendingSwitch(taskId: string, opts: { deliver?: bool
     return null;
   }, { source: 'engine-switch', emitEvent: true });
   if (!held) return { cancelled: false };
+  let cancelled: SwitchEnd | undefined;
   if (held.state === 'pending') {
     await releaseToOldSession(taskId, held.from_session_id);
     const { resolveCaller } = await import('./session-send-core.js');
     const caller = await resolveCaller(opts.callerSid);
     if (held.by !== by(opts.callerSid, caller.kind === 'session' ? caller.record.taskId : undefined, 'ui')) {
-      void tellSwitchAsker([{ ...endOfSwitch(taskId, held, caller.kind === 'human' ? 'the user cancelled it before it ran' : 'it was cancelled before it ran'), delivered: !!opts.deliver }]);
+      cancelled = endOfSwitch(taskId, held, caller.kind === 'human' ? 'the user cancelled it before it ran' : 'it was cancelled before it ran');
     }
   }
   if (opts.deliver && held.message) {
     // His words go to the old session after all: filed there (engine-switch-words.ts).
     if (held.file_words) await (await import('./engine-switch-words.js')).fileSwitchWords(taskId, held.display_text ?? held.message, held.from_session_id);
     const { sendMessageToSession } = await import('../session-message-queue.js');
-    await sendMessageToSession(held.from_session_id, held.display_text ?? held.message, {
-      source: held.by === 'human' ? 'ui' : 'engine-switch', taskId, enqueueMessage: held.message,
-      ...(held.dictation ? { dictation: held.dictation } : {}),
-    });
+    let delivered = false;
+    try {
+      await sendMessageToSession(held.from_session_id, held.display_text ?? held.message, {
+        source: held.by === 'human' ? 'ui' : 'engine-switch', taskId, enqueueMessage: held.message,
+        ...(held.dictation ? { dictation: held.dictation } : {}),
+      });
+      delivered = true;
+    } finally {
+      if (cancelled) void tellSwitchAsker([{ ...cancelled, delivered }]);
+    }
     return { cancelled: true, delivered: true };
   }
+  if (cancelled) void tellSwitchAsker([cancelled]);
   return { cancelled: true };
 }
 
@@ -606,7 +623,7 @@ export function runEngineSwitch(taskId: string, state: EngineSwitchState, opts: 
   if (running) {
     // Another switch of this task began since this one was checked: its result is not this one's.
     return running.switchId === state.id ? running.work
-      : Promise.reject(new EngineSwitchError('This task is switching engines right now; ask again once the new session is up', 409, 'switch_in_progress'));
+      : Promise.reject(new EngineSwitchError(SWITCH_BUSY, 409, 'switch_in_progress'));
   }
   // A deploy waits while this runs (running-switches.ts, scripts/lib/deploy-queue.sh).
   const marker = markSwitchRunning(taskId, state.move ? `move to ${normalizeHost(state.to.host)}` : `switch to ${resolveEngine(state.to.engine)}`);
@@ -621,6 +638,18 @@ export function runEngineSwitch(taskId: string, state: EngineSwitchState, opts: 
   cutMoveDecided(taskId);
   inFlight.set(taskId, { switchId: state.id, from: state.from_session_id, work, maxMs: state.move ? MOVE_WAIT_MS : SWITCH_WAIT_MS, move: !!state.move });
   return work;
+}
+
+/** The place of a switch recorded `inLine` came: it runs (or waits for its turn's end). A failure is told to its asker. */
+export async function runInLine(taskId: string, switchId: string): Promise<void> {
+  const { getTask } = await import('../task-manager.js');
+  const sw = (await getTask(taskId).catch(() => null))?.engine_switch;
+  // Cancelled or replaced while it waited: told by whoever did.
+  if (sw?.id !== switchId || sw.state !== 'pending') return;
+  const state = { ...sw, in_line: undefined };
+  await runEngineSwitch(taskId, state).catch((err: unknown) => {
+    if ((err as { code?: unknown }).code !== 'switch_cancelled') return tellSwitchFailed(taskId, state, err);
+  });
 }
 
 /**
@@ -1042,7 +1071,8 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
     // Nothing can be packed on a host that does not answer: the session starts in its task
     // directory here, and its work there stays where it is (host-lost.ts).
     const { ensureTaskDirOnHost } = await import('./task-dir-place.js');
-    const made = await ensureTaskDirOnHost(task.id, host);
+    const { firstStepOn } = await import('../transfer/task-work.js');
+    const made = await firstStepOn(host, () => ensureTaskDirOnHost(task.id, host));
     if ('error' in made) throw new EngineSwitchError(`The task directory could not be made on ${label(host)}: ${made.error}`, made.status, 'target_task_dir');
     cwd = made.path;
     moved = [`Nothing was copied: ${label(oldHost)} could not be reached (${state.from_host_lost.error}). Its task directory, commits and uncommitted changes stay there.`];
@@ -1367,7 +1397,7 @@ async function fail(taskId: string, state: EngineSwitchState, err: unknown, as?:
     // Paused for the next boot: whether its old session was stopped on the way still goes with the answer.
     const answer = new EngineSwitchError(paused, 503, 'server_restarting');
     if (oldStopped) answer.oldStopped = true;
-    return noteRecordedFailure(answer, paused);
+    return noteRecordedFailure(answer, state, null);
   }
   const message = err instanceof Error ? err.message : String(err);
   log.session.warn('engine switch failed; the task stays on its session', { taskId, switchId: state.id, error: message });
@@ -1385,5 +1415,5 @@ async function fail(taskId: string, state: EngineSwitchState, err: unknown, as?:
   const answer = as ?? err;
   if (oldStopped && answer instanceof EngineSwitchError) answer.oldStopped = true;
   // The switch's outcome is on the task already (noteRefusedAfterWait); whoever tells its asker reads the reason.
-  return noteRecordedFailure(answer, message);
+  return noteRecordedFailure(answer, state, message);
 }

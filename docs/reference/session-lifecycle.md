@@ -72,6 +72,8 @@ _Moved from the root `AGENTS.md` on 2026-11-11; the root file keeps a one-line s
 ## The agent that asked for a move or an engine switch hears when it does not happen
 
 - **A move or a switch that ends without a new session after its call was answered is told to the session that asked, once** (`src/core/sessions/switch-asker.ts`; 2026-12-29: a `task_move` answered "is moving" failed a minute later on a dropped link, was written only on the task, and its asker waited on; the message it had sent reached nobody). The notice says why, where the task is, and repeats the message that was not delivered; it starts a turn. It covers a background failure, one after the wait of `task_move`, `task_switch_engine` or `task_transfer` ran out, one that waited for a turn, one a person cancelled, and one a newer pick replaced. The message is not given to the old session: it was written for the new place.
+- **A team move records every member as waiting first** (`inLine`), then moves them one by one, so a restart in the middle leaves none behind.
+- **A move's first step on its new host waits up to 2 minutes for a link that is down** (`overDroppedLink` in `src/core/transfer/link-wait.ts`), as its later steps wait 10; it failed at once before.
 - **A restart is not an end**: a switch the server's stop cut runs again at boot, and only that run's failure is told. A person who asked reads it in the task's session (web `EngineSwitchLine`).
 - **Guard**: `tests/core/sessions/switch-asker-guard.test.ts` lists every caller of a switch, every run of one and every write of a failed one; a new one fails until it says how its asker hears.
 

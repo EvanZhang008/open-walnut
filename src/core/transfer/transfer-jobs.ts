@@ -26,6 +26,10 @@ export interface TransferJob {
   finishedAt?: string;
   result?: TransferResult;
   error?: { message: string; status: number; code?: string };
+  /** What it threw, for whoever tells its asker (sessions/switch-asker.ts). */
+  failure?: unknown;
+  /** The sessions answered while it still ran, each told its failure once. */
+  answeredEarly?: Set<string>;
   /** An unconfirmed transfer: the task it made, which keeps its stage. */
   newTaskId?: string;
 }
@@ -70,6 +74,7 @@ export function startTransferJob(
   }, (err: unknown) => {
     const e = err as { status?: unknown; code?: unknown };
     job.state = 'error';
+    job.failure = err;
     job.error = {
       message: err instanceof Error ? err.message : String(err),
       status: typeof e.status === 'number' ? e.status : 500,

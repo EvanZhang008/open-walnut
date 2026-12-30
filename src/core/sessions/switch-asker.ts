@@ -36,15 +36,21 @@ export interface SwitchEnd {
 /** The longest part of the asker's message repeated to it, enough to know which one it was. */
 const TEXT_SHOWN = 300;
 
-/** Why a recorded failure happened, by the error its run threw (whose words may add where the task stays). */
-const reasons = new WeakMap<object, string>();
-/** Keep `answer` as the error of a failure that is on the task already, with its plain reason. */
-export function noteRecordedFailure<T>(answer: T, reason: string): T {
-  if (typeof answer === 'object' && answer !== null) reasons.set(answer, reason);
+/** The switch a failure is on record for, by the error its run threw. `reason` null: not over, the next boot runs it again. */
+const recorded = new WeakMap<object, { state: EngineSwitchState; reason: string | null }>();
+/** Keep `answer` as the error of a failure that is on the task already: the switch as recorded, and its plain reason. */
+export function noteRecordedFailure<T>(answer: T, state: EngineSwitchState, reason: string | null): T {
+  if (typeof answer === 'object' && answer !== null) recorded.set(answer, { state, reason });
   return answer;
 }
+const recordOf = (err: unknown) => (typeof err === 'object' && err !== null ? recorded.get(err) : undefined);
 export function isRecordedFailure(err: unknown): boolean {
-  return typeof err === 'object' && err !== null && reasons.has(err);
+  return !!recordOf(err);
+}
+/** `as`, an error a caller answers in place of `err`, stands for the same recorded failure. */
+export function sameFailure<T>(as: T, err: unknown): T {
+  const r = recordOf(err);
+  return r ? noteRecordedFailure(as, r.state, r.reason) : as;
 }
 
 /** The end of the switch `state` records. */
@@ -57,29 +63,34 @@ export function endOfSwitch(taskId: string, state: EngineSwitchState, error: str
   };
 }
 
-/** Why `err` ended a switch, or null when it did not end it: this server stops, and the next boot runs it again. */
-export function switchFailureReason(err: unknown): string | null {
-  if ((err as { code?: unknown } | null)?.code === 'server_restarting') return null;
-  return (typeof err === 'object' && err !== null ? reasons.get(err) : undefined) ?? errClause(err);
+/**
+ * The end `err` made: the switch as recorded when it is on the task (it may carry a message an earlier ask
+ * left), else what was `asked`. Null when it is no end: this server stops, and the next boot runs it again.
+ */
+export function endOfFailure(err: unknown, asked: Omit<SwitchEnd, 'error'>): SwitchEnd | null {
+  const r = recordOf(err);
+  if (r) return r.reason === null ? null : endOfSwitch(asked.taskId, r.state, r.reason);
+  return { ...asked, error: errClause(err) };
 }
 
 /** A run nobody waits for ended with `err`: its asker is told, unless a restart runs it again. Never throws. */
 export async function tellSwitchFailed(taskId: string, state: EngineSwitchState, err: unknown): Promise<void> {
-  const why = switchFailureReason(err);
-  if (why !== null) await tellSwitchAsker([endOfSwitch(taskId, state, why)]);
+  const end = endOfFailure(err, endOfSwitch(taskId, state, ''));
+  if (end) await tellSwitchAsker([end]);
 }
 
-/** The session that reads for the asker now, or null (a person, Walnut's own move, an outside caller, a session gone). */
-async function askerSession(by: string | undefined): Promise<SessionRecord | null> {
-  if (by?.startsWith('task:')) {
-    const { taskConversation } = await import('./task-session-claim.js');
-    return await taskConversation(by.slice('task:'.length)) ?? null;
-  }
-  if (by?.startsWith('caller:')) {
-    const { resolveReplyDestination } = await import('./reply-routing.js');
-    return (await resolveReplyDestination(by.slice('caller:'.length)))?.session ?? null;
-  }
-  return null;
+/**
+ * The session that reads for the asker now, or null (an outside caller, a session gone). An asker that is
+ * on the move itself gets it on the session it leaves, whose messages go with it (conversationToContinue).
+ */
+async function askerSession(by: string): Promise<SessionRecord | null> {
+  const { conversationToContinue } = await import('./task-session-claim.js');
+  if (by.startsWith('task:')) return (await conversationToContinue(by.slice('task:'.length)))?.record ?? null;
+  const sid = by.slice('caller:'.length);
+  const { getSessionByClaudeId } = await import('../session-tracker.js');
+  const taskId = (await getSessionByClaudeId(sid).catch(() => null))?.taskId;
+  const { resolveReplyDestination } = await import('./reply-routing.js');
+  return (taskId ? (await conversationToContinue(taskId))?.record : undefined) ?? (await resolveReplyDestination(sid))?.session ?? null;
 }
 
 /** One end in words: what did not happen and why, where the task is now, and what became of the message. */
@@ -108,10 +119,14 @@ async function endLine(end: SwitchEnd): Promise<string> {
  */
 export async function tellSwitchAsker(ends: readonly SwitchEnd[]): Promise<string | null> {
   const first = ends[0];
-  if (!first) return null;
+  // A person reads the task's own line; Walnut's own moves follow theirs.
+  if (!first?.by || !/^(?:task|caller):/.test(first.by)) return null;
   try {
     const target = await askerSession(first.by);
-    if (!target) return null;
+    if (!target) {
+      log.session.warn('engine switch: it did not happen, and its asker has no session to tell', { taskIds: ends.map((e) => e.taskId), by: first.by });
+      return null;
+    }
     const lines = await Promise.all(ends.map(endLine));
     const lost = ends.some((e) => e.text && !e.delivered);
     const { buildWalnutMessage } = await import('../peers/walnut-message-tag.js');

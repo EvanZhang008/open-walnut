@@ -160,6 +160,16 @@ export async function moveTaskWork(opts: MoveTaskWorkOptions): Promise<MovedWork
   return withLinkWait(MOVE_LINK_WAIT_MS, () => moveWork(opts));
 }
 
+/** A move's first step on `host`, waiting out a link that is down for a while (link-wait.ts overDroppedLink). */
+export async function firstStepOn<T>(host: string, step: () => Promise<T>): Promise<T> {
+  const { overDroppedLink, FIRST_STEP_LINK_WAIT_MS } = await import('./link-wait.js');
+  const { TransferServerStoppingError } = await import('./daemon-transfer-client.js');
+  return overDroppedLink(host, FIRST_STEP_LINK_WAIT_MS, step, {
+    stopping: () => new TransferServerStoppingError(host),
+    away: () => new TaskWorkError(`${host === LOCAL_HOST ? thisMachine() : host} could not be reached for ${Math.round(FIRST_STEP_LINK_WAIT_MS / 60_000)} minutes`, 502, 'host_unreachable'),
+  });
+}
+
 async function moveWork(opts: MoveTaskWorkOptions): Promise<MovedWork> {
   const { task, session, sourceHost, targetHost, moveId } = opts;
   const client = await import('./daemon-transfer-client.js');
@@ -167,7 +177,7 @@ async function moveWork(opts: MoveTaskWorkOptions): Promise<MovedWork> {
   if (!(await client.hostCanMove(sourceHost))) {
     throw new TaskWorkError(`The Walnut server on ${sourceHost === LOCAL_HOST ? thisMachine() : sourceHost} is too old to move a task's own work; it updates on its next session start`, 409, 'daemon_upgrade_required');
   }
-  const made = await ensureTaskDirOnHost(task.id, targetHost);
+  const made = await firstStepOn(targetHost, () => ensureTaskDirOnHost(task.id, targetHost));
   if ('error' in made) throw new TaskWorkError(`The task directory could not be made on ${targetHost}: ${made.error}`, made.status, 'target_task_dir');
   const targetTaskDir = made.path;
   const targetMoves = await client.hostCanMove(targetHost);

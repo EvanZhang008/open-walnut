@@ -143,11 +143,13 @@ transferV1Router.post('/tasks/:id/transfer', async (req: Request, res: Response,
     }, transferInTask)
     await jobs.waitForTransferJob(job, waitMs(body.wait_ms, 20_000))
     // Answered while it still runs: a failure from here on is told to the session that asked.
-    if (job.state === 'running' || res.destroyed) {
+    const early = (job.answeredEarly ??= new Set())
+    const who = callerSidOrOutside(req) ?? ''
+    if ((job.state === 'running' || res.destroyed) && !early.has(who)) {
+      early.add(who)
       void jobs.transferJobEnd(job).then(() => {
         if (job.state !== 'error') return
-        const err = Object.assign(new Error(job.error?.message), { code: job.error?.code })
-        tellLateFailure(req, err, {
+        tellLateFailure(req, job.failure, {
           taskId: job.taskId, kind: 'transfer', ...(str('message') ? { text: str('message') } : {}),
         })
       })

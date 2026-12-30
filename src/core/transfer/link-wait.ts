@@ -13,10 +13,14 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { log } from '../../logging/index.js'
 import { isServerStopping } from '../server-stopping.js'
+import { linkFailureKind } from '../../providers/link-failure.js'
 import { awakeStopwatch as awakeStopwatchOn } from '../../lib/awake-deadline.js'
 
 /** How long a task move waits for a dropped link (the longest drop seen was about 9 minutes). */
 export const MOVE_LINK_WAIT_MS = 10 * 60_000
+
+/** How long a move's first step on its new host waits: nothing is copied yet, so a host that stays away gives the task back soon. */
+export const FIRST_STEP_LINK_WAIT_MS = 2 * 60_000
 
 const store = new AsyncLocalStorage<{ ms: number }>()
 let pollMs = 2_000
@@ -83,4 +87,36 @@ export async function awaitLink<C>(host: string, ms: number, resolve: (host: str
   }
   log.session.warn('transfer: the link to the host did not come back in time', { host, waitedMs: waited.ms() })
   return []
+}
+
+/** The link is down, by the error's kind: a tagged link failure, or a bounded host read's "reconnecting" (remote-read-bound.ts). */
+function linkIsDown(err: unknown): boolean {
+  return linkFailureKind(err) !== null || (err as { extra?: { code?: unknown } } | null)?.extra?.code === 'host_reconnecting'
+}
+
+/**
+ * A step that is no command of the transfer client (it dials by itself and may run twice), under the wait the caller
+ * runs in, at most `ms`: tried again while the link is down. 2026-12-29: a move's first step, making the task
+ * directory on the new host, failed the whole move at once on a link that was coming back. `away` makes the error
+ * thrown at the bound. Outside a link wait it runs once.
+ */
+export async function overDroppedLink<T>(host: string, ms: number, step: () => Promise<T>, errors: { stopping: () => Error; away: () => Error }): Promise<T> {
+  const wait = currentLinkWait()
+  if (!wait) return step()
+  const bound = Math.min(ms, wait.ms)
+  const waited = awakeStopwatch(POLL_JUMP_MS, pollMs + DIAL_WAIT_MS)
+  for (let first = true; ; first = false) {
+    try {
+      return await step()
+    } catch (err) {
+      if (isServerStopping()) throw errors.stopping()
+      if (!linkIsDown(err)) throw err
+      if (waited.ms() >= bound) {
+        log.session.warn('transfer: the link to the host did not come back in time', { host, waitedMs: waited.ms() })
+        throw errors.away()
+      }
+      if (first) log.session.info('transfer: no link to the host; waiting for it to come back', { host, waitMs: bound })
+    }
+    await new Promise((r) => setTimeout(r, Math.min(pollMs, Math.max(0, bound - waited.ms()))))
+  }
 }

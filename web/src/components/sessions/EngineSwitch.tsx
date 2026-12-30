@@ -242,13 +242,15 @@ export function EngineSwitchLine({ pick, server, refused, sending, catalog, task
 
   if (server?.state === 'pending') {
     const why = reasonTail(server.reason);
+    // A team moves one task after another.
+    const movesWhen = server.in_line ? 'It moves after the tasks ahead of it.' : 'It moves when this turn ends.';
     return (
       <div className="engine-switch-line" role="status" data-testid="engine-switch-line" data-state="pending" data-asker={asker ?? 'you'}>
         <span className="engine-switch-text">
           {moveTo
             ? asker
-              ? <><strong>{asker}</strong> is moving this task to <strong>{moveTo}</strong>{why}. It moves when this turn ends.</>
-              : <>You asked to move this task to <strong>{moveTo}</strong>{why}. It moves when this turn ends.</>
+              ? <><strong>{asker}</strong> is moving this task to <strong>{moveTo}</strong>{why}. {movesWhen}</>
+              : <>You asked to move this task to <strong>{moveTo}</strong>{why}. {movesWhen}</>
             : asker
               ? <><strong>{asker}</strong> is switching this task to <strong>{toName}</strong>{why}. It switches when this turn ends</>
               : <>Switches to <strong>{toName}</strong> when this turn ends</>}
@@ -276,11 +278,12 @@ export function EngineSwitchLine({ pick, server, refused, sending, catalog, task
   if (server?.state === 'failed' && server.error !== 'cancelled' && dismissedFail !== server.id) {
     // The engine's CLI on that host is not signed in (server: engine-switch.ts signInRefusal): the line says so and leads there.
     const signIn = parseNotSignedIn(server.error);
-    const why = signIn ? signIn.line : `${server.error}${moveTo ? '' : '.'}`;
+    const why = signIn ? signIn.line : `${server.error}${/[.!?]$/.test(server.error ?? '') ? '' : '.'}`;
     // The message the switch would have started with is still held: send it here, or let it go. A move's
     // only when the asker typed one (`typed`); an agent hears of its own (server: switch-asker.ts).
     const unsent = moveTo && !server.typed ? undefined : held;
-    const offerSend = !!unsent && !(moveTo && asker);
+    // An agent is told and sends its own again: never the same words from both.
+    const offerSend = !!unsent && !server.by?.startsWith('task:');
     return (
       <div className="engine-switch-line engine-switch-line-error" role="alert" data-testid="engine-switch-line" data-state="failed">
         <span className="engine-switch-text">

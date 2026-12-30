@@ -4079,6 +4079,9 @@ export interface EngineSwitchState {
   /** `message` is the asker's own words, not Walnut's handoff for a move: an end without a new session says they
    *  reached nobody (sessions/switch-asker.ts). Unset on a move an older Walnut recorded. */
   typed?: true;
+  /** Pending in a team's line: the move runs once those before it are over (engine-switch.ts runInLine). An older
+   *  Walnut that finds it at boot runs it as any pending one. */
+  in_line?: true;
   /** His words start the new session: they are filed on the task's Threads with that session's id once
    *  it is known (sessions/engine-switch-words.ts). An older Walnut ignores it. */
   file_words?: true;

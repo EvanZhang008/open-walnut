@@ -52,7 +52,7 @@ function transferOutcome(body: unknown): unknown {
     return withOutcome(
       b,
       `Transfer ${String(b.transferId)} is still moving the work (packing and copying can take minutes).`,
-      `walnut tools call transfer_get '{"id":"${String(b.transferId)}"}' (it waits up to 25 s per call).`,
+      `Nothing to poll: the session that asked is told if it does not happen (transfer_get with id ${String(b.transferId)} shows where it stands).`,
     );
   }
   const target = (b.target ?? {}) as { engine?: string; host?: string; cwd?: string };
