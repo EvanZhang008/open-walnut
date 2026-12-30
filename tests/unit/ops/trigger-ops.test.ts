@@ -10,6 +10,7 @@
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { getOp } from '../../../src/ops/index.js'
+import { leanForRow } from '../../../src/ops/trigger-list-rows.js'
 
 const args = { run: 'bash ~/.open-walnut/triggers/pr/check.sh', every: '5m', prompt: 'Reply to the comment.' }
 
@@ -211,8 +212,10 @@ describe('trigger_list filters, limit and compact rows', () => {
     { lastCheck: { atMs: T0 + i * 1000, outcome: 'quiet', reason: 'all-seen' }, checkLog: checkLog(6, T0 + i * 1000),
       fireLog: [{ atMs: T0 - 3_600_000, outcome: 'fired', items: 2, delivery: { status: 'ok' } }], fireCount: 3,
       ...(i % 4 === 0 ? { pausedAtMs: T0 } : {}) }))
+  /** What GET /routines answers: a short row reads the routines without their long text (routines-v1.ts). */
+  const routines = (path: string, jobs: unknown[]) => ({ jobs: path.includes('view=row') ? jobs.map((j) => leanForRow(j as object)) : jobs })
   const list = async (args: Record<string, unknown>, jobs: unknown[] = many) =>
-    await op().handler!(args, async () => ({ jobs })) as Out
+    await op().handler!(args, async (_m: string, path: string) => routines(path, jobs)) as Out
 
   it('answers short by default: 25 compact rows, newest activity first, with how many were left out', async () => {
     const out = await list({})
@@ -356,7 +359,7 @@ describe('trigger_list filters, limit and compact rows', () => {
     ]
     const wake = async (_m: string, path: string) => path.startsWith('/tasks/')
       ? { root: { id: 'lead', title: 'Lead' }, routines: jobs.map((j) => ({ id: j.id, target: 'lead', kind: 'trigger' })), clocks: [] }
-      : { jobs }
+      : routines(path, jobs)
     // The task view and the plain list head a row differently ("target" or "task"); a name finds routines too.
     for (const view of [{ task: 'lead' }, { name: 'e' }]) {
       const rows = async (full: boolean) => ((await op().handler!({ ...view, limit: 50, full }, wake)) as Out).triggers
@@ -371,6 +374,17 @@ describe('trigger_list filters, limit and compact rows', () => {
         expect(whole[i]).toMatchObject(rest)
         if (description) expect(String(whole[i].description).startsWith(String(description).slice(0, -1))).toBe(true)
       })
+    }
+  })
+
+  it('a fire stamped later than now by a fast clock does not hide the newest real one', async () => {
+    const ahead = fire(Date.now() + 2 * 86_400_000, 's-ahead')
+    const both = job('ahead', 'Ahead', {}, { fireLog: [ahead, fire(T0, 's-real'), fire(T0 - 60_000, 's-older')] })
+    const only = job('only', 'Only ahead', {}, { fireLog: [ahead] })
+    for (const full of [false, true]) {
+      const rows = Object.fromEntries((await list({ full }, [both, only])).triggers.map((r) => [r.id, r.lastFire]))
+      expect(rows.ahead).toBe(`${new Date(T0).toISOString()}, 1 item, delivery ok, session s-real`)
+      expect(rows.only).toBe('time unknown (a clock ran ahead), 1 item, delivery ok, session s-ahead')
     }
   })
 

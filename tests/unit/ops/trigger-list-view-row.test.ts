@@ -22,7 +22,7 @@ function trigger(over: Partial<ListedJob> = {}): ListedJob & Record<string, unkn
         { atMs: at - 1000, outcome: 'fired', items: 3, injected: long, delivery: { status: 'ok', text: long } as never },
       ],
       fireLog: Array.from({ length: 10 }, (_, i) => ({
-        atMs: at - 2000 - i, outcome: 'fired', items: 1, coalesced: 2, answer: 'ack', injected: long, delivery: { status: 'ok', text: long } as never,
+        atMs: at - 2000 - i, outcome: 'fired', items: 1, coalesced: 2, answer: 'ack', injected: long, delivery: { status: 'ok', sessionId: 's-1', summary: long, text: long } as never,
       })),
       dueFired: [long], runLog: [{ text: long }],
     } as never,
@@ -34,6 +34,7 @@ describe('a routine as a short row reads it', () => {
   const cases: Array<[string, ListedJob]> = [
     ['a trigger', trigger()],
     ['a paused trigger', trigger({ enabled: false, state: { pausedAtMs: at, fireCount: 0 } })],
+    ['a trigger whose fire was held for its task\'s move', trigger({ state: { fireLog: [{ atMs: at, outcome: 'fired', items: 1, delivery: { status: 'ok', sessionId: 's-1', heldMessageId: 'qm-1' } }] } })],
     ['a trigger with no state yet', trigger({ state: undefined })],
     ['a timed routine', trigger({ check: undefined, schedule: { kind: 'cron', expr: '0 9 * * *', tz: 'UTC' }, state: { lastRunAtMs: at } })],
     ['a routine with no executor', trigger({ executor: undefined })],

@@ -15,6 +15,7 @@ import {
   checkErrorText, isTimeLimitError, limitUse, limitUseLine, limitWarning, runLimitSeconds, timeLimitSeconds,
 } from '../core/cron/trigger-time-limit.js'
 import { ACK_STREAK_LINE, ackStreak } from '../core/routines/trigger-ack-streak.js'
+import { aheadOfNow } from '../core/cron/future-marks.js'
 
 export const DEFAULT_LIMIT = 25
 /** A full row is about 100 times a compact one, so its page is shorter. */
@@ -26,9 +27,12 @@ const ERROR_MAX = 160
 const RECENT_CHECKS = 6
 const RECENT_FIRES = 5
 
+/** What a short row reads of a fire's delivery: every field here is one leanEntry keeps (its type says so). */
+type Delivery = { status?: string; sessionId?: string; heldMessageId?: string }
+
 type AuditEntry = Record<string, unknown> & {
   atMs?: number; outcome?: string; reason?: string; items?: number; error?: string
-  retryPending?: boolean; coalesced?: number; delivery?: { status?: string; sessionId?: string; heldMessageId?: string }; durationMs?: number; killedAtLimit?: boolean
+  retryPending?: boolean; coalesced?: number; delivery?: Delivery; durationMs?: number; killedAtLimit?: boolean
   limitSeconds?: number; answer?: string; fault?: string; unreadable?: true; reportedLate?: true
 }
 
@@ -114,11 +118,15 @@ function atOf(entry: AuditEntry | undefined): number {
  * fire (a backlog, a retry after a reconnect) is recorded at its head with an
  * older time (trigger-apply.ts mergeFireAttempt), so its head is not the newest. The checks
  * list holds a fire only until quiet checks push it out, so it stands in for a job with no fire log.
+ * A row a fast clock stamped later than now goes last: kept first, it would hide every fire until that time comes.
  */
 function firesOf(job: ListedJob): AuditEntry[] {
   const st = job.state
   const rows = st?.fireLog?.length ? st.fireLog : (st?.checkLog ?? []).filter((e) => e.outcome === 'fired')
-  return [...rows].sort((a, b) => atOf(b) - atOf(a))
+  const now = Date.now()
+  const when = (e: AuditEntry) => (aheadOfNow(e.atMs, now) ? -Infinity : atOf(e))
+  // Two of them compare equal (never NaN), so they keep the order they came in.
+  return [...rows].sort((a, b) => (when(a) === when(b) ? 0 : when(b) - when(a)))
 }
 
 /** Where a fire went, in a few words: "delivery ok, session <id>". */
@@ -134,7 +142,8 @@ export function fireLine(job: ListedJob): string | undefined {
   const fire = firesOf(job)[0]
   const at = iso(fire?.atMs)
   if (!fire || !at) return undefined
-  const parts = [at]
+  // Only when every fire on record is one of those: that it fired is true, the time is not.
+  const parts = [aheadOfNow(fire.atMs, Date.now()) ? 'time unknown (a clock ran ahead)' : at]
   const items = itemsWord(fire.items)
   if (items) parts.push(items)
   if (typeof fire.coalesced === 'number' && fire.coalesced > 1) parts.push(`${fire.coalesced} fires merged`)
@@ -233,7 +242,11 @@ export function leanForRow<T extends object>(routine: T): T {
 
 function leanEntry(entry: AuditEntry): AuditEntry {
   const { injected: _injected, delivery, ...rest } = entry
-  return { ...rest, ...(delivery ? { delivery: { status: delivery.status } } : {}) }
+  if (!delivery) return rest
+  const kept: { [K in keyof Required<Delivery>]: Delivery[K] } = {
+    status: delivery.status, sessionId: delivery.sessionId, heldMessageId: delivery.heldMessageId,
+  }
+  return { ...rest, delivery: kept }
 }
 
 /** One short row: facts only, the last check and the last fire as one line each. */
