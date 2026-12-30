@@ -39,7 +39,7 @@ export function clusterSummary(b: PodsOverview['backends'][number]): string {
 
 /** The month over every cluster, and whose limits these are. Pure. */
 export function monthWords(m: NonNullable<PodsOverview['month']>, tests?: PodsOverview['tests']): string {
-  return `${usd(m.usd)} of ${usd(m.stop_usd)} (estimate)${tests ? `, ${usd(tests.month_usd)} of it pods that run tests` : ''}. No new pod opens past that. This and the number awake are limits of this Walnut, not of the clusters: pods.month_stop_usd in config.yaml, and maxAwake in each controller's config.json.`;
+  return `${usd(m.usd)} of ${usd(m.stop_usd)} (estimate)${tests ? `, ${usd(tests.month_usd)} of it pods that run tests` : ''}. No new pod opens past that. This and the number awake are limits of this Walnut, not of the clusters: change the month's stop under pods in config.yaml, and the most awake in each controller's config.json.`;
 }
 
 /** What a pod keeps, costs and when it goes, in one line. Pure. */
