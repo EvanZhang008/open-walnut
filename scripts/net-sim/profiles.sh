@@ -8,33 +8,33 @@
 # netem keeps packets in order when a rate is set, so every jittery profile sets one: real
 # Wi-Fi delays bunch up, it rarely reorders.
 
-PROFILES_ORDER=(clean public-wifi lossy thin-uplink choked-uplink blackout network-change sleep-wake shuttle-outage)
+PROFILES_ORDER=(clean public-wifi lossy thin-uplink choked-uplink blackout network-change sleep-wake satellite-outage)
 
 # name -> "up netem args|down netem args" (empty: no shaping)
 profile_args() {
   case "$1" in
     clean) echo "|" ;;
-    # Measured on the incident's public Wi-Fi: ping avg 233 ms, max 722 ms, a few % loss.
+    # A congested public Wi-Fi: ping a little over 200 ms on average with a long tail, a few % loss.
     public-wifi) echo "delay 105ms 65ms distribution paretonormal loss 1.5% rate 20mbit|delay 105ms 65ms distribution paretonormal loss 1.5% rate 20mbit" ;;
     lossy) echo "delay 20ms 5ms loss 10% rate 50mbit|delay 20ms 5ms loss 10% rate 50mbit" ;;
     # The uplink a crowded hotspot gives: 1 Mbit/s and a deep queue (bufferbloat).
     thin-uplink) echo "delay 30ms 10ms rate 1mbit limit 400|delay 30ms 10ms rate 20mbit" ;;
     # An uplink below what a busy leader sends by itself (a crowded hotspot under loss): 256 kbit/s.
     choked-uplink) echo "delay 60ms 20ms loss 1% rate 256kbit limit 300|delay 60ms 20ms loss 1% rate 20mbit" ;;
-    # Measured on a commuter shuttle's Wi-Fi (2026-12-11): the Mac's relayed link to a dev box
-    # answered pings in 1.1 to 1.45 s (Walnut's liveness lines), IPv4 only.
-    shuttle) echo "delay 550ms 100ms distribution normal rate 20mbit|delay 550ms 100ms distribution normal rate 20mbit" ;;
+    # A very slow relayed link, as over a mobile hotspot: a round trip takes a little over 1 s,
+    # so liveness checks must tolerate slow answers.
+    satellite) echo "delay 550ms 100ms distribution normal rate 20mbit|delay 550ms 100ms distribution normal rate 20mbit" ;;
     down) echo "loss 100%|loss 100%" ;;
     *) return 1 ;;
   esac
 }
 
-is_event_profile() { case "$1" in blackout|network-change|sleep-wake|shuttle-outage) return 0 ;; *) return 1 ;; esac; }
+is_event_profile() { case "$1" in blackout|network-change|sleep-wake|satellite-outage) return 0 ;; *) return 1 ;; esac; }
 # The shaping an event profile runs on outside its event.
-steady_base() { case "$1" in blackout|network-change|sleep-wake) echo clean ;; shuttle-outage) echo shuttle ;; *) echo "$1" ;; esac; }
-event_duration() { case "$1" in blackout) echo 150 ;; network-change) echo 120 ;; sleep-wake) echo 180 ;; shuttle-outage) echo 120 ;; esac; }
+steady_base() { case "$1" in blackout|network-change|sleep-wake) echo clean ;; satellite-outage) echo satellite ;; *) echo "$1" ;; esac; }
+event_duration() { case "$1" in blackout) echo 150 ;; network-change) echo 120 ;; sleep-wake) echo 180 ;; satellite-outage) echo 120 ;; esac; }
 BLACKOUT_S="${NETSIM_BLACKOUT_S:-45}"
-# The shuttle's outages that day: 24 of 2 s or more in 17 minutes, the two that cost a reconnect 19 and 20 s.
+# Long enough to force a reconnect without outage tolerance, below QUIC's 30 s idle bound.
 OUTAGE_S="${NETSIM_OUTAGE_S:-20}"
 SLEEP_S="${NETSIM_SLEEP_S:-60}"
 EVENT_AT_S="${NETSIM_EVENT_AT_S:-20}"
@@ -90,11 +90,11 @@ run_event() {
       apply_profile down; event_mark cut
       sleep "$BLACKOUT_S"
       apply_profile clean; event_mark mend ;;
-    shuttle-outage)
+    satellite-outage)
       # Every packet lost both ways for less than QUIC's 30 s idle bound: walnut-net's connection rides it out.
       apply_profile down; event_mark cut
       sleep "$OUTAGE_S"
-      apply_profile shuttle; event_mark mend ;;
+      apply_profile satellite; event_mark mend ;;
     network-change)
       event_mark cut; move_leader; apply_profile clean; event_mark mend ;;
     sleep-wake)

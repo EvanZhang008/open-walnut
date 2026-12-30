@@ -1,12 +1,12 @@
 # Clean-room "second machine" for Open Walnut: a Linux dev box that Walnut has
 # never seen, reached over real ssh, that Walnut must provision by itself.
 #
-# It copies the dev box that broke three things at once for a new user:
+# It is a bare dev box with the traits that onboarding must cope with:
 #   - no C compiler (gcc/cc/clang), so the terminal's dtach cannot be built;
 #   - no node or npm anywhere, so an npm-installed `claude` cannot start;
 #   - `claude` is the npm build: ~/.local/bin/claude links to a cli.js whose
 #     shebang is `#!/usr/bin/env node`, and it fails with
-#     `env: 'node': No such file or directory`, like the real one;
+#     `env: 'node': No such file or directory`;
 #   - ~/workplace is a symlink to /workplace (next to a real ~/workspace dir).
 #
 # Deliberately absent: Bun (and every other JavaScript runtime). The host gets
@@ -37,7 +37,7 @@ RUN apt-get update \
       openssh-server curl unzip ca-certificates git bash coreutils procps sudo \
  && rm -rf /var/lib/apt/lists/*
 
-# Fail the BUILD if the image ever gains what the real dev box lacks. A fixture
+# Fail the BUILD if the image ever gains what a bare dev box lacks. A fixture
 # that quietly grew gcc or node would turn every assertion below into a lie.
 RUN for tool in gcc cc clang tcc node nodejs npm bun; do \
       if command -v "$tool" >/dev/null 2>&1; then \

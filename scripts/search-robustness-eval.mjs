@@ -244,7 +244,7 @@ function rewrites(doc) {
     out.push(['prefix', q(replaceAt(lastIdx, w.slice(0, Math.max(3, Math.ceil(w.length / 2)))))]);
   }
   // A word before the last one shortened the same way: a name or a long word
-  // typed as its head ("mar picnic" for "Marina Lopez picnic planning").
+  // typed as its head ("exa title" for "example document title words").
   // No rand() here, so every other class samples exactly what it did before.
   for (const [cls, idx] of [['prefix-first', 0], ['prefix-mid', 1]]) {
     if (idx >= lastIdx || (cls === 'prefix-mid' && ctlQ.length < 3)) continue;

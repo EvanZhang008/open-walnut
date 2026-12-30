@@ -64,7 +64,7 @@ const CORPUS = [
   'draft a two sentence reply saying I will be late.',
   'what did I change yesterday?',
   '帮我把今天的待办整理成三条',
-  '这个周末的计划是什么?简短回答',
+  '这个花园的种子有哪些?简短回答',
   '把上一条翻译成英文',
   'nice work 🎉 keep going 🚀',
   'hmm 🤔 not sure about that one',
@@ -73,7 +73,7 @@ const CORPUS = [
   'why would `await Promise.all([])` resolve immediately?',
   'one line answer only: 2 + 2 * 2',
   'list three ideas, no preamble',
-  'a longer one: I want to plan a small trip next month, budget conscious, two nights, near the coast, and I would like the itinerary as a compact table.',
+  'a longer one: I want to plan a small garden bed, easy to water, two rows, near the shed, and I would like the seed list and the planting order as a compact table.',
 ];
 
 const SHORT_CAPTIONS = ['look at this', 'what is this?', '这是什么', 'ok? 👀', 'context for the photo'];

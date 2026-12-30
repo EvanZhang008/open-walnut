@@ -12,7 +12,7 @@
 import { chromium } from 'playwright';
 
 const BASE = 'http://localhost:5173';
-const SESSION = '7b370f7c-c1bd-4961-b7cf-2a69d34d5854';
+const SESSION = 'aaaaaaaa-0000-4000-8000-000000000001';
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const log = (...a) => console.log('[verify-fork]', ...a);
 let failures = 0;

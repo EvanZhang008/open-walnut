@@ -3,8 +3,8 @@
  * Adds the user's own profile text to the private leak rules, so the leak gate
  * (scripts/leak-scan/scan-git.mjs: the commit, push and land checks and the write-time guard)
  * refuses a change that copies it: a test that quotes a line of the profile, or a run of five
- * words of it in a comment, a doc or a commit message. A file of his other standing rules (the
- * org rules Walnut keeps for his teams) is passed the same way, with --profile.
+ * words of it in a comment, a doc or a commit message. Any other private text file that must not
+ * be copied is passed the same way, with --profile.
  *
  *   bun scripts/profile-leak-rules.mjs (--profile <file> | --profile-walnut)...
  *       [--words <5|6>] [--merge-rules <file>]... [--rules <file>] [--allow <file>] [--dry-run]
@@ -21,8 +21,8 @@
  *
  * --profile-walnut reads the profile through the walnut CLI (memory_read doc "user"), for a
  * host that holds no copy of it on disk. --merge-rules adds every term of another rule file of
- * the same seed (the machine that holds his rule files builds them; another host takes its
- * terms, which are hashes, never his text). --rules defaults to the private rule file the gate
+ * the same seed (the machine that holds the private files builds them; another host takes its
+ * terms, which are hashes, never the text). --rules defaults to the private rule file the gate
  * reads (~/.config/walnut-leak/leak-rules.json). Exit: 0 written (or nothing new), 2 error.
  */
 import { spawnSync } from 'node:child_process'
@@ -32,8 +32,8 @@ import path from 'node:path'
 import { compileRules, decodeRules, termKey } from './leak-scan/core.mjs'
 
 export const PROFILE_LABEL = 'user-profile-text'
-// five words: a rule shortened to five words in a row got through six (2026-12-19); six is the
-// longest term a rule holds. Product wording that says the same
+// five words: a line shortened to five words in a row would get through a limit of six; six is
+// the longest term a rule holds. Product wording that says the same
 // five words in public goes in the allow file.
 export const DEFAULT_WORDS = 5
 export const MAX_WORDS = 6
@@ -41,8 +41,8 @@ const LONG_WORD = /[a-z]{4,}/
 
 /**
  * The profile's text without its front matter, and without paths and links: a path names a
- * place on his machine that Walnut's own code and tests name too ("~/.local/state/..."), never
- * his words (2026-12-19: a source path in his rules matched 150 tracked files).
+ * place on the machine that Walnut's own code and tests name too ("~/.local/state/..."), never
+ * the user's words, so a rule made from a source path would match many tracked files.
  */
 function body(text) {
   return text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').replace(/[^\s"'`()<>]*[/\\][^\s"'`()<>]*/g, ' ')

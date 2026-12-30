@@ -23,7 +23,7 @@ function arg(name, def) {
 }
 
 const BASE = 'http://localhost:5173';
-const SESSION = arg('session', '7b370f7c-c1bd-4961-b7cf-2a69d34d5854'); // local, cwd=walnut, has task
+const SESSION = arg('session', 'aaaaaaaa-0000-4000-8000-000000000001'); // placeholder: pass --session with a local session that has a cwd and a task
 const HEADED = !!arg('headed', false);
 
 const log = (...a) => console.log('[verify]', ...a);

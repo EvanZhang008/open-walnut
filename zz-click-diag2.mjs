@@ -1,5 +1,5 @@
 import { chromium } from 'playwright';
-const SID = '84dbda20-1e47-41b8-8bbb-d083092fec7d';
+const SID = '00000000-0000-4000-8000-000000000001';
 const b = await chromium.launch();
 const ctx = await b.newContext({ viewport: { width: 1500, height: 950 } });
 const page = await ctx.newPage();

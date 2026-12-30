@@ -3,9 +3,8 @@
 # onboarding demos, or trying any provider credential — WITHOUT Docker and WITHOUT ever
 # touching the production server on :3456 or the real ~/.open-walnut data.
 #
-# Why not Docker: on locked-down corporate machines Docker Desktop refuses to pull images
-# ("Membership in the [org] organization is required"). This reproduces the same isolation
-# with `env -i` + a throwaway HOME instead — verified equivalent for data/credential isolation.
+# Why not Docker: Docker may be missing or unable to pull images on a given machine.
+# This gives the same data/credential isolation with `env -i` + a throwaway HOME instead.
 #
 # Isolation model:
 #   - env -i            → start from an EMPTY environment; re-add only what each mode needs,
@@ -24,7 +23,7 @@
 #   - clean / token / keys  → FAKE HOME (so ~/.aws and ~/.claude are invisible → true first-run
 #                             or a credential supplied ONLY via the injected env/config).
 #   - profile               → REAL HOME (the SDK must read ~/.aws/config to resolve the profile),
-#                             plus ~/.toolbox/bin on PATH so credential_process (e.g. `ada`) runs.
+#                             plus an extra tool directory on PATH so a credential_process helper runs.
 #
 # Usage:
 #   scripts/walnut-sandbox.sh clean                  # no creds → first-run onboarding banner
@@ -232,7 +231,7 @@ reset_root() { stop_server; sleep 1; rm -rf "$ROOT"; mkdir -p "$ROOT"; }
 case "$cmd" in
   clean)
     need_bun; reset_root; build_once
-    # Fake HOME + no creds = genuine first-run. PATH kept minimal (no ~/.toolbox).
+    # Fake HOME + no creds = genuine first-run. PATH gets no extra tool directory.
     launch "$FAKE_HOME" "$PATH"
     wait_health ;;
 
@@ -261,7 +260,7 @@ case "$cmd" in
     need_bun; reset_root; build_once
     write_bedrock_config "    region: $region
     aws_profile: $prof"
-    # REAL HOME so ~/.aws/config resolves; ~/.toolbox/bin on PATH so credential_process (ada) runs.
+    # REAL HOME so ~/.aws/config resolves; extra tool directory on PATH so credential_process runs.
     # AWS_PROFILE: the cloud-setup wizard shells out to the bare `aws` CLI (detectCreds,
     # cdk deploy) — without it, a machine whose [default] profile is stale shows
     # "installed but has no usable credentials" even though the chosen profile works.
@@ -270,7 +269,7 @@ case "$cmd" in
 
   export)
     # awsCredentialExport path: a shell command prints {Credentials:{...,SessionToken}}.
-    # Default to Claude Code's own exporter. REAL HOME + ~/.toolbox/bin so the command
+    # Default to Claude Code's own exporter. REAL HOME + the extra tool directory so the command
     # (which reads ~/.aws / runs credential_process helpers) can resolve.
     xcmd="${2:-\"$HOME/.toolbox/bin/claude\" default-credential-export}"
     region="${3:-us-west-2}"
@@ -287,7 +286,7 @@ case "$cmd" in
   subscription)
     # Text-only Claude Code SUBSCRIPTION provider (spawns `claude -p`, no key).
     # REAL HOME so the CLI finds the logged-in subscription (keychain/.credentials);
-    # ~/.toolbox/bin on PATH so a logged-in `claude` resolves. We deliberately do
+    # extra tool directory on PATH so a logged-in `claude` resolves. We deliberately do
     # NOT inject AWS_BEARER_TOKEN_BEDROCK — the adapter strips it anyway, and its
     # absence keeps the config purely subscription.
     model="${2:-default}"

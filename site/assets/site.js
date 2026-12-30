@@ -57,7 +57,7 @@
     coast: { title: 'Plan the coast weekend', vp: 'Personal VP', host: 'Your Mac', icon: 'laptop', agent: 'Claude Code', state: 'need',
       latest: 'Two cabins are free that weekend. Which one should I book?' },
     car: { title: 'Renew the car registration', vp: 'Personal VP', host: 'Your Mac', icon: 'laptop', agent: 'Claude Code', state: 'work',
-      latest: 'Filled in the renewal form from your notes. Waiting for the payment page.' },
+      latest: 'Filled in the form from your notes. Checking each field now.' },
     login: { title: 'Fix the login bug in the recipe app', vp: 'Side projects VP', host: 'Dev box', icon: 'server', agent: 'Claude Code', state: 'work',
       latest: 'Found it: the session cookie expires before the redirect. Writing the fix.' },
     blog: { title: 'Blog post: what I learned building it', vp: 'Side projects VP', host: 'Your Mac', icon: 'laptop', agent: 'Claude Code', state: 'work',

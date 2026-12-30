@@ -13,11 +13,11 @@
  * the engine's frames), and nothing here scales them.
  *
  * The check fails a clip whose long side is under 1280 px (Playwright's default recording is
- * 800x450, 2026-11-12, and blurs every word on screen), and one encoded too coarsely: an x264
+ * 800x450 and blurs every word on screen), and one encoded too coarsely: an x264
  * clip must be a CRF encode at CRF 20 or finer, read from the settings x264 writes into the
  * stream; a clip from another encoder must carry 1 Mbit/s at least. Bitrate alone is no
  * measure of a screen recording: a sharp 2560x1440 CRF 18 clip of a page that mostly sits
- * still runs at 100 to 400 kbit/s (measured 2026-11-12), so a floor on it fails good clips.
+ * still runs at only 100 to 400 kbit/s, so a floor on it fails good clips.
  * It needs ffprobe on PATH.
  */
 import { spawnSync } from 'node:child_process'
@@ -31,9 +31,8 @@ export const MAX_CRF = 20
 
 /**
  * H.264 at CRF 18: the encode every proof MP4 gets. On ENCODE_THREADS threads at nice ENCODE_NICE
- * (encodeMp4): an encode yields the machine to the person using it (2026-12-18 19:46 to 20:05Z on
- * the Mac: one real-data run's encode of a 2504x1363@2 video held 175% of the CPU for 17 minutes
- * at a load of 110 while the user worked in Chrome).
+ * (encodeMp4): an encode yields the machine to the person using it, because a large high-density
+ * recording can otherwise hold more than one CPU core for many minutes and slow every other app.
  */
 export const ENCODE_THREADS = 2
 export const ENCODE_NICE = 15
