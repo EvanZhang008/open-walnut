@@ -285,8 +285,8 @@ describe('a long transfer waits out a dropped link', () => {
   it('a move runs under the wait up to its new session\'s start; from the start on, and the steps with their own deadline, leave it', () => {
     const file = 'src/core/sessions/engine-switch.ts'
     const src = read(file)
-    // A plain engine switch never waits 10 minutes for a link; a move does, until the start.
-    expect(body(src, 'export function runEngineSwitch(')).toContain('state.move ? withLinkWait(MOVE_LINK_WAIT_MS, () => execute(')
+    // A plain engine switch never waits 10 minutes for a link; a move does, until the start. Its reads wait, under their own bound.
+    expect(body(src, 'export function runEngineSwitch(')).toContain('state.move ? withLinkWait(MOVE_LINK_WAIT_MS, run) : withReadWait(SWITCH_READ_WAIT_MS, run)')
     const exec = body(src, 'async function execute(')
     expect(exec).toContain('return noLinkWait(() => handOver(')
     // What outlives the run (a start, a send, a queue that delivers) never carries the wait: none of

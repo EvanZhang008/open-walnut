@@ -34,6 +34,9 @@
  *             and goes to it when it does (2026-12-04: 444 of 522 stale reads of clouddev in a day
  *             came within 20 s of one of the Mac's 40 restarts, 78 more within seconds of a
  *             reconnect; a median window of 7.6 s answered every agent's task_history degraded).
+ *             A job's read (an engine switch, a task move: link-wait.ts currentReadWait) waits as long
+ *             as its job allows instead, and a link lost under its ask is asked again: a job that gave
+ *             up has to be started again by hand, and an older kept copy would drop the newest turns.
  *   here      anything else (a legacy session, a host never seen answering reads: an older one, or
  *             one whose own host_runs_sessions switch is off, so its report has no SESSION_HISTORY_CAP;
  *             arguments JSON cannot carry): read here, as before, and its parsed lines count for
@@ -63,6 +66,8 @@ import { _resetFinalRangesForTesting, finalRangeAnswer, hostConfirmedSince } fro
 import { asksItsHost, dropHeldProof, heldGatheringOf, isHeldOpenOf, judgeHeld, noteHeldOutcome } from './history-held-proof.js'
 import { READ_HERE_MARK, drawsHiddenParts, readOnHost, type AskIo, type Caller } from './host-history-ask.js'
 import { logHostWait } from './host-history-delta.js'
+import { awaitReads, currentReadWait, linkPollMs, type ReadWait } from '../transfer/link-wait.js'
+import { ServerStoppingError } from '../server-stopping.js'
 
 export type { HostHistoryRead }
 export { HOST_HISTORY_ANSWERED, answerHistoryRead } from './host-history-answer.js'
@@ -261,10 +266,11 @@ async function viaHost<T>(sid: string, host: string, member: HostHistoryRead, ex
     if (!kept.has(key)) await heldFromDisk(host, sid, member, key)
     const diskMs = Date.now() - waitAt
     // Back in seconds (a restart's or a reconnect's window): read from it once it answers.
-    const ms = staleWaitFor(host, key)
-    const back = ms > 0 && await waitBack(host, ms)
+    const job = currentReadWait()
+    const ms = job ? 0 : staleWaitFor(host, key)
+    const back = job ? inBackWindow(host, job.since) && await waitBackForJob(host, job) : ms > 0 && await waitBack(host, ms)
     logHostWait(host, sid, member, diskMs, Date.now() - waitAt - diskMs, back)
-    if (back && (await wayOf(sid, host, extra)) === 'host') return viaHost(sid, host, member, extra, here)
+    if (back && (job || (await wayOf(sid, host, extra)) === 'host')) return viaHost(sid, host, member, extra, here)
     return await unavailable(sid, host, key, member, `the host ${host} does not answer reads now`, true, { gateShut: true }) as T
   }
   // A page's open of a chat whose page was fetched before the click, proven to be the host's still.
@@ -274,8 +280,10 @@ async function viaHost<T>(sid: string, host: string, member: HostHistoryRead, ex
   const alone = asksItsHost(sid)
   // A fetch before the click joins no read begun before it looked at the file, and what it brought stands for no
   // read after it: an open moments later still asks its host. The page's question joins none at all.
-  const flight = gathering ? `${key}\u0000held` : alone ? `${key}\u0000ask ${++asksAlone}` : key
-  const read = () => sharedHostRead(flight, host, (spent) => readOnHost(sid, host, member, extra, key, askIo(!gathering), spent),
+  // A job's read joins no page's: that one answers an older copy when the link goes.
+  const job = currentReadWait()
+  const flight = gathering ? `${key}\u0000held` : alone ? `${key}\u0000ask ${++asksAlone}` : job ? `${key}\u0000job` : key
+  const read = () => sharedHostRead(flight, host, (spent) => readOnHost(sid, host, member, extra, key, askIo(!gathering, !!job), spent),
     async (got) => (got === READ_HERE_MARK ? await inTranscriptReadOf(sid, here) : got) as T, sid)
   // A whole answer of moments ago, to a read begun after the session last changed, with no turn in
   // flight: it is the host's answer now too (host-history-inflight.ts freshHostAnswer).
@@ -294,7 +302,12 @@ async function viaHost<T>(sid: string, host: string, member: HostHistoryRead, ex
     const final = await finalRangeAnswer(host, sid, key, extra, () => { void outsideCallerReads(read).catch(() => {}) })
     if (final !== undefined) return noted(final as T, true)
   }
-  return noted(await read())
+  const got = await read()
+  if (!(got instanceof LostAsk)) return noted(got)
+  // The link went under a job's ask: asked again once the host answers. Its report may still say it does, so one poll first.
+  const pause = new Promise((r) => setTimeout(r, linkPollMs()))
+  if (job && await waitBackForJob(host, job, pause)) return viaHost(sid, host, member, extra, here)
+  return await got.degraded() as T
 
   /**
    * A read made to be held names the kept answer it left: one its host gave during it, or a range no
@@ -337,8 +350,17 @@ async function heldAnswer(sid: string, host: string, member: HostHistoryRead, ke
 }
 
 
-/** What a host ask reads from this module now (host-history-ask.ts). */
-const askIo = (standsForNext: boolean): AskIo => ({ caller: () => caller, deadlineMs, standsForNext, recovered: (host) => { void recovered(host) }, unavailable })
+/** A job's ask whose link went under it: asked again (waitBackForJob), or `degraded` as a page's would be. */
+class LostAsk { constructor(readonly degraded: () => Promise<unknown>) {} }
+
+/**
+ * What a host ask reads from this module now (host-history-ask.ts). `job`: a link lost under it is told apart
+ * (LostAsk); a host that took the whole deadline to say nothing is not one, and is not asked again.
+ */
+const askIo = (standsForNext: boolean, job: boolean): AskIo => ({
+  caller: () => caller, deadlineMs, standsForNext, recovered: (host) => { void recovered(host) },
+  unavailable: async (...a) => (job && a[5] && a[6]?.link !== 'no-answer' ? new LostAsk(() => unavailable(...a)) : unavailable(...a)),
+})
 
 /** The readers whose answer of moments ago stands for the next read (host-history-inflight.ts freshHostAnswer). */
 const FRESH_READERS: ReadonlySet<HostHistoryRead> = new Set(['readSessionHistory', 'readSessionHistoryTail', 'readSessionHistoryTailWindow'])
@@ -357,9 +379,27 @@ function backSoon(host: string): boolean {
   if (staleWaitMs <= 0 || stopped) return false
   const gave = gaveUpAt.get(host)
   if (gave !== undefined && Date.now() - gave < GAVE_UP_MS) return false
+  return inBackWindow(host)
+}
+
+/** backSoon, whatever the pages' waits came to. `jobSince`: a host that left during a job that began then is waited for by it, however long ago. */
+function inBackWindow(host: string, jobSince = Infinity): boolean {
+  if (stopped) return false
   if (!reportedSince.has(host) && Date.now() - callerSince < bootGraceMs) return true
   const left = leftAt.get(host)
-  return left !== undefined && Date.now() - left < BACK_SOON_MS
+  return left !== undefined && (left >= jobSince || Date.now() - left < BACK_SOON_MS)
+}
+
+/** A job's wait for `host` to answer reads again, as long as its job allows; it gives up on nothing for the pages. */
+async function waitBackForJob(host: string, job: ReadWait, first?: Promise<unknown>): Promise<boolean> {
+  let before = first
+  return awaitReads(job, {
+    // Back as an older service, it is no longer known to answer: its session is read here.
+    ready: () => !before && ((!!caller && answering.has(host)) || (!!known && !known.has(host))),
+    over: () => stopped,
+    nap: async (ms) => { await (before ?? waitBack(host, ms, false)); before = undefined },
+    stopping: () => new ServerStoppingError(),
+  })
 }
 
 
@@ -377,8 +417,8 @@ function staleWaitFor(host: string, key: string): number {
   return Math.max(0, Math.min(staleWaitMs, left))
 }
 
-/** Wait up to `ms` (at most staleWaitMs) for `host` to answer reads again: true once it does, false at the deadline. */
-function waitBack(host: string, ms = staleWaitMs): Promise<boolean> {
+/** Wait up to `ms` for `host` to answer reads again: true once it does, false at the deadline. `counts`: a page's wait, which may give up on the host. */
+function waitBack(host: string, ms: number, counts = true): Promise<boolean> {
   if (caller && answering.has(host)) return Promise.resolve(true)
   return new Promise((resolve) => {
     let set = backWaiters.get(host)
@@ -393,6 +433,7 @@ function waitBack(host: string, ms = staleWaitMs): Promise<boolean> {
     // about a whole one: a page's wait, cut by its 4.5 s ceiling to just under STALE_WAIT_MS, counts
     // as whole; a wait cut short, by a request that came in late, adds what it waited.
     const timer = setTimeout(() => {
+      if (!counts) return done(false)
       const total = (waitedOut.get(host) ?? 0) + ms
       if (total >= Math.max(staleWaitMs / 2, staleWaitMs - STALE_ANSWER_MARGIN_MS)) {
         gaveUpAt.set(host, Date.now())

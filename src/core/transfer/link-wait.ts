@@ -7,6 +7,8 @@
  * finds no link to its host waits for it to come back, up to the wait's bound, then goes on from
  * that step; a relay resumes from the bytes the receiver already holds, and a link lost under a
  * chunk is not counted as a failed chunk. Outside it nothing changes: one dial, then offline.
+ * A read of a session its host judges waits too (sessions/host-history-reads.ts): there also inside
+ * withReadWait, which an engine switch in place runs under.
  * This server's own stop ends every wait at once (server-stopping.ts). The members that run
  * under it are pinned by tests/core/server-stop-interrupt-ratchet.test.ts.
  */
@@ -22,7 +24,21 @@ export const MOVE_LINK_WAIT_MS = 10 * 60_000
 /** How long a move's first step on its new host waits: nothing is copied yet, so a host that stays away gives the task back soon. */
 export const FIRST_STEP_LINK_WAIT_MS = 2 * 60_000
 
-const store = new AsyncLocalStorage<{ ms: number }>()
+/**
+ * How long a job's reads of a host's sessions wait for that host, over the whole job: `usedMs` is what its
+ * waits took so far, so a host that stays away costs the job one bound, never one per read. A page's read
+ * has none (it answers a kept copy in seconds). 2026-12-30: the first reopen of a task after a deploy failed
+ * with "the host does not answer reads now": its reads ran under a page's 4 s while the host's Walnut server
+ * was replaced, and it was back 0.6 s after they gave up.
+ */
+export interface ReadWait { readonly ms: number; readonly since: number; usedMs: number; waiters: number; running?: { ms(): number } }
+
+const readWait = (ms: number): ReadWait => ({ ms, since: Date.now(), usedMs: 0, waiters: 0 })
+
+/** How long an engine switch in place waits, in all, for the old session's host to answer reads: under what a message for the task waits for the switch (SWITCH_WAIT_MS). */
+export const SWITCH_READ_WAIT_MS = 60_000
+
+const store = new AsyncLocalStorage<{ ms: number; reads: ReadWait | null }>()
 let pollMs = 2_000
 let wallNow: () => number = () => Date.now()
 
@@ -51,7 +67,40 @@ export function linkPollMs(): number { return pollMs }
 
 /** Run `fn` with each transfer command in it waiting up to `ms` for a dropped link to come back. */
 export function withLinkWait<T>(ms: number, fn: () => Promise<T>): Promise<T> {
-  return store.run({ ms }, fn)
+  return store.run({ ms, reads: readWait(ms) }, fn)
+}
+
+/** Run `fn` with only its reads of a host's sessions waiting, up to `ms` in all, for a host that is expected back. */
+export function withReadWait<T>(ms: number, fn: () => Promise<T>): Promise<T> {
+  return store.run({ ms: 0, reads: readWait(ms) }, fn)
+}
+
+/** What is left of the read wait the calling code runs under, or null (a page's read, or the bound is used up). */
+export function currentReadWait(): ReadWait | null {
+  const w = store.getStore()?.reads
+  return w && readWaitLeft(w) > 0 ? w : null
+}
+
+const readWaitLeft = (w: ReadWait): number => w.ms - w.usedMs - (w.running?.ms() ?? 0)
+
+/**
+ * Wait for `ready` under `w`: true once it says so, false when the bound is used up or `over` says there is
+ * nothing to wait for. `nap` waits at most the time it is given, less when something changed. Reads that
+ * wait at the same time use the bound once.
+ */
+export async function awaitReads(w: ReadWait, o: { ready: () => boolean; over: () => boolean; nap: (ms: number) => Promise<unknown>; stopping: () => Error }): Promise<boolean> {
+  if (w.waiters++ === 0) w.running = awakeStopwatch(POLL_JUMP_MS, pollMs)
+  try {
+    for (;;) {
+      if (isServerStopping()) throw o.stopping()
+      if (o.ready()) return true
+      const left = readWaitLeft(w)
+      if (left <= 0 || o.over()) return false
+      await o.nap(Math.min(pollMs, left))
+    }
+  } finally {
+    if (--w.waiters === 0) { w.usedMs += w.running!.ms(); w.running = undefined }
+  }
 }
 
 /**
@@ -59,7 +108,7 @@ export function withLinkWait<T>(ms: number, fn: () => Promise<T>): Promise<T> {
  * start's placement, a model endpoint probe), offline at once as before.
  */
 export function noLinkWait<T>(fn: () => Promise<T>): Promise<T> {
-  return store.run({ ms: 0 }, fn)
+  return store.run({ ms: 0, reads: null }, fn)
 }
 
 /** The wait the calling code runs under, or null. */

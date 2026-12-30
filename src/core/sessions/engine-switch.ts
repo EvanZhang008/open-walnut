@@ -71,7 +71,7 @@ import { settingPreflight, settingRefusal } from './engine-switch-setting.js';
 import { carryShortfall, fellThrough, guardsConversation, lossRefusal, moveShortfall, writesSummary, type Shortfall } from './engine-switch-loss.js';
 import { writeHandoffSummary, type HandoffSummary } from './handoff-summary.js';
 import { carriesRecords, carryForMove, carryRecordsWanted, notContinuedText, continuesOn, continuesTranscript, hostTookStart, stopInDoubtStart } from './engine-switch-records.js';
-import { FIRST_STEP_LINK_WAIT_MS, MOVE_LINK_WAIT_MS, noLinkWait, withLinkWait } from '../transfer/link-wait.js';
+import { FIRST_STEP_LINK_WAIT_MS, MOVE_LINK_WAIT_MS, noLinkWait, SWITCH_READ_WAIT_MS, withLinkWait, withReadWait } from '../transfer/link-wait.js';
 import { errClause, clause } from '../../utils/format.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import {
@@ -691,8 +691,10 @@ export function runEngineSwitch(taskId: string, state: EngineSwitchState, opts: 
   const marker = markSwitchRunning(taskId, state.move ? `move to ${normalizeHost(state.to.host)}` : `switch to ${resolveEngine(state.to.engine)}`);
   // A move's steps up to the new session's start wait out a dropped link to either host
   // (link-wait.ts): the work's copy, the transcript written there, the reads of the old session.
+  // A switch in place waits only in its reads, for a host that is expected back (its server's restart).
   // From the start on, and a step with its own deadline, leave the wait (noLinkWait).
-  const work = (state.move ? withLinkWait(MOVE_LINK_WAIT_MS, () => execute(taskId, state, opts)) : execute(taskId, state, opts)).then(async (r) => {
+  const run = () => execute(taskId, state, opts);
+  const work = (state.move ? withLinkWait(MOVE_LINK_WAIT_MS, run) : withReadWait(SWITCH_READ_WAIT_MS, run)).then(async (r) => {
     inFlight.delete(taskId);
     if (r.state === 'done' && r.fromSessionId && r.sessionId) await carryLateRows(taskId, r.fromSessionId, r.sessionId);
     // It waits for the session's turn: that session takes messages meanwhile, one held at this look included.
