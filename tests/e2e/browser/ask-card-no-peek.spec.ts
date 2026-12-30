@@ -1,9 +1,8 @@
 /**
- * A Home task's ask card never opens on hover (2026-11-24): a card must not enlarge by itself, since
- * the user can easily show all of it on request. The task title in the session page's task panel may
- * still widen; other places are debatable. The card sat in the task panel's peek
- * zone and opened downward in its column (2026-11-20, utils/truncation-peek-row.ts growsDown); now
- * only a task's own row widens there (utils/truncation-peek-find.ts peekAllowed):
+ * A Home task's ask card never opens on hover: a card must not enlarge by itself, since its own
+ * Show more shows all of it on request. The card sits in the task panel's peek zone, where text can
+ * open downward in its column (utils/truncation-peek-row.ts growsDown), but only a task's own row
+ * may widen there (utils/truncation-peek-find.ts peekAllowed):
  *   - the pointer resting on the card's text, or on its box, opens nothing and moves nothing, at a
  *     side-list width and in a narrow column
  *   - its cut text carries its full text as a native tooltip
@@ -22,7 +21,7 @@ import { expectTooltipNotPeek, peekMarks, peekPill } from './truncation-peek-hel
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`
 const PROJECT = `Ask peek ${STAMP}`
-const TITLE = `Move the nightly ledger export to the new storage bucket and retire the old cron host ${STAMP}`
+const TITLE = `Move the printed shelf labels to the new returns box and repaint the old garden shed door ${STAMP}`
 // A question and a detail longer than the card's lines, the detail at the 240 characters a row's
 // item keeps (core/action-needed.ts detailOf). (An ask is at most 300 characters: core/sessions/report-set.ts.)
 const QUESTION = `Both neighbourhood-garden improvements are ready: wheelbarrow-friendly gravel pathways between the raised strawberry beds, rainwater-harvesting barrels feeding the drip irrigation overnight, and both undo with one switch. Do you agree that I start them this weekend ${STAMP}?`
@@ -106,10 +105,10 @@ test.beforeAll(async ({ request }) => {
   made.push(((await res.json()) as { task: { id: string } }).task.id)
   // A session to answer, so the card shows its box; its turn ends first so its own report cannot
   // overwrite the ask below.
-  const started = await request.post('/api/sessions/quick-start', { data: { cwd: `${fixtureRoot}/projects/walnut`, message: `Ledger ready ${STAMP}`, taskId: made[0] } })
+  const started = await request.post('/api/sessions/quick-start', { data: { cwd: `${fixtureRoot}/projects/walnut`, message: `Labels ready ${STAMP}`, taskId: made[0] } })
   expect(started.ok(), await started.text()).toBe(true)
   sessionId = ((await started.json()) as { sessionId: string }).sessionId
-  await expect.poll(() => historyOf(request, sessionId), { timeout: 90_000 }).toContain(`Ledger ready ${STAMP}`)
+  await expect.poll(() => historyOf(request, sessionId), { timeout: 90_000 }).toContain(`Labels ready ${STAMP}`)
   expect((await request.patch(`/api/tasks/${made[0]}`, { data: { phase: 'NEED_ACTION' } })).ok()).toBe(true)
   const asked = await request.put(`/api/v1/tasks/${made[0]}/report`, { data: { state: 'needs', ask: QUESTION, ask_kind: 'yes_no', ask_more: DETAIL } })
   expect(asked.ok(), await asked.text()).toBe(true)
@@ -169,7 +168,7 @@ test('the card\'s own Show more shows its text whole in the card, and Show less 
   expect(await isCut(card, 'detail'), 'cut again').toBe(true)
 })
 
-// A task's title is never cut any more (d670f86000): it wraps whole, so hovering it has nothing to show.
+// A task's title is never cut: it wraps whole, so hovering it has nothing to show.
 test('the task\'s title above the card wraps whole, and hovering it widens nothing', async ({ page }) => {
   const { row } = await openNeeds(page)
   await page.mouse.move(1, 1)

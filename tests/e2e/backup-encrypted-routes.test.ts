@@ -55,7 +55,7 @@ async function until(check: () => boolean | Promise<boolean>, ms = 30_000): Prom
 
 async function seed(): Promise<void> {
   await fsp.mkdir(path.join(WALNUT_HOME, 'notes', 'trips'), { recursive: true });
-  await fsp.writeFile(path.join(WALNUT_HOME, 'notes', 'trips', 'kyoto.md'), '# Kyoto\n'.repeat(500));
+  await fsp.writeFile(path.join(WALNUT_HOME, 'notes', 'trips', 'paper-boats.md'), '# Paper boats\n'.repeat(500));
   await fsp.writeFile(path.join(WALNUT_HOME, 'auth.json'), '{"device":"secret-token"}');
 }
 
@@ -134,7 +134,7 @@ describe('encrypted backups through the routes', () => {
     expect(scheduler.health.restore?.error).toBeUndefined();
     // The result says where it came from (the pane may show another service by then).
     expect(scheduler.health.restore?.source).toBe('Cloudflare R2');
-    expect(await sameFile(target, 'notes/trips/kyoto.md')).toBe(true);
+    expect(await sameFile(target, 'notes/trips/paper-boats.md')).toBe(true);
     expect(await sameFile(target, 'auth.json')).toBe(true);
     // The recovery key rides inside the (encrypted) backup, so the restored home can keep backing up.
     expect((await fsp.readFile(recoveryKeyPath(target), 'utf8')).trim()).toBe(k.body.key);
@@ -161,7 +161,7 @@ describe('encrypted backups through the routes', () => {
     const st = await call<{ pendingSwitch: { restored: string } | null }>('GET', '/status');
     expect(st.body.pendingSwitch?.restored).toBe(path.resolve(target));
     // Nothing moved while this Walnut runs.
-    expect(await sameFile(target, 'notes/trips/kyoto.md')).toBe(true);
+    expect(await sameFile(target, 'notes/trips/paper-boats.md')).toBe(true);
     expect((await call('POST', '/restore/use/cancel', {})).status).toBe(200);
     expect((await call<{ pendingSwitch: unknown }>('GET', '/status')).body.pendingSwitch).toBeNull();
   }, 60_000);
@@ -368,14 +368,14 @@ describe('encrypted backups through the routes', () => {
     expect((await call('POST', '/restore', { snapshotId: 'latest', targetDir: target })).status).toBe(202);
     await until(() => scheduler.health.restore?.running === false && scheduler.health.restore.targetDir === target);
     expect(scheduler.health.restore?.error).toBeUndefined();
-    expect(await sameFile(target, 'notes/trips/kyoto.md')).toBe(true);
+    expect(await sameFile(target, 'notes/trips/paper-boats.md')).toBe(true);
 
     // An empty folder field restores into the folder the pane showed, when it has the default's shape beside the data.
     const beside = path.dirname(path.resolve(WALNUT_HOME));
     const shown = path.join(beside, 'open-walnut-restored-2026-11-04T10-00-00');
     expect((await call('POST', '/restore', { snapshotId: 'latest', suggestedDir: shown })).status).toBe(202);
     await until(() => scheduler.health.restore?.running === false && scheduler.health.restore.targetDir === shown);
-    expect(await sameFile(shown, 'notes/trips/kyoto.md')).toBe(true);
+    expect(await sameFile(shown, 'notes/trips/paper-boats.md')).toBe(true);
     // Any other folder named that way is not taken from it: the default name is used instead.
     expect((await call('POST', '/restore', { snapshotId: 'latest', suggestedDir: path.join(WALNUT_HOME, 'open-walnut-restored-2026-11-04T10-00-01') })).status).toBe(202);
     await until(() => scheduler.health.restore?.running === false && scheduler.health.restore.targetDir !== shown);
@@ -395,10 +395,10 @@ describe('encrypted backups through the routes', () => {
     await until(async () => (await call<{ pending: boolean }>('GET', '/gdrive/status')).body.pending === false);
   }, 60_000);
 
-  it('a service connected before the switch existed (2026-11-19): unencrypted, ready at once, the kind kept', async () => {
-    // As Evan's config stood: on, a destination, neither the switch nor "I saved it" set,
-    // and a recovery key file on this machine from the key step he saw.
-    const fresh = { ...r2(), prefix: 'walnut-evan-case' };
+  it('a service connected before the switch existed: unencrypted, ready at once, the kind kept', async () => {
+    // A config from before the switch: on, a destination, neither the switch nor "I saved it" set,
+    // and a recovery key file on this machine from the earlier key step.
+    const fresh = { ...r2(), prefix: 'walnut-before-switch' };
     await updateConfig({ backup: { enabled: true, interval_hours: 24, destination: fresh, encrypt: undefined, recovery_key_saved_at: undefined } } as never);
     const cfg0 = (await getConfig()).backup!;
     expect(cfg0.encrypt).toBeUndefined();
@@ -412,7 +412,7 @@ describe('encrypted backups through the routes', () => {
     expect((await call('POST', '/run')).status).toBe(202);
     await until(() => !scheduler.health.running && scheduler.health.destination?.endsWith('(unencrypted)') === true && !!scheduler.health.lastSnapshotId && scheduler.health.lastSnapshotId !== prior);
     expect(scheduler.health.error).toBeUndefined();
-    expect([...s3.objects.keys()].some((k) => k.includes('walnut-evan-case/plain/snapshots/'))).toBe(true);
+    expect([...s3.objects.keys()].some((k) => k.includes('walnut-before-switch/plain/snapshots/'))).toBe(true);
     // A choice the person makes after that is theirs: the scheduler never writes over it.
     await updateConfig({ backup: { encrypt: true } } as never);
     scheduler.resetAnchor();

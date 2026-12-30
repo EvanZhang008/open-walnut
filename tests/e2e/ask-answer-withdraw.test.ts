@@ -158,9 +158,9 @@ async function asksAgain(id: string, sid: string, ask: string, same?: string, as
 
 describe('taking back an answer given in the user\'s place', () => {
   it('the ask goes back on Needs you, the record stays, and an idle task hears it with its next message only', async () => {
-    const ask = 'Email the pear vendor to confirm in writing whether an order ships without audits?'
-    const t = await asking('Pear vendor', ask)
-    const a = await answer({ to: t.id, text: 'Do not send it; he refused audits.' })
+    const ask = 'Email the village library to confirm in writing whether the shelf labels come without a color chart?'
+    const t = await asking('Shelf labels', ask)
+    const a = await answer({ to: t.id, text: 'Do not send it; plain labels are fine.' })
     expect(a.status, JSON.stringify(a.json)).toBe(202)
     await asksAgain(t.id, t.sid, ask)
     expect((await getTask(t.id)).user_status).toMatchObject({ state: 'waiting', answeredFor: { by: lead, ask } })
@@ -170,7 +170,7 @@ describe('taking back an answer given in the user\'s place', () => {
     expect(bare.status, JSON.stringify(bare.json)).toBe(409)
     expect(JSON.stringify(bare.json)).toContain('reason')
 
-    const w = await withdraw(t.id, { reason: 'He asked for this email himself after refusing audits.' })
+    const w = await withdraw(t.id, { reason: 'The library email is still wanted with plain labels.' })
     expect(w.status, JSON.stringify(w.json)).toBe(200)
     expect(w.json).toMatchObject({ needsAgain: true, withdrawn: { ask, by: lead, answeredBy: lead, told: 'next_message' } })
     await settle()
@@ -179,15 +179,15 @@ describe('taking back an answer given in the user\'s place', () => {
     expect(after.user_status?.answeredFor).toBeUndefined()
     expect(after.ask_answered).toBeUndefined()
     expect(after.asks_answered).toBeUndefined()
-    expect(after.asks_withdrawn).toMatchObject([{ ask, text: 'Do not send it; he refused audits.', told: 'next_message', needsAgain: true }])
+    expect(after.asks_withdrawn).toMatchObject([{ ask, text: 'Do not send it; plain labels are fine.', told: 'next_message', needsAgain: true }])
     // Not woken for it.
     expect(await queued(t.sid)).not.toContain(NOTE)
 
     // His next message carries it, once.
-    await userWrites(t.id, 'yes, send the vendor that email')
+    await userWrites(t.id, 'yes, send the library that email')
     const rows = await queued(t.sid)
     expect(rows).toContain(NOTE)
-    expect(rows).toContain('He asked for this email himself')
+    expect(rows).toContain('The library email is still wanted')
     await drain(t.sid)
     await userWrites(t.id, 'and copy me')
     expect(await queued(t.sid)).not.toContain(NOTE)
@@ -320,7 +320,7 @@ describe('taking back an answer given in the user\'s place', () => {
     expect((await answer({ to: c.id, text: 'Archive them.' })).status).toBe(202)
     await drain(c.sid)
     await updateTask(c.id, { phase: 'COMPLETE' })
-    const done = await withdraw(c.id, { reason: 'He wants to keep them out.' })
+    const done = await withdraw(c.id, { reason: 'The answer no longer applies.' })
     expect(done.status, JSON.stringify(done.json)).toBe(200)
     expect(done.json).toMatchObject({ withdrawn: { told: 'not' } })
     expect((await getTask(c.id)).phase).toBe('COMPLETE')
@@ -331,33 +331,33 @@ describe('an answer quoting his words, while he wrote newer ones in the task', (
   it('is refused naming the newer words, though he wrote them before the ask; quoting them too lets it through', async () => {
     // His older word, in the lead's own Threads.
     const old = new Date(Date.now() - 3_600_000).toISOString()
-    await fileThreadMessage(lead, { text: 'no audits for the pear flat, final', images: [], via: 'chat', newThreadId: 'th-aaaaaa000009', messageId: 'tm-aaaaaa000009', at: old, lang: 'en' } as never)
+    await fileThreadMessage(lead, { text: 'no flags for the paper boats, only sails', images: [], via: 'chat', newThreadId: 'th-aaaaaa000009', messageId: 'tm-aaaaaa000009', at: old, lang: 'en' } as never)
     n += 1
-    const id = (await addTask({ title: 'Pear shop vendor', project: PROJECT } as never)).task.id
+    const id = (await addTask({ title: 'Lighthouse model stripes', project: PROJECT } as never)).task.id
     const sid = `${String(n).padStart(8, '0')}-2222-4bbb-8ccc-dddddddddddd`
     await createSessionRecord(sid, id, PROJECT, WALNUT_HOME)
     await updateSessionRecord(sid, { process_status: 'idle' } as never)
     await updateTaskRaw(id, { session_id: sid } as never, { source: 'test' })
-    // Later, in the task: he wants the email.
-    await userWrites(id, 'ask the vendor in writing whether an order ships')
+    // A newer message, in the task itself.
+    await userWrites(id, 'paint the lighthouse model with red and white stripes')
     await updateTask(id, { phase: 'NEED_ACTION' })
-    await reports(id, sid, 'Email the vendor for written confirmation about orders?')
+    await reports(id, sid, 'Add painted stripes to the lighthouse model?')
 
-    const refused = await answer({ to: id, text: 'Do not send it.', user_words: 'no audits for the pear flat, final' })
+    const refused = await answer({ to: id, text: 'Do not add stripes.', user_words: 'no flags for the paper boats, only sails' })
     expect(refused.status, JSON.stringify(refused.json)).toBe(409)
     expect(JSON.stringify(refused.json)).toContain('user_spoke_since')
-    expect(JSON.stringify(refused.json)).toContain('ask the vendor in writing whether an order ships')
+    expect(JSON.stringify(refused.json)).toContain('paint the lighthouse model with red and white stripes')
     expect((await getTask(id)).ask_answered).toBeUndefined()
 
     // A quote Walnut cannot place: his recent words there are asked for too.
-    const unplaced = await answer({ to: id, text: 'Do not send it.', user_words: 'He told me on a call: no more vendor questions' })
+    const unplaced = await answer({ to: id, text: 'Do not add stripes.', user_words: 'Sample quote without a source: three blue paper lanterns' })
     expect(unplaced.status, JSON.stringify(unplaced.json)).toBe(409)
     expect(JSON.stringify(unplaced.json)).toContain('cannot tell when')
 
-    const ok = await answer({ to: id, text: 'Send it, he asked for it.', user_words: '"no audits for the pear flat, final", then "ask the vendor in writing whether an order ships"' })
+    const ok = await answer({ to: id, text: 'Add the stripes.', user_words: '"no flags for the paper boats, only sails", then "paint the lighthouse model with red and white stripes"' })
     expect(ok.status, JSON.stringify(ok.json)).toBe(202)
     // Placed at the older words it quotes; the newer one is passed back too.
-    expect(ok.json).toMatchObject({ userSaid: { quotedAt: old, afterQuote: [{ text: 'ask the vendor in writing whether an order ships' }] } })
+    expect(ok.json).toMatchObject({ userSaid: { quotedAt: old, afterQuote: [{ text: 'paint the lighthouse model with red and white stripes' }] } })
   })
 })
 

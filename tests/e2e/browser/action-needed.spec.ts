@@ -112,7 +112,7 @@ async function approvalsLineCount(page: Page): Promise<number> {
 test('an approval asked while the task works: Needs you, still Working, approved from the row', async ({ page, request }) => {
   await openHome(page)
   const asked = await post<{ approval: { id: string }; waitToken: string }>(request, '/api/v1/approvals',
-    { what: `Push commit d0f4f51 to origin main ${STAMP}`, cwd, command: 'git push' }, { 'x-walnut-caller-sid': ids.approvalSid })
+    { what: `Push commit 0000001 to origin main ${STAMP}`, cwd, command: 'git push' }, { 'x-walnut-caller-sid': ids.approvalSid })
   await expect.poll(() => kinds(request, ids.approval), { timeout: 30_000 }).toBe('approval')
   expect(await statusOf(request, ids.approval)).toMatchObject({ state: 'needs', working: true })
 
@@ -121,7 +121,7 @@ test('an approval asked while the task works: Needs you, still Working, approved
   await expect(card.getByTestId('status-card-also-working')).toHaveText('Working')
   const item = line(card, 'approval')
   await expect(item).toHaveAttribute('data-kind', 'approval')
-  await expect(item.getByTestId('action-summary')).toHaveText(`Push commit d0f4f51 to origin main ${STAMP}`)
+  await expect(item.getByTestId('action-summary')).toHaveText(`Push commit 0000001 to origin main ${STAMP}`)
   // The one approvals line counts only approvals no row shows: those of no task (another spec's
   // may be pending too), never this one.
   const noTask = async () => {
@@ -155,7 +155,7 @@ test('an approval\'s row leads with the summary Walnut writes, the line it appro
   const card = await showSectionCard(page, 'needs', ids.approval)
   const item = line(card, 'approval')
   await expect(item.getByTestId('action-summary')).toHaveText(summary, { timeout: 20_000 })
-  await expect(item.getByTestId('action-detail')).toHaveText('Push commit da21d9c to origin mainline in meta-fresh')
+  await expect(item.getByTestId('action-detail')).toHaveText(/^\s*Push commit [0-9a-f]{7} to origin \S+ in \S+\s*$/)
   await expect(item).not.toContainText('git -C')
   await expect(item).not.toContainText('walnut-single-use-v1')
   await item.evaluate((el) => el.scrollIntoView({ block: 'start' }))

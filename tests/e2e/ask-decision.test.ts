@@ -1,7 +1,6 @@
 /**
- * A reworded ask is the same decision, against a real server (src/core/ask-decision.ts; 2026-11-09,
- * the CEO: all five "changes" of one Brief refresh were the same asks in new words, and the node
- * was woken to rewrite its Brief for them).
+ * A reworded ask is the same decision, against a real server (src/core/ask-decision.ts): the same
+ * ask in new words is not a change, so it must not wake the node to rewrite its Brief.
  *
  *  - the turn-end status answer, stored the way the status question stores it, mints a decision id
  *    and keeps it when the next turn rewords the ask without a word about it;
@@ -28,11 +27,11 @@ import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
 import { readStatusReport } from '../../src/core/session-hooks/builtins.js'
 
-// The CEO's examples (2026-11-08), neutralized: a time estimate added, then clauses moved.
-const ASK_1 = 'Create the acme-alpha-1 dev account with the settings I gave?'
-const ASK_2 = 'Create the acme-alpha-1 dev account with my settings? You own it; the full dev setup follows (about 50 minutes).'
-const ASK_3 = 'With my settings, go ahead and create the dev account acme-alpha-1? About 50 minutes for the full setup after.'
-const ASK_NEW = 'Delete the old staging database now that the move is done?'
+// One ask in three wordings: the first, then a time estimate added, then clauses moved.
+const ASK_1 = 'Create the plot-alpha-1 seed list with the settings I gave?'
+const ASK_2 = 'Create the plot-alpha-1 seed list with my settings? You own it; the full bed setup follows (about 50 minutes).'
+const ASK_3 = 'With my settings, go ahead and create the seed list plot-alpha-1? About 50 minutes for the full setup after.'
+const ASK_NEW = 'Delete the old shelf label file now that the recount is done?'
 
 let base = ''
 let vpId = ''
@@ -46,7 +45,7 @@ async function call(method: string, url: string, body?: unknown): Promise<{ stat
 
 /** One turn end asking `ask`, stored as the status question stores its answer. */
 async function turnEnd(ask: string, extra: string[] = []): Promise<void> {
-  const report = readStatusReport(['FOR_USER_STATE: needs-you', `FOR_USER_ASK: ${ask}`, 'FOR_USER_ASK_OWN: spending: it opens a paid account', ...extra, 'FOR_USER_NOW: ready'].join('\n'))
+  const report = readStatusReport(['FOR_USER_STATE: needs-you', `FOR_USER_ASK: ${ask}`, 'FOR_USER_ASK_OWN: spending: it opens a paid seed order', ...extra, 'FOR_USER_NOW: ready'].join('\n'))
   expect(report).not.toBeNull()
   await new Promise((r) => setTimeout(r, 5))
   await applyStatusAnswer(taskId, SID, report!, Date.now())
@@ -65,7 +64,7 @@ beforeAll(async () => {
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   vpId = (await ensureProjectLead('Garden')).id
-  taskId = (await addTask({ title: 'Alpha dev account', project: 'Garden' } as never)).task.id
+  taskId = (await addTask({ title: 'Alpha seed list', project: 'Garden' } as never)).task.id
   await createSessionRecord(SID, taskId, 'Garden', WALNUT_HOME)
   await updateSessionRecord(SID, { process_status: 'idle' } as never)
   await updateTaskRaw(taskId, { session_id: SID } as never, { source: 'test' })
@@ -84,7 +83,7 @@ describe('one decision across rewordings', () => {
     await turnEnd(ASK_1)
     first = (await decisionId())!
     expect(first).toMatch(/^ask-/)
-    const letter = `### Needs you\n- <task-ref id="${taskId}" label="Alpha dev account"/>: create the alpha dev account?\n### Working\n- nothing\n### Waiting\n- nothing`
+    const letter = `### Needs you\n- <task-ref id="${taskId}" label="Alpha seed list"/>: create the alpha seed list?\n### Working\n- nothing\n### Waiting\n- nothing`
     const put = await call('PUT', `/api/v1/tasks/${vpId}/brief`, { content: letter })
     expect(put.status).toBe(200)
     expect((await call('GET', `/api/v1/tasks/${vpId}/brief`)).json.fresh?.stale).toBe(false)
@@ -110,7 +109,7 @@ describe('one decision across rewordings', () => {
   })
 
   it('a line set from outside that rewords it keeps the decision', async () => {
-    const put = await call('PUT', `/api/v1/tasks/${taskId}/report`, { state: 'needs', ask: 'Go ahead with the acme-alpha-1 dev account, set up as I gave it?' })
+    const put = await call('PUT', `/api/v1/tasks/${taskId}/report`, { state: 'needs', ask: 'Go ahead with the plot-alpha-1 seed list, set up as I gave it?' })
     expect(put.status).toBe(200)
     expect((await getTask(taskId)).status_report?.ask_id).toBe(first)
     for (let i = 0; i < 3; i++) await syncUserStatuses(null, Date.now() + 60_000)
@@ -122,8 +121,8 @@ describe('one decision across rewordings', () => {
     await expect(prepareAskAnswer(vpId, taskId, 'Drop it.', undefined, undefined, { withdraw: true }))
       .rejects.toMatchObject({ code: 'user_words' })
     expect(AskAnswerError).toBeDefined()
-    await userWrote(taskId, 'stop asking me about the alpha account')
-    const prepared = await prepareAskAnswer(vpId, taskId, 'Drop it.', 'stop asking me about the alpha account', undefined, { withdraw: true })
+    await userWrote(taskId, 'stop asking me about the alpha list')
+    const prepared = await prepareAskAnswer(vpId, taskId, 'Drop it.', 'stop asking me about the alpha list', undefined, { withdraw: true })
     expect(prepared.line).toContain('withdrew this ask for good')
     await prepared.commit()
     const answers = (await getTask(taskId)).asks_answered ?? []
@@ -141,7 +140,7 @@ describe('one decision across rewordings', () => {
   })
 })
 
-describe('a report set through the writer, answered or withdrawn before (2026-11-10 review)', () => {
+describe('a report set through the writer, answered or withdrawn before', () => {
   it('the same decision with a new fact goes through the same-ask gate; nothing new is refused', async () => {
     const { setTaskReport } = await import('../../src/core/sessions/report-set.js')
     const { stampAskDecision, reportDecision } = await import('../../src/core/ask-decision.js')
@@ -179,7 +178,7 @@ describe('a report set through the writer, answered or withdrawn before (2026-11
     const sid = '00000009-aaaa-4bbb-8ccc-dddddddddddd'
     await createSessionRecord(sid, t.id, 'Garden', WALNUT_HOME)
     await updateSessionRecord(sid, { process_status: 'idle' } as never)
-    const answer = { ask, key: askKey(ask), askId: d.id, decisionKey: d.key, text: 'Never ask again unless I bring it up', by: vpId, byTitle: 'Garden lead', at: prev.at, withdrawn: true }
+    const answer = { ask, key: askKey(ask), askId: d.id, decisionKey: d.key, text: 'Do not ask this again', by: vpId, byTitle: 'Garden lead', at: prev.at, withdrawn: true }
     await updateTaskRaw(t.id, { phase: 'NEED_ACTION', session_id: sid } as never, { source: 'test' })
     // Its last turn asked it again, after that phase move.
     await updateTaskRaw(t.id, { status_report: { ...prev, at: new Date(Date.now() + 1_000).toISOString() }, asks_answered: [answer] } as never, { source: 'test' })
@@ -187,7 +186,7 @@ describe('a report set through the writer, answered or withdrawn before (2026-11
     expect((await getTask(t.id)).user_status?.state).toBe('waiting')
     const base = { state: 'needs', ask, ask_more, ask_id: d.id, user_kind: 'user_own', user_kind_why: 'Only the user pays for the water' }
     await expect(setTaskReport(t.id, base, { taskId: t.id } as never, now)).rejects.toMatchObject({ code: 'same_ask' })
-    // He writes in the task: he brought it up again.
+    // The user writes in the task, which brings the ask up again.
     await updateSessionRecord(sid, { humanInputAt: new Date().toISOString() } as never)
     for (let i = 0; i < 3; i++) await syncUserStatuses(null, Date.now() + 60_000)
     expect((await getTask(t.id)).user_status?.state).toBe('needs')

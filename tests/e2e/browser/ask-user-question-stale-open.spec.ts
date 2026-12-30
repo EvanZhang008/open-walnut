@@ -2,16 +2,15 @@
  * A pending AskUserQuestion must be answerable the moment its session opens,
  * however long ago it was asked.
  *
- * 2026-09-16: a session asked a question at 20:13; the user opened it at 22:00
- * from the notification and saw only the `✓ AskUserQuestion` history row, and no
- * card, nothing to click. The card came back ~50s later, when the server's
- * 60-second re-emit re-added it. Two layers had agreed to hide it:
- *   · session:stream-subscribe treats a `running` record older than 5 min as
- *     stale and answers isStreaming=false: right for an orphaned turn, wrong
+ * Opening a session long after it asked must not show only the
+ * `✓ AskUserQuestion` history row with no card and nothing to click until the
+ * server's 60-second re-emit re-adds it. Two layers can combine to hide it:
+ *   · session:stream-subscribe treating a `running` record older than 5 min as
+ *     stale and answering isStreaming=false: right for an orphaned turn, wrong
  *     for one blocked on the human;
  *   · with no live turn the render filter's live-tail guard drops away, the
  *     window around the card is fully matched by history (the tool_use row
- *     persisted before the ask), and the card was reclaimed as "pure UI".
+ *     persisted before the ask), and the card is reclaimed as "pure UI".
  *
  * The fixture (test-server.ts, STALE_QUESTION) reproduces the exact state: a
  * processless session whose record has been `running` for 10 minutes with a
@@ -51,7 +50,7 @@ async function expectQuestionCard(page: Page): Promise<void> {
   const panel = page.locator(PANEL)
   await expect(panel).toBeVisible({ timeout: 15_000 })
   const card = panel.locator('.ask-user-question-card')
-  // Well under the 60s re-emit the old code leaned on; the fixture has none anyway.
+  // Well under the server's 60s re-emit; the fixture has none anyway.
   await expect(card).toBeVisible({ timeout: 8_000 })
   await expect(card).toContainText('Which accent colour?')
   await expect(card.getByRole('button', { name: /Teal/ })).toBeVisible()

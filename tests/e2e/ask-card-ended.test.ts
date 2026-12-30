@@ -1,17 +1,17 @@
 /**
  * A card that ends tells the tasks that wait on it (src/core/sessions/card-end.ts, card-answered.ts).
  *
- * 2026-12-24: merging an open thread into another left its matter with no one following it, and a
- * colleague was kept waiting for more than two days. Replayed on invented garden data: a subtask left its
- * decision to a card of a teammate; the card then ends in each way a card can.
+ * Merging an open thread into another must not leave its matter with no one following it, because
+ * whoever waits on it would then wait with no end. Shown on invented garden data: a subtask leaves its
+ * decision to a card of another task; the card then ends in each way a card can.
  *
  *   ENDINGS: each way, made by the store's own writers where there is one.
- *   told     he wrote on the card and the subtask was told, so it follows the card: one note says how it ended;
+ *   told     the user wrote on the card and the subtask was told, so it follows the card: one note says how it ended;
  *            once with a reply that names the decision, once with a plain Follow up, which names none
- *   untold   nobody wrote there: its own ask comes back on him by itself, and its session learns why
+ *   untold   nobody wrote there: its own ask comes back to the user by itself, and its session learns why
  *
  * A new ending goes in ENDINGS: the class fails while one leaves the subtask waiting with no note and
- * no ask back on him.
+ * no ask back to the user.
  *
  *   READERS  the card listed another task and took another title after the subtask pointed at it. A subtask
  *            of another project, with a private task on the card: every note and line names it by ids alone,

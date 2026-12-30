@@ -306,11 +306,11 @@ test('R3-19 R3-20 R3-21 R3-10 R3-12 R3-13: overflow cue, even lane widths, contr
 test('R3-11 R3-24 R3-25: a markdown summary reads as sentences, the composer names the worker, the card menu is opaque', async ({ page }) => {
   test.setTimeout(240_000)
   const id = plainIdle()[4]
-  const md = '## Status\n**Mitigated** for now: the shard limit is applied.\n- Root cause: a retry loop on one shard\n- Next: confirm the backfill finished\n\nThe export window reopens at 09:00.'
+  const md = '## Status\n**Repainted** for now: the first coat is applied.\n- Still open: a loose hinge on one door\n- Next: confirm the first coat dried\n\nThe garden shed reopens at 09:00.'
   await call(api, 'PUT', `/api/tasks/${id}/summary`, { content: md })
   const pane = await openBoard(page)
   const sum = card(pane, id).getByTestId('kanban-card-summary')
-  await expect(sum).toHaveAttribute('title', /^Status: Mitigated for now: the shard limit is applied\. Root cause: a retry loop on one shard\. Next: confirm the backfill finished\. The export window/, { timeout: 15_000 })
+  await expect(sum).toHaveAttribute('title', /^Status: Repainted for now: the first coat is applied\. Still open: a loose hinge on one door\. Next: confirm the first coat dried\. The garden shed/, { timeout: 15_000 })
   await card(pane, id).screenshot({ path: `${SHOTS}/${engine}-r311-markdown.png` })
   // R3-24: `Message <worker title, cut at 30>`.
   const c = card(pane, plainIdle()[0])
@@ -339,14 +339,14 @@ test('R3-14: adding to a full lane keeps the new card and the focused input in v
   await lane.getByTestId('kanban-add-task').scrollIntoViewIfNeeded()
   await lane.getByTestId('kanban-add-task').click()
   const input = lane.getByTestId('kanban-add-task-input')
-  await input.pressSequentially('V1000000140 ticket:V1000000140 sev:2 checkout latency', { delay: 5 })
+  await input.pressSequentially('T-100001 ticket:T-100001 shelf:2 library labels', { delay: 5 })
   const inView = (l: Locator) => l.evaluate((el) => {
     const r = el.getBoundingClientRect(), box = (el.closest('[data-testid="kanban-lane"]') as HTMLElement).getBoundingClientRect()
     return r.top >= box.top - 1 && r.bottom <= box.bottom + 1
   })
   await expect.poll(() => inView(lane.getByTestId('kanban-add-task-tags'))).toBe(true)
   await page.keyboard.press('Enter')
-  const added = lane.locator('[data-testid="kanban-card"]', { hasText: 'checkout latency' }).filter({ hasText: 'V1000000140' })
+  const added = lane.locator('[data-testid="kanban-card"]', { hasText: 'library labels' }).filter({ hasText: 'T-100001' })
   await expect(added).toHaveCount(1, { timeout: 15_000 })
   const id = await added.getAttribute('data-task-id')
   if (id) litter.push(id)

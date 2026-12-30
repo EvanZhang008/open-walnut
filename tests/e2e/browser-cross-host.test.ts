@@ -1,12 +1,11 @@
 /**
  * The person's browser from a session on another machine, on a real server with a fake extension
- * that polls like the real one (2026-11-16: a session on the cloud dev box opened a tab in the
- * Mac's Chrome, and it showed in no task's Browser view; its 652 MB screen recording could not go
- * into the page's file field):
+ * that polls like the real one. A tab opened from another host must show in its task's Browser view,
+ * and a file too large to copy between machines must still reach the page's file field:
  *
  *   - a session on another host acts for its task: the tab it opens is listed in the task's Browser
- *     view, also when the call comes in over another alias of the same daemon (one box reached as
- *     clouddev and as newdev), and never when it comes from another daemon;
+ *     view, also when the call comes in over another alias of the same daemon (one box reached
+ *     under two names), and never when it comes from another daemon;
  *   - a trusted upload of a file on the browser's machine that the task did not download waits for the
  *     person's yes (an approval naming the task, the files and the site); only then do those paths go
  *     to the extension (`granted_paths`), which the agent cannot set itself; a no refuses; a yes holds
@@ -55,7 +54,7 @@ function fakeExtension(token: string, caps: string[]) {
       return { ok: true, result: { tab: id, url: c.args.url, title: 'Upload test', window: 'agent', windowState: 'normal' } }
     }
     if (c.action === 'tabs') return { ok: true, result: { all: !!c.args.all, tabs: [...tabs].map(([id, t]) => ({ id, url: t.url, owner: t.owner })) } }
-    if (c.action === 'downloads') return { ok: true, result: { downloads: [{ filename: '/Users/evan/Downloads/report.pdf', state: 'complete' }] } }
+    if (c.action === 'downloads') return { ok: true, result: { downloads: [{ filename: '/Users/alice/Downloads/report.pdf', state: 'complete' }] } }
     if (c.action === 'upload') return { ok: true, result: { tab: c.args.tab, uploaded: c.args.paths, into: 'the file field', trusted: true } }
     return { ok: true, result: { tab: c.args.tab } }
   }
@@ -133,8 +132,8 @@ describe('a session on another machine in the person\'s browser', () => {
 })
 
 describe('a trusted upload of a file on the browser\'s machine', () => {
-  const REC = '/Users/evan/Desktop/Screen Recording 2026-11-13 at 12.32.01\u202fPM.mov'
-  const KEY = '/Users/evan/.ssh/id_ed25519'
+  const REC = '/Users/alice/Desktop/Paper Boat Race 2026-01-02 at 12.00.00\u202fPM.mov'
+  const KEY = '/Users/alice/.ssh/id_ed25519'
   const uploads = () => ext.seen.filter((c) => c.action === 'upload')
   // The person's answer, as the store takes it once the route found a person (a tap on any device they are signed in on).
   const answer = async (id: string, decision: 'approve' | 'deny') => {
@@ -152,10 +151,10 @@ describe('a trusted upload of a file on the browser\'s machine', () => {
     expect(uploads()).toHaveLength(0)
     const ask = (await http('GET', `/approvals/${body.request}`)).body.approval
     expect(ask).toMatchObject({ status: 'pending', mode: 'tap' })
-    // No unlock or device proof rides on it (2026-11-21): the person's tap answers it.
+    // No unlock or device proof rides on it: the person's tap answers it.
     expect(ask.guard).toBeUndefined()
     // The approvals store folds every space to a plain one in its title; the detail keeps the path as it is.
-    expect(ask.what).toBe('Upload ~/Desktop/Screen Recording 2026-11-13 at 12.32.01 PM.mov from this computer into example.test')
+    expect(ask.what).toBe('Upload ~/Desktop/Paper Boat Race 2026-01-02 at 12.00.00 PM.mov from this computer into example.test')
     expect(ask.detail).toContain('Task "Upload the demo video" asks')
     expect(ask.detail).toContain(REC)
     // Asking again names the same ask, never a second one.
@@ -191,11 +190,11 @@ describe('a trusted upload of a file on the browser\'s machine', () => {
 
   it('a file the task downloaded needs no yes; a folder or a relative path is refused', async () => {
     const tab = (await viewTabs())[0]
-    const r = await relayed('devbox', { action: 'upload', tab, selector: '#file', trusted: true, paths: ['/Users/evan/Downloads/report.pdf'] })
+    const r = await relayed('devbox', { action: 'upload', tab, selector: '#file', trusted: true, paths: ['/Users/alice/Downloads/report.pdf'] })
     expect(r.ok, JSON.stringify(r)).toBe(true)
     expect((r as { result: Record<string, any> }).result.status).toBeUndefined()
     expect(uploads().at(-1)?.args.granted_paths).toBeUndefined()
-    for (const bad of ['/Users/evan/Desktop/', 'Desktop/a.mov', '/Users/evan/../x']) {
+    for (const bad of ['/Users/alice/Desktop/', 'Desktop/a.mov', '/Users/alice/../x']) {
       const b = await relayed('devbox', { action: 'upload', tab, selector: '#file', trusted: true, paths: [bad] })
       expect(JSON.stringify(b)).toMatch(/never a folder, a relative path, or one with hidden characters/)
     }
@@ -203,7 +202,7 @@ describe('a trusted upload of a file on the browser\'s machine', () => {
 
   it('the asking session cannot answer its own ask; the person\'s tap on this computer is their yes', async () => {
     const tab = (await viewTabs())[0]
-    const r = await relayed('devbox', { action: 'upload', tab, selector: '#file', trusted: true, paths: ['/Users/evan/Desktop/other.mov'] })
+    const r = await relayed('devbox', { action: 'upload', tab, selector: '#file', trusted: true, paths: ['/Users/alice/Desktop/other.mov'] })
     const id = (r as { result: Record<string, any> }).result.request
     const { digest } = (await http('GET', `/approvals/${id}`)).body.approval
     // The session that asked, from its host or by its session id: refused, and the ask still waits.
@@ -234,7 +233,7 @@ describe('with approvals off (the default), an upload goes ahead and only a paym
     await setAskMe(false, { person: true })
     try {
       const tab = (await viewTabs())[0]
-      const GIF = '/Users/evan/promo/make-diagram-demo.gif'
+      const GIF = '/Users/alice/Pictures/paper-boat-demo.gif'
       const r = await relayed('devbox', { action: 'upload', tab, selector: '#file', trusted: true, paths: [GIF] })
       expect(r.ok, JSON.stringify(r)).toBe(true)
       expect((r as { result: Record<string, any> }).result.status).toBeUndefined()
@@ -242,7 +241,7 @@ describe('with approvals off (the default), an upload goes ahead and only a paym
       const { listApprovals } = await import('../../src/core/approvals/store.js')
       const rec = (await listApprovals({ status: 'all' }) as Array<{ unasked?: string; what: string; status: string }>).filter((a) => a.unasked === 'browserUpload')
       expect(rec.map((a) => a.status)).toEqual(['approved'])
-      expect(rec[0].what).toContain('make-diagram-demo.gif')
+      expect(rec[0].what).toContain('paper-boat-demo.gif')
       // Once a day per file: the same upload again records nothing new.
       await relayed('devbox', { action: 'upload', tab, selector: '#file', trusted: true, paths: [GIF] })
       expect((await listApprovals({ status: 'all' }) as Array<{ unasked?: string }>).filter((a) => a.unasked === 'browserUpload')).toHaveLength(1)

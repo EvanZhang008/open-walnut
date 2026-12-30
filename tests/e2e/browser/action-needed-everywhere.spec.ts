@@ -1,10 +1,9 @@
 /**
- * Action needed in two places, one record (experiment action_needed_everywhere; 2026-11-19, the
- * user: asking that a task's needs-you show right in its title bar or under it): a task's row and
- * the strip under its session's title bar. Each item is answered in one of them and goes from the other:
- *   - a decision letter answered in the session's strip: gone from its row; the VP's Threads stay
- *     as they were, with no team asks on top (2026-11-20, the user, on a change
- *     that had turned his whole Threads UI around)
+ * Action needed in two places, one record (experiment action_needed_everywhere): a task's row and
+ * the strip under its session's title bar, so an open ask is visible where the session is read.
+ * Each item is answered in one of them and goes from the other:
+ *   - a decision letter answered in the session's strip: gone from its row; the VP's Threads keep
+ *     their usual layout, with no team asks on top
  *   - an approval approved in the session's strip: gone from its row
  *   - the session's own live question: the strip points at its card below, never a second answer;
  *     answered on the row, it leaves the strip
@@ -105,16 +104,16 @@ test.beforeAll(async ({ request }) => {
   await setFlag(request, true)
   ids.approval = await createTask(request, `Ship the build ${STAMP}`)
   ids.question = await createTask(request, `Choose a target ${STAMP}`)
-  ids.letter = await createTask(request, `Lease terms ${STAMP}`)
+  ids.letter = await createTask(request, `Shelf labels ${STAMP}`)
   const contact = await post<{ task: { id: string } }>(request, '/api/v1/org/contact', { to: PROJECT })
   ids.lead = contact.task.id
   made.push(ids.lead)
   ids.approvalSid = await startRunningTurn(request, ids.approval)
   ids.questionSid = await startSession(request, ids.question, 'status-permission-test:AskUserQuestion', 'default')
-  ids.letterSid = await startSession(request, ids.letter, `Lease ready ${STAMP}`)
+  ids.letterSid = await startSession(request, ids.letter, `Labels ready ${STAMP}`)
   const sent = await request.post('/api/v1/human-inbox', {
     headers: { 'x-walnut-caller-sid': ids.letterSid },
-    data: { subject: `Sign the lease ${STAMP}?`, type: 'action_required', user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes', markdown: 'Pick one. Both choices were tested and cost the same; the work waits on this pick.', actions: [{ id: 'sign', label: 'Sign it' }, { id: 'wait', label: 'Not yet' }] },
+    data: { subject: `Sign the rye order ${STAMP}?`, type: 'action_required', user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes', markdown: 'Pick one. Both choices were tested and cost the same; the work waits on this pick.', actions: [{ id: 'sign', label: 'Sign it' }, { id: 'wait', label: 'Not yet' }] },
   })
   expect(sent.status(), await sent.text()).toBe(201)
   ids.letterId = ((await sent.json()) as { id: string }).id
@@ -205,9 +204,9 @@ async function sendLetter(request: APIRequestContext, subject: string, actions: 
 }
 
 test('three asks: the strip shows one at a time and pages; a snooze in the strip takes it off the strip and greys the row, an unsnooze on the row brings it back', async ({ page, request }) => {
-  const renew = await sendLetter(request, `Renew it ${STAMP}?`, [{ id: 'yes', label: 'Renew' }, { id: 'no', label: 'Let it end' }])
-  await sendLetter(request, `Paint the hall ${STAMP}?`, [{ id: 'white', label: 'White' }, { id: 'grey', label: 'Grey' }])
-  await sendLetter(request, `Keep the keys ${STAMP}?`, [{ id: 'keep', label: 'Keep' }, { id: 'give', label: 'Give back' }])
+  const renew = await sendLetter(request, `Renew the seed list ${STAMP}?`, [{ id: 'yes', label: 'Renew' }, { id: 'no', label: 'Leave it as is' }])
+  await sendLetter(request, `Paint the lighthouse model ${STAMP}?`, [{ id: 'white', label: 'White' }, { id: 'grey', label: 'Grey' }])
+  await sendLetter(request, `Keep the oven timer ${STAMP}?`, [{ id: 'keep', label: 'Keep' }, { id: 'give', label: 'Give back' }])
   await expect.poll(() => kinds(request, ids.letter), { timeout: 60_000 }).toBe('letter,letter,letter')
   await openHome(page, ids.letterSid)
   const strip = stripOf(page, ids.letterSid)
@@ -219,8 +218,8 @@ test('three asks: the strip shows one at a time and pages; a snooze in the strip
   await strip.getByTestId('action-page-prev').click()
   await expect(strip.getByTestId('action-page-at')).toHaveText('1/3')
 
-  // Snooze the first in the strip: it leaves the top of the chat until its time (2026-11-23, the
-  // user: that he had snoozed it and it still showed), and the row shows it snoozed (the same item).
+  // Snooze the first in the strip: a snoozed item must not keep showing, so it leaves the top of
+  // the chat until its time, and the row shows it snoozed (the same item).
   const first = strip.getByTestId('action-item').first()
   const firstId = (await first.getAttribute('data-item-id'))!
   await first.getByTestId('action-snooze').click()
@@ -240,7 +239,7 @@ test('three asks: the strip shows one at a time and pages; a snooze in the strip
 test('a reply typed on the row answers the letter: its task gets the words, and it leaves the strip', async ({ page, request }) => {
   await openHome(page, ids.letterSid)
   const card = await showSectionCard(page, 'needs', ids.letter)
-  const item = await pageToAsk(asksOf(card), asksOf(card).locator('[data-testid="action-item"][data-kind="letter"]', { hasText: `Paint the hall ${STAMP}?` }))
+  const item = await pageToAsk(asksOf(card), asksOf(card).locator('[data-testid="action-item"][data-kind="letter"]', { hasText: `Paint the lighthouse model ${STAMP}?` }))
   const itemId = (await item.getAttribute('data-item-id'))!
   // The row and the strip show the same page of the task's asks.
   const strip = stripOf(page, ids.letterSid)

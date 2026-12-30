@@ -1,9 +1,8 @@
 /**
  * An ask only the user approves (credentials, spending...) answered in his place stands on his own
- * words, checked in Walnut's record (2026-11-17, the Personal VP's reflection: a one-word answer with
- * a typo, in the VP's thread about whether to change a portal password, was refused by answers_ask as
- * too short, and the ask stayed on the user's Needs you). A real server, real task, session, user-ask
- * and thread stores.
+ * words, checked in Walnut's record. A one-word answer with a typo in the lead's thread about the task
+ * counts: refusing it as too short would leave an answered ask on the user's Needs you. A real server,
+ * real task, session, user-ask and thread stores.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -99,29 +98,29 @@ afterAll(async () => {
 
 describe('an ask only the user approves, answered on his own words', () => {
   it('his typo in the lead\'s thread about the task, written after the ask, answers it: off Needs you, his words go to the task', async () => {
-    const t = await asking('Quince portal password', 'Change the Quince portal password now?')
-    await wroteInThread(t.id, 'cahneg')
-    const r = await answer({ to: t.id, text: 'Change it, he said so.', user_words: 'cahneg' })
+    const t = await asking('Quince shelf label password', 'Rotate the Quince shelf label password now?')
+    await wroteInThread(t.id, 'rotaet')
+    const r = await answer({ to: t.id, text: 'Rotate the label password.', user_words: 'rotaet' })
     expect(r.status, errorOf(r.json)).toBe(202)
     expect(r.json.delivery).toBe('queued')
-    const told = sentTo.find((m) => m.sid === t.sid && m.text.includes('Change it, he said so.'))
+    const told = sentTo.find((m) => m.sid === t.sid && m.text.includes('Rotate the label password.'))
     expect(told?.text).toContain('The user\'s own words it stands on')
-    expect(told?.text).toContain('"cahneg"')
-    expect((await getTask(t.id)).ask_answered).toMatchObject({ by: lead, userWords: 'cahneg' })
+    expect(told?.text).toContain('"rotaet"')
+    expect((await getTask(t.id)).ask_answered).toMatchObject({ by: lead, userWords: 'rotaet' })
     for (let i = 0; i < 4; i++) await syncUserStatuses(null, Date.now() + 60_000)
     expect((await getTask(t.id)).user_status?.state).not.toBe('needs')
   })
 
   it('his words in the task\'s own chat count the same way', async () => {
-    const t = await asking('Quince card spend', 'Pay the Quince invoice of $60 with the card on file?', 'spending')
-    await userWrote(t.id, 'ok pay it')
-    const r = await answer({ to: t.id, text: 'Pay it.', user_words: 'ok pay it' })
+    const t = await asking('Quince rye order', 'Spend 60 garden tokens on the Quince rye order?', 'spending')
+    await userWrote(t.id, 'ok order it')
+    const r = await answer({ to: t.id, text: 'Order it.', user_words: 'ok order it' })
     expect(r.status, errorOf(r.json)).toBe(202)
   })
 
   it('words that are not his are refused with the next step, and nothing is recorded', async () => {
     const t = await asking('Quince token', 'Rotate the Quince API token now?')
-    const r = await answer({ to: t.id, text: 'Rotate it.', user_words: 'He told me to rotate the token' })
+    const r = await answer({ to: t.id, text: 'Rotate it.', user_words: 'please rotate the token right away' })
     expect(r.status).toBe(409)
     expect(errorOf(r.json)).toContain('user_words')
     expect(errorOf(r.json)).toContain('not one message of his')
@@ -134,22 +133,22 @@ describe('an ask only the user approves, answered on his own words', () => {
   })
 
   it('his answer to an earlier decision does not answer a new one asked right after, and the refusal says so', async () => {
-    const t = await asking('Quince plan', 'Pick the Quince plan: Basic or Pro?', 'user_own')
-    await userWrote(t.id, 'pro')
+    const t = await asking('Quince shed paint', 'Pick the Quince shed paint: White or Red?', 'user_own')
+    await userWrote(t.id, 'red')
     // Still asking, now a different decision: approving the spend.
     await tick()
-    const spend: StatusReport = { state: 'needs', ask: 'Approve paying $200 a year for Quince Pro?', ask_id: 'new', ask_own: { kind: 'spending', why: 'Only he can approve it' }, at: new Date().toISOString() } as StatusReport
+    const spend: StatusReport = { state: 'needs', ask: 'Approve spending 200 garden tokens on the Red paint?', ask_id: 'new', ask_own: { kind: 'spending', why: 'Only he can approve it' }, at: new Date().toISOString() } as StatusReport
     const { applyStatusAnswer: apply } = await import('../../src/core/sessions/status-question.js')
     expect(await apply(t.id, t.sid, spend, Date.now())).toBe(true)
     for (let i = 0; i < 4; i++) await syncUserStatuses(null, Date.now() + 60_000)
-    const r = await answer({ to: t.id, text: 'Pay it.', user_words: 'pro' })
+    const r = await answer({ to: t.id, text: 'Order it.', user_words: 'red' })
     expect(r.status).toBe(409)
     expect(errorOf(r.json)).toContain('before the spending ask')
     expect((await getTask(t.id)).ask_answered).toBeUndefined()
   })
 
   it('a short message of his inside a longer line is no quote of it', async () => {
-    const t = await asking('Quince seats', 'Buy 5 more Quince seats for $50?', 'spending')
+    const t = await asking('Quince seeds', 'Buy 5 more Quince seed packets for 50 garden tokens?', 'spending')
     await userWrote(t.id, 'no')
     const r = await answer({ to: t.id, text: 'Buy them.', user_words: 'no problem, go ahead and buy them' })
     expect(r.status).toBe(409)
@@ -169,7 +168,7 @@ describe('an ask only the user approves, answered on his own words', () => {
   })
 
   it('a thread not about the task is no answer to it', async () => {
-    const t = await asking('Quince vault', 'Share the Quince vault login with the contractor?', 'permissions')
+    const t = await asking('Quince vault', 'Share the Quince vault login with Bob?', 'permissions')
     await wroteInThread(t.id, 'yes share the vault login', false)
     const r = await answer({ to: t.id, text: 'Share it.', user_words: 'yes share the vault login' })
     expect(r.status).toBe(409)

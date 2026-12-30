@@ -3,7 +3,7 @@
  * stays mostly free, and a small change (a streamed word, a working clock's tick) costs a few ms
  * of it, in both engines. WebKit is the Mac app's engine.
  *
- * 2026-12-10, the Mac app (task 9bceb9f2): its page's main thread was busy 87% of the time while
+ * 2026-12-10, the Mac app: its page's main thread was busy 87% of the time while
  * he only watched, 72 to 75% in rendering updates, so every click, key and page switch waited
  * behind it, for more than 1 s. macOS `sample` of the app's WebContent process: each change
  * ran a style invalidation walk of the whole document (two `:has()` rules WebKit files as scope

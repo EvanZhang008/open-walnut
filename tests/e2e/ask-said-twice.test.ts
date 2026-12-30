@@ -1,10 +1,10 @@
 /**
  * One turn, one decision, read once: an update and the decision it leads to belong in a single message by default
- * (2026-12-25: seven cards held an update and, seconds later, a decision that repeated it). A turn has two
+ * (otherwise a card holds an update and, seconds later, a decision that repeats it). A turn has two
  * doors to a thread, thread_update while it runs and the line its reply ends with; every pair of them, through a real
  * turn end with the switches of daily use (tests/helpers/live-threads-flags.ts):
  *   - a decision a turn puts up, by either door, stands at its end, with its choices;
- *   - a line that asks it again only draws the card: what its words add stands in that one message (2026-12-26);
+ *   - a line that asks it again only draws the card: what its words add stands in that one message;
  *   - what he has to read beside it is only what another call of the node said, and that call's receipt names it with the
  *     one short call that takes it off;
  *   - no words are gone from the thread.
@@ -200,7 +200,7 @@ describe('a turn that asks by thread_update', () => {
     const { rows, id } = await asked('Is the clay a problem?')
     await asks(id)
     await questionAfter(await turnEnds(rows, 'It is on the card.'))
-    await questionAfter(await noticeTurnEnds(NOTICE, `The neighbour broke the clay up for free, nothing is left to choose.\n\n${line(id, 'done')}`))
+    await questionAfter(await noticeTurnEnds(NOTICE, `The clay broke up by itself in the frost, nothing is left to choose.\n\n${line(id, 'done')}`))
     await settled()
     expect((await card(id)).state).toBe('answered')
   }, 90_000)

@@ -1,11 +1,11 @@
 /**
- * No window the Mac app or its native tests make plays the alert sound for a key nobody handles
- * (2026-11-08: a native test driver sent Escape, Enter and arrow keys into a web view on a Mac a
- * person was near, and AppKit's NSBeep for each unhandled key sounded through the night). The
- * window at the end of the responder chain answers an unhandled keyDown with NSBeep unless it
- * says otherwise; QuietKeyWindow (desktop/QuietKeyWindow.swift) says otherwise. Checked on a muted Mac by
- * the system log, never by listening: a plain NSWindow's process opened its connection to the
- * system sound server on the first such key, a QuietKeyWindow's never did.
+ * No window the Mac app or its native tests make plays the alert sound for a key nobody handles:
+ * a native test driver can send Escape, Enter and arrow keys into a web view, and AppKit calls
+ * NSBeep for each unhandled one. The window at the end of the responder chain answers an
+ * unhandled keyDown with NSBeep unless it says otherwise; QuietKeyWindow
+ * (desktop/QuietKeyWindow.swift) says otherwise. The system log shows the difference without
+ * any listening: a plain NSWindow's process opens its connection to the system sound server on
+ * the first such key, a QuietKeyWindow's never does.
  *
  * Enumerated from the source: every Swift file outside the iOS app that makes a window must make
  * a QuietKeyWindow, every NSWindow or NSPanel subclass must swallow keyDown the same way, and
@@ -72,8 +72,8 @@ describe('every window of the Mac app swallows a key nobody handles', () => {
     })
   }
 
-  // 2026-11-18: replaced-page-process-tests.swift made a plain NSWindow; its build compiled
-  // WebContentProcess.swift alone, so a QuietKeyWindow there needs the file passed too.
+  // A native test's build can compile only the sources it names (replaced-page-process-tests.swift
+  // with WebContentProcess.swift), so a QuietKeyWindow there needs its file passed too.
   it('every build of a native test that makes a QuietKeyWindow compiles it', () => {
     const scripts = execFileSync('git', ['ls-files', 'scripts/*.sh'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean)
     const users = swiftFiles.filter((f) => f.startsWith('tests/desktop/') && /\bQuietKeyWindow\s*\(/.test(read(f)))

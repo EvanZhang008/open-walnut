@@ -28,7 +28,7 @@ test.beforeAll(async ({}, info) => {
   api = kanbanApi(TEST_PORT, fixtureRoot)
   team = await seedKanbanTeam(api, { engine: info.project.name, litter })
   // A card the user put in Waiting on CR, waiting on a CR (C76).
-  await call(api, 'PUT', `/api/v1/tasks/${team.leader}/board/cards/${team.idle[5]}`, { lane: 'waiting-cr', waiting_on: 'CR-48213' })
+  await call(api, 'PUT', `/api/v1/tasks/${team.leader}/board/cards/${team.idle[5]}`, { lane: 'waiting-cr', waiting_on: 'CR-100001' })
 })
 
 // The Board opens on Status; these specs read Cards, the view a lead picked (board-kanban-fixture.ts).
@@ -226,18 +226,18 @@ test('C76: waiting on shows only in wait lanes; moved out it hides (search too) 
   test.setTimeout(240_000)
   const pane = await openBoard(page)
   const id = team.idle[5]
-  await expect(card(pane, id).getByTestId('kanban-card-waiting')).toHaveText(/Waiting on\s*CR-48213/)
+  await expect(card(pane, id).getByTestId('kanban-card-waiting')).toHaveText(/Waiting on\s*CR-100001/)
   await moveByMenu(page, pane, id, 'Mitigating')
   await letGo(page)
   await expect(card(pane, id)).toHaveAttribute('data-lane', 'mitigating', { timeout: 15_000 })
   await expect(card(pane, id).getByTestId('kanban-card-waiting')).toHaveCount(0)
   await expect(toasts(pane).getByTestId('kanban-toast-clear-waiting').first()).toHaveText('Clear waiting on')
-  await pane.getByTestId('kanban-search').fill('CR-48213')
+  await pane.getByTestId('kanban-search').fill('CR-100001')
   await expect(card(pane, id)).toBeHidden()
   await pane.getByTestId('kanban-search').fill('')
   await moveByMenu(page, pane, id, 'Waiting on CR')
   await letGo(page)
-  await expect(card(pane, id).getByTestId('kanban-card-waiting')).toHaveText(/Waiting on\s*CR-48213/, { timeout: 15_000 })
+  await expect(card(pane, id).getByTestId('kanban-card-waiting')).toHaveText(/Waiting on\s*CR-100001/, { timeout: 15_000 })
 })
 
 test('C44: a board that cannot be written (501): every write control is off with the reason, and nothing drags', async ({ page }) => {

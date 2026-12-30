@@ -1,8 +1,8 @@
 /**
  * Guard: agents use Walnut Passwords by default, and another password manager (Bitwarden, Apple
- * Passwords, 1Password) only when the person names it. Until 2026-11-30 tasks kept saving new
- * logins to Bitwarden because the skills they read said it was "the main password store for
- * agents".
+ * Passwords, 1Password) only when the person names it. Agents follow the skills they read, so a
+ * skill that calls another store "the main password store for agents" makes them save new logins
+ * there.
  *
  * Reads every instruction Walnut ships to agents (its skills, the op descriptions, the repo's
  * agent guides) and fails on a line that makes another store the default again; and checks that
@@ -67,9 +67,9 @@ describe('agents default to Walnut Passwords', () => {
     expect(fs.readFileSync(path.join(ROOT, 'src/ops/vault.ts'), 'utf8')).toMatch(/name: 'password_save'/)
   })
 
-  it('catches the wording that sent agents to Bitwarden', () => {
+  it('catches wording that makes Bitwarden the default', () => {
     for (const l of [
-      "Evan's main password store for agents. Read, create, and manage passwords through Bitwarden CLI (bw).",
+      "The main password store for agents. Read, create, and manage passwords through Bitwarden CLI (bw).",
       '**Bitwarden is the password store agents use, for both reading and writing.**',
       'If it cannot, fall back to Bitwarden rather than prompting again.',
       '- Credentials in Bitwarden as "example.com"',

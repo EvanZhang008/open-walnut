@@ -167,15 +167,15 @@ test.describe('Backup settings', () => {
     await releaseRoutes(page)
   })
 
-  test('Google Drive connected with its key never saved (the 2026-11-19 setup): it backs up with no key step, and both kinds restore', async ({ page }) => {
+  test('Google Drive connected with its key never saved: it backs up with no key step, and both kinds restore', async ({ page }) => {
     await holdConfigWrites(page, { enabled: true, interval_hours: 24, destination: { type: 'gdrive' } })
     await answer(page, '**/api/backup/status', { configured: true, running: false, consecutiveFailures: 0, primary: true, engine: 'encrypted', dueNow: true })
     await answer(page, '**/api/backup/gdrive/status', { builtinClient: true, client: 'builtin', connected: true, email: 'someone@example.com', folderName: 'Walnut Backup', pending: false, signedInWith: 'builtin' })
     await answer(page, '**/api/backup/snapshots', {
       engine: 'encrypted', encrypted: false,
       snapshots: [
-        { id: 'plain-1', createdAt: '2026-11-19T19:00:00Z', hostname: 'mac', fileCount: 22597, totalBytes: 7.3e9, encrypted: false },
-        { id: 'enc-1', createdAt: '2026-11-18T06:00:00Z', hostname: 'mac', fileCount: 22501, totalBytes: 7.2e9, encrypted: true },
+        { id: 'plain-1', createdAt: '2026-11-20T12:00:00Z', hostname: 'mac', fileCount: 12000, totalBytes: 7.3e9, encrypted: false },
+        { id: 'enc-1', createdAt: '2026-11-19T12:00:00Z', hostname: 'mac', fileCount: 11900, totalBytes: 7.2e9, encrypted: true },
       ],
     })
     const section = await openBackup(page)
@@ -199,7 +199,7 @@ test.describe('Backup settings', () => {
     await answer(page, '**/api/backup/status', { configured: true, running: false, consecutiveFailures: 0, primary: true, engine: 'encrypted' })
     await answer(page, '**/api/backup/gdrive/status', { builtinClient: true, client: 'builtin', connected: true, email: 'someone@example.com', folderName: 'Walnut Backup', pending: false, signedInWith: 'builtin' })
     await answer(page, '**/api/backup/snapshots', { engine: 'encrypted', encrypted: false, lockedEncrypted: true,
-      snapshots: [{ id: 'plain-1', createdAt: '2026-11-19T19:00:00Z', hostname: 'mac', fileCount: 10, totalBytes: 1e6, encrypted: false }] })
+      snapshots: [{ id: 'plain-1', createdAt: '2026-11-20T12:00:00Z', hostname: 'mac', fileCount: 10, totalBytes: 1e6, encrypted: false }] })
     const section = await openBackup(page)
     await section.getByTestId('backup-restore-open').click()
     await expect(section.getByTestId('backup-restore-list').locator('label')).toHaveCount(1)
@@ -221,8 +221,8 @@ test.describe('Backup settings', () => {
     await answer(page, '**/api/backup/snapshots', {
       engine: 'encrypted',
       snapshots: [
-        { id: 'snap-2', createdAt: '2026-11-04T06:00:00Z', hostname: 'mac', fileCount: 22597, totalBytes: 7.3e9 },
-        { id: 'snap-1', createdAt: '2026-11-03T06:00:00Z', hostname: 'mac', fileCount: 22501, totalBytes: 7.2e9 },
+        { id: 'snap-2', createdAt: '2026-11-04T06:00:00Z', hostname: 'mac', fileCount: 12000, totalBytes: 7.3e9 },
+        { id: 'snap-1', createdAt: '2026-11-03T06:00:00Z', hostname: 'mac', fileCount: 11900, totalBytes: 7.2e9 },
       ],
     })
     let restoreBody: Record<string, unknown> | null = null
@@ -304,7 +304,7 @@ test.describe('Backup settings', () => {
     await section.getByTestId('backup-restore-open').click()
     const list = section.getByTestId('backup-restore-list')
     await expect(list.locator('label')).toHaveCount(2)
-    await expect(list).toContainText('22,597 files')
+    await expect(list).toContainText('12,000 files')
     await list.locator('label').nth(1).click()
     await section.locator('#backup-restore-target').fill('/Users/me/my-restore')
     await section.getByTestId('backup-restore-start').click()
@@ -343,7 +343,7 @@ test.describe('Backup settings', () => {
   })
 
   test('from the older S3 copy to Google Drive with the client saved on this computer: nothing to fill in', async ({ page }) => {
-    // The 2026-11-15 case: the older S3 copy in use, and the person looked for Google Drive.
+    // With the older S3 copy in use, Google Drive must still be easy to find and switch to.
     const config = await holdConfigWrites(page, { enabled: true, bucket: 'old-bucket', region: 'us-west-1', prefix: 'walnut', interval_hours: 24 })
     await answer(page, '**/api/backup/status', { configured: true, running: false, consecutiveFailures: 0, primary: true, engine: 'mirror' })
     const file = '/home/someone/.open-walnut/local/backup/gdrive-client.json'
@@ -591,7 +591,7 @@ test.describe('Backup settings', () => {
     const finishedAt = new Date().toISOString()
     await page.route('**/api/backup/status', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({
       configured: true, running: false, consecutiveFailures: 0, primary: true, engine: 'encrypted', dataDir: '/Users/me/.open-walnut',
-      restore: { running: false, targetDir: restored, doneFiles: 22597, doneBytes: 7_300_000_000, totalFiles: 22597, finishedAt },
+      restore: { running: false, targetDir: restored, doneFiles: 12000, doneBytes: 7_300_000_000, totalFiles: 12000, finishedAt },
       pendingSwitch: pending,
     }) }))
     await answer(page, '**/api/backup/recovery-key', { key: KEY, savedAt: '2026-11-01T00:00:00Z' })
@@ -603,7 +603,7 @@ test.describe('Backup settings', () => {
     })
     await page.route('**/api/backup/restore/use/cancel', (route) => { pending = null; return route.fulfill({ contentType: 'application/json', body: '{"ok":true}' }) })
     const section = await openBackup(page)
-    await expect(section.getByTestId('backup-restore-done')).toContainText('22,597 files')
+    await expect(section.getByTestId('backup-restore-done')).toContainText('12,000 files')
     // The terminal command is one level down: only after "Use this data", folded.
     await expect(section.getByTestId('backup-restore-command')).toHaveCount(0)
 
@@ -665,7 +665,7 @@ test.describe('Backup settings', () => {
     const r2 = { type: 'r2', bucket: 'my-bucket', account_id: '0123456789abcdef0123456789abcdef', access_key_id: 'AKEXAMPLE', secret_access_key: '\u2022\u2022\u2022\u2022\u2022\u2022mple' }
     await holdConfigWrites(page, { enabled: true, interval_hours: 24, destination: r2, recovery_key_saved_at: '2026-11-01T00:00:00Z' })
     const targetDir = '/Users/me/open-walnut-restored-2026-11-04T10-00-00'
-    let restore: Record<string, unknown> = { running: true, targetDir, doneBytes: 3e8, totalBytes: 1.2e9, doneFiles: 900, totalFiles: 22597, source: 'Cloudflare R2' }
+    let restore: Record<string, unknown> = { running: true, targetDir, doneBytes: 3e8, totalBytes: 1.2e9, doneFiles: 900, totalFiles: 12000, source: 'Cloudflare R2' }
     await page.route('**/api/backup/status', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({
       configured: true, running: false, consecutiveFailures: 0, primary: true, engine: 'encrypted', dataDir: '/Users/me/.open-walnut', pendingSwitch: null, restore,
     }) }))

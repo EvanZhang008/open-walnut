@@ -1,8 +1,8 @@
 /**
  * Two daemons dialing the companion's /bridge with ONE host alias and ONE machine token take the
- * bridge from each other (2026-11-29: another person's Walnut service on a shared machine kept a
- * copy of our bridge config; the companion logged "replaced" every 1.5 s). A rotation from our
- * side only (host_bridge_token_rotate) cuts the other one off:
+ * bridge from each other: any second service that holds a copy of the bridge config makes the
+ * companion log "replaced" at every redial, without end. A rotation from our side only
+ * (host_bridge_token_rotate) must cut the other one off:
  *
  *   primary (this process, startServer) ──link──▶ MockDaemon = OUR daemon (DaemonConnection 'devbox')
  *        │ mint / delete                              │ bridge.configure → our bridge dialer

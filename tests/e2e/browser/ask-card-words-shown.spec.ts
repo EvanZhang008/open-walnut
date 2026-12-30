@@ -77,10 +77,10 @@ test.beforeAll(async ({ request }) => {
   await startSession(request, ids.question, 'status-permission-test:AskUserQuestion', 'default')
   await startSession(request, ids.permission, 'status-permission-test:Bash', 'default')
   // A decision letter.
-  const letterSid = await startSession(request, ids.letter, `Lease ready ${STAMP}`)
+  const letterSid = await startSession(request, ids.letter, `Shed ready ${STAMP}`)
   const sent = await request.post('/api/v1/human-inbox', {
     headers: { 'x-walnut-caller-sid': letterSid },
-    data: { subject: `Sign the lease ${STAMP}?`, type: 'action_required', user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes', markdown: 'The landlord sent the final terms. Rent stays the same.', actions: [{ id: 'sign', label: 'Sign it' }, { id: 'wait', label: 'Not yet' }] },
+    data: { subject: `Paint the shed ${STAMP}?`, type: 'action_required', user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes', markdown: 'The garden plan has the final color. The door stays the same.', actions: [{ id: 'sign', label: 'Paint it' }, { id: 'wait', label: 'Not yet' }] },
   })
   expect(sent.status(), await sent.text()).toBe(201)
   // A choice on its VP's Board.

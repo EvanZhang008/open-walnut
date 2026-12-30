@@ -196,14 +196,14 @@ test('N3 N4 N22: the change label reads whole on its own line; a card the user a
   const add = pane.locator('[data-testid="kanban-lane"][data-lane-id="new"] [data-testid="kanban-add-task"]')
   await add.click()
   const input = pane.getByTestId('kanban-add-task-input')
-  const ticket = `V${1000000190 + (engine === 'webkit' ? 1 : 0)}`
-  await input.fill(`${ticket} ticket:${ticket} sev:2 checkout latency`)
+  const ticket = `T-${100000000 + (engine === 'webkit' ? 1 : 0)}`
+  await input.fill(`${ticket} ticket:${ticket} sev:2 oven timer order`)
   const pill = pane.getByTestId('kanban-add-task-tags').locator('.tag-chip').first()
   await expect(pill).toContainText(ticket)
   expect(await pill.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
   await page.screenshot({ path: `${SHOTS}/${engine}-add-task-typing.png`, clip: (await pane.locator('[data-testid="kanban-lane"][data-lane-id="new"]').boundingBox())! })
   await input.press('Enter')
-  const added = pane.locator('[data-testid="kanban-lane-body"][data-lane-id="new"] [data-testid="kanban-card"]').filter({ hasText: 'checkout latency' })
+  const added = pane.locator('[data-testid="kanban-lane-body"][data-lane-id="new"] [data-testid="kanban-card"]').filter({ hasText: 'oven timer order' })
   await expect(added).toHaveCount(1, { timeout: 15_000 })
   const addedId = (await added.getAttribute('data-task-id'))!
   litter.push(addedId)

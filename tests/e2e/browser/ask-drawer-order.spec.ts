@@ -3,12 +3,11 @@
  * the order it sorts by is the stamp it prints, the dot is the shared state, and
  * rows hold still while the drawer is open.
  *
- * The report this pins (2026-09-26): the drawer read "13h, 16h, 1d, ..., 1w, 1w" and
- * then a blue "1d ago" among the "1w ago" rows. The list was in BIRTH order while
- * each row printed its last touch, so an old ask continued yesterday sat where it
- * was born. The phone listed a different store altogether; it now reads the same
- * rules from GET /api/v1/asks, so the second test compares the drawer's DOM with
- * that endpoint's answer for the same real tasks.
+ * The sort key and the printed stamp must be the same value. If the list sorts by
+ * BIRTH while each row prints its last touch, an old ask that was continued
+ * recently sits among much older stamps and the list looks out of order. The phone
+ * reads the same rules from GET /api/v1/asks, so the second test compares the
+ * drawer's DOM with that endpoint's answer for the same server tasks.
  *
  *  1. DENSITY: 64 invented asks (every state, ties, untitled rows, mixed-script
  *     titles, a few Mentor asks) replace the fixture's asks in GET /api/tasks. The
@@ -153,7 +152,7 @@ function framesOf(page: Page): string[] {
 function denseBoard(now: number): AskTaskLike[] {
   const titles = [
     'Weekly plan', `Garden ${RESEARCH} notes`, `Release ${DEPLOY} checklist`, 'Reading list',
-    '', 'Trip plan: hotel shortlist', 'Budget review', 'Recipe ideas',
+    '', 'Shed plan: paint shortlist', 'Label review', 'Recipe ideas',
   ]
   const out: AskTaskLike[] = []
   for (let i = 0; i < 64; i++) {

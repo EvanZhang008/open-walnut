@@ -22,7 +22,7 @@ import { SWITCH_OFF_SETTLES } from '../../src/core/approval-kinds.js';
 const PROJECT = 'Orchid';
 const LEAD_SID = 'ffffffff-3333-4bbb-8ccc-dddddddddddd';
 const OWN = "It publishes a change request in the team's own package";
-const LOG_ASK = '\u6211\u6765\u5f00\u4e2a\u5c0f\u6539\u52a8\uff0c\u628a Meadow Widget \u65e5\u5fd7\u91cc\u7684\u8c03\u8bd5\u914d\u7f6e\u53bb\u6389\uff08\u53ea\u6539\u65e5\u5fd7\uff0c\u4e0d\u6539\u5224\u65ad\u903b\u8f91\uff09\uff0c\u53ef\u4ee5\u5417\uff1f';
+const SEED_ASK = '\u8981\u63d0\u4ea4\u4e00\u4e2a\u6539\u52a8\u5417\uff1a\u628a Seed List \u7684\u6807\u9898\u6539\u6210\u7eff\u8272\uff08\u5185\u5bb9\u4e0d\u53d8\uff09\uff1f';
 let base = '';
 let lead = '';
 let n = 0;
@@ -64,7 +64,7 @@ afterAll(async () => {
 
 describe('answers_ask for a kind that needs his yes', () => {
   it.each([
-    LOG_ASK,
+    SEED_ASK,
     "Open a change request in the team's own package?",
     'Publish the CR in our own repository?',
     'Commit the logging fix in our own repo?',
@@ -107,7 +107,7 @@ describe('answers_ask for a kind that needs his yes', () => {
     for (const shape of [
       { ask_more: 'Then send it to the customer.' },
       // Background that adds no send of its own: the options add it.
-      { ask_more: 'The customer asked for the refund terms in writing.', ask_kind: 'single', ask_options: [{ id: 'draft', label: 'Keep the draft local' }, { id: 'send', label: 'Send the email' }] },
+      { ask_more: 'The customer asked for the seed list in writing.', ask_kind: 'single', ask_options: [{ id: 'draft', label: 'Keep the draft local' }, { id: 'send', label: 'Send the email' }] },
     ]) {
       const res = await fetch(`${base}/api/v1/tasks/${id}/report`, {
         method: 'PUT', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': LEAD_SID },
@@ -204,9 +204,9 @@ describe('answers_ask for a kind that needs his yes', () => {
   });
 });
 
-// 2026-11-17: with approvals off a lead read "an outward message is not the user's decision now",
-// signed the user up for a team event and replied in his name. The switch changes what
-// Walnut stops, never whose decision a step is: an outward ask still needs his own words.
+// Turning approvals off must not let a lead send messages or make commitments in the user's name.
+// The switch changes what Walnut stops, never whose decision a step is: an outward ask still
+// needs the user's own words.
 describe('answers_ask with approvals off', () => {
   beforeAll(async () => { await setAskMe(false, { unsigned: 'test' }); });
   afterAll(async () => { await setAskMe(true, { person: true }); });
@@ -214,7 +214,7 @@ describe('answers_ask with approvals off', () => {
   it.each([
     'Send the follow-up mail to the vendor?',
     'Post the release notes to the public channel?',
-    'Sign the user up for the office hour and reply that they are coming?',
+    'Enter the lighthouse model in the example.com gallery and post a public note about it?',
   ])('a lead cannot settle an outward ask without the user\'s words: %s', async (ask) => {
     const id = await asking(ask, 'outward', 'It sends a message outside the team.');
     const refused = await answer(id);

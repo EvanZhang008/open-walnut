@@ -1,8 +1,8 @@
 /**
  * A task's Browser view and the rules around a session in the person's browser, on a real server
  * (src/web/routes/browser-view-v1.ts, browser-v1.ts) with a fake extension that polls like the
- * real one (2026-11-07: a session signed in to the person's bank again in a minimized window he
- * never saw, while he was signed in in his own front tab):
+ * real one. A session must not sign in again, in a minimized window the person cannot see, to a
+ * site the person is already signed in to in a tab of their own:
  *
  *   - every open, take and navigate names the window and the tab;
  *   - an open or navigate to a site the person has open in a tab of their own lists those tabs,
@@ -51,7 +51,7 @@ function fakeExtension(token: string, opts: { start?: number; image?: string; ca
   /** Tabs the browser still reports but that closed just now: a reveal of one is refused. */
   const closing = new Set<number>()
   const persons = [
-    { id: 11, url: 'https://www.bank.example.test/accounts', title: 'Accounts', active: true },
+    { id: 11, url: 'https://www.library.example.test/shelves', title: 'Shelves', active: true },
     { id: 12, url: 'https://news.other.test/', title: 'News' },
   ]
   let next = opts.start ?? 200
@@ -62,8 +62,8 @@ function fakeExtension(token: string, opts: { start?: number; image?: string; ca
     switch (c.action) {
       case 'open': {
         const id = next++
-        tabs.set(id, { url: c.args.url, owner: c.args.owner, title: 'Bank login', window: 'agent' })
-        return { ok: true, result: { tab: id, url: c.args.url, title: 'Bank login', window: 'agent', windowState: 'normal' } }
+        tabs.set(id, { url: c.args.url, owner: c.args.owner, title: 'Library login', window: 'agent' })
+        return { ok: true, result: { tab: id, url: c.args.url, title: 'Library login', window: 'agent', windowState: 'normal' } }
       }
       case 'navigate': {
         const t = tabs.get(c.args.tab)!
@@ -99,7 +99,7 @@ function fakeExtension(token: string, opts: { start?: number; image?: string; ca
         tabs.set(id, { url: c.args.url, owner: c.args.owner, title: 'Reopened', window: 'agent' })
         return { ok: true, result: { tab: id, url: c.args.url, title: 'Reopened', window: 'agent', revealed: true, reopened: true } }
       }
-      case 'network': return { ok: true, result: { tab: c.args.tab, recording: true, since: '2026-11-07T08:00:00.000Z', total: 1, matched: 1, requests: [{ id: '31.2', url: 'https://login.bank.example.test/api/accounts', method: 'GET', type: 'Fetch', status: 200 }] } }
+      case 'network': return { ok: true, result: { tab: c.args.tab, recording: true, since: '2026-11-07T08:00:00.000Z', total: 1, matched: 1, requests: [{ id: '31.2', url: 'https://login.library.example.test/api/shelves', method: 'GET', type: 'Fetch', status: 200 }] } }
       case 'network_body': return { ok: true, result: { tab: c.args.tab, request_id: c.args.request_id, body: '{"accounts":2}', length: 14 } }
       case 'resize': return { ok: true, result: { tab: c.args.tab, width: c.args.width, height: c.args.height, viewport: { width: c.args.width - 16, height: c.args.height - 120 } } }
       case 'upload': return { ok: true, result: { tab: c.args.tab, uploaded: ['a.txt (1 bytes)'], into: `the file field ${c.args.selector}` } }
@@ -155,7 +155,7 @@ beforeAll(async () => {
   const dev = await pair()
   ext = fakeExtension(dev.token)
   for (let i = 0; i < 100 && !(await http('GET', '/browser/status')).body.browsers?.length; i++) await new Promise((r) => setTimeout(r, 50))
-  const created = await http('POST', '/tasks', { title: 'Pay the electricity bill' })
+  const created = await http('POST', '/tasks', { title: 'Order the shelf labels' })
   taskId = String(created.body.task?.id ?? created.body.id ?? '')
   sid = '7a1d2a3b-4c5d-4e6f-8a9b-0c1d2e3f4a60'
   await createSessionRecord(sid, taskId, '')
@@ -176,12 +176,12 @@ describe('a session in the person\'s browser', () => {
   it('an open names the window and tab, and lists the person\'s own tabs on the site with the step instead of a second sign-in', async () => {
     const ws = listen()
     await ws.ready
-    const r = await http('POST', '/browser/act', { action: 'open', url: 'https://login.bank.example.test/' }, SESSION())
+    const r = await http('POST', '/browser/act', { action: 'open', url: 'https://login.library.example.test/' }, SESSION())
     expect(r.status, JSON.stringify(r.body)).toBe(200)
     agentTab = r.body.tab
-    expect(r.body.where).toBe(`In Walnut's agent window (behind theirs, not minimized), tab ${agentTab} "Bank login" (https://login.bank.example.test/).`)
-    expect(r.body.person_tabs).toEqual([{ id: 11, title: 'Accounts', active: true }])
-    expect(r.body.person_tabs_note).toMatch(/They already have example\.test open in tab 11 \("Accounts", the tab they are on\)\. If they are signed in there, ask them to hand that tab over/)
+    expect(r.body.where).toBe(`In Walnut's agent window (behind theirs, not minimized), tab ${agentTab} "Library login" (https://login.library.example.test/).`)
+    expect(r.body.person_tabs).toEqual([{ id: 11, title: 'Shelves', active: true }])
+    expect(r.body.person_tabs_note).toMatch(/They already have example\.test open in tab 11 \("Shelves", the tab they are on\)\. If they are signed in there, ask them to hand that tab over/)
     expect(r.body.person_tabs_note).toMatch(/Do not sign in again\.$/)
     // The person's tabs were read before the open went (the open is the last command).
     expect(ext.seen.slice(-2).map((c) => c.action)).toEqual(['tabs', 'open'])
@@ -190,7 +190,7 @@ describe('a session in the person\'s browser', () => {
     await expect.poll(() => ws.events.filter((e) => e.taskId === taskId).length, { timeout: 5000 }).toBeGreaterThan(0)
     ws.close()
     const v = (await http('GET', `/browser/view?task=${taskId}`)).body
-    expect(v.tabs).toEqual([expect.objectContaining({ tab: agentTab, title: 'Bank login', url: 'https://login.bank.example.test/', window: 'agent', connected: true, pictures: true })])
+    expect(v.tabs).toEqual([expect.objectContaining({ tab: agentTab, title: 'Library login', url: 'https://login.library.example.test/', window: 'agent', connected: true, pictures: true })])
   })
 
   it('the op\'s outcome says the same in words an agent reads', async () => {
@@ -198,12 +198,12 @@ describe('a session in the person\'s browser', () => {
     await import('../../src/ops/browser.js')
     const op = getOp('browser')!
     const mapped = op.mapResult!({
-      body: { tab: agentTab, url: 'https://login.bank.example.test/', title: 'Bank login', where: 'In Walnut\'s agent window (behind theirs, not minimized), tab 5 "Bank login" (x).', person_tabs_note: 'They already have example.test open in tab 11 ("Accounts"). If they are signed in there, ask them to hand that tab over. Do not sign in again.' },
+      body: { tab: agentTab, url: 'https://login.library.example.test/', title: 'Library login', where: 'In Walnut\'s agent window (behind theirs, not minimized), tab 5 "Library login" (x).', person_tabs_note: 'They already have example.test open in tab 11 ("Shelves"). If they are signed in there, ask them to hand that tab over. Do not sign in again.' },
       args: { action: 'open' },
       answer: { surface: 'mcp', max: 100_000 },
     } as never) as Record<string, unknown>
     // The line quotes the page (its title, the person's tab titles): over MCP it sits inside the page's envelope.
-    expect(mapped.external_content).toMatchObject({ source: 'web page', trust: 'untrusted', url: 'https://login.bank.example.test/' })
+    expect(mapped.external_content).toMatchObject({ source: 'web page', trust: 'untrusted', url: 'https://login.library.example.test/' })
     const { readPageAnswer } = await import('../../src/core/browser-control/page-frame.js')
     expect(readPageAnswer(mapped).fields.outcome).toMatch(/^In Walnut's agent window .* They already have example\.test open in tab 11/)
     expect(mapped.next).toMatch(/Ask the person for their tab/)
@@ -218,7 +218,7 @@ describe('a session in the person\'s browser', () => {
     expect(r.body.person_tabs).toBeUndefined()
     // The view follows the tab's new address.
     expect((await http('GET', `/browser/view?task=${taskId}`)).body.tabs[0].url).toBe('https://shop.elsewhere.test/')
-    await http('POST', '/browser/act', { action: 'navigate', tab: agentTab, url: 'https://login.bank.example.test/' }, SESSION())
+    await http('POST', '/browser/act', { action: 'navigate', tab: agentTab, url: 'https://login.library.example.test/' }, SESSION())
   })
 
   it('the relay\'s last actions go to the browser with their own arguments: network, a body, resize, upload by selector', async () => {
@@ -242,17 +242,17 @@ describe('a session in the person\'s browser', () => {
     const r = await http('POST', '/browser/act', { action: 'fill_login', tab: agentTab }, SESSION())
     expect(r.status, JSON.stringify(r.body)).toBe(409)
     expect(r.body.code).toBe('site_open_in_person_tab')
-    expect(r.body.person_tabs).toEqual([{ id: 11, title: 'Accounts', active: true }])
+    expect(r.body.person_tabs).toEqual([{ id: 11, title: 'Shelves', active: true }])
     expect(r.body.error).toMatch(/already has example\.test open in tab 11/)
     expect(r.body.error).toMatch(/hand that tab over/)
     expect(r.body.error).toMatch(/fresh_sign_in: true: that asks them to approve it/)
     // Nothing was filled.
     expect(ext.seen.some((c) => c.action === 'fill_login')).toBe(false)
-    // The person closed their bank tab: no refusal from this rule.
+    // The person closed their own tab of the site: no refusal from this rule.
     ext.persons.splice(0, 1)
     const after = await http('POST', '/browser/act', { action: 'fill_login', tab: agentTab }, SESSION())
     expect(after.body.code).not.toBe('site_open_in_person_tab')
-    ext.persons.unshift({ id: 11, url: 'https://www.bank.example.test/accounts', title: 'Accounts', active: true })
+    ext.persons.unshift({ id: 11, url: 'https://www.library.example.test/shelves', title: 'Shelves', active: true })
   })
 
   it('a session\'s fresh_sign_in only asks the person: nothing fills until they tap Approve, and the yes is for that tab alone', async () => {
@@ -265,7 +265,7 @@ describe('a session in the person\'s browser', () => {
     expect((await http('POST', '/browser/act', { action: 'fill_login', tab: agentTab, fresh_sign_in: true }, SESSION())).body.request).toBe(ask.body.request)
     // The approval names the site and the person's tab.
     const approval = (await http('GET', `/approvals/${ask.body.request}`)).body.approval
-    expect(approval.what).toMatch(/sign in again on example\.test\? You already have it open \(tab 11 \("Accounts"\)\)/)
+    expect(approval.what).toMatch(/sign in again on example\.test\? You already have it open \(tab 11 \("Shelves"\)\)/)
     // The agent cannot answer its own ask: its session's call is refused, and nothing fills.
     expect((await http('POST', `/approvals/${ask.body.request}/answer`, { decision: 'approve' }, SESSION())).status).toBe(403)
     expect((await http('POST', '/browser/act', { action: 'fill_login', tab: agentTab, request: ask.body.request }, SESSION())).status).toBe(202)
@@ -277,7 +277,7 @@ describe('a session in the person\'s browser', () => {
     const through = await http('POST', '/browser/act', { action: 'fill_login', tab: agentTab, request: ask.body.request }, SESSION())
     expect(['site_open_in_person_tab', 'fresh_sign_in_needs_ok', 'same_site_unchecked', 'no_such_request']).not.toContain(through.body.code)
     // Another tab of the task on the same site has no yes.
-    const second = await http('POST', '/browser/act', { action: 'open', url: 'https://login.bank.example.test/' }, SESSION())
+    const second = await http('POST', '/browser/act', { action: 'open', url: 'https://login.library.example.test/' }, SESSION())
     expect(second.status).toBe(200)
     const other = await http('POST', '/browser/act', { action: 'fill_login', tab: second.body.tab }, SESSION())
     expect(other.body.code).toBe('site_open_in_person_tab')
@@ -312,7 +312,7 @@ describe('a session in the person\'s browser', () => {
       http('GET', `/browser/view/frame?task=${taskId}&tab=${agentTab}`),
     ])
     expect(a.status, JSON.stringify(a.body)).toBe(200)
-    expect(a.body).toMatchObject({ tab: agentTab, shown: true, image: PIXEL, window: 'agent', title: 'Bank login' })
+    expect(a.body).toMatchObject({ tab: agentTab, shown: true, image: PIXEL, window: 'agent', title: 'Library login' })
     expect(b.body.image).toBe(PIXEL)
     expect(ext.seen.filter((c) => c.action === 'view_frame').length - before).toBe(1)
     // Another task's tab, or no such tab: none.
@@ -348,7 +348,7 @@ describe('a session in the person\'s browser', () => {
   it('a restarted server learns the tab, its title and window back from the next report', async () => {
     hub._resetBrowserHubForTesting()
     await expect.poll(async () => (await http('GET', `/browser/view?task=${taskId}`)).body.tabs?.length ?? 0, { timeout: 5000 }).toBe(1)
-    expect((await http('GET', `/browser/view?task=${taskId}`)).body.tabs[0]).toMatchObject({ tab: agentTab, title: 'Bank login', window: 'agent' })
+    expect((await http('GET', `/browser/view?task=${taskId}`)).body.tabs[0]).toMatchObject({ tab: agentTab, title: 'Library login', window: 'agent' })
     expect((await http('GET', `/browser/view/frame?task=${taskId}&tab=${agentTab}`)).body.shown).toBe(true)
   })
 
@@ -404,7 +404,7 @@ describe('a session in the person\'s browser', () => {
     await fsp.mkdir(dir, { recursive: true })
     const at = (s: number) => new Date(Date.now() - s * 1000).toISOString()
     const steps = [
-      { id: 'st-1', at: at(30), action: 'open', label: 'Open', ok: true, url: 'https://login.bank.example.test/', tab: 1, bytes: 0 },
+      { id: 'st-1', at: at(30), action: 'open', label: 'Open', ok: true, url: 'https://login.library.example.test/', tab: 1, bytes: 0 },
       { id: 'st-2', at: at(20), action: 'navigate', label: 'Go', ok: true, url: 'https://news.other.test/today', tab: 1, bytes: 0 },
       { id: 'st-3', at: at(10), action: 'snapshot', label: 'Read', ok: true, tab: 1, bytes: 0 },
     ]
@@ -422,7 +422,7 @@ describe('a session in the person\'s browser', () => {
     expect(v.tabs).toEqual([expect.objectContaining({ tab: r.body.tab, url: 'https://news.other.test/today', window: 'agent' })])
     // A step picked in the replay opens that step's page.
     const picked = await http('POST', '/browser/view/reveal', { task: taskId, step: 'st-1' })
-    expect(picked.body).toMatchObject({ reopened: true, url: 'https://login.bank.example.test/' })
+    expect(picked.body).toMatchObject({ reopened: true, url: 'https://login.library.example.test/' })
     // The person opened them: the tidy-up keeps them even once the task is done (browser-tab-tidy.ts).
     expect(hub.heldTabs().filter((t) => t.owner === owner).every((t) => typeof t.personAt === 'number')).toBe(true)
     // The view's tab id went stale (closed) while the task has one live tab: that one comes up, no third tab.

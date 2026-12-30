@@ -1,7 +1,7 @@
 /**
- * A push approval asked while the person is away is held, and reaches him when he is back, one tap
- * (src/core/approvals/held-asks.ts; 2026-11-25, Walnut VP: refused as user_away with "do not ask
- * again", nobody asked again, and a Slack fix waited five days).
+ * A push approval asked while the person is away is held, and reaches them when they are back, one tap
+ * (src/core/approvals/held-asks.ts). A plain user_away refusal that says "do not ask again" would
+ * leave the step waiting with nobody to ask for it again.
  *
  * The Git gate's ask goes through the real fence and store on the fixture server. Two things the
  * fixture server cannot have are stood in by its held-approval action: the person's presence (away,
@@ -88,7 +88,7 @@ test('away: the push ask is held and nothing rings; back: its task asks again an
     const card = page.locator(`[data-testid="approval-card"][data-approval-id="${asked.approval!.id}"]`)
     await expect(card).toBeVisible({ timeout: 15_000 })
     await caption(page, '4  推到用户面前，一点就批')
-    await expect(card).toContainText('Push commit da21d9c to origin main in docs-site')
+    await expect(card).toContainText(/Push commit [0-9a-f]{7,} to origin main in docs-site/)
     await card.getByRole('button', { name: 'Approve', exact: true }).click()
     await expect(page.locator(`.approval-card-settled[data-approval-id="${asked.approval!.id}"]`)).toContainText('Approved')
     await expect.poll(async () => (await (await request.get(`/api/v1/approvals/${asked.approval!.id}`)).json()).approval.status).toBe('approved')

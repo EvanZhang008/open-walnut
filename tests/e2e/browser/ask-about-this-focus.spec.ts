@@ -3,27 +3,26 @@
  * "Quote in chat" since the pill grew more actions) must land the caret in the
  * session composer, so the user can start typing immediately.
  *
- * The 2026-08-13 bug (the click left the caret out of the composer, so typing
- * could not start right away) turned out to be TWO distinct failures, both
- * reproduced here first:
+ * Two distinct failures can leave the caret out of the composer, so typing
+ * cannot start right away. Both are covered here:
  *
- *  1. CHAT COLUMN COLLAPSED — the composer is `display:none`, so ChatInput's
+ *  1. CHAT COLUMN COLLAPSED: the composer is `display:none`, so ChatInput's
  *     focus() is silently swallowed by the browser, activeElement stays on
- *     <body>, and every keystroke after the click is LOST. Fix: handleSelectCode
+ *     <body>, and every keystroke after the click is LOST. So handleSelectCode
  *     un-collapses the chat column, and ChatInput retries focus until the
  *     textarea is actually laid out (offsetParent non-null).
- *  2. FILE VIEW FULLSCREEN — focus/caret were technically correct, but the
+ *  2. FILE VIEW FULLSCREEN: focus/caret are technically correct, but the
  *     fullscreen shell is a fixed inset:0 overlay at z-index 10000 covering the
- *     composer, so the user saw an unchanged file and read it as "nothing
- *     happened". Fix: committing a selection leaves fullscreen.
+ *     composer, so the click has no visible effect. So committing a selection
+ *     leaves fullscreen.
  *
- * The assertion that matters in every case is the same one the user cares about:
- * type right after the click, and the characters land in the composer.
+ * The assertion that matters in every case is the same: type right after the
+ * click, and the characters land in the composer.
  *
  * Surface used: the Source tab (CodeMirror), which reports selections through
  * `onSelectText` → the shared SelectionAskPill. The markdown Preview tab is the
  * WYSIWYG editor and raises a bubble-menu "Ask" button instead of the pill, so
- * it is a different affordance and not what the report was about.
+ * it is a different affordance and out of scope here.
  */
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import { pressBarTool } from './doc-bar-helpers'
@@ -35,8 +34,8 @@ const TASK_ID = 'pw-task-vscode'
 
 /**
  * Open the fixture session's panel from the homepage (real clicks, no page.goto). The row is
- * waited for as long as a loaded machine needs to draw the task list (home-search-open.ts:
- * 2026-12-16, all four tests here failed on a single 15 s wait while the page still loaded it).
+ * waited for as long as a loaded machine needs to draw the task list (see home-search-open.ts):
+ * a short wait can expire while the page is still loading it.
  */
 async function openSessionPanel(page: Page) {
   const panel = page.locator(`.session-panel[data-session-id="${SESSION_ID}"]`)
@@ -60,7 +59,7 @@ async function openReportSource(explorer: Locator) {
   await pressBarTool(explorer.page(), explorer.locator('.fv-doc-bar'), 'Source')
   const editor = explorer.locator('.cm-content')
   await expect(editor).toBeVisible({ timeout: 10_000 })
-  await expect(explorer.locator('.cm-line').first()).toContainText('Controller restart loop')
+  await expect(explorer.locator('.cm-line').first()).toContainText('Lighthouse model lamp log')
   return editor
 }
 
@@ -70,10 +69,9 @@ async function openReportSource(explorer: Locator) {
  * and its placement is derived from the pointer position at mouseup.
  *
  * In the Files tab the pill holds several actions (Comment, Ask here, Quote in
- * chat), so the button is named, never the pill's middle: "Ask about this" became
- * "Quote in chat" when Ask here joined it, and the middle of the pill became
- * "Ask here" once Comment led it (2026-11-01), which opens a card beside the
- * passage and leaves the composer alone.
+ * chat), so the button is named, never the pill's middle: the middle of the pill
+ * is "Ask here", which opens a card beside the passage and leaves the composer
+ * alone.
  */
 async function selectAndAsk(page: Page, within: Locator) {
   const lines = within.locator('.cm-line')
@@ -141,8 +139,8 @@ test('a collapsed chat column re-opens so the caret is not lost', async ({ page 
   const explorer = await openFiles(panel)
   const editor = await openReportSource(explorer)
 
-  // Collapse the chat column — this is what made focus() a no-op and swallowed
-  // every keystroke (the composer was display:none).
+  // Collapse the chat column: the composer is then display:none, which makes
+  // focus() a no-op and swallows every keystroke.
   await panel.locator('.session-chat-collapse-btn').click()
   await expect(panel.locator('.session-panel-split.is-chat-collapsed')).toHaveCount(1)
 
@@ -154,8 +152,8 @@ test('a collapsed chat column re-opens so the caret is not lost', async ({ page 
   await expect(input).toBeVisible()
   await expect(input).toBeFocused()
 
-  await page.keyboard.type('explain the restart loop')
-  await expect(input).toHaveValue(/explain the restart loop$/)
+  await page.keyboard.type('explain the selected lines')
+  await expect(input).toHaveValue(/explain the selected lines$/)
 })
 
 test('fullscreen file view steps aside so the composer is visible', async ({ page }) => {
@@ -163,7 +161,7 @@ test('fullscreen file view steps aside so the composer is visible', async ({ pag
   const explorer = await openFiles(panel)
   await openReportSource(explorer)
 
-  // Fullscreen is a row of the file line's ⋯ menu since the file page redesign (862b0daea).
+  // Fullscreen is a row of the file line's ⋯ menu.
   await explorer.getByRole('button', { name: 'More file actions' }).click()
   await page.getByTestId('fv-more-menu').getByRole('menuitem', { name: 'Fullscreen' }).click()
   const fullscreenView = page.locator('.file-content-view.fv-fullscreen')
@@ -185,7 +183,7 @@ test('the timeline jumps to the bottom, so the prefilled composer is in context'
   const panel = await openSessionPanel(page)
   const scroller = timeline(panel)
   // The history arrives after the panel opens: read the slack once it has, or the skip
-  // below fires on an empty timeline (it skipped every local run this way, 2026-11-02).
+  // below fires on an empty timeline.
   const slack = () => scroller.evaluate((el) => el.scrollHeight - el.clientHeight)
   await expect.poll(slack, { timeout: 15_000 }).toBeGreaterThan(500).catch(() => undefined)
   const scrollable = await slack()
@@ -197,7 +195,7 @@ test('the timeline jumps to the bottom, so the prefilled composer is in context'
   // Scroll up with a REAL wheel gesture, not `scrollTop = 0`. Only the wheel
   // makes the component's own scroll handler set isAtBottom=false; a scripted
   // scrollTop write is silently undone by the next follow-bottom pass, which
-  // made an earlier version of this test pass without the fix (vacuously).
+  // would let this test pass vacuously.
   const box = await scroller.boundingBox()
   if (!box) throw new Error('timeline has no box')
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
@@ -210,6 +208,6 @@ test('the timeline jumps to the bottom, so the prefilled composer is in context'
   await selectAndAsk(page, editor)
 
   // The prefill is useless if the conversation it refers to is off-screen.
-  // Measured without the fix: still ~2900px up. With it: 0.
+  // The timeline must end up at the bottom, within a small tolerance.
   await expect.poll(() => distanceFromBottom(scroller), { timeout: 5_000 }).toBeLessThan(30)
 })

@@ -1,6 +1,6 @@
 /**
  * The kanban specs' fixture team (spec 12), built through public routes on the
- * shared Playwright fixture server: a leader `Payments resolver group triage`
+ * shared Playwright fixture server: a leader `Village library shelf labels`
  * with 37 direct subtasks, 14 open across every live state (8 idle
  * NEED_ACTION + unread, one of them handed back by its own worker and one
  * stale, 3 running, a Bash prompt, an AskUserQuestion, a sessionless WAITING
@@ -26,7 +26,7 @@ export {
   KANBAN_FIRST_TICKET, KANBAN_SEED_ENGINES, KANBAN_SEED_SLOTS, claimSeedSlot, kanbanSeedIds, kanbanSeedTasks, summaryFor, ticketOf,
 } from './board-kanban-seed'
 
-export const KANBAN_LEADER_TITLE = 'Payments resolver group triage'
+export const KANBAN_LEADER_TITLE = 'Village library shelf labels'
 export { KANBAN_TICKET_LINK, cleanKanbanTeam } from './board-kanban-ticket-link'
 
 export interface KanbanApi {
@@ -114,15 +114,15 @@ export interface SeedKanbanOptions {
 
 /** A 250 character title (C46). */
 export function longTitleFor(engine: string): string {
-  const head = `${ticketOf(1)} ${engine} settlement batch stuck`
-  const tail = ' because the ledger export job retries the same window after every partial failure and nobody owns the cleanup'
+  const head = `${ticketOf(1)} ${engine} seed list out of order`
+  const tail = ' because the label printer starts again from the first shelf after every paper change and the returns box is full'
   let t = head
   while (t.length < 250) t += tail
   return t.slice(0, 250).trimEnd().padEnd(250, '.')
 }
 
-/** Non Latin test data, as escapes (U+652F U+4ED8 U+8D85 U+65F6 = "payment timeout" in Chinese). */
-export const NON_LATIN_WORDS = '\u652f\u4ed8\u8d85\u65f6'
+/** Non Latin test data, as escapes (U+6D47 U+6C34 U+82B1 U+575B = "water the flower bed" in Chinese). */
+export const NON_LATIN_WORDS = '\u6d47\u6c34\u82b1\u575b'
 
 interface TaskView { id: string; title?: string; summary?: string; phase?: string; unread?: boolean; tags?: string[]; completed_at?: string; created_at?: string; parent_task_id?: string }
 
@@ -195,9 +195,9 @@ function roleOf(n: number): Role {
   return 'done'
 }
 
-const TOPICS = ['checkout latency', 'refund queue backlog', 'card auth declines', 'ledger export lag', 'payout mismatch',
-  'webhook retries', 'fraud score drift', 'currency rounding', 'invoice sync gap', 'settlement delay', 'chargeback spike',
-  'wallet top up errors', 'tax calc mismatch', 'statement render slow']
+const TOPICS = ['shelf labels', 'returns box sorting', 'oven timer drift', 'seed list order', 'lighthouse lamp',
+  'paper boats', 'rye order count', 'shed repaint', 'watering can leak', 'catalog search', 'bread rack',
+  'boat race lane markers', 'bean row spacing', 'reading room lamps']
 
 /**
  * Builds spec 12 on the fixture server and returns the ids by role. Sessions

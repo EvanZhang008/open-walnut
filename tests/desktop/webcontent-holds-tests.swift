@@ -1,9 +1,9 @@
 import Foundation
 
 /// The holds only the page or the person can end (desktop/WebContentHolds.swift): the page's
-/// answer about unsaved text and the memory notice. 2026-11-30: one page process grew from 2 GB
-/// to 14.1 GB over twelve hours, every recycle "held back (unsaved_work)", the user away for an
-/// hour of it, because the notice had been shown and put off once at 2.2 GB. The class this file
+/// answer about unsaved text and the memory notice. A notice that is shown and put off once must
+/// not silence later ones: otherwise every recycle stays "held back (unsaved_work)" and the page
+/// process can grow to many times forceBytes, even while nobody is using it. The class this file
 /// guards: a page at forceBytes or above is never left growing with no action and no sign.
 @main
 struct WebContentHoldsTests {

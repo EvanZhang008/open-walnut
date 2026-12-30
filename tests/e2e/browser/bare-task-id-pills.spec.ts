@@ -68,8 +68,8 @@ test('task ids in a reply render as task pills and open the task', async ({ page
   const openPills = reply.locator(`a.task-link[data-task-id="${OPEN_ID}"]`)
   await expect(openPills).toHaveCount(3)
   const titlePill = reply.locator(`a.task-link:not(.task-link-code)[data-task-id="${OPEN_ID}"]`).first()
-  await expect(titlePill).toHaveText('Quarterly invoice reconciliation')
-  await expect(titlePill).toHaveAttribute('title', 'Walnut / Quarterly invoice reconciliation')
+  await expect(titlePill).toHaveText('Quarterly orchard watering')
+  await expect(titlePill).toHaveAttribute('title', 'Walnut / Quarterly orchard watering')
   const codeLink = reply.locator(`code a.task-link.task-link-code[data-task-id="${OPEN_ID}"]`)
   await expect(codeLink).toHaveText(OPEN_ID)
   await expect(codeLink.locator('..')).toHaveText(`walnut task show ${OPEN_ID}`)
@@ -92,7 +92,7 @@ test('task ids in a reply render as task pills and open the task', async ({ page
 
   // An id's first segment, and a UUID task's first segment in full-width parentheses.
   const prefixPill = reply.locator(`p:has-text("Ask here is being changed by") a.task-link[data-task-id="${OPEN_ID}"]`)
-  await expect(prefixPill).toHaveText('Quarterly invoice reconciliation')
+  await expect(prefixPill).toHaveText('Quarterly orchard watering')
   const uuidPill = reply.locator(`a.task-link[data-task-id="${UUID_ID}"]`)
   await expect(uuidPill).toHaveText('Chat order fixture')
   // A task outside the client list: one batched lookup names it.

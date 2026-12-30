@@ -23,10 +23,10 @@ import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { cliStarts, cliTakes, flow, of, opensHisChat, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const WORKING = 'FOR_USER_STATE: working\nFOR_USER_NOW: Orchard plan.'
-const asks = (ask: string, more: string) => ['FOR_USER_STATE: needs-you', `FOR_USER_ASK: ${ask}`, 'FOR_USER_ASK_OWN: spending: the digger costs twice the budget he set', 'FOR_USER_ASK_KIND: single',
+const asks = (ask: string, more: string) => ['FOR_USER_STATE: needs-you', `FOR_USER_ASK: ${ask}`, 'FOR_USER_ASK_OWN: spending: the digger is a hire he has not agreed to yet', 'FOR_USER_ASK_KIND: single',
   'FOR_USER_ASK_OPTIONS: By hand (recommended) | Hire the digger', `FOR_USER_ASK_MORE: ${more}`, 'FOR_USER_NOW: The choice is laid out for him.', 'FOR_USER_NEXT: He picks, then I dig.'].join('\n')
 const ASK = 'Break the clay up by hand, or hire the digger?', MORE = 'The clay holds the water. The digger can come on Friday.'
-const REPLY = 'The pear bed holds water for an hour because of its clay. By hand it takes two evenings; the digger takes a day and costs 90 euros.'
+const REPLY = 'The pear bed holds water for an hour because of its clay. By hand it takes two evenings; the digger takes a day and leaves deep tracks.'
 
 const card = async (id: string) => of((await readThreads(flow.taskId)).threads, id)!
 const replies = async (id: string) => requestsOf(await card(id)).flatMap((r) => r.replies)
@@ -100,7 +100,7 @@ describe('the question a turn\'s report asks', () => {
 
   it('with an explanation the reply holds already: nothing is filed beside it', async () => {
     const { rows, id } = await asked('How deep is the well?')
-    const reply = 'Nine metres.\n\nA pump for it costs 200 euros, a bucket nothing.'
+    const reply = 'Nine metres.\n\nA pump for it needs 200 watts, a bucket nothing.'
     await endsAsking(rows, `${reply}\n\n${line(id)}`, 'Buy the pump for the well, or keep the bucket?', reply.replace(/\s+/g, ' '))
     await vi.waitFor(async () => { expect((await card(id)).state).toBe('needs') }, { timeout: 15_000, interval: 300 })
     expect((await replies(id)).map((r) => [r.text, r.kind, r.acted])).toEqual([[reply, 'ask', undefined]])

@@ -4,7 +4,7 @@
  * page that is already open, the person clicks, and the asker's wait reads that decision.
  *
  *  - tap: Approve and Deny each reach the asker, used once;
- *  - an older script's Face ID ask (2026-11-21: every approval is a tap on any device the person is
+ *  - an older script's Face ID ask (every approval is a tap on any device the person is
  *    signed in on): one enabled Approve beside Deny, no Face ID words, and a tap reaches the asker;
  *  - Needs you: one line on Home (counted there, no title or buttons of its own) whose click
  *    opens the dialog in the order the requests came, the corner card on every page holding the
@@ -225,7 +225,7 @@ test('an older script\'s Face ID ask is a tap here: Approve beside Deny, enabled
   await page.goto('/')
   await offHome(page)
   // What an older script sends: Face ID, pinned to two devices. Walnut takes both and asks for a tap.
-  const old = await ask(request, { what: `Publish v1 ${stamp()}`, mode: 'biometric', signing_key_ids: ['ak-dcb776df2641b2ff', 'ak-e71d5e306b094f97'] })
+  const old = await ask(request, { what: `Publish v1 ${stamp()}`, mode: 'biometric', signing_key_ids: ['ak-0000000000000001', 'ak-0000000000000002'] })
   expect(old.approval.mode).toBe('tap')
   const card = page.locator(`[data-testid="approval-card"][data-approval-id="${old.approval.id}"]`)
   await expect(card).toBeVisible({ timeout: 15_000 })
@@ -654,8 +654,8 @@ test('an agent\'s browser step on the corner card reads whole, the site and why 
 // it back on in Settings brings the cards back. The fixture starts asking (test setup default), and
 // the test leaves it on for the other files.
 
-// A Git push from the Git gate (since 2026-11-12 its dialog leads with the task and the path, because
-// showing more was confusing): the request's line on top until Walnut's summary
+// A Git push from the Git gate (its dialog leads with the task and the path, so what is being
+// approved is clear at a glance): the request's line on top until Walnut's summary
 // arrives, then two lines, Task (a link) and Repo (path, branch, machine); the command and the
 // exact JSON it is bound to are in Details, closed.
 test('a Git push approval reads as Task and Repo, with the command and the exact detail folded', async ({ page, request }, info) => {
@@ -663,8 +663,8 @@ test('a Git push approval reads as Task and Repo, with the command and the exact
   await expect(page.locator('.app-layout, #root').first()).toBeVisible()
   await offHome(page)
   const res = await request.post('/api/test/host-fixture', { data: {
-    action: 'git-push-approval', host: 'clouddev', taskTitle: 'Orchid Platform Lead',
-    repository: '/local/home/dev/.local/state/open-walnut/tasks/t-8252/meta-fresh', branch: 'mainline',
+    action: 'git-push-approval', host: 'clouddev', taskTitle: 'Repaint the shed',
+    repository: '/home/alice/.local/state/open-walnut/tasks/t-0001/seed-list', branch: 'mainline',
   } })
   expect(res.status(), await res.text()).toBe(200)
   const made = await res.json() as { approval: { id: string } }
@@ -672,11 +672,11 @@ test('a Git push approval reads as Task and Repo, with the command and the exact
   await expect(card).toBeVisible({ timeout: 15_000 })
   await card.getByTestId('approval-what').click()
   const dialog = page.getByTestId('approval-dialog')
-  await expect(dialog.getByTestId('approval-task')).toHaveText(/^Task\s*Orchid Platform Lead/)
+  await expect(dialog.getByTestId('approval-task')).toHaveText(/^Task\s*Repaint the shed/)
   await expect(dialog.getByTestId('approval-task-link')).toBeVisible()
-  await expect(dialog.getByTestId('approval-where')).toHaveText(/^Repo\s*~\/\.local\/state\/open-walnut\/tasks\/t-8252\/meta-fresh → mainline \(.+\)$/)
+  await expect(dialog.getByTestId('approval-where')).toHaveText(/^Repo\s*~\/\.local\/state\/open-walnut\/tasks\/t-0001\/seed-list → mainline \(.+\)$/)
   // Until a summary is written the request's own line is on top; no command, no JSON above the fold.
-  await expect(dialog.getByTestId('approval-asks')).toHaveText('Push commit da21d9c to origin mainline in meta-fresh')
+  await expect(dialog.getByTestId('approval-asks')).toHaveText(/^\s*Push commit [0-9a-f]{7} to origin mainline in seed-list\s*$/)
   await expect(dialog.getByTestId('approval-ai-summary')).toHaveCount(0)
   await expect(dialog.locator('.approval-what')).toHaveCount(0)
   await expect(dialog.getByTestId('approval-command')).toBeHidden()
@@ -688,7 +688,7 @@ test('a Git push approval reads as Task and Repo, with the command and the exact
   // Details opens the command and the exact detail, and closes again.
   await dialog.locator('.approval-detail summary').click()
   await expect(dialog.getByTestId('approval-command')).toBeVisible()
-  await expect(dialog.getByTestId('approval-command')).toContainText('meta-fresh')
+  await expect(dialog.getByTestId('approval-command')).toContainText('seed-list')
   await expect(dialog.locator('.approval-detail-text')).toContainText('"remoteRef": "refs/heads/mainline"')
   await expect(dialog.locator('.approval-details')).toContainText('Exact detail (used once)')
   if (process.env.APR_SHOTS) await page.locator('.approval-dialog').screenshot({ path: `${process.env.APR_SHOTS}/${info.project.name}-git-open.png` })
@@ -704,14 +704,14 @@ test('a Git push approval reads as Task and Repo, with the command and the exact
 // cut, never folded), says who wrote it, and the request's line that repeats the Repo line leaves;
 // Task and Repo stay right under it.
 test('a Git push approval shows the summary Walnut wrote on top, in full, once it arrives', async ({ page, request }, info) => {
-  const summary = 'Pushes the two progress-table commits to the shared repo, so the team reads today\'s numbers before the 3pm review. '
+  const summary = 'Pushes the two seed-table commits to the shared repo, so the garden page lists the new rows before the beds are watered. '
     + 'Both commits are only on this machine; nothing else in the repo changes.'
   await page.goto('/')
   await expect(page.locator('.app-layout, #root').first()).toBeVisible()
   await offHome(page)
   const res = await request.post('/api/test/host-fixture', { data: {
-    action: 'git-push-approval', host: 'clouddev', taskTitle: 'Orchid Platform Lead', summary, summaryAfterMs: 6_000,
-    repository: '/local/home/dev/.local/state/open-walnut/tasks/t-8252/meta-fresh', branch: 'mainline',
+    action: 'git-push-approval', host: 'clouddev', taskTitle: 'Repaint the shed', summary, summaryAfterMs: 6_000,
+    repository: '/home/alice/.local/state/open-walnut/tasks/t-0001/seed-list', branch: 'mainline',
   } })
   expect(res.status(), await res.text()).toBe(200)
   const made = await res.json() as { approval: { id: string } }
@@ -720,7 +720,7 @@ test('a Git push approval shows the summary Walnut wrote on top, in full, once i
   await card.getByTestId('approval-what').click()
   const dialog = page.getByTestId('approval-dialog')
   // First the request's own line, then the summary replaces it live.
-  await expect(dialog.getByTestId('approval-asks')).toHaveText('Push commit da21d9c to origin mainline in meta-fresh')
+  await expect(dialog.getByTestId('approval-asks')).toHaveText(/^\s*Push commit [0-9a-f]{7} to origin mainline in seed-list\s*$/)
   await expect(dialog.getByTestId('approval-ai-summary')).toHaveText(summary, { timeout: 15_000 })
   await expect(dialog.getByTestId('approval-asks')).toHaveCount(0)
   await expect(dialog.getByTestId('approval-dialog-summary')).toContainText('Walnut’s summary of the task’s session: the lines below are what you approve')
@@ -729,13 +729,13 @@ test('a Git push approval shows the summary Walnut wrote on top, in full, once i
   // The summary comes first, then Task and Repo.
   const order = await dialog.locator('[data-testid="approval-ai-summary"], [data-testid="approval-task"], [data-testid="approval-where"]').evaluateAll((ns) => ns.map((n) => n.getAttribute('data-testid')))
   expect(order).toEqual(['approval-ai-summary', 'approval-task', 'approval-where'])
-  await expect(dialog.getByTestId('approval-where')).toHaveText(/^Repo\s*~\/\.local\/state\/open-walnut\/tasks\/t-8252\/meta-fresh → mainline \(.+\)$/)
+  await expect(dialog.getByTestId('approval-where')).toHaveText(/^Repo\s*~\/\.local\/state\/open-walnut\/tasks\/t-0001\/seed-list → mainline \(.+\)$/)
   await expect(dialog.getByTestId('approval-command')).toBeHidden()
   if (process.env.APR_SHOTS) await page.locator('.approval-dialog').screenshot({ path: `${process.env.APR_SHOTS}/${info.project.name}-git-summary.png` })
   // The task link still opens the task that asked.
   await expect(dialog.getByTestId('approval-task-link')).toBeVisible()
   await dialog.locator('.approval-detail summary').click()
-  await expect(dialog.getByTestId('approval-command')).toContainText('meta-fresh')
+  await expect(dialog.getByTestId('approval-command')).toContainText('seed-list')
   await page.waitForTimeout(600)
   await dialog.locator('.approval-detail summary').click()
   await page.waitForTimeout(600)
@@ -752,20 +752,20 @@ test('every kind of approval shows its summary whole, with Details holding only 
   await expect(page.locator('.app-layout, #root').first()).toBeVisible()
   await offHome(page)
   const s = stamp()
-  const steps = 'The task "Notes" wants to click "Send" in your browser, which would send something in your name (a reply to the club).\n'
-    + 'Page: https://mail.example.test/inbox\nMessage it sends: Thanks for the invite, I will bring the projector on Friday.\n'
+  const steps = 'The task "Notes" wants to click "Send" in your browser, which would send something in your name (a reply to the village library).\n'
+    + 'Page: https://mail.example.test/inbox\nMessage it sends: Thanks for the note, the new shelf labels are in the returns box.\n'
     + 'Approve to let it take this one step; deny and it stops there.'
   const own = await (await request.post('/api/test/host-fixture', { data: { action: 'builtin-approval', what: `Let "Notes" click "Send" on mail.example.test? (${s})`, detail: steps } })).json() as { approval: { id: string } }
-  const summary = 'Pushes the two progress-table commits to the shared repo, so the team reads today\'s numbers before the review.'
+  const summary = 'Pushes the two seed-table commits to the shared repo, so the garden page lists the new rows before planting.'
   const git = await (await request.post('/api/test/host-fixture', { data: {
-    action: 'git-push-approval', host: 'clouddev', taskTitle: 'Orchid Platform Lead', summary,
-    repository: '/local/home/dev/.local/state/open-walnut/tasks/t-8252/meta-fresh', branch: 'mainline',
+    action: 'git-push-approval', host: 'clouddev', taskTitle: 'Repaint the shed', summary,
+    repository: '/home/alice/.local/state/open-walnut/tasks/t-0001/seed-list', branch: 'mainline',
   } })).json() as { approval: { id: string } }
   const why = 'The launch post links to these notes at noon, so they must be on the site first.'
   const script = await ask(request, { what: `Publish the release notes? (${s})`, why, detail: 'site/notes.md | 42 +++++\n1 file changed' })
   // Each: what the dialog reads with no click, its technical part, and what the corner card leads with.
   const cases: Array<[string, string[], string | null, string[]]> = [
-    [own.approval.id, ['Message it sends: Thanks for the invite, I will bring the projector on Friday.', 'Approve to let it take this one step'], null, [`Let "Notes" click "Send" on mail.example.test? (${s})`]],
+    [own.approval.id, ['Message it sends: Thanks for the note, the new shelf labels are in the returns box.', 'Approve to let it take this one step'], null, [`Let "Notes" click "Send" on mail.example.test? (${s})`]],
     [git.approval.id, [summary, 'Walnut’s summary of the task’s session: the lines below are what you approve'], 'git -C', [summary, 'Push commit']],
     [script.approval.id, [why], 'site/notes.md', [`Publish the release notes? (${s})`, why]],
   ]

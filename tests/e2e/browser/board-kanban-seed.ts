@@ -17,22 +17,22 @@ export const KANBAN_FIRST_TICKET = 1000000101
 export const DAY = 86_400_000
 
 const SUMMARY_PARTS = [
-  'Checkout latency rose after the last config push; the worker traced it to a retry storm between the gateway and the',
-  'ledger service, rolled the retry budget back and is watching p99 recover before it closes the incident.',
+  'The shelf labels went out of order after the last sorting round; the worker traced it to a mixed batch between the',
+  'atlas shelf and the garden shelf, put the batch back in order and is checking each row before it closes the box.',
 ]
 
 /** A plain summary of 200 to 300 characters, distinct per index. */
 export function summaryFor(i: number, label: string): string {
-  const s = `${label}: ${SUMMARY_PARTS.join(' ')} Step ${i + 1} of the runbook is next.`
+  const s = `${label}: ${SUMMARY_PARTS.join(' ')} Step ${i + 1} of the checklist is next.`
   return s.length > 300 ? s.slice(0, 300) : s
 }
 
-export const ticketOf = (n: number) => `V${KANBAN_FIRST_TICKET + n}`
+export const ticketOf = (n: number) => `T${KANBAN_FIRST_TICKET + n}`
 
 /**
  * Copies of the seeded rows per engine, one per Playwright worker (CI runs 4): each team adopts
- * its rows, so two kanban files running at once on one copy took them from each other
- * (2026-10-31: a team read `Resolved 13` for 23, and its stall was "not on this board's team").
+ * its rows, so two kanban files running at once on one copy would take them from each other
+ * (a resolved count that is too low, and a stall that is not on the board's team).
  */
 export const KANBAN_SEED_SLOTS = 4
 
@@ -96,14 +96,14 @@ export function kanbanSeedTasks(agoIso: (msAgo: number) => string): Array<Record
     ids.oldDone.forEach((id, k) => {
       const n = OLD_DONE_FIRST_TICKET + k
       rows.push({
-        ...base, id, title: `${ticketOf(n)} settled ${engine} payout mismatch`, status: 'done', phase: 'COMPLETE',
+        ...base, id, title: `${ticketOf(n)} settled ${engine} label mismatch`, status: 'done', phase: 'COMPLETE',
         session_ids: [], tags: [`ticket:${ticketOf(n)}`, 'sev:2'], summary: summaryFor(n, ticketOf(n)),
         created_at: agoIso(14 * DAY), updated_at: agoIso(8 * DAY + k * 4 * 3_600_000),
         phase_changed_at: agoIso(8 * DAY + k * 4 * 3_600_000), completed_at: agoIso(8 * DAY + k * 4 * 3_600_000),
       })
     })
     rows.push({
-      ...base, id: ids.stale, title: `${ticketOf(STALE_TICKET)} card reader timeouts ${engine}`, status: 'in_progress',
+      ...base, id: ids.stale, title: `${ticketOf(STALE_TICKET)} oven timer timeouts ${engine}`, status: 'in_progress',
       phase: 'NEED_ACTION', session_id: ids.staleSession, session_ids: [ids.staleSession], unread: true,
       tags: [`ticket:${ticketOf(STALE_TICKET)}`, 'sev:2'], summary: summaryFor(STALE_TICKET, ticketOf(STALE_TICKET)),
       created_at: agoIso(6 * DAY), updated_at: agoIso(3 * DAY), phase_changed_at: agoIso(3 * DAY),

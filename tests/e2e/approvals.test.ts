@@ -245,7 +245,7 @@ describe('walnut approve against a real server', () => {
     const paired = await http('POST', '/api/devices', { name: 'approvals-e2e-phone' })
     expect(paired.status).toBe(201)
     const phone = { authorization: `Bearer ${paired.body.token}` }
-    const ok = await http('POST', `/api/v1/approvals/${a.id}/answer`, { decision: 'approve', digest: a.digest, keyId: 'ak-dcb776df2641b2ff', signature: 'bm90LWEtc2lnbmF0dXJl', device: { name: 'Test iPhone', kind: 'iphone' } }, phone)
+    const ok = await http('POST', `/api/v1/approvals/${a.id}/answer`, { decision: 'approve', digest: a.digest, keyId: 'ak-0000000000000061', signature: 'bm90LWEtc2lnbmF0dXJl', device: { name: 'Test iPhone', kind: 'iphone' } }, phone)
     expect(ok.status, JSON.stringify(ok.body)).toBe(200)
     expect(ok.body.approval.answer).toMatchObject({ decision: 'approve', mode: 'tap', device: { kind: 'iphone' } })
     expect(await run.code).toBe(0)

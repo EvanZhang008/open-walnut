@@ -2,9 +2,8 @@
  * A task told to leave its decision to another place is told again when that place stops asking it
  * (src/core/sessions/standing-asks.ts runStandingEnded).
  *
- * A replay of 2026-12-22 on invented garden data: one task asked him to come and end a program,
- * took that back twenty minutes later, then asked another thing, while other tasks still pointed
- * him at the first ask.
+ * The setup, on invented garden data: one task asks the user to end a program, takes that back,
+ * then asks another thing, while other tasks still point at the first ask.
  *
  *   Orchard lead -> Greenhouse heating task: its card asks him to stop the heating program
  *   Allotment lead -> tasks that left the same decision to that card, and so follow it
@@ -13,8 +12,8 @@
  * the card taken back, asking something else, or answered by him each bring ONE note, with what
  * happened, and never a second.
  *
- * And the class guard, one case each (2026-12-23 review: twelve ways a place that had NOT ended read
- * as ended, so the follower was told "asked nowhere, ask it yourself"): a place whose session runs,
+ * And the class guard, one case each (a place that has NOT ended must not read as ended, or the
+ * follower is told "asked nowhere, ask it yourself"): a place whose session runs,
  * that he snoozed, that he asked a question back on, whose file could not be read, that moved to
  * another task, a new card or from a status to a card, that says the decision in other words under one
  * id, and his answer followed at once by the card's next question.
@@ -257,7 +256,7 @@ describe('a place that has not ended is never told as ended (the class guard)', 
     const w = await follower('Gravel paths', 'th-9a7e0011')
     const pressed = await call('POST', `/api/v1/tasks/${orchardLead}/threads`, { text: 'Not tonight', thread: 'th-9a7e0011', ask_id: await shownId(k.id, 'th-9a7e0011') })
     expect(pressed.status, pressed.text).toBeLessThan(300)
-    await changeCard(k.id, 'th-9a7e0011', { state: 'needs', ask: 'Pay the supplier the second half of the gravel bill now, or once the paths are laid?', askId: 'ak-bill0012', needsAt: new Date(Date.now() + 5).toISOString(), options: needsCard(k.id, 'x', 'y', 'z').options })
+    await changeCard(k.id, 'th-9a7e0011', { state: 'needs', ask: 'Spread the second half of the gravel by the shed now, or once the paths are laid?', askId: 'ak-path0012', needsAt: new Date(Date.now() + 5).toISOString(), options: needsCard(k.id, 'x', 'y', 'z').options })
     const told = await pass()
     expect(told).toEqual([w.id])
     expect(sent[0]!.text).not.toContain('no answer of his to it is recorded there')
@@ -385,10 +384,10 @@ describe('endedHow, pure', () => {
 const closeCard = (node: string, id: string) => changeCard(node, id, { state: 'answered', options: undefined, closed: { at: new Date().toISOString(), by: 'agent' } } as never)
 const marksOf = async (id: string) => (await getTask(id)).standing_asks ?? []
 
-describe('what the review of 2026-12-23 found: the mark outlives the first note, copies no other place, and reads his typed words', () => {
+describe('the mark of a standing ask: it outlives the first note, copies no other place, and reads his typed words', () => {
   it('the same decision asked by a private task meanwhile: nothing of it reaches the mark or the note', async () => {
     const k = await taskWithSession('Plum trees', 'Orchard', orchardLead)
-    const p = await taskWithSession('Family matter', 'Orchard', orchardLead)
+    const p = await taskWithSession('Lighthouse model', 'Orchard', orchardLead)
     await updateTaskRaw(p.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: ago(60) } } as never, { source: 'test' })
     const ASK = 'Cut the old plum trees behind the house this winter, or keep them for one more summer?'
     await putCard(k.id, needsCard(k.id, 'th-c0020001', 'ak-plum0001', ASK))
@@ -401,7 +400,7 @@ describe('what the review of 2026-12-23 found: the mark outlives the first note,
     await pass()
     const all = first + JSON.stringify(await marksOf(w.id)) + sent.map((x) => x.text).join()
     expect(all).not.toContain('ladder')
-    expect(all).not.toContain('Family matter')
+    expect(all).not.toContain('Lighthouse model')
     expect(all).not.toContain(p.id)
   })
 
@@ -432,25 +431,25 @@ describe('what the review of 2026-12-23 found: the mark outlives the first note,
     it(`the card lists a private task by the time it ends${wrote ? ', and he wrote there' : ''}: the note names it by ids, with none of its words and the call that reads it`, async () => {
       const [card, askId] = wrote ? ['th-c0090001', 'ak-herb0001'] : ['th-c0090002', 'ak-herb0002']
       const k = await taskWithSession(wrote ? 'Herb spiral' : 'Herb box', 'Orchard', orchardLead)
-      const p = await taskWithSession('Family matter', 'Orchard', orchardLead)
+      const p = await taskWithSession('Lighthouse model', 'Orchard', orchardLead)
       await updateTaskRaw(p.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: ago(60) } } as never, { source: 'test' })
       const ASK = wrote ? 'Lay the herb spiral with the old bricks, or order round stones from the quarry?' : 'Hang the herb box under the south window, or set it on the terrace wall for spring?'
       await putCard(k.id, needsCard(k.id, card!, askId!, ASK))
       const w = await follower(wrote ? 'Thyme cuttings' : 'Basil pots', card!)
       if (wrote) {
-        const typed = await call('POST', `/api/v1/tasks/${k.id}/threads`, { text: 'The bricks are for the birthday.', thread: card })
+        const typed = await call('POST', `/api/v1/tasks/${k.id}/threads`, { text: 'The bricks are for the boat race.', thread: card })
         expect(typed.status, typed.text).toBeLessThan(300)
       }
-      await changeCard(k.id, card!, { state: 'answered', options: undefined, title: 'Birthday surprise', reply: 'Settled.', tasks: [p.id] })
+      await changeCard(k.id, card!, { state: 'answered', options: undefined, title: 'Paper-boat race plan', reply: 'Settled.', tasks: [p.id] })
       expect(await pass()).toEqual([w.id])
       const note = sent[0]!.text
-      expect(note).not.toMatch(/irthday|Herb|bricks|terrace/)
+      expect(note).not.toMatch(/oat race|Herb|bricks|terrace/)
       expect(note).toContain(`on the card ${card} of the task ${k.id}, and to leave that decision to it.`)
       expect(note).toMatch(wrote ? /he wrote on that card at \d\d-\d\d \d\d:\d\d UTC, after you were told\. Read what he wrote first \(thread_get \{[^}]*\}\)\.\n/
         : /It no longer waits on him there: that card asks him nothing any more: its task settled it or put it aside, and no answer of his is recorded there \(thread_get \{[^}]*\} says why\)\.\n/)
       const read = await runRead(note, w.sid)
       expect(read).toMatchObject({ ok: true, id: card })
-      expect(read.text).toContain(wrote ? 'The bricks are for the birthday.' : 'Settled.')
+      expect(read.text).toContain(wrote ? 'The bricks are for the boat race.' : 'Settled.')
     })
   }
 
@@ -458,11 +457,11 @@ describe('what the review of 2026-12-23 found: the mark outlives the first note,
     const told: string[] = []
     for (const [i, marked] of [true, false].entries()) {
       const card = `th-c00a000${i}`
-      const [k, p] = [await taskWithSession('Berry nets', 'Orchard', orchardLead), await taskWithSession('Family matter', 'Orchard', orchardLead)]
+      const [k, p] = [await taskWithSession('Berry nets', 'Orchard', orchardLead), await taskWithSession('Lighthouse model', 'Orchard', orchardLead)]
       await putCard(k.id, needsCard(k.id, card, `ak-nets000${i}`, 'Hang the berry nets on new posts, or tie them to the old fence?'))
       const w = await follow('Raspberry canes', k.id, card, true)
       if (marked) for (const t of [k, p]) await updateTaskRaw(t.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: ago(60) } } as never, { source: 'test' })
-      await changeCard(k.id, card, { closed: { how: 'dropped', at: new Date().toISOString(), by: 'agent' }, state: 'answered', options: undefined, title: 'Birthday surprise', tasks: [p.id] } as never)
+      await changeCard(k.id, card, { closed: { how: 'dropped', at: new Date().toISOString(), by: 'agent' }, state: 'answered', options: undefined, title: 'Paper-boat race plan', tasks: [p.id] } as never)
       expect(await pass()).toEqual([w.id])
       const note = sent[0]!.text
       expect(note).toContain(`you were told the user is asked "Hang the berry nets on new posts, or tie them to the old fence?" on the card ${card} of Berry nets (${k.id}), and to leave that decision to it.`)

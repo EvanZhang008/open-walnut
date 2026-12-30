@@ -119,7 +119,7 @@ async function asksNothing(t: Worker, state = 'working', why: string | null = 'I
 const card = (owner: string, id: string, ask: string): OrgThread => ({
   id, title: ask.slice(0, 40), titled: true, ask, state: 'needs', askId: `ask-${id.slice(3)}`, needsAt: ago(1), createdAt: ago(2), updatedAt: ago(1), by: `task:${owner}`,
   reply: 'The office is open until five.', replyAt: ago(1), reply_by: `task:${owner}`,
-  opener: { text: 'The permits have run out.', at: ago(2), from: 'node', by: `task:${owner}` }, messages: [],
+  opener: { text: 'The seed labels have run out.', at: ago(2), from: 'node', by: `task:${owner}` }, messages: [],
 } as OrgThread)
 const putCard = (owner: string, c: OrgThread) => writeThreadsFor(owner, (cur) => ({ file: { ...cur, threads: [...cur.threads.filter((t) => t.id !== c.id), c] }, out: null, changed: { kind: 'updated', threadId: c.id } }))
 
@@ -406,7 +406,7 @@ describe('chains and older records', () => {
   it('a chain: the one in between asks him in other words, so the last one asks him itself', async () => {
     const { keeper: middle, follower: last } = await pair('Chain')
     const root = await worker('Chain root')
-    await turnEnd(root, 'Sign the parish form for every bed?')
+    await turnEnd(root, 'Sign the seed list for every bed?')
     await turnEnd(middle, AGAIN, { same: root.id })
     await behind(middle, root.id, cameUp.length)
     await onHim(last)

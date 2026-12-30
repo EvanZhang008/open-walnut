@@ -195,7 +195,7 @@ test('C48: `/` focuses the search from the page, and M on a focused card opens i
   const composer = target.getByTestId('kanban-card-composer')
   await expect(composer).toBeVisible()
   await expect(composer.getByTestId('kanban-card-composer-input')).toBeFocused()
-  await expect(composer.getByTestId('kanban-card-composer-input')).toHaveAttribute('placeholder', /^Message V\d+/)
+  await expect(composer.getByTestId('kanban-card-composer-input')).toHaveAttribute('placeholder', /^Message T\d+/)
   await page.keyboard.press('Escape')
   await expect(composer).toHaveCount(0)
 })
@@ -417,8 +417,8 @@ test('C32: the search finds a ticket and a summary word, Escape empties it, and 
   await expect(search).toHaveValue('')
   await expect(search).toBeFocused()
   await expect(pane.getByTestId('kanban-search-clear')).toHaveCount(0)
-  // A word only that card's summary has (`Step 12 of the runbook`).
-  await search.fill('step 12 of the RUNBOOK')
+  // A word only that card's summary has (`Step 12 of the checklist`).
+  await search.fill('step 12 of the CHECKLIST')
   await expect(card(pane, idle)).toBeVisible()
   await expect(visibleCards(pane)).toHaveCount(1)
   await search.fill('')

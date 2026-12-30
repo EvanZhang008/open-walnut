@@ -2,11 +2,11 @@
  * A browser's renewing sign-in on a real primary server (core/browser-sign-in.ts,
  * routes/browser-sign-in.ts, routes/browser-pair.ts).
  *
- * 2026-11-04, the user asked for the way a well-known dashboard keeps a phone
- * signed in: a short-lived access token, a refresh token only the renewal path
- * sees, traded once, a replay signing the browser out, one action signing every
- * browser out; kept to a year of idle time, bound to no address, and every phone
- * signed in before it carried over with no new code. Requests come as a phone
+ * A phone stays signed in without a token that lives forever: a short-lived
+ * access token, a refresh token only the renewal path sees, traded once, a
+ * replay signing the browser out, one action signing every browser out; kept to
+ * a year of idle time, bound to no address, and every phone signed in before
+ * renewing existed carried over with no new code. Requests come as a phone
  * through a tunnel does (a proxy header: this server does not trust them).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -334,9 +334,9 @@ describe('a phone signed in before renewing existed', () => {
   })
 
   it('a phone app token renews nothing and keeps working', async () => {
-    const { token } = await createDevice('evans-phone-e2e')
+    const { token } = await createDevice('alices-phone-e2e')
     expect((await renew({ Authorization: `Bearer ${token}` })).status).toBe(204)
-    expect(await verifyDeviceToken(token)).toEqual({ name: 'evans-phone-e2e' })
+    expect(await verifyDeviceToken(token)).toEqual({ name: 'alices-phone-e2e' })
   })
 })
 
@@ -369,7 +369,7 @@ describe('signing out', () => {
     const b = await pair()
     const { token: legacy } = await createDevice('browser-01d0ad')
     await createDeviceAs('extension-0e0e0e', { by: LOCAL_ACTOR, extension: true })
-    const { token: phone } = await createDevice('evans-phone-keep')
+    const { token: phone } = await createDevice('alices-phone-keep')
     // This computer (no proxy header) may.
     const res = await fetch(`${base}/api/devices/browser-sign-ins/revoke`, { method: 'POST' })
     expect(res.status).toBe(200)
@@ -378,7 +378,7 @@ describe('signing out', () => {
     expect(out.refused).toEqual([])
     const left = (await listDeviceRecords()).map((d) => d.name)
     expect(left.some((n) => /^browser-/.test(n))).toBe(false)
-    expect(left).toEqual(expect.arrayContaining(['extension-0e0e0e', 'evans-phone-keep']))
+    expect(left).toEqual(expect.arrayContaining(['extension-0e0e0e', 'alices-phone-keep']))
     for (const t of [a.token, b.token, legacy]) expect((await me(t)).status).toBe(401)
     expect((await renew({ Cookie: `${RC}=${encodeURIComponent(a.refresh)}` })).status).toBe(401)
     expect((await me(phone)).status).toBe(200)
@@ -397,7 +397,7 @@ describe('signing out', () => {
   it('with names (the ones Settings listed), only those are signed out: one signed in after the list stays', async () => {
     const listed = await pair()
     const later = await pair()
-    const res = await fetch(`${base}/api/devices/browser-sign-ins/revoke`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ names: [listed.name, 'evans-phone-keep'] }) })
+    const res = await fetch(`${base}/api/devices/browser-sign-ins/revoke`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ names: [listed.name, 'alices-phone-keep'] }) })
     const out = await res.json() as { revoked: string[]; refused: string[] }
     // Never a name that is not a browser signed in with a code, whatever the body says.
     expect(out.revoked).toEqual([listed.name])
