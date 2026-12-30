@@ -56,6 +56,8 @@ const DIAL_ALLOWED: Record<string, string> = {
   'src/core/hosts/host-connect-action.ts': 'a person\'s Connect now starts the dial before it answers, with linkTarget\'s target',
 }
 
+/** What remote-sh.js says about an error: a file that imports these alone reads a failure and runs nothing. */
+const REMOTE_SH_ERRORS = new Set(['isSshTransportFailure', 'RemoteCommandError'])
 /** Files that may import remote-sh.js (ssh one-shots), and why. */
 const REMOTE_SH_ALLOWED: Record<string, string> = {
   'src/providers/daemon-connection.ts': 'the SSH route',
@@ -164,6 +166,11 @@ function scan(file: string): Hits {
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
   const nameOf = (e: ts.Expression): string | null =>
     ts.isIdentifier(e) ? e.text : ts.isPropertyAccessExpression(e) ? e.name.text : null
+  const errorsAlone = (n: ts.ImportDeclaration | ts.ExportDeclaration) => {
+    const named = ts.isImportDeclaration(n) && !n.importClause?.name ? n.importClause?.namedBindings : undefined
+    return !!named && ts.isNamedImports(named) && named.elements.length > 0
+      && named.elements.every((e) => REMOTE_SH_ERRORS.has((e.propertyName ?? e.name).text))
+  }
   const isRemoteSh = (s: ts.Node | undefined) => !!s && ts.isStringLiteralLike(s) && /(^|\/)remote-sh\.js$/.test(s.text)
   // The value an expression hands on: `x ?? 'ssh'`, `a || 'ssh'`, `c ? 'ssh' : y`, `('ssh')`, `'ssh' as const`.
   const sshValue = (e: ts.Expression | undefined): boolean => {
@@ -220,7 +227,7 @@ function scan(file: string): Hits {
     }
     // A host command named by a field: `{ cmd: 'exec.run' }`, `const C = 'exec.script'`.
     if ((ts.isPropertyAssignment(n) || ts.isVariableDeclaration(n)) && n.initializer && ts.isStringLiteralLike(n.initializer) && HOST_COMMANDS.has(n.initializer.text)) hits.execRun++
-    if ((ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) && isRemoteSh(n.moduleSpecifier)) hits.remoteSh++
+    if ((ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) && isRemoteSh(n.moduleSpecifier) && !errorsAlone(n)) hits.remoteSh++
     ts.forEachChild(n, visit)
   }
   visit(sf)
@@ -291,6 +298,8 @@ describe('link ratchet', () => {
     const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'link-ratchet-')), 'probe.ts')
     fs.writeFileSync(tmp, [
       "import { x } from '../providers/remote-sh.js'",
+      "import { isSshTransportFailure, RemoteCommandError as Failed } from '../providers/remote-sh.js'",
+      "import { RemoteCommandError, runRemoteSh } from '../providers/remote-sh.js'",
       "// getDaemonConnection(host, t) in a comment never counts",
       "const s = 'getDaemonConnection(host, t)'",
       'await dc.getDaemonConnection(host, { hostname: host })',
@@ -321,7 +330,7 @@ describe('link ratchet', () => {
     try {
       // spawn('ssh') counts in tiers 2 and 4; a comparison, a case label, a `link` field and words
       // for a person (not handed to a call) never do.
-      expect(scan(tmp)).toEqual({ dial: 2, sshSpawn: 2, remoteSh: 2, sshProcess: 13, execRun: 2, route: 2 })
+      expect(scan(tmp)).toEqual({ dial: 2, sshSpawn: 2, remoteSh: 3, sshProcess: 13, execRun: 2, route: 2 })
     } finally {
       fs.rmSync(path.dirname(tmp), { recursive: true, force: true })
     }

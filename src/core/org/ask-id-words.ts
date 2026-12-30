@@ -251,6 +251,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/report-said.ts#sayUnderQuestion': { how: 'own', why: 'the card\'s own question, whose message says the report\'s words' },
   'src/core/org/report-said.ts#settleReport': { how: 'own', why: 'the same card\'s question before the write, whose message says the report\'s words no more' },
   'src/core/org/thread-report-ask.ts#markThreadDecision': { how: 'own', why: 'the card holds this id already: nothing to write' },
+  'web/src/components/org/useAckStay.tsx#useAckStay': { how: 'own', why: 'the key of his pick while it is on its way, told from his pick on another question of the same card' },
   'web/src/components/org/thread-light-reply.tsx#Field': { how: 'own', why: 'his words from the foot of a card that waits on him name the question that card shows' },
   'web/src/components/org/thread-follow-up-send.ts#replyBelow': { how: 'own', why: 'his reply on a card of a task below names the ask that card showed' },
   'web/src/components/org/ThreadRefCard.tsx#useRefParts': { how: 'own', why: 'his reply on a reference card names the ask that card shows' },
