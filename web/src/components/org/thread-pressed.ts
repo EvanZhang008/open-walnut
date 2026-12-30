@@ -5,6 +5,7 @@
  * them, his answer moves the thread as thread-drawn-now.ts heardOn draws his words, and the status is the
  * one list's (src/core/org/thread-status5.ts status5Of, statusItemsOf).
  */
+import { answerMark } from '../../../../src/core/org/answer-mark';
 import { DECISION_ACK_TEXT } from '../../../../src/core/org/decision-ack';
 import type { OrgThread } from '@/api/org-threads';
 import { exchangesOf, summaryAt, waitsForAnswer } from '@open-walnut/thread-view';
@@ -156,6 +157,11 @@ export function pressedOn(t: OrgThread, pressed: Pressed, at: string): OrgThread
   return answered ? heardOn(acted, undefined, ackOnly ? DECISION_ACK_TEXT : undefined, at) : acted;
 }
 
+/** A message of his with no request number whose answer is no reply of the thread: one filed as a reply (`answerFiled`, the mark of the very words its slot holds) is that reply, which the status list has. Pure. */
+const answerUnfiled = (m: OrgThread['messages'][number]): boolean => {
+  const { req, answerFiled } = m as { req?: number; answerFiled?: string };
+  return req === undefined && !!m.answer && answerFiled !== answerMark(m.answer);
+};
 /**
  * An answer under a message with no request number is unread as the card itself reads it (thread-view.ts exchangesOf: its
  * own mark, the known mark through it, a later message of his), `but` (the boxes pressed) left out. All but the card's
@@ -163,9 +169,9 @@ export function pressedOn(t: OrgThread, pressed: Pressed, at: string): OrgThread
  * and the status list derives such a reply's act from it. Holding words alone are no answer (waitsForAnswer). Pure.
  */
 function unreadBeforeNumbers(t: OrgThread, but: ReadonlySet<string>): boolean {
-  if (!t.messages.some((m) => (m as { req?: number }).req === undefined && !!m.answer && !m.readAt)) return false;
+  if (!t.messages.some((m) => answerUnfiled(m) && !m.readAt)) return false;
   const { ackedAt: _a, ...rest } = t;
-  return exchangesOf(rest).some((x) => !x.known && x.messages.some((m) => (m as { req?: number }).req === undefined && !but.has(m.id) && !waitsForAnswer(t, m)));
+  return exchangesOf(rest).some((x) => !x.known && x.messages.some((m) => answerUnfiled(m) && !but.has(m.id) && !waitsForAnswer(t, m)));
 }
 
 /**

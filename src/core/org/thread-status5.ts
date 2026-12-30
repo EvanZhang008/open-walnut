@@ -43,6 +43,7 @@ import { pickedIn } from './thread-picked.js';
 import { summaryAnswers } from './answered-since.js';
 import { isGroupThread, layerTree, standsHere, type LayerTree, type ThreadBranchOf } from './thread-layers-view.js';
 import { answerTo, cardSays } from './thread-said.js';
+import { answerMark } from './answer-mark.js';
 
 /** A message's status, most urgent first. */
 export const MESSAGE_STATUSES5 = ['decide', 'read', 'wait', 'acknowledged'] as const;
@@ -213,6 +214,20 @@ function hisOf(t: Status5Thread, requests: readonly RequestView[]): ReadonlyMap<
   }));
 }
 
+/**
+ * The replies of its request that stand in the box of a message of his that has no number, once its answer slot is filed as one of
+ * them (RequestFields.answerFiled): a card that draws no Requests has them there, so a press on that box names his message, and the
+ * request's own box is not on it (2026-12-30: his Acknowledge there read nothing here, the server read it, and the card left with no
+ * Undo). The one the slot holds, and of those before it what the server reads with it (thread-requests-write.ts saidIn). Pure.
+ */
+function inSlotOf(t: Status5Thread, { m, unnumbered, answers }: His, replies: readonly ThreadReply[]): readonly ThreadReply[] {
+  const slot = unnumbered && answerTo(m as never);
+  if (!slot || (m as { answerFiled?: string }).answerFiled !== answerMark(slot)) return [];
+  const said = replies.filter((r) => r.kind !== 'ask' && !isTold(r) && answers(r)), before = said.filter((r) => r.at <= slot.at);
+  const own = before.at(-1) ?? said[0];
+  return said.filter((r) => r === own || (r.at <= slot.at && (r.from === 'answer' || (r.from === 'summary' && saysSummary(t, slot.text)))));
+}
+
 /** What the node's messages answer of his besides the request each is stored under (`also`: his messages by the reply), those he is through with (`heard`), and those with a task that has not answered yet (`others`). */
 interface Covered { also: ReadonlyMap<ThreadReply, readonly string[]>; heard: ReadonlySet<string>; others: ReadonlySet<string> }
 /** Every reply under a message of his that may answer one of his, with when that message was sent. A request read from a thread before numbers has its replies on no message. Pure. */
@@ -324,8 +339,9 @@ export function statusItemsOf(t: Status5Thread, { boxes: withBoxes = true }: { b
   const stood = standingAsk(v.replies, t);
   const boxes = v.messageIds.length ? v.messageIds : [OPENER_KEY];
   const { drawnIn } = withBoxes ? placesOf(byId, v, boxes) : NO_PLACES, his = hisIn.get(v) ?? [];
+  const slots = withBoxes ? his.flatMap((x) => { const on = inSlotOf(t, x, v.replies); return on.length ? [{ id: x.m.id, on }] : []; }) : [];
   // The boxes `r` is the answer of: those its words are drawn in, and those of his messages elsewhere it answers.
-  const saidIn = (r: ThreadReply): Pick<Served5, 'boxes' | 'elsewhere'> => { const here = drawnIn(r), elsewhere = (also.get(r) ?? []).filter((id) => !here.includes(id)); return { boxes: [...here, ...elsewhere], ...(elsewhere.length ? { elsewhere } : {}) }; };
+  const saidIn = (r: ThreadReply): Pick<Served5, 'boxes' | 'elsewhere'> => { const here = drawnIn(r), elsewhere = [...new Set([...(also.get(r) ?? []), ...slots.flatMap((s) => (s.on.includes(r) ? [s.id] : []))])].filter((id) => !here.includes(id)); return { boxes: [...here, ...elsewhere], ...(elsewhere.length ? { elsewhere } : {}) }; };
   const news = v.replies.filter((r) => !isTold(r));
   const its = opener && v === requests[0] && !hisOpener(opener) ? postAsk(v.round, v.replies, opener.from) : null;
   // Each box of his, before the node's words in it: he waits for an answer there until one says more than "on it", or he is through with it (coveredIn).

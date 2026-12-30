@@ -8,7 +8,8 @@ import { describe, expect, it } from 'vitest'
 import { leftOnPress, pressedOn } from '../../web/src/components/org/thread-pressed'
 import { headLeft } from '../../web/src/components/org/stay-head-part'
 import { heldHeadStatus } from '../../web/src/components/org/conversation-status'
-import { status5Of, type Status5Thread } from '../../src/core/org/thread-status5'
+import { answerMark } from '../../src/core/org/answer-mark'
+import { status5Of, statusItemsOf, type Status5Thread } from '../../src/core/org/thread-status5'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
 const T0 = Date.parse('2026-12-24T09:00:00.000Z')
@@ -183,5 +184,60 @@ describe('the head of a held card says what is left at his press', () => {
     expect(heldHeadStatus('decide', 'decide'), 'the server has not said it yet').toBe('decide')
     expect(heldHeadStatus('read', 'wip')).toBe('wip')
     expect(heldHeadStatus('read', null, 'wip'), 'his press still out').toBe('read')
+  })
+})
+
+/**
+ * He answered a decision in his own words, the agent replied, and he acknowledges that reply. His words carry no number of their own (`reactsTo`),
+ * and their answer slot is filed as a reply of the Request (`answerFiled`). Something else on the card was read as still his, so the box
+ * greyed alone, the server closed the card, and it was gone within a second with no Undo. The row is as the store writes it.
+ */
+describe('his Acknowledge of the reply to his own words on a decision', () => {
+  const HIS = 'tm-0a0000000022', ASKED = 'tm-0a0000000021', OAK = 'Oak is ordered.', at = (s: number) => new Date(T0 - 600_000 + s * 1000).toISOString()
+  type Slot = { text: string; at: string }
+  const row = (slot: Slot | undefined, o: { filed?: Slot; replies?: object[]; said?: string } = {}): OrgThread => ({
+    id: 'th-0a0000000020', title: 'The raised bed', state: 'answered', createdAt: at(0), updatedAt: at(30), reply: OAK, replyAt: at(30),
+    messages: [
+      { id: ASKED, at: at(0), text: 'Which wood for the bed?', via: 'chat', req: 1, round: 'A', replies: [
+        { name: 'A1', id: 'rp-0a0000000021', at: at(10), filedAt: at(10), kind: 'ask', from: 'ask', text: 'Both are dry.', ask: 'Larch or oak?', askId: 'ask-0a01', placed: true, acted: { at: at(20), how: 'reply', ended: true } },
+        ...(o.replies ?? []),
+        { name: 'A9', id: 'rp-0a0000000029', at: o.said ?? at(30), filedAt: at(31), kind: 'answer', from: 'answer', text: OAK, placed: true },
+      ] },
+      { id: HIS, at: at(20), text: 'The one that lasts, please', via: 'follow-up', reactsTo: { req: 1 }, re: ASKED, ...(slot ? { answer: slot, ...(o.filed ? { answerFiled: answerMark(o.filed) } : {}) } : {}) },
+    ],
+  }) as unknown as OrgThread
+  const SLOT = { text: OAK, at: at(30) }, NEXT = { text: 'Larch after all, oak is out.', at: at(40) }
+
+  it('leaves nothing, by the name of the reply: the slot that holds it is no second message', () => {
+    expect(leftOnPress(row(SLOT, { filed: SLOT }), [{ id: '#1 A9', at: SLOT.at }], T0)).toEqual({ status: 'done', his: false })
+    expect(leftOnPress(row(SLOT, { filed: SLOT }), [{ id: '#1 A9' }], T0).his).toBe(false)
+  })
+
+  it('leaves nothing, by the name of his message: the card that draws no Requests has the reply in the box of his words', () => {
+    expect(leftOnPress(row(SLOT, { filed: SLOT }), [{ id: HIS, at: SLOT.at }], T0)).toEqual({ status: 'done', his: false })
+    // Filed first by the line of that turn, its slot written as the turn ended.
+    expect(leftOnPress(row(SLOT, { filed: SLOT, said: at(28) }), [{ id: HIS, at: SLOT.at }], T0).his).toBe(false)
+  })
+
+  it('an answer kept in the slot alone is his to read still, whether none was filed or the one before it', () => {
+    const [none, before] = [row(NEXT), row(NEXT, { filed: SLOT })]
+    for (const t of [none, before]) expect(leftOnPress(t, [{ id: '#1 A9', at: SLOT.at }], T0).his).toBe(true)
+  })
+
+  // As the server reads the same press (tests/core/org/press-by-his-words.test.ts holds the two together).
+  it('an update before the reply stays his, but where the reply is what the card says now', () => {
+    const news = [{ name: 'A2', id: 'rp-0a0000000022', at: at(25), filedAt: at(25), kind: 'update', from: 'summary', text: 'The boards came in today.', placed: true }]
+    const t = row(SLOT, { filed: SLOT, replies: news }), other = { ...t, reply: 'The boards came in today.', replyAt: at(25) } as OrgThread
+    expect(leftOnPress(other, [{ id: HIS, at: SLOT.at }], T0)).toEqual({ status: 'read', his: true })
+    expect(leftOnPress(t, [{ id: HIS, at: SLOT.at }], T0)).toEqual({ status: 'done', his: false })
+  })
+
+  it('his message asks nothing of him: the reply is served as his to read in one box, the one of the Request', () => {
+    const t = row(SLOT, { filed: SLOT }), own = statusItemsOf(t as never).find((x) => x.key === 'rp-0a0000000029')!
+    expect(own.boxes).toEqual([ASKED, HIS])
+    expect(own.elsewhere).toEqual([HIS])
+    expect(status5Of(t as never, T0)).toMatchObject({ thread: 'read', boxes: { [ASKED]: 'read', [HIS]: 'acknowledged' } })
+    // Its words in no slot stand in no box of his: nothing to name there.
+    expect(statusItemsOf(row(undefined) as never).find((x) => x.key === 'rp-0a0000000029')).toMatchObject({ boxes: [ASKED] })
   })
 })

@@ -687,6 +687,9 @@ install with Threads on has it (`threads_requests` ended on, 2026-12-25).
   its place while he looks (`ack-stay-place.ts` stayUnread), and a line he opened keeps the message till he shuts it. The
   second is the options themselves (`decided-parts.tsx`), pressable in the line the decision folds to and on the card he
   picked on; the picks before the last are no messages of the card (`thread-repick.ts` changedPicks).
+  A reply to words of his that have no number (his typed answer to a decision) is filed under the Request and stands in their answer slot
+  (`answerFiled`): the status list names both boxes for it (`thread-status5.ts` inSlotOf), so a press by either name leaves on the page what it
+  leaves on the server (`tests/core/org/press-by-his-words.test.ts`).
   Whatever else on the card is unread or asks him, on every surface: a card whose decision alone is greyed is drawn as at his press,
   so its row carries where each pick goes on the live thread (`web/src/components/org/pick-change.ts`; 2026-12-27).
 - **What agents are taught** (stage 3d, 2026-12-10), only while it is in force with numbered
