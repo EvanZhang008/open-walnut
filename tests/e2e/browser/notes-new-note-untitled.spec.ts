@@ -277,57 +277,6 @@ test('New note opens an Untitled note at once, ready to type, and the file takes
       await soft.poll(() => readNote(request, lost), { timeout: 30_000 }).toContain('Fourth bird')
       await request.delete(notePath(lost))
     })
-
-    const text = async (p: string) => (await readNote(request, p))?.replace(/^---[\s\S]*?---\n/, '')
-    await test.step('the write fails without saying why, and another note has the name: the words get a name of their own', async () => {
-      const asked: string[] = []
-      const isWrite = (url: URL) => url.pathname === '/api/v1/notes'
-      await page.route(isWrite, async (route) => {
-        if (route.request().method() !== 'POST') { await route.fallback(); return }
-        asked.push(route.request().postDataJSON().path)
-        if (asked.length > 1) { await route.fallback(); return }
-        made.add(asked[0]!)
-        expect((await request.post('/api/v1/notes', { data: { path: asked[0], content: 'Someone else was here.\n' } })).status()).toBe(201)
-        await route.fulfill({ status: 500, json: { error: 'broken' } })
-      })
-      const words = `Fifth bird ${STAMP}`
-      made.add(`${words}.md`)
-      await page.getByTitle('New note', { exact: true }).click()
-      await page.keyboard.type(words)
-      await page.getByRole('button', { name: 'OK', exact: true }).click()
-      await soft.poll(() => text(`${words}.md`), { timeout: 20_000 }).toContain('Fifth')
-      soft(await text(asked[0]!)).toBe('Someone else was here.\n')
-      await page.unroute(isWrite)
-      expect((await request.delete(notePath(asked[0]!))).ok()).toBe(true)
-    })
-
-    await test.step('the list is behind: New note takes neither the name of the note open nor one whose words are still held', async () => {
-      const open = await newNote(page, () => page.getByTitle('New note', { exact: true }).click())
-      await expect(treeRow(page, open)).toBeVisible()
-      const now = await (await request.get(notePath(open))).json()
-      expect((await request.put(notePath(open), { data: { content: `${now.content}Someone else wrote here.\n`, expectedHash: now.contentHash } })).ok()).toBe(true)
-      await expect(editor(page)).toHaveText('Someone else wrote here.')
-      const listed = await (await request.get('/api/notes-v2')).text()
-      const held = Array.from({ length: 50 }, (_, n) => (n ? `Untitled ${n}.md` : 'Untitled.md')).find((p) => !listed.includes(`"${p}"`))!
-      await page.evaluate((p) => sessionStorage.setItem('walnut.notes.held-drafts', JSON.stringify({ [p]: { md: 'Deleted words', base: 'Deleted', hash: 'gone' } })), held)
-      await page.reload()
-      await expect(editor(page)).toHaveText('Someone else wrote here.')
-      await page.route((url) => url.pathname === '/api/notes-v2', async (route) => {
-        const answer = await route.fetch()
-        const { tree } = await answer.json() as { tree: Array<{ path: string }> }
-        await route.fulfill({ response: answer, json: { tree: tree.filter((node) => node.path !== open) } })
-      })
-      const other = `Sixth bird ${STAMP}.md`
-      made.add(other)
-      expect((await request.post('/api/v1/notes', { data: { path: other, content: 'Another page.\n' } })).status()).toBe(201)
-      await expect(treeRow(page, other)).toBeVisible()
-      await expect(treeRow(page, open)).toHaveCount(0)
-      const next = await newNote(page, () => page.getByTitle('New note', { exact: true }).click())
-      soft([open, held]).not.toContain(next)
-      await soft(editor(page)).toHaveText('')
-      soft(await text(open)).toBe('Someone else wrote here.\n')
-      for (const p of [open, next]) await request.delete(notePath(p))
-    })
   })
   // Give a stray save to the old path its chance: it must never come.
   await page.waitForTimeout(1500)
@@ -350,6 +299,58 @@ test('a title another note has gets the next number, and that note is untouched'
   await expect.poll(() => readNote(request, numbered), { timeout: 20_000 }).toContain(`# ${title}`)
   expect(await readNote(request, taken)).toContain('the other note')
   await expect(treeRow(page, numbered)).toBeVisible()
+
+  const soft = expect.configure({ soft: true })
+  const text = async (p: string) => (await readNote(request, p))?.replace(/^---[\s\S]*?---\n/, '')
+  await test.step('the write fails without saying why, and another note has the name: the words get a name of their own', async () => {
+    const asked: string[] = []
+    const isWrite = (url: URL) => url.pathname === '/api/v1/notes'
+    await page.route(isWrite, async (route) => {
+      if (route.request().method() !== 'POST') { await route.fallback(); return }
+      asked.push(route.request().postDataJSON().path)
+      if (asked.length > 1) { await route.fallback(); return }
+      made.add(asked[0]!)
+      expect((await request.post('/api/v1/notes', { data: { path: asked[0], content: 'Someone else was here.\n' } })).status()).toBe(201)
+      await route.fulfill({ status: 500, json: { error: 'broken' } })
+    })
+    const words = `Fifth bird ${STAMP}`
+    made.add(`${words}.md`)
+    await page.getByTitle('New note', { exact: true }).click()
+    await page.keyboard.type(words)
+    await page.getByRole('button', { name: 'OK', exact: true }).click()
+    await soft.poll(() => text(`${words}.md`), { timeout: 20_000 }).toContain('Fifth')
+    soft(await text(asked[0]!)).toBe('Someone else was here.\n')
+    await page.unroute(isWrite)
+    expect((await request.delete(notePath(asked[0]!))).ok()).toBe(true)
+  })
+
+  await test.step('the list is behind: New note takes neither the name of the note open nor one whose words are still held', async () => {
+    const open = await newNote(page, () => page.getByTitle('New note', { exact: true }).click())
+    await expect(treeRow(page, open)).toBeVisible()
+    const now = await (await request.get(notePath(open))).json()
+    expect((await request.put(notePath(open), { data: { content: `${now.content}Someone else wrote here.\n`, expectedHash: now.contentHash } })).ok()).toBe(true)
+    await expect(editor(page)).toHaveText('Someone else wrote here.')
+    const listed = await (await request.get('/api/notes-v2')).text()
+    const held = Array.from({ length: 50 }, (_, n) => (n ? `Untitled ${n}.md` : 'Untitled.md')).find((p) => !listed.includes(`"${p}"`))!
+    await page.evaluate((p) => sessionStorage.setItem('walnut.notes.held-drafts', JSON.stringify({ [p]: { md: 'Deleted words', base: 'Deleted', hash: 'gone' } })), held)
+    await page.reload()
+    await expect(editor(page)).toHaveText('Someone else wrote here.')
+    await page.route((url) => url.pathname === '/api/notes-v2', async (route) => {
+      const answer = await route.fetch()
+      const { tree } = await answer.json() as { tree: Array<{ path: string }> }
+      await route.fulfill({ response: answer, json: { tree: tree.filter((node) => node.path !== open) } })
+    })
+    const other = `Sixth bird ${STAMP}.md`
+    made.add(other)
+    expect((await request.post('/api/v1/notes', { data: { path: other, content: 'Another page.\n' } })).status()).toBe(201)
+    await expect(treeRow(page, other)).toBeVisible()
+    await expect(treeRow(page, open)).toHaveCount(0)
+    const next = await newNote(page, () => page.getByTitle('New note', { exact: true }).click())
+    soft([open, held]).not.toContain(next)
+    await soft(editor(page)).toHaveText('')
+    soft(await text(open)).toBe('Someone else wrote here.\n')
+    for (const p of [open, next]) await request.delete(notePath(p))
+  })
 })
 
 test('New note from a folder\'s menu makes it in that folder', async ({ page, request }) => {
