@@ -70,7 +70,7 @@ export { isSwitching, movingFrom, switchingFrom };
 import { settingPreflight, settingRefusal } from './engine-switch-setting.js';
 import { carryShortfall, fellThrough, guardsConversation, lossRefusal, moveShortfall, writesSummary, type Shortfall } from './engine-switch-loss.js';
 import { writeHandoffSummary, type HandoffSummary } from './handoff-summary.js';
-import { carriesRecords, carryForMove, carryRecordsWanted, notContinuedText, continuesOn, hostTookStart, stopInDoubtStart } from './engine-switch-records.js';
+import { carriesRecords, carryForMove, carryRecordsWanted, notContinuedText, continuesOn, continuesTranscript, hostTookStart, stopInDoubtStart } from './engine-switch-records.js';
 import { FIRST_STEP_LINK_WAIT_MS, MOVE_LINK_WAIT_MS, noLinkWait, withLinkWait } from '../transfer/link-wait.js';
 import { errClause, clause } from '../../utils/format.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
@@ -509,7 +509,7 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
   // Asked before the old session is touched; the run asks again (the host's CLI may have changed by then).
   if (move && req.sameConversation) {
     if (req.brief) throw new EngineSwitchError('A move either continues the same conversation or starts from a summary of it: leave out same_conversation or carry', 400, 'bad_carry');
-    const can = resolveEngine(old.engine) !== 'claude' || engine !== 'claude' ? { ok: false, why: 'only a Claude Code session continues in Claude Code' }
+    const can = !continuesTranscript(old.engine, engine) ? { ok: false, why: 'only a Claude Code session continues in Claude Code' }
       : lost ? { ok: false, why: `${oldHost} cannot be reached, and its transcript is there` } : await continuesOn(host, old);
     if (!can.ok) throw new EngineSwitchError(notContinuedText(host, can.why), 409, 'conversation_not_continued');
   }

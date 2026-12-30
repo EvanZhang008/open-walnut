@@ -17,7 +17,7 @@
  */
 import { log } from '../../logging/index.js';
 import type { EngineSwitchState, SessionEngine, SessionRecord } from '../types.js';
-import { resolveEngine } from '../agents/engine-registry.js';
+import { engineCaps, resolveEngine } from '../agents/engine-registry.js';
 import { interruptedByShutdown, isServerStopping, ServerStoppingError } from '../server-stopping.js';
 
 /**
@@ -39,9 +39,14 @@ export async function carryRecordsWanted(asked: boolean | undefined): Promise<bo
   }
 }
 
+/** Whether both engines keep their conversation in Claude Code's own transcript file, so one can go on in the other's. */
+export function continuesTranscript(from: SessionEngine | undefined, to: SessionEngine): boolean {
+  return [from, to].every((e) => engineCaps(resolveEngine(e)).historySource === 'provider-jsonl');
+}
+
 /** Whether this run of `state` carries them: a move between Claude Code sessions that asked for it. */
 export function carriesRecords(state: Pick<EngineSwitchState, 'move' | 'carry_records' | 'from_host_lost'>, from: SessionEngine | undefined, to: SessionEngine): boolean {
-  return !!state.move && !!state.carry_records && !state.from_host_lost && resolveEngine(from) === 'claude' && resolveEngine(to) === 'claude';
+  return !!state.move && !!state.carry_records && !state.from_host_lost && continuesTranscript(from, to);
 }
 
 /**

@@ -30,6 +30,7 @@ import path from 'node:path'
 import { BUN, HOST_KEY, waitFor, WINDOWS, sleep } from '../helpers/replica-cluster.js'
 import { gatewayCall, turnsWith, writeClusterLogs } from '../helpers/replica-cluster-reads.js'
 import { startHostJudgeCluster, type HostJudgeCluster } from '../helpers/host-judge-cluster.js'
+import { noise } from '../helpers/incompressible.js'
 import { hostJudgeSteps } from '../helpers/host-judge-steps.js'
 
 const RUN = !!BUN && process.platform !== 'win32'
@@ -38,7 +39,7 @@ type Row = Record<string, any>
 const FOLDER_WORDS = 'larch garden 4417'
 const TRIGGER_WORDS = 'The garden watch fired.'
 /** One long turn: three of them are more than a move's text may carry (60% of a 200k window). */
-const LONG = 'maple river notes '.repeat(7000)
+const LONG = noise(126_000)
 
 describe.skipIf(!RUN)('Main moves to another host and back in the same conversation, every piece a real process', () => {
   let h: HostJudgeCluster

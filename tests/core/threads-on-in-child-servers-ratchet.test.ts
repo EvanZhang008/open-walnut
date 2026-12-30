@@ -51,8 +51,8 @@ function code(src: string): string {
 
 /** A Threads route (never a Board's threads), a thread_* tool (thread_keeper is a listing role), a task's threads_on. */
 const USES_THREADS = /(?<!board)\/threads(?=[/'"`?])|\/thread-states\b|\/threads-kept\b|['"`]thread_(?!keeper\b)[a-z_]+['"`]|\bthreads_on\b/
-/** Threads chosen in a config a harness writes, or the run's experiments handed to the child. */
-const CHOOSES_THREADS = /\bthreads['"]?\s*:\s*(true|false)\b|\bevery_experiment['"]?\s*:\s*true\b|WALNUT_EXPERIMENTS_ON/
+/** Threads chosen in a config a harness writes (by key, or in the list a harness turns on), or the run's experiments handed to the child. */
+const CHOOSES_THREADS = /\bmacExperiments\s*:\s*\[[^\]]*['"]threads['"]|\bthreads['"]?\s*:\s*(true|false)\b|\bevery_experiment['"]?\s*:\s*true\b|WALNUT_EXPERIMENTS_ON/
 
 /** A spawned child with a Walnut home of its own: the helpers the two lists above must name. */
 function spawnsWalnutHome(src: string): boolean {

@@ -61,17 +61,14 @@ const under = (child: string, parent: string): string | null => {
  */
 export function isWalnutDataFolder(dir: string, host: string): boolean {
   const d = dir.replace(/\/+$/, '');
-  return /\/\.open-walnut$/.test(d) || (host === LOCAL_HOST && !!d && dataFolderPaths().includes(d));
+  return /\/\.open-walnut$/.test(d) || (host === LOCAL_HOST && !!d && DATA_FOLDER_PATHS.includes(d));
 }
 
 const inWalnutData = (dir: string, host: string): boolean =>
-  /\/\.open-walnut(\/|$)/.test(dir) || (host === LOCAL_HOST && dataFolderPaths().some((d) => under(dir, d) !== null));
+  /\/\.open-walnut(\/|$)/.test(dir) || (host === LOCAL_HOST && DATA_FOLDER_PATHS.some((d) => under(dir, d) !== null));
 
-/** This machine's data folder as it is named, and as its real path when it is a link (a session's folder may be recorded by either). */
-function dataFolderPaths(): string[] {
-  const named = WALNUT_HOME.replace(/\/+$/, '');
-  return fs.existsSync(named) ? [named, fs.realpathSync(named)] : [named];
-}
+/** This machine's data folder as it is named, and as its real path when it is a link (a session's folder may be recorded by either). Read once: it is asked per file. */
+const DATA_FOLDER_PATHS: readonly string[] = ((named) => (fs.existsSync(named) ? [named, fs.realpathSync(named)] : [named]))(WALNUT_HOME.replace(/\/+$/, ''));
 
 /** Why a folder is never copied whole: everyone on the machine works in it, or it is Walnut's own data (of which nothing rides at all). */
 export type Held = 'shared' | 'data';
