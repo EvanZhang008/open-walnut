@@ -1,6 +1,6 @@
 /**
  * cloudSend (POST /api/v1/sessions/:id/messages on a REPLICA) — the durable
- * relay path added for the 2026-08-13 phone-send data-loss family.
+ * relay path that keeps a message sent from a phone from being lost.
  *
  * Contract under test:
  *   1. Default path: ONE `session.message` bridge RPC carrying the stable
@@ -344,10 +344,10 @@ describe('direct fallback (old daemon / primary down)', () => {
     ['answers status with an error', { status: { ok: false, error: 'status: shutting down' } }],
     ['refuses the write before any byte', { status: { exists: true, alive: true }, send: { ok: false, error: 'send: a session of another Walnut' } }],
   ])('a host that %s, with no Mac behind it, HOLDS the send (202), never a 503 that loses it', async (_why, replies: Record<string, unknown>) => {
-    // 2026-11-25: with the Mac asleep, the phone's Action Button note to the CEO went this way
-    // (relay: "no primary server connected"; direct: the host refused it as another Walnut's
-    // session), and the 503 left the words nowhere. The host sent nothing, so the send is held
-    // for the Mac's relay (macLinkDown: the note names the Mac) and the sweep tries it later.
+    // With no primary connected, the relay answers "no primary server connected" and the direct
+    // path can be refused by the host (for example as another Walnut's session). A 503 here would
+    // leave the message stored nowhere. The host sent nothing, so the send is held for the Mac's
+    // relay (macLinkDown: the note names the Mac) and the sweep tries it later.
     bridgeRequestMock.mockImplementation(async (_host: string, cmd: string) => {
       switch (cmd) {
         case 'session.message': return { ok: false, error: 'session.message: no primary server connected' }
@@ -358,21 +358,21 @@ describe('direct fallback (old daemon / primary down)', () => {
     })
     // Its own id per case: the case before may still be writing what it knows of its send
     // (a sweep it started), and an outcome of the same id would steer this one.
-    const messageId = `qm-mobile-ceo${Math.random().toString(36).slice(2, 12)}`
+    const messageId = `qm-mobile-bed${Math.random().toString(36).slice(2, 12)}`
     const res = await request(createApp())
       .post(`/api/v1/sessions/${SID}/messages`)
-      .send({ text: 'note for the CEO', messageId })
+      .send({ text: 'water the beds', messageId })
     expect(res.status).toBe(202)
     expect(res.body).toMatchObject({ messageId, queued: true, waitingFor: '' })
     expect(callsByCmd()).not.toContain('appendUserMarker')
     const { listBankedSends } = await import('../../../src/core/send-queue.js')
     const rows = (await listBankedSends()).filter((op) => op.messageId === messageId)
     expect(rows).toHaveLength(1)
-    expect(rows[0]).toMatchObject({ provablyUnsent: true, macLinkDown: true, message: 'note for the CEO' })
+    expect(rows[0]).toMatchObject({ provablyUnsent: true, macLinkDown: true, message: 'water the beds' })
   })
 
   it('a held send another Walnut\'s session keeps out never holds the host\'s other sessions, and goes to the Mac once it is back', async () => {
-    // The CEO's note (SID, another Walnut's on this host) is held; a send to another session on
+    // The first note (SID, another Walnut's on this host) is held; a send to another session on
     // the same host, banked behind it, still goes by the direct path while the Mac is away.
     let macBack = false
     const relayed: string[] = []
@@ -391,7 +391,7 @@ describe('direct fallback (old daemon / primary down)', () => {
         default: throw new Error('unexpected command: ' + cmd)
       }
     })
-    const held = await request(createApp()).post(`/api/v1/sessions/${SID}/messages`).send({ text: 'note for the CEO', messageId: 'qm-mobile-ceo000000002' })
+    const held = await request(createApp()).post(`/api/v1/sessions/${SID}/messages`).send({ text: 'water the beds', messageId: 'qm-mobile-bed000000002' })
     expect(held.status).toBe(202)
     const queue = await import('../../../src/core/send-queue.js')
     await queue.enqueueSessionSend('other-sid-on-devbox', 'devbox', 'fix the build', 'qm-mobile-other0000001', null, { provablyUnsent: true })
@@ -399,11 +399,11 @@ describe('direct fallback (old daemon / primary down)', () => {
     await flushSendQueue('devbox')
     const sends = bridgeRequestMock.mock.calls.filter((c) => c[1] === 'send')
     expect(sends.map((c) => c[2].sid)).toEqual(['other-sid-on-devbox'])
-    expect((await queue.listBankedSends()).map((op) => op.messageId)).toEqual(['qm-mobile-ceo000000002'])
+    expect((await queue.listBankedSends()).map((op) => op.messageId)).toEqual(['qm-mobile-bed000000002'])
     // The Mac back: the held note goes through its queue, once, and never by the direct path.
     macBack = true
     await flushSendQueue('devbox')
-    expect(relayed).toEqual(['qm-mobile-ceo000000002'])
+    expect(relayed).toEqual(['qm-mobile-bed000000002'])
     expect(await queue.listBankedSends()).toEqual([])
     expect(bridgeRequestMock.mock.calls.filter((c) => c[1] === 'send' && c[2].sid === SID)).toEqual([])
   })

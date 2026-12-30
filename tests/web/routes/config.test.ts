@@ -242,7 +242,7 @@ describe('PUT /api/config', () => {
     const section = { witnesses: [{ id: 'w1', dir: '/srv/w1' }], machines: [{ id: 'm1', home: '/srv/a', standby_dir: '/srv/as', port: 3456 }] };
     await fs.writeFile(CONFIG_FILE, yaml.dump({ version: 1, experimental: { switchable_leader: true }, leader_switch: section }), 'utf-8');
     const remote = { 'x-walnut-origin': 'remote-http' };
-    const phone = await request(app).put('/api/config').set({ ...remote, 'x-test-device': 'evan-phone' }).send({ leader_switch: { back_window_hours: 12 } });
+    const phone = await request(app).put('/api/config').set({ ...remote, 'x-test-device': 'test-phone' }).send({ leader_switch: { back_window_hours: 12 } });
     expect([phone.status, phone.body.code]).toEqual([403, 'person_at_this_machine']);
     const console = await request(app).put('/api/config').set({ ...remote, 'x-test-device': 'console-m1', 'x-test-console': 'm1' }).send({ leader_switch: { back_window_hours: 12 } });
     expect(console.status).toBe(200);

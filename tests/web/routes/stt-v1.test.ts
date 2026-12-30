@@ -137,7 +137,7 @@ describe('POST /api/v1/stt/transcribe', () => {
   // attempts because a whisper server was restarting.
   it('keeps a non-decode engine failure on 503, and never shows the command line', async () => {
     transcribeAudio.mockRejectedValue(new Error(
-      'Command failed: ffmpeg -y -i /var/folders/ph/qftcnrr0000gn/T/voice-9f2.m4a -f wav -\n'
+      'Command failed: ffmpeg -y -i /var/folders/00/example0000gn/T/voice-000.m4a -f wav -\n'
       + 'ffmpeg version 8.0.1 Copyright (c) 2000-2025 the FFmpeg developers\n'
       + 'Segmentation fault: 11\n',
     ));
@@ -146,7 +146,7 @@ describe('POST /api/v1/stt/transcribe', () => {
       .send({ audio: 'aGVsbG8=', format: 'm4a' });
     expect(res.status).toBe(503);
     expect(res.body.error.code).toBe('stt_unavailable');
-    // The first cut shipped the exact string the sentence exists to kill: the
+    // The response must not carry the exact string the sentence exists to kill: the
     // first LINE of this dump is still a command invocation with a temp path.
     expect(res.body.error.message).toBe('Transcription failed');
     expect(res.body.error.message).not.toContain('ffmpeg');
@@ -215,11 +215,11 @@ describe('sttEngineNotice', () => {
     expect(sttEngineNotice('\n  \n')).toBe('Transcription failed');
   });
 
-  // "One line" is not the same as "readable". The first version of this function
-  // shipped the exact string it exists to remove, one line of it, to the phone.
+  // "One line" is not the same as "readable". A single line of raw command output
+  // is still the string this function exists to keep away from the phone.
   it('refuses a first line that is a command invocation or a path', () => {
     expect(sttEngineNotice(
-      'Command failed: ffmpeg -y -i /var/folders/ph/qftcnrr0000gn/T/voice-9f2.m4a -f wav -\nmore\n',
+      'Command failed: ffmpeg -y -i /var/folders/00/example0000gn/T/voice-000.m4a -f wav -\nmore\n',
     )).toBe('Transcription failed');
     expect(sttEngineNotice('ffprobe exited with code 1')).toBe('Transcription failed');
     expect(sttEngineNotice('spawn /opt/homebrew/bin/whisper ENOENT')).toBe('Transcription failed');

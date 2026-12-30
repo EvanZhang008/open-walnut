@@ -50,7 +50,7 @@ function textResult(text: string) {
   return { content: [{ type: 'text', text }], stopReason: 'end_turn' };
 }
 
-const body = { text: 'pay the invoice friday', timeZone: 'America/Los_Angeles' };
+const body = { text: 'water the beds friday', timeZone: 'America/Los_Angeles' };
 
 beforeEach(async () => {
   closeDb();
@@ -67,10 +67,10 @@ afterEach(async () => {
 
 describe('POST /api/tasks/quick-parse legs', () => {
   it('a parse whose LLM leg answers carries legs next to the fields', async () => {
-    sendMessageMock.mockResolvedValue(textResult('{"title":"Pay the invoice","due_date":"2026-10-02","priority":"important"}'));
+    sendMessageMock.mockResolvedValue(textResult('{"title":"Water the beds","due_date":"2026-10-02","priority":"important"}'));
     const res = await request(createApp()).post('/api/tasks/quick-parse').send(body);
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ title: 'Pay the invoice', due_date: '2026-10-02', priority: 'important' });
+    expect(res.body).toMatchObject({ title: 'Water the beds', due_date: '2026-10-02', priority: 'important' });
     expect(res.body.legs).toEqual({ classify: 'skipped', dates: 'ok' });
   });
 
@@ -78,7 +78,7 @@ describe('POST /api/tasks/quick-parse legs', () => {
     sendMessageMock.mockRejectedValue(new Error('model unavailable'));
     const res = await request(createApp()).post('/api/tasks/quick-parse').send(body);
     expect(res.status).toBe(200);
-    expect(res.body.title).toBe('pay the invoice friday');
+    expect(res.body.title).toBe('water the beds friday');
     expect(res.body).not.toHaveProperty('due_date');
     expect(res.body.legs).toEqual({ classify: 'skipped', dates: 'failed' });
   });
@@ -87,7 +87,7 @@ describe('POST /api/tasks/quick-parse legs', () => {
     config.agent.quick_parse = false;
     const res = await request(createApp()).post('/api/tasks/quick-parse').send(body);
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ title: 'pay the invoice friday', legs: { classify: 'skipped', dates: 'skipped' } });
+    expect(res.body).toEqual({ title: 'water the beds friday', legs: { classify: 'skipped', dates: 'skipped' } });
     expect(sendMessageMock).not.toHaveBeenCalled();
   });
 
@@ -100,13 +100,13 @@ describe('POST /api/tasks/quick-parse legs', () => {
 
 describe('POST /api/v1/tasks/quick-parse stays frozen', () => {
   it('answers the same fields with no legs, on both the parse and the disabled gate', async () => {
-    sendMessageMock.mockResolvedValue(textResult('{"title":"Pay the invoice","due_date":"2026-10-02"}'));
+    sendMessageMock.mockResolvedValue(textResult('{"title":"Water the beds","due_date":"2026-10-02"}'));
     const parsed = await request(createApp()).post('/api/v1/tasks/quick-parse').send(body);
     expect(parsed.status).toBe(200);
-    expect(parsed.body).toEqual({ title: 'Pay the invoice', due_date: '2026-10-02' });
+    expect(parsed.body).toEqual({ title: 'Water the beds', due_date: '2026-10-02' });
 
     config.agent.quick_parse = false;
     const gated = await request(createApp()).post('/api/v1/tasks/quick-parse').send(body);
-    expect(gated.body).toEqual({ title: 'pay the invoice friday' });
+    expect(gated.body).toEqual({ title: 'water the beds friday' });
   });
 });

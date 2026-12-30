@@ -6,7 +6,7 @@
  * be a path that exists. When the requested path can't be listed, the route
  * resolves it against the session's context (transcript / ancestors / git index /
  * find) and lists what it found. A dead-end `ENOENT: scandir` in the file tree
- * was the entire reported complaint, so "never answer with an errno when the
+ * gives the reader nothing to act on, so "never answer with an errno when the
  * session's own data can locate the file" is the contract here.
  *
  * Deliberately does NOT mock child_process (unlike files.test.ts, whose `open`
@@ -312,24 +312,24 @@ describe('GET /api/files/list — decorated + awkward paths', () => {
   });
 
   it('heals a path with spaces in its segments', async () => {
-    await writeFile('repo/docs/My Notes/H1 2026 Overview.md');
+    await writeFile('repo/docs/My Notes/B2 2026 Seed List.md');
     initRepo(path.join(tmp, 'repo'));
     // Two segments of context, so the honesty floor is satisfied and the spaced
     // directory is still found.
     const res = await request(createApp()).get('/api/files/list').query({
-      path: path.join(tmp, 'repo/My Notes/H1 2026 Overview.md'),
+      path: path.join(tmp, 'repo/My Notes/B2 2026 Seed List.md'),
       cwd: path.join(tmp, 'repo'),
     });
     expect(res.status).toBe(200);
     expect(res.body.path).toBe(path.join(tmp, 'repo/docs/My Notes'));
-    expect(res.body.selectedFile).toBe('H1 2026 Overview.md');
+    expect(res.body.selectedFile).toBe('B2 2026 Seed List.md');
   });
 
   it('will NOT guess a single-segment directory name (honesty floor)', async () => {
     // `My Notes` alone carries no context, and a directory reference with no
     // parent could match anywhere — reporting a guess as found is the failure
     // mode this floor exists to prevent.
-    await writeFile('repo/docs/My Notes/H1 2026 Overview.md');
+    await writeFile('repo/docs/My Notes/B2 2026 Seed List.md');
     initRepo(path.join(tmp, 'repo'));
     const res = await request(createApp()).get('/api/files/list').query({
       path: path.join(tmp, 'repo/My Notes'),

@@ -159,7 +159,7 @@ describe('GET /api/memory/telemetry', () => {
     const app = createApp();
     const put = await request(app)
       .put('/api/memory/user')
-      .send({ content: '# USER.md\n\n## Time Zone\n\nUser works in the Pacific time zone.\n' });
+      .send({ content: '# USER.md\n\n## Seed List\n\nUser keeps the garden seed list in alphabetical order.\n' });
     expect(put.status).toBe(200);
 
     const res = await request(app).get('/api/memory/telemetry');

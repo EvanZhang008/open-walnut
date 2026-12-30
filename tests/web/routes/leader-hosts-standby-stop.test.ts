@@ -139,13 +139,13 @@ describe('POST /api/leader-hosts/setup/takeover-off', () => {
   })
 
   it('the old leader\'s window through its console turns it off; a phone\'s device does not', async () => {
-    const phone = await takeoverOff({ ...PHONE, 'x-test-device': 'evan-phone' }, { host: 'cloud-box' })
+    const phone = await takeoverOff({ ...PHONE, 'x-test-device': 'test-phone' }, { host: 'cloud-box' })
     expect([phone.status, phone.body.code, stored().leader_switch.takeover.enabled]).toEqual([403, 'not_on_this_machine', true])
     const consoleOfB = await takeoverOff({ ...PHONE, 'x-test-device': 'console-machine-b', 'x-test-console': 'machine-b' }, { host: 'cloud-box' })
     expect([consoleOfB.status, consoleOfB.body.code, stored().leader_switch.takeover.enabled]).toEqual([409, 'takeover_unconfirmed', false])
     // Its page acts too.
     expect((await request(app()).get('/api/leader-hosts').set({ ...PHONE, 'x-test-device': 'console-machine-b', 'x-test-console': 'machine-b' })).body.canAct).toBe(true)
-    expect((await request(app()).get('/api/leader-hosts').set({ ...PHONE, 'x-test-device': 'evan-phone' })).body.canAct).toBe(false)
+    expect((await request(app()).get('/api/leader-hosts').set({ ...PHONE, 'x-test-device': 'test-phone' })).body.canAct).toBe(false)
   })
 
   it('the console reaches only the takeover\'s settings and the stop: every other setup route stays this machine\'s', async () => {
@@ -204,7 +204,7 @@ describe('POST /api/leader-hosts/setup/takeover-limits', () => {
     await updateConfig({ experimental: { switchable_leader: false } } as never)
     expect((await limits({}, { afterS: 1_800 })).status).toBe(404)
     await updateConfig({ experimental: { switchable_leader: true } } as never)
-    expect([(await limits(PHONE, { afterS: 1_800 })).status, (await limits({ ...PHONE, 'x-test-device': 'evan-phone' }, { afterS: 1_800 })).body.code]).toEqual([403, 'not_on_this_machine'])
+    expect([(await limits(PHONE, { afterS: 1_800 })).status, (await limits({ ...PHONE, 'x-test-device': 'test-phone' }, { afterS: 1_800 })).body.code]).toEqual([403, 'not_on_this_machine'])
     expect((await limits(SESSION, { afterS: 1_800 })).body.code).toBe('person_at_this_machine')
     expect(stored().leader_switch.takeover).toEqual(TAKEOVER_ON)
   })

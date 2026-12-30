@@ -48,28 +48,28 @@ describe('GET /api/favorites', () => {
 describe('Project favorites', () => {
   it('POST adds a project favorite', async () => {
     const app = createApp();
-    const res = await request(app).post('/api/favorites/projects/HomeLab');
+    const res = await request(app).post('/api/favorites/projects/SeedList');
 
     expect(res.status).toBe(200);
-    expect(res.body.projects).toContain('HomeLab');
+    expect(res.body.projects).toContain('SeedList');
   });
 
   it('adding same project twice is idempotent', async () => {
     const app = createApp();
-    await request(app).post('/api/favorites/projects/HomeLab');
-    const res = await request(app).post('/api/favorites/projects/HomeLab');
+    await request(app).post('/api/favorites/projects/SeedList');
+    const res = await request(app).post('/api/favorites/projects/SeedList');
 
     expect(res.status).toBe(200);
-    expect(res.body.projects.filter((p: string) => p === 'HomeLab')).toHaveLength(1);
+    expect(res.body.projects.filter((p: string) => p === 'SeedList')).toHaveLength(1);
   });
 
   it('DELETE removes a project favorite', async () => {
     const app = createApp();
-    await request(app).post('/api/favorites/projects/HomeLab');
-    const res = await request(app).delete('/api/favorites/projects/HomeLab');
+    await request(app).post('/api/favorites/projects/SeedList');
+    const res = await request(app).delete('/api/favorites/projects/SeedList');
 
     expect(res.status).toBe(200);
-    expect(res.body.projects).not.toContain('HomeLab');
+    expect(res.body.projects).not.toContain('SeedList');
   });
 
   it('deleting non-existent favorite is safe', async () => {
@@ -80,32 +80,32 @@ describe('Project favorites', () => {
 
   it('multiple projects can be favorited', async () => {
     const app = createApp();
-    await request(app).post('/api/favorites/projects/HomeLab');
-    await request(app).post('/api/favorites/projects/Taxes');
-    await request(app).post('/api/favorites/projects/Travel');
+    await request(app).post('/api/favorites/projects/SeedList');
+    await request(app).post('/api/favorites/projects/Garden');
+    await request(app).post('/api/favorites/projects/Bakery');
 
     const res = await request(app).get('/api/favorites');
     expect(res.body.projects).toHaveLength(3);
-    expect(res.body.projects).toContain('HomeLab');
-    expect(res.body.projects).toContain('Taxes');
-    expect(res.body.projects).toContain('Travel');
+    expect(res.body.projects).toContain('SeedList');
+    expect(res.body.projects).toContain('Garden');
+    expect(res.body.projects).toContain('Bakery');
   });
 
   it('handles URL-encoded project names', async () => {
     const app = createApp();
-    const res = await request(app).post('/api/favorites/projects/AI%20Eureka');
+    const res = await request(app).post('/api/favorites/projects/Paper%20Boats');
 
     expect(res.status).toBe(200);
-    expect(res.body.projects).toContain('AI Eureka');
+    expect(res.body.projects).toContain('Paper Boats');
   });
 
   // Project identity is case-INSENSITIVE (task_projects is NOCASE), so the
-  // favorites list must be too — otherwise "HomeLab" and "homelab" both persist
+  // favorites list must be too. Otherwise "SeedList" and "seedlist" both persist
   // and the star toggle looks dead on whichever spelling isn't stored.
   it('POST is idempotent across case (no differently-cased duplicate)', async () => {
     const app = createApp();
-    await request(app).post('/api/favorites/projects/HomeLab');
-    const res = await request(app).post('/api/favorites/projects/homelab');
+    await request(app).post('/api/favorites/projects/SeedList');
+    const res = await request(app).post('/api/favorites/projects/seedlist');
 
     expect(res.status).toBe(200);
     expect(res.body.projects).toHaveLength(1);
@@ -113,8 +113,8 @@ describe('Project favorites', () => {
 
   it('DELETE matches case-insensitively', async () => {
     const app = createApp();
-    await request(app).post('/api/favorites/projects/HomeLab');
-    const res = await request(app).delete('/api/favorites/projects/HOMELAB');
+    await request(app).post('/api/favorites/projects/SeedList');
+    const res = await request(app).delete('/api/favorites/projects/SEEDLIST');
 
     expect(res.status).toBe(200);
     expect(res.body.projects).toEqual([]);
@@ -188,15 +188,15 @@ describe('Note favorites', () => {
 describe('Mixed favorites', () => {
   it('project and note favorites are independent', async () => {
     const app = createApp();
-    await request(app).post('/api/favorites/projects/HomeLab');
+    await request(app).post('/api/favorites/projects/SeedList');
     await request(app).post('/api/favorites/notes').send({ path: 'PARA/foo.md' });
 
     const res = await request(app).get('/api/favorites');
-    expect(res.body.projects).toEqual(['HomeLab']);
+    expect(res.body.projects).toEqual(['SeedList']);
     expect(res.body.notes).toEqual(['PARA/foo.md']);
 
     // Deleting a project favorite doesn't affect notes
-    await request(app).delete('/api/favorites/projects/HomeLab');
+    await request(app).delete('/api/favorites/projects/SeedList');
     const res2 = await request(app).get('/api/favorites');
     expect(res2.body.projects).toEqual([]);
     expect(res2.body.notes).toEqual(['PARA/foo.md']);
@@ -204,13 +204,13 @@ describe('Mixed favorites', () => {
 
   it('favorites persist to config and survive re-reads', async () => {
     const app = createApp();
-    await request(app).post('/api/favorites/projects/HomeLab');
+    await request(app).post('/api/favorites/projects/SeedList');
     await request(app).post('/api/favorites/notes').send({ path: 'PARA/foo.md' });
 
     // Create fresh app instance to force config re-read
     const app2 = createApp();
     const res = await request(app2).get('/api/favorites');
-    expect(res.body.projects).toEqual(['HomeLab']);
+    expect(res.body.projects).toEqual(['SeedList']);
     expect(res.body.notes).toEqual(['PARA/foo.md']);
   });
 });

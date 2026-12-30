@@ -199,18 +199,18 @@ describe('POST /api/sessions/quick-start — project param', () => {
   });
 
   it("a folder-derived name another folder owns is re-decided from the launch folder", async () => {
-    // 2026-09-28: a team folder inside a shared checkout landed in the
-    // checkout's project. An older window can still send that parent's name.
+    // A team folder inside a shared checkout must not land in the checkout's
+    // project. An older window can still send that parent's name.
     const app = createApp();
-    await ensureProject('Hub Agent', 'local');
-    await setProjectMetadata('Hub Agent', { default_cwd: '/work/hub' });
+    await ensureProject('Seed List', 'local');
+    await setProjectMetadata('Seed List', { default_cwd: '/work/garden' });
     const res = await request(app).post('/api/sessions/quick-start')
-      .send({ cwd: '/work/hub/teams/coral', message: 'go', project: 'Hub Agent', projectFromFolder: true });
+      .send({ cwd: '/work/garden/teams/coral', message: 'go', project: 'Seed List', projectFromFolder: true });
 
     expect(res.status).toBe(200);
     expect((await getTask(res.body.taskId)).project).toBe('coral');
-    expect((await getProjectMetadata('coral'))?.default_cwd).toBe('/work/hub/teams/coral');
-    expect((await getProjectMetadata('Hub Agent'))?.default_cwd).toBe('/work/hub');
+    expect((await getProjectMetadata('coral'))?.default_cwd).toBe('/work/garden/teams/coral');
+    expect((await getProjectMetadata('Seed List'))?.default_cwd).toBe('/work/garden');
   });
 
   it('two folders with the same name get two projects, each its own on the next launch', async () => {

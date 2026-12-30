@@ -7,9 +7,9 @@
  *   1. No model call. On a CLI provider each one spawns a whole `claude -p` and
  *      blows the 10s abort in quick-task-parse.ts, so a disabled parse that still
  *      reached the model would keep the exact cost the flag exists to remove.
- *   2. No project digest. buildProjectDigest walks EVERY task (6,431 on the real
- *      board) on the one event loop every route shares, and its output only ever
- *      feeds the prompt — so a gate placed after it would still pay for a prompt
+ *   2. No project digest. buildProjectDigest walks EVERY task on the board, on
+ *      the one event loop every route shares, and its output only ever feeds
+ *      the prompt, so a gate placed after it would still pay for a prompt
  *      it never sends. The gate has to come first, and this pins that ordering.
  *
  * The enabled path lives in tasks-quick-parse.test.ts.
@@ -68,17 +68,17 @@ describe('POST /api/tasks/quick-parse — not opted in', () => {
   it('answers the sentence itself without calling a model, when the flag is unset', async () => {
     const res = await request(createApp())
       .post('/api/tasks/quick-parse')
-      .send({ text: 'file my tax tomorrow at 10am pinned focus important', ...validBody });
+      .send({ text: 'water the beds tomorrow at 10am pinned focus important', ...validBody });
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ title: 'file my tax tomorrow at 10am pinned focus important', legs: NO_LEGS });
+    expect(res.body).toEqual({ title: 'water the beds tomorrow at 10am pinned focus important', legs: NO_LEGS });
     expect(sendMessageMock).not.toHaveBeenCalled();
   });
 
   it('does not build the project digest — the gate runs BEFORE the all-tasks walk', async () => {
     const res = await request(createApp())
       .post('/api/tasks/quick-parse')
-      .send({ text: 'ship the release notes on friday', ...validBody });
+      .send({ text: 'sort the seed list on friday', ...validBody });
 
     expect(res.status).toBe(200);
     expect(buildProjectDigestMock).not.toHaveBeenCalled();
@@ -89,10 +89,10 @@ describe('POST /api/tasks/quick-parse — not opted in', () => {
 
     const res = await request(createApp())
       .post('/api/tasks/quick-parse')
-      .send({ text: 'call the dentist next tuesday', ...validBody });
+      .send({ text: 'label the shelves next tuesday', ...validBody });
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ title: 'call the dentist next tuesday', legs: NO_LEGS });
+    expect(res.body).toEqual({ title: 'label the shelves next tuesday', legs: NO_LEGS });
     expect(sendMessageMock).not.toHaveBeenCalled();
     expect(buildProjectDigestMock).not.toHaveBeenCalled();
   });
@@ -100,7 +100,7 @@ describe('POST /api/tasks/quick-parse — not opted in', () => {
   it('invents no fields: only a title comes back, never a date/project/tier guess', async () => {
     const res = await request(createApp())
       .post('/api/tasks/quick-parse')
-      .send({ text: 'book the Kyoto flights tomorrow 10am urgent', ...validBody });
+      .send({ text: 'repaint the garden shed tomorrow 10am urgent', ...validBody });
 
     expect(Object.keys(res.body)).toEqual(['title', 'legs']);
     expect(res.body).not.toHaveProperty('due_date');
@@ -133,16 +133,16 @@ describe('POST /api/tasks/quick-parse — not opted in', () => {
   it('turns back on when the user opts in, so the flag is a switch and not a removal', async () => {
     await updateConfig({ agent: { quick_parse: true } });
     sendMessageMock.mockResolvedValue({
-      content: [{ type: 'text', text: '{"title":"File my tax"}' }],
+      content: [{ type: 'text', text: '{"title":"Water the beds"}' }],
       stopReason: 'end_turn',
     });
 
     const res = await request(createApp())
       .post('/api/tasks/quick-parse')
-      .send({ text: 'file my tax tomorrow', ...validBody });
+      .send({ text: 'water the beds tomorrow', ...validBody });
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ title: 'File my tax', legs: { classify: 'skipped', dates: 'ok' } });
+    expect(res.body).toEqual({ title: 'Water the beds', legs: { classify: 'skipped', dates: 'ok' } });
     expect(sendMessageMock).toHaveBeenCalledOnce();
     expect(buildProjectDigestMock).toHaveBeenCalledOnce();
   });

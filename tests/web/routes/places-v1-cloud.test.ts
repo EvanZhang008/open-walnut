@@ -58,7 +58,7 @@ function app(credential: 'device' | 'api_key' = 'device') {
   return server
 }
 
-const visit = { id: 'v-1', arrival: '2026-10-03T09:00:00+01:00', lat: 38.7, lon: -9.1 }
+const visit = { id: 'v-1', arrival: '2030-01-01T00:00:00+00:00', lat: 10.5, lon: -30.5 }
 const noStoreOnDisk = () => expect(fs.existsSync(path.join(constants.home, 'places'))).toBe(false)
 
 beforeEach(() => { bridgeRequestMock.mockReset() })
@@ -66,7 +66,7 @@ beforeEach(() => { bridgeRequestMock.mockReset() })
 describe('/api/v1/places on a REPLICA', () => {
   it('relays a sync to the primary and passes its answer through', async () => {
     bridgeRequestMock.mockResolvedValue({ ok: true, result: { status: 200, body: { accepted: 1, inserted: 1, updated: 0, rejected: 0 } } })
-    const res = await request(app()).post('/api/v1/places/sync').send({ tz: 'Europe/Lisbon', visits: [visit] })
+    const res = await request(app()).post('/api/v1/places/sync').send({ tz: 'Etc/UTC', visits: [visit] })
     expect(res.status).toBe(200)
     expect(res.body).toEqual({ accepted: 1, inserted: 1, updated: 0, rejected: 0 })
     const [alias, command, payload] = bridgeRequestMock.mock.calls[0]!

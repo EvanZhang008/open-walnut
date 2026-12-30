@@ -203,13 +203,13 @@ describe('POST /api/tasks/batch/plugin-field', () => {
 
     const res = await request(app)
       .post('/api/tasks/batch/plugin-field')
-      .send({ task_ids: [a, 'no-such-task', b, a], pluginId: 'tracker', key: 'sprint', value: 'Oct 6 - Oct 17' });
+      .send({ task_ids: [a, 'no-such-task', b, a], pluginId: 'tracker', key: 'sprint', value: 'Jan 1 - Jan 14' });
 
     expect(res.status).toBe(200);
     expect(res.body.changed.map((t: { id: string }) => t.id)).toEqual([a, b]);
     expect(res.body.failed).toEqual([{ id: 'no-such-task', ok: false, error: 'not_found' }]);
-    expect((await getTask(a)).sprint).toBe('Oct 6 - Oct 17');
-    expect((await getTask(b)).sprint).toBe('Oct 6 - Oct 17');
+    expect((await getTask(a)).sprint).toBe('Jan 1 - Jan 14');
+    expect((await getTask(b)).sprint).toBe('Jan 1 - Jan 14');
 
     const cleared = await request(app)
       .post('/api/tasks/batch/plugin-field')

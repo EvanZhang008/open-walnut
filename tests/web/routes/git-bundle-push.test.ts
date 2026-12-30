@@ -1,10 +1,10 @@
 /**
- * Chunked bundle push channel — E2E through a REAL server (T65).
+ * Chunked bundle push channel: E2E through a REAL server.
  *
- * Why this channel exists: endpoint-security TLS filters on some client
- * machines corrupt long sustained HTTPS uploads, so `git push` of a pack past
- * ~25MB dies mid-stream while small requests always survive. The channel
- * splits a git bundle into chunks, one HTTP request per chunk, and the hub
+ * Why this channel exists: a long sustained HTTPS upload can be cut off or
+ * corrupted on an unreliable network path, so `git push` of a large pack may
+ * fail mid-stream where small requests succeed. The channel splits a git
+ * bundle into chunks, one HTTP request per chunk, and the hub
  * reassembles + verifies + CAS-updates the ref.
  *
  * These tests run the FULL wire path: real startServer (CLOUD_MODE), real

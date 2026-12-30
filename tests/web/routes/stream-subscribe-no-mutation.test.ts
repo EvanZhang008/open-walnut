@@ -5,7 +5,7 @@
  * based on a stale DB record — clobbering a just-fired markStreaming from a
  * fresh resume within ~20ms.
  *
- * Root cause log (session 8953f3e8 on clouddev, 2026-04-29T05:54:28):
+ * Root cause log (session ab0141cd on clouddev, 2026-04-29T05:54:28):
  *   .643  markStreaming
  *   .644  RPC session:stream-subscribe  (frontend resubscribed)
  *   .662  markDone wasStreaming=true blocksRetained=0  ← BUG

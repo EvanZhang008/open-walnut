@@ -389,7 +389,7 @@ describe('GET /api/notes-v2/attachment', () => {
   });
 
   it('uses ?note= to pick the copy nearest the embedding note', async () => {
-    for (const folder of ['finance', 'health']) {
+    for (const folder of ['bakery', 'garden']) {
       await fs.mkdir(path.join(NOTES_DIR, folder, '_attachment'), { recursive: true });
       await fs.writeFile(
         path.join(NOTES_DIR, folder, '_attachment', 'image.jpg'), folder.toUpperCase(),
@@ -397,15 +397,15 @@ describe('GET /api/notes-v2/attachment', () => {
     }
 
     const app = createApp();
-    const health = await request(app)
+    const garden = await request(app)
       .get('/api/notes-v2/attachment')
-      .query({ path: 'image.jpg', note: 'health/Checkup.md' });
-    const finance = await request(app)
+      .query({ path: 'image.jpg', note: 'garden/Seeds.md' });
+    const bakery = await request(app)
       .get('/api/notes-v2/attachment')
-      .query({ path: 'image.jpg', note: 'finance/Taxes.md' });
+      .query({ path: 'image.jpg', note: 'bakery/Ovens.md' });
 
-    expect(health.body.toString()).toBe('HEALTH');
-    expect(finance.body.toString()).toBe('FINANCE');
+    expect(garden.body.toString()).toBe('GARDEN');
+    expect(bakery.body.toString()).toBe('BAKERY');
   });
 });
 

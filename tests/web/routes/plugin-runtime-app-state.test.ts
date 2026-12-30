@@ -38,8 +38,8 @@ const apiBase = () => `http://localhost:${port}/api/v1`
 
 function pluginApp(state: PluginLifecycleRecord['state'] = 'active', cloudMode = false) {
   const registry = new IntegrationRegistry()
-  registry.register('practice', createMockPlugin({ id: 'practice', name: 'Practice' }))
-  const records: PluginLifecycleRecord[] = [{ id: 'practice', name: 'Practice', state, builtin: false, failureCount: 0 }]
+  registry.register('boat-race', createMockPlugin({ id: 'boat-race', name: 'Boat Race' }))
+  const records: PluginLifecycleRecord[] = [{ id: 'boat-race', name: 'Boat Race', state, builtin: false, failureCount: 0 }]
   const app = express()
   app.use(express.json({ limit: '15mb' }))
   app.use('/api/plugin-runtime', createPluginRuntimeRouter({
@@ -57,9 +57,9 @@ function pluginApp(state: PluginLifecycleRecord['state'] = 'active', cloudMode =
 let seq = 0
 async function seedSession() {
   seq += 1
-  const { task } = await addTask({ title: `Mock interview ${seq}`, project: 'Interview Practice' })
+  const { task } = await addTask({ title: `Fold boat ${seq}`, project: 'Paper Boat Race' })
   const sid = `33333333-4444-5555-6666-${String(seq).padStart(12, '0')}`
-  await createSessionRecord(sid, task.id, 'Interview Practice', '/tmp/ws', { title: task.title })
+  await createSessionRecord(sid, task.id, 'Paper Boat Race', '/tmp/ws', { title: task.title })
   return { taskId: task.id, sid }
 }
 
@@ -87,31 +87,31 @@ describe('publishing app state over HTTP', () => {
   it('an active plugin publishes; the session reads it whole; DELETE takes it away', async () => {
     const { taskId, sid } = await seedSession()
     const app = pluginApp()
-    const published = await request(app).post('/api/plugin-runtime/practice/app-state')
-      .send({ taskId, state: { level: 2, files: { 'solution.py': 'x = 1' } }, label: 'Interview Practice', note: 'No spoilers.' })
+    const published = await request(app).post('/api/plugin-runtime/boat-race/app-state')
+      .send({ taskId, state: { level: 2, files: { 'boat.py': 'x = 1' } }, label: 'Paper Boat Race', note: 'Keep the winner secret.' })
       .expect(200)
     expect(published.body).toEqual({ version: expect.any(Number), kept: true })
 
     const read = await meAppState(sid)
     expect(read).toMatchObject({
       taskId,
-      states: [{ plugin: 'practice', label: 'Interview Practice', note: 'No spoilers.', state: { level: 2, files: { 'solution.py': 'x = 1' } } }],
+      states: [{ plugin: 'boat-race', label: 'Paper Boat Race', note: 'Keep the winner secret.', state: { level: 2, files: { 'boat.py': 'x = 1' } } }],
     })
 
-    await request(app).delete(`/api/plugin-runtime/practice/app-state/${encodeURIComponent(taskId)}`).expect(200, { ok: true })
+    await request(app).delete(`/api/plugin-runtime/boat-race/app-state/${encodeURIComponent(taskId)}`).expect(200, { ok: true })
     expect((await meAppState(sid)).states).toEqual([])
   })
 
   it('the label defaults to the plugin name', async () => {
     const { taskId, sid } = await seedSession()
-    await request(pluginApp()).post('/api/plugin-runtime/practice/app-state').send({ taskId, state: { a: 1 } }).expect(200)
-    expect((await meAppState(sid)).states[0]).toMatchObject({ label: 'Practice' })
+    await request(pluginApp()).post('/api/plugin-runtime/boat-race/app-state').send({ taskId, state: { a: 1 } }).expect(200)
+    expect((await meAppState(sid)).states[0]).toMatchObject({ label: 'Boat Race' })
   })
 
   it('refuses what it cannot keep, with a status the App can act on', async () => {
     const { taskId } = await seedSession()
     const app = pluginApp()
-    const post = (body: Record<string, unknown>) => request(app).post('/api/plugin-runtime/practice/app-state').send(body)
+    const post = (body: Record<string, unknown>) => request(app).post('/api/plugin-runtime/boat-race/app-state').send(body)
     expect((await post({ taskId: 'mt-missing', state: { a: 1 } })).status).toBe(404)
     expect((await post({ taskId, state: [1] })).status).toBe(400)
     expect((await post({ taskId, state: { a: 1 }, mode: 'loud' })).status).toBe(400)
@@ -123,9 +123,9 @@ describe('publishing app state over HTTP', () => {
 
   it('a plugin that is not active cannot publish; a replica keeps nothing', async () => {
     const { taskId, sid } = await seedSession()
-    await request(pluginApp('disabled')).post('/api/plugin-runtime/practice/app-state').send({ taskId, state: { a: 1 } }).expect(404)
+    await request(pluginApp('disabled')).post('/api/plugin-runtime/boat-race/app-state').send({ taskId, state: { a: 1 } }).expect(404)
     await request(pluginApp('active')).post('/api/plugin-runtime/other/app-state').send({ taskId, state: { a: 1 } }).expect(404)
-    const replica = await request(pluginApp('active', true)).post('/api/plugin-runtime/practice/app-state').send({ taskId, state: { a: 1 } }).expect(200)
+    const replica = await request(pluginApp('active', true)).post('/api/plugin-runtime/boat-race/app-state').send({ taskId, state: { a: 1 } }).expect(200)
     expect(replica.body).toEqual({ version: 0, kept: false })
     expect((await meAppState(sid)).states).toEqual([])
   })
@@ -136,8 +136,8 @@ describe('the app_state op', () => {
     const mine = await seedSession()
     const other = await seedSession()
     const app = pluginApp()
-    await request(app).post('/api/plugin-runtime/practice/app-state').send({ taskId: mine.taskId, state: { mine: true } }).expect(200)
-    await request(app).post('/api/plugin-runtime/practice/app-state').send({ taskId: other.taskId, state: { other: true } }).expect(200)
+    await request(app).post('/api/plugin-runtime/boat-race/app-state').send({ taskId: mine.taskId, state: { mine: true } }).expect(200)
+    await request(app).post('/api/plugin-runtime/boat-race/app-state').send({ taskId: other.taskId, state: { other: true } }).expect(200)
 
     const r = await executeOp('app_state', {}, { apiBase: apiBase(), callerSid: mine.sid, origin: LOCAL_ORIGIN })
     expect(r.ok, JSON.stringify(r)).toBe(true)

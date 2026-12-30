@@ -107,20 +107,20 @@ afterEach(async () => {
 describe('POST /api/sessions/quick-start: ownTaskDir', () => {
   it('a new task with no folder starts in its own task directory, made and recorded as its folder', async () => {
     const res = await request(createApp()).post('/api/sessions/quick-start')
-      .send({ cwd: '', message: 'Find the receipt for order 40917', ownTaskDir: true, taskMeta: { pinTier: 'focus' } });
+      .send({ cwd: '', message: 'Print the shelf labels for row 10001', ownTaskDir: true, taskMeta: { pinTier: 'focus' } });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     const taskId = String(res.body.taskId);
     const dir = path.join(tmpRoot, 'tasks', taskId);
     expect((await fs.stat(dir)).isDirectory()).toBe(true);
     const task = await getTask(taskId);
     expect(task.cwd).toBe(dir);
-    // Named by the person's words, not by its folder (review round 5).
-    expect(task.title).toBe('Find the receipt for order 40917');
+    // Named by the person's words, not by its folder.
+    expect(task.title).toBe('Print the shelf labels for row 10001');
     expect(res.body.sessionId).toBeTruthy();
   });
 
   it('long words are cut to a row\'s length, from their first line', async () => {
-    const long = 'Compare the three internet plans for the new office and pick the cheapest one that has a static address\nthen book the install';
+    const long = 'Compare the three seed lists for the village garden and pick the shortest one that has a climbing bean\nthen water the beds';
     const a = await request(createApp()).post('/api/sessions/quick-start').send({ cwd: '', message: long, ownTaskDir: true });
     expect(a.status, JSON.stringify(a.body)).toBe(200);
     const t = await getTask(String(a.body.taskId));
@@ -145,8 +145,8 @@ describe('POST /api/sessions/quick-start: ownTaskDir', () => {
   });
 
   it('a new task from the home folder reads naturally at once: the person\'s words, filed under "Home"', async () => {
-    // 2026-11-10 review: a new user's New task from the default folder (~) read "New project: ~" and
-    // "Session: <their user name>" until a model titled it.
+    // A New task from the default folder (~) must not read "New project: ~" or
+    // "Session: <user name>" while it waits for a model to title it.
     const res = await request(createApp()).post('/api/sessions/quick-start')
       .send({ cwd: '~', message: 'Write a short plan for my week', project: 'Home', projectFromFolder: true });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
@@ -157,7 +157,7 @@ describe('POST /api/sessions/quick-start: ownTaskDir', () => {
   });
 
   it('a New task a person typed words into is named by them from any folder; no words, a command or an agent keep "Session: <folder>"', async () => {
-    // Review round 2 (WebKit): "Second task" from ~/Projects read "Session: Projects" until a model titled it.
+    // "Second task" from ~/Projects must not read "Session: Projects" while it waits for a model to title it.
     const own = path.join(tmpRoot, 'tidepool');
     await fs.mkdir(own);
     const named = await request(createApp()).post('/api/sessions/quick-start')
@@ -167,7 +167,7 @@ describe('POST /api/sessions/quick-start: ownTaskDir', () => {
     expect(t2.title).toBe('Second task');
     expect(t2.project).toBe('tidepool');
     // Long words: cut the way the title brake cuts.
-    const long = 'Compare the three internet plans for the new office and pick the cheapest one that has a static address';
+    const long = 'Compare the three seed lists for the village garden and pick the shortest one that has a climbing bean';
     const cut = await request(createApp()).post('/api/sessions/quick-start').send({ cwd: own, message: long });
     const t3 = await getTask(String(cut.body.taskId));
     expect(t3.title.length).toBeLessThanOrEqual(60);

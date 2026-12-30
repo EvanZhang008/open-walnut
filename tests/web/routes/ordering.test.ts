@@ -52,24 +52,24 @@ describe('PUT /api/ordering/projects', () => {
     const app = createApp();
     const res = await request(app)
       .put('/api/ordering/projects')
-      .send({ order: ['HomeLab', 'Taxes', 'AI Eureka'] });
+      .send({ order: ['Garden', 'Bakery', 'Paper Boats'] });
 
     expect(res.status).toBe(200);
-    expect(res.body.projects).toEqual(['HomeLab', 'Taxes', 'AI Eureka']);
+    expect(res.body.projects).toEqual(['Garden', 'Bakery', 'Paper Boats']);
   });
 
   it('replaces the existing order wholesale', async () => {
     const app = createApp();
     await request(app)
       .put('/api/ordering/projects')
-      .send({ order: ['HomeLab', 'Taxes'] });
+      .send({ order: ['Garden', 'Bakery'] });
 
     const res = await request(app)
       .put('/api/ordering/projects')
-      .send({ order: ['Taxes', 'HomeLab', 'Travel'] });
+      .send({ order: ['Bakery', 'Garden', 'Library'] });
 
     expect(res.status).toBe(200);
-    expect(res.body.projects).toEqual(['Taxes', 'HomeLab', 'Travel']);
+    expect(res.body.projects).toEqual(['Bakery', 'Garden', 'Library']);
   });
 
   it('accepts project names with spaces', async () => {

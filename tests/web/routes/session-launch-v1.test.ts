@@ -110,7 +110,7 @@ describe('GET /api/v1/sessions/launch-options', () => {
     await writeHostsConfig();
     await recordDirectory('/Users/me/proj-a', null);
     await recordDirectory('/Users/me/proj-a', null);
-    await recordDirectory('/workplace/remote-proj', 'devbox');
+    await recordDirectory('/srv/projects/remote-proj', 'devbox');
 
     const res = await request(createApp()).get('/api/v1/sessions/launch-options');
     expect(res.status).toBe(200);
@@ -126,7 +126,7 @@ describe('GET /api/v1/sessions/launch-options', () => {
     const local = dirs.find((d) => d.cwd === '/Users/me/proj-a');
     expect(local?.host).toBe(''); // null host normalized to '' for mobile
     expect(local?.count).toBe(2);
-    expect(dirs.find((d) => d.cwd === '/workplace/remote-proj')?.host).toBe('devbox');
+    expect(dirs.find((d) => d.cwd === '/srv/projects/remote-proj')?.host).toBe('devbox');
   });
 
   it('works with no hosts configured and no history', async () => {
@@ -287,7 +287,7 @@ describe('POST /api/v1/sessions', () => {
     await writeHostsConfig();
     const res = await request(createApp())
       .post('/api/v1/sessions')
-      .send({ cwd: '/workplace/x', host: 'devbox', message: '' });
+      .send({ cwd: '/srv/projects/x', host: 'devbox', message: '' });
     expect(res.status).toBe(201);
     expect((starts[0].data as Record<string, unknown>).host).toBe('devbox');
     // A phone request sits behind a relay and a mobile network: the gate gets ~10s, not the web's 25s.

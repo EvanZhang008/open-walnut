@@ -82,7 +82,7 @@ afterEach(async () => {
 describe('session:get-queue carries the launch prompt', () => {
   it('from the quick-start answer until the first turn ends', async () => {
     const res = await request(createApp()).post('/api/sessions/quick-start')
-      .send({ cwd: '/tmp', message: 'who owns the fire cracker vm?' });
+      .send({ cwd: '/tmp', message: 'who waters the garden seed beds?' });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     const sessionId = res.body.sessionId as string;
     expect(sessionId).toBeTruthy();
@@ -90,7 +90,7 @@ describe('session:get-queue carries the launch prompt', () => {
     // Already there when the answer reaches the browser that opens the panel.
     const open = await getQueue(sessionId);
     expect(open.messages).toEqual([]);
-    expect(open.launchPrompt).toMatchObject({ id: `launch-${sessionId}`, text: 'who owns the fire cracker vm?' });
+    expect(open.launchPrompt).toMatchObject({ id: `launch-${sessionId}`, text: 'who waters the garden seed beds?' });
 
     bus.emit(EventNames.SESSION_RESULT, { sessionId, result: 'done' }, ['web-ui'], { source: 'session-runner' });
     expect((await getQueue(sessionId)).launchPrompt).toBeUndefined();

@@ -60,7 +60,7 @@ async function writeHostsConfig(): Promise<void> {
   await fs.writeFile(CONFIG_FILE, [
     'version: 1',
     'hosts:',
-    '  studio:',
+    '  box-one:',
     '    hostname: dev.example.test',
     '    user: developer',
     '',
@@ -161,7 +161,7 @@ describe('POST /api/sessions/:sessionId/vscode-embed (remote sessions)', () => {
     await writeHostsConfig()
     await importSessionRecord({
       claudeSessionId: 'remote-1', taskId: '', project: 'Fixture',
-      cwd: '~/work/repo', host: 'studio',
+      cwd: '~/work/repo', host: 'box-one',
     })
     const send = vi.fn().mockResolvedValue({
       ok: true, running: true, installed: true, port: 39000, token: 'tok-r', version: '4.98.2',
@@ -184,7 +184,7 @@ describe('POST /api/sessions/:sessionId/vscode-embed (remote sessions)', () => {
     expect(res.body.url).toBe(
       `http://127.0.0.1:51888/?folder=${encodeURIComponent('/home/developer/work/repo')}`,
     )
-    expect(res.body.host).toBe('studio')
+    expect(res.body.host).toBe('box-one')
     expect(res.body.token).toBe('tok-r')
   })
 
@@ -192,7 +192,7 @@ describe('POST /api/sessions/:sessionId/vscode-embed (remote sessions)', () => {
     await writeHostsConfig()
     await importSessionRecord({
       claudeSessionId: 'remote-old', taskId: '', project: 'Fixture',
-      cwd: '~/work', host: 'studio',
+      cwd: '~/work', host: 'box-one',
     })
     daemonMock.getDaemonConnection.mockResolvedValue({
       send: vi.fn(), ensurePortForward: vi.fn(), hasCapability: () => false,
@@ -208,7 +208,7 @@ describe('POST /api/sessions/:sessionId/vscode-embed (remote sessions)', () => {
     await writeHostsConfig()
     await importSessionRecord({
       claudeSessionId: 'remote-uninst', taskId: '', project: 'Fixture',
-      cwd: '~/work', host: 'studio',
+      cwd: '~/work', host: 'box-one',
     })
     const send = vi.fn().mockResolvedValue({
       ok: false, running: false, installed: false, installHint: 'download code-server into ~/.local/lib/',
@@ -220,7 +220,7 @@ describe('POST /api/sessions/:sessionId/vscode-embed (remote sessions)', () => {
     const res = await request(createApp()).post('/api/sessions/remote-uninst/vscode-embed')
 
     expect(res.status).toBe(503)
-    expect(res.body.error).toContain('studio')
+    expect(res.body.error).toContain('box-one')
     expect(res.body.hint).toContain('code-server')
   })
 

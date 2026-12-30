@@ -362,13 +362,13 @@ describe('quickStartSession — inheritance vs a promised session id', () => {
     configuredEngine.value = 'codex';
     await quickStartSession({
       message: 'do the thing',
-      cwd: '/workplace/x',
-      host: 'devbox',
+      cwd: '/srv/garden',
+      host: 'box-one',
       project: 'Walnut',
       source: 'test-remote-host',
     });
     const started = capture.last();
-    expect(started.host).toBe('devbox');
+    expect(started.host).toBe('box-one');
     expect(started.engine).toBeUndefined();
   });
 });

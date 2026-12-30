@@ -1,7 +1,7 @@
 /**
  * GET /api/sessions/:sessionId/held-notes lists every item held for a session's next message
- * (src/core/sessions/held-notes-list.ts, experiment held_notes_visible). 2026-12-10: eight notes
- * for a task sat held 11 to 22 hours, seen by nobody, because no chat showed what was held.
+ * (src/core/sessions/held-notes-list.ts, experiment held_notes_visible). A note can stay
+ * held for hours, so the chat must be able to show what is held or nobody sees it.
  *
  * - each kind of held item gives an entry with a plain title, its sender and its time: a quiet
  *   note of a script, of a session (its task's title; a session with no task by its own title) and
@@ -28,7 +28,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-session-held-notes'))
 vi.mock('../../../src/core/peers/sender-name.js', () => ({
-  senderTitleOf: async (r: { title?: string | null; taskId?: string | null } | null) => (r?.taskId === 'task-lead' ? 'Lead: fleet cost cut' : r?.title ?? ''),
+  senderTitleOf: async (r: { title?: string | null; taskId?: string | null } | null) => (r?.taskId === 'task-lead' ? 'Lead: repaint the shed' : r?.title ?? ''),
 }))
 vi.mock('../../../src/core/session-tracker.js', async (orig) => ({
   ...(await orig<object>()),
@@ -97,12 +97,12 @@ describe('GET /api/sessions/:id/held-notes', () => {
 
   it('lists every kind of held item with its title, sender and time, oldest first', async () => {
     // Its items are held at fixed times, and the list drops one past its age (HOLD_MAX_MS, 3 days by
-    // the clock): read at a fixed now, or it starts failing 3 days after T0 (2026-12-13 deep test).
+    // the clock): read at a fixed now, or it starts failing 3 days after T0.
     vi.useFakeTimers({ toFake: ['Date'], now: T0 + 10 * 60_000 })
-    await holdQuietNote(SID, { key: 'automation: CRON - Monitor Slack@dev-host', label: 'automation: CRON - Monitor Slack (on dev-host, not your user)' },
-      { at: T0, title: 'Alex: tomorrow 9am Efficiency Offsite, first session on capacity', text: 'Digest line one.\nMore words.', mid: 'm-script-1', by: 'script' })
-    await holdQuietNote(SID, { key: 'sess-lead', label: 'Lead: fleet cost cut [abcd1234]' },
-      { at: T0 + 60_000, text: 'Sam wrote the handover note in DOC-1234\nsecond line', mid: 'm-session-1', by: 'session', from: 'sess-lead', whole: true, fromTask: 'task-lead' })
+    await holdQuietNote(SID, { key: 'automation: CRON - Water the beds@dev-host', label: 'automation: CRON - Water the beds (on dev-host, not your user)' },
+      { at: T0, title: 'Paper boat race: the first heat starts at the pond at 9', text: 'Digest line one.\nMore words.', mid: 'm-script-1', by: 'script' })
+    await holdQuietNote(SID, { key: 'sess-lead', label: 'Lead: repaint the shed [abcd1234]' },
+      { at: T0 + 60_000, text: 'Bob wrote the seed list in DOC-0000\nsecond line', mid: 'm-session-1', by: 'session', from: 'sess-lead', whole: true, fromTask: 'task-lead' })
     await holdQuietNote(SID, { key: 'sess-orphan', label: 'Scratch session [ef015678]' },
       { at: T0 + 90_000, text: 'A note from a session with no task', mid: 'm-session-2', by: 'session', from: 'sess-orphan', whole: true })
     await holdQuietNote(SID, { key: 'Walnut (title-topic)@dev-host', label: 'Walnut (title-topic) (on dev-host, not your user)' },
@@ -111,8 +111,8 @@ describe('GET /api/sessions/:id/held-notes', () => {
     await holdRidingNotice(SID, buildWalnutNote('Child task moved to Waiting.'), T0 + 200_000)
     await holdFoldedNotice<DirectionPart>(SID, DIRECTION_HELD_KEY, { at: T0 + 240_000, mid: `msg-dir-1@${SID}`, task: 'task-child', text: 'Lead: ops gave your worker Child task direction directly.', batch: { afterMs: 3_600_000, count: 10 } },
       (parts, dropped) => renderDirections(parts, dropped), { now: T0 + 240_000 })
-    await holdFoldedNotice(SID, 'topic:tp-1', { at: T0 + 300_000, lines: ['Alice: the offsite moved to 10am'], topic: 'tp-1' },
-      (parts, dropped) => renderFoldedTopic({ id: 'tp-1', title: 'Offsite' }, parts, dropped))
+    await holdFoldedNotice(SID, 'topic:tp-1', { at: T0 + 300_000, lines: ['Alice: the boat race moved to 10am'], topic: 'tp-1' },
+      (parts, dropped) => renderFoldedTopic({ id: 'tp-1', title: 'Boat Race' }, parts, dropped))
     await holdFoldedNotice(SID, DROP_TELL_KEY, { at: T0 + 360_000, text: notice('A note you sent is not delivered yet.\nDetails.'), whole: true, told: [], minutes: 60 },
       (parts) => parts.map((p) => p.text).join('\n\n'))
     await holdNotice(SID, 'subtask-completed:task-child', notice('Subtask "Child task" completed.'), { now: T0 + 420_000 })
@@ -122,15 +122,15 @@ describe('GET /api/sessions/:id/held-notes', () => {
     expect(res.status).toBe(200)
     const notes = res.body.notes as Array<{ key: string; title: string; from: string; by: string; at: string; why?: string; goesAt?: string; mid?: string }>
     expect(notes.map((n) => [n.title, n.from, n.by, n.at])).toEqual([
-      ['Alex: tomorrow 9am Efficiency Offsite, first session on capacity', 'CRON - Monitor Slack', 'script', '2026-12-10T04:22:00.000Z'],
-      ['Sam wrote the handover note in DOC-1234', 'Lead: fleet cost cut', 'session', '2026-12-10T04:23:00.000Z'],
+      ['Paper boat race: the first heat starts at the pond at 9', 'CRON - Water the beds', 'script', '2026-12-10T04:22:00.000Z'],
+      ['Bob wrote the seed list in DOC-0000', 'Lead: repaint the shed', 'session', '2026-12-10T04:23:00.000Z'],
       ['A note from a session with no task', 'Scratch session', 'session', '2026-12-10T04:23:30.000Z'],
       ['The task title changed', 'Walnut (title-topic)', 'walnut', '2026-12-10T04:24:00.000Z'],
       // Each riding row keeps its own time.
       ['Child task moved to In progress.', 'Walnut', 'walnut', '2026-12-10T04:25:00.000Z'],
       ['Child task moved to Waiting.', 'Walnut', 'walnut', '2026-12-10T04:25:20.000Z'],
       ['Lead: ops gave your worker Child task direction directly.', 'Direction your workers were given from outside your line', 'walnut', '2026-12-10T04:26:00.000Z'],
-      ['Alice: the offsite moved to 10am', 'Topic: Offsite', 'walnut', '2026-12-10T04:27:00.000Z'],
+      ['Alice: the boat race moved to 10am', 'Topic: Boat Race', 'walnut', '2026-12-10T04:27:00.000Z'],
       ['A note you sent is not delivered yet.', 'Walnut', 'walnut', '2026-12-10T04:28:00.000Z'],
       ['Subtask "Child task" completed.', 'Walnut', 'walnut', '2026-12-10T04:29:00.000Z'],
       ['Request rq-open is past its deadline.', 'Walnut', 'walnut', '2026-12-10T04:30:00.000Z'],

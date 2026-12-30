@@ -2,7 +2,7 @@
  * The server-side brake on a session multiplying itself through Walnut tasks
  * (core/sessions/subtask-limits.ts): a subtask chain at most MAX_SUBTASK_DEPTH
  * deep. How many run at once is each host's (core/sessions/host-admission.ts,
- * tests/web/routes/start-queue.test.ts), never a lead's (decided 2026-11-05).
+ * tests/web/routes/start-queue.test.ts), never a lead's.
  *
  * Why in the server: a prompt line saying "don't fan out" is one routine edit
  * from deletion, and a session whose subtasks file subtasks has no natural stop.
@@ -151,8 +151,8 @@ describe('subtask depth', () => {
 })
 
 describe('no lead cap', () => {
-  // 2026-11-05: a VP's starts sat 81 minutes in the queue at positions 7 to 10, behind 16
-  // running subtasks, while olddev, home-pc and two Macs were idle.
+  // A per-lead cap makes a lead's starts wait behind its own running subtasks even while
+  // other hosts are idle, so only each host's own limit may queue a start.
   it('the per-lead running cap is gone: nothing in subtask-limits counts running subtasks', () => {
     expect(Object.keys(limits).sort()).toEqual([
       'MAX_SUBTASK_DEPTH', 'MIN_USER_REQUEST_CHARS', 'SubtaskLimitError', 'assertAdoptionDepth', 'assertSubtaskDepth',

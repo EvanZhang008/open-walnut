@@ -45,8 +45,8 @@ function runningJson(): string {
     Self: { HostName: 'studio-mac', DNSName: 'studio-mac.tail1234.ts.net.', OS: 'macOS', TailscaleIPs: ['100.101.102.103'], Online: true },
     Peer: {
       'nodekey:aa': { HostName: 'build-box', DNSName: 'build-box.tail1234.ts.net.', OS: 'linux', Online: true, TailscaleIPs: ['100.70.0.2'] },
-      // A real iPhone (Tailscale 1.9x, 2026-10-03): HostName is the literal "localhost",
-      // the machine name is only in DNSName.
+      // Tailscale on iOS can report HostName as the literal "localhost";
+      // the machine name is then only in DNSName.
       'nodekey:bb': { HostName: 'localhost', DNSName: 'pocket-phone.tail1234.ts.net.', OS: 'iOS', Online: true, TailscaleIPs: ['100.70.0.3'] },
       'nodekey:cc': { HostName: 'old-tablet', DNSName: 'old-tablet.tail1234.ts.net.', OS: 'android', Online: false, TailscaleIPs: ['100.70.0.4'] },
     },

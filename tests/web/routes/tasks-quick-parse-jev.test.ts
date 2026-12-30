@@ -144,10 +144,10 @@ describe('POST /api/tasks/quick-parse with Jev (CLI provider: no spawn)', () => 
 
     const res = await request(createApp())
       .post('/api/tasks/quick-parse')
-      .send({ text: 'call the bank asap', ...validBody });
+      .send({ text: 'water the beds asap', ...validBody });
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ title: 'call the bank asap', legs: { classify: 'failed', dates: 'skipped' } });
+    expect(res.body).toEqual({ title: 'water the beds asap', legs: { classify: 'failed', dates: 'skipped' } });
     expect(sendMessageMock).not.toHaveBeenCalled();
   });
 });

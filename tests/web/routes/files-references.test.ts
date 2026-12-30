@@ -35,18 +35,18 @@ beforeAll(async () => {
   tmp = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'walnut-refs-')));
   mainGo = path.join(tmp, 'controller.go');
   await fs.writeFile(mainGo, [
-    'package marina',
+    'package garden',
     '',
-    'func (f *Factory) HasSyncedForItems(gate []string) bool {',
+    'func (p *Planner) HasWateredAllBeds(beds []string) bool {',
     '\treturn true',
     '}',
     '',
   ].join('\n'));
   await fs.writeFile(path.join(tmp, 'caller.go'), [
-    'package marina',
+    'package garden',
     '',
     'func run() {',
-    '\tsyncedFn = func() bool { return c.factory.HasSyncedForItems(gates) }',
+    '\twateredFn = func() bool { return g.planner.HasWateredAllBeds(beds) }',
     '}',
     '',
   ].join('\n'));
@@ -68,9 +68,9 @@ describe('GET /api/files/references', () => {
   it('finds and classifies matches across the repo, definitions first', async () => {
     const res = await request(createApp())
       .get('/api/files/references')
-      .query({ path: mainGo, symbol: 'HasSyncedForItems' });
+      .query({ path: mainGo, symbol: 'HasWateredAllBeds' });
     expect(res.status).toBe(200);
-    expect(res.body.symbol).toBe('HasSyncedForItems');
+    expect(res.body.symbol).toBe('HasWateredAllBeds');
     expect(res.body.tool).toBe('git-grep');
     expect(res.body.matches).toHaveLength(2);
     // Definition sorts first even though 'caller.go' < 'controller.go' by path.
@@ -102,7 +102,7 @@ describe('GET /api/files/references', () => {
   it('rejects a relative path', async () => {
     const res = await request(createApp())
       .get('/api/files/references')
-      .query({ path: 'controller.go', symbol: 'HasSyncedForItems' });
+      .query({ path: 'controller.go', symbol: 'HasWateredAllBeds' });
     expect(res.status).toBe(400);
   });
 
@@ -130,7 +130,7 @@ describe('GET /api/files/references', () => {
   it('unknown remote host → 404', async () => {
     const res = await request(createApp())
       .get('/api/files/references')
-      .query({ path: mainGo, symbol: 'HasSyncedForItems', host: 'no-such-host-xyz' });
+      .query({ path: mainGo, symbol: 'HasWateredAllBeds', host: 'no-such-host-xyz' });
     expect(res.status).toBe(404);
   });
 });

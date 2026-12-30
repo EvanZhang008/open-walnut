@@ -263,13 +263,13 @@ describe('GET /api/search structured references', () => {
     searchLaneMock.mockResolvedValue([laneHit({
       ref: 'semantic-task-id',
       title: 'Semantic result',
-      text: 'Related achievement',
+      text: 'Related ornament',
       score: 0.82,
     })]);
 
     const res = await request(server)
       .get('/api/search')
-      .query({ q: 'career accomplishments', types: 'task' });
+      .query({ q: 'lighthouse decorations', types: 'task' });
 
     expect(res.status).toBe(200);
     expect(res.body.results).toEqual([
@@ -285,7 +285,7 @@ describe('GET /api/search structured references', () => {
     // one callback only reports whether the semantic lane was complete. The signal is the route's:
     // it drops the request's reads when the browser drops the request.
     expect(searchLaneMock).toHaveBeenCalledWith(
-      'career accomplishments',
+      'lighthouse decorations',
       { kinds: ['task'], limit: HYBRID_CANDIDATE_FLOOR, onSemantic: expect.any(Function), signal: expect.any(AbortSignal) },
     );
   });

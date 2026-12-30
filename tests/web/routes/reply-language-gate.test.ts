@@ -34,7 +34,7 @@ import '../../../src/ops/index.js'
 const RULE = 'Talk to the user in Chinese.'
 const EN = 'Landed and pushed; production serves the new build now and the deep test is green again.'
 const CN = '\u8fd9\u4e00\u7248\u5df2\u7ecf\u4e0a\u7ebf\uff0c\u751f\u4ea7\u73af\u5883\u5728\u8dd1\u65b0\u4ee3\u7801\uff0c\u6df1\u5ea6\u6d4b\u8bd5\u4e5f\u662f\u7eff\u7684\u3002'
-const SID = '3ccf06d9-dbdd-49a1-ab98-000000000001'
+const SID = 'ab0029cd-dbdd-49a1-ab98-000000000001'
 
 let server: HttpServer
 let base = ''
@@ -200,8 +200,8 @@ describe('the AskUserQuestion hook', () => {
   })
 })
 
-// The other direction (lib/outward-language.ts): words colleagues read go out in the language the
-// user set for them. 2026-11-22: a session wrote a ticket's closing note in his language.
+// The other direction (lib/outward-language.ts): words other people read go out in the language the
+// user set for them, because a session may otherwise write them in the user's own reply language.
 describe('words other people read', () => {
   const OUTWARD = { language: 'English', tools: ['mcp__chat__post_message'], commands: ['\\bgh (pr|issue) (create|comment)\\b'] }
   const hookCall = (tool_name: string, tool_input: unknown) => executeOp('reply_language_check', { hook_input: { hook_event_name: 'PreToolUse', tool_name, tool_input } }, { origin: LOCAL_ORIGIN, apiBase: base, callerSid: SID }) as Promise<{ result: { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } } }>

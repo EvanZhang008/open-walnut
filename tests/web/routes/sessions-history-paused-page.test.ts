@@ -2,11 +2,10 @@
  * A reader who opens a long host session, reads its newest page for 70 s while the session goes on
  * writing, then clicks "Load earlier": the first older page asks its host nothing.
  *
- * 2026-12-12 07:29Z on the user's Mac (session 5d61a450, about 1 GB): the same first older page took
- * 14 ms with no ask right after the newest read, and 1460 ms with 4 asks after a 70 s pause (one size
- * probe, and three windows with no copy: copyMissed {"no-copy": 3}, 6 windows where it had read 4).
- * The probe had gone stale, and the page planned from the new probe searched the grown file by stamp:
- * with more windows, the search's middle windows were other ones, whose heads were never read.
+ * Right after the newest read, that page is served from the copies held here. After a pause it must
+ * be too: if the size probe goes stale, a page planned from a new probe searches the grown file by
+ * stamp, and with more windows the search's middle windows are other ones, whose heads were never
+ * read (copyMissed "no-copy"). Each such window, and the probe itself, costs a host ask.
  *
  * Both ends are real in one process (the history route, and the host's routes joined by a caller
  * that carries each call as JSON, 100 ms each way); Date.now is moved on for the pause.

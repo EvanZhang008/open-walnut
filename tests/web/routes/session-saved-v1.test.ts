@@ -40,10 +40,10 @@ afterEach(async () => {
 describe('saved messages routes', () => {
   it('saves, lists in order, edits by version and deletes; the file holds what the routes said', async () => {
     const a = app()
-    const one = await request(a).post(`/api/v1/sessions/${SID}/saved`).send({ text: "let's recap for the interview," }).expect(201)
-    const two = await request(a).post(`/api/v1/sessions/${SID}/saved`).send({ text: 'and the payments part too' }).expect(201)
+    const one = await request(a).post(`/api/v1/sessions/${SID}/saved`).send({ text: "let's recap the seed list," }).expect(201)
+    const two = await request(a).post(`/api/v1/sessions/${SID}/saved`).send({ text: 'and the watering part too' }).expect(201)
     const list = await request(a).get(`/api/v1/sessions/${SID}/saved`).expect(200)
-    expect(list.body.items.map((i: { text: string }) => i.text)).toEqual(["let's recap for the interview,", 'and the payments part too'])
+    expect(list.body.items.map((i: { text: string }) => i.text)).toEqual(["let's recap the seed list,", 'and the watering part too'])
 
     const edited = await request(a).patch(`/api/v1/sessions/${SID}/saved/${one.body.item.id}`).send({ text: 'recap first', version: 1 }).expect(200)
     expect(edited.body.item).toMatchObject({ text: 'recap first', version: 2 })

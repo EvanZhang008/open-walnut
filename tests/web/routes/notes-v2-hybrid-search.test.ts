@@ -244,30 +244,29 @@ describe('hybrid search: semantic filepath → id normalization', () => {
   });
 });
 
-// ─── Folder-name recall (the "search can't find my notes" bug) ───────────────
+// ─── Folder-name recall (number-titled notes in a named folder) ───────────────
 
 describe('search: folder-name matching', () => {
   it('a query matching a FOLDER name returns that folder\'s notes + a folder row', async () => {
-    // The reported symptom: journal entries live in `Areas/Journal/Dairy/` and are
-    // TITLED BY DATE, so neither their title nor body ever says "dairy". Before the
-    // folder leg existed, searching "dairy" returned none of them.
-    await writeNote('Areas/Journal/Dairy/2026-04-03.md', '# 2026-04-03\n\nWoke up early.');
-    await writeNote('Areas/Journal/Dairy/2026-04-13.md', '# 2026-04-13\n\nWent for a run.');
+    // Notes in `Models/Lighthouse/Lantern/` are TITLED BY NUMBER, so neither their
+    // title nor body says "lantern". Only the folder leg can match them.
+    await writeNote('Models/Lighthouse/Lantern/sheet-01.md', '# Sheet 01\n\nCut a circle from yellow card.');
+    await writeNote('Models/Lighthouse/Lantern/sheet-02.md', '# Sheet 02\n\nFold the paper roof into a cone.');
     await writeNote('unrelated.md', '# Unrelated\n\nNothing to do with it.');
     await syncIndex();
 
     const app = createApp();
-    const res = await request(app).get('/api/notes-v2/search?q=dairy&mode=string');
+    const res = await request(app).get('/api/notes-v2/search?q=lantern&mode=string');
 
     expect(res.status).toBe(200);
     const paths = res.body.results.map((r: any) => r.path);
-    expect(paths).toContain('Areas/Journal/Dairy/2026-04-03.md');
-    expect(paths).toContain('Areas/Journal/Dairy/2026-04-13.md');
+    expect(paths).toContain('Models/Lighthouse/Lantern/sheet-01.md');
+    expect(paths).toContain('Models/Lighthouse/Lantern/sheet-02.md');
     expect(paths).not.toContain('unrelated.md');
 
     // The folder itself is surfaced as its own row, with a TRUE recursive count.
     expect(res.body.folders).toEqual([
-      { path: 'Areas/Journal/Dairy', name: 'Dairy', noteCount: 2 },
+      { path: 'Models/Lighthouse/Lantern', name: 'Lantern', noteCount: 2 },
     ]);
   });
 
@@ -372,28 +371,28 @@ describe('hybrid search: degraded semantic leg', () => {
   });
 });
 
-// ─── Short-query noise + name/heading/tag recall (the "sin" bug class) ───────
+// ─── Short-query noise + name/heading/tag recall ("oat" inside "boat") ───────
 
 describe('search: short-query substring noise stays below real matches', () => {
-  it('mid-token title substrings ("sin" in "Business") rank below a basename word match', async () => {
-    // The reported bug: query "sin" ranked "Business Idea", "using", "missing"
-    // titles at 0.90 while the actual `SIN number.md` note (whose display title
-    // is the H1 "Social Insurance Number Application Completed") sat below them.
-    await writeNote('Business Idea.md', '# Business Idea\n\nStartup thoughts.');
-    await writeNote('Deployment Tests.md', '# Deployment Safety Missing Tests\n\nRegional config.');
-    await writeNote('SIN number.md', '# Social Insurance Number Application Completed\n\nApply within three days.');
+  it('mid-token title substrings ("oat" in "Boat") rank below a basename word match', async () => {
+    // Query "oat" must not rank "Boat Race" or "Floating" titles above the
+    // `OAT order.md` note, whose display title is an H1 without that word
+    // ("Bakery Grain Delivery Completed").
+    await writeNote('Boat Race.md', '# Boat Race\n\nPaper entries.');
+    await writeNote('Dock Tests.md', '# Model Dock Floating Tests\n\nPlanks to check.');
+    await writeNote('OAT order.md', '# Bakery Grain Delivery Completed\n\nCheck within three days.');
     await syncIndex();
 
     const app = createApp();
-    const res = await request(app).get('/api/notes-v2/search?q=sin&mode=string');
+    const res = await request(app).get('/api/notes-v2/search?q=oat&mode=string');
 
     expect(res.status).toBe(200);
     const order = res.body.results.map((r: any) => r.path);
-    expect(order[0]).toBe('SIN number.md'); // basename word match wins
-    const sinRow = res.body.results[0];
-    for (const noisy of ['Business Idea.md', 'Deployment Tests.md']) {
+    expect(order[0]).toBe('OAT order.md'); // basename word match wins
+    const oatRow = res.body.results[0];
+    for (const noisy of ['Boat Race.md', 'Dock Tests.md']) {
       const row = res.body.results.find((r: any) => r.path === noisy);
-      if (row) expect(row.stringScore).toBeLessThan(sinRow.stringScore);
+      if (row) expect(row.stringScore).toBeLessThan(oatRow.stringScore);
     }
   });
 
@@ -414,24 +413,24 @@ describe('search: short-query substring noise stays below real matches', () => {
   });
 
   it('a SECTION HEADING match outranks body-only mentions and substring noise', async () => {
-    // Grab-bag note: title says nothing, but an author-written `## SIN` section
-    // holds the payload (the Gov document.md shape).
-    await writeNote('Gov document.md', '# Gov document\n\n## Library card\n\nphoto\n\n## SIN\n\nold 000000001\nNew 000000002');
-    await writeNote('Business Idea.md', '# Business Idea\n\nStartup thoughts.');
+    // Grab-bag note: title says nothing, but an author-written `## OAT` section
+    // holds the payload.
+    await writeNote('Bakery notes.md', '# Bakery notes\n\n## Oven timer\n\nphoto\n\n## OAT\n\nold T-100001\nNew T-100002');
+    await writeNote('Boat Race.md', '# Boat Race\n\nPaper entries.');
     await syncIndex();
 
     const app = createApp();
-    const res = await request(app).get('/api/notes-v2/search?q=sin&mode=string');
+    const res = await request(app).get('/api/notes-v2/search?q=oat&mode=string');
 
     expect(res.status).toBe(200);
-    const gov = res.body.results.find((r: any) => r.path === 'Gov document.md');
-    expect(gov).toBeDefined();
-    expect(gov.headingMatch).toBe('SIN');
-    expect(gov.stringScore).toBeCloseTo(0.87, 2);
-    const noise = res.body.results.find((r: any) => r.path === 'Business Idea.md');
-    if (noise) expect(noise.stringScore).toBeLessThan(gov.stringScore);
+    const bakery = res.body.results.find((r: any) => r.path === 'Bakery notes.md');
+    expect(bakery).toBeDefined();
+    expect(bakery.headingMatch).toBe('OAT');
+    expect(bakery.stringScore).toBeCloseTo(0.87, 2);
+    const noise = res.body.results.find((r: any) => r.path === 'Boat Race.md');
+    if (noise) expect(noise.stringScore).toBeLessThan(bakery.stringScore);
     // Snippet anchors on the heading's section, not a random body position.
-    expect(gov.snippet.toLowerCase()).toContain('sin');
+    expect(bakery.snippet.toLowerCase()).toContain('oat');
   });
 
   it('long mid-token substrings still match ("pollo" in "Apollo") at the title band', async () => {
@@ -463,29 +462,29 @@ describe('search: short-query substring noise stays below real matches', () => {
 
 describe('search: CJK queries', () => {
   it('finds CJK body text (FTS5 cannot tokenize it) at the body band, not noise band', async () => {
-    await writeNote('tax-notes.md', '# Tax 2025\n\n投机与空置税需要每年申报。');
+    await writeNote('seed-notes.md', '# Seeds\n\n花园与种子表需要每年更新。');
     await writeNote('unrelated.md', '# Other\n\nNothing here.');
     await syncIndex();
 
     const app = createApp();
-    const res = await request(app).get('/api/notes-v2/search?q=%E7%A9%BA%E7%BD%AE%E7%A8%8E&mode=string'); // 空置税
+    const res = await request(app).get('/api/notes-v2/search?q=%E7%A7%8D%E5%AD%90%E8%A1%A8&mode=string'); // 种子表
 
     expect(res.status).toBe(200);
-    const row = res.body.results.find((r: any) => r.path === 'tax-notes.md');
+    const row = res.body.results.find((r: any) => r.path === 'seed-notes.md');
     expect(row).toBeDefined();
     expect(row.stringScore).toBeGreaterThanOrEqual(0.5); // body band, not 0.1 noise
     expect(res.body.results.map((r: any) => r.path)).not.toContain('unrelated.md');
   });
 
   it('matches a CJK substring of a title at the title band', async () => {
-    await writeNote('身份记录.md', '# 身份证 生日记录\n\n家人生日。');
+    await writeNote('种子记录.md', '# 种子盒 浇水记录\n\n花园浇水。');
     await syncIndex();
 
     const app = createApp();
-    const res = await request(app).get('/api/notes-v2/search?q=%E8%BA%AB%E4%BB%BD%E8%AF%81&mode=string'); // 身份证
+    const res = await request(app).get('/api/notes-v2/search?q=%E7%A7%8D%E5%AD%90%E7%9B%92&mode=string'); // 种子盒
 
     expect(res.status).toBe(200);
-    const row = res.body.results.find((r: any) => r.path === '身份记录.md');
+    const row = res.body.results.find((r: any) => r.path === '种子记录.md');
     expect(row).toBeDefined();
     expect(row.stringScore).toBeGreaterThanOrEqual(0.9);
   });
@@ -499,40 +498,40 @@ describe('search: CJK queries', () => {
 
 describe('search: token-wise snippet window + highlight', () => {
   it('multi-word query anchors the snippet at the token cluster and marks each word', async () => {
-    const filler = 'Opening summary line about bookkeeping basics.\n'.repeat(8);
+    const filler = 'Opening summary line about boat folding basics.\n'.repeat(8);
     await writeNote(
-      'tax-knowledge.md',
-      `# Tax Knowledge\n\n${filler}\nAs a non resident of Canada you must file a tax return for rental income.\n`,
+      'race-rules.md',
+      `# Race Rules\n\n${filler}\nAs a non member of Lagoon you must bring a map and one spare paper boat to the race.\n`,
     );
     await syncIndex();
 
     const app = createApp();
-    const res = await request(app).get('/api/notes-v2/search?q=canada+non+resident+tax&mode=string');
+    const res = await request(app).get('/api/notes-v2/search?q=lagoon+non+member+map&mode=string');
 
     expect(res.status).toBe(200);
-    const row = res.body.results.find((r: any) => r.path === 'tax-knowledge.md');
+    const row = res.body.results.find((r: any) => r.path === 'race-rules.md');
     expect(row).toBeDefined();
     // Window sits on the dense region (leading '…' = not the note's opening;
     // ±80 chars of lead-in context before the anchor is by design).
-    expect(row.snippet).toContain('rental income');
+    expect(row.snippet).toContain('spare paper boat');
     expect(row.snippet.startsWith('…')).toBe(true);
     // Every content token is marked (case preserved from the body).
-    expect(row.snippet).toContain('<mark>Canada</mark>');
-    expect(row.snippet).toContain('<mark>resident</mark>');
-    expect(row.snippet).toContain('<mark>tax</mark>');
+    expect(row.snippet).toContain('<mark>Lagoon</mark>');
+    expect(row.snippet).toContain('<mark>member</mark>');
+    expect(row.snippet).toContain('<mark>map</mark>');
     // The payload carries the server-side tokenization for client title marks.
-    expect(res.body.queryTokens).toEqual(expect.arrayContaining(['canada', 'resident', 'tax', 'non']));
+    expect(res.body.queryTokens).toEqual(expect.arrayContaining(['lagoon', 'member', 'map', 'non']));
   });
 
   it('Latin tokens mark at word boundaries only, extending to the word end', async () => {
     const { highlightTokens } = await import('../../../src/web/routes/notes-v2.js');
-    // No mid-word hits: "sin" must not light up inside "Business".
-    expect(highlightTokens('Business using sin here', ['sin'])).toBe('Business using <mark>sin</mark> here');
-    // Word extension: "resident" marks the whole "Residents".
-    expect(highlightTokens('Residents info', ['resident'])).toBe('<mark>Residents</mark> info');
-    // Hyphen is a boundary: both words of "Non-Resident" get their own mark.
-    expect(highlightTokens('2025 Non-Resident tax', ['non', 'resident', 'tax'])).toBe(
-      '2025 <mark>Non</mark>-<mark>Resident</mark> <mark>tax</mark>',
+    // No mid-word hits: "bed" must not light up inside "Embedded".
+    expect(highlightTokens('Embedded using bed here', ['bed'])).toBe('Embedded using <mark>bed</mark> here');
+    // Word extension: "member" marks the whole "Members".
+    expect(highlightTokens('Members info', ['member'])).toBe('<mark>Members</mark> info');
+    // Hyphen is a boundary: both words of "Non-Member" get their own mark.
+    expect(highlightTokens('2025 Non-Member map', ['non', 'member', 'map'])).toBe(
+      '2025 <mark>Non</mark>-<mark>Member</mark> <mark>map</mark>',
     );
   });
 
@@ -561,14 +560,14 @@ describe('search: token-wise snippet window + highlight', () => {
 
 describe('search: extracted attachment text', () => {
   it('surfaces an attachment whose OCR text matches, below authored notes', async () => {
-    await writeNote('taxes.md', '# Taxes\n\nThe assessment letter arrived.');
+    await writeNote('shed-notes.md', '# Shed Notes\n\nThe repainting letter arrived.');
     await syncIndex();
 
     const { upsertAttachmentText } = await import('../../../src/core/notes-index.js');
     upsertAttachmentText({
-      path: 'finance/_attachment/notice.png',
+      path: 'garden/_attachment/notice.png',
       content_hash: 'h1',
-      text: 'Notice of Assessment — Speculation and Vacancy Tax. Account SPT-0000-0000.',
+      text: 'Notice of Repainting for the Garden Shed, in green.',
       method: 'ocr',
       status: 'ok',
       mtime: new Date().toISOString(),
@@ -576,24 +575,24 @@ describe('search: extracted attachment text', () => {
     });
 
     const app = createApp();
-    const res = await request(app).get('/api/notes-v2/search?q=assessment&mode=string');
+    const res = await request(app).get('/api/notes-v2/search?q=repainting&mode=string');
 
     expect(res.status).toBe(200);
     const attach = res.body.results.find((r: any) => r.matchType === 'attachment');
     expect(attach).toBeDefined();
-    expect(attach.path).toBe('finance/_attachment/notice.png');
-    expect(attach.snippet.toLowerCase()).toContain('assessment');
+    expect(attach.path).toBe('garden/_attachment/notice.png');
+    expect(attach.snippet.toLowerCase()).toContain('repainting');
     // Authored note text outranks machine-extracted text.
-    const note = res.body.results.find((r: any) => r.path === 'taxes.md');
+    const note = res.body.results.find((r: any) => r.path === 'shed-notes.md');
     expect(note.stringScore).toBeGreaterThan(attach.stringScore);
   });
 
   it('finds CJK text inside attachments via the LIKE fallback', async () => {
     const { upsertAttachmentText } = await import('../../../src/core/notes-index.js');
     upsertAttachmentText({
-      path: 'records/_attachment/idcard.jpg',
+      path: 'library/_attachment/shelf-label.jpg',
       content_hash: 'h2',
-      text: '身份证号码 000000000000000000 签发机关',
+      text: '图书馆书架标签 示例',
       method: 'ocr',
       status: 'ok',
       mtime: new Date().toISOString(),
@@ -602,10 +601,10 @@ describe('search: extracted attachment text', () => {
 
     await notesIndexReady(Infinity); // a vault with no note is built again at each start
     const app = createApp();
-    const res = await request(app).get('/api/notes-v2/search?q=%E8%BA%AB%E4%BB%BD%E8%AF%81&mode=string'); // 身份证
+    const res = await request(app).get('/api/notes-v2/search?q=%E4%B9%A6%E6%9E%B6&mode=string'); // 书架
 
     expect(res.status).toBe(200);
-    const hit = res.body.results.find((r: any) => r.path === 'records/_attachment/idcard.jpg');
+    const hit = res.body.results.find((r: any) => r.path === 'library/_attachment/shelf-label.jpg');
     expect(hit).toBeDefined();
     expect(hit.matchType).toBe('attachment');
   });

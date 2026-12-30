@@ -71,7 +71,7 @@ import { withImagePaths } from '../../../src/core/sessions/cloud-images.js'
 import { watchTimers } from '../../helpers/wall-clock-cures.js'
 import type { SshTarget } from '../../../src/providers/session-io.js'
 
-const SID = 'cf6046dc-0000-4477-a79c-4ea1f636bbd8'
+const SID = '00000000-0000-4000-8000-000000000001'
 /** Where prepareOutbound uploads a pasted image on the remote host. */
 const UPLOADED = '/tmp/open-walnut-images/1790705022889-5699cb5ab1a0.png'
 const PNG = Buffer.from('89504e470d0a1a0a-pasted-image-bytes')

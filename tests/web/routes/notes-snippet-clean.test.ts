@@ -10,13 +10,13 @@ const plain = (s: string) => s.replace(/<\/?mark>/g, '')
 describe('notes search snippet', () => {
   it('reads a link by its alias, also inside a table', () => {
     const clean = (body: string, q: string) => { const out = plain(makeSnippet(body, q)); expect(out).not.toMatch(/\[\[|\]\]|\||Import from Notion/); return out }
-    expect(clean('See [[Import from Notion/Home/Child A/Child A|Child A]] for more', 'more')).toMatch(/Child A for more$/)
-    expect(clean('| [[Import from Notion/Home/Tasks/Plan trip\\|Plan trip]] | Todo |', 'todo')).toMatch(/Plan trip Todo$/)
+    expect(clean('See [[Import from Notion/Garden/Seed list/Seed list|Seed list]] for more', 'more')).toMatch(/Seed list for more$/)
+    expect(clean('| [[Import from Notion/Garden/Tasks/Water beds\\|Water beds]] | Todo |', 'todo')).toMatch(/Water beds Todo$/)
     expect(clean('Go to [[Projects/Roadmap]] now', 'now')).toMatch(/Roadmap now$/)
   })
 
   it('a window that starts inside a link keeps only its words', () => {
-    const body = `${'word '.repeat(80)}[[Import from Notion/Home/Child A/Child A|Child A]] has the needle here`
+    const body = `${'word '.repeat(80)}[[Import from Notion/Garden/Seed list/Seed list|Seed list]] has the needle here`
     const s = plain(makeSnippet(body, 'needle'))
     expect(s).toContain('needle')
     expect(s).not.toMatch(/\]\]|\[\[|\|/)

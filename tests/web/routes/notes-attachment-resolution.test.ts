@@ -1,14 +1,12 @@
 /**
- * Attachment path resolution — the duplicate-filename bug (2026-08).
+ * Attachment path resolution with duplicate filenames.
  *
- * A real vault has the SAME image filename in many `_attachment/` folders (51
- * such basenames here; `Untitled 5.png` in seven folders, all different
- * pictures). The old resolver threw every path segment away and matched the
- * basename alone, so an embed that spelled out its folder still got whichever
- * copy the directory walk reached first — 67 embeds rendered a picture belonging
- * to an unrelated note.
+ * A vault can hold the SAME image filename in many `_attachment/` folders, each
+ * a different picture. Matching the basename alone ignores the folder an embed
+ * spells out and returns whichever copy the directory walk reaches first, so a
+ * note can render a picture that belongs to an unrelated note.
  *
- * The fix matches the LONGEST PATH SUFFIX, and breaks any remaining tie by
+ * The resolver matches the LONGEST PATH SUFFIX, and breaks any remaining tie by
  * proximity to the embedding note. Each test below pins one rung of that ladder,
  * plus the containment guards that must survive it.
  */
@@ -59,13 +57,13 @@ describe('resolveAttachmentPath — exact vault-relative path', () => {
   });
 
   it('resolves a bare name that exists only once', async () => {
-    await writeFile('health/_attachment/unique.png');
-    expect(await resolve('unique.png')).toBe('health/_attachment/unique.png');
+    await writeFile('garden/_attachment/unique.png');
+    expect(await resolve('unique.png')).toBe('garden/_attachment/unique.png');
   });
 
   it('strips a legacy Notion/ vault root that no longer exists on disk', async () => {
-    await writeFile('journal/_attachment/old.png');
-    expect(await resolve('Notion/journal/_attachment/old.png')).toBe('journal/_attachment/old.png');
+    await writeFile('garden/_attachment/old.png');
+    expect(await resolve('Notion/garden/_attachment/old.png')).toBe('garden/_attachment/old.png');
   });
 
   it('strips an Obsidian display-size suffix from the target', async () => {
@@ -74,19 +72,19 @@ describe('resolveAttachmentPath — exact vault-relative path', () => {
   });
 });
 
-describe('resolveAttachmentPath — duplicate filenames (the 2026-08 bug)', () => {
+describe('resolveAttachmentPath: duplicate filenames', () => {
   /**
-   * THE regression test. Two different pictures share a filename; the embed
-   * names its folder. Basename-only matching returned the wrong one.
+   * Two different pictures share a filename and the embed names its folder.
+   * Basename-only matching can return the wrong one.
    */
   it('honors the folder in the embed when the basename is duplicated', async () => {
-    await writeFile('journal/Dimension 4/_attachment/Untitled 5.png', 'JOURNAL');
-    await writeFile('records/Passwords/_attachment/Untitled 5.png', 'RECORDS');
+    await writeFile('garden/Plot 4/_attachment/Drawing 5.png', 'GARDEN');
+    await writeFile('library/Shelves/_attachment/Drawing 5.png', 'LIBRARY');
 
-    expect(await resolve('Notion/Areas/Records/Passwords/_attachment/Untitled 5.png'))
-      .toBe('records/Passwords/_attachment/Untitled 5.png');
-    expect(await resolve('Notion/Areas/Journal/Dimension 4/_attachment/Untitled 5.png'))
-      .toBe('journal/Dimension 4/_attachment/Untitled 5.png');
+    expect(await resolve('Notion/Areas/Library/Shelves/_attachment/Drawing 5.png'))
+      .toBe('library/Shelves/_attachment/Drawing 5.png');
+    expect(await resolve('Notion/Areas/Garden/Plot 4/_attachment/Drawing 5.png'))
+      .toBe('garden/Plot 4/_attachment/Drawing 5.png');
   });
 
   it('matches the longest suffix available, not the first basename hit', async () => {
@@ -99,21 +97,21 @@ describe('resolveAttachmentPath — duplicate filenames (the 2026-08 bug)', () =
   });
 
   it('breaks a remaining tie by proximity to the embedding note', async () => {
-    await writeFile('finance/_attachment/image.jpg', 'FINANCE');
-    await writeFile('health/_attachment/image.jpg', 'HEALTH');
-    await writeFile('records/_attachment/image.jpg', 'RECORDS');
+    await writeFile('bakery/_attachment/image.jpg', 'BAKERY');
+    await writeFile('garden/_attachment/image.jpg', 'GARDEN');
+    await writeFile('library/_attachment/image.jpg', 'LIBRARY');
 
-    expect(await resolve('image.jpg', 'health/Checkup.md')).toBe('health/_attachment/image.jpg');
-    expect(await resolve('image.jpg', 'finance/Taxes.md')).toBe('finance/_attachment/image.jpg');
+    expect(await resolve('image.jpg', 'garden/Seeds.md')).toBe('garden/_attachment/image.jpg');
+    expect(await resolve('image.jpg', 'bakery/Rye.md')).toBe('bakery/_attachment/image.jpg');
   });
 
   it('proximity beats the _attachment preference when the note lives deeper', async () => {
     await writeFile('_attachment/photo.png', 'ROOT-ATTACHMENT');
-    await writeFile('housing/lakeside/photo.png', 'NOTE-SIBLING');
+    await writeFile('workshop/lighthouse/photo.png', 'NOTE-SIBLING');
 
     // The note's own folder wins even though the other hit is in `_attachment/`:
     // being beside the note is the stronger signal about which picture is meant.
-    expect(await resolve('photo.png', 'housing/lakeside/House.md')).toBe('housing/lakeside/photo.png');
+    expect(await resolve('photo.png', 'workshop/lighthouse/Model.md')).toBe('workshop/lighthouse/photo.png');
   });
 
   it('prefers an _attachment/ hit when no note path narrows it down', async () => {
@@ -164,9 +162,9 @@ describe('resolveAttachmentPath — safety', () => {
 
 describe('resolveAttachmentPath — index freshness', () => {
   /**
-   * The resolver caches the vault listing (one image-heavy note fires 20-40
-   * requests at once, and re-walking the vault per request measured 167-217ms
-   * each). A freshly written file must still resolve immediately, or a
+   * The resolver caches the vault listing, because an image-heavy note fires
+   * many requests at once and re-walking the vault for each one is slow.
+   * A freshly written file must still resolve immediately, or a
    * just-pasted image renders as a broken embed.
    */
   it('resolves a file created after the cache was warmed', async () => {

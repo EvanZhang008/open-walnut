@@ -71,7 +71,7 @@ beforeEach(() => { bridgeRequestMock.mockReset() })
 describe('/api/v1/health on a REPLICA', () => {
   it('relays a sync to the primary and answers its 200 once the primary committed', async () => {
     bridgeRequestMock.mockResolvedValue(primaryAnswer(200, { accepted: 5, deleted: 0, storeId: 'hs-one', paused: false }))
-    const res = await request(app()).post('/api/v1/health/sync').send(rawBatch('sleep', watchNight('2026-09-20', '2026-09-21')))
+    const res = await request(app()).post('/api/v1/health/sync').send(rawBatch('sleep', watchNight('2026-01-01', '2026-01-02')))
     expect(res.status).toBe(200)
     expect(res.body).toEqual({ accepted: 5, deleted: 0, storeId: 'hs-one', paused: false })
     const [alias, command, payload, timeout] = bridgeRequestMock.mock.calls[0]!
@@ -86,7 +86,7 @@ describe('/api/v1/health on a REPLICA', () => {
   it('answers 503 primary_unreachable when the bridge is down, and writes nothing locally', async () => {
     bridgeRequestMock.mockRejectedValue(new BridgeOfflineError('__local__'))
     const calls = [
-      () => request(app()).post('/api/v1/health/sync').send(rawBatch('sleep', watchNight('2026-09-20', '2026-09-21'))),
+      () => request(app()).post('/api/v1/health/sync').send(rawBatch('sleep', watchNight('2026-01-01', '2026-01-02'))),
       () => request(app()).get('/api/v1/health/status'),
       () => request(app()).put('/api/v1/health/settings').send({ paused: true }),
       () => request(app()).delete('/api/v1/health/data').send({}),
@@ -102,7 +102,7 @@ describe('/api/v1/health on a REPLICA', () => {
 
   it('answers 503 for a primary that predates the action (retry, never drop)', async () => {
     bridgeRequestMock.mockResolvedValue({ ok: false, error: 'Unknown control action: server.health.sync', errorKind: 'bad_request' })
-    const res = await request(app()).post('/api/v1/health/sync').send(rawBatch('sleep', watchNight('2026-09-20', '2026-09-21')))
+    const res = await request(app()).post('/api/v1/health/sync').send(rawBatch('sleep', watchNight('2026-01-01', '2026-01-02')))
     expect(res.status).toBe(503)
     expect(res.body.error.code).toBe('primary_unreachable')
     bridgeRequestMock.mockResolvedValue({ ok: true, result: { banked: 1 } })
@@ -126,7 +126,7 @@ describe('/api/v1/health on a REPLICA', () => {
 
   it('narrows the batch: junk is counted, unknown fields dropped, the frame stays under 256 KB', async () => {
     bridgeRequestMock.mockResolvedValue(primaryAnswer(200, { accepted: 1, deleted: 0, storeId: 'hs-one', paused: false }))
-    const good = sleepSample('2026-09-21T01:00:00-04:00', '2026-09-21T02:00:00-04:00', 3)
+    const good = sleepSample('2026-01-02T01:00:00+00:00', '2026-01-02T02:00:00+00:00', 3)
     await request(app()).post('/api/v1/health/sync').send(rawBatch('sleep', [
       { ...good, junk: 'y'.repeat(4096), source: { ...WATCH, extra: 'z'.repeat(1000) } },
       { ...good, uuid: uuid(), code: 42 },
@@ -148,15 +148,15 @@ describe('/api/v1/health on a REPLICA', () => {
 
   it('relays generic types intact (unit, agg, codes) and stamps every call as generic-aware', async () => {
     bridgeRequestMock.mockResolvedValue(primaryAnswer(200, { accepted: 1, deleted: 0, storeId: 'hs-one', paused: false }))
-    const at = (extra: Record<string, unknown>) => ({ uuid: uuid('G'), start: '2026-09-20T08:00:00-04:00', end: '2026-09-20T08:00:00-04:00', source: WATCH, ...extra })
-    await request(app()).post('/api/v1/health/sync').send(rawBatch('q.BodyMass', [at({ value: 72.4 })], { unit: 'kg' })).expect(200)
-    await request(app()).post('/api/v1/health/sync').send(rawBatch('c.Headache', [at({ code: 2 })])).expect(200)
+    const at = (extra: Record<string, unknown>) => ({ uuid: uuid('G'), start: '2026-01-01T08:00:00+00:00', end: '2026-01-01T08:00:00+00:00', source: WATCH, ...extra })
+    await request(app()).post('/api/v1/health/sync').send(rawBatch('q.UnderwaterDepth', [at({ value: 1.5 })], { unit: 'm' })).expect(200)
+    await request(app()).post('/api/v1/health/sync').send(rawBatch('c.PaperBoatEvent', [at({ code: 2 })])).expect(200)
     await request(app()).post('/api/v1/health/sync')
-      .send(bucketBatch('q.FlightsClimbed', [{ start: '2026-09-20T08:00:00-04:00', intervalSec: 3600, sum: 4 }], { unit: 'count', agg: 'sum' })).expect(200)
+      .send(bucketBatch('q.FlightsClimbed', [{ start: '2026-01-01T08:00:00+00:00', intervalSec: 3600, sum: 4 }], { unit: 'count', agg: 'sum' })).expect(200)
     await request(app()).get('/api/v1/health/status').expect(200)
-    const [weight, symptom, flights, status] = bridgeRequestMock.mock.calls.map((c) => (c[2] as any).params)
-    expect(weight).toMatchObject({ genericTypes: true, body: { type: 'q.BodyMass', unit: 'kg', samples: [{ value: 72.4 }] } })
-    expect(symptom).toMatchObject({ genericTypes: true, body: { type: 'c.Headache', samples: [{ code: 2 }] } })
+    const [quantity, category, flights, status] = bridgeRequestMock.mock.calls.map((c) => (c[2] as any).params)
+    expect(quantity).toMatchObject({ genericTypes: true, body: { type: 'q.UnderwaterDepth', unit: 'm', samples: [{ value: 1.5 }] } })
+    expect(category).toMatchObject({ genericTypes: true, body: { type: 'c.PaperBoatEvent', samples: [{ code: 2 }] } })
     expect(flights).toMatchObject({ genericTypes: true, body: { type: 'q.FlightsClimbed', unit: 'count', agg: 'sum', buckets: [{ sum: 4 }] } })
     expect(status).toMatchObject({ genericTypes: true })
   })
@@ -181,7 +181,7 @@ describe('/api/v1/health on a REPLICA', () => {
   it('takes a paired device token only: an API key is refused on every route, and nothing is relayed', async () => {
     bridgeRequestMock.mockResolvedValue(primaryAnswer(200, { storeId: 'hs-four', paused: false }))
     const calls = [
-      () => request(app('api_key')).post('/api/v1/health/sync').send(rawBatch('sleep', watchNight('2026-09-20', '2026-09-21'))),
+      () => request(app('api_key')).post('/api/v1/health/sync').send(rawBatch('sleep', watchNight('2026-01-01', '2026-01-02'))),
       () => request(app('api_key')).get('/api/v1/health/status'),
       () => request(app('api_key')).put('/api/v1/health/settings').send({ paused: true }),
       () => request(app('api_key')).delete('/api/v1/health/data').send({}),

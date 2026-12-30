@@ -130,9 +130,9 @@ describe('a running switch keeps the links it needs', () => {
 
   it('the old leader\'s window through its console turns a host\'s Walnut on or off as the person (option 1); a phone does not', async () => {
     const remote = { 'x-walnut-origin': 'remote-http' }
-    const phone = await request(app()).put('/api/host-servers/home-pc').set({ ...remote, 'x-test-device': 'evan-phone' }).send({ enabled: false })
+    const phone = await request(app()).put('/api/host-servers/home-pc').set({ ...remote, 'x-test-device': 'test-phone' }).send({ enabled: false })
     expect([phone.status, phone.body.code]).toEqual([403, 'person_at_this_machine'])
-    const retryPhone = await request(app()).post('/api/host-servers/home-pc/retry').set({ ...remote, 'x-test-device': 'evan-phone' }).send({})
+    const retryPhone = await request(app()).post('/api/host-servers/home-pc/retry').set({ ...remote, 'x-test-device': 'test-phone' }).send({})
     expect(retryPhone.status).toBe(403)
     // The console turns home-pc's Walnut off: written, as from this machine's own window.
     const atConsole = { ...remote, 'x-test-device': 'console-machine-a', 'x-test-console': 'machine-a' }

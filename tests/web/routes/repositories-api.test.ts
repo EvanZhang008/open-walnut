@@ -34,9 +34,9 @@ const sampleYaml = [
   'hosts:',
   '  local:',
   '    path: /home/user/test-repo',
-  '  cloud-desktop:',
+  '  box-one:',
   '    path: /workspace/test-repo',
-  '    ssh_host: dev-desktop',
+  '    ssh_host: box-one',
 ].join('\n');
 
 beforeEach(async () => {
@@ -320,8 +320,8 @@ describe('YAML header parsing in list response', () => {
     expect(repo.hosts).toBeDefined();
     expect(repo.hosts.local).toBeDefined();
     expect(repo.hosts.local.path).toBe('/home/user/test-repo');
-    expect(repo.hosts['cloud-desktop']).toBeDefined();
-    expect(repo.hosts['cloud-desktop'].ssh_host).toBe('dev-desktop');
+    expect(repo.hosts['box-one']).toBeDefined();
+    expect(repo.hosts['box-one'].ssh_host).toBe('box-one');
   });
 
   it('handles multiline description with | syntax', async () => {

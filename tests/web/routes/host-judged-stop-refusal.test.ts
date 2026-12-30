@@ -4,8 +4,8 @@
  * this machine, 409 cron_owner, on the web route and on /api/v1 alike. The chain is the real one
  * from the route down: terminateSession, terminateOnHost, the session's proxy, and the leader
  * side's callHost (leader-side.ts), whose request to the host answers what host-routes.ts answers
- * for a SessionControlError there. Review round 1 of C8-16, S1: callHost threw a plain Error, and
- * both routes answered 500.
+ * for a SessionControlError there. callHost must keep the refusal's status and code: a plain Error
+ * would make both routes answer 500.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -25,8 +25,8 @@ import { _resetJudgeOfForTesting, noteHostJudged } from '../../../src/core/sessi
 import { createLeaderSide } from '../../../src/core/session-channel/leader-side.js'
 import { setRemoteJudgedCaller } from '../../../src/providers/remote-judged-session.js'
 
-const SID = '7a0c3f52-1d4e-4b8a-9c21-5e6f7a8b9c0d'
-const HOST = 'devbox'
+const SID = '00000000-0000-4000-8000-000000000001'
+const HOST = 'box-one'
 const WORDS = 'This session owns armed crons; stop it with force to end them too'
 
 const asked: Array<{ route: string; body: Record<string, unknown> }> = []
@@ -45,7 +45,7 @@ beforeEach(async () => {
   await fs.mkdir(WALNUT_HOME, { recursive: true })
   asked.length = 0
   _resetJudgeOfForTesting()
-  await createSessionRecord(SID, 'task-cron', 'Marina', '/w', { host: HOST, title: 'Cron owner' })
+  await createSessionRecord(SID, 'task-cron', 'Garden', '/w', { host: HOST, title: 'Cron owner' })
   await writingAsHost(() => updateSessionRecord(SID, { judge: 'host', process_status: 'idle' }))
   noteHostJudged(SID, HOST)
   // The host's answer to a stop its session refuses (host-routes.ts, a SessionControlError there).
@@ -83,12 +83,12 @@ describe('a host\'s refusal of a stop reaches the person as that refusal', () =>
 })
 
 /**
- * The host took the ask, and its process manager would not stop the session (2026-12-22): the stop
+ * The host took the ask, and its process manager would not stop the session: the stop
  * comes back refused. Each route says so, and the leader's row holds nothing back.
  */
 describe('a stop the host\'s process manager refused', () => {
   const WHY = 'Not stopped: the host\'s Walnut server records that another server of this Walnut started this session last. The session was not stopped, and it takes messages as before.'
-  const STOP = { id: 'stop-refused-1', requestedAt: '2026-12-22T16:58:14.000Z', state: 'failed', refused: true, error: WHY }
+  const STOP = { id: 'stop-refused-1', requestedAt: '2026-12-01T12:00:00.000Z', state: 'failed', refused: true, error: WHY }
 
   beforeEach(async () => {
     // The host's row record of the stop as it was asked, which the channel brought first.
