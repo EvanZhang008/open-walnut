@@ -11,7 +11,7 @@
  * - C33 C65: a hand edit is picked up; a broken one keeps the last rules and says which line.
  * - C34: an edit open while the file changes on disk is never silently written over it.
  * - C67: subject patterns run in the linear matcher: nested repeats are accepted and previewed, and
- *   so is a nest of empty repeats typed key by key (the compiler once took an hour on it); a
+ *   so is a nest of empty repeats typed key by key (compile time must stay bounded); a
  *   back-reference or a too-big pattern is refused in the editor, with the server's sentence, before
  *   any preview is sent. A pattern being typed is judged once typing pauses: no error on every
  *   keystroke, no preview and Save off meanwhile, and Save stays off while an error shows. A rule an
@@ -155,7 +155,7 @@ test('C31 C75 C88: the real path, Copy path, Create rules file, Open in Walnut, 
 const THREE_RULES = [
   'version: 1', 'groups: []', 'rules:',
   '  - id: r-aaaa01', '    when: { from: "issues@*" }', '    then: Important', '    source: user',
-  '  - id: r-aaaa02', '    when: { from: "no-reply@review.example.invalid" }', '    then: Important', '    source: user',
+  '  - id: r-aaaa02', '    when: { from: "no-reply@shelf.example.invalid" }', '    then: Important', '    source: user',
   '  - id: r-aaaa03', '    when: { from: "notifications@code.example.invalid" }', '    then: Group mail', '    source: learned',
   '    note: "code host mail"', '    created: 2025-09-28', '',
 ].join('\n')

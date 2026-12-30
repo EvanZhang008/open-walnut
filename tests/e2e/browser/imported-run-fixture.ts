@@ -1,7 +1,7 @@
 /**
  * Runs an automation started outside Walnut, as the fixture server seeds them for
- * imported-run-status.spec.ts (2026-11-16: five such imports sat under Not started with a
- * finished session, titled "Claude session <id>").
+ * imported-run-status.spec.ts. An import whose session has finished must not stay under Not
+ * started, nor keep the placeholder title "Claude session <id>".
  *
  * OLD_IMPORT is the row an older importer left: phase TODO never moved, its session in the slot,
  * the placeholder title. Its transcript opens with Walnut's own message envelope, as an
@@ -69,7 +69,7 @@ function transcript(sessionId: string, ticket: string, atMs: number, entrypoint:
       timestamp: new Date(atMs).toISOString(), message: { role: 'user', content: prompt } },
     { type: 'assistant', uuid: `${sessionId}-a1`, parentUuid: `${sessionId}-u1`, sessionId, cwd: RUN_CWD,
       timestamp: new Date(atMs + 60_000).toISOString(),
-      message: { role: 'assistant', content: [{ type: 'text', text: `Finding for ${ticket}: the alarm is a false positive; no action needed.` }] } },
+      message: { role: 'assistant', content: [{ type: 'text', text: `Finding for ${ticket}: the seed list is complete; nothing to add.` }] } },
   ].map((row) => JSON.stringify(row)).join('\n') + '\n'
 }
 

@@ -383,9 +383,9 @@ test('F10: every mailbox count is the one neutral badge; only the All Inboxes to
       }]
     })
   })
-  // The fixture really does carry the shape this is about: Archive 177, Junk 37, Trash 2,609, exact and on
+  // The fixture carries the shape under test: unread mail in an archive, a junk and a trash folder, exact and on
   // screen. Before the one badge they were solid blue and the loudest numbers in the column.
-  for (const text of ['177', '2,609', '37']) expect(badges.map((one) => one.text), JSON.stringify(badges)).toContain(text)
+  for (const text of ['150', '2,500', '37']) expect(badges.map((one) => one.text), JSON.stringify(badges)).toContain(text)
   // One look: every mailbox count is the neutral count badge, inboxes and Trash alike.
   for (const one of badges) {
     expect(one.classes, JSON.stringify(one)).toContain('badge-count')

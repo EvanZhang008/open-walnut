@@ -59,11 +59,11 @@ export const ROW = {
   outOfOffice: 'INBOX:31:204',
   noRecipients: 'INBOX:31:205',
   survey: 'INBOX:31:206',
-  /** Change Desk's newest mail: To the account's own display name. */
+  /** Catalog Desk's newest mail: To the account's own display name. */
   changeDirect: 'INBOX:31:301',
-  /** Change Desk's second newest: only group aliases. */
+  /** Catalog Desk's second newest: only group aliases. */
   changeAlias: 'INBOX:31:302',
-  /** Change Desk's oldest: no recipients at all. */
+  /** Catalog Desk's oldest: no recipients at all. */
   changeOld: 'INBOX:31:320',
   /** marina's Sent row that makes `correspondent` a correspondent. */
   sentToCorrespondent: 'Sent:21:1',
@@ -93,7 +93,7 @@ export const IMPORTANT_BUILTINS = ['correspondent', 'direct'];
 /** The mailto list both `mailtoA` and `mailtoB` belong to (one ledger key for the two). */
 export const MAILTO_LIST_ID = 'bulletin.tidings.example.invalid';
 export const UNSUB_TARGET_HOST = 'leave.example.invalid';
-export const CHANGE_DESK = 'Change Desk';
+export const CHANGE_DESK = 'Catalog Desk';
 export const CHANGE_DESK_MAILS = 20;
 
 // Shared state (one object per process, see the header).
@@ -177,15 +177,15 @@ function marinaNamed() {
       to: [{ name: 'Crew', address: 'crew@marina.example.invalid' }], subject: 'Crew rota for the regatta', sentAt: ago(11) }),
     m(ROW.ccOnly, { from: { name: 'Ada Rudder', address: 'ada.rudder@marina.example.invalid' },
       to: [{ name: 'Bo Tiller', address: 'bo.tiller@marina.example.invalid' }], cc: ME_A,
-      subject: 'Fuel dock invoice, copying Robin', sentAt: ago(12) }),
+      subject: 'Paper boat list, copying Robin', sentAt: ago(12) }),
     m(ROW.correspondent, { from: { name: 'Jo Quay', address: 'jo.quay@harbourmaster.example.invalid' }, to: ME_A,
       subject: 'Re: slip 14 paperwork', sentAt: ago(13) }),
     m(ROW.news, { from: { name: 'Shop News', address: 'news@shop.example.invalid' }, to: ME_A,
       subject: 'New arrivals in the chandlery', sentAt: ago(14), bulkHeaders: { precedence: 'bulk' } }),
     m(ROW.offers, { from: { name: 'Shop Offers', address: 'offers@e.shop.example.invalid' }, to: ME_A,
       subject: 'Twenty percent off rope this week', sentAt: ago(15), bulkHeaders: { precedence: 'bulk' } }),
-    m(ROW.statements, { from: { name: 'Harbour Bank', address: 'statements@bank.example.invalid' }, to: ME_A,
-      subject: 'Your September statement is ready', sentAt: ago(16), listUnsubscribe: oneClick('u/statements') }),
+    m(ROW.statements, { from: { name: 'Harbour Library', address: 'statements@library.example.invalid' }, to: ME_A,
+      subject: 'Your September reading statement is ready', sentAt: ago(16), listUnsubscribe: oneClick('u/statements') }),
     m(ROW.tidewear, { from: { name: 'Tidewear', address: 'tidewear@shop.example.invalid' }, to: ME_A,
       subject: 'Robin, your jacket is back in stock', sentAt: ago(17), category: 'promotions' }),
     m(ROW.harbourClub, { from: { name: 'Harbour Club', address: 'harbourclub@club.example.invalid' }, to: ME_A,
@@ -204,7 +204,7 @@ export const ME_B = [{ name: OWN_NAME }];
 const ALIASES_B = [{ name: 'crew-leads' }, { address: 'dock-team@' }];
 export const nameOnly = (name) => ({ name, address: '' });
 
-/** ferry's named rows (B), Change Desk's twenty, all display names only. */
+/** ferry's named rows (B), Catalog Desk's twenty, all display names only. */
 function ferryNamed() {
   const f = (id, fields) => row(FERRY, id, fields);
   const named = [
@@ -221,7 +221,7 @@ function ferryNamed() {
     named.push(f(id, {
       from: nameOnly(CHANGE_DESK),
       ...(to ? { to } : {}),
-      subject: `[Action Required] Change ${5500 + i} needs your approval`,
+      subject: `[Action Required] Shelf label ${5500 + i} needs your approval`,
       // The newest two are fresh; the other eighteen are spread over the last three weeks.
       sentAt: i < 2 ? ago(0.5 + i * 0.25) : ago(40 + i * 24),
       unread: i % 3 !== 2,

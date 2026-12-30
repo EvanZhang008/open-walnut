@@ -3,8 +3,8 @@
  *
  * The shape a conversation-shaped provider (an Outlook mailbox) hands the base: every participant in
  * the listing is a display name with `address: ''`, and only the BODY read carries real addresses
- * (`MailBody.from/to/cc`, the base's gap fill). 2026-10-14: Reply and Reply all on such a message
- * opened with an empty `To`. The provider also declares `replyAddressesSender`, because its reply
+ * (`MailBody.from/to/cc`, the base's gap fill). Reply and Reply all on such a message
+ * must fill `To` once the body names an address. The provider also declares `replyAddressesSender`, because its reply
  * reaches the original sender even when no read could name that sender's address.
  *
  * One row per path the composer has to handle:
@@ -17,7 +17,7 @@
  * - NAMES_CC: the body names the sender and two people in Cc, for Reply all.
  * - NAMES_MENU: an ordinary fast body, kept for the row menu's Reply, which must find it unread.
  * - NAMES_OWN: a conversation whose newest mail is the account's own answer, so its sender is the
- *   one address a reply leaves out (2026-12-24: Reply opened with an empty `To`). It went to one person
+ *   one address a reply leaves out, and Reply must still fill `To`. It went to one person
  *   the body has an address for and one it only names.
  *
  * NAMES_FILLED, NAMES_MENU and NAMES_OWN live in ARCHIVE: the base prefetches the newest Inbox bodies on every
@@ -75,14 +75,14 @@ export function namesOnlyMessages(now) {
     }),
     one(NAMES_CC, 6, {
       from: { name: 'Cedar Office', address: '' },
-      subject: 'Approval notice received',
+      subject: 'Shelf labels received',
       body: {
         format: 'text',
-        text: 'We received the approval notice. Please reply to confirm.',
+        text: 'We received the shelf labels. Please reply to confirm.',
         from: { name: 'Cedar Office', address: 'cedar@office.example.invalid' },
         to: [{ name: 'Ctx Writer', address: 'ctx-writer@example.invalid' }],
         cc: [
-          { address: 'casework@office.example.invalid' },
+          { address: 'shelves@office.example.invalid' },
           { name: 'Dogwood Lee', address: 'dogwood@office.example.invalid' },
         ],
       },
@@ -90,11 +90,11 @@ export function namesOnlyMessages(now) {
     one(NAMES_MENU, 8, {
       mailboxId: 'Archive',
       from: { name: 'Elm Works', address: '' },
-      subject: 'Invoice question',
+      subject: 'Seed list question',
       body: {
         format: 'text',
-        text: 'Could you check the invoice total?',
-        from: { name: 'Elm Works', address: 'ledger@elm.example.invalid' },
+        text: 'Could you check the seed list?',
+        from: { name: 'Elm Works', address: 'seeds@elm.example.invalid' },
         to: [{ name: 'Ctx Writer', address: 'ctx-writer@example.invalid' }],
       },
     }),

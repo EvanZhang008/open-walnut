@@ -2,14 +2,13 @@
  * Playwright browser test: two sends Claude Code merged into ONE line never leave
  * a "Delivered ✓" bubble at the bottom of the chat.
  *
- * THE BUG (inc-1794638780357, 2026-11-14: an old message stayed at the bottom of
- * the chat, below newer ones): while a turn ran the user sent two messages.
- * Claude Code 2.1.322 drained both into one user line, joined by a newline, written under the
- * SECOND send's uuid with the first one's in `mergedSendUuids`. The bubble dedup
- * proved the second bubble by that uuid and retired the line, so nothing could
- * prove the first: it stayed "Delivered ✓" below every later turn until a reload.
+ * WHY: when two messages are sent while a turn runs, Claude Code (seen in 2.1.322)
+ * can drain both into one user line, joined by a newline, written under the
+ * SECOND send's uuid with the first one's in `mergedSendUuids`. A bubble dedup that
+ * proves only the second bubble by that uuid and retires the line leaves nothing to
+ * prove the first: it stays "Delivered ✓" below every later turn until a reload.
  *
- * Replays that session's shape through the REAL composer against a mocked
+ * Drives that sequence through the REAL composer against a mocked
  * history/WS transport: a turn runs, two sends land and are delivered, the turn
  * ends and history holds the merged line; then three more sends, each its own
  * turn and row. After every turn no bubble may stay pending, the first send's
@@ -26,7 +25,7 @@ const TASK_ID = 'pw-merged-sends-task';
 test.use({ viewport: { width: 1280, height: 860 } });
 
 type Row = { role: string; text: string; timestamp: string; msgId?: string; mergedUuids?: string[] };
-const T0 = Date.UTC(2026, 10, 14, 6, 30, 0);
+const T0 = Date.UTC(2026, 0, 1, 12, 0, 0);
 const at = (s: number) => new Date(T0 + s * 1000).toISOString();
 
 function baseHistory(): Row[] {
@@ -35,7 +34,7 @@ function baseHistory(): Row[] {
     rows.push({ role: 'user', text: `earlier question ${i}`, timestamp: beforeAnySend(at(i * 10 - 1000)), msgId: `u-old-${i}` });
     rows.push({ role: 'assistant', text: `earlier answer ${i}`, timestamp: at(i * 10 - 995), msgId: `a-old-${i}` });
   }
-  rows.push({ role: 'user', text: 'bor why u add this?', timestamp: beforeAnySend(at(0)), msgId: 'u-bor' });
+  rows.push({ role: 'user', text: 'why add a second seed list?', timestamp: beforeAnySend(at(0)), msgId: 'u-seed' });
   return rows;
 }
 
@@ -160,13 +159,13 @@ for (const listed of [true, false]) {
     await page.waitForLoadState('networkidle');
     await waitForWs(page);
     const history = page.locator('.session-history');
-    await expect(history).toContainText('bor why u add this?', { timeout: 15000 });
+    await expect(history).toContainText('why add a second seed list?', { timeout: 15000 });
     const shot = (name: string) => page.screenshot({ path: `/tmp/merged-sends-bubble/${listed ? 'listed' : 'unlisted'}-${name}.png` });
 
     // ── Turn 1 runs; two sends land while it runs and are delivered together ──
-    await injectEvent(page, 'session:text-delta', { sessionId: SESSION_ID, delta: 'Checking why that was added', taskId: TASK_ID });
-    const A = 'cr why is it neede';
-    const B = 'is the draft cr done';
+    await injectEvent(page, 'session:text-delta', { sessionId: SESSION_ID, delta: 'Checking the seed list', taskId: TASK_ID });
+    const A = 'why is the oven timer set';
+    const B = 'is the rye order ready';
     await sendViaUi(page, A);
     await page.waitForTimeout(300);
     await sendViaUi(page, B);
@@ -179,19 +178,19 @@ for (const listed of [true, false]) {
     await shot('1-two-delivered-midturn');
 
     // The CLI writes turn 1's answer, then ONE line for both sends, under B's uuid.
-    rows.push({ role: 'assistant', text: 'Checking why that was added', timestamp: at(42), msgId: 'a-1' });
+    rows.push({ role: 'assistant', text: 'Checking the seed list', timestamp: at(42), msgId: 'a-1' });
     rows.push({
       role: 'user', text: `${A}\n${B}`, timestamp: sentRowTimeFrom(at(43)), msgId: sb.userUuid!,
       ...(listed ? { mergedUuids: [sa.userUuid!] } : {}),
     });
-    rows.push({ role: 'assistant', text: 'The draft CR is done.', timestamp: at(61), msgId: 'a-2' });
+    rows.push({ role: 'assistant', text: 'The rye order is ready.', timestamp: at(61), msgId: 'a-2' });
     await injectEvent(page, 'session:result', { sessionId: SESSION_ID, taskId: TASK_ID, isError: false });
-    await expect(history).toContainText('The draft CR is done.', { timeout: 15000 });
+    await expect(history).toContainText('The rye order is ready.', { timeout: 15000 });
     await expect(page.locator('.session-msg-delivered')).toHaveCount(0, { timeout: 15000 });
     await shot('2-merged-line-absorbed-both');
 
-    // ── Three more sends, each its own turn and row (the incident's later messages) ──
-    const later = ['I meanwhy i create it', 'what is the problem', 'what is this tim fix why he ask u i am confused'];
+    // ── Three more sends, each its own turn and row ──
+    const later = ['water the garden beds', 'print the shelf labels', 'list the steps to repaint the shed and build the lighthouse model'];
     for (const [k, text] of later.entries()) {
       await injectEvent(page, 'session:text-delta', { sessionId: SESSION_ID, delta: `answer to later send ${k}`, taskId: TASK_ID });
       await sendViaUi(page, text);

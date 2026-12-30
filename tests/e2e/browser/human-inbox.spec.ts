@@ -338,7 +338,7 @@ test('an action_required letter arrives, reads in the reader, and one click answ
   expect(delivered).toContain(letterId)
 
   // ── The human's free-text reply threads under the letter ──
-  const followUp = `PW LTR follow-up ${NONCE}: does this cover the Tuesday incident?`
+  const followUp = `PW LTR follow-up ${NONCE}: does this cover the shelf labels too?`
   // An Esc the reply box takes (its @ or / list closing) never also closes the reader around it.
   await reader.getByTestId('letter-reply-input').evaluate((el) => el.addEventListener('keydown', (e) => e.preventDefault(), { once: true }))
   await reader.getByTestId('letter-reply-input').press('Escape')
@@ -367,8 +367,8 @@ test('an action_required letter arrives, reads in the reader, and one click answ
   const agentBodyMarker = `AGENT-REPLY-BODY-${NONCE}`
   const replyRes = await request.post(`/api/v1/human-inbox/${letterId}/reply`, {
     data: {
-      text: `Yes — the Tuesday incident has the same root cause (${NONCE}).`,
-      markdown: `### Tuesday incident\n\n${agentBodyMarker}`,
+      text: `Yes, the shelf labels are covered by the same change (${NONCE}).`,
+      markdown: `### Shelf labels\n\n${agentBodyMarker}`,
     },
     headers: { [CALLER_SID_HEADER]: originSid },
   })

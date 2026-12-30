@@ -69,14 +69,14 @@ test.afterEach(async () => {
 
 test('imported rows carry the pill inside their cwd folder; adoption removes it live', async ({ page, browserName }) => {
   const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
-  const project = `Imported from specbox ${stamp}`
+  const project = `Imported from box-one ${stamp}`
   litter.projects.push(project)
 
   // Seed the shape the importer writes: one folder per cwd, tagged tasks inside it,
   // plus a task of the user's own in the same project (no tag, no folder).
-  const folder = await createFolder('myCode/walnut', project)
-  const imported1 = await createTask(`Imported one ${stamp}`, { project, tags: [TAG], cwd: '/Users/dev/myCode/walnut', group_id: folder })
-  const imported2 = await createTask(`Imported two ${stamp}`, { project, tags: [TAG], cwd: '/Users/dev/myCode/walnut', group_id: folder })
+  const folder = await createFolder('projects/seed-list', project)
+  const imported1 = await createTask(`Imported one ${stamp}`, { project, tags: [TAG], cwd: '/srv/example/projects/seed-list', group_id: folder })
+  const imported2 = await createTask(`Imported two ${stamp}`, { project, tags: [TAG], cwd: '/srv/example/projects/seed-list', group_id: folder })
   const mine = await createTask(`My own task ${stamp}`, { project })
 
   await presetPanelView(page, { section: 'all', project: '' })
@@ -90,7 +90,7 @@ test('imported rows carry the pill inside their cwd folder; adoption removes it 
   // The cwd folder chip sits under the host project with the cwd-derived label.
   const chip = bucket.locator(`.task-group-chip[data-group-id="${folder}"]`)
   await expect(chip).toBeVisible()
-  await expect(chip.locator('.task-group-chip-label')).toHaveText('myCode/walnut')
+  await expect(chip.locator('.task-group-chip-label')).toHaveText('projects/seed-list')
 
   // Pill on every imported row, none on the user's own row.
   for (const id of [imported1, imported2]) {

@@ -1,7 +1,7 @@
 // Browser-test plugin for walnut.ui.views.SessionView (tests/e2e/browser/plugin-session-fullscreen.spec.ts).
-// Two pages of one App, as a practice plugin has one page per problem, each with the same session
+// Two pages of one App, as a plugin may have one page per item, each with the same session
 // beside it, which a button hides and shows (kept with walnut.ui.useView, view-state-kept.spec.ts).
-// Below the buttons, a practice editor as such a plugin has (view-state-tabs.spec.ts): a clock that
+// Below the buttons, a small text editor (view-state-tabs.spec.ts): a clock that
 // re-renders the App every 200 ms, the file picked (useView 'file'), and a text box per file, keyed
 // by it so a file change remounts it, holding its draft (walnut.ui.useDraft 'code', one per file).
 // Hand-written ESM, no build step: React comes from the host runtime.

@@ -2,11 +2,11 @@
  * A markdown link to a local path renders as ONE clickable file link that shows
  * the model's label and opens the file at the linked line.
  *
- * Reported 2026-09-15 (rich mode, but the markdown path shares the bug): the
- * model wrote `[eventprocessor.go:58-75](/repo/…/eventprocessor.go#L58)` inside
- * CJK parentheses and the chat showed `[eventprocessor.go:58-75](` + a bare path
- * link + `#L58))`. The absolute-path pre-pass in web/src/utils/markdown.ts had
- * rewritten the destination before marked ever saw the link.
+ * Rich mode and the markdown path both need this: a link such as
+ * `[seed list:6-8](/garden/…/seed-list.txt#L6)` inside CJK parentheses
+ * must not show as `[seed list:6-8](` + a bare path link + `#L6))`. The
+ * absolute-path pre-pass in web/src/utils/markdown.ts must therefore leave the
+ * destination alone until marked has seen the link.
  *
  * Seed: the last turn of pw-vscode-session (test-server.ts) carries the exact
  * shape, pointing at the fixture's lazy-grammar.go with a `#L6` anchor.

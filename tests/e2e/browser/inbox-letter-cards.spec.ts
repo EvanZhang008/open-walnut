@@ -4,7 +4,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { home } from './inbox-items-helpers';
 
 const nonce = Date.now().toString(36);
-const subject = `For you: Interview reminder ${nonce}`;
+const subject = `For you: Boat race reminder ${nonce}`;
 let id = '';
 let htmlId = '';
 const evidence = process.env.PW_EVIDENCE_DIR;
@@ -14,13 +14,13 @@ test.describe.configure({ mode: 'serial' });
 test.use({ video: process.env.PW_VIDEO ? 'on' : 'off' });
 test.beforeAll(async ({ request }) => {
   test.setTimeout(180_000);
-  const body = '**From:** coordinator@example.invalid\n**Subject:** Interview reminder\n\n**Why it is yours:** Please confirm the interview time.\n\n## Details\n\n- Join at 10:00\n- Bring your notes\n\n' + 'A longer paragraph with preparation details.\n\n'.repeat(60) + 'End of the letter.';
+  const body = '**From:** alice@example.com\n**Subject:** Boat race reminder\n\n**Why it is yours:** Please confirm the paper boat color.\n\n## Details\n\n- Fold the boat twice\n- Bring a spare sail\n\n' + 'A longer paragraph with paper folding details.\n\n'.repeat(60) + 'End of the letter.';
   for (let i = 0; i < 329; i++) {
     const res = await request.post('/api/v1/human-inbox', { data: {
-      subject: i === 328 ? subject : i === 327 ? `Parking change ${nonce}` : `Letter ${nonce} ${i}`,
+      subject: i === 328 ? subject : i === 327 ? `Returns box ${nonce}` : `Letter ${nonce} ${i}`,
       type: i === 328 ? 'review' : 'info',
       user_asked: true,
-      ...(i === 327 ? { html: '<h2>Parking change</h2><p>Use the north entrance.</p><script>window.cardScriptRan=true</script>' }
+      ...(i === 327 ? { html: '<h2>Returns box</h2><p>Use the blue shelf labels.</p><script>window.cardScriptRan=true</script>' }
         : { markdown: i === 328 ? body : '# Notice\n\nPlease check the schedule.\n\nFurther details go here.' }),
     } });
     expect(res.status()).toBe(201);
@@ -51,7 +51,7 @@ test('dense cards stay short and expand formatted letters in place without losin
   page.on('pageerror', (error) => errors.push(error.message));
   const { panel, row } = await inbox(page);
   expect(await panel.locator('.hib-row').count()).toBeGreaterThanOrEqual(329);
-  await expect(row.locator('.hib-preview')).toHaveText('Please confirm the interview time.');
+  await expect(row.locator('.hib-preview')).toHaveText('Please confirm the paper boat color.');
   const collapsed = (await row.boundingBox())!.height;
   expect(await row.locator('.hib-preview').evaluate((el) => el.getBoundingClientRect().height)).toBeLessThan(20);
   await expect(row.locator('.hib-card-content')).toHaveCount(0);
@@ -124,7 +124,7 @@ test('phone width, reduced motion and sandboxed HTML remain usable', async ({ pa
   await row.getByRole('button', { name: 'Collapse', exact: true }).click();
   const html = panel.locator(`[data-letter-id="${htmlId}"]`);
   await html.getByRole('button', { name: 'Read letter', exact: true }).click();
-  await expect(html.frameLocator('iframe').getByRole('heading')).toHaveText('Parking change');
+  await expect(html.frameLocator('iframe').getByRole('heading')).toHaveText('Returns box');
   expect(await html.locator('iframe').getAttribute('sandbox')).not.toContain('allow-scripts');
   expect(await html.frameLocator('iframe').locator('body').evaluate((el) => (el.ownerDocument.defaultView as Window & { cardScriptRan?: boolean }).cardScriptRan)).toBeUndefined();
   const archiveSaved = letterSaved(page, id, 'archive');

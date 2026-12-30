@@ -1,5 +1,5 @@
 /**
- * A short clip for the user, macOS WebKit only (the Mac app's engine): invented letters in the
+ * A short demo clip, macOS WebKit only (the Mac app's engine): invented letters in the
  * inbox, each led by who it is from, a task letter opened, then a routing rule added in Settings.
  * Run on the Mac with `walnut-dev webkit tests/e2e/browser/letter-origin-demo.spec.ts`; skipped
  * elsewhere. The assertions live in letter-origin-and-routing.spec.ts; this one only paces the flow.
@@ -27,23 +27,23 @@ test.beforeAll(async () => {
   const mk = async (title: string, project: string) => ((await (await fetch(`${API}/tasks`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title, project }),
   })).json()) as { task: { id: string } }).task.id
-  const offer = await mk(`Acme Robotics offer review ${NONCE}`, 'Career')
-  ruleTask = offer
+  const seedTask = await mk(`Garden Club seed review ${NONCE}`, 'Garden')
+  ruleTask = seedTask
   const dir = path.join(walnutHome, 'human-inbox')
   await fs.mkdir(path.join(dir, 'bodies'), { recursive: true })
   const idx = path.join(dir, 'index.json')
   const store = await fs.readFile(idx, 'utf8').then(r => JSON.parse(r) as { version: 1; letters: unknown[] }).catch(() => ({ version: 1 as const, letters: [] as unknown[] }))
   const add = async (subject: string, type: string, sender: Record<string, unknown>, ago: number, extra: Record<string, unknown> = {}) => {
     const id = `lt-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`
-    const md = `## ${subject}\n\nThe recruiter wrote again today: the offer stands until Friday.\n\n- **Accept** and sign by Friday\n- **Ask for one more week** to compare`
+    const md = `## ${subject}\n\nThe seed list is ready: the shared order stays open until Friday.\n\n- **Order** the seeds by Friday\n- **Ask for one more week** to compare`
     await fs.writeFile(path.join(dir, 'bodies', `${id}.md`), md)
-    store.letters.push({ id, subject, type, bodyFormat: 'markdown', textPreview: 'The recruiter wrote again today: the offer stands until Friday.', sender, createdAt: Date.now() - ago, read: false, pinned: false, archived: false, bodyBytes: Buffer.byteLength(md), thread: [], ...extra })
+    store.letters.push({ id, subject, type, bodyFormat: 'markdown', textPreview: 'The seed list is ready: the shared order stays open until Friday.', sender, createdAt: Date.now() - ago, read: false, pinned: false, archived: false, bodyBytes: Buffer.byteLength(md), thread: [], ...extra })
     seeded.push(id)
   }
-  await add(`Acme Robotics: accept the offer or ask for more time? ${NONCE}`, 'action_required', { sessionId: 'sess-demo-1', taskId: offer, taskTitle: `Acme Robotics offer review ${NONCE}`, project: 'Career', host: 'local' }, 60_000,
-    { actions: [{ id: 'accept', label: 'Accept the offer' }, { id: 'time', label: 'Ask for one more week' }] })
+  await add(`Garden Club: order the seeds or ask for more time? ${NONCE}`, 'action_required', { sessionId: 'sess-demo-1', taskId: seedTask, taskTitle: `Garden Club seed review ${NONCE}`, project: 'Garden', host: 'local' }, 60_000,
+    { actions: [{ id: 'order', label: 'Order the seeds' }, { id: 'time', label: 'Ask for one more week' }] })
   await add(`3 new mails need you ${NONCE}`, 'review', { sessionId: 'sess-demo-2', taskId: 'task-demo-triage', taskTitle: 'Triage · 09:00 · 3 items', project: 'Ask Inbox Triage', agentId: 'triage', host: 'local' }, 9 * 60_000)
-  await add(`Sign in to devbox again ${NONCE}`, 'review', { sessionId: 'external', host: 'local' }, 25 * 60_000)
+  await add(`Sign in to box-one again ${NONCE}`, 'review', { sessionId: 'external', host: 'local' }, 25 * 60_000)
   await fs.writeFile(idx, JSON.stringify(store, null, 2))
 })
 
@@ -62,7 +62,7 @@ test('demo: who a letter is from, then a routing rule', async ({ page }) => {
   await panel.locator('.nfc-rail-btn').filter({ hasText: 'Inbox' }).click()
   await expect(panel.locator('.hib-row').filter({ hasText: NONCE }).first()).toBeVisible()
   await pause(2500)
-  await panel.locator('.hib-row').filter({ hasText: 'accept the offer' }).locator('.hib-subject').click()
+  await panel.locator('.hib-row').filter({ hasText: 'order the seeds' }).locator('.hib-subject').click()
   await expect(page.locator('.hib-reader [data-testid="letter-origin"]')).toBeVisible()
   await pause(2500)
   await page.keyboard.press('Escape')
@@ -75,13 +75,13 @@ test('demo: who a letter is from, then a routing rule', async ({ page }) => {
   await pause()
   await group.getByTestId('triage-rule-add').click()
   const editor = group.getByTestId('triage-rule-editor')
-  await editor.getByTestId('triage-rule-from').pressSequentially('acme-robotics.example', { delay: 40 })
-  await editor.getByTestId('triage-rule-task-search').pressSequentially('acme offer', { delay: 60 })
+  await editor.getByTestId('triage-rule-from').pressSequentially('garden-club.example', { delay: 40 })
+  await editor.getByTestId('triage-rule-task-search').pressSequentially('garden seed', { delay: 60 })
   await pause(800)
   await editor.getByTestId('triage-rule-task-option').first().click()
-  await editor.getByTestId('triage-rule-note').pressSequentially('Offer mail from the recruiter', { delay: 30 })
+  await editor.getByTestId('triage-rule-note').pressSequentially('Seed list mail from the garden club', { delay: 30 })
   await pause(600)
   await editor.getByTestId('triage-rule-save').click()
-  await expect(group.getByTestId('triage-rule').filter({ hasText: 'acme-robotics.example' })).toBeVisible()
+  await expect(group.getByTestId('triage-rule').filter({ hasText: 'garden-club.example' })).toBeVisible()
   await pause(2500)
 })

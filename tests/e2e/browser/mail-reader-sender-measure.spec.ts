@@ -3,15 +3,14 @@ import path from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 
 /**
- * The reader's sender line keeps the sender readable on a narrow reader (2026-10-15): the account pill
- * and the date never shrink, and with the name as the only item that could, an address-only sender
- * broke one letter per line. The real stylesheet on the header's own structure, at the reader widths
- * a three-pane console reaches, plain and at 125% page zoom (where the report came from).
+ * The reader's sender line keeps the sender readable on a narrow reader: the account pill and the
+ * date never shrink, so if the name were the only item that could, an address-only sender would
+ * break one letter per line. The real stylesheet on the header's own structure, at the reader widths
+ * a three-pane console reaches, plain and at 125% page zoom.
  *
- * 2026-11-22 review: the header read out of order (the sender, the account and the date spread
- * across the row, the date far right over its Details), and a grouped row's address wrapped a lone
- * ".org" under the subject. The account, date and Details are one line under the sender, and an
- * address breaks only after its "@" (AddressWords.tsx's <wbr>).
+ * The header reads in order: the account, date and Details are one line under the sender, not spread
+ * across the row. An address breaks only after its "@" (AddressWords.tsx's <wbr>), so a grouped row
+ * never wraps a lone domain ending onto its own line.
  */
 
 const CSS = process.env.MAIL_READER_CSS || path.join(process.cwd(), 'web/src/apps/mail/mail-reader.css')
@@ -27,7 +26,7 @@ async function header(page: Page, width: number, from: { name: string; address?:
         <span class="mail-reader-who">
           <span class="mail-reader-identity"><span class="mail-reader-from">${from.name}</span>${address}</span>
           <span class="mail-reader-when"><span class="mail-reader-account">reader@mail.example.invalid</span>
-            <time class="mail-reader-date">Wed, Oct 14, 2026 at 11:17 AM</time>
+            <time class="mail-reader-date">Wed, Jan 14, 2026 at 10:30 AM</time>
             <button type="button" class="btn btn-sm mail-reader-details-btn">Details</button></span>
         </span>
       </div>
@@ -35,8 +34,8 @@ async function header(page: Page, width: number, from: { name: string; address?:
 }
 
 const CASES = [
-  { label: 'an address-only sender', from: { name: 'statements@realty.example.invalid' } },
-  { label: 'a named sender', from: { name: 'Harbour Airlines', address: 'notices@airline.example.invalid' } },
+  { label: 'an address-only sender', from: { name: 'newsletter@garden.example.invalid' } },
+  { label: 'a named sender', from: { name: 'Village Library', address: 'notices@library.example.invalid' } },
 ]
 
 for (const zoom of [1, 1.25]) {
@@ -49,7 +48,7 @@ for (const zoom of [1, 1.25]) {
         const identity = await page.locator('.mail-reader-identity').boundingBox()
         const line = await page.locator('.mail-reader-from').evaluate((node) => Number.parseFloat(getComputedStyle(node).lineHeight) || 20)
         // The sender's block keeps a readable measure, and the name never takes more than two lines
-        // (the old break was one letter per line).
+        // (it must not break one letter per line).
         expect(identity!.width, `${width}px reader`).toBeGreaterThan(150 * zoom)
         expect(box!.height, `${width}px reader`).toBeLessThanOrEqual(line * 2 * zoom + 2)
         // The date stays inside the reader, right-aligned.
@@ -80,7 +79,7 @@ test('an address-only sender in a grouped row breaks after its "@", never before
           <span class="mail-row-from wn-title">donotreply@<wbr>riversidebakery.example</span>
           <span class="mail-row-time wn-fixed">19m ago</span>
         </span>
-        <span class="mail-row-subject"><span class="mail-row-subject-text wn-title">Action needed: your bread club payment is due</span></span>
+        <span class="mail-row-subject"><span class="mail-row-subject-text wn-title">Reminder: your rye order is ready to collect</span></span>
       </div>`)
     // Each half of the address stays on one line: the break, when there is one, is at its "@".
     const parts = await page.locator('.mail-row-from').evaluate((el) => [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => {

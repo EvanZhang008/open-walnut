@@ -274,8 +274,8 @@ test('picked rows land as tokens naming their source, and the model receives car
 
 test('a source search that fails while the server restarts is asked again: its tab fills without retyping', async ({ page }) => {
   test.setTimeout(120_000)
-  // 2026-11-12: a deploy restarted the server under an open picker; the Slack tab answered 404, then
-  // "Load failed", and said "Slack is not available right now" until the query was typed again.
+  // A server restart under an open picker makes a source search answer 404, then "Load failed".
+  // The tab must ask again by itself, not stay "not available right now" until the query is retyped.
   let failed = 0
   await page.route((url) => url.pathname === '/api/mention-sources/team-chat/search', async (route) => {
     if (failed === 0) { failed += 1; return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"not_found"}' }) }

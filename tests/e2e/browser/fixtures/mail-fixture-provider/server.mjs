@@ -123,8 +123,8 @@ const MESSAGES = [
     mailboxId: 'INBOX',
     from: { name: 'Carol', address: 'carol@example.invalid' },
     to: [{ address: 'me@example.invalid' }],
-    subject: 'Signed lease',
-    snippet: 'Signed and filed.',
+    subject: 'Shelf labels',
+    snippet: 'Printed and sorted.',
     sentAt: now - 26 * HOUR,
     attachments: [],
     body: { format: 'text', text: ARCHIVE_BODY },
@@ -192,10 +192,9 @@ if (dense && deep) MESSAGES.push(...deepTail());
  * A folder this server LISTS and then refuses to poll, which every real IMAP account has.
  *
  * Gmail lists a name for every label that only exists as a parent, plus its own `[Gmail]` namespace
- * node, and answers `NO` to anybody who tries to open one. That refusal used to escape the sync
- * loop's container loop, which ended the whole sweep: on a real account with 67 folders the twelfth
- * in order was one of these, so the 55 after it were never polled once and the console showed each
- * of their true sizes over an empty message list.
+ * node, and answers `NO` to anybody who tries to open one. That refusal must not escape the sync
+ * loop's container loop, because that ends the whole sweep: every folder listed after the refusing
+ * one is then never polled, and the console shows its true size over an empty message list.
  *
  * Its own flag, because it changes what the folder list contains and the other specs count those
  * rows. `declared` gives it a size, which is the half the console CAN read: the bug is only visible
@@ -933,11 +932,11 @@ function denseMessages() {
   const QUOTED_REPLY = [
     'Thursday morning works. I will bring the printed plan and the two spare keys.',
     '',
-    'On Tue, 3 Jun 2026 at 09:12, Marta Silva <marta.silva@example.com> wrote:',
+    'On Tue, 3 Jun 2026 at 09:12, Alice Example <alice.example@example.com> wrote:',
     '> Could we move the walkthrough to Thursday? The dock crew is only there',
     '> before noon, and I would rather not do this twice.',
     '>',
-    '> On Mon, 2 Jun 2026 at 17:40, Owen Blake <owen.blake@example.com> wrote:',
+    '> On Mon, 2 Jun 2026 at 17:40, Carol Example <carol.example@example.com> wrote:',
     '> > Wednesday afternoon is booked for the crane, so any day but that one.',
     '> > The plan is in the folder, second drawer.',
   ].join('\n');
@@ -977,7 +976,7 @@ function denseMessages() {
     },
     {
       messageId: 'INBOX:1:119',
-      from: { name: 'Priya Raman', address: 'priya.raman@example.com' },
+      from: { name: 'Seed Keeper', address: 'seed.keeper@example.com' },
       to: you,
       subject: 'The long version of the harbour report, as promised',
       snippet: 'Everything we went through on the pier, written out, with the links at the end of each part.',
@@ -998,13 +997,13 @@ function denseMessages() {
     },
     {
       messageId: 'INBOX:1:117',
-      from: { name: 'Owen Blake', address: 'owen.blake@example.com' },
+      from: { name: 'Carol Example', address: 'carol.example@example.com' },
       to: [
         ...you,
         ...[
-          'marta.silva', 'priya.raman', 'jonas.holm', 'aiko.tanaka', 'noor.haddad', 'tomas.vega',
-          'ruth.okafor', 'ines.duarte', 'kai.lindberg', 'sofia.marek', 'dmitri.ivanov', 'lucia.ferrer',
-          'hannah.wolfe',
+          'alice.example', 'seed.keeper', 'oven.timer', 'shelf.label', 'returns.box', 'paper.boat',
+          'garden.shed', 'bob.example', 'lamp.builder', 'rye.counter', 'boat.launcher', 'water.barrel',
+          'model.keeper',
         ].map((one) => ({ address: `${one}@example.com` })),
       ],
       cc: [{ name: 'Dock Office', address: 'dock.office@example.com' }],
@@ -1026,7 +1025,7 @@ function denseMessages() {
     },
     {
       messageId: 'INBOX:1:116',
-      from: { name: '林 家瑜', address: 'chia.yu.lin@example.com' },
+      from: { name: '愛 麗絲', address: 'alice.cjk.sender@example.com' },
       to: you,
       subject: '冬季施工安排與夜間班次調整のお知らせ',
       snippet: '冬季施工從本月九日開始，沙丘碼頭的浮橋會吊起維修。',
@@ -1037,8 +1036,8 @@ function denseMessages() {
     },
     {
       messageId: 'INBOX:1:115',
-      from: { name: 'Marta Silva', address: 'marta.silva@example.com' },
-      to: [...you, { address: 'owen.blake@example.com' }],
+      from: { name: 'Alice Example', address: 'alice.example@example.com' },
+      to: [...you, { address: 'carol.example@example.com' }],
       subject: 'Re: Dock walkthrough on Thursday',
       snippet: 'Thursday morning works. I will bring the printed plan and the two spare keys.',
       sentAt: at(9),
@@ -1048,10 +1047,10 @@ function denseMessages() {
   ];
 
   const senders = [
-    ['Jonas Holm', 'jonas.holm'], ['Aiko Tanaka', 'aiko.tanaka'], ['Noor Haddad', 'noor.haddad'],
-    ['Tomas Vega', 'tomas.vega'], ['Ruth Okafor', 'ruth.okafor'], ['Ines Duarte', 'ines.duarte'],
-    ['Kai Lindberg', 'kai.lindberg'], ['Sofia Marek', 'sofia.marek'], ['Lucia Ferrer', 'lucia.ferrer'],
-    ['Hannah Wolfe', 'hannah.wolfe'], ['Ferry Ticket Office', 'tickets'], ['Chandlery', 'chandlery'],
+    ['Seed List', 'seed.list'], ['Rye Orders', 'rye.orders'], ['Returns Box', 'returns.box'],
+    ['Shelf Labels', 'shelf.labels'], ['Oven Timer', 'oven.timer'], ['Bob Example', 'bob.example'],
+    ['Boat Race', 'boat.race'], ['Lighthouse Model', 'lighthouse.model'], ['Garden Beds', 'garden.beds'],
+    ['Northwind Workshop', 'northwind.workshop'], ['Ferry Ticket Office', 'tickets'], ['Chandlery', 'chandlery'],
   ];
   const subjects = [
     'Crane slot moved to the afternoon', 'Two spare keys for the waiting room',
@@ -1116,14 +1115,14 @@ function denseExtras() {
       messageId: 'Archive:1:5',
       rfcMessageId: '<archive-5@example.com>',
       mailboxId: 'Archive',
-      from: { name: 'Ines Duarte', address: 'ines.duarte@example.com' },
+      from: { name: 'Bob Example', address: 'bob.example@example.com' },
       to: [me],
-      subject: 'Filed: the mooring fee receipts',
-      snippet: 'Filed for the quarter. Nothing needed unless the auditor asks.',
+      subject: 'Filed: the library shelf labels',
+      snippet: 'Filed with the others. Nothing needed unless a label is lost.',
       sentAt: now - 20 * 24 * HOUR,
       sentAtHeader: new Date(now - 20 * 24 * HOUR).toUTCString(),
       attachments: [],
-      body: { format: 'text', text: 'Filed for the quarter. Nothing needed unless the auditor asks.' },
+      body: { format: 'text', text: 'Filed with the others. Nothing needed unless a label is lost.' },
       unreadAtFirstSight: true,
     },
     {
@@ -1131,7 +1130,7 @@ function denseExtras() {
       rfcMessageId: '<draft-7@example.com>',
       mailboxId: 'Drafts',
       from: me,
-      to: [{ name: 'Marta Silva', address: 'marta.silva@example.com' }],
+      to: [{ name: 'Alice Example', address: 'alice.example@example.com' }],
       subject: 'Started on the pontoon handover notes',
       snippet: 'Half written on the train. The ramp measurements are still missing.',
       sentAt: now - 30 * HOUR,

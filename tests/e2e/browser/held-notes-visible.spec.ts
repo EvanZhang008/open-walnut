@@ -1,7 +1,7 @@
 /**
- * Notes that wait show in the session chat (experiment held_notes_visible). 2026-12-10: eight
- * Slack digest notes for a task that waited on the user sat held 11 to 22 hours and nobody saw
- * them, because a held note was in no chat. On a real session with real clicks:
+ * Notes that wait show in the session chat (experiment held_notes_visible). A held note that is
+ * in no chat goes unseen for as long as its task waits on the user, so the chat must show it.
+ * On a live session with real clicks:
  *  · wake=false notes from a script (the real POST /api/v1/messages) wait for the session: the
  *    chat's bottom shows one folded line "2 notes wait for this session's next message", and a
  *    third held while the chat is open makes it "3 notes ..." with no reload;
@@ -18,14 +18,14 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { discoverBrowserFixture } from './codex-test-audit'
 
 const SHOTS = process.env.HELD_NOTES_SHOTS ?? 'test-results/held-notes-design'
-const SENDER = { 'x-walnut-caller-kind': 'automation', 'x-walnut-sender': 'CRON - Monitor Slack', 'x-walnut-caller-host': 'dev-desktop' }
+const SENDER = { 'x-walnut-caller-kind': 'automation', 'x-walnut-sender': 'CRON - Garden Digest', 'x-walnut-caller-host': 'box-one' }
 // Generic by default (a public repo); a design run passes its own titles as a JSON list.
 const NOTES: string[] = process.env.HELD_NOTES_TITLES ? JSON.parse(process.env.HELD_NOTES_TITLES) : [
-  'Alex: tomorrow 9am Efficiency Offsite, first session on capacity',
-  'Sam: the old alert topic is being turned off, the batch cluster next Mon-Tue',
-  'Sam wrote the handover note in DOC-1234',
+  'Alice: tomorrow 9am paper-boat race, first round at the pond',
+  'Bob: the old returns box is being repainted, the shelf labels next Mon-Tue',
+  'Bob wrote the watering note in T-100001',
 ]
-const TASK_TITLE = process.env.HELD_NOTES_TASK ?? 'Cut the build fleet use by 12/15'
+const TASK_TITLE = process.env.HELD_NOTES_TASK ?? 'Repaint the garden shed by Friday'
 
 async function taskWithSession(request: APIRequestContext, title: string, message: string): Promise<{ taskId: string; sessionId: string }> {
   const made = await request.post('/api/tasks', { data: { title, source: 'local', project: 'Garden' } })
@@ -36,7 +36,7 @@ async function taskWithSession(request: APIRequestContext, title: string, messag
   const body = await launched.json()
   const sessionId = (body.sessionId ?? body.session_id ?? body.session?.claudeSessionId) as string
   expect(sessionId).toBeTruthy()
-  // Its first turn ends (the mock CLI answers), so the session sits idle like the real one.
+  // Its first turn ends (the mock CLI answers), so the session sits idle.
   await expect.poll(async () => {
     const r = await request.get(`/api/sessions/${sessionId}`)
     const s = (await r.json().catch(() => ({}))) as { session?: { process_status?: string; work_status?: string } }
@@ -45,10 +45,10 @@ async function taskWithSession(request: APIRequestContext, title: string, messag
   return { taskId, sessionId }
 }
 
-const LONG_TITLE = 'Alex: the capacity review moved to Thursday 10am in the big room; bring the fleet numbers for the last two weeks and the plan for the 12/15 cut'
-const LONG_SENDER = 'CRON - Monitor Slack channels for the weekly capacity digest and the on-call handover'
+const LONG_TITLE = 'Alice: the paper-boat race moved to Thursday 10am at the big pond; bring the folded boats from the last two rounds and the plan for the lighthouse model'
+const LONG_SENDER = 'CRON - Garden Digest of the weekly seed list, the watering rota and the library shelf labels'
 /** A sending task whose title is longer than a narrow pane's sender line. */
-const LONG_TASK = 'Lead: weekly capacity review for the build fleet, the on-call handover and the 12/15 cut plan'
+const LONG_TASK = 'Garden: weekly seed list check for the raised beds, the watering rota and the shed repaint plan'
 
 /** A wake=false note from a task's own session: its sender is that task's title. */
 async function holdTaskNote(request: APIRequestContext, fromSid: string, taskId: string, title: string): Promise<void> {
@@ -62,8 +62,8 @@ async function holdTaskNote(request: APIRequestContext, fromSid: string, taskId:
 async function holdNote(request: APIRequestContext, taskId: string, title: string, sender = SENDER['x-walnut-sender']): Promise<void> {
   const r = await request.post('/api/v1/messages', {
     // The server lets one host send ten a minute (peer-throttle.ts): a host per task, so a retry of a test starts anew.
-    headers: { ...SENDER, 'x-walnut-sender': sender, 'x-walnut-caller-host': `dev-desktop-${taskId}` },
-    data: { to: taskId, title, text: `${title}.\nFrom the team channel digest. No reply needed.`, wake: false, expect_reply: false },
+    headers: { ...SENDER, 'x-walnut-sender': sender, 'x-walnut-caller-host': `box-one-${taskId}` },
+    data: { to: taskId, title, text: `${title}.\nFrom the garden digest. No reply needed.`, wake: false, expect_reply: false },
   })
   expect(r.ok(), await r.text()).toBe(true)
 }
@@ -114,10 +114,10 @@ test.describe('held notes in the session chat', () => {
 
   test('the folded line, opened and closed, singular for one note', async ({ page, request, baseURL }) => {
     const mainTitle = TASK_TITLE
-    const oneTitle = 'Capacity review notes'
-    const main = await taskWithSession(request, mainTitle, 'Track the plan to cut the fleet use by 12/15 and keep the list of open items.')
-    const one = await taskWithSession(request, oneTitle, 'Keep the capacity review notes up to date.')
-    const lead = await taskWithSession(request, LONG_TASK, 'Lead the weekly capacity review.')
+    const oneTitle = 'Seed list notes'
+    const main = await taskWithSession(request, mainTitle, 'Track the plan to repaint the garden shed by Friday and keep the list of open items.')
+    const one = await taskWithSession(request, oneTitle, 'Keep the seed list notes up to date.')
+    const lead = await taskWithSession(request, LONG_TASK, 'Run the weekly seed list check.')
     // Two wait before the chat opens; the third comes while it is open.
     for (const t of NOTES.slice(0, 2)) await holdNote(request, main.taskId, t)
     await holdNote(request, one.taskId, NOTES[2])
@@ -150,7 +150,7 @@ test.describe('held notes in the session chat', () => {
     await expect(items).toHaveCount(3)
     for (const [i, t] of NOTES.entries()) {
       await expect(items.nth(i).locator('.held-notes-title')).toHaveText(t)
-      await expect(items.nth(i).locator('.held-notes-meta')).toContainText('CRON - Monitor Slack')
+      await expect(items.nth(i).locator('.held-notes-meta')).toContainText('CRON - Garden Digest')
     }
     await sharesLeftEdge(panel)
     await line.scrollIntoViewIfNeeded()
@@ -171,7 +171,7 @@ test.describe('held notes in the session chat', () => {
     const paneWidth = (await onePanel.boundingBox())?.width ?? 0
     expect(paneWidth).toBeLessThan(520)
     await holdNote(request, one.taskId, LONG_TITLE, LONG_SENDER)
-    await holdTaskNote(request, lead.sessionId, one.taskId, 'Please add the fleet numbers to the capacity review before Thursday')
+    await holdTaskNote(request, lead.sessionId, one.taskId, 'Please add the tomato seeds to the seed list before Thursday')
     await expect(onePanel.locator('.held-notes-item')).toHaveCount(3, { timeout: 20_000 })
     const long = onePanel.locator('.held-notes-item').nth(1)
     await expect(long.locator('.held-notes-title')).toHaveText(LONG_TITLE)
@@ -209,7 +209,7 @@ test.describe('held notes in the session chat on a phone', () => {
     const project = `Held notes ${Date.now().toString(36)}`
     const made = await request.post('/api/tasks', { data: { title, source: 'local', project } })
     const taskId = (await made.json()).task.id as string
-    const launched = await (await request.post('/api/v1/sessions', { data: { cwd: '/tmp', message: 'Track the plan to cut the fleet use by 12/15.', taskId } })).json()
+    const launched = await (await request.post('/api/v1/sessions', { data: { cwd: '/tmp', message: 'Track the plan to repaint the garden shed by Friday.', taskId } })).json()
     const sessionId = launched.sessionId as string
     await expect.poll(async () => {
       const r = await (await request.get(`/api/sessions/${sessionId}`)).json().catch(() => ({})) as { session?: { work_status?: string; process_status?: string } }
@@ -224,7 +224,7 @@ test.describe('held notes in the session chat on a phone', () => {
     await page.getByRole('link', { name: 'Open Walnut' }).click()
     await page.waitForLoadState('load')
     await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 60_000 })
-    // A task whose session waits for him sits in the phone's Needs you: a thumb taps its row.
+    // A task whose session waits for the user sits in the phone's Needs you: a thumb taps its row.
     const esc = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     const row = page.getByRole('region', { name: /Needs you/ }).getByRole('button', { name: new RegExp(`^${esc(title)}.*${esc(project)}`) }).first()
     await expect(row).toBeVisible({ timeout: 30_000 })

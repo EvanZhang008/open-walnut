@@ -280,7 +280,7 @@ async function onePass(page: Page, theme: string): Promise<string[]> {
   await expect(page.getByTestId('mail-reader-subject')).toContainText('nine files', { timeout: 30_000 })
   await expect(page.getByTestId('mail-attachments').locator('li')).toHaveCount(9)
   await page.getByTestId('mail-reader-details').click()
-  await expect(page.getByTestId('mail-reader-detail-rows')).toContainText('kai.lindberg@example.com')
+  await expect(page.getByTestId('mail-reader-detail-rows')).toContainText('lamp.builder@example.com')
 
   // Fourteen recipients overflow the box, so it scrolls; where it CUTS is the detail. The strip the
   // reader can see is a whole number of line boxes, because a round height sliced the seventh
@@ -349,7 +349,7 @@ async function onePass(page: Page, theme: string): Promise<string[]> {
   await expect(composer).toBeVisible()
   await expect(composer).toContainText('Reply')
   await expect(page.getByTestId('mail-compose-subject')).toHaveValue('Re: Dock walkthrough on Thursday')
-  await expect(page.getByTestId('mail-compose-quote')).toContainText('marta.silva@example.com> wrote:')
+  await expect(page.getByTestId('mail-compose-quote')).toContainText('alice.example@example.com> wrote:')
   const cardWidth = await page.locator('.mail-compose-card').evaluate((el) => el.getBoundingClientRect().width)
   expect(cardWidth, 'the composer keeps the reading measure').toBeLessThanOrEqual(COLUMN_MAX)
   await noSideScroll(page.locator('.mail-composer-pane'), 'the composer pane with a quote')

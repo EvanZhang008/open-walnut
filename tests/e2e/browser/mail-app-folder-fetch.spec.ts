@@ -6,20 +6,19 @@ import { type Page } from '@playwright/test'
 import { reservePort } from './fixture-port'
 
 /**
- * A folder with a number and no mail, which is what the reported bug looked like on screen.
+ * A folder with a number and no mail must never be presented as an empty folder.
  *
- * The report was a screenshot: `SENT MAIL · 1,962 · 2 unread` in the list header, and directly under
- * it "No mail in this folder yet." Both halves came from somewhere real — the counts from the mailbox
- * list, which works, and the rows from the local cache, which was empty — and the only reading
- * available to the human was that Walnut had lost their sent mail.
+ * The list header can show a total and an unread count while the pane directly under it says
+ * "No mail in this folder yet." The two halves have different sources: the counts come from the
+ * mailbox list, and the rows come from the local cache, which can be empty. Shown together, they
+ * read as if Walnut had lost the mail.
  *
- * Underneath, on a Gmail account with 67 folders, one label the server refuses to open ended the
- * whole sweep on every pass, so the 55 folders after it in order were never polled once. What this
- * spec pins, with real clicks:
+ * One folder the server refuses to open must not end the whole sweep, because every folder after it
+ * in order would then never be polled. What this spec pins, with real clicks:
  *
  *   1. CONTAINMENT. The fixture refuses one folder, and it is the FIRST non-inbox folder in sweep
- *      order. Every folder behind it still has its mail. That is the property whose absence starved
- *      a real account for a day.
+ *      order. Every folder behind it still has its mail. Without that property, one
+ *      refused folder starves all the others.
  *   2. THE PANE DOES NOT LIE. A folder that has never been fetched says so, and offers to fetch it.
  *      A folder that WAS fetched and holds nothing says that instead, with its size in the sentence.
  *      Neither is "No mail in this folder yet", which is reserved for a folder that is really empty.

@@ -10,7 +10,7 @@ test.describe.configure({ mode: 'serial' });
 test.use({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
 test.setTimeout(180000);
 test.beforeAll(async () => {
-  // The fixture's boot takes 43 s alone (2026-12-24); the file's test.setTimeout does not reach a hook, which had 60 s.
+  // The fixture's boot is slow and the file's test.setTimeout does not reach a hook, so the hook sets its own longer limit.
   test.setTimeout(300_000);
   server = new MailFixtureServer();
   fixture = await server.start({ PW_MAIL_ROUTER: '1', PW_MAIL_DENSE: '1' }) as RoutedFixture;
@@ -631,7 +631,7 @@ test('a group read to zero under the pointer keeps its receipt row until the poi
   expect(errors).toEqual([]);
 });
 
-// Until 2026-11-16 a workshop invitation the router had sent on as a letter showed a grey "Not routed".
+// A mail the router sends on as a letter counts as routed, so its row must not show a grey "Not routed".
 // The row must show two statuses: which router processed the mail, then what it decided.
 test('a letter to the person reads as one, under the router that processed it; both open what they name', async ({ page }) => {
   const errors: string[] = [];

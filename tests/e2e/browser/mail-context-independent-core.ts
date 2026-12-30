@@ -14,8 +14,8 @@ const SHOTS = '/tmp/mail-context-verify'
 const WRITER = 'fixture:ctx-writer@example.invalid'
 const READER = 'inbound:ctx-reader@example.invalid'
 const KEEPER = 'INBOX:1:31'   // unread at first sight
-const LUNCH = 'INBOX:1:30'    // unread at first sight
-const LEASE = 'INBOX:1:29'    // read at first sight
+const SHELF = 'INBOX:1:30'    // unread at first sight
+const SEEDS = 'INBOX:1:29'    // read at first sight
 const MENU = '.wn-context-menu'
 
 /**
@@ -82,8 +82,8 @@ export function registerIndependentChecks(engine: 'chromium' | 'webkit'): void {
 
   test('V-C6 C7 C8 C9 C10 C12: a right-click opens the menu and touches nothing else', async ({ page }) => {
     await intoInbox(page)
-    await row(page, WRITER, LUNCH).click()
-    await expect(page.getByTestId('mail-reader')).toHaveAttribute('data-message-id', LUNCH, { timeout: 60_000 })
+    await row(page, WRITER, SHELF).click()
+    await expect(page.getByTestId('mail-reader')).toHaveAttribute('data-message-id', SHELF, { timeout: 60_000 })
     const readerBefore = await page.getByTestId('mail-reader-subject').innerText()
     const selectedBefore = await page.locator('.mail-row.selected').getAttribute('data-message-id')
     const unreadBefore = await row(page, WRITER, KEEPER).getAttribute('data-unread')
@@ -107,7 +107,7 @@ export function registerIndependentChecks(engine: 'chromium' | 'webkit'): void {
     expect(await row(page, WRITER, KEEPER).getAttribute('data-unread')).toBe(unreadBefore)
     expect(await row(page, WRITER, KEEPER).getAttribute('aria-current')).toBe(ariaBefore)
     expect(await page.getByTestId('mail-reader-subject').innerText()).toBe(readerBefore)
-    expect(await page.getByTestId('mail-reader').getAttribute('data-message-id')).toBe(LUNCH)
+    expect(await page.getByTestId('mail-reader').getAttribute('data-message-id')).toBe(SHELF)
     expect(traffic, 'no GET of the body and no POST of the read flag for the right-clicked row').toEqual([])
     expect(await row(page, WRITER, KEEPER).getAttribute('class')).not.toContain('selected')
 
@@ -131,7 +131,7 @@ export function registerIndependentChecks(engine: 'chromium' | 'webkit'): void {
     await page.keyboard.press('Escape')
     await expect(page.locator(MENU)).toHaveCount(0)
 
-    await row(page, WRITER, LEASE).click({ button: 'right', position: { x: 12, y: 10 } })
+    await row(page, WRITER, SEEDS).click({ button: 'right', position: { x: 12, y: 10 } })
     await expect(page.locator(MENU)).toHaveCount(1)
     const readRowItems = await labels(page)
     await page.keyboard.press('Escape')
@@ -295,8 +295,8 @@ export function registerIndependentSelection(engine: 'chromium' | 'webkit'): voi
 
     test('V-C26 C74 C75: a real drag over a row, then a right-click inside what it selected', async ({ page }) => {
       await intoInbox(page)
-      await row(page, WRITER, LUNCH).click()
-      await expect(page.getByTestId('mail-reader')).toHaveAttribute('data-message-id', LUNCH, { timeout: 60_000 })
+      await row(page, WRITER, SHELF).click()
+      await expect(page.getByTestId('mail-reader')).toHaveAttribute('data-message-id', SHELF, { timeout: 60_000 })
       const readerBefore = await page.getByTestId('mail-reader-subject').innerText()
       const traffic: string[] = []
       page.on('request', (request) => {
@@ -329,8 +329,8 @@ export function registerIndependentSelection(engine: 'chromium' | 'webkit'): voi
     test('V-C27 C28: a stale selection elsewhere does not suppress the row menu, and fields keep theirs', async ({ page }) => {
       await intoInbox(page)
       // A selection in the READER pane, which is another pane entirely.
-      await row(page, WRITER, LUNCH).click()
-      await expect(page.getByTestId('mail-reader')).toHaveAttribute('data-message-id', LUNCH, { timeout: 60_000 })
+      await row(page, WRITER, SHELF).click()
+      await expect(page.getByTestId('mail-reader')).toHaveAttribute('data-message-id', SHELF, { timeout: 60_000 })
       const left = await page.evaluate(() => {
         const node = document.querySelector('[data-testid="mail-reader"] .mail-reader-subject, [data-testid="mail-reader-subject"]')
         if (!node) return ''

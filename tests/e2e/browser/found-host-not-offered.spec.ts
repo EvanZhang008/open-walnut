@@ -1,9 +1,9 @@
 /**
  * A found host Walnut cannot add is never a "Your other computers" block on Home: its one entry is
- * in Notifications (src/core/hosts/found-host-alert.ts, found-host-offer.ts). Until 2026-11-13 a
- * Mac listed in ~/.ssh/config came back on Home as "Could not connect" after every reload.
+ * in Notifications (src/core/hosts/found-host-alert.ts, found-host-offer.ts). A Mac
+ * listed in ~/.ssh/config must not come back on Home as "Could not connect" after a reload.
  *
- *   mac    the ssh config holds a Mac alias (studio-mac, merged as a found host waiting for the
+ *   mac    the ssh config holds a Mac alias (box-one, merged as a found host waiting for the
  *          yes). Connect is answered the way the server answers it: the SSH probe says Darwin
  *          (not_linux), the server marks the row (not_offered, off), drops its status and raises
  *          one entry. Home shows no row for it, the bell holds one entry, x dismisses it, and a
@@ -27,7 +27,7 @@ test.setTimeout(120_000)
 
 const SHOTS = process.env.PW_SHOTS_DIR || '/tmp/wn-found-host-not-offered'
 const MAC = 'a'.repeat(64)
-const NOT_LINUX = 'studio-mac runs Darwin: Walnut sets up SSH hosts on Linux only'
+const NOT_LINUX = 'box-one runs Darwin: Walnut sets up SSH hosts on Linux only'
 
 type Row = Record<string, unknown>
 interface Fake {
@@ -103,7 +103,7 @@ async function serve(page: Page, hosts: Record<string, Row>, net: Row = { enable
   return fake
 }
 
-/** What the server does after the SSH probe of studio-mac named Darwin (found-host-alert.ts). */
+/** What the server does after the SSH probe of box-one named Darwin (found-host-alert.ts). */
 function probeSaysDarwin(fake: Fake, host: string): void {
   fake.statuses[host] = statusOf(host, { phase: 'failed', kind: 'not_linux', error: NOT_LINUX, retryable: false })
   push(fake, 'host:status', fake.statuses[host])
@@ -141,26 +141,26 @@ test.afterEach(async ({ page }) => { await dropFakes(page) })
 
 test('a Mac from the ssh config leaves Home after its first not-Linux answer and is one dismissable Notifications entry', async ({ page }) => {
   const fake = await serve(page, {
-    'studio-mac': { hostname: '10.20.30.40', user: 'sam', discovered: true, connect: 'ask', enabled: false },
-    labbox: { hostname: 'labbox.example.test', discovered: true, connect: 'ask', enabled: false },
+    'box-one': { hostname: '10.20.30.40', user: 'alice', discovered: true, connect: 'ask', enabled: false },
+    boxthree: { hostname: 'boxthree.example.test', discovered: true, connect: 'ask', enabled: false },
   })
   await openHome(page, fake)
-  await expect(row(page, 'studio-mac')).toContainText('Connect to studio-mac?', { timeout: 30_000 })
-  await row(page, 'studio-mac').getByRole('button', { name: 'Connect', exact: true }).click()
-  await expect.poll(() => fake.answers).toEqual([{ host: 'studio-mac', answer: 'yes' }])
+  await expect(row(page, 'box-one')).toContainText('Connect to box-one?', { timeout: 30_000 })
+  await row(page, 'box-one').getByRole('button', { name: 'Connect', exact: true }).click()
+  await expect.poll(() => fake.answers).toEqual([{ host: 'box-one', answer: 'yes' }])
   // Connecting shows in the background connect card, never as a row here.
-  await expect(row(page, 'studio-mac')).toHaveCount(0)
+  await expect(row(page, 'box-one')).toHaveCount(0)
 
-  probeSaysDarwin(fake, 'studio-mac')
-  await expect(row(page, 'studio-mac')).toHaveCount(0)
+  probeSaysDarwin(fake, 'box-one')
+  await expect(row(page, 'box-one')).toHaveCount(0)
   await expect(prompts(page).getByText(/Could not connect|is not a Linux machine|Try again/)).toHaveCount(0)
   // The other found host is still a real choice.
-  await expect(row(page, 'labbox')).toContainText('Connect to labbox?')
+  await expect(row(page, 'boxthree')).toContainText('Connect to boxthree?')
   await page.screenshot({ path: `${SHOTS}/home-after-not-linux.png`, clip: { x: 0, y: 0, width: 1280, height: 720 } })
 
   await page.getByRole('button', { name: 'Notifications' }).click()
   await expect(panel(page)).toBeVisible()
-  const mac = entry(page, 'studio-mac cannot be added over SSH')
+  const mac = entry(page, 'box-one cannot be added over SSH')
   await expect(mac).toHaveCount(1)
   await expect(mac).toContainText('Join a machine with a link')
   // The person fixes this one (a join link), so the card offers its own way, not an agent repair.
@@ -169,40 +169,40 @@ test('a Mac from the ssh config leaves Home after its first not-Linux answer and
   await page.screenshot({ path: `${SHOTS}/notification-entry.png` })
   await mac.getByRole('button', { name: 'Dismiss notification' }).click()
   await expect(mac).toHaveCount(0)
-  expect(fake.dismissed).toEqual(['found-host:studio-mac'])
+  expect(fake.dismissed).toEqual(['found-host:box-one'])
 
   // A reload: no block for it, no second entry, and nothing asked about it.
   await reloadHome(page, fake)
-  await expect(row(page, 'labbox')).toContainText('Connect to labbox?', { timeout: 30_000 })
-  await expect(row(page, 'studio-mac')).toHaveCount(0)
+  await expect(row(page, 'boxthree')).toContainText('Connect to boxthree?', { timeout: 30_000 })
+  await expect(row(page, 'box-one')).toHaveCount(0)
   await page.getByRole('button', { name: 'Notifications' }).click()
   await expect(panel(page)).toBeVisible()
-  await expect(entry(page, 'studio-mac cannot be added over SSH')).toHaveCount(0)
-  expect(fake.answers).toEqual([{ host: 'studio-mac', answer: 'yes' }])
+  await expect(entry(page, 'box-one cannot be added over SSH')).toHaveCount(0)
+  expect(fake.answers).toEqual([{ host: 'box-one', answer: 'yes' }])
 })
 
 test('a found host that is the machine already joined with a link is never asked, while it is that machine', async ({ page }) => {
   const fake = await serve(page, {
-    'studio-alias': { hostname: '10.20.30.40', user: 'sam', discovered: true, connect: 'ask', enabled: false },
-    'Studio-MacBook': { hostname: 'Studio-MacBook.walnut-net.invalid', label: 'Studio-MacBook', transport: 'net', endpoint: MAC, enabled: true },
-    labbox: { hostname: 'labbox.example.test', discovered: true, connect: 'ask', enabled: false },
+    'box-alias': { hostname: '10.20.30.40', user: 'alice', discovered: true, connect: 'ask', enabled: false },
+    'Box-Two': { hostname: 'Box-Two.walnut-net.invalid', label: 'Box-Two', transport: 'net', endpoint: MAC, enabled: true },
+    boxthree: { hostname: 'boxthree.example.test', discovered: true, connect: 'ask', enabled: false },
   })
   // The server matches it on the joined machine's current addresses (joined-twins.ts).
-  fake.twins = { 'studio-alias': 'Studio-MacBook' }
-  fake.statuses['Studio-MacBook'] = statusOf('Studio-MacBook', {
-    hostname: 'Studio-MacBook.walnut-net.invalid', connected: true, phase: 'connected', connectedAt: Date.now(),
+  fake.twins = { 'box-alias': 'Box-Two' }
+  fake.statuses['Box-Two'] = statusOf('Box-Two', {
+    hostname: 'Box-Two.walnut-net.invalid', connected: true, phase: 'connected', connectedAt: Date.now(),
     readiness: { checkedAt: Date.now(), problems: [] },
   })
   await openHome(page, fake)
-  await expect(row(page, 'labbox')).toContainText('Connect to labbox?', { timeout: 30_000 })
-  await expect(row(page, 'studio-alias')).toHaveCount(0)
+  await expect(row(page, 'boxthree')).toContainText('Connect to boxthree?', { timeout: 30_000 })
+  await expect(row(page, 'box-alias')).toHaveCount(0)
   await reloadHome(page, fake)
-  await expect(row(page, 'labbox')).toBeVisible({ timeout: 30_000 })
-  await expect(row(page, 'studio-alias')).toHaveCount(0)
+  await expect(row(page, 'boxthree')).toBeVisible({ timeout: 30_000 })
+  await expect(row(page, 'box-alias')).toHaveCount(0)
   // The joined machine moved to another network: its addresses no longer match, nothing was
   // written down, and the found row is asked again.
   fake.twins = {}
   push(fake, 'config:changed', { key: 'hosts' })
-  await expect(row(page, 'studio-alias')).toContainText('Connect to studio-alias?')
+  await expect(row(page, 'box-alias')).toContainText('Connect to box-alias?')
   expect(fake.answers).toEqual([])
 })

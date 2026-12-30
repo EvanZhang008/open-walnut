@@ -1,13 +1,13 @@
 /**
- * Long working chats as the user keeps them open, for the page-weight budgets
+ * Long working chats kept open side by side, for the page-weight budgets
  * (app-responsiveness-budget.spec.ts, heavy-page.ts). PURE data: test-server.ts writes the
  * transcripts, records and tasks.
  *
- * The user's page on 2026-12-09 (its page-vitals log, 16:43 to 17:08Z): Home held 17,200 DOM
- * nodes in 4 session panels with 180 message rows; /org, with Home hidden behind it, 29,100
- * nodes in 7 panels with 415 rows. His chats are an agent's working sessions: every turn reads,
- * greps, edits and runs things, thinks, and answers in markdown with code and tables, and some
- * turns are threads off an earlier answer. Each session here is that: HEAVY_TURNS turns of
+ * The target load of a heavy page: Home holds at least 17,200 DOM nodes in 4 session panels with
+ * about 180 message rows; /org, with Home hidden behind it, 29,100 nodes in 7 panels with about
+ * 415 rows. The chats are an agent's working sessions: every turn reads, greps, edits and runs
+ * things, thinks, and answers in markdown with code and tables, and some turns are threads off an
+ * earlier answer. Each session here is that: HEAVY_TURNS turns of
  *   ask (every fifth one a thread off the answer before it, quoting a passage of it)
  *   -> thinking + Bash -> its log -> Read -> the file -> Grep -> its hits -> Edit -> its result
  *   -> an answer with a heading, a list, a TypeScript block, a table and inline code.
@@ -41,8 +41,8 @@ function codeBlock(seed: number): string {
 }
 
 function table(seed: number): string {
-  // 12 rows: the page's own parts drew fewer nodes with time, and in WebKit Home settled at 17,108,
-  // under the 17,200 of his page (USER_PAGE), which it must reach with some to spare.
+  // 12 rows: Home must reach the 17,200 nodes of the target load (USER_PAGE) with some to spare, in
+  // WebKit too, where the page's own parts draw fewer nodes.
   const rows = Array.from({ length: 12 }, (_, i) => `| \`slot-${seed}-${i}\` | ${i * 7 + seed % 5} | ${i % 2 ? 'stale' : 'fresh'} | ${filler(seed * 13 + i, 8).split('.')[0]} |`)
   return ['| Slot | Pages | State | Note |', '|---|---:|---|---|', ...rows].join('\n')
 }
@@ -93,10 +93,10 @@ function delivery(d: number, t: number): string {
 
 /**
  * One working chat of HEAVY_TURNS turns; `prefix` is its 6 hex digits. Each turn makes `steps` tool
- * calls, each after a line of words of its own; the chat folds all of them under one line between his
+ * calls, each after a line of words of its own; the chat folds all of them under one line between the
  * ask and the answer. After the answer `deliveries` notes arrive, each answered in a line. A turn so
- * draws 2 + 2 x `deliveries` message rows: the user's chats on Home drew about 4.5 a turn, Main's and
- * the pinned ones on /org about 8 (his page's rows over the 10 turns a panel opens on).
+ * draws 2 + 2 x `deliveries` message rows: the target load is about 4.5 a turn for chats on Home, and
+ * about 8 for Main's and the pinned ones on /org (rows over the 10 turns a panel opens on).
  */
 export function buildHeavySession(sessionId: string, prefix: string, nowMs: number, steps: number, deliveries: number): ThreadsFixtureSession {
   const rows: FixtureRow[] = []
@@ -132,8 +132,8 @@ export function buildHeavySession(sessionId: string, prefix: string, nowMs: numb
     const done = u()
     rows.push({ role: 'assistant', uuid: done, text: answer(t) })
     prevAnswer = done
-    // What arrives between his asks: another task's note, a watch that fired, Walnut's notice. Each
-    // is a delivery, not a turn of his (history-turn-window.ts), so a panel's 10 turns hold them too.
+    // What arrives between the asks: another task's note, a watch that fired, Walnut's notice. Each
+    // is a delivery, not a user turn (history-turn-window.ts), so a panel's 10 turns hold them too.
     for (let d = 0; d < deliveries; d++) {
       rows.push(
         { role: 'user', uuid: u(), text: delivery(d, t) },

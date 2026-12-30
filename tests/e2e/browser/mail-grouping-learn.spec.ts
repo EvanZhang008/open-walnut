@@ -23,7 +23,7 @@ const SHOTS = '/tmp/mail-grouping/shots/v2/chromium'
 const CARD = '[data-testid="mail-correct"]'
 const MODEL_FAILED = "Walnut couldn't turn your note into a rule. Your note is saved with the rule you pick."
 const RECIPIENTS_UNKNOWN = "Walnut can't see who this mail was sent to, so it can't learn a rule about recipients from it."
-/** An unread Change Desk mail with no recipients at all (groups-set.mjs). */
+/** An unread mail from the shared sender with no recipients at all (groups-set.mjs). */
 const CHANGE_NO_RECIPIENTS = 'INBOX:31:304'
 
 test.describe.configure({ mode: 'serial' })
@@ -130,7 +130,7 @@ test.describe('rule model down (the default)', () => {
 
   test('Save rule writes the rule first with the note verbatim, moves the mail to Important, Undo removes it', async ({ page }) => {
     await openGrouped(page, fixture)
-    const note = 'Reviews need me: "sent to me", not the pager'
+    const note = 'Sample paper boat note: "sent to me", not the shed'
     const { card, groupId } = await openCard(page, fixture, MARINA, ROW.review)
     await toStep2(card, note)
     await expect(card.locator('[data-testid="mail-correct-rule"]:checked')).toHaveCount(1)
@@ -209,7 +209,7 @@ test.describe('rule model down (the default)', () => {
     await expect(line.getByTestId('mail-reader-sort-fix')).toBeFocused()
   })
 
-  test('a Change Desk mail sent to me offers the direct draft first, with the server coverage line', async ({ page }) => {
+  test('a shared sender mail sent to me offers the direct draft first, with the server coverage line', async ({ page }) => {
     await openGrouped(page, fixture)
     const proposal = (await api(fixture, '/rules/propose', {
       body: { accountId: FERRY, messageId: ROW.changeDirect, target: 'Important', scope: ALL_INBOXES, model: false },
@@ -233,7 +233,7 @@ test.describe('rule model down (the default)', () => {
     await waitSorted(fixture)
   })
 
-  test('a Change Desk mail with no recipients offers no recipient drafts and says why', async ({ page }) => {
+  test('a shared sender mail with no recipients offers no recipient drafts and says why', async ({ page }) => {
     await openGrouped(page, fixture)
     const { card } = await openCard(page, fixture, FERRY, CHANGE_NO_RECIPIENTS)
     await toStep2(card, '')
@@ -322,7 +322,7 @@ test.describe('rule model down (the default)', () => {
     await expect(card).toHaveCount(0)
     expect(await fileHash(fixture)).toBe(hash)
     await (await openGroupMenu(page, pager.id)).getByRole('menuitem', { name: 'These are important\u2026' }).click()
-    const note = 'pages at night are mine to answer'
+    const note = 'sample note about a lighthouse model'
     await page.getByTestId('mail-group-card-why').fill(note)
     await shoot(page.getByTestId('mail-group-important-card'), SHOTS, 'group-important-card')
     await page.getByTestId('mail-group-card-save').click()
@@ -458,7 +458,7 @@ test.describe('rule model slow', () => {
   test('local drafts are clickable before the model answers, the radios never move, and a touch is kept', async ({ page }) => {
     await openGrouped(page, fixture)
     const { card } = await openCard(page, fixture, MARINA, ROW.review)
-    await card.getByTestId('mail-correct-why').fill('reviews are mine to answer')
+    await card.getByTestId('mail-correct-why').fill('sample note about a seed list')
     await card.getByTestId('mail-correct-next').click()
     const second = card.getByTestId('mail-correct-rule').nth(1)
     await expect(second).toBeEnabled({ timeout: 5_000 })
@@ -473,6 +473,6 @@ test.describe('rule model slow', () => {
     await expect(second).toBeChecked()
     await card.getByTestId('mail-correct-save').click()
     await expect(page.locator(CARD)).toHaveCount(0)
-    expect((await fileRules(fixture))[0]).toMatchObject({ note: 'reviews are mine to answer' })
+    expect((await fileRules(fixture))[0]).toMatchObject({ note: 'sample note about a seed list' })
   })
 })

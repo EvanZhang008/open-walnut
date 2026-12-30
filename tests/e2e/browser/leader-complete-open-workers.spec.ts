@@ -1,8 +1,8 @@
 /**
- * A leader completes with its workers still open. On 2026-10-04 such a leader
- * could not be completed: its only worker was a recurring daily
- * job; the header ring sent PATCH phase=COMPLETE, the server answered
- * 409 active_children three times, and the ring snapped back.
+ * A leader completes with its workers still open. A worker may never finish
+ * (a recurring job, for example), so open workers must not block the leader:
+ * the header ring's PATCH phase=COMPLETE must not be refused with
+ * 409 active_children, and the ring must not snap back.
  *
  * Real UI path: the session column header's ring on a leader that has open
  * workers (one waiting on the user, one not started, one with a CJK title) and
@@ -77,10 +77,10 @@ test('the header ring completes a leader whose workers are still open, round aft
     litter.push(task.id)
     return task.id
   }
-  const waiting = await mk(`Daily digest worker ${stamp}`)
+  const waiting = await mk(`Water the beds worker ${stamp}`)
   await api('PATCH', `/api/tasks/${waiting}`, { phase: 'NEED_ACTION' })
-  // Test data: a CJK title like the real worker's (escaped).
-  const cjk = await mk(`\u6bcf\u65e5\u6458\u8981 worker ${stamp}`)
+  // Test data: a title that mixes CJK (escaped) and Latin text.
+  const cjk = await mk(`\u82b1\u56ed\u6d47\u6c34 worker ${stamp}`)
   const finished = await mk(`Finished worker ${stamp}`)
   await api('POST', `/api/tasks/${finished}/complete`)
 

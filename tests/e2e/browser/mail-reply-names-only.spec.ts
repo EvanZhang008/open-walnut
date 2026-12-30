@@ -1,7 +1,7 @@
 /**
  * Reply and Reply all on mail whose listing names people without their addresses.
  *
- * 2026-10-14: on an Outlook mailbox, Reply and Reply all opened the composer with an EMPTY `To`.
+ * Reply and Reply all must never open the composer with an EMPTY `To` on such a mailbox (Outlook is one).
  * The listing names everyone by display name only; the addresses arrive
  * with the body read, which the base now uses to fill them in. Engine-neutral, so the same file runs
  * in Chromium and (with `PW_WEBKIT=1 --project=webkit`) in WebKit, the engine the Mac app is.
@@ -125,7 +125,7 @@ async function closeComposer(page: Page): Promise<void> {
 test('from the reader: Reply has the sender in To, Reply all the others in Cc, and the send goes to them', async ({ page }) => {
   await openInbox(page)
   await openMessage(page, WITH_CC)
-  await expect(page.locator('.mail-reader-body')).toContainText('approval notice', { timeout: 60_000 })
+  await expect(page.locator('.mail-reader-body')).toContainText('shelf labels', { timeout: 60_000 })
 
   await page.getByTestId('mail-reply').click()
   await expect(page.getByTestId('mail-composer')).toBeVisible()
@@ -143,7 +143,7 @@ test('from the reader: Reply has the sender in To, Reply all the others in Cc, a
   await expect.poll(() => addresses(toChips(page))).toEqual(['cedar@office.example.invalid'])
   // Everyone else, and never the account's own address, though the message was addressed to it.
   await expect.poll(() => addresses(ccChips(page))).toEqual([
-    'casework@office.example.invalid',
+    'shelves@office.example.invalid',
     'dogwood@office.example.invalid',
   ])
   console.log(`shot: ${await shoot(page.getByTestId('mail-composer'), shotDir, 'reply-all-from-reader')}`)
@@ -155,9 +155,9 @@ test('from the reader: Reply has the sender in To, Reply all the others in Cc, a
   await expect.poll(async () => (await sends()).length, { timeout: 30_000 }).toBe(1)
   const sent = (await sends())[0]!
   expect(sent.to.map((one) => one.address)).toEqual(['cedar@office.example.invalid'])
-  expect(sent.cc.map((one) => one.address)).toEqual(['casework@office.example.invalid', 'dogwood@office.example.invalid'])
+  expect(sent.cc.map((one) => one.address)).toEqual(['shelves@office.example.invalid', 'dogwood@office.example.invalid'])
   expect(sent.inReplyTo).toBe('conv-INBOX-11-3')
-  expect(sent.subject).toBe('Re: Approval notice received')
+  expect(sent.subject).toMatch(/^Re: (?!Re:)\S/)
   await closeComposer(page)
 })
 
@@ -199,7 +199,7 @@ test('from the row menu, on a message never opened: the sender is filled', async
   await expect(menu).toHaveCount(1)
   await menu.locator('[role="menuitem"]', { hasText: 'Reply all' }).first().click()
   await expect(page.getByTestId('mail-composer')).toBeVisible({ timeout: 30_000 })
-  await expect.poll(() => addresses(toChips(page)), { timeout: 30_000 }).toEqual(['ledger@elm.example.invalid'])
+  await expect.poll(() => addresses(toChips(page)), { timeout: 30_000 }).toEqual(['seeds@elm.example.invalid'])
   // The account's own address is the only other person, so Cc stays empty.
   await expect(ccChips(page)).toHaveCount(0)
   await expect(implied(page)).toHaveCount(0)

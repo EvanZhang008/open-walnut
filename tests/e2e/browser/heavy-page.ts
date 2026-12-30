@@ -1,11 +1,11 @@
 /**
- * The user's page at its real weight, for the timing budgets (app-responsiveness-budget.spec.ts).
+ * A heavily loaded page for the timing budgets (app-responsiveness-budget.spec.ts).
  *
- * His Mac on 2026-12-09 (page-vitals log, 16:43 to 17:08Z): about 1,169 tasks (84% complete) under
- * Main and several VPs; Home with 4 session panels, 180 message rows, 17,200 DOM nodes; /org with
- * Home hidden behind it, 7 panels (Home's 4, the node's chat and 2 pinned beside it), 415 rows,
- * 29,100 nodes. The lighter fixture these budgets ran on before (about 2,700 nodes, 1 or 2 panels)
- * passed on the code he found unusable, so a budget there guarded nothing he feels.
+ * The load: a large, mostly complete task list under Main and several VPs; Home with several session
+ * panels; /org with Home hidden behind it and more panels (Home's, the node's chat and 2 pinned
+ * beside it). HEAVY_PAGE floors below set the minimum DOM nodes, panels and message rows.
+ * A light fixture (few nodes, 1 or 2 panels) can pass on code that is slow under heavy use, so the
+ * budgets need a page of this weight to guard responsiveness.
  *
  * The chats are heavy-page-fixture.ts's working sessions (tool cards, code, tables, thread cards);
  * the census reads the page the way the app's own log does (web/src/utils/page-vitals.ts).
@@ -13,7 +13,7 @@
 import type { Page } from '@playwright/test'
 import { HEAVY_MAIN_SESSION, HEAVY_PIN_SESSIONS, heavyTaskOf } from './heavy-page-fixture'
 
-/** What his page held (the floors the census must reach). */
+/** The floors the census must reach for the page to count as heavy. */
 export const USER_PAGE = {
   home: { nodes: 17_200, panels: 4, msgRows: 180 },
   org: { nodes: 29_100, panels: 7, msgRows: 415 },
@@ -67,7 +67,7 @@ export function withOrgWork(tasks: Array<Record<string, unknown>>): Array<Record
   })
 }
 
-/** Two working chats pinned beside Main on the Org page, as the user keeps them (saved before load). */
+/** Two working chats pinned beside Main on the Org page (the layout is saved before load). */
 export async function pinBesideMain(page: Page): Promise<void> {
   const value = HEAVY_PIN_SESSIONS.map((sid) => ({ id: `task:${heavyTaskOf(sid)}`, locked: true, node: 'main' }))
   await page.addInitScript((v) => {

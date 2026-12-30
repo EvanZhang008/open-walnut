@@ -4,8 +4,8 @@
  *
  * The one method note that matters: the optimistic flip is observed from INSIDE the page, by a
  * recorder armed before the click, because a cross-process sample loop cannot promise to land inside a
- * window that is only as long as the provider's answer takes (the previous round's loop took its first
- * sample 1825ms after the click and reported a flip that had already been rolled back).
+ * window that is only as long as the provider's answer takes (a late first sample can land after the
+ * flip has already been rolled back).
  *
  * Runs in whichever project it is launched with (`--project=webkit` pins WebKit), so no browser pin is
  * written here.
@@ -22,7 +22,7 @@ const WRITER = 'fixture:ctx-writer@example.invalid'
 const READER = 'inbound:ctx-reader@example.invalid'
 const KEEPER = 'INBOX:1:31'   // unread at first sight
 const LUNCH = 'INBOX:1:30'    // unread at first sight
-const LEASE = 'INBOX:1:29'    // read at first sight
+const SEED_LIST = 'INBOX:1:29'    // read at first sight
 const MENU = '.wn-context-menu'
 
 let port = 0
@@ -169,7 +169,7 @@ test.describe('mail right-click, verifier round 3', () => {
     await page.keyboard.press('Escape')
     await expect(page.locator(MENU)).toHaveCount(0)
     const stillUnread = await row(page, WRITER, KEEPER).getAttribute('data-unread')
-    await row(page, WRITER, LEASE).click({ button: 'right', position: { x: 12, y: 10 } })
+    await row(page, WRITER, SEED_LIST).click({ button: 'right', position: { x: 12, y: 10 } })
     const readFirst = (await page.locator(`${MENU} [role="menuitem"]`).first().innerText()).trim()
     await page.keyboard.press('Escape')
     console.log(`[${tag}] V3-2 unreadRow="${unreadFirst}" readRow="${readFirst}" heading="${heading}" title="${headingTitle}" focused="${focused}" active=${active} id=${focusedId} escapeRanNothing=${stillUnread}`)
@@ -186,14 +186,13 @@ test.describe('mail right-click, verifier round 3', () => {
   test('V3-3 C6 C7 C8 C9 C10 C12: a right-click leaves the reader, the selection and the flag alone', async ({ page }) => {
     test.setTimeout(180_000)
     await intoInbox(page)
-    // Open LEASE (already read, so opening writes nothing), then right-click a DIFFERENT row.
-    await row(page, WRITER, LEASE).click()
+    // Open SEED_LIST (already read, so opening writes nothing), then right-click a DIFFERENT row.
+    await row(page, WRITER, SEED_LIST).click()
     await expect(page.locator('[data-testid="mail-reader"]')).toBeVisible({ timeout: 30_000 })
     // WHICH MESSAGE the pane is showing, not the pane's whole text. The body arrives asynchronously and
     // adds a line while it settles, which is the pane finishing the open this test performed itself, not
-    // the right-click changing what is on screen: graded on the full text this case failed with the
-    // single line "Signed and filed. Nothing needed from you." as the entire difference. The webkit twin
-    // already reads it this way, for the same reason.
+    // the right-click changing what is on screen: graded on the full text, a late body line alone would
+    // fail this case. The webkit twin reads it this way, for the same reason.
     const readerBefore = await readerShows(page)
     const selectedBefore = await page.locator('.mail-row.selected').getAttribute('data-message-id')
     const posts: string[] = []

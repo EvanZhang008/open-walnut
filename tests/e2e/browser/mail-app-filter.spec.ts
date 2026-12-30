@@ -296,7 +296,7 @@ async function writeOneDraft(page: Page): Promise<void> {
   await page.getByTestId('mail-compose-new').click()
   const composer = page.getByTestId('mail-composer')
   await expect(composer).toBeVisible()
-  await pasteInto(page.getByTestId('mail-compose-to'), 'marta.silva@example.com')
+  await pasteInto(page.getByTestId('mail-compose-to'), 'alice.example@example.com')
   await page.getByTestId('mail-compose-subject').fill('Berth numbers for the temporary ramp')
   await page.getByTestId('mail-compose-body').fill('Three berths, and the chandlery keeps the keys.')
   await expect(page.getByTestId('mail-compose-save')).toHaveText('Saved', { timeout: 30_000 })

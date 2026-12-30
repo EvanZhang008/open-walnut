@@ -114,8 +114,8 @@ test('a group\'s "Filter mails like these…" starts from the group\'s mail, and
   await expect(card).toHaveCount(0)
   expect((await fileRules(fixture)).length).toBe(before)
 
-  // A closed group starts from the same fields: its first page is read for the card (2026-11-09, the
-  // real CI group opened closed and left Subject empty, which would take the sender's other mail).
+  // A closed group starts from the same fields: its first page is read for the card, because an empty
+  // Subject would make the filter take every mail from that sender.
   const reopen = async () => {
     const again = await openGroupMenu(page, groupId)
     await again.getByRole('menuitem', { name: 'Filter mails like these…' }).click()

@@ -4,14 +4,12 @@
  *
  * The frame document is the one the reader builds (`buildMailSrcdoc` over `hardenMailHtml`), laid out
  * at the paper widths the reader gives it. Each shape is one way a sender makes a table wider than the
- * paper; before the frame reset wrapped cells, both engines laid the first one out at 996px and cut its
- * button and title at the paper's edge (review 2026-11-08, a CI result mail; on 400 real bodies 337 of
- * 800 layouts overflowed, 34 after). A new shape that overflows belongs in SHAPES with its fix.
+ * paper; unless the frame reset wraps cells, both engines lay the first one out wider than the paper and
+ * cut its button and title at the paper's edge. A new shape that overflows belongs in SHAPES with its fix.
  *
  * Fitting never cuts a short word: every word under 24 characters of every shape draws on one line.
- * 2026-11-26: `overflow-wrap: anywhere` let a hotel footer's 32px icon cells, holding the alt text of
- * images not loaded, cut "Faceb / ook" and "Insta / gram" at 1512. A shape whose words break belongs
- * in SHAPES too.
+ * `overflow-wrap: anywhere` lets 32px icon cells, holding the alt text of images not loaded, cut a word
+ * in the middle even on wide paper. A shape whose words break belongs in SHAPES too.
  */
 import { expect, test } from '@playwright/test'
 import { buildMailSrcdoc, hardenMailHtml } from '../../../web/src/apps/mail/mail-html'
@@ -30,26 +28,26 @@ const SHAPES: Record<string, string> = {
   'long link in a cell': `<table><tr><td>Open https://tracking.example.invalid/c/eJyNkMFuwyAQRL_GdzBgEsXHqrfeKvXSa4XNGqMaEwFp1L8vjtM2laqqnFaa2Z3dNz3RMG2ECWi5ZrUSWsNqS6oN6qjZZCEjTbaYnThHK3Q2jZYL6t9X91 to read it</td></tr></table>`,
   // The newsletter shape: a table with a fixed pixel width (fitFixedTable).
   'fixed-width table': `<table width="720" border="1"><tr><td>Timetable</td><td>Departs</td><td>Arrives</td></tr></table>`,
-  // The pricing-notice shape: a centred wrapper whose pixel width is also its minimum (fitBoxWidths).
+  // A centred wrapper whose pixel width is also its minimum (fitBoxWidths).
   'min-width wrapper': `<table width="600" style="margin: 0 auto; max-width: 600px; min-width: 600px; width: 600px"><tr><td>
-    <table style="width: 598px"><tr><td style="padding: 30px 40px 0 40px">${'You are receiving this communication because you have active projects using these tools. '.repeat(3)}</td></tr></table>
+    <table style="width: 598px"><tr><td style="padding: 30px 40px 0 40px">${'The village library is printing new shelf labels and the returns box is by the side door. '.repeat(3)}</td></tr></table>
   </td></tr></table>`,
   // A block box with a pixel width, inside a full-width shell table's cell.
-  'fixed-width block in a cell': `<table width="100%"><tr><td align="center"><div style="width: 520px; border-bottom: 1px solid #ddd">${'There was a recent sign-in to your account from a new device. '.repeat(3)}</div></td></tr></table>`,
-  // The sign-in notice's button: a 280px inline-block with 60px side padding, in a padded column's cell.
+  'fixed-width block in a cell': `<table width="100%"><tr><td align="center"><div style="width: 520px; border-bottom: 1px solid #ddd">${'The seed list for the spring beds is ready to read and print. '.repeat(3)}</div></td></tr></table>`,
+  // A fixed-width button: a 280px inline-block with 60px side padding, in a padded column's cell.
   'fixed-width button in a padded cell': `<div style="max-width: 600px; padding: 32px 64px 0"><div style="width: 400px; max-width: 400px">
     <table style="width: 100%; border-collapse: collapse"><tr><td style="text-align: center">
-      <a href="https://example.invalid/review" style="padding: 12px 60px; border: 1px solid #308bbf; display: inline-block; width: 280px">Review the sign-in</a>
+      <a href="https://example.invalid/seeds" style="padding: 12px 60px; border: 1px solid #308bbf; display: inline-block; width: 280px">Open the seed list</a>
     </td></tr></table></div></div>`,
-  // A calendar notice: a sender reset clears the body's padding, and a full-width collapsing table
-  // inside inline spans takes 16px side padding from a class rule; WebKit scrolled 32px past it.
+  // A sender reset clears the body's padding, and a full-width collapsing table inside inline spans
+  // takes 16px side padding from a class rule; without the fix WebKit scrolls 32px past it.
   'padded collapsing table': `<style>body { margin: 0; padding: 0; } .body-container { padding-left: 16px; padding-right: 16px; }</style>
-    <span><span><table class="body-container" style="width: 100%"><tr><td>${'Your event starts tomorrow at nine at the north pier. '.repeat(4)}</td></tr></table></span></span>`,
-  // Social icons not loaded: their alt text in cells sized for a 32px icon (a hotel footer).
+    <span><span><table class="body-container" style="width: 100%"><tr><td>${'The paper-boat race starts at nine at the north pier. '.repeat(4)}</td></tr></table></span></span>`,
+  // Social icons not loaded: their alt text in cells sized for a 32px icon.
   'icon cells holding alt text': `<table width="100%"><tr><td style="text-align: center"><table class="social-table" width="260px" style="display: inline-block"><tr>
     ${['Facebook', 'Instagram', 'X', 'LinkedIn', 'YouTube'].map((n) => `<td style="padding: 0 10px"><a href="https://example.invalid/${n}"><span class="walnut-held-image">${n}</span></a></td>`).join('')}
     </tr></table></td></tr></table>`,
-  // The same with no padding: cells of 40px, the icon centred (an EV charging notice).
+  // The same with no padding: cells of 40px, the icon centred.
   'bare icon cells holding alt text': `<table align="center"><tr>${['X', 'Facebook', 'Instagram', 'Linkedin', 'YouTube'].map((n) => `<td align="center" width="40"><a href="https://example.invalid/${n}"><span class="walnut-held-image">${n}</span></a></td>`).join('\n')}</tr></table>`,
   // A width in viewport units, which counts the paper's own padding (a newsletter template's mobile rule).
   'viewport-unit width': `<style>.body { min-width: 100vw; }</style><div class="body"><p>${'The ferry timetable for the winter season is out. '.repeat(3)}</p></div>`,
@@ -117,7 +115,7 @@ test('a preformatted block in a cell keeps its own lines', async ({ page }) => {
 test("a label box keeps its row's layout: a header band's only cell stays centred, a cell with words keeps its width", async ({ page }) => {
   const label = (t: string) => `<a href="https://example.invalid/"><span class="walnut-held-image">${t}</span></a>`
   const html = `<table width="100%"><tr><td bgcolor="#0a2240" align="center" height="80" id="band">${label('Brand')}</td></tr></table>
-    <table width="100%"><tr><td width="300" id="rated">Rated 4.5 stars ${label('star')}</td><td>Thank you for your stay.</td></tr></table>`
+    <table width="100%"><tr><td width="300" id="rated">Rated 4.5 stars ${label('star')}</td><td>Thank you for your order.</td></tr></table>`
   await page.setViewportSize({ width: 560, height: 700 })
   await page.setContent(buildMailSrcdoc(hardenMailHtml(html), { allowRemoteImages: false }))
   const at = await page.evaluate(() => {

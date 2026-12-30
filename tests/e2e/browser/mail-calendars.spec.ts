@@ -69,7 +69,7 @@ test('Add its calendar brings the mail account calendar into the accounts and th
   await expect(group).toContainText('Mail calendar')
   await row.scrollIntoViewIfNeeded()
   await page.screenshot({ path: `${SHOTS}/mail-calendars-2-added.png` })
-  await agendaShows(page, 'Dentist from mail', true)
+  await agendaShows(page, 'Rehearsal from mail', true)
   await page.screenshot({ path: `${SHOTS}/mail-calendars-3-agenda.png` })
   expect(errors).toEqual([])
 })
@@ -143,10 +143,10 @@ test('a sign-in as another Google account asks first, and "Use this calendar" re
 test('Remove its calendar takes its events out of the Agenda again', async ({ page }) => {
   const { account } = fixture.info as unknown as { account: string }
   await openCalendarPage(page)
-  await agendaShows(page, 'Dentist from mail', true)
+  await agendaShows(page, 'Rehearsal from mail', true)
   await page.getByTestId(`calendar-mail-remove-${account}`).click()
   await expect(page.getByTestId(`calendar-mail-add-${account}`)).toBeVisible({ timeout: 30_000 })
-  await agendaShows(page, 'Dentist from mail', false)
+  await agendaShows(page, 'Rehearsal from mail', false)
   await page.screenshot({ path: `${SHOTS}/mail-calendars-5-removed.png` })
 })
 

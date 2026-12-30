@@ -1,5 +1,5 @@
 /**
- * Who a letter is from, and Inbox Triage's routing rules, in the REAL UI (2026-11-05).
+ * Who a letter is from, and Inbox Triage's routing rules, in the REAL UI.
  *
  *  1. The inbox rail leads every letter with its origin badge (Task / Triage / Walnut / Plugin and
  *     the sender's name) before the subject, and the reader says "From <task>" with a task link.
@@ -20,11 +20,11 @@ const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const API = `http://localhost:${TEST_PORT}/api/v1`
 const SHOTS = process.env.WALNUT_TASK_DIR ? path.join(process.env.WALNUT_TASK_DIR, 'shots') : '/tmp/letter-origin'
 const NONCE = Date.now().toString(36)
-const TASK_TITLE = `Offer review ${NONCE}`
+const TASK_TITLE = `Seed review ${NONCE}`
 const SUBJECTS = {
-  task: `Decide on the Acme Robotics offer ${NONCE}`,
+  task: `Decide on the garden seed list ${NONCE}`,
   triage: `2 new mails need you ${NONCE}`,
-  walnut: `Sign in to devbox again ${NONCE}`,
+  walnut: `Sign in to box-one again ${NONCE}`,
   plugin: `Acme CRM sync paused ${NONCE}`,
 }
 
@@ -136,10 +136,10 @@ test('a routing rule is added, turned off, edited and removed in Settings', asyn
   await editor.getByTestId('triage-rule-task-search').fill('kit')
   await editor.getByTestId('triage-rule-save').click()
   await expect(editor.getByTestId('triage-rule-error')).toHaveText('Pick the task these items go to.')
-  await editor.getByTestId('triage-rule-task-search').fill(`offer ${NONCE}`)
+  await editor.getByTestId('triage-rule-task-search').fill(`seed ${NONCE}`)
   await editor.getByTestId('triage-rule-task-option').filter({ hasText: TASK_TITLE }).click()
   await expect(editor.getByTestId('triage-rule-task-chosen')).toContainText(TASK_TITLE)
-  await editor.getByTestId('triage-rule-note').fill('Offer mail from the recruiter')
+  await editor.getByTestId('triage-rule-note').fill('Order mail from the seed shop')
   await editor.screenshot({ path: path.join(SHOTS, 'routing-rule-editor.png') })
   await editor.getByTestId('triage-rule-save').click()
 
@@ -153,7 +153,7 @@ test('a routing rule is added, turned off, edited and removed in Settings', asyn
   const ruleId = await row.getAttribute('data-rule-id')
   const stored = async () => (await fetch(`${API}/triage/routing-rules`).then(r => r.json() as Promise<{ rules: Array<Record<string, any>> }>)).rules.find(r => r.id === ruleId)
 
-  expect((await stored())).toMatchObject({ match: { from: 'acme-robotics.example' }, taskId, note: 'Offer mail from the recruiter', enabled: true })
+  expect((await stored())).toMatchObject({ match: { from: 'acme-robotics.example' }, taskId, note: 'Order mail from the seed shop', enabled: true })
 
   // While Inbox triage is off the list says the rules route nothing yet.
   const triageOn = (await page.locator('#inbox-triage-enabled').getAttribute('aria-checked')) === 'true'
@@ -163,14 +163,14 @@ test('a routing rule is added, turned off, edited and removed in Settings', asyn
   // the one above already covers says it is never used.
   await group.getByTestId('triage-rule-add').click()
   const second = group.getByTestId('triage-rule-editor')
-  await second.getByTestId('triage-rule-from').fill('Recruiter <hr@acme-robotics.example>')
-  await expect(second.getByTestId('triage-rule-from-hint')).toContainText('Saved as hr@acme-robotics.example')
+  await second.getByTestId('triage-rule-from').fill('Seed Shop <orders@acme-robotics.example>')
+  await expect(second.getByTestId('triage-rule-from-hint')).toContainText('Saved as orders@acme-robotics.example')
   await second.getByTestId('triage-rule-task-search').focus()
   await expect(second.getByTestId('triage-rule-task-option').first()).toBeVisible()
-  await second.getByTestId('triage-rule-task-search').fill(`offer ${NONCE}`)
+  await second.getByTestId('triage-rule-task-search').fill(`seed ${NONCE}`)
   await second.getByTestId('triage-rule-task-option').filter({ hasText: TASK_TITLE }).click()
   await second.getByTestId('triage-rule-save').click()
-  const shadowed = group.getByTestId('triage-rule').filter({ hasText: 'sender contains "hr@acme-robotics.example"' })
+  const shadowed = group.getByTestId('triage-rule').filter({ hasText: 'sender contains "orders@acme-robotics.example"' })
   await expect(shadowed.getByTestId('triage-rule-shadowed')).toContainText('sender contains "acme-robotics.example"')
   await expect(row.first().getByTestId('triage-rule-shadowed')).toHaveCount(0)
   await group.screenshot({ path: path.join(SHOTS, 'routing-rules-shadowed.png') })
@@ -185,7 +185,7 @@ test('a routing rule is added, turned off, edited and removed in Settings', asyn
   // "Move this rule above it" puts the narrower rule first: then neither hides the other.
   await shadowed.getByTestId('triage-rule-move-up').click()
   await expect(group.getByTestId('triage-rule-shadowed')).toHaveCount(0)
-  await expect(group.getByTestId('triage-rule').first()).toContainText('hr@acme-robotics.example')
+  await expect(group.getByTestId('triage-rule').first()).toContainText('orders@acme-robotics.example')
   // Opening another editor drops the open one's unsaved words (as its Cancel would).
   await shadowed.getByTestId('triage-rule-edit').click()
   await group.getByTestId('triage-rule-editor').getByTestId('triage-rule-subject').fill('never saved')

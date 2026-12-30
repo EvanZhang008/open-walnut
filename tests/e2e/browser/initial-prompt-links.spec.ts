@@ -18,7 +18,7 @@ import { taskRowFromSearch } from './home-search-open'
 
 const SESSION_ID = 'pw-vscode-session'
 const TASK_ID = 'pw-task-vscode'
-const TICKET_URL = 'https://example.com/tickets/326fd366-3c61-4fe0-a167-377fbc8783cd'
+const TICKET_URL = 'https://example.com/tickets/ab0022cd-1111-4111-a111-000000000022'
 const SHOTS = process.env.INITIAL_PROMPT_SHOT_DIR ?? '/tmp/initial-prompt-links'
 
 /** Open the fixture session's panel from the homepage (real clicks, no page.goto).
@@ -78,7 +78,7 @@ test.describe('pinned Initial Prompt bubble', () => {
       context.waitForEvent('page', { timeout: 10_000 }),
       link.click(),
     ])
-    expect(popup.url()).toContain('example.com/tickets/326fd366')
+    expect(popup.url()).toContain('example.com/tickets/ab0022cd')
     await popup.close()
     // The console itself did not navigate.
     expect(page.url()).toBe(before)

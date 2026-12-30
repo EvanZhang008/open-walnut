@@ -11,8 +11,8 @@ import { reservePort } from './fixture-port'
  * WebKit because the desktop app is a WKWebView, and this is a text-clipping rule: `text-overflow`
  * inside a flex row is exactly the family where Chromium and WebKit have disagreed here before (a
  * late scrollbar that does not reflow its ancestors, a flex item whose min-content wins). The slot
- * this label replaced printed a raw mailbox id, and one provider on the machine this fixture copies
- * answers with 90 character ids, so "it fits" has to be proved with a name that cannot fit.
+ * this label replaced printed a raw mailbox id, and a provider may answer with very long opaque ids
+ * (90 characters or so), so "it fits" has to be proved with a name that cannot fit.
  *
  * Three cases, all in one row:
  *   - 1280px, where the message column is 300px (the pane beside it is 204px, the everyday layout).
@@ -27,7 +27,7 @@ import { reservePort } from './fixture-port'
 const SHOT_DIR = '/tmp/mail-sidebar-ux/unified'
 const A = 'dense:harbour'
 const TAIL_MAILBOX = 'harbour/label/receipts'
-/** As long as the longest mailbox id the dense fixture holds, so the clipping case is a real one. */
+/** Longer than the message column is wide, so the clipping case really clips. */
 const TOO_LONG = 'Marina mail account for the north pontoon and the winter fuel dock roster note'
 
 interface Fixture { port: number; home: string }
@@ -164,7 +164,7 @@ test('the account label stays one line at 1280px, at 1000px, and with a name tha
   shots.push(await shoot(page.locator('.mail-list-pane'), 'label-1280'))
 
   // A name too long for any column. Written into the DOM rather than into the fixture, because what
-  // is being proved is the RULE: the fixture's real names are short enough to fit, so they can never
+  // is being proved is the RULE: the fixture's own names are short enough to fit, so they can never
   // show whether this clips or pushes the time off the row.
   await page.getByTestId('mail-row-account').first().evaluate((element, text) => {
     element.textContent = text

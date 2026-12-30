@@ -50,14 +50,14 @@ const GMAIL = 'sam@gmail.com'
 const OUTLOOK = 'sam@outlook.com'
 /** A Google Workspace account on its own domain: Google's only by its mail server. */
 const WORKSPACE = 'kim@acme.example'
-const WORKSPACE_PICKED = 'kim.lee@gmail.com'
+const WORKSPACE_PICKED = 'bob@example.com'
 const LEE = 'lee@example.org'
 const WORK = '/dav/calendars/pat/work/'
 const caldav = await startFakeCalDav({ username: ADDRESS, password: 'app-pass', calendars: [{ path: WORK, name: 'Mail calendar', color: '#aa3300' }] })
 const today = new Date()
 const at = (h: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate(), h, 0, 0)
 const stamp = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')
-caldav.put(`${WORK}dentist.ics`, ics(['UID:dentist', `DTSTART:${stamp(at(15))}`, `DTEND:${stamp(at(16))}`, 'SUMMARY:Dentist from mail']))
+caldav.put(`${WORK}rehearsal.ics`, ics(['UID:rehearsal', `DTSTART:${stamp(at(15))}`, `DTEND:${stamp(at(16))}`, 'SUMMARY:Rehearsal from mail']))
 // Google: an event at 20:00 local today; Microsoft: one at 21:00 local (Graph speaks UTC).
 // The Workspace account's sign-in picks a personal Google account instead (the row asks first).
 const google = await startFakeGoogleCalendar({ calendars: [{ path: WORK, name: 'Sam (Google)' }], email: (hint) => (hint === WORKSPACE ? WORKSPACE_PICKED : hint) })

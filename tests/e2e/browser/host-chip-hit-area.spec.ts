@@ -2,17 +2,17 @@
  * Folder picker host chips: every chip takes a click over its whole area, every
  * time, while hosts load, once they are connected, and with a host offline.
  *
- * Bug of 2026-10-29 in the Mac app (WebKit): a click on a host chip worked only
- * some of the time, or only when aimed a bit below the chip's middle.
+ * This must hold in the Mac app (WebKit) too: a click anywhere on a chip selects
+ * it, with no need to aim at a particular part of the chip.
  *
  * Each chip is hit-tested (elementFromPoint) and then really clicked at its
  * middle, its edges and the ends of its straight edges. Host statuses are routed client-side
  * (host-problems-helpers' Hosts) and the working-dirs answer gets five remote
- * hosts, the user's real count. page.goto only loads the app.
+ * hosts, enough to fill the chip row. page.goto only loads the app.
  *
- * The same picker picks only a folder and a host (user, same day): the chip
- * row is labelled Host, and the engine and Pin rows it carried live in the
- * draft's More (tier, priority, dates) and the composer's model pill (engine).
+ * The same picker picks only a folder and a host: the chip row is labelled
+ * Host, and the other settings live in the draft's More (tier, priority, dates)
+ * and the composer's model pill (engine).
  *
  * Run: bun x playwright test host-chip-hit-area --project=chromium-host-fixture --workers=1
  *      PW_WEBKIT=1 bun x playwright test host-chip-hit-area --project=webkit --workers=1
@@ -27,8 +27,8 @@ const SHOTS = '/tmp/sps-chip'
 const HOSTS = [
   { alias: 'bigbox', label: 'Big build box' },
   { alias: 'smallbox', label: 'Small dev box' },
-  { alias: 'labmac', label: 'Lab mac' },
-  { alias: 'homepc', label: 'Home pc' },
+  { alias: 'boatbox', label: 'Boat box' },
+  { alias: 'shedbox', label: 'Shed box' },
   { alias: 'cloudbox', label: 'Cloud' },
 ]
 
@@ -155,7 +155,7 @@ test('connected and offline hosts: every chip takes a click over its whole area'
   const hosts = new Hosts(page)
   await hosts.install([
     connected('bigbox', 'Big build box'), connected('smallbox', 'Small dev box'),
-    failed('labmac', 'Lab mac', 'unreachable'), failed('homepc', 'Home pc', 'timeout'),
+    failed('boatbox', 'Boat box', 'unreachable'), failed('shedbox', 'Shed box', 'timeout'),
     connected('cloudbox', 'Cloud'),
   ])
   await injectHosts(page)
@@ -171,7 +171,7 @@ test('page zoomed out and in (the Mac app zoom): every chip still takes the clic
   const hosts = new Hosts(page)
   await hosts.install([
     connected('bigbox', 'Big build box'), connected('smallbox', 'Small dev box'),
-    failed('labmac', 'Lab mac', 'unreachable'), connecting('homepc', 'Home pc'),
+    failed('boatbox', 'Boat box', 'unreachable'), connecting('shedbox', 'Shed box'),
     connected('cloudbox', 'Cloud'),
   ])
   await injectHosts(page)
@@ -235,7 +235,7 @@ test('the picker picks a folder and a host; tier and engine are in More and the 
   for (const tier of ['Focus', 'Satellite']) {
     await expect(menu.locator('.task-kebab-tier-btn', { hasText: tier })).toBeVisible()
   }
-  // The retired Parked tier is offered nowhere (2026-11-11).
+  // The retired Parked tier is offered nowhere.
   await expect(menu.locator('.task-kebab-tier-btn', { hasText: 'Parked' })).toHaveCount(0)
   // A fresh draft still lands in Focus.
   await expect(menu.locator('.task-kebab-tier-btn[aria-pressed="true"]')).toHaveText(/Focus/)

@@ -4,13 +4,13 @@
  *
  * Helpers only: every `test()` is written in the spec file itself, because Playwright attributes a
  * test to the file whose stack called `test()` and a `test.use({ browserName })` pin therefore does
- * not reach tests a helper module registers (that mistake ran a "WebKit" half in Chromium once
- * already, see mail-context-independent-core.ts).
+ * not reach tests a helper module registers (a "WebKit" half would then run in Chromium, see
+ * mail-context-independent-core.ts).
  *
  * What each helper is for, in the order the specs use them:
  *
- *  · `probeKeyboard`  (N1): Tab used to walk DOM focus through the items while the arrow-key
- *    highlight stood still, so Enter ran an item the human could not see highlighted. On a mail row
+ *  · `probeKeyboard`  (N1): Tab must not walk DOM focus through the items while the arrow-key
+ *    highlight stands still, or Enter runs an item that is not visibly highlighted. On a mail row
  *    that is a provider write against the wrong message.
  *  · `rowTops`        (N2): an answer to a row action must not move the rows it is about.
  *  · `dragAcross`     (N3, C75): a row's own words have to be selectable in BOTH engines.
@@ -134,7 +134,7 @@ export async function dragAcross(page: Page, target: Locator): Promise<string> {
 /**
  * Right-press the middle of the live selection, where a person right-clicks to copy or look a word up.
  *
- * Not the middle of `inside`: since the mail list grew (9b60109d6c) a snippet's own middle is past
+ * Not the middle of `inside`: in a wide mail list a snippet's own middle is past
  * `dragAcross`'s 160 px, and a right-press on text OUTSIDE the selection collapses it (WebKit selects
  * the pressed word instead) before any handler runs, which leaves Walnut's menu the right answer there.
  */
@@ -169,9 +169,9 @@ export function menuOverflow(page: Page): Promise<{
 /**
  * The one-line answer the pane gives for a row action.
  *
- * `positioned` was `absolute` until R2-15: floated, it kept the rows still (what N2 is about) but
- * covered the last row of a full list with an opaque card, so a row was clickable and unreadable. It is
- * a FOOTER now, space the list gives up, which keeps N2's promise and adds `overlaps: 0`.
+ * It is a FOOTER, space the list gives up, which keeps the rows still (N2) with `overlaps: 0` (R2-15).
+ * With `positioned: absolute` it would float an opaque card over the last row of a full list, leaving
+ * that row clickable but unreadable.
  */
 export function rowToast(page: Page): Promise<{
   text: string, positioned: string, insidePane: boolean, overlaps: number,

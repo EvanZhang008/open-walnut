@@ -2,14 +2,13 @@
  * A Home column behind another page reads no full history until Home shows it.
  *
  * The Mac app keeps the home page mounted behind every other route (App.tsx, RouteShownContext).
- * 2026-11-16, task 9bceb9f2 (found by task mwb3suvm): two of its columns held clouddev sessions of
- * 440 MB and 186 MB, and while Evan was on the Org page each one still ran its full history read
- * (`/history?tail=400&turns=10`) on every page load, server restart and host reconnect: a 4 MB
- * tail, 2 to 11 s on the clouddev link, six times in half an hour, on the link the chats on screen
- * read through. Nobody saw either chat. Here:
+ * A column of a hidden home page must not run its full history read (`/history?tail=400&turns=10`)
+ * on page load, server restart or host reconnect: for a large session on a remote host that read is
+ * a tail of several MB, and it takes the same link that the chats on screen read through, for a
+ * chat that is not visible. Here:
  *  - a column on the hidden home page shows its first screen (the streams read) and makes no full read;
  *  - once Home is shown, the same column makes its full read and shows its rows.
- * Each fails on the code before: the full read went out with the first screen.
+ * Both fail if the full read goes out with the first screen.
  */
 import { expect, test, type Page } from '@playwright/test'
 import { isolateUiPrefs } from './todo-panel-helpers'

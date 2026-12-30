@@ -33,10 +33,10 @@ async function pointerOnList(page: Page): Promise<void> {
 
 /**
  * The grouped draw's main-thread CPU, in reference draws (cpu-reference.ts cpuBudget). Measured
- * 2026-11-02 on the production bundle over 17 runs: in an 8 CPU container (reference 125 to 142 ms)
+ * on the production bundle over 17 runs: in an 8 CPU container (reference 125 to 142 ms)
  * 267 to 362 ms, 2.0 to 2.9 references; with 4 CPUs and 4 workers (reference 132 to 160) 182 to 426,
  * 1.4 to 2.7; median 2.4. React's development build read 673 to 756 beside 161 to 176 (3.8 to 4.7;
- * 2026-11-01: 3 to 6.4 at load 10 to 30), and the old budget, 1.5 s grown past a 180 ms reference
+ * 3 to 6.4 at load 10 to 30), and the old budget, 1.5 s grown past a 180 ms reference
  * (8.3 references), carried that. 3.6 references is 1.25 times the worst read: a draw grown by half
  * fails from its median up. As written: the same at the fastest reference read (125 ms).
  */
@@ -117,7 +117,7 @@ test.describe('the dense fixture', () => {
     await cdp?.send('Performance.enable', { timeDomain: 'threadTicks' })
     const taskSeconds = async () => cdp ? (await cdp.send('Performance.getMetrics')).metrics.find((one) => one.name === 'TaskDuration')?.value ?? 0 : 0
     await openMail(page, fixture.port)
-    // A slower or busier machine (a CI runner's: 1,502 and 1,909 ms of CPU on 2026-11-01, on the
+    // A slower or busier machine (a CI runner's: 1,502 and 1,909 ms of CPU on the
     // development build, for a draw that took 700 to 870 here) gets the CPU budget in proportion to
     // a fixed reference draw read with the same clock. The wall clock is the title's second and a
     // half (it holds the server's answer too), grown the same way past a fast desktop core's reference.
