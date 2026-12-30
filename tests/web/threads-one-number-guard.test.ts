@@ -25,6 +25,7 @@ import { join } from 'node:path'
 import { setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, sharedAnswers, type ViewMessage } from '../../src/core/org/thread-view'
 import { FOR_HIM_GROUPS, THREAD_GROUPS, drawnGroups, groupThreads } from '../../src/core/org/thread-groups'
 import type { OrgThread } from '../../web/src/api/org-threads'
+import { callsNamed } from '../helpers/source-calls'
 
 vi.mock('../../web/src/api/ws', () => ({ wsClient: new Proxy({}, { get: () => () => () => {} }) }))
 vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: () => true, experimentalOn: () => true, experimentOnAt: () => undefined }))
@@ -221,7 +222,10 @@ describe('source guard: every place that shows the number reads the one count', 
     expect(list).toMatch(/<OrgThreadsByState [^\n]*\bneeds=\{needs\}/)
     // The bar reads the same rows, stays and groups through the same count (the filter's pick applied to the groups).
     // The Time view draws no groups, so nothing holds them: the bar counts the same ones, unheld.
-    expect(list).toMatch(/useThreadSweep\(\{ time: timeNeeds, node: owner\?\.id, root: rootRef, rows: given\.threads, groups: time \? inGroups : hold\.groups, stays: greyed\.stays, listed: listedIds, triage: triageIds, shared, now: clock,/)
+    // Read whole: what else the bar is given may stand between these.
+    const sweeps = callsNamed(list, ['useThreadSweep'], 'OrgThreads.tsx')
+    expect(sweeps).toHaveLength(1)
+    for (const given of ['time: timeNeeds,', 'node: owner?.id,', 'rows: given.threads,', 'groups: time ? inGroups : hold.groups,', 'stays: greyed.stays,', 'listed: listedIds,', 'triage: triageIds,', ' shared,', 'root: rootRef,', 'now: clock,']) expect(sweeps[0]).toContain(given)
     // The Time view draws no groups; its count is still made of them (the filter's pick of the same allGroups).
     expect(list).toMatch(/const inGroups = useMemo\(\(\) => \(allGroups \? origin\.onlyGroups\(allGroups\) : null\)/)
     expect(src('useThreadSweep.ts')).toMatch(/pageSweep\(\{ groups, rows, held: heldBy\(stays\), shown: \(t\) => serverShows\(t, listed\.has\(t\.id\)\), shared, triage \}, since, now\)/)

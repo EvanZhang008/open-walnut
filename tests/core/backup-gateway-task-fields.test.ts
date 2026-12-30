@@ -86,7 +86,7 @@ describe('the companion takes a task write only when the Mac will', () => {
     const names = [...body.matchAll(/^  (\w+)\??:/gm)].map((m) => m[1]!)
     expect(names).toEqual(expect.arrayContaining(['title', 'source', 'director', 'cwd']))
     const ELSEWHERE: Record<string, string> = {
-      source: 'a local choice is the row\'s sync_hold here', program_run: 'its tag', program_owner: 'stamped on the leader alone',
+      source: 'a local choice is the row\'s sync_hold here', private_asked: 'with source: the same sync_hold, its `asked: private`', program_run: 'its tag', program_owner: 'stamped on the leader alone',
       cwd: 'the Mac works a session\'s folder out again as it makes the task; the web and the phone send none', cwd_place: 'with cwd',
       localUnknown: 'set by the Mac alone, as it takes a record', asyncPush: 'how the call runs', _skipPluginOps: 'how the call runs', explicitId: 'the record\'s task id', createdByOp: 'the record\'s op id', createdAt: 'the record\'s time',
     }

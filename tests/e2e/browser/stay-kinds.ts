@@ -28,6 +28,7 @@ export const STAY_KINDS: Record<string, StayKind> = {
 
 /**
  * Words of stay-words.ts that name no stay: the keys beside the word, the words where an Undo would be on
- * a press none takes back, the hidden status his Undo leaves, and the ring's hover text.
+ * a press none takes back, the hidden status his Undo leaves, the ring's hover text, and what a line says of an
+ * Acknowledge on a decision that greys nothing (a toast, his own row in the chat).
  */
-export const NOT_A_STAY = ['UNDO_WORD', 'NO_UNDO_WORDS', 'UNDONE_WORD', 'CLEAR_ALL_WORD', 'CLEAR_ALL_PARTS', 'REOPEN_WORD', 'UNSNOOZE_WORD', 'SHOW_WORD', 'HIDES_AS_YOU_LEAVE', 'HIDES_AS_WORDS_GO', 'CHOSE_LABEL_MAX']
+export const NOT_A_STAY = ['UNDO_WORD', 'NO_UNDO_WORDS', 'UNDONE_WORD', 'CLEAR_ALL_WORD', 'CLEAR_ALL_PARTS', 'REOPEN_WORD', 'UNSNOOZE_WORD', 'SHOW_WORD', 'HIDES_AS_YOU_LEAVE', 'HIDES_AS_WORDS_GO', 'CHOSE_LABEL_MAX', 'ACK_NOTHING_CHOSEN']

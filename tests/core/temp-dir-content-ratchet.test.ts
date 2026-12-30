@@ -148,6 +148,7 @@ const ALLOWED: Record<string, [number, string]> = {
   'src/providers/remote-isolation.ts': [2, WHY.ISOLATION],
   'src/providers/screen-gate.ts': [1, WHY.LIVE],
   'src/providers/secrets-core.ts': [1, WHY.ENV],
+  'src/providers/service-launcher-script.ts': [1, "the service's heartbeat in memory, beside the one on the disk: it only says the running server is alive, and a new start makes its own"],
   'src/providers/service-set.ts': [2, WHY.PLACES],
   'src/providers/shell-split-awk.ts': [1, WHY.RECOGNISES],
   'src/providers/ssh-control-master.ts': [3, WHY.LIVE],

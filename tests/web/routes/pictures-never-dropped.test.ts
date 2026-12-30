@@ -220,7 +220,7 @@ describe('guard: the drop sites stay closed', () => {
       ['src/core/answer-pictures.ts', /checkImagePayloads\(body\.images, MAX_ANSWER_PICTURES\)/],
       ['src/core/answer-pictures.ts', /checkImageRefNames\(body\.imageRefs, MAX_ANSWER_PICTURES\)/],
       // A picture a remote host would not take is named with the reason, not passed on bare.
-      ['src/providers/outbound-attachments.ts', /rewriteShipped\(rewritten, new Map\(\), imageFailed\)/],
+      ['src/providers/outbound-attachments.ts', /rewriteShipped\(rewritten, new Map\(\), imageFailed, \{ anywhere: true \}\)/],
       // ... and the sender is told in the session chat.
       ['src/providers/outbound-attachments.ts', /this\.tellUndelivered\(imageFailed, owner\)/],
       ['src/providers/outbound-attachments.ts', /if \(!conn\?\.connected\) return this\.markUndelivered\(message, LINK_DOWN_REASON, owner, record\)/],

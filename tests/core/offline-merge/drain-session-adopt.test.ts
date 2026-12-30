@@ -28,7 +28,7 @@ import { updateConfig } from '../../../src/core/config-manager.js'
 import { getSessionByClaudeId, getSessionsForTaskSync, updateSessionRecord } from '../../../src/core/session-tracker.js'
 import { refreshWalnutSessionProfile } from '../../../src/core/sessions/personal-ai-lane.js'
 import { closeDb } from '../../../src/core/task-db.js'
-import { _resetHostClocksForTesting } from '../../../src/core/offline-merge/host-clock.js'
+import { _resetHostClocksForTesting, _setHostClockForTesting } from '../../../src/core/offline-merge/host-clock.js'
 import { createDevice, listDeviceRecords } from '../../../src/core/device-auth.js'
 
 /** A phone paired with this Mac (the drain refuses a record of a device it no longer knows). */
@@ -101,6 +101,8 @@ describe('a new ask a host started while the Mac was away', () => {
     const { deliveryLedgerWritten, readDeliveryLines, trailsOf } = await import('../../../src/core/sessions/delivery-ledger.js')
     const sid = 'dddddddd-4444-4444-8444-000000000021'
     const startedAt = Date.now() - 60_000
+    // The host's clock is this one's, so its start is the very time the ledger holds.
+    _setHostClockForTesting('marina', 0)
     await runOfflineHandover(journal('marina', [createRec('mtaskask0000adopt0021'), sessionRec(sid, 'mtaskask0000adopt0021', { startedAt })]).conn as never)
     const other = 'dddddddd-4444-4444-8444-000000000022'
     await runOfflineHandover(journal('marina', [createRec('mtaskask0000adopt0022'), sessionRec(other, 'mtaskask0000adopt0022', { actor: undefined })]).conn as never)
@@ -109,7 +111,7 @@ describe('a new ask a host started while the Mac was away', () => {
     const mine = trails.filter((t) => t.sessionId === sid)
     expect(mine).toHaveLength(1)
     expect(mine[0]).toMatchObject({ from: 'person', state: 'written', taskId: (await getSessionByClaudeId(sid))!.taskId })
-    expect(Math.abs(Date.parse(mine[0]!.steps[0]!.at) - startedAt)).toBeLessThan(5_000)
+    expect(mine[0]!.steps[0]!.at).toBe(new Date(startedAt).toISOString())
     expect(JSON.stringify(mine)).not.toContain('marina build')
     expect(trails.filter((t) => t.sessionId === other)).toEqual([])
   })

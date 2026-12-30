@@ -274,6 +274,7 @@ describe('no reader names a sender from the origin alone', () => {
       'core/drained-sends.ts': 2,                  // drainedSendIsAgent: its definition and its one question
       'core/history-parse.ts': 5,                  // a new line, a merged line, a drained line, a mid-turn take and one cut away from its enqueue
       'core/sessions/transcript-from-jsonl.ts': 5, // an injected line, a string line, its drained sends, a line of blocks and its drained sends
+      'core/sessions/unread-lines.ts': 1,          // a line the CLI never read: its own log of it, whole; a line it never logged has none
     });
   });
 });

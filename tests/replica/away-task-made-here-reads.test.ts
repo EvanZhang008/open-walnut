@@ -42,6 +42,7 @@ beforeAll(async () => {
   // The routers that serve the table's rows, mounted where server.ts mounts them.
   app.use('/api/tasks', (await import('../../src/web/routes/tasks.js')).tasksRouter)
   app.use('/api/v1', (await import('../../src/web/routes/task-v1.js')).taskV1Router)
+  app.use('/api/v1', (await import('../../src/web/routes/task-move-v1.js')).taskMoveV1Router)
   app.use('/api/v1', (await import('../../src/web/routes/agent-memory-v1.js')).agentMemoryV1Router)
   app.use('/api/v1', (await import('../../src/web/routes/agent-skills-v1.js')).agentSkillsV1Router)
   app.use('/api/v1', (await import('../../src/web/routes/task-watch-v1.js')).taskWatchV1Router)
@@ -64,6 +65,8 @@ function urlOf(key: string, taskId: string): string {
   const p = key.replace(/^GET /, '')
   return p.replace(':id', taskId).replace(':name', 'notes.md').replace(':thread', 'th-abc123')
     + (p.endsWith('/changes/stage') ? '?url=https%3A%2F%2Fexample.com%2Fpr%2F1&stage=build' : '')
+    // A move's reads name where the task would go.
+    + (/\/(?:move-check|move-files|carry-plan)$/.test(p) ? '?host=acme-box' : '')
 }
 
 describe('the reads of a task made here that only the Mac\'s store answers', () => {
