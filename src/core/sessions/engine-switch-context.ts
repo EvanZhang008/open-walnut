@@ -137,7 +137,7 @@ function lastCompactionIndex(messages: readonly SessionHistoryMessage[]): number
  * every project folder (fs.find) only when it is not there. The search took 49 s on a Mac with a
  * full ~/.claude/projects at load 136 (2026-11-05), and the user waits on a switch.
  */
-async function readTranscriptBytes(record: SessionRecord, host: string): Promise<{ path: string; size: number; lines: BackLine[]; skippedBytes: number } | null> {
+async function readTranscriptLines(record: SessionRecord, host: string): Promise<{ path: string; size: number; lines: BackLine[]; skippedBytes: number } | null> {
   const { DaemonFileReader } = await import('../daemon-file-reader.js');
   const reader = new DaemonFileReader(host);
   const max = DaemonFileReader.maxReadBytes();
@@ -170,20 +170,19 @@ async function readTranscriptBytes(record: SessionRecord, host: string): Promise
 
 /**
  * The words of tool calls the active context no longer holds (a compaction dropped them), by id, from the
- * session's whole transcript: a background command's text, a background subagent's prompt.
+ * session's transcript: a background command's text, a background subagent's prompt. Of one too large to
+ * read whole, a call before the part that is read has none.
  */
 export async function toolWords(record: SessionRecord, ids: readonly string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   if (engineCaps(record.engine).historySource === 'acp-journal') return out;
-  const read = await readTranscriptBytes(record, readHostOf(record) ?? '__local__');
-  for (const id of read ? ids : []) {
-    for (let from = read!.bytes.indexOf(id); from >= 0; from = read!.bytes.indexOf(id, from + id.length)) {
-      const start = read!.bytes.lastIndexOf(10, from) + 1;
-      const end = read!.bytes.indexOf(10, from);
-      const line = read!.bytes.subarray(start, end < 0 ? undefined : end).toString('utf8');
-      let row: { message?: { content?: unknown } };
-      try { noteTranscriptLinesParsed(1); row = JSON.parse(line); } catch { continue; }
-      const blocks = Array.isArray(row?.message?.content) ? row.message.content as Array<{ type?: string; id?: string; input?: Record<string, unknown> }> : [];
+  const lines = ids.length ? (await readTranscriptLines(record, readHostOf(record) ?? '__local__'))?.lines ?? [] : [];
+  noteTranscriptLinesParsed(lines.length);
+  for (const id of ids) {
+    for (const { raw, line } of lines) {
+      if (!raw.includes(id)) continue;
+      const content = (line.message as { content?: unknown } | undefined)?.content;
+      const blocks = Array.isArray(content) ? content as Array<{ type?: string; id?: string; input?: Record<string, unknown> }> : [];
       const words = blocks.find((b) => b?.type === 'tool_use' && b.id === id)?.input;
       const text = words?.command ?? words?.prompt;
       if (typeof text === 'string') { out.set(id, text); break; }
@@ -196,7 +195,7 @@ export async function toolWords(record: SessionRecord, ids: readonly string[]): 
 async function readClaudeChain(record: SessionRecord): Promise<ActiveContext | null> {
   // A read through hosts/link.ts: the row's own name (session-row-owner.ts readHostOf).
   const host = readHostOf(record) ?? '__local__';
-  const read = await readTranscriptBytes(record, host);
+  const read = await readTranscriptLines(record, host);
   if (!read) return null;
   noteTranscriptLinesParsed(read.lines.length);
   const missing = read.skippedBytes > 0 ? { missing: { skippedBytes: read.skippedBytes, totalBytes: read.size } } : {};
