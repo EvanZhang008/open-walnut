@@ -178,8 +178,9 @@ describe('the head of a held card says what is left at his press', () => {
     expect(heldHeadStatus('decide', 'decide', 'decide')).toBe('decide')
   })
 
-  it('with nothing known of what is left, the rule is as it was', () => {
-    expect(heldHeadStatus('decide', 'wip')).toBe('decide')
+  it('with nothing known of what is left, the head says what the server says once that asks nothing of him', () => {
+    expect(heldHeadStatus('decide', 'wip'), 'he answered in words, and the work wrote a step since').toBe('wip')
+    expect(heldHeadStatus('decide', 'decide'), 'the server has not said it yet').toBe('decide')
     expect(heldHeadStatus('read', 'wip')).toBe('wip')
     expect(heldHeadStatus('read', null, 'wip'), 'his press still out').toBe('read')
   })
