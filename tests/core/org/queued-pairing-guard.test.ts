@@ -120,6 +120,8 @@ const PAIRING: Record<string, Record<string, string>> = {
   // messages still queued when the turn was read (reply-queued.ts fenceTurn; review 2026-12-05, S2).
   inReplyTurn: {
     'src/core/org/reply-queued.ts > fenceTurn': 'the fence itself: names only his queued messages inside the turn\'s window',
+    'src/core/org/message-reactions.ts > newestRead': 'the emoji goes on his newest message the fenced turn read (applyReplyCards hands it on), never on one still queued',
+    'src/core/org/message-reactions.ts > withReactions': 'only what the fenced turn read is said to ask for nothing more: one still queued waits for its own turn',
     'src/core/org/reply-card-apart.ts > apartRunOf': 'his tangent a line marks apart leaves only with the messages the fenced turn read: one still queued first, and none leaves',
     'src/core/org/reply-card-apart.ts > apartOutOf': 'an untitled kept-apart record names its card only for the fenced turn that read the message that left (review r27 M3)',
     'src/core/org/thread-question.ts > mergedState': 'a merge of a thread all of whose asks this reply answers: never one the fenced turn names as queued',

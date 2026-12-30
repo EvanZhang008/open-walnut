@@ -165,7 +165,7 @@ describe('with the switch off (C11)', () => {
 
   it('the list of attributes a refusal names is the one of before the switch', () => {
     const err = readCardTags(line('state="answered" mulch="deep"')).errors[0]!
-    expect(err).toBe('"mulch" is no attribute of a card line (thread, state, needs, until, title, summary, merge, seen, ask, options, kind, why, since, decision, covers, words, apart)')
+    expect(err).toBe('"mulch" is no attribute of a card line (thread, state, needs, until, title, summary, merge, seen, ask, options, kind, why, since, decision, covers, words, apart, react, owed)')
   })
 })
 

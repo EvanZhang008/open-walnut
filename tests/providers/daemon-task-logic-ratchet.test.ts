@@ -80,6 +80,9 @@ const CORE_HELPERS = new Set([
   // Reads which tasks a chat message names, for the transcript parser.
   'src/core/org/message-about.ts',
   'src/core/history-parser-version.ts',
+  // The emoji a reply puts on a user row, and whose words a row holds (parsing only, no state): the parse imports both.
+  'src/core/history-reactions.ts',
+  'src/core/sessions/transcript-sent-by.ts',
   'src/core/session-effort.ts',
   // How much a MEMORY.md holds (numbers in, a yes or no and its words out): the offline host's journal answers by it.
   'src/core/sessions/agent-memory-room.ts',

@@ -1,0 +1,145 @@
+/**
+ * The emoji a turn put on his messages (lib/card-react.ts), written at the turn's end beside its other lines (reply-card.ts).
+ *
+ * On which message: the one the line names (continues="#57"; request="#57", his newest of that matter), else his newest one the turn read (inReplyTurn: on a turn that
+ * cannot tell, none), on the thread the line names or, with none named, wherever that message stands. Words he has only in the
+ * chat are on no thread: there the history parse draws it (history-reactions.ts).
+ *
+ * It adds no reply, so nothing is his to read, and it moves no state. Where the turn ended on the emoji alone and its line does
+ * not say the work goes on, the agent has said that his words ask for nothing more: the message holds that in the mark every
+ * reader already knows (ThreadMessage.asksNothing), or his card would wait on an answer nobody owes him. What he asks and is
+ * still owed is said by the line (owed="yes"), never guessed from his words.
+ */
+import { log } from '../../logging/index.js';
+import type { CardReact } from '../../lib/card-react.js';
+import { hasCardLine, reactsIn } from '../../lib/card-tag.js';
+import { turnAnswerParts } from '../sessions/turn-answer.js';
+import { SAME_END_MS } from '../sessions/turn-ends.js';
+import { splitInternalLines } from '../../lib/internal-lines.js';
+import { readTurnMarker } from '../../lib/turn-end-marker.js';
+import { inReplyTurn, type ReplyTurn } from './thread-question.js';
+import { personsReply } from './thread-answer-facts.js';
+import { Edit } from './thread-requests-edit.js';
+import { isPointerThread } from './thread-requests.js';
+import { requestAt } from './thread-requests-said.js';
+import { requestNamed } from './request-place.js';
+import { askedKey } from './request-titles.js';
+import { threadIdNow, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
+
+type Saw = (t: OrgThread, m: ThreadMessage) => boolean;
+export interface TurnReacts { reacts: readonly CardReact[]; turn: ReplyTurn | undefined; saw: Saw; at: string; by: string; /** The turn left him no words. */ alone: boolean }
+
+const wordsOf = (reply: string): string => readTurnMarker(splitInternalLines(reply).text).text.trim();
+/** A reply that is only an emoji for him: no words, whatever other lines it holds. Pure. */
+export function reactsOnly(reply: string | undefined): boolean {
+  return !!reply && reactsIn(reply).length > 0 && !wordsOf(reply);
+}
+
+/** The one of `ms` he wrote last that the turn read; none of the turn's: the last one the agent saw at all, for a line that names their Request. Pure. */
+function newestRead(t: OrgThread, ms: readonly ThreadMessage[], x: Pick<TurnReacts, 'turn' | 'saw'>, named: boolean): ThreadMessage | undefined {
+  const his = ms.filter((m) => personsReply(m) && x.saw(t, m)), read = his.filter((m) => inReplyTurn(m, x.turn));
+  return (read.length || !named ? read : his).reduce<ThreadMessage | undefined>((a, m) => (!a || m.at >= a.at ? m : a), undefined);
+}
+
+/** Which of his messages on `t` a number is for: continues="#57", that one and those sent with it; request="#57", any of the matter it is in (request-place.ts). None named: undefined. Pure. */
+function among(t: OrgThread, r: CardReact): ((m: ThreadMessage) => boolean) | undefined {
+  const n = r.no ?? r.request;
+  if (n === undefined) return undefined;
+  const ids = r.no === undefined ? new Set(requestNamed(t, n)?.ids) : undefined, key = requestAt(new Edit(t), n)?.key;
+  return (m) => (!!key && askedKey(m) === key) || !!ids?.has(m.id);
+}
+
+/**
+ * Where `r` goes: the thread and his message, or null. A number is a Request (its messages share one, thread-requests-write.ts):
+ * the newest of it the turn read. With no thread named, a thread that has a Request of that number comes before one where the
+ * number is only a message's place. Pure.
+ */
+function placeOf(file: ThreadsFile, r: CardReact, x: Pick<TurnReacts, 'turn' | 'saw'>): { t: OrgThread; m: ThreadMessage } | null {
+  const id = r.thread ? threadIdNow(file, r.thread) : undefined;
+  let best: { t: OrgThread; m: ThreadMessage; place: boolean } | null = null;
+  for (const t of file.threads) {
+    if ((id && t.id !== id) || isPointerThread(t) || t.movedTo) continue;
+    const n = r.no ?? r.request, on = n === undefined ? undefined : requestAt(new Edit(t), n), of = on && among(t, r);
+    if (n !== undefined && !of) continue;
+    const m = newestRead(t, of ? t.messages.filter((y) => of(y)) : t.messages, x, !!of), place = !!on?.meant;
+    if (m && (!best || (best.place && !place) || (best.place === place && m.at > best.m.at))) best = { t, m, place };
+  }
+  return best;
+}
+
+/** The threads whose newest message of his `reacts` answer, of `owed` (each with the message a line is owed for): the Stop check asks no line for them (reply-card-stop.ts). Pure. */
+export function reactedOwed(file: ThreadsFile, reacts: readonly CardReact[], owed: ReadonlyArray<{ t: OrgThread; m: ThreadMessage }>): Set<string> {
+  const out = new Set<string>();
+  for (const r of reacts) {
+    const id = r.thread ? threadIdNow(file, r.thread) : undefined;
+    const left = owed.filter((o) => (!id || o.t.id === id) && (among(o.t, r)?.(o.m) ?? true));
+    const last = left.reduce<(typeof left)[number] | undefined>((a, o) => (!a || o.m.at > a.m.at ? o : a), undefined);
+    if (last) out.add(last.t.id);
+  }
+  return out;
+}
+
+/** `file` with the turn's emoji on his messages, and the threads that changed. Pure. */
+export function withReactions(file: ThreadsFile, x: TurnReacts): { file: ThreadsFile; changed: string[] } {
+  let now = file;
+  const changed = new Set<string>();
+  for (const r of x.reacts) {
+    const at = placeOf(now, r, x);
+    if (!at) continue;
+    // Said of all he wrote there that this turn read: two lines in a row get one emoji, on the newer, and neither waits on.
+    const of = among(at.t, r);
+    const settles = (m: ThreadMessage) => x.alone && !r.open && !m.answer && m.asksNothing === undefined && (m === at.m || ((of?.(m) ?? true) && personsReply(m) && inReplyTurn(m, x.turn) && x.saw(at.t, m)));
+    const same = at.m.reactions?.at(-1)?.emoji === r.emoji;
+    if (same && !at.t.messages.some(settles)) continue;
+    const next = (m: ThreadMessage): ThreadMessage => ({ ...m, ...(m === at.m && !same ? { reactions: [{ emoji: r.emoji, at: x.at }] } : {}), ...(settles(m) ? { asksNothing: { by: x.by, at: x.at } } : {}) });
+    now = { ...now, threads: now.threads.map((t) => (t === at.t ? { ...t, messages: t.messages.map((m) => (m === at.m || settles(m) ? next(m) : m)) } : t)) };
+    changed.add(at.t.id);
+  }
+  return { file: now, changed: [...changed] };
+}
+
+/** Write them. Answers the threads that changed. */
+export async function writeReactions(taskId: string, x: TurnReacts): Promise<string[]> {
+  const { writeThreadsFor } = await import('./threads-store.js');
+  const changed = await writeThreadsFor(taskId, (cur) => {
+    const got = withReactions(cur, x);
+    return { file: got.file, out: got.changed, ...(got.changed.length ? { changed: { kind: 'updated' as const, threadId: got.changed[0]! } } : {}) };
+  });
+  log.task.info('reply card lines: an emoji on his message', { taskId, reacts: x.reacts.length, threads: changed, alone: x.alone });
+  return changed;
+}
+
+/** What a turn left him: `only`, an emoji and nothing to read; `owed`, its line says his question still waits; `words`, something to read. */
+export interface TurnLeft { only: boolean; owed: boolean; words: boolean }
+/** Pure. */
+export function turnLeft(d: { result?: unknown; answerBefore?: unknown; replies?: readonly string[] }): TurnLeft {
+  // What the turn told him: its last message, and the replies a Stop hook's note sent it on past (sessions/turn-answer.ts). A line
+  // between tool calls is neither, unless it carries words for a card.
+  const words = turnAnswerParts(d).some((p) => !!wordsOf(p)) || (d.replies ?? []).some((p) => hasCardLine(p) && !!wordsOf(p));
+  const reacts = [...new Set([...(d.replies ?? []), ...turnAnswerParts(d)])].flatMap((p) => reactsIn(p));
+  const only = !words && reacts.length > 0;
+  return { only, owed: only && !!reacts.at(-1)!.open, words };
+}
+
+const SESSIONS_MAX = 2000;
+/** By session, the turn that ended last: what it left him, and the times its end was noted by (one end is often heard twice, the second time with no words). */
+const left = new Map<string, TurnLeft & { ends: number[] }>();
+/**
+ * The turn of `sessionId` that ended then (`at`; `bound`: the time its lines are dated by) left him this: read by its lines'
+ * write and by the status question asked right after. An end with no message at all right behind another is that one heard
+ * again (a result, then the session going idle), and says nothing of its own.
+ */
+export function noteTurnLeft(sessionId: string, at: number, bound: number, d: Parameters<typeof turnLeft>[0]): TurnLeft {
+  const was = left.get(sessionId), silent = !turnAnswerParts(d).length && !d.replies?.length;
+  if (was && silent && at - was.ends.at(-1)! < SAME_END_MS) { was.ends.push(bound, at); return was; }
+  const now = { ends: [bound, at], ...turnLeft(d) };
+  left.delete(sessionId);
+  left.set(sessionId, now);
+  if (left.size > SESSIONS_MAX) left.delete(left.keys().next().value!);
+  return now;
+}
+/** What that very turn left him, or undefined when this is not the turn noted last (a restart, an older end). */
+export function turnLeftAt(sessionId: string, atMs: number): TurnLeft | undefined {
+  const l = left.get(sessionId);
+  return l?.ends.includes(atMs) ? l : undefined;
+}

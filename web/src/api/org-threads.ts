@@ -90,6 +90,8 @@ export interface OrgThreadMessage {
   asks?: string;
   /** An agent found that it asks for nothing ("ok, thanks"): a line of the Request before it (request-groups.ts). */
   asksNothing?: true | { by: string; at: string };
+  /** The emoji the agent put on it in place of words (src/lib/card-react.ts). */
+  reactions?: Array<{ emoji: string; at: string }>;
   /** With `asks`: one line of what is wanted and why. */
   asksAbout?: string;
   sameAs?: string;

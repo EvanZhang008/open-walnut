@@ -41,6 +41,8 @@ const PAGE_READERS = [STREAM_FILE, 'src/lib/card-chat-pieces.ts', 'web/src/compo
 /** Calls that read no attribute a switch allows, or pass their caller's options on, and why. Keyed by file and the call's text. */
 const EXEMPT: Readonly<Record<string, string>> = {
   'src/lib/card-tag.ts readCardTags(text).tagged': 'hasCardLine: only whether a tag is there, read or not',
+  'src/lib/card-tag.ts readCardTags(text).reacts': 'reactsIn: only the emoji on his messages, which no switch allows or refuses',
+  'src/lib/card-tag.ts readCardTags(withoutCards(lines, mask), opts)': 'readCardTags itself, the text without its emoji-only lines: its caller\'s options, passed on',
   'src/lib/card-tag.ts readCardTags(text);': 'stripCardTags: the text without its tags, which a line that cannot be read leaves out too',
   'src/lib/card-turn.ts readCardTags(m, opts)': 'readCardTurn itself: its caller\'s options, passed on',
   'src/lib/card-turn.ts readCardTags(m, { ...opts, carry': 'readCardTurn itself: its caller\'s options, passed on with the carry',

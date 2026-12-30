@@ -7,6 +7,7 @@
 08a7ea266637 - Doing less than the user asked (a phase, part or platform of what they set) is their decision, never yours, however reasonable or doable later: what you leave out they believe is done.
 0af634da474c One quick question goes in the order your core instructions give.
 0b186b7672b2 A Walnut task is a separate session the user opens and steers: create, start or hand work to one only when the user asks for a task, names the parts they want as tasks, or needs it run elsewhere or later.
+0d324d27a368 What he asked gets its answer in words too; till then add owed="yes".
 0e1d4706afa5 An old owner may supply a short handoff, not execute a different goal in its old conversation.
 0e362bd70598 It lands beside yours: same project, folder and board tier, same host and directory.
 0f6b81c21f18 A coding task starts in plan mode only if the user asks.
@@ -89,6 +90,7 @@
 45a17ac8cff5 - A fresh task's message contains the current user request, relevant permissions and prohibitions, done condition, and only the necessary dependency facts or evidence pointers.
 4632f8b87c0c Two issues in one message of the user are two tasks.
 47a6a1888037 - Find the owner before you hand work on or create a task.
+489dcf04fa2d Put react="👍" (one emoji) on the line, or write <walnut-card react="👍"/> alone: it shows on his message.
 48d7851fd30c A look or feature new to the user is shown first; the rest goes on.
 4a69d8e6641c Your home project is only for work that belongs to none of them.
 4abc34dc8df5 Ask again what he picked only if terms changed: else his answer looks lost.
@@ -165,6 +167,7 @@
 7939b98a5866 Walnut is not your toolbox: do the work with your own tools.
 79b11216370f Your tracking note is your task note: after each turn Walnut asks you to update it, and its Progress section is your ledger, one line per item the user asked for: what they want, the task that owns it, its state, who it waits on (the user's decision or a task's reply) and what the user already decided.
 79ed714be5e5 A maker misses its own faults, so a reviewer subagent on another model checks a design or picture first, its scores for function, experience and interface out of 10 in the page and reply (not for a text or colour change).
+7a85fc3713cf When you only take in what he said, no words: he would have to read and acknowledge them.
 7b72a1b93958 A letter may carry the proof too, never instead.
 7cf29e9e93af - Only some things are the user's to decide: an outward message or post, spending, credentials, permissions, deleting cloud resources or data, a hard-to-reverse choice no existing rule covers, and a fact only they have.
 7cff930c1092 Hand his ask on with its thread (task_send, org_send, task_start, task_create with thread): it stays yours; the task answers there.

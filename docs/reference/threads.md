@@ -225,6 +225,31 @@ Trial (Opus 5.6, made-up garden data, 10 runs a case before, 12 after). Runs tha
 | Done, the lead's table still unread | 10 of 10, the table's facts kept in 0 | 12 of 12, kept in 12 |
 | A decision only he can make | 10 of 10, asks him | 12 of 12, asks him |
 
+## An emoji instead of "received" (2026-12-30, experiment `message_reactions`)
+
+Words that only say "received" are one more message to read and acknowledge, for nothing new. So an agent that only takes in what
+he said writes `react="<one emoji>"` on its card line, or `<walnut-card react="<one emoji>"/>` alone where no thread is involved
+(`src/lib/card-react.ts`). It is an attribute of the card line and no new tag, because every page and phone app already installed
+hides that line whole.
+
+- **Where it stands**: on his own message, as `reactions: [{ emoji, at }]`, the same name and shape in the chat and on a thread.
+  In the chat the history parse puts it on his newest row of the turn (`src/core/history-reactions.ts`), and while the reply is
+  still written the page puts it on the message the running turn read (`web/src/components/sessions/live-reaction.ts`); on a
+  thread the turn's end writes it on his newest message the turn read (`src/core/org/message-reactions.ts`). `request="#57"` on
+  the line means that matter: his newest message of it on the thread. `continues="#57"`, an older prompt's word, names one message:
+  the row whose note gave it that number.
+- **What it is not**: a reply. Nothing is unread, nothing has an Acknowledge, no state moves, and a turn that ends on it alone does
+  not hand the task back to him: it is not marked unread, and its status is "Your next message", not an answer to read
+  (`report-phase.ts` `personsAnswer`, `reacted` on the report; `phase.ts` `nothingToRead`). The Stop check asks no card line for the message it
+  stands on, for that line would be one more message. Whether a turn left him words is read from its last message, the replies a
+  Stop note sent it on past, and any words it gave a card (`turnLeft`), never from the last message alone.
+- **What is still owed is the agent's word, never read from his**: with `owed="yes"` on the line his question stays owed, whatever its
+  state says of the whole matter; without it, a turn with no words says that his message asks for nothing more (`asksNothing`, the mark every reader already knew). A
+  question left owed so is kept on the task's report (`reacted: 'owed'`): the next turn that says something answers him, though he
+  wrote nothing in between.
+- **It hides nothing**: a result, an answer or a decision in the same turn is written, filed and unread as ever.
+- The switch only decides whether agents are told of it. A line that carries one is read and drawn with the switch off too.
+
 ## What a thread still owes him: one rule for the read and every close (2026-12-16)
 
 A node told to close what is over was refused on old cards, "his question has no answer yet" or

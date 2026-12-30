@@ -1539,13 +1539,19 @@ export const turnCompleteTriageHook: SessionHookDefinition = {
     noteTurnEnd(p.sessionId, boundAt);
     const prevEnded = turnBegan(p.sessionId, p.session, boundAt);
     void persistTurnEnd(p.sessionId, boundAt, prevEnded);
+    // Whether it left him anything to read, for its lines' write and the question below (org/message-reactions.ts).
+    await import('../org/message-reactions.js').then(async (m) => {
+      const now = m.noteTurnLeft(p.sessionId, endedAt, boundAt, p);
+      // The hand-back reads the turn's last message alone (web/server.ts): words an earlier one gave a card are his to read.
+      if (now.words && p.taskId && m.turnLeft({ result: p.result, answerBefore: p.answerBefore }).only) await (await import('../task-manager.js')).updateTaskRaw(p.taskId, (cur) => (cur.phase === 'NEED_ACTION' ? { unread: true } : null), { emitEvent: true, source: 'message-reactions' });
+    }).catch((err) => log.task.warn('what the turn left him was not noted', { taskId: p.taskId, sessionId: p.sessionId, error: err instanceof Error ? err.message : String(err) }));
     // The card lines in the turn's last words start being written here, before the question is
     // armed: the question waits for that write before it lists the threads (org/reply-card.ts
     // turnEndedWith). Nothing is done for a task that keeps no Threads.
     // Its promise is the turn as its end saw it, handed to the question for the answered check (never looked up by time).
     // Dated at the end it noted (`boundAt`), as a late end is: the end's mark on a thread it wrote is never newer than the bound
     // the next turn's checks read as this end (review step 2b r2: stamped after its reads, it read as the next turn's write).
-    const ended = await import('../org/reply-card.js').then((m) => ({ turn: m.turnEndedWith({ task: p.task, sessionId: p.sessionId, reply: p.result, ...(p.replies ? { replies: p.replies } : {}), ...(p.replyIds ? { replyIds: p.replyIds } : {}), ...(p.turnGen !== undefined ? { turnGen: p.turnGen } : {}), ...(settled ? { settledBy: p.settledBy ?? 'settle' } : {}), ...(p.wordsHeard ? { wordsHeard: true } : {}), ...(p.reread ? { reread: true } : {}), ...(p.endedOnError ? { endedOnError: true } : {}), endedAt: new Date(boundAt).toISOString(), ...(prevEnded !== undefined ? { prevEndedAt: new Date(prevEnded).toISOString() } : {}), ...(p.session ? { record: p.session } : {}), trace: p.traceId }) })).catch(() => undefined);
+    const ended = await import('../org/reply-card.js').then((m) => ({ turn: m.turnEndedWith({ task: p.task, sessionId: p.sessionId, reply: p.result, ...(p.replies ? { replies: p.replies } : {}), ...(p.replyIds ? { replyIds: p.replyIds } : {}), ...(p.turnGen !== undefined ? { turnGen: p.turnGen } : {}), ...(settled ? { settledBy: p.settledBy ?? 'settle' } : {}), ...(p.wordsHeard ? { wordsHeard: true } : {}), ...(p.reread ? { reread: true } : {}), ...(p.endedOnError ? { endedOnError: true } : {}), endedAt: new Date(boundAt).toISOString(), ...(prevEnded !== undefined ? { prevEndedAt: new Date(prevEnded).toISOString() } : {}), ...(p.session ? { record: p.session } : {}), trace: p.traceId }) })).catch((err) => { log.task.warn('reply card lines: the turn end was not read', { taskId: p.taskId, sessionId: p.sessionId, error: err instanceof Error ? err.message : String(err) }); return undefined; });
     // Then its threads with nothing left for him close, once those lines are written (org/thread-settle-run.ts).
     // The turn's own end time (`timestamp`), so a message he sends while this runs belongs to the next turn.
     void import('../org/thread-settle-run.js').then((m) => m.settleAtTurnEnd(p.task!, p.sessionId, p.timestamp)).catch(() => {});

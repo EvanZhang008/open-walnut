@@ -56,6 +56,7 @@ import { noteLinesSpoken } from './lines-spoken.js';
 import { writtenAsOne } from './thread-filings.js';
 import { linesAnswering, writeAnswers } from './reply-card-answers.js';
 import { sawMessage, seenUpTo, type ReplySaw } from './reply-card-saw.js';
+import { reactsOnly, turnLeftAt } from './message-reactions.js';
 import { keepsThreads } from './keeps-threads.js';
 import { closedByHim, opensForNews } from './thread-closed-by.js';
 import { threadTitleOf } from './request-titles.js';
@@ -272,6 +273,8 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     const words = await import('./turn-words.js'), lines = words.withGivenWords(nowFile, words.turnLines(nowFile, reads), cards, reads.length);
     const row = cards.length && (await turnThreadsOn()) ? (input.replyRow && !input.replyRow.unread ? lateRowFor(input.replyRow, input) : await endReplyRow(sessionId, { ...(input.replyIds ? { replyIds: input.replyIds } : {}), ...(input.reply ? { words: input.reply } : {}), untilMs: Date.parse(endAt) }, !!input.replyRow?.unread)) : undefined;
     if (cards.length) await writtenByTurn({ sid: sessionId, at: endAt, row, queued: saw.queued }, () => writeCards({ ...(joinHis ? { joinHis } : {}), task, sessionId, cards, mine, saw, turn, refuse, refused: () => [...refused], out: wrote, unwritten, lines, own, bound: turnBound(sessionId, input.turnSince ?? input.prevEndedAt), ...(input.again !== undefined ? { again: input.again } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}), ...(newer ? { newer } : {}) }));
+    const reacts = input.wordless || input.outrun ? [] : reads.flatMap((r) => r.reacts ?? []); // the emoji its lines put on his messages, after the words: they never stand for an answer (message-reactions.ts)
+    if (reacts.length) wrote.applied.push(...await (await import('./message-reactions.js')).writeReactions(task.id, { reacts, turn, saw: (t, m) => sawMessage(t, m, saw), at: endAt, by: `task:${task.id}`, alone: turnLeftAt(sessionId, Date.parse(endAt))?.only ?? reactsOnly(input.reply) }));
     if (!cards.length && !input.wordless && !input.outrun) noteCarded(task.id, []);
   } catch (err) {
     error = err instanceof Error ? err.message : String(err); if (read ? read.tagged || !!wrote.held?.length : true) refuse(refusal.notApplied(input.endedAt ?? new Date(input.now ?? Date.now()).toISOString()));

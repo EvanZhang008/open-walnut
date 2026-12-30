@@ -187,6 +187,10 @@ export interface StatusReport {
   /** The turn it reports on answered a message a person sent (sessions/report-phase.ts
    *  answeredPerson): its words are for the user to read, so it never parks the task. */
   answered_person?: boolean;
+  /** The turn left him an emoji on his message and nothing to read (sessions/report-phase.ts personsAnswer); `owed`: what he
+   *  asked still waits, and the next turn that says something answers him. Absent on a report an older Walnut stored; an older
+   *  one keeps it unread. */
+  reacted?: 'settled' | 'owed';
   /** needs: how the user answers (AskForm.kind); left out = text. */
   ask_kind?: AskKind;
   /** needs, single or multi: the few options worth showing. */
@@ -1661,7 +1665,7 @@ function derive(input: UserStatusInput, nowMs: number): UserStatus {
   // Nor a program's run nobody asked for: it has no one's question to answer, so words with no ask
   // are its program's to take (a run that reports needs-you with nothing to decide must not read
   // "It answered your question"); its real ask was read above.
-  if (report?.state === 'needs' && none(report.ask) && !report.kindless_ask && !report.answered_person && !input.isMain && !input.isLead && input.phase !== 'WAITING') {
+  if (report?.state === 'needs' && none(report.ask) && !report.kindless_ask && !report.answered_person && !report.reacted && !input.isMain && !input.isLead && input.phase !== 'WAITING') {
     return input.programRun ? programRunWait(w) : toRead('answer', ANSWER_TO_READ, w);
   }
   const own = ownWork(input, report, w, nowMs);
@@ -1772,6 +1776,8 @@ function derive(input: UserStatusInput, nowMs: number): UserStatus {
     // No session ever ran a turn here: a person or a lead set it to need the user by hand, which is
     // their word, not a turn's end.
     if (!input.hasSession) return strip({ state: 'needs', ask: MARKED_ASK, ...w });
+    // Its turn put an emoji on his message and said nothing: there is nothing to read, and it goes on when he writes.
+    if (report?.reacted) return strip({ state: 'waiting', kind: 'you', waitingOn: 'Your next message', ...w });
     // Nothing asked: the words its turn ended with, once Walnut has read them, are there to read.
     return toRead('turn', turnToReadLine(input.lastWords), w);
   }

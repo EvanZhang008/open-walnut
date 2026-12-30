@@ -385,6 +385,8 @@ async function conversationExists(agentId: string, conversationId: string): Prom
 
 export interface ApiV1Message {
   id: string
+  /** A user row (additive): the emoji the agent put on it in place of words that only say it was received (lib/card-react.ts). */
+  reactions?: Array<{ emoji: string; at: string }>
   /** 'aside': what the session said aloud beside a running step (said-aloud-row.ts). */
   role: 'user' | 'assistant' | 'aside'
   text: string
@@ -1014,7 +1016,7 @@ function laneTranscriptToApiV1(rows: ProjectedTranscriptMessage[]): Array<Omit<A
     }
     const text = stripEntityRefs(role === 'user' ? userTurnText(raw) : raw)
     if (!text) continue
-    out.push({ role, text, ...(createdAt ? { createdAt } : {}) })
+    out.push({ role, text, ...(createdAt ? { createdAt } : {}), ...(role === 'user' && row.reactions ? { reactions: row.reactions } : {}) })
   }
   return out
 }

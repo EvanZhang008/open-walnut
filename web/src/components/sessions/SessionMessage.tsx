@@ -74,6 +74,7 @@ import { useShowHiddenLines } from '@/hooks/useShowHiddenLines';
 import { MessageAboutContext, rowAbout } from './message-about';
 import { AboutLine, ReplyThreadContext, ReplyThreadLine, useReplyThreadLineOn } from './reply-thread-line';
 import { wroteLinesBeside } from './reply-wrote-lines';
+import { MessageReactions } from './message-reactions';
 import { ChatCardPieces, useCardThreadIds, useChatCardPieces } from './chat-cards';
 import { useChatThreadRefs } from './ChatThreadRefs';
 import { ThreadInPlaceContext } from './thread-refs-context';
@@ -1905,7 +1906,8 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
   // Hidden parts in place (experiment chat_hidden_parts): the hints Walnut sent with his words, under them.
   const hintsLine = isUser && inPlace.on && !noHiddenLines && message.hints?.length
     ? <HiddenHintsFold hints={message.hints} disclosureId={disclosureIds.hints(message.walnutMessageId ?? message.msgId ?? message.timestamp)} /> : null;
-  const userLine = threadLine || hintsLine ? <ThreadInPlaceContext.Provider value={refs.open}>{threadLine}{hintsLine}</ThreadInPlaceContext.Provider> : null;
+  const reacted = isUser && personWords && message.reactions?.length ? <MessageReactions list={message.reactions} under /> : null;
+  const userLine = reacted || threadLine || hintsLine ? <ThreadInPlaceContext.Provider value={refs.open}>{reacted}{threadLine}{hintsLine}</ThreadInPlaceContext.Provider> : null;
   const leadShown = !!riderSegments && !ridersFolded && !(personWords && !showAdded);
   // The notes after the words: the history places them in the fold of the turn they start
   // (SessionChatHistory `trailingFolded`); drawn here only when it did not.

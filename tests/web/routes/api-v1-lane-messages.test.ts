@@ -354,6 +354,16 @@ describe('lane-bound conversation (empty chat history)', () => {
     expect(all[1].text.endsWith('…')).toBe(false)
   }, 30_000)
 
+  it('an emoji the agent put on his message stands on his row, and the line itself is no row', async () => {
+    const convId = await createConv()
+    const sessionId = 'lane-messages-sid-react'
+    await seedLaneSession(convId, sessionId)
+    await writeJsonl(sessionId, [userLine('the beans are planted'), asstLine('<walnut-card react="\u{1F44D}"/>')], Date.UTC(2026, 6, 2))
+
+    const all = await getMessages(convId, '?limit=50')
+    expect(all.map((m) => [m.role, m.text, (m as { reactions?: Array<{ emoji: string }> }).reactions?.[0]?.emoji])).toEqual([['user', 'the beans are planted', '\u{1F44D}']])
+  }, 30_000)
+
   it('puts pre-lane chat history first and never renders a lane-era copy twice', async () => {
     const convId = await createConv()
     const sessionId = 'lane-messages-sid-prefix'

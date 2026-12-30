@@ -14,7 +14,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 const ROOT = resolve(__dirname, '../..')
 const WEB = join(ROOT, 'web')
 /** Server files reached on 2026-12-23: 319. Raise it only for files the console really shares. (348 with thread-said.ts, 2026-12-28: the shared card view asks it. 350 with core/pods/types.ts and pods/protocol.ts, 2026-12-30: a task's row, the settings and the pods API are in their words.) */
-const CEILING = 352 // 352 with org/decision-ack.ts and card-answer.ts, 2026-12-30: the page and the server know his Acknowledge by its one text.
+const CEILING = 354 // 354 with card-react.ts and history-reactions.ts, 2026-12-30: a live reply puts its emoji on his row by the history's own rule. 352 with org/decision-ack.ts and card-answer.ts, 2026-12-30: the page and the server know his Acknowledge by its one text.
 /** Shared files that import a server builtin and cannot be split, with why. Empty: none is needed. */
 const ALLOWED: Record<string, string> = {}
 

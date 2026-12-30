@@ -66,6 +66,8 @@
  *            there; "#57", the one that message of his is in (core/org/request-titles.ts); with neither it is read as continues.
  *            Without it title= is the thread's.
  *            Read only with `request`
+ *   react    one emoji for his message, in place of words that only say it was received (card-react.ts); a line may hold it alone, with no thread
+ *   owed     with react, "yes": what he asked there still waits for its answer in words; without react it says nothing
  *   asks     an older prompt's title for it: counts while that Request has none. Its `title` is the thread's. Read only with `request`
  * With CardReadOptions `reply` the reply itself is the card: a line is read
  * wherever it stands (no tail rule), and each line carries its part of the reply (CardTag `part`): the
@@ -95,6 +97,7 @@ import { fewWords, LINE_STATES, olderState } from './card-line-words.js';
 import { choicesRead } from './card-question.js';
 import { CONTINUES_MAX, requestAlone, requestPlaces, requestTitled, saidPlaces } from './card-said-places.js';
 import { addTailLines, mergeLine, namedTwice, onePerThread, setParts, type LineRead, type TailLine } from './card-merge-line.js';
+import { isOneEmoji, reactError, reactsOf, type CardReact } from './card-react.js';
 import type { CardRead, CardReadOptions, CardTag, CardUnread } from './card-tag-types.js';
 
 export type { CardFault, CardRead, CardReadOptions, CardTag, CardUnread } from './card-tag-types.js';
@@ -129,7 +132,7 @@ const ATTRIBUTE = /\s+([a-z_]+)="([^"]*)"/uy;
 const THREAD_ID = /^th-[0-9a-f]{6,32}$/u;
 /** A wait's end as a line writes it, the forms the store reads (threads-model.ts parseSnoozeUntil): "4h", a date, an ISO time. */
 const UNTIL = /^(?:\d+(?:\.\d+)?\s*[mhd]|\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}\S*)?)$/i;
-const ATTRIBUTES = ['thread', 'state', 'needs', 'until', 'title', 'summary', 'merge', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision', 'covers', 'words', 'apart', 'under', 'latest', 'continues', 'replaces', 'same', 'follows', 'asks', 'request', 'about'] as const;
+const ATTRIBUTES = ['thread', 'state', 'needs', 'until', 'title', 'summary', 'merge', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision', 'covers', 'words', 'apart', 'under', 'latest', 'continues', 'replaces', 'same', 'follows', 'asks', 'request', 'about', 'react', 'owed'] as const;
 type Attribute = (typeof ATTRIBUTES)[number];
 /** Every attribute a card line may carry (guards that need a case per kind read them: tests/e2e/thread-closed-lines.test.ts, reply-answer-once-guard.test.ts). */
 export const CARD_ATTRIBUTES: readonly Attribute[] = ATTRIBUTES;
@@ -207,6 +210,11 @@ function parseCardLine(raw: string, opts: CardReadOptions = {}): LineRead {
   }
   const rest = body.slice(at).trim();
   if (rest) return { error: `the card line could not be read from "${rest.replace(/\s+/gu, ' ').slice(0, 40)}": each attribute is name="value", and a quote inside a value is &quot;` };
+  // The emoji for his message is read beside the line (card-react.ts), never as a word of it.
+  const react = got.get('react')?.trim();
+  if (react !== undefined && !isOneEmoji(react)) return { error: `${got.get('thread') ?? 'a card line'}: ${reactError(react)}` };
+  got.delete('react');
+  got.delete('owed');
   // Its state in the words he sees, or in the older ones: every rule below reads the older (card-line-words.ts).
   const older = olderState({ state: got.get('state') ?? '', needs: got.get('needs'), asks: ASKS.some((x) => got.has(x)), ends: got.has('words') }, !!opts.said);
   if ('error' in older) return { error: `${got.get('thread') ?? 'a card line'}: ${older.error}` };
@@ -392,8 +400,16 @@ export function readCardTags(text: string | undefined, opts: CardReadOptions = {
   const moved = alone.inline.length ? { inline: alone.inline } : {};
   const lines = src.split('\n');
   const written = src.includes(HEAD) ? cardSpans(lines) : [];
-  const spans = withoutEmptyOpenings(lines, written);
   const tagOf = (s: CardSpan) => tagText(lines, s);
+  // A line that is only an emoji for his message is no card line: the rest is read as if it were not there (card-react.ts).
+  const { reacts, alone: only } = reactsOf(written, tagOf);
+  if (only.length) {
+    const mask = new Array<boolean>(lines.length).fill(false);
+    for (const s of only) mask.fill(true, s.start, s.end + 1);
+    return { ...readCardTags(withoutCards(lines, mask), opts), tagged: true, ...moved, reacts };
+  }
+  const withReacts = reacts.length ? { reacts } : {};
+  const spans = withoutEmptyOpenings(lines, written);
   if (!spans.length) {
     // A message with no tag still goes on the words a thread opened in an earlier one (card-pairs.ts).
     const p = opts.reply && opts.carry ? cardPairs(lines, [], [], tagOf, opts.carry, opts.last ?? true, !!opts.mergeCloses) : null;
@@ -480,7 +496,7 @@ export function readCardTags(text: string | undefined, opts: CardReadOptions = {
   const card = owner.map((n) => n >= 0);
   // Every opening as written: a reader of stored lines, their words left out, sees a full pair with nothing in it.
   const opens = [...new Set(written.map((s) => (s.closed ? openingOf(tagText(lines, s)) : null)).flatMap((o) => (o && 'thread' in o ? [o.thread] : [])))];
-  return { text: withoutCards(lines, card), cards, errors, unread, unnamed, tagged: true, ...moved, ...(unclosed.length ? { unclosed } : {}), ...(opens.length ? { opens } : {}), ...(pairs?.faults.length ? { faults: pairs.faults } : {}), ...(notes.length ? { notes } : {}), ...(opts.carry ? { carry: pairs?.carry ?? withHad(opts.carry, lines, spans) } : {}), ...(pairs ? { outside: pairs.outside } : {}) };
+  return { text: withoutCards(lines, card), cards, errors, unread, unnamed, tagged: true, ...moved, ...withReacts, ...(unclosed.length ? { unclosed } : {}), ...(opens.length ? { opens } : {}), ...(pairs?.faults.length ? { faults: pairs.faults } : {}), ...(notes.length ? { notes } : {}), ...(opts.carry ? { carry: pairs?.carry ?? withHad(opts.carry, lines, spans) } : {}), ...(pairs ? { outside: pairs.outside } : {}) };
 }
 
 /** Which of these lines are card lines, every line of a tag that runs over several (cardSpans; for a reader that goes line by line too: the Brief). Pure. */
@@ -493,6 +509,11 @@ export function cardLinesOf(lines: readonly string[]): boolean[] {
 /** Whether the reply holds a card line. */
 export function hasCardLine(text: string | undefined): boolean {
   return readCardTags(text).tagged;
+}
+
+/** The emoji a reply puts on his messages (card-react.ts), in order: no switch's attribute, so it asks for no options. */
+export function reactsIn(text: string): readonly CardReact[] {
+  return text.includes('react="') ? readCardTags(text).reacts ?? [] : [];
 }
 
 /**

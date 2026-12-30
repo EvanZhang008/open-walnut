@@ -112,6 +112,24 @@ export function turnAnsweredPerson(
   return !Number.isFinite(prevEnd) || sent > prevEnd;
 }
 
+/**
+ * turnAnsweredPerson, with what the turn left him (org/message-reactions.ts turnLeft; undefined: not known, read as before). An
+ * emoji alone hands nothing back to him, and the report says so (`reacted`). Where its line said his question still waits
+ * (`owed`), that is kept until a turn says something: that turn answers him, though he wrote nothing since the last one ended.
+ * A turn that said nothing at all leaves the last word standing. Pure.
+ */
+export function personsAnswer(
+  humanInputAt: string | undefined, turnEndedAt: number, prev: Pick<StatusReport, 'turn_ended_at' | 'answered_person' | 'reacted'> | null | undefined,
+  left?: { only: boolean; owed: boolean; words: boolean },
+): { answered: boolean; reacted?: 'settled' | 'owed' } {
+  const owed = prev?.reacted === 'owed';
+  if (left?.only) return { answered: false, reacted: left.owed || owed ? 'owed' : 'settled' };
+  const same = Math.abs(Date.parse(prev?.turn_ended_at ?? '') - turnEndedAt) <= SLACK_MS;
+  const answered = turnAnsweredPerson(humanInputAt, turnEndedAt, prev) || (owed && !same && left?.words === true);
+  const stands = !answered && !!prev?.reacted && (same || owed || left?.words === false);
+  return { answered, ...(stands ? { reacted: prev!.reacted! } : {}) };
+}
+
 /** Whether a report's WAITING rests on facts the task must have (the caller looks them up). */
 export function reportNeedsEvidence(report: Pick<StatusReport, 'state' | 'waiting_kind' | 'waiting_on' | 'kindless_ask'>, task: Pick<Task, 'parent_task_id'> & Partial<Pick<Task, 'org_role'>>): boolean {
   // A lead's park always rests on its own trigger, whatever its report names (parksOnlyOnTrigger).
@@ -181,7 +199,7 @@ export async function applyReportPhase(
   // so the call would read as moved while the ask stayed under Waiting, out of the user's sight.
   // The stored phase is what counts, not `changed`.
   // byReport: the move is this report's own, so it never makes the report stale however late it lands.
-  const res = await updateTaskRaw(taskId, { phase: next, ...readMarkerForPhase(next) }, {
+  const res = await updateTaskRaw(taskId, { phase: next, ...(next === 'NEED_ACTION' && report.reacted && !report.ask ? {} : readMarkerForPhase(next)) }, {
     emitEvent: true, push: true, source: 'status-report', leaveHeld: true, byReport: report, ...(asksUser === false ? { asksUser } : {}),
     shouldUpdate: (cur) => reportMayMovePhase(cur, turnEndedAt, next, report, restored && isRestoredPark(cur)) && cur.phase === task.phase,
   });

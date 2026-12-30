@@ -103,6 +103,8 @@ interface RevisableLike {
   thinking?: string;
   /** The lines Walnut hid from a reply: the newest turn's reply gains a later message's card lines (history-parse.ts). */
   hidden?: string;
+  /** The emoji the agent put on his message, which its reply brings after the row was served (src/core/history-reactions.ts). */
+  reactions?: { emoji: string; at: string }[];
   systemVariant?: string;
   systemDetail?: string;
   tools?: { toolUseId?: string; result?: string; bgTaskFinished?: boolean }[];
@@ -117,6 +119,7 @@ function revisionChangesRow(held: RevisableLike, next: RevisableLike): boolean {
   // ACP text can grow while unsettled or become a system notice after an explicit retry; the newest
   // turn's reply gains the hidden lines of a later message of only card lines.
   if (held.role !== next.role || held.text !== next.text || held.thinking !== next.thinking || held.hidden !== next.hidden
+    || held.reactions?.at(-1)?.emoji !== next.reactions?.at(-1)?.emoji
     || held.systemVariant !== next.systemVariant || held.systemDetail !== next.systemDetail) return true;
   if (!!held.unsettled !== !!next.unsettled) return true;
   const a = held.tools ?? [];

@@ -161,6 +161,13 @@ export const REQUEST_RULE = 'Head each question of his with a plain line repeati
   + 'His follow-ups, remarks and next questions stay in the Request going on; your line says nothing of it. Another thing wanted: request="new" title="<what is wanted>" about="<what, why>"; back to an older one: request="#57". It grew: request="#57" title="<wider>" about="...". '
   + 'His language, not his words nor "he": read alone later. Answered in part: wip, latest= what is left, else he takes it as done. ';
 /**
+ * Said after those while message_reactions is in force (message-reactions-switch.ts): words that only say "received" are one
+ * more message to read and acknowledge, for nothing new. The emoji may come first and the answer after it, and a question whose
+ * answer is still to come keeps its thread at work: the agent says so on the line, for no code reads his words for it.
+ */
+export const REACT_RULE = 'When you only take in what he said, no words: he would have to read and acknowledge them. Put react="\ud83d\udc4d" (one emoji) on the line, or write <walnut-card react="\ud83d\udc4d"/> alone: it shows on his message. '
+  + 'What he asked gets its answer in words too; till then add owed="yes". ';
+/**
  * The sentence of the card rules SAID_RULE goes before: right after the states, once in every form of
  * the rules (tests/core/org/thread-one-tag-size.test.ts).
  */

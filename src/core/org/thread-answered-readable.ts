@@ -17,13 +17,14 @@
  *    (`refuse`): the thread keeps its state, and its writer is told (nothing_to_read).
  * A card that was answered and empty already (written before this rule) stays as it is until words
  * come: a write that leaves it so is let through (no migration).
+ * One where all he wrote asked for nothing (askedNothing) ends with nothing to read: words there would be one more message.
  * Guard: tests/core/org/answered-readable-guard.test.ts. Pure.
  */
 import { isInterim } from './thread-answer-facts.js';
 import { descriptionOf, type Described } from './thread-reply-view.js';
 
 /** What a thread carries that a reader of its card reads. */
-export type ReadableThread = Described & { state: string; closed?: unknown; messages: ReadonlyArray<{ answer?: { text?: string; interim?: boolean } }> };
+export type ReadableThread = Described & { state: string; closed?: unknown; messages: ReadonlyArray<{ answer?: { text?: string; interim?: boolean }; asksNothing?: unknown }> };
 
 /**
  * Its card holds something to read: a description, or an answer under a message of his. An answer
@@ -33,8 +34,11 @@ export function readableOn(t: Pick<ReadableThread, keyof Described | 'messages'>
   return !!descriptionOf(t)?.trim() || t.messages.some((m) => !!m.answer?.text?.trim() && !isInterim(m));
 }
 
-/** It reads answered with nothing to read. Pure. */
-export const answeredEmpty = (t: ReadableThread): boolean => t.state === 'answered' && !t.closed && !readableOn(t);
+/** All he wrote there asked for nothing (ThreadMessage.asksNothing: the agent put an emoji on it, or marked it): over with nothing to read is what it is. Pure. */
+const askedNothing = (t: Pick<ReadableThread, 'messages'>): boolean => t.messages.length > 0 && t.messages.every((m) => !!m.asksNothing);
+
+/** It reads answered with nothing to read, though something was wanted there. Pure. */
+export const answeredEmpty = (t: ReadableThread): boolean => t.state === 'answered' && !t.closed && !readableOn(t) && !askedNothing(t);
 
 /** What the rule says of one write. */
 export type ReadableVerdict = { ok: true } | { fill: string } | { refuse: true };

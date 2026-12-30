@@ -52,6 +52,8 @@ const ON_PLAIN: Record<Attr, string | { never: string }> = {
   decision: { never: ' decision="same"' },
   covers: { never: ' covers="yes"' },
   words: ' words="North, please"',
+  react: ' react="\u{1F44D}"',
+  owed: ' react="\u{1F44D}" owed="yes"',
 }
 const extras = Object.values(ON_PLAIN).filter((v): v is string => typeof v === 'string')
 const PLAIN_STATES = ['working', 'waiting', 'answered', 'update'] as const

@@ -52,11 +52,12 @@ export function judgeTurnEndAsk(
 
 /** The report stored when a turn end's ask is refused: the one before it, as of this turn end. */
 export function keptReport(report: StatusReport, prev: StatusReport): StatusReport {
-  const { answered_person: _a, ...rest } = prev;
+  const { answered_person: _a, reacted: _r, ...rest } = prev;
   return {
     ...rest, at: report.at, ...(report.rule ? { rule: report.rule } : {}),
     ...(report.turn_ended_at ? { turn_ended_at: report.turn_ended_at } : {}),
     ...(report.answered_person ? { answered_person: true } : {}),
+    ...(report.reacted ? { reacted: report.reacted } : {}),
     ...(report.session_id ? { session_id: report.session_id } : {}),
   };
 }

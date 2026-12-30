@@ -410,6 +410,10 @@ export const DAEMON_SOURCE_FILES = [
   'src/lib/reply-parts.ts',
   // Thread card lines of a reply, taken off with the other hidden lines (internal-lines.ts imports it).
   'src/lib/card-tag.ts',
+  // The emoji a reply puts on his message, and which row is his (history-parse.ts imports them).
+  'src/lib/card-react.ts',
+  'src/core/history-reactions.ts',
+  'src/core/sessions/transcript-sent-by.ts',
   // A reply of only card lines, which history draws no row for (history-parse.ts imports it).
   'src/lib/card-only-reply.ts',
   // The reader's types, its merge lines and its said places, moved out of card-tag.ts (card-tag.ts imports them).

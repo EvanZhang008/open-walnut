@@ -1002,6 +1002,15 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'message_reactions',
+    name: 'An emoji instead of "got it"',
+    description: 'When you tell an agent something and it has nothing new to say back, it puts one emoji on your message in place of a reply. The emoji sits on your own words, in the chat and on the thread\'s card, and stays there after a reload. It is not a message: nothing is unread, there is nothing to acknowledge, and the task does not come back to you for it. An answer, a result or a choice for you is still written out and still waits for you. The agent decides which it is; Walnut never guesses from your words. "Every experiment on" does not turn this on: it changes what you see in a chat, so it keeps its own switch. Off: agents are not told of it.',
+    summary: 'An agent that only takes in what you said puts an emoji on your message, with nothing to read or acknowledge.',
+    default: false,
+    inThreadsSet: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'threads_light_card',
     name: 'Lighter thread cards',
     description: 'A thread\'s card drawn lighter, with the same words and the same keys: a white card whose title and latest line share a row, each question of yours with a pale blue line of your own words, and under every answer one row with its time, its status, Reply and Acknowledge. The description, the tasks and who wrote last open from the latest line; Snooze, Watching, Rename and Copy link are in the card\'s menu. Nothing else changes: a press greys in place and nothing moves while you look. Needs "Requests and responses in a thread" (threads_request_response). "Every experiment on" does not turn this on: it changes how a card looks, so it keeps its own switch. Off: the cards look as before.',

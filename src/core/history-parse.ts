@@ -36,6 +36,8 @@ import { commandTagLine, isWalnutCommandNotice, settingChangeNotice, walnutComma
 import { messageAbout, readAboutTag } from './org/message-about.js';
 import { splitInternalLines } from '../lib/internal-lines.js';
 import { isCardOnlyReply } from '../lib/card-only-reply.js';
+import { keepLateReaction, lateReactionOf, putReaction, reactionIn, type LateReaction } from './history-reactions.js';
+import type { Reaction } from '../lib/card-react.js';
 import { ASIDES_PER_ROW_MAX, ASIDE_LINES_DETAIL_MAX, ASIDE_LINE_TEXT_MAX, ASIDE_TEXT_MAX, asideLineDetail, historyAside, keepRaw, rawFields, rawTextOf, withoutRawFields, type HistoryAside } from '../lib/raw-reply.js';
 import { CLI_ERROR_PREFIX, isCliErrorReply } from './sessions/cli-error-reply.js';
 import { SIDE_THREAD_DIGEST_TAG, stripSideThreadDigestRequest } from './sessions/side-thread-digest.js';
@@ -45,7 +47,7 @@ import { SIDE_THREAD_DIGEST_TAG, stripSideThreadDigestRequest } from './sessions
  * view, a daemon's ready view) written under another number is dropped, never served. The bump
  * log lives beside HISTORY_CACHE_SCHEMA's re-export in history-disk-cache.ts.
  */
-export const HISTORY_CACHE_SCHEMA = 24;
+export const HISTORY_CACHE_SCHEMA = 25;
 
 /** One block of a transcript line's content array. */
 type ContentBlock = Extract<NonNullable<NonNullable<RawJsonlLine['message']>['content']>, unknown[]>[number];
@@ -294,6 +296,8 @@ export interface SessionHistoryMessage {
    *  in Main's, a VP's and a lead's chat: the `<walnut-about>` line it ended with (taken off
    *  `text`), else its turn's asker and the tasks the turn sent to. */
   about?: string[];
+  /** User rows: the emoji the agent put on it in place of words that only say it was received (history-reactions.ts). */
+  reactions?: Reaction[];
   /** `about` came from the message's own line, not the turn's fallback. */
   aboutTagged?: boolean;
   /** The CLI began a new turn on this row from a line the chat does not show (a background
@@ -657,6 +661,14 @@ export function joinParsedRows(earlier: readonly SessionHistoryMessage[], later:
     // A turn of `earlier` with no reply: nothing carries them, as in one parse.
   }
   if (head) headHiddenParses.set(rows, head);
+  // An emoji of `later` whose message of his is in `earlier`: on a copy of that row, or kept for a part before both.
+  const reaction = lateReactionOf(later);
+  if (reaction) {
+    const before = [...earlier];
+    keepLateReaction(rows, putReaction(before, reaction, isChild));
+    before.forEach((row, i) => { if (row !== earlier[i]) rows[i] = row; });
+  }
+  if (!lateReactionOf(rows)) keepLateReaction(rows, lateReactionOf(earlier));
   markTurnReply(rows, isChild, true);
   return rows;
 }
@@ -1915,6 +1927,8 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
   let wentOn: 'on' | 'again' | false = false;
   // Card lines of a turn begun before this parse's first row (headHiddenParses).
   let headHidden: CardOnlyGift | undefined;
+  // The emoji of a reply whose message of his stands before this parse's first row (history-reactions.ts).
+  let headReaction: LateReaction | undefined;
 
   // Parallel array tracking which parentToolUseId each result entry belongs to
   const resultParentIds: (string | undefined)[] = [];
@@ -2115,6 +2129,9 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
     // A reply as a person reads it: Walnut's own lines (a status report, an old version tag) left
     // out, and kept beside it for a developer's chat to show folded (ui.show_hidden_lines).
     const reply = msg.role === 'assistant' ? splitInternalLines(text) : null;
+    // An emoji for his message goes on his row, before the line that carries it is hidden or its message dropped.
+    const reaction = msg.role === 'assistant' && !msg.parentToolUseId ? reactionIn(text, msg.timestamp) : null;
+    if (reaction) headReaction = putReaction(result, reaction, (i) => !!resultParentIds[i]) ?? headReaction;
     // A message of nothing but thread card lines (lib/card-tag.ts: what a session writes when
     // Walnut sent a missing line back) is no row: the reply before it stays the turn's last words.
     // Its lines go to that reply's `hidden`, after the reply's own, so a developer's fold under it
@@ -2220,6 +2237,7 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
   // and seedIncrementalState can reuse the exact set for its segment parses.
   if (chainMark) chainFilterMarks.set(grouped, chainMark);
   if (headHidden) headHiddenParses.set(grouped, headHidden);
+  keepLateReaction(grouped, headReaction);
   return grouped;
 }
 

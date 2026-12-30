@@ -153,6 +153,7 @@ const NOT_A_READER: Record<string, string> = {
   'card-turn.ts readNamesThread': 'answers yes or no',
   'card-tag.ts hasCardLine': 'answers yes or no',
   'card-tag.ts cardLinesOf': 'says which lines are card lines, shows none',
+  'card-tag.ts reactsIn': 'answers the emoji its lines put on his messages, no text for a screen',
   'card-tag.ts cardSpans': 'says which lines each card tag holds, shows none',
   'card-tag.ts startsAsCardLine': 'answers yes or no',
   'card-open-inline.ts openingsAlone': 'puts each opening written inline on a line of its own, for the readers that read it (part 8)',
@@ -433,8 +434,9 @@ const TURN_READERS: Record<string, { lines: number; drops?: string; fine?: strin
   'src/core/session-channel/host-resend.ts': { lines: 1, fine: 'hands the turn end to the retriers, which read only an error turn\'s text to tell its kind; nothing shows it' },
   // Three reads: the turn's words handed to the card write, at a turn's end and at a follow-up end
   // while work is still held open (org/reply-card.ts turnEndedWith reads the lines and shows
-  // nothing), and the last message a notice quotes, through noticeOfSaid.
-  'src/core/session-hooks/builtins.ts': { lines: 4, drops: 'noticeOfSaid' },
+  // nothing), and the last message a notice quotes, through noticeOfSaid. One more asks whether the last
+  // message is an emoji alone (org/message-reactions.ts turnLeft: a yes or no, nothing shown).
+  'src/core/session-hooks/builtins.ts': { lines: 5, drops: 'noticeOfSaid' },
   'src/core/session-hooks/derive/session.ts': {
     lines: 5,
     fine: 'builds the session hooks\' payloads (a tool result, an error, the turn\'s words, a follow-up settle\'s own result text) and keys the words an end was read with (heardBefore: length and hash, nothing shown): a hook gets the words as the engine gave them, the tasks line and the turn marker too, and drops what it shows; the one in the repo that quotes them is builtins.ts above',
@@ -489,7 +491,7 @@ describe('5. a subscriber that reads the turn\'s last words off the turn-end eve
     expect(lines('src/web/routes/quick-main-follow.ts').some((l) => l.includes('stripInternalLines(text.trim() ? text : result)'))).toBe(true)
     expect(lines('src/core/session-hooks/builtins.ts').some((l) => l.includes('noticeOfSaid(turnAnswerParts('))).toBe(true)
     // Its other reads are the card write's own: the words go to the reader of the lines and nowhere else.
-    const reads = lines('src/core/session-hooks/builtins.ts').filter((l) => /\bp\.result\b/.test(l))
+    const reads = lines('src/core/session-hooks/builtins.ts').filter((l) => /\bp\.result\b/.test(l) && !l.includes('m.turnLeft({ result: p.result, answerBefore: p.answerBefore }).only'))
     // The turn's end, a withheld end and a late end (org/turn-end-late.ts).
     expect(reads).toHaveLength(3)
     for (const r of reads) expect(r).toContain('turnEndedWith({ task: p.task, sessionId: p.sessionId, reply: p.result, ')
@@ -511,6 +513,7 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
   const OWN_PATTERN = /(?:~\s*\/|\.test\(|\.replace\(|\.match\(|\.exec\(|\.includes\(|\.startsWith\(|\bindex\(|new RegExp\(|=\s*\/|\(\s*\/)[^\n]*<walnut-(?:card|["'`])/
   /** Each file with one, and why it still reads a tag over lines whole. */
   const PATTERNS: Record<string, { how: string; proof: string }> = {
+    'src/lib/card-react.ts': { how: 'asks of one whole tag, handed to it by its span (card-tag.ts readCardTags), whether it holds only an emoji', proof: 'const tag = textOf(s)' },
     'src/lib/walnut-control-text.ts': { how: 'asks only whether the text names the tag; its lines go to cardLinesOf', proof: 'cardLinesOf(lines)' },
     'src/core/peers/envelope-kit.ts': { how: 'a notice\'s quote, inlined (the kit references nothing outside): a tag ends at the first ">" ending a line outside its values', proof: '|\\n)*>' },
     'src/core/sessions/reply-language-count.ts': { how: 'the server\'s twin of the hook\'s reply-language count: every line of a tag is left out by cardLinesOf before its prefix test is reached', proof: 'if (!outside[i] || card[i]) continue' },
@@ -568,6 +571,7 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
     ['src/core/org/thread-answer-rows.ts', 'readCardTags', 'row.hidden', 'a transcript row\'s hidden lines, whole (an opening among them?)'],
     ['src/core/org/thread-for-now.ts', 'readTurnBlocks', 'turnReplyTexts', 'each whole message of the turn, the reply last, read as the turn end\'s write reads them (a placing line in any of them, wherever it stands)'],
     ['src/lib/card-only-reply.ts', 'hasCardLine', 'text', 'the whole message (the parser\'s and the stream-convergence sentinel\'s card-only rule)'],
+    ['src/core/org/message-reactions.ts', 'hasCardLine', 'p', 'each whole message of a turn (did it give words to a card before the turn ended on an emoji?)'],
     ['src/core/org/reply-card-unread.ts', 'hasCardLine', 'text', 'each whole message of a turn end that reads no lines, the reply too (a line in any of them is told as not read)'],
     ['src/providers/claude-code-session.ts', 'hasCardLine', 'text', 'a withheld result\'s whole text (is its end said?)'],
     ['web/src/components/sessions/hidden-card-lines-model.ts', 'cardSpans', 'lines', 'every line of the hidden text'],

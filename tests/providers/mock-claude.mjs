@@ -2891,6 +2891,9 @@ if (outputFormat === 'stream-json') {
           emitStream({ type: 'assistant', message: { id, role: 'assistant', model: 'mock-model', content: [{ type: 'text', text: words }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 20 } }, session_id: outputSessionId });
           emitStream(wrap({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 20 } }));
           emitStream(wrap({ type: 'message_stop' }));
+          // ` stored`: his line and the reply go to the transcript as the real CLI writes them, so a read of the history holds both
+          // (tests/e2e/browser/message-reactions.spec.ts).
+          if (/\sstored\b/.test(mode)) persistWriteTurn(outputSessionId, message, lastInputUserUuid ?? randomUUID(), [{ type: 'assistant', message: { id, type: 'message', role: 'assistant', model: 'mock-model', content: [{ type: 'text', text: words }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 20 } } }]);
           process.stdout.write(JSON.stringify({
             // The session's running cost grows (nextSnapshotCost): after a snapshot turn on this process a
             // flat cost reads as a replayed turn and Walnut drops its result ("stale result detected").

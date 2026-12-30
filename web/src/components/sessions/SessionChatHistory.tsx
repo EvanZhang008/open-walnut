@@ -55,6 +55,7 @@ import { isWalnutCommandNotice } from '../../../../src/core/sessions/walnut-comm
 import { COMPACTED_MESSAGE, COMPACTING_MESSAGE, COMPACTION_WAIT_NOTE, compactionInProgress } from '@open-walnut/compaction-notice';
 import { useForegroundActive } from '@/stores/background-agents-store';
 import { streamAgentSettled, knownAgentFromStream, type LiveLane } from './LaneTimeline';
+import { useLiveReaction } from './live-reaction';
 import { dedupeOptimisticMessages } from './optimistic-dedup';
 import { failedOwnSendIds, newestOwnSend, ownSendCount } from './own-sends';
 import { endGapOf, rowGapOf, sendGoesToEnd } from '@/utils/send-keeps-place';
@@ -841,7 +842,7 @@ export const SessionChatHistory = memo(function SessionChatHistoryShell(props: S
   return <SessionChatHistoryView key={props.remountKey} {...props} kept={props.kept ?? own} />;
 });
 
-const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionId, engine, phase, initialPrompt, sessionCwd, sessionHost, optimisticMessages, queueSync, onMessagesDelivered, onBatchCompleted, onBatchFailed, onDeliveryWaiting, onEditQueued, onDeleteQueued, onAgentQueued, onRetryFailed, onDismissFailed, onFolderMoved, folderGoneHistory, folderGoneBanner, onSessionClick, onFileOpen, onStreamingChange, onAnswerShown, scrollToBottomNonce, onRequestComposerFocus, onQuoteInChat, chatLane, earlierSessionsTaskId, onOpenEarlierSession, forkSourceId, publishTimeline, readTimeline, readerPane, workingText, emptyHistory, onHistoryShown }: SessionChatHistoryProps) {
+const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionId, engine, phase, initialPrompt, sessionCwd, sessionHost, optimisticMessages: sentMessages, queueSync, onMessagesDelivered, onBatchCompleted, onBatchFailed, onDeliveryWaiting, onEditQueued, onDeleteQueued, onAgentQueued, onRetryFailed, onDismissFailed, onFolderMoved, folderGoneHistory, folderGoneBanner, onSessionClick, onFileOpen, onStreamingChange, onAnswerShown, scrollToBottomNonce, onRequestComposerFocus, onQuoteInChat, chatLane, earlierSessionsTaskId, onOpenEarlierSession, forkSourceId, publishTimeline, readTimeline, readerPane, workingText, emptyHistory, onHistoryShown }: SessionChatHistoryProps) {
   countRender('SessionChatHistory');
   // When this draw began, for a click's clickChatRender and clickChatCommit (chat-draw-clock.ts):
   // ChatDrawFirst, ChatDrawLast (its first and last children) and the layout effect before the
@@ -1098,7 +1099,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   useEffect(() => { askStepTranslations(stepLinesToAsk(streamBlocks, [], holdScript)); }, [streamBlocks, holdScript]);
   const held = useMemo(() => heldReplies(blocks, isStreaming, holdScript), [blocks, isStreaming, holdScript]);
   const unshownReplyIds = useMemo(() => withHeldTailId(sentBackMsgIds, held), [sentBackMsgIds, held]);
-  const messages = useMemo(() => withoutSentBackRows(splitTaggedReplies(loadedMessages), unshownReplyIds, holdScript), [loadedMessages, unshownReplyIds, holdScript, stepVersion]);
+  const shownRows = useMemo(() => withoutSentBackRows(splitTaggedReplies(loadedMessages), unshownReplyIds, holdScript), [loadedMessages, unshownReplyIds, holdScript, stepVersion]);
+  const { rows: messages, sent: optimisticMessages } = useLiveReaction(shownRows, sentMessages, streamBlocks, completedLen, () => turnWatermark.current);
   const forkBoundaryIndex = useMemo(() => {
     if (loadedForkBoundary == null || messages === loadedMessages) return loadedForkBoundary;
     if (loadedForkBoundary >= loadedMessages.length) return messages.length;

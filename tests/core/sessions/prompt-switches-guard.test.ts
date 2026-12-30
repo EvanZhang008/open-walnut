@@ -45,6 +45,8 @@ const SWITCHES: Record<string, { setter: string; id: string }> = {
   briefOffNow: { setter: 'setBriefOff', id: 'brief_off' },
   // His messages the agent says are one question: one sentence after the one above (thread-rules.ts REQUEST_RULE).
   requestResponseNow: { setter: 'setRequestResponse', id: 'threads_request_response' },
+  // An emoji on his message in place of words that only say it was received (thread-rules.ts REACT_RULE).
+  messageReactionsNow: { setter: 'setMessageReactions', id: 'message_reactions' },
 };
 
 /** The `...Now` names session-context.ts imports from the org modules, with the module of each. */

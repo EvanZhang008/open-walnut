@@ -116,6 +116,7 @@ import { historyStepsFile, readHistoryFiles, removeHistoryFiles, writeHistoryFil
  *
  * 24 (2026-12-23): `afterStop` (with `wholeAgain`) on the row a Stop hook's note sent the turn on with. A
  * version-23 parse lacks it, and a short answer such a turn had ended on kept folding into its steps.
+ * 25 (2026-12-30): `reactions` on a user row an agent put an emoji on (history-reactions.ts). A version-24 parse lacks it.
  *
  * The number itself lives in history-parse.ts, beside the parser it versions: the session
  * daemon's ready views (src/providers/history-ready-core.ts) carry it too.

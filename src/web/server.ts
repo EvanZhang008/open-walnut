@@ -7388,7 +7388,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
           : `**Session Result**:\n\n${answer}`
         const { getMainConversationId } = await import('../core/conversations.js')
         const conversationId = await getMainConversationId('general')
-        await chatHistory.addNotification({
+        // Lines alone (an emoji for his message, a report): no result to show.
+        if (answer.trim()) await chatHistory.addNotification({
           role: 'assistant', content,
           source: 'session',
           notification: true, taskId,
@@ -7461,7 +7462,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
             // ~800ms) the CLI may already be running the NEXT turn (incident
             // ab0152cd). Undefined on non-CLI emitters → gate fails open.
             // A death the runner reports as the turn's end says so: restart recovery may hold it.
-            await applySessionPhase(taskId, 'session:result', 'server.ts:session-result', { sessionId, turnGen, ...(processDied ? { processAlive: false } : {}) })
+            const { turnLeft } = await import('../core/org/message-reactions.js')
+            await applySessionPhase(taskId, 'session:result', 'server.ts:session-result', { sessionId, turnGen, ...(processDied ? { processAlive: false } : {}), ...(turnLeft(eventData<'session:result'>(event)).only ? { nothingToRead: true } : {}) })
           } catch (err) {
             log.web.warn('failed to apply session:result phase', { taskId, error: String(err) })
           }

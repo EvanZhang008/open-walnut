@@ -291,7 +291,8 @@ function withReplyMarks(t: OrgThread, line: StatusThreadLine, plan: LinePlan): L
  */
 export function answerInReply(t: OrgThread, line: Pick<StatusThreadLine, 'state' | 'part'>): boolean {
   if (line.part || !endsMatter(line.state) || t.closed || t.state === 'needs') return false;
-  const newest = [...t.messages].reverse().find(asksAnswer);
+  // One the agent said asks for nothing more (ThreadMessage.asksNothing: an emoji on it was all it wanted) waits for no words.
+  const newest = [...t.messages].reverse().find((m) => asksAnswer(m) && !m.asksNothing);
   return !!newest && waitsForAnswer(t, newest) && !newest.answer?.handedTo;
 }
 

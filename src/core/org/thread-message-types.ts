@@ -3,6 +3,7 @@
  * (threads-model.ts and thread-answer-write.ts hold the rules and re-export
  * them). Types and their plain constants only.
  */
+import type { Reaction } from '../../lib/card-react.js';
 import type { ThreadAnswerOff } from './thread-answer-off.js';
 import type { ReplyCardMessageFields } from './thread-reply-fields.js';
 import type { Repick } from './thread-repick.js';
@@ -189,6 +190,11 @@ export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
    * 2026-12-29. An older release keeps `true` unread and drops the other: it reads the words then.
    */
   asksNothing?: true | { by: string; at: string };
+  /**
+   * The emoji the agent put on it in place of words that only say it was received (message-reactions.ts): drawn beside it,
+   * nothing to read, and no answer. Additive: an older release keeps it unread.
+   */
+  reactions?: Reaction[];
   /**
    * Only an answer in its own Request stands for it (request-groups.ts answerStands): written on every message of his filed
    * while threads_request_response is on, so one stored before that rule reads as it did, until an answer comes while it still

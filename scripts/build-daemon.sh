@@ -298,6 +298,9 @@ SOURCES=(
   src/lib/internal-lines.ts
   src/lib/reply-parts.ts
   src/lib/card-tag.ts
+  src/lib/card-react.ts
+  src/core/history-reactions.ts
+  src/core/sessions/transcript-sent-by.ts
   src/lib/card-only-reply.ts
   src/lib/card-tag-types.ts
   src/lib/card-merge-line.ts

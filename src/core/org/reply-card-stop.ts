@@ -39,6 +39,7 @@ import { cardsNow, lineSlot, turnLinesNow, notOpenReason } from './reply-card-de
 import { namedLinesNow } from './reply-card-named.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
 import { cardReadNow } from './card-read-now.js';
+import { reactedOwed, reactsOnly } from './message-reactions.js';
 import type { OrgThread, ThreadMessage, ThreadsFile } from './threads-model.js';
 import { lastEndRead, lastTurnEnd, recordedEndBefore } from '../sessions/turn-ends.js';
 import { noteStopSent } from './reply-card-again.js';
@@ -208,6 +209,7 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   // so a line owed is asked only when the shape is the whole reply (the status question asks the rest).
   const owedKnown = tail.split('\n').length < SHAPE_LINES;
   const from = owedFrom(sid, task, nowMs, rec);
+  const owing: Array<{ t: OrgThread; m: ThreadMessage }> = [];
   for (const t of file.threads) {
     if (!owedKnown) break;
     // A line for it that was not read is named above already; a chat-only thread owes none (thread-agent-files.ts owesNoLine).
@@ -218,8 +220,11 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
     const reached = reachedTurn(win, m);
     if (turnLines.some((l) => l.card.thread === t.id && cameAfter(reached, l.seq))) continue;
     if (wroteSince(t, sid, m, { after: prevEnd, reached })) continue;
-    things.push({ key: `missing:${t.id}:${m.id}`, thread: t.id, line: CARD_STOP_LINES.missing(t) });
+    owing.push({ t, m });
   }
+  // A reply that is only an emoji for his message owes no line for the thread it is on: its words would be one more message to read (message-reactions.ts).
+  const reacted = reactsOnly(tail) ? reactedOwed(file, reads.flatMap((r) => r.reacts ?? []), owing) : new Set<string>();
+  for (const { t, m } of owing) if (!reacted.has(t.id)) things.push({ key: `missing:${t.id}:${m.id}`, thread: t.id, line: CARD_STOP_LINES.missing(t) });
   // Nobody waits for this answer any more, so nothing goes back and nothing counts as named.
   if (turn.gaveUp) return null;
   const due = things.filter((x) => (nudged.get(`${taskId}:${x.key}`) ?? 0) < MAX_CARD_NUDGES).slice(0, 8);

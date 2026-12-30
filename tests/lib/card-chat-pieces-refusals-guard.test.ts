@@ -125,6 +125,8 @@ const END_LINES: Record<Attr, string> = {
   asks: tag(`thread="${A}" state="answered" asks="How deep do the seeds go?"`),
   request: tag(`thread="${A}" state="answered" request="new" title="Seed depth"`),
   about: tag(`thread="${A}" state="answered" request="new" title="Seed depth" about="How deep the seeds go in the north bed"`),
+  react: tag(`thread="${A}" state="wip" react="\u{1F44D}"`),
+  owed: tag(`thread="${A}" state="wip" react="\u{1F44D}" owed="yes"`),
 };
 const STATE_LINES = [...CARD_STATES.filter((s) => s !== 'needs').map((s) => end(A, s)), end(A, SAID_STATE), END_LINES.ask];
 

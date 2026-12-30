@@ -112,7 +112,8 @@ const PHASE_READERS: Record<string, number> = {
   'src/core/org/thread-wait-settle.ts': 1,
   // a parked task's requests stay open on a host the server is away from (the server's twin: request-progress.ts)
   'src/providers/offline-host-core.ts': 1,
-  'src/core/session-hooks/builtins.ts': 3,
+  // one of the four: a write guard, words an earlier message of the turn gave a card mark only a task that was handed back unread
+  'src/core/session-hooks/builtins.ts': 4,
   // a precondition beside user_status (which decides) and a write guard that the phase did not move
   'src/core/sessions/last-words.ts': 2,
   'src/core/sessions/machine-wake.ts': 2,

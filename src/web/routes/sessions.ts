@@ -28,6 +28,7 @@ import {
   updateSessionRecordConditionally,
 } from '../../core/session-tracker.js'
 import { readSessionHistory, getCachedSessionHistory, extractPlanContent, rewriteHistoryRemoteImages, isWindowedHistory, HISTORY_COLD_TAIL_READ_BYTES } from '../../core/session-history.js'
+import { reactedBehind } from '../../core/history-reactions.js'
 import { resolveDeltaStart, deltaCursor, collectRequestedRevisions, isUnsettledRow } from '../../core/history-delta.js'
 import { READY_VIEW_DEADLINE_MS, firstPaintRace, readyViewEligible, readyViewWithin, type FirstPaintPick, type ReadyViewRows } from '../../core/history-ready-view.js'
 import { holdHostForOpen } from '../../core/host-open-hold.js'
@@ -2548,6 +2549,9 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
             if (revised.length > 0) revised = await rewriteHistoryRemoteImages(revised, record.host, sessionId, record.cwd)
           }
           if (!ambiguous) {
+            // An emoji this delta's reply put on his message stands on a row before the slice: sent again by its id.
+            const asked = new Set(revised.map((m) => m.msgId))
+            revised = [...revised, ...reactedBehind(deltaSource, resolved.start).filter((m) => m.msgId && !asked.has(m.msgId))]
             // The turn this delta brings is the next open's first paint too: keep the view from the
             // parse already in hand (a reached run is a different window, so it keeps none).
             if (deltaSource === messages && record && viewRead !== undefined) {

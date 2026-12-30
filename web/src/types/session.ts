@@ -408,6 +408,8 @@ export interface SessionHistoryMessage {
   about?: string[];
   /** `about` came from the message's own `<walnut-about>` line. */
   aboutTagged?: boolean;
+  /** User rows: the emoji the agent put on it in place of words (src/core/history-reactions.ts). */
+  reactions?: { emoji: string; at: string }[];
   /** His message: the thread Walnut filed it under; an answer: the thread of the message it
    *  answers (src/core/org/reply-thread.ts, experiment reply_thread_line). Drawn as "↳ <title>". */
   thread?: import('@open-walnut/reply-thread').ReplyThread;

@@ -126,10 +126,13 @@ export function initPushNotifications(): void {
             // A lane-bound session IS the Personal AI answering a chat turn, not an
             // external coding session — "Session 3f2a1b0c finished" would be
             // meaningless to the user. Push the reply itself, from Walnut.
+            // The reply as a person reads it: no status report lines (internal-lines.ts). An emoji for his message leaves
+            // none (org/message-reactions.ts), and there is nothing to tell.
+            const said = data.result ? stripInternalLines(turnAnswer(data)) : 'New response'
+            if (!said.trim()) break
             await maybePush(
               'Walnut',
-              // The reply as a person reads it: no status report lines (internal-lines.ts).
-              data.result ? stripInternalLines(turnAnswer(data)).slice(0, 150) : 'New response',
+              said.slice(0, 150),
               { type: 'session_result', sessionId, agentId: lane.agentId, conversationId: lane.conversationId },
               { taskId: data.taskId }
             )

@@ -561,6 +561,8 @@ export interface ProjectedTranscriptMessage {
    *  with (lib/history-turn-window.ts), so a client never guesses it from a
    *  clipped preview. Absent on an older server. */
   sentBy?: TranscriptSentBy
+  /** User rows: the emoji the agent put on it in place of words that only say it was received (lib/card-react.ts). */
+  reactions?: Array<{ emoji: string; at: string }>
   /** A `person` row that also carries envelopes (a notice, another session's mail): only the words outside them. */
   personText?: string
   /** A `person` row (additive, 2026-12-20): the app he sent it from and how he entered it, as its
@@ -1080,6 +1082,7 @@ async function buildSessionTranscriptNow(
         // An injected line that got here is a Walnut message the CLI delivered: read as one.
         ...(m.role === 'user' ? sentByOf(m.injected ? { ...m, injected: false } : m) : {}),
         ...(m.role === 'user' ? projectWalnutAdded(text, opts?.full ? null : (opts?.live || wantRich ? 'live' : 'tail')) : {}),
+        ...(m.role === 'user' && m.reactions ? { reactions: m.reactions } : {}),
         ...(m.role === 'user' && m.walnutMessageId ? { walnutMessageId: m.walnutMessageId } : {}),
         // The tasks the reply is about (history parse, core/org/message-about.ts), for the phone's pills.
         ...(m.role === 'assistant' && m.about?.length ? { about: m.about, ...(m.aboutTagged ? { aboutTagged: true as const } : {}) } : {}),

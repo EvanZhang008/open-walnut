@@ -22,6 +22,7 @@ import { setAtWorkSwitch } from '../org/thread-at-work-switch.js'
 import { setFeedStableSwitch } from '../org/thread-feed-switch.js'
 import { setConversationStatus } from '../org/conversation-status-switch.js'
 import { requestResponseNow, setRequestResponse } from '../org/request-response-switch.js'
+import { messageReactionsNow, setMessageReactions } from '../org/message-reactions-switch.js'
 import { setHeldNotesVisible } from './held-notes-switch.js'
 import { setOneMatterOpen } from '../org/thread-one-object-switch.js'
 import { setFollowUpJoins, setThreadsLayers } from '../org/thread-layers-switch.js'
@@ -60,6 +61,7 @@ export async function readSwitches(o: { ofLeader?: true } = {}): Promise<void> {
     setConversationStatus(experimentalEnabled(flags, 'threads_conversation_status'))
     // His messages the agent says are one question (org/same-question.ts): read by the line reader and every reading of a thread's requests.
     setRequestResponse(experimentalEnabled(flags, 'threads_request_response'))
+    setMessageReactions(experimentalEnabled(flags, 'message_reactions'))
     // The chat's held-notes line (held-notices-store.ts heldChanged): off, no change is scanned or sent.
     setHeldNotesVisible(experimentalEnabled(flags, 'held_notes_visible'))
     setOneMatterOpen(experimentalEnabled(flags, 'threads_one_matter_open'))
@@ -107,7 +109,7 @@ export function promptInputsKey(): string {
   const flags = [
     threadsOnNow(), threadsForEveryTask(), threadsModesOn(), askThreadsNow(), briefOffNow(),
     currentApprovalsAsk(), currentRealUseWatch(),
-    promptRollback(), ownReadbackEnabled(), requestResponseNow(), nodeClosesNow(), pureLeaderNow(),
+    promptRollback(), ownReadbackEnabled(), requestResponseNow(), messageReactionsNow(), nodeClosesNow(), pureLeaderNow(),
   ].map((on) => (on ? 1 : 0)).join('')
   return `${flags}|${id}|${openParentsGeneration()}|${currentReplyLanguage() ?? ''}|${JSON.stringify(currentOutwardLanguage())}`
 }

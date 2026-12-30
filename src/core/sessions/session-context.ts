@@ -101,8 +101,9 @@ import { CLI_VALUE_RE } from '../../providers/host-start-core.js'
 import { AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS } from './agent-memory-limits.js'
 import { askThreadsNow, keepsThreads, threadsOnNow, threadsOnlyFor } from '../org/keeps-threads.js'
 import { withNodeCloses } from '../org/thread-node-close.js'
-import { PROOF_IN_PLACE_RULE, proofInPlaceRule, THREAD_ONE_PLACE_RULE, SAID_AT, SAID_RULE, REQUEST_RULE, ORG_LAST, TASK_LAST, threadsRules } from '../org/thread-rules.js'
+import { PROOF_IN_PLACE_RULE, proofInPlaceRule, THREAD_ONE_PLACE_RULE, SAID_AT, SAID_RULE, REQUEST_RULE, REACT_RULE, ORG_LAST, TASK_LAST, threadsRules } from '../org/thread-rules.js'
 import { requestResponseNow } from '../org/request-response-switch.js'
+import { messageReactionsNow } from '../org/message-reactions-switch.js'
 import { TEAM_CHARTER, TEAM_CHARTER_NODE, TEAM_CHARTER_PURE_LEADER, TEAM_CHARTER_WORKER } from '../team-charter.js'
 import { leadsOthersNow } from '../org/leads-others.js'
 import { log } from '../../logging/index.js'
@@ -523,13 +524,13 @@ const ORG_MANUALS = (task: OrgRoleTask): string => {
 /**
  * The line's own word on its reply (in force only with the reply as the
  * card, and with numbered requests on, which the store needs: threads-store.ts mutateThreads): one sentence
- * (SAID_RULE) right after the line's facts (thread-rules.ts LINE_FACTS), and REQUEST_RULE after it with threads_request_response, only while both are on; byte for byte the text when off. A form of the rules with no such
+ * (SAID_RULE) right after the line's facts (thread-rules.ts LINE_FACTS), and REQUEST_RULE after it with threads_request_response, REACT_RULE with message_reactions, only while both are on; byte for byte the text when off. A form of the rules with no such
  * facts takes none.
  */
 export const withSaid = (text: string): string =>
   // split/join, never a replacement string: a `$` in a rule's words would be read as a pattern.
   text.includes(SAID_AT)
-    ? text.split(SAID_AT).join(SAID_RULE + (requestResponseNow() ? REQUEST_RULE : '') + SAID_AT)
+    ? text.split(SAID_AT).join(SAID_RULE + (requestResponseNow() ? REQUEST_RULE : '') + (messageReactionsNow() ? REACT_RULE : '') + SAID_AT)
     : text
 
 /**

@@ -118,4 +118,8 @@ export const INSTRUCTION_CHANGES: readonly InstructionChange[] = [
   { on: '2026-12-30', meaning: '35386aacec98', why: 'a line marked so is not shown as unread, so no block or cost goes there' },
   { on: '2026-12-30', meaning: 'ce283dba8fb7', why: 'such a message is one more to open, and tells nothing' },
   { on: '2026-12-30', wording: ['caf20d0b2ea2', '4abc34dc8df5'] },
+  // message_reactions: an emoji on his message in place of words that only say it was received (thread-rules.ts REACT_RULE).
+  { on: '2026-12-30', meaning: '7a85fc3713cf', why: 'words that only say "received" are one more message to read and acknowledge' },
+  { on: '2026-12-30', meaning: '489dcf04fa2d', why: 'an emoji shows it was received and leaves nothing to read' },
+  { on: '2026-12-30', meaning: '0d324d27a368', why: 'an emoji answers no question, and the state says where the whole matter stands, not whether his message is answered' },
 ];

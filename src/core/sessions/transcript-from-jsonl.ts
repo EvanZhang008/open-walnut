@@ -61,6 +61,9 @@ import { sentFromOfHints, type SentFrom } from './sent-from.js'
 import { isTaskReport } from './line-taken.js'
 import { drainedSendIsAgent, joinedRun, mergedSendUuidsOf } from '../drained-sends.js'
 import { replyAsRead } from './reply-as-read.js'
+import { hisNewestRow, reactionIn } from '../history-reactions.js'
+import type { Reaction } from '../../lib/card-react.js'
+import type { CarriedHint } from '../hints/hint-format.js'
 import { replyCardPlaces, type ReplyCardPlace } from '../../lib/reply-card-places.js'
 import { saidAloudRow, type SaidPart } from './said-aloud-row.js'
 import { endsInWords } from '../../lib/turn-end-marker.js'
@@ -90,7 +93,12 @@ export type TranscriptRow = InjectedCarrier & {
   aboutTagged?: true
   /** A reply's row: the threads' parts of its `text`, as the primary's row says them (lib/reply-card-places.ts). */
   cards?: ReplyCardPlace[]
+  /** A user row: the emoji the agent put on it, as the primary's row says it (history-reactions.ts). */
+  reactions?: Reaction[]
 }
+
+/** The notes Walnut put in front of a user row's words, which the row leaves out: one of them says the number his message took. */
+const notesOf = new WeakMap<TranscriptRow, readonly CarriedHint[]>()
 
 export function transcriptFromJsonl(sessionId: string, main: string): Record<string, unknown> {
   const messages = transcriptRowsFromJsonl(main)
@@ -383,6 +391,11 @@ export function transcriptRowsFromJsonl(main: string, o: { cut?: boolean } = {})
       // message's joined text at its first line of words. One of nothing but Walnut's lines gives no
       // row, and takes no time of the window (RowTimes).
       const reply = message.textAt === i ? replyAsRead(writtenTextOf(message)) : undefined
+      const reacted = message.textAt === i ? reactionIn(writtenTextOf(message), typeof parsed.timestamp === 'string' ? parsed.timestamp : undefined) : null
+      if (reacted) {
+        const his = messages[hisNewestRow(messages.map((m) => ({ ...m, ...(m.kind === 'tool' ? { tools: [m] } : {}), hints: notesOf.get(m) })), undefined, reacted.no)]
+        if (his) his.reactions = [reacted.reaction]
+      }
       if (reply?.text) {
         const said: TranscriptRow = { role: 'assistant', text: clip(reply.text), timestamp: times.of(i), ...(reply.about ? { about: reply.about, aboutTagged: true as const } : {}) }
         const cards = replyCardPlaces(writtenTextOf(message), said.text)
@@ -458,7 +471,8 @@ function clip(text: string): string {
 /** A walnut-injected line names the queue row it delivered: the phone replaces that row's card by id. */
 function withMessageId(row: TranscriptRow, parsed: Record<string, unknown>): TranscriptRow {
   const id = parsed.subtype === 'walnut-injected' ? parsed.walnutMessageId : undefined
-  return typeof id === 'string' && id ? { ...row, walnutMessageId: id } : row
+  if (typeof id === 'string' && id) row.walnutMessageId = id
+  return row
 }
 
 function userRow(text: string, timestamp: string, agentOrigin = false): TranscriptRow {
@@ -472,7 +486,7 @@ function userRow(text: string, timestamp: string, agentOrigin = false): Transcri
   const personText = sentBy === 'person' ? personTextOf(shown) : undefined
   // Which app his words came from, as the hint they carried says (sent-from.ts), as the primary's projection reads it.
   const sentFrom = sentBy === 'person' ? sentFromOfHints(hints) : undefined
-  return {
+  const row: TranscriptRow = {
     role: 'user', text: clipTranscriptText(shown, 'live'), timestamp, sentBy,
     ...(personText !== undefined ? { personText: clipTranscriptText(personText, 'live') } : {}),
     ...(sentFrom ? { sentFrom } : {}),
@@ -480,6 +494,8 @@ function userRow(text: string, timestamp: string, agentOrigin = false): Transcri
     ...(items.length ? { added: items.map((i) => ({ ...i, text: clipTranscriptText(i.text, 'live') })) } : {}),
     ...(textWithoutContext !== undefined ? { textWithoutContext: clipTranscriptText(textWithoutContext.trim(), 'live') } : {}),
   }
+  if (hints?.length) notesOf.set(row, hints)
+  return row
 }
 
 /** A queued text that ran on its own (or was taken back) is queued no more. */

@@ -6,8 +6,9 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { THREADS_RULE_FORMS, withSaid } from '../../../src/core/sessions/session-context.js'
-import { AGENT_OPENS_TAG_RULE, LINE_FACTS, REQUEST_RULE, SAID_AT, SAID_RULE, SAY_ONCE } from '../../../src/core/org/thread-rules.js'
+import { AGENT_OPENS_TAG_RULE, LINE_FACTS, REACT_RULE, REQUEST_RULE, SAID_AT, SAID_RULE, SAY_ONCE } from '../../../src/core/org/thread-rules.js'
 import { setRequestResponse } from '../../../src/core/org/request-response-switch.js'
+import { setMessageReactions } from '../../../src/core/org/message-reactions-switch.js'
 import { withNodeCloses } from '../../../src/core/org/thread-node-close.js'
 import { CARD_STOP_LINES } from '../../../src/core/org/reply-card-stop.js'
 import { LINE_TOLD_TEXTS } from '../../../src/core/org/reply-card-told.js'
@@ -32,8 +33,10 @@ const CAPS: Record<string, number> = { task: 2_995, 'task, Threads only': 3_325,
 const SAID_MAX = 221
 // 2026-12-25: + 161 for request=, title= and about= in place of asks= (the user wants each Request titled by the agent, and titled again as it changes).
 const REQUEST_MAX = 591
+/** With message_reactions: an emoji on his message in place of words that only say "received". */
+const REACT_MAX = 274
 
-afterEach(() => { setRequestResponse(false) })
+afterEach(() => { setRequestResponse(false); setMessageReactions(false) })
 
 describe('the Threads rules stay short', () => {
   it('each form is within its cap', () => {
@@ -108,6 +111,7 @@ describe('the agent\'s word on its reply: its sentences', () => {
   it('each sentence once right after the states, and no other byte, the node\'s own close on or off', () => {
     expect(bytes(SAID_RULE)).toBeLessThanOrEqual(SAID_MAX)
     expect(bytes(REQUEST_RULE)).toBeLessThanOrEqual(REQUEST_MAX)
+    expect(bytes(REACT_RULE)).toBeLessThanOrEqual(REACT_MAX)
     for (const [name, text] of FORMS) {
       for (const closes of [false, true]) {
         const base = withNodeCloses(text, closes)
@@ -118,6 +122,9 @@ describe('the agent\'s word on its reply: its sentences', () => {
         expect(on.replace(SAID_RULE, ''), name).toBe(base)
         setRequestResponse(true)
         expect(withSaid(base), name).toBe(on.replace(SAID_RULE, () => SAID_RULE + REQUEST_RULE))
+        setMessageReactions(true)
+        expect(withSaid(base), name).toBe(on.replace(SAID_RULE, () => SAID_RULE + REQUEST_RULE + REACT_RULE))
+        setMessageReactions(false)
       }
     }
     for (const k of keepers()) for (const words of [SAID_RULE, REQUEST_RULE, LINE_FACTS]) expect(k.text.split(words).length, k.name).toBe(2)

@@ -132,7 +132,9 @@ describe('every literal WAITING write goes through the park gate', () => {
       expect(fs.readFileSync(path.join(ROOT, file), 'utf8'), `${file}: ${site.answered}`).toMatch(site.answeredGate)
     }
     // The report records it for every turn whose status is asked (native side question and summary).
-    expect(fs.readFileSync(path.join(SRC, 'core/sessions/status-question.ts'), 'utf8')).toMatch(/turnAnsweredPerson\(rec\?\.humanInputAt, turnEndedMs, prev\)/)
+    expect(fs.readFileSync(path.join(SRC, 'core/sessions/status-question.ts'), 'utf8')).toMatch(/personsAnswer\(rec\?\.humanInputAt, turnEndedMs, prev, /)
+    // personsAnswer takes a person's message for unanswered only where the turn left him an emoji and no words; every other turn is turnAnsweredPerson's.
+    expect(fs.readFileSync(path.join(SRC, 'core/sessions/report-phase.ts'), 'utf8')).toMatch(/if \(left\?\.only\) return \{ answered: false,[\s\S]{0,240}const answered = turnAnsweredPerson\(humanInputAt, turnEndedAt, prev\) \|\|/)
   })
 
   it('each listed site parks only by the task\'s own choice, or brings back a park it had', () => {

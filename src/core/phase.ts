@@ -569,6 +569,9 @@ interface ApplySessionPhaseOpts {
   /** For 'session:result': a death whose result may have been lost (the health monitor's remote dead
    *  recovery), no clean turn end: a program's run is not filed read for it (readMarkerForPhase). */
   resultLost?: boolean
+  /** For 'session:result': the turn left him an emoji on his message and no words (org/message-reactions.ts turnLeft), so its
+   *  hand-back marks nothing unread. */
+  nothingToRead?: boolean
   /** For a replay: when the edge happened (ms, this server's clock). The phase is stamped with it
    *  (task-field-times.ts), so what a person did after it and drains later still wins. */
   at?: number
@@ -895,7 +898,7 @@ async function movePhase(
         phase: newPhase!,
         // A program's run's turn end is filed read (readMarkerForPhase); a prompt, an error or a
         // death whose result may be lost (opts.resultLost) is not.
-        ...readMarkerForPhase(newPhase!, (trigger === 'session:result' && !opts?.resultLost) || (trigger === 'reconciler' && opts?.turnEnd) ? current : undefined),
+        ...(newPhase === 'NEED_ACTION' && opts?.nothingToRead ? {} : readMarkerForPhase(newPhase!, (trigger === 'session:result' && !opts?.resultLost) || (trigger === 'reconciler' && opts?.turnEnd) ? current : undefined)),
         ...restoreSlot,
         // null keeps a wait that had no clock clock-free (prepareRawUpdate).
         ...(resume ? { wait_until: (resume.waitUntil ?? null) as never } : {}),

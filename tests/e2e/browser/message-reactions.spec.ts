@@ -1,0 +1,160 @@
+/**
+ * An emoji on his message in place of words that only say it was received (src/core/org/message-reactions.ts). He says something
+ * that asks for nothing; the agent puts one emoji on it. In the chat it stands under his bubble, live and loaded again, with no
+ * bubble and no card of its own; in a Request on the Threads page nothing is left for him: no "No reply yet", no Acknowledge, no
+ * empty box, and his message stored with the emoji. A question the agent only took in so far keeps saying "No reply yet".
+ * Real server and real clicks at both widths; the CLI is the mock. Invented garden data.
+ */
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { loadHome, seedColumns } from './draft-helpers'
+import { isolateUiPrefs } from './todo-panel-helpers'
+import { pinPageFlags } from './page-flags'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { removeTask, send, startNode, writeLeadThreads } from './thread-reply-card-helpers'
+import { PROD } from './thread-leave-stay-helpers'
+import { TIME_SERVER_ON } from './thread-time-helpers'
+import { mainComposer } from './threads-helpers'
+import { shot } from './thread-look-helpers'
+
+const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const PAGE_ON = [...PROD, 'threads_cards_tree', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_keys_below', 'threads_time_view', 'threads_choice_reads_box', 'threads_request_response', 'threads_answer_before_ask', 'threads_ack_clear', 'threads_organize', 'threads_ack_every_card']
+const SERVER_ON = { ...TIME_SERVER_ON, ...Object.fromEntries(['threads_request_response', 'threads_reply_is_card', 'threads_reply_tag', 'threads_box_input', 'threads_answer_before_ask', 'threads_choice_reads_box'].map((k) => [k, true])) }
+const SIZES = [{ w: 1568, h: 995 }, { w: 390, h: 844 }] as const
+type Size = (typeof SIZES)[number]
+const UP = '\u{1F44D}'
+const now = Date.now(), at = (m: number) => new Date(now - m * 60_000).toISOString()
+const threadOf = (s: Size) => `th-00000e${s.w === 390 ? 2 : 1}00000`
+const seeds = (s: Size) => ({
+  id: threadOf(s), title: `Seed order ${STAMP}`, titled: true, state: 'answered', createdAt: at(90), updatedAt: at(40), latest: 'Two packets are chosen',
+  messages: [{ id: `tm-00000e${s.w}1`, at: at(63), text: 'which seeds do we need', asks: 'Which seeds do we need?', via: 'chat', req: 1, round: 'A', readsNothing: true, answer: { text: 'Beans and peas, one packet each.', at: at(60) }, replies: [{ name: 'A1', id: `rp-00000e${s.w}10`, at: at(60), filedAt: at(60), from: 'answer', placed: true, kind: 'answer', text: 'Beans and peas, one packet each.' }] }],
+})
+
+const leads = new Map<string, { task: string; sid: string }>(), made: string[] = []
+let release: RestoreServerFlags | undefined
+test.setTimeout(240_000)
+test.beforeAll(async ({ request }) => {
+  test.setTimeout(400_000)
+  if (PORT === 3456) throw new Error('never production')
+  const { walnutHome } = await discoverBrowserFixture(PORT)
+  release = await holdServerFlags(request, walnutHome, SERVER_ON)
+  for (const s of SIZES) for (const where of ['page', 'chat']) {
+    const project = `Seeds ${where} ${s.w} ${STAMP}`
+    made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Order ${where}`, project, source: 'local' })).task.id)
+    const task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: project })).task.id
+    made.push(task)
+    leads.set(`${where}${s.w}`, { task, sid: await startNode(request, task) })
+    if (where === 'page') {
+      writeLeadThreads(walnutHome, task, [seeds(s)])
+      await send(request, 'patch', `/api/tasks/${task}`, { threads_only: true })
+    }
+  }
+})
+test.afterAll(async ({ request }) => { await release?.(request); for (const id of [...made].reverse()) await removeTask(request, id) })
+
+async function openPanel(page: Page, s: Size, sid: string): Promise<Locator> {
+  page.setDefaultTimeout(30_000)
+  await page.setViewportSize({ width: s.w, height: s.h })
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, PAGE_ON, [])
+  await seedColumns(page, [sid])
+  await loadHome(page)
+  const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
+  await expect(panel).toBeVisible({ timeout: 60_000 })
+  return panel
+}
+
+interface Stored { status5: { unanswered?: string[] }; messages: Array<{ id: string; text: string; req?: number; reactions?: Array<{ emoji: string }>; replies?: unknown[] }> }
+const stored = async (request: APIRequestContext, task: string, id: string) => ((await (await request.get(`/api/v1/tasks/${task}/threads/${id}`)).json()) as { thread: Stored }).thread
+/** The agent's words at the end of a turn no message of his started. */
+const agentSays = (request: APIRequestContext, sid: string, text: string) =>
+  request.post(`/api/v1/sessions/${sid}/messages`, { data: { text: `stream-partial-say:${Buffer.from(text).toString('base64url')}` }, headers: { 'x-walnut-caller-sid': sid } }).then(async (r) => expect(r.ok(), await r.text()).toBe(true))
+
+for (const s of SIZES) test(`Threads page: an emoji on what he said leaves nothing to answer or press, a question still waits, ${s.w}`, async ({ page, request }) => {
+  const lead = leads.get(`page${s.w}`)!, id = threadOf(s)
+  const card = (p: Locator) => p.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`).first()
+  const box = (p: Locator) => card(p).locator('[data-request][data-n="1"]')
+  const open = async () => {
+    const p = (await openPanel(page, s, lead.sid)).getByTestId('threads-only-view')
+    // A card the agent is at work on is behind the line of its group as the page is loaded.
+    const group = p.getByRole('button', { name: /^WIP/ }).first()
+    await expect(card(p).or(group).filter({ visible: true }).first()).toBeVisible({ timeout: 60_000 })
+    if (!(await card(p).isVisible())) await group.click()
+    await expect(card(p)).toBeVisible()
+    return p
+  }
+  let pane = await open()
+  const reply = async (words: string): Promise<number> => {
+    await box(pane).locator('.reply-open-plain').filter({ visible: true }).last().click()
+    await expect(page.locator('textarea:focus')).toBeVisible()
+    await page.keyboard.type(words)
+    await page.keyboard.press('Enter')
+    let no: number | undefined
+    await expect.poll(async () => (no = (await stored(request, lead.task, id)).messages.find((m) => m.text === words)?.req), { timeout: 30_000 }).toBeGreaterThan(0)
+    return no!
+  }
+  const mine = async (words: string) => (await stored(request, lead.task, id)).messages.find((m) => m.text === words)!
+  const said = (words: string) => card(pane).locator('.org-request-said').filter({ hasText: words })
+  const TOLD = 'the beans are ordered already', ASKED = 'and how many peas'
+
+  const told = await reply(TOLD)
+  const acks = await card(pane).getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true }).count()
+  await expect(said(TOLD).locator('.org-request-when')).toContainText('No reply yet')
+  await agentSays(request, lead.sid, `<walnut-card thread="${id}" react="${UP}" continues="#${told}"/>`)
+  await expect.poll(async () => (await mine(TOLD)).reactions?.[0]?.emoji, { timeout: 60_000 }).toBe(UP)
+  const settled = async (when: string) => {
+    await expect(card(pane).getByText('No reply yet'), when).toHaveCount(0)
+    await expect(card(pane).getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true }), `${when}: nothing new to press`).toHaveCount(acks)
+    // Nothing is drawn for a reply that says nothing.
+    for (const r of await card(pane).locator('[data-testid="org-request-response"]').filter({ visible: true }).all()) expect((await r.innerText()).trim(), when).not.toBe('')
+    expect((await stored(request, lead.task, id)).status5.unanswered ?? [], when).toEqual([])
+  }
+  await settled('live')
+  await shot(page, card(pane), `reaction-page-${s.w}`)
+  pane = await open()
+  await settled('loaded again')
+  await shot(page, card(pane), `reaction-page-loaded-${s.w}`)
+
+  // Nothing in it waits for him: the card and its Request are one line each, and each opens again by its own key.
+  await expect(async () => {
+    for (const word of ['Show', 'Expand all']) {
+      const key = card(pane).getByText(word, { exact: true }).filter({ visible: true }).first()
+      if (await key.isVisible()) await key.click({ timeout: 2_000 })
+    }
+    await expect(box(pane).locator('.reply-open-plain').filter({ visible: true }).last()).toBeVisible({ timeout: 2_000 })
+  }).toPass({ timeout: 30_000 })
+  const asked = await reply(ASKED)
+  await agentSays(request, lead.sid, `<walnut-card thread="${id}" state="wip" react="${UP}" owed="yes" continues="#${asked}" latest="Counting the rows"/>`)
+  await expect.poll(async () => (await mine(ASKED)).reactions?.[0]?.emoji, { timeout: 60_000 }).toBe(UP)
+  await expect(card(pane).getByText('No reply yet').first()).toBeVisible()
+  expect((await stored(request, lead.task, id)).status5.unanswered).toEqual([(await mine(ASKED)).id])
+})
+
+for (const s of SIZES) test(`chat: the emoji stands under his bubble with no answer of its own, live and loaded again, ${s.w}`, async ({ page }) => {
+  const lead = leads.get(`chat${s.w}`)!
+  let panel = await openPanel(page, s, lead.sid)
+  const line = `stream-partial-say:${Buffer.from(`<walnut-card react="${UP}"/>`).toString('base64url')} stored`
+  const composer = mainComposer(panel)
+  await composer.click()
+  await page.keyboard.type(line)
+  const rows = () => panel.locator('.session-msg').filter({ visible: true })
+  await page.keyboard.press('Enter')
+  const mark = () => panel.getByTestId('message-reactions')
+  const shows = async (when: string) => {
+    await expect(mark(), when).toHaveText(UP, { timeout: 60_000 })
+    await expect(mark(), when).toBeVisible()
+    // His message is the last one in the chat: the turn that only took it in drew nothing under it. The emoji is right below it.
+    await expect(rows().last(), when).toContainText(line)
+    const his = (await rows().last().boundingBox())!, its = (await mark().boundingBox())!
+    expect(its.y - (his.y + his.height), when).toBeLessThan(24)
+    expect(its.y, when).toBeGreaterThan(his.y)
+    // Nothing new for him: the box says no "not read yet".
+    await expect(mainComposer(panel), when).not.toHaveAttribute('placeholder', /not read yet/)
+  }
+  await shows('live')
+  await shot(page, panel, `reaction-chat-${s.w}`)
+  panel = await openPanel(page, s, lead.sid)
+  await shows('loaded again')
+  await shot(page, panel, `reaction-chat-loaded-${s.w}`)
+})

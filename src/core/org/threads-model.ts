@@ -53,6 +53,8 @@
  * store (threads-store.ts) runs them under the file lock.
  */
 import type { ThreadVia } from './thread-row-words.js';
+import { validReactions } from '../../lib/card-react.js';
+import { LEFT_OPEN_ARG } from './thread-agent-files-switch.js';
 import { mergedTurnWrites, normalizeTurnWrites } from './turn-write-mark.js';
 import { kindNamed, userKindVerdict, type UserKindInput } from './user-kind.js';
 import { askWords } from './ask-words.js';
@@ -454,6 +456,7 @@ function normalizeMessage(m: unknown): ThreadMessage | null {
   if (next.act !== undefined && next.act !== true) delete next.act;
   if (next.clipped !== undefined && next.clipped !== true) delete next.clipped;
   if (next.asksNothing !== undefined && next.asksNothing !== true && !(isStr(next.asksNothing.by) && isStr(next.asksNothing.at) && Number.isFinite(Date.parse(next.asksNothing.at)))) delete next.asksNothing;
+  if (next.reactions !== undefined && !validReactions(next.reactions)) delete next.reactions;
   if (next.ownAnswer !== undefined && next.ownAnswer !== true) delete next.ownAnswer;
   if (next.passedAt !== undefined && !(isStr(next.passedAt) && Number.isFinite(Date.parse(next.passedAt)))) delete next.passedAt;
   if (next.asksAgain !== undefined && !(Array.isArray(next.asksAgain) && next.asksAgain.every(isStr))) delete next.asksAgain;

@@ -302,3 +302,9 @@ export function hintKindsIn(raw: string): string[] {
   BLOCK_RE.lastIndex = 0;
   return [...raw.matchAll(BLOCK_RE)].map((m) => m[1]);
 }
+
+/** The number his message took, as its `threads` hint told the node (org/thread-capture.ts threadHintText `n`, `nNew`), or undefined. */
+export function numberOfHints(hints: readonly Pick<CarriedHint, 'kind' | 'text'>[] | undefined): number | undefined {
+  const text = hints?.find((h) => h.kind === 'threads')?.text, m = text ? /(?: as #| \(#)(\d{1,6})\b/.exec(text) : null;
+  return m ? Number(m[1]) : undefined;
+}

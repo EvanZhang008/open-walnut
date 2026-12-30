@@ -4,6 +4,7 @@
  */
 import type { CardState, CARD_DECISIONS } from './card-tag.js';
 import type { PairCarry } from './card-pairs.js';
+import type { CardReact } from './card-react.js';
 
 /**
  * How a reply's lines are read. `under`: threads_layers is on, so a line may hang its thread under
@@ -164,6 +165,8 @@ export interface CardRead {
    * id is still an error: it would be lost.
    */
   unnamed: string[];
+  /** The emoji its lines put on his messages, in order (card-react.ts). Absent when none. */
+  reacts?: CardReact[];
   /** The reply held a card line, read or not. */
   tagged: boolean;
   /**

@@ -236,12 +236,14 @@ async function saveStatusAnswer(
   const { settleStateFromThreads, applyThreadLines, linesAreOwn, placesAskOnThread, takeThreadFields } = await import('./status-threads.js');
   // Whether this turn answered a person's message: such a turn never parks the task (report-phase.ts).
   const { getSessionByClaudeId } = await import('../session-tracker.js');
-  const { turnAnsweredPerson } = await import('./report-phase.js');
+  const { personsAnswer } = await import('./report-phase.js');
   const rec = await getSessionByClaudeId(sessionId).catch(() => null);
   // Asked inside a running turn (a watch, task-watch.ts): no turn ended, so the last turn's end
   // stays the boundary, and that turn's end asks again.
   const prev = current.status_report;
-  const answered = opts.midTurn ? !!prev?.answered_person : turnAnsweredPerson(rec?.humanInputAt, turnEndedMs, prev);
+  // A turn that ended on an emoji alone left him nothing to read; one after it that says something answers what it left owed.
+  const { turnLeftAt } = await import('../org/message-reactions.js');
+  const { answered, reacted } = opts.midTurn ? { answered: !!prev?.answered_person, reacted: prev?.reacted } : personsAnswer(rec?.humanInputAt, turnEndedMs, prev, turnLeftAt(sessionId, turnEndedMs));
   // answered_person is kept beside a state its threads set: the answer is his to read first.
   // Main and the leads say their own state (their teams run the work) and open no subject from a
   // line: only a task that is no Org node is settled from its lines, or opens threads (review round 1).
@@ -259,7 +261,7 @@ async function saveStatusAnswer(
   const bound = opts.bound ?? (await import('../org/reply-card-op.js')).answerBound(sessionId, rec, turnEndedMs, !!opts.midTurn);
   const endedAt = opts.midTurn ? prev?.turn_ended_at : new Date(turnEndedMs).toISOString();
   // The writer is the session asked, recorded here; a session_id the parsed answer carried is dropped.
-  const stamp = (r: StatusReport): StatusReport => ({ ...r, rule: STATUS_RULE_VERSION, ...(endedAt ? { turn_ended_at: endedAt } : {}), ...(answered ? { answered_person: true } : {}), session_id: sessionId });
+  const stamp = (r: StatusReport): StatusReport => ({ ...r, rule: STATUS_RULE_VERSION, ...(endedAt ? { turn_ended_at: endedAt } : {}), ...(answered ? { answered_person: true } : {}), ...(reacted ? { reacted } : {}), session_id: sessionId });
   const derive: Parameters<typeof turnEndReport>[6] = { taskId, holdsAsk, midTurn: opts.midTurn };
   const held = await (await import('./report-set.js')).heldWith(current, prev);
   // What the session wrote itself in this turn (task_report_set) is this turn's report, as written (own-ask-write.ts).
