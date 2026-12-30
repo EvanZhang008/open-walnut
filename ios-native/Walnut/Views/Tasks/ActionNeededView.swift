@@ -429,17 +429,20 @@ struct ActionNeededView: View {
             if let done {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: "checkmark").font(.caption.weight(.semibold))
-                    if let said = done.said {
-                        Text("Answered: ").foregroundStyle(.secondary) + Text(said).foregroundStyle(.primary)
-                    } else {
-                        Text("Answered")
+                    // On the words: on the row it would take the arrows' own names.
+                    Group {
+                        if let said = done.said {
+                            Text("Answered: ").foregroundStyle(.secondary) + Text(said).foregroundStyle(.primary)
+                        } else {
+                            Text("Answered")
+                        }
                     }
+                    .accessibilityIdentifier("action.answered.\(item.id)")
                     Spacer(minLength: 0)
                     pager(index: index, count: count)
                 }
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-                .accessibilityIdentifier("action.answered.\(item.id)")
                 if done.held {
                     Text(ActionNeededModel.heldLine).font(.caption2).foregroundStyle(.secondary)
                         .accessibilityIdentifier("action.held.\(item.id)")

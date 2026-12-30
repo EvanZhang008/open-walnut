@@ -210,8 +210,12 @@ final class AskThreadRowUITests: XCTestCase {
             if n == 0 {
                 XCTAssertTrue(waitUntil(timeout: 15) { self.fixture?.taskEventsConnected == true }, "no task feed")
                 XCTAssertTrue(fixture?.publishTask(Self.task(asking: true, held: [soil])) == true)
+                // Its page folds to what was said, and the arrows move with it.
+                XCTAssertTrue(element(app, "action.answered.ask:\(one.hold)").waitForExistence(timeout: 10), "\(one.summary) does not say it was answered")
                 let back = element(app, "action.page.prev.\(Self.taskID)")
-                if back.waitForExistence(timeout: 5), back.isEnabled { back.tap() }
+                waitStill(back)
+                XCTAssertTrue(back.exists, "no way back to the thing left")
+                back.tap()
             }
         }
         XCTAssertTrue(waitOffScreen(element(app, "board.row.actions.\(Self.taskID)"), timeout: 10), "a card stayed with nothing left to answer")
