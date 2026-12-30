@@ -186,7 +186,7 @@ describe('a real change is written', () => {
       expect(inode('s1')).not.toBe(first);
       expect(onDisk('s1').messages).toEqual(changed.messages);
       expect(meta('s1').tail).toBeUndefined();
-      await fsp.rm(viewsDir, { recursive: true });
+      await fsp.rm(viewsDir, { recursive: true, force: true }); // force: the prune a reset lets start may take a file away meanwhile
     }
   });
 
