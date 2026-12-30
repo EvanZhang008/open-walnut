@@ -1,0 +1,16 @@
+# What a task's actor is made of. Substrate never changes a template: a new image or size is a
+# new name. Applied by deploy.sh, which fills in ${...}.
+metadata: {atespace: walnut-tasks, name: "${TEMPLATE}"}
+workerSelector: {matchLabels: {workload: walnut-task}}
+containers:
+- name: walnut
+  image: "${ACTOR_IMAGE}"
+  wakeupProbe:
+    httpGet: {path: /state, port: 8080}
+  # The host image runs cron as root and its user's processes as that user, which takes these
+  # six. Docker gives them to every container; Substrate gives them only where they are named.
+  securityContext:
+    capabilities: {add: [CHOWN, DAC_OVERRIDE, FOWNER, FSETID, SETGID, SETUID]}
+resources:
+  limits: {cpuMillicores: 2000, memoryBytes: ${ACTOR_MEMORY_BYTES}}
+snapshotConfig: {preferredFidelity: SNAPSHOT_FIDELITY_MEMORY}

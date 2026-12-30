@@ -8,9 +8,12 @@ import { PodController, type ControllerOptions } from './controller.js'
 import type { PodDriver } from './driver.js'
 import { podServer } from './http.js'
 import { inClusterKube } from './kube.js'
+import { substrateDriver, type SubstrateConfig } from './substrate.js'
 import { DEFAULT_CONTROLLER_PORT } from './protocol.js'
 
-type Config = ControllerOptions & { backend: string; port?: number } & Partial<AgentSandboxConfig>
+type Config = ControllerOptions & { backend: string; port?: number } & Partial<AgentSandboxConfig> & Partial<SubstrateConfig>
+
+const log = (line: string) => console.log(`${new Date().toISOString()} ${line}`)
 
 /** One entry per backend. */
 const DRIVERS: Record<string, (c: Config) => PodDriver> = {
@@ -18,9 +21,9 @@ const DRIVERS: Record<string, (c: Config) => PodDriver> = {
     if (!c.namespace || !c.spec) throw new Error('agent-sandbox needs namespace and spec')
     return new AgentSandboxDriver(inClusterKube(), { namespace: c.namespace, spec: c.spec })
   },
+  substrate: (c) => substrateDriver(c, inClusterKube(), log),
 }
 
-const log = (line: string) => console.log(`${new Date().toISOString()} ${line}`)
 const config = JSON.parse(fs.readFileSync(process.env.WALNUT_PODS_CONFIG ?? '/etc/walnut-pods/config.json', 'utf8')) as Config
 for (const k of ['maxAwake', 'monthUsd'] as const) if (!(Number(config[k]) > 0)) throw new Error(`${k} must be a number above 0`)
 for (const k of ['awakeUsdPerHour', 'keptUsdPerGbMonth', 'fixedUsdPerMonth'] as const) if (!(Number(config[k] ?? 0) >= 0)) throw new Error(`${k} must be a number, 0 or more`)

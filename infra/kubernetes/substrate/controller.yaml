@@ -1,0 +1,117 @@
+# The pod controller for Agent Substrate (docs/reference/kubernetes-pods.md): ../pods/controller.yaml
+# with Substrate's API in place of the cluster's. install-controller.sh fills in ${...}.
+#
+# In Kubernetes it may read and write one config map, its month's estimate, and nothing else. In
+# Substrate it may handle the actors of one atespace (access-policy.yaml). Both identities are
+# mounted in `controller` only; `link`, an ordinary Walnut host, mounts neither.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: walnut-pods
+  labels: {ate.dev/api-access: "true"}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: pod-controller, namespace: walnut-pods}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: walnut-pods-estimate, namespace: walnut-pods}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: pod-controller, namespace: walnut-pods}
+rules:
+- apiGroups: [""]
+  resources: ["configmaps"]
+  resourceNames: ["walnut-pods-estimate"]
+  verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: pod-controller, namespace: walnut-pods}
+subjects:
+- {kind: ServiceAccount, name: pod-controller, namespace: walnut-pods}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: pod-controller}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: link-home, namespace: walnut-pods}
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources: {requests: {storage: 10Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: pod-controller, namespace: walnut-pods}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: pod-controller}}
+  template:
+    metadata:
+      labels: {app: pod-controller}
+      annotations: {openwalnut.dev/config: "${CONFIG_SUM}"}
+    spec:
+      # The name it joins with, and so its host alias in Walnut.
+      hostname: ${LINK_NAME}
+      serviceAccountName: pod-controller
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
+      containers:
+      - name: controller
+        image: ${CONTROLLER_IMAGE}
+        command: ["node", "/app/controller.mjs"]
+        env:
+        # Of the token the leader keeps on its own machine; the token itself is nowhere here.
+        - {name: WALNUT_PODS_TOKEN_SHA256, value: "${TOKEN_SHA256}"}
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities: {drop: ["ALL"]}
+        resources:
+          requests: {cpu: 20m, memory: 96Mi}
+          limits: {memory: 256Mi}
+        volumeMounts:
+        - {name: app, mountPath: /app, readOnly: true}
+        - {name: config, mountPath: /etc/walnut-pods, readOnly: true}
+        - {name: cluster, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
+        - {name: substrate, mountPath: /var/run/ate, readOnly: true}
+      - name: link
+        image: ${LINK_IMAGE}
+        resources:
+          requests: {cpu: 50m, memory: 256Mi}
+          limits: {memory: 1Gi}
+        volumeMounts:
+        - {name: link-home, mountPath: /home/walnut}
+        - {name: join, mountPath: /etc/walnut-join, readOnly: true}
+        - {name: tmp, mountPath: /tmp}
+      volumes:
+      - {name: app, configMap: {name: pod-controller-app}}
+      - {name: config, configMap: {name: pod-controller-config}}
+      - name: cluster
+        projected:
+          sources:
+          - serviceAccountToken: {path: token, expirationSeconds: 3600}
+          - configMap: {name: kube-root-ca.crt, items: [{key: ca.crt, path: ca.crt}]}
+          - downwardAPI: {items: [{path: namespace, fieldRef: {fieldPath: metadata.namespace}}]}
+      - name: substrate
+        projected:
+          defaultMode: 0444
+          sources:
+          - serviceAccountToken: {path: token, audience: api.ate-system.svc, expirationSeconds: 3600}
+          - clusterTrustBundle:
+              signerName: servicedns.podcert.ate.dev/identity
+              labelSelector: {matchLabels: {podcert.ate.dev/canarying: live}}
+              path: ca.crt
+          - podCertificate:
+              signerName: podidentity.podcert.ate.dev/identity
+              keyType: ECDSAP256
+              credentialBundlePath: credential-bundle.pem
+      - {name: link-home, persistentVolumeClaim: {claimName: link-home}}
+      - {name: join, secret: {secretName: walnut-join, optional: true}}
+      - {name: tmp, emptyDir: {sizeLimit: 2Gi}}

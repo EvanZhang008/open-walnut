@@ -1,0 +1,37 @@
+# The smallest EKS cluster Substrate runs on: one machine, no NAT gateway, and its API reachable
+# from your own addresses only. Fill in ${...}, then: eksctl create cluster -f cluster.yaml
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+metadata:
+  name: ${CLUSTER_NAME}
+  region: ${AWS_REGION}
+  version: "1.37" # Substrate needs the certificate APIs EKS has from 1.37 on
+iam:
+  withOIDC: true
+vpc:
+  nat: {gateway: Disable}
+  clusterEndpoints: {publicAccess: true, privateAccess: true}
+  publicAccessCIDRs: ["${MY_ADDRESS}/32"]
+addonsConfig:
+  disableDefaultAddons: true
+addons:
+- name: vpc-cni
+  configurationValues: '{"enableNetworkPolicy":"true"}'
+- name: coredns
+  configurationValues: '{"replicaCount":1}'
+- name: kube-proxy
+- name: eks-pod-identity-agent
+- name: aws-ebs-csi-driver
+  wellKnownPolicies: {ebsCSIController: true}
+  configurationValues: '{"controller":{"replicaCount":1}}'
+managedNodeGroups:
+- name: main
+  instanceType: m6a.large
+  amiFamily: AmazonLinux2023 # its kernel is new enough; Substrate needs 6.7 or later
+  minSize: 1
+  maxSize: 1
+  desiredCapacity: 1
+  volumeSize: 50
+  volumeType: gp3
+  disablePodIMDS: true # no pod may take the machine's role
+autoModeConfig: {enabled: false}

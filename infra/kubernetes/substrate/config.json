@@ -1,0 +1,18 @@
+{
+  "backend": "substrate",
+  "maxAwake": 1,
+  "monthUsd": 100,
+  "awakeUsdPerHour": 0,
+  "keptUsdPerGbMonth": 0.023,
+  "fixedUsdPerMonth": 50,
+  "leaderGoneMinutes": 120,
+  "atespace": "walnut-tasks",
+  "template": "TEMPLATE",
+  "snapshotGb": 2,
+  "saveEveryMinutes": 60,
+  "noteNamespace": "walnut-pods",
+  "egressRules": [
+    { "tlsPassthrough": { "hostnames": ["*"], "ports": { "numbers": [443] } } },
+    { "http": { "hostnames": ["*"], "ports": { "numbers": [80] } } }
+  ]
+}

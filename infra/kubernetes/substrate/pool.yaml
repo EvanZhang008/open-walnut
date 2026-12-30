@@ -1,0 +1,43 @@
+# The worker pods actors run in, and who may ask Substrate for what
+# (docs/reference/kubernetes-pods.md). Applied by deploy.sh, which fills in ${...}.
+apiVersion: v1
+kind: Namespace
+metadata: {name: walnut-tasks}
+---
+apiVersion: ate.dev/v1
+kind: WorkerPool
+metadata:
+  name: tasks
+  namespace: walnut-tasks
+  labels: {workload: walnut-task}
+spec:
+  replicas: ${WORKERS}
+  workerImage: ghcr.io/agent-substrate/substrate/ateworker-gvisor:v1.1.0
+  sandboxClasses:
+  - name: gvisor
+  template:
+    resources:
+      requests: {cpu: 250m, memory: ${WORKER_MEMORY_REQUEST}}
+      limits: {cpu: "2", memory: ${WORKER_MEMORY}}
+---
+# Every connection a task makes leaves through Substrate's egress gateway, which goes wherever its
+# rules let it. So the gateway itself reaches the internet, DNS and Substrate's API (which asks for
+# an identity a task does not have), not the cluster's API, other pods or the networks around it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: walnut-egress
+  namespace: ate-system
+spec:
+  podSelector: {matchLabels: {app: atenet-egress}}
+  policyTypes: [Egress]
+  egress:
+  - to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10"]
+  - to:
+    - podSelector: {matchLabels: {app: ate-api-server}}
+  - ports:
+    - {port: 53, protocol: UDP}
+    - {port: 53, protocol: TCP}

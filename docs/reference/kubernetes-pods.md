@@ -18,8 +18,8 @@ A task pod is such a host too, made and removed by Walnut, and left out of every
 | The leader's side | `src/core/pods/` | Which start gets a pod (`start.ts`), open, wake and sleep (`manager.ts`), the pod as a host and its copy of the repository (`host.ts`, `scripts.ts`), save and delete (`saved.ts`, `closing.ts`), reading what was kept once a pod is gone (`saved-link.ts`), the clock (`watch.ts`) |
 | The protocol | `src/pods/protocol.ts` | What the leader and a controller say: `open`, `sleep`, `wake`, `recover`, `close`, and the list |
 | The controller | `src/pods/controller.ts`, `http.ts`, `main.ts` | The one program that may touch pods: the caps, the month's estimate, the token. It runs in the cluster and runs no agent |
-| A backend | `src/pods/driver.ts`, `agent-sandbox.ts` | What one kind of cluster does for the five verbs |
-| The cluster | `infra/kubernetes/pods/` | The namespace, quota, machines, network policy, the controller and its permissions |
+| A backend | `src/pods/driver.ts`, `agent-sandbox.ts`, `substrate.ts` | What one kind of cluster does for the five verbs |
+| The cluster | `infra/kubernetes/pods/`, for Agent Substrate `infra/kubernetes/substrate/` | The namespace, quota, machines, network policy, the controller and its permissions |
 | The image | `infra/kubernetes/task-pod/` | The host image with a coding task's tools and your repositories checked out |
 
 A cluster is one backend with one controller, its own caps and its own price; a task remembers
@@ -137,3 +137,44 @@ root through `sudo`.
 
 The estimate is the controller's own count of time at these prices, kept in the cluster (the config map
 `walnut-pods-estimate`). It is no bill: traffic and models are not in it.
+
+## Agent Substrate as the backend
+
+[Agent Substrate](https://github.com/agent-substrate/substrate) (v1.1.0) runs a task's pod as an
+actor inside one of a few warm worker pods. Asleep it is a snapshot in object storage, memory and
+files, so its programs go on after a wake. It is a cluster of its own beside an agent-sandbox one:
+its own controller, caps and price, and `{ id: substrate, host: k8s-pods-substrate }` in `backends`.
+
+| | agent-sandbox | Agent Substrate |
+|---|---|---|
+| Kubernetes | 1.25 or later | 1.37 on EKS, and a kernel of 6.7 or later |
+| Asleep | a disk; programs ended | a snapshot; programs go on |
+| Its machine goes away | a new pod on the same disk | back to the last snapshot; what came after is lost |
+| Machines | one per awake pod, none when all sleep | the workers', paid whether used or not |
+| Network | anything the policy lets out | names on ports 443 and 80; no UDP, no SSH |
+
+What `src/pods/substrate-driver.ts` adds to Substrate, which never saves an actor by itself:
+
+- every awake pod is saved each `saveEveryMinutes`. A save is a suspend and a resume: the pod stands
+  still until its snapshot is stored, and its connections drop, so its host reconnects after each
+  one. That took 36 seconds with one checkout and its packages in the home and close to 3 minutes
+  with two (a 125 MB/s disk), so saves are rare and `idle_sleep_minutes` is short: a sleep is a save too;
+- a pod on a worker that is shutting down is moved to another before that worker ends;
+- `recover` takes a crashed pod back to its last snapshot (the leader asks for it by itself);
+- a change cut short is finished on the next pass: Substrate leaves an actor half way when the
+  program that asked for it ends.
+
+A task's id must fit in its pod's name unchanged, since Substrate keeps nothing else about an actor.
+An actor has no environment or secret of its own, so its main process (`walnut-actor.py`) waits for
+the join invite on a port only the controller's identity reaches. It has the six Linux capabilities
+the host image needs (`template.yaml`); no other container gets them. Its traffic leaves through
+Substrate's gateway, which `pool.yaml` keeps off the cluster's API and private networks. The
+controller may handle the actors of one atespace, list workers, and write one config map.
+
+Setting it up, all in `infra/kubernetes/substrate/`: `cluster.yaml` (eksctl), `setup-aws.sh` (a
+private bucket and a role for each of Substrate's two programs that read it), `install-substrate.sh`,
+the images (`Dockerfile` on a task pod image, `controller.Dockerfile`), `deploy.sh` (workers and the
+template), then the token and the machine as above with `install-controller.sh`. Its `config.json`
+adds `template`, `saveEveryMinutes`, `egressRules` and `snapshotGb` (for the estimate). `maxAwake`
+is how many actors the workers hold together: an actor's size is in the template, a worker's in
+`pool.yaml`, and Substrate places none that does not fit.

@@ -1,0 +1,143 @@
+diff --git a/manifests/ate-install/ate-api-server.yaml b/manifests/ate-install/ate-api-server.yaml
+index 9195e4d4..49a86818 100644
+--- a/manifests/ate-install/ate-api-server.yaml
++++ b/manifests/ate-install/ate-api-server.yaml
+@@ -72,7 +72,7 @@ metadata:
+   name: ate-api-server
+   namespace: ate-system
+ spec:
+-  replicas: 2
++  replicas: 1
+   strategy:
+     # Update replicas one at a time, create a new one first, then delete the old one.
+     rollingUpdate:
+@@ -153,7 +153,10 @@ spec:
+         # the kind overlay). ate-api-server exits if ATE_STORAGE_BACKEND is
+         # set on it.
+         - name: ATE_STORAGE_BACKEND
+-          value: "gcs"
++          value: "s3"
++        # EKS: credentials come from the pod's EKS Pod Identity association.
++        - name: AWS_REGION
++          value: us-east-1
+         - name: ATE_API_ACTOR_JWT_ISSUER
+           valueFrom:
+             configMapKeyRef:
+diff --git a/manifests/ate-install/ate-idp-server.yaml b/manifests/ate-install/ate-idp-server.yaml
+index 21a2a498..82b8ff6f 100644
+--- a/manifests/ate-install/ate-idp-server.yaml
++++ b/manifests/ate-install/ate-idp-server.yaml
+@@ -27,7 +27,7 @@ metadata:
+   name: ate-idp-server
+   namespace: ate-system
+ spec:
+-  replicas: 2
++  replicas: 1
+   strategy:
+     rollingUpdate:
+       maxUnavailable: 0
+diff --git a/manifests/ate-install/ate-otel-config.yaml b/manifests/ate-install/ate-otel-config.yaml
+index 9a36f6bf..3f0893d2 100644
+--- a/manifests/ate-install/ate-otel-config.yaml
++++ b/manifests/ate-install/ate-otel-config.yaml
+@@ -39,3 +39,6 @@ metadata:
+   namespace: ate-system
+ data:
+   OTEL_EXPORTER_OTLP_ENDPOINT: http://opentelemetry-collector.gke-managed-otel.svc.cluster.local:4317
++  # EKS: no collector in this install.
++  OTEL_TRACES_EXPORTER: none
++  OTEL_METRICS_EXPORTER: none
+diff --git a/manifests/ate-install/atelet.yaml b/manifests/ate-install/atelet.yaml
+index 9bb96013..7ba983aa 100644
+--- a/manifests/ate-install/atelet.yaml
++++ b/manifests/ate-install/atelet.yaml
+@@ -227,7 +227,10 @@ spec:
+         # storage settings of its own and exits if ATE_STORAGE_BACKEND is set
+         # on it.
+         - name: ATE_STORAGE_BACKEND
+-          value: "gcs"
++          value: "s3"
++        # EKS: credentials come from the pod's EKS Pod Identity association.
++        - name: AWS_REGION
++          value: us-east-1
+         # On GCS each transfer runs on a token scoped to its actor, from the
+         # credential exchange the control sidecar serves on the ate-api-server
+         # Service. The plugin derives the exchange's address and certificate
+@@ -315,6 +318,9 @@ spec:
+             cpu: 50m
+             memory: 128Mi
+         env:
++        # EKS: the kubelet's ECR credential provider signs with the Pod Identity role.
++        - name: AWS_REGION
++          value: us-east-1
+         - name: NODE_NAME
+           valueFrom:
+             fieldRef:
+@@ -437,12 +443,12 @@ spec:
+       # provider name and give up being cloud-agnostic.
+       - name: image-credential-provider-bin
+         hostPath:
+-          path: /home/kubernetes/bin
++          path: /etc/eks/image-credential-provider
+           type: DirectoryOrCreate
+       - name: image-credential-provider-config
+         hostPath:
+-          path: /etc/srv/kubernetes/cri_auth_config.yaml
+-          type: FileOrCreate
++          path: /etc/eks/image-credential-provider/config.json
++          type: File
+       # Identity for mutual TLS with the ate-apiserver. atelet is not behind a
+       # Service, so it uses a podidentity (SPIFFE) cert rather than a servicedns
+       # serving cert (which requires DNS SANs it would not have); the
+diff --git a/manifests/ate-install/atenet-egress.yaml b/manifests/ate-install/atenet-egress.yaml
+index d4b90325..fe519f30 100644
+--- a/manifests/ate-install/atenet-egress.yaml
++++ b/manifests/ate-install/atenet-egress.yaml
+@@ -1579,8 +1579,8 @@ spec:
+         #         steady state, is what this has to absorb.
+         resources:
+           requests:
+-            cpu: 200m
+-            memory: 512Mi
++            cpu: 50m
++            memory: 256Mi
+           limits:
+             memory: 768Mi
+         securityContext:
+diff --git a/manifests/ate-install/base/kustomization.yaml b/manifests/ate-install/base/kustomization.yaml
+index a472aefa..1854a1e6 100644
+--- a/manifests/ate-install/base/kustomization.yaml
++++ b/manifests/ate-install/base/kustomization.yaml
+@@ -32,6 +32,5 @@ resources:
+   - ../ate-controller.yaml
+   - ../atelet.yaml
+   - ../atenet-router.yaml
+-  - ../atenet-router-monitoring.yaml
+   - ../ate-otel-config.yaml
+   - ../ate-system-networkpolicies.yaml
+diff --git a/manifests/ate-install/postgres/postgres.yaml b/manifests/ate-install/postgres/postgres.yaml
+index b40b3c97..2c783b53 100644
+--- a/manifests/ate-install/postgres/postgres.yaml
++++ b/manifests/ate-install/postgres/postgres.yaml
+@@ -213,11 +213,11 @@ spec:
+         # down to fit a CI runner.
+         resources:
+           requests:
+-            cpu: "2"
+-            memory: "1Gi"
++            cpu: 100m
++            memory: 256Mi
+           limits:
+-            cpu: "16"
+-            memory: "2Gi"
++            cpu: "1"
++            memory: 1Gi
+       volumes:
+       - name: config
+         configMap:
+@@ -256,4 +256,4 @@ spec:
+           # PANIC that drops every connection. Size also scales provisioned
+           # IOPS/throughput on PD-backed storage classes. The kind overlay
+           # shrinks this claim back down.
+-          storage: 500Gi
++          storage: 10Gi
