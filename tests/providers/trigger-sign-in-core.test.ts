@@ -4,8 +4,8 @@
  * counts as out (the probe exits 1; anything else is unknown and changes nothing), how often the
  * probe runs, and what the server sends with each def.
  *
- * 2026-12-21: after scripts could say "unreadable", a Slack watch whose script still printed a bare
- * fire:false while its sign-in was out said "no change" 257 times in five hours.
+ * Why the host probes the sign-in itself: a script can say "unreadable", but one that still prints a
+ * bare fire:false while its sign-in is out would otherwise report "no change" on every run.
  */
 import { describe, it, expect, afterEach } from 'vitest'
 import {
@@ -60,7 +60,7 @@ describe('which checks read through a sign-in', () => {
     expect(namesSignIn('x=/opt/planted-tool/bin', SIGN_IN)).toBe(true)
   })
 
-  it('the shape of the Slack watch of 2026-12-21: a run line piping a shell script that execs a script naming the tool', async () => {
+  it('follows a run line piping a shell script that execs a script naming the tool', async () => {
     const { io } = fakeIo({
       '/home/u/.w/triggers/chat-monitor/check.sh': 'set -uo pipefail\n\nexec python3 /home/u/.w/triggers/chat-monitor/check.py\n',
       '/home/u/.w/triggers/chat-monitor/check.py': 'def _search(q):\n    return call(["planted-tool", "search", q])\n',

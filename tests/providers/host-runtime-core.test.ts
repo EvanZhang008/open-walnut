@@ -131,7 +131,7 @@ describe('buildDaemonPath', () => {
   })
 
   it('drops what no dir can be named: text a start file printed, a name past 255 bytes', () => {
-    // 2026-12-22: a zsh theme's warning about LANG=C sat in a host's PATH, and execvp stopped there.
+    // A shell theme can print a warning (such as one about LANG=C) into the captured PATH, and execvp stops at that entry.
     const warning = "\x1b[31mWARNING!\x1b[39m Your terminal's LANG is set to C\n\tPlease set it\n/u/first"
     const parts = buildDaemonPath(`${warning}:/u/bin:relative/bin`, [`/x/${'n'.repeat(256)}`, `/x/${'n'.repeat(255)}`], `/usr/bin:${'w'.repeat(360)}`)
     expect(parts).toBe(`/u/bin:relative/bin:/x/${'n'.repeat(255)}:/usr/bin`)

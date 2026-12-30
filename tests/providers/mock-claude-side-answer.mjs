@@ -10,9 +10,9 @@ export const MOCK_STATUS_LINES = 'FOR_USER_STATE: done\nFOR_USER_NOW: The fixtur
 const SUMMARY_LINES = 'EXEC_SUMMARY: The fixture turn finished.\nUSER_REQUEST: Validate the session flow.\nCONTEXT: An isolated test session.\nPROGRESS: The turn finished.\nREFERENCES: unchanged\nWORK_LOG: append: Finished the fixture turn.\nTITLE: unchanged\nRECAP: The fixture turn finished.\nPHASE_SIGNAL: conversational(user-asked-question)\nSTATUS: succeeded\nWHAT_I_DID: Answered the fixture prompt.\nNEXT_STEPS: Continue the conversation.\nBLOCKERS: none\nUSER_INTENT: question-pending\nVERIFIED: not-applicable';
 
 /**
- * A session told `reword-threads` in one of its messages answers the status question as a busy node
- * does (2026-11-23, the user's VP: each turn end rewrote all 12 threads it was asked, with new words
- * and the same state): one line per listed thread, its state as listed, words that change every
+ * A session told `reword-threads` in one of its messages answers the status question as a model that
+ * rewrites every thread it is asked about, with new words and the same state: one line per listed
+ * thread, its state as listed, words that change every
  * answer, except a thread whose card the question shows and asks to keep (status-threads.ts
  * CARD_KEEPS_LINE), as a model following it does. Off unless a message asks for it, so every other
  * fixture keeps its threads as they are.
@@ -42,14 +42,14 @@ function rewordedThreadLines(q) {
 
 export function sideQuestionAnswer(q) {
   // The Changed view's caption question (src/core/diff-summary.ts) gets a caption, as a real model
-  // writes one, never its own prompt echoed back under "Side title:" (2026-11-10 review: a Demo with
-  // this mock showed "Side title: Caption YOUR change to notes.md").
+  // writes one, never its own prompt echoed back under "Side title:", which the view would show as
+  // the caption.
   const caption = q.match(/^Caption YOUR change to `([^`]+)`/);
   if (caption) return `Updates \`${caption[1]}\`.`;
   // Every question that asks for the status lines (FOR_USER_PROMPT: the turn-end status question,
-  // the summary when it carries them, a question asked again) gets them. Echoing a title there left
+  // the summary when it carries them, a question asked again) gets them. Echoing a title there leaves
   // every fixture turn reading "Waiting: its report on the turn that just ended" for the summary's
-  // whole quiet window (2026-11-23: two browser specs' hand-back checks red for weeks).
+  // whole quiet window, which fails the browser specs' hand-back checks.
   const threads = rewordedThreadLines(q);
   const status = q.includes('FOR_USER_STATE:') ? MOCK_STATUS_LINES + (threads ? `\n${threads}` : '') : '';
   if (q.includes('PHASE_SIGNAL:') && q.includes('EXEC_SUMMARY:')) return (status ? `${status}\n` : '') + SUMMARY_LINES;

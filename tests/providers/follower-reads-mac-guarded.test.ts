@@ -1,11 +1,10 @@
 /**
  * Follower reads never touch a place macOS guards (src/providers/follower-reads-core.ts deps.guarded).
  *
- * 2026-11-26: a host Mac's spawn journal named a session once run in ~/Desktop. The service's first
- * follower read built the ownership roots, and fs.realpathSync of that cwd opened ~/Desktop: the open
- * waited on the consent dialog it put on the screen, the whole loop with it, so the service wrote no
- * heartbeat and its launcher killed it 60 s later, at every start (`host_exec` there answered 503
- * meanwhile). Every guarded place is enumerated from MAC_PROTECTED_IN_HOME, so a place added to that
+ * A spawn journal can name a session whose cwd is in ~/Desktop. Building the ownership roots must not
+ * call fs.realpathSync on that cwd: the open waits on the macOS consent dialog and blocks the whole
+ * loop, so the service writes no heartbeat and its launcher kills it, at every start.
+ * Every guarded place is enumerated from MAC_PROTECTED_IN_HOME, so a place added to that
  * list is covered here without a new case.
  */
 import { describe, it, expect } from 'vitest'
@@ -13,8 +12,8 @@ import path from 'node:path'
 import { createFollowerReads } from '../../src/providers/follower-reads-core.js'
 import { MAC_PROTECTED_IN_HOME, isMacGuarded } from '../../src/core/hosts/mac-places.js'
 
-const HOME = '/Users/marina'
-const A = '/fixture/marina-home'
+const HOME = '/Users/alice'
+const A = '/fixture/alice-home'
 
 function make(cwds: string[]) {
   const touched: string[] = []
@@ -50,14 +49,14 @@ describe('a guarded place is never resolved on the loop', () => {
   })
 
   it('folded case is the same place, as the Mac\'s disk compares (~/desktop is ~/Desktop)', () => {
-    const { r, touched } = make([`${HOME}/desktop/oreo`])
-    expect('refuse' in r.gate(A, { cmd: 'fs.read', path: `${HOME}/desktop/oreo/x` })).toBe(true)
+    const { r, touched } = make([`${HOME}/desktop/seed-list`])
+    expect('refuse' in r.gate(A, { cmd: 'fs.read', path: `${HOME}/desktop/seed-list/x` })).toBe(true)
     expect(touched.some((p) => p.toLowerCase().includes('/desktop'))).toBe(false)
   })
 
   it('a link into a guarded place is refused, and a shallower root of another Walnut never takes it', () => {
     const touched: string[] = []
-    const B = '/fixture/acme-home'
+    const B = '/fixture/bob-home'
     const r = createFollowerReads({
       path, homeDir: HOME,
       // ~/link resolves into ~/Desktop/proj (a symlink); everything else is itself.

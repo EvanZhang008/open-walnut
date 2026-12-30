@@ -1,12 +1,12 @@
 /**
  * Which `walnut` a process of a service set's daemon finds (src/providers/own-walnut-first.ts).
  *
- * 2026-11-28, a Mac whose account runs two Walnuts: the later one runs as a service set under
+ * One account can run two Walnuts: one of them runs as a service set under
  * ~/.open-walnut-host/walnuts/<id16>, and every default place on that account (the `walnut` on
  * PATH, the user shim that defers to it, :3456, /tmp/open-walnut, ~/.open-walnut) is the other
- * Walnut's. A trigger check of the set's Walnut ran `walnut tools call walnut_status` and got the
- * other Walnut's answer; its host_exec runs did the same; Walnut's own docs had its agents write
- * their check scripts into the other Walnut's ~/.open-walnut.
+ * Walnut's. A trigger check or host_exec run of the set's Walnut that calls `walnut` must reach
+ * the set's own Walnut, never the other one, and its agents must not write their check scripts
+ * into the other Walnut's ~/.open-walnut.
  *
  * Real pieces: the check runner and host_exec with REAL shells (a login profile that puts the
  * other Walnut's `walnut` first, as Homebrew's shellenv does), the shim script under /bin/sh.
@@ -173,7 +173,7 @@ describe('a set\'s CLI called by its own path', () => {
       expect(setOfExecutable(p, HOME, 501, 'darwin'), p).toBeNull()
     }
   })
-  it('a home reached through a link is the same home (HOME /home/x, the binary under /local/home/x)', () => {
+  it('a home reached through a link is the same home (HOME /home/x, the binary under /data/home/x)', () => {
     const realHome = fs.mkdtempSync(path.join(os.tmpdir(), 'owf-home-'))
     const linkHome = `${realHome}-link`
     fs.symlinkSync(realHome, linkHome)
@@ -222,7 +222,7 @@ describe('a check script never goes into the other Walnut\'s data', () => {
   const home = '/Users/someone'
   it('names ~/.open-walnut in any spelling, never ~/.open-walnut-host', () => {
     for (const t of ['bash ~/.open-walnut/triggers/x/check.sh', 'python3 $HOME/.open-walnut/triggers/y.py', 'sh ${HOME}/.open-walnut', `bash ${home}/.open-walnut/triggers/z.sh`,
-      'bash "$HOME"/.open-walnut/x.sh', 'bash "${HOME}/.open-walnut/x.sh"', 'bash ~chen/.open-walnut/x.sh']) {
+      'bash "$HOME"/.open-walnut/x.sh', 'bash "${HOME}/.open-walnut/x.sh"', 'bash ~alice/.open-walnut/x.sh']) {
       expect(namesDefaultWalnutData(t, home), t).toBe(true)
     }
     for (const t of ['bash ~/.open-walnut-host/walnuts/x/check.sh', 'bash /tmp/.open-walnut/x', 'bash ~/.local/state/open-walnut/tasks/t/triggers/x/check.sh', `bash ${home}/.open-walnuts/x`]) {

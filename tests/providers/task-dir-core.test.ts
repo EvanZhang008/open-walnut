@@ -65,7 +65,7 @@ describe('where task directories live', () => {
   })
 
   it('only a task id becomes a path', () => {
-    for (const ok of ['7f35f6b1-2a97-5e2f-a421-6070a1541765', 'mvm0n3bu-6910', 'a.b_c']) expect(isTaskDirId(ok)).toBe(true)
+    for (const ok of ['ab0047cd-1111-5111-a111-000000000047', 'mab116cd-a116', 'a.b_c']) expect(isTaskDirId(ok)).toBe(true)
     for (const bad of ['', '..', '../x', 'a/b', '.hidden', 'a..b', 'x'.repeat(200), 7, null]) expect(isTaskDirId(bad)).toBe(false)
     expect(taskDirPath('/r', '../etc')).toBeNull()
   })

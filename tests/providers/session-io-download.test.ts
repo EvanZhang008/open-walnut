@@ -1,15 +1,11 @@
 /**
  * Remote → local image download (the reverse image proxy).
  *
- * HISTORY: this suite used to test `downloadRemoteImage()` +
- * `rewriteRemoteImagePaths()` in session-io.ts, which shelled out to `scp`.
- * The daemon transport refactor (08182ce) deleted both — the download now rides
- * the daemon's `fs.read` RPC and the rewrite lives in
- * `RemoteSessionManager.processInbound()`, with the per-remote-path cache moved
- * from a caller-owned Map to the manager's own `_imageCache`. The BEHAVIOUR is
- * unchanged and still load-bearing: rewrite every remote image path to a local
- * one SYNCHRONOUSLY (so downstream events only ever see local paths) while the
- * bytes are fetched in the background.
+ * The download rides the daemon's `fs.read` RPC and the rewrite lives in
+ * `RemoteSessionManager.processInbound()`, with the per-remote-path cache in
+ * the manager's own `_imageCache`. The required behaviour: rewrite every remote
+ * image path to a local one SYNCHRONOUSLY (so downstream events only ever see
+ * local paths) while the bytes are fetched in the background.
  *
  * `findRemoteImagePaths` / `findImagePaths` still live in session-io.ts and are
  * covered here unchanged.
@@ -227,9 +223,9 @@ describe('RemoteSessionManager.processInbound (a host picture is planned and fet
     const mgr = new RemoteSessionManager('sid-space', 'remotehost', REMOTE_TARGET)
     injectConn(mgr, makeConn())
 
-    const said = 'See `/home/dev/work/Screenshot 2026-02-17 at 11.12.47 PM.png` for details'
+    const said = 'See `/home/dev/work/Screenshot 2026-01-01 at 10.00.00 PM.png` for details'
     expect(mgr.processInbound(said, 'sess-space')).toBe(said)
-    expect(plannedSlot('/home/dev/work/Screenshot 2026-02-17 at 11.12.47 PM.png')).toBe(sessionMirrorPath('sess-space', '/home/dev/work/Screenshot 2026-02-17 at 11.12.47 PM.png'))
+    expect(plannedSlot('/home/dev/work/Screenshot 2026-01-01 at 10.00.00 PM.png')).toBe(sessionMirrorPath('sess-space', '/home/dev/work/Screenshot 2026-01-01 at 10.00.00 PM.png'))
     expect(mgr.imageCache.size).toBe(1)
   })
 
@@ -394,9 +390,9 @@ describe('findImagePaths (space-aware path detection)', () => {
   })
 
   it('finds backtick-quoted paths with spaces', () => {
-    const paths = findImagePaths('See `/workplace/Screenshot 2026-02-17 at 11.12.47 PM.png` here')
+    const paths = findImagePaths('See `/data/garden/Screenshot 2026-01-01 at 10.00.00 PM.png` here')
     expect(paths).toHaveLength(1)
-    expect(paths[0]).toBe('/workplace/Screenshot 2026-02-17 at 11.12.47 PM.png')
+    expect(paths[0]).toBe('/data/garden/Screenshot 2026-01-01 at 10.00.00 PM.png')
   })
 
   it('finds double-quoted paths with spaces', () => {
@@ -439,10 +435,10 @@ describe('findImagePaths (space-aware path detection)', () => {
   })
 
   it('handles paths with spaces and nested directories', () => {
-    const text = 'Screenshot saved to `/home/user/projects/my-app-main/src/my-app/Screenshot 2026-02-17 at 11.12.47 PM.png`'
+    const text = 'Screenshot saved to `/home/user/projects/my-app-main/src/my-app/Screenshot 2026-01-01 at 10.00.00 PM.png`'
     const paths = findImagePaths(text)
     expect(paths).toHaveLength(1)
-    expect(paths[0]).toBe('/home/user/projects/my-app-main/src/my-app/Screenshot 2026-02-17 at 11.12.47 PM.png')
+    expect(paths[0]).toBe('/home/user/projects/my-app-main/src/my-app/Screenshot 2026-01-01 at 10.00.00 PM.png')
   })
 
   it('returns empty for text without image paths', () => {
@@ -451,7 +447,7 @@ describe('findImagePaths (space-aware path detection)', () => {
 })
 
 describe('an absolute path must START a token (the invented-path bug)', () => {
-  // 2026-09-08, found on a live remote session: the unquoted matcher had no
+  // The unquoted matcher previously had no
   // left boundary, so `\/` matched any slash inside a longer token and a RELATIVE
   // path was read as an absolute one beginning at its first slash. Everything
   // downstream believed the invented path: its own mirror slot, a download that

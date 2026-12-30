@@ -157,7 +157,7 @@ describe('stop supersedes delayed delivery', () => {
   })
 })
 
-// 2026-12-16 (task 4202e9c9): the host refused three stops of ours (the session's last starter
+// 2026-12-16: the host refused three stops of ours (the session's last starter
 // was another home), each left a failed stop of a new id on the record, and the host still held
 // the stop it had confirmed the day before: every send was refused as superseded, for hours.
 describe('a host holding an older settled stop than the record', () => {
@@ -217,7 +217,7 @@ describe('a host holding an older settled stop than the record', () => {
     expect((await getSessionByClaudeId(SID))?.stopRequest).toBeUndefined()
   })
 
-  // Reported 2026-12-16 by task mxphyf5y-e893: the host answers a stop as done with nothing
+  // Reported 2026-12-16: the host answers a stop as done with nothing
   // recorded (daemon-session-stop.ts, the not_this_server noop), the record marks it confirmed,
   // and the host still holds its older stop: the same refusal, for good.
   it('a stop the host answered as done without recording it gives way to the host\'s older one', async () => {

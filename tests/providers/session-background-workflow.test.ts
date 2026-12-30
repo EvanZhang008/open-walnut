@@ -715,7 +715,7 @@ describe('Dynamic workflow: mid-workflow idle storm does NOT complete prematurel
 //  Test 8: task_updated-before-notification — the counter-leak wedge
 // ═══════════════════════════════════════════════════════════════════
 //
-// Reproduces incident inc-…afr3cs (session ab736795): a plan-mode turn fanned out 2
+// Reproduces incident inc-…afr3cs: a plan-mode turn fanned out 2
 // `local_agent` Explore subagents. The REAL CLI emits, per task:
 //     task_started → … → task_updated{patch.status:'completed'} → task_notification
 // i.e. a task_updated flips the task's status to 'completed' BEFORE the notification.
@@ -1276,7 +1276,7 @@ describe('backgroundTasksSnapshot(): the ledger a late-opening tab reads', () =>
   })
 })
 
-describe('recoverStateFromJsonl: control_cancel_request clears pendingControlRequest (incident a172ce49)', () => {
+describe('recoverStateFromJsonl: control_cancel_request clears pendingControlRequest (incident ab0054cd)', () => {
   async function writeJsonl(sessionId: string, cwd: string, lines: string[]) {
     const dir = path.join(CLAUDE_HOME, 'projects', encodeProjectPath(cwd))
     await fsp.mkdir(dir, { recursive: true })

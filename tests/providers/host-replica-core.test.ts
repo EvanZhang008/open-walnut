@@ -30,7 +30,7 @@ function make() {
 const notes: Record<string, { body: string; m: Record<string, unknown> }> = {
   'Projects/Release plan.md': { body: '---\nid: n_rel01\n---\n# Release plan\nShip the build on Friday. The rollback is ready.', m: { title: 'Release plan', id: 'n_rel01', updatedAt: '2026-10-01T10:00:00.000Z' } },
   'Projects/Retro.md': { body: '# Retro\nThe build broke twice; the rollback worked.', m: { title: 'Retro', updatedAt: '2026-10-02T10:00:00.000Z' } },
-  'health/Checkup.md': { body: '# Checkup\nBlood test on Friday.', m: { title: 'Checkup', updatedAt: '2026-10-03T10:00:00.000Z' } },
+  'garden/Compost.md': { body: '# Compost\nSeed order on Friday.', m: { title: 'Compost', updatedAt: '2026-10-03T10:00:00.000Z' } },
   // Unicode: a CJK title (escapes keep the source ASCII).
   'journal/\u65e5\u8bb0.md': { body: '# \u65e5\u8bb0\n\u4eca\u5929\u53d1\u5e03\u4e86 build.', m: { title: '\u65e5\u8bb0', updatedAt: '2026-10-04T10:00:00.000Z' } },
 }
@@ -86,12 +86,12 @@ describe('manifest and bodies', () => {
     fill(r)
     clock += 60_000
     const changed = { ...notes, 'Projects/Retro.md': { body: '# Retro\nThird time lucky.', m: notes['Projects/Retro.md'].m } }
-    delete (changed as Record<string, unknown>)['health/Checkup.md']
+    delete (changed as Record<string, unknown>)['garden/Compost.md']
     const { need } = r.sync(HOME, 'notes', manifest(changed), clock)
     expect(need).toEqual(['Projects/Retro.md'])
     const before = r.answer(HOME, 'note_read', { path: 'Projects/Retro' }, '')
     expect(before?.ok && before.result.content).toContain('rollback worked')
-    expect(r.answer(HOME, 'note_read', { path: 'health/Checkup' }, '')).toMatchObject({ ok: false, error: { code: 'not_found' } })
+    expect(r.answer(HOME, 'note_read', { path: 'garden/Compost' }, '')).toMatchObject({ ok: false, error: { code: 'not_found' } })
     r.put(HOME, 'notes', [{ k: 'Projects/Retro.md', body: changed['Projects/Retro.md'].body }])
     const after = r.answer(HOME, 'note_read', { path: 'Projects/Retro.md' }, '')
     expect(after?.ok && after.result).toMatchObject({ content: '# Retro\nThird time lucky.', contentHash: sha12('# Retro\nThird time lucky.'), as_of: new Date(clock).toISOString() })
@@ -166,7 +166,7 @@ describe('reads from the copy', () => {
 
   it('note_search: every word, title first, a snippet, the search exclusions, the limit', () => {
     const r = make()
-    const { need } = r.sync(HOME, 'notes', manifest(), clock, { searchExclude: ['health'] })
+    const { need } = r.sync(HOME, 'notes', manifest(), clock, { searchExclude: ['garden'] })
     r.put(HOME, 'notes', need.map((k) => ({ k, body: notes[k].body })))
     const res = r.answer(HOME, 'note_search', { q: 'build rollback' }, '')
     expect(res?.ok).toBe(true)
@@ -175,7 +175,7 @@ describe('reads from the copy', () => {
     expect(rows.results.map((x) => x.path)).toEqual(['Projects/Release plan', 'Projects/Retro'])
     expect(rows.results[0]).toMatchObject({ id: 'n_rel01', title: 'Release plan', matchType: 'exact' })
     expect(String(rows.results[1].snippet)).toContain('build broke')
-    // "Friday" is in Checkup too, but health/ is left out of search as on the server.
+    // "Friday" is in Compost too, but garden/ is left out of search as on the server.
     const friday = r.answer(HOME, 'note_search', { q: 'friday' }, '') as { result: { results: Array<{ path: string }> } }
     expect(friday.result.results.map((x) => x.path)).toEqual(['Projects/Release plan'])
     // No note has both words: the notes with the most of them.
@@ -355,11 +355,11 @@ describe('reads for the replica server (replica-reads-v1, WP6)', () => {
     expect(r.list(HOME, 'notes')!.manifestHash).toBe(before)
     // A body that changed: a new hash once its body arrived. A title alone moving: also new.
     clock += 1000
-    fill(r, { ...notes, 'health/Checkup.md': { body: '# Checkup\nMoved to Monday.', m: notes['health/Checkup.md'].m } })
+    fill(r, { ...notes, 'garden/Compost.md': { body: '# Compost\nMoved to Monday.', m: notes['garden/Compost.md'].m } })
     const changed = r.list(HOME, 'notes')!.manifestHash
     expect(changed).not.toBe(before)
     clock += 1000
-    fill(r, { ...notes, 'health/Checkup.md': { body: '# Checkup\nMoved to Monday.', m: { ...notes['health/Checkup.md'].m, title: 'Checkup (Mon)' } } })
+    fill(r, { ...notes, 'garden/Compost.md': { body: '# Compost\nMoved to Monday.', m: { ...notes['garden/Compost.md'].m, title: 'Compost (Mon)' } } })
     expect(r.list(HOME, 'notes')!.manifestHash).not.toBe(changed)
     expect(r.list(HOME, 'secrets')).toBeNull()
     expect(r.list('', 'notes')).toBeNull()
@@ -428,12 +428,12 @@ describe('away notes: held keys, the half rule, the overlay', () => {
   it('a pending delete hides the note from every read, and the copy keeps it', () => {
     const r = make()
     fill(r)
-    r.setJournalView(view({ 'health/Checkup.md': null }))
-    expect(r.read(HOME, 'notes', 'health/Checkup.md')).toBeNull()
-    expect(r.list(HOME, 'notes')!.entries.map((e) => e.k)).not.toContain('health/Checkup.md')
-    expect(r.answer(HOME, 'note_read', { path: 'health/Checkup' }, '')).toMatchObject({ ok: false })
+    r.setJournalView(view({ 'garden/Compost.md': null }))
+    expect(r.read(HOME, 'notes', 'garden/Compost.md')).toBeNull()
+    expect(r.list(HOME, 'notes')!.entries.map((e) => e.k)).not.toContain('garden/Compost.md')
+    expect(r.answer(HOME, 'note_read', { path: 'garden/Compost' }, '')).toMatchObject({ ok: false })
     r.setJournalView(null)
-    expect(r.read(HOME, 'notes', 'health/Checkup.md')).not.toBeNull()
+    expect(r.read(HOME, 'notes', 'garden/Compost.md')).not.toBeNull()
   })
 
   it('with away writes pending, every read of 3,000 notes takes the overlay once, never once per note', () => {

@@ -2,10 +2,10 @@
  * A network change the Walnut server sees reaches walnut-net (net-core.ts networkChange, the
  * daemon's `net.recheck`, capability net-recheck-v1).
  *
- * 2026-12-11, a shuttle's Wi-Fi: the server saw the Mac's network change at 17:46:40 and walnut-net
- * logged nothing; the link to a dev host read as linked for about 30 s after its path died, and a
- * Walnut dial put on it hung its full 30 s. walnut-net 0.3.3 (control protocol 4) takes the op
- * `network-change` and dials every member fresh at once (native/walnut-net liveness_tests.rs).
+ * Without the cue, a link whose path died with the old network still reads as linked until its idle
+ * timeout, and a Walnut dial put on it hangs for its full timeout. walnut-net 0.3.3 (control
+ * protocol 4) takes the op `network-change` and dials every member fresh at once
+ * (native/walnut-net liveness_tests.rs).
  *
  * No walnut-net is needed: the spawn is a stand-in that answers on the control socket.
  */
@@ -129,10 +129,10 @@ describe('a network change reaches walnut-net', () => {
   })
 })
 
-// 2026-12-16 18:22Z: walnut-net hung through a sleep's dark wakes. After the full wake the hold needed
-// two missed looks 5 s apart to end it (16 s on), and links came back 19.4 s after the wake. The look
-// after a signal ends a hung one sooner, but only on two misses (the cue waits on iroh's own network
-// check, so one slow answer is no proof), never one just started or ended, by the process it looked at.
+// walnut-net can hang through a sleep's dark wakes. The hold needs two missed looks 5 s apart to end
+// it, which keeps links down well after the full wake. The look after a signal ends a hung one sooner,
+// but only on two misses (the cue waits on iroh's own network check, so one slow answer is no proof),
+// never one just started or ended, by the process it looked at.
 describe('the look after a signal ends only a hung walnut-net', () => {
   it('no answer to the cue nor to the hello after it ends it by its own pid; the next is up after the backoff', async () => {
     const { s, runs } = await running('hung-net', 4)

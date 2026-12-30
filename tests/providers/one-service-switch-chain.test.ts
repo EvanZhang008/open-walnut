@@ -323,8 +323,8 @@ describe('the default offer: which hosts are asked to switch', () => {
   // with that test's mocks gone, and its line would land in the next test's record.
   it('a list stored before the flip ([old-box, cloud-box, home-box, pod-box-0]) offers those four and no other host', async () => {
     config = { experimental: { service_launcher: true, in_process_daemon: true }, host_service_offer: ['old-box', 'cloud-box', 'home-box', 'pod-box-0'] }
-    for (const key of ['plain-box', 'gpu-box', 'marina-macbook']) {
-      await priv(leaderOf({ serves: 'daemon', serviceHome: null }, key, key === 'marina-macbook' ? 'darwin' : 'linux')).recheckPostponedUpgrade()
+    for (const key of ['plain-box', 'gpu-box', 'mac-box']) {
+      await priv(leaderOf({ serves: 'daemon', serviceHome: null }, key, key === 'mac-box' ? 'darwin' : 'linux')).recheckPostponedUpgrade()
       expect(lines, key).toEqual([])
     }
     for (const [i, key] of ['old-box', 'cloud-box', 'home-box', 'pod-box-0'].entries()) {
@@ -335,7 +335,7 @@ describe('the default offer: which hosts are asked to switch', () => {
   })
   it('a macOS host is never asked: no update line, no walnut file sent; a Linux host beside it is', async () => {
     config = { experimental: { service_launcher: true, in_process_daemon: true } }
-    const mac = leaderOf({ serves: 'daemon', serviceHome: null }, 'marina-macbook', 'darwin')
+    const mac = leaderOf({ serves: 'daemon', serviceHome: null }, 'mac-box', 'darwin')
     const source = vi.spyOn(priv(mac), 'serviceDaemonSource')
     const deploy = vi.spyOn(priv(mac), 'deployWalnutFile')
     await priv(mac).recheckPostponedUpgrade()
@@ -349,7 +349,7 @@ describe('the default offer: which hosts are asked to switch', () => {
     const hostView = mac.hostServerHandle()
     await expect(hostView.oneServiceWanted()).resolves.toBe(false)
     // Its system not known yet (no hello word, no profile): left as it is, still no line.
-    const unknown = leaderOf({ serves: 'daemon', serviceHome: null }, 'marina-macbook', null)
+    const unknown = leaderOf({ serves: 'daemon', serviceHome: null }, 'mac-box', null)
     vi.spyOn(priv(unknown), 'hostPlatform').mockResolvedValue(null)
     await priv(unknown).recheckPostponedUpgrade()
     expect(lines).toEqual([])

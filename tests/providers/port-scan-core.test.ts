@@ -297,14 +297,14 @@ describe('scan', () => {
     })
   }
 
-  // 2026-12-08: a Go component test opened a fresh fake HTTP server per test on a random
-  // port, in a test process minutes old; the scan dialled it with a GET and the test counted
-  // it as a call. Production dials only what names itself a dev server.
+  // A test may open a fake HTTP server on a random port and count the calls it gets, in a
+  // process that has been up for minutes; a GET from the scan would be counted as a call.
+  // So production dials only what names itself a dev server.
   //
   // Every shape a build's or a test's server takes (as Linux reports it: `comm` is cut to 15
   // characters); a new one goes here. None is ever dialled, however long it stays up.
   const NEVER_DIALLED: Array<{ name: string; chain: Array<{ comm: string; cmd: string }> }> = [
-    { name: 'a Go test binary with a long package name', chain: [{ comm: 'go', cmd: 'go test ./...' }, { comm: 'orderhistory.te', cmd: '/tmp/go-build1/b001/orderhistory.test -test.paniconexit0 -test.timeout=10m0s' }] },
+    { name: 'a Go test binary with a long package name', chain: [{ comm: 'go', cmd: 'go test ./...' }, { comm: 'libraryshelf.te', cmd: '/tmp/go-build1/b001/libraryshelf.test -test.paniconexit0 -test.timeout=10m0s' }] },
     { name: 'a Go test under a build tool', chain: [{ comm: 'make', cmd: 'make release' }, { comm: 'make', cmd: 'make test' }, { comm: 'component.test', cmd: '/w/build/component.test -test.v' }] },
     { name: 'a python fixture under pytest', chain: [{ comm: 'python3', cmd: 'python3 -m pytest tests' }, { comm: 'python3', cmd: 'python3 tests/fixtures/fake_api.py' }] },
     { name: 'a node fixture under a jest worker', chain: [{ comm: 'node', cmd: 'node /w/node_modules/.bin/jest' }, { comm: 'node', cmd: 'node /w/node_modules/jest-worker/build/workers/processChild.js' }] },

@@ -8,7 +8,7 @@
 import { describe, it, expect } from 'vitest'
 import { streamFileSessionId } from '../../src/providers/claude-code-session.js'
 
-const SID = 'a4da7628-4924-4047-854f-d9f5f498c615'
+const SID = 'ab0056cd-1111-4111-8111-000000000056'
 
 describe('streamFileSessionId', () => {
   it('maps the stream and every daemon sidecar to its session id', () => {

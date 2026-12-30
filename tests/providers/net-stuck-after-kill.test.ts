@@ -2,15 +2,14 @@
  * A walnut-net that was ended and keeps its pid after the SIGKILL never holds up the next one
  * (net-adopt.ts STUCK_AFTER_KILL_MS, net-core.ts watchExit 'stuck', clearRunning's onBeside).
  *
- * 2026-12-17 23:53Z, after a Mac wake: the walnut-net the server had taken over stopped answering
- * its control socket; the hold's two missed hellos ended it (SIGTERM 23:53:05.484, SIGKILL
- * 23:53:05.685), but its pid stayed until 23:53:54.914 (its sockets, diverted by a content filter,
- * were closed only as it finally exited). Its exit was told only once the pid was gone, so the next
- * walnut-net started 23:53:55.9 and every host link waited about 49 s.
+ * A walnut-net the server has taken over can stop answering its control socket. The hold's two
+ * missed hellos then end it (SIGTERM, then SIGKILL), but its pid can stay long after the SIGKILL
+ * when the kernel is slow to close its sockets. If its exit is told only once the pid is gone, the
+ * next walnut-net starts late and every host link waits all that time.
  *
  * The class: every way the supervisor ends a walnut-net (the hold's end of one taken over, the look
  * after a signal ending a child it started, the daemon's own stopChild, a restart for a new endpoint
- * that never finishes exiting, and the start's clearing of one not taken over) waited for its pid. Each is covered here: one SIGKILLed that keeps its pid
+ * that never finishes exiting, and the start's clearing of one not taken over) must not wait for its pid. Each is covered here: one SIGKILLed that keeps its pid
  * STUCK_AFTER_KILL_MS on is told ended at once, its control socket path is unlinked, the next starts
  * beside it and answers on the same path, and the old one's real exit later changes nothing.
  *

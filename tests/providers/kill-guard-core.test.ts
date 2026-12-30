@@ -273,7 +273,7 @@ describe('what a kill may reach', () => {
     const node = [process.execPath, '-e', 'process.stdin.resume().on("end", () => process.exit())']
     const cases: Array<[name: string, own: boolean, argv: string[], env: Record<string, string>]> = [
       ['the same spelling', true, node, { WALNUT_TASK_DIR: '/home/me/.local/state/open-walnut/tasks/T-1' }],
-      ['another spelling', true, node, { WALNUT_TASK_DIR: '/local/home/me/.local/state/open-walnut/tasks/T-1' }],
+      ['another spelling', true, node, { WALNUT_TASK_DIR: '/mnt/disk/home/me/.local/state/open-walnut/tasks/T-1' }],
       ['its id', true, node, { WALNUT_TASK_ID: 'T-1' }],
       ['its id, in a folder that names no task', true, node, { WALNUT_TASK_ID: 'T-1', WALNUT_TASK_DIR: '/tmp/shots' }],
       ['another task', false, node, { WALNUT_TASK_DIR: '/home/me/.local/state/open-walnut/tasks/T-2' }],

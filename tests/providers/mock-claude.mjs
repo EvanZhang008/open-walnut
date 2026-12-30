@@ -2124,7 +2124,7 @@ if (outputFormat === 'stream-json') {
       return;
     }
 
-    // 2a.-0.5. "snapshot-init-edge" — reproduce incident ed347bde (2026-08-05):
+    // 2a.-0.5. "snapshot-init-edge" — reproduce incident ab0152cd (2026-08-05):
     //         the CLI picks up a QUEUED send the instant the previous turn's
     //         result lands and emits a fresh `init` with NO
     //         session_state_changed{running} anywhere — the bare init is the
@@ -2194,7 +2194,7 @@ if (outputFormat === 'stream-json') {
       return;
     }
 
-    // 2a.0. "truncated-success" — reproduce the 2026-06-04 session 1fc886da bug:
+    // 2a.0. "truncated-success" — reproduce the 2026-06-04 session ab0016cd bug:
     //        the stream cuts off mid-message (message_delta carries
     //        stop_reason:null) yet the CLI still reports result subtype=success.
     //        This is the headline forensic-observability fingerprint: the
@@ -3299,7 +3299,7 @@ if (outputFormat === 'stream-json') {
       return;
     }
 
-    // 2a.9. "backgrounded-test" — reproduce incident 07fffbe5: a turn spawns a
+    // 2a.9. "backgrounded-test" — reproduce incident ab0132cd: a turn spawns a
     //        local_bash task, the CLI detaches it via task_updated{is_backgrounded:true}
     //        and then ends the turn (result + idle) WITHOUT ever emitting a terminal
     //        event for that task. The turn must complete anyway: gating turn-over on

@@ -240,7 +240,7 @@ describe('hostServiceOfferWanted', () => {
     for (const on of [true, false]) {
       const offer = await withConfig({ experimental: { in_process_daemon: on, service_launcher: true }, host_service_offer: ['devbox'] })
       await expect(offer('devbox'), `experiment ${on}`).resolves.toBe(true)
-      await expect(offer('gpu-box'), `experiment ${on}`).resolves.toBe(false)
+      await expect(offer('box-five'), `experiment ${on}`).resolves.toBe(false)
     }
     // A host taken out of the list is not offered, with this computer's runtime still in process.
     await expect((await withConfig({ experimental: { in_process_daemon: true }, host_service_offer: [] }))('devbox')).resolves.toBe(false)
@@ -298,22 +298,22 @@ describe('hostServiceOfferWanted', () => {
     await expect(optedOut('devbox')).resolves.toBe(false)
     const { oneServiceRefused } = await import('../../src/providers/service-launcher-flag.js')
     await expect(oneServiceRefused('devbox')).resolves.toBe(true)
-    await expect(oneServiceRefused('gpu-box')).resolves.toBe(false)
+    await expect(oneServiceRefused('box-five')).resolves.toBe(false)
     // The launcher off refuses every host.
     await withConfig({ experimental: { service_launcher: false } })
-    await expect((await import('../../src/providers/service-launcher-flag.js')).oneServiceRefused('gpu-box')).resolves.toBe(true)
+    await expect((await import('../../src/providers/service-launcher-flag.js')).oneServiceRefused('box-five')).resolves.toBe(true)
   })
 
   it('hosts.<name>.service_offer keeps one host on two programs, or offers it past a list', async () => {
     delete process.env.WALNUT_HOST_SERVICE_OFFER
-    const offer = await withConfig({ hosts: { devbox: { service_offer: false }, 'gpu-box': {}, lab: { service_offer: 'no' } } })
+    const offer = await withConfig({ hosts: { devbox: { service_offer: false }, 'box-five': {}, lab: { service_offer: 'no' } } })
     await expect(offer('devbox')).resolves.toBe(false)
-    await expect(offer('gpu-box')).resolves.toBe(true)
+    await expect(offer('box-five')).resolves.toBe(true)
     // Only a boolean counts.
     await expect(offer('lab')).resolves.toBe(true)
-    const listed = await withConfig({ host_service_offer: ['devbox'], hosts: { devbox: { service_offer: false }, 'gpu-box': { service_offer: true }, lab: {} } })
+    const listed = await withConfig({ host_service_offer: ['devbox'], hosts: { devbox: { service_offer: false }, 'box-five': { service_offer: true }, lab: {} } })
     await expect(listed('devbox')).resolves.toBe(false)
-    await expect(listed('gpu-box')).resolves.toBe(true)
+    await expect(listed('box-five')).resolves.toBe(true)
     await expect(listed('lab')).resolves.toBe(false)
   })
 
@@ -333,16 +333,16 @@ describe('hostServiceOfferWanted', () => {
   // this machine (its id not known yet) and would change the answer makes it not sure (null).
   it('an opt-out of another name of the same machine keeps this name off too', async () => {
     delete process.env.WALNUT_HOST_SERVICE_OFFER
-    const offer = await withConfig({ hosts: { devbox: { service_offer: false }, 'devbox-alias': {}, 'gpu-box': {}, newbox: {} } })
-    const ids: Record<string, string | null> = { devbox: 'm-1', 'devbox-alias': 'm-1', 'gpu-box': 'm-2', newbox: null }
+    const offer = await withConfig({ hosts: { devbox: { service_offer: false }, 'devbox-alias': {}, 'box-five': {}, newbox: {} } })
+    const ids: Record<string, string | null> = { devbox: 'm-1', 'devbox-alias': 'm-1', 'box-five': 'm-2', newbox: null }
     const idOf = (k: string) => ids[k] ?? null
     await expect(offer('devbox-alias', idOf)).resolves.toBe(false)
-    await expect(offer('gpu-box', idOf)).resolves.toBe(true)
+    await expect(offer('box-five', idOf)).resolves.toBe(true)
     // An opt-out spreads only to a name proven to be its machine (review of the default flip, M2):
     // this name's machine not known yet, or the opt-out's, is another machine.
     await expect(offer('newbox', idOf)).resolves.toBe(true)
     ids.devbox = null
-    await expect(offer('gpu-box', idOf)).resolves.toBe(true)
+    await expect(offer('box-five', idOf)).resolves.toBe(true)
     // No opt-out anywhere: every name is offered, known machine or not.
     const all = await withConfig({ hosts: { devbox: {}, newbox: {} } })
     await expect(all('newbox', idOf)).resolves.toBe(true)
@@ -361,15 +361,15 @@ describe('hostServiceOfferWanted', () => {
   it('a name of the same machine counts as listed; an unknown machine id is "not sure" (null)', async () => {
     delete process.env.WALNUT_HOST_SERVICE_OFFER
     const offer = await withConfig({ experimental: { in_process_daemon: false }, host_service_offer: ['devbox'] })
-    const ids: Record<string, string | null> = { devbox: 'm-1', 'devbox-alias': 'm-1', 'gpu-box': 'm-2', newbox: null }
+    const ids: Record<string, string | null> = { devbox: 'm-1', 'devbox-alias': 'm-1', 'box-five': 'm-2', newbox: null }
     const idOf = (k: string) => ids[k] ?? null
     await expect(offer('devbox-alias', idOf)).resolves.toBe(true)
-    await expect(offer('gpu-box', idOf)).resolves.toBe(false)
+    await expect(offer('box-five', idOf)).resolves.toBe(false)
     // This connection's machine is not known yet: no answer either way.
     await expect(offer('newbox', idOf)).resolves.toBeNull()
     // A listed name whose machine is not known yet: not sure, unless another listed name is this machine.
     ids.devbox = null
-    await expect(offer('gpu-box', idOf)).resolves.toBeNull()
+    await expect(offer('box-five', idOf)).resolves.toBeNull()
     // No lookup given: by name only.
     await expect(offer('devbox-alias')).resolves.toBe(false)
   })
@@ -425,20 +425,20 @@ describe('hostServiceOfferWanted', () => {
     await expect(offer('plain', idOf)).resolves.toBe(false)
   })
 
-  // The leader's own config before the flip (task brief, 2026-11-25): a list that chose four hosts keeps its
-  // meaning after it: those four are offered, every other host is not, with and without machine ids.
-  it('an existing list [old-box, cloud-box, home-box, pod-box-0] reads the same after the flip', async () => {
+  // A config written before the flip must not change meaning: a list that chose four hosts still offers
+  // those four and no other host, with and without machine ids.
+  it('an existing list [box-one, box-two, box-three, box-four-0] reads the same after the flip', async () => {
     delete process.env.WALNUT_HOST_SERVICE_OFFER
-    const LIST = ['old-box', 'cloud-box', 'home-box', 'pod-box-0']
+    const LIST = ['box-one', 'box-two', 'box-three', 'box-four-0']
     const offer = await withConfig({
       experimental: { service_launcher: true, in_process_daemon: true },
       host_service_offer: LIST,
-      hosts: { 'old-box': {}, 'cloud-box': {}, 'home-box': {}, 'pod-box-0': {}, 'marina-macbook': {}, 'gpu-box': {}, newdev: {} },
+      hosts: { 'box-one': {}, 'box-two': {}, 'box-three': {}, 'box-four-0': {}, 'alice-laptop': {}, 'box-five': {}, sparebox: {} },
     })
-    const ids: Record<string, string> = { 'old-box': 'm-old', 'cloud-box': 'm-cloud', 'home-box': 'm-pc', 'pod-box-0': 'm-eks', 'marina-macbook': 'm-mac', 'gpu-box': 'm-gpu', newdev: 'm-new', 'never-configured': 'm-x' }
+    const ids: Record<string, string> = { 'box-one': 'm-old', 'box-two': 'm-cloud', 'box-three': 'm-three', 'box-four-0': 'm-four', 'alice-laptop': 'm-mac', 'box-five': 'm-gpu', sparebox: 'm-new', 'never-configured': 'm-x' }
     for (const idOf of [undefined, (k: string) => ids[k] ?? null]) {
       for (const k of LIST) await expect(offer(k, idOf), k).resolves.toBe(true)
-      for (const k of ['marina-macbook', 'gpu-box', 'newdev', 'never-configured']) await expect(offer(k, idOf), k).resolves.toBe(false)
+      for (const k of ['alice-laptop', 'box-five', 'sparebox', 'never-configured']) await expect(offer(k, idOf), k).resolves.toBe(false)
     }
     // A connection whose machine is not known yet may be one of the four: left as it is (null), as before the flip.
     await expect(offer('unknown-box', (k) => ids[k] ?? null)).resolves.toBeNull()

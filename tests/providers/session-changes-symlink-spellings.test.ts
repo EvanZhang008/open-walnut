@@ -1,7 +1,7 @@
 /**
- * One repo reached through a symlink by two spellings is one repo on the Changed page
- * (2026-11-11: a session working in a symlinked home wrote files as /home/u/repo/... and
- * as /local/home/u/repo/..., and the web and iOS Changed pages showed the repo twice).
+ * One repo reached through a symlink by two spellings is one repo on the Changed page.
+ * A session working in a symlinked folder can write files as /link/repo/... and as
+ * /real/repo/..., and the web and iOS Changed pages must not show the repo twice.
  * Grouping keys on the root's real path, and one file written through both spellings is
  * one file.
  */

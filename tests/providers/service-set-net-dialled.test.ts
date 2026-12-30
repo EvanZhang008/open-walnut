@@ -1,7 +1,7 @@
 /**
  * A net host this Walnut moved into its own service set is reached at the set's walnut-net endpoint,
- * not the host row's: every read of its link state goes by netEndpointDialled (2026-11-24 relay drill:
- * Settings showed `path: unknown` for a moved host, read by the row's endpoint).
+ * not the host row's: every read of its link state goes by netEndpointDialled, because a lookup by the
+ * row's endpoint finds no link for a moved host and Settings shows `path: unknown`.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -30,11 +30,11 @@ describe('the endpoint a net host is reached at', () => {
     expect(movedNetEndpoint(null)).toBeNull()
     expect(movedNetEndpoint({ at: 1, set: SET, netEndpoint: SET_EP })).toBeNull()
     expect(movedNetEndpoint({ at: 1, set: SET, netEndpoint: SET_EP, movedAt: 2 })).toBe(SET_EP)
-    expect(await netEndpointDialled('chen', ROW)).toBe(ROW)
-    await hostServiceSets.write('net:chen', { at: Date.now(), set: SET, netEndpoint: SET_EP })
-    expect(await netEndpointDialled('chen', ROW)).toBe(ROW)
-    await hostServiceSets.write('net:chen', { at: Date.now(), set: SET, netEndpoint: SET_EP, movedAt: Date.now() })
-    expect(await netEndpointDialled('chen', ROW)).toBe(SET_EP)
+    expect(await netEndpointDialled('box-one', ROW)).toBe(ROW)
+    await hostServiceSets.write('net:box-one', { at: Date.now(), set: SET, netEndpoint: SET_EP })
+    expect(await netEndpointDialled('box-one', ROW)).toBe(ROW)
+    await hostServiceSets.write('net:box-one', { at: Date.now(), set: SET, netEndpoint: SET_EP, movedAt: Date.now() })
+    expect(await netEndpointDialled('box-one', ROW)).toBe(SET_EP)
     expect(await netEndpointDialled('other', ROW)).toBe(ROW)
   })
 

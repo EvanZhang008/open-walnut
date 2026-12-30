@@ -2,9 +2,9 @@
  * A silent host network link is held while walnut-net keeps the very connection it rides
  * (src/providers/net-link-hold.ts), and closed as before once walnut-net holds another one or none.
  *
- * 2026-12-11 on a shuttle's Wi-Fi: a 3 s probe closed the Mac's link to a dev box in a 19 s and a
- * 20 s outage that walnut-net's connection rode out on both machines; a redial rides that same
- * connection, so the link came back only 11 s and 9 s after the network did.
+ * On an unstable network, a short probe can close a host link during an outage that walnut-net's
+ * connection rides out on both machines. A redial rides that same connection, so closing the link
+ * gains nothing and only makes it come back later than the network does.
  */
 import { describe, expect, it } from 'vitest'
 import { NET_HOLD_HEARD_MS, NET_HOLD_MAX_SILENT_MS, NET_HOLD_POLL_MS, NET_WAKE_SILENT_MAX_MS, holdEndCloses, holdSilentNetLink, type NetHoldDeps } from '../../src/providers/net-link-hold.js'
@@ -81,8 +81,8 @@ describe('holdSilentNetLink', () => {
     expect(h.elapsed()).toBeLessThan(NET_HOLD_MAX_SILENT_MS + NET_HOLD_POLL_MS) // wall-clock-ok: the harness clock, moved only by its own sleeps
   })
 
-  // 2026-12-15 03:19Z: after a wake the link answered nothing for 30 s on a connection walnut-net
-  // still named; walnut-net dials every member fresh after a sleep, so that is the old one.
+  // After a wake the link can stay silent on a connection walnut-net still names; walnut-net dials
+  // every member fresh after a sleep, so that connection is the old one and the hold must be short.
   it('after a wake (capAt), a connection walnut-net still keeps is held only until the bound', async () => {
     const h = harness([7])
     const end = await holdSilentNetLink({ ...h.deps, capAt: 1_000_000 + NET_WAKE_SILENT_MAX_MS })

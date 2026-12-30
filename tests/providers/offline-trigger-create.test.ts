@@ -4,9 +4,9 @@
  * record is a hold that is on, with its def) and journals what the server needs to
  * store it under the same id.
  *
- * Why: on 2026-11-03 a lead had to send a review request at 9:07 the next morning
- * while the Mac's server was down; trigger_create needed the server, so it wrote the
- * to-do into a file and waited. Real files for the host's copy and journal; the
+ * Why: a session must be able to schedule timed work while the Mac's server is down.
+ * If trigger_create needed the server, the work would have no trigger until the
+ * server came back. Real files for the host's copy and journal; the
  * daemon's trigger table is a fake with the daemon's own def check.
  */
 import { describe, it, expect, afterEach } from 'vitest'
@@ -26,7 +26,7 @@ const TASK = 'mlead000-0c01'
 const OTHER_TASK = 'mpeer000-0c02'
 const DONE_TASK = 'mdone000-0c03'
 const SID = 'eeeeeeee-3333-4333-8333-333333333333'
-const BASE = { run: 'bash ~/.open-walnut/triggers/review/check.sh', every: '5m', prompt: 'Send the review request now.', description: 'Checks the clock every 5 minutes; at 9:07 the session sends the review request.' }
+const BASE = { run: 'bash ~/.open-walnut/triggers/garden/check.sh', every: '5m', prompt: 'Water the garden beds now.', description: 'Reads the soil sensor every 5 minutes; when the soil is dry the session waters the garden beds.' }
 
 /** The v2 kinds a current Mac drains (it names them in offline.drain). */
 const KINDS = ['task-fields']
@@ -106,7 +106,7 @@ describe('trigger_create on a host while its Walnut is away', () => {
       kind: 'op', op: 'trigger_create', callerSid: SID,
       // Decided here, all of it: the server stores what this host runs.
       args: {
-        id: r.id, run: BASE.run, prompt: BASE.prompt, description: BASE.description, name: 'Checks the clock',
+        id: r.id, run: BASE.run, prompt: BASE.prompt, description: BASE.description, name: 'Reads the soil sensor',
         every: 300_000, session: TASK, host: 'devbox', cwd: '/work/session-cwd', timeoutSeconds: 300, maxFiresPerDay: 0,
       },
       trigger: {

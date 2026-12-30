@@ -53,7 +53,7 @@ describe('paced send gate', () => {
     expect(() => gate.admit(manifest, { what: 'gateway-result', first: true, stallMs: 1, maxMs: 1 })).toThrow(PacedFrameTooSlowError)
     // A whole part's frame as it goes, its command's fields included (the last part carries the most).
     const frame = JSON.stringify({
-      id: 123456, cmd: 'fs.writePart', path: '/home/someone/.local/state/open-walnut/tasks/0a650170-01ec-5089-aede-2894d37fe723/incoming/a-long-file-name.tar.gz',
+      id: 123456, cmd: 'fs.writePart', path: '/home/someone/.local/state/open-walnut/tasks/ab0003cd-1111-5111-a111-000000000003/incoming/a-long-file-name.tar.gz',
       offset: 987654321, data: Buffer.alloc(MAX_UPLOAD_FRAME_BYTES, 7).toString('base64'), final: true, size: 1987654321,
       sha256: 'f'.repeat(64), private: true, attempt: 'a'.repeat(32), traceId: 'abcdef12',
     })

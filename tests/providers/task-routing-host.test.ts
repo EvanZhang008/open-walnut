@@ -120,8 +120,8 @@ describe('host-local routing policy from the receiving host slice', () => {
 
   it('a person\'s words lead his line and the rule follows them; an agent\'s line is led by it', async () => {
     const f = fixture();
-    await f.host.deliverHuman(home, mainSid, 'Which account does the gamma deploy use?', 'qm-his');
-    expect(f.writes[0].text).toBe(`Which account does the gamma deploy use?\n\n${policy}`);
+    await f.host.deliverHuman(home, mainSid, 'Which shelf does the seed list sit on?', 'qm-his');
+    expect(f.writes[0].text).toBe(`Which shelf does the seed list sit on?\n\n${policy}`);
     // His words that already end with the formal rule are not given a second copy.
     f.host.configure({ ...f.slice, hash: 'policy-two', sessions: [{ sid: mainSid, taskId: 'main-task', taskRoutingPolicy: policy, taskRoutingDue: 'due-two' }, { sid: workerSid, taskId: 'work-task' }] });
     await f.host.deliverHuman(home, mainSid, `Words.\n\n${policy}`, 'qm-his-2');

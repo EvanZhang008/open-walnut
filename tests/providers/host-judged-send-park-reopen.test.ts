@@ -2,7 +2,7 @@
  * A forced message into a COMPLETE task whose host-run session's folder is gone still reopens the
  * task at send time (src/providers/host-judged-send.ts inputEdgeOnPark).
  *
- * 2026-11-25 23:17 and 11-26 01:00, the Walnut VP's forced task_sends to tasks 2a6ec4cb and fd717c01:
+ * 2026-11-25 23:17 and 11-26 01:00, the Walnut VP's forced task_sends to tasks ab0019cd and ab0156cd:
  * each parked on the removed workspace before the host took it, so its input edge (taken only once the
  * host took the lines) never ran; the redelivery after the folder came back carries 'folder-moved',
  * which reopens nothing. Each task worked on while it read COMPLETE, and the request was settled as

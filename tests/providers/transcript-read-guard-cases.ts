@@ -243,7 +243,7 @@ ls -la --time-style=long-iso $S | cut -c1-110; echo; ls $Q; date -u +%H:%M:%SZ`,
   [`head -c 2000 ~/.claude/projects/-home-u-work-app/0b7e2c51-1111-4222-8333-944455556666/subagents/agent-a1.jsonl`, false],
   [`cat ~/.claude/projects/-home-u-work-app/0b7e2c51-1111-4222-8333-944455556666/tool-results/bx1.txt`, false],
   [`cat "${HOME}/.claude/projects/$P/$SID.jsonl"`, false],
-  [`cat ~/.open-walnut/org/threads/mxnf3qsb-cea0.json`, false],
+  [`cat ~/.open-walnut/org/threads/mab132cd-a132.json`, false],
   [`cd ${P}/-home-u-work-app && cat 0b7e2c51.jsonl`, false],
   // Allowed: names, sizes and counts only.
   [`ls -la ${P}/`, false],

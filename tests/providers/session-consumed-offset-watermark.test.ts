@@ -2,7 +2,7 @@
  * P3 consumed-offset watermark — positional replay arbitration replacing the
  * resultEmitted boolean as the authoritative replay guard.
  *
- * The incident-C failure (10e7df54) this makes structurally impossible:
+ * The incident-C failure this makes structurally impossible:
  *   1. phase-drift reconciler GUESSES the task phase during a disconnect
  *   2. attachToExisting seeds resultEmitted=true from that lying proxy
  *   3. daemon replays the turn — the REAL, never-processed result hits

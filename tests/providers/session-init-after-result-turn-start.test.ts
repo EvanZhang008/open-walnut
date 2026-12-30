@@ -1,19 +1,19 @@
 /**
- * INCIDENT ed347bde (2026-08-05) — "Idle + completed while the CLI is streaming".
+ * Regression: "Idle + completed while the CLI is streaming".
  *
- * Shape (5th of the status-mismatch family, production timeline, UTC):
- *   18:27:21  user sends            → phase IN_PROGRESS, process_status running
- *   18:27:48  user sends AGAIN      → mid-turn stdin injection into the live turn
- *   18:27:50.492 previous turn's `result` → runner sets _processStatus='idle'
- *   18:27:50.620 CLI IMMEDIATELY starts the queued turn — visible ONLY as a system
- *                `init` line. It never went idle, so NO
- *                session_state_changed{running} was emitted and the existing
- *                turn-start pullback (wired to the state-running branch) never fired.
- *   18:27:51.297 the server's SESSION_RESULT handler (≈800ms enrichment latency)
- *                flips the phase → NEED_ACTION.
- *   ⇒ badge Idle + task row completed/attention for ~44s while the CLI streamed.
- *      185 same-shape divergences were logged that day; the snapshot shadow layer
- *      logged {projected:'running', actual:'idle'} — the projection knew the truth.
+ * Shape (one of the status-mismatch family, in order):
+ *   1. first send              → phase IN_PROGRESS, process_status running
+ *   2. second send, mid-turn   → stdin injection into the live turn
+ *   3. previous turn's `result` → runner sets _processStatus='idle'
+ *   4. the CLI IMMEDIATELY starts the queued turn, visible ONLY as a system
+ *                `init` line. It never goes idle, so NO
+ *                session_state_changed{running} is emitted and a turn-start
+ *                pullback wired only to the state-running branch never fires.
+ *   5. the server's SESSION_RESULT handler, delayed by enrichment latency,
+ *                flips the phase → NEED_ACTION after the new turn has started.
+ *   ⇒ badge Idle + task row completed/attention while the CLI streams.
+ *      The snapshot shadow layer sees {projected:'running', actual:'idle'}:
+ *      the projection has the correct state.
  *
  * Two coordinated fixes on the legacy event path, both exercised here through the
  * REAL handleStreamLine:
@@ -172,9 +172,9 @@ afterEach(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {})
 })
 
-describe('init-after-result is a turn-start edge (incident ed347bde)', () => {
+describe('init-after-result is a turn-start edge (incident ab0152cd)', () => {
   it('INCIDENT SHAPE: result → init (no state-running) leaves the session RUNNING + task IN_PROGRESS, and the late result flip is skipped', async () => {
-    const sid = 'sess-ed347bde'
+    const sid = 'sess-ab0152cd'
     const taskId = await taskInPhase('IN_PROGRESS')
     const session = makeRunningSession(taskId, sid)
     liveSession = session as unknown as { turnGen: number }
@@ -217,7 +217,7 @@ describe('init-after-result is a turn-start edge (incident ed347bde)', () => {
   })
 
   it('the NEW turn\'s own result (current gen) still flips NEED_ACTION normally', async () => {
-    const sid = 'sess-ed347bde-2'
+    const sid = 'sess-ab0152cd-2'
     const taskId = await taskInPhase('IN_PROGRESS')
     const session = makeRunningSession(taskId, sid)
     liveSession = session as unknown as { turnGen: number }

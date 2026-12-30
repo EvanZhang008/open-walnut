@@ -32,17 +32,17 @@ describe('offline host: a write nothing could take is held for the server', () =
   it('a message is queued once per call: a retry of the same call is answered from the first record', () => {
     const h = journalHost(journalTmpDir(), { now: T0 }, { drains: DRAINS })
     h.host.configure(jslice())
-    const first = h.host.holdWrite(JHOME, SID_A, 'tools.call', send({ task: 'msjfj3no', message: 'The CR is out' }, 'oc-abcdef12_3456'))
+    const first = h.host.holdWrite(JHOME, SID_A, 'tools.call', send({ task: 'mab098cd', message: 'The CR is out' }, 'oc-abcdef12_3456'))
     expect(first).toMatchObject({ ok: true, result: { queued: true, held: true, op: 'task_send', messageId: 'qm-host-abcdef12-3456' } })
     expect(String((first as { result: { outcome: string } }).result.outcome)).toContain('Do NOT resend')
-    const again = h.host.holdWrite(JHOME, SID_A, 'tools.call', send({ task: 'msjfj3no', message: 'The CR is out' }, 'oc-abcdef12_3456'))
+    const again = h.host.holdWrite(JHOME, SID_A, 'tools.call', send({ task: 'mab098cd', message: 'The CR is out' }, 'oc-abcdef12_3456'))
     expect(again).toMatchObject({ ok: true, result: { queued: true, messageId: 'qm-host-abcdef12-3456' } })
     const held = h.journal.records(JHOME).filter((r) => r.kind === 'op')
     expect(held).toHaveLength(1)
     // The caller's call id, verbatim: the Mac replays under it, so the caller's own retry meets it.
-    expect(held[0]).toMatchObject({ op: 'task_send', callerSid: SID_A, opId: 'held-abcdef12-3456', callId: 'oc-abcdef12_3456', args: { task: 'msjfj3no', messageId: 'qm-host-abcdef12-3456' } })
+    expect(held[0]).toMatchObject({ op: 'task_send', callerSid: SID_A, opId: 'held-abcdef12-3456', callId: 'oc-abcdef12_3456', args: { task: 'mab098cd', messageId: 'qm-host-abcdef12-3456' } })
     // Another call is another message.
-    expect(h.host.holdWrite(JHOME, SID_A, 'tools.call', send({ task: 'msjfj3no', message: 'And merged' }, 'oc-99999999_0000'))).toMatchObject({ ok: true })
+    expect(h.host.holdWrite(JHOME, SID_A, 'tools.call', send({ task: 'mab098cd', message: 'And merged' }, 'oc-99999999_0000'))).toMatchObject({ ok: true })
     expect(h.journal.records(JHOME).filter((r) => r.kind === 'op')).toHaveLength(2)
   })
 
@@ -51,7 +51,7 @@ describe('offline host: a write nothing could take is held for the server', () =
     // you asked for arrives"; the Mac holds it for the target's next message (quiet-notes.ts).
     const h = journalHost(journalTmpDir(), { now: T0 }, { drains: DRAINS })
     h.host.configure(jslice())
-    const quiet = h.host.holdWrite(JHOME, SID_A, 'tools.call', send({ to: 'msjfj3no', text: 'FYI: the build is green', wake: false }, 'oc-quiet123_0001'))
+    const quiet = h.host.holdWrite(JHOME, SID_A, 'tools.call', send({ to: 'mab098cd', text: 'FYI: the build is green', wake: false }, 'oc-quiet123_0001'))
     const r = (quiet as { ok: true; result: { outcome: string; next: string; messageId: string } }).result
     expect(quiet).toMatchObject({ ok: true, result: { queued: true, held: true, op: 'task_send', messageId: 'qm-host-quiet123-0001' } })
     expect(r.outcome).toContain('waits to ride its target\'s next message')
@@ -59,9 +59,9 @@ describe('offline host: a write nothing could take is held for the server', () =
     expect(r.outcome).not.toContain('delivers this message')
     expect(r.next).toBe('Nothing to wait for: no reply comes back.')
     // Its retry reads the same; a forced or ordinary send keeps the delivery words.
-    const again = h.host.holdWrite(JHOME, SID_A, 'tools.call', send({ to: 'msjfj3no', text: 'FYI: the build is green', wake: false }, 'oc-quiet123_0001'))
+    const again = h.host.holdWrite(JHOME, SID_A, 'tools.call', send({ to: 'mab098cd', text: 'FYI: the build is green', wake: false }, 'oc-quiet123_0001'))
     expect((again as { result: { duplicate?: boolean; next: string } }).result).toMatchObject({ duplicate: true, next: 'Nothing to wait for: no reply comes back.' })
-    for (const args of [{ to: 'msjfj3no', text: 'Rerun it', wake: false, force: true, reason: 'it must act again' }, { to: 'msjfj3no', text: 'Rerun it' }]) {
+    for (const args of [{ to: 'mab098cd', text: 'Rerun it', wake: false, force: true, reason: 'it must act again' }, { to: 'mab098cd', text: 'Rerun it' }]) {
       const loud = (h.host.holdWrite(JHOME, SID_A, 'tools.call', send(args)) as { result: { outcome: string; next: string } }).result
       expect(loud.outcome).toContain('delivers this message')
       expect(loud.next).toContain('A reply you asked for arrives')

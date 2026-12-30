@@ -149,7 +149,7 @@ describe('claude transcript', () => {
 });
 
 describe('codex rollout', () => {
-  const CID = '01a1326c-f449-75a3-a614-a0a0bbcde579';
+  const CID = 'ab0002cd-1111-7111-a111-000000000002';
   function count(total: number, last: Record<string, number>, at: string) {
     return { timestamp: at, type: 'event_msg', payload: { type: 'token_count', info: {
       total_token_usage: { total_tokens: total }, last_token_usage: last } } };
@@ -251,7 +251,7 @@ describe('opencode export and engines without usage', () => {
 // day it was written, so the buckets split once more by that day.
 describe('day split (byDay)', () => {
   const LA = { timeZone: 'America/Los_Angeles' };
-  const CID = '01a1326c-f449-75a3-a614-a0a0bbcde579';
+  const CID = 'ab0002cd-1111-7111-a111-000000000002';
   const days = (scan: { buckets: { day?: string; responses: number }[] }) =>
     scan.buckets.map(b => [b.day ?? null, b.responses]).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
   function count(total: number, at: string | undefined) {

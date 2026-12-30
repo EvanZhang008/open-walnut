@@ -163,7 +163,7 @@ describe('the rule set', () => {
   })
 })
 
-describe('real foreground input (2026-11-09: cliclick on a Mac whose person was watching a video)', () => {
+describe('real foreground input (a tool such as cliclick takes over the pointer and keyboard of a screen in use)', () => {
   const INPUT_REFUSAL = /^Walnut refused this command: it would send real input \((.+?)\) to the screen of (this|another) machine/
   const OVER_SSH = /to the screen of another machine over ssh/
   describe.each(SHELLS)('the hook under %s', (shell) => {

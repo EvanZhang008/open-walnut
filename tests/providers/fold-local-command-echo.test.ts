@@ -12,7 +12,7 @@ import { describe, it, expect } from 'vitest'
 import { foldLines, assembleSnapshot } from '../../src/providers/daemon-fold.js'
 import { CLI_LOCAL_COMMAND_ECHO, foldSessionTail, isRealUserLine } from '../../src/core/session-reconcile.js'
 
-const sid = '36e77f8a-9251-4e5d-adf0-b79a0dc128c3'
+const sid = 'ab0024cd-1111-4111-a111-000000000024'
 const line = (o: unknown) => JSON.stringify(o)
 // The exact lines the CLI printed for: one turn, then a live model change (recorded 2026-11-05).
 const turn = [

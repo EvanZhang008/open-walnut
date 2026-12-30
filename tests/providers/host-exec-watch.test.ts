@@ -2,14 +2,14 @@
  * The run-time watch of host_exec on a Mac (src/providers/host-exec-watch.ts): a job found idle
  * at a dialog that is its own is stopped, and a healthy job never is.
  *
- * 2026-11-03, on a user's Mac: `security show-keychain-info` sat at a SecurityAgent password
- * dialog, and `du -sk ~/Library/Caches` sat for 7 minutes at 0.01 s of CPU while tccd showed a
- * permission dialog on her screen. Two reviews of the watch found it could stop healthy jobs: any
- * SecurityAgent stopped any idle job (the owner unlocking a System Settings pane would stop
- * `python3 -m http.server`, `ssh -N`, `simctl bootstatus`), a tccd prompt of the daemon (every
- * local session is its child) stopped every idle job, `pid=412` matched `pid=4123`; and every job
- * ran `ps -A` and `log show` on its own every 20 s. Every probe here is injected: no `ps`, no
- * `log`, no tccd.
+ * A keychain command can wait at a SecurityAgent password dialog, and a command that reads a
+ * protected folder can wait at a tccd permission dialog, both using almost no CPU. Healthy jobs can
+ * be idle too, so the dialog must belong to the job: a SecurityAgent dialog counts only for a
+ * keychain program (the owner unlocking a System Settings pane must not stop
+ * `python3 -m http.server`, `ssh -N`, `simctl bootstatus`), a tccd prompt counts only when its
+ * accessing process is in the job (every local session is a child of the daemon), and `pid=412`
+ * must not match `pid=4123`. One watcher serves all jobs, so `ps -A` and `log show` do not run once
+ * per job. Every probe here is injected: no `ps`, no `log`, no tccd.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {

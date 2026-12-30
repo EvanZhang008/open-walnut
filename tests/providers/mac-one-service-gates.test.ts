@@ -1,6 +1,6 @@
 /**
  * What keeps the one Walnut service off a Mac unless the experiment macos_one_service is on, and off
- * places that are not this Walnut's (review round 1 of the macOS one-service change):
+ * places that are not this Walnut's:
  *   - the mode decision's system gate (one-service-mode.ts wantedNow asks one-service-targets.ts
  *     servePlatformWhy with the flag): a Mac with the flag off is never asked, on either link;
  *   - (the host network path's check of the probed target: daemon-net-update-mode.test.ts);
@@ -192,29 +192,29 @@ describe('a Mac\'s shared daemon dir', () => {
   const base = { system: 'darwin' as const, isolation: 'shared', ownSet: false, dir: '/tmp/open-walnut', home: '/Users/me/.open-walnut', now: NOW }
   // A serves record names each Walnut by its key, never its path.
   const ME = walnutKeyOf(base.home)
-  const CHEN = walnutKeyOf('/Users/chen/.open-walnut')
+  const ALICE = walnutKeyOf('/Users/alice/.open-walnut')
 
   it('another Walnut served lately: refused, saying so', async () => {
-    const why = await sharedMacSlotWhy({ ...base, serves: serves({ [CHEN]: NOW - 1000, [ME]: NOW }), run: async () => '' })
+    const why = await sharedMacSlotWhy({ ...base, serves: serves({ [ALICE]: NOW - 1000, [ME]: NOW }), run: async () => '' })
     expect(why).toMatch(/\(\/tmp\/open-walnut\) serves another Walnut; Walnut puts nothing of its own there/)
   })
 
   it('only this Walnut, one of its own servers there, or one long gone: allowed; a server naming no home is not known to be ours', async () => {
     expect(await sharedMacSlotWhy({ ...base, serves: serves({ [ME]: NOW }), run: async () => '' })).toBeNull()
-    expect(otherWalnuts(serves({ [ME]: NOW, [CHEN]: NOW }), base.home, NOW, [CHEN])).toEqual([])
+    expect(otherWalnuts(serves({ [ME]: NOW, [ALICE]: NOW }), base.home, NOW, [ALICE])).toEqual([])
     expect(await sharedMacSlotWhy({ ...base, serves: serves({ '-': NOW }), run: async () => '' })).toMatch(/serves another Walnut/)
-    expect(otherWalnuts(serves({ [CHEN]: NOW - 4 * 24 * 3600_000 }), base.home, NOW)).toEqual([])
+    expect(otherWalnuts(serves({ [ALICE]: NOW - 4 * 24 * 3600_000 }), base.home, NOW)).toEqual([])
   })
 
   it('no hello: the dir\'s serves record decides; none at all (nobody ever served it) is free; no answer is no proof', async () => {
-    const file = JSON.stringify(serves({ [CHEN]: NOW }))
+    const file = JSON.stringify(serves({ [ALICE]: NOW }))
     expect(await sharedMacSlotWhy({ ...base, serves: null, run: async (c) => (c.includes('daemon.serves.json') ? file : '') })).toMatch(/another Walnut/)
     expect(await sharedMacSlotWhy({ ...base, serves: null, run: async () => '' })).toBeNull()
     expect(await sharedMacSlotWhy({ ...base, serves: null, run: async () => { throw new Error('link down') } })).toMatch(/could not be read/)
   })
 
   it('Linux, a test server, or this Walnut\'s own set dir: never refused', async () => {
-    const other = serves({ [CHEN]: NOW })
+    const other = serves({ [ALICE]: NOW })
     for (const over of [{ system: 'linux' as const }, { isolation: 'isolated' }, { ownSet: true }]) {
       expect(await sharedMacSlotWhy({ ...base, ...over, serves: other, run: async () => '' })).toBeNull()
     }
@@ -224,7 +224,7 @@ describe('a Mac\'s shared daemon dir', () => {
     const c = new DaemonConnection('shared-mac', { hostname: 'shared-mac.example.test', user: 'me' })
     const p = priv(c)
     p._remoteSystem = 'darwin'
-    p._daemonServes = serves({ [CHEN]: Date.now() })
+    p._daemonServes = serves({ [ALICE]: Date.now() })
     const exec = vi.spyOn(p, 'sshExec').mockResolvedValue('')
     await expect(p.deployDaemon()).rejects.toThrow(/serves another Walnut/)
     expect(exec).not.toHaveBeenCalled()

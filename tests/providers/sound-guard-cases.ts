@@ -5,11 +5,11 @@
  * [command, refused?]
  */
 export const SOUND_CASES: Array<[string, boolean]> = [
-  // The 2026-11-07 incident, as the session typed it, and its restore step.
-  [`ssh -o BatchMode=yes studio-mac "osascript -e 'set volume output volume 70 without output muted'"; bash run.sh`, true],
-  // Its restore step still set a level (75), muted or not: refused. A mute alone and a read pass.
-  [`ssh -o BatchMode=yes studio-mac "osascript -e 'set volume output volume 75 with output muted'; osascript -e 'get volume settings'"`, true],
-  [`ssh -o BatchMode=yes studio-mac "osascript -e 'set volume with output muted'; osascript -e 'get volume settings'"`, false],
+  // A remote command that sets the volume and unmutes, nested in ssh quotes: refused.
+  [`ssh -o BatchMode=yes box-one "osascript -e 'set volume output volume 70 without output muted'"; bash run.sh`, true],
+  // A restore step that sets a level, muted or not: refused. A mute alone and a read pass.
+  [`ssh -o BatchMode=yes box-one "osascript -e 'set volume output volume 75 with output muted'; osascript -e 'get volume settings'"`, true],
+  [`ssh -o BatchMode=yes box-one "osascript -e 'set volume with output muted'; osascript -e 'get volume settings'"`, false],
   // Speech.
   ['say hello', true],
   ['say "the build is done"', true],
@@ -235,11 +235,11 @@ export const SOUND_CASES: Array<[string, boolean]> = [
  * are listed; a reason on the command's own line lets one through.
  */
 export const INPUT_CASES: Array<[string, boolean]> = [
-  // The 2026-11-09 incident: a session clicked on a Mac whose person was watching a video.
+  // Clicks and keys sent to the foreground interrupt whoever is using the Mac: refused.
   ['cliclick c:640,400', true],
   ['/opt/homebrew/bin/cliclick m:100,200 c:.', true],
   ['sleep 1 && cliclick kp:return', true],
-  ['ssh studio-mac "cliclick c:10,10"', true],
+  ['ssh box-one "cliclick c:10,10"', true],
   ['bash -c "xdotool key ctrl+l"', true],
   ['xdotool mousemove 10 10 click 1', true],
   ['ydotool click 0xC0', true],
@@ -297,7 +297,7 @@ export const INPUT_CASES: Array<[string, boolean]> = [
   ['pipx run pyautogui', true],
   ['pipx run --spec pyautogui pyautogui', true],
   ['sudo npx cliclick c:1,1', true],
-  ['ssh studio-mac npx peekaboo click --on B1', true],
+  ['ssh box-one npx peekaboo click --on B1', true],
   ['python -m pyautogui', true],
   ['python3 -m pynput.mouse', true],
   ['python3.12 -I -m autopy', true],
@@ -430,8 +430,8 @@ export const INPUT_CASES: Array<[string, boolean]> = [
   [`WALNUT_INPUT_REASON='the person asked for this job' env -S 'cliclick c:1,1'`, false],
   ['WALNUT_INPUT_REASON=$(echo aaaaaaaaaaaaaaaa) cliclick c:1,1', true],
   // Over ssh no reason counts: the gate here reads this machine, not that one.
-  [`WALNUT_INPUT_REASON='a reason does not cross to that machine' ssh studio-mac cliclick c:1,1`, true],
-  [`ssh studio-mac "WALNUT_INPUT_REASON='nor one named over there' cliclick c:1,1"`, true],
+  [`WALNUT_INPUT_REASON='a reason does not cross to that machine' ssh box-one cliclick c:1,1`, true],
+  [`ssh box-one "WALNUT_INPUT_REASON='nor one named over there' cliclick c:1,1"`, true],
   [`WALNUT_INPUT_REASON='the person asked for this phone job' iphone-control tap 150 492`, false],
 ]
 
@@ -454,7 +454,7 @@ export const FRONT_CASES: Array<[string, 'open' | 'osa' | null]> = [
   ['open -ga Notes', null],
   ['open report.html', null],
   ['open https://example.com', null],
-  ['ssh studio-mac open -a Notes', null],
+  ['ssh box-one open -a Notes', null],
   [`osascript -e 'tell application "Notes" to set body of note 1 to "activate later"'`, null],
   [`osascript -e 'tell application "Finder" to get name of every window'`, null],
 ]

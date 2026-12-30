@@ -34,7 +34,7 @@ import { interruptedWaits, noteInterruptedWait, resetInterruptedWaitsForTest } f
 const SID = 'injected-line-opener-sid'
 const TASK = 'task-opener-1'
 const kit = createEnvelopeKit()
-const lead = { title: 'Lead', shortId: '0b253ffe', sessionId: '0b253ffe-1d5f-445d-aada-a7b5b5fb5a14', taskId: 'lead-1', host: 'local' }
+const lead = { title: 'Lead', shortId: '0000a001', sessionId: '0000a001-0000-4000-8000-000000000001', taskId: 'lead-1', host: 'local' }
 const PEER = kit.buildPeerWrapper('Hold your build.', lead, { title: 'Hold the build' })
 const REPLY = kit.buildReplyDeliveryText({ id: 'rq-abc123', preview: 'is the build fine?' } as never, lead, 'yes, all green')
 

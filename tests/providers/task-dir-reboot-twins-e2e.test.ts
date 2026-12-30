@@ -147,7 +147,7 @@ describe.skipIf(!BUN)('task directory across a reboot: standalone daemon (bun)',
     root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-task-dir-reboot-')))
     fs.mkdirSync(gitHome())
     const p = paths()
-    const taskId = '7f35f6b1-0000-4000-8000-000000000001'
+    const taskId = 'ab0047cd-0000-4000-8000-000000000001'
     const taskDir = path.join(p.taskRoot, taskId)
 
     await boot()
