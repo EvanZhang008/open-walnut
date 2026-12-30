@@ -156,8 +156,9 @@ enum TimelineRowContent {
     /// bubble hugs its content like the SwiftUI original.
     /// `added`: the long-press item that shows or hides what Walnut added to this
     /// message (`TimelineTurnFold`), nil when there is none to offer.
+    /// `reactions`: the emoji hanging under it (`MessageReactionLook`), their room in the row's height.
     case userBubble(text: NSAttributedString, textSize: CGSize, failed: Bool, pending: Bool,
-                    added: TimelineAddedMenu? = nil)
+                    added: TimelineAddedMenu? = nil, reactions: [MessageReaction] = [])
     case peerMessage(PeerMessageDescription)
     /// Undelivered-send row under a failed bubble. `notice` non-nil = an
     /// automatic retry is still pending ("Waiting for Mac… retrying"); nil =
@@ -371,7 +372,7 @@ extension TimelineRowContent {
         case .text(let attributed):
             hasher.combine(attributed.string)
             Self.combineLinks(of: attributed, into: &hasher)
-        case .userBubble(let text, _, let failed, let pending, let added):
+        case .userBubble(let text, _, let failed, let pending, let added, let reactions):
             hasher.combine(text.string)
             Self.combineLinks(of: text, into: &hasher)
             hasher.combine(failed)
@@ -379,6 +380,7 @@ extension TimelineRowContent {
             // Drawn in the long-press menu (its title flips Show/Hide) under an
             // unchanged id and height: without it the cell would keep the old menu.
             hasher.combine(added)
+            hasher.combine(reactions)
         case .peerMessage(let description):
             hasher.combine(description.sender)
             hasher.combine(description.title)

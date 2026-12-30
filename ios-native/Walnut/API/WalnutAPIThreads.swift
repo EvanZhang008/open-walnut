@@ -128,6 +128,8 @@ struct OrgThreadMessage: Codable, Equatable, Identifiable {
     /// The question his words answer, by whichever of them says it (server same-question.ts answeredAsk).
     var asked: String? { answers?.ask_id ?? repick?.askId ?? onQuestion?.askId ?? took?.askId }
     struct Repick: Codable, Equatable { let was: String; let options: [String]; var askId: String? = nil }
+    /// The emoji the node put on it in place of a written answer (additive): drawn under his words, never a state.
+    var reactions: MessageReactions? = nil
     /// The phone's own: the row it took over on the card (`OrgThreadSent`), whose place and view it keeps.
     var drawnAs: String? = nil
     var drawnId: String { drawnAs ?? id }

@@ -83,7 +83,7 @@ final class WalnutAddedTests: XCTestCase {
 
     private func bubbleRow(_ rows: [TimelineRow]) -> (text: String, menu: TimelineAddedMenu?)? {
         for row in rows {
-            if case .userBubble(let text, _, _, _, let menu) = row.content { return (text.string, menu) }
+            if case .userBubble(let text, _, _, _, let menu, _) = row.content { return (text.string, menu) }
         }
         return nil
     }

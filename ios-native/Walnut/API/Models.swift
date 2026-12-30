@@ -267,6 +267,9 @@ struct ChatMessage: Codable, Identifiable, Equatable {
     /// User rows (additive 2026-12-29, server `sessions/line-taken.ts`): the row brought the report of a task
     /// this session handed work to. Voice mode reads the answer to it aloud. nil on an older server.
     var taskReport: Bool? = nil
+    /// His own rows (additive): the emoji the agent put on this message in place of a written answer.
+    /// Drawn under his bubble, never read as a state. nil with none and on an older server.
+    var reactions: MessageReactions? = nil
 
     /// The bubble's long-press item that shows or hides what Walnut added to this
     /// message (set by `TimelineTurnFold` on the copy it draws; never on the wire).
@@ -313,7 +316,7 @@ struct ChatMessage: Codable, Identifiable, Equatable {
         case thinkingText, inputPreview, detailRef, inFlight, answeredBy, isError
         case messageId, sentBy, added, textWithoutContext, injectedAfter, injectedBefore, sentTo
         case about, aboutTagged, walnutMessageId, saidFor, saidInstead, saidParts, opensTurn, thread, hidden, cards
-        case taskReport
+        case taskReport, reactions
     }
 
     init(id: String, role: String, text: String, createdAt: String, kind: Kind?, source: String? = nil,
@@ -1445,6 +1448,8 @@ struct SessionTranscript: Codable {
         var opensTurn: Bool? = nil
         /// User rows (additive 2026-12-29). See `ChatMessage.taskReport`.
         var taskReport: Bool? = nil
+        /// User rows (additive). See `ChatMessage.reactions`.
+        var reactions: MessageReactions? = nil
         /// Rich reads, assistant text rows: the lines Walnut left out of the reply
         /// (additive 2026-11-25). See `ChatMessage.hidden`.
         var hidden: String? = nil
@@ -1461,7 +1466,8 @@ struct SessionTranscript: Codable {
              walnutMessageId: String? = nil, saidFor: String? = nil, saidInstead: [String]? = nil,
              saidParts: [SaidPart]? = nil,
              opensTurn: Bool? = nil, taskReport: Bool? = nil, thread: ReplyThread? = nil,
-             hidden: String? = nil, cards: [ReplyCardPlace]? = nil) {
+             hidden: String? = nil, cards: [ReplyCardPlace]? = nil,
+             reactions: MessageReactions? = nil) {
             self.role = role
             self.text = text
             self.timestamp = timestamp
@@ -1491,6 +1497,7 @@ struct SessionTranscript: Codable {
             self.thread = thread
             self.hidden = hidden
             self.cards = cards
+            self.reactions = reactions
         }
     }
 

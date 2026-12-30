@@ -632,10 +632,10 @@ final class TimelineCollectionController: UIViewController {
         switch row.content {
         case .text(let text):
             (cell as? TimelineTextCell)?.configure(text: text, delegate: self)
-        case .userBubble(let text, let size, let failed, let pending, let added):
+        case .userBubble(let text, let size, let failed, let pending, let added, let reactions):
             (cell as? TimelineUserBubbleCell)?.configure(
                 text: text, textSize: size, failed: failed, pending: pending,
-                messageID: messageID(fromRowID: row.id), added: added, delegate: self
+                messageID: messageID(fromRowID: row.id), added: added, reactions: reactions, delegate: self
             )
         case .code(let block):
             (cell as? TimelineCodeCell)?.configure(block, delegate: self)

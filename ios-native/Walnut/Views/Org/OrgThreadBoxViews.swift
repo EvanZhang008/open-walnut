@@ -664,6 +664,7 @@ struct OrgThreadBoxRow: View {
                             let named = later?.title != nil || box.messages.prefix { $0.id != m.id }.contains { place?.later[$0.id]?.title != nil }
                             OrgHisWords(message: m, titled: top.title != nil || named)
                         }
+                        MessageReactionChips(reactions: m.reactions)
                     }
                 }
             } else {
@@ -916,6 +917,7 @@ struct OrgThreadBubble: View {
                 .background(Theme.Chat.userBubble, in: Theme.Radius.shape(Theme.Radius.chatBubble))
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
+                .wearing(message.reactions)
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("org.thread.box.bubble")

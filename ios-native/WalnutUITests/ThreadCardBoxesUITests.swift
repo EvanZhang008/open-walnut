@@ -83,6 +83,7 @@ final class ThreadCardBoxesUITests: XCTestCase {
             var m: [String: Any] = ["id": Self.pairQuestions[i], "at": ats[i].0, "text": asks[i], "via": "chat",
                                     "answer": ["text": answers[i], "at": ats[i].1]]
             if i > 0 { m["readsNothing"] = true }
+            if i == 0 { m["reactions"] = [["emoji": "\u{1F44D}", "at": ats[i].1]] }
             if let r = state.readAt(Self.pairQuestions[i]) { m["readAt"] = r }
             return m
         }
@@ -257,6 +258,9 @@ final class ThreadCardBoxesUITests: XCTestCase {
         XCTAssertTrue(poll(10) { inside(pair, "org.thread.box.answer").count == 2 }, "the card does not draw two answer boxes")
         XCTAssertEqual(inside(pair, "org.thread.box.ack").count, 2, "each box has its own Acknowledge")
         XCTAssertEqual(inside(pair, "org.thread.box.bubble").count, 2, "his words are in their boxes")
+        // In a bubble it is read with his words, under plain words on its own.
+        let reacted = pair.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Reacted with \u{1F44D}"))
+        XCTAssertTrue(reacted.firstMatch.waitForExistence(timeout: 5), "the emoji on his first message is not drawn")
         let all = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Acknowledge all")).firstMatch
         XCTAssertFalse(all.exists, "a boxed card draws no Acknowledge all")
         XCTAssertFalse(inside(pair, "org.thread.conversation").firstMatch.exists, "a boxed card has no Conversation toggle")

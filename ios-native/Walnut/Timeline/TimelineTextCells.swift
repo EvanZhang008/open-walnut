@@ -169,6 +169,7 @@ final class TimelineUserBubbleCell: UICollectionViewCell {
     static let reuseID = "bubble"
     private let bubble = UIView()
     private let textView = TimelineTextView()
+    private let reactionChips = MessageReactionChipsView()
     private var textSize: CGSize = .zero
     private var messageID: String?
     private var failed = false
@@ -191,6 +192,7 @@ final class TimelineUserBubbleCell: UICollectionViewCell {
         bubble.layer.cornerCurve = .continuous
         contentView.addSubview(bubble)
         bubble.addSubview(textView)
+        contentView.addSubview(reactionChips)
         let interaction = UIContextMenuInteraction(delegate: self)
         bubble.addInteraction(interaction)
     }
@@ -199,7 +201,7 @@ final class TimelineUserBubbleCell: UICollectionViewCell {
     required init?(coder: NSCoder) { fatalError() }
 
     func configure(text: NSAttributedString, textSize: CGSize, failed: Bool,
-                   pending: Bool, messageID: String, added: TimelineAddedMenu? = nil,
+                   pending: Bool, messageID: String, added: TimelineAddedMenu? = nil, reactions: [MessageReaction] = [],
                    delegate: TimelineCellActionDelegate?) {
         textView.attributedText = text
         textView.actionDelegate = delegate
@@ -224,6 +226,9 @@ final class TimelineUserBubbleCell: UICollectionViewCell {
         bubble.layer.borderColor = failed
             ? UIColor(Theme.danger).withAlphaComponent(0.5).cgColor : nil
         bubble.alpha = pending ? 0.65 : 1
+        // Pictures alone have no bubble: the row is their reactions.
+        bubble.isHidden = text.length == 0 && !reactions.isEmpty
+        reactionChips.show(reactions)
         setNeedsLayout()
     }
 
@@ -237,6 +242,14 @@ final class TimelineUserBubbleCell: UICollectionViewCell {
         )
         textView.frame = bubble.bounds.insetBy(dx: TimelineMetrics.bubbleHPad,
                                                dy: TimelineMetrics.bubbleVPad)
+        guard !reactionChips.isHidden else { return }
+        let size = reactionChips.fitting
+        reactionChips.frame = CGRect(
+            origin: bubble.isHidden
+                ? CGPoint(x: contentView.bounds.width - TimelineMetrics.hMargin - size.width, y: TimelineMetrics.textVPad)
+                : CGPoint(x: bubble.frame.minX + MessageReactionLook.lead, y: bubble.frame.maxY - MessageReactionLook.overlap),
+            size: size
+        )
     }
 }
 

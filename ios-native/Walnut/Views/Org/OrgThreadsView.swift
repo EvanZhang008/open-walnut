@@ -2915,6 +2915,7 @@ struct OrgThreadConversation: View {
                                         .frame(maxWidth: 220, alignment: .leading)
                                         .accessibilityIdentifier("org.thread.message.image")
                                 }
+                                MessageReactionChips(reactions: m.reactions)
                             }
                         }
                     }

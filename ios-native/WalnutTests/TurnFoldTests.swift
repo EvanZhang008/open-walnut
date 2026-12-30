@@ -102,7 +102,7 @@ final class TurnFoldTests: XCTestCase {
         rows.map { row -> String in
             switch row.content {
             case .text(let s): return s.string
-            case .userBubble(let s, _, _, _, _): return s.string
+            case .userBubble(let s, _, _, _, _, _): return s.string
             case .notification(_, _, _, let body, _, _, _, _): return body.string
             case .peerMessage(let description): return description.accessibilityLabel
             case .chip(_, let text): return text

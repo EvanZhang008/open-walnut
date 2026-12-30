@@ -332,6 +332,7 @@ private struct OrgLightWaiting: View {
                 if !OrgThreadRequestTitle.isTitle(m, row.titled.title) {
                     OrgLightHisWords(message: m, time: orgBoxClock(m.at, now: now), open: his.isOpen([key])) { his.set([key], open: !his.isOpen([key])) }
                 }
+                MessageReactionChips(reactions: m.reactions)
             }
             HStack(spacing: 6) {
                 if let word = row.box.sending?.word ?? (OrgKeysBelow.owed(in: [row.box]) ? OrgKeysBelow.noReplyWords : nil) {

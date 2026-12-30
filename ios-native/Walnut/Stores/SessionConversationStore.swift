@@ -1664,6 +1664,7 @@ final class SessionConversationStore {
             row.thread = m.thread
             row.opensTurn = m.opensTurn
             row.taskReport = m.taskReport
+            row.reactions = m.reactions
             row.hidden = m.hidden
             row.cards = m.cards
             return row
@@ -1830,6 +1831,7 @@ final class SessionConversationStore {
         row.thread = m.thread
         row.opensTurn = m.opensTurn
         row.taskReport = m.taskReport
+        row.reactions = m.reactions
         row.hidden = m.hidden
         row.cards = m.cards
         return row

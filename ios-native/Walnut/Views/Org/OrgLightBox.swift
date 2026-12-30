@@ -79,6 +79,7 @@ struct OrgLightBox: View {
                     his.set([wordsKey + m.id], open: !his.isOpen([wordsKey + m.id]))
                 }
             }
+            MessageReactionChips(reactions: m.reactions)
         }
         if let question = box.asks(on: thread) {
             Text(MarkdownParser.inline(question)).font(.headline).fixedSize(horizontal: false, vertical: true)

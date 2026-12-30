@@ -486,6 +486,7 @@ final class TimelineRowBuilder {
                 ))
             }
         }
+        wear(message.reactions, on: &rows, nextID: nextID)
         if let thread = message.thread, message.failed != true {
             rows.append(threadRow(id: nextID(), thread: thread, mine: true, width: width))
         }

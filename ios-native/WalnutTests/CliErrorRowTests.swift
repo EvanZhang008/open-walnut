@@ -52,7 +52,7 @@ final class CliErrorRowTests: XCTestCase {
             let text: String
             switch row.content {
             case .text(let s): text = s.string
-            case .userBubble(let s, _, _, _, _): text = s.string
+            case .userBubble(let s, _, _, _, _, _): text = s.string
             case .notification(_, _, _, let body, let line, _, _, _): text = body.string + line
             case .richHTML(let html, _, _), .richIsland(let html, _, _): text = html
             case .chip(_, let t): text = t

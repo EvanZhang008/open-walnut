@@ -97,7 +97,7 @@ final class CliInjectedLinesTests: XCTestCase {
 
     private func bubbleTexts(_ rows: [TimelineRow]) -> [String] {
         rows.compactMap { row in
-            if case .userBubble(let text, _, _, _, _) = row.content { return text.string }
+            if case .userBubble(let text, _, _, _, _, _) = row.content { return text.string }
             return nil
         }
     }

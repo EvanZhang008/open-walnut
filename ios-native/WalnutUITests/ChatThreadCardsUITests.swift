@@ -124,10 +124,9 @@ final class ChatThreadCardsUITests: XCTestCase {
 
     private func startFixture() throws {
         var options = ChatPlaceFixtureServer.Options()
-        options.history[Self.sessionID] = [
-            ChatPlaceFixtureServer.historyRow(role: "user", text: "How long a hose, and how deep do the bulbs go?", at: Self.asked),
-            Self.reply(),
-        ]
+        var said = ChatPlaceFixtureServer.historyRow(role: "user", text: "How long a hose, and how deep do the bulbs go?", at: Self.asked)
+        said["reactions"] = [["emoji": "\u{1F44D}", "at": Self.answered]]
+        options.history[Self.sessionID] = [said, Self.reply()]
         let server = try ChatPlaceFixtureServer(options: options)
         let state = self.state
         server.extraRoutes = { method, target, body in
@@ -259,6 +258,10 @@ final class ChatThreadCardsUITests: XCTestCase {
         var app = try openChat()
         XCTAssertTrue(words(app, Self.hoseWords).waitForExistence(timeout: 30), "the reply is not in the chat")
         XCTAssertFalse(element(app, "chat.card.title.\(Self.hoseID)").exists, "a card showed before he picked cards")
+        // The emoji the agent put on his message hangs under his bubble.
+        let reaction = element(app, "message.reactions")
+        XCTAssertTrue(reaction.waitForExistence(timeout: 10), "his message shows no reaction")
+        XCTAssertEqual(reaction.label, "Reacted with \u{1F44D}")
         shot(app, "1-plain-reply")
 
         // On, as cards: the mode is saved, and the chat stays in front with each part its thread's card.

@@ -175,7 +175,10 @@ struct MessageRow: View {
                                 }
                             }
                         }
+                        .wearing(message.reactions)
                 }
+            } else {
+                MessageReactionChips(reactions: message.reactions)
             }
             if failed {
                 Button {
