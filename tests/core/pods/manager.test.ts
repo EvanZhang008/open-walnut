@@ -20,7 +20,7 @@ vi.mock('../../../src/core/task-manager.js', () => ({
   updateTaskRaw: async (id: string, edit: (t: unknown) => object | null) => { const t = w.tasks.get(id)!; const p = edit(t); if (p) w.tasks.set(id, { ...t, ...structuredClone(p) }); return { changed: !!p } },
 }))
 vi.mock('../../../src/core/pods/host.js', () => ({
-  expectPod: () => {}, unlistPodInPlugins: async () => false, markPodRow: async () => {}, bringFiles: async () => [], claudeNotReady: async () => null, whatRunsIn: async () => w.runs,
+  expectPod: () => {}, describePod: async () => {}, learnPod: async () => {}, unlistPodInPlugins: async () => false, markPodRow: async () => {}, bringFiles: async () => [], claudeNotReady: async () => null, whatRunsIn: async () => w.runs,
   podRowThere: async (n: string) => { if (w.joins && !w.rows.has(n)) w.rows.set(n, { on: true }); return w.rows.has(n) },
   connectPod: async (n: string) => w.rows.get(n)?.on === true,
   setPodRowOn: async (n: string, on: boolean) => { const r = w.rows.get(n); if (r) r.on = on },

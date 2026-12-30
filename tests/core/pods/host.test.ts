@@ -37,4 +37,37 @@ describe('its row', () => {
     await markPodRow('ctl', { backend: 'one', controller: true })
     expect(doc.writes).toBe(0)
   })
+  it('a task\'s pod that joined with no mark gets all of it, once: no server of its own, no copy of the user\'s notes', async () => {
+    doc.now = { hosts: { 'pod-a': { endpoint: 'e1', enabled: true } } }
+    await markPodRow('pod-a', { backend: 'one', task: 'a' }).catch(() => {})
+    expect(doc.now).toEqual({ hosts: { 'pod-a': { endpoint: 'e1', enabled: true, pod: { backend: 'one', task: 'a' }, server: { enabled: false }, keep: { notes: false, memory: false, attachments: false } } } })
+    await markPodRow('pod-a', { backend: 'one', task: 'a' })
+    expect(doc.writes).toBe(1)
+  })
+})
+
+describe('what a pod is, before it joins', () => {
+  it('is on its host profile, so what sets up a new machine as it connects knows its platform; its own answer is kept', async () => {
+    const { describePod } = await import('../../../src/core/pods/host.js')
+    const { readHostProfile, recordProbedFacts, probeIsStale } = await import('../../../src/core/hosts/host-profile.js')
+    const name = `pod-facts-${process.pid}`
+    await describePod(name)
+    const p = await readHostProfile(name)
+    expect(p.probed).toMatchObject({ os: { platform: 'linux' }, arch: 'x64' })
+    expect(probeIsStale(p)).toBe(true)
+    await recordProbedFacts(name, { ...p.probed!, os: { platform: 'linux', release: '6.1' }, probedAt: new Date().toISOString() }, 'm1')
+    await describePod(name)
+    expect((await readHostProfile(name)).probed!.os.release).toBe('6.1')
+  })
+  it('is forgotten with the pod, so one opened again under its name is described anew', async () => {
+    const { describePod } = await import('../../../src/core/pods/host.js')
+    const { forgetHostProfile, readHostProfile, recordProbedFacts } = await import('../../../src/core/hosts/host-profile.js')
+    const name = `pod-gone-${process.pid}`
+    await describePod(name)
+    await recordProbedFacts(name, { ...(await readHostProfile(name)).probed!, os: { platform: 'linux', release: '6.1' } }, 'm1')
+    await forgetHostProfile(name)
+    expect((await readHostProfile(name)).probed).toBeUndefined()
+    await describePod(name)
+    expect((await readHostProfile(name)).probed!.os.release).toBe('')
+  })
 })

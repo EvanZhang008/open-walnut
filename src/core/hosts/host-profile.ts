@@ -178,6 +178,15 @@ export async function updateHostProfile(host: string, mutate: (p: HostProfile) =
   return run;
 }
 
+/** The machine is gone for good and nobody picks its alias again (a task's pod). */
+export async function forgetHostProfile(host: string): Promise<void> {
+  const run = (chains.get(host) ?? Promise.resolve()).then(() => fs.rm(profilePath(host), { force: true }));
+  chains.set(host, run.catch(() => undefined));
+  await run;
+  chains.delete(host);
+  connectedBefore.delete(host);
+}
+
 /** Name the kind of machine from what the probe saw. Generic signals only. */
 export function classifyHost(facts: HostFacts): { kind: HostKind; reasons: string[] } {
   const reasons: string[] = [];

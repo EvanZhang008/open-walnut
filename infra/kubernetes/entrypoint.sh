@@ -32,7 +32,6 @@ SEEDED="$H/.walnut-seeded"
 
 log() { printf '%s walnut-pod: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 as_user() { runuser -u "$U" -- env -i HOME="$H" USER="$U" LOGNAME="$U" SHELL=/bin/bash \
-  $(grep -E '^[A-Z_]+=[^[:space:]]+$' /etc/environment 2>/dev/null) \
   LANG="${LANG:-C.UTF-8}" PATH="$H/.local/bin:/usr/local/bin:/usr/bin:/bin" bash -lc "$1"; }
 # A directory root must own, as root made it: a link, a file, or a directory of anyone else's
 # (the user can rename root's away and make their own) is moved aside, never followed or kept.

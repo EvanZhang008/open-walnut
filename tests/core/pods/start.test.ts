@@ -9,15 +9,18 @@ const state = vi.hoisted(() => ({
   opened: [] as string[],
   pod: null as Task['pod'],
   place: undefined as string | undefined,
+  placeHost: 'devbox',
+  asks: [] as unknown[],
 }))
 vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: async () => state.config }))
 vi.mock('../../../src/core/hosts/host-script.js', () => ({ runScriptOnHost: async (_h: string, i: { args: string[] }) => ({ code: 0, stdout: i.args[0].includes('/open-walnut/tasks/') ? '' : `${state.origin}\n`, stderr: '', timedOut: false, truncated: false }) }))
-vi.mock('../../../src/core/sessions/task-launch-plan.js', () => ({ resolveTaskLaunchReadOnly: async () => ({ cwd: state.place ?? `/src/marina-${Math.random()}`, host: 'devbox' }) }))
+vi.mock('../../../src/core/sessions/task-launch-plan.js', () => ({ resolveTaskLaunchReadOnly: async () => ({ cwd: state.place ?? `/src/marina-${Math.random()}`, host: state.placeHost }) }))
+vi.mock('../../../src/core/sessions/task-dir-place.js', () => ({ isFallbackFolder: async (cwd: string) => /^\/home\/w\/\.local\/state\/open-walnut\/tasks\/[^/]+$/.test(cwd) }))
 vi.mock('../../../src/core/task-manager.js', () => ({ getProjectMetadata: async () => ({ default_cwd: '/src/marina', default_host: 'devbox' }) }))
 vi.mock('../../../src/core/server-role.js', async (orig) => ({ ...(await orig<object>()), isFollower: () => false }))
 vi.mock('../../../src/core/pods/manager.js', () => ({
   backendWithRoom: async () => state.room,
-  driveOpen: async (id: string) => { state.opened.push(id) },
+  driveOpen: async (id: string, ask?: unknown) => { state.opened.push(id); state.asks.push(ask) },
   editTaskPod: async (_id: string, edit: (p: Task['pod']) => Task['pod']) => (state.pod = edit(null)),
 }))
 
@@ -28,6 +31,7 @@ const ask = (o: Record<string, unknown> = {}) => ({ taskIdPrefix: 't-1', source:
 const pod = (o: object = {}) => ({ backend: 'one', name: 'pod-t-1', state: 'opening', at: 'T', wants: 'open', ...o }) as Task['pod']
 
 beforeEach(() => {
+  state.placeHost = 'devbox'
   state.config = { experimental: { task_pods: true }, pods: { backends: [{ id: 'one', host: 'ctl' }], repos: [{ name: 'marina', url: 'git@git.example:acme/marina', instructions: 'Send a bundle.' }] } } satisfies Partial<Config>
   state.origin = 'https://git.example/acme/marina.git'
   state.room = { backend: { id: 'one', host: 'ctl' } }
@@ -67,8 +71,10 @@ describe('podStart', () => {
   })
 
   it('a worker of a lead that works in its own task directory gets a pod for the project\'s repository', async () => {
-    state.place = '/home/w/.local/state/open-walnut/tasks/lead-1'
+    state.place = '/home/w/.local/state/open-walnut/tasks/lead-1'; state.placeHost = 'leadbox'
     expect(await podStart(task(), ask(), undefined)).toMatchObject({ how: 'wait' })
+    // Its copy starts from the project's checkout; the files it names are where the lead's folder is.
+    expect(state.asks.at(-1)).toMatchObject({ from: { host: 'devbox', cwd: '/src/marina' }, pathsHost: 'leadbox' })
   })
 
   it('a folder of another kind that is no checkout gets none', async () => {

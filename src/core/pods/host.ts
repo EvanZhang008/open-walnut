@@ -14,6 +14,25 @@ export function expectPod(name: string, mark: { backend: string; task: string })
 /** The `pod` mark and label of a machine that joins under `name`, or null: it is no pod of ours. */
 export function podMarkFor(name: string): { backend: string; task?: string; controller?: boolean } | null { return joining.get(name) ?? null }
 
+/**
+ * What a pod is, known before it joins: its image is Linux on x64. A plugin that sets up new machines
+ * looks once, as the machine connects, and picks its program by the platform on the host's profile; a
+ * machine nobody described yet got nothing (2026-12: a pod waited for its model proxy until the open
+ * gave up). The pod's own answer replaces this once it is linked (learnPod).
+ */
+export async function describePod(name: string): Promise<void> {
+  const { updateHostProfile } = await import('../hosts/host-profile.js')
+  await updateHostProfile(name, (p) => { p.probed ??= { os: { platform: 'linux', release: '' }, arch: 'x64', probedAt: new Date(0).toISOString() } as NonNullable<typeof p.probed> })
+}
+
+export async function learnPod(name: string): Promise<void> {
+  const [{ getConnectedDaemonConnection }, { probeHostFacts }, { recordProbedFacts }] = await Promise.all([
+    import('../../providers/daemon-connection.js'), import('../transfer/daemon-transfer-client.js'), import('../hosts/host-profile.js'),
+  ])
+  const facts = await probeHostFacts(name, { network: false })
+  if (facts?.os && await podRowThere(name)) await recordProbedFacts(name, facts, getConnectedDaemonConnection(name)?.helloMachineId)
+}
+
 type Row = Record<string, unknown> & { pod?: { backend: string; task?: string; controller?: boolean }; enabled?: boolean }
 
 async function editRow(name: string, edit: (row: Row) => Row | null): Promise<boolean> {
@@ -35,8 +54,16 @@ async function editRow(name: string, edit: (row: Row) => Row | null): Promise<bo
   return changed
 }
 
+/**
+ * What a task pod's row says besides its mark. This leader runs its sessions over the link: a message
+ * for one must wake it, which only the leader's own queue does. No copy of the user's notes and memory
+ * goes to each: a pod lives for one task, and its session asks the leader.
+ */
+export const POD_ROW = { server: { enabled: false }, keep: { notes: false, memory: false, attachments: false } }
+
 export async function markPodRow(name: string, mark: { backend: string; task?: string; controller?: boolean }): Promise<void> {
-  await editRow(name, (r) => (JSON.stringify(r.pod) === JSON.stringify(mark) ? null : { ...r, pod: mark }))
+  const own = mark.task ? POD_ROW : {}
+  await editRow(name, (r) => (JSON.stringify({ ...r, pod: mark, ...own }) === JSON.stringify(r) ? null : { ...r, pod: mark, ...own }))
 }
 
 /** Off: nothing dials it, and its link ends. On: dialled now. Only a pod's own row. */
@@ -193,6 +220,7 @@ export async function removePodHost(name: string): Promise<void> {
   joining.delete(name)
   await unlistPodInPlugins(name).catch(() => false)
   await (await import('../hosts/hub-port-grants.js')).dropHubGrantsOfHost(name).catch(() => 0)
+  await (await import('../hosts/host-profile.js')).forgetHostProfile(name).catch(() => {})
   if (!await podRowThere(name)) return
   const { removeMachine } = await import('../net/net-mac.js')
   await removeMachine(name)

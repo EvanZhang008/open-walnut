@@ -40,7 +40,9 @@ async function askFor(task: Task, params: SessionStartParams): Promise<{ ask: Op
   let place: { cwd: string; host?: string } | null = params.podFrom ?? await resolveTaskLaunchReadOnly(task, { ...params, ...(named ? { host: undefined } : {}) }).catch(() => null)
   // A lead with no checkout works in its own task directory, and its workers inherit that folder: what
   // they work on is then the project's repository.
-  if (place && !params.podFrom && params.cwd === undefined && /\/open-walnut\/tasks\/[^/]+\/?$/.test(place.cwd) && !podRepo(config, await originOf(place.host || '__local__', place.cwd))) {
+  const { isFallbackFolder } = await import('../sessions/task-dir-place.js')
+  const own = place
+  if (place && !params.podFrom && params.cwd === undefined && await isFallbackFolder(place.cwd, place.host) && !podRepo(config, await originOf(place.host || '__local__', place.cwd))) {
     const { getProjectMetadata } = await import('../task-manager.js')
     const meta = await getProjectMetadata(task.project || '').catch(() => null)
     if (meta?.default_cwd) place = { cwd: meta.default_cwd, host: meta.default_host }
@@ -52,8 +54,8 @@ async function askFor(task: Task, params: SessionStartParams): Promise<{ ask: Op
   if (!repo) return null
   const { namedPaths, isUnder } = await import('../hosts/named-paths.js')
   const text = [task.title, task.description ?? '', params.message ?? ''].join('\n')
-  const paths = namedPaths(text, (p) => !isUnder(p, cwd), { cwd })
-  return { ask: { repo, from: { host, cwd }, paths }, cwd, host }
+  const paths = namedPaths(text, (p) => !isUnder(p, cwd), { cwd: own?.cwd ?? cwd })
+  return { ask: { repo, from: { host, cwd }, paths, pathsHost: own?.host || (own ? '__local__' : host) }, cwd, host }
 }
 
 const origins = new Map<string, { at: number; url: string }>()

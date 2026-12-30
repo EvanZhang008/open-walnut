@@ -20,8 +20,12 @@ RUN apt-get update \
 # The task may change its own machine: the pod is its boundary, and it is thrown away.
 RUN printf 'walnut ALL=(ALL) NOPASSWD:ALL\n' > /etc/sudoers.d/walnut && chmod 0440 /etc/sudoers.d/walnut
 
-COPY --from=node /usr/local/bin/node /usr/local/bin/node
+# Node sizes its heap to a quarter of the pod, which a type check outgrows. A session's own
+# NODE_OPTIONS replaces any the image sets, so the `node` on the path adds the size to it.
+COPY --from=node /usr/local/bin/node /usr/local/node/bin/node
 COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
+COPY --chmod=755 node.sh /usr/local/bin/node
+RUN mkdir -p /usr/local/node/etc && echo 'prefix=/usr/local' > /usr/local/node/etc/npmrc
 RUN ln -sf ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
  && ln -sf ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 
@@ -53,7 +57,6 @@ USER root
 ENV HOME=/root
 # The installers write the seed's own path into links; a new home needs them relative.
 RUN find /opt/walnut-seed/home/.local/bin -type l | while read -r l; do t="$(readlink "$l")"; case "$t" in /opt/walnut-seed/home/*) ln -sfn "/home/walnut/${t#/opt/walnut-seed/home/}" "$l"; chown -h walnut:walnut "$l";; esac; done
-# Every way a process gets its environment here: cron's jobs and the entrypoint read this file,
-# login shells the other. Node sizes its heap to a quarter of the pod, which a type check outgrows.
-RUN printf '%s\n' 'PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright' 'NODE_OPTIONS=--max-old-space-size=6144' > /etc/environment \
- && sed 's/^/export /' /etc/environment > /etc/profile.d/task-pod.sh
+# Where Playwright looks when no variable names the browsers: Walnut's daemon starts with an
+# environment of its own, so a session has none of the image's.
+RUN runuser -u walnut -- sh -c 'mkdir -p /opt/walnut-seed/home/.cache && ln -sfn /opt/ms-playwright /opt/walnut-seed/home/.cache/ms-playwright'

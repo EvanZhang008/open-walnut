@@ -13,7 +13,7 @@ import type { Task } from '../types.js'
 import type { PodBackendConfig, PodRepoConfig, PodsOverview, TaskPod } from './types.js'
 import { backendLabel, DEFAULT_IDLE_SLEEP_MIN, openingBackends, podBackend, podBackends, podRepo, podsOn } from './config.js'
 import { podsClient } from './client.js'
-import { bringFiles, claudeNotReady, connectPod, expectPod, makeCopy, markPodRow, podRowThere, removePodHost, setPodRowOn, unlistPodInPlugins, whatRunsIn, type CopyPlace } from './host.js'
+import { bringFiles, claudeNotReady, connectPod, describePod, expectPod, learnPod, makeCopy, markPodRow, podRowThere, removePodHost, setPodRowOn, unlistPodInPlugins, whatRunsIn, type CopyPlace } from './host.js'
 
 export { removePodHost }
 
@@ -87,7 +87,7 @@ export async function backendWithRoom(want?: string): Promise<{ backend?: PodBac
 
 const driving = new Map<string, Promise<void>>()
 
-export interface OpenAsk { repo: PodRepoConfig; from?: CopyPlace; paths?: string[] }
+export interface OpenAsk { repo: PodRepoConfig; from?: CopyPlace; paths?: string[]; pathsHost?: string }
 /** What a pod on its way needs besides its record, kept for a restart on the record's own task by start.ts. */
 const asks = new Map<string, OpenAsk>()
 
@@ -132,7 +132,6 @@ async function openNow(taskId: string): Promise<void> {
   const client = podsClient(b)
   const t0 = Date.parse(pod.opened_at ?? pod.at)
   const until = Math.max(t0, 0) + OPEN_DEADLINE_MS
-  expectPod(pod.name, { backend: b.id, task: taskId })
   let view = await viewOf(b, pod.name)
   // Made before, and it never joined (a restart lost the invite's watch, or the invite ended): made again.
   if (view && view.state !== 'awake' && !await podRowThere(pod.name) && Date.now() - Date.parse(view.createdAt ?? now()) > 9 * 60_000) {
@@ -140,6 +139,8 @@ async function openNow(taskId: string): Promise<void> {
     await dropUnusedPod(b, pod.name)
     view = undefined
   }
+  expectPod(pod.name, { backend: b.id, task: taskId })
+  await describePod(pod.name)
   if (!view) {
     const { makeInvite } = await import('../net/net-invites.js')
     const invite = await makeInvite({ name: pod.name })
@@ -163,6 +164,7 @@ async function openNow(taskId: string): Promise<void> {
   await waitForRow(pod.name, until)
   await markPodRow(pod.name, { backend: b.id, task: taskId })
   if (!await connectPod(pod.name, Math.max(10_000, until - Date.now()))) throw new Error('Its pod runs, but Walnut could not link to it')
+  void learnPod(pod.name).catch((err: unknown) => log.session.debug('pods: a pod did not say what it is', { pod: pod.name, error: String(err) }))
   await say(taskId, { state: 'opening', message: `Setting up its copy of ${ask.repo.name}.` })
   const [copy] = await Promise.all([
     makeCopy({ pod: pod.name, taskId, repo: ask.repo, ...(ask.from ? { from: ask.from } : {}) }),
@@ -174,7 +176,7 @@ async function openNow(taskId: string): Promise<void> {
     const files = await restoreSaved(pod.name, copy.cwd, (from, to) => relayFile('__local__', from, pod.name, to, {}))
     log.session.info('pods: what was kept is back', { taskId, pod: pod.name, files })
   }
-  const brought = ask.from && ask.paths?.length ? await bringFiles({ pod: pod.name, taskId, from: ask.from.host || '__local__', paths: ask.paths }) : []
+  const brought = ask.from && ask.paths?.length ? await bringFiles({ pod: pod.name, taskId, from: ask.pathsHost ?? (ask.from.host || '__local__'), paths: ask.paths }) : []
   await say(taskId, {
     state: 'awake', message: undefined, wants: undefined, again: undefined, ready_at: now(), cwd: copy.cwd,
     ...(brought.length ? { brought } : {}), ...(copy.note ? { note: copy.note } : {}),
