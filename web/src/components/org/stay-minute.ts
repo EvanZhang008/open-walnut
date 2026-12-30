@@ -4,7 +4,7 @@
  * (tests/web/stay-minute-guard.test.ts).
  *
  * Nothing he reads may move for it. So a card whose minute is over stays while he is in it: the line at the middle of its scroll
- * box runs through it (reads-here.ts, the line the list's keeper holds), or he writes in it (stay-writing.ts). It goes once he has
+ * box runs through it (reads-here.ts, the line the list's keeper holds), or he writes in it (stay-writing.ts; an empty field with the focus counts while the card is in view). It goes once he has
  * scrolled on or left it, asked at the end of a scroll and at a change of the focus, and its minute never starts again. So does one
  * whose leaving no scroll could make good for the line he reads (stay-room.ts: near the top of a list). So do a card with a write of
  * his the server has not answered yet (gone now, it would come back with the answer) and every one while he holds a press down (what
@@ -29,6 +29,7 @@ import { readsHere } from './reads-here';
 import { armDeadline } from './stay-clock';
 import { waitForRoom } from './stay-room';
 import { MIC_AT_WORK, cardsDrawn, writingIn } from './stay-writing';
+import { inViewNow } from './thread-sweep-frame';
 
 /** What a scroll says when it has ended: no engine but the newest tells it. */
 const SCROLL_END_MS = 150;
@@ -55,7 +56,8 @@ function heldBy(id: string, s: Stay, of: MinuteOf, away: boolean): 'in' | 'wait'
   if (typeof document === 'undefined') return null;
   const cards = cardsDrawn(id, endOf(of.latest.current, id));
   if (cards.some((c) => c.querySelector(MIC_AT_WORK))) return 'wait';
-  return cards.some((c) => writingIn(c, document.activeElement) || (!away && readsIn(c, of.tillInput()))) ? 'in' : null;
+  // Words not sent hold it wherever it is. A field with nothing in it does while he sees it: after a send the focus stays there by itself (composer-caret-keep.ts), however far he reads on.
+  return cards.some((c) => writingIn(c, null) || (inViewNow(c) && (writingIn(c, document.activeElement) || (!away && readsIn(c, of.tillInput()))))) ? 'in' : null;
 }
 
 /** The focus is on a card that leaves, or on a box that does. */

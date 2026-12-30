@@ -1299,8 +1299,8 @@ it. A press on another card changes nothing of it; one on the same card starts i
 boxes of one card end together. The ends are worked out in `ack-stay-ends.ts`; the one clock is
 `stay-minute.ts`, one timeout for the next end in the list (guard: `tests/web/stay-minute-guard.test.ts`).
 A card he is still in waits, asked where his scroll ends and where his focus goes, never per frame: the
-middle line of the list's box is in it (`reads-here.ts`), a field in it has the focus, it holds words not
-sent, or a mic is at work in it. It goes as soon as he has scrolled on or left it; its minute does not
+middle line of the list's box is in it (`reads-here.ts`), a field in it has the focus while some of the card is
+in view, it holds words not sent, or a mic is at work in it. It goes as soon as he has scrolled on or left it; its minute does not
 start again. So waits a card whose leaving no scroll could make good (`stay-room.ts`): the line he reads is
 held by scrolling back what went above it, which ends at the top of the list, so near the top those that
 fit go and the rest wait till he has scrolled on far enough. And so does one with a write of his the

@@ -301,7 +301,7 @@ html .wn-notice.wn-notice.is-stay.is-stay { background: var(--ack-stay-ground); 
 .thread-ack-stay-seat > .thread-ack-stay-time > .thread-ack-stay-ring { flex: 0 1 12px; min-width: 0; }
 .org-conversation-status:not([data-status='acknowledged']) + .thread-ack-stay-seat { visibility: hidden; }
 /* A decision's stands in the room kept beside its word, and takes none (ConversationStatus.tsx). */
-.org-thread-state-stay > span > .thread-ack-stay-time { position: absolute; margin: 4px 0 0 4px; }
+.org-thread-state-stay > span > .thread-ack-stay-time { position: absolute; margin: 1px 0 0 4px; }
 /* With a ring after a message's word there is none beside the Undo (stay-ring.tsx useRowMark), but for a message whose word and Undo are one label in its row. */
 [data-ring-row] .thread-ack-stay-label:not(.org-request-foot *) .thread-ack-stay-time { display: none; }
 .thread-ack-stay-ring { width: 12px; height: 12px; flex: none; transform: rotate(-90deg); }

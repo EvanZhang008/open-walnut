@@ -64,6 +64,8 @@ test.setTimeout(300_000)
 test.beforeAll(async ({ request: api }) => {
   test.setTimeout(400_000)
   const { walnutHome } = await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))
+  // A worker runs this again for its next test, after afterAll took the leads of the one before.
+  made.length = 0; leads.length = 0
   release = await holdServerFlags(api, walnutHome, FLAGS)
   for (const run of [...WIDTHS.keys(), ABOVE]) {
     const project = `Stay minute ${run} ${STAMP}`
@@ -108,7 +110,8 @@ const apart = (card: Locator) => card.evaluate((el) => {
     if (box.width > 2) words.push(r)
   }
   const rings = Array.from(el.querySelectorAll('.thread-ack-stay-ring')).map((x) => x.getBoundingClientRect()).filter((r) => r.width > 0)
-  const off = rings.filter((r) => !words.some((w) => r.left - w.right > -2 && r.left - w.right <= 14 && r.top < w.bottom && r.bottom > w.top))
+  // On the word's line, its middle on the word's.
+  const off = rings.filter((r) => !words.some((w) => r.left - w.right > -2 && r.left - w.right <= 14 && Math.abs(r.top + r.bottom - w.top - w.bottom) / 2 <= 2))
   return { rings: rings.length, words: words.length, off: off.map((r) => Math.round(r.left)) }
 })
 /** How far the card `x` moved across these frames (px). */
@@ -344,17 +347,19 @@ test('the ring stands right after the word on the card without the lighter look,
   }
   // At the least width that keeps the long title on one line, his press moves nothing.
   const long = pane.locator(`[data-testid="org-thread"][data-thread-id="${id('th', ABOVE, LONG)}"]`).first(), title = long.locator('.org-request-head').first()
-  const lines = () => title.evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el); return new Set(Array.from(r.getClientRects()).filter((x) => x.width > 1).map((x) => Math.round(x.bottom / 12))).size })
+  const lines = () => title.evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el); const at = Array.from(r.getClientRects()).filter((x) => x.width > 1).map((x) => x.bottom); return at.length ? 1 + Math.round((Math.max(...at) - Math.min(...at)) / 22) : 0 })
   let fits = 0
   for (let width = 1568; width >= 1000; width -= 6) {
     await page.setViewportSize({ width, height: 900 })
-    await framesDrawn(page, 2)
+    // In view: a card out of it is not laid out.
+    await center(long)
     if (await lines() > 1) break
     fits = width
   }
+  expect(fits, 'there is a width where it breaks').toBeGreaterThan(1004)
   await page.setViewportSize({ width: fits, height: 900 })
   await center(long)
-  expect(await lines(), `on one line at ${fits}`).toBe(1)
+  await expect.poll(lines, { message: `on one line at ${fits}` }).toBe(1)
   const was = (await long.boundingBox())!.height
   await long.getByRole('button', { name: /^Acknowledge/ }).last().click()
   await expect(long).toHaveAttribute('data-ack-stay', '', { timeout: 15_000 })

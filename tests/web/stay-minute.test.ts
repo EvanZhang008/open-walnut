@@ -58,19 +58,21 @@ beforeAll(() => {
   const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
   const g = globalThis as unknown as Record<string, unknown>
   g.window = dom.window; g.document = dom.document; g.Node = dom.window.Node; g.HTMLElement = dom.window.HTMLElement; g.Event = dom.window.Event
-  g.getComputedStyle = (el: Element) => ({ overflowY: el.id === 'box' ? 'auto' : 'visible' })
+  g.getComputedStyle = (el: Element) => ({ overflowX: 'visible', overflowY: el.id === 'box' ? 'auto' : 'visible' })
+  Object.assign(dom.window, { innerWidth: 600, innerHeight: 5_000 })
   g.requestAnimationFrame = (f: () => void) => frames.push(f)
   g.cancelAnimationFrame = (n: number) => { if (n > 0 && frames[n - 1]) frames[n - 1] = () => {} }
   Object.defineProperty(dom.document, 'activeElement', { configurable: true, get: () => focused ?? dom.document.body })
   const P = dom.window.HTMLElement.prototype as unknown as object
   Object.defineProperty(P, 'clientHeight', { configurable: true, get(this: Element) { return this.id === 'box' ? BOX : 0 } })
+  Object.defineProperty(P, 'clientWidth', { configurable: true, get(this: Element) { return this.id === 'box' ? 600 : 0 } })
   Object.defineProperty(P, 'getClientRects', { configurable: true, value: () => [1] })
   Object.defineProperty(P, 'scrollTop', { configurable: true, get(this: Element) { return this.id === 'box' ? scrollTop : 0 } })
   Object.defineProperty(P, 'scrollHeight', { configurable: true, get(this: Element) { return this.id === 'box' ? page : 0 } })
   Object.defineProperty(P, 'getBoundingClientRect', { configurable: true, value(this: Element) {
-    if (this.id === 'box') return { top: 0, bottom: BOX, height: BOX }
+    if (this.id === 'box') return { top: 0, bottom: BOX, height: BOX, left: 0, right: 600, width: 600 }
     const at = [...document.querySelectorAll('[data-thread-id]')].indexOf(this), top = at * CARD - scrollTop
-    return { top, bottom: top + CARD, height: CARD }
+    return { top, bottom: top + CARD, height: CARD, left: 0, right: 600, width: 600 }
   } })
 })
 beforeEach(() => { vi.useFakeTimers({ now: T0, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] }); frames = []; focused = null; scrollTop = 0; page = 1_000; BOX = 300 })
@@ -159,6 +161,30 @@ describe('its own minute', () => {
     pass(ACK_STAY_MS)
     expect(releasedAt([GATE])).not.toBeNull()
     expect(goesStill({ node: li } as unknown as Parameters<typeof goesStill>[0])).toBe(true)
+  })
+  it('an empty field with the focus keeps its card while the card is in view: scrolled out, it goes', () => {
+    BOX = 300; page = 2_000
+    list(true, [BEANS, 0])
+    focused = card(BEANS).querySelector('textarea')!
+    // The first card stands from 0 to 200; with the middle line (150) past it he has scrolled on, some of it still in view.
+    scrollTo(120)
+    pass(ACK_STAY_MS)
+    expect(here(), 'in view').toEqual([BEANS])
+    scrollTo(230); pass(200)
+    expect(here(), 'out of view').toEqual([])
+  })
+  it('words not sent keep it wherever it is, the focus on it or not', () => {
+    BOX = 300; page = 2_000
+    list(true, [BEANS, 0])
+    const field = card(BEANS).querySelector('textarea') as HTMLTextAreaElement
+    field.value = 'And the peas?'
+    scrollTo(230)
+    pass(ACK_STAY_MS)
+    expect(here()).toEqual([BEANS])
+    focused = field; scrollTo(260); pass(200)
+    expect(here()).toEqual([BEANS])
+    field.value = ''; focused = null; fire(field, 'focusout'); flush()
+    expect(here(), 'none left').toEqual([])
   })
   it('a page shown again after the ends lets them go at once, the middle one too, but never one he writes in', () => {
     list(true, [BEANS, 0], [SHED, 0], [GATE, 0])
