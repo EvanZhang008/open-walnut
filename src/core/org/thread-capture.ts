@@ -21,6 +21,8 @@ import {
 import { exchangesOf, snoozedNow, watchedNow, summaryBehindHim, summaryOwed } from './thread-view.js';
 import { keepsThreads, threadsOnNow } from './keeps-threads.js';
 import { askThreadsOn, holdsAskThreadsOnly, isAskThread, repliedSinceAsk } from './ask-threads.js';
+import { askMarkId } from './ask-thread-mark.js';
+import { endedByLine, type EndedAsk, type ReportAsk } from '../sessions/report-asks-now.js';
 import { heldAsChat, joinWords } from './thread-agent-files-switch.js';
 import { cardTagLine } from '../../lib/card-tag.js';
 import { letterThreadId } from './letter-thread-model.js';
@@ -40,7 +42,7 @@ import { isDecisionAck } from './decision-ack.js';
 import { decisionSettled, validReplies } from './thread-requests.js';
 import { newestOfChain } from './thread-requests-said.js';
 import { stillAsks } from './ask-alike.js';
-import { answeredAsk } from './same-question.js';
+import { answeredAsk, spokeOf } from './same-question.js';
 import { boxInputOn } from './box-input-switch.js';
 import { requestNote, type RequestNote } from './request-place.js';
 import { requestResponseNow } from './request-response-switch.js';
@@ -89,11 +91,13 @@ export interface ThreadHintState {
   ackedLate?: true;
   /** Each question they ended, in quotes and with its id, on one line (endedQuestionOf). Absent: it is not known which. */
   endedQuestion?: string;
+  /** His words in the chat ended questions of the task's report (sessions/report-asks-now.ts): those with no option chosen, as `endedQuestion` names one. */
+  endedReport?: { question?: string };
   /** Only that is told: the task keeps no Threads, so where his words were filed means nothing to it (askThreadCapture). */
   endedOnly?: true;
   /** His message pressed one of the card's buttons (thread-pressed.ts): the line that says so names them all (pressed-button.ts). */
   pressed?: PressedButton;
-  /** Only that is told: nothing was filed the session hears of (thread-pressed.ts hintWithPress). */
+  /** Only that, and `endedReport`, is told: nothing was filed the session hears of (thread-pressed.ts hintWithPress, withReportEnded). */
   pressedOnly?: true;
   /** With `card`: the thread has no title of its own yet, so the line it asks for carries one. */
   untitled?: boolean;
@@ -255,6 +259,8 @@ export async function prepareThreadCapture(input: {
   box?: BoxRef;
   /** The question his press answers and the option he pressed, as his page drew them (box-ref.ts). */
   press?: PressRef;
+  /** The questions of the task's report that wait on him as he writes this (sessions/report-asks-now.ts): a line in the chat ends them. */
+  reportAsks?: readonly ReportAsk[];
 }): Promise<ThreadCapture | null> {
   const task = input.task;
   // Off as a whole (the experiment threads): no message is filed.
@@ -351,6 +357,8 @@ export async function prepareThreadCapture(input: {
   const others = branched ? [] : sortedThreads(planned.file.threads).filter((t) => isOpen(t) && t.id !== planned.thread.id);
   const open = others.slice(0, HINT_OPEN_MAX);
   // Before the cap: an older decision past HINT_OPEN_MAX is still named (review 2026-12-17 N6).
+  // A line in the chat, which names no question, ends the ones the report asks.
+  const endedReport = input.inChat && !spokeOf(planned.thread, planned.message, askMarkId(planned.thread)) ? endedByLine(input.reportAsks ?? [], words.text) : [];
   const waits = others.find(asksDecision);
   const follows = planned.thread.follows ? cur.threads.find((t) => t.id === planned.thread.follows) : undefined;
   // The box the store takes it for (fileMessage kept `re`): the node hears which question it follows.
@@ -379,6 +387,7 @@ export async function prepareThreadCapture(input: {
     ...(waits ? { waits: waits.id } : {}),
     ...(about ? { box: about } : {}),
     ...(isDecisionAck(m.text) ? { acked: true as const, ...(closesNothing(boxThread, m, planned.duplicate) ? { ackedLate: true as const } : {}), ...ackedQuestionOf(boxThread, m) } : itsAsks.length ? { endedAsk: true as const, ...endedQuestions(itsAsks.map(namedAsk)) } : answerBeforeAskNow() && planned.thread.state !== 'needs' && (planned.message.chose || asksThere(boxThread) || endsUndecided(boxThread, planned.message) || endsAskThread(boxThread, words.text, !!input.box, input.press)) && !answersAnother && !planned.message.picked ? { endedAsk: true as const, ...endedQuestionOf(boxThread, planned.message) } : {}),
+    ...(endedReport.length ? { endedReport: reportEnded(endedReport) } : {}),
     ...(pressed ? { pressed } : {}),
     ...(branched ? { branchedOut: { id: branched.id, title: branched.title } } : {}),
   };
@@ -451,6 +460,17 @@ function endedQuestions(asks: ReadonlyArray<{ ask: string; id?: string }>): Pick
     .map((x) => `"${cutToWidth(x.ask.replace(/"/g, "'"), ENDED_QUESTION_MAX)}"${x.id ? ` (${x.id})` : ''}`);
   return each.length ? { endedQuestion: each.join(' and ') } : {};
 }
+/** The questions of the report his words ended, as the note names them: "no option chosen" only of those his line opens with no choice of. */
+const reportEnded = (asks: readonly EndedAsk[]): NonNullable<ThreadHintState['endedReport']> => {
+  const { endedQuestion: question } = endedQuestions(asks.filter((a) => a.named));
+  return question ? { question } : {};
+};
+/** `hint` with the questions of the report his words `text` ended, for a chat message no thread took (a task that keeps none). None ended: `hint` itself. Pure. */
+export function withReportEnded(hint: ThreadHintState | undefined, asks: readonly ReportAsk[], text: string): ThreadHintState | undefined {
+  const ended = endedByLine(asks, text);
+  if (!ended.length) return hint;
+  return { ...(hint ?? { threadId: '', title: '', created: false, duplicate: false, followUp: false, open: [], closed: [], pressedOnly: true }), endedReport: reportEnded(ended) };
+}
 /** A decision of a card as that names it. */
 const namedAsk = (r: ThreadReply): { ask: string; id?: string } => ({ ask: r.ask ?? r.text, ...(r.askId ? { id: r.askId } : {}) });
 
@@ -487,7 +507,8 @@ export function endedByWords(t: OrgThread, m: ThreadMessage): string {
  */
 export function threadHintText(s: ThreadHintState): string {
   if (s.endedOnly) return endedQuestionWords(s.endedQuestion);
-  if (s.pressedOnly && s.pressed) return pressedButtonLine(s.pressed);
+  const ended = s.endedReport ? endedQuestionWords(s.endedReport.question) : '';
+  if (s.pressedOnly) return [s.pressed ? pressedButtonLine(s.pressed) : '', ended].filter(Boolean).join(' ');
   let text: string;
   if (s.movedTo && s.popped) return `his reply in thread ${s.threadId} ${q(s.title)} of ${s.movedTo.title} (${s.movedTo.task}), a task below you: filed there, and it goes to that task. Not yours to act on.`;
   if (s.movedTo) return `a follow-up in thread ${s.threadId} ${q(s.title)}, which moved to ${s.movedTo.title} (${s.movedTo.task}) with its work: filed there, and ${s.movedTo.title} reads it. Not yours to act on; at most tell him it is with ${s.movedTo.title} now.`;
@@ -522,6 +543,7 @@ export function threadHintText(s: ThreadHintState): string {
   if (s.pressed) text += ` ${pressedButtonLine(s.pressed)}`;
   // The line of a button he pressed names the question over it already.
   if (s.endedAsk) text += ` ${endedAskWords(s.pressed?.ask?.trim() ? undefined : s.endedQuestion)}`;
+  if (ended) text += ` ${ended}`;
   if (s.closed.length) text += ` Closed since: ${s.closed.map((t) => `${t.id}${t.by === 'human' ? ' (by him)' : ''}`).join(', ')}.`;
   // The line his reply ends with, its thread filled in (the rule is in the prompt); none for a chat-only note, nor for his Acknowledge, which is owed no reply.
   if (!(s.created && s.chatNote) && !s.acked) text += cardLineWords(s);

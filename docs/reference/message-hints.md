@@ -279,6 +279,12 @@ under each (`src/core/pressed-button.ts`, told from typed words in `src/core/org
 most 700 bytes, on that one message. 2026-12-24: a session read a pressed "I do it" as his own words,
 with the card gone from its conversation, and waited for him for six days. A letter's action and a Board
 choice say the same in their own delivery text (guard: `tests/core/pressed-button-guard.test.ts`).
+When he types a line in the chat, on no card, while the task's report asks him something, that question is over by it, whatever
+the line is about: the note (any task hears it) names the question with its id and says no option was chosen, in the sentence a
+card's own words are told with (`src/core/sessions/report-asks-now.ts` which ones, `thread-capture.ts` `endedQuestionWords` the
+sentence). Once, on that one message. A line that opens with a choice of it may answer something else ("Yes"), so it is told as
+ended with no word on a choice; a press on the question's own card is told as the press alone. A card that still asks is named as waiting
+beside it (guard: `tests/core/org/report-question-told-guard.test.ts`).
 Only a message that is exactly a label is called a press. A label with more words after it may be a press with
 words beside it or words he typed, so the line names the button and says the rest is his own; words Walnut
 read as a Board choice's option are told as typed, with the option they were read as.

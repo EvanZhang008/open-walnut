@@ -38,6 +38,7 @@ import type { TeamGuidanceState } from '../org/reflection/team-guidance-hint.js'
 import type { OrgRulesState } from '../org/org-rules-hint.js';
 import type { ThreadCapture, ThreadHintState, ThreadsTidyState } from '../org/thread-capture.js';
 import type { ThreadsHeldState } from '../org/threads-held.js';
+import type { ReportAsk } from '../sessions/report-asks-now.js';
 import type { UserAskCapture } from '../sessions/user-asks.js';
 import { pendingVoiceCut, settleVoiceCut, type VoiceCut } from '../sessions/voice-cut.js';
 import { voiceStateFor, type VoiceState } from '../sessions/voice-state.js';
@@ -348,18 +349,36 @@ async function userFocusFor(target: HintTarget, hints: readonly EffectiveHint[])
   }
 }
 
+/** The task his message goes to: the one read for this send, else read now (no hint of it needed the task). */
+async function sentTask(record: HintRecord, task: Task | undefined): Promise<Task | undefined> {
+  return task ?? (await (await import('../task-manager.js')).listTasksByIds([record.taskId!]))[0];
+}
+
+/**
+ * The questions of the task's report his line in the chat ends (sessions/report-asks-now.ts), read before the send says when he
+ * wrote. None for words he put on a card, on a replica (the leader's records say what waits), with threads_answer_before_ask
+ * off, or for Main and a lead, whose report asks him nothing. Never throws.
+ */
+async function reportAsksOf(record: HintRecord | null | undefined, task: Task | undefined, opts: HintSendOptions): Promise<readonly ReportAsk[]> {
+  if (!record?.taskId || opts.threadId || !(opts.inChat ?? opts.sentBy === 'person')) return [];
+  try {
+    const [{ answerBeforeAskNow }, { isFollower }] = await Promise.all([import('../org/answer-before-ask-switch.js'), import('../server-role.js')]);
+    const node = answerBeforeAskNow() && !isFollower() ? await sentTask(record, task) : undefined;
+    return node && !node.org_role ? await (await import('../sessions/report-asks-now.js')).reportAsksWaiting(node) : [];
+  } catch (err) {
+    log.session.warn('message hints: the questions of the report were not read', { sessionId: record.claudeSessionId, error: err instanceof Error ? err.message : String(err) });
+    return [];
+  }
+}
+
 /** The thread this person's message files under, when the session is an Org node's. Never throws. */
-async function captureThread(record: HintRecord | null | undefined, task: Task | undefined, message: string, opts: HintSendOptions): Promise<ThreadCapture | null> {
+async function captureThread(record: HintRecord | null | undefined, task: Task | undefined, message: string, reportAsks: readonly ReportAsk[], opts: HintSendOptions): Promise<ThreadCapture | null> {
   if (!record?.taskId) return null;
   try {
-    let node: Task | undefined = task;
-    if (!node) {
-      const { listTasksByIds } = await import('../task-manager.js');
-      node = (await listTasksByIds([record.taskId]))[0];
-    }
+    const node = await sentTask(record, task);
     const { prepareThreadCapture } = await import('../org/thread-capture.js');
     return await prepareThreadCapture({
-      task: node, message, inChat: opts.inChat ?? opts.sentBy === 'person',
+      task: node, message, inChat: opts.inChat ?? opts.sentBy === 'person', reportAsks,
       ...(opts.threadId ? { threadId: opts.threadId } : {}), ...(opts.threadKey ? { key: opts.threadKey } : {}),
       ...(opts.threadId && opts.threadBox ? { box: opts.threadBox } : {}), ...(opts.threadId && opts.threadPress ? { press: opts.threadPress } : {}),
       ...(record.claudeSessionId ? { sid: record.claudeSessionId } : {}),
@@ -371,12 +390,15 @@ async function captureThread(record: HintRecord | null | undefined, task: Task |
   }
 }
 
-/** What the threads hint says of this message: its filing, and the button he pressed, on a card or on the task's own question (org/thread-pressed.ts). Never throws. */
-async function threadHintWithPress(thread: ThreadCapture | null, task: Task | undefined, message: string, opts: HintSendOptions): Promise<ThreadHintState | undefined> {
+/** What the threads hint says of this message: its filing, the button he pressed, on a card or on the task's own question (org/thread-pressed.ts), and the questions of the report it ended. Never throws. */
+async function threadHintWithPress(thread: ThreadCapture | null, task: Task | undefined, message: string, reportAsks: readonly ReportAsk[], opts: HintSendOptions): Promise<ThreadHintState | undefined> {
   try {
     const [{ hintWithPress, pressedOnAsk }, { userWordsOf }] = await Promise.all([import('../org/thread-pressed.js'), import('../org/thread-row-words.js')]);
-    const said = task?.user_status?.askForm ? userWordsOf(message, { inChat: opts.inChat ?? opts.sentBy === 'person' }) : null;
-    return hintWithPress(thread, said?.via === 'chat' ? pressedOnAsk(task!.user_status, said.text) : undefined);
+    const said = task?.user_status?.askForm || reportAsks.length ? userWordsOf(message, { inChat: opts.inChat ?? opts.sentBy === 'person' }) : null;
+    const hint = hintWithPress(thread, said?.via === 'chat' ? pressedOnAsk(task?.user_status, said.text) : undefined);
+    // Where a thread took his words, the filing says what they ended (org/thread-capture.ts prepareThreadCapture).
+    if (thread || said?.via !== 'chat' || !reportAsks.length) return hint;
+    return (await import('../org/thread-capture.js')).withReportEnded(hint, reportAsks, said.text);
   } catch (err) {
     log.session.warn('message hints: a pressed button was not read', { error: err instanceof Error ? err.message : String(err) });
     return thread && !thread.silent ? thread.hint : undefined;
@@ -387,11 +409,7 @@ async function threadHintWithPress(thread: ThreadCapture | null, task: Task | un
 async function captureUserAsk(record: HintRecord | null | undefined, task: Task | undefined, message: string, opts: HintSendOptions): Promise<UserAskCapture | null> {
   if (!record?.taskId) return null;
   try {
-    let node: Task | undefined = task;
-    if (!node) {
-      const { listTasksByIds } = await import('../task-manager.js');
-      node = (await listTasksByIds([record.taskId]))[0];
-    }
+    const node = await sentTask(record, task);
     const { prepareUserAskCapture } = await import('../sessions/user-asks.js');
     return await prepareUserAskCapture({
       task: node, message, inChat: opts.inChat ?? opts.sentBy === 'person',
@@ -690,7 +708,8 @@ async function hintedSendInScope(
     const rowId = usersWords && !opts.threadKey ? generateId() : undefined;
     if (rowId) opts = { ...opts, threadKey: rowId };
     // The user's words to an Org node become one of its Threads, whether or not its hint is on.
-    const thread = usersWords ? await captureThread(record, task, words, opts) : null;
+    const reportAsks = usersWords ? await reportAsksOf(record, task, opts) : [];
+    const thread = usersWords ? await captureThread(record, task, words, reportAsks, opts) : null;
     opts.clock?.mark('hints.thread')
     // Any other task's chat: the user's words are kept until its turn-end status says they are answered.
     // A task with Threads on keeps them too (filesUserAsks): its close and compaction read them there.
@@ -702,7 +721,7 @@ async function hintedSendInScope(
     // Said in voice mode (asked for here, or composed by the companion that relays it) by a person, to Main.
     const spoken = opts.sentBy === 'person' && (!!requested?.['voice-reply'] || !!upstream?.kinds.includes('voice-reply'));
     const voiceState = spoken && hints.some((h) => h.kind === 'voice-state' && h.enabled) ? await voiceStateFor(task) : null;
-    const threadHint = usersWords ? await threadHintWithPress(thread, task, words, opts) : undefined;
+    const threadHint = usersWords ? await threadHintWithPress(thread, task, words, reportAsks, opts) : undefined;
     const plan = planHints({
       hints, target, record, config, away, brief, threadsTidy, threadsHeld, teamGuidance, orgRules, userWords, roleRules, inChat: opts.inChat ?? opts.sentBy === 'person', message: words,
       ...(focus !== undefined ? { focus } : {}),

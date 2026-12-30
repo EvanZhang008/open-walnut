@@ -39,6 +39,7 @@ const DELIVERS: Array<{ kind: string; file: string; fn: string; tells: RegExp }>
 
 /** Files that read a press and tell no session of it in words of their own, with why. */
 const READS: Record<string, string> = {
+  'src/core/sessions/report-asks-now.ts': 'whether his line in the chat opens with a choice of the report\'s question: one that does is never told as "no option chosen"',
   'src/core/org/ask-alike.ts': 'the question and choices a card asked before his reply took them off it (askedExactly): which question it was, not what he pressed',
   'src/core/org/card-decision.ts': 'whether a card ever asked a decision id (hadDecision): the id of the question his reply took, not his pick',
   'src/core/org/his-answers.ts': 'which decisions he answered, for the task that asks one again: a refusal says it there (ask-repeat.ts)',

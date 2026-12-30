@@ -105,16 +105,13 @@ interface Asking { card?: string; report?: string }
  * through a task above). A card line or an op of the turn that just ended is on its card or letter by then.
  */
 async function asksHimNow(task: Task): Promise<Asking | null> {
-  const [{ readThreads }, { asksHim }, { repliedSinceAsk }, { reportAsksOwn }, { readOpenLetters }, { personInputAtOf, reportQuestionIds }, { answerFor, answersOf }, { answerContextOf }] = await Promise.all([
-    import('./org/threads-store.js'), import('./org/card-decision.js'), import('./org/ask-threads.js'), import('./user-ask-park.js'), import('./same-ask-tree.js'), import('./sessions/person-inputs.js'), import('./same-ask.js'), import('./ask-decision.js'),
+  const [{ readThreads }, { asksHim }, { readOpenLetters }, { reportAsksWaiting }] = await Promise.all([
+    import('./org/threads-store.js'), import('./org/card-decision.js'), import('./same-ask-tree.js'), import('./sessions/report-asks-now.js'),
   ]);
   const { threads } = await readThreads(task.id).catch(() => ({ threads: [] }));
   const waits = threads.find(asksHim), card = waits && { card: waits.ask ?? waits.title };
-  const r = task.status_report;
-  const answered = !r || !reportAsksOwn(r) || !!answerFor(answersOf(task), r.ask, Date.now(), answerContextOf(r, task.due_date)) || (!!r.ask_id && threads.some((t) => t.reportAsk?.id === r.ask_id && repliedSinceAsk(t, r.at)));
-  // His answer to another question of the task is no word on this one.
-  const spoke = answered ? undefined : await personInputAtOf(task, reportQuestionIds(r));
-  if (!answered && (!spoke || Date.parse(spoke) < Date.parse(r.at))) return { ...card, report: r.ask! };
+  const report = (await reportAsksWaiting(task, threads))[0]?.ask;
+  if (report) return { ...card, report };
   if (card) return card;
   if (task.user_status?.state === 'needs' && task.user_status.source === 'choice') return {};
   return (await readOpenLetters().catch(() => [])).some((l) => l.taskId === task.id) ? {} : null;
