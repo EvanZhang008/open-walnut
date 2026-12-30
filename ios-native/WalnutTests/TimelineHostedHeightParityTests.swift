@@ -15,8 +15,8 @@ import UIKit
 /// SwiftUI inside a `UIHostingConfiguration`. Two different layout engines, and
 /// nothing clips — a cell whose content needs more height than the row was
 /// given does not scroll or truncate, it DRAWS PAST ITS ROW and over whatever
-/// comes next, permanently. That is the "text overlapped by the next message"
-/// report.
+/// comes next, permanently. The visible result is text overlapped by the next
+/// message.
 ///
 /// So the assertion is deliberately one-sided: rendered must not EXCEED the
 /// row. Extra room below is a cosmetic gap; missing room is ink on ink.
@@ -312,16 +312,16 @@ final class TimelineHostedHeightParityTests: XCTestCase {
 
     /// A `<br>` in a cell makes its row as many lines tall as the cell has breaks.
     /// The row formula has to count them, or the extra lines draw over the next
-    /// message. Real shape (2026-10-09): CJK cells, bold, a two-line and a
-    /// three-line cell, in the header too.
+    /// message. The table covers CJK cells, bold, a two-line and a three-line
+    /// cell, and a line break in the header too.
     func testTablesWithLineBreaksInCellsFit() async {
-        // "\u{5148}\u{6253}\u{7535}\u{8BDD}" is a short CJK phrase ("call first").
-        let cjk = "\u{5148}\u{6253}\u{7535}\u{8BDD}"
+        // "\u{6D47}\u{6C34}\u{79CD}\u{82B1}" is a short CJK phrase ("water and plant flowers").
+        let cjk = "\u{6D47}\u{6C34}\u{79CD}\u{82B1}"
         let text = """
-        | Time | Saturday<br>10/10 | Sunday |
+        | Time | Workshop<br>01/02 | Garden |
         |---|---|---|
-        | Morning | 10:00 \(cjk)<br>10:30-12:30 **set up the proxy** | **Climbing** |
-        | Afternoon | one<br>two<br>three | **Pickleball** |
+        | Morning | 01:00 \(cjk)<br>02:00-03:00 **repaint the shed** | **Planting** |
+        | Afternoon | one<br>two<br>three | **Lighthouse** |
         | Evening | **\(cjk)** | rest |
         """
         let built = await rows([message("b-1", text: text)])

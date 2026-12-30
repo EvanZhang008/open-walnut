@@ -39,7 +39,7 @@ enum VerticalPagesWidthFixtures {
         func thread(_ id: String, _ state: String, reply: String, extra: [String: Any] = [:]) -> [String: Any] {
             var t: [String: Any] = [
                 "id": id, "title": WideText.threadTitle, "state": state, "reply": reply,
-                "tasks": [WideText.taskId, "51f06886-908d-5ed0-a367-2c2f05e6d7b7"],
+                "tasks": [WideText.taskId, "ab0036cd-1111-5111-a111-000000000036"],
                 "createdAt": at(90), "updatedAt": at(5),
                 "messages": [[
                     "id": "tm-\(id.suffix(8))01", "at": at(30), "via": "follow-up", "text": WideText.followUp,

@@ -159,7 +159,7 @@ final class TierMovePinOrderTests: XCTestCase {
         let store = TasksStore()
         await store.refreshBoard(origin: .pullToRefresh)
         // "Localize the settings screen" is a Satellite pin made before the last
-        // Focus pin ("Get three quotes for the kitchen counter").
+        // Focus pin (the demo task `t-quotes`).
         let before = store.taskTierOrder["focus"] ?? []
         XCTAssertEqual(before.last, "t-quotes")
         let request = Task { await store.setTier(taskId: "t-l10n", tier: "focus") }

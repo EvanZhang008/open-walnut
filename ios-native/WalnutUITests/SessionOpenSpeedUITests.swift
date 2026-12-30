@@ -2,22 +2,21 @@ import XCTest
 
 /// OPENING A LARGE SESSION AGAIN PUTS ITS ROWS ON SCREEN WITHOUT WAITING FOR THE NETWORK.
 ///
-/// 2026-12-18, the owner's phone on build 292: every open of a large session page waited for the
-/// server before it drew a single row. Its first rows came 120 to 880 ms after the page's read
-/// began, the fresh ones 520 to 1950 ms, against a budget of 0.3 s a tap. The page now draws the
-/// rows it held when last left (`SessionPageCopy`) and the server's reads reconcile over them.
+/// A large session page that waits for the server before it draws a single row cannot keep to the
+/// budget of 0.3 s a tap. The page draws the rows it held when last left (`SessionPageCopy`) and
+/// the server's reads reconcile over them.
 ///
 /// The guard counts the server's answers the rows waited for, never a clock: every transcript
 /// read is held until the test lets it go, so the first open (nothing kept yet, the control)
 /// can have no rows while they are held, and the open again must have its rows on screen with
-/// none of them answered. A wall-clock budget here failed on GitHub's slower simulator (main CI
-/// run 50339467460: 916 ms) with nothing waiting on the network. The time from the tap is still
+/// none of them answered. A wall-clock budget here can fail on a slower CI simulator with
+/// nothing waiting on the network. The time from the tap is still
 /// measured (the app's `SessionOpenClock` line) and printed, for the phone's own budget.
 ///
 /// Each run is a new fixture server on a new port, and the phone keeps its copies per server, so
 /// the first open never finds a copy from an earlier test.
 ///
-/// The session is the owner's in size and shape (synthetic text): 144 rows (user, replies with
+/// The session is a large synthetic one: 144 rows (user, replies with
 /// tables and a reply of about 11,000 characters, thinking, tool calls) and 334 threads.
 final class SessionOpenSpeedUITests: XCTestCase {
     /// The phone's budget from the tap to rows on screen (printed, not asserted: see above).
@@ -108,7 +107,7 @@ final class SessionOpenSpeedUITests: XCTestCase {
         return app
     }
 
-    /// The session from the chat sidebar's asks, as the owner opens it.
+    /// Opens the session from the chat sidebar's asks.
     private func openTheSession(_ app: XCUIApplication) {
         let menu = app.buttons["chat.menu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 30), "no sidebar button on the chat")
@@ -128,8 +127,8 @@ final class SessionOpenSpeedUITests: XCTestCase {
 
     /// The app's `perf: session open` lines of this test's session once there are `count` of them,
     /// each as its fields. Only its session's: the simulator's log also holds the lines of other
-    /// runs on it (2026-12-21, lane B: `SessionOpenClockTests` ran first on the same simulator,
-    /// and its clock's line for session "s1" was read as this test's first open).
+    /// runs on it (`SessionOpenClockTests` on the same simulator logs a line for session "s1",
+    /// which must not be read as this test's first open).
     private func waitForOpens(_ count: Int, timeout: TimeInterval = 40) throws -> [[String: String]] {
         let end = Date().addingTimeInterval(timeout)
         repeat {
@@ -164,7 +163,7 @@ final class SessionOpenSpeedUITests: XCTestCase {
     }
 }
 
-/// A session the owner's size and shape, in made-up words.
+/// A large session in made-up words.
 private enum BigSession {
     static let taskID = ChatPlaceFixtureServer.askTaskID
     static let sessionID = ChatPlaceFixtureServer.askSessionID
@@ -183,8 +182,8 @@ private enum BigSession {
         return f.string(from: Date(timeIntervalSince1970: 1_797_000_000).addingTimeInterval(-Double(minutesAgo) * 60))
     }
 
-    /// Mixed scripts, as his messages are (test data only).
-    private static let cjk = "\u{6253}\u{5F00}\u{5927}\u{4F1A}\u{8BDD}\u{65F6}\u{4E3B}\u{7EBF}\u{7A0B}\u{5728}\u{6392}\u{6587}\u{5B57}"
+    /// Chinese text mixed into the English rows, so layout covers both scripts.
+    private static let cjk = "\u{82B1}\u{56ED}\u{91CC}\u{7684}\u{79CD}\u{5B50}\u{6E05}\u{5355}\u{653E}\u{5728}\u{6728}\u{67B6}\u{4E0A}"
 
     private static func table(_ n: Int) -> String {
         var rows = ["| Step | What it waits on | Time (ms) | \(cjk) |", "|---|---|---|---|"]
@@ -196,7 +195,7 @@ private enum BigSession {
         var text = "**Where it stands (\(i)).** The page opened and \(cjk). Each step below names what it waited on.\n\n"
         if i % 3 == 0 { text += table(i) + "\n\n" }
         text += String(repeating: "A longer paragraph that wraps over several lines on a phone, with words of \(cjk) between. ", count: 3)
-        // One reply as long as his longest (about 11,000 characters).
+        // One very long reply (about 11,000 characters).
         if i == 13 { text += String(repeating: "\n\nAnother section of a long report, line after line, \(cjk).", count: 150) }
         return text
     }

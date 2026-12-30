@@ -5,9 +5,9 @@ import UIKit
 
 /// A session row is never wider than its column, at the default text size and at the largest.
 /// Its host and model tags are badges that keep their whole word, so at the largest size one line
-/// of them was wider than the phone and pushed the whole task page past both edges (2026-12-04,
-/// lane B: the Watch eye 0.7 pt off the right edge). The tags stack when they do not fit side by
-/// side, and a tag wider than the column on its own (a long host name) shortens.
+/// of them can be wider than the phone and push the whole task page past both edges. The tags
+/// stack when they do not fit side by side, and a tag wider than the column on its own (a long
+/// host name) shortens.
 final class SessionRowFitTests: XCTestCase {
     /// Narrower than the task page's content column on the smallest phone.
     private static let column: CGFloat = 300
@@ -24,7 +24,7 @@ final class SessionRowFitTests: XCTestCase {
     private static let sessions: [(name: String, session: WalnutSession)] = [
         ("local, short model", session(host: "", model: "claude-opus-5-5")),
         ("remote, short host", session(host: "devbox", model: "claude-sonnet-5-5")),
-        ("remote, long host", session(host: "build-runner-west-2.dev-desktops.example.internal", model: "claude-opus-5-5")),
+        ("remote, long host", session(host: "box-one-garden-shed-2.long-host-name.example.com", model: "claude-opus-5-5")),
         ("remote, long model", session(host: "devbox", model: "a-custom-model-name-that-runs-on-and-on-v2-preview")),
     ]
 
@@ -42,7 +42,7 @@ final class SessionRowFitTests: XCTestCase {
     /// is wider than 300 pt at the largest size (else the check above could pass on nothing).
     @MainActor
     func testTheMeasureSeesABadgeWiderThanTheColumn() {
-        let host = "build-runner-west-2.dev-desktops.example.internal"
+        let host = "box-one-garden-shed-2.long-host-name.example.com"
         let whole = Self.width(of: AnyView(WalnutBadge(text: host, systemImage: "server.rack")), size: .accessibility5)
         XCTAssertGreaterThan(whole, Self.column + 0.5, "a whole-word badge fits 300 pt at ax5: the measure proves nothing")
         let shrunk = Self.width(of: AnyView(WalnutBadge(text: host, systemImage: "server.rack", shrinks: true)), size: .accessibility5)

@@ -1,12 +1,12 @@
 import XCTest
 
-/// The phone's thread cards as the user picked them on the web (experiment threads_card_boxes,
-/// 2026-12-04 and 12-05): one box per follow-up, his words and its answer, each answer once with its
-/// own Acknowledge and no "Acknowledge all"; one reply the list read cut is never drawn twice.
+/// The phone's thread cards match the web's (experiment threads_card_boxes): one box per follow-up,
+/// the question and its answer, each answer once with its own Acknowledge and no "Acknowledge all";
+/// one reply the list read cut is never drawn twice.
 ///
 /// Paired to `ChatPlaceFixtureServer` (a loopback server this runner hosts: no Walnut, nobody's
 /// data). The task is in Threads only, so its session page is its Threads view. The fixture keeps
-/// what he acknowledged, as the server does, so a read after the write agrees with the phone.
+/// what was acknowledged, as the server does, so a read after the write agrees with the phone.
 final class ThreadCardBoxesUITests: XCTestCase {
 
     private var fixture: ChatPlaceFixtureServer?
@@ -55,19 +55,19 @@ final class ThreadCardBoxesUITests: XCTestCase {
 
     // MARK: - The fixture
 
-    private static let cfsWhole = "Okay, you asked me to check with the hall office on Monday: is the room free on the 14th, and does it seat sixty. "
-        + "I handed it to the task that keeps the club calendar, with your words as you said them.\n\n"
-        + "It will do three things:\n\n- **Draft:** write the booking request first and send it to you.\n- **Send:** on Monday morning, once the office opens.\n- **Report:** the booking and the reply back to you."
+    private static let cfsWhole = "Okay, you asked me to check the seed list before the watering: are there beans for the long bed, and does the shed hold sixty pots. "
+        + "I handed it to the task that keeps the garden calendar, with your words as you said them.\n\n"
+        + "It will do three things:\n\n- **Draft:** write the seed order first and send it to you.\n- **Send:** in the morning, once the list is checked.\n- **Report:** the order and the reply back to you."
 
-    /// His 13:45 screenshot: holding words the list read cut to 200 characters, and the node's update
+    /// Holding words the list read cut to 200 characters, and the node's update
     /// holding them whole. Drawn once.
     private static func dup() -> [String: Any] {
         let cut = String(cfsWhole.prefix(200)).trimmingCharacters(in: .whitespaces) + "\u{2026}"
         return [
-            "id": dupID, "title": "Book the hall for the spring fair?", "state": "answered",
+            "id": dupID, "title": "Order the seeds for the long bed?", "state": "answered",
             "reply": cfsWhole, "replyAt": base["dupHold"]!, "replyIs": "reply",
             "messages": [[
-                "id": "tm-b1a1", "at": base["dupAsk"]!, "text": "Can we ask on Monday whether the hall is free on the 14th?", "via": "chat",
+                "id": "tm-b1a1", "at": base["dupAsk"]!, "text": "Can we find out whether there are beans for the long bed?", "via": "chat",
                 "answer": ["text": cut, "at": base["dupHold"]!, "interim": true, "part": true, "clipped": true],
             ]],
             "createdAt": base["dupAsk"]!, "updatedAt": base["dupHold"]!, "shown": true, "counted": true,
@@ -76,8 +76,8 @@ final class ThreadCardBoxesUITests: XCTestCase {
 
     /// Two questions asked apart, each answered: two boxes, each its own Acknowledge.
     private func pair() -> [String: Any] {
-        let asks = ["Which week works for the move?", "And who brings the van?"]
-        let answers = ["The second week of January: the lease ends on the 9th.", "The moving company has a van free on Saturday."]
+        let asks = ["Which shelf gets the new labels?", "And who brings the returns box?"]
+        let answers = ["The second shelf from the door: the first has its labels.", "The village library has a returns box to spare."]
         let ats = [(Self.base["p1"]!, Self.base["p1a"]!), (Self.base["p2"]!, Self.base["p2a"]!)]
         let messages = (0..<2).map { i -> [String: Any] in
             var m: [String: Any] = ["id": Self.pairQuestions[i], "at": ats[i].0, "text": asks[i], "via": "chat",
@@ -87,7 +87,7 @@ final class ThreadCardBoxesUITests: XCTestCase {
             return m
         }
         var t: [String: Any] = [
-            "id": Self.pairID, "title": "Rental plan", "state": "answered", "messages": messages,
+            "id": Self.pairID, "title": "Shelf labels", "state": "answered", "messages": messages,
             "createdAt": ats[0].0, "updatedAt": ats[1].1, "shown": true, "counted": true,
         ]
         if Self.pairQuestions.allSatisfy({ state.readAt($0) != nil }) {
@@ -126,22 +126,22 @@ final class ThreadCardBoxesUITests: XCTestCase {
         return t
     }
 
-    /// His 13:48 screenshot: an answer, and later the node's update in other words: two boxes.
+    /// An answer, and later the node's update in other words: two boxes.
     private static func update() -> [String: Any] {
         [
-            "id": updateID, "title": "Porch light stays on", "state": "answered",
-            "reply": "The home task says a power cut had reset the porch light's timer; it is set again.",
+            "id": updateID, "title": "Oven timer keeps ringing", "state": "answered",
+            "reply": "The bakery task says the oven timer had lost its setting; it is set again.",
             "replyAt": base["uUpd"]!,
             "messages": [[
-                "id": "tm-b3a1", "at": base["uAsk"]!, "text": "The porch light stays on all night.", "via": "chat",
-                "answer": ["text": "Handed to the home task; it will find out why and try it once.", "at": base["uAns"]!],
+                "id": "tm-b3a1", "at": base["uAsk"]!, "text": "The oven timer keeps ringing all day.", "via": "chat",
+                "answer": ["text": "Handed to the bakery task; it will find out why and try it once.", "at": base["uAns"]!],
             ]],
             "createdAt": base["uAsk"]!, "updatedAt": base["uUpd"]!, "shown": true, "counted": true,
         ]
     }
 
     private static func taskRow() -> [String: Any] {
-        var row = ChatPlaceFixtureServer.taskRow(id: taskID, title: "Plan the spring move", phase: "IN_PROGRESS")
+        var row = ChatPlaceFixtureServer.taskRow(id: taskID, title: "Plan the paper-boat race", phase: "IN_PROGRESS")
         row["session_ids"] = [sessionID]
         row["session_id"] = sessionID
         row["threads_on"] = true
@@ -264,12 +264,12 @@ final class ThreadCardBoxesUITests: XCTestCase {
 
         // 2. The reply the list read cut, and the update holding it whole: one box, never two.
         let dup = element(app, "org.thread.\(Self.dupID)")
-        XCTAssertTrue(bringIntoSight(app, dup), "the hall card is not in sight")
+        XCTAssertTrue(bringIntoSight(app, dup), "the seed order card is not in sight")
         // A box holding no control is no element of its own to XCUITest: read its words and footer instead.
         let texts = inside(dup, "org.thread.box.text")
         XCTAssertTrue(poll(10) { inside(dup, "org.thread.box.noAnswer").count == 1 }, "not one box for the holding words")
         XCTAssertEqual(inside(dup, "org.thread.box.update").count, 0, "the same words are drawn twice")
-        let opening = texts.allElementsBoundByIndex.filter { $0.label.contains("check with the hall office on Monday") }
+        let opening = texts.allElementsBoundByIndex.filter { $0.label.contains("check the seed list before the watering") }
         XCTAssertEqual(opening.count, 1, "the reply's words are drawn once")
         XCTAssertTrue(poll(5) { texts.allElementsBoundByIndex.contains { $0.label.contains("Report") } },
                       "the one box reads the reply whole, not the list read's cut head")
@@ -277,7 +277,7 @@ final class ThreadCardBoxesUITests: XCTestCase {
 
         // 3. An answer and a later update in other words: two boxes, each its own key.
         let upd = element(app, "org.thread.\(Self.updateID)")
-        XCTAssertTrue(bringIntoSight(app, upd), "the porch light card is not in sight")
+        XCTAssertTrue(bringIntoSight(app, upd), "the oven timer card is not in sight")
         XCTAssertEqual(inside(upd, "org.thread.box.answer").count, 1)
         XCTAssertEqual(inside(upd, "org.thread.box.update").count, 1)
         XCTAssertEqual(inside(upd, "org.thread.box.ack").count, 2)

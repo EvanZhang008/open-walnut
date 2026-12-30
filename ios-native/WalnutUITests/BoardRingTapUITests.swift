@@ -212,10 +212,10 @@ final class BoardRingTapUITests: XCTestCase {
         let app = try launchPaired()
         _ = try board(app)   // wait for the board to have rows at all
 
-        // Narrow the board to the one row this run owns. A real board has ~140 pinned
-        // tasks and a freshly pinned one lands at the FOOT of its band (`pin_order = max
-        // + 1`), so it is a hundred rows below the fold — searching is how a person would
-        // find it too.
+        // Narrow the board to the one row this run owns. A board can have many
+        // pinned tasks and a freshly pinned one lands at the FOOT of its band (`pin_order =
+        // max + 1`), so it can be far below the fold. Searching is how a person would find
+        // it too.
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 15), "no search field on the board")
         search.tap()

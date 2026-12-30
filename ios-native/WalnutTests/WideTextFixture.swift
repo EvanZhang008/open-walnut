@@ -11,7 +11,7 @@ import Foundation
 /// sentence, a table cell holding a path, a code line, a long unbroken path. The Chinese is test
 /// data in `\u{...}` escapes; nobody's name is in it.
 enum WideText {
-    static let taskId = "b4d1e1bc-bbdd-5ab4-a4b2-2e28c467cc1e"
+    static let taskId = "ab0065cd-1111-5111-a111-000000000065"
     static let path = "/Users/someone/.local/state/open-walnut/tasks/\(taskId)/videos/top-thread.mp4"
 
     /// "the video is here", "commit log", "already handed to", "handle it, tell me once fixed",
@@ -30,7 +30,7 @@ enum WideText {
     static let pathThenCJK = path + "\u{FF1B}" + cjkThreadVideo + cjkAllLive + "\u{3002}"
 
     /// Four commit URLs joined by the ideographic comma (U+3001), one unbroken run.
-    static let commitURLs: String = ["3f9a1c2e", "b4d1e1bc", "7e0000a1", "c0ffee42"].map { seed in
+    static let commitURLs: String = ["3f9a1c2e", "ab0065cd", "7e0000a1", "c0ffee42"].map { seed in
         "https://github.com/example/open-walnut/commit/" + String(repeating: seed, count: 5)
     }.joined(separator: "\u{3001}")
 

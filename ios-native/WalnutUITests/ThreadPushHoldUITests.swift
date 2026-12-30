@@ -1,8 +1,8 @@
 import XCTest
 
-/// A thread push tapped while a sheet holds his unsaved work (2026-11-08 review, round 2): the
-/// push waits, the sheet says so, his words stay, and the view under the sheet is not torn down.
-/// Once he closes the sheet the push goes, and the thread's outline is drawn then, not under it.
+/// A thread push tapped while a sheet holds unsaved work: the push waits, the sheet says so,
+/// the typed words stay, and the view under the sheet is not torn down. Once the sheet is
+/// closed the push goes, and the thread's outline is drawn then, not under it.
 ///
 ///  - T: a task's description being edited in a task session opened from the VP's page, then a
 ///    push for the same VP.
@@ -60,7 +60,7 @@ final class ThreadPushHoldUITests: ThreadPushUITestCase {
         let field = el("agentMemory.instructions")
         XCTAssertTrue(field.waitForExistence(timeout: 15), "the instructions did not load")
         field.tap()
-        let added = " Check the budget every Friday."
+        let added = " Check the seed list every Friday."
         field.typeText(added)
         shot("U-editing")
 
@@ -68,7 +68,7 @@ final class ThreadPushHoldUITests: ThreadPushUITestCase {
         expectHeld("U")
         Thread.sleep(forTimeInterval: 2)
         XCTAssertTrue(field.exists, "U: the push closed the instructions")
-        XCTAssertTrue((field.value as? String)?.contains("budget every Friday") == true,
+        XCTAssertTrue((field.value as? String)?.contains("seed list every Friday") == true,
                       "U: his edit changed under the push: \(field.value ?? "nil")")
         XCTAssertTrue(app.navigationBars["Core Instructions"].exists || el("agentMemory.cancel").exists,
                       "U: the sheet is not up")
@@ -101,10 +101,10 @@ final class ThreadPushHoldUITests: ThreadPushUITestCase {
 
     func testVANoteBeingWrittenHoldsPushesForEitherVP() throws {
         try launchToVPChat("V")
-        var field = writeNote("Call the printer", "V-same")
+        var field = writeNote("Water the beds", "V-same")
         push(ids[3])
         expectHeld("V-same")
-        XCTAssertEqual(field.value as? String, "Call the printer", "V: his note changed under the push")
+        XCTAssertEqual(field.value as? String, "Water the beds", "V: his note changed under the push")
         var closedAt = Date()
         app.navigationBars["Note"].buttons["Cancel"].tap()
         expectRevealed(ids[3], "V-same-after-close", outline: true, since: closedAt)
@@ -112,10 +112,10 @@ final class ThreadPushHoldUITests: ThreadPushUITestCase {
         // From the VP's chat again, a note and a push for the other VP.
         back()
         XCTAssertTrue(el("org.bar.threads").waitForExistence(timeout: 15))
-        field = writeNote("Ask about the venue", "V-other")
+        field = writeNote("Ask about the rye order", "V-other")
         push(ids2[1], task: vp2)
         expectHeld("V-other")
-        XCTAssertEqual(field.value as? String, "Ask about the venue", "V: his note changed under the other VP's push")
+        XCTAssertEqual(field.value as? String, "Ask about the rye order", "V: his note changed under the other VP's push")
         closedAt = Date()
         app.navigationBars["Note"].buttons["Cancel"].tap()
         expectRevealed(ids2[1], "V-other-after-close", outline: true, since: closedAt)

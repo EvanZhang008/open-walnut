@@ -429,14 +429,14 @@ final class VoiceDuplexTests: XCTestCase {
     }
 
     func testOnlyItsOwnWordsAreItself() {
-        let said = "Okay, the quotes for the contractor, let me look at that."
-        for heard in ["", " ", "quotes for the contractor", "Let me look at that"] {
+        let said = "Okay, the labels for the bookshelf, let me look at that."
+        for heard in ["", " ", "labels for the bookshelf", "Let me look at that"] {
             XCTAssertTrue(BargeIn.onlyItself(heard: heard, said: said), heard)
         }
         for heard in ["no, the staging one", "stop", "\u{505C}\u{4E00}\u{4E0B}", "what about the deploy"] {
             XCTAssertFalse(BargeIn.onlyItself(heard: heard, said: said), heard)
         }
-        XCTAssertTrue(BargeIn.onlyItself(heard: "\u{6211}\u{770B}\u{4E00}\u{4E0B}", said: "\u{597D}\u{FF0C}\u{6211}\u{770B}\u{4E00}\u{4E0B}\u{62A5}\u{4EF7}"))
+        XCTAssertTrue(BargeIn.onlyItself(heard: "\u{6211}\u{770B}\u{4E00}\u{4E0B}", said: "\u{597D}\u{FF0C}\u{6211}\u{770B}\u{4E00}\u{4E0B}\u{4E66}\u{67B6}"))
     }
 
     /// Nothing over the bar teaches, so a loud echo has to be learned in the reading's start.

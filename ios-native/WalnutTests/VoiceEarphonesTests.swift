@@ -6,8 +6,8 @@ import XCTest
 @MainActor
 final class VoiceEarphonesTests: XCTestCase {
     private var tempDir: URL!
-    private let answer = "The lights are on. The heating is set to come on at seven. The door is shut, and nobody is home yet."
-    private let newer = "The garden gate is open."
+    private let answer = "The boats are red. The lighthouse is made of folded paper. The flag is blue, and the sail is yellow."
+    private let newer = "The paper boat is green."
 
     override func setUp() async throws {
         try await super.setUp()
@@ -52,7 +52,7 @@ final class VoiceEarphonesTests: XCTestCase {
     private func assertGoesOnFromASentence(_ p: SilentPhone) {
         let rest = p.room.said.last ?? ""
         XCTAssertTrue(rest != answer && answer.hasSuffix(rest), "it did not go on where it was: \(rest)")
-        XCTAssertTrue(["The heating", "The door"].contains { rest.hasPrefix($0) }, "not from the start of a sentence: \(rest)")
+        XCTAssertTrue(["The lighthouse", "The flag"].contains { rest.hasPrefix($0) }, "not from the start of a sentence: \(rest)")
     }
 
     func testReadAloudGoesOnFromTheSentence() async {
@@ -94,13 +94,13 @@ final class VoiceEarphonesTests: XCTestCase {
     }
 
     func testATurnWrittenAcrossAllOfItIsReadToItsEndOnce() async {
-        let first = "The lights are on. The heating is set to come on at seven. "
+        let first = "The boats are red. The lighthouse is made of folded paper. "
         let p = await outWhileReading(written: first)
         defer { p.end() }
         let before = p.room.said.count
-        p.writes(first + "The door is shut.")
+        p.writes(first + "The flag is blue.")
         p.writes("Now the garden. It is dry.")
-        p.answer(first + "The door is shut.", then: "Now the garden. It is dry.")
+        p.answer(first + "The flag is blue.", then: "Now the garden. It is dry.")
         try? await Task.sleep(for: .milliseconds(400))
         XCTAssertEqual(p.room.said.count, before, "it was read through the speaker")
         XCTAssertEqual(p.voice.phase, .listening)
@@ -108,7 +108,7 @@ final class VoiceEarphonesTests: XCTestCase {
         await waitUntil("the last words") { p.room.said.contains { $0.contains("It is dry") } }
         await waitUntil("read to its end") { p.voice.phase == .listening }
         let all = p.room.said.joined(separator: "|")
-        for once in ["The lights are on", "The door is shut", "Now the garden", "It is dry"] {
+        for once in ["The boats are red", "The flag is blue", "Now the garden", "It is dry"] {
             XCTAssertEqual(all.components(separatedBy: once).count - 1, 1, "\(once): \(all)")
         }
         XCTAssertEqual(p.cuts, [])
@@ -119,27 +119,27 @@ final class VoiceEarphonesTests: XCTestCase {
         let p = await listening()
         defer { p.end() }
         SilentRoom.earphones(out: true)
-        p.writes("The lights are on. The door is shut. ")
+        p.writes("The boats are red. The flag is blue. ")
         try? await Task.sleep(for: .milliseconds(400))
         XCTAssertEqual(p.room.said, [])
         XCTAssertEqual(p.voice.phase, .listening, "it does not listen while an answer it will not read is written")
         await p.voice.readAloud(why: "test")
-        await waitUntil("from its start") { p.room.said.first?.hasPrefix("The lights are on") == true }
-        p.writes("The lights are on. The door is shut. The garden is dry. ")
+        await waitUntil("from its start") { p.room.said.first?.hasPrefix("The boats are red") == true }
+        p.writes("The boats are red. The flag is blue. The garden is dry. ")
         await waitUntil("and on") { p.room.said.contains { $0.contains("The garden is dry") } }
     }
 
     /// Another turn that says nothing takes nothing away.
     func testATurnWithNothingToReadKeepsTheOneBefore() async {
-        let first = "The lights are on. The heating is set to come on at seven. "
+        let first = "The boats are red. The lighthouse is made of folded paper. "
         let p = await outWhileReading(written: first)
         defer { p.end() }
-        p.answer(first + "The door is shut.")
-        p.answer(first + "The door is shut.", writingOn: true)
-        p.answer(first + "The door is shut.")
+        p.answer(first + "The flag is blue.")
+        p.answer(first + "The flag is blue.", writingOn: true)
+        p.answer(first + "The flag is blue.")
         await p.voice.readAloud(why: "test")
-        await waitUntil("the rest") { p.room.said.contains { $0.contains("The door is shut") } }
-        XCTAssertEqual(p.room.said.joined(separator: "|").components(separatedBy: "The lights are on").count - 1, 1)
+        await waitUntil("the rest") { p.room.said.contains { $0.contains("The flag is blue") } }
+        XCTAssertEqual(p.room.said.joined(separator: "|").components(separatedBy: "The boats are red").count - 1, 1)
     }
 
     func testTheirWordsEndWhatItHadBegun() async {
@@ -147,7 +147,7 @@ final class VoiceEarphonesTests: XCTestCase {
         defer { p.end() }
         p.room.talk(SilentRoom.words(seconds: 1))
         await waitUntil("sent") { p.sent == ["turn on the lights"] }
-        XCTAssertEqual(p.cuts.count, 1, "the session was not told where he stopped hearing it")
+        XCTAssertEqual(p.cuts.count, 1, "the session was not told where the listener stopped hearing it")
         XCTAssertTrue(p.voice.notAloud, "talking turned the voice on again")
         await p.voice.readAloud(why: "test")
         try? await Task.sleep(for: .milliseconds(400))
@@ -236,7 +236,7 @@ final class VoiceEarphonesTests: XCTestCase {
         let p = await listening()
         defer { p.end() }
         SilentRoom.earphones(out: true)
-        p.answer("The kettle is on.")
+        p.answer("The paint is wet.")
         try? await Task.sleep(for: .milliseconds(300))
         // Earphones in while they talk: it is not read then.
         p.room.talk(SilentRoom.words(seconds: 2))
@@ -244,7 +244,7 @@ final class VoiceEarphonesTests: XCTestCase {
         SilentRoom.earphones(out: false)
         await waitUntil("sent") { !p.sent.isEmpty }
         p.room.earphonesOut = 2
-        p.answer("The kettle is on.", then: answer)
+        p.answer("The paint is wet.", then: answer)
         await waitUntil("the earphones out again") { p.voice.notAloud }
         let before = p.room.said.count
         await p.voice.readAloud(why: "test")

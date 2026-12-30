@@ -7,14 +7,14 @@ import UIKit
 /// the detached filters control, the scroll affordance, the ink on a chip, and (R27) the
 /// card's own surface plus which container the two filters are presented in.
 ///
-/// # Why this file was rewritten (R26)
+/// # Why both containers are tested (R26)
 ///
-/// R25 asserted "both copies of the bar are built from ONE configuration" and shipped a
-/// visible jump anyway, because the two copies are handed DIFFERENT CONTAINERS: the
+/// Building both copies of the bar from ONE configuration is not enough to prevent a
+/// visible jump, because the two copies are handed DIFFERENT CONTAINERS: the
 /// inline List row lays out in 370pt (x 16..386 of a 402pt screen, the inset-grouped
 /// card) while the pinned overlay lays out edge-to-edge in 402pt. One configuration
-/// applied to two containers is two layouts — measured, the rails were 338 and 354, every
-/// chip jumped 16pt left at the flip, and the PINNED copy's rail still ran under
+/// applied to two containers is two layouts: the rails come out at 338 and 354, every
+/// chip jumps 16pt left at the flip, and the PINNED copy's rail runs under
 /// `board.filters`.
 ///
 /// So every case here goes through `layout(container:placement:…)`, which is the function
@@ -25,18 +25,18 @@ import UIKit
 /// A chip inside a horizontal `ScrollView` ALWAYS reports its unclipped virtual frame, so
 /// "no accessibility rect intersects the button" is physically unsatisfiable — the R25
 /// cases that asserted it were asserting something the platform will not do. What is
-/// checkable, and what the review asked for, is PIXELS and TAPS: the rail's viewport and
+/// checkable, and what is required, is PIXELS and TAPS: the rail's viewport and
 /// the filters control are disjoint with a real gap, the rail is clipped and hit-clipped
 /// to that viewport, and a chip's activation point lands inside it.
 final class TasksBoardChipRowTests: XCTestCase {
 
     private let rail = BoardBandRailGeometry.standard
 
-    /// Screen widths worth checking: the small phone, the reviewer's iPhone 16 Pro, and
+    /// Screen widths worth checking: the small phone, the 402pt reference phone, and
     /// the plus sizes. iPhone-only target, so no iPad column.
     private let screenWidths: [CGFloat] = [320, 375, 390, 402, 430]
 
-    /// The reviewed build's iPhone 16 Pro.
+    /// The reference phone's screen width.
     private let screen: CGFloat = 402
     /// What the INLINE copy is handed: the inset-grouped row, measured x 16..386.
     private let inlineContainer: CGFloat = 370

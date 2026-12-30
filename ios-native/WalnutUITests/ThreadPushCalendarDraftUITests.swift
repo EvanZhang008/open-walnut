@@ -1,9 +1,9 @@
 import XCTest
 
-/// A thread push while the calendar's create sheet holds what he has not added (2026-11-08 review,
-/// round 3): the push closed the sheet and the typed title and the changed time were gone. The
-/// sheet now holds the push while it differs from the slot it opened on; it says so, keeps his
-/// words and choice, and the push goes once he closes it.
+/// A thread push while the calendar's create sheet holds an unsubmitted draft: closing the sheet
+/// would lose the typed title and the changed time. The sheet holds the push while it differs from
+/// the slot it opened on; it says so, keeps the typed words and the choice, and the push goes
+/// through once the sheet is closed.
 final class ThreadPushCalendarDraftUITests: ThreadPushUITestCase {
 
     override var shotPrefix: String { "C" }
@@ -12,7 +12,7 @@ final class ThreadPushCalendarDraftUITests: ThreadPushUITestCase {
         try launchToVPChat("C")
         app.tab(.tasks).tap()
         let calendarButton = app.buttons["tasks.calendar"]
-        // The Tasks tab may open on the session he last opened there: Back to its board.
+        // The Tasks tab may open on the session last opened there: Back to its board.
         for _ in 0..<3 where !calendarButton.waitForExistence(timeout: 5) {
             let named = app.navigationBars.buttons["BackButton"]
             if named.exists { named.tap() } else { app.navigationBars.buttons.element(boundBy: 0).tap() }
@@ -43,17 +43,17 @@ final class ThreadPushCalendarDraftUITests: ThreadPushUITestCase {
         let title = el("calendar.create.title")
         XCTAssertTrue(title.isThere(within: 10), "the create sheet has no title field")
         title.tap()
-        let words = "Dentist \(Int(Date().timeIntervalSince1970) % 100_000)"
+        let words = "Seed list \(Int(Date().timeIntervalSince1970) % 100_000)"
         title.typeText(words)
         let allDay = app.switches["calendar.create.allDay"]
         XCTAssertTrue(allDay.waitForExistence(timeout: 5), "the create sheet has no all-day switch")
         let before = allDay.value as? String
         // The switch itself, at the row's trailing end (a tap on its label does not flip it), once
         // the sheet has settled: the keyboard the title raised moves it, and a point read while it
-        // moved missed the switch on CI (iOS 26.5, 2026-11-16).
+        // moves can miss the switch.
         waitStill(allDay)
-        // Diagnostic (2026-12-02, CI run 46812325402: the tap landed on a switch that sat still at the
-        // failure and flipped nothing): what the tap was aimed at, as steps in the timeline.
+        // Diagnostic, as a tap can land on a switch that sits still and flip nothing: what the tap
+        // was aimed at, as steps in the timeline.
         let track = allDay.switches.firstMatch
         func note(_ what: String) {
             let sheetFrame = el("calendar.createSheet").frame
@@ -84,8 +84,8 @@ final class ThreadPushCalendarDraftUITests: ThreadPushUITestCase {
         push(ids[4])
         expectHeld("C")
         Thread.sleep(forTimeInterval: 2)
-        XCTAssertTrue(sheet.exists, "C: the push closed the create sheet he was filling in")
-        XCTAssertEqual(title.value as? String, words, "C: his title changed under the push")
+        XCTAssertTrue(sheet.exists, "C: the push closed the create sheet while it held a draft")
+        XCTAssertEqual(title.value as? String, words, "C: the typed title changed under the push")
         XCTAssertEqual(allDay.value as? String, changed, "C: the changed time went back under the push")
         XCTAssertFalse(el("org.node.page").exists, "C: the page opened under the sheet")
         // The held line sits clear of the sheet's own buttons.
@@ -96,7 +96,7 @@ final class ThreadPushCalendarDraftUITests: ThreadPushUITestCase {
         }
         shot("C-held")
 
-        // He closes it: the sheet goes, then the push, and the thread is drawn.
+        // Cancel closes it: the sheet goes, then the push, and the thread is drawn.
         XCTAssertTrue(cancel.waitForExistence(timeout: 5), "C: the create sheet has no Cancel")
         let closedAt = Date()
         cancel.tap()

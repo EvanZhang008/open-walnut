@@ -27,11 +27,11 @@ final class ThreadApprovalUITests: ThreadPushUITestCase {
     /// The worker's ask, as the server holds one open until answered.
     private static func served(_ decision: String? = nil) -> [String: Any] {
         var a: [String: Any] = [
-            "id": approvalID, "what": "Pay $30.00 on pay.example.test", "digest": String(repeating: "2", count: 64),
+            "id": approvalID, "what": "Submit the seed list on garden.example.com", "digest": String(repeating: "2", count: 64),
             "mode": "tap", "status": "pending", "untilBack": true,
             "requester": ["host": "mac", "local": true, "taskId": OrgThreadsFixture.workerTaskID, "taskTitle": OrgThreadsFixture.workerTitle],
             "createdAt": iso(made), "expiresAt": iso(made.addingTimeInterval(30 * 86_400)),
-            "context": ["why": "The invoice is due on Friday.", "whyFrom": "asker"],
+            "context": ["why": "The seed list closes on Friday.", "whyFrom": "asker"],
         ]
         if let decision {
             a["status"] = decision == "approve" ? "approved" : "denied"
@@ -66,7 +66,7 @@ final class ThreadApprovalUITests: ThreadPushUITestCase {
 
     private var sent: [String] { lock.lock(); defer { lock.unlock() }; return answers }
 
-    /// The sheet the app raises by itself for a waiting approval, closed the way he closes it.
+    /// The sheet the app raises by itself for a waiting approval, closed with its own close button.
     private func closeSheetIfUp(_ seconds: TimeInterval) {
         let close = app.buttons["approval.close"]
         if close.waitForExistence(timeout: seconds) { close.tap() }

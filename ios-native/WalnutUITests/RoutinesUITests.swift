@@ -1,11 +1,11 @@
 import XCTest
 
-/// The Routines screen at a real density (2026-11-04: global and project routines mixed in
-/// one list were hard to read): the global routines first, then one section per
+/// The Routines screen with many routines (global and project routines mixed in one
+/// list are hard to read): the global routines first, then one section per
 /// project; each routine one line until it is opened; a failing one first in its
 /// section; a folded section stays folded after a relaunch; the switch, Run Now
-/// and Delete still work from the opened row. And (2026-11-04, the console's row on
-/// the phone): what a routine sends and its history fold open in the opened row, Edit
+/// and Delete still work from the opened row. As in the console's row, on the
+/// phone too: what a routine sends and its history fold open in the opened row, Edit
 /// saves with PATCH, "+" creates one with POST and opens it, and a stopped or paused
 /// row says why when opened.
 ///
@@ -343,9 +343,9 @@ final class RoutinesUITests: XCTestCase {
         let sendsFold = element(app, "routines.sendsFold.r-marina-1")
         XCTAssertTrue(sendsFold.waitForExistence(timeout: 5), "no fold for what it sends")
         XCTAssertTrue(waitForLabelMatching(sendsFold) { $0.contains("What it sends when the check finds something") }, sendsFold.label)
-        let checkFact = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "Runs sh check-pipeline.sh on devbox\nLast check: [0-9]+m ago")).firstMatch
+        let checkFact = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "Runs sh check-pipeline.sh on box-one\nLast check: [0-9]+m ago")).firstMatch
         XCTAssertTrue(checkFact.exists, "the Check fact does not say what it runs and when it last checked (the box says it failed)")
-        XCTAssertTrue(element(app, "routines.error.r-marina-1").label.contains("exit code 2: the pipeline page timed out"))
+        XCTAssertTrue(element(app, "routines.error.r-marina-1").label.contains("exit code 2: the label page timed out"))
         XCTAssertEqual(element(app, "routines.errorNext.r-marina-1").label, "Fix the check command with Edit.")
         // The fixture's fire was 9 min before it was made; the row is opened a minute or so later.
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "Woke its task once, (9|1[0-2]) min ago · at most 6 a day")).firstMatch.exists,
@@ -355,7 +355,7 @@ final class RoutinesUITests: XCTestCase {
         sendsFold.tap()
         let sends = element(app, "routines.sends.r-marina-1")
         XCTAssertTrue(sends.waitForExistence(timeout: 5))
-        XCTAssertTrue(waitForLabelMatching(sends) { $0.contains("payments pipeline") }, sends.label)
+        XCTAssertTrue(waitForLabelMatching(sends) { $0.contains("shelf labels pipeline") }, sends.label)
         settle()
         shot("10-prompt-fold-open")
 
@@ -379,12 +379,12 @@ final class RoutinesUITests: XCTestCase {
         edit.tap()
         let name = app.textFields["routines.editor.name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5), "the Edit sheet did not open")
-        XCTAssertEqual(name.value as? String, "Pipeline watch: payments")
+        XCTAssertEqual(name.value as? String, "Pipeline watch: shelf labels")
         // At its end, so the deletes take the whole name.
         name.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
         name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 40))
         XCTAssertTrue(waitToMatch(app.buttons["routines.editor.save"], "isEnabled == false"), "Save is on with no name")
-        name.typeText("Payments pipeline watch")
+        name.typeText("Shelf labels pipeline watch")
         XCTAssertTrue(waitToMatch(app.buttons["routines.editor.save"], "isEnabled == true"), "Save stayed off with a name")
         shot("12-edit-sheet")
         // Under its Task and Schedule: the trigger's check command.
@@ -403,11 +403,11 @@ final class RoutinesUITests: XCTestCase {
         XCTAssertTrue(waitOffScreen(name, timeout: 5), "the editor did not close")
         XCTAssertEqual(store.patched.count, 1)
         XCTAssertEqual(store.patched.first?.id, "r-marina-1")
-        XCTAssertEqual(store.patched.first?.body["name"] as? String, "Payments pipeline watch")
+        XCTAssertEqual(store.patched.first?.body["name"] as? String, "Shelf labels pipeline watch")
         XCTAssertEqual(Set(store.patched.first?.body.keys.map { $0 } ?? []), ["name"], "an unchanged schedule or prompt was sent")
         let renamed = element(app, "routines.row.r-marina-1")
         reveal(app, renamed, up: true)
-        XCTAssertTrue(renamed.label.hasPrefix("Payments pipeline watch,"), renamed.label)
+        XCTAssertTrue(renamed.label.hasPrefix("Shelf labels pipeline watch,"), renamed.label)
         settle()
         shot("13-edit-saved")
     }
@@ -468,7 +468,7 @@ final class RoutinesUITests: XCTestCase {
                       "the stopped trigger's last check does not say when (the box says it failed)")
         // Said plainly since round 6 ("exit 1" reads "exit code 1").
         let stoppedError = element(app, "routines.error.r-marina-stopped").label
-        XCTAssertTrue(stoppedError.contains("exit code 1: release.sh"), stoppedError)
+        XCTAssertTrue(stoppedError.contains("exit code 1: race-board.sh"), stoppedError)
         XCTAssertEqual(element(app, "routines.errorNext.r-marina-stopped").label, "Fix the check command with Edit, then Resume.")
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "ot checked yet")).firstMatch.exists)
         XCTAssertTrue(element(app, "routines.historyFold.r-marina-stopped").label.contains("History (5 recorded checks)"))
@@ -1062,10 +1062,10 @@ final class RoutineFixtures: @unchecked Sendable {
             sends: "Summarize the calendar, the tasks due and the new letters in five lines.")
         add("r-pr", "Weekday PR summary", project: nil, schedule: weekdays)
         add("r-break", "Lunch break nudge", project: nil, schedule: hourly)
-        // Crons with ranges and steps, and one with no words (QA: the row showed them raw).
-        add("r-office", "Office hours ping", project: nil, schedule: ["kind": "cron", "expr": "*/15 9-17 * * 1-5"])
+        // Crons with ranges and steps, and one with no words: the row must not show them raw.
+        add("r-office", "Oven timer ping", project: nil, schedule: ["kind": "cron", "expr": "*/15 9-17 * * 1-5"])
         add("r-water", "Water the balcony plants", project: nil, schedule: ["kind": "cron", "expr": "30 20 */2 * *"])
-        add("r-quarter", "Quarter planning nudge", project: nil, schedule: ["kind": "cron", "expr": "0 9 1-7 * 1"])
+        add("r-quarter", "Quarterly seed list nudge", project: nil, schedule: ["kind": "cron", "expr": "0 9 1-7 * 1"])
         for (i, name) in ["Customer ticket digest", "Weekly status to the team", "Slack channel: new mentions",
                           "Design review comments"].enumerated() {
             add("r-acme-\(i + 1)", name, project: "Acme", schedule: i % 2 == 0 ? every5 : weekdays,
@@ -1078,38 +1078,38 @@ final class RoutineFixtures: @unchecked Sendable {
             state: ["lastStatus": "error", "lastRunAtMs": now - 20 * 60_000,
                     "lastError": "target task \(RoutineFixtures.taskId("Home Ops")) is complete; the trigger will not resurrect it"],
             sends: "Ping the router's status page. If it was down in the last hour, say for how long and since when.")
-        for name in ["Mail: new newsletter issue", "Package delivery watch", "Rent reminder"] {
+        for name in ["Mail: new newsletter issue", "Model lighthouse clock", "Seed reminder"] {
             add("r-home-\(name.count)", name, project: "Home Ops", schedule: evening, task: chores)
         }
         for (i, name) in ["Paper of the day", "Spanish practice reminder", "Weekend reading list"].enumerated() {
             add("r-learn-\(i)", name, project: "Learning", schedule: i == 0 ? evening : hourly)
         }
         let pipelineChecks: [[String: Any]] = [
-            ["atMs": now - 4 * 60_000, "outcome": "error", "error": "exit 2: the pipeline page timed out"],
+            ["atMs": now - 4 * 60_000, "outcome": "error", "error": "exit 2: the label page timed out"],
             ["atMs": now - 9 * 60_000, "outcome": "fired", "items": 1, "seq": 12, "epoch": "e1",
              "delivery": ["status": "ok", "summary": "Marina watcher"]],
             ["atMs": now - 14 * 60_000, "outcome": "quiet", "reason": "fire-false"],
         ]
-        for (i, name) in ["PR review watch: api-gateway", "Pipeline watch: payments", "Nightly integration tests",
-                          "Flaky test triage", "Dependency bump digest", "Staging deploy 10:00 + 16:00",
-                          "On-call handoff notes"].enumerated() {
+        for (i, name) in ["PR review watch: seed-list", "Pipeline watch: shelf labels", "Nightly integration tests",
+                          "Flaky test triage", "Dependency bump digest", "Seed list print 10:00 + 16:00",
+                          "Oven handoff notes"].enumerated() {
             add("r-marina-\(i)", name, project: "Marina", schedule: i % 3 == 0 ? every5 : weekdays,
                 state: i == 1 ? ["checkLog": pipelineChecks, "fireLog": [pipelineChecks[1]], "fireCount": 1,
                                  "lastCheck": pipelineChecks[0]] : [:],
-                check: i == 1 ? ["run": "sh check-pipeline.sh", "host": "devbox", "maxFiresPerDay": 6] : nil,
-                sends: i == 1 ? "The payments pipeline changed state. Read the failing stage's log and say what broke." : nil)
+                check: i == 1 ? ["run": "sh check-pipeline.sh", "host": "box-one", "maxFiresPerDay": 6] : nil,
+                sends: i == 1 ? "The shelf labels pipeline changed state. Read the failing stage's log and say what broke." : nil)
         }
         // Stopped by the server after five failed checks in a row: its last check failed.
         let releaseChecks: [[String: Any]] = (0..<5).map { i in
-            ["atMs": now - Double(6 + 5 * i) * 60_000, "outcome": "error", "error": "exit 1: release.sh: the train page returned 503"]
+            ["atMs": now - Double(6 + 5 * i) * 60_000, "outcome": "error", "error": "exit 1: race-board.sh: the board page returned 503"]
         }
-        add("r-marina-stopped", "Release train watch", project: "Marina", schedule: every5, enabled: false,
+        add("r-marina-stopped", "Race board watch", project: "Marina", schedule: every5, enabled: false,
             state: ["consecutiveErrors": 5, "lastCheck": releaseChecks[0], "checkLog": releaseChecks],
-            check: ["run": "sh release.sh", "host": "devbox"])
+            check: ["run": "sh race-board.sh", "host": "box-one"])
         for (i, name) in ["Studio daily report", "Draft review watch"].enumerated() {
             add("r-studio-\(i)", name, project: "Studio", schedule: evening)
         }
-        for (i, name) in ["open-walnut release watch", "main CI run ended", "Community voice: hourly round",
+        for (i, name) in ["open-walnut release watch", "main CI run ended", "Garden beds: hourly round",
                           "Instance watch: risky issues", "Mac queue results", "Daily digest (evening)",
                           "Release notes draft", "Phone build upload watch", "Docs link checker", "Weekly usage report",
                           "Search index health", "Notes backup check", "Plugin store sync", "Daemon update watch",

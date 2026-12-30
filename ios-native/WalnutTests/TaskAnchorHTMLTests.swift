@@ -141,10 +141,10 @@ final class TaskAnchorHTMLTests: XCTestCase {
         cell.configureContent(html: body, key: try key(arrived), streaming: false,
                               rowID: arrived.id, contentWidth: 320, delegate: nil)
         XCTAssertTrue(try XCTUnwrap(cell.loadedDocumentForTesting).contains(">Arrived task</a>"))
-        resolver.update([id: "Renamed task", "mvu0ubnq-a02d": "Other task"])
+        resolver.update([id: "Renamed task", "mab119cd-a119": "Other task"])
         let renamed = try row()
         XCTAssertNotEqual(try key(renamed), try key(arrived))
-        resolver.update([id: "Renamed task", "mvu0ubnq-a02d": "Other task renamed"])
+        resolver.update([id: "Renamed task", "mab119cd-a119": "Other task renamed"])
         XCTAssertEqual(try key(row()), try key(renamed))
         let sample = "<pre>\(body)</pre>"
         let sampleKey = RichHTMLDocument.contentKey(body: sample, key: "sample")

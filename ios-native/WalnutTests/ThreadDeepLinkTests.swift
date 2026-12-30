@@ -18,7 +18,7 @@ final class ThreadDeepLinkTests: XCTestCase {
     /// What `apnsPayload(threadPushContent(...))` produces: the data FLAT beside `aps`, and
     /// repeated nested under `data`.
     private func serverPayload(
-        type: String = "org_thread", taskId: String? = "mq65z6ch-7937", threadId: String? = "th-0a1b2c3d4e5f"
+        type: String = "org_thread", taskId: String? = "mab093cd-a093", threadId: String? = "th-0a1b2c3d4e5f"
     ) -> [AnyHashable: Any] {
         var data: [String: Any] = ["type": type, "url": "/org?node=main"]
         if let taskId { data["taskId"] = taskId }
@@ -52,7 +52,7 @@ final class ThreadDeepLinkTests: XCTestCase {
     func testServerPayloadYieldsTheNodeAndTheThread() {
         let target = ThreadDeepLink.target(fromPush: serverPayload())
         XCTAssertEqual(target, ThreadDeepLink.Target(
-            taskId: "mq65z6ch-7937", threadId: "th-0a1b2c3d4e5f",
+            taskId: "mab093cd-a093", threadId: "th-0a1b2c3d4e5f",
             title: "Pick the launch date", ask: "Saturday or Sunday?"
         ))
     }
@@ -86,7 +86,7 @@ final class ThreadDeepLinkTests: XCTestCase {
     func testIdRulesMatchTheServer() {
         XCTAssertTrue(ThreadDeepLink.isValidThreadId("th-0a1b2c"))
         XCTAssertTrue(ThreadDeepLink.isValidThreadId("th-" + String(repeating: "f", count: 32)))
-        XCTAssertTrue(ThreadDeepLink.isValidTaskId("mq65z6ch-7937"))
+        XCTAssertTrue(ThreadDeepLink.isValidTaskId("mab093cd-a093"))
         XCTAssertTrue(ThreadDeepLink.isValidTaskId("task_fixture-main"))
     }
 
@@ -98,7 +98,7 @@ final class ThreadDeepLinkTests: XCTestCase {
         let letter: [AnyHashable: Any] = [
             "aps": ["alert": ["title": "t", "body": "b"]],
             "type": "human_inbox_letter", "letterId": "lt-m9x2k1-a4f7",
-            "taskId": "mq65z6ch-7937", "threadId": "th-0a1b2c3d4e5f",
+            "taskId": "mab093cd-a093", "threadId": "th-0a1b2c3d4e5f",
         ]
         XCTAssertNil(ThreadDeepLink.target(fromPush: letter))
         XCTAssertNil(LetterDeepLink.letterId(fromPush: serverPayload()))
@@ -123,7 +123,7 @@ final class ThreadDeepLinkTests: XCTestCase {
         let tappedAt = Date(timeIntervalSince1970: 1_800_000_000)
         link.handle(push: serverPayload(), source: ThreadDeepLink.tapSource, now: tappedAt)
         let taken = link.consume(now: tappedAt.addingTimeInterval(8))
-        XCTAssertEqual(taken?.target.taskId, "mq65z6ch-7937")
+        XCTAssertEqual(taken?.target.taskId, "mab093cd-a093")
         XCTAssertNil(link.pending)
         XCTAssertNil(link.consume(now: tappedAt.addingTimeInterval(9)), "taken once")
     }
@@ -164,7 +164,7 @@ final class ThreadDeepLinkTests: XCTestCase {
         XCTAssertEqual(OrgNodeLink.shared.pending?.requestedAt, now.addingTimeInterval(1),
                        "the open is a new request, timed when the tabs took it")
         let open = OrgNodeLink.shared.consume(now: now.addingTimeInterval(2))
-        XCTAssertEqual(open?.taskId, "mq65z6ch-7937")
+        XCTAssertEqual(open?.taskId, "mab093cd-a093")
         XCTAssertEqual(open?.threadId, "th-0a1b2c3d4e5f")
         XCTAssertEqual(open?.tab, .threads)
         XCTAssertNil(ContentActionLink.shared.chat, "the CEO's Open chat path is not used")
@@ -242,7 +242,7 @@ final class ThreadDeepLinkTests: XCTestCase {
         XCTAssertEqual(OrgNodeLink.shared.pending?.requestedAt, at.addingTimeInterval(300))
         XCTAssertEqual(OrgNodeLink.shared.consume(now: at.addingTimeInterval(301))?.threadId, "th-0a1b2c3d4e5f")
         // The node page's limit is its own: a request left untaken for over 120 s opens nothing.
-        OrgNodeLink.shared.open(taskId: "mq65z6ch-7937", threadId: "th-0a1b2c3d4e5f", now: at)
+        OrgNodeLink.shared.open(taskId: "mab093cd-a093", threadId: "th-0a1b2c3d4e5f", now: at)
         XCTAssertNil(OrgNodeLink.shared.consume(now: at.addingTimeInterval(OrgNodeLink.requestTTL + 1)))
     }
 

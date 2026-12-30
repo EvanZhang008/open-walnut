@@ -2,20 +2,20 @@ import XCTest
 
 /// HANDS-FREE VOICE MODE WHILE THE LINK TO THE MAC GOES AND COMES BACK, on the real app against a real server.
 ///
-/// He talks to a session while he walks: the network changes under him, the phone is locked, the Mac does
-/// not answer for a while. What he said must reach the session exactly once, and "Stop." alone never. The
+/// Voice mode must survive a changing network, a locked phone, and a Mac that does not answer for a while.
+/// What was said must reach the session exactly once, and "Stop." alone never. The
 /// unit tests (`VoiceLostLinkTests`) pin the controller with a stand-in network; here "once" is read from
 /// what the server took, never from the screen.
 ///
 /// THE SERVER IS REAL, THE LINK IS STAGED: `ios-native/tests/ui/send-once-server.ts` with its `mac-gate.ts`,
 /// which drops connections (`cut`), lets requests fail and then hang (`away`), and hears the words a test
-/// sets in place of a voice engine. He is a recorded sentence in a room made of numbers (`SilentRoom`), so
+/// sets in place of a voice engine. The speaker is a recorded sentence in a room made of numbers (`SilentRoom`), so
 /// nothing sounds. To the app a drop is every connection lost: the simulator's own network path stays up, so
 /// this does not show iOS moving from Wi-Fi to cellular (`LinkWatch.moves`), nor a locked phone's microphone.
 ///
 /// Run it with `ios-native/tests/ui/run-send-once-ui.sh -only-testing:WalnutUITests/VoiceLostLinkUITests`,
-/// or on a GitHub runner with `--server send-once`; without that harness it skips. A voice run: no Mac of
-/// the fleet takes it (ios-fleet-test.sh).
+/// or on a GitHub runner with `--server send-once`; without that harness it skips. A voice run is
+/// excluded from the Mac test runners (ios-fleet-test.sh).
 final class VoiceLostLinkUITests: VoiceModeUITestBase {
     struct Seeded: Decodable { let sessionId: String; let taskId: String }
     struct Config: Decodable { let token: String; let sessions: [String: Seeded] }

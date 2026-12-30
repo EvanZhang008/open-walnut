@@ -18,7 +18,7 @@ final class TeamStatusModelTests: XCTestCase {
     }
 
     /// None picked: Needs you while something needs the user, else All open; a pick wins
-    /// (the Board's default, decided 2026-11-23; the web's defaultStatusFilter).
+    /// (the Board's default; the web's defaultStatusFilter).
     func testTheChipsOpenOnNeedsYouUntilOneIsPicked() {
         let asks = TeamStatusModel.build(ownerId: "lead", tasks: [
             task("lead", parent: nil, phase: "IN_PROGRESS", user: .init(state: "working")),
@@ -336,7 +336,7 @@ final class TeamStatusModelTests: XCTestCase {
     }
 
     func testAnAskReadsAsAClauseInTheBrief() {
-        XCTAssertEqual(TeamStatusModel.clause("Pick a residency."), "Pick a residency")
+        XCTAssertEqual(TeamStatusModel.clause("Pick a shed colour."), "Pick a shed colour")
         XCTAssertEqual(TeamStatusModel.clause("  Send it by Friday;  "), "Send it by Friday")
         XCTAssertEqual(TeamStatusModel.clause("Approve the plan?"), "Approve the plan?")
         XCTAssertEqual(TeamStatusModel.clause("Pick one\u{3002}"), "Pick one")

@@ -1064,7 +1064,7 @@ final class TaskBoardModelTests: XCTestCase {
             TaskFolder(groupId: "g_beta", label: "Beta", memberIds: ["m2"], project: "marina"),
             TaskFolder(groupId: "g_alpha", label: "Alpha", memberIds: ["m3"], project: "marina"),
             TaskFolder(groupId: "g_cats", label: "Cats", memberIds: ["a1"], project: "acme"),
-            TaskFolder(groupId: "g_taxes", label: "Taxes", memberIds: ["i2"], project: ""),
+            TaskFolder(groupId: "g_tulips", label: "Tulips", memberIds: ["i2"], project: ""),
             TaskFolder(groupId: "g_empty", label: "Empty", memberIds: [], project: "marina"),
         ]
     }
@@ -1103,13 +1103,13 @@ final class TaskBoardModelTests: XCTestCase {
     func testByProjectNestsEachProjectsFoldersUnderThatProject() {
         let bands = folderBands()
         XCTAssertEqual(bands.map(\.bandId), [
-            "proj:", "folder:g_taxes",           // Inbox: loose, then its folder
+            "proj:", "folder:g_tulips",           // Inbox: loose, then its folder
             "proj:marina", "folder:g_beta", "folder:g_alpha",
             "folder:g_cats",                     // acme: no loose rows, so the folder leads
         ], "projects outside, folders inside, both where their first row appears")
 
         XCTAssertEqual(bands.map(\.label), [
-            "Inbox", "Taxes", "marina", "Beta", "Alpha", "Cats",
+            "Inbox", "Tulips", "marina", "Beta", "Alpha", "Cats",
         ], "a folder band is titled by the FOLDER, a project band by the project")
 
         // Every row is under the heading its folder puts it under.
@@ -1754,8 +1754,8 @@ final class TaskBoardModelTests: XCTestCase {
     /// This is also where SEARCH takes over the job the tail band used to do, which is
     /// the whole reason removing that band is not a loss of reach: the pinned match is
     /// a board row, the UNPINNED match is a hit row below the bands, and neither is
-    /// both. Dogfood R17's complaint (a task the user knew existed answered "No local
-    /// matches") is answered by the hit list, not by putting the store on the board.
+    /// both. An open task that is not pinned must still be findable, never answered with
+    /// "No local matches"; the hit list does that, not putting the store on the board.
     func testASearchOnTheBoardShowsPinnedRowsAndUnpinnedHitsExactlyOnce() {
         let pinned = task("pinned", title: "alpha work", project: "marina")
         let loose = task("loose", title: "alpha elsewhere", project: "marina", pinned: false)
@@ -1793,19 +1793,19 @@ final class TaskBoardModelTests: XCTestCase {
 
     // MARK: - ONE id space under board.row.* (the search duplicate's direct cause)
 
-    /// The measured defect (R25): a row whose owning task is missing from the phone's
-    /// slim projection was keyed by the CLI SESSION UUID (`board.row.a1d81a24-…`) while
-    /// every other row was keyed by the task id. Nothing else on the screen speaks that
-    /// id space, so the server's hit for the same task (`mro772x3-1599`) matched nothing
-    /// and the task drew twice, 55pt apart.
+    /// A row whose owning task is missing from the phone's slim projection must not be
+    /// keyed by the CLI SESSION UUID (`board.row.00000000-…`) while
+    /// every other row is keyed by the task id. Nothing else on the screen speaks that
+    /// id space, so the server's hit for the same task (`m0000000-0001`) would match nothing
+    /// and the task would draw twice.
     ///
     /// The session already carries its owner, so the row can be keyed by the task in
     /// both cases and the session id is a last resort rather than a parallel space.
     func testASessionOnlyRowIsKeyedByItsOwningTaskNotTheSessionUUID() {
-        let uuid = "a1d81a24-58cc-4372-a567-0e02b2c3d479"
-        let row = BoardRow(task: nil, session: session(uuid, taskId: "mro772x3-1599"))
-        XCTAssertEqual(row.owningTaskId, "mro772x3-1599")
-        XCTAssertEqual(row.id, "mro772x3-1599", "board.row.<session uuid> was the duplicate's cause")
+        let uuid = "00000000-0000-4000-8000-000000000001"
+        let row = BoardRow(task: nil, session: session(uuid, taskId: "m0000000-0001"))
+        XCTAssertEqual(row.owningTaskId, "m0000000-0001")
+        XCTAssertEqual(row.id, "m0000000-0001", "board.row.<session uuid> was the duplicate's cause")
     }
 
     /// The last resort is still there: a session that owns nothing has nothing else to be.
@@ -1829,34 +1829,34 @@ final class TaskBoardModelTests: XCTestCase {
     /// reached the projection) lands in the same id space as every task row, so
     /// `rowIds` — and therefore the local-section exclusion — can see it at all.
     func testTheBoardsRowIdsAreOneSpace() {
-        let uuid = "a1d81a24-58cc-4372-a567-0e02b2c3d479"
+        let uuid = "00000000-0000-4000-8000-000000000001"
         let bands = BoardModel.bands(
             tasks: [task("p")],
             sessions: [
                 session("s-known", taskId: "p", status: "running"),
-                session(uuid, taskId: "mro772x3-1599", status: "running"),
+                session(uuid, taskId: "m0000000-0001", status: "running"),
             ],
             tierOf: ["p": "focus"], tierOrder: ["focus": ["p"]], customTiers: []
         )
-        XCTAssertEqual(BoardModel.rowIds(bands), ["p", "mro772x3-1599"])
+        XCTAssertEqual(BoardModel.rowIds(bands), ["p", "m0000000-0001"])
         XCTAssertFalse(BoardModel.rowIds(bands).contains(uuid), "the UUID id space is gone")
     }
 
     /// `searchDedupIds` is the SUPERSET the server-hit dedup needs: every id one row can
     /// be recognised by, so a hit is dropped regardless of which id the row was keyed by.
     func testSearchDedupIdsCarryEveryIdARowAnswersTo() {
-        let uuid = "a1d81a24-58cc-4372-a567-0e02b2c3d479"
+        let uuid = "00000000-0000-4000-8000-000000000001"
         let bands = BoardModel.bands(
             tasks: [task("p")],
             sessions: [
                 session("s-known", taskId: "p", status: "running"),
-                session(uuid, taskId: "mro772x3-1599", status: "running"),
+                session(uuid, taskId: "m0000000-0001", status: "running"),
             ],
             tierOf: ["p": "focus"], tierOrder: ["focus": ["p"]], customTiers: []
         )
         let ids = BoardModel.searchDedupIds(bands)
         XCTAssertTrue(ids.isSuperset(of: BoardModel.rowIds(bands)), "it must not lose a row key")
-        for expected in ["p", "s-known", "mro772x3-1599", uuid] {
+        for expected in ["p", "s-known", "m0000000-0001", uuid] {
             XCTAssertTrue(ids.contains(expected), "\(expected) is an id a visible row answers to")
         }
     }
@@ -2681,13 +2681,12 @@ final class TaskBoardCountTests: XCTestCase {
     }
 }
 
-/// The board row's SURFACE and its MARK, after the red wash was retired (2026-10-04).
+/// The board row's SURFACE and its MARK.
 ///
-/// "This task wants a human" used to be said by painting the WHOLE row red (after a 0.08
-/// desktop wash and a 3pt capsule were both rejected). The user asked for the web's
-/// language instead: a filled red dot for unread, a hollow one for read-but-waiting, and
-/// no red row. So the paper now says nothing about the task's state, and the only tint a
-/// row can take is the just-created flash.
+/// "This task wants a human" is said by the dot, in the same language as the web: a
+/// filled red dot for unread, a hollow one for read-but-waiting, and no red row. The
+/// paper says nothing about the task's state, and the only tint a row can take is the
+/// just-created flash.
 @MainActor
 final class BoardRowSurfaceAndDotTests: XCTestCase {
 

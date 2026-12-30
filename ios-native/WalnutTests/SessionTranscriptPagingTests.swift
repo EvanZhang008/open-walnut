@@ -3,11 +3,11 @@ import XCTest
 
 /// Load earlier on a session page, and the merge rules that keep paged rows.
 ///
-/// The 2026-10-04 report: the page folds a turn's tool calls into one line, so a
-/// busy session's ~100-entry tail, cut again to 150 rows, was a few lines, and
-/// scrolling up ended at a folded run with the user's own messages nowhere
-/// above it. Nothing could reach them. These cases drive the REAL store against
-/// a fake server that pages one conversation the way the route does.
+/// The page folds a turn's tool calls into one line, so a busy session's
+/// ~100-entry tail, cut again to 150 rows, can be only a few lines. Scrolling up
+/// must reach the user messages above a folded run, so older pages have to load
+/// and stay. These cases drive the REAL store against a fake server that pages
+/// one conversation the way the route does.
 @MainActor
 final class SessionTranscriptPagingTests: XCTestCase {
     typealias Message = SessionTranscript.Message
@@ -199,10 +199,10 @@ final class SessionTranscriptPagingTests: XCTestCase {
         let (store, transport, _) = await openedStore(server, pinned: false)
         let before = store.messages.count
         transport.pageError = APIError.server(status: 503, code: "host_reconnecting",
-                                              message: "Reconnecting to Lab: work laptop: this part of the conversation is kept on that machine and can be read once it answers",
+                                              message: "Reconnecting to Lab: box-two: this part of the conversation is kept on that machine and can be read once it answers",
                                               serverHash: nil, serverContent: nil)
         await store.loadEarlier()
-        XCTAssertEqual(store.loadEarlierState, .machineAway("Reconnecting to Lab: work laptop"))
+        XCTAssertEqual(store.loadEarlierState, .machineAway("Reconnecting to Lab: box-two"))
         XCTAssertTrue(store.showsLoadEarlier)
         XCTAssertEqual(store.messages.count, before)
         transport.pageError = nil

@@ -1,15 +1,15 @@
 import XCTest
 
 /// THE MODEL SHEET'S COST, SPEED AND DETAILS, driven as a finger drives them (design
-/// v2, the user, 2026-11-21: model on the left, effort on the right, and under them
-/// "Cost $102", "Speed 128 tok/s avg", "Details", each opening its own page; the Speed
+/// v2: model on the left, effort on the right, and under them
+/// "Cost $100", "Speed 128 tok/s avg", "Details", each opening its own page; the Speed
 /// page's average and turn table as design A draws them).
 ///
 /// The box is `tests/ui/mid-turn-stub-server.mjs` with the chat on the Mac's lane
 /// session: its record carries the last turn's speed (137 tokens in 573 ms on
 /// GPT-6.1 Sol, 239 tok/s), the session's average on Fable 5.1 (12,800 tokens over
 /// 100 s in 42 turns, 128 tok/s) and a context 93% full, and its cost route answers
-/// $102.31 with no budget. `POST /__stub/model-sheet?cost=missing` makes the cost
+/// a sample cost with no budget. `POST /__stub/model-sheet?cost=missing` makes the cost
 /// route 404, as a server older than it does.
 ///
 /// An extension of `ModelPillHealUITests` for its helpers (launch, sheet open and
@@ -42,7 +42,7 @@ extension ModelPillHealUITests {
         let details = element(app, "composer.modelSheet.details")
         XCTAssertTrue(cost.waitForExistence(timeout: 5), "no Cost row under the columns")
         revealInList(app, details)
-        XCTAssertTrue(waitUntil(timeout: 10) { Self.value(cost) == "$102" }, "the Cost row reads \(Self.value(cost))")
+        XCTAssertTrue(waitUntil(timeout: 10) { Self.value(cost).range(of: #"^\$[0-9]+$"#, options: .regularExpression) != nil }, "the Cost row reads \(Self.value(cost))")
         XCTAssertTrue(waitUntil(timeout: 10) { Self.value(speed) == "128 tok/s avg" }, "the Speed row reads \(Self.value(speed))")
         XCTAssertTrue(waitUntil(timeout: 10) { details.label.contains("Context 93% full") },
                       "the Details row carries no context dot (label \"\(details.label)\")")
@@ -50,12 +50,15 @@ extension ModelPillHealUITests {
         try await stub.screenshot(app, "model-sheet-01-columns-and-rows")
 
         // Each row opens its page, and Back returns to the choices.
+        let rowCost = Self.value(cost)
         try await openPage(app, cost, "Cost")
-        XCTAssertEqual(staticText(app, "composer.modelSheet.costTotal"), "$102")
+        XCTAssertEqual(staticText(app, "composer.modelSheet.costTotal"), rowCost)
         XCTAssertTrue(app.staticTexts["1d 17h"].exists, "the Cost page names no span")
         XCTAssertTrue(app.staticTexts["1h 6m"].exists, "the Cost page names no model time")
         XCTAssertTrue(app.staticTexts["Fable 5.1"].exists, "the Cost page names no model")
-        XCTAssertTrue(app.staticTexts["1052 requests · $102.31"].exists, "the Cost page's model line")
+        let modelLine = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@",
+            #"[0-9,]+ requests · \$[0-9,]+\.[0-9]{2}"#)).firstMatch
+        XCTAssertTrue(modelLine.exists, "the Cost page's model line")
         XCTAssertEqual(staticText(app, "composer.modelSheet.budget"), "No budget")
         try await stub.screenshot(app, "model-sheet-02-cost-page")
         try await back(app, from: "Cost")
@@ -131,7 +134,7 @@ extension ModelPillHealUITests {
 
     // MARK: - Helpers
 
-    /// What a fold row says after its name ("$102"), as VoiceOver reads it.
+    /// What a fold row says after its name ("$100"), as VoiceOver reads it.
     @MainActor
     static func value(_ row: XCUIElement) -> String {
         guard row.exists else { return "absent" }

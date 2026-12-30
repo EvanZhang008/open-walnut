@@ -4,9 +4,9 @@ import XCTest
 /// The phone's twin of the server's tag display rules (`Core/TagDisplay.swift`, ported from
 /// `src/core/tag-model.ts` + `src/core/tag-display-rules.ts`) and the store that reads them.
 ///
-/// The defect this round fixes: the phone joined a task's raw tags into one string, so a
-/// ticket task read "ticket:V1234567890, ticket-id:abc, sev:2, label:oncall" while the
-/// console showed "V1234567890  sev:2  oncall", and nothing on the phone opened the ticket.
+/// Raw tags must not be joined into one string: a ticket task tagged
+/// "ticket:T-100001, ticket-id:abc, sev:2, label:orchard" shows
+/// "T-100001  sev:2  orchard", as the console does, and its ticket pill opens the ticket.
 /// Every case below mirrors one the server-side tests pin, so a drift between the two ports
 /// shows here.
 @MainActor
@@ -23,7 +23,7 @@ final class TagDisplayTests: XCTestCase {
     // MARK: - Tag model
 
     func testAPlainWordIsALabelAndAKeyIsLowercased() {
-        XCTAssertEqual(TagModel.normalize("oncall"), "label:oncall")
+        XCTAssertEqual(TagModel.normalize("orchard"), "label:orchard")
         XCTAssertEqual(TagModel.normalize("  Team :  Marina  "), "team:Marina")
         XCTAssertEqual(TagModel.normalize("a  b\u{0007}c"), "label:a b c", "control characters and space runs fold to one space")
         XCTAssertEqual(TagModel.normalize(":oops:"), "label:oops")
@@ -51,7 +51,7 @@ final class TagDisplayTests: XCTestCase {
 
     func testWalnutsOwnRulesApplyWithNoAnswerFromTheServer() {
         let compiled = CompiledTagDisplay(.walnutOnly)
-        XCTAssertEqual(compiled.display("label:oncall"), .value)
+        XCTAssertEqual(compiled.display("label:orchard"), .value)
         XCTAssertEqual(compiled.display("created:2026-10-01"), .hidden)
         XCTAssertEqual(compiled.display("walnut:external-sessions"), .hidden)
         XCTAssertEqual(compiled.display("sev:2"), .shown)
@@ -71,7 +71,7 @@ final class TagDisplayTests: XCTestCase {
         let compiled = CompiledTagDisplay(state)
         XCTAssertEqual(compiled.display("ticket:V1"), .value)
         XCTAssertEqual(compiled.display("ticket:V9"), .hidden, "the exact tag before its key")
-        XCTAssertEqual(compiled.display("label:oncall"), .shown, "the user's key rule beats Walnut's default")
+        XCTAssertEqual(compiled.display("label:orchard"), .shown, "the user's key rule beats Walnut's default")
         XCTAssertEqual(compiled.display("label:quiet"), .shown, "the user's key rule beats a plugin's exact one: user layer first")
         XCTAssertEqual(compiled.display("sev:2"), .shown, "the user beats the plugin")
         XCTAssertEqual(compiled.ruleFor("ticket:V1")?.source, "plugin")
@@ -102,7 +102,7 @@ final class TagDisplayTests: XCTestCase {
 
     func testALinkFillsTheValueEncodedLikeEncodeURIComponent() {
         let compiled = CompiledTagDisplay(ticketPlugin)
-        XCTAssertEqual(compiled.linkFor("ticket:V1234567890")?.absoluteString, "https://tracker.example.com/V1234567890")
+        XCTAssertEqual(compiled.linkFor("ticket:T-100001")?.absoluteString, "https://tracker.example.com/T-100001")
         XCTAssertEqual(
             compiled.linkFor("ticket:a b/c?d#e&\u{00E9}")?.absoluteString,
             "https://tracker.example.com/a%20b%2Fc%3Fd%23e%26%C3%A9"
@@ -145,10 +145,10 @@ final class TagDisplayTests: XCTestCase {
 
     func testATicketTaskDrawsTheIdTheSeverityAndTheWord() {
         let compiled = CompiledTagDisplay(ticketPlugin)
-        let pills = compiled.pills(for: ["ticket:V1234567890", "ticket-id:abc", "sev:2", "oncall", "label:oncall", "walnut:x"])
-        XCTAssertEqual(pills.shown.map(\.text), ["V1234567890", "sev:2", "oncall"])
-        XCTAssertEqual(pills.shown.map(\.tag), ["ticket:V1234567890", "sev:2", "label:oncall"], "a plain word is its label, once")
-        XCTAssertEqual(pills.shown.first?.url?.absoluteString, "https://tracker.example.com/V1234567890")
+        let pills = compiled.pills(for: ["ticket:T-100001", "ticket-id:abc", "sev:2", "orchard", "label:orchard", "walnut:x"])
+        XCTAssertEqual(pills.shown.map(\.text), ["T-100001", "sev:2", "orchard"])
+        XCTAssertEqual(pills.shown.map(\.tag), ["ticket:T-100001", "sev:2", "label:orchard"], "a plain word is its label, once")
+        XCTAssertEqual(pills.shown.first?.url?.absoluteString, "https://tracker.example.com/T-100001")
         XCTAssertEqual(pills.hidden.map(\.tag), ["ticket-id:abc", "walnut:x"])
         XCTAssertTrue(compiled.pills(for: nil).shown.isEmpty)
     }

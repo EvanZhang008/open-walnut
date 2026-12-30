@@ -1,7 +1,7 @@
 import XCTest
 
 /// UI layer (mock-gradient ladder, top rung) for the calendar's INTERACTION
-/// contract — the parts no unit test can prove because they need real taps:
+/// contract, the parts no unit test can prove because they need real taps:
 /// the view-switch menu, the month day → Day view drill-in, the week strip, and
 /// the Today button. Each test launches the DEBUG calendar harness with an
 /// explicit starting view (`-calendar-view`) and, where useful, an explicit
@@ -10,8 +10,8 @@ import XCTest
 ///
 /// Why XCUITest and not an outside-the-sandbox clicker: driving the Simulator's
 /// macOS window by coordinate is unsafe on a shared desktop (a mis-aimed click
-/// lands in whatever app is under it — that happened once here and completed a
-/// real task in another app). XCUITest taps are scoped to this app's elements.
+/// lands in whatever app is under it and can change data there). XCUITest taps
+/// are scoped to this app's elements.
 final class CalendarInteractionUITests: XCTestCase {
 
     override func setUp() {
@@ -34,7 +34,7 @@ final class CalendarInteractionUITests: XCTestCase {
     /// Choose a view from the view menu. Waits for the menu and for the entry,
     /// and opens the menu once more when the first tap did not open it: on a
     /// CI runner a tap right after the first frame can land before the menu
-    /// takes taps (2026-10-31: "Failed to tap List", the menu never opened).
+    /// takes taps, and the menu then never opens ("Failed to tap List").
     private func chooseView(_ title: String, in app: XCUIApplication) {
         let menu = id("calendar.viewMenu", in: app)
         XCTAssertTrue(menu.waitForExistence(timeout: 10))

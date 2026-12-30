@@ -1,10 +1,10 @@
 import XCTest
 
-/// Threads modes on the phone (experiment threads_modes, 2026-11-30): the composer's `+` menu has
+/// Threads modes on the phone (experiment threads_modes): the composer's `+` menu has
 /// a Threads row that picks Off, On or Threads
 /// only and stores it (`PATCH /tasks/:id {threads_on, threads_only}`). Threads only turns the
 /// session page into the task's Threads view, one column of the usual cards with the box under it
-/// (design 1, 2026-12-01): the box files
+/// (design 1): the box files
 /// each message by subject and its card comes forward, a new subject is a new card, even a short
 /// remark never answers a card, and the ⋮ menu's Show Chat shows the chat.
 ///
@@ -113,7 +113,7 @@ final class ThreadsModesUITests: XCTestCase {
             else if lower.contains("hotel") { extra[ThreadsModesUITests.hotelID, default: []].append(message) }
             else if lower.contains("car") {
                 // A new subject, not placed yet (its forNow mark): Pending triage.
-                newThread = ["id": ThreadsModesUITests.carID, "title": "Rental car with a child seat", "state": "working",
+                newThread = ["id": ThreadsModesUITests.carID, "title": "Carved sign for the boat race", "state": "working",
                              "messages": [message], "createdAt": message["at"]!, "updatedAt": message["at"]!,
                              "forNow": message["at"]!, "shown": false]
                 newThreadAt = Date().addingTimeInterval(fileDelay)
@@ -153,13 +153,13 @@ final class ThreadsModesUITests: XCTestCase {
     // MARK: - The fixture
 
     private static let hotel: [String: Any] = [
-        "id": hotelID, "title": "Beach hotel deposit", "state": "needs",
-        "reply": "The hotel holds the room until Friday with a $200 deposit. Pay it now or let it go?",
+        "id": hotelID, "title": "Bug hotel roof", "state": "needs",
+        "reply": "The bug hotel needs a roof, and the bark is only here until Friday. Use it now or let it go?",
         "messages": [[
-            "id": "msg-\(hotelID)", "at": at, "text": "Find a beach hotel for spring break.", "via": "chat",
-            "answer": ["text": "The hotel holds the room until Friday with a $200 deposit.", "at": at],
+            "id": "msg-\(hotelID)", "at": at, "text": "Find a roof for the garden bug hotel.", "via": "chat",
+            "answer": ["text": "The bug hotel needs a roof, and the bark is only here until Friday.", "at": at],
         ]],
-        "options": [["id": "pay", "label": "Pay the deposit"], ["id": "skip", "label": "Let it go"]],
+        "options": [["id": "pay", "label": "Use the bark"], ["id": "skip", "label": "Let it go"]],
         "createdAt": at, "updatedAt": at, "shown": true, "counted": true,
     ]
 
@@ -219,7 +219,7 @@ final class ThreadsModesUITests: XCTestCase {
             if let read = readAts[replyQuestions[i]] { m["readAt"] = read }
             return m
         }
-        return ["id": replyID, "title": "Rental plan", "state": "working", "messages": messages,
+        return ["id": replyID, "title": "Garden plan", "state": "working", "messages": messages,
                 "latest": "Three questions answered, one still running", "latest_at": "2026-11-30T10:09:31.000Z",
                 "createdAt": at, "updatedAt": "2026-11-30T10:09:31.000Z", "shown": true]
     }
@@ -405,14 +405,14 @@ final class ThreadsModesUITests: XCTestCase {
         shot(app, "1-threads-only-cards")
 
         // Filed by subject: the hotel question goes to the session for Walnut to file.
-        type(app, "Is the hotel refundable?")
+        type(app, "Is the bug hotel waterproof?")
         let deadline = Date().addingTimeInterval(10)
-        while Date() < deadline, !state.sends.contains(where: { $0["text"] == "Is the hotel refundable?" }) { Thread.sleep(forTimeInterval: 0.25) }
-        XCTAssertEqual(state.sends.first { $0["text"] == "Is the hotel refundable?" }?["threadId"], "",
+        while Date() < deadline, !state.sends.contains(where: { $0["text"] == "Is the bug hotel waterproof?" }) { Thread.sleep(forTimeInterval: 0.25) }
+        XCTAssertEqual(state.sends.first { $0["text"] == "Is the bug hotel waterproof?" }?["threadId"], "",
                        "the box did not send to the session for Walnut to file")
         // A new subject: a card at once in Pending triage, first; then its thread takes that place,
         // In progress staying folded. The new subject must be visible at once.
-        type(app, "Book a rental car with a child seat")
+        type(app, "Carve a sign for the boat race")
         XCTAssertTrue(element(app, "threadsOnly.pending").waitForExistence(timeout: 3), "the message showed no card at once")
         XCTAssertTrue(element(app, "org.threads.group.triage").exists, "no Pending triage group")
         shot(app, "2a-pending-card")
@@ -463,8 +463,8 @@ final class ThreadsModesUITests: XCTestCase {
         type(app, "ok")
         let deadline = Date().addingTimeInterval(10)
         while Date() < deadline, !state.sends.contains(where: { $0["text"] == "ok" }) { Thread.sleep(forTimeInterval: 0.25) }
-        // The box never answers a card, even an "ok" while one waits on him (2026-11-20, the user;
-        // the web's 3299813f8a): it goes to the session, filed by subject.
+        // The box never answers a card, even an "ok" while one waits for an answer (same as on the
+        // web): it goes to the session, filed by subject.
         let ok = state.sends.first { $0["text"] == "ok" }
         XCTAssertNotNil(ok, "the remark was not sent")
         XCTAssertEqual(ok?["threadId"], "", "the box's remark answered the open decision card")
@@ -561,10 +561,9 @@ final class ThreadsModesUITests: XCTestCase {
         state.releaseWrites()
     }
 
-    /// Threads with parents (2026-12-03, the user asked for each thread as its own card, the parent's
-    /// title on it, tappable, no nesting): every thread its own card, a branch's card says
-    /// "Parent: <parent>" and the title brings the parent's card into view. Moving is the AI's alone
-    /// (2026-12-24): a card has no move of its own, it says what was done, with one Undo.
+    /// Threads with parents, without nesting: every thread is its own card, a branch's card says
+    /// "Parent: <parent>" and tapping the title brings the parent's card into view. Moving is the
+    /// AI's alone: a card has no move of its own, it says what was done, with one Undo.
     func testABranchNamesItsParentInOneTappableLineAndWhatTheAIDidHasOneUndo() throws {
         state.layers = true
         try startFixture(on: true, only: true)

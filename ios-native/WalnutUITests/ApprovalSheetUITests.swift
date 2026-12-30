@@ -3,14 +3,12 @@ import XCTest
 /// The approval sheet, read and answered the way the person does, against a fixture that serves one
 /// approval the way the server does.
 ///
-/// Until 2026-11-14 the sheet could not be used to approve on the phone: it showed the whole single-use
-/// envelope as raw JSON above its buttons. It leads with the summary, names the repository and branch, and
-/// folds the exact context under Details.
-/// Until 2026-11-15 a phone that could not sign showed Deny alone, and after Deny the bar flickered and
-/// shrank to a small "Denied on a device" box. Approve and Deny now always come together, the end state
-/// fills the bar and says who answered, and a request whose time runs out says so.
-/// Until 2026-11-21 Approve could be grey on the phone, seen on a Git push. Any device the person
-/// is signed in on approves with a tap: no key, no device an approval is bound to, never a dimmed Approve.
+/// The sheet leads with the summary, names the repository and branch, and folds the exact context under
+/// Details, so raw envelope JSON never pushes the buttons out of reach.
+/// Approve and Deny always come together, also on a phone that cannot sign. The end state fills the bar
+/// without flicker and says who answered, and a request whose time runs out says so.
+/// Any device the person is signed in on approves with a tap: no key, no device an approval is bound to,
+/// never a dimmed Approve.
 final class ApprovalSheetUITests: XCTestCase {
     private var fixture: ChatPlaceFixtureServer?
     private var answered: [String] = []
@@ -42,49 +40,49 @@ final class ApprovalSheetUITests: XCTestCase {
     static func gitPush(expiresIn: TimeInterval = 600) -> [String: Any] {
         let gitContext: [String: Any] = [
             "version": "walnut-git-operation-v1", "operation": "push", "remote": "origin",
-            "remoteRef": "refs/heads/mainline", "localRef": "refs/heads/mainline",
-            "repository": "/local/home/dev/.local/state/open-walnut/tasks/t-8252/meta-fresh",
-            "commitSha": "770164961fc7c5491a827f1047c45c94989b8071",
+            "remoteRef": "refs/heads/trunk", "localRef": "refs/heads/trunk",
+            "repository": "/home/sam/.local/state/open-walnut/tasks/t-1000/seed-list",
+            "commitSha": "1c2d3e40123456789abcdef0123456789abcdef0",
         ]
         let envelope: [String: Any] = [
             "version": "walnut-single-use-v1", "sessionId": "sess-fixture", "taskId": "task-fixture-main",
-            "host": "clouddev", "nonce": String(repeating: "ab", count: 32), "context": json(gitContext),
+            "host": "box-one", "nonce": String(repeating: "ab", count: 32), "context": json(gitContext),
         ]
         let now = Date()
         return [
-            "id": approvalID, "what": "Push commit 7701649 to origin mainline in meta-fresh", "detail": json(envelope),
+            "id": approvalID, "what": "Push commit 1c2d3e4 to origin trunk in seed-list", "detail": json(envelope),
             "digest": String(repeating: "0", count: 64), "mode": "tap", "status": "pending", "singleUse": true,
-            "requester": ["host": "clouddev", "taskId": "task-fixture-main", "taskTitle": "Platform Lead",
-                          "cwd": "/local/home/dev/.local/state/open-walnut/tasks/t-8252/meta-fresh"],
+            "requester": ["host": "box-one", "taskId": "task-fixture-main", "taskTitle": "Garden Lead",
+                          "cwd": "/home/sam/.local/state/open-walnut/tasks/t-1000/seed-list"],
             "createdAt": iso(now), "expiresAt": iso(now.addingTimeInterval(expiresIn)),
             "context": ["summary": summary, "whyFrom": "session"],
         ]
     }
 
-    /// The request the user answered at 23:08Z on 2026-11-15, as the server holds it: the leak gate asks,
-    /// on the Mac (its host name a container's hash), with its own why. `biometric` is the record an older
-    /// server wrote, pinned to two device keys, neither this phone's: the phone approves it with a tap all the same.
+    /// A leak gate request as the server holds it: asked on the computer Walnut runs on (its host name a
+    /// container's hash), with its own why. `biometric` is the record an older server wrote, pinned to two
+    /// device keys, neither this phone's: the phone approves it with a tap all the same.
     static func leakGate(mode: String = "biometric", expiresIn: TimeInterval = 300) -> [String: Any] {
         let gate: [String: Any] = [
             "version": "walnut-leak-gate-approval-v1",
-            "changes": ["cd1c4a0e21 changes the leak gate itself (scripts/leak-scan/check-on-github.sh): only the user lets that through, with Touch ID"],
-            "digest": "144c436de03540f8684d2e70c416f1531336e4a43a7fc0359df438ba59217e67",
+            "changes": ["00000000a1 changes the leak gate itself (scripts/leak-scan/check-on-github.sh): only the user lets that through, with Touch ID"],
+            "digest": "0011223344556677001122334455667700112233445566770011223344556677",
         ]
         let envelope: [String: Any] = [
-            "version": "walnut-single-use-v1", "sessionId": "fed826e3-fixture", "taskId": "7b9459ea-fixture",
-            "host": "842f578d365e", "nonce": String(repeating: "cd", count: 32), "context": json(gate), "why": leakWhy,
+            "version": "walnut-single-use-v1", "sessionId": "00000001-fixture", "taskId": "00000002-fixture",
+            "host": "0a1b2c3d4e5f", "nonce": String(repeating: "cd", count: 32), "context": json(gate), "why": leakWhy,
         ]
         let now = Date()
         var a: [String: Any] = [
             "id": approvalID, "what": leakWhat, "detail": json(envelope),
             "digest": String(repeating: "1", count: 64), "mode": mode, "status": "pending", "singleUse": true,
-            "requester": ["host": "842f578d365e", "local": true, "taskId": "7b9459ea-fixture",
-                          "taskTitle": "Code repo secret protection: make it extremely strict",
-                          "cwd": "/Users/me/.local/state/open-walnut/tasks/7b9459ea/walnut", "command": "leak-gate-approve"],
+            "requester": ["host": "0a1b2c3d4e5f", "local": true, "taskId": "00000002-fixture",
+                          "taskTitle": "Leak gate example: keep the rules strict",
+                          "cwd": "/Users/me/.local/state/open-walnut/tasks/00000002/walnut", "command": "leak-gate-approve"],
             "createdAt": iso(now), "expiresAt": iso(now.addingTimeInterval(expiresIn)),
             "context": ["why": leakWhy, "whyFrom": "asker", "project": "Walnut"],
         ]
-        if mode == "biometric" { a["signingKeyIds"] = ["ak-dcb776df2641b2ff", "ak-e71d5e306b094f97"] }
+        if mode == "biometric" { a["signingKeyIds"] = ["ak-00000000000000a1", "ak-00000000000000b2"] }
         return a
     }
 
@@ -195,7 +193,7 @@ final class ApprovalSheetUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["approval.what"].exists)
         let repo = app.staticTexts["approval.repo"]
         XCTAssertTrue(repo.exists)
-        XCTAssertTrue(repo.label.contains("meta-fresh \u{2192} mainline"), repo.label)
+        XCTAssertTrue(repo.label.contains("seed-list \u{2192} trunk"), repo.label)
         // The envelope is folded: none of its JSON is on screen until Details opens.
         XCTAssertFalse(app.descendants(matching: .any)["approval.detail"].exists, "the exact context showed before Details opened")
         XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "walnut-single-use-v1")).firstMatch.exists)
@@ -210,7 +208,7 @@ final class ApprovalSheetUITests: XCTestCase {
         details.tap()
         let detail = app.descendants(matching: .any)["approval.detail"].firstMatch
         XCTAssertTrue(detail.waitForExistence(timeout: 5))
-        XCTAssertTrue(waitForLabelMatching(detail) { $0.contains("refs/heads/mainline") }, detail.label)
+        XCTAssertTrue(waitForLabelMatching(detail) { $0.contains("refs/heads/trunk") }, detail.label)
         XCTAssertFalse(detail.label.contains("walnut-single-use-v1"), "Details holds the exact context, not its envelope")
         shot(app, "push-2-details-open")
         Thread.sleep(forTimeInterval: 2)
@@ -242,7 +240,7 @@ final class ApprovalSheetUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["approval.why"].label, Self.leakWhy)
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "on the computer Walnut runs on")).firstMatch.exists,
                       "the asker's computer was named by its hash")
-        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "842f578d365e")).firstMatch.exists)
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "0a1b2c3d4e5f")).firstMatch.exists)
         XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Face ID")).firstMatch.exists, "the sheet still asked for Face ID")
         assertBothButtons(app)
         shot(app, "leak-1-waiting")

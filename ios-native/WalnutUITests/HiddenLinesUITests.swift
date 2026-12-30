@@ -23,7 +23,7 @@ final class HiddenLinesUITests: XCTestCase {
         XCTAssertTrue(fold.waitForExistence(timeout: 10), "no Hidden by Walnut row under the reply")
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Hidden by Walnut'")).count, 1,
                        "a reply with nothing hidden has no row")
-        let lines = app.textViews.matching(NSPredicate(format: "label CONTAINS 'th-5eb5fa81b1fd' OR value CONTAINS 'th-5eb5fa81b1fd'")).firstMatch
+        let lines = app.textViews.matching(NSPredicate(format: "label CONTAINS 'th-000000000302' OR value CONTAINS 'th-000000000302'")).firstMatch
         XCTAssertFalse(lines.exists, "closed until tapped")
         attach("1-closed")
         fold.tap()

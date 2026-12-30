@@ -77,15 +77,15 @@ final class ShareExtensionUITests: XCTestCase {
         snap("sheet-to-ceo")
         let message = field(photos)
         message.tap()
-        message.typeWhole("Can we go here for the long weekend?")
-        XCTAssertTrue(waitForValue(message, "Can we go here for the long weekend?"))
+        message.typeWhole("Which shelf labels go with this photo?")
+        XCTAssertTrue(waitForValue(message, "Which shelf labels go with this photo?"))
         let mic = element(photos, "share.mic")
         mic.tap()
         XCTAssertTrue(element(photos, "share.recording").waitForExistence(timeout: 10), "the mic did not start")
         sleep(2)
         snap("dictating")
         mic.tap()
-        let dictated = "Can we go here for the long weekend? \(config.words)"
+        let dictated = "Which shelf labels go with this photo? \(config.words)"
         XCTAssertTrue(waitForValue(message, dictated, timeout: 30), "the dictated words were not added: \(message.value ?? "")")
         snap("dictated")
         let sends0 = state().count

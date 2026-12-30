@@ -11,9 +11,9 @@ import XCTest
 final class TaskMentionsTests: XCTestCase {
     private let resolver = TaskMentionResolver.shared
 
-    private static let loginID = "mvu0ubnq-a02d"
-    private static let releaseID = "mvkghc5v-278c"
-    private static let syncedID = "2ac88910-c19a-566b-a690-10048f4e1d02"
+    private static let loginID = "mab119cd-a119"
+    private static let releaseID = "mab115cd-a115"
+    private static let syncedID = "ab0020cd-1111-5111-a111-000000000020"
 
     override func setUp() {
         super.setUp()
@@ -59,7 +59,7 @@ final class TaskMentionsTests: XCTestCase {
 
     func testTaskRefWithAKnownIdBecomesTheTitleAsALink() {
         let out = MarkdownParser.inline(
-            #"Created <task-ref id="mvu0ubnq-a02d" label="An old label"/> today."#)
+            #"Created <task-ref id="mab119cd-a119" label="An old label"/> today."#)
         XCTAssertEqual(plain(out), "Created Fix the login page today.")
         let links = taskLinks(out)
         XCTAssertEqual(links.count, 1)
@@ -90,13 +90,13 @@ final class TaskMentionsTests: XCTestCase {
 
     func testTitleWithMarkdownCharactersReadsAsWritten() {
         resolver.update([Self.loginID: "Fix *the* [login] page_v2"])
-        let out = MarkdownParser.inline(#"<task-ref id="mvu0ubnq-a02d"/>"#)
+        let out = MarkdownParser.inline(#"<task-ref id="mab119cd-a119"/>"#)
         XCTAssertEqual(plain(out), "Fix *the* [login] page_v2")
         XCTAssertEqual(taskLinks(out).first?.id, Self.loginID)
     }
 
     func testLegacyBracketRefFollowsTheSameRule() {
-        let known = MarkdownParser.inline("Done: [mvu0ubnq-a02d|Old title]")
+        let known = MarkdownParser.inline("Done: [mab119cd-a119|Old title]")
         XCTAssertEqual(plain(known), "Done: Fix the login page")
         XCTAssertEqual(taskLinks(known).first?.id, Self.loginID)
         let unknown = MarkdownParser.inline("Done: [mzzzzzzz-ffff|Kept label]")
@@ -125,7 +125,7 @@ final class TaskMentionsTests: XCTestCase {
     // MARK: - Bare ids
 
     func testBareKnownShortIdBecomesTheTitleLinkedToTheFullId() {
-        let out = MarkdownParser.inline("Confirmed by mvu0ubnq-a02d, then merged.")
+        let out = MarkdownParser.inline("Confirmed by mab119cd-a119, then merged.")
         XCTAssertEqual(plain(out), "Confirmed by Fix the login page, then merged.")
         XCTAssertEqual(taskLinks(out).map { $0.id }, [Self.loginID])
     }
@@ -138,10 +138,10 @@ final class TaskMentionsTests: XCTestCase {
     }
 
     func testFirstSegmentPrefixResolvesWhenExactlyOneIdHasIt() {
-        let short = MarkdownParser.inline("task mvkghc5v is done")
+        let short = MarkdownParser.inline("task mab115cd is done")
         XCTAssertEqual(plain(short), "task Ship the release notes is done")
         XCTAssertEqual(taskLinks(short).map { $0.id }, [Self.releaseID])
-        let uuidHead = MarkdownParser.inline("synced 2ac88910 and 2ac88910-c19a")
+        let uuidHead = MarkdownParser.inline("synced ab0020cd and ab0020cd-c19a")
         XCTAssertEqual(plain(uuidHead), "synced Synced from the calendar and Synced from the calendar")
         XCTAssertEqual(taskLinks(uuidHead).map { $0.id }, [Self.syncedID, Self.syncedID])
         let full = MarkdownParser.inline("synced \(Self.syncedID).")
@@ -159,7 +159,7 @@ final class TaskMentionsTests: XCTestCase {
         XCTAssertEqual(plain(out), "reviewed by Letters only today")
         XCTAssertEqual(taskLinks(out).map { $0.id }, ["mpwidref-7c2e"])
         XCTAssertTrue(TaskMentions.isPrefixToken("mpwidref"))
-        XCTAssertTrue(TaskMentions.isPrefixToken("mvkghc5v"))
+        XCTAssertTrue(TaskMentions.isPrefixToken("mab115cd"))
     }
 
     func testWordsNumbersAndShortTokensThatPrefixNothingStayText() {
@@ -176,12 +176,12 @@ final class TaskMentionsTests: XCTestCase {
 
     func testIdInsidePathsFileNamesAndLongerTokensIsNotATaskLink() {
         for text in [
-            "/a/mvu0ubnq-a02d/x",
-            "open notes/mvu0ubnq-a02d.md now",
-            "see https://example.com/t/mvu0ubnq-a02d",
-            "mail mvu0ubnq-a02d@example.com",
-            "branch wt/mvu0ubnq-a02d-base",
-            "ref #mvu0ubnq-a02d",
+            "/a/mab119cd-a119/x",
+            "open notes/mab119cd-a119.md now",
+            "see https://example.com/t/mab119cd-a119",
+            "mail mab119cd-a119@example.com",
+            "branch wt/mab119cd-a119-base",
+            "ref #mab119cd-a119",
         ] {
             let out = MarkdownParser.inline(text)
             XCTAssertEqual(plain(out), text, "the id inside \(text.debugDescription) must keep its text")
@@ -190,33 +190,33 @@ final class TaskMentionsTests: XCTestCase {
     }
 
     func testIdAtTheEndOfASentenceStillLinks() {
-        let out = MarkdownParser.inline("It was mvu0ubnq-a02d.")
+        let out = MarkdownParser.inline("It was mab119cd-a119.")
         XCTAssertEqual(plain(out), "It was Fix the login page.")
     }
 
     func testCJKProseAroundAnIdStillLinks() {
         // Test data: "task" before and "is done" after, in Chinese, touching the id.
-        let out = MarkdownParser.inline("\u{4EFB}\u{52A1}mvu0ubnq-a02d\u{5DF2}\u{5B8C}\u{6210}")
+        let out = MarkdownParser.inline("\u{4EFB}\u{52A1}mab119cd-a119\u{5DF2}\u{5B8C}\u{6210}")
         XCTAssertEqual(plain(out), "\u{4EFB}\u{52A1}Fix the login page\u{5DF2}\u{5B8C}\u{6210}")
         XCTAssertEqual(taskLinks(out).map { $0.id }, [Self.loginID])
     }
 
     func testWholeCodeSpanBecomesTheTitleLinkAndLongerCodeIsLeftAlone() {
-        let whole = MarkdownParser.inline("see `mvu0ubnq-a02d` now")
+        let whole = MarkdownParser.inline("see `mab119cd-a119` now")
         XCTAssertEqual(plain(whole), "see Fix the login page now")
         XCTAssertEqual(taskLinks(whole).map { $0.id }, [Self.loginID])
         let linked = whole.runs.first { $0.link != nil }
         XCTAssertNotEqual(linked?.inlinePresentationIntent?.contains(.code), true,
                           "the title is a name, not code")
-        let command = MarkdownParser.inline("run `walnut task show mvu0ubnq-a02d` now")
-        XCTAssertEqual(plain(command), "run walnut task show mvu0ubnq-a02d now")
+        let command = MarkdownParser.inline("run `walnut task show mab119cd-a119` now")
+        XCTAssertEqual(plain(command), "run walnut task show mab119cd-a119 now")
         XCTAssertTrue(taskLinks(command).isEmpty)
     }
 
     func testFencedCodeKeepsTheId() {
-        let blocks = MarkdownParser.parse("```\nwalnut task show mvu0ubnq-a02d\n```")
+        let blocks = MarkdownParser.parse("```\nwalnut task show mab119cd-a119\n```")
         guard case .code(_, let text)? = blocks.first?.kind else { return XCTFail("expected a code block") }
-        XCTAssertTrue(text.contains("mvu0ubnq-a02d"))
+        XCTAssertTrue(text.contains("mab119cd-a119"))
     }
 
     // MARK: - Titles the org reads
@@ -267,7 +267,7 @@ final class TaskMentionsTests: XCTestCase {
     // MARK: - Freshness
 
     func testATitleChangeReRendersThroughTheParseCache() {
-        let markdown = "Status of mvu0ubnq-a02d today"
+        let markdown = "Status of mab119cd-a119 today"
         XCTAssertEqual(paragraphText(markdown).map { String($0.characters) }, "Status of Fix the login page today")
         let before = resolver.version
         var renamed = [
@@ -287,19 +287,19 @@ final class TaskMentionsTests: XCTestCase {
     }
 
     func testAMentionedPrefixReactsWhenASecondIdSharesIt() {
-        XCTAssertEqual(taskLinks(MarkdownParser.inline("task mvkghc5v")).map { $0.id }, [Self.releaseID])
+        XCTAssertEqual(taskLinks(MarkdownParser.inline("task mab115cd")).map { $0.id }, [Self.releaseID])
         let before = resolver.version
         XCTAssertTrue(resolver.update([
             Self.releaseID: "Ship the release notes",
-            "mvkghc5v-9999": "A twin",
+            "mab115cd-9999": "A twin",
         ]))
         XCTAssertNotEqual(resolver.version, before)
-        XCTAssertTrue(taskLinks(MarkdownParser.inline("task mvkghc5v")).isEmpty)
+        XCTAssertTrue(taskLinks(MarkdownParser.inline("task mab115cd")).isEmpty)
     }
 
     func testTheTimelineRebuildsAMemoizedRowWhenTheTitleChanges() async {
         let engine = TimelineLayoutActor()
-        let message = ChatMessage(id: "m-1", role: "assistant", text: "Done: mvu0ubnq-a02d",
+        let message = ChatMessage(id: "m-1", role: "assistant", text: "Done: mab119cd-a119",
                                   createdAt: "2026-10-31T06:00:00Z", kind: nil)
         func input() -> TimelineInput {
             TimelineInput(messages: [message], streaming: false, liveText: "",
@@ -324,7 +324,7 @@ final class TaskMentionsTests: XCTestCase {
     // MARK: - Tapping
 
     func testTimelineTextCarriesATaskLinkWithoutAnUnderline() {
-        let out = TimelineTextStyler.inlineText(#"Filed <task-ref id="mvu0ubnq-a02d" label="x"/>"#)
+        let out = TimelineTextStyler.inlineText(#"Filed <task-ref id="mab119cd-a119" label="x"/>"#)
         XCTAssertEqual(out.string, "Filed Fix the login page")
         let at = (out.string as NSString).range(of: "Fix").location
         let url = out.attribute(.link, at: at, effectiveRange: nil) as? URL

@@ -3,14 +3,13 @@ import UIKit
 
 /// A MESSAGE SENT WHILE THE LEADING COMPUTER SLEEPS: ITS ANSWER STAYS, AND IT DOES NOT READ QUEUED.
 ///
-/// Field report (2026-12-08, the owner's phone, a session on a remote host while the Mac
-/// slept): the message he sent kept "Queued" and a Withdraw under it although the session
-/// had it, and the AI's reply showed for about a second and then went away. The replica
-/// had delivered the message straight to the session's host and the stream carried the
-/// answer, but the two reads the page makes afterwards came from the sleeping Mac's side:
-/// the transcript was the copy synced before the turn, and the line (`GET …/queue`)
-/// answered 503. The page took the old copy for the turn's own rows and retired what the
-/// stream had drawn; nothing ended the Queued.
+/// For a session on a remote host while the leader sleeps, a delivered message must not keep
+/// "Queued" and a Withdraw under it, and the AI's reply must not disappear after it is drawn.
+/// The replica delivers the message straight to the session's host and the stream carries the
+/// answer, but the two reads the page makes afterwards come from the sleeping leader's side:
+/// the transcript is the copy synced before the turn, and the line (`GET …/queue`)
+/// answers 503. The page must not take the old copy for the turn's own rows and retire what
+/// the stream has drawn, and the Queued must still end.
 ///
 /// The box is `tests/ui/mid-turn-stub-server.mjs` in its session-replica mode with the
 /// leader moved away (`POST /__stub/session-leader?away=1`). Every assertion is what a
@@ -99,17 +98,16 @@ final class SessionLeaderAwayUITests: XCTestCase {
         XCTAssertFalse(badge.exists, "a badge is left after the transcript named the messages")
     }
 
-    private static let busyFirst = "Please check the canary pool again before the next wave starts, and tell me which pods restarted in the last ten minutes."
-    private static let busySecond = "Also keep the old replica set around until I say so."
-    private static let busyReply = "No pod restarted. The old replica set is kept."
+    private static let busyFirst = "Please check the seed list again before the next row is planted, and tell me which beds were watered in the last ten minutes."
+    private static let busySecond = "Also keep the old shelf labels around until I say so."
+    private static let busyReply = "No bed was watered. The old shelf labels are kept."
 
     /// A MESSAGE SENT TO A BUSY SESSION WHILE THE LEADER IS AWAY STAYS ON SCREEN.
     ///
-    /// Seen 2026-12-11 (on a phone, a large session on a remote host while the Mac was off):
-    /// a sent message showed for a second, then disappeared with no sign of where it
-    /// went; it was back, with the reply, once the turn ended and the Mac
-    /// answered again. The replica read the session from its host's stream file, whose newest
-    /// 512 KB held a dozen rows of a turn nobody on the page had begun: no user row at all.
+    /// In a large session on a remote host, a sent message must not disappear until the turn
+    /// ends and the leader answers again. The replica reads the session from its host's stream
+    /// file, whose newest 512 KB can hold only rows of a turn that began before that window:
+    /// no user row at all.
     /// The row of the sent message was the first user row the page got.
     ///
     /// The box is the stub's short-tail mode (`POST /__stub/session-short-tail`). The page is

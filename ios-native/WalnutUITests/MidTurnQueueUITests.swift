@@ -3,11 +3,10 @@ import XCTest
 
 /// THE MID-TURN COMPOSER, driven as a finger drives it.
 ///
-/// The reported bug was not a wrong value anywhere — it was a missing control. The
-/// composer's trailing seat turned into a red STOP the moment a turn began, so a
-/// user who had just dictated a paragraph while the agent was talking had nowhere
-/// to send it. The fix is two halves
-/// that have to hold at the same time: the seat keeps a SEND whenever there is
+/// The failure guarded here is a missing control, not a wrong value. If the
+/// composer's trailing seat turns into a red STOP the moment a turn begins, text
+/// entered while the agent is talking has nowhere to go. Two halves
+/// have to hold at the same time: the seat keeps a SEND whenever there is
 /// something to send, and `ChatStore` BANKS that send behind the running turn —
 /// the bubble appears at once with a `Queued` badge and a `Withdraw` button, and
 /// it is POSTed as an ordinary new turn once the turn settles.
@@ -21,16 +20,16 @@ import XCTest
 /// asked for (the stub's recorded request log). Nothing reaches into the store.
 ///
 /// THE TURN IS STAGED, NOT REAL. A model turn ends when it decides to, which makes
-/// "while the agent is talking" a race, and the only box that has one is the
-/// human's production Walnut, which this layer may not write to. So
+/// "while the agent is talking" a race, and a real one needs a
+/// production Walnut, which this layer may not write to. So
 /// `tests/ui/mid-turn-stub-server.mjs` accepts the POST, streams a couple of
 /// frames, and then holds the stream open until this test says
 /// `POST /__stub/finish-turn`. That gives a mid-turn window of any length and a
 /// wire log that can prove the two facts a screen cannot: no new turn was posted
 /// while the turn was held, and exactly one was posted after it settled.
 ///
-/// A SEND INTO THE RUNNING TURN IS EXPECTED ON THE WIRE (since 2026-11-09, the
-/// owner's call: send it straight out as the web does, see `ChatLaneJoinRules`).
+/// A SEND INTO THE RUNNING TURN IS EXPECTED ON THE WIRE (it goes straight out,
+/// so the phone behaves as the web does, see `ChatLaneJoinRules`).
 /// A mid-turn tap first POSTs the words with `join: true`, and the server either
 /// takes them into the turn or answers 409 `turn_active` (the turn cannot take
 /// them now, or the server is older than `join`). The stub always answers 409, so this file drives the path
@@ -60,36 +59,36 @@ final class MidTurnQueueUITests: XCTestCase {
 
     // MARK: - The payload
 
-    /// A realistic dictated Chinese paragraph, 121 characters.
+    /// An invented Chinese paragraph in the shape of dictation, 121 characters.
     ///
-    /// It is the actual reported input shape: the user dictates while the agent is
-    /// mid-answer, so the text is long, unpunctuated at the ends, and CJK — which
+    /// Text dictated while the agent is mid-answer can be long, unpunctuated at
+    /// the ends, and CJK, which
     /// also makes it the wrapping case a badge-plus-button row is most likely to
     /// overflow on. Written as explicit scalars because non-ASCII may appear in
     /// this repo only as test DATA, never as a literal a reader could mistake for
     /// a UI string.
     ///
-    /// It reads: "do not rush on with those commands, I have just remembered
-    /// something more important: the deploy script we discussed in yesterday
-    /// afternoon's meeting still seems to hard-code a platform-specific log path,
-    /// so once this round is done, dig it out for me, check it carefully, then
-    /// write a regression test to pin it, and do not forget to update the related
+    /// It reads: "first tidy the garden seed list, keep tomatoes and peas apart,
+    /// mark colour and height on every line, then look at the bed near the shed
+    /// and water it if the soil is too dry, repaint the shed door green, put the
+    /// tools back on the rack by size once the paint is dry, check the labels
+    /// at the end, and do not forget to update the related
     /// docs too."
     private static let dictatedParagraph =
-        "\u{4F60}\u{5148}\u{522B}\u{6025}\u{7740}\u{7EE7}\u{7EED}\u{8DD1}"
-        + "\u{90A3}\u{4E9B}\u{547D}\u{4EE4}\u{FF0C}\u{6211}\u{521A}\u{521A}"
-        + "\u{60F3}\u{8D77}\u{6765}\u{4E00}\u{4EF6}\u{66F4}\u{8981}\u{7D27}"
-        + "\u{7684}\u{4E8B}\u{60C5}\u{FF1A}\u{6628}\u{5929}\u{4E0B}\u{5348}"
-        + "\u{6211}\u{4EEC}\u{5728}\u{4F1A}\u{4E0A}\u{8BA8}\u{8BBA}\u{8FC7}"
-        + "\u{7684}\u{90A3}\u{4E2A}\u{90E8}\u{7F72}\u{811A}\u{672C}\u{FF0C}"
-        + "\u{597D}\u{50CF}\u{4E00}\u{76F4}\u{6CA1}\u{6709}\u{628A}\u{65E5}"
-        + "\u{5FD7}\u{8DEF}\u{5F84}\u{6539}\u{6210}\u{8DDF}\u{5E73}\u{53F0}"
-        + "\u{65E0}\u{5173}\u{7684}\u{5199}\u{6CD5}\u{FF0C}\u{7B49}\u{8FD9}"
-        + "\u{4E00}\u{8F6E}\u{8BF4}\u{5B8C}\u{4E4B}\u{540E}\u{FF0C}\u{5E2E}"
-        + "\u{6211}\u{628A}\u{5B83}\u{7FFB}\u{51FA}\u{6765}\u{4ED4}\u{7EC6}"
-        + "\u{68C0}\u{67E5}\u{4E00}\u{904D}\u{FF0C}\u{7136}\u{540E}\u{987A}"
-        + "\u{624B}\u{5199}\u{4E2A}\u{56DE}\u{5F52}\u{6D4B}\u{8BD5}\u{9489}"
-        + "\u{4F4F}\u{5B83}\u{FF0C}\u{522B}\u{5FD8}\u{4E86}\u{628A}\u{76F8}"
+        "\u{5148}\u{628A}\u{82B1}\u{56ED}\u{7684}\u{79CD}\u{5B50}\u{6E05}"
+        + "\u{5355}\u{6574}\u{7406}\u{597D}\u{FF0C}\u{756A}\u{8304}\u{548C}"
+        + "\u{8C4C}\u{8C46}\u{8981}\u{5206}\u{5F00}\u{5199}\u{FF0C}\u{6BCF}"
+        + "\u{4E00}\u{884C}\u{90FD}\u{6807}\u{4E0A}\u{989C}\u{8272}\u{548C}"
+        + "\u{9AD8}\u{5EA6}\u{FF0C}\u{7136}\u{540E}\u{770B}\u{770B}\u{9760}"
+        + "\u{8FD1}\u{68DA}\u{5B50}\u{7684}\u{90A3}\u{4E2A}\u{82B1}\u{575B}"
+        + "\u{FF0C}\u{571F}\u{5982}\u{679C}\u{592A}\u{5E72}\u{5C31}\u{5148}"
+        + "\u{6D47}\u{4E00}\u{904D}\u{6C34}\u{FF0C}\u{68DA}\u{5B50}\u{7684}"
+        + "\u{95E8}\u{4E5F}\u{8981}\u{91CD}\u{65B0}\u{5237}\u{6210}\u{7EFF}"
+        + "\u{8272}\u{FF0C}\u{7B49}\u{6CB9}\u{6F06}\u{5E72}\u{4E86}\u{4EE5}"
+        + "\u{540E}\u{FF0C}\u{518D}\u{628A}\u{5DE5}\u{5177}\u{6309}\u{5927}"
+        + "\u{5C0F}\u{653E}\u{56DE}\u{67B6}\u{5B50}\u{4E0A}\u{FF0C}\u{6700}"
+        + "\u{540E}\u{68C0}\u{67E5}\u{4E00}\u{904D}\u{6807}\u{7B7E}\u{FF0C}"
+        + "\u{53E6}\u{5916}\u{4E5F}\u{522B}\u{5FD8}\u{4E86}\u{628A}\u{76F8}"
         + "\u{5173}\u{6587}\u{6863}\u{4E5F}\u{4E00}\u{8D77}\u{66F4}\u{65B0}"
         + "\u{6389}"
 

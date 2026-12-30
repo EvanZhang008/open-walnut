@@ -8,10 +8,10 @@ import XCTest
 final class ThreadsModeTests: XCTestCase {
 
     private func task(_ json: String) throws -> WalnutTask {
-        try JSONDecoder().decode(WalnutTask.self, from: Data(#"{"id":"t1","title":"Trip","status":"todo","phase":"IN_PROGRESS","priority":"none","project":"Home","createdAt":"2026-11-30T09:00:00Z","updatedAt":"2026-11-30T09:00:00Z"\#(json)}"#.utf8))
+        try JSONDecoder().decode(WalnutTask.self, from: Data(#"{"id":"t1","title":"Garden","status":"todo","phase":"IN_PROGRESS","priority":"none","project":"Home","createdAt":"2026-11-30T09:00:00Z","updatedAt":"2026-11-30T09:00:00Z"\#(json)}"#.utf8))
     }
 
-    private func thread(_ id: String, title: String = "Beach hotel", opener: Bool = false, messages: String) throws -> OrgThread {
+    private func thread(_ id: String, title: String = "Seed list", opener: Bool = false, messages: String) throws -> OrgThread {
         let open = opener ? #","opener":{"text":"I opened it","at":"2026-11-30T09:00:00Z","from":"task"}"# : ""
         return try JSONDecoder().decode(OrgThread.self, from: Data(#"{"id":"\#(id)","title":"\#(title)","state":"needs","messages":\#(messages),"createdAt":"2026-11-30T09:00:00Z","updatedAt":"2026-11-30T09:00:00Z"\#(open)}"#.utf8))
     }
@@ -65,11 +65,11 @@ final class ThreadsModeTests: XCTestCase {
 
     func testASendIsFoundUnderTheThreadHoldingItsWords() throws {
         let sent = WalnutTask.parseISO("2026-11-30T10:00:00Z")!
-        let older = try thread("th-old", messages: #"[{"id":"m0","at":"2026-11-30T08:00:00Z","text":"Is the hotel refundable?"}]"#)
-        let hotel = try thread("th-hotel", messages: #"[{"id":"m1","at":"2026-11-30T10:00:01Z","text":"Is the hotel\n refundable?"}]"#)
-        XCTAssertEqual(ThreadsOnlyFiling.filedUnder(text: "Is the hotel refundable?", sentAt: sent, in: [older, hotel])?.id, "th-hotel",
+        let older = try thread("th-old", messages: #"[{"id":"m0","at":"2026-11-30T08:00:00Z","text":"Is the seed list ready?"}]"#)
+        let seeds = try thread("th-seeds", messages: #"[{"id":"m1","at":"2026-11-30T10:00:01Z","text":"Is the seed list\n ready?"}]"#)
+        XCTAssertEqual(ThreadsOnlyFiling.filedUnder(text: "Is the seed list ready?", sentAt: sent, in: [older, seeds])?.id, "th-seeds",
                        "the same words said an hour before are not this send")
-        XCTAssertNil(ThreadsOnlyFiling.filedUnder(text: "Book a car", sentAt: sent, in: [older, hotel]))
+        XCTAssertNil(ThreadsOnlyFiling.filedUnder(text: "Repaint the shed", sentAt: sent, in: [older, seeds]))
     }
 
     func testAMergeIsFoundWhetherTheMergedThreadIsClosedOrGone() throws {
@@ -79,7 +79,7 @@ final class ThreadsModeTests: XCTestCase {
             return try JSONDecoder().decode(OrgThread.self, from: Data(#"{"id":"\#(id)","title":"T \#(id)","state":"working","messages":[],"createdAt":"2026-11-30T09:00:00Z","updatedAt":"2026-11-30T09:00:00Z"\#(c)\#(w)}"#.utf8))
         }
         let old = [try t("a"), try t("b"), try t("c")]
-        // b kept as a closed record (the server since 2026-11-29), c gone from the read: both merged into a.
+        // b kept as a closed record (newer servers), c gone from the read (older servers): both merged into a.
         let new = [try t("a", was: ["b", "c"]), try t("b", closed: true)]
         let found = ThreadsOnlyFiling.merges(old: old, new: new).map { "\($0.gone.id)>\($0.into.id)" }
         XCTAssertEqual(found, ["b>a", "c>a"])

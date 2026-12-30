@@ -68,7 +68,7 @@ final class ThreadsDoneGroupUITests: XCTestCase {
 
     /// Two questions asked apart, each answered on its own: two entries on one card.
     private static let pair: [String: Any] = [
-        "id": pairID, "title": "Rental plan", "state": "answered",
+        "id": pairID, "title": "Garden plan", "state": "answered",
         "messages": (0..<2).map { i -> [String: Any] in
             var m: [String: Any] = [
                 "id": pairQuestions[i], "at": "2026-12-04T10:0\(i * 3):00.000Z", "text": "Question \(["one", "two"][i])", "via": "chat",

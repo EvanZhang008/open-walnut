@@ -23,16 +23,16 @@ final class SavedMessagesUITests: XCTestCase {
     }
 
     private static let sessionMessages = "/api/v1/sessions/sess-stub-lane/messages"
-    private static let first = "let's recap for the interview,"
-    private static let second = "then quiz me on idempotency keys"
-    private static let third = "and the payments part too"
-    private static let secondEdited = "then quiz me on idempotency keys and retries"
+    private static let first = "let's recap for the boat race,"
+    private static let second = "then quiz me on oven timer keys"
+    private static let third = "and the rye order part too"
+    private static let secondEdited = "then quiz me on oven timer keys and retries"
 
     // MARK: - The walk
 
     /// The strip sits right on the composer, as the approved stack design draws it: nothing but the
-    /// card's own margin between them (2026-12-04: a modifier stretched it to all the room above, and
-    /// its row floated mid-page, 136 pt over the box).
+    /// card's own margin between them. A modifier that stretches it to all the room above would leave
+    /// its row floating mid-page, far over the box.
     @MainActor
     private func assertSitsOnComposer(_ app: XCUIApplication, _ when: String, file: StaticString = #filePath, line: UInt = #line) {
         let strip = element(app, "saved-strip")
@@ -89,8 +89,8 @@ final class SavedMessagesUITests: XCTestCase {
         if !element(app, "saved-send-all").waitForExistence(timeout: 10), strip.exists { waitStill(strip); strip.tap() }
         XCTAssertTrue(element(app, "saved-send-all").waitForExistence(timeout: 30), "the strip did not open")
         XCTAssertTrue(waitUntil(timeout: 15) { self.rowCount(app) == 3 }, "the open strip does not list 3 rows: \(rowCount(app))")
-        for (fragment, full) in [("recap for the interview,", Self.first), ("quiz me on idempotency keys", Self.second),
-                                 ("payments part too", Self.third)] {
+        for (fragment, full) in [("recap for the boat race,", Self.first), ("quiz me on oven timer keys", Self.second),
+                                 ("rye order part too", Self.third)] {
             let shown = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", fragment)).firstMatch
             XCTAssertTrue(shown.waitForExistence(timeout: 10), "\"\(fragment)\" is not listed")
             XCTAssertEqual(Self.plain(shown.label), Self.plain(full), "a row shows other words than were saved")

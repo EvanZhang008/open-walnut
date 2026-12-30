@@ -70,9 +70,9 @@ final class TimelineBleedProbeTests: XCTestCase {
     /// The harness transcript's shape: prose + CJK + code + lists, tool chips
     /// (some with a subagent badge), user turns.
     private func transcript(_ n: Int) -> [ChatMessage] {
-        let cjk = "这一轮的分析结论如下:控制面在高负载下的重列风暴会导致缓存穿透,"
-            + "监控指标显示每分钟的请求量在峰值时刻翻了三倍。**关键点**:先确认限流开关。"
-        let code = "```bash\nkubectl get pods -A | sort | uniq -c | head -20\n```"
+        let cjk = "这一轮的分析结论如下:花园的种子清单在换季之后需要重新排一次序,"
+            + "浇水记录显示各苗床的用水量在晴天中午多了一倍。**关键点**:先确认水管开关。"
+        let code = "```bash\ncat garden/beds.txt | sort | uniq -c | head -20\n```"
         var out: [ChatMessage] = []
         for i in 1...n {
             let ts = String(format: "2026-09-03T06:%02d:%02dZ", (i / 60) % 60, i % 60)
@@ -149,14 +149,14 @@ final class TimelineBleedProbeTests: XCTestCase {
     /// A rich card that has just measured itself must not paint over the rows
     /// below it, not even for the one round trip before its row catches up.
     ///
-    /// This is the reported symptom, and the cell asks for it on purpose: a
+    /// The cell asks for the extra height on purpose: a
     /// document lays out at its OWN measured height rather than the row's (so its
     /// `contentSize` cannot be floored by a guess), and `report` then calls
     /// `setNeedsLayout` to "grow to the measured height NOW rather than waiting
     /// for the rebuild to come back around". Growing is right; growing INTO THE
     /// NEXT ROW is not. Until the rebuild lands, the row below is the same
-    /// message's own next paragraph — which is exactly "the text is overridden
-    /// half by the next message, or even by the same message".
+    /// message's own next paragraph, so the card would cover part of its own
+    /// message's text.
     func testARichCardThatOutgrewItsRowDoesNotPaintOverTheNextOne() async {
         RichHTMLHeightCache.shared.resetForTesting()
         let width: CGFloat = 393
@@ -169,8 +169,8 @@ final class TimelineBleedProbeTests: XCTestCase {
         // A reply that is a card FOLLOWED BY PROSE, so the row under the card is
         // the same message's own text — the case the reader cannot dismiss as two
         // messages crowding each other.
-        let reply = "<div class=\"card\"><p>Retry budget exhausted.</p></div>\n\n"
-            + "Run the check before touching the queue, then confirm the daemon owns the pipe."
+        let reply = "<div class=\"card\"><p>The oven timer is done.</p></div>\n\n"
+            + "Water the beds before sorting the seed list, then confirm the shed door is shut."
         let snapshot = await TimelineLayoutActor().buildSnapshot(TimelineInput(
             messages: [ChatMessage(id: "rich-1", role: "assistant", text: reply,
                                    createdAt: "2026-09-03T06:00:00Z", kind: nil)],

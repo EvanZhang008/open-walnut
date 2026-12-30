@@ -63,14 +63,14 @@ final class TaskTitleAbsorbTests: XCTestCase {
     }
 
     func testALeadShownAsItsVPStillAbsorbsTheStoredTitle() {
-        resolver.update(["mvm0n3bu-6910": "Walnut VP"])
-        XCTAssertEqual(TaskTitleAbsorb.absorbWrittenTitles(#"Ask "Walnut lead" (mvm0n3bu) first"#, resolver: resolver),
-                       "Ask mvm0n3bu first")
+        resolver.update(["mtest0a1-0000": "Walnut VP"])
+        XCTAssertEqual(TaskTitleAbsorb.absorbWrittenTitles(#"Ask "Walnut lead" (mtest0a1) first"#, resolver: resolver),
+                       "Ask mtest0a1 first")
     }
 
     func testAnUnknownIdKeepsItsWrittenTitle() {
-        resolver.update(["mpwidref-7c2e": "Quarterly invoice reconciliation"])
-        let text = "Quarterly invoice reconciliation (mzzzzzzz-0000)"
+        resolver.update(["mpaaaaaa-0000": "Lighthouse model repainting"])
+        let text = "Lighthouse model repainting (mzzzzzzz-0000)"
         XCTAssertEqual(TaskTitleAbsorb.absorbWrittenTitles(text, resolver: resolver), text)
     }
 }

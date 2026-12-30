@@ -133,7 +133,7 @@ enum VerticalPagesFixture {
             "provider": ["type": "bedrock", "model": "claude-model-with-a-long-name-" + WideText.taskId],
             "agent": ["main_model": "claude-model-with-a-long-name-" + WideText.taskId],
             "hosts": [
-                "host-a": ["label": "someone-dev-desktop-" + WideText.unbrokenPath.replacingOccurrences(of: "/", with: "-"), "enabled": true],
+                "host-a": ["label": "box-one-with-long-name-" + WideText.unbrokenPath.replacingOccurrences(of: "/", with: "-"), "enabled": true],
                 "host-b": ["label": "home-mac-" + WideText.cjkThreadVideo, "enabled": true],
             ],
         ], "cloud": false]

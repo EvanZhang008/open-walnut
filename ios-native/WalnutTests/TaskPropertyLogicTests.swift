@@ -199,11 +199,11 @@ final class TaskPropertyLogicTests: XCTestCase {
 
     // MARK: - Row value line budget
 
-    /// A single word gets ONE line so SwiftUI has nothing to hyphenate: a project
-    /// called "Immigration" rendered as "Immigra-" / "tion" at XXXL before this.
+    /// A single word gets ONE line so SwiftUI has nothing to hyphenate: with two
+    /// lines, a long word like "Greenhouses" can split as "Greenhou-" / "ses" at XXXL.
     /// A value with a space can wrap at the space, which never breaks a word.
     func testValueLineLimitKeepsASingleWordWhole() {
-        XCTAssertEqual(TaskPropertyLogic.valueLineLimit("Immigration"), 1)
+        XCTAssertEqual(TaskPropertyLogic.valueLineLimit("Greenhouses"), 1)
         XCTAssertEqual(TaskPropertyLogic.valueLineLimit("Focus"), 1)
         XCTAssertEqual(TaskPropertyLogic.valueLineLimit("Not pinned"), 2)
         XCTAssertEqual(TaskPropertyLogic.valueLineLimit("Imported from this Mac"), 2)

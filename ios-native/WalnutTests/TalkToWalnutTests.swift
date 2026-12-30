@@ -986,7 +986,7 @@ final class TalkSessionTests: XCTestCase {
     /// A dictation has a single page offering both Send and Copy. The words open on
     /// the page exactly as heard, and nothing is sent or copied before the person picks.
     func testADictationOpensItsPageWithTheWordsAsHeardAndSendsOrCopiesNothingByItself() async throws {
-        let said = "  Ship it Friday,\nthen tell Chen.  \u{1F680} "
+        let said = "  Water the beds,\nthen tell Alice.  \u{1F680} "
         recorder.finishResult = .words(said, recordingID: "rec-d")
         let talk = session()
         try await talk.toggle(source: "test", to: .dictation)
