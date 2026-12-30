@@ -34,6 +34,7 @@ import {
 import { bus, EventNames } from '../event-bus.js';
 import { log } from '../../logging/index.js';
 import type { SessionMode, SessionRecord, Task } from '../types.js';
+import { projectOwnsHold } from '../private-tasks/hold-owner.js';
 import { engineCaps } from '../agents/engine-registry.js';
 import { rememberAskWalnutSessionPick } from './ask-walnut-launch.js';
 import { parseCompanionFields } from '../offline-merge/companion-op.js';
@@ -798,6 +799,8 @@ export async function createForkSiblingTask(
     title: newTitle,
     project: sourceTask.project || '',
     source: sourceTask.source,
+    // The fork holds the same conversation: a private task's fork is private, whatever its project.
+    ...(sourceTask.sync_hold && !projectOwnsHold(sourceTask.sync_hold) ? { private_asked: true } : {}),
     ...(opts.description ? { description: opts.description } : {}),
     // A fork is a person splitting off live work, so it joins the board like
     // any other hand-made task (Satellite = pinned, no stored tier).

@@ -1658,7 +1658,8 @@ export const TASK_TEXT_FIELDS: readonly TaskTextField[] = ['title', 'description
 
 /** See Task.sync_hold. */
 export interface SyncHold {
-  /** The outside service the task would sync to (its project's source). */
+  /** The outside service the task would sync to (its project's source); `local` while its project
+   *  syncs nowhere: the task was made private there, and the hold names a service once it has one. */
   target: TaskSource;
   /** `checking` = the model is judging it; `private` = the user's words or the model found it
    *  private; `unjudged` = the model could not answer; `chosen` = a person or an agent made it
@@ -1670,8 +1671,10 @@ export interface SyncHold {
    *  task moved into another service's project), so that project going local clears it. Absent:
    *  the task's own hold, which no project change clears (hold-owner.ts). An older Walnut ignores it. */
   via?: 'project';
-  /** Whether its maker asked for local only is not known (AddTaskInput localUnknown): only a person sends it. */
-  asked?: 'unknown';
+  /** `unknown`: whether its maker asked for local only is not known (AddTaskInput localUnknown): only a
+   *  person sends it. `private`: its maker said so (AddTaskInput private_asked), not a launch's default;
+   *  the companion writes it so the primary keeps the hold in a project that syncs nowhere too. */
+  asked?: 'unknown' | 'private';
   /** Taken from its parent, which was kept local, not decided for this task: it lasts only while
    *  the parent is kept local, then the task is judged on its own (hold-tending.ts). Absent on
    *  holds an older Walnut wrote. */

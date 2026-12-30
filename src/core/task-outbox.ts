@@ -434,7 +434,7 @@ export async function applyTaskOp(op: TaskOp): Promise<ApplyTaskOpResult> {
     let bornHold: Task['sync_hold'];
     // A task a plugin keeps for itself goes nowhere, as addTask makes it.
     if (rest.plugin_only) bornSource = 'local';
-    else if (primarySource !== 'local') {
+    else {
       const { getConfig } = await import('./config-manager.js');
       const { decideBirth } = await import('./private-tasks/birth.js');
       const { PARENT_KEPT_LOCAL_REASON } = await import('./private-tasks/hold-owner.js');
@@ -447,7 +447,9 @@ export async function applyTaskOp(op: TaskOp): Promise<ApplyTaskOpResult> {
         && ['private', 'chosen', 'unjudged'].includes(parent.sync_hold?.state ?? '');
       const rules = await syncRulesFor(config, primarySource);
       const decided = decideBirth(primarySource, { title: rest.title ?? '', description: rest.description, note: rest.note }, rules, {
-        explicitLocal: replicaHold?.state === 'chosen' || parentKept, canJudge: privacyJudgeAvailable(rules),
+        explicitLocal: replicaHold?.state === 'chosen' || parentKept,
+        // The companion holds every Local create; only one its maker called private keeps its hold where nothing syncs.
+        privateAsked: replicaHold?.asked === 'private' || parentKept, canJudge: privacyJudgeAvailable(rules),
       });
       if (parentKept && decided.hold?.state === 'chosen' && replicaHold?.state !== 'chosen') decided.hold = { ...decided.hold, from_parent: true, reason: PARENT_KEPT_LOCAL_REASON };
       bornSource = decided.source;

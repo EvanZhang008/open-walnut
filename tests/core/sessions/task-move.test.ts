@@ -4125,6 +4125,20 @@ describe('a team move shows where each task stands (Task.team_move)', () => {
     await vi.waitFor(async () => expect((await statesOf(t.lead)).Private).toBe('there'), { timeout: loadScaled(60_000) });
   }, 180_000);
 
+  it('a task its maker called private in a project that syncs nowhere: an agent needs their words, a person just moves it', async () => {
+    await taskInSharedCheckout();
+    const { task } = await addTask({ title: 'Quarterly numbers', project: 'Marina', source: 'local', private_asked: true } as never);
+    expect(task.sync_hold).toMatchObject({ target: 'local', state: 'chosen' });
+    const sid = `team-sid-${++teamN}`;
+    const dir = `${W.homes.__local__}/tasks/${task.id}`;
+    write(`${dir}/note.md`, 'numbers\n');
+    await createSessionRecord(sid, task.id, 'Marina', dir);
+    await updateSessionRecord(sid, { process_status: 'idle', messageCount: 2 } as never);
+    const agent = { 'x-walnut-caller-sid': 'mac-sid' };
+    expect(await postMove(task.id, { host: 'cloud' }, agent)).toMatchObject({ status: 403, body: { code: 'private_needs_ok' } });
+    expect((await postMove(task.id, { host: 'cloud' })).body).toMatchObject({ state: 'done' });
+  }, 180_000);
+
   it('a member that fails stays where it is with its reason, and holds up no other', async () => {
     const t = await team();
     // Only this member's set up fails: its files meet a target that cannot take them.

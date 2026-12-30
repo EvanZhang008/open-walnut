@@ -68,6 +68,20 @@ describe('POST /api/v1/tasks', () => {
     expect(task).not.toHaveProperty('session_ids')
   })
 
+  it('`local: true` marks the task private in a project that syncs nowhere and in the Inbox; without it there is no mark', async () => {
+    const { getTask } = await import('../../../src/core/task-manager.js')
+    for (const project of ['Lighthouse', undefined]) {
+      const make = async (local?: boolean) => {
+        const res = await postTask({ title: 'Quarterly numbers', ...(project ? { project } : {}), ...(local === undefined ? {} : { local }) })
+        expect(res.status).toBe(201)
+        return getTask((await res.json() as { task: { id: string } }).task.id)
+      }
+      expect((await make(true)).sync_hold).toMatchObject({ state: 'chosen', target: 'local' })
+      expect((await make(false)).sync_hold).toBeUndefined()
+      expect((await make()).sync_hold).toBeUndefined()
+    }
+  })
+
   it('created task is visible in GET /api/v1/tasks', async () => {
     const res = await postTask({ title: 'Visible in projection' })
     expect(res.status).toBe(201)

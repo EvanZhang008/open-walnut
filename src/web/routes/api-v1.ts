@@ -2919,8 +2919,8 @@ apiV1Router.post('/tasks', async (req: Request, res: Response, next: NextFunctio
       const refused = await programRunRefusal({ sid: Array.isArray(rawCaller) ? rawCaller[0] : rawCaller, pluginId: Array.isArray(rawPluginId) ? rawPluginId[0] : rawPluginId })
       if (refused) { sendError(res, 400, 'bad_request', refused); return }
     }
-    // local (additive, 2026-11-01): true keeps the task out of the outside service its project
-    // syncs to (core/private-tasks/); false or absent = the project's source, after its check.
+    // local (additive, 2026-11-01): true makes the task private (core/private-tasks/birth.ts): out of any
+    // outside service, and marked so whether or not its project syncs; false or absent = the project's source, after its check.
     if (local !== undefined && typeof local !== 'boolean') {
       sendError(res, 400, 'bad_request', 'local must be a boolean'); return
     }
@@ -3115,7 +3115,7 @@ apiV1Router.post('/tasks', async (req: Request, res: Response, next: NextFunctio
         ...(endDate !== undefined ? { end_date: normalizeDateField(endDate) } : {}),
         ...(finalDescription !== undefined ? { description: finalDescription } : {}),
         ...(pluginOnly ? { plugin_only: pluginOnly } : {}),
-        ...(local === true ? { source: 'local' as const } : {}),
+        ...(local === true ? { source: 'local' as const, private_asked: true } : {}),
         ...(director ? { director } : {}),
         ...(typeof pureLeaderRaw === 'boolean' ? { pure_leader: pureLeaderRaw } : {}),
         ...(role ? { role } : {}),

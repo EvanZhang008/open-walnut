@@ -74,7 +74,7 @@ privateTasksV1Router.post('/tasks/:id/make-local', route(async (req, res) => {
     state: 'chosen', by: 'user', at: new Date().toISOString(),
     reason: sid ? 'An agent made it local' : 'You made it local',
   }, outside as 'keep' | 'archive' | 'neutralize')
-  const service = made.from ? await serviceName(made.from) : task.sync_hold ? await serviceName(task.sync_hold.target) : undefined
+  const service = made.from ? await serviceName(made.from) : task.sync_hold && task.sync_hold.target !== 'local' ? await serviceName(task.sync_hold.target) : undefined
   log.web.info('private tasks: made local', { taskId: task.id, from: made.from, outside, bySession: !!sid })
   res.json({
     task: await viewOf(task.id),

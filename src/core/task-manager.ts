@@ -2789,6 +2789,10 @@ export interface AddTaskInput {
   /** Whether its maker asked for local only was lost on the way here (offline-merge/apply-v2.ts): bound for an
    *  outside service, it is held until a person sends it. */
   localUnknown?: boolean;
+  /** Its maker said the task is private (task_create `local: true`), with `source: 'local'`: it carries
+   *  its hold whatever its project (private-tasks/birth.ts). A bare `source: 'local'` is also a launch's
+   *  default, so alone it marks nothing in a project that syncs nowhere. */
+  private_asked?: boolean;
   /** Don't block the return on the external sync push. The task is written locally and
    *  returned immediately; the push to the external target runs in the background and
    *  backfills ext/external_url/sync_error via a TASK_UPDATED event. Set by the web
@@ -4862,23 +4866,28 @@ export async function addTask(input: AddTaskInput): Promise<{ task: Task; syncRe
 
     // Private tasks (src/core/private-tasks/birth.ts): a task bound for an outside service is
     // born local and held until the user's words and the small model pass it; one created Local
-    // in a project that syncs says so. A plugin's own task, a test's and a pull's are not judged.
+    // in a project that syncs says so, and one its maker called private says so in every project,
+    // the Inbox too. A plugin's own task, a test's and a pull's are not judged.
     let syncHold: SyncHold | undefined;
     const onCompanion = placement() === 'cloud';
-    if (!inInbox && !keptBy && !input._skipPluginOps && onCompanion && input.source === 'local') {
+    const privateAsked = input.source === 'local' && input.private_asked === true;
+    if (!keptBy && !input._skipPluginOps && onCompanion && input.source === 'local' && (!inInbox || privateAsked)) {
       // The cloud companion syncs nothing itself: it records the creator's Local choice, which
       // the primary honours when the create reaches it (task-outbox.ts).
-      syncHold = { target: registrySource ?? 'local', state: 'chosen', by: 'user', reason: 'Kept local when it was created', at: now };
-    } else if (!inInbox && !keptBy && !input._skipPluginOps && !onCompanion) {
+      syncHold = { target: registrySource ?? 'local', state: 'chosen', by: 'user', ...(privateAsked ? { asked: 'private' as const } : {}), reason: 'Kept local when it was created', at: now };
+    } else if (!keptBy && !input._skipPluginOps && !onCompanion) {
       const explicitLocal = input.source === 'local';
       // A subtask of a held parent is held the same way: a private parent's work is private.
       const parentHold = parentHere?.source === 'local' && parentHere.org_role !== 'lead' ? parentHere.sync_hold : undefined;
+      const parentKept = parentHold?.state === 'private' || parentHold?.state === 'chosen' || parentHold?.state === 'unjudged';
       const target = source !== 'local' ? source
+        // The Inbox syncs nowhere: a parent still being checked there has nothing to hand down.
+        : inInbox ? 'local'
         : parentHold ? parentHold.target
         : explicitLocal ? (registrySource ?? (await registry.getNamedClaimFor(project))?.id ?? 'local') : 'local';
       const rules = await syncRulesFor(config, target);
       const decided = decideBirth(target, { title: input.title, description: input.description }, rules, {
-        explicitLocal: explicitLocal || parentHold?.state === 'private' || parentHold?.state === 'chosen' || parentHold?.state === 'unjudged',
+        explicitLocal: explicitLocal || parentKept, privateAsked: privateAsked || parentKept,
         canJudge: privacyJudgeAvailable(rules), now,
       });
       source = decided.source;
@@ -12117,7 +12126,8 @@ export async function makeTaskLocal(
       const target = task.sync_hold?.target ?? projectSyncSource(store, task.project);
       // A copy it left outside stays known: a later Sync links that one again, never a second.
       const outside = task.sync_hold?.outside;
-      if (target) task.sync_hold = { ...hold, target, ...(outside ? { outside } : {}) };
+      // A project that syncs nowhere: the task's own choice is its mark there too; a project step makes none.
+      if (target || hold.via !== 'project') task.sync_hold = { ...hold, target: target ?? 'local', ...(outside ? { outside } : {}) };
       await writeStore(store);
       return { task, migrated: [] as MigratedTask[] };
     }

@@ -48,8 +48,8 @@
  * writer reads the refusal; where another task does (a choice on its Board about this one, a report it
  * writes for it), that task is told the words by the rule of a card's words (same-ask-tree.ts toldTo), else the
  * ids and the call that reads them, and the once-only count is that task's. The marks cannot tell a task created
- * `local: true` in a local project from any other task there (private-tasks/birth.ts leaves no mark),
- * so such a task's words may still be told to another local project's task. Two more things the
+ * `local: true` in a local project before 2026-12-30 from any other task there (private-tasks/birth.ts marks one made since),
+ * so such an old task's words may still be told to another local project's task. Two more things the
  * marks cannot say: a lead's or Main's card that retells a private subtask without listing it, and
  * his own typed words (`chose`) on a card that is not private: both are read by the task that is told.
  *
