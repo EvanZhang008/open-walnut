@@ -758,7 +758,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'move_writes_summary',
-    category: 'hosts',
+    category: 'chats',
     name: 'A long conversation moves as a summary',
     description: 'When a task moves to another machine and its conversation is too long to go along whole, its session writes a summary first and the new session starts from that, the newest messages and the whole transcript as a file. When the session cannot write it, Walnut does. A conversation that fits still goes whole. "Start from a brief", on another machine or the same one, gets its brief written the same way. Off: a move that would leave part of the conversation behind does not happen, and says why.',
     summary: 'A conversation too long to move whole is summarised by its own session first.',
@@ -767,7 +767,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'move_resumes_transcript',
-    category: 'hosts',
+    category: 'chats',
     name: 'Moves continue the conversation itself',
     description: 'When a task that carries Claude Code\'s own data moves to another machine, the new session continues the old conversation itself instead of reading it as text: a copy of the old transcript is placed under the new folder and Claude Code forks a new session from it. Only on a Claude Code version checked to do this; any other version, or a copy that could not be placed, moves the conversation as text, as before. Off: always as text.',
     summary: 'A moved Claude Code session continues the old conversation itself, not a text copy (checked versions only).',

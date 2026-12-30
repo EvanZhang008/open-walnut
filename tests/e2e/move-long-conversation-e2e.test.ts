@@ -15,7 +15,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { BUN, cliTranscriptPath, HOST_KEY, waitFor } from '../helpers/replica-cluster.js'
 import { writeClusterLogs } from '../helpers/replica-cluster-reads.js'
-import { startHostJudgeCluster, type HostJudgeCluster } from '../helpers/host-judge-cluster.js'
+import { startHostJudgeCluster, type HostJudgeCluster, type ProbeEvent } from '../helpers/host-judge-cluster.js'
 
 const RUN = !!BUN && process.platform !== 'win32'
 const TURNS = 60
@@ -124,7 +124,7 @@ describe.skipIf(!RUN)('a long conversation moved to another machine as text', ()
     expect(st.status, JSON.stringify(st.json)).toBe(202)
     first = st.json.sessionId as string
     const file = cliTranscriptPath(home, cwd, first)
-    await waitFor(async () => fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('"assistant"') && (await h.host(`/row?sid=${first}`)).row?.process_status !== 'running', 120_000, 'the first turn to end').catch(fail)
+    await waitFor(async () => fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('"assistant"') && ((await h.mac(`/events?sid=${first}`)) as ProbeEvent[]).some((e) => e.name === 'session:result' && String(e.data?.result ?? '').includes('the FIRST word')), 120_000, 'the first turn to end').catch(fail)
     grow(file, first, cwd)
     expect(fs.statSync(file).size).toBeGreaterThan(32 * 1024 * 1024)
   }, 900_000)

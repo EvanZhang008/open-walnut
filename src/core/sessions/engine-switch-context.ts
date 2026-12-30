@@ -333,18 +333,18 @@ interface Piece {
   /** A turn begins here: someone's message to the session. */
   startsTurn: boolean;
   /** A compaction's line and its summary: they stand for everything before them, so they are kept when older messages go. */
-  pinned: boolean;
+  stays: boolean;
 }
 
 /**
- * Marks which of `pieces` are pinned: a compaction's line, and the context right after it (its summary). Nothing else
+ * Marks which of `pieces` always stay: a compaction's line, and the context right after it (its summary). Nothing else
  * is. A line whose summary is not there says that instead of pointing at one.
  */
-function pinSummaries(pieces: Piece[]): Piece[] {
+function keepSummaries(pieces: Piece[]): Piece[] {
   pieces.forEach((p, i) => {
     if (!p.text.startsWith(COMPACTED_LINE)) return;
     const summary = pieces[i + 1];
-    if (summary?.text.startsWith(`${LABEL.context}\n`)) p.pinned = summary.pinned = true;
+    if (summary?.text.startsWith(`${LABEL.context}\n`)) p.stays = summary.stays = true;
     else p.text = COMPACTED_NO_SUMMARY;
   });
   return pieces;
@@ -376,13 +376,13 @@ function carriedPieces(text: string): Piece[] {
   return splitPieces(text).map((part, i) => ({
     text: i === 0 && !part.startsWith('### ') ? `${LABEL.context}\n${part}` : part,
     startsTurn: part.startsWith(`${LABEL.user}\n`) || part.startsWith(`${LABEL.sent}\n`),
-    pinned: false,
+    stays: false,
   }));
 }
 
 async function piecesOf(messages: readonly SessionHistoryMessage[], unread?: string): Promise<Piece[]> {
   const { head, turns } = splitTurns(messages);
-  const pieces: Piece[] = head.map((m) => ({ text: renderRow(m), startsTurn: false, pinned: false }));
+  const pieces: Piece[] = head.map((m) => ({ text: renderRow(m), startsTurn: false, stays: false }));
   for (let i = 0; i < turns.length; i++) {
     if (i % 50 === 49) await tick();
     turns[i].forEach((m, at) => {
@@ -390,13 +390,13 @@ async function piecesOf(messages: readonly SessionHistoryMessage[], unread?: str
       // (a round trip keeps everything); Walnut's other per-message hints are not.
       const carried = (m.hints ?? []).filter((h) => h.kind === ENGINE_SWITCH_HINT);
       for (const hint of carried) pieces.push(...carriedPieces(withoutFullTranscriptClaim(hint.text)));
-      if (carried.length === 0 || m.text.trim() || m.tools?.length) pieces.push({ text: renderRow(m), startsTurn: at === 0, pinned: false });
+      if (carried.length === 0 || m.text.trim() || m.tools?.length) pieces.push({ text: renderRow(m), startsTurn: at === 0, stays: false });
     });
   }
   for (const hint of unread ? parseHinted(unread).hints : []) {
     if (hint.kind === ENGINE_SWITCH_HINT) pieces.push(...carriedPieces(withoutFullTranscriptClaim(hint.text)));
   }
-  return pinSummaries(pieces);
+  return keepSummaries(pieces);
 }
 
 /** The newest part of `piece` that takes about `tokens`, under the piece's own label. */
@@ -475,9 +475,9 @@ export async function renderCarriedContext(
   messages: readonly SessionHistoryMessage[], meta: CarryMeta, budgetTokens: number,
 ): Promise<CarriedContext> {
   const pieces = await piecesOf(messages, meta.unread);
-  const pinned = pieces.filter((p) => p.pinned);
-  const rest = pieces.filter((p) => !p.pinned);
-  const headText = pinned.map((p) => p.text).join('\n\n');
+  const staying = pieces.filter((p) => p.stays);
+  const rest = pieces.filter((p) => !p.stays);
+  const headText = staying.map((p) => p.text).join('\n\n');
   const fixed = 1_000; // the header and the notes
   let headKept = headText;
   let budget = budgetTokens - fixed - estimateTokens(headText);
@@ -525,8 +525,8 @@ export async function renderCarriedContext(
     situation + (meta.brief ? briefHeader(meta.brief) : noCopy
       ? 'Nothing of the earlier conversation could be brought along. '
       : partial
-        ? `Below is the newest part of what the earlier session had in its context${pinned.length ? ', after its compaction summary' : ''}, in order (the newest last). `
-        : `Below is everything the earlier session had in its context, ${pinned.length ? 'its compaction summary and then every turn after it' : 'every turn'}, in order (the newest last). `)
+        ? `Below is the newest part of what the earlier session had in its context${staying.length ? ', after its compaction summary' : ''}, in order (the newest last). `
+        : `Below is everything the earlier session had in its context, ${staying.length ? 'its compaction summary and then every turn after it' : 'every turn'}, in order (the newest last). `)
       + 'Continue from where it stands; do not redo work it already did. The user\'s new message, when there is one, follows the context.',
   ];
   if (meta.move?.lost) {
@@ -548,7 +548,7 @@ export async function renderCarriedContext(
     if (meta.move.records?.length) lines.push(...meta.move.records);
   }
   if (trimmedTurns > 0 && !meta.brief) {
-    lines.push(`${trimmedTurns} older turn${trimmedTurns === 1 ? '' : 's'}${pinned.length ? ' after the summary' : ''} did not fit your context window and ${trimmedTurns === 1 ? 'is' : 'are'} left out here.`);
+    lines.push(`${trimmedTurns} older turn${trimmedTurns === 1 ? '' : 's'}${staying.length ? ' after the summary' : ''} did not fit your context window and ${trimmedTurns === 1 ? 'is' : 'are'} left out here.`);
   }
   if (cutTurn && !meta.brief) lines.push('The oldest turn below is without its start, which did not fit.');
   else if (leftOut && trimmedTurns === 0 && !meta.brief) lines.push(`${first > 0 ? 'The oldest part of it' : 'The start of its summary'} did not fit your context window and is left out here.`);
@@ -564,7 +564,7 @@ export async function renderCarriedContext(
   if (meta.rawTranscriptPath) lines.push(`The earlier session's own transcript file is still at ${meta.rawTranscriptPath}.`);
   lines.push('Paths, branches and results in it are from this same task; check live state before relying on it.');
   if (meta.brief) {
-    // In the form of a compaction, so the next move keeps the summary when it has to cut (pinSummaries).
+    // In the form of a compaction, so the next move keeps the summary when it has to cut (keepSummaries).
     const summary = `${COMPACTED_LINE}\n\n${LABEL.context}\n${meta.brief.text}`;
     let room = Math.min(BRIEF_NEWEST_TOKENS, budgetTokens - fixed - estimateTokens(summary));
     let from = rest.length;

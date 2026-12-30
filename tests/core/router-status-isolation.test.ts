@@ -206,6 +206,7 @@ describe('source guard: every automatic side question into a session', () => {
       triageInner: 'a person opens the Changed view',
     },
     'src/core/sessions/voice-aside.ts': { askBeside: 'the answer to what the person just said by voice, for them alone; it writes no note or status' },
+    'src/core/sessions/handoff-summary.ts': { askOld: 'the handoff a move or a start from a brief needs: only the next session reads it; it writes no note or status, and a router that moves needs it as any session does' },
     'src/core/sessions/session-extras.ts': { askSessionSideQuestion: 'the person\'s own side question' },
   }
 
