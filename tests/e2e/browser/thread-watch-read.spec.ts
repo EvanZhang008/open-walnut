@@ -92,9 +92,8 @@ for (const light of [false, true]) test(`an open card keeps its height, and ends
   await open(page, 1568, ...(light ? ['threads_light_card'] : []))
   const float = page.getByTestId('thread-watch-card')
   for (const width of [1568, 390]) {
-    await page.setViewportSize({ width, height: 844 })
-    if (width === 1568) await key(page, LONG).click()
-    else await onPhone(page, 'Water the beds')
+    // By its own key, or the eye's menu where the bar has no room for names (lighter cards beside the column of places).
+    await openAt(page, width, LONG, 'Water the beds')
     await expect(float.getByText('Which bed is number 1?').last()).toBeInViewport()
     await framesDrawn(page, 30)
     const tall = await float.evaluate((el) => el.scrollHeight)
