@@ -73,6 +73,7 @@ const UNNAMED: Record<string, [number, string]> = {
   'src/lib/github-commit-check.ts': [1, 'GitHub, not Walnut'],
   'src/model/providers/local-provider.ts': [2, 'a local model service, not Walnut'],
   'src/pods/kube.ts': [1, "the cluster's API, not Walnut"],
+  'src/pods/substrate-actor.ts': [1, "a new pod's own port inside the cluster, not Walnut"],
   'src/providers/codex-endpoint-models.ts': [1, 'a model service, not Walnut'],
   'src/providers/daemon-door.ts': [2, "a server's own fetch handler, not a request"],
   'src/providers/host-call-client-core.ts': [1, "posts a gateway line to its own host's Walnut on a private socket; the line names its client, and the file is inlined into the daemon by toString(), so it imports nothing"],

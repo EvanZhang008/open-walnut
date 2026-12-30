@@ -431,6 +431,7 @@ const PROGRAM_FROM_ELSEWHERE: Record<string, { n: number; why: string; ssh?: tru
   'src/core/stall-recorder-system.ts': { n: 1, why: '`vm_stat`, `top` or `ps`: the stall recorder\'s one runner (execText), this machine\'s memory and processes' },
   'src/core/tailscale-install.ts': { n: 1, why: '`brew`' },
   'src/core/time-tracking/outside-collector.ts': { n: 1, why: 'the compiled activity helper' },
+  'src/pods/substrate-driver.ts': { n: 1, why: '`kubectl-ate` (the pod controller, a program of its own in the user\'s cluster)' },
   'src/core/expose/supervisor.ts': { n: 1, why: 'the tunnel command of config or a plugin (the expose runtime is off in a trial: boot policy expose-runtime)' },
   'src/core/plugin-npm-install.ts': { n: 1, why: 'this runtime (bun)' },
   'src/core/tailnet.ts': { n: 1, why: 'the `tailscale` CLI' },

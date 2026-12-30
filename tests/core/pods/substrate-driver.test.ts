@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { SubstrateDriver } from '../../../src/pods/substrate-driver.js'
+import { ateCli, SubstrateDriver } from '../../../src/pods/substrate-driver.js'
 
 const MIN = 60_000
 
@@ -266,5 +266,14 @@ describe('the Substrate backend', () => {
     f.release(); await f.settle()
     await f.driver.close(NAME)
     expect(await f.driver.list()).toEqual([])
+  })
+})
+
+describe('the command line tool it runs', () => {
+  it('may end without reading what it is given', async () => {
+    expect(await ateCli('/bin/sh', ['-c', 'echo done'])([], 'x'.repeat(4_000_000))).toBe('done\n')
+  })
+  it('fails with its own last line', async () => {
+    await expect(ateCli('/bin/sh', ['-c', 'echo first >&2; echo "no such actor" >&2; exit 3'])([])).rejects.toThrow('no such actor')
   })
 })

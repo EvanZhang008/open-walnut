@@ -315,6 +315,8 @@ export function ateCli(bin: string, base: string[], timeoutMs = 10 * 60_000): Su
       if (err) reject(new Error(stderr.trim().split('\n').pop() || err.message))
       else resolve(stdout)
     })
+    // It may end without reading: its exit says how it went.
+    child.stdin?.on('error', () => {})
     child.stdin?.end(input ?? '')
   })
 }

@@ -89,6 +89,7 @@ describe('every wait on another machine\'s Walnut server reports into the remote
     const PIPES: Record<string, string> = {
       'src/web/v1-forward/stream-forward.ts': 'pipes an app\'s request to the host that serves it, as a route; no work awaits it',
       'src/host-server/proxy.ts': 'a host server\'s proxy into its own local server, as a route',
+      'src/pods/substrate-actor.ts': 'the pod controller, in the user\'s cluster, hands a new pod its invite: not this server',
     }
     const found: string[] = []
     for (const f of sources()) {
