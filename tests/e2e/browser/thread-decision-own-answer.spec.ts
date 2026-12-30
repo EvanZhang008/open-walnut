@@ -294,7 +294,7 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     await asksStill('the page drawn anew')
   })
 
-  const line = (c: Card) => all(c).locator('[data-testid="org-request-read"].is-answered')
+  const line = (c: Card) => all(c).getByTestId('org-request-read')
   await test.step('the agent replies while he looks: the decision he opened stands whole, the reply under it', async () => {
     for (const c of ['write', 'old'] as const) {
       await all(c).getByText(c === 'write' ? ANSWER : OLD, { exact: true }).evaluate((el) => el.scrollIntoView({ block: 'center' }))
@@ -307,28 +307,30 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     }
   })
 
-  await test.step('the page drawn anew: each decision he answered is one line, the unread reply under it whole', async () => {
+  await test.step('the page drawn anew: a decision he answered is one line, several are one line together, the unread reply under it whole', async () => {
     await page.reload()
     await expect(pane.getByTestId('org-threads-view-list')).toBeVisible({ timeout: 60_000 })
     // In the list each has something to read, so it stands open among what needs him.
     if (view === 'list') for (const c of ['write', 'old', 'three'] as const) await expect(line(c).first(), c).toBeVisible({ timeout: 60_000 })
     else await openWaiting(pane, [id('write'), id('old'), id('three')])
-    for (const [c, says] of [['write', [[potsOf('write'), `Replied: ${ANSWER}`]]], ['old', [[potsOf('old'), `Chose Yes: ${OLD}`]]], ['three', THREE.map(([ask, , end]) => [ask, end])]] as const) {
-      await expect(line(c), c).toHaveCount(says.length)
+    for (const [c, says] of [['write', [potsOf('write'), 'Replied']], ['old', [potsOf('old'), 'Chose Yes']], ['three', ['Acknowledged', 'Chose On Monday, Chose On Friday']]] as const) {
+      await expect(line(c), c).toHaveCount(1)
       await line(c).last().evaluate((el) => el.scrollIntoView({ block: 'center' }))
       await shot(page, `${w}-${view}-lines-${c}`)
       const seen = await line(c).evaluateAll((els) => els.map((el) => { const [q, a] = [el.querySelector('.wn-disclosure-label')!, el.querySelector('.org-request-state')!], r = el.getBoundingClientRect(), e = a.getBoundingClientRect(); return { says: [q.textContent, a.textContent], tall: r.height, level: Math.abs((q.getBoundingClientRect().top + q.getBoundingClientRect().bottom) - (e.top + e.bottom)) <= 2, inside: e.right <= r.right + 0.5, question: q.getBoundingClientRect().width / r.width } }))
-      expect(seen.map((x) => x.says), c).toEqual(says.map((x) => [...x]))
-      for (const x of seen) { expect(x.tall, 'one line').toBeLessThanOrEqual(44); expect([x.level, x.inside]).toEqual([true, true]); expect(x.question, 'the question keeps its room').toBeGreaterThan(0.45) }
+      expect(seen.map((x) => x.says), c).toEqual([[...says]])
+      for (const x of seen) { expect(x.tall, 'one line').toBeLessThanOrEqual(44); expect([x.level, x.inside]).toEqual([true, true]); if (c !== 'three') expect(x.question, 'the question keeps its room').toBeGreaterThan(0.45) }
       await expect(all(c).getByText(NEWS).filter({ visible: true }).first(), `${c}: the reply is whole`).toBeVisible()
       await expect(all(c).getByTestId('org-thread-decided-options'), c).toHaveCount(0)
     }
-    // A press opens that one alone, whole, its line where it was; another press folds it.
-    const one = line('three').nth(1), top = () => one.evaluate((el) => el.getBoundingClientRect().top)
+    // His last answer has the unread reply under it, so it stands out of the line.
+    await expect(all('three').getByText(THREE[2][1], { exact: true }).filter({ visible: true })).toHaveCount(1)
+    // A press opens them, each whole, their line where it was; another press folds them.
+    const one = line('three').first(), top = () => one.evaluate((el) => el.getBoundingClientRect().top)
     const was = await top()
     await one.click()
-    await expect(all('three').getByTestId('org-thread-decided-options')).toHaveCount(1)
-    await expect(all('three').getByTestId('org-request-answered')).toContainText('the porter is back by then')
+    await expect(all('three').getByTestId('org-thread-decided-options')).toHaveCount(3)
+    await expect(all('three').getByTestId('org-request-answered').filter({ hasText: 'the porter is back by then' })).toHaveCount(1)
     await expect(all('three').getByText('What is known so far about number 2.')).toBeVisible()
     await expect(all('three').getByText(THREE[1][0]).filter({ visible: true }), 'the question whole, said once').toHaveCount(1)
     expect(await one.locator('.wn-disclosure-label').evaluate((el) => el.scrollWidth - el.clientWidth), 'nothing of it cut').toBeLessThanOrEqual(1)
