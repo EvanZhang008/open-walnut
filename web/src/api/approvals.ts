@@ -44,7 +44,8 @@ export interface Approval {
   createdAt: string;
   expiresAt: string;
   status: ApprovalStatus;
-  answer?: { decision: 'approve' | 'deny'; at: string; mode: ApprovalMode; device: { id?: string; name: string; kind: string } };
+  /** `tappedAt`: when the person answered, where the Mac recorded it only later (it was away). */
+  answer?: { decision: 'approve' | 'deny'; at: string; tappedAt?: string; mode: ApprovalMode; device: { id?: string; name: string; kind: string } };
   canceledReason?: string;
   /** On an ask he approved whose command asked the step again as another ask, the one it waits on: that ask's id (src/core/approvals/supersedes.ts). */
   askedAgainAs?: string;

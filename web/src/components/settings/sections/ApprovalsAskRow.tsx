@@ -152,7 +152,7 @@ export function splitPaths(what: string): { text: string; dirs: string[] } {
 }
 
 function whenOf(a: Approval): string {
-  return a.answer?.at ?? a.createdAt;
+  return a.answer?.tappedAt ?? a.answer?.at ?? a.createdAt;
 }
 
 /**

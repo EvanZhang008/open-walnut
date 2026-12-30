@@ -483,7 +483,7 @@ phone: Approve ─► companion ─► its journal, `approval-answer` ─► the
   and the switch was on in it.
 - **His answer** (`src/core/approvals/mac-asks-away.ts`) is a journal record, one at a time per ask:
   the first answer stands, and a later press reads "already approved". The route answers
-  200 with `waitsForMac: true`. The person check of the route comes first, as everywhere. An
+  200, with `waitsForMac: true` unless the step was asked again there and goes on at once. The person check of the route comes first, as everywhere. An
   approval that needs the Passwords master password is refused there (401): only the Mac checks it.
 - **On the Mac** (`src/core/offline-merge/apply-approval-answer.ts`) it is recorded by the store's own
   rules: the digest he saw, first answer wins, an ask that ended meanwhile stays ended. `answer.at` is
