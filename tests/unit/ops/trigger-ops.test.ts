@@ -391,7 +391,7 @@ describe('trigger_list filters, limit and compact rows', () => {
   it('a fire held for its task\'s move says so instead of naming a delivery', async () => {
     const held = job('held', 'Held', {}, { fireLog: [{ ...fire(T0, ''), delivery: { status: 'ok', heldMessageId: 'qm-1' } }] })
     for (const full of [false, true]) {
-      expect((await list({ full }, [held])).triggers[0].lastFire).toBe(`${new Date(T0).toISOString()}, 1 item, delivery held for its task's move`)
+      expect((await list({ full }, [held])).triggers[0].lastFire).toBe(`${new Date(T0).toISOString()}, 1 item, delivery held for its task's new session`)
     }
   })
 

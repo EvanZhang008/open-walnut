@@ -132,8 +132,8 @@ function firesOf(job: ListedJob): AuditEntry[] {
 /** Where a fire went, in a few words: "delivery ok, session <id>". */
 function deliveryWords(delivery: AuditEntry['delivery']): string[] {
   if (!delivery?.status) return []
-  // Its message was held for its task's move to another host: the session on the record is the one being left.
-  if (delivery.heldMessageId) return ["delivery held for its task's move"]
+  // Its message was held for its task's next session (a move, or a new start on the same host): the session on the record is the one being left.
+  if (delivery.heldMessageId) return ["delivery held for its task's new session"]
   return [`delivery ${delivery.status}`, ...(delivery.sessionId ? [`session ${delivery.sessionId}`] : [])]
 }
 
