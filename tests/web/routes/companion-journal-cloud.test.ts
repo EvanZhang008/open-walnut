@@ -500,11 +500,11 @@ describe('a restart', () => {
 describe('what a journal record does not carry', () => {
   const awayMac = (async () => ({ ok: false, failure: { kind: 'bridge_offline', message: 'the Mac is away', notSent: true } })) as Relay
 
-  it('a task made local only keeps that mark on its way to the Mac: the whole row waits in the queue, no record of it (2026-12-27)', async () => {
+  it('a task made local only keeps that mark on its way to the Mac: the whole row waits in the queue, no record of it', async () => {
     relayOverride = awayMac
     try {
       expect(macDrains('task-create')).toBe(true)
-      const body = { title: 'Acme payroll questions', project: 'Acme' }
+      const body = { title: 'Garden seed questions', project: 'Garden' }
       const made = await call('/api/v1/tasks', { method: 'POST', body: JSON.stringify({ ...body, local: true }) })
       expect(made.status).toBe(201)
       const { id } = made.body.task
@@ -512,15 +512,15 @@ describe('what a journal record does not carry', () => {
       expect(op).toMatchObject({ type: 'create', task: { sync_hold: { state: 'chosen', by: 'user' } } })
       expect(recordsFor(id)).toEqual([])
       // Every other create goes into the journal as before.
-      const plain = await createTask({ ...body, title: 'Acme picnic' })
+      const plain = await createTask({ ...body, title: 'Garden watering' })
       await waitFor(() => recordsFor(plain.id).length === 1, 'the plain create in the journal')
       expect(recordsFor(plain.id)[0]).toMatchObject({ notLocal: true })
-      const lead = await createTask({ ...body, title: 'Acme launch lead', director: 'yes' })
+      const lead = await createTask({ ...body, title: 'Garden shed lead', director: 'yes' })
       await waitFor(async () => (await queuedFor(lead.id)).length === 1, 'the director\'s create in the queue')
       expect((await queuedFor(lead.id))[0]).toMatchObject({ task: { director: 'yes' } })
       // A task that names it waits behind it, and so does the one that names that task: never ahead in the journal.
-      const child = await createTask({ ...body, title: 'Acme payroll follow up', parent_task_id: id })
-      const last = await createTask({ ...body, title: 'Acme payroll check', depends_on: [child.id] })
+      const child = await createTask({ ...body, title: 'Garden seed follow up', parent_task_id: id })
+      const last = await createTask({ ...body, title: 'Garden seed check', depends_on: [child.id] })
       await waitFor(async () => (await queuedFor(last.id)).length === 1, 'the tasks that name it in the queue')
       expect([child.id, last.id].flatMap(recordsFor)).toEqual([])
       const sentOrder: string[] = []

@@ -1,8 +1,7 @@
 /**
  * WebKit keeps old layer surfaces for rows that scroll away while replies stream into a session
- * history (graphics-leak round 4, 2026-11-26: 19 surfaces, 60 MB after 12 replies in one column;
- * a column Evan keeps open all day held about 1 GB). release-offscreen-layers.ts drops them after
- * each reply. Every element rendered as a session history (the `session-history` scroller) either
+ * history, so memory grows with every reply for as long as a column stays open.
+ * release-offscreen-layers.ts drops them after each reply. Every element rendered as a session history (the `session-history` scroller) either
  * runs that hook or is listed below as one replies never stream into.
  */
 import { describe, expect, it } from 'vitest';
@@ -112,9 +111,8 @@ describe('every streaming session history drops its old layer surfaces', () => {
 
 /**
  * WebKit keeps the old layer, with its surface or its tiles, each time a composited layer crosses
- * 2048 CSS px and swaps between one surface and tiles (graphics-leak round 5, 2026-11-30: a session
- * column about 2000 px tall left 13 surfaces, 71 MB, after eight window resizes; none with the
- * history kept tiled). webkit-layer-tiling.ts keeps every session history's content layer tiled
+ * 2048 CSS px and swaps between one surface and tiles, so resizing a window whose session column
+ * is about 2000 px tall leaks surfaces; a history kept tiled leaks none. webkit-layer-tiling.ts keeps every session history's content layer tiled
  * from its first frame on Mac desktop WebKit: the mark in its render, a hidden line wider than
  * 2048 px in globals.css, and a guard against sideways scroll.
  */

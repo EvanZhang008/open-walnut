@@ -72,9 +72,9 @@ describe('words', () => {
     expect(podWakingWords(null)).toBeNull()
   })
   it('a pod is named after its cluster, never its alias', () => {
-    expect(hostDisplayLabel('pod-my9mslfj-1045')).toBe('k8s cluster')
-    expect(hostDisplayLabel('pod-my9mslfj-1045', 'pod-my9mslfj-1045')).toBe('k8s cluster')
-    expect(hostDisplayLabel('pod-my9mslfj-1045', 'East')).toBe('East')
+    expect(hostDisplayLabel('pod-abcd0000-0001')).toBe('k8s cluster')
+    expect(hostDisplayLabel('pod-abcd0000-0001', 'pod-abcd0000-0001')).toBe('k8s cluster')
+    expect(hostDisplayLabel('pod-abcd0000-0001', 'East')).toBe('East')
     expect(hostDisplayLabel('podium', undefined)).toBe('podium')
   })
   it('Settings sums a cluster up in one line, and a pod in one', () => {

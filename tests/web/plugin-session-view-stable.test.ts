@@ -3,13 +3,12 @@ import { parseHTML } from 'linkedom';
 import { createElement, memo, act, useState } from '../../web/node_modules/react/index.js';
 import { createRoot } from '../../web/node_modules/react-dom/client.js';
 
-// A plugin re-renders its page often: the Interview Practice editor on every keystroke, its clock
-// every second. `walnut.ui.views.SessionView` handed the memo'd session panel a new closure on each
-// of those renders, so the whole embedded panel (composer, header, hooks) rendered again every
-// time: on 2026-11-08 that was about 0.3 MB of garbage a keystroke and the bulk of the page's
-// allocation while idle, on a page whose memory grew about 1 GB an hour. The panel must see the
-// same props until something it shows changes, and its callbacks must still reach the plugin's
-// latest ones.
+// A plugin re-renders its page often: a text editor on every keystroke, a clock every second. If
+// `walnut.ui.views.SessionView` hands the memo'd session panel a new closure on each of those
+// renders, the whole embedded panel (composer, header, hooks) renders again every time, which
+// allocates garbage on each keystroke and even while the page is idle, so memory keeps growing.
+// The panel must see the same props until something it shows changes, and its callbacks must still
+// reach the plugin's latest ones.
 
 const panelRenders: Array<Record<string, unknown>> = [];
 vi.mock('@/components/sessions/SessionPanel', () => ({

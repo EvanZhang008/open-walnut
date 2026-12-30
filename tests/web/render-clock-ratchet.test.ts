@@ -2,7 +2,7 @@
  * A view that judges a time window (shown for 6 hours, a grace period, a snooze, "stale after 30
  * minutes", "resets in 12m") reads a clock that draws it: never the wall clock at its render.
  *
- * Why (2026-11-25, task 9bceb9f2): the session panels' stores stopped handing out new copies of an
+ * Why (2026-11-25): the session panels' stores stopped handing out new copies of an
  * unchanged answer (a poll every 15 s, a re-read on every focus), so they stopped drawing for
  * nothing. Views that read `Date.now()` at their render to end a window had been kept current by
  * those draws alone: "Stop not confirmed" would have stayed past its 6 hours, and a letter's

@@ -27,10 +27,10 @@ describe('the pull request pill words', () => {
   });
 
   it('names another person in both forms', () => {
-    const out = prPillText([pr(9, { mine: false, author: 'kim' })], [url(9)]);
-    expect(out.text).toBe('#9 · 1 check failed · by kim');
-    expect(out.short).toBe('#9 kim 1 check failed');
-    expect(out.parts.who).toBe('kim');
+    const out = prPillText([pr(9, { mine: false, author: 'bob' })], [url(9)]);
+    expect(out.text).toBe('#9 · 1 check failed · by bob');
+    expect(out.short).toBe('#9 bob 1 check failed');
+    expect(out.parts.who).toBe('bob');
   });
 
   it('marks an open pull request whose last read failed as not current, and only that', () => {

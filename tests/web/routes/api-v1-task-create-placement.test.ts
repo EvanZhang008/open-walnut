@@ -121,7 +121,7 @@ describe('callers that are not workers keep the old defaults', () => {
 
   it('a Personal AI ask never files the user\'s work under its Ask project, but the work is its subtask', async () => {
     const { task: ask, sid } = await seedCaller('Ask Walnut', { walnutAgent: true })
-    const { json } = await post({ title: 'Track the dentist call' }, sid)
+    const { json } = await post({ title: 'Track the rye order' }, sid)
     // The project default a parentless create gets, never the ask's own project
     // (which addTask would otherwise inherit through the parent).
     expect(['', 'Inbox']).toContain(json.task.project)
@@ -132,10 +132,10 @@ describe('callers that are not workers keep the old defaults', () => {
     // Naming a project: that project, and still this conversation's subtask.
     const named = await post({ title: 'Rotate the token', project: 'acme' }, sid)
     expect(named.json.task.project).toBe('acme')
-    // It also lists the ask's other open subtask: the dentist call.
+    // It also lists the ask's other open subtask: the rye order.
     expect(named.json.placement).toEqual({
       project: 'acme', folder_created: false, parent_task_id: ask.id, tier: 'satellite',
-      open_subtasks: [{ id: json.task.id, title: 'Track the dentist call', phase: 'TODO' }],
+      open_subtasks: [{ id: json.task.id, title: 'Track the rye order', phase: 'TODO' }],
     })
     expect((await getTask(named.json.task.id)).parent_task_id).toBe(ask.id)
   })

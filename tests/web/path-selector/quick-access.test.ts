@@ -11,7 +11,7 @@ import {
 import type { HostListingLite } from '../../../web/src/components/sessions/path-selector/input-model';
 
 const HOME = '/Users/alice';
-// A real home listing: direct children plus preloaded grandchildren (depth 2).
+// A typical home listing: direct children plus preloaded grandchildren (depth 2).
 const LISTING = [
   `${HOME}/Library`, `${HOME}/Music`, `${HOME}/Movies`, `${HOME}/Desktop`, `${HOME}/Downloads`,
   `${HOME}/code`, `${HOME}/code/walnut`, `${HOME}/workplace`, `${HOME}/.config`,

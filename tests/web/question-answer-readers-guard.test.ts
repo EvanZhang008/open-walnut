@@ -1,28 +1,28 @@
 /**
  * GUARD: every reader that decides "this assistant text answers question X"
  * agrees, and none of them files the running turn's reply under a question that
- * was only taken mid-turn (seen 2026-11-03: a reply that did not answer a
- * thread's question was shown as that thread's result).
+ * was only taken mid-turn: a thread must never show a reply that does not
+ * answer its question as its result.
  *
- * The bug was one rule told by position in several places: "the words after a
- * question's line are its answer". The live owners (stream/chat-order.ts), and
- * after the transcript landed the thread tree, the stats (Answered / No answer),
- * the card, the review sidebar and the Tree page all read it that way, so a
- * question asked while the main turn ran took that turn's reply.
+ * Position alone cannot decide this. If "the words after a question's line are
+ * its answer" were the rule in the live owners (stream/chat-order.ts), the
+ * thread tree, the stats (Answered / No answer), the card, the review sidebar
+ * and the Tree page, a question asked while the main turn runs would take that
+ * turn's reply.
  *
- * The rule now lives in two places only, the live owners and
+ * The rule lives in two places only, the live owners and
  * utils/tagged-reply-split.ts, which lays the stored rows out so that their
  * position IS their question. Every positional reader must read those rows.
  *
  * This test enumerates, from the source, every file that walks rows or blocks
  * by role next to a question concept, and fails on one not listed below with the
  * way it keeps the rule. It pins that the positional readers are fed the split
- * rows and the live ones go through `pageKeyOfBlock`, and it runs the reported
- * shape through every stored reader at once: they must all agree.
+ * rows and the live ones go through `pageKeyOfBlock`, and it runs a mid-turn
+ * question through every stored reader at once: they must all agree.
  *
- * The strict protocol (2026-11-03, utils/ask-answer.ts): a strict question's
+ * The strict protocol (utils/ask-answer.ts): a strict question's
  * answer is the text inside its `<walnut-ask-answer>` tag alone, wherever it
- * sits, so position no longer says it. The split gives such rows an explicit
+ * sits, so position does not say it. The split gives such rows an explicit
  * owner (`ownerId`); every positional reader must honor it, and the live owner
  * gives a strict question only the blocks that open with its tag. The checks
  * below fail on a reader that files by place alone.
@@ -168,8 +168,8 @@ Read the split rows (tagged-reply-split.ts) or pageKeyOfBlock (live), never "the
       { role: 'assistant', msgId: 'a3', text: 'Beta means two.' },
     ];
     const anchors: SessionThreadAnchor[] = [
-      { msgId: 'q6', parent: 'a0', quote: { exact: 'Alpha line.' }, source: 'selection', at: '2026-11-03T00:00:00Z' },
-      { msgId: 'q7', parent: 'a0', quote: { exact: 'Beta line.' }, source: 'selection', at: '2026-11-03T00:00:00Z' },
+      { msgId: 'q6', parent: 'a0', quote: { exact: 'Alpha line.' }, source: 'selection', at: '2026-01-01T00:00:00Z' },
+      { msgId: 'q7', parent: 'a0', quote: { exact: 'Beta line.' }, source: 'selection', at: '2026-01-01T00:00:00Z' },
     ];
     const split = splitTaggedReplies(rows);
     const tree = buildThreadTree(split as never, withTagAnchors(split as never, anchors, new Map()));
@@ -198,24 +198,24 @@ Read the split rows (tagged-reply-split.ts) or pageKeyOfBlock (live), never "the
     expect(review.get('q7')?.reply).toBeUndefined();
   });
 
-  it('the reported shape: every stored reader keeps the main turn\'s reply out of the question', () => {
+  it('a question taken mid-turn: every stored reader keeps the main turn\'s reply out of the question', () => {
     type Row = SplitRow & { timestamp?: string };
     const rows: Row[] = [
       { role: 'user', msgId: 'u0', text: 'Explain the plan.' },
       { role: 'assistant', msgId: 'a0', text: 'Alpha line.\nBeta line.' },
-      { role: 'user', msgId: 'u1', text: 'Build revision 4 of the page.' },
+      { role: 'user', msgId: 'u1', text: 'Repaint the shed door.' },
       { role: 'assistant', msgId: 'a1', text: '', tools: [{ name: 'Bash' }] },
-      { role: 'user', msgId: 'queue-1', sourceUuid: 'src-q3', text: 'Can a pod use an account from another namespace?', hints: [{ kind: 'question', arg: '3' }] },
+      { role: 'user', msgId: 'queue-1', sourceUuid: 'src-q3', text: 'Can a seed list use a label from another shelf?', hints: [{ kind: 'question', arg: '3' }] },
       { role: 'assistant', msgId: 'a2', text: '', tools: [{ name: 'Write' }] },
-      { role: 'assistant', msgId: 'a3', text: 'Revision 4 is built: 25 sections.' },
+      { role: 'assistant', msgId: 'a3', text: 'The shed door is painted: 2 coats.' },
     ];
-    const anchors: SessionThreadAnchor[] = [{ msgId: 'src-q3', parent: 'a0', quote: { exact: 'Alpha line.' }, source: 'selection', at: '2026-11-03T00:00:00Z' }];
+    const anchors: SessionThreadAnchor[] = [{ msgId: 'src-q3', parent: 'a0', quote: { exact: 'Alpha line.' }, source: 'selection', at: '2026-01-01T00:00:00Z' }];
     const split = splitTaggedReplies(rows);
     const tree = buildThreadTree(split as never, withTagAnchors(split as never, anchors, new Map([[3, 'src-q3']])));
     const key = threadKeyOf(anchors[0]);
     const keyOf = (id: string | undefined) => tree.byRow.get(id ?? '')?.key ?? ROOT_THREAD_KEY;
     const stats = deriveThreadStats(split as never, keyOf);
-    const REPLY = 'Revision 4 is built: 25 sections.';
+    const REPLY = 'The shed door is painted: 2 coats.';
     // The tree (Tree Mode pages, map counts).
     expect(tree.byRow.get('a3')?.key).toBe(ROOT_THREAD_KEY);
     // The stats (Answered / No answer, the takeaway's last answer).

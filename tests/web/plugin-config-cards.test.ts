@@ -2,9 +2,9 @@
  * Which plugin config fields Settings actually draws.
  *
  * `PluginConfigCards` is the ONE renderer every plugin's Settings form goes through, and a field type
- * it does not recognise renders nothing at all — no label, no input, no error. That is how five of
- * Mail's seven fields (all `integer`) and both of Calendar's `array` fields were invisible in Settings
- * while being perfectly valid in config.yaml. The split is graded here against the REAL shipped
+ * it does not recognise renders nothing at all: no label, no input, no error. Such a field (an
+ * `integer` in Mail, an `array` in Calendar) would be invisible in Settings while being perfectly
+ * valid in config.yaml. The split is graded here against the REAL shipped
  * manifests, so a plugin that adds a field type nobody renders shows up as a failing test rather than
  * as a form with a gap in it.
  *
@@ -37,9 +37,9 @@ const kindsOf = (fields: Record<string, PluginFieldSchema>) =>
   Object.fromEntries(Object.entries(fields).map(([key, schema]) => [key, fieldKindFor(schema)]))
 
 describe('fieldKindFor', () => {
-  it('keeps the field set for the types that already rendered', () => {
-    // The three that worked before this change, unchanged: a boolean is a switch, a string is a text
-    // box, a number is a number box. If any of these moves, every plugin's form moves with it.
+  it('maps the basic types to their controls', () => {
+    // A boolean is a switch, a string is a text box, a number is a number box. If any of these
+    // moves, every plugin's form moves with it.
     expect(fieldKindFor({ type: 'boolean' })).toBe('boolean')
     expect(fieldKindFor({ type: 'string' })).toBe('text')
     expect(fieldKindFor({ type: 'number' })).toBe('number')
@@ -61,7 +61,7 @@ describe('fieldKindFor', () => {
     expect(fieldKindFor(undefined)).toBeNull()
   })
 
-  it('makes every field of the shipped Mail manifest visible (5 of 7 used to be missing)', () => {
+  it('makes every field of the shipped Mail manifest visible', () => {
     const fields = kindsOf(manifestFields('src/integrations/mail/manifest.json'))
     expect(fields).toMatchObject({
       poll_interval_seconds: 'integer',
@@ -102,13 +102,13 @@ describe('fieldKindFor', () => {
 })
 
 describe('an integer field saves as a number', () => {
-  it('passes the value through untouched — the control already produced a number', () => {
+  it('passes the value through untouched: the control already produced a number', () => {
     expect(valueForSave({ type: 'integer' }, 10)).toBe(10)
     expect(valueForSave({ type: 'number' }, 2.5)).toBe(2.5)
   })
 
   it('clamps a number to the bounds the manifest declares, and only then', () => {
-    // A stand-up reminder field declares 15..240: a typed 5 saves as 15, a typed 500 as 240.
+    // A field that declares 15..240: a typed 5 saves as 15, a typed 500 as 240.
     const bounded = { type: 'integer', minimum: 15, maximum: 240 }
     expect(valueForSave(bounded, 5)).toBe(15)
     expect(valueForSave(bounded, 500)).toBe(240)
@@ -129,14 +129,14 @@ describe('an integer field saves as a number', () => {
 
 describe('a string-array field round-trips through a textarea', () => {
   it('shows one entry per line and reads back newlines OR commas', () => {
-    expect(listTextFor(['general', 'platform-dev'])).toBe('general\nplatform-dev')
-    expect(parseListText('general\nplatform-dev')).toEqual(['general', 'platform-dev'])
-    expect(parseListText('general, platform-dev')).toEqual(['general', 'platform-dev'])
-    expect(parseListText('general,\nplatform-dev\n')).toEqual(['general', 'platform-dev'])
+    expect(listTextFor(['general', 'seed-list'])).toBe('general\nseed-list')
+    expect(parseListText('general\nseed-list')).toEqual(['general', 'seed-list'])
+    expect(parseListText('general, seed-list')).toEqual(['general', 'seed-list'])
+    expect(parseListText('general,\nseed-list\n')).toEqual(['general', 'seed-list'])
   })
 
   it('survives the shapes an editing session actually produces', () => {
-    // Mid-typing the draft holds raw TEXT, not an array — re-parsing per keystroke would delete the
+    // Mid-typing the draft holds raw TEXT, not an array: re-parsing per keystroke would delete the
     // separator the moment it was typed.
     expect(listTextFor('general, ')).toBe('general, ')
     expect(listTextFor(undefined)).toBe('')
@@ -149,7 +149,7 @@ describe('a string-array field round-trips through a textarea', () => {
 
   it('saves as an array whichever shape the draft is in', () => {
     const schema: PluginFieldSchema = { type: 'array', items: { type: 'string' } }
-    expect(valueForSave(schema, 'general\nplatform-dev')).toEqual(['general', 'platform-dev'])
+    expect(valueForSave(schema, 'general\nseed-list')).toEqual(['general', 'seed-list'])
     // Never edited: the value is still the array that came off the wire.
     expect(valueForSave(schema, ['general'])).toEqual(['general'])
     // Cleared to separators only: an explicit empty list, not the string the user left behind.

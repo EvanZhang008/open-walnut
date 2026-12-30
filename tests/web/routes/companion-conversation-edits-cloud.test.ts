@@ -194,28 +194,28 @@ describe('an older Mac', () => {
 })
 
 describe('a Mac that drains conversation-edit', () => {
-  let hiring = '', travel = ''
+  let shelves = '', boats = ''
   it('each route makes one record, with the title or pin the box showed', async () => {
     expect(await drainAll()).toMatchObject({ ok: true })
     expect(macDrains('conversation-edit')).toBe(true)
-    hiring = (await send('POST', '/api/v1/conversations', { title: 'Acme hiring' })).body.id
-    travel = (await send('POST', '/api/agents/general/conversations', { title: 'Acme travel' })).body.conversation.id
+    shelves = (await send('POST', '/api/v1/conversations', { title: 'Acme shelves' })).body.id
+    boats = (await send('POST', '/api/agents/general/conversations', { title: 'Acme boats' })).body.conversation.id
     expect((await send('PATCH', `/api/v1/conversations/${PLAN}`, { title: 'Acme plan, v2' })).status).toBe(200)
     expect((await send('PATCH', `/api/agents/general/conversations/${VENDORS}`, { pinned: true })).status).toBe(200)
     expect((await send('DELETE', `/api/v1/conversations/${BUDGET}`)).status).toBe(204)
-    expect((await send('PATCH', `/api/agents/general/conversations/${hiring}`, { title: 'Acme hiring, final' })).status).toBe(200)
+    expect((await send('PATCH', `/api/agents/general/conversations/${shelves}`, { title: 'Acme shelves, final' })).status).toBe(200)
     expect(edits().map((r) => [r.op, r.conversationId, r.title, r.pinned, r.base])).toEqual([
-      ['create', hiring, 'Acme hiring', undefined, undefined],
-      ['create', travel, 'Acme travel', undefined, undefined],
+      ['create', shelves, 'Acme shelves', undefined, undefined],
+      ['create', boats, 'Acme boats', undefined, undefined],
       // The Mac's title from the copy, not the one git left in the box's own list.
       ['rename', PLAN, 'Acme plan, v2', undefined, { title: 'Acme plan' }],
       // A chat only the copy lists (git never brought it) has a row to land on.
       ['pin', VENDORS, undefined, true, { pinned: false }],
       ['delete', BUDGET, undefined, undefined, undefined],
-      ['rename', hiring, 'Acme hiring, final', undefined, { title: 'Acme hiring' }],
+      ['rename', shelves, 'Acme shelves, final', undefined, { title: 'Acme shelves' }],
     ])
     expect(await rows()).toMatchObject({
-      [hiring]: { title: 'Acme hiring, final' }, [travel]: { title: 'Acme travel' },
+      [shelves]: { title: 'Acme shelves, final' }, [boats]: { title: 'Acme boats' },
       [PLAN]: { title: 'Acme plan, v2' }, [VENDORS]: { pinned: true },
     })
     expect((await rows())[BUDGET]).toBeUndefined()
@@ -226,21 +226,21 @@ describe('a Mac that drains conversation-edit', () => {
     await drainAndAck(ackAt)
     expect(edits()).toEqual([])
     const shown = await rows()
-    expect([shown[PLAN]?.title, shown[hiring]?.title, shown[BUDGET]]).toEqual(['Acme plan, v2', 'Acme hiring, final', undefined])
+    expect([shown[PLAN]?.title, shown[shelves]?.title, shown[BUDGET]]).toEqual(['Acme plan, v2', 'Acme shelves, final', undefined])
     // A round the Mac read before it took the changes: still the box's changes.
     await round(listKind(), () => ackAt - 1)
     expect((await rows())[PLAN]?.title).toBe('Acme plan, v2')
-    expect((await rows())[hiring]?.title).toBe('Acme hiring, final')
+    expect((await rows())[shelves]?.title).toBe('Acme shelves, final')
     // The Mac's list after it applied them; it kept its own name for PLAN (a person renamed it there).
     macList = [
       ...macList.filter((r) => r.meta.id !== BUDGET && r.meta.id !== PLAN && r.meta.id !== VENDORS),
       { agent: 'general', meta: meta(PLAN, 'Acme plan, Mac') }, { agent: 'general', meta: meta(VENDORS, 'Acme vendors', { pinned: true }) },
-      { agent: 'general', meta: meta(hiring, 'Acme hiring, final', { messageCount: 0 }) }, { agent: 'general', meta: meta(travel, 'Acme trip (titled on the Mac)', { messageCount: 0 }) },
+      { agent: 'general', meta: meta(shelves, 'Acme shelves, final', { messageCount: 0 }) }, { agent: 'general', meta: meta(boats, 'Acme boats (titled on the Mac)', { messageCount: 0 }) },
     ]
     await round(listKind())
     // A made chat's title is no rename: the Mac's own title shows once it lists the chat.
     expect(await rows()).toMatchObject({
-      [PLAN]: { title: 'Acme plan, Mac' }, [VENDORS]: { pinned: true }, [hiring]: { title: 'Acme hiring, final' }, [travel]: { title: 'Acme trip (titled on the Mac)' },
+      [PLAN]: { title: 'Acme plan, Mac' }, [VENDORS]: { pinned: true }, [shelves]: { title: 'Acme shelves, final' }, [boats]: { title: 'Acme boats (titled on the Mac)' },
     })
     expect((await rows())[BUDGET]).toBeUndefined()
     await until(async () => {
@@ -250,13 +250,13 @@ describe('a Mac that drains conversation-edit', () => {
   })
 
   it('a change the Mac took shows at most ten minutes without such a round', async () => {
-    expect((await send('PATCH', `/api/v1/conversations/${travel}`, { title: 'Acme travel, Lisbon' })).status).toBe(200)
+    expect((await send('PATCH', `/api/v1/conversations/${boats}`, { title: 'Acme boats, spring' })).status).toBe(200)
     await drainAndAck()
-    expect((await rows())[travel]?.title).toBe('Acme travel, Lisbon')
+    expect((await rows())[boats]?.title).toBe('Acme boats, spring')
     const file = JSON.parse(await fs.readFile(editsFile, 'utf8')) as { edits: Array<{ id: string; ackedAt?: number }> }
-    for (const e of file.edits) if (e.id === travel) e.ackedAt = Date.now() - 11 * 60_000
+    for (const e of file.edits) if (e.id === boats) e.ackedAt = Date.now() - 11 * 60_000
     await fs.writeFile(editsFile, JSON.stringify(file))
-    expect((await rows())[travel]?.title).toBe('Acme trip (titled on the Mac)')
+    expect((await rows())[boats]?.title).toBe('Acme boats (titled on the Mac)')
   })
 
   it('a chat made here that the Mac lists already (a turn reached it): its title, while the record waits', async () => {

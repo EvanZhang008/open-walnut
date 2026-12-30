@@ -30,7 +30,7 @@ const asks = t('ask-0001', { parent_task_id: lead.id, phase: 'NEED_ACTION', sess
 const reads = t('read-0001', { parent_task_id: lead.id, phase: 'NEED_ACTION', session_id: 's-read', user_status: { state: 'read', source: 'session', toRead: 'turn', at } as never })
 const works = t('work-0001', { parent_task_id: lead.id, session_id: 's-work', user_status: { state: 'working', at } as never })
 const idle = t('todo-0001', { parent_task_id: lead.id, phase: 'TODO', user_status: { state: 'waiting', kind: 'not-started', at } as never })
-const inboxAsk = t('inbox-0001', { project: '', phase: 'NEED_ACTION', session_id: 's-inbox', user_status: { state: 'needs', source: 'session', ask: 'Renew online?', at } as never })
+const inboxAsk = t('inbox-0001', { project: '', phase: 'NEED_ACTION', session_id: 's-inbox', user_status: { state: 'needs', source: 'session', ask: 'Rye or oat loaf?', at } as never })
 const main = t('main-0001', { org_role: 'main', project: '', session_id: 's-main', user_status: { state: 'waiting', at } as never })
 
 function viewOf(tasks: Task[], pick: (rows: ReturnType<typeof buildChannels>) => ReturnType<typeof buildChannels>['main']) {

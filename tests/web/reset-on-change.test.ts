@@ -2,7 +2,7 @@
  * useResetOnChange (web/src/hooks/useResetOnChange.ts): "clear this when the session changes"
  * runs when the key changes under a mounted view, never at mount.
  *
- * Why (2026-11-25, task 9bceb9f2): written as `useEffect(() => { setX(new Map()) }, [sessionId])`
+ * Why (2026-11-25, task ab0143cd): written as `useEffect(() => { setX(new Map()) }, [sessionId])`
  * it ran at mount too, and each new empty copy drew the session panel (over a thousand hooks)
  * again while it opened.
  */

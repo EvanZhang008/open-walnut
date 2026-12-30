@@ -386,7 +386,7 @@ describe('useReleaseOffscreenLayers', () => {
     expect(marked(rows)).toEqual([]);
   });
 
-  // The browser specs wait on this, not on a silence window (review of 9bceb9f2 round 2: a 1 s window
+  // The browser specs wait on this, not on a silence window (review of ab0143cd round 2: a 1 s window
   // read the place before the 'drawn' pass the exit owes, 1.5 s after it was asked).
   it('says, for the browser specs, whether a pass runs, is planned or is owed, until all are done', async () => {
     const { box, rows } = history(Array(20).fill(600), 6000);

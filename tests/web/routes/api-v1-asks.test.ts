@@ -90,7 +90,7 @@ async function seedBoard(): Promise<Record<string, string>> {
   await linkSession(id.mentor, 'sess-mentor')
   at('2026-09-14T09:00:00.000Z')
   id.renamed = (await addTask({ title: 'Ask Walnut', project: 'Ask Walnut', walnut_agent: true })).task.id
-  await linkSession(id.renamed, 'sess-trip')
+  await linkSession(id.renamed, 'sess-shed')
   at('2026-09-16T09:00:00.000Z')
   id.noSession = (await addTask({ title: 'Filed by hand', project: 'Ask Walnut' })).task.id
   id.unrelated = (await addTask({ title: 'Unrelated chore', project: 'Home' })).task.id
@@ -99,7 +99,7 @@ async function seedBoard(): Promise<Record<string, string>> {
   at('2026-09-20T09:00:00.000Z')
   await touchLastSessionUpdate(id.oldContinued)
   at('2026-09-21T09:00:00.000Z')
-  await updateTask(id.renamed, { title: 'Trip plan: hotel shortlist' })
+  await updateTask(id.renamed, { title: 'Shed plan: paint shortlist' })
   await updateTask(id.done, { priority: 'high' })
   sessionsMock.mockResolvedValue([
     { claudeSessionId: 'sess-release', taskId: id.running, process_status: 'running', mode: 'default', startedAt: '', lastActiveAt: '', messageCount: 1 },
@@ -126,7 +126,7 @@ describe('GET /api/v1/asks (primary)', () => {
       '2026-09-05T09:00:00.000Z', // edited on 09-21, still where its conversation left it
     ])
     expect(rows.map((r) => r.state)).toEqual(['idle', 'todo', 'idle', 'running', 'done'])
-    expect(rows[2].title).toBe('Trip plan: hotel shortlist')
+    expect(rows[2].title).toBe('Shed plan: paint shortlist')
     expect(rows[0].sessionId).toBe('sess-garden')
     expect(rows[1]).not.toHaveProperty('sessionId')
   })

@@ -150,25 +150,25 @@ describe('org channels', () => {
 
   it('lists a task whose status needs the user, with no prompt open, and counts it everywhere', () => {
     // A decision letter waits on the user: its session asks nothing, its status says so.
-    const letter = t('p1', 'Personal', 'WAITING', { updated_at: at(1), user_status: { state: 'needs', source: 'letter', ask: 'Pick the renewal date' } })
+    const letter = t('p1', 'Personal', 'WAITING', { updated_at: at(1), user_status: { state: 'needs', source: 'letter', ask: 'Pick the paper boat race date' } })
     const list = tasks.map((x) => (x.id === 'p1' ? letter : x))
     const { main, rows } = buildChannels(buildOrgTree(list), list, noAlerts)
     const personal = rows[0]!
     expect(personal.name).toBe('Personal')
     expect(personal.state).toBe('alert')
-    expect(personal.alerts).toEqual([{ taskId: 'p1', title: 'p1 title', kind: 'needs', ask: 'Pick the renewal date', source: 'letter', category: 'decide' }])
-    // The row's line says what to do with it, then the ask (2026-11-03).
-    expect([personal.latest, personal.latestTask]).toEqual(['Decide: Pick the renewal date', 'p1 title'])
+    expect(personal.alerts).toEqual([{ taskId: 'p1', title: 'p1 title', kind: 'needs', ask: 'Pick the paper boat race date', source: 'letter', category: 'decide' }])
+    // The row's line says what to do with it, then the ask.
+    expect([personal.latest, personal.latestTask]).toEqual(['Decide: Pick the paper boat race date', 'p1 title'])
     expect(personal.needs).toBe(1)
     expect(personal.counts.needsYou).toBe(1)
     expect(main.needs).toBe(1)
     expect(main.latest).toBe('0 threads · 4 VPs · 1 Working')
     expect(teamColumns(personal, list).map((c) => [c.key, c.items.map((i) => [i.id, i.note])])).toEqual([
-      ['needs', [['p1', 'Decide: Pick the renewal date']]], ['waiting', [['p2', undefined]]],
+      ['needs', [['p1', 'Decide: Pick the paper boat race date']]], ['waiting', [['p2', undefined]]],
     ])
   })
 
-  it('a To read task is a Needs you card with its line, never counted as an ask (2026-11-18); no To read column', () => {
+  it('a To read task is a Needs you card with its line, never counted as an ask; no To read column', () => {
     const read = t('p1', 'Personal', 'NEED_ACTION', { updated_at: at(1), user_status: { state: 'read', toRead: 'result', waitingOn: 'The result is ready' } })
     // An older server stored To read as Waiting with toRead.
     const legacy = t('p2', 'Personal', 'NEED_ACTION', { updated_at: at(2), user_status: { state: 'waiting', toRead: 'answer', waitingOn: 'It answered your question' } })
@@ -219,18 +219,18 @@ describe('org channels', () => {
   })
 
   it('says the team\'s newest news in its own words with its time, not only a title', () => {
-    // 2026-10-26: a task passed a check and asked the user to sign; its row read "Waiting: <title>".
-    const news = t('i9', 'Insurance', 'NEED_ACTION', {
-      title: 'Follow up on the claim', updated_at: at(48), last_session_update: at(53),
-      user_status: { state: 'waiting', kind: 'you', waitingOn: 'You, to read the latest turn (no rush)', now: 'The identity check passed; only your signature is left.', at: at(30) },
+    // A task can pass a check and then wait on the user: its row says so, not only "Waiting: <title>".
+    const news = t('i9', 'Library', 'NEED_ACTION', {
+      title: 'Follow up on the labels', updated_at: at(48), last_session_update: at(53),
+      user_status: { state: 'waiting', kind: 'you', waitingOn: 'You, to read the latest turn (no rush)', now: 'The spelling check passed; only your approval is left.', at: at(30) },
     })
-    const older = t('i2', 'Insurance', 'IN_PROGRESS', { updated_at: at(55), user_status: { state: 'working', now: 'Reading the update', at: at(12) } })
+    const older = t('i2', 'Library', 'IN_PROGRESS', { updated_at: at(55), user_status: { state: 'working', now: 'Reading the update', at: at(12) } })
     const list = [...tasks, news, older]
-    const row = buildChannels(buildOrgTree(list), list, noAlerts).rows.find((r) => r.name === 'Insurance')!
-    expect(row.latest).toBe('The identity check passed; only your signature is left.')
-    expect(row.latestTask).toBe('Follow up on the claim')
+    const row = buildChannels(buildOrgTree(list), list, noAlerts).rows.find((r) => r.name === 'Library')!
+    expect(row.latest).toBe('The spelling check passed; only your approval is left.')
+    expect(row.latestTask).toBe('Follow up on the labels')
     // Search finds the row by the task the line is about.
-    expect(filterChannels(buildChannels(buildOrgTree(list), list, noAlerts).rows, 'the claim').map((r) => r.name)).toEqual(['Insurance'])
+    expect(filterChannels(buildChannels(buildOrgTree(list), list, noAlerts).rows, 'the labels').map((r) => r.name)).toEqual(['Library'])
     expect(row.latestAt).toBe(Date.parse(at(30)))
     expect(row.lastAt).toBe(Date.parse(at(55)))
   })
@@ -332,25 +332,25 @@ describe('org channels', () => {
   it('initials', () => {
     expect(initials('Walnut')).toBe('WA')
     expect(initials('Marina Ops Team')).toBe('MO')
-    expect(initials('virtual-teammate-import')).toBe('VT')
+    expect(initials('virtual-title-import')).toBe('VT')
     // Two CJK words: one character each (test data, escaped).
     expect(initials('\u4e2a\u4eba \u4e8b\u52a1')).toBe('\u4e2a\u4e8b')
     expect(initials('')).toBe('?')
   })
 
-  it('initials leave out punctuation and a parenthesised note (a topic member "Robin (test)" read "R(")', () => {
-    expect(initials('Robin (test)')).toBe(initials('Robin'))
-    expect(initials('Robin (test)')).toBe('RO')
-    expect(initials('Robin Hale (bot)')).toBe('RH')
-    expect(initials('Dana [external]')).toBe('DA')
-    expect(initials('O\'Neil, Pat')).toBe('OP')
+  it('initials leave out punctuation and a parenthesised note ("Alice (test)" is never "A(")', () => {
+    expect(initials('Alice (test)')).toBe(initials('Alice'))
+    expect(initials('Alice (test)')).toBe('AL')
+    expect(initials('Alice Baker (bot)')).toBe('AB')
+    expect(initials('Carol [external]')).toBe('CA')
+    expect(initials('O\'Carol, Bob')).toBe('OB')
     expect(initials('(test)')).toBe('TE')
     expect(initials('#launch-plan')).toBe('LP')
     expect(initials('!!!')).toBe('?')
   })
 
   it('a project put under another VP is part of that VP\'s row, not a row of its own', () => {
-    // 2026-10-26: six projects moved under one VP still showed as channels of their own.
+    // Projects moved under one VP must not show as channels of their own.
     const list: Task[] = [
       t('hl', 'Marina', 'NEED_ACTION', { org_role: 'lead', title: 'Marina lead', org_leads: ['Insights', 'Events'], ...handedBack('Your next message') }),
       t('h1', 'Marina', 'NEED_ACTION', { updated_at: at(1), ...handedBack('Your reply') }),

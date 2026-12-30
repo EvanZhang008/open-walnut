@@ -65,7 +65,7 @@ describe('the Page Use list of places', () => {
 
 describe('a counted key no place names', () => {
   it('reads as a name and a kind, never as the key', () => {
-    expect(placeOfKey('app:interview-practice~main')).toEqual({ label: 'Interview practice', where: 'App' })
+    expect(placeOfKey('app:lighthouse-model~main')).toEqual({ label: 'Lighthouse model', where: 'App' })
     expect(placeOfKey('page:popout')).toEqual({ label: 'Browser extension panel', where: 'Page' })
     expect(placeOfKey('page:usage')).toEqual({ label: 'Usage', where: 'Page' })
     expect(placeOfKey('settings:mail~rules')).toEqual({ label: 'Mail rules', where: 'Settings' })

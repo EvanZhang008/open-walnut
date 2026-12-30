@@ -5,8 +5,8 @@
  * the server prepends a [Task Context] prefix to the user message before the turn
  * runs, and that the prefixed message is persisted in the API history.
  *
- * Bug: The agent was responding "I can't see your screen" because the task context
- * prefix was not being prepended to messages or not persisted in API history.
+ * Without the prefix in both the message and the API history, the agent cannot
+ * tell which task is open in the UI.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'node:fs/promises';
@@ -26,16 +26,16 @@ describe('buildTaskContextPrefix', () => {
   it('returns non-empty prefix for valid task context', () => {
     const prefix = buildTaskContextPrefix({
       id: 'abc-123',
-      title: 'Correct Tax',
-      project: 'US CA',
+      title: 'Label Shelves',
+      project: 'Village Library',
       status: 'todo',
     });
 
     expect(prefix).toContain('[Task Context');
     expect(prefix).toContain('ID: abc-123');
-    expect(prefix).toContain('Title: Correct Tax');
+    expect(prefix).toContain('Title: Label Shelves');
     expect(prefix).toContain('Status: todo');
-    expect(prefix).toContain('Project: US CA');
+    expect(prefix).toContain('Project: Village Library');
     expect(prefix).not.toContain('Category:');
     expect(prefix).toContain('[/Task Context]');
     expect(prefix).toMatch(/\n\n$/); // ends with double newline
@@ -228,16 +228,16 @@ describe('buildTaskContextPrefix', () => {
 describe('enrichTaskContext', () => {
   const makeTestTask = (overrides = {}) => ({
     id: 'task-001',
-    title: 'Fix Tax Filing',
-    project: 'Tax',
+    title: 'Repaint Garden Shed',
+    project: 'Garden',
     status: 'todo' as const,
     phase: 'IN_PROGRESS' as const,
     priority: 'medium' as const,
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-02T00:00:00Z',
-    note: '## Goal\nFix the tax filing issue',
-    description: 'A detailed description of the tax filing problem',
-    summary: 'Tax filing needs attention',
+    note: '## Goal\nRepaint the garden shed',
+    description: 'A detailed description of the shed repainting steps',
+    summary: 'Garden shed needs repainting',
     conversation_log: '',
     source: 'local',
     tags: [],
@@ -259,11 +259,11 @@ describe('enrichTaskContext', () => {
     vi.spyOn(projectMemory, 'getProjectMemory').mockReturnValue(null as any);
     vi.spyOn(chatHistory, 'getLastContextHashes').mockResolvedValue({});
 
-    const result = await enrichTaskContext({ id: 'task-001', title: 'Fix Tax Filing' });
+    const result = await enrichTaskContext({ id: 'task-001', title: 'Repaint Garden Shed' });
 
     expect(result.prefix).toContain('[Task Context');
     expect(result.prefix).toContain('ID: task-001');
-    expect(result.prefix).toContain('Title: Fix Tax Filing');
+    expect(result.prefix).toContain('Title: Repaint Garden Shed');
     // Note should be much longer than the old 500-char limit
     expect(result.prefix).toContain('Important note content');
     expect(result.prefix).toContain('[/Task Context]');
@@ -272,15 +272,15 @@ describe('enrichTaskContext', () => {
   it('includes project memory when available (ONE tier — no parent injection)', async () => {
     vi.spyOn(taskManager, 'getTask').mockResolvedValue(makeTestTask() as any);
     vi.spyOn(projectMemory, 'getProjectMemory').mockImplementation((path: string) => {
-      if (path === 'tax') return { content: '---\nname: Tax Project\n---\n## Memory entry\nTax-specific memory content', contentHash: 'hash_tax_001' };
+      if (path === 'garden') return { content: '---\nname: Garden Project\n---\n## Memory entry\nGarden-specific memory content', contentHash: 'hash_gdn_001' };
       return null;
     });
     vi.spyOn(chatHistory, 'getLastContextHashes').mockResolvedValue({});
 
-    const result = await enrichTaskContext({ id: 'task-001', title: 'Fix Tax Filing' });
+    const result = await enrichTaskContext({ id: 'task-001', title: 'Repaint Garden Shed' });
 
-    expect(result.prefix).toContain('[Project Memory: Tax]');
-    expect(result.prefix).toContain('Tax-specific memory content');
+    expect(result.prefix).toContain('[Project Memory: Garden]');
+    expect(result.prefix).toContain('Garden-specific memory content');
     // The old parent (category) memory tier is gone entirely.
     expect(result.prefix).not.toContain('[Category Memory');
   });
@@ -288,20 +288,20 @@ describe('enrichTaskContext', () => {
   it('returns hashes keyed by content source path', async () => {
     vi.spyOn(taskManager, 'getTask').mockResolvedValue(makeTestTask() as any);
     vi.spyOn(projectMemory, 'getProjectMemory').mockImplementation((path: string) => {
-      if (path === 'tax') return { content: 'project memory content', contentHash: 'hash_pm_tax' };
+      if (path === 'garden') return { content: 'project memory content', contentHash: 'hash_pm_gdn' };
       return null;
     });
     vi.spyOn(chatHistory, 'getLastContextHashes').mockResolvedValue({});
 
-    const result = await enrichTaskContext({ id: 'task-001', title: 'Fix Tax Filing' });
+    const result = await enrichTaskContext({ id: 'task-001', title: 'Repaint Garden Shed' });
 
     // Should have hash keys for task-specific and path-based content
     expect(result.hashes).toHaveProperty('note:task-001');
     expect(result.hashes).toHaveProperty('desc:task-001');
     expect(result.hashes).toHaveProperty('summary:task-001');
     // Memory key is the lowercased PROJECT name — a single flat segment.
-    expect(result.hashes).toHaveProperty('pm:tax');
-    expect(Object.keys(result.hashes).filter((k) => k.startsWith('pm:'))).toEqual(['pm:tax']);
+    expect(result.hashes).toHaveProperty('pm:garden');
+    expect(Object.keys(result.hashes).filter((k) => k.startsWith('pm:'))).toEqual(['pm:garden']);
     // Hashes should be SHA256 hex strings (64 chars)
     expect(result.hashes['note:task-001']).toMatch(/^[a-f0-9]{64}$/);
   });
@@ -313,11 +313,11 @@ describe('enrichTaskContext', () => {
 
     // First call — get the hashes
     vi.spyOn(chatHistory, 'getLastContextHashes').mockResolvedValue({});
-    const first = await enrichTaskContext({ id: 'task-001', title: 'Fix Tax Filing' });
+    const first = await enrichTaskContext({ id: 'task-001', title: 'Repaint Garden Shed' });
 
     // Second call — same hashes already injected
     vi.spyOn(chatHistory, 'getLastContextHashes').mockResolvedValue(first.hashes);
-    const second = await enrichTaskContext({ id: 'task-001', title: 'Fix Tax Filing' });
+    const second = await enrichTaskContext({ id: 'task-001', title: 'Repaint Garden Shed' });
 
     expect(second.prefix).toContain('Note: [unchanged since last injection]');
     expect(second.prefix).toContain('Description: [unchanged since last injection]');
@@ -330,12 +330,12 @@ describe('enrichTaskContext', () => {
     // First call
     vi.spyOn(taskManager, 'getTask').mockResolvedValue(makeTestTask({ note: 'old note' }) as any);
     vi.spyOn(chatHistory, 'getLastContextHashes').mockResolvedValue({});
-    const first = await enrichTaskContext({ id: 'task-001', title: 'Fix Tax Filing' });
+    const first = await enrichTaskContext({ id: 'task-001', title: 'Repaint Garden Shed' });
 
     // Second call — note changed
     vi.spyOn(taskManager, 'getTask').mockResolvedValue(makeTestTask({ note: 'new note content' }) as any);
     vi.spyOn(chatHistory, 'getLastContextHashes').mockResolvedValue(first.hashes);
-    const second = await enrichTaskContext({ id: 'task-001', title: 'Fix Tax Filing' });
+    const second = await enrichTaskContext({ id: 'task-001', title: 'Repaint Garden Shed' });
 
     // Note changed → full injection
     expect(second.prefix).toContain('new note content');
@@ -346,21 +346,21 @@ describe('enrichTaskContext', () => {
 
   it('does not share memory across projects (each project is its own key)', async () => {
     vi.spyOn(projectMemory, 'getProjectMemory').mockImplementation((path: string) => {
-      if (path === 'tax') return { content: 'tax memory', contentHash: 'hash_tax_mem' };
+      if (path === 'garden') return { content: 'garden memory', contentHash: 'hash_gdn_mem' };
       if (path === 'sport') return { content: 'sport memory', contentHash: 'hash_sport_m' };
       return null;
     });
 
-    // Task 1: project Tax
+    // Task 1: project Garden
     vi.spyOn(taskManager, 'getTask').mockResolvedValue(makeTestTask({
-      id: 'task-tax', project: 'Tax',
+      id: 'task-garden', project: 'Garden',
     }) as any);
     vi.spyOn(chatHistory, 'getLastContextHashes').mockResolvedValue({});
-    const first = await enrichTaskContext({ id: 'task-tax', title: 'Tax Task' });
-    expect(first.prefix).toContain('[Project Memory: Tax]');
+    const first = await enrichTaskContext({ id: 'task-garden', title: 'Garden Task' });
+    expect(first.prefix).toContain('[Project Memory: Garden]');
 
     // Task 2: project Sport — a different key, so it is injected in full even
-    // though Tax's hash is already in history (there is no shared parent tier).
+    // though Garden's hash is already in history (there is no shared parent tier).
     vi.spyOn(taskManager, 'getTask').mockResolvedValue(makeTestTask({
       id: 'task-sport', project: 'Sport',
       note: 'different note', description: 'different desc', summary: 'different summary',
@@ -375,17 +375,17 @@ describe('enrichTaskContext', () => {
 
   it('re-marks the SAME project memory as unchanged on the second injection', async () => {
     vi.spyOn(projectMemory, 'getProjectMemory').mockImplementation((path: string) => (
-      path === 'tax' ? { content: 'tax memory', contentHash: 'hash_tax_mem' } : null
+      path === 'garden' ? { content: 'garden memory', contentHash: 'hash_gdn_mem' } : null
     ));
-    vi.spyOn(taskManager, 'getTask').mockResolvedValue(makeTestTask({ project: 'Tax' }) as any);
+    vi.spyOn(taskManager, 'getTask').mockResolvedValue(makeTestTask({ project: 'Garden' }) as any);
 
     vi.spyOn(chatHistory, 'getLastContextHashes').mockResolvedValue({});
-    const first = await enrichTaskContext({ id: 'task-001', title: 'Tax Task' });
+    const first = await enrichTaskContext({ id: 'task-001', title: 'Garden Task' });
 
     vi.spyOn(chatHistory, 'getLastContextHashes').mockResolvedValue(first.hashes);
-    const second = await enrichTaskContext({ id: 'task-001', title: 'Tax Task' });
+    const second = await enrichTaskContext({ id: 'task-001', title: 'Garden Task' });
 
-    expect(second.prefix).toContain('[Project Memory: Tax] [unchanged since last injection]');
+    expect(second.prefix).toContain('[Project Memory: Garden] [unchanged since last injection]');
   });
 
   it('renders Inbox for a projectless task', async () => {
@@ -533,8 +533,8 @@ describe('Chat RPC task context integration', () => {
         message: 'what is this task?',
         taskContext: {
           id: 'test-task-001',
-          title: 'Correct Tax',
-          project: 'US CA',
+          title: 'Label Shelves',
+          project: 'Village Library',
           status: 'todo',
           note: '',
         },
@@ -552,8 +552,8 @@ describe('Chat RPC task context integration', () => {
       // Must contain the task context prefix
       expect(content).toContain('[Task Context');
       expect(content).toContain('ID: test-task-001');
-      expect(content).toContain('Title: Correct Tax');
-      expect(content).toContain('Project: US CA');
+      expect(content).toContain('Title: Label Shelves');
+      expect(content).toContain('Project: Village Library');
       expect(content).not.toContain('Category:');
       expect(content).toContain('Status: todo');
       expect(content).toContain('[/Task Context]');

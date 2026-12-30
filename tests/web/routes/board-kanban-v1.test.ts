@@ -85,18 +85,18 @@ beforeEach(() => { events = []; cloud.on = false })
 
 /** A leader with a ticket team: two open workers, one done eight days ago, its session, a worker session, an outsider's. */
 async function makeTeam(name: string) {
-  const leader = await task(`${name} resolver group`)
-  const a = await task('V1000000401 refund stuck', leader, ['ticket:V1000000401', 'sev:2'])
-  const c = await task('V1000000402 ledger drift', leader, ['ticket:V1000000402'])
-  const old = await task('V1000000403 old incident', leader, ['ticket:V1000000403'])
+  const leader = await task(`${name} workshop group`)
+  const a = await task('T-100401 set the oven timer', leader, ['ticket:T-100401', 'sev:2'])
+  const c = await task('T-100402 rye order', leader, ['ticket:T-100402'])
+  const old = await task('T-100403 old seed list', leader, ['ticket:T-100403'])
   await updateTask(old, { phase: 'COMPLETE' })
   await updateTaskRaw(old, { completed_at: new Date(Date.now() - 8 * 86_400_000).toISOString() })
   const outsider = await task(`${name} unrelated work`)
   return {
     leader, a, c, old, outsider,
     sid: {
-      leader: await sessionFor(leader, `${name} resolver group`),
-      worker: await sessionFor(a, 'V1000000401 refund stuck'),
+      leader: await sessionFor(leader, `${name} workshop group`),
+      worker: await sessionFor(a, 'T-100401 set the oven timer'),
       outsider: await sessionFor(outsider, 'Unrelated'),
     },
   }
@@ -104,7 +104,7 @@ async function makeTeam(name: string) {
 
 describe('GET kanban fields', () => {
   it('a team with no board file: template lanes, empty cards, the team with old completions, null baseline', async () => {
-    const t = await makeTeam('Payments')
+    const t = await makeTeam('Bakery')
     const res = await call('GET', b(t.leader))
     expect(res.status).toBe(200)
     expect(res.json.board).toBeNull()
@@ -123,7 +123,7 @@ describe('GET kanban fields', () => {
     expect(res.status).toBe(200)
     expect(Object.keys(res.json).sort()).toEqual(['board_task_id', 'board_task_title', 'board_version', 'cards',
       'kanban_seen', 'lanes', 'lanes_effective', 'lanes_template', 'team'].sort())
-    expect(res.json).toMatchObject({ board_task_id: t.leader, board_task_title: 'Shape resolver group', board_version: 1 })
+    expect(res.json).toMatchObject({ board_task_id: t.leader, board_task_title: 'Shape workshop group', board_version: 1 })
   })
 
   it('a general team (no ticket tags) gets the general template', async () => {
@@ -334,13 +334,13 @@ describe('POST /tasks/:id/board/cards', () => {
   it('201 with a subtask of the owner in its project, tagged, no session, placed in the lane (C17 server half)', async () => {
     const t = await makeTeam('Add task')
     const res = await call('POST', b(t.leader, '/cards'), {
-      body: { title: 'V1000000140 checkout latency', lane: 'investigating', tags: ['ticket:V1000000140', 'sev:2'] },
+      body: { title: 'T-100140 shelf labels', lane: 'investigating', tags: ['ticket:T-100140', 'sev:2'] },
     })
     expect(res.status).toBe(201)
     expect(res.json.card).toMatchObject({ lane: 'investigating', lane_by: 'human' })
     const made = await getTask(res.json.task.id)
-    expect(made).toMatchObject({ title: 'V1000000140 checkout latency', parent_task_id: t.leader, project: 'acme' })
-    expect(made.tags).toEqual(expect.arrayContaining(['ticket:V1000000140', 'sev:2']))
+    expect(made).toMatchObject({ title: 'T-100140 shelf labels', parent_task_id: t.leader, project: 'acme' })
+    expect(made.tags).toEqual(expect.arrayContaining(['ticket:T-100140', 'sev:2']))
     expect(made.session_ids).toEqual([])
     const k = (await call('GET', `${b(t.leader)}?fields=kanban`)).json
     expect(k.team.map((e: Json) => e.id)).toContain(made.id)
@@ -364,7 +364,7 @@ describe('POST /tasks/:id/board/cards', () => {
     const { task: ask } = await addTask({ title: 'Ask about the cache', project: 'Ask Walnut' })
     const askSid = await sessionFor(ask.id, 'Ask about the cache')
     const untrackedSid = await sessionFor('', 'No task')
-    const long = 'Investigate why the checkout latency doubled after the cache change went out on Tuesday night'
+    const long = 'Investigate why the shelf labels doubled after the cache change went out on Tuesday night'
     for (const sid of [t.sid.worker, askSid, untrackedSid]) {
       const braked = await call('POST', b(deep, '/cards'), { body: { title: 'Too deep' }, sid })
       expect([braked.status, braked.json.error?.code]).toEqual([409, 'subtask_too_deep'])

@@ -1,7 +1,7 @@
 /**
- * Words sent in the seconds after the Mac falls asleep, to a session its host runs (a walk with voice
- * mode, 2026-12-28): the Mac's bridge still reads as connected and its heartbeat is not quiet yet, so
- * nothing calls it away. Before, the words waited on it until it woke, though the host was up.
+ * Words sent in the seconds after the Mac falls asleep, to a session its host runs: the Mac's bridge
+ * still reads as connected and its heartbeat is not quiet yet, so nothing calls it away. The words must
+ * go to the host, which is up, and not wait on the Mac until it wakes.
  *
  * Real here: the send route, its ledger and bank, the sweep, the listener's view of the host and
  * hostRoute. Stand-ins: the bridge (a Mac that answers or not) and the host's end of the link.

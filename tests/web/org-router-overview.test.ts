@@ -1,8 +1,7 @@
 /**
- * A router's Org page says what it is and where it stands (2026-11-11: a router page showed only
- * "No conversation history found", so an empty chat could not be told from a broken
- * router). The words of OrgRouterOverview for each state, and source checks that the page wires the
- * overview and its own empty-chat line for routers only.
+ * A router's Org page says what it is and where it stands, so an empty chat can be told from a
+ * broken router. The words of OrgRouterOverview for each state, and source checks that the page
+ * wires the overview and its own empty-chat line for routers only.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -43,8 +42,8 @@ describe('router overview words', () => {
   })
 
   it('counts what it routed and names the newest by its task', () => {
-    const s = base({ assigned: 3, counts: { ...ZERO, routed: 2, not_routed: 1 }, latest: { at: NOW - 5 * 60_000, status: 'routed', taskId: 't1', taskTitle: 'Renew car insurance' } })
-    expect(routerRoutedLine(s, NOW)).toMatch(/^3 messages: 2 handed to a task, 1 needed nothing\. Last one .+ to Renew car insurance\.$/)
+    const s = base({ assigned: 3, counts: { ...ZERO, routed: 2, not_routed: 1 }, latest: { at: NOW - 5 * 60_000, status: 'routed', taskId: 't1', taskTitle: 'Repaint the shed' } })
+    expect(routerRoutedLine(s, NOW)).toMatch(/^3 messages: 2 handed to a task, 1 needed nothing\. Last one .+ to Repaint the shed\.$/)
     expect(routerNextLine(s)).toBe('')
     const one = base({ assigned: 1, counts: { ...ZERO, failed: 1 }, latest: { at: NOW - 60_000, status: 'failed' } })
     expect(routerRoutedLine(one, NOW)).toMatch(/^1 message: 1 failed\. Last one .+\.$/)

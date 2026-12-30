@@ -1,8 +1,8 @@
 /**
  * Every 503 the companion's send route answers, each with why it is not held instead.
  *
- * The class (2026-11-25, the Action Button's note to the CEO with the Mac asleep): a phone send
- * the companion answered 503 was kept nowhere. The rule now: a send whose words the companion CAN
+ * The class: a phone send (for example an Action Button note while the Mac is asleep) that the
+ * companion answers 503 is kept nowhere by it. The rule: a send whose words the companion CAN
  * keep is held (202 queued) and delivered later; a 503 is only for a send it could not keep, or
  * one a quick retry settles, and the phone keeps its words and retries it (ios-sends-kept-guard).
  * A new 503 in these files fails here until it says which of those it is; a held answer it should

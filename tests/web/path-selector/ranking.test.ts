@@ -1,6 +1,6 @@
 /**
  * Unit tests for the unified path-selector ranking: sort-key ordering, the
- * admission rule (user-verified "Marina" example), frecency decay, and
+ * admission rule (the "Garden" example), frecency decay, and
  * section building (host grouping / local-first / no cross-host dedup).
  */
 import { describe, it, expect } from 'vitest';
@@ -41,29 +41,29 @@ describe('frecencyScore', () => {
   });
 });
 
-describe('rankCandidates — the Marina example (user-verified)', () => {
+describe('rankCandidates — the Garden example', () => {
   const base = '/w/team/';
-  const marinaLeaf = live(base + 'Marina', 1);
-  const deepNoHist = live(base + 'Marina/NestedSubproject', 2);
+  const marinaLeaf = live(base + 'Garden', 1);
+  const deepNoHist = live(base + 'Garden/NestedSubproject', 2);
 
   it('leaf-segment hit ranks first by default', () => {
-    const state = classifyInput(base + 'Marina');
+    const state = classifyInput(base + 'Garden');
     const ranked = rankCandidates(state, [deepNoHist, marinaLeaf], NOW);
     // deep candidate matching only mid-path, not in history → dropped entirely
-    expect(ranked.map(r => r.cwd)).toEqual([base + 'Marina']);
+    expect(ranked.map(r => r.cwd)).toEqual([base + 'Garden']);
   });
 
   it('a LEAF-prefix hit outranks a history-only mid-path match (relevance > frecency)', () => {
-    // Typing 'Marina' means the user wants the folder literally named Marina —
-    // not a frequently-visited child whose only tie to 'Marina' is a parent-path
+    // Typing 'Garden' means the user wants the folder literally named Garden —
+    // not a frequently-visited child whose only tie to 'Garden' is a parent-path
     // (mid-path) match. History decides order only AMONG equally-relevant hits,
     // so it must NOT resurrect a mid-path match above a leaf-prefix one. (This is
-    // the same shape as the real 'mcp' → 'mcps' bug: the leaf hit must lead.)
-    const state = classifyInput(base + 'Marina');
-    const deepWithHist = live(base + 'Marina/NestedSubproject', 2, hist(base + 'Marina/NestedSubproject', 5, 1));
+    // the same shape as the 'mcp' → 'mcps' case below: the leaf hit must lead.)
+    const state = classifyInput(base + 'Garden');
+    const deepWithHist = live(base + 'Garden/NestedSubproject', 2, hist(base + 'Garden/NestedSubproject', 5, 1));
     const ranked = rankCandidates(state, [marinaLeaf, deepWithHist], NOW);
-    expect(ranked[0].cwd).toBe(base + 'Marina');
-    expect(ranked[1].cwd).toBe(base + 'Marina/NestedSubproject');
+    expect(ranked[0].cwd).toBe(base + 'Garden');
+    expect(ranked[1].cwd).toBe(base + 'Garden/NestedSubproject');
   });
 
   it('among two leaf-prefix hits, the history one wins (frecency tiebreak)', () => {
@@ -91,13 +91,13 @@ describe('rankCandidates — sort keys', () => {
     expect(ranked[2].cwd).toBe('/p/xylophone'); // no history
   });
 
-  it('exact leaf-prefix hit beats a high-frecency history subsequence match (the mcp bug)', () => {
-    // Real report: typing '/root/mcp' surfaced '/root/software/virtual-shadow-employee'
-    // (26 sessions, high frecency, but 'mcp' only a mid-path subsequence) ABOVE
-    // '/root/mcps' (leaf prefix). Relevance must win: the leaf hit leads.
+  it('exact leaf-prefix hit beats a high-frecency history match of lower relevance', () => {
+    // Typing '/root/mcp' must rank '/root/mcps' (leaf prefix) above a directory
+    // with high frecency whose leaf does not start with 'mcp'.
+    // Relevance must win: the leaf hit leads.
     const state = classifyInput('/root/mcp');
     const ranked = rankCandidates(state, [
-      live('/root/software/virtual-shadow-employee', 2, hist('/root/software/virtual-shadow-employee', 26, 1)),
+      live('/root/software/village-library-shelf-map', 2, hist('/root/software/village-library-shelf-map', 20, 1)),
       live('/root/mcps', 1, hist('/root/mcps', 2, 0)),
     ], NOW);
     expect(ranked[0].cwd).toBe('/root/mcps');
@@ -156,7 +156,7 @@ describe('buildSections', () => {
     const state = classifyInput('/home/');
     const ranked = rankCandidates(state, [
       { cwd: '/home/proj', host: null, source: 'live', depth: 1 },
-      { cwd: '/home/proj', host: 'clouddev', source: 'live', depth: 1 },
+      { cwd: '/home/proj', host: 'box-two', source: 'live', depth: 1 },
     ], NOW);
     expect(ranked).toHaveLength(2);
     const sections = buildSections(ranked, { hostGrouping: true, hostActivity: new Map() });

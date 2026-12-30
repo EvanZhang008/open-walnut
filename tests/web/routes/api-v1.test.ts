@@ -545,7 +545,7 @@ describe('message normalization: the ✦ search prompt', () => {
   it('projects the QUESTION, not the seeded row dump', async () => {
     const { normalizeEntries } = await import('../../../src/web/routes/api-v1.js')
     const { buildSeedResultsBlock, buildUserPrompt } = await import('../../../src/core/task-search-agent-contract.js')
-    const rows = JSON.stringify([{ type: 'task', title: 'Board search', taskId: 'mu4qx48p-4828', phase: 'COMPLETE' }])
+    const rows = JSON.stringify([{ type: 'task', title: 'Board search', taskId: 'mab107cd-a107', phase: 'COMPLETE' }])
     const entries = [
       // Built with the server's own builders: a reworded prompt fails here rather
       // than quietly putting a 2.5KB dump back on the phone's screen.
@@ -557,17 +557,17 @@ describe('message normalization: the ✦ search prompt', () => {
     expect(out).toHaveLength(2)
     expect(out[0].text).toBe('unit test')
     expect(JSON.stringify(out)).not.toContain('SEED RESULTS')
-    expect(JSON.stringify(out)).not.toContain('mu4qx48p-4828')
+    expect(JSON.stringify(out)).not.toContain('mab107cd-a107')
   })
 
   it('leaves an ordinary user turn exactly as it was', async () => {
     const { normalizeEntries } = await import('../../../src/web/routes/api-v1.js')
     const entries = [
-      { tag: 'ai', role: 'user', content: [{ type: 'text', text: 'find the pipeline task I have to update' }], timestamp: '2026-07-10T00:00:00Z' },
+      { tag: 'ai', role: 'user', content: [{ type: 'text', text: 'find the seed list task for the garden' }], timestamp: '2026-07-10T00:00:00Z' },
     ]
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const out = normalizeEntries(entries as any)
-    expect(out[0].text).toBe('find the pipeline task I have to update')
+    expect(out[0].text).toBe('find the seed list task for the garden')
   })
 })
 
@@ -581,10 +581,10 @@ describe('message normalization: notifications + entity refs', () => {
       { tag: 'ui', role: 'assistant', content: '**Subagent Result** (triage): …', timestamp: '2026-07-10T00:00:02Z', source: 'subagent', notification: true },
       { tag: 'ui', role: 'assistant', content: 'All clear', timestamp: '2026-07-10T00:00:03Z', source: 'heartbeat', notification: true },
       // Runtime errors are notification-center records, never conversation cards.
-      { tag: 'ui', role: 'assistant', content: '**Session Error** (<task-ref id="t2" label="Deploy fix"/>): boom in [mr9i88ys-87a4|Quick Start / Website]', timestamp: '2026-07-10T00:00:04Z', source: 'session-error', notification: true },
+      { tag: 'ui', role: 'assistant', content: '**Session Error** (<task-ref id="t2" label="Deploy fix"/>): boom in [mab094cd-a094|Quick Start / Website]', timestamp: '2026-07-10T00:00:04Z', source: 'session-error', notification: true },
       { tag: 'ai', role: 'assistant', content: [{ type: 'text', text: '[Error: provider unavailable]' }], timestamp: '2026-07-10T00:00:04Z' },
       // A non-error UI notification survives, with both reference forms resolved.
-      { tag: 'ui', role: 'assistant', content: 'Review <task-ref id="t2" label="Deploy fix"/> in [mr9i88ys-87a4|Quick Start / Website]', timestamp: '2026-07-10T00:00:04Z', source: 'cron', notification: true },
+      { tag: 'ui', role: 'assistant', content: 'Review <task-ref id="t2" label="Deploy fix"/> in [mab094cd-a094|Quick Start / Website]', timestamp: '2026-07-10T00:00:04Z', source: 'cron', notification: true },
       // Quick Start machine banners (both shapes) are dropped entirely,
       // like the web console.
       { tag: 'ui', role: 'user', content: 'Quick Start on `~/repo`:\n> do the thing', timestamp: '2026-07-10T00:00:05Z', source: 'quick-start' },
@@ -604,7 +604,7 @@ describe('message normalization: notifications + entity refs', () => {
     expect(out[0].text).toContain('Deploy fix')
     expect(out[0].text).not.toContain('<task-ref')
     expect(out[0].text).toContain('Quick Start / Website')
-    expect(out[0].text).not.toContain('mr9i88ys-87a4|')
+    expect(out[0].text).not.toContain('mab094cd-a094|')
     expect(out[1].text).toBe('real user question')
     expect(out[2].kind).toBe('notification')
     expect(out[2].source).toBe('interrupt')

@@ -72,7 +72,7 @@ describe('the summary and More', () => {
     // Several lines: the first is the summary, all of it is More.
     expect(askSummary(alert({ ask: 'Pick one\n1. A\n2. B' }))).toEqual({ summary: 'Pick one', more: 'Pick one\n1. A\n2. B' })
     // Chinese sentences end in a full-width mark.
-    expect(askSummary(alert({ ask: `三家报价都到了，选哪一家？${'最低价那家工期要 6 周，另外两家都是 3 周，'.repeat(6)}` })).summary).toBe('三家报价都到了，选哪一家？')
+    expect(askSummary(alert({ ask: `三种种子都到了，先种哪种？${'向日葵那种发芽要 6 周，另外两种都是 3 周，'.repeat(6)}` })).summary).toBe('三种种子都到了，先种哪种？')
   })
 })
 

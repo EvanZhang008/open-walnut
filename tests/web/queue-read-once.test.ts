@@ -1,6 +1,6 @@
 /**
  * The queue of a session is read once for each queue event, by the panel that draws its bubbles
- * (2026-12-02, task 9bceb9f2): on the Org page a send made `session:get-queue` four times within a
+ * (2026-12-02, task ab0143cd): on the Org page a send made `session:get-queue` four times within a
  * millisecond, because the node's follow-up sender, the top thread and the task bar each ran the
  * whole send hook (queue sync included) to use its `send` alone. And a read that answered with
  * what the panel already held still drew the panel once more, for an updater that returned its own

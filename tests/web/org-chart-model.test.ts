@@ -75,7 +75,7 @@ describe('org chart cards', () => {
     const cards = cardsOf([...garden, ...seeds, ...inbox, gardenLead, seedsLead])
     expect(cards.map((c) => [c.name, c.projects.length])).toEqual([['Garden', 1], ['Seeds', 1], ['Inbox', 1]])
     expect(cards.find((c) => c.name === 'Garden')!.line).toBe('1 Working · 1 Waiting')
-    // The Inbox is a project with its VP since 2026-11-21: counted with the others.
+    // The Inbox is a project with its VP: counted with the others.
     expect(ceoLine(cards)).toBe('3 VPs · 2 Working')
   })
 
@@ -92,19 +92,19 @@ describe('org chart cards', () => {
 
   it('a card says its team\'s news in the tasks\' own words with its time, the counts under it', () => {
     const at = (min: number) => `2026-10-26T12:${String(min).padStart(2, '0')}:00.000Z`
-    const signed = t('Garden', { phase: 'NEED_ACTION', title: 'Renew the permit', user_status: { state: 'waiting', kind: 'you', now: 'The check passed; only your signature is left.', at: at(30) } as never })
+    const signed = t('Garden', { phase: 'NEED_ACTION', title: 'Repaint the shed', user_status: { state: 'waiting', kind: 'you', now: 'The paint is dry; only your final look is left.', at: at(30) } as never })
     const busy = t('Garden', { phase: 'IN_PROGRESS', user_status: { state: 'working', now: 'Reading the update', at: at(10) } as never })
     const one = cardsOf([signed, busy, gardenLead]).find((c) => c.name === 'Garden')!
-    expect([one.news, one.newsTask]).toEqual(['The check passed; only your signature is left.', 'Renew the permit'])
+    expect([one.news, one.newsTask]).toEqual(['The paint is dry; only your final look is left.', 'Repaint the shed'])
     expect(one.newsAt).toBe(Date.parse(at(30)))
     expect(one.line).toBe('1 Working · 1 Waiting')
     // Several projects on one card: the one that needs the user leads, named.
-    const ask = t('Seeds', { phase: 'NEED_ACTION', title: 'Pick a supplier', user_status: { state: 'needs', source: 'session', ask: 'Choose one of two quotes', at: at(5) } as never })
+    const ask = t('Seeds', { phase: 'NEED_ACTION', title: 'Pick a supplier', user_status: { state: 'needs', source: 'session', ask: 'Choose one of two seed lists', at: at(5) } as never })
     const vp = { ...gardenLead, org_leads: ['Seeds'] }
     const both = cardsOf([signed, busy, ask, vp]).find((c) => c.name === 'Garden')!
     // A worker's decision stays on its owning task, not on its lead's card.
     expect([both.news, both.newsTask]).toEqual(['Seeds · Asked in Pick a supplier', 'Pick a supplier'])
-    expect(both.projects.map((p) => p.news)).toEqual(['The check passed; only your signature is left.', 'Asked in Pick a supplier'])
+    expect(both.projects.map((p) => p.news)).toEqual(['The paint is dry; only your final look is left.', 'Asked in Pick a supplier'])
     expect(both.news).not.toContain(ask.user_status!.ask)
     expect(both.needsYou).toBe(1)
     expect(both.newsAt).toBe(Date.parse(at(5)))
@@ -131,9 +131,9 @@ describe('org chart cards', () => {
   })
 
   it('a lead keeps its own decision text because its card is the owning entry', () => {
-    const lead = { ...seedsLead, phase: 'NEED_ACTION' as const, user_status: { state: 'needs', ask: 'Choose the garden budget', at: '2026-10-26T12:40:00.000Z' } as never }
+    const lead = { ...seedsLead, phase: 'NEED_ACTION' as const, user_status: { state: 'needs', ask: 'Choose the garden layout', at: '2026-10-26T12:40:00.000Z' } as never }
     const card = cardsOf([lead]).find((c) => c.name === 'Seeds')!
-    expect(card.news).toBe('Decide: Choose the garden budget')
+    expect(card.news).toBe('Decide: Choose the garden layout')
     expect(card.newsTask).toBe('Seeds VP')
     expect(card.needsYou).toBe(1)
   })

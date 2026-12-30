@@ -172,8 +172,8 @@ describe('an Ask here question answered outside its tag holds the turn (ask-unan
     const { prepareHintedSend } = await import('../../../src/core/hints/hint-send.js')
     const { getSessionByClaudeId } = await import('../../../src/core/session-tracker.js')
     resetAskNudges()
-    const s = await seedSession('Sandbox reviews')
-    for (const [thread, words] of [['6', 'Can the controller impersonate the deployer?'], ['6.1', 'And across namespaces?']] as const) {
+    const s = await seedSession('Garden questions')
+    for (const [thread, words] of [['6', 'Can the seed list cover the herb bed?'], ['6.1', 'And the raised beds?']] as const) {
       const sent = await prepareHintedSend(s.sid, await getSessionByClaudeId(s.sid), words, { requested: { question: { arg: thread } }, sentBy: 'person', config: null })
       expect(sent.enqueueText).toContain(`<walnut-ask thread="${thread}"`)
       await sent.commit()
@@ -185,7 +185,7 @@ describe('an Ask here question answered outside its tag holds the turn (ask-unan
     // 6.1 answered inside its tag, 6 not: 6 is named with its tag.
     const held = await stopWith(s.sid, '6,6.1', '6.1')
     expect(held.decision).toBe('block')
-    expect(String(held.reason)).toContain('<walnut-ask-answer thread="6" name="Can the controller impersonate the deployer?">')
+    expect(String(held.reason)).toContain('<walnut-ask-answer thread="6" name="Can the seed list cover the herb bed?">')
     expect(String(held.reason)).not.toContain('thread="6.1"')
     // Not delivered yet (not in the transcript): not named.
     resetAskNudges()
@@ -197,7 +197,7 @@ describe('an Ask here question answered outside its tag holds the turn (ask-unan
     // A follow-up in thread 6 is a new send: it may be named again, under the name the thread was first sent with.
     await new Promise((r) => setTimeout(r, 5))
     const follow = await prepareHintedSend(s.sid, await getSessionByClaudeId(s.sid), 'One more thing', { requested: { question: { arg: '6' } }, sentBy: 'person', config: null })
-    expect(follow.enqueueText).toContain('<walnut-ask thread="6" name="Can the controller impersonate the deployer?">')
+    expect(follow.enqueueText).toContain('<walnut-ask thread="6" name="Can the seed list cover the herb bed?">')
     await follow.commit()
     const again = await stopWith(s.sid, '6', '')
     expect(again.decision).toBe('block')
@@ -205,7 +205,7 @@ describe('an Ask here question answered outside its tag holds the turn (ask-unan
     // A request and a question in one reason.
     resetAskNudges()
     resetStopNudges()
-    const lead = await seedSession('Sandbox lead')
+    const lead = await seedSession('Garden lead')
     await createSessionRequest({ fromSessionId: lead.sid, toSessionId: s.sid, toTaskId: s.id, text: 'Report back' })
     const both = await stopWith(s.sid, '6', '')
     expect(String(both.reason)).toContain('Report back')

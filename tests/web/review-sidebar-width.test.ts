@@ -110,7 +110,7 @@ const stored = (id: string, text: string) => ({ role: 'assistant', text, msgId: 
 const base = { lastLive: false, rounds: [], streaming: false, empty: false, sessionId: 's' }
 const turns = [
   { user: user('q1', 'First question'), replies: [stored('a1', 'First answer.')] },
-  { user: user('q2', 'nono I mean did you understand'), replies: [stored('a2', 'Second answer.')] },
+  { user: user('q2', 'Second question'), replies: [stored('a2', 'Second answer.')] },
 ]
 
 async function render(props: Record<string, unknown>): Promise<HTMLElement> {
@@ -127,7 +127,7 @@ describe('a review card draws the person\'s words small, never as the chat bubbl
     expect(host.querySelectorAll('.session-msg-user')).toHaveLength(0)
     const lines = [...host.querySelectorAll('.thread-card-q-line')]
     expect(lines.map((l) => l.textContent)).toEqual(['You: First question'])
-    expect(host.textContent).not.toContain('nono I mean')
+    expect(host.textContent).not.toContain('Second question')
     // The answers are all there.
     expect(host.querySelectorAll('[data-reply]')).toHaveLength(2)
   })
@@ -136,7 +136,7 @@ describe('a review card draws the person\'s words small, never as the chat bubbl
     const host = await render({ turns, asks: 'lines', rounds: [{ bubble }] })
     expect(host.querySelectorAll('.session-msg-user')).toHaveLength(0)
     expect([...host.querySelectorAll('.thread-card-q-line')].map((l) => l.textContent))
-      .toEqual(['You: First question', 'You: nono I mean did you understand'])
+      .toEqual(['You: First question', 'You: Second question'])
     expect(host.textContent).not.toContain('A follow-up')
   })
   it('the open card keeps its blue bubbles for every question', async () => {

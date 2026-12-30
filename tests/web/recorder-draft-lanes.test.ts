@@ -1,9 +1,9 @@
 /**
  * The live draft of a take of any length (web/src/utils/recorder-draft-lanes.ts).
- * 2026-11-20: the draft stopped at 5 minutes of a mock interview because every
- * tick decoded the whole recorder; now it moves onto a fresh recorder and keeps
- * its place by the clock. A simulated 30-minute take checks the decode a tick
- * costs never grows past one lane.
+ * Decoding the whole recorder on every tick would make a long take too costly to
+ * draft, so the draft moves onto a fresh recorder and keeps its place by the
+ * clock. A simulated 30-minute take checks the decode a tick costs never grows
+ * past one lane.
  */
 import { describe, it, expect } from 'vitest'
 import { DraftLanes, type DraftLane, type LanePcm } from '../../web/src/utils/recorder-draft-lanes'

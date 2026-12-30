@@ -233,7 +233,7 @@ describe('computeRenderWindow: a reader following the bottom', () => {
 });
 
 /**
- * The window opens rows nobody asked for a step a pass (2026-11-16, task 9bceb9f2): the turn
+ * The window opens rows nobody asked for a step a pass (2026-11-16): the turn
  * window of an agent's session is its whole 400-row tail, the server's first screen is 40 rows,
  * and the full read landing after that screen drew some 360 rows in one task (1.8 s in the Mac
  * app beside the Org page). Each check fails on the window before: it drew them all at once.

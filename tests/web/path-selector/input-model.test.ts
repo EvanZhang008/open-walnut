@@ -167,12 +167,12 @@ describe('ghostSuffix', () => {
     expect(ghostSuffix(state, '/a/b/walnut')).toBeNull();
   });
   it('DEEP candidate under the typed dir completes only the NEXT segment', () => {
-    // The mcp report: typed '…/m', deep history row '…/mcps/amazon-eks-mcp'.
-    // Ghost must predict 'cps' (next segment 'mcps'), NOT the leaf 'amazon-eks-mcp' —
+    // Typed '…/m' with a deep history row '…/mcps/seed-list-mcp'.
+    // Ghost must predict 'cps' (next segment 'mcps'), NOT the leaf 'seed-list-mcp',
     // so the prediction works the instant history renders, without waiting for the
     // (slow, SSH) live listing to surface the direct child.
     const state = classifyInput('/a/b/m');
-    expect(ghostSuffix(state, '/a/b/mcps/amazon-eks-mcp')).toBe('cps');
+    expect(ghostSuffix(state, '/a/b/mcps/seed-list-mcp')).toBe('cps');
   });
   it('deep candidate whose next segment does not extend the partial → no ghost', () => {
     // '…/node_modules/magic-string' under typed '/a/b/m': next segment is

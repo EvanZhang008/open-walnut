@@ -40,7 +40,7 @@ describe('cloudTurnRows', () => {
   })
 
   it('resolves entity refs like every other read path', () => {
-    const [user] = cloudTurnRows([entry({ userText: 'see <task-ref id="t1" label="Taxes"/> please' })])
+    const [user] = cloudTurnRows([entry({ userText: 'see <task-ref id="t1" label="Seeds"/> please' })])
     expect(user.text).not.toContain('<task-ref')
   })
 })

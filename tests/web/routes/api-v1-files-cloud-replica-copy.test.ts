@@ -53,7 +53,7 @@ function createApp() {
 
 /** The path as the phone names it: the primary's home, not this box's. */
 const MAC = '/Users/someone/.open-walnut'
-const PDF_REL = 'notes/travel/_attachment/documents/Boarding-Pass-2026-10-14.pdf'
+const PDF_REL = 'notes/garden/_attachment/documents/Seed-List-2026-01-01.pdf'
 const PDF_BYTES = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(4096, 7), Buffer.from('\n%%EOF\n')])
 
 function binaryParser(res: NodeJS.ReadableStream & { setEncoding?: unknown }, cb: (err: Error | null, body: Buffer) => void) {
@@ -136,14 +136,14 @@ describe('the synced copy answers when the primary cannot', () => {
   })
 
   it('a non-ASCII file name downloads (the header keeps an ASCII stand-in plus the UTF-8 name)', async () => {
-    // Test data: a CJK file name (\u7b7e\u8bc1), the case Node used to refuse.
-    const rel = 'notes/docs/\u7b7e\u8bc1 notice.pdf'
+    // Test data: a CJK file name (\u79cd\u5b50), the case Node used to refuse.
+    const rel = 'notes/docs/\u79cd\u5b50 notice.pdf'
     await putCopy(rel, PDF_BYTES)
     offline()
     const res = await getRaw(`${MAC}/${rel}`, '&download=1')
     expect(res.status).toBe(200)
     expect(res.headers['content-disposition']).toBe(
-      `attachment; filename="__ notice.pdf"; filename*=UTF-8''${encodeURIComponent('\u7b7e\u8bc1 notice.pdf')}`,
+      `attachment; filename="__ notice.pdf"; filename*=UTF-8''${encodeURIComponent('\u79cd\u5b50 notice.pdf')}`,
     )
     expect((res.body as Buffer).length).toBe(PDF_BYTES.length)
   })

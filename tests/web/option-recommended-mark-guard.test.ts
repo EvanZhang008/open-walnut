@@ -1,8 +1,8 @@
 /**
  * A question's option row says "Recommended" once, at its right end, everywhere: an agent's
- * AskUserQuestion writes the mark into the label ("Oak (Recommended)"), and the web question card
- * showed it inside the words while the phone (WalnutOptionLabel.shown) and the Threads card showed
- * the mark at the right (2026-11-26: one kind of option row drawn two ways on web and phone).
+ * AskUserQuestion writes the mark into the label ("Oak (Recommended)"), and the web question card,
+ * the phone (WalnutOptionLabel.shown) and the Threads card must all show the mark at the right, so
+ * one kind of option row is never drawn two ways on web and phone.
  *
  * Every file that renders a question's options (it handles AskUserQuestion data, an ask form's
  * options or an AskOptions list) must show each option's label through OptionLabel or
@@ -10,7 +10,7 @@
  * renderer that shows the raw label fails here.
  *
  * The main action and the recommended option always stand out in the main colour, never one look
- * for every key (the user's rule, 2026-11-26, from the team's guidance): a recommended question row
+ * for every key, so the suggested choice is easy to find: a recommended question row
  * is filled (data-recommended). A renderer that draws it like the others fails here. A prompt's
  * main action (strongChoiceId) has its own guard in tests/web/ios-ui-standard-ratchet.test.ts.
  */
@@ -107,15 +107,14 @@ describe('a question option row says Recommended once, at its right end', () => 
     ])
     for (const f of rows) expect(fs.readFileSync(f, 'utf8'), path.relative(ROOT, f)).toMatch(/shownOptionLabel\(opt\.label\)\.recommended \? \{ 'data-recommended': 'true' \}/)
     const css = fs.readFileSync(path.join(WEB_SRC, 'components/common/option-label.css'), 'utf8')
-    // Locked, a recommended option is a locked choice like the others, picked or not: no blue fill
-    // (2026-11-29 review: a locked recommended pick stayed solid blue).
+    // Locked, a recommended option is a locked choice like the others, picked or not: no blue fill.
     const fill = /:is\(\.qp-option, \.nfc-answer-opt\)\[data-recommended\]:not\(:disabled\) \{([^}]*)\}/.exec(css)
     expect(fill?.[1]).toMatch(/background: var\(--accent-fill\);/)
     expect(fill?.[1]).toMatch(/color: var\(--on-accent\)/)
   })
 
   it('every recommended mark goes under the words when the row is too narrow for both', () => {
-    // 2026-11-26, the Home rail's ask card: a short label squeezed into four lines beside "Recommended".
+    // In a narrow row (the Home rail's ask card) a short label must not be squeezed into several lines beside "Recommended".
     const css = walkCss(WEB_SRC).map((f) => fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')).join('\n')
     const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1]!.trim(), body: m[2]! }))
     const marks = new Set(rules.filter((r) => /\[data-recommended\]::after$/.test(r.sel)).map((r) => r.sel.replace(/::after$/, '')))
@@ -129,9 +128,9 @@ describe('a question option row says Recommended once, at its right end', () => 
   })
 
   it("the Board choice's option classes are its own, never another element's", () => {
-    // 2026-11-27: the option's words span took .wn-choice-words, the class of the bubble of the
-    // user's own words on a choice, so the bubble's rules (margin-top: 8px) styled it too and the
-    // Board spec counting the bubble found four.
+    // The option's words span must not take .wn-choice-words, the class of the bubble of the
+    // user's own words on a choice: the bubble's rules (margin-top: 8px) would style it too, and a
+    // Board spec counting the bubble would count the options as well.
     const frames = fs.readdirSync(path.join(WEB_SRC, 'components/board')).filter((f) => f.endsWith('.frame.js'))
       .map((f) => fs.readFileSync(path.join(WEB_SRC, 'components/board', f), 'utf8'))
     const option = /<span class="wn-choice-n">[\s\S]*?<\/button>/.exec(frames.join('\n'))?.[0] ?? ''

@@ -10,7 +10,7 @@ import { answerShape, openLetterFor } from '../../web/src/components/org/org-ans
 import { answerPending, answeredStatus, phaseMark, promptAnswered, settleHolds, without, type AnsweredHold } from '../../web/src/components/org/org-answered'
 import type { OrgAlertView } from '../../web/src/components/org/org-channels-model'
 
-const alert = (over: Partial<OrgAlertView>): OrgAlertView => ({ taskId: 't1', title: 'Lease', kind: 'needs', ...over })
+const alert = (over: Partial<OrgAlertView>): OrgAlertView => ({ taskId: 't1', title: 'Seed list', kind: 'needs', ...over })
 
 describe('the form an ask takes', () => {
   it('follows the ask, never the words', () => {
@@ -28,7 +28,7 @@ describe('the form an ask takes', () => {
 
 describe('the letter that waits on the user', () => {
   const letter = (over: Partial<LetterEnvelope>): LetterEnvelope => ({
-    id: 'lt-1', subject: 'Sign it?', type: 'action_required', bodyFormat: 'markdown', textPreview: '',
+    id: 'lt-1', subject: 'Repaint the shed?', type: 'action_required', bodyFormat: 'markdown', textPreview: '',
     sender: { sessionId: 's1', taskId: 't1', host: 'local' }, createdAt: 1000, read: false, pinned: false, archived: false,
     actions: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }], ...over,
   })
@@ -56,9 +56,9 @@ describe('the letter that waits on the user', () => {
 
 describe('an answered row stops counting at once', () => {
   const task = (over: Partial<Task>): Task => ({
-    id: 't1', title: 'Lease', status: 'todo', phase: 'NEED_ACTION', phase_changed_at: '2026-10-26T01:00:00Z', priority: 'none', project: 'Marina',
+    id: 't1', title: 'Seed list', status: 'todo', phase: 'NEED_ACTION', phase_changed_at: '2026-10-26T01:00:00Z', priority: 'none', project: 'Garden',
     created_at: '2026-10-26T00:00:00Z', updated_at: '2026-10-26T00:00:00Z',
-    user_status: { state: 'needs', source: 'letter', ask: 'Sign it?', at: '2026-10-26T01:00:00Z' }, ...over,
+    user_status: { state: 'needs', source: 'letter', ask: 'Repaint the shed?', at: '2026-10-26T01:00:00Z' }, ...over,
   } as Task)
   /** What every surface draws: the store's prediction (answeredStatus, OrgPage answers.start) over
    *  each row the server has not caught up on (answerPending, its `holds`), until its time is up. */
@@ -112,10 +112,10 @@ describe('an answered row stops counting at once', () => {
     const retried = hold(failed)
     expect(withAnswered([failed], retried, 1000)[0]!.user_status?.state).toBe('working')
     // Another letter of its own waits, or a Board choice: a new ask in the same phase.
-    const next = task({ user_status: { state: 'needs', source: 'letter', ask: 'Pay the deposit?', at: '2026-10-26T01:00:01Z' } })
+    const next = task({ user_status: { state: 'needs', source: 'letter', ask: 'Water the beds?', at: '2026-10-26T01:00:01Z' } })
     expect(withAnswered([next], holds, 1000)[0]).toBe(next)
     expect(settleHolds(holds, [next], () => '', 1000).size).toBe(0)
-    const choice = task({ user_status: { state: 'needs', source: 'choice', ask: 'Sign it?', at: '2026-10-26T01:00:01Z' } })
+    const choice = task({ user_status: { state: 'needs', source: 'choice', ask: 'Repaint the shed?', at: '2026-10-26T01:00:01Z' } })
     expect(withAnswered([choice], holds, 1000)[0]).toBe(choice)
     const waiting = task({ user_status: { state: 'waiting', at: '2026-10-26T01:00:00Z' } })
     expect(settleHolds(holds, [waiting], () => '', 1000).size).toBe(0)

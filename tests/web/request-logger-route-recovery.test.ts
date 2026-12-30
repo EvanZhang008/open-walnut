@@ -1,12 +1,12 @@
 /**
- * The request logger's notification behavior — the nine-cards bug, end to end
+ * The request logger's notification behavior (one card per condition), end to end
  * through the real middleware (a fake req/res, not a whole server).
  *
  * Two contracts:
  *   1. A 5xx logs a STABLE message (normalized path, no latency, no query) plus a
  *      recoveryKey, so a repeat folds into ONE card that a later success can
- *      retire. The live feed had NINE `GET/PUT /api/ui-prefs → 500` cards for one
- *      condition because the old line embedded the duration.
+ *      retire. A duration in the message would make every repeat unique and
+ *      raise many `GET/PUT /api/ui-prefs → 500` cards for one condition.
  *   2. A <500 response signals recovery for a route that HAD failed — and does
  *      nothing at all otherwise. This runs on every request in the app, so the
  *      healthy path must not allocate, not publish, and not grow a map.
@@ -176,12 +176,12 @@ describe('5xx → one stable, keyed error record', () => {
   it('502/503/504/507 report a DEPENDENCY, not the endpoint: warn, never a card', () => {
     // Every one of these statuses is set on purpose by a route saying what it
     // depends on is unavailable (a host link, the primary, a plugin upstream,
-    // the disk guard). The dependency's own card says it once; the live feed
-    // held `GET /api/v1/human-inbox/<id> → 503` red two days after the host
-    // had reconnected, plus six `→ 507` cards for one full disk.
+    // the disk guard). The dependency's own card says it once; a card per
+    // endpoint would stay red after the host reconnects, and one full disk
+    // would raise a separate `→ 507` card for every route that writes.
     const warn = vi.spyOn(log.web, 'warn').mockImplementation(() => {});
     try {
-      fire('GET', '/api/v1/human-inbox/lt-mumtlrw4-9c39f4', 503);
+      fire('GET', '/api/v1/human-inbox/lt-mtest0a1-0000a1', 503);
       fire('POST', '/api/plugins/mail/messages/x%3Ay/read', 502);
       fire('POST', '/api/plugin-sources/acme-plugins/update', 504);
       fire('POST', '/api/stt/save', 507);
