@@ -10,7 +10,7 @@
  * closes when the list scrolls or the pointer goes to another row under a menu.
  */
 import { parseHTML } from 'linkedom';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const opened = vi.hoisted(() => ({ rows: [] as string[] }));
 vi.mock('../../web/src/utils/truncation-peek-row', async (original) => ({
@@ -60,7 +60,9 @@ function scrollTo(i: number, x = 40): void {
   if (x !== 40) send('pointermove', under, x);
 }
 
-beforeAll(async () => {
+// Set up while the file is collected: a module imported cold inside a beforeAll races the hook's time limit on a
+// loaded host (tests/web/before-all-cold-import-ratchet.test.ts).
+{
   const parsed = parseHTML(html);
   win = parsed.window as unknown as Window & typeof globalThis;
   doc = parsed.document as unknown as Document;
@@ -107,7 +109,7 @@ beforeAll(async () => {
   vi.useFakeTimers();
   const { installTruncationPeek } = await import('../../web/src/utils/truncation-peek');
   installTruncationPeek();
-});
+}
 afterAll(() => { vi.useRealTimers(); for (const [k, v] of Object.entries(saved)) g[k] = v; });
 beforeEach(() => {
   menuShows = false;
