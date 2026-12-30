@@ -18,17 +18,18 @@ import { heldStatement } from '../sessions/hook-statement.js';
 export const STANDING_FULL_EVERY = 20;
 const KEY_PREFIX = 'line:';
 
-interface StandingLine { key: string; full: string; short: string }
+interface StandingLine { key: string; full: string; short: string; every: number }
 const lines: StandingLine[] = [];
 
 /**
  * Register a sentence and what stands for it once the conversation holds it. Several sentences may
  * share a key (variants of one sentence): reading any of them whole counts for all. The short form
- * must be shorter and must not contain the whole one.
+ * must be shorter and must not contain the whole one. `every`: whole again after this many messages, for a long text
+ * whose next notice is usually further away than STANDING_FULL_EVERY.
  */
-export function standingLine(key: string, full: string, short: string): void {
+export function standingLine(key: string, full: string, short: string, every = STANDING_FULL_EVERY): void {
   if (!/^[a-z][a-z0-9-]{0,40}$/.test(key) || short.length >= full.length || short.includes(full)) throw new Error(`standing line ${key}: a short form shorter than its sentence is needed`);
-  if (!lines.some((l) => l.full === full)) lines.push({ key, full, short });
+  if (!lines.some((l) => l.full === full)) lines.push({ key, full, short, every });
 }
 
 /** The registered keys (tests, the "What it reads" view). */
@@ -69,7 +70,7 @@ export function swapStandingLines(message: string, record: LineRecord | null | u
     const kind = KEY_PREFIX + l.key;
     // What the conversation holds: a fork's hook statement never stands for it (hook-statement.ts).
     const held = heldStatement(state?.told[kind], record);
-    const holds = !!held && held.hash === wholeIn(record) && (held.compact ?? '') === (record.lastCompactUuid ?? '') && send - held.send < STANDING_FULL_EVERY;
+    const holds = !!held && held.hash === wholeIn(record) && (held.compact ?? '') === (record.lastCompactUuid ?? '') && send - held.send < l.every;
     if (holds && !whole.has(l.key)) text = swapLines(text, l.full, l.short);
     else { whole.add(l.key); told[kind] = wholeIn(record); }
   }

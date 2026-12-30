@@ -1,5 +1,5 @@
 /**
- * The reflection's clock: every few minutes it looks whether tonight's note is due for a node with the switch on
+ * The reflection's clock: every few minutes it looks whether the note of these two hours is due for a node with the switch on
  * (duties/reflection.duty.ts, nightly.ts). The switch is read each time, so turning it on or off needs no restart.
  */
 import { loopFailed, watchLoop } from '../../watch-guard/loops.js';
@@ -11,7 +11,7 @@ const FIRST_PASS_MS = 2 * 60_000;
 
 let running = false;
 
-/** Tonight's note to each node with reflection on that has not had it. Returns how many were sent. */
+/** The note of these two hours to each node with reflection on that has not had it. Returns how many were sent. */
 export async function reflectionPass(nowMs = Date.now()): Promise<number> {
   if (running) return 0;
   running = true;
@@ -29,7 +29,7 @@ export async function reflectionPass(nowMs = Date.now()): Promise<number> {
         if (result === 'sent' || result === 'failed') log.task.info('reflection: the day to the node', { nodeId: node.id, result });
       } catch (err) {
         loopFailed('reflection', err);
-        log.task.warn('reflection: the night\'s note failed for a node', { nodeId: node.id, error: err instanceof Error ? err.message : String(err) });
+        log.task.warn('reflection: the note failed for a node', { nodeId: node.id, error: err instanceof Error ? err.message : String(err) });
       }
     }
     return sent;

@@ -1,6 +1,6 @@
 /**
- * The reflection's nightly note (src/core/org/reflection/nightly.ts, day-words.ts): once a night a node gets every
- * message the user wrote to its team, whole and unjudged, in one file, with the facts of its own guidance. No model
+ * The reflection's nightly note (src/core/org/reflection/nightly.ts, day-words.ts): at most every two hours a node gets every
+ * new message the user wrote to its team, whole and unjudged, in one file, with the facts of its own guidance. No model
  * reads or judges anything for it (org-fast-model-guard.test.ts fails when a file here calls one).
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -12,11 +12,13 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-reflectio
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import type { Task } from '../../../src/core/types.js'
+import { advanceHintState } from '../../../src/core/hints/hint-send.js'
+import { swapStandingLines } from '../../../src/core/hints/standing-lines.js'
 import { messageOf, type HisMessage, type ThreadWords } from '../../../src/core/org/reflection/day-words.js'
 import { guidanceFileOf, leftOutFileOf, waitingFileOf } from '../../../src/core/org/reflection/guidance-file.js'
 import { notePersonGuidanceEdit } from '../../../src/core/org/reflection/guidance-user-edit.js'
-import { nightlyNote, wordsFileOf, type NightlyDeps } from '../../../src/core/org/reflection/nightly.js'
-import { localDate, readReflectionState, stateFileOf, updateReflectionState } from '../../../src/core/org/reflection/state.js'
+import { ASKS_HOW, ASKS_HOW_SHORT, nightlyNote, REFLECT_HOW, REFLECT_HOW_SHORT, slotOf, wordsFileOf, type NightlyDeps } from '../../../src/core/org/reflection/nightly.js'
+import { readReflectionState, stateFileOf, updateReflectionState } from '../../../src/core/org/reflection/state.js'
 
 const at = (day: number, h: number, m = 0) => new Date(2026, 10, day, h, m).getTime()
 const iso = (ms: number) => new Date(ms).toISOString()
@@ -41,16 +43,14 @@ const writeGuidance = async (...lines: string[]) => {
 
 beforeEach(async () => { sent = []; await fs.rm(WALNUT_HOME, { recursive: true, force: true }) })
 
-describe('the nightly note', () => {
-  it('goes once after 19:45 with every message of his, one with no angry word included, and judges none', async () => {
+describe('the note', () => {
+  it('goes once with every message of his, one with no angry word included, and judges none', async () => {
     const d = deps({ [worker.id]: [said(at(19, 9), 'Could the pier list start at the top?'), said(at(19, 14), 'why is it at the bottom again')] })
-    // First seen in the day: its first note comes that evening.
-    expect(await nightlyNote(vp, 'Marina VP', at(19, 9, 30), d)).toBe('done')
-    expect(await nightlyNote(vp, 'Marina VP', at(19, 19, 30), d)).toBe('done')
     expect(await nightlyNote(vp, 'Marina VP', at(19, 19, 50), d)).toBe('sent')
-    expect(await nightlyNote(vp, 'Marina VP', at(19, 22), d)).toBe('done')
+    expect(await nightlyNote(vp, 'Marina VP', at(19, 20), d)).toBe('done')
+    expect(await nightlyNote(vp, 'Marina VP', at(19, 22), d)).toBe('none')
     expect(sent).toHaveLength(1)
-    const file = wordsFileOf(vp.id, localDate(at(19, 20)))
+    const file = wordsFileOf(vp.id, at(19, 19, 50))
     expect(sent[0]).toContain(file)
     expect(sent[0]).toContain('(2 in 1 task)')
     const text = await fs.readFile(file, 'utf-8')
@@ -59,13 +59,69 @@ describe('the nightly note', () => {
     expect(text).toContain('## Upgrade the dock page (w-1)')
   })
 
+  it('goes every two hours he wrote in, each with the new words alone, and never for a question or a rewrite alone by day', async () => {
+    expect([[19, 45], [21, 44]].map(([h, m]) => slotOf(at(19, h, m)))).toEqual([iso(at(19, 19, 45)), iso(at(19, 19, 45))])
+    expect(slotOf(at(19, 0, 10))).toBe(iso(at(18, 23, 45)))
+    const on: Record<string, HisMessage[]> = { [worker.id]: [said(at(19, 9), 'first')] }
+    // First seen by day: its first note comes with the next two hours.
+    expect(await nightlyNote(vp, 'Marina VP', at(19, 9, 30), deps(on))).toBe('done')
+    await writeGuidance('Tie every boat twice.', 'Paint the pier in spring.')
+    expect(await nightlyNote(vp, 'Marina VP', at(19, 9, 50), deps(on))).toBe('sent')
+    on[worker.id]!.push(said(at(19, 10), 'second'))
+    expect(await nightlyNote(vp, 'Marina VP', at(19, 11), deps(on))).toBe('done')
+    await writeGuidance('Tie every boat twice.')
+    const tasks = [vp, { ...worker, user_status: { state: 'needs', ask: 'Which rope?' } } as unknown as Task]
+    expect(await nightlyNote(vp, 'Marina VP', at(19, 11, 50), deps(on, { tasks }))).toBe('sent')
+    expect(sent[1]).toContain('Which rope?')
+    // Just folded lines are not asked back during the day.
+    expect(sent[1]).not.toContain('left the guidance')
+    const text = await fs.readFile(wordsFileOf(vp.id, at(19, 11, 50)), 'utf-8')
+    expect(text).toContain('second')
+    expect(text).not.toContain('first')
+    // The file of the note before stays: a node that was busy still reads it.
+    expect(await fs.readFile(wordsFileOf(vp.id, at(19, 9, 50)), 'utf-8')).toContain('first')
+    const more = [...tasks, { ...worker, id: 'w-2', title: 'The buoy', user_status: { state: 'needs', ask: 'Red buoy?' } } as unknown as Task]
+    expect(await nightlyNote(vp, 'Marina VP', at(19, 14), deps(on, { tasks: more }))).toBe('none')
+    expect(await nightlyNote(vp, 'Marina VP', at(19, 19, 50), deps(on, { tasks: more }))).toBe('sent')
+    expect(sent[2]).toContain('Red buoy?')
+    // The evening note was about no word of his to the team: the first that is tells of the line, whichever hour it comes.
+    expect(sent[2]).not.toContain('left the guidance')
+    on[worker.id]!.push(said(at(20, 9), 'third'))
+    expect(await nightlyNote(vp, 'Marina VP', at(20, 9, 50), deps(on, { tasks: more }))).toBe('sent')
+    expect(sent[3]).toContain('1 line left the guidance')
+    expect(await fs.readFile(leftOutFileOf(vp.id), 'utf-8')).toContain('## 2026-11-19\n- Paint the pier in spring.')
+    on[worker.id]!.push(said(at(20, 11), 'fourth'))
+    expect(await nightlyNote(vp, 'Marina VP', at(20, 12), deps(on, { tasks: more }))).toBe('sent')
+    expect(sent[4]).not.toContain('left the guidance')
+  })
+
+  it('says its fixed instructions whole once in a conversation, a hundred messages later still short, and whole after a compaction', async () => {
+    const tasks = [vp, { ...worker, user_status: { state: 'needs', ask: 'Which rope?' } } as unknown as Task]
+    await nightlyNote(vp, 'Marina VP', at(19, 20), deps({ [worker.id]: [said(at(19, 9), 'first')] }, { tasks }))
+    const note = `<walnut-message>\n${sent[0]}\n</walnut-message>`
+    const told = swapStandingLines(note, {}).told
+    expect(Object.keys(told).sort()).toEqual(['line:reflection-asks', 'line:reflection-how'])
+    const rec = { hintState: advanceHintState(undefined, {}, told, { now: at(19, 20) }), lastCompactUuid: undefined as string | undefined }
+    rec.hintState.sends += 100
+    const next = swapStandingLines(note, rec).text
+    expect(next).toContain(REFLECT_HOW_SHORT)
+    expect(next).toContain(ASKS_HOW_SHORT)
+    expect(next).not.toContain(REFLECT_HOW)
+    expect(next).not.toContain(ASKS_HOW)
+    expect(next.length).toBeLessThan(1_800)
+    // Read alone, the short form still protects his limits.
+    expect(REFLECT_HOW_SHORT).toMatch(/no limit he set is lost and a line quoting him stays/)
+    rec.lastCompactUuid = 'c1'
+    expect(swapStandingLines(note, rec).text).toBe(note)
+  })
+
   it('lists one message filed on the task and in its thread once, and a card answer as his words with the ask apart', async () => {
     const t = at(19, 10)
     const answer = 'Answer to "Ship the pier page now?": not before I saw it'
     const d = deps({ [worker.id]: [said(t, 'move the buoy', 'k1'), said(t + 60_000, 'same words, no key'), said(t + 120_000, answer)] },
       { threads: { [worker.id]: [{ title: 'The buoy', messages: [said(t, 'move the buoy', 'k1'), said(t + 61_000, 'same words, no key')] }] } })
     await nightlyNote(vp, 'Marina VP', at(19, 20), d)
-    const text = await fs.readFile(wordsFileOf(vp.id, localDate(at(19, 20))), 'utf-8')
+    const text = await fs.readFile(wordsFileOf(vp.id, at(19, 20)), 'utf-8')
     expect(text.match(/move the buoy/g)).toHaveLength(1)
     expect(text.match(/same words, no key/g)).toHaveLength(1)
     expect(text).toContain('in the thread "The buoy": move the buoy')
@@ -77,12 +133,12 @@ describe('the nightly note', () => {
     expect(sent).toEqual([])
   })
 
-  it('a note that did not go out: his words are in the next night\'s', async () => {
+  it('a note that did not go out: his words are in the next one', async () => {
     const on = { [worker.id]: [said(at(19, 9), 'the lantern is off again')] }
     expect(await nightlyNote(vp, 'Marina VP', at(19, 20), deps(on, { send: async () => { throw new Error('no session') } }))).toBe('failed')
     expect(await nightlyNote(vp, 'Marina VP', at(20, 20), deps(on))).toBe('sent')
-    expect(await fs.readFile(wordsFileOf(vp.id, localDate(at(20, 20))), 'utf-8')).toContain('the lantern is off again')
-    // Listed once it went: the night after has nothing.
+    expect(await fs.readFile(wordsFileOf(vp.id, at(20, 20)), 'utf-8')).toContain('the lantern is off again')
+    // Listed once it went: the one after has nothing.
     expect(await nightlyNote(vp, 'Marina VP', at(21, 20), deps(on))).toBe('none')
   })
 
@@ -93,7 +149,7 @@ describe('the nightly note', () => {
     on[worker.id] = [said(at(19, 8), 'sent while the server was away'), first]
     const threads = { [worker.id]: [{ title: 'The light', messages: [said(at(19, 9), 'raise the pier light', 'k1')] }] }
     expect(await nightlyNote(vp, 'Marina VP', at(20, 20), deps(on, { threads }))).toBe('sent')
-    const text = await fs.readFile(wordsFileOf(vp.id, localDate(at(20, 20))), 'utf-8')
+    const text = await fs.readFile(wordsFileOf(vp.id, at(20, 20)), 'utf-8')
     expect(text).toContain('sent while the server was away')
     expect(text).not.toContain('raise the pier light')
     expect(await nightlyNote(vp, 'Marina VP', at(21, 20), deps(on, { threads }))).toBe('none')
@@ -104,7 +160,7 @@ describe('the nightly note', () => {
     expect(await nightlyNote(vp, 'Marina VP', at(19, 10), deps(on))).toBe('done')
     expect(await nightlyNote(vp, 'Marina VP', at(20, 8), deps(on))).toBe('sent')
     expect(await nightlyNote(vp, 'Marina VP', at(20, 9), deps(on))).toBe('done')
-    expect(sent[0]).toContain(wordsFileOf(vp.id, localDate(at(19, 20))))
+    expect(sent[0]).toContain(wordsFileOf(vp.id, at(20, 8)))
   })
 
   it('an answer filed in its thread without a key and delivered to the task later is one message', async () => {
@@ -163,7 +219,7 @@ describe('the nightly note', () => {
   it('a picture sent alone is listed; two different ones at one moment are two', async () => {
     const pic = (id: string, file: string) => messageOf({ id, at: iso(at(19, 9)), text: '', images: [file] })[0]!
     await nightlyNote(vp, 'Marina VP', at(19, 20), deps({ [worker.id]: [pic('a', '/shots/pier.png'), pic('b', '/shots/buoy.png')] }))
-    const text = await fs.readFile(wordsFileOf(vp.id, localDate(at(19, 20))), 'utf-8')
+    const text = await fs.readFile(wordsFileOf(vp.id, at(19, 20)), 'utf-8')
     expect(text).toContain('/shots/pier.png')
     expect(text).toContain('/shots/buoy.png')
     expect(messageOf({ id: 'c', at: iso(at(19, 9)), text: '' })).toEqual([])
@@ -180,7 +236,7 @@ describe('the nightly note', () => {
   it('a credential he pasted is not copied into the file', async () => {
     const madeUp = 'example'.repeat(2)
     await nightlyNote(vp, 'Marina VP', at(19, 20), deps({ [worker.id]: [said(at(19, 9), `the pier login is password=${madeUp} for now`)] }))
-    expect(await fs.readFile(wordsFileOf(vp.id, localDate(at(19, 20))), 'utf-8')).not.toContain(madeUp)
+    expect(await fs.readFile(wordsFileOf(vp.id, at(19, 20)), 'utf-8')).not.toContain(madeUp)
   })
 })
 

@@ -11,6 +11,8 @@ import { TASK_ID_RE } from '../../artifacts/paths.js';
 export interface ReflectionState {
   /** The local day whose evening had its note, sent or found unneeded. */
   nightly?: string;
+  /** The start (ISO) of the last two hours that had their note, sent or found unneeded (nightly.ts slotOf). */
+  slot?: string;
   /** His messages written before this are no note's (ISO): set when the node is first seen. */
   listFrom?: string;
   /** The messages a note listed, by id, and when: kept past the days a note reads back. By id, never by a time: one
@@ -18,10 +20,12 @@ export interface ReflectionState {
   listed?: Record<string, string>;
   /** The questions of the team a note named, by a hash of their key, and when they were last seen open: each is named once. */
   askedTold?: Record<string, string>;
-  /** The guidance lines as of the last nightly note: what is gone since is kept in guidance-left-out.md. */
+  /** The guidance lines as of the last note: what is gone since is kept in guidance-left-out.md. */
   guidanceCopy?: string[];
   /** How many lines left the guidance since the node was last told. */
   leftOutUntold?: number;
+  /** The evening (its local day) after which a note last told of them: once a day. */
+  leftOutTold?: string;
   /** Lines the person himself deleted, newest last (guidance-user-edit.ts); `told`: a note named it. */
   hisDeleted?: Array<{ at: string; text: string; told?: true }>;
   /** The same, as an older release reads them: it would put the line back after a rollback. */

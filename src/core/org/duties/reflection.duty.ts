@@ -10,7 +10,7 @@ import type { OrgDuty } from './types.js';
 export const reflectionDuty: OrgDuty = {
   id: 'reflection',
   name: 'Reflect on the sessions it manages',
-  description: 'Once a night it reads everything the user wrote to its team that day and decides itself what went wrong: '
+  description: 'Every two hours, when the user wrote to its team, it reads all he wrote since and decides itself what went wrong: '
     + 'it tells the task that is still wrong and writes the lesson into its team guidance.',
   roles: ['main', 'lead'],
   start: () => {

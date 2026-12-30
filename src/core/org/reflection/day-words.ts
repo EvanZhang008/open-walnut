@@ -1,8 +1,8 @@
 /**
- * Everything the user wrote to the team of a node since its last nightly note, for the node itself to read: every
+ * Everything the user wrote to the team of a node since its last note, for the node itself to read: every
  * message, in his words, by task. Nothing picks or judges them. No word list and no second model can tell which of
  * them says something went wrong: only the node knows what it asked of its team (the user, 2026-12-28: "only you know
- * what you want to do"), and a day of his is short enough to read whole (2 to 400 messages, all tasks together).
+ * what you want to do"), and a whole day of his is short enough to read whole (2 to 400 messages, all tasks together).
  *
  * His words are read where they are filed: on the task (user-asks.ts) and in its Threads (threads-store.ts). One
  * message filed in both is listed once.

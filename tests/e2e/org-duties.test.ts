@@ -22,6 +22,7 @@ import { createSessionRecord } from '../../src/core/session-tracker.js'
 import { getQueue } from '../../src/core/session-message-queue.js'
 import { nodesWithDuty } from '../../src/core/org/duties/node-duties.js'
 import { reflectionPass } from '../../src/core/org/reflection/runner.js'
+import { REFLECT_HOW, REFLECT_HOW_SHORT } from '../../src/core/org/reflection/nightly.js'
 
 let server: HttpServer
 let port: number
@@ -101,5 +102,21 @@ describe('org duties', () => {
     expect(rows[0]!.message).toMatch(new RegExp(`Your own \\(${node.id}, card ${card!.id}[^)]*\\): Which lamp goes on the pier\\?`))
     const file = /own words \(1 in 1 task\): (\S+)/.exec(rows[0]!.message)![1]!
     expect(await fs.readFile(file, 'utf-8')).toContain('The list starts at the bottom, start it at the top')
+    // Two hours on: only his new words, and the instructions this conversation holds in their short form.
+    expect(rows[0]!.message).toContain(REFLECT_HOW)
+    await fs.writeFile(path.join(WALNUT_HOME, 'user-asks', `${task.id}.json`), JSON.stringify({
+      version: 1, taskId: task.id, asks: [
+        { id: 'ua-1', at: new Date(Date.now() - 3600_000).toISOString(), text: 'The list starts at the bottom, start it at the top', via: 'chat', state: 'open' },
+        { id: 'ua-2', at: new Date().toISOString(), text: 'And make the pier bell quieter', via: 'chat', state: 'open' },
+      ],
+    }))
+    expect(await reflectionPass(evening.getTime() + 2 * 3600_000)).toBe(1)
+    const next = (await getQueue(sid)).filter((m) => m.message.includes('wrote to your team since the last note')).at(-1)!
+    expect(next.message).toContain(REFLECT_HOW_SHORT)
+    expect(next.message).not.toContain(REFLECT_HOW)
+    const nextFile = /own words \(1 in 1 task\): (\S+)/.exec(next.message)![1]!
+    const words = await fs.readFile(nextFile, 'utf-8')
+    expect(words).toContain('And make the pier bell quieter')
+    expect(words).not.toContain('The list starts at the bottom')
   })
 })

@@ -9,7 +9,7 @@
  *     org/skills/<name>/SKILL.md             the org's skills (every session may read them)
  *     nodes/<taskId>/MEMORY.md               a task's MEMORY.md (node-memory.ts)
  *     nodes/<taskId>/guidance.md             the team guidance its reflection writes
- *     nodes/<taskId>/reflections/<d>.md      what the user wrote to its team each day, and older day records
+ *     nodes/<taskId>/reflections/<d>.md      what the user wrote to its team, a file a note, and older day records
  *     nodes/<taskId>/skills/<name>/SKILL.md  its own skills
  *     nodes/<taskId>/notes/*.md              its memory folder (Walnut's moved prompt blocks, its own notes)
  *     nodes/<taskId>/drawings/               its drawings (drawingsDirOf)
