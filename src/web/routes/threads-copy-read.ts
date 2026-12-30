@@ -19,7 +19,7 @@
  *   `pending: true` on a thread a held write shows on: the leader has not taken it yet
  */
 import type { NextFunction, Request, RequestHandler, Response } from 'express'
-import { followerKind, isFollower } from '../../core/server-role.js'
+import { isFollower, isHostReplica } from '../../core/server-role.js'
 import { CALLER_PROOF_HEADER } from '../../core/approvals/relay-proof.js'
 import { NEEDS_LEADER_HEADERS, needsLeaderBody } from '../../core/replication/needs-leader.js'
 import { withThreadsCopy, type ThreadsCopySource } from '../../core/org/threads-copy-scope.js'
@@ -115,10 +115,10 @@ async function writesByTask(held: readonly HeldThreadWrite[]): Promise<HeldThrea
 /** `otherwise`: what the route did here before there was a copy (org-threads-v1.ts leaderOnly). */
 export function fromCopyOr(otherwise: RequestHandler): RequestHandler {
   return (req: Request, res: Response, next: NextFunction) => {
-    // The companion's copy answers a session on its own machine alone, whose call its gateway made with what that machine holds.
-    const box = followerKind() === 'companion'
-    const relayed = box ? relayedThreadWrites(req.headers[CALLER_PROOF_HEADER]) : undefined
-    if (!isFollower() || !isSelfCall(req) || (box && !relayed)) { void otherwise(req, res, next); return }
+    // A host's copy answers the calls of that host. Any other follower's answers only a call its gateway made for a
+    // session on its own machine, with what that machine holds.
+    const relayed = isHostReplica() ? undefined : relayedThreadWrites(req.headers[CALLER_PROOF_HEADER])
+    if (!isFollower() || !isSelfCall(req) || !(isHostReplica() || relayed)) { void otherwise(req, res, next); return }
     void (async () => {
       const copy = await import('../../core/replication/kinds/threads-follower.js')
       const id = await taskIdOf(req)
