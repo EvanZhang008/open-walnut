@@ -82,7 +82,7 @@ it('counts, writes only what was counted, and takes it back', async () => {
   expect((await call('POST', SHAPE, { dry_run: true, step: 'said_once', settle: [{ thread: 'th-1', reply: 'rp-1' }] })).body.error.code).toBe('bad_input')
   expect((await call('POST', SHAPE, { dry_run: true, step: 'settled', settle: [{ thread: 'th-1', reply: 'opener', in: 'rp-2', closed: true }] })).status).toBe(200)
   const none = await call('POST', SHAPE, { dry_run: true, step: 'settled', settle: [{ thread: 'th-1', reply: 'rp-1', unread: true }] })
-  expect([none.status, none.body.settled]).toEqual([200, { marked: [], folded: [], unread: [], refused: [{ thread: 'th-1', reply: 'rp-1', why: 'no_thread' }] }])
+  expect([none.status, none.body.settled]).toEqual([200, { marked: [], folded: [], unread: [], asks: [], refused: [{ thread: 'th-1', reply: 'rp-1', why: 'no_thread' }] }])
   // The list of his messages that were answered elsewhere: for its own dry run alone, each named in full.
   for (const o of [{ answers: [] }, { answers: [{ thread: 'th-1', message: 'tm-1' }] }, { no_answer: [{ thread: 'th-1', message: 'tm-1', reply: 'rp-1' }] }, { dry_run: false, no_answer: [{ thread: 'th-1', message: 'tm-1' }] }, { step: 'settled', answers: [{ thread: 'th-1', message: 'tm-1', reply: 'rp-1' }] }]) expect((await call('POST', SHAPE, { dry_run: true, step: 'answered_by', ...o })).body.error.code, JSON.stringify(o)).toBe('bad_input')
   // With no list it only looks.
