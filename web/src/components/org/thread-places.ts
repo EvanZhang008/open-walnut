@@ -139,7 +139,8 @@ export function tickPlace(c: PlaceChoice, tree: readonly Place[], id: string): P
   const place = find(tree, id);
   if (!place) return c;
   if (placeTick(place, c.hidden) === 'all') {
-    return { ...c, hidden: [...c.hidden.filter((h) => !covers(id, h)), id], only: c.only !== null && covers(id, c.only) ? null : c.only };
+    const hidden = c.hidden.filter((h) => !covers(id, h)).concat(id);
+    return { ...c, hidden, only: c.only !== null && covers(id, c.only) ? null : c.only };
   }
   // Shown again: out of the list, and out of what holds it, whose other places stay hidden.
   const hidden = c.hidden.filter((h) => !covers(id, h) && !covers(h, id));
