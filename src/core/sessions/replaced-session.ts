@@ -111,10 +111,13 @@ export class ReplacedSessionLiveError extends Error {
  * Stop the session a switch or a move replaces, through its owner, whatever its record says,
  * and return only once it is stopped (confirmed, its host lost, or the owner says no CLI of it
  * runs). Throws ReplacedSessionLiveError when its CLI still runs: the new session must not start.
+ * Its host's copy lets go of it first (host-slice-sync.ts), so no moment is left where the host has it
+ * stopped and, this server away, starts it again for a message to its task.
  */
 export async function endReplacedSession(rec: Rec, opts: { by?: string; taskId?: string } = {}): Promise<{ confirmed: boolean; hostLost?: boolean }> {
   const sid = rec.claudeSessionId;
   const host = cliHostOf(rec);
+  await (await import('../host-slice-sync.js')).takeSessionFromHostCopy(sid);
   let why = '';
   let stopId: string | undefined;
   try {

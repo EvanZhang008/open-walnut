@@ -1156,6 +1156,9 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     const prev = slices.get(slice.home)
     const changed = !prev || prev.hash !== slice.hash
     slices.set(slice.home, slice)
+    // One started here is the copy's from the first copy that lists it: kept beside it, it would still be
+    // this Walnut's session once a later copy lets go of it (a task that moved away).
+    for (const s of slice.sessions) hostStarted.get(slice.home)?.delete(s.sid)
     if (changed) persistSlice(slice.home)
     else persistAsOf(slice)
     // A settle made offline for a server-owned copy is spoken for once the server

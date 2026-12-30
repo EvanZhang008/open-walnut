@@ -1165,6 +1165,10 @@ export class DaemonConnection {
   private sliceKeysMaybe: SliceKeys | null = null
   /** The sessions the copy last pushed here names (host-slice.ts pushes a session it lacks at once). */
   private hostSliceSids: ReadonlySet<string> = new Set()
+  /** Asks for a copy past the size pace (markHostSliceUrgent), and how many the daemon's copy was built after. */
+  private hostSliceUrgent = { asked: 0, met: 0 }
+  /** Asked to be told when the push rounds under way end. */
+  private hostSliceRoundEnd: Array<() => void> = []
   /** The daemon's offline journal may hold records: set on connect and on its offline-journal event. */
   private offlineDrainDue = true
   /** One pending retry after a failed push (a starved daemon timed out the drain). */
@@ -3189,6 +3193,9 @@ export class DaemonConnection {
     this.hostSlicePaceTimer.unref?.()
   }
 
+  /** The next push goes past the size pace: the host must hold what changed before this server can be away. */
+  markHostSliceUrgent(): void { this.hostSliceUrgent.asked++ }
+
   pushHostSlice(): void {
     // A revoked host is given none of this Walnut's data (revoked-reach.ts `copy:pushHostSlice`).
     if (this.revokedReach('copy:pushHostSlice')) return
@@ -3236,12 +3243,13 @@ export class DaemonConnection {
           // awaits the push (2026-12-16: one a link set off opened sessions.sqlite tests later in
           // claude-code-session.test.ts). Only the read: the send after it waits on the daemon. Armed
           // from the round's ask (hostSliceRead): a test's end that cancelled it leaves it unread.
+          const urgentAsks = this.hostSliceUrgent.asked
           const built = await read.run(() => buildChangedHostSlice([keeper, ...aliases.filter((a) => a !== keeper)], this.lastHostSlicePushHash))
           if (built === undefined) { this.hostSlicePushRerun = false; return }
           const slice = built
-          if (!slice) continue
+          if (!slice) { this.hostSliceUrgent.met = urgentAsks; continue }
           this.hostSliceBuiltAt = Date.now()
-          if (slice.hash === this.lastHostSlicePushHash) continue
+          if (slice.hash === this.lastHostSlicePushHash) { this.hostSliceUrgent.met = urgentAsks; continue }
           // A fresh link to a daemon that still holds this very copy (the link dropped,
           // the daemon did not): name it instead of sending it (host-slice-probe-v1).
           // The whole copy on every reconnect was what dropped the new link again
@@ -3274,6 +3282,7 @@ export class DaemonConnection {
           const wait = this.hostKey === '__local__' ? 0 : settle > 0 ? settle : hostSliceWaitMs({
             lastSentAt: this.hostSliceSentAt, lastBytes: this.hostSliceSentBytes, now: Date.now(),
             namesNewSession: slice.sessions.some((s) => !this.hostSliceSids.has(s.sid)),
+            urgent: this.hostSliceUrgent.asked > this.hostSliceUrgent.met,
           })
           if (wait > 0) {
             if (!this.hostSlicePaceTimer && !this._destroyed) {
@@ -3385,6 +3394,7 @@ export class DaemonConnection {
             this.sliceKeysMaybe = null
           }
           this.lastHostSlicePushHash = slice.hash
+          this.hostSliceUrgent.met = urgentAsks
           this.hostSliceSids = new Set(slice.sessions.map((s) => s.sid))
           this.copyAckedInstance = this._daemonInstanceId
           log.session.info('DaemonConnection: host slice pushed', {
@@ -3428,6 +3438,7 @@ export class DaemonConnection {
       } finally {
         read?.drop()
         this.hostSlicePushInFlight = false
+        for (const told of this.hostSliceRoundEnd.splice(0)) told()
         // A round asked for once the rounds had ended (while the leader was configured or the replica
         // pushed) only set the rerun: it goes now, or it would be lost with its read left armed.
         if (this.hostSlicePushRerun && this._connected && !this._destroyed) {
@@ -3596,6 +3607,29 @@ export class DaemonConnection {
       case 'hooks.configure': this.pushDaemonHooks(); break
       case 'bridge.configure': this.pushBridgeConfig(); break
     }
+  }
+
+  /**
+   * Send this host the copy that no longer names `sid`, a session just taken from its task, and wait until
+   * it holds it: from then on the host starts that session for no message while this server is away. False
+   * when it could not be told in `maxMs`; the next round still goes at once.
+   */
+  async hostCopyWithout(sid: string, maxMs: number): Promise<boolean> {
+    // A host without the away answers starts nothing by itself.
+    if (this.pushesNoLeaderState || !this.hasCapability('offline-host-v1')) return true
+    const held = () => this.lastHostSlicePushHash !== null && !this.hostSliceSids.has(sid)
+    const until = Date.now() + maxMs
+    // A round under way may have read the stores before the session left them, and may end without another.
+    for (let tries = 0; tries < 3 && this._connected && !this._destroyed && Date.now() < until; tries++) {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const ended = new Promise<void>((r) => { this.hostSliceRoundEnd.push(r) })
+      this.markHostSliceUrgent()
+      this.pushHostSlice()
+      await Promise.race([ended, new Promise<void>((r) => { timer = setTimeout(r, until - Date.now()); timer.unref?.() })])
+      clearTimeout(timer)
+      if (held()) return true
+    }
+    return false
   }
 
   /** Whether the copy last pushed to this daemon names the session. */
@@ -12784,14 +12818,23 @@ export function pushHostSliceOnChangeToAllHosts(): void {
   }
 }
 
-/** Push one host's read copy now ('__local__' for this machine): a session is starting there. */
-export function pushHostSliceToHost(hostKey: string): void {
+/** Push one host's read copy ('__local__' for this machine): a session is starting there. `urgent`: past the size pace. */
+export function pushHostSliceToHost(hostKey: string, o: { urgent?: boolean } = {}): void {
   // The copy holds every alias of the daemon (daemonNames), so a link of any of them carries it.
   void sameDaemonHosts(hostKey).catch(() => [hostKey]).then((hosts) => {
     for (const conn of connectionPool.values()) {
-      if (conn.connected && hosts.includes(conn.host)) conn.pushHostSlice()
+      if (!conn.connected || !hosts.includes(conn.host)) continue
+      if (o.urgent) conn.markHostSliceUrgent()
+      conn.pushHostSlice()
     }
   })
+}
+
+/** Take a session a switch or a move replaces out of its host's copy, and wait until the host holds that copy (hostCopyWithout). */
+export async function takeFromHostCopy(hostKey: string, sid: string, maxMs: number): Promise<boolean> {
+  const hosts = await sameDaemonHosts(hostKey).catch(() => [hostKey])
+  const links = [...new Set(connectionPool.values())].filter((c) => c.connected && hosts.includes(c.host))
+  return links.length > 0 && (await Promise.all(links.map((c) => c.hostCopyWithout(sid, maxMs)))).every(Boolean)
 }
 
 /** Whether the copy last pushed to a connected host names this session. */

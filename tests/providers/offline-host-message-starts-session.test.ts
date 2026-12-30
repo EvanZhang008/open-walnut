@@ -154,6 +154,42 @@ describe.each(WAYS)('a session stopped on this host gets a message while the lea
     for (const k of w.kinds()) expect(JOURNAL_V1_KINDS).toContain(k)
   })
 
+  // 2026-12-30: a task had moved to another host a minute before the server restarted. This host's copy still
+  // gave it the session it had left, which was started again with a message sent to the task. A move now takes
+  // that session out of this copy before it stops it (host-slice-sync.ts takeSessionFromHostCopy).
+  it.each([
+    ['as the copy has it while the move runs', SID_C],
+    ['as the copy has it after the move', 'dddddddd-4444-4444-8444-444444444444'],
+  ])('its task moved to another host: held for the server, the old session never started (%s)', async (_name, session_id) => {
+    const w = world()
+    const { sessions, tasks } = w.slice
+    w.host.configure({
+      ...w.slice, hash: 'moved', asOf: T0 + 1_000,
+      sessions: sessions.filter((s) => s.sid !== SID_C), tasks: tasks.map((t) => (t.id === TASK_C ? { ...t, session_id } : t)),
+    })
+    const byTask = await send(w, { to: TASK_C, text: 'Also add a test.' })
+    const bySession = await send(w, { to: SID_C, text: 'And a second one.' }, 'oc-0123456789abcde0')
+    expect([byTask.held, bySession.held]).toEqual([true, true])
+    // Neither a trigger's fire nor a person's words start it.
+    expect(await w.host.deliverTrigger(JHOME, TASK_C, 'The build ended.', 'qm-fire-1')).toMatchObject({ ok: false })
+    expect(await w.host.deliverHuman(JHOME, SID_C, 'Hello.', 'qm-person-1', { person: true } as never)).toMatchObject({ ok: false })
+    expect(w.started).toEqual([])
+    expect(w.delivered).toEqual([])
+    expect(w.kinds().filter((k) => k === 'resume')).toEqual([])
+  })
+
+  it('a session this host started itself is let go of with the copy too, once a copy listed it', async () => {
+    const w = world()
+    const SID_D = 'dddddddd-4444-4444-8444-444444444444'
+    w.host.noteSession(JHOME, { sid: SID_D, taskId: TASK_C, title: 'Started here' } as never)
+    w.drained()
+    const listed = { ...w.slice, hash: 'listed', asOf: T0 + 1_000, sessions: [...w.slice.sessions, { sid: SID_D, taskId: TASK_C }] }
+    w.host.configure(listed)
+    w.host.configure({ ...listed, hash: 'moved', asOf: T0 + 2_000, sessions: w.slice.sessions.filter((s) => s.sid !== SID_C) })
+    expect(await w.host.deliverHuman(JHOME, SID_D, 'Hello.', 'qm-person-2', { person: true } as never)).toMatchObject({ ok: false })
+    expect(w.started).toEqual([])
+  })
+
   it('is started by its session id too, and the next message goes into the running session', async () => {
     const w = world()
     expect(await send(w, { to: SID_C, text: 'one', expect_reply: false })).toMatchObject({ ok: true, held: false, result: { resumed: true } })

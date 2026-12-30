@@ -107,6 +107,8 @@ const CLASSIFIED: Record<string, Record<string, Class>> = {
   'src/providers/link-upload-pace.ts': { 'holdLinkPace timer': 'no-send' },
   'src/providers/daemon-connection.ts': {
     'drainJournalForMove timer': 'call', 'relinkForServiceSet timer': 'call',
+    // hostCopyWithout: how long a switch waits for the host to hold its new copy, cleared before it returns.
+    'hostCopyWithout timer': 'call',
     // The stop's wait for a link's answer to its notice: cleared before the call returns, and it sends nothing.
     'noticeLeaderStoppingToAllHosts timer': 'call',
     'setConnected interval': 'no-send', 'pushBridgeConfig timer': 'no-send',

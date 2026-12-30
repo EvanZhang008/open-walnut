@@ -20,6 +20,8 @@
  * first copy of a connection never waits (it also tells the daemon which socket
  * is ours), and neither does one naming a session the last copy did not: a host
  * answers a session's calls while the Mac is away only once its copy names it.
+ * Nor does an urgent one: who the task's session is changed (a switch, a move, one that failed), or a
+ * person stopped it.
  */
 
 /** Average upload a host's copies may use (bytes per second). */
@@ -35,11 +37,16 @@ export interface HostSlicePaceInput {
   now: number
   /** The copy about to go names a session the last one did not. */
   namesNewSession: boolean
+  /**
+   * The host may not go on by the last copy. 2026-12-30: the server restarted a minute after a move, the old host's copy still said the task ran in
+   * the session it had left, and a message to the task started that session again.
+   */
+  urgent?: boolean
 }
 
 /** How long the copy about to go waits (0: send it now). */
 export function hostSliceWaitMs(p: HostSlicePaceInput): number {
-  if (p.lastSentAt <= 0 || p.namesNewSession) return 0
+  if (p.lastSentAt <= 0 || p.namesNewSession || p.urgent) return 0
   const gap = Math.min(HOST_SLICE_MAX_GAP_MS, (p.lastBytes / HOST_SLICE_UPLOAD_BYTES_PER_SEC) * 1000)
   return Math.max(0, Math.ceil(p.lastSentAt + gap - p.now))
 }

@@ -118,6 +118,79 @@ describe('host copy pacing', () => {
     expect(conn.hostSliceNames('sid-new')).toBe(true)
   })
 
+  describe('a session a switch or a move replaces', () => {
+    it('leaves its host\'s copy at once, and the caller waits until the host holds that copy', async () => {
+      const { conn, send } = connected('devbox')
+      slices.next = () => copyOf(1_500_000, ['sid-a', 'sid-old'])
+      conn.pushHostSlice()
+      await settle()
+      await vi.advanceTimersByTimeAsync(1_000)
+      let answer!: (r: unknown) => void
+      send.mockImplementationOnce(() => new Promise((r) => { answer = r }))
+      slices.next = () => copyOf(1_500_000, ['sid-a'])
+      let told: boolean | null = null
+      void conn.hostCopyWithout('sid-old', 5_000).then((r) => { told = r })
+      await settle()
+      expect(slicePushes(send)).toBe(2)
+      expect(told).toBeNull()
+      answer({ ok: true, changed: true })
+      await settle()
+      expect(told).toBe(true)
+      expect(conn.hostSliceNames('sid-old')).toBe(false)
+    })
+
+    it('a round that read the stores before is followed by one that has it', async () => {
+      const { conn, send } = connected('devbox')
+      slices.next = () => copyOf(1_500_000, ['sid-a', 'sid-old'])
+      let answer!: (r: unknown) => void
+      send.mockImplementationOnce(() => new Promise((r) => { answer = r }))
+      conn.pushHostSlice()
+      await settle()
+      slices.next = () => copyOf(1_500_000, ['sid-a'])
+      const told = conn.hostCopyWithout('sid-old', 5_000)
+      answer({ ok: true, changed: true })
+      await settle()
+      expect(await told).toBe(true)
+      expect(slicePushes(send)).toBe(2)
+    })
+
+    it('an urgent push asked while an older copy is on its way still goes past the pace, once', async () => {
+      const { conn, send } = connected('devbox')
+      slices.next = () => copyOf(1_500_000)
+      let answer!: (r: unknown) => void
+      send.mockImplementationOnce(() => new Promise((r) => { answer = r }))
+      conn.pushHostSlice()
+      await settle()
+      conn.markHostSliceUrgent()
+      conn.pushHostSlice()
+      answer({ ok: true, changed: true })
+      await settle()
+      expect(slicePushes(send)).toBe(2)
+      conn.pushHostSlice()
+      await settle()
+      expect(slicePushes(send)).toBe(2)
+    })
+
+    it('a host that does not answer holds the caller no longer than asked, and gets the copy with the next round', async () => {
+      const { conn, send } = connected('devbox')
+      slices.next = () => copyOf(1_500_000, ['sid-a', 'sid-old'])
+      conn.pushHostSlice()
+      await settle()
+      slices.next = () => copyOf(1_500_000, ['sid-a'])
+      let fail!: (e: Error) => void
+      send.mockImplementationOnce(() => new Promise((_r, no) => { fail = no }))
+      let told: boolean | null = null
+      void conn.hostCopyWithout('sid-old', 5_000).then((r) => { told = r })
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(told).toBe(false)
+      fail(new Error('no answer'))
+      await settle()
+      conn.pushHostSlice()
+      await settle()
+      expect(conn.hostSliceNames('sid-old')).toBe(false)
+    })
+  })
+
   it("this machine's own copy never waits", async () => {
     const { conn, send } = connected('__local__')
     slices.next = () => copyOf(1_500_000)

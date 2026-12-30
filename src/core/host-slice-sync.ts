@@ -104,15 +104,40 @@ async function pushStartingSession(event: { name: string; data: unknown }): Prom
   if (record && inHostCopy(record, Date.now())) pushHostSliceToHost(normalizeHostKey(record.host));
 }
 
-/** A field of this session its host reads by itself changed (a person's Stop): its host's copy goes now. */
+/** A field of this session its host reads by itself changed (a person's Stop, whose task it is): its host's copy goes now. */
 export function pushHostSliceForSession(sid: string): void {
   if (!syncStarted) return;
   void (async () => {
     const [{ getSessionByClaudeId }, { pushHostSliceToHost }, { normalizeHostKey }] = await Promise.all([
       import('./session-tracker.js'), import('../providers/daemon-connection.js'), import('./host-slice.js')]);
     const record = await getSessionByClaudeId(sid);
-    if (record) pushHostSliceToHost(normalizeHostKey(record.host));
+    if (record) pushHostSliceToHost(normalizeHostKey(record.host), { urgent: true });
   })().catch((err) => log.session.warn('host slice: push for a session failed', { sessionId: sid, error: err instanceof Error ? err.message : String(err) }));
+}
+
+/** How long a switch waits for the old host to hold the copy without the session it replaces. */
+const LEAVE_COPY_MS = 5_000;
+
+/**
+ * `sid` was just taken from its task (a switch or a move, archived, before its CLI is stopped): its host is
+ * told first. That host answers for this Walnut while this server restarts, from its copy; one that still
+ * names the session starts it again with whatever comes for the task, which runs elsewhere by then.
+ * Never throws; a host that could not be told keeps the wait short, and gets the copy with the next round.
+ */
+export async function takeSessionFromHostCopy(sid: string): Promise<boolean> {
+  try {
+    const [{ getSessionByClaudeId }, { takeFromHostCopy }, { inHostCopy, normalizeHostKey }] = await Promise.all([
+      import('./session-tracker.js'), import('../providers/daemon-connection.js'), import('./host-slice.js')]);
+    const record = await getSessionByClaudeId(sid);
+    if (!record || inHostCopy(record, Date.now())) return false;
+    const host = normalizeHostKey(record.host);
+    const told = await takeFromHostCopy(host, sid, LEAVE_COPY_MS);
+    if (!told) log.session.warn('host slice: the host does not know yet that a session was replaced', { sessionId: sid, host });
+    return told;
+  } catch (err) {
+    log.session.warn('host slice: the host could not be told that a session was replaced', { sessionId: sid, error: err instanceof Error ? err.message : String(err) });
+    return false;
+  }
 }
 
 export function ensureHostSliceSync(): void {

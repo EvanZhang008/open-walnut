@@ -57,6 +57,7 @@ import { describeRunning, liveNow, tellCutShort, watchesOn } from './left-runnin
 import { keepRunning, keptWork } from '../../lib/kept-work.js';
 import { writeMarksWhenHere } from './held-session-marks.js';
 import { rowsInCli, takeUnreadLines } from './unread-lines.js';
+import { pushHostSliceForSession } from '../host-slice-sync.js';
 import { carryPersonStop } from './person-stop.js';
 import { briefOf, hostPath, landHeldRows, releaseMoveHeld, releaseToOldSession, stashSwitchContext, takeQueuedRows, untilRowHere, writeTaskTranscript, type HeldRow } from './engine-switch-io.js';
 import { newSwitchProgress, pauseForRestart, type SwitchProgress } from './engine-switch-restart.js';
@@ -1662,6 +1663,8 @@ async function detachFailedStart(taskId: string, old: SessionRecord, newSid: str
   for (const r of await tracker.getSessionsForTask(taskId).catch(() => [] as SessionRecord[])) {
     if (r.claudeSessionId !== old.claudeSessionId && !isSupersededSession(r) && (r.claudeSessionId === newSid || (r.startedAt ?? '') >= since)) {
       await detachTaskSession(taskId, r.claudeSessionId, 'engine switch did not start').catch(() => {});
+      // The host it was to run on answers for this server while it is away: it is told whose the task is again.
+      pushHostSliceForSession(r.claudeSessionId);
     }
   }
 }
@@ -1682,6 +1685,8 @@ async function restore(taskId: string, old: SessionRecord, newSid: string | unde
   await tm.linkSession(taskId, old.claudeSessionId).catch((err: unknown) => log.session.warn('engine switch: relinking the old session failed', {
     taskId, sessionId: old.claudeSessionId, error: err instanceof Error ? err.message : String(err),
   }));
+  // Its host was told it is replaced (endReplacedSession): it is the task's again.
+  pushHostSliceForSession(old.claudeSessionId);
   // The old session's delivery outlives this run: it never carries the run's link wait.
   await noLinkWait(async () => {
     // The switch's transit goes back (a put that fails leaves it to the sweep, which puts it here).

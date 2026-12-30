@@ -78,6 +78,11 @@ const W = vi.hoisted(() => {
     stopAnswer: null as Promise<Record<string, unknown>> | null,
     /** The old sessions' own transcript files, by session (unread-lines.ts reads their end). */
     transcripts: {} as Record<string, string>,
+    /** What a host's server wrote into a session (its stream file), and the pictures that lie on that host. */
+    streams: {} as Record<string, string>,
+    /** What the old session's host was told of it, in order: replaced (archived), or the task's again. */
+    hostTold: [] as Array<{ sid: string; archived: boolean }>,
+    pictures: {} as Record<string, Buffer>,
     /** What the owner does as a stop is asked, before the CLI ends. */
     onStop: null as ((sid: string) => Promise<unknown>) | null,
     /** Sessions that went back in place and wrote no line since: the point each went back to (copy-source.ts pendingCutOf). */
@@ -110,6 +115,16 @@ vi.mock('../../../src/core/sessions/task-dir-place.js', () => ({
   },
 }));
 // Both hosts' folders are on this machine: making one is a local mkdir, never an ssh.
+vi.mock('../../../src/core/host-slice-sync.js', async (orig) => ({
+  ...(await orig<typeof import('../../../src/core/host-slice-sync.js')>()),
+  takeSessionFromHostCopy: async (sid: string) => {
+    const { getSessionByClaudeId } = await import('../../../src/core/session-tracker.js');
+    await new Promise((r) => { setImmediate(r); });
+    W.hostTold.push({ sid, archived: (await getSessionByClaudeId(sid))?.archived === true });
+    return true;
+  },
+  pushHostSliceForSession: (sid: string) => { W.hostTold.push({ sid, archived: false }); },
+}));
 vi.mock('../../../src/core/sessions/ensure-cwd.js', () => ({
   ensureCwd: async (cwd: string) => {
     if (!cwd.startsWith(W.root)) throw new Error('outside the test root: ' + cwd);
@@ -122,7 +137,7 @@ vi.mock('../../../src/core/daemon-file-reader.js', () => {
     DaemonNeedsUpgradeError: class extends Error {},
     DaemonFileReader: class {
       constructor(private host: string) {}
-      private kept(p: string) { return W.transcripts[p.split('/').pop()!.replace('.jsonl', '')]; }
+      private kept(p: string) { return (p.includes('streams/') ? W.streams : W.transcripts)[p.split('/').pop()!.replace('.jsonl', '')]; }
       async stat(p: string) { const t = this.kept(p); return t === undefined ? null : { mtimeMs: 1, size: Buffer.byteLength(t) }; }
       async readFileRangeBuffer(p: string, start: number) { const b = Buffer.from(this.kept(p) ?? ''); return { buf: b.subarray(start), fileSize: b.length }; }
       async writeFile(p: string, content: string) {
@@ -141,7 +156,7 @@ vi.mock('../../../src/core/daemon-file-reader.js', () => {
         if (!f.startsWith(W.root)) throw new Error('outside the test root');
         (await import('node:fs')).rmSync(f, { recursive: true, force: true });
       }
-      async readFileBytes() { return null; }
+      async readFileBytes(p: string) { return W.pictures[p] ?? null; }
       async gitFileShow(cwd: string, p: string, sha: string) {
         const { execFileSync: run } = await import('node:child_process');
         const rel = (await import('node:path')).relative(cwd, p);
@@ -368,7 +383,7 @@ beforeEach(async () => {
   __setOwnerViewForTesting(async (rec) => W.owner.get(rec.claudeSessionId) ?? null);
   W.starts.length = 0; W.stops.length = 0; W.failStart = false; W.failWith = null; W.stopAtStart = false; W.history = {}; W.changes = []; W.changesFail = false; W.packs = []; W.lacks = []; W.gate = null; W.failList = false; W.failApply = false; W.failTranscript = false;
   // Claude Code's own records are a describe of their own: elsewhere a move carries the work and the conversation as text.
-  W.claudeVersion = null; W.experimental = { move_carries_engine_data: false }; W.wentBack = {}; W.stopAnswer = null; W.transcripts = {}; W.onStop = null;
+  W.claudeVersion = null; W.experimental = { move_carries_engine_data: false }; W.wentBack = {}; W.stopAnswer = null; W.transcripts = {}; W.streams = {}; W.pictures = {}; W.hostTold = []; W.onStop = null;
   await mutateStore((st) => { st.queues = {}; }, false, true);
   _resetSwitchFlightForTesting();
   __setTransferConnectionResolverForTesting(async (host) => (W.homes[host] ? [daemonFor(host)] : []));
@@ -1452,6 +1467,18 @@ describe('task_move', () => {
     expect((await getStore()).queues[sid]).toMatchObject([{ id: row.id, status: 'pending' }]);
   }, 120_000);
 
+  // 2026-12-30: the server restarted a minute after a move; the old host still held a copy that gave the task
+  // its old session, and started that session again with a message sent to the task.
+  it('the old host is told its session is replaced before that session is stopped, and told again when the move fails', async () => {
+    const { taskId, sid } = await taskInSharedCheckout();
+    let atStop: typeof W.hostTold | null = null;
+    W.onStop = async () => { atStop ??= [...W.hostTold]; };
+    W.failStart = true;
+    await expect(requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test' })).rejects.toThrow();
+    expect(atStop).toEqual([{ sid, archived: true }]);
+    expect(W.hostTold.at(-1)).toEqual({ sid, archived: false });
+  }, 120_000);
+
   it('a row that lands on the old session after the move goes to the new one', async () => {
     const { taskId, sid } = await taskInSharedCheckout();
     const res = await requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test' });
@@ -1476,12 +1503,12 @@ describe('task_move', () => {
     it('written by its host, on no queue of Walnut: goes to the new session, once, with its sender', async () => {
       const { taskId, sid } = await taskInSharedCheckout();
       // As a move left it: the turn under way took two lines, the next came, the stop wrote its marker after it.
-      W.transcripts[sid] = file(op('enqueue', -9, 'Mark TERN'), op('dequeue', -8), user('Mark TERN', -8), said('ok', -7),
+      W.transcripts[sid] = file(op('enqueue', -9, 'water the garden beds'), op('dequeue', -8), user('water the garden beds', -8), said('ok', -7),
         op('enqueue', -6, NOTE), op('enqueue', -5, WORDS), user(CUT, -4));
       const res = await move(taskId);
       expect(await all('OSPREY')).toMatchObject([{ sid: res.sessionId, status: 'pending', sentBy: 'agent' }]);
       expect(await all('plover')).toMatchObject([{ sid: res.sessionId, status: 'pending', sentBy: 'person' }]);
-      expect(await all('TERN')).toEqual([]);
+      expect(await all('water the garden beds')).toEqual([]);
     }, 120_000);
 
     it.each([
@@ -1511,6 +1538,133 @@ describe('task_move', () => {
       expect(await all('OSPREY')).toMatchObject([{ sid, status: 'pending' }]);
     }, 120_000);
 
+    // A message with a picture is logged with no words at all, whoever wrote it.
+    const PICTURE = '/home/sam/.open-walnut/images/1700000000000-ab12cd34.png';
+    const SHOT = `[Images attached \u2014 use the Read tool to view them]\n- ${PICTURE}\n\n`;
+    const mark = (id: string, s: number, text: string, delivery: string | undefined = 'ordered') => ({
+      type: 'user', subtype: 'walnut-injected', walnutMessageId: id, timestamp: at(s), message: { role: 'user', content: text }, ...(delivery ? { walnutDelivery: delivery } : {}),
+    });
+
+    /** The check a move off `cloud` runs once the old session is stopped: the rows it puts on their way. */
+    const offCloud = async (move = true) => {
+      const { takeUnreadLines } = await import('../../../src/core/sessions/unread-lines.js');
+      const old = { claudeSessionId: 'cloud-sid', host: 'cloud', cwd: '/home/sam/marina', engine: 'claude' } as never;
+      const rows = await takeUnreadLines(old, { id: 'es-off-cloud', at: at(-4), ...(move ? { move } : {}) } as never, []);
+      expect((await getStore()).transit?.['es-off-cloud']?.rows.map((r) => r.id)).toEqual(rows.map((r) => r.id));
+      return rows;
+    };
+
+    it('a picture alone, written by its host, goes with the picture itself', async () => {
+      W.transcripts['cloud-sid'] = file(op('enqueue', -5), user(CUT, -4));
+      W.streams['cloud-sid'] = file(mark('m-shot', -5, SHOT));
+      W.pictures[PICTURE] = Buffer.from('89504e470d0a1a0a', 'hex');
+      const [row, ...more] = await offCloud();
+      expect(more).toEqual([]);
+      expect(row).toMatchObject({ status: 'pending', sentBy: 'person' });
+      const kept = /^- (\/.+\.png)$/m.exec(row!.message)![1]!;
+      expect(kept).not.toBe(PICTURE);
+      expect(fs.readFileSync(kept)).toEqual(W.pictures[PICTURE]);
+    });
+
+    it('a picture that is gone from its host: the message goes, and says where the picture was', async () => {
+      W.transcripts['cloud-sid'] = file(op('enqueue', -5), user(CUT, -4));
+      W.streams['cloud-sid'] = file(mark('m-shot', -5, `${SHOT}${WORDS}`));
+      const [row, ...more] = await offCloud();
+      expect(more).toEqual([]);
+      expect(row!.message).toContain(`- ${PICTURE} (could not be copied to this host: `);
+      expect(row!.message).toMatch(/left at this path on cloud; no such file there any more\)/);
+      expect(row!.message).toContain(WORDS);
+    });
+
+    it('a picture of this machine\'s own store is left for the send that takes it to the new host', async () => {
+      const mine = path.join(W.root, 'own-1700000000001.png');
+      fs.writeFileSync(mine, 'png');
+      W.transcripts['cloud-sid'] = file(op('enqueue', -5), user(CUT, -4));
+      W.streams['cloud-sid'] = file(mark('m-shot', -5, SHOT.replace(PICTURE, mine)));
+      expect((await offCloud()).map((r) => r.message)).toEqual([SHOT.replace(PICTURE, mine)]);
+    });
+
+    it('a switch of engine in place leaves the picture where it is', async () => {
+      W.transcripts['cloud-sid'] = file(op('enqueue', -5), user(CUT, -4));
+      W.streams['cloud-sid'] = file(mark('m-shot', -5, SHOT));
+      expect((await offCloud(false)).map((r) => r.message)).toEqual([SHOT]);
+    });
+
+    it.each([['marked by its host', true], ['on a host whose server marks nothing', false]])('a picture of a row in Walnut\'s own queue, %s: that row goes on, once', async (_name, marked) => {
+      const { taskId, sid } = await taskInSharedCheckout();
+      W.transcripts[sid] = file(op('enqueue', -6), user(CUT, -4));
+      if (marked) W.streams[sid] = file(mark('qm-own', -6, SHOT));
+      await mutateStore((s) => {
+        s.queues[sid] = [{ id: 'qm-own', sessionId: sid, message: SHOT, status: 'processing', sentBy: 'person', enqueuedAt: at(-6) } as never];
+      }, true, true);
+      const { parkMessages, getQueue } = await import('../../../src/core/session-message-queue.js');
+      const { STOP_PARKED_REASON } = await import('../../../src/core/relay-fates.js');
+      W.onStop = async () => parkMessages(await getQueue(sid), STOP_PARKED_REASON, true);
+      const res = await move(taskId, 'now');
+      expect(await all('Images attached')).toMatchObject([{ sid: res.sessionId, id: 'qm-own', status: 'pending' }]);
+      expect(await all('message-not-carried')).toEqual([]);
+    }, 120_000);
+
+    it('one whose words are nowhere: the new session is told, so a person reads that it did not arrive', async () => {
+      const { taskId, sid } = await taskInSharedCheckout();
+      W.transcripts[sid] = file(op('enqueue', -5), user(CUT, -4));
+      const res = await move(taskId);
+      expect(await all('message-not-carried')).toMatchObject([{ sid: res.sessionId, status: 'pending', sentBy: 'agent' }]);
+      expect((await getStore()).queues[res.sessionId!]!.map((r) => r.message).join()).toMatch(/did not arrive, and ask them to send it again/);
+    }, 120_000);
+
+    it('one the CLI was stopped before it logged goes on too', async () => {
+      const { taskId, sid } = await taskInSharedCheckout();
+      W.transcripts[sid] = file(op('enqueue', -9, 'water the garden beds'), op('dequeue', -8), user('water the garden beds', -8), said('ok', -7));
+      W.streams[sid] = file(mark('m-1', -9, 'water the garden beds'), mark('m-2', -1, WORDS));
+      const res = await move(taskId);
+      expect(await all('plover')).toMatchObject([{ sid: res.sessionId, sentBy: 'person' }]);
+      expect(await all('water the garden beds')).toEqual([]);
+    }, 120_000);
+
+    it('a mark never sends again what the CLI read, however the CLI logged it', async () => {
+      const { unreadLines, writtenMarks } = await import('../../../src/core/sessions/unread-lines.js');
+      const look = (rows: unknown[], marks: unknown[]) => {
+        const r = unreadLines(rows as never, { marks: writtenMarks(file(...marks)) });
+        return [...r.lines.map((l) => l.text), ...r.lost.map(() => 'LOST')];
+      };
+      const blocks = (text: string, s: number) => ({ ...user('', s), message: { role: 'user', content: [{ type: 'image' }, { type: 'text', text: `${text}\n[a hint]` }] } });
+      const absorbed = { type: 'attachment', timestamp: at(-5), attachment: { type: 'queued_command', prompt: [{ type: 'image' }, { type: 'text', text: `${SHOT}one` }] } };
+      const one = mark('m-1', -9, `${SHOT}one`);
+      const two = mark('m-2', -6, `${SHOT}two`);
+      // As its own prompt; into a running turn, its removal logged with its words, or with none (an older CLI).
+      expect(look([op('enqueue', -9), op('dequeue', -8), blocks(`${SHOT}one`, -8)], [one])).toEqual([]);
+      expect(look([op('enqueue', -9), op('remove', -5, `${SHOT}one\n[a hint]`), absorbed], [one])).toEqual([]);
+      expect(look([op('enqueue', -9), op('remove', -5), absorbed], [one])).toEqual([]);
+      // The first was read, the second not: only the second goes, by either way of taking the first.
+      expect(look([op('enqueue', -9), op('dequeue', -8), blocks(`${SHOT}one`, -8), op('enqueue', -6)], [one, two])).toEqual([`${SHOT}two`]);
+      expect(look([op('enqueue', -9), op('enqueue', -6), op('remove', -5), absorbed], [one, two])).toEqual([`${SHOT}two`]);
+      // The host's copy of a picture lies elsewhere than the file the sender's words name.
+      const there = SHOT.replace('/home/sam/.open-walnut/images/', '/tmp/open-walnut-images/');
+      const absorbedThere = { type: 'attachment', timestamp: at(-5), attachment: { type: 'queued_command', prompt: [{ type: 'image' }, { type: 'text', text: `${there}one` }] } };
+      expect(look([op('enqueue', -9), op('dequeue', -8), blocks(`${there}one`, -8)], [one])).toEqual([]);
+      for (const words of [`${there}one`, undefined]) {
+        expect(look([op('enqueue', -9), op('remove', -5, words), absorbedThere], [one])).toEqual([]);
+        // The same with no mark (an older server of the host, or one past the end read).
+        expect(look([op('enqueue', -9), op('remove', -5, words), absorbedThere], [])).toEqual([]);
+      }
+      // One read, the next dropped on purpose; an old one read, and two written at once and never read.
+      expect(look([op('enqueue', -9), op('dequeue', -8), blocks(`${there}one`, -8), op('enqueue', -6), op('remove', -5)], [one, two])).toEqual([]);
+      const three = { ...mark('m-3', -6, `${SHOT}three`), timestamp: two.timestamp };
+      expect(look([op('enqueue', -9), op('dequeue', -8), blocks(`${there}one`, -8), op('enqueue', -6), op('enqueue', -6)], [one, two, three])).toEqual([`${SHOT}two`, `${SHOT}three`]);
+      // A command, written in its own form; a line the server marked after its write; one from before a later line was logged.
+      expect(look([op('enqueue', -9, '/status now'), op('dequeue', -8), user('<command-name>/status</command-name>', -8)], [mark('m-1', -9, '/status')])).toEqual([]);
+      expect(look([op('enqueue', -9, 'one'), op('dequeue', -8), user('one', -8)], [mark('m-1', -9, 'one'), mark('m-2', -1, 'as given', '')])).toEqual([]);
+      expect(look([op('enqueue', -3, 'one'), op('dequeue', -2), user('one', -2)], [mark('m-0', -90, 'of a process long gone'), mark('m-1', -3, 'one')])).toEqual([]);
+      // Read, though the log keeps no queue line of it; the removal of a line from before the end that was read.
+      expect(look([op('enqueue', -9, 'one'), op('dequeue', -8), user('one', -8), user('two', -4)], [mark('m-1', -9, 'one'), mark('m-2', -5, 'two')])).toEqual([]);
+      expect(look([op('enqueue', -6), op('remove', -5, 'words of an older line')], [two])).toEqual([`${SHOT}two`]);
+      // Several messages in one write, one of them a picture.
+      expect(look([op('enqueue', -9)], [mark('m-1', -9, 'words'), { ...one, walnutMessageId: 'm-2' }]).sort()).toEqual([`${SHOT}one`, 'words'].sort());
+      // The end of a log that shows neither a prompt nor a queue proves nothing.
+      expect(look([said('ok', -7)], [one])).toEqual([]);
+    });
+
     it('is told apart from every line that was read, or dropped on purpose', async () => {
       const { unreadLines } = await import('../../../src/core/sessions/unread-lines.js');
       const words = (rows: unknown[], o?: { after?: number; cutAt?: number }) => unreadLines(rows as never, o).lines.map((l) => l.text);
@@ -1531,7 +1685,7 @@ describe('task_move', () => {
       expect(words([op('enqueue', -9, 'one'), op('enqueue', -2, 'two')], { after: Date.now() - 5_000 })).toEqual(['two']);
       expect(words([op('enqueue', -99, 'old'), op('enqueue', -9, 'one'), op('dequeue', -8), user('one', -7), said('ok', -6), op('enqueue', -5, 'two')])).toEqual(['two']);
       // The CLI's own note, and a picture's line, which is logged with no words.
-      expect(unreadLines([op('enqueue', -3, '<task-notification>done</task-notification>'), op('enqueue', -2)] as never)).toEqual({ lines: [], lost: 1 });
+      expect(unreadLines([op('enqueue', -3, '<task-notification>done</task-notification>'), op('enqueue', -2)] as never)).toEqual({ lines: [], lost: [expect.any(String)] });
     });
   });
 
