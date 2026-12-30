@@ -431,3 +431,38 @@ test('renamed in the tree right after typing, and typed on while the move is out
   await expect(editor(page)).toContainText('Before the move and during it')
   expect(await readNote(request, untitled), 'nothing made the old file again').toBeNull()
 })
+
+test('New note never takes the name a note is being renamed from: the words of each stay in its own file', async ({ page, request }) => {
+  await openNotes(page)
+  const text = async (p: string) => (await readNote(request, p))?.replace(/^---[\s\S]*?---\n/, '').trim()
+  const press = () => page.getByTitle('New note', { exact: true }).click()
+  const title = `Leaving ${STAMP}`
+  made.add(`${title}.md`)
+  // The server moves the file at once, and its answer is late.
+  let answer!: () => void
+  const late = new Promise<void>((resolve) => { answer = resolve })
+  await page.route('**/api/notes-v2/move', async (route) => {
+    const moved = await route.fetch()
+    await late
+    await route.fulfill({ response: moved })
+  }, { times: 1 })
+  const first = await newNote(page, press)
+  await expect(editor(page)).toBeFocused()
+  await page.keyboard.type(title)
+  await expect.poll(() => text(`${title}.md`), { timeout: 20_000 }).toBe(title)
+
+  const second = await newNote(page, press)
+  await expect(treeRow(page, second)).toBeVisible()
+  await expect(treeRow(page, first), 'the list has no such note any more').toHaveCount(0)
+  const third = await newNote(page, press)
+  expect.soft(third).not.toBe(first)
+  await expect(editor(page)).toBeFocused()
+  const words = `Arriving ${STAMP}`
+  made.add(`${words}.md`)
+  await page.keyboard.type(words)
+  await expect(editor(page)).toHaveText(words)
+  answer()
+  await expect.poll(() => text(`${words}.md`), { timeout: 20_000 }).toBe(words)
+  expect(await text(`${title}.md`)).toBe(title)
+  await expect.poll(() => openPath(page)).toBe(`${words}.md`)
+})

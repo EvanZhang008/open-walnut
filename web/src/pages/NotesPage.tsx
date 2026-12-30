@@ -1005,9 +1005,19 @@ export function NotesPage() {
   const newNotesRef = useRef(new Set<string>());
   /** Names New note picked and whose file was not made here, each with how to make the note at another (`nameTaken`). */
   const pickedNamesRef = useRef(new Map<string, () => void>());
+  /**
+   * Names whose note is being renamed. Its file may be gone from there, and from the list, before the answer; until
+   * then the page takes the note at that name for the one renamed, so no other note may get it.
+   */
+  const leavingNamesRef = useRef(new Set<string>());
+  const whileLeaving = async <T,>(from: string, rename: () => Promise<T>): Promise<T> => {
+    const first = !leavingNamesRef.current.has(from);
+    leavingNamesRef.current.add(from);
+    try { return await rename(); } finally { if (first) leavingNamesRef.current.delete(from); }
+  };
   /** The list can be behind: a name is also taken by a note open here, and by one whose words this page still holds. */
   const pickNewPath = useLeanCallback((folder: string) => {
-    const free = pickUntitledPath(folder, [...untitledRef.current, ...newNotesRef.current, ...tabs.map((t) => t.path), ...unsavedNotesUnder('')]);
+    const free = pickUntitledPath(folder, [...untitledRef.current, ...newNotesRef.current, ...leavingNamesRef.current, ...tabs.map((t) => t.path), ...unsavedNotesUnder('')]);
     newNotesRef.current.add(free);
     return free;
   }, []);
@@ -1088,7 +1098,7 @@ export function NotesPage() {
 
   // An auto-named note follows its title: renamed in place, so the editor, its caret
   // and its unsaved text carry on under the new name (useNoteContent.renameOpenNote).
-  const renameAutoNamed = useLeanCallback((from: string, to: string) => renameOpenNote(
+  const renameAutoNamed = useLeanCallback(async (from: string, to: string) => (leavingNamesRef.current.has(to) ? 'busy' : whileLeaving(from, () => renameOpenNote(
     from,
     to,
     () => moveNote(from, to),
@@ -1098,7 +1108,7 @@ export function NotesPage() {
       pushRecent(moved);
       void refreshTree();
     },
-  ), [renameOpenNote, retargetTab, refreshTree]);
+  ))), [renameOpenNote, retargetTab, refreshTree]);
   const handleAutoNameFailed = useLeanCallback((from: string, to: string, err: unknown) => {
     // Most likely the name was taken since the tree loaded: a fresh tree picks the next free one.
     log.warn('notes', 'Naming a note after its title failed', { from, to, error: err instanceof Error ? err.message : String(err) });
@@ -1158,7 +1168,7 @@ export function NotesPage() {
   // Renamed/moved from the tree: a name the user gave (or a place they chose) ends
   // the note's auto-naming; its open tab follows (retargetTab).
   const handleRenameNote = useLeanCallback(
-    async (from: string, to: string) => {
+    (from: string, to: string) => whileLeaving(from, async () => {
       forgetAutoName(from);
       // The note open in the editor moves in place, as an auto-named one does: what is typed, before the
       // move or during it, stays in the editor and is saved at the new path, never at the old one
@@ -1170,7 +1180,7 @@ export function NotesPage() {
       await renameNote(from, to);
       moveUnsavedText(from, to);
       retargetTab(from, to);
-    },
+    }),
     [renameNote, renameOpenNote, refreshTree, retargetTab],
   );
 
