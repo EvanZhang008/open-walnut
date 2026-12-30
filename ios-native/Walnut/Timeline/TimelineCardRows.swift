@@ -140,7 +140,8 @@ extension TimelineRowBuilder {
         let undoable = keys.undoable.contains(TimelineCards.foldKey(fact.threadId, answer?.key))
         let key: TimelineCardFoot.Key = asks != nil ? (keys.acksDecisions ? .acknowledgeDecision : .none)
             : answer?.decides == true && undoable ? .undo : !takesWords ? .openThread
-            : answer?.ackAt.map { .acknowledge(at: $0) } ?? (undoable ? .undo : .none)
+            // His answer to its question handled these words too.
+            : (answer?.choice?.word == nil ? answer?.ackAt : nil).map { .acknowledge(at: $0) } ?? (undoable ? .undo : .none)
         let foot = TimelineCardFoot(
             card: place.id, threadId: fact.threadId, title: fact.title, answer: answer?.key,
             line: note ?? Self.clock(message.createdAt), draftKey: keys.draftKey(fact.threadId, answer?.key),

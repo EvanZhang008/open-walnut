@@ -256,6 +256,11 @@ final class TimelineCardsTests: XCTestCase {
         XCTAssertEqual(after.first { $0.card != nil }?.card?.greyed, true)
         XCTAssertNil(after.compactMap(\.cardFoot).first?.asks)
         XCTAssertEqual(after.compactMap(\.cardFoot).first?.takesWords, true)
+        // The same words still unread for the server: his answer read them, so nothing asks him to acknowledge them.
+        var unread = drawn
+        unread.answers[0].ackAt = at
+        let once = await rows(input([both], cards: TimelineCards(taskId: "t1", facts: [tiles: unread])))
+        XCTAssertEqual(once.compactMap(\.cardFoot).first?.key, TimelineCardFoot.Key.none)
     }
 
     func testTheBoxAndItsAcknowledgeStandOnOneRowOf375Points() {
