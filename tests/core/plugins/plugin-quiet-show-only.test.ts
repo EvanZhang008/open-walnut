@@ -11,7 +11,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('plugin-quiet-sho
 const flags = { focus_workspace: true }
 vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: async () => ({ experimental: { ...flags } }) }))
 vi.mock('../../../src/core/task-manager.js', () => ({
-  getTask: async (id: string) => ({ id, title: id === 'task-a' ? 'Question bank practice' : 'Other' }),
+  getTask: async (id: string) => ({ id, title: id === 'task-a' ? 'Repaint the shed' : 'Other' }),
   scopeTaskLookup: () => () => undefined,
 }))
 
@@ -43,7 +43,7 @@ describe('quiet.set showOnly', () => {
     const until = Date.now() + 25 * 60_000
     const p = plugin()
     await p.quiet.set({ reason: 'Focus block', until, allowTasks: ['task-a'], showOnly: true })
-    expect(await getActiveFocus()).toMatchObject({ name: 'Question bank practice', scope: { tasks: ['task-a'] }, until, by: 'block' })
+    expect(await getActiveFocus()).toMatchObject({ name: 'Repaint the shed', scope: { tasks: ['task-a'] }, until, by: 'block' })
     expect((await getQuiet()).holds.map((h) => h.source).sort()).toEqual(['focus-space', 'plugin:walnut-rhythm'])
     await p.quiet.clear()
     expect(await getActiveFocus()).toBeNull()
@@ -74,15 +74,15 @@ describe('quiet.set showOnly', () => {
     expect((await getQuiet()).holds[0].scope).toEqual({ tasks: ['task-a'] })
   })
 
-  // 2026-11-21 review: any plugin's clear, or an old generation disposed after a reload, ended
-  // Rhythm's block focus while its scoped hold stayed.
+  // Only the plugin run that owns a block focus may end it: another plugin's clear, or an old
+  // generation disposed after a reload, must not end it while its scoped hold stays.
   it('another plugin\'s quiet, or an older generation\'s end, leaves the block focus alone', async () => {
     const old = plugin()
     await old.quiet.set({ reason: 'Focus block', allowTasks: ['task-a'], showOnly: true })
     const fresh = plugin()
     await fresh.quiet.set({ reason: 'Focus block', allowTasks: ['task-a'], showOnly: true })
     await old.dispose()
-    expect(await getActiveFocus()).toMatchObject({ by: 'block', name: 'Question bank practice' })
+    expect(await getActiveFocus()).toMatchObject({ by: 'block', name: 'Repaint the shed' })
 
     const other = plugin('walnut-mail')
     await other.quiet.set({ reason: 'Inbox zero' })
@@ -94,14 +94,14 @@ describe('quiet.set showOnly', () => {
   })
 
   it('a block an earlier run of the plugin left (a restart) ends with the new run\'s clear', async () => {
-    await enterFocus({ scope: { tasks: ['task-a'] }, name: 'Question bank practice', by: 'block', owner: 'walnut-rhythm#999' })
+    await enterFocus({ scope: { tasks: ['task-a'] }, name: 'Repaint the shed', by: 'block', owner: 'walnut-rhythm#999' })
     const run = plugin()
     await run.quiet.clear()
     expect(await getActiveFocus()).toBeNull()
   })
 
   it('another plugin never ends a block left by an earlier run of Rhythm', async () => {
-    await enterFocus({ scope: { tasks: ['task-a'] }, name: 'Question bank practice', by: 'block', owner: 'walnut-rhythm#999' })
+    await enterFocus({ scope: { tasks: ['task-a'] }, name: 'Repaint the shed', by: 'block', owner: 'walnut-rhythm#999' })
     await plugin('walnut-mail').quiet.clear()
     expect(await getActiveFocus()).toMatchObject({ by: 'block', owner: 'walnut-rhythm#999' })
   })

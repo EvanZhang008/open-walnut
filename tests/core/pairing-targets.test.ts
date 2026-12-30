@@ -1,8 +1,7 @@
 /**
- * Pairing-target resolution — the QR must never point a phone at loopback.
- * Regression guard for 2026-07-28: a scanned QR carried
- * `server=http://localhost:3456`, which on the phone resolves to the phone
- * itself, so the iOS app could never connect.
+ * Pairing-target resolution: the QR must never point a phone at loopback.
+ * A QR carrying `server=http://localhost:3456` resolves to the phone itself
+ * when scanned, so the iOS app could never connect.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import os from 'node:os'
@@ -47,11 +46,11 @@ describe('isLoopbackOrigin', () => {
 describe('detectLanAddress', () => {
   it('prefers a physical en* interface over VPN/virtual ones', () => {
     mockIfaces({
-      utun1000: [{ address: '11.113.5.186', family: 'IPv4', internal: false }],
+      utun3: [{ address: '203.0.113.10', family: 'IPv4', internal: false }],
       en0: [{ address: '192.168.1.20', family: 'IPv4', internal: false }],
     })
-    // 11.x is RFC1918 (10/8 only covers 10.x) — so utun's address here is
-    // public and rejected anyway; the point is en0 wins when both qualify.
+    // 203.0.113.x is a documentation range outside RFC1918, so the utun
+    // address is rejected and en0 is the only candidate.
     expect(detectLanAddress()).toBe('192.168.1.20')
   })
 
@@ -68,8 +67,8 @@ describe('detectLanAddress', () => {
       lo0: [{ address: '127.0.0.1', family: 'IPv4', internal: true }],
       en0: [
         { address: 'fe80::1', family: 'IPv6', internal: false },
-        // 192.0.0.2 is NOT private (only 192.168/16 is) — the real address
-        // this Mac reported, which is why LAN pairing must degrade to Cloud.
+        // 192.0.0.2 is NOT private (only 192.168/16 is): 192.0.0.0/24 is
+        // reserved by IETF, so LAN pairing must degrade to Cloud.
         { address: '192.0.0.2', family: 'IPv4', internal: false },
         { address: '169.254.10.1', family: 'IPv4', internal: false },
         { address: '100.64.0.1', family: 'IPv4', internal: false },

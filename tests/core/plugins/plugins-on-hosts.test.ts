@@ -14,30 +14,30 @@ import { placePlugin, type PlacementHost } from '../../../src/core/plugins/plugi
 
 const hosts: PlacementHost[] = [
   { host: '__local__', local: true, tags: ['linux', 'cloud', 'always-on'] },
-  { host: 'evans-mac', local: false, tags: ['macos', 'ios'] },
-  { host: 'olddev', local: false, tags: ['linux'] },
+  { host: 'box-one', local: false, tags: ['macos', 'ios'] },
+  { host: 'box-two', local: false, tags: ['linux'] },
 ]
 const on = (id: string, name: string, requires: string[], jobsOn?: string): PluginOnHosts => ({
-  id, name, ...(jobsOn ? { jobsOn } : {}), placement: placePlugin({ id, requires }, jobsOn, hosts, { formerLeader: 'evans-mac' }),
+  id, name, ...(jobsOn ? { jobsOn } : {}), placement: placePlugin({ id, requires }, jobsOn, hosts, { formerLeader: 'box-one' }),
 })
-const plugins = [on('calendar', 'Calendar', ['macos']), on('mail', 'Mail', []), on('notes-import', 'Notes import', [], 'olddev')]
+const plugins = [on('calendar', 'Calendar', ['macos']), on('mail', 'Mail', []), on('notes-import', 'Notes import', [], 'box-two')]
 
 describe('the plugins in a machine\'s description', () => {
   it('the leader names every plugin it runs, and why one does not belong there', () => {
     const [line] = pluginLinesFor('__local__', plugins)
-    expect(line).toBe('Plugins whose backend this server runs here: Calendar (It needs macos; this machine lacks macos: it runs on evans-mac, where Walnut ran before the switch); '
-      + 'Mail; Notes import (its background jobs run on olddev).')
+    expect(line).toBe('Plugins whose backend this server runs here: Calendar (It needs macos; this machine lacks macos: it runs on box-one, where Walnut ran before the switch); '
+      + 'Mail; Notes import (its background jobs run on box-two).')
   })
   it('never says the leader lacks a word it has or has not reported: a choice of another machine is no lack', () => {
-    const macLeader: PlacementHost[] = [{ host: '__local__', local: true, tags: ['macos'] }, { host: 'family-mac', local: false, tags: ['macos'] }]
-    const chosen: PluginOnHosts = { id: 'calendar', name: 'Calendar', jobsOn: 'family-mac', placement: placePlugin({ id: 'calendar', requires: ['macos'] }, 'family-mac', macLeader) }
-    expect(pluginLinesFor('__local__', [chosen])).toEqual(['Plugins whose backend this server runs here: Calendar (its background jobs run on family-mac).'])
+    const macLeader: PlacementHost[] = [{ host: '__local__', local: true, tags: ['macos'] }, { host: 'box-three', local: false, tags: ['macos'] }]
+    const chosen: PluginOnHosts = { id: 'calendar', name: 'Calendar', jobsOn: 'box-three', placement: placePlugin({ id: 'calendar', requires: ['macos'] }, 'box-three', macLeader) }
+    expect(pluginLinesFor('__local__', [chosen])).toEqual(['Plugins whose backend this server runs here: Calendar (its background jobs run on box-three).'])
     const unread: PluginOnHosts = { id: 'calendar', name: 'Calendar', placement: placePlugin({ id: 'calendar', requires: ['macos'] }, undefined, [{ host: '__local__', local: true, tags: [], unknown: ['system'] }]) }
     expect(pluginLinesFor('__local__', [unread])[0]).not.toContain('lacks')
   })
   it('a host names the plugins whose jobs run there and those that belong there', () => {
-    expect(pluginLinesFor('olddev', plugins)).toEqual(['Plugins whose background jobs run here: Notes import.'])
-    expect(pluginLinesFor('evans-mac', plugins)).toEqual(['Plugins that belong on this machine by what they need (their backend still runs on the leader): Calendar.'])
+    expect(pluginLinesFor('box-two', plugins)).toEqual(['Plugins whose background jobs run here: Notes import.'])
+    expect(pluginLinesFor('box-one', plugins)).toEqual(['Plugins that belong on this machine by what they need (their backend still runs on the leader): Calendar.'])
     expect(pluginLinesFor('elsewhere', plugins)).toEqual([])
   })
 })
@@ -54,9 +54,9 @@ describe('the machine that led before the switch', () => {
     fs.writeFileSync(path.join(dir, 'machine-facts-s1.json'), JSON.stringify({ v: 1, oldMachine: 'old-one', done: true }))
     const past = new Date(Date.now() - 60_000)
     fs.utimesSync(path.join(dir, 'machine-facts-s1.json'), past, past)
-    fs.writeFileSync(path.join(dir, 'machine-facts-s2.json'), JSON.stringify({ v: 1, oldMachine: 'evans-mac', done: true }))
+    fs.writeFileSync(path.join(dir, 'machine-facts-s2.json'), JSON.stringify({ v: 1, oldMachine: 'box-one', done: true }))
     fs.writeFileSync(path.join(dir, 'machine-facts-s3.json'), JSON.stringify({ v: 1, oldMachine: 'unfinished' }))
-    expect(formerLeaderHost(home)).toBe('evans-mac')
+    expect(formerLeaderHost(home)).toBe('box-one')
   })
 })
 

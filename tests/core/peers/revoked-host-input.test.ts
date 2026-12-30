@@ -32,7 +32,7 @@ const SID = 'eeeeeeee-7777-4777-8777-777777777778'
 
 const held = (seq: number): OfflineRecord => ({
   seq, at: Date.parse('2026-11-23T06:56:54.000Z'), kind: 'op', op: 'task_send',
-  args: { task: 'msjfj3no', message: `held ${seq}`, messageId: `qm-host-${seq}` }, callerSid: SID, opId: `held-${seq}`,
+  args: { task: 'mab098cd', message: `held ${seq}`, messageId: `qm-host-${seq}` }, callerSid: SID, opId: `held-${seq}`,
 } as OfflineRecord)
 
 function link(hostKey: string, journal: OfflineRecord[], asked: string[], aliases?: string[]): HandoverConnection {

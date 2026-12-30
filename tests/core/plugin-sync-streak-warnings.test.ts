@@ -1,10 +1,10 @@
 /**
  * A failing plugin sync logs one warn per streak for each kind of card, not one
- * each time the card's 60 s absorber window reopens (2026-11-15: an expired work
- * sign-in logged "sync: repeating" about 60 times an hour all morning).
+ * each time the card's 60 s absorber window reopens. Otherwise a failure that
+ * lasts, such as an expired sign-in, repeats the same warn every minute.
  *
  * The ratchet below is the class guard: a log level picked from "the card was
- * published" alone is that bug again, wherever it appears in src/.
+ * published" alone repeats the warn that way, wherever it appears in src/.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'

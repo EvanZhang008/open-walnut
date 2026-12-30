@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { _clearRelayJobsForTesting, holdRelayJob, storedVouchedJob, vouchedPluginJob } from '../../src/core/plugin-jobs/job-caller.js'
 import { createRelayHold } from '../../src/lib/relay-hold.js'
 
-const JOB = { plugin: 'ticket-investigator', job: 'poll' }
+const JOB = { plugin: 'seed-list-keeper', job: 'poll' }
 const loopback = { remoteAddress: '127.0.0.1', localPort: 3456 }
 
 function req(headers: Record<string, string | string[]>) {
@@ -16,7 +16,7 @@ function req(headers: Record<string, string | string[]>) {
 
 function selfCall(token: string | undefined, extra: Record<string, string> = {}) {
   return req({
-    'x-walnut-caller-sid': 'external', 'x-walnut-origin': 'host:devbox',
+    'x-walnut-caller-sid': 'external', 'x-walnut-origin': 'host:box-one',
     'x-walnut-plugin-id': JOB.plugin, 'x-walnut-plugin-job': JOB.job,
     ...(token ? { 'x-walnut-caller-job': token } : {}), ...extra,
   })
@@ -26,37 +26,37 @@ describe('a relayed plugin job, held for the op\'s self-calls', () => {
   afterEach(() => _clearRelayJobsForTesting())
 
   it('is read back on the self-call it was held for, for a minute', () => {
-    const t = holdRelayJob(JOB, 'devbox', 1_000)!
+    const t = holdRelayJob(JOB, 'box-one', 1_000)!
     expect(t).toMatch(/^[0-9a-f]{48}$/)
-    expect(vouchedPluginJob(selfCall(t), 2_000)).toEqual({ ...JOB, host: 'devbox' })
+    expect(vouchedPluginJob(selfCall(t), 2_000)).toEqual({ ...JOB, host: 'box-one' })
     // The labels are optional: a self-call made by an op the plugin id did not ride on still reads.
-    expect(vouchedPluginJob(req({ 'x-walnut-caller-sid': 'external', 'x-walnut-origin': 'host:devbox', 'x-walnut-caller-job': t }), 2_000)).toEqual({ ...JOB, host: 'devbox' })
+    expect(vouchedPluginJob(req({ 'x-walnut-caller-sid': 'external', 'x-walnut-origin': 'host:box-one', 'x-walnut-caller-job': t }), 2_000)).toEqual({ ...JOB, host: 'box-one' })
     expect(vouchedPluginJob(selfCall(t), 61_001)).toBeNull()
   })
 
   it('the one request reader drops the job for a call marked unproven: an outside caller, as everywhere', async () => {
     const { requestCaller } = await import('../../src/core/sessions/request-caller.js')
-    const t = holdRelayJob(JOB, 'devbox')!
-    expect(requestCaller(selfCall(t))).toMatchObject({ callerSid: 'external', callerJob: { ...JOB, host: 'devbox' } })
+    const t = holdRelayJob(JOB, 'box-one')!
+    expect(requestCaller(selfCall(t))).toMatchObject({ callerSid: 'external', callerJob: { ...JOB, host: 'box-one' } })
     const marked = requestCaller(selfCall(t, { 'x-walnut-caller-unproven': '1' }))
     expect(marked.callerUnproven).toBe(true)
     expect(marked.callerJob).toBeUndefined()
   })
 
   it('names no job for labels alone, a token nobody held, or a real one on another call', () => {
-    const t = holdRelayJob(JOB, 'devbox', 1_000)!
+    const t = holdRelayJob(JOB, 'box-one', 1_000)!
     expect(vouchedPluginJob(selfCall(undefined), 2_000)).toBeNull()
     expect(vouchedPluginJob(selfCall('f'.repeat(48)), 2_000)).toBeNull()
     expect(vouchedPluginJob(selfCall('not-a-token'), 2_000)).toBeNull()
     // Another caller: a session's sid, a plugin's server half, no caller at all.
     expect(vouchedPluginJob(selfCall(t, { 'x-walnut-caller-sid': 'sid-1' }), 2_000)).toBeNull()
-    expect(vouchedPluginJob(selfCall(t, { 'x-walnut-caller-sid': 'plugin:ticket-investigator' }), 2_000)).toBeNull()
+    expect(vouchedPluginJob(selfCall(t, { 'x-walnut-caller-sid': 'plugin:seed-list-keeper' }), 2_000)).toBeNull()
     const noSid = selfCall(t); delete (noSid.headers as Record<string, unknown>)['x-walnut-caller-sid']
     expect(vouchedPluginJob(noSid, 2_000)).toBeNull()
     // Another host's origin, this Mac's own, or a header sent twice.
-    expect(vouchedPluginJob(selfCall(t, { 'x-walnut-origin': 'host:otherbox' }), 2_000)).toBeNull()
+    expect(vouchedPluginJob(selfCall(t, { 'x-walnut-origin': 'host:box-two' }), 2_000)).toBeNull()
     expect(vouchedPluginJob(selfCall(t, { 'x-walnut-origin': '__local__' }), 2_000)).toBeNull()
-    expect(vouchedPluginJob(selfCall(t, { 'x-walnut-origin': 'host:devbox, host:devbox' }), 2_000)).toBeNull()
+    expect(vouchedPluginJob(selfCall(t, { 'x-walnut-origin': 'host:box-one, host:box-one' }), 2_000)).toBeNull()
     // Another plugin or another job named beside it.
     expect(vouchedPluginJob(selfCall(t, { 'x-walnut-plugin-id': 'other' }), 2_000)).toBeNull()
     expect(vouchedPluginJob(selfCall(t, { 'x-walnut-plugin-job': 'other' }), 2_000)).toBeNull()
@@ -65,20 +65,20 @@ describe('a relayed plugin job, held for the op\'s self-calls', () => {
   })
 
   it('holds none for a malformed job or no relaying host', () => {
-    expect(holdRelayJob(undefined, 'devbox')).toBeUndefined()
-    expect(holdRelayJob({ plugin: '', job: 'poll' }, 'devbox')).toBeUndefined()
-    expect(holdRelayJob({ plugin: 'p', job: ' ' }, 'devbox')).toBeUndefined()
-    expect(holdRelayJob({ plugin: 'p q', job: 'poll' }, 'devbox')).toBeUndefined()
-    expect(holdRelayJob({ plugin: 'p'.repeat(121), job: 'poll' }, 'devbox')).toBeUndefined()
-    expect(holdRelayJob({ plugin: 7, job: 'poll' } as never, 'devbox')).toBeUndefined()
+    expect(holdRelayJob(undefined, 'box-one')).toBeUndefined()
+    expect(holdRelayJob({ plugin: '', job: 'poll' }, 'box-one')).toBeUndefined()
+    expect(holdRelayJob({ plugin: 'p', job: ' ' }, 'box-one')).toBeUndefined()
+    expect(holdRelayJob({ plugin: 'p q', job: 'poll' }, 'box-one')).toBeUndefined()
+    expect(holdRelayJob({ plugin: 'p'.repeat(121), job: 'poll' }, 'box-one')).toBeUndefined()
+    expect(holdRelayJob({ plugin: 7, job: 'poll' } as never, 'box-one')).toBeUndefined()
     expect(holdRelayJob(JOB, '')).toBeUndefined()
   })
 
   it('a stored job reads back only whole', () => {
-    expect(storedVouchedJob({ ...JOB, host: 'devbox' })).toEqual({ ...JOB, host: 'devbox' })
+    expect(storedVouchedJob({ ...JOB, host: 'box-one' })).toEqual({ ...JOB, host: 'box-one' })
     expect(storedVouchedJob({ ...JOB })).toBeNull()
-    expect(storedVouchedJob({ plugin: 'p', job: '', host: 'devbox' })).toBeNull()
-    expect(storedVouchedJob('ticket-investigator')).toBeNull()
+    expect(storedVouchedJob({ plugin: 'p', job: '', host: 'box-one' })).toBeNull()
+    expect(storedVouchedJob('seed-list-keeper')).toBeNull()
     expect(storedVouchedJob(null)).toBeNull()
   })
 })
@@ -119,9 +119,9 @@ describe('a plugin relay never passes on a relayed call\'s tokens', () => {
     const { relayedPluginHeaders } = await import('../../src/core/plugins/plugin-http-rules.js')
     const out = relayedPluginHeaders({
       'X-Walnut-Caller-Job': 'a'.repeat(48), 'x-walnut-caller-proof': 'b'.repeat(48), 'x-walnut-caller-trigger': 'c'.repeat(48),
-      authorization: 'Bearer x', 'x-walnut-plugin-id': 'ticket-investigator', accept: 'application/json',
+      authorization: 'Bearer x', 'x-walnut-plugin-id': 'seed-list-keeper', accept: 'application/json',
     }, 'drop')
-    expect(out).toEqual({ 'x-walnut-plugin-id': 'ticket-investigator', accept: 'application/json' })
+    expect(out).toEqual({ 'x-walnut-plugin-id': 'seed-list-keeper', accept: 'application/json' })
   })
 })
 

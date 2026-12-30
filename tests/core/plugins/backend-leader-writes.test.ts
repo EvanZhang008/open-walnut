@@ -100,19 +100,19 @@ describe('the leader runs a placed plugin\'s write as that plugin', () => {
   it('tasks.create lands in the leader\'s store with the plugin as source and owner, and a repeat of the same op does not create a second task', async () => {
     const seen: Array<{ source: string; task: { id: string } }> = []
     bus.subscribe('test-observer', (e) => { seen.push({ source: e.source, task: (e.data as { task: { id: string } }).task }) }, { global: true, interest: [EventNames.TASK_CREATED] })
-    const body = { pluginId: PLUGIN, call: 'tasks.create', args: [{ title: 'Reply to the Acme invoice', project: 'Mail' }], opId: 'op-1', scope: { keepsTasks: true, syncs: false } }
+    const body = { pluginId: PLUGIN, call: 'tasks.create', args: [{ title: 'Reply about the seed list', project: 'Mail' }], opId: 'op-1', scope: { keepsTasks: true, syncs: false } }
 
     const first = await door(body)
     expect(first.status).toBe(200)
     const made = (first.json as { result: { id: string; pluginOnly?: boolean } }).result
     const stored = await getTask(made.id)
-    expect(stored.title).toBe('Reply to the Acme invoice')
+    expect(stored.title).toBe('Reply about the seed list')
     expect(stored.plugin_only).toBe(PLUGIN)
     expect(seen.map((s) => s.source)).toEqual([`plugin/${PLUGIN}`])
 
     const again = await door(body)
     expect((again.json as { result: { id: string } }).result.id).toBe(made.id)
-    expect((await listTasks()).filter((t) => t.title === 'Reply to the Acme invoice')).toHaveLength(1)
+    expect((await listTasks()).filter((t) => t.title === 'Reply about the seed list')).toHaveLength(1)
     expect(seen).toHaveLength(1)
   })
 
@@ -143,18 +143,18 @@ describe('the leader runs a placed plugin\'s write as that plugin', () => {
   })
 
   it('tasks.update and appendNote change the leader\'s task', async () => {
-    const { task } = await addTask({ title: 'Quarterly report', project: 'Mail' })
-    const updated = await door({ pluginId: PLUGIN, call: 'tasks.update', args: [task.id, { title: 'Quarterly report (final)' }], opId: 'op-u' })
+    const { task } = await addTask({ title: 'Shelf labels', project: 'Mail' })
+    const updated = await door({ pluginId: PLUGIN, call: 'tasks.update', args: [task.id, { title: 'Shelf labels (final)' }], opId: 'op-u' })
     expect(updated.status).toBe(200)
-    expect((await getTask(task.id)).title).toBe('Quarterly report (final)')
-    const noted = await door({ pluginId: PLUGIN, call: 'tasks.appendNote', args: [task.id, 'Sent to Marina'], opId: 'op-n' })
+    expect((await getTask(task.id)).title).toBe('Shelf labels (final)')
+    const noted = await door({ pluginId: PLUGIN, call: 'tasks.appendNote', args: [task.id, 'Sent to Alice'], opId: 'op-n' })
     expect(noted.status).toBe(200)
-    expect((await getTask(task.id)).note).toContain('Sent to Marina')
+    expect((await getTask(task.id)).note).toContain('Sent to Alice')
   })
 
   it('a resend after the leader restarted is answered from the applied-ops ledger: a note is appended once', async () => {
-    const { task } = await addTask({ title: 'Invoice 7', project: 'Mail' })
-    const body = { pluginId: PLUGIN, call: 'tasks.appendNote', args: [task.id, 'Paid by card'], opId: 'op-restart' }
+    const { task } = await addTask({ title: 'Rye order 7', project: 'Mail' })
+    const body = { pluginId: PLUGIN, call: 'tasks.appendNote', args: [task.id, 'Oven timer set'], opId: 'op-restart' }
     const first = await door(body)
     expect(first.status).toBe(200)
     await vi.waitFor(async () => {
@@ -165,7 +165,7 @@ describe('the leader runs a placed plugin\'s write as that plugin', () => {
     _resetBackendWritesForTesting()
     const again = await door(body)
     expect(again).toEqual(first)
-    expect(((await getTask(task.id)).note ?? '').split('Paid by card').length - 1).toBe(1)
+    expect(((await getTask(task.id)).note ?? '').split('Oven timer set').length - 1).toBe(1)
     // Its status reads as done from the ledger too.
     const status = await answerBackendLeader(HOST, 'POST', '/plugin-backend/write/status', async () => ({ pluginId: PLUGIN, call: 'tasks.appendNote', opId: 'op-restart' }))
     expect(status.json).toMatchObject({ state: 'done' })
@@ -173,7 +173,7 @@ describe('the leader runs a placed plugin\'s write as that plugin', () => {
 
   it('a write still running when the leader stopped is marked cut: the resend to the next leader is refused, its status says so, and the note is appended once', async () => {
     const { markOpsCutByStop } = await import('../../../src/core/offline-merge/ledger.js')
-    const { task } = await addTask({ title: 'Invoice 9', project: 'Mail' })
+    const { task } = await addTask({ title: 'Seed list 9', project: 'Mail' })
     const table = PLUGIN_WRITES as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>
     const original = table['tasks.appendNote']!
     let release!: () => void
@@ -181,9 +181,9 @@ describe('the leader runs a placed plugin\'s write as that plugin', () => {
     // It appends, then waits before it answers: the stop cuts it there.
     table['tasks.appendNote'] = async (...a: unknown[]) => { const out = await original(...a); await held; return out }
     try {
-      const body = { pluginId: PLUGIN, call: 'tasks.appendNote', args: [task.id, 'Paid in cash'], opId: 'op-cut' }
+      const body = { pluginId: PLUGIN, call: 'tasks.appendNote', args: [task.id, 'Beds watered'], opId: 'op-cut' }
       void door(body)
-      await vi.waitFor(async () => expect((await getTask(task.id)).note ?? '').toContain('Paid in cash'))
+      await vi.waitFor(async () => expect((await getTask(task.id)).note ?? '').toContain('Beds watered'))
       expect(markOpsCutByStop().marked).toBe(1)
       // The next leader: nothing of this one's memory.
       _resetBackendWritesForTesting()
@@ -193,7 +193,7 @@ describe('the leader runs a placed plugin\'s write as that plugin', () => {
       expect(again.json).toMatchObject({ code: 'op_cut_by_restart' })
       const status = await answerBackendLeader(HOST, 'POST', '/plugin-backend/write/status', async () => ({ pluginId: PLUGIN, call: 'tasks.appendNote', opId: 'op-cut' }))
       expect(status.json).toMatchObject({ state: 'done', answer: { status: 409, json: { code: 'op_cut_by_restart' } } })
-      expect(((await getTask(task.id)).note ?? '').split('Paid in cash').length - 1).toBe(1)
+      expect(((await getTask(task.id)).note ?? '').split('Beds watered').length - 1).toBe(1)
     } finally {
       table['tasks.appendNote'] = original
       release()
@@ -202,8 +202,8 @@ describe('the leader runs a placed plugin\'s write as that plugin', () => {
 
   it('a copy that waited on a first copy which applied nothing runs itself, never answered "running" while nothing runs', async () => {
     const { reserveOp } = await import('../../../src/core/offline-merge/ledger.js')
-    const { task } = await addTask({ title: 'Invoice 11', project: 'Mail' })
-    const body = { pluginId: PLUGIN, call: 'tasks.appendNote', args: [task.id, 'Paid by transfer'], opId: 'op-waited' }
+    const { task } = await addTask({ title: 'Seed list 11', project: 'Mail' })
+    const body = { pluginId: PLUGIN, call: 'tasks.appendNote', args: [task.id, 'Shed repainted'], opId: 'op-waited' }
     // The first copy holds the op id (its answer kept nowhere else: this leader's memory of it is gone).
     const first = reserveOp({ hostKey: HOST.hostKey, home: WALNUT_HOME, opId: `plugin-backend:${PLUGIN}:tasks.appendNote:op-waited` }, { route: 'plugin-backend tasks.appendNote' })
     if (!first.owner) throw new Error('expected the owner')
@@ -217,7 +217,7 @@ describe('the leader runs a placed plugin\'s write as that plugin', () => {
     first.finish(null)
     const answer = await copy
     expect(answer.status).toBe(200)
-    expect(((await getTask(task.id)).note ?? '').split('Paid by transfer').length - 1).toBe(1)
+    expect(((await getTask(task.id)).note ?? '').split('Shed repainted').length - 1).toBe(1)
   })
 
   it('config.patch writes the plugin\'s section of the leader\'s config and tells the windows', async () => {
@@ -295,7 +295,7 @@ describe('from the plugin\'s call on the replica to the leader\'s store', () => 
   })
 
   it('a note whose answer is lost is appended once: the resend reads the op\'s status and returns what the leader did', async () => {
-    const { task } = await addTask({ title: 'Invoice thread', project: 'Mail' })
+    const { task } = await addTask({ title: 'Rye order thread', project: 'Mail' })
     const calls: Array<{ route: string; body: Record<string, unknown> }> = []
     let lose = true
     const inner = clientToDoor(HOST)
@@ -308,10 +308,10 @@ describe('from the plugin\'s call on the replica to the leader\'s store', () => 
       },
     })
     replicaEnv()
-    await pluginApi().tasks.appendNote(task.id, 'Paid on the 3rd.')
+    await pluginApi().tasks.appendNote(task.id, 'Shelf labels printed.')
     expect(calls.map((c) => c.route)).toEqual(['write', 'write/status'])
     leaderEnv()
-    expect(((await getTask(task.id)).note ?? '').split('Paid on the 3rd.').length - 1).toBe(1)
+    expect(((await getTask(task.id)).note ?? '').split('Shelf labels printed.').length - 1).toBe(1)
   })
 
   it('a write that runs longer than the wait is waited for through its status and runs once', async () => {
@@ -381,8 +381,8 @@ describe('from the plugin\'s call on the replica to the leader\'s store', () => 
     replicaEnv()
     setBackendLeaderClient(clientToDoor(HOST, calls))
     const api = pluginApi()
-    await api.notifications.notify({ title: 'Three new invoices', body: 'From Acme', dedupKey: 'invoices' } as never)
-    const sent = await api.letters.send({ subject: 'Send the Acme reply?', markdown: 'Draft below.', actions: [{ id: 'send', label: 'Send' }] })
+    await api.notifications.notify({ title: 'Three new seed lists', body: 'From Alice', dedupKey: 'seed-lists' } as never)
+    const sent = await api.letters.send({ subject: 'Send the seed list reply?', markdown: 'Draft below.', actions: [{ id: 'send', label: 'Send' }] })
     await expect(api.router.intake('mail' as never, 'acme@example.invalid', [{ message: 'm-1' }])).rejects.toMatchObject({
       code: 'needs_leader', message: expect.stringMatching(/router\.intake needs the leader: .*router source, which runs on this machine and not on the leader.*Nothing was taken in/),
     })
@@ -390,7 +390,7 @@ describe('from the plugin\'s call on the replica to the leader\'s store', () => 
     leaderEnv()
     const { listNotifications } = await import('../../../src/core/notifications/store.js')
     const { getLetter } = await import('../../../src/core/human-inbox/store.js')
-    expect((await listNotifications()).feed.find((n) => n.title === 'Three new invoices')).toMatchObject({ dedupKey: expect.stringContaining(PLUGIN) })
+    expect((await listNotifications()).feed.find((n) => n.title === 'Three new seed lists')).toMatchObject({ dedupKey: expect.stringContaining(PLUGIN) })
     expect((await getLetter(sent.letterId))!.sender).toMatchObject({ pluginId: PLUGIN })
   })
 

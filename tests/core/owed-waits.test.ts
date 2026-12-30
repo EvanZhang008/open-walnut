@@ -1,18 +1,18 @@
 /**
- * The threads that wait on the user for a task (src/core/sessions/owed-waits.ts; 2026-11-16: a worker
- * sent to look at a new document found an invoice to pay and completed, while its lead's thread asking
- * the user "pay it?" named that worker, so nobody was left to pay).
+ * The threads that wait on the user for a task (src/core/sessions/owed-waits.ts). A worker must not
+ * complete while its lead's thread still asks the user a question that names that worker: once the
+ * user answers, nobody would be left to act on it.
  */
 import { describe, expect, it } from 'vitest'
 import { threadItemText, threadNamesTask } from '../../src/core/sessions/owed-waits.js'
 import { threadAskText } from '../../src/core/org/thread-task-ask.js'
 
-// The lead's thread: "You decide: release version 4 today or not?" (as escapes: the repo keeps code ASCII)
-const THREAD_ASK_ZH = '\u8981\u4f60\u5b9a\uff1a\u7b2c 4 \u7248\u4eca\u5929\u53d1\u4e0d\u53d1\uff1f'
+// The lead's thread: "You decide: water garden bed 4 today or not?" (as escapes: the repo keeps code ASCII)
+const THREAD_ASK_ZH = '\u8981\u4f60\u5b9a\uff1a\u7b2c 4 \u7566\u4eca\u5929\u6d47\u4e0d\u6d47\uff1f'
 
 describe('a lead\'s thread waiting on the user for this task', () => {
-  const base = { id: 'th-1', title: 'Print shop invoice', state: 'needs' as const, messages: [], createdAt: '', updatedAt: '', by: 'task:lead' }
-  it('is about it by its ask owner or its opener\'s ref; by its tasks only from a lead above it, only while open and waiting on him', () => {
+  const base = { id: 'th-1', title: 'Garden shed repaint', state: 'needs' as const, messages: [], createdAt: '', updatedAt: '', by: 'task:lead' }
+  it('is about it by its ask owner or its opener\'s ref; by its tasks only from a lead above it, only while open and waiting on the user', () => {
     const on = (node = 'lead', openIds: string[] = ['t1', 't2']) => ({ node, chain: new Set(['lead']), open: (id: string) => openIds.includes(id) })
     // A lead's thread above it that went to it alone; one that went to several holds the last one open.
     expect(threadNamesTask({ ...base, tasks: ['t1'] }, 't1', on())).toBe(true)
@@ -28,9 +28,9 @@ describe('a lead\'s thread waiting on the user for this task', () => {
     expect(threadNamesTask({ ...base, askOwner: { task: 't1', at: '' }, closed: { at: '', by: 'human', how: 'acked' } } as never, 't1')).toBe(false)
   })
 
-  it('its item is what it asks him, in its own words (so the thread folds into the task\'s ask), else its title', () => {
+  it('its item is what it asks the user, in its own words (so the thread folds into the task\'s ask), else its title', () => {
     expect(threadItemText({ ...base, reply: `${THREAD_ASK_ZH} More detail.` })).toBe(threadAskText({ reply: `${THREAD_ASK_ZH} More detail.` }))
-    expect(threadItemText({ ...base, ask: 'Pay the print shop invoice?' })).toBe('Pay the print shop invoice?')
-    expect(threadItemText(base)).toBe('Answer the thread "Print shop invoice"')
+    expect(threadItemText({ ...base, ask: 'Repaint the garden shed green?' })).toBe('Repaint the garden shed green?')
+    expect(threadItemText(base)).toBe('Answer the thread "Garden shed repaint"')
   })
 })

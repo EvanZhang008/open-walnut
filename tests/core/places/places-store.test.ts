@@ -23,8 +23,9 @@ const TZ = 'America/Los_Angeles'
 const NOW = Date.parse('2026-10-04T20:00:00Z') // 13:00 in Los Angeles
 const ON = { enabled: true, access: 'always' }
 const at = (iso: string): string => new Date(Date.parse(iso)).toISOString()
-const CAFE = { lat: 37.77493, lon: -122.41942 }
-const OFFICE = { lat: 37.79, lon: -122.40 }
+// Placeholder points in open water; five repeated decimals show the rounding to four.
+const POINT_A = { lat: 1.11111, lon: -2.22222 }
+const POINT_B = { lat: 3, lon: -4 }
 
 function sync(visits: unknown[], extra: Record<string, unknown> = {}, now = NOW) {
   return ingestPlacesSync({ tz: TZ, state: ON, visits, ...extra }, now)
@@ -53,27 +54,27 @@ describe('places sync', () => {
   })
 
   it('the arrival and the departure of one visit are one row; a name looked up later fills in', () => {
-    expect(sync([{ id: 'v-1', arrival: at('2026-10-04T16:05:00Z'), ...CAFE, accuracyM: 50 }]).body)
+    expect(sync([{ id: 'v-1', arrival: at('2026-10-04T16:00:00Z'), ...POINT_A, accuracyM: 50 }]).body)
       .toMatchObject({ accepted: 1, inserted: 1, updated: 0 })
     let read = placesVisits({}, NOW)
-    expect(read.visits).toEqual([expect.objectContaining({ id: 'v-1', status: 'ongoing', departure: null, durationMin: 235 })])
+    expect(read.visits).toEqual([expect.objectContaining({ id: 'v-1', status: 'ongoing', departure: null, durationMin: 240 })])
 
-    expect(sync([{ id: 'v-1', arrival: at('2026-10-04T16:05:00Z'), departure: at('2026-10-04T17:35:00Z'), ...CAFE }]).body)
+    expect(sync([{ id: 'v-1', arrival: at('2026-10-04T16:00:00Z'), departure: at('2026-10-04T17:00:00Z'), ...POINT_A }]).body)
       .toMatchObject({ accepted: 1, inserted: 0, updated: 1 })
-    expect(sync([{ id: 'v-1', departure: at('2026-10-04T17:35:00Z'), ...CAFE, name: 'Blue Door Cafe', address: '1 Market St, San Francisco' }]).body)
+    expect(sync([{ id: 'v-1', departure: at('2026-10-04T17:00:00Z'), ...POINT_A, name: 'Paper Boat Pond', address: 'Example Address 1' }]).body)
       .toMatchObject({ updated: 1 })
     read = placesVisits({}, NOW)
     expect(read.visits).toEqual([{
-      id: 'v-1', arrival: '2026-10-04T09:05:00-07:00', departure: '2026-10-04T10:35:00-07:00', durationMin: 90, status: 'ended',
-      name: 'Blue Door Cafe', address: '1 Market St, San Francisco', lat: 37.7749, lon: -122.4194, accuracyM: 50,
+      id: 'v-1', arrival: '2026-10-04T09:00:00-07:00', departure: '2026-10-04T10:00:00-07:00', durationMin: 60, status: 'ended',
+      name: 'Paper Boat Pond', address: 'Example Address 1', lat: 1.1111, lon: -2.2222, accuracyM: 50,
     }])
     // A later delivery without a name never erases the one already there.
-    sync([{ id: 'v-1', arrival: at('2026-10-04T16:05:00Z'), departure: at('2026-10-04T17:35:00Z'), ...CAFE }])
-    expect((placesVisits({}, NOW).visits as Array<{ name: string }>)[0].name).toBe('Blue Door Cafe')
+    sync([{ id: 'v-1', arrival: at('2026-10-04T16:00:00Z'), departure: at('2026-10-04T17:00:00Z'), ...POINT_A }])
+    expect((placesVisits({}, NOW).visits as Array<{ name: string }>)[0].name).toBe('Paper Boat Pond')
   })
 
   it('bad items are counted and skipped, the rest is stored', () => {
-    const good = { id: 'v-ok', arrival: at('2026-10-03T16:00:00Z'), departure: at('2026-10-03T17:00:00Z'), ...CAFE }
+    const good = { id: 'v-ok', arrival: at('2026-10-03T16:00:00Z'), departure: at('2026-10-03T17:00:00Z'), ...POINT_A }
     const out = sync([
       good,
       { ...good, id: '' },
@@ -94,7 +95,7 @@ describe('places sync', () => {
   })
 
   it('names are cleaned and capped, never rejected for length', () => {
-    sync([{ id: 'v-long', arrival: at('2026-10-03T16:00:00Z'), departure: at('2026-10-03T17:00:00Z'), ...CAFE, name: `  A\u0000B\n${'x'.repeat(300)}`, address: '' }])
+    sync([{ id: 'v-long', arrival: at('2026-10-03T16:00:00Z'), departure: at('2026-10-03T17:00:00Z'), ...POINT_A, name: `  A\u0000B\n${'x'.repeat(300)}`, address: '' }])
     const [v] = placesVisits({ lastDays: 3 }, NOW).visits as Array<{ name: string; address: string | null }>
     expect(v.name.startsWith('A B ')).toBe(true)
     expect(v.name).toHaveLength(200)
@@ -102,7 +103,7 @@ describe('places sync', () => {
   })
 
   it('a call over the caps is refused whole, so the phone splits it', () => {
-    const many = Array.from({ length: PLACES_MAX_VISITS_PER_SYNC + 1 }, (_, i) => ({ id: `v-${i}`, arrival: at('2026-10-03T16:00:00Z'), ...CAFE }))
+    const many = Array.from({ length: PLACES_MAX_VISITS_PER_SYNC + 1 }, (_, i) => ({ id: `v-${i}`, arrival: at('2026-10-03T16:00:00Z'), ...POINT_A }))
     expect(sync(many)).toMatchObject({ status: 413, body: { error: { code: 'too_large' } } })
     expect(ingestPlacesSync([] as unknown, NOW).status).toBe(400)
   })
@@ -111,8 +112,8 @@ describe('places sync', () => {
 describe('places reads', () => {
   it('a visit iOS never saw leave is ongoing only while it is the latest', () => {
     sync([
-      { id: 'v-a', arrival: at('2026-10-02T15:00:00Z'), ...CAFE },
-      { id: 'v-b', arrival: at('2026-10-02T19:00:00Z'), departure: at('2026-10-02T23:00:00Z'), ...OFFICE },
+      { id: 'v-a', arrival: at('2026-10-02T15:00:00Z'), ...POINT_A },
+      { id: 'v-b', arrival: at('2026-10-02T19:00:00Z'), departure: at('2026-10-02T23:00:00Z'), ...POINT_B },
     ])
     const visits = placesVisits({ from: '2026-10-02', to: '2026-10-02' }, NOW).visits as Array<{ id: string; status: string; durationMin: number | null }>
     expect(visits.map((v) => [v.id, v.status, v.durationMin])).toEqual([['v-a', 'departure_unknown', null], ['v-b', 'ended', 240]])
@@ -121,9 +122,9 @@ describe('places reads', () => {
   })
 
   it('the latest visit is not ongoing once Places stopped recording: no departure can come', () => {
-    sync([{ id: 'v-last', arrival: at('2026-10-04T16:05:00Z'), ...CAFE }])
+    sync([{ id: 'v-last', arrival: at('2026-10-04T16:00:00Z'), ...POINT_A }])
     const read = () => (placesVisits({}, NOW).visits as Array<{ status: string; durationMin: number | null }>)[0]
-    expect(read()).toMatchObject({ status: 'ongoing', durationMin: 235 })
+    expect(read()).toMatchObject({ status: 'ongoing', durationMin: 240 })
     sync([], { state: { enabled: false, access: 'always' } })
     expect(read()).toMatchObject({ status: 'departure_unknown', durationMin: null })
     sync([], { state: { enabled: true, access: 'when_in_use' } })
@@ -132,38 +133,38 @@ describe('places reads', () => {
 
   it('a window holds every visit overlapping it, oldest first, and an arrival iOS missed is marked', () => {
     sync([
-      { id: 'v-overnight', arrival: at('2026-10-03T04:00:00Z'), departure: at('2026-10-03T15:00:00Z'), ...CAFE }, // 21:00 on 10-02 local
-      { id: 'v-dep-only', departure: at('2026-10-03T20:00:00Z'), ...OFFICE },
-      { id: 'v-before', arrival: at('2026-10-01T16:00:00Z'), departure: at('2026-10-01T17:00:00Z'), ...CAFE },
+      { id: 'v-over-start', arrival: at('2026-10-03T06:30:00Z'), departure: at('2026-10-03T07:30:00Z'), ...POINT_A }, // the window opens at 07:00Z, between the two
+      { id: 'v-dep-only', departure: at('2026-10-03T20:00:00Z'), ...POINT_B },
+      { id: 'v-before', arrival: at('2026-10-01T16:00:00Z'), departure: at('2026-10-01T17:00:00Z'), ...POINT_A },
     ])
     const read = placesVisits({ from: '2026-10-03', to: '2026-10-03' }, NOW)
     const visits = read.visits as Array<{ id: string; arrivalUnknown?: boolean; durationMin: number | null }>
-    expect(visits.map((v) => v.id)).toEqual(['v-overnight', 'v-dep-only'])
+    expect(visits.map((v) => v.id)).toEqual(['v-over-start', 'v-dep-only'])
     expect(visits[1]).toMatchObject({ arrivalUnknown: true, durationMin: null, arrival: null })
     expect(read.from).toBe('2026-10-03T00:00:00-07:00')
     expect(read.to).toBe('2026-10-04T00:00:00-07:00')
   })
 
   it('times read in the zone the phone was in at the visit', () => {
-    sync([{ id: 'v-ny', arrival: at('2026-10-03T13:00:00Z'), departure: at('2026-10-03T14:00:00Z'), ...OFFICE }], { tz: 'America/New_York' })
+    sync([{ id: 'v-ny', arrival: at('2026-10-03T13:00:00Z'), departure: at('2026-10-03T14:00:00Z'), ...POINT_B }], { tz: 'America/New_York' })
     const [v] = placesVisits({ lastDays: 3 }, NOW).visits as Array<{ arrival: string }>
     expect(v.arrival).toBe('2026-10-03T09:00:00-04:00')
   })
 
   it('groups visits by name, or by distance when unnamed, longest total first; `place` filters', () => {
     sync([
-      { id: 'v-1', arrival: at('2026-10-01T16:00:00Z'), departure: at('2026-10-01T17:00:00Z'), ...CAFE, name: 'Blue Door Cafe' },
-      { id: 'v-2', arrival: at('2026-10-02T16:00:00Z'), departure: at('2026-10-02T16:30:00Z'), ...CAFE, name: 'Blue Door Cafe' },
-      { id: 'v-3', arrival: at('2026-10-02T17:00:00Z'), departure: at('2026-10-03T01:00:00Z'), ...OFFICE },
-      { id: 'v-4', arrival: at('2026-10-03T17:00:00Z'), departure: at('2026-10-03T19:00:00Z'), lat: OFFICE.lat + 0.0005, lon: OFFICE.lon },
+      { id: 'v-1', arrival: at('2026-10-01T16:00:00Z'), departure: at('2026-10-01T17:00:00Z'), ...POINT_A, name: 'Paper Boat Pond' },
+      { id: 'v-2', arrival: at('2026-10-02T16:00:00Z'), departure: at('2026-10-02T16:30:00Z'), ...POINT_A, name: 'Paper Boat Pond' },
+      { id: 'v-3', arrival: at('2026-10-02T17:00:00Z'), departure: at('2026-10-03T01:00:00Z'), ...POINT_B },
+      { id: 'v-4', arrival: at('2026-10-03T17:00:00Z'), departure: at('2026-10-03T19:00:00Z'), lat: POINT_B.lat + 0.0005, lon: POINT_B.lon },
     ])
     const read = placesVisits({ lastDays: 7 }, NOW)
     expect(read.places).toEqual([
       expect.objectContaining({ name: null, visits: 2, totalMin: 600 }),
-      expect.objectContaining({ name: 'Blue Door Cafe', visits: 2, totalMin: 90, firstArrival: '2026-10-01T09:00:00-07:00', lastDeparture: '2026-10-02T09:30:00-07:00' }),
+      expect.objectContaining({ name: 'Paper Boat Pond', visits: 2, totalMin: 90, firstArrival: '2026-10-01T09:00:00-07:00', lastDeparture: '2026-10-02T09:30:00-07:00' }),
     ])
-    const cafe = placesVisits({ lastDays: 7, place: 'blue door' }, NOW)
-    expect((cafe.visits as unknown[]).length).toBe(2)
+    const pond = placesVisits({ lastDays: 7, place: 'paper boat' }, NOW)
+    expect((pond.visits as unknown[]).length).toBe(2)
     const latest = placesVisits({ lastDays: 7, limit: 1 }, NOW)
     expect(latest).toMatchObject({ count: 1, truncated: true })
     expect((latest.visits as Array<{ id: string }>)[0].id).toBe('v-4')
@@ -187,7 +188,7 @@ describe('places status', () => {
     expect(placesStatus(NOW).message).toMatch(/not set to Always/)
     expect(placesStatus(NOW).message).not.toMatch(/Privacy & Security|Settings >/)
 
-    sync([{ id: 'v-1', arrival: at('2026-10-01T16:00:00Z'), departure: at('2026-10-01T17:00:00Z'), ...CAFE }], { state: { enabled: false, access: 'always' } })
+    sync([{ id: 'v-1', arrival: at('2026-10-01T16:00:00Z'), departure: at('2026-10-01T17:00:00Z'), ...POINT_A }], { state: { enabled: false, access: 'always' } })
     expect(placesStatus(NOW).message).toMatch(/^Places is off on the iPhone, so nothing new is recorded\. The 1 visit already on this Mac \(2026-10-01 to 2026-10-01\)/)
 
     sync([], { state: ON }, Date.parse('2026-09-20T12:00:00Z'))
@@ -204,7 +205,7 @@ describe('places status', () => {
     expect(String(empty.body.message)).toMatch(/only from then on/)
     expect(placesStoreExists()).toBe(false)
 
-    sync([{ id: 'v-1', arrival: at('2026-10-01T16:00:00Z'), ...CAFE }])
+    sync([{ id: 'v-1', arrival: at('2026-10-01T16:00:00Z'), ...POINT_A }])
     expect(deletePlacesData()).toEqual({ removed: 1 })
     for (const suffix of ['', '-wal', '-shm']) expect(fs.existsSync(placesDbPath() + suffix)).toBe(false)
     expect((await runPlacesAction('delete', {})).body).toEqual({ removed: 0 })

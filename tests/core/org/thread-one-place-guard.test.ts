@@ -1,16 +1,16 @@
 /**
- * Guard: one place per update, the thread first. On 2026-11-04 a VP sent each thread result as a
- * letter too while the user was away, so the same update sat in two places. A thread's result goes
- * to the thread only; the inbox is for what has no thread.
+ * Guard: one place per update, the thread first. A thread result that is also sent as a letter puts
+ * the same update in two places, so a thread's result goes to the thread only, even while the user
+ * is away; the inbox is for what has no thread.
  *
  * Fails when a place an Org node reads (its prompt, human_inbox_send) loses THREAD_ONE_PLACE_RULE,
  * or a node that keeps Threads reads it neither in its always-loaded prompt nor in the thread op it
- * calls (the ops carry only what no prompt does since 2026-11-22: thread-rule-places.ts; the user-away and threads hints are one line of facts since 2026-11-06 and
- * leave the rules to the prompt); when ANY text a node reads (every prompt line,
- * hint, op and param description, built-in skill) tells it again to send a thread's result to the
- * inbox, or that a result he asked for goes there while he is away; and when any of them says
- * again that Walnut refuses such a letter. The rule is prompt text only, with no check in code
- * (decided 2026-11-04): a letter about a thread is sent like any other.
+ * calls (the ops carry only what no prompt does: thread-rule-places.ts; the user-away and threads
+ * hints are one line of facts and leave the rules to the prompt); when ANY text a node reads (every
+ * prompt line, hint, op and param description, built-in skill) tells it to send a thread's result to
+ * the inbox, or that a result the user asked for goes there while the user is away; and when any of
+ * them says that Walnut refuses such a letter. The rule is prompt text only, with no check in code:
+ * a letter about a thread is sent like any other.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -22,13 +22,13 @@ import { USER_BACK_TEXT, effectiveHints, userAwayText } from '../../../src/core/
 import { getOp, listOps } from '../../../src/ops/index.js'
 
 const hint: ThreadHintState = {
-  threadId: 'th-aaaaaaaaaaaa', title: 'Star in Slack', created: true, followUp: false, duplicate: false,
+  threadId: 'th-aaaaaaaaaaaa', title: 'Repaint the shed', created: true, followUp: false, duplicate: false,
   open: [{ id: 'th-bbbbbbbbbbbb', title: 'Other', state: 'answered' }], closed: [],
 }
 const MAIN = { org_role: 'main', project: 'Walnut' } as const
 const LEAD = { org_role: 'lead', project: 'Walnut' } as const
 
-describe('the rule says what the user said', () => {
+describe('the rule states one place per update', () => {
   it('a thread\'s news goes to the thread only, away or not; a decision on it is its needs state; prompt only, no refusal', () => {
     expect(THREAD_ONE_PLACE_RULE).toMatch(/goes to that thread only/)
     expect(THREAD_ONE_PLACE_RULE).toMatch(/whether he is here or away/)
@@ -124,7 +124,7 @@ describe('no text tells a node to send a thread\'s result to the inbox', () => {
       'While he is away a decision still goes to his inbox as a letter: the thread names the letter (ref).',
       'When a thread\'s result is in and he is away, send it to his inbox too.',
       'Put the result in the thread summary and also send a letter with human_inbox_send.',
-      // Rewordings the first scanner missed (the review of 2026-11-04).
+      // Rewordings that a narrower scanner would miss.
       'When he is not in your chat, send the thread\'s result as a letter.',
       'Use human_inbox_send for a thread\'s result when he is away.',
       'While he is away, a finished result goes to his inbox with human_inbox_send.',

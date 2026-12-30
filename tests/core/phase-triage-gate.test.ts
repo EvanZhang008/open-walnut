@@ -4,13 +4,13 @@
  *
  *  1. session:turn-start — the CLI's session_state_changed{running} pulls a
  *     task flipped to NEED_ACTION back to IN_PROGRESS (queued-send
- *     race, incidents 46f42871 + 1f11596b).
+ *     race, incidents ab0033cd + ab0134cd).
  *  2. triage-sync retired — it used to push NEED_ACTION → WAIT on a debounce
  *     after every turn. Retired 2026-08-17, and WAIT itself removed 2026-08-18;
  *     the trigger stays parseable and must be a no-op in every shape.
  *  3. session:result stale-result gate — a SESSION_RESULT whose turnGen is
  *     older than the live session's current turnGen belongs to a superseded
- *     turn and must not flip NEED_ACTION (incident ed347bde, 2026-08-05).
+ *     turn and must not flip NEED_ACTION (incident ab0152cd, 2026-08-05).
  *  4. read/unread marker — the phase write also carries task.unread, so a
  *     handed-back task can never be observed without its dot (2026-08-09).
  */
@@ -297,7 +297,7 @@ describe('applySessionPhase: triage-sync retired (inc-1786983019552, 2026-08-17)
   })
 })
 
-describe('applySessionPhase: session:result stale-result gate (incident ed347bde)', () => {
+describe('applySessionPhase: session:result stale-result gate (incident ab0152cd)', () => {
   it('STALE: live turnGen ahead of the event → NEED_ACTION flip skipped', async () => {
     const taskId = await taskInPhase('IN_PROGRESS')
     liveTurnGens.set('sid-gen', 4) // the init-after-result edge already bumped to 4

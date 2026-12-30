@@ -14,9 +14,9 @@ import { MAX_REQUIRES, missingRequires, parseManifestRequires } from '../../../s
 import { validatePlugin } from '../../../packages/plugin-cli/src/manifest.js'
 
 const linuxLeader: PlacementHost = { host: '__local__', local: true, tags: ['always-on', 'cloud', 'linux', 'docker'] }
-const mac: PlacementHost = { host: 'evans-mac', label: 'Evan\'s Mac', local: false, tags: ['local', 'macos', 'ios'] }
-const otherMac: PlacementHost = { host: 'family-mac', local: false, tags: ['local', 'macos', 'always-on'] }
-const box: PlacementHost = { host: 'olddev', local: false, tags: ['always-on', 'cloud', 'linux'] }
+const mac: PlacementHost = { host: 'mac-one', label: 'Alice\'s Mac', local: false, tags: ['local', 'macos', 'ios'] }
+const otherMac: PlacementHost = { host: 'mac-two', local: false, tags: ['local', 'macos', 'always-on'] }
+const box: PlacementHost = { host: 'box-one', local: false, tags: ['always-on', 'cloud', 'linux'] }
 const calendar = { id: 'calendar', requires: ['macos'] }
 const mail = { id: 'mail' }
 
@@ -55,18 +55,18 @@ describe('where a plugin\'s backend belongs', () => {
   it('a plugin that needs nothing runs on the leader, and the person may choose any machine', () => {
     const p = placePlugin(mail, undefined, [linuxLeader, mac, box])
     expect(p).toMatchObject({ placeOn: '__local__', state: 'placed', choosable: true })
-    expect(placePlugin(mail, 'olddev', [linuxLeader, mac, box])).toMatchObject({ placeOn: 'olddev', state: 'placed' })
+    expect(placePlugin(mail, 'box-one', [linuxLeader, mac, box])).toMatchObject({ placeOn: 'box-one', state: 'placed' })
     expect(placePlugin(mail, '__local__', [linuxLeader, mac])).toMatchObject({ placeOn: '__local__', chosen: null })
   })
   it('a Mac-only plugin on a Linux leader runs on the machine that led before the switch', () => {
-    const p = placePlugin(calendar, undefined, [linuxLeader, mac, otherMac], { formerLeader: 'evans-mac' })
-    expect(p).toMatchObject({ placeOn: 'evans-mac', state: 'placed', fits: ['evans-mac', 'family-mac'] })
+    const p = placePlugin(calendar, undefined, [linuxLeader, mac, otherMac], { formerLeader: 'mac-one' })
+    expect(p).toMatchObject({ placeOn: 'mac-one', state: 'placed', fits: ['mac-one', 'mac-two'] })
     expect(p.why).toContain('where Walnut ran before the switch')
   })
   it('the one machine that fits is offered, never taken by itself (it may be another person\'s Mac)', () => {
     const p = placePlugin(calendar, undefined, [linuxLeader, otherMac, box])
-    expect(p).toMatchObject({ placeOn: null, state: 'choose', choosable: true, fits: ['family-mac'], missingHere: ['macos'] })
-    expect(p.why).toContain('this machine lacks macos, and only family-mac has it: choose it to run there')
+    expect(p).toMatchObject({ placeOn: null, state: 'choose', choosable: true, fits: ['mac-two'], missingHere: ['macos'] })
+    expect(p.why).toContain('this machine lacks macos, and only mac-two has it: choose it to run there')
   })
   it('never guesses between two machines that fit: it asks which', () => {
     const p = placePlugin(calendar, undefined, [linuxLeader, mac, otherMac])
@@ -74,8 +74,8 @@ describe('where a plugin\'s backend belongs', () => {
     expect(p.why).toMatch(/choose which one/)
   })
   it('a choice that lacks a word places it nowhere and says why, never on a machine the person did not pick', () => {
-    const p = placePlugin(calendar, 'olddev', [linuxLeader, mac, box])
-    expect(p).toMatchObject({ placeOn: null, state: 'misfit', chosen: 'olddev' })
+    const p = placePlugin(calendar, 'box-one', [linuxLeader, mac, box])
+    expect(p).toMatchObject({ placeOn: null, state: 'misfit', chosen: 'box-one' })
     expect(p.why).toContain('has no macos')
     expect(placePlugin(calendar, 'gone-box', [linuxLeader, mac]).why).toContain('is not one of Walnut\'s machines')
   })
@@ -88,7 +88,7 @@ describe('where a plugin\'s backend belongs', () => {
     // Nothing read yet ('*'): no word is a lack, whatever it is (ios, docker, an MCP server).
     expect(placePlugin({ id: 'x', requires: ['ios', 'docker', 'mcp:docs'] }, undefined, [{ ...linuxLeader, tags: [], unknown: ['*'] }]).missingHere).toEqual([])
     // One known lack and one not reported: the reason names only the known one.
-    const mixed = placePlugin({ id: 'x', requires: ['macos', 'ios'] }, undefined, [{ ...linuxLeader, unknown: ['ios'] }, mac], { formerLeader: 'evans-mac' })
+    const mixed = placePlugin({ id: 'x', requires: ['macos', 'ios'] }, undefined, [{ ...linuxLeader, unknown: ['ios'] }, mac], { formerLeader: 'mac-one' })
     expect(mixed.why).toContain('this machine lacks macos:')
     // This server's own machine not reported yet: it is not said to lack the word.
     expect(placePlugin(calendar, undefined, [{ ...linuxLeader, tags: [], unknown: ['system'] }]).missingHere).toEqual([])

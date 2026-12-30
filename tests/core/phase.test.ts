@@ -317,7 +317,7 @@ describe('sessionInputPhase (reopens COMPLETE, 2026-09-23)', () => {
   });
 });
 
-describe('sessionTurnStartPhase (incidents 46f42871 + 1f11596b)', () => {
+describe('sessionTurnStartPhase (incidents ab0033cd + ab0134cd)', () => {
   it('INCIDENT SHAPE: pulls NEED_ACTION back to IN_PROGRESS when the CLI starts the queued turn', () => {
     // The queued-send race: input fired while phase was already IN_PROGRESS
     // (no-op), the previous turn's result flipped it to NEED_ACTION, and the

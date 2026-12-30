@@ -1,10 +1,10 @@
 /**
  * splitPendingMarkup — the rule that keeps a card from cutting a sentence in half.
  *
- * The incident (inc-1788209680147): a `commands_changed` system line landed while
- * the model was one character into an attribute. The flushed block ended with
- * `…padding:8`, the next began `px">全部降级为基线…`, so the reader got an empty
- * coloured pill followed by half an attribute as prose.
+ * A system line such as `commands_changed` can land while the model is partway
+ * through an attribute. If the flushed block ends with `…padding:8` and the next
+ * begins `px">先给花坛浇水…`, the reader gets an empty coloured pill followed by
+ * half an attribute as prose.
  *
  * Two properties matter more than any single case:
  *   · LOSSLESS — `safe + pending === input` always, so a carry cannot eat text.
@@ -23,22 +23,22 @@ function split(text: string) {
 }
 
 describe('splitPendingMarkup', () => {
-  describe('the reported case', () => {
+  describe('a tag cut inside an attribute', () => {
     it('withholds an attribute that is still arriving', () => {
-      const text = 'Skill 更新完，现在按新标准重排：\n\n<div style="border-left:3px solid #dc2626;padding:8';
+      const text = '种子清单写好了，现在按花坛重新排列：\n\n<div style="border-left:3px solid #dc2626;padding:8';
       const { safe, pending } = split(text);
-      expect(safe).toBe('Skill 更新完，现在按新标准重排：\n\n');
+      expect(safe).toBe('种子清单写好了，现在按花坛重新排列：\n\n');
       expect(pending).toBe('<div style="border-left:3px solid #dc2626;padding:8');
     });
 
     it('releases it as soon as the tag closes', () => {
-      const text = 'prose\n\n<div style="padding:8px">全部降级为基线';
+      const text = 'prose\n\n<div style="padding:8px">先给花坛浇水';
       expect(split(text).pending).toBe('');
     });
 
     it('is not fooled by a `>` inside an attribute value', () => {
-      // The old depth counters ended the tag at the first `>`; here that would
-      // "complete" a tag that is still arriving.
+      // Ending the tag at the first `>` would "complete" a tag that is still
+      // arriving.
       const { pending } = split('<div title="a > b" data-x="c');
       expect(pending).toBe('<div title="a > b" data-x="c');
     });
@@ -127,8 +127,7 @@ describe('splitPendingMarkup', () => {
    * The renderer has its own, richer HTML scanner (web/src/utils/rich-blocks.ts)
    * for a different question: where a chunk boundary may fall. The two must agree
    * on the tail question, or the reducer would carry a fragment the renderer was
-   * happy to render (or the reverse), which is exactly the split-brain that
-   * produced the artifact in the first place.
+   * happy to render (or the reverse), and the reader would see a broken tag.
    */
   describe('agrees with the renderer scanner on "does this text end mid-construct"', () => {
     const cases = [

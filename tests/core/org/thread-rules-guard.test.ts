@@ -1,9 +1,8 @@
 /**
  * Guard: the rule every Org node follows to keep its Threads clean stays a Walnut feature, said
  * in every place a node reads it and enforced where it writes, so it does not depend on one agent's
- * memory. On 2026-11-01 a node closed a thread right after answering it, before the user had replied:
- * an answer with no reply is not acknowledged, so the node may not remove it. A node may also open a
- * thread that did not start from a user message.
+ * memory. An answer with no reply is not acknowledged, so the node may not close its thread right
+ * after answering. A node may also open a thread that did not start from a user message.
  *
  * Fails when a node that keeps Threads does not read the paragraph its thread ops point to, when the
  * hint again tells the node it may close on its own say, when Walnut lets a node close or fold an
@@ -33,14 +32,14 @@ const okElsewhere = (f: ThreadsFile, min: number): ThreadsFile => {
 }
 
 describe('every place a node reads it carries it', () => {
-  // 2026-11-25: the hint's one more sentence gives the card line for that thread and no rule of its own.
+  // The hint's one more sentence gives the card line for that thread and no rule of its own.
   it('the threads hint gives where his message went, then the card line, and says nothing else', async () => {
     const { cardTagLine } = await import('../../../src/lib/card-tag.js')
     // A thread that has its title.
     const follow = { ...hint, created: false, followUp: true }
     expect(threadHintText(follow)).toBe(`a follow-up in thread ${follow.threadId} "Small model", filed there. End your reply with: ${cardTagLine(follow.threadId)} (reply state: wip, snoozed, done).`)
     // A new thread: its title is the line's, so the title is never asked by thread_update beside it
-    // (2026-11-25: the hint asked for the title by thread_update and for the line, in one breath).
+    // (one hint must not ask for the same title in two ways).
     // A merge into an open one is the one thread_update call (thread-agent-files-switch.ts joinWords), never a merge line.
     for (const s of [hint, { ...hint, open: [] }]) {
       const asked = threadHintText({ ...s, card: true })
@@ -66,7 +65,7 @@ describe('every place a node reads it carries it', () => {
     f = okElsewhere(f, 2)
     const tidy = threadsTidyOf(f, Date.parse(at(3)))
     expect(tidy?.items.map((i) => i.why)).toContain('reacted')
-    // The other thread he wrote on has no summary yet: named first (2026-11-08).
+    // The other thread he wrote on has no summary yet: named first.
     const fresh = f.threads.find((t) => t.messages[0]?.text === 'which gate is it?')!
     expect(threadsTidyText(tidy!)).toBe(`threads to tidy: ${fresh.id} (summary missing or older than his message or your answer: rewrite it); ${f.threads[0].id} (did he react to your answer?).`)
     const spec = findHint(null, 'threads-tidy')
@@ -110,7 +109,7 @@ describe('his view shows only what has something for him', () => {
     f = updateThread(f, id, { close: 'acked' }, 'human', at(2)).file
     expect(updateThread(f, id, { reopen: true }, 'human', at(3)).thread.state).toBe('answered')
     for (const state of ['pending', 'working', 'new'] as const) {
-      expect(openThread(f, { title: 'Mail', text: 'answer the organizer', from: 'mail', state }, 'task:lead-1', at(4)).thread.state, state).toBe(state)
+      expect(openThread(f, { title: 'Mail', text: 'answer the bakery', from: 'mail', state }, 'task:lead-1', at(4)).thread.state, state).toBe(state)
     }
   })
 })
@@ -151,10 +150,10 @@ describe('Walnut enforces it', () => {
     expect(hasThreadNews(f.threads[0])).toBe(true)
   })
 
-  // 2026-11-07: a VP opened a thread asking for a decision, the reply asked to close the thread (72
-  // characters, so not a short acknowledgement), and both of the VP's closes were refused.
-  const CLOSE_ASK = "don't want to use it, can we not ask me every day, close this thread"
-  const opened = () => openThread(emptyThreads('lead-1'), { title: 'Career budget', text: 'Use the yearly budget or let it lapse?', options: [{ label: 'Use the yearly budget' }, { label: 'Let it lapse' }], from: 'node', user_kind: 'user_own', user_kind_why: 'His own benefit and his own call' }, 'task:lead-1', at(0))
+  // A reply that asks to close a thread the node opened for a decision must allow the close, even when
+  // it is too long to count as a short acknowledgement.
+  const CLOSE_ASK = 'the lighthouse model looks good in plain white with no stripes on it, close this thread'
+  const opened = () => openThread(emptyThreads('lead-1'), { title: 'Lighthouse model', text: 'Add stripes to the lighthouse model or leave it plain?', options: [{ label: 'Add stripes' }, { label: 'Leave it plain' }], from: 'node', user_kind: 'user_own', user_kind_why: 'His own model and his own call' }, 'task:lead-1', at(0))
 
   it('he asks in the chat to close it: the node closes it quoting him, before and after its reply is read', () => {
     const o = opened()
@@ -172,10 +171,10 @@ describe('Walnut enforces it', () => {
 
   it('his close filed in another thread counts once merged in; words he never wrote, a word or two, or an answer after them do not', () => {
     // His question waits on its answer; then he writes about it in a message filed as a thread of its own.
-    let q = fileMessage(emptyThreads('lead-1'), { text: 'which courses does the career budget pay for?', via: 'chat', at: at(0) }).file
+    let q = fileMessage(emptyThreads('lead-1'), { text: 'how many stripes does the lighthouse model have?', via: 'chat', at: at(0) }).file
     const asked = q.threads[0]
-    q = fileMessage(q, { text: 'stop asking me about the career budget, drop it', via: 'chat', at: at(10) }).file
-    const words = 'stop asking me about the career budget'
+    q = fileMessage(q, { text: 'stop the quiz about the lighthouse model, drop it', via: 'chat', at: at(10) }).file
+    const words = 'stop the quiz about the lighthouse model'
     // His words about one subject never close another thread...
     expect(() => updateThread(q, asked.id, { close: 'dropped', user_words: words, latest: TLDR }, 'task:lead-1', at(11))).toThrow(/no answer yet/)
     // ...until the node puts them under the thread they are about.
@@ -185,16 +184,16 @@ describe('Walnut enforces it', () => {
     expect(() => updateThread(merged, asked.id, { close: 'dropped', user_words: 'please close it', latest: TLDR }, 'task:lead-1', at(12))).toThrow(/no answer yet/)
     expect(() => updateThread(merged, asked.id, { close: 'dropped', user_words: 'drop', latest: TLDR }, 'task:lead-1', at(12))).toThrow(ThreadError)
     // Words from before the node's post are no answer to it.
-    const early = fileMessage(emptyThreads('lead-1'), { text: 'stop asking me about the career budget', via: 'chat', at: at(0) }).file
-    const late = openThread(early, { title: 'Career budget', text: 'The career budget pays up to $2,000 a year for courses. Use it?', options: [{ label: 'Use the career budget' }, { label: 'Let it lapse' }], from: 'node', user_kind: 'user_own', user_kind_why: 'His own benefit and his own call' }, 'task:lead-1', at(5))
+    const early = fileMessage(emptyThreads('lead-1'), { text: 'stop the quiz about the lighthouse model', via: 'chat', at: at(0) }).file
+    const late = openThread(early, { title: 'Lighthouse model', text: 'The lighthouse model has four red stripes on its tower. Keep them?', options: [{ label: 'Keep the stripes' }, { label: 'Leave it plain' }], from: 'node', user_kind: 'user_own', user_kind_why: 'His own model and his own call' }, 'task:lead-1', at(5))
     // He put them there himself: a node never joins his words to a card that waits on his decision.
     const lateMerged = mergeThreads(late.file, early.threads[0].id, late.thread.id, 'human', at(6)).file
-    expect(() => updateThread(lateMerged, late.thread.id, { close: 'acked', user_words: 'stop asking me about the career budget', latest: TLDR }, 'task:lead-1', at(6))).toThrow(ThreadError)
-    // He asked a question, then said "close this thread", then the node answered the question: his words are from before that answer, so the close is not his.
-    let f = fileMessage(emptyThreads('lead-1'), { text: 'what does the budget cover?', via: 'chat', at: at(0) }).file
+    expect(() => updateThread(lateMerged, late.thread.id, { close: 'acked', user_words: 'stop the quiz about the lighthouse model', latest: TLDR }, 'task:lead-1', at(6))).toThrow(ThreadError)
+    // A close request written before the node's answer does not cover that answer, so it cannot justify the close.
+    let f = fileMessage(emptyThreads('lead-1'), { text: 'what does the lamp light up?', via: 'chat', at: at(0) }).file
     const t = f.threads[0]
     f = fileMessage(f, { text: CLOSE_ASK, via: 'follow-up', threadId: t.id, at: at(2) }).file
-    f = setAnswers(f, new Map([[t.messages[0].id, { text: 'Undergraduate courses only.', at: at(3) }]])).file
+    f = setAnswers(f, new Map([[t.messages[0].id, { text: 'The top window only.', at: at(3) }]])).file
     expect(closeAskOf(f.threads[0], 'close this thread')).toBeNull()
     // A whole short message is a quote: "close it" as he wrote it.
     const asks = opened()
@@ -207,7 +206,7 @@ describe('Walnut enforces it', () => {
   })
 
   it('a thread the node opened files his reply under it', () => {
-    const o = openThread(emptyThreads('lead-1'), { title: 'Mail needs your answer', text: 'The meetup asks to confirm the talk slot.', from: 'mail', user_kind: 'user_own', user_kind_why: 'It is his mail and his calendar', options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }, 'task:lead-1', at(0))
+    const o = openThread(emptyThreads('lead-1'), { title: 'Mail needs your answer', text: 'The village library asks to confirm the shelf labels.', from: 'mail', user_kind: 'user_own', user_kind_why: 'It is his mail and his own choice', options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }, 'task:lead-1', at(0))
     const r = fileMessage(o.file, { text: 'confirm it', via: 'follow-up', threadId: o.thread.id, at: at(1) })
     expect(r.created).toBe(false)
     expect(r.file.threads).toHaveLength(1)

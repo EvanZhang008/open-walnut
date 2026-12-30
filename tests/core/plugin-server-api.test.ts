@@ -308,7 +308,7 @@ describe('createServerPluginApi', () => {
       if (event.name === EventNames.TASK_UPDATED) updateEvents.push(event.data as { task?: unknown; taskIds?: string[] })
     }, { global: true, interest: [EventNames.TASK_GROUPS_CHANGED, EventNames.TASK_UPDATED] })
 
-    const first = await api.tasks.create({ title: 'Investigate this ticket', project: 'Filing Import', tags: ['walnut:external-sessions'] })
+    const first = await api.tasks.create({ title: 'Label the seed list', project: 'Filing Import', tags: ['walnut:external-sessions'] })
     const second = await api.tasks.create({ title: 'Second', project: 'Filing Import' })
     const synced = await api.tasks.create({ title: 'Synced elsewhere', project: 'Filing Import' })
     const bystander = await api.tasks.create({ title: 'Bystander', project: 'Filing Import' })
@@ -319,13 +319,13 @@ describe('createServerPluginApi', () => {
     const bystanderBefore = await tm.getTask(bystander.id)
 
     // A folder in a project the board does not have yet brings the project with it.
-    const folder = await api.tasks.createFolder({ label: 'Robot runs', project: 'Filing Team' })
-    expect(folder).toMatchObject({ label: 'Robot runs', project: 'Filing Team', memberCount: 0 })
+    const folder = await api.tasks.createFolder({ label: 'Garden chores', project: 'Filing Team' })
+    expect(folder).toMatchObject({ label: 'Garden chores', project: 'Filing Team', memberCount: 0 })
     expect(await tm.getProjectRecord('Filing Team')).toMatchObject({ source: 'local' })
 
     updateEvents.length = 0
     const result = await api.tasks.fileIntoFolder(folder.id, [
-      { id: first.id, addTags: ['ticket:P123'], title: 'Nodes stuck NotReady' },
+      { id: first.id, addTags: ['garden:T-100001'], title: 'Water the beds' },
       { id: second.id },
       { id: synced.id },
       { id: 'no-such-task' },
@@ -335,8 +335,8 @@ describe('createServerPluginApi', () => {
     expect(result.skipped).toEqual([{ id: synced.id, reason: 'synced' }, { id: 'no-such-task', reason: 'missing' }])
 
     const filed = await api.tasks.get(first.id)
-    expect(filed).toMatchObject({ title: 'Nodes stuck NotReady', project: 'Filing Team', groupId: folder.id, sessionIds: ['sess-first'] })
-    expect(filed?.tags?.sort()).toEqual(['ticket:P123', 'walnut:external-sessions'])
+    expect(filed).toMatchObject({ title: 'Water the beds', project: 'Filing Team', groupId: folder.id, sessionIds: ['sess-first'] })
+    expect(filed?.tags?.sort()).toEqual(['garden:T-100001', 'walnut:external-sessions'])
     expect(await api.tasks.get(second.id)).toMatchObject({ project: 'Filing Team', groupId: folder.id })
     expect(await api.tasks.get(synced.id)).toMatchObject({ project: 'Filing Import' })
     // Only the filed rows changed.
@@ -349,12 +349,12 @@ describe('createServerPluginApi', () => {
     expect(groupEvents).toHaveLength(2)
 
     // Filing again as asked changes nothing and says so.
-    expect(await api.tasks.fileIntoFolder(folder.id, [{ id: first.id, addTags: ['ticket:P123'] }])).toEqual({ filed: [], skipped: [] })
+    expect(await api.tasks.fileIntoFolder(folder.id, [{ id: first.id, addTags: ['garden:T-100001'] }])).toEqual({ filed: [], skipped: [] })
     await expect(api.tasks.fileIntoFolder('g_missing', [{ id: first.id }])).rejects.toThrow(/not found/)
 
     // removeTags leaves the other tags alone; `tags` still replaces the whole set.
     await api.tasks.update(first.id, { removeTags: ['walnut:external-sessions'] })
-    expect((await api.tasks.get(first.id))?.tags).toEqual(['ticket:P123'])
+    expect((await api.tasks.get(first.id))?.tags).toEqual(['garden:T-100001'])
     await api.tasks.update(first.id, { tags: ['only'], addTags: ['ignored'] })
     expect((await api.tasks.get(first.id))?.tags).toEqual(['label:only'])
 

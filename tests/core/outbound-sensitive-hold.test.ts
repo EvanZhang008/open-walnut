@@ -30,9 +30,9 @@ const judgeOf = (answer: string | null | Error) => vi.fn(async () => {
 
 describe('layer 1: a phrase that says it outright', () => {
   it('finds the phrase case-insensitively, at a word start, and names it in lower case', () => {
-    expect(sensitivePhrase('Here is my PROMOTION DOC for next cycle')).toBe('promotion doc')
-    expect(sensitivePhrase('Notes from the performance review')).toBe('performance review')
-    expect(sensitivePhrase('Her sick leave starts Monday')).toBe('sick leave')
+    expect(sensitivePhrase('The shelf label says PROMOTION DOC in capitals')).toBe('promotion doc')
+    expect(sensitivePhrase('The shelf label says performance review')).toBe('performance review')
+    expect(sensitivePhrase('The shelf label says sick leave')).toBe('sick leave')
     expect(sensitivePhrase('(peer feedback) for the team')).toBe('peer feedback')
     // A phrase inside another word is not that phrase.
     expect(sensitivePhrase('xpromotion doc')).toBeUndefined()
@@ -48,7 +48,7 @@ describe('layer 1: a phrase that says it outright', () => {
 
   it('holds a phrase at once, without asking the judge', async () => {
     const judge = judgeOf(null)
-    const held = await sensitiveHold('Attaching my promotion doc draft, can you read it?', { judge })
+    const held = await sensitiveHold('The words promotion doc are on the shelf label, can you read it?', { judge })
     expect(held).toEqual({ reason: 'It mentions "promotion doc", which reads as a personal or sensitive matter.' })
     expect(judge).not.toHaveBeenCalled()
   })
@@ -85,8 +85,8 @@ describe('layer 2: a word that can go either way, or CJK text', () => {
     expect(no).toHaveBeenCalledTimes(1)
     expect(no).toHaveBeenCalledWith('The promotion step of the release pipeline is red')
 
-    const yes = judgeOf('It discusses a colleague\'s promotion.')
-    expect(await sensitiveHold('Is Sam up for the promotion this round?', { judge: yes })).toEqual({ reason: 'It discusses a colleague\'s promotion.' })
+    const yes = judgeOf('It reads as a private note about a lighthouse model.')
+    expect(await sensitiveHold('Feedback on the lighthouse model', { judge: yes })).toEqual({ reason: 'It reads as a private note about a lighthouse model.' })
   })
 
   // Test data only: Chinese text, written as escapes.
@@ -119,14 +119,15 @@ describe('the person\'s switch', () => {
   it('outbound.sensitive_check: false turns every layer off', async () => {
     config.value = { outbound: { sensitive_check: false } }
     const judge = judgeOf('personal')
-    expect(await sensitiveHold('My promotion doc', { judge })).toBeNull()
-    expect(await sensitiveHold('Feedback on my salary', { judge })).toBeNull()
+    expect(await sensitiveHold('The lantern plan is ready', { judge, phrases: ['lantern plan'] })).toBeNull()
+    expect(await sensitiveHold('Feedback on the seed list', { judge })).toBeNull()
     expect(judge).not.toHaveBeenCalled()
   })
 
   it('an unreadable config keeps the check on', async () => {
     config.fail = true
-    expect(await sensitiveHold('My promotion doc', { judge: judgeOf(null) })).toMatchObject({ reason: expect.stringContaining('promotion doc') })
+    const judge = judgeOf('It reads as a private note about a seed list.')
+    expect(await sensitiveHold('Feedback on the seed list', { judge })).toEqual({ reason: 'It reads as a private note about a seed list.' })
   })
 
   it('with no judge given, inside a test the model is unavailable, so a two-way word holds', async () => {

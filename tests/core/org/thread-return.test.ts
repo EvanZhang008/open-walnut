@@ -1,13 +1,11 @@
 /**
  * A thread he wrote in comes back to him with what was done about his words, and a new decision is its
- * own card (src/core/org/thread-return.ts). Seen 2026-11-21: a thread was still there after it had
- * already been replied to.
+ * own card (src/core/org/thread-return.ts). A thread that was replied to must not stay in needs.
  *
- * The shape of the case, with invented garden data: a decision letter asked him to approve
- * turning a sprinkler timer back on with the shared garden key; its thread showed the letter's buttons. He
- * wrote back three times, each time with a question.
- * Each time the task answered and put the thread back in needs with ANOTHER decision (open the
- * valve from the garden panel instead), under the letter's old buttons, the answer below it.
+ * The garden example: a decision letter asks for approval to turn a sprinkler timer on with the shared
+ * garden key, and its thread shows the letter's buttons. A question written back must not let the task
+ * return the thread to needs with ANOTHER decision (open the valve from the garden panel instead) under
+ * the letter's old buttons, because a press would then answer a different question.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -16,18 +14,18 @@ import { emptyThreads, fileMessage, openThread, updateThread, ThreadError, type 
 import { returnedReply } from '../../../src/core/org/thread-return.js'
 import { otherAsksWords, ownNeedsThreads, supersededAsks } from '../../../src/core/org/thread-supersede.js'
 
-const at = (h: number, m: number) => new Date(Date.UTC(2026, 10, 21, h, m)).toISOString()
+const at = (h: number, m: number) => new Date(Date.UTC(2026, 0, 15, h, m)).toISOString()
 const TASK = 'task:triage-1'
 const KIND = { user_kind: 'permissions', user_kind_why: 'It uses the shared garden key, which needs his approval', options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }
-// His words and the task's, as test data (escaped): "Wait, you said the sprinkler is off: is it a bug,
-// or is there no way back? Those are two things. Check first."
-const HIS_QUESTION = '\u7b49\u4e00\u4e0b\uff0c\u4f60\u8bf4 sprinkler \u5173\u4e86\uff0c\u662f bug \u8fd8\u662f\u6ca1\u6709 way back\uff1f\u5148\u7ed9\u6211\u67e5\u4e00\u4e0b\u3002'
+// A question in mixed Chinese and English (escaped): how many floors the lighthouse model has, and what
+// colour the lamp on top is.
+const HIS_QUESTION = '\u8bf7\u95ee lighthouse \u6a21\u578b\u4e00\u5171\u6709\u51e0\u5c42\uff1f\u5854\u9876\u7684\u706f\u662f\u4ec0\u4e48\u989c\u8272\uff1f'
 const NEW_DECISION = 'Open the valve fully from the garden panel so the timer turns the sprinkler back on? I recommend it.'
 
 function letterThread(): { file: ThreadsFile; id: string } {
   // The letter's thread: opened in needs with the letter's choice (letter-thread-model.ts).
   const r = openThread(emptyThreads('triage-1'), {
-    title: 'The sprinkler has been off 5 days: turn it on with the shared garden key?', text: 'Approve running start_sprinkler with the shared garden key? I recommend it.',
+    title: 'The sprinkler is off: turn it on with the shared garden key?', text: 'Approve running start_sprinkler with the shared garden key? I recommend it.',
     from: 'letter', ref: 'lt-abcd1234-000001', ...KIND,
     options: [{ label: 'Approve, run this one', recommended: true }, { label: 'Do not run it' }],
   }, TASK, at(3, 3))
@@ -58,20 +56,20 @@ describe('his words take the card off Needs you, and it comes back after them', 
   it('a new decision is never a rewrite of the card: it is refused, naming the letter to replace', () => {
     const { file, id } = letterThread()
     const after = fileMessage(file, { text: HIS_QUESTION, via: 'follow-up', threadId: id, at: at(20, 6) }).file
-    const e = refused(() => updateThread(after, id, { state: 'needs', reply: NEW_DECISION, since_you_wrote: 'It is a bug: the timer gave up after 2 minutes.', decision: 'new', ...KIND }, TASK, at(20, 7)))
+    const e = refused(() => updateThread(after, id, { state: 'needs', reply: NEW_DECISION, since_you_wrote: 'The model has seven floors: the lamp on top is yellow.', decision: 'new', ...KIND }, TASK, at(20, 7)))
     expect(e.message).toMatch(/a new decision is its own card.*thread_create.*supersedes.*lt-abcd1234-000001/)
     // Answering him here is fine: answered, no decision asked.
-    expect(updateThread(after, id, { state: 'answered', reply: 'It is a bug, not a missing way back: the timer gave up after 2 minutes.' }, TASK, at(20, 7)).thread.state).toBe('answered')
+    expect(updateThread(after, id, { state: 'answered', reply: 'The model has seven floors, and the lamp on top is yellow.' }, TASK, at(20, 7)).thread.state).toBe('answered')
   })
 
   it('the same decision again opens with the decision and what was done since he wrote, never his words', () => {
     const { file, id } = letterThread()
     const after = fileMessage(file, { text: HIS_QUESTION, via: 'follow-up', threadId: id, at: at(20, 6) }).file
-    const t = updateThread(after, id, { state: 'needs', reply: 'Approve running start_sprinkler with the shared garden key? I recommend it.', since_you_wrote: 'It is a bug: the timer gave up after 2 minutes and never retried.', decision: 'same', ...KIND, options: undefined }, TASK, at(20, 7)).thread
+    const t = updateThread(after, id, { state: 'needs', reply: 'Approve running start_sprinkler with the shared garden key? I recommend it.', since_you_wrote: 'The model has seven floors: the lamp on top is yellow and the door is blue.', decision: 'same', ...KIND, options: undefined }, TASK, at(20, 7)).thread
     expect(t.state).toBe('needs')
     expect(t.reply!.split('\n')[0]).toBe('Approve running start_sprinkler with the shared garden key? I recommend it.')
     expect(t.reply).not.toContain(HIS_QUESTION.slice(0, 20))
-    expect(t.reply).toMatch(/^Approve running[\s\S]*\n\n\*\*\u4f60 \d\d:\d\d \u7559\u8a00\u4e4b\u540e\uff1a\*\* It is a bug: the timer gave up after 2 minutes/)
+    expect(t.reply).toMatch(/^Approve running[\s\S]*\n\n\*\*\u4f60 \d\d:\d\d \u7559\u8a00\u4e4b\u540e\uff1a\*\* The model has seven floors: the lamp on top is yellow/)
     expect(t.needsAt).toBe(at(20, 7))
     // Asked again with no new word of his: no since line needed.
     expect(updateThread(t.state === 'needs' ? { ...after, threads: after.threads.map((x) => (x.id === id ? t : x)) } : after, id, { reply: t.reply! + ' ' }, TASK, at(20, 8)).thread.state).toBe('needs')
@@ -111,17 +109,17 @@ describe('his words take the card off Needs you, and it comes back after them', 
   })
 
   it('his own writes and a first ask with no words of his are never asked', () => {
-    const r = openThread(emptyThreads('triage-1'), { title: 'Store passkeys in the password extension?', text: 'Store passkeys beside passwords? I recommend yes.', reply: 'Store passkeys in the password extension? I recommend yes: one place for both, and it already syncs. Once you pick, I set it up and tell you when it is done.', from: 'node', ...KIND, options: [{ label: 'Store passkeys' }, { label: 'Passwords only' }] }, TASK, at(1, 0))
+    const r = openThread(emptyThreads('triage-1'), { title: 'Keep seed packets in the tool shed?', text: 'Keep seed packets beside the tools? I recommend yes.', reply: 'Keep seed packets in the tool shed? I recommend yes: one place for both, and it already has shelves. Once you pick, I set it up and tell you when it is done.', from: 'node', ...KIND, options: [{ label: 'Use the shed' }, { label: 'Tools only' }] }, TASK, at(1, 0))
     expect(r.thread.state).toBe('needs')
     const filed = fileMessage(emptyThreads('triage-1'), { text: 'Turn the sprinkler back on', via: 'chat', at: at(1, 0) })
     expect(updateThread(filed.file, filed.thread.id, { state: 'needs' }, 'human', at(1, 1)).thread.state).toBe('needs')
   })
 
   it('the card starts with the decision, then what was done since he wrote, and never repeats his words', () => {
-    const cur = { messages: [{ id: 'tm-aaaaaa01', at: at(20, 11), text: 'Did you not answer me? '.repeat(5), via: 'chat' as const }] }
-    const card = returnedReply(cur, 'Answered above: it is a bug.', 'Approve it?')
-    expect(card).toBe('Approve it?\n\n**Since your message at 20:11 UTC:** Answered above: it is a bug.')
-    expect(card).not.toContain('Did you not answer me')
+    const cur = { messages: [{ id: 'tm-aaaaaa01', at: at(20, 11), text: 'Which bed is watered first? '.repeat(5), via: 'chat' as const }] }
+    const card = returnedReply(cur, 'Answered above: the timer is set for seven.', 'Approve it?')
+    expect(card).toBe('Approve it?\n\n**Since your message at 20:11 UTC:** Answered above: the timer is set for seven.')
+    expect(card).not.toContain('Which bed is watered first')
   })
 })
 
@@ -138,14 +136,14 @@ describe('one matter is asked in one place', () => {
     // Another task's threads and his own are not this task's.
     expect(ownNeedsThreads(file, 'other-task')).toEqual([])
     // A letter's thread counts whatever outside item the new one points at.
-    expect(ownNeedsThreads(file, 'triage-1', 'th-new000001', undefined, 'Mail: orchard invoice').map((o) => o.id)).toEqual([id])
+    expect(ownNeedsThreads(file, 'triage-1', 'th-new000001', undefined, 'Mail: orchard seed list').map((o) => o.id)).toEqual([id])
   })
 
   it('threads that each point at their own outside item (one per mail) are separate matters; one without a ref still counts', () => {
     const lead = 'task:lead-7' as const
-    const a = openThread(emptyThreads('lead-7'), { title: 'Reply to the orchard invoice mail?', text: 'The orchard asks for the March invoice to be paid by Friday.', from: 'mail', ref: 'Mail: orchard invoice', ...KIND }, lead, at(3, 0))
-    expect(ownNeedsThreads(a.file, 'lead-7', undefined, undefined, 'Mail: barn repair quote')).toEqual([])
-    expect(ownNeedsThreads(a.file, 'lead-7', undefined, undefined, 'Mail: orchard invoice').map((o) => o.id)).toEqual([a.thread.id])
+    const a = openThread(emptyThreads('lead-7'), { title: 'Reply to the orchard seed list mail?', text: 'The orchard asks for the seed list with the spring beds marked.', from: 'mail', ref: 'Mail: orchard seed list', ...KIND }, lead, at(3, 0))
+    expect(ownNeedsThreads(a.file, 'lead-7', undefined, undefined, 'Mail: shelf labels')).toEqual([])
+    expect(ownNeedsThreads(a.file, 'lead-7', undefined, undefined, 'Mail: orchard seed list').map((o) => o.id)).toEqual([a.thread.id])
     expect(ownNeedsThreads(a.file, 'lead-7').map((o) => o.id)).toEqual([a.thread.id])
   })
 })
@@ -184,7 +182,7 @@ describe('class guard: every way a thread is put before him steps aside what it 
   })
 })
 
-describe('review of 2026-11-21: ordinary writes still go', () => {
+describe('ordinary writes still go', () => {
   it('answering him or stepping aside on a letter\'s card is never refused', () => {
     const { file, id } = letterThread()
     expect(updateThread(file, id, { state: 'answered', reply: 'Done it myself: the switch is back on.' }, TASK, at(4, 0)).thread.state).toBe('answered')
@@ -194,17 +192,17 @@ describe('review of 2026-11-21: ordinary writes still go', () => {
   it('a button he clicked is his answer, not words to start the next card from', () => {
     const { file, id } = letterThread()
     const clicked = fileMessage(file, { text: 'Approve, run this one', via: 'follow-up', threadId: id, at: at(5, 0) }).file
-    const t = updateThread(clicked, id, { state: 'needs', reply: 'Approve running it on the second region too? I recommend it.', decision: 'same', ...KIND, options: undefined }, TASK, at(5, 5)).thread
+    const t = updateThread(clicked, id, { state: 'needs', reply: 'Approve running it on the second bed too? I recommend it.', decision: 'same', ...KIND, options: undefined }, TASK, at(5, 5)).thread
     expect(t.state).toBe('needs')
     expect(t.reply).not.toMatch(/You wrote/)
   })
 
   it('a lead\'s own threads on other matters are not this one\'s: only what the task opened or its letters count', () => {
     const lead = 'task:lead-9'
-    let f = openThread(emptyThreads('lead-9'), { title: 'Keep notes in the vault?', text: 'Keep notes in the vault? I recommend it.', reply: 'Keep notes in the vault? I recommend it: the vault is backed up and searched.', from: 'node', ...KIND, options: [{ label: 'Use the vault' }, { label: 'Use the repo' }] }, lead, at(1, 0)).file
-    const his = fileMessage(f, { text: 'Pick my reading for the week', via: 'chat', at: at(1, 1) })
-    f = updateThread(his.file, his.thread.id, { state: 'needs', reply: 'Read the three design chapters this week? I recommend it.', ...KIND }, lead, at(1, 2)).file
+    let f = openThread(emptyThreads('lead-9'), { title: 'Keep seeds in the drawer?', text: 'Keep seeds in the drawer? I recommend it.', reply: 'Keep seeds in the drawer? I recommend it: the drawer is dry and labelled.', from: 'node', ...KIND, options: [{ label: 'Use the drawer' }, { label: 'Use the shelf' }] }, lead, at(1, 0)).file
+    const his = fileMessage(f, { text: 'Pick the beds to water this week', via: 'chat', at: at(1, 1) })
+    f = updateThread(his.file, his.thread.id, { state: 'needs', reply: 'Water the three rose beds this week? I recommend it.', ...KIND }, lead, at(1, 2)).file
     // His own ask, summarised by the lead, is not counted as the lead's other ask.
-    expect(ownNeedsThreads(f, 'lead-9', 'th-new000001').map((o) => o.title)).toEqual(['Keep notes in the vault?'])
+    expect(ownNeedsThreads(f, 'lead-9', 'th-new000001').map((o) => o.title)).toEqual(['Keep seeds in the drawer?'])
   })
 })

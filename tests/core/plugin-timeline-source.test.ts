@@ -74,39 +74,39 @@ describe('walnut.registry.timelineSource', () => {
     let seen: TimelineRange | undefined
     api.registry.timelineSource({
       id: 'drives',
-      label: 'Car trips',
+      label: 'Boat race laps',
       lane: 'activity',
       priority: 500,
       async segments(range) {
         seen = range
         return {
           segments: [
-            { start: at(8), end: at(8, 40), kind: 'drive', label: 'Drive to work', confidence: 'measured', detail: { km: 12, raw: { lat: 1 } as never } },
+            { start: at(8), end: at(8, 40), kind: 'drive', label: 'Paper-boat race', confidence: 'measured', detail: { km: 3, raw: { x: 1 } as never } },
             { start: at(9), end: at(8), kind: 'drive', label: 'backwards', confidence: 'measured' },
             { start: at(9), end: at(9, 30), kind: '', label: 'no kind', confidence: 'measured' },
             { start: 'not a date', end: at(9), kind: 'drive', label: 'junk', confidence: 'measured' },
           ],
-          coverage: { available: true, note: 'from the car app' },
+          coverage: { available: true, note: 'from the lap counter' },
         }
       },
     })
     const answer = await timeline()
     expect(seen).toMatchObject({ from: MON, to: MON })
     expect(answer.sources).toEqual([expect.objectContaining({
-      id: 'drive-log:drives', owner: 'drive-log', label: 'Car trips', priority: 80, available: true, note: 'from the car app', segments: 1,
+      id: 'drive-log:drives', owner: 'drive-log', label: 'Boat race laps', priority: 80, available: true, note: 'from the lap counter', segments: 1,
     })])
     const drive = answer.days[0]!.blocks.find((b) => b.kind === 'drive')
-    expect(drive).toMatchObject({ label: 'Drive to work', min: 40, source: 'drive-log:drives', confidence: 'measured', detail: { km: 12 } })
+    expect(drive).toMatchObject({ label: 'Paper-boat race', min: 40, source: 'drive-log:drives', confidence: 'measured', detail: { km: 3 } })
     expect(answer.days[0]!.summary.wholeDay).toMatchObject({ driveMin: 40 })
   })
 
   it('never outranks what the Mac measured: Walnut attention keeps its minutes inside a plugin segment', async () => {
     registerTimelineSource('core', {
       id: 'walnut', label: 'Walnut', lane: 'activity', priority: 100,
-      segments: async () => ({ segments: [{ start: at(8, 10), end: at(8, 20), kind: 'walnut', label: 'Marina checklist', confidence: 'measured' }] }),
+      segments: async () => ({ segments: [{ start: at(8, 10), end: at(8, 20), kind: 'walnut', label: 'Seed list', confidence: 'measured' }] }),
     })
     pluginApi('drive-log').api.registry.timelineSource({
-      id: 'drives', label: 'Car trips', lane: 'activity', priority: 80,
+      id: 'drives', label: 'Boat race laps', lane: 'activity', priority: 80,
       segments: async () => ({ segments: [{ start: at(8), end: at(8, 40), kind: 'drive', label: 'Drive', confidence: 'measured' }] }),
     })
     const blocks = (await timeline()).days[0]!.blocks.filter((b) => b.kind !== 'gap')
@@ -116,18 +116,18 @@ describe('walnut.registry.timelineSource', () => {
   it('reports a source that is late or throws, and still answers with the rest', async () => {
     const { api } = pluginApi('slowpoke')
     api.registry.timelineSource({ id: 'never', label: 'Never answers', lane: 'activity', segments: () => new Promise(() => {}) })
-    api.registry.timelineSource({ id: 'broken', label: 'Throws', lane: 'place', segments: async () => { throw new Error('car offline') } })
+    api.registry.timelineSource({ id: 'broken', label: 'Throws', lane: 'place', segments: async () => { throw new Error('counter offline') } })
     const answer = await timeline(50)
     const byId = Object.fromEntries(answer.sources.map((s) => [s.id, s]))
     expect(byId['slowpoke:never']).toMatchObject({ available: false, segments: 0 })
     expect(byId['slowpoke:never']!.note).toMatch(/did not answer/)
-    expect(byId['slowpoke:broken']).toMatchObject({ available: false, note: 'failed: car offline' })
+    expect(byId['slowpoke:broken']).toMatchObject({ available: false, note: 'failed: counter offline' })
     expect(answer.days).toHaveLength(1)
   })
 
   it('withdraws on dispose and on plugin teardown; one id is never registered twice', async () => {
     const first = pluginApi('drive-log')
-    const spec = { id: 'drives', label: 'Car trips', lane: 'activity' as const, segments: async () => ({ segments: [] }) }
+    const spec = { id: 'drives', label: 'Boat race laps', lane: 'activity' as const, segments: async () => ({ segments: [] }) }
     const handle = first.api.registry.timelineSource(spec)
     expect(() => first.api.registry.timelineSource(spec)).toThrow(/already registered by drive-log/)
     handle.dispose()
@@ -163,12 +163,12 @@ describe('the calendar timeline source', () => {
     api.registry.op({
       name: 'query', title: 'Query', description: 'Events.', readonly: true,
       inputSchema: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' } } },
-      handler: async () => ({ status: 'ok', events: [{ id: 'ev-1', title: 'Design review', start: at(10), end: at(11), location: 'https://meet.example.test/x' }] }),
+      handler: async () => ({ status: 'ok', events: [{ id: 'ev-1', title: 'Shelf labels', start: at(10), end: at(11), location: 'https://meet.example.test/x' }] }),
     })
     const { calendarSegments } = await import('../../src/core/time-tracking/timeline/core-sources.js')
     const out = await calendarSegments({ from: MON, to: MON } as TimelineRange)
     expect(out.coverage, JSON.stringify(out.coverage)).toEqual({ available: true })
-    expect(out.segments).toEqual([expect.objectContaining({ kind: 'meeting', label: 'Design review' })])
+    expect(out.segments).toEqual([expect.objectContaining({ kind: 'meeting', label: 'Shelf labels' })])
   })
 })
 
@@ -185,14 +185,14 @@ describe('plugin op answers', () => {
     const { api } = pluginApi('cal-fake')
     api.registry.op({
       name: 'query', title: 'Query', description: 'Answer like a model tool does.', readonly: true,
-      handler: async () => JSON.stringify({ status: 'ok', events: [{ title: 'Standup' }] }, null, 2),
+      handler: async () => JSON.stringify({ status: 'ok', events: [{ title: 'Seed swap' }] }, null, 2),
     })
     const name = pluginOpName('cal-fake', 'query')
     // The plugin's own code (walnut.ops.call) reads it plain.
     const local = await callPluginOp('cal-fake', name, {}, LOCAL_ORIGIN, undefined, 'plugin-code')
-    expect(local).toEqual({ ok: true, result: { status: 'ok', events: [{ title: 'Standup' }] } })
-    const gateway = await handleGatewayCapability('tools.call', 'a1b2c3d4-1111-2222-3333-444455556666', { name, args: {} }, 'devbox', { throttle: new PeerThrottle(), cloudMode: false })
+    expect(local).toEqual({ ok: true, result: { status: 'ok', events: [{ title: 'Seed swap' }] } })
+    const gateway = await handleGatewayCapability('tools.call', 'a1b2c3d4-1111-2222-3333-444455556666', { name, args: {} }, 'box-one', { throttle: new PeerThrottle(), cloudMode: false })
     // A session reads it framed as the plugin's outside data (ops/outside-answer.ts), the object inside.
-    expect(gateway.ok && gateway.result).toMatchObject({ external_content: { source: 'cal-fake plugin', trust: 'untrusted', op: name, data: { status: 'ok', events: [{ title: 'Standup' }] } } })
+    expect(gateway.ok && gateway.result).toMatchObject({ external_content: { source: 'cal-fake plugin', trust: 'untrusted', op: name, data: { status: 'ok', events: [{ title: 'Seed swap' }] } } })
   })
 })

@@ -1,9 +1,9 @@
 /**
  * What a session writes itself with task_report_set is its turn's report, as written: the status
  * answer of that same turn never replaces its state or its words (src/core/sessions/own-ask-write.ts
- * ownWriteOfTurn). 2026-12-09, twice: a task set waiting with task_report_set, and at the turn's end
- * Walnut stored a needs ask it read from a reminder in the turn's chat ("Friday 10:00 ... ok?", no
- * buttons) over it. 2026-11-23 was the same class on an ask's detail (own-ask-survives-turn-end.test.ts).
+ * ownWriteOfTurn). A question in the turn's chat text (no buttons) can read as a needs ask, and must not
+ * be stored over a waiting the session set itself with task_report_set. The same class on an ask's detail
+ * is covered by own-ask-survives-turn-end.test.ts.
  *
  * The class: every report a turn end stores goes through saveStatusAnswer (status-question.ts), which
  * checks for the turn's own write before it derives anything from the answer; the ratchet below fails
@@ -29,17 +29,17 @@ import type { StatusReport } from '../../src/core/user-status.js'
 const ROOT = path.resolve(__dirname, '../..')
 const iso = (ms: number) => new Date(ms).toISOString()
 const SID = '3b4c5d6e-7f80-4912-a3b4-c5d6e7f8091a'
-const WAIT = { state: 'waiting', waiting_kind: 'outside', waiting_on: 'The nursery calls back on Friday at 10:00 about the hedge delivery' }
-// "Take the nursery's call on Friday at 10:00, ok?": the ask the turn's chat reminder read as.
-const CHAT_ASK = '\u5468\u4e94 10:00 \u63a5\u82d7\u5703\u6765\u7535\uff0c\u53ef\u4ee5\u5417\uff1f'
+const WAIT = { state: 'waiting', waiting_kind: 'outside', waiting_on: 'The glue on the lighthouse model has to dry before the lamp goes on' }
+// "Fit the lamp once the glue is dry, ok?": a chat question that reads as a needs ask.
+const CHAT_ASK = '\u80f6\u6c34\u5e72\u540e\u88c5\u4e0a\u706f\uff0c\u53ef\u4ee5\u5417\uff1f'
 
 describe('the status answer of the turn that wrote its own report keeps that report as written', () => {
   let id = ''
   beforeAll(async () => {
     await fs.rm(WALNUT_HOME, { recursive: true, force: true })
     await fs.mkdir(WALNUT_HOME, { recursive: true })
-    id = (await addTask({ title: 'Order the hedge plants', project: 'Garden' })).task.id
-    await createSessionRecord(SID, id, 'Garden', WALNUT_HOME)
+    id = (await addTask({ title: 'Build the lighthouse model', project: 'Workshop' })).task.id
+    await createSessionRecord(SID, id, 'Workshop', WALNUT_HOME)
   })
   afterAll(async () => { await fs.rm(WALNUT_HOME, { recursive: true, force: true }) })
 
@@ -50,11 +50,11 @@ describe('the status answer of the turn that wrote its own report keeps that rep
     if (o.prevEnd !== false) noteTurnEnd(SID, end - 60_000)
     await updateTaskRaw(id, { phase: 'IN_PROGRESS', status_report: undefined }, { source: 'test' })
     await updateSessionRecord(SID, { process_status: 'running' })
-    await setTaskReport(id, change, { taskId: id, sessionId: SID, title: 'Order the hedge plants' } as never, end - 20_000)
+    await setTaskReport(id, change, { taskId: id, sessionId: SID, title: 'Build the lighthouse model' } as never, end - 20_000)
     await updateSessionRecord(SID, { process_status: 'idle' })
     noteTurnEnd(SID, end)
   }
-  const needsAnswer = (end: number): StatusReport => ({ state: 'needs', ask: CHAT_ASK, now: 'Set a reminder for the call', at: iso(end + 3_000) })
+  const needsAnswer = (end: number): StatusReport => ({ state: 'needs', ask: CHAT_ASK, now: 'The lamp is ready to be fitted', at: iso(end + 3_000) })
   const stored = async () => (await getTask(id)).status_report!
 
   it('a waiting it wrote stays waiting, in its words, when the answer reads a needs ask from the chat', async () => {
@@ -66,7 +66,7 @@ describe('the status answer of the turn that wrote its own report keeps that rep
     expect(r.ask).toBeUndefined()
     expect(r.own_write_at).toBe(iso(end - 20_000))
     // Only what the write never gives comes from the answer: where it stands now, and the turn-end stamps.
-    expect(r.now).toBe('Set a reminder for the call')
+    expect(r.now).toBe('The lamp is ready to be fitted')
     expect(r.rule).toBeDefined()
     // The phase follows the write, not the answer: a wait outside parks it.
     expect((await getTask(id)).phase).toBe('WAITING')
@@ -74,9 +74,9 @@ describe('the status answer of the turn that wrote its own report keeps that rep
 
   it('a working it wrote stays working with its next, over a waiting answer', async () => {
     const end = Date.now() + 1_000
-    await ownWrite({ state: 'working', next: 'I compare the three delivery quotes' }, end)
-    expect(await applyStatusAnswer(id, SID, { state: 'waiting', waiting_kind: 'other', waiting_on: 'quotes', next: 'Something else', at: iso(end + 3_000) }, end)).toBe(true)
-    expect(await stored()).toMatchObject({ state: 'working', next: 'I compare the three delivery quotes' })
+    await ownWrite({ state: 'working', next: 'I compare the three paint samples' }, end)
+    expect(await applyStatusAnswer(id, SID, { state: 'waiting', waiting_kind: 'other', waiting_on: 'samples', next: 'Something else', at: iso(end + 3_000) }, end)).toBe(true)
+    expect(await stored()).toMatchObject({ state: 'working', next: 'I compare the three paint samples' })
     expect((await stored()).waiting_on).toBeUndefined()
   })
 
@@ -93,7 +93,7 @@ describe('the status answer of the turn that wrote its own report keeps that rep
     resetTurnEnds()
     noteTurnEnd(SID, end - 60_000)
     await updateTaskRaw(id, { phase: 'IN_PROGRESS', status_report: undefined }, { source: 'test' })
-    await setTaskReport(id, WAIT, { taskId: id, sessionId: SID, title: 'Order the hedge plants' } as never, end - 20_000)
+    await setTaskReport(id, WAIT, { taskId: id, sessionId: SID, title: 'Build the lighthouse model' } as never, end - 20_000)
     expect(await applyStatusAnswer(id, SID, needsAnswer(end - 10_000), end, { midTurn: true, askedAtMs: end - 10_000 })).toBe(true)
     expect(await stored()).toMatchObject({ state: 'waiting', waiting_on: WAIT.waiting_on })
   })
@@ -104,7 +104,7 @@ describe('the status answer of the turn that wrote its own report keeps that rep
     await applyStatusAnswer(id, SID, needsAnswer(end), end)
     const later = end + 30_000
     noteTurnEnd(SID, later)
-    expect(await applyStatusAnswer(id, SID, { state: 'working', now: 'The nursery called; I book the delivery', at: iso(later + 3_000) }, later)).toBe(true)
+    expect(await applyStatusAnswer(id, SID, { state: 'working', now: 'The glue is dry; I fit the lamp', at: iso(later + 3_000) }, later)).toBe(true)
     const r = await stored()
     expect(r.state).toBe('working')
     expect(r.waiting_on).toBeUndefined()
@@ -118,7 +118,7 @@ describe('the status answer of the turn that wrote its own report keeps that rep
     // A restart lost the turn ends: the next turn's answer knows no bound at all.
     resetTurnEnds()
     const later = end + 30_000
-    expect(await applyStatusAnswer(id, SID, { state: 'working', now: 'The nursery called; I book the delivery', at: iso(later + 3_000) }, later)).toBe(true)
+    expect(await applyStatusAnswer(id, SID, { state: 'working', now: 'The glue is dry; I fit the lamp', at: iso(later + 3_000) }, later)).toBe(true)
     expect((await stored()).state).toBe('working')
   })
 
@@ -134,36 +134,36 @@ describe('the status answer of the turn that wrote its own report keeps that rep
     resetTurnEnds()
     noteTurnEnd(SID, end - 60_000)
     await updateTaskRaw(id, { phase: 'IN_PROGRESS', status_report: undefined }, { source: 'test' })
-    const lead = (await addTask({ title: 'Lead', project: 'Garden' })).task.id
+    const lead = (await addTask({ title: 'Lead', project: 'Workshop' })).task.id
     await setTaskReport(id, WAIT, { taskId: lead, sessionId: 'lead-session', title: 'Lead' } as never, end - 20_000)
     noteTurnEnd(SID, end)
-    expect(await applyStatusAnswer(id, SID, { state: 'working', now: 'Booking the delivery', at: iso(end + 3_000) }, end)).toBe(true)
+    expect(await applyStatusAnswer(id, SID, { state: 'working', now: 'Fitting the lamp', at: iso(end + 3_000) }, end)).toBe(true)
     expect((await stored()).state).toBe('working')
   })
 })
 
 describe('ownWriteOfTurn', () => {
-  const own = reportOfChange(WAIT, 'self', undefined, Date.parse('2026-12-09T10:00:00Z'))
+  const own = reportOfChange(WAIT, 'self', undefined, Date.parse('2026-01-05T10:00:00Z'))
   const mine: StatusReport = { ...own, session_id: SID }
   it('stamps only the session\'s own write', () => {
-    expect(own.own_write_at).toBe('2026-12-09T10:00:00.000Z')
+    expect(own.own_write_at).toBe('2026-01-05T10:00:00.000Z')
     expect(reportOfChange(WAIT, 'task:t-lead', 'Lead', 0).own_write_at).toBeUndefined()
     expect(reportOfChange(WAIT, 'human', undefined, 0).own_write_at).toBeUndefined()
   })
-  const W = Date.parse('2026-12-09T10:00:00Z')
+  const W = Date.parse('2026-01-05T10:00:00Z')
   const END = W + 20_000
   it('is the turn\'s own write only for its own session, written after the turn before it ended', () => {
-    expect(ownWriteOfTurn(mine, SID, { sid: SID, since: '2026-12-09T09:59:00.000Z' }, END)).toBe(true)
+    expect(ownWriteOfTurn(mine, SID, { sid: SID, since: '2026-01-05T09:59:00.000Z' }, END)).toBe(true)
     expect(ownWriteOfTurn(mine, SID, { sid: SID }, END)).toBe(true)
-    expect(ownWriteOfTurn(mine, SID, { sid: SID, since: '2026-12-09T10:00:30.000Z' }, END)).toBe(false)
+    expect(ownWriteOfTurn(mine, SID, { sid: SID, since: '2026-01-05T10:00:30.000Z' }, END)).toBe(false)
     expect(ownWriteOfTurn(mine, 'another-session', { sid: 'another-session' }, END)).toBe(false)
     const { own_write_at: _w, ...answer } = mine
     expect(ownWriteOfTurn(answer, SID, { sid: SID }, END)).toBe(false)
     expect(ownWriteOfTurn(undefined, SID, { sid: SID }, END)).toBe(false)
   })
 
-  it('is over once it is hours old: a turn whose background work never stops lasted a day', () => {
-    const wrote = Date.parse('2026-12-24T06:00:00.000Z')
+  it('is over once it is hours old: a turn whose background work never stops has no end to bound it', () => {
+    const wrote = Date.parse('2026-01-06T06:00:00.000Z')
     const own = { state: 'working', at: new Date(wrote).toISOString(), turn_ended_at: new Date(wrote).toISOString(), own_write_at: new Date(wrote).toISOString(), session_id: 'garden' } as never
     expect(ownWriteOfTurn(own, 'garden', { sid: 'garden' }, wrote + OWN_WRITE_STANDS_MS - 1)).toBe(true)
     expect(ownWriteOfTurn(own, 'garden', { sid: 'garden' }, wrote + OWN_WRITE_STANDS_MS)).toBe(false)
@@ -175,7 +175,7 @@ describe('ownWriteOfTurn', () => {
     expect(ownWriteOfTurn(kept, SID, { sid: SID }, END + 3_000)).toBe(true)
     // A later turn with its bound read too wide (none, or one before the write): the write is over.
     expect(ownWriteOfTurn(kept, SID, { sid: SID }, END + 60_000)).toBe(false)
-    expect(ownWriteOfTurn(kept, SID, { sid: SID, since: '2026-12-09T09:59:00.000Z' }, END + 60_000)).toBe(false)
+    expect(ownWriteOfTurn(kept, SID, { sid: SID, since: '2026-01-05T09:59:00.000Z' }, END + 60_000)).toBe(false)
   })
 })
 

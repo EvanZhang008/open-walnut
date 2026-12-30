@@ -38,9 +38,9 @@ function generation(pluginId: string) {
 let seq = 0
 async function seedSession() {
   seq += 1
-  const { task } = await addTask({ title: `Practice ${seq}`, project: 'Interview Practice' })
+  const { task } = await addTask({ title: `Practice ${seq}`, project: 'Lighthouse Model' })
   const sid = `44444444-5555-6666-7777-${String(seq).padStart(12, '0')}`
-  await createSessionRecord(sid, task.id, 'Interview Practice', '/tmp/ws', { title: task.title })
+  await createSessionRecord(sid, task.id, 'Lighthouse Model', '/tmp/ws', { title: task.title })
   return { taskId: task.id, sid }
 }
 

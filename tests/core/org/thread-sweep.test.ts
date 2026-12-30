@@ -70,7 +70,7 @@ describe('what is unseen on a card, and since when', () => {
   })
 
   it('holding words with words for him are unseen until read', () => {
-    const held = thread('working', [ask('tm-00000000a012', NEW_Q, 'Can the heater run on the timer?', part('Checking the timer wiring with the electrician first; the old switch may not carry the load.', NEW_A, { interim: true }), { via: 'follow-up' })])
+    const held = thread('working', [ask('tm-00000000a012', NEW_Q, 'Can the beans go in the north bed?', part('Checking the seed list against the bed plan first; the north bed may not get enough light.', NEW_A, { interim: true }), { via: 'follow-up' })])
     expect(sweepUnseen(held, NOW)).toEqual([{ id: 'tm-00000000a012', at: NEW_A, seen: NEW_A }])
   })
 
@@ -138,7 +138,7 @@ describe('sweepCount', () => {
     }
     const out = sweepCount(cards, SINCE, NOW)
     expect(out.decisions).toEqual(cards.filter((c) => c.shown && c.t.status5?.thread === 'decide').map((c) => c.t.id))
-    // Each card is in one number (2026-12-23: 6 decisions open and 24 to acknowledge over 28 cards).
+    // Each card is in one number, so the numbers never add up to more than the cards.
     expect(out.decisions.some((id) => out.recent.includes(id) || out.older.includes(id))).toBe(false)
   })
 
@@ -191,7 +191,7 @@ describe('sweepWords', () => {
     expect(sweepWords(1)).toEqual({ key: '1 needs you', said: null })
     expect(sweepWords(0)).toEqual({ key: null, said: 'All seen' })
   })
-  it('a card with a decision open and an answer not read beside it never reads "All seen" (2026-12-24: it said "1 decision open, All seen")', () => {
+  it('a card with a decision open and an answer not read beside it never reads "All seen"', () => {
     const d = decision()
     const both = { ...d, status5: { thread: 'decide' }, messages: [...d.messages, ask('tm-00000000a040', NEW_Q, 'How much gas is left?', part('Half a bottle.', NEW_A))] } as SweepThread
     for (const since of [SINCE, undefined]) expect(sweepWords(sweepCount([card(both, 'needs')], since, NOW).needs.length)).toEqual({ key: '1 needs you', said: null })

@@ -487,8 +487,8 @@ describe('the node\'s answers, and what he already knows', () => {
 
 describe('a thread the node opens itself', () => {
   it('opens with the node\'s first post and where it came from; his Follow up is filed under it', () => {
-    const o = openThread(emptyThreads('lead-1'), { title: 'Mail: the meetup asks about the talk', text: 'The organizer wrote: confirm the slot by Friday?', from: 'mail', ref: 'Talk slot', user_kind: 'user_own', user_kind_why: 'It is his mail and his calendar', options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }, 'task:lead-1', at(0))
-    expect(o.thread).toMatchObject({ titled: true, state: 'needs', messages: [], opener: { from: 'mail', ref: 'Talk slot', by: 'task:lead-1', at: at(0) } })
+    const o = openThread(emptyThreads('lead-1'), { title: 'Mail: Alice asks about the paper-boat race', text: 'Alice wrote: confirm the boat lane by Friday?', from: 'mail', ref: 'Boat lane', user_kind: 'user_own', user_kind_why: 'It is his mail and his calendar', options: [{ label: 'Go ahead' }, { label: 'Hold it' }] }, 'task:lead-1', at(0))
+    expect(o.thread).toMatchObject({ titled: true, state: 'needs', messages: [], opener: { from: 'mail', ref: 'Boat lane', by: 'task:lead-1', at: at(0) } })
     const r = fileMessage(o.file, { text: 'yes, confirm it', via: 'follow-up', threadId: o.thread.id, at: at(5) })
     expect(r.created).toBe(false)
     expect(r.thread.id).toBe(o.thread.id)
@@ -496,12 +496,12 @@ describe('a thread the node opens itself', () => {
     // He answered: the node's turn again.
     expect(r.thread.state).toBe('working')
     // It survives a read from disk with no message of his yet.
-    expect(normalizeThreads(JSON.parse(JSON.stringify(o.file)), 'lead-1').threads[0].opener?.text).toBe('The organizer wrote: confirm the slot by Friday?')
+    expect(normalizeThreads(JSON.parse(JSON.stringify(o.file)), 'lead-1').threads[0].opener?.text).toBe('Alice wrote: confirm the boat lane by Friday?')
   })
 
   it('his chat message about it merges into it, never the other way; a decision on its first post holds a close', () => {
-    const post = 'Ship on Monday or wait? The release passed its tests; one partner asked for another week.'
-    let f = openThread(emptyThreads('lead-1'), { title: 'A team needs your call', text: post, from: 'task', options: [{ label: 'Ship it on Monday', recommended: true }, { label: 'Wait another week' }], user_kind: 'user_own', user_kind_why: 'It is his mail and his calendar' }, 'task:lead-1', at(0)).file
+    const post = 'Repaint the shed on Monday or wait? The paint is mixed; Bob asked for another week.'
+    let f = openThread(emptyThreads('lead-1'), { title: 'The shed needs your call', text: post, from: 'task', options: [{ label: 'Paint it on Monday', recommended: true }, { label: 'Wait another week' }], user_kind: 'user_own', user_kind_why: 'It is his mail and his calendar' }, 'task:lead-1', at(0)).file
     const opened = f.threads[0]
     expect(() => updateThread(f, opened.id, { close: 'acked' }, 'task:lead-1', at(1))).toThrow(/waits on his decision/)
     // Dropping its own post he never saw is the node's call.
@@ -555,7 +555,7 @@ describe('a thread the node opens itself', () => {
 
   // Review 2026-11-23: merging a thread that waits on him under one that does not dropped his decision.
   it('a thread waiting on his decision never merges under one that does not ask it; the other way works', () => {
-    let f = openThread(emptyThreads('lead-1'), { title: 'Ship on Monday?', text: 'Ship on Monday or wait for the fix?', from: 'task', options: [{ label: 'Ship it on Monday', recommended: true }, { label: 'Wait for the fix' }], user_kind: 'user_own', user_kind_why: 'It is his release' }, 'task:lead-1', at(0)).file
+    let f = openThread(emptyThreads('lead-1'), { title: 'Ship on Monday?', text: 'Ship on Monday or wait for the fix?', from: 'task', options: [{ label: 'Paint it on Monday', recommended: true }, { label: 'Wait for the fix' }], user_kind: 'user_own', user_kind_why: 'It is his release' }, 'task:lead-1', at(0)).file
     const ask = f.threads[0]
     expect(ask.state).toBe('needs')
     f = openThread(f, { title: 'Release fix status', text: 'The fix is in review.', from: 'task', state: 'answered' }, 'task:lead-1', at(5)).file

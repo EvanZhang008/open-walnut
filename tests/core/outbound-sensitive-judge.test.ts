@@ -43,13 +43,13 @@ describe('the model\'s verdict', () => {
   })
 
   it('anything else holds, with the model\'s sentence as the reason, one line and at most 200 characters', async () => {
-    model.answers = ['NO, but it mentions a colleague\'s review.']
-    expect(await sensitiveHold(TEXT)).toEqual({ reason: 'NO, but it mentions a colleague\'s review.' })
+    model.answers = ['NO, but it mentions a gardener\'s seed list.']
+    expect(await sensitiveHold(TEXT)).toEqual({ reason: 'NO, but it mentions a gardener\'s seed list.' })
     model.answers = ['Nope']
     expect(await sensitiveHold(TEXT)).toEqual({ reason: 'Nope' })
-    model.answers = [`It discusses\n\na colleague's   review. ${'x'.repeat(300)}`]
+    model.answers = [`It discusses\n\na gardener's   seed list. ${'x'.repeat(300)}`]
     const long = await sensitiveHold(TEXT)
-    expect(long!.reason.startsWith('It discusses a colleague\'s review.')).toBe(true)
+    expect(long!.reason.startsWith('It discusses a gardener\'s seed list.')).toBe(true)
     expect(long!.reason).toHaveLength(200)
   })
 

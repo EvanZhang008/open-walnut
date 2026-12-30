@@ -1,14 +1,14 @@
 /**
- * A task's own ask lives on its thread (src/core/org/thread-report-ask.ts). On 2026-11-20 a task
- * with Threads on had its only thread read "Done" in the Threads pane while the chat above held
- * the task's ask card, still waiting for an answer: one item was shown in two places with
+ * A task's own ask lives on its thread (src/core/org/thread-report-ask.ts). With
+ * Threads on, a thread must not read "Done" in the Threads pane while the chat above holds the
+ * task's ask card, still waiting for an answer: one item would show in two places with
  * conflicting states.
  *
  * The placement rule (the thread the status answer names, else the one his newest message was filed
  * to, else the only open thread, else none), once per decision; the read (the thread reads needs
  * with the ask's id while the task's Action needed item asks it, and its stored state again once it
- * asks no more or asks another decision); and the guard built from that case's shape, in invented
- * words: an answered thread holding his newest message, then a report ask written after it.
+ * asks no more or asks another decision); and the guard for the
+ * conflicting shape: an answered thread holding his newest message, then a report ask written after it.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
@@ -315,22 +315,22 @@ describe('the question names the thread its ask is about', () => {
 })
 
 /**
- * The guard, from the case that showed it (invented words): an interview-practice task, Threads on,
- * one thread "System design practice 2" answered by the task, known through his second message, his
- * newest message filed there; then a report asking him to design the tables and API, written right
+ * The guard for the conflicting shape: a library label task, Threads on,
+ * one thread "Shelf label layout 2" answered by the task, known through his second message, his
+ * newest message filed there; then a report asking him to design the labels and map, written right
  * after the thread's reply. One card: the thread reads Needs you with the ask, nothing reads Done,
  * and the ask counts once.
  */
-describe('the case: a thread reading Done while its task waits on him', () => {
-  const ASK = 'Design the donation record tables and the API for them, then send them here'
-  const ID = 'ask-intv01'
+describe('a thread never reads Done while its task waits on the user', () => {
+  const ASK = 'Design the library shelf labels and the map for them, then send them here'
+  const ID = 'ask-shed01'
   const before: OrgThread = {
-    id: 'th-47aa12bb', title: 'System design practice 2', titled: true, state: 'answered',
-    reply: 'Walked through the donation flow; next step: you design the tables and API', replyAt: '2026-11-20T02:33:50.000Z', reply_by: 'task:task-a',
+    id: 'th-00000047', title: 'Shelf label layout 2', titled: true, state: 'answered',
+    reply: 'Walked through the returns flow; next step: you design the labels and map', replyAt: '2026-11-20T02:33:50.000Z', reply_by: 'task:task-a',
     createdAt: '2026-11-20T01:40:00.000Z', updatedAt: '2026-11-20T02:33:50.000Z',
     messages: [
-      { id: 'tm-aa000001', at: '2026-11-20T01:40:00.000Z', text: 'Let us do system design practice', via: 'chat', answer: { text: 'Sure, the topic is a donation site.', at: '2026-11-20T01:41:00.000Z' } },
-      { id: 'tm-aa000002', at: '2026-11-20T02:00:00.000Z', text: 'What should the flow be?', via: 'chat', answer: { text: 'Pledge, pay, receipt.', at: '2026-11-20T02:01:00.000Z' } },
+      { id: 'tm-aa000001', at: '2026-11-20T01:40:00.000Z', text: 'Let us do shelf label layout', via: 'chat', answer: { text: 'Sure, the topic is a village library.', at: '2026-11-20T01:41:00.000Z' } },
+      { id: 'tm-aa000002', at: '2026-11-20T02:00:00.000Z', text: 'What should the flow be?', via: 'chat', answer: { text: 'Return, sort, shelve.', at: '2026-11-20T02:01:00.000Z' } },
       { id: 'tm-aa000003', at: '2026-11-20T02:33:00.000Z', text: 'Ok what next', via: 'chat' },
     ],
     known: { through: 'tm-aa000002', by: 'task:task-a', at: '2026-11-20T02:02:00.000Z' },
@@ -338,7 +338,7 @@ describe('the case: a thread reading Done while its task waits on him', () => {
 
   it('the status answer places the ask on that thread, and the thread reads Needs you with it', () => {
     const { refs } = threadQuestionBlock([before])
-    const answer = ['FOR_USER_STATE: needs-you', `FOR_USER_ASK: ${ASK}`, 'FOR_USER_ASK_OWN: user_own: it is his own practice design', 'FOR_USER_THREAD: t1 | answered | Walked through the donation flow; next step: you design the tables and API'].join('\n')
+    const answer = ['FOR_USER_STATE: needs-you', `FOR_USER_ASK: ${ASK}`, 'FOR_USER_ASK_OWN: user_own: it is his own label design', 'FOR_USER_THREAD: t1 | answered | Walked through the returns flow; next step: you design the labels and map'].join('\n')
     const read = readStatusReport(answer)!
     const { threads, threads_new, ask_thread, ...report } = settleStateFromThreads({ ...read, ...readThreadLines(answer, refs) })
     const stored: StatusReport = { ...report, ask_id: ID, at: '2026-11-20T02:34:00.000Z' }

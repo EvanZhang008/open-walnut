@@ -2,13 +2,13 @@
  * Every read of the companion pairing either asks for `strict` (a git that cannot answer
  * throws) or is listed here with why a wrong "none" does no lasting harm.
  *
- * The class (2026-11-22): the pairing reads (getCloudRemoteCredentials[Async],
- * getCloudPairingEndpoint[Async]) answer null both when there is no companion and when git
- * cannot answer right now (timed out at load 400, a lock). A caller that ACTS on "none" turned
- * a slow read into a lasting change: the host network moved every machine to the public relay
- * (clouddev and olddev out of reach for 33 minutes), the cloud box probe dropped its host, a
- * revoked device's copy on the companion was marked removed while it stayed, and cloud setup
- * could build a second companion. A new caller fails here until it is strict or listed.
+ * The pairing reads (getCloudRemoteCredentials[Async], getCloudPairingEndpoint[Async]) answer
+ * null both when there is no companion and when git cannot answer right now (a timeout under
+ * heavy load, a lock). A caller that ACTS on "none" turns a slow read into a lasting change:
+ * the host network moves every machine to the public relay (hosts can become unreachable), the
+ * cloud box probe drops its host, a revoked device's copy on the companion is marked removed
+ * while it stays, and cloud setup can build a second companion. A new caller fails here until
+ * it is strict or listed.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -74,7 +74,7 @@ describe('reads of the companion pairing', () => {
     expect(wrong).toEqual([])
   })
 
-  it('the callers that changed the network, a host or a removal read strictly', () => {
+  it('the callers that change the network, a host or a removal read strictly', () => {
     const strictIn = (file: string) => all.filter((c) => c.file === file && strict(c.args)).length
     expect(strictIn('src/core/net/net-mac.ts')).toBe(1)
     expect(strictIn('src/core/net/companion-request.ts')).toBe(1)

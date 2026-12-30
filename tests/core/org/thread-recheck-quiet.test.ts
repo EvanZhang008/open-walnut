@@ -17,7 +17,7 @@ const iso = (ms: number) => new Date(T0 + ms).toISOString()
 /** A working thread: his ask, the node's answer he already read, then only the node's own writes. */
 function quiet(over: Partial<OrgThread> = {}): OrgThread {
   return {
-    id: 'th-374c86860fce', title: 'Fix the land queue', state: 'working', by: 'task:node', createdAt: iso(0), updatedAt: iso(5 * MIN),
+    id: 'th-000000000136', title: 'Fix the land queue', state: 'working', by: 'task:node', createdAt: iso(0), updatedAt: iso(5 * MIN),
     messages: [{ id: 'tm-000000000001', at: iso(0), text: 'land it please', via: 'chat', answer: { at: iso(MIN), text: 'Queued; it goes tonight.' }, readAt: iso(2 * MIN) }],
     ...over,
   } as OrgThread

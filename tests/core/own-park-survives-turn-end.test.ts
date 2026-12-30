@@ -1,10 +1,10 @@
 /**
  * A task that parks itself in its turn stays parked when that turn ends, unless its report asks
  * the user something concrete: a task that already has a trigger and is only waiting on it must
- * read as waiting. Incident (2026-11-18): a task answered the user's letter
- * reply, armed an hourly trigger and set itself WAITING; 10 s after the turn ended its status
- * report (needs-you because the turn answered him, no ask) moved it back to NEED_ACTION, and the
- * card read Needs you with the letter's question, which he had already answered in its thread.
+ * read as waiting. A task can answer a letter reply, arm a trigger and set itself WAITING in one
+ * turn. The status report that follows (needs-you because the turn answered the user, no ask) must
+ * not move it back to NEED_ACTION, or the card reads Needs you with a letter question that is
+ * already answered in its thread.
  *
  * Two rules, both guarded here for their whole class:
  *   - every write that may take a task out of WAITING (`leaveHeld: true`) is listed with why; the
@@ -126,8 +126,8 @@ describe('a watch of its own work reads Working, never "A watch" to wait on', ()
     }
   })
   it('an outside watch beside it is still a wait; a report that asks the user still asks', () => {
-    expect(deriveUserStatus({ ...base, ownWorkTriggers: [], triggers: ['A colleague\'s review'], phase: 'IN_PROGRESS' }, T))
-      .toMatchObject({ state: 'waiting', waitingOn: 'A watch: A colleague\'s review' })
+    expect(deriveUserStatus({ ...base, ownWorkTriggers: [], triggers: ['The oven\'s timer'], phase: 'IN_PROGRESS' }, T))
+      .toMatchObject({ state: 'waiting', waitingOn: 'A watch: The oven\'s timer' })
     const asks: StatusReport = { state: 'needs', ask: 'Approve the release?', at: iso(T + 1_000) }
     expect(deriveUserStatus({ ...base, report: asks, phase: 'NEED_ACTION', phaseChangedAt: iso(T) }, T + 2_000).state).toBe('needs')
   })
@@ -194,8 +194,8 @@ describe('an own-work watch reads Working only while the work is in flight', () 
   })
 
   it('an outside watch never takes the idle mark: it is a wait whatever its check said', () => {
-    const input = statusInputOf(task, facts({ ownWork: undefined, name: 'A colleague\'s review', lastCheck: { idle: true, atMs: T - 60_000 } }), T)
-    expect(input.triggers).toEqual(['A colleague\'s review'])
+    const input = statusInputOf(task, facts({ ownWork: undefined, name: 'The oven\'s timer', lastCheck: { idle: true, atMs: T - 60_000 } }), T)
+    expect(input.triggers).toEqual(['The oven\'s timer'])
     expect(input.ownWorkTriggers).toEqual([])
   })
 })

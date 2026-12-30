@@ -224,7 +224,7 @@ describe('an answer through the route', () => {
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => {
-      (req as express.Request & { deviceName?: string }).deviceName = 'evan-iphone';
+      (req as express.Request & { deviceName?: string }).deviceName = 'alice-iphone';
       next();
     });
     app.use('/api/v1', humanInboxV1Router);

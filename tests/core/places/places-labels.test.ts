@@ -17,9 +17,10 @@ import { PlacesQueryError, placesStatus, placesVisits } from '../../../src/core/
 
 const TZ = 'America/Los_Angeles'
 const NOW = Date.parse('2026-10-04T20:00:00Z')
-const HOME = { lat: 37.76, lon: -122.43 }
-const NEAR_HOME = { lat: 37.7605, lon: -122.4302 } // ~60 m away
-const OFFICE = { lat: 37.79, lon: -122.40 }
+// Invented points in open ocean.
+const HOME = { lat: 10.76, lon: -140.43 }
+const NEAR_HOME = { lat: 10.7605, lon: -140.4302 } // ~60 m away
+const MODEL = { lat: 10.79, lon: -140.40 }
 
 function sync(visits: unknown[]) {
   return ingestPlacesSync({ tz: TZ, state: { enabled: true, access: 'always' }, visits }, NOW)
@@ -29,20 +30,20 @@ beforeEach(() => {
   destroyPlacesDbFiles()
   fs.mkdirSync(WALNUT_HOME, { recursive: true })
   sync([
-    { id: 'v-home-1', arrival: '2026-10-03T03:00:00Z', departure: '2026-10-03T15:30:00Z', ...HOME, address: '1 Elm St' },
-    { id: 'v-office', arrival: '2026-10-03T16:10:00Z', departure: '2026-10-04T01:00:00Z', ...OFFICE, name: 'Pier Building' },
-    { id: 'v-home-2', arrival: '2026-10-04T01:40:00Z', departure: '2026-10-04T15:00:00Z', ...NEAR_HOME, address: '3 Elm St' },
+    { id: 'v-home-1', arrival: '2026-10-03T10:00:00Z', departure: '2026-10-03T11:00:00Z', ...HOME, address: '1 Example Row' },
+    { id: 'v-model', arrival: '2026-10-03T12:00:00Z', departure: '2026-10-03T13:00:00Z', ...MODEL, name: 'Lighthouse Model' },
+    { id: 'v-home-2', arrival: '2026-10-04T10:00:00Z', departure: '2026-10-04T11:00:00Z', ...NEAR_HOME, address: '3 Example Row' },
   ])
 })
 
 describe('place labels', () => {
   it('a label set from one visit names every visit within its radius, and the kind follows a kind-named label', () => {
     expect(setPlaceLabel({ label: 'Home', visitId: 'v-home-1' })).toEqual({ label: 'Home', kind: 'home', name: null, radiusM: 150 })
-    expect(setPlaceLabel({ label: 'Work', kind: 'office', place: 'pier' })).toMatchObject({ label: 'Work', kind: 'office', name: 'Pier Building' })
+    expect(setPlaceLabel({ label: 'Models', kind: 'office', place: 'lighthouse' })).toMatchObject({ label: 'Models', kind: 'office', name: 'Lighthouse Model' })
     const read = placesVisits({ from: '2026-10-02', to: '2026-10-04' }, NOW)
     const visits = read.visits as Array<{ id: string; label?: string; labelKind?: string }>
     expect(visits.map((v) => [v.id, v.label, v.labelKind])).toEqual([
-      ['v-home-1', 'Home', 'home'], ['v-office', 'Work', 'office'], ['v-home-2', 'Home', 'home'],
+      ['v-home-1', 'Home', 'home'], ['v-model', 'Models', 'office'], ['v-home-2', 'Home', 'home'],
     ])
     // Two addresses, one label: the summary is one place.
     const places = read.places as Array<{ label?: string; visits: number }>
@@ -53,7 +54,7 @@ describe('place labels', () => {
     setPlaceLabel({ label: 'Home', visitId: 'v-home-1' })
     const status = placesStatus(NOW)
     expect(status.labels).toEqual([{ label: 'Home', kind: 'home', name: null, radiusM: 150 }])
-    expect(JSON.stringify(status.labels)).not.toMatch(/37\.76|122\.43/)
+    expect(JSON.stringify(status.labels)).not.toMatch(/10\.76|140\.43/)
   })
 
   it('relabelling moves the name, a tight radius stops covering the neighbour, remove deletes it', () => {

@@ -1,12 +1,12 @@
 /**
- * Three rules of his Threads view (2026-11-07, the user, with three cards from his VP's Threads):
+ * Three rules of the user's Threads view:
  *
- *   1. A thread shows only once there is a real reply for him: a working thread with the node's
- *      chat answer on it (one that only said who took it) stays out: the real reply follows about
- *      20 s later, and the card has no value to him until then.
+ *   1. A thread shows only once there is a real reply for the user: a working thread with the node's
+ *      chat answer on it (one that only says who took it) stays out, because the real reply follows
+ *      shortly after and the card has no value until then.
  *   2. A newer summary replaces the older answer on the card: the card never shows both.
- *   3. A thread that waits too long with nothing from the node is a fault: when it is a message of his
- *      with no reply Walnut wakes the node once (thread-recheck.ts), and his view says so either way.
+ *   3. A thread that waits too long with nothing from the node is a fault: when it is a user message
+ *      with no reply Walnut wakes the node once (thread-recheck.ts), and the view says so either way.
  *
  * The state table is a ratchet: a new thread state fails here until it is put in one of the groups.
  */
@@ -31,10 +31,10 @@ type T = ViewThread & { state: string; updatedAt: string; by?: string }
 const thread = (over: Partial<T>): T => ({ messages: [], state: 'working', updatedAt: iso(0), ...over })
 
 describe('1. a thread in the node\'s hands stays out of his view, its chat answer included', () => {
-  // His VP's real card: he asked at 2:04, the VP marked it working, its chat answer said two teams took it.
+  // The node marks the thread working, and its chat answer only says who took the request.
   const handoff = thread({
     state: 'working', by: 'task:vp', updatedAt: iso(10_000),
-    messages: [msg('tm-1', 0, { atMs: 20_000, text: 'Both went to the action button team.' })],
+    messages: [msg('tm-1', 0, { atMs: 20_000, text: 'Both went to the shelf label team.' })],
   })
 
   it('is hidden with an unread answer on it, and shows once the node gives it a state', () => {
@@ -105,7 +105,7 @@ describe('2. a newer summary replaces the older answer on the card', () => {
   })
 
   it('a thread the node opened: a summary written after its first post replaces the post', () => {
-    const opener = { text: 'Be at the home PC once for an admin prompt.', at: iso(0), from: 'task' }
+    const opener = { text: 'Be at the garden shed once for a paint check.', at: iso(0), from: 'task' }
     expect(cardView(base({ opener, state: 'needs', replyAt: iso(MIN) })).unread).toHaveLength(0)
     expect(cardView(thread({ opener, state: 'needs' })).unread).toHaveLength(1)
   })
@@ -156,7 +156,7 @@ describe('3. a thread that waits too long with nothing from the node', () => {
   })
 
   it('needs with nothing new for NEEDS_QUIET_MS: due (the node checks it still stands); answered, pending, snoozed and closed never', () => {
-    const opener = { text: 'Click yes on the admin prompt at the home PC.', at: iso(0), from: 'task' }
+    const opener = { text: 'Say yes to the paint color for the garden shed.', at: iso(0), from: 'task' }
     const t = thread({ state: 'needs', by: 'task:vp', opener })
     expect(threadOverdue(t, T0 + NEEDS_QUIET_MS - 1)).toBeNull()
     expect(threadOverdue(t, T0 + NEEDS_QUIET_MS)).toMatchObject({ why: 'needs', since: iso(0) })
@@ -186,12 +186,11 @@ describe('3. a thread that waits too long with nothing from the node', () => {
     expect(threadOverdue(checked, T0 + 4 * 3600_000 + NEEDS_QUIET_MS)).not.toBeNull()
   })
 
-  // 2026-11-10, the CEO's reflection: the Personal VP's three threads waiting on the user were
-  // flagged overdue every 4 hours two days in a row (11-09 11:16, 15:22, 19:22, 23:29; 11-10 03:34,
-  // 07:37, and 16:00 as its own snooze ran out), the node rewriting each summary at every wake.
+  // A thread waiting on the user must not be flagged overdue every few hours: the node rewriting the
+  // summary at each wake, or its own snooze running out, is not news and must not restart the reminders.
   it('three days of an unchanged wait, the node answering every wake and snoozing once: at most one reminder a day', () => {
     const hour = 3600_000
-    let t: T = thread({ state: 'needs', by: 'task:vp', updatedAt: iso(0), opener: { text: 'Update the travel card on the website?', at: iso(0), from: 'node' } })
+    let t: T = thread({ state: 'needs', by: 'task:vp', updatedAt: iso(0), opener: { text: 'Update the shelf labels at the library?', at: iso(0), from: 'node' } })
     const fired: number[] = []
     for (let at = 0; at <= 72 * hour; at += 10 * MIN) {
       const o = threadOverdue(t, T0 + at)
@@ -324,19 +323,19 @@ describe('4. every card leads with a summary line', () => {
 })
 
 describe('5. his message outdates the summary until the node rewrites it', () => {
-  // Seen 2026-11-08: after the user replied in a thread, the thread showed no update. Walnut itself
-  // must guard against this.
+  // After the user replies in a thread, the old summary no longer covers it. Walnut itself must mark
+  // it stale, so the thread never looks as if nothing changed.
   const answered = () => {
-    let f = fileMessage(emptyThreads('vp'), { text: 'is it you?', via: 'chat', at: iso(0) }).file
+    let f = fileMessage(emptyThreads('vp'), { text: 'which sail?', via: 'chat', at: iso(0) }).file
     const id = f.threads[0].id
-    f = updateThread(f, id, { title: 'Is it you?', reply: 'Is it you on the home PC? A new sign-in from it asked for admin rights at 9pm.', state: 'needs', user_kind: 'user_info', user_kind_why: 'Only he knows who sits at that PC' }, 'task:vp', iso(MIN)).file
+    f = updateThread(f, id, { title: 'Which sail?', reply: 'Which sail does the paper boat get? The sample sheet has a blue one and a green one.', state: 'needs', user_kind: 'user_info', user_kind_why: 'Only the user knows which sail it gets' }, 'task:vp', iso(MIN)).file
     return { f, id }
   }
 
-  it('his message in the thread marks the summary stale on the card and in the reminder, first', () => {
+  it('a user message in the thread marks the summary stale on the card and in the reminder, first', () => {
     const { f, id } = answered()
     expect(summaryBehindHim(f.threads[0])).toBe(false)
-    const replied = fileMessage(f, { text: 'yes, it is me', via: 'follow-up', threadId: id, at: iso(2 * MIN) }).file
+    const replied = fileMessage(f, { text: 'the blue one', via: 'follow-up', threadId: id, at: iso(2 * MIN) }).file
     const t = replied.threads[0]
     expect(summaryBehindHim(t)).toBe(true)
     expect(cardView(t).summary).toMatchObject({ by: 'node', stale: true })

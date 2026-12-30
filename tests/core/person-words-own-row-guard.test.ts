@@ -35,13 +35,13 @@ const ROOT = path.resolve(__dirname, '../..');
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 const WORDS = 'why medium effort, default is high';
-const HINT = '<system-reminder>\nWalnut (threads): filed under thread th-cb9059f1df18 "Move the leader".\n</system-reminder>';
+const HINT = '<system-reminder>\nWalnut (threads): filed under thread th-000000000303 "Move the leader".\n</system-reminder>';
 
 /** One send of each kind a person's words can be stored beside. */
 const SAMPLES: Record<string, string> = {
-  reply: '<walnut-message kind="reply" from="Merge the hosts [c89810f3]" from-session="c89810f3-ba6e-47e3-9360-1666d2968923" from-task="a7f3fe86-ba1e-5bf5-a10a-64a2d2e74759" title="Three steps live" request="rq-d534f90d737c" note="your user\'s other session answering your request">\nNothing is stuck.\n</walnut-message>',
-  'peer-note': '<walnut-message kind="peer-note" from="Walnut VP [3ccf06d9]" from-session="3ccf06d9-dbdd-49a1-ab98-1537944f64d4" from-task="mvm0n3bu-6910" title="A request" note="from another of your user\'s own sessions">\nPlease look at the chat order.\n</walnut-message>',
-  notification: '<walnut-message kind="notification" from="Walnut" about="Mac memory [1aa2c800]" about-session="1aa2c800-cb49-45d0-8820-8303e51c0c89" outcome="completed" note="automated Walnut status notice">\nYour subtask finished.\n</walnut-message>',
+  reply: '<walnut-message kind="reply" from="Merge the hosts [ab0072cd]" from-session="ab0072cd-1111-4111-9111-000000000072" from-task="ab0057cd-1111-5111-a111-000000000057" title="Three steps live" request="rq-d534f90d737c" note="your user\'s other session answering your request">\nNothing is stuck.\n</walnut-message>',
+  'peer-note': '<walnut-message kind="peer-note" from="Walnut VP [ab0029cd]" from-session="ab0029cd-1111-4111-a111-000000000029" from-task="mab116cd-a116" title="A request" note="from another of your user\'s own sessions">\nPlease look at the chat order.\n</walnut-message>',
+  notification: '<walnut-message kind="notification" from="Walnut" about="Mac memory [ab0013cd]" about-session="ab0013cd-1111-4111-8111-000000000013" outcome="completed" note="automated Walnut status notice">\nYour subtask finished.\n</walnut-message>',
   // The legacy trailer a reply request rode in before the tag (still in older transcripts).
   'reply-request': [
     '[Reply requested \u2014 rq-0a1b2c3d4e5f] The sender asked Walnut to route your answer back.',
@@ -53,7 +53,7 @@ const SAMPLES: Record<string, string> = {
   trigger: '<walnut-message kind="trigger" from="Walnut: re-check" note="do your letters to the user still need him">\nCheck the letters.\n</walnut-message>',
   'app-state': '<walnut-message kind="app-state" from="Walnut" app="board" note="the app\'s state">\nThe board has 3 cards.\n</walnut-message>',
   'teammate-message': '<teammate-message teammate_id="researcher" summary="found it">\nThe file is in src.\n</teammate-message>',
-  'cross-session-message': '<cross-session-message from="fixture-96 [310819]" from-session="6c055e2b-0000-4000-8000-000000000000">\nhello from another session\n</cross-session-message>',
+  'cross-session-message': '<cross-session-message from="fixture-96 [310819]" from-session="ab0040cd-0000-4000-8000-000000000000">\nhello from another session\n</cross-session-message>',
   'agent-message': '<agent-message from="helper">\nA note from a helper.\n</agent-message>',
 };
 

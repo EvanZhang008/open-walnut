@@ -1,6 +1,6 @@
 /**
- * Guard: a thread that waits on the user buzzes his phone (2026-11-04, Walnut VP for the user: "Evan
- * wants no duplicates, not no reminders"; push/thread-push.ts).
+ * Guard: a thread that waits on the user buzzes the phone once, so a waiting question is noticed
+ * and duplicates are held back (push/thread-push.ts).
  *
  * Fails when a move into needs is not seen (threads-model.ts enteredNeeds), when the buzz rules
  * drift (only needs, once per entry, never while he is in the chat, one buzz per absence shared with
@@ -15,34 +15,34 @@ import { emptyThreads, enteredNeeds, fileMessage, mergeThreads, openThread, spli
 import { THREAD_PUSH_TYPE, lastThreadBuzz, planThreadBuzz, threadPushContent } from '../../../src/core/push/thread-push.js'
 import { DECISION_QUIET_MS, planAwaySend } from '../../../src/core/human-inbox/away-thread.js'
 
-const NOW = Date.parse('2026-11-04T03:00:00Z')
+const NOW = Date.parse('2026-11-01T03:00:00Z')
 const iso = (agoMin: number) => new Date(NOW - agoMin * 60_000).toISOString()
 // A choice handed to him carries its buttons and what each starts.
 const KIND = {
-  user_kind: 'spending', user_kind_why: 'It buys a paid plan for the team',
-  options: [{ label: 'Buy the team plan', detail: 'I buy it today on the team card' }, { label: 'Stay on the free tier', detail: 'I change nothing' }],
+  user_kind: 'spending', user_kind_why: 'It orders seed packets for the garden',
+  options: [{ label: 'Order the big seed list', detail: 'I order it today for the garden beds' }, { label: 'Stay on the small list', detail: 'I change nothing' }],
 } as const
 const NODE = 'task:lead-1' as const
 /** The background a card handed to the user carries. */
-const BG = 'The team plan costs $96 a year for five seats; the free tier caps us at two.'
+const BG = 'The big seed list fills five beds with herbs and beans; the small list fills only two.'
 
 function asked(): ThreadsFile {
-  return fileMessage(emptyThreads('lead-1'), { text: 'should we buy the plan?', via: 'chat', at: iso(60) }).file
+  return fileMessage(emptyThreads('lead-1'), { text: 'should we order the seeds?', via: 'chat', at: iso(60) }).file
 }
 
 describe('a move into needs is seen (enteredNeeds)', () => {
   it('a node\'s write into needs counts; staying there, his own write, another state or a closed thread does not', () => {
     const f0 = asked()
     const id = f0.threads[0].id
-    const f1 = updateThread(f0, id, { state: 'needs', ask: 'Buy the plan?', reply: BG, ...KIND }, NODE, iso(50)).file
+    const f1 = updateThread(f0, id, { state: 'needs', ask: 'Order the seeds?', reply: BG, ...KIND }, NODE, iso(50)).file
     expect(enteredNeeds(f0, f1).map((t) => t.id)).toEqual([id])
     // Still needs, a new summary: no new entry.
-    const f2 = updateThread(f1, id, { reply: 'Still waiting on the plan choice' }, NODE, iso(40)).file
+    const f2 = updateThread(f1, id, { reply: 'Still waiting on the seed choice' }, NODE, iso(40)).file
     expect(enteredNeeds(f1, f2)).toEqual([])
     // Answered, working, pending never.
     for (const state of ['answered', 'working', 'pending'] as const) {
       // (An answered card carries its words: thread-answered-readable.ts.)
-      expect(enteredNeeds(f0, updateThread(f0, id, { state, ...(state === 'answered' ? { reply: 'The plan is bought.' } : {}) }, NODE, iso(50)).file), state).toEqual([])
+      expect(enteredNeeds(f0, updateThread(f0, id, { state, ...(state === 'answered' ? { reply: 'The seeds are ordered.' } : {}) }, NODE, iso(50)).file), state).toEqual([])
     }
     // Out and back in: a new entry.
     const out = updateThread(f2, id, { state: 'working' }, NODE, iso(30)).file
@@ -59,7 +59,7 @@ describe('a move into needs is seen (enteredNeeds)', () => {
     const marked = { ...f, threads: f.threads.map((t) => ({ ...t, needsBuzzedAt: iso(49) })) }
     expect(enteredNeeds(f, marked)).toEqual([])
     // A second ask merged into the needs thread: still needs, no new entry; its buzz mark is kept.
-    let g = fileMessage(marked, { text: 'and the price?', via: 'chat', at: iso(45) }).file
+    let g = fileMessage(marked, { text: 'and the beans?', via: 'chat', at: iso(45) }).file
     const b = g.threads.find((t) => t.id !== a)!.id
     const merged = mergeThreads(g, b, a, 'human', iso(44))
     expect(enteredNeeds(g, merged.file)).toEqual([])
@@ -70,7 +70,7 @@ describe('a move into needs is seen (enteredNeeds)', () => {
     g = { ...g, threads: g.threads.map((t) => (t.id === c ? { ...t, needsBuzzedAt: iso(43) } : t)) }
     expect(mergeThreads(g, c, a, NODE, iso(42)).thread.needsBuzzedAt).toBe(iso(43))
     // A message split out of a needs thread is a new thread that waits on no one yet.
-    f = fileMessage(marked, { text: 'and the invoice?', via: 'follow-up', at: iso(40), threadId: a }).file
+    f = fileMessage(marked, { text: 'and the herbs?', via: 'follow-up', at: iso(40), threadId: a }).file
     const msg = f.threads.find((t) => t.id === a)!.messages.at(-1)!.id
     expect(enteredNeeds(f, splitThreadMessage(f, a, msg, NODE, iso(39)).file)).toEqual([])
     // Closed by the node, reopened by it straight into needs: a new entry (one he acknowledged stays closed).
@@ -80,7 +80,7 @@ describe('a move into needs is seen (enteredNeeds)', () => {
 
   it('a thread the node opens waiting on him is an entry too', () => {
     const f0 = emptyThreads('lead-1')
-    const r = openThread(f0, { title: 'Answer the organizer', text: 'A mail from the meetup organizer asks which date we pick', from: 'mail', ...KIND }, NODE, iso(5))
+    const r = openThread(f0, { title: 'Answer the boat race', text: 'A mail from the paper-boat race asks which color we pick', from: 'mail', ...KIND }, NODE, iso(5))
     expect(r.thread.state).toBe('needs')
     expect(enteredNeeds(f0, r.file).map((t) => t.id)).toEqual([r.thread.id])
   })
@@ -129,8 +129,8 @@ describe('when it buzzes (planThreadBuzz)', () => {
 
 describe('what the phone gets', () => {
   it('the thread\'s title and ask, the node and the thread, a decision\'s priority, one banner per thread', () => {
-    const c = threadPushContent({ id: 'th-aaaaaaaaaaaa', title: 'Buy the paid plan?', state: 'needs', ask: 'Pick a plan for the team' }, { id: 'lead-1', org_role: 'lead', project: 'Walnut' })
-    expect(c).toMatchObject({ title: 'Buy the paid plan?', body: 'Pick a plan for the team', priority: 10, collapseId: 'th-aaaaaaaaaaaa' })
+    const c = threadPushContent({ id: 'th-aaaaaaaaaaaa', title: 'Order the big seed list?', state: 'needs', ask: 'Pick a seed list for the garden' }, { id: 'lead-1', org_role: 'lead', project: 'Walnut' })
+    expect(c).toMatchObject({ title: 'Order the big seed list?', body: 'Pick a seed list for the garden', priority: 10, collapseId: 'th-aaaaaaaaaaaa' })
     expect(c.data).toEqual({ type: THREAD_PUSH_TYPE, taskId: 'lead-1', threadId: 'th-aaaaaaaaaaaa', url: '/org?node=Walnut' })
     expect(threadPushContent({ id: 'th-1', title: 'x', state: 'needs' }, { id: 'm', org_role: 'main' }).data?.url).toBe('/org?node=main')
   })

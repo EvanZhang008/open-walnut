@@ -351,7 +351,7 @@ describe("a task moved into another plugin's project is defaulted once, when it 
     await ensureProject(PROJECT, PLUGIN_ID);
     await ensureProject(OTHER_PROJECT, OTHER_ID);
 
-    const { task } = await addTask({ title: 'Moves house', project: PROJECT });
+    const { task } = await addTask({ title: 'Repaint the shed', project: PROJECT });
     expect(task.source).toBe(PLUGIN_ID);
     pushed = [];
     hookCalls = [];

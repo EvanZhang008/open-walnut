@@ -461,7 +461,7 @@ describe('review 2026-11-30: what an installed plugin is sent, where it may go, 
     expect(JSON.stringify(running)).not.toMatch(/Sign in on|starts empty/)
   })
 
-  // Sol round 2: the receipt of a retry, the limits and the handover live in Details, not in the short line.
+  // The receipt of a retry, the limits and the handover live in Details, so the short line stays short.
   it('a retry from the fallback state says it is trying that machine again, never "Saved"', () => {
     const r = placementReceipt('Acme Relay', 'Home Mac', { now: 'starting', runsHere: true, strict: true, again: true })
     expect(r.words.startsWith('Trying Home Mac again.')).toBe(true)

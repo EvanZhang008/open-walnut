@@ -1,8 +1,8 @@
 /**
  * A task's result on the subject of its lead's own thread is listed on the lead, and the lead's
- * thread waits behind it (2026-11-24, the threads inspection, item 4: his VP held cards naming six
- * tasks below it, and 21 unread results on those tasks never reached the VP where he had asked,
- * since only Needs you popped up). src/core/org/thread-subject-pairs.ts subjectPairs, `carry`.
+ * thread waits behind it: an unread result on a task below must reach the lead where the request was
+ * made, and without this only Needs you is listed above. src/core/org/thread-subject-pairs.ts
+ * subjectPairs, `carry`.
  */
 import { describe, expect, it } from 'vitest'
 import { subjectPairs } from '../../../src/core/org/thread-subject-pairs.js'
@@ -43,7 +43,7 @@ const listed = (x: OrgThread, carries: string) => ({ ...x, owner: { task_id: FIX
 
 describe('a task\'s result on the subject of its lead\'s own thread', () => {
   it('is listed above the lead, and the lead\'s card waits behind it on every view', () => {
-    // The lead's card set aside while the task works, as his VP's four such cards were on 11-24.
+    // The lead's card set aside (pending) while the task works.
     const asked = (over: Partial<OrgThread> = {}) => askedCard({ state: 'pending', ...over })
     const r = pairs([asked(), other()], [fixed()])
     expect(r.carried.map((c) => [c.thread.id, c.carries])).toEqual([['th-fix001', 'th-lead01']])
@@ -98,15 +98,15 @@ describe('a task\'s result on the subject of its lead\'s own thread', () => {
     expect(known.state).toBe('pending')
     const placed = { ...known, closed: { how: 'acked', at: iso(0.8), by: 'walnut' } } as OrgThread
     expect(shownToHim(known, undefined, NOW)).toBe(false)
-    // The lead's card set aside while the task works (his VP's four such cards on 11-24 were all pending).
+    // The lead's card set aside while the task works is pending.
     const older = asked({ state: 'pending', reply: 'Handed to the panel fix.', replyAt: iso(10), updatedAt: iso(10) })
     for (const x of [acked, known, placed]) {
       const r = pairs([older], [x])
       expect(r.carried).toEqual([])
       expect(r.held.get('th-lead01')).toMatchObject({ via: 'thread', thread: 'th-fix001', result: true, answered: true })
       // A card he sees as having no reply stays in his sight, and its reminder runs: a few shared
-      // words may pair another subject of the same task (review 2, "Mac app build fails" and "Mac app
-      // release notes: written").
+      // words may pair another subject of the same task ("garden shed door sticks" and "garden shed
+      // door sign: painted").
       const overdue = asked()
       expect(shownToHim(overdue, undefined, NOW)).toBe(true)
       expect(pairs([overdue], [x]).held.size).toBe(0)
@@ -118,7 +118,7 @@ describe('a task\'s result on the subject of its lead\'s own thread', () => {
   })
 
   it('a lead card with news of its own he has not read, or his newer word on it, is never hidden: the result is listed beside it', () => {
-    // "mark the margins live + revert the status icon" (answered, unread) paired with the task's "status icon: reverted".
+    // A card that covers two things (answered, unread), paired with a task's result on only one of them.
     const news = asked({ state: 'answered', reply: 'The margins are live; the icon goes back next.', replyAt: iso(10), updatedAt: iso(10) })
     expect(shownToHim(news, undefined, NOW)).toBe(true)
     const r = pairs([news], [fixed()])
