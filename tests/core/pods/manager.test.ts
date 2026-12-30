@@ -11,7 +11,7 @@ const w = vi.hoisted(() => ({
   rows: new Map<string, { on: boolean }>(),
   joins: true, runs: [] as string[] | null, sessions: [] as Array<Record<string, unknown>>, pending: [] as string[],
   work: { alive: false, working: false, inTurn: false, outliving: [] as string[] } as object | null,
-  dropped: [] as string[], poked: 0, copyFails: false,
+  dropped: [] as string[], restored: [] as string[], sent: [] as string[], poked: 0, copyFails: false,
 }))
 vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: async () => ({ ...w.config, hosts: Object.fromEntries([...w.rows].map(([n, r]) => [n, { enabled: r.on, pod: { backend: 'one' } }])) }) }))
 vi.mock('../../../src/core/task-manager.js', () => ({
@@ -31,6 +31,8 @@ vi.mock('../../../src/core/net/net-invites.js', () => ({ makeInvite: async () =>
 vi.mock('../../../src/core/net/net-mac.js', () => ({ syncNet: async () => ({}) }))
 vi.mock('../../../src/core/sessions/start-queue.js', () => ({ pokeStarts: () => { w.poked++ } }))
 vi.mock('../../../src/core/pods/closing.js', () => ({ dropUnusedPod: async (_b: unknown, n: string) => { w.dropped.push(n) } }))
+vi.mock('../../../src/core/pods/saved.js', () => ({ restoreSaved: async (n: string) => { w.restored.push(n); return 2 } }))
+vi.mock('../../../src/core/event-bus.js', () => ({ EventNames: { SESSION_SEND: 'send' }, bus: { emit: (_e: string, d: { sessionId: string }) => { w.sent.push(d.sessionId) } } }))
 vi.mock('../../../src/core/session-tracker.js', () => ({ listSessionsWhere: async (k: (s: unknown) => boolean) => w.sessions.filter(k) }))
 vi.mock('../../../src/core/session-message-queue.js', () => ({ getAllSessionsWithPending: async () => w.pending }))
 vi.mock('../../../src/core/sessions/host-work.js', () => ({ hostWorkOf: async () => w.work }))
@@ -57,7 +59,7 @@ const put = (pod: object, id = 't1') => w.tasks.set(id, { id, title: id, phase: 
 
 beforeEach(() => {
   cluster = new Cluster()
-  Object.assign(w, { joins: true, runs: [], sessions: [], pending: [], work: { alive: false, working: false, inTurn: false, outliving: [] }, dropped: [], poked: 0, copyFails: false })
+  Object.assign(w, { joins: true, runs: [], sessions: [], pending: [], work: { alive: false, working: false, inTurn: false, outliving: [] }, dropped: [], restored: [], sent: [], poked: 0, copyFails: false })
   w.tasks.clear(); w.rows.clear()
   w.config = { experimental: { task_pods: true }, pods: { backends: [{ id: 'one', host: 'ctl', idle_sleep_minutes: 0 }] } }
   const c = new PodController(cluster, { maxAwake: 1, monthUsd: 100, awakeUsdPerHour: 1, keptUsdPerGbMonth: 0.1 })
@@ -113,6 +115,35 @@ describe('a pod being deleted', () => {
     put({ state: 'closing', ready_at: 'T' }); w.rows.set('pod-t1', { on: true })
     expect(await wakeForHost('pod-t1', 'm')).toBe(true)
     expect(podOf().state).toBe('closing')
+  })
+})
+
+describe('a message to a task whose pod was deleted', () => {
+  const saved = { at: 'T', sessions: 1, files: 2, bytes: 3 }
+  beforeEach(() => {
+    w.config = { ...w.config, pods: { ...(w.config.pods as object), repos: [{ name: 'marina', url: 'u' }] } }
+    put({ state: 'closed', cwd: '/home/w/t/marina', saved })
+    w.sessions = [{ claudeSessionId: 's', host: 'pod-t1', process_status: 'stopped' }]; w.pending = ['s']
+  })
+  it('opens one again, puts back what was kept, and only then sends it', async () => {
+    expect(await wakeForHost('pod-t1', 'm')).toBe(true)
+    expect(await wakeForHost('pod-t1', 'm')).toBe(true)
+    await driveOpen('t1')
+    expect(w.restored).toEqual(['pod-t1'])
+    expect(podOf()).toMatchObject({ state: 'awake', ready_at: expect.any(String), saved })
+    expect(podOf().again).toBeUndefined()
+    expect(w.sent).toEqual(['s'])
+    expect(await wakeForHost('pod-t1', 'm')).toBe(false)
+  })
+  it('that does not open leaves it as it was, for the next message to try', async () => {
+    w.copyFails = true
+    await wakeForHost('pod-t1', 'm'); await driveOpen('t1')
+    expect(podOf()).toMatchObject({ state: 'closed', saved })
+    expect(w.dropped).toEqual(['pod-t1'])
+  })
+  it('that kept nothing is not opened again', async () => {
+    put({ state: 'closed', cwd: '/home/w/t/marina' })
+    expect(await wakeForHost('pod-t1', 'm')).toBe(false)
   })
 })
 

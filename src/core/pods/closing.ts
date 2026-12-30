@@ -404,7 +404,8 @@ export async function dropUnusedPod(b: PodBackendConfig, name: string): Promise<
   if (!pod || pod.backend !== b.id) throw new Error(`${name} is no task's pod there`)
   if (pod.ready_at) throw new Error(`${name} was ready before: it may hold work`)
   if (pod.wants !== 'open' && pod.state !== 'failed') throw new Error(`${name} is neither opening nor failed`)
-  if ((await deps.sessionsOn(name)).length) throw new Error(`${name} had a session: it may hold work`)
+  // One opened again holds only copies of what is kept here until it is ready; its sessions ran in the pod before it.
+  if (!pod.again && (await deps.sessionsOn(name)).length) throw new Error(`${name} had a session: it may hold work`)
   await deps.client(b).close(name)
   log.session.info('pods: a pod nothing ran in was dropped', { taskId: task.id, pod: name })
   await deps.removeHost(name)

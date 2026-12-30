@@ -191,6 +191,18 @@ export async function readManifest(pod: string): Promise<SavedManifest | null> {
   } catch { return null }
 }
 
+/** Put back on a pod opened again what was kept of the one before, but nothing into `copy`, its new checkout. */
+export async function restoreSaved(pod: string, copy: string, relay: (from: string, to: string) => Promise<{ sha256: string }>): Promise<number> {
+  const m = await readManifest(pod)
+  if (!m) return 0
+  const files = m.files.filter((f) => { const at = path.posix.join(m.home, f.path); return at !== copy && !at.startsWith(`${copy}/`) })
+  for (const f of files) {
+    const got = await relay(localOf(pod, f.path), path.posix.join(m.home, f.path))
+    if (got.sha256 !== f.sha256) throw new Error(`${f.path} did not arrive whole`)
+  }
+  return files.length
+}
+
 const gunzip = promisify(zlib.gunzip)
 
 /** A session's conversation as kept from its pod, or null. */

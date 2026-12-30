@@ -36,6 +36,8 @@ export interface TaskPod {
   /** Why it was not deleted when its time came; asked again at `next_check`. */
   kept_reason?: string
   next_check?: string
+  /** Opened again for a session whose pod was deleted: what was kept of it is put back first. */
+  again?: true
   /** What was copied to this machine before it went. */
   saved?: { at: string; sessions: number; files: number; bytes: number }
 }

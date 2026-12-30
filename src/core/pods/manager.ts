@@ -52,6 +52,11 @@ export async function tasksWithPods(): Promise<Task[]> {
 export async function taskOfPod(name: string): Promise<Task | null> {
   return (await tasksWithPods()).find((t) => t.pod!.name === name) ?? null
 }
+/** The task whose pod of that name was deleted after what was on it was kept here. */
+async function taskOfKeptPod(name: string): Promise<Task | null> {
+  const { taskStoreSnapshot } = await import('../task-manager.js')
+  return ((await taskStoreSnapshot()).find((t) => t.pod?.name === name && t.pod.state === 'closed' && t.pod.saved) as Task | undefined) ?? null
+}
 
 // ── Room ──
 
@@ -98,6 +103,8 @@ export function driveOpen(taskId: string, ask?: OpenAsk): Promise<void> {
     // Nothing ever ran in it: it goes at once, so a failed open costs nothing more.
     const b = failed && podBackend(await configNow(), failed.backend)
     if (b && !failed.ready_at) await (await import('./closing.js')).dropUnusedPod(b, failed.name).catch((e: unknown) => log.session.warn('pods: a pod that failed to open could not be dropped', { taskId, error: String(e) }))
+    // Opened again and not ready: as it was before, deleted with everything kept here, so the next message tries once more.
+    if (failed?.again) await say(taskId, { state: 'closed', again: undefined, message: `A pod could not be opened again: ${message.slice(0, 300)}` })
   }).finally(() => { driving.delete(taskId); void pokeStartQueue() })
   driving.set(taskId, job)
   return job
@@ -119,7 +126,8 @@ async function openNow(taskId: string): Promise<void> {
   const config = await configNow()
   const b = podBackend(config, pod.backend)
   if (!b) throw new Error(`The ${pod.backend} pods are no longer set up`)
-  const ask = asks.get(taskId) ?? await (await import('./start.js')).askAgain(task)
+  const again = pod.again ? (config.pods?.repos ?? []).find((r) => r.name === pod.cwd?.split('/').pop()) : undefined
+  const ask = pod.again ? (again ? { repo: again } as OpenAsk : null) : asks.get(taskId) ?? await (await import('./start.js')).askAgain(task)
   if (!ask) throw new Error('Its repository is no longer one that gets a pod')
   const client = podsClient(b)
   const t0 = Date.parse(pod.opened_at ?? pod.at)
@@ -160,20 +168,27 @@ async function openNow(taskId: string): Promise<void> {
     makeCopy({ pod: pod.name, taskId, repo: ask.repo, ...(ask.from ? { from: ask.from } : {}) }),
     waitForClaude(taskId, pod.name, until),
   ])
+  if (pod.again) {
+    const { restoreSaved } = await import('./saved.js')
+    const { relayFile } = await import('../transfer/daemon-transfer-client.js')
+    const files = await restoreSaved(pod.name, copy.cwd, (from, to) => relayFile('__local__', from, pod.name, to, {}))
+    log.session.info('pods: what was kept is back', { taskId, pod: pod.name, files })
+  }
   const brought = ask.from && ask.paths?.length ? await bringFiles({ pod: pod.name, taskId, from: ask.from.host || '__local__', paths: ask.paths }) : []
   await say(taskId, {
-    state: 'awake', message: undefined, wants: undefined, ready_at: now(), cwd: copy.cwd,
+    state: 'awake', message: undefined, wants: undefined, again: undefined, ready_at: now(), cwd: copy.cwd,
     ...(brought.length ? { brought } : {}), ...(copy.note ? { note: copy.note } : {}),
     ...(copy.setup ? { note: `${copy.note ? `${copy.note} ` : ''}Its setup command failed (exit ${copy.setup}); the output is in setup.log beside the copy.` } : {}),
   })
   asks.delete(taskId)
+  await sendPending(pod.name)
   void unlistPodInPlugins(pod.name).catch(() => false)
   log.session.info('pods: ready', { taskId, pod: pod.name, seconds: Math.round((Date.now() - t0) / 1000), sha: copy.sha })
 }
 
 /** Its start was cancelled, or went on elsewhere (Start now): no start in the queue waits for this pod any more. */
 async function nobodyWaits(task: Task): Promise<boolean> {
-  if (task.start_queue?.wait_for_pod) return false
+  if (task.start_queue?.wait_for_pod || task.pod!.again) return false
   // The record is written a moment before its start is queued.
   return Date.now() - Date.parse(task.pod!.opened_at ?? task.pod!.at) > 60_000
 }
@@ -222,10 +237,22 @@ async function waitForClaude(taskId: string, name: string, until: number): Promi
 export async function wakeForHost(host: string | undefined, why: string): Promise<boolean> {
   if (!host || !/^pod-/.test(host)) return false
   const { getConfig } = await import('../config-manager.js')
-  const row = (await getConfig()).hosts?.[host]
-  if (!row?.pod || row.pod.controller) return false
+  const config = await getConfig()
+  const row = config.hosts?.[host]
+  if (row && (!row.pod || row.pod.controller)) return false
   const task = await taskOfPod(host)
-  if (!task) return false
+  if (!task) {
+    // Deleted with its disk after its task was done, and somebody writes to it again: a new pod, with its conversation put back.
+    const kept = row ? null : await taskOfKeptPod(host)
+    if (!kept || !await podsOn(config)) return false
+    await editTaskPod(kept.id, (p) => (p ? { backend: p.backend, name: p.name, state: 'wanted', at: now(), wants: 'open', again: true, message: 'Opening a pod again for this task.', ...(p.saved ? { saved: p.saved } : {}), ...(p.cwd ? { cwd: p.cwd } : {}) } : undefined))
+    log.session.info('pods: opening again', { taskId: kept.id, pod: host, why })
+    void driveOpen(kept.id)
+    return true
+  }
+  // On its way for the first time, or again: nothing runs in it before it is ready.
+  if (task.pod!.wants === 'open') return true
+  if (!row) return false
   // Being deleted: held until that is decided (closing.ts keeps a pod a message waits for).
   if (task.pod!.state === 'closing') return true
   if (row.enabled !== false) return false
@@ -278,7 +305,19 @@ async function wakeNow(taskId: string): Promise<void> {
   await say(taskId, { state: 'awake', wants: undefined, message: undefined })
   quiet.set(pod.name, Date.now())
   log.session.info('pods: awake', { taskId, pod: pod.name })
-  // The link's own reconnect hands the queued messages on (redeliverPendingForHost).
+  await sendPending(pod.name)
+}
+
+/** The messages that waited for the pod go now. The link's own redelivery may have come before it was ready. */
+async function sendPending(name: string): Promise<void> {
+  const { getAllSessionsWithPending } = await import('../session-message-queue.js')
+  const pending = new Set(await getAllSessionsWithPending())
+  if (!pending.size) return
+  const { listSessionsWhere } = await import('../session-tracker.js')
+  const { bus, EventNames } = await import('../event-bus.js')
+  for (const s of await listSessionsWhere((r) => r.host === name && !r.archived && pending.has(r.claudeSessionId))) {
+    bus.emit(EventNames.SESSION_SEND, { sessionId: s.claudeSessionId, message: '' }, ['session-runner'], { source: 'delivery-retry' })
+  }
 }
 
 /** Awake and linked, waking it when it sleeps; false when it did not by the deadline. */

@@ -374,3 +374,21 @@ it('closing.ts alone deletes a pod', () => {
   walk(src)
   expect(hits).toEqual(['core/pods/closing.ts'])
 })
+
+describe('a pod opened again', () => {
+  it('gets back what was kept, and nothing into its new checkout', async () => {
+    const { restoreSaved, savedRoot } = await import('../../../src/core/pods/saved.js')
+    const pod = `pod-again-${process.pid}`
+    const root = savedRoot(pod)
+    const put = (rel: string, text: string) => { const f = path.join(root, 'home', rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return { path: rel, bytes: text.length, sha256: crypto.createHash('sha256').update(text).digest('hex') } }
+    const files = [put('.claude/projects/x/s.jsonl', 'talk'), put('tasks/t/report.md', 'report'), put('tasks/t/marina/out.mp4', 'video')]
+    fs.writeFileSync(path.join(root, 'manifest.json'), JSON.stringify({ version: 1, pod, task: 't', home: '/home/w', at: 'T', files }))
+    try {
+      const to: string[] = []
+      const relay = async (from: string, dest: string) => { to.push(dest); return { sha256: crypto.createHash('sha256').update(fs.readFileSync(from)).digest('hex') } }
+      expect(await restoreSaved(pod, '/home/w/tasks/t/marina', relay)).toBe(2)
+      expect(to).toEqual(['/home/w/.claude/projects/x/s.jsonl', '/home/w/tasks/t/report.md'])
+      await expect(restoreSaved(pod, '/x', async () => ({ sha256: 'other' }))).rejects.toThrow('did not arrive whole')
+    } finally { fs.rmSync(root, { recursive: true, force: true }) }
+  })
+})
