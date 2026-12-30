@@ -106,7 +106,7 @@ describe('the notes list and a New note press', () => {
     const vault = [...Array.from({ length: 500 }, (_, i) => `Folder ${i % 20}/Made up ${i}.md`), 'untitled.md', 'Folder 1/Untitled.md', 'Untitled things/Plan.md', 'UNTITLED 1.PNG'];
     expect(likeUntitled(vault)).toEqual(['untitled.md', 'Folder 1/Untitled.md', 'UNTITLED 1.PNG']);
     for (const folder of ['', 'Folder 1', 'Folder 2']) expect(pickUntitledPath(folder, likeUntitled(vault))).toBe(pickUntitledPath(folder, vault));
-    // The click asks these alone.
-    expect(readFileSync(new URL('../../web/src/pages/NotesPage.tsx', import.meta.url), 'utf8')).toMatch(/pickUntitledPath\(folder, \[\.\.\.untitledRef\.current, \.\.\.newNotesRef\.current\]\)/);
+    // The click asks these, and the few the list may not have: notes just made, notes open here, words still held.
+    expect(readFileSync(new URL('../../web/src/pages/NotesPage.tsx', import.meta.url), 'utf8')).toMatch(/pickUntitledPath\(folder, \[\.\.\.untitledRef\.current, \.\.\.newNotesRef\.current, \.\.\.tabs\.map\(\(t\) => t\.path\), \.\.\.unsavedNotesUnder\(''\)\]\)/);
   });
 });
