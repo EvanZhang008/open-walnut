@@ -37,12 +37,13 @@ import { followerKind } from '../server-role.js'
  * The switches, from one read of the config. A fallback config (the file unreadable) is no reading of them.
  * A host's own read of its threads copy asks it too (web/routes/threads-copy-read.ts): no status sync runs there.
  */
-export async function readSwitches(): Promise<void> {
+export async function readSwitches(o: { ofLeader?: true } = {}): Promise<void> {
   try {
     const [{ getConfig, isFallbackConfig, readsSwitches }, { experimentalEnabled }] = await Promise.all([import('../config-manager.js'), import('../experimental.js')])
     const own = await getConfig()
-    // The companion's own config is not the user's: the switches he set are in its copy of the leader's (as replica-takeover.ts leaderExperimentOn).
-    const set = followerKind() === 'companion' ? await (await import('../replication/kinds/config.js')).readConfigCopy() : null
+    // On the companion the switches the user set are in its copy of the leader's config, never its own (as replica-takeover.ts
+    // leaderExperimentOn). Asked only for a read of its threads copy: its own sessions' prompts follow its own config.
+    const set = o.ofLeader && followerKind() === 'companion' ? await (await import('../replication/kinds/config.js')).readConfigCopy() : null
     const config = set ? { ...own, experimental: set.experimental } as typeof own : own
     const flags = config.experimental
     // Threads as a whole (keeps-threads.ts): an install with no config.yaml yet reads it too, at its default.

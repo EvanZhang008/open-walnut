@@ -22,7 +22,7 @@ function machine(host: string) {
 describe('a thread read asked of the companion', () => {
   it('from its own machine carries the held thread ops in their order, each with its task and the id a new thread got', () => {
     const { host, hold } = machine('__cloudbox__')
-    expect(host.threadWritesFor(JHOME, { name: 'thread_list' })).toEqual({})
+    expect(host.threadWritesFor(JHOME, { name: 'thread_list' })).toEqual({ threadWrites: [] })
     hold('thread_update', { id: THREAD, latest: 'The herb bed is first' })
     hold('task_send', { to: 'task-far-away', text: 'not a thread' })
     hold('thread_create', { title: 'Order the seeds', text: 'Two packs' })
@@ -38,6 +38,16 @@ describe('a thread read asked of the companion', () => {
     const { host, hold } = machine('devbox')
     hold('thread_update', { id: THREAD, latest: 'The herb bed is first' })
     expect(host.threadWritesFor(JHOME, { name: 'thread_list' })).toEqual({})
+  })
+
+  it('one the leader took goes on being sent, with the leader\'s clock at its ack', () => {
+    const { host, hold } = machine('__cloudbox__')
+    hold('thread_update', { id: THREAD, latest: 'The herb bed is first' })
+    const seq = host.threadWritesFor(JHOME, { name: 'thread_list' }).threadWrites![0]!.seq as number
+    host.ack(JHOME, { seqs: [seq], leaderNow: 1_798_600_000_000 })
+    hold('thread_update', { id: THREAD, latest: 'The herb bed is planted' })
+    const rows = host.threadWritesFor(JHOME, { name: 'thread_list' }).threadWrites!
+    expect(rows.map((w) => [(w.args as { latest: string }).latest, w.ackLeaderAt])).toEqual([['The herb bed is first', 1_798_600_000_000], ['The herb bed is planted', undefined]])
   })
 
   it('past the size cap the oldest stay out, counted', () => {

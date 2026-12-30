@@ -1579,7 +1579,9 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     }
     const r = journal.ack(home, { ...(Array.isArray(asked.seqs) ? { seqs: asked.seqs } : {}), ...(typeof asked.upTo === 'number' ? { upTo: asked.upTo } : {}) })
     // WP11: a note the Mac took stays held here until a copy round from after this ack.
-    notesAcked(home, r.acked as unknown as Array<Record<string, unknown>>, typeof leaderNow === 'number' && Number.isFinite(leaderNow) ? leaderNow : deps.now() + (leaderOffsets.get(home) ?? 0))
+    const ackedAt = typeof leaderNow === 'number' && Number.isFinite(leaderNow) ? leaderNow : deps.now() + (leaderOffsets.get(home) ?? 0)
+    notesAcked(home, r.acked as unknown as Array<Record<string, unknown>>, ackedAt)
+    threadsAcked(home, r.acked, ackedAt)
     const handed = new Set<string>()
     for (const x of r.acked) if (x.kind === 'row') handed.add((x as unknown as { row: OfflineRequestRow }).row.id)
     for (const x of r.acked) heldClosesTaken.get(home)?.delete(x.seq)
@@ -5340,21 +5342,35 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    * The thread ops held here for `home`, sent with a thread read the companion answers for its own
    * machine (core/leader/backup-gateway.ts BOX_THREAD_READS): it keeps the copy those reads are made
    * from, and this process alone what was written since, so a session there reads back what it wrote.
-   * From the companion's machine only: what another host's sessions wrote never goes to the companion.
-   * Past the size cap the oldest stay out, and `cut` says how many.
+   * With the ones the leader took last (`ackLeaderAt`, the leader's clock at its ack): a leader gone
+   * again before its next round of the copy would leave them in neither place. The companion drops
+   * those its copy has. From the companion's machine only: what another host's sessions wrote never
+   * goes to the companion. `threadWrites` is always there on such a read, empty when nothing is held;
+   * past the size cap the oldest stay out, and `threadWritesCut` says how many.
    */
   function threadWritesFor(home: string, payload: Record<string, unknown>): { threadWrites?: Array<Record<string, unknown>>; threadWritesCut?: number } {
-    if ((payload.name !== 'thread_list' && payload.name !== 'thread_get') || slices.get(home)?.host !== '__cloudbox__') return {}
-    const held = recordsOf(home).filter((r) => r.kind === 'op' && r.held === true && String(r.op).startsWith('thread_')) as unknown as Array<Record<string, unknown>>
+    if ((payload.name !== 'thread_list' && payload.name !== 'thread_get') || !onCompanionMachine(home)) return {}
+    const rows = [...(threadsTaken.get(home) ?? []), ...recordsOf(home).filter(isHeldThreadOp).map(threadWriteRow)].sort((a, b) => Number(a.seq) - Number(b.seq))
     const sent: Array<Record<string, unknown>> = []
     let left = THREAD_WRITES_BYTES
-    for (let i = held.length - 1; i >= 0 && left > 0; i--) {
-      const { opId, seq, at, op, args, forTask, newThread, callerSid } = held[i]!
-      const row = { opId, seq, at, op, args, forTask, newThread, callerSid }
-      left -= Buffer.byteLength(JSON.stringify(row))
-      if (left >= 0) sent.unshift(row)
+    for (let i = rows.length - 1; i >= 0; i--) {
+      left -= Buffer.byteLength(JSON.stringify(rows[i]))
+      if (left < 0) break
+      sent.unshift(rows[i]!)
     }
-    return { ...(sent.length ? { threadWrites: sent } : {}), ...(held.length > sent.length ? { threadWritesCut: held.length - sent.length } : {}) }
+    return { threadWrites: sent, ...(rows.length > sent.length ? { threadWritesCut: rows.length - sent.length } : {}) }
+  }
+  const onCompanionMachine = (home: string): boolean => slices.get(home)?.host === '__cloudbox__'
+  const isHeldThreadOp = (r: OfflineJournalRecord): boolean => r.kind === 'op' && r.held === true && String(r.op).indexOf('thread_') === 0
+  function threadWriteRow(r: OfflineJournalRecord): Record<string, unknown> {
+    const { opId, seq, at, op, args, forTask, newThread, callerSid } = r as unknown as Record<string, unknown>
+    return { opId, seq, at, op, args, forTask, newThread, callerSid }
+  }
+  /** Thread ops the leader took, by home, the newest THREADS_TAKEN_MAX (threadWritesFor). */
+  function threadsAcked(home: string, acked: readonly OfflineJournalRecord[], leaderAt: number): void {
+    if (!onCompanionMachine(home)) return
+    const taken = acked.filter(isHeldThreadOp).map((r) => ({ ...threadWriteRow(r), ackLeaderAt: leaderAt }))
+    if (taken.length) threadsTaken.set(home, [...(threadsTaken.get(home) ?? []), ...taken].slice(-THREADS_TAKEN_MAX))
   }
 
   /**
@@ -5430,6 +5446,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   const NOTE_MAX_BYTES = 1024 * 1024
   /** What the held thread ops of one read's frame may weigh (threadWritesFor). */
   const THREAD_WRITES_BYTES = 1024 * 1024
+  const THREADS_TAKEN_MAX = 200
+  const threadsTaken = new Map<string, Array<Record<string, unknown>>>()
   const NOTE_AWAIT_MS = 10 * 60_000
   /** home -> note key -> the leader's clock at the ack that took its last record (awaiting a copy). */
   const noteAwait = new Map<string, Map<string, number>>()

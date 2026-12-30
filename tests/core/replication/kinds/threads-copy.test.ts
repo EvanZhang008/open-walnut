@@ -257,6 +257,15 @@ describe('the companion', () => {
     expect(originals()).toEqual(before)
   })
 
+  it('a host named like the companion\'s target is asked by its own name', async () => {
+    const { privacyForTarget } = await import('../../../../src/core/replication/host-private.js')
+    store.tasks = [task('held-box', { sync_hold: HOLD }), task('held-named', { sync_hold: HOLD })]
+    store.sessions = [session('s-1', 'held-box', '__cloudbox__'), session('s-2', 'held-named', 'companion')]
+    const p = hostPrivacyOf(store.tasks as never, store.sessions as never)
+    expect([...(await privacyForTarget(p, { id: 'companion' })).tasks]).toEqual(['held-box'])
+    expect([...(await privacyForTarget(p, { id: 'companion', kind: 'companion' })).tasks]).toEqual(['held-named'])
+  })
+
   it('with no task on its machine it is sent none', async () => {
     await round(companion())
     expect(await nodesThere()).toEqual([])

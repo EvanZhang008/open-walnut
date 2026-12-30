@@ -249,10 +249,11 @@ export function privacyOnHost(p: HostPrivacy, names: readonly string[]): HostPri
 /**
  * Every name the leader reaches a copy target's machine by (replica-targets.ts `host:<key>`). The
  * companion's machine is a host of its own (hosts/cloud-box-host.ts): what lives there is what runs there.
+ * Told by the target's `kind`: a host may be named like the companion's target id.
  */
-async function namesOfTarget(target: { id: string }): Promise<string[]> {
+async function namesOfTarget(target: { id: string; kind?: string }): Promise<string[]> {
   const { hostNamesOf } = await import('../session-channel/start-task-rows.js')
-  if (target.id === 'companion') return hostNamesOf((await import('../hosts/cloud-box-host.js')).CLOUD_BOX_HOST_ALIAS)
+  if (target.kind === 'companion') return hostNamesOf((await import('../hosts/cloud-box-host.js')).CLOUD_BOX_HOST_ALIAS)
   return hostNamesOf(target.id.startsWith('host:') ? target.id.slice('host:'.length) : target.id)
 }
 
@@ -261,7 +262,7 @@ async function namesOfTarget(target: { id: string }): Promise<string[]> {
  * machine by. The one way a copy round asks: a round that filtered every host by one set would keep
  * a task off the host it runs on.
  */
-export async function privacyForTarget(p: HostPrivacy, target: { id: string }): Promise<HostPrivacy> {
+export async function privacyForTarget(p: HostPrivacy, target: { id: string; kind?: string }): Promise<HostPrivacy> {
   if (p.tasks.size === 0 || !p.forHost) return p
   return privacyOnHost(p, await namesOfTarget(target))
 }
@@ -330,7 +331,7 @@ export async function livingPlacesNow(): Promise<LivingPlaces> {
 }
 
 /** `p` (one host's: privacyForTarget) with the tasks that live on that target. */
-export async function withTasksHere(p: HostPrivacy, target: { id: string }, places: LivingPlaces): Promise<HostPrivacy> {
+export async function withTasksHere(p: HostPrivacy, target: { id: string; kind?: string }, places: LivingPlaces): Promise<HostPrivacy> {
   const here = places.on(await namesOfTarget(target), p)
   // The set is part of what a derived manifest is kept by (hostManifest).
   return { ...p, here, derived: new Map(), sig: `${p.sig}|${sigOf(here, [])}` }

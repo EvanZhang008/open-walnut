@@ -18,6 +18,7 @@
  * of the writes the leader took, those the copied thread says are left as it says them (heldInCopy). One
  * still in the journal is always shown over it: made again over a copy that has it, it changes nothing.
  */
+import { randomUUID } from 'node:crypto'
 import type { SyncMark } from './overlay.js'
 import type { OrgThread, ThreadsFile } from '../core/org/thread-types.js'
 import type { ThreadPatch } from '../core/org/thread-patch-types.js'
@@ -207,23 +208,33 @@ export function writesOfNode(file: ThreadsFile, writes: readonly HeldThreadWrite
 type Source = () => Promise<HeldThreadWrite[]>
 let source: Source | null = null
 export function installHeldThreadWrites(s: Source | null): void { source = s }
-export async function heldThreadWrites(): Promise<HeldThreadWrite[]> { return source ? source() : relayed.writes }
+export async function heldThreadWrites(): Promise<HeldThreadWrite[]> { return source ? source() : [] }
 
 /**
  * On the companion, which keeps the copy of its own machine's Threads but not that machine's journal:
- * what the daemon there held at its last thread read (it sends all of it with each one). `cut`: how many
- * older ones its frame had no room for, so an answer can say they are kept.
+ * what the process manager there sent with one thread read (offline-host-core.ts threadWritesFor), under
+ * a token only this process holds, which that read's own request carries. Never one state for all reads:
+ * a later call would show an old frame's writes over a newer copy.
  */
-let relayed: { writes: HeldThreadWrite[]; cut: number } = { writes: [], cut: 0 }
-export function noteRelayedThreadWrites(writes: unknown, cut: unknown): void {
-  const rows = Array.isArray(writes) ? writes as Array<Partial<HeldThreadWrite> | null> : []
-  relayed = {
-    writes: rows.filter((w): w is HeldThreadWrite => !!w && typeof w.opId === 'string' && typeof w.seq === 'number' && typeof w.at === 'number' && typeof w.op === 'string' && !!w.args && typeof w.args === 'object')
-      .map((w) => ({ ...w, state: 'pending' as const })),
-    cut: typeof cut === 'number' && cut > 0 ? cut : 0,
+export interface RelayedThreadWrites { writes: HeldThreadWrite[]; cut: number }
+const relayed = new Map<string, RelayedThreadWrites>()
+
+/** `asOf`: the leader's clock at this copy's last whole round: a write the leader took before it is in the copy. */
+export function holdRelayedThreadWrites(rows: readonly unknown[], cut: unknown, asOf: number | null): string {
+  const writes: HeldThreadWrite[] = []
+  for (const r of rows as ReadonlyArray<(Partial<HeldThreadWrite> & { ackLeaderAt?: unknown }) | null>) {
+    if (!r || typeof r.opId !== 'string' || typeof r.seq !== 'number' || typeof r.at !== 'number' || typeof r.op !== 'string' || !r.args || typeof r.args !== 'object') continue
+    const { ackLeaderAt, ...w } = r
+    const taken = typeof ackLeaderAt === 'number'
+    if (taken && asOf !== null && asOf > ackLeaderAt) continue
+    writes.push({ ...w, state: taken ? 'awaiting' : 'pending' } as HeldThreadWrite)
   }
+  const token = randomUUID()
+  relayed.set(token, { writes, cut: typeof cut === 'number' && cut > 0 ? cut : 0 })
+  return token
 }
-export function relayedWritesCut(): number { return source ? 0 : relayed.cut }
+export function releaseRelayedThreadWrites(token: string): void { relayed.delete(token) }
+export function relayedThreadWrites(token: unknown): RelayedThreadWrites | undefined { return typeof token === 'string' ? relayed.get(token) : undefined }
 
 const made = new WeakMap<ThreadsFile, { sig: string; result: ThreadsOverlayResult }>()
 /** One text for the writes on a node: another one, another answer. */

@@ -50,7 +50,8 @@ import { COMPANION_FIELD_OPS } from '../offline-merge/companion-task-fields.js'
 import { planCompanionFieldCall } from './companion-field-calls.js'
 import { notTakenForLog, type NotTakenWhy } from './not-taken-why.js'
 import { CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-box-host.js'
-import { noteRelayedThreadWrites } from '../../replica/threads-overlay.js'
+import { holdRelayedThreadWrites, releaseRelayedThreadWrites } from '../../replica/threads-overlay.js'
+import { threadsCopyAsOf } from '../replication/kinds/threads-follower.js'
 
 export interface GatewayRequestFrame {
   relayId?: unknown
@@ -502,6 +503,7 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
     if (name === 'task_start') return startWhileAway(host, frame, args)
     const callerSid = typeof frame.callerSid === 'string' ? frame.callerSid : ''
     let ledProof: string | undefined
+    let threadsHeld: string | undefined
     if (ledAsk) {
       const named = asRecord(frame.caller).taskId
       const plan = await planLedAsk(deps.ledAsks!, {
@@ -518,7 +520,9 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
       }
       ledProof = plan.callerProof
     } else if ((BOX_THREAD_READS as readonly string[]).includes(name) && host === CLOUD_BOX_HOST_ALIAS) {
-      noteRelayedThreadWrites(frame.threadWrites, frame.threadWritesCut)
+      // A process manager from before it sent what it holds: an answer without that would pass for whole.
+      if (!Array.isArray(frame.threadWrites)) return needsPrimary('op', `"${name}"`)
+      threadsHeld = holdRelayedThreadWrites(frame.threadWrites, frame.threadWritesCut, threadsCopyAsOf())
     } else if (!(LEADER_OPS as readonly string[]).includes(name)) return needsPrimary('op', name ? `"${name}"` : 'That call')
     if (name in COMPANION_FIELD_OPS) {
       const planned = await planCompanionFieldCall(deps, name, args, frame, host)
@@ -539,10 +543,11 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
     const r = await deps.executeOp(name, args, {
       callerSid, callerHost: host, ...(callId ? { callId } : {}), ...(forAgent ? { forAgent } : {}),
       ...(relayedCallerUnproven(payload) ? { callerUnproven: true } : {}),
-      ...(ledProof ? { callerProof: ledProof } : {}),
+      // A token of this process, for the op's own request: an ask's plan, or what a thread read shows over the copy.
+      ...(ledProof ?? threadsHeld ? { callerProof: ledProof ?? threadsHeld } : {}),
       // Which program on that host made the call, for the request log (ops/op-caller-name.ts): a label only.
       callerName: payload.triggerCaller ? 'trigger-check' : agentSurfaceOf(payload.client) === 'mcp' ? 'mcp' : 'cli',
-    })
+    }).finally(() => { if (threadsHeld) releaseRelayedThreadWrites(threadsHeld) })
     // An ask this box's store did not make and the primary may still take (a cap, the fence's "not
     // now", a session it did not accept): nothing was taken, so the host keeps the step for the
     // primary. A refusal the primary would give too (his no) stays the answer (led-asks-gateway.ts).

@@ -15,15 +15,16 @@
  *                               that the threads shown cannot say exactly (replica/threads-overlay.ts),
  *                               on a list each with its first words (one thread's read has them whole)
  *                               `pending_writes_cut`: how many older ones are kept but not shown here
- *                               (the companion's own machine only, threads-overlay.ts noteRelayedThreadWrites)
+ *                               (the companion's own machine only, threads-overlay.ts holdRelayedThreadWrites)
  *   `pending: true` on a thread a held write shows on: the leader has not taken it yet
  */
 import type { NextFunction, Request, RequestHandler, Response } from 'express'
-import { isFollower } from '../../core/server-role.js'
+import { followerKind, isFollower } from '../../core/server-role.js'
+import { CALLER_PROOF_HEADER } from '../../core/approvals/relay-proof.js'
 import { NEEDS_LEADER_HEADERS, needsLeaderBody } from '../../core/replication/needs-leader.js'
 import { withThreadsCopy, type ThreadsCopySource } from '../../core/org/threads-copy-scope.js'
 import { isSelfCall } from '../../replica/write-actor.js'
-import { heldThreadWrites, relayedWritesCut, threadOf, withHeldThreadWrites, writesSig, type HeldThreadWrite, type PendingThreadWrite, type ThreadsOverlayResult } from '../../replica/threads-overlay.js'
+import { heldThreadWrites, relayedThreadWrites, threadOf, withHeldThreadWrites, writesSig, type HeldThreadWrite, type PendingThreadWrite, type ThreadsOverlayResult } from '../../replica/threads-overlay.js'
 
 const WHY = 'threads_need_leader'
 const NOT_HERE = 'This host keeps a copy of the Threads of the tasks that run on it, and this is not among them; your Mac holds the rest and is not answering right now.'
@@ -102,9 +103,9 @@ async function taskIdOf(req: Request): Promise<string | null> {
 }
 
 /** The held writes, each under its task's whole id: a call may name its task by a shorter one, read here as the routes read it. */
-async function writesByTask(): Promise<HeldThreadWrite[]> {
+async function writesByTask(held: readonly HeldThreadWrite[]): Promise<HeldThreadWrite[]> {
   const { resolveTask } = await import('./board-v1.js')
-  return Promise.all((await heldThreadWrites()).map(async (w) => {
+  return Promise.all(held.map(async (w) => {
     if (!w.forTask || typeof w.args.task !== 'string') return w
     const named = w.forTask
     return { ...w, forTask: await resolveTask(named).then((t) => t.id, () => named) }
@@ -114,19 +115,22 @@ async function writesByTask(): Promise<HeldThreadWrite[]> {
 /** `otherwise`: what the route did here before there was a copy (org-threads-v1.ts leaderOnly). */
 export function fromCopyOr(otherwise: RequestHandler): RequestHandler {
   return (req: Request, res: Response, next: NextFunction) => {
-    if (!isFollower() || !isSelfCall(req)) { void otherwise(req, res, next); return }
+    // The companion's copy answers a session on its own machine alone, whose call its gateway made with what that machine holds.
+    const box = followerKind() === 'companion'
+    const relayed = box ? relayedThreadWrites(req.headers[CALLER_PROOF_HEADER]) : undefined
+    if (!isFollower() || !isSelfCall(req) || (box && !relayed)) { void otherwise(req, res, next); return }
     void (async () => {
       const copy = await import('../../core/replication/kinds/threads-follower.js')
       const id = await taskIdOf(req)
       const node = id ? await copy.readCopiedNode(id) : null
-      const writes = await writesByTask()
-      const cut = relayedWritesCut()
+      const writes = await writesByTask(relayed?.writes ?? await heldThreadWrites())
+      const cut = relayed?.cut
       const thread = req.params.thread === undefined ? undefined : String(req.params.thread)
       if (!node) { needsLeader(res, writes.filter((w) => (id && w.forTask === id) || (thread && threadOf(w) === thread)).length); return }
       const over = withHeldThreadWrites(node.file, writes)
       const read = new Map([[node.file.taskId, over]])
       // Which tasks keep Threads and how they are shown: the leader's status sync sets these, and none runs here.
-      await (await import('../../core/sessions/prompt-inputs.js')).readSwitches()
+      await (await import('../../core/sessions/prompt-inputs.js')).readSwitches({ ofLeader: true })
       const asOf = copy.threadsCopyAsOf()
       const said = ({ list: unshown, onTop }: ReturnType<typeof unshownOf>) => ({ copy: { ...(asOf ? { as_of: new Date(asOf).toISOString() } : {}), ...(node.absent.length ? { absent: node.absent } : {}), ...(onTop ? { on_top: onTop } : {}), ...(unshown.length ? { pending_writes: unshown } : {}), ...(cut ? { pending_writes_cut: cut } : {}) } })
       const sent = res.json.bind(res)

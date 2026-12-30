@@ -67,11 +67,12 @@ export function receiptBase(result: unknown, keep: readonly string[] = []): Obj 
  * as words after its outcome; '' for the leader's own answer.
  */
 export function copyWords(result: unknown): string {
-  const c = objOf(result).copy as { as_of?: string; absent?: string[]; on_top?: number; pending_writes?: unknown[] } | undefined
+  const c = objOf(result).copy as { as_of?: string; absent?: string[]; on_top?: number; pending_writes?: unknown[]; pending_writes_cut?: number } | undefined
   if (!c) return ''
   return ` The leader is away: this is this host's copy${c.as_of ? ` as of ${c.as_of}` : ''}.`
     + (c.on_top ? ` ${c.on_top} write(s) made on this host wait on top of it for the leader.` : '')
     + (c.pending_writes?.length ? ` ${c.pending_writes.length} of them not shown whole on the threads: pending_writes lists them.` : '')
+    + (c.pending_writes_cut ? ` ${c.pending_writes_cut} older one(s) are kept for the leader but not shown here.` : '')
     + (c.absent?.length ? ` Too large to be in it, read them once the leader is back: ${c.absent.join(', ')}.` : '')
 }
 
