@@ -763,14 +763,19 @@ describe('task_move', () => {
       it('what waited for a brief that was called off is the old session\'s again', async () => {
         const { taskId, sid } = await taskInSharedCheckout();
         W.history[sid] = rounds(5, 100);
-        let row: { id: string } | undefined;
-        await summaryDeps({ ask: async () => {
-          row ??= await sendMessageToSession(sid, 'Also add a test.', { source: 'ui', taskId });
-          await cancelPendingSwitch(taskId);
-          return SUMMARY;
-        } });
-        await expect(requestEngineSwitch({ taskId, engine: 'claude', brief: true, message: 'Carry on.', source: 'test' })).rejects.toMatchObject({ code: 'switch_cancelled' });
-        await vi.waitFor(async () => expect(((await getStore()).queues[sid] ?? []).find((r) => r.id === row!.id)).toMatchObject({ status: 'pending' }));
+        const { cancelPendingSwitch } = await import('../../../src/core/sessions/engine-switch.js');
+        let writes!: () => void;
+        const began = new Promise<void>((resolve) => { writes = resolve; });
+        await summaryDeps({ ask: () => { writes(); return new Promise<string>(() => {}); }, own: async () => { throw new Error('not asked'); } });
+        const starting = requestEngineSwitch({ taskId, engine: 'claude', brief: true, message: 'Carry on.', source: 'test' }).then(() => 'started', (err: { code?: string }) => err.code);
+        await began;
+        const row = await sendMessageToSession(sid, 'Also add a test.', { source: 'ui', taskId });
+        expect(row).toMatchObject({ status: 'parked', parkedReason: SWITCH_HELD_REASON });
+        expect(await cancelPendingSwitch(taskId)).toMatchObject({ cancelled: true });
+        expect(await starting).toBe('switch_cancelled');
+        const back = ((await getStore()).queues[sid] ?? []).find((r) => r.id === row.id);
+        expect(back).toMatchObject({ status: 'pending' });
+        expect(back).not.toHaveProperty('parkedReason');
       }, 120_000);
 
       it('a turn that starts while the summary is written is never cut: the move waits for it', async () => {
