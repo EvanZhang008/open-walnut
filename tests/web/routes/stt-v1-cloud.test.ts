@@ -93,6 +93,28 @@ describe('POST /api/v1/stt/transcribe (cloud companion)', () => {
     expect((await post({ audio: 'aGVsbG8=', format: 'm4a' })).body).toMatchObject({ via: 'bridge' });
   });
 
+  it('hears a take itself when the Mac falls asleep with it: heard a moment before, so handed the take', async () => {
+    await updateConfig({ stt: { engine: 'qwen' } });
+    mac.heardAt = Date.now();
+    bridgeRequest.mockImplementation(async (_h: string, cmd: string) => { if (cmd === 'ping') throw new Error('timed out'); return new Promise(() => {}); });
+    transcribeAudio.mockResolvedValue({ text: 'heard here', durationMs: 80 });
+    expect((await post({ audio: 'aGVsbG8=', format: 'm4a' })).body).toMatchObject({ text: 'heard here', via: 'local' });
+    expect(bridgeRequest.mock.calls.map((c) => c[1])).toEqual(['stt', 'ping']);
+  }, 15_000);
+
+  it('waits for a Mac that is only slow: it answers the ping', async () => {
+    await updateConfig({ stt: { engine: 'qwen' } });
+    mac.heardAt = Date.now() - 1_400;
+    const asked = mac.heardAt;
+    bridgeRequest.mockImplementation(async (_h: string, cmd: string) => {
+      if (cmd === 'ping') { mac.heardAt = Date.now(); return { ok: true }; }
+      await vi.waitFor(() => expect(mac.heardAt).not.toBe(asked), 10_000);
+      return { ok: true, text: 'the Mac heard', durationMs: 60 };
+    });
+    expect((await post({ audio: 'aGVsbG8=', format: 'm4a' })).body).toMatchObject({ text: 'the Mac heard', via: 'bridge' });
+    expect(transcribeAudio).not.toHaveBeenCalled();
+  }, 15_000);
+
   it('with no engine of its own, a silent Mac is still asked: nothing else could hear it', async () => {
     mac.heardAt = Date.now() - 10_000;
     bridgeRequest.mockResolvedValue({ ok: true, text: 'late words', durationMs: 60 });

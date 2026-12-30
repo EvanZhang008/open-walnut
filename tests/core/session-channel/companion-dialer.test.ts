@@ -58,10 +58,10 @@ describe('the companion link the runtime keeps', () => {
     for (const bad of ['ws://box.example/bridge', 'ws://10.0.0.5/bridge', 'https://box.example/bridge', 'wss://u:p@box.example/bridge', '', 7]) expect(listenerUrlOf(bad), String(bad)).toBeNull()
   })
 
-  it('a companion\'s call reaches a send, an interrupt, a prompt\'s answer, a stop, a mode change, the parked rows (read, Withdraw, Send now) and the newest transcript page only', () => {
+  it('a companion\'s call reaches a send, an interrupt, a prompt\'s answer, a stop, a mode change, the parked rows (read, Withdraw, Send now), the newest transcript page and an answer beside a step only', () => {
     expect(listenerCallRefusal('POST', '/host-api/sessions/send', {})).toBeNull()
     expect(listenerCallRefusal('POST', '/host-api/sessions/interrupt', {})).toBeNull()
-    for (const member of ['resolvePermissionRequest', 'terminateSession', 'changeSessionModeOf', 'readParkedRows', 'discardQueuedRow', 'sendQueuedRowNow', 'readTranscriptPage']) {
+    for (const member of ['resolvePermissionRequest', 'terminateSession', 'changeSessionModeOf', 'readParkedRows', 'discardQueuedRow', 'sendQueuedRowNow', 'readTranscriptPage', 'answerVoiceAside']) {
       expect(listenerCallRefusal('POST', '/host-api/sessions/call', { member }), member).toBeNull()
     }
     for (const [m, p, b] of [

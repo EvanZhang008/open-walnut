@@ -46,6 +46,29 @@ export async function macNow(): Promise<'answers' | 'silent' | 'unlinked'> {
   }
 }
 
+/** How long something handed to the Mac waits for its answer before a ping asks whether the Mac sleeps. */
+export const MAC_PROBE_AFTER_MS = 1_500
+
+/**
+ * What the Mac was handed settles as `work` does, or as null once the Mac leaves a ping unanswered: it fell asleep
+ * with it, a moment after it was last heard. A Mac that is only slow answers the ping, and is waited for.
+ */
+export async function unlessMacSleeps<T>(work: Promise<T>): Promise<T | null> {
+  let settled = false
+  const done = work.finally(() => { settled = true })
+  const asleep = (async () => {
+    while (!settled) {
+      await new Promise((r) => { setTimeout(r, MAC_PROBE_AFTER_MS).unref?.() })
+      if (!settled && await macNow() === 'silent') return null
+    }
+    return done
+  })()
+  // The one that loses may still fail: nobody is there to hear it.
+  done.catch(() => {})
+  asleep.catch(() => {})
+  return Promise.race([done, asleep])
+}
+
 /** Under this, a byte after a relay went out says nothing of what a person did on the Mac since. */
 const ACTED_MS = 3_000
 

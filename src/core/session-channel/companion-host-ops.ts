@@ -47,6 +47,7 @@ import { macNow } from '../leader/mac-heard.js'
 import { callArgsOut } from './host-calls.js'
 import { withCardNote, type CardSent } from '../org/card-note.js'
 import { sentWordsOut } from '../sessions/upstream-blocks.js'
+import { cutRiding, cutToldHere, noteVoiceCut, withVoiceCut } from '../sessions/voice-cut.js'
 import { NOT_OWN_SESSION, hostSessionsOff, type LiveState } from './host-api.js'
 import type { SessionRecord } from '../types.js'
 import type { SessionImage } from '../sessions/cloud-images.js'
@@ -380,12 +381,15 @@ async function picturesOnHost(t: OperatedSession, images: SessionImage[]): Promi
  * named at the head of the words (withImagePaths), as a legacy send's are. `timeoutMs` is the
  * send's window from now; the host's call gets what is left of it after the pictures, never less
  * than SEND_AFTER_PICTURES_FLOOR_MS. `card`: the card the send names, told to the session with the
- * words (org/card-note.ts), since the host files nothing and the leader never sees this send.
+ * words (org/card-note.ts), since the host files nothing and the leader never sees this send. So is
+ * where the reading of its last answer was cut (sessions/voice-cut.ts), noted on this box alone.
  */
 export async function sendViaHost(t: OperatedSession, o: { text: string; messageId: string; timeoutMs: number; images?: SessionImage[]; card: CardSent | undefined }): Promise<HostAnswer> {
   const sid = t.row.claudeSessionId
   const answerBy = Date.now() + o.timeoutMs
-  let text = withCardNote(sentWordsOut(o.text), o.card)
+  const cut = cutRiding(sid, o.messageId)
+  const said = withCardNote(sentWordsOut(o.text), o.card)
+  let text = withVoiceCut(said, cut)
   let timeoutMs = o.timeoutMs
   if (o.images?.length) {
     const key = `${sid}\u0000${o.messageId}`
@@ -404,7 +408,64 @@ export async function sendViaHost(t: OperatedSession, o: { text: string; message
     queued: [{ id: o.messageId, message: text, sentBy: 'person' as const }], busSource: 'mobile',
   }
   const r = await call(t, '/host-api/sessions/send', body, timeoutMs)
+  if (r.ok) cutToldHere(sid, cut, said)
   return r.ok ? { status: 202, body: { messageId: o.messageId, viaHost: true } } : r.answer
+}
+
+/** As long as the host gives the answer (voice-aside.ts ANSWER_MS), and its way back. */
+const ASIDE_MS = 22_000
+/** A host whose link just dropped is told again this often, this many times: it links again within seconds. */
+const TAKE_BACK_EVERY_MS = 2_000
+const TAKE_BACK_TRIES = 15
+/** The call under way for each message, by session and message id: a page that asks again is the one that hears. */
+const asides = new Map<string, object>()
+
+/**
+ * What the session says to a voice message its running step keeps waiting: asked where it runs (voice-aside.ts
+ * asideForCompanion). When the page left (`gone`), or the host's answer was lost on the way, the host is told to take
+ * it back: the session was told it said those words. They are noted for its next message, which this box words.
+ */
+export async function asideViaHost(t: OperatedSession, asked: { id: string; words: string; unsaid?: string }, gone: AbortSignal, timeoutMs = ASIDE_MS, takeBackEveryMs = TAKE_BACK_EVERY_MS): Promise<{ words: string } | { why: string }> {
+  const sid = t.row.claudeSessionId
+  if (gone.aborted) return { why: 'gone' }
+  const key = `${sid}\u0000${asked.id}`
+  const me = {}
+  asides.set(key, me)
+  const ask = (arg: Record<string, unknown>, ms: number) => call(t, '/host-api/sessions/call', { sid, target: 'lifecycle', member: 'answerVoiceAside', args: [arg] }, ms)
+  let noted = false
+  const nobodyHeard = (words: unknown) => {
+    if (noted || typeof words !== 'string') return
+    noted = true
+    noteVoiceCut(sid, '', Date.now(), undefined, words)
+  }
+  const takeBack = async () => {
+    for (let i = 0; i < TAKE_BACK_TRIES && asides.get(key) === me; i++) {
+      if (i) await new Promise((r) => { setTimeout(r, takeBackEveryMs).unref?.() })
+      const r = await ask({ id: asked.id, words: asked.words, over: true }, 5_000)
+      if (r.ok) nobodyHeard((r.body.value as { unheard?: unknown } | null)?.unheard)
+      // Only a host that cannot be reached is asked again: one that refused is of an older Walnut.
+      if (r.ok || (r.answer.body.error as { code?: unknown } | undefined)?.code !== 'bridge_offline') return
+    }
+  }
+  let takingBack: Promise<void> | undefined
+  const leave = () => { takingBack ??= takeBack() }
+  gone.addEventListener('abort', leave, { once: true })
+  try {
+    const r = await ask(asked, timeoutMs)
+    if (!r.ok) {
+      if (r.answer.maybeTaken) leave()
+      return { why: 'failed' }
+    }
+    const end = (r.body.value ?? {}) as { words?: unknown; why?: unknown; unheard?: unknown }
+    nobodyHeard(end.unheard ?? (gone.aborted ? end.words : undefined))
+    if (gone.aborted) return { why: 'gone' }
+    return typeof end.words === 'string' ? { words: end.words } : { why: typeof end.why === 'string' ? end.why : 'failed' }
+  } finally {
+    gone.removeEventListener('abort', leave)
+    const forget = () => { if (asides.get(key) === me) asides.delete(key) }
+    if (takingBack) void takingBack.finally(forget)
+    else forget()
+  }
 }
 
 /** The phone's Stop: the running turn only. */

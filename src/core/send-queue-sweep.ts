@@ -22,6 +22,7 @@ import { writeJsonFile } from '../utils/fs.js';
 import { log } from '../logging/index.js';
 import type { QueuedSessionSend } from './send-queue.js';
 import { directSendRunning } from './sessions/direct-host-send.js';
+import { cutToldByLeader, voiceCutWire } from './sessions/voice-cut.js';
 import { boxHopRefusal, boxOfWire, followUpWire, holdWire, THREAD_BOX_CAP } from './org/box-ref.js';
 import {
   CloudImageError, imageSaveInFlight, readHeldImages, removeHeldImages, saveImagesViaBridge, withImagePaths,
@@ -290,6 +291,7 @@ export async function flushOnce(onlyHost?: string): Promise<{ sent: number; wait
         ...(op.person === true && typeof op.sentFrom === 'string' ? { sentFrom: op.sentFrom } : {}),
         // And when he sent it: what he did after it stands (core/phase.ts sentAt).
         ...(op.person === true && rowAcceptedAt(op) ? { sentAt: rowAcceptedAt(op) } : {}),
+        ...voiceCutWire(op.sessionId, op.messageId),
       }, RELAY_RPC_TIMEOUT_MS);
     } catch (err) {
       holdHost(op);
@@ -309,6 +311,7 @@ export async function flushOnce(onlyHost?: string): Promise<{ sent: number; wait
       continue;
     }
     if (reply.ok === true) {
+      cutToldByLeader(op.sessionId, op.messageId, op.message);
       log.session.info('send-queue: banked send delivered to the primary queue', {
         opId: op.opId, sessionId: op.sessionId, messageId: op.messageId,
       });

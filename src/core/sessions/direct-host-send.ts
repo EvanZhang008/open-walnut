@@ -37,6 +37,7 @@
 import { log } from '../../logging/index.js';
 import { withCardNote, type CardSent } from '../org/card-note.js';
 import { sentWordsOut } from './upstream-blocks.js';
+import { cutRiding, cutToldHere, withVoiceCut } from './voice-cut.js';
 
 export type DirectSendOutcome =
   | { ok: true; path: 'live' | 'resumed'; pid?: number }
@@ -124,15 +125,19 @@ export async function deliverDirectToHost(input: DirectSendInput): Promise<Direc
   }
   running.add(input.messageId);
   try {
-    return await deliverOnce(input);
+    // No leader words this message: where the reading of the last answer was cut goes with it from here.
+    const said = withCardNote(sentWordsOut(input.text), input.card);
+    const cut = cutRiding(input.sessionId, input.messageId);
+    const outcome = await deliverOnce(input, withVoiceCut(said, cut));
+    if (outcome.ok) cutToldHere(input.sessionId, cut, said);
+    return outcome;
   } finally {
     running.delete(input.messageId);
   }
 }
 
-async function deliverOnce(input: DirectSendInput): Promise<DirectSendOutcome> {
+async function deliverOnce(input: DirectSendInput, text: string): Promise<DirectSendOutcome> {
   const { host, sessionId, messageId, stopFence } = input;
-  const text = withCardNote(sentWordsOut(input.text), input.card);
   const { bridgeRequest, BridgeOfflineError } = await import('../../web/ws/bridge-registry.js');
   const { markDirectIntent, clearDirectIntent } = await import('../send-outcomes.js');
   const stopped = await overtakenByStop(input);

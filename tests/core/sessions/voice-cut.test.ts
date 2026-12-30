@@ -3,9 +3,11 @@
  * a session for ten minutes, only the end of what was heard, and its words can be quoted safely.
  */
 import { beforeEach, describe, expect, it } from 'vitest'
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
 import {
-  VOICE_CUT_ID, VOICE_CUT_KEEP_MS, VOICE_CUT_TAIL, _resetVoiceCutsForTesting, heardTail, noteVoiceCut, pendingVoiceCut,
-  settleVoiceCut, voiceCutText,
+  VOICE_CUT_ID, VOICE_CUT_KEEP_MS, VOICE_CUT_TAIL, _resetVoiceCutsForTesting, cutRiding, cutToldByLeader, cutToldHere, heardTail,
+  noteVoiceCut, pendingVoiceCut, settleVoiceCut, takeVoiceCutWire, voiceCutText, voiceCutWire,
 } from '../../../src/core/sessions/voice-cut.js'
 
 const T0 = Date.parse('2026-12-20T10:00:00Z')
@@ -125,5 +127,69 @@ describe('the hint words', () => {
     const worst = Buffer.byteLength(voiceCutText({ heard: heardTail('\u6d4b'.repeat(4000)) }))
     expect(worst).toBeLessThanOrEqual(fixed + 4 + VOICE_CUT_TAIL * 3)
     expect(Buffer.byteLength(voiceCutText({ heard: '' }))).toBeLessThan(80)
+  })
+})
+
+describe('a cut two servers hold (the companion and the leader)', () => {
+  it('the leader took the message that tells it: this box tells it no more', () => {
+    const cut = noteVoiceCut('s1', 'One.')
+    expect(voiceCutWire('s1', 'm1')).toEqual({ voiceCut: { cut } })
+    cutToldByLeader('s1', 'm1', 'Go on')
+    expect(pendingVoiceCut('s1')).toBeNull()
+    expect(voiceCutWire('s1', 'm2')).toEqual({})
+  })
+
+  it('told here: the next message to the leader says so, and the leader drops its copy', () => {
+    const cut = noteVoiceCut('s1', 'One.')
+    cutToldHere('s1', cutRiding('s1', 'm1'), 'Go on')
+    const wire = voiceCutWire('s1', 'm2').voiceCut
+    expect(wire).toEqual({ told: [cut.id] })
+    // The leader's end, where the same cut still waits.
+    noteVoiceCut('s1', 'One.', Date.now(), cut.id)
+    takeVoiceCutWire('s1', wire)
+    expect(pendingVoiceCut('s1')).toBeNull()
+  })
+
+  it('the leader takes a cut only the companion heard of, never over a later one of its own', () => {
+    const at = Date.now()
+    const cut = { id: 'vc-0123456789abcdef', heard: 'One.', unheard: 'Two', at }
+    noteVoiceCut('s1', 'Older.', at - 1_000)
+    takeVoiceCutWire('s1', { cut })
+    expect(pendingVoiceCut('s1')).toMatchObject({ id: cut.id, heard: 'One.', unheard: 'Two' })
+    const later = noteVoiceCut('s1', 'Later.', at + 1_000)
+    takeVoiceCutWire('s1', { cut })
+    expect(pendingVoiceCut('s1', at + 1_000)?.id).toBe(later.id)
+    for (const bad of [undefined, null, 'x', { cut: { id: 'nope', heard: 'x' } }, { cut: { id: cut.id, heard: 'x'.repeat(4001) } }, { told: 'x' }]) takeVoiceCutWire('s2', bad)
+    expect(pendingVoiceCut('s2')).toBeNull()
+  })
+
+  it('a retry tells the cut its first try did, so one made since waits for the next message', () => {
+    expect(cutRiding('s1', 'm1')).toBeNull()
+    const cut = noteVoiceCut('s1', 'One.')
+    cutToldHere('s1', cutRiding('s1', 'm1'), 'Go on')
+    expect(pendingVoiceCut('s1')?.id).toBe(cut.id)
+    expect(cutRiding('s1', 'm2')?.id).toBe(cut.id)
+  })
+
+  it('a slash command tells none, so the cut waits', () => {
+    const cut = noteVoiceCut('s1', 'One.')
+    cutToldHere('s1', cutRiding('s1', 'm1'), '/compact')
+    cutToldByLeader('s1', 'm1', '/compact')
+    expect(pendingVoiceCut('s1')?.id).toBe(cut.id)
+  })
+})
+
+describe('every message that leaves the companion says where the reading was cut', () => {
+  /** What each file that hands a message on must call; a new one is added here with its call. */
+  const CARRIES: Record<string, string> = {
+    'src/web/routes/cloud-session-send.ts': 'voiceCutWire(',
+    'src/core/send-queue-sweep.ts': 'voiceCutWire(',
+    'src/core/session-channel/companion-host-ops.ts': 'withVoiceCut(',
+    'src/core/sessions/direct-host-send.ts': 'withVoiceCut(',
+  }
+  it('to the leader, to the host that runs the session, or straight into it', () => {
+    const files = execFileSync('git', ['grep', '-lE', "bridgeRequest\\([^)]*'session.message'|withCardNote\\(sentWordsOut", '--', 'src'], { encoding: 'utf8' }).trim().split('\n')
+    expect(files.sort()).toEqual(Object.keys(CARRIES).sort())
+    for (const f of files) expect(fs.readFileSync(f, 'utf8'), f).toContain(CARRIES[f]!)
   })
 })

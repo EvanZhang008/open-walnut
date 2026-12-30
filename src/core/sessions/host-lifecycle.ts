@@ -91,6 +91,12 @@ export async function readParkedRows(sid: string): Promise<unknown[]> {
   return (await getQueue(sid)).filter((m) => m.status === 'parked')
 }
 
+/** What the session says now to a voice message its running step keeps waiting, asked by the companion while the leader sleeps (voice-aside.ts asideForCompanion). */
+export async function answerVoiceAside(sid: string, asked?: unknown): Promise<unknown> {
+  const { asideForCompanion } = await import('./voice-aside.js')
+  return asideForCompanion(sid, asked && typeof asked === 'object' ? asked : {})
+}
+
 /**
  * A transcript page of `sid` for the phone, built here the way the leader builds it for its own
  * answer and for the companion's relay (web/routes/session-transcript-relay.ts

@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bus, EventNames } from '../../../src/core/event-bus.js'
 import { setExperimentConfigReader } from '../../../src/core/experimental-cache.js'
-import { answerBeside, neverSaid, saidAloudNote, sideQuestionFor, startVoiceAsideWatch, turnBegan, type AsideDeps } from '../../../src/core/sessions/voice-aside.js'
+import { answerBeside, asideForCompanion, neverSaid, saidAloudNote, sideQuestionFor, startVoiceAsideWatch, turnBegan, type AsideDeps } from '../../../src/core/sessions/voice-aside.js'
 import { pendingVoiceCut } from '../../../src/core/sessions/voice-cut.js'
 import { rowRides } from '../../../src/core/sessions/wake-policy.js'
 import { transcriptSentBy } from '../../../src/core/sessions/transcript-sent-by.js'
@@ -276,5 +276,54 @@ describe('the notice', () => {
     expect(rowRides(row.text)).toBe(false)
     const note = { role: 'user', text: row.text.replace('said-aloud', 'status') }
     expect([isSaidAloudRow(note), isHistorySentRow(note)]).toEqual([false, true])
+  })
+})
+
+/** The page is on the companion, and this server is the host that runs the session: the message is in this host's queue, and no event said so. */
+describe('asideForCompanion', () => {
+  const queued = async (words: string) => {
+    const { enqueueMessage } = await import('../../../src/core/session-message-queue.js')
+    return (await enqueueMessage(sid, words, { id: `qm-mobile-${sid}`, sentBy: 'person' })).id
+  }
+
+  it('answers a message only its own queue knows, and nothing for one that is not there', async () => {
+    const s = session(['The second part is running.'], {}, 1)
+    const id = await queued('Where are you?')
+    expect(await asideForCompanion(sid, { id, words: 'Where are you?' }, s.deps)).toEqual({ words: 'The second part is running.' })
+    expect(s.notes).toEqual([saidAloudNote('The second part is running.', 'Where are you?', id)])
+    expect(await asideForCompanion(sid, { id: 'qm-mobile-never-sent', words: 'Hi' }, s.deps)).toEqual({ why: 'read' })
+    flag(false)
+    expect(await asideForCompanion(sid, { id, words: 'Where are you?' }, s.deps)).toEqual({ why: 'off' })
+  })
+
+  it('the page gone: the question is taken back, and words the session was told it said go back as unheard', async () => {
+    const taken = vi.fn()
+    const s = session([], {}, 1)
+    const id = await queued('Where are you?')
+    let asking!: () => void
+    const asked = new Promise<void>((r) => { asking = r })
+    const waiting = asideForCompanion(sid, { id, words: 'Where are you?' }, { ...s.deps, ask: (_sid, _q, _ms, over) => { over.addEventListener('abort', taken); asking(); return new Promise(() => {}) } })
+    await asked
+    expect(await asideForCompanion(sid, { id, words: 'Where are you?', over: true }, s.deps)).toEqual({ why: 'gone' })
+    expect(await waiting).toEqual({ why: 'gone' })
+    expect(taken).toHaveBeenCalledOnce()
+
+    // Gone while the note was stored.
+    s.answers.push('It is running.')
+    s.state.told = () => { void asideForCompanion(sid, { id, words: 'Where are you?', over: true }, s.deps) }
+    expect(await asideForCompanion(sid, { id, words: 'Where are you?' }, s.deps)).toEqual({ why: 'gone', unheard: 'It is running.' })
+    // The companion words the next message, so it is the one that tells it.
+    expect(pendingVoiceCut(sid)).toBeNull()
+  })
+
+  it('the answer lost on its way back: taken back after it ended, the words count as never said', async () => {
+    const s = session(['It is running.', 'Two of three are done.'], {}, 1)
+    const id = await queued('Where are you?')
+    expect(await asideForCompanion(sid, { id, words: 'Where are you?' }, s.deps)).toEqual({ words: 'It is running.' })
+    const over = () => asideForCompanion(sid, { id, words: 'Where are you?', over: true }, s.deps)
+    expect(await over()).toEqual({ why: 'gone', unheard: 'It is running.' })
+    expect(await over()).toEqual({ why: 'gone' })
+    // Asked again, it is answered anew: what nobody heard is not given as said.
+    expect(await asideForCompanion(sid, { id, words: 'Where are you?' }, s.deps)).toEqual({ words: 'Two of three are done.' })
   })
 })

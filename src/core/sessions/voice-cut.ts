@@ -10,6 +10,8 @@
  * cut within seconds, and a restart in between loses only the note, never the message.
  */
 import crypto from 'node:crypto'
+import { renderHintBlock } from '../hints/hint-format.js'
+import { trailingVoiceBlockAt } from './voice-reply.js'
 
 export interface VoiceCut {
   /** What the hint compares (hint-schedule.ts `on_change`): a new cut is a new id. */
@@ -120,7 +122,75 @@ export function voiceCutText(cut: Pick<VoiceCut, 'heard' | 'unheard'>): string {
   return `the user cut your last spoken answer short. Of that answer (your own words, as they were read aloud) they heard only up to: "${cut.heard}". They did not hear what came after it, so do not assume they know it.`
 }
 
+/**
+ * `text` with the cut told in it, for a send no hint pipeline prepares (the companion's own to the host that runs the
+ * session, session-channel/companion-host-ops.ts sendViaHost): before voice mode's block, which stays last. A slash
+ * command stays byte-exact.
+ */
+export function withVoiceCut(text: string, cut: Pick<VoiceCut, 'heard' | 'unheard'> | null): string {
+  if (!cut || !tellsCut(text)) return text
+  const block = renderHintBlock('voice-interrupted', voiceCutText(cut))
+  const at = trailingVoiceBlockAt(text)
+  return at < 0 ? `${text}\n\n${block}` : `${text.slice(0, at)}${block}\n${text.slice(at)}`
+}
+
+/** Whether a message with these words tells a cut: a slash command goes byte-exact, so the cut waits for the next one. */
+const tellsCut = (text: string): boolean => !text.trimStart().startsWith('/')
+
+/** The cut each message of this box was first sent with (null: none), by session and message id. */
+const rode = new Map<string, VoiceCut | null>()
+/** The cuts this box told a session itself, and when: a server that holds one of them too is told so. */
+const toldHere = new Map<string, { sessionId: string; at: number }>()
+
+/**
+ * The cut the message `messageId` tells. A retry tells the one its first try did, whatever was cut since: the server
+ * that took the first try answers the retry and drops its words, and a newer cut would go with them.
+ */
+export function cutRiding(sessionId: string, messageId: string, now = Date.now()): VoiceCut | null {
+  const key = `${sessionId}\u0000${messageId}`
+  const first = rode.get(key)
+  if (first !== undefined) return first
+  const cut = pendingVoiceCut(sessionId, now)
+  rode.set(key, cut)
+  while (rode.size > KEEP_MAX) rode.delete(rode.keys().next().value as string)
+  return cut
+}
+
+/** `text` was taken with `cut` told in it by this box: neither it nor the leader, which may hold the cut too, tells it again. */
+export function cutToldHere(sessionId: string, cut: VoiceCut | null, text: string, now = Date.now()): void {
+  if (!cut || !tellsCut(text)) return
+  settleVoiceCut(sessionId, cut.id)
+  toldHere.set(cut.id, { sessionId, at: now })
+  for (const [id, t] of toldHere) if (now - t.at > VOICE_CUT_KEEP_MS || toldHere.size > KEEP_MAX) toldHere.delete(id)
+}
+
+/** The leader took the message `messageId` and tells its cut: this box does not, when the leader sleeps later. */
+export function cutToldByLeader(sessionId: string, messageId: string, text: string): void {
+  const cut = cutRiding(sessionId, messageId)
+  if (cut && tellsCut(text)) settleVoiceCut(sessionId, cut.id)
+}
+
+/** What a message on its way to the leader says of this session's cuts: the one it tells, and those told without it. */
+export function voiceCutWire(sessionId: string, messageId: string): { voiceCut?: { cut?: VoiceCut; told?: string[] } } {
+  const cut = cutRiding(sessionId, messageId)
+  const told = [...toldHere].filter(([, t]) => t.sessionId === sessionId).map(([id]) => id)
+  return cut || told.length ? { voiceCut: { ...(cut ? { cut } : {}), ...(told.length ? { told } : {}) } } : {}
+}
+
+/** The leader's end of voiceCutWire, before it words the message. A later cut it heard of itself stays. */
+export function takeVoiceCutWire(sessionId: string, wire: unknown): void {
+  const { cut, told } = (wire && typeof wire === 'object' ? wire : {}) as { cut?: Partial<Record<keyof VoiceCut, unknown>>; told?: unknown }
+  if (Array.isArray(told)) for (const id of told.slice(0, KEEP_MAX)) if (typeof id === 'string') settleVoiceCut(sessionId, id)
+  if (!cut || typeof cut.heard !== 'string' || cut.heard.length > VOICE_CUT_HEARD_MAX || typeof cut.id !== 'string' || !VOICE_CUT_ID.test(cut.id)) return
+  const at = typeof cut.at === 'number' ? Math.min(cut.at, Date.now()) : 0
+  const held = pendingVoiceCut(sessionId)
+  if (held && held.at >= at) return
+  noteVoiceCut(sessionId, cut.heard, Date.now(), cut.id, cut.unheard)
+}
+
 /** Tests only. */
 export function _resetVoiceCutsForTesting(): void {
   cuts.clear()
+  rode.clear()
+  toldHere.clear()
 }

@@ -454,6 +454,11 @@ process.stdin.on('data', (chunk) => {
         out({ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id, response: { mode: msg.request.mode } } })
         continue
       }
+      if (msg.request && msg.request.subtype === 'side_question') {
+        // As the real CLI answers one: beside the running turn, its words nested in the response.
+        out({ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id, response: { response: 'Beside the step: heard you.', synthetic: false } } })
+        continue
+      }
       out({ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id } })
       continue
     }

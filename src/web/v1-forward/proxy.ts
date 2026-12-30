@@ -30,7 +30,7 @@ import { setLeaderPresence } from '../../core/server-role.js'
 import { LEADER_HEARTBEAT_MS } from '../../core/leader/protocol.js'
 import { picturesGoInline } from './inline-pictures.js'
 import type { RelayFailure } from '../routes/v1-control-relay.js'
-import { MAX_FORWARD_REQUEST_BYTES, companionAnswers, forwardRequestHeaders, heldCallOf, isTaskCopyWrite, onlyLeaderAnswers, ownAskIdOf, parseConsoleCopyCall, parseConsoleTaskWrite, parseForwardUrl, phoneCopyReadOf, voiceCutCallOf } from './policy.js'
+import { MAX_FORWARD_REQUEST_BYTES, companionAnswers, forwardRequestHeaders, heldCallOf, isSpokenNowCall, isTaskCopyWrite, onlyLeaderAnswers, ownAskIdOf, parseConsoleCopyCall, parseConsoleTaskWrite, parseForwardUrl, phoneCopyReadOf, voiceCutCallOf } from './policy.js'
 import { VOICE_CUT_HEARD_MAX, noteVoiceCut } from '../../core/sessions/voice-cut.js'
 import { HELD_WHY, companionHeldFor, type HeldCall } from './held.js'
 import { refuseWhenDiskFull } from '../middleware/disk-guard.js'
@@ -89,6 +89,8 @@ export interface ForwardDeps {
    * ask. Absent or false: forwarded as before.
    */
   servesLedAsk?: (id: string) => boolean | Promise<boolean>
+  /** Whether the Mac answers a ping now (core/leader/mac-heard.ts), asked before a call about what is said aloud (policy.ts isSpokenNowCall). */
+  answersNow?: () => Promise<boolean>
   /** Resolves true once the Mac's bridge is up (at once when it is), false after `timeoutMs`. */
   bridgeBack?: (timeoutMs: number) => Promise<boolean>
   /** A short rest between two asks. */
@@ -243,6 +245,7 @@ export function createV1Forward(deps: ForwardDeps) {
     // A thread write waits for no held task write: this box holds nothing it could overtake.
     const call: HeldCall | null = isTaskCopyWrite(method, req.path) && !onlyLeaderAnswers(req.originalUrl) ? { family: 'task-writes' } : heldCallOf(method, req.path)
     noteVoiceCutHere(method, req)
+    if (isSpokenNowCall(method, req.path) && deps.answersNow && !(await deps.answersNow())) return answerHere('primary-silent', req, res, next)
     return toMac(req, res, next, method, call)
   }
 
@@ -569,6 +572,7 @@ export function getV1Forward(): ReturnType<typeof createV1Forward> {
       return callPrimaryControl('server.http', '__server__', params, timeoutMs)
     },
     heldFor: companionHeldFor,
+    answersNow: async () => (await import('../../core/leader/mac-heard.js')).macAnswersNow(),
     bridgeBack: async (timeoutMs) => (await import('../ws/bridge-registry.js')).waitForBridge('__local__', timeoutMs),
     rest: (ms) => new Promise((done) => { setTimeout(done, ms) }),
     servesLedAsk: async (id) => (await import('../../core/approvals/led-asks.js')).servesLedAsk(id),

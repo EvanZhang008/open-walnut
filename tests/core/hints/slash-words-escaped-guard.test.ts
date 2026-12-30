@@ -31,6 +31,7 @@ const CHECKS: Record<string, { n: number; why: string }> = {
   'src/core/sessions/instruction-notice.ts': { n: 1, why: 'no notice is added' },
   'src/core/sessions/quick-start.ts': { n: 1, why: 'no card or hint is added; its else branch escapes the words' },
   'src/core/sessions/send-frame.ts': { n: 1, why: 'a hook\'s or routine\'s command goes unframed, escaped before' },
+  'src/core/sessions/voice-cut.ts': { n: 1, why: 'no cut is told; both callers escaped the words (sentWordsOut)' },
   'src/core/sessions/voice-reply.ts': { n: 1, why: 'no voice block is added; the send path escapes the words after it' },
   'src/providers/daemon-service-config.ts': { n: 1, why: 'a file path of the service, no message' },
   'src/providers/offline-host-core.ts': { n: 2, why: 'no routing line or reply tail is added; the sender escaped the words' },

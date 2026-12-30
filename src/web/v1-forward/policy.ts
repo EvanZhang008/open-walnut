@@ -240,6 +240,15 @@ export function voiceCutCallOf(method: string, rel: string): { sessionId: string
   return /^[A-Za-z0-9_-]+$/.test(sessionId) ? { sessionId } : null
 }
 
+/**
+ * A call about what is being said aloud right now (`voice/cut`, `voice/aside`, and the `stt/warmup` of a take that
+ * began): late, it helps nobody, and carried to a Mac that just fell asleep it would wait out the whole write
+ * (proxy.ts), so the Mac is asked first whether it answers.
+ */
+export function isSpokenNowCall(method: string, rel: string): boolean {
+  return method.toUpperCase() === 'POST' && /^\/(sessions\/[^/]+\/voice\/(cut|aside)|stt\/warmup)$/i.test(rel)
+}
+
 /** Why the companion answers this call itself, or null when the Mac should. `rel` is the path under /api/v1. */
 export function companionAnswers(method: string, rel: string): CompanionReason | null {
   // Express answers a HEAD with the GET handler, so a GET route kept here keeps its HEAD.

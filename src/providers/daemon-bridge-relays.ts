@@ -331,6 +331,8 @@ export function createDaemonBridgeRelays<W extends object>(deps: DaemonBridgeRel
       ...(cmd.person === true && typeof cmd.sentFrom === 'string' && cmd.sentFrom.length <= 32 ? { sentFrom: cmd.sentFrom } : {}),
       // When he sent it, for one that waited on the companion (its clock); an older server ignores it.
       ...(cmd.person === true && typeof cmd.sentAt === 'number' ? { sentAt: cmd.sentAt } : {}),
+      // Where the reading of the session's last answer was cut (core/sessions/voice-cut.ts voiceCutWire); an older server ignores it.
+      ...(cmd.voiceCut && typeof cmd.voiceCut === 'object' ? { voiceCut: cmd.voiceCut } : {}),
     }
     messageRelayPending.set(relayId, { ws, id, timer, target, request, hops: 0, home })
     logMsg('info', 'session.message: relaying to primary server', { relayId, sid: targetSid, messageId, to: wsId(target) })

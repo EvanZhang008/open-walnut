@@ -591,10 +591,10 @@ export interface HostJudgeCluster {
  * `backupLeader: false` in the Mac's config keeps the companion from taking the hosts' daemons'
  * lead while the Mac sleeps, so only the listener path is in play.
  */
-async function pairCompanion(base: string, macData: string): Promise<CloudBoxReplica> {
+async function pairCompanion(base: string, macData: string, env: Record<string, string> = {}): Promise<CloudBoxReplica> {
   const box = await startCloudBoxReplica(path.join(base, 'cb'), undefined, {
     machineOwner: 'mac-primary',
-    env: { WALNUT_LEADER_TAKEOVER_MS: String(WINDOWS.takeoverMs), WALNUT_LEADER_TICK_MS: '500' },
+    env: { WALNUT_LEADER_TAKEOVER_MS: String(WINDOWS.takeoverMs), WALNUT_LEADER_TICK_MS: '500', ...env },
   })
   await seedPrimaryPairing(macData, `127.0.0.1:${box.port}`, box.tokens)
   fs.writeFileSync(path.join(macData, 'sync', 'bridge-tokens.json'), JSON.stringify({ 'bridge-local': box.tokens.primaryMachine, 'bridge-devbox': box.tokens.otherMachine }), { mode: 0o600 })
@@ -622,6 +622,10 @@ export interface HostJudgeClusterOptions {
   linkProxy?: boolean
   /** A real cloud companion paired with the Mac (see the header). */
   companion?: boolean
+  /** The Mac lets the companion lead its hosts while it is away, and take the phone's calls to it (the product's default; off here unless a test asks). */
+  backupLeader?: boolean
+  /** More of the companion's env (its own voice engine: WALNUT_STT_LLAMA_HOME). */
+  companionEnv?: Record<string, string>
   /**
    * The Mac's switch in its config: true (the default) stores `host_runs_sessions: true`, false stores
    * `false` (a person who turned it off), 'unset' stores nothing, so the registry default decides.
@@ -664,13 +668,13 @@ export async function startHostJudgeCluster(o: HostJudgeClusterOptions = {}): Pr
         ...(o.macSwitch === 'unset' ? {} : { host_runs_sessions: o.macSwitch !== false }),
         ...Object.fromEntries((o.macExperiments ?? []).map((id) => [id, true])),
       }),
-      ...(o.companion ? ['cloud_bridge:', '  backup_leader: false'] : []),
+      ...(o.companion ? ['cloud_bridge:', `  backup_leader: ${o.backupLeader === true}`] : []),
       ...(o.macConfigExtra ?? []),
     ],
     ...(o.macHostExtra ? { macHostExtra: o.macHostExtra } : {}),
     macEnv: { ...(o.companion ? { WALNUT_LEADER_HEARTBEAT_MS: '1000' } : {}), ...(o.macEnv ?? {}) },
     seedMac: async ({ base, macData }: { base: string; macData: string }) => {
-      if (o.companion) companion = await pairCompanion(base, macData)
+      if (o.companion) companion = await pairCompanion(base, macData, o.companionEnv)
       await o.seedMac?.({ base, macData })
     },
   }).catch(async (err) => { await (companion as CloudBoxReplica | null)?.stop().catch(() => {}); throw err })

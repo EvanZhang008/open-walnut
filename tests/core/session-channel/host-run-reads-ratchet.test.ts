@@ -242,7 +242,7 @@ describe('every companion read of a host-run session says how it answers while t
     const { HOST_CALL_ALLOWLIST } = await import('../../../src/core/session-channel/host-calls.js')
     const members = LISTENER_CALLS['/host-api/sessions/call'] ?? []
     // Each is a lifecycle member the host already answers its leader for such a row.
-    for (const m of ['readParkedRows', 'discardQueuedRow', 'sendQueuedRowNow', 'readTranscriptPage']) {
+    for (const m of ['readParkedRows', 'discardQueuedRow', 'sendQueuedRowNow', 'readTranscriptPage', 'answerVoiceAside']) {
       expect(members, m).toContain(m)
       expect((HOST_CALL_ALLOWLIST.lifecycle as readonly string[]).includes(m), m).toBe(true)
     }

@@ -76,6 +76,10 @@
  * companion the call is carried to the Mac like any other and also noted on the companion under
  * the same id (web/v1-forward/proxy.ts), since either box may prepare that next message.
  *
+ * Both calls are about a sentence being said now, so a Mac that leaves a ping unanswered (it just fell
+ * asleep) is not waited for: `cut` stays noted on the companion, and `aside` goes to the host that runs
+ * the session (session-channel/companion-host-ops.ts asideViaHost).
+ *
  * Errors: `bad_request` (400), `tts_unavailable` (503: no engine on this server, or
  * the engine cannot be reached; the client falls back to its own voice), `tts_quota`
  * (503: the cloud voice's credits are used up), `tts_failed` (502).
@@ -330,7 +334,11 @@ voiceV1Router.post('/sessions/:id/voice/aside', async (req: Request, res: Respon
     const gone = new AbortController()
     res.on('close', () => { if (!res.writableEnded) gone.abort() })
     try {
-      const end = await answerBeside(sessionId, { id: messageId, words: text.trim() }, gone.signal)
+      // A replica runs no such session: the host that does answers it while the leader sleeps.
+      const route = isFollower() ? await (await import('../../core/session-channel/companion-host-ops.js')).hostRoute(sessionId) : null
+      const end = route?.kind === 'operated'
+        ? await (await import('../../core/session-channel/companion-host-ops.js')).asideViaHost(route.t, { id: messageId, words: text.trim(), ...(typeof unsaid === 'string' ? { unsaid } : {}) }, gone.signal)
+        : await answerBeside(sessionId, { id: messageId, words: text.trim() }, gone.signal)
       if (gone.signal.aborted) return endForGoneClient(res)
       res.json('words' in end ? end : { words: null, why: end.why })
     } catch (err) {

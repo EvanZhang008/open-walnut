@@ -20,6 +20,8 @@ import {
 } from '../../core/sessions/cloud-session-host.js'
 import { inHostTerms } from '../../core/hosts/host-display-name.js'
 import { CloudImageError, type SessionImage } from '../../core/sessions/cloud-images.js'
+import { MAC_PROBE_AFTER_MS } from '../../core/leader/mac-heard.js'
+import { cutToldByLeader, voiceCutWire } from '../../core/sessions/voice-cut.js'
 import type { HostAnswer, OperatedSession } from '../../core/session-channel/companion-host-ops.js'
 import { log } from '../../logging/index.js'
 import { boxHopRefusal, boxWire, pressWire, THREAD_BOX_CAP, type BoxRef, type BoxWire, type PressRef, type PressWire } from '../../core/org/box-ref.js'
@@ -56,12 +58,6 @@ const RELAY_WINDOW_FLOOR_MS = 1_500
  */
 const HOST_PROBE_AFTER_MS = 3_000
 const HOST_PROBE_TIMEOUT_MS = 3_000
-/**
- * A relay still unanswered after this long asks whether the Mac answers at all: one that fell asleep
- * a moment before was handed the message and keeps it until it wakes. A session its host runs goes
- * into that host's queue then, which takes the id once whoever hands it over.
- */
-const MAC_PROBE_AFTER_MS = 1_500
 
 /**
  * Resolve a session's host for a cloud branch, or ANSWER the client and return
@@ -353,8 +349,11 @@ async function cloudSendOnce(
     // and whether the person sent it: only then do his words answer the decision it holds (org/follow-up-answer.ts).
     // When he sent it rides too: a Mac that slept on it reads it hours later, and what he did since stands.
     const relayPromise = bridgeRequest(host, 'session.message', {
-      sessionId, message: text, messageId, stopFence, ...(threadId ? { threadId } : {}), ...box, ...(person ? { person: true, sentAt: acceptedAt } : {}), ...from,
-    }, 50_000).catch((err: unknown) => {
+      sessionId, message: text, messageId, stopFence, ...(threadId ? { threadId } : {}), ...box, ...(person ? { person: true, sentAt: acceptedAt } : {}), ...from, ...voiceCutWire(sessionId, messageId),
+    }, 50_000).then((r) => {
+      if ((r as { ok?: unknown }).ok === true) cutToldByLeader(sessionId, messageId, text)
+      return r
+    }).catch((err: unknown) => {
       if (err instanceof BridgeOfflineError) throw err
       // Transport-level failure mid-relay (bridge WS died, request timer):
       // the enqueue MAY have committed on the primary. Do NOT fall back to
@@ -602,7 +601,11 @@ async function sendThroughHost(
   return true
 }
 
-/** Once a relay has waited MAC_PROBE_AFTER_MS and the Mac is silent: the host that takes the session itself. Else never settles. */
+/**
+ * Once a relay has waited MAC_PROBE_AFTER_MS and the Mac is silent (it fell asleep a moment before, was handed the
+ * message and keeps it until it wakes): the host that takes the session itself, whose queue takes the id once whoever
+ * hands it over. Else never settles.
+ */
 async function hostWhileMacSleeps(sessionId: string, over: () => boolean): Promise<{ takenBy: OperatedSession }> {
   await new Promise((r) => { setTimeout(r, MAC_PROBE_AFTER_MS).unref?.() })
   const never = new Promise<never>(() => {})

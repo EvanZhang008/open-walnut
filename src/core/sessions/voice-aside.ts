@@ -18,6 +18,9 @@
  * When the CLI reads the message before the side answer is there, the session is answering it itself,
  * and after a Stop nobody waits for it: the side answer is then dropped, never said and never noted.
  *
+ * While the leader sleeps, the page is on the companion, which has neither the session nor its queue: it
+ * hands the call to the host that runs the session, and that host answers it here (`asideForCompanion`).
+ *
  * A side question does not see what still waits to be read. What the person said since the step began,
  * and what was answered, goes into the next question, or the second answer would not know the first.
  */
@@ -28,7 +31,7 @@ import { experimentCache } from '../experimental-cache.js';
 import { log } from '../../logging/index.js';
 import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
 import { goneIdsOf } from '../session-channel/held-gone.js';
-import { noteVoiceCut } from './voice-cut.js';
+import { noteVoiceCut, pendingVoiceCut, settleVoiceCut } from './voice-cut.js';
 import { stripTurnMarker } from '../../lib/turn-end-marker.js';
 import { SAID_ALOUD_OUTCOME } from '../../lib/history-session-envelope.js';
 
@@ -211,14 +214,16 @@ const liveDeps: AsideDeps = {
 
 /**
  * The words made for this message were never said: the person spoke again before the page could begin them. The
- * next question must not take them for said, or what they answered is never answered.
+ * next question must not take them for said, or what they answered is never answered. Answers with those words.
  */
-export function neverSaid(sessionId: string, messageId: string): void {
+export function neverSaid(sessionId: string, messageId: string): string | undefined {
   const row = sentUnder(messageId)?.rowId;
   const exchange = talks.get(sessionId)?.exchanges.find((x) => x.id === row);
-  if (!exchange?.said) return;
+  const words = exchange?.said;
+  if (!exchange || !words) return undefined;
   delete exchange.said;
   exchange.unsaid = true;
+  return words;
 }
 
 /** What was said in each session and is not read yet, the message asked last, and the question under way. */
@@ -286,4 +291,68 @@ export async function answerBeside(sessionId: string, message: { id: string; wor
   const why = mine.said ? null : gone.aborted ? 'gone' : await waits() ? 'nothing' : 'read';
   log.session.info(why ? 'voice aside dropped' : 'voice aside said', { sessionId, messageId: mine.id, ms: Date.now() - t0, ...(why ? { why } : { chars: mine.said!.length }) });
   return why ? { why } : { words: mine.said! };
+}
+
+type CarriedEnd = AsideEnd | { why: 'gone'; unheard?: string };
+/** The calls a companion carries here for a page on it, by session and message: what ends one when that page is gone, and its end. */
+const carried = new Map<string, { gone: AbortController; end: Promise<CarriedEnd> }>();
+
+/**
+ * A message the companion queued on this host itself: such a row is stored with no event (session-channel/host-routes.ts
+ * `send`), so the watch above never saw it. This host's own queue says whether it still waits.
+ */
+async function learnFromQueue(sessionId: string, rowId: string): Promise<void> {
+  if (sentUnder(rowId)) return;
+  const line: Sent = { sessionId, rowId, at: Date.now(), waits: true, over: new Set() };
+  // Known before the queue is read: a row that leaves meanwhile is heard of.
+  sent.set(rowId, line);
+  const { getQueue } = await import('../session-message-queue.js');
+  const row = (await getQueue(sessionId)).find((m) => m.id === rowId);
+  if (row && row.status !== 'parked') line.at = Date.parse(row.enqueuedAt) || line.at;
+  else line.waits = false;
+  if (sent.size > SENT_MAX) sent.delete(sent.keys().next().value!);
+}
+
+/**
+ * The aside of a page on the companion, answered by the host that runs the session (session-channel/companion-host-ops.ts
+ * asideViaHost). `over`: that page is gone, or the answer was lost on its way to it, which only a second call can say.
+ * The words nobody will hear go back as `unheard`, to both calls: the first one's answer may be lost too, and the
+ * companion words the session's next message, so it is the one to tell it.
+ */
+export async function asideForCompanion(sessionId: string, asked: { id?: unknown; words?: unknown; unsaid?: unknown; over?: unknown }, deps: AsideDeps = liveDeps): Promise<CarriedEnd> {
+  if (typeof asked.id !== 'string' || typeof asked.words !== 'string') return { why: 'nothing' };
+  const key = `${sessionId}\u0000${asked.id}`;
+  if (asked.over === true) {
+    const under = carried.get(key);
+    if (under) {
+      under.gone.abort();
+      return under.end.catch(() => ({ why: 'gone' as const }));
+    }
+    const unheard = neverSaid(sessionId, asked.id);
+    return { why: 'gone', ...(unheard ? { unheard } : {}) };
+  }
+  if (typeof asked.unsaid === 'string') neverSaid(sessionId, asked.unsaid);
+  const gone = new AbortController();
+  const mine = { gone, end: carriedAside(sessionId, { id: asked.id, words: asked.words }, gone.signal, deps) };
+  carried.set(key, mine);
+  try {
+    return await mine.end;
+  } finally {
+    if (carried.get(key) === mine) carried.delete(key);
+  }
+}
+
+async function carriedAside(sessionId: string, message: { id: string; words: string }, gone: AbortSignal, deps: AsideDeps): Promise<CarriedEnd> {
+  if (!await besideFlag.on()) return { why: 'off' };
+  await learnFromQueue(sessionId, message.id);
+  const end = await answerBeside(sessionId, message, gone, deps);
+  if (!gone.aborted) return end;
+  if ('words' in end) {
+    neverSaid(sessionId, message.id);
+    return { why: 'gone', unheard: end.words };
+  }
+  const cut = pendingVoiceCut(sessionId);
+  if (!cut?.unheard || cut.heard) return { why: 'gone' };
+  settleVoiceCut(sessionId, cut.id);
+  return { why: 'gone', unheard: cut.unheard };
 }

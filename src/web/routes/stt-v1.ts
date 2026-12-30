@@ -218,6 +218,20 @@ async function relayToMac(input: SttInput & { preview?: true; noContext?: true }
   // about the audio stays one: the relay is transport, not a relabel.
   throw new SttRelayError('declined', typeof relayed.error === 'string' ? relayed.error : 'The Mac could not transcribe it')
 }
+
+/**
+ * The relay's answer, given up once the Mac it went to sleeps (leader/mac-heard.ts), when this box can hear the take
+ * itself: a Mac that fell asleep a moment after it was heard still counted as answering, and the take waited out the
+ * whole relay, 100 s (2026-12-30).
+ */
+async function whileMacAwake(stt: Config['stt'], relay: Promise<SttOutput>): Promise<SttOutput> {
+  if (!stt?.engine) return relay
+  const { unlessMacSleeps } = await import('../../core/leader/mac-heard.js')
+  const heard = await unlessMacSleeps(relay)
+  if (!heard) throw new SttRelayError('unreachable', 'the Mac fell asleep with it')
+  return heard
+}
+
 interface SttOutput { text: string; durationMs?: number; language?: string }
 
 /** The language an engine says it read in, as a field of an answer: nothing when it did not say. */
@@ -260,7 +274,7 @@ export function sttEngines(config: Config, follower: boolean): Array<FeatureEngi
         const { macAnswersNow } = await import('../../core/leader/mac-heard.js')
         return await macAnswersNow() ? null : MAC_SILENT
       },
-      run: (input) => relayToMac(input, BRIDGE_STT_TIMEOUT_MS),
+      run: (input) => whileMacAwake(stt, relayToMac(input, BRIDGE_STT_TIMEOUT_MS)),
     })
   }
   engines.push({
@@ -462,7 +476,7 @@ sttV1Router.post('/stt/draft', async (req: Request, res: Response, next: NextFun
         ...engine,
         run: engine.id === 'bridge'
           // The Mac's engine, told it is a draft, and to hear it without the vocabulary when asked (its daemon carries both).
-          ? (input: SttInput) => relayToMac({ ...input, ...(asFinished ? {} : { preview: true as const }), ...(noContext === true ? { noContext: true as const } : {}) }, BRIDGE_DRAFT_TIMEOUT_MS)
+          ? (input: SttInput) => whileMacAwake(config.stt, relayToMac({ ...input, ...(asFinished ? {} : { preview: true as const }), ...(noContext === true ? { noContext: true as const } : {}) }, BRIDGE_DRAFT_TIMEOUT_MS))
           // This server's own engine: a preview pass (or a finished take's), dropped when the phone stops waiting.
           : async (input: SttInput) => {
               const { transcribeAudio } = await import('../../core/stt/index.js')

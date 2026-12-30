@@ -134,6 +134,7 @@ const NOT_A_CONTROL: Record<string, string> = {
   'lifecycle.readParkedRows': 'a read of the rows the host keeps parked, listed in the leader\'s queue view (host-queue-rows.ts) and, the Mac away, in the companion\'s (a listener read)',
   'lifecycle.readTranscriptPage': 'a read of the newest transcript page as the host builds it (the leader\'s own builder on the host\'s own row), asked by whoever answers the leader\'s reads while it is away (companion-host-rows.ts; a listener read)',
   'lifecycle.sendQueuedRowNow': 'a queued row\'s Retry or Send now on the host that keeps it (host-queue-rows.ts; the Mac away, the companion\'s, a listener row call), not a control of a running session',
+  'lifecycle.answerVoiceAside': 'what a session says to a voice message beside its running step, asked by the companion while the leader sleeps (sessions/voice-aside.ts; a listener call), not a control of a running session',
   'lifecycle.queuedRowOf': 'a read of where one row is on the host, asked by the leader\'s thread reply sweep for a reply claimed a day ago (org/thread-reply-rows.ts)',
   'lifecycle.launchPromptOf': 'a read of the prompt a session\'s running CLI was launched on, asked by the leader while the session\'s compaction hooks run (sessions/running-prompt.ts)',
   'lifecycle.keepPersonStop': 'Walnut\'s own: a stopped task it moves to a session here keeps its person\'s stop (sessions/person-stop.ts carryPersonStop)',
@@ -156,6 +157,7 @@ const LISTENER_ROW_CALLS: Record<string, { file: string; test: string }> = {
   'lifecycle.readParkedRows': { file: 'tests/web/routes/companion-host-run-reads.test.ts', test: 'lists the rows the host keeps parked' },
   'lifecycle.discardQueuedRow': { file: 'tests/web/routes/companion-host-run-reads.test.ts', test: 'Withdraw goes to the host' },
   'lifecycle.sendQueuedRowNow': { file: 'tests/web/routes/companion-host-run-reads.test.ts', test: 'Send now of a row the queue listed goes to the host' },
+  'lifecycle.answerVoiceAside': { file: 'tests/web/routes/voice-mac-asleep.test.ts', test: 'the host that runs the session answers beside its step' },
   'lifecycle.readTranscriptPage': { file: 'tests/web/routes/companion-host-run-reads.test.ts', test: 'a rich fresh read answers the host\'s page' },
 }
 

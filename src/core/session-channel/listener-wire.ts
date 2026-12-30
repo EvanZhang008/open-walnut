@@ -87,11 +87,14 @@ export function listenerUrlOf(bridgeUrl: unknown): string | null {
  * 512 KB there).
  * The companion's other source, the tail of the stream file over the host's bridge, is minutes of
  * token deltas in a busy turn. An older host refuses it `not_callable` and the companion reads that tail.
+ *
+ * What the session says at once to a voice message while its step runs (`answerVoiceAside`, 2026-12-30): one
+ * side question, about a message the companion queued there. From an older host nothing is said until the step ends.
  */
 export const LISTENER_CALLS: Readonly<Record<string, readonly string[] | null>> = {
   [`${HOST_SESSIONS_PATH}/send`]: null,
   [`${HOST_SESSIONS_PATH}/interrupt`]: null,
-  [`${HOST_SESSIONS_PATH}/call`]: ['resolvePermissionRequest', 'terminateSession', 'changeSessionModeOf', 'readParkedRows', 'discardQueuedRow', 'sendQueuedRowNow', 'readTranscriptPage'],
+  [`${HOST_SESSIONS_PATH}/call`]: ['resolvePermissionRequest', 'terminateSession', 'changeSessionModeOf', 'readParkedRows', 'discardQueuedRow', 'sendQueuedRowNow', 'readTranscriptPage', 'answerVoiceAside'],
 }
 
 /** Why a companion's call is refused (null: it may go to the host's routes). */

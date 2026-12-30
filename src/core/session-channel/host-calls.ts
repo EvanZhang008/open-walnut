@@ -53,6 +53,8 @@ export const HOST_CALL_ALLOWLIST = {
     'keepPersonStop',
     // A transcript page of the phone's (the newest, or an older one) as the host builds it, asked by the companion (companion-host-rows.ts transcriptViaHost).
     'readTranscriptPage',
+    // What the session says to a voice message beside its running step, asked by the companion while the leader sleeps (sessions/voice-aside.ts).
+    'answerVoiceAside',
     // The held lines the host keeps for sessions its leader took back (sessions/handed-holds-back.ts).
     'heldLinesForLeader', 'dropLinesHandedBack',
     // An in-place rewind, carried out whole where the session runs: the cut is its row's (sessions/session-rewind.ts).
