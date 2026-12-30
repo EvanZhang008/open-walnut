@@ -219,6 +219,7 @@ describe('a long transfer waits out a dropped link', () => {
     'src/core/transfer/engine-records.ts': { count: 1, way: 'a move\'s Claude Code records (carryEngineRecords), in its prepare: runEngineSwitch runs it under withLinkWait' },
     'src/core/sessions/start-placement.ts': { count: 3, way: 'a first start placed on another host: its own deadline (a start never hangs; task-start.ts runs it under noLinkWait), then it starts where the folder is' },
     'src/core/pods/host.ts': { count: 2, way: 'a pod being opened: the start waits in the queue under the open\'s own deadline (manager.ts OPEN_DEADLINE_MS); a copy that fails fails the open, and the task starts elsewhere' },
+    'src/core/pods/manager.ts': { count: 1, way: 'what was kept, put back on a pod opened again: a copy that fails fails the open, everything stays kept here, and the next message tries once more' },
     'src/core/pods/closing.ts': { count: 1, way: 'what is kept of a done task\'s pod: a copy that fails keeps the pod, and the look is made again in 6 hours' },
     'src/core/hosts/host-copy.ts': { count: 1, way: 'host_copy: its own deadline and grant gate; a dropped link answers "Copy it again"' },
     'src/core/subagents/work-copy.ts': { count: 5, way: 'subagent_run with host: placeWorkCopy runs the copy under withLinkWait (2 min), inside the run\'s own deadline' },
