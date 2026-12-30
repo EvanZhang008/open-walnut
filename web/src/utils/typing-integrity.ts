@@ -155,7 +155,13 @@ export interface TypingIntegrityDeps {
 }
 
 /** A key waiting for its input event: its box and that box's text when it was pressed. */
-interface PendingKey { at: number; ev: KeyboardEvent; box: EventTarget; before: string }
+interface PendingKey {
+  at: number; ev: KeyboardEvent; box: EventTarget; before: string;
+  /** The engine made a character of the key (its keypress came). */
+  char?: boolean;
+  /** The other edits the box told since the press (a delete, an undo), in order. */
+  edits?: string[];
+}
 
 /** Its text, for a box that has one. */
 function textOf(box: EventTarget): string {
@@ -167,18 +173,20 @@ function textOf(box: EventTarget): string {
  * What a dropped key's box looked like when the key settled, so a line tells a real loss from
  * a key whose text arrived another way (2026-12-16: one key of 95 read dropped in the Mac app,
  * with nothing to say which box or why). `inputElsewhereAt` is the last insert input on any
- * other box.
+ * other box. When the text changed it also says by how much, whether the engine made a character
+ * of the key, and which edits followed: in a long text the key's letter is nearly always
+ * somewhere, so finding it there proves nothing (2026-12-30).
  */
-export function dropShape(p: { at: number; ev: { key: string; repeat?: boolean }; box: EventTarget; before: string }, inputElsewhereAt: number): string {
+export function dropShape(p: { at: number; ev: { key: string; repeat?: boolean }; box: EventTarget; before: string; char?: boolean; edits?: string[] }, inputElsewhereAt: number): string {
   const b = p.box as HTMLTextAreaElement;
   const now = textOf(p.box);
+  const came = `${p.char ? 'keypress came' : 'no keypress'}${p.edits?.length ? `, ${p.edits.join(' ')}` : ''}`;
   const why = !b.isConnected ? 'box replaced'
     : inputElsewhereAt >= p.at ? 'input went to another box'
       : b.maxLength > 0 && p.before.length >= b.maxLength ? 'box full'
         : p.ev.repeat ? 'held key'
-          : now === p.before ? 'text unchanged'
-            : now.includes(p.ev.key) ? 'text changed with no input event'
-              : 'text changed, key not in it';
+          : now === p.before ? `text unchanged, ${came}`
+            : `text changed with no insert, ${p.before.length} to ${now.length} characters, ${came}`;
   return `${describe(p.box as Element)} (${why})`;
 }
 
@@ -301,6 +309,10 @@ export function initTypingIntegrity(overrides: Partial<TypingIntegrityDeps> = {}
     else if (inserted) w.inserted++;
     else { w.dropped++; note(w.droppedAt, dropShape(p, lastInputElsewhereAt(p.box))); }
   };
+  const onKeyPress = (e: Event) => {
+    const last = pending.get(e.target as EventTarget)?.at(-1);
+    if (last && last.ev.key === (e as KeyboardEvent).key) last.char = true;
+  };
   /** The last insert input on each box: a key pressed in one box whose text went to another. */
   let insertAt: Array<{ box: WeakRef<EventTarget>; at: number }> = [];
   const lastInputElsewhereAt = (box: EventTarget): number => {
@@ -312,7 +324,10 @@ export function initTypingIntegrity(overrides: Partial<TypingIntegrityDeps> = {}
     const ie = e as InputEvent;
     if (!isTextBox(e.target)) return;
     typedAt.set(e.target as EventTarget, deps.now());
-    if (typeof ie.inputType === 'string' && !ie.inputType.startsWith('insert')) return;
+    if (typeof ie.inputType === 'string' && !ie.inputType.startsWith('insert')) {
+      for (const p of pending.get(e.target as EventTarget) ?? []) if ((p.edits ??= []).length < 4) p.edits.push(ie.inputType || 'unnamed');
+      return;
+    }
     const known = insertAt.findIndex((one) => one.box.deref() === e.target);
     const [box] = known < 0 ? [new WeakRef(e.target as EventTarget)] : insertAt.splice(known, 1).map((one) => one.box);
     // Only the few boxes typed in lately count, the newest last.
@@ -368,6 +383,7 @@ export function initTypingIntegrity(overrides: Partial<TypingIntegrityDeps> = {}
   };
   doc.addEventListener('focusin', onFocusIn, true);
   doc.addEventListener('keydown', onKeyCapture, true);
+  doc.addEventListener('keypress', onKeyPress, true);
   doc.addEventListener('input', onInput, true);
   doc.addEventListener('pointerdown', onPress, true);
   doc.addEventListener('mousedown', onPress, true);
@@ -376,6 +392,7 @@ export function initTypingIntegrity(overrides: Partial<TypingIntegrityDeps> = {}
   return () => {
     doc.removeEventListener('focusin', onFocusIn, true);
     doc.removeEventListener('keydown', onKeyCapture, true);
+    doc.removeEventListener('keypress', onKeyPress, true);
     doc.removeEventListener('input', onInput, true);
     doc.removeEventListener('pointerdown', onPress, true);
     doc.removeEventListener('mousedown', onPress, true);

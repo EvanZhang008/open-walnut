@@ -345,7 +345,18 @@ test('a dropped key names its box and that its text never came', async ({ page }
   await expect.poll(async () => (await integrity(page)).dropped - before.dropped, { timeout: 10_000 }).toBe(1)
   await expect(box).toHaveValue('hello ')
   const after = await integrity(page)
-  expect(after.droppedAt.some((at) => at.includes('textarea.chat-input-textarea') && at.includes('(text unchanged)'))).toBe(true)
+  expect(after.droppedAt.some((at) => at.includes('textarea.chat-input-textarea') && at.includes('(text unchanged, no keypress)'))).toBe(true)
+  // Lost, then a delete: the letter is in the text all along, so the record says what the box really got.
+  const lostThenDelete = async (says: string) => {
+    await page.keyboard.press('Backspace')
+    await expect.poll(async () => (await integrity(page)).droppedAt.some((at) => at.includes(says)), { timeout: 10_000 }).toBe(true)
+  }
+  await box.evaluate((el) => { el.dispatchEvent(new KeyboardEvent('keydown', { key: 'l', bubbles: true, cancelable: true })) })
+  await lostThenDelete('6 to 5 characters, no keypress, deleteContentBackward')
+  // The engine made the character, and something ate it before it became text.
+  await box.evaluate((el) => { el.addEventListener('beforeinput', (e) => e.preventDefault(), { once: true }) })
+  await page.keyboard.press('h')
+  await lostThenDelete('5 to 4 characters, keypress came, deleteContentBackward')
 })
 
 test('keys typed into a terminal are the terminal\'s, never counted lost', async ({ page }) => {

@@ -73,12 +73,14 @@ describe('dropShape: a dropped key says what its box looked like', () => {
     expect(dropShape(pressed(area(), ''), 150)).toBe('textarea.composer-input (input went to another box)')
     expect(dropShape(pressed(area({ value: 'abc', max: 3 }), 'abc'), -Infinity)).toBe('textarea.composer-input (box full)')
     expect(dropShape(pressed(area({ value: 'ab' }), 'ab', 'c', true), -Infinity)).toBe('textarea.composer-input (held key)')
-    expect(dropShape(pressed(area({ value: 'ab' }), 'ab', 'c'), -Infinity)).toBe('textarea.composer-input (text unchanged)')
-    expect(dropShape(pressed(area({ value: 'abc' }), 'ab', 'c'), -Infinity)).toBe('textarea.composer-input (text changed with no input event)')
-    expect(dropShape(pressed(area({ value: 'x' }), 'ab', 'c'), -Infinity)).toBe('textarea.composer-input (text changed, key not in it)')
+    expect(dropShape(pressed(area({ value: 'ab' }), 'ab', 'c'), -Infinity)).toBe('textarea.composer-input (text unchanged, no keypress)')
+    expect(dropShape(pressed(area({ value: 'abc' }), 'ab', 'c'), -Infinity)).toBe('textarea.composer-input (text changed with no insert, 2 to 3 characters, no keypress)')
+    // The letter is in the text already: only the length and the delete say what happened.
+    expect(dropShape({ ...pressed(area({ value: 'ca' }), 'cab', 'c'), char: true, edits: ['deleteContentBackward'] }, -Infinity))
+      .toBe('textarea.composer-input (text changed with no insert, 3 to 2 characters, keypress came, deleteContentBackward)')
   })
   it('an input on another box before the key does not count as its text', () => {
-    expect(dropShape(pressed(area({ value: 'ab' }), 'ab', 'c'), 50)).toBe('textarea.composer-input (text unchanged)')
+    expect(dropShape(pressed(area({ value: 'ab' }), 'ab', 'c'), 50)).toBe('textarea.composer-input (text unchanged, no keypress)')
   })
   it('the windows a test sums keep each dropped key\'s shape', () => {
     const a = { ...emptyWindow(), dropped: 1, droppedAt: ['textarea.composer-input (text unchanged)'] }
