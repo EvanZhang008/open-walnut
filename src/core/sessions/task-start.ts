@@ -79,8 +79,8 @@ export interface SessionStartParams {
   awaitStart?: boolean;
   /**
    * How long the answer waits for the session to come up (default START_RESPONSE_BUDGET_MS): an
-   * agent's start answers once it really started or failed (2026-11-06, the user: a start is a
-   * sync call, "if it did not start, it must be an error"). Counted from the start's first
+   * agent's start answers once it really started or failed (a start is a sync call, so one
+   * that did not start must answer with an error). Counted from the start's first
    * step, placement included, so the caller's own op timeout never ends the call first.
    */
   answerWithinMs?: number;
@@ -102,7 +102,7 @@ export interface SessionStartParams {
   /**
    * The queued entry this start runs (its `at`): the start is recorded only while that entry is
    * still queued, and takes it off the queue in the same write, so a cancel either comes first
-   * (nothing starts) or finds it already starting (review round 5, Sol).
+   * (nothing starts) or finds it already starting.
    */
   queuedAt?: string;
 }
@@ -657,7 +657,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
       if (params.startAttemptId) throw new QuickStartError('This task changed. Review the action again.', 409);
       refuseDifferentPlace(task, conversation, params);
       // A conversation with no live session resumes into a new process: an automatic one takes a
-      // slot on its host like a first start, and fails when that host is full (review round 6, Sol).
+      // slot on its host like a first start, and fails when that host is full.
       let resumeSlot: ((holdMs?: number) => void) | undefined;
       if (!LIVE_STATUSES.has(conversation.process_status)) {
         const { admitHostStart, isAutomaticStart } = await import('./host-admission.js');
@@ -987,7 +987,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
       } finally {
         delivered?.();
         pendingStarts.delete(task.id);
-        // Review round 3 (Sol): a started session is counted by its record from now on, and its
+        // A started session is counted by its record from now on, and its
         // slot stays held a minute so a record not yet marked running is never counted as none;
         // a failed spawn gives it back now; one whose answer timed out keeps it until the spawn
         // settles (at most 10 minutes), as the process may still come up.
@@ -997,7 +997,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
           const cap = setTimeout(() => release(0), 10 * 60_000);
           cap.unref?.();
           // A spawn whose own answer was lost (the link dropped, the daemon's reply timed out)
-          // may still come up: it keeps the slot until the cap (review round 4, Sol).
+          // may still come up: it keeps the slot until the cap.
           void spawnStill.then(() => { clearTimeout(cap); release(SLOT_HOLD_MS); }, (e: unknown) => {
             if (isDaemonCommandOutcomeUnknown(e)) return;
             clearTimeout(cap);

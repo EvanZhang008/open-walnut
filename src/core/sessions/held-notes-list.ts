@@ -3,8 +3,8 @@
  * held_notes_visible; GET /api/sessions/:sessionId/held-notes). Read only: the hold itself
  * (held-notices.ts, held-notices-store.ts) is not changed.
  *
- * 2026-12-10: eight Slack digest notes for a task that waited on the user sat held 11 to 22 hours,
- * one of them a meeting the next morning; a held note was in no chat, so nobody saw it. Every held
+ * A note for a task that waits on the user can stay held for a long time, and a held note is in no
+ * chat, so without this list nobody sees it, even when its content is time-sensitive. Every held
  * item is listed: each part of a folded key and each plain key, by the kinds in HELD_KINDS (a key
  * of no known kind still lists, as Walnut's, and is logged; tests/web/routes/session-held-notes.test.ts
  * fails on a hold call whose key is of no kind here). What the next take would drop (past its age
@@ -82,7 +82,7 @@ function sessionTitle(sid: string | undefined, taskId: string | undefined, sende
  * Every kind of held key (the writers: quiet-notes.ts, org/direction-notice.ts, wake-policy.ts,
  * topics/topic-delivery.ts, held-notices-sweep.ts, subtask-notices.ts, session-request-notify.ts,
  * topics/topic-replies.ts). Longest prefix first: threads-below is a quiet-note key too, one an older
- * release held (his words on threads of tasks below a leader) that can still be on disk.
+ * release held (the user's words on threads of tasks below a leader) that can still be on disk.
  */
 export const HELD_KINDS: readonly Kind[] = [
   { prefix: `${QUIET_NOTE_KEY}threads-below`, sender: async () => ({ from: 'Your message on a thread below', by: 'walnut' }) },

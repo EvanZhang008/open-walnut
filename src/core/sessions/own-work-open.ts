@@ -9,7 +9,7 @@
  *               run_in_background command such as a land or a test run, a background subagent, an
  *               agent team, an armed wakeup), as the session's host reports it now (host-work.ts);
  *               not a /loop, whose cron a folder's other sessions share;
- *   subtask     a subtask of its own still open (2026-11-26, the Walnut VP: 713c0d39 closed with its
+ *   subtask     a subtask of its own still open (2026-11-26, the Walnut VP: ab0042cd closed with its
  *               review task still running and its commit not landed). A lead's team is no step of
  *               its work: Main and the leads are never asked this (admitSessionClose returns first);
  *   trigger     an armed trigger the task armed on its own work (`watches: "own"`, ownWork: the

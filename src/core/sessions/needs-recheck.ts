@@ -1,8 +1,7 @@
 /**
- * A "needs you" is checked again on a timer (2026-10-28, the user: "I've already resolved some of
- * these. You should at least verify ... either report it up when it is resolved, or verify it
- * again after a while"; a sign-in he had finished in a terminal stayed on his list, and Main read
- * it to him as fact).
+ * A "needs you" is checked again on a timer: the user can do what was asked outside Walnut, where
+ * no session sees it. Without a re-check the finished ask stays on the user's list, and Main
+ * reports it as still open.
  *
  * A task whose status asks the user something in its own words (user_status `needs`, source
  * `session`) records when its session last said so (`checkedAt`, at a turn end). When that is
@@ -14,7 +13,7 @@
  * watch that keeps running keeps the re-check away and one that stopped running brings it back.
  * MAX_RECHECKS in a row every NEEDS_RECHECK_MS while it keeps asking the user (reworded or not),
  * then no more: each note is a whole turn of its session, and the ask stays on the user's list as
- * not verified (the owner, 2026-12-23; a note a day with no end before). Primary only; an
+ * not verified (without the limit the notes would never end). Primary only; an
  * ephemeral server never wakes a task for a status it copied from the real Walnut. A task that
  * asks through a decision letter of its own (source `letter`) gets the same note, and so does a Board choice
  * that asks the user about it: its Board owner is asked to confirm or remove it (choiceRecheckBody).

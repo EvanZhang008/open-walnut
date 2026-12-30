@@ -1,9 +1,9 @@
 /**
- * A turn end's report asks the user only what that turn asked (2026-11-13: a lead's task read
- * "needs you" for a cloud cleanup the user had said yes to the day before. Its turn after a Walnut
- * compaction asked nothing (the turn before it was an agent-ack), yet the status question named the
- * old decision as "your ask to the user", and the freshly compacted session gave it back, id and
- * all: a three-day-old ask was back on the Org page).
+ * A turn end's report asks the user only what that turn asked. Otherwise a task can read "needs you"
+ * for a decision that is already answered: a turn after a Walnut compaction asks nothing (nor does an
+ * agent-ack turn before it), and if the status question names the old decision as "your ask to the
+ * user", the freshly compacted session gives it back, id and all, and the closed ask returns to the
+ * Org page.
  *
  * Every report derived at a turn end, for every engine (the native side question, an ACP engine's
  * summary self-report, the re-asks after a restart, by the reconcile loop and by a watch), is stored

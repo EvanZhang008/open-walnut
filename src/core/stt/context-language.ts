@@ -2,17 +2,16 @@
  * Which language a transcription came back in, counted the way speech is: one
  * unit per Chinese character (or kana) and one per English word.
  *
- * Why (2026-11-20, 2 of 171 takes in a day): Qwen3-ASR sometimes
- * writes a Chinese take as an English translation, which can also get the
- * meaning wrong. It
- * happens with one word of the 40-term context, and on a phone take's last piece,
- * which starts mid-sentence on English words. Heard again with the language set
- * to Chinese, each comes back as said; a take spoken in English stays English.
+ * Why: Qwen3-ASR sometimes writes a Chinese take as an English translation,
+ * which can also get the meaning wrong. A single word of the context list can
+ * trigger it, and so can the last piece of a phone take, which may start
+ * mid-sentence on English words. Heard again with the language set to Chinese,
+ * such a take comes back as said; a take spoken in English stays English.
  *
- * It also translates only part of a take (2026-11-19, a 62 s take: its first 90
- * words came back as English sentences, its last line in Chinese, so the take as
- * a whole did not read as English). The user's real mixed speech never runs past
- * 13 English words in a row (40 of his takes); a translated stretch is a paragraph.
+ * It can also translate only part of a take: English sentences first, then a
+ * line in Chinese, so the take as a whole does not read as English. Mixed speech
+ * is expected to have only short runs of English words between Chinese ones,
+ * while a translated stretch is a paragraph, so a long run marks a translation.
  */
 
 const CJK_CHAR = /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/gu

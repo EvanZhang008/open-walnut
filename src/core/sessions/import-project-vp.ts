@@ -2,13 +2,12 @@
  * Where a new "Imported from <host>" project goes on the Org page (external-session-import.ts
  * makes one such project per host).
  *
- *  1. Under the VP its sibling import projects are under. 2026-11-03: a machine joined over the
- *     host network, and ten minutes later the importer made "Imported from <that machine>" with
- *     no VP, so it floated alone on the Org page while "Imported from this Mac" and the SSH
- *     hosts' import projects sat under the user's Operations VP.
+ *  1. Under the VP its sibling import projects are under. Without this, a host that joins later
+ *     gets an "Imported from <host>" project with no VP, which floats alone on the Org page
+ *     while the other import projects sit together under one VP.
  *  2. With no sibling under a VP, under the Others VP (OTHERS_VP_NAME): the VP the user keeps for
- *     what no other VP owns. Until 2026-11-12 the first run of a new install made "Imported from
- *     this Mac" its own VP; an import project belongs under Others by default. When
+ *     what no other VP owns. The first run of a new install must not make "Imported from
+ *     this Mac" its own VP: an import project belongs under Others by default. When
  *     there is no Others VP yet and this is the install's first import project, Walnut makes one
  *     (a VP made only to put projects under, as the Org page's New VP makes). An install whose
  *     earlier import projects already stand on their own keeps that: no Others VP is made for
@@ -52,7 +51,7 @@ export async function projectRegistered(project: string): Promise<boolean> {
 /**
  * Put `project`, just made by an import, under the VP that leads the other import
  * projects (`importProjects`: every name the importer can make on this install, so a
- * user's own "Imported from Japan" never votes); with several VPs, the one leading the
+ * user's own "Imported from seed list" never votes); with several VPs, the one leading the
  * most import projects, a tie going to the sibling first by name. With no other import
  * project under an open VP, under the Others VP (made for a first import, see the module
  * note). Nothing when it already has a lead or a VP.

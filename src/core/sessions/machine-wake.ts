@@ -1,11 +1,11 @@
 /**
  * Walnut brings back the tasks that wait on the machine once the machine is fixed.
  *
- * 2026-10-28: the Mac's data disk filled, the server answered 507 to every write, and the agents
- * that hit it asked the user to free space, so their tasks read Needs you. The rule now (the 507's
- * own text, src/ops/executor.ts DISK_FULL_HINT, and the self-report's FOR_USER_STATE): a failure of
- * the machine is "waiting on machine", the lead hears it in its team note, and when the disk has
- * room again Walnut wakes each such task here, so nobody has to remember it.
+ * When the server's data disk is full, every write is answered with 507. An agent that hits it must
+ * not ask the user to free space, or its task would read Needs you. The rule (the 507's own text,
+ * src/ops/executor.ts DISK_FULL_HINT, and the self-report's FOR_USER_STATE): a failure of the
+ * machine is "waiting on machine", the lead hears it in its team note, and when the disk has room
+ * again Walnut wakes each such task here, so nobody has to remember it.
  *
  * Who is woken: an open task whose current status report (the one of its latest turn) says it waits
  * on the machine, and that is parked or handed back (a running task hears nothing extra), and whose
@@ -103,7 +103,7 @@ export async function wakeMachineWaiters(cause: MachineRecovery, nowMs = Date.no
         if (woken.length) await sleep(STAGGER_MS);
         // A machine that recovers again (a disk that fills and frees twice) wakes the same report
         // again: while the first wake waits in the queue (its host asleep) the next goes onto it,
-        // never a copy beside it (2026-12-14, 6 copies of one wake on a sleeping host).
+        // never a copy beside it, so a sleeping host does not collect copies of one wake.
         const messageId = await wakeRowId(target.claudeSessionId, machineWakeKey(task.id, task.status_report!.at));
         await sendMessageToSession(target.claudeSessionId, text, { source: MACHINE_WAKE_SOURCE, taskId: task.id, messageId });
         woken.push(task.id);

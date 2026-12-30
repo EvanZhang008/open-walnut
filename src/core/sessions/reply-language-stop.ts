@@ -1,9 +1,8 @@
 /**
  * The turn-end reply-language rewrite: a chat reply mostly in another language than the user's Reply
- * language setting (under the send gate's share in his, 8 or more words) goes back to the session before the turn
- * ends, to be written again in his language. 2026-11-30, Walnut VP for the user, after at least four
- * all-English replies reached him in two days with the setting "Talk to the user in Chinese.": hold
- * it, and let him see nothing of the note (his 11-20 removal of a visible correction). So the note
+ * language setting (under the send gate's share in that language, 8 or more words) goes back to the
+ * session before the turn ends, to be written again in the set language. A reply the user cannot read
+ * is held, and the note about it is not shown, since a visible correction is noise in the chat. So the note
  * carries HIDDEN_FROM_CHAT_MARK (lib/hidden-from-chat.ts), which every chat reader drops, and each
  * hold is one server log line ("reply language: turn sent back"), its only trace.
  *
@@ -44,11 +43,11 @@ export function replyLanguageKeptReason(rule: string): string {
 
 /** The note the session gets; the user never sees it. `again`: its rewrite still missed. */
 export function replyLanguageStopReason(rule: string, again = false): string {
-  // 2026-11-30, real CLI runs: told only "say nothing about this note", a model whose prompt asked for
-  // English kept its reply and explained why in a line that named the setting; told to "write nothing
-  // more" then, it wrote nothing, the CLI asked for visible output, and it wrote the reply twice.
-  // 2026-12-01: told to "write the same reply again", two sessions wrote the same English reply word
-  // for word (one had thought "I must write this in Chinese"), so the note asks for a translation.
+  // Told only "say nothing about this note", a model whose prompt asks for another language can keep
+  // its reply and explain why in a line that names the setting; told to "write nothing more", it can
+  // write nothing, the CLI then asks for visible output, and the reply is written twice.
+  // Told to "write the same reply again", a model can repeat the same reply word for word in the
+  // wrong language, so the note asks for a translation.
   // SENT_BACK_FOR_LANGUAGE is how every chat reader knows the reply before the note was sent back.
   const what = again
     ? `Your reply is still not ${SENT_BACK_FOR_LANGUAGE} `
@@ -64,8 +63,8 @@ export function replyLanguageStopReason(rule: string, again = false): string {
  * rewrite still misses (`again`, the hook's call on a stop that follows a hold), never a third time;
  * a reply first held by another check is judged on that stop too (its turn then ends after at most
  * three holds: that one and two of this check's).
- * 2026-12-01: two sessions, both held, wrote their English reply again word for word, and the hook
- * then asked nothing more (stop_hook_active). In memory: a restart forgets it, at worst one hold more.
+ * A held session can write the same reply again word for word, so a stop with stop_hook_active set
+ * is judged too. In memory: a restart forgets it, at worst one hold more.
  */
 export const STOP_MAX_HOLDS = 2
 const STREAK_MS = 15 * 60_000
@@ -98,7 +97,7 @@ async function countsFromTranscript(sid: string): Promise<ReplyCounts | null> {
   return reply ? countReplyWords(reply) : null
 }
 
-/** Hook counts with a share of his script under this read the reply again: an older hook counted tags and quotes too. */
+/** Hook counts with a share of the set script under this read the reply again: an older hook counted tags and quotes too. */
 const RECOUNT_UNDER_SHARE = 0.5
 
 /** The counts to judge: the hook's, or the transcript's when it brought none or an older hook's count may hide the miss. */
@@ -106,9 +105,9 @@ async function countsToJudge(sid: string, raw: unknown, script: Script): Promise
   if (raw === undefined) return { counts: await countsFromTranscript(sid), read: 'transcript' }
   const hook = replyCountsOf(raw)
   if (!hook || replyMissesScript(hook, script)) return { counts: hook }
-  // 2026-12-01: a CLI started before the hook left out tags and quotes counted 38 Chinese characters,
-  // a task title in a tag, beside 136 English words, and passed. A reply that only just passes is read
-  // again on the server, by today's rules.
+  // A CLI started before the hook left out tags and quotes also counts the words inside them (a task
+  // title in a tag), which can let a reply in the wrong language pass. A reply that only just passes is
+  // read again on the server, by the current rules.
   const words = hook.han + hook.latin
   const own = script === 'han' ? hook.han : hook.latin
   if (words < STOP_MIN_WORDS || own / words >= RECOUNT_UNDER_SHARE) return { counts: hook }
@@ -139,7 +138,7 @@ export async function replyLanguageAtStop(callerSid: string | undefined, raw: un
     if (before >= STOP_MAX_HOLDS) return null
     const { counts, read } = await countsToJudge(sid, raw, gate.script)
     const miss = !!counts && replyMissesScript(counts, gate.script)
-    // Every first judgement of a turn, the denominator of the send-back rate (the wording trial of 2026-12-13 read it).
+    // Every first judgement of a turn, the denominator of the send-back rate.
     if (counts && !opts.again) {
       log.session.info('reply language: turn judged', { taskId: caller.record.taskId ?? null, miss, han: counts.han, latin: counts.latin })
     }
@@ -150,7 +149,7 @@ export async function replyLanguageAtStop(callerSid: string | undefined, raw: un
       sessionId: sid, taskId: caller.record.taskId ?? null, han: counts.han, latin: counts.latin, script: gate.script,
       ...(read ? { read } : {}), ...(opts.again ? { hold: before + 1 } : {}),
     })
-    // Its beginning read in his language, so his chat drew it: it stays, and the rest is translated below it.
+    // Its beginning read in the set language, so the chat drew it: it stays, and the rest is translated below it.
     if (opts.live && replyWasShown(opts.live, gate.script)) return { reason: replyLanguageKeptReason(gate.rule), kept: true }
     return { reason: replyLanguageStopReason(gate.rule, before > 0) }
   } catch (err) {

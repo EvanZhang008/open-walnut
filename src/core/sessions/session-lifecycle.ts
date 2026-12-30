@@ -1204,8 +1204,8 @@ async function resumeConversationExists(record: SessionRecord): Promise<boolean>
  * host the way Connect now does (connectHostNow) before anything else runs.
  * Every later step reaches the host through getDaemonConnection, which answers
  * an AUTOMATIC caller with the standing cause at once (an expired certificate
- * waits for its credential clock on purpose): on 2026-09-29 the button failed
- * on that cause twice after the user had already renewed the certificate.
+ * waits for its credential clock on purpose). Without the dial, the button
+ * would keep failing on that cause even after the certificate is renewed.
  * A dial that fails answers the click with the host's own hint; one still
  * running past the deadline is joined by the steps that follow.
  */
@@ -1345,10 +1345,9 @@ export async function retrySession(sessionId: string, opts: { person?: boolean }
         return { status: 'resuming', sessionId, restoredMessages: pendingMsgs.length };
       }
       if (tellsHost) bus.emit(EventNames.SESSION_SEND, { sessionId, taskId: record.taskId, message: '' }, ['session-runner'], { source: 'retry' });
-      // Nothing queued. Retry used to enqueue the literal word 'continue' here,
-      // which put a prompt the human never wrote into the agent's mouth (user
-      // report 2026-09-03: "I only clicked retry and it sends a continue — I
-      // just wanted to connect"). So this path relabels instead: the record goes
+      // Nothing queued. Retry must not enqueue a literal 'continue' here: that
+      // would put a prompt the human never wrote into the agent's mouth, when
+      // Retry only asks to connect. So this path relabels instead: the record goes
       // back to its true resumable state, the stale error clears, and the next
       // real message spawns `--resume` on its own. Same principle the daemon
       // recovery path already states — "don't inject a message; the user's next
@@ -1523,10 +1522,10 @@ async function withDeadline<T>(p: Promise<T>, ms: number): Promise<T | typeof RE
  * Re-check ONE session against its execution host, right now. Read-and-reconcile
  * only: no message, no spawn, never `--resume`.
  *
- * Called when a user opens a session whose record sits in 'error' — a record can
- * freeze on a stale unreachability claim long after the tunnel came back (over
- * two hours in the 2026-09-03 report), and "at least when I open it, it should
- * go check whether it's connected" is the whole contract.
+ * Called when a user opens a session whose record sits in 'error': a record can
+ * freeze on a stale unreachability claim long after the tunnel came back, so
+ * opening the session must check whether its host is connected. That check is
+ * the whole contract.
  *
  * Three deliberate constraints:
  *  - ALREADY-POOLED connection only, never a dial (same contract as the C2 pull

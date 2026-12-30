@@ -4,8 +4,8 @@
  * is overloaded and another has room, the start moves there, into the task's directory,
  * with the project's repository set up from a checkout that host already has (`--shared`,
  * so it costs seconds; never the shared checkout's other files: only its committed state).
- * A host with no checkout of it is no place to move for load (2026-11-05: a review task
- * went to a Mac with none of its files). The files the task names outside its folder
+ * A host with no checkout of it is no place to move for load: the task would start there
+ * with none of its files. The files the task names outside its folder
  * must be on the host that takes it (hosts/named-paths.ts); when they are on another
  * host than the one the start would use, the start goes there, its repository set up
  * the same way or, with no checkout there, with the steps to clone it as the session's
@@ -233,8 +233,8 @@ export async function placeStartByLoad(
       }
       // A new task directory of its own there; the files it names were checked already (keeps).
       // Moved for load only while its own directory here holds nothing: a brief written there
-      // and read by a relative path would stay behind (review round 3, Sol).
-      // For its files too: what its own directory holds would stay behind (review round 4, Sol).
+      // and read by a relative path would stay behind.
+      // The same holds for a move for its files: what its own directory holds would stay behind.
       if (await isOwnDir()) {
         // Going to a Mac from a server that is no Mac, the marker every task directory carries
         // (lib/task-dir.ts) is no file the work would lose: this very start made it (task-start.ts
@@ -321,8 +321,8 @@ export async function placeStartByLoad(
   dropProbe();
   if (!setup) slot();
   if (!setup) return stay(`${decision.reason}, but the work could not be prepared there in time; it stays`);
-  // The folder it works in must be in the copy: one only untracked files make is not (review
-  // round 4, Sol), and the session could not start in it.
+  // The folder it works in must be in the copy: a folder that holds only untracked files is not,
+  // and the session could not start in it.
   if (setup.setUp && setup.cwd !== setup.dest) {
     const there = await within(pathsOnHost(target, [setup.cwd]), decision.forFiles ? Math.max(setupBy, Date.now() + 5_000) : deadline, 'checking its folder there').catch(() => null);
     if (!there || there.missing.length) {

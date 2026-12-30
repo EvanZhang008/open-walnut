@@ -205,7 +205,7 @@ function noteStopsTold(notices: readonly SubtaskNotice[]): void {
 /**
  * The completions a flush is sending now, child key → its completed_at: the told mark comes only
  * after the send, so a second edge of the same completion queued meanwhile went out on its own
- * 3 s later (2026-11-13, the org reflection: b5a8a84b's close and its turn end, 4 s apart, sent
+ * 3 s later (2026-11-13, the org reflection: ab0208cd's close and its turn end, 4 s apart, sent
  * its lead the same completion at 10:46:13 and 10:46:16). Kept until that flush ends.
  */
 const completionsSending = new Map<string, string>();
@@ -508,7 +508,7 @@ export async function queueSubtaskNotice(n: SubtaskNotice): Promise<void> {
     n = await attachCardLine(n);
     if (n.queuedAt === undefined) n = { ...n, queuedAt: Date.now() };
     // An edge that does not say which completion it is takes the child's own: without it the
-    // dedupe cannot match it (2026-11-14, 73055f46: told at 08:17, an edge with no completed_at
+    // dedupe cannot match it (2026-11-14, ab0043cd: told at 08:17, an edge with no completed_at
     // was held at 08:24 and released at 08:26 as a second notice of the same completion).
     if (n.kind === 'completed' && !n.completedAt) {
       const stored = await getTask(n.child.id).catch(() => null);

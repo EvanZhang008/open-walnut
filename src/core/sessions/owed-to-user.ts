@@ -1,7 +1,7 @@
 /**
- * A task is not closed while it still holds something for the user (2026-11-02, Main's daily
- * reflection: a session completed a task whose own Progress still said the user had to resubmit a
- * form by the next day; Main read COMPLETE as done and told the user it was submitted).
+ * A task is not closed while it still holds something for the user. Otherwise a session could
+ * complete a task whose own Progress still names a step for the user (say, choosing the seed list),
+ * and Main would read COMPLETE as done and tell the user that step was finished.
  *
  * COMPLETE means nothing is left for anyone, so when a SESSION closes a task (its own or another)
  * that still holds something only the user can do or decide, Walnut keeps it open instead:
@@ -17,9 +17,9 @@
  * A close by the task's LEAD (Main or a lead, or a task above it) is held the same way, but the hold
  * answers only that caller (`owed.toCloser`): the task keeps its phase and never reads as the user's
  * Needs you, and the lead settles the items itself (task_not_done_settle, or a forced close with a
- * reason), passing one on to the user only when it is really theirs (2026-11-15, the Walnut VP: a VP
- * closing a router-made task whose stale note still said "[WAIT] You:" put three items on the user's
- * Needs you for a decision the VP had already made).
+ * reason), passing one on to the user only when it is really theirs. Otherwise a lead
+ * closing a router-made task whose stale note still says "[WAIT] You:" would put items on the user's
+ * Needs you for a decision the lead had already made.
  *
  * The hold lives on `result_report.owed`: while open, user-status.ts reads the task as Needs you
  * and report-phase.ts keeps a later turn's report from moving it off NEED_ACTION. The not-done
@@ -410,8 +410,8 @@ export async function admitSessionClose(
   const told = !!held && (held.told ?? []).includes(closer.taskId) && items.every((i) => held.items.includes(i.text)) && !wroteSinceHold;
   const byLead = await closerLeads(task, closer.taskId).catch(() => false);
   // Only the user settles what waits on him: a force by its own session or a peer quotes his words,
-  // written since the hold named them (2026-11-16, the Walnut VP: "force only when Evan himself said
-  // it is no longer wanted"). Its lead (closerLeads: Main, the lead of its team, a task above it)
+  // written since the hold named them, because only the user can say that an item is
+  // no longer wanted. Its lead (closerLeads: Main, the lead of its team, a task above it)
   // settles its team's items itself, with a reason; another team's lead does not.
   const forcing = opts.force === true && reason.length >= REASON_MIN && told;
   const { userWordsQuoted } = await import('./owed-waits.js');

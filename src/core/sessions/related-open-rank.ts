@@ -5,14 +5,13 @@
  *
  * In memory over the open rows the caller hands in; terms come from
  * related-open-terms.ts (search's term rules, CJK pairs, word families, boilerplate
- * sentences dropped). Why not the search index itself (measured 2026-10-26 against
- * a live server with its semantic rescore on): GET /api/search held the event loop for
- * the whole request, 33 to 144 ms (a trivial route sent alongside waited exactly as
- * long), over the ~20 ms a create may spend; its only finds the first version of this
- * ranking missed were short titles inside longer ones, which the containment rule below
- * now catches; and its semantic rescore, given 250 ms, found neither paraphrase pair
- * (an English rewording, and two titles that share one word and a meaning). So the
- * check stays in memory, and pairs with no shared words stay out of its reach.
+ * sentences dropped). Why not the search index itself: GET /api/search
+ * with its semantic rescore on holds the event loop for the whole request (a trivial
+ * route sent alongside waits as long), which can exceed the ~20 ms a create may spend;
+ * short titles inside longer ones, which search finds, are caught by the containment
+ * rule below; and the semantic rescore does not reliably find paraphrase pairs (an
+ * English rewording, or two titles that share one word and a meaning) even with 250 ms.
+ * So the check stays in memory, and pairs with no shared words stay out of its reach.
  *
  * The score, per candidate:
  *   - every term carries an IDF weight over the open tasks themselves, so a word half
@@ -213,7 +212,7 @@ export function* rankSteps<T extends RankableTask>(
     };
     const contained = contain >= CONTAIN_MIN && enough(tt);
     // Only for a candidate title of 3+ words, at least one of them read in the new
-    // description: a two-word title ("AI round") is in half the long briefs on a board.
+    // description: a two-word title ("seed list") is in half the long briefs on a board.
     const descOnly = wCTitle > 0 && xt.length > 0 && matchedUnits([...tt, ...xt], idf) >= DESC_ONLY_MIN_MATCHED
       ? DESC_ONLY_SCALE * ((weight(tt) + weight(xt)) / wCTitle) : 0;
     const base = Math.max(titleScore, descOnly, contained ? CONTAIN_SCALE * Math.min(1, contain) : 0);

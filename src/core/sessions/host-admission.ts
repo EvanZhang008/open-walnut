@@ -1,10 +1,10 @@
 /**
  * Each host's slots for automatic starts. How much can run at once depends on the host, so the
  * limit is per host and automatic starts are assigned by each host's room. Only automatic starts
- * are limited, never one a person makes by hand. Since 2026-11-05 it replaces the per-lead cap of 8 running subtasks,
- * which held starts in the queue for 80 minutes while four hosts sat idle. A start no host has
+ * are limited, never one a person makes by hand. There is no cap on running subtasks per
+ * lead, because that would hold starts in the queue while hosts sit idle. A start no host has
  * room for throws here; task-start.ts records an explicit capacity wait for an unpinned
- * agent start, while a named host or folder keeps the hosts_full refusal (2026-11-11).
+ * agent start, while a named host or folder keeps the hosts_full refusal.
  *
  * A start is admitted on the host it will run on once placement chose it and before anything is
  * set up there (start-placement.ts), while that host has room: a free slot (hosts/placement.ts
@@ -43,8 +43,8 @@ export const SERVER_STOPPING_REASON = 'asked while Walnut was restarting';
 /**
  * Walnut's own moves of work that already runs: they need their session now. `router-runtime` is a
  * mail router's idle start of itself or of the task an item was routed to: no turn of its own, and
- * the delivery right after it fails when it is left waiting (2026-11-12: a routed mail's new task
- * was queued for a slot, so its brief found no receiver and the route failed for good).
+ * the delivery right after it fails when it is left waiting (a routed mail's new task that is
+ * queued for a slot leaves its brief with no receiver, and the route fails for good).
  */
 const OWN_MOVES = new Set(['engine-switch', 'transfer', 'auto-recover', 'recovery', 'restart', 'folder-gone', 'router-runtime']);
 
@@ -79,7 +79,7 @@ export function slotHoldersOn(host: string | undefined | null): string[] {
 
 /**
  * Count a started session's slot on `host` for `ms` under its task: a start admitted before its
- * task existed (a routine's new run) hands its slot on to the task it made (review round 5, Sol).
+ * task existed (a routine's new run) hands its slot on to the task it made.
  */
 export function holdSlotFor(host: string | undefined | null, taskId: string, ms: number): void {
   const key = hostKey(host);
@@ -191,7 +191,7 @@ export async function admitHostStart(
       if (!(err instanceof HostsFullError)) throw err;
       if (Date.now() + waitStepMs > until) {
         if (waitMs <= 0) throw err;
-        // It waited and gave up: say so, not that it waits (review round 5).
+        // It waited and gave up: say so, not that it waits.
         throw new HostsFullError(`Not started: ${err.detail.label ?? err.detail.host} had no room for ${waitWords(waitMs)} (${err.detail.reason}).`, err.detail);
       }
       await new Promise((r) => setTimeout(r, waitStepMs));
@@ -251,7 +251,7 @@ async function admitOnce(taskId: string, host: string | undefined | null, opts: 
         });
       }
       const v = await view(key);
-      // Its slots count even when its load cannot be read (review round 3, Sol).
+      // Its slots count even when its load cannot be read.
       if (v?.full) {
         const reason = fullReason(v);
         throw new HostsFullError(`Not started: ${v.label} has no room (${reason}).`, {

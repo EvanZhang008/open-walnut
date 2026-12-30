@@ -1,19 +1,18 @@
 /**
- * A background notice never starts a turn of its own (2026-10-30, the Walnut lead, the user agreeing:
- * about half of the lead's turns were an agent-ack to a notice that only said something moved).
+ * A background notice never starts a turn of its own: otherwise many of a lead's turns would be
+ * an agent-ack to a notice that only says something moved.
  *
  * A notice that asks nothing of the session (a request past its deadline that stays open, its
  * reminder at twice the deadline) waits here and rides in front of the session's next message
  * (session-message-queue.ts sendMessageToSession), like the place note and the status push. Never
- * written into a running turn either: a line that reached the CLI as its turn ended started a turn
- * of its own (2026-10-30: two of Main's agent-ack turns were deadline notices 0.3 s after its last
- * words). What needs the session to act still wakes it: a reply it waits for, a request to it, an
- * error, a completed subtask to check. Two more ride here (2026-11-12): a subtask's completion
+ * written into a running turn either: a line that reaches the CLI just as its turn ends starts a
+ * turn of its own. What needs the session to act still wakes it: a reply it waits for, a request
+ * to it, an error, a completed subtask to check. Two more ride here: a subtask's completion
  * its reply already told (subtask-notices.ts), and a note that asks nothing (quiet-notes.ts),
  * folded per sender (holdFoldedNotice).
  *
- * Kept on disk as well as in memory (held-notices-store.ts, 2026-11-21: a restart dropped three
- * notes a lead held for a task): a restart keeps what waits, and the server opens the file at boot.
+ * Kept on disk as well as in memory (held-notices-store.ts), since memory alone would lose held
+ * notes: a restart keeps what waits, and the server opens the file at boot.
  * A task's own note (a part marked `whole`, held-notices-store.ts keptWhole) is never cut, never
  * pushed out by newer ones and never expired by age: only its target being gone with no session
  * going on for it drops it. A note that is dropped (a script's by its age limit or the cap, any by
@@ -119,9 +118,9 @@ export function dropParts(sid: string, parts: readonly unknown[], why: string, n
 
 /**
  * What a sender must do once told its note or message did not reach its reader: one of two, never
- * "not a request" (2026-12-10: a Slack watcher's wake=false "tomorrow 9am offsite" sat for an idle
- * task, its sender read the tell as a status notice and did nothing; the user heard an hour before
- * the meeting). Every tell ends with it (tests/core/sessions/held-tell-choice.test.ts).
+ * "not a request": a sender that reads the tell as a status notice does nothing, and a wake=false
+ * note with a time limit ("water the beds by noon") then sits unread for an idle task until it is
+ * too late. Every tell ends with it (tests/core/sessions/held-tell-choice.test.ts).
  */
 export const TELL_CHOICE = 'Choose one now: send it again with task_send wake=true so its reader gets it at once, '
   + 'or hand it to your own lead (task_send to the task above you) if someone must act on it. Doing nothing leaves it unread.';

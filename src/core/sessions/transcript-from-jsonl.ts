@@ -15,8 +15,8 @@
  * A row's time is never the time of the read (RowTimes below): a line without a `timestamp` (an
  * older CLI, another writer) takes its time from the stamped lines around it, the same on every read.
  *
- * A reply's row is the reply as a person reads it, the primary's row text for text (2026-12-12; the
- * rule and the phone bug behind it: reply-as-read.ts; tests/core/sessions/reply-as-read-parity.test.ts
+ * A reply's row is the reply as a person reads it, the primary's row text for text (the
+ * rule and its reason: reply-as-read.ts; tests/core/sessions/reply-as-read-parity.test.ts
  * reads one conversation with both parsers): Walnut's own lines are out of it, the about line is the
  * row's `about` and `aboutTagged`, and a reply of nothing but such lines gives no row. The reply is
  * the API message, as the primary groups it (reply-messages.ts: the lines that carry one message id,
@@ -68,8 +68,8 @@ import { replyMessagesOf, writtenTextOf, type ReplyBlock, type ReplyMessage } fr
 
 export const TRANSCRIPT_TAIL_ROWS = 200
 // Tail-only read: ~200 rendered rows fit comfortably in the last 512KB even
-// with tool-result noise. A whale session's full 10MB+ jsonl as one frame is
-// exactly the proxy-killing payload class (inc-…925).
+// with tool-result noise. A very long session's full jsonl (10MB+) sent as one
+// frame is large enough to make a proxy drop the connection.
 export const TRANSCRIPT_TAIL_BYTES = 512 * 1024
 
 export type TranscriptRow = InjectedCarrier & {

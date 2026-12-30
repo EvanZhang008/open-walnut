@@ -1,16 +1,16 @@
 /**
  * A task parks as WAITING only for a wait outside Walnut and the user, such as a running
- * pipeline, a Slack reply or a CR approval. Until 2026-10-30 tasks were parked too readily: a
- * worker that had delivered its draft reported "waiting, other: the meeting notes and the
- * deadline", which is the user's to give; its report moved it to WAITING with a day's clock and
- * it left the user's list.
+ * pipeline, a Slack reply or a CR approval. A looser rule parks tasks too readily: a worker that
+ * has delivered its draft may report "waiting, other: the shelf labels and the color", which is
+ * the user's to give; parking on that report would move it to WAITING with a clock and take it
+ * off the user's list.
  *
  * Waiting on the user's input, review or decision is Needs you (NEED_ACTION), always. A wait is
  * outside when the session names one (another task, its lead, the machine, or an outside thing: a
  * pipeline, CI, a deploy, a CR or PR review, a Slack or mail reply), or when the task has
  * something armed for one: a trigger of its own that does not watch the user's ask or letter nor
  * its own work (task-wait-wake.ts triggerHoldsPark: a build, test run or land of its change is its
- * work going on, 2026-11-18), a request it sent that is still unanswered, a subtask at work. Every path that parks a task asks
+ * work going on), a request it sent that is still unanswered, a subtask at work. Every path that parks a task asks
  * here (report-phase.ts, the session PATCH in api-v1.ts, trigger-api.ts, the trigger-held waits
  * in phase.ts and task-wait-resume.ts); tests/core/park-gate-ratchet.test.ts fails on a new one.
  */
@@ -30,10 +30,10 @@ export function reportNamesOutsideWait(
 }
 
 /**
- * A lead (an org VP) parks only on a trigger of its own, never on a clock alone (2026-11-13, the
- * org reflection: a VP whose turn reported "waiting on my teams" was parked WAITING with the
- * default 4-hour clock; the clock woke it with "No trigger watches it", it acknowledged, and it was
- * parked again: 19 such wakes in one night, 7 answered with only an ack). Like Main
+ * A lead (an org VP) parks only on a trigger of its own, never on a clock alone: a lead that
+ * reports a wait on its teams and is parked with the default 4-hour clock is woken by the clock
+ * with "No trigger watches it", acknowledges, and is parked again, a loop of wakes that do no
+ * work. Like Main
  * (org/main-stays-active.ts), a lead is woken by what it waits on: its teams' news, their replies,
  * the user's messages. Its open subtasks, its requests out or a wait it only names never park it.
  */

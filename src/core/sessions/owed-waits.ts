@@ -1,16 +1,16 @@
 /**
  * The threads that wait on the user for a task, for the close gate (owed-to-user.ts).
  *
- * The case (2026-11-16, the user: it closed while it was still waiting on him): a worker sent to "look
- * at a new document" found an invoice to pay, handed the decision to its lead and completed. The lead
- * had put the question on the user's Threads, naming that worker, and the task that was to pay once he
- * answered was gone. So an open thread of any org node that waits on him (stored state needs) and names
- * the task (its tasks, its ask owner, its opener's ref) holds its close, unless the thread reads as a
- * pointer to a task asking it (thread-task-ask.ts): that task's own ask is the item.
+ * A task must not close while a question about it still waits on the user: a worker can hand a decision
+ * to its lead and complete, the lead puts the question on the user's Threads, naming that worker, and
+ * the task that is to act on the answer is gone. So an open thread of any org node that waits on the
+ * user (stored state needs) and names the task (its tasks, its ask owner, its opener's ref) holds its
+ * close, unless the thread reads as a pointer to a task asking it (thread-task-ask.ts): that task's own
+ * ask is the item.
  *
  * And the force a non-lead closer may use past what waits on him needs the user's own words
  * (userWordsQuoted): only he settles it; a lead settles its team's items itself (owed-to-user.ts).
- * The task's own prose is never read for a wait (until 2026-12-23 sentence patterns did).
+ * The task's own prose is never read for a wait: sentence patterns are no evidence of one.
  * Guard tests: tests/core/owed-waits.test.ts and tests/e2e/owed-close.test.ts (every source).
  */
 import { tasksByIdOf } from '../task-tree-index.js';

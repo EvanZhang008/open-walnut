@@ -145,7 +145,7 @@ export async function promoteSideThread(
     // question itself, and passing THAT through as the task title is how a task —
     // and the session record promote points at it — ended up wearing 100+ chars of
     // raw prompt in the shape `<first 48 chars of the question>… - fork of <source>`
-    // (2026-09-11, session 85acbbad: unreadable in session_list, and another session
+    // (2026-09-11: unreadable in session_list, and another session
     // picked the wrong recipient off that list). isDerivedLabel is the same "nobody
     // has named this yet" test the auto-titler uses. Undefined here hands the naming
     // to createForkSiblingTask: `Fork of <source>` now, `<2-4 word label> - fork of

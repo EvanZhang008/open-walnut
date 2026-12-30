@@ -100,7 +100,7 @@ export async function resolveTaskLaunchReadOnly(task: Task, params: SessionStart
     const { macToolsNeed } = await import('../hosts/mac-tools-place.js');
     const { namedPaths } = await import('../hosts/named-paths.js');
     const yields = await ancestorFolderYields(task, pair.host, metadata?.default_host, {
-      // ./ and ../ read against the folder that would yield, before it is given up (review round 5, Sol).
+      // ./ and ../ read against the folder that would yield, before it is given up.
       macTools: !!macToolsNeed(cwd, task.tags ?? []), paths: namedPaths(text, undefined, { cwd }),
     }).catch(() => false);
     if (yields) cwd = undefined;

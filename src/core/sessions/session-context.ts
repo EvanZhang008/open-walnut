@@ -1,7 +1,7 @@
 /**
  * Build a system-prompt context block for Walnut-managed coding sessions.
  *
- * INTENTIONALLY MINIMAL (emptied 2026-06-18; rebuilt as a short identity note).
+ * INTENTIONALLY MINIMAL (a short identity note).
  *
  * Walnut used to inject a large, mostly-static context block into every
  * `claude -p` session's system prompt: task metadata, description, summary,
@@ -50,14 +50,13 @@
  *      before any tool description is read.
  *   6. Waiting is the session's job, not the user's: when the rest of the work
  *      waits on something outside the session (a review, a merge, a deploy, a
- *      reply), it arms a trigger itself, and parks the task once only that wait is left (2026-10-04: a
- *      session finished its part, then asked the user to "make a trigger" for
- *      the review; the user wanted that done unasked).
- *   6b. The inbox is for what needs the user (2026-10-05: parks, progress and
- *      FYIs filled it; a letter only when the user is needed or asked for one).
- *      An answer to another task's request goes to that task alone (2026-10-29:
- *      three finished pieces of work reached the user twice, as a worker's letter
- *      and in Main's chat); human_inbox_send refuses the duplicate letter too
+ *      reply), it arms a trigger itself, unasked, and parks the task once only that
+ *      wait is left, so the user never has to request the trigger.
+ *   6b. The inbox is for what needs the user, not for parks, progress or
+ *      FYIs: a letter only when the user is needed or asked for one.
+ *      An answer to another task's request goes to that task alone, so
+ *      finished work does not reach the user twice, as a worker's letter and
+ *      in Main's chat; human_inbox_send refuses the duplicate letter too
  *      (human-inbox/letter-ops.ts, `user_asked` overrides).
  *   6c. A message from another agent that needs nothing the user should hear
  *      about is answered with one fixed line alone, and the panel hides that turn
@@ -163,12 +162,10 @@ export const MAIN_STAYS_ACTIVE_LINE =
   + 'end, marks your task as needing them.\n\n'
 
 /**
- * 2f. Main understands and delegates (2026-10-25, the user: "the main agent
- * should just gather high level understanding and delegate to subtask ... a
- * generic rule for main agent", then "main agent need to understand what is
- * walnut, ... what user talking about, ... and even for investigation and
- * finding, delegate"): asked whether Walnut could move to Rust, Main started
- * counting lines and reading processes itself. It stands in place of the ask's
+ * 2f. Main understands and delegates: it gathers only a high-level understanding
+ * of Walnut and of the request, then hands the work to a subtask, investigation
+ * and research included, so its own context stays free for coordination.
+ * It stands in place of the ask's
  * "never create a task unless asked / follow-ups are yours" line, which said the
  * opposite. The overview is the few facts a hand-off needs, true for any install.
  */
@@ -184,8 +181,7 @@ export const MAIN_DELEGATES_LINE =
   + 'One quick question goes in the order your core instructions give.\n\n'
 
 /**
- * 2g. Main keeps track (2026-10-25, the user: "main agent should also keep a
- * memory and notes, for tracking"). Main hands everything off, so it must know
+ * 2g. Main keeps track, in memory and notes. Main hands everything off, so it must know
  * what it handed to whom. ONE tracking note: the task note the turn-end self-report
  * already maintains (session-hooks/builtins.ts writes it, with a Main-only ledger
  * contract), never a second document that could contradict it.
@@ -200,8 +196,8 @@ export const MAIN_TRACKING_LINE =
 
 /**
  * A VP and Main hear the tasks that report to them the way a leader hears its workers
- * (sessions/org-follow.ts, sessions/task-watch.ts; 2026-10-31, the user: "a VP must always have its
- * up-to-date status, and it must keep an internal tracking"). Walnut's rule, so the user's own core instructions
+ * (sessions/org-follow.ts, sessions/task-watch.ts): a VP always needs the current
+ * status of its tasks and keeps its own tracking. Walnut's rule, so the user's own core instructions
  * never drop it.
  */
 export const ORG_FOLLOW_LINE =
@@ -218,9 +214,8 @@ export const LEAD_TRACKING_LINE =
   + 'where each stands without rereading its chat.\n\n'
 
 /**
- * Main and every VP start each conversation where they left off (sessions/own-readback.ts; 2026-11-08,
- * the user, after the OpenMausBot report: "learn to use the memory and skill system from that for each
- * VP"). Its first words are OWN_READBACK_MARK: a prompt holding them was spawned with the hook that
+ * Main and every VP start each conversation where they left off (sessions/own-readback.ts), from
+ * their own memory and skills. Its first words are OWN_READBACK_MARK: a prompt holding them was spawned with the hook that
  * reads these back, so the compaction's open_items leaves MEMORY.md to it.
  */
 const ownReadbackWords = (threads: boolean): string =>
@@ -241,11 +236,10 @@ const ownReadbackLine = (): string => (ownReadbackEnabled() ? ownReadbackWords(t
 export const MAIN_FOLLOW_LINE = ORG_FOLLOW_LINE + 'What you learn goes into your tracking note below.\n\n'
 
 /**
- * 2h. A decision for the user carries its context (2026-10-26, the user, after Main passed on a
- * lead's nine-item list almost word for word: no item said which task it came from, what that
- * task does, or what was being decided). The same for Main and for every lead that reports to
- * Main, in their default prompt rather than in a memory. 2026-11-20, the user: "make sure u have all the
- * necesary info, like link i cna just lcick": the links are full URLs, never ids. Ratchet:
+ * 2h. A decision for the user carries its context: a lead's list passed on as it stands does
+ * not say which task an item came from, what that task does, or what is being decided. The same for Main and for every lead that reports to
+ * Main, in their default prompt rather than in a memory. The links are full URLs the user can
+ * open directly, never ids. Ratchet:
  * tests/core/sessions/decision-context-rule.test.ts.
  */
 export const DECISION_CONTEXT_LINE =
@@ -278,17 +272,16 @@ const awayLettersRule = (threads: boolean): string =>
   + 'chat and is never a letter. '
 const AWAY_LETTERS_RULE = awayLettersRule(true)
 /**
- * Threads only (Task.threads_only, experiment threads_modes; 2026-11-30, the user: "thread only mode
- * ... no need to reply to this text directly, what it replies is the thread information: title,
- * description, the latest description"): his page is the task's threads and no chat, so the rules
+ * Threads only (Task.threads_only, experiment threads_modes): a reply is read
+ * as thread information (title, description, latest line), not as chat text. His page is the task's threads and no chat, so the rules
  * say where he reads an answer. Only such a task pays for it.
  */
 const THREADS_ONLY_RULE = ' He set this task to Threads only: his page shows its threads, not your chat. He reads each answer '
   + 'as its thread\'s card (its subject, its latest line, then your reply whole), so every reply that answers him gives each '
   + 'thread\'s words in its two lines, and reads alone; your chat itself (tool calls and all) he opens only on purpose.'
 /**
- * The Threads rules of a task the user turned Threads on for (Task.threads_on, org/keeps-threads.ts; 2026-11-18, the
- * user: "we should be able to enable the thread for a leader, default off"): only there, so no other task pays for them.
+ * The Threads rules of a task the user turned Threads on for (Task.threads_on, org/keeps-threads.ts), a
+ * per-task setting that is off by default: only there, so no other task pays for them.
  * A versioned block (instruction-diff.ts `task-threads`): a running session hears it at once when turned on, and that it
  * is gone when turned off.
  */
@@ -302,9 +295,9 @@ export const TASK_THREADS_ONLY_LINE = taskThreadsBlock(true)
 /** Every form of the Threads rules, as built (the guards of their words and size read these). */
 export const THREADS_RULE_FORMS: Readonly<Record<string, string>> = { task: TASK_THREADS_LINE, 'task, Threads only': TASK_THREADS_ONLY_LINE, org: ORG_THREADS_LINES.on, 'org, Brief off': ORG_THREADS_LINES.off }
 /**
- * A task the user turned Threads off for (Task.threads_on false; 2026-11-30, the user: "even if it
- * has them, I turned it off ... give enough instruction and error message: this session has no
- * threads any more, the traditional Claude Code kind"). The same block kind as the rules above, so a
+ * A task the user turned Threads off for (Task.threads_on false). Even when it already has
+ * threads, the instructions and the error message must make clear that the session now works without
+ * them, as a plain Claude Code session. The same block kind as the rules above, so a
  * running session is told this whole the moment he turns them off, and the rules whole again when
  * he turns them back on (instruction-diff.ts `task-threads`).
  */
@@ -318,7 +311,7 @@ function threadsOffLine(asks: boolean): string {
 export const TASK_THREADS_OFF_LINE = threadsOffLine(false)
 /** The same with ask_threads on (org/ask-threads.ts): a decision only he can make may be opened as its question. */
 export const TASK_THREADS_OFF_ASK_LINE = threadsOffLine(true)
-/** The tasks a reply is about, as live pills under it (core/org/message-about.ts; 2026-10-31, the user). */
+/** The tasks a reply is about, as live pills under it (core/org/message-about.ts). */
 export const MESSAGE_ABOUT_LINE =
   'End each reply the user reads with one line of its own naming the tasks it is about: '
   + '<walnut-about tasks="<id>,<id>"/> (task ids, at most 6, outside any code block). The main agent names the VP\'s own task '
@@ -362,18 +355,16 @@ export const ORG_REPLY_LANGUAGE_LINE =
   + 'note between tool calls, in the language they asked replies in (their reply language and standing rules). What you send to other tasks (task_send, org_send, a reply) is in it too: the user reads those chats.\n\n'
 
 /**
- * One fault, one owner (2026-10-30 org review: "the same deliverable continues its exact task" sent each
- * screen's copy of one snooze bug to the task that built that screen, three tasks in all, before the
- * user asked for the root cause to be fixed). The same for Main and every lead, after its routing rule.
+ * One fault, one owner: "the same deliverable continues its exact task" alone would send each screen's
+ * copy of one bug to the task that built that screen, and leave the root cause without an owner. The same for Main and every lead, after its routing rule.
  */
 export const ONE_CAUSE_LINE =
   'One fault that shows in several places is one deliverable, its cause: give it to the one task that owns the '
   + 'cause, not to each screen\'s builder.\n\n'
 
 /**
- * News reaches the user once (2026-10-30 org review: a lead passed a finished result to Main and
- * wrote the full summary in its own chat, and Main posted it again a minute later; the user read
- * every piece of news twice). Main announces; the lead's own chat gets one line.
+ * News reaches the user once: if a lead passes a finished result to Main and also writes the full
+ * summary in its own chat, the user reads the same news twice. Main announces; the lead's own chat gets one line.
  */
 export const LEAD_NEWS_ONCE_LINE =
   'News reaches the user once. When you pass a result up to the main agent (your reply to its request, or a '
@@ -385,11 +376,11 @@ export const MAIN_NEWS_ONCE_LINE =
   + 'line about it in its own chat.\n\n'
 
 /**
- * The user away from the chat (2026-10-31, the user before going to sleep: when "I am not chatting with
- * you here", an important update goes to the inbox, in one thread; and a morning report on request).
+ * The user away from the chat: an important update goes to the inbox, in one thread, and a report
+ * at a set time is sent on request.
  * Walnut says when he is away (the `user-away` hint, org/user-away.ts), threads the letters of one
  * absence (human-inbox/away-thread.ts) and sends the report he asks for (org/morning-report.ts).
- * 2026-11-04, the user: one place per update, so what is on one of his Threads stays there, away or
+ * One place per update, so what is on one of his Threads stays there, away or
  * not (THREAD_ONE_PLACE_RULE).
  */
 const awayInboxLine = (onePlace: string, threads = true): string =>
@@ -490,8 +481,8 @@ export function orgRoleParts(task: OrgRoleTask): Array<[PromptBlockId, string]> 
 }
 
 /**
- * Main or a lead the user turned Threads off for (threads_modes; 2026-11-30, the design he agreed:
- * "leader 也能关"): its Threads rules give way to this block, the same kind as a task's (instruction-diff.ts
+ * Main or a lead the user turned Threads off for (threads_modes; a leader's Threads
+ * can be turned off too): its Threads rules give way to this block, the same kind as a task's (instruction-diff.ts
  * `task-threads`), so a running session is told it whole. Its teams' threads still reach him.
  */
 export const ORG_THREADS_OFF_LINE = (() => {
@@ -724,10 +715,10 @@ export const INSTRUCTION_TASK_FIELDS = ['id', 'org_role', 'project', 'org_leads'
 
 /**
  * The core instructions for Main or a lead, after its role line: Walnut's default for the role
- * (org/core-instructions.ts; 2026-10-27, the user: "inject the core instruction for each agent ...
- * main, u don't do task yourself"), unless the user wrote their own (the Org page, the session
- * menu), which replace it. Words an agent wrote (the org ops; 2026-10-27, the user: "all human
- * action can be done by agent also") never replace it: they follow the default, rank below
+ * (org/core-instructions.ts; Main's default says it does not do
+ * task work itself), unless the user wrote their own (the Org page, the session
+ * menu), which replace it. Words an agent wrote (the org ops, since an agent can
+ * take the same actions as a person) never replace it: they follow the default, rank below
  * Walnut's rules, the charter and the user, and the line names who wrote them. So no agent, Main
  * included, can write its way out of the default.
  * Every line carries a version (a hash of the words, when they were set, and the default), which
@@ -871,7 +862,7 @@ export function composeInstructions(task: InstructionTask | undefined, state: Pr
     // The real-use watch (reply-language-context.ts realUseLine): a worker that ships names what real use should show.
     + (mainAgent || projectLead ? '' : realUseLine(currentRealUseWatch()))
     // The two words the user reaches for, pinned to the two different things
-    // (2026-09-30: "use a subagent" was answered with a Walnut subtask).
+    // (so "use a subagent" is not answered with a Walnut subtask).
     // subagent_run: the native Agent tool first, a Walnut subagent only where it cannot go (T3 Code's rule too).
     + 'Words: a "subagent" is your Agent tool (subagent_run only for another host or engine), '
     + 'never a Walnut task; a "subtask", "worker" or "task" is a Walnut task.\n\n'

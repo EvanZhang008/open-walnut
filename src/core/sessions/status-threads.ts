@@ -1,8 +1,7 @@
 /**
- * The status side question keeps the task's threads current (2026-11-20, the user, approving design
- * "A": "ask it also the actual status of this, if there are multiple thread please ask for multiple
- * thread, then set the status correctly. like in this case, it is basically a waiting status right.
- * also that side question will also maintain the thread, also we prefer the thread instead of inbox").
+ * The status side question keeps the task's threads current: it asks for the actual status of each
+ * open thread, so the task's state can be set correctly from them (for example waiting, when only
+ * outside work is left). Threads are preferred over the inbox for this.
  *
  * A task that keeps Threads and is no Org node (Main and the leads keep their own thread rules) is
  * shown its open threads by a short ref (t1, t2...) in the status question (status-question.ts
@@ -277,10 +276,9 @@ export function seenRefs(raw: string): string[] {
 }
 
 /**
- * The task's state from its thread lines (2026-11-20, the user: "then set the status correctly. like
- * in this case, it is basically a waiting status right"). The case: FOR_USER_STATE needs-you with no
- * FOR_USER_ASK read "something to read: It answered your question" while all that was left was a
- * rollout outside. In order:
+ * The task's state from its thread lines. Without this, FOR_USER_STATE needs-you with no
+ * FOR_USER_ASK reads as "something to read" even when all that is left is a wait on something
+ * outside, which should read as waiting. In order:
  *  - a real ask of the user (FOR_USER_ASK, or a wait on the user) always wins, and so does an ask
  *    Walnut already turned into a report to its lead (kindless_ask), or a needs-you while one of its
  *    threads waits on him (`asksUser`): unchanged;
@@ -296,14 +294,14 @@ export function settleStateFromThreads(report: StatusReport, opts: { asksUser?: 
   if (!lines.length) return report;
   if ((report.state === 'needs' && report.ask?.trim()) || report.kindless_ask) return report;
   // A needs-you whose ask a thread carries (that thread waits on him: `asksUser`) is a real ask
-  // too: another thread's wait never turns it into Waiting (2026-12-02:
-  // mvbddhrq-6617 waited on his Touch ID on one thread, and its wait for an extension on another
-  // parked it with a 4-hour clock; user-ask-park.ts).
+  // too: another thread's wait never turns it into Waiting, since
+  // that would hide the ask on the first thread behind the wait on the other and
+  // park the task on a timer (user-ask-park.ts).
   if (report.state === 'needs' && opts.asksUser) return report;
   // A turn that answered his message keeps answered_person beside this state (status-question.ts):
   // it reads "the answer to read; then it waits on: ..." until he writes again or its next turn of
-  // its own parks it (user-status.ts), so the answer is his to read first (2026-10-31, the user: "I
-  // have not even read it and it is put into wait") and the wait is named (review round 1).
+  // its own parks it (user-status.ts), so the answer is his to read first,
+  // before the task is put into waiting, and the wait is named.
   // A wait that names him, by its kind or its words, is his (report-phase.ts phaseForReport).
   if (report.state === 'waiting' && (report.waiting_kind === 'you' || waitWordsNameUser(report.waiting_on))) return report;
   // Its own work going on is working already, in its own words.

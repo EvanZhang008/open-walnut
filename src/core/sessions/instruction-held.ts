@@ -20,20 +20,17 @@ export type Noted = Omit<SessionInstructionsNoted, 'prior'>;
 /**
  * At most one notice a day of Walnut's own changes: once a session was told on its current prompt and
  * boundary, the next notice waits this long after that one and carries everything that changed since
- * (2026-11-20: with the user's profile, the Threads rules and a role's instructions let through at once,
- * sessions got a second one 0.4 to 2.7 hours after the first, 65 in a night; 2026-12-24: at 3 hours, 97
- * sessions still got 156 in 12). What a session may do without the user's yes never waits
+ * (letting some blocks through at once, or a gap of only a few hours, gives many sessions several
+ * notices in a day). What a session may do without the user's yes never waits
  * (at-once-rules.ts), nor does what a compaction dropped: it starts a new boundary.
  */
 export const NOTICE_GAP_MS = 24 * 60 * 60_000;
 
 /**
- * The user's own words (his profile, his Reply language, his language for other people) wait only
- * this long after the last notice: a rule he just gave holds in every running session within
- * minutes, not a day (2026-12-10: a standing rule saved at 22:21 was due at a lead at 00:21, and at a
- * worker that another notice reached 38 s after the save, at 01:21). Saves of these are few (0 to 2
- * USER.md saves a day by every writer, agents included, in the server's log of 12-07 to 12-10), and a
- * burst of them still goes as one notice. Walnut's own wording (the Threads rules, the charter, a role's
+ * The user's own words (the profile, the Reply language, the language for other people) wait only
+ * this long after the last notice: a rule the user just gave must hold in every running session within
+ * minutes, not a day, also in one that another notice reached just before or after the save. Saves of
+ * these are expected to be few, and a burst of them still goes as one notice. Walnut's own wording (the Threads rules, the charter, a role's
  * default) and what an agent writes for a role keep NOTICE_GAP_MS; a deploy that rewords one of these
  * blocks' own templates is told on the short gap once. A role's instructions go by their author: the
  * user's own words there (org/instructions-author.ts `usersWords`) wait the short gap too.
@@ -133,8 +130,8 @@ type HeldAndDue = { views: Record<string, BlockView>; texts: string[]; found: Du
 /**
  * heldBeyondPrompt and dueChanges for one prompt, one set of current instructions and one record
  * of what the session was told, worked out once (`saved`: the marks kept with the user's own text). Both are pure in those inputs, and the host slice
- * asks for every active session at every push (2026-11-24: the diff was a fifth of the server's
- * CPU in a memory burst after a restart). Keyed by the parsed texts (parseInstructions hands back
+ * asks for every active session at every push (without the memo the diff takes a large share of the
+ * server's CPU in a burst of memory changes after a restart). Keyed by the parsed texts (parseInstructions hands back
  * the same object per text) and the record fields heldNoted reads.
  */
 const dueMemo = new WeakMap<Parsed, WeakMap<Parsed, Map<string, HeldAndDue>>>();
@@ -172,8 +169,8 @@ export function heldAndDue(record: NoticeRecord, current: Parsed, prompt: Parsed
 /**
  * When the last notice reached this session, for the gap: one on its current prompt and boundary,
  * or one on an older prompt when the current one holds every line it told (a resume or a respawn
- * rebuilt it on the current instructions, so its gap goes on: 2026-11-21, sessions resumed on a
- * rebuilt prompt at 08:00 got their next notice 49 minutes and 2 hours later). Nothing after a
+ * rebuilt it on the current instructions, so its gap goes on; otherwise a session resumed on a
+ * rebuilt prompt would get its next notice well before the gap is over). Nothing after a
  * compaction on the prompt it was told on: that dropped what it said, and what it dropped is told at
  * once; nothing either when the prompt lacks a line or block version it told that is still current
  * (a record backfilled with an older prompt).
@@ -199,8 +196,8 @@ export function gapClock(record: NoticeRecord, current: Parsed, prompt: Parsed):
  * the new boundary yet: the leader answered the compaction hook (open-items.ts) and stated the
  * changed instructions in its own copy, which reaches this replica later (the sessions copy). Until
  * one is here, the replica adds no notice of its own to a line (instruction-notice.ts
- * instructionNoticeForSession); the leader judges the lines it sends with its copy (2026-12-10: two
- * host replicas told again the 13 KB the hook had stated, byte for byte, 34 s and 4 min after it).
+ * instructionNoticeForSession); the leader judges the lines it sends with its copy (otherwise
+ * the replica tells again, byte for byte, what the hook has just stated).
  * Only the replica program (a plain host server never gets the leader's copy), while the leader
  * answers, and for HOOK_BOUNDARY_MS after the boundary was read: the window in which the leader
  * carries a hook statement onto it (told-copies.ts leaderToldAtBoundary).

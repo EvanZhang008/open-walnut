@@ -5,9 +5,9 @@
  * that id was also the delivery address. It is not the same thing: the asker is
  * a PERSON's train of thought, and that thought outlives one CLI process. The
  * 2026-09-11 incident is the shape of the gap — `rq-8e37b02f` was registered by
- * `c6ce9199`, the human forked that session minutes later and kept working in
+ * `ab0210cd`, the human forked that session minutes later and kept working in
  * the fork (a NEW task), the answer arrived six minutes after that and was
- * delivered into `c6ce9199`, which nobody was reading. The reply was not lost;
+ * delivered into `ab0210cd`, which nobody was reading. The reply was not lost;
  * it was filed where the conversation no longer was.
  *
  * So the address is resolved, not read. In order, and deliberately additive —

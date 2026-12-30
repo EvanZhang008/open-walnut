@@ -1,14 +1,14 @@
 /**
  * Which of the user's own kinds a close hold is (result_report.owed, owed-to-user.ts), so an answer
- * in his place (task_send answers_ask) settles one of the kinds only he decides only on his own words,
- * as every other ask does (2026-11-19, the Walnut VP, on the user's rule of 11-17 that anything irreversible or that involves
- * other people needs his approval: a hold's ask carried no kind, so a lead could
- * answer a spend or a delete for him with no words of his).
+ * in the user's place (task_send answers_ask) settles one of the kinds only the user decides only on
+ * the user's own words, as every other ask does. Anything irreversible or that involves other people
+ * needs the user's approval, and a hold's ask with no kind would let a lead answer a spend or a delete
+ * without it.
  *
  * Every hold Walnut writes carries its kind (`newHoldKind`): the kind its status's own ask named
  * (FOR_USER_ASK_OWN), else the first approval kind its items' words name, else `none`. A hold written
  * before kinds were kept reads its kind from its words the same way, and one whose words name none
- * reads `unknown`, which needs his words too: better held once more than decided for him.
+ * reads `unknown`, which needs the user's words too: better held once more than decided without them.
  * Guard tests: tests/core/owed-kind.test.ts.
  */
 import { APPROVAL_KINDS, needsUsersWords } from '../approval-kinds.js';
@@ -22,7 +22,7 @@ export const OWED_KIND_UNKNOWN = 'unknown';
 
 /**
  * The words that name each approval kind (approval-kinds.ts APPROVAL_KINDS), English and Chinese (as
- * escapes), checked in this order. Broad on purpose: a false hit only asks for his words.
+ * escapes), checked in this order. Broad on purpose: a false hit only asks for the user's words.
  */
 const KIND_WORDS: ReadonlyArray<readonly [string, RegExp]> = [
   ['cloud_delete', /\b(?:delet\w*|remov\w*|drop\w*|destr\w*|terminat\w*|purg\w*|wip(?:e|es|ed|ing)\b|tear(?:s|ing)? down|tore down)|\u5220|\u9500\u6bc1|\u6e05\u7a7a/iu],
@@ -46,8 +46,8 @@ export function kindFromWords(text: string | undefined | null): string | null {
  * ask is one of its items, else the first approval kind its items' words name, else none.
  */
 export function newHoldKind(texts: readonly string[], ownAsk?: { ask?: string | null; kind?: string | null } | null): { kind: OwedKind; why: string } {
-  // Its own ask's kind leads when it is one only the user approves; another kind of his (a fact only
-  // he has) never hides an item whose words name one (2026-11-19 review: "Which card?" beside "Pay $300").
+  // Its own ask's kind leads when it is one only the user approves; another user kind (a fact only the
+  // user has) never hides an item whose words name one ("Which shelf?" beside "Delete the seed list").
   const own = ownAsk?.kind && ownAsk.ask && texts.includes(ownAsk.ask.replace(/\s+/g, ' ').trim()) ? ownAsk.kind : null;
   if (own && APPROVAL_KINDS.has(own)) return { kind: own, why: 'the kind its own ask of the user named' };
   for (const t of texts) {
@@ -68,13 +68,13 @@ export function holdKind(owed: Pick<TaskOwed, 'items' | 'ask' | 'kind'>): OwedKi
   return OWED_KIND_UNKNOWN;
 }
 
-/** The kind a hold written again with the same items keeps: a kind only he approves found now wins (pure). */
+/** The kind a hold written again with the same items keeps: a kind only the user approves found now wins (pure). */
 export function keptHoldKind(stored: Pick<TaskOwed, 'kind' | 'kind_why'>, now: { kind: OwedKind; why: string }): Pick<TaskOwed, 'kind' | 'kind_why'> {
   if (stored.kind && (APPROVAL_KINDS.has(stored.kind) || !APPROVAL_KINDS.has(now.kind))) return { kind: stored.kind, ...(stored.kind_why ? { kind_why: stored.kind_why } : {}) };
   return { kind: now.kind, kind_why: now.why };
 }
 
-/** Whether settling the hold in the user's place needs his own words (pure). */
+/** Whether settling the hold in the user's place needs the user's own words (pure). */
 export function holdNeedsUsersWords(owed: Pick<TaskOwed, 'items' | 'ask' | 'kind'>, askMe: boolean): boolean {
   const kind = holdKind(owed);
   return kind === OWED_KIND_UNKNOWN || needsUsersWords(kind, askMe);

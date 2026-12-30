@@ -2,14 +2,14 @@
  * The related-tasks check's second leg (related-open-tasks.ts): tasks search finds BY MEANING for a
  * new task a lead or Main is about to create, open ones and ones finished lately.
  *
- * Why (2026-11-17): a task that already owns the work has to be recognized by its content, whatever
+ * Why: a task that already owns the work has to be recognized by its content, whatever
  * its title says. The first leg ranks open titles by shared words, so it never sees an owner titled in
- * another language (an English-titled "Irrigation Contract Renewal" for a new task about the same
- * garden's watering, written in Chinese) or a finished task whose delivered work regressed (four of the week's missed owners were
- * COMPLETE). Search matches meaning across languages and covers finished tasks.
+ * another language (an English-titled "Lighthouse Model Lamp" for a new task about the same model's
+ * light, written in Chinese) or a finished (COMPLETE) task whose delivered work regressed. Search
+ * matches meaning across languages and covers finished tasks.
  *
- * Its scores do not tell an owner from a neighbour (measured 2026-11-17 on the real board: unrelated
- * tasks scored 0.86 to 0.96 beside an owner at 0.92, and one owner ranked 11th), so nothing here is
+ * Its scores do not tell an owner from a neighbour (an unrelated task can score as high as the owner
+ * or higher, and an owner can rank below several unrelated tasks), so nothing here is
  * judged by score: the few best rows are SHOWN, each with its deliverable, first request and latest
  * report, and the creator decides by meaning. That is why only a lead or Main meets it: a dispatcher
  * creates a few tasks a day and owes this look on each; a worker's subtask (a reviewer, a split) is

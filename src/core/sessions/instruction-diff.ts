@@ -8,17 +8,17 @@
  * orgInstructionsLine) is a head line ending with BLOCK_LEAD's words, which name
  * its version once, then its lines up to the next blank line (`versionedBlock`).
  * Every save makes a new version, so comparing them as plain lines re-sent the whole block
- * for a one-line change (2026-10-30: a one-line USER.md save sent its 4.9 KB to
- * about 25 live sessions). A block is compared by its untagged words against the
+ * for a one-line change (a one-line USER.md save would send all of it to
+ * every live session). A block is compared by its untagged words against the
  * version the session holds: only the new or reworded lines are told, with the
  * lines that were removed; a session that never had the block gets it whole.
- * A change is never sent as the whole block (2026-11-03: a save that reworded 10
- * of 27 lines went whole, 5 to 6 KB, to every live session). A reworded line is
- * told once, as its new wording, never also as removed (2026-11-11: three saves
- * that each reworded 8 to 10 lines to stay under the USER.md budget sent every one
+ * A change is never sent as the whole block (a save that rewords some
+ * of its lines would otherwise go whole to every live session). A reworded line is
+ * told once, as its new wording, never also as removed (a save
+ * that rewords lines to stay under the USER.md budget would otherwise send each one
  * twice, its new wording and again under "Removed"), and a renamed sub-heading
- * leaves the lines under it unchanged (the same night, "## Standing rules (agents
- * keep asking these)" became "## Standing rules" and all its lines went out again).
+ * leaves the lines under it unchanged ("## Shelf rules (readers
+ * keep asking these)" becoming "## Shelf rules" must not send all its lines again).
  * Any changed line, a rule or a block line alike, is told as the sentences that now hold in it, each
  * with its author's reason and never beside its old wording (line-edit.ts), whenever that is shorter
  * than the line (2026-11-20: the Threads rules, one 6 KB line, went whole to every session four times
@@ -441,8 +441,8 @@ function underRenamedHeadings(had: Keyed[], now: Keyed[], wording: Wording): { h
   const fresh = now.filter((l) => opensSection(l.word) && !hadHeads.has(headKey(l)));
   if (!gone.length || !fresh.length) return { had, renamed: new Map() };
   // Paired by the heading's words, or by the lines under it: most of them kept word for word under the
-  // new one (2026-12-09: "## How to Respond to Evan" renamed "## Responding" shares no word, and its
-  // nine unchanged lines went to every session as new, and again as removed).
+  // new one ("## How to Label the Shelves" renamed "## Labelling" shares no word, and its
+  // unchanged lines would go to every session as new, and again as removed).
   const under = (ls: Keyed[], h: Keyed) => ls.filter((l) => l.section === h.word && (l.author ?? '') === (h.author ?? '')).map((l) => l.word);
   const linesScore = (a: Keyed, b: Keyed): number | null => {
     const was = under(had, a);

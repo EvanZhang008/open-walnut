@@ -317,7 +317,7 @@ export class SessionStopCoordinator {
    * fenced by it, and a later one it holds is newer than ours. Never with no stop of ours (the
    * host's could be a person's Stop this server never heard of, after rows it still holds), while
    * one is pending, when the host's stop is the newer, or when the fence moved since `sent`.
-   * 2026-12-16 (task 4202e9c9): three completion stops were refused by the host, each left a failed
+   * 2026-12-16: three completion stops were refused by the host, each left a failed
    * stop of a new id on the record, and every send after was refused for hours.
    */
   adoptHostFence(sid: string, sent: string | null, host: { id: string; atMs: number }): Promise<boolean> {

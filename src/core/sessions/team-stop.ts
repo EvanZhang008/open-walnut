@@ -1,7 +1,7 @@
 /**
- * Stop the whole team in one step (2026-10-28, the Grok Bot study, borrow point g: a stop has to
- * reach everyone who took the work over; stopping a lead left the workers it had started running,
- * and their triggers started them again an hour later).
+ * Stop the whole team in one step. A stop has to reach everyone who took the work over: stopping
+ * only a lead would leave the workers it started running, and their triggers would start them
+ * again later.
  *
  * `stopTeam(root)` walks the open tasks under `root` (every level, the root itself too unless
  * left out) and for each one turns off everything that would start it again by itself: its
@@ -219,8 +219,8 @@ export interface WakeSources {
 
 /**
  * What would start the task (and with `team`, every open task under it) again by itself.
- * 2026-10-29: to quiet a team during the user's meeting, Main read the whole routine list to find
- * the 3 triggers and 1 routine aimed at it (trigger_list task / team_stop sessions:"keep").
+ * Quieting a team for a while needs exactly the triggers and routines aimed at it, without reading
+ * the whole routine list (trigger_list task / team_stop sessions:"keep").
  */
 export async function wakeSourcesOf(rootRef: string, opts: { team?: boolean } = {}): Promise<WakeSources> {
   const { getTask, listTasks } = await import('../task-manager.js');

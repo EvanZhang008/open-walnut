@@ -1,8 +1,7 @@
 /**
  * Where held notices wait (held-notices.ts): in memory AND on disk, so a restart never drops what
- * still waits for a session's next message (2026-11-21: three task_send wake=false notes from a lead
- * to one task, held in memory only, were lost to deploys within minutes, nobody was told, and
- * op_result kept answering "applied, delivery held").
+ * still waits for a session's next message. Held in memory only, a task_send wake=false note would be
+ * lost at a restart with nobody told, while op_result kept answering "applied, delivery held".
  *
  * WALNUT_HOME/cache/held-notices.json (cache/: git sync leaves it out, it is queue state):
  *   { version: 1,
@@ -18,7 +17,7 @@
  * kept FATE_KEEP_MS for op_result. A folded notice's render function is not stored: the next part
  * held under its key renders every part again, restored ones included.
  *
- * A task's own note is never lost (2026-11-23): every message must survive, whenever it is sent, and
+ * A task's own note is never lost: every message must survive, whenever it is sent, and
  * a delivery that errors is retried until it succeeds. A part marked `whole` (session-send-core.ts sets it when the sender is a
  * session) is never pushed out by FOLD_PARTS_MAX and never expires by age: it waits until its
  * target's next message, follows the target's session when that changes, and only when the target
@@ -199,12 +198,10 @@ export function quietWatched(key: string, part: unknown): boolean {
 /**
  * Does this held part go out on its own once its rule falls due (batchDue): a batched notice
  * (PartMeta.batch, org/direction-notice.ts) by its own rule, and a quiet note a session or a script
- * sent by QUIET_NOTE_BATCH (since 2026-12-11: after 15 minutes, or once 10 are held, whichever is
- * first; on 12-10 eight such notes to an idle task waited up to 21 hours, one saying "offsite tomorrow
- * 9am"). Before, from 2026-12-08 (the CEO node: seven turns in one night, each a note sent alone past
- * its one-hour max hold), no note ever went alone. Walnut's own wake=false notes (a title change) go
- * by the same rule since 2026-12-13 (the VP, from the daily audit: three waited 173 to 257 minutes;
- * a held note is a held note). Never a sender's tell, nor a riding status notice: they ride.
+ * sent by QUIET_NOTE_BATCH (after 15 minutes, or once 10 are held, whichever is first). Without this
+ * rule a note to an idle task could wait until it is out of date; the batch keeps each note from
+ * costing a turn of its own. Walnut's own wake=false notes (a title change) go by the same rule: a
+ * held note is a held note. Never a sender's tell, nor a riding status notice: they ride.
  */
 export function goesAlone(key: string, part: unknown): boolean {
   void part;

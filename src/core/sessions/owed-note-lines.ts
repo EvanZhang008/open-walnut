@@ -1,13 +1,12 @@
 /**
  * A refused close makes the user no Needs you out of its task's own note lines
  * (docs/reference/user-status.md, "Only his own kinds").
- * 2026-12-18: a peer's close of a task was held because its note still had a "[TODO] You:" line done a
- * month before; the hold (owed-to-user.ts) put it on his Needs you, and a second close wrote it again.
- * No agent said the line is his, and a note line can be long done.
+ * A note can keep an open "[TODO] You:" line that is long done, and no agent said the line is his. If the
+ * hold (owed-to-user.ts) put such a line on his Needs you, every further close would write it again.
  *
  * With an open lead above the task, such a hold (`owed.fromNote`) answers its closer as a lead's does: Partial, the phase kept, never his
- * Needs you. What keeps the 2026-11-02 protection (a real "You: resubmit the form" line is never read as
- * done) is here, enforced by the server: only a task that stands above it, or the person, settles it, and
+ * Needs you. The protection that an open "You: repaint the shed" line is never read as done
+ * is kept here, enforced by the server: only a task that stands above it, or the person, settles it, and
  * the first lead above it with a live session is told once, so a real line reaches someone who decides
  * whether to put it before him through a door that names its kind (org/user-kind.ts).
  */
@@ -24,7 +23,7 @@ export function noteLinesOnly(items: ReadonlyArray<{ source: string }>, held: Ta
 /**
  * Whether `callerTaskId` may settle the task's open note-lines hold: a task standing above it (the rule
  * answers_ask and a lead's close use, ask-answer.ts standsAbove). Its own session and a peer may not:
- * they misread a line as done, and only the lead decides that it is (2026-12-18 review).
+ * they misread a line as done, and only the lead decides that it is.
  */
 export async function maySettleNoteHold(task: Task, callerTaskId: string): Promise<boolean> {
   if (callerTaskId === task.id) return false;

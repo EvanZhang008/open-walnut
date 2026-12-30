@@ -330,8 +330,8 @@ export async function targetAtWork(
 /**
  * When the target of a request parked itself until (WAITING with a wait_until later than `now`),
  * in ms; null otherwise. Only once the ask reached it (stillReached): it read the ask and chose to
- * wait for that time, so nothing is owed before it (2026-11-23: "Waiting: can only file the ticket
- * at 9 am Seattle" read as no reply). An ask that never reached it is the undelivered notice's.
+ * wait for that time, so nothing is owed before it and the wait must not read as no reply.
+ * An ask that never reached it is the undelivered notice's.
  * Never throws: unknown is no clock.
  */
 export async function targetWaitsUntil(
@@ -956,8 +956,7 @@ export function targetSignSince(f: TargetFacts): TargetSign | null {
 }
 
 /**
- * The safety net under a start or a send (2026-11-06, the user: "if a task has not updated for a
- * while, the VP gets a notification and checks it; best is that it never happens"): a pending
+ * The safety net under a start or a send, so a stalled target never goes unnoticed: a pending
  * request whose target task shows nothing for SILENT_AFTER_MS since the ask (no session of it,
  * or one that is not in a turn and has not been active since) tells its asker once, waking it.
  * A target that runs, or ran since, is working; its own end of turn answers for it.
@@ -984,7 +983,7 @@ export async function remindSilent(now = Date.now()): Promise<number> {
     const session = sid ? await getSessionByClaudeId(sid).catch(() => null) : null;
     const asked = Date.parse(r.createdAt);
     // Working: any sign since the ask (TARGET_SIGNS). Not lastActiveAt: a status write moves it
-    // (review round 6, Sol: a spawn timeout's error write read as work).
+    // (a spawn timeout's error write would read as work).
     const facts: TargetFacts = {
       since: asked,
       inTurn: session?.process_status === 'running' ? runner?.isInTurn(session.claudeSessionId) ?? null : false,

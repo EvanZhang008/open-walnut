@@ -2,9 +2,9 @@
  * Short titles for the tasks a SESSION files.
  *
  * A model calling task_create tends to put the whole brief in the title
- * ("<ticket> mitigation: mark the leaked test consumer configs in both gamma
- * tables and request a quota of 2000 in both cells", 2026-09-30: a board row
- * nobody could scan). Walnut's own titles are a few words: a session title
+ * ("Garden plan: sort the seed list by sowing month, water the beds and repaint
+ * the shed before the first frost"), which makes a board row that is hard to
+ * scan. Walnut's own titles are a few words: a session title
  * names its specific subject in 2-6 words (session-title-backend.ts), a fork
  * label is 2-4 (fork-title.ts). The op description asks the model for the same;
  * this module is the brake behind that ask, so the board never depends on the
@@ -34,7 +34,7 @@ import { log } from '../../logging/index.js';
 export const SESSION_TITLE_MAX = 60;
 
 /** The head of a title ends at the first of these when what precedes is a title
- *  of its own ("<ticket> mitigation: mark ..." → "<ticket> mitigation"). */
+ *  of its own ("Garden plan: sort ..." → "Garden plan"). */
 const HEAD_BREAKS = [': ', ' - ', ' – ', ' — ', '. ', '; ', '：', '。', '；'];
 /** A head this short is a label, not a title ("Fix: ...", "Task: ..."). */
 const MIN_HEAD = 8;

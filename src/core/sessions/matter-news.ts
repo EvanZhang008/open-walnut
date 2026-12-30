@@ -1,9 +1,8 @@
 /**
  * Another team's news on the matter of an open ask, brought to the task that asks (ask-matter.ts).
  *
- * 2026-11-18: a triage leader's letter asked the user to switch a region's traffic back by hand;
- * the task imported for that alarm, in another project, then reported the automatic switch back
- * done. Nothing told the leader, so its letter kept asking the user to act. Each pass of the
+ * A task in another project can report done the very thing an open ask wants the user to do by hand.
+ * The asker must hear of it, or its ask keeps the user acting on a settled matter. Each pass of the
  * re-check clock (needs-recheck.ts): a task whose ask of the user is open (its own status question,
  * or a decision letter it sent) gets ONE note per other team's task that said something on the same
  * matter after the ask was made (same-ask-tree.ts matterReportsOf): read it, and withdraw, settle or

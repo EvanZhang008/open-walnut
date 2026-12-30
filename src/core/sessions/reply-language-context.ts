@@ -1,7 +1,6 @@
 /**
- * The user's Reply language setting as a line of every session's system prompt (since 2026-11-06;
- * before that it rode messages as a hint, every message for a while, with a correction line in a
- * language of Walnut's own). It is a standing rule, so it lives where rules
+ * The user's Reply language setting as a line of every session's system prompt, not a hint on each
+ * message. It is a standing rule, so it lives where rules
  * live: the prompt, and a change reaches a running session as a changed default instruction
  * (instruction-notice.ts). Empty setting, no line, so a fresh install says nothing about language.
  *
@@ -85,24 +84,22 @@ export function currentReplyLanguage(): string | null {
 /**
  * The prompt's block, or '' while the setting is empty. A versioned block (instruction-diff.ts), not
  * a plain line: a running session hears a new language, one set back to an earlier one, and a
- * cleared setting ("gone"), and a block of his own words waits only the short gap (instruction-held.ts). A plain line was told only
- * when new, so a cleared or restored setting never reached it.
+ * cleared setting ("gone"), and a block of the user's own words waits only the short gap (instruction-held.ts). A plain line is told only
+ * when new, so a cleared or restored setting would never reach it.
  */
 export function replyLanguageLine(text: string | null): string {
   if (!text?.trim()) return ''
   const version = `v${createHash('sha1').update(text).digest('hex').slice(0, 8)}`
-  // 2026-12-02: 79% of progress lines were in English though this named them; it now says when they are written.
+  // Naming progress lines is not enough for them to follow the setting, so the text also says when they are written.
   return versionedBlock(`Reply language, the user's setting (${version}): it covers every line the user reads, from the first word of `
     + 'the turn: the short line before each tool call too, and what you send to other tasks (task_send, org_send, a reply): the user reads those chats too.',
   version, text.split('\n').map((l) => l.trim()).join('\n'))
 }
 
 /*
- * Tried and dropped, 2026-12-13/14 (Walnut VP: replies written in English first, then sent back by the
- * turn-end check): 247 of 253 sent-back turns with thinking had thought in English, so half the tasks
- * by id got one more sentence here ("Write it in that language even when what you read ... or your own
- * thinking is in another; think in it too."). Over 24 h of real use both halves missed 5.7% of judged
- * turns (72 of 1,254 without it, 52 of 906 with it): the sentence changed nothing, so it is not said.
+ * Deliberately not said here: a sentence asking the model to write, and think, in the reply language
+ * even when what it reads or its own thinking is in another. It does not lower the share of replies
+ * the turn-end check sends back, so it would only make the prompt longer.
  */
 
 /** The last Approvals switch read, for the sync prompt builders (true until one is read: ask). */
@@ -112,11 +109,11 @@ export function currentApprovalsAsk(): boolean {
 }
 
 /**
- * The prompt's line while approvals are off (2026-11-12: off is the default, because sessions were
- * held up waiting for the user's yes on posts and other steps). The switch
- * changes what Walnut stops, never whose decision a step is (2026-11-17, approval-kinds.ts: a VP
- * read the old "an outward message is not the user's decision now" and signed the user up for a
- * team event in the user's name). On: no line, the charter as it is.
+ * The prompt's line while approvals are off (off is the default, so sessions are not held up
+ * waiting for the user's yes on posts and other steps). The switch
+ * changes what Walnut stops, never whose decision a step is (approval-kinds.ts): the line says so
+ * outright, or a session could take the switch as leave to make a commitment in the user's name.
+ * On: no line, the charter as it is.
  */
 export function approvalsLine(ask: boolean): string {
   if (ask) return ''
@@ -135,9 +132,8 @@ export function currentRealUseWatch(): boolean {
 }
 
 /**
- * The prompt's rule while the real-use watch is on (2026-11-21, after a tool's answer was cut three
- * times in one day: finishing the task is not enough, a change that ships must also be watched for
- * how it behaves in real use). Off: no line.
+ * The prompt's rule while the real-use watch is on: finishing the task is not enough, a change that
+ * ships must also be watched for how it behaves in real use. Off: no line.
  */
 export function realUseLine(on: boolean): string {
   if (!on) return ''
@@ -168,8 +164,8 @@ export function currentOutwardLanguage(): OutwardSetting | null {
 
 /**
  * The prompt's block for words other people read, or '' while the setting names no language. A
- * versioned block, as the reply language's: a running session hears a change. 2026-11-22: a session
- * wrote a ticket's closing note in the user's language, the only language its prompt named.
+ * versioned block, as the reply language's: a running session hears a change. Without it the prompt
+ * names only the user's language, and a session may use that for words other people read.
  */
 export function outwardLanguageLine(s: OutwardSetting | null): string {
   if (!s) return ''

@@ -2,12 +2,11 @@
  * The user's messages in a task's own chat that the task still owes an answer, as Walnut's own
  * record (user-asks.ts keeps the file). Pure.
  *
- * 2026-11-03, the user, after a worker said "I'll check first, then get back to you" to his
- * question, was compacted twice, and never answered: "why do you miss things? I find that unforgivable" (his words, translated).
- * Only Main and the VPs filed his messages (org Threads); a worker's chat kept them only in its
- * transcript and in its own compaction summary, which dropped the question. A lead's team note
- * counted it answered because the worker's turn ended after it (team-asks.ts answeredUserAsks),
- * and the readback after a compaction never named it.
+ * A worker that promises to check and get back must still owe the answer after any number of
+ * compactions. Org Threads file messages only for Main and the VPs; a worker's chat has them only
+ * in its transcript and in its own compaction summary, which can drop a question. The end of a
+ * worker's turn does not prove an answer either (team-asks.ts answeredUserAsks), so the open asks
+ * are recorded here, where the readback after a compaction can name them.
  *
  *   filed      every message a person typed into a task's chat (or the note of a letter answer)
  *   judged     at each turn end the status question lists the open ones and asks which are still
@@ -77,7 +76,7 @@ export function filedCount(file: UserAsksFile): number {
 
 /**
  * A pasted design or log is his words too: the record keeps it whole. It was 2,000, with nothing saying a
- * message was cut (2026-12-23: a pasted design of 2,050 lost its last line here; user-words-readback.ts).
+ * message was cut (a long pasted text must not lose its last line here; user-words-readback.ts).
  */
 export const ASK_TEXT_MAX = 20_000;
 /** Open asks kept; the oldest past this is closed as expired. */
@@ -86,17 +85,17 @@ export const OPEN_MAX = 15;
 export const OPEN_TTL_MS = 7 * 24 * 3600_000;
 /**
  * A closed ask is kept this long, then dropped. A month, not the readback's two days: search finds a
- * task by his own words in it (personWordsText), and the transcript cannot. 2026-11-18 the user could
- * not find the task he had worked a stack rollback in the day before: its 484 MB transcript was
- * indexed from its last 4 MB (five hours of trigger traffic), and its title never named the work.
+ * task by the user's own words in it (personWordsText), and the transcript cannot be relied on for
+ * that: a very large one is indexed only from its last 4 MB, which can be all trigger traffic, and
+ * the task's title may not name the work.
  */
 export const CLOSED_KEEP_MS = 30 * 24 * 3600_000;
-/** Enough for a night's conversation (2026-11-03: 48 messages in 12 hours) to be read back after a compaction. */
+/** Enough for a long conversation to be read back after a compaction. */
 export const CLOSED_MAX = 80;
 /**
  * What he wrote this recently is kept past CLOSED_MAX: the lead reads his day from here in the evening
- * (org/reflection/day-words.ts). 2026-12-28, by voice: 82 messages to one task in two hours, and the hours
- * before them were gone from the day the lead was given.
+ * (org/reflection/day-words.ts). Many short messages to one task, as voice input
+ * produces, would otherwise push the earlier hours out of the day the lead is given.
  */
 export const RECENT_KEEP_MS = 7 * 24 * 3600_000;
 /** Bounds against a runaway sender, past any week he has written: the whole file is written on each message. */

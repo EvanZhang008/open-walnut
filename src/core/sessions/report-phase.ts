@@ -17,7 +17,7 @@
  *   done         unchanged    handed back; with a leader its status reads that the lead checks and
  *                             closes it (user-status.ts LEAD_CLOSE_WAIT), never parked for that lead
  *
- * Main and a lead never move to NEED_ACTION (Needs you is only ever an individual task, 2026-10-31):
+ * Main and a lead never move to NEED_ACTION (Needs you is only ever an individual task):
  * a turn of theirs that asks the user keeps its question in their chat, and Main otherwise stays as it
  * is (waiting on the user's next message or its teams' news). A WAITING it is moved to gets the default clock
  * (prepareRawUpdate), so a task its leader never picks up still comes back.
@@ -75,16 +75,15 @@ function individualPhase(
   armed: boolean | 'unknown', onUser: boolean,
 ): TaskPhase | null {
   if (onUser) return 'NEED_ACTION';
-  // Its own build, test run, CI run, deploy or land is its work going on, never a wait (decided
-  // 2026-11-18): Waiting is kept for tasks blocked on something outside their own work.
+  // Its own build, test run, CI run, deploy or land is its work going on, never a wait:
+  // Waiting is kept for tasks blocked on something outside their own work.
   if (report.state === 'waiting' && report.waiting_kind === 'own') return alive ? 'IN_PROGRESS' : null;
   switch (report.state) {
     case 'working': return alive ? 'IN_PROGRESS' : null;
     // A turn that answered the user's message is theirs to read first, whatever the task waits on
-    // next (2026-10-31: a walkthrough the user had requested left their list before they finished
-    // reading it, because the task also waited on a CR approval).
+    // next: moving it to WAITING would take the answer off their list before they have read it.
     case 'waiting': if (report.answered_person) return 'NEED_ACTION';
-      // A wait it cannot show is outside is the user's (2026-10-30: "the meeting notes" read as "other").
+      // A wait it cannot show is outside is the user's (a vague one can be read as "other").
       return reportNamesOutsideWait(report, task) || armed !== false ? 'WAITING' : 'NEED_ACTION';
     // Finished: it stays where its turn left it (handed back), and its status reads that its lead
     // checks and closes it (user-status.ts LEAD_CLOSE_WAIT). Walnut never parks it for that lead.
@@ -178,9 +177,9 @@ export async function applyReportPhase(
   const { readMarkerForPhase } = await import('../phase.js');
   // leaveHeld: the turn's own report is the session machine's exit from a wait (reportMayMovePhase
   // lets a parked task out only for a stop on the user). Without it the raw write's held-phase
-  // guard, which keeps a sync pull from waking a WAITING task, dropped the phase and kept the rest,
-  // so the call read as moved while the ask stayed under Waiting (2026-11-16: a lead's review of
-  // three draft CRs sat there for hours). The stored phase is what counts, not `changed`.
+  // guard, which keeps a sync pull from waking a WAITING task, drops the phase and keeps the rest,
+  // so the call would read as moved while the ask stayed under Waiting, out of the user's sight.
+  // The stored phase is what counts, not `changed`.
   // byReport: the move is this report's own, so it never makes the report stale however late it lands.
   const res = await updateTaskRaw(taskId, { phase: next, ...readMarkerForPhase(next) }, {
     emitEvent: true, push: true, source: 'status-report', leaveHeld: true, byReport: report, ...(asksUser === false ? { asksUser } : {}),

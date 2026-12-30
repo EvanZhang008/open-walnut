@@ -362,8 +362,8 @@ export function missingKeyOf(message: string | undefined): string | undefined {
  * work.
  *
  * `hostNames` are the user's own words for the host (alias, label, hostname,
- * user): the failure text embeds them ("Connection to nodedev failed …"), and a
- * name like `nodedev` or `bun-box` must not read as a runtime problem, so the
+ * user): the failure text embeds them ("Connection to node-box failed …"), and a
+ * name like `node-box` or `bun-box` must not read as a runtime problem, so the
  * ssh patterns read the text with every name blanked out. Walnut's own
  * sentences are read before that, on the text as written; there a name only
  * disqualifies an occurrence that lies wholly inside it (a host labelled

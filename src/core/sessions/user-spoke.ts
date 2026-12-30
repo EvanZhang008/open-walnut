@@ -1,8 +1,7 @@
 /**
- * The user's own words in a task, read before anyone settles its ask in his place (2026-11-07,
- * Main's reflection, two real cases: Main answered "local only" to a task where the user had just
- * written "submit the cr", and "go ahead, stop asking" to one where he had written "discuss before
- * doing"; nothing showed Main his words).
+ * The user's own words in a task, read before anyone settles its ask in his place: without them, a
+ * caller can give an answer that contradicts a message already in that task (for example, an answer
+ * that picks blue shelf labels when a message there picks green ones).
  *
  * A lead, VP or Main that answers a task's ask (task_send answers_ask) or rewrites its Needs you line
  * (task_report_set) is shown what he wrote in that task: every message since the task began asking
@@ -108,7 +107,7 @@ const plain = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\
 
 /**
  * His messages since the ask that `userWords` does not pass back: each one's opening must be in it,
- * case, width, punctuation and spacing aside ("提交CR" and "提交 CR" are one), and a short one as
+ * case, width, punctuation and spacing aside ("打印A4" and "打印 A4" are one), and a short one as
  * whole words ("ok" is not in "took"). Pure.
  */
 export function wordsNotPassedBack(said: UserSaid, userWords: string | undefined): SpokenWord[] {
@@ -141,8 +140,9 @@ export function passesBack(w: SpokenWord, userWords: string | undefined): boolea
 /**
  * Whether the message `w` is where the words `userWords` quotes come from: it passes the message
  * back, or a quoted part of it (or the whole) makes up at least half of the message. A newer message
- * that only mentions the old words ("I changed my mind about no audits: send it") is no source
- * (2026-11-09 review), so it can never move the quote's time past itself. Pure.
+ * that only mentions the old words (for the quote "green labels", a longer message that contains
+ * "green labels" and then picks blue ones) is no source, so it can never move the quote's time past
+ * itself. Pure.
  */
 export function quotesWord(w: SpokenWord, userWords: string): boolean {
   if (!plain(w.text)) return false;
@@ -152,9 +152,9 @@ export function quotesWord(w: SpokenWord, userWords: string): boolean {
 }
 
 /**
- * His messages in the task newer than the words a caller acts on (2026-11-08, the Personal VP's
- * reflection: it answered an ask on his "no inspection" of the day before, and in the task he had
- * since asked for that very email). `inTask`: his messages in the task and in each teammate folded
+ * His messages in the task newer than the words a caller acts on: an older quote must not settle an
+ * ask when he has since written something else in the task.
+ * `inTask`: his messages in the task and in each teammate folded
  * under it, the words that win; `pool`: where else the quote may come from (the caller's own chat or
  * Threads). The EARLIEST message the quote comes from places it: words he repeated later never hide
  * what he wrote between. Placed nowhere, his messages in the task of the last UNPLACED_QUOTE_MS (his
@@ -174,7 +174,7 @@ export function wordsAfterQuote(
   return { quotedAt: null, after: sorted.filter((w) => nowMs - Date.parse(w.at) <= UNPLACED_QUOTE_MS).slice(-LAST_WORDS_SHOWN) };
 }
 
-/** His words as one line each: `2026-11-07 16:10 UTC: "submit the cr"`. Pure. */
+/** His words as one line each: `2026-01-01 09:00 UTC: "water the beds"`. Pure. */
 export function quoteWords(words: readonly SpokenWord[]): string {
   return words.map((w) => `${stamp(w.at)}: "${cutQuote(w.text.replace(/\s+/g, ' ').trim(), WORD_CHARS) || '(a picture)'}"`).join('; ');
 }
@@ -331,13 +331,13 @@ export type UsersWordsCheck =
   | { ok: true; word: SpokenWord; where: string }
   | { ok: false; refusal: string };
 
-/** Under this many characters a quote must be his whole message ("ok", "no", "cahneg"). */
+/** Under this many characters a quote must be his whole message ("ok", "no", "watre"). */
 const WHOLE_QUOTE = 12;
 
 /**
  * Whether `userWords` quotes his message `w` itself, the other way round from passesBack: the words
  * (or a part in quotation marks) are his message, or most of it, never a message of his inside a
- * longer line ("no" inside "no problem, buy it"; 2026-11-17 review). Pure.
+ * longer line ("no" inside "no problem, water it"). Pure.
  */
 export function quotesHisMessage(w: SpokenWord, userWords: string): boolean {
   const msg = plain(w.text).replace(/ /g, '');
@@ -352,9 +352,9 @@ function quoteParts(userWords: string): string[] {
 }
 
 /**
- * As quotesHisMessage, or the words are one whole sentence of his message, as he wrote it (typos
- * kept), of at least WHOLE_QUOTE characters: a standing "ask me before you close the task." inside
- * a longer brief of his (2026-12-13). For the words an ask cites as his only (org/cited-words.ts),
+ * As quotesHisMessage, or the words are one whole sentence of the message, exactly as typed (typos
+ * kept), of at least WHOLE_QUOTE characters: for example, "The lighthouse model has a red roof." as
+ * one sentence of a longer message. For the words an ask cites as his only (org/cited-words.ts),
  * where letting a quote through puts the ask on him, the safe side. Pure.
  */
 export function quotesHisSentence(w: SpokenWord, userWords: string): boolean {
@@ -384,9 +384,8 @@ async function hisWordsAbout(
 
 /**
  * An ask only the user approves (spending, credentials...) answered in his place stands on his own
- * words, checked in Walnut's record rather than taken on trust (2026-11-17, the Personal VP's
- * reflection: the user answered "cahneg" in its thread on whether to change a portal password, and
- * answers_ask refused his own word as too short, so the ask stayed on his Needs you). `userWords`
+ * words, checked in Walnut's record rather than taken on trust. A short or misspelled answer of his
+ * must pass too, or an ask he already answered stays on his Needs you. `userWords`
  * must quote one message he wrote after `askSince` (when this decision was put to him; null: within
  * UNPLACED_QUOTE_MS): in the task's chat (or a teammate's whose same ask is folded under it), in the
  * caller's own chat when it is no Org node, or in a thread linked to the task on any Org node. A
