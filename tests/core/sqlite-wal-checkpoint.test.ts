@@ -278,7 +278,8 @@ describe('WAL checkpoints off the event loop', () => {
     const groups = await walCopyGroups(file, 0, frames, pageSize)
     expect(groups).toBeGreaterThan(0)
     expect(groups).toBeLessThanOrEqual(3)
-    const mine = () => diskWritesSince().find((r) => r.kind.endsWith('store.sqlite'))?.bytes ?? 0
+    // The WAL's bytes and the copies are named apart; the two together are the file's.
+    const mine = () => diskWritesSince().filter((r) => /store\.sqlite(-copy)?$/.test(r.kind)).reduce((n, r) => n + r.bytes, 0)
     const walOnly = mine()
     const before = walCheckpointStats().runs
     await checkpointRound()
@@ -291,6 +292,7 @@ describe('WAL checkpoints off the event loop', () => {
     expect(copy).toBeGreaterThan(0)
     expect(copy).toBeLessThanOrEqual((groups as number) * VM_PAGE_BYTES)
     expect(copy % VM_PAGE_BYTES).toBe(0)
+    expect(diskWritesSince().find((r) => r.kind.endsWith('store.sqlite-copy'))?.bytes).toBe(copy)
   })
 
   it('the page numbers are read across the wal-index\'s blocks (4062 frames in the first, 4096 after)', async () => {

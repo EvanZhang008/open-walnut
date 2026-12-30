@@ -452,7 +452,8 @@ async function oneRound(): Promise<void> {
           s.ownCopied += copied
           const share = Math.min(1, copied / frames)
           // Pages unreadable: each copied frame at a page, as before.
-          noteDiskWrite(file, groups !== null ? Math.round(groups * share) * groupBytes(counters.pageSize) : copied * counters.pageSize)
+          // Named apart from the WAL's own bytes: what a wider gap would save is in this one alone.
+          noteDiskWrite(`${file}-copy`, groups !== null ? Math.round(groups * share) * groupBytes(counters.pageSize) : copied * counters.pageSize)
         }
         stats.maxMs = Math.max(stats.maxMs, r.ms ?? 0)
         if ((r.ms ?? 0) >= SLOW_CHECKPOINT_MS) log.web.info('sqlite: a WAL checkpoint ran long, off the loop', { file, ms: Math.round(r.ms ?? 0), frames: r.log, checkpointed: r.checkpointed })
