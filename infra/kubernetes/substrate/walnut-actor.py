@@ -6,7 +6,7 @@ POST /invite, once, before the host has joined. Substrate's router lets only its
 identity reach this port. A TERM means the worker is going away and the control plane has to
 suspend this actor; a process that exits cannot be suspended, so TERM is only recorded.
 """
-import http.server, json, os, signal, subprocess, sys, threading
+import http.server, json, os, signal, socket, ssl, subprocess, threading, time, urllib.parse
 
 INVITE = "/etc/walnut-join/invite"
 ENTRYPOINT = "/usr/local/bin/walnut-pod-entrypoint"
@@ -14,10 +14,29 @@ state = {"terminating": False, "started": False}
 lock = threading.Lock()
 
 
-def start():
-    child = subprocess.Popen([ENTRYPOINT])
+def wait_for_network(invite):
+    """The join tries its link once, and a new actor's first connections can be refused for a moment."""
+    host = urllib.parse.urlsplit(invite).hostname or "github.com"
+    end = time.monotonic() + 90
+    while time.monotonic() < end:
+        try:
+            with socket.create_connection((host, 443), timeout=5) as raw:
+                with ssl.create_default_context().wrap_socket(raw, server_hostname=host):
+                    return
+        except OSError as err:
+            print(f"walnut-actor: {host} is not reachable yet: {err}", flush=True)
+            time.sleep(1)
+
+
+def run(invite):
+    if invite:
+        wait_for_network(invite)
+    os._exit(subprocess.call([ENTRYPOINT]))
+
+
+def start(invite=None):
     state["started"] = True
-    threading.Thread(target=lambda: os._exit(child.wait() or 0), daemon=True).start()
+    threading.Thread(target=run, args=(invite,), daemon=True).start()
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -44,7 +63,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             fd = os.open(INVITE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "wb") as f:
                 f.write(invite)
-            start()
+            start(invite.decode("latin-1").strip())
         self.reply(202, state)
 
     def log_message(self, *args):

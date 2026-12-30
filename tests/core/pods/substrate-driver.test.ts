@@ -4,8 +4,8 @@ import { SubstrateDriver } from '../../../src/pods/substrate-driver.js'
 const MIN = 60_000
 
 /** A Substrate that keeps actors in memory and records what it was asked. */
-function fake(opts: { saveEveryMs?: number; invited?: boolean } = {}) {
-  const actors = new Map<string, { state: string; worker?: string; crash?: string }>()
+function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: boolean } = {}) {
+  const actors = new Map<string, { state: string; worker?: string; crash?: string; stored?: boolean }>()
   const workers = new Map<string, string>([['w1', 'WORKER_STATE_ACTIVE']])
   const calls: string[] = []
   const invites: string[] = []
@@ -16,7 +16,7 @@ function fake(opts: { saveEveryMs?: number; invited?: boolean } = {}) {
   const clock = { t: Date.parse('2030-01-01T00:00:00Z') }
   const ate = async (args: string[], input?: string): Promise<string> => {
     const [verb, kind, name] = args as [string, string, string]
-    if (kind === 'actors') return JSON.stringify({ actors: [...actors].map(([n, a]) => ({ metadata: { name: n, createTime: '2030-01-01T00:00:00Z' }, status: { state: a.state, ...(a.worker ? { workerAssignment: { worker: { name: a.worker } } } : {}), ...(a.crash ? { crash: { message: a.crash } } : {}) } })) })
+    if (kind === 'actors') return JSON.stringify({ actors: [...actors].map(([n, a]) => ({ metadata: { name: n, createTime: '2030-01-01T00:00:00Z' }, status: { state: a.state, snapshots: [{ owner: a.stored ? 'SNAPSHOT_OWNER_ACTOR' : 'SNAPSHOT_OWNER_TAG', durableSnapshot: { state: 'SNAPSHOT_STORAGE_STATE_COMPLETED' } }], ...(a.worker ? { workerAssignment: { worker: { name: a.worker } } } : {}), ...(a.crash ? { crash: { message: a.crash } } : {}) } })) })
     if (kind === 'workers') return JSON.stringify({ workers: [...workers].map(([n, state]) => ({ metadata: { name: n }, status: { state } })) })
     calls.push(`${verb} ${kind} ${name}${args.includes('--mode=sync') ? ' sync' : ''}`)
     if (hold) await new Promise<void>((r) => held.push(r))
@@ -29,11 +29,11 @@ function fake(opts: { saveEveryMs?: number; invited?: boolean } = {}) {
       if (a?.state === 'ACTOR_STATE_CRASHED') throw new Error('crashed: revert it first')
       actors.set(name, { state: 'ACTOR_STATE_RUNNING', worker: [...workers].find(([, s]) => s === 'WORKER_STATE_ACTIVE')?.[0] })
     }
-    if (verb === 'suspend' || verb === 'revert') actors.set(name, { state: 'ACTOR_STATE_SUSPENDED' })
+    if (verb === 'suspend' || verb === 'revert') actors.set(name, { state: 'ACTOR_STATE_SUSPENDED', stored: true })
     return ''
   }
   const start = () => new SubstrateDriver({
-    ate, atespace: 'tasks', template: 'task-1', egressRules: [{ any: 1 }], snapshotGb: 2, saveEveryMs: opts.saveEveryMs ?? 15 * MIN,
+    ate, atespace: 'tasks', template: 'task-1', egressRules: [{ any: 1 }], snapshotGb: 2, saveEveryMs: opts.saveEveryMs ?? 15 * MIN, firstSaveMs: opts.firstSaveMs ?? 5 * MIN,
     notes: { load: async (k) => notes.get(k) ?? null, save: async (k, t) => { notes.set(k, t) } }, log: () => {}, now: () => clock.t,
     sendInvite: async (_actor, invite) => { invites.push(invite); return opts.invited !== true },
   })
@@ -62,7 +62,7 @@ describe('the Substrate backend', () => {
     expect(f.calls).toEqual([])
   })
 
-  it('sleeps with the snapshot in object storage, and wakes', async () => {
+  it('sleeps, and wakes', async () => {
     const f = fake()
     f.actors.set(NAME, { state: 'ACTOR_STATE_RUNNING', worker: 'w1' })
     f.holdCalls()
@@ -71,7 +71,7 @@ describe('the Substrate backend', () => {
     expect((await f.one())?.state).toBe('sleeping')
     f.release(); await f.settle()
     expect((await f.one())?.state).toBe('asleep')
-    expect(f.calls).toEqual([`suspend actor ${NAME} sync`])
+    expect(f.calls).toEqual([`suspend actor ${NAME}`])
     await f.driver.wake(NAME); await f.settle()
     expect((await f.one())?.state).toBe('awake')
   })
@@ -83,13 +83,13 @@ describe('the Substrate backend', () => {
     await f.driver.sleep(NAME)
     await f.driver.wake(NAME)
     await f.settle(); f.release(); await f.settle()
-    expect(f.calls).toEqual([`suspend actor ${NAME} sync`, `resume actor ${NAME}`])
+    expect(f.calls).toEqual([`suspend actor ${NAME}`, `resume actor ${NAME}`])
     expect((await f.one())?.state).toBe('awake')
   })
 
   it('brings a crashed pod back to its last snapshot, awake', async () => {
     const f = fake()
-    f.actors.set(NAME, { state: 'ACTOR_STATE_CRASHED', crash: 'worker pod went away' })
+    f.actors.set(NAME, { state: 'ACTOR_STATE_CRASHED', crash: 'worker pod went away', stored: true })
     expect(await f.one()).toMatchObject({ state: 'crashed', message: 'worker pod went away' })
     await f.driver.recover(NAME); await f.settle()
     expect(f.calls).toEqual([`revert actor ${NAME}`, `resume actor ${NAME}`])
@@ -110,25 +110,61 @@ describe('the Substrate backend', () => {
   })
 
   it('saves an awake pod when its time is up, and calls it awake throughout', async () => {
-    const f = fake({ saveEveryMs: 15 * MIN })
-    f.actors.set(NAME, { state: 'ACTOR_STATE_RUNNING', worker: 'w1' })
-    await f.driver.tick(); await f.settle()
-    f.clock.t += 14 * MIN; await f.driver.tick(); await f.settle()
+    const f = fake({ saveEveryMs: 60 * MIN, firstSaveMs: 5 * MIN })
+    await f.driver.open(NAME, REQ); await f.settle()
+    f.calls.length = 0
+    f.clock.t += 4 * MIN; await f.driver.tick(); await f.settle()
     expect(f.calls).toEqual([])
     f.holdCalls()
     f.clock.t += 2 * MIN; await f.driver.tick(); await f.settle()
     expect((await f.one())?.state).toBe('awake')
     f.release(); await f.settle()
-    expect(f.calls).toEqual([`suspend actor ${NAME} sync`, `resume actor ${NAME}`])
-    await f.driver.tick(); await f.settle()
+    expect(f.calls).toEqual([`suspend actor ${NAME}`, `resume actor ${NAME}`])
+    f.clock.t += 59 * MIN; await f.driver.tick(); await f.settle()
     expect(f.calls).toHaveLength(2)
+    f.clock.t += 2 * MIN; await f.driver.tick(); await f.settle()
+    expect(f.calls).toHaveLength(4)
+  })
+
+  it('does not stop a pod for a save right after it woke from a long sleep', async () => {
+    const f = fake({ saveEveryMs: 60 * MIN })
+    await f.driver.open(NAME, REQ); await f.settle()
+    await f.driver.sleep(NAME); await f.settle()
+    f.clock.t += 600 * MIN
+    await f.driver.wake(NAME); await f.settle()
+    f.calls.length = 0
+    await f.driver.tick(); await f.settle()
+    expect(f.calls).toEqual([])
+  })
+
+  it('says that a pod lost before its first save is gone, instead of bringing back an empty one', async () => {
+    const f = fake()
+    f.actors.set(NAME, { state: 'ACTOR_STATE_CRASHED', crash: 'worker pod went away' })
+    expect(await f.one()).toMatchObject({ state: 'failed', message: expect.stringContaining('before its first save') })
+    await expect(f.driver.recover(NAME)).rejects.toThrow('before its first save')
+    expect(f.calls).toEqual([])
+  })
+
+  it('reports an open whose invite was not taken as failed, though the actor runs', async () => {
+    const f = fake({ invited: true })
+    await f.driver.open(NAME, REQ); await f.settle()
+    expect(await f.one()).toMatchObject({ state: 'failed', message: 'it already had an invite' })
+  })
+
+  it('sleeps on purpose what a save had marked, even before its first pass', async () => {
+    const f = fake()
+    f.actors.set(NAME, { state: 'ACTOR_STATE_RUNNING', worker: 'w1' })
+    f.notes.set('saving', JSON.stringify([NAME]))
+    await f.driver.sleep(NAME); await f.settle()
+    await f.driver.tick(); await f.settle()
+    expect((await f.one())?.state).toBe('asleep')
   })
 
   it('wakes what a save had suspended when the controller ended, and leaves what sleeps asleep', async () => {
     const f = fake({ saveEveryMs: MIN })
     f.actors.set(NAME, { state: 'ACTOR_STATE_RUNNING', worker: 'w1' })
     f.actors.set('pod-resting', { state: 'ACTOR_STATE_SUSPENDED' })
-    await f.driver.tick(); f.clock.t += 2 * MIN
+    await f.driver.tick(); f.clock.t += 6 * MIN
     f.failOn('resume'); await f.driver.tick(); await f.settle()
     expect(f.actors.get(NAME)?.state).toBe('ACTOR_STATE_SUSPENDED')
     f.failOn()
@@ -162,11 +198,11 @@ describe('the Substrate backend', () => {
   it('leaves alone what changed while it was reading the list', async () => {
     const f = fake({ saveEveryMs: MIN })
     f.actors.set(NAME, { state: 'ACTOR_STATE_RUNNING', worker: 'w1' })
-    await f.driver.tick(); f.clock.t += 2 * MIN
+    await f.driver.tick(); f.clock.t += 6 * MIN
     await f.driver.sleep(NAME)
     // The list still says awake; the sleep ends before the pass acts on it.
     await f.driver.tick(); await f.settle()
-    expect(f.calls).toEqual([`suspend actor ${NAME} sync`])
+    expect(f.calls).toEqual([`suspend actor ${NAME}`])
     expect((await f.one())?.state).toBe('asleep')
   })
 
@@ -176,6 +212,8 @@ describe('the Substrate backend', () => {
     f.workers.set('w1', 'WORKER_STATE_DRAINING'); f.workers.set('w2', 'WORKER_STATE_ACTIVE')
     await f.driver.tick(); await f.settle()
     expect(f.actors.get(NAME)).toEqual({ state: 'ACTOR_STATE_RUNNING', worker: 'w2' })
+    // The machine may go with the worker: this snapshot is stored before the move.
+    expect(f.calls[0]).toBe(`suspend actor ${NAME} sync`)
   })
 
   it('never lists what is not a task\'s pod', async () => {
@@ -190,6 +228,10 @@ describe('the Substrate backend', () => {
     f.failOn('delete')
     await expect(f.driver.close(NAME)).rejects.toThrow('delete was refused')
     f.failOn()
+    f.holdCalls()
+    await f.driver.wake(NAME); await f.settle()
+    await expect(f.driver.close(NAME)).rejects.toThrow('ask again')
+    f.release(); await f.settle()
     await f.driver.close(NAME)
     expect(await f.driver.list()).toEqual([])
   })

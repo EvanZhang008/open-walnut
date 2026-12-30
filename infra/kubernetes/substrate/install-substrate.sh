@@ -10,6 +10,9 @@
 # deploy.sh and install-controller.sh call `kubectl ate`.
 set -euo pipefail
 : "${CLUSTER_NAME:?}" "${AWS_REGION:?}" "${BUCKET:?}"
+want="$(aws eks describe-cluster --name "$CLUSTER_NAME" --region "$AWS_REGION" --query cluster.endpoint --output text)"
+have="$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')"
+[ "$(tr A-Z a-z <<< "$want")" = "$(tr A-Z a-z <<< "$have")" ] || { echo "kubectl points at $have, not at $CLUSTER_NAME ($want)"; exit 1; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WORK="${WORK:-$HOME/.cache/walnut-substrate}"
 mkdir -p "$WORK/bin"

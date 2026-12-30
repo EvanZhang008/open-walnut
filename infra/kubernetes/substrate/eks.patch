@@ -48,7 +48,7 @@ index 9a36f6bf..3f0893d2 100644
 +  OTEL_TRACES_EXPORTER: none
 +  OTEL_METRICS_EXPORTER: none
 diff --git a/manifests/ate-install/atelet.yaml b/manifests/ate-install/atelet.yaml
-index 9bb96013..7ba983aa 100644
+index 9bb96013..d32b7d2e 100644
 --- a/manifests/ate-install/atelet.yaml
 +++ b/manifests/ate-install/atelet.yaml
 @@ -227,7 +227,10 @@ spec:
@@ -63,7 +63,17 @@ index 9bb96013..7ba983aa 100644
          # On GCS each transfer runs on a token scoped to its actor, from the
          # credential exchange the control sidecar serves on the ate-api-server
          # Service. The plugin derives the exchange's address and certificate
-@@ -315,6 +318,9 @@ spec:
+@@ -273,6 +276,9 @@ spec:
+         # terminationGracePeriodSeconds above.
+         - --drain-delay=0s
+         - --drain-timeout=5m
++        # A snapshot goes to object storage at once, not after five minutes: until it is there,
++        # losing the machine loses it.
++        - --snapshot-upload-delay=1s
+         - --objectstore-plugin-socket=/run/objectstore-plugin/node.sock
+         # atelet does no mounts, netlink, device, or namespace operations (those
+         # live in the worker pod) — it only reads/writes the /var/lib/ate and
+@@ -315,6 +321,9 @@ spec:
              cpu: 50m
              memory: 128Mi
          env:
@@ -73,7 +83,7 @@ index 9bb96013..7ba983aa 100644
          - name: NODE_NAME
            valueFrom:
              fieldRef:
-@@ -437,12 +443,12 @@ spec:
+@@ -437,12 +446,12 @@ spec:
        # provider name and give up being cloud-agnostic.
        - name: image-credential-provider-bin
          hostPath:

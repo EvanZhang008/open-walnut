@@ -8,7 +8,9 @@ set -euo pipefail
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 BUCKET="${BUCKET:-${CLUSTER_NAME}-snapshots-${ACCOUNT}}"
 if ! aws s3api head-bucket --bucket "$BUCKET" 2>/dev/null; then
-  aws s3api create-bucket --bucket "$BUCKET" --region "$AWS_REGION" >/dev/null
+  # us-east-1 is the one region that takes no location.
+  where=(); [ "$AWS_REGION" = us-east-1 ] || where=(--create-bucket-configuration "LocationConstraint=$AWS_REGION")
+  aws s3api create-bucket --bucket "$BUCKET" --region "$AWS_REGION" ${where[@]+"${where[@]}"} >/dev/null
 fi
 aws s3api put-public-access-block --bucket "$BUCKET" --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
 aws s3api put-bucket-encryption --bucket "$BUCKET" --server-side-encryption-configuration '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'

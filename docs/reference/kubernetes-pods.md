@@ -155,12 +155,15 @@ its own controller, caps and price, and `{ id: substrate, host: k8s-pods-substra
 
 What `src/pods/substrate-driver.ts` adds to Substrate, which never saves an actor by itself:
 
-- every awake pod is saved each `saveEveryMinutes`. A save is a suspend and a resume: the pod stands
-  still until its snapshot is stored, and its connections drop, so its host reconnects after each
-  one. That took 36 seconds with one checkout and its packages in the home and close to 3 minutes
-  with two (a 125 MB/s disk), so saves are rare and `idle_sleep_minutes` is short: a sleep is a save too;
+- every awake pod is saved each `saveEveryMinutes`, a new one after 5. A save is a suspend and a
+  resume: the pod stands still while its snapshot is written to the machine's disk, and its
+  connections drop, so its host reconnects after each one. The upload goes on behind it
+  (`--snapshot-upload-delay` in `eks.patch`). A sleep is a save too, so `idle_sleep_minutes` is short.
+  Measured with one checkout of this repository and its packages, on a 125 MB/s disk: 72 seconds
+  still for a save, 68 to 98 to fall asleep, 7 to wake, 35 to come back after a lost worker;
 - a pod on a worker that is shutting down is moved to another before that worker ends;
-- `recover` takes a crashed pod back to its last snapshot (the leader asks for it by itself);
+- `recover` takes a crashed pod back to its last stored snapshot (the leader asks for it by itself).
+  One lost before its first save is `failed`: its template's snapshot would bring back an empty pod;
 - a change cut short is finished on the next pass: Substrate leaves an actor half way when the
   program that asked for it ends.
 
@@ -171,7 +174,8 @@ the host image needs (`template.yaml`); no other container gets them. Its traffi
 Substrate's gateway, which `pool.yaml` keeps off the cluster's API and private networks. The
 controller may handle the actors of one atespace, list workers, and write one config map.
 
-Setting it up, all in `infra/kubernetes/substrate/`: `cluster.yaml` (eksctl), `setup-aws.sh` (a
+Setting it up needs the aws CLI, eksctl, kubectl, go, git, docker, bun, jq and envsubst. All in
+`infra/kubernetes/substrate/`: `cluster.yaml` (eksctl), `setup-aws.sh` (a
 private bucket and a role for each of Substrate's two programs that read it), `install-substrate.sh`,
 the images (`Dockerfile` on a task pod image, `controller.Dockerfile`), `deploy.sh` (workers and the
 template), then the token and the machine as above with `install-controller.sh`. Its `config.json`

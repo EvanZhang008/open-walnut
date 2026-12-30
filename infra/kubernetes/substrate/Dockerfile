@@ -7,6 +7,10 @@ FROM ${BASE}
 # image. So the seed is in the home here: copied at the first start, it would be in every one.
 COPY --from=task --chown=walnut:walnut /opt/walnut-seed/home/ /home/walnut/
 RUN touch /home/walnut/.walnut-seeded && chown walnut:walnut /home/walnut/.walnut-seeded
+# An actor over its memory is killed whole and goes back to its last snapshot, so node stops first.
+# Keep it well under ACTOR_MEMORY_BYTES in deploy.sh.
+ARG NODE_HEAP_MB=3072
+RUN sed -i "s/--max-old-space-size=[0-9]*/--max-old-space-size=${NODE_HEAP_MB}/" /usr/local/bin/node
 COPY walnut-actor.py /usr/local/bin/walnut-actor
 RUN chmod 0755 /usr/local/bin/walnut-actor
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/walnut-actor"]
