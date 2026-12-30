@@ -86,7 +86,7 @@ export const TOP_LEVEL_ENTRIES: readonly HomeEntry[] = [
   lead('vault-in-home', 'vault', 'dir', 'Password vault of a throwaway or fake-HOME server (the real one is outside the home)', { sensitive: true }),
   lead('locked-notes-key-backup', 'locked-notes-key-backup.json', 'file', 'The locked notes key and the master password hint, sealed with the master password and Secret Key, so a locked note opens again on a new computer', { sensitive: true }),
   lead('locked-notes-key-backup-unreadable', 'locked-notes-key-backup.unreadable.json', 'file', 'A key backup file that did not read (damaged, a git conflict), set aside instead of written over', { sensitive: true, match: /^locked-notes-key-backup\.unreadable-\d+\.json$/ }),
-  mach('locked-notes-wipe-pending', 'locked-notes-wipe-pending', 'file', 'A locked note\'s wipe of the search indexes that has not finished; the next start runs it'),
+  mach('locked-notes-wipe-pending', 'locked-notes-wipe-pending', 'file', 'A locked note\'s wipe of the search indexes that has not finished, and the paths of the notes it waits for; the next start runs it'),
   lead('router', 'router', 'dir', 'Router areas, routing ledgers, approval tokens and frozen incoming content', { sensitive: true }),
   lead('approvals', 'approvals', 'dir', 'Approval requests and the approvals switch (a `keys.json` an older Walnut left is no longer read); `led-mirrors.json`, the leader\'s read-only copies of the asks the cloud companion keeps', { sensitive: true }),
   lead('host-exec-grants', 'host-exec-grants.json', 'file', 'The user\'s grants for running commands on hosts'),
