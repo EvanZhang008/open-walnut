@@ -353,7 +353,7 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await nodeOpens(request, lead, { title: 'The barrel', text: 'The barrel is full again.', state: 'answered' })
     await go('The barrel')
     const barrel = await thing(page).getAttribute('data-thing')
-    await thing(page).getByRole('button', { name: 'Reply', exact: true }).first().click()
+    await thing(page).locator('.reply-open').first().click()
     await page.keyboard.type('Water the beds with it')
     await page.keyboard.press('Enter')
     await expect(page.locator(`[data-testid="one-card-list"][data-thing="${barrel}"]`)).toHaveCount(0)
@@ -379,8 +379,13 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await ask('The ladder', 'The ladder has a loose step.', ['Mend the step', 'Buy a ladder'])
     await go('The ladder')
     const ladder = await thing(page).getAttribute('data-thing')
-    await thing(page).getByRole('button', { name: 'Reply', exact: true }).last().click()
+    await thing(page).locator('.reply-open').last().click()
     await page.keyboard.type('Which step is it')
+    // Its field has the width of the card, and its Send is in it.
+    const field = thing(page).locator('.reply-open[data-open]').last(), whole = (await thing(page).boundingBox())!, sends = (await field.getByRole('button', { name: 'Send' }).boundingBox())!
+    expect((await field.boundingBox())!.width).toBeGreaterThan(whole.width * 0.6)
+    expect(sends.x + sends.width).toBeLessThanOrEqual(whole.x + whole.width)
+    await still(page, 's-beside', w)
     await page.keyboard.press('Enter')
     await expect(at(page, 'one-card-did')).toContainText(/The ladder.*(Sent|Replied)/)
     await expect(page.locator(`[data-testid="one-card-list"][data-thing="${ladder}"]`)).toHaveCount(0)

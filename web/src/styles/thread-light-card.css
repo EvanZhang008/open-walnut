@@ -139,7 +139,7 @@
 /* "Snoozed until tomorrow 8:00 AM" is longer than the time it stands for: on a narrow card it takes two lines in the row, never a second row. */
 .thread-light .org-request-response[data-each='wait'] > .org-request-foot { flex-wrap: nowrap; }
 .thread-light .org-request-response[data-each='wait'] .org-request-when { min-width: 0; white-space: normal; line-height: 16px; }
-.thread-light .org-request-response[data-each='wait'] .org-request-foot-end { flex: none; }
+.thread-light .org-request-response[data-each='wait'] .org-request-foot-end:not(:has(> .reply-open:not(.is-key))) { flex: none; }
 /* His press: the answer greys where it stands, on a ground a little wider than its words. */
 .thread-light .org-request-response[data-ack-stay-box] { background: transparent !important; border-color: transparent !important; }
 .thread-light .org-request-response[data-read]::after { content: ''; position: absolute; inset: 3px -12px 2px; z-index: -1; border-radius: var(--radius-md); background: var(--light-read); }

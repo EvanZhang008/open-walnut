@@ -89,8 +89,10 @@
   .thread-time-item .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label) > .org-conversation-status { display: none; }
   .thread-time-item:not([data-kind='decision']) .thread-ack-stay-label .thread-ack-stay-said { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: clip; clip: rect(0, 0, 0, 0); white-space: nowrap; }
 }
-/* A decision's foot has no Reply and no Undo: what he chose is said in words there, cut with an ellipsis where they are longer. */
-.thread-time-item[data-kind='decision'] :is(.org-thread-box-end, .thread-ack-stay-label.is-slot.is-end, .thread-ack-stay-label.is-slot.is-end > .thread-ack-stay-label) { flex: 0 1 auto; min-width: 0; }
+/* A decision's foot has no Reply and no Undo: what he chose is said in words there, cut with an ellipsis where they are longer. The last
+   row of the Request it stands in may hold the Request's open field, which has the row's width (open-reply.css). */
+.thread-time-item[data-kind='decision'] .org-thread-box-end:not(:has(> .reply-open:not(.is-key))),
+.thread-time-item[data-kind='decision'] :is(.thread-ack-stay-label.is-slot.is-end, .thread-ack-stay-label.is-slot.is-end > .thread-ack-stay-label) { flex: 0 1 auto; min-width: 0; }
 .thread-time-item[data-kind='decision'] .thread-ack-stay-label.is-slot.is-end .thread-ack-stay-said { position: static; width: auto; height: auto; margin: 0; min-width: 0; clip: auto; overflow: hidden; text-overflow: ellipsis; }
 /* A dot says one thing here, that he has not read it, and stands before the name: the status at the foot is its words alone. */
 .thread-time-item .org-conversation-status .wn-dot { display: none; }

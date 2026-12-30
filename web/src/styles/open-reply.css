@@ -1,10 +1,14 @@
 /* The reply field that stands open in a row of keys (components/org/open-reply.tsx). It is as tall as the keys beside it at
    every width, and takes the row's free width; for where a row breaks it counts as wide as the Reply key in whose place it
    stands, so no row breaks elsewhere and no card is taller for it. Its look is the message box's (input-box.css). */
-.reply-open { flex: 1 1 auto; width: 54px; min-width: 54px; text-align: start; }
+.reply-open { width: 54px; min-width: 54px; text-align: start; }
+/* Heavier than any rule of a row that gives its keys their own width (a key's `flex: none`, a row end's `0 1 auto`): which sheet loads
+   last differs by page, and where such a rule won the field was a strip 54 px wide (the Card view at 390, 2026-12-30).
+   Guard: tests/web/open-reply-width-guard.test.ts. */
+.reply-open:not(.is-key) { flex: 1 1 auto; }
 .reply-open.is-key { flex: none; width: auto; min-width: 0; }
 /* What holds it in its row: the free width goes to it, and with more lines of words the keys stay beside the last one. */
-:is(.org-thread-box-end, .org-request-foot-end, .chat-thread-card-seat-keys, .org-thread-box-card-key):has(> .reply-open:not(.is-key)),
+:is(.org-thread-box-end.org-thread-box-end, .org-request-foot-end.org-request-foot-end, .chat-thread-card-seat-keys.chat-thread-card-seat-keys, .org-thread-box-card-key.org-thread-box-card-key):has(> .reply-open:not(.is-key)),
 .chat-thread-card-seat:has(> .chat-thread-card-seat-keys > .reply-open),
 .org-thread-box-end:has(> .chat-thread-card-loose > .chat-thread-card-loose > .reply-open),
 .org-thread-box-end:has(> .chat-thread-card-seat > .chat-thread-card-seat-keys > .reply-open) { flex: 1 1 auto; min-width: 0; align-items: flex-end; }
