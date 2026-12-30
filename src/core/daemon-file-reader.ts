@@ -495,9 +495,14 @@ export class DaemonFileReader implements SessionFileReader {
 
   /** Create an EMPTY file, refusing to overwrite an existing one (flag 'wx'). */
   async createEmptyFile(remotePath: string): Promise<void> {
+    await this.createFile(remotePath, Buffer.alloc(0))
+  }
+
+  /** Create a file with `data` (one frame: at most MAX_UPLOAD_FRAME_BYTES), refusing an existing one (EEXIST). */
+  async createFile(remotePath: string, data: Buffer): Promise<void> {
     const conn = await this.mutateConnection()
     const result = await conn.send('fs.write', {
-      path: remotePath, data: '', encoding: 'utf-8', exclusive: true,
+      path: remotePath, data: data.toString('base64'), encoding: 'base64', exclusive: true,
     })
     if (!result.ok) {
       throw new Error('fs.write failed: ' + (typeof result.error === 'string' ? result.error : 'unknown'))

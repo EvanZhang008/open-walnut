@@ -2529,6 +2529,23 @@ describe('task_move from a host that cannot be reached', () => {
     expect(W.starts.at(-1)?.forkedFromSessionId).toBeUndefined();
   }, 60_000);
 
+  it('a node that ran in a worktree: the copy\'s memory of its repository comes; a copy with none says the memory stays', async () => {
+    const { taskId, sid } = await taskOnLostCloud('cloud-sid-worktree');
+    const copy = lostHostCopy(taskId, sid);
+    const own = path.join(copy, 'projects', `${W.homes.cloud}/tasks/${taskId}`.replace(/[^a-zA-Z0-9]/g, '-'), 'memory');
+    fs.rmSync(own, { recursive: true });
+    write(path.join(copy, 'projects', '-code-marina', 'memory', 'codename.md'), 'The codename is OSPREY.\n');
+    await updateSessionRecord(sid, { memoryFolder: '-code-marina' });
+    expect((await requestEngineSwitch({ taskId, engine: 'claude', host: 'local', source: 'leader-follow', carryRecords: true })).state).toBe('done');
+    expect((await getTask(taskId)).engine_switch?.records?.memory).toMatchObject({ placed: 1, verified: true });
+
+    const none = await taskOnLostCloud('cloud-sid-nomemory');
+    const bare = lostHostCopy(none.taskId, none.sid);
+    fs.rmSync(path.join(bare, 'projects', `${W.homes.cloud}/tasks/${none.taskId}`.replace(/[^a-zA-Z0-9]/g, '-'), 'memory'), { recursive: true });
+    const r = await requestEngineSwitch({ taskId: none.taskId, engine: 'claude', host: 'local', source: 'leader-follow', carryRecords: true });
+    expect((await getSessionByClaudeId(r.sessionId!))?.switchContext?.text).toContain('holds no memory of the old folder');
+  }, 60_000);
+
   it('with the second tier on, it continues the standby\'s copy of the transcript itself, and says how old that copy is', async () => {
     W.experimental = { move_resumes_transcript: true };
     W.claudeVersion = '2.1.322 (Claude Code)';
@@ -4309,6 +4326,128 @@ describe('task_move of every kind of task', () => {
     });
     await vi.waitFor(async () => expect((await getTask(fresh.id)).start_host?.host).toBe('cloud'), { timeout: loadScaled(20_000) });
     expect((await getSessionByClaudeId('over-sid'))?.archived).toBeFalsy();
+  }, 120_000);
+});
+
+describe('the memory a move left on the old host (transfer/left-memory.ts)', () => {
+  const memoryOf = (host: string, cwd: string) => path.join(W.homes[host]!, '.claude', 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), 'memory');
+  /** What waits for its next message: a notice that asks nothing never wakes it. */
+  const told = async (sid: string) => {
+    const { pendingHeldNotices } = await import('../../../src/core/sessions/held-notices.js');
+    return `${(await getStore()).queues[sid]?.map((r) => r.message).join('\n') ?? ''}\n${JSON.stringify(await pendingHeldNotices(sid))}`;
+  };
+  let spy: { mockRestore(): void } | undefined;
+  beforeEach(async () => {
+    W.experimental = { move_carries_engine_data: true };
+    for (const h of ['__local__', 'cloud']) fs.mkdirSync(path.join(W.homes[h]!, '.claude'), { recursive: true });
+    __setRecordsIoForTesting(folderRecordsIo({ homes: W.homes, writes: [] }));
+    spy = vi.spyOn(await import('../../../src/providers/daemon-connection.js'), 'getConnectedDaemonConnection').mockReturnValue({} as never);
+  });
+  afterEach(() => { spy?.mockRestore(); __setRecordsIoForTesting(null); __setHostProbeForTesting(null); W.experimental = {}; });
+
+  /** A task moved cloud -> here by a Walnut that said nothing of the memory. */
+  async function movedWithout(id: string): Promise<{ taskId: string; now: string; from: string; to: string }> {
+    const { task } = await addTask({ title: 'Speed up the parser', project: 'Marina' } as never);
+    const from = `${W.homes.cloud}/tasks/${task.id}`;
+    write(`${from}/plan.md`, 'the plan\n');
+    await createSessionRecord(id, task.id, 'Marina', from);
+    await updateSessionRecord(id, { host: 'cloud', process_status: 'idle', messageCount: 2 } as never);
+    const r = await requestEngineSwitch({ taskId: task.id, engine: 'claude', host: 'local', message: 'Carry on.', source: 'test' });
+    expect(r.state).toBe('done');
+    write(path.join(memoryOf('cloud', from), 'codename.md'), 'The codename is LARCH.\n');
+    return { taskId: task.id, now: r.sessionId!, from, to: (await getSessionByClaudeId(r.sessionId!))!.cwd! };
+  }
+
+  it('comes once at the next connect of either host, and the session is told; a finished task is left alone', async () => {
+    const { bringMissedMemory } = await import('../../../src/core/transfer/left-memory.js');
+    const a = await movedWithout('left-mem-a');
+    const b = await movedWithout('left-mem-b');
+    await updateTaskRaw(b.taskId, { phase: 'COMPLETE' } as never, { source: 'test' });
+    write(path.join(memoryOf('__local__', a.to), 'codename.md'), 'The codename is WREN.\n');
+    const out = await bringMissedMemory('cloud');
+    expect(out[a.taskId]).toBe('brought');
+    expect(out[b.taskId]).toBeUndefined();
+    const dir = memoryOf('__local__', a.to);
+    expect(fs.readFileSync(path.join(dir, 'codename.md'), 'utf8')).toBe('The codename is WREN.\n');
+    const beside = fs.readdirSync(dir).find((n) => n.startsWith('codename.from-'))!;
+    expect(fs.readFileSync(path.join(dir, beside), 'utf8')).toBe('The codename is LARCH.\n');
+    expect(fs.readFileSync(path.join(memoryOf('cloud', a.from), 'codename.md'), 'utf8')).toBe('The codename is LARCH.\n');
+    expect(await told(a.now)).toContain(beside);
+    expect((await getTask(a.taskId)).engine_switch?.records).toMatchObject({ memory: { placed: 1 }, memoryLate: expect.any(String) });
+    expect((await bringMissedMemory('cloud'))[a.taskId]).toBeUndefined();
+    expect((await bringMissedMemory('__local__'))[a.taskId]).toBeUndefined();
+  }, 120_000);
+
+  it('with nothing there it is looked at once and nobody is told; a host that does not answer is asked again', async () => {
+    const { bringMissedMemory } = await import('../../../src/core/transfer/left-memory.js');
+    const a = await movedWithout('left-mem-c');
+    const base = folderRecordsIo({ homes: W.homes, writes: [] });
+    __setRecordsIoForTesting({ ...base, find: async () => ({ kind: 'unreachable' }) });
+    expect((await bringMissedMemory('cloud'))[a.taskId]).toBe('later');
+    expect((await getTask(a.taskId)).engine_switch?.records?.memoryLate).toBeUndefined();
+    __setRecordsIoForTesting(base);
+    fs.rmSync(memoryOf('cloud', a.from), { recursive: true });
+    expect((await bringMissedMemory('cloud'))[a.taskId]).toBe('nothing');
+    expect(await told(a.now)).not.toContain('had stayed on the old host');
+    expect((await bringMissedMemory('cloud'))[a.taskId]).toBeUndefined();
+  }, 120_000);
+
+  it('off a host that could not be reached: the new session is told it stays, and it comes with the files when that host answers', async () => {
+    const { fetchLeftWork } = await import('../../../src/core/transfer/fetch-left-work.js');
+    const { task } = await addTask({ title: 'Speed up the parser', project: 'Marina' } as never);
+    const from = `${W.homes.cloud}/tasks/${task.id}`;
+    write(`${from}/plan.md`, 'the plan\n');
+    write(path.join(memoryOf('cloud', from), 'codename.md'), 'The codename is LARCH.\n');
+    await createSessionRecord('left-mem-lost', task.id, 'Marina', from);
+    await updateSessionRecord('left-mem-lost', { host: 'cloud', process_status: 'idle', messageCount: 2 } as never);
+    __setTransferConnectionResolverForTesting(async (host) => (host === 'cloud' ? [] : W.homes[host] ? [daemonFor(host)] : []));
+    __setHostProbeForTesting(async (host) => (host === 'cloud' ? { reachable: false, error: 'ssh: Operation timed out' } : { reachable: true }));
+    spy?.mockRestore();
+    const r = await requestEngineSwitch({ taskId: task.id, engine: 'claude', host: 'local', source: 'test' });
+    expect(r.state).toBe('done');
+    const now = (await getSessionByClaudeId(r.sessionId!))!;
+    expect(now.switchContext?.text).toContain('Claude Code\'s memory of the old folder: cloud could not be reached');
+    __setHostProbeForTesting(async () => ({ reachable: true }));
+    __setTransferConnectionResolverForTesting(async (host) => (W.homes[host] ? [daemonFor(host)] : []));
+    expect(await fetchLeftWork('cloud')).toEqual({ 'left-mem-lost': 'brought' });
+    expect(fs.readFileSync(path.join(memoryOf('__local__', now.cwd!), 'codename.md'), 'utf8')).toBe('The codename is LARCH.\n');
+    expect(await told(now.claudeSessionId)).toContain('had stayed on the old host');
+    // Once: the look at earlier moves finds it on the record.
+    const { bringMissedMemory } = await import('../../../src/core/transfer/left-memory.js');
+    spy = vi.spyOn(await import('../../../src/providers/daemon-connection.js'), 'getConnectedDaemonConnection').mockReturnValue({} as never);
+    expect((await bringMissedMemory('cloud'))[task.id]).toBeUndefined();
+  }, 120_000);
+
+  it('both looks at one connect, and a note too large to come: told once, the note named', async () => {
+    const { fetchLeftWork } = await import('../../../src/core/transfer/fetch-left-work.js');
+    const { bringMissedMemory } = await import('../../../src/core/transfer/left-memory.js');
+    const a = await movedWithout('left-mem-e');
+    fs.writeFileSync(path.join(memoryOf('cloud', a.from), 'huge.md'), Buffer.alloc(5 * 1024 * 1024 + 1, 'x'));
+    // As the standby's copy had given an older note: what the host itself holds is still looked at.
+    await updateTaskRaw(a.taskId, (cur) => ({ engine_switch: { ...cur.engine_switch!, from_host_lost: { at: 'x', error: 'away' }, records: { missed: [], memory: { dir: 'd', files: 1, placed: 1, same: 0, setAside: [], verified: true } } } }), { source: 'test' });
+    await updateSessionRecord('left-mem-e', { workLeft: { at: new Date().toISOString() } } as never);
+    await Promise.all([fetchLeftWork('cloud'), bringMissedMemory('cloud')]);
+    await Promise.all([bringMissedMemory('cloud'), bringMissedMemory('__local__')]);
+    const said = await told(a.now);
+    expect(said.split('had stayed on the old host').length - 1).toBe(1);
+    expect(said).toContain('huge.md did not come: it is over 5 MB');
+    expect((await getTask(a.taskId)).engine_switch?.records?.memoryLate).toBeTruthy();
+  }, 120_000);
+
+  it('a memory that cannot be read holds up no file: they come, the session is told, and it is looked at again', async () => {
+    const { fetchLeftWork } = await import('../../../src/core/transfer/fetch-left-work.js');
+    const { bringMissedMemory } = await import('../../../src/core/transfer/left-memory.js');
+    const a = await movedWithout('left-mem-d');
+    await updateSessionRecord('left-mem-d', { workLeft: { at: new Date().toISOString() } } as never);
+    const base = folderRecordsIo({ homes: W.homes, writes: [] });
+    __setRecordsIoForTesting({ ...base, list: async () => { throw new Error('EACCES: permission denied'); } });
+    expect((await fetchLeftWork('cloud'))['left-mem-d']).toBe('brought');
+    expect(await told(a.now)).toContain('memory of the old folder did not come (EACCES');
+    __setRecordsIoForTesting(base);
+    // Placed by a try cut before it told: told by this one.
+    write(path.join(memoryOf('__local__', a.to), 'codename.md'), 'The codename is LARCH.\n');
+    expect((await bringMissedMemory('cloud'))[a.taskId]).toBe('brought');
+    expect(await told(a.now)).toContain('had stayed on the old host');
   }, 120_000);
 });
 

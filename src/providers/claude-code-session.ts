@@ -19728,6 +19728,8 @@ export class SessionRunner {
     })
     // What tasks left on this host when they moved off it while it was away. Not awaited: it copies files.
     void import('../core/transfer/fetch-left-work.js').then((m) => m.fetchLeftWork(hostKey)).catch(() => { /* said there */ })
+    // And the memory a move that reached this host still left there.
+    void import('../core/transfer/left-memory.js').then((m) => m.bringMissedMemory(hostKey)).catch(() => { /* said there */ })
     // A session its host judges is the session channel's (recoverCancelledJudgedBy): this daemon link
     // comes up before the host's server link, so its call would not leave.
     const { getSessionByClaudeId: cancelledRecord } = await sessionPort().records.loadTracker()

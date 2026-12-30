@@ -917,6 +917,9 @@ on the host). What it left there comes later: the move marks the old session (`S
 once that host connects and the old CLI ended, `core/transfer/fetch-left-work.ts` copies the task's work into
 `from-<host>` under its task directory where it runs now, beside what is there, and tells its session once,
 naming what it could not copy too (a shared checkout's changed files, a folder over the size cap).
+Claude Code's memory of the old folder comes with it (`core/transfer/left-memory.ts`): no file already in the new
+folder's memory is changed, a note of the same name goes beside it as `<name>.from-<move>`. The same file brings,
+once, the memory a move of an older Walnut had left (`engine_switch.records.memoryLate` says it was looked for).
 What the lost session wrote on its host after the stop is refused at the journal
 replay (`lostSessionWindow` in `offline-handover.ts`). A send to a task, or to its old session,
 while any move runs is held and goes with the task, never `target_archived` (2026-11-08).

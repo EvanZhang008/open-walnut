@@ -4852,7 +4852,12 @@ export interface SessionRecord {
     at: string;
     copied?: { host: string; dir?: string; words: string; text: string; message_id: string };
     unfinished?: Array<{ host: string; dir: string }>;
+    /** When the memory of its folder was brought, or found to be none (core/transfer/left-memory.ts). */
+    memory?: string;
   };
+  /** The engine's folder that holds this session's memory, when it is not its own folder's (a worktree, a subfolder of
+   *  a repository): written with the standby copy (leader/switch/session-carry.ts), so the copy can be read without its host. */
+  memoryFolder?: string;
   /** Why the last process_status change happened (K8s condition style). */
   status_reason?: StatusReason;
   /** Who triggered the last process_status change. */

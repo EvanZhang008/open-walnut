@@ -52,7 +52,7 @@ export const TAKEOVER = {
   turnEnds: O, openEnds: O, threadsReadAt: O, promptAnswerLines: O,
   // Its status, stops, errors and counters. A person's stop goes along by itself (person-stop.ts carryPersonStop).
   errorMessage: O, errorKind: O, autoRecover: O, restartLoss: O, endpointWait: O, turn: O, usageLimit: O, usageLimitContinued: O, heldElsewhere: O,
-  startRefused: O, personStop: O, endCause: O, stopRequest: O, taskCompleteStop: O, hostLost: O, workLeft: O, status_reason: O, status_changed_by: O,
+  startRefused: O, personStop: O, endCause: O, stopRequest: O, taskCompleteStop: O, hostLost: O, workLeft: O, memoryFolder: O, status_reason: O, status_changed_by: O,
   status_history: O, errorCount: O, statusRevision: O, statusUpdatedAt: O, pendingPermission: O, consumedOffset: O, streamEpoch: O,
   costWatermark: O, costWatermarkPid: O, lineLifecyclePid: O, lineQueuedPid: O,
 } as const satisfies Record<keyof SessionRecord, Takeover>;

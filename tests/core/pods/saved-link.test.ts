@@ -91,7 +91,7 @@ const READS: Record<string, (r: DaemonFileReader) => Promise<unknown>> = {
 }
 /** What asks a host that is there: writes, git, its usage figures, and a resume's proof of a conversation. */
 const HOST_ONLY = [
-  'writeFile', 'writeFileAtomic', 'ensureGitExcluded', 'renamePath', 'removePath', 'copyPath', 'ensureDir', 'mkdirExclusive', 'createEmptyFile',
+  'writeFile', 'writeFileAtomic', 'ensureGitExcluded', 'renamePath', 'removePath', 'copyPath', 'ensureDir', 'mkdirExclusive', 'createEmptyFile', 'createFile',
   'gitFileLog', 'gitFileShow', 'readCostState', 'readSessionCost', 'readCodexOutside', 'ownSessionPath', 'probeSessionPath', 'streamHeldConversation',
 ]
 

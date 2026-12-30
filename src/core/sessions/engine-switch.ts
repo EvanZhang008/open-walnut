@@ -1501,9 +1501,11 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   const lostCopy = state.move && state.from_host_lost && state.carry_records && resolveEngine(old.engine) === 'claude' && resolveEngine(engine) === 'claude'
     ? await (await import('../leader/switch/session-carry.js')).orgCarryCopy().catch(() => null) : null;
   if (lostCopy && moveMeta && cwd) {
-    const carried = await carryForMove({ old, state, host, cwd, messages: ctx.messages, copy: { host: LOCAL_HOST, engineDir: lostCopy } });
+    const carried = await carryForMove({ old, state, host, cwd, messages: ctx.messages, copy: { host: LOCAL_HOST, engineDir: lostCopy, ...(old.memoryFolder ? { memoryFolder: old.memoryFolder } : {}) } });
     records = carried.carry;
     moveMeta.records = carried.lines;
+  } else if (state.from_host_lost && carriesRecords({ ...state, from_host_lost: undefined }, old.engine, engine) && moveMeta) {
+    moveMeta.records = [`Not carried:\n- Claude Code's memory of the old folder: ${label(oldHost)} could not be reached. Walnut brings it, with the files left there, when that host answers again.`];
   } else if (carriesRecords(state, old.engine, engine) && moveMeta && !cwd) {
     // Said to the new session, never skipped in silence.
     moveMeta.records = ['Not carried:\n- Claude Code\'s own records of the old folder (its memory, task list, scheduled tasks): the new folder is not known.'];

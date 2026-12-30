@@ -92,6 +92,8 @@ export interface EngineRecordsCarry {
   /** The same pieces by kind (and name when one has it), for a reader that names them (Settings' agent move card,
    *  org/agents-follow.ts). One sentence of `missed` may name two; absent on a record written before it. */
   missedPieces?: MissedPiece[];
+  /** When the memory this move had left was looked for again on the old host, once (left-memory.ts). */
+  memoryLate?: string;
 }
 
 /** One piece of Claude Code's records that did not come. `rest`: the carry broke off, so the rest of them stayed. */

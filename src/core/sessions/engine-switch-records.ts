@@ -205,7 +205,7 @@ export async function carryForMove(o: {
   old: SessionRecord; state: EngineSwitchState; host: string; cwd: string; sourceTaskDir?: string;
   messages: Parameters<typeof import('../transfer/engine-records.js').carryEngineRecords>[0]['messages'];
   /** The old host is lost: its records come from this copy (session-carry.ts orgCarryCopy). */
-  copy?: { host: string; engineDir: string };
+  copy?: { host: string; engineDir: string; memoryFolder?: string };
   /** The old folder as the move of the work found it (task-work.ts MovedWork.held). */
   held?: import('../transfer/task-work.js').MovedWork['held'];
   /** The old folder is not the task's own: its scheduled tasks stay (engine-records.ts). */
@@ -223,4 +223,12 @@ export async function carryForMove(o: {
     sourceCwd: o.old.cwd ?? o.state.from_cwd ?? '', targetCwd: o.cwd, ...(o.sourceTaskDir ? { sourceTaskDir: o.sourceTaskDir } : {}),
     moveId: `xf-${o.state.id.replace(/^es-/, '')}`, messages: o.messages, ...(resume.ok ? { resume: true } : {}), ...(o.copy ? { copy: o.copy } : {}), ...(o.held !== undefined ? { held: o.held } : {}), ...(o.sharedCwd ? { sharedCwd: true } : {}),
   });
+}
+
+/** A done move that carried no memory was looked at once more (transfer/left-memory.ts): what came, and when, on its record. */
+export async function noteMemoryLooked(taskId: string, switchId: string, memory: import('../transfer/carry-types.js').EngineRecordsCarry['memory']): Promise<void> {
+  const { updateTaskRaw } = await import('../task-manager.js');
+  await updateTaskRaw(taskId, (cur) => (cur.engine_switch?.id === switchId ? { engine_switch: {
+    ...cur.engine_switch, records: { ...(cur.engine_switch.records ?? { missed: [] }), ...(memory ? { memory } : {}), memoryLate: new Date().toISOString() },
+  } } : null), { source: 'left-memory', emitEvent: true });
 }

@@ -19,7 +19,7 @@ vi.mock('../../../src/providers/ephemeral-session-gate.js', async (orig) => ({
   ...(await orig<typeof import('../../../src/providers/ephemeral-session-gate.js')>()),
   ownCarriedTranscript: (from: string, to: string, sid: string) => { carried.push([from, to, sid]); },
 }));
-import { carryEngineRecords, finishEngineRecords, mergeMemoryIndex, openTaskLines, recordsLines, sessionCronLines, setAsideName, namedPaths } from '../../../src/core/transfer/engine-records.js';
+import { bringFolderMemory, carryEngineRecords, finishEngineRecords, mergeMemoryIndex, openTaskLines, recordsLines, sessionCronLines, setAsideName, namedPaths } from '../../../src/core/transfer/engine-records.js';
 import { encodeProjectPath } from '../../../src/core/session-file-reader.js';
 import { folderRecordsIo, type FolderHosts } from '../../helpers/records-io.js';
 import type { SessionHistoryMessage } from '../../../src/core/history-parse.js';
@@ -239,6 +239,100 @@ describe('carryEngineRecords', () => {
       expect(carry.memory).toBeUndefined();
       expect(carry.missed.join(' ')).toMatch(/memory did not come: .*the link dropped/);
       expect(hosts.writes.filter((w) => w.includes('/memory/'))).toEqual([]);
+    });
+  });
+
+  it('a memory of over a thousand notes comes whole, its index first', async () => {
+    seedSource();
+    const from = path.join(projects(A, srcCwd), 'memory');
+    for (let n = 0; n < 1100; n++) put(path.join(from, `a-note-${n}.md`), `note ${n}\n`);
+    const { carry } = await carryEngineRecords(input());
+    expect(carry.memory).toMatchObject({ files: 1102, placed: 1102, verified: true });
+    expect(carry.missed).toEqual([]);
+    expect(hosts.writes.find((w) => w.includes('/memory/'))).toMatch(/MEMORY\.md$/);
+  });
+
+  describe('brought after the move (left-memory.ts), beside a session that runs', () => {
+    const late = (over: Record<string, unknown> = {}) => bringFolderMemory({ sessionId: SID, sourceHost: '__local__', targetHost: 'cloud', sourceCwd: srcCwd, targetCwd: dstCwd, moveId: 'xf-1', io: folderRecordsIo(hosts), ...over });
+    const all = (dir: string) => Object.fromEntries(fs.readdirSync(dir).sort().map((n) => [n, fs.readFileSync(path.join(dir, n), 'utf8')]));
+
+    it('no file there is changed or renamed, the index too; run again, it puts nothing there twice; the originals stay', async () => {
+      seedSource();
+      const from = path.join(projects(A, srcCwd), 'memory');
+      const to = path.join(projects(B, dstCwd), 'memory');
+      put(path.join(from, 'new.md'), 'only there\n');
+      put(path.join(to, 'MEMORY.md'), '- [Mine](mine.md)\n');
+      put(path.join(to, 'rule.md'), 'The answer is 7.\n');
+      const [was, orig] = [all(to), all(from)];
+      const out = await late();
+      expect(out).toMatchObject({ missed: [], memory: { files: 3, placed: 3, setAside: [], verified: true } });
+      const now = all(to);
+      expect(now).toMatchObject(was);
+      expect(now['new.md']).toBe('only there\n');
+      expect(now['rule.from-xf-1.md']).toBe('The answer is 42.\n');
+      expect(now['MEMORY.from-xf-1.md']).toBe(orig['MEMORY.md']);
+      expect(await late()).toMatchObject({ memory: { placed: 0, same: 3 } });
+      expect(all(to)).toEqual(now);
+      expect(all(from)).toEqual(orig);
+      expect(hosts.writes.filter((w) => w.startsWith('__local__'))).toEqual([]);
+    });
+
+    it('an index there that lists all of it already is enough', async () => {
+      seedSource();
+      const to = path.join(projects(B, dstCwd), 'memory');
+      put(path.join(to, 'MEMORY.md'), '# Memory\n- [Mine](mine.md)\n- [Rule](rule.md) - the VP rule\n');
+      expect(await late()).toMatchObject({ memory: { placed: 1, same: 1 } });
+      expect(fs.readdirSync(to).sort()).toEqual(['MEMORY.md', 'rule.md']);
+    });
+
+    it('of a worktree removed since, by the repository it was made from', async () => {
+      const repo = path.join(A, 'code', 'repo');
+      fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+      put(path.join(repo, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+      put(path.join(projects(A, repo), 'memory', 'rule.md'), 'The answer is 42.\n');
+      const removed = { sourceCwd: path.join(A, 'worktrees', 'gone'), sourceRepo: repo };
+      expect((await late({ ...removed, sourceRepo: undefined })).memory).toBeUndefined();
+      expect(await late(removed)).toMatchObject({ memory: { placed: 1 } });
+    });
+
+    it('a note the session there writes while its own is looked for stands: what came goes beside it', async () => {
+      seedSource();
+      const to = path.join(projects(B, dstCwd), 'memory');
+      const base = folderRecordsIo(hosts);
+      const io = { ...base, create: async (h: string, p: string, d: Buffer) => { if (p.endsWith('/rule.md') && !fs.existsSync(p)) put(p, 'written meanwhile\n'); return base.create(h, p, d); } };
+      expect(await late({ io })).toMatchObject({ missed: [], memory: { placed: 2, verified: true } });
+      expect(fs.readFileSync(path.join(to, 'rule.md'), 'utf8')).toBe('written meanwhile\n');
+      expect(fs.readFileSync(path.join(to, 'rule.from-xf-1.md'), 'utf8')).toBe('The answer is 42.\n');
+    });
+
+    it('two tasks bring theirs into one folder at once: both notes are there', async () => {
+      seedSource();
+      const other = path.join(A, 'tasks', 'vp-2');
+      fs.mkdirSync(other, { recursive: true });
+      put(path.join(projects(A, other), 'memory', 'rule.md'), 'The answer is 9.\n');
+      await Promise.all([late(), late({ sessionId: '99999999-2222-4333-8444-555555555555', sourceCwd: other, moveId: 'xf-2' })]);
+      const to = path.join(projects(B, dstCwd), 'memory');
+      expect([fs.readFileSync(path.join(to, 'rule.md'), 'utf8'), fs.readFileSync(path.join(to, 'rule.from-xf-2.md'), 'utf8')]).toEqual(['The answer is 42.\n', 'The answer is 9.\n']);
+    });
+
+    it('a home, wherever it lies, keeps its memory; of a folder that is gone only the memory under its own name comes', async () => {
+      seedSource();
+      put(path.join(projects(A, A), 'memory', 'rule.md'), 'of everything done there\n');
+      const kept = await late({ sessionId: '99999999-2222-4333-8444-555555555555', sourceCwd: A });
+      expect(kept.memory).toBeUndefined();
+      expect(kept.missed.join(' ')).toContain('stays on the old host');
+      const outer = path.join(A, 'code', 'outer');
+      put(path.join(outer, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+      put(path.join(projects(A, outer), 'memory', 'rule.md'), 'of the repository around it\n');
+      expect(await late({ sessionId: '99999999-2222-4333-8444-555555555555', sourceCwd: path.join(outer, 'gone') })).toEqual({ missed: [] });
+    });
+
+    it('nothing there is an answer; a host that does not answer is not', async () => {
+      expect(await late()).toEqual({ missed: [] });
+      seedSource();
+      const base = folderRecordsIo(hosts);
+      await expect(late({ io: { ...base, list: async () => { throw new Error('the link dropped'); } } })).rejects.toThrow('the link dropped');
+      await expect(late({ io: { ...base, find: async () => ({ kind: 'unreachable' }) } })).rejects.toThrow('did not answer');
     });
   });
 

@@ -54,6 +54,15 @@ export function folderRecordsIo(h: FolderHosts): RecordsIo {
       fs.writeFileSync(f, data);
       return sha(fs.readFileSync(f));
     },
+    create: async (host, p, data) => {
+      const f = at(host, p);
+      if (fs.existsSync(f)) throw new Error('fs.write failed: file already exists (EEXIST)');
+      h.writes.push(`${host}:${p}`);
+      if (h.failWrite?.has(p)) throw new Error('the write failed');
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      fs.writeFileSync(f, data, { flag: 'wx' });
+      return sha(data);
+    },
     relay: async (from, fp, to, tp) => {
       const b = fs.readFileSync(at(from, fp));
       h.writes.push(`${to}:${tp}`);

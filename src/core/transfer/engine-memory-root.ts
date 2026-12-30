@@ -12,6 +12,7 @@
  *   a submodule, a clone inside a repo  -> itself
  *   a folder in no repository           -> itself
  */
+import fs from 'node:fs';
 import path from 'node:path';
 import type { RecordsIo } from './engine-records.js';
 import { TransferCommandError } from './transfer-errors.js';
@@ -27,10 +28,13 @@ function upward(dir: string): string[] {
   return out;
 }
 
-/** The real path of `cwd` on `host`: as written when the host says it is not there (a folder deleted since). */
+/** The real path of `cwd` on `host`: of a folder deleted since, by the nearest one above it that is there (a home is often a link). */
 export async function realDirOn(io: Pick<RecordsIo, 'realpath'>, host: string, cwd: string): Promise<string> {
   try { return await io.realpath(host, cwd); } catch (e) {
-    if (e instanceof TransferCommandError || (e as NodeJS.ErrnoException)?.code === 'ENOENT') return cwd;
+    if (e instanceof TransferCommandError || (e as NodeJS.ErrnoException)?.code === 'ENOENT') {
+      const above = up.dirname(cwd);
+      return above === cwd || above === '.' ? cwd : up.join(await realDirOn(io, host, above), up.basename(cwd));
+    }
     throw e;
   }
 }
@@ -64,3 +68,13 @@ export async function memoryRootOn(io: Pick<RecordsIo, 'realpath' | 'read' | 'ex
   const main = up.resolve(gitDir, common);
   return up.basename(main) === '.git' ? up.dirname(main) : main;
 }
+
+/** This machine's files, read directly (the standby batch runs beside them). */
+export const localFiles: Pick<RecordsIo, 'realpath' | 'read' | 'exists'> = {
+  realpath: (_host, p) => fs.promises.realpath(p),
+  read: async (_host, p, max) => {
+    const st = await fs.promises.stat(p).catch(() => null);
+    return st && st.size <= max ? fs.promises.readFile(p) : null;
+  },
+  exists: (_host, p) => fs.promises.access(p).then(() => true, () => false),
+};

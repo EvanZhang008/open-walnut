@@ -110,6 +110,20 @@ describe('the org nodes\' carry', () => {
     expect(listCopy(target).some((f) => f.includes(w.F(w.leadDir)))).toBe(true)
   })
 
+  it('a lead in a worktree or a repository\'s subfolder: the memory of its repository comes, no other session of it', async () => {
+    const w = world()
+    const repo = path.join(w.root, 'code', 'repo')
+    write(path.join(repo, '.git', 'HEAD'), 'ref: refs/heads/main\n')
+    write(path.join(repo, '.git', 'worktrees', 'wt', 'commondir'), '../..\n')
+    write(path.join(w.leadDir, '.git'), `gitdir: ${path.join(repo, '.git', 'worktrees', 'wt')}\n`)
+    write(path.join(w.eng, 'projects', w.F(repo), 'memory', 'MEMORY.md'), '# the repository\n')
+    write(path.join(w.eng, 'projects', w.F(repo), `${sid(8)}.jsonl`), '{"t":"another session of the repository"}\n')
+    const src = await orgCarrySource(w.home, { records: w.records, leadIds: w.leads, engineDir: w.eng })
+    const target = carryOrgTargetDir(path.join(w.root, 'standby'))
+    expect((await snapshotTo(src!.root, target, { place: src!.place, stagingDir: src!.stagingDir })).ok).toBe(true)
+    expect(listCopy(target).filter((f) => f.includes(`${w.F(repo)}/`))).toEqual([`projects/${w.F(repo)}/memory/MEMORY.md`])
+  })
+
   it('no engine dir here: no batch', async () => {
     const w = world()
     expect(await orgCarrySource(w.home, { records: w.records, leadIds: w.leads, engineDir: path.join(w.root, 'none') })).toBeNull()

@@ -104,6 +104,7 @@ const SENDERS: Record<string, Kind> = {
   'src/core/sessions/engine-switch-watch.ts': { kind: 'once', why: 'engine_switch.state=failed written on disk before the tell' },
   'src/core/sessions/left-running.ts': { kind: 'once', why: 'one per move that failed after it stopped the old session: engine_switch.state=failed on disk before the tell' },
   'src/core/transfer/fetch-left-work.ts': { kind: 'once', why: 'qm-left-<move id>, kept in SessionRecord.workLeft.copied before the send; the mark goes after it' },
+  'src/core/transfer/left-memory.ts': { kind: 'once', why: 'told only when a note was placed, and a note there already is not placed again; it rides the next turn (outcome moved) and wakes nobody' },
   'src/core/sessions/switch-asker.ts': { kind: 'once', why: 'one per switch that ended: engine_switch left pending or switching on disk before the tell, or the call was refused before any record' },
   'src/core/sessions/session-request-notify.ts': { kind: 'once', why: 'settleNotified / claimSilentNotice / claimReminder on disk before the send' },
   'src/core/sessions/subtask-notices.ts': { kind: 'once', why: 'queuedEventRow by the notice key: a pending one is edited, not added' },

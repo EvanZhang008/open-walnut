@@ -32,12 +32,13 @@
  * Nothing else of the engine's dir is read: not its settings, credentials, plugins, history or another
  * folder's records. All I/O goes through `RecordsIo` (defaultRecordsIo: the hosts' daemons).
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { log } from '../../logging/index.js';
 import type { SessionHistoryMessage } from '../history-parse.js';
 import { extractImageFilePathFromInput, isImagePath } from '../history-parse.js';
 import { encodeProjectPath, isSafeForProjectEncoding } from '../session-file-reader.js';
+import { oneAtATime } from '../../lib/one-at-a-time.js';
 import { interruptedByShutdown } from '../server-stopping.js';
 import { errClause } from '../../utils/format.js';
 import { LOCAL_HOST } from './planner.js';
@@ -64,6 +65,8 @@ export interface RecordsIo {
   read(host: string, p: string, maxBytes: number): Promise<Buffer | null>;
   /** Writes (replacing) and answers the sha256 the host stored. */
   write(host: string, p: string, data: Buffer): Promise<string>;
+  /** As write, of a file that is not there: refused (EEXIST) when one is by then. */
+  create(host: string, p: string, data: Buffer): Promise<string>;
   relay(fromHost: string, fromPath: string, toHost: string, toPath: string): Promise<{ bytes: number; sha256: string }>;
   rename(host: string, from: string, to: string): Promise<void>;
   exists(host: string, p: string): Promise<boolean>;
@@ -92,14 +95,21 @@ export interface CarryRecordsInput {
    * session-carry.ts orgCarryCopy). Only what that copy holds comes (the transcript, its sidecar, the folder's memory,
    * the task list); what lives only on the old host (plans, pictures, the folder's scheduled tasks) is said as missed.
    */
-  copy?: { host: string; engineDir: string };
+  copy?: { host: string; engineDir: string; /** The engine's folder that holds this session's memory, when it is not the transcript's (SessionRecord.memoryFolder). */ memoryFolder?: string };
+  /** The memory comes after the move (left-memory.ts), beside a session that runs: no file already there is changed. */
+  late?: boolean;
+  /** The old folder is gone and nothing says of which repository it was: only the memory under its own name is its. */
+  ownNameOnly?: boolean;
   /** The old folder is one never copied whole (MovedWork.held), as the move of the work found it; unset: by its path. */
   held?: LeftFolder | null;
   io?: RecordsIo;
 }
 
 export const MEMORY_FILE_MAX = 5 * 1024 * 1024;
-const MEMORY_FILES_MAX = 500;
+/** A repository worked in for months holds over a thousand notes. */
+const MEMORY_FILES_MAX = 5000;
+/** Notes copied at once: each is a few round trips to two hosts. */
+const MEMORY_AT_ONCE = 8;
 const SIDECAR_BYTES_MAX = 512 * 1024 * 1024;
 const SIDECAR_FILES_MAX = 5000;
 const TASK_FILE_MAX = 256 * 1024;
@@ -130,23 +140,46 @@ const folderNamed = (real: string): string | null => (isSafeForProjectEncoding(r
 async function carryFolderMemory(io: RecordsIo, i: CarryRecordsInput, src: CarryRecordsInput, srcDir: string, srcFolder: string | null, dstDir: string, out: EngineRecordsCarry): Promise<void> {
   const stays = (dir: string) => miss(out, `The memory of ${dir} stays on the old host: every session that ran in that folder shares it.`, { kind: 'memory' });
   // Every session that ran in a home or temp folder writes its notes to that folder's one memory. Walnut's data folder is its agents' own.
-  if (heldOf(i) === 'shared') { stays(i.sourceCwd); return; }
-  const root = i.copy ? null : await memoryRootOn(io, i.sourceHost, i.sourceCwd);
+  if (heldOf(i) === 'shared' || (i.late && await isHome(io, i.sourceHost, i.sourceCwd))) { stays(i.sourceCwd); return; }
+  const root = i.copy || i.ownNameOnly ? null : await memoryRootOn(io, i.sourceHost, i.sourceCwd);
   // A repository that is a home or Walnut's data: its memory is about everything there, not this session's folder.
-  const everyones = !!root && heldByPath(root, i.sourceHost) !== null && root !== await realDirOn(io, i.sourceHost, i.sourceCwd);
+  const everyones = !!root && (heldByPath(root, i.sourceHost) !== null || (!!i.late && await isHome(io, i.sourceHost, root))) && root !== await realDirOn(io, i.sourceHost, i.sourceCwd);
   if (everyones) stays(root);
   const dstRoot = await memoryRootOn(io, i.targetHost, i.targetCwd);
   const dstName = folderNamed(dstRoot);
   const memoryOf = (name: string) => join(srcDir, 'projects', name, 'memory');
   const rootName = root && !everyones ? folderNamed(root) : null;
   // An empty folder is none: the notes may still lie where an older CLI kept them.
-  const srcName = rootName && (await io.list(src.sourceHost, memoryOf(rootName)))?.length ? rootName : srcFolder;
+  const first = i.copy ? i.copy.memoryFolder : rootName;
+  const srcName = first && (await io.list(src.sourceHost, memoryOf(first)))?.length ? first : srcFolder;
   if (!srcName || !dstName) { miss(out, 'The folder\'s memory could not be placed: a folder name is longer than Claude Code names a folder by.', { kind: 'memory' }); return; }
   // Others read and write that memory too: Walnut's data folder (every ask runs there, so its notes may be newer than
   // what this session brings back), and a repository the new folder is only a part or a worktree of.
   const shared = isWalnutDataFolder(i.targetCwd, i.targetHost) || dstRoot !== await realDirOn(io, i.targetHost, i.targetCwd);
   await carryMemory(io, src, memoryOf(srcName), join(dstDir, 'projects', dstName, 'memory'), shared, out);
+  if (i.copy && !out.memory && !out.missedPieces?.some((p) => p.kind === 'memory')) miss(out, 'The standby\'s copy holds no memory of the old folder: if there was any, it stays on the old host.', { kind: 'memory' });
 }
+
+/**
+ * The memory alone, for a task that moved without it (left-memory.ts). `memory` unset with nothing missed: the old
+ * host holds none. Throws when a host did not answer, so the caller tries again.
+ */
+export async function bringFolderMemory({ sourceRepo, ...i }: Omit<CarryRecordsInput, 'messages' | 'copy' | 'late'> & { /** The repository the old folder was a worktree of, for one removed since. */ sourceRepo?: string }): Promise<Pick<EngineRecordsCarry, 'memory' | 'missed'>> {
+  const io = i.io ?? testIo ?? defaultRecordsIo();
+  const gone = !await io.exists(i.sourceHost, i.sourceCwd);
+  const input: CarryRecordsInput = { ...i, ...(!gone ? {} : sourceRepo ? { sourceCwd: sourceRepo } : { ownNameOnly: true }), messages: [], late: true };
+  const out: EngineRecordsCarry = { missed: [] };
+  const found = await io.find(i.sourceHost, i.sessionId);
+  if (found.kind === 'unreachable') throw new Error(`the old host did not answer${found.error ? ` (${found.error})` : ''}`);
+  const srcFile = found.kind === 'one' ? found.path : null;
+  const srcDir = srcFile ? path.posix.dirname(path.posix.dirname(path.posix.dirname(srcFile))) : await io.engineDirOn(i.sourceHost);
+  const srcFolder = srcFile ? path.posix.basename(path.posix.dirname(srcFile)) : folderNamed(await realDirOn(io, i.sourceHost, i.sourceCwd));
+  await carryFolderMemory(io, input, input, srcDir, srcFolder, await io.engineDirOn(i.targetHost), out);
+  return out;
+}
+
+/** The host's home, wherever it lies: a move of the work sees that by itself (held). */
+const isHome = async (io: RecordsIo, host: string, dir: string): Promise<boolean> => await realDirOn(io, host, dir) === await io.realpath(host, '~');
 
 /** Every file under `dir` on `host` (relative paths), depth first, up to `max` files. */
 async function walk(io: RecordsIo, host: string, dir: string, max: number): Promise<{ files: Array<{ rel: string; size: number }>; cut: boolean } | null> {
@@ -192,28 +225,36 @@ async function freeName(io: RecordsIo, host: string, p: string, moveId: string, 
   return name;
 }
 
-async function carryMemory(io: RecordsIo, i: CarryRecordsInput, from: string, to: string, shared: boolean, out: EngineRecordsCarry): Promise<void> {
-  const found = await walk(io, i.sourceHost, from, MEMORY_FILES_MAX).catch((e: unknown) => { if (interruptedByShutdown(e)) throw e; miss(out, `The folder's memory could not be listed on the old host (${errClause(e)}).`, { kind: 'memory' }); return undefined; });
+/** One at a time into one folder: tasks of one repository may arrive in it together, and each looks before it writes. */
+const carryMemory = (io: RecordsIo, i: CarryRecordsInput, from: string, to: string, shared: boolean, out: EngineRecordsCarry): Promise<void> =>
+  oneAtATime(`memory:${i.targetHost}:${to}`, () => carryMemoryInto(io, i, from, to, shared, out));
+
+async function carryMemoryInto(io: RecordsIo, i: CarryRecordsInput, from: string, to: string, shared: boolean, out: EngineRecordsCarry): Promise<void> {
+  const found = await walk(io, i.sourceHost, from, MEMORY_FILES_MAX).catch((e: unknown) => { if (i.late || interruptedByShutdown(e)) throw e; miss(out, `The folder's memory could not be listed on the old host (${errClause(e)}).`, { kind: 'memory' }); return undefined; });
   if (found === undefined || found === null) return;
   if (found.cut) miss(out, `The folder's memory holds more than ${MEMORY_FILES_MAX} files: only the first ${MEMORY_FILES_MAX} came.`, { kind: 'memory' });
   const m: NonNullable<EngineRecordsCarry['memory']> = { dir: to, files: found.files.length, placed: 0, same: 0, setAside: [], verified: true };
   out.memory = m;
-  for (const f of found.files) {
+  const one = async (f: { rel: string; size: number }, again = false): Promise<void> => {
     const target = join(to, f.rel);
     try {
       if (f.size > MEMORY_FILE_MAX) throw new Error(`it is over ${MEMORY_FILE_MAX / 1024 / 1024} MB`);
       const bytes = await io.read(i.sourceHost, join(from, f.rel), MEMORY_FILE_MAX);
       if (!bytes) throw new Error('it could not be read');
       const there = await io.exists(i.targetHost, target) ? await io.read(i.targetHost, target, MEMORY_FILE_MAX) : null;
-      if (there && sha(there) === sha(bytes)) { m.same++; continue; }
+      if (there && sha(there) === sha(bytes)) { m.same++; return; }
       let place = bytes;
-      if (there && shared && f.rel !== 'MEMORY.md') {
+      // The index there lists all of it already.
+      if (there && i.late && f.rel === 'MEMORY.md' && mergeMemoryIndex(there.toString('utf8'), bytes.toString('utf8')) === there.toString('utf8')) { m.same++; return; }
+      if (there && (i.late || (shared && f.rel !== 'MEMORY.md'))) {
         // Other sessions read and write this note too: theirs stands, what came is kept beside it.
+        const earlier = i.late ? await io.read(i.targetHost, setAsideName(target, i.moveId, 'from'), MEMORY_FILE_MAX) : null;
+        if (earlier && sha(earlier) === sha(bytes)) { m.same++; (m.beside ??= []).push(setAsideName(target, i.moveId, 'from')); return; }
         const beside = await freeName(io, i.targetHost, target, i.moveId, 'from');
-        if (await io.write(i.targetHost, beside, bytes) !== sha(bytes)) throw new Error('the copy on the new host does not match');
+        if (await (i.late ? io.create : io.write)(i.targetHost, beside, bytes) !== sha(bytes)) throw new Error('the copy on the new host does not match');
         (m.beside ??= []).push(beside);
         m.placed++;
-        continue;
+        return;
       }
       if (there) {
         // The target's own copy is kept, never written over (an older one from an earlier move here, or another; a
@@ -223,15 +264,24 @@ async function carryMemory(io: RecordsIo, i: CarryRecordsInput, from: string, to
         m.setAside.push(aside);
         if (f.rel === 'MEMORY.md') place = Buffer.from(mergeMemoryIndex(bytes.toString('utf8'), there.toString('utf8')), 'utf8');
       }
-      const stored = await io.write(i.targetHost, target, place);
+      const stored = await (i.late ? io.create : io.write)(i.targetHost, target, place);
       if (stored !== sha(place)) throw new Error('the copy on the new host does not match');
       m.placed++;
     } catch (e) {
       if (interruptedByShutdown(e)) throw e;
+      // The session there wrote that note since it was looked for: beside it, then.
+      if (i.late && !again && /\bEEXIST\b/.test(String((e as Error)?.message))) return one(f, true);
       m.verified = false;
       miss(out, `Memory note ${f.rel} did not come: ${errClause(e)}.`, { kind: 'memory', name: f.rel });
     }
-  }
+  };
+  // The index first: a session reads the notes by it.
+  const queue = [...found.files.filter((f) => f.rel === 'MEMORY.md'), ...found.files.filter((f) => f.rel !== 'MEMORY.md')];
+  if (queue[0]?.rel === 'MEMORY.md') await one(queue.shift()!);
+  // Every worker ends before the first failure is thrown, so nothing is written after this returns.
+  const ends = await Promise.allSettled(Array.from({ length: MEMORY_AT_ONCE }, async () => { for (let f = queue.shift(); f; f = queue.shift()) await one(f); }));
+  const failed = ends.find((e): e is PromiseRejectedResult => e.status === 'rejected');
+  if (failed) throw failed.reason;
 }
 
 async function carrySidecar(io: RecordsIo, i: CarryRecordsInput, from: string, to: string, out: EngineRecordsCarry, by: number): Promise<void> {
@@ -485,7 +535,7 @@ export async function carryEngineRecords(i: CarryRecordsInput): Promise<{ carry:
     const found = i.copy ? await findIn(io, i.copy.host, i.copy.engineDir, i.sessionId) : await io.find(i.sourceHost, i.sessionId);
     const srcFile = found.kind === 'one' ? found.path : null;
     if (i.copy && !srcFile) {
-      miss(out, `The standby's copy of the old host's records holds no transcript of this session (${found.kind}): only Walnut's own copy of the conversation came.`, { kind: 'transcript' });
+      miss(out, `The standby's copy of the old host's records holds no transcript of this session (${found.kind}): only Walnut's own copy of the conversation came. Claude Code's memory of the old folder stays there too, until that host answers again.`, { kind: 'transcript' }, { kind: 'memory' });
       return { carry: out, lines: recordsLines(out) };
     }
     if (!srcFile) miss(out, `The old session's own transcript was not found on the old host (${found.kind}${'error' in found && found.error ? `: ${found.error}` : ''}): only the text below came.`, { kind: 'transcript' });
@@ -614,6 +664,18 @@ export function defaultRecordsIo(): RecordsIo {
       const { writeFileInParts } = await import('./daemon-transfer-client.js');
       const r = await writeFileInParts(host, p, data);
       return r.sha256 ?? sha(data);
+    },
+    create: async (host, p, data) => {
+      const r = await reader(host);
+      await r.ensureDir(path.posix.dirname(p));
+      const { MAX_UPLOAD_FRAME_BYTES } = await import('../../providers/ssh-upload-budget.js');
+      if (data.length <= MAX_UPLOAD_FRAME_BYTES) { await r.createFile(p, data); return sha(data); }
+      // Whole under a name of its own first: the host's rename refuses a name that is taken.
+      const { writeFileInParts } = await import('./daemon-transfer-client.js');
+      const part = `${p}.${randomUUID().slice(0, 8)}.walnut-part`;
+      const w = await writeFileInParts(host, part, data);
+      await r.renamePath(part, p);
+      return w.sha256 ?? sha(data);
     },
     relay: async (from, fp, to, tp) => {
       const { relayFile } = await import('./daemon-transfer-client.js');

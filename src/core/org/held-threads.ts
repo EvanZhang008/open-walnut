@@ -174,14 +174,7 @@ export async function heldHolders(
 }
 
 /** One run at a time per key (a node, a Board), so two events never open or settle the same thread twice. */
-const chains = new Map<string, Promise<unknown>>();
-export function oneAtATime<T>(key: string, fn: () => Promise<T>): Promise<T> {
-  const next = (chains.get(key) ?? Promise.resolve()).then(fn, fn);
-  const tail = next.catch(() => {});
-  chains.set(key, tail);
-  void tail.then(() => { if (chains.get(key) === tail) chains.delete(key); });
-  return next;
-}
+export { oneAtATime } from '../../lib/one-at-a-time.js';
 
 /**
  * Follow one kind's events and its experiment (server boot, leader only). `onEvent` gets each

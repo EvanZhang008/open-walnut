@@ -82,6 +82,8 @@ const KNOWN: Record<string, string[]> = {
   ],
   engine_switch: [
     'src/core/sessions/engine-switch-records.ts updateTaskRaw',
+    // noteMemoryLooked: the memory a done move had left was looked for once more; the record's hosts stay as they were.
+    'src/core/sessions/engine-switch-records.ts updateTaskRaw',
     'src/core/sessions/engine-switch-restart.ts updateTaskRaw',
     'src/core/sessions/engine-switch-resume.ts updateTaskRaw',
     'src/core/sessions/engine-switch-resume.ts updateTaskRaw',

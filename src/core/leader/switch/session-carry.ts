@@ -155,7 +155,7 @@ export async function carrySource(home: string, o: { records?: readonly SessionR
  * memory, by carryPlace's rules) and its task list. A folder inside the home is the carry's, never taken twice. Only
  * Claude Code keeps its records there.
  */
-export function orgCarrySelection(records: readonly SessionRecord[], leadIds: ReadonlySet<string>, home: string): CarrySelection {
+export function orgCarrySelection(records: readonly SessionRecord[], leadIds: ReadonlySet<string>, home: string, memoryFolders: ReadonlyMap<string, string> = new Map()): CarrySelection {
   const folders = new Set<string>()
   const sids = new Set<string>()
   const realHome = realPath(home)
@@ -169,6 +169,9 @@ export function orgCarrySelection(records: readonly SessionRecord[], leadIds: Re
     const f = engineFolderName(rec.cwd)
     if (!f) continue
     folders.add(f)
+    // Its memory may lie under its repository's folder: that one's comes too (of its sessions, only the nodes' own).
+    const m = memoryFolders.get(rec.claudeSessionId)
+    if (m) folders.add(m)
     sids.add(rec.claudeSessionId)
   }
   // A folder may hold every session ever run there (a repository a person picked): only the nodes' own sessions come.
@@ -188,9 +191,34 @@ export async function orgCarrySource(home: string, o: { records?: readonly Sessi
   if (!fs.existsSync(engineDir)) return null
   const records = o.records ?? await (await import('../../session-tracker.js')).sessionStoreView()
   const leadIds = o.leadIds ?? new Set((await (await import('../../org/org-store.js')).orgTasks()).filter((t) => t.org_role === 'lead').map((t) => t.id))
-  const sel = orgCarrySelection(records, leadIds, home)
-  if (!sel.sids.size) return null
+  const first = orgCarrySelection(records, leadIds, home)
+  if (!first.sids.size) return null
+  const nodes = records.filter((r) => first.sids.has(r.claudeSessionId))
+  const memoryFolders = await memoryFoldersOf(nodes)
+  // On the row, which the data copy holds: the machine that takes over reads this one's folders from it.
+  if (!o.records) {
+    const { updateSessionRecord } = await import('../../session-tracker.js')
+    for (const r of nodes) {
+      const m = memoryFolders.get(r.claudeSessionId)
+      if (m !== r.memoryFolder) await updateSessionRecord(r.claudeSessionId, { memoryFolder: m }).catch(() => {})
+    }
+  }
+  const sel = orgCarrySelection(records, leadIds, home, memoryFolders)
   return { root: engineDir, place: carryPlace(sel), stagingDir: `${carryStagingDir(home, engineDir)}-org` }
+}
+
+/** The engine's folder that holds each session's memory, of those where it is not the session's own folder (transfer/engine-memory-root.ts). */
+async function memoryFoldersOf(rows: readonly SessionRecord[]): Promise<Map<string, string>> {
+  const [{ memoryRootOn, localFiles }, { heldByPath }] = await Promise.all([import('../../transfer/engine-memory-root.js'), import('../../transfer/held-folder.js')])
+  const out = new Map<string, string>()
+  for (const r of rows) {
+    const root = await memoryRootOn(localFiles, '__local__', r.cwd!).catch(() => null)
+    // A repository that is a home or Walnut's data: its memory is about everything there.
+    if (!root || heldByPath(root, '__local__')) continue
+    const f = engineFolderName(root)
+    if (f && f !== engineFolderName(r.cwd!)) out.set(r.claudeSessionId, f)
+  }
+  return out
 }
 
 let testOrgCopy: string | null | undefined

@@ -56,6 +56,7 @@ const CALL_SITES: Record<string, number> = {
   'src/core/sessions/engine-switch.ts': 3,         // re-sends a held row as stored (an agent's kept its frame)
   'src/core/sessions/engine-switch-resume.ts': 1,
   'src/core/transfer/fetch-left-work.ts': 1,       // what a move left on a host that came back: walnut-notify
+  'src/core/transfer/left-memory.ts': 1,           // the memory a move had left came: walnut-notify
   'src/core/sessions/engine-switch-watch.ts': 1,   // a pending switch whose wait ran out: walnut-notify
   'src/web/routes/chat-turn-relay.ts': 1,          // joins an existing lane; sends no first message
   'src/web/routes/conversations.ts': 1,

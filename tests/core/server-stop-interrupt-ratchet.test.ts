@@ -261,7 +261,7 @@ describe('a long transfer waits out a dropped link', () => {
     const WRITERS: Record<string, { count: number; way: string }> = {
       'src/core/transfer/daemon-transfer-client.ts': { count: 2, way: 'relayFile and writeFileInParts, each part through partRetry (part-retry.ts)' },
       'src/core/transfer/transfer.ts': { count: 2, way: 'writeTargetFile: in parts that wait inside a wait, else whole or in parts with one try each' },
-      'src/core/transfer/engine-records.ts': { count: 1, way: 'a move\'s Claude Code records in prepare, under withLinkWait (runEngineSwitch); each part through partRetry' },
+      'src/core/transfer/engine-records.ts': { count: 2, way: 'a move\'s Claude Code records in prepare, under withLinkWait (runEngineSwitch); each part through partRetry. A note over 1 MB brought after the move (create): no wait, one that fails is tried at the next connect' },
       'src/core/sessions/engine-switch-io.ts': { count: 1, way: 'the switch\'s transcript, in prepare: a move runs it under withLinkWait (runEngineSwitch), a plain switch keeps one try' },
       'src/core/plugins/plugin-host-push.ts': { count: 1, way: 'a plugin\'s hosts.push, its own deadline; no wait: a dropped link fails the push and the target stays as it was' },
       'src/core/hosts/host-mcp-images.ts': { count: 1, way: 'one picture for a tool\'s answer, its own deadline; no wait' },

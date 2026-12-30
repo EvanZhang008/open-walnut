@@ -25,6 +25,7 @@ import { LOCAL_HOST, normalizeHost } from './planner.js';
 import { interruptedByShutdown } from '../server-stopping.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { releaseMoveLater } from './release-later.js';
+import { bringMemory, tellMemory } from './left-memory.js';
 
 /** Tries again by itself after a connect: the old session is still ending, a move runs, a copy failed. */
 const AGAIN_MS = 2 * 60_000;
@@ -103,13 +104,26 @@ async function fetchOne(old: SessionRecord): Promise<FetchOutcome> {
   if (revokedWhy(from, 'Nothing was brought') || revokedWhy(to, 'Nothing was brought')) return 'kept';
   if (old.stopRequest?.state === 'pending' || (old.hostLost && !old.hostLost.endedAt)) return 'later';
 
-  const mark = old.workLeft!;
+  let mark = old.workLeft!;
   // Copied already, and only the word of it did not go out: the copy is where the task runs still.
   if (mark.copied && mark.copied.host === to) return tell(old, task.id, now, mark.copied);
   const { moveTaskWork } = await import('./task-work.js');
   const ws = task.workspace && normalizeHost(task.workspace.host) === from ? (task.workspace.root ?? task.workspace.cwd) : undefined;
   const moveId = `xf-${randomUUID()}`;
   await show(old, { state: 'copying', words: 'Copying its files here' });
+  // It tells the session itself, and never holds up the files: what fails is looked at again at the next connect.
+  let memory: string | null = null;
+  if (!mark.memory) {
+    try {
+      await bringMemory(old, now, task.id);
+      mark = { ...mark, memory: new Date().toISOString() };
+      await updateSessionRecord(old.claudeSessionId, { workLeft: mark });
+    } catch (err) {
+      if (interruptedByShutdown(err)) throw err;
+      log.session.warn('left work: the memory of the old folder did not come', { sessionId: old.claudeSessionId, taskId: task.id, from, to, error: errClause(err) });
+      memory = `Claude Code's memory of the old folder did not come (${errClause(err)}).`;
+    }
+  }
   let base: string | undefined;
   // On record as soon as something is put in it, so a crash leaves no folder nobody is told of.
   let begun: Promise<unknown> | undefined;
@@ -132,6 +146,7 @@ async function fetchOne(old: SessionRecord): Promise<FetchOutcome> {
   const arrived = { state: 'arrived' as const, arrived_at: new Date().toISOString() };
   // What an install, a build or the remote gives again is no loss.
   if (!work.pieces.length && work.files.stays.every((s) => s.again)) {
+    if (memory) await tellMemory(now, task.id, `${label(from)} answers again. ${memory}`);
     await done();
     await show(old, { ...arrived, words: 'Nothing of its own was left there.' });
     log.session.info('left work: the host came back and holds nothing of the task\'s own', { taskId: task.id, from, to });
@@ -140,13 +155,14 @@ async function fetchOne(old: SessionRecord): Promise<FetchOutcome> {
   const steps = work.pieces.filter((p) => p.steps).map((p) => `### ${p.dest}\n${p.steps}`);
   const half = (mark.unfinished ?? []).filter((u) => u.host === to).map((u) => u.dir);
   const copied: CopiedWork = {
-    host: to, message_id: `qm-left-${moveId.slice(3)}`, words: work.summary.join(' '), ...(work.pieces.length ? { dir: work.base } : {}),
+    host: to, message_id: `qm-left-${moveId.slice(3)}`, words: [...work.summary, ...(memory ? [memory] : [])].join(' '), ...(work.pieces.length ? { dir: work.base } : {}),
     text: (!work.pieces.length
       ? `${label(from)} answers again. Nothing of what this task had left there was copied, and some of it may be yours: ${work.summary.join(' ')} It is still there: get what you need, or tell the user.`
       : `${label(from)} answers again. What this task had left there when it moved here is now on this host, beside your own work: ${work.summary.join(' ')}\n`
       + 'It is as it was there, so it may be older than what you made since: compare, and take over what is missing. Nothing of yours was changed, and the originals stay on '
       + `${label(from)}.${steps.length ? `\nSet these up first:\n${steps.join('\n')}` : ''}`)
-      + (half.length ? `\nAn earlier try was cut off and left an unfinished copy in ${half.join(', ')}: remove it if you made nothing there.` : ''),
+      + (half.length ? `\nAn earlier try was cut off and left an unfinished copy in ${half.join(', ')}: remove it if you made nothing there.` : '')
+      + (memory ? `\n${memory}` : ''),
   };
   // On record before it is told, so a restart or a refused message never copies it twice.
   await updateSessionRecord(old.claudeSessionId, { workLeft: { ...mark, copied } });
