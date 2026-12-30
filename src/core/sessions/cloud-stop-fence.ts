@@ -44,7 +44,7 @@ import { createHash } from 'node:crypto';
 import { SEND_QUEUE_DIR } from '../../constants.js';
 import { writeJsonFile } from '../../utils/fs.js';
 import { log } from '../../logging/index.js';
-import { isSwitchStop, overtakenByStop } from './switch-stop.js';
+import { isSwitchStop, overtakenByStop, type AskedStop } from './switch-stop.js';
 
 /** A stop the primary reported for a session (the projection row's field). */
 export interface ProjectedStop {
@@ -54,7 +54,9 @@ export interface ProjectedStop {
   requestedAt?: string;
   /** Asked by an engine switch or a move (switch-stop.ts): its messages go on with the task. */
   why?: string;
-  over?: string | null;
+  over?: AskedStop['over'];
+  /** Why it still waits (sessions/host-lost.ts reads it). */
+  error?: string;
 }
 
 /**
@@ -75,10 +77,11 @@ export function newerStop(a: ProjectedStop | null | undefined, b: ProjectedStop 
 }
 
 function asStop(v: unknown): ProjectedStop | null {
-  const s = v as { id?: unknown; state?: unknown; requestedAt?: unknown; why?: unknown; over?: unknown } | null | undefined;
+  const s = v as { id?: unknown; state?: unknown; requestedAt?: unknown; why?: unknown; over?: unknown; error?: unknown } | null | undefined;
   if (!s || typeof s.id !== 'string' || !s.id) return null;
   return { id: s.id, state: String(s.state ?? ''), ...(typeof s.requestedAt === 'string' ? { requestedAt: s.requestedAt } : {}),
-    ...(typeof s.why === 'string' ? { why: s.why } : {}), ...(typeof s.over === 'string' || s.over === null ? { over: s.over } : {}) };
+    ...(typeof s.why === 'string' ? { why: s.why } : {}), ...(Array.isArray(s.over) ? { over: s.over as AskedStop['over'] } : {}),
+    ...(typeof s.error === 'string' ? { error: s.error } : {}) };
 }
 
 /** Older than the bank's own horizon: every message it could hold back has expired. */
@@ -189,26 +192,31 @@ export async function latestKnownStop(sessionId: string, projected: unknown): Pr
   return newerStop(asStop(projected), (await readNote(sessionId))?.stop ?? null);
 }
 
-/** Whether a switch or a move waits for the session's stop now (switch-stop.ts): only the primary delivers its messages. */
-export async function switchStopPending(sessionId: string): Promise<boolean> {
-  const latest = await latestKnownStop(sessionId, (await projectedStops()).get(sessionId) ?? null);
-  return latest?.state === 'pending' && isSwitchStop(latest);
+/**
+ * Whether a switch or a move is taking the session's place, or took it (switch-stop.ts): only the primary
+ * knows which session has the task next, so none of its messages goes to the host directly. The list drops
+ * a session as its move begins (session-projection.ts leaves out archived ones): what is known of its stop
+ * is then the send route's note (noteMacStop). Back on the list, its stop settled, it is its task's again.
+ */
+export async function sessionReplaced(sessionId: string): Promise<boolean> {
+  const listed = await projectedStops();
+  const latest = await latestKnownStop(sessionId, listed.get(sessionId) ?? null);
+  if (!isSwitchStop(latest) || latest.state === 'failed') return false;
+  return latest.state === 'pending' || !listed.has(sessionId);
 }
 
 /**
  * Is a stop the phone asked for here still unanswered, with no stop recorded
  * since? Then a message must not go by the host's direct path: the stop may
  * have landed on the primary, which alone can tell. `projected` is the
- * session's listed stop when the caller has it (else the list is read).
- * The same while a switch or a move waits for the session's stop: only the
- * primary knows which session has the task next (switch-stop.ts).
+ * session's listed stop when the caller has it (else the list is read, only
+ * when an ask is open).
  */
 export async function stopAskUnconfirmed(sessionId: string, projected?: unknown): Promise<boolean> {
   const note = await readNote(sessionId);
-  const listed = projected !== undefined ? asStop(projected) : (await projectedStops()).get(sessionId) ?? null;
-  const latest = newerStop(listed, note?.stop ?? null);
-  if (latest?.state === 'pending' && isSwitchStop(latest)) return true;
   if (!note?.asking || note.at === null) return false;
+  const listed = projected !== undefined ? asStop(projected) : (await projectedStops()).get(sessionId) ?? null;
+  const latest = newerStop(listed, note.stop);
   // A stop recorded since the ask (this one, or a later one) answers it.
   return !(latest && latest.id !== note.asking.before && latest.state !== 'pending');
 }

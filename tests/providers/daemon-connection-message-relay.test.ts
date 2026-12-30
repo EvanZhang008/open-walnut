@@ -210,7 +210,7 @@ describe('handleMessageRequest', () => {
   // A switch's or a move's own stop (switch-stop.ts) says nothing about his words: kept and asked again while
   // it waits, taken once it is over, whichever stop the phone knew of.
   it('a stop that makes room for another session refuses nothing for good', async () => {
-    const stop = { id: 'move-stop', why: 'session_replaced', over: 'older-stop' }
+    const stop = { id: 'move-stop', why: 'session_replaced', over: ['older-stop'] }
     getSessionMock.mockResolvedValue({ taskId: 'task-9', stopRequest: { ...stop, state: 'pending' } })
     const { conn, sent } = makeConn()
     const words = { sessionId: SID, message: 'on its way', messageId: 'qm-under-move', stopFence: 'older-stop' }

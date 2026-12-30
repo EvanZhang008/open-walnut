@@ -12,8 +12,8 @@ export interface AskedStop {
   id: string;
   state?: string;
   why?: string;
-  /** The stop before it, on one a switch asked: a message sent under that one is current too. */
-  over?: string | null;
+  /** On one a switch asked: the stop before it (null: none), and through switches' stops in a row each one's own. A message sent under any of them is current too. */
+  over?: readonly (string | null)[];
 }
 
 /** Asked to make room for the session that takes over, never to stop the work. */
@@ -27,6 +27,14 @@ export function isSwitchStop(stop: AskedStop | null | undefined): stop is AskedS
  * version names no stop before it: nothing says a person's came between, so the message goes on.
  */
 export function overtakenByStop(stop: AskedStop | null | undefined, sent: string | null): boolean {
-  if (isSwitchStop(stop)) return stop.id !== sent && stop.over !== undefined && stop.over !== sent;
+  if (isSwitchStop(stop)) return stop.id !== sent && stop.over !== undefined && !stop.over.includes(sent);
   return stop?.state === 'pending' || (stop?.id ?? null) !== sent;
+}
+
+/** The most stops a switch's stop names: switches in a row, each failed or asked again. */
+const OVER_MAX = 20;
+
+/** What a switch's new stop on a session whose newest is `before` names in `over`. */
+export function overOf(before: AskedStop | null | undefined): (string | null)[] {
+  return [before?.id ?? null, ...(isSwitchStop(before) ? before.over ?? [] : [])].slice(0, OVER_MAX);
 }

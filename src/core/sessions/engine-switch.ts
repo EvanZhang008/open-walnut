@@ -681,10 +681,40 @@ export function runEngineSwitch(taskId: string, state: EngineSwitchState, opts: 
     // It waits for the session's turn: that session takes messages meanwhile, one held at this look included.
     else if (r.state === 'pending') await releaseToOldSession(taskId, state.from_session_id);
     return r;
-  }, (err: unknown) => { inFlight.delete(taskId); throw err; }).finally(() => clearSwitchRunning(taskId, marker));
+  }, async (err: unknown) => {
+    inFlight.delete(taskId);
+    // What came up to this very moment: a run cancelled at its start releases nothing itself, and one that
+    // failed released before its last words. A run this server's stop paused keeps them for the next boot.
+    if ((err as { code?: unknown } | null)?.code !== 'server_restarting') await releaseLeft(taskId, state.from_session_id);
+    throw err;
+  }).finally(() => clearSwitchRunning(taskId, marker));
   cutMoveDecided(taskId);
   inFlight.set(taskId, { switchId: state.id, from: state.from_session_id, work, maxMs: state.move ? MOVE_WAIT_MS : SWITCH_WAIT_MS, move: !!state.move });
   return work;
+}
+
+/** The rows a run that did not happen left held on `from`: its own again, or, for a session another switch replaced meanwhile, its task's. Never throws. */
+async function releaseLeft(taskId: string, from: string): Promise<void> {
+  try {
+    if (!await carryIfReplaced(from)) await releaseToOldSession(taskId, from);
+  } catch (err) {
+    log.session.warn('engine switch: what was held for it could not be released', { taskId, sessionId: from, error: err instanceof Error ? err.message : String(err) });
+  }
+}
+
+/**
+ * The rows of a session a switch or a move already replaced go to its task's session now: nobody delivers
+ * them where they are. False when the session is not one, or its switch still runs (that run takes them).
+ */
+export async function carryIfReplaced(sessionId: string): Promise<boolean> {
+  if (switchingFrom(sessionId) !== undefined) return false;
+  const { getSessionByClaudeId } = await import('../session-tracker.js');
+  const rec = await getSessionByClaudeId(sessionId);
+  if (!rec?.taskId || !isSupersededSession(rec)) return false;
+  const to = await activeSessionFor(sessionId);
+  if (to === sessionId) return false;
+  await carryLateRows(rec.taskId, sessionId, to);
+  return true;
 }
 
 /**

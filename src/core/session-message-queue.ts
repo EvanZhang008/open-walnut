@@ -224,9 +224,7 @@ export async function enqueueMessage(
     if (demoAdmissionClosed()) return { queueDepth: 0, existing: null, refused: true };
     // Read at the write itself: a switch or a move may have begun since the send looked. Held, the row
     // goes with the task, and neither this session's CLI nor its stop takes it (session-stop.ts park).
-    if (msg.status === 'pending' && switchingFrom(sessionId) !== undefined) {
-      Object.assign(msg, { status: 'parked', parkedAt: new Date().toISOString(), parkedReason: MOVE_HELD_REASON });
-    }
+    if (msg.status === 'pending' && switchingFrom(sessionId) !== undefined) parkRow(msg, MOVE_HELD_REASON);
     if (!s.queues[sessionId]) {
       s.queues[sessionId] = [];
     }
@@ -284,7 +282,7 @@ export async function enqueueMessage(
   log.session.info('message enqueued', { sessionId, messageId: msg.id, queueDepth: outcome.queueDepth });
   // A write that works takes what an earlier failed one left in the spool.
   if (!outcome.spooled && spool.spoolMayHoldRows()) void spool.drainQueueSpool().catch(() => 0);
-  await carryIfReplaced(sessionId);
+  await carryOnIfReplaced(sessionId);
   return msg;
 }
 
@@ -303,18 +301,13 @@ async function sentBeforeStop(sent: string | null, sentTo: string, sessionId: st
 
 /**
  * A switch or a move that ended while this row was on its way took the session's rows before it: the row goes
- * to the task's session now, or nobody would deliver it (engine-switch.ts carryLateRows). Never throws.
+ * to the task's session now (engine-switch.ts carryIfReplaced). Never throws.
  */
-async function carryIfReplaced(sessionId: string): Promise<void> {
+async function carryOnIfReplaced(sessionId: string): Promise<void> {
   try {
-    if (switchingFrom(sessionId) !== undefined) return;
     const { getSessionByClaudeId } = await import('./session-tracker.js');
-    const rec = await getSessionByClaudeId(sessionId);
     const { isSupersededSession } = await import('./sessions/engine-switch-marker.js');
-    if (!rec?.taskId || !isSupersededSession(rec)) return;
-    const { activeSessionFor, carryLateRows } = await import('./sessions/engine-switch.js');
-    const to = await activeSessionFor(sessionId);
-    if (to !== sessionId) await carryLateRows(rec.taskId, sessionId, to);
+    if (isSupersededSession(await getSessionByClaudeId(sessionId))) await (await import('./sessions/engine-switch.js')).carryIfReplaced(sessionId);
   } catch (err) {
     log.session.warn('message enqueue: a replaced session\'s row could not be carried on', { sessionId, error: err instanceof Error ? err.message : String(err) });
   }

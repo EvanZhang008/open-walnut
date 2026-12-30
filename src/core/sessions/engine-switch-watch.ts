@@ -278,8 +278,8 @@ async function resumeOne(task: Pick<Task, 'id'>, sw: EngineSwitchState): Promise
         },
       }), { source: 'engine-switch', emitEvent: true });
       cutMoveDecided(task.id);
-      // Messages held on the old session since the restart (switch-flight.ts noteCutMoves) go too.
-      if (sw.move) await (await import('./engine-switch.js')).carryLateRows(task.id, sw.from_session_id, to);
+      // Messages held on the old session, in the cut run or since the restart (switch-flight.ts noteCutMoves), go too.
+      await (await import('./engine-switch.js')).carryLateRows(task.id, sw.from_session_id, to);
       return;
     }
     // A start the cut run made that never confirmed is stopped through its owner first: one that

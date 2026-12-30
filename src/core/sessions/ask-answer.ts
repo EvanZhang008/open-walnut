@@ -37,6 +37,7 @@ import { awaitsUserDecision } from '../human-inbox/open-decision.js';
 import { openOwed } from '../peers/structured-reply.js';
 import { holdKind, holdNeedsUsersWords, OWED_KIND_UNKNOWN } from './owed-kind.js';
 import { switchingFrom } from './switch-flight.js';
+import { isSupersededSession } from './engine-switch-marker.js';
 import { endHeld, heldAgain, heldItems, sameHeld, type HeldQuestion, type HoldChange } from './hold-items.js';
 
 export class AskAnswerError extends Error {
@@ -181,7 +182,8 @@ export async function liveSendGuard(live: LiveDelivery): Promise<{ stopFence: st
     // Read synchronously right before the row is stored: no await between it and the write.
     stillWanted: () => {
       const rec = getSessionByClaudeIdSync(live.sid);
-      return !!rec && runsOrMoves(rec);
+      // Replaced since the check: the send went on to the session that took over (engine-switch.ts activeSessionFor).
+      return !!rec && (runsOrMoves(rec) || isSupersededSession(rec));
     },
   };
 }

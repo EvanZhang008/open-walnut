@@ -38,6 +38,8 @@ vi.mock('../../../src/web/ws/bridge-registry.js', () => ({
 
 const SID = 'cloud-send-sid-1'
 let stopRequest: { id: string; state: string } | undefined
+/** Whether the primary's list names the session (it leaves out one whose move began). */
+let listed = true
 vi.mock('../../../src/core/session-projection.js', async (importOriginal) => {
   const mod = await importOriginal<typeof import('../../../src/core/session-projection.js')>()
   return {
@@ -45,7 +47,7 @@ vi.mock('../../../src/core/session-projection.js', async (importOriginal) => {
     readSessionProjection: async () => ({
       version: 1 as const,
       exportedAt: new Date().toISOString(),
-      sessions: [{
+      sessions: !listed ? [] : [{
         id: SID, host: 'devbox', process_status: 'running',
         started_at: new Date().toISOString(), last_active_at: new Date().toISOString(),
         message_count: 1, cwd: '/home/user/repo', model: 'opus', stopRequest,
@@ -75,6 +77,7 @@ beforeEach(async () => {
   await fs.mkdir(WALNUT_HOME, { recursive: true })
   bridgeRequestMock.mockReset()
   stopRequest = undefined
+  listed = true
 })
 
 afterEach(async () => {
@@ -152,7 +155,7 @@ describe('durable relay path', () => {
   })
 
   it('a switch\'s or a move\'s own pending stop refuses nothing: the primary carries the message on', async () => {
-    stopRequest = { id: 'stop-4', state: 'pending', why: 'session_replaced', over: null } as never
+    stopRequest = { id: 'stop-4', state: 'pending', why: 'session_replaced', over: [null] } as never
     bridgeRequestMock.mockResolvedValue({ ok: true })
     const res = await request(createApp()).post(`/api/v1/sessions/${SID}/messages`).send({ text: 'on its way' })
     expect(res.status).toBe(202)
@@ -160,13 +163,21 @@ describe('durable relay path', () => {
   })
 
   it('a message held here while a move stops the session waits for the primary, never goes to the host directly', async () => {
-    stopRequest = { id: 'stop-5', state: 'pending', why: 'session_replaced', over: null } as never
+    stopRequest = { id: 'stop-5', state: 'pending', why: 'session_replaced', over: [null] } as never
     // The host answers that no primary is behind it: the one case that opens the direct path.
     bridgeRequestMock.mockImplementation(async (_host: string, cmd: string) => (cmd === 'session.message' ? { ok: false, error: 'no primary server connected' } : { ok: true }))
     const res = await request(createApp()).post(`/api/v1/sessions/${SID}/messages`).send({ text: 'on its way' })
     expect(res.status).toBe(202)
     expect(res.body.queued).toBe(true)
     expect(callsByCmd().filter((cmd) => cmd !== 'session.message')).toEqual([])
+    // The list drops the session as its move begins: what this send learned of its stop still holds the path shut.
+    const { sessionReplaced } = await import('../../../src/core/sessions/cloud-stop-fence.js')
+    listed = false
+    expect(await sessionReplaced(SID)).toBe(true)
+    // Listed again with that stop over: the move did not happen, or the task came back to it.
+    listed = true
+    stopRequest = { ...stopRequest!, state: 'confirmed' }
+    expect(await sessionReplaced(SID)).toBe(false)
   })
 
   it('maps a stale-fence rejection to a domain error without fallback', async () => {

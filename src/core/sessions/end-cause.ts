@@ -25,13 +25,13 @@ export type EndWhy =
   | 'team_stopped'
   | 'task_completed'
   | 'task_deleted'
-  /** Another session took its place: an engine switch, a move, a rewind into a new session. */
+  /** Another session took its place, its messages with it (switch-stop.ts): an engine switch, a move. */
   | 'session_replaced'
   /** A start that did not come through, ended so no second CLI shares the work. */
   | 'start_failed'
   /** The running turn was stopped, and its process had to end for that. */
   | 'turn_stopped'
-  /** Its conversation is rewritten on disk, which a live process would not read. */
+  /** Its conversation is rewritten on disk, which a live process would not read, or goes on in a new session from an earlier point. */
   | 'history_rewritten'
   /** A person cleared the chat it answered. */
   | 'chat_cleared'

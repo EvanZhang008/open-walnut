@@ -197,17 +197,19 @@ async function cloudSendOnce(
   // Mac named when the phone's stop through here finished (the list lags it).
   // A stop the Mac has not confirmed yet holds every path, the direct one too: but for a switch's or a
   // move's (switch-stop.ts), whose messages the Mac takes and carries to the task's next session.
-  const { latestKnownStop } = await import('../../core/sessions/cloud-stop-fence.js')
+  const { latestKnownStop, noteMacStop } = await import('../../core/sessions/cloud-stop-fence.js')
+  const { isSwitchStop } = await import('../../core/sessions/switch-stop.js')
   const latestStop = await latestKnownStop(sessionId, projected.stopRequest)
+  // Kept for the paths behind this one: the list no longer names a session whose move began (sessionReplaced).
+  if (isSwitchStop(latestStop)) await noteMacStop(sessionId, latestStop)
   if (latestStop?.state === 'pending') {
     // Stopped because its host could not be reached (sessions/host-lost.ts): no confirmation is coming soon,
     // and no relay goes through that host.
     const { isHostLostStopError } = await import('../../core/sessions/host-lost.js')
-    if (isHostLostStopError((latestStop as { error?: string }).error)) {
+    if (isHostLostStopError(latestStop.error)) {
       sendError(res, 409, 'stop_pending', `${hostName} could not be reached, so this session was stopped. Move its task to another host to carry on.`)
       return
     }
-    const { isSwitchStop } = await import('../../core/sessions/switch-stop.js')
     if (!isSwitchStop(latestStop)) {
       sendError(res, 409, 'stop_pending', `Wait for ${hostName} to confirm the stop before sending a new message.`)
       return

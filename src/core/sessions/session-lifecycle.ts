@@ -865,7 +865,7 @@ export interface TerminateResult {
    * next phone message by it at once, rather than by the older stop its copy
    * of the session list shows for a few seconds more.
    */
-  stopRequest?: { id: string; requestedAt: string; state: string; over?: string | null; error?: string; refused?: true }
+  stopRequest?: { id: string; requestedAt: string; state: string; over?: (string | null)[]; error?: string; refused?: true }
 }
 
 /** What the process's own object is told it ends for (markExpectedTeardown): a stop someone or Walnut asked for, never a crash. */

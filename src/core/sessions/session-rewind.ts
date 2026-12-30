@@ -705,7 +705,8 @@ async function rewindNow(
   // ── 2. Stop the branch being abandoned ──
   try {
     const { terminateSession } = await import('./session-lifecycle.js');
-    await terminateSession(sessionId, { force: true, by: 'walnut', why: 'session_replaced' });
+    // Not 'session_replaced': a message from before it belongs to no branch now, so this stop refuses it (switch-stop.ts).
+    await terminateSession(sessionId, { force: true, by: 'walnut', why: 'history_rewritten' });
   } catch (err) {
     // Already dead / never spawned / cron-owner refusal with force — none of
     // these should block the rewind.

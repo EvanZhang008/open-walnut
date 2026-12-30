@@ -124,9 +124,9 @@ export async function deliverDirectToHost(input: DirectSendInput): Promise<Direc
     return { ok: false, kind: 'transport', offline: false, ambiguous: false, message: 'a delivery of it is already running' };
   }
   // Never into a session a switch or a move is taking the place of: kept for the Mac, which carries it on (switch-stop.ts).
-  const { switchStopPending } = await import('./cloud-stop-fence.js');
-  if (await switchStopPending(input.sessionId)) {
-    return { ok: false, kind: 'transport', offline: true, ambiguous: false, message: 'its task is moving to another session: the Mac delivers it there' };
+  const { sessionReplaced } = await import('./cloud-stop-fence.js');
+  if (await sessionReplaced(input.sessionId)) {
+    return { ok: false, kind: 'transport', offline: true, ambiguous: false, sessionOnly: true, message: 'its task is moving to another session: the Mac delivers it there' };
   }
   running.add(input.messageId);
   try {

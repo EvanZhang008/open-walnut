@@ -8,6 +8,7 @@ import { HOST_LOST_STOP_MAX_MS, hostLostFenceText, hostLostStopError, isHostLost
 import { leaveParked } from '../queue-held-spans.js'
 import { cliHostOf, thisHostKey } from './session-row-owner.js'
 import { homeWritesStopped } from '../../lib/leader-clocks.js'
+import { overOf } from './switch-stop.js'
 import { endStamp, outranks, type EndCause } from './end-cause.js'
 
 type StopRequest = NonNullable<SessionRecord['stopRequest']>
@@ -156,9 +157,9 @@ export class SessionStopCoordinator {
       // task's stop does over one of Walnut's own.
       const held = waiting && causeOf(waiting)
       const theirs = !!held && !!cause && outranks(cause, held)
-      // A switch's stop names the one before it (switch-stop.ts): one still waiting is the switch's from here
+      // A switch's stop names those before it (switch-stop.ts): one still waiting is the switch's from here
       // on. A person's Stop over a switch's is a Stop again.
-      const over = cause?.why !== 'session_replaced' ? undefined : waiting ? (waiting.over !== undefined ? waiting.over : waiting.id) : current.stopRequest?.id ?? null
+      const over = cause?.why !== 'session_replaced' ? undefined : waiting?.over ?? overOf(current.stopRequest)
       const stopRequest: StopRequest = waiting
         ? { ...waiting, ...(theirs ? { by: cause.by, why: cause.why, over: undefined } : {}), ...(over !== undefined ? { over } : {}) }
         : { ...(over !== undefined ? { over } : {}), id: randomUUID(), requestedAt: new Date().toISOString(), state: 'pending', ...(cause ? { by: cause.by, why: cause.why } : {}) }

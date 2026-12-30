@@ -1238,6 +1238,33 @@ describe('task_move', () => {
     expect(parseNotSignedIn(failed?.error)).toMatchObject({ engine: 'antigravity', hostName: 'cloud', line: expect.stringContaining('the copied work is kept at') });
   }, 120_000);
 
+  it('a move cancelled at its very start gives back what came meanwhile', async () => {
+    const { taskId, sid } = await taskInSharedCheckout();
+    let look!: () => void;
+    const looking = new Promise<void>((r) => { look = r; });
+    let looked = false;
+    __setOwnerViewForTesting(async () => { looked = true; await looking; return null; });
+    const state = { id: 'es-cancelled', state: 'pending', at: new Date().toISOString(), from_session_id: sid, to: { engine: 'claude', host: 'cloud' }, move: true, by: 'human' };
+    await updateTaskRaw(taskId, { engine_switch: state } as never);
+    const running = runEngineSwitch(taskId, state as never).catch((e: unknown) => e);
+    await vi.waitFor(() => expect(looked).toBe(true), { timeout: loadScaled(30_000), interval: 20 });
+    await updateTaskRaw(taskId, { engine_switch: { ...state, state: 'failed', error: 'cancelled' } } as never);
+    const row = await sendMessageToSession(sid, 'Also add a test.', { source: 'ui', taskId });
+    expect(row).toMatchObject({ status: 'parked', parkedReason: MOVE_HELD_REASON });
+    look();
+    expect(await running).toMatchObject({ code: 'switch_cancelled' });
+    expect((await getStore()).queues[sid]).toMatchObject([{ id: row.id, status: 'pending' }]);
+  }, 120_000);
+
+  it('a row that lands on the old session after the move goes to the new one', async () => {
+    const { taskId, sid } = await taskInSharedCheckout();
+    const res = await requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test' });
+    // Its send looked for the session before the move ended: the raw row still names the old one.
+    const row = await enqueueMessage(sid, 'Also add a test.', { sentBy: 'person' });
+    expect((await getStore()).queues[sid] ?? []).toEqual([]);
+    expect((await getStore()).queues[res.sessionId!]!.filter((r) => r.id === row.id)).toMatchObject([{ status: 'pending' }]);
+  }, 120_000);
+
   it('a move whose old session cannot be stopped gives it back what came meanwhile, free to be sent', async () => {
     const { taskId, sid } = await taskInSharedCheckout();
     const { sessionStops } = await import('../../../src/core/sessions/session-stop.js');

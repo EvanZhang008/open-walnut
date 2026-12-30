@@ -229,7 +229,11 @@ export async function directDeliveryGate(
   const end = Date.now() + (opts.budgetMs ?? WITHDRAW_TIMEOUT_MS + MARKER_READ_TIMEOUT_MS);
   // Before the Mac is asked to give the message back: a message it fenced can
   // only go directly, and a direct one would run past a stop that landed there.
-  const { stopAskUnconfirmed } = await import('./sessions/cloud-stop-fence.js');
+  const { sessionReplaced, stopAskUnconfirmed } = await import('./sessions/cloud-stop-fence.js');
+  if (await sessionReplaced(op.sessionId)) {
+    log.session.info('send-queue: the session\'s task moved to another; holding for the Mac', { opId: op.opId, sessionId: op.sessionId, messageId: op.messageId });
+    return 'hold';
+  }
   if (await stopAskUnconfirmed(op.sessionId)) {
     log.session.info('send-queue: a stop asked here is not answered yet; holding for the Mac', {
       opId: op.opId, sessionId: op.sessionId, messageId: op.messageId,
