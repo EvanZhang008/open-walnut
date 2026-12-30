@@ -318,14 +318,14 @@ describe('run outcomes', () => {
   it('carries the previous run\'s note into the next prompt', async () => {
     const { executor, seen } = make({
       script: async (tools) => {
-        await tools.get('trigger_note')!.execute({ text: 'waiting on the invoice' });
+        await tools.get('trigger_note')!.execute({ text: 'waiting on the seed list' });
         return 'noted';
       },
     });
     const j = job();
     await executor.run(j, cfg() as never, 'x');
     await executor.run(j, cfg() as never, 'x');
-    expect(seen.userMessage).toContain('waiting on the invoice');
+    expect(seen.userMessage).toContain('waiting on the seed list');
     expect(seen.userMessage).toContain('Previous run: ');
   });
 

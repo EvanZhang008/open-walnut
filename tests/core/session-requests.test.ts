@@ -610,7 +610,7 @@ describe('clipNoticeMessage', () => {
 });
 
 describe('buildForkHandoffNotice', () => {
-  const source = { title: 'Cluster rearchitecture', sessionId: 'c6ce9199-ca8b-4bd2', taskId: 'msgetfbj-7e8e' };
+  const source = { title: 'Lighthouse model', sessionId: '00000000-0000-4000', taskId: 'task0000-0a0a' };
   const NOTE = 'automated Walnut status notice';
 
   it('is empty when nothing is pending — a fork with no open asks says nothing', () => {
@@ -627,14 +627,14 @@ describe('buildForkHandoffNotice', () => {
 
     expect(parsed.kind).toBe('notification');
     expect(parsed.attrs.from).toBe('Walnut');
-    expect(parsed.attrs.about).toBe('Cluster rearchitecture [c6ce9199]');
-    expect(parsed.attrs['about-session']).toBe('c6ce9199-ca8b-4bd2');
-    expect(parsed.attrs['about-task']).toBe('msgetfbj-7e8e');
+    expect(parsed.attrs.about).toBe('Lighthouse model [00000000]');
+    expect(parsed.attrs['about-session']).toBe('00000000-0000-4000');
+    expect(parsed.attrs['about-task']).toBe('task0000-0a0a');
     expect(parsed.attrs.note).toBe(NOTE);
     // The ids ride the BODY: `request` is a single-value attribute, and a
     // comma-joined attr would be a second encoding of the same list.
     expect(parsed.attrs.request).toBeUndefined();
-    expect(parsed.body).toContain('You were forked from Cluster rearchitecture [c6ce9199].');
+    expect(parsed.body).toContain('You were forked from Lighthouse model [00000000].');
     expect(parsed.body).toContain('2 pending request(s)');
     expect(parsed.body).toContain('rq-aaaaaaaaaaaa, rq-bbbbbbbbbbbb');
     expect(parsed.body).toContain(`walnut tools call request_get '{"id":"rq-aaaaaaaaaaaa"}'`);

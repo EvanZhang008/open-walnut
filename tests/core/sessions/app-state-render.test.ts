@@ -21,9 +21,9 @@ describe('app state rendering', () => {
   });
 
   it('renders the whole object with nesting and text blocks', () => {
-    const text = renderFull({ question: 'merge-intervals', level: 2, lastRun: { passed: 5, total: 7 }, files: { 'solution.py': 'def f():\n    return 1' }, empty: {} });
+    const text = renderFull({ question: 'sort-seed-list', level: 2, lastRun: { passed: 5, total: 7 }, files: { 'solution.py': 'def f():\n    return 1' }, empty: {} });
     expect(text).toBe([
-      'question: "merge-intervals"',
+      'question: "sort-seed-list"',
       'level: 2',
       'lastRun:',
       '  passed: 5',
@@ -38,13 +38,13 @@ describe('app state rendering', () => {
 
   it('lists only what changed: changed, new and removed values, nothing for an unchanged one', () => {
     const changes = renderChanges(
-      { level: 2, hints: 0, lastRun: { passed: 5, failing: ['touching'] }, draft: 'x' },
+      { level: 2, hints: 0, lastRun: { passed: 5, failing: ['empty-bed'] }, draft: 'x' },
       { level: 3, hints: 0, lastRun: { passed: 7, failing: [] }, finished: true },
     );
     expect(changes.lines).toEqual([
       'level: 2 → 3',
       'lastRun.passed: 5 → 7',
-      'lastRun.failing: ["touching"] → []',
+      'lastRun.failing: ["empty-bed"] → []',
       'finished: (new) true',
       'draft: (removed)',
     ]);
@@ -54,11 +54,11 @@ describe('app state rendering', () => {
 
   it('a one-line edit in a long file costs a small patch, not the file', () => {
     const before = code(300);
-    const after = code(300, { line: 150, text: '    if start <= last_end:' });
+    const after = code(300, { line: 150, text: '    if row <= last_row:' });
     const changes = renderChanges({ files: { 'solution.py': before } }, { files: { 'solution.py': after } });
     expect(changes.lines[0]).toBe('files["solution.py"]: changed');
     expect(changes.lines).toContain('  -line 150');
-    expect(changes.lines).toContain('  +    if start <= last_end:');
+    expect(changes.lines).toContain('  +    if row <= last_row:');
     expect(changes.lines.length).toBeLessThan(10);
   });
 

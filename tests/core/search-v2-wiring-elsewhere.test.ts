@@ -72,7 +72,7 @@ it('new docs get vectors from the follower, and one it may not read waits for th
   const at = Date.now()
   index.upsert({ kind: 'task', ref: 'open-1', title: 'Rotate the marina keys', updatedAt: at - 1_000 })
   index.upsert({ kind: 'task', ref: 'open-2', title: 'Order lamp oil', updatedAt: at - 2_000 })
-  index.upsert({ kind: 'task', ref: 'private-1', title: 'A birthday surprise', updatedAt: at - 5 * 24 * 60 * MINUTE })
+  index.upsert({ kind: 'task', ref: 'private-1', title: 'Repaint the shed', updatedAt: at - 5 * 24 * 60 * MINUTE })
   const vectored = () => (index.db.prepare('SELECT ref FROM doc WHERE id IN (SELECT doc_id FROM doc_vec) ORDER BY ref').all() as Array<{ ref: string }>).map((r) => r.ref)
   const passes = vi.spyOn(index, 'releasePassageWorker')
 
@@ -81,7 +81,7 @@ it('new docs get vectors from the follower, and one it may not read waits for th
   // A pass ends by releasing the passage worker.
   await pumpFakeTimers(() => passes.mock.calls.length > 0, 20 * MINUTE)
   expect(vectored()).toEqual(['open-1', 'open-2'])
-  expect(texts.join('\n')).not.toContain('birthday')
+  expect(texts.join('\n')).not.toContain('shed')
   expect(index.embedForOthers.suspended()).toBe(true)
   expect(index.embedShortTexts.running()).toEqual({ query: false, passage: false })
 

@@ -638,49 +638,49 @@ describe('computeSessionChanges — agent memory-store filtering', () => {
   });
 });
 
-// The reported bug: the Changed view only surfaced Edit/Write tool ops, so files
-// MOVED / DELETED / CREATED via a Bash command (git mv, rm, touch, cp, `>`) were
-// invisible in the default (JSONL) mode. These exercise the Bash-op path.
+// The Changed view must surface more than Edit/Write tool ops: files MOVED /
+// DELETED / CREATED via a Bash command (git mv, rm, touch, cp, `>`) must also be
+// visible in the default (JSONL) mode. These exercise the Bash-op path.
 describe('computeSessionChanges — Bash file ops (move / delete / create)', () => {
   it('shows a `git mv` as a RENAME (status=renamed, oldRelPath = source)', async () => {
     const repo = path.join(workRoot, 'repo');
     await gitInit(repo);
-    const dest = path.join(repo, 'Areas', 'Career', 'PERM', 'Perm-old.md');
+    const dest = path.join(repo, 'Areas', 'Garden', 'SEEDS', 'Seeds-old.md');
     // The destination exists on disk (post-move); the source is gone.
-    await putFile(dest, '# Perm notes\n');
+    await putFile(dest, '# Seed notes\n');
 
     await writeSessionJsonl('s1', repo, [
       assistantToolUse(repo, [{
         name: 'Bash',
-        input: { command: `cd ${repo}\ngit mv "Projects/Perm.md" "Areas/Career/PERM/Perm-old.md" 2>/dev/null || mv "Projects/Perm.md" "Areas/Career/PERM/Perm-old.md"` },
+        input: { command: `cd ${repo}\ngit mv "Projects/Seeds.md" "Areas/Garden/SEEDS/Seeds-old.md" 2>/dev/null || mv "Projects/Seeds.md" "Areas/Garden/SEEDS/Seeds-old.md"` },
       }]),
     ]);
 
     const res = await computeSessionChanges('s1', repo);
-    const change = res.groups.flatMap(g => g.files).find(f => f.relPath === path.join('Areas', 'Career', 'PERM', 'Perm-old.md'));
+    const change = res.groups.flatMap(g => g.files).find(f => f.relPath === path.join('Areas', 'Garden', 'SEEDS', 'Seeds-old.md'));
     expect(change).toBeDefined();
     expect(change!.status).toBe('renamed');
-    expect(change!.oldRelPath).toBe(path.join('Projects', 'Perm.md'));
+    expect(change!.oldRelPath).toBe(path.join('Projects', 'Seeds.md'));
     // The source path must NOT appear as its own (phantom) entry.
     const rels = res.groups.flatMap(g => g.files.map(f => f.relPath));
-    expect(rels).not.toContain(path.join('Projects', 'Perm.md'));
+    expect(rels).not.toContain(path.join('Projects', 'Seeds.md'));
   });
 
   it('shows a folder `git mv` as a rename (dir move, content-preserving)', async () => {
     const repo = path.join(workRoot, 'repo');
     await gitInit(repo);
-    const moved = path.join(repo, 'Projects', 'PERM');
+    const moved = path.join(repo, 'Projects', 'SEEDS');
     await putFile(path.join(moved, 'README.md'), 'x\n'); // dir has a file post-move
 
     await writeSessionJsonl('s1', repo, [
-      assistantToolUse(repo, [{ name: 'Bash', input: { command: `cd ${repo} && git mv "Areas/Career/PERM" "Projects/PERM"` } }]),
+      assistantToolUse(repo, [{ name: 'Bash', input: { command: `cd ${repo} && git mv "Areas/Garden/SEEDS" "Projects/SEEDS"` } }]),
     ]);
 
     const res = await computeSessionChanges('s1', repo);
     const change = res.groups.flatMap(g => g.files).find(f => f.status === 'renamed');
     expect(change).toBeDefined();
-    expect(change!.relPath).toBe(path.join('Projects', 'PERM'));
-    expect(change!.oldRelPath).toBe(path.join('Areas', 'Career', 'PERM'));
+    expect(change!.relPath).toBe(path.join('Projects', 'SEEDS'));
+    expect(change!.oldRelPath).toBe(path.join('Areas', 'Garden', 'SEEDS'));
   });
 
   it('shows `rm` as a DELETE, recovering the removed content from git (local)', async () => {

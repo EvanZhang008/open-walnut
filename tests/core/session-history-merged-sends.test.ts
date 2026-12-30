@@ -31,7 +31,7 @@ function mergedLine(content: unknown, extra: Record<string, unknown>) {
 }
 
 const REPLY = [
-  '<walnut-message kind="reply" from="Merge the hosts [c89810f3]" from-session="c89810f3-ba6e-47e3-9360-1666d2968923" from-task="a7f3fe86-ba1e-5bf5-a10a-64a2d2e74759" host="devbox" title="Three steps live" request="rq-d534f90d737c" note="your user\'s other session answering your request: its own account, not checked by you">',
+  '<walnut-message kind="reply" from="Merge the hosts [ab0072cd]" from-session="ab0072cd-1111-4111-9111-000000000072" from-task="ab0057cd-1111-5111-a111-000000000057" host="devbox" title="Three steps live" request="rq-d534f90d737c" note="your user\'s other session answering your request: its own account, not checked by you">',
   'Nothing is stuck; three of the steps are live behind their switch.',
   '</walnut-message>',
   '',
@@ -44,7 +44,7 @@ const PERSON = [
   WORDS,
   '',
   '<system-reminder>',
-  'Walnut (threads): filed under thread th-cb9059f1df18 "Move the leader": it came right after his last message there.',
+  'Walnut (threads): filed under thread th-000000000303 "Move the leader": it came right after his last message there.',
   '</system-reminder>',
 ].join('\n');
 

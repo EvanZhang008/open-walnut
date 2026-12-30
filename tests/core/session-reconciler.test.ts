@@ -262,7 +262,7 @@ describe('reconcileSessions', () => {
     expect(sessions.find(s => s.claudeSessionId === 'dead-no-file')!.process_status).toBe('stopped')
   })
 
-  it('REGRESSION (incident 57b125ab): an alive session\'s process_status is NOT rewritten from the task phase', async () => {
+  it('REGRESSION (incident ab0138cd): an alive session\'s process_status is NOT rewritten from the task phase', async () => {
     // The CLI process is long-running BETWEEN turns: alive + idle is the normal
     // between-turns state. The old sweep set process_status from the task's
     // phase (`IN_PROGRESS → 'running'`), so a dev:prod restart revived a

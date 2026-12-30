@@ -1,9 +1,10 @@
 /**
  * The server's brake (src/core/sessions/ack-on-person.ts): a turn that took a person's words never
  * ends on the agent-ack line alone. At the Stop hook the turn goes back once; at the turn's end one
- * that still ended so gets one Walnut message asking it to answer him. 2026-12-03: a lead answered
- * his words, under a status notice, with only that line, twice. And never a guess: a turn that did
- * not take his line (it waits in the CLI, or an earlier turn took it) is not held for it.
+ * that still ended so gets one Walnut message asking it to answer the person. This also holds when
+ * the words arrive under a status notice, where that line alone would leave them unanswered. And never
+ * a guess: a turn that did not take the person's line (it waits in the CLI, or an earlier turn took
+ * it) is not held for it.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 
@@ -57,7 +58,7 @@ describe('isAckOnly', () => {
 
 describe('at the Stop hook', () => {
   it('sends back a turn that took his words and wrote only the agent-ack line, once', async () => {
-    notePersonRow('qm-mobile-1', 'So which account is it?')
+    notePersonRow('qm-mobile-1', 'So which shelf is it?')
     await delivered(['qm-mobile-1'], 4)
     await took(['qm-mobile-1'])
     says(NO_ACTION_TAG, 'msg_1')

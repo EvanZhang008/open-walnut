@@ -909,8 +909,8 @@ describe('what a follower keeps of the search docs (search-replica-keep.ts)', ()
     const prefix = searchNoteKeyPrefix(MAC_HOME, `${MAC_HOME}/notes`)
     expect(prefix).toBe('note:~/notes/')
     expect(searchNoteKeyPrefix(MAC_HOME, '/Volumes/elsewhere/vault')).toBeNull()
-    const keep: SearchKeep = { notes: true, memory: false, skills: true, notesExclude: ['health', 'work/Plan'] }
-    expect(searchKeyKept('note:~/notes/health/a.md', keep, prefix)).toBe(false)
+    const keep: SearchKeep = { notes: true, memory: false, skills: true, notesExclude: ['garden', 'work/Plan'] }
+    expect(searchKeyKept('note:~/notes/garden/a.md', keep, prefix)).toBe(false)
     expect(searchKeyKept('note:~/notes/Work/plan.md', keep, prefix)).toBe(false)
     expect(searchKeyKept('note:~/notes/work/plan2.md', keep, prefix)).toBe(true)
     expect(searchKeyKept('memory:~/memory/MEMORY.md', keep, prefix)).toBe(false)
@@ -918,8 +918,8 @@ describe('what a follower keeps of the search docs (search-replica-keep.ts)', ()
     expect(searchKeyKept('task:t-1', keep, prefix)).toBe(true)
     expect(searchKeyKept('note:~/notes/a.md', { ...keep, notes: false }, prefix)).toBe(false)
     // Keeping everything (or no settings): every key.
-    expect(searchKeyKept('note:~/notes/health/a.md', null, prefix)).toBe(true)
-    expect(searchKeyKept('note:~/notes/health/a.md', { notes: true, memory: true, skills: true, notesExclude: [] }, prefix)).toBe(true)
+    expect(searchKeyKept('note:~/notes/garden/a.md', null, prefix)).toBe(true)
+    expect(searchKeyKept('note:~/notes/garden/a.md', { notes: true, memory: true, skills: true, notesExclude: [] }, prefix)).toBe(true)
   })
 
   it('a filtered digest is the digest of the kept entries', () => {

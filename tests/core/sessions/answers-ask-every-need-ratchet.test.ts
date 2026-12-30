@@ -1,7 +1,7 @@
 /**
  * Every source of a line on the user's Needs you is settled by task_send answers_ask, or is named
- * here as no question with the reason (2026-11-13, Main: "凡是 Brief 列在 Needs you 里的问话，上级都能用
- * 同一个 answers_ask 答掉或撤掉"; a chat-only ask and a Board choice could not be). The sources are
+ * here as no question with the reason: a lead can answer or withdraw any question listed there with
+ * the same answers_ask, a chat-only ask and a Board choice included. The sources are
  * read from the code (every `source: '...'` a status is built with in src/core/user-status.ts, and
  * the union of UserStatus.source): a new one fails here until it is placed.
  */
@@ -100,7 +100,7 @@ describe('a prompt open in the session', () => {
   const base = { where: 'prompt' as const, target, line: '[Walnut: Lead answers]', withdraw: false, byTitle: 'Lead', askMe: true };
 
   it('an AskUserQuestion is answered with the words, one per question', async () => {
-    sessions.splice(0, sessions.length, { claudeSessionId: 's1', pendingPermission: { requestId: 'r1', toolName: 'AskUserQuestion', input: { questions: [{ question: 'Which region?' }, { question: 'Which size?' }] }, receivedAt: '2026-11-13T00:00:00Z' } });
+    sessions.splice(0, sessions.length, { claudeSessionId: 's1', pendingPermission: { requestId: 'r1', toolName: 'AskUserQuestion', input: { questions: [{ question: 'Which region?' }, { question: 'Which size?' }] }, receivedAt: '2026-01-01T00:00:00Z' } });
     respond.mockClear();
     const settle = await settlerFor({ ...base, text: 'us-west-2, small' });
     expect(await settle!()).toEqual({ via: 'question', sessionId: 's1' });
@@ -110,17 +110,17 @@ describe('a prompt open in the session', () => {
   });
 
   it('a question about a step only the user approves needs his words naming it', async () => {
-    sessions.splice(0, sessions.length, { claudeSessionId: 's3', pendingPermission: { requestId: 'r3', toolName: 'AskUserQuestion', input: { questions: [{ question: 'Should I pay the vendor invoice now?' }] }, receivedAt: '2026-11-13T00:00:00Z' } });
+    sessions.splice(0, sessions.length, { claudeSessionId: 's3', pendingPermission: { requestId: 'r3', toolName: 'AskUserQuestion', input: { questions: [{ question: 'Should I send the paper-boat race update to the list now?' }] }, receivedAt: '2026-01-01T00:00:00Z' } });
     await expect(settlerFor({ ...base, text: 'Yes' })).rejects.toMatchObject({ code: 'user_words' });
-    await expect(settlerFor({ ...base, text: 'Yes', userWords: 'pay the invoice, I checked it' })).resolves.toBeTypeOf('function');
-    // An outward step stays his with approvals off too (2026-11-17: a lead signed him up for an event in his name).
-    sessions.splice(0, sessions.length, { claudeSessionId: 's4', pendingPermission: { requestId: 'r4', toolName: 'AskUserQuestion', input: { questions: [{ question: 'Send the update to the list?' }] }, receivedAt: '2026-11-13T00:00:00Z' } });
+    await expect(settlerFor({ ...base, text: 'Yes', userWords: 'send the paper-boat race update to the list, I checked it' })).resolves.toBeTypeOf('function');
+    // An outward step stays the user's with approvals off too: a lead must not act toward others in the user's name.
+    sessions.splice(0, sessions.length, { claudeSessionId: 's4', pendingPermission: { requestId: 'r4', toolName: 'AskUserQuestion', input: { questions: [{ question: 'Send the update to the list?' }] }, receivedAt: '2026-01-01T00:00:00Z' } });
     await expect(settlerFor({ ...base, text: 'Yes, send it to them' })).rejects.toMatchObject({ code: 'user_words' });
     await expect(settlerFor({ ...base, askMe: false, text: 'Yes, send it to them' })).rejects.toMatchObject({ code: 'user_words' });
   });
 
   it('any other tool\'s prompt is denied with the answer as its reason: allowing a tool stays the person\'s', async () => {
-    sessions.splice(0, sessions.length, { claudeSessionId: 's2', pendingPermission: { requestId: 'r2', toolName: 'Bash', input: { command: 'rm -rf build' }, receivedAt: '2026-11-13T00:00:00Z' } });
+    sessions.splice(0, sessions.length, { claudeSessionId: 's2', pendingPermission: { requestId: 'r2', toolName: 'Bash', input: { command: 'rm -rf build' }, receivedAt: '2026-01-01T00:00:00Z' } });
     respond.mockClear();
     const settle = await settlerFor({ ...base, text: 'Do not delete it; clean only dist.' });
     expect(await settle!()).toEqual({ via: 'prompt_denied', sessionId: 's2', tool: 'Bash' });

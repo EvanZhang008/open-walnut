@@ -348,7 +348,7 @@ describe('queue-operation echoes of a rewound-away message', () => {
   });
 
   it('keeps a LIVE pre-cut queue row when the region carries backward-stamped lines', async () => {
-    // The measured aa9758ba shape: an attachment inside the dead region is
+    // The measured ab0147cd shape: an attachment inside the dead region is
     // stamped minutes BEFORE the rewind point (backward stamps are the norm —
     // 35/40 real transcripts), so the old [min,max] time window opened before
     // the cut and deleted live pre-cut Pattern-B rows, including a human-typed

@@ -529,7 +529,7 @@ describe('default search lanes (2026-08-15 star incident)', () => {
     mockEmptyStores();
     const lane = mockLane((kinds) => kinds?.includes('session')
       ? [laneHit({
-        kind: 'session', ref: '8df36131', title: 'star removal session',
+        kind: 'session', ref: 'ab0142cd', title: 'star removal session',
         text: 'retire the star system — StarButton deleted', score: 0.9,
       })]
       : []);
@@ -541,7 +541,7 @@ describe('default search lanes (2026-08-15 star incident)', () => {
       (c) => (c[1] as { kinds?: string[] } | undefined)?.kinds?.includes('session') === true,
     );
     expect(sessionLaneQueried).toBe(true);
-    expect(results.some((r) => r.type === 'session' && r.sessionId === '8df36131')).toBe(true);
+    expect(results.some((r) => r.type === 'session' && r.sessionId === 'ab0142cd')).toBe(true);
   });
 });
 
@@ -631,7 +631,7 @@ describe('termInText — word-boundary + stem-flex containment', () => {
 // title writes it as two. The index lane's half lives in
 // tests/lib/hybrid-search-compound.test.ts.
 describe('compound spellings on the ranking side', () => {
-  const TITLE = 'walnut trigger · cron - dock hub kb sync';
+  const TITLE = 'walnut trigger · cron - dock hub map sync';
 
   it('a one-word term matches its two-word spelling, as adjacent words only', async () => {
     const { termInText } = await import('../../src/core/cjk.js');
@@ -650,25 +650,25 @@ describe('compound spellings on the ranking side', () => {
     expect(countTermsInText('dockhub website', ['dock', 'website', 'hub'])).toBe(1);
   });
 
-  it('the title lane fires for the reported query shape', async () => {
+  it('the title lane fires when the query joins two title words', async () => {
     const { titleMatchScore } = await import('../../src/core/search.js');
-    const title = 'Walnut Trigger · CRON - Dock Hub KB sync';
+    const title = 'Paper Boats · CRON - Dock Hub Map sync';
     expect(titleMatchScore(title, 'dockhub sync cron job')).toBeGreaterThan(0.6);
     expect(titleMatchScore(title, 'dockhub sync')).toBeGreaterThan(0.6);
   });
 
   it('the snippet shows the two-word spelling it matched, whole', async () => {
-    const note = `${'filler words about pallets and crates. '.repeat(8)}The Dock Hub KB sync runs nightly.`;
+    const note = `${'filler words about pallets and crates. '.repeat(8)}The Dock Hub Map sync runs nightly.`;
     const snippet = extractSnippet(note, 'dockhub sync', 20);
-    expect(snippet).toContain('Dock Hub KB sync');
+    expect(snippet).toContain('Dock Hub Map sync');
   });
 
   it('the fallback scorer credits the two-word spelling', () => {
-    expect(scoreMatch('Walnut Trigger · CRON - Dock Hub KB sync', 'dockhub sync', 1)).toBeGreaterThanOrEqual(2);
+    expect(scoreMatch('Paper Boats · CRON - Dock Hub Map sync', 'dockhub sync', 1)).toBeGreaterThanOrEqual(2);
   });
 });
 
-describe('the AI search must not surface its own ask rows (2026-09-21)', () => {
+describe('the AI search must not surface its own ask rows', () => {
   beforeEach(() => { vi.resetModules(); });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -749,11 +749,11 @@ describe('a task found by the title lane AND the index lane (2026-09-28)', () =>
     vi.doMock('../../src/core/task-manager.js', () => ({
       taskStoreSnapshot: vi.fn().mockResolvedValue([
         {
-          id: 'mtest101-0b01', title: 'Walnut Trigger · CRON - Dock Hub KB sync',
+          id: 'mtest101-0b01', title: 'Paper Boats · CRON - Dock Hub Map sync',
           phase: 'NEED_ACTION', status: 'todo', updated_at: '2026-09-27T00:00:00.000Z',
         },
         {
-          id: 'mtest102-0b02', title: 'Old onboarding loop',
+          id: 'mtest102-0b02', title: 'Old watering loop',
           phase: 'COMPLETE', status: 'done',
           completed_at: '2026-06-01T00:00:00.000Z', updated_at: '2026-06-01T00:00:00.000Z',
         },
@@ -769,13 +769,13 @@ describe('a task found by the title lane AND the index lane (2026-09-28)', () =>
     mockBoard();
     mockLane((kinds) => kinds?.includes('task') ? [
       laneHit({
-        kind: 'task', ref: 'mtest102-0b02', title: 'Old onboarding loop',
-        text: 'Old onboarding loop. The dockhub sync cron job was deleted after the window.',
+        kind: 'task', ref: 'mtest102-0b02', title: 'Old watering loop',
+        text: 'Old watering loop. The dockhub sync cron job was deleted after the window.',
         score: 0.9, components: { coverage: 1, cosine: 0 },
       }),
       laneHit({
-        kind: 'task', ref: 'mtest101-0b01', title: 'Walnut Trigger · CRON - Dock Hub KB sync',
-        text: 'Walnut Trigger · CRON - Dock Hub KB sync. A cron job runs the nightly sync.',
+        kind: 'task', ref: 'mtest101-0b01', title: 'Paper Boats · CRON - Dock Hub Map sync',
+        text: 'Paper Boats · CRON - Dock Hub Map sync. A cron job runs the nightly sync.',
         score: 0.5, components: { coverage: 1, cosine: 0 },
       }),
     ] : []);
@@ -793,38 +793,38 @@ describe('a task found by the title lane AND the index lane (2026-09-28)', () =>
     mockBoard();
     mockLane((kinds) => kinds?.includes('task') ? [
       laneHit({
-        kind: 'task', ref: 'mtest101-0b01', title: 'Walnut Trigger · CRON - Dock Hub KB sync',
-        text: 'Walnut Trigger · CRON - Dock Hub KB sync. A cron job runs the nightly sync.',
+        kind: 'task', ref: 'mtest101-0b01', title: 'Paper Boats · CRON - Dock Hub Map sync',
+        text: 'Paper Boats · CRON - Dock Hub Map sync. A cron job runs the nightly sync.',
         score: 0.95, components: { coverage: 1, cosine: 0 },
       }),
     ] : []);
 
     const { search, titleMatchScore, TITLE_MATCH_BONUS } = await import('../../src/core/search.js');
-    const title = 'Walnut Trigger · CRON - Dock Hub KB sync';
+    const title = 'Paper Boats · CRON - Dock Hub Map sync';
     expect(titleMatchScore(title, QUERY)).toBeLessThan(0.95);
     const results = await search(QUERY, { types: ['task'] });
     const target = results.find((r) => r.taskId === 'mtest101-0b01');
     expect(target?.score).toBeCloseTo(0.95 + TITLE_MATCH_BONUS, 5);
   });
 
-  // 2026-12-24: with the search by meaning on, a task named in full fell from 2nd to 36th: every row the
-  // index found had its cosine on top, and the title's score had none.
+  // With the search by meaning on, every row the index finds has its cosine on top. The title's score
+  // needs it too, or a task named in full ranks below rows that only hold its words.
   it('a title keeps the cosine its document got, on top of the title\'s own score', async () => {
     mockBoard();
     mockLane((kinds) => kinds?.includes('task') ? [
       laneHit({
-        kind: 'task', ref: 'mtest101-0b01', title: 'Walnut Trigger · CRON - Dock Hub KB sync',
-        text: 'Walnut Trigger · CRON - Dock Hub KB sync.',
+        kind: 'task', ref: 'mtest101-0b01', title: 'Paper Boats · CRON - Dock Hub Map sync',
+        text: 'Paper Boats · CRON - Dock Hub Map sync.',
         score: 0.4 + 0.15, components: { coverage: 1, cosine: 0.8, cosineAdded: 0.15 },
       }),
     ] : []);
     const { search, titleMatchScore, TITLE_MATCH_BONUS } = await import('../../src/core/search.js');
-    const own = titleMatchScore('Walnut Trigger · CRON - Dock Hub KB sync', QUERY);
+    const own = titleMatchScore('Paper Boats · CRON - Dock Hub Map sync', QUERY);
     const target = (await search(QUERY, { types: ['task'] })).find((r) => r.taskId === 'mtest101-0b01');
     expect(target?.score).toBeCloseTo(own + 0.15 + TITLE_MATCH_BONUS, 5);
   });
 
-  const TITLED = 'Walnut Trigger · CRON - Dock Hub KB sync';
+  const TITLED = 'Paper Boats · CRON - Dock Hub Map sync';
   const note = (title: string, score: number, components: Record<string, number>) =>
     laneHit({ kind: 'note', ref: '/notes/log.md', title, text: 'dock hub sync log', score, components });
   const task = (score: number, components: Record<string, number>) =>
@@ -838,19 +838,19 @@ describe('a task found by the title lane AND the index lane (2026-09-28)', () =>
     mockBoard();
     // The title says 4 of its 7 words back: 0.89 on its own, under the note without TITLE_MATCH_BONUS.
     mockLane((kinds) => kinds?.includes('task') ? [task(0.5, { coverage: 1, coverageAnywhere: 1 })] : [note('Log', 0.95, { coverage: 1, coverageAnywhere: 1 })]);
-    expect((await order('dock hub kb sync'))[0]).toBe('mtest101-0b01');
+    expect((await order('dock hub map sync'))[0]).toBe('mtest101-0b01');
   });
 
   it('a note named by the query earns what a task does', async () => {
     mockBoard();
-    mockLane((kinds) => kinds?.includes('task') ? [task(0.5, { coverage: 1, coverageAnywhere: 1 })] : [note('Dock Hub KB sync', 0.5, { coverage: 1, coverageAnywhere: 1 })]);
-    expect((await order('dock hub kb sync'))[0]).toBe('/notes/log.md');
+    mockLane((kinds) => kinds?.includes('task') ? [task(0.5, { coverage: 1, coverageAnywhere: 1 })] : [note('Dock Hub Map sync', 0.5, { coverage: 1, coverageAnywhere: 1 })]);
+    expect((await order('dock hub map sync'))[0]).toBe('/notes/log.md');
   });
 
   it('a title without the number the query names earns no bonus', async () => {
     mockBoard();
     mockLane((kinds) => kinds?.includes('task') ? [task(0.5, { coverage: 1, coverageAnywhere: 1 })] : [note('Log', 0.95, { coverage: 1, coverageAnywhere: 1 })]);
-    expect((await order('dock hub kb sync 4'))[0]).toBe('/notes/log.md');
+    expect((await order('dock hub map sync 4'))[0]).toBe('/notes/log.md');
   });
 
   it('a task sorts with the full tier only when it holds every query word somewhere', async () => {

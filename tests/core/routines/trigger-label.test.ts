@@ -1,10 +1,9 @@
 /**
  * A trigger's name is a short label, never its prompt's opening words.
  *
- * 2026-11-06: trigger mw4cbqgj-bcdc was named "The session-cookie-watch check
- * fired. Never print cookie..." because the name was cut from its prompt; a
- * task's waiting line copied it and its lead read it as "the cookie was deleted
- * again", which was false. Every surface (waiting line, trigger card,
+ * A name cut from a prompt ("The ... check fired. Never print ...") reads as a
+ * report that something has happened: a task's waiting line copies it, and its
+ * reader takes it for a fact. Every surface (waiting line, trigger card,
  * trigger_list, Routines, notices) reads `job.name`, so the class is closed
  * where a name is made and where it is stored: these tests cover every maker
  * (trigger_create, a routine created with a check, a host creating one while
@@ -33,21 +32,21 @@ function cols(s: string): number {
   return n;
 }
 
-// The real trigger's words (CJK test data as escapes).
-const COOKIE = {
-  name: 'The session-cookie-watch check fired. Never print cookie...',
-  prompt: 'The session-cookie-watch check fired. Never print cookie values or any session token. Read the items: each says what happened.',
-  description: '\u6BCF 5 \u5206\u949F\u68C0\u67E5 devbox \u4E0A ~/.app/cookie \u91CC\u7684 app session\uFF1A'
-    + '\u5728\u5C31\u5907\u4EFD\u90A3\u51E0\u884C\uFF080600\uFF09\uFF1B\u88AB\u51B2\u6389\u4E14\u5907\u4EFD\u6CA1\u8FC7\u671F',
-  run: 'python3 -I ~/.open-walnut/triggers/session-cookie-watch/check.py',
+// A trigger whose name was cut from its prompt (CJK test data as escapes).
+const SEED_LIST = {
+  name: 'The garden-seedbed-watch check fired. Never print packet...',
+  prompt: 'The garden-seedbed-watch check fired. Never print packet numbers or any seed list. Read the items: each says what happened.',
+  description: '\u6BCF 5 \u5206\u949F\u68C0\u67E5 box-one \u4E0A ~/.garden/seed \u91CC\u7684 seed list\uFF1A'
+    + '\u5728\u5C31\u5907\u4EFD\u90A3\u51E0\u884C\uFF080600\uFF09\uFF1B\u88AB\u6539\u6389\u4E14\u5907\u4EFD\u8FD8\u5728',
+  run: 'python3 -I ~/.open-walnut/triggers/garden-seedbed-watch/check.py',
 };
 
 describe('the label', () => {
-  it('the cookie trigger: a name cut from its prompt becomes a label from its description', () => {
-    expect(L.isFromPrompt(COOKIE.name, COOKIE.prompt)).toBe(true);
-    const label = L.label(COOKIE);
+  it('the seed list trigger: a name cut from its prompt becomes a label from its description', () => {
+    expect(L.isFromPrompt(SEED_LIST.name, SEED_LIST.prompt)).toBe(true);
+    const label = L.label(SEED_LIST);
     expect(label).not.toMatch(/fired|Never print/);
-    expect(label).toContain('~/.app/cookie');
+    expect(label).toContain('~/.garden/seed');
     // The cadence is the card's own line, not the label's.
     expect(label).not.toContain('5 \u5206\u949F');
     expect(cols(label)).toBeLessThanOrEqual(L.max);
@@ -58,7 +57,7 @@ describe('the label', () => {
     // As written: no trailing word or mark is taken off a label that fits.
     expect(L.label({ name: 'Is CI green?', prompt: 'Read the run.', description: 'd' })).toBe('Is CI green?');
     // A template's label opens no prompt: it stays.
-    expect(L.label({ name: 'Slack #eng-oncall', prompt: 'Slack #eng-oncall has new messages', description: 'x' })).toBe('Slack #eng-oncall');
+    expect(L.label({ name: 'Slack #seed-lists', prompt: 'Slack #seed-lists has new messages', description: 'x' })).toBe('Slack #seed-lists');
     const long = L.label({ name: 'A very long label that someone wrote for this trigger to describe everything it does', description: 'd' });
     expect(cols(long)).toBeLessThanOrEqual(60);
     expect('A very long label that someone wrote for this trigger to describe everything it does'.startsWith(long)).toBe(true);
@@ -82,20 +81,20 @@ describe('the label', () => {
   it('names what is watched from the description\'s first clause, without the cadence or brackets', () => {
     expect(L.fromDescription('Checks PR 123 for new review comments every 5 minutes. When one arrives, the session replies on the PR.'))
       .toBe('Checks PR 123 for new review comments');
-    expect(L.fromDescription('Checks PR 4821 (the cache refactor) every 30 minutes for new review comments, failed analyzers, approval.'))
-      .toBe('Checks PR 4821 for new review comments');
+    expect(L.fromDescription('Checks PR 1001 (the shed repaint) every 30 minutes for new review comments, failed checks, approval.'))
+      .toBe('Checks PR 1001 for new review comments');
     // A clause too short to name anything takes the next one with it.
-    expect(L.fromDescription('Fires hourly; the session posts the community round.')).toBe('Fires; the session posts the community round');
+    expect(L.fromDescription('Fires hourly; the session posts the watering round.')).toBe('Fires; the session posts the watering round');
     // A clause or sentence joined back keeps its own separator.
-    expect(L.fromDescription('Waits until PR-4930 is merged.')).toBe('Waits until PR-4930 is merged');
-    expect(L.fromDescription('Asks Mr. Gray for the signed contract, then files it.')).toBe('Asks Mr. Gray for the signed contract');
+    expect(L.fromDescription('Waits until PR-1002 is merged.')).toBe('Waits until PR-1002 is merged');
+    expect(L.fromDescription('Asks Mr. Bob for the painted shelf labels, then sorts them.')).toBe('Asks Mr. Bob for the painted shelf labels');
     // "check once" left by the cadence keeps only the verb.
-    expect(L.fromDescription('\u6BCF 10 \u5206\u949F\u67E5\u4E00\u6B21 PR-4930\u3002')).toBe('\u67E5 PR-4930');
+    expect(L.fromDescription('\u6BCF 10 \u5206\u949F\u67E5\u4E00\u6B21 PR-1002\u3002')).toBe('\u67E5 PR-1002');
   });
 
   it('never ends inside an id or a word, and never on a dangling word', () => {
-    const id = 'ce39140c-9661-5e83-ad47-27c8912bd8bf';
-    const label = L.fromDescription(`\u6BCF 5 \u5206\u949F\u67E5 devbox \u4E0A Mac \u961F\u5217\u91CC\u4EFB\u52A1 ${id} \u7684\u8BF7\u6C42`);
+    const id = '0000aaaa-0000-4000-8000-00000000000a';
+    const label = L.fromDescription(`\u6BCF 5 \u5206\u949F\u67E5 box-one \u4E0A Mac \u961F\u5217\u91CC\u4EFB\u52A1 ${id} \u7684\u8BF7\u6C42`);
     expect(cols(label)).toBeLessThanOrEqual(L.max);
     expect(label.includes(id) || !/[0-9a-f]-?$/.test(label)).toBe(true);
     // A long path with no space is cut at a "/", never down to the bare verb.
@@ -107,7 +106,7 @@ describe('the label', () => {
   });
 
   it('with no description, the check script\'s name; with nothing, never empty', () => {
-    expect(L.label({ name: COOKIE.name, prompt: COOKIE.prompt, run: COOKIE.run })).toBe('session-cookie-watch');
+    expect(L.label({ name: SEED_LIST.name, prompt: SEED_LIST.prompt, run: SEED_LIST.run })).toBe('garden-seedbed-watch');
     expect(L.label({ run: 'bash ~/.open-walnut/triggers/pr-comments/poll-pr.sh' })).toBe('poll-pr');
     expect(L.label({})).toBe('Unnamed trigger');
   });
@@ -117,13 +116,13 @@ describe('the label', () => {
 
 function trigger(over: Partial<CronJob> & Record<string, unknown> = {}): CronJob {
   return {
-    id: 'mtrig-0001', name: COOKIE.name, description: COOKIE.description, enabled: true,
+    id: 'mtrig-0001', name: SEED_LIST.name, description: SEED_LIST.description, enabled: true,
     createdAtMs: 0, updatedAtMs: 0,
     schedule: { kind: 'every', everyMs: 300_000, anchorMs: 0 },
     sessionTarget: 'isolated', wakeMode: 'now',
-    payload: { kind: 'agentTurn', message: COOKIE.prompt },
-    executor: { type: 'session', config: { target: 'mtask-1', prompt: COOKIE.prompt } },
-    check: { run: COOKIE.run, host: 'local' },
+    payload: { kind: 'agentTurn', message: SEED_LIST.prompt },
+    executor: { type: 'session', config: { target: 'mtask-1', prompt: SEED_LIST.prompt } },
+    check: { run: SEED_LIST.run, host: 'local' },
     state: {},
     ...over,
   } as unknown as CronJob;
@@ -160,8 +159,8 @@ describe('stored trigger names', () => {
     const state = makeState(storePath);
     await ensureLoaded(state, { skipRecompute: true });
     const names = state.store!.jobs.map((j) => j.name);
-    expect(names[0]).toBe(L.label(COOKIE));
-    expect(names.slice(1)).toEqual(['Inbox watch: new replies', COOKIE.name]);
+    expect(names[0]).toBe(L.label(SEED_LIST));
+    expect(names.slice(1)).toEqual(['Inbox watch: new replies', SEED_LIST.name]);
     const onDisk = JSON.parse(await fs.readFile(storePath, 'utf-8')) as CronStoreFile;
     expect(onDisk.jobs.map((j) => j.name)).toEqual(names);
 
@@ -177,7 +176,7 @@ describe('stored trigger names', () => {
     state.store = { version: 2, jobs: [trigger()] };
     await persist(state);
     const onDisk = JSON.parse(await fs.readFile(storePath, 'utf-8')) as CronStoreFile;
-    expect(onDisk.jobs[0].name).toBe(L.label(COOKIE));
+    expect(onDisk.jobs[0].name).toBe(L.label(SEED_LIST));
   });
 
   it('a routine created with a check and no name is named from its description, not its prompt', () => {

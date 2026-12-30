@@ -63,9 +63,9 @@ describe('buildWatcherUserMessage', () => {
   it('includes the previous run note, and says so when there is no previous run', () => {
     expect(buildWatcherUserMessage(base)).toContain('Previous run: none');
     const withNote = buildWatcherUserMessage({
-      ...base, notes: 'still waiting on the invoice thread', lastRunIso: '2026-09-10T18:50:00.000Z',
+      ...base, notes: 'shelf labels thread has no new messages', lastRunIso: '2026-09-10T18:50:00.000Z',
     });
-    expect(withNote).toContain('still waiting on the invoice thread');
+    expect(withNote).toContain('shelf labels thread has no new messages');
     expect(withNote).toContain('Previous run: 2026-09-10T18:50:00.000Z');
   });
 
@@ -89,7 +89,7 @@ describe('summarizeWatcherRun', () => {
 
   it('reports no outcomes even when the model claims it created a task', () => {
     // The whole point: a summary built from the model's sentence would lie here.
-    const summary = summarizeWatcherRun([], 'Created a task for the invoice email.');
+    const summary = summarizeWatcherRun([], 'Created a task for the lighthouse model email.');
     expect(summary).toMatch(/^no outcomes/);
   });
 

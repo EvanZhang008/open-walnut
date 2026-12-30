@@ -2,8 +2,8 @@
  * A routine run whose named host is full starts on another host only when its work is portable
  * and that host can really take it (src/core/routines/run-placement.ts).
  *
- * Why: 2026-11-13, an Inbox Triage run waited for hours on a full Mac ("all 7 slots taken")
- * while clouddev had room. Triage is server API work and runs on clouddev in that host's own
+ * Why: an Inbox Triage run must not wait on a full Mac (every slot taken)
+ * while box-one has room. Triage is server API work and runs on box-one in that host's own
  * Walnut home; work bound to its host (a folder, files on the Mac, the Mac's tools, an existing
  * conversation, a host whose capabilities are unknown) must never be moved. Every host tried is
  * admitted through the real slot lock, and a slot taken on a host the run then leaves is given
@@ -54,13 +54,13 @@ import { TRIAGE_RUN_INSTRUCTIONS, triageInstructionsFor } from '../../../src/cor
 import type { RoutineLaunch } from '../../../src/core/types.js'
 
 const MAC_HOME = '/Users/me/.open-walnut'
-const CLOUD = 'clouddev'
+const CLOUD = 'box-one'
 const CLOUD_HOME = '/home/me'
 const ADMIT: AdmitOptions = { automatic: true, respectWaiting: true, routine: true }
 
-/** The run the claude-code executor builds from the stored Inbox Triage routine (prod shape, 2026-11-13). */
-/** A real batch carries mail and history that name Mac things this run does not need. */
-const BATCH = 'WALNUT batch: 3 new mail items, 2 Slack messages.\n- "iOS 26.2 release: xcodebuild and TestFlight changes" (Apple Developer)\n- Calendar: review on my Mac at 15:00'
+/** The run the claude-code executor builds from the stored Inbox Triage routine. */
+/** A batch can carry mail and history that name Mac things this run does not need. */
+const BATCH = 'WALNUT batch: 3 new mail items, 2 Slack messages.\n- "Paper-boat race: the toy boats are named iOS, xcodebuild and TestFlight" (Example sender)\n- Calendar: a cardboard robot sings "beep boop on my Mac"'
 
 /** The run's own instructions with `extra` in them (what placement reads), and the batch in front. */
 const needs = (extra: string): Partial<RoutineLaunch> => ({
@@ -71,7 +71,7 @@ function triage(over: Partial<RoutineLaunch> = {}): RoutineLaunch {
   return {
     message: `${BATCH}\n\n${TRIAGE_RUN_INSTRUCTIONS}`, requirementsText: TRIAGE_RUN_INSTRUCTIONS,
     cwd: MAC_HOME, walnutAgent: true, agentId: 'triage', project: 'Ask Inbox Triage',
-    taskTitle: 'Triage · 08:10 · 5 items', source: 'routine', jobId: 'muwzrdgn-a460', ...over,
+    taskTitle: 'Triage · 08:10 · 5 items', source: 'routine', jobId: 'job00001-0000', ...over,
   }
 }
 
@@ -160,13 +160,13 @@ describe('admitRoutineLaunch: a full host\'s portable run goes where it can run'
     expect(f.released).toEqual(['__local__'])
   })
 
-  it('Inbox Triage on a full Mac starts on clouddev, in clouddev\'s own Walnut home, holding clouddev\'s slot', async () => {
+  it('Inbox Triage on a full Mac starts on box-one, in box-one\'s own Walnut home, holding box-one\'s slot', async () => {
     const f = fleet({ __local__: { full: true }, [CLOUD]: {} })
     const got = await run(triage(), f.deps)
     expect(got.moved).toBe(true)
     expect(got.host).toBe(CLOUD)
     expect(got.launch).toEqual({ ...triage(), host: CLOUD, cwd: `${CLOUD_HOME}/.open-walnut` })
-    expect(got.reason).toBe('this Mac has no room (all 7 slots taken); clouddev has room')
+    expect(got.reason).toBe('this Mac has no room (all 7 slots taken); box-one has room')
     expect(f.mkdirs).toEqual([`${CLOUD}:${CLOUD_HOME}/.open-walnut`])
     expect(f.admitted).toEqual([CLOUD])
     expect(f.released).toEqual([])
@@ -194,7 +194,7 @@ describe('admitRoutineLaunch: a full host\'s portable run goes where it can run'
     expect(f.placements).toHaveLength(0)
   })
 
-  it('a run on a full clouddev comes back to this Mac\'s Walnut home, with no host on the launch', async () => {
+  it('a run on a full box-one comes back to this Mac\'s Walnut home, with no host on the launch', async () => {
     const f = fleet({ __local__: {}, [CLOUD]: { full: true } })
     const got = await run(triage({ host: CLOUD, cwd: `${CLOUD_HOME}/.open-walnut` }), f.deps)
     expect(got.host).toBe('__local__')
@@ -246,7 +246,7 @@ describe('the host it moves to must have what the run needs (unknown is a no)', 
     ['closed to work from other hosts', { closed: true }],
     ['a daemon without the Walnut tools (walnut-mcp-v1)', { caps: ['task-dir-v1'] }],
     ['a daemon that has not said its home', { home: null }],
-    ['Claude Code not ready there', { blocker: 'Claude Code on clouddev is not signed in' }],
+    ['Claude Code not ready there', { blocker: 'Claude Code on box-one is not signed in' }],
     ['an engine that issues its own ids, for a run that already has one', { engine: 'codex' }],
     ['a native engine for a run that has no id (its engine issues its own here)', {}, { preassignedSessionId: undefined }],
   ]
@@ -364,13 +364,13 @@ describe('an unreachable named host is unavailable, the same as a full one', () 
   const DOWN = 'it is not connected (asleep or unreachable)'
   const onCloud = (over: Partial<RoutineLaunch> = {}) => triage({ host: CLOUD, cwd: `${CLOUD_HOME}/.open-walnut`, ...over })
 
-  it('portable Triage on an asleep clouddev starts on this Mac when its card says always-on, in its Walnut home, nothing admitted on clouddev', async () => {
+  it('portable Triage on an asleep box-one starts on this Mac when its card says always-on, in its Walnut home, nothing admitted on box-one', async () => {
     const f = fleet({ __local__: { tags: ['macos', 'always-on'] }, [CLOUD]: { down: true } })
     const got = await run(onCloud(), f.deps)
     expect(got).toMatchObject({ moved: true, host: '__local__' })
     expect(got.launch.cwd).toBe(MAC_HOME)
     expect('host' in got.launch).toBe(false)
-    expect(got.reason).toBe(`clouddev cannot take it (${DOWN}); this Mac has room`)
+    expect(got.reason).toBe(`box-one cannot take it (${DOWN}); this Mac has room`)
     expect(f.admitted).toEqual(['__local__'])
     got.release()
     expect(f.released).toEqual(['__local__'])
@@ -413,7 +413,7 @@ describe('an unreachable named host is unavailable, the same as a full one', () 
     expect(err).toBeInstanceOf(HostsFullError)
     const detail = (err as HostsFullError).detail
     expect(detail).toEqual({ taskId: 'routine-run:sid-1', host: CLOUD, label: CLOUD, reason: DOWN })
-    expect((err as Error).message).toBe(`Not started: clouddev cannot take it (${DOWN}).`)
+    expect((err as Error).message).toBe(`Not started: box-one cannot take it (${DOWN}).`)
     expect(f.admitted).toEqual([])
     expect(f.released).toEqual([])
   })
@@ -457,7 +457,7 @@ describe('an unreachable named host is unavailable, the same as a full one', () 
     expect(f.unavailableAsked).toEqual([])
   })
 
-  it('a connected clouddev with room admits the run there as before', async () => {
+  it('a connected box-one with room admits the run there as before', async () => {
     const f = fleet({ __local__: {}, [CLOUD]: {} })
     const got = await run(onCloud(), f.deps)
     expect(got).toMatchObject({ moved: false, host: CLOUD })
@@ -619,7 +619,7 @@ describe('mapWalnutHomeCwd: the same place in the other host\'s Walnut home', ()
 describe('on the real placement and admission (choosePlacement over hostLoads, the slot lock)', () => {
   const load = { cpus: 8, load: [0.5, 0.5, 0.5], cpuBusy: 0.1, memTotalBytes: 32 * 1024 ** 3, memAvailBytes: 20 * 1024 ** 3, diskPath: '/', diskFreeBytes: 500 * 1024 ** 3, diskTotalBytes: 1000 * 1024 ** 3 }
   const mkdirs: string[] = []
-  /** The real admit and place; the link facts of a connected clouddev that mounts the Walnut tools. */
+  /** The real admit and place; the link facts of a connected box-one that mounts the Walnut tools. */
   const deps = (): RunPlacementDeps => ({
     ...defaultRunPlacementDeps(),
     connected: async () => true,
@@ -633,8 +633,8 @@ describe('on the real placement and admission (choosePlacement over hostLoads, t
   })
 
   beforeAll(async () => {
-    // One slot on this Mac, two on clouddev.
-    await updateConfig({ hosts: { [CLOUD]: { hostname: 'clouddev.example.test' } }, session_limits: { local: 1, [CLOUD]: 2 } } as never)
+    // One slot on this Mac, two on box-one.
+    await updateConfig({ hosts: { [CLOUD]: { hostname: 'box-one.example.test' } }, session_limits: { local: 1, [CLOUD]: 2 } } as never)
     __setHostLoadProberForTesting(async () => ({ ...load, at: new Date().toISOString() }))
   })
   afterEach(() => { __resetHostAdmissionForTesting(); mkdirs.length = 0 })
@@ -643,13 +643,13 @@ describe('on the real placement and admission (choosePlacement over hostLoads, t
   const launch = () => triage({ cwd: WALNUT_HOME })
   const opts = (id: string) => ({ admissionId: id, admit: { automatic: true, routine: true }, preassignedSessionId: id })
 
-  it('this Mac full: the run is admitted on clouddev and holds a slot there until released', async () => {
+  it('this Mac full: the run is admitted on box-one and holds a slot there until released', async () => {
     const other = await admitHostStart('task-on-mac', '__local__', { automatic: true })
     // The admission alone (the routine start before this helper) refuses the run: it would wait for this Mac.
     await expect(admitHostStart('routine-run:a', '__local__', { automatic: true, routine: true })).rejects.toMatchObject({ code: 'hosts_full' })
     const got = await admitRoutineLaunch(launch(), opts('routine-run:a'), deps())
     expect(got).toMatchObject({ moved: true, host: CLOUD, launch: { host: CLOUD, cwd: '/home/me/.open-walnut' } })
-    expect(got.reason).toBe('this Mac has no room (all 1 slots taken); clouddev has room (0 of 2 slots taken)')
+    expect(got.reason).toBe('this Mac has no room (all 1 slots taken); box-one has room (0 of 2 slots taken)')
     expect(startsAdmittedOn(CLOUD)).toBe(1)
     expect(startsAdmittedOn('__local__')).toBe(1)
     got.release()
@@ -657,7 +657,7 @@ describe('on the real placement and admission (choosePlacement over hostLoads, t
     other()
   })
 
-  it('two runs on a full Mac take clouddev\'s two slots; the third gets this Mac\'s refusal and takes nothing', async () => {
+  it('two runs on a full Mac take box-one\'s two slots; the third gets this Mac\'s refusal and takes nothing', async () => {
     const other = await admitHostStart('task-on-mac', '__local__', { automatic: true })
     const [a, b] = await Promise.all([
       admitRoutineLaunch(launch(), opts('routine-run:a'), deps()),
@@ -687,11 +687,11 @@ describe('on the real placement and admission (choosePlacement over hostLoads, t
     expect(await hasSession('task-ran')).toBe(true)
   })
 
-  it('an asleep clouddev (its last load reading says room): the real placement moves the run to an always-on Mac only, never back to clouddev', async () => {
+  it('an asleep box-one (its last load reading says room): the real placement moves the run to an always-on Mac only, never back to box-one', async () => {
     const reason = 'it is not connected (asleep or unreachable)'
     const asleep = (macTags: string[] | null): RunPlacementDeps => ({
       ...deps(),
-      unavailable: async (h) => (h === CLOUD ? { label: 'clouddev', reason } : null),
+      unavailable: async (h) => (h === CLOUD ? { label: 'box-one', reason } : null),
       connected: async (h) => h !== CLOUD,
       capabilities: async (h) => (h === '__local__' && macTags ? { tags: macTags } as never : null),
     })
@@ -709,7 +709,7 @@ describe('on the real placement and admission (choosePlacement over hostLoads, t
       expect(startsAdmittedOn('__local__')).toBe(0)
       expect(startsAdmittedOn(CLOUD)).toBe(0)
     }
-    // An always-on Mac that is full too: the unavailable refusal on clouddev, nothing held anywhere.
+    // An always-on Mac that is full too: the unavailable refusal on box-one, nothing held anywhere.
     const other = await admitHostStart('task-on-mac', '__local__', { automatic: true })
     await expect(admitRoutineLaunch(onCloud(), opts('routine-run:b'), asleep(['always-on'])))
       .rejects.toMatchObject({ code: 'hosts_full', detail: { host: CLOUD, reason } })
@@ -718,7 +718,7 @@ describe('on the real placement and admission (choosePlacement over hostLoads, t
     other()
   })
 
-  it('a clouddev weighted "never" is no place to go', async () => {
+  it('a box-one weighted "never" is no place to go', async () => {
     await updateConfig({ placement_weights: { [CLOUD]: 0 } } as never)
     try {
       const other = await admitHostStart('task-on-mac', '__local__', { automatic: true })
@@ -741,7 +741,7 @@ describe('a routine declares its runs portable: placement { portable, capabiliti
       .toEqual({ ok: true, placement: { portable: true, capabilities: ['linux', 'mcp:slack'] } })
     const bad: unknown[] = [
       'yes', [], { portable: 'true' }, { portable: true, capabilities: 'linux' }, { portable: true, capabilities: ['two words'] },
-      { portable: true, capabilities: [7] }, { portable: true, host: 'clouddev' }, { capabilities: ['linux'] },
+      { portable: true, capabilities: [7] }, { portable: true, host: 'box-one' }, { capabilities: ['linux'] },
       { portable: true, capabilities: Array.from({ length: 17 }, (_, i) => `tag${i}`) },
     ]
     for (const raw of bad) expect(routinePlacementOf(raw)).toMatchObject({ ok: false, error: expect.stringMatching(/placement/) })

@@ -1,11 +1,11 @@
 /**
  * Session record self-heal (src/core/sessions/session-record-recovery.ts).
  *
- * Regression for inc-2026-08-10 "Untitled session": a session's sessions.sqlite
- * row was lost while its canonical JSONL survived under ~/.claude/projects.
- * Every metadata consumer 404'd (panel header → "Untitled session"; processNext
- * → "No active session found", stranding a queued message for 27 days) even
- * though /history rendered the full conversation from the JSONL.
+ * A session's sessions.sqlite row can be lost while its canonical JSONL survives
+ * under ~/.claude/projects. Without recovery every metadata consumer gets a 404
+ * (panel header → "Untitled session"; processNext → "No active session found",
+ * which strands queued messages) even though /history renders the full
+ * conversation from the JSONL.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fsp from 'node:fs/promises';
@@ -30,7 +30,7 @@ import {
 import { closeDb as closeSessionDb } from '../../src/core/session-db.js';
 import { encodeProjectPath } from '../../src/core/session-file-reader.js';
 
-const CWD = '/Users/someone/workplace/myproj';
+const CWD = '/Users/someone/projects/myproj';
 
 function jsonlLine(obj: Record<string, unknown>): string {
   return JSON.stringify(obj) + '\n';
@@ -38,24 +38,24 @@ function jsonlLine(obj: Record<string, unknown>): string {
 
 /** A realistic canonical JSONL: user line carries cwd + timestamp; assistant replies. */
 function sampleJsonl(opts?: { userText?: string; cwd?: string }): string {
-  const userText = opts?.userText ?? 'Investigate whether the 2025 T1 was actually filed';
+  const userText = opts?.userText ?? 'Investigate whether the paper boat actually floats';
   const cwd = opts?.cwd ?? CWD;
   return (
     jsonlLine({
-      type: 'user', uuid: 'u-1', timestamp: '2026-07-14T17:56:04.000Z', cwd,
+      type: 'user', uuid: 'u-1', timestamp: '2026-07-01T17:56:00.000Z', cwd,
       message: { role: 'user', content: userText },
     })
     + jsonlLine({
-      type: 'assistant', uuid: 'a-1', timestamp: '2026-07-14T17:56:30.000Z',
+      type: 'assistant', uuid: 'a-1', timestamp: '2026-07-01T17:56:30.000Z',
       message: { role: 'assistant', id: 'msg_1', content: [{ type: 'text', text: 'On it.' }] },
     })
     + jsonlLine({
-      type: 'user', uuid: 'u-2', timestamp: '2026-07-14T18:00:01.000Z', cwd,
+      type: 'user', uuid: 'u-2', timestamp: '2026-07-01T18:00:01.000Z', cwd,
       message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] },
     })
     // Padding so the file clears the MIN_JSONL_BYTES noise floor.
     + jsonlLine({
-      type: 'assistant', uuid: 'a-2', timestamp: '2026-07-14T18:00:02.000Z',
+      type: 'assistant', uuid: 'a-2', timestamp: '2026-07-01T18:00:02.000Z',
       message: { role: 'assistant', id: 'msg_2', content: [{ type: 'text', text: 'x'.repeat(200) }] },
     })
   );
@@ -91,33 +91,33 @@ describe('extractRecoveryEvidence', () => {
   it('pulls cwd, title text, timestamps, and message count from JSONL', () => {
     const ev = extractRecoveryEvidence(sampleJsonl());
     expect(ev.cwd).toBe(CWD);
-    expect(ev.firstUserText).toContain('Investigate whether the 2025 T1');
-    expect(ev.firstTimestamp).toBe('2026-07-14T17:56:04.000Z');
-    expect(ev.lastTimestamp).toBe('2026-07-14T18:00:02.000Z');
+    expect(ev.firstUserText).toContain('Investigate whether the paper boat');
+    expect(ev.firstTimestamp).toBe('2026-07-01T17:56:00.000Z');
+    expect(ev.lastTimestamp).toBe('2026-07-01T18:00:02.000Z');
     expect(ev.messageCount).toBe(4);
   });
 
   it('skips walnut-injected and isMeta user lines when deriving the title', () => {
     const content =
       jsonlLine({
-        type: 'user', uuid: 'u-0', timestamp: '2026-07-14T17:55:00.000Z', cwd: CWD,
+        type: 'user', uuid: 'u-0', timestamp: '2026-07-01T17:55:00.000Z', cwd: CWD,
         subtype: 'walnut-injected',
         message: { role: 'user', content: 'synthetic dedup copy' },
       })
       + jsonlLine({
-        type: 'user', uuid: 'u-0b', timestamp: '2026-07-14T17:55:30.000Z', cwd: CWD,
+        type: 'user', uuid: 'u-0b', timestamp: '2026-07-01T17:55:30.000Z', cwd: CWD,
         isMeta: true,
         message: { role: 'user', content: 'skill dump the human never typed' },
       })
       + sampleJsonl();
     const ev = extractRecoveryEvidence(content);
-    expect(ev.firstUserText).toContain('Investigate whether the 2025 T1');
+    expect(ev.firstUserText).toContain('Investigate whether the paper boat');
   });
 });
 
 describe('recoverSessionRecordFromJsonl', () => {
   it('rebuilds a stopped record from a surviving canonical JSONL', async () => {
-    const sid = '62c34a16-fdb2-4f3d-9acd-3acc8c049cdb';
+    const sid = '5b1b2c3d-0000-4000-8000-00000000abc1';
     await writeCanonicalJsonl(sid, sampleJsonl());
 
     const record = await recoverSessionRecordFromJsonl(sid);
@@ -125,12 +125,12 @@ describe('recoverSessionRecordFromJsonl', () => {
     expect(record!.claudeSessionId).toBe(sid);
     expect(record!.process_status).toBe('stopped');
     expect(record!.cwd).toBe(CWD);
-    expect(record!.title).toContain('Investigate whether the 2025 T1');
+    expect(record!.title).toContain('Investigate whether the paper boat');
     // Activity window backdated to the transcript's own timestamps, not "now".
-    expect(record!.startedAt).toBe('2026-07-14T17:56:04.000Z');
-    expect(record!.lastActiveAt).toBe('2026-07-14T18:00:02.000Z');
+    expect(record!.startedAt).toBe('2026-07-01T17:56:00.000Z');
+    expect(record!.lastActiveAt).toBe('2026-07-01T18:00:02.000Z');
 
-    // Persisted — a fresh lookup now succeeds (the 404 chain is broken).
+    // Persisted: a fresh lookup now succeeds (the 404 chain is broken).
     const fetched = await getSessionByClaudeId(sid);
     expect(fetched).not.toBeNull();
     expect(fetched!.title).toBe(record!.title);
@@ -145,12 +145,12 @@ describe('recoverSessionRecordFromJsonl', () => {
     let body = '';
     for (let i = 0; i < 4000; i++) {
       body += jsonlLine({
-        type: 'assistant', uuid: `a-${i}`, timestamp: `2026-07-14T18:${String(10 + Math.floor(i / 200)).padStart(2, '0')}:00.000Z`,
+        type: 'assistant', uuid: `a-${i}`, timestamp: `2026-07-01T18:${String(10 + Math.floor(i / 200)).padStart(2, '0')}:00.000Z`,
         message: { role: 'assistant', id: `msg_${i}`, content: [{ type: 'text', text: 'y'.repeat(480) }] },
       });
     }
     const content = sampleJsonl() + body + jsonlLine({
-      type: 'assistant', uuid: 'a-last', timestamp: '2026-07-14T19:30:00.000Z',
+      type: 'assistant', uuid: 'a-last', timestamp: '2026-07-01T19:30:00.000Z',
       message: { role: 'assistant', id: 'msg_last', content: [{ type: 'text', text: 'done' }] },
     });
     const jsonlPath = await writeCanonicalJsonl(sid, content);
@@ -167,10 +167,10 @@ describe('recoverSessionRecordFromJsonl', () => {
     ranges.mockRestore();
     expect(record).not.toBeNull();
     expect(record!.cwd).toBe(CWD);
-    expect(record!.title).toContain('Investigate whether the 2025 T1');
-    expect(record!.startedAt).toBe('2026-07-14T17:56:04.000Z');
+    expect(record!.title).toContain('Investigate whether the paper boat');
+    expect(record!.startedAt).toBe('2026-07-01T17:56:00.000Z');
     // The end time comes from the tail window, so it is the real last line.
-    expect(record!.lastActiveAt).toBe('2026-07-14T19:30:00.000Z');
+    expect(record!.lastActiveAt).toBe('2026-07-01T19:30:00.000Z');
   });
 
   it('reads on to the end of a first user line that pictures made longer than the head', async () => {
@@ -288,7 +288,7 @@ describe('GET /api/sessions/:sessionId never self-heals (route integration)', ()
 
     // 2026-11-16: one agent's script looked up every transcript id through this
     // route and it minted 129 records for helper calls and other Walnuts' sessions.
-    const sid = '62c34a16-fdb2-4f3d-9acd-3acc8c049cdb';
+    const sid = '5b1b2c3d-0000-4000-8000-00000000abc1';
     await writeCanonicalJsonl(sid, sampleJsonl());
 
     const app = express();

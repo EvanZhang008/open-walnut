@@ -5,7 +5,7 @@
  * reports its `session:result` (the server was restarting or detached when the
  * CLI finished). Hooks derive from `session:result`, so that turn's self-report,
  * auto-title and cwd check used to never run: the recap tip and the task note
- * stayed one turn behind until the next turn (session 145318ca, 2026-09-19).
+ * stayed one turn behind until the next turn (session ab0009cd, 2026-09-19).
  * The projection now emits `session:turn-settled`, and the derivation below maps
  * it to the same hook point a real result reaches.
  */

@@ -2,12 +2,11 @@
  * Durable placeholder-title reconciler (sweepPlaceholderTitles).
  *
  * Every other title trigger needs a live wrapper / healthy control pipe at the
- * moment it fires. The 2026-08-23 repro was the opposite shape: all channels
- * failed once at launch, the CLI then ran the whole session with no wrapper
- * attached, and nothing retried — the task wore `Session: walnut` for 49
- * minutes. So NO live session is registered anywhere in this file: the sweep
- * has to find the task from DISK and title it through the backend model
- * channel. Contract pinned here:
+ * moment it fires. If all channels fail once at launch and the CLI then runs
+ * the whole session with no wrapper attached, none of them retries and the task
+ * keeps its `Session: <cwd>` placeholder. So NO live session is registered
+ * anywhere in this file: the sweep has to find the task from DISK and title it
+ * through the backend model channel. Contract pinned here:
  *   - placeholder task + a real first message on the JSONL → retitled, and the
  *     title is mirrored onto the session record
  *   - already titled / human-renamed → not even a candidate, no model call
@@ -180,19 +179,19 @@ describe('sweepPlaceholderTitles', () => {
   });
 
   it('titles an Ask Walnut placeholder task (walnut_agent flag, non-cwd placeholder)', async () => {
-    // Regression: the sweep's textual prefilter only admitted "Session: …"
-    // titles, so Ask Walnut tasks never even became candidates.
+    // The sweep's textual prefilter must admit more than "Session: …" titles,
+    // otherwise Ask Walnut tasks never even become candidates.
     const sid = nextSid();
     const { task } = await addTask({ title: 'Ask Walnut', walnut_agent: true });
     await updateTask(task.id, { cwd: CWD }, { source: 'test' });
     await createSessionRecord(sid, task.id, 'Ask Walnut', CWD, { title: 'Ask Walnut' });
-    historyTailMock.mockResolvedValue(userHistory('where is my interview prep?'));
-    sendMessageMock.mockResolvedValue(modelAnswer('Interview prep location'));
+    historyTailMock.mockResolvedValue(userHistory('where is my garden seed list?'));
+    sendMessageMock.mockResolvedValue(modelAnswer('Garden seed list location'));
 
     const stats = await sweepPlaceholderTitles();
 
     expect(stats).toEqual({ candidates: 1, attempted: 1, retitled: 1, errors: 0 });
-    expect((await getTask(task.id)).title).toBe('Interview prep location');
+    expect((await getTask(task.id)).title).toBe('Garden seed list location');
   });
 
   it('leaves an ordinary task the user titled exactly "Ask Walnut" alone (no flag)', async () => {

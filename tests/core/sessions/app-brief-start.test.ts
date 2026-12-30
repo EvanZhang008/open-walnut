@@ -23,7 +23,7 @@ vi.mock('../../../src/core/sessions/app-state.js', () => ({ pendingAppState: moc
 import { startSessionForTask } from '../../../src/core/sessions/task-start.js';
 
 const BRIEF = '<walnut-message kind="app-state" from="Quiz" title="brief" ai-only="true">\nrubric\n</walnut-message>';
-const task = { id: 'task-1', title: 'Practice', project: 'test', cwd: '/tmp' };
+const task = { id: 'task-1', title: 'Seed list', project: 'test', cwd: '/tmp' };
 const params = { taskIdPrefix: 'task-1', message: 'Start the round.', source: 'test', expectReply: false };
 
 beforeEach(() => {

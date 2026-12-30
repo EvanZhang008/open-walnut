@@ -25,7 +25,7 @@ describe('when it runs', () => {
     expect(walk.next(now, began)?.cursor).toEqual({ updatedAt: 5, id: 7 });
     now += 3 * RESTED_WALK_EVERY_MS;
     walk.went(now, true, null, 10_000);
-    // Hours in which nothing ran (the person at work) are not the pass's turn.
+    // Idle time, in which no batch ran, does not count as the pass's turn.
     now += 5 * 60 * 60_000;
     expect(walk.next(now, began)).toBeNull();
     walk.passRan(30_000);

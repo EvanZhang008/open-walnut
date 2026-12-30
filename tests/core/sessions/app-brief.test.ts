@@ -25,9 +25,9 @@ import { projectUserText, displayQueueRow } from '../../../src/core/sessions/ref
 import { parseSessionMessages } from '../../../src/core/session-history.js'
 import { parseSessionEnvelopes } from '../../../src/lib/history-session-envelope.js'
 
-const PLUGIN = 'quiz-coach'
-const NAME = 'Quiz Coach'
-const RUBRIC = '## Rubric\n- Correctness: handles the empty list.\n- Communication: states the plan first.\n\n## Reference\n```python\ndef answer():\n    return 42\n```'
+const PLUGIN = 'garden-guide'
+const NAME = 'Garden Guide'
+const RUBRIC = '## Rubric\n- Seed list: handles the empty list.\n- Watering: states the plan first.\n\n## Reference\n```python\ndef answer():\n    return 42\n```'
 
 beforeEach(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
@@ -58,12 +58,12 @@ describe('an App brief rides the next message once', () => {
     await sendMessageToSession(sid, 'and now?', { source: 'ui' })
     await sendMessageToSession(sid, 'one more', { source: 'ui' })
     const [first, second, third] = await rows(sid)
-    expect(first).toMatch(/^<walnut-message kind="app-state" from="Quiz Coach" title="brief" about-task="[^"]+" note="automated App brief, for the AI only" ai-only="true">/)
+    expect(first).toMatch(/^<walnut-message kind="app-state" from="Garden Guide" title="brief" about-task="[^"]+" note="automated App brief, for the AI only" ai-only="true">/)
     expect(first).toContain('def answer():\n    return 42')
     expect(first).toContain('It is for you only')
     expect(first.indexOf('ai-only="true"')).toBeLessThan(first.indexOf('title="current state"'))
     // The AI-only brief counts only at the line's head; the App's state follows his words (sessions/person-words-first.ts).
-    expect(first.indexOf('</walnut-message>\n\nhow should I start?\n\n<walnut-message kind="app-state" from="Quiz Coach" title="current state"')).toBeGreaterThan(0)
+    expect(first.indexOf('</walnut-message>\n\nhow should I start?\n\n<walnut-message kind="app-state" from="Garden Guide" title="current state"')).toBeGreaterThan(0)
     // Told: no later message carries it.
     expect(second).toBe('and now?')
     expect(third).toBe('one more')
@@ -112,7 +112,7 @@ describe('an App brief rides the next message once', () => {
     expect((await rows(other.sid))[0]).toContain('title="brief"')
     // The compaction hook says it is coming, never the text.
     const line = briefAfterCompactionLine(task.id)
-    expect(line).toContain('Quiz Coach')
+    expect(line).toContain('Garden Guide')
     expect(line).not.toContain('def answer')
     expect(line).not.toContain('app_state')
   })
@@ -129,9 +129,9 @@ describe('an App brief rides the next message once', () => {
 
   it('app_state names it without its text (a tool result is a view a person reads) and does not count as told', async () => {
     const { task, sid } = await spawned()
-    await brief(task.id, RUBRIC, 'Interviewer brief')
+    await brief(task.id, RUBRIC, 'Planting brief')
     const read = await readAppState(sid)
-    expect(read.briefs).toEqual([expect.objectContaining({ plugin: PLUGIN, label: 'Interviewer brief', bytes: Buffer.byteLength(RUBRIC) })])
+    expect(read.briefs).toEqual([expect.objectContaining({ plugin: PLUGIN, label: 'Planting brief', bytes: Buffer.byteLength(RUBRIC) })])
     expect(JSON.stringify(read)).not.toContain('def answer')
     await sendMessageToSession(sid, 'next', { source: 'ui' })
     expect((await rows(sid))[0]).toContain('def answer():')
@@ -204,7 +204,7 @@ describe('no view a person reads shows its body', () => {
     const [shown] = parseSessionMessages(jsonl).filter((m) => m.role === 'user')
     for (const text of [shown.text, shown.rawText ?? '']) {
       expect(text).not.toContain('def answer')
-      expect(text).not.toContain('Correctness: handles')
+      expect(text).not.toContain('Seed list: handles')
     }
     expect(shown.text).toContain(AI_ONLY_PLACEHOLDER)
     expect(shown.text).toContain('my question')

@@ -48,6 +48,6 @@ describe('routine executors and the task they wake', () => {
     expect(wakesTask({ executor: { type: 'session', config: {} } })).toBe(true)
     expect(wakesTask({ executor: { type: 'main-agent', config: {} } })).toBe(false)
     expect(wakesTask({ executor: { type: 'something-new', config: {} } })).toBe(false)
-    expect(wakeWordsOf({ executor: { type: 'router', config: {} }, name: 'Router wake: personal' })).toBe('new items in its area')
+    expect(wakeWordsOf({ executor: { type: 'router', config: {} }, name: 'Router wake: greenhouse' })).toBe('new items in its area')
   })
 })

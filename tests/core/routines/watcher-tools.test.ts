@@ -94,8 +94,8 @@ describe('trigger_seen', () => {
 describe('trigger_note', () => {
   it('saves and clears the note for the next run', async () => {
     const { jobId, tool } = setup();
-    await tool('trigger_note').execute({ text: 'chasing the invoice' });
-    expect((await loadTriggerState(jobId, T0)).notes).toBe('chasing the invoice');
+    await tool('trigger_note').execute({ text: 'checking the seed list' });
+    expect((await loadTriggerState(jobId, T0)).notes).toBe('checking the seed list');
     expect(await tool('trigger_note').execute({ text: '' })).toContain('cleared');
     expect((await loadTriggerState(jobId, T0)).notes).toBe('');
   });
@@ -104,9 +104,9 @@ describe('trigger_note', () => {
 describe('outcome dedup', () => {
   it('refuses a second outcome under a key already acted on', async () => {
     const { deps, tool } = setup();
-    expect(await tool('trigger_task').execute({ key: 'm1', title: 'Reply to Dana' }))
+    expect(await tool('trigger_task').execute({ key: 'm1', title: 'Reply to Alice' }))
       .toContain('Created task');
-    const second = await tool('trigger_task').execute({ key: 'm1', title: 'Reply to Dana' });
+    const second = await tool('trigger_task').execute({ key: 'm1', title: 'Reply to Alice' });
     expect(second).toMatch(/^Refused: key "m1" was already acted on/);
     expect(deps.createTask).toHaveBeenCalledTimes(1);
   });
@@ -293,10 +293,10 @@ describe('trigger_session refused by the host gate', () => {
   });
 });
 
-describe('real-world id and content shapes', () => {
+describe('varied id and content shapes', () => {
   it('dedups a CJK / emoji / punctuation-heavy key like any other', async () => {
     const { deps, tool } = setup({ maxOutcomesPerRun: 9 });
-    const keys = ['邮件-发票-2026', 'msg🎉<id@host>', 'AAMkAD/9+Qw==', 'ちょっと待って'];
+    const keys = ['邮件-种子-0001', 'msg🎉<id@host>', 'seed/0+list==', 'ちょっと待って'];
     for (const key of keys) {
       expect(await tool('trigger_task').execute({ key, title: `处理 ${key}` })).toContain('Created task');
     }
@@ -309,10 +309,10 @@ describe('real-world id and content shapes', () => {
   it('keeps CJK titles and bodies intact through the outcome', async () => {
     const { deps, tool } = setup({ maxOutcomesPerRun: 9 });
     await tool('trigger_task').execute({
-      key: 'm1', title: '回复 Dana 关于发票的邮件', description: '内容：需要在周五前确认金额。',
+      key: 'm1', title: '回复 Alice 关于种子清单的邮件', description: '内容：需要在浇水前确认种子数量。',
     });
     expect(deps.createTask.mock.calls[0][0]).toMatchObject({
-      title: '回复 Dana 关于发票的邮件', description: '内容：需要在周五前确认金额。',
+      title: '回复 Alice 关于种子清单的邮件', description: '内容：需要在浇水前确认种子数量。',
     });
     await tool('trigger_notify').execute({ key: 'm2', title: '有 3 封需要处理', body: '详情在任务里' });
     expect(deps.notify.mock.calls[0][0]).toMatchObject({ title: '有 3 封需要处理' });

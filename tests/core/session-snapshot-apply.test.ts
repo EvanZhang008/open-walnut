@@ -1332,12 +1332,12 @@ describe('legacy-writer gate inside applyUpdateToSession', () => {
   })
 })
 
-// ── streamEpoch: file-identity watermark reset (incident 019a7fe5) ──────────
+// ── streamEpoch: file-identity watermark reset (incident ab0001cd) ──────────
 // The stream file was recreated (reboot wiped /tmp) → v restarted at 0 while
 // the record kept the OLD incarnation's 85 MB consumedOffset. Every snapshot
 // of the new file was silently 'stale' — the record showed Running for a CLI
 // idle for a day, with ZERO divergence logs (drop happened before the compare).
-describe('applySnapshot — streamEpoch reset (incident 019a7fe5)', () => {
+describe('applySnapshot — streamEpoch reset (incident ab0001cd)', () => {
   const OLD_EPOCH = '16777231:111:1754000000000'
   const NEW_EPOCH = '16777231:222:1754600000000'
 
@@ -1533,7 +1533,7 @@ describe('applyUpdateToSession — epoch-gated consumedOffset arbitration', () =
   })
 })
 
-describe('applySnapshot — epoch-less record with a provably-stale watermark (incident 267a4b68)', () => {
+describe('applySnapshot — epoch-less record with a provably-stale watermark (incident ab0018cd)', () => {
   const NEW_EPOCH = '16777231:1302716146:1786167189042'
 
   // The trap: records that predate epoch stamping (streamEpoch NULL) could

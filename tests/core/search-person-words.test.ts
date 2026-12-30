@@ -2,9 +2,8 @@
  * A task the user wrote in is found by his own words (user-asks personWordsText in the task's search
  * document), however far its session transcript's indexed tail has moved past them.
  *
- * 2026-11-18: he could not find the task he had worked a stack rollback and an account permission in
- * the day before. Its title named only the pipelines it watched, and its 484 MB transcript was
- * indexed from its last 4 MB: five hours of trigger traffic, none of his words.
+ * A title can leave out what was asked in the task, and only the last 4 MB of a large transcript is
+ * indexed. Automated trigger traffic can fill that tail, so it may hold none of the user's words.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { EventBus, EventNames } from '../../src/core/event-bus.js';
@@ -65,19 +64,19 @@ describe('a task is found by what the user wrote in it', () => {
     // dozens of them crowds this one out.
     const [vault, zone] = [runWord('vault'), runWord('zr')];
     // A summary of its own that never says the words: his words count from the note.
-    const { task } = await addTask({ title: 'Pipeline watch leader: Ledger, Courier', project: 'marina', description: 'Watches the Ledger and Courier pipelines and reports each failed stage.' });
+    const { task } = await addTask({ title: 'Garden watch leader: Roses, Beans', project: 'marina', description: 'Watches the Roses and Beans beds and reports each dry corner.' });
     const send = async (message: string) => (await prepareUserAskCapture({ task, message, inChat: true }))?.commit();
 
-    await send(`sorry forget that, can u acutally do the rest the ${vault} add permisison and then contineu rollabck for cfn`);
-    await waitFor(() => (getSearchV2Index().getDoc('task', task.id)?.note ?? '').includes('rollabck'));
-    expect(await findsTask(`${vault} permisison`, task.id)).toBe(true);
-    expect(await findsTask('rollabck cfn', task.id)).toBe(true);
+    await send(`please paint the ${vault} add lighthosue and then opne the noteobok for rye`);
+    await waitFor(() => (getSearchV2Index().getDoc('task', task.id)?.note ?? '').includes('noteobok'));
+    expect(await findsTask(`${vault} lighthosue`, task.id)).toBe(true);
+    expect(await findsTask('noteobok rye', task.id)).toBe(true);
 
     // A later message adds its words; the earlier ones stay.
-    await send(`for ${zone} what si thenext is the continue rollback done?`);
+    await send(`for ${zone} is teh next page of the notebook done?`);
     await waitFor(() => (getSearchV2Index().getDoc('task', task.id)?.note ?? '').includes(zone));
-    expect(await findsTask(`${zone} cfn rollback`, task.id)).toBe(true);
-    expect(await findsTask(`${vault} permisison`, task.id)).toBe(true);
+    expect(await findsTask(`${zone} rye notebook`, task.id)).toBe(true);
+    expect(await findsTask(`${vault} lighthosue`, task.id)).toBe(true);
   });
 
   it('his passing words never outrank the task that is about them', async () => {
@@ -107,14 +106,14 @@ describe('a task is found by what the user wrote in it', () => {
     const swap = swapLastTwo;
     expect(swap(name), 'the typed word is a typo of its right spelling').not.toBe(name);
     expect(swap(perm), 'the typed word is a typo of its right spelling').not.toBe(perm);
-    // The index knows the right spellings from other docs (as the real one does from months of work).
+    // The index knows the right spellings from other docs (as a well filled index does).
     for (let i = 0; i < 40; i++) {
       index.upsert({ kind: 'task', ref: `t-vocab-${i}`, title: `${name} audit ${i}`, summary: 'Reviewed the log.', note: '', meta: '', updatedAt: Date.now() });
-      index.upsert({ kind: 'task', ref: `t-vocab-p${i}`, title: `Access review ${i}`, summary: `Granted the ${perm}.`, note: '', meta: '', updatedAt: Date.now() });
+      index.upsert({ kind: 'task', ref: `t-vocab-p${i}`, title: `Shelf labels ${i}`, summary: `Printed the ${perm}.`, note: '', meta: '', updatedAt: Date.now() });
     }
     try {
-      const { task } = await addTask({ title: 'Pipeline watch leader: Ledger, Courier', project: 'marina', description: 'Watches the Ledger and Courier pipelines.' });
-      await (await prepareUserAskCapture({ task, message: `do the rest, the ${swap(name)} add ${swap(perm)} step by step`, inChat: true }))?.commit();
+      const { task } = await addTask({ title: 'Garden watch leader: Roses, Beans', project: 'marina', description: 'Watches the Roses and Beans beds.' });
+      await (await prepareUserAskCapture({ task, message: `paint the shed, the ${swap(name)} add ${swap(perm)} step by step`, inChat: true }))?.commit();
       await waitFor(() => (getSearchV2Index().getDoc('task', task.id)?.meta ?? '').includes(perm), 20_000);
       // His words in the note as he typed them, their right spellings in meta.
       expect(index.getDoc('task', task.id)?.note ?? '').toContain(`${swap(name)} add ${swap(perm)}`);
@@ -214,8 +213,8 @@ describe('a task is found by what the user wrote in it', () => {
     }
   }, 60_000);
 
-  // 2026-11-19: a two-word search spelled right matched dozens of older tasks as fully as the one
-  // he had worked in the day before; his touch puts it first among them, never above a better match.
+  // A search can match many older tasks as fully as one the user worked in lately; a recent touch
+  // puts that task first among equal matches, never above a better match.
   it('among equally good matches the task he touched lately comes first', async () => {
     const bus = new EventBus();
     wiring = startSearchV2Wiring(bus, { firstPassDelayMs: null });
@@ -223,7 +222,7 @@ describe('a task is found by what the user wrote in it', () => {
     const name = runWord('brim');
     const { task: older } = await addTask({ title: `${name} gateway lease audit`, project: 'marina', description: `${name} gateway lease audit notes.` });
     // No summary of its own, so his words in its note count in full (noteOnlyCoverage), as the other's title does.
-    const { task: mine } = await addTask({ title: 'Weekly ops leader', project: 'marina' });
+    const { task: mine } = await addTask({ title: 'Weekly shelf labels', project: 'marina' });
     for (const t of [older, mine]) bus.emit(EventNames.TASK_CREATED, { task: t }, ['*'], { source: 'test' });
     await (await prepareUserAskCapture({ task: mine, message: `check the ${name} gateway lease`, inChat: true }))?.commit();
     await waitFor(() => (getSearchV2Index().getDoc('task', mine.id)?.note ?? '').includes(name) && getSearchV2Index().getDoc('task', older.id) !== null);
@@ -247,14 +246,14 @@ describe('a task is found by what the user wrote in it', () => {
     }
   });
 
-  // 2026-11-19: both words of a two-word search were only in his words, which the index keeps
-  // in the note, and a task with a summary gets half credit for a note-only term: it ranked 79th,
-  // below the full tier, so the web and the phone hid the row.
+  // The index keeps the user's words in the note, and a task with a summary gets half credit for a
+  // note-only term. Words the user wrote must count in full, or the row falls below the full tier
+  // and the web and the phone hide it.
   it('his words count in full for a task that has a summary of its own', async () => {
     const bus = new EventBus();
     wiring = startSearchV2Wiring(bus, { firstPassDelayMs: null });
     const [w1, w2] = [runWord('kel'), runWord('dor')];
-    const { task } = await addTask({ title: 'Weekly ops leader', project: 'marina', description: 'Watches the ops queue and reports.' });
+    const { task } = await addTask({ title: 'Weekly shelf labels', project: 'marina', description: 'Watches the returns box and reports.' });
     bus.emit(EventNames.TASK_CREATED, { task }, ['*'], { source: 'test' });
     await (await prepareUserAskCapture({ task, message: `then add the ${w1} ${w2} step`, inChat: true }))?.commit();
     await waitFor(() => (getSearchV2Index().getDoc('task', task.id)?.note ?? '').includes(w1));
@@ -263,8 +262,8 @@ describe('a task is found by what the user wrote in it', () => {
     expect(row!.coveredTermHits).toBe(4);
   });
 
-  // 2026-11-19: limit=3 cut the index lane before the merge, so the task he wrote in (first at the
-  // web's limit 80) was missing from a three-row answer.
+  // A small limit must not cut the index lane before the merge, or a task that comes first at the
+  // web's limit of 80 is missing from a three-row answer.
   it('a small limit returns the first rows of a large one', async () => {
     const bus = new EventBus();
     wiring = startSearchV2Wiring(bus, { firstPassDelayMs: null });
@@ -273,7 +272,7 @@ describe('a task is found by what the user wrote in it', () => {
     for (let i = 0; i < 6; i++) {
       others.push((await addTask({ title: `${w1} ${w2} report ${i}`, project: 'marina' })).task);
     }
-    const { task: mine } = await addTask({ title: 'Weekly ops leader', project: 'marina', description: 'Watches the ops queue and reports.' });
+    const { task: mine } = await addTask({ title: 'Weekly shelf labels', project: 'marina', description: 'Watches the returns box and reports.' });
     for (const t of [...others, mine]) bus.emit(EventNames.TASK_CREATED, { task: t }, ['*'], { source: 'test' });
     await (await prepareUserAskCapture({ task: mine, message: `then add the ${w1} ${w2} step`, inChat: true }))?.commit();
     await waitFor(() => (getSearchV2Index().getDoc('task', mine.id)?.note ?? '').includes(w1)

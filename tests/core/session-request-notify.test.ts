@@ -706,8 +706,8 @@ describe('sweepSessionRequests — a target at work is not chased', () => {
     for (const rq of [a, b, c]) expect(text).toContain(rq.id);
   });
 
-  // 2026-11-23, the org reflection: a lead got one 13,892-character notice of 7 requests whose
-  // workers had each written they could only act at 9 am Seattle.
+  // A target that has said it cannot act before a set time is not late until then: reporting its
+  // request as overdue earlier only fills the asker's notice with rows nobody can act on.
   it('a target parked until a time past the deadline: the deadline moves to that clock, nobody is told, and no reminder comes before it', async () => {
     const until = Date.now() + 3 * HOUR;
     listTasksByIds.mockResolvedValue([{ id: 'task-77', title: 'Run the migration', phase: 'WAITING', wait_until: new Date(until).toISOString() }]);
@@ -1029,7 +1029,7 @@ describe('sessionRequestWatchHook — the parent hears about its subtask by stat
     expect(n.body).not.toContain('Next:');
   });
 
-  // 2026-11-12, the org reflection (mwd55cl2 at 13:38Z): the worker answered six hours after the
+  // 2026-11-12, the org reflection (mab124cd at 13:38Z): the worker answered six hours after the
   // request's fallback had settled it, and the completed notice 30 s later quoted the result again
   // (3.2K chars), because only a request still `replied` counted as an answer.
   it('a LATE answer (to a request the fallback already settled) makes the completion one line too', async () => {
@@ -1127,7 +1127,7 @@ describe('sessionRequestWatchHook — the parent hears about its subtask by stat
 
   // 2026-11-14, 22:27Z: clouddev's daemon restarted and killed four idle sessions whose last turn had
   // ended (with an agent-ack); each was written `error`, and the lead read "ended its turn with an
-  // ERROR" four times for work that was fine (322aae38, ade69155, 30011f0f, 043302fc).
+  // ERROR" four times for work that was fine (ab0203cd, ab0060cd, ab0202cd, ab0131cd).
   it('a restart that killed an idle session (its last turn had finished) is no error; a death in a turn still is', async () => {
     const diedAt = new Date(Date.now() - 60_000).toISOString();
     const dead = (loss: Record<string, unknown>) => {

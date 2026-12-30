@@ -1,13 +1,11 @@
 /**
- * The backend title channel's FAILURE semantics — which is where the whole feature
- * lived or died in production.
+ * The backend title channel's FAILURE semantics.
  *
- * The channel is "never throws, null on failure", and that swallowed the one failure
- * that actually happened: the `claude` CLI adapter resolves an ABORTED spawn with
- * whatever text it had (usually none) instead of throwing, so a call that ran out of
- * budget looked exactly like a model that chose to say nothing — no log line, and the
- * in-call retry never fired because nothing was thrown. Chips kept the truncated
- * question as their label about half the time (prod, 2026-09-04).
+ * The channel is "never throws, null on failure", which can hide a failure: the
+ * `claude` CLI adapter resolves an ABORTED spawn with whatever text it had (usually
+ * none) instead of throwing. Unless the abort is checked, a call that runs out of
+ * budget looks exactly like a model that chose to say nothing: no log line, no in-call
+ * retry, and the chip keeps the truncated question as its label.
  *
  * Pinned here: an aborted turn and an empty answer are retryable failures, a REFUSAL
  * is not (it is a considered answer, retrying just burns a call), and the budget is
@@ -63,20 +61,20 @@ describe('titleViaBackendModel — a failure must look like a failure', () => {
     // The adapter's abort path: resolved, not thrown, and usually with no text.
     sendMessage
       .mockResolvedValueOnce({ content: [], aborted: true })
-      .mockResolvedValueOnce(titleResult('Provisioner CloudFormation handler'));
+      .mockResolvedValueOnce(titleResult('Bakery countdown timer'));
 
-    await expect(titleViaBackendModel('why does the provisioner handler need bind()', 'why does…', null))
-      .resolves.toBe('Provisioner CloudFormation handler');
+    await expect(titleViaBackendModel('why does the bakery timer need bind()', 'why does…', null))
+      .resolves.toBe('Bakery countdown timer');
     expect(sendMessage).toHaveBeenCalledTimes(2);
   });
 
   it('retries an EMPTY answer (a fast model returning no text is a transport hiccup)', async () => {
     sendMessage
       .mockResolvedValueOnce({ content: [] })
-      .mockResolvedValueOnce(titleResult('Step function quota throttling'));
+      .mockResolvedValueOnce(titleResult('Village library shelf labels'));
 
-    await expect(titleViaBackendModel('throttling on the quota', 'throttling…', null))
-      .resolves.toBe('Step function quota throttling');
+    await expect(titleViaBackendModel('labels on the shelf', 'labels…', null))
+      .resolves.toBe('Village library shelf labels');
     expect(sendMessage).toHaveBeenCalledTimes(2);
   });
 
@@ -95,14 +93,14 @@ describe('titleViaBackendModel — a failure must look like a failure', () => {
   it('an answer with no title tag is no title (a CLI error, a reply)', async () => {
     for (const answer of ['Not logged in · Please run /login', 'Hello! I processed your message: why']) {
       sendMessage.mockResolvedValueOnce(textResult(answer));
-      await expect(titleViaBackendModel('why does the provisioner handler need bind()', 'why does…', null)).resolves.toBeNull();
+      await expect(titleViaBackendModel('why does the bakery timer need bind()', 'why does…', null)).resolves.toBeNull();
     }
   });
 
   it('returns a usable title on the first try without retrying', async () => {
-    sendMessage.mockResolvedValue(titleResult('Architecture diagram redraw'));
+    sendMessage.mockResolvedValue(titleResult('Lighthouse model repaint'));
     await expect(titleViaBackendModel('q', 'placeholder', null))
-      .resolves.toBe('Architecture diagram redraw');
+      .resolves.toBe('Lighthouse model repaint');
     expect(sendMessage).toHaveBeenCalledTimes(1);
   });
 });

@@ -110,14 +110,14 @@ describe('persistence', () => {
     await updateTriggerState(id, (s) => {
       markSeen(s, ['m1', 'm2'], T0);
       s.acted['m1'] = T0;
-      s.notes = 'waiting on Dana';
+      s.notes = 'waiting on the oven timer';
       s.singletons.triage = 'task-7';
     }, T0);
 
     const loaded = await loadTriggerState(id, T0);
     expect(Object.keys(loaded.seen).sort()).toEqual(['m1', 'm2']);
     expect(hasActed(loaded, 'm1')).toBe(true);
-    expect(loaded.notes).toBe('waiting on Dana');
+    expect(loaded.notes).toBe('waiting on the oven timer');
     expect(loaded.singletons.triage).toBe('task-7');
   });
 

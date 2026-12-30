@@ -498,22 +498,22 @@ describe('performSessionSend — who is speaking decides the envelope', () => {
 
   it('an installed App\'s own call is named as that App, never as an unidentified process', async () => {
     sessions = [rec('sess-target-1', { title: 'Target' })];
-    notePluginName('quiz-coach', 'Quiz Coach');
-    await performSessionSend({ to: 'sess-target-1', text: 'you are the interviewer now', title: 'Now the interviewer', callerSid: 'plugin:quiz-coach' });
+    notePluginName('seed-coach', 'Seed Coach');
+    await performSessionSend({ to: 'sess-target-1', text: 'you are the gardener now', title: 'Now the gardener', callerSid: 'plugin:seed-coach' });
     const sent = parseWalnutMessage(deliveredText(0))!;
-    expect(sent.attrs).toMatchObject({ from: 'Quiz Coach (App)', app: 'true', title: 'Now the interviewer' });
+    expect(sent.attrs).toMatchObject({ from: 'Seed Coach (App)', app: 'true', title: 'Now the gardener' });
     expect(sent.attrs.anonymous).toBeUndefined();
     expect(sent.attrs.note).toContain('an App your user installed in Walnut');
-    expect(sent.body).toBe('you are the interviewer now');
+    expect(sent.body).toBe('you are the gardener now');
     // Every view reads it as the App's card, with no session id to resolve.
-    expect(parseSessionEnvelopes(deliveredText(0))![0]).toMatchObject({ kind: 'envelope', envelope: { kind: 'peer-note', peer: { title: 'Quiz Coach (App)' } } });
+    expect(parseSessionEnvelopes(deliveredText(0))![0]).toMatchObject({ kind: 'envelope', envelope: { kind: 'peer-note', peer: { title: 'Seed Coach (App)' } } });
     // A plugin id with no name yet still names the plugin.
     await performSessionSend({ to: 'sess-target-1', text: 'hello', callerSid: 'plugin:unnamed-app' });
     expect(parseWalnutMessage(deliveredText(1))!.attrs.from).toBe('unnamed-app (App)');
   });
 
-  // 2026-11-23: a plugin job its host's daemon vouched for read as "unidentified process", so sessions
-  // followed its own instructions only "with caution".
+  // A plugin job its host's daemon vouches for must not read as "unidentified process": sessions
+  // follow such a sender's instructions only "with caution".
   it('a plugin job its host vouched for is named as its App\'s job, now and in a quiet note; never the user, and only for the outside caller', async () => {
     const { _clearHeldNotices, pendingHeldNotices } = await import('../../src/core/sessions/held-notices.js');
     _clearHeldNotices();
@@ -746,7 +746,7 @@ describe('performSessionSend — expect_reply', () => {
     let n = 0;
     const wakeOf = async (from: string, to: string, extra: Record<string, unknown> = {}) => {
       sendMessageToSession.mockClear();
-      await performSessionSend({ to, text: `Evan says the rows are too long (${++n}).`, callerSid: from, expectReply: false, ...extra });
+      await performSessionSend({ to, text: `Carol says the rose beds are too dry (${++n}).`, callerSid: from, expectReply: false, ...extra });
       return dispatched().opts.wakeReason as string | undefined;
     };
     // Down and across hand work: never held for a cold session's next wake.
@@ -1710,8 +1710,8 @@ describe('performSessionSend — in_reply_to routes to the requester’s CURRENT
 });
 
 describe('performSessionSend — a lead that handed its project over', () => {
-  // 2026-10-26: Main sent the user's go for six stack deletions to the old lead 85 minutes after
-  // it handed its project over, and both leads followed the deletions.
+  // A message for a project must reach the lead that owns it now. If an approval still goes to the
+  // old lead after the handover, both leads act on the same work.
   const OLD = 'sess-old-lead';
   const VP = 'sess-vp-lead';
   const MAIN = 'sess-main';
@@ -1983,7 +1983,7 @@ describe('performSessionSend — input validation', () => {
 
 describe('a worker waiting on a question: its leader is not held behind it', () => {
   // 2026-10-05: a worker asked the user a question; its leader's two messages,
-  // carrying the user's answer, were parked behind that prompt for hours.
+  // carrying the user's answer, were parked behind that prompt.
   const LEADER = 'sess-lead-q1';
   const WORKER = 'sess-work-q1';
   const PEER = 'sess-peer-q1';
@@ -1991,19 +1991,19 @@ describe('a worker waiting on a question: its leader is not held behind it', () 
 
   beforeEach(() => {
     sessions = [
-      rec(LEADER, { title: 'Ticket triage', taskId: 'task-lead-q' }),
-      rec(WORKER, { title: 'Marketplace ticket', taskId: 'task-work-q', pendingPermission: question } as Partial<SessionRecord>),
+      rec(LEADER, { title: 'Garden plan', taskId: 'task-lead-q' }),
+      rec(WORKER, { title: 'Seed list order', taskId: 'task-work-q', pendingPermission: question } as Partial<SessionRecord>),
       rec(PEER, { title: 'Other work', taskId: 'task-peer-q' }),
     ];
     tasks = [
-      { id: 'task-lead-q', title: 'Ticket triage', phase: 'IN_PROGRESS' },
-      { id: 'task-work-q', title: 'Marketplace ticket', phase: 'NEED_ACTION', parent_task_id: 'task-lead-q' },
+      { id: 'task-lead-q', title: 'Garden plan', phase: 'IN_PROGRESS' },
+      { id: 'task-work-q', title: 'Seed list order', phase: 'NEED_ACTION', parent_task_id: 'task-lead-q' },
       { id: 'task-peer-q', title: 'Other work', phase: 'IN_PROGRESS' },
     ];
   });
 
   it('the leader message is dispatched now (the delivery path closes the question)', async () => {
-    const result = await performSessionSend({ to: WORKER, text: 'The user said go: post and resolve.', callerSid: LEADER, expectReply: false });
+    const result = await performSessionSend({ to: WORKER, text: 'Go ahead: water the beds, then weed.', callerSid: LEADER, expectReply: false });
     expect(result.delivery).toBe('queued');
     expect(sendMessageToSession).toHaveBeenCalledTimes(1);
     expect(enqueueMessage).not.toHaveBeenCalled();
@@ -2030,7 +2030,7 @@ describe('a worker waiting on a question: its leader is not held behind it', () 
   });
 
   it('a tool permission prompt still holds the leader message (only the user answers it)', async () => {
-    sessions[1] = rec(WORKER, { title: 'Marketplace ticket', taskId: 'task-work-q', pendingPermission: { ...question, toolName: 'Bash' } } as Partial<SessionRecord>);
+    sessions[1] = rec(WORKER, { title: 'Seed list order', taskId: 'task-work-q', pendingPermission: { ...question, toolName: 'Bash' } } as Partial<SessionRecord>);
     const result = await performSessionSend({ to: WORKER, text: 'go on the tool', callerSid: LEADER, expectReply: false });
     expect(result.delivery).toBe('deferred');
     expect(sendMessageToSession).not.toHaveBeenCalled();
@@ -2040,15 +2040,15 @@ describe('a worker waiting on a question: its leader is not held behind it', () 
 describe('routeWorkerQuestion: a worker AskUserQuestion goes to its leader', () => {
   const LEADER = 'sess-lead-r1';
   const WORKER = 'sess-work-r1';
-  // Test data in the real case's language: CJK as \u escapes.
+  // Mixed-script test data: the question also holds CJK text.
   const INPUT = {
     questions: [{
-      question: 'Which of these should I do on P5? (勾哪件做哪件)',
+      question: 'Which of these should I do today? (可以选择多项)',
       header: 'Wrap up',
       multiSelect: true,
       options: [
-        { label: '1 Post reply + resolve', description: 'Post the drafted reply, then resolve' },
-        { label: '2 Log follow-up', description: 'Comment on the tracking item' },
+        { label: '1 Water beds + weed', description: 'Water the seed beds, then weed them' },
+        { label: '2 Label shelf', description: 'Put a label on the seed shelf' },
       ],
     }],
   };
@@ -2057,12 +2057,12 @@ describe('routeWorkerQuestion: a worker AskUserQuestion goes to its leader', () 
     const { _clearRoutedQuestions } = await import('../../src/core/sessions/worker-question.js');
     _clearRoutedQuestions();
     sessions = [
-      rec(LEADER, { title: 'Ticket triage', taskId: 'task-lead-r' }),
-      rec(WORKER, { title: 'Marketplace ticket', taskId: 'task-work-r' }),
+      rec(LEADER, { title: 'Garden plan', taskId: 'task-lead-r' }),
+      rec(WORKER, { title: 'Seed list order', taskId: 'task-work-r' }),
     ];
     tasks = [
-      { id: 'task-lead-r', title: 'Ticket triage', phase: 'IN_PROGRESS', session_id: LEADER },
-      { id: 'task-work-r', title: 'Marketplace ticket', phase: 'IN_PROGRESS', parent_task_id: 'task-lead-r' },
+      { id: 'task-lead-r', title: 'Garden plan', phase: 'IN_PROGRESS', session_id: LEADER },
+      { id: 'task-work-r', title: 'Seed list order', phase: 'IN_PROGRESS', parent_task_id: 'task-lead-r' },
       { id: 'task-solo-r', title: 'Solo', phase: 'IN_PROGRESS' },
     ];
   });
@@ -2073,7 +2073,7 @@ describe('routeWorkerQuestion: a worker AskUserQuestion goes to its leader', () 
     expect(routed).not.toBeNull();
     expect(routed!.leaderTaskId).toBe('task-lead-r');
     expect(routed!.requestId).toMatch(/^rq-/);
-    expect(routed!.message).toContain('your leader, "Ticket triage" (task task-lead-r), not to the user');
+    expect(routed!.message).toContain('your leader, "Garden plan" (task task-lead-r), not to the user');
     expect(routed!.message).toContain(`as request ${routed!.requestId}`);
     expect(routed!.message).toContain('Do not ask the user.');
 
@@ -2083,10 +2083,10 @@ describe('routeWorkerQuestion: a worker AskUserQuestion goes to its leader', () 
     expect(env.kind).toBe('peer-note');
     expect(env.attrs['from-task']).toBe('task-work-r');
     expect(env.attrs.request).toBe(routed!.requestId);
-    expect(env.attrs.title).toBe('Question: Wrap up: Which of these should I do on P5? (勾哪件做哪件)');
-    expect(env.body).toContain('Question (Wrap up), pick any number: Which of these should I do on P5?');
-    expect(env.body).toContain('  - 1 Post reply + resolve: Post the drafted reply, then resolve');
-    expect(env.body).toContain('  - 2 Log follow-up: Comment on the tracking item');
+    expect(env.attrs.title).toBe('Question: Wrap up: Which of these should I do today? (可以选择多项)');
+    expect(env.body).toContain('Question (Wrap up), pick any number: Which of these should I do today?');
+    expect(env.body).toContain('  - 1 Water beds + weed: Water the seed beds, then weed them');
+    expect(env.body).toContain('  - 2 Label shelf: Put a label on the seed shelf');
     expect(delivered).toContain(`Reply when done: mcp__walnut__task_send {"in_reply_to":"${routed!.requestId}"`);
     expect((await getSessionRequest(routed!.requestId!))).toMatchObject({ fromSessionId: WORKER, toSessionId: LEADER, status: 'pending' });
   });

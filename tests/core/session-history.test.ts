@@ -113,10 +113,10 @@ describe('readSessionHistory', () => {
     // <task-notification>…<result>full report</result> user message into the
     // main session (FIFO) and re-logs it as a normal user STRING line, plus a
     // queue-operation enqueue with the same content. Neither is something the
-    // human typed — rendered raw, the whole agent report shows up as a giant
-    // "You" bubble in main chat (inc-1783552157700). Both the echo line and
+    // human typed: rendered raw, the whole agent report shows up as a giant
+    // "You" bubble in main chat. Both the echo line and
     // the Pattern-B synthetic must be hidden; real user messages stay.
-    const notification = '<task-notification>\n<task-id>a96085a7cdf51037f</task-id>\n<status>completed</status>\n<summary>Agent "Extended cluster research" finished</summary>\n<result>Here is the full 5000-word report…</result>\n</task-notification>';
+    const notification = '<task-notification>\n<task-id>a0000000000000001</task-id>\n<status>completed</status>\n<summary>Agent "Garden seed list research" finished</summary>\n<result>Here is the full 5000-word report…</result>\n</task-notification>';
     await writeJsonl('s-tasknotif', '/test', [
       msg('u1', 'user', 'run the research'),
       msg('a1', 'assistant', 'Launched the agent.'),

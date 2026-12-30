@@ -127,12 +127,12 @@ describe('sessionAutoTitleHook', () => {
     const { task } = await addTask({ title: 'Ask Walnut', walnut_agent: true });
     await updateTask(task.id, { cwd: CWD }, { source: 'test' });
     await createSessionRecord(sid, task.id, 'Ask Walnut', CWD, { title: 'Ask Walnut' });
-    registerFakeSession(sid, async () => 'Find the interview prep task');
+    registerFakeSession(sid, async () => 'Find the garden seed list task');
 
-    await sessionAutoTitleHook.handler(payloadFor(sid, await getTask(task.id), 'where is my interview prep?'));
+    await sessionAutoTitleHook.handler(payloadFor(sid, await getTask(task.id), 'where is my garden seed list?'));
 
-    expect((await getTask(task.id)).title).toBe('Find the interview prep task');
-    expect((await getSessionByClaudeId(sid))?.title).toBe('Find the interview prep task');
+    expect((await getTask(task.id)).title).toBe('Find the garden seed list task');
+    expect((await getSessionByClaudeId(sid))?.title).toBe('Find the garden seed list task');
   });
 
   it('never touches an ordinary task the user titled exactly "Ask Walnut" (no walnut_agent flag)', async () => {
@@ -278,14 +278,14 @@ describe('sessionAutoTitleHook', () => {
       const sid = nextSid();
       const task = await makeTaskAndSession(sid);
       const fake = registerFakeSession(sid, async () => null, async (question) => {
-        expect(question).toContain('trace the garden supply invoice emails');
-        return 'Garden supply invoice email trace';
+        expect(question).toContain('sort the village library shelf labels');
+        return 'Village library shelf label sort';
       });
 
-      await autoTitleFromObservedMessage(sid, task.id, 'trace the garden supply invoice emails');
+      await autoTitleFromObservedMessage(sid, task.id, 'sort the village library shelf labels');
 
       expect(fake.askSideQuestion).toHaveBeenCalledTimes(1);
-      expect((await getTask(task.id)).title).toBe('Garden supply invoice email trace');
+      expect((await getTask(task.id)).title).toBe('Village library shelf label sort');
     });
 
     it('strips the images-attached prefix and skips image-only messages', async () => {
@@ -293,8 +293,8 @@ describe('sessionAutoTitleHook', () => {
       const task = await makeTaskAndSession(sid);
       const fake = registerFakeSession(sid, async () => null, async (question) => {
         expect(question).not.toContain('/tmp/imgs/a.png');
-        expect(question).toContain('look at this bill');
-        return 'Medical bill review';
+        expect(question).toContain('look at this seed list');
+        return 'Seed list review';
       });
 
       // Image-only → nothing to title from.
@@ -304,8 +304,8 @@ describe('sessionAutoTitleHook', () => {
 
       // Image + text → title from the text alone.
       await autoTitleFromObservedMessage(sid, task.id,
-        '[Images attached — use the Read tool to view them]\n- /tmp/imgs/a.png\n\nlook at this bill');
-      expect((await getTask(task.id)).title).toBe('Medical bill review');
+        '[Images attached — use the Read tool to view them]\n- /tmp/imgs/a.png\n\nlook at this seed list');
+      expect((await getTask(task.id)).title).toBe('Seed list review');
     });
 
     /**

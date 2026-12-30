@@ -1,7 +1,7 @@
 /**
  * What a search builds must not grow with the store: it reads every task's and every session's title
- * and ids (about 18,000 rows). Until 2026-12-24 each title built the query's patterns anew, about
- * 110 MB of garbage a search, and an eval of 600 searches took the server from 1.5 to 5.8 GB.
+ * and ids. Building the query's patterns anew for each title would make garbage in proportion to the
+ * store on every search, and many searches in a row would grow the server's memory.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import type { SessionRecord, Task } from '../../src/core/types.js';
@@ -87,14 +87,14 @@ describe('a search over a large store', () => {
   it('keeps matching right after more terms than it keeps patterns for', () => {
     const long = (i: number) => `${'q'.repeat(60)}${i.toString(36).padStart(4, '0').replace(/[^a-z0-9]/g, '0')}`;
     for (let i = 0; i < 600; i++) expect(termInText(`x ${long(i)} y`, long(i))).toBe(true);
-    expect(termInText('the dock hub is up', 'dockhub')).toBe(true);
-    expect(termInText('the docks are up', 'dockhub')).toBe(false);
-    expect(termInText('\u4e91\u7aefdockhub\u8fc1\u79fb', 'dockhub')).toBe(true);
+    expect(termInText('the seed box is up', 'seedbox')).toBe(true);
+    expect(termInText('the seeds are up', 'seedbox')).toBe(false);
+    expect(termInText('\u82b1\u56edseedbox\u6574\u7406', 'seedbox')).toBe(true);
   });
 
   it('gives a title the same score one at a time and in a scan', () => {
-    const titles = ['[Dock] - DockHub', 'Rethink cron job for Dock Hub KB sync', 'Quick START guide', undefined, ''];
-    for (const query of ['dock hub sync', 'dockhub sync cron job', 'star guide', 'one']) {
+    const titles = ['[Seed] - SeedBox', 'Repaint oak lid for Seed Box XL label', 'Quick START guide', undefined, ''];
+    for (const query of ['seed box label', 'seedbox label oak lid', 'star guide', 'one']) {
       const scoreOf = titleScorer(query);
       for (const title of titles) expect(scoreOf(title)).toBe(titleMatchScore(title, query));
     }

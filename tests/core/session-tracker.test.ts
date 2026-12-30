@@ -291,7 +291,7 @@ describe('emitSessionStatusChanged', () => {
     });
   });
 
-  // 2026-12-13 (task 9bceb9f2): an open panel took these from a record read on every status event.
+  // 2026-12-13: an open panel took these from a record read on every status event.
   it('carries the record\'s model (null: none) and its stop request state (only with one) beside the snapshot, never in it', async () => {
     const created = await createSessionRecord('status-event-extras', 'task-status', 'proj');
     let received: BusEvent | undefined;
@@ -1684,7 +1684,7 @@ describe('batchUpdateSessionRecords', () => {
   });
 });
 
-describe('healStalePendingPermissions (incident a172ce49)', () => {
+describe('healStalePendingPermissions (incident ab0054cd)', () => {
   // A permission request cannot outlive its CLI process, but before the
   // control_cancel_request handler existed nothing cleared the persisted copy
   // on dead sessions — 28 terminal rows accumulated a permanent "Waiting"
@@ -1700,7 +1700,7 @@ describe('healStalePendingPermissions (incident a172ce49)', () => {
     const { healStalePendingPermissions } = await import('../../src/core/session-tracker.js');
 
     // Seed the prompt AFTER the terminal transition (two writes): the
-    // transition-time clear (incident d9df1a86) now wipes a prompt riding the
+    // transition-time clear (incident ab0078cd) now wipes a prompt riding the
     // SAME write as the death, so the boot heal's remaining constituency is
     // prompts landing on already-terminal records (external raw-SQL writers,
     // crash ordering) — which is exactly what this seeds.
@@ -1745,7 +1745,7 @@ describe('healStalePendingPermissions (incident a172ce49)', () => {
     expect(await healStalePendingPermissions()).toBe(0);
   });
 
-  // ── mid-flight death (incident d9df1a86, 2026-08-15) ────────────────────
+  // ── mid-flight death (incident ab0078cd, 2026-08-15) ────────────────────
   // The heal above only runs at BOOT. A session dying while the server is up
   // kept its prompt, and attach-time Layer-2 recovery resurrected it from the
   // record seconds after death — a permanent red Waiting on a dead session.

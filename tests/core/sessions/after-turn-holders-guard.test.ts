@@ -2,10 +2,10 @@
  * Every line held for the end of a turn has a release, whoever stored it and whatever happened
  * since (src/core/sessions/queue-after-turn.ts).
  *
- * 2026-11-30: a line held for after the turn, handed to the host that runs the session, waited 11
- * hours through dozens of turn ends. Background commands kept the session Running the whole time
- * (the runner waits for them before it settles), and the hold read Running as a turn. The CLI's own
- * turn ended at each result; only its background work ran on.
+ * A line held for after the turn, handed to the host that runs the session, must go out at the next
+ * turn end. Background commands can keep the session Running past that point (the runner waits for
+ * them before it settles), so the hold must not read Running as a turn. The CLI's own turn ends at
+ * each result; only its background work runs on.
  *
  * The class: a held row loses its release when the module that releases it does not know of it (a
  * writer that never told it, a restart, a session taken back from its host, a row moved to another
@@ -157,20 +157,20 @@ describe('the turn a hold waits on is the CLI\'s own, never its background work'
   })
 
   it('a person\'s own words from the console never wait for a running turn, a card reply included', async () => {
-    // 2026-12-02: a card reply was held 936 s for the end of the running turn while the session
-    // wrote code for 15 minutes. The send exactly as a card reply made it then (thread-reply.ts
-    // sendReplies): the person's text, the reply row prefix, afterTurn.
+    // A turn can run for a long time, so a card reply must not be held for its end. The send has
+    // the shape of a card reply that asks for the hold (thread-reply.ts sendReplies): the person's
+    // text, the reply row prefix, afterTurn.
     await createSessionRecord('c1', 'task-c1', 'proj', '/tmp', { initialProcessStatus: 'running' })
     const reply = { source: 'ui', taskId: 'task-c1', hinted: true, messageId: 'qm-reply-00000000-0000-4000-8000-000000000001', afterTurn: true } as const
     running.add('c1')
-    expect((await sendMessageToSession('c1', 'need to wait after i align with design', reply)).status).toBe('pending')
+    expect((await sendMessageToSession('c1', 'paint the shed after the seed list is done', reply)).status).toBe('pending')
     expect(sends).toEqual(['c1'])
-    // A task's note asked for after the turn still waits, and a wait he asks for from his phone too.
+    // A task's note asked for after the turn still waits, and a wait asked for from a phone too.
     expect((await sendMessageToSession('c1', 'a note', { source: 'agent', taskId: 'task-c1', afterTurn: true })).status).toBe('parked')
     expect((await sendMessageToSession('c1', 'after this turn', { source: 'mobile', afterTurn: true })).status).toBe('parked')
   })
 
-  it('thread-reply.ts asks the turn\'s end only for a task\'s reply, never for his', async () => {
+  it('thread-reply.ts asks the turn\'s end only for a task\'s reply, never for a person\'s', async () => {
     const src = await fsp.readFile(path.join(__dirname, '../../../src/core/org/thread-reply.ts'), 'utf8')
     expect(src).toContain("...(human ? {} : { afterTurn: true })")
     expect(src).not.toMatch(/messageId: qm, afterTurn: true/)

@@ -1,7 +1,7 @@
 /**
  * The noisy-trigger brake (src/core/routines/trigger-answers.ts, trigger-ack-streak.ts): which turns
- * record an answer, how the streak counts, when the next fire says so. 2026-12-17, the Walnut VP:
- * about 70 of 337 overnight fires were answered with the agent-ack line alone.
+ * record an answer, how the streak counts, when the next fire says so. A trigger whose fires are
+ * repeatedly answered with the agent-ack line alone is too noisy, so the session must be told.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -80,7 +80,7 @@ describe('the answer of a fire\'s own turn', () => {
     await turn('s1', [['qm-trigger-fa']], ACK)
     expect(recordFireAnswer).toHaveBeenCalledWith('mx-1', expect.objectContaining({ epoch: 'e1', seq: 3 }), 'ack', true)
     noteFireRow('qm-trigger-fb', 'mx-1', { epoch: 'e1', seq: 5 })
-    await turn('s1', [['qm-trigger-fb']], 'Cell c01 is at 72%: told the lead.')
+    await turn('s1', [['qm-trigger-fb']], 'Bed b01 is at 72%: told Alice.')
     expect(recordFireAnswer).toHaveBeenLastCalledWith('mx-1', expect.objectContaining({ seq: 5 }), 'words', false)
     // Two fires (one trigger, or two) taken by one turn: each gets the answer.
     recordFireAnswer.mockClear()
@@ -103,7 +103,7 @@ describe('the answer of a fire\'s own turn', () => {
       expect(recordFireAnswer, name).toHaveBeenLastCalledWith('mx-1', expect.objectContaining({ seq: 10 + i }), 'words', false)
     }
     // Reads and analysis commands change nothing: they are what the check should have run.
-    for (const [name, input] of [['Read'], ['Grep'], ['Bash', { command: 'python3 fleet_anchor.py --cells new' }], ['mcp__walnut__task_get'],
+    for (const [name, input] of [['Read'], ['Grep'], ['Bash', { command: 'python3 count_seeds.py --beds new' }], ['mcp__walnut__task_get'],
       ['mcp__walnut__host_exec'], ['mcp__walnut__trigger_list'], ['mcp__walnut__api', { method: 'GET' }], ['Bash', { command: "walnut tools call task_list '{}'" }]] as const) {
       expect(isChangeCall(name, input as Record<string, unknown> | undefined), name).toBe(false)
     }
@@ -114,7 +114,7 @@ describe('the answer of a fire\'s own turn', () => {
     }
     // Words to anyone before the ack line answered the fire in words.
     noteFireRow('qm-trigger-w', 'mx-1', { seq: 30 })
-    await turn('s3', [['qm-trigger-w']], ACK, {}, [], true, `Cell c01 is over the line.\n${ACK}`)
+    await turn('s3', [['qm-trigger-w']], ACK, {}, [], true, `Bed b01 is too dry.\n${ACK}`)
     expect(recordFireAnswer).toHaveBeenLastCalledWith('mx-1', expect.objectContaining({ seq: 30 }), 'words', false)
   })
 

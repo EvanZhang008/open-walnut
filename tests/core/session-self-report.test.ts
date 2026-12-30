@@ -1,8 +1,8 @@
 /**
  * Unit tests for the session self-report parsing in session-hooks/builtins.ts.
  *
- * These cover the pure helpers of the NOTE-based self-report (2026-07-18 redesign:
- * the task NOTE is the single living document — canonical sections, per-section answers):
+ * These cover the pure helpers of the NOTE-based self-report (the task NOTE is the
+ * single living document, with canonical sections and per-section answers):
  * extractField (label extraction), parseNoteSections (note → sections),
  * parseSectionAnswer (per-section unchanged/append/rewrite), assembleNote
  * (existing note + report → new note), and noteShrinkRejected (fact-loss guard).
@@ -225,26 +225,26 @@ describe('assembleNote', () => {
   });
 
   it('an EXEC_SUMMARY-heading report assembles a real note instead of parsing as nothing', () => {
-    // Shape of a report that used to be rejected wholesale (bare summary heading,
-    // multi-line summary, ordinary labels after it): every section came back
-    // `none`, the run logged UNPARSEABLE, and the task note went unwritten.
+    // A bare summary heading, a multi-line summary and ordinary labels after it
+    // must parse: if every section comes back `none`, the run logs UNPARSEABLE
+    // and the task note goes unwritten.
     const report = [
       'EXEC_SUMMARY',
-      'The session was asked in chat to onboard two deprecation campaigns into the tracker.',
-      'Both are filed; the second still needs an owner.',
-      'USER_REQUEST: Track both deprecation campaigns as tasks with owners and due dates.',
+      'The session adds two paper-boat races to the village library calendar.',
+      'Both are listed; the second still needs a starter.',
+      'USER_REQUEST: List both paper-boat races as tasks with starters and due dates.',
       'CONTEXT: unchanged',
-      'PROGRESS: - [DONE] campaign one — filed\n- [WIP] campaign two — needs an owner',
-      'WORK_LOG: append: filed both campaigns; found the second has no owner yet.',
-      'STATUS: succeeded — both campaigns are in the tracker.',
+      'PROGRESS: - [DONE] race one: listed\n- [WIP] race two: needs a starter',
+      'WORK_LOG: append: listed both races; found the second has no starter yet.',
+      'STATUS: succeeded, both races are in the calendar.',
     ].join('\n');
     const out = assembleNote('', report);
     expect(out).not.toBeNull();
     expect(out!.changed).toContain('Executive Summary');
     expect(out!.note).toContain('## Executive Summary');
-    expect(out!.note).toContain('onboard two deprecation campaigns into the tracker');
+    expect(out!.note).toContain('adds two paper-boat races to the village library calendar');
     // The multi-line summary is captured whole, not cut at the first newline.
-    expect(out!.note).toContain('the second still needs an owner');
+    expect(out!.note).toContain('the second still needs a starter');
     // …and the label line itself never leaks into the note body.
     expect(out!.note).not.toContain('EXEC_SUMMARY');
   });
@@ -273,21 +273,21 @@ WORK_LOG: append: Pilot synced 49 READMEs.`;
 
   it('REFERENCES answers rewrite the curated index in place', () => {
     const report = `REFERENCES: - [ISSUE-4821 — Session store lock contention](https://tracker.example.com/ISSUE-4821) — driving issue
-- [PM-77 — June session-store data-loss postmortem](https://postmortems.example.com/PM-77) — action item source`;
+- [PM-77 — seed list for the garden beds](https://postmortems.example.com/PM-77) — action item source`;
     const out = assembleNote(STRUCTURED_NOTE, report);
     expect(out).not.toBeNull();
     expect(out!.changed).toEqual(['References']);
-    expect(out!.note).toContain('PM-77 — June session-store data-loss postmortem');
+    expect(out!.note).toContain('PM-77 — seed list for the garden beds');
     // Rendered under its own header, between Progress and Work Log.
     expect(out!.note).toMatch(/## Progress[\s\S]*## References[\s\S]*## Work Log/);
   });
 
   it('an INCOMPLETE structured answer keeps the free-form body as preamble (nothing dropped)', () => {
-    const freeform = 'Important fact: cron 108e42e5 must stay deleted.';
+    const freeform = 'Important fact: cron 0000aaaa must stay deleted.';
     const partial = 'PROGRESS: WIP investigating\nWORK_LOG: append: started digging.';
     const out = assembleNote(freeform, partial);
     expect(out).not.toBeNull();
-    expect(out!.note).toContain('cron 108e42e5');
+    expect(out!.note).toContain('cron 0000aaaa');
   });
 
   it('a preamble above a fully-structured note survives a single-section append', () => {

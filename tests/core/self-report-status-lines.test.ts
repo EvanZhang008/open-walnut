@@ -16,21 +16,21 @@ describe('readStatusReport', () => {
     const r = readStatusReport([
       'STATUS: blocked',
       'FOR_USER_STATE: needs-you',
-      'FOR_USER_ASK: Approve testing on your real iPhone?',
+      'FOR_USER_ASK: Approve a test on your own phone?',
       'FOR_USER_ASK_OWN: permissions: it lets a test run on their own device',
       'FOR_USER_WAITING_ON: none',
       'FOR_USER_NOW: The build passes on the simulator.',
       'FOR_USER_NEXT: You decide, then I run the device test.',
     ].join('\n'), AT)
     expect(r).toEqual({
-      state: 'needs', ask: 'Approve testing on your real iPhone?', ask_own: { kind: 'permissions', why: 'it lets a test run on their own device' },
+      state: 'needs', ask: 'Approve a test on your own phone?', ask_own: { kind: 'permissions', why: 'it lets a test run on their own device' },
       now: 'The build passes on the simulator.', next: 'You decide, then I run the device test.', at: AT.toISOString(),
     })
   })
 
   it('waiting splits the kind from on whom; an unknown kind is other', () => {
-    expect(readStatusReport('FOR_USER_STATE: waiting\nFOR_USER_WAITING_ON: task: the Bun lead\'s commit', AT))
-      .toMatchObject({ state: 'waiting', waiting_kind: 'task', waiting_on: 'the Bun lead\'s commit' })
+    expect(readStatusReport('FOR_USER_STATE: waiting\nFOR_USER_WAITING_ON: task: the seed list lead\'s commit', AT))
+      .toMatchObject({ state: 'waiting', waiting_kind: 'task', waiting_on: 'the seed list lead\'s commit' })
     expect(readStatusReport('FOR_USER_STATE: waiting\nFOR_USER_WAITING_ON: Machine: 20 GB of free disk', AT))
       .toMatchObject({ waiting_kind: 'machine', waiting_on: '20 GB of free disk' })
     expect(readStatusReport('FOR_USER_STATE: waiting\nFOR_USER_WAITING_ON: the weather', AT))
@@ -42,37 +42,37 @@ describe('readStatusReport', () => {
       .toMatchObject({ waiting_kind: 'you', waiting_on: 'the meeting notes' })
   })
 
-  // 2026-11-01: a worker wrote its kind with a full-width colon (CJK words), it read as "other",
-  // and its "waits for your call" words made a wait on its lead Needs you.
+  // A kind can be written with a full-width colon (CJK words). Read as "other", its "waits for
+  // your call" words would make a wait on the lead Needs you.
   it('a full-width colon after the kind splits it too, and that wait on the lead is no wait on the user', () => {
     const r = readStatusReport('FOR_USER_STATE: waiting\nFOR_USER_WAITING_ON: lead\uff1a\u4e0a\u7ea7\u4efb\u52a1\u4f1a\u628a\u95ee\u9898\u8f6c\u7ed9\u4f60\uff0c\u7b49\u4f60\u62cd\u677f', AT)
     expect(r).toMatchObject({ waiting_kind: 'lead', waiting_on: '\u4e0a\u7ea7\u4efb\u52a1\u4f1a\u628a\u95ee\u9898\u8f6c\u7ed9\u4f60\uff0c\u7b49\u4f60\u62cd\u677f' })
     expect(readStatusReport('FOR_USER_STATE: waiting\nFOR_USER_WAITING_ON: task\uff1a the review', AT)).toMatchObject({ waiting_kind: 'task', waiting_on: 'the review' })
   })
 
-  // 2026-11-01: two workers answered needs-you with an "ask" only their lead could do ("lead: merge
-  // and deploy it on the Mac"), and it read Needs you. Any ask that names another's kind is a wait on it.
+  // A needs-you "ask" can be a step only the lead can do ("lead: print the shelf labels"), which must
+  // not read Needs you. Any ask that names another's kind is a wait on it.
   it('an ask addressed to its lead or another task is a wait on it, never an ask of the user', () => {
     for (const kind of ['lead', 'task', 'outside', 'machine']) {
       for (const colon of [':', '\uff1a']) {
-        const r = readStatusReport(`FOR_USER_STATE: needs-you\nFOR_USER_ASK: ${kind}${colon} merge and deploy it on the Mac\nFOR_USER_NOW: Fixed and tested.\nFOR_USER_NEXT: The lead lands it.`, AT)
+        const r = readStatusReport(`FOR_USER_STATE: needs-you\nFOR_USER_ASK: ${kind}${colon} print and stick the shelf labels\nFOR_USER_NOW: Fixed and tested.\nFOR_USER_NEXT: The lead lands it.`, AT)
         expect(r, `${kind}${colon}`).toEqual({
-          state: 'waiting', waiting_kind: kind, waiting_on: 'merge and deploy it on the Mac',
+          state: 'waiting', waiting_kind: kind, waiting_on: 'print and stick the shelf labels',
           now: 'Fixed and tested.', next: 'The lead lands it.', at: AT.toISOString(),
         })
       }
     }
     // Its own wait line, when it names one, says on what.
-    expect(readStatusReport('FOR_USER_STATE: needs-you\nFOR_USER_ASK: lead: land it\nFOR_USER_WAITING_ON: lead: the land and the rerun on the Mac', AT))
-      .toMatchObject({ state: 'waiting', waiting_kind: 'lead', waiting_on: 'the land and the rerun on the Mac' })
+    expect(readStatusReport('FOR_USER_STATE: needs-you\nFOR_USER_ASK: lead: land it\nFOR_USER_WAITING_ON: lead: the land and the rerun on box-one', AT))
+      .toMatchObject({ state: 'waiting', waiting_kind: 'lead', waiting_on: 'the land and the rerun on box-one' })
     // A wait line of another kind does not lend its words to this one.
     expect(readStatusReport('FOR_USER_STATE: needs-you\nFOR_USER_ASK: lead: land it\nFOR_USER_WAITING_ON: outside: the CI run', AT))
       .toMatchObject({ state: 'waiting', waiting_kind: 'lead', waiting_on: 'land it' })
     // An ask of the user stays one, also "you:".
     expect(readStatusReport('FOR_USER_STATE: needs-you\nFOR_USER_ASK: you: approve the merge?\nFOR_USER_ASK_OWN: outward: it publishes the merge', AT)).toMatchObject({ state: 'needs', ask: 'you: approve the merge?' })
     expect(FOR_USER_PROMPT).toMatch(/Never a step for your lead or another task/)
-    // A task with no lead above it: another task's step all the same, never his (2026-12-25: "the platform
-    // lead swaps the plugin, nothing for you to do" stood in Needs you and was reminded five times in a day).
+    // A task with no lead above it: another task's step all the same, never the user's ("the garden lead
+    // waters the beds" must not stand in Needs you, where it would be reminded again and again).
     const r = readStatusReport('FOR_USER_STATE: needs-you\nFOR_USER_ASK: lead: merge it', AT)!
     for (const task of [{}, { parent_task_id: 'p' }]) expect(phaseForReport(r, task, true)).toBe('WAITING')
     for (const phase of ['NEED_ACTION', 'WAITING']) {
@@ -114,14 +114,14 @@ describe('readStatusReport', () => {
 })
 
 describe('an ask with no kind of the user\'s own (org/user-kind.ts)', () => {
-  const ASK = 'FOR_USER_STATE: needs-you\nFOR_USER_ASK: Please look at the usage page'
+  const ASK = 'FOR_USER_STATE: needs-you\nFOR_USER_ASK: Please look at the seed list'
   const derive = (report: NonNullable<ReturnType<typeof readStatusReport>>, hasLeader: boolean) => deriveUserStatus({
     hasSession: true, processStatus: 'stopped', hasLeader, phase: 'WAITING', phaseChangedAt: new Date(AT.getTime() - 120_000).toISOString(), report,
   }, AT.getTime() + 60_000)
 
   it('reads as a report to its lead, its words kept as what it waits on', () => {
-    const r = readStatusReport(`${ASK}\nFOR_USER_NOW: I checked prod myself.\nFOR_USER_NEXT: Nothing.`, AT)!
-    expect(r).toMatchObject({ state: 'waiting', waiting_kind: 'lead', waiting_on: 'Please look at the usage page', kindless_ask: true, now: 'I checked prod myself.' })
+    const r = readStatusReport(`${ASK}\nFOR_USER_NOW: I checked the oven timer myself.\nFOR_USER_NEXT: Nothing.`, AT)!
+    expect(r).toMatchObject({ state: 'waiting', waiting_kind: 'lead', waiting_on: 'Please look at the seed list', kindless_ask: true, now: 'I checked the oven timer myself.' })
     expect(r).not.toHaveProperty('ask')
   })
 
@@ -132,15 +132,15 @@ describe('an ask with no kind of the user\'s own (org/user-kind.ts)', () => {
   })
 
   it('a kind of the user\'s own keeps the ask and records the kind, also with a dash or a full-width colon', () => {
-    for (const own of ['spending: it buys a paid plan', 'spending - it buys a paid plan', 'spending\uff1a it buys a paid plan', 'Spending: it buys a paid plan']) {
+    for (const own of ['spending: it buys new seeds', 'spending - it buys new seeds', 'spending\uff1a it buys new seeds', 'Spending: it buys new seeds']) {
       expect(readStatusReport(`${ASK}\nFOR_USER_ASK_OWN: ${own}`, AT), own)
-        .toMatchObject({ state: 'needs', ask: 'Please look at the usage page', ask_own: { kind: 'spending', why: 'it buys a paid plan' } })
+        .toMatchObject({ state: 'needs', ask: 'Please look at the seed list', ask_own: { kind: 'spending', why: 'it buys new seeds' } })
     }
   })
 
   it('a short reason is a reason: the ask reaches the user as written', () => {
     expect(readStatusReport(`${ASK}\nFOR_USER_ASK_OWN: spending: short`, AT))
-      .toMatchObject({ state: 'needs', ask: 'Please look at the usage page', ask_own: { kind: 'spending', why: 'short' } })
+      .toMatchObject({ state: 'needs', ask: 'Please look at the seed list', ask_own: { kind: 'spending', why: 'short' } })
   })
 
   it('no ask, or a state that is not needs-you, is never asked for a kind', () => {

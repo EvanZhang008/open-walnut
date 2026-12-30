@@ -294,7 +294,7 @@ describe('foldSessionTail — turn-end evidence semantics', () => {
     expect(fold.turnEnded).toBe(true)
   })
 
-  it('task-notification-origin result IS a turn verdict — the followup turn settles (incident b07ee156)', () => {
+  it('task-notification-origin result IS a turn verdict — the followup turn settles (incident ab0064cd)', () => {
     // The CLI's notification followup turn closes with a notification-origin
     // result; excluding it wedged turnActive forever (anchor accepted,
     // verdict refused). Mirrors daemon-fold.ts — the golden test pins the two
@@ -476,7 +476,7 @@ describe('reconcileProcessStatus — convergence (incidents B/D shape)', () => {
   // record is truthful, so the reconciler must refuse to converge it (it would
   // fight the snapshot lane, which projects detachedBgCount>0 as 'running').
   // The old expectation here (converge to idle) was the incident-D-era display
-  // decision this reverses; turn-over gating (07fffbe5) is unchanged.
+  // decision this reverses; turn-over gating is unchanged.
   it('backgrounded bash still running BLOCKS convergence (record running is truthful)', async () => {
     const sid = 'conv-backgrounded'
     await writeStream(sid, [
@@ -982,7 +982,7 @@ describe('daemonStreamPath', () => {
   })
 })
 
-// ── Whale-turn watermark fallback (incident 57b125ab) ──
+// ── Whale-turn watermark fallback (incident ab0138cd) ──
 // A 37-min turn streamed >2 MB after its user line, so the anchor scan always
 // returned 'tail-window-exhausted' and the stuck-'running' record was
 // unreconcilable for 15h — while the 19 KB after record.consumedOffset held a
@@ -992,7 +992,7 @@ describe('daemonStreamPath', () => {
 describe('foldSessionTail — synthetic anchor (watermark fold)', () => {
   const sid = 'whale-sid'
 
-  it('INCIDENT 57b125ab shape: only post-turn bookkeeping after the watermark → agent_complete', () => {
+  it('INCIDENT ab0138cd shape: only post-turn bookkeeping after the watermark → agent_complete', () => {
     // Exact post-watermark line sequence from the real incident stream file.
     const fold = foldSessionTail([
       stateEvent(sid, 'idle'),
@@ -1058,7 +1058,7 @@ describe('foldSessionTail — synthetic anchor (watermark fold)', () => {
   })
 })
 
-describe('fetchStreamTailFold — whale-turn watermark fallback (incident 57b125ab)', () => {
+describe('fetchStreamTailFold — whale-turn watermark fallback (incident ab0138cd)', () => {
   /** Build a whale stream: anchor + huge filler beyond the 2 MB window cap,
    *  then a turn end, then bookkeeping-only tail. Returns the byte offset of
    *  the turn-end (what _advanceConsumedOffset would have persisted). */

@@ -26,7 +26,7 @@ import { getSearchV2Index, resetSearchV2IndexForTests, searchV2Lane, startSearch
 import { ledgerNamesOf } from '../../../src/core/search/session-ledger.js';
 
 const CWD = '/tmp/ledger-wiring-project';
-const FILE = 'cedar-golden-cases.local.yaml';
+const FILE = 'garden-seed-lists.local.yaml';
 let wiring: SearchV2Wiring | null = null;
 
 beforeAll(() => { process.env.WALNUT_SEARCH_V2_SEMANTIC = '0'; });

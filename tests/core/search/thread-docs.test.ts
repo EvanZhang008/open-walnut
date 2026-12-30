@@ -29,7 +29,7 @@ function numbered(over: Partial<OrgThread> = {}): OrgThread {
 }
 
 describe('threadToDocs', () => {
-  it('writes one document per request, his words in the summary and the replies in the note', () => {
+  it('writes one document per request, the words of the request in the summary and the replies in the note', () => {
     const docs = threadToDocs(numbered(), NODE)
     expect(docs.map((d) => d.ref)).toEqual(['node-garden/th-garden00001/tm-g001', 'node-garden/th-garden00001/tm-g003'])
     const [a, b] = docs
@@ -75,8 +75,8 @@ describe('threadToDocs', () => {
   })
 
   it('finds the thread by the title of each thread merged into it, and the hit opens the thread it is in now', () => {
-    const into = { ...numbered(), was: ['th-garden00009'], wasBy: { 'th-garden00009': { by: 'task:node-garden', at: '2026-12-08T10:00:00.000Z', title: 'Do we answer Rowan about the hedge?' } } } as unknown as OrgThread
-    const doc = threadToDocs(into, NODE).find((d) => d.title === 'Do we answer Rowan about the hedge?')
+    const into = { ...numbered(), was: ['th-garden00009'], wasBy: { 'th-garden00009': { by: 'task:node-garden', at: '2026-12-08T10:00:00.000Z', title: 'Which labels go on the seed list?' } } } as unknown as OrgThread
+    const doc = threadToDocs(into, NODE).find((d) => d.title === 'Which labels go on the seed list?')
     expect(doc?.note).toBe(`Merged into "${into.title}"`)
     const hit = threadHitOf(doc!.ref, doc!.meta)
     expect(hit).toMatchObject({ node: 'node-garden', threadId: into.id, closed: false, done: false, mergedId: 'th-garden00009' })
