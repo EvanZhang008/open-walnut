@@ -10,13 +10,13 @@
  *           └─ /bridge ◀── devbox    : the host's daemon (real standalone daemon)
  *   Mac (this process, startServer) ──DaemonConnection──▶ link proxy ──▶ host daemon
  *
- * The reported field state (2026-10-01): the Mac's DNS was degraded, its SSH
- * link to the host died, and the host's daemon kept the dead link's socket for
- * half an hour. The host daemon stayed on the companion's bridge. The link
+ * The state under test: the Mac's SSH link to the host is dead, the host's
+ * daemon still holds the dead link's socket, and the host daemon stays on the
+ * companion's bridge. The link
  * proxy plays exactly that: `severed` stops every byte and never tells the host
  * side the Mac went away, so the host daemon still counts a trusted client that
  * will never answer, and on recovery that dead socket stays open next to the
- * new one. The Mac's pool notices the silence as it does in the field (missed
+ * new one. The Mac's pool notices the silence as it does in production (missed
  * pings), and its redial fails while the link is down.
  *
  * Load-bearing, all real: the replica's routes, bank and bridge registry, both

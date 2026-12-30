@@ -434,7 +434,7 @@ test('an answer written on the thread is in the question it answers; what he loo
   await bed.hover()
   await expect(at(page, 'thread-feed-top-dot')).toHaveCount(0)
   const y = (await bed.boundingBox())!.y
-  await say('A locksmith comes at three. He brings a new cylinder. It takes half an hour, and the old keys do not fit after that. Keep the spare key at hand until he is done.', 'answered')
+  await say('The lock on the lighthouse model is mended. It has a new cylinder. The model door closes well now, and the old toy keys do not fit after that. Keep the spare toy key in the box beside the model.', 'answered')
   await expect(lock).toHaveCount(1)
   expect(Math.abs((await bed.boundingBox())!.y - y), 'what he reads stands still').toBeLessThan(2)
   await expect(at(page, 'thread-feed-top-dot'), 'newer words in one he had are said at the top').toBeVisible()

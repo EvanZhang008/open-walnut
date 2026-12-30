@@ -3,23 +3,23 @@
  * thread-cards-tree-model.ts inFamilies): the same groups, in the same order, every thread drawn by
  * the List's own folded row, each sub-thread under its parent with one more indent.
  *
- * 2026-12-23 a first-use walk found the Tree still the retired view's tree: 28 rows of the same blue
- * text sorted only by time, the threads that needed a decision scattered among them with no red mark,
- * a number on each row that no card carried, and no word of the task a thread came from.
+ * The Tree must not be a separate view of rows in one color sorted only by time: threads that need a
+ * decision would be scattered with no red mark, rows would carry a number that no card carries, and
+ * nothing would name the task a thread comes from.
  *
  * The guard of the class, on one page with one set of made-up threads, real clicks only:
  *  - every group is opened, the List is read (each group, its threads in order, each thread's state
  *    word and dot), the Tree is read the same way, and the two are compared: the groups the Tree draws
  *    are the List's in the List's order, every thread is drawn once, a thread in no family keeps its
  *    place, and a family stands where its first member stands in the List;
- *  - what needs him: the Tree's first group is Needs you, every thread the List draws there is there
+ *  - what needs the user: the Tree's first group is Needs you, every thread the List draws there is there
  *    in the Tree, and its row carries the same word and the same red dot as its card;
  *  - a sub-thread stands right under its parent, further in than it; a named parent's name stands
  *    over its sub-threads;
  *  - no row carries a number of its own; a thread of a task below names that task, as its card does;
  *  - a row opens its card in the List.
- * The same comparison with groups folded (a review, 2026-12-23: with every group opened first the walk
- * never saw a family change its group at a fold): each group is folded and opened again in the Tree,
+ * The same comparison with groups folded (with every group open, a family that changes its group at a
+ * fold would go unseen): each group is folded and opened again in the Tree,
  * and no other group's count or rows change.
  * And a row stands for its card: a card he snoozed in the List is greyed on its row with the card's
  * word and Undo (at 1280 and 390 wide, a parent with two sub-threads, one held; shots kept); a thread
@@ -80,23 +80,23 @@ function threadsFile(lead: string, without: readonly string[] = []) {
     ...extra,
   })
   return { version: 1, taskId: lead, threads: [
-    // A parent at work with a sub-thread that needs him, one with a result and a closed one.
+    // A parent at work with a sub-thread that needs the user, one with a result and a closed one.
     thread(CATALOGUE, 'Release the spring catalogue', 'working', 40),
     thread(COVER, 'Pick the cover photo', 'needs', 90, under(CATALOGUE)),
-    thread(COSTS, 'Check the print costs', 'answered', 80, under(CATALOGUE)),
+    thread(COSTS, 'Check the print layout', 'answered', 80, under(CATALOGUE)),
     thread(INDEX, 'Proof the index pages', 'answered', 70, { ...under(CATALOGUE), ...shut(75) }),
-    // A parent that needs him, its sub-thread at work.
-    thread(LEASE, 'Sign the lease for the new office', 'needs', 100, {}),
-    thread(DEPOSIT, 'Check the deposit terms', 'working', 60, under(LEASE)),
-    // Two more that need him, on their own.
-    thread(VENUE, 'Choose the venue for the launch', 'needs', 85),
-    thread(BUDGET, 'Approve the autumn budget', 'needs', 30),
+    // A parent that needs the user, its sub-thread at work.
+    thread(LEASE, 'Choose the paint for the garden shed', 'needs', 100, {}),
+    thread(DEPOSIT, 'Check the paint samples', 'working', 60, under(LEASE)),
+    // Two more that need the user, on their own.
+    thread(VENUE, 'Choose the lamp for the lighthouse model', 'needs', 85),
+    thread(BUDGET, 'Approve the autumn seed list', 'needs', 30),
     // Two sub-threads of a named parent.
-    thread(VAN, 'Book the van', 'answered', 50, under(NAMED, 'Office move')),
-    thread(DESKS, 'Measure the desks', 'pending', 45, under(NAMED, 'Office move')),
+    thread(VAN, 'Print the shelf labels', 'answered', 50, under(NAMED, 'Library shelves')),
+    thread(DESKS, 'Measure the returns box', 'pending', 45, under(NAMED, 'Library shelves')),
     // A closed parent with an open sub-thread.
-    thread(TOUR, 'Plan the spring tour', 'answered', 20, shut(25)),
-    thread(ROUTE, 'Which route for the second day', 'answered', 95, under(TOUR)),
+    thread(TOUR, 'Plan the paper-boat race', 'answered', 20, shut(25)),
+    thread(ROUTE, 'Which course for the second heat', 'answered', 95, under(TOUR)),
     // Plain ones: results, at work, closed.
     ...Array.from({ length: 4 }, (_, i) => thread(`th-00000000e00${i + 1}`, `Order batch ${i + 1}: confirm the delivery window`, 'answered', 10 + i)),
     ...Array.from({ length: 3 }, (_, i) => thread(`th-00000000e10${i + 1}`, `Draft the ${['welcome', 'pricing', 'returns'][i]} page`, 'working', 15 + i)),
@@ -315,7 +315,7 @@ async function heldWalk(page: Page, project: string, name: string): Promise<void
   expect(wide, 'rows wider than the pane').toEqual([])
   // Its Show is named by the word it shows and the title drawn.
   await expect(row.getByTestId('org-thread-show')).toHaveText('Show')
-  await expect(row.getByTestId('org-thread-show')).toHaveAttribute('aria-label', 'Show the card of Check the print costs in the list')
+  await expect(row.getByTestId('org-thread-show')).toHaveAttribute('aria-label', 'Show the card of Check the print layout in the list')
   await treeRow(page, CATALOGUE).scrollIntoViewIfNeeded()
   fs.mkdirSync(SHOTS, { recursive: true })
   await page.getByTestId('org-detail').screenshot({ path: `${SHOTS}/${name}.png` })
@@ -413,7 +413,7 @@ test.describe('at 1440 wide', () => {
     // A named parent: its name over its sub-threads, which stand together one indent in.
     const name = tree.getByTestId('org-thread-tree-name')
     await expect(name).toHaveCount(1)
-    await expect(name).toHaveText('Office move')
+    await expect(name).toHaveText('Library shelves')
     const van = flat.findIndex((r) => r.id === VAN)
     const desks = flat.findIndex((r) => r.id === DESKS)
     expect(Math.abs(van - desks), 'the named parent\'s sub-threads stand together').toBe(1)

@@ -525,7 +525,7 @@ test('work Walnut did not start is counted by default, a filter narrows it, and 
 
   // Account is a breakdown of its own, with the same lines.
   await page.getByTestId('usage-breakdown-account').click()
-  await expect(rowNames(page, 'account')).toHaveText(['Bedrock account', 'Local proxy', 'Proxy: bp'])
+  await expect(rowNames(page, 'account')).toHaveText(['Bedrock account', 'Local proxy', 'Proxy: box-one'])
 
   // Narrowing to what Walnut did not start asks the server, shows that share, and keeps the other choice's amount.
   await page.getByTestId('usage-origin-outside').click()

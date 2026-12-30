@@ -1,15 +1,15 @@
 /**
  * The compact card above a chat always shows its newest box (experiments top_thread and
- * threads_card_boxes; 2026-12-06, measured on a copy of the user's data at 1440 x 900: a card with
- * the line that opens it whole and a row of task chips left its boxes a 24 px window, the newest box
- * 0 px in sight and its Acknowledge nowhere). The top of a chat keeps its share of the panel's body
+ * threads_card_boxes): without room of their own, the line that opens the card whole and a row of
+ * task chips can push the newest box and its Acknowledge out of sight.
+ * The top of a chat keeps its share of the panel's body
  * for a plain card (its bar, its head's state line and one title line, the boxes, the answer row);
  * every other row grows the top by its own height (top-card-rows.ts), so no row takes the newest
  * box's window and the chat gives up exactly those rows.
  *
  * The class, "a compact card whose newest box is not visible", over one card per kind of optional row
  * (compact-fit-cases.ts ROW_CASES; tests/web/top-card-rows-guard.test.ts fails on a row of the card
- * that names no case there), each with the same newest box (his question and a long answer, taller
+ * that names no case there), each with the same newest box (a question and a long answer, taller
  * than any window here), at 1440 x 900, 1440 x 700 and 800 x 600:
  *   1. two lines of the newest answer in sight, and the top at most MIN_SHARE of the body (the card
  *      with every row at once too), light and dark;
@@ -17,11 +17,11 @@
  *   3. the card stands as on the base commit, or the chat keeps what it keeps beside the plain card,
  *      less only what the top grew by;
  *   4. with the thread id line on (the developer switch), the same against the plain card;
- *   5. his own scroll of the boxes stays, and an answer streaming in fits the top at most once a
+ *   5. the reader's own scroll of the boxes stays, and an answer streaming in fits the top at most once a
  *      frame, one pass of the levels on the plain card (numbers in stream-fits.json);
- *   6. the top takes at most MIN_SHARE of the room he sees, from where it starts to the composer
- *      (2026-12-13, his 1256 x 775 window on a copy of his data: the body's share counted the 132 px
- *      under the header, the top took 399 px and the chat kept 120 px to read), while the card stands
+ *   6. the top takes at most MIN_SHARE of the visible room, from where it starts to the composer
+ *      (the body's share also counts the part under the header, so on a short window that bound
+ *      alone leaves the chat too little to read), while the card stands
  *      whole there; a card that cannot (PAST_SEEN) takes what it lacks, within the body's bound.
  * Stills of every case, light and dark (1440 x 900 and 800 x 600), and the numbers of every pass
  * (1440 x 700 too), to FIT_STILLS (geometry-<pass>.json).

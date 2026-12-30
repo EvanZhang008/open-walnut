@@ -2,9 +2,9 @@
  * A decision id Walnut gives by equal words reaches one card only (src/core/org/card-decision.ts cardDecision, hadByAnother).
  *
  * A task's report asks "Go ahead?", Yes or No, and Walnut remembers that question for a week. The task then asks the same words by
- * card lines on two cards, one about the shed and one about the hedge. Both lines were given the report's decision id, for
- * certain, so his Yes on the shed ended the hedge as answered. The first card may still be the report's question (the session
- * wrote one question in its reply and in its status, and he is asked once); the second is a decision of its own.
+ * card lines on two cards, one about the shed and one about the hedge. If both lines get the report's decision id, for
+ * certain, a Yes on the shed ends the hedge as answered. The first card may still be the report's question (a session can
+ * write one question in its reply and in its status, and the user is asked once); the second is a decision of its own.
  *
  * Here everything goes through the real doors: his messages, the report (its own route, and the status answer at a turn's end),
  * the card lines of a reply at a real turn end (tests/helpers/reply-card-flow.ts), and his press on a card. Mocked: constants and
@@ -36,7 +36,7 @@ const WORKING = 'FOR_USER_STATE: working\nFOR_USER_NOW: Working in the garden.'
 const PICKS = ['Yes', 'No']
 /** The status answer of a session that asks him `ask` at its turn's end. */
 const asksAtTheEnd = (ask: string): string => [
-  'FOR_USER_STATE: needs-you', `FOR_USER_ASK: ${ask}`, 'FOR_USER_ASK_OWN: spending: it costs twice the budget he set', 'FOR_USER_ASK_KIND: single',
+  'FOR_USER_STATE: needs-you', `FOR_USER_ASK: ${ask}`, 'FOR_USER_ASK_OWN: spending: it uses twice the seed packets set aside for the beds', 'FOR_USER_ASK_KIND: single',
   'FOR_USER_ASK_OPTIONS: Yes (recommended) | No', 'FOR_USER_NOW: All is laid out.', 'FOR_USER_NEXT: He picks, then I start.'].join('\n')
 const THERE = /You answered this on/
 

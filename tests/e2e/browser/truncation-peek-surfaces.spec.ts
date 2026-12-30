@@ -28,7 +28,7 @@ test('Org rows and Board cards open nothing on hover and show cut text in a nati
     expect(contact.ok(), await contact.text()).toBe(true)
     const leader = (await contact.json()).task.id as string
     made.push(leader)
-    await request.patch(`/api/tasks/${leader}`, { data: { title: 'Garden Re-Architecture As Platform - Platform Lead with the full plan' } })
+    await request.patch(`/api/tasks/${leader}`, { data: { title: 'Garden Shed Repainting And Seed List - Garden Lead with the full plan' } })
     for (let i = 0; i < 4; i++) {
       const response = await request.post('/api/tasks', { data: { title: `${title} (${i})`, project, source: 'local', parent_task_id: leader } })
       expect(response.status()).toBe(201)

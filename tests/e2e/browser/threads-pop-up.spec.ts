@@ -16,7 +16,7 @@
  *  5. Threads by state: his reply moves a card below to Working, leaving a line in Needs you;
  *     snoozed there with the keyboard it leaves a line holding the focus; in Waiting it
  *     says until when, its box follows the task up, and its menu's Unsnooze brings it back to
- *     Working (2026-11-21, a review: no way back).
+ *     Working, so a snooze can always be undone from the card.
  * The fixture is shared: this file makes its own project and tasks, and puts the flag back.
  */
 import fs from 'node:fs'
@@ -726,7 +726,7 @@ test('on: a picture pasted in the card below goes to the subtask with his words,
     canvas.width = 240; canvas.height = 120
     const g = canvas.getContext('2d')!
     g.fillStyle = '#1f6feb'; g.fillRect(0, 0, 240, 120)
-    g.fillStyle = '#fff'; g.font = 'bold 20px sans-serif'; g.fillText('WEIGHT 100', 20, 66)
+    g.fillStyle = '#fff'; g.font = 'bold 20px sans-serif'; g.fillText('SEED LIST', 20, 66)
     const blob = await new Promise<Blob>((resolve) => canvas.toBlob((b) => resolve(b!), 'image/png'))
     const data = new DataTransfer()
     data.items.add(new File([blob], 'Screenshot.png', { type: 'image/png' }))

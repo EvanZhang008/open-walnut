@@ -3,15 +3,15 @@
  * web/src/components/org/thread-cards-tree-model.ts relativeIn, ThreadGroupHead.tsx GroupCount).
  *
  * The Tree keeps a family (a parent and its sub-threads) together, in the group of its first member,
- * so a group also draws members the List draws in another group. The head of Needs you counted its
- * own cards while the rows under it held those relatives too: a head that read 26 stood over 42
- * rows, and the two did not agree. Held here, on made-up threads, by real clicks after the first load:
+ * so a group also draws members the List draws in another group. A head that counts only its own
+ * cards does not agree with the rows under it, which hold those relatives too, so the head must
+ * account for both. Held here, on made-up threads, by real clicks after the first load:
  *  - each head says its own count, the List's number, then its relatives ("9 + 5 related"): the two
  *    numbers add up to the rows drawn under it, a relative being a row the List draws in another
  *    group; a head with no relative is the count alone;
  *  - a relative's row is a row like the others: no mark on it, its title in the colour of the
- *    group's own rows, as tall as they are, its state's word drawn (grey is for what he pressed, and
- *    he did not press these), and its Show still goes to its card, by a press and by the keyboard;
+ *    group's own rows, as tall as they are, its state's word drawn (grey is for a pressed row, and
+ *    these are not pressed), and its Show still goes to its card, by a press and by the keyboard;
  *  - the List says "related" nowhere.
  * Stills of the Tree (1440 light and dark, 390) and of the List go to TREE_RELATIVES_SHOTS.
  */
@@ -83,16 +83,16 @@ function threadsFile(lead: string) {
   return { version: 1, taskId: lead, threads: [
     thread(CATALOGUE, 'Release the spring catalogue', 'working', 40),
     thread(COVER, 'Pick the cover photo', 'needs', 90, under(CATALOGUE)),
-    thread(COSTS, 'Check the print costs', 'answered', 80, under(CATALOGUE)),
-    thread(LEASE, 'Sign the lease for the new office', 'needs', 100),
-    thread(DEPOSIT, 'Check the deposit terms', 'working', 60, under(LEASE)),
-    thread(TERMS, 'Wait for the landlord\'s notice period', 'pending', 58, under(LEASE)),
+    thread(COSTS, 'Check the print colours', 'answered', 80, under(CATALOGUE)),
+    thread(LEASE, 'Paint the sign for the boat race', 'needs', 100),
+    thread(DEPOSIT, 'Check the varnish colour', 'working', 60, under(LEASE)),
+    thread(TERMS, 'Wait for the paper boats to dry fully', 'pending', 58, under(LEASE)),
     thread(VENUE, 'Choose the venue for the launch', 'needs', 85),
-    thread(BUDGET, 'Approve the autumn budget', 'needs', 30),
-    thread(VAN, 'Book the van', 'answered', 50, under(NAMED, 'Office move')),
-    thread(DESKS, 'Measure the desks', 'pending', 45, under(NAMED, 'Office move')),
-    thread(TOUR, 'Plan the spring tour', 'answered', 20, shut(25)),
-    thread(ROUTE, 'Which route for the second day', 'answered', 95, under(TOUR)),
+    thread(BUDGET, 'Approve the autumn seed list', 'needs', 30),
+    thread(VAN, 'Mix the paint', 'answered', 50, under(NAMED, 'Shed repaint')),
+    thread(DESKS, 'Measure the shelf', 'pending', 45, under(NAMED, 'Shed repaint')),
+    thread(TOUR, 'Plan the garden walk', 'answered', 20, shut(25)),
+    thread(ROUTE, 'Which path for the second loop', 'answered', 95, under(TOUR)),
     thread(NEWS, 'Draft the newsletter', 'working', 35),
     thread(MAILING, 'Collect the mailing list', 'pending', 33, under(NEWS)),
     // Plain ones: results, at work, waiting, closed.
@@ -209,9 +209,9 @@ test.beforeAll(async ({ request }) => {
   release = await holdServerFlags(request, walnutHome, { threads_pop_up: true, threads_conversation_status: true, threads_layers: true })
   for (const project of Object.values(PROJECTS)) {
     const threads = `/api/v1/tasks/${await seedLead(request, project)}/threads`
-    for (const title of ['Measure the desks twice', 'Measure the desks']) expect((await request.patch(`${threads}/${DESKS}`, { data: { title } })).ok()).toBe(true)
+    for (const title of ['Measure the shelf twice', 'Measure the shelf']) expect((await request.patch(`${threads}/${DESKS}`, { data: { title } })).ok()).toBe(true)
     const { threads: now } = (await (await request.get(`${threads}?closed=all`)).json()) as { threads: Array<{ id: string; title: string }> }
-    office.set(project, now.find((t) => t.title === 'Office move')!.id)
+    office.set(project, now.find((t) => t.title === 'Shed repaint')!.id)
   }
 })
 

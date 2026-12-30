@@ -2,12 +2,12 @@
  * A trigger check's host_exec through a REAL server (core/hosts/trigger-caller.ts, host-exec-target.ts
  * callerOf, routes/host-exec-v1.ts and host-copy-v1.ts, core/peers/capability-router.ts, ops/executor.ts).
  *
- * The bug (2026-11-14): a check is a shell command a host's daemon runs for no session, so its
- * `walnut tools call host_exec_read ...` reached the server as `external` and was refused 403
- * session_only, about 50 times an hour, and its trigger never fired. Now the daemon relays a check's
- * call with the trigger it ran it for (`triggerCaller`), and the call acts for that trigger's task:
+ * A check is a shell command a host's daemon runs for no session, so without a caller its
+ * `walnut tools call host_exec_read ...` reaches the server as `external` and is refused 403
+ * session_only, and its trigger never fires. So the daemon relays a check's call with the trigger
+ * it ran it for (`triggerCaller`), and the call acts for that trigger's task:
  * - an armed trigger's call runs on another host for its owner task, under that task's grant, and
- *   reads back the job it started; without `triggerCaller` it is still refused (the bug's case);
+ *   reads back the job it started; without `triggerCaller` it is refused;
  * - a paused trigger, one gone, one whose check runs on another host than the one that relayed it,
  *   and one with no task are refused, each with its own code, and nothing runs;
  * - a test a task's session asked for acts for that task while it may run, on its own host only;
@@ -215,8 +215,8 @@ describe('a trigger check\'s host_exec', () => {
   })
 
   it('one box under two host aliases: a check of either alias is vouched for over either link', async () => {
-    // 2026-11-19: clouddev and newdev are one daemon, which relays a check's call over either
-    // link; a check armed on clouddev called in over newdev and was refused trigger_wrong_host.
+    // Two host aliases can name one daemon, which relays a check's call over either link, so a check
+    // armed on one alias and relayed over the other must not be refused trigger_wrong_host.
     // The two links' hellos name one daemon process (daemon-connection.ts oneDaemon); otherbox's another.
     const link = (host: string, liveInstanceId: string) => ({ host, connected: true, liveInstanceId }) as unknown as daemonConnections.DaemonConnection
     daemonConnections.setPooledConnectionForTest('devbox', link('devbox', 'd-one'))

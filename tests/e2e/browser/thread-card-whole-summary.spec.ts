@@ -1,18 +1,17 @@
 /**
- * Every thread card shows its whole summary, packed tight. Until 2026-11-20 a thread of a task
- * below (PoppedThreadCard, the one ask card) on a lead's Threads read two lines and "…" while the
- * lead's own card above it read whole.
+ * Every thread card shows its whole summary, packed tight. On a lead's Threads, a thread of a task
+ * below (PoppedThreadCard, the one ask card) reads whole, the same as the lead's own card above it.
  *
  *  1. Class guard: no text block on any thread card is cut to two lines or fewer. Every element
  *     on every card is measured, so a new two-line clamp anywhere on a card fails here.
  *  2. A summary reads whole on both kinds of card, a very long one too: no block on a card in the
- *     Threads view stops short and scrolls inside itself (2026-11-21, a review on his data: a
- *     popped card stopped at its third list item with no sign of more). Only the top of a chat
- *     bounds it, with a fade and Show all (top-thread.spec.ts).
+ *     Threads view stops short and scrolls inside itself, because a card that stops partway
+ *     through a list gives no sign of more. Only the top of a chat bounds it, with a fade and
+ *     Show all (top-thread.spec.ts).
  *  3. The cards are packed tight: small padding and gaps.
  *
  * WALNUT_THREAD_CARD_TEXTS may name a JSON file of `{ title, reply }` rows to fill the cards with
- * (a copy of real threads, for a before/after picture); the committed run uses the invented ones.
+ * (other texts, for a before/after picture); the committed run uses the invented ones.
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
@@ -28,8 +27,8 @@ let oneCardWas: OneCardWas | null = null
 let popUpWas: boolean | null = null
 const SHOTS = `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/shots`
 
-const SENTENCE = 'The garden shed roof needs new boards before the rain, and the boards from the second shop are cheaper but take a week longer to arrive. '
-const MEDIUM = `Do you want the cheaper boards? I recommend them. ${SENTENCE.repeat(4)}Reply yes and I order them today.`
+const SENTENCE = 'The garden shed roof needs new boards before the rain, and the boards from the second shop are lighter but take a week longer to arrive. '
+const MEDIUM = `Do you want the lighter boards? I recommend them. ${SENTENCE.repeat(4)}Reply yes and I order them today.`
 const LONG = `Pick the boards for the shed. ${SENTENCE.repeat(40)}`
 type Row = { title: string; reply: string }
 const INVENTED: Row[] = [
@@ -49,7 +48,7 @@ test.setTimeout(180_000)
 test.use({ viewport: { width: 1440, height: 900 } })
 
 const rowKey = (project: string) => `project:${project.trim().toLowerCase()}`
-const WHY = { user_kind: 'user_info', user_kind_why: 'It spends his own money.' }
+const WHY = { user_kind: 'user_info', user_kind_why: 'Only the gardener can pick the boards.' }
 
 async function post<T>(request: APIRequestContext, url: string, data: unknown): Promise<T> {
   const res = await request.post(url, { data })

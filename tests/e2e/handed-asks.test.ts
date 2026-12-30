@@ -1,8 +1,8 @@
 /**
  * A thing a task handed the node above it to put before the user is not asked of him again by the
- * task, against a real server (src/core/handed-asks.ts; 2026-12-01: a task asked its VP to tell the
- * user to lock the phone and tap approve; the VP told him in its chat, and the task's turn-end status
- * put the same on his Needs you). Only the Claude CLI is mocked (nothing here runs one).
+ * task, against a real server (src/core/handed-asks.ts). The VP puts the request to the user in its own
+ * chat, so the task's turn-end status must not put the same on his Needs you a second time. Only the
+ * Claude CLI is mocked (nothing here runs one).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -22,10 +22,10 @@ import { handedAsksOf, handedAskQuestion } from '../../src/core/handed-asks.js'
 
 let base = ''
 let n = 0
-const MORE = { ask_more: 'The import of the shared passwords waits on it; nothing else in the task can move until it is done.' }
-const KIND = { user_kind: 'permissions', user_kind_why: 'Only he can unlock and approve on his own phone' }
-const HANDED = 'The import started but is blocked on two steps only he can do: 1. Lock the iPhone so Mirroring can connect; it says the phone is in use. '
-  + '2. Tap approve once on the approval card for the vault read. Please tell him both, then I go on with the import.'
+const MORE = { ask_more: 'The print of the shelf labels waits on it; nothing else in the task can move until it is done.' }
+const KIND = { user_kind: 'permissions', user_kind_why: 'Only he can unlock and approve on his own printer' }
+const HANDED = 'The print started but is blocked on two steps only he can do: 1. Unlock the label printer so the shelf list can load; it says the printer is in use. '
+  + '2. Tap approve once on the approval card for the shelf list. Please tell him both, then I go on with the print.'
 
 async function worker(title: string, project: string): Promise<{ id: string; sid: string }> {
   n += 1
@@ -50,8 +50,8 @@ beforeAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  vp = (await ensureProjectLead('Vault')).id
-  await createSessionRecord(VP_SID, vp, 'Vault', WALNUT_HOME)
+  vp = (await ensureProjectLead('Library')).id
+  await createSessionRecord(VP_SID, vp, 'Library', WALNUT_HOME)
   await updateSessionRecord(VP_SID, { process_status: 'stopped' } as never)
 })
 
@@ -62,7 +62,7 @@ afterAll(async () => {
 
 describe('a task that handed its VP a thing to tell the user', () => {
   it('its status question lists the request, with what it asked beyond the preview', async () => {
-    const a = await worker('Shared password import', 'Vault')
+    const a = await worker('Shelf label print', 'Library')
     const rq = await createSessionRequest({ fromSessionId: a.sid, toSessionId: VP_SID, toTaskId: vp, text: HANDED, fromTaskId: a.id })
     const q = handedAskQuestion(await handedAsksOf(a.id))
     expect(q).toContain(rq.id)
@@ -70,14 +70,14 @@ describe('a task that handed its VP a thing to tell the user', () => {
   })
 
   it('its turn-end needs naming that request is stored as a wait on the VP, not on his Needs you, after the VP answered', async () => {
-    const a = await worker('Shared password import two', 'Vault')
+    const a = await worker('Shelf label print two', 'Library')
     const rq = await createSessionRequest({ fromSessionId: a.sid, toSessionId: VP_SID, toTaskId: vp, text: HANDED, fromTaskId: a.id })
-    // The VP answered at once ("told him in my chat"), as on 2026-12-01: no request is open any more.
+    // The VP answers at once, so no request is open any more.
     await settleReplied(rq.id)
-    // A task at work, as the real one was when its turn ended.
+    // The task is still at work when its turn ends.
     await updateTaskRaw(a.id, { phase: 'IN_PROGRESS' } as never, { source: 'test' })
     const now = Date.now()
-    const stored = await applyStatusAnswer(a.id, a.sid, { state: 'needs', ask: 'Lock the iPhone and tap approve once on the card', at: new Date(now).toISOString(), same_as_request: rq.id }, now)
+    const stored = await applyStatusAnswer(a.id, a.sid, { state: 'needs', ask: 'Unlock the printer and tap approve once on the card', at: new Date(now).toISOString(), same_as_request: rq.id }, now)
     expect(stored).toBe(true)
     const r = (await getTask(a.id))!.status_report!
     expect(r.state).toBe('waiting')
@@ -95,21 +95,21 @@ describe('a task that handed its VP a thing to tell the user', () => {
   })
 
   it('a status set in nearly the words it handed over, naming no request, is written: he is asked it twice at worst', async () => {
-    const b = await worker('Shared password import three', 'Vault')
+    const b = await worker('Shelf label print three', 'Library')
     await createSessionRequest({ fromSessionId: b.sid, toSessionId: VP_SID, toTaskId: vp, text: HANDED, fromTaskId: b.id })
-    const ask = 'Lock the iPhone so Mirroring can connect, then tap approve once on the approval card'
+    const ask = 'Unlock the label printer so the shelf list can load, then tap approve once on the approval card'
     const res = await report(b.id, { state: 'needs', ...MORE, ask, ...KIND }, b.sid)
     expect(res.status, await res.clone().text()).toBe(200)
     expect((await getTask(b.id))!.status_report).toMatchObject({ state: 'needs', ask })
   })
 
   it('same_as naming the request stores the wait; naming no request of its own is refused', async () => {
-    const c = await worker('Shared password import four', 'Vault')
+    const c = await worker('Shelf label print four', 'Library')
     const rq = await createSessionRequest({ fromSessionId: c.sid, toSessionId: VP_SID, toTaskId: vp, text: HANDED, fromTaskId: c.id })
-    const ok = await report(c.id, { state: 'needs', ...MORE, ask: 'Unlock step on the phone', ...KIND, same_as: rq.id }, c.sid)
+    const ok = await report(c.id, { state: 'needs', ...MORE, ask: 'Unlock step on the printer', ...KIND, same_as: rq.id }, c.sid)
     expect(ok.status, await ok.clone().text()).toBe(200)
     expect((await getTask(c.id))!.status_report!.state).toBe('waiting')
-    const bad = await report(c.id, { state: 'needs', ...MORE, ask: 'Unlock step on the phone', ...KIND, same_as: 'rq-0123456789ab' }, c.sid)
+    const bad = await report(c.id, { state: 'needs', ...MORE, ask: 'Unlock step on the printer', ...KIND, same_as: 'rq-0123456789ab' }, c.sid)
     expect(bad.status, await bad.clone().text()).toBe(409)
   })
 

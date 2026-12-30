@@ -1,22 +1,22 @@
 /**
  * One decision is drawn once above the chat (web/src/components/org/top-thread-model.ts
- * actionsNotThreads, HELD_BY_THREAD). Until 2026-11-21 it was drawn twice: the top card and
- * "1 thread (1 needs you) · Show"; Show drew the same question twice, once in the task's own
- * Action needed strip and once in the thread above the chat that holds it.
+ * actionsNotThreads, HELD_BY_THREAD). It must not be drawn twice, as the top card and as
+ * "1 thread (1 needs you) · Show", nor by Show both in the task's own Action needed strip and in
+ * the thread above the chat that holds it.
  *
  *   1. A task with Threads on asks him (its turn-end report), and Walnut puts the ask on its thread:
  *      above the chat the thread card holds the ask, and the strip does not draw it again. One card
  *      of the decision in the whole panel.
  *   1b. A second thread for him: on it, the bar names the decision on the other thread and steps
- *      to it; the strip never redraws it, so the arrows stay where they were (review 2026-11-22).
+ *      to it; the strip never redraws it, so the arrows stay where they were.
  *   2. The top hidden to its line: the line names the question, and the strip does not draw it
- *      (until 2026-11-23 a hidden top sat under the same question in the strip, so one decision
- *      took two places); shown again, the thread holds it: still one.
+ *      (a hidden top under the same question in the strip would give one decision two
+ *      places); shown again, the thread holds it: still one.
  *   2b. The task's Threads view open beside the chat: the ask is in it once, and the top draws no
  *      thread then.
  *   3. With the top thread off (top_thread), the strip draws the ask alone: nothing is lost.
- *   4. Every line of the top card stacks, none drawn over another (2026-11-23, the user's screenshot
- *      at 1512 x 900: the held ask's summary line sat on the "Conversation · 1 message" toggle), on
+ *   4. Every line of the top card stacks, none drawn over another (the held ask's summary
+ *      line must not sit on the "Conversation · 1 message" toggle), on
  *      every kind of card the top holds (the held ask with its choices, a needs thread with options,
  *      a thread whose words he has not read, a decision letter, an answered one), folded and
  *      unfolded, through a sweep of window heights at 1512 wide (each room level and the steps
@@ -103,16 +103,16 @@ test.beforeAll(async ({ request }) => {
   const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
   const his = Object.fromEntries(HIS_FLAGS.filter((k) => DATA?.flags && k in DATA.flags).map((k) => [k, DATA!.flags![k]!]))
   await setFlags(request, { ...his, top_thread: true, threads_one_card: true, action_needed_everywhere: true })
-  const { task } = await call<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: DATA ? 'Interview' : `Interview ${STAMP}`, project: `Study ${STAMP}`, source: 'local' })
+  const { task } = await call<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: DATA ? 'Garden plan' : `Garden plan ${STAMP}`, project: `Garden ${STAMP}`, source: 'local' })
   taskId = task.id
   made.push(taskId)
   ;({ sessionId: sid } = await call<{ sessionId: string }>(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: `Practice ready ${STAMP}`, taskId }))
   await expect.poll(async () => ((await (await request.get(`/api/v1/sessions/${sid}/history?tail=80`)).json()) as { messages?: Array<{ text?: string }> }).messages?.map((m) => m.text ?? '').join('\n') ?? '', { timeout: 90_000 }).toContain(`Practice ready ${STAMP}`)
   await call(request, 'patch', `/api/tasks/${taskId}`, { threads_on: true })
-  const filed = await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${taskId}/threads`, { text: DATA?.words ?? 'Quiz me on system design' })
+  const filed = await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${taskId}/threads`, { text: DATA?.words ?? 'Quiz me on the seed list' })
   threadId = filed.thread.id
   await call(request, 'patch', `/api/v1/tasks/${taskId}/threads/${threadId}`,
-    { title: DATA?.title ?? `System design quiz ${STAMP}`, reply: DATA?.reply ?? 'Next question: the rate limiter.', state: 'answered' },
+    { title: DATA?.title ?? `Seed list quiz ${STAMP}`, reply: DATA?.reply ?? 'Next question: the runner beans.', state: 'answered' },
     { 'x-walnut-caller-sid': sid })
   expect((await request.patch(`/api/tasks/${taskId}`, { data: { phase: 'NEED_ACTION' } })).ok()).toBe(true)
   await call(request, 'put', `/api/v1/tasks/${taskId}/report`, { state: 'needs', ask: ASK, ask_more: DATA?.ask_more ?? 'One sentence is enough.', ask_kind: 'single', ask_options: OPTIONS })
@@ -201,7 +201,7 @@ test('the decision a thread holds is drawn once above the chat; with the top off
   await video.hold(800)
   await top.getByTestId('top-thread-hide').click()
   await expect(panel.getByTestId('top-thread-show')).toBeVisible({ timeout: 15_000 })
-  await expect(panel.getByTestId('top-thread-hidden-title')).toHaveText(DATA?.title ?? `System design quiz ${STAMP}`, { timeout: 15_000 })
+  await expect(panel.getByTestId('top-thread-hidden-title')).toHaveText(DATA?.title ?? `Seed list quiz ${STAMP}`, { timeout: 15_000 })
   await expect(ofAsk).toHaveCount(0)
   await expect(strip.locator(`[data-testid="action-item"][data-item-id="${askId}"]`)).toHaveCount(0)
   await video.caption(caption('hidden'))
@@ -240,28 +240,28 @@ test('the decision a thread holds is drawn once above the chat; with the top off
  *  needs thread with options, a thread the node opened that he has not read yet, a decision letter. */
 async function otherKinds(request: APIRequestContext): Promise<void> {
   if (kinds.letter) return
-  const why = { user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes.', separate_reason: 'Each card here is a decision of its own.', same_ask_reason: 'The day of the mock round, not the rate limiter its status asks about.' }
+  const why = { user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes.', separate_reason: 'Each card here is a decision of its own.', same_ask_reason: 'The day of the paper-boat race, not the runner beans its status asks about.' }
   const caller = { 'x-walnut-caller-sid': sid }
   const days = choiceOptions('Tuesday evening', 'Saturday morning')
   kinds.needs = (await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${taskId}/threads/open`, {
-    title: `Mock round day ${STAMP}`, text: 'When do you want the mock round?', state: 'needs', from: 'node', ...why,
+    title: `Boat race day ${STAMP}`, text: 'When do you want the boat race?', state: 'needs', from: 'node', ...why,
     options: days,
   }, caller)).thread.id
-  await call(request, 'patch', `/api/v1/tasks/${taskId}/threads/${kinds.needs}`, { reply: 'Pick the day for the mock round; Tuesday leaves two days to review it.', state: 'needs', options: days, ...why }, caller)
+  await call(request, 'patch', `/api/v1/tasks/${taskId}/threads/${kinds.needs}`, { reply: 'Pick the day for the boat race; Tuesday leaves two days to dry the paint.', state: 'needs', options: days, ...why }, caller)
   // No summary yet: its opener is words he has not read, under their own fold. The shape the cards an
   // older version opened answered with no summary still have: a node opens it with one now
   // (core/org/thread-answered-readable.ts), so the summary comes off again by a write of his own, the
   // one write the rule lets leave a card so.
   kinds.unread = (await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${taskId}/threads/open`, {
-    title: `Graded answer ${STAMP}`, text: 'The rate limiter answer scored 8 of 10: the burst case was missing, the rest was clear and well paced.', reply: 'Graded: 8 of 10.', state: 'answered', from: 'node',
+    title: `Shelf labels ${STAMP}`, text: 'The shelf label check found 8 of 10 in place: the atlas shelf was missing, the rest was clear and well spaced.', reply: 'Checked: 8 of 10.', state: 'answered', from: 'node',
   }, caller)).thread.id
   await call(request, 'patch', `/api/v1/tasks/${taskId}/threads/${kinds.unread}`, { reply: '' })
   await setFlags(request, { letters_as_threads: true })
   letterId = (await call<{ id: string }>(request, 'post', '/api/v1/human-inbox', {
-    subject: `Book the onsite travel ${STAMP}?`, type: 'action_required', markdown: 'The loop is on the 4th; flights are cheapest booked this week.',
-    actions: [{ id: 'book', label: 'Book it' }, { id: 'wait', label: 'Wait a week' }], user_kind: 'user_own', user_kind_why: 'He spends his own money on travel',
+    subject: `Put a book under the lighthouse model ${STAMP}?`, type: 'action_required', markdown: 'The lighthouse model wobbles on its shelf; a thick book under it would keep it level.',
+    actions: [{ id: 'book', label: 'Use a book' }, { id: 'wait', label: 'Wait for a stand' }], user_kind: 'user_own', user_kind_why: 'Only he can choose how his own model stands',
     // A decision of its own beside the task's own ask on his Needs you (same-ask-tree.ts ownShownAsk).
-    same_ask_reason: 'It asks about booking travel, not the quiz question',
+    same_ask_reason: 'It asks about the lighthouse model, not the quiz question',
   }, caller)).id
   await expect.poll(async () => {
     const file = await (await request.get(`/api/v1/tasks/${taskId}/threads`)).json() as { threads: Array<{ id: string; letter?: { id: string } }> }
@@ -355,7 +355,7 @@ test.describe('on a phone', () => {
     await page.getByRole('link', { name: 'Open Walnut', exact: true }).click()
     await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
     await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 90_000 })
-    const title = DATA ? 'Interview' : `Interview ${STAMP}`
+    const title = DATA ? 'Garden plan' : `Garden plan ${STAMP}`
     await page.getByRole('region', { name: /Needs you/ }).getByRole('button', { name: new RegExp(`^${title}`) }).first().click()
     const panel = page.locator(`.session-panel.is-phone-layer[data-session-id="${sid}"]`)
     const top = panel.getByTestId('top-thread')

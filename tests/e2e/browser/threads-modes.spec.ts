@@ -3,7 +3,7 @@
  * web/src/components/chat/PlusMenuChoiceRow.tsx, web/src/components/sessions/ThreadsOnlyView.tsx).
  * The mode is set in the message box's + menu. Off is the normal chat and shows no threads, even when
  * the task has some; On is the hybrid of chat and threads; in Threads only, messages go straight to a
- * thread. Its layout (decided 2026-12-01) is one column of threads with the chat box under it.
+ * thread. Its layout is one column of threads with the chat box under it.
  *
  *   1. The + menu's This task group has a Threads row saying Off; its flyout offers Off, On and
  *      Threads only, the current one picked (accent name, no mark), and a pick keeps it open.
@@ -193,25 +193,25 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
 
   // A sent message is a card at once, first in Pending triage and not in In progress. The turn
   // holds 8 s, so the thread it opened waits there to be placed.
-  await composer.fill('snapshot-long-turn:8000:Book a rental car with a roof rack')
+  await composer.fill('snapshot-long-turn:8000:Build a model boat with a paper sail')
   // "At once" is the path, not a span of wall clock: the send is held on the page's socket, so
-  // Walnut has not got his words, and every timer the page arms for over a second waits ten minutes,
+  // Walnut has not got the message, and every timer the page arms for over a second waits ten minutes,
   // so a card that waited on Walnut's answer, its filing, or a delay never shows, and the test fails
   // on its own timeout.
   const sends = await holdSends(page)
   const unstretch = await stretchTimersOver(page, 1_000)
   await composer.press('Enter')
   const triage = view.locator('[data-testid="org-thread-group"][data-group="triage"]')
-  await expect(triage.getByTestId('threads-only-pending'), 'shown at once, before Walnut got it').toContainText('Book a rental car with a roof rack', { timeout: 0 })
-  expect(await sends.held(), 'his send was still on the page when the card showed').toBe(1)
+  await expect(triage.getByTestId('threads-only-pending'), 'shown at once, before Walnut got it').toContainText('Build a model boat with a paper sail', { timeout: 0 })
+  expect(await sends.held(), 'the send was still on the page when the card showed').toBe(1)
   await page.screenshot({ path: `${SHOT_DIR}/${engine}-3a-pending.png` })
   await unstretch()
   await sends.release()
   await expect.poll(async () => (await threadsOf(taskId)).length, { timeout: 20_000 }).toBe(1)
   const [thread] = await threadsOf(taskId)
-  // His message is chat until the agent tracks it (src/core/org/thread-chat-first.ts): a write of the
+  // A user message is chat until the agent tracks it (src/core/org/thread-chat-first.ts): a write of the
   // session's makes it a card, else the turn end, with no line naming it, removes it as chat.
-  await api('PATCH', `/api/v1/tasks/${taskId}/threads/${thread.id}`, { description: 'He wants a rental car with a roof rack.' }, { 'x-walnut-caller-sid': sessionId })
+  await api('PATCH', `/api/v1/tasks/${taskId}/threads/${thread.id}`, { description: 'A model boat with a paper sail for the paper-boat race.' }, { 'x-walnut-caller-sid': sessionId })
   const cardOf = (id: string) => view.locator(`.org-thread[data-thread-id="${id}"]:not([data-copy])`)
   // The Threads view itself, one column: no list of rows beside an open card.
   await expect(view.getByTestId('org-threads')).toBeVisible()
@@ -278,12 +278,12 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
 
   // ── 4. The task writes it up as a decision: Needs you, the summary; "ok" in the box stays plain ──
   await api('PATCH', `/api/v1/tasks/${taskId}/threads/${thread.id}`,
-    { title: 'Rental car', reply: 'Two cars with a roof rack are free that week: a compact at 41 a day or an SUV at 58 a day.', state: 'needs', user_kind: 'user_info', user_kind_why: 'He picks the car he pays for' },
+    { title: 'Model boat', reply: 'Two boats with a paper sail are ready to build: a small one 41 cm long or a large one 58 cm long.', state: 'needs', user_kind: 'user_info', user_kind_why: 'The user picks the size of the boat' },
     { 'x-walnut-caller-sid': sessionId })
   const card = cardOf(thread.id)
   await expect(card).toHaveAttribute('data-state', 'needs', { timeout: 15_000 })
-  await expect(card.getByTestId('org-thread-title')).toHaveText('Rental car')
-  await expect(card).toContainText('compact at 41 a day')
+  await expect(card.getByTestId('org-thread-title')).toHaveText('Model boat')
+  await expect(card).toContainText('small one 41 cm long')
   // Its card spans the column (one column, the panel's gutter).
   const viewBox0 = (await view.boundingBox())!
   expect((await card.boundingBox())!.width).toBeGreaterThan(viewBox0.width * 0.8)

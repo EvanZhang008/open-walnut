@@ -10,7 +10,7 @@
  * one before this rule is settled for the user. Each host's hard stop refuses every task.
  * Also: no session, the caller's own host, an unknown host, a session trying to grant or
  * revoke, the per-task cap.
- * And (2026-11-03, from a session on a user's Mac): the found ~/.ssh/config row of a joined
+ * And: the found ~/.ssh/config row of a joined
  * machine runs on the joined row and every answer says so; a command that can show a password
  * dialog on a Mac, or read a place macOS guards, is refused without allow_prompts, and a run the
  * host stopped at a dialog says so; the line runs in bash with WALNUT_TASK_DIR set, on a current
@@ -238,7 +238,7 @@ beforeAll(async () => {
   })
   cores.push(keepCore)
   const fakes: Record<string, unknown> = {
-    macbox, devbox, strangerbox: devbox, 'Studio-MacBook': currentHost('Studio-MacBook'), 'studio-mac': devbox,
+    macbox, devbox, strangerbox: devbox, 'Synthetic-Box-One': currentHost('Synthetic-Box-One'), 'synthetic-box': devbox,
     oldmac: olderHost('oldmac', path.join(hostRoot, 'old-tasks')), 'oldmac-nodir': olderHost('oldmac-nodir', null),
     tccmac: currentHost('tccmac', tccCore), waitless: currentHost('waitless', core, false),
     keepmac: currentHost('keepmac', keepCore, true, path.join(hostRoot, 'keep-tasks')),
@@ -259,8 +259,8 @@ beforeAll(async () => {
     hosts: {
       devbox: { hostname: 'devbox.example' }, macbox: { hostname: 'macbox.example', label: 'Mac box' },
       // One machine twice: found in ~/.ssh/config, and joined over the host network.
-      'studio-mac': { hostname: 'Studio-MacBook.local', user: 'sam', discovered: true },
-      'Studio-MacBook': { hostname: 'Studio-MacBook.walnut-net.invalid', label: 'Studio-MacBook', transport: 'net', endpoint: 'a'.repeat(64) },
+      'synthetic-box': { hostname: 'Synthetic-Box-One.local', user: 'alice', discovered: true },
+      'Synthetic-Box-One': { hostname: 'Synthetic-Box-One.walnut-net.invalid', label: 'Synthetic-Box-One', transport: 'net', endpoint: 'a'.repeat(64) },
       oldmac: { hostname: 'oldmac.example' }, 'oldmac-nodir': { hostname: 'oldmac-nodir.example' },
       tccmac: { hostname: 'tccmac.example' }, waitless: { hostname: 'waitless.example', label: 'Waitless box' },
       keepmac: { hostname: 'keepmac.example' },
@@ -836,10 +836,10 @@ describe('host_exec', () => {
     return { task, sid }
   }
 
-  it('a run that only waits (resumable) takes no place in its host\'s cap: a full host starts it, and still refuses work (2026-12-09)', async () => {
-    // 2026-12-09: clouddev's 8 places were held by lands and test runs, two of them only waiting for
-    // a land's result, and 47 calls were refused busy in an hour until the log-spike alarm rang.
-    const [a, b, c] = [await taskOnDevbox('Cap filler one'), await taskOnDevbox('Cap filler two'), await taskOnDevbox('Waits for a land')]
+  it('a run that only waits (resumable) takes no place in its host\'s cap: a full host starts it, and still refuses work', async () => {
+    // A run that only waits for another job's result uses almost nothing on the host. If it held one
+    // of the 8 places, a few such waits beside long runs would have every other call refused busy.
+    const [a, b, c] = [await taskOnDevbox('Cap filler one'), await taskOnDevbox('Cap filler two'), await taskOnDevbox('Waits for a result')]
     const fill = await Promise.all([a.sid, b.sid, a.sid, b.sid, a.sid, b.sid, a.sid, b.sid]
       .map((sid) => api('POST', '/api/v1/hosts/macbox/exec', { command: 'sleep 60', background: true }, sid).then((r) => ({ sid, r }))))
     let wait: { status: number; body: any } | undefined
@@ -874,14 +874,14 @@ describe('host_exec', () => {
       // A foreground call still runs beside the full host.
       const short = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'echo beside' }, c.sid)
       expect(short).toMatchObject({ status: 200, body: { exitCode: 0, output: 'beside\n' } })
-      // So does a short background one: 2026-12-14 the land queue's one-second commands, each a
-      // background run with a deadline of a minute, were refused 37 times in an hour by a clouddev
-      // held by test runs of 10 to 37 minutes (host.busy{cap=host,host=clouddev}).
+      // So does a short background one: a one-second command sent as a background run with a
+      // deadline of a minute must not be refused because long runs hold the host's places
+      // (host.busy{cap=host}).
       const quick = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'echo bg-beside', background: true, timeout_ms: 60_000 }, c.sid)
       expect(quick).toMatchObject({ status: 200, body: { running: true } })
       expect((await api('GET', `/api/v1/hosts/macbox/exec/${quick.body.jobId}?offset=0&wait_ms=10000`, undefined, c.sid)).body).toMatchObject({ running: false, exitCode: 0, output: 'bg-beside\n' })
-      // And one its caller calls quick under a deadline of 2 hours: 2026-12-15 the land queue's polls,
-      // a second each but up to two minutes on a loaded clouddev, were refused 30 times in an hour.
+      // And one its caller calls quick under a deadline of 2 hours: a poll normally takes a second but
+      // can take far longer on a loaded host, so its long deadline must not count it as long work.
       const polled = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'echo quick-beside', background: true, timeout_ms: 7_200_000, quick: true }, c.sid)
       expect(polled).toMatchObject({ status: 200, body: { running: true } })
       expect((await api('GET', `/api/v1/hosts/macbox/exec/${polled.body.jobId}?offset=0&wait_ms=10000`, undefined, c.sid)).body).toMatchObject({ running: false, exitCode: 0, output: 'quick-beside\n' })
@@ -935,25 +935,25 @@ describe('host_exec', () => {
   }, 30_000)
 
   it('a found ~/.ssh/config twin of a joined machine runs on the joined row, and every answer says so', async () => {
-    const twinNote = expect.stringContaining('studio-mac is the same machine as Studio-MacBook')
-    const ran = await api('POST', '/api/v1/hosts/studio-mac/exec', { command: 'echo twin' }, OWN_SID)
-    expect(ran).toMatchObject({ status: 200, body: { host: 'Studio-MacBook', exitCode: 0, output: 'twin\n', note: twinNote } })
-    expect(sent.filter((m) => m.cmd === 'exec.run').at(-1)!.host).toBe('Studio-MacBook')
+    const twinNote = expect.stringContaining('synthetic-box is the same machine as Synthetic-Box-One')
+    const ran = await api('POST', '/api/v1/hosts/synthetic-box/exec', { command: 'echo twin' }, OWN_SID)
+    expect(ran).toMatchObject({ status: 200, body: { host: 'Synthetic-Box-One', exitCode: 0, output: 'twin\n', note: twinNote } })
+    expect(sent.filter((m) => m.cmd === 'exec.run').at(-1)!.host).toBe('Synthetic-Box-One')
     // Its grant is the joined machine's: one machine, one grant.
-    expect(((await api('GET', '/api/v1/host-exec/grants')).body.grants as any[]).some((g) => g.taskId === ownTaskId && g.host === 'Studio-MacBook')).toBe(true)
+    expect(((await api('GET', '/api/v1/host-exec/grants')).body.grants as any[]).some((g) => g.taskId === ownTaskId && g.host === 'Synthetic-Box-One')).toBe(true)
     // Reading and stopping a job by the found alias reach the same job.
-    const bg = await api('POST', '/api/v1/hosts/studio-mac/exec', { command: 'sleep 30', background: true }, OWN_SID)
+    const bg = await api('POST', '/api/v1/hosts/synthetic-box/exec', { command: 'sleep 30', background: true }, OWN_SID)
     expect(bg).toMatchObject({ status: 200, body: { running: true, note: twinNote } })
-    expect(await api('POST', `/api/v1/hosts/studio-mac/exec/${bg.body.jobId}/stop`, undefined, OWN_SID)).toMatchObject({ status: 200, body: { stopping: true, note: twinNote } })
-    expect(await api('GET', `/api/v1/hosts/studio-mac/exec/${bg.body.jobId}?wait_ms=10000`, undefined, OWN_SID)).toMatchObject({ status: 200, body: { running: false, note: twinNote } })
+    expect(await api('POST', `/api/v1/hosts/synthetic-box/exec/${bg.body.jobId}/stop`, undefined, OWN_SID)).toMatchObject({ status: 200, body: { stopping: true, note: twinNote } })
+    expect(await api('GET', `/api/v1/hosts/synthetic-box/exec/${bg.body.jobId}?wait_ms=10000`, undefined, OWN_SID)).toMatchObject({ status: 200, body: { running: false, note: twinNote } })
     // A refusal says it too, and so does a sibling op on the same alias (no MCP on that daemon).
-    expect(await api('POST', '/api/v1/hosts/studio-mac/exec', { command: 'security show-keychain-info' }, OWN_SID)).toMatchObject({ status: 409, body: { code: 'may_prompt', note: twinNote } })
-    expect(await api('GET', '/api/v1/hosts/studio-mac/mcp', undefined, OWN_SID)).toMatchObject({ status: 409, body: { code: 'daemon_upgrade', error: expect.stringContaining('Studio-MacBook'), note: twinNote } })
+    expect(await api('POST', '/api/v1/hosts/synthetic-box/exec', { command: 'security show-keychain-info' }, OWN_SID)).toMatchObject({ status: 409, body: { code: 'may_prompt', note: twinNote } })
+    expect(await api('GET', '/api/v1/hosts/synthetic-box/mcp', undefined, OWN_SID)).toMatchObject({ status: 409, body: { code: 'daemon_upgrade', error: expect.stringContaining('Synthetic-Box-One'), note: twinNote } })
     // The op an agent calls reads it in its outcome.
-    const viaOp = await executeOp('host_exec', { host: 'studio-mac', command: 'echo op' },
+    const viaOp = await executeOp('host_exec', { host: 'synthetic-box', command: 'echo op' },
       { apiBase: `http://127.0.0.1:${port}`, origin: LOCAL_ORIGIN, callerSid: OWN_SID }) as { ok: boolean; result: Record<string, unknown> }
-    expect(viaOp).toMatchObject({ ok: true, result: { host: 'Studio-MacBook', output: 'op\n' } })
-    expect(String(viaOp.result.outcome)).toContain('studio-mac is the same machine as Studio-MacBook')
+    expect(viaOp).toMatchObject({ ok: true, result: { host: 'Synthetic-Box-One', output: 'op\n' } })
+    expect(String(viaOp.result.outcome)).toContain('synthetic-box is the same machine as Synthetic-Box-One')
     // Any other host is itself, with no note.
     expect((await api('POST', '/api/v1/hosts/macbox/exec', { command: 'true' }, OWN_SID)).body.note).toBeUndefined()
   }, 30_000)
@@ -1357,7 +1357,7 @@ describe('host_exec', () => {
     const own = await api('GET', '/api/v1/hosts/macbox/exec', undefined, OWN_SID)
     expect(own.status).toBe(200)
     expect(own.body.jobs.length).toBeGreaterThan(0)
-    // (This fake's macbox and Studio-MacBook share one host core, so either host's runs count.)
+    // (This fake's macbox and Synthetic-Box-One share one host core, so either host's runs count.)
     const ownRuns = new Set(execRuns().filter((m) => m.params.taskId === ownTaskId).map((m) => m.params.jobId))
     for (const j of own.body.jobs) expect(ownRuns.has(j.jobId)).toBe(true)
     expect((await api('GET', '/api/v1/hosts/macbox/exec', undefined, OTHER_SID)).status).toBe(403)

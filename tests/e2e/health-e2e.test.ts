@@ -110,7 +110,7 @@ describe('Apple Health through a real server', () => {
   })
 
   it('a phone that can read only the characteristics is told apart: access is off, iOS will not ask again', async () => {
-    // 2026-10-03: Don't Allow on the sheet; iOS still handed out birth date and sex.
+    // After Don't Allow on the permission sheet, iOS can still hand out the characteristic types.
     const characteristic = {
       device, tz: TZ, kind: 'raw', type: 'x.BiologicalSex',
       samples: [{ uuid: 'char-biologicalsex-2', start: iso(TODAY, 8), end: iso(TODAY, 8), code: 2, source: { bundleId: 'com.apple.Health', name: 'Health' } }],
@@ -187,7 +187,7 @@ describe('Apple Health through a real server', () => {
     expect(before.body.supported.generic).toMatchObject({ prefixes: ['q', 'c', 'x'], maxTypeLength: 64 })
 
     const mass = (h: number, value: number) => ({ uuid: uuid('M'), start: iso(D1, h), end: iso(D1, h), value, source: WATCH, device: 'Scale' })
-    const raw = { device, tz: TZ, kind: 'raw', type: 'q.BodyMass', unit: 'kg', samples: [mass(8, 72.4), mass(20, 72)], deleted: [] }
+    const raw = { device, tz: TZ, kind: 'raw', type: 'q.BodyMass', unit: 'kg', samples: [mass(8, 101), mass(20, 100)], deleted: [] }
     expect((await phone('POST', '/api/v1/health/sync', raw)).body).toMatchObject({ accepted: 2, inserted: 2, paused: false })
     const flights = {
       device, tz: TZ, kind: 'buckets', metric: 'q.FlightsClimbed', unit: 'count', agg: 'sum',
@@ -195,7 +195,7 @@ describe('Apple Health through a real server', () => {
     }
     expect((await phone('POST', '/api/v1/health/sync', flights)).body).toMatchObject({ accepted: 24 })
     // Another unit for the same type: nothing stored, the phone keeps its anchor.
-    const pounds = await phone('POST', '/api/v1/health/sync', { ...raw, unit: 'lb', samples: [mass(21, 158)] })
+    const pounds = await phone('POST', '/api/v1/health/sync', { ...raw, unit: 'lb', samples: [mass(21, 200)] })
     expect(pounds.status).toBe(200)
     expect(pounds.body).toMatchObject({ accepted: 0, unitMismatch: { type: 'q.BodyMass', field: 'unit', stored: 'kg', sent: 'lb' } })
 
@@ -212,12 +212,12 @@ describe('Apple Health through a real server', () => {
     const samples = await executeOp('health_samples', { type: 'q.BodyMass', limit: 10 }, local)
     expect(samples.ok, JSON.stringify(samples)).toBe(true)
     expect((samples as any).result).toMatchObject({ type: 'q.BodyMass', unit: 'kg', truncated: false })
-    expect((samples as any).result.rows.map((r: { value: number; device: string }) => [r.value, r.device])).toEqual([[72, 'Scale'], [72.4, 'Scale']])
+    expect((samples as any).result.rows.map((r: { value: number; device: string }) => [r.value, r.device])).toEqual([[100, 'Scale'], [101, 'Scale']])
     const climbed = await executeOp('health_series', { metric: 'q.FlightsClimbed', from: D1, to: D1, bucket: '1d' }, local)
     expect(climbed.ok, JSON.stringify(climbed)).toBe(true)
     expect((climbed as any).result).toMatchObject({ unit: 'count', agg: 'sum', points: [{ t: D1, sum: 48 }] })
     const weight = await executeOp('health_series', { metric: 'q.BodyMass', from: D1, to: D1, bucket: '1d' }, local)
-    expect((weight as any).result.points).toEqual([{ t: D1, avg: 72.2, min: 72, max: 72.4, sum: 144.4, count: 2 }])
+    expect((weight as any).result.points).toEqual([{ t: D1, avg: 100.5, min: 100, max: 101, sum: 201, count: 2 }])
     // A malformed name is the route's 400, not a crash.
     const bad = await executeOp('health_samples', { type: 'q.no such' }, local)
     expect(bad.ok).toBe(false)

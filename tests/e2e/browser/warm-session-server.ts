@@ -23,7 +23,7 @@ Object.assign(process.env, {
   WARM_FIXTURE_ROOT: root,
   WALNUT_WEB_STATIC_DIR: path.resolve('dist/web/static'),
 })
-const bin = path.join(root, '.toolbox/bin')
+const bin = path.join(root, '.local/bin')
 fs.mkdirSync(bin, { recursive: true })
 const mock = path.resolve('tests/providers/mock-warm-claude.mjs')
 fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(mock)} "$@"\n`, { mode: 0o755 })

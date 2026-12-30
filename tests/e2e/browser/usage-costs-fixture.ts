@@ -85,9 +85,9 @@ function wholePicture(start: string | null, end: string | null, opts: FixtureOpt
     { id: 'kind', heading: 'By kind of work', lines: [line('interactive', 'Interactive', (total - walnutCost) * 0.7, 40_000),
       line('subagent', 'Subagents', (total - walnutCost) * 0.2, 15_000), line('routine', 'Routines', (total - walnutCost) * 0.1, 6_000),
       line('walnut', 'Walnut itself', walnutCost, 3270)] },
-    // The shares Opus showed over a summer: cache reads most of the tokens, under half the cost.
+    // Cache reads are most of the tokens but under half the cost, so the two shares differ clearly.
     { id: 'account', heading: 'Codex by account', lines: [line('amazon-bedrock', 'Bedrock account', 520 * keep, 7_400), line('local-proxy', 'Local proxy', 210 * keep, 3_100),
-      line('bp', 'Proxy: bp', 80 * keep, 900)] },
+      line('box-one', 'Proxy: box-one', 80 * keep, 900)] },
     { id: 'token', heading: 'By token type', lines: [tokenLine('cacheRead', 'Cache read', total * 0.48, 95_000_000_000),
       tokenLine('cacheWrite1h', 'Cache write, 1 hour', total * 0.38, 1_900_000_000), tokenLine('output', 'Output', total * 0.13, 280_000_000),
       tokenLine('cacheWrite5m', 'Cache write, 5 minutes', total * 0.007, 52_000_000), tokenLine('input', 'Input', total * 0.003, 3_000_000)] },
@@ -98,7 +98,7 @@ function wholePicture(start: string | null, end: string | null, opts: FixtureOpt
   const accounts = [
     { key: 'amazon-bedrock', label: 'Bedrock account', direct: true, costUsd: 520 * keep, requests: 7_400, outsideRequests: 6_900, tokens: 1_358_000_000 },
     { key: 'local-proxy', label: 'Local proxy', direct: false, costUsd: 210 * keep, requests: 3_100, outsideRequests: 0, tokens: 400_000_000 },
-    { key: 'bp', label: 'Proxy: bp', direct: false, costUsd: 80 * keep, requests: 900, outsideRequests: 800, tokens: 151_000_000 },
+    { key: 'box-one', label: 'Proxy: box-one', direct: false, costUsd: 80 * keep, requests: 900, outsideRequests: 800, tokens: 151_000_000 },
   ]
   const started = { walnut: { costUsd: everything * (1 - OUTSIDE_SHARE), requests: 52_000, tokens: 9_100_000_000 },
     outside: { costUsd: everything * OUTSIDE_SHARE, requests: 12_270, tokens: 1_900_000_000 },

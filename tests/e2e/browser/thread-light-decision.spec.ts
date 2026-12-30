@@ -1,8 +1,8 @@
 /**
- * A decision on the lighter card (threads_light_card; 2026-12-27, the page the user picked): under his own words in the
+ * A decision on the lighter card (threads_light_card): under his own words in the
  * Request that asks it, what the agent says, then the question right over one group of numbered options, his own answer
  * the last of them. He picks, he changes his pick, he writes, and nothing on the page moves by a pixel, in the list and
- * By conversation, at 1510 and 390. Real server, real keys, invented bicycle words.
+ * By conversation, at 1510 and 390. Real server, real keys, invented lighthouse model words.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
@@ -22,17 +22,17 @@ const SIZES = [[1568, 995], [390, 844]] as const, VIEWS = ['list', 'conversation
 /** `news`: an answer he has not read stands before the question, in the same Request. */
 const CARDS = ['pick', 'write', 'news'] as const
 type Card = typeof CARDS[number]
-const OPTIONS = [{ id: 'o1', label: 'A new wheel', detail: '220, forty minutes', recommended: true }, { id: 'o2', label: 'Mend the old one', detail: '80, ready on Friday afternoon' }]
-const HIS = 'the back wheel clicks when I ride', SAYS = 'The axle is worn, so it will not hold for long.', NEWS = 'Both shops near the bridge can take it today.', OWN = 'Ask the shop by the bridge first'
+const OPTIONS = [{ id: 'o1', label: 'A new lamp', detail: 'fits the tower', recommended: true }, { id: 'o2', label: 'Mend the old one', detail: 'the glue has to dry first' }]
+const HIS = 'the model lamp flickers when it turns', SAYS = 'The socket is worn, so it will not hold for long.', NEWS = 'Both spare lamps in the box fit the tower.', OWN = 'Try the lamp in the box first'
 /** Its own in each view: the same question is one decision, and an answer in one view ends it in the other. */
-const askIn = (v: number) => (c: Card) => `Mend the ${['back', 'front'][v]} wheel of the ${{ pick: 'red', write: 'green', news: 'blue' }[c]} bicycle, or a new one?`
+const askIn = (v: number) => (c: Card) => `Mend the ${['upper', 'lower'][v]} lamp of the ${{ pick: 'red', write: 'green', news: 'blue' }[c]} lighthouse, or a new one?`
 const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 const idOf = (s: number, v: number, c: Card) => `th-0000b9${s}${v}${CARDS.indexOf(c)}0`
 const threadOf = (id: string, v: number, c: Card) => {
   const ask = askIn(v)(c), askId = `ask-${id}`, reply = (n: number, min: number) => ({ name: `A${n}`, id: `rp-${id.slice(3)}${n}`, at: at(min), filedAt: at(min), placed: true })
   const asks = { ...reply(2, 10), kind: 'ask', from: 'ask', text: SAYS, ask, askId, options: OPTIONS.map((o) => o.label) }
-  return { id, title: `Bicycle ${c} ${STAMP}`, titled: true, createdAt: at(30), updatedAt: at(10), latest: 'The axle is worn', state: 'needs', ask, askId, needsAt: at(10), reply: SAYS, replyAt: at(10), options: OPTIONS, user_kind: 'user_own', user_kind_why: 'Only he knows what he will pay',
-    messages: [{ id: `tm-${id.slice(3)}1`, at: at(20), text: HIS, via: 'chat', req: 1, round: 'A', readsNothing: true, asks: 'Find what clicks', asksAbout: 'He rides it to work.', replies: c === 'news' ? [{ ...reply(1, 15), kind: 'answer', from: 'answer', text: NEWS }, asks] : [asks] }] }
+  return { id, title: `Lighthouse ${c} ${STAMP}`, titled: true, createdAt: at(30), updatedAt: at(10), latest: 'The socket is worn', state: 'needs', ask, askId, needsAt: at(10), reply: SAYS, replyAt: at(10), options: OPTIONS, user_kind: 'user_own', user_kind_why: 'Either lamp works, so the choice is open',
+    messages: [{ id: `tm-${id.slice(3)}1`, at: at(20), text: HIS, via: 'chat', req: 1, round: 'A', readsNothing: true, asks: 'Find what flickers', asksAbout: 'It is a paper lighthouse model.', replies: c === 'news' ? [{ ...reply(1, 15), kind: 'answer', from: 'answer', text: NEWS }, asks] : [asks] }] }
 }
 
 const leads: string[] = [], made: string[] = []
@@ -42,8 +42,8 @@ test.beforeAll(async ({ request }) => {
   const { walnutHome } = await discoverBrowserFixture(PORT)
   release = await holdServerFlags(request, walnutHome, SERVER_ON)
   for (const [s] of SIZES.entries()) {
-    const project = `Bicycles ${s} ${STAMP}`
-    made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: 'Mend the bicycles', project, source: 'local' })).task.id)
+    const project = `Lighthouses ${s} ${STAMP}`
+    made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: 'Mend the lighthouse models', project, source: 'local' })).task.id)
     const task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: project })).task.id
     made.push(task)
     writeLeadThreads(walnutHome, task, VIEWS.flatMap((_, v) => CARDS.map((c) => threadOf(idOf(s, v, c), v, c))))
@@ -147,7 +147,7 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     await expect(card('news').getByText(NEWS).filter({ visible: true })).toHaveCount(1)
   })
 
-  // 2026-12-28: after a reload the choice stood behind "2 handled", and the card said nothing of it.
+  // After a reload the card itself must say the choice, not leave it hidden behind a "handled" count.
   if (view !== 'conversation') await test.step('after a reload the card says what he chose', async () => {
     await page.reload()
     // With nothing left for him it is among the cards at work, whose group stands shut.

@@ -30,23 +30,23 @@ let stopped = false
 const kdf: KdfParams = { name: 'PBKDF2-SHA256', iterations: 600_000, salt: toB64(randomBytes(16)) }
 const MASTER = 'a disk scan master phrase'
 const AGENT = { 'x-walnut-caller-sid': 'sess-disk-scan-agent' }
-const NOTE = 'journal/Private week.md'
+const NOTE = 'garden/Seed list.md'
 // Words of the note's text before the lock (it was a plain note, indexed and searched) ...
 // The last: a term whose first letter no other indexed word shares, so the full-text index stores it
 // whole (FTS5 keeps a term as the part after the prefix it shares with the one before it).
-const BEFORE = ['marmosetlanternword', 'quillfjordsecret', 'Walked to the harbour alone at dawn', 'zyxwombatprivate']
+const BEFORE = ['marmosetlanternword', 'quillfjordsecret', 'Sow the marigold seeds beside the shed', 'zyxwombatprivate']
 // ... and words written only after the lock (never plain on disk at any moment).
-const AFTER = ['tapirvelvetafter', 'Repainted the garden fence in the afternoon']
-// A diary-like note: a heading, Unicode (escaped), and a body long enough to fill several pages.
+const AFTER = ['tapirvelvetafter', 'Repaint the lighthouse model before the boat race']
+// An invented garden note: a heading, Unicode (escaped), and a body long enough to fill several pages.
 // Searched for (so the query string in the access log is this word, not one of the scanned ones).
 const SEARCH_WORD = 'okapisearchmarker'
 const TEXT = [
-  '# Private week',
+  '# Seed list',
   `Search marker: ${SEARCH_WORD}.`,
-  `Monday: ${BEFORE[2]}. The word is ${BEFORE[0]}.`,
-  `Tuesday: ${BEFORE[1]}, caf\u00e9 and \u4f60\u597d\u4e16\u754c.`,
-  `Wednesday: ${BEFORE[3]}.`,
-  ...Array.from({ length: 120 }, (_, i) => `- entry line ${i} of an ordinary private week`),
+  `Bed one: ${BEFORE[2]}. The word is ${BEFORE[0]}.`,
+  `Bed two: ${BEFORE[1]}, caf\u00e9 and \u4f60\u597d\u4e16\u754c.`,
+  `Bed three: ${BEFORE[3]}.`,
+  ...Array.from({ length: 120 }, (_, i) => `- entry line ${i} of an invented garden list`),
   '',
 ].join('\n')
 
@@ -134,8 +134,8 @@ afterAll(async () => {
 describe('a locked note on disk', () => {
   it('is a plain note first: written, indexed and found by search', async () => {
     expect((await http('PUT', `/api/notes-v2/content/${NOTE}`, { content: TEXT })).status).toBe(200)
-    const found = await waitFor(() => http('GET', `/api/notes-v2/search?q=${SEARCH_WORD}&mode=string`), (r) => JSON.stringify(r.body).includes('Private week'))
-    expect(JSON.stringify(found.body)).toContain('Private week')
+    const found = await waitFor(() => http('GET', `/api/notes-v2/search?q=${SEARCH_WORD}&mode=string`), (r) => JSON.stringify(r.body).includes('Seed list'))
+    expect(JSON.stringify(found.body)).toContain('Seed list')
     // The scan sees plain text where it is: it is not blind.
     expect(plainHits([BEFORE[0]]).length).toBeGreaterThan(0)
     // Git sync's auto-save commits it as it is. A lock never rewrites history: this old copy stays
@@ -152,11 +152,11 @@ describe('a locked note on disk', () => {
 
     // The person shows it and writes more, sealed.
     const cur = (await v1('POST', '/vault/notes/read', { path: NOTE })).body
-    const next = `${cur.content}\nWednesday: ${AFTER[1]}. ${AFTER[0]}.\n`
+    const next = `${cur.content}\nBed four: ${AFTER[1]}. ${AFTER[0]}.\n`
     expect((await v1('POST', '/vault/notes/save', { path: NOTE, content: next, expectedHash: cur.contentHash })).status).toBe(200)
 
     // An agent reads it after the person's yes with the master password.
-    const ask = (await v1('POST', '/vault/notes/agent/ask', { path: NOTE, purpose: 'summarise the week' }, AGENT)).body
+    const ask = (await v1('POST', '/vault/notes/agent/ask', { path: NOTE, purpose: 'summarise the garden list' }, AGENT)).body
     const card = (await http('GET', '/api/v1/approvals')).body.approvals.find((a: { id: string }) => a.id === ask.requestId)
     session = (await v1('POST', '/vault/unlock', { password: MASTER })).body.session.token
     expect((await v1('POST', `/approvals/${ask.requestId}/answer`, { decision: 'approve', digest: card.digest, device: { name: 'Web console', kind: 'web' } })).status).toBe(200)
@@ -164,8 +164,8 @@ describe('a locked note on disk', () => {
     expect(got.content).toContain(AFTER[0])
 
     // Search answers nothing for it any more, once the index caught up.
-    const gone = await waitFor(() => http('GET', `/api/notes-v2/search?q=${SEARCH_WORD}&mode=string`), (r) => !JSON.stringify(r.body).includes('Private week'))
-    expect(JSON.stringify(gone.body)).not.toContain('Private week')
+    const gone = await waitFor(() => http('GET', `/api/notes-v2/search?q=${SEARCH_WORD}&mode=string`), (r) => !JSON.stringify(r.body).includes('Seed list'))
+    expect(JSON.stringify(gone.body)).not.toContain('Seed list')
 
     // An auto-save of the data folder after the lock holds only the ciphertext.
     commitHome('after the lock')

@@ -26,7 +26,7 @@ import { testBun } from '../helpers/bun-runtime.js'
 import { onDaemonEarlyExit } from '../helpers/daemon-early-exit.js'
 
 const HOST_ALIAS = 'bridge-fileread-e2e-host'
-const HTML = '<!doctype html>\n<html><body><h1>loggroup explainer</h1></body></html>\n'
+const HTML = '<!doctype html>\n<html><body><h1>seed list explainer</h1></body></html>\n'
 
 interface DaemonProc { proc: ChildProcess; port: number }
 

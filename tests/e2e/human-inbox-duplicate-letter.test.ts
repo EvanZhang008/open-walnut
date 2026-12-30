@@ -1,7 +1,7 @@
 /**
- * One sender, one letter per question, against a real server (2026-11-02 org review: a lead sent
- * one decision letter three times in 47 seconds and another twice, two of them one second apart,
- * then posted one thread reply twice). human_inbox_send refuses a session's repeat of a subject
+ * One sender, one letter per question, against a real server: a session that retries or sends in
+ * parallel must not make the user answer the same question, or read the same thread reply, more
+ * than once. human_inbox_send refuses a session's repeat of a subject
  * inside the window (409 duplicate_letter), sends at once included; a letter asking what the
  * sender's open decision letter asks goes out with that letter named; human_inbox_reply refuses
  * the sender's latest reply posted again (409 duplicate_reply). External senders, plugins and
@@ -21,10 +21,10 @@ import { executeOp } from '../../src/ops/index.js';
 import { handleHumanInboxRelayAction } from '../../src/core/human-inbox/relay.js';
 import { DUPLICATE_WINDOW_MS } from '../../src/core/human-inbox/duplicate-letter.js';
 
-// Test data shaped like the review's subjects: "Scanner CVE: delete 6 idle resource groups?",
-// "Alex cannot open Sam's promotion doc, grant access?" and a rewording of the second.
-const DELETE = 'Scanner CVE\uff1a\u5220\u6389 6 \u7ec4\u95f2\u7f6e\u8d44\u6e90\u5417\uff1f';
-const ACCESS = 'Alex \u6253\u4e0d\u5f00 Sam \u7684\u664b\u5347\u6587\u6863\uff0c\u8981\u7ed9\u4ed6\u5f00\u6743\u9650\u5417\uff1f';
+// Two different questions in mixed script: "Shelf labels: delete 6 idle label groups?" and
+// "Bob cannot open Alice's seed list, grant access?".
+const DELETE = 'Shelf labels\uff1a\u5220\u6389 6 \u7ec4\u95f2\u7f6e\u6807\u7b7e\u5417\uff1f';
+const ACCESS = 'Bob \u6253\u4e0d\u5f00 Alice \u7684\u79cd\u5b50\u6e05\u5355\uff0c\u8981\u7ed9\u4ed6\u5f00\u6743\u9650\u5417\uff1f';
 
 let server: Server;
 let root: string;
@@ -38,10 +38,10 @@ const post = (path: string, body: Record<string, unknown>, sid?: string) => fetc
 });
 const decision = (subject: string, extra: Record<string, unknown> = {}) => ({
   // Its background and labels that name their result.
-  subject, type: 'action_required', markdown: 'The scanner flagged them; nothing has used them for months. Details in the task.',
+  subject, type: 'action_required', markdown: 'The label check listed them; no shelf has used them for months. Details in the task.',
   actions: [{ id: 'yes', label: 'Go ahead with the change' }, { id: 'no', label: 'Leave everything as it is' }],
   // A decision letter names which of the user's kinds it is (org/user-kind.ts).
-  user_kind: 'cloud_delete', user_kind_why: 'It deletes cloud resources for good', ...extra,
+  user_kind: 'cloud_delete', user_kind_why: 'It deletes the label groups for good', ...extra,
 });
 const fromTask = async (taskId: string) => (await listLetters()).letters.filter((l) => l.sender.taskId === taskId);
 
@@ -61,7 +61,7 @@ afterAll(async () => { await stopServer(); await fs.rm(WALNUT_HOME, { recursive:
 
 describe('duplicate letters from one sender', () => {
   it('the same subject again is refused with the first letter named; another subject goes', async () => {
-    const { taskId, sid } = await sessionTask('Resource cleanup');
+    const { taskId, sid } = await sessionTask('Shelf label cleanup');
     const first = await run('human_inbox_send', decision(DELETE), sid);
     expect(first.letterId).toMatch(/^lt-/);
     expect(first.openAsk).toBeUndefined();
@@ -86,7 +86,7 @@ describe('duplicate letters from one sender', () => {
   });
 
     it('sends at once: exactly one letter is stored', async () => {
-    const { taskId, sid } = await sessionTask('Doc access');
+    const { taskId, sid } = await sessionTask('Seed list access');
     const all = await Promise.all([0, 1, 2].map(() => post('/human-inbox', decision(ACCESS), sid)));
     expect(all.map((r) => r.status).sort()).toEqual([201, 409, 409]);
     expect((await fromTask(taskId)).length).toBe(1);
@@ -98,8 +98,8 @@ describe('duplicate letters from one sender', () => {
     await run('human_inbox_send', decision(DELETE), a.sid);
     await run('human_inbox_send', decision(DELETE), b.sid);
     // No caller session: the honest external sender, never judged as one sender.
-    expect((await post('/human-inbox', decision('Rotate the shared key?'))).status).toBe(201);
-    expect((await post('/human-inbox', decision('Rotate the shared key?'))).status).toBe(201);
+    expect((await post('/human-inbox', decision('Repaint the garden shed?'))).status).toBe(201);
+    expect((await post('/human-inbox', decision('Repaint the garden shed?'))).status).toBe(201);
     const plugin = { sessionId: 'external', host: 'local', pluginId: 'fixture-mail' };
     await sendLetter({ ...decision('Send this email?'), sender: plugin } as never);
     await sendLetter({ ...decision('Send this email?'), sender: plugin } as never);
@@ -123,34 +123,34 @@ describe('duplicate letters from one sender', () => {
     expect((relayed as { openAsk?: unknown }).openAsk).toBeUndefined();
     // Once the user answered it, nothing is named.
     const done = await sessionTask('Answered ask');
-    const answered = await sendLetter({ ...decision('Ship the beta tonight?'), sender: { sessionId: done.sid, taskId: done.taskId, host: 'local' } } as never, { createdAt: Date.now() - DUPLICATE_WINDOW_MS - 60_000 });
+    const answered = await sendLetter({ ...decision('Water the beds tonight?'), sender: { sessionId: done.sid, taskId: done.taskId, host: 'local' } } as never, { createdAt: Date.now() - DUPLICATE_WINDOW_MS - 60_000 });
     expect((await post(`/human-inbox/${answered.id}/answer`, { actionId: 'yes' })).status).toBeLessThan(300);
-    expect((await run('human_inbox_send', decision('Ship the beta tonight?'), done.sid)).openAsk).toBeUndefined();
+    expect((await run('human_inbox_send', decision('Water the beds tonight?'), done.sid)).openAsk).toBeUndefined();
   });
 
   it('resend_reason sends it again on purpose; an empty one does not count', async () => {
     const { taskId, sid } = await sessionTask('Resend');
     await run('human_inbox_send', decision(DELETE), sid);
     await expect(run('human_inbox_send', decision(DELETE, { resend_reason: '  ' }), sid)).rejects.toThrow(/duplicate_letter/);
-    const resent = await run('human_inbox_send', decision(DELETE, { resend_reason: 'The first one named the wrong account' }), sid);
+    const resent = await run('human_inbox_send', decision(DELETE, { resend_reason: 'The first one named the wrong shelf' }), sid);
     expect(resent.letterId).toMatch(/^lt-/);
     const stored = (await getLetter(resent.letterId))! as unknown as Record<string, unknown>;
     expect(stored.resend_reason).toBeUndefined();
-    expect(JSON.stringify(stored)).not.toContain('wrong account');
+    expect(JSON.stringify(stored)).not.toContain('wrong shelf');
     expect((await fromTask(taskId)).length).toBe(2);
   });
 
   it('the same thread reply twice is refused; a new one goes; Walnut\'s own turns are never judged', async () => {
     const { sid } = await sessionTask('Reply twice');
-    const { letterId } = await run('human_inbox_send', decision('Free the build cache?'), sid);
-    const text = 'Freed 40 GB. The cache rebuilds on the next run.';
+    const { letterId } = await run('human_inbox_send', decision('Empty the returns box?'), sid);
+    const text = 'Emptied the box. It fills again on the next round.';
     await run('human_inbox_reply', { letter: letterId, text }, sid);
     await expect(run('human_inbox_reply', { letter: letterId, text: `${text} ` }, sid)).rejects.toThrow(/duplicate_reply/);
     const res = await post(`/human-inbox/${letterId}/reply`, { text }, sid);
     expect(res.status).toBe(409);
     expect((await res.json() as { error?: { code?: string } }).error?.code).toBe('duplicate_reply');
     await expect(handleHumanInboxRelayAction('reply', { id: letterId, text })).rejects.toMatchObject({ status: 409, code: 'duplicate_reply' });
-    await run('human_inbox_reply', { letter: letterId, text: 'One more thing: the old logs went too.' }, sid);
+    await run('human_inbox_reply', { letter: letterId, text: 'One more thing: the old labels went too.' }, sid);
     // An internal caller (an away fold, a plugin's reply) opts out of the check.
     await agentReply(letterId, { text: 'Same line' });
     await agentReply(letterId, { text: 'Same line' });

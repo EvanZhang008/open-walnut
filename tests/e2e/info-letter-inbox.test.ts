@@ -1,7 +1,7 @@
 /**
- * An info letter enters the inbox only when it is a report the user asked for. On 2026-11-20 a
- * plugin's "Chat app: 1 new (0 mentions, 1 DM)" letter landed there unrequested. The rule
- * (src/core/human-inbox/info-letter-rule.ts), against a real server:
+ * An info letter enters the inbox only when it is a report the user asked for, so routine counts
+ * from a plugin do not fill it. The rule (src/core/human-inbox/info-letter-rule.ts), against a
+ * real server:
  *
  *   - a plugin's letter with no actions becomes a notice of the plugin, the call still succeeds,
  *     and the inbox list never shows it; a newer count replaces the last notice;
@@ -78,7 +78,7 @@ describe('a plugin\'s letter with no actions', () => {
   it('becomes a notice of the plugin; the inbox never shows it; a newer count replaces it', async () => {
     const chat = pluginApi('chat-app')
     const task = (await addTask({ title: 'Chat follow-ups' })).task
-    const first = await chat.letters.send({ subject: 'Chat app: 1 new (0 mentions, 1 DM)', markdown: 'One new direct message from Avery.', taskRefs: [task.id] })
+    const first = await chat.letters.send({ subject: 'Chat app: 1 new (0 mentions, 1 DM)', markdown: 'One new direct message from Alice.', taskRefs: [task.id] })
     expect(first).toMatchObject({ letterId: '', outcome: 'notice' })
     expect(first.noticeId).toMatch(/^notif-/)
     expect(await inboxSubjects()).not.toContain('Chat app: 1 new (0 mentions, 1 DM)')
@@ -86,7 +86,7 @@ describe('a plugin\'s letter with no actions', () => {
     const feed = (await notices()).filter((n) => n.dedupKey.startsWith('plugin:chat-app:letter:'))
     expect(feed).toHaveLength(1)
     // Same subject and preview as the letter; a tap opens the task it named.
-    expect(feed[0]).toMatchObject({ kind: 'skill', title: 'Chat app: 1 new (0 mentions, 1 DM)', body: 'One new direct message from Avery.', taskId: task.id })
+    expect(feed[0]).toMatchObject({ kind: 'skill', title: 'Chat app: 1 new (0 mentions, 1 DM)', body: 'One new direct message from Alice.', taskId: task.id })
 
     await chat.letters.send({ subject: 'Chat app: 3 new (1 mentions, 2 DM)', markdown: 'Three new messages.' })
     const after = (await notices()).filter((n) => n.dedupKey.startsWith('plugin:chat-app:letter:'))
@@ -108,23 +108,23 @@ describe('a plugin\'s letter with no actions', () => {
 
 describe('a session\'s info letter', () => {
   it('is refused with info_not_inbox unless the user asked for it', async () => {
-    const worker = (await addTask({ title: 'Build cache cleanup' })).task
+    const worker = (await addTask({ title: 'Garden seed list' })).task
     await createSessionRecord('s-info-worker', worker.id, '', WALNUT_HOME)
-    const res = await post({ subject: 'Progress: cache cleanup half done', type: 'info', markdown: 'Halfway there.' }, 's-info-worker')
+    const res = await post({ subject: 'Progress: seed list half done', type: 'info', markdown: 'Halfway there.' }, 's-info-worker')
     expect(res.status).toBe(409)
     const body = await res.json() as { error: { code: string; message: string } }
     expect(body.error.code).toBe('info_not_inbox')
     expect(body.error.message).toMatch(/only for a report the user asked for[\s\S]*thread or note[\s\S]*user_asked:true/)
     // The op answers the same refusal to the session.
-    await expect(run('human_inbox_send', { subject: 'Progress: cache cleanup', type: 'info', markdown: 'Halfway.' }, 's-info-worker')).rejects.toThrow(/user_asked:true/)
-    expect(await inboxSubjects()).not.toContain('Progress: cache cleanup half done')
+    await expect(run('human_inbox_send', { subject: 'Progress: seed list', type: 'info', markdown: 'Halfway.' }, 's-info-worker')).rejects.toThrow(/user_asked:true/)
+    expect(await inboxSubjects()).not.toContain('Progress: seed list half done')
 
     // The report the user asked for lands, as a scheduled digest task sends it each day.
     const digest = (await addTask({ title: 'Daily digest (scheduled)' })).task
     await createSessionRecord('s-info-digest', digest.id, '', WALNUT_HOME)
-    const sent = await run('human_inbox_send', { subject: 'Daily digest 11-20', type: 'info', html: '<p>Today: three stories.</p>', text: 'Three stories', user_asked: true }, 's-info-digest')
+    const sent = await run('human_inbox_send', { subject: 'Daily digest 01-01', type: 'info', html: '<p>Today: three stories.</p>', text: 'Three stories', user_asked: true }, 's-info-digest')
     expect(sent.letterId).toMatch(/^lt-/)
-    expect(await inboxSubjects()).toContain('Daily digest 11-20')
+    expect(await inboxSubjects()).toContain('Daily digest 01-01')
   })
 
   it('types other than info are unchanged', async () => {
@@ -166,7 +166,7 @@ describe('a script\'s info letter (no session)', () => {
     // A retry of the same words is that notice again, not a second toast.
     const again = await (await post({ subject: 'Disk low: 9 GB free', type: 'info', markdown: 'The data disk has 9 GB free.' })).json() as { notice: { id: string } }
     expect(again.notice.id).toBe(body.notice.id)
-    // A script's letter that needs him (a review) is a letter, with the outcome named.
+    // A script's letter that needs the user (a review) is a letter, with the outcome named.
     const review = await post({ subject: 'Backup restore test failed', type: 'review', markdown: 'See the log.' })
     expect(review.status).toBe(201)
     expect(await review.json()).toMatchObject({ outcome: 'letter', id: expect.stringMatching(/^lt-/) })

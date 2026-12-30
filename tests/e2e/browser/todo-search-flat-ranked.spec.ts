@@ -1,11 +1,11 @@
 /**
- * Home search is ONE flat ranked list whose literal hits never get replaced
- * (user report 2026-09-23): typing a short token showed the exact title match at
- * once, then the server pass arrived with ~24 loose semantic rows, the list was
- * regrouped by tier and project, and the one row the user wanted was buried.
+ * Home search is ONE flat ranked list whose literal hits never get replaced:
+ * a short token shows the exact title match at once, and the loose semantic rows
+ * of the later server pass must not regroup the list by tier and project, because
+ * that would bury the exact match.
  *
  * Contract pinned here, with the server lane answering LATE (held until the quick
- * state has been read, then released) so the reported timing actually happens:
+ * state has been read, then released) so the late-answer timing actually happens:
  *   - literal hits lead, and the same DOM rows survive the server pass;
  *   - server hits whose snippet shows the query append after them; the rest
  *     (semantic look-alikes) fold into "Related (N)";
@@ -158,7 +158,7 @@ test('literal hits lead and survive the server pass; loose hits fold into Relate
 
 test('with no literal or strong hit, the loose hits are the answer and show directly', async ({ page, request }) => {
   const token = `zv${Date.now().toString(36).slice(-5)}`;
-  const onlyStrong = await createTask(request, `Anchorage paperwork ${Date.now()}`);
+  const onlyStrong = await createTask(request, `Lighthouse model ${Date.now()}`);
   const weak = await Promise.all(Array.from({ length: 3 }, (_, i) => createTask(request, `Faint echo ${i} ${Date.now()}`)));
 
   await isolateUiPrefs(page);

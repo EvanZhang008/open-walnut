@@ -1,12 +1,12 @@
 /**
- * An agent reads the inbox the way the user does (2026-10-27: Main could not read a letter by id
- * to pass its options on): human_inbox_list, human_inbox_get and human_inbox_mark against a real
- * server. Answering a plugin's letter (an approval of a step outside Walnut) stays the user's.
+ * An agent reads the inbox the way the user does, so it can read a letter by id and pass its
+ * options on: human_inbox_list, human_inbox_get and human_inbox_mark against a real server.
+ * Answering a plugin's letter (an approval of a step outside Walnut) stays the user's.
  *
- * 2026-10-29 (the org reflection): a task answering for the user quotes the user's words, and an
- * answer approving a step that is hard to undo or leaves Walnut needs words that name it (Main had
- * taken a general cleanup request as approval of a history rewrite and an npm unpublish); a decision letter
- * nobody needs any more is settled with a reason, and a completed task settles its own.
+ * A task answering for the user quotes the user's words, and an answer approving a step that is
+ * hard to undo or leaves Walnut needs words that name it (a general request approves no history
+ * rewrite or npm unpublish); a decision letter nobody needs any more is settled with a reason,
+ * and a completed task settles its own.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import fs from 'node:fs/promises';
@@ -146,24 +146,24 @@ describe('the inbox, read by an agent', () => {
     expect((await run('human_inbox_get', { id: ask.id })).letter.answered).toMatchObject({ actionId: 'yes', by: { sessionId: 'some-session' } });
   });
 
-  it('the 10-29 replay: one vague line never approves a history rewrite or an unpublish', async () => {
+  it('one vague line never approves a history rewrite or an unpublish', async () => {
     const audit = await sendLetter({
-      subject: 'Public leak audit: A to H', type: 'action_required', markdown: 'Decide each item',
+      subject: 'Seed list review: A to H', type: 'action_required', markdown: 'Decide each item',
       actions: [
-        { id: 'all_recommended', label: '\u5168\u6309\u63a8\u8350', description: 'A no rewrite, B delete the screenshot, E deprecate' },
+        { id: 'all_recommended', label: '\u6bcf\u6837\u90fd\u79cd', description: 'A no rewrite, B delete the seed list, E deprecate' },
         { id: 'reply_each', label: 'I reply item by item' },
       ],
-      sender: { sessionId: 's-audit', taskId: 't-audit', host: 'local' },
+      sender: { sessionId: 's-seeds', taskId: 't-seeds', host: 'local' },
     });
     const history = await sendLetter({
-      subject: '103 commits carry the work email', type: 'action_required', markdown: 'Rewrite?',
+      subject: '12 commits carry the old garden name', type: 'action_required', markdown: 'Rewrite?',
       actions: [{ id: 'keep', label: 'Keep as is (recommended)' }, { id: 'rewrite-plan', label: 'Rewrite history, plan first' }],
       sender: { sessionId: 's-hist', taskId: 't-hist', host: 'local' },
     });
-    // What Main sent on 10-29: a text reply approving a rewrite, unpublish and deletes, on words that named none of them.
+    // A text reply approving a rewrite, unpublish and deletes is refused when the quoted words name none of them.
     await expect(run('human_inbox_answer', {
-      id: audit.id, user_words: 'clear everything about me',
-      text: 'Rewrite the history, unpublish the npm versions we can, delete the old deploys.',
+      id: audit.id, user_words: 'tidy up the seed list',
+      text: 'Rewrite the history, unpublish the npm versions we can, delete the old seed lists.',
     }, 'main-session')).rejects.toThrow(/human-approval-required[\s\S]*rewriting git history[\s\S]*unpublishing[\s\S]*deleting/);
     await expect(run('human_inbox_answer', { id: history.id, action_id: 'rewrite-plan', user_words: 'clear it' }, 'main-session'))
       .rejects.toThrow(/human-approval-required/);
@@ -172,48 +172,48 @@ describe('the inbox, read by an agent', () => {
     // Words that name the step, or the option itself, go through; a plain option needs only the words.
     await run('human_inbox_answer', { id: history.id, action_id: 'keep', user_words: 'no need to rewrite history' }, 'main-session');
     expect((await getLetter(history.id))!.answered).toMatchObject({ actionId: 'keep', by: { userWords: 'no need to rewrite history' } });
-    // "All as recommended" does not name the delete and the deprecate the recommendation holds.
-    await expect(run('human_inbox_answer', { id: audit.id, action_id: 'all_recommended', user_words: '\u5168\u6309\u63a8\u8350\u5427' }, 'main-session'))
+    // "Plant a row of each" repeats the label but does not name the delete and the deprecate the option holds.
+    await expect(run('human_inbox_answer', { id: audit.id, action_id: 'all_recommended', user_words: '\u6bcf\u6837\u90fd\u79cd\u4e00\u6392' }, 'main-session'))
       .rejects.toThrow(/human-approval-required/);
-    await run('human_inbox_answer', { id: audit.id, action_id: 'all_recommended', user_words: 'all as recommended: delete the screenshot, deprecate E' }, 'main-session');
+    await run('human_inbox_answer', { id: audit.id, action_id: 'all_recommended', user_words: 'use them all: delete the seed list, deprecate E' }, 'main-session');
     expect((await getLetter(audit.id))!.answered?.actionId).toBe('all_recommended');
     // The relay path a replica uses meets the same rule.
     const third = await sendLetter({
-      subject: 'Unpublish 0.6.19?', type: 'action_required', markdown: 'x', actions: [{ id: 'go', label: 'Unpublish it' }],
+      subject: 'Unpublish 1.2.3?', type: 'action_required', markdown: 'x', actions: [{ id: 'go', label: 'Unpublish it' }],
       sender: { sessionId: 's-3x', taskId: 't-3x', host: 'local' },
     });
     await expect(handleHumanInboxRelayAction('answer', { id: third.id, actionId: 'go', callerSid: 'main-session', userWords: 'ok' })).rejects.toMatchObject({ status: 403 });
-    await handleHumanInboxRelayAction('answer', { id: third.id, actionId: 'go', callerSid: 'main-session', userWords: 'yes unpublish 0.6.19' });
-    expect((await getLetter(third.id))!.answered?.by?.userWords).toBe('yes unpublish 0.6.19');
+    await handleHumanInboxRelayAction('answer', { id: third.id, actionId: 'go', callerSid: 'main-session', userWords: 'yes unpublish 1.2.3' });
+    expect((await getLetter(third.id))!.answered?.by?.userWords).toBe('yes unpublish 1.2.3');
   });
 
   it('a decision letter nobody needs is settled with its reason; a completed task settles its own', async () => {
     const blocked = await sendLetter({
-      subject: 'Upload blocked: accept the agreement', type: 'action_required', markdown: 'x', actions: [{ id: 'accepted', label: 'Accepted' }],
-      sender: { sessionId: 's-tf', taskId: 't-tf', host: 'local' },
+      subject: 'Oven timer waiting: choose a ring', type: 'action_required', markdown: 'x', actions: [{ id: 'chosen', label: 'Chosen' }],
+      sender: { sessionId: 's-oven', taskId: 't-oven', host: 'local' },
     });
-    await expect(run('human_inbox_mark', { id: blocked.id, settled: '  ' }, 's-tf')).rejects.toThrow();
-    const out = await run('human_inbox_mark', { id: blocked.id, settled: 'The agreement was accepted; build 140 uploaded' }, 's-tf');
-    expect(out.letter).toMatchObject({ archived: true, settled: { reason: 'The agreement was accepted; build 140 uploaded' } });
+    await expect(run('human_inbox_mark', { id: blocked.id, settled: '  ' }, 's-oven')).rejects.toThrow();
+    const out = await run('human_inbox_mark', { id: blocked.id, settled: 'The ring was chosen; the oven timer works' }, 's-oven');
+    expect(out.letter).toMatchObject({ archived: true, settled: { reason: 'The ring was chosen; the oven timer works' } });
     const stored = (await getLetter(blocked.id))!;
     expect(stored.archivedReason).toBe('settled');
     expect((await run('human_inbox_list', {})).letters.map((l: { id: string }) => l.id)).not.toContain(blocked.id);
 
     // Completing the task settles its open decision letter, whoever completes it.
-    const task = await addTask({ title: 'Ship build 141' });
+    const task = await addTask({ title: 'Repaint the shed' });
     const ask = await sendLetter({
-      subject: 'Accept the agreement', type: 'action_required', markdown: 'x', actions: [{ id: 'ok', label: 'Done' }],
-      sender: { sessionId: 's-141', taskId: task.task.id, host: 'local' },
+      subject: 'Choose the paint', type: 'action_required', markdown: 'x', actions: [{ id: 'ok', label: 'Done' }],
+      sender: { sessionId: 's-shed', taskId: task.task.id, host: 'local' },
     });
     const other = await sendLetter({
       subject: 'Pinned ask', type: 'action_required', markdown: 'x', actions: [{ id: 'ok', label: 'Done' }], pin: true,
-      sender: { sessionId: 's-141', taskId: task.task.id, host: 'local' },
+      sender: { sessionId: 's-shed', taskId: task.task.id, host: 'local' },
     });
     await completeTask(task.task.id);
     let got = await getLetter(ask.id);
     for (let i = 0; i < 100 && !got?.archived; i++) { await new Promise((r) => setTimeout(r, 20)); got = await getLetter(ask.id); }
     expect(got).toMatchObject({ archived: true, archivedReason: 'settled' });
-    expect(got!.settled!.reason).toMatch(/Ship build 141.*completed/);
+    expect(got!.settled!.reason).toMatch(/Repaint the shed.*completed/);
     expect((await getLetter(other.id))!.archived).toBe(false);
   });
 });

@@ -1,12 +1,12 @@
 /**
  * Search and the filter chips (spec 5.7, D11; checklist C21, C56).
  *
- * REGRESSION origin (2026-08-09): task search left out tasks with a future start
- * date. The Date filter DEFAULTS to Available now, which hides any task whose
- * start date is still in the future, so a deferred task was unfindable by its
- * exact title.
+ * Task search must include tasks with a future start date. The Date filter
+ * DEFAULTS to Available now, which hides any task whose start date is still in
+ * the future, so without a bypass a deferred task is unfindable by its exact
+ * title.
  *
- * The rule now: search honors every chip the user ADDED and bypasses only the
+ * The rule: search honors every chip the user ADDED and bypasses only the
  * defaults nobody chose (Status open, Date Available now). The filter row stays
  * fully opaque while searching, says `Search uses these filters`, counts the
  * search hits, and carries `Include Complete (N)` while Status is the default.
@@ -40,7 +40,7 @@ async function boot(page: Page, baseURL: string, quickViews = true, wide = false
     } catch { /* ignore */ }
   }, [quickViews, wide] as const);
   // The narrow side-list width (25%, the default beside a session): alone on Home's row an
-  // undragged panel now grows to a readable list (d670f86000), and these toolbar checks need it narrow.
+  // undragged panel grows to a readable list, and these toolbar checks need it narrow.
   if (!wide) await pinTaskPanelWidth(page, 25);
   await openHome(page, baseURL, 90_000);
   await expect(displayButton(page)).toBeVisible();
@@ -76,8 +76,8 @@ test('search finds a future-start task that the Now date filter hides', async ({
 });
 
 test('a search still running keeps the typed words the width they have when it ends', async ({ page, baseURL }) => {
-  // 2026-11-24: beside the keys the busy ring left the words 50 px in this narrow panel while the
-  // search ran, 74 px once it ended. It now takes the field's icon slot (SearchField).
+  // The busy ring takes the field's icon slot (SearchField): beside the keys it would narrow the
+  // typed words in this panel while the search runs.
   let release: () => void = () => {};
   const held = new Promise<void>((r) => { release = r; });
   await page.route('**/api/search?**', async (route) => { await held; await route.continue(); });
@@ -168,8 +168,8 @@ test('with the tab bar hidden, Include Complete lives in the filter row (C56)', 
   await expect(page.locator('.todo-section-tabs')).toHaveCount(0);
 });
 
-// 2026-11-22 proof video: the empty answer's Clear search brought the list back but left the
-// typed text in the field (the bar keeps its own draft), so the field and the list disagreed.
+// The empty answer's Clear search must empty the field as well as bring the list back: the bar
+// keeps its own draft, so otherwise the field and the list disagree.
 test('the no-match state says so and its Clear search empties the field', async ({ page, baseURL }) => {
   await boot(page, baseURL!);
   await search(page, 'zzqqxx-no-such-task');

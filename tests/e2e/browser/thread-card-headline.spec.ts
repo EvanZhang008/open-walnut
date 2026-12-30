@@ -1,26 +1,26 @@
 /**
  * Every thread card starts with its name and one line under it (experiment
  * threads_conversation_status; web/src/components/org/thread-tldr.ts headTldrOf, questionSaysTitle).
- * Each card must always have both. Seen on 2026-12-18 on a thread a task below opened, waiting on a
- * decision, its title its ask: the head drew the title and no line, its decision box drew the title
- * again as its question, and its first box read "Needs you" glued to "<task> opened this".
+ * Each card must always have both. The hard case is a thread a task below opened, waiting on a
+ * decision, its title its ask: the head must still draw a line, its decision box must not repeat the
+ * title as its question, and "Needs you" must not be glued to "<task> opened this" in its first box.
  *
  * On the Threads page (a lead's own card and a thread of its task below) and on a task's own Threads
- * tab beside its chat (its own cards and one of its task below), each card of his shape (title = ask, a long opener, a long summary) and one with
+ * tab beside its chat (its own cards and one of its task below), each card of this shape (title = ask, a long opener, a long summary) and one with
  * its own `latest`:
- * and threads he opened (his first message: with its own latest, with a summary, with neither; with a latest
+ * and threads the user opened (the user's first message: with its own latest, with a summary, with neither; with a latest
  * older than its summary, which gives way to it as the folded row's does; with a latest that is its title):
  *  1. its head draws the title and a line that is not empty and not the title (`latest` when it has one); a
- *     thread whose only words besides its title are its messages (an opener, his message, an answer) draws no
- *     line (2026-12-19, QA on his data: 10 closed cards read a reply word for word under the title);
- *  2. the title's words are drawn once on the card, his own message bubble aside (the decision box asks
+ *     thread whose only words besides its title are its messages (an opener, a user message, an answer) draws no
+ *     line (a closed card must not read a reply word for word under the title);
+ *  2. the title's words are drawn once on the card, the user's own message bubble aside (the decision box asks
  *     nothing the head says);
  *  3. every conversation status word has room after it before the words beside it, measured in pixels by a
  *     Range to the next text in its box, in a decision box and a normal one (0 fails);
- *  4. every folded row (folded by its word at the start, a closed card, one folded by his \u00d7) draws its line
- *     from the thread's data, never the title; a row he folds shows the head's line;
- *  5. in Closed, the rows that keep no words of their own (2026-12-18, QA: 44 of his cards there drew only
- *     their name): a merge's record and the pointer a move leaves, each of a thread he opened, draw the
+ *  4. every folded row (folded by its word at the start, a closed card, one folded by the user's \u00d7) draws its line
+ *     from the thread's data, never the title; a row the user folds shows the head's line;
+ *  5. in Closed, the rows that keep no words of their own (they must not draw only
+ *     their name): a merge's record and the pointer a move leaves, each of a thread the user opened, draw the
  *     line of the thread they went into (`went`, src/core/org/thread-went-words.ts), folded and open.
  *  6. threads a task opened whose first post starts with the title (a bold line, a heading, the title in capitals
  *     with a mark), answered, pending and closed (2026-12-18, QA on his data): the title is one leaf on the card,
@@ -127,15 +127,15 @@ test.beforeAll(async ({ request }) => {
   for (const id of [ids.lead, ids.below, ids.task, ids.taskBelow]) await send(request, 'patch', `/api/tasks/${id}`, { threads_on: true })
   const now = Date.now()
   const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
-  // His shape: a thread the task opened, waiting on his decision, its title its ask, a long opener and a long summary.
+  // The base shape: a thread the task opened, waiting on a decision, its title its ask, a long opener and a long summary.
   // Request data (numbers and named replies, as conversation-status.spec.ts stores them): without it no box draws a
-  // status word, and a gap check over none passes on nothing (QA 12-18 05:10Z).
+  // status word, and a gap check over none passes on nothing.
   const reply = (name: string, when: string, text: string, more: Record<string, unknown> = {}) => ({ name, at: when, filedAt: when, kind: 'answer', text, from: 'answer', ...more })
-  // His earlier question on it, answered and read, so its decision box and his box each say a status.
+  // An earlier user question on it, answered and read, so its decision box and the user's box each say a status.
   const asked = (id: string, min: number) => ({ id: `tm-${id.slice(3)}0`, at: at(min + 8), text: 'How long is the bed?', via: 'chat', readAt: at(min + 5), answer: { at: at(min + 6), text: 'Four metres by one.' }, req: 1, round: 'A', replies: [reply('A1', at(min + 6), 'Four metres by one.', { acted: { at: at(min + 5), how: 'ack' } })] })
   const shape = (id: string, title: string, min: number, extra: Record<string, unknown> = {}) => ({
     id, title, titled: true, state: 'needs', ask: title, createdAt: at(min + 10), updatedAt: at(min), needsAt: at(min), reply: SUMMARY, replyAt: at(min), tno: 1,
-    opener: { text: OPENER, at: at(min + 10), from: 'node', by: 'agent' }, messages: [asked(id, min)], user_kind: 'user_own', user_kind_why: 'It spends his own money.', ...extra,
+    opener: { text: OPENER, at: at(min + 10), from: 'node', by: 'agent' }, messages: [asked(id, min)], user_kind: 'user_own', user_kind_why: 'It picks the shed colour.', ...extra,
   })
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   const shedThreads: unknown[] = []

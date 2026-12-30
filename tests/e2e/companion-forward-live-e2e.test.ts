@@ -407,12 +407,12 @@ describe.skipIf(!liveWallsAvailable())('one request path on the companion (real 
     expect(queuedOps()).toEqual([])
   }, 60_000)
 
-  // 2026-11-05: the user answered a letter by voice on the phone while the Mac was away; the
-  // companion could only relay and answered 503, and the reply reached the Mac 1h45m later.
-  // Now it is kept in the companion's journal (`inbox-reply`) and the Mac drains it once.
+  // A letter can be answered on the phone while the Mac is away. A companion that could only
+  // relay would answer 503 and delay the reply, so the reply is kept in the companion's
+  // journal (`inbox-reply`) and the Mac drains it once.
   let letterId = ''
   let pictureName = ''
-  const REPLY = 'Is the questionnaire required to keep the policy?'
+  const REPLY = 'Is the seed list required to water the beds?'
   const REPLY_ID = 'rp-live-away-reply-1'
   const fileHolds = (dir: string, needle: string): boolean => {
     let names: fs.Dirent[]
@@ -449,9 +449,9 @@ describe.skipIf(!liveWallsAvailable())('one request path on the companion (real 
       await page.getByRole('button', { name: /^Notifications/ }).click()
       const center = page.locator('.notification-panel')
       await center.locator('.nfc-rail-btn').filter({ hasText: 'Inbox' }).click()
-      await center.locator('.hib-row').filter({ hasText: 'Policy renewal' }).locator('.hib-subject').click()
+      await center.locator('.hib-row').filter({ hasText: 'Shelf labels' }).locator('.hib-subject').click()
       const reader = page.locator('.hib-reader')
-      await see(reader.locator('.hib-reader-subject')).toHaveText('Policy renewal: approve two replies', { timeout: 30_000 })
+      await see(reader.locator('.hib-reader-subject')).toHaveText('Shelf labels: approve two replies', { timeout: 30_000 })
       await steps(reader)
       await page.waitForTimeout(1_500)
       await ctx.close()
@@ -459,7 +459,7 @@ describe.skipIf(!liveWallsAvailable())('one request path on the companion (real 
   }
 
   it('a letter the Mac sent is in the companion\'s copy', async () => {
-    const sent = await mac('/api/v1/human-inbox', { method: 'POST', body: JSON.stringify({ subject: 'Policy renewal: approve two replies', type: 'review', markdown: '# Renewal\nTwo replies to approve.' }) })
+    const sent = await mac('/api/v1/human-inbox', { method: 'POST', body: JSON.stringify({ subject: 'Shelf labels: approve two replies', type: 'review', markdown: '# Labels\nTwo replies to approve.' }) })
     expect(sent.status, JSON.stringify(sent.json)).toBeLessThan(300)
     letterId = sent.json.id as string
     await waitFor(() => fileHolds(companion.data, letterId), 90_000, 'the letter in the companion\'s copy')

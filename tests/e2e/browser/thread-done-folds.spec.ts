@@ -1,5 +1,5 @@
 /**
- * What he is done with does not stay open (web/src/components/org/drawn-open.ts). On 2026-12-28 grey Requests were seen to stand
+ * What he is done with does not stay open (web/src/components/org/drawn-open.ts). Grey Requests must not stand
  * open after Clear all. A finished Request folds without a further press, even one opened by hand, and has a button that folds it.
  * Both looks of the card, at 1568 and 390 px, made-up garden threads:
  *  1. Clear all folds every one: opened by hand, by Expand all, handled just now.
@@ -45,7 +45,7 @@ const ASK = 'Which day do we empty the barrel?', CHOICES = [{ id: 'o1', label: '
 /** One Request, all of it handled, and then a decision asked in it. */
 const waits = (run: number) => {
   const id = `tm-0fb${run}70000010`, said = (k: number, min: number, more: object) => ({ id: `rp-0fb${run}700000${k}`, name: `A${k}`, at: ago(min), filedAt: ago(min), placed: true, ...more })
-  return { ...cardBase(STAMP, ID(run, 7), 'The barrel', 'needs', 5), ask: ASK, askId: `ask-0fb${run}`, needsAt: ago(6), reply: 'The barrel is full.', replyAt: ago(6), options: CHOICES, user_kind: 'user_own', user_kind_why: 'Only you know when you are at home', messages: [
+  return { ...cardBase(STAMP, ID(run, 7), 'The barrel', 'needs', 5), ask: ASK, askId: `ask-0fb${run}`, needsAt: ago(6), reply: 'The barrel is full.', replyAt: ago(6), options: CHOICES, user_kind: 'user_own', user_kind_why: 'Only you can pick the day for the barrel', messages: [
     { id, at: ago(50), text: 'Please look at the barrel.', asks: 'The barrel', via: 'chat', by: 'human', ownAnswer: true, req: 1, round: 'A', readAt: ago(20), replies: [
       ...[1, 2, 3].map((k) => said(k, 48 - k, { kind: 'answer', from: 'answer', text: `Look ${k}: the barrel stands on its bricks.`, acted: { how: 'ack', at: ago(30) } })),
       said(4, 6, { kind: 'ask', from: 'ask', text: 'The barrel is full.', ask: ASK, askId: `ask-0fb${run}`, options: CHOICES.map((o) => o.label) })] }] }
@@ -123,7 +123,7 @@ for (const [run, [w, light]] of RUNS.entries()) {
     expect(await moved(page, [fourth], async () => { await ack.click(); await expect(fourth).toContainText('Acknowledged') }), 'his press moves nothing').toEqual([0])
     expect(await jobs(page, run)).toEqual(UNREAD)
     await expandAll(page, run, light)
-    // Out of his sight: open as he left it, and the card he reads by then stands still (2026-12-29: it folded and opened again, and took him 3,913 px down).
+    // Out of his sight: open as he left it, and the card he reads by then stands still (folding and opening again would move the page under him).
     const open = (await jobs(page, run)).sort()
     const next = card(page, run, 2)
     await next.evaluate((el) => el.scrollIntoView({ block: 'start' }))
@@ -175,7 +175,7 @@ for (const [run, [w, light]] of RUNS.entries()) {
     const stands = () => one.locator('[data-message], [data-testid="org-request-response"]').evaluateAll((all) => all.flatMap((x) => /Follow-up \d|Reply \d(?: part \d)?/.exec(x.textContent ?? '')?.[0] ?? []))
     await shot(page, one, `done-side-${look.replace(' ', '-')}`)
     await expect(key).toHaveCount(1)
-    // A folded row is one line at every width, whatever is in it (2026-12-28: his three replies stood whole at its end, eight lines).
+    // A folded row is one line at every width, whatever is in it (several replies must not stand whole at its end).
     if (!light) expect(await page.locator('[data-testid="org-request-read"][aria-expanded="false"]').evaluateAll((all) => all.filter((x) => x.getBoundingClientRect().height > 46 || [...x.children].some((c) => c.getBoundingClientRect().height > 26)).map((x) => x.textContent))).toEqual([])
     if (!light) expect(await key.evaluate((el) => el.getBoundingClientRect().top - el.closest('[data-testid="org-thread-entry"]')!.querySelector('.org-request-title')!.getBoundingClientRect().bottom), 'the line stands right under the name').toBeLessThanOrEqual(8)
     expect(await stands()).toEqual(['Follow-up 6', 'Reply 6'])
@@ -217,7 +217,7 @@ for (const [run, [w, light]] of RUNS.entries()) {
     await framesDrawn(page, 10)
     await shot(page, one, `done-asks-${look.replace(' ', '-')}-chose`)
     await expect(one.getByText('Needs you').filter({ visible: true })).toHaveCount(0)
-    // 2026-12-29: it stood open whenever he came back to the page, till a reload.
+    // Coming back to the page must fold it too, without a reload.
     for (const to of ['hidden', 'visible']) { await page.evaluate((v) => { Object.defineProperty(document, 'visibilityState', { value: v, configurable: true }); document.dispatchEvent(new Event('visibilitychange')) }, to); await framesDrawn(page, 30) }
     // As after a reload: nothing of it asks him, so it is in its own group further down, folded.
     await expect(card(page, run, 0)).toBeVisible()

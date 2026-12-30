@@ -51,10 +51,10 @@ const NEW_SID_2 = '22222222-3333-4444-8555-666666666602'
 /** Sessions the companion's copy holds: one on the asking host under another task, one on another host. */
 const KNOWN_SID = '22222222-3333-4444-8555-666666666603'
 const OTHER_HOST_SID = '22222222-3333-4444-8555-666666666604'
-const KEPT_TITLE = 'Appraise the marina lease'
+const KEPT_TITLE = 'Repaint the lighthouse model'
 const OPEN_TITLE = 'Tidy the acme docs'
 const DETAIL = 'git push origin main (2 commits)'
-const WHY = 'The lease summary is ready to publish.'
+const WHY = 'The seed list is ready to publish.'
 
 let server: Server
 let port = 0
@@ -123,7 +123,7 @@ afterAll(async () => {
 
 describe('what the host\'s word does not reach', () => {
   it('a session the copy holds on another host, or under another task than the frame names, is refused; so is a word with no proof or no task', async () => {
-    const single = { what: 'Publish the lease summary', detail: DETAIL, single_use: true }
+    const single = { what: 'Publish the seed list', detail: DETAIL, single_use: true }
     // The copy places this session on another host: this host never names it, even with a verified proof.
     expect(await host.call('approval_request', single, { sid: OTHER_HOST_SID })).toMatchObject(NOT_TAKEN())
     // The copy holds this session under another task than the one the frame names.
@@ -142,7 +142,7 @@ describe('a kept-local task\'s session the copy lacks asks while the companion l
 
   it('the ask is made on the companion on the host\'s word, marked so in its record, and goes back as a host view', async () => {
     const r = await host.call('approval_request', {
-      what: 'Publish the lease summary', detail: DETAIL, single_use: true, why: WHY,
+      what: 'Publish the seed list', detail: DETAIL, single_use: true, why: WHY,
       // The folder is named after the kept task: on the host this alone made the call "about a kept task".
       cwd: `/home/user/work/${keptTaskId}/repo`, command: 'git push',
     })
@@ -221,7 +221,7 @@ describe('a kept-local task\'s session the copy lacks asks while the companion l
   }, 120_000)
 
   it('a plain ask of the same session is withdrawn by its token; the withdrawal is the host view too', async () => {
-    const r = await host.call('approval_request', { what: 'Send the lease note', why: WHY })
+    const r = await host.call('approval_request', { what: 'Send the shelf labels note', why: WHY })
     expect(r.ok, JSON.stringify(r)).toBe(true)
     expectHostViewOnly(r.result)
     expect((await asks()).find((a) => a.id === r.result!.approval.id)!.requester).toMatchObject({ hostWord: true, taskTitle: KEPT_TITLE })

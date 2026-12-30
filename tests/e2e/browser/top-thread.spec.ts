@@ -1,11 +1,11 @@
 /**
  * The first thread above the chat (experiment top_thread, web/src/components/org/TopThread.tsx).
- * There is one kind of item, the thread. On 2026-11-20 the top counted 1 while the Threads list had
- * 16: the top must draw one thread and say how many there are, and the list must show them all. The
+ * There is one kind of item, the thread. The top and the Threads list must agree on the count: the
+ * top must draw one thread and say how many there are, and the list must show them all. The
  * top can be hidden, and a button brings it back.
  *
- *  0. While the side bar shows those Threads, the top above the chat draws none of them again
- *     (since 2026-11-23); hiding the side bar brings the top back, showing it takes it away.
+ *  0. While the side bar shows those Threads, the top above the chat draws none of them again;
+ *     hiding the side bar brings the top back, showing it takes it away.
  *  1. A VP with five threads for him (two need him, three to read): above its chat the top shows
  *     "1 / 5", 5 being the header's count and the Threads list's, and its first card is the
  *     Threads list's first, one that needs him. › and ‹ step to the list's next one and back. Its
@@ -18,8 +18,8 @@
  *     (or a click on its title) opens it whole in the Threads view beside the chat, scrolled to and
  *     marked, and the top goes; back in the top it keeps its bound height. With the Threads
  *     in their groups (brief_off), the card's top, its title first, sits at the top of the pane,
- *     never its middle, also from the pane scrolled far down (2026-11-21, a review on his data:
- *     Show all landed mid-card, the title out of sight, once wholly above the view).
+ *     never its middle, also from the pane scrolled far down (landing mid-card would leave the
+ *     title out of sight above the view).
  *  4. A task with Threads on and a letter to answer, in a Home column: the letter (not a thread)
  *     still shows in the strip, the thread under it. The switch off: today's strip alone.
  *  5. With threads_layers on, a card above the chat whose thread hangs under another carries "Parent:
@@ -173,20 +173,20 @@ test.beforeAll(async ({ request }) => {
   ids.lead = (await post<{ task: { id: string } }>(request, '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(ids.lead)
   ids.leadSid = await startSession(request, ids.lead)
-  // Oldest first. What needs him is one group, the newest first whether he decides or reads (2026-12-23), so the two
+  // Oldest first. What needs him is one group, the newest first whether he decides or reads, so the two
   // that ask him are made last and lead the list.
   for (const title of ['Soil test', 'Seed order', 'Greenhouse vents']) ids.read.push(await readThread(request, ids.lead, `${title} ${STAMP}`))
-  for (const title of ['Trays or pots', 'Release the Mac app']) ids.needs.push(await needsThread(request, ids.lead, ids.leadSid, `${title} ${STAMP}`))
+  for (const title of ['Trays or pots', 'Repaint the shed']) ids.needs.push(await needsThread(request, ids.lead, ids.leadSid, `${title} ${STAMP}`))
 
   // A task with Threads on, a letter to answer and one thread to read.
-  ids.task = (await post<{ task: { id: string } }>(request, '/api/tasks', { title: `Lease terms ${STAMP}`, project: PROJECT, source: 'local' })).task.id
+  ids.task = (await post<{ task: { id: string } }>(request, '/api/tasks', { title: `Label terms ${STAMP}`, project: PROJECT, source: 'local' })).task.id
   made.push(ids.task)
   await patch(request, `/api/tasks/${ids.task}`, { threads_on: true })
-  ids.taskSid = await startSession(request, ids.task, `Lease ready ${STAMP}`)
-  ids.taskThread = await readThread(request, ids.task, `Lease draft ${STAMP}`)
+  ids.taskSid = await startSession(request, ids.task, `Label ready ${STAMP}`)
+  ids.taskThread = await readThread(request, ids.task, `Label draft ${STAMP}`)
   const sent = await request.post('/api/v1/human-inbox', {
     headers: { 'x-walnut-caller-sid': ids.taskSid },
-    data: { subject: `Sign the lease ${STAMP}?`, type: 'action_required', user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes', markdown: 'Pick one. Both choices were tested and cost the same; the work waits on this pick.', actions: [{ id: 'sign', label: 'Sign it' }, { id: 'wait', label: 'Not yet' }] },
+    data: { subject: `Sign the label ${STAMP}?`, type: 'action_required', user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes', markdown: 'Pick one. Both choices were tested and cost the same; the work waits on this pick.', actions: [{ id: 'sign', label: 'Sign it' }, { id: 'wait', label: 'Not yet' }] },
   })
   expect(sent.status(), await sent.text()).toBe(201)
   await expect.poll(async () => ((await (await request.get(`/api/tasks/${ids.task}`)).json()).task?.user_status?.actions ?? []).map((a: { kind: string }) => a.kind).join(','), { timeout: 60_000 }).toContain('letter')

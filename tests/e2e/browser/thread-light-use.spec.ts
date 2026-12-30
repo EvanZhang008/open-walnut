@@ -1,10 +1,10 @@
 /**
- * What a real use of the lighter thread card found (threads_light_card, 2026-12-28), on made-up threads, real server, real keys:
- *  1. He replies to one answer of a Request: the other, not read yet, keeps its black words, and so it is after a reload.
- *  2. He begins an answer of his own and picks an option: the option goes alone, and his words stay in their row, "Not sent".
- *  3. What he sends to the whole thread stands in the field's place, with its time; nothing moves; a reload has it once.
- *  4. By conversation has the thread he put aside under "Snoozed", folded, and counts none of it as his to read.
- *  5. A handled Request he has open gets an answer: it stands on the card's own ground again.
+ * What the lighter thread card must do in use (threads_light_card), on made-up threads, real server, real keys:
+ *  1. A reply to one answer of a Request: the other, not read yet, keeps its black words, and so it is after a reload.
+ *  2. An option picked with an answer begun in the field: the option goes alone, and the words stay in their row, "Not sent".
+ *  3. What is sent to the whole thread stands in the field's place, with its time; nothing moves; a reload has it once.
+ *  4. By conversation has a snoozed thread under "Snoozed", folded, and counts none of it as still to read.
+ *  5. A handled Request that is open gets an answer: it stands on the card's own ground again.
  *  6. The key goes to a question whose card goes on far below: with its options all in the view, a number picks.
  *  7. The line of a handled update of the agent's shows no marks of its look; a card with only that line has no empty band.
  */
@@ -49,7 +49,7 @@ const threads = () => [
 ]
 
 const made: string[] = []
-let lead = '', sid = '', bill = '', release: RestoreServerFlags | undefined
+let lead = '', sid = '', seeds = '', release: RestoreServerFlags | undefined
 test.describe.configure({ mode: 'default' })
 test.setTimeout(180_000)
 test.beforeAll(async ({ request: api }) => {
@@ -61,7 +61,7 @@ test.beforeAll(async ({ request: api }) => {
   made.push(lead)
   sid = await firstTurnOver(api, walnutHome, lead)
   writeLeadThreads(walnutHome, lead, threads())
-  bill = await nodeOpens(api, lead, { title: 'The water bill', text: '**The bill is 412.** It is 86 more than last month.', state: 'answered' })
+  seeds = await nodeOpens(api, lead, { title: 'The seed list', text: '**The list has 12 seeds.** It is 3 more than last spring.', state: 'answered' })
   await send(api, 'patch', `/api/tasks/${lead}`, { threads_only: true })
 })
 test.afterAll(async ({ request: api }) => { for (const x of [...made].reverse()) await removeTask(api, x).catch(() => {}); await release?.(api) })
@@ -114,13 +114,13 @@ test('an option goes alone; words he began for an answer of his own stay in thei
 })
 
 for (const width of [1510, 390]) test(`${width}: what he sends to the whole thread stands in the field's place`, async ({ page }) => {
-  const the = await start(page, width), foot = the('thread').getByTestId('org-thread-light-foot'), words = `Tell me the total at ${width}`
+  const the = await start(page, width), foot = the('thread').getByTestId('org-thread-light-foot'), words = `Tell me the colour at ${width}`
   await foot.scrollIntoViewIfNeeded()
   await key(foot, 'Reply to thread\u2026').click()
   await page.keyboard.type(words)
   await framesDrawn(page, 10)
   const next = the('thread').locator('xpath=following-sibling::*[1]'), still = [the('thread'), foot, key(foot, 'Acknowledge all 2'), ...(await next.count() ? [next] : [])]
-  expect(await moved(page, still, async () => { await page.keyboard.press('Enter'); await expect(foot.getByTestId('org-thread-box-reply-sent')).toContainText(/^You \u00b7 .*Tell me the total/) }), 'nothing moves').toEqual(still.map(() => 0))
+  expect(await moved(page, still, async () => { await page.keyboard.press('Enter'); await expect(foot.getByTestId('org-thread-box-reply-sent')).toContainText(/^You \u00b7 .*Tell me the colour/) }), 'nothing moves').toEqual(still.map(() => 0))
   await expect.poll(async () => (await row(page, 'thread')).messages.some((m) => m.text === words)).toBe(true)
   await framesDrawn(page, 30)
   await expect(the('thread').getByText(words), 'once, the server has it too').toHaveCount(1)
@@ -183,7 +183,7 @@ test('a number picks once every option is in the view, though the card goes on',
 
 test('the line of a handled update shows no marks, and no empty band stands over it', async ({ page }) => {
   await start(page)
-  const it = of(page, bill)
+  const it = of(page, seeds)
   await it.scrollIntoViewIfNeeded()
   await key(it, 'Acknowledge').first().click()
   await expect(key(it, 'Undo').first()).toBeVisible()
@@ -195,7 +195,7 @@ test('the line of a handled update shows no marks, and no empty band stands over
   if (await key(it, 'Show').count()) await key(it, 'Show').click()
   await expect(it.getByTestId('org-thread-handled')).toBeVisible()
   if (await it.getByTestId('org-thread-handled').getAttribute('aria-expanded') !== 'true') await it.getByTestId('org-thread-handled').click()
-  await expect(it).toContainText('The bill is 412.')
+  await expect(it).toContainText('The list has 12 seeds.')
   await expect(it).not.toContainText('**')
   await framesDrawn(page, 10)
   await shot(page, '9-1510')

@@ -1,11 +1,11 @@
 /**
- * The lighter thread card at a phone's width and at a desk's (threads_light_card), what stands around its Requests (2026-12-28, seen
- * on real cards), on made-up threads, real server:
+ * The lighter thread card at a phone's width and at a desk's (threads_light_card), what stands around its Requests,
+ * on made-up threads, real server:
  *  1. Every quiet line of a card, and the question in the head of a card of a task below, starts on the title's own edge.
  *  2. Three threads merged into it have no line on the card; "Nothing new from ..." is one line on a phone.
  *  3. A decision by itself, with no Request of his, stands in the card and in no box of its own, at both widths.
  *  4. "9 handled" stands in the line of the title it is beside, in the List and in By conversation.
- *  5. A decision that opens "Hello Mrs. Reed," says all its words in its box.
+ *  5. A decision that opens "Hello Mrs. Example," says all its words in its box: the period of "Mrs." ends no sentence.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags'
@@ -20,11 +20,11 @@ const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`, PROJECT =
 const FLAGS = { ...LIVE_THREADS_FLAGS, threads_request_response: true, threads_conversation_status: true, threads_time_view: true, threads_sweep: true, threads_light_card: true }
 const NOW = Date.now(), at = (min: number) => new Date(NOW - min * 60_000).toISOString(), DAY = 1440
 const id = (kind: string, n: number) => `${kind}-0f6d${STAMP.slice(-4).replace(/[^0-9a-f]/g, '0')}${String(n).padStart(4, '0')}`
-const N = { late: 1, update: 2, alone: 3, reed: 4, below: 5, belowAlone: 6 } as const
+const N = { late: 1, update: 2, alone: 3, letter: 4, below: 5, belowAlone: 6 } as const
 type Name = keyof typeof N
 const OPTIONS = ['Larch', 'Oak'], ASK = 'Which wood do we take?'
-const REED = 'Hello Mrs. Reed, the boards for the raised bed came this morning. Both kinds are dry.'
-const MERGED = ['The old bed by the kitchen wall and what is left of its frame', 'Where the boards of the summer are kept until the frost is over', 'Who cuts the lid for the cold frame, and when it is ready']
+const LETTER = 'Hello Mrs. Example, the boards for the lighthouse model are on the shelf. Both kinds are dry.'
+const MERGED = ['The old bed by the garden wall and what is left of its frame', 'Where the boards of the summer are kept until the frost is over', 'Who cuts the lid for the cold frame, and when it is ready']
 
 const base = (name: Name, title: string, more: object) => ({ id: id('th', N[name]), title, titled: true, by: 'agent', tno: 1, createdAt: at(9 * DAY), updatedAt: at(20), latest: 'Both kinds are in the shed', messages: [], state: 'answered', ...more })
 const asks = (n: number, min: number) => ({ state: 'needs', ask: ASK, askId: id('ak', n), needsAt: at(min), user_kind: 'user_own', user_kind_why: 'only he knows', options: OPTIONS.map((label, i) => ({ id: `o${i + 1}`, label })) })
@@ -37,7 +37,7 @@ const own = () => [
     messages: [his(1, 6 * DAY, 'Which wood lasts?', [question(100, 5 * DAY, 'Larch is cheaper. Oak lasts longer.')])] }),
   base('update', 'The shed', { opener: { id: id('rp', 200), text: 'The shed is swept.', at: at(3 * DAY), from: 'node', by: 'agent', req: 2, round: 'A', replies: Array.from({ length: 9 }, (_, i) => reply(201 + i, 2 * DAY - i * 60, `Shelf ${i + 1} is up.`, i < 8 ? READ : {})) } }),
   base('alone', 'The gate', { ...asks(3, 60), opener: { id: id('rp', 300), text: 'Both fit the gate.', at: at(60), from: 'node', by: 'agent', replies: [question(301, 60, 'Both fit the gate.')] } }),
-  base('reed', 'The letter to the neighbour', { ...asks(4, 50), latest: 'Hello Mrs.', messages: [his(4, 70, 'Write to the neighbour about the wood', [question(400, 50, REED)])] }),
+  base('letter', 'The note to the village library', { ...asks(4, 50), latest: 'Hello Mrs.', messages: [his(4, 70, 'Write to the library about the wood', [question(400, 50, LETTER)])] }),
 ]
 /** Two threads of a task below: his follow up there, sent from the lead's list, has its answer; and one that asks him. */
 const below = (lead: string) => [
@@ -126,7 +126,7 @@ for (const width of [1510, 390]) {
     if (phone) for (const name of ['below', 'belowAlone'] as const) expect((await box(of(name).locator('.org-thread-title').first())).height, name).toBeLessThan(30)
 
     // 5. All its words.
-    await expect(of('reed').locator('.org-thread-decision-words')).toHaveText(REED)
+    await expect(of('letter').locator('.org-thread-decision-words')).toHaveText(LETTER)
 
     // 4. In the line of its title, here and in By conversation.
     const inLine = async (card: Locator) => { const key = card.getByTestId('org-request-earlier'), a = await box(key), b = await box(card.locator('.org-request-head').first()); expect(Math.abs(a.y + a.height / 2 - b.y - b.height / 2), 'the middle of both').toBeLessThanOrEqual(3) }

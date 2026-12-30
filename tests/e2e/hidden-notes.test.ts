@@ -38,7 +38,7 @@ const AUTOMATION = { 'x-walnut-caller-kind': 'automation' }
 const FORWARDED = { 'x-walnut-origin': 'remote-http' }
 const NOTE = 'journal/Quiet week.md'
 // Words of the note's text: never in an answer to anyone but the person, never in an index after the hide.
-const SECRET = ['wombatlanternhidden', 'pangolinfjordprivate', 'Walked by the river alone']
+const SECRET = ['wombatlanternhidden', 'pangolinfjordprivate', 'Watered the seed trays twice']
 // Searched for (so the query string in the access log is this word, not one of the scanned ones).
 const SEARCH_WORD = 'tapirsearchmarker'
 const TEXT = [

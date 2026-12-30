@@ -1,18 +1,18 @@
 /**
- * A task's own ask lives on its thread: one card (src/core/org/thread-report-ask.ts). Seen
- * 2026-11-20 on a task with Threads on: its one thread read "Done" in the Threads pane while the
- * chat above held the task's ask card, still waiting for an answer, so one ask showed twice with
- * contradicting statuses.
+ * A task's own ask lives on its thread: one card (src/core/org/thread-report-ask.ts).
+ * With Threads on, a thread must not read "Done" in the Threads pane while the chat above holds the
+ * task's ask card, still waiting for an answer: one ask would show twice with contradicting
+ * statuses.
  *
  *   1. Threads pane open beside the chat: the thread card reads Needs you and IS the ask (its
  *      question, its own explanation above the choices, its words box) under what the task had answered there, one card of it in the pane;
  *      nothing reads Done.
- *      Its choices are buttons, the recommended one first and marked; no Acknowledge (it waits on him).
+ *      Its choices are buttons, the recommended one first and marked; no Acknowledge (it waits on the user).
  *   2. A choice clicked in the thread card: the answer reaches the task's session, filed under that
  *      thread, and the card is no ask any more.
- *   3. The task's own thread waiting on him with options of its own (thread_update options): the one
+ *   3. The task's own thread waiting on the user with options of its own (thread_update options): the one
  *      ask card's row (the choices, the box, Snooze), no Acknowledge; a needs write listing choices
- *      with none is refused 409; a click goes into the task's chat as his words, filed under it.
+ *      with none is refused 409; a click goes into the task's chat as the user's words, filed under it.
  * (A recommended choice must be clickable where it is shown, and Acknowledge is only for a thread
  * that needs no choice. The strip above the chat is redesigned on its own: this spec does not
  * judge it.)
@@ -68,24 +68,24 @@ test.beforeAll(async ({ request }) => {
   if (TEST_PORT === 3456) throw new Error('These checks write tasks and threads: run them on a test server, never production')
   const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
   oneCardWas = await setOneCard(request, true)
-  const { task } = await call<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Interview practice ${STAMP}`, project: `Study ${STAMP}`, source: 'local' })
+  const { task } = await call<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Library shelves ${STAMP}`, project: `Library ${STAMP}`, source: 'local' })
   taskId = task.id
   made.push(taskId)
-  ;({ sessionId: sid } = await call<{ sessionId: string }>(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: `Practice ready ${STAMP}`, taskId }))
+  ;({ sessionId: sid } = await call<{ sessionId: string }>(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: `Shelves ready ${STAMP}`, taskId }))
   // Its turn ends first, so its own turn-end report cannot overwrite the ask below.
-  await expect.poll(async () => ((await (await request.get(`/api/v1/sessions/${sid}/history?tail=80`)).json()) as { messages?: Array<{ text?: string }> }).messages?.map((m) => m.text ?? '').join('\n') ?? '', { timeout: 90_000 }).toContain(`Practice ready ${STAMP}`)
+  await expect.poll(async () => ((await (await request.get(`/api/v1/sessions/${sid}/history?tail=80`)).json()) as { messages?: Array<{ text?: string }> }).messages?.map((m) => m.text ?? '').join('\n') ?? '', { timeout: 90_000 }).toContain(`Shelves ready ${STAMP}`)
   await call(request, 'patch', `/api/tasks/${taskId}`, { threads_on: true })
-  // His request, filed as a thread, which the task answered (the case: it read "Done").
-  const filed = await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${taskId}/threads`, { text: 'Let us do system design practice 2' })
+  // A user request, filed as a thread, which the task answered (without the ask it reads "Done").
+  const filed = await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${taskId}/threads`, { text: 'Let us do the returns box plan 2' })
   threadId = filed.thread.id
   await call(request, 'patch', `/api/v1/tasks/${taskId}/threads/${threadId}`,
-    { title: `System design practice 2 ${STAMP}`, reply: 'Walked through the donation flow; next step: you design the tables and API.', state: 'answered' },
+    { title: `Returns box plan 2 ${STAMP}`, reply: 'Walked through the book returns flow; next step: you design the tables and API.', state: 'answered' },
     { 'x-walnut-caller-sid': sid })
-  // Then the task asks him (a report set from outside its turn): Walnut puts it on that thread.
+  // Then the task asks the user (a report set from outside its turn): Walnut puts it on that thread.
   expect((await request.patch(`/api/tasks/${taskId}`, { data: { phase: 'NEED_ACTION' } })).ok()).toBe(true)
   await call(request, 'put', `/api/v1/tasks/${taskId}/report`, {
     state: 'needs', ask: ASK, ask_more: 'Two tables at least, and the endpoints that write them.',
-    ask_kind: 'single', ask_options: [{ id: 'three', label: `Three tables ${STAMP}` }, { id: 'two', label: `Two tables ${STAMP}`, detail: 'donation and donor', recommended: true }],
+    ask_kind: 'single', ask_options: [{ id: 'three', label: `Three tables ${STAMP}` }, { id: 'two', label: `Two tables ${STAMP}`, detail: 'book and shelf', recommended: true }],
   })
   await expect.poll(() => askIdOf(request), { timeout: 60_000 }).toMatch(/^ask-/)
   const askId = await askIdOf(request)
@@ -137,7 +137,7 @@ test('one card: the thread holds the ask beside the chat, and an answer there re
   // card waits on him.
   await expect(ask.getByTestId('action-detail')).toHaveText('Two tables at least, and the endpoints that write them.')
   await expect(card.getByText('Two tables at least')).toHaveCount(1)
-  await expect(card.getByTestId('org-thread-held-said')).toHaveText('Walked through the donation flow; next step: you design the tables and API.')
+  await expect(card.getByTestId('org-thread-held-said')).toHaveText('Walked through the book returns flow; next step: you design the tables and API.')
   await expect(card.getByTestId('org-thread-follow-open')).toHaveCount(0)
   await expect(card.getByTestId('org-thread-ack')).toHaveCount(0)
   // One card of this decision in the pane, and nothing reads Done.

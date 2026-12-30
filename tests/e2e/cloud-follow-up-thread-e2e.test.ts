@@ -209,7 +209,7 @@ async function startHostDaemon(): Promise<{ proc: ChildProcess; dir: string; por
     HOME: hostDirs.home,
     USER: accountInfo().username,
     SHELL: '/bin/sh',
-    PATH: guardedPath([guardDir, path.join(hostDirs.home, '.toolbox', 'bin')], '/usr/bin:/bin:/usr/sbin:/sbin'),
+    PATH: guardedPath([guardDir, path.join(hostDirs.home, '.local', 'bin')], '/usr/bin:/bin:/usr/sbin:/sbin'),
     TMPDIR: process.env.TMPDIR ?? os.tmpdir(),
     WALNUT_DAEMON_DIR: hostDirs.daemon,
     WALNUT_STREAMS_DIR: hostDirs.streams,
@@ -306,11 +306,11 @@ beforeAll(async () => {
   hostDirs.streams = path.join(base, 'host', 'streams')
   hostDirs.cwd = path.join(hostDirs.home, 'projects', 'garden')
   guardDir = path.join(base, 'host', 'guard-bin')
-  for (const d of [hostDirs.daemon, hostDirs.streams, hostDirs.cwd, guardDir, path.join(hostDirs.home, '.toolbox', 'bin')]) await fsp.mkdir(d, { recursive: true })
+  for (const d of [hostDirs.daemon, hostDirs.streams, hostDirs.cwd, guardDir, path.join(hostDirs.home, '.local', 'bin')]) await fsp.mkdir(d, { recursive: true })
   for (const tool of ['ssh', 'scp']) {
     await fsp.writeFile(path.join(guardDir, tool), `#!/bin/sh\necho "${tool} disabled in tests" >&2\nexit 255\n`, { mode: 0o755 })
   }
-  const shim = path.join(hostDirs.home, '.toolbox', 'bin', 'claude')
+  const shim = path.join(hostDirs.home, '.local', 'bin', 'claude')
   await fsp.writeFile(shim,
     `#!/bin/sh\n[ "$1" = "--version" ] && { echo "9.9.9 (Claude Code)"; exit 0; }\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(MOCK_CLI)} "$@"\n`, { mode: 0o755 })
   // The daemon's proof that the session lived on this host (a resume refuses without it).

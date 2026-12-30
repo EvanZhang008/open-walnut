@@ -1,8 +1,7 @@
 /**
- * Phones & Cloud's third tab is the tunnel, by its own name from the first frame. Until 2026-11-18
- * it first read "browser link", an unclear name, and changed to the tunnel plugin's name only after
- * a delay. The general tab shows the replica server, but an installed tunnel plugin takes
- * precedence:
+ * Phones & Cloud's third tab is the tunnel, by its own name from the first frame. A generic name such
+ * as "browser link" is unclear, and a name that changes after a delay is confusing. The general tab
+ * shows the replica server, but an installed tunnel plugin takes precedence:
  *
  *   1. With a plugin tunnel, the tab never shows a name it then changes: a blank placeholder until
  *      the first answer (a browser that never saw it), the kept name at once afterwards, and a
@@ -16,8 +15,7 @@
  *
  * Every label the tab ever painted is recorded by a MutationObserver (it runs before the frame is
  * painted), so a flash of another name fails the test. The list, the tunnel's state and the host
- * servers are page.route fixtures with neutral names, shaped as the user's own; navigation is by
- * clicks.
+ * servers are page.route fixtures with invented names; navigation is by clicks.
  */
 import { mkdirSync } from 'node:fs'
 import { test, expect, type Page, type Route } from '@playwright/test'
@@ -31,7 +29,7 @@ const CLOUD = { kind: 'cloud', origin: 'https://walnut.example.com', label: 'Clo
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 const ACME = { id: 'acme-tunnel', title: 'Acme Tunnel', owner: 'acme-plugin', options: [] }
 const COMMAND = { id: 'command', title: 'Custom command', owner: 'core', options: [] }
-const TUNNEL_URL = 'https://someone-devbox.acme-tunnel.example'
+const TUNNEL_URL = 'https://someone-box-one.acme-tunnel.example'
 
 const json = (route: Route, body: unknown, status = 200) =>
   route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
@@ -47,11 +45,11 @@ function exposeBody(ctl: ExposeControl) {
   return {
     status: {
       enabled: true, provider: 'acme-tunnel', providerTitle: 'Acme Tunnel', state: 'connected', since: Date.now(), url: TUNNEL_URL,
-      runsOn: { hostKey: 'devbox-ssh', label: 'Big dev box', auto: true },
+      runsOn: { hostKey: 'box-one-ssh', label: 'Workshop box', auto: true },
     },
     providers: ctl.pluginLoading ? [COMMAND] : [ACME, COMMAND],
-    places: [{ id: 'devbox-ssh', label: 'Big dev box', alwaysOn: true }, { id: 'here', label: 'This computer', alwaysOn: false }],
-    settings: { enabled: true, provider: 'acme-tunnel', runOn: null, placedOn: 'devbox-ssh', options: {} },
+    places: [{ id: 'box-one-ssh', label: 'Workshop box', alwaysOn: true }, { id: 'here', label: 'This computer', alwaysOn: false }],
+    settings: { enabled: true, provider: 'acme-tunnel', runOn: null, placedOn: 'box-one-ssh', options: {} },
   }
 }
 
@@ -61,12 +59,12 @@ const serverView = (hostKey: string) => ({
   hostKey, enabled: true, phase: 'running', since: Date.now() - 3_600_000, port: 42578,
   server: { route: { kind: 'leader' }, version: '0.6.34', expose: { enabled: true, provider: 'acme-tunnel', providerTitle: 'Acme Tunnel', state: 'connected', since: Date.now(), url: TUNNEL_URL } },
 })
-/** The user's shape: the named row runs a server, its found twin carries the tunnel, other hosts run none. */
+/** One host listed twice: the named row runs a server, its found twin carries the tunnel. The other host runs none. */
 const HOST_SERVERS = {
   hosts: [
-    { hostKey: 'devbox', label: 'Big dev box', settings: { enabled: true, expose: off, copies }, view: serverView('devbox') },
-    { hostKey: 'oldbox', label: 'Old small box', settings: { enabled: false, expose: off, copies }, view: { hostKey: 'oldbox', enabled: false, phase: 'off', since: 0, server: null } },
-    { hostKey: 'devbox-ssh', label: 'devbox-ssh', settings: { enabled: true, carriesTunnel: true, expose: off, copies }, view: serverView('devbox-ssh'), knownAs: { hostKey: 'devbox', label: 'Big dev box' } },
+    { hostKey: 'box-one', label: 'Workshop box', settings: { enabled: true, expose: off, copies }, view: serverView('box-one') },
+    { hostKey: 'box-two', label: 'Library box', settings: { enabled: false, expose: off, copies }, view: { hostKey: 'box-two', enabled: false, phase: 'off', since: 0, server: null } },
+    { hostKey: 'box-one-ssh', label: 'box-one-ssh', settings: { enabled: true, carriesTunnel: true, expose: off, copies }, view: serverView('box-one-ssh'), knownAs: { hostKey: 'box-one', label: 'Workshop box' } },
   ],
   providers: [ACME],
 }
@@ -189,19 +187,19 @@ test('2 and 3. the tab says the tunnel and its host by name; "Your Walnut runs o
   const pane = page.locator('#devices-browser')
   const intro = pane.getByTestId('pc-intro-devices-browser')
   await expect(intro.locator('.pc-intro-what')).toHaveText(/^An HTTPS address that opens this Walnut in any browser.*\(from the Acme Tunnel plugin\)\.$/)
-  await expect(intro.locator('.pc-intro-now')).toContainText('Connected through Acme Tunnel, runs on Big dev box.')
-  await expect(pane.getByTestId('browser-access-runs-on')).toContainText('Big dev box stays on')
+  await expect(intro.locator('.pc-intro-now')).toContainText('Connected through Acme Tunnel, runs on Workshop box.')
+  await expect(pane.getByTestId('browser-access-runs-on')).toContainText('Workshop box stays on')
   await expect(pane).not.toContainText(/browser link/i)
-  await expect(pane).not.toContainText('devbox-ssh')
+  await expect(pane).not.toContainText('box-one-ssh')
 
   // The servers line sits above the tabs, on every tab: each machine once, by the name it was given.
   const servers = pane.getByTestId('walnut-servers')
   await expect(servers.locator('.pc-server')).toHaveCount(3, { timeout: 30_000 })
-  expect(await servers.locator('.pc-server-name').allTextContents()).toEqual(['This Mac', 'Cloud companion', 'Big dev box'])
+  expect(await servers.locator('.pc-server-name').allTextContents()).toEqual(['This Mac', 'Cloud companion', 'Workshop box'])
   expect(await servers.locator('.pc-server-short').allTextContents()).toEqual(['main', 'walnut.example.com', 'carries Acme Tunnel'])
-  await expect(servers.getByTestId('walnut-server-host:devbox')).toHaveAttribute('title', 'Running. Acme Tunnel opens this Walnut at someone-devbox.acme-tunnel.example, also while this Mac sleeps.')
-  await expect(servers).not.toContainText('devbox-ssh')
-  await expect(servers).not.toContainText('Old small box')
+  await expect(servers.getByTestId('walnut-server-host:box-one')).toHaveAttribute('title', 'Running. Acme Tunnel opens this Walnut at someone-box-one.acme-tunnel.example, also while this Mac sleeps.')
+  await expect(servers).not.toContainText('box-one-ssh')
+  await expect(servers).not.toContainText('Library box')
   const order = await pane.evaluate((el) => ['walnut-servers', 'pc-tabs'].map((id) => el.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect().top))
   expect(order[0]).toBeLessThan(order[1])
   await shot(page, '2-tunnel-tab')
@@ -220,8 +218,8 @@ test('2 and 3. the tab says the tunnel and its host by name; "Your Walnut runs o
   await shot(page, '3-all-devices')
 
   // A server opens the host row whose server it is (the one carrying the tunnel).
-  await all.getByTestId('walnut-server-host:devbox').click()
-  await expect(page).toHaveURL(/#rh-host-devbox-ssh$/)
+  await all.getByTestId('walnut-server-host:box-one').click()
+  await expect(page).toHaveURL(/#rh-host-box-one-ssh$/)
   // The companion opens its tab.
   await page.getByTestId('settings-nav-devices').click()
   await expect(page).toHaveURL(/#cloud$/, { timeout: 30_000 })
