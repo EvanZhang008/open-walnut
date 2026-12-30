@@ -5,8 +5,8 @@ import Foundation
 /// (`threadItems`) and `thread-card-boxes.ts` (`cardBoxesOf`). Each message's status is the one the
 /// server serves (`status5.messages`), and one reply filed twice is one message (`once`).
 ///
-/// 2026-12-23, the user: "I have not read it". A card drew one answer of a message with several, and
-/// its Acknowledge read them all. Here every unread one is a box with its own Acknowledge, which names
+/// Until 2026-12-23 a card drew one answer of a message with several, and its Acknowledge read them
+/// all, the undrawn ones too. Here every unread one is a box with its own Acknowledge, which names
 /// that one reply as the server's record of his press does (`Name`). Used with a server that says it
 /// reads one reply by its name (`capability`); an older one keeps `OrgThreadBoxes.boxes`. Pure.
 enum OrgThreadItems {

@@ -1,10 +1,10 @@
 import XCTest
 
-/// Threads modes on the phone (experiment threads_modes, 2026-11-30, the user: "off ... on hybrid
-/// ... thread only mode"): the composer's `+` menu has a Threads row that picks Off, On or Threads
+/// Threads modes on the phone (experiment threads_modes, 2026-11-30): the composer's `+` menu has
+/// a Threads row that picks Off, On or Threads
 /// only and stores it (`PATCH /tasks/:id {threads_on, threads_only}`). Threads only turns the
 /// session page into the task's Threads view, one column of the usual cards with the box under it
-/// (design 1, 2026-12-01, the user: "one column of threads, the chat at the bottom"): the box files
+/// (design 1, 2026-12-01): the box files
 /// each message by subject and its card comes forward, a new subject is a new card, even a short
 /// remark never answers a card, and the ⋮ menu's Show Chat shows the chat.
 ///
@@ -411,7 +411,7 @@ final class ThreadsModesUITests: XCTestCase {
         XCTAssertEqual(state.sends.first { $0["text"] == "Is the hotel refundable?" }?["threadId"], "",
                        "the box did not send to the session for Walnut to file")
         // A new subject: a card at once in Pending triage, first; then its thread takes that place,
-        // In progress staying folded (2026-12-01, the user: "it shoud immediately show up").
+        // In progress staying folded. The new subject must be visible at once.
         type(app, "Book a rental car with a child seat")
         XCTAssertTrue(element(app, "threadsOnly.pending").waitForExistence(timeout: 3), "the message showed no card at once")
         XCTAssertTrue(element(app, "org.threads.group.triage").exists, "no Pending triage group")
@@ -500,8 +500,7 @@ final class ThreadsModesUITests: XCTestCase {
         shot(app, "8-leader-threads-only")
     }
 
-    /// A card's Conversation opens at its newest message (2026-12-01, the user: "the conversation
-    /// shoudl be like whne open it directly go ot bottom which is latest").
+    /// A card's Conversation opens scrolled to its newest message, at the end of the list.
     func testAConversationOpensAtItsNewestMessage() throws {
         state.long = true
         try startFixture(on: true, only: true)
@@ -521,9 +520,8 @@ final class ThreadsModesUITests: XCTestCase {
         shot(app, "9-conversation-at-newest")
     }
 
-    /// A card he acts on leaves at once, before the server answers; a write that fails brings it
-    /// back with the reason (2026-12-01, the user: "please make it snap ... send, gone, reply gone,
-    /// ack etc gone immediately no delay").
+    /// A card the user acts on (a reply, an Acknowledge) leaves at once, before the server answers;
+    /// a write that fails brings it back with the reason.
     func testACardHeActsOnLeavesAtOnceAndAFailedWriteBringsItBack() throws {
         try startFixture(on: true, only: true)
         state.failWrites = true
@@ -627,8 +625,8 @@ final class ThreadsModesUITests: XCTestCase {
         shot(app, "17-undone")
     }
 
-    /// "The reply is the card" (experiment threads_reply_is_card, 2026-12-03, the user: q1, q2, q3 typed
-    /// apart show a1, a2, a3, each to acknowledge on its own, "ack or action needed"): each answer is
+    /// "The reply is the card" (experiment threads_reply_is_card, 2026-12-03): questions sent apart get
+    /// separate answers, each acknowledged on its own. Each answer is
     /// drawn whole with its own Acknowledge, a question on holding words says it still waits and has
     /// none, and one answer read leaves at once while the rest stay, written as `ack_answer`.
     func testEachQuestionAskedApartShowsItsOwnAnswerToAcknowledgeAlone() throws {

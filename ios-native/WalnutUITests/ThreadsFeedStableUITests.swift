@@ -357,7 +357,7 @@ final class ThreadsFeedStableUITests: XCTestCase {
         return m.has("org.threads.feedDot") || m.has("org.threads.feedTopDot") || m.has("org.thread.\(Self.entering)")
     }
 
-    /// "I was typing and suddenly it was gone" (2026-12-23): his card's thread changed group, so it was
+    /// Seen 2026-12-23: a card vanished while being typed in. Its thread changed group, so it was
     /// drawn anew there and the keyboard went with the old one.
     func testTheCardHeTypesInStaysWhenItsThreadGoesToAnotherGroup() throws {
         try startFixture()

@@ -1,9 +1,9 @@
 import XCTest
 
-/// Directors in the Chat drawer's Org view, the task page's menu and Settings (2026-11-20, the
-/// user: "we can also promote a task to director, which will show under the VP ... we can also
-/// create director", "I still want the original collapse", and both layouts to choose from in
-/// the settings, with or without project names).
+/// Directors in the Chat drawer's Org view, the task page's menu and Settings (2026-11-20). A task
+/// can be promoted to Director and is then listed under its VP, a Director can also be created
+/// directly, the existing collapse stays, and Settings offers both layouts, with or without
+/// project names.
 ///
 /// Paired to `ChatPlaceFixtureServer`, a loopback server this runner hosts, with an org served
 /// on top of it (`DirectorsFixture`): no Walnut anywhere and nobody's data. The writes it checks

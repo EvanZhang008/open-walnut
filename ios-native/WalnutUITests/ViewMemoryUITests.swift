@@ -1,7 +1,7 @@
 import XCTest
 
-/// What was open last is what opens next (the owner, 2026-11-08: "whatever I had open last,
-/// for example a VP, must be what opens next time, not always Ask Walnut"): the tab, and the
+/// What was open last is what opens next (2026-11-08), for example a VP's page,
+/// instead of always Ask Walnut: the tab, and the
 /// page over an Org node's chat, across an ended process. Paired to `ChatPlaceFixtureServer`
 /// (Main is an org node there), so it needs no Walnut and nobody's data. Nothing is sent.
 final class ViewMemoryUITests: XCTestCase {

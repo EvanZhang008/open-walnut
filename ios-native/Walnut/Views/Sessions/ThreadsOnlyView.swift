@@ -5,14 +5,15 @@ import SwiftUI
 /// ("one column of threads, the chat at the bottom", design 1 of ten): the same cards and groups as
 /// the Threads sheet and the Org page (`OrgThreadsView`), and the page's own box under them.
 ///
-/// A message he sends is a card at once, first in Pending triage (2026-12-01, the user: "it shoud
-/// immediately show up ... a new category, Pending triage", "put it first in pending triage not in
-/// working"): his words fly from above the box into it. Once Walnut filed it, a new subject's thread
-/// takes that place and waits there until the agent places it (`OrgThreadTriage`); words filed into
-/// a thread he already had light that card where it is, nothing scrolling under him ("so anooyin
-/// ever time create a new thread it open in progress"). A thread merged into another, both cards in
-/// sight, flies as a card into that one; its record stays in Pending triage a minute. The folds he
-/// opens are his, kept for this task. Reduce Motion: no flight.
+/// A message the user sends is a card at once, first in Pending triage and not in Working
+/// (2026-12-01), so it is in sight before it is filed: its words fly from above the box
+/// into it. Once Walnut filed it, a new subject's thread
+/// takes that place and waits there until the agent places it (`OrgThreadTriage`), because a new
+/// thread that opened in progress each time was disruptive; words filed into
+/// an existing thread light that card where it is, and the list does not scroll.
+/// A thread merged into another, both cards in
+/// sight, flies as a card into that one; its record stays in Pending triage a minute. The folds the
+/// user opens are kept for this task. Reduce Motion: no flight.
 struct ThreadsOnlyView: View {
     let store: OrgThreadsStore
     /// The task's name, for the cards' words.

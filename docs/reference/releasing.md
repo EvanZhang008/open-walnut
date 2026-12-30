@@ -20,8 +20,8 @@ is installed again. Pre-1.0, a minor bump may carry breaking changes (see CHANGE
 Nobody has to cut a stable release. About twice a day, jobs `promote-*` of the same workflow
 promote the nightly published 12 hours before (a newer nightly may have followed it within
 minutes, so the soak is time since its publish, not time it held the `nightly` tag), so the
-stable trails the newest green commit by about half a day (2026-12-02, the maintainer: "the stable
-version just 12h before the test passed one"; until then one a day, 24 hours behind). They
+stable trails the newest green commit by about half a day (since 2026-12-02;
+until then one a day, 24 hours behind). They
 check whenever CI finishes on `main` (`workflow_run`, and the check `scripts/ci-start.mjs`
 dispatches) and on the workflow's one schedule (`7,17,27,37,47,57 * * * *` UTC), and a
 check does nothing until the last stable is 11 hours old (`MIN_GAP_HOURS`). A run by hand
@@ -483,8 +483,8 @@ Job `nightly` of the same workflow checks whenever CI finishes on `main` and on 
 scheduled run (above), and runs by hand (`workflow_dispatch`, with a `force` input
 for a republish). A check publishes as soon as a commit's whole CI passed: the gap after the
 last nightly (`NIGHTLY_GAP_HOURS` in `scripts/nightly-version.mjs`, read by its `due`) is 0
-since 2026-12-02 (the maintainer: "just release when the all test is green and then release,
-immediately"; it was 4.5 hours, a nightly about every six). Every run of `main`'s CI that ends
+since 2026-12-02, so a green commit does not wait for a gap to pass
+(it was 4.5 hours, a nightly about every six). Every run of `main`'s CI that ends
 asks for one. A pick stands down while an older run still builds or publishes a nightly, so a
 commit that went green meanwhile waits for the next ask: the next run of CI that ends, the
 schedule, or the release watch. It asks for the newest commit

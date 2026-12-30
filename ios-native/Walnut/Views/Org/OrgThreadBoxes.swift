@@ -1,9 +1,9 @@
 import Foundation
 
 /// A thread card as a stack of boxes, one per follow-up of his (experiment `threads_card_boxes`),
-/// the phone's side of the web's `thread-card-boxes-model.ts`. 2026-12-05, the user's pick of
-/// option 1: "every follow-up has a question I asked and its answer, that is all"; "two boxes,
-/// each with its own acknowledge"; "no To follow up, show everything, no scrolling". Pure: the
+/// the phone's side of the web's `thread-card-boxes-model.ts`. Since 2026-12-05 a follow-up's box
+/// holds only its question and the answer to it, boxes are acknowledged separately, and the card
+/// shows everything at once, with no To follow up part and no scrolling inside it. Pure: the
 /// drawing (`OrgThreadBoxStack`) reads only this.
 ///
 ///   answer    an unread answer to his messages: its own Acknowledge
@@ -262,7 +262,7 @@ enum OrgThreadBoxes {
         var readUpdate: (text: String, at: String)?
         var closed: Bool
         /// An answer the list read cut that is the stored description: its words whole, by box key,
-        /// so its one box reads the reply whole (2026-12-05: "one question, one box", never cut).
+        /// so the question's single box reads the reply whole, never cut.
         var wholeOf: [String: String] = [:]
         /// The node's earlier updates (`historyOf`).
         var history: [EarlierUpdate] = []

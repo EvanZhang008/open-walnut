@@ -1,9 +1,9 @@
 import Foundation
 
-/// Threads with parents (experiment threads_layers). 2026-12-03, the user: "we jsut need to show the
-/// thread each one as isolated, but we can add the parent ttiel in the card and can be clciked. no
-/// description needed. So no more visuli nested as it is confusing" (replacing 12-02's pick of a
-/// parent card with branch rows). Every thread is its own card; one that hangs under a parent says
+/// Threads with parents (experiment threads_layers). Since 2026-12-03 no card is drawn inside
+/// another, because the nesting was confusing (this replaced 12-02's parent card with branch rows),
+/// and a card carries no description of its parent.
+/// Every thread is its own card; one that hangs under a parent says
 /// so in one tappable line with the parent's title. The port of the server's pure
 /// `src/core/org/thread-layers-view.ts` reads (`rootOf`, `parentNames`, `threadParents`,
 /// `parentLines`): one level, a parent's name read from the whole node.

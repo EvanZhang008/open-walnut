@@ -3,8 +3,8 @@ import Foundation
 /// Decides when a Talk to Walnut take is over, from the microphone's loudness.
 ///
 /// The person presses the Action Button and talks. The take ends when they say
-/// so (Send, or a second press), never on a pause by itself (the user,
-/// 2026-11-07: a pause that sends "adds stress"); it gives up on its own only
+/// so (Send, or a second press), never on a pause by itself, because a pause
+/// that sends puts pressure on the speaker; it gives up on its own only
 /// when nothing at all was heard, and ends at `maxDuration`. A pause ends it
 /// only with `sendsOnPause`. Pure value logic: fed one level reading at a
 /// time (`feed`), it answers what to do, which is what the unit tests drive.

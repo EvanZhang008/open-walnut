@@ -2,11 +2,11 @@ import XCTest
 
 /// A SIDEWAYS DRAG ON A PAGE THAT SCROLLS UP AND DOWN MOVES NOTHING.
 ///
-/// 2026-11-15 the user asked why he could swipe the Org page's Threads left and right; his
-/// screenshot had every card slid right, its words cut at the edge. Before that fix a drag right
+/// On 2026-11-15 the Org page's Threads could be swiped left and right: every card slid right, its
+/// words cut at the edge. Before that fix a drag right
 /// slid the whole page off and went Back: iOS 26's content pop (`ReadingPageSwipe.swift`).
-/// 2026-11-20 he asked for all of them: "pages that scroll up and down, why do they have to move
-/// sideways? These are all bugs, find every one and fix it."
+/// Since 2026-11-20 the requirement covers every page that scrolls vertically: any sideways
+/// movement of the page is a bug.
 ///
 /// So every such page is opened through real taps and dragged with a real finger, left, right and
 /// left again across its middle (never from the screen's edge), and the page's main element must

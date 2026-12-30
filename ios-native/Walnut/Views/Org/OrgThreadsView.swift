@@ -24,9 +24,9 @@ struct OrgThreadsView: View {
     var flightPlaces: ThreadsOnlyPlaces? = nil
     /// Threads only: his messages Walnut has not filed yet, drawn first in Pending triage (the page's last group).
     var pending: [ThreadsOnlySend] = []
-    /// Threads only: his taps on group heads are kept under this key (one per task) (2026-12-01, the
-    /// user: "they should be independt, also the same status shoudl be remmebeded next time I open
-    /// same layout"). Nil: kept per node (`keptKey`).
+    /// Threads only: his taps on group heads are kept under this key (one per task), so each task's
+    /// folds are independent of the others' and are restored when its layout is opened again.
+    /// Nil: kept per node (`keptKey`).
     var foldMemoryKey: String? = nil
     /// Cards lit for a moment where they are (his message landed in a thread he had), no scroll.
     var lit: Set<String> = []
@@ -338,8 +338,8 @@ struct OrgThreadsView: View {
                     // Needs you (and Done) open at first, each under its head with its count, as the
                     // web draws them; Watching, its own category (2026-11-23); the folds, each folded to
                     // its name and count until he taps its head; Pending triage last, folded at first
-                    // (2026-12-06, the user: at the bottom, "the default is collapse"). Off: Pending
-                    // triage first, Watching, Needs you (and Done) always open, then the folds.
+                    // (since 2026-12-06). Off: Pending triage first, Watching, Needs you (and Done)
+                    // always open, then the folds.
                     if lightOn {
                         lightList(light, sections: sections, shared: shared, now: now, proxy: proxy, parents: parents, first: first)
                     } else {
@@ -488,8 +488,8 @@ struct OrgThreadsView: View {
                 feed.pageScrolls(); withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(Self.topAnchor, anchor: .top) }
                 return
             }
-            // His send shows at once (2026-12-01, the user: "it shoud immediately show up"): its
-            // card is in Pending triage, opened for this visit and brought into view.
+            // His send shows at once: its card is in Pending triage, opened for this visit and
+            // brought into view.
             revealFold(OrgThreadGroupFolds.triage)
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(150))
@@ -1896,9 +1896,8 @@ struct OrgThreadCard: View {
                 // A conversation that runs screens long closes from its end too.
                 if OrgThreadCardLayout.closesFromEnd(t) { conversationToggle(atEnd: true).modifier(OrgAckStayInert()) }
             }
-            // Its choices and keys first, the box under them (2026-11-20, the user: "butotn shoudl be
-            // before inbox"), then Snooze and the watch eye at the right of the last line (2026-11-21, the
-            // user's pick of ten whole-card designs: "2 is good"), all in the phone's one button family.
+            // Its choices and keys first, the box under them, then Snooze and the watch eye at the
+            // right of the last line, all in the phone's one button family.
             if boxes?.decision == nil {
                 optionButtons.modifier(OrgAckStayHidden())
                     .environment(\.orgAckStayed, !choicesStay && (ackStayed || ackChoseBoxWord != nil))
@@ -2489,8 +2488,8 @@ struct OrgThreadCard: View {
             .frame(maxWidth: fullWidth ? .infinity : nil)
     }
 
-    /// His Follow up, always on an open card (2026-11-20, the user: "why thead nede to click
-    /// follow up, just have. ainbox bar there"): the shared reply box with `@`, `/`, pictures and
+    /// The Follow up box, always shown on an open card, so replying takes no extra tap to
+    /// reveal it: the shared reply box with `@`, `/`, pictures and
     /// the mic, its own draft per thread, never focused by itself (a page shows many). One send
     /// per thread at a time, across the boxes that show it (`OrgThreadFollowUpSends`).
     var followUpScope: ComposerSuggestController.Scope {

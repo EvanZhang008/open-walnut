@@ -296,8 +296,8 @@ they go through" one of three (`net.relay` in `config.yaml`, `PUT /api/hosts/net
 A paired companion always means Your relay: a machine that joins through it comes up on its
 relay, so with any other choice each new one would be unreachable (the other two rows say
 what they share but cannot be picked). Without one, No relay unless the user picks Public
-relays (2026-12-26, the user: relays other people run are used only when explicitly turned
-on). A network an older Walnut turned on with no pick (`net.enabled` and no `net.relay`) is on
+relays (decided 2026-12-26: third-party relays are off by default and need an explicit
+choice). A network an older Walnut turned on with no pick (`net.enabled` and no `net.relay`) is on
 public relays already and stays there; this version writes a pick with the switch. When a
 machine is not reached with no relay in use, the host's hint and the join say so, and where
 to pick Public relays. A change goes to every machine
@@ -314,8 +314,8 @@ keeps the old way until the Mac reaches it again, and the Mac still finds it the
   with Your relay no relay but a companion's is contacted, except for a machine still on a
   relay the Mac was on before (an earlier companion's), which is dialled there until it
   moves. Never n0's: with Your relay walnut-net drops every public relay the user did not list
-  himself from a dial and a join ticket (`node.rs` `relay_allowed`, `join.rs`; 2026-12-09, the
-  user: no public relay for an install on its own relay, only when chosen), so a machine last seen only on n0's relay
+  himself from a dial and a join ticket (`node.rs` `relay_allowed`, `join.rs`; decided 2026-12-09:
+  an install with its own relay must not fall back to a public one the user did not pick), so a machine last seen only on n0's relay
   is reached once it is on the companion's relay too, or needs a new invite. That is an address book, never the list: it
   decides no machine's membership, and an entry a Remove dropped is never written back.
   2026-11-04: a PC away while a companion was paired stayed on n0's relay, and the Mac,

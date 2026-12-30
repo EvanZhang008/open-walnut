@@ -380,7 +380,8 @@ final class ThreadKeysBelowUITests: XCTestCase {
         shot(app, "1-grown-near-the-top")
     }
 
-    /// "I was typing and suddenly it was gone" (2026-12-23), whatever comes to the very card he types in.
+    /// The field stays in place during typing, whatever comes to the very card he types in (seen 2026-12-23:
+    /// it disappeared mid-typing).
     func testTheCardsFieldStaysAsHeTypesWhateverComesToTheCard() throws {
         let app = try launch(at: Self.hose)
         let input = element(app, "org.thread.followUp.\(Self.hose).input")
@@ -575,8 +576,8 @@ final class ThreadKeysBelowUITests: XCTestCase {
         shot(app, "2-sent-as-one-answer")
     }
 
-    /// 2026-12-25, the user: "acknowledged, and you do not hide it". A card he opens with everything read shows
-    /// one line for it, which opens in place.
+    /// Acknowledged replies fold away (seen 2026-12-25: they stayed in view). A card he opens with everything
+    /// read shows one line for it, which opens in place.
     func testACardWithEverythingReadIsOneLineThatOpens() throws {
         let app = try launch(at: Self.shed)
         let done = element(app, "org.thread.\(Self.shed)").buttons["org.thread.boxes.earlier"].firstMatch

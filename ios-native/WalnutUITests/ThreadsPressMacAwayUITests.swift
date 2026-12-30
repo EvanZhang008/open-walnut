@@ -1,7 +1,7 @@
 import XCTest
 
-/// What he does each day on the phone's Threads page, with the Mac gone for a moment (2026-12-25: "I press
-/// Acknowledge and it springs back"; "what I handled does not fold"). While the Mac is away the companion turns
+/// Daily use of the phone's Threads page, with the Mac gone for a moment. Until 2026-12-25 an acknowledged
+/// reply came back as unread, and handled replies did not fold. While the Mac is away the companion turns
 /// the write down and its own copy still says unread, so each list read says so too: his press stays greyed all
 /// through, goes again by itself, and is kept once the Mac is back. Handled replies in a row are one line.
 ///

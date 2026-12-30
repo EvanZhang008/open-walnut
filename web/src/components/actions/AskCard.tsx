@@ -1,8 +1,8 @@
 /**
- * The one card for a thing a task asks of the user, wherever it shows (2026-11-20, the user: "显示一个
- * title，title 显示一个 description，然后再显示它那个 question，然后在下面一行就显示那个 input box……最后一行
- * 就显示……snooze……尽可能极简", and "it is jsut thread"): a task's row and its session's strip
- * (ActionNeeded), a node's Needs you list (OrgTaskRail), and a task's ask threads.
+ * The one card for a thing a task asks of the user, wherever it shows: a task's row and its
+ * session's strip (ActionNeeded), a node's Needs you list (OrgTaskRail), and a task's ask threads.
+ * An ask is just a thread. The card stays as minimal as possible, top to bottom (2026-11-20): the
+ * title, its description, the question, the input box on the line below, and snooze on the last row.
  *
  * Top to bottom: its title (the task, where the list mixes tasks), what it asks, a line of why, then
  * the box to type in, always shown, with its buttons and Snooze last (beside the box when the width

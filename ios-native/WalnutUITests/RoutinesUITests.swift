@@ -1,8 +1,7 @@
 import XCTest
 
-/// The Routines screen at a real density (2026-11-04, the user: "routine page should
-/// be seperate by global routine and each peoject routine so messy and deault
-/// firsvpage show min.info"): the global routines first, then one section per
+/// The Routines screen at a real density (2026-11-04: global and project routines mixed in
+/// one list were hard to read): the global routines first, then one section per
 /// project; each routine one line until it is opened; a failing one first in its
 /// section; a folded section stays folded after a relaunch; the switch, Run Now
 /// and Delete still work from the opened row. And (2026-11-04, the console's row on

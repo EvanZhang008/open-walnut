@@ -1,7 +1,6 @@
 /**
- * The approvals a thread's work waits on, on the thread's card (2026-11-29, the user: "在这个 thread
- * 里面直接 hyperlink 这个 approval ... 我也可以在这里面 approve，那也可以在正常的 approval 里面
- * approve，都可以"). The same request the corner card and the dialog show (ApprovalPrompts'
+ * The approvals a thread's work waits on, linked and answerable on the thread's card as well as in
+ * the usual approval surfaces. The same request the corner card and the dialog show (ApprovalPrompts'
  * ApprovalBody): its title opens the whole request in the dialog, and Approve / Deny answer it here
  * through the same store, so an answer in either place takes it off both.
  *

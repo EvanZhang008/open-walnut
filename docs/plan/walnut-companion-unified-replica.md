@@ -1056,8 +1056,8 @@ After 5a the ratchet lists 313 raw reads in 116 files (348 in 133 before): 213 i
 
 ### 5b, first part (2026-11-11): the rule, the ratchet, and every check that was not the front
 
-The user, 2026-11-11: the companion is a replica plus capabilities, one logic, never a pile of
-companion-only branches. The rule now sits in AGENTS.md ("The cloud companion is a replica with
+The companion runs the same logic as every other replica and differs only in its capabilities, so
+code must not branch on being the companion. The rule now sits in AGENTS.md ("The cloud companion is a replica with
 capabilities") and `tests/core/companion-is-a-replica-ratchet.test.ts` replaced the boot policy
 ratchet. It counts every way code asks "is this the companion" (a raw `CLOUD_MODE` read,
 `isCompanion()`, `followerKind() === 'companion'`, `placement() === 'cloud'`) per file in `src/`,

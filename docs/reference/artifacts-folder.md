@@ -1,11 +1,10 @@
 # The artifacts folder
 
 One place per task for everything it makes and keeps, apart from the user's own notes
-(`src/core/artifacts/`). 2026-11-19, the user: "I want a unified way, to store all these ... we can
-have an artifacts folder, which has skills, memory?"; 2026-11-20: "each session has a assign
-location to store all the artifacts ... the folder should be named as artifacts, skills, memory,
-drawing whatever for that project", and "only use now location please, migrate all": nothing writes
-the places it replaced. Its first name, for one day, was `knowledge/`.
+(`src/core/artifacts/`). Skills, memory, drawings and other output of a task or project belong in
+this one folder, and each session has an assigned location in it. Since 2026-11-20 it is the only
+location: existing data is migrated and nothing writes the places it replaced. Its first name, for
+one day, was `knowledge/`.
 
 ```
 WALNUT_HOME/artifacts/
@@ -48,9 +47,8 @@ Writes through Walnut (`agent_skill_write`) are still screened for injection.
 
 ## One tree with the notes (experimental `notes_unified`)
 
-2026-11-20, the user: "can we unified the note and the artifacts? ... artifacts/walnut-project/
-prject0name/skills|notes|memory|drawing ... I want all the artifact need for a project inlcude
-drawaing wthat ever, is stored here." With the switch on (Settings, default off), the next start
+Notes and artifacts can share one tree, so that everything a project needs (skills, notes, memory,
+drawings) is stored under that project's folder. With the switch on (Settings, default off), the next start
 moves the vault and the artifacts folder into one tree by project (`src/core/artifacts/unify/`):
 
 ```

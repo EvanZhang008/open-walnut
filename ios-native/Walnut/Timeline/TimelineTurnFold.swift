@@ -138,8 +138,7 @@ enum TimelineTurnFold {
     /// The row that started the session, when it is a received message; nil when a person
     /// started it (their bubble always shows), or when a reply or a compaction before it says
     /// the list lost its start: a later message is never shown as the first one.
-    /// 2026-12-22, the user, of a chat that opened on "Received 1 message": "why the initial
-    /// message is not here?"
+    /// On 2026-12-22 a chat opened on "Received 1 message" with its first message hidden.
     static func openingRow(_ messages: [ChatMessage]) -> Int? {
         for (i, m) in messages.enumerated() {
             if TimelineTurnShape.isSent(m) { return TimelineTurnShape.isInbound(m) ? i : nil }
@@ -234,7 +233,7 @@ enum TimelineTurnFold {
     /// task +2" for a loop over three) when the server resolved it (`sentTo`); nil for
     /// any other row. The chip is one line: a second name would be cut in its middle
     /// and read as one title (the iOS gate, 2026-10-30); the opened row lists them all.
-    /// 2026-10-30, the user, of a send that said "another session": which session?
+    /// On 2026-10-30 a send read "another session", which did not identify the session.
     /// A title's own " · " shows as " / ", as on the fold line (`TimelineFoldSteps`).
     static func sendLabel(_ m: ChatMessage) -> String? {
         guard isOutbound(m), let targets = m.sentTo, let first = targets.compactMap(\.title).first else { return nil }
@@ -322,8 +321,8 @@ private final class Planner {
         }
         var out: [Part] = []
         // The quiet steps since the last row the person reads: ONE row whatever
-        // turns they span (2026-10-27, the user: "if it is collapsed near collapsed,
-        // need to combine").
+        // turns they span, so that two collapsed rows never sit next to each
+        // other (2026-10-27).
         var quiet: [Item] = []
         func flushQuiet(next: Item? = nil) {
             // The notes after a person's words open the stretch that answers them.
@@ -425,8 +424,8 @@ private final class Planner {
             // fold-rows.ts; 2026-11-09, a whole answer folded under "Sent 1 · Ran 2 tools").
             let personAt = mine.firstIndex { if case .message(let m) = $0.part { return TimelineTurnShape.isPerson(m) }; return false }
             let foldTo = max(lead, min(personAt ?? ans, ans))
-            // Words the voice read aloud stay on screen (2026-12-28, the user: the first sentence
-            // was heard and nowhere to be seen).
+            // Words the voice read aloud stay on screen (until 2026-12-28 the first sentence
+            // was read aloud but folded out of sight).
             for step in mine[lead..<foldTo] {
                 if case .message(let m) = step.part, ReadAloudRows.holds(m, readAloud) { person(Item(step.start, step.part)) }
                 else { quiet.append(Item(step.start, step.part)) }

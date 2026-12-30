@@ -2,8 +2,8 @@ import Foundation
 
 /// Voice mode reads an answer while it is still being written: each sentence is
 /// handed to the speaker as soon as it is complete, instead of the whole reply at
-/// the end of the turn (the user, 2026-12-20: "when it finds the first words, start
-/// right away"). This is the cutting, kept pure so the tests drive it with strings.
+/// the end of the turn, so the voice starts without waiting for the full answer.
+/// This is the cutting, kept pure so the tests drive it with strings.
 ///
 /// It is fed the turn's text so far (`SessionConversationStore.liveText`, which grows)
 /// and answers the pieces that are ready to say. What is ready is read the way a

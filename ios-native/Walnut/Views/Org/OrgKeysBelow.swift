@@ -59,7 +59,7 @@ enum OrgKeysBelow {
     /// "Needs you" is said only where a key ends it: the box's Acknowledge, or the decision's choices and
     /// Reply. Words with none (a first post its card's decision settles with it) say nothing of themselves
     /// and stay in sight, as a message at work does; never "Acknowledged", which he did not do.
-    /// 2026-12-25, the user: "it says Needs you, but what do you need me for?" Pure.
+    /// 2026-12-25: a card read "Needs you" with nothing on it to act on. Pure.
     private static func keyed(_ said: Status, _ b: OrgThreadBoxes.Box) -> Status {
         !said.asksHim || b.ack != nil || b.kind == .decision ? said : .wip
     }
@@ -113,7 +113,7 @@ enum OrgKeysBelow {
     }
 
     /// A conversation he is done with (acknowledged, put aside) is one line till he opens it, never a
-    /// decision (2026-12-23, the user: "if already acked, why still show? why not collapsed?"), nor a
+    /// decision (2026-12-23: acknowledged conversations were still drawn whole), nor a
     /// question of his still at work: he looks for its answer there (web quietBox). Pure.
     static func quiet(_ b: OrgThreadBoxes.Box, status: Status) -> Bool { b.kind != .decision && !status.asksHim && status != .wip }
 

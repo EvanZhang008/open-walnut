@@ -1,8 +1,8 @@
 import XCTest
 
 /// Each live box of a thread card has its own Follow up field (experiment threads_box_input,
-/// 2026-12-07, the user: "every small card should have its own input box ... each one is self
-/// contained"). The card draws no field of its own; a box's field is slim at rest (no Send until
+/// 2026-12-07), so a box can be read and answered without anything outside it. The card draws no
+/// field of its own; a box's field is slim at rest (no Send until
 /// it is used); a send names its box (`threadRe`, and `threadReAt` the time its Acknowledge drew);
 /// that box greys in place saying "Replied" while the other box keeps its Acknowledge; his new
 /// question comes as a new box with its own field, and the focus goes there. A server that does not

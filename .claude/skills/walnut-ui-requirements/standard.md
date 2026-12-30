@@ -6,8 +6,8 @@ built from. A new view reuses these; it never brings its own. The ratchet
 `tests/web/ui-standard-ratchet.test.ts` counts the exceptions that exist today, and those counts
 only go down.
 
-Why (2026-11-21, the user, on one screen with a question card and a result card): "why the ui
-still not consistent ... why they are not even consistent come on". The question card's options
+Why: on 2026-11-21 a question card and a result card on one screen drew the same kind of control
+in different styles, so the UI looked inconsistent. The question card's options
 were grey rounded buttons; the result card had a filled blue Acknowledge, an outlined Snooze and an
 outlined pin. Both used the same `.btn` class, but each card restyled it in its own CSS.
 
@@ -210,8 +210,8 @@ A header row (a title and buttons in one line) follows the header rule in
 fold to icons (`FitButton`), then they go into one More menu (`HeaderFitMore`), and only then does
 the title cut, with its full text on hover. `tests/web/header-fit-ratchet.test.ts` counts the
 header rows not on it yet; `tests/e2e/browser/header-fit-sweep.spec.ts` sweeps the widths.
-The parts of a header row stand on one centre line (2026-11-23, the user, of a node's header on the
-Org page: "why this 3 part not aligned"). A head whose title wraps beside its keys, or has a line
+The parts of a header row stand on one centre line (until 2026-11-23 the three parts of a node's header
+on the Org page were out of line). A head whose title wraps beside its keys, or has a line
 under it, keeps the keys at its top and is marked `data-fit-top`: the first line of its title then
 stands on the keys' centre line (`web/src/styles/header-fit.css`; a head whose keys are not 28 px
 names their height in `--fit-key`, and no margin moves a key off the head's top). No style sheet
@@ -222,14 +222,14 @@ edge, 2 to 3 px off the words (`tests/web/header-line-guard.test.ts`; measured i
 Every key of a header row sits in the row's flow: a key floated over the row (`position: absolute`)
 is drawn over whatever the row holds there, unless the row keeps that room in its own padding
 (`.fv-fullscreen-btn`). A pane whose rows are stacked (a tab strip over a header row) starts the
-words of each row at one left edge (2026-11-29, the user, of the Notes page's top rows: "UI is so
-bad"; its Open in new window key sat on the time's "PM"). `tests/web/strip-and-header-keys-guard.test.ts`,
+words of each row at one left edge (until 2026-11-29 the Notes page's top rows did not, and
+its Open in new window key sat on the time's "PM"). `tests/web/strip-and-header-keys-guard.test.ts`,
 `tests/e2e/browser/notes-head-layout.spec.ts`.
 
-Source: the whole-card design the user picked on 2026-11-21 from ten drawn on his own data ("2 is
-good": the options as a list of rows), after "Ack button should be blue, or recommended option
-should be blue also" and "I like P1 button" (the quiet grey keys and "Snooze ▾" of his Needs you
-card). `tests/e2e/browser/ask-card-family.ts` measures it on the page: `ask-card-words-shown.spec.ts`
+The whole-card design was chosen on 2026-11-21 from ten drawn on real data: the options are a list of
+rows, the Ack button and the recommended option are blue, and the other keys are the quiet grey keys
+and "Snooze ▾" of the Needs you
+card. `tests/e2e/browser/ask-card-family.ts` measures it on the page: `ask-card-words-shown.spec.ts`
 runs it on every kind of ask (a new kind fails `ask-card-words-guard.test.ts` until that spec plays
 it), and the strip and To read specs run it on theirs.
 
@@ -243,21 +243,20 @@ scroller and resting 8 px above the scroller's bottom edge, shown only while the
 its end. A count of rows that arrived below is a small `--accent` badge on its corner. While a
 message the user sent was not sent and is out of view, the button may carry one small red dot (the
 unread dot's red, no count beside it) and is named "Scroll to bottom, a message was not sent". The
-phone app's jump button is the same: centred, above the composer, the size of the composer's round keys. Source: the
-user, 2026-11-22, of the old grey ellipse at the lower right: "need to be round and in middle, and
-glass". `tests/web/scroll-jump-button-guard.test.ts` fails on a jump button drawn on its own.
+phone app's jump button is the same: centred, above the composer, the size of the composer's round keys.
+Until 2026-11-22 the button was a grey ellipse at the lower right.
+`tests/web/scroll-jump-button-guard.test.ts` fails on a jump button drawn on its own.
 
 ## Shapes
 
-One shape family (2026-11-22, the user, of the 8 px corners every key had taken on: "我之前这样圆圆的多可爱！你现在把我变成什么都是方块块 ... 我想变成圆形"; and on 11-21: "所有东西都应该统一啊"):
+One shape family, the same everywhere (decided 2026-11-22, after every key had taken on 8 px corners and looked square):
 
 - **Everything you press is round, and so is every short label**: a key (`.btn`, every variant),
   a chip, a segmented control and its thumb, a tab that draws a box, a rail icon (the collapsed
   rail is a column of 36 px circles), a badge, a count. Only a long label that names a time or a
   sentence (Wait until Tomorrow 10:..., a due or start date: `badge({ long: true })`, class
-  `badge-long`) keeps a soft 4 px corner (the user, 11-22, of a header with "Wait until Tomorrow
-  10:...", "Web 2", "Trigger", "Leader · 1": "the tag the squae like this is fine, as it is kind of
-  long, but for the smaller change round please"). Round is
+  `badge-long`) keeps a soft 4 px corner, because it is long; the short labels beside it in a header
+  ("Web 2", "Trigger", "Leader · 1") are round. Round is
   `--radius-full`: a capsule, which is a circle when the thing is square (an icon key, a one-digit
   count). The input box's mic, attach and send keys were already circles.
 - **What you type in or read stays a soft rectangle**: the message box (20 px), a one-line box and
@@ -280,9 +279,9 @@ One shape family (2026-11-22, the user, of the 8 px corners every key had taken 
 
 ## Inputs
 
-Every box a person types a message in is ONE input box (2026-11-21, the user on a Threads reply
-box: "it's oval ... why does everything have to be round? Everything should be unified! Can there
-be one unified input box?"). Its look lives in one file, `web/src/styles/input-box.css`:
+Every box a person types a message in is ONE input box, with one shared shape (on 2026-11-21 the
+Threads reply box was found to be an oval of its own instead of using a unified input box). Its
+look lives in one file, `web/src/styles/input-box.css`:
 
 | Part | Look |
 |---|---|
@@ -374,8 +373,8 @@ placeholder). Its look is in the same file, `web/src/styles/input-box.css` ("Fie
   (`is-sm`) now, the find field with the white fill and shared edge of a field on a grey ground.
 - A focused field, `wn-field` box or message box shows only its edge turning `--input-focus-edge`
   (`--border-strong`), on a click and from the keys alike, and its caret: no outline, ring, glow,
-  or blue or accent edge, in any file (2026-11-23, the user, of a 2 px accent ring round the quick
-  bar: "so gross!"; SKILL.md rule 19). Only checkboxes, radios and ranges, which have no edge to
+  or blue or accent edge, in any file (2026-11-23: the quick bar had a 2 px accent ring round it;
+  SKILL.md rule 19). Only checkboxes, radios and ranges, which have no edge to
   darken, keep a 2 px `--accent` ring for the keyboard
   (`tests/web/focus-ring-owner-guard.test.ts` fails on any other).
 - An empty message box shows no hint text: the session box has none, only its `aria-label`
@@ -399,7 +398,7 @@ width); it never gives them a fill, border, corner or size of its own, and never
 | Checkbox, Radio | `Checkbox`, `Radio` (`SettingsCheckbox` for a Settings list row) | picking items of a list, or a choice a form applies on Save; a radio for one of a few choices that each need a line of words | the native input drawn: 16 px, corner 4 px (half of `--radius-sm`; a radio is round), 1 px `--choice-box-border`; checked `--accent` with a white tick (a radio a 5 px accent ring); with `label` the box and words are one clickable row, 8 px apart, 13 px, an optional 12 px `--fg-muted` detail line | `:checked` (`:indeterminate` for "some") |
 | Disclosure | `DisclosureButton`, or `DisclosureChevron` inside a header that is its own button | showing or hiding what is under it, or the rest of a list it ends (a Kanban lane's Show all N, a notification group's Show N more, the phone's Needs you strip: on a row of its own the `block` form, as wide as its list; beside a count on one line, the plain form, as the thread organizer's; `tests/web/list-fold-guard.test.ts`) | a 12 px chevron in `--fg-muted` that points right when closed and turns down when open (one rotation rule), the label 13 px weight 500 `--fg-secondary`; transparent, hover `--bg-hover`, corner 8 px; `inline` takes the size of a line of small text it sits in (16 px); no other chevron component is written, a fold never swaps one icon for another | `aria-expanded` |
 | Menu caret | `MenuCaret` (`components/controls`) | the mark of a key that opens a menu or a picker ("Snooze", the model pill) | a 6 px down chevron (the room the typed caret took) in `--fg-muted` in the key's `.btn-caret` slot (a site's own slot class keeps `wn-menu-caret`), turned up while the key's `aria-expanded` is true; no other caret component or hand-drawn caret is written; every key that shows words or a value and opens a picker or a menu wears it and carries `aria-haspopup` (an icon key, a fold and a row inside a menu, which ends with `DisclosureChevron`, take none: `tests/web/menu-key-mark-guard.test.ts`) | `aria-haspopup` and `aria-expanded` on the key |
-| Picked row | `.wn-pick-row` on the row | the current value among the rows of a menu or a list of options (model, effort, permission mode, a music track, a lane, a view), and a menu's on/off row (Show tab bar) | the picked row's name in `--accent-text` at weight 500, every other row `--fg` at 400; no check mark (the user, 2026-11-14: "why must there be a checkmark ... just show the name, and colour the selected one", `tests/web/picker-no-checkmark-guard.test.ts`), no fill and no colour of its own (never orange: a risky value warns in its own description line), and no check shown by a stylesheet either; a name in an element with a colour of its own carries `wn-pick-name`; a fill is only the pointer's or the keyboard's (`data-active="true"`, `--bg-hover`, text keeps its colour); a row that only flips between two values (Reply style) has no chevron and names the current value only ("Reply style: Rich"), with no words about what a press does (the user, 2026-11-30, striking "switch to markdown" out of that row: "remove"; `tests/web/plus-menu-row-words-guard.test.ts`); a risky value's description line is `--priority-important-text`, never `--warning` (2.2:1 as small text) | `aria-checked` on `role=menuitemradio` or `menuitemcheckbox`, or `aria-selected` on `role=option`; in a browse list (`data-pick="browse"`, the Provider column) `aria-selected` is the row being browsed (the `data-active` fill) and the row holding the current value is `aria-current="true"` |
+| Picked row | `.wn-pick-row` on the row | the current value among the rows of a menu or a list of options (model, effort, permission mode, a music track, a lane, a view), and a menu's on/off row (Show tab bar) | the picked row's name in `--accent-text` at weight 500, every other row `--fg` at 400; no check mark, since the name's colour already marks the picked row (`tests/web/picker-no-checkmark-guard.test.ts`), no fill and no colour of its own (never orange: a risky value warns in its own description line), and no check shown by a stylesheet either; a name in an element with a colour of its own carries `wn-pick-name`; a fill is only the pointer's or the keyboard's (`data-active="true"`, `--bg-hover`, text keeps its colour); a row that only flips between two values (Reply style) has no chevron and names the current value only ("Reply style: Rich"), with no words about what a press does (`tests/web/plus-menu-row-words-guard.test.ts`); a risky value's description line is `--priority-important-text`, never `--warning` (2.2:1 as small text) | `aria-checked` on `role=menuitemradio` or `menuitemcheckbox`, or `aria-selected` on `role=option`; in a browse list (`data-pick="browse"`, the Provider column) `aria-selected` is the row being browsed (the `data-active` fill) and the row holding the current value is `aria-current="true"` |
 | Nav item | `.wn-nav-item` (`styles/pick-and-nav.css`) | the rail, the sidebar, a section list (Settings, the notification panel's filters) | one row in every nav list: 32 px tall, padding 0 10 px, 8 px from its icon (16 px), 13 px weight 400 `--fg-secondary`, `--bg-hover` under the pointer; a list may indent a sub-level row or draw a collapsed rail as round keys, never its own type size or padding; the page you are on: `--accent-subtle` fill, `--accent-text`, weight 500; a key that opens a pane beside the page (the task panel): a quiet `--bg-tertiary` fill and `--fg`, so the current page and an open pane never look the same | `aria-current="page"`; an open pane `aria-pressed="true"` |
 | Option card | `.wn-option-card` | one of a few large side-by-side choices with a title and a line of words (New task or Quick question) | every card the same 1 px `--border` and 16 px padding, its name in `.wn-option-card-title` (`--font-size-lg`, 600) and its line in `.wn-option-card-desc`; the picked one a half-accent hairline and `--accent-subtle`; the focus ring only on `:focus-visible` | `aria-checked` (on `role=radio`) or `aria-pressed` |
 
@@ -425,7 +424,7 @@ counted too (`pick`).
 Every fold mark is a `DisclosureChevron` and every menu key's caret a `MenuCaret`, never a typed
 triangle or angle quote, never a chevron SVG or component a file draws for itself; a direction (back,
 next, a row that goes somewhere, a sort order) is `ICON_CHEVRON_LEFT` / `ICON_CHEVRON_RIGHT` from
-Icons.tsx (the user, 2026-11-23: "everything should be one"; `tests/web/disclosure-mark-guard.test.ts`).
+Icons.tsx (decided 2026-11-23, so each kind of mark has one drawing; `tests/web/disclosure-mark-guard.test.ts`).
 Beside words ("Open", "2 more", "Next", a crumb before a link) the icon sits in
 `<span className="wn-dir-mark" aria-hidden="true">`; a typed `‹ ›` (or `« »`) alone, or at the start
 or end of a key's words or a string, fails the guard in any class, and only one inside a sentence
@@ -505,16 +504,16 @@ chip, checkbox, radio and disclosure built by hand (by `role`, `input type`, and
 `accent-color`), per file (`tests/web/choice-controls-baseline.json`); the counts only go down.
 
 Source: the 2026-11-21 audit (14 segmented controls, 14 tab bars with five active-state names,
-nine switches in six sizes, 49 native checkboxes with 16 `accent-color` rules) and the user on
-round controls: "什么鬼东西都要是圆形的呀？所有东西都应该统一啊".
+nine switches in six sizes, 49 native checkboxes with 16 `accent-color` rules) and the
+requirement that controls are not all made round and that every control has one consistent style.
 
 ## Cards
 
 - Anything that waits on the user is an `AskCardFrame` card (frosted glass, one decision per page:
   `needs-card-unified-ratchet.test.ts`).
 - A notice is a `NoticeCard` (`wn-glass-frost`).
-- **Every card and notice has a visible close: the one ×, `NoticeClose`** (2026-11-22, the user: "why there is
-  no x so that i cna close"; 2026-11-23, of a question card over a chat: "能不能有办法把它 collapse"). `NoticeCard`,
+- **Every card and notice has a visible close: the one ×, `NoticeClose`**, so that it can always be
+  put away, a question card over a chat included (2026-11-23). `NoticeCard`,
   `PanelNotice` and `AskCardFrame` draw it from their `onClose`; a notice of its own markup puts `NoticeClose` at
   the end of its first line. Closing never answers: a state banner hides until its words change
   (`useNoticeDismiss`, `web/src/utils/notice-dismiss.ts`), a toast or receipt goes now, a card that waits on an
@@ -566,9 +565,9 @@ view draws a toast of its own (the Sort view's inverted pill was removed). Ratch
 ## The chat transcript
 
 - **The chat uses the panel's width.** The timeline and the composer keep the panel's plain
-  gutter; no centred column, no wide margins around the composer (the user, 2026-11-22, by voice: "why did you make the margins around it so big",
-  after a 496 px centred column shipped without his yes; a half margin after it was still too much:
-  "change the margin right now"). A change to how wide the chat reads is his to pick first. A long code line scrolls in its block.
+  gutter; no centred column, no wide margins around the composer (until 2026-11-22 a 496 px centred
+  column left the margins too big, and a half margin after it was still too much). A change to how
+  wide the chat reads needs the maintainer's approval first. A long code line scrolls in its block.
 - **Chat text keeps the chat's own size (14 px today, the one size the scale has yet to name)**;
   h1 and h2 are `--font-size-lg` (h1 700, h2 600), a smaller heading is the chat text in bold;
   paragraphs and lists 8 px apart, list items 4 px. The reply's time is `--font-size-sm`, and so
@@ -626,9 +625,9 @@ and closes through one hook. Its own CSS keeps only its size, padding and conten
 - Wherever a task is drawn with its leader or its workers (the Leader pill's list, the Worker
   pill's list, the workers line under a session's chat, a task's Parent and Subtasks rows, a board
   card's open subtasks), every row ends in the unlink key (`TeamUnlinkButton`, the family's
-  `.btn.btn-icon.btn-sm.btn-danger`), drawn at rest and never only under the pointer (the user,
-  2026-12-01, on a worker's list of 37 rows with none: "it shodl show clealrly unlink icon in
-  current task also in leader of the workder so that I can unlink"). A task row with its own menu
+  `.btn.btn-icon.btn-sm.btn-danger`), drawn at rest and never only under the pointer, so that a
+  worker can be unlinked from the current task's list and from its leader's (on 2026-12-01 a
+  worker's list of 37 rows showed none). A task row with its own menu
   keeps the way out in that menu; the Org page's list stays minimal and has none. A new source that
   reads a team fails `tests/web/team-list-unlink-guard.test.ts` until it is placed.
 - `tests/web/overlay-family-ratchet.test.ts` finds every overlay from the source (portals, nodes put on
@@ -670,8 +669,8 @@ menu, a long right-click menu) has one shape (`web/src/utils/menu-shape.ts`):
    browser's own ring, the text colour's or a ring outside the row, which a menu clips). Its height and words size come from the family (`--overlay-row-height`,
    `--overlay-row-font`), the same in every menu: 30 px, and 44 px for a finger on a phone, never a
    menu's own (2026-11-26: at 390 wide the ⋮ menus' rows were 44 px and the others 30 px, and the
-   Display, mode and model menus drew 13 px words; `tests/web/menu-row-family.test.ts`). **Every row is one drawn icon and one line of words** (the user, 2026-11-23, on the +
-   menu's boxed @, / and ···: one icon, one text, no box): the icon slot holds an icon from
+   Display, mode and model menus drew 13 px words; `tests/web/menu-row-family.test.ts`). **Every row is one drawn icon and one line of words** (until 2026-11-23 the +
+   menu drew @, / and ··· in boxes): the icon slot holds an icon from
    `Icons.tsx` ("Menu row icons"), never a typed character (@, /, arrows, quote marks, #) and never
    an outlined cap. No action row goes without its icon either (2026-11-26: the phone's session
    rows, a narrow header's "..." rows, the sync rows and the board card menu drew only words): the
@@ -715,8 +714,8 @@ Never a `*-empty` / `*-loading` class with its own type, colour or padding, and 
   alone only when the list draws nothing. When the list still draws a row past its filters (the
   task that is open, one just created), the state is one `row` line whose hint names why that row
   is there ("The task you opened stays in view.") and keeps the way out (Clear filters, Show)
-  (2026-11-29, the user, of "No tasks match these filters" above a Needs you row: "既然显示了 no
-  task message，为什么下面还有一个它"). `tests/web/todo-empty-beside-row-guard.test.ts` reads every
+  (2026-11-29: "No tasks match these filters" stood above a Needs you row with nothing to say why
+  that row was still there). `tests/web/todo-empty-beside-row-guard.test.ts` reads every
   empty state of the home task panel.
 - A line that only looks like a state (a button's "Loading…", an option "No limit") carries
   `empty-state-ok` in a comment on that line.
@@ -759,8 +758,8 @@ Never a `*-empty` / `*-loading` class with its own type, colour or padding, and 
 
 ## Status labels
 
-Why (2026-11-21, the user, of the pill-shaped controls): "什么鬼东西都要是圆形的呀？所有东西都应该统一啊"
-(why must everything be round? everything should be consistent). Task rows read as a list of tags:
+Why (2026-11-21): controls were pill-shaped by default and did not share one consistent look.
+Task rows read as a list of tags:
 blue, violet and grey pills, dashed boxes, a violet "12 workers" beside a red "3 need you", each
 drawn by its own class (565 class names, 155 looks).
 
@@ -869,7 +868,7 @@ room; Org names were cut at every tree level while right-edge counts stayed.
 
 ## Page grounds
 
-Two grounds (2026-11-29, the user, picking plan A on the UI audit's card: "方案 A：都用灰底白卡"):
+Two grounds (decided 2026-11-29):
 
 - **A page made of cards** (Apps, Settings, Agents, Commands, Routines) is grey with white cards:
   the ground `--page-ground` (#F5F5F7, dark #1C1C1E), each card a `.page-card` (`--page-card-bg`
@@ -993,8 +992,8 @@ chips" and "org_send". `tests/web/ui-words-ratchet.test.ts` counts what breaks t
    em dashes.
 8. **A setting is a label, a control and at most one short help line** (120 characters, about two
    lines). A settings panel holds settings, never a page of explanations: the why goes on the row's
-   hover or in Settings' own page for it (2026-11-21, the user on the Org settings panel, a switch
-   under two paragraphs and a four-point list: "the setting is shit", "no taste"). An experiment's
+   hover or in Settings' own page for it (until 2026-11-21 the Org settings panel broke this: a
+   switch under two paragraphs and a four-point list). An experiment's
    line is its `summary` in `src/core/experimental.ts` (its description is the hover); the drawn
    length of every pane's help lines is checked by `tests/e2e/browser/settings-help-short.spec.ts`.
 9. **Words that say something is going on end in one mark** ("Saving…", "Loading…", a field's
@@ -1046,8 +1045,8 @@ or button shape.
 
 | Kind | Web | iOS |
 |---|---|---|
-| Accent | `--accent` blue | Walnut's brown, not the web's blue (2026-11-24, the user: the earlier yellow-based look is nicer, "because it's Walnut"): `Theme.tint` (#8B5A2B / the golden #C99659) for links, selection and quiet actions; `Theme.accent` (the same colour) for a solid fill, with `Theme.onTint` words on it (white in light, #1C1207 in dark, where white on the golden reads only 2.2:1) |
-| Chat palette | `chat-palette.css` | the web's greys inside every chat (2026-11-24, the user: "white, black, grey, and maybe a bit of yellow"): `Theme.Chat` (bubble #F0F0F0 / #2C2C2E, panel #F7F7F7 / #1C1C1E, accent #3A3A3C / #8E8E93 with white on a glyph key, `keyFill` #636366 in dark under words, soft grey #757579 / #8E8E93), set by `.walnutPalette(.chat)` at each chat root (the design system reads `\.walnutPalette`, a view writes `palette.tint`, a timeline cell `Theme.Chat` itself); the brown stays outside chats and on what waits on the person (a pending permission or question card, Action needed: `.walnutPalette(.app)`) |
+| Accent | `--accent` blue | Walnut's brown, not the web's blue (decided 2026-11-24: the app keeps its earlier yellow-based look as part of Walnut's identity): `Theme.tint` (#8B5A2B / the golden #C99659) for links, selection and quiet actions; `Theme.accent` (the same colour) for a solid fill, with `Theme.onTint` words on it (white in light, #1C1207 in dark, where white on the golden reads only 2.2:1) |
+| Chat palette | `chat-palette.css` | the web's greys inside every chat (decided 2026-11-24: chats use neutral colours, with yellow at most a small accent): `Theme.Chat` (bubble #F0F0F0 / #2C2C2E, panel #F7F7F7 / #1C1C1E, accent #3A3A3C / #8E8E93 with white on a glyph key, `keyFill` #636366 in dark under words, soft grey #757579 / #8E8E93), set by `.walnutPalette(.chat)` at each chat root (the design system reads `\.walnutPalette`, a view writes `palette.tint`, a timeline cell `Theme.Chat` itself); the brown stays outside chats and on what waits on the person (a pending permission or question card, Action needed: `.walnutPalette(.app)`) |
 | Main action | `.btn-primary` | `.buttonStyle(.walnut(.primary))`: round, solid `Theme.accent`, `Theme.onTint` words, at most one per card or page |
 | Action | `.btn` | `.walnut(.secondary)`: `tertiarySystemFill`, primary words |
 | Tool | `.ask-card-tools .btn` | `.walnut(.tool)`: no fill, `Theme.secondaryOnCard`; a menu's label is `WalnutMenuLabel` ("Snooze ▾") |
@@ -1071,8 +1070,8 @@ title3 20), so they grow with Dynamic Type; a glyph of fixed size is `Theme.Glyp
 2 pt grid (`Theme.Space`). Shapes as on the web ("Shapes"): what you press and every tag is round (a capsule; a square one a circle),
 what you type or read in is a rounded rectangle from `Theme.Radius`, and no corner in between on a key. A long key
 (one that spans its line or takes two lines: an option row, a full-width key) is a long block, so it takes the 12 pt corner
-(`WalnutButtonStyle.optionShape`), never a capsule, which on it reads as an oval (2026-11-23, the user's "长的方的可以，小的要圆":
-long and square is fine, small must be round); the ratchet's `wideCapsule` counts a capsule in a chain that spans its line. No system `.bordered` / `.borderedProminent`: the OS
+(`WalnutButtonStyle.optionShape`), never a capsule, which on it reads as an oval (decided 2026-11-23: only a small key
+is fully round); the ratchet's `wideCapsule` counts a capsule in a chain that spans its line. No system `.bordered` / `.borderedProminent`: the OS
 picks their shape (a capsule on iOS 26).
 
 `tests/web/ios-ui-standard-ratchet.test.ts` counts, per Swift file, each view that still draws its own

@@ -1,8 +1,8 @@
 import XCTest
 
-/// Watching follows the open tier on the phone's board, as on the web's Home panel (2026-11-11,
-/// the user: a watched task in Focus is Watching only inside Focus, one in Satellite only inside
-/// Satellite). Against a fixture server the test runner hosts itself: one watched task in each
+/// Watching follows the open tier on the phone's board, as on the web's Home panel: a watched
+/// task shows in Watching only while its own tier is open (a Focus task under Focus, a Satellite
+/// task under Satellite). Against a fixture server the test runner hosts itself: one watched task in each
 /// of Focus and Satellite, and a watched one that is not pinned.
 final class WatchingTierUITests: XCTestCase {
     private static let focus = (id: "mfxwatch-f001", title: "Fixture watched in Focus")

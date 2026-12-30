@@ -223,7 +223,7 @@ enum TimelineRowContent {
     /// The capsule WORD is fixed and lives in the cell, not in this payload — the
     /// live row used to print "Reasoning" while a history row printed the server's
     /// collapsed excerpt line INSTEAD of a word, so one turn showed two different
-    /// names for one thing ("thinking is just thinking"). A constant cannot drift.
+    /// names for one thing. A constant cannot drift.
     ///
     /// `line` is the row's CONTENT next to that constant, exactly the way a tool
     /// row prints its `detail` next to its name (2026-09-12): dropping it made

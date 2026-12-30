@@ -94,8 +94,8 @@ function SessionsRedirect() {
 
 /**
  * `/tasks/:id` has no page: the task opens on Home, selected and scrolled to in the task
- * panel with its session open (utils/task-path.ts; 2026-11-02, the user: "don't have this
- * stupid page, for ever"). Old links, notifications and outside deep links still work.
+ * panel with its session open (utils/task-path.ts). The page was removed for good on
+ * 2026-11-02. Old links, notifications and outside deep links still work.
  */
 function TaskRedirect() {
   const { id } = useParams<{ id: string }>();

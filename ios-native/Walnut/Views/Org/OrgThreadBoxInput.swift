@@ -1,9 +1,9 @@
 import Foundation
 
 /// Each live box of a thread card has its own Follow up field (experiment `threads_box_input`,
-/// 2026-12-07, the user: "every small card should have its own input box ... each one is self
-/// contained"), the phone's side of the web's `thread-card-boxes-model.ts` (`inputBoxes`,
-/// `boxRefOf`, `boxQuestionName`) and the server's `thread-box-follow-up.ts` (`takesBoxInput`).
+/// 2026-12-07), so a box can be answered without leaving it: the phone's side of the web's
+/// `thread-card-boxes-model.ts` (`inputBoxes`, `boxRefOf`, `boxQuestionName`) and the server's
+/// `thread-box-follow-up.ts` (`takesBoxInput`).
 /// A send from a box names it (`Ref`): the server reads that box as its Acknowledge would and
 /// nothing else on the card. Pure.
 extension OrgThreadBoxes {

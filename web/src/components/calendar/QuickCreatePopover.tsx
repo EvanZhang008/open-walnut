@@ -75,8 +75,8 @@ interface Props {
 export function QuickCreatePopover({ seed, onClose, onCreateTask, onCreateEvent }: Props) {
   const { tasks } = useTasksContext();
   const projectRegistry = useProjectRegistry();
-  // Event by default; the last side the user picked after that (2026-11-16, the
-  // user: "default event instead of task", and remember the one chosen).
+  // Event by default; after that, the last side the user picked, which is remembered
+  // (decided 2026-11-16).
   const [kind, setKind] = usePageView<CreateKind>(useAppPageName('calendar'), 'createKind', 'event', isCreateKind);
   // A context menu's "New event…" / "New task…" opens on that side and makes it
   // the kept choice; a click on the switch then wins as usual.

@@ -1,9 +1,9 @@
 /* The one ask card (AskCard.tsx): title, what it asks, a line of why, the words box with its buttons
    and Snooze last. A wide card keeps the buttons beside the box; a narrow one puts them below.
 
-   Its frame (2026-11-20, the user, of ten designs: "I mean 1 is good let's do it"): the frosted
+   Its frame (design chosen 2026-11-20): the frosted
    card of the notices and the quick bar (overlay-glass.css's hairline and white top edge), 16px
-   corners outside. Its answer (2026-11-21, of ten whole-card designs: "2 is good"): the options
+   corners outside. Its answer (design chosen 2026-11-21): the options
    as a list of rows, the one main action solid blue, the box under them at the same 34 px height
    and 8 px corner, Snooze and pin as quiet text on the box's line (under it where narrow, under
    460 px). */
@@ -73,8 +73,8 @@
 /* Its answer's own parts take their places in this one row. */
 .ask-card-answer :is(.org-answer-inline, .action-needed-approval, .org-answer-options, .org-answer-multi) { display: contents; }
 .ask-card-answer .org-answer-inline > * { flex-basis: auto; }
-/* Its buttons come first and the words box under them, on a line of its own (2026-11-20, the
-   user: "butotn shoudl be before inbox"); a card with no buttons has the box first. */
+/* Its buttons come first and the words box under them, on a line of its own; a card with no
+   buttons has the box first. */
 .ask-card-answer .org-answer-words { order: 3; flex: 1 1 240px; min-width: 0; margin-block: 4px; }
 /* The line break between buttons that share a line (Acknowledge, Close) and the box under them.
    Options are rows of their own already and need none. A button of the row's own is one not inside a
@@ -112,10 +112,10 @@
    its mic and blue send inside. Only its place in the row is set here. */
 .ask-card-answer .org-answer-words .chat-input-container { padding: 0; }
 
-/* Its keys (2026-11-21, the user, of ten whole-card designs: "2 is good"): one height with the box,
+/* Its keys (design chosen 2026-11-21): one height with the box,
    34 px, corner 8. The card's one main action is solid blue, the button family's primary fill
-   (styles/buttons.css --btn-primary-fill, darker than the accent so white text reads at 4.5:1): Acknowledge, or the recommended option
-   ("Ack button shoudl be blue, or recommended optiion shoudl be blue also"); the rest are quiet. */
+   (styles/buttons.css --btn-primary-fill, darker than the accent so white text reads at 4.5:1): Acknowledge, or the recommended option;
+   the rest are quiet. */
 .ask-card-answer .btn:not(:is(.org-answer-words, .kanban-prompt, .permission-request-card, .ask-card-tools, .org-thread-foot-ack) *) {
   min-height: 34px; padding: 4px 12px; border: none; border-radius: var(--radius-full);
   background: var(--bg-secondary); color: var(--fg); font-size: var(--font-size-md); font-weight: 500; box-shadow: none;
@@ -157,8 +157,8 @@
 .ask-card-answer .org-answer-options .btn:hover:not(:disabled),
 .org-decided-options .org-answer-options .btn[data-stay-live]:hover:not(:disabled, [data-chosen]),
 .hib-actions .btn.hib-action-btn:hover:not(:disabled) { --option-ground: color-mix(in srgb, var(--fg) 4%, var(--bg)); background: var(--option-ground); }
-/* A letter's actions in the Inbox reader (LetterView.tsx) are the same option rows (2026-11-20, the
-   user: "it has to be unified"; until 2026-12-13 they were capsule keys, 52 px tall, with a bold label).
+/* A letter's actions in the Inbox reader (LetterView.tsx) are the same option rows, so both places
+   look alike (until 2026-12-13 they were capsule keys, 52 px tall, with a bold label).
    The reader is no card, so the row's size and words are said here as the card's keys say them
    above; its why is a span after the label, under it when the row has no room beside it. */
 .hib-actions .btn.hib-action-btn {
@@ -251,7 +251,7 @@
 .ask-card .org-answer-check.is-on { background: var(--bg); box-shadow: inset 0 0 0 1.5px var(--accent); }
 
 /* The card's own tools at the right (Snooze, a thread's Pin): quiet text, "Snooze ▾" as on
-   the Needs you card the user picked (2026-11-21, "I lkike P1 button"). */
+   the Needs you card (design chosen 2026-11-21). */
 .ask-card-tools .btn {
   display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 6px;
   border: none; border-radius: var(--radius-full); background: transparent; color: var(--fg-secondary); font-size: var(--font-size-md); box-shadow: none;

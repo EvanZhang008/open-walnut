@@ -276,8 +276,8 @@ export function TaskBoardPane({ taskId, barRightSlot, onSendToSession, renderSes
   // The source comes from stored writers, never a host or session supplied by the frame. One writer
   // with a saved session opens from its machine first; anything else (no writer saved, several
   // writers) looks the path up on every machine, the writing task's first, and opens it from the one
-  // that has it: never a question to the person (2026-11-23, Evan: "Why walnut not auto pic the host
-  // it need me to pick").
+  // that has it: never a question to the person (until 2026-11-23 the person had to choose the
+  // machine by hand).
   const openBoardFile = useCallback((req: OpenFileRequest, target: BoardFileSource | BoardSourceEntry[]) => {
     const mine = ++fileSeq.current;
     const key = fileKeyRef.current;

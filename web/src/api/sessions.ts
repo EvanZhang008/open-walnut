@@ -805,7 +805,7 @@ export function _clearRequestAskers(): void {
 /**
  * The last record fetched for each session this page asked about, newest last. A panel that opens
  * a session again draws its header and kebab from it in its first frame, and its own fetch brings it
- * current (2026-11-04, the user: "the data is cache not sure why there is delay").
+ * current. Without it, a session already fetched showed a delay on reopening (2026-11-04).
  */
 const lastRecords = new Map<string, SessionRecord>();
 const LAST_RECORDS_MAX = 200;

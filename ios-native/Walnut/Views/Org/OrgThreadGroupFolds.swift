@@ -1,8 +1,7 @@
 import Foundation
 
-/// Which groups of his Threads are open, the phone's side of the web's grouping of 2026-12-06 (the
-/// user: "the default is collapse", each group collapsible, Needs you (and Done) open, the rest,
-/// Pending triage among them, collapsed). Every group folds under its head: Needs you (and Done)
+/// Which groups of his Threads are open, the phone's side of the web's grouping of 2026-12-06.
+/// Every group folds under its head: Needs you (and Done)
 /// start open, every other one (Watching, the folds of `OrgThreadRevealModel.Fold`, Pending triage,
 /// drawn last) starts folded. His taps are kept (`Kept`); a card brought into view opens its group
 /// for that visit only. A folded head carries the one unread dot while a card inside has news for

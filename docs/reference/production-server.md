@@ -727,8 +727,8 @@ the whole deploy on a private port and data dir (block above); its
 WIPES `dist/web/static/assets`, so a window that was open before it still runs the old entry
 bundle and 404s the first time it reaches for a chunk it had not loaded yet. That fetch happens
 inside a click (opening a `.go` file asks for its CodeMirror grammar), `vite:preloadError` fires,
-and `stale-assets.ts` reloads the page ON TOP of the click: the 2026-09-03 Mac app report,
-"I click a path, the page flashes, nothing opens; the second click works". The Mac app is the
+and `stale-assets.ts` reloads the page ON TOP of the click. Seen in the Mac app on 2026-09-03: the
+first click on a file path only reloaded the page, and the file opened on the second. The Mac app is the
 only surface that hits this, because its window is the one that lives across every deploy. Two answers, in
 `src/web/static-mirror.ts` + `web/src/utils/stale-assets.ts`: the durable asset mirror now keeps
 ONE DIRECTORY PER BUILD (`<mirror>/gens/<entryHash>/`, newest served first, all of them mounted as

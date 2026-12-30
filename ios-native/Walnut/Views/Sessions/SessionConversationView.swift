@@ -353,7 +353,7 @@ struct SessionConversationView: View {
         .toolbar {
             // The title opens the TASK's page: a task tap lands here, in its session, so
             // the task's details are one tap away from the session rather than a page
-            // in front of it (the user: the details are there for a second tap). The ⋯ menu's
+            // in front of it, because a second tap still opens the details. The ⋯ menu's
             // Task Details is the same sheet.
             ToolbarItem(placement: .principal) {
                 if session.taskId != nil, tasksStore != nil {
@@ -829,8 +829,8 @@ struct SessionConversationView: View {
 
     /// The composer's `+` rows for this session, in the web's order: the latest
     /// update (only while the session has a recap), the side thread, the note,
-    /// then fork. They used to hide in the session menu and the Controls sheet
-    /// (user, 2026-10-04: "in the plus, keep it simple").
+    /// then fork. They used to hide in the session menu and the Controls sheet.
+    /// Keep this menu short and plain.
     private var plusActions: [ComposerPlusAction] {
         let latest: [ComposerPlusAction] = !lifecycle.hasLatestUpdate ? [] : [
             ComposerPlusAction(

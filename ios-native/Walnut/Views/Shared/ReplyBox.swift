@@ -2,9 +2,9 @@ import SwiftUI
 import UIKit
 
 /// The words box of a card that asks the user something (an ask card under a task's row, a
-/// thread's Follow up on its card), the phone's twin of the web's `ReplyComposer` (2026-11-20,
-/// the user: "all the inbox like this should like input box ... the at works like the slash
-/// works"). The letter reply's own field (`LetterReplyField`, which reads and clears the words
+/// thread's Follow up on its card), the phone's twin of the web's `ReplyComposer`. Since
+/// 2026-11-20 every box of this kind is a full input box, where `@` works as well as `/`.
+/// The letter reply's own field (`LetterReplyField`, which reads and clears the words
 /// on screen), with the same `@` and `/` lists as every composer (`ComposerSuggestController`),
 /// pictures from Photos, the camera or a paste (`ReplyPictureButton`), Walnut's mic when the
 /// box names one (`voiceBox`), and a Send.

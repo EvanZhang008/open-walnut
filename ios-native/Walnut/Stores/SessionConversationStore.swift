@@ -97,7 +97,7 @@ final class SessionConversationStore {
     @ObservationIgnored var onInterruptAccepted: ((String) -> Void)?
     /// Bubbles to be held by the server until the running turn ends (`afterTurn: true`). None
     /// any more: a send goes to the session at once, the web's way, and its bubble says where it
-    /// is (2026-11-09, the owner: "不要queue了 就像网页版也一样直接发出去"). Kept for a caller that asks.
+    /// is (since 2026-11-09). Kept for a caller that asks.
     @ObservationIgnored private var afterTurnBubbleIDs: Set<String> = []
     /// The server took this message id: the page follows it until the session has it, so its
     /// bubble reads Queued, then Delivered (`SessionQueueModel.watch`).
@@ -1828,8 +1828,8 @@ final class SessionConversationStore {
     /// `'live'`, which the turn-end rich refetch uses): keep a reply up to the
     /// phone's own row bound whole, so the provisional row is byte-identical to the
     /// canonical row the refetch swaps in (identical text → identical stable id →
-    /// no visible flash). This used to mirror the pushed tail's 4K, and that was the
-    /// "the reply turns into … halfway" report (2026-10-10): every reply past 4,000
+    /// no visible flash). This used to mirror the pushed tail's 4K, which cut
+    /// finished replies short (seen 2026-10-10): every reply past 4,000
     /// characters streamed in whole, then snapped to its head plus "…" here.
     /// Lengths are UTF-16 units, as the server counts them.
     static let liveTextMax = MarkdownParser.oversizedRowClipLimit

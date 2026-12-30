@@ -18,8 +18,8 @@ import UIKit
 ///
 /// Dictate (`DictateToClipboardIntent`) is the same take with another destination:
 /// its words, exactly as transcribed, open on one page (`TalkPanel`) with Send, to the
-/// CEO chat, and Copy, to the clipboard (the user, 2026-11-11: "just one page that can
-/// send and can copy"). Nothing goes anywhere until the person picks one, and words
+/// CEO chat, and Copy, to the clipboard, so both choices sit on the same page.
+/// Nothing goes anywhere until the person picks one, and words
 /// they leave there wait in the same list, with both.
 @Observable
 @MainActor

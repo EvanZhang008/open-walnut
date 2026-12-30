@@ -42,8 +42,8 @@ const NONE_UNDELIVERED: readonly UndeliveredAnswer[] = [];
 
 /**
  * `threadsOpen`: the task's Threads view is open beside this chat. It shows every thread, so the top
- * draws none of them again, neither a card nor its line (2026-11-23, the user, on the same question in
- * the Threads view and above the chat: the same question card drawn twice); what no thread holds still shows.
+ * draws none of them again, neither a card nor its line (until 2026-11-23 the same question card was
+ * drawn twice, in the Threads view and above the chat); what no thread holds still shows.
  */
 /** `float`: the panel's chat_glass_edges switch (on, never on a phone layer): alone above the
  *  timeline, the top floats on glass over it (useTopFloat). */
@@ -117,7 +117,7 @@ function PlainStrip({ task, sessionId }: { task: Task; sessionId: string }) {
 
 /**
  * How much of the top still shows, tried in order until it fits: everything in a third of the
- * body, then in a half (2026-11-20, the user: "at most a third or a half"), the card's words (its
+ * body, then in a half, the card's words (its
  * summary, its unread answers, its open conversation) each keeping a floor of WORDS_FLOOR_LINES
  * lines and scrolling inside it: the text he must read is never the part that folds to nothing
  * while the rest of the card shows (2026-11-20, a 1280 x 800 window read a needs card with no
@@ -370,8 +370,8 @@ function isCard(node: Node): boolean {
 
 /**
  * Alone above the timeline (the body's first child) the top floats on glass over the timeline's
- * first rows, which scroll on under it (2026-11-23, the user: the text should pass behind the glass,
- * never a blank band around the threads line): the body learns its height as --sp-top-h, which the
+ * first rows, which scroll on under it, so the rows show through the glass and the threads line has
+ * no empty strip around it: the body learns its height as --sp-top-h, which the
  * timeline pads its top by (session-scroll-glass.css). Measured before the first paint; a later
  * resize is written on the next frame (frame-later.ts): the variable pads the timeline beside the
  * top, a box outside what the observer watches. Under another row it sits in

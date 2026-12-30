@@ -116,8 +116,8 @@ diagnosis: degrade to the nearest existing directory plus "couldn't find X".
 
 ## The cloud companion is a replica with capabilities, nothing more
 
-(2026-11-11, the user, translated: "the cloud companion has nothing special, it is just a replica server
-plus a public capability ... we must not maintain a pile of logic", then "it cannot go wrong next time".)
+(Decided 2026-11-11: the cloud companion is only a replica server with a public capability added. It
+must not accumulate logic of its own to maintain, and this failure must not happen again.)
 A Walnut server is the **leader** (the Mac) or a **replica**. The cloud companion is a replica like
 the server on any host; what it offers on top is a set of **capabilities**, each a flag the box turns
 on (`public-door` phones pair, push and voice reach it from the internet; `bridge-door` daemons dial in;
@@ -146,8 +146,8 @@ never a second one for the companion:
 
 ### Adding a capability
 
-(2026-11-14, the user: "make them an internal capability platform, so relatively easy to add ... but
-please still keep the security to the best, as the public thing is not kidding".) A capability is one
+Adding a capability must stay cheap without weakening security, because some capabilities are
+reachable from the public internet. A capability is one
 file in `src/core/capabilities/`, and that file is its whole surface:
 
 | Field | What it holds | Kept true by |

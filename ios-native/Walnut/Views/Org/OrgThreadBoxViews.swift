@@ -74,7 +74,7 @@ struct OrgThreadBoxStack: View {
     }
 
     /// What is drawn, in order: every conversation in its place, those he is done with side by side as
-    /// one line (his words, 2026-12-25: "acknowledged, and you do not hide it"; "still Earlier"). One he
+    /// one line (an acknowledged conversation is folded, never removed from the card). One he
     /// has not read is never in a line, and what was drawn whole stays whole (`OrgDrawnOpen`). Then the
     /// live words' own box when they have one, keyed by his message they answer, as the stored answer's
     /// box will be, so the same row draws that answer when it comes (the web's liveSlotOf).
@@ -876,8 +876,8 @@ struct OrgThreadBoxRow: View {
         }
     }
 
-    /// The last of a decision's choices, or its only one: his own words (2026-12-25, the user: "like Claude
-    /// Code, it gives me a few options, and the last one is where I write; sometimes there is no option").
+    /// The last of a decision's choices, or the only one when the decision offers no options: a field
+    /// for an answer in his own words.
     nonisolated static let ownAnswerLabel = "Write your own answer\u{2026}"
     private func ownAnswer(_ k: OrgBoxBelow) -> Bool { box.kind == .decision && k.canReply && !earlier && !k.closed }
     private func asksOwnAnswer(_ k: OrgBoxBelow) -> Bool { ownAnswer(k) && choseWord == nil }

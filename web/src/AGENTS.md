@@ -296,8 +296,8 @@ show inline after the open ones, other completed hits that show the query fold i
   app's undo stack, 5s, also on mod+z: next item) says "Task completed" + the task title + Undo, then
   the caret goes on to the next task that needs the person (`advance-after-complete.ts`; Settings >
   Tasks turns it off): its column when it is already open, else its row in the list. A completion
-  NEVER opens a column, in the closed one's place or anywhere (2026-11-24, the user: "it shoud be
-  gone"; the advance's deps hold no way to open one). With nothing to go on to, the caret goes to the column that
+  NEVER opens a column, in the closed one's place or anywhere (decided 2026-11-24: a completed column
+  just closes; the advance's deps hold no way to open one). With nothing to go on to, the caret goes to the column that
   takes the closed one's place, never back to the row that opened it. There is deliberately NO custom close animation:
   a clip-path roll-up into the header strip shipped first (2026-10-04) and the person asked for the
   ordinary fade back. A locked column closes too (2026-10-05 user call: completing it from its own
@@ -406,7 +406,7 @@ show inline after the open ones, other completed hits that show the query fold i
   every panel locked opens a column instead of the old "All session panels are locked" toast (now
   only at 5 pins). The moment an open uses that grant, `openSessionOrToast` (MainPage) WRITES the
   new width into the setting (`setMode`, Auto becomes the number): a strip of 3 under a picker
-  still saying "2" was "very confusing" (2026-10-02), so every picker shows what is on screen and
+  still saying "2" misreported the width (2026-10-02), so every picker shows what is on screen and
   the strip is back to "size = setting". Nothing else reads the grant: the trim effect, the triage
   open and `fitRestoredColumns` fit the bare count (pins are never cut; a free column saved over
   the count goes), so the only wider-than-count strip is the one an unlock leaves (unlocking closes
@@ -415,8 +415,8 @@ show inline after the open ones, other completed hits that show the query fold i
   click; a capacity change (count, resize) trims all the way. Spec:
   `tests/e2e/browser/session-panel-lock-grant.spec.ts`.
   **Shrinking back is the user's own move, never a heuristic** (decided 2026-10-01 against an
-  idle/"finished" auto-fold; 2026-10-02: "if it already adjusted then keep it 3, the customer can
-  reduce it themselves"): close a column, or pick a lower count. What the strip owes them is
+  idle/"finished" auto-fold; since 2026-10-02 a strip that has grown keeps its new width until the
+  user lowers it): close a column, or pick a lower count. What the strip owes them is
   finding that count: the grow moment raises a `hint` toast, two short lines ("Panels
   auto-increased from 3 to 4" / "All 3 were pinned, so the new session needed its own"; kind
   `hint` in `contexts/notifications/types.ts`, ephemeral, 8s) whose "See your setting" button
@@ -426,22 +426,22 @@ show inline after the open ones, other completed hits that show the query fold i
   event the home `DisplayButton` answers (`DisplayMenu.tsx`, row class `dm-row-flash`); it shows
   a hidden task panel first and waits for the trigger to hold still, `whenSettled`, before
   placing the menu, because the panel slides open over 250ms). It does NOT send the user to
-  Settings (2026-10-02: "that's ridiculous, it's too far away"); `/settings#session-panels` still
+  Settings (2026-10-02: a separate page is too many steps from the strip); `/settings#session-panels` still
   works as a typed deep link (`ROW_TARGETS`
   in `components/settings/settings-routing.ts`, pulses the row with
   `settings-anchor-flash-strong`). The Panels 1-5/Auto row is also the FIRST row of the session
   kebab (`leadingSection` of `TaskQuickActions`, above Task detail), not a line between the view
   toggles.
 - **The home task panel has ONE filter concept and ONE toolbar button** (2026-10-02, the new-user
-  redesign: "what is pinned, focus, satellite? filter is filter"; "so ugly, process is super long,
-  better a small search thing"; 2026-10-03: "no need for two buttons, one button: Display, with the
-  filter inside it; filter, sort and group are strongly related; the view does not have to show in
-  full, two clicks is fine; Show tab bar and Session columns must show"). **Display** (sliders, the
+  redesign: pinned, focus and satellite read as separate concepts beside the filter, and filtering took
+  too many steps, so it became a compact menu with search; since 2026-10-03 the filter sits inside
+  Display instead of behind a second button, because filter, sort and group belong together; the view
+  list may sit one click deeper, Show tab bar and Session columns must stay visible). **Display** (sliders, the
   active-filter count as a badge, `components/tasks/DisplayMenu.tsx` for the button, `FilterMenu.tsx`
   `PanelMenu` for the menu) is a SMALL two-page menu, 320px, one search box on top. Page one, top to
   bottom: `Filter` (`FilterHome.tsx`: one row per property with its value at the right, Status,
   Project, Date; Source, Priority, Blocked, Tags, Sprint, Time window folded behind `More filters`
-  unless set, Source included because "source is not important"; Date has four values, Available
+  unless set, Source included because source is of little importance; Date has four values, Available
   now, Any date, Overdue, Starting within 7 days, the old `No dates` is gone; `Clear` in the title
   while something is set), then the display rows
   (`DisplaySections.tsx`): Sort and Group, then View (one row, the current view's name at the right),
@@ -596,14 +596,14 @@ show inline after the open ones, other completed hits that show the query fold i
   settles the restored draft (`settleRetriedDraft`), and the red line, tied to its send, goes.
   Guard: `tests/web/send-acceptance-guard.test.ts`.
 - **The rail's Agenda and Scratchpad open beside the page on screen, never a trip home**
-  (2026-11-06, the user: "any page can show this side bar, I find I sometimes need it for the org
-  page"). Home keeps its own column (`HomeCompanionPanel`, right of the task panel, its own
+  (2026-11-06: they are needed on other pages too, the org page for one, so every page can show
+  them). Home keeps its own column (`HomeCompanionPanel`, right of the task panel, its own
   `open-walnut-home-*-visible` flags); every other page gets `PageSideBar` on its left edge inside
   `.main-content-row` (AppShell), the same `CompanionColumn`. What is open and the width are kept per
   page in view memory (`page-side-bar.ts`, `side-bar.view` per `sideBarPageOf`), it is a column at
   every width (a narrow window shrinks it first, the page keeps half the row; never laid over the page), and `--fullscreen-left` (written while a sheet is full screen) is the page's left edge by default: a full screen sheet covers the task panel and the side bars
-  (2026-12-17, the user: "default don't show anything, but if user click one more time for the side bar icon of that, show
-  it"). A click on a side bar's rail icon while a sheet shows brings that side bar out beside it, at the page's left edge
+  (since 2026-12-17: side bars start hidden under a sheet and come out only on request).
+  A click on a side bar's rail icon while a sheet shows brings that side bar out beside it, at the page's left edge
   (over Home's task panel), and another click puts it back (`full-screen-side-bars.ts`); the edge is then the right edge
   of the panes brought out (`[data-beside]`) in any column of `SIDE_BAR_COLUMNS` (`pageAreaLeft`). Once no sheet is
   full screen on screen (closed, or kept behind an away Home: `retain(onScreen)`), the next one starts covered again.
@@ -653,9 +653,9 @@ show inline after the open ones, other completed hits that show the query fold i
   `thread-stack.v1:<sid>` plus the `t<n>` URL leaf); landing on a pop is `useThreadLanding`
   (restore scroll, correct once, flash the passage, `armBack: false` so a pop never arms the
   outline's Back). The pure rules live in `utils/thread-stack-state.ts` and are unit tested.
-  **Every page keeps the reader's place, whichever box shows it** (2026-11-09, the user: "when
-  click from main chat and then it jump to bottom while open a another pannel", "it shoudl alwys
-  remmebret the location"): `components/sessions/reading-place.ts` keeps it per session and page
+   **Every page keeps the reader's place, whichever box shows it** (seen 2026-11-09: opening another
+   panel from the main chat jumped to the bottom, losing the place):
+   `components/sessions/reading-place.ts` keeps it per session and page
   (Conversation Mode's main conversation shares Main's), by content (the rows on screen and their
   height, or "at the end"), in memory and localStorage (the newest 30 sessions, so a Mac app
   restart keeps it too); `useReadingPlace`, inside
@@ -675,8 +675,8 @@ show inline after the open ones, other completed hits that show the query fold i
   **Those lines are written and read by ONE module, `src/lib/composed-framing.ts`**: a question
   page's line names the question's id (`thread="6"`, the id its `question` hint and answer tag
   carry), and every reader splits them off with it: the bubble folds them under one closed
-  "Sent to question 6" marker (2026-11-16, the user: "this should be hidden, collapse by
-  default"), the phone gets them as an `added` item, titles and cards drop them. A lone leading
+   "Sent to question 6" marker (hidden by default),
+   the phone gets them as an `added` item, titles and cards drop them. A lone leading
   quote stays in the bubble (a passage comment quotes the same way). Ratchet:
   `tests/web/composed-framing.test.ts` (no other file spells the line).
   The same passage asked twice goes to the existing page (one passage, one mark, one page).
@@ -715,8 +715,8 @@ show inline after the open ones, other completed hits that show the query fold i
   streaming answer already counts as present, and a reply of the `[Qn]` tag and tool calls is NO
   answer (`deriveThreadStats` ends that turn `silent`, the card writes `No answer` under it). The
   resolved state is called Archived everywhere a person reads it (`Archive`, `Unarchive`, `N
-  archived`; 2026-10-08, the user: "let's not have it done, just archived"); code keeps `done` /
-  `resolved`. The user's words on the hue-per-question design: "I don't know which one is which".
+   archived`; never Done, decided 2026-10-08); code keeps `done` /
+   `resolved`. The earlier hue-per-question design did not make clear which question was which.
   **A question sent mid-turn is known by the uuid it was SENT under.** The CLI writes no user
   line for it, only a `queued_command` attachment whose `source_uuid` is Walnut's pre-assigned
   uuid; the parser's row is a synthetic `queue-<ts>` one and carries that uuid as `sourceUuid`
@@ -726,10 +726,10 @@ show inline after the open ones, other completed hits that show the query fold i
   filed there (2026-10-08). A reply tag that only echoes the row's OWN banner never overrides the
   row's own anchor (`bannerSeqOf` in `withTagAnchors`): the banner is what Walnut numbered, so when
   they disagree the number was wrong.
-  **Strict questions: the answer is the text inside its tag, nothing else** (2026-11-03, the user:
-  "we must make it strict ... the thread-id and thread name in a html tag format ... otherwise we
-  keep getting this no answered"; a question taken mid-turn, then a compaction, was answered with
-  no `[Q6]`, filed in the main chat, and its card read Answered over No answer). Every send filed
+   **Strict questions: the answer is the text inside its tag, nothing else** (2026-11-03: without a
+   strict tag carrying the thread's id and name, answered questions kept showing No answer;
+   a question taken mid-turn, then a compaction, was answered with
+   no `[Q6]`, filed in the main chat, and its card read Answered over No answer). Every send filed
   under a question (the Ask, a follow-up from its page or card, Retry) carries
   `hints: questionHint(<thread id>)` (`tests/web/question-send-hint-guard.test.ts`); the thread id
   is a path fixed at Ask and stored as `SessionThreadMeta.thread` beside `seq` (`6` on the main
@@ -769,8 +769,8 @@ show inline after the open ones, other completed hits that show the query fold i
   the tag from the text on screen, and the tag decides where the turn belongs: `withTagAnchors`
   adds a client-side synthetic anchor for a turn whose first answer text names another question
   (or none was recorded), and `tagKeyOfBlocks` routes live blocks the same way, both ahead of the
-  send-order guesses (`recordTurnSegments` / `blockPageKey`). This is the fix for "the answer
-  shows while it streams and then disappears": the user row's pre-assigned uuid is lost on a
+   send-order guesses (`recordTurnSegments` / `blockPageKey`). This fixes an answer that was visible
+   during streaming but vanished afterwards: the user row's pre-assigned uuid is lost on a
   `--resume` fallback or when two sends merge into one turn, so the anchor filed the reply under
   the wrong turn the moment history absorbed it, and a truncated half of it stayed pinned at the
   main conversation's tail. The mock CLI answers the banner with the tag (`tests/providers/
@@ -789,7 +789,7 @@ show inline after the open ones, other completed hits that show the query fold i
   typed in the card's own box (`onTextChange`, which the composer probe cannot see) or the composer
   keep it a draft that reopens with them (`initialText`; the rule is `pageLeave` in
   `utils/thread-stack-state.ts`). **Opening a question never quotes it into the composer
-  (2026-10-27, the user: "not quote automatically ... unless user explicit"):** in Conversation
+   (2026-10-27):** in Conversation
   Mode the stack's path is the CARD's question only; the composer has its own target,
   `threads.quotedKey` (`utils/composer-quote.ts`), set only by an explicit "Quote in chat" (the
   card's head button, the mark's right-click row `onMenu` in `useThreadMarks`, a review card) and
@@ -815,7 +815,7 @@ show inline after the open ones, other completed hits that show the query fold i
   room at all while no card is on screen, held 1.2 s so a re-derive to nothing never reflows the
   text; open, the sheet itself grows outward by the column's width, its side margins shrinking
   from a tenth of the page area down to the 12px gutter at most, so the chat keeps its width:
-  `fullscreen-tab.css`, 2026-11-03, the user: "once there is this review, it can grow outward";
+   `fullscreen-tab.css`, 2026-11-03;
   a narrow window has no margin to give and the text narrows as before), level with its passage in content
   coordinates (measured from the marks' ranges at each re-derive and resize, never per frame) and
   pushed down so none overlap (`stackReviewCards`; the picked card sits at its passage). A review
@@ -823,17 +823,17 @@ show inline after the open ones, other completed hits that show the query fold i
   open card's own `ThreadCardConversation` (built by `conversationFor` in `SessionChatHistory`, so
   the chat-order rules hold there too), capped at `min(420px, 55vh)` with its own scroll; no card
   runs past the conversation's last row (the tail cards shrink, at least `REVIEW_BODY_MIN`, so
-  "scroll to bottom" never stops in blank space) (2026-10-31, the user: "show everything normally
-  ... a maximum height, but people can scroll"; the one-row card of 2026-10-29 showed nothing).
+   "scroll to bottom" never stops in blank space) (2026-10-31: the one-row card of 2026-10-29
+   showed nothing).
   Under the conversation every review card has the question's reply box (`ThreadReplyBox`: typed,
   dictated, pictures, Enter sends into that question through `sendToQuestion`, the timeline held as
   the open card's send holds it; its words are the question's composer draft, shared with the open
-  card; Esc leaves the box, never the full screen) (2026-11-08, the user: the side comments are Ask
-  here and must have an input box; guard `tests/web/ask-card-reply-box-guard.test.ts`). A
+   card; Esc leaves the box, never the full screen) (2026-11-08: a side comment is a question, so it
+   takes a reply in place; guard `tests/web/ask-card-reply-box-guard.test.ts`). A
   vertical bar on the column's edge (`ThreadReviewBar`, sticky below the glass header) folds the
   column to a strip with the count and back on a click, one preference for every panel and window
   (`useReviewSidebarCollapsed`, `walnut:review-sidebar.v1`). Open, the bar is also the column's
-  resize handle (2026-11-10, the user: it "can be drag"): a press moved past 4px drags the width
+   resize handle (2026-11-10): a press moved past 4px drags the width
   (pointer captured; the sheet grows outward with it, so the bar is kept under the pointer by
   measuring), ArrowLeft/ArrowRight step 16px, a double-click resets 300px (so a single click folds
   only after 220ms); `clampReviewWidth` keeps it between 240px and what leaves 520px of text. One
@@ -842,8 +842,8 @@ show inline after the open ones, other completed hits that show the query fold i
   (its `--fullscreen-review-grow`), the history (its gutter) and the cards' layer (its
   `--thread-review-w`); the bar's height `--review-visible-h` goes on the bar's slot. Written to
   the DOM during a drag, never a render per frame; never on a big box an inherited value. In a
-  review card the person's words are never the blue bubble (2026-11-10, the user: "too much, put it
-  inside the input bar"): `ThreadCardConversation asks="lines"` draws earlier questions as muted
+   review card the person's words are never the blue bubble (2026-11-10):
+   `ThreadCardConversation asks="lines"` draws earlier questions as muted
   "You: ..." lines and leaves the newest to the reply box (`ThreadReplyBox asked`, a two-line clamp
   inside the composer above the text field); the open card keeps its bubbles. Its head's
   click, Enter, its passage's click or the mark menu's Open opens the question's full card OVER it
@@ -858,7 +858,7 @@ show inline after the open ones, other completed hits that show the query fold i
   The card shows the question's turns
   (`cardTurnsOf`: the question without the quote block it was sent with, `questionBodyOf`, then the
   reply's FINAL text row alone with `answerOnly`: no tools, no thinking, no words between steps;
-  2026-10-06, the user: "just the final message"), the optimistic row and the newest live text block
+   2026-10-06), the optimistic row and the newest live text block
   of the turn being answered (it replaces the words that turn already persisted), and a composer that sends through `threadsApi.sendToTarget` (the same anchored
   path as the panel's composer, into the card's question). It lives in `.thread-card-layer`, a zero-height positioned box at
   the top of the scroll content, so `top` is a content coordinate and the card scrolls with its
@@ -872,8 +872,8 @@ show inline after the open ones, other completed hits that show the query fold i
   n's; the tool calls and words after it are the turn's own again), and **a question taken mid-turn
   owns nothing by position**: the turn that was running goes on with its own work, so its reply
   stays with the turn (the main conversation, or the question that started it), and the question
-  reads `No answer` unless a part under its own tag came (2026-11-03, the user: the main turn's
-  reply showed as the question's answer). A question asked while idle starts its own turn and owns
+   reads `No answer` unless a part under its own tag came (2026-11-03: the main turn's
+   reply was shown as the question's answer). A question asked while idle starts its own turn and owns
   it, tag or not. Every reader agrees because the live owners and the split rows are the only
   places that decide (`tests/web/question-answer-readers-guard.test.ts`). The server never holds a
   question row back from a running turn: it goes to the CLI at once and the CLI queues it (holding
@@ -889,12 +889,12 @@ show inline after the open ones, other completed hits that show the query fold i
   overlay `.fv-live-lines`, clipped under the sticky toolbar), and are never clipped by the box
   their layer lives in (a line scrolled out must come back with the text, not a frame later).
   Ratchets: `tests/web/thread-live-lines.test.ts`, `tests/e2e/browser/session-thread-mark-live.spec.ts`.
-  **A neutral mark paints its question's state** (2026-10-26, the user: yellow while queued,
-  green while the answer streams, red when done and not read, green again once opened;
+  **A neutral mark paints its question's state** (2026-10-26: a queued question is yellow, a
+  streaming answer green, a finished but unread one red, and opening it turns it green again;
   `utils/thread-mark-state.ts`, published as `threadsApi.markStates`): waiting (sent or queued,
   no answer text yet: amber, its highlight with no underline and `.thread-wait-line` drawn in the
-  same live layer, the scan's solid line and sweep in amber; 2026-11-22, the user: "some kind of
-  hard line but smoothly highlight from left to right"; an Ask not sent yet has the fill
+   same live layer, the scan's solid line and sweep in amber, 2026-11-22;
+   an Ask not sent yet has the fill
   and no line), answering (the live turn has words for it, `derived.spoke`: green with the scan),
   unread (answered after its last view, card closed: red, thick line), failed (pale red,
   dotted), read (green, thin), resolved (grey). Highlight priority rises with urgency, so where
@@ -912,18 +912,18 @@ show inline after the open ones, other completed hits that show the query fold i
   `targetOnly` and does nothing on a navigation in Conversation Mode (a target change is not a page
   change; before, every Ask and every sidebar row "landed at the top" and the whole conversation
   jumped to its first message), and the rail is thin lines (`.thread-map-tick`: root longer,
-  pending dashed, current dark), no number badges and no dot ("just a few lines, like Claude").
+   pending dashed, current dark), no number badges and no dot.
   Ratchets: `tests/web/thread-card.test.ts`, `tests/e2e/browser/session-thread-card.spec.ts`.
   **The question map is a rail of marks by default; nothing in it opens unless clicked**
   (`ThreadMap`, top left of the timeline, in place of the outline rail once a session has a
   question). Its rows are the drawer's All view (`utils/thread-map.ts` → `flattenTree`), so the
-  two never disagree. The rail's thin lines are always on screen (the 2026-09-29 report: a session
-  that showed only a `2 open` pill, and "people don't know" to look for a drawer), but its list
+   two never disagree. The rail's thin lines are always on screen (2026-09-29: a session showed
+   only a `2 open` pill, which gave no hint that there was a drawer to look for), but its list
   opens on a click (or Enter / ArrowDown), never on a hover or a focus, and the labelled panel
   (a box of 640px or more reserves a gutter for it, `data-thread-map="panel"` pads the scroll box)
   appears only after the user pressed "Keep open" (localStorage `walnut:thread-map.v1` = `open`;
-  absent or `collapsed` = the rail, `useThreadMapCollapsed`). 2026-10-23, the user: the questions
-  panel "shouldn't pop up unless user click". Specs about the panel get `open` seeded by
+   absent or `collapsed` = the rail, `useThreadMapCollapsed`; 2026-10-23).
+   Specs about the panel get `open` seeded by
   `openThreadsSession` (`map: 'default'` leaves it unset). Three traps it encodes: pins alone are no question
   (a pins-only session keeps its outline, `mapHasContent`); a gutter change reflows every row
   and the box has no native scroll anchoring, so `useThreadMapLayout` puts the old gutter back
@@ -939,10 +939,9 @@ show inline after the open ones, other completed hits that show the query fold i
   Ratchets: `tests/web/thread-tree.test.ts`, `tests/web/thread-stack-state.test.ts`,
   `tests/web/thread-map.test.ts`, `tests/e2e/browser/session-threads*.spec.ts`,
   `tests/e2e/browser/session-thread-map.spec.ts`, `tests/e2e/browser/session-thread-map-archive.spec.ts`.
-  **Conversation Mode folds a question to its label line in the main chat** (2026-10-15, the
-  user: "it should auto collapse in the main chat if it is about a question"). The rule is
-  `utils/thread-fold.ts`. Since 2026-10-23 (the user: "the response thread should be
-  automatically collapsed") a question folds ALSO while it is the composer's target, has its card
+   **Conversation Mode folds a question to its label line in the main chat** (2026-10-15). The rule
+   is `utils/thread-fold.ts`. Since 2026-10-23 a question folds ALSO while it is the composer's
+   target, has its card
   open, is live (queued, answering, failed) or was asked after the main conversation's newest own
   message (`askedAfterMain`): its card is where those turns are read, so an answer streaming in
   never grows or moves the main chat. What stays open is the question HOLDING the passage of one
@@ -963,13 +962,12 @@ show inline after the open ones, other completed hits that show the query fold i
   Conversation Mode call `unfoldQuestions` (threads-helpers.ts) first. Ratchets:
   `tests/web/thread-fold.test.ts`, `tests/e2e/browser/session-conversation-fold.spec.ts`.
   **The transcript's selection pill has both ways to ask, like the Files tab's** (2026-10-22):
-  `Ask here` asks on the passage in the view the reader is in (2026-11-03, the user: "when i
-  tree conversation mode, I ask here one more time it jump to main conversation ... it should
-  directly go to next level since we are in treemode"; it replaced the 2026-10-23 rule that
+   `Ask here` asks on the passage in the view the reader is in (2026-11-03: a further Ask from
+   Tree Mode left the tree for the main conversation; it replaced the 2026-10-23 rule that
   every Ask asked in Conversation Mode): in Tree Mode the question is a page one level below the
   page the passage is on and the reader is on it; in Conversation Mode the card opens beside the
-  passage. The caret beside Ask here offers the other way for this one question ("people can
-  select inline mode or tree mode for this one"): `Ask inline` from Tree Mode switches the column
+   passage. The caret beside Ask here offers the other way for this one question:
+   `Ask inline` from Tree Mode switches the column
   first (`keepCardOnSwitch`, so the mode change does not close the new card, and `askHold`, which
   keeps the passage's row where it was selected for `ASK_HOLD_MS` while the folds and turn labels
   settle), `Ask in Tree` from Conversation Mode switches to Tree Mode onto the new page
@@ -997,8 +995,8 @@ show inline after the open ones, other completed hits that show the query fold i
   (Conversation Mode), so the question keeps its own draft. Only a
   timeline with a composer passes `onQuoteInChat`. Ratchet:
   `tests/e2e/browser/session-quote-in-chat.spec.ts`.
-  **A document gets Google Docs style comments** (2026-11-01, the user: "I comment in it, the AI
-  replies in it and resolves it, shown beside it"). `Comment` in the WYSIWYG bubble menu and in
+   **A document gets Google Docs style comments** (2026-11-01): the user comments in the document,
+   and the AI replies there and resolves the comment, shown beside the text. `Comment` in the WYSIWYG bubble menu and in
   `SelectionAskPill` (the Files tab inside a session; not the HTML preview, not a sidecar) opens a
   draft card in `DocCommentsLayer` (`components/common/`). The comments live in a SIDECAR beside
   the doc under its whole name, `design.md.comments.md` (`utils/doc-comments.ts`: one `## c-<8 hex> · open|resolved · who ·
@@ -1244,10 +1242,9 @@ show inline after the open ones, other completed hits that show the query fold i
   (Chromium does not pre-select, so only the WebKit run of `folder-collapse-menu.spec.ts` caught it). Every
   call passes it (2026-11-12: a session reply's menu, "Read in split" included, never opened on a word); ratchet
   `tests/web/context-menu-press-selection-guard.test.ts`.
-- **The kebab is lean by default** (2026-09-10 user feedback: "too noisy"). No session-status row (clicking the task row opens its session), no unread row
-  (opening the task marks it read). Pin choices sit on the first level as ONE row, never a
-  submenu (2026-11-11, the user: "not super super lot of line", "just have 2 focus, satellite,
-  remove park", "another click of the selected one is unpin"; `PinShortcutChoices.tsx`): "Pin to",
+- **The kebab is lean by default** (since 2026-09-10, to cut visual noise). No session-status row (clicking the task row opens its session), no unread row
+   (opening the task marks it read). Pin choices sit on the first level as ONE row, never a
+   submenu (since 2026-11-11, to keep the menu short; `PinShortcutChoices.tsx`): "Pin to",
   the shortcut chips (by default Focus and Satellite; they never wrap, they scroll sideways, a
   long name ends in an ellipsis with the full name in its title), then More. Parked and an Unpin
   button are offered nowhere there: clicking the lit tier unpins. Every other tier (custom and

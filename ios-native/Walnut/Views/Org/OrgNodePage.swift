@@ -419,7 +419,7 @@ struct OrgNodePage: View {
         // The listed ones that still need him, the number the list's group heads show.
         let read = threads.threads.map { OrgThreadModel.sections($0, now: AppClock.now()).open.filter { OrgThreadModel.needsHim($0) ?? true }.count }
         // A read that brought none of the threads the counts name shows those counts, as its page says.
-        // "Threads 0" too, as the bar under the chat reads (the owner: "even if no thread, show 0"),
+        // "Threads 0" too, as the bar under the chat reads: having no threads still shows a number,
         // but no number while the page could read none and holds none (`tabCount`).
         guard let shown = OrgThreadsStore.tabCount(read: read, serverCount: threads.shownCount,
                                                    nodeCount: node?.userStatus?.threads?.shown,

@@ -13,8 +13,8 @@ not hints. They are part of the system prompt and reach a running session throug
 the instruction notice (`src/core/sessions/instruction-notice.ts`). The user's Reply
 language setting is one of them: a versioned block of every session's prompt
 (`src/core/sessions/reply-language-context.ts`), so a running session hears a new language, one
-set back to an earlier one, and a cleared setting. It was a hint until 2026-11-06 (the user: "just
-remove reply language"). The setting alone decides: empty says nothing.
+set back to an earlier one, and a cleared setting. It was a hint until 2026-11-06. The setting
+alone decides: empty says nothing.
 
 Walnut never judges a session's words for their language and sends no correction when a line,
 a letter or a message to another task is in another one (2026-11-20, the user asked to remove
@@ -202,9 +202,9 @@ Settings lists it with its switch). Guard: `tests/core/sessions/sent-from-every-
 
 `voice-reply` (on request, every voice send): tells the session that its words are read aloud and
 asks for the answer itself first, as one to three plain sentences, with everything else below a
-line that holds only `---` (`src/core/sessions/voice-reply.ts`). Since 2026-12-21 (the user, by
-voice: with voice mode on, the question must be answered in what is read aloud; a reply had said
-the answer was in a page) it also says the person hears only that part. When nothing above the
+line that holds only `---` (`src/core/sessions/voice-reply.ts`). Since 2026-12-21 it also says the
+person hears only that part, so the answer has to be in it: a reply read aloud had said only that
+the answer was in a page. When nothing above the
 line can be said (only a table, a picture, a widget or code), the reader reads from below it
 instead of staying silent (`spokenPart` in `src/core/tts/spoken-text.ts`). Measured 2026-12-28:
 964 bytes, 1023 as a block (its cap is 1024), on voice sends only. Guard: `tests/core/sessions/voice-reply-hint.test.ts`.
@@ -213,8 +213,8 @@ session works. From 2026-12-22 to 2026-12-28 a small model wrote that first sent
 not to (`arg: 'acked'`); it was fast and often wrong, since only the session knows what it will do (the user,
 2026-12-28). It is gone; older blocks are still recognized (`voiceReplyBlocks`).
 
-`voice-interrupted` (every session; since 2026-12-20, the user: the AI should know where he
-interrupted, as the Claude app's voice mode does): voice mode reads an answer aloud, and the person
+`voice-interrupted` (every session; since 2026-12-20, so that the session knows where its spoken
+answer was interrupted): voice mode reads an answer aloud, and the person
 can cut the reading short by talking over it or by a tap. The client then says what was read before
 the cut (`POST /api/v1/sessions/:id/voice/cut { heard }`, `src/web/routes/voice-v1.ts`), the server
 keeps the newest cut of each session in memory for 10 minutes (`src/core/sessions/voice-cut.ts`),
@@ -238,8 +238,7 @@ two boxes do not tell each other that a cut was told, so within its 10 minutes t
 say the same cut once more on a message it prepares itself.
 `brief` (Main and the leads only) at session start, after a compaction, every 3 messages and
 when the node's team moved since its Brief was written (`src/core/sessions/brief-hint.ts`): one
-line, how old the Brief is or what moved; a node with no Brief hears to write one. A Brief that is current and only its write changed says nothing (2026-10-31, the user:
-"每三轮提示他一下").
+line, how old the Brief is or what moved; a node with no Brief hears to write one. A Brief that is current and only its write changed says nothing.
 `user-away` (Main, the leads and a task with Threads on) at session start, on a change and after a
 compaction: one line that the user has not been in this chat for 30 minutes and it is not open
 anywhere (`src/core/org/user-away.ts`: the last message a person typed into it, `chatInputAt`,
@@ -289,8 +288,8 @@ node's threads itself and can ask it, from the status answer or its reply's card
 replies wait for him to read (the card's first post counts while he has not read it), with the call that reads those replies whole (`thread_get {"id", "unread": true}`: exactly the ones the summary would settle, `src/core/org/unread-here.ts`) and the one that puts one summary in their place (`thread_update` `covers`). The hint names
 the card, how many replies stand in which Request and their times, never their words. It asks for four things and
 no more: where it stands, each question of his with a short answer, what is not done or went wrong or may, what he has to decide; the way there stays folded on the card. A card is named again after three more replies, or a
-day later while the pile stands, and at most two cards at a time; none on a card he put aside, nor while a question of his waits there (`src/core/org/unread-pile.ts`; 2026-12-27, the user: he
-reads one summary, not the pieces, and Walnut only hints).
+day later while the pile stands, and at most two cards at a time; none on a card he put aside, nor while a question of his waits there (`src/core/org/unread-pile.ts`; decided 2026-12-27: one summary
+takes the place of reading each reply, and Walnut's part is limited to the hint).
 `threads-held` (Main, the leads and a task with Threads on; at session start, after a compaction,
 every 10 messages, on any message 4 hours after the last list, and when the set of its open threads
 changed through someone else): the ids and titles of the node's open threads, and of the tasks below
@@ -298,9 +297,9 @@ shown on its Threads (each with its task), grouped as waiting on him, answered, 
 newest first, with counts and the number closed in the last 24 hours; each row carries its one line
 (TL;DR, or `(no TL;DR yet)`) and how many replies he has not read, and an own thread with no
 description is marked `[no description]` and the list asks the node to write each; no summaries,
-the node reads one with `thread_get` (`src/core/org/threads-held.ts`; 2026-11-29, the user,
-paraphrased: the node must know which threads it holds, like a todo list it is reminded of, so it
-judges a new subject itself; the one lines and unread counts 2026-12-18, his design page; the
+the node reads one with `thread_get` (`src/core/org/threads-held.ts`; decided 2026-11-29: a node
+needs a recurring list of its open threads to decide on its own where a new subject
+belongs; the one lines and unread counts 2026-12-18; the
 description mark 2026-12-19). His held chat is never listed. A change through someone else is told
 as that change alone (the new rows, the ids that left), and the whole list keeps its own clock: 10
 messages and 4 hours from the last whole one, never from a change note (`SessionHintTold.whole`;
@@ -322,9 +321,9 @@ line cap with long titles.
 `hand-on` (Main and the leads by its default audience, a Pure leader by its own switch; at session start
 only): how a session that leads gets a fact: the task that owns it, else one read-only subagent with one question, a
 look of its own as the exception (`src/core/org/core-instructions.ts` `ORG_HAND_ON_HINT`, from `org/source-check.ts`). Until
-2026-12-22 it came back every 3 messages; the user: "every turn reminds you, I think that is a waste". After a
-compaction `open_items` says it instead (`LEAD_AFTER_COMPACTION`). Nothing refuses a node's own command (2026-11-04, the user: "remove this
-shodln;'t do this at all"; an older `org.block_own_commands` in config.yaml is ignored).
+2026-12-22 it came back every 3 messages, which was wasteful repetition. After a
+compaction `open_items` says it instead (`LEAD_AFTER_COMPACTION`). Nothing refuses a node's own command (decided 2026-11-04;
+an older `org.block_own_commands` in config.yaml is ignored).
 
 `user-words` (every task whose messages Walnut keeps; after a compaction only, before the message) is
 what the user wrote in the task up to that compaction, whole (an older message of a matter that is over as
@@ -371,8 +370,8 @@ People: Settings, Sessions, Message hints. Agents: `hint_list`, `hint_set`,
 ## Seeing what a message carried
 
 A message hint is for the model and is not shown in any chat, on the web or the
-phone (2026-11-01, the user, of the line under his message that said what Walnut
-added: "just remove this, no idea why we need this"). The person's bubble holds
+phone (decided 2026-11-01: a line under the person's message that said what Walnut
+added had no clear purpose). The person's bubble holds
 only their words; a CLI-injected row (a hook's added context, which restates the
 hints after a compaction) leaves the blocks out, and a row of nothing but hints
 is no row. The session menu's "Raw input & output" shows every turn's input
@@ -442,11 +441,11 @@ _Moved from the root `AGENTS.md` on 2026-11-11; the root file keeps a one-line s
 
 ### Walnut text that rides a message is a message hint, defined in ONE registry
 
-- **Walnut text that rides a message is a message hint, defined in ONE registry** (`src/core/hints/`, [docs](./docs/reference/message-hints.md); 2026-10-27, the user: rich and reply-language lines rode every message, "a generic feature to define these hidden messages ... per round, per x round, per compaction"). Question number, rich output, voice reply, a cut spoken answer, the org notes and custom hints are registry entries (built-in, or config `session.hints`), each with its triggers (`every_turn`, `every_n_turns`, `session_start`, `after_compaction`, `on_change`, `on_request`), audience and placement; every send path calls `prepareHintedSend`, none knows which hints exist. Each hint is a Claude Code style `<system-reminder>` block opening `Walnut (<kind>):`; the message's own `<system-reminder` tags are escaped first, so display takes hints off by structure and never matches the person's words. History rows carry `hints` and `rawText`; the session menu's "Raw input & output" shows what the model received. People and agents change hints the same way (`/api/v1/hints`, ops `hint_list/hint_set/hint_reset`). Standing rules are not hints: they live in the system prompt and the instruction notice. The user's Reply language setting is one of those rules: a line of every session's prompt (`src/core/sessions/reply-language-context.ts`), never a hint (2026-11-06, the user: "just remove reply language"), and nothing corrects a reply for its language (2026-11-20).
+- **Walnut text that rides a message is a message hint, defined in ONE registry** (`src/core/hints/`, [docs](./docs/reference/message-hints.md); since 2026-10-27; before that, rich and reply-language lines rode every message, with no common way to set how often each hidden line is sent). Question number, rich output, voice reply, a cut spoken answer, the org notes and custom hints are registry entries (built-in, or config `session.hints`), each with its triggers (`every_turn`, `every_n_turns`, `session_start`, `after_compaction`, `on_change`, `on_request`), audience and placement; every send path calls `prepareHintedSend`, none knows which hints exist. Each hint is a Claude Code style `<system-reminder>` block opening `Walnut (<kind>):`; the message's own `<system-reminder` tags are escaped first, so display takes hints off by structure and never matches the person's words. History rows carry `hints` and `rawText`; the session menu's "Raw input & output" shows what the model received. People and agents change hints the same way (`/api/v1/hints`, ops `hint_list/hint_set/hint_reset`). Standing rules are not hints: they live in the system prompt and the instruction notice. The user's Reply language setting is one of those rules: a line of every session's prompt (`src/core/sessions/reply-language-context.ts`), never a hint (since 2026-11-06), and nothing corrects a reply for its language (2026-11-20).
 
 ### Text Walnut adds to every message, or every few, costs every session on every turn
 
-- **Text Walnut adds to every message, or every few, costs every session on every turn** (a hint, a hook's `additionalContext`, a notice; 2026-11-06, the user: "especially one every message or every a few message very expensive"; a day of the VP's messages carried 820 KB of hints, 7.3 KB on each of the user's own messages, 63% of it rules the prompt already had). Add one only when nothing else can carry it, never repeat a rule the system prompt has, keep it to a line or two, prefer session start, after compaction and on change, and measure its bytes per message before landing.
+- **Text Walnut adds to every message, or every few, costs every session on every turn** (a hint, a hook's `additionalContext`, a notice; measured 2026-11-06: a day of the VP's messages carried 820 KB of hints, 7.3 KB on each of the user's own messages, 63% of it rules the prompt already had). Add one only when nothing else can carry it, never repeat a rule the system prompt has, keep it to a line or two, prefer session start, after compaction and on change, and measure its bytes per message before landing.
 
 ## Standing lines: a notice's fixed sentence goes whole once
 

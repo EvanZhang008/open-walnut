@@ -1,8 +1,8 @@
 import XCTest
 
-/// Threads off as a whole (the experiment `threads`, 2026-12-16: off unless chosen, the user: "the
-/// thread thing should be disable for public customer"): the CEO's chat and page draw no Threads,
-/// and where they were a row says they are off and his are kept, until he hides it. A server that
+/// Threads off as a whole (the experiment `threads`, since 2026-12-16 off unless chosen, so that
+/// public users do not get Threads by default): the CEO's chat and page draw no Threads,
+/// and where they were a row says they are off and the user's are kept, until the user hides it. A server that
 /// does not name the switch (an older one) keeps them: `OrgLargeTypeUITests` runs on that fixture.
 ///
 /// Paired to `ChatPlaceFixtureServer`, a loopback server this runner hosts, whose Main is an org

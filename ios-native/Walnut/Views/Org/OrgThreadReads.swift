@@ -26,8 +26,7 @@ struct OrgThreadReads {
     var known: Bool { OrgThreadModel.isKnown(thread) && !replyAfterAck }
 
     /// It waits on him: its choices, the recommended one first, and no Acknowledge, which is for a
-    /// card that asks no choice (2026-11-20, the user: "Acknowledge is for when I do not need to
-    /// make any choice").
+    /// card that asks no choice.
     var waitsOnHim: Bool { thread.one_card == true && thread.state == "needs" && !closed }
     var choices: [OrgThread.Option] {
         let all = thread.options ?? []

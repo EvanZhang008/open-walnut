@@ -1,8 +1,8 @@
 import Foundation
 
 /// A screen's view choice is kept: the tab in front, a sub-page over a chat, a mode, a
-/// grouping (the owner, 2026-11-08: "whatever I had open last, for example a VP, must be what
-/// opens next time"). The phone's twin of the web's `usePageView`: a choice held only in
+/// grouping. A screen reopens on the view it was left on (decided 2026-11-08).
+/// The phone's twin of the web's `usePageView`: a choice held only in
 /// `@State` comes back reset after a relaunch, so every view choice reads its first value
 /// from here and writes each change back. `ViewMemoryGuardTests` fails on a new view-choice
 /// `@State` that does neither.

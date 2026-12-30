@@ -6,7 +6,7 @@ import XCTest
 /// microphone is a recorded take (`-walnut.debug.talkReplayFile`), so no permission is
 /// asked. Its own class so the CI shard plan can place it apart from push-to-talk.
 final class VoiceModeHandsFreeUITests: VoiceModeUITestBase {
-    /// Hands-free (the user, 2026-11-23: "once I tap voice mode I don't need any tap"):
+    /// Hands-free: after the tap that opens voice mode, no further tap is needed.
     /// Talk to Walnut opens listening, the words show in the box as they are heard, a
     /// pause sends them, the answer is read, and it listens again on its own. The take
     /// is a recorded sentence played as the microphone (`talkReplayFile`), and the

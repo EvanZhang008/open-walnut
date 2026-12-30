@@ -344,9 +344,9 @@ enum OrgThreadModel {
 
     // MARK: - Groups
 
-    /// The groups a thread is drawn in, in the user's own words (server `src/core/org/thread-groups.ts`
-    /// THREAD_GROUP_LABELS; 2026-11-20, the user: "No Need you, Done, waiting / snoozed, Acknowlegde,
-    /// closed, archived"; his Acknowledge sends a card to Acknowledged while the AI decides where it
+    /// The groups a thread is drawn in, named as the server names them (`src/core/org/thread-groups.ts`
+    /// THREAD_GROUP_LABELS; since 2026-11-20: Needs you, Done, Waiting / Snoozed, Acknowledged,
+    /// Closed, Archived; his Acknowledge sends a card to Acknowledged while the AI decides where it
     /// goes). The raw values are the server's group ids.
     enum Group: String, CaseIterable {
         case needs, read, working, waiting, known, finished, done, archived
@@ -430,8 +430,8 @@ enum OrgThreadModel {
 
     /// The groups his Threads draw first and open at first, in order, each under its head with its
     /// count (the web's FOR_HIM_GROUPS). Every other group folds under them to its name and count
-    /// until he taps it (`OrgThreadRevealModel.Fold`), with no row of tabs or chips (2026-11-21, the
-    /// user: "Needs you first, then Done, and the rest auto collapsed"); since 2026-12-06 these two
+    /// until he taps it (`OrgThreadRevealModel.Fold`), with no row of tabs or chips (2026-11-21);
+    /// since 2026-12-06 these two
     /// fold too, on his tap (`OrgThreadGroupFolds`).
     static let openGroups: [Group] = [.needs, .read]
 
@@ -457,8 +457,8 @@ enum OrgThreadModel {
     }
 
     /// Whether the page says where a thread went after this action. His own Acknowledge says
-    /// nothing: the card just goes (2026-11-25, the user, of "Moved to Acknowledged" after his
-    /// Acknowledge: "直接消失就好了，不要再显示一个很烦"; the web's thread-moves.ts the same).
+    /// nothing: the card just goes, since a "Moved to Acknowledged" notice after it is only noise
+    /// (2026-11-25; the web's thread-moves.ts the same).
     /// "Acknowledge all" is the card's own Acknowledge too: nothing said.
     static func tellsWhereItWent(after edit: OrgThreadEdit) -> Bool {
         switch edit {
@@ -531,8 +531,8 @@ enum OrgThreadModel {
     }
 
     /// A card reads the group it is drawn in, the one rule (thread-groups.ts threadGroupOf), so a
-    /// closed card reads Closed, never Done or Moved, and a pending one Waiting / Snoozed (2026-11-20,
-    /// the user: "why the done here means close"; 2026-11-21, a review: a badge disagreed with its group).
+    /// closed card reads Closed, never Done or Moved, and a pending one Waiting / Snoozed (until
+    /// 2026-11-20 a closed card read Done, which was unclear; 2026-11-21: a badge disagreed with its group).
     static func stateLabel(_ t: OrgThread, inView: Bool = true, now: Date = Date(), doneKinds: OrgThreadDoneKind.Switches = .off) -> String {
         group(t, inView: inView, now: now, doneKinds: doneKinds).label(doneKinds)
     }

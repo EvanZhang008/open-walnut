@@ -1,10 +1,10 @@
 /**
  * One attachment, opened inside Walnut: a PDF in Walnut's own PDF viewer, an image on a dark field.
  *
- * Opened only by a click on its chip (MailReaderHead), which is the whole contract with the person
- * who said "don't auto download, I will download attachment if needed": nothing here, and nothing in
- * the chip, asks the server for a byte before that click. The bytes come from the plugin's attachment
- * route, so they reach the browser's PDF and image loaders directly and are never cached by Walnut.
+ * Opened only by a click on its chip (MailReaderHead), because an attachment must never download
+ * on its own: nothing here, and nothing in the chip, asks the server for a byte before that click.
+ * The bytes come from the plugin's attachment route, so they reach the browser's PDF and image
+ * loaders directly and are never cached by Walnut.
  *
  * A modal through `useModalOverlay`, like every other overlay: Escape closes it, the page behind does
  * not scroll, and a click on the backdrop closes it too. Focus moves into it when it opens and back

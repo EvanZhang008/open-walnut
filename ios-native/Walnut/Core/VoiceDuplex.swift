@@ -29,7 +29,7 @@ struct VoiceOutput: Equatable {
 }
 
 /// Voice mode with the microphone open while the answer is read, so the person can talk
-/// over it (the user, 2026-12-20: "interrupt at any time", as the Claude app does).
+/// over it and interrupt at any point.
 ///
 /// One audio engine does both: the answer's voice plays through it, and the microphone
 /// is read through it with the system's voice processing on, which takes the phone's own
