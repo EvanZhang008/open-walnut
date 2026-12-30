@@ -6,7 +6,8 @@
  * where (CD = the engine's dir on a host: the one the old transcript is under, `localClaudeProjectsDir`'s
  * parent for this machine's own daemon, else `~/.claude`; F = the engine's folder name of a cwd):
  *
- *   CD/projects/F(old)/memory/**        -> CD/projects/F(new)/memory/**   the folder's memory, read by the
+ *   CD/projects/M(old)/memory/**        -> CD/projects/M(new)/memory/**   the folder's memory (M: the name of its
+ *                                          repository, not of a worktree or subfolder: engine-memory-root.ts), read by the
  *                                          new session at its start. Never over a file already there: one
  *                                          that differs is set aside as `<name>.before-<move>` first and the
  *                                          carried one (the newer) takes its place; MEMORY.md keeps the lines
@@ -42,6 +43,7 @@ import { errClause } from '../../utils/format.js';
 import { LOCAL_HOST } from './planner.js';
 import { transfersDir } from './workspace.js';
 import { heldByPath, isWalnutDataFolder, type Held } from './held-folder.js';
+import { memoryRootOn } from './engine-memory-root.js';
 import { forEachBounded } from '../../providers/fs-find-core.js';
 import type { EngineRecordsCarry, MissedPiece } from './carry-types.js';
 export type { EngineRecordsCarry, MissedPiece } from './carry-types.js';
@@ -115,8 +117,33 @@ const join = (...p: string[]) => path.posix.join(...p);
 /** The engine's folder name of `cwd` on `host` (its real path, as the CLI there names it), or null past its length. */
 async function folderOn(io: RecordsIo, host: string, cwd: string): Promise<string | null> {
   if (!cwd) return null;
-  const real = await io.realpath(host, cwd).catch(() => cwd);
-  return isSafeForProjectEncoding(real) ? encodeProjectPath(real) : null;
+  return folderNamed(await io.realpath(host, cwd).catch(() => cwd));
+}
+
+const folderNamed = (real: string): string | null => (isSafeForProjectEncoding(real) ? encodeProjectPath(real) : null);
+
+/**
+ * The folder's memory, from where the old CLI kept it to where the new one reads it. `srcFolder`: the transcript's
+ * folder, whose memory is taken when the repository's has none (a CLI from before memory was one per repository), and
+ * from a copy, whose host does not hold the old folder.
+ */
+async function carryFolderMemory(io: RecordsIo, i: CarryRecordsInput, src: CarryRecordsInput, srcDir: string, srcFolder: string | null, dstDir: string, out: EngineRecordsCarry): Promise<void> {
+  const stays = (dir: string) => miss(out, `The memory of ${dir} stays on the old host: every session that ran in that folder shares it.`, { kind: 'memory' });
+  // Every session that ran in a home or temp folder writes its notes to that folder's one memory. Walnut's data folder is its agents' own.
+  if (heldOf(i) === 'shared') { stays(i.sourceCwd); return; }
+  const root = i.copy ? null : await memoryRootOn(io, i.sourceHost, i.sourceCwd);
+  // A home kept in git: its memory is that of every folder in it.
+  if (root && heldByPath(root, i.sourceHost) === 'shared') { stays(root); return; }
+  const dstRoot = await memoryRootOn(io, i.targetHost, i.targetCwd);
+  const dstName = folderNamed(dstRoot);
+  const memoryOf = (name: string) => join(srcDir, 'projects', name, 'memory');
+  const rootName = root && folderNamed(root);
+  const srcName = rootName && await io.exists(src.sourceHost, memoryOf(rootName)) ? rootName : srcFolder;
+  if (!srcName || !dstName) { miss(out, 'The folder\'s memory could not be placed: a folder name is longer than Claude Code names a folder by.', { kind: 'memory' }); return; }
+  // Others read and write that memory too: Walnut's data folder (every ask runs there, so its notes may be newer than
+  // what this session brings back), and a repository the new folder is only a part or a worktree of.
+  const shared = isWalnutDataFolder(i.targetCwd, i.targetHost) || dstRoot !== await io.realpath(i.targetHost, i.targetCwd).catch(() => i.targetCwd);
+  await carryMemory(io, src, memoryOf(srcName), join(dstDir, 'projects', dstName, 'memory'), shared, out);
 }
 
 /** Every file under `dir` on `host` (relative paths), depth first, up to `max` files. */
@@ -163,14 +190,12 @@ async function freeName(io: RecordsIo, host: string, p: string, moveId: string, 
   return name;
 }
 
-async function carryMemory(io: RecordsIo, i: CarryRecordsInput, from: string, to: string, out: EngineRecordsCarry): Promise<void> {
+async function carryMemory(io: RecordsIo, i: CarryRecordsInput, from: string, to: string, shared: boolean, out: EngineRecordsCarry): Promise<void> {
   const found = await walk(io, i.sourceHost, from, MEMORY_FILES_MAX).catch((e: unknown) => { if (interruptedByShutdown(e)) throw e; miss(out, `The folder's memory could not be listed on the old host (${errClause(e)}).`, { kind: 'memory' }); return undefined; });
   if (found === undefined || found === null) return;
   if (found.cut) miss(out, `The folder's memory holds more than ${MEMORY_FILES_MAX} files: only the first ${MEMORY_FILES_MAX} came.`, { kind: 'memory' });
   const m: NonNullable<EngineRecordsCarry['memory']> = { dir: to, files: found.files.length, placed: 0, same: 0, setAside: [], verified: true };
   out.memory = m;
-  // Walnut's data folder: every ask runs there, so its notes may be newer than what this session brings back.
-  const shared = isWalnutDataFolder(i.targetCwd, i.targetHost);
   for (const f of found.files) {
     const target = join(to, f.rel);
     try {
@@ -181,7 +206,7 @@ async function carryMemory(io: RecordsIo, i: CarryRecordsInput, from: string, to
       if (there && sha(there) === sha(bytes)) { m.same++; continue; }
       let place = bytes;
       if (there && shared && f.rel !== 'MEMORY.md') {
-        // Other sessions of that folder read and write this note too: theirs stands, what came is kept beside it.
+        // Other sessions read and write this note too: theirs stands, what came is kept beside it.
         const beside = await freeName(io, i.targetHost, target, i.moveId, 'from');
         if (await io.write(i.targetHost, beside, bytes) !== sha(bytes)) throw new Error('the copy on the new host does not match');
         (m.beside ??= []).push(beside);
@@ -470,10 +495,7 @@ export async function carryEngineRecords(i: CarryRecordsInput): Promise<{ carry:
     const archive = join(io.moveDir(i.targetHost, i.moveId), 'claude');
     out.archive = archive;
     if (!i.targetCwd || !i.sourceCwd) miss(out, 'The folder\'s memory and scheduled tasks could not be placed: the old or the new folder is not known.', { kind: 'memory' }, { kind: 'scheduled' });
-    // Every session that ran in a home or temp folder writes its notes to that folder's one memory. Walnut's data folder is its agents' own.
-    else if (heldOf(i) === 'shared') miss(out, `The memory of ${i.sourceCwd} stays on the old host: every session that ran in that folder shares it.`, { kind: 'memory' });
-    else if (srcFolder && dstFolder) await carryMemory(io, src, join(srcDir, 'projects', srcFolder, 'memory'), join(dstDir, 'projects', dstFolder, 'memory'), out);
-    else miss(out, 'The folder\'s memory could not be placed: a folder name is longer than Claude Code names a folder by.', { kind: 'memory' });
+    else await carryFolderMemory(io, i, src, srcDir, srcFolder, dstDir, out);
     if (srcFile) {
       try {
         const r = await io.relay(src.sourceHost, srcFile, i.targetHost, join(archive, `${i.sessionId}.jsonl`));

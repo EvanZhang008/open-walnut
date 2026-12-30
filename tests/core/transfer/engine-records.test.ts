@@ -9,6 +9,7 @@
  * did not come is said.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -129,6 +130,76 @@ describe('carryEngineRecords', () => {
     expect(fs.readFileSync(path.join(mem, setAsideName('rule.md', 'xf-1')), 'utf8')).toBe('The answer was 41.\n');
     expect(fs.readFileSync(path.join(mem, setAsideName('rule.md', 'xf-1-2')), 'utf8')).toBe('Changed meanwhile.\n');
     expect(again.carry.memory?.verified).toBe(true);
+  });
+
+  describe('the memory of a git repository is one for its worktrees and subfolders, as Claude Code files it', () => {
+    const git = (cwd: string, ...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'protocol.file.allow=always', ...a], { cwd, stdio: 'pipe' });
+    const repoAt = (dir: string) => { fs.mkdirSync(path.join(dir, 'sub', 'x'), { recursive: true }); put(path.join(dir, 'sub', 'x', 'a.txt'), 'a'); git(dir, 'init', '-q'); git(dir, 'add', '-A'); git(dir, 'commit', '-qm', 'a'); return dir; };
+    const noted = (dir: string, note = 'The answer is 42.\n') => { const m = path.join(projects(A, dir), 'memory'); put(path.join(m, 'MEMORY.md'), '- [Rule](rule.md)\n'); put(path.join(m, 'rule.md'), note); };
+    /** The session's transcript is under its own folder, whatever the repository. */
+    const ranIn = (cwd: string) => { put(path.join(projects(A, cwd), `${SID}.jsonl`), '{"type":"user","uuid":"u1"}\n'); return cwd; };
+    const arrived = (cwd = dstCwd) => path.join(projects(B, cwd), 'memory', 'rule.md');
+
+    // Each row: where the session runs, given a repository, and whose memory Claude Code reads there (measured on 2.1.358).
+    it.each<[string, (repo: string) => { cwd: string; memoryOf: string }]>([
+      ['the repository itself', (r) => ({ cwd: r, memoryOf: r })],
+      ['a subfolder', (r) => ({ cwd: path.join(r, 'sub', 'x'), memoryOf: r })],
+      ['a worktree', (r) => { git(r, 'worktree', 'add', '-q', '../wt', '-b', 'wt'); return { cwd: path.join(r, '..', 'wt'), memoryOf: r }; }],
+      ['a subfolder of a worktree', (r) => { git(r, 'worktree', 'add', '-q', '../wt', '-b', 'wt'); return { cwd: path.join(r, '..', 'wt', 'sub', 'x'), memoryOf: r }; }],
+      ['a worktree of a bare store', (r) => { const b = path.join(r, '..', 'store.git'); git(r, 'clone', '-q', '--bare', r, b); git(b, 'worktree', 'add', '-q', '../bw', '-b', 'bw'); return { cwd: path.join(r, '..', 'bw'), memoryOf: b }; }],
+      ['a submodule', (r) => { const s = repoAt(path.join(r, '..', 'super')); git(s, 'submodule', '--quiet', 'add', r, 'mod'); return { cwd: path.join(s, 'mod'), memoryOf: path.join(s, 'mod') }; }],
+      ['a clone inside the repository', (r) => ({ cwd: repoAt(path.join(r, 'inner')), memoryOf: path.join(r, 'inner') })],
+    ])('%s', async (_name, make) => {
+      const { cwd, memoryOf } = make(repoAt(path.join(A, 'code', 'repo')));
+      noted(memoryOf);
+      const { carry } = await carryEngineRecords({ ...input(), sourceCwd: ranIn(path.resolve(cwd)) });
+      expect(fs.readFileSync(arrived(), 'utf8')).toBe('The answer is 42.\n');
+      expect(carry.memory).toMatchObject({ files: 2, placed: 2, verified: true });
+      expect(carry.missed).toEqual([]);
+    });
+
+    it('on the new host too: the notes go where a session in a subfolder reads them, and those of the others there stand', async () => {
+      seedSource();
+      const there = repoAt(path.join(B, 'code', 'repo'));
+      const mem = path.join(projects(B, there), 'memory');
+      put(path.join(mem, 'rule.md'), 'The answer is 43, found since.\n');
+      const cwd = path.join(there, 'sub', 'x');
+      const { carry } = await carryEngineRecords({ ...input(), targetCwd: cwd, resume: true });
+      expect(fs.readFileSync(path.join(mem, 'rule.md'), 'utf8')).toBe('The answer is 43, found since.\n');
+      expect(fs.readFileSync(path.join(mem, 'rule.from-xf-1.md'), 'utf8')).toBe('The answer is 42.\n');
+      expect(fs.existsSync(path.dirname(arrived(cwd)))).toBe(false);
+      // The conversation is still filed under the session's own folder.
+      expect(carry.resumed).toEqual({ path: path.join(projects(B, cwd), `${SID}.jsonl`) });
+    });
+
+    it('two tasks of one shared folder: each takes the memory along, and the old host keeps it for the other', async () => {
+      const repo = ranIn(repoAt(path.join(A, 'code', 'repo')));
+      noted(repo);
+      const second = path.join(B, 'tasks', 'vp-2');
+      fs.mkdirSync(second, { recursive: true });
+      for (const targetCwd of [dstCwd, second]) {
+        await carryEngineRecords({ ...input(), sourceCwd: repo, targetCwd, sharedCwd: true });
+        expect(fs.readFileSync(arrived(targetCwd), 'utf8')).toBe('The answer is 42.\n');
+        expect(fs.readFileSync(path.join(projects(A, repo), 'memory', 'rule.md'), 'utf8')).toBe('The answer is 42.\n');
+      }
+    });
+
+    it('notes an older Claude Code left under the worktree\'s own name still come when the repository has none', async () => {
+      const repo = repoAt(path.join(A, 'code', 'repo'));
+      git(repo, 'worktree', 'add', '-q', '../wt', '-b', 'wt');
+      const wt = ranIn(path.join(A, 'code', 'wt'));
+      noted(wt);
+      await carryEngineRecords({ ...input(), sourceCwd: wt });
+      expect(fs.readFileSync(arrived(), 'utf8')).toBe('The answer is 42.\n');
+    });
+
+    it('a home kept in git: its memory is every folder\'s there, so it stays and the move says so', async () => {
+      const base = folderRecordsIo(hosts);
+      const io = { ...base, exists: async (h: string, p: string) => p === '/home/pier/.git' || p === '/home/pier/.git/HEAD' || (p.startsWith(root) && base.exists(h, p)) };
+      const { carry } = await carryEngineRecords({ ...input(), sourceCwd: '/home/pier/notes', io });
+      expect(carry.memory).toBeUndefined();
+      expect(carry.missed.join(' ')).toContain('The memory of /home/pier stays on the old host');
+    });
   });
 
   it('into Walnut\'s data folder, whose notes other sessions share, theirs stand and what came is kept beside them', async () => {
