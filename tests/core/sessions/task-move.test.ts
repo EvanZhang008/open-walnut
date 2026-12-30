@@ -674,7 +674,7 @@ describe('task_move', () => {
         const { writeHandoffSummary } = await import('../../../src/core/sessions/handoff-summary.js');
         const own = vi.fn(async () => SUMMARY);
         await summaryDeps({ ask: async () => { throw new Error('no answer'); }, own });
-        const o = { task: { id: 't', title: 'T' }, old: { claudeSessionId: 's' } as never, messages: async () => [], where: 'to cloud' };
+        const o = { task: { id: 't', title: 'T' }, old: { claudeSessionId: 's' } as never, messages: async () => [{ role: 'user', text: 'Water the seedlings.' }] as never, where: 'to cloud' };
         expect(await writeHandoffSummary({ ...o, sessionOnly: true })).toBeNull();
         expect(own).not.toHaveBeenCalled();
         expect(await writeHandoffSummary(o)).toMatchObject({ by: 'walnut' });
