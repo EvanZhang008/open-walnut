@@ -519,7 +519,7 @@ for (const { how, width } of [{ how: 'press', width: 1568 }, { how: 'words', wid
         await answers(pick).finally(hears)
         await page.unroute(reads)
         // What he took back before is in his input again, where Send stands in the place of Stop: he clears it.
-        await panel.locator('.chat-input-textarea').first().fill('')
+        await panel.getByRole('textbox', { name: 'Send a message to this session' }).fill('')
         await panel.locator('.chat-stop-btn-icon').first().click()
         await expect.poll(async () => [(await t.owed()).includes(bed), await leads()], { message: `taken back, time ${n + 1}`, timeout: 60_000 }).toEqual([true, 'needs'])
         // No reload and no other page: the choices and the field are his again where they were, each time.

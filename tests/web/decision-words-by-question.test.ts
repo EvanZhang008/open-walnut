@@ -346,6 +346,35 @@ describe('a question the thread keeps open', () => {
     expect(went).toEqual([{ text: 'The green one', box: { re: 'tm-0c0000000001', replies: ['A20'] } }])
   })
 
+  // 2026-12-30: the second answer taken back left the choices drawn and off, for as long as the page stood.
+  it.each([['alone', 'pick'], ['alone', 'words'], ['beside another', 'pick'], ['beside another', 'words']])('%s, each answer he takes back (%s) gives him its choices again, the second and the third time too', async (where, way) => {
+    const net = { ...NET, askId: 'ask-net' }, beside = where === 'alone' ? [] : [asked(2, 'And the shed?', { ...SHED, askId: 'ask-shed' })]
+    const place = () => (where === 'alone' ? host : host.querySelector('[data-testid="org-thread-kept-answer"]')!)
+    const his: Thread[] = []
+    const now = (n: number) => new Date(Date.now() + n).toISOString()
+    await draw(keeping(asked(1, 'Is the row netted?', net), ...beside))
+    for (const n of [1, 2, 3]) {
+      // One he picked stands marked, and another can be his pick still: that is his answer changed, not the question asked.
+      const open = () => [...place().querySelectorAll('[data-testid="org-answer-option"]:not(:disabled):not([aria-pressed])')].map((x) => x.textContent)
+      expect(open(), `before answer ${n}`).toEqual(['The new one', 'The old one'])
+      const text = way === 'pick' ? 'The new one' : `The green one ${n}`
+      if (way === 'pick') await act(async () => { place().querySelector('[data-testid="org-answer-option"]')!.dispatchEvent(event('click')) })
+      else { const field = place().querySelector('textarea')!; await type(field, text); await send(field) }
+      await later()
+      expect(went).toHaveLength(n)
+      expect(open(), `answer ${n} went`).toEqual([])
+      const row = { id: `tm-0c00000000b${n}`, at: now(0), text, via: 'follow-up', re: 'tm-0c0000000001', reReplies: ['A20'], inBox: true, readsNothing: true, notLive: true, req: 1 }
+      const done = { ...net, keptOpen: undefined, acted: { how: way === 'pick' ? 'choice' : 'reply', at: row.at, ...(way === 'pick' ? { pick: { label: 'The new one' } } : {}) } }
+      await draw({ ...keeping(asked(1, 'Is the row netted?', done), ...beside, ...his, row), updatedAt: now(0) })
+      await later()
+      expect(open(), `answer ${n} is filed`).toEqual([])
+      his.push({ ...row, delivery: { state: 'dropped', at: now(0), withdrawn: true } })
+      await draw({ ...keeping(asked(1, 'Is the row netted?', net), ...beside, ...his), updatedAt: now(1) })
+      await later()
+    }
+    expect([...place().querySelectorAll('[data-testid="org-answer-option"]:not(:disabled):not([aria-pressed])')]).toHaveLength(2)
+  })
+
   // 2026-12-26: its field went at his send (the Request 50 px shorter) and his words came in as a message under it (then 15 px taller).
   it.each(['pick', 'words'])('beside another, the older one stays as he answered it (%s), his words in its field and once on the card, also as the server has them', async (way) => {
     const older = () => host.querySelector('[data-testid="org-thread-kept-answer"]')!, request = () => older().closest('[data-request]')!

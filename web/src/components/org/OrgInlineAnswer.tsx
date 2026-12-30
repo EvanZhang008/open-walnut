@@ -44,6 +44,7 @@ import { openLetterFor } from './org-answer-shape';
 import { useChoiceHeld, useHoldsPresses } from './useAckStay';
 import { useDecided } from './useDecided';
 import { usePickChange } from './pick-change';
+import { answerTakenBack } from './kept-question';
 import { decidesHere } from '@open-walnut/thread-view';
 import { forgetBegun, hadTo, noteBegun } from './words-begun';
 import { AskOptions } from './ask-options';
@@ -70,10 +71,11 @@ const ALWAYS = () => true;
  * A thread's own choices (OrgThread.options, core/org/thread-options.ts), on its card and on the card
  * of a thread below: AskOptions, and a click is his answer in words, the label. Once one went the
  * buttons stay off until the thread's choices change (its answer is in, its card is about to read
- * working), so a second click never answers twice; a failed send turns them on again.
+ * working), so a second click never answers twice; a failed send turns them on again, and so does
+ * his answer taken back (answerTakenBack): the same choices ask him again, and nothing could be pressed.
  */
 export function ThreadOptions({ thread, onAnswer }: {
-  thread: { id: string; state: string; leavesHere?: true; options?: ReadonlyArray<AskOption>; above?: Parameters<typeof decidesHere>[0]['above'] };
+  thread: OrgThread;
   /** His pick's label, and the words and pictures that go with it. */
   onAnswer: (label: string, words: string, images?: ImageAttachment[]) => Promise<boolean>;
 }) {
@@ -82,7 +84,7 @@ export function ThreadOptions({ thread, onAnswer }: {
   // Only a decision asked in this list (decidesHere): a completed task's card below offers none.
   const options = oneCard && decidesHere(thread) ? thread.options ?? [] : [];
   const sig = `${thread.id}:${options.map((o) => `${o.id}=${o.label}`).join('|')}`;
-  const [busy, setBusy] = useState<string | null>(null);
+  const [went, setWent] = useState<{ sig: string; was: OrgThread } | null>(null), busy = went?.sig === sig && !answerTakenBack(went.was, thread);
   const decided = useDecided(thread.id);
   const change = usePickChange(options, decided?.change, decided?.goesOut);
   if (!options.length) return null;
@@ -93,14 +95,14 @@ export function ThreadOptions({ thread, onAnswer }: {
       of={thread}
       options={options.map((o) => ({ value: o.id, label: o.label, ...(o.detail ? { title: o.detail } : {}) }))}
       {...(recommended ? { recommended } : {})}
-      disabled={busy === sig}
+      disabled={busy}
       {...change}
       onPick={async (id, words, images) => {
         const o = options.find((x) => x.id === id);
-        if (!o || busy === sig) return false;
-        setBusy(sig);
+        if (!o || busy) return false;
+        setWent({ sig, was: thread });
         const ok = await onAnswer(o.label, words, images).catch(() => false);
-        if (!ok) setBusy(null);
+        if (!ok) setWent(null);
         return ok;
       }}
     /></DecidedPick.Provider>

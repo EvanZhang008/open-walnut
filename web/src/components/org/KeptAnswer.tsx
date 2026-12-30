@@ -15,7 +15,7 @@ import { AnswerFieldsContext, useAnswerFields, withOption } from './answer-field
 import { AskOptions } from './ask-options';
 import { DecidedPick, StandReadyContext, type DecidedWith } from './card-field-slot';
 import { decisionOf } from './card-field-target';
-import { gaveHere, keptQuestionOf } from './kept-question';
+import { answerTakenBack, gaveHere, keptQuestionOf } from './kept-question';
 import { StayInRow } from './message-keys';
 import { optionWithWords } from './option-words';
 import { askedIn } from './request-each';
@@ -49,14 +49,14 @@ export function useAnsweredHere(): { held: <P extends { key: string; p: Box; gav
   const [all, setAll] = useState<readonly AnsweredHere[]>([]);
   return {
     held: (x) => { const a = all.length && x.p.text ? all.find((y) => said(y.p) === said(x.p) && x.p.at <= y.p.at) : undefined; return a ? { ...x, key: a.key, p: a.p, gave: a.t } : x; },
-    onGave: (a, on) => setAll((was) => (on ? [...was, a] : was.filter((y) => y.key !== a.key))),
+    onGave: (a, on) => setAll((was) => [...was.filter((y) => y.key !== a.key), ...(on ? [a] : [])]),
   };
 }
 
-/** The choices and the field of the question that the words `p` of box `b` ask. `gave`: he answered it here (useAnsweredHere). Asked again later in the same words it is another one: his old pick stood on it, and nothing could be pressed. */
+/** The choices and the field of the question that the words `p` of box `b` ask. `gave`: he answered it here (useAnsweredHere). Asked again later in the same words it is another one: his old pick stood on it, and nothing could be pressed. So is one whose answer he took back: drawn anew, by how many of his messages the card has back. */
 export function AskedHere({ t, b, p, to, gave, onGave }: { t: OrgThread; b: Box; p: Box; to: BoxReplyTo; gave: OrgThread | undefined; onGave: (t: OrgThread, on: boolean) => void }) {
-  const now = useMemo(() => askedIn(t, b, p), [t, b, p]), asked = gave && !(now && (now.needsAt ?? '') > (gave.needsAt ?? '')) ? gave : now;
-  return asked ? <KeptAnswer key={`${asked.ask}\n${asked.needsAt}`} t={asked} live={t} to={to} onGave={(on) => onGave(asked, on)} /> : null;
+  const now = useMemo(() => askedIn(t, b, p), [t, b, p]), asked = gave && !(now && ((now.needsAt ?? '') > (gave.needsAt ?? '') || answerTakenBack(gave, now))) ? gave : now;
+  return asked ? <KeptAnswer key={`${asked.ask}\n${asked.needsAt}\n${asked.messages.filter((m) => m.delivery?.withdrawn).length}`} t={asked} live={t} to={to} onGave={(on) => onGave(asked, on)} /> : null;
 }
 
 /** `t`: the thread as it asks this one question (askedAs); `live`: as the card draws it now. `onGave`: his answer went from here, or did not go after all. */
