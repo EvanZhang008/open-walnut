@@ -1,7 +1,7 @@
 /**
- * One rule for who sees a notice (src/core/notifications/audience.ts). 2026-11-17, the user:
- * only the errors he needs to see reach him, the rest goes to Walnut Health, where whoever
- * investigates finds them; not everything in the notification center.
+ * One rule for who sees a notice (src/core/notifications/audience.ts). An error goes to the
+ * person only when it needs their attention; every other error goes to Walnut Health, where
+ * it is available to whoever investigates, and stays out of the notification center.
  *
  * The class: every writer of the notification store, and every reason that sends an error
  * to the person. Both are enumerated from the source, so a new writer or a new "needs you"

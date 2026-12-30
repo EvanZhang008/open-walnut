@@ -1,7 +1,7 @@
 /**
- * A text a leading session receives has one meaning for its role (2026-12-22, the user, to a lead on Pure
- * leader that ran 16 commands of its own in one turn: "where is this instruction, why u didn't follow it ...
- * I think somehow the prompt not clear"). Its rule said to run no command of its own; the system prompt, its
+ * A text a leading session receives has one meaning for its role. On 2026-12-22 a lead on Pure leader ran
+ * 16 commands of its own in one turn, because its instructions conflicted.
+ * Its rule said to run no command of its own; the system prompt, its
  * team's guidance and a hook said to do and to read things itself (src/core/org/source-check.ts).
  *
  * This renders what Walnut sends a Pure leader, a VP and Main: the whole system prompt, every message
@@ -58,8 +58,8 @@ const TELLS_READ: readonly RegExp[] = [
 ]
 /**
  * A question of the user's goes to the task that did the work, with their words; a subagent only when no task owns it.
- * 2026-12-21, the user, after a lead had sent one to a new subagent (translated): "you have that subtask, why don't you
- * go to that subtask? ... starting another agent to do this doesn't make sense". Its default then said "yours to
+ * On 2026-12-21 a lead sent one to a new subagent although it already had a subtask for it. Such work goes to the
+ * existing subtask, since starting another agent for it makes no sense. Its default then said "yours to
  * answer: look with your own read-only subagent ... never pass the question to a worker". SAYS_HOW never excuses it.
  */
 const HIS_QUESTION = /\bquestion\b[^.;]{0,30}\b(the user|they|he|she) asks?\b|\b(the user's|their|his|her|a direct) (direct )?questions?\b/i
@@ -189,7 +189,7 @@ describe.each(ROLES)('every text a %s receives has one meaning for it', (role) =
   })
 
   it('its prompt says why, and the order to go in when it lacks a fact', () => {
-    // 2026-12-22, the user: the rule only forbade. The reason and the order stand once, in the same words for every role.
+    // Until 2026-12-22 the rule only forbade. The reason and the order stand once, in the same words for every role.
     const prompt = defaultInstructions(TASK[role] as never)
     expect(prompt.split(LEAD_WHY)).toHaveLength(2)
     expect(prompt.split(LEAD_ORDER)).toHaveLength(2)

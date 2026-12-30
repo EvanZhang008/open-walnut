@@ -2,7 +2,7 @@
  * A reworded ask is the same ask, never news (2026-11-09, the CEO gathering five VP reflections: a
  * blog task reworded one question four times in a day, six asks sat in front of the user three to
  * four days reading as new at every refresh, and all five "changes" of one Brief refresh were new
- * words with no new fact; the user, 11-07: "can we not ask me everyfucking day").
+ * words with no new fact).
  *
  * Two halves:
  *  1. The corpus: rewordings in the shapes of 2026-11-08 (subjects invented, each rewording kept as

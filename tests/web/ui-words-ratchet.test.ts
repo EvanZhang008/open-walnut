@@ -8,8 +8,8 @@
  *   - rawId: a tool, field or model id in UI text (snake_case, `opus-5-5`, `__local__`).
  *   - iconOnly: a <button> with no words, no aria-label and no title.
  *   - secondName: a second name for a concept of the word list ("side thread" for side chat).
- *   - longHelp: a setting's help line over HELP_MAX characters (2026-11-21, the user on the Org
- *     settings panel, a page of explanations: "the setting is shit", "no taste").
+ *   - longHelp: a setting's help line over HELP_MAX characters (on 2026-11-21 the Org settings
+ *     panel was a page of explanations).
  * The counts that exist today are in ui-words-baseline.json and may only go down. A new file or a
  * higher count fails: name the thing in plain words. A lower count fails too until the baseline is
  * lowered with `UI_WORDS_RECORD=1` on this file, so the ratchet stays tight.

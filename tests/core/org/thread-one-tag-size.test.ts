@@ -23,7 +23,7 @@ const keepers = () => keeperPrompts().filter((k) => k.keeps)
 
 /**
  * Measured 2026-12-25 as built (every switch-gated sentence out, the card-read sentences in), plus 20.
- * 2026-12-11 (the user: "do not put what is not needed into the context"): cut to what a session needs on
+ * 2026-12-11 (context holds only what is needed): cut to what a session needs on
  * every turn; each sentence that left is said where the session meets it.
  */
 // 2026-12-27: + 25 for the one sentence that says his chat words answer a decision (76 bytes, 52 taken out beside it): only the session can tell an answer from a question back.

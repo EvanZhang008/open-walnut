@@ -1,7 +1,7 @@
 /**
  * Walnut never reminds or corrects a session about the language of words that reached the user
- * (2026-11-20, the user, of "Your line just now was not in the user's language: ... Write every
- * line from here on in it ...": remove this reminder, we don't need it). From 2026-11-14 a
+ * (removed 2026-11-20; the reminder read "Your line just now was not in the user's language: ...
+ * Write every line from here on in it ..."). From 2026-11-14 a
  * mid-turn correction, the `reply-language` hint with its `on_drift` trigger, and a note in the
  * answer of every letter and message to another task did it; all of it was removed.
  *

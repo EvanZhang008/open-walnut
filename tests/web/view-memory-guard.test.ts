@@ -2,15 +2,14 @@
  * Guard: a page's view choice (a tab, a filter, a sort, a section, a mode, a show-this toggle)
  * survives leaving the page, a reload and a restart, so none may live only in component state.
  *
- * 2026-11-01, the user: "every time I click out of the Org page and back, it resets. If I was in
- * Threads it puts me back in Task ... it should take into account all the tabs, not only this
- * page. Walnut needs to remember what was open last time, permanently, on every page." The Org
- * node's top view and Task tab were `useState('task')` and `useState('needs')`: every route but
- * Home unmounts on navigation, so they came back reset.
+ * Until 2026-11-01 leaving the Org page and coming back reset it: Threads went back to Task. The
+ * rule covers every tab on every page, and the last view is kept permanently. The Org node's top
+ * view and Task tab were `useState('task')` and `useState('needs')`: every route but Home unmounts
+ * on navigation, so they came back reset.
  *
- * 2026-11-02, the user, on a plugin page that lost its session panel's full screen and Files tab:
- * "can we make it default feature in walnut no matter where include plugin, remember the state,
- * like full store, file tab, tab location ... a generic walnut thing not only to this plugin".
+ * 2026-11-02: a plugin page lost its session panel's full screen and Files tab. Keeping view state
+ * (full screen, the file tab, where a tab sits) is a default of Walnut itself, for every page and
+ * every plugin, not a fix for one plugin.
  * The class grew to what is open or picked to see (`active*`, `selected*`, `open*`, `*Open`,
  * `*Expanded`, `*Hidden`, `*Shown`, `*Target`): the session panel's split view and file lived
  * there, listed as passing. They are kept per place now (components/sessions/panel-view.ts).
@@ -229,15 +228,15 @@ const KEPT: ReadonlyArray<{ file: string; state: string; key: RegExp; what: stri
   { file: 'components/org/OrgNodeDetail.tsx', state: 'topPick', key: /usePageViewOf<OrgTopView>\('org', 'node\.view', row\.key,/, what: 'an Org node\'s Threads / Task / Brief view, per node' },
   { file: 'components/org/OrgNodeDetail.tsx', state: 'taskMode', key: /usePageViewOf<OrgTaskMode>\('org', 'node\.taskMode', row\.key, 'all',/, what: 'an Org node\'s Tasks drawn as All tasks or the Board, per node' },
   { file: 'components/org/OrgNodeDetail.tsx', state: 'flipped', key: /usePageViewOf<string\[\]>\('org', 'node\.sectionFlips2', row\.key,/, what: 'the All tasks sections folded or opened, per node' },
-  // 2026-11-06, the user: "and can expand for more detail"; what was opened stays opened.
+  // A card or row expands to show its details; what was opened stays opened.
   { file: 'components/org/OrgChartVp.tsx', state: 'open', key: /usePageViewOf\('org', 'chart\.open', key, false, isBoolean\)/, what: 'an org chart card or project row opened, per card and per row' },
   { file: 'components/org/useThreadListFolds.ts', state: 'keptClosed', key: /usePageView\('org', 'threads\.showClosed'/, what: 'the week\'s closed threads shown' },
-  // 2026-12-01, the user, of Threads only: "they should be independt, also the same status shoudl be remmebeded next time I open same layout".
+  // Threads only: each list folds on its own, and reopening the same layout restores its folds.
   // One memory for every list's folds (useFoldMemory): Threads only keeps them per task under its old
   // key, and with every group folding (threads_fold_by_state, 2026-12-06) an Org node's per node.
   { file: 'components/org/thread-group-folds.ts', state: 'opened', key: /usePageViewOf<string\[\]>\(page, name, id, \[\], isNames\)/, what: 'the groups he opened on one Threads list' },
   { file: 'components/org/thread-group-folds.ts', state: 'shut', key: /usePageViewOf<string\[\]>\(page, `\$\{name\}Shut`, id, \[\], isNames\)/, what: 'the groups that start open he folded on one Threads list' },
-  // 2026-11-23, the user: Watching is "its own category" like the task panel's, whose fold is kept.
+  // Watching is a separate group, like the task panel's, whose fold is kept.
   { file: 'components/org/OrgThreadsWatching.tsx', state: 'ownOpen', key: /usePageView\('org', 'threads\.watchingOpen', true, isBoolean\)/, what: 'the Threads view\'s Watching group folded or open' },
   { file: 'pages/AppsPage.tsx', state: 'kept', key: /usePageView<AppsFilter>\('apps', 'filter'/, what: 'the Apps category chip' },
   // Kept as KeptStatusFilter: a To read chip an older build kept opens as Needs you (statusFilterShown).

@@ -1,6 +1,6 @@
 /**
  * Guard: no file of the org's threads asks a model to write or judge for the agent that keeps them
- * (2026-12-28, the user: a small model that does not see the work is fast and wrong). The reads that
+ * (since 2026-12-28: a small model answers quickly but wrongly, because it does not see the work). The reads that
  * placed, described, combined, closed and merged threads are gone; what they did, the agent does itself,
  * asked by the user's press (organize/ask.ts). Fails when a file under src/core/org/ calls the fast model
  * or reaches the model itself, unless it is listed here with why.

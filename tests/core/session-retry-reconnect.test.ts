@@ -1,7 +1,6 @@
 /**
- * Retry = RECONNECT, never a synthesized message (user report 2026-09-03:
- * "I only click retry and it sends a `continue` to the session. I don't want it.
- * I just wanted to connect.").
+ * Retry = RECONNECT, never a synthesized message. Until 2026-09-03 pressing
+ * Retry sent a `continue` message to the session instead of only reconnecting.
  *
  * The dead-process + resumable-conversation + EMPTY-queue path used to enqueue
  * the literal word 'continue', i.e. Retry started a turn with a prompt the human

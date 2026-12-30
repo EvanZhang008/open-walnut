@@ -1,7 +1,7 @@
 /**
- * An ask in a one-click shape (2026-10-31, the user: "they can just yes and no, or single or multiple
- * choice, or text right, ideally prefer non text, and show the summary of the issue very clear, with
- * potentially a more section"): user_status.askForm from the task's current report
+ * An ask in a one-click shape (2026-10-31): answered by yes/no, a single or multiple choice, or text,
+ * with the choices preferred over typing; it carries a clear summary of the issue and can add a
+ * section with more detail. Covers user_status.askForm from the task's current report
  * (user-status.ts askFormOf), the self-report lines that carry it (builtins.ts readStatusReport), a
  * change from outside its turn (sessions/report-set.ts), and the one answer message (askAnswerText).
  */

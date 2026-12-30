@@ -1,13 +1,13 @@
 /**
- * Cut-off rows show their full text in place (web/src/utils/truncation-peek.ts; 2026-11-12,
- * the user, on a Home row's dark native tooltip: "I want it to actually make the full line
- * expanded like what we did for side bar"). Two guards:
+ * Cut-off rows show their full text in place (web/src/utils/truncation-peek.ts; since 2026-11-12
+ * a Home row expands its own line, as the sidebar rows do, instead of opening a dark native
+ * tooltip). Two guards:
  * - no element keeps a native `title` that only repeats its own text: that title was how a
  *   truncated row showed its full text, and it would now open a dark box over the component (or
  *   repeat text in full view). A new row written that way fails here; drop the title, the peek
  *   needs nothing, or mark the element `data-peek="off"` if it must keep it;
- * - every shared peek widens the real row sideways in the top layer (2026-11-15, the user: the
- *   whole card gets wider, not taller), never a floating clone of its text. A card a person types
+ * - every shared peek widens the real row sideways in the top layer (since 2026-11-15 the card
+ *   grows in width, not in height), never a floating clone of its text. A card a person types
  *   into never widens: it was the one that opened downward in its own column (2026-11-20;
  *   tests/web/peek-card-grows-down-guard.test.ts), and since 2026-11-24 it opens on no hover.
  */
@@ -48,8 +48,8 @@ describe('truncated rows rely on the in-place peek, not a native title', () => {
 });
 
 /**
- * A task row expands as a whole (2026-11-12, the user: "只要是我要放在这个 task 上面，它就会整体
- * expand"): the pointer anywhere on a row marked `data-peek-row` shows every cut-off text in it.
+ * A task row expands as a whole (since 2026-11-12): the pointer anywhere on a row marked
+ * `data-peek-row` shows every cut-off text in it.
  * Each element that cuts off a task's title sits in such a row, or is listed here with why not.
  * Keyed by file and class, so a moved line does not fail; a stale entry does.
  */

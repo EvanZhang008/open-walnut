@@ -1,7 +1,7 @@
 /**
  * A reply's card lines land on their threads exactly as the status question's lines do (experiment
- * threads_reply_tag, src/core/org/reply-card.ts; 2026-11-25, the user, translated: "in what it
- * returns, it adds this tag. Then it is both its reply to me and its reply to the thread").
+ * threads_reply_tag, src/core/org/reply-card.ts): with the tag, one text serves as both the reply in
+ * the chat and the reply on the thread.
  *
  * The card line and the status line are two ways to say the same thing, so each state here is
  * written both ways and must come out as the same report fields (status-threads.ts readThreadLines)

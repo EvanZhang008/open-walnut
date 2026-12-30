@@ -607,7 +607,7 @@ describe('the voice mode hook tells the rules what they cannot hear', () => {
     expect(hook).toContain("addEventListener('devicechange'")
   })
 
-  // 2026-12-21, the user: "why did it become paused after I said nothing for a while? Only the user says so."
+  // Until 2026-12-21 a stretch of silence paused the conversation. Only the user may pause it.
   it('silence never pauses the conversation: a take that only waits is started afresh, and one they asked for gives way', () => {
     expect(hook).not.toContain('idle-timeout')
     // A take that holds an answer (a sound over it) gives way much sooner: a noise must not leave it silent for six seconds.

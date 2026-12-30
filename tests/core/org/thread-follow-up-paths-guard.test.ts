@@ -1,6 +1,6 @@
 /**
  * Every way a person's message reaches a session carries the thread a Follow up names, or says why
- * it has none (2026-11-10, the user: "我是在thread里回复的应该是 为啥没有 context"; his phone's
+ * it has none (2026-11-10: a reply made in a thread reached the session without the thread's context; the phone's
  * Follow up went through the companion, whose relay carried the words alone, so the Mac filed it as
  * a new thread). Since 2026-12-04 the thread is a field of the send itself on every hop
  * (core/org/thread-follow-up-intent.ts), and a send the companion hands to the session without the

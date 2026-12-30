@@ -1,6 +1,6 @@
 /**
- * Ratchets for the one task status (2026-10-30, the user: "fix the real root cause, the foundation";
- * four fixes in a day were readers that decided "needs you", "waiting" or "snoozed" on their own).
+ * Ratchets for the one task status (2026-10-30: four fixes in a day were readers that decided
+ * "needs you", "waiting" or "snoozed" on their own).
  *
  * 1. Every reminder path asks the snooze. A server file that reads what a task asks of the user
  *    (`user_status`, or the NEED_ACTION phase) and reaches someone on its own (a message into a
@@ -10,8 +10,8 @@
  *    NEED_ACTION or WAITING is listed with its count; a new one fails. A reader of what the user is
  *    asked reads `user_status` (server), `taskUserState` / `taskNeedsAction` (web), TeamStatusModel
  *    (iOS). Phase writes, phase pickers and agent-facing phase edges are the listed ones.
- * 3. One set of names (the user: "what is needs you, what is working, what is snooze waiting ...
- *    and completed"). No string a person reads uses an old state word ("need you", "needs me",
+ * 3. One set of names for the four states. No string a person reads uses an old state word
+ *    ("need you", "needs me",
  *    "handed back to you", "Stuck"), and no file keeps its own map of the four states' names: it
  *    imports USER_STATE_LABELS. The two copies that cannot import it (the Board frame, iOS) must
  *    equal it.

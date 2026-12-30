@@ -1,7 +1,7 @@
 /**
  * Ratchet: a message of his counts as having read the node's words only when it came late enough
- * to read them (thread-view.ts readAfter; 2026-11-21, the user: "最恶心的是什么？我没看，但是你把它
- * 给我 mark 了"). 17% of the read marks on his Walnut VP came from a message he sent seconds after a
+ * to read them (thread-view.ts readAfter). On 2026-11-21 answers he had not read were found marked
+ * as read: 17% of the read marks on one Walnut VP came from a message sent seconds after a
  * long answer, typed or dictated while it was still being written. Every path that takes his later
  * message as a reading goes through readAfter, and a new writer of the read mark fails here until
  * it says how it decides.

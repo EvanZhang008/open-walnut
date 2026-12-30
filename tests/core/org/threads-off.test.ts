@@ -1,7 +1,6 @@
 /**
- * Threads as a whole are an experiment, off by default (experimental.ts `threads`; 2026-12-16, the
- * user: "the thread thing should be disable for public customer, I think it is not ready will creat
- * so much confusing for people"). The rule, apart from any server:
+ * Threads as a whole are an experiment, off by default since 2026-12-16 (experimental.ts `threads`):
+ * the feature is not ready for public users and would confuse them. The rule, apart from any server:
  *  - a config that never chose reads off; one that already chose Threads (Every experiment on, or
  *    any Threads experiment turned on by hand) reads on; the user's own choice of `threads` wins;
  *  - every other experiment of Threads reads off while Threads are off, whatever its own switch

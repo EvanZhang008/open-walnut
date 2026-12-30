@@ -1,8 +1,8 @@
 /**
  * An open ask of the user is Needs you in every open phase, whatever else the task holds
- * (src/core/user-status.ts openAskOf). 2026-11-19, the user, on a deploy task whose report asked for
- * his yes to post in a team channel while it read "Waiting: A watch: the rollout":
- *   "如果这个东西需要人去 respond，他就不应该放在 wait ... 你必须要只有那个在等 external 时候才放在 wait。"
+ * (src/core/user-status.ts openAskOf). Waiting is only for a task whose next move is outside the
+ * user's hands. On 2026-11-19 a deploy task whose report asked for the user's approval to post in a
+ * team channel read "Waiting: A watch: the rollout".
  * That day a trigger's wake took the task off NEED_ACTION, the CLI settled the line without a turn,
  * no report came, and the ask (now older than the phase move) was read as an old turn's; the
  * IN_PROGRESS and WAITING branches never looked at an ask at all.
@@ -138,9 +138,9 @@ describe('an open ask of the user is Needs you, whatever else wakes the task', (
     expect(wrong).toEqual([])
   })
 
-  // 2026-11-22, the user, of a ticket task its wait clock woke for a check that found nothing new,
-  // which reported needs-you with no question and read "something to read" with a Take a look chip:
-  // "this seems like should be wait but why it is need me". Its own park speaks.
+  // 2026-11-22: a ticket task its wait clock woke for a check that found nothing new reported
+  // needs-you with no question, and read "something to read" with a Take a look chip when it should
+  // have stayed Waiting. Its own park speaks.
   it('a task parked on its own wait whose check reports needs-you with no question waits; a real ask is still Needs you', () => {
     const base = { phase: 'WAITING' as const, hasSession: true, processStatus: 'idle' as const, waitUntil: new Date(NOW + 86_400_000).toISOString() }
     const s = deriveUserStatus({ ...base, report: rep({ state: 'needs' }) }, NOW)

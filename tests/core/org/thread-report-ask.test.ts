@@ -1,8 +1,8 @@
 /**
- * A task's own ask lives on its thread (src/core/org/thread-report-ask.ts; 2026-11-20, the user, on
- * a task with Threads on whose only thread read "Done" in the Threads pane while the chat above held
- * the task's ask card waiting for him: "the same thing shows twice, one says Done and the other
- * waits for him").
+ * A task's own ask lives on its thread (src/core/org/thread-report-ask.ts). On 2026-11-20 a task
+ * with Threads on had its only thread read "Done" in the Threads pane while the chat above held
+ * the task's ask card, still waiting for an answer: one item was shown in two places with
+ * conflicting states.
  *
  * The placement rule (the thread the status answer names, else the one his newest message was filed
  * to, else the only open thread, else none), once per decision; the read (the thread reads needs
@@ -247,8 +247,8 @@ describe('the read: needs while the task asks it', () => {
     expect(t.reply).toBe('The plan is written.')
   })
 
-  // 2026-11-20, the user, on a card he had answered that stayed in Needs you: "why this even keep
-  // showing after I replied?". His reply on the thread after the task asked is his answer, waiting
+  // 2026-11-20: a card that already had an answer stayed in Needs you.
+  // His reply on the thread after the task asked is his answer, waiting
   // for the task to read it: the thread reads as stored until the task asks again.
   it('his reply on the thread after the ask: not held, until the task asks again', () => {
     const asked = asking('ask-aaaa01', 'Pick the seed tray size', { at: T(10) })

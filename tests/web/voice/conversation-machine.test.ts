@@ -151,7 +151,7 @@ describe('voice conversation', () => {
     expect(state.error).toContain('did not open')
   })
 
-  // 2026-12-21, the user: "why did it become paused after I said nothing for a while? Only the user says so."
+  // Seen 2026-12-21: voice mode went to paused after a stretch of silence. Silence must never pause it.
   it('nothing but the person pauses it: no event of silence exists, and listening with nothing heard stays listening', () => {
     const paths: VoiceEvent[][] = [[{ type: 'take-quiet' }], [{ type: 'barge-in' }], [{ type: 'speech-done' }], [{ type: 'run-stopped' }], [{ type: 'reply', spoken: null }]]
     for (const events of paths) expect(run(events).state.phase, JSON.stringify(events)).toBe('listening')

@@ -2,7 +2,7 @@
  * What voice mode reads aloud is the session's own, its first sentence too.
  *
  * Until 2026-12-28 a small model that saw one message and none of the conversation wrote a sentence to say while the
- * session started. It was fast and often wrong. The user: only the session knows what it is about to do. That model call is
+ * session started. It was fast and often wrong, since only the session can tell what its next step is. That model call is
  * gone: the voice-reply hint asks the session for its first words at once, and a message that comes in the middle of a
  * step is answered by the session's own side question (voice-aside.ts: the same model over the same conversation), which
  * is what this file lets through.

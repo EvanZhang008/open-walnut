@@ -1,8 +1,8 @@
 /**
  * The voice-reply hint rides every message the person says in voice mode, so it stays under
- * 1 KB, and it keeps the three things the spoken answer depends on (2026-12-21, the user, by
- * voice: with voice mode on, his question must be answered in what is read aloud; a reply had
- * only said the answer was in a page).
+ * 1 KB, and it keeps the three things the spoken answer depends on. With voice mode on, the part
+ * read aloud must itself answer the question (2026-12-21: a reply had only said the answer was in
+ * a page).
  */
 import { describe, expect, it } from 'vitest'
 import { VOICE_REPLY_TEXT, trailingVoiceBlockAt, voiceReplyBlock, voiceReplyBlocks } from '../../../src/core/sessions/voice-reply'

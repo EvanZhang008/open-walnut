@@ -1,8 +1,8 @@
 /**
  * A thread waiting on him to pick among choices carries them as options he clicks
- * (src/core/org/thread-options.ts, src/core/ask-options.ts; 2026-11-20, the user, on a VP thread
- * whose summary listed A (recommended) and B under only Acknowledge: "if you recommend this, why
- * can I not just click it?").
+ * (src/core/org/thread-options.ts, src/core/ask-options.ts). On 2026-11-20 a VP thread whose
+ * summary listed A (recommended) and B offered only Acknowledge, so the recommended choice
+ * could not be picked from the card.
  *
  * The one reader of a choice's options (the report's ask_options too), the thread's own rules
  * (1 to 5, only in needs, gone when it leaves needs). A card with none goes to him all the same (2026-12-26).

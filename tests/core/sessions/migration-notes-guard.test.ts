@@ -3,8 +3,8 @@
  *
  * The class: an experiment rewords the Threads rules a running session holds (session-context.ts runs
  * them through flag-gated swappers: withSaid and the rest), and the session is told
- * the new clauses but never what they mean for the threads it already has (2026-12-16, the user asked
- * for "a clear migration instruction" for every session still on the old rules).
+ * the new clauses but never what they mean for the threads it already has. Since 2026-12-16 every
+ * session still on the old rules must get explicit migration instructions.
  *
  * - every swapper the Threads rules are built with, enumerated from the source, has a registry entry
  *   or a reason here why its change needs no note; a NEW swapper fails until it has one of the two;

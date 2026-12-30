@@ -382,7 +382,7 @@ describe('a decision with an answer before it and news after it, each a message 
     })
   }
 
-  // 2026-12-26: "ok, thanks" in the decision's own field read the unread answer beside it, where any other words left it.
+  // 2026-12-26: a short thanks in the decision's own field read the unread answer beside it, where any other words left it.
   for (const words of ['ok, thanks', 'great, noted', 'Canes, and tie them loosely']) {
     const all = words.startsWith('Canes')
     it(`"${words}" typed in the decision's field answers it and reads ${all ? 'the rest of its Request' : 'nothing else'}`, async () => {

@@ -157,9 +157,9 @@ describe('the turn a hold waits on is the CLI\'s own, never its background work'
   })
 
   it('a person\'s own words from the console never wait for a running turn, a card reply included', async () => {
-    // 2026-12-02: his card reply "need to wait after i alignwiht design" was held 936 s for the end
-    // of the running turn while the session wrote code for 15 minutes. The send exactly as a card
-    // reply made it then (thread-reply.ts sendReplies): his words, the reply row prefix, afterTurn.
+    // 2026-12-02: a card reply was held 936 s for the end of the running turn while the session
+    // wrote code for 15 minutes. The send exactly as a card reply made it then (thread-reply.ts
+    // sendReplies): the person's text, the reply row prefix, afterTurn.
     await createSessionRecord('c1', 'task-c1', 'proj', '/tmp', { initialProcessStatus: 'running' })
     const reply = { source: 'ui', taskId: 'task-c1', hinted: true, messageId: 'qm-reply-00000000-0000-4000-8000-000000000001', afterTurn: true } as const
     running.add('c1')

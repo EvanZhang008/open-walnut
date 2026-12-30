@@ -2,8 +2,8 @@
  * His answer above a chat (web/src/components/org/top-onward.tsx over the real useAckStay).
  *
  * With his Clear all key (threads_ack_clear) the answered card stays on show, greyed, and nothing is
- * said over another card: only his own move pages on (2026-12-23, the user: what he pressed greys where
- * it stands, and nothing he looks at is replaced by itself). His Acknowledge of a card whose decision he
+ * said over another card: only his own move pages on (since 2026-12-23: the answered card greys in
+ * place, and the card on show never changes without his action). His Acknowledge of a card whose decision he
  * answered before keeps it too, and an answer the server refused is said on the card he still looks at.
  *
  * Without that key (a greyed card could only wait out the list's timer) the next thread that waits comes

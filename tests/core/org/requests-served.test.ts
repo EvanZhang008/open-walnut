@@ -23,7 +23,7 @@ const opened = (post: object, ...messages: object[]) => ({ ...thread(...messages
 
 beforeEach(() => { setRequestResponse(true) })
 
-// 2026-12-28, the user, of a decision an agent raised on a card of its own: every decision is in a Request.
+// Every decision is in a Request, including one an agent raised on a card of its own (2026-12-28).
 describe('the first post of a thread', () => {
   const FIRST = { title: 'Beds', first: true }
 

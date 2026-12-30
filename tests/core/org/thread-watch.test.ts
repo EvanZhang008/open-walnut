@@ -1,9 +1,8 @@
 /**
  * Watching a thread (src/core/org/threads-model.ts `watch`, src/core/org/thread-view.ts watchedNow /
- * watchingOf; a pin from 2026-11-03, made a watch on 2026-11-23, the user, translated: "turn it into
- * a watch ... its own category ... of course it is still in working or whatever, but at the same
- * time it is in Watching ... the same idea as our tasks"): a watched thread is on his Watching list
- * while it is open AND stays where its state puts it; a watch moves no clock and nothing in his
+ * watchingOf; a pin from 2026-11-03, made a watch with its own category on 2026-11-23, the same idea
+ * as watching a task): a watched thread is on his Watching list while it is open AND stays where
+ * its state puts it (Working, for example); a watch moves no clock and nothing in his
  * view, counts or tab dot; he orders Watching (`watch_at`); the node may watch and unwatch too, but
  * never ends a watch of his.
  */

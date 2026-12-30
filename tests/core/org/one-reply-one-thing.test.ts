@@ -1,8 +1,8 @@
 /**
  * One reply is one thing on a card: drawn once, read once, and a card he read whole leaves for good
- * (2026-12-05, the user on his phone, of a lead's card in For your information after he acknowledged everything:
- * "it has no action left, why does it still ask me? I acknowledged it many times"; of another: "why is
- * this duplicated? the same thing in two places"). With the reply as the card, one reply is stored
+ * (2026-12-05: a lead's card in For your information stayed listed and kept asking for an acknowledgement
+ * after everything on it was acknowledged and no action was left; another card showed the same content
+ * in two places). With the reply as the card, one reply is stored
  * twice: as the answer under his messages and as the thread's summary.
  *
  *   1. drawn once: a summary whose words are an answer there (any exchange, not only the newest:

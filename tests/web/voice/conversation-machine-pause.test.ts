@@ -1,5 +1,5 @@
 /**
- * Only the person pauses voice mode (2026-12-21, the user: "only the user says so"). On 2026-12-28 the speech
+ * Only the person pauses voice mode. On 2026-12-28 the speech
  * engine took 136 s over a sentence, the page gave up at 130 s, and voice mode sat in Paused with nobody having
  * asked. This holds the class: from every state, on every event, `paused` is entered by the person's own tap, at
  * once or when the take that tap ended was heard. The single exception is a microphone that does not open again

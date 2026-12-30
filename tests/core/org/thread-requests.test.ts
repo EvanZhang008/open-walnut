@@ -296,7 +296,7 @@ describe('acts: the one way a reply is read', () => {
       f = press(f, 'description', 8)
       expect(acts(f)).toEqual({ [ANSWER]: null, [UPDATE]: 'ack', 'The soil is good.': 'ack' })
     })
-    // 2026-12-24, the user: what he read is read, what he did not is not. Words that came while he typed are not.
+    // A press marks only the words that were there to be seen; an update that arrives while he types stays unread (2026-12-24).
     it('the update changed before he pressed: the new words are his to read', () => {
       const f = write(card(), (x) => put(x, { ...get(x, T), reply: 'The soil is good.', replyAt: at(8) }), M, 8).file
       expect(acts(press(f, 'description', 6))).toEqual({ [ANSWER]: null, [UPDATE]: null, 'The soil is good.': null })

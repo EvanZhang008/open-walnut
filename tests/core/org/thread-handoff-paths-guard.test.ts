@@ -1,7 +1,7 @@
 /**
  * Guard: every path that hands work to another task hands one of the user's Threads on with it
- * (src/core/org/thread-follow.ts; 2026-11-08, the user, after a thread stayed with a VP that had
- * passed its work to another: "why this is ehre ... should go to walnut vp").
+ * (src/core/org/thread-follow.ts). 2026-11-08: a thread stayed with a VP that had passed its work
+ * to another, instead of moving to the VP that now had the work.
  *
  * Fails when
  *   - a route that sends a message to a task, starts one or creates one for a caller does not call

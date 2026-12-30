@@ -1,8 +1,8 @@
 /**
- * A status line rewrites no card that still holds (src/core/sessions/status-thread-card.ts;
- * 2026-11-23, the user: "每次它结束聊天之后，我会看到屏幕闪一下，会显示好多好多不同的 thread"). The
- * turn-end question is a side question that never sees its own last answer: his VP wrote all 12
- * cards it was asked about anew every turn, and the cards in Done changed and re-sorted under his eyes.
+ * A status line rewrites no card that still holds (src/core/sessions/status-thread-card.ts). Seen
+ * 2026-11-23: the screen flickered after a turn ended and many different threads showed. The
+ * turn-end question is a side question that never sees its own last answer: the VP wrote all 12
+ * cards it was asked about anew every turn, and the cards in Done changed and re-sorted on screen.
  *
  *   answered      the question quotes his card and asks for a line only when the result changed or
  *                 it is done; no card quoted while a summary is owed or a joined word waits
@@ -74,7 +74,7 @@ describe('the card the question quotes', () => {
 })
 
 describe('the lines a card keeps out', () => {
-  it('a working or waiting thread (hidden from him) takes its line\'s words as before (2026-11-22: "quietly")', () => {
+  it('a working or waiting thread (hidden from the user) takes its line\'s words as before', () => {
     for (const [state, word] of [['working', 'working'], ['pending', 'waiting']] as const) {
       const { t } = summed(state)
       expect(keepsCardWords(t, state, state)).toBe(false)

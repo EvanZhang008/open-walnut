@@ -1,11 +1,10 @@
 /**
- * A hint goes out only for one of its own registry triggers (2026-11-05, the user, of the
- * reply-language block under every message of his: "I said don't do this every round remove
- * thies, this alsoshoudln't be in any official walnut product"). Its triggers said session start,
+ * A hint goes out only for one of its own registry triggers. Until 2026-11-05 the reply-language
+ * block went out under every message of the user. Its triggers said session start,
  * compaction, change and drift, yet two rules in the send pipeline added every_turn for every role
  * and for every person's message, so hint_list said one thing and every session got another.
- * On 2026-11-06 the reply-language hint was removed altogether (the user: "just remove reply
- * language"): the setting is a line of every session's system prompt now
+ * On 2026-11-06 the reply-language hint was removed altogether: the setting is a line of every
+ * session's system prompt now
  * (sessions/reply-language-context.ts). From 2026-11-14 to 2026-11-20 it came back as a
  * correction after a drift (trigger `on_drift`); that is gone too
  * (tests/core/hints/no-reply-language-reminder.test.ts).

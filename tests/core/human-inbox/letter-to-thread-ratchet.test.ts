@@ -1,6 +1,6 @@
 /**
- * Routine progress goes to a thread, never a letter (2026-11-20, the user: "we prefer the thread
- * instead of inbox"). Every letter type the inbox defines is decided in LETTER_TYPE_ROUTES
+ * Routine progress goes to a thread, never a letter (decided 2026-11-20).
+ * Every letter type the inbox defines is decided in LETTER_TYPE_ROUTES
  * (core/human-inbox/letter-to-thread.ts): it goes to a thread for a task that keeps Threads, or it
  * stays a letter, with why. A new type fails here until it is listed. Also the pure rules: which
  * letters stay letters whoever sends them, and which open thread an update belongs to.

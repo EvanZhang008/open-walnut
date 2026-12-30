@@ -250,8 +250,8 @@ export const NOT_SHOWN: Record<string, string> = {
 
 /**
  * A setting's help line, at most this many characters: two short lines under its label. More is a
- * page of text, not a setting (2026-11-21, the user on the Org settings panel: "the setting is
- * shit", "no taste"); the rest goes on hover or in the docs.
+ * page of text, not a setting (as the Org settings panel was on 2026-11-21); the rest goes on
+ * hover or in the docs.
  */
 export const HELP_MAX = 120;
 

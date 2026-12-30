@@ -1,7 +1,7 @@
 /**
  * Who keeps Threads is decided in one place (src/core/org/keeps-threads.ts): Main, every lead, and
- * any other task once the user turned them on (Task.threads_on; 2026-11-18, the user: "we should be
- * able to enable the thread for a leader, default off"). A thread path that asks org_role itself
+ * any other task once the user turned them on (Task.threads_on, off by default).
+ * A thread path that asks org_role itself
  * would leave such a task half working (filed but never reminded, say), so every file that files,
  * reads, reminds or answers threads (it imports the threads store) is enumerated from the source and
  * must not test Main-or-lead by hand, unless it is listed below with why that is the Org's alone.
@@ -61,7 +61,7 @@ describe('keepsThreads', () => {
     expect(keepsThreads(null)).toBe(false)
   })
 
-  // The experiment task_threads (2026-11-19, the user: "let's make all a thread, thread auto open for all task").
+  // The experiment task_threads (2026-11-19): every task keeps Threads, opened automatically.
   it('under task_threads every task keeps them unless the user turned them off; a router still never', () => {
     expect(keepsThreads({}, true)).toBe(true)
     expect(keepsThreads({ threads_on: false }, true)).toBe(false)
@@ -70,7 +70,7 @@ describe('keepsThreads', () => {
     expect(keepsThreads({ org_role: 'lead', threads_on: false }, true)).toBe(true)
   })
 
-  // The experiment threads_modes (2026-11-30, the design the user agreed: "leader 也能关"): a leader turned off is off; before it its switch is never read.
+  // The experiment threads_modes (2026-11-30): a leader's Threads can be turned off too; without the experiment a leader's switch is never read.
   it('under threads_modes Main and a lead can be turned off; a router still never keeps them', () => {
     expect(keepsThreads({ org_role: 'main', threads_on: false }, false, true)).toBe(false)
     expect(keepsThreads({ org_role: 'lead', threads_on: false }, true, true)).toBe(false)

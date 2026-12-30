@@ -1,7 +1,7 @@
 /**
  * Guard, the class (threads_reply_is_card, phase 2b): "he reacted" means two things on one thread,
- * and each reader of his messages there picks one on purpose (2026-12-03, the user, paraphrased:
- * every follow-up's answer must be read, not only the last):
+ * and each reader of his messages there picks one on purpose (2026-12-03: with several follow-ups,
+ * the answer to each one has to be read, and reading the latest does not cover the others):
  *
  *   - he read what came before it (thread-view.ts readsWhatCameBefore): a receipt for the answers,
  *     the first post and the summary before his message. A follow-up filed as reading nothing

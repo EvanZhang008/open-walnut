@@ -1,6 +1,6 @@
 /**
  * Whether a take may hold words (web/src/voice/take-sound.ts): a take is dropped only when nothing
- * in it was over the room. 2026-12-20, the user: "my voice was lost too".
+ * in it was over the room. Until 2026-12-20 a take that held a voice could be lost.
  */
 import { describe, expect, it } from 'vitest'
 import { SOUND_MIN_RMS, SOUND_OVER_ROOM, TakeSound } from '../../../web/src/voice/take-sound'

@@ -1,7 +1,7 @@
 /**
- * One rule counts a node's Threads (2026-11-21, the user, on a VP row with a red "1" and "1 thread:
- * <title>" while its Threads showed only Working, Waiting and Done: "It show 1 but there isn't
- * any"). The thread was a task's thread below the VP whose reply from him was still on its way to
+ * One rule counts a node's Threads. On 2026-11-21 a VP row showed a red "1" and "1 thread: <title>"
+ * while its Threads showed only Working, Waiting and Done, so the count named a thread that no group
+ * showed as needing him. It was a task's thread below the VP whose reply from him was still on its way to
  * that task: listed above it (thread-view.ts listedAbove), so threadCounts counted it, while the
  * grouped Threads drew it in Working (thread-groups.ts threadGroupOf, dde4964bea).
  *
@@ -236,7 +236,7 @@ for (const f of files) {
 /**
  * Every surface that draws a count of a node's threads, or steps through the counted cards, and
  * where its number comes from. A new surface fails until it is listed with its source (2026-11-21:
- * the top of the VP's chat kept a card he had answered, "I have to manually click next").
+ * the top of the VP's chat kept a card he had already answered and did not move on by itself).
  */
 const SURFACES: Record<string, string> = {
   'src/core/org/thread-view.ts': 'defines ThreadCounts, threadCountLabel and threadLine (the words)',

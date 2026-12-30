@@ -1,8 +1,8 @@
 /**
  * The first thread above a chat is the first of the ones that wait on him (experiment top_thread;
  * web/src/components/org/top-thread-model.ts, src/core/org/thread-groups.ts threadsForHim;
- * 2026-11-20, the user: "Only one type, is just called thread ... right now thread has 16, but top
- * only has 1, not right ... top only show one but will show how many left ... top can be hide").
+ * on 2026-11-20 the top counted 1 while Threads held 16). Every item is a thread, with no second kind;
+ * the top shows the first one and the number that remain, and it can be hidden.
  *
  *  - its N is the header's and the Threads tab's count (threadCounts.shown), with threads of tasks
  *    below (one whose reply is on its way included), snoozed, watched, quiet and closed ones in the mix;
@@ -71,8 +71,8 @@ describe('the top steps through the Threads view\'s own list', () => {
     expect(list.some((t) => t.closed || t.snoozed)).toBe(false)
   })
 
-  // 2026-11-21, the user, on a VP whose row read "1 thread" while its Threads showed no such card:
-  // "It show 1 but there isn't any". His reply on it makes it the task's move (Working), not his.
+  // 2026-11-21: a VP's row read "1 thread" while its Threads showed no such card.
+  // The user's reply on the thread makes it the task's move (Working), not the user's.
   it('a thread below whose reply is on its way is listed in Working, never counted nor on top', () => {
     const all = realNode()
     const before = threadCounts(all, NOW).shown
@@ -299,8 +299,8 @@ describe('Action needed items above the top thread', () => {
   })
 })
 
-// 2026-11-23, the user, on one question drawn as a thread card and again as a question card under
-// its task's row, then his pick "两处都改": a decision a listed thread holds is one line on the row.
+// Until 2026-11-23 one question was drawn as a thread card and again as a question card under
+// its task's row. A decision a listed thread holds is one line on the row.
 describe('a task row draws a decision a thread holds once, as a line to that thread', () => {
   const item = (kind: ActionItem['kind'], id: string): ActionItem => ({ kind, id, summary: `${kind} ${id}` })
   it('names each holding thread once, in the list\'s order; what no thread holds keeps its card', () => {

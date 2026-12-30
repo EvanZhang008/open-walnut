@@ -1,7 +1,7 @@
 /**
- * A description of what a task delivers finds it (2026-10-28). The user asked for "the Walnut
- * tunnel and server replica redesign tasks"; the two tasks that did that work had titles that no
- * longer said so, and their summaries named tunnels and replica servers, while tasks whose long
+ * A description of what a task delivers finds it. On 2026-10-28 a search that described two finished
+ * redesign tasks (tunnels, server replicas) ranked them too low: their titles no longer named that
+ * work, and their summaries named tunnels and replica servers, while tasks whose long
  * notes held every word somewhere ranked above them. Through Walnut's own search(): the merge
  * ranks by coverage first, so this pins the whole path, not only the library component.
  */

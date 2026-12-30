@@ -1,6 +1,6 @@
 /**
- * No merge is refused for its length, and none cuts words he has not read (2026-12-24, the user: why
- * does Walnut stop it, long or not?). Until then a merge of two cards whose results did not fit in one
+ * No merge is refused for its length, and none cuts words the user has not read. Until 2026-12-24
+ * a merge of two cards whose results did not fit in one
  * summary was refused (cut_unread) and the session told to shorten one.
  *
  * What holds instead, whatever the lengths: every message of both cards is whole on the kept card after the

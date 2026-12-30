@@ -1,6 +1,6 @@
 /**
- * A task's question is a thread (experiment ask_threads, src/core/org/ask-threads.ts; 2026-12-01,
- * the user: whenever a task asks him something, it is on a thread of that task). Pure rules, in
+ * A task's question is a thread (experiment ask_threads, src/core/org/ask-threads.ts): every
+ * question a task puts to the user is held on a thread of that task. Pure rules, in
  * invented words (a garden):
  *
  *   - placement: with the experiment on, an ask no open thread takes gets a thread Walnut opens for

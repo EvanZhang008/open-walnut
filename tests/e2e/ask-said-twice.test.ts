@@ -1,6 +1,6 @@
 /**
- * One turn, one decision, read once (2026-12-24, the user: "it is one message plus decision ... normally you need not
- * split it"; 2026-12-25: seven cards held an update and, seconds later, a decision that said it again). A turn has two
+ * One turn, one decision, read once: an update and the decision it leads to belong in a single message by default
+ * (2026-12-25: seven cards held an update and, seconds later, a decision that repeated it). A turn has two
  * doors to a thread, thread_update while it runs and the line its reply ends with; every pair of them, through a real
  * turn end with the switches of daily use (tests/helpers/live-threads-flags.ts):
  *   - a decision a turn puts up, by either door, stands at its end, with its choices;

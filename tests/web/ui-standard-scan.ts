@@ -136,7 +136,7 @@ function fingerSize(decls: Decl[]): boolean {
 /**
  * The one input box (web/src/styles/input-box.css): the classes the TSX writes beside `wn-input`
  * (the boxes: chat-input-box, answer-box, ...) and beside `wn-input-send` (their send keys).
- * 2026-11-21, the user on a Threads reply box: "it's oval ... everything should be unified".
+ * Until 2026-11-21 a Threads reply box was oval, unlike the other input boxes; all share one look.
  */
 export function inputParts(): { boxes: Set<string>; keys: Set<string> } {
   const boxes = new Set<string>();
@@ -234,7 +234,7 @@ export function drawsBox(decls: { prop: string; value: string }[]): boolean {
 const NO_PAINT = /^(none|transparent|inherit|initial|unset|0|currentColor)$/i;
 
 /**
- * The round family (standard.md, "Shapes"; 2026-11-22, the user: "我想变成圆形"): every key, chip,
+ * The round family (standard.md, "Shapes"; decided 2026-11-22): every key, chip,
  * segment, tab and label is round, a capsule (`--radius-full`) or a circle (50%). A pressable is a
  * class written on a `<button>`, on an element with `role="button"` or `"tab"`, beside
  * `btn`, or named like a control. Rows, cards, rails, bars and menus that a person presses keep the

@@ -1,8 +1,8 @@
 /**
  * An answer given in the user's place can be taken back (task_ask_answer_withdraw), and an answer that
  * quotes his words is refused while he wrote newer ones in the task (2026-11-08, the Personal VP's
- * reflection: it answered a task's ask on his "no inspection" of the day before, the task's
- * email was one he had since asked for, and the answer could not be undone, so the ask never came back
+ * reflection: it answered a task's ask from a message of the day before, though the user had since
+ * asked for the task's email, and the answer could not be undone, so the ask never came back
  * to his Needs you). A real server, real task, session, user-ask and Threads stores, the real send path.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'

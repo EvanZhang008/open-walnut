@@ -6,7 +6,7 @@
  *    person's words: someone discarded that row, its words went (or go) by another line, it carries
  *    no person's words, or the rewrite keeps them. Reading never consumes it.
  *
- *    2026-11-30: his card reply "re-cut the video ending" was held for the owner's running turn. The
+ *    2026-11-30: a reply the user sent on a card was held for the owner's running turn. The
  *    owner's thread_list of ONE other thread marked it read and took its row back
  *    (org-threads-v1.ts GET /tasks/:id/threads, then thread-reply.ts repliesReadByOwner): the session
  *    never saw it, a status line rewrote that thread's summary as if it had answered him, and the task

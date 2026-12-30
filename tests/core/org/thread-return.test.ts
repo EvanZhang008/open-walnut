@@ -1,11 +1,11 @@
 /**
  * A thread he wrote in comes back to him with what was done about his words, and a new decision is its
- * own card (src/core/org/thread-return.ts; 2026-11-21, the user: "I already replied, why is it
- * still there?").
+ * own card (src/core/org/thread-return.ts). Seen 2026-11-21: a thread was still there after it had
+ * already been replied to.
  *
  * The shape of the case, with invented garden data: a decision letter asked him to approve
  * turning a sprinkler timer back on with the shared garden key; its thread showed the letter's buttons. He
- * wrote back three times, each a question ("is it a bug, or is there no way back? check first").
+ * wrote back three times, each time with a question.
  * Each time the task answered and put the thread back in needs with ANOTHER decision (open the
  * valve from the garden panel instead), under the letter's old buttons, the answer below it.
  */

@@ -7,7 +7,7 @@
  * row as the model wrote it (715 characters against 571 on every other read: two thread card
  * lines). The phone draws the streamed reply without Walnut's lines, did not recognise the saved
  * row as that reply, kept its temporary row, and the person's next message was drawn above it and
- * went off the screen ("my message showed for a second and disappeared").
+ * went off the screen.
  *
  * ONE synthetic conversation, one turn per reply, written as both files a host keeps of it
  * (tests/helpers/busy-session-files.ts writeRepliesSession):

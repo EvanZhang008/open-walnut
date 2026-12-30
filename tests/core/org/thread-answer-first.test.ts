@@ -4,9 +4,9 @@
  *
  * The case, with invented garden data (2026-12-22): a card asked him whether to send five drafts for review,
  * with three buttons. He wrote a question on it. 22 seconds later the task put the same decision back, saying
- * it had explained everything; the real answer came 19 minutes later. The next day, translated: "once I reply,
- * that multiple choice question is past. If you still want me to decide, give me another one. But you cannot
- * just repeat it and not answer my question."
+ * it had explained everything; the real answer came 19 minutes later. A reply therefore ends the choice
+ * that was on the card: if a decision is still needed, the task asks a new one, and only after it has
+ * answered what he wrote, never by repeating the old one in place of an answer.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, openThread, setAnswers, updateThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'

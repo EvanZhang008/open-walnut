@@ -1,6 +1,6 @@
 /**
  * By conversation on the lighter card folds what he is through with as the List does (web/src/components/org/time-handled.tsx;
- * 2026-12-25, the user, of grey handled Requests: "I do not want this extra thing, do not show it"): neighbours of one thread are one
+ * since 2026-12-25 handled Requests are not left on show in grey): neighbours of one thread are one
  * line, a press opens it, and nothing he has not read, no question that waits and no words he began are ever in one. Drawn by the
  * list itself over threads of every shape, from a seed. Made-up orchard words.
  */

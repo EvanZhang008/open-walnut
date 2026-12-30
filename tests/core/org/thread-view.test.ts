@@ -1,7 +1,7 @@
 /**
  * How a thread reads (src/core/org/thread-view.ts): its conversation, numbered, and its card, which
- * keeps only the answers the user has not reacted to (2026-11-01, the user: "I replied from the
- * first one to the ninth, so why still show the first to the eighth?").
+ * keeps only the answers the user has not reacted to (seen 2026-11-01: after replies to answers one
+ * through nine, the card still listed the first eight).
  */
 import { describe, it, expect } from 'vitest'
 import { listedForHim, newsAt, sharedAnswers, shownToHim, cardView, exchangesOf, unreactedAnswers, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view.js'
@@ -88,7 +88,7 @@ describe('a thread as its conversation', () => {
 
 describe('one reply that covered messages of different threads', () => {
   // 2026-11-01: one turn's reply was put under each message the user sent during it, so an
-  // unrelated long answer sat under his "also in create new task UI" message in another thread.
+  // unrelated long answer sat under a message about the task creation UI in another thread.
   const reply = { min: 30, text: 'Found who pushed it: the tracker sync. And the local-only hook is in progress.' }
   const tracker = { id: 'th-a', messages: [msg('tm-1', 20, 'who pushed this to the tracker?', reply)] }
   const local = { id: 'th-b', messages: [msg('tm-2', 22, 'also in create new task UI, a source button', reply)] }
@@ -141,8 +141,8 @@ describe('a message whose reply was not found, between two the same reply covere
 })
 
 describe('what his view shows', () => {
-  // 2026-11-01, the user: "if i reply to a thread, it shoud go out of the thread immediately
-  // instead of just show working".
+  // Since 2026-11-01: a reply takes the thread out of the view at once; it does not stay listed
+  // with a working status.
   const asked = msg('tm-1', 10, 'build it', { min: 11, text: 'Handed to the build task.' })
   const th = (state: string, messages: ViewMessage[], extra: Partial<ViewThread> = {}) => ({ state, messages, ...extra })
 

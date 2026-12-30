@@ -1,6 +1,6 @@
 /**
- * Words he types in a box of a Request reply to all of it (src/core/org/request-replied.ts; 2026-12-28, the user: "everything
- * should auto acknowledge, because I replied already"): each message there said by then is read by them and a decision there is
+ * Words the user types in a box of a Request reply to all of it (src/core/org/request-replied.ts), so no separate
+ * acknowledgement is needed: each message there said by then is read by them and a decision there is
  * answered, in the requests and in the old read marks alike; another Request, and what came after, stay as they are. Through
  * the store, on both backends. Invented garden data in a temp home.
  */

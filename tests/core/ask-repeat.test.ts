@@ -182,7 +182,7 @@ describe('the line', () => {
     }
   })
 
-  // 2026-12-27: "wait, let me think about it first", typed under a question, was told as `he chose`; and a condition under a
+  // 2026-12-27: a reply typed under a question that only put off the decision was told as `he chose`; and a condition under a
   // choice was cut off at 80 characters.
   it('words of his that pick no choice are what he wrote, with what to do when they decide nothing; a long condition stays whole', () => {
     const line = repeatLine(answer({ chose: 'wait, let me think about it first' }), 'Vegetable garden lead')

@@ -1,7 +1,7 @@
 /**
  * Ratchet: a thread is stored once, on the task that owns it (experiment threads_pop_up,
- * src/core/org/thread-popup.ts; 2026-11-20, the user: "when we reply in parent do we give both
- * parent and child a copy?", and the lead's answer: one record, a view above it).
+ * src/core/org/thread-popup.ts; decided 2026-11-20): a reply made in the parent is not copied to
+ * both parent and child. There is one record, and a view above it.
  *
  * Fails when threads-store.ts gains an exported function nobody classified here (a new writer must
  * say why it writes only the record where it lives), when the move stops relocating under the
