@@ -233,6 +233,29 @@ export function createDaemonSkills<W>(deps: DaemonSkillsDeps) {
     if (fs.existsSync(path.join(HOME_DIR, '.local', 'bin', 'agy')) || fs.existsSync(path.join(HOME_DIR, '.gemini', 'antigravity-cli')) || fs.existsSync(path.join(HOME_DIR, '.gemini', 'config'))) ensureLink(path.join(HOME_DIR, '.gemini', 'config', 'skills'))
     }
     for (const entry of entries) syncSkill(entry.name, entry.body)
+    // A skill an earlier push put here and this Walnut no longer hands out: our links to it and our
+    // copy go. A link that leads anywhere else, or a file without the marker, is the user's.
+    const retired = Array.isArray(cmd.retired) ? cmd.retired.filter((n): n is string => typeof n === 'string' && namePattern.test(n) && !entries.some((e) => e.name === n)) : []
+    for (const name of retired) {
+      const canonicalDir = path.join(HOME_DIR, '.open-walnut', 'distributed-skills', name)
+      const file = path.join(canonicalDir, 'SKILL.md')
+      try {
+        if (!fs.existsSync(file) || !fs.readFileSync(file, 'utf-8').includes(SKILL_SYNC_MARKER)) continue
+        for (const dir of [['.claude', 'skills'], ['.agents', 'skills'], ['.gemini', 'skills'], ['.gemini', 'config', 'skills']]) {
+          const link = path.join(HOME_DIR, ...dir, name)
+          let leadsTo = ''
+          try { leadsTo = fs.readlinkSync(link) } catch { /* no link: nothing there, or the user's own directory */ }
+          if (leadsTo.endsWith(path.join('.open-walnut', 'distributed-skills', name))) { fs.unlinkSync(link); wrote.push(link) }
+        }
+        fs.unlinkSync(file)
+        wrote.push(file)
+        try { fs.rmdirSync(canonicalDir) } catch { /* something else is in it: it stays */ }
+      } catch (err) {
+        // Not held, so the next connect sends the push again.
+        canonicalFailed = true
+        logMsg('warn', 'skills.sync: a retired skill stayed', { name, error: (err as Error).message })
+      }
+    }
     if (!probeHeld) {
       heldSkills = typeof cmd.hash === 'string' && cmd.hash.length > 0 && cmd.hash.length <= 128 && !canonicalFailed
         ? { hash: cmd.hash, entries } : null

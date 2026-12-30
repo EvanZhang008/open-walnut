@@ -398,6 +398,26 @@ describe('the daemon\'s cmdSkillsSync (multiple skills in one payload)', () => {
     expect(fs.readFileSync(path.join(linkFor('walnut-trigger'), 'SKILL.md'), 'utf-8')).toBe(TRIGGER_SKILL)
   })
 
+  it('takes a retired skill off again, and leaves a same-named skill of the user alone', () => {
+    const both = { hash: 'r1', skills: [{ name: 'walnut', skill: SKILL }, { name: 'walnut-trigger', skill: TRIGGER_SKILL }] }
+    const without = { hash: 'r2', skills: [{ name: 'walnut', skill: SKILL }], retired: ['walnut-trigger', 'walnut', '../x'] }
+    run(both)
+    expect(run(without).changed).toBe(true)
+    expect(fs.existsSync(linkFor('walnut-trigger'))).toBe(false)
+    expect(fs.existsSync(dirFor('walnut-trigger'))).toBe(false)
+    // Handed out in the same push: it stays, whatever the list says.
+    expect(fs.existsSync(linkFor('walnut'))).toBe(true)
+
+    // The user's own directory of that name, in the engine's folder and in ours, stays as it is.
+    for (const dir of [linkFor('walnut-trigger'), dirFor('walnut-trigger')]) {
+      fs.mkdirSync(dir, { recursive: true })
+      fs.writeFileSync(path.join(dir, 'SKILL.md'), '# Mine\n')
+    }
+    expect(run(without).changed).toBe(false)
+    expect(fs.readFileSync(path.join(linkFor('walnut-trigger'), 'SKILL.md'), 'utf-8')).toBe('# Mine\n')
+    expect(fs.readFileSync(path.join(dirFor('walnut-trigger'), 'SKILL.md'), 'utf-8')).toBe('# Mine\n')
+  })
+
   it('re-push of the same two entries is a no-op (changed:false)', () => {
     const payload = { hash: 'h2', skills: [{ name: 'walnut', skill: SKILL }, { name: 'walnut-trigger', skill: TRIGGER_SKILL }] }
     expect(run(payload).changed).toBe(true)
@@ -443,7 +463,8 @@ describe('buildSkillSyncPayload', () => {
     const { buildSkillSyncPayload, DISTRIBUTED_SKILL_NAMES } = await import('../../src/core/skill-sync.js')
     const payload = await buildSkillSyncPayload()
     expect(payload).not.toBeNull()
-    expect(payload!.skills.map((s) => s.name)).toEqual([...DISTRIBUTED_SKILL_NAMES].sort())
+    // Every name is handed out or, while the experiment it needs is off, named to take away.
+    expect([...payload!.skills.map((s) => s.name), ...payload!.retired].sort()).toEqual([...DISTRIBUTED_SKILL_NAMES].sort())
     for (const entry of payload!.skills) {
       expect(entry.skill, `${entry.name} carries the managed marker`).toContain(DISTRIBUTED_MARKER)
       expect(entry.skill.startsWith('---\n'), `${entry.name} keeps valid frontmatter`).toBe(true)
@@ -465,11 +486,35 @@ describe('buildSkillSyncPayload', () => {
     // Same bodies, different name → a different hash (a hash over contents
     // alone would skip the push that renames a slash command).
     const hashOf = (entries: Array<{ name: string; skill: string }>) => crypto
-      .createHash('sha256').update(JSON.stringify(entries.map((e) => [e.name, e.skill])))
+      .createHash('sha256').update(JSON.stringify([...entries.map((e) => [e.name, e.skill]), ...payload!.retired]))
       .digest('hex').slice(0, 16)
     const renamed = payload!.skills.map((s) => (s.name === 'walnut-trigger' ? { ...s, name: 'walnut-watch' } : s))
     expect(hashOf(renamed)).not.toBe(payload!.hash)
     expect(hashOf(payload!.skills)).toBe(payload!.hash)
+  })
+
+  it('hands out the web search skill only while its experiment is on, and names it retired while it is off', async () => {
+    const { buildSkillSyncPayload } = await import('../../src/core/skill-sync.js')
+    const config = await import('../../src/core/config-manager.js')
+    const flag = vi.spyOn(config, 'experimentalConfig')
+    const names: string[][] = []
+    const retired: string[][] = []
+    const hashes = new Set<string>()
+    for (const on of [true, false]) {
+      flag.mockResolvedValue({ experimental: { web_search_skill: on } } as never)
+      const payload = (await buildSkillSyncPayload())!
+      names.push(payload.skills.map((s) => s.name))
+      retired.push(payload.retired)
+      hashes.add(payload.hash)
+    }
+    // A host whose own program has no such command is neither given the skill nor told to drop it.
+    const older = (await buildSkillSyncPayload(() => false))!
+    expect([...older.skills.map((s) => s.name), ...older.retired]).not.toContain('walnut-web-search')
+    flag.mockRestore()
+    expect(names[0]).toContain('walnut-web-search')
+    expect(names[1]).not.toContain('walnut-web-search')
+    expect(retired).toEqual([[], ['walnut-web-search']])
+    expect(hashes.size).toBe(2)
   })
 })
 

@@ -113,6 +113,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/lib/test-run-label.ts',
   // The screen gate its `screen-gate` verb runs and the pass its `approve --screen-pass` writes (bundled into the CLI above).
   'src/providers/screen-gate.ts',
+  // The web search its `search-web` verb runs.
+  'src/providers/search-web.ts',
   // Every gateway line the CLI and its MCP server write, with its wait (bundled into the CLI above).
   'src/providers/gateway-request.ts',
   // How `walnut tools call` reads its args (inline / @file / stdin). Bundled

@@ -2851,51 +2851,57 @@ export class DaemonConnection {
    */
   private lastSkillSyncHash: string | null = null
   private skillSyncInFlight = false
+  private skillSyncRerun = false
 
   pushSkillSync(): void {
     // A revoked host is given none of this Walnut's data (revoked-reach.ts `copy:pushSkillSync`).
     if (this.revokedReach('copy:pushSkillSync')) return
     if (this.pushesNoLeaderState) return
     if (this._capabilities && !this.hasCapability('skill-sync-v2')) return
-    if (this.skillSyncInFlight) return
+    // A change while one is in flight runs it again, so the last state wins (as pushDaemonHooks).
+    if (this.skillSyncInFlight) { this.skillSyncRerun = true; return }
     this.skillSyncInFlight = true
     void (async () => {
       try {
-        const { buildSkillSyncPayload } = await import('../core/skill-sync.js')
-        const payload = await buildSkillSyncPayload()
-        if (!payload || payload.hash === this.lastSkillSyncHash) return
-        // This server restarted (or the daemon did): ask before sending about 360 KB on the new
-        // link (push-probe-v1; 2026-11-12, each deploy sent them again and the relay ended it).
-        if (this.lastSkillSyncHash === null && this.hasCapability('push-probe-v1')) {
-          const instance = this._daemonInstanceId
-          const probe = await this.send('skills.sync', { probe: true, hash: payload.hash }).catch(() => null)
-          if (probe?.ok === true && probe.held === true && instance === this._daemonInstanceId) {
-            this.lastSkillSyncHash = payload.hash
-            // `skipped`: a service set's daemon, which leaves the account's skill places to the default service.
-            log.session.info('DaemonConnection: walnut skills already held, not sent', { host: this.hostKey, hash: payload.hash, ...(typeof probe.skipped === 'string' ? { skipped: probe.skipped } : {}) })
-            return
+        do {
+          this.skillSyncRerun = false
+          const { buildSkillSyncPayload } = await import('../core/skill-sync.js')
+          const payload = await buildSkillSyncPayload((capability) => this.hasCapability(capability))
+          if (!payload || payload.hash === this.lastSkillSyncHash) continue
+          // This server restarted (or the daemon did): ask before sending about 360 KB on the new
+          // link (push-probe-v1; 2026-11-12, each deploy sent them again and the relay ended it).
+          if (this.lastSkillSyncHash === null && this.hasCapability('push-probe-v1')) {
+            const instance = this._daemonInstanceId
+            const probe = await this.send('skills.sync', { probe: true, hash: payload.hash }).catch(() => null)
+            if (probe?.ok === true && probe.held === true && instance === this._daemonInstanceId) {
+              this.lastSkillSyncHash = payload.hash
+              // `skipped`: a service set's daemon, which leaves the account's skill places to the default service.
+              log.session.info('DaemonConnection: walnut skills already held, not sent', { host: this.hostKey, hash: payload.hash, ...(typeof probe.skipped === 'string' ? { skipped: probe.skipped } : {}) })
+              continue
+            }
           }
-        }
-        const reply = await this.send('skills.sync', {
-          hash: payload.hash,
-          // `skill` rides along for a daemon that predates the multi-skill
-          // payload: it reads that field alone and still gets `walnut`.
-          skill: payload.skill,
-          skills: payload.skills,
-        })
-        if (reply.ok !== true) {
-          log.session.warn('DaemonConnection: skill sync rejected', {
-            host: this.hostKey, error: typeof reply.error === 'string' ? reply.error : undefined,
+          const reply = await this.send('skills.sync', {
+            hash: payload.hash,
+            // `skill` rides along for a daemon that predates the multi-skill
+            // payload: it reads that field alone and still gets `walnut`.
+            skill: payload.skill,
+            skills: payload.skills,
+            retired: payload.retired,
           })
-          return
-        }
-        this.lastSkillSyncHash = payload.hash
-        log.session.info('DaemonConnection: walnut skills synced', {
-          host: this.hostKey, hash: payload.hash, skills: payload.skills.map((s) => s.name),
-          changed: (reply as Record<string, unknown>).changed === true,
-          wrote: (reply as Record<string, unknown>).wrote,
-          skipped: (reply as Record<string, unknown>).skipped,
-        })
+          if (reply.ok !== true) {
+            log.session.warn('DaemonConnection: skill sync rejected', {
+              host: this.hostKey, error: typeof reply.error === 'string' ? reply.error : undefined,
+            })
+            continue
+          }
+          this.lastSkillSyncHash = payload.hash
+          log.session.info('DaemonConnection: walnut skills synced', {
+            host: this.hostKey, hash: payload.hash, skills: payload.skills.map((s) => s.name),
+            changed: (reply as Record<string, unknown>).changed === true,
+            wrote: (reply as Record<string, unknown>).wrote,
+            skipped: (reply as Record<string, unknown>).skipped,
+          })
+        } while (this.skillSyncRerun)
       } catch (err) {
         log.session.warn('DaemonConnection: skill sync failed', {
           host: this.hostKey, error: err instanceof Error ? err.message : String(err),
@@ -12796,6 +12802,13 @@ export async function retireIsolatedRemoteDaemons(timeoutMs = 15_000): Promise<A
 export function pushDaemonHooksToAllHosts(): void {
   for (const conn of connectionPool.values()) {
     if (conn.connected) conn.pushDaemonHooks()
+  }
+}
+
+/** The skills every connected host holds, after a switch that adds or takes one changed (hash-skipped when nothing did). */
+export function pushSkillsToAllHosts(): void {
+  for (const conn of connectionPool.values()) {
+    if (conn.connected) conn.pushSkillSync()
   }
 }
 

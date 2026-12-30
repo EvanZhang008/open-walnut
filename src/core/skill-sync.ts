@@ -65,9 +65,14 @@ export const CODEX_END = `<!-- END ${DISTRIBUTED_MARKER} -->`
  * Deliberately a short explicit list, not "every shipped skill": each entry
  * becomes a directory plus one symlink per engine in the user's HOME.
  * `walnut-board` is there so a leader can type `/walnut-board` the way the
- * prompt tells it to, on any host its session runs on.
+ * prompt tells it to, on any host its session runs on. `walnut-web-search` is
+ * there because a new machine has no web search of its own; its frontmatter
+ * names the experiment it needs, and while that is off it is `retired` below.
  */
-export const DISTRIBUTED_SKILL_NAMES = ['walnut', 'walnut-trigger', 'walnut-board'] as const
+export const DISTRIBUTED_SKILL_NAMES = ['walnut', 'walnut-trigger', 'walnut-board', 'walnut-web-search'] as const
+
+/** A skill that names a command of the host's own `walnut` program goes only to a host that has it. */
+const SKILL_NEEDS_CAPABILITY: Partial<Record<(typeof DISTRIBUTED_SKILL_NAMES)[number], string>> = { 'walnut-web-search': 'search-web-v1' }
 
 export interface SkillSyncEntry {
   /** Skill directory name; becomes the canonical dir and the slash-command name. */
@@ -86,6 +91,8 @@ export interface SkillSyncPayload {
   skill: string
   /** Every skill this host should hold, sorted by name. */
   skills: SkillSyncEntry[]
+  /** Skills this host may hold from an earlier push and should not now (their experiment is off). */
+  retired: string[]
 }
 
 /**
@@ -122,25 +129,34 @@ async function readShippedSkill(name: string): Promise<string | null> {
 
 /**
  * Build the payload from the shipped skills. Returns null only when the WALNUT
- * skill itself cannot be read (never block a daemon connect over distribution);
+ * skill itself or the config cannot be read (never block a daemon connect over distribution);
  * any other unreadable skill is simply left out of this push.
  *
  * The hash covers every entry's NAME and content, so adding a skill, removing
  * one, or editing any of them all reach the host — a hash over the contents
  * alone would skip the push that renames a slash command.
  */
-export async function buildSkillSyncPayload(): Promise<SkillSyncPayload | null> {
+export async function buildSkillSyncPayload(hostHas: (capability: string) => boolean = () => true): Promise<SkillSyncPayload | null> {
+  // A config nobody could read says nothing about a switch: taking a skill off every host over it would be wrong.
+  const { experimentalConfig, readsSwitches } = await import('./config-manager.js')
+  if (!readsSwitches(await experimentalConfig())) return null
+  const { isEligible, parseFrontmatter } = await import('./skill-loader.js')
   const entries: SkillSyncEntry[] = []
+  const retired: string[] = []
   for (const name of DISTRIBUTED_SKILL_NAMES) {
+    const needs = SKILL_NEEDS_CAPABILITY[name]
+    if (needs && !hostHas(needs)) continue
     const content = await readShippedSkill(name)
     if (!content) continue
+    // Its own `requires` decides, as in every other list of skills (skill-loader.ts).
+    if (!(await isEligible(parseFrontmatter(content, name).frontmatter))) { retired.push(name); continue }
     entries.push({ name, skill: withReadOnlyBanner(content) })
   }
   entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
   const walnut = entries.find((e) => e.name === 'walnut')
   if (!walnut) return null
   const hash = crypto.createHash('sha256')
-    .update(JSON.stringify(entries.map((e) => [e.name, e.skill])))
+    .update(JSON.stringify([...entries.map((e) => [e.name, e.skill]), ...retired]))
     .digest('hex').slice(0, 16)
-  return { hash, skill: walnut.skill, skills: entries }
+  return { hash, skill: walnut.skill, skills: entries, retired }
 }

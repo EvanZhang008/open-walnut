@@ -106,6 +106,7 @@ SOURCES=(
   src/lib/practice-run.ts
   src/lib/test-run-label.ts
   src/providers/screen-gate.ts
+  src/providers/search-web.ts
   src/providers/gateway-request.ts
   src/providers/tool-args-source.ts
   src/ops/op-help.ts

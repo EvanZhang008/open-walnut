@@ -1420,6 +1420,10 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // `follower.send` (follower-entry-core.ts). Optional: a hop without it is never handed a box send
   // (it would drop the box and the leader would read the whole card); the send is refused as not sent.
   'thread-box-v1',
+  // 'search-web-v1' (search-web.ts): this host's `walnut` program has `search-web`, so the skill that names
+  // it may be put here (core/skill-sync.ts), and `skills.sync` takes `retired` (daemon-skills.ts). Optional:
+  // a host without it keeps the other skills and never hears of this one.
+  'search-web-v1',
 ] as const
 
 export type DaemonCapability = typeof REQUIRED_DAEMON_CAPABILITIES[number]

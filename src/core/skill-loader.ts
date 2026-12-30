@@ -63,6 +63,8 @@ interface SkillFrontmatter {
         env?: string[];
         platform?: string[];
         os?: string[];
+        /** An experiment's id (experimental.ts): the skill is there only while it is on. */
+        experiment?: string;
       };
     };
     [key: string]: unknown;
@@ -400,6 +402,13 @@ async function isEligible(fm: SkillFrontmatter): Promise<boolean> {
   if (allowed && allowed.length > 0) {
     const normalised = allowed.map((p) => p.toLowerCase());
     if (!normalised.includes(platform)) return false;
+  }
+
+  if (req.experiment) {
+    const { EXPERIMENTAL_FEATURES, experimentalEnabled } = await import('./experimental.js');
+    const { experimentalConfig } = await import('./config-manager.js');
+    const id = EXPERIMENTAL_FEATURES.find((f) => f.id === req.experiment)?.id;
+    if (!id || !experimentalEnabled((await experimentalConfig()).experimental, id)) return false;
   }
 
   // Last: the only check that may spawn a process.

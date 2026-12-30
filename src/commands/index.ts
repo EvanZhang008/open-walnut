@@ -118,6 +118,17 @@ export function registerCommands(program: Command): void {
     });
 
   program
+    .command('search-web [args...]')
+    .description('Search the public web from this machine, with no key')
+    .allowUnknownOption(true)
+    .helpOption(false)
+    .action(async () => {
+      const { runSearchWebCli } = await import('../providers/search-web.js');
+      // The raw words, the same ones the remote hosts' CLI gets.
+      process.exitCode = await runSearchWebCli(process.argv.slice(process.argv.indexOf('search-web') + 1));
+    });
+
+  program
     .command('pass [args...]')
     .description('Passwords for scripts and agents: list what they may use, get one, or run a command with secrets in its env (masked in its output)')
     .allowUnknownOption(true)

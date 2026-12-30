@@ -35,6 +35,7 @@ const UNNAMED: Record<string, [number, string]> = {
   'packages/plugin-api/src/testing.ts': [1, 'a fake fetch for plugin tests'],
   'packages/plugin-api/src/web.ts': [1, "the type of a plugin page's fetch, which runs in the console (its fetch wrapper names it)"],
   'src/commands/demo.ts': [1, "the demo's own control port, not a Walnut API"],
+  'src/providers/search-web.ts': [1, 'asks public web search services, not Walnut; they are told nothing about the caller'],
   'src/core/backup/gdrive-oauth.ts': [1, "a provider's sign-in, not Walnut"],
   'src/core/backup/stores/drive-store.ts': [4, 'a cloud drive, not Walnut'],
   'src/core/cloud-ingest.ts': [6, "the companion's /bridge doors, which write no request line"],

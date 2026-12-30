@@ -1229,6 +1229,14 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'web_search_skill',
+    category: 'agents',
+    name: 'Agents on every machine can search the web',
+    summary: 'Gives the agents on each of your machines a web search that needs no key or account.',
+    description: 'Walnut puts one more skill, walnut-web-search, on every machine it runs on, so an agent there can run `walnut search-web "<query>"`. The search runs on that machine and asks a public service (Exa, then Parallel) at its free rate limit, so it works while your other machines sleep. What the agent searches for is sent to that service. Off: the skill is taken off again.',
+    default: false,
+  },
+  {
     id: 'new_hosts_keep_no_notes',
     category: 'notes',
     name: 'New machines keep no copy of your data',

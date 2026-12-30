@@ -5612,6 +5612,22 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     }
   }
 
+  // A switch some skill needs (its `requires.experiment`) came on or went off: the agents' own index and
+  // every connected host's copies follow, with the hook dispatcher on or off.
+  let skillsHandedOut: string | undefined
+  bus.subscribe('skills-follow-switches', () => {
+    void (async () => {
+      const [{ buildSkillSyncPayload }, { clearSkillsCache }, { pushSkillsToAllHosts }] = await Promise.all([
+        import('../core/skill-sync.js'), import('../core/skill-loader.js'), import('../providers/daemon-connection.js'),
+      ])
+      const hash = (await buildSkillSyncPayload())?.hash
+      if (!hash || hash === skillsHandedOut) return
+      skillsHandedOut = hash
+      clearSkillsCache()
+      pushSkillsToAllHosts()
+    })().catch((err) => log.web.warn('skills did not follow a config change', { error: err instanceof Error ? err.message : String(err) }))
+  }, { global: true, interest: ['config:changed'], bootReplay: true })
+
   // -- Init Hook Dispatcher (unified: session + task + cron domains) --
   // Deliberately BEFORE subagentRunner/sessionRunner init: those can start
   // emitting bus events (reconnect replays, plugin sync mutating tasks) and

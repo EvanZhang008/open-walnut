@@ -277,6 +277,7 @@ USAGE
   walnut screen-gate begin "<what>" | end   for a script that clicks or types on this machine by itself: begin exits 3 while its person uses it
   walnut pass list | get <item> --purpose "<why>" | run --purpose "<why>" --env NAME=<item> -- <cmd> | sync-bitwarden (Walnut runs bw)   passwords from the vault (run masks them in output)
   walnut browser open <url> | snapshot | click <ref> | type [<ref>] <text> | screenshot [<file>] | ...   the user's own browser (walnut browser for all actions)
+  walnut search-web "<query>" [--limit N] [--json]   search the public web from this machine, with no key
   walnut --help | walnut tools --help
 
 MCP FIRST
@@ -992,6 +993,8 @@ export async function runWalnutCli(argv: string[], daemonCommands?: () => Promis
   process.stdout.on('error', (e: NodeJS.ErrnoException) => { if (e?.code === 'EPIPE') process.exit(0) })
   // The screen gate for a helper script on this host: decided here, no Walnut asked (screen-gate.ts).
   if (argv[0] === 'screen-gate') return (await import('./screen-gate.js')).runScreenGateCli(argv.slice(1))
+  // A web search from this machine (search-web.ts): no Walnut asked, so it works while the leader is away.
+  if (argv[0] === 'search-web') return (await import('./search-web.js')).runSearchWebCli(argv.slice(1))
   // A new checkout shares its files' blocks with its source (checkout-share.ts): git's hook runs it, no Walnut asked.
   if (argv[0] === 'share-checkout') return (await import('./checkout-share-run.js')).runCheckoutShareCli(argv.slice(1))
   // A practice session's calls say so (lib/practice-run.ts), before any of them is made.
