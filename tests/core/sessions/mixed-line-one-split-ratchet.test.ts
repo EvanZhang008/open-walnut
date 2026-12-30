@@ -64,6 +64,7 @@ const ALLOWED_UNITS: Record<string, string> = {
   'src/providers/claude-code-session.ts :: private clearCancelledLine(uuid: string, rows: QueuedMessage[], markers: Array<{ message: string; me': 'queue bookkeeping of a cancelled line; hands no text on as his',
   'src/core/session-queue-lines.ts :: export async function removeTaken(sessionId: string, ids: string[], opts?: { ran?: boolean; rows?: Q': 'takes rows out of the queue, or leaves a cancelled one parked in place, whole; the sender only says whose removal it was, and the text is read for Walnut\'s own notice',
   // The send's own words, before Walnut composes its notes into the line.
+  'src/core/hints/hint-send.ts :: async function reportAsksOf(record: HintRecord | null | undefined, task: Task | undefined, opts: Hin': 'reads which questions of the report wait on him; the sender says whose send it is, and no text is read or handed on',
   'src/core/hints/hint-send.ts :: async function captureThread(record: HintRecord | null | undefined, task: Task | undefined, message:': 'files the send\'s own message, read before any note is composed into the line',
   'src/core/hints/hint-send.ts :: async function captureUserAsk(record: HintRecord | null | undefined, task: Task | undefined, message': 'files the send\'s own message as his ask, read before any note is composed into the line',
   'src/core/hints/hint-send.ts :: async function hintedSendInScope(': 'prepareHintedSend\'s own work: prepares the send\'s own message; notes are composed after (session-message-queue.ts sendMessageToSession)',
