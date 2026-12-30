@@ -269,17 +269,37 @@ describe('which box is which', () => {
   const read = (f: string) => readFileSync(path.join(root, f), 'utf8');
 
   /** The classes the parts of the app the table is about name their boxes with. */
-  const OURS = /^(?:home-navigation|home-board|todo-p|board-kanban|kanban-lane|threads-|session-threads|session-history|chat-panel|top-thread|org-(?:rail|list|detail|task|thread)|notes-(?:tree|editor|popup)|global-notes|settings-|thread-card|thread-drawer)/;
+  const OURS = /^(?:home-navigation|home-board|todo-p|board-kanban|kanban-lane|tp-|ext-tasks|threads-|session-threads|session-history|chat-panel|top-thread|top-row|topic-|org-(?:rail|list|detail|task|thread)|notes-(?:tree|editor|popup)|global-notes|settings-|thread-card|thread-drawer)/;
 
-  /** Every element of those parts the style sheets make a vertical scroller, by the classes of the rule's last compound. */
+  /** `text` at its commas, none inside brackets. */
+  function parts(text: string): string[] {
+    const out = [''];
+    let depth = 0;
+    for (const ch of text) {
+      if (ch === '(' || ch === '[') depth++;
+      if (ch === ')' || ch === ']') depth--;
+      if (ch === ',' && depth === 0) out.push('');
+      else out[out.length - 1] += ch;
+    }
+    return out;
+  }
+
+  /**
+   * Every element of those parts the style sheets make a vertical scroller, by the classes of the
+   * rule's last compound. A `:is(.a, .b)` is a box for each of its arguments; `.a.b` is one box.
+   */
   function scrollers(css: string): string[][] {
     const out: string[][] = [];
+    const ours = (text: string) => [...text.matchAll(/\.([\w-]+)/g)].map((m) => m[1]!).filter((c) => OURS.test(c));
     for (const [, selectors, body] of css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-      if (!/overflow(?:-y)?:\s*(?:\w+\s+)?(?:auto|scroll)\b/.test(body!)) continue;
-      for (const selector of selectors!.split(/,(?![^(]*\))/)) {
-        const subject = selector.trim().split(/\s*[>+~]\s*|\s+(?![^(]*\))/).pop()!;
-        const classes = [...subject.matchAll(/\.([\w-]+)/g)].map((m) => m[1]!).filter((c) => OURS.test(c));
-        if (classes.length) out.push(classes);
+      if (!/overflow(?:-y)?:\s*(?:\w+\s+)?(?:auto|scroll|overlay)\b/.test(body!)) continue;
+      for (const selector of parts(selectors!)) {
+        // What an element is not, or holds, names no box.
+        const said = selector.trim().replace(/:(?:not|has)\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/g, '');
+        const subject = said.split(/\s*[>+~]\s*(?![^(]*\))|\s+(?![^(]*\))/).pop()!;
+        const own = subject.replace(/:(?:is|where)\([^()]*\)/g, '');
+        const each = [...subject.matchAll(/:(?:is|where)\(([^()]*)\)/g)].flatMap((m) => parts(m[1]!));
+        for (const box of each.length ? each.map((one) => own + one) : [own]) if (ours(box).length) out.push(ours(box));
       }
     }
     return out;
@@ -298,17 +318,26 @@ describe('which box is which', () => {
   });
 
   it('every box these parts of the app scroll is in the table', () => {
-    // A `:is(.a, .b)` is a box for each of its classes; `.a.b` is one box, listed by either.
     const missing = scrolls.filter((classes) => !classes.some((c) => listed.has(c))).map((c) => c.join('.'));
     expect([...new Set(missing)], 'a scrolling box with no kind: add it to tests/web/scroll-boxes.ts, and its class to BOX_CLASSES (web/src/utils/scroll-latency.ts) unless it is other').toEqual([]);
+  });
+
+  it('reads each box of a rule: every one of an :is(), whichever stand beside it', () => {
+    const boxes = (selector: string, body = 'overflow-y: auto') => scrollers(`${selector} { ${body}; }`);
+    expect(boxes('.top-thread-list > .org-thread > :is(.org-thread-summary, .org-thread-new)')).toEqual([['org-thread-summary'], ['org-thread-new']]);
+    expect(boxes('.org-rail .tp-a:is([data-x], .is-on), .tp-b:not(.tp-c)')).toEqual([['tp-a'], ['tp-a'], ['tp-b']]);
+    expect(boxes('.settings-pane.settings-content', 'overflow: hidden auto')).toEqual([['settings-pane', 'settings-content']]);
+    expect(boxes('.tp-a', 'overflow: hidden')).toEqual([]);
   });
 
   it('every box in the table still scrolls and is still drawn', () => {
     const styled = new Set(scrolls.flat());
     expect([...listed].filter((c) => !styled.has(c)), 'no style sheet makes it scroll: renamed? follow it in tests/web/scroll-boxes.ts').toEqual([]);
-    const code = sources.filter((f) => /\.tsx?$/.test(f) && !f.endsWith('/scroll-latency.ts')).map(read).join('\n');
+    // Every word that starts after a quote or a space, read once: the whole of web/src is long.
+    const words = new Set<string>();
+    for (const f of sources) if (/\.tsx?$/.test(f) && !f.endsWith('/scroll-latency.ts')) for (const [word] of read(f).matchAll(/(?<=["'`\s])[\w-]+/g)) words.add(word);
     const names = [...SCROLL_BOX_TABLE.filter((r) => !r.builtName).flatMap((r) => [r.cls, r.also, ...(r.around ?? [])]), ...Object.values(BOX_CLASSES).flat()];
-    const gone = [...new Set(names)].filter((c): c is string => !!c && !new RegExp(`["'\`\\s]${c}(?![\\w-])`).test(code));
+    const gone = [...new Set(names)].filter((c) => !!c && !words.has(c));
     expect(gone, 'no component draws it: renamed? follow it in scroll-latency.ts and scroll-boxes.ts').toEqual([]);
   });
 

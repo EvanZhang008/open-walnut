@@ -56,10 +56,10 @@ export const WHEEL_FRAMES = 2;
  * for: tests/web/scroll-boxes.ts holds every main box of the app beside its kind.
  */
 export const BOX_CLASSES: Record<Exclude<ScrollBox, 'other'>, readonly string[]> = {
-  threads: ['session-threads-body', 'threads-only-view', 'threads-search-layer', 'org-rail-threads', 'top-thread-list'],
-  chat: ['session-history', 'chat-panel', 'thread-card-body'],
+  threads: ['session-threads-body', 'threads-only-view', 'threads-search-layer', 'org-rail-threads', 'top-thread-list', 'top-row-float'],
+  chat: ['session-history', 'chat-panel', 'thread-card-body', 'topic-messages'],
   notes: ['notes-editor-content', 'notes-editor-pane', 'notes-tree-pane', 'notes-popup-body', 'global-notes-body'],
-  tasks: ['home-navigation-scroll', 'home-board-column-body', 'board-kanban', 'org-task-sections'],
+  tasks: ['home-navigation-scroll', 'home-board-column-body', 'board-kanban', 'org-task-sections', 'tp-table-scroll', 'tp-rail-scroll', 'ext-tasks-lists'],
 };
 const KINDS = Object.entries(BOX_CLASSES) as Array<[Exclude<ScrollBox, 'other'>, readonly string[]]>;
 const ANY_BOX = KINDS.flatMap(([, classes]) => classes.map((c) => `.${c}`)).join(',');

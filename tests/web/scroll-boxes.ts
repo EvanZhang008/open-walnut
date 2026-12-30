@@ -28,11 +28,19 @@ export const SCROLL_BOX_TABLE: readonly Row[] = [
   { place: "Home's Board, a column", cls: 'home-board-column-body', kind: 'tasks' },
   { place: 'A Board, a lane', cls: 'kanban-lane', kind: 'tasks', around: ['board-kanban'] },
   { place: 'A Board, narrow', cls: 'kanban-lanes-narrow', kind: 'tasks', builtName: true, around: ['board-kanban'] },
+  // The Tasks page
+  { place: 'The Tasks page, the list', cls: 'tp-table-scroll', kind: 'tasks' },
+  { place: 'The Tasks page, its projects and filters', cls: 'tp-rail-scroll', kind: 'tasks' },
+  { place: 'The Tasks page, the columns menu', cls: 'tp-cols-popover', kind: 'other' },
+  { place: 'The Tasks page, the priority menu', cls: 'tp-pri-popover', kind: 'other' },
+  { place: 'The Tasks page, the project menu', cls: 'tp-proj-popover', kind: 'other' },
+  { place: "The browser extension's panel, its tasks", cls: 'ext-tasks-lists', kind: 'tasks' },
   // Threads: List, Tree and Time draw in the same box
   { place: 'Threads beside a chat (List, Tree, Time)', cls: 'session-threads-body', kind: 'threads' },
   { place: 'Threads in place of a chat', cls: 'threads-only-view', kind: 'threads' },
   { place: 'Threads, what a search found', cls: 'threads-search-layer', kind: 'threads' },
   { place: "Org's side bar, Threads", cls: 'org-rail-body', also: 'org-rail-threads', kind: 'threads' },
+  { place: 'A thread card floating beside its row or link', cls: 'top-row-float', kind: 'threads' },
   // The card that comes up over a chat: its parts scroll, the list around them does not
   { place: 'The card over a chat, its boxes', cls: 'org-thread-boxes-ground', kind: 'threads', around: ['session-top', 'top-thread-list'] },
   { place: "The card over a chat, a decision's words", cls: 'org-thread-decision-words', kind: 'threads', around: ['session-top', 'top-thread-list'] },
@@ -42,11 +50,18 @@ export const SCROLL_BOX_TABLE: readonly Row[] = [
   { place: 'The card over a chat, its unread words', cls: 'org-thread-unread', kind: 'threads', around: ['session-top', 'top-thread-list'] },
   { place: 'The card over a chat, its conversation', cls: 'org-thread-conversation', kind: 'threads', around: ['session-top', 'top-thread-list'] },
   { place: 'A thread card, what was sent', cls: 'org-thread-box-sent', kind: 'threads', around: ['session-threads-body'] },
+  { place: 'A thread card, a folded text with more than words in it', cls: 'org-thread-fold', kind: 'threads', around: ['session-threads-body'] },
   // Chats
   { place: "A chat's history, in every panel and drawer", cls: 'session-history', kind: 'chat' },
   { place: 'The chat of a plugin and of the notes', cls: 'chat-panel', kind: 'chat' },
   { place: 'A thread shown inside a chat', cls: 'org-thread-list', kind: 'chat', around: ['session-history'] },
   { place: "A comment's card beside a chat", cls: 'thread-card-body', kind: 'chat' },
+  { place: "A topic's chat", cls: 'topic-messages', kind: 'chat' },
+  { place: "A topic's side panel", cls: 'topic-side', kind: 'other' },
+  { place: 'A topic, a dialog', cls: 'topic-dialog', kind: 'other' },
+  { place: 'A topic, who may join', cls: 'topic-candidates', kind: 'other' },
+  { place: 'A topic, the @ menu', cls: 'topic-mention-menu', kind: 'other' },
+  { place: "A topic, a member's card", cls: 'topic-mention-card', kind: 'other' },
   // Notes
   { place: 'Notes, the editor', cls: 'notes-editor-content', kind: 'notes', around: ['notes-editor-pane'] },
   { place: 'A note in a window of its own, and the memory files', cls: 'notes-editor-content', kind: 'notes' },
