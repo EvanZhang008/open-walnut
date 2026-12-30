@@ -39,21 +39,23 @@ describe('an Acknowledge waits for its Undo', () => {
   })
 
   it('takes the second press of a fast double one away from whatever came under the pointer', async () => {
-    const at = (x: number, y: number, press: () => void) => {
+    const at = (made: number, x: number, y: number, press: () => void) => {
       const key = document.body.appendChild(document.createElement('button'))
       key.addEventListener('click', press)
-      key.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: x, clientY: y }))
+      const click = new MouseEvent('click', { bubbles: true, cancelable: true, clientX: x, clientY: y })
+      Object.defineProperty(click, 'timeStamp', { value: made })
+      key.dispatchEvent(click)
       key.remove()
     }
     const next = vi.fn(), elsewhere = vi.fn()
-    at(100, 100, () => void afterGrace('th-1', async () => true))
-    await vi.advanceTimersByTimeAsync(200)
-    at(104, 98, next)
+    at(1000, 100, 100, () => void afterGrace('th-1', async () => true))
+    // The page was busy with the first for a while: the hand was not.
+    await vi.advanceTimersByTimeAsync(900)
+    at(1200, 104, 98, next)
     expect(next, 'the next question, an Undo, a Reply').not.toHaveBeenCalled()
-    at(100, 300, elsewhere)
+    at(1300, 100, 300, elsewhere)
     expect(elsewhere, 'a press at another place is his').toHaveBeenCalledTimes(1)
-    await vi.advanceTimersByTimeAsync(400)
-    at(104, 98, next)
+    at(1600, 104, 98, next)
     expect(next, 'and so is one that comes later').toHaveBeenCalledTimes(1)
     undoAck('th-1')
   })

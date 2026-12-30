@@ -131,7 +131,7 @@ export function LetterView({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [delivery, setDelivery] = useState<string | null>(null);
-  /** The letter he acknowledged in this view, once it went. */
+  /** The letter he acknowledged in this view, from when it goes. */
   const [ackedId, setAckedId] = useState<string | null>(null), acked = ackedId === letterId;
   // Both boxes keep their words per letter until they are sent (utils/drafts.ts). The reply box is
   // the chat's own composer (ReplyComposer), which keeps its words and pictures under this key.
@@ -285,22 +285,25 @@ export function LetterView({
   // Resolves true once the reply is recorded; false keeps its words and pictures in the box
   // (the composer waits for a live dictation's words and the uploads before it calls this).
   const onReply = useCallback(async (text: string, images?: ImageAttachment[]): Promise<boolean> => {
-    if (!isDecisionAck(text)) undoAck(letterId);
+    const acks = isDecisionAck(text);
+    if (!acks) undoAck(letterId);
     // A decision on its way: the reply waits in the box for it.
     if (busy) return false;
     setBusy(true);
     // The human's own reply comes into view, unless the send keeps the place they read earlier in the thread.
     followSend(sendKeepsPlaceOn);
+    // His Acknowledge goes seconds after his press: the open letter says so from here on and keeps its size, its choices off, so nothing moves under his eyes.
+    if (acks) setAckedId(letterId);
     try {
       const result = await humanReplyToLetter(letterId, text.trim(), images, { onWaiting: () => setDelivery(KEPT_WORDS) });
-      // His Acknowledge goes seconds after his press: the open letter keeps its size, its choices off, and nothing moves under his eyes.
-      if (isDecisionAck(text)) { setAckedId(letterId); if (result.letter) onLetterUpdated({ ...result.letter, read: true }); }
+      if (acks) { if (result.letter) onLetterUpdated({ ...result.letter, read: true }); }
       else applyResult(result.letter, deliveryText(result.delivery, result.reason));
       log.info('inbox', 'letter human reply sent', { letterId, delivery: result.delivery, images: images?.length ?? 0 });
       return true;
     } catch (err) {
+      if (acks) setAckedId(null);
       // An Acknowledge of a letter answered somewhere else meanwhile: that answer stands, and is shown.
-      if (isDecisionAck(text) && (err as { status?: number }).status === 409) {
+      if (acks && (err as { status?: number }).status === 409) {
         setDelivery('Already answered somewhere else');
         getLetter(letterId).then(setLetter).catch(() => {});
       } else setDelivery('Could not send that reply — try again');
