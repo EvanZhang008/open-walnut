@@ -383,6 +383,40 @@ describe('a send the companion delivered without the Mac, filed when the Mac dra
     expect(await mac.tasks.getTask(notHis.id)).toMatchObject({ phase: 'NEED_ACTION', unread: true })
   })
 
+  it('the delivery ledger says each one was the person\'s, when it was sent and which way, once on a redrain', async () => {
+    const ledger = await import('../../../src/core/sessions/delivery-ledger.js')
+    const { deliveryTrailOf } = await import('../../../src/core/sessions/delivery-ledger-one.js')
+    // As startDeliveryLedger installs it: a step that names no task gets its session's.
+    ledger.setDeliveryTaskResolver(async (sid) => (await mac.sessions.getSessionByClaudeId(sid))?.taskId ?? undefined)
+    const sentAt = Date.now() - 3_600_000
+    // Queued on its host: the host's facts say it was written and read, never whose it was.
+    const viaHost = { sessionId: SID, messageId: 'qm-mobile-sd00000000e1', text: 'water the ferns', madeAt: sentAt, how: 'host' as const, person: true }
+    for (const step of ['written', 'read', 'turn_ok'] as const) await ledger.recordDelivery({ at: iso(sentAt + 50), step, sessionId: SID, ...(step === 'written' ? { id: viaHost.messageId } : { ids: [viaHost.messageId] }) })
+    expect((await deliveryTrailOf(viaHost.messageId))?.from).toBeUndefined()
+    // The host's direct path: no step of it reaches this ledger from anywhere else.
+    const direct = { ...viaHost, messageId: 'qm-mobile-sd00000000e2', how: 'direct' as const }
+    // Queued on its host, whose facts come after this record: no word yet of it being in the CLI.
+    const early = { ...viaHost, messageId: 'qm-mobile-sd00000000e3' }
+    for (let round = 0; round < 2; round++) {
+      await companion.sent.noteSentWithoutLeader(early)
+      await companion.sent.noteSentWithoutLeader(viaHost)
+      await companion.sent.noteSentWithoutLeader(direct)
+      expect(await mac.drain.drainCompanionJournalNow()).toMatchObject({ failed: 0 })
+    }
+    const host = (await deliveryTrailOf(viaHost.messageId))!
+    expect(host).toMatchObject({ state: 'read', from: 'person', sessionId: SID, taskId: leadId })
+    expect(host.steps.filter((x) => x.step === 'sent')).toEqual([expect.objectContaining({ at: iso(sentAt), source: 'mobile', via: 'companion-send-direct' })])
+    expect(host.steps.filter((x) => x.step === 'written')).toHaveLength(1)
+    const alone = (await deliveryTrailOf(direct.messageId))!
+    expect(alone).toMatchObject({ state: 'written', from: 'person', sessionId: SID })
+    expect(alone.steps.map((x) => x.step)).toEqual(['sent', 'written'])
+    expect((await deliveryTrailOf(early.messageId))!).toMatchObject({ state: 'sent', from: 'person', taskId: leadId })
+    await ledger.recordDelivery({ at: iso(sentAt + 90), step: 'queued', id: early.messageId, sessionId: SID })
+    expect((await deliveryTrailOf(early.messageId))!.state).toBe('queued')
+    ledger.setDeliveryTaskResolver(null)
+    expect(JSON.stringify([host, alone])).not.toContain('ferns')
+  })
+
   it('an agent\'s send is not saved as his, and a record without the person mark is not filed', async () => {
     const before = JSON.stringify(await leadThreads())
     await companion.sent.noteSentWithoutLeader({ sessionId: SID, messageId: 'qm-mobile-sd0000000008', text: 'an agent wrote this', madeAt: Date.now(), how: 'direct', person: false })

@@ -1363,6 +1363,14 @@ async function tellLeaderOfNote(record: OfflineRecord & { kind: 'delivery' }, ta
 async function applyDelivery(record: OfflineRecord & { kind: 'delivery' }, offset: number): Promise<void> {
   // A person's message while no server led: his words are filed in the node's Threads now.
   if (record.fromSessionId === '' && typeof record.words === 'string') await fileHostDelivery(record.toSessionId, record, offset);
+  // Whose message it was goes in the delivery ledger before anything returns: each return below (a session or a task not
+  // known here, a lead that handed its project over) acks the record, and nothing would say it later.
+  const { personRecord, personMessageDelivered, PERSON_DELIVERY_SOURCE } = await import('./sessions/person-delivery.js');
+  const byPerson = !record.fromSessionId?.trim() && personRecord(record);
+  if (byPerson) {
+    const { recordPersonSentAway } = await import('./sessions/delivery-ledger-one.js');
+    await recordPersonSentAway({ id: record.messageId, sessionId: record.toSessionId, ...(record.toTaskId ? { taskId: record.toTaskId } : {}), source: PERSON_DELIVERY_SOURCE, at: record.at + offset, via: 'offline-handover', inCli: record.unsure !== true });
+  }
   // A delivery the host led with the instruction notice: the session is told.
   if (typeof record.routingTold === 'string') {
     const { noteInstructionNoticeToldByHost } = await import('./sessions/instruction-notice.js');
@@ -1384,9 +1392,8 @@ async function applyDelivery(record: OfflineRecord & { kind: 'delivery' }, offse
     return;
   }
   // Whose message it is, as online. The person's, by the mark on the record:
-  const { personRecord, personMessageDelivered } = await import('./sessions/person-delivery.js');
-  if (!record.fromSessionId?.trim() && personRecord(record)) {
-    await personMessageDelivered({ sessionId: record.toSessionId, taskId, at: record.at + offset, via: 'offline-handover' });
+  if (byPerson) {
+    await personMessageDelivered({ sessionId: record.toSessionId, taskId, at: record.at + offset, via: 'offline-handover', messageId: record.messageId, inCli: record.unsure !== true });
     return;
   }
   // Else by the sender the host recorded: a plugin's own message into a program run
@@ -1617,7 +1624,7 @@ async function applyRecord(
       if (typeof record.words === 'string') await fileHostDelivery(record.sid, record, offset);
       // And it is its task's input, as a delivery's is (a fire's or a peer's resume carries no mark).
       const { personRecord, personMessageDelivered } = await import('./sessions/person-delivery.js');
-      if (personRecord(record)) await personMessageDelivered({ sessionId: record.sid, ...(record.taskId ? { taskId: record.taskId } : {}), at: record.at + offset, via: 'offline-handover' });
+      if (personRecord(record)) await personMessageDelivered({ sessionId: record.sid, ...(record.taskId ? { taskId: record.taskId } : {}), at: record.at + offset, via: 'offline-handover', messageId: record.messageId, inCli: true });
       // A session's task start that resumed it with its message hands its thread on, as a delivery's does.
       if (record.handOff) await handOffOfDelivery(host, record, offset);
       // The host started a stopped session again to hand it a trigger fire no

@@ -97,6 +97,23 @@ describe('a new ask a host started while the Mac was away', () => {
     expect(j.rescued.flat()).toContain(sid)
   })
 
+  it('its first words read as the person\'s in the delivery ledger, at the time the host started it; an ask no person made does not', async () => {
+    const { deliveryLedgerWritten, readDeliveryLines, trailsOf } = await import('../../../src/core/sessions/delivery-ledger.js')
+    const sid = 'dddddddd-4444-4444-8444-000000000021'
+    const startedAt = Date.now() - 60_000
+    await runOfflineHandover(journal('marina', [createRec('mtaskask0000adopt0021'), sessionRec(sid, 'mtaskask0000adopt0021', { startedAt })]).conn as never)
+    const other = 'dddddddd-4444-4444-8444-000000000022'
+    await runOfflineHandover(journal('marina', [createRec('mtaskask0000adopt0022'), sessionRec(other, 'mtaskask0000adopt0022', { actor: undefined })]).conn as never)
+    await deliveryLedgerWritten()
+    const trails = trailsOf(await readDeliveryLines(2))
+    const mine = trails.filter((t) => t.sessionId === sid)
+    expect(mine).toHaveLength(1)
+    expect(mine[0]).toMatchObject({ from: 'person', state: 'written', taskId: (await getSessionByClaudeId(sid))!.taskId })
+    expect(Math.abs(Date.parse(mine[0]!.steps[0]!.at) - startedAt)).toBeLessThan(5_000)
+    expect(JSON.stringify(mine)).not.toContain('marina build')
+    expect(trails.filter((t) => t.sessionId === other)).toEqual([])
+  })
+
   it('a default-mode ask fills the exec slot; a Mentor ask keeps its agent (agent_id, read back from the store)', async () => {
     const minted = 'mtaskask0000adopt0005'
     const sid = 'dddddddd-4444-4444-8444-000000000005'

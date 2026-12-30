@@ -14,6 +14,8 @@
  *    only consumer of SESSION_START;
  *  - a SESSION_MESSAGE_QUEUED that no queue stored here (a host's forwarded fact, an embedded send):
  *    recorded from the event; every emitter is listed below with which it is;
+ *  - a person's message its host or the companion delivered while the leader was away: every carrier
+ *    of one goes through personMessageDelivered, which records whose it was (recordPersonSentAway);
  *  - a Threads reply read by pull: its row reads `read` (org/thread-reply.ts).
  * A new way in fails here until it records its row.
  */
@@ -48,6 +50,23 @@ const QUEUED_EMITTERS: Record<string, 'ledgered' | 'event'> = {
 }
 
 describe('every way into a session records its row in the delivery ledger', () => {
+  it('a person\'s message delivered without the leader is recorded as theirs by the one door every such carrier uses', () => {
+    const door = read('src/core/sessions/person-delivery.ts')
+    const body = door.slice(door.indexOf('export async function personMessageDelivered('))
+    // Before any return: a session or task this leader does not know keeps nothing out of the ledger.
+    expect(body.indexOf('await recordPersonSentAway(')).toBeGreaterThan(0)
+    expect(body.slice(0, body.indexOf('await recordPersonSentAway('))).not.toMatch(/\breturn\b/)
+    const callers = sites('personMessageDelivered\\(').filter((s) => !s.text.includes('export async function'))
+    expect(callers.length).toBeGreaterThan(0)
+    expect(callers.filter((s) => !/\bmessageId\b/.test(s.text))).toEqual([])
+    // A host's `delivery` record is acked by returns that never reach that door: recorded before the first of them.
+    const handover = read('src/core/offline-handover.ts')
+    const from = handover.indexOf('async function applyDelivery(')
+    const first = handover.indexOf('await recordPersonSentAway(', from)
+    expect(first).toBeGreaterThan(from)
+    expect(handover.slice(from, first)).not.toMatch(/^\s*(if \(.*\) )?return\b/m)
+  })
+
   it('a queue row is minted only by enqueueMessage, which records it once stored', () => {
     const minted = sites('nextEnqueueSeq\\(\\)').filter((s) => !s.text.includes('export function nextEnqueueSeq'))
     expect(minted.map((s) => s.file)).toEqual(['src/core/session-message-queue.ts'])

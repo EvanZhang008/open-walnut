@@ -7,7 +7,8 @@
  */
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { DELIVERY_KEEP_DAYS, DELIVERY_LEDGER_DIR, START_LINE_PREFIX, trailsOf, type DeliveryLine, type DeliveryTrail } from './delivery-ledger.js';
+import { log } from '../../logging/index.js';
+import { DELIVERY_KEEP_DAYS, DELIVERY_LEDGER_DIR, START_LINE_PREFIX, recordDelivery, trailsOf, type DeliveryLine, type DeliveryTrail } from './delivery-ledger.js';
 
 /** Bytes read at a time: one such buffer is all a lookup holds, however big the ledger is (a longer line grows it). */
 const CHUNK_BYTES = 1024 * 1024;
@@ -71,5 +72,32 @@ export async function deliveryTrailOf(id: string, nowMs = Date.now()): Promise<D
     const next = new Set([...values, ...alsoNeeded(id, lines)]);
     if (next.size === values.size) return trailsOf(lines, nowMs).find((t) => t.id === id) ?? null;
     values = next;
+  }
+}
+
+/**
+ * A person's message that reached its session without this leader (person-delivery.ts
+ * personMessageDelivered, which every such carrier goes through), recorded when the leader hears of it:
+ * who sent it, when, and which way it went (`via`). Their host reports only that the row was written and
+ * read, never whose it was, so an audit that counts a person's messages by sender missed every one sent
+ * while the leader was away. `inCli`: the carrier's own word that it went into the CLI's input, which gets
+ * its `written` here when no fact of the host said so (a host's direct path reports none); a message only
+ * queued on its host has none, and its host's facts say how far it got. Once per message: a record drained
+ * again adds nothing.
+ * Best effort, as every ledger write: a failure is logged and keeps nothing from the task.
+ */
+export async function recordPersonSentAway(m: { id: string | undefined; sessionId: string; taskId?: string; source: string; at: number; via: string; inCli: boolean }): Promise<void> {
+  if (!m.id) {
+    log.session.warn('delivery ledger: a message delivered without the leader names no id; not recorded', { sessionId: m.sessionId, via: m.via });
+    return;
+  }
+  try {
+    const trail = await deliveryTrailOf(m.id);
+    if (trail?.steps.some((s) => s.step === 'sent')) return;
+    const row = { at: new Date(m.at).toISOString(), id: m.id, sessionId: m.sessionId, ...(m.taskId ? { taskId: m.taskId } : {}), via: m.via };
+    await recordDelivery({ ...row, step: 'sent', from: 'person', source: m.source });
+    if (m.inCli && !trail) await recordDelivery({ ...row, step: 'written' });
+  } catch (err) {
+    log.session.warn('delivery ledger: a message delivered without the leader was not recorded', { sessionId: m.sessionId, messageId: m.id, error: err instanceof Error ? err.message : String(err) });
   }
 }

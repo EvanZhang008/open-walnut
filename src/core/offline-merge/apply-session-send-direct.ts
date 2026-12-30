@@ -32,7 +32,7 @@ export async function applySessionSendDirect(ctx: V2Context, record: V2Record): 
   const at = typeof madeAt === 'number' && Number.isFinite(madeAt) && madeAt > 0 ? madeAt + ctx.offset : ctx.at;
   // First, so a filing that fails leaves the task his. A session not known here yet is no task's: asked again below.
   const { personMessageDelivered } = await import('../sessions/person-delivery.js');
-  await personMessageDelivered({ sessionId, at, via: 'companion-send-direct' });
+  await personMessageDelivered({ sessionId, at, via: 'companion-send-direct', messageId, inCli: (record as { how?: unknown }).how === 'direct' });
   const { fileDeliveredSend } = await import('../org/delivered-send-filing.js');
   // Pictures the host saved beside the words (the host route: sent-without-leader.ts `pictures`).
   const pictures = (record as { pictures?: unknown }).pictures;

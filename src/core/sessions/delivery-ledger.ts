@@ -20,7 +20,8 @@
  *
  * Every way into a session is recorded where it cannot be skipped (2026-11-24 audit: a person's words
  * that raw enqueues and a task's first message carried had no row, and a Threads reply the task read
- * there stayed `queued` for 20 hours): a queue row where the queue stores it (session-message-queue.ts
+ * there stayed `queued` for 20 hours): a person's message its host or the companion delivered while the leader
+ * was away (delivery-ledger-one.ts recordPersonSentAway: `sent`, from `person`, when the leader hears of it), a queue row where the queue stores it (session-message-queue.ts
  * enqueueMessage, recordQueuedRow), a session's first line where its start is committed
  * (claude-code-session.ts, recordStartLine), a Threads reply its owner read there (org/thread-reply.ts,
  * `read` via `threads`). Each line carries its task (the session's, when the step did not name one).
@@ -72,7 +73,8 @@ export interface DeliveryLine {
   /**
    * read: how, when no CLI line carried it (`threads`: its owner read it in its Threads; `cli`: the CLI
    * took a row put back while its line's fate was unknown). parked: `wait` for a hold that goes by
-   * itself. dropped: `hold` for a note the hold dropped (its sender told there). told: what the
+   * itself. dropped: `hold` for a note the hold dropped (its sender told there). sent, written: the way a person's
+   * message went without the leader (person-delivery.ts). told: what the
    * sender was told of (ToldVia). server_start: `turn-ends` (delivery-turns.ts TURN_ENDS_KEPT).
    */
   via?: string;

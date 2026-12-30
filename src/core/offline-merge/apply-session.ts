@@ -157,6 +157,13 @@ async function applySessionRecord(ctx: V2Context, record: V2Record): Promise<voi
     // The rescue after the batch looks at the CLI as a reconnect does (it may have stopped since).
     initialProcessStatus: 'stopped',
   }));
+  // The person's first words went in with the start (their device asked for it), as withStartLine records them online.
+  if (record.actor?.kind === 'device' && typeof record.firstMessage === 'string' && record.firstMessage.trim()) {
+    const { recordStartLine } = await import('../sessions/delivery-ledger.js');
+    const { PERSON_DELIVERY_SOURCE } = await import('../sessions/person-delivery.js');
+    const startedAt = typeof record.startedAt === 'number' && record.startedAt > 0 ? record.startedAt + ctx.offset : ctx.at;
+    await recordStartLine({ sessionId: sid, taskId, source: PERSON_DELIVERY_SOURCE, from: 'person', at: new Date(startedAt).toISOString() });
+  }
   // The ask's stamp and the task's session, as this Mac's own start links it (claude-code-session.ts
   // after init), only now the record is made (a refused record leaves the task as it was). A
   // write that fails throws, and the retry takes the branch above.
