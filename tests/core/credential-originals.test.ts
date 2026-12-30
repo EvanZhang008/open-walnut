@@ -495,6 +495,7 @@ const MASKERS: Record<string, string> = {
   'src/core/sessions/worker-question.ts': 'short-lived: a request title until it is answered',
   'src/core/approvals/summary.ts': 'short-lived: an approval summary until it is decided',
   'src/core/team-reader.ts': 'kept with its source: a team inbox gist beside the message',
+  'src/core/org/thread-posts-titled.ts': 'feeds: the title of a first post an agent gave by hand, kept with that post, whose words stay as written',
   'src/core/org/request-titles.ts': "kept with its source: a Request's title and line on the very message of his they name, which stays as written",
   'src/core/sessions/takeaway-line.ts': "kept with its source: a side thread's takeaway beside its answer",
   // On a host (the daemon's bundle), where no original is kept: each says why a better rule still reaches what it masks

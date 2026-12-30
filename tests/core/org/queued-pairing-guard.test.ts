@@ -83,6 +83,8 @@ function callers(name: string): string[] {
 /** Each pairing function, and every place that calls it, with what it pairs. */
 const PAIRING: Record<string, Record<string, string>> = {
   turnMessages: {
+    'src/core/org/reply-card.ts > applyReplyCards': 'his messages of the turn a line with request="#57" is read by, with sawMessage: one still queued is none',
+    'src/core/org/reply-card.ts > writeCards': 'his messages of the turn that go in one Request, read with sawMessage',
     'src/core/org/reply-card.ts > cardLines': 'the messages a hand-off line answers, read with sawMessage',
     'src/core/org/reply-part-answers.ts > partAnswers': 'the messages a part is filed under, with the saw predicate its caller hands it',
     'src/core/org/reply-part-answers.ts > outsideAnswer': 'the messages the words outside every card are filed under, with the saw predicate its caller hands it (sawMessage)',

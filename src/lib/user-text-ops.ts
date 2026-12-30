@@ -62,7 +62,7 @@ export const USER_TEXT_OPS: Record<string, UserTextSpec> = {
     links: 'Write the summary again with the links (thread_update with reply).',
   },
   thread_create: {
-    fields: ['text', 'title', 'reply', 'tldr', 'description', 'options.label', 'options.detail'],
+    fields: ['text', 'title', 'reply', 'tldr', 'description', 'options.label', 'options.detail', 'request.title', 'request.about'],
     what: 'Your new thread (thread_create)',
     others: { user_kind_words: HIS_WORDS, user_kind_why: KIND_WHY, same_ask_reason: FOR_WALNUT, separate_reason: FOR_WALNUT },
     links: 'Put the links in the thread\'s summary (thread_update with reply).',

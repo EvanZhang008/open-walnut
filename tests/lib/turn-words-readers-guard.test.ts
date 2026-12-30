@@ -61,6 +61,7 @@ const LISTED: Record<string, Why> = {
   'src/core/org/reply-card-named-chat.ts:linesNamingChat': { why: 'takes a number off a line whose message stands elsewhere: no words read' },
   'src/core/org/thread-chat-first.ts:settleChatFirst': { why: 'places his chat-only messages by which threads the turn\'s lines write (placeTurn): thread ids only, never a card\'s words' },
   'src/core/org/thread-for-now.ts:settleForNow': { why: 'places his messages\' threads Walnut opened by the turn\'s lines, read as the turn end\'s write reads them (merge, apart, under and which threads they write): thread ids and placing attributes, never a card\'s words' },
+  'src/core/org/turn-words.ts:withRequest': { why: 'a Request\'s title an earlier line of the turn gave, kept on the card\'s last line: a title and its about, never a card\'s words' },
   'src/core/org/turn-unpaired.ts:unpairedOf': { why: 'the text outside every pair (ReplyTurn.unpaired), the words of no thread\'s card' },
   'src/core/org/reply-card.ts:writeCards': { handsTo: 'src/core/org/reply-part-answers.ts:filePartAnswers', why: 'hands the turn\'s lines to the per-question split; the cards it writes come joined (turn-words.ts)' },
   'src/core/org/reply-part-answers.ts:filePartAnswers': { handsTo: 'src/core/org/reply-part-answers.ts:partAnswers', why: 'files what partAnswers gives' },
