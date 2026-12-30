@@ -101,7 +101,8 @@ test.beforeAll(async ({ request }) => {
       id: ids.talk, title: `Where things are ${stamp}`, titled: true, state: 'answered', createdAt: at(0), updatedAt: at(90),
       messages: [
         {
-          id: 'tm-5a17ce0de001', at: at(0), via: 'chat', text: `Mine are at ${doc}:1`, images: [picture],
+          // Read, by its record: the chat question after it reads nothing by itself (src/core/org/reads-nothing.ts).
+          id: 'tm-5a17ce0de001', at: at(0), via: 'chat', text: `Mine are at ${doc}:1`, images: [picture], readAt: at(50),
           answer: { at: at(30), text: `Remote notes: ${doc}:2\n\n${picture}`, sid: REMOTE_SID, host: REMOTE },
         },
         { id: 'tm-5a17ce0de002', at: at(60), via: 'chat', text: 'and the older copy?', answer: { at: at(90), text: `Older notes: ${doc}:3\n\n${picture}` } },
@@ -345,7 +346,7 @@ test('in one conversation each block opens from its own writer: the remote answe
   const list = await openThreads(page)
   const talk = card(list, ids.talk)
   await expect(talk).toBeVisible({ timeout: 20_000 })
-  // The answer he has not read stands on the card itself; the one his next question read is behind Earlier.
+  // The answer he has not read stands on the card itself; the one its record says he read is behind Earlier.
   await expect(talk.getByTestId('org-thread-entry')).toHaveCount(1)
   const unrecorded = talk.getByTestId('org-thread-entry').getByTestId('org-thread-reply')
   await expect(unrecorded).toContainText('Older notes:')
