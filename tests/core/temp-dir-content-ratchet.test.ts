@@ -117,6 +117,8 @@ const ALLOWED: Record<string, [number, string]> = {
   'src/providers/daemon-connection.ts': [1, WHY.PLACES],
   'src/providers/daemon-fs-write.ts': [1, WHY.RECOGNISES],
   'src/providers/daemon-ownership.ts': [1, WHY.PLACES],
+  'src/providers/daemon-service-config.ts': [1, "compares the dir a boot service's config names with the shared one, to tell which service runs there; it stores nothing"],
+  'src/providers/daemon-service-dir-move.ts': [2, "finds a boot service's config that still names the shared dir and makes it name the home one; it stores nothing in the shared dir"],
   'src/providers/daemon-service-launchd.ts': [4, WHY.THROWAWAY],
   'src/providers/daemon-service-update.ts': [1, WHY.THROWAWAY],
   // One of them only finds the account's compiler cache folder, beside the temp dir macOS gives it (xcodeCacheDirs).
@@ -125,6 +127,7 @@ const ALLOWED: Record<string, [number, string]> = {
   'src/providers/daemon-trial-cmd.ts': [2, WHY.THROWAWAY],
   'src/providers/daemon-update-probation.ts': [1, WHY.LIVE],
   'src/providers/daemon-update-shell.ts': [1, WHY.LIVE],
+  'src/providers/daemon-update-tail.ts': [1, WHY.READS],
   'src/providers/daemon-update-staging.ts': [1, WHY.THROWAWAY],
   'src/providers/daemon-update-standin.ts': [1, WHY.ENV],
   'src/providers/dtach-build-core.ts': [1, WHY.THROWAWAY],
