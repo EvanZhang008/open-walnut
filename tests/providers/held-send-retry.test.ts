@@ -161,6 +161,50 @@ describe('held native sends retry the oldest existing queue line', () => {
   })
 })
 
+describe('a held line with no live process gets the clock too', () => {
+  const noProcess = {
+    'its pipe is gone': () => Object.assign((h.session as unknown as { _transport: { hasPipe: boolean } })._transport, { hasPipe: false }),
+    'its process ended': () => Object.assign(h.session, { _active: false }),
+    'no object of it is left': () => internals.sessions.clear(),
+  }
+
+  it.each(Object.keys(noProcess) as Array<keyof typeof noProcess>)('%s: tried again after five seconds, then ever slower up to five minutes, as the same row', async (why) => {
+    noProcess[why]()
+    const rows = await hold()
+    const deliver = vi.spyOn(internals, 'deliverRest').mockImplementation(() => {})
+    for (const [i, delay] of [5_000, 10_000, 20_000, 40_000, 80_000, 160_000, 300_000, 300_000].entries()) {
+      await vi.advanceTimersByTimeAsync(delay - 1)
+      expect(deliver).toHaveBeenCalledTimes(i)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(deliver).toHaveBeenCalledTimes(i + 1)
+      await internals.settleUnansweredLine(SID, rows, new SendHeldError(), false)
+    }
+    expect((await getQueue(SID)).map((row) => ({ id: row.id, uuid: row.lineUuid }))).toEqual([{ id: rows[0].id, uuid: rows[0].lineUuid }])
+  })
+
+  it('an object let go meanwhile does not lose the retry', async () => {
+    noProcess['its pipe is gone']()
+    await hold()
+    const deliver = vi.spyOn(internals, 'deliverRest').mockImplementation(() => {})
+    internals.sessions.clear()
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(deliver).toHaveBeenCalledExactlyOnceWith(SID)
+  })
+
+  it.each(['epoch', 'archived', 'stop-fence', 'parked'])('%s still ends it', async (change) => {
+    noProcess['its pipe is gone']()
+    const rows = await hold()
+    const deliver = vi.spyOn(internals, 'deliverRest').mockImplementation(() => {})
+    if (change === 'epoch') Object.assign(h.session, { _stopEpoch: h.session.stopEpoch + 1 })
+    if (change === 'archived') await updateSessionRecord(SID, { archived: true })
+    if (change === 'stop-fence') await updateSessionRecord(SID, { stopRequest: { id: 'new-stop', state: 'pending', requestedAt: new Date().toISOString() } } as never)
+    if (change === 'parked') await internals.settleUnansweredLine(SID, rows, new SendHeldError(), true)
+    await vi.advanceTimersByTimeAsync(600_000)
+    expect(deliver).not.toHaveBeenCalled()
+    expect(internals.heldSendRetries.size).toBe(0)
+  })
+})
+
 describe('a send the host budget had not decided yet is sent again on a clock', () => {
   it('retries even with no live process, backing off, and gives up after eight tries', async () => {
     Object.assign(h.session, { _active: false })

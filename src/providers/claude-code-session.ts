@@ -14391,8 +14391,10 @@ interface SlowHostRetry {
 interface DownHost { host: string; name: string }
 
 type HeldSendRetry = {
-  timer?: ReturnType<typeof setTimeout>; delay: number; target: ClaudeCodeSession;
+  timer?: ReturnType<typeof setTimeout>; delay: number; target: ClaudeCodeSession | undefined;
   stopEpoch: number; fence: string | null; ids: Set<string>;
+  /** Armed for a live pipe: the retry is that process's, and ends with it. */
+  live: boolean;
   /** When the armed timer fires (epoch ms). */
   at?: number;
 }
@@ -14401,6 +14403,11 @@ export { HOST_LINK_REASON_PREFIX, hostLinkReason, isHostWaitReason, slowHostReas
 
 /** daemon-connection, loaded once a delivery needs a host's link state (it imports this module). */
 let daemonLinks: typeof import('./daemon-connection.js') | null = null
+
+/** Its process runs and takes lines. */
+function holdsPipe(session: ClaudeCodeSession | undefined): boolean {
+  return !!session?.active && session.hasPipe
+}
 
 /** Nothing reaches this host now. A link state that cannot be read is not "down". */
 function linkDown(host: string): boolean {
@@ -19985,18 +19992,25 @@ export class SessionRunner {
     this.heldSendRetries.delete(sessionId)
   }
 
-  /** Returns when the retry fires, or null when none was armed (no live pipe). */
+  /**
+   * Returns when the retry fires, or null when none was armed. A held line always gets this clock,
+   * a live pipe or not: with none, nothing else would send it for minutes (2026-12-30: a line held
+   * on a machine made again waited until the server restarted). A live process is asked every 30 s
+   * at most; without one the wait doubles up to five minutes.
+   */
   private armHeldSendRetry(sessionId: string, msgs: QueuedMessage[]): number | null {
+    if (this.acpDestroyed || msgs.length === 0) return null
     const target = this.findSessionByClaudeId(sessionId)
-    if (this.acpDestroyed || !target?.active || !target.hasPipe || msgs.length === 0) return null
+    const live = holdsPipe(target)
+    const stopEpoch = target?.stopEpoch ?? 0
     const fence = msgs[0].stopFence ?? null
     let held = this.heldSendRetries.get(sessionId)
-    if (held && (held.target !== target || held.stopEpoch !== target.stopEpoch || held.fence !== fence)) {
+    if (held && (held.target !== target || held.live !== live || held.stopEpoch !== stopEpoch || held.fence !== fence)) {
       this.cancelHeldSendRetry(sessionId)
       held = undefined
     }
     if (!held) {
-      held = { delay: 5_000, target, stopEpoch: target.stopEpoch, fence, ids: new Set() }
+      held = { delay: 5_000, target, live, stopEpoch, fence, ids: new Set() }
       this.heldSendRetries.set(sessionId, held)
     }
     for (const msg of msgs) held.ids.add(msg.id)
@@ -20005,7 +20019,7 @@ export class SessionRunner {
     current.at = Date.now() + current.delay
     current.timer = setTimeout(() => {
       current.timer = undefined
-      current.delay = Math.min(30_000, current.delay * 2)
+      current.delay = Math.min(current.live ? 30_000 : 300_000, current.delay * 2)
       void this.retryHeldSend(sessionId, current).catch((err) => {
         log.session.warn('held send retry check failed', { sessionId, error: err instanceof Error ? err.message : String(err) })
         if (this.heldSendRetries.get(sessionId) === current) this.armHeldSendRetry(sessionId, msgs)
@@ -20016,9 +20030,14 @@ export class SessionRunner {
   }
 
   private async retryHeldSend(sessionId: string, held: HeldSendRetry): Promise<void> {
-    const same = () => !this.acpDestroyed && this.heldSendRetries.get(sessionId) === held
-      && this.findSessionByClaudeId(sessionId) === held.target && held.target.active
-      && held.target.hasPipe && held.target.stopEpoch === held.stopEpoch
+    const same = () => {
+      if (this.acpDestroyed || this.heldSendRetries.get(sessionId) !== held) return false
+      const now = this.findSessionByClaudeId(sessionId)
+      if (held.live) return now === held.target && holdsPipe(now) && now!.stopEpoch === held.stopEpoch
+      // No process to belong to: an object let go or made by a read meanwhile changes nothing for the
+      // line. A Stop still ends it, by the object's count or by the record's fence below.
+      return now !== held.target || (now?.stopEpoch ?? 0) === held.stopEpoch
+    }
     if (this.heldSendRetries.get(sessionId) !== held) return
     if (!same()) { this.cancelHeldSendRetry(sessionId); return }
     const { getSessionByClaudeId } = await sessionPort().records.loadTracker()
@@ -20032,9 +20051,9 @@ export class SessionRunner {
       this.cancelHeldSendRetry(sessionId)
       return
     }
-    // Reuse the queue's oldest line and its uuid; never create a message or a
-    // process for a retry. A stopped/replaced target cannot take this timer.
-    this.recoveryDeliveries.add(sessionId)
+    // Reuse the queue's oldest line and its uuid; never create a message for a
+    // retry. A stopped target cannot take this timer.
+    if (this.findSessionByClaudeId(sessionId)) this.recoveryDeliveries.add(sessionId)
     this.deliverRest(sessionId)
   }
 
@@ -20108,8 +20127,7 @@ export class SessionRunner {
     const ids = new Set(msgs.map((m) => m.id))
     const left = (await getQueue(sessionId)).filter((m) => ids.has(m.id) && m.status === 'pending')
     if (left.length === 0) { this.cancelHeldSendRetry(sessionId); this.cancelBudgetRetry(sessionId); return }
-    // A budget still being checked holds the line on a clock of its own: the held-send
-    // retry needs a live pipe, and a cold resume refused this way has none.
+    // A budget still being checked holds the line on a clock of its own, which gives up.
     if (err instanceof BudgetCheckingError) {
       reportBatchFailed(sessionId, left.map((m) => m.id), err.message)
       this.armBudgetRetry(sessionId)
@@ -20118,8 +20136,10 @@ export class SessionRunner {
     // Nothing reaches the host: the rows wait for the link, and the reconnect delivers them.
     const linkHost = isSlowHostFailure(err) ? null : await this.linkDownHost(sessionId, err)
     if (linkHost !== null) { this.armSlowHostRetry(sessionId, left.map((m) => m.id), 'link', linkHost); return }
-    const at = this.armHeldSendRetry(sessionId, left)
-    if (!isSlowHostFailure(err)) {
+    // A slow host with no live pipe has a clock of its own (armSlowHostRetry, below): never two on one row.
+    const slow = isSlowHostFailure(err)
+    const at = slow && !holdsPipe(this.findSessionByClaudeId(sessionId)) ? null : this.armHeldSendRetry(sessionId, left)
+    if (!slow) {
       reportBatchFailed(sessionId, left.map((m) => m.id), err.message)
       return
     }

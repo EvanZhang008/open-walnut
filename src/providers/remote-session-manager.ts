@@ -1013,6 +1013,15 @@ export class RemoteSessionManager implements SessionManager {
           log.session.info('RemoteSessionManager: the daemon there never ran this session; it resumes there', { host: this.hostKey, sid, set: conn!.serviceSet })
           return { ok: false, reason: 'session_dead', exitCode: 0 }
         }
+        // Any other host whose daemon never ran it may be a new machine under the old one's name (a disk
+        // or a container made again). A missing registry alone proves no death; no CLI of the session on
+        // the whole host does (cli.holder, the rules its own start claims by), so it resumes there.
+        if (this.conn === conn && this._sid === sid && !found.ok
+          && /^attach: session not found\b/.test(String(found.error ?? ''))
+          && (await askCliHolder(conn!, sid)).state === 'free' && this.conn === conn && this._sid === sid) {
+          log.session.info('RemoteSessionManager: no process of this session is on its host; it resumes there', { host: this.hostKey, sid })
+          return { ok: false, reason: 'session_dead', exitCode: 0 }
+        }
         if (this.conn !== conn || this._sid !== sid || !found.ok || typeof found.alive !== 'boolean') {
           throw new SendHeldError('Not sent yet: the session host could not confirm the process identity')
         }
