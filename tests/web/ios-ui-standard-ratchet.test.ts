@@ -343,7 +343,7 @@ describe('iOS UI standard: one look per kind of control', () => {
     const files = appSwiftFiles().filter((rel) => !DESIGN_SYSTEM_FILES.includes(rel) && rel.startsWith('Walnut/Views/') && DRAWS_CHOICES.test(codeLines(read(rel)).join('\n')))
 
     it('finds the files that draw choices', () => {
-      for (const f of ['Walnut/Views/Sessions/PermissionRequestCard.swift', 'Walnut/Views/Tasks/ActionNeededView.swift', 'Walnut/Views/Org/OrgThreadsView.swift', 'Walnut/Views/Inbox/LetterReaderView.swift']) {
+      for (const f of ['Walnut/Views/Sessions/PermissionRequestCard.swift', 'Walnut/Views/Tasks/ActionNeededView.swift', 'Walnut/Views/Org/OrgOptionButtons.swift', 'Walnut/Views/Inbox/LetterReaderView.swift']) {
         expect(files, f).toContain(f)
       }
       for (const f of Object.keys(NOT_A_QUESTION)) expect(fs.existsSync(path.join(IOS_ROOT, f)), f).toBe(true)

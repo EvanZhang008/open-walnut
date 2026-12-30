@@ -233,7 +233,10 @@ describe('the phone\'s cards take the button family', () => {
   it('options are rows, and each card has at most one blue key', () => {
     expect(ask).toMatch(/WalnutOptionLabel\(label: o\.label, detail: o\.detail, recommended: o\.recommended == true\)\s*\}\s*\.buttonStyle\(\.walnut\(\.option\(recommended: o\.recommended == true\)\)\)/);
     // Before he picks no row of a decision is filled, the recommended one says so by its word alone; the one he took is filled, with its tick (OrgChoiceAnswered).
-    expect(card).toMatch(/WalnutOptionLabel\(label: o\.label, detail: o\.detail, recommended: o\.recommended == true\)\s*\}\s*\.buttonStyle\(\.walnut\(\.option\(recommended: o\.id == taken\)\)\)/);
+    // One drawing for a thread's card on its page and in the chat (OrgOptionButtons).
+    const options = readFileSync(join(IOS, 'Views/Org/OrgOptionButtons.swift'), 'utf8');
+    expect(card).toMatch(/OrgOptionButtons\(choices: choices, /);
+    expect(options).toMatch(/WalnutOptionLabel\(label: o\.label, detail: o\.detail, recommended: o\.recommended == true\)\s*\}\s*\.buttonStyle\(\.walnut\(\.option\(recommended: o\.id == taken\)\)\)/);
     // One main action: an approval's Review; a thread's Acknowledge, only on a card with no choices.
     expect(ask.match(/\.walnut\(\.primary/g)).toHaveLength(1);
     expect(ask).toMatch(/Button\("Review"\)[^\n]*\n\s*\.buttonStyle\(\.walnut\(\.primary, size: \.small\)\)/);
