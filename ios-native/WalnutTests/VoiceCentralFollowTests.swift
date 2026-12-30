@@ -110,8 +110,9 @@ final class VoiceCentralFollowTests: VoiceCentralCase {
         page.theySent("m1")
         page.turn("m1", "Two things need you.")
         await waitUntil("the answer") { self.said(page).count == 1 }
-        await waitUntil("listening again") { page.phone.voice.phase == .listening }
-        await page.phone.voice.followMain()
+        XCTAssertNil(page.phone.voice.central?.movedTo, "it left in the middle of their answer")
+        // Nobody asks again: it goes once the answer was read.
+        await waitUntil("the page follows") { page.phone.voice.central?.movedTo != nil }
         XCTAssertEqual(page.phone.voice.central?.movedTo?.session, "s-new")
     }
 }
