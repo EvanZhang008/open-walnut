@@ -41,7 +41,7 @@ import { spokenStop } from '../core/sessions/person-stop.js'
 import { forgetHeldOnHost, noteHeldOnHost } from '../core/org/host-held-lines.js'
 import type { QueuedLine } from '../core/session-channel/host-api.js'
 import type { QueuedMessage } from '../core/session-queue-store.js'
-import { hostHoldsNone } from '../core/session-channel/host-api.js'
+import { HOST_ROWS_LATE, hostHoldsNone } from '../core/session-channel/host-api.js'
 import { hostTryLevel } from '../core/session-channel/leader-links.js'
 import { _settleLeaderDeliveriesForTesting, askHostOwns, handOverPending, takeSessionBack } from './host-handover.js'
 import { prepareHostSessionFolder } from './session-folder-prep.js'
@@ -285,6 +285,8 @@ async function deliver(sid: string, host: string, o: DeliverOpts): Promise<void>
     const switched = await withSwitchedRows(payload, sid, host)
     a = await side.sendToHost(host, switched.payload)
     if (a.ok === true) switched.took()
+    // Its host is busy, no refusal: the lines go back and again, as after a lost link.
+    if (a.error === HOST_ROWS_LATE) throw new Error(`the host ${host} has not taken the task's sessions yet`)
   } catch (err) {
     await taken.putBack()
     // Back in this queue, which fences them again: no longer the host's (core/org/host-held-lines.ts).

@@ -44,6 +44,8 @@ const leaderRowsTaken: unknown[][] = []
 let leaderRowsFail = false
 const OWN_SID = 'sid-back-here'
 let leaderRowsSeen: (() => void) | undefined
+/** This host's own row says the session was replaced. */
+let replacedHere = true
 /** The store's chain never reaches the rows (a big copy round ahead of them). */
 let leaderRowsHang = false
 /** What the host's at-rest check answers a resume (undefined: the routes take no resume). */
@@ -102,6 +104,7 @@ async function startDoor(withRoutes: boolean): Promise<void> {
       if (leaderRowsFail) throw new Error('store busy'); leaderRowsSeen?.(); claims.push(`rows:${rows.length}@${at}`); leaderRowsTaken.push(rows)
     },
     leaderRowsMs: 150,
+    replacedHere: async () => replacedHere,
     ...(notAtRest === undefined ? {} : { notAtRest: async () => notAtRest ?? null }),
     // Async, as host-boot's (it reads the claimed row): the runner is told only after it finished.
     taken: async (sid) => { await new Promise((r) => setTimeout(r, 20)); emitted.push({ name: 'taken', data: { sid }, source: '' }) },
@@ -126,6 +129,7 @@ beforeEach(async () => {
   leaderRowsTaken.length = 0
   leaderRowsFail = false
   leaderRowsSeen = undefined
+  replacedHere = true
   leaderRowsHang = false
   notAtRest = null
   bundles = new StartBundles()
@@ -434,8 +438,12 @@ describe('start, send, interrupt', () => {
     // Rows the store could not take: no line is queued under a row that may call the session replaced.
     emitted.length = 0
     leaderRowsFail = true
-    expect((await post('/host-api/sessions/send', body)).body).toMatchObject({ ok: false })
+    expect((await post('/host-api/sessions/send', body)).body).toEqual({ ok: false, error: 'host_task_rows_late' })
     expect(emitted).toEqual([])
+    // A row here that says nothing of the kind: nothing would move the lines, so they are taken.
+    replacedHere = false
+    expect((await post('/host-api/sessions/send', body)).body).toEqual({ ok: true })
+    expect(emitted.map((e) => e.name)).toEqual(['enqueue', 'session:send'])
   })
 
   it('a start with no rows takes none; one whose rows the store could not take is still judged here', async () => {

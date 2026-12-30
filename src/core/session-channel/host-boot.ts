@@ -302,6 +302,10 @@ export async function startHostSessions(o: StartHostSessionsOptions): Promise<Ho
     claim: { take: claimStartingRow, release: (sid) => { releaseStartingRow(sid); void stranded.run(sid).catch(() => {}) } },
     // The leader's rows of a start's task, as a copy round would bring them (start-task-rows.ts).
     leaderRows: async (rows, at) => (await import('../replication/kinds/sessions.js')).applyLeaderSessionRows(rows, at),
+    replacedHere: async (sid) => {
+      const [{ getSessionByClaudeId }, { isSupersededSession }] = await Promise.all([import('../session-tracker.js'), import('../sessions/engine-switch-marker.js')])
+      return isSupersededSession(await getSessionByClaudeId(sid))
+    },
     // A resume taken: its idle objects go, and its claimed row is this host's own now (the emitter
     // takes it as the runner's first write would: an ACP attach makes none, and its live state counts).
     taken: async (sid) => {

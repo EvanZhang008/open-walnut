@@ -36,7 +36,7 @@ import { sendMessageToSession } from '../../src/core/session-message-queue.js'
 
 const HOST_SID = '50000000-0000-4000-8000-0000000000e1'
 
-type Mode = 'down' | 'unsent' | 'refuse' | 'ok'
+type Mode = 'down' | 'unsent' | 'refuse' | 'late' | 'ok'
 function fakeSide(start: Mode) {
   const sent: Array<{ host: string; body: Record<string, unknown> }> = []
   const state = { mode: start }
@@ -45,6 +45,7 @@ function fakeSide(start: Mode) {
       sent.push({ host, body })
       if (state.mode === 'down') throw new Error('the host devbox is not connected')
       if (state.mode === 'unsent') throw new HostRequestNotSent(host, new Error('the host devbox is not connected'))
+      if (state.mode === 'late') return { ok: false, error: 'host_task_rows_late' }
       return state.mode === 'refuse' ? { ok: false, error: 'busy' } : { ok: true }
     },
   }
@@ -194,6 +195,23 @@ describe('a line that did not reach its host', () => {
       expect(q.find((m) => m.id === 'qm-h2-later')).toMatchObject({ status: 'parked', parkedReason: AFTER_TURN_REASON })
     })
     expect(_waitingForTesting(HOST_SID).scheduled).toBe(false)
+  })
+
+  it('a host that has not taken the task\'s sessions yet refuses nothing: the rows go again, never park', async () => {
+    await hostRow()
+    const { enqueueMessage, getQueue } = await import('../../src/core/session-message-queue.js')
+    await enqueueMessage(HOST_SID, 'go on', { id: 'qm-late-1' })
+    const side = fakeSide('late')
+    // One more than the refusals that park.
+    for (let i = 1; i <= 4; i++) {
+      await redeliverWaitingFor('devbox')
+      await vi.waitFor(() => expect(side.sent).toHaveLength(i))
+      await vi.waitFor(async () => expect((await getQueue(HOST_SID)).map((m) => `${m.id}:${m.status}`)).toEqual(['qm-late-1:pending']))
+    }
+    expect(_waitingForTesting(HOST_SID).scheduled).toBe(true)
+    side.state.mode = 'ok'
+    await redeliverWaitingFor('devbox')
+    await vi.waitFor(async () => expect(await getQueue(HOST_SID)).toEqual([]))
   })
 })
 

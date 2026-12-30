@@ -22,6 +22,8 @@ import type { HistoryReadTag } from '../sessions/host-history-answer.js'
 export const HOST_SESSIONS_PATH = '/host-api/sessions'
 export const HOST_CHANNEL_PATH = '/host-api/session-channel'
 export const HOST_SESSIONS_OFF = 'host_runs_sessions_off'
+/** A send's lines were not queued: this host's row still calls the session replaced and the leader's rows are not in yet. No refusal: they go again. */
+export const HOST_ROWS_LATE = 'host_task_rows_late'
 /** A host's answer to a command for a session it does not own (host-routes.ts). */
 export const NOT_OWN_SESSION = 'not_own_session'
 

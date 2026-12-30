@@ -326,10 +326,11 @@ export async function startLeaderSessionChannels(): Promise<() => void> {
     noteHostResumes(view.hostKey, view.phase === 'running' && reportResumes(view.server), view.phase === 'running' && reportResumesAcp(view.server))
     noteHostTakesChecks(view.hostKey, view.phase === 'running' && reportHostChecks(view.server))
     noteHostTakesTaskRows(view.hostKey, view.phase === 'running' && reportTakesTaskRows(view.server))
-    noteHostTakesSendRows(view.hostKey, view.phase === 'running' && reportTakesSendRows(view.server))
     // Read only from a report made while it runs: a view that flickers (a failed probe, a daemon
     // epoch change) says nothing of its service's build (org/host-held-lines.ts; review M2 round 1, F2).
     if (view.phase === 'running') held.noteHostReportsLines(view.hostKey, reportSaysLineRows(view.server))
+    // The same for the rows of a send: without them a switch back loses its words.
+    if (view.phase === 'running') noteHostTakesSendRows(view.hostKey, reportTakesSendRows(view.server))
     // Whether it resumes its own rows a restart killed, or leaves them to this leader (an older host).
     if (view.phase === 'running') noteHostRecoversRestarts(view.hostKey, reportRecoversRestarts(view.server))
     // Whether it carries a quiet turn of held notes itself (sessions/host-quiet-notes.ts); a view that is not running says nothing.

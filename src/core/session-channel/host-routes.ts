@@ -33,7 +33,7 @@ import { callArgsIn, callNamesNoOwnSession, hostCallAllowed, hostCallArgs } from
 import { sendJson } from './host-json-answer.js'
 import { checkPermissionAnswer } from './host-permission.js'
 import { isChannelFrame, type HostChannel } from './channel.js'
-import { HAND_ID, HOST_CHANNEL_PATH, HOST_SESSIONS_OFF, HOST_SESSIONS_PATH, NOT_OWN_SESSION, type CallBody, type QueuedLine, type SendBody, type StartBody } from './host-api.js'
+import { HAND_ID, HOST_CHANNEL_PATH, HOST_ROWS_LATE, HOST_SESSIONS_OFF, HOST_SESSIONS_PATH, NOT_OWN_SESSION, type CallBody, type QueuedLine, type SendBody, type StartBody } from './host-api.js'
 import type { StartBundles } from './host-port.js'
 import { taskRowsOf } from './start-task-rows.js'
 import type { SessionRecord } from '../types.js'
@@ -120,6 +120,8 @@ export interface HostRoutesOptions {
    * applyLeaderSessionRows). Absent (tests): the rows are not taken.
    */
   leaderRows?(rows: SessionRecord[], at: number): Promise<unknown>
+  /** Does this host's row of `sid` say an engine switch or a move replaced it? Absent (tests): it may. */
+  replacedHere?(sid: string): Promise<boolean>
   /** How long a start waits for leaderRows before it is judged against this host's copy (LEADER_ROWS_MS; tests). */
   leaderRowsMs?: number
   /**
@@ -462,9 +464,10 @@ export function createHostSessionRoutes(o: HostRoutesOptions): HostSessionRoutes
         // Lines an earlier send already brought leave this one its own rows.
         if (Array.isArray(queued)) payload.rows = lines.length > 0 ? personRows(lines) : payload.rows ?? []
         // First what the leader says of the task's sessions: a row here that still calls this one replaced
-        // would move its lines on to a stopped session. Not taken: none is queued, and the leader sends again.
-        if (taskRows !== undefined && !(await takeLeaderRows({ taskId: payload.taskId, taskRows, taskRowsAt } as Parameters<typeof taskRowsOf>[0], 'a send'))) {
-          return { status: 200, body: { ok: false, error: 'the task\'s sessions could not be brought up to date on this host' } }
+        // would move its lines on to a stopped session. Not taken while it says so: none is queued, they go again.
+        if (taskRows !== undefined && !(await takeLeaderRows({ taskId: payload.taskId, taskRows, taskRowsAt } as Parameters<typeof taskRowsOf>[0], 'a send'))
+          && (await o.replacedHere?.(b.sessionId).catch(() => true) ?? true)) {
+          return { status: 200, body: { ok: false, error: HOST_ROWS_LATE } }
         }
         const q = lines.length > 0 ? await o.enqueue(b.sessionId, lines, source) : undefined
         // Held rows handed over with their hold (sessions/handed-holds.ts): queued, nothing delivered.

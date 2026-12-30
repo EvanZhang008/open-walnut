@@ -101,8 +101,8 @@ export async function hostNamesOf(hostKey: string): Promise<string[]> {
   return [...new Set([hostKey, ...sameDaemonKeysNow(hostKey)].map(normalizeHostKey).filter((k) => k !== '__local__' || normalizeHostKey(hostKey) === '__local__'))]
 }
 
-/** The leader's rows of `taskId` that `hostKey` may hold, projected as the sessions copy sends them, newest first. */
-export async function leaderTaskRows(taskId: string, hostKey: string, except: ReadonlySet<string> = new Set()): Promise<SessionRecord[]> {
+/** The leader's rows of `taskId` that `hostKey` may hold, projected as the sessions copy sends them: `first`, then newest first. */
+export async function leaderTaskRows(taskId: string, hostKey: string, except: ReadonlySet<string> = new Set(), first?: string): Promise<SessionRecord[]> {
   if (!taskId) return []
   const [{ getSessionsForTask, getSessionByClaudeId }, { getTask }, { projectSession }, { hostPrivacyNow, privacyOnHost }] = await Promise.all([
     import('../session-tracker.js'), import('../task-manager.js'), import('../replication/kinds/sessions.js'),
@@ -120,7 +120,7 @@ export async function leaderTaskRows(taskId: string, hostKey: string, except: Re
   const privacy = privacyOnHost(await hostPrivacyNow(), await hostNamesOf(hostKey))
   return rowsForHost([...rows.values()], privacy)
     .filter((r) => !except.has(r.claudeSessionId))
-    .sort((a, b) => (b.lastActiveAt ?? '').localeCompare(a.lastActiveAt ?? ''))
+    .sort((a, b) => Number(b.claudeSessionId === first) - Number(a.claudeSessionId === first) || (b.lastActiveAt ?? '').localeCompare(a.lastActiveAt ?? ''))
     .slice(0, TASK_ROWS_MAX)
     .map(projectSession)
 }
@@ -146,9 +146,10 @@ export async function withTaskRows<T>(payload: T, hostKey: string, o: { rowsOf?:
 /** The task of a session and its switch or move as it stands, or null when it never had one. */
 async function switchOf(sid: string): Promise<{ taskId: string; mark: string } | null> {
   const [{ getSessionByClaudeId }, { getTask }] = await Promise.all([import('../session-tracker.js'), import('../task-manager.js')])
-  const taskId = (await getSessionByClaudeId(sid))?.taskId
+  const row = await getSessionByClaudeId(sid)
+  const taskId = row?.taskId
   const sw = taskId ? (await getTask(taskId)).engine_switch : undefined
-  return taskId && sw ? { taskId, mark: `${sw.id}:${sw.state}` } : null
+  return taskId && sw ? { taskId, mark: `${sw.id}:${sw.state}:${row?.archive_reason ?? ''}` } : null
 }
 
 /**
@@ -165,7 +166,7 @@ export async function withSwitchedRows<T extends Record<string, unknown>>(
   const sw = await (o.switchOf ?? switchOf)(sid).catch(() => null)
   const mark = sw ? `${hostKey}:${sw.mark}` : ''
   if (!sw || toldUnder.get(sid) === mark) return as
-  const out = await withTaskRows({ ...payload, taskId: sw.taskId }, hostKey, { ...(o.rowsOf ? { rowsOf: o.rowsOf } : {}), takes })
+  const out = await withTaskRows({ ...payload, taskId: sw.taskId }, hostKey, { rowsOf: o.rowsOf ?? ((t, h, except) => leaderTaskRows(t, h, except, sid)), takes })
   if (!('taskRows' in out)) return as
   return {
     payload: out,
