@@ -486,6 +486,25 @@ describe('task_move', () => {
       await refusedUntouched(taskId, sid);
     }, 60_000);
 
+    it('one on the default model is judged by the window it ran in, never by a guess of 200K', async () => {
+      const { taskId, sid } = await taskInSharedCheckout();
+      W.history[sid] = rounds(40, 4_000);
+      await updateSessionRecord(sid, { modelMaxWindow: 1_000_000 } as never);
+      const res = await requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test' });
+      expect(res).toMatchObject({ state: 'done', trimmedTurns: 0 });
+      expect(String(W.starts[0].message)).toContain('Round 1 done.');
+    }, 120_000);
+
+    it('one that grew past the room after the first look is put back, never moved without its older part', async () => {
+      const { taskId, sid } = await taskInSharedCheckout();
+      Object.defineProperty(W.history, sid, { configurable: true, get: () => rounds(W.stops.length ? 40 : 5, 4_000) });
+      await expect(requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test' }))
+        .rejects.toMatchObject({ status: 409, code: 'conversation_too_long', message: expect.stringContaining('already copied to cloud is not used') });
+      expect(W.starts).toEqual([]);
+      expect((await getSessionByClaudeId(sid))?.archived).toBeFalsy();
+      expect((await taskConversation(taskId))?.claudeSessionId).toBe(sid);
+    }, 120_000);
+
     it('a long conversation that fits still moves, with its first turn', async () => {
       const { taskId, sid } = await taskInSharedCheckout();
       W.history[sid] = rounds(20, 3_000);
@@ -502,9 +521,9 @@ describe('task_move', () => {
       expect(guardsConversation({ move: true, from_host_lost: { error: 'no answer' } as never })).toBe(false);
       const ctx = { messages: rounds(2, 10) as never, compacted: false, source: 'history' as const };
       expect(await carryShortfall(ctx, { from: 'claude', to: 'claude', windowTokens: 200_000 })).toBeNull();
-      expect(await carryShortfall({ ...ctx, startCut: true }, { from: 'claude', to: 'claude', windowTokens: 200_000 })).toContain('too large to read back to its start');
+      expect(await carryShortfall({ ...ctx, startCut: true }, { from: 'claude', to: 'claude', windowTokens: 200_000 })).toMatchObject({ why: 'start_unreadable' });
       // A context an earlier switch left and nobody read yet goes along too: it counts.
-      expect(await carryShortfall(ctx, { from: 'claude', to: 'claude', windowTokens: 200_000, unread: 'word '.repeat(100_000) })).toContain('too long to go along whole');
+      expect(await carryShortfall(ctx, { from: 'claude', to: 'claude', windowTokens: 200_000, unread: 'word '.repeat(100_000) })).toMatchObject({ why: 'unread' });
     });
   });
 

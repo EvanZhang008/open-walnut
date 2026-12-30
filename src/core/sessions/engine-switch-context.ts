@@ -50,7 +50,7 @@ export interface ActiveContext {
   /** The old session's own transcript file (Claude Code's JSONL), when Walnut found it. */
   rawTranscriptPath?: string;
   /** Only the end of the transcript was read (it is over the read limit), and no compaction is in it: older turns are missing. */
-  startCut?: true;
+  startCut?: boolean;
 }
 
 /** Yield to the event loop every so often: a long transcript is tens of MB. */
@@ -62,15 +62,17 @@ const tick = () => new Promise<void>((r) => setImmediate(r));
  * a history that cannot be read either throws (HistoryReadFailedError), so a
  * switch never carries an empty context in place of the real one.
  */
-export function readActiveContext(record: SessionRecord): Promise<ActiveContext> {
-  return viaJudgingHost(record.claudeSessionId, record.host, 'readActiveContext', [], () => readActiveContextHere(record));
+export async function readActiveContext(record: SessionRecord): Promise<ActiveContext> {
+  const ctx = await viaJudgingHost(record.claudeSessionId, record.host, 'readActiveContext', [], () => readActiveContextHere(record));
+  // A host whose Walnut is older than `startCut` does not say: not known to be whole is not whole.
+  return ctx.source === 'history' && !ctx.compacted && ctx.startCut === undefined ? { ...ctx, startCut: true } : ctx;
 }
 
 async function readActiveContextHere(record: SessionRecord): Promise<ActiveContext> {
   if (engineCaps(record.engine).historySource === 'acp-journal') {
     const { readProviderSessionHistory } = await import('./session-lifecycle.js');
-    const { messages } = await readProviderSessionHistory(record.claudeSessionId, record, record.host, true);
-    return { messages, compacted: false, source: 'acp-journal' };
+    const { messages, windowed } = await readProviderSessionHistory(record.claudeSessionId, record, record.host, true);
+    return { messages, compacted: false, source: 'acp-journal', ...(windowed ? { startCut: true } : {}) };
   }
   try {
     const chain = await readClaudeChain(record);
@@ -84,7 +86,7 @@ async function readActiveContextHere(record: SessionRecord): Promise<ActiveConte
   const { messages } = await readProviderSessionHistory(record.claudeSessionId, record, record.host, true);
   const { isWindowedHistory } = await import('../session-history.js');
   const cut = lastCompactionIndex(messages);
-  return { messages: cut >= 0 ? messages.slice(cut) : messages, compacted: cut >= 0, source: 'history', ...(cut < 0 && isWindowedHistory(messages) ? { startCut: true as const } : {}) };
+  return { messages: cut >= 0 ? messages.slice(cut) : messages, compacted: cut >= 0, source: 'history', startCut: cut < 0 && isWindowedHistory(messages) };
 }
 
 /**
@@ -417,6 +419,12 @@ export async function targetWindowTokens(
     if (known && !known.estimate) return known.window;
     named = known?.window;
   } catch { /* defaults below */ }
+  // What the task's sessions of that model reported on another host, before a guess: a moved session that
+  // names no model runs the default one again, and its name says nothing (its real window can be five times it).
+  const elsewhere = earlier
+    .filter((r) => resolveEngine(r.engine) === target && r.modelMaxWindow && (model && model !== 'default' ? (r.cliModel || r.model || r.acpModel) === model : !r.cliModel || r.cliModel === 'default'))
+    .sort((a, b) => (b.lastActiveAt ?? '').localeCompare(a.lastActiveAt ?? ''))[0];
+  if (elsewhere?.modelMaxWindow) return Math.min(elsewhere.modelMaxWindow, elsewhere.autoCompactAt ?? Infinity);
   if (!isAcpEngine(target)) return named ?? CLAUDE_DEFAULT_WINDOW;
   return DEFAULT_WINDOWS[target] ?? OTHER_DEFAULT_WINDOW;
 }

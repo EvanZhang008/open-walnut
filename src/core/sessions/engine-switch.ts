@@ -557,6 +557,8 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
     if (setting) throw await fail(task.id, state, setting.words, setting.as);
     const loss = await moveLoss(old, state, engine, host);
     if (loss) throw await fail(task.id, state, loss.words, loss.as);
+    // That read a transcript: another switch may have begun meanwhile, and its record is not this one's to write over.
+    if (isSwitching(task.id)) throw new EngineSwitchError(SWITCH_BUSY, 409, 'switch_in_progress');
     if (req.inLine) inLine.add(switchId);
     await tm.updateTaskRaw(task.id, { engine_switch: { ...state, ...(req.inLine ? { in_line: true as const } : {}) } }, { source: 'engine-switch', emitEvent: true });
     // Its asker runs it when its place comes (runLine); after a restart the boot's resume does.
@@ -1256,16 +1258,13 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   const tracker = await import('../session-tracker.js');
   const unread = (await tracker.getSessionByClaudeId(old.claudeSessionId).catch(() => undefined))?.switchContext?.text;
   const budget = Math.floor(window * CARRY_WINDOW_SHARE);
-  // Checked again over what was really read (a turn since the ask, a transcript that could not be continued after all).
-  if (guardsConversation(state) && !fork) {
-    const why = await carryShortfall(ctx, { from: old.engine, to: engine, windowTokens: window, ...(unread ? { unread } : {}) });
-    if (why) throw lossRefusal(why, host, switchError).as;
-  }
   // One budget for everything the next message carries (review round 5: two blocks each under it
   // could pass the window together): over it, the task's whole transcript (written above for this
   // switch) is named instead.
+  let dropped = false;
   const fit = (parts: string[]): string[] => {
     if (!transcriptPath || estimateTokens(parts.join('\n')) <= budget) return parts;
+    dropped = true;
     log.session.info('engine switch: the carried context does not fit the target window; it points at the transcript', { taskId: task.id, budget });
     return [renderHintBlock(ENGINE_SWITCH_HINT, `The conversation carried from the engines before is too long for this engine's context window, so it is not repeated here. The task's whole transcript is at ${transcriptPath}: read the parts you need before you go on.${cut}`)];
   };
@@ -1273,6 +1272,12 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
     ? [...(ctx.messages.some((m) => m.role === 'user' || m.role === 'assistant') ? [renderHintBlock(ENGINE_SWITCH_HINT, carried.text)] : []),
       unread, ...(cut ? [renderHintBlock(ENGINE_SWITCH_HINT, cut)] : [])]
     : [renderHintBlock(ENGINE_SWITCH_HINT, carried.text + cut)]);
+  // Checked again over what the new session would really be given (a turn since the ask, a transcript that could not be
+  // continued after all, the move's own lines), so a move that is done has lost nothing.
+  if (guardsConversation(state) && !fork) {
+    const short = await carryShortfall(ctx, { from: old.engine, to: engine, windowTokens: window, ...(unread ? { unread } : {}) });
+    if (short || dropped || carried.trimmedTurns > 0) throw lossRefusal(short, host, switchError, true).as;
+  }
   if (carried.trimmedTurns > 0) {
     // The user is told in the session (a system row) as well as the model in its context.
     log.session.info('engine switch: carried context trimmed to fit the target window', {

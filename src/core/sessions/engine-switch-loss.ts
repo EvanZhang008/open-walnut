@@ -16,16 +16,18 @@ import { LOCAL_HOST } from '../transfer/planner.js';
 import type { EngineSwitchState, SessionEngine, SessionRecord } from '../types.js';
 import { CARRY_WINDOW_SHARE, estimateTokens, readActiveContext, renderCarriedContext, targetWindowTokens, type ActiveContext } from './engine-switch-context.js';
 import { carriesRecords, resumeTranscriptOn } from './engine-switch-records.js';
+import { CONVERSATION_LOSS_CODE } from './switch-flight.js';
 
-export const CONVERSATION_LOSS_CODE = 'conversation_too_long';
-/** What the header and the notes around the turns may take (renderCarriedContext keeps the same room). */
-const HEADER_TOKENS = 400;
+/** What the header and the move's own lines around the turns may take. */
+const HEADER_TOKENS = 2_000;
 
 type MakeError = (message: string, status: number, code: string) => Error;
-type Moving = Pick<EngineSwitchState, 'move' | 'brief' | 'from_host_lost'>;
+
+/** Why part of the conversation would stay behind; `words` say it. */
+export interface Shortfall { why: 'too_long' | 'start_unreadable' | 'unread'; words: string }
 
 /** Whether losing part of the conversation stops this run. */
-export function guardsConversation(state: Moving): boolean {
+export function guardsConversation(state: Pick<EngineSwitchState, 'move' | 'brief' | 'from_host_lost'>): boolean {
   return !!state.move && !state.brief && !state.from_host_lost;
 }
 
@@ -37,21 +39,29 @@ const k = (tokens: number): string => `${Math.max(1, Math.round(tokens / 1000))}
  */
 export async function carryShortfall(
   ctx: ActiveContext, o: { from?: SessionEngine; to: SessionEngine; windowTokens: number; unread?: string },
-): Promise<string | null> {
-  if (ctx.startCut) return 'this conversation\'s file is too large to read back to its start, so its older part would be lost';
+): Promise<Shortfall | null> {
+  if (ctx.startCut) return { why: 'start_unreadable', words: 'this conversation\'s file is too large to read back to its start, so its older part would be lost' };
   const whole = await renderCarriedContext(ctx.messages, { fromEngine: resolveEngine(o.from), toEngine: o.to, compacted: ctx.compacted }, Infinity);
   const needs = whole.tokens + HEADER_TOKENS + (o.unread ? estimateTokens(o.unread) : 0);
   const budget = Math.floor(o.windowTokens * CARRY_WINDOW_SHARE);
-  return needs > budget
-    ? `this conversation is too long to go along whole (about ${k(needs)} tokens; the new session has room for ${k(budget)}), so its older part would be lost`
-    : null;
+  if (needs <= budget) return null;
+  return { why: o.unread ? 'unread' : 'too_long', words: `this conversation is too long to go along whole (about ${k(needs)} tokens; the new session has room for ${k(budget)}), so its older part would be lost` };
 }
 
-/** `why` as the task's failed switch says it (`words`) and as the caller's answer (`as`). */
-export function lossRefusal(why: string, host: string, make: MakeError): { words: Error; as: Error } {
-  const words = `${why}. The task stays where it was. To move it without that part, start it there from a brief `
-    + '("Start from a brief" in Transfer, or task_transfer with mode=brief): Walnut writes it from the newest part of the conversation, and the whole transcript goes along as a file';
-  return { words: new Error(words), as: make(`The move to ${host === LOCAL_HOST ? thisMachine() : host} did not happen: ${words}.`, 409, CONVERSATION_LOSS_CODE) };
+/**
+ * `short` as the task's failed switch says it (`words`) and as the caller's answer (`as`), each with a way on that is
+ * true of this case. `late`: found once the work was copied; the session is put back, the copies stay.
+ */
+export function lossRefusal(short: Shortfall | null, host: string, make: MakeError, late = false): { words: Error; as: Error } {
+  const where = host === LOCAL_HOST ? thisMachine() : host;
+  const way = short?.why === 'unread'
+    ? 'Part of it came with an earlier move and the session has not read it yet: send it a message first, then move it'
+    : short?.why === 'start_unreadable'
+      ? 'To move it without that part, choose "Start from a brief" in Transfer: the brief and the transcript file that goes along hold only the newest part, and the session\'s own file stays where it is'
+      : 'To move it without that part, choose "Start from a brief" in Transfer: Walnut writes the brief from the newest part, and the whole transcript goes along as a file';
+  const words = `${short?.words ?? 'this conversation is too long to go along whole, so its older part would be lost'}. The task stays where it was${late ? `, and what was already copied to ${where} is not used` : ''}. ${way}`;
+  const agent = short?.why === 'unread' ? '' : ' (An agent: task_transfer with mode=brief.)';
+  return { words: new Error(words), as: make(`The move to ${where} did not happen: ${words}.${agent}`, 409, CONVERSATION_LOSS_CODE) };
 }
 
 /** The move `state` that would lose part of the conversation, before anything changes; null when none would. */
@@ -66,8 +76,8 @@ export async function lossPreflight(
     readActiveContext(old), model(), old.taskId ? getSessionsForTask(old.taskId) : [], getSessionByClaudeId(old.claudeSessionId),
   ]);
   const windowTokens = await targetWindowTokens(to.engine, named, to.host, rows);
-  const why = await carryShortfall(ctx, { from: old.engine, to: to.engine, windowTokens, ...(now?.switchContext?.text ? { unread: now.switchContext.text } : {}) });
-  if (!why) return null;
-  log.session.warn('task move: refused, part of the conversation would be lost', { sessionId: old.claudeSessionId, switchId: state.id, to: to.host, windowTokens, why });
-  return lossRefusal(why, to.host, make);
+  const short = await carryShortfall(ctx, { from: old.engine, to: to.engine, windowTokens, ...(now?.switchContext?.text ? { unread: now.switchContext.text } : {}) });
+  if (!short) return null;
+  log.session.warn('task move: refused, part of the conversation would be lost', { sessionId: old.claudeSessionId, switchId: state.id, to: to.host, windowTokens, why: short.words });
+  return lossRefusal(short, to.host, make);
 }

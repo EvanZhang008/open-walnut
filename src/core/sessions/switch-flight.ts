@@ -9,6 +9,9 @@
  */
 import type { EngineSwitchResult } from './engine-switch.js';
 
+/** The code of a move refused because part of the conversation would be lost (engine-switch-loss.ts): the same try again fares no better. */
+export const CONVERSATION_LOSS_CODE = 'conversation_too_long';
+
 export interface SwitchFlight {
   switchId: string;
   /** The session the switch replaces. */

@@ -34,6 +34,7 @@ import {
 import { isPersonSource } from './send-sent-by.js';
 import { CAPABLE_HOST_WAIT_MS, MAC_WAIT_SELECTOR, waitReason } from './capable-host-wait.js';
 import { clearStartQueue, START_QUEUE_SOURCE } from './start-queue.js';
+import { CONVERSATION_LOSS_CODE } from './switch-flight.js';
 
 /** The sends that resume a session by Walnut's own choice: held for Mac-tools work on a server that is no Mac. */
 export const WALNUT_RESUME_SOURCES: ReadonlySet<string> = new Set(['auto-recover', 'recovery', 'folder-moved', 'leader-switch-restart', 'leader-delivery']);
@@ -177,7 +178,9 @@ export async function serveMacHold(task: Task, entry: StartQueueEntry, deps: Hol
     tried.delete(task.id);
     // Not there yet (a turn holds the switch): the pass that finds the task's session moved drops the entry.
     if (result.state === 'done') await clearStartQueue(task.id, 'moved to a Mac', entry.at);
-  }, (err: unknown) => {
+  }, async (err: unknown) => {
+    // One no later try gets past: the wait ends now and says why, never 12 hours on "no Mac came".
+    if ((err as { code?: unknown } | null)?.code === CONVERSATION_LOSS_CODE) { await endHold(task.id, entry, 'refused', deps, { why: (err as Error).message }); return; }
     // Its messages stay with the held session (a failed move puts them back): the next try waits MOVE_RETRY_MS.
     log.session.warn('mac tools: a held resume did not move to a Mac; it waits', { taskId: task.id, to: pick.host, error: err instanceof Error ? err.message : String(err) });
   }).finally(() => moving.delete(task.id));
@@ -187,17 +190,19 @@ export async function serveMacHold(task: Task, entry: StartQueueEntry, deps: Hol
 /**
  * End a hold. 'here': a person's message, Restart or Start now goes on with it here, saying what it
  * lacks; 'cancel': a person's Cancel, its messages wait for theirs; 'goes-on': it may go on where it
- * is now (a Mac leads); 'timeout': the wait is over, its messages still wait. Only 'here' from Start
+ * is now (a Mac leads); 'timeout': the wait is over, its messages still wait;
+ * 'refused': a Mac was free and the move was refused for good (`why`). Only 'here' from Start
  * now and 'goes-on' deliver here by themselves (`kick`); a person's send is already on its way.
  */
-export async function endHold(taskId: string, entry: StartQueueEntry, how: 'here' | 'cancel' | 'goes-on' | 'timeout', deps?: HoldDeps, opts: { kick?: boolean } = {}): Promise<boolean> {
+export async function endHold(taskId: string, entry: StartQueueEntry, how: 'here' | 'cancel' | 'goes-on' | 'timeout' | 'refused', deps?: HoldDeps, opts: { kick?: boolean; why?: string } = {}): Promise<boolean> {
   const sid = entry.held_session!;
-  const words = { here: 'a person continues it here', cancel: 'the user cancelled the wait', 'goes-on': 'it may go on where it is', timeout: 'it waited 12 hours for a Mac' }[how];
+  const words = { here: 'a person continues it here', cancel: 'the user cancelled the wait', 'goes-on': 'it may go on where it is', timeout: 'it waited 12 hours for a Mac', refused: 'its move to a Mac was refused' }[how];
   if (!await clearStartQueue(taskId, words, entry.at)) return false;
   log.session.info('mac tools: a held resume ends', { taskId, sessionId: sid, how });
   const why = entry.mac_why ?? 'its work needs one';
   if (how === 'here') say(sid, taskId, macLackSentence(why, thisMachine(), 'a person continues it here'));
   if (how === 'cancel') say(sid, taskId, `The wait for a Mac was cancelled: it stays on ${thisMachine()} with its messages queued; a message of yours goes on with it here, or task_move takes it to a Mac.`);
+  if (how === 'refused') say(sid, taskId, `It did not resume on a Mac. ${opts.why ?? ''} Its messages still wait; a message of yours goes on with it here, without a Mac's tools.`);
   if (how === 'timeout') {
     const { candidates, unknown } = await macHostsFor({}, (deps ?? defaultHoldDeps()).macs).catch(() => ({ candidates: [] as MacCandidate[], unknown: [] as string[] }));
     say(sid, taskId, `It waited 12 hours for a Mac and did not resume: ${noMacSentence(why, candidates, unknown)} Its messages still wait; a message of yours goes on with it here, or task_move takes it to a Mac.`);

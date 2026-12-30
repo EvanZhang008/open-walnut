@@ -165,6 +165,16 @@ describe('a resume Walnut makes by itself, of Mac-tools work, on a server that i
     expect(moves).toHaveLength(2)
   })
 
+  it('a move refused for good ends the wait at once with its reason, never 12 hours on no Mac', async () => {
+    studioUp = true
+    let tries = 0
+    const refusing = { ...deps, move: async () => { tries++; throw Object.assign(new Error('This conversation is too long to go along whole.'), { code: 'conversation_too_long' }) } }
+    expect(await macToolsResumeHeld('s-ios', 'auto-recover', refusing)).toBe(true)
+    await vi.waitFor(() => expect(h.tasks.get('t-ios')!.start_queue).toBeNull())
+    await vi.waitFor(() => expect(said().at(-1)).toMatch(/^It did not resume on a Mac\. This conversation is too long to go along whole\. Its messages still wait/))
+    expect(tries).toBe(1)
+  })
+
   it('after 12 hours the wait ends, said in the session; its messages still wait', async () => {
     await macToolsResumeHeld('s-ios', 'auto-recover', deps)
     clock += CAPABLE_HOST_WAIT_MS
