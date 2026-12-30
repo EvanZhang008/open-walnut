@@ -937,7 +937,12 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
   // The old session's host is waited for while its Walnut server is being replaced: before its turn is judged or
   // stopped, before the conversation is read, and before the session is stopped. True: a turn may have begun or
   // ended meanwhile, so what was judged or read before is judged or read again.
-  const hostCameBack = async () => !state.from_host_lost && await jobWaitsForHost(old.host);
+  const hostCameBack = async () => {
+    const from = Date.now();
+    if (state.from_host_lost || !await jobWaitsForHost(old.host)) return false;
+    log.session.info('engine switch: waited for its host\'s server', { taskId, switchId: state.id, sessionId: old.claudeSessionId, host: old.host, waitedMs: Date.now() - from });
+    return true;
+  };
   // A turn that started meanwhile (a trigger, a message its host wrote in, a background command's end) is never cut: the switch waits for it.
   const parkedByTurn = async (): Promise<EngineSwitchResult | null> => {
     if (retiredEarly || state.from_host_lost || (await turnHold(old, { queue: false, owner: true })) !== 'turn') return null;

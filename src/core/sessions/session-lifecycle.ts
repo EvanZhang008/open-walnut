@@ -954,7 +954,7 @@ export async function terminateSession(
       }
       return {
         status: confirmed ? 'terminated' : 'pending', sessionId, tookMs: Date.now() - startedAt,
-        stopRequest: { id: request.id, requestedAt: request.requestedAt, state: request.state, ...(request.over !== undefined ? { over: request.over } : {}), ...(request.refused ? { refused: true as const, error: request.error } : {}) },
+        stopRequest: { id: request.id, requestedAt: request.requestedAt, state: request.state, ...(request.over !== undefined ? { over: request.over } : {}), ...(request.refused ? { refused: true as const } : {}), ...(request.state !== 'confirmed' && request.error ? { error: request.error } : {}) },
         ...(lost ? { hostLost: { host: lost.host, at: lost.at } } : {}),
       };
     } finally {

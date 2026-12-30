@@ -492,10 +492,16 @@ export class SessionStopCoordinator {
  * The link a stop of `sid` on `host` goes over. A host's own session (it runs and judges it, the
  * row naming this host's key) is in no pool under that name: the stop goes where its CLI is
  * reached, the session's own link, else this host's follower link (replica/self-host.ts).
+ *
+ * On a host, its own sessions are stopped over its link to the runtime in this very process (cliHostOf:
+ * '__local__'), which nothing opens after a restart until a session is used: it is opened here. Only looked
+ * for, a stop asked in that time was told "Host unavailable" however often it was asked, a person's Stop and
+ * an engine switch alike.
  */
 export async function stopConnectionOf(host: string, sid?: string): Promise<SessionStopConnection | null> {
   const dc = await import('../../providers/daemon-connection.js')
   const { rowOwnedHere, thisHostKey } = await import('./session-row-owner.js')
+  if (host === '__local__' && thisHostKey()) return dc.getConnectedDaemonConnection(host) ?? await openOwnLink()
   if (!sid || !host || host !== thisHostKey()) return dc.getConnectedDaemonConnection(host)
   // Only a row this host owns: a copied row naming this host is a session its leader runs here,
   // whose process this host never stops.
@@ -503,6 +509,14 @@ export async function stopConnectionOf(host: string, sid?: string): Promise<Sess
   if (!rowOwnedHere(row, host)) return null
   const mgr = (await import('../../providers/session-manager.js')).getRegisteredSessionManager(sid) as { liveConnection?: SessionStopConnection | null } | undefined
   return mgr?.liveConnection ?? (await import('../../replica/self-host.js')).selfHostConnection(host) ?? dc.getConnectedDaemonConnection(host)
+}
+
+/** How long a stop waits for this host's own link to come up: the runtime is in this process, so it takes milliseconds. */
+const OWN_LINK_MS = 3_000
+
+async function openOwnLink(): Promise<SessionStopConnection | null> {
+  const [{ getLocalDaemonConnection }, { within }] = await Promise.all([import('../../providers/local-daemon-dial.js'), import('../session-channel/host-judged-lines.js')])
+  return (await within(getLocalDaemonConnection(), OWN_LINK_MS)) ?? null
 }
 
 export const sessionStops = new SessionStopCoordinator({

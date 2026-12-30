@@ -23,8 +23,7 @@ import { thisMachine } from '../own-machine.js';
 import type { SessionRecord } from '../types.js';
 import { cliHostOf } from './session-row-owner.js';
 import { refusedStop } from './stop-refusals.js';
-import { awakeStopwatch, hostWasOutInJob } from '../transfer/link-wait.js';
-import { isServerStopping } from '../server-stopping.js';
+import { clause } from '../../utils/format.js';
 
 export type OwnerHold = 'turn' | 'background' | 'idle';
 
@@ -40,9 +39,6 @@ export interface OwnerView {
 }
 
 const OWNER_VIEW_TIMEOUT_MS = 3_000;
-/** How often, and for how long, a stop is asked again of a host whose server was replaced during this switch or move. */
-const RESTARTED_HOST_STOP_MS = 1_000;
-const RESTARTED_HOST_STOPS_MS = 15_000;
 
 type Rec = Pick<SessionRecord, 'claudeSessionId' | 'host' | 'engine'>;
 
@@ -126,30 +122,19 @@ export async function endReplacedSession(rec: Rec, opts: { by?: string; taskId?:
   const told = await takeSessionFromHostCopy(sid);
   let why = '';
   let stopId: string | undefined;
-  const { terminateSession } = await import('./session-lifecycle.js');
-  const asking = awakeStopwatch();
-  for (;;) {
-    let refused = false;
-    try {
-      // He asked for the switch, not for a Stop: named as his, the stop would keep this session waiting for a word of his
-      // (person-stop.ts) when the switch fails and the task goes on here (2026-12-28).
-      const res = await terminateSession(sid, { force: true, by: !opts.by || opts.by === 'human' ? 'walnut' : opts.by, why: 'session_replaced' });
-      // A host that answers its stop can be told now; the task's new session does not wait for it.
-      if (res?.status === 'terminated' && !res.hostLost && !told) void takeSessionFromHostCopy(sid);
-      if (res?.status === 'terminated') return { confirmed: true, ...(res.hostLost ? { hostLost: true } : {}) };
-      stopId = res?.stopRequest?.state === 'pending' ? res.stopRequest.id : undefined;
-      const no = refusedStop(res);
-      refused = no !== null;
-      why = no ?? 'its host did not confirm the stop yet';
-    } catch (err) {
-      why = err instanceof Error ? err.message : String(err);
-      const status = (err as { status?: unknown } | null)?.status;
-      refused = typeof status === 'number' && status >= 400 && status < 500;
-    }
-    // A host whose server was just replaced answers before that server has its own link to the process it stops:
-    // the same stop is asked again (session-stop.ts keeps one request), not given up on at its first answer.
-    if (refused || asking.ms() >= RESTARTED_HOST_STOPS_MS || isServerStopping() || !hostWasOutInJob(rec.host ?? '')) break;
-    await new Promise((r) => setTimeout(r, RESTARTED_HOST_STOP_MS));
+  try {
+    const { terminateSession } = await import('./session-lifecycle.js');
+    // A switch is not a Stop: recorded as a person's, the stop would hold this session for that person's next message
+    // (person-stop.ts) when the switch fails and the task goes on here.
+    const res = await terminateSession(sid, { force: true, by: !opts.by || opts.by === 'human' ? 'walnut' : opts.by, why: 'session_replaced' });
+    // A host that answers its stop can be told now; the task's new session does not wait for it.
+    if (res?.status === 'terminated' && !res.hostLost && !told) void takeSessionFromHostCopy(sid);
+    if (res?.status === 'terminated') return { confirmed: true, ...(res.hostLost ? { hostLost: true } : {}) };
+    stopId = res?.stopRequest?.state === 'pending' ? res.stopRequest.id : undefined;
+    const said = res?.stopRequest?.error;
+    why = refusedStop(res) ?? `its host did not confirm the stop yet${said ? `: ${clause(said)}` : ''}`;
+  } catch (err) {
+    why = err instanceof Error ? err.message : String(err);
   }
   // Not confirmed: the owner decides whether a CLI of it still runs.
   const view = await ownerView(rec);

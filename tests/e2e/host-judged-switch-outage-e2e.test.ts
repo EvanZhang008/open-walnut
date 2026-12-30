@@ -33,9 +33,17 @@ describe.skipIf(!RUN)('an engine switch while its host\'s Walnut server is repla
 
   const resultOn = async (sid: string, text: string) => ((await h.mac(`/events?sid=${sid}`)) as ProbeEvent[])
     .find((e) => e.source === 'host-channel' && e.name === 'session:result' && String(e.data?.result ?? '').includes(text))
-  /** What each side said of the switch and the start. */
-  const trail = () => ['mac', 'replica'].map((side) => `--- ${side} ---\n${h.c.logs()[side as 'mac' | 'replica'].split('\n')
-    .filter((l) => /engine switch|session channel|history read|host start|replaced session|session stop|could not start|session:start|task start/i.test(l)).slice(-30).join('\n')}`).join('\n')
+  /** The host's own server log (its run dir), as `time message data`. */
+  const hostLog = (): string[] => {
+    const run = path.join(path.dirname(h.c.replicaData), 'run')
+    return fs.readdirSync(run).filter((n) => /^open-walnut-.*\.log$/.test(n)).flatMap((n) => fs.readFileSync(path.join(run, n), 'utf8').split('\n'))
+  }
+  /** What each side said of the switch, for a failure. */
+  const trail = () => {
+    const of = (lines: string[], re: RegExp) => lines.filter((l) => re.test(l)).slice(-40).map((l) => l.slice(0, 500)).join('\n')
+    return `--- mac ---\n${of(h.c.logs().mac.split('\n'), /engine switch|session channel|history read|replaced session|session stop|could not start/i)}`
+      + `\n--- host ---\n${of(hostLog(), /host sessions|follower|own session|session stop|attach|stop|listening|sessions copy/i)}`
+  }
 
   beforeAll(async () => {
     h = await startHostJudgeCluster({ macBootExtra: HOST_ENGINES })
@@ -62,8 +70,8 @@ describe.skipIf(!RUN)('an engine switch while its host\'s Walnut server is repla
     const r = await switched!
     expect(r.status, `${JSON.stringify(r.json)}\n${trail()}`).toBe(200)
     expect(r.json).toMatchObject({ state: 'done', engine: 'codex', host: HOST_KEY })
-    // Its reads met the outage, and the new session runs on the host's own service.
-    expect(h.c.logs().mac.split('\n').some((l) => l.includes('host history read waited for its host') && l.includes(oldSid)), trail()).toBe(true)
+    // It met the outage, and the new session runs on the host's own service.
+    await waitFor(() => h.c.logs().mac.split('\n').some((l) => l.includes('waited for its host') && l.includes(oldSid)), 30_000, 'the switch to say it waited').catch((err: unknown) => { throw new Error(`${String(err)}\n${trail()}`) })
     await waitFor(() => resultOn(r.json.sessionId as string, 'echo: '), 120_000, 'the new session\'s answer on the Mac').catch((err: unknown) => { throw new Error(`${String(err)}\n${trail()}`) })
     expect(await h.mac(`/judge?sid=${r.json.sessionId as string}`)).toEqual({ judge: 'host', host: HOST_KEY })
   }, 400_000)
