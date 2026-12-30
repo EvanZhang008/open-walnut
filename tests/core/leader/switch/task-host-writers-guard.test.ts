@@ -63,8 +63,6 @@ const KNOWN: Record<string, string[]> = {
     'src/core/transfer/start-host.ts updateTaskRaw',
   ],
   start_queue: [
-    // Its third puts back the entry it had taken, as it was, when this server stops before the start; start-queue.ts's sixth changes the reason alone.
-    'src/core/routines/run-start-deps.ts updateTaskRaw',
     'src/core/routines/run-start-deps.ts updateTaskRaw',
     'src/core/routines/run-start-deps.ts updateTaskRaw',
     // A run this server's stop cut goes back in line: the entry this process took from the same store, as it stood.
@@ -73,7 +71,6 @@ const KNOWN: Record<string, string[]> = {
     // endOvertaken: a queued start whose words went to the session the task has now is cleared; no host is written.
     'src/core/sessions/start-queue.ts updateTaskRaw',
     // drainNow: a wait asked during a restart gets its real reason; its hosts are the current row's own.
-    'src/core/sessions/start-queue.ts updateTaskRaw',
     'src/core/sessions/start-queue.ts updateTaskRaw',
     'src/core/sessions/start-queue.ts updateTaskRaw',
     'src/core/sessions/start-queue.ts updateTaskRaw',

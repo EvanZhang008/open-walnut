@@ -3459,6 +3459,25 @@ describe('task_move of every kind of task', () => {
     expect(fs.readFileSync(`${W.homes.cloud}/tasks/${known.id}/marina/only-mine.txt`, 'utf8')).toBe('mine\n');
   }, 120_000);
 
+  it('moved on, or back, before its repository was set up: it never starts in the empty folder left for it', async () => {
+    const { task } = await addTask({ title: 'Moved twice', project: 'Marina' } as never);
+    write(`${W.homes.__local__}/tasks/${task.id}/brief.md`, 'brief\n');
+    await updateTaskRaw(task.id, { cwd: shared } as never, { source: 'test' });
+    // The new host knows no checkout of it, so its first session is to set it up.
+    const r = await postMove(task.id, { host: 'cloud' });
+    expect((await getTask(task.id)).start_host, JSON.stringify(r.body)).toMatchObject({ copy_of: { host: '__local__', cwd: shared } });
+    expect(fs.readdirSync(r.body.cwd)).toEqual([]);
+    // Asked again for the same host, it is still owed.
+    await postMove(task.id, { host: 'cloud' });
+    expect((await getTask(task.id)).start_host).toMatchObject({ copy_of: { host: '__local__', cwd: shared }, note: expect.stringContaining('Set the repository up first') });
+    __setHostProbeForTesting(async () => ({ reachable: true }));
+    const back = await postMove(task.id, { host: 'local' }).finally(() => __setHostProbeForTesting(null));
+    expect(back.body, JSON.stringify(back.body)).toMatchObject({ state: 'placed', cwd: shared });
+    const now = await getTask(task.id);
+    expect(now.cwd).toBe(shared);
+    expect(now.start_host?.copy_of).toBeUndefined();
+  }, 120_000);
+
   it('an old host that does not say where the files are refuses the move, never "nothing was there"', async () => {
     const place = await import('../../../src/core/sessions/task-dir-place.js');
     const { task } = await addTask({ title: 'Its link just dropped', project: 'Marina' } as never);

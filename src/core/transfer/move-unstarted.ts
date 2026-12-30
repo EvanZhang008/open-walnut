@@ -37,6 +37,8 @@ export interface UnstartedMove {
   cwd?: string;
   /** What went along and what did not, one line each. */
   moved: string[];
+  /** The folder `cwd` is to be a copy of, when its first session is still to set that up (Task.start_host). */
+  copyOf?: { host: string; cwd: string };
   /** A start of it was waiting for a slot: it now waits for this host. */
   queued?: true;
 }
@@ -177,13 +179,15 @@ async function run(taskId: string): Promise<UnstartedMove> {
       const { host: _h, cwd: _c, createCwd: _k, cwdChosen: _w, ...params } = q?.params ?? {};
       const routine = q?.routine ? { ...q.routine, host: host === LOCAL_HOST ? undefined : host, placement: undefined, ...(result.cwd ? { cwd: result.cwd } : {}) } : undefined;
       // Moved again to the host it was going to: what it was told of its files then still holds.
-      const note = result.moved.length ? result.moved.join('\n').slice(0, 6000) : cur.start_host?.host === host ? cur.start_host.note : undefined;
+      const again = !result.moved.length && cur.start_host?.host === host ? cur.start_host : undefined;
+      const note = result.moved.length ? result.moved.join('\n').slice(0, 6000) : again?.note;
+      const copyOf = result.copyOf ?? again?.copy_of;
       return {
         ...(result.cwd ? { ...folderRecord(result.cwd, host), cwd_missing: null } : {}),
         ...(own ? nodeRecord(host) : {}),
         ...(workspace ? { workspace } : {}),
         start_move: null,
-        start_host: { host, at: new Date().toISOString(), ...(asked.by ? { by: asked.by } : {}), ...(note ? { note } : {}) },
+        start_host: { host, at: new Date().toISOString(), ...(asked.by ? { by: asked.by } : {}), ...(note ? { note } : {}), ...(copyOf ? { copy_of: copyOf } : {}) },
         ...(q ? { start_queue: { ...q, host, reason: 'moved there; it starts when that host has room', wait_for_slot: true as const, wait_for_host: undefined, wait_for_pod: undefined, mac_why: undefined, params, ...(routine ? { routine } : {}) } } : {}),
       };
     }, { source: 'task-move', emitEvent: true });
@@ -231,6 +235,19 @@ async function resumeOne(taskId: string): Promise<void> {
   }
 }
 
+/** Nobody set the repository up in that folder yet. A host that cannot say refuses the move: a guess would lose the folder or its steps. */
+async function stillEmpty(host: string, dir: string): Promise<boolean> {
+  const { DaemonFileReader } = await import('../daemon-file-reader.js');
+  try {
+    return (await new DaemonFileReader(host).listDirStrict(dir)).length === 0;
+  } catch (err) {
+    if (/ENOENT|no such file|does not exist/i.test(errClause(err))) return true;
+    if (interruptedByShutdown(err)) throw err;
+    const { EngineSwitchError } = await import('../sessions/engine-switch.js');
+    throw new EngineSwitchError(`${label(host)} did not say whether ${dir} was set up, so nothing was moved. Try it again.`, 502, 'source_task_dir');
+  }
+}
+
 /** Copies what the task holds and finds its folder on `host`; writes nothing on the task. */
 async function place(task: Task, host: string, switchId: string, progress: SwitchProgress): Promise<{ own: boolean; workspace?: Task['workspace']; result: UnstartedMove; release: () => void }> {
   const { EngineSwitchError } = await import('../sessions/engine-switch.js');
@@ -248,9 +265,9 @@ async function place(task: Task, host: string, switchId: string, progress: Switc
   const release = () => {
     if (from !== host) void import('./pack-cleanup.js').then((m) => m.releaseMove({ moveId, sourceHost: from, targetHost: host, waiting })).catch(() => { /* the sweep's */ });
   };
-  const at = (cwd: string | undefined, moved: string[], workspace?: Task['workspace']) => ({
+  const at = (cwd: string | undefined, moved: string[], workspace?: Task['workspace'], copyOf?: UnstartedMove['copyOf']) => ({
     own, ...(workspace ? { workspace } : {}), release,
-    result: { state: 'placed' as const, taskId: task.id, host, fromHost: from, ...(cwd && !own ? { cwd } : {}), moved },
+    result: { state: 'placed' as const, taskId: task.id, host, fromHost: from, ...(cwd && !own ? { cwd } : {}), moved, ...(copyOf ? { copyOf } : {}) },
   });
   // Already where it would start: only the choice is kept, so its load does not send it elsewhere.
   if (from === host) return at(undefined, []);
@@ -268,13 +285,17 @@ async function place(task: Task, host: string, switchId: string, progress: Switc
     moved.push(`Nothing was copied: ${label(from)} could not be reached (${reach.error})${sourceDir ? `. If its task directory there (${sourceDir}) holds files, they stay there` : ''}.`);
   }
   const files = reach.reachable && (holds === null || holds.some((n) => n !== TASK_DIR_MARKER));
+  const inOwn = now.cwd && sourceDir && inside(now.cwd, sourceDir) ? now.cwd : undefined;
+  // An earlier move left its repository for the first session to set up, and nobody did: that folder is empty, so
+  // what it is to be a copy of is the folder to find there.
+  const owed = task.start_host?.copy_of;
+  const unset = owed && inOwn && inOwn !== sourceDir && (!reach.reachable || await stillEmpty(from, inOwn)) ? owed : undefined;
   let cwd: string | undefined;
   if (reach.reachable && (files || wsRoot)) {
     const { moveTaskWork } = await import('./task-work.js');
-    const inOwn = now.cwd && sourceDir && inside(now.cwd, sourceDir) ? now.cwd : undefined;
     try {
       const work = await moveTaskWork({
-        task, sourceHost: from, targetHost: host, moveId, session: { claudeSessionId: '', cwd: ws?.cwd ?? inOwn ?? '' } as SessionRecord,
+        task, sourceHost: from, targetHost: host, moveId, session: { claudeSessionId: '', cwd: ws?.cwd ?? (unset ? undefined : inOwn) ?? '' } as SessionRecord,
         ...(wsRoot ? { ownRoots: [wsRoot] } : {}),
         ...(task.start_move?.override_readiness || task.start_move?.applied?.length ? { anyRoom: true } : {}),
         // What a run this server's stop cut short had set up: kept, never made a second time beside it.
@@ -285,7 +306,7 @@ async function place(task: Task, host: string, switchId: string, progress: Switc
         onApplied: (piece) => { progress.applying.delete(piece.dest); progress.applied.push(piece); },
       });
       moved.push(...work.summary, ...work.pieces.filter((p) => p.steps).map((p) => `Set ${p.dest} up first:\n${p.steps}`));
-      if (ws || inOwn) cwd = work.cwd;
+      if (ws || (inOwn && !unset)) cwd = work.cwd;
       waiting = work.waiting;
       taken = work.pieces.map((p) => path.posix.relative(work.targetTaskDir, p.dest).split('/')[0]!).filter(Boolean);
     } catch (err) {
@@ -297,29 +318,36 @@ async function place(task: Task, host: string, switchId: string, progress: Switc
   if (own) return at(undefined, moved);
   const left = ws ? { ...ws, left: { to_host: host, at: new Date().toISOString() } } as Task['workspace'] : undefined;
   // A folder of the project's, or one picked for it: the same repository's checkout on the new host.
-  if (!cwd && now.cwd && !(sourceDir && inside(now.cwd, sourceDir))) {
-    const there: { cwd?: string; why?: string; steps?: string } = reach.reachable
-      ? await withLinkWait(FIRST_STEP_LINK_WAIT_MS, () => checkoutThere(task, now.cwd!, from, host, taken)).catch((err: unknown) => {
+  const folder = unset ?? (now.cwd && !inOwn ? { host: from, cwd: now.cwd } : undefined);
+  let copyOf: UnstartedMove['copyOf'];
+  if (!cwd && folder && normalizeHost(folder.host) === host) {
+    // Back where that folder is.
+    cwd = folder.cwd;
+    moved.push(`It starts in its own folder again: ${cwd}.`);
+  } else if (!cwd && folder) {
+    const there: { cwd?: string; why?: string; steps?: string } = reach.reachable || unset
+      ? await withLinkWait(FIRST_STEP_LINK_WAIT_MS, () => checkoutThere(task, folder.cwd, normalizeHost(folder.host), host, taken)).catch((err: unknown) => {
         if (interruptedByShutdown(err)) throw err;
         return { why: `it could not be set up here (${errClause(err)})` };
       })
       : { why: 'its host could not be reached' };
     cwd = there.cwd;
+    if (there.steps) copyOf = folder;
     if (!cwd) {
       // The folder the user set for the project there: it may hold another repository, so only when there is no copy of its own.
       const { getProjectMetadata } = await import('../task-manager.js');
       const { defaultCwdOnHost } = await import('../sessions/launch-place.js');
       cwd = defaultCwdOnHost(await getProjectMetadata(task.project || '').catch(() => null) ?? undefined, host) || undefined;
-      if (cwd) moved.push(`Its folder ${now.cwd} is on ${label(from)} only: ${there.why ?? 'it is not on this host'}. ${cwd} is the project's folder here.`);
+      if (cwd) moved.push(`Its folder ${folder.cwd} is on ${label(folder.host)} only: ${there.why ?? 'it is not on this host'}. ${cwd} is the project's folder here.`);
     }
     moved.push(cwd
-      ? `Its folder was ${now.cwd} on ${label(from)}; here it starts in ${cwd}. Uncommitted work in the old folder stayed there: it is shared, not this task's.${there.steps ? ` Set the repository up first:\n${there.steps}` : ''}`
-      : `Its folder ${now.cwd} is on ${label(from)} only: ${there.why ?? 'it is not on this host'}.`);
+      ? `Its folder was ${folder.cwd} on ${label(folder.host)}; here it starts in ${cwd}. Uncommitted work in the old folder stayed there: it is shared, not this task's.${there.steps ? ` Set the repository up first:\n${there.steps}` : ''}`
+      : `Its folder ${folder.cwd} is on ${label(folder.host)} only: ${there.why ?? 'it is not on this host'}.`);
   }
   if (!cwd) {
     const made = await ensureTaskDirOnHost(task.id, host);
     if ('error' in made) throw new EngineSwitchError(`The task directory could not be made on ${label(host)}: ${made.error}`, made.status, 'target_task_dir');
     cwd = made.path;
   }
-  return at(cwd, moved, left);
+  return at(cwd, moved, left, copyOf);
 }
