@@ -202,6 +202,7 @@ describe('a list of named entries written by a writer that does not hold it whol
   })
   it('starts the list where there was none, and a page still sends it whole', () => {
     expect(writeConfigSection('pods', {}, { repos: [{ name: 'marina' }] }, { mergeEntries: true })).toEqual({ repos: [{ name: 'marina' }] })
+    expect(writeConfigSection('pods', undefined, { backends: [{ id: 'one', remove: true }, { id: 'two' }] }, { mergeEntries: true })).toEqual({ backends: [{ id: 'two' }] })
     expect(writeConfigSection('pods', stored, { backends: [{ id: 'one' }] })).toMatchObject({ backends: [{ id: 'one' }] })
   })
   it('leaves every other section\'s lists as sent', () => {

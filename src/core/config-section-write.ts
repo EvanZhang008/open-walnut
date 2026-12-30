@@ -184,13 +184,14 @@ export function writeConfigSection(key: string, stored: unknown, sent: unknown, 
     }
     return out;
   }
-  if (mode === 'merge' && opts.mergeEntries && isPlainObject(stored)) {
+  if (mode === 'merge' && opts.mergeEntries) {
+    const held = isPlainObject(stored) ? stored : {};
     const lists = Object.hasOwn(LIST_ENTRIES, key) ? LIST_ENTRIES[key as keyof Config]! : {};
     const whole = { ...sent };
     for (const [field, name] of Object.entries(lists)) {
-      if (Array.isArray(sent[field])) whole[field] = mergeList(Array.isArray(stored[field]) ? stored[field] : [], sent[field], name);
+      if (Array.isArray(sent[field])) whole[field] = mergeList(Array.isArray(held[field]) ? held[field] : [], sent[field], name);
     }
-    return mergeKeys(stored, whole);
+    return mergeKeys(held, whole);
   }
   return mergeKeys(mode === 'merge' && isPlainObject(stored) ? stored : {}, sent);
 }

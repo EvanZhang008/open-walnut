@@ -1012,8 +1012,7 @@ configRouter.put('/', async (req: Request, res: Response, next: NextFunction) =>
 
 /**
  * Whether this write stores each section as sent (core/config-section-write.ts). An
- * unmarked write from a browser page (it carries Origin or Sec-Fetch-Mode, and a
- * forward through a replica keeps both) is a Settings page from before the merge,
+ * unmarked write from a browser page (fromPage) is a Settings page from before the merge,
  * which removes a key by leaving it out: it keeps exactly the old rule. Every other
  * write merges: an agent's, the CLI's, and a web client's that sends the header.
  */
@@ -1023,12 +1022,14 @@ function wholeSectionsOf(req: Request): boolean {
 }
 
 /**
- * A browser page's write (it carries Origin or Sec-Fetch-Mode, and a forward through a replica
- * keeps both). Only a page's editor holds a whole map (`hosts`, `plugins`) and removes an entry by
- * leaving it out; every other writer's map merges by entry (core/config-section-write.ts).
+ * A browser page's write (it carries Origin and Sec-Fetch-Site, and a forward through a replica
+ * keeps them). Never told by Sec-Fetch-Mode: Node's own fetch sends that one too, and a script's
+ * write would replace whole maps. Only a page's editor holds a whole map (`hosts`, `plugins`) and
+ * removes an entry by leaving it out; every other writer's map merges by entry
+ * (core/config-section-write.ts).
  */
 function fromPage(req: Request): boolean {
-  return !!(req.get('origin') || req.get('sec-fetch-mode'))
+  return !!(req.get('origin') || req.get('sec-fetch-site'))
 }
 
 /** Where a backup section sends the data (secrets left out: they arrive masked). */

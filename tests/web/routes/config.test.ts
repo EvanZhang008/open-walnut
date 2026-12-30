@@ -368,6 +368,21 @@ describe('PUT /api/config', () => {
     expect(onDisk.future_section).toEqual({ on: true });
   });
 
+  // Node's fetch sends Sec-Fetch-Mode and no Origin: such a script holds no whole map or list.
+  it.each([['no browser header', {}], ['what Node\'s fetch sends', { 'sec-fetch-mode': 'cors' }]])('a script\'s write keeps the pod backends, hosts and plugins it did not send (%s)', async (_name, headers) => {
+    const app = createApp();
+    await fs.writeFile(CONFIG_FILE, yaml.dump({
+      version: 1, hosts: { devbox: { hostname: 'devbox.example' } }, plugins: { marina: { on: true } },
+      pods: { backends: [{ id: 'one', host: 'a' }], repos: [{ name: 'marina', url: 'https://example.com/marina' }], delete_after_days: 2 },
+    }), 'utf-8');
+    const body = { pods: { backends: [{ id: 'two', host: 'b' }] }, hosts: { attic: { hostname: 'attic.example' } }, plugins: { garden: { on: true } } };
+    expect((await request(app).put('/api/config').set(headers as Record<string, string>).send(body)).status).toBe(200);
+    const onDisk = yaml.load(await fs.readFile(CONFIG_FILE, 'utf-8')) as any;
+    expect(onDisk.pods).toEqual({ backends: [{ id: 'one', host: 'a' }, { id: 'two', host: 'b' }], repos: [{ name: 'marina', url: 'https://example.com/marina' }], delete_after_days: 2 });
+    expect(Object.keys(onDisk.hosts)).toEqual(expect.arrayContaining(['devbox', 'attic']));
+    expect(Object.keys(onDisk.plugins)).toEqual(expect.arrayContaining(['marina', 'garden']));
+  });
+
   it('a real host already saved as companion keeps saving', async () => {
     const app = createApp();
     await fs.writeFile(CONFIG_FILE, yaml.dump({ version: 1, hosts: { companion: { hostname: 'box.example' } } }), 'utf-8');

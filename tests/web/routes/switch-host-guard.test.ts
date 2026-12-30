@@ -66,7 +66,7 @@ function openSwitch(over: Partial<SwitchState> = {}) {
 }
 
 /** The Remote Hosts editor's write: a page's, so the section is written whole (a row left out is removed). */
-const putHosts = (hosts: Record<string, unknown>) => request(app()).put('/api/config').set('sec-fetch-mode', 'cors').send({ hosts })
+const putHosts = (hosts: Record<string, unknown>) => request(app()).put('/api/config').set('sec-fetch-site', 'same-origin').send({ hosts })
 const stored = async () => (await getConfig()).hosts as Record<string, { hostname?: string; enabled?: boolean }>
 
 beforeEach(async () => {
