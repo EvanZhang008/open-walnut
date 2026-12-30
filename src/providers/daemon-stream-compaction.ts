@@ -11,10 +11,12 @@
  * was; deps carry the runtime's own names.
  */
 import fs from 'node:fs'
+import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { datedCarryLine, foldLine, initialFoldState, liveCronJobs, streamBirthMs, type FoldState } from './daemon-fold.js'
-import { createStreamCompact } from './stream-compact-core.js'
-import { eachInBatches } from './daemon-core.js'
+import { createStreamCompact, type StreamCompactOptions } from './stream-compact-core.js'
+import { createStreamCopies } from './stream-copies-core.js'
+import { DEDUPE_SCAN_BYTES, eachInBatches } from './daemon-core.js'
 import { createStreamFold } from './stream-fold-core.js'
 import { firstInOrder } from './fs-find-core.js'
 import type { CliOwner } from './cli-owner-core.js'
@@ -64,6 +66,21 @@ export function createDaemonStreamCompaction<W extends object>(deps: DaemonStrea
     log: (level, msg, meta) => logMsg(level, msg, meta),
   })
   let streamCompactRunning = false
+
+  // ── The messages of a rested stream that its transcript holds (stream-copies-core.ts) ──
+  // The stream files of the Mac grew by about 150 MB a day (2026-12-20 to 12-30, 4.8 GB), nearly all
+  // of it in files written within two days, so the 90-day retention never met them. Once a stopped
+  // session's file has rested for COPIES_IDLE_MS, its messages that the transcript holds word for
+  // word go; the last COPIES_KEEP_TAIL bytes stay whole, past what any reader of a stream's end
+  // takes (daemon-core.ts DEDUPE_SCAN_BYTES, 8 MB). `count` only logs what would go. Env: TEST-ONLY.
+  const COPIES_MODE: 'count' | 'drop' = daemonEnv.WALNUT_STREAM_COPIES === 'drop' ? 'drop' : 'count'
+  const COPIES_IDLE_MS = parseInt(daemonEnv.WALNUT_STREAM_COPIES_IDLE_MS || '', 10) || 2 * 60 * 60_000
+  const copiesTailEnv = parseInt(daemonEnv.WALNUT_STREAM_COPIES_TAIL || '', 10)
+  const COPIES_KEEP_TAIL = Number.isFinite(copiesTailEnv) ? copiesTailEnv : 2 * DEDUPE_SCAN_BYTES
+  const streamCopies = createStreamCopies({ fs, createHash, maxLineBytes: TAILER_CARRY_MAX })
+  let copiesLogged = ''
+  /** Rested files with nothing to compare (no transcript here, or one not read whole), by the size it was found at: not searched for again until the file grows or a restart. */
+  const uncompared = new Map<string, number>()
 
   // ── Async stream fold + rotation on resume (stream-fold-core.ts) ──
   // A resume or a discovering attach folds the stream file without holding the
@@ -121,6 +138,7 @@ export function createDaemonStreamCompaction<W extends object>(deps: DaemonStrea
       })
       due.sort((a, b) => a.size - b.size)
       for (const c of due) await compactOneStream(c.sid, c.jsonlPath)
+      await dropRestedCopies(names)
     } catch (err) {
       logMsg('warn', 'stream compaction sweep failed', { error: (err as Error).message })
     } finally {
@@ -128,7 +146,49 @@ export function createDaemonStreamCompaction<W extends object>(deps: DaemonStrea
     }
   }
 
-  async function compactOneStream(sid: string, jsonlPath: string): Promise<void> {
+  /** Every rested stream's look at its copies, one file at a time, then one line with what the dir holds. */
+  async function dropRestedCopies(names: readonly string[]): Promise<void> {
+    const now = Date.now()
+    const files: Array<{ sid: string; jsonlPath: string }> = []
+    const total = { files: 0, bytes: 0, restedFiles: 0, restedBytes: 0, restedDayBytes: 0, copyBytes: 0, copyDayBytes: 0 }
+    await eachInBatches(names.filter((f) => streamCompact.isStreamFile(f)), async (f) => {
+      const jsonlPath = path.join(STREAMS_DIR, f)
+      const st = await fs.promises.stat(jsonlPath)
+      total.files++
+      total.bytes += st.size
+      const sid = f.slice(0, -'.jsonl'.length)
+      if (now - st.mtimeMs < COPIES_IDLE_MS || !streamWriterGone(sid)) return
+      files.push({ sid, jsonlPath })
+    })
+    for (const c of files) {
+      let st = await fs.promises.stat(c.jsonlPath).catch(() => null)
+      if (st && uncompared.get(c.sid) !== st.size && streamCompact.copiesDue(c.jsonlPath, st, COPIES_MODE === 'count')) {
+        const transcript = await streamFold.transcriptPathOf(CLAUDE_PROJECTS_DIRS, c.sid)
+        const gone = (): boolean => !streamWriterGone(c.sid)
+        const held = transcript ? await streamCopies.readTranscripts(await streamCopies.filesOf(transcript), gone) : null
+        // No transcript on this machine (moved away, packed, or none written), or one not read whole: every line stays.
+        if (held && held.size > 0) {
+          await compactOneStream(c.sid, c.jsonlPath, { isCopy: (line) => streamCopies.isCopy(line, held), keepTailBytes: COPIES_KEEP_TAIL, countOnly: COPIES_MODE === 'count' })
+          st = await fs.promises.stat(c.jsonlPath).catch(() => null)
+        } else uncompared.set(c.sid, st.size)
+      }
+      if (!st) continue
+      const day = now - st.mtimeMs >= 24 * 60 * 60_000
+      const copyBytes = streamCompact.copyBytesCounted(c.jsonlPath, st) ?? 0
+      total.restedFiles++
+      total.restedBytes += st.size
+      total.copyBytes += copyBytes
+      if (day) { total.restedDayBytes += st.size; total.copyDayBytes += copyBytes }
+    }
+    // Once per change of the counted total, not at every sweep.
+    const said = `${total.restedFiles}:${total.copyBytes}:${Math.round(total.bytes / (256 * 1024 * 1024))}`
+    if (total.files > 0 && said !== copiesLogged) {
+      copiesLogged = said
+      logMsg('info', 'stream files on disk', { mode: COPIES_MODE, ...total })
+    }
+  }
+
+  async function compactOneStream(sid: string, jsonlPath: string, copies?: NonNullable<StreamCompactOptions['copies']>): Promise<void> {
     // A CLI this daemon does not know (no registry entry, no .pgid) may still
     // hold the file: the owner record and the process table say so.
     if (await cliOwner.holderOf(sid)) {
@@ -141,6 +201,7 @@ export function createDaemonStreamCompaction<W extends object>(deps: DaemonStrea
     const prepared = await streamCompact.compact(jsonlPath, {
       aborted: () => !streamWriterGone(sid),
       minDropBytes: streamCompact.minBytes / 4,
+      ...(copies ? { copies } : {}),
       // An older daemon's carry line names its jobs with no end, dated from the birth of the file it
       // opened: the copy, born now, carries them dated from that birth instead.
       rewriteFirstLine: (line, epoch) => datedCarryLine(line, streamBirthMs(epoch)),
@@ -183,7 +244,7 @@ export function createDaemonStreamCompaction<W extends object>(deps: DaemonStrea
       }
       logMsg('info', 'stream compacted', {
         sid, before: prepared.size, after: prepared.after, droppedBytes: prepared.droppedBytes,
-        droppedLines: prepared.droppedLines, ms: Date.now() - t0,
+        droppedLines: prepared.droppedLines, ...(copies ? { copyBytes: prepared.copyBytes } : {}), ms: Date.now() - t0,
       })
     })
   }

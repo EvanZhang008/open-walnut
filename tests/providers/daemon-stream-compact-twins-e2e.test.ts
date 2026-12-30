@@ -274,4 +274,46 @@ describe.skipIf(!BUN)('stream compaction, standalone daemon (bun)', () => {
     expect(withoutNotes(fs.readFileSync(jsonl, 'utf8')).startsWith(content)).toBe(true)
     await rpc({ cmd: 'stop', sid: 'cmp-2' })
   }, 120_000)
+
+  it.each(['count', 'drop'] as const)('a rested file whose transcript holds its messages: %s', async (mode) => {
+    const dirs = makeDirs()
+    const big = 'z'.repeat(200 * 1024)
+    const message = { content: [{ type: 'tool_result', tool_use_id: 'tu-1', content: big }] }
+    const unkept = L({ type: 'assistant', uuid: 'm-2', message: { content: [{ type: 'text', text: 'only in the stream' }] } })
+    const content = streamContent(64 * 1024)
+      .replace('{"duration_api_ms"', () => L({ type: 'user', message, uuid: 'm-1', tool_use_result: 'r' }) + unkept + '{"duration_api_ms"')
+    const source = path.join(root, 'stream-source.jsonl')
+    fs.writeFileSync(source, content)
+    // A made-up transcript in this test's own fake home.
+    const project = path.join(dirs.home, '.claude', 'projects', '-work')
+    fs.mkdirSync(project, { recursive: true })
+    const transcript = path.join(project, 'cmp-3.jsonl')
+    const record = L({ type: 'user', message, uuid: 'm-1', toolUseResult: 'r' })
+    fs.writeFileSync(transcript, record)
+    await boot(dirs, {
+      CLAUDE_CONFIG_DIR: path.join(dirs.home, '.claude'),
+      WALNUT_STREAM_COPIES: mode, WALNUT_STREAM_COPIES_IDLE_MS: '1', WALNUT_STREAM_COPIES_TAIL: '0',
+    })
+    const started = await rpc({
+      cmd: 'start', sid: 'cmp-3', cwd: root, message: '', mode: 'default',
+      args: ['/bin/sh', '-c', `cat ${JSON.stringify(source)}`, 'sh'],
+    })
+    expect(started.ok).toBe(true)
+    const jsonl = path.join(dirs.streams, 'cmp-3.jsonl')
+    if (mode === 'count') {
+      expect(await waitFor(() => /"stream files on disk"[^\n]*"copyBytes":2\d{5},/.test(daemonLog(dirs)), 30_000)).toBe(true)
+      expect(fs.readFileSync(jsonl, 'utf8')).toContain(big)
+    } else {
+      expect(await waitFor(() => /"stream compacted"[^\n]*"copyBytes":2\d{5},/.test(daemonLog(dirs)), 30_000)).toBe(true)
+      const after = fs.readFileSync(jsonl, 'utf8')
+      expect(after).not.toContain(big)
+      expect(after).toContain(unkept)
+      // The daemon answers as before: the cron and the background task are known.
+      const state = await rpc({ cmd: 'getState', sid: 'cmp-3' })
+      expect(state.snapshot).toMatchObject({ streamEpoch: epochOf(jsonl), cronActive: true })
+      expect((state.taskState as { tasks: Record<string, unknown> }).tasks['early-task']).toBeDefined()
+    }
+    // The conversation's record is never written.
+    expect(fs.readFileSync(transcript, 'utf8')).toBe(record)
+  }, 120_000)
 })

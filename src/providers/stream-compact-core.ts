@@ -28,6 +28,12 @@
  * A line too long to hold, a read or write error, or the caller's abort leaves
  * the original untouched.
  *
+ * A second look, once the file has rested longer, may also drop the finished
+ * turns' messages that stand in the session's own transcript (`copies`: the
+ * caller says of each line whether it is one, stream-copies-core.ts). The last
+ * `keepTailBytes` stay whole, for what reads a stream's end (delivery checks,
+ * kept replies). `countOnly` says how much would go and changes no stream file.
+ *
  * `<file>.compact` is the mark: the file identity and size the last look left (a
  * compaction's output, or a file judged not worth it), so the file is looked at
  * again only once it has grown enough, and for an output the epoch of the file
@@ -68,6 +74,10 @@ export interface StreamCompactPrepared {
   after: number
   droppedBytes: number
   droppedLines: number
+  /** The message lines among them that were copies of the transcript's. */
+  copyBytes: number
+  /** This look judged the copies too (the mark says so). */
+  copies: boolean
 }
 
 export interface StreamCompactOptions {
@@ -77,6 +87,8 @@ export interface StreamCompactOptions {
   aborted?: () => boolean
   /** Skip when fewer bytes than this would go. */
   minDropBytes?: number
+  /** Also drop a line of a finished turn this says is a copy (no newline), but none of the last `keepTailBytes`. */
+  copies?: { isCopy: (line: Buffer) => boolean; keepTailBytes: number; countOnly?: boolean }
   /**
    * The file's first line as the copy holds it, given the line (no newline) and the identity
    * (dev:ino:birthtimeMs) of the file it first opened: this file's, or the one a compaction it is
@@ -137,7 +149,7 @@ export function createStreamCompact(deps: StreamCompactDeps) {
     return a.dev === b.dev && sameFile(a, b)
   }
 
-  function readMark(jsonlPath: string): { dev?: unknown; ino?: unknown; birthtimeMs?: unknown; size?: unknown; from?: unknown; skipped?: unknown } | null {
+  function readMark(jsonlPath: string): { dev?: unknown; ino?: unknown; birthtimeMs?: unknown; size?: unknown; from?: unknown; skipped?: unknown; copies?: unknown; copyBytes?: unknown } | null {
     try { return JSON.parse(fs.readFileSync(markPathFor(jsonlPath), 'utf-8')) } catch { return null }
   }
 
@@ -161,6 +173,22 @@ export function createStreamCompact(deps: StreamCompactDeps) {
     if (!mark || !sameFile(mark, st) || typeof mark.size !== 'number') return true
     const grown = st.size - mark.size
     return grown >= Math.max(MIN_BYTES, mark.size / 4)
+  }
+
+  /** Has the file rested past its compaction without a look at its copies? (a look is not repeated until it grows) */
+  function copiesDue(jsonlPath: string, st: { dev: number; ino: number; birthtimeMs: number; size: number }, countOnly: boolean): boolean {
+    if (st.size < MIN_BYTES) return false
+    const mark = readMark(jsonlPath)
+    // No mark, or one of another file: the compaction looks first.
+    if (!mark || !sameFile(mark, st) || typeof mark.size !== 'number') return false
+    if (mark.copies !== 'dropped' && !(countOnly && mark.copies === 'counted')) return true
+    return st.size - mark.size >= Math.max(MIN_BYTES, mark.size / 4)
+  }
+
+  /** What the last count of this file said its copies take, while it is still that file; else null. */
+  function copyBytesCounted(jsonlPath: string, st: { dev: number; ino: number; birthtimeMs: number; size: number }): number | null {
+    const mark = readMark(jsonlPath)
+    return mark && sameFile(mark, st) && mark.copies === 'counted' && typeof mark.copyBytes === 'number' ? mark.copyBytes : null
   }
 
   /** The epoch this file replaced, while it is still exactly a compaction's output; else null. */
@@ -206,7 +234,8 @@ export function createStreamCompact(deps: StreamCompactDeps) {
     return { ok: true, tail: carry }
   }
 
-  async function compact(jsonlPath: string, opts?: StreamCompactOptions): Promise<StreamCompactPrepared | { skipped: string }> {
+  async function compact(jsonlPath: string, opts?: StreamCompactOptions): Promise<StreamCompactPrepared | { skipped: string; copyBytes?: number }> {
+    const copies = opts && opts.copies
     const onKept = opts && opts.onKeptLine
     const aborted = (opts && opts.aborted) || function () { return false }
     const minDrop = Math.max(1, opts && typeof opts.minDropBytes === 'number' ? opts.minDropBytes : 0)
@@ -220,9 +249,14 @@ export function createStreamCompact(deps: StreamCompactDeps) {
       const st = await src.stat()
       const size = st.size
       // A file judged not worth it is not read again until it grows (see due).
-      const notWorth = (reason: string) => { writeMark(jsonlPath, { dev: st.dev, ino: st.ino, birthtimeMs: st.birthtimeMs, size, skipped: reason }); return { skipped: reason } }
+      // The epoch an earlier output replaced stays on its mark: this look left the file as it is.
+      const notWorth = (reason: string, more: Record<string, unknown> = copies ? { copies: 'dropped' } : {}) => {
+        const from = rewrittenFrom(jsonlPath, st)
+        writeMark(jsonlPath, { dev: st.dev, ino: st.ino, birthtimeMs: st.birthtimeMs, size, skipped: reason, ...(from ? { from } : {}), ...more })
+        return { skipped: reason }
+      }
       const free = freeBytes(jsonlPath)
-      if (free !== null && free < size + RESERVE) return { skipped: 'low-disk' }
+      if (!(copies && copies.countOnly) && free !== null && free < size + RESERVE) return { skipped: 'low-disk' }
       // Read-only first: where the last finished turn ends (the end of its
       // result line), and what would go before it. A file with little to drop
       // is never copied.
@@ -231,9 +265,21 @@ export function createStreamCompact(deps: StreamCompactDeps) {
       let droppedLines = 0
       let seen = 0
       let seenLines = 0
+      // Where the lines that are copies begin: judged once, here, and dropped by place in the copy pass.
+      const copyAt = new Set<number>()
+      let copyBytes = 0
+      let seenCopies = 0
+      const copiesTo = copies ? size - copies.keepTailBytes : 0
       const counted = await eachLine(src, size, size, aborted, (chunk, start, end, drop, offset) => {
         if (drop) { seen += end - start; seenLines++; return }
         const line = chunk.subarray(start, end)
+        if (copies && offset + (end - start) <= copiesTo && copies.isCopy(line.subarray(0, line.length - 1))) {
+          copyAt.add(offset)
+          seenCopies += end - start
+          seen += end - start
+          seenLines++
+          return
+        }
         if (line.indexOf(RESULT_KEY) === -1) return
         let parsed: { type?: unknown } | null = null
         try { parsed = JSON.parse(line.toString('utf-8')) } catch { return }
@@ -241,8 +287,13 @@ export function createStreamCompact(deps: StreamCompactDeps) {
         keepFrom = offset + (end - start)
         droppedBytes = seen
         droppedLines = seenLines
+        copyBytes = seenCopies
       })
       if (!counted.ok) return counted.reason === 'line-too-long' ? notWorth(counted.reason) : { skipped: counted.reason }
+      if (copies && copies.countOnly) {
+        notWorth('counted', { copies: 'counted', copyBytes })
+        return { skipped: 'counted', copyBytes }
+      }
       if (keepFrom === 0) return notWorth('no-finished-turn')
       if (droppedBytes < minDrop) return notWorth('little-to-drop')
 
@@ -270,7 +321,7 @@ export function createStreamCompact(deps: StreamCompactDeps) {
       const rewriteFirst = opts && opts.rewriteFirstLine
       const firstEpoch = rewriteFirst ? rewrittenFrom(jsonlPath, st) || epochOf(st) : ''
       let first = true
-      const copied = await eachLine(src, size, keepFrom, aborted, async (chunk, start, end, drop) => {
+      const copied = await eachLine(src, size, keepFrom, aborted, async (chunk, start, end, drop, offset) => {
         const isFirst = first
         first = false
         if (isFirst && rewriteFirst && !drop) {
@@ -283,6 +334,12 @@ export function createStreamCompact(deps: StreamCompactDeps) {
             if (onKept) onKept(line.subarray(0, line.length - 1), newV)
             return
           }
+        }
+        // Judged a copy in the count pass, of a turn that finished.
+        if (copyAt.has(offset) && offset + (end - start) <= keepFrom) {
+          droppedBytes += end - start
+          droppedLines++
+          return
         }
         if (drop) {
           try {
@@ -309,7 +366,7 @@ export function createStreamCompact(deps: StreamCompactDeps) {
       // Keep the original's times: retention judges a stream file by its mtime.
       fs.utimesSync(tmpPath, st.atime, st.mtime)
       keep = true
-      return { tmpPath, size, mtimeMs: st.mtimeMs, dev: st.dev, ino: st.ino, birthtimeMs: st.birthtimeMs, after, droppedBytes, droppedLines }
+      return { tmpPath, size, mtimeMs: st.mtimeMs, dev: st.dev, ino: st.ino, birthtimeMs: st.birthtimeMs, after, droppedBytes, droppedLines, copyBytes, copies: !!copies }
     } catch (err) {
       log('warn', 'stream compaction failed; the original is untouched', { jsonlPath, error: (err as Error).message })
       return { skipped: 'error' }
@@ -336,7 +393,7 @@ export function createStreamCompact(deps: StreamCompactDeps) {
       // Keep crash evidence before the rename on platforms with a stable birth time.
       const tmp = fs.statSync(prepared.tmpPath)
       from = epochOf(st)
-      writeMark(jsonlPath, { dev: tmp.dev, ino: tmp.ino, birthtimeMs: tmp.birthtimeMs, size: tmp.size, from })
+      writeMark(jsonlPath, { dev: tmp.dev, ino: tmp.ino, birthtimeMs: tmp.birthtimeMs, size: tmp.size, from, ...(prepared.copies ? { copies: 'dropped' } : {}) })
       fs.renameSync(prepared.tmpPath, jsonlPath)
     } catch (err) {
       log('warn', 'stream compaction commit failed; the original is untouched', { jsonlPath, error: (err as Error).message })
@@ -346,7 +403,7 @@ export function createStreamCompact(deps: StreamCompactDeps) {
     // A ctime birth fallback changes on rename: record the actual output identity.
     try {
       const output = fs.statSync(jsonlPath)
-      writeMark(jsonlPath, { dev: output.dev, ino: output.ino, birthtimeMs: output.birthtimeMs, size: output.size, from })
+      writeMark(jsonlPath, { dev: output.dev, ino: output.ino, birthtimeMs: output.birthtimeMs, size: output.size, from, ...(prepared.copies ? { copies: 'dropped' } : {}) })
     } catch (err) {
       // The swap already happened; the strict mark check rejects unproven identity.
       log('warn', 'stream compaction committed; output metadata could not be read', { jsonlPath, error: (err as Error).message })
@@ -381,14 +438,14 @@ export function createStreamCompact(deps: StreamCompactDeps) {
 
   // Files this daemon is copying right now (sweepStale must leave their temp files).
   const compacting = new Set<string>()
-  async function compactTracked(jsonlPath: string, opts?: StreamCompactOptions): Promise<StreamCompactPrepared | { skipped: string }> {
+  async function compactTracked(jsonlPath: string, opts?: StreamCompactOptions): Promise<StreamCompactPrepared | { skipped: string; copyBytes?: number }> {
     const name = jsonlPath.slice(jsonlPath.lastIndexOf('/') + 1)
     compacting.add(name)
     try { return await compact(jsonlPath, opts) } finally { compacting.delete(name) }
   }
 
   return {
-    compact: compactTracked, commit, discard, due, rewrittenFrom, sweepStale, isStreamFile,
+    compact: compactTracked, commit, discard, due, copiesDue, copyBytesCounted, rewrittenFrom, sweepStale, isStreamFile,
     tmpPathFor, markPathFor, minBytes: MIN_BYTES,
   }
 }

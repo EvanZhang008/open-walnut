@@ -715,6 +715,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/providers/desktop-update-core.ts',
   // Stream compaction (stream-compact-core.ts): same import-or-inline rule.
   'src/providers/stream-compact-core.ts',
+  // The stream's messages its transcript holds (stream-copies-core.ts): same rule.
+  'src/providers/stream-copies-core.ts',
   // Async stream fold and rotation on resume (stream-fold-core.ts): same rule.
   'src/providers/stream-fold-core.ts',
   // One-shot claude runs (oneshot-v1): same import-or-inline rule.
