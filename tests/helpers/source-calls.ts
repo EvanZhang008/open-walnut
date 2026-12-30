@@ -38,6 +38,19 @@ export function callsNamed(source: string, names: readonly string[], file = 'sou
   return out
 }
 
+/** What the `catch` of each `try` whose block calls `callee` does, whole, without its comments. */
+export function catchesOf(source: string, callee: string, file = 'source.ts'): string[] {
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)
+  const out: string[] = []
+  const calls = (n: ts.Node): boolean => (ts.isCallExpression(n) && n.expression.getText(sf) === callee) || !!ts.forEachChild(n, calls)
+  const walk = (n: ts.Node): void => {
+    if (ts.isTryStatement(n) && n.catchClause && calls(n.tryBlock)) out.push(printer.printNode(ts.EmitHint.Unspecified, n.catchClause, sf))
+    ts.forEachChild(n, walk)
+  }
+  walk(sf)
+  return out
+}
+
 /** What each `if` whose condition is a call of `callee` does then, whole, without its comments. */
 export function ifsOn(source: string, callee: string, file = 'source.ts'): string[] {
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)

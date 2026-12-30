@@ -9,6 +9,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import { callsOf, catchesOf } from '../../helpers/source-calls.js';
 
 const ROOT = path.resolve(__dirname, '../../..');
 function srcFiles(dir: string): string[] {
@@ -60,8 +61,12 @@ describe('a switch that ends without a new session is told to its asker', () => 
       'src/core/sessions/engine-switch-watch.ts': 1,
     });
     expect(code.get('src/core/sessions/engine-switch.ts')).toMatch(/void runEngineSwitch\([^;]*?\.catch\(\(err: unknown\) => tellSwitchFailed\(/);
-    expect(code.get('src/core/sessions/engine-switch.ts')).toMatch(/await runEngineSwitch\(taskId, state\)\.catch\([\s\S]{0,200}?return tellSwitchFailed\(/);
-    expect(code.get('src/core/sessions/engine-switch-watch.ts')).toMatch(/await runEngineSwitch\([\s\S]{0,300}?await tellSwitchFailed\(taskId, pending, err\)/);
+    const lines = callsOf(code.get('src/core/sessions/engine-switch.ts')!, 'runEngineSwitch(taskId, state).catch');
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('return tellSwitchFailed(taskId, state, err)');
+    const caught = catchesOf(code.get('src/core/sessions/engine-switch-watch.ts')!, 'runEngineSwitch');
+    expect(caught).toHaveLength(1);
+    expect(caught[0]).toContain('await tellSwitchFailed(taskId, pending, err)');
   });
 
   it('every place that writes one down as failed', () => {

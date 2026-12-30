@@ -77,6 +77,9 @@ function isName(node: ts.Node): boolean {
   return false;
 }
 
+/** A file's path and nothing else, a folder's name with a space included ("Library/Application Support/x.json"): a place, not a sentence. */
+const FILE_PATH = /^[~.]{0,2}\/?[^/:;,]+(\/[^/:;,]+)+\/[^/:;,\s]+\.[a-z]+$/;
+
 /** Text on a screen, where one word is a label: the words between tags, and a `title=` or `label:` value. */
 function isScreenText(node: ts.Node): boolean {
   if (ts.isJsxText(node)) return true;
@@ -92,7 +95,7 @@ export function sourceHits(file: string, text: string): string[] {
   const hits: string[] = [];
   const check = (node: ts.Node, parts: string[]) => {
     if (!WORD.test(prose(parts.join(' ${} '))) || isName(node)) return;
-    if (!parts.some((p) => p.trim().includes(' ')) && !isScreenText(node)) return;
+    if (!isScreenText(node) && (!parts.some((p) => p.trim().includes(' ')) || (parts.length === 1 && FILE_PATH.test(parts[0]!)))) return;
     const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
     hits.push(`${file}:${line}: ${parts.join('${}').replace(/\s+/g, ' ').trim().slice(0, 160)}`);
   };
@@ -197,6 +200,8 @@ describe('what Walnut says names one thing: the Walnut server', () => {
       "const i = 'a per-daemon limit on the daemon-side queue'",
       'const j = <th title="Daemon">Daemon <code>daemon-policy</code></th>',
       "const k = { kind: 'daemon', label: cond ? 'Daemon' : 'none' }",
+      "const l = 'Library/Application Support/Some App/Daemon/mode.json'",
+      "const m = 'read some/daemon/mode.json, then restart the daemon'",
     ].join('\n'))).toEqual([
       "a.tsx:1: Update a host's Walnut daemon now",
       'a.tsx:6: two daemons take ${} from each other',
@@ -207,6 +212,7 @@ describe('what Walnut says names one thing: the Walnut server', () => {
       'a.tsx:13: Daemon',
       'a.tsx:13: Daemon',
       'a.tsx:14: Daemon',
+      'a.tsx:16: read some/daemon/mode.json, then restart the daemon',
     ]);
   });
 
