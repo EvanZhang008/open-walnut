@@ -4147,6 +4147,15 @@ export interface EngineSwitchState {
   reason?: string;
   /** It ran over background work the old session's finished turn left running (engine-switch-watch.ts). */
   background_cut?: boolean;
+  /** What the old session had running right before it was stopped (sessions/left-running.ts), kept until the new
+   *  session is told, so a restart half way loses none of it. */
+  left_running?: LeftRunning;
+  /** What of it a done move stopped or left behind, one by one (`moved` says the same in a line each). */
+  running?: RunningItem[];
+  /** Its running turn was stopped for it: the new session goes on from there. */
+  turn_cut?: true;
+  /** The old session waited for a person's answer (a question, a permission prompt) when it was stopped. */
+  asked_person?: true;
   /** Queue rows taken off the old session while switching (a restart mid-switch puts them back). */
   held_rows?: unknown[];
   /** While switching back by resuming an earlier session: that session and its first
@@ -4156,6 +4165,27 @@ export interface EngineSwitchState {
   /** This server's stop (a deploy, a restart) cut the switch short: it stays `switching` and the
    *  next boot runs it again (sessions/engine-switch-restart.ts); `error` says so in plain words. */
   interrupted?: EngineSwitchInterrupted;
+}
+
+/** EngineSwitchState.left_running: the background work the runner knew of, by the tool call that started it. */
+export interface LeftRunning {
+  at: string;
+  tasks: Array<{ tool_use_id?: string; type?: string; description?: string; command?: string; started_at?: number }>;
+}
+
+/** One thing a move stops, takes on or leaves behind, for the move's preview and its outcome (sessions/left-running.ts). */
+export interface RunningItem {
+  kind: 'turn' | 'command' | 'subagent' | 'timer' | 'watch';
+  name: string;
+  /** The command as it was run (cut). */
+  command?: string;
+  /** A watch: its trigger's id. */
+  id?: string;
+  /** `goes_on`: the new session carries on with it. `stops`: it ends, and the new session is asked to start it again.
+   *  `stays`: it goes on where it is until the new session moves it. */
+  after: 'goes_on' | 'stops' | 'stays';
+  /** One line to show as it is. */
+  words: string;
 }
 
 /** EngineSwitchState.interrupted: what a run this server's stop cut short had reached. */

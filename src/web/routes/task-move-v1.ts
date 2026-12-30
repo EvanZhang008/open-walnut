@@ -2,10 +2,13 @@
  * Move a task to another host in one step (core/sessions/engine-switch.ts, `move`), and
  * read every host's load (core/hosts/placement.ts).
  *
- *   POST /tasks/:id/move   { host, text?, engine?, model?, team?, wait_ms?, user_request?, reason?, override_readiness?, check_only? }
+ *   POST /tasks/:id/move   { host, text?, engine?, model?, team?, when?, preview?, wait_ms?, user_request?, reason?, override_readiness?, check_only? }
  *                          → 200 done (same task id, its new session, what moved), 202 pending
  *                          (its turn ends first) or moving (still copying after wait_ms).
  *                          wait_ms 0: 202 switching once the move is checked and under way.
+ *                          when 'now': a running turn is stopped and the new session goes on from it
+ *                          (a move that already waits runs now). Default: it waits for the turn.
+ *                          `preview: true`: nothing moves; what holds it, and what stops or stays behind.
  *                          `team: true` moves every open task under it with it, one after another.
  *   GET  /tasks/:id/move-check?host=&engine=   (the same answer as `check_only: true` on the move)
  *                          → what the move would meet there, asked before it: what blocks it, what the
@@ -114,6 +117,15 @@ taskMoveV1Router.post('/tasks/:id/move', async (req: Request, res: Response, nex
     const { taskConversation } = await import('../../core/sessions/task-session-claim.js')
     const { resolveEngine, isKnownEngine } = await import('../../core/agents/engine-registry.js')
     const engine = typeof body.engine === 'string' && isKnownEngine(body.engine) ? body.engine as SessionEngine : resolveEngine(conversation.engine)
+    if (body.when !== undefined && body.when !== 'now' && body.when !== 'turn_end') {
+      res.status(400).json({ error: 'when is "now" (stop the running turn) or "turn_end" (wait for it, the default)', code: 'bad_when' }); return
+    }
+    const when = body.when as 'now' | 'turn_end' | undefined
+    if (body.preview === true) {
+      const { movePreview } = await import('../../core/sessions/left-running.js')
+      res.json({ state: 'preview', taskId: task.id, host, fromHost: normalizeHost(conversation.host), ...await movePreview(conversation, host) })
+      return
+    }
     const { requestEngineSwitch } = await import('../../core/sessions/engine-switch.js')
     const caller = callerSid(req)
     const userWords = typeof body.user_request === 'string' ? body.user_request : undefined
@@ -122,7 +134,7 @@ taskMoveV1Router.post('/tasks/:id/move', async (req: Request, res: Response, nex
     // wait_ms 0 answers once the move is checked and under way: a refusal still answers as one.
     const override = body.override_readiness === true ? { overrideReadiness: true } : {}
     const ask = (id: string) => requestEngineSwitch({
-      ...override, taskId: id, engine, host, message: text, ...(userWords ? { userWords } : {}), ...(reason ? { reason } : {}), ...(waitFor === 0 ? { detach: true } : {}),
+      ...override, taskId: id, engine, host, message: text, ...(userWords ? { userWords } : {}), ...(reason ? { reason } : {}), ...(waitFor === 0 ? { detach: true } : {}), ...(when ? { when } : {}),
       ...(typeof body.model === 'string' && body.model ? { model: body.model } : {}),
       callerSid: caller, callerUnproven: callerUnprovenOf(req), source,
     })
@@ -153,7 +165,7 @@ taskMoveV1Router.post('/tasks/:id/move', async (req: Request, res: Response, nex
       // A detached move (wait_ms 0) answers while it still copies: the team waits for it to end.
       const { awaitSwitch, runLine } = await import('../../core/sessions/engine-switch.js')
       await awaitSwitch(task.id).catch(() => false)
-      await runLine(line)
+      await runLine(line, { now: when === 'now' })
     })() : null
     followers?.catch(() => {})
     if (!work) {

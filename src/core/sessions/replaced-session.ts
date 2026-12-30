@@ -31,6 +31,10 @@ export interface OwnerView {
   alive: boolean;
   /** What it is doing: in a turn (or a prompt waits on the person), between turns with work its turn left running, or idle. */
   hold: OwnerHold;
+  /** The turn waits on a person (a question, a permission prompt): it does not end by itself. */
+  asks?: boolean;
+  /** `background` is only an armed wakeup: nothing runs until it is due. */
+  wakeupOnly?: boolean;
 }
 
 const OWNER_VIEW_TIMEOUT_MS = 3_000;
@@ -55,7 +59,10 @@ export async function ownerView(rec: Rec): Promise<OwnerView | null> {
   if (sessionCommandTarget(rec.claudeSessionId).to === 'host') {
     const { hostJudgedView } = await import('../../providers/host-judged-view.js');
     const view = await hostJudgedView(rec.claudeSessionId);
-    return view?.live && view.alive !== null ? { alive: view.alive, hold: view.hold } : null;
+    return view?.live && view.alive !== null ? {
+      alive: view.alive, hold: view.hold, ...(view.prompt ? { asks: true } : {}),
+      ...(view.hold === 'background' && view.outliving.every((s) => s === 'wakeup' || s === 'loop') ? { wakeupOnly: true } : {}),
+    } : null;
   }
   const { isAcpEngine } = await import('../agents/engine-registry.js');
   if (isAcpEngine(rec.engine)) return null;
@@ -77,9 +84,10 @@ export async function ownerView(rec: Rec): Promise<OwnerView | null> {
       if (r.exists !== true || r.alive !== true) return { alive: false, hold: 'idle' };
       const snap = r.snapshot;
       if (snap?.cliState === 'dead') return { alive: false, hold: 'idle' };
-      if (snap?.cliState === 'running' || snap?.cliState === 'waiting') return { alive: true, hold: 'turn' };
+      if (snap?.cliState === 'running' || snap?.cliState === 'waiting') return { alive: true, hold: 'turn', ...(snap.cliState === 'waiting' ? { asks: true } : {}) };
       const { isWakeupArmed } = await import('../../providers/daemon-fold.js');
-      if ((snap?.detachedBgCount ?? 0) > 0 || isWakeupArmed(snap?.wakeupAt)) return { alive: true, hold: 'background' };
+      if ((snap?.detachedBgCount ?? 0) > 0) return { alive: true, hold: 'background' };
+      if (isWakeupArmed(snap?.wakeupAt)) return { alive: true, hold: 'background', wakeupOnly: true };
       return { alive: true, hold: 'idle' };
     }
     // A daemon without snapshots answers liveness only: the stop that follows ends it either way.

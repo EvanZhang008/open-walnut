@@ -56,12 +56,14 @@ describe('a switch that ends without a new session is told to its asker', () => 
 
   it('every run of a recorded one: awaited by its caller, or its failure told', () => {
     expect(sites(/(?<!function )\brunEngineSwitch\(/g)).toEqual({
-      // The caller's own (returned), the detached one, and a team's line (both below).
-      'src/core/sessions/engine-switch.ts': 3,
+      // The caller's own (returned), the detached one, a waiting move told to run now (returned, or told), and a team's line.
+      'src/core/sessions/engine-switch.ts': 4,
       'src/core/sessions/engine-switch-watch.ts': 1,
     });
     expect(code.get('src/core/sessions/engine-switch.ts')).toMatch(/void runEngineSwitch\([^;]*?\.catch\(\(err: unknown\) => tellSwitchFailed\(/);
-    const lines = callsOf(code.get('src/core/sessions/engine-switch.ts')!, 'runEngineSwitch(taskId, state).catch');
+    // A waiting move told to run now, in the background.
+    expect(code.get('src/core/sessions/engine-switch.ts')).toMatch(/void run\.catch\(\(err: unknown\) => tellSwitchFailed\(task\.id, waiting, err\)\)/);
+    const lines = callsOf(code.get('src/core/sessions/engine-switch.ts')!, 'runEngineSwitch(taskId, state, { now: opts.now && state.by !== `task:${taskId}` }).catch');
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain('return tellSwitchFailed(taskId, state, err)');
     const caught = catchesOf(code.get('src/core/sessions/engine-switch-watch.ts')!, 'runEngineSwitch');

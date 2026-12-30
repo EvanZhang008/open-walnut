@@ -49,6 +49,8 @@ vi.mock('../../../src/core/sessions/task-start.js', () => ({
 }));
 
 import { WALNUT_HOME } from '../../../src/constants.js';
+// A switch reads what runs from the runner: loaded here, so its cold load (over 10 s on a busy host) is no part of the first test's wait.
+import '../../../src/providers/claude-code-session.js';
 import { addTask, getTask, linkSession, updateTaskRaw, _resetForTesting } from '../../../src/core/task-manager.js';
 import { closeDb as closeTaskDb } from '../../../src/core/task-db.js';
 import { closeDb as closeSessionDb } from '../../../src/core/session-db.js';

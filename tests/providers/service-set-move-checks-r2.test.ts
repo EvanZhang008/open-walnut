@@ -108,7 +108,7 @@ describe('takeTriggerMemory and seedTriggerMemory (M2)', () => {
   it('hands each to the set\'s daemon; one it already keeps stays; a daemon that can never take it is a refusal for good', async () => {
     const memory = [{ triggerId: 't1', state, digest: 'd-t1' }, { triggerId: 't2', state, digest: 'd-t2' }]
     const { l, sent } = link(['trigger-state-seed-v1'], (_c, p) => (p.triggerId === 't2' ? { ok: true, seeded: false, reason: 'state_exists' } : { ok: true, seeded: true }))
-    expect(await seedTriggerMemory(l, memory)).toEqual({ left: [], refused: [] })
+    expect(await seedTriggerMemory(l, memory)).toEqual({ left: [], refused: [], kept: ['t2'] })
     expect(sent).toEqual(memory.map((m) => ({ cmd: 'triggers.state.seed', params: { home: HOME, ...m } })))
     await expect(seedTriggerMemory(link([]).l, memory)).rejects.toThrow(SeedRefusedForGood)
     // A trigger the set's daemon holds already is refused for good, and the rest still go.

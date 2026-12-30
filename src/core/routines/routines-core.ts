@@ -422,8 +422,11 @@ async function prepareRoutinePatch(
   return { patch, before };
 }
 
+/** How long a changed host's answer waits for the trigger's memory to arrive there (trigger-host-move.ts). */
+const TRIGGER_MEMORY_ANSWER_MS = 20_000;
+
 /** `origin`: who asks (a route passes the request's); omitted = the server's own code. */
-export async function patchRoutine(id: string, body: unknown, origin?: string, opts?: { expectedRevision?: string; callerSid?: string }): Promise<{ job: unknown }> {
+export async function patchRoutine(id: string, body: unknown, origin?: string, opts?: { expectedRevision?: string; callerSid?: string }): Promise<{ job: unknown; memory?: 'carried' | 'nothing' | 'lost' | 'later' }> {
   refuseRoutineWriteOnReplica();
   if (isCompanion()) {
     if (opts?.expectedRevision !== undefined) throw new SessionControlError('Conditional routine changes must run on the primary.', 501);
@@ -431,12 +434,26 @@ export async function patchRoutine(id: string, body: unknown, origin?: string, o
   }
   const service = await requireCronService();
   const { patch, before } = await prepareRoutinePatch(service, id, body, origin, opts?.callerSid);
+  // A check that goes to another host takes what it has seen along (trigger-host-move.ts).
+  const next = (patch as { check?: { host?: string } | null }).check;
+  const [from, to] = before?.check && next ? await Promise.all([asLocalIfOwnRow(before.check.host || '__local__'), asLocalIfOwnRow(next.host || '__local__')]) : [];
+  const { holdForMove, moveTriggerMemory } = await import('./trigger-host-move.js');
+  const release = from && to && from !== to ? holdForMove(id) : undefined;
   try {
     const job = await service.update(id, patch, opts);
     log.web.info('routine updated via shared core', { jobId: id });
+    if (release) {
+      // Its fires in flight may take half a minute to settle; past that the answer says it follows.
+      const { withDeadline } = await import('../../lib/with-deadline.js');
+      const memory = await withDeadline<'carried' | 'nothing' | 'lost' | 'later'>(moveTriggerMemory(id, from!, to!, release), TRIGGER_MEMORY_ANSWER_MS, () => 'later');
+      return { ...owned({ job }), memory };
+    }
     pushTriggersFor([before?.check?.host, job.check?.host, clockHostOf(before), clockHostOf(job)]);
     return owned({ job });
   } catch (err) {
+    // A push meanwhile may have dropped it from the host it stays on.
+    release?.();
+    if (release) pushTriggersFor([from]);
     mapCronError(err);
   }
 }

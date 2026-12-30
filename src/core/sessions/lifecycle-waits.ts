@@ -32,7 +32,7 @@ export const LIFECYCLE_WAITS: readonly LifecycleWait[] = [
     file: 'src/core/sessions/engine-switch-watch.ts',
     waitsFor: 'an engine switch or task_move asked mid-turn: the old session\'s turn to end',
     limits: ['SWITCH_BACKGROUND_GRACE_MS', 'SWITCH_PENDING_MAX_MS'],
-    atEnd: 'background work its turn left: the switch runs and stops it, the new session is told; a turn or queued message: failed with the reason, the message kept, the session told',
+    atEnd: 'background work its turn left: the switch runs and stops it, the new session is told; a turn or queued message: a move runs over it (an open prompt after MOVE_PERSON_GRACE_MS) and the new session goes on from there, a switch fails with the reason, the message kept, the session told',
     restart: 'resumes (engine_switch on the task, deadline from its `at`)',
   },
   {

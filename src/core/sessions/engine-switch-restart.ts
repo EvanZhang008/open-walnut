@@ -30,6 +30,8 @@ export interface SwitchProgress {
   /** By destination: a piece whose set-up was asked for and not answered yet. */
   applying: Map<string, { kind: string; source: string; dest: string }>;
   start?: { session_id?: string; since: string };
+  /** The start failed, and the session it made could not be confirmed stopped. */
+  mayRun?: boolean;
 }
 
 export function newSwitchProgress(): SwitchProgress {
@@ -112,7 +114,7 @@ export function tookOver(rec: Pick<SessionRecord, 'engineSwitch' | 'resumedBySwi
  * of by the task. Null when all are stopped; else why
  * one may still run (then the switch must not run again: two CLIs would share the work).
  */
-export async function endUnconfirmedStarts(taskId: string, sw: EngineSwitchState, holding?: string): Promise<string | null> {
+export async function endUnconfirmedStarts(taskId: string, sw: EngineSwitchState, holding?: string, onLost?: (sid: string) => void): Promise<string | null> {
   const tracker = await import('../session-tracker.js');
   const { detachTaskSession } = await import('./task-session-claim.js');
   const { endReplacedSession } = await import('./replaced-session.js');
@@ -137,7 +139,8 @@ export async function endUnconfirmedStarts(taskId: string, sw: EngineSwitchState
     const rec = rows.find((r) => r.claudeSessionId === sid) ?? await tracker.getSessionByClaudeId(sid).catch(() => null);
     if (!rec) continue;
     try {
-      await endReplacedSession(rec, { taskId });
+      // Let go of on a lost host: it ends only once that host is back.
+      if ((await endReplacedSession(rec, { taskId })).hostLost) onLost?.(sid);
     } catch (err) {
       return err instanceof Error ? err.message : String(err);
     }

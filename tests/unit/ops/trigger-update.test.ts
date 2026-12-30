@@ -89,6 +89,28 @@ describe('trigger_update', () => {
     expect(s.calls[1].body).toEqual({ check: { run: 'bash new.sh', host: 'devbox', maxFiresPerDay: 288 } })
   })
 
+  it('a new host alone moves a trigger with no directory; one with a directory needs its new one', async () => {
+    const plain = trigger({ check: { run: 'mail --new', host: 'devbox' } })
+    const s = server(plain)
+    expect(await update({ id: 't1', host: 'cloud' }, s)).toMatchObject({ outcome: expect.stringContaining('it keeps the items it has seen') })
+    expect(s.calls[1].body).toEqual({ check: { run: 'mail --new', host: 'cloud' } })
+
+    await expect(update({ id: 't1', host: 'cloud' }, server(trigger()))).rejects.toThrow(/pass cwd too/)
+    const t = server(trigger())
+    await update({ id: 't1', host: 'local', cwd: '/here' }, t)
+    expect(t.calls[1].body).toMatchObject({ check: { host: '__local__', cwd: '/here' } })
+  })
+
+  it('a new host that did not get what it had seen says so, and never that it kept it', async () => {
+    for (const [memory, says] of [['lost', /may report old items once more/], ['later', /still on its way/]] as const) {
+      const s = server(trigger({ check: { run: 'mail --new', host: 'devbox' } }))
+      const call = async (m: string, p: string, b?: unknown) => ({ ...(await s.call(m, p, b)), ...(m === 'PATCH' ? { memory } : {}) })
+      const out = await update({ id: 't1', host: 'cloud' }, { ...s, call })
+      expect(String(out.outcome)).toMatch(says)
+      expect(String(out.outcome)).not.toContain('it keeps the items it has seen')
+    }
+  })
+
   it('a stopped trigger stays off and says how to start it', async () => {
     const s = server(trigger({ enabled: false, state: { consecutiveErrors: 5 } }))
     const out = await update({ id: 't1', timeoutSeconds: 90 }, s)

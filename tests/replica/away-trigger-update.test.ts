@@ -190,11 +190,13 @@ describe('what only the Mac decides', () => {
 
 describe('the patch and its arguments (trigger-update-patch.ts)', () => {
   it('each field trigger_update changes comes back as the same argument after the Mac\'s merge', () => {
-    const args = { every: 120_000, timeoutSeconds: 90, maxFiresPerDay: 5, prompt: 'New words.', description: 'New description.', name: 'New name', run: 'bash new.sh', cwd: '/elsewhere', watches: 'own' }
+    const args = { every: 120_000, timeoutSeconds: 90, maxFiresPerDay: 5, prompt: 'New words.', description: 'New description.', name: 'New name', run: 'bash new.sh', cwd: '/elsewhere', host: 'otherhost', watches: 'own' }
     expect(Object.keys(args).sort()).toEqual([...TRIGGER_UPDATE_FIELDS].sort())
     for (const [k, v] of Object.entries(args)) {
-      const after = withChanges(structuredClone(ROW), { [k]: v })!
-      expect(triggerUpdateArgsOf(ROW, after), k).toEqual({ [k]: v })
+      // A folder is a path on its host: a new host takes the new folder with it.
+      const change = k === 'host' ? { host: v, cwd: '/elsewhere' } : { [k]: v }
+      const after = withChanges(structuredClone(ROW), change)!
+      expect(triggerUpdateArgsOf(ROW, after), k).toEqual(change)
     }
   })
 })

@@ -14,7 +14,10 @@
  *  - work the finished turn left running (a detached command, an armed wakeup) holds it
  *    SWITCH_BACKGROUND_GRACE_MS from when it was first seen holding it; then the switch
  *    runs and stops that work, and the new session is told (BACKGROUND_CUT_NOTE);
- *  - a turn (or a queued message) still holding it SWITCH_PENDING_MAX_MS after the ask
+ *  - a move carries over what it stops, so it never fails for waiting: a prompt left unanswered
+ *    MOVE_PERSON_GRACE_MS, or a turn past SWITCH_PENDING_MAX_MS, is stopped and the new session goes on
+ *    from there; a wakeup alone does not hold it (left-running.ts);
+ *  - a turn (or a queued message) still holding a switch SWITCH_PENDING_MAX_MS after the ask
  *    fails it: `engine_switch.state = 'failed'` with the reason, its message kept for the
  *    user, and the task's session is told.
  * A pending switch that ends without a new session is told to the agent that asked (switch-asker.ts).
@@ -29,13 +32,17 @@ import { TurnEndWait, turnEndVerdict, type TurnEndVerdict, type TurnHold } from 
 
 export const SWITCH_BACKGROUND_GRACE_MS = 10 * 60_000;
 export const SWITCH_PENDING_MAX_MS = 2 * 60 * 60_000;
+/** A move a person asked for waits this long on a prompt open to them, then asks it again on the new host. Any other
+ *  asker's waits as background work does: a person may be reading the prompt, and knows of no move. */
+export const MOVE_PERSON_GRACE_MS = 30_000;
 const LIMITS = { backgroundGraceMs: SWITCH_BACKGROUND_GRACE_MS, maxMs: SWITCH_PENDING_MAX_MS };
+const moveLimits = (by: string | undefined) => ({ ...LIMITS, personGraceMs: by === 'human' ? MOVE_PERSON_GRACE_MS : SWITCH_BACKGROUND_GRACE_MS });
 
 export type PendingVerdict = TurnEndVerdict;
 
 /** What a pending switch does now, from what holds it and for how long. */
-export function pendingVerdict(input: { hold: TurnHold; askedAt: number; backgroundSince?: number; now: number }): PendingVerdict {
-  return turnEndVerdict({ ...input, limits: LIMITS });
+export function pendingVerdict(input: { hold: TurnHold; askedAt: number; backgroundSince?: number; personSince?: number; now: number; move?: { by?: string } }): PendingVerdict {
+  return turnEndVerdict({ ...input, limits: input.move ? moveLimits(input.move.by) : LIMITS });
 }
 
 let taskManagerMod: Promise<typeof import('../task-manager.js')> | null = null;
@@ -55,7 +62,7 @@ const waiter = new TurnEndWait<{ taskId: string }>({
   owner: true,
   asked: async (sid, { taskId }) => {
     const pending = await pendingOf(taskId, sid);
-    return pending ? { askedAt: Date.parse(pending.at) } : null;
+    return pending ? { askedAt: Date.parse(pending.at), limits: pending.move ? moveLimits(pending.by) : LIMITS } : null;
   },
   act: async (sid, { taskId }, verdict, hold) => {
     const pending = await pendingOf(taskId, sid);
@@ -67,7 +74,7 @@ const waiter = new TurnEndWait<{ taskId: string }>({
     const { runEngineSwitch } = await import('./engine-switch.js');
     // A session busy again parks it once more, and that calls watchPendingSwitch (engine-switch.ts execute).
     try {
-      await runEngineSwitch(taskId, pending, { overBackground: verdict === 'run-over-background' });
+      await runEngineSwitch(taskId, pending, { overBackground: verdict === 'run-over-background', now: verdict === 'run-over-turn' });
     } catch (err) {
       // Whoever cancelled or replaced it meanwhile told its asker (engine-switch.ts).
       if ((err as { code?: unknown }).code !== 'switch_cancelled') await tellSwitchFailed(taskId, pending, err);
@@ -86,8 +93,8 @@ export function watchedSwitchesForTest(): Map<string, string> {
 }
 
 /** The words a failed wait leaves on the task and tells its session. */
-export function expiredSwitchText(sw: Pick<EngineSwitchState, 'move' | 'to'>, hold: SwitchHold): string {
-  const what = sw.move ? `The move to ${sw.to.host ?? 'the other host'}` : `The switch to ${sw.to.engine}`;
+export function expiredSwitchText(sw: Pick<EngineSwitchState, 'to'>, hold: SwitchHold): string {
+  const what = `The switch to ${sw.to.engine}`;
   const why = hold === 'queue' ? 'a message queued for its session was still waiting to be delivered' : 'its session was still in a turn';
   return `${what} waited ${Math.round(SWITCH_PENDING_MAX_MS / 3_600_000)} hours and ${why}, so it did not run. `
     + 'The task stays on its current session. Ask for it again once the session is free.';
@@ -121,7 +128,7 @@ async function tellExpired(taskId: string, sw: EngineSwitchState, error: string)
   const kit = createEnvelopeKit();
   const text = kit.buildWalnutMessage({
     kind: 'notification',
-    attrs: { from: 'Walnut', 'about-task': taskId, outcome: sw.move ? 'move-expired' : 'switch-expired', note: 'automated Walnut status notice' },
+    attrs: { from: 'Walnut', 'about-task': taskId, outcome: 'switch-expired', note: 'automated Walnut status notice' },
     body: `${error} A status notice, not a request: nothing waits on an answer.`,
   });
   const rec = await getSessionByClaudeId(sw.from_session_id).catch(() => null);

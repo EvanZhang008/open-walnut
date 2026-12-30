@@ -52,7 +52,7 @@ const W = vi.hoisted(() => {
     failApply: false,
     nextSid: 0,
     /** What each session's owning daemon says of its CLI (replaced-session.ts ownerView); absent = no answer. */
-    owner: new Map<string, { alive: boolean; hold: 'turn' | 'background' | 'idle' }>(),
+    owner: new Map<string, { alive: boolean; hold: 'turn' | 'background' | 'idle'; asks?: boolean; wakeupOnly?: boolean }>(),
     /** Sessions whose stop the owner does not confirm. */
     stopRefused: new Set<string>(),
     /** For each start, the sessions stopped before it began. */
@@ -213,7 +213,7 @@ import { MOVE_HELD_REASON } from '../../../src/core/sessions/engine-switch-io.js
 import { __setHostProbeForTesting } from '../../../src/core/sessions/host-lost.js';
 import { writeHistoryCache, flushHistoryCacheWrites, readHistoryCache } from '../../../src/core/history-disk-cache.js';
 import { __setOwnerViewForTesting } from '../../../src/core/sessions/replaced-session.js';
-import { runEngineSwitch, isSwitching, movingFrom } from '../../../src/core/sessions/engine-switch.js';
+import { ASKED_PERSON_NOTE, MOVE_TURN_CUT_NOTE, runEngineSwitch, isSwitching, movingFrom } from '../../../src/core/sessions/engine-switch.js';
 import { _resetSwitchFlightForTesting } from '../../../src/core/sessions/switch-flight.js';
 import { markServerStopping, noteServerStopReason, resetServerStopping } from '../../../src/core/server-stopping.js';
 import { __setLinkWaitPollForTesting } from '../../../src/core/transfer/link-wait.js';
@@ -2656,6 +2656,137 @@ describe('task_move on a server that is not a Mac (a leader switch moved it to L
     } finally {
       __setHostLoadProberForTesting(null);
     }
+  }, 60_000);
+});
+
+describe('task_move takes along what was running', () => {
+  beforeEach(() => { __setHostProbeForTesting(async () => ({ reachable: true })); });
+  afterEach(() => { __setHostProbeForTesting(null); vi.restoreAllMocks(); });
+
+  /** The session runs a dev server its last turn started, with its command in the conversation. */
+  async function withDevServer(sid: string): Promise<void> {
+    W.history[sid] = [...W.history[sid]!, {
+      role: 'assistant', text: 'The dev server is up.', timestamp: new Date().toISOString(),
+      tools: [{ name: 'Bash', input: { command: 'npm run dev -- --port 5199', run_in_background: true }, toolUseId: 'toolu_dev', result: 'Command running in background' },
+        { name: 'ScheduleWakeup', input: { delaySeconds: 1200, prompt: 'look at the parser numbers again', reason: 'the run is slow' }, toolUseId: 'toolu_wake', result: 'ok' }],
+    }];
+    const { sessionRunner } = await import('../../../src/providers/claude-code-session.js');
+    vi.spyOn(sessionRunner, 'seesOutlivingWorkOf').mockReturnValue(true);
+    vi.spyOn(sessionRunner, 'getOrAttachLiveSession').mockImplementation(async (id: string) => (id === sid && !W.stops.includes(sid)
+      ? { backgroundTasksSnapshot: () => ({ tasks: [{ taskId: 'b1', status: 'running', isBackgrounded: true, taskType: 'local_bash', toolUseId: 'toolu_dev', description: 'Start the dev server' }, { taskId: 'b0', status: 'running', taskType: 'local_bash', toolUseId: 'toolu_front', description: 'The call its turn waits for' }, { taskId: 'b2', status: 'completed', description: 'Old build' }] }) } as never
+      : undefined));
+  }
+
+  it('a dev server and a wakeup: the new session is given both to start again, and the task says what stopped', async () => {
+    const { taskId, sid } = await taskInSharedCheckout();
+    W.owner.set(sid, { alive: true, hold: 'background' });
+    await withDevServer(sid);
+    const res = await requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test', when: 'now' });
+    expect(res.state).toBe('done');
+    const told = String(W.starts[0]!.message);
+    expect(told).toContain('npm run dev -- --port 5199');
+    expect(told).toContain('look at the parser numbers again');
+    expect(told).not.toContain('Old build');
+    expect(told).not.toContain('The call its turn waits for');
+    expect(res.moved!.join('\n')).toMatch(/Stopped on .*: Start the dev server; a wakeup due/);
+  }, 120_000);
+
+  it('when now: a running turn is stopped, the move goes at once and the new session goes on from there; a waiting move runs the same way', async () => {
+    const { taskId, sid } = await taskInSharedCheckout();
+    W.owner.set(sid, { alive: true, hold: 'turn' });
+    bus.subscribe('test-interrupt', (e) => { if ((e as { name?: string }).name === EventNames.SESSION_INTERRUPT) W.owner.set(sid, { alive: true, hold: 'idle' }); }, { global: true });
+    try {
+      const first = await requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'task-move' });
+      expect(first).toMatchObject({ state: 'pending', waitsFor: 'turn' });
+      expect(Date.parse(first.latestAt!)).toBeGreaterThan(Date.now() + 60 * 60_000);
+      const res = await requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'task-move', when: 'now' });
+      expect(res).toMatchObject({ state: 'done', switchId: first.switchId });
+      expect(String(W.starts[0]!.message)).toContain(MOVE_TURN_CUT_NOTE);
+      expect((await getSessionByClaudeId(sid))?.archived).toBe(true);
+    } finally { bus.unsubscribe('test-interrupt'); }
+  }, 120_000);
+
+  it('a session that asks for its own move now still waits: it cannot cut its own turn', async () => {
+    const { taskId, sid } = await taskInSharedCheckout();
+    W.owner.set(sid, { alive: true, hold: 'turn' });
+    expect(await requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'x', source: 'test', callerSid: sid, when: 'now' })).toMatchObject({ state: 'pending' });
+    expect(W.stops).toHaveLength(0);
+  }, 60_000);
+
+  it('a team told to move now: the member that asked still ends its own turn first', async () => {
+    const { taskId, sid } = await taskInSharedCheckout();
+    W.owner.set(sid, { alive: true, hold: 'turn' });
+    const asked = await requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'x', source: 'test', callerSid: sid });
+    expect((await getTask(taskId)).engine_switch?.by).toBe(`task:${taskId}`);
+    const { runLine } = await import('../../../src/core/sessions/engine-switch.js');
+    await runLine([{ taskId, switchId: asked.switchId! }], { now: true });
+    expect(W.stops).toHaveLength(0);
+    expect((await getTask(taskId)).engine_switch?.state).toBe('pending');
+  }, 60_000);
+
+  it('an armed wakeup beside a running agent team holds the move as the team does', async () => {
+    const { sid } = await taskInSharedCheckout();
+    W.owner.set(sid, { alive: true, hold: 'background', wakeupOnly: true });
+    const { turnHold } = await import('../../../src/core/sessions/turn-end-wait.js');
+    const { sessionRunner } = await import('../../../src/providers/claude-code-session.js');
+    const rec = (await getSessionByClaudeId(sid))!;
+    // Not seen by this server (after a restart): it may have a team.
+    expect(await turnHold(rec, { queue: false, owner: true, detail: true })).toBe('background');
+    vi.spyOn(sessionRunner, 'seesOutlivingWorkOf').mockReturnValue(true);
+    const work = vi.spyOn(sessionRunner, 'outlivingWorkOf').mockReturnValue(['team', 'wakeup']);
+    expect(await turnHold(rec, { queue: false, owner: true, detail: true })).toBe('background');
+    work.mockReturnValue(['wakeup']);
+    expect(await turnHold(rec, { queue: false, owner: true, detail: true })).toBe('wakeup');
+  }, 60_000);
+
+  it('a session stopped on a question: the move does not wait for the answer for good, and the new session is told to ask again', async () => {
+    const { taskId, sid } = await taskInSharedCheckout();
+    W.owner.set(sid, { alive: true, hold: 'turn', asks: true });
+    bus.subscribe('test-interrupt', (e) => { if ((e as { name?: string }).name === EventNames.SESSION_INTERRUPT) W.owner.set(sid, { alive: true, hold: 'idle' }); }, { global: true });
+    try {
+      expect(await requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test' })).toMatchObject({ state: 'pending', waitsFor: 'person' });
+      await runEngineSwitch(taskId, (await getTask(taskId)).engine_switch!, { now: true });
+      expect(String(W.starts[0]!.message)).toContain(ASKED_PERSON_NOTE);
+    } finally { bus.unsubscribe('test-interrupt'); }
+  }, 120_000);
+
+  it('a move that fails after it stopped them: the old session is told what was cut, and goes on', async () => {
+    const { taskId, sid } = await taskInSharedCheckout();
+    W.owner.set(sid, { alive: true, hold: 'background' });
+    await withDevServer(sid);
+    W.failStart = true;
+    await expect(requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'ui', when: 'now' })).rejects.toBeTruthy();
+    expect((await taskConversation(taskId))?.claudeSessionId).toBe(sid);
+    await vi.waitFor(async () => {
+      const rows = (await getStore()).queues[sid] ?? [];
+      expect(rows.map((r) => r.message).join('\n')).toContain('npm run dev -- --port 5199');
+    }, { timeout: 10_000, interval: 100 });
+  }, 120_000);
+
+  it('a failed start that may still run: the old session is not woken beside it', async () => {
+    const { taskId, sid } = await taskInSharedCheckout();
+    W.owner.set(sid, { alive: true, hold: 'background' });
+    await withDevServer(sid);
+    W.failStart = true;
+    const made = `moved-sid-${W.nextSid + 1}`;
+    W.stopRefused.add(made);
+    W.owner.set(made, { alive: true, hold: 'turn' });
+    await expect(requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'ui', when: 'now' })).rejects.toBeTruthy();
+    await new Promise((r) => { setTimeout(r, 1_500); });
+    const rows = (await getStore()).queues[sid] ?? [];
+    expect(rows.map((r) => r.message).join('\n')).not.toContain('npm run dev -- --port 5199');
+  }, 120_000);
+
+  it('a preview names what would stop and changes nothing', async () => {
+    const { taskId, sid } = await taskInSharedCheckout();
+    W.owner.set(sid, { alive: true, hold: 'turn' });
+    await withDevServer(sid);
+    const { movePreview } = await import('../../../src/core/sessions/left-running.js');
+    const p = await movePreview((await getSessionByClaudeId(sid))!, 'cloud');
+    expect(p).toMatchObject({ waitsFor: 'turn' });
+    expect(p.running.map((s) => s.kind)).toEqual(['turn', 'command', 'timer']);
+    expect((await getTask(taskId)).engine_switch).toBeUndefined();
+    expect(W.stops).toHaveLength(0);
   }, 60_000);
 });
 

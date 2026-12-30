@@ -358,7 +358,12 @@ function seedFinalError(r: { errorKind?: unknown; error?: unknown; message?: unk
 }
 
 /** A seed's end: what is still owed (a link cut, a timeout, a write that failed there), and the triggers the set's daemon refused for good. */
-export interface SeedOutcome { left: TriggerMemory[]; refused: string[] }
+export interface SeedOutcome {
+  left: TriggerMemory[];
+  refused: string[];
+  /** Triggers whose own, other memory there was kept instead of the one sent. */
+  kept?: string[];
+}
 
 /**
  * Hand the memory to the set's daemon (the link reaches it now), before its triggers are pushed there.
@@ -376,6 +381,7 @@ export async function seedTriggerMemory(link: MoveCheckLink, memory: readonly Tr
   if (!link.hasCapability(SEED_CAPABILITY)) throw new SeedRefusedForGood(`the set's Walnut server takes no trigger memory (no ${SEED_CAPABILITY})`)
   const left: TriggerMemory[] = []
   const refused: string[] = []
+  const kept: string[] = []
   for (let i = 0; i < memory.length; i++) {
     const m = memory[i]!
     let r: Record<string, unknown>
@@ -390,11 +396,12 @@ export async function seedTriggerMemory(link: MoveCheckLink, memory: readonly Tr
       return { left: [...left, ...memory.slice(i)], refused }
     }
     // `state_exists`: the set already keeps its own (an earlier move there): it is kept.
-    if (r.seeded === true || r.reason === 'state_exists') continue
+    if (r.seeded === true) continue
+    if (r.reason === 'state_exists') { kept.push(m.triggerId); continue }
     if (r.reason === 'write_failed') left.push(m)
     else refused.push(`trigger ${m.triggerId}: ${String(r.reason ?? 'no answer')}`)
   }
-  return { left, refused }
+  return { left, refused, ...(kept.length ? { kept } : {}) }
 }
 
 /** Stop this Walnut's follower on the shared daemon and see it off. Throws when it may still run. */

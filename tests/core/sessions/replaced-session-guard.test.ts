@@ -61,7 +61,7 @@ describe('one live session after a move or switch: every path goes through the o
     expect(src).not.toMatch(/LIVE\.has\(old\.process_status\)/);
     // A switch or move judges the old session's turn by its owner too.
     // (Its queue holds it too, unless the switch's queued messages ride with it: queueRides.)
-    expect(src).toMatch(/turnHold\(rec, \{ queue: opts\.queue \?\? true, owner: true \}\)/);
+    expect(src).toMatch(/turnHold\(rec, \{ queue: opts\.queue \?\? true, owner: true, \.\.\.\(opts\.detail \? \{ detail: true \} : \{\}\) \}\)/);
     const watch = fs.readFileSync(path.join(SRC, 'core/sessions/engine-switch-watch.ts'), 'utf8');
     expect(watch).toMatch(/owner: true,/);
   });
@@ -163,7 +163,7 @@ describe('ownerView reads the owning daemon, and an error answer is no answer', 
     ['the daemon does not hold it', { ok: true, snapshotAvailable: false }, { alive: false, hold: 'idle' }],
     ['dead', { ok: true, exists: true, alive: false }, { alive: false, hold: 'idle' }],
     ['mid-turn', { ok: true, exists: true, alive: true, snapshot: { cliState: 'running' } }, { alive: true, hold: 'turn' }],
-    ['a prompt waits on the person', { ok: true, exists: true, alive: true, snapshot: { cliState: 'waiting' } }, { alive: true, hold: 'turn' }],
+    ['a prompt waits on the person', { ok: true, exists: true, alive: true, snapshot: { cliState: 'waiting' } }, { alive: true, hold: 'turn', asks: true }],
     ['between turns, a detached command running', { ok: true, exists: true, alive: true, snapshot: { cliState: 'idle', detachedBgCount: 1 } }, { alive: true, hold: 'background' }],
     ['idle', { ok: true, exists: true, alive: true, snapshot: { cliState: 'idle' } }, { alive: true, hold: 'idle' }],
   ])('%s', async (_name, reply, want) => {

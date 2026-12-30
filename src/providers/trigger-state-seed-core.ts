@@ -7,7 +7,8 @@
  * hands it here BEFORE it pushes the set, so the first configure arms the trigger with
  * that state (readTriggerState reads this Walnut's own file first).
  *
- * The state is written only into a place nothing holds: never over an existing file,
+ * The state is written only into a place nothing holds: never over another file (only over an earlier
+ * copy of the same memory, same epoch and no later seq, which a trigger moved away left behind),
  * never for a trigger this daemon arms, drains, runs, delivers or has configured. Every
  * refusal is an ok reply `{seeded: false, reason}`, so the caller moves on. A second
  * seed of the same state (a reply lost in a swap) finds its own file and answers
@@ -105,7 +106,7 @@ export function checkSeedLive(f: SeedLiveFacts): { ok: true } | TriggerStateSeed
  * strict parser, and its digest proven equal to the one sent. Pure.
  */
 export function validateSeedState(state: unknown, digest: unknown):
-  { ok: true; text: string; digest: string; seq: number; seenCount: number } | TriggerStateSeedRefused {
+  { ok: true; text: string; digest: string; epoch?: string; seq: number; seenCount: number } | TriggerStateSeedRefused {
   let raw: string;
   try {
     raw = JSON.stringify(state) ?? '';
@@ -120,7 +121,7 @@ export function validateSeedState(state: unknown, digest: unknown):
   }
   const own = triggerStateDigest(parsed.state);
   if (typeof digest !== 'string' || digest !== own) return refuse('digest_mismatch');
-  return { ok: true, text: JSON.stringify(parsed.state), digest: own, seq: parsed.state.seq, seenCount: Object.keys(parsed.state.seen).length };
+  return { ok: true, text: JSON.stringify(parsed.state), digest: own, epoch: parsed.state.epoch, seq: parsed.state.seq, seenCount: Object.keys(parsed.state.seen).length };
 }
 
 /**
@@ -149,7 +150,10 @@ export function seedTriggerState(deps: TriggerStateSeedDeps): TriggerStateSeedRe
     const read = readFileBounded(fs, file, TRIGGER_STATE_SNAPSHOT_MAX_BYTES);
     const there = read.kind === 'ok' ? parseSnapshotState(read.bytes) : null;
     if (there && 'ok' in there && triggerStateDigest(there.state) === valid.digest) return { ...done, already: true };
-    return refuse('state_exists', 'a state file is already there; it is never overwritten');
+    // An earlier copy of this same memory (a trigger moved away from this host and back): the one sent went on
+    // from it, and nothing here holds the trigger (checkSeedLive), so the copy is out of date.
+    const older = there && 'ok' in there && !!valid.epoch && there.state.epoch === valid.epoch && there.state.seq <= valid.seq;
+    if (!older) return refuse('state_exists', 'another state file is already there; it is never overwritten');
   }
   const tmp = `${file}.seed-${deps.tempTag}.tmp`;
   try {

@@ -91,9 +91,18 @@ describe('seedTriggerState', () => {
     expect(seedTriggerState(deps())).toMatchObject({ seeded: true })
     const before = fs.readFileSync(fileOf(TID), 'utf-8')
     expect(seedTriggerState(deps())).toMatchObject({ seeded: true, already: true })
-    const other = { ...goodState(), seq: 99 }
+    const other = { ...goodState(), epoch: 'epoch-other', seq: 99 }
     expect(seedTriggerState(deps({ state: other, digest: digestOf(other) }))).toMatchObject({ seeded: false, reason: 'state_exists' })
     expect(fs.readFileSync(fileOf(TID), 'utf-8')).toBe(before)
+  })
+
+  it('replaces an earlier copy of the same memory (moved away and back), never a later one', () => {
+    expect(seedTriggerState(deps())).toMatchObject({ seeded: true })
+    const later = { ...goodState(), seq: 8, seen: { ...goodState().seen, 'uid-3': 3_000 } }
+    expect(seedTriggerState(deps({ state: later, digest: digestOf(later) }))).toMatchObject({ seeded: true, seq: 8, seenCount: 3 })
+    expect(JSON.parse(fs.readFileSync(fileOf(TID), 'utf-8'))).toEqual(later)
+    expect(seedTriggerState(deps())).toMatchObject({ seeded: false, reason: 'state_exists' })
+    expect(JSON.parse(fs.readFileSync(fileOf(TID), 'utf-8'))).toEqual(later)
   })
 
   it('never writes through a symlink, even one to nothing', () => {

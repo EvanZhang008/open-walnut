@@ -175,7 +175,9 @@ export async function compileTriggersForHost(
   const checkHosts = aliases.includes('__local__') ? [...aliases, ...await (await import('../hosts/this-machine-row.js')).ownRowsNow()] : aliases;
   // As stored: a recompute here would move a slot that is due right now past the
   // timer about to run it (or past the daemon about to be handed it).
-  const jobs = await service.list({ includeDisabled: true, recompute: false });
+  // One on its way to another host is armed on neither until its memory is there (trigger-host-move.ts).
+  const { heldForMove } = await import('./trigger-host-move.js');
+  const jobs = (await service.list({ includeDisabled: true, recompute: false })).filter((j) => !heldForMove(j.id));
   // Clock routines whose work runs on this host (clock-routine-v1). Placement
   // writes the handover under the cron lock BEFORE this set goes out.
   // Only the Mac hands clocks out; any other server pushes its checks alone.

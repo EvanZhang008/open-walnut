@@ -898,6 +898,8 @@ export class AcpSession {
   get outlivingWork(): OutlivingSource[] {
     return this._active && !this._turnActive && this._backgroundWork.length > 0 ? ['background'] : []
   }
+  /** The commands its last turn left running, as Codex names them. */
+  get backgroundCommands(): string[] { return this._backgroundWork.map((t) => t.command).filter(Boolean) }
   get hasPendingPermission(): boolean { return this._pendingPermissions.size > 0 }
   /** A record write of its cursor or turn state is chained and not done (host-resume.ts: not at rest yet). */
   get cursorCommitting(): boolean { return this._cursorPending > 0 }

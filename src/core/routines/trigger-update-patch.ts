@@ -20,7 +20,7 @@ import { TextEditError, appendText, applyTextEdits, type TextEdit } from '../../
  * which lost the trigger's id and what it had seen).
  */
 export const TRIGGER_UPDATE_FIELDS = [
-  'every', 'timeoutSeconds', 'maxFiresPerDay', 'prompt', 'description', 'name', 'run', 'cwd', 'watches',
+  'every', 'timeoutSeconds', 'maxFiresPerDay', 'prompt', 'description', 'name', 'run', 'cwd', 'host', 'watches',
 ] as const
 
 export type TriggerUpdateField = (typeof TRIGGER_UPDATE_FIELDS)[number]
@@ -64,7 +64,7 @@ export function buildTriggerUpdatePatch(current: TriggerJobLike, input: Record<s
   if (given.length === 0) {
     throw new Error(`nothing to change: pass at least one of ${[...TRIGGER_UPDATE_FIELDS, ...TRIGGER_PROMPT_PART_FIELDS].join(', ')}`)
   }
-  if (current.check?.template && (args.run !== undefined || args.cwd !== undefined)) {
+  if (current.check?.template && (args.run !== undefined || args.cwd !== undefined || args.host !== undefined)) {
     throw new Error(`${id} is built from a plugin template, so Walnut writes its command; change its other fields here`)
   }
   const patch: Record<string, unknown> = {}
@@ -92,11 +92,21 @@ export function buildTriggerUpdatePatch(current: TriggerJobLike, input: Record<s
     const executor = current.executor ?? { type: 'session', config: {} }
     patch.executor = { ...executor, config: { ...(executor.config ?? {}), prompt: String(args.prompt) } }
   }
-  const checkFields = (['run', 'cwd', 'timeoutSeconds', 'maxFiresPerDay'] as const).filter((f) => args[f] !== undefined)
+  const checkFields = (['run', 'cwd', 'host', 'timeoutSeconds', 'maxFiresPerDay'] as const).filter((f) => args[f] !== undefined)
   if (checkFields.length > 0) {
     const check: Record<string, unknown> = { ...current.check }
     for (const f of checkFields) check[f] = f === 'run' ? String(args.run).trim() : args[f]
     if (check.run === '') throw new Error('run cannot be blank: the shell command that decides whether to fire')
+    if (args.host !== undefined) {
+      const host = String(args.host).trim()
+      if (!host) throw new Error('host cannot be blank: a host alias, or "local" for the main machine')
+      check.host = host === 'local' ? '__local__' : host
+      // Its folder is a path on the host it leaves: never taken to the new one by guess.
+      const was = current.check;
+      if (was?.cwd && args.cwd === undefined && check.host !== (was.host || '__local__')) {
+        throw new Error(`${id} runs in ${was.cwd} on its present host: pass cwd too, its folder on ${host} ("" = none)`)
+      }
+    }
     if (check.cwd === '') delete check.cwd
     patch.check = check
   }
@@ -154,6 +164,7 @@ export function triggerUpdateArgsOf(before: TriggerJobLike, after: TriggerJobLik
   if (typeof a.maxFiresPerDay === 'number' && a.maxFiresPerDay !== b.maxFiresPerDay) out.maxFiresPerDay = a.maxFiresPerDay
   if (text(a.run).trim() !== text(b.run).trim()) out.run = text(a.run).trim()
   if (text(a.cwd) !== text(b.cwd)) out.cwd = text(a.cwd)
+  if ((text(a.host) || '__local__') !== (text(b.host) || '__local__')) out.host = text(a.host) || '__local__'
   if (promptOf(after) && promptOf(after) !== promptOf(before)) out.prompt = promptOf(after)
   if (text(after.description) && text(after.description) !== text(before.description)) out.description = text(after.description)
   if (text(after.name) && text(after.name) !== text(before.name)) out.name = text(after.name)

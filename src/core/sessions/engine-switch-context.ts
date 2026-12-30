@@ -134,6 +134,31 @@ async function readTranscriptBytes(record: SessionRecord, host: string): Promise
   return bytes ? { path: found.path, bytes } : null;
 }
 
+/**
+ * The words of tool calls the active context no longer holds (a compaction dropped them), by id, from the
+ * session's whole transcript: a background command's text, a background subagent's prompt.
+ */
+export async function toolWords(record: SessionRecord, ids: readonly string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (engineCaps(record.engine).historySource === 'acp-journal') return out;
+  const read = await readTranscriptBytes(record, readHostOf(record) ?? '__local__');
+  for (const id of read ? ids : []) {
+    for (let from = read!.bytes.indexOf(id); from >= 0; from = read!.bytes.indexOf(id, from + id.length)) {
+      const start = read!.bytes.lastIndexOf(10, from) + 1;
+      const end = read!.bytes.indexOf(10, from);
+      const line = read!.bytes.subarray(start, end < 0 ? undefined : end).toString('utf8');
+      let row: { message?: { content?: unknown } };
+      try { noteTranscriptLinesParsed(1); row = JSON.parse(line); } catch { continue; }
+      const blocks = Array.isArray(row?.message?.content) ? row.message.content as Array<{ type?: string; id?: string; input?: Record<string, unknown> }> : [];
+      const words = blocks.find((b) => b?.type === 'tool_use' && b.id === id)?.input;
+      const text = words?.command ?? words?.prompt;
+      if (typeof text === 'string') { out.set(id, text); break; }
+    }
+    await tick();
+  }
+  return out;
+}
+
 async function readClaudeChain(record: SessionRecord): Promise<ActiveContext | null> {
   // A read through hosts/link.ts: the row's own name (session-row-owner.ts readHostOf).
   const host = readHostOf(record) ?? '__local__';

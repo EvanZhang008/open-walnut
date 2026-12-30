@@ -84,9 +84,10 @@ export async function findTriggerDaemon(host: string): Promise<TriggerDaemon | n
   }
 }
 
-/** Normalize a host value from user/agent input. */
+/** Normalize a host value from user/agent input: `local` is the main machine, as every op takes it. */
 export function triggerHost(raw: unknown): string {
-  return typeof raw === 'string' && raw.trim() ? raw.trim() : '__local__';
+  const host = typeof raw === 'string' ? raw.trim() : '';
+  return host && host !== 'local' ? host : '__local__';
 }
 
 /**

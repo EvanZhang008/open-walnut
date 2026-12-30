@@ -39,27 +39,37 @@ const runner = () => (runnerMod ??= import('../../providers/claude-code-session.
 export const TURN_END_SETTLE_MS = 3_000;
 const QUEUE_POLL_MS = 5_000;
 
-/** What holds a wait back now; `free` lets it act. */
-export type TurnHold = 'free' | 'queue' | 'turn' | 'background';
-export type TurnEndVerdict = 'wait' | 'run' | 'run-over-background' | 'expire';
+/**
+ * What holds a wait back now; `free` lets it act. Only a reader that asks for detail (a move) is told
+ * `person`, a turn that waits for a person's answer and so never ends by itself (else it reads `turn`),
+ * and `wakeup`, a finished turn with nothing running but an armed wakeup (else it reads `background`).
+ */
+export type TurnHold = 'free' | 'queue' | 'turn' | 'background' | 'person' | 'wakeup';
+/** `run-over-turn`: act although a turn or a queued message still holds it, which the act then stops or takes along. */
+export type TurnEndVerdict = 'wait' | 'run' | 'run-over-background' | 'run-over-turn' | 'expire';
 
 export interface TurnEndLimits {
   /** How long work the finished turn left running may hold the wait. */
   backgroundGraceMs: number;
   /** How long anything may hold it, from the ask. */
   maxMs: number;
+  /** A wait that carries over what it stops (a move): a turn that waits for a person holds it this long, an armed
+   *  wakeup not at all, and at `maxMs` it runs over the turn instead of failing. Unset: none of these. */
+  personGraceMs?: number;
 }
 
 /** What a wait does now, from what holds it and for how long. */
-export function turnEndVerdict(input: { hold: TurnHold; askedAt: number; backgroundSince?: number; now: number; limits: TurnEndLimits }): TurnEndVerdict {
+export function turnEndVerdict(input: { hold: TurnHold; askedAt: number; backgroundSince?: number; personSince?: number; now: number; limits: TurnEndLimits }): TurnEndVerdict {
   const { hold, askedAt, now, limits } = input;
-  if (hold === 'free') return 'run';
+  if (hold === 'free' || hold === 'wakeup') return 'run';
   const overdue = !(now - askedAt < limits.maxMs); // an unreadable time counts as overdue
   if (hold === 'background') {
     const since = input.backgroundSince ?? now;
     return overdue || now - since >= limits.backgroundGraceMs ? 'run-over-background' : 'wait';
   }
-  return overdue ? 'expire' : 'wait';
+  if (limits.personGraceMs === undefined) return overdue ? 'expire' : 'wait';
+  if (hold === 'person' && now - (input.personSince ?? now) >= limits.personGraceMs) return 'run-over-turn';
+  return overdue ? 'run-over-turn' : 'wait';
 }
 
 /**
@@ -67,10 +77,11 @@ export function turnEndVerdict(input: { hold: TurnHold; askedAt: number; backgro
  * `owner`: the session's daemon is asked whenever the record says no turn runs, or says one runs
  * and the daemon has no live CLI of it (replaced-session.ts: a record can say `stopped` over a CLI
  * that is mid-turn). A switch or a move asks so; no answer keeps the record's word.
+ * `detail`: tell `person` and `wakeup` apart (TurnHold).
  */
 export async function turnHold(
   rec: Pick<SessionRecord, 'claudeSessionId' | 'process_status'> & Partial<Pick<SessionRecord, 'host' | 'engine'>>,
-  opts: { queue: boolean; owner?: boolean },
+  opts: { queue: boolean; owner?: boolean; detail?: boolean },
 ): Promise<TurnHold> {
   // A session a retrier works on is mid-work even between turns (sessions/turn-run.ts midWork): the
   // context recovery compacts and resends after "Prompt is too long" (2026-11-06), the safeguard
@@ -82,19 +93,35 @@ export async function turnHold(
     const rows = (await getStore().catch(() => null))?.queues[rec.claudeSessionId] ?? [];
     if (rows.some((r) => r.status === 'pending' || r.status === 'processing')) return 'queue';
   }
+  let nothingOfItsOwn = false;
   if (opts.owner) {
     const { ownerView } = await import('./replaced-session.js');
     const view = await ownerView(rec);
     if (view && !view.alive) return 'free';
+    if (opts.detail && view?.asks) return 'person';
+    if (opts.detail && view?.hold !== 'turn' && (view?.wakeupOnly || view?.hold === 'idle')) {
+      // Its host's snapshot knows no agent team; only the runner does.
+      // One it does not hold yet (after a restart) is attached first; still not seen, it may have a team: unknown is never none.
+      const { liveNow } = await import('./left-running.js');
+      const team = await runner().then(async ({ sessionRunner: r }) => {
+        if (!r.seesOutlivingWorkOf(rec.claudeSessionId)) await liveNow(rec, { attach: true });
+        return !r.seesOutlivingWorkOf(rec.claudeSessionId) || r.outlivingWorkOf(rec.claudeSessionId).includes('team');
+      }).catch(() => true);
+      if (view.wakeupOnly && !team) return 'wakeup';
+      nothingOfItsOwn = !team;
+    }
     if (view && rec.process_status !== 'running') return view.hold === 'idle' ? 'free' : view.hold;
   }
   if (rec.process_status !== 'running') return 'free';
   try {
     const { sessionRunner } = await runner();
+    if (opts.detail && sessionRunner.findAcpSession(rec.claudeSessionId)?.hasPendingPermission) return 'person';
     // Background work counts only once the model's turn is over: a turn that started a
     // background command and keeps working is still a turn.
     if (sessionRunner.isInTurn(rec.claudeSessionId) !== false) return 'turn';
-    return sessionRunner.hasWorkOutlivingTurn(rec.claudeSessionId) ? 'background' : 'turn';
+    if (!sessionRunner.hasWorkOutlivingTurn(rec.claudeSessionId)) return 'turn';
+    // Its Walnut subagents run in sessions of their own and go on without it: they hold no move.
+    return opts.detail && nothingOfItsOwn ? 'free' : 'background';
   } catch {
     return 'turn';
   }
@@ -113,8 +140,8 @@ export interface TurnEndWaitSpec<T> {
    *  (a notice just queued) looks first after this long, so an idle moment before that turn
    *  is never read as its end. */
   firstLookMs?: number;
-  /** Still wanted? Its ask time when so, null to drop the wait. Read before every look. */
-  asked(sessionId: string, data: T): Promise<{ askedAt: number } | null>;
+  /** Still wanted? Its ask time when so (and limits of its own), null to drop the wait. Read before every look. */
+  asked(sessionId: string, data: T): Promise<{ askedAt: number; limits?: TurnEndLimits } | null>;
   /** Extra reasons to hold (a notice not read yet): read after turnHold says free. */
   holdsToo?(sessionId: string, data: T): Promise<boolean>;
   /** The wait is over: act on the verdict. Errors are logged; the wait is gone either way. */
@@ -124,6 +151,7 @@ export interface TurnEndWaitSpec<T> {
 interface Entry<T> {
   data: T;
   backgroundSince?: number;
+  personSince?: number;
   /** Cancels the look due next; unset while none is. */
   cancelLook?: () => void;
   /** Ends the promise `settled()` holds for a look due within a settle (set with `cancelLook`). */
@@ -257,11 +285,14 @@ export class TurnEndWait<T> {
       if (!asked) { this.drop(sessionId, e); return; }
       const { getSessionByClaudeId } = await tracker();
       const rec = await getSessionByClaudeId(sessionId).catch(() => null);
-      let hold: TurnHold = rec ? await turnHold(rec, { queue: this.spec.queue, ...(this.spec.owner ? { owner: true } : {}) }) : 'free';
+      const limits = this.limitsOverride ?? asked.limits ?? this.spec.limits;
+      const detail = limits.personGraceMs !== undefined;
+      let hold: TurnHold = rec ? await turnHold(rec, { queue: this.spec.queue, ...(this.spec.owner ? { owner: true } : {}), ...(detail ? { detail } : {}) }) : 'free';
       if (hold === 'free' && this.spec.holdsToo && await this.spec.holdsToo(sessionId, e.data)) hold = 'queue';
       const now = Date.now();
       if (hold === 'background') e.backgroundSince ??= now; else e.backgroundSince = undefined;
-      const verdict = turnEndVerdict({ hold, askedAt: asked.askedAt, backgroundSince: e.backgroundSince, now, limits: this.limitsOverride ?? this.spec.limits });
+      if (hold === 'person') e.personSince ??= now; else e.personSince = undefined;
+      const verdict = turnEndVerdict({ hold, askedAt: asked.askedAt, backgroundSince: e.backgroundSince, personSince: e.personSince, now, limits });
       // Cancelled or replaced while this look read: the newer wait decides.
       if (this.entries.get(sessionId) !== e) return;
       // A queued message turns into a turn within seconds: look again sooner.

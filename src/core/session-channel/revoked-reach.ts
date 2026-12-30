@@ -193,6 +193,7 @@ export const REVOKED_REACH: Readonly<Record<string, Reach>> = {
     host_load secret_list workspace_providers`), 'op:'),
   ...rows(READ_HERE, words(`host_list host_get host_profile_get`), 'op:'),
   'op:trigger_create': stays('a trigger aimed at it', 'kept here only: its push to the host is refused (copy:pushTriggers), so nothing is armed there'),
+  'op:trigger_update': stays('a trigger moved to it', 'kept here only: its push to the host is refused (copy:pushTriggers) and so is what it has seen (cmd:triggers.state.seed), so nothing is armed there'),
   ...rows(NOT_A_MACHINE, words(`topic_create topic_members router_create`), 'op:'),
 }
 

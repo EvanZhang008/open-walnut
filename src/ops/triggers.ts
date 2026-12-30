@@ -602,7 +602,6 @@ export const TRIGGER_UPDATE_NOT_EDITABLE: Record<string, string> = {
   template: 'a template trigger is built from its params; arm a new one for other params',
   params: 'a template trigger is built from its params; arm a new one for other params',
   session: 'the task it wakes is the trigger\'s owner; arm one on the other task',
-  host: 'the host runs the check and keeps its seen items; a trigger on another host is a new trigger',
   wait: 'parking is the task\'s, not the trigger\'s: task_update phase=WAITING',
   wait_until: 'the clock is the task\'s: task_update wait_until',
   id: 'the id is what an update keeps',
@@ -616,7 +615,7 @@ type TriggerJob = NonNullable<RoutineJobBody['job']> & {
 
 const UPDATE_LABELS: Record<TriggerUpdateField, string> = {
   every: 'interval', timeoutSeconds: 'time limit', maxFiresPerDay: 'fire budget', prompt: 'prompt',
-  description: 'description', name: 'name', run: 'command', cwd: 'directory', watches: 'what it watches',
+  description: 'description', name: 'name', run: 'command', cwd: 'directory', host: 'host', watches: 'what it watches',
 }
 
 defineOp({
@@ -624,7 +623,7 @@ defineOp({
   title: 'Change a Walnut trigger in place',
   description:
     'Change a trigger without deleting it: its interval, time limit, fire budget, prompt, description, name, '
-    + 'command or directory. It keeps its id, the items it has seen and the script\'s cursor, so nothing it '
+    + 'command, directory or the host that runs it. It keeps its id, the items it has seen and the script\'s cursor, so nothing it '
     + 'already delivered fires again, and the host runs the new settings from its next check. Pass the id and '
     + 'only the fields to change. Use it whenever a trigger needs a fix: a check killed at its time limit '
     + '(raise timeoutSeconds), a source that needs a slower or faster poll, a fire budget that holds fires back, '
@@ -652,6 +651,8 @@ defineOp({
     name: z.string().min(1).optional().describe('New short label'),
     run: z.string().min(1).optional().describe('New shell command for the check (try it with trigger_test first)'),
     cwd: z.string().optional().describe('New working directory for the check; "" = none'),
+    host: z.string().min(1).optional().describe('Run the check on this host from now on (a host alias, or "local" for the main machine), for work that moved: '
+      + 'what it has seen goes along. Its script must work there (trigger_test with host first), and a check with a cwd needs its cwd there too'),
     watches: z.enum(['own', 'outside']).optional().describe('"own" = it watches your own work (a build, test run, CI run, deploy '
       + 'or land of your change): it never parks the task nor keeps it parked. "outside" = it watches something outside '
       + 'the task again. A watch of the user\'s ask or a letter is set once, at trigger_create'),
@@ -670,6 +671,8 @@ defineOp({
     const away = awayAnswer(answer)
     if (away) return away
     const updated = (answer as { job?: TriggerJob } | undefined)?.job ?? current
+    // A changed host: whether what it has seen went along (routines-core.ts patchRoutine).
+    const memory = (answer as { memory?: string } | undefined)?.memory
     const state = triggerRunState(updated)
     const name = updated.name ?? current.name ?? id
     const changed = given.map((f) => UPDATE_LABELS[f]).join(', ')
@@ -692,8 +695,10 @@ defineOp({
         ...(updated.schedule?.everyMs ? { every: everyLabel(updated.schedule.everyMs) } : {}),
         timeLimit: updated.check?.timeoutSeconds ?? TIME_LIMIT_DEFAULT_S,
       },
-      `Updated "${name}" in place (${changed}). Same id; it keeps the items it has seen and the script's cursor, `
-        + `so nothing it already delivered fires again.${state === 'armed' ? ' The host uses the new settings from its next check.' : ''}${off}`,
+      `Updated "${name}" in place (${changed}). Same id; ${memory === 'lost'
+        ? `what it had seen on its old host did not come along, so its first run on the new one may report old items once more.`
+        : memory === 'later' ? 'what it has seen is still on its way from the old host, and it starts on the new one once it is there (without it when it cannot come: its first run may then report old items once more).'
+          : 'it keeps the items it has seen and the script\'s cursor, so nothing it already delivered fires again.'}${state === 'armed' ? ' The host uses the new settings from its next check.' : ''}${off}`,
       `${testIt}Tell the user in one line what changed. See its next check with trigger_list.`,
     )
   },

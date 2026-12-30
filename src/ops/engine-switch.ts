@@ -86,7 +86,8 @@ defineOp({
     + '(commits no remote has, uncommitted and untracked files), the task directory\'s own files (drafts, plans, notes), and, when the session ran in a shared checkout '
     + 'outside the task directory, only the files that session itself changed there. The target host\'s Walnut server sets each repository up (a `--shared` clone of a checkout it '
     + 'already has, else a clone of the remote, then the commits, the changes and the untracked files); anything it could not set up becomes the new session\'s first steps. '
-    + 'The old host\'s copies stay as they are. While the session is in a turn (an agent moving itself), the move waits for that turn to end (state pending). '
+    + 'The old host\'s copies stay as they are. While the session is in a turn (an agent moving itself), the move waits for that turn to end (state pending), two hours at most, then runs over it; `when: "now"` stops the turn and moves at once, and the new session goes on from there. '
+    + 'What ran in the background there (a dev server, a test run, an armed wakeup) stops, and a trigger\'s check script stays on the old host: the new session is given each one to start or move; `preview: true` names them first and moves nothing. '
     + '`team: true` moves every open task under it too, one after another. Starts need no subtask budget: a move replaces a session, it adds none. '
     + 'Use it when the user asks to move work to another machine, or when a host is overloaded (host_load says which). A task in an isolated workspace moves too: the workspace rides whole and the task no longer runs in it (it stays on the old host as it was). '
     + 'NEVER move a task to run ONE step elsewhere (UI tests on clouddev, an iOS build on a Mac): call subagent_run with `host` instead, which runs that step there in a copy of the work and brings its answer and files back into this turn.',
@@ -97,6 +98,8 @@ defineOp({
     engine: z.enum(SESSION_ENGINE_IDS).optional().describe('Engine on the new host; default the task\'s own'),
     model: z.string().min(1).optional().describe('Model for the new session; default the engine\'s'),
     team: z.boolean().optional().describe('Move every open task under this one too'),
+    when: z.enum(['now', 'turn_end']).optional().describe('"now": stop its running turn and move at once (a move that already waits runs now). Default "turn_end". Your own session always waits for your turn'),
+    preview: z.boolean().optional().describe('Only say what would stop or stay behind, and what holds the move; nothing moves'),
     user_request: z.string().optional().describe('The user\'s words asking for the move, quoted (recorded with it)'),
     reason: z.string().max(200).optional().describe('Why, in a few words ("to run browser tests"): the session shows who asked and why, so the user never reads it as their own doing'),
     check_only: z.boolean().optional().describe('Move nothing: answer what the move would meet there. `blockers` refuse it (host away, engine missing or signed out, disk full), `warnings` do not (busy, or what that host lacks of the task\'s MCP servers, instructions, hooks, plugins, skills and tools: `gaps`), `unknown` could not be read'),
@@ -121,8 +124,13 @@ function moveOutcome(body: unknown): unknown {
   }
   const where = String(b.host ?? 'the new host') === '__local__' ? thisMachine(answerPlatform()) : String(b.host ?? 'the new host');
   const team = Array.isArray(b.team) && b.team.length ? ` ${b.team.length} task(s) under it follow, one after another.` : '';
+  if (b.state === 'preview') {
+    const lines = Array.isArray(b.running) ? (b.running as Array<{ words?: unknown }>).map((r) => `${String(r.words)}.`) : [];
+    return withOutcome(b, `Nothing moved. A move of task ${id} to ${where} ${b.waitsFor ? `would wait first (${String(b.waitsFor)})` : 'would run at once'}. ${lines.length ? lines.join(' ') : 'Nothing of it runs in the background, and no trigger of it is checked there.'}`,
+      `task_move with the same id and host, without preview, moves it.`);
+  }
   if (b.state === 'pending') {
-    return withOutcome(b, `The move of task ${id} to ${where} waits for its running turn to end; then it runs by itself.${team}`,
+    return withOutcome(b, `The move of task ${id} to ${where} waits for ${b.waitsFor === 'background' ? 'the background work its last turn left (10 minutes at most)' : b.waitsFor === 'person' ? 'an answer to its open prompt (10 minutes at most; half a minute when a person asked for the move), then asks it again there' : 'its running turn to end'}; then it runs by itself.${team}`,
       `walnut tools call task_sessions '{"id":"${id}"}' to see it land.`);
   }
   if (b.state === 'moving' || b.state === 'switching') {
