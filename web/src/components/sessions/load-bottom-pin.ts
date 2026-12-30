@@ -4,8 +4,9 @@
  * its end before the first paint (the history's second phase, images, lazy row heights, panels
  * beside it): scrollTop stays where it was (overflow-anchor: none), so the view rides up mid history
  * until the debounced follow catches it. While the load has not settled and
- * nobody has touched the box, the pin puts it at its bottom every frame. It stops once the load
- * settles, and for good the moment the reader scrolls (his intent wins).
+ * nobody has touched the box, the pin puts it at its bottom every frame, and in the frame that draws a
+ * row anew (late-rows.ts), so what grew is not painted with the end a frame behind. It stops once the
+ * load settles, and for good the moment the reader scrolls (the reader's intent wins).
  *
  * Its frames read the box's height. One read while a page switch is in flight lays the page out
  * before the frame that draws the switch (on a heavy page, Org > Home: the leaving Org
@@ -21,6 +22,7 @@
  * loads would let a frame of its growth show.
  */
 import { switchInFlight } from '@/utils/press-served';
+import { NO_FRAME_MS, whenRowsChange } from './late-rows';
 import { READER_SCROLL_EVENT } from './phone-session-layer';
 
 /** The longest a pin runs: a load that never settles is left to the other follow paths. */
@@ -53,7 +55,7 @@ export interface BottomPinArgs {
 }
 
 /**
- * Pins the box to its bottom each frame while its load settles; returns the stop.
+ * Pins the box to its bottom each frame, and as its rows change, while its load settles; returns the stop.
  *
  * The pin answers to input on the box, not to whether the chat thinks it is at the bottom: during
  * the load that flag is flipped by the echoes of its own writes (a scroll event delivered after
@@ -64,7 +66,8 @@ export interface BottomPinArgs {
  */
 export function pinBottomWhileLoading(args: BottomPinArgs): () => void {
   let raf: number | null = null;
-  const started = Date.now();
+  let started = Date.now();
+  let framedAt = started;
   let quietFrames = 0;
   let lastHeight = 0;
   let frame = 0;
@@ -74,6 +77,7 @@ export function pinBottomWhileLoading(args: BottomPinArgs): () => void {
   function takeOver() { args.tookOver(); stop(); }
   // The box the reader's input is heard on: the chat's box now (it can be drawn anew).
   let heard: HTMLElement | null = null;
+  let rowsEnd = () => {};
   function hear(el: HTMLElement | null) {
     if (el === heard) return;
     if (heard) {
@@ -83,8 +87,11 @@ export function pinBottomWhileLoading(args: BottomPinArgs): () => void {
       heard.removeEventListener('keydown', takeOver);
       heard.removeEventListener(READER_SCROLL_EVENT, stop);
     }
+    rowsEnd();
+    rowsEnd = () => {};
     heard = el;
     if (!el) return;
+    rowsEnd = whenRowsChange(el, () => pin(null));
     // A landing the reader owns (the phone's turn start, a restored place).
     el.addEventListener(READER_SCROLL_EVENT, stop);
     el.addEventListener('wheel', onWheel, { passive: true });
@@ -97,17 +104,21 @@ export function pinBottomWhileLoading(args: BottomPinArgs): () => void {
     if (raf !== null) { cancelAnimationFrame(raf); raf = null; }
     hear(null);
   }
-  hear(args.box());
-  const pin = () => {
-    raf = null;
+  /** `at` null: the rows changed, between two frames' callbacks. It asks and writes as a frame does, and counts as none. */
+  const pin = (at: number | null) => {
+    if (at !== null) {
+      raf = null;
+      const now = Date.now();
+      if (now - framedAt > NO_FRAME_MS) started += now - framedAt;
+      framedAt = now;
+    }
     if (stopped) return;
-    if (args.over() || Date.now() - started > PIN_MAX_MS) { stop(); return; }
+    if (args.over() || (at !== null && Date.now() - started > PIN_MAX_MS)) { stop(); return; }
     const el = args.box();
     hear(el);
     // Asked of the box each frame (a walk up the tree, no layout): the chat can draw its box anew,
     // on another page's root.
-    if (args.held() || (!!el?.closest(SWITCHED_PAGES) && switchInFlight())) { raf = requestAnimationFrame(pin); return; }
-    frame++;
+    if (args.held() || (!!el?.closest(SWITCHED_PAGES) && switchInFlight())) { if (at !== null) raf = requestAnimationFrame(pin); return; }
     if (el && !args.selecting()) {
       const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
       if (gap > 2) {
@@ -115,6 +126,8 @@ export function pinBottomWhileLoading(args: BottomPinArgs): () => void {
         args.pinned(Date.now() + ECHO_MS);
       }
     }
+    if (at === null) return;
+    frame++;
     // Over once the load truly completed, its height was quiet about a second and every image is
     // decoded.
     const height = el?.scrollHeight ?? 0;
@@ -129,6 +142,7 @@ export function pinBottomWhileLoading(args: BottomPinArgs): () => void {
     if ((!args.loading() && quietFrames >= QUIET_FRAMES && !imagesPending) || Date.now() - started > PIN_MAX_MS) { stop(); return; }
     raf = requestAnimationFrame(pin);
   };
+  hear(args.box());
   raf = requestAnimationFrame(pin);
   return stop;
 }

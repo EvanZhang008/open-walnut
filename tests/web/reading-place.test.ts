@@ -126,7 +126,7 @@ describe('one owner of the reading place', () => {
     // The bottom pin is over once its chat is hidden (`over`, above), asked before the kept place
     // (tests/web/load-bottom-pin.test.ts: a hidden chat's pin stops while a place is held).
     const pin = read('components/sessions/load-bottom-pin.ts')
-    expect(pin.indexOf('if (args.over() || Date.now() - started > PIN_MAX_MS) { stop(); return; }')).toBeGreaterThan(0)
+    expect(pin.indexOf('if (args.over() || (at !== null && Date.now() - started > PIN_MAX_MS)) { stop(); return; }')).toBeGreaterThan(0)
     expect(pin.indexOf('args.over()')).toBeLessThan(pin.indexOf('args.held()'))
   })
 

@@ -16,7 +16,7 @@ vi.mock('../../web/src/utils/page-switch-latency', () => ({ switchMoving: () => 
 
 import fs from 'node:fs'
 import path from 'node:path'
-import { pinBottomWhileLoading, QUIET_FRAMES, SWITCHED_PAGES, type BottomPinArgs } from '../../web/src/components/sessions/load-bottom-pin'
+import { pinBottomWhileLoading, PIN_MAX_MS, QUIET_FRAMES, SWITCHED_PAGES, type BottomPinArgs } from '../../web/src/components/sessions/load-bottom-pin'
 import { READER_SCROLL_EVENT } from '../../web/src/components/sessions/phone-session-layer'
 import { pressed, PRESS_HOLD_MAX_MS, resetPressServedForTests } from '../../web/src/utils/press-served'
 
@@ -248,5 +248,51 @@ describe('the load-window bottom pin', () => {
     loading = false
     frame()
     expect(frames.size).toBe(0)
+  })
+
+  it('rows that came or grew put it back at its end before the paint, with no frame between, and count as none', () => {
+    const told: Array<() => void> = []
+    vi.stubGlobal('ResizeObserver', class { constructor(cb: () => void) { told.push(cb) } observe() {} unobserve() {} disconnect() { told.length = 0 } })
+    const laidOut = () => { for (const cb of [...told]) cb() }
+    let held = false
+    const box = chatBox(3000, 2200)
+    pin(box, { held: () => held })
+    frame()
+    box.height = 3500
+    laidOut()
+    expect(box.top, 'no frame was drawn since').toBe(2700)
+    for (let i = 0; i < QUIET_FRAMES * 2; i++) laidOut()
+    expect(frames.size, 'the pin goes on').toBe(1)
+    // As a frame: nothing while a switch is in flight or a kept place holds the box.
+    box.reads = 0
+    box.height = 3900
+    movedAt = performance.now()
+    laidOut()
+    movedAt = null
+    held = true
+    laidOut()
+    expect(box.reads).toBe(0)
+    held = false
+    box.el.dispatchEvent(Object.assign(new window.Event('wheel'), { deltaY: -40 }))
+    laidOut()
+    expect(box.top, 'the reader has it').toBe(2700)
+    expect(box.reads).toBe(0)
+    expect(told).toEqual([])
+  })
+
+  it('time in which the page drew no frame is none of its own: hidden past PIN_MAX_MS, it holds the end once shown', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const box = chatBox(3000, 2200)
+      pin(box)
+      frame()
+      vi.setSystemTime(Date.now() + PIN_MAX_MS + 10_000)
+      frame()
+      box.height = 3500
+      frame()
+      expect(box.top).toBe(2700)
+      for (let i = 0; i < 20; i++) { vi.setSystemTime(Date.now() + 900); frame() }
+      expect(frames.size, 'frames drawn count').toBe(0)
+    } finally { vi.useRealTimers() }
   })
 })
