@@ -13,7 +13,7 @@ vi.mock('../../src/constants.js', async (importOriginal) => {
 })
 
 import { resetCache, sendMessageToSession, getQueue, deleteMessage } from '../../src/core/session-message-queue.js'
-import { createSessionRecord, updateSessionRecord, _resetSessionTrackerForTesting } from '../../src/core/session-tracker.js'
+import { createSessionRecord, updateSessionRecord, getSessionByClaudeId, _resetSessionTrackerForTesting } from '../../src/core/session-tracker.js'
 import { LIVE_STATE_CLOSE, LIVE_STATE_CLOSE_SHORT } from '../../src/core/sessions/status-riding.js'
 import { _rideForTest, pendingStatusNote, stopStatusPush } from '../../src/core/sessions/status-push.js'
 
@@ -64,5 +64,17 @@ describe('the ride-along status line', () => {
     // The row that carried it whole is removed unread: the next one says it whole.
     await deleteMessage(LINES_SID, afterCompact.id)
     expect(whole((await ride()).message)).toBe(true)
+  })
+  it('a removed row forgets the thread list given whole once, so the next message carries it whole, and keeps the other hints', async () => {
+    const HELD_SID = 'cccccccc-1111-4222-8333-444444444444'
+    await createSessionRecord(HELD_SID, 't-asker-3', 'Acme', '/tmp')
+    const told = { send: 1, hash: 'k', at: new Date().toISOString() }
+    await updateSessionRecord(HELD_SID, { hintState: { sends: 1, told: { 'threads-held': told, 'role-rules': told } } })
+    const row = await sendMessageToSession(HELD_SID, 'hello', { source: 'ui' })
+    // The row is removed before the session read it: whatever it carried whole may never be read.
+    await deleteMessage(HELD_SID, row.id)
+    const kinds = Object.keys((await getSessionByClaudeId(HELD_SID))?.hintState?.told ?? {})
+    expect(kinds).not.toContain('threads-held')
+    expect(kinds).toContain('role-rules')
   })
 })

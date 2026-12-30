@@ -120,10 +120,21 @@ export async function standingFor(sessionId: string): Promise<StandingRiders> {
   }
 }
 
-/** `state` without what it says of standing lines: a new conversation under the same record holds none. */
+/**
+ * Message hints whose later sends say only what changed since the one given whole (the node's thread
+ * list): when that whole one may never have been read, the record of it goes too, and the next
+ * message carries it whole again. Nothing else resends it (it has no clock of its own).
+ */
+const WHOLE_ONCE_KINDS: ReadonlySet<string> = new Set(['threads-held']);
+const readOnce = (kind: string): boolean => kind.startsWith(KEY_PREFIX) || WHOLE_ONCE_KINDS.has(kind);
+
+/**
+ * `state` without what it says of standing lines and of the hints given whole once: a new
+ * conversation under the same record holds none of them.
+ */
 export function withoutStandingLines(state: SessionHintState | undefined): SessionHintState | undefined {
-  if (!state || !Object.keys(state.told).some((k) => k.startsWith(KEY_PREFIX))) return state;
-  return { ...state, told: Object.fromEntries(Object.entries(state.told).filter(([k]) => !k.startsWith(KEY_PREFIX))) };
+  if (!state || !Object.keys(state.told).some(readOnce)) return state;
+  return { ...state, told: Object.fromEntries(Object.entries(state.told).filter(([k]) => !readOnce(k))) };
 }
 
 /** Is `kind` a standing line's entry in `hintState.told` (not a message hint: views leave it out)? */
@@ -132,10 +143,10 @@ export const isStandingLineKind = (kind: string): boolean => kind.startsWith(KEY
 /**
  * A queued row was removed, edited or cancelled before the session read it: a sentence only it
  * carried whole was never read, so the next notice says it whole. Which row carried it is not
- * kept, so every line is forgotten: the cost is one whole sentence. Never throws.
+ * kept, so every line is forgotten, and so is a list given whole once (the thread list): the cost is
+ * one whole sentence and one whole list. Never throws.
  */
 export async function forgetStandingLines(sessionId: string): Promise<void> {
-  if (!lines.length) return;
   try {
     const { writeHintState } = await import('./hint-send.js');
     await writeHintState(sessionId, (cur) => {

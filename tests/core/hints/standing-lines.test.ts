@@ -78,6 +78,8 @@ describe('standing lines', () => {
     // A resume into a new conversation, a migration, a plan executed with a compaction: the record drops them.
     rec.hintState = withoutStandingLines({ ...rec.hintState!, told: { ...rec.hintState!.told, 'role-rules': { send: 1, hash: 'x', at: '' } } })
     expect(Object.keys(rec.hintState!.told)).toEqual(['role-rules'])
+    // The thread list given whole once goes with them: its later sends say only what changed.
+    expect(Object.keys(withoutStandingLines({ sends: 3, told: { 'threads-held': { send: 1, hash: 'k', at: '' }, 'role-rules': { send: 1, hash: 'x', at: '' } } })!.told)).toEqual(['role-rules'])
     expect(send(rec, note)).toContain(LIVE_STATE_CLOSE)
   })
 
