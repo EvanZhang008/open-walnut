@@ -307,6 +307,60 @@ describe('a removal takes the copy alone', () => {
     } finally { await fsp.rm(other, { recursive: true, force: true }) }
   })
 
+  it.each([
+    ['the folder over another home\'s Threads', 'org'], ['a folder of someone\'s own files', 'docs'],
+  ])('nor in %s, when the copy\'s folder is a link to it: a round, a removal by name and a purge leave every file', async (_label, name) => {
+    const base = `${WALNUT_HOME}-other3`, there = path.join(base, name)
+    await fsp.mkdir(path.join(there, 'threads'), { recursive: true })
+    for (const f of ['threads/mine-1.json', 'threads/node.json', 'threads.sqlite', 'notes.txt', 'node.json']) await fsp.writeFile(path.join(there, f), `made up ${f}`)
+    const all = () => (fs.readdirSync(there, { recursive: true }) as string[]).sort().map((f) => [f, fs.statSync(path.join(there, f)).mtimeMs])
+    const before = all()
+    await fsp.mkdir(path.join(WALNUT_HOME, 'cache', 'replica'), { recursive: true })
+    await fsp.symlink(there, path.join(WALNUT_HOME, 'cache', 'replica', 'threads'))
+    try {
+      expect((await round())?.action).toBe('failed')
+      await expect(onHost(() => removeCopiedNode('threads'))).rejects.toThrow('threads copy:')
+      await expect(onHost(() => Promise.resolve(threadsFollower().step('purge', {})))).rejects.toThrow('threads copy:')
+      expect(all()).toEqual(before)
+    } finally { await fsp.rm(base, { recursive: true, force: true }) }
+  })
+
+  it('only the files this kind names go, one by one: what a swap put in the node\'s place after the check stays', async () => {
+    await round()
+    const dir = copyDir('worker-01')
+    const readdir = fsp.readdir.bind(fsp)
+    // Between the door's check and the first removal the folder becomes someone else's.
+    const spy = vi.spyOn(fsp, 'readdir').mockImplementation((async (p: string, o: never) => {
+      if (String(p) === dir) {
+        spy.mockRestore()
+        fs.renameSync(dir, `${dir}-aside`)
+        fs.mkdirSync(path.join(dir, 'deep'), { recursive: true })
+        for (const f of ['keep.txt', 'worker-01.json', 'deep/node.json']) fs.writeFileSync(path.join(dir, f), 'original')
+      }
+      return readdir(p, o)
+    }) as never)
+    try { await onHost(() => removeCopiedNode('worker-01')) } finally { spy.mockRestore() }
+    expect((fs.readdirSync(dir, { recursive: true }) as string[]).sort()).toEqual(['deep', 'deep/node.json', 'keep.txt', 'worker-01.json'])
+  })
+
+  it('no removal of a whole tree is written in this kind', () => {
+    for (const f of ['threads-follower.ts', 'threads.ts', 'threads-wire.ts']) {
+      const src = fs.readFileSync(path.resolve(import.meta.dirname, '../../../../src/core/replication/kinds', f), 'utf8')
+      expect(src, f).not.toMatch(/removeTree|recursive: true, force|rmSync/)
+    }
+  })
+
+  it('a file or a folder of another\'s in a node\'s folder stays and holds up no round; the copy still goes with its task', async () => {
+    await round()
+    await fsp.mkdir(path.join(copyDir('worker-01'), 'sub'))
+    await fsp.writeFile(path.join(copyDir('worker-01'), 'notes.txt'), 'made up')
+    await writeLeader(threadsOf('worker-01', ['changed one', 'changed two', 'three']))
+    expect(await round()).toMatchObject({ action: 'synced' })
+    expect(await titlesHere('worker-01')).toEqual(['changed one', 'changed two', 'three'])
+    await onHost(() => removeCopiedNode('worker-01'))
+    expect(fs.readdirSync(copyDir('worker-01')).sort()).toEqual(['notes.txt', 'sub'])
+  })
+
   it('a copy on another disk (cache is a link to it) is stored, and removed when its task moves away', async () => {
     const disk = `${WALNUT_HOME}-disk`
     await fsp.mkdir(disk, { recursive: true })

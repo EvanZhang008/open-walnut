@@ -14,9 +14,13 @@ describe('the id promised to a thread opened away', () => {
     await openingUnder('task-a', ID, async () => {
       expect(idToOpenUnder('task-a', [])).toBe(ID)
       expect(idToOpenUnder('task-b', []), 'another task').toBeUndefined()
-      later = new Promise((done) => setTimeout(() => done([idToOpenUnder('task-b', []), idToOpenUnder('task-a', [{ id: ID }])]), 0))
+      expect(idToOpenUnder('task-a', [{ id: ID }]), 'a second question of the same task').toBeUndefined()
+      const within = await new Promise((done) => setTimeout(() => done(idToOpenUnder('task-b', [])), 0))
+      expect(within, 'another task, in a timer').toBeUndefined()
+      later = new Promise((done) => setTimeout(() => done([idToOpenUnder('task-b', []), idToOpenUnder('task-a', [])]), 5))
     })
-    expect(await later, 'another task, and a second question of the same task').toEqual([undefined, undefined])
+    // The thread may have moved to another task by then, so its id is on none of the task's own.
+    expect(await later, 'once the open is over, nobody').toEqual([undefined, undefined])
   })
 
   it('outside such an open, or with no id given, the store makes its own', async () => {

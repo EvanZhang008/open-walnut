@@ -7,7 +7,9 @@
  *
  * Never the folder the leader keeps the originals in (org/threads-store.ts): every write, rename and
  * removal of this kind goes through one door (copyFolder), a follower's alone, that follows every link
- * to where the folder really is and refuses the leader's own.
+ * to where the folder really is and refuses the leader's own. A removal takes file by file, only names
+ * this kind writes, and the folder once it is empty: whatever a link put in its place, a file of anyone
+ * else's stays.
  *
  * A node is read by its node row: a part that came for the next version sits beside the ones in use
  * until that version's node row lands with every part it names here, which then drops the files nobody
@@ -18,7 +20,6 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { WALNUT_HOME } from '../../../constants.js'
 import { log } from '../../../logging/index.js'
-import { removeTree } from '../../../utils/remove-tree.js'
 import { isFollower } from '../../server-role.js'
 import type { ThreadsFile } from '../../org/thread-types.js'
 import { NOTHING_HELD, copyRoundAsOf, createRowSetFollower, serialChain, writeCopyFile, type RowSetFollower, type RowSetState } from '../kind-follower.js'
@@ -36,6 +37,8 @@ const KEPT_NODES = 40
 const root = (): string => path.join(WALNUT_HOME, 'cache', 'replica', 'threads')
 const nodeDir = (taskId: string): string => path.join(root(), taskId)
 const partFile = (thread: string, i: number | string, hash: string): string => `${thread}.${i}.${hash}.json`
+/** The names this kind writes in a node's folder (fileOfKey), and a write a crash cut off (utils/fs.ts writeTextFile). */
+const OWN_FILE = /^(?:node\.json|th-[a-f0-9]{6,32}\.\d+\.[0-9a-f]{12}\.json|\.open-walnut-[0-9a-f]+\.tmp)$/
 
 let rounds: RowSetState | null = null
 let loading: Promise<RowSetState> | null = null
@@ -102,8 +105,8 @@ const isIn = (p: string, dir: string): boolean => p === dir || p.startsWith(dir 
  * The one door to a write, a rename or a removal of this kind: the copy's folder, or a node's in it, as
  * the path it really is. Refused anywhere but on a follower, for a name that is no task id, for a copy
  * folder that is (or holds, or is inside) the folder a leader keeps its Threads in, this home's or
- * another's, and for a node's folder that a link leads out of the copy. The copy folder itself may stand
- * on another disk (`cache` a link to it). A leader's file is out of reach whatever this kind is given.
+ * another's, for one that a link of its own leads anywhere else (`cache` alone may be a link: a cache on
+ * another disk), and for a node's folder that a link leads out of the copy.
  */
 async function copyFolder(taskId?: string): Promise<string> {
   if (!isFollower()) throw new Error('threads copy: only a follower writes or removes a copy')
@@ -113,17 +116,27 @@ async function copyFolder(taskId?: string): Promise<string> {
   if (isIn(home, originals) || isIn(originals, home) || `${home}${path.sep}`.includes(path.join(path.sep, path.relative(WALNUT_HOME, threadsDir()), path.sep))) {
     throw new Error(`threads copy: ${root()} leads to the leader's own Threads (${home})`)
   }
+  if (home !== path.join(await realOf(path.join(WALNUT_HOME, 'cache')), 'replica', 'threads')) throw new Error(`threads copy: ${root()} is a link (to ${home}), not the copy's own folder`)
   if (taskId === undefined) return home
   const dir = path.join(home, taskId)
   if (await realOf(dir) !== dir) throw new Error(`threads copy: ${nodeDir(taskId)} is not a folder of the copy`)
   return dir
 }
 
-/** Remove this host's copy of one node, and never anything else (copyFolder). */
+/**
+ * Remove this host's copy of one node, and never anything else: the files this kind names, one by one,
+ * never a tree. The folder stays when something of another's is in it (said once each time).
+ */
 export async function removeCopiedNode(taskId: string): Promise<void> {
   const dir = await copyFolder(taskId)
   parsed.delete(taskId)
-  await removeTree(dir)
+  const here = await fsp.readdir(dir, { withFileTypes: true }).catch((err: NodeJS.ErrnoException) => { if (err.code === 'ENOENT') return []; throw err })
+  for (const e of here) if (e.isFile() && OWN_FILE.test(e.name)) await fsp.rm(path.join(dir, e.name), { force: true })
+  await fsp.rmdir(dir).catch((err: NodeJS.ErrnoException) => {
+    if (err.code === 'ENOENT') return
+    if (err.code !== 'ENOTEMPTY' && err.code !== 'EEXIST') throw err
+    log.session.warn('threads copy: a removed copy left a folder with files that are not its own', { taskId })
+  })
 }
 
 async function readNodeRow(taskId: string): Promise<ThreadNodeRow | null> {
@@ -146,7 +159,7 @@ async function storeNodeRow(dir: string, row: ThreadNodeRow): Promise<boolean> {
     return false
   }
   await writeCopyFile(path.join(dir, 'node.json'), row)
-  for (const f of here) if (f !== 'node.json' && !named.has(f)) await fsp.rm(path.join(dir, f), { force: true })
+  for (const f of here) if (f !== 'node.json' && !named.has(f) && OWN_FILE.test(f)) await fsp.rm(path.join(dir, f), { force: true })
   return true
 }
 
@@ -200,7 +213,7 @@ export function threadsFollower(): RowSetFollower {
     pruned,
     changed: () => {},
     purge: async () => {
-      const names = (await fsp.readdir(root()).catch(() => [] as string[])).filter((n) => COPIED_TASK_ID_RE.test(n))
+      const names = (await fsp.readdir(root(), { withFileTypes: true }).catch(() => [])).filter((e) => e.isDirectory() && COPIED_TASK_ID_RE.test(e.name)).map((e) => e.name)
       for (const n of names) await removeCopiedNode(n)
       await copyFolder()
       await markCopyOff(THREADS_KIND_NAME)
