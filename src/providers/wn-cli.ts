@@ -418,6 +418,8 @@ export interface WalnutSocketInfo {
   uid: number
   /** Permission bits only (mode & 0o777). */
   mode: number
+  /** The path is a link to it. */
+  link?: boolean
 }
 
 /**
@@ -468,6 +470,9 @@ export function resolveWalnutCliEndpoint(
   let info: WalnutSocketInfo | null = null
   for (const candidate of candidates) {
     info = probe(candidate)
+    // A link is the door a server in the home dir left for sessions that name it; found from a faked
+    // HOME (a test's, a sandbox's) it would lead to the account's own server.
+    if (info?.link && !env.WALNUT_DAEMON_DIR) info = null
     if (info) { fallback = candidate; break }
   }
   if (!info) {
@@ -493,7 +498,7 @@ export function resolveWalnutCliEndpoint(
 export function probeSocket(socketPath: string): WalnutSocketInfo | null {
   try {
     const st = fs.statSync(socketPath)
-    return { isSocket: st.isSocket(), uid: st.uid, mode: st.mode & 0o777 }
+    return { isSocket: st.isSocket(), uid: st.uid, mode: st.mode & 0o777, ...(fs.lstatSync(socketPath).isSymbolicLink() ? { link: true } : {}) }
   } catch {
     return null
   }
@@ -611,7 +616,10 @@ export function daemonRestartingAt(socketPath: string, nowMs = Date.now()): bool
   let fd: number | undefined
   try {
     const c = fs.constants
-    fd = fs.openSync(path.join(path.dirname(socketPath), RESTART_MARK_NAME), c.O_RDONLY | (c.O_NONBLOCK ?? 0) | (c.O_NOFOLLOW ?? 0))
+    // A linked socket (daemon-older-release-door.ts): the mark is beside the real one, which is gone during a restart.
+    let at = socketPath
+    try { at = path.resolve(path.dirname(socketPath), fs.readlinkSync(socketPath)) } catch { /* no link */ }
+    fd = fs.openSync(path.join(path.dirname(at), RESTART_MARK_NAME), c.O_RDONLY | (c.O_NONBLOCK ?? 0) | (c.O_NOFOLLOW ?? 0))
     const st = fs.fstatSync(fd)
     const uid = typeof process.getuid === 'function' ? process.getuid() : -1
     if (!st.isFile() || st.size > 32 || (uid >= 0 && st.uid !== uid)) return false

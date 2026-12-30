@@ -30,7 +30,9 @@
  * machine booted (linkDoorForOldSessions), a login service's daemon too. The next start usually
  * stays there, but not when /tmp was emptied, takes no write any more, or the planned stop of a
  * service started by hand took every mark of it (2026-12-30): those sessions name the old socket
- * and the old bin/walnut in their environment, and every `walnut` call of theirs failed.
+ * and the old bin/walnut in their environment, and every `walnut` call of theirs failed. Only then
+ * (leftTheSharedDir): any other host gets no link, and no /tmp/open-walnut made for one. A process
+ * that names no socket never follows one of these links (wn-cli.ts resolveWalnutCliEndpoint).
  */
 import { programRegistryFile } from './session-registry-path.js'
 
@@ -127,10 +129,47 @@ function linkOver(fs: LinkFs, target: string, link: string, pid: number): boolea
 }
 
 /**
+ * This start took sessions over and is the first in the home dir since the boot (no other daemon's log
+ * there is younger): they were started from the shared dir. Or an earlier start said so: its link is there.
+ */
+export function leftTheSharedDir(io: {
+  fs: { lstatSync(p: string): DirStat; readdirSync(p: string): string[] }
+  sharedDir: string
+  daemonDir: string
+  /** This daemon's own log, by name. */
+  ownLog: string
+  sessions: number
+  /** When this machine booted (ms), or null when it cannot be read. */
+  bootMs: number | null
+}): boolean {
+  if (io.sessions === 0) return false
+  try { if (io.fs.lstatSync(`${io.sharedDir}/agent-gateway.sock`).isSymbolicLink()) return true } catch { /* no link */ }
+  const { bootMs } = io
+  if (bootMs === null) return false
+  try {
+    return !io.fs.readdirSync(io.daemonDir).some((n) => {
+      if (n === io.ownLog || !/^daemon-(?!standin).*\.log$/.test(n)) return false
+      try { return io.fs.lstatSync(`${io.daemonDir}/${n}`).mtimeMs >= bootMs - 5_000 } catch { return false }
+    })
+  } catch { return false }
+}
+
+/** The socket at `file` is a leftover: its daemon was killed, so a connect is refused. Any other answer, or none, is no. */
+export function socketIsDead(connect: (file: string) => NodeJS.EventEmitter & { destroy(): unknown }, file: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = connect(file)
+    const end = (dead: boolean) => { clearTimeout(timer); resolve(dead); socket.destroy() }
+    const timer = setTimeout(() => end(false), 2_000)
+    socket.on('connect', () => end(false))
+    socket.on('error', (err: { code?: string }) => end(err.code === 'ECONNREFUSED'))
+  })
+}
+
+/**
  * Leaves this daemon's socket and walnut command at their names in the shared dir, as links, where
  * nothing is or a link points elsewhere. A real one there is another daemon's, or the command that
- * daemon left (it still runs, and finds the socket link): never touched. The caller has checked the
- * dir (ownSharedDir). A daemon that starts there later takes the names over (it unlinks, then makes
+ * daemon left (it still runs, and finds the socket link): never touched, but for a socket that
+ * daemon left when it was killed (`deadSocket`). The caller has checked the dir (ownSharedDir). A daemon that starts there later takes the names over (it unlinks, then makes
  * its own), and the dir rule counts no link as a daemon's file. Returns the names it linked.
  */
 export function linkDoorForOldSessions(io: {
@@ -138,13 +177,15 @@ export function linkDoorForOldSessions(io: {
   sharedDir: string
   /** This daemon's own files, by their names in a daemon dir. */
   door: Readonly<Record<'agent-gateway.sock' | 'bin/walnut', string>>
+  /** The socket there is a leftover (socketIsDead). */
+  deadSocket?: boolean
   pid: number
 }): string[] {
   const linked: string[] = []
   for (const [name, target] of Object.entries(io.door)) {
     const at = `${io.sharedDir}/${name}`
     try {
-      if (!io.fs.lstatSync(at).isSymbolicLink() || io.fs.readlinkSync(at) === target) continue
+      if (io.fs.lstatSync(at).isSymbolicLink() ? io.fs.readlinkSync(at) === target : !(io.deadSocket && name === 'agent-gateway.sock')) continue
     } catch (err) { if ((err as { code?: string } | null)?.code !== 'ENOENT') continue }
     if (name.startsWith('bin/')) { try { io.fs.mkdirSync(`${io.sharedDir}/bin`, { mode: 0o700 }) } catch { /* there, or the link says so */ } }
     if (linkOver(io.fs, target, at, io.pid)) linked.push(name)

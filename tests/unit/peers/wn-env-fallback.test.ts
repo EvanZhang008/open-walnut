@@ -97,6 +97,17 @@ describe('resolveWalnutCliEndpoint', () => {
     expect(resolveWalnutCliEndpoint({ HOME: '/home/me' }, both.probe, UID).ok && both.seen).toEqual([`${PROD_DAEMON_DIR}/${GATEWAY_SOCKET_FILENAME}`]);
   });
 
+  it('a link at the /tmp name is no answer when nothing named that dir (the door of older sessions)', () => {
+    const shared = `${PROD_DAEMON_DIR}/${GATEWAY_SOCKET_FILENAME}`;
+    const cacheSock = `/home/me/.cache/open-walnut/${GATEWAY_SOCKET_FILENAME}`;
+    const link = { ...TRUSTED, link: true };
+    // A faked HOME with no server of its own must not reach the account's.
+    expect(resolveWalnutCliEndpoint({ HOME: '/home/me' }, probeFor({ [shared]: link }).probe, UID).ok).toBe(false);
+    expect(resolveWalnutCliEndpoint({ HOME: '/home/me' }, probeFor({ [shared]: link, [cacheSock]: TRUSTED }).probe, UID)).toMatchObject({ ok: true, socketPath: cacheSock });
+    // An older session names it.
+    expect(resolveWalnutCliEndpoint({ WALNUT_DAEMON_DIR: PROD_DAEMON_DIR }, probeFor({ [shared]: link }).probe, UID)).toMatchObject({ ok: true, socketPath: shared });
+  });
+
   it('a set WALNUT_DAEMON_DIR is the only dir tried (an isolated daemon never reaches the real one)', () => {
     const { probe, seen } = probeFor({});
     const r = resolveWalnutCliEndpoint({ WALNUT_DAEMON_DIR: '/tmp/walnut-iso', HOME: '/home/me' }, probe, UID);

@@ -69,8 +69,8 @@ the same cases):
   (`src/providers/daemon-older-release-door.ts`): the older daemon gives way while the home one
   runs, and adopts the sessions that still run once it stopped, instead of cutting them off. The
   dir rule never counts a link as a daemon's file. `agent-gateway.sock` and `bin/walnut` are linked
-  there too when nothing is at those names, so the sessions of a daemon that ran there reach the home
-  one after a start that moved without a reboot (`/tmp` emptied or full, or a service started by hand).
+  there too, only by a start that moved without a reboot and took running sessions over (`/tmp` emptied
+  or full, or a service started by hand): their environment names the old dir.
 
 The server always names the daemon's dir to its daemon
 (`WALNUT_DAEMON_DIR`); both daemon builds treat either dir as production. A second user's remote terminal

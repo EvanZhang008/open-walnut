@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { linkDoorForOldSessions, linkRegistryForOlderReleases, ownSharedDir, servesOlderReleases } from '../../src/providers/daemon-older-release-door.js'
+import { leftTheSharedDir, linkDoorForOldSessions, linkRegistryForOlderReleases, ownSharedDir, servesOlderReleases, socketIsDead } from '../../src/providers/daemon-older-release-door.js'
 import net from 'node:net'
 import { acquireDaemonInstanceLock, daemonLockPort, DAEMON_LOCK_HOST, DAEMON_LOCK_MAGIC, readDaemonInstanceHolder, readDaemonInstanceOwner } from '../../src/providers/daemon-instance-lock.js'
 import { DAEMON_STATE_MARKERS, chooseLocalDaemonDir, realDaemonDirDeps, SHARED_DAEMON_DIR } from '../../src/lib/daemon-dir.js'
@@ -156,6 +156,43 @@ describe('linkDoorForOldSessions', () => {
     for (const name of Object.keys(door())) fs.writeFileSync(at(name), 'theirs')
     expect(link()).toEqual([])
     for (const name of Object.keys(door())) expect(fs.readFileSync(at(name), 'utf8')).toBe('theirs')
+  })
+
+  it('a socket its killed daemon left is replaced, a live one is not', async () => {
+    const sock = at('agent-gateway.sock')
+    const dead = () => socketIsDead((file) => net.connect(file), sock)
+    // Killed: the file stays, nobody listens. A second name for a live socket outlives its listener the same way.
+    const server = net.createServer()
+    await new Promise<void>((resolve) => server.listen(path.join(dir, 's'), resolve))
+    fs.linkSync(path.join(dir, 's'), sock)
+    expect(await dead()).toBe(false)
+    expect(link()).toEqual(['bin/walnut'])
+    await new Promise((resolve) => server.close(resolve))
+    expect(fs.lstatSync(sock).isSocket()).toBe(true)
+    expect(await dead()).toBe(true)
+    expect(linkDoorForOldSessions({ fs, sharedDir: shared, door: door(), deadSocket: true, pid: 4242 })).toEqual(['agent-gateway.sock'])
+    expect(fs.readlinkSync(sock)).toBe(door()['agent-gateway.sock'])
+    expect(await socketIsDead((file) => net.connect(file), path.join(dir, 'nothing'))).toBe(false)
+  })
+
+  it('only after a move since the boot, with sessions taken over', () => {
+    const home = path.dirname(registry)
+    const left = (over: Partial<Parameters<typeof leftTheSharedDir>[0]> = {}) =>
+      leftTheSharedDir({ fs, sharedDir: shared, daemonDir: home, ownLog: 'daemon-d-2.log', sessions: 1, bootMs: BOOT, ...over })
+    const log = (name: string, ms = Date.now()) => { fs.writeFileSync(path.join(home, name), ''); fs.utimesSync(path.join(home, name), new Date(ms), new Date(ms)) }
+    log('daemon-d-2.log')
+    log('daemon-standin-9.log')
+    log('daemon-d-0.log', BOOT - 3600_000)
+    expect(left()).toBe(true)
+    expect(left({ sessions: 0 })).toBe(false)
+    expect(left({ bootMs: null })).toBe(false)
+    // One ran in the home dir since the boot: its sessions name the home dir.
+    log('daemon-d-1.log')
+    expect(left()).toBe(false)
+    // The start after the move: the link says it.
+    link()
+    expect(left()).toBe(true)
+    expect(left({ sessions: 0 })).toBe(false)
   })
 
   it('a dir that takes no write is left as it is', () => {

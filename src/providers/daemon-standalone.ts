@@ -249,7 +249,7 @@ import { readCronBootId } from './daemon-cron-host.js'
 import { askOwnPort, daemonServesCheck, startLauncherBeat, watchLauncherFacts, type LauncherBeat, type LauncherFacts } from './service-launcher-beat.js'
 import { createServiceRolesReader, programServiceRoles, SERVICE_ROLES_FLAG, withGoodRoles } from './service-roles.js'
 import { acquireDaemonInstanceLock, readDaemonInstanceOwner, type DaemonInstanceLockOwner } from './daemon-instance-lock.js'
-import { linkDoorForOldSessions, linkRegistryForOlderReleases, ownSharedDir, servesOlderReleases } from './daemon-older-release-door.js'
+import { leftTheSharedDir, linkDoorForOldSessions, linkRegistryForOlderReleases, ownSharedDir, servesOlderReleases, socketIsDead } from './daemon-older-release-door.js'
 import { FOLD_PREWARM_REGISTRY_ENV, programRegistryFile, sessionRegistryFile } from './session-registry-path.js'
 import { DAEMON_SERVICE_UNIT_NAME, readDaemonServiceDir, serviceConfigRunsAs } from './daemon-service-config.js'
 import { writeBackDoorFiles } from './daemon-lost-files.js'
@@ -1602,15 +1602,23 @@ async function withSharedDirLock(own: DaemonInstanceLockOwner): Promise<DaemonIn
     return own
   }
 }
+const bootMsNow = (): number | null => { const up = os.uptime(); return up > 0 ? Date.now() - up * 1000 : null }
+/** Sessions of a daemon that ran in the shared dir are here (leftTheSharedDir): judged once, when the start took its sessions over. */
+let oldSessionsHere = false
+/** Their `walnut` command, a login service's daemon included (its sessions are here too). */
+async function keepDoorForOldSessions(): Promise<void> {
+  if (!oldSessionsHere || !(await ownsSharedDir(false))) return
+  const at = path.join(PROD_DAEMON_DIR, GATEWAY_SOCKET_FILENAME)
+  let real = false
+  try { real = fs.lstatSync(at).isSocket() } catch { /* nothing there */ }
+  const deadSocket = real && await socketIsDead((file) => net.connect(file), at)
+  if (daemonStopping) return
+  const door = linkDoorForOldSessions({ fs, sharedDir: PROD_DAEMON_DIR, door: { 'agent-gateway.sock': GATEWAY_SOCK_PATH, 'bin/walnut': GATEWAY_SHIM_PATH }, deadSocket, pid: process.pid })
+  if (door.length > 0) logMsg('info', 'the walnut command of older sessions linked to this Walnut server', { dir: PROD_DAEMON_DIR, door })
+}
 async function keepOlderReleaseLink(): Promise<void> {
-  // For the sessions a daemon in the shared dir left: a login service's daemon has them too.
-  if (await ownsSharedDir(false)) {
-    const door = linkDoorForOldSessions({ fs, sharedDir: PROD_DAEMON_DIR, door: { 'agent-gateway.sock': GATEWAY_SOCK_PATH, 'bin/walnut': GATEWAY_SHIM_PATH }, pid: process.pid })
-    if (door.length > 0) logMsg('info', 'the walnut command of older sessions linked to this Walnut server', { dir: PROD_DAEMON_DIR, door })
-  }
   if (!(await ownsSharedDir())) return
-  const up = os.uptime()
-  const did = linkRegistryForOlderReleases({ fs, sharedDir: PROD_DAEMON_DIR, registryFile: REGISTRY_FILE, pid: process.pid, bootMs: up > 0 ? Date.now() - up * 1000 : null })
+  const did = linkRegistryForOlderReleases({ fs, sharedDir: PROD_DAEMON_DIR, registryFile: REGISTRY_FILE, pid: process.pid, bootMs: bootMsNow() })
   if (did === 'linked') logMsg('info', 'registry linked for older releases', { link: programRegistryFile(PROD_DAEMON_DIR), registryFile: REGISTRY_FILE })
 }
 
@@ -6363,7 +6371,8 @@ function userWalnutShimText(): string {
     + 'found=\n'
     + 'dead=\n'
     + 'for d in "' + PROD_DAEMON_DIR + '" "$HOME/.cache/open-walnut"; do\n'
-    + '  [ -x "$d/bin/walnut" ] || continue\n'
+    // A link is the door of older sessions there (daemon-older-release-door.ts): its server is found in its own dir.
+    + '  [ -x "$d/bin/walnut" ] && [ ! -L "$d/bin/walnut" ] || continue\n'
     + '  p=$(cat "$d/daemon.pid" 2>/dev/null)\n'
     + '  if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then found=$d; break; fi\n'
     + '  [ -n "$dead" ] || dead=$d\n'
@@ -8207,6 +8216,8 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
   })
   bootStep('sessions')
   void keepOlderReleaseLink()
+  oldSessionsHere = leftTheSharedDir({ fs, sharedDir: PROD_DAEMON_DIR, daemonDir: DAEMON_DIR, ownLog: path.basename(LOG_FILE), sessions: sessions.size, bootMs: bootMsNow() })
+  void keepDoorForOldSessions()
   // The leaders the last daemon had linked (leader-restart-hold.ts): marked once the sessions are
   // adopted, so a slow adoption does not use up the window, and still before the gateway socket and
   // the leader's door open (no call or bind comes before it).
@@ -8494,7 +8505,7 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
       keepOwnFiles()
     },
   })
-  doorLookTimer = setInterval(() => { void lookAtDoor() }, Math.min(DOOR_LOOK_MS, keepMs))
+  doorLookTimer = setInterval(() => { void lookAtDoor(); void keepDoorForOldSessions() }, Math.min(DOOR_LOOK_MS, keepMs))
   doorLookTimer.unref?.()
 
   // Cloud bridge self-heal: a persisted bridge.json re-dials without waiting

@@ -104,6 +104,10 @@ describe('restartMarkFresh: the mark says a successor is due', () => {
       fs.writeFileSync(path.join(dir, RESTART_MARK_NAME), restartMarkText(NOW - 2_000))
       expect(daemonRestartingAt(sock, NOW)).toBe(true)
       expect(daemonRestartingAt(sock, NOW + RESTART_MARK_FRESH_SECS * 1000)).toBe(false)
+      // An older session's socket is a link here, and dangles while this one restarts.
+      fs.mkdirSync(path.join(dir, 'old'))
+      fs.symlinkSync(sock, path.join(dir, 'old', 'agent-gateway.sock'))
+      expect(daemonRestartingAt(path.join(dir, 'old', 'agent-gateway.sock'), NOW)).toBe(true)
     } finally {
       fs.rmSync(dir, { recursive: true, force: true })
     }
