@@ -20,7 +20,7 @@ vi.mock('../../src/core/config-manager.js', async (original) => ({
 }));
 
 import { log } from '../../src/logging/index.js';
-import { resetLinkTargetsForTest, type HostRefusal } from '../../src/core/hosts/link.js';
+import { HOST_REFUSALS, resetLinkTargetsForTest, type HostRefusal } from '../../src/core/hosts/link.js';
 import { readFailureLogLevel, readSessionJsonlContent } from '../../src/core/session-file-reader.js';
 import { markLinkFailure, type LinkFailureKind } from '../../src/providers/link-failure.js';
 import { assertDaemonDialsOpen, closeDaemonDials, reopenDaemonDials } from '../../src/providers/daemon-dial-gate.js';
@@ -67,6 +67,11 @@ describe('readFailureLogLevel', () => {
     off: { row: { hostname: 'box.example', enabled: false }, words: /turned off/ },
     waiting: { row: { hostname: 'box.example', discovered: true, connect: 'ask' }, words: /waits for a yes/ },
   };
+
+  it('every reason the link refuses a host for is listed above', () => {
+    // At run time too: no type check covers this file, so the Record alone would let a new reason pass.
+    expect([...HOST_REFUSALS].sort()).toEqual(Object.keys(refusals).sort());
+  });
 
   for (const [why, { row, words }] of Object.entries(refusals)) {
     it(`a read of a host Walnut does not dial (${why}) fails with no warn`, async () => {

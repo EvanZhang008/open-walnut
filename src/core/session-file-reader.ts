@@ -285,10 +285,10 @@ export async function mergeSyntheticUserEvents(sessionId: string, content: strin
  * goes to debug (2026-11-13 health alarm on this line, 2,500 to 4,000 warns a
  * day, more than half of them this). The same for a host Walnut refuses to dial
  * (hosts/link.ts UnknownHostError: turned off, as a sleeping pod's row is,
- * waiting for a yes, or removed): nothing was tried, its state is on Remote
- * Hosts, and the transcript sweep asks again every minute until it is back. A
- * link lost mid-read, no answer, a timeout or any other error is a real read
- * failure and stays a warn.
+ * waiting for a yes, or no longer in Settings): nothing was tried, and a page
+ * that asked for the conversation still warns in its route. A link lost
+ * mid-read, no answer, a timeout or any other error is a real read failure and
+ * stays a warn.
  */
 export function readFailureLogLevel(err: unknown): 'debug' | 'warn' {
   // By name, as daemon-file-reader.ts does: link.ts stays a lazy import of the readers.

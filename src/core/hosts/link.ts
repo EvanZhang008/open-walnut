@@ -60,6 +60,9 @@ const REFUSAL_WORDS: Record<HostRefusal, (host: string) => string> = {
   waiting: (host) => `${host} was found in ~/.ssh/config and waits for a yes on Remote Hosts: Walnut does not connect to it`,
 }
 
+/** Every reason, for tests that walk them all. */
+export const HOST_REFUSALS = Object.keys(REFUSAL_WORDS) as HostRefusal[]
+
 /** A host Walnut does not reach. One name for every reason, so a caller that stops on an unknown host stops on these too. */
 export class UnknownHostError extends Error {
   constructor(public host: string, public why: HostRefusal = 'unknown') {
@@ -97,6 +100,15 @@ export async function reachableHosts(names: Iterable<string>, config: Config): P
     const def = Object.hasOwn(rows, name) ? rows[name] : undefined
     return !!def && (isOwnHostRow(config, name) || (!dialRefusal(def) && !reachedOnlyThroughDoor(def)))
   })
+}
+
+/** Why `link(host)` would refuse `host` before any dial (UnknownHostError), or null when it would not. */
+export async function refusalOf(host: string, config: Config): Promise<HostRefusal | null> {
+  const { isSelfHost } = await import('../../replica/self-host.js')
+  if (isLocal(host) || isSelfHost(host)) return null
+  const rows = config.hosts ?? {}
+  if (!Object.hasOwn(rows, host)) return 'unknown'
+  return isOwnHostRow(config, host) ? null : dialRefusal(rows[host])
 }
 
 /** The transport target for a host, from config: the only place one is built. */

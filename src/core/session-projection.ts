@@ -103,6 +103,7 @@ import { archiveHeadOf, noteTailWritten, saveTranscriptExportMemo, sourceUnchang
 import type { ReplyThread } from './org/reply-thread.js'
 import { tasksByIdOf } from './tasks-by-id.js'
 import { handOverMarks } from './session-channel/handover-marks.js'
+import { refusedHosts } from './sessions/transcript-refused-hosts.js'
 
 /** LEGACY git-synced paths — dual-written while `sync.legacy_projection_files`
  *  is on (see projection-cache.ts); the cache/ paths are the live copies. */
@@ -1303,6 +1304,9 @@ export async function exportSessionTranscripts(): Promise<number> {
     // (2026-12-15, a restart inside the window: host-judge-handover-restart-e2e W2). The host's row
     // that ends the window sets off the sweep that saves its tail.
     const handedOver = new Set((handOverMarks() ?? []).map((m) => m.sid))
+    // Stopped sessions whose read failed on a host Walnut does not dial: not read again, and no
+    // re-freeze spent on them, until that changes (sessions/transcript-refused-hosts.ts).
+    const refused = await refusedHosts(projection.sessions)
     // Stale stopped archives this sweep may rebuild: the newest ends only.
     const refreezeAllowed = new Set<string>()
     const staleStopped: Array<{ id: string; at: string }> = []
@@ -1315,7 +1319,7 @@ export async function exportSessionTranscripts(): Promise<number> {
       await landTranscriptTail(s.id)
       const archived = await archiveHeadOf(s.id, async () => parseTranscript(await readTranscriptCache(s.id)))
       archives.set(s.id, archived)
-      if (refrozenFor.get(s.id) === s.last_active_at) continue
+      if (refrozenFor.get(s.id) === s.last_active_at || refused.waits(s)) continue
       // A copy that looks older than the end may have been confirmed since its save (an
       // unchanged tail is not rewritten): its age is the later of the two, as readers serve it.
       if (archived && archivePredatesEnd(archived, s.last_active_at)
@@ -1355,6 +1359,7 @@ export async function exportSessionTranscripts(): Promise<number> {
           } catch (err) {
             // Unreachable (host away): try again next sweep. An EMPTY read stays remembered.
             refrozenFor.delete(s.id)
+            refused.failed(s)
             log.session.debug('transcript re-freeze skipped', { sessionId: s.id, error: String(err) })
           }
           continue
@@ -1371,6 +1376,7 @@ export async function exportSessionTranscripts(): Promise<number> {
           continue
         }
         /* absent everywhere — freeze the final tail below (once) */
+        if (refused.waits(s)) continue
       }
       const source = alive ? sources.get(s.id) : undefined
       if (source !== undefined && await sourceUnchanged(s.id, source)) continue
@@ -1409,6 +1415,7 @@ export async function exportSessionTranscripts(): Promise<number> {
         exported++
       } catch (err) {
         // One unreachable session (SSH down, purged JSONL) must not kill the sweep.
+        if (!alive) refused.failed(s)
         log.session.debug('transcript export skipped', { sessionId: s.id, error: String(err) })
       }
     }
