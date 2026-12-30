@@ -154,6 +154,29 @@ describe('a decision that was not written', () => {
     expect(sent.notes).toHaveLength(NOTES_IN_A_ROW + 2)
   })
 
+  it('the same refused decision again: its note says it in one short line; after a compaction, whole again', async () => {
+    const { taskId, sid } = await node()
+    const r = refusal.needs(needsLine(BED), new Error('name its user_kind'))
+    const text = await refusalText(r)
+    const turn = async (min: number) => { await tellRefusals({ taskId, sessionId: sid, refusals: [r], turnEnd: at(min * 60_000), now: NOW + min * 60_000 }) }
+    await turn(0)
+    await turn(1)
+    expect(sent.notes.map((x) => x.message)).toEqual([decisionNote([text]), decisionNote([`the decision on ${BED} was not put to him: the reason is the one you were told before. He does not see it until its line is written with that fixed.`])])
+    await updateSessionRecord(sid, { lastCompactUuid: 'compact-garden-1' } as never)
+    await turn(2)
+    expect(sent.notes.at(-1)!.message).toBe(decisionNote([text]))
+  })
+
+  it('a note that could not be sent told nothing: the next one is whole', async () => {
+    const { taskId, sid } = await node()
+    const r = refusal.needs(needsLine(BED), new Error('name its user_kind'))
+    sent.fail = true
+    await tellRefusals({ taskId, sessionId: sid, refusals: [r], turnEnd: at(0), now: NOW })
+    sent.fail = false
+    await tellRefusals({ taskId, sessionId: sid, refusals: [r], turnEnd: at(60_000), now: NOW + 60_000 })
+    expect(sent.notes.map((x) => x.message)).toEqual([decisionNote([await refusalText(r)])])
+  })
+
   it('a finished task, a session he stopped himself, or a session that is not the task\'s: no note, it rides', async () => {
     const done = await node()
     await updateTaskRaw(done.taskId, { phase: 'COMPLETE' } as never, { source: 'test' })

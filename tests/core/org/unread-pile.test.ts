@@ -21,7 +21,11 @@ import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { setRequestResponse } from '../../../src/core/org/request-response-switch.js'
 import { fileThreadMessage, patchThread, readThreads, setThreadAnswers } from '../../../src/core/org/threads-store.js'
-import { pileOf, pilesDue, pileText, type UnreadPile } from '../../../src/core/org/unread-pile.js'
+import { PILE_HOW, PILE_HOW_SHORT, pileOf, pilesDue, pileText, type UnreadPile } from '../../../src/core/org/unread-pile.js'
+import { advanceHintState, planHints } from '../../../src/core/hints/hint-send.js'
+import { effectiveHints } from '../../../src/core/hints/hint-registry.js'
+import { STANDING_FULL_EVERY, withoutStandingLines } from '../../../src/core/hints/standing-lines.js'
+import type { SessionHintState } from '../../../src/core/types.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 
@@ -157,6 +161,69 @@ describe('when a pile is told', () => {
   it('names the card, where each reply stands and the call, and quotes no reply', () => {
     const text = pileText([{ ...made('th-1', [1, 2]), title: 'Beds "A"', n: 3, parts: [{ at: [at(0)] }, { req: 7, at: [at(1), at(2)] }] }])
     expect(text).toContain('- th-1 "Beds \\"A\\"", 3 replies: its first post: 1 (12-26 08:00); #7: 2 (12-26 08:01, 12-26 08:02). thread_get {"id":"th-1","unread":true}, then thread_update {"id":"th-1","reply":"...","covers":"2026-12-26T08:02:00.000Z"}')
-    expect(text).toContain('On the card below'); expect(pileText([made('th-1', [1]), made('th-2', [1])])).toContain('On each card below')
+    expect(text).toContain('on the card below'); expect(pileText([made('th-1', [1]), made('th-2', [1])])).toContain('on each card below')
+    // How to write it stands on a line of its own: only a whole line goes short (standing-lines.ts).
+    expect(text.split('\n')).toContain(PILE_HOW)
+  })
+
+  // 2026-12-30, measured: 6 of 31 cards named on one lead were named again within 30 minutes. A card that stopped being a
+  // pile for a while (a question of his waited there) was dropped from the told key when another card was told meanwhile.
+  it('a card that is no pile for a while keeps what was told of it: only new replies tell it again', () => {
+    const first = told([made('th-1', [1, 2, 3])])
+    // A question of his waits on th-1, so it is no pile; th-2 is told meanwhile.
+    const second = told([made('th-2', [1, 2, 3])], first.key)
+    expect(second.ids).toEqual(['th-2'])
+    expect(told([made('th-1', [1, 2, 3, 4]), made('th-2', [1, 2, 3])], second.key).ids, 'its answer is one new reply').toEqual([])
+    expect(told([made('th-1', [1, 2, 3, 4, 5, 6]), made('th-2', [1, 2, 3])], second.key).ids, 'three new replies').toEqual(['th-1'])
+    // A day on, a card that is no pile is let go: its told time could no longer hold a pile back.
+    const later = pilesDue([made('th-2', [1, 2, 3])], second.key, now + 25 * HOUR)!
+    expect(later.key).not.toContain('th-1@')
+  })
+})
+
+describe('how to write the summary goes whole once, then short (a standing line)', () => {
+  const hints = effectiveHints(null).filter((h) => h.kind === 'threads-pile')
+  const card = (id: string): UnreadPile => ({ id, title: id, n: 3, parts: [{ req: 3, at: [at(1), at(2), at(3)] }], newest: at(3) })
+  type Rec = { hintState?: SessionHintState; lastCompactUuid?: string }
+  const plan = (ids: string[], record: Rec) => planHints({ hints, target: { sessionId: 's-pile', role: 'lead' }, record: record as never, config: null, threadsHeld: { piles: () => ids.map(card) } as never })
+  const after = (record: Rec, p: ReturnType<typeof plan>): Rec => ({ ...record, hintState: advanceHintState(record.hintState, record as never, p.told, { now: Date.now() }) })
+  const said = (p: ReturnType<typeof plan>) => p.carried.find((h) => h.kind === 'threads-pile')?.text ?? ''
+
+  it('whole on the first, short on the next, whole after a compaction and every few messages; the cards are always whole', () => {
+    const one = plan(['th-a'], {})
+    expect(said(one)).toContain(PILE_HOW)
+    expect(one.told['line:threads-pile-how']).toBe('whole')
+    let rec = after({}, one)
+    const two = plan(['th-a', 'th-b'], rec)
+    expect(said(two)).toContain(PILE_HOW_SHORT)
+    expect(said(two)).not.toContain(PILE_HOW)
+    expect(said(two)).toContain('- th-b "th-b", 3 replies')
+    expect(two.after.join('\n')).toContain(PILE_HOW_SHORT)
+    expect(two.told['line:threads-pile-how']).toBeUndefined()
+    rec = { ...after(rec, two), lastCompactUuid: 'compact-1' }
+    const three = plan(['th-a', 'th-b', 'th-c'], rec)
+    expect(said(three), 'after a compaction').toContain(PILE_HOW)
+    rec = after(rec, three)
+    expect(said(plan(['th-a', 'th-b', 'th-c', 'th-d'], rec))).toContain(PILE_HOW_SHORT)
+    rec = { ...rec, hintState: { ...rec.hintState!, sends: rec.hintState!.sends + STANDING_FULL_EVERY } }
+    expect(said(plan(['th-a', 'th-b', 'th-c', 'th-d'], rec)), 'every few messages').toContain(PILE_HOW)
+  })
+
+  it('a hint another one on the message covers carried no line: nothing is told of it', () => {
+    const pile = hints[0]!, other = { ...pile, kind: 'garden-note', render: () => ({ text: 'The beds are dug.' }) }
+    const p = planHints({ hints: [{ ...pile, coveredBy: ['garden-note'] }, other] as never, target: { sessionId: 's-pile', role: 'lead' }, record: {} as never, config: null, threadsHeld: { piles: () => [card('th-a')] } as never })
+    expect(p.carried.map((h) => h.kind)).toEqual(['garden-note'])
+    expect(Object.keys(p.told).filter((k) => k.startsWith('line:'))).toEqual([])
+  })
+
+  it('a pile whose message was taken back unread is told again', () => {
+    const rec = after({}, plan(['th-a'], {}))
+    expect(said(plan(['th-a'], rec))).toBe('')
+    expect(said(plan(['th-a'], { hintState: withoutStandingLines(rec.hintState) }))).toContain(PILE_HOW)
+  })
+
+  it('the short form still says the one thing to do, and is much shorter', () => {
+    expect(PILE_HOW_SHORT).toMatch(/^Write one there that takes their place/)
+    expect(PILE_HOW_SHORT.length * 4).toBeLessThan(PILE_HOW.length)
   })
 })

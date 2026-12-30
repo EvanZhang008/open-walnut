@@ -10,7 +10,9 @@
  *
  * When: with the next message the task gets (hint `threads-pile`). At the Stop check the third reply is not filed yet: `covers`
  * could not name it, and each telling would cost a turn. A task that sleeps or is complete gets no message, so no hint.
- * Again for a card only when PILE more came since it was told, or a day passed and the pile still stands.
+ * Again for a card only when PILE more came since it was told, or a day passed and the pile still stands. A card that is no
+ * pile for a while (a question of his waits there, he read one) keeps what was told of it: the same replies are no news when it is one again.
+ * How to write the summary is a standing line (PILE_HOW): whole once, then short.
  */
 import { coversNow } from './thread-keep-one.js';
 import { requestGroups } from './request-groups.js';
@@ -19,6 +21,7 @@ import { questionOwed, type Status5Thread } from './thread-status5.js';
 import { snoozedNow } from './thread-view.js';
 import type { OrgThread } from './threads-model.js';
 import { unreadHere } from './unread-here.js';
+import { standingLine } from '../hints/standing-lines.js';
 
 /** So many replies he has not read are a pile: his number. */
 export const PILE = 3;
@@ -56,9 +59,10 @@ export function pilesDue(piles: readonly UnreadPile[], toldKey: string | undefin
   const due = piles.filter(isDue).sort((a, b) => b.n - a.n || a.newest.localeCompare(b.newest)).slice(0, PILES_TOLD_MAX);
   if (!due.length) return null;
   const at = new Date(now).toISOString();
-  // A card that is no pile any more is forgotten: a new pile there is told anew.
-  const kept = piles.flatMap((p) => { const was = told.get(p.id); return due.includes(p) ? [`${p.id}@${p.newest}@${at}`] : was ? [`${p.id}@${was.newest}@${was.at}`] : []; });
-  return { due, key: kept.join(' ') };
+  const named = new Set(due.map((p) => p.id)), standing = new Set(piles.map((p) => p.id));
+  // A card that is no pile now is kept too, for as long as what was told of it can still hold it back (AGAIN_MS): dropped, the same replies were told anew.
+  const kept = [...told].filter(([id, was]) => !named.has(id) && (standing.has(id) || now - Date.parse(was.at) < AGAIN_MS));
+  return { due, key: [...due.map((p) => `${p.id}@${p.newest}@${at}`), ...kept.map(([id, was]) => `${id}@${was.newest}@${was.at}`)].join(' ') };
 }
 
 const minute = (at: string): string => at.slice(5, 16).replace('T', ' ');
@@ -70,12 +74,18 @@ const where = (p: UnreadPile): string => p.parts.map((x) => `${x.req === undefin
  * and every point of an earlier summary, "rather longer than cut", and cards grew to 4,300 characters of steps, timings and
  * corrections. The replies it stands for stay on the card, folded, so nothing is lost by leaving the way there out. Pure.
  */
-export function pileText(piles: readonly UnreadPile[]): string {
-  const each = piles.map((p) => `- ${p.id} ${JSON.stringify(p.title)}, ${p.n} replies: ${where(p)}. thread_get {"id":"${p.id}","unread":true}, then thread_update {"id":"${p.id}","reply":"...","covers":"${p.newest}"}`).join('\n');
-  return `replies pile up unread, and he has to read them one by one. On ${piles.length === 1 ? 'the card below' : 'each card below'} write one that takes their place: he wants to see at a glance where it stands, and the old ones stay folded on the card for when he wants the way there. `
+export const PILE_HOW =
+  'Write one there that takes their place: he wants to see at a glance where it stands, and the old ones stay folded on the card for when he wants the way there. '
     + 'Read those replies whole first, with the thread_get it names. Then write these four and nothing else: where it stands now, in the first line or two; each question he asked, headed "You asked: ...", with its answer in a line or two; what is not done, went wrong or still may; what he has to decide. '
     + 'Leave out the steps, the measurements along the way, what was corrected since, and what is over and he was told: he would have to dig the four out of it. '
     + 'Then go through his own messages on the card and the old replies once more for those four alone, an earlier summary too: a question of his, a failure or a risk you drop is one he does not know to look for. '
-    + 'A title names in a few words what he asked for, never what was found: where he asked for more there than that of the card or of a Request says, give a more general one in the same call: "title":"...", "request":{"in":"#<its number>","title":"..."}. A decision that waits there stays as it is, beside yours.\n'
-    + each;
+    + 'A title names in a few words what he asked for, never what was found: where he asked for more there than that of the card or of a Request says, give a more general one in the same call: "title":"...", "request":{"in":"#<its number>","title":"..."}. A decision that waits there stays as it is, beside yours.';
+/** What stands for PILE_HOW once the conversation holds it (hints/standing-lines.ts): the one action, and the four things. */
+export const PILE_HOW_SHORT = 'Write one there that takes their place, as told before: read them whole first, then only where it stands now, each question he asked with its answer, what is not done or went wrong, and what he has to decide.';
+standingLine('threads-pile-how', PILE_HOW, PILE_HOW_SHORT);
+
+/** The hint's words: the head, how to write the summary (a line of its own, so it can go short), and a line for each card. Pure. */
+export function pileText(piles: readonly UnreadPile[]): string {
+  const each = piles.map((p) => `- ${p.id} ${JSON.stringify(p.title)}, ${p.n} replies: ${where(p)}. thread_get {"id":"${p.id}","unread":true}, then thread_update {"id":"${p.id}","reply":"...","covers":"${p.newest}"}`);
+  return [`replies pile up unread on ${piles.length === 1 ? 'the card' : 'each card'} below, and he has to read them one by one.`, PILE_HOW, ...each].join('\n');
 }

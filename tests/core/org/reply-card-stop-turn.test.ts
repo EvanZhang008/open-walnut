@@ -48,6 +48,10 @@ import { log } from '../../../src/logging/index.js'
 import { setTurnWindow, type TurnWindow } from '../../../src/core/session-hooks/turn-window.js'
 import { noteTurnEnd } from '../../../src/core/sessions/turn-ends.js'
 import { mergeThreads, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { stopSentRead } from '../../../src/core/org/reply-card-again.js'
+import { readRefusals } from '../../../src/core/org/reply-card-told.js'
+import { readTurnBlocks } from '../../../src/lib/card-turn-blocks.js'
+import { cardReadNow } from '../../../src/core/org/card-read-now.js'
 
 const MISSING = `your reply holds no card line for thread ${BED}`
 /** The queue row his message went under (hints/hint-send.ts: his message is filed under its row's id). */
@@ -217,5 +221,35 @@ describe('the Stop check reads the whole turn for the lines his message is owed'
     resetCardNudges()
     await threads(merged(10))
     expect(await stop()).toContain(MISSING)
+  })
+})
+
+// A line the check sent back and that still fails at the turn's end is told there short, once the session read the check (reply-card-again.ts).
+describe('a line the check sends back is kept for the turn\'s end, with the message it was read in', () => {
+  const BAD = `<walnut-card thread="${BED}" state="finished"/>`
+  const REPLY = `Thirty centimetres.\n\n${BAD}`
+
+  it('under the key the turn\'s end gives its refusal; read only when the turn went on after that message', async () => {
+    await threads(bed())
+    state.win = { messages: [{ text: REPLY, seq: 1 }], takes: [], opening: [ROW] }
+    expect((await cardLinesAtStop(SID, REPLY, NOW))?.reason ?? '').toContain('was not read')
+    const atEnd = readRefusals(readTurnBlocks([REPLY], cardReadNow()).reads).map((r) => r.key)
+    expect(atEnd).toHaveLength(1)
+    expect([...stopSentRead(SID, [REPLY, BAD])]).toEqual(atEnd)
+    expect(stopSentRead(SID, [REPLY, BAD]).size, 'taken once').toBe(0)
+    // The hook may have timed out at the CLI: the message it judged ended the turn.
+    resetCardNudges()
+    await cardLinesAtStop(SID, REPLY, NOW)
+    expect(stopSentRead(SID, ['Digging.', REPLY]).size).toBe(0)
+    // The hook asked again without the lines (its first call failed at the CLI): the session never read that answer.
+    resetCardNudges()
+    await cardLinesAtStop(SID, REPLY, NOW)
+    await cardLinesAtStop(SID, undefined, NOW)
+    expect(stopSentRead(SID, [REPLY, BAD]).size).toBe(0)
+    // A window that has not heard the message whole yet holds nothing for it.
+    resetCardNudges()
+    state.win = { messages: [{ text: 'Thirty', seq: 1 }], takes: [], opening: [ROW] }
+    await cardLinesAtStop(SID, REPLY, NOW)
+    expect(stopSentRead(SID, ['Thirty', REPLY, BAD]).size).toBe(0)
   })
 })

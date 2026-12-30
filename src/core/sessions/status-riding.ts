@@ -32,7 +32,8 @@ export type RideNoticeKind = 'stopped' | 'blocked' | 'waiting' | 'completed' | '
 interface Part {
   text: string; at: number;
   /** The decision the task asked the user when it was written (ask-decision.ts key): once told, a
-   *  later stop of the task still asking it is no news to this session (decisionToldTo). */
+   *  later stop of the task still asking it is no news to this session (decisionToldTo). On a refused card
+   *  line: the mark of its whole text (org/reply-card-again.ts), kept the same way once told. */
   decision?: string;
   /** A status line: the state its move went to (status-push.ts), so a task now waiting on its machine keeps it. */
   state?: string;
@@ -196,6 +197,23 @@ export function noticeKeysSince(sid: string, sinceMs: number): Set<string> {
 /** The decision (ask-decision.ts key) the session was last told `taskId` asks the user, if any. */
 export function decisionToldTo(sid: string, taskId: string): string | undefined {
   return toldDecisions.get(sid)?.get(taskId)?.key;
+}
+
+/** What a line riding under `key` was last told as (its `decision`), and when. */
+export const lineToldUnder = (sid: string, key: string): { key: string; at: number } | undefined => toldDecisions.get(sid)?.get(key);
+
+/** A line of `key` was told by another path than the riding note (a note of its own, a row of the status question). */
+export function noteLineTold(sid: string, key: string, mark: string | undefined, at = Date.now()): void {
+  noteToldDecision(sid, key, mark, at);
+}
+
+/** What was told under the keys that begin with `prefix` was not read after all, or is held no more. */
+export function forgetLinesTold(sid: string, prefix: string): void {
+  const told = toldDecisions.get(sid);
+  const gone = [...(told?.keys() ?? [])].filter((k) => k.startsWith(prefix));
+  for (const k of gone) told!.delete(k);
+  if (told?.size === 0) toldDecisions.delete(sid);
+  if (gone.length) scheduleSave();
 }
 
 function noteToldDecision(sid: string, taskId: string, key: string | undefined, at: number): void {

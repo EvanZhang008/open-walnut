@@ -7,6 +7,8 @@
  */
 import { describe, it, expect } from 'vitest'
 import { CARD_STOP_LINES } from '../../../src/core/org/reply-card-stop.js'
+import { shortOf } from '../../../src/core/org/reply-card-again.js'
+import { droppedOnMerge } from '../../../src/core/org/reply-card-merged.js'
 import { LINE_TOLD_TEXTS, refusal, refusalText, type LineRefusal } from '../../../src/core/org/reply-card-told.js'
 import type { CardTag } from '../../../src/lib/card-tag.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
@@ -79,5 +81,29 @@ describe('with the switch in force, no text names summary="..."', () => {
     const part = refusal.cut(T, 20_000, 16_000, T, 'part').reason
     expect(part).toContain('Say less in the reply, or point to a file by its path.')
     expect(part).not.toContain('thread_update')
+  })
+})
+
+// Which kinds have a short line for a repeat, and its words: any other would say less than is true of it, or leave out what to do.
+describe('the short line of a refusal told before is only for the kinds it is true of', () => {
+  const BEFORE = 'the reason is the one you were told before'
+  const SHORT: Partial<Record<keyof typeof refusal, Array<string | null>>> = {
+    needs: [`the decision on ${T} was not put to him: ${BEFORE}. He does not see it until its line is written with that fixed.`],
+    close: [`${T} was not closed: ${BEFORE}.`],
+    under: [`${T} was not put under another thread: ${BEFORE}.`],
+    unread: [`a card line for ${T} was not read: ${BEFORE}.`],
+    merge: [`${T} was not merged: ${BEFORE}.`],
+    yielded: Array(2).fill(`${T}: your thread_update stands, so this card line was not written, as you were told before.`) as string[],
+  }
+  it('every kind, by its sample', () => {
+    for (const [kind, of] of Object.entries(TOLD_SAMPLES)) expect(of().map(shortOf), kind).toEqual(SHORT[kind as keyof typeof refusal] ?? of().map(() => null))
+  })
+
+  it('none for one of those kinds that says more: words on no card, a latest or a decision lost with it, another question, no thread', () => {
+    const c = { ...card, merge: 'th-bbbbbbbbbbbb' }, why = new Error('it waits on his decision')
+    const more = [refusal.merge(c, why, 'nowhere'), refusal.merge(c, why, { on: 'th-bbbbbbbbbbbb' }), refusal.merge(c, why, undefined, true),
+      droppedOnMerge({ thread: T, under: 'th-bbbbbbbbbbbb' }), refusal.yielded(card, false, 'Oak or ash?'), refusal.yielded(card, false, undefined, true), refusal.unread('a reply holds at most 12 card lines, not 14'),
+      refusal.unwritten(T, 'answer_in_reply'), refusal.newer(T, { ask: 'Oak or ash?' })]
+    expect(more.map(shortOf)).toEqual(more.map(() => null))
   })
 })

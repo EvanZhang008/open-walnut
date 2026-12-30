@@ -125,7 +125,7 @@ export async function standingFor(sessionId: string): Promise<StandingRiders> {
  * list): when that whole one may never have been read, the record of it goes too, and the next
  * message carries it whole again. Nothing else resends it (it has no clock of its own).
  */
-const WHOLE_ONCE_KINDS: ReadonlySet<string> = new Set(['threads-held']);
+const WHOLE_ONCE_KINDS: ReadonlySet<string> = new Set(['threads-held', 'threads-pile']);
 const readOnce = (kind: string): boolean => kind.startsWith(KEY_PREFIX) || WHOLE_ONCE_KINDS.has(kind);
 
 /**

@@ -558,6 +558,7 @@ export async function executeCompactSession(
   await updateSessionRecord(actualPlanSessionId, { mode: execMode, ...pickedModeFields(sourceRecord), ...(input.mode ? { modeChosen: true } : {}), triggerPromptsTold: undefined });
   // Nor does it hold a notice's fixed sentence any more (hints/standing-lines.ts).
   await (await import('../hints/standing-lines.js')).forgetStandingLines(actualPlanSessionId);
+  (await import('../org/reply-card-again.js')).forgetRefusalsTold(actualPlanSessionId);
   const planMessage = buildPlanExecutionMessage(planResult.planFile, planResult.content, input.instructions);
   const { sendMessageToSession } = await import('../session-message-queue.js');
   await sendMessageToSession(actualPlanSessionId, planMessage, {

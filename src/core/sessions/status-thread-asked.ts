@@ -6,7 +6,7 @@
  * nobody: the state it gives is the state (until 2026-12-23 a line that seemed to ask him was dropped).
  */
 import { cutEnd } from '../text-cut.js';
-import { ridingLine, unrideLine } from './status-riding.js';
+import { noteLineTold, ridingLine, unrideLine } from './status-riding.js';
 
 /** How long a dropped line is named in the questions that follow. */
 const NAMED_MS = 24 * 3_600_000;
@@ -86,7 +86,7 @@ export function endedPart(asks: readonly string[]): string {
  * status question (org/reply-card-told.ts). Each is told once: it rides the session's next message
  * under its `ride` key as well, and whichever comes first tells it; the other path then says nothing.
  */
-type RefusedPart = { ride: string; text: string };
+type RefusedPart = { ride: string; text: string; /** The mark of its whole text (org/reply-card-again.ts), kept once told. */ mark?: string };
 const refusedRows = new Map<string, Map<string, { sid: string; parts: RefusedPart[]; at: number }>>();
 
 export function noteRefusedRow(taskId: string, threadId: string, sid: string, part: RefusedPart, now = Date.now()): void {
@@ -121,6 +121,11 @@ export function toldOnRows(taskId: string, sid: string | undefined, listed: read
   const cur = refusedRows.get(taskId);
   if (!cur || !sid) return [];
   const told = listed.filter((id) => cur.get(id)?.sid === sid);
+  for (const id of told) {
+    const { parts } = cur.get(id)!;
+    // A row cut to its length did not say them whole.
+    if (parts.map((p) => p.text).join(' ').length <= REFUSED_SHOWN_MAX) for (const p of parts) if (ridingLine(sid, p.ride) !== undefined) noteLineTold(sid, p.ride, p.mark);
+  }
   forgetRefusedRows(taskId, sid, told);
   return told;
 }

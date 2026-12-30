@@ -123,7 +123,8 @@ describe('a turn\'s end tells every line it did not write, with no Stop check', 
     expect(carried).toContain("a card line's merge= merges nothing")
     expect(refusedKeys(SID)).toEqual([])
 
-    // 2. The same lines at the next turn's end: said again, the session ignored them.
+    // 2. The same lines at the next turn's end: said again, the decision in one short line, for the session read it whole (reply-card-again.ts).
+    // The merge line has words above it this time, and its refusal says where they went: another reason, so whole.
     const q2 = await questionAfter(await turnEnds(next, [
       'Larch is ordered.',
       '',
@@ -136,7 +137,7 @@ describe('a turn\'s end tells every line it did not write, with no Stop check', 
     ].join('\n')))
     expect(rowOf(q2.prompt, 'Gate swing')).not.toContain('your card line was not written')
     const again = await cliTakes()
-    for (const once of [`the decision on ${seeds} was not put to him.`, `${gate} was not merged:`]) expect(again.map((m) => m.message).join('\n').split(once), once).toHaveLength(2)
+    for (const once of [`the decision on ${seeds} was not put to him: the reason is the one you were told before.`, `${gate} was not merged:`, `its words were filed as ${gate}'s answer`]) expect(again.map((m) => m.message).join('\n').split(once), once).toHaveLength(2)
     await cliAnswers(again)
   }, 90_000)
 

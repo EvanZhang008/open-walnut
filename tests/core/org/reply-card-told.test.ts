@@ -1,21 +1,25 @@
 /**
  * Every card line a turn's end did not write is told to its session once (src/core/org/reply-card-told.ts):
  * on its thread's row of the status question when the question lists the thread, else on the
- * session's next message; once per turn end, and again for the same mistake at a later turn end;
- * an unread line the Stop check sent back is told all the same (its hook may have timed out at the CLI).
+ * session's next message; once per turn end, and the very same mistake at a later turn end in one short
+ * line (src/core/org/reply-card-again.ts); an unread line the Stop check sent back is told all the same,
+ * short once the session read the check's words, whole when its hook may have timed out at the CLI.
  */
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
+import { globSync, readFileSync } from 'node:fs'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-reply-card-told'))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { lineAnswers, LINE_TOLD_TEXTS, lostResultText, readRefusals, refusal, refusalText, resetToldRefusals, tellRefusals, threadIn, yieldedQuestionText, yieldedText } from '../../../src/core/org/reply-card-told.js'
+import { lineAnswers, LINE_TOLD_TEXTS, lostResultText, readRefusals, refusal, refusalText, resetToldRefusals, tellRefusals, threadIn, type LineRefusal, yieldedQuestionText, yieldedText } from '../../../src/core/org/reply-card-told.js'
 import { LATER_WORDS_ON_NO_CARD } from '../../../src/lib/card-merge-line.js'
 import { readCardTurn } from '../../../src/lib/card-turn.js'
 import { CARD_STOP_LINES } from '../../../src/core/org/reply-card-stop.js'
-import { clearRiding, pendingRiding, ridingKeys } from '../../../src/core/sessions/status-riding.js'
+import { noteStopSent, refusalMark } from '../../../src/core/org/reply-card-again.js'
+import { clearRiding, flushRidingForTest, loadRiding, pendingRiding, rideLine, ridingKeys } from '../../../src/core/sessions/status-riding.js'
+import { deleteMessage, editMessage, enqueueMessage } from '../../../src/core/session-message-queue.js'
 import { markAsks, refusedMark, refusedRowsFor, REFUSED_RULE, resetLineAsks, toldOnRows } from '../../../src/core/sessions/status-thread-asked.js'
 import { threadQuestionBlock } from '../../../src/core/sessions/status-threads.js'
 import type { CardTag } from '../../../src/lib/card-tag.js'
@@ -140,15 +144,16 @@ describe('told once', () => {
     expect(answers.notes.map((r) => r.reason)).toEqual(notices.map((r) => r.reason))
   })
 
-  it('the same turn end announced again tells nothing; the same mistake at a later turn end is told again', async () => {
+  it('the same turn end announced again tells nothing; the same mistake at a later turn end is told again, in one short line', async () => {
     const r = refusal.merge(card({ merge: SHED }), new Error('his own question'))
     await tellRefusals({ taskId: TASK, sessionId: SID, turnEnd: END, refusals: [r] })
     pendingRiding(SID)!.markTold()
     expect((await tellRefusals({ taskId: TASK, sessionId: SID, turnEnd: END, refusals: [r, r] })).map((x) => x.told)).toEqual([undefined])
     expect(pendingRiding(SID)).toBeNull()
-    // The session ignored it, and its next turn's lines make the same mistake: told again.
+    // The session ignored it, and its next turn's lines make the same mistake: told again, short.
     expect((await tellRefusals({ taskId: TASK, sessionId: SID, turnEnd: LATER, refusals: [r] })).map((x) => x.told)).toEqual([true])
-    expect(pendingRiding(SID)?.text).toContain(LINE_TOLD_TEXTS.merge(FENCE, 'his own question'))
+    expect(pendingRiding(SID)?.text).toContain(`${FENCE} was not merged: the reason is the one you were told before.`)
+    expect(pendingRiding(SID)?.text).not.toContain('his own question')
   })
 
   it('a line that yielded to the turn\'s own thread_update says what stands and where a newer word goes', async () => {
@@ -204,5 +209,155 @@ describe('the row of the status question', () => {
     expect(block.split(REFUSED_RULE)).toHaveLength(2)
     // Not the rule for a line that asked him to decide.
     expect(block).not.toContain('No line here puts a decision to him')
+  })
+})
+
+// 2026-12-30, measured over six days: on one lead 12 of 45 notices of a line not written, on a VP 12 of 24, named a thread
+// told of within the half hour, each in full. The same refusal is told whole once, then in one short line (reply-card-again.ts).
+describe('the same refusal again', () => {
+  const NEXT = '2026-11-30T09:10:00.000Z'
+  const WHY = 'his own question'
+  const merge = (why = WHY, thread = FENCE) => refusal.merge(card({ thread, merge: SHED }), new Error(why))
+  const SHORT_MERGE = `${FENCE} was not merged: the reason is the one you were told before.`
+  const tell = (r: LineRefusal, turnEnd: string, replies?: string[]) => tellRefusals({ taskId: TASK, sessionId: SID, turnEnd, refusals: [r], ...(replies ? { replies } : {}) })
+  /** What the next message carries, told once it is queued. */
+  const deliver = (): string => { const n = pendingRiding(SID); n?.markTold(); return n?.text ?? '' }
+
+  it('whole once, then one short line while it repeats unchanged, over a restart too', async () => {
+    await tell(merge(), END)
+    expect(deliver()).toContain(WHY)
+    for (const end of [LATER, NEXT]) {
+      await tell(merge(), end)
+      const again = deliver()
+      expect(again).toContain(SHORT_MERGE)
+      expect(again).not.toContain(WHY)
+    }
+    await flushRidingForTest(); clearRiding(); resetToldRefusals(); await loadRiding()
+    await tell(merge(), '2026-11-30T09:20:00.000Z')
+    expect(deliver()).toContain(SHORT_MERGE)
+  })
+
+  it('one that still waits to ride was never read: whole', async () => {
+    await tell(merge(), END)
+    await tell(merge(), LATER)
+    expect(deliver()).toContain(WHY)
+  })
+
+  it('one dropped by the cap before it rode was never read: whole', async () => {
+    await tell(merge(), END)
+    for (let i = 0; i < 20; i++) rideLine(SID, `task-${i}`, `- Row ${i} is sown.`)
+    expect(ridingKeys(SID)).not.toContain(`card-line:${FENCE}:merge`)
+    deliver()
+    await tell(merge(), LATER)
+    expect(deliver()).toContain(WHY)
+  })
+
+  it('one whose queued row was removed or edited before the session read it: whole', async () => {
+    let end = Date.parse(END)
+    const next = () => new Date(end += 60_000).toISOString()
+    for (const takeBack of [(id: string) => deleteMessage(SID, id), (id: string) => editMessage(SID, id, 'Water the beds.')]) {
+      await tell(merge(), next())
+      const row = await enqueueMessage(SID, deliver())
+      expect(await takeBack(row.id)).toBe(true)
+      await tell(merge(), next())
+      expect(deliver()).toContain(WHY)
+      // Control: with no row taken back it is short.
+      await tell(merge(), next())
+      expect(deliver()).toContain(SHORT_MERGE)
+      clearRiding()
+    }
+  })
+
+  it('every place that forgets the standing lines of a conversation forgets these too', () => {
+    const files = globSync('src/**/*.ts').filter((f) => !f.endsWith('hints/standing-lines.ts'))
+    const count = (src: string, name: string) => src.split(`.${name}(`).length - 1
+    const doors = files.map((f) => ({ f, src: readFileSync(f, 'utf8') })).filter((x) => count(x.src, 'forgetStandingLines') > 0)
+    expect(doors.length).toBeGreaterThanOrEqual(4)
+    for (const { f, src } of doors) expect(count(src, 'forgetRefusalsTold'), f).toBe(count(src, 'forgetStandingLines'))
+  })
+
+  it('another reason, or another thread, is told whole; the first reason after another one too', async () => {
+    await tell(merge(), END); deliver()
+    await tell(merge('it waits on his decision'), LATER)
+    expect(deliver()).toContain('it waits on his decision')
+    await tell(merge(WHY, SHED), NEXT)
+    expect(deliver()).toContain(LINE_TOLD_TEXTS.merge(SHED, WHY))
+    await tell(merge(), '2026-11-30T09:20:00.000Z')
+    expect(deliver()).toContain(WHY)
+  })
+
+  it('a decision that waits elsewhere under another question is told whole each time, with that question\'s way out', async () => {
+    const unheard = (ask: string) => refusal.yielded(card({ state: 'needs', ask }), false, undefined, true)
+    await tell(unheard('Oak or pine?'), END); deliver()
+    await tell(unheard('Which height?'), LATER)
+    expect(deliver()).toContain('decision="new" and its options for another')
+    expect(refusalMark(SID, unheard('Oak or pine?'), null)).not.toBe(refusalMark(SID, unheard('Which height?'), null))
+  })
+
+  it('a decision for him that was not written is never left unsaid: its short line rides, and its row says it', async () => {
+    const r = refusal.needs(card({ state: 'needs', ask: 'Which supplier?' }), new Error('name its user_kind'))
+    const SHORT = `the decision on ${FENCE} was not put to him: the reason is the one you were told before. He does not see it until its line is written with that fixed.`
+    await tell(r, END)
+    expect(deliver()).toContain('name its user_kind')
+    for (const end of [LATER, NEXT]) {
+      await tell(r, end)
+      expect(refusedRowsFor(TASK, SID).get(FENCE)).toBe(SHORT)
+      expect(deliver()).toContain(SHORT)
+    }
+  })
+
+  it('told whole on its row of the status question counts; a row cut to its length does not', async () => {
+    await tell(merge(), END)
+    toldOnRows(TASK, SID, [FENCE])
+    await tell(merge(), LATER)
+    expect(deliver()).toContain(SHORT_MERGE)
+    const long = `it waits on his decision ${'about the posts '.repeat(40)}`
+    await tell(merge(long), NEXT)
+    toldOnRows(TASK, SID, [FENCE])
+    await tell(merge(long), '2026-11-30T09:20:00.000Z')
+    expect(deliver()).toContain('about the posts')
+  })
+
+  it('a compaction, a rewind or another session id is another conversation', () => {
+    const marks = [refusalMark(SID, merge(), null), refusalMark(SID, merge(), { lastCompactUuid: 'c-1' }), refusalMark(SID, merge(), { inPlaceRewinds: [{}] } as never), refusalMark('renamed', merge(), null)]
+    expect(new Set(marks).size).toBe(4)
+    expect(refusalMark(SID, merge(), null)).toBe(marks[0])
+  })
+
+  describe('a line its Stop check sent back in the same turn', () => {
+    const LINE = `<walnut-card thread="${FENCE}" state="finished"/>`
+    const judged = `The fence is up.\n\n${LINE}`
+    const WRONG = `${FENCE}: state is wip, snoozed, done, not "finished"`
+    const unread = refusal.unread(WRONG, FENCE)
+
+    it('given again with the same mistake, the turn\'s end always says it, short', async () => {
+      noteStopSent(SID, judged, [LINE], [unread.key])
+      expect((await tell(unread, END, [judged, LINE])).map((x) => x.told)).toEqual([true])
+      const text = deliver()
+      expect(text).toContain(`a card line for ${FENCE} was not read: the reason is the one you were told before.`)
+      expect(text).not.toContain(WRONG)
+    })
+
+    it('one that asked him to decide says he does not see it', async () => {
+      noteStopSent(SID, judged, [LINE], [unread.key])
+      await tell({ ...unread, asks: true }, END, [judged, LINE])
+      expect(deliver()).toContain(`a decision line for ${FENCE} was not read: the reason is the one you were told before. He does not see what it asks`)
+    })
+
+    it('whole when the session may not have read the check: the judged message is the turn\'s last, was not heard whole, or no messages are known', async () => {
+      const cases: Array<[string, string[] | undefined]> = [[judged, ['Earlier.', judged]], [judged, ['Earlier.', `${judged}\nMore.`]], ['The fence is', ['The fence is', LINE]], [judged, undefined]]
+      let end = Date.parse(END)
+      for (const [heard, replies] of cases) {
+        clearRiding()
+        noteStopSent(SID, heard, [LINE], [unread.key])
+        await tell(unread, new Date(end += 60_000).toISOString(), replies)
+        expect(deliver()).toContain(WRONG)
+      }
+    })
+
+    it('an unreadable line that asked him to decide is marked so', () => {
+      const reads = readCardTurn([`The fence.\n\n<walnut-card thread="${FENCE}" state="needs" ask="Oak or pine?" colour="red"/>`], { reply: true })
+      expect(readRefusals(reads)[0]).toMatchObject({ kind: 'unread', thread: FENCE, asks: true })
+    })
   })
 })

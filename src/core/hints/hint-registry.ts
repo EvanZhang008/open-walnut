@@ -100,7 +100,7 @@ export interface HintContentInput {
 }
 
 /** `told`: what the session holds after this text, when that is more than the identity that made it due (threads-held.ts heldKeyOf). */
-export interface HintRender { text: string; arg?: string; told?: string; /** The cards the list of threads names as having every task complete: kept as said once the message is out (thread-tasks-done.ts). */ tasksDone?: TasksDoneSaid }
+export interface HintRender { text: string; arg?: string; told?: string; /** The text holds a standing line (standing-lines.ts) on a line of its own: short once the conversation holds it whole. */ standing?: true; /** The cards the list of threads names as having every task complete: kept as said once the message is out (thread-tasks-done.ts). */ tasksDone?: TasksDoneSaid }
 
 interface HintSpec {
   kind: string;
@@ -318,7 +318,7 @@ const BUILT_IN: readonly HintSpec[] = [
     // 2026-12-27, the user: three or more unread on one matter become one summary, written by the agent itself; "we just give a hint".
     defaults: { enabled: true, triggers: ['session_start', 'on_change'], placement: 'after' },
     identity: (i) => pilesDue(i.threadsHeld?.piles?.() ?? [], i.toldHash, Date.now())?.key ?? null,
-    render: (i) => { const now = pilesDue(i.threadsHeld?.piles?.() ?? [], i.toldHash, Date.now()); return now ? { text: pileText(now.due) } : null; },
+    render: (i) => { const now = pilesDue(i.threadsHeld?.piles?.() ?? [], i.toldHash, Date.now()); return now ? { text: pileText(now.due), standing: true } : null; },
   },
   {
     kind: 'hand-on',

@@ -279,7 +279,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
   } finally {
     if (read || error) {
       const turnEnd = input.endedAt ?? new Date(input.now ?? Date.now()).toISOString();
-      const told = await tellRefusals({ taskId: task.id, sessionId, refusals: refused, turnEnd, written: wrote.applied, ...(input.now !== undefined ? { now: input.now } : {}) });
+      const told = await tellRefusals({ taskId: task.id, sessionId, refusals: refused, turnEnd, written: wrote.applied, ...(input.now !== undefined ? { now: input.now } : {}), ...(input.replies && !input.wordless ? { replies: input.replies } : {}) });
       answered = lineAnswers(told);
       // `named`: every thread the lines named, written or not (`applied` holds only those that changed); `pairs`, `inline`, `unclosed`: the turn's openings (lib/card-turn.ts turnPairsRow); `joined`: its joins' counts (turnJoinsRow).
       // threads_card_stream: the pages' live words of this turn wait for this (turn-cards-read.ts).

@@ -1242,6 +1242,7 @@ export async function editMessage(
   // Its words may not hold the trigger's prompt any more: the next fire says it whole.
   if (ok && isTriggerFireMessageId(messageId)) await (await import('./routines/trigger-fire-text.js')).forgetFireRow(sessionId, messageId);
   if (ok) await (await import('./hints/standing-lines.js')).forgetStandingLines(sessionId);
+  if (ok) (await import('./org/reply-card-again.js')).forgetRefusalsTold(sessionId);
   // The "Prompt is too long" recovery resends a row as it reaches the session: the edited words.
   if (ok && stored !== undefined) {
     const text = stored;
@@ -1319,6 +1320,8 @@ export async function deleteMessage(sessionId: string, messageId: string, opts?:
   if (deleted && isTriggerFireMessageId(messageId)) await (await import('./routines/trigger-fire-text.js')).forgetFireRow(sessionId, messageId);
   // Nor a notice's fixed sentence it carried whole (hints/standing-lines.ts).
   if (deleted) await (await import('./hints/standing-lines.js')).forgetStandingLines(sessionId);
+  // Nor a refused card line it told whole (org/reply-card-again.ts).
+  if (deleted) (await import('./org/reply-card-again.js')).forgetRefusalsTold(sessionId);
   if (keptEarly && (!deleted || !keep)) await dropKeptSwitchContext(sessionId);
   return deleted;
 }

@@ -314,6 +314,10 @@ the card, how many replies stand in which Request and their times, never their w
 no more: where it stands, each question of his with a short answer, what is not done or went wrong or may, what he has to decide; the way there stays folded on the card. A card is named again after three more replies, or a
 day later while the pile stands, and at most two cards at a time; none on a card he put aside, nor while a question of his waits there (`src/core/org/unread-pile.ts`; decided 2026-12-27: one summary
 takes the place of reading each reply, and Walnut's part is limited to the hint).
+How to write that summary is a standing line of its own (`threads-pile-how`, below): whole on the first pile a
+conversation reads, again after a compaction and every 20 messages, one sentence between them; the card lines are always whole.
+A card that is no pile for a while (a question of his waits there, he read one of them) keeps what was told of it, so it is
+named again only after three new replies or a day (2026-12-30: one lead heard 6 of 31 cards again within half an hour).
 `threads-held` (Main, the leads and a task with Threads on): the ids and titles of all the node's open
 threads and of those of the tasks below (each with its task), so it can see for itself whether a new subject
 has one already. Whole at session start and after a compaction: grouped by the word his page shows, newest
@@ -472,3 +476,6 @@ messages, and the short form between those. What was told is kept in `hintState.
 conversation under the same record, an in-place rewind and a row removed unread all bring the whole
 sentence back. Only a whole line is swapped, so words that quote the sentence stay as written. A
 new fixed sentence in a notice is registered here; no builder keeps a record of its own.
+A message hint's own text passes the same swap when its render says so (`HintRender.standing`, swapped in
+`planHints`, `src/core/hints/hint-send.ts`), recorded with the hint in the same `hintState.told`; the
+`threads-pile` hint's instruction paragraph is the first.

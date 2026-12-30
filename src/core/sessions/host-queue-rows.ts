@@ -212,6 +212,7 @@ export async function discardOnHost(sessionId: string, messageId: string): Promi
       // A trigger's prompt that only this row carried was never read.
       await (await import('../routines/trigger-fire-text.js')).forgetFireRow(sessionId, messageId)
       await (await import('../hints/standing-lines.js')).forgetStandingLines(sessionId)
+      ;(await import('../org/reply-card-again.js')).forgetRefusalsTold(sessionId)
     }
     return removed
   } catch (err) {

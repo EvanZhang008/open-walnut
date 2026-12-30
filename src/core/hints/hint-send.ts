@@ -59,7 +59,7 @@ export interface HintPlan {
   before: string[];
   after: string[];
   carried: CarriedHint[];
-  /** Kind → identity, for each hint this message tells. */
+  /** Kind → identity, for each hint this message tells, and `line:<key>` for each standing line one of them carries whole. */
   told: Record<string, string>;
   /** The cards its list of threads names as having every task complete (HintRender.tasksDone). */
   tasksDone?: TasksDoneSaid;
@@ -166,6 +166,8 @@ export function planHints(input: {
   const plan: HintPlan = { before: [], after: [], carried: [], told: {}, reasons: {} };
   /** Kind → identity, of each hint that applies here and names kinds that say it in full. */
   const covered = new Map<string, string>();
+  /** Kind → the standing lines its text carries whole: told only when that text goes out. */
+  const lines = new Map<string, Record<string, string>>();
   for (const hint of input.hints) {
     if (!hint.enabled || input.skip?.has(hint.kind) || !hintApplies(hint, input.target)) continue;
     const request = input.requested?.[hint.kind];
@@ -218,9 +220,12 @@ export function planHints(input: {
       plan.reasons[hint.kind] = reasons;
       continue;
     }
-    const block = renderHintBlock(hint.kind, rendered.text, rendered.arg);
+    // Its fixed sentence goes as its short form once this conversation holds it (standing-lines.ts), whole again after a compaction.
+    const standing = rendered.standing ? swapStandingLines(rendered.text, input.afterCompaction ? {} : input.record) : { text: rendered.text, told: {} };
+    const block = renderHintBlock(hint.kind, standing.text, rendered.arg);
     (hint.placement === 'before' ? plan.before : plan.after).push(block);
-    plan.carried.push({ kind: hint.kind, ...(rendered.arg ? { arg: rendered.arg } : {}), text: rendered.text });
+    plan.carried.push({ kind: hint.kind, ...(rendered.arg ? { arg: rendered.arg } : {}), text: standing.text });
+    if (rendered.standing) lines.set(hint.kind, standing.told);
     if (rendered.tasksDone) plan.tasksDone = rendered.tasksDone;
     plan.told[hint.kind] = rendered.told ?? identity;
     plan.reasons[hint.kind] = reasons;
@@ -237,7 +242,9 @@ export function planHints(input: {
     plan.after = plan.after.filter((b) => b !== block);
     plan.carried.splice(at, 1);
     delete plan.reasons[hint.kind];
+    lines.delete(hint.kind);
   }
+  for (const told of lines.values()) Object.assign(plan.told, told);
   return plan;
 }
 

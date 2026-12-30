@@ -93,6 +93,8 @@ export async function removeTaken(sessionId: string, ids: string[], opts?: { ran
   // A cancelled fire was never read: a trigger's prompt only it carried is said whole again.
   if (!ran) for (const m of found) if (isTriggerFireMessageId(m.id)) await (await import('./routines/trigger-fire-text.js')).forgetFireRow(sessionId, m.id);
   if (!ran) await (await import('./hints/standing-lines.js')).forgetStandingLines(sessionId);
+  // Nor was a refused card line it told whole read (org/reply-card-again.ts).
+  if (!ran) (await import('./org/reply-card-again.js')).forgetRefusalsTold(sessionId);
   // The CLI took a line led by the instruction notice: the session has now been told its lines.
   const messages = ran ? found.map((m) => m.message) : [];
   if (messages.some(carriesNotice)) {

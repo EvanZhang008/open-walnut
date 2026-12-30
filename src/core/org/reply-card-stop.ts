@@ -41,6 +41,7 @@ import { noteLineAsks } from '../sessions/status-thread-asked.js';
 import { cardReadNow } from './card-read-now.js';
 import type { OrgThread, ThreadMessage, ThreadsFile } from './threads-model.js';
 import { lastEndRead, lastTurnEnd, recordedEndBefore } from '../sessions/turn-ends.js';
+import { noteStopSent } from './reply-card-again.js';
 
 export const MAX_CARD_NUDGES = 2;
 /** A message of his older than this is not this turn's: its thread is the status question's to ask. */
@@ -223,6 +224,8 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   if (turn.gaveUp) return null;
   const due = things.filter((x) => (nudged.get(`${taskId}:${x.key}`) ?? 0) < MAX_CARD_NUDGES).slice(0, 8);
   for (const x of due) nudged.set(`${taskId}:${x.key}`, (nudged.get(`${taskId}:${x.key}`) ?? 0) + 1);
+  // What goes back of a line that cannot be read, and the message it was read in: the turn's end says it short once the session read this (reply-card-again.ts).
+  noteStopSent(sid, win.messages.at(-1)?.text, tail.split('\n').filter((l) => l.includes(`<${CARD_TAG_NAME}`)), due.flatMap((x) => (x.key.startsWith('unread:') ? [x.key] : [])));
   // A long-running server: forget the oldest names.
   while (nudged.size > 2000) nudged.delete(nudged.keys().next().value as string);
   // Stored at once when the turn is sent on. Left to the turn's end: a new decision (its own thread), one a merge line carries,
@@ -238,6 +241,8 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
  */
 export async function cardLinesAtStop(callerSid: string | undefined, tail: unknown, nowMs = Date.now()): Promise<CardStop | null> {
   const sid = (callerSid ?? '').trim();
+  // Asked again without the lines: the answer that held them never reached the CLI.
+  if (sid && typeof tail !== 'string') noteStopSent(sid, undefined, [], []);
   if (!sid || typeof tail !== 'string') return null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   // It goes on after its time ran out: the turn's end waits for it a moment, for the lines it read.

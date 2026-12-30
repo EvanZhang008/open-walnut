@@ -119,14 +119,14 @@ export function turnWordsNow(file: ThreadsFile, given: readonly CardTag[], reads
     const words = lines.some((l) => l.c.thread === c.thread && !l.c.state && replyPartText(l.c.part));
     const filed = !words ? '' : now.dropped.some((d) => d.thread === c.thread) ? `; its words were filed on no card: give them on a line of ${c.thread}` : `; its words were filed as ${c.thread}'s answer`;
     const latest = c.latest ? `; its latest= was not written: give ${c.thread} a line with its state for it` : '';
-    refuse(refusal.merge(c, new Error(mergeLineRefusal(c.thread, c.merge!) + filed + latest)));
+    refuse(refusal.merge(c, new Error(mergeLineRefusal(c.thread, c.merge!) + filed + latest), undefined, !!(filed || latest)));
   }
   return now.cards;
 }
 
 /** What a moved line that lost its words to the target's own line is told (review 2026-12-10 r1, M3). */
-export const droppedOnMerge = (d: { thread: string; under: string }): LineRefusal =>
-  refusal.unread(`${d.thread} was merged into ${d.under} this turn, and another line of the reply gives ${d.under} its own words, so the words on the ${d.thread} line were not filed`, d.thread);
+export const droppedOnMerge = (d: { thread: string; under: string }): LineRefusal => ({
+  ...refusal.unread(`${d.thread} was merged into ${d.under} this turn, and another line of the reply gives ${d.under} its own words, so the words on the ${d.thread} line were not filed`, d.thread), more: true });
 
 /**
  * The turn's lines once its merges are written (reply-card.ts writeCards): `cards`, the lines to write,
@@ -192,7 +192,7 @@ export async function writeMerges(x: { task: Task; sessionId: string; cards: rea
       const land = mergeWordsLand(file, c, lines);
       if (rider) x.unridden?.add(c.thread);
       const why = rider ? new Error(`${err instanceof Error ? err.message : String(err)}; the decision on ${c.merge} its line carried was not put to him either`) : err;
-      x.refuse(refusal.merge(c, why, land && 'to' in land ? { on: land.to } : land?.told === 'nowhere' ? 'nowhere' : undefined));
+      x.refuse(refusal.merge(c, why, land && 'to' in land ? { on: land.to } : land?.told === 'nowhere' ? 'nowhere' : undefined, !!rider));
     }
   }
   return joined;
