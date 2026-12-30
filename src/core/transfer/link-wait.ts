@@ -32,7 +32,7 @@ export const FIRST_STEP_LINK_WAIT_MS = 2 * 60_000
  * with "the host does not answer reads now": its reads ran under a page's 4 s while the host's Walnut server
  * was replaced, and it was back 0.6 s after they gave up.
  */
-export interface ReadWait { readonly host: string; readonly ms: number; readonly since: number; usedMs: number; waiters: number; running?: { ms(): number } }
+export interface ReadWait { readonly host: string; readonly ms: number; readonly since: number; usedMs: number; ended?: true; waiters: number; running?: { ms(): number } }
 
 /** How long an engine switch in place waits, in all, for the old session's host to answer reads: under what a message for the task waits for the switch (SWITCH_WAIT_MS). */
 export const SWITCH_READ_WAIT_MS = 60_000
@@ -78,25 +78,30 @@ export async function withReadWait<T>(ms: number, host: string, fn: () => Promis
   try {
     return await store.run({ ms: store.getStore()?.ms ?? 0, reads }, fn)
   } finally {
-    reads.usedMs = Infinity
+    reads.ended = true
   }
+}
+
+/** The job the calling code runs in, when it has not ended and reads sessions on `host`. */
+function jobOn(host: string): ReadWait | null {
+  const w = store.getStore()?.reads
+  return w && !w.ended && w.host === host ? w : null
 }
 
 /** The read wait the calling code runs under for `host`, with some of its bound left, or null (a page's read). */
 export function currentReadWait(host: string): ReadWait | null {
-  const w = store.getStore()?.reads
-  return w && w.host === host && readWaitLeft(w) > 0 ? w : null
+  const w = jobOn(host)
+  return w && readWaitLeft(w) > 0 ? w : null
 }
 
 /** Whether `host` was out while the calling job ran, long enough for one of its reads or steps to wait for it. */
 export function hostWasOutInJob(host: string): boolean {
-  const w = store.getStore()?.reads
-  return !!w && w.host === host && w.usedMs > 0
+  return (jobOn(host)?.usedMs ?? 0) > 0
 }
 
 /** Whether the calling code is a job that needs `host`'s sessions as they are now, its bound used up or not. */
 export function jobReadsOf(host: string): boolean {
-  return store.getStore()?.reads?.host === host
+  return jobOn(host) !== null
 }
 
 const readWaitLeft = (w: ReadWait): number => w.ms - w.usedMs - (w.running?.ms() ?? 0)

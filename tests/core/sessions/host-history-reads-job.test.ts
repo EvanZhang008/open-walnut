@@ -25,8 +25,8 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-host-history-job'))
 /** The leader's side of the host's session channel (leader-side.ts whenLinked). */
-const { whenLinked } = vi.hoisted(() => ({ whenLinked: vi.fn(async (_host: string, _ms: number) => true) }))
-vi.mock('../../../src/core/session-channel/leader-boot.js', () => ({ activeLeaderSide: () => ({ whenLinked }) }))
+const { whenLinked, linkedNow } = vi.hoisted(() => ({ linkedNow: { on: false }, whenLinked: vi.fn(async (_host: string, _ms: number) => true) }))
+vi.mock('../../../src/core/session-channel/leader-boot.js', () => ({ activeLeaderSide: () => ({ whenLinked, linked: () => linkedNow.on }) }))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import {
@@ -90,6 +90,7 @@ beforeEach(async () => {
   noteHostJudged(SID, HOST)
   caller.mockClear()
   whenLinked.mockReset().mockResolvedValue(true)
+  linkedNow.on = false
   version = 'v1'
   failures = []
   _setStaleWaitForTesting(PAGE_WAIT_MS)
@@ -170,7 +171,14 @@ describe.each(JOBS)('the reads of %s while its host\'s server is replaced', (_na
   it('that step waits for the channel when only the job\'s reads met the outage', async () => {
     noteHostReadsHistory(HOST, 'down')
     back()
-    await job(async () => { await read(); await jobWaitsForHost(HOST) })
+    const waited = await job(async () => {
+      await read()
+      const first = await jobWaitsForHost(HOST)
+      linkedNow.on = true
+      return [first, await jobWaitsForHost(HOST)]
+    })
+    // True once: what was read before is read again then, and never for the same outage twice.
+    expect(waited).toEqual([true, false])
     expect(whenLinked).toHaveBeenCalledTimes(1)
   })
 

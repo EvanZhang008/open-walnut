@@ -283,7 +283,7 @@ async function viaHost<T>(sid: string, host: string, member: HostHistoryRead, ex
   // read after it: an open moments later still asks its host. The page's question joins none at all.
   // A job's read joins no page's: that one answers an older copy when the link goes.
   const job = currentReadWait(host)
-  const flight = gathering ? `${key}\u0000held` : alone ? `${key}\u0000ask ${++asksAlone}` : job ? `${key}\u0000job` : key
+  const flight = gathering ? `${key}\u0000held` : alone ? `${key}\u0000ask ${++asksAlone}` : jobReadsOf(host) ? `${key}\u0000job` : key
   const read = () => sharedHostRead(flight, host, (spent) => readOnHost(sid, host, member, extra, key, askIo(!gathering, !!job), spent),
     async (got) => (got === READ_HERE_MARK ? await inTranscriptReadOf(sid, here) : got) as T, sid)
   // A whole answer of moments ago, to a read begun after the session last changed, with no turn in
@@ -395,20 +395,23 @@ function inBackWindow(host: string, jobSince = Infinity): boolean {
 const CHANNEL_BACK_MS = 15_000
 
 /**
- * A job about to stop a session on `host` and start another (engine-switch.ts retire): when that host's server is
+ * A job about to read a session on `host`, stop it and start another (engine-switch.ts execute): when that host's server is
  * out, or was during the job, waits for it as the reads do, then for its session channel, which links after its
  * first report. In between it answers reads, while a stop is not confirmed and a start goes past its own service.
+ * True when there was something to wait for: what the job read or judged before may have moved on since.
  * Never throws: the step that follows says what is wrong with a host that stays away.
  */
-export async function jobWaitsForHost(host: string | null | undefined): Promise<void> {
+export async function jobWaitsForHost(host: string | null | undefined): Promise<boolean> {
   const job = isRemote(host) ? currentReadWait(host) : null
-  if (!job || !(await knownHosts()).has(host!)) return
+  if (!job || !(await knownHosts()).has(host!)) return false
   const out = !answering.has(host!)
-  if (!out && !hostWasOutInJob(host!)) return
+  if (!out && !hostWasOutInJob(host!)) return false
   try {
-    if (out && !(inBackWindow(host!, job.since) && await waitBackForJob(host!, job))) return
-    await (await import('../session-channel/leader-boot.js')).activeLeaderSide()?.whenLinked(host!, CHANNEL_BACK_MS)
-  } catch { /* this server stops: the step that follows meets it too */ }
+    if (out && !(inBackWindow(host!, job.since) && await waitBackForJob(host!, job))) return false
+    const side = (await import('../session-channel/leader-boot.js')).activeLeaderSide()
+    if (!side || side.linked(host!)) return out
+    return await side.whenLinked(host!, CHANNEL_BACK_MS) || out
+  } catch { return out /* this server stops: the step that follows meets it too */ }
 }
 
 /** A job's wait for `host` to answer reads again, as long as its job allows; it gives up on nothing for the pages. */

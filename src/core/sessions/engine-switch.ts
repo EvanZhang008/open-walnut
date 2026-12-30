@@ -207,6 +207,8 @@ export const BACKGROUND_CUT_NOTE = 'The previous session still had background wo
   + 'when this switch ran, past the time a switch waits for it after the turn ends; that work was stopped. '
   + 'Check whether it finished, and run it again here if it is still needed.';
 const SWITCH_WAIT_MS = 120_000;
+/** How many times more a switch reads the conversation when its host's server went and came back under the read. */
+const HOST_BACK_READS = 2;
 /** A switch that stops a running turn waits this long for the turn to end cleanly; then its process is stopped. */
 export const SWITCH_TURN_STOP_MS = 10_000;
 let switchTurnStopMs = SWITCH_TURN_STOP_MS;
@@ -932,10 +934,22 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
   const inCli = await rowsInCli(old.claudeSessionId);
   let retiredEarly = false;
   let rows: SessionRecord[];
+  // The old session's host is waited for while its Walnut server is being replaced: before its turn is judged or
+  // stopped, before the conversation is read, and before the session is stopped. True: a turn may have begun or
+  // ended meanwhile, so what was judged or read before is judged or read again.
+  const hostCameBack = async () => !state.from_host_lost && await jobWaitsForHost(old.host);
+  // A turn that started meanwhile (a trigger, a message its host wrote in, a background command's end) is never cut: the switch waits for it.
+  const parkedByTurn = async (): Promise<EngineSwitchResult | null> => {
+    if (retiredEarly || state.from_host_lost || (await turnHold(old, { queue: false, owner: true })) !== 'turn') return null;
+    await tm.updateTaskRaw(taskId, (cur) => (cur.engine_switch?.id === state.id && cur.engine_switch.state === 'switching' ? { engine_switch: { ...state, state: 'pending', left_running: undefined, background_cut: undefined } } : null), { source: 'engine-switch', emitEvent: true });
+    return await parkedAgain('turn');
+  };
   try {
+    if (await hostCameBack() && (!opts.now || holdsNothing(hold))) {
+      const parked = await parkedByTurn();
+      if (parked) return parked;
+    }
     // A turn running now (its own message still reads `processing` in the queue, so the hold may say `queue`).
-    // A host whose server is out may have ended that turn already, and could not be told to stop it.
-    if (opts.now && !holdsNothing(hold) && !state.from_host_lost) await jobWaitsForHost(old.host);
     if (opts.now && !holdsNothing(hold) && (await turnHold(old, { queue: false, owner: true })) === 'turn') {
       state = { ...state, turn_cut: true, ...(hold === 'person' ? { asked_person: true as const } : {}) };
       // On the task before the stop: a run after a restart still tells the new session its turn was cut.
@@ -984,11 +998,8 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
         refusal = lossRefusal(plan.short, host, switchError, { summary: 'failed' });
         throw refusal.as;
       }
-      // A turn that started while it was written (a trigger, a background command's end) is never cut: the move waits for it.
-      if (!retiredEarly && !state.from_host_lost && (await turnHold(old, { queue: false, owner: true })) === 'turn') {
-        await tm.updateTaskRaw(taskId, (cur) => (cur.engine_switch?.id === state.id && cur.engine_switch.state === 'switching' ? { engine_switch: { ...state, state: 'pending', left_running: undefined, background_cut: undefined } } : null), { source: 'engine-switch', emitEvent: true });
-        return await parkedAgain('turn');
-      }
+      const parked = await parkedByTurn();
+      if (parked) return parked;
     } catch (err) {
       if (retiredEarly) await restore(taskId, old, undefined, new Date().toISOString(), state.id, err);
       // A cancel is on the task already; anything else left the switch under way.
@@ -1005,8 +1016,6 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
   // no stop, and the old CLI worked on beside the new session). A stop that does not take puts
   // the task back on the old session and fails the switch.
   const retire = async (left?: { fingerprint: string; messages: number }): Promise<HeldRow[]> => {
-    // Not while the host's server is being replaced: its stop would not be confirmed.
-    if (!state.from_host_lost) await jobWaitsForHost(old.host);
     await tracker.updateSessionRecord(old.claudeSessionId, {
       archived: true, archive_reason: engineSwitchedReason(engine), ...(left ? { leftContext: { ...left, at: new Date().toISOString() } } : {}),
     });
@@ -1045,7 +1054,13 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
   if (!state.move) {
     // Read and render before anything changes: a failure here leaves the task as it was.
     try {
-      prepared = await prepare(task, old, rows, state, engine, host, retiredEarly || !!state.turn_cut, undefined, summary);
+      for (let again = HOST_BACK_READS; ; again--) {
+        prepared = await prepare(task, old, rows, state, engine, host, retiredEarly || !!state.turn_cut, undefined, summary);
+        // The host went and came back under these reads: a turn since would be in neither them nor the queue.
+        if (again <= 0 || !await hostCameBack()) break;
+        const parked = await parkedByTurn();
+        if (parked) return parked;
+      }
     } catch (err) {
       // Retired early to stop its turn: it is the task's session again, unlocked and asked as before.
       if (retiredEarly) await restore(taskId, old, undefined, new Date().toISOString(), state.id, err);
@@ -1054,6 +1069,10 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
     held = await retire(prepared.left);
   } else {
     // A move stops the old session before its work is copied, so nothing changes under the copy.
+    if (await hostCameBack()) {
+      const parked = await parkedByTurn();
+      if (parked) return parked;
+    }
     held = await retire();
     try {
       prepared = await prepare(task, old, rows, state, engine, host, !!state.turn_cut, progress, summary);

@@ -23,7 +23,7 @@ import { thisMachine } from '../own-machine.js';
 import type { SessionRecord } from '../types.js';
 import { cliHostOf } from './session-row-owner.js';
 import { refusedStop } from './stop-refusals.js';
-import { hostWasOutInJob } from '../transfer/link-wait.js';
+import { awakeStopwatch, hostWasOutInJob } from '../transfer/link-wait.js';
 import { isServerStopping } from '../server-stopping.js';
 
 export type OwnerHold = 'turn' | 'background' | 'idle';
@@ -40,9 +40,9 @@ export interface OwnerView {
 }
 
 const OWNER_VIEW_TIMEOUT_MS = 3_000;
-/** How often, and how many times more, a stop is asked of a host whose server was replaced during this switch or move. */
+/** How often, and for how long, a stop is asked again of a host whose server was replaced during this switch or move. */
 const RESTARTED_HOST_STOP_MS = 1_000;
-const RESTARTED_HOST_STOPS = 15;
+const RESTARTED_HOST_STOPS_MS = 15_000;
 
 type Rec = Pick<SessionRecord, 'claudeSessionId' | 'host' | 'engine'>;
 
@@ -127,7 +127,8 @@ export async function endReplacedSession(rec: Rec, opts: { by?: string; taskId?:
   let why = '';
   let stopId: string | undefined;
   const { terminateSession } = await import('./session-lifecycle.js');
-  for (let again = RESTARTED_HOST_STOPS; ; again--) {
+  const asking = awakeStopwatch();
+  for (;;) {
     let refused = false;
     try {
       // He asked for the switch, not for a Stop: named as his, the stop would keep this session waiting for a word of his
@@ -142,10 +143,12 @@ export async function endReplacedSession(rec: Rec, opts: { by?: string; taskId?:
       why = no ?? 'its host did not confirm the stop yet';
     } catch (err) {
       why = err instanceof Error ? err.message : String(err);
+      const status = (err as { status?: unknown } | null)?.status;
+      refused = typeof status === 'number' && status >= 400 && status < 500;
     }
     // A host whose server was just replaced answers before that server has its own link to the process it stops:
     // the same stop is asked again (session-stop.ts keeps one request), not given up on at its first answer.
-    if (refused || again <= 0 || isServerStopping() || !hostWasOutInJob(rec.host ?? '')) break;
+    if (refused || asking.ms() >= RESTARTED_HOST_STOPS_MS || isServerStopping() || !hostWasOutInJob(rec.host ?? '')) break;
     await new Promise((r) => setTimeout(r, RESTARTED_HOST_STOP_MS));
   }
   // Not confirmed: the owner decides whether a CLI of it still runs.
