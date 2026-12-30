@@ -27,6 +27,16 @@ describe('followResumes', () => {
     expect(followResumes({ leftAt: 500, highestSinceLeft: 400 }, 564, 0, false, true), 'the reader left and came back since').toBe(true)
   })
 
+  // The hold that landed the place told the chat of a scroll, so the chat has a leaving point where the box stood then.
+  it('a kept place landed over the end: only his own way down resumes it, wherever the hold took the box', () => {
+    const hold = { leftAt: LEFT - 246, highestSinceLeft: LEFT - 246 }
+    // Heard late, the hold's own scroll stands below that point, then at the end.
+    expect(followResumes(hold, LEFT - 50, 50, false, 'place')).toBe(false)
+    expect(followResumes(hold, LEFT, 0, false, 'place')).toBe(false)
+    expect(followResumes(hold, LEFT - 20, 20, true, 'place')).toBe(true)
+    expect(followResumes(hold, LEFT, 0, true, 'place')).toBe(true)
+  })
+
   it('a scroll that did not bring the view down never resumes', () => {
     // The echo of the app's own write, delivered after the touch: no movement, still at the end.
     expect(followResumes({ leftAt: LEFT, highestSinceLeft: LEFT }, LEFT, 0)).toBe(false)
@@ -98,9 +108,7 @@ describe('the timeline scroll handler', () => {
     expect(effect.length).toBeGreaterThan(0)
     const calls = effect.match(/followResumes\([^\n]*/g) ?? []
     expect(calls.length).toBeGreaterThanOrEqual(1)
-    for (const c of calls) expect(c, c).toMatch(/,\s*readerDownNow\(\), !!atCard\.current\)/)
-    // After a kept place landed over the end, where the hold stood is no leaving of his: only his own way down counts.
-    for (const c of calls) expect(c, c).toContain("followResumes(atCard.current === 'place' ? null : leave,")
+    for (const c of calls) expect(c, c).toMatch(/,\s*readerDownNow\(\), atCard\.current\)/)
     // The input itself, at the end, decides through the end-only rule.
     expect(effect).toContain('downInputResumesAtEnd(leave,')
   })

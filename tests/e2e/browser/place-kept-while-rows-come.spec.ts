@@ -158,7 +158,7 @@ const later = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const SIDS = [...PLACE_CHATS]
 const boxAt = (i: number) => `document.querySelector('.session-panel[data-session-id="${SIDS[i]}"] .session-history')`
 
-interface Tab { target: string; run: <T>(expression: string) => Promise<T>; wheel: (chat: number, dy: number) => Promise<void>; reload: () => Promise<void>; picturesInTime: () => Promise<void> }
+interface Tab { target: string; run: <T>(expression: string) => Promise<T>; wheel: (chat: number, dy: number) => Promise<void>; press: (x: number, y: number, dy?: number) => Promise<void>; key: (name: 'End') => Promise<void>; reload: () => Promise<void>; picturesInTime: () => Promise<void> }
 
 /** Home with the four chats beside each other, all drawn. */
 async function openHome(baseURL: string, visitor: Array<{ name: string; value: string }>, slowPictures = false): Promise<Tab> {
@@ -180,6 +180,14 @@ async function openHome(baseURL: string, visitor: Array<{ name: string; value: s
       const at = await run<{ x: number; y: number }>(`(() => { const r = ${boxAt(chat)}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`)
       await send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...at, deltaX: 0, deltaY: dy }, sessionId)
     },
+    // Down at a point, `dy` px along in steps, and up.
+    press: async (x, y, dy = 0) => {
+      const mouse = (type: string, at: number, buttons: number) => send('Input.dispatchMouseEvent', { type, x, y: at, button: 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1 }, sessionId)
+      await mouse('mousePressed', y, 1)
+      for (let i = 1; dy && i <= 8; i++) { await mouse('mouseMoved', y + (dy * i) / 8, 1); await later(60) }
+      await mouse('mouseReleased', y + dy, 0)
+    },
+    key: async (name) => { for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: 35 }, sessionId) },
     reload: async () => { await send('Page.reload', {}, sessionId) },
     picturesInTime: async () => { await send('Fetch.disable', {}, sessionId) },
   }
@@ -249,6 +257,12 @@ async function addTurn(): Promise<void> {
   }
 }
 
+/** The turn is there, and the page is told of it. */
+async function turnComes(tab: Tab): Promise<void> {
+  await addTurn()
+  await tab.run(`(() => { for (const sessionId of ${JSON.stringify(SIDS)}) window.pwSocket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'event', name: 'session:batch-completed', data: { sessionId, messageIds: [] }, seq: Date.now() }) })) })()`)
+}
+
 const visitorOf = (state: unknown) => (state && typeof state === 'object' ? (state as { origins: Array<{ localStorage: Array<{ name: string; value: string }> }> }).origins.flatMap((o) => o.localStorage) : [])
 
 for (const [name, shownAfter] of [['loaded anew in view', null], ['moved by itself and shown at once', 0], ['moved by itself and shown after 3 s', 3_000], ['moved by itself and shown after 25 s', 25_000]] as const) {
@@ -292,17 +306,66 @@ test('read in two windows, each comes back to its own place', async ({ baseURL, 
   await send('Target.closeTarget', { targetId: tab.target })
 })
 
-// Last: it adds a turn to every chat.
+// The last two add a turn to every chat.
 test('what moved the chat after his last scroll is in the place the page keeps', async ({ baseURL, storageState }) => {
   const stops = [JUST_OVER_THE_END, PICTURE, JUST_OVER_THE_END, PICTURE]
   const tab = await openHome(baseURL!, visitorOf(storageState), true)
   for (const [i, stop] of stops.entries()) await readAt(tab, i, stop)
-  await addTurn()
-  await tab.run(`(() => { for (const sessionId of ${JSON.stringify(SIDS)}) window.pwSocket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'event', name: 'session:batch-completed', data: { sessionId, messageIds: [] }, seq: Date.now() }) })) })()`)
+  await turnComes(tab)
   await later(SLOW_PICTURE_MS + 4_000)
   await tab.picturesInTime()
   await leaves(tab)
   await tab.reload()
   await stoodStill(tab, stops)
+  await send('Target.closeTarget', { targetId: tab.target })
+})
+
+// Read 50 px over the end and loaded anew, a chat follows its end again by his own way down and by nothing else. The wheel
+// tells the chat of itself; a drag of its scrollbar and a key on the page it hears of by its scrolls alone (down-by-hand.ts).
+test('taken to its end by the scrollbar, a key or the wheel, a chat follows its end again', async ({ baseURL, storageState }) => {
+  const tab = await openHome(baseURL!, visitorOf(storageState))
+  const gap = (i: number) => tab.run<number>(`(() => { const b = ${boxAt(i)}; return Math.round(b.scrollHeight - b.clientHeight - b.scrollTop) })()`)
+  const gaps = async () => [await gap(0), await gap(1), await gap(2), await gap(3)]
+  // Every row is there before he reads: what comes above a chat he just scrolled up counts for his way down (follow-resume.ts `leftAt`).
+  const tall = () => tab.run<string>(`${JSON.stringify(SIDS)}.map((s) => document.querySelector('.session-panel[data-session-id="' + s + '"] .session-history').scrollHeight).join()`)
+  let was = '', still = 0
+  await expect.poll(async () => { const now = await tall(); still = now === was ? still + 1 : 0; was = now; return still }, { timeout: 2 * MIN, intervals: [500], message: 'every chat has all its rows' }).toBeGreaterThanOrEqual(8)
+  for (const i of SIDS.keys()) await readAt(tab, i, JUST_OVER_THE_END)
+  await later(2_500)
+  expect((await gaps()).map((px) => px > 30), 'each is read a little over its end').toEqual([true, true, true, true])
+  await leaves(tab)
+  await tab.reload()
+  await expect.poll(() => tab.run<boolean>(`!window.firstPage && window.pwSeen.every((s) => s.frames > 0 && performance.now() - s.grewAt > ${QUIET_MS})`).catch(() => false), { timeout: 2 * MIN, message: 'every chat has drawn its rows' }).toBe(true)
+  await later(2_000)
+  expect((await gaps()).map((px) => px > 30), 'and stands there after the load').toEqual([true, true, true, true])
+
+  // The composer lies over the foot of the chat, and in a chat this long over all of the scrollbar's thumb at the end. The
+  // column's divider lies over the scrollbar's outer half.
+  await tab.run(`document.head.insertAdjacentHTML('beforeend', '<style>.session-panel-input, .session-panel-input * { pointer-events: none !important }</style>')`)
+  const bar = await tab.run<{ x: number; y: number }>(`(() => {
+    const b = ${boxAt(0)}, r = b.getBoundingClientRect(), wide = b.offsetWidth - b.clientWidth
+    const thumb = Math.max(20, b.clientHeight * b.clientHeight / b.scrollHeight)
+    return { x: r.right - wide + 1, y: r.top + b.scrollTop / (b.scrollHeight - b.clientHeight) * (b.clientHeight - thumb) + thumb / 2 }
+  })()`)
+  await tab.press(bar.x, bar.y, 40)
+  await expect.poll(() => gap(0), { message: 'the scrollbar took it to its end' }).toBeLessThanOrEqual(2)
+
+  // A click on its words leaves the focus on the page, and the page's key scrolls the box clicked last.
+  const words = await tab.run<{ x: number; y: number }>(`(() => { const b = ${boxAt(1)}.getBoundingClientRect(); for (const p of ${boxAt(1)}.querySelectorAll('p')) { const r = p.getBoundingClientRect(); if (r.top > b.top + 200 && r.bottom < b.bottom - 300 && !p.querySelector('a, button, code')) return { x: r.left + 12, y: r.top + 8 } } return null })()`)
+  await tab.press(words.x, words.y)
+  expect(await tab.run<string>('document.activeElement.tagName')).toBe('BODY')
+  await tab.key('End')
+  await expect.poll(() => gap(1), { message: 'the key took it to its end' }).toBeLessThanOrEqual(2)
+
+  await tab.wheel(2, 400)
+  await expect.poll(() => gap(2), { message: 'the wheel took it to its end' }).toBeLessThanOrEqual(2)
+
+  await later(1_000)
+  await turnComes(tab)
+  await expect.poll(() => gap(3), { timeout: 30_000, message: 'the turn is drawn under the chat he left where it was' }).toBeGreaterThan(200)
+  await later(3_000)
+  const ends = (await gaps()).slice(0, 3)
+  console.log(`after the turn: ${ends.join(', ')} px from the end, the chat left alone ${await gap(3)}`)
+  expect(ends.map((px) => px <= 2), 'by the scrollbar, the key, the wheel').toEqual([true, true, true])
   await send('Target.closeTarget', { targetId: tab.target })
 })

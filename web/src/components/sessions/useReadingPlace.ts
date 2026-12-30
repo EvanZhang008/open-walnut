@@ -33,7 +33,7 @@ import { NO_FRAME_MS, watchRows } from './late-rows';
 import { isShown, RouteShownSignalContext, whileShown } from '@/contexts/RouteShownContext';
 import { afterLayout } from '@/utils/after-layout';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
-import { applyPlace, flushPlaces, getPlace, keepAsLeft, placeDrift, readPlace, setPlace, type ReadingPlace } from './reading-place';
+import { applyPlace, flushPlaces, getPlace, keepAsLeft, pageShown, placeDrift, readPlace, setPlace, type ReadingPlace } from './reading-place';
 import { READER_SCROLL_EVENT } from './phone-session-layer';
 import { readerScrollJudge, wheelAsks, type ReaderInput } from './reader-scroll-judge';
 import { READER_HOLD_INPUTS } from '@/utils/reader-hold-input';
@@ -146,9 +146,12 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
     if (!shown() || !el || key === null || pending.current || hold.current) return;
     const place = readPlace(el, boxId);
     // A box with no row drawn stands at its end too: no place of his.
-    if (!place || (place.rows.length === 0 && (!place.atBottom || !el.querySelector('[data-message-id]')))) return;
-    // Left while it follows its end, it may have grown with the follow still to come (a hidden tab draws no frame): the end is his place.
-    if (asLeft) { keepAsLeft(argsRef.current.sessionId, key, isAtBottom.current ? { ...place, atBottom: true } : place); return; }
+    if (!place) return;
+    // Left while it follows its end, it may have grown with the follow still to come (a hidden tab draws no frame): the end is
+    // his place. Also from up to 80 px over it: he follows it there too, and the next reply takes him to it.
+    const atBottom = place.atBottom || (asLeft && isAtBottom.current);
+    if (place.rows.length === 0 && (!atBottom || !el.querySelector('[data-message-id]'))) return;
+    if (asLeft) { keepAsLeft(argsRef.current.sessionId, key, { ...place, atBottom }); return; }
     setPlace(argsRef.current.sessionId, key, place);
     recordOwed.current = false;
   }, [containerRef, boxId, isAtBottom]);
@@ -307,6 +310,8 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
     if (named) named.place.rows.push(...(seen?.rows ?? []).filter((r) => r.id !== named.place.rows[0]?.id));
     else carried.current = seen && (seen.atBottom || seen.rows.length) ? { place: seen, from: keyRef.current } : null;
   }
+
+  useLayoutEffect(() => pageShown(sessionId, pageKey), [sessionId, pageKey]);
 
   // Showing a page: its place, before paint.
   const keyView = useRef(view);

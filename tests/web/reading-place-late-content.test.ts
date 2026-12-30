@@ -16,7 +16,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { parseHTML } from 'linkedom'
 import { createElement, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
-import { clearPlacesForTest, getPlace, setPlace } from '../../web/src/components/sessions/reading-place'
+import { clearPlacesForTest, getPlace, keepAsLeft, pageShown, setPlace } from '../../web/src/components/sessions/reading-place'
 import { useReadingPlace, type ReadingPlaceApi } from '../../web/src/components/sessions/useReadingPlace'
 import { LIVE_ROW_CLASS, watchRows } from '../../web/src/components/sessions/late-rows'
 import { READER_SCROLL_EVENT } from '../../web/src/components/sessions/phone-session-layer'
@@ -85,14 +85,16 @@ async function landed() {
   const over: number[] = []
   const wait = { loading: false }
   let api: ReadingPlaceApi | undefined
-  function Timeline() {
-    api = useReadingPlace({ sessionId: 's', pageKey: '', view: 'linear', containerRef, isAtBottom, messages: [], renderNonce: '0', showRow: () => {}, loaded: true, older: false, loadOlder: () => {}, loading: () => wait.loading, onLanded: () => over.push(clock) })
+  function Timeline({ chat = 's' }: { chat?: string }) {
+    api = useReadingPlace({ sessionId: chat, pageKey: '', view: 'linear', containerRef, isAtBottom, messages: [], renderNonce: '0', showRow: () => {}, loaded: true, older: false, loadOlder: () => {}, loading: () => wait.loading, onLanded: () => over.push(clock) })
     return null
   }
   const began = clock
   await act(async () => { root!.render(createElement(Timeline)) })
   expect(c.topOf('a')).toBe(-150)
-  return { c, over, began, wait, isAtBottom, landing: () => api!.landing(), api: () => api! }
+  /** The box shows this chat from now on; null: it is gone. */
+  const shows = (chat: string | null) => act(async () => { root!.render(chat === null ? null : createElement(Timeline, { chat })) })
+  return { c, over, began, wait, isAtBottom, shows, landing: () => api!.landing(), api: () => api! }
 }
 
 describe('a kept place landing and what lands late above it', () => {
@@ -407,6 +409,19 @@ describe('the place kept as the page leaves is what he sees then', () => {
     expect(getPlace('s', '')!).toMatchObject({ atBottom: false, rows: [{ id: 'a', top: -300 }, { id: 'b' }, { id: 'd' }] })
   })
 
+  it('a chat that follows its end and shows only a row with no id: its end, not the place kept before', async () => {
+    const { c, isAtBottom } = await landed()
+    await pass(1700)
+    await scrolls(c, 3900 - 50)
+    expect(getPlace('s', '')!.atBottom).toBe(false)
+    isAtBottom.current = true
+    c.box.scrollTop = 99_999
+    c.box.lastElementChild!.removeAttribute('data-message-id')
+    c.state.late = 300
+    leaves()
+    expect(getPlace('s', '')!.atBottom).toBe(true)
+  })
+
   it('a chat that followed its end after his scroll near it: its end', async () => {
     const { c } = await landed()
     await pass(1700)
@@ -435,17 +450,25 @@ describe('one chat in two windows', () => {
   const shared = () => JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, { rows: Array<{ id: string }> }>
   /** The place store as a page has it that begins now. */
   const page = async () => { vi.resetModules(); return import('../../web/src/components/sessions/reading-place') }
-  const another = async (pageKey: string, id: string) => { const b = await page(); b.setPlace('s', pageKey, place(id)); b.flushPlaces() }
+  /** Another window, with a sessionStorage of its own, keeps a place of its reader's. */
+  const another = async (pageKey: string, id: string) => {
+    const here = sessionStorage
+    vi.stubGlobal('sessionStorage', store())
+    const b = await page()
+    b.setPlace('s', pageKey, place(id))
+    b.flushPlaces()
+    vi.stubGlobal('sessionStorage', here)
+  }
   beforeEach(() => { vi.stubGlobal('localStorage', store()); vi.stubGlobal('sessionStorage', store()) })
   const readHere = async () => {
-    const { c } = await landed()
+    const { c, shows } = await landed()
     await pass(1700)
     document.dispatchEvent(new window.Event('keydown'))
     c.box.scrollTop = 1300
     c.box.dispatchEvent(new window.Event('scroll'))
     await pass(700)
     expect(shared()['']!.rows[0]!.id).toBe('a')
-    return c
+    return { c, shows }
   }
   const leaves = () => window.dispatchEvent(new window.Event('pagehide'))
 
@@ -467,7 +490,7 @@ describe('one chat in two windows', () => {
   })
 
   it('and it comes back to its own place, a new window to the one kept last', async () => {
-    const c = await readHere()
+    const { c } = await readHere()
     await another('', 'd')
     c.state.scrollTop += 45
     leaves()
@@ -479,6 +502,37 @@ describe('one chat in two windows', () => {
     again.flushPlaces()
     vi.stubGlobal('sessionStorage', store())
     expect((await page()).getPlace('s', '')!.rows[0]!.id).toBe('b')
+  })
+
+  it.each([['the box showed another chat since', 'other'], ['the box is gone since', null]])('%s: after a reload the chat opens where he read it last, in the other window', async (_name, next) => {
+    const { c, shows } = await readHere()
+    // Something grew above him, and another tab is in front for a while: what this one shows is kept as its own.
+    c.state.scrollTop += 45
+    c.box.dispatchEvent(new window.Event('scroll'))
+    leaves()
+    expect(sessionStorage.getItem('walnut:reading-place.window.v1')).toContain('"top":-345')
+    await shows(next)
+    await another('', 'd')
+    leaves()
+    expect((await page()).getPlace('s', '')!.rows[0]!.id).toBe('d')
+  })
+
+  it('a box drawn anew on the same chat (full screen, another view) keeps this window\'s own place, a reload later too', async () => {
+    const { c, shows } = await readHere()
+    await another('', 'd')
+    c.state.scrollTop += 45
+    c.box.dispatchEvent(new window.Event('scroll'))
+    leaves()
+    await shows(null)
+    expect(getPlace('s', '')!.rows[0]).toMatchObject({ id: 'a', top: -345 })
+    await shows('s')
+    expect((await page()).getPlace('s', '')!.rows[0]).toMatchObject({ id: 'a', top: -345 })
+  })
+
+  it('keeps no more pages of one chat for itself than for every window', () => {
+    for (let i = 0; i < 45; i++) { pageShown('s', `q${i}`); keepAsLeft('s', `q${i}`, place(`r${i}`)) }
+    const [[, pages]] = JSON.parse(sessionStorage.getItem('walnut:reading-place.window.v1')!) as [[string, Array<[string, unknown]>]]
+    expect(pages.map(([key]) => key)).toEqual(Array.from({ length: 40 }, (_, i) => `q${i + 5}`))
   })
 })
 

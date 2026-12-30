@@ -20,7 +20,8 @@
  * sessionStorage, land there too. Only his scroll writes that one, which every
  * window of his shares. What a window showed as it was left (`keepAsLeft`) is its own:
  * it goes to the tab's sessionStorage, and that window alone goes back there first,
- * until he scrolls that page again. The pure part is here; the hook that records and restores
+ * until he scrolls that page again. A page no box of the window shows any more is not
+ * stored there (`pageShown`): he may read on in another window meanwhile. The pure part is here; the hook that records and restores
  * is useReadingPlace (same folder).
  */
 
@@ -112,43 +113,64 @@ function writePlaces(sessionId: string): void {
 
 /** This window's own places: what each page showed as the window was left, the session left last at the end. */
 const WINDOW_KEY = 'walnut:reading-place.window.v1';
-let own: Map<string, Record<string, ReadingPlace>> | null = null;
-function ownPlaces(): Map<string, Record<string, ReadingPlace>> {
+let own: Map<string, Map<string, ReadingPlace>> | null = null;
+function ownPlaces(): Map<string, Map<string, ReadingPlace>> {
   if (own) return own;
   own = new Map();
   try {
     const kept: unknown = JSON.parse(sessionStorage.getItem(WINDOW_KEY) ?? '[]');
-    if (Array.isArray(kept)) for (const [id, pages] of kept as Array<[string, Record<string, ReadingPlace>]>) {
-      own.set(id, Object.fromEntries(Object.entries(pages).filter(([, p]) => p && Array.isArray(p.rows))));
+    if (Array.isArray(kept)) for (const [id, pages] of kept as Array<[string, Array<[string, ReadingPlace]>]>) {
+      own.set(id, new Map(pages.filter(([, p]) => p && Array.isArray(p.rows))));
     }
   } catch { /* nothing kept */ }
   return own;
 }
+/** How many boxes of this window show a page. */
+const showing = new Map<string, number>();
+const showingKey = (sessionId: string, pageKey: string) => `${sessionId}\n${pageKey}`;
 function writeOwn(): void {
-  try { sessionStorage.setItem(WINDOW_KEY, JSON.stringify([...ownPlaces()])); } catch { /* full or off */ }
+  const kept = [...ownPlaces()].map(([id, pages]) => [id, [...pages].filter(([key]) => showing.has(showingKey(id, key)))] as const);
+  try { sessionStorage.setItem(WINDOW_KEY, JSON.stringify(kept.filter(([, pages]) => pages.length > 0))); } catch { /* full or off */ }
+}
+
+/**
+ * A box shows the page from now until the returned call. A page left for another chat keeps this window's own place
+ * until the window goes (the box may only be drawn anew: full screen, another view), and not past it: opened again
+ * after a reload, days later, it is where he read it last, in whichever window that was.
+ */
+export function pageShown(sessionId: string, pageKey: string): () => void {
+  const key = showingKey(sessionId, pageKey);
+  const count = (by: number) => {
+    const n = (showing.get(key) ?? 0) + by;
+    if (n > 0) showing.set(key, n); else showing.delete(key);
+    if (ownPlaces().get(sessionId)?.has(pageKey)) writeOwn();
+  };
+  count(1);
+  return () => count(-1);
+}
+
+/** Puts `value` last, and drops the first ones past `most`. */
+function putLast<T>(map: Map<string, T>, key: string, value: T, most: number): void {
+  map.delete(key);
+  map.set(key, value);
+  while (map.size > most) map.delete(map.keys().next().value as string);
 }
 
 /** The page shows `place` as this window is left. No other window hears of it. */
 export function keepAsLeft(sessionId: string, pageKey: string, place: ReadingPlace): void {
-  const all = ownPlaces();
-  const pages = { ...all.get(sessionId), [pageKey]: place };
-  all.delete(sessionId);
-  all.set(sessionId, pages);
-  while (all.size > MAX_SESSIONS) all.delete(all.keys().next().value as string);
+  const pages = ownPlaces().get(sessionId) ?? new Map<string, ReadingPlace>();
+  putLast(pages, pageKey, place, MAX_PAGES_PER_SESSION);
+  putLast(ownPlaces(), sessionId, pages, MAX_SESSIONS);
   writeOwn();
 }
 
 export function getPlace(sessionId: string, pageKey: string): ReadingPlace | undefined {
-  return ownPlaces().get(sessionId)?.[pageKey] ?? sessionPlaces(sessionId).get(pageKey);
+  return ownPlaces().get(sessionId)?.get(pageKey) ?? sessionPlaces(sessionId).get(pageKey);
 }
 
 export function setPlace(sessionId: string, pageKey: string, place: ReadingPlace): void {
-  const m = sessionPlaces(sessionId);
-  m.delete(pageKey);
-  m.set(pageKey, place);
-  while (m.size > MAX_PAGES_PER_SESSION) m.delete(m.keys().next().value as string);
-  const pages = ownPlaces().get(sessionId);
-  if (pages?.[pageKey]) { delete pages[pageKey]; writeOwn(); }
+  putLast(sessionPlaces(sessionId), pageKey, place, MAX_PAGES_PER_SESSION);
+  if (ownPlaces().get(sessionId)?.delete(pageKey)) writeOwn();
   persist(sessionId);
 }
 
@@ -251,5 +273,6 @@ export function readerPlaceKey(pageKey: string, reader: boolean): string {
 export function clearPlacesForTest(): void {
   places.clear();
   own = null;
+  showing.clear();
   try { sessionStorage.removeItem(WINDOW_KEY); } catch { /* none */ }
 }

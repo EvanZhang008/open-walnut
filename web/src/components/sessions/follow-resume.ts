@@ -51,11 +51,11 @@ export const READER_DOWN_MS = 500;
  * moved the view since. A scroll is not his then: the card above the chat left
  * as he chose, the chat got taller, the browser moved it to its new end, and
  * that scroll took following back, so his own row pushed the card he had pressed
- * up 109 px (2026-12-29). A kept place that landed over the end is the same (`place`), and there `leave`
- * is asked as null: the hold that landed it told the chat of a scroll, which no one but the hold made.
+ * up 109 px (2026-12-29). A kept place that landed over the end is the same (`'place'`), and there `leave`
+ * is no leaving of his either: it says where the box stood as the hold that landed it took the box.
  */
-export function followResumes(leave: FollowLeave | null, scrollTop: number, gap: number, readerDown = false, atCard = false): boolean {
-  if (!leave) return !atCard || readerDown;
+export function followResumes(leave: FollowLeave | null, scrollTop: number, gap: number, readerDown = false, atCard: boolean | 'choice' | 'row' | 'place' = false): boolean {
+  if (!leave || atCard === 'place') return !atCard || readerDown;
   if (scrollTop > leave.leftAt + 0.5) return true;
   if (gap > 2) return false;
   return readerDown || leave.highestSinceLeft < leave.leftAt - RETURN_FROM_ABOVE_PX;
