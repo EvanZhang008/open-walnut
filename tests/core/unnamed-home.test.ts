@@ -7,10 +7,11 @@
  * one the test made.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { build } from 'esbuild'
 import { unnamedHomeRefusal, type HomeAsk } from '../../src/lib/unnamed-home.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
@@ -103,5 +104,40 @@ describe('an inline script of the repository', () => {
       .filter(({ line }) => /\s(-e|--eval)\s/.test(line) && /(import|require)\(\\?['"]\.\/(src|tests|scripts)\//.test(line))
     expect(inline.length).toBeGreaterThan(1)
     expect(inline.filter(({ line }) => !/OPEN_WALNUT_HOME=/.test(line)).map(({ at }) => at)).toEqual([])
+  })
+})
+
+/**
+ * A script CI starts with plain bun and that loads src/constants.ts as it starts is refused unless its
+ * command names a data folder. Some of these run only at night on a Mac, so no pull request shows it.
+ */
+describe('scripts of the tests that CI starts by hand', () => {
+  const COMMAND = /^(?!\s*(?:#|\/\/)).*?\b(?:bun|node|tsx)(?: run)?(?: --?[\w-]+(?:=\S+)?)* "?(?:\$\{?\w+\}?\/)?((?:tests|ios-native|desktop|web)\/[\w./-]+\.(?:ts|mts|mjs|js))\b.*$/gm
+
+  const starts = execFileSync('git', ['ls-files', '.github/workflows', 'scripts', 'ios-native', 'desktop', 'package.json'], { cwd: ROOT, encoding: 'utf8' })
+    .split('\n').filter((f) => /\.(ya?ml|sh)$|^package\.json$/.test(f))
+    .flatMap((file) => [...fs.readFileSync(path.join(ROOT, file), 'utf8').matchAll(COMMAND)]
+      .map((m) => ({ file, command: m[0].trim(), script: m[1]! })))
+    .filter((s) => fs.existsSync(path.join(ROOT, s.script)))
+
+  /** Whether the script loads src/constants.ts before its own first line: an import() comes later, so none is followed. */
+  async function loadsTheHome(script: string): Promise<boolean> {
+    const { metafile } = await build({
+      entryPoints: [script], absWorkingDir: ROOT, bundle: true, write: false, metafile: true,
+      platform: 'node', format: 'esm', packages: 'external', outdir: 'unused', logLevel: 'silent',
+      loader: { '.md': 'text', '.node': 'empty' },
+      plugins: [{ name: 'only-at-start', setup(b) { b.onResolve({ filter: /.*/ }, (i) => i.kind === 'dynamic-import' ? { path: i.path, external: true } : undefined) } }],
+    })
+    return 'src/constants.ts' in metafile.inputs
+  }
+
+  it('name the data folder when they load Walnut as they start', async () => {
+    expect(starts.map((s) => s.script)).toEqual(expect.arrayContaining(['tests/desktop/voice-recorder-judge.ts', 'tests/e2e/browser/plugin-mic-server.ts']))
+    expect(await loadsTheHome('tests/desktop/voice-recorder-judge.ts')).toBe(true)
+    const unnamed: string[] = []
+    for (const s of starts) {
+      if (!/\bOPEN_WALNUT_HOME=/.test(s.command) && await loadsTheHome(s.script)) unnamed.push(`${s.file}: ${s.command}`)
+    }
+    expect(unnamed, 'put OPEN_WALNUT_HOME=<a new folder> before the command').toEqual([])
   })
 })

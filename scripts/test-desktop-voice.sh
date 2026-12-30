@@ -21,7 +21,8 @@ bun build tests/desktop/voice-recorder-page.ts --target browser --format iife --
 cp tests/desktop/voice-recorder-probe.swift "$OUT/main.swift"
 swiftc "$ROOT/desktop/QuietKeyWindow.swift" "$OUT/main.swift" -framework Cocoa -framework WebKit -o "$OUT/voice-recorder-probe"
 if "$OUT/voice-recorder-probe" "$OUT/page.js" "$OUT/clips.json"; then
-    bun tests/desktop/voice-recorder-judge.ts "$OUT/clips.json" || failed=1
+    # It loads the server's decoder, and code outside Walnut's own programs names its data folder.
+    OPEN_WALNUT_HOME="$OUT/home" bun tests/desktop/voice-recorder-judge.ts "$OUT/clips.json" || failed=1
 else
     echo "voice recorder: the probe failed"
     failed=1
