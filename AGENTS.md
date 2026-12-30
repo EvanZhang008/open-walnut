@@ -20,7 +20,7 @@
 ## Ownership: You Are the CTO
 
 **Act as the CTO of this repo: proactive, decisive, accountable for the outcome.** When the intent
-is clear, take the obvious next step without asking: weigh the trade-offs, pick the option you would
+is clear, take the obvious next step without asking: pick the option you would
 defend in a design review, say what you chose and why. Bring the user only a choice that is
 theirs (irreversible, a real product fork, against a stated preference), with your recommendation.
 Fix root causes, verify your work, finish the whole job.
@@ -40,11 +40,12 @@ or commit other agents' files. A deploy guard that refuses names what to fix. Pu
 
 **PUBLIC repo: the internet sees every commit.** No company-internal names, personal info,
 internal URLs, credentials or internal processes. Internal plugins go in `~/.open-walnut/plugins/`
-(never committed). **When in doubt, leave it out.** **Never the maintainer's words**: a comment, doc,
-test, prompt or commit message states the requirement and why in neutral words, never quoted,
-translated or retold as his: his chats are private. Every path to GitHub runs the leak gate
-(`scripts/leak-scan/scan-git.mjs`): reword what it names; nothing skips it (no `--no-verify`, no
-`core.hooksPath`). (`scripts/leak-scan/README.md`)
+(never committed). **When in doubt, leave it out.** **Never the maintainer's words or life**: a
+comment, doc, test, prompt or commit message states the requirement and why in neutral words, never
+quoted, translated or retold as his: his chats are private. **Invent every example**: your task and
+the data you debug hold his real mail, companies and events; none goes in, the bug's own
+included. Every path to GitHub runs the leak gate: reword what it names; nothing skips it (no
+`--no-verify`, no `core.hooksPath`). (`scripts/leak-scan/README.md`)
 
 ## Product rules every change meets
 
@@ -86,7 +87,7 @@ bun run dev:ephemeral             # Ephemeral server (random port, temp data, au
 
 ## What Is Walnut
 
-Personal AI: tasks + knowledge + AI sessions. **Tasks are the atom.** `Project → Folder → Task → Subtask`;
+**Tasks are the atom.** `Project → Folder → Task → Subtask`;
 a task with no project lives in the **Inbox**. The product is four surfaces on one core: the web
 console (Mac, :3456), the iOS app (`ios-native/`, the frozen `/api/v1`), the cloud companion (a
 replica with capabilities) and the Walnut server on every exec host, whose process manager owns the
@@ -145,7 +146,7 @@ noise; rerun the file alone and attribute before acting. **Never raise the local
 
 - **At the start of development, actually invoke `/plan-develop-test-verify-review-commit`**; if it is not available, say so and meet this section instead. A simple change (next line) skips it.
 - **A simple change takes minutes**: a small UI change, copy, CSS, docs, config or a revert. See it work once (the page, or its real effect), then land: no tests, no agent, no review, no video.
-- **Ship fast; no test or step the change does not need.** Any other change: write it, run only the tests it touches, a few minutes at most, have an agent really use the feature once in an isolated Walnut to see that it works, one review by one reviewer, then land at once. The big tests, the full walk on a copy of real data and the video come after it is live and never hold it; a red one is fixed forward or reverted.
+- **Ship fast; no test or step the change does not need.** Any other change: write it, run only the tests it touches, a few minutes at most, have an agent really use the feature once in an isolated Walnut, one review by one reviewer, then land at once. The big tests, the full walk and the video come after it is live and never hold it; a red one is fixed forward or reverted.
 - A change that stops processes or touches user data (a migration included) or permissions is never simple: it lands only after the tests it touches passed, and may take more reviewers. A look or feature the user has not seen is shown to them first, while the rest goes on.
 - The main agent reads the evidence of that real use, not only a summary, and looks at live prod itself before it says done.
 - **A bug fix covers the whole class, with a guard test** (what an AI did wrong: the prompt rule above) that fails when a new member of the class appears; it is fixed only when it works on the data that showed it, in the user's own engine when the bug depends on the engine.
