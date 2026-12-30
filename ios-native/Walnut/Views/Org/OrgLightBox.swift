@@ -5,6 +5,8 @@ struct OrgLightActs {
     var ack: (OrgLightCard.Row, OrgThreadAckSeen) -> Void = { _, _ in }
     var undo: (OrgLightCard.Row, OrgLightCard.Undo) -> Void = { _, _ in }
     var pick: (OrgLightCard.Row, OrgThread.Option) -> Void = { _, _ in }
+    /// Closes its question with nothing chosen.
+    var ackDecision: (OrgLightCard.Row) -> Void = { _ in }
     /// Opens the writing sheet: his reply, or his own answer to its question.
     var write: (OrgLightCard.Row) -> Void = { _ in }
     var snooze: (OrgLightCard.Row, Date) -> Void = { _, _ in }
@@ -234,14 +236,28 @@ struct OrgLightBox: View {
     // MARK: - Its choices
 
     private func decision(_ d: OrgLightCard.Decision) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                OrgLightStatus(words: ended.map { $0.snoozed ? $0.word : $0.refused ? OrgLight.changeRefused : "Decided" } ?? (d.options.isEmpty ? "Your answer" : "Choose one"), asks: ended == nil, strong: ended?.snoozed == false)
+        let acks = ServerClientSettings.shared.takesDecisionAck
+        // The largest letters leave no room for the key beside the word.
+        let head = acks && OrgThreadCardLayout.actionsStack(typeSize) ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
+        return VStack(alignment: .leading, spacing: 6) {
+            head {
+                OrgLightStatus(words: ended.map { $0.snoozed || $0.word == OrgStatusWords.acknowledged ? $0.word : $0.refused ? OrgLight.changeRefused : "Decided" } ?? (d.options.isEmpty ? "Your answer" : "Choose one"), asks: ended == nil, strong: ended?.snoozed == false)
                     .accessibilityIdentifier("org.thread.box.status")
-                Spacer(minLength: 0)
-                // Words he had begun when he chose stay his, to send as a reply.
-                if ended != nil { OrgLightReplyKey(draft: acts.draft(row), onlyDraft: true) { acts.write(row) } }
-                if let undo = ended?.undo { undoKey(undo) }
+                HStack(spacing: 6) {
+                    Spacer(minLength: 0)
+                    // Words he had begun when he chose stay his, to send as a reply.
+                    if ended != nil { OrgLightReplyKey(draft: acts.draft(row), onlyDraft: true) { acts.write(row) } }
+                    if let undo = ended?.undo { undoKey(undo) }
+                    if acks, ended == nil {
+                        Button("Acknowledge") { OrgThreadsPerf.tapped(); acts.ackDecision(row) }
+                            .buttonStyle(.orgLight(.outlined))
+                            .fixedSize()
+                            .allowsHitTesting(!busy)
+                            .accessibilityHint(OrgDecisionAckKey.hint)
+                            .accessibilityIdentifier(OrgDecisionAckKey.id)
+                    }
+                }
+                .modifier(OrgLightKeyRoom())
             }
             .modifier(OrgLightKeyRoom())
             .modifier(OrgLightMark(id: id, part: .status))

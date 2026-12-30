@@ -92,19 +92,23 @@ struct TimelineCards: Equatable, Sendable {
     let notes: [String: String]
     /// The cards whose Acknowledge he can still take back, by `foldKey`: those he pressed on this visit.
     let undoable: Set<String>
+    /// The server closes a question he acknowledges (`OrgDecisionAck`).
+    let acksDecisions: Bool
     /// Of each of `facts`, all its card is drawn from. Made once here: a build asks it of every reply with cards.
     private let stamps: [String: Int]
 
     init(taskId: String = "", facts: [String: ChatCardFact] = [:], folded: Set<String> = [], notes: [String: String] = [:],
-         undoable: Set<String> = []) {
+         undoable: Set<String> = [], acksDecisions: Bool = false) {
         self.taskId = taskId
         self.facts = facts
         self.folded = folded
         self.notes = notes
         self.undoable = undoable
+        self.acksDecisions = acksDecisions
         stamps = facts.mapValues { fact in
             var h = Hasher()
             h.combine(fact)
+            h.combine(acksDecisions)
             for a in fact.answers.map(\.key) + [nil] {
                 let key = Self.foldKey(fact.threadId, a)
                 h.combine(folded.contains(key))
@@ -175,6 +179,8 @@ struct TimelineCardFoot: Hashable {
         case none
         /// `at`: the time of the words the card draws; a press reads those and no newer ones.
         case acknowledge(at: String)
+        /// Of the question it asks (`asks`): closed, with nothing chosen.
+        case acknowledgeDecision
         /// Words typed here could only answer another card's question: they are written on the Threads page.
         case openThread
         /// He acknowledged it on this visit.
@@ -200,6 +206,8 @@ struct TimelineCardFoot: Hashable {
     let key: Key
     let takesWords: Bool
     let stacked: Bool
+    /// It asked, with a key: the key's room stays when he answered, so nothing under the card moves.
+    var keepsKeyRoom = false
     /// It says the words he left unsent: of the cards that share a draft, the last.
     var tellsDraft = true
 
@@ -239,7 +247,7 @@ enum TimelineCardLook {
     }
     static func statusHeight() -> CGFloat { max(line, ceil(TimelineMetrics.hostedLineHeight(TimelineTextStyler.footnoteFont))) }
     static func footHeight(_ foot: TimelineCardFoot) -> CGFloat {
-        let box = foot.takesWords ? boxHeight() : 0, key = foot.key == .none ? 0 : keyHeight
+        let box = foot.takesWords ? boxHeight() : 0, key = foot.key == .none && !foot.keepsKeyRoom ? 0 : keyHeight
         let below = foot.stacked && box > 0 && key > 0 ? box + rowGap + key : max(box, key)
         return statusHeight() + (below > 0 ? rowGap + below : 0)
     }

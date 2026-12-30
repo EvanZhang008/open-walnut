@@ -137,14 +137,17 @@ extension TimelineRowBuilder {
         // Till he answered it: from then his words are a reply like any other, never a second answer.
         let asks = answer?.decides == true && answer?.choice?.word == nil ? answer?.choice : nil
         let takesWords = asks != nil || (fact.takesWords && (answer?.decides != true || answer?.choice != nil))
-        let key: TimelineCardFoot.Key = asks != nil ? .none : !takesWords ? .openThread
-            : answer?.ackAt.map { .acknowledge(at: $0) } ?? (keys.undoable.contains(TimelineCards.foldKey(fact.threadId, answer?.key)) ? .undo : .none)
+        let undoable = keys.undoable.contains(TimelineCards.foldKey(fact.threadId, answer?.key))
+        let key: TimelineCardFoot.Key = asks != nil ? (keys.acksDecisions ? .acknowledgeDecision : .none)
+            : answer?.decides == true && undoable ? .undo : !takesWords ? .openThread
+            : answer?.ackAt.map { .acknowledge(at: $0) } ?? (undoable ? .undo : .none)
         let foot = TimelineCardFoot(
             card: place.id, threadId: fact.threadId, title: fact.title, answer: answer?.key,
             line: note ?? Self.clock(message.createdAt), draftKey: keys.draftKey(fact.threadId, answer?.key),
             cardKey: keys.draftKey(fact.threadId, nil), said: TimelineCardFoot.said(words),
             rowAt: ChatCardPieces.isSaved(message) ? message.createdAt : nil, asks: asks, key: key, takesWords: takesWords,
-            stacked: OrgThreadCardLayout.actionsStack(Self.typeSize(TimelineTextStyler.adoptedCategory)))
+            stacked: OrgThreadCardLayout.actionsStack(Self.typeSize(TimelineTextStyler.adoptedCategory)),
+            keepsKeyRoom: keys.acksDecisions && answer?.choice != nil)
         return TimelineRow(id: "\(place.id)foot", revision: 0,
                            content: .threadCard(TimelineCardRow(part: .foot(foot), threadId: fact.threadId, title: fact.title, word: "")),
                            height: TimelineCardLook.footHeight(foot), card: place)

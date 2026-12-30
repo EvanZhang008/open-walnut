@@ -45,7 +45,7 @@ final class ChatCardsModel {
     @ObservationIgnored private var met: Set<String> = []
     @ObservationIgnored private var facts: (named: Set<String>, of: [OrgThread], switches: [Bool], cards: [String: ChatCardFact])?
     /// What was handed out last: made again only from other facts or notes.
-    @ObservationIgnored private var made: (cards: TimelineCards, picks: [String: ChatCardPick])?
+    @ObservationIgnored private var made: (cards: TimelineCards, presses: Set<String>, picks: [String: ChatCardPick], acks: [String: OrgDecisionAcks.Stage])?
     @ObservationIgnored private var names = ChatCardNames()
 
     /// The cards for the threads the page's replies name. Read in the page's body, so a thread that changes
@@ -62,11 +62,24 @@ final class ChatCardsModel {
                 for a in fact.answers where a.acknowledged { folded.insert(TimelineCards.foldKey(fact.threadId, a.key)) }
             }
         }
-        let undoable = Set(presses.keys)
-        if let made, made.cards.notes == notes, made.cards.undoable == undoable, made.picks == picks { return made.cards }
-        let drawn = picks.isEmpty ? facts!.cards : facts!.cards.mapValues { f in picks[f.threadId].map { Self.picked($0.choice, on: f) } ?? f }
-        let cards = TimelineCards(taskId: taskId, facts: drawn, folded: folded, notes: notes, undoable: undoable)
-        made = (cards, picks)
+        let acks = OrgDecisionAcks.shared.stages, takesAck = settings.takesDecisionAck
+        if let made, made.cards.notes == notes, made.presses == Set(presses.keys), made.picks == picks, made.acks == acks, made.cards.acksDecisions == takesAck { return made.cards }
+        var drawn = picks.isEmpty ? facts!.cards : facts!.cards.mapValues { f in picks[f.threadId].map { Self.picked($0.choice, on: f) } ?? f }
+        var undoable = Set(presses.keys)
+        // The question he acknowledged, here or on another page, reads so from his press on.
+        if !acks.isEmpty {
+            drawn = drawn.mapValues { f in
+                guard let (key, ask) = ackKey(f.threadId), let stage = acks[key] else { return f }
+                var f = f
+                for i in f.answers.indices where f.answers[i].choice?.ask == ask {
+                    f.answers[i].choice?.word = OrgStatusWords.acknowledged
+                    if stage == .undoable { undoable.insert(TimelineCards.foldKey(f.threadId, f.answers[i].key)) }
+                }
+                return f
+            }
+        }
+        let cards = TimelineCards(taskId: taskId, facts: drawn, folded: folded, notes: notes, undoable: undoable, acksDecisions: takesAck)
+        made = (cards, Set(presses.keys), picks, acks)
         return cards
     }
 
@@ -137,6 +150,7 @@ final class ChatCardsModel {
         case .acknowledge(let foot, let at): Task { await acknowledge(foot, at: at) }
         case .undo(let foot): Task { await undo(foot) }
         case .choose(let row, let option): choose(row, option)
+        case .ackDecision(let foot): ackDecision(foot)
         case .write: break // the timeline's own (`TimelineCardField`)
         }
     }
@@ -152,8 +166,40 @@ final class ChatCardsModel {
         presses[foot.foldKey] = wrote.flatMap { OrgAckStay.filedPress($0.ackUndo, boxes: OrgAckStay.ackIDs(edit)) }
     }
 
-    /// His Undo of the Acknowledge he pressed on this card, as on the Threads page: the server puts it back.
+    /// What a press on the question thread `threadId` asks now waits under (`OrgDecisionAcks`), and that question.
+    private func ackKey(_ threadId: String) -> (key: String, ask: String)? {
+        guard let held = thread(threadId) else { return nil }
+        let (t, asked) = OrgThreadItems.asking(held)
+        return (OrgDecisionAck.key(taskId, t.id, OrgDecisionAck.name(asked, t.ask)), Self.askKey(asked, t))
+    }
+
+    /// Acknowledge on the question `foot` asks: it goes as his words for it go, with nothing he typed there.
+    private func ackDecision(_ foot: TimelineCardFoot) {
+        guard let choice = foot.asks, let (t, asked, _) = asking(foot.threadId, choice.ask), let key = ackKey(foot.threadId)?.key else { return }
+        notes[foot.foldKey] = nil
+        var said = choice
+        said.word = OrgStatusWords.acknowledged
+        let at = aim(foot).cardAt
+        OrgDecisionAcks.shared.press(key) { [self] in
+            await OrgThreadFollowUpSends.shared.turn(foot.cardKey)
+            defer { OrgThreadFollowUpSends.shared.end(foot.cardKey) }
+            guard OrgDecisionAck.waits(asked, on: thread(t.id) ?? t) else { return }
+            let outcome = await answers(t, foot.threadId, card: foot.foldKey, said, OrgDecisionAck.text, [], asked: asked, pick: nil,
+                                        draftKey: OrgDecisionAck.key(taskId, t.id, OrgDecisionAck.name(asked, nil)), cardAt: at)
+            switch outcome {
+            case .notSent(let why):
+                notes[foot.foldKey] = why ?? OrgDecisionAck.notSent
+                AccessibilityNotification.Announcement(why ?? OrgDecisionAck.notSent).post()
+            case .queued: notes[foot.foldKey] = Self.queued
+            case .taken: break
+            }
+        }
+    }
+
+    /// His Undo of the Acknowledge he pressed on this card, as on the Threads page: the server puts it back. One of a
+    /// question has not left the phone yet.
     func undo(_ foot: TimelineCardFoot) async {
+        if presses[foot.foldKey] == nil, let key = ackKey(foot.threadId)?.key { return OrgDecisionAcks.shared.undo(key) }
         guard let press = presses[foot.foldKey], let t = thread(foot.threadId), undoing.insert(foot.foldKey).inserted else { return }
         defer { undoing.remove(foot.foldKey) }
         notes[foot.foldKey] = nil
@@ -224,7 +270,7 @@ final class ChatCardsModel {
         let outcome: OrgThreadsStore.FollowUpOutcome
         if let answering { outcome = await answering(one) } else {
             outcome = await threads.answerFromCard(t, text, images: images, asked: asked, pick: pick, sessionId: sessionId, draftKey: draftKey,
-                                                   cardAt: cardAt, staysInPlace: true, asMessage: pick == nil)
+                                                   cardAt: cardAt, staysInPlace: true, asMessage: pick == nil && !OrgDecisionAck.reads(text))
         }
         if !outcome.went, picks[threadId]?.choice == said { picks[threadId] = was }
         if outcome == .queued { waits(text, from: draftKey ?? OrgThreadFollowUpDraft.key(nodeId: taskId, threadId: t.id), .init(card: card, threadId: threadId, choice: said)) }

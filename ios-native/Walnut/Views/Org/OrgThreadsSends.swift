@@ -63,4 +63,27 @@ extension OrgThreadsView {
                              word: holds ? OrgAckStay.choseWord(pick.label) : nil, owed: pick.owed, draftKey: pick.draftKey,
                              marksCard: pick.draftKey == nil || !stays, asMessage: false, on: on).went
     }
+
+    func ackKey(_ t: OrgThread, _ asked: OrgThreadAsked, _ question: String?) -> String {
+        OrgDecisionAck.key(store.taskId, t.id, OrgDecisionAck.name(asked, question))
+    }
+
+    /// Sends his Acknowledge of the question `asked` of `t` (`OrgDecisionAcks` calls it when it can be taken back no more), as
+    /// words typed for that question go, with no option, no picture and nothing of his drafts (what it is kept under is no field's).
+    /// `on`: the reply that says so, on the lighter page.
+    func ackDecision(_ t: OrgThread, asked: OrgThreadAsked, on: OrgThreadSent.On? = nil) async {
+        let lock = OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: t.id)
+        await OrgThreadFollowUpSends.shared.turn(lock)
+        defer { OrgThreadFollowUpSends.shared.end(lock) }
+        // As it stands now: it may have gone on since the press.
+        guard OrgDecisionAck.waits(asked, on: store.threads?.first { $0.id == t.id } ?? t) else { return }
+        let t = ackStays.drawn(store.threads ?? []).first { $0.id == t.id } ?? t
+        let holds = asked.to == nil && t.state == "needs" && t.askId == asked.id
+        // `owed`: only that question greys, whatever else stands on the card.
+        let outcome = await answers(t, OrgDecisionAck.text, images: [], asked: asked, word: holds ? OrgStatusWords.acknowledged : nil, owed: true,
+                                    draftKey: ackKey(t, asked, nil), asMessage: false, on: on)
+        guard case .notSent(let why) = outcome else { return }
+        store.refuses(t.id, why ?? OrgDecisionAck.notSent)
+        AccessibilityNotification.Announcement(why ?? OrgDecisionAck.notSent).post()
+    }
 }

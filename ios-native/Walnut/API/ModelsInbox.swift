@@ -274,7 +274,9 @@ struct Letter: Codable, Identifiable, Equatable {
     /// (2026-12-24). The web's `letterBadge` (web/src/api/human-inbox.ts).
     var endedWord: String? {
         guard kind == .actionRequired else { return nil }
-        return answered != nil ? "Answered" : wroteBack ? "Replied" : nil
+        guard answered == nil else { return "Answered" }
+        let last = threadEntries.last { $0.from == "human" && $0.delivery?.status != "failed" }
+        return !wroteBack ? nil : OrgDecisionAck.reads(last?.text) ? OrgStatusWords.acknowledged : "Replied"
     }
 
     /// Words back in the letter's thread that reached its task; never on a letter only a pick settles.
@@ -282,8 +284,13 @@ struct Letter: Codable, Identifiable, Equatable {
     /// His own, not a task's in his place: that answer stays his to change.
     private var wroteBackHimself: Bool { wordsBack { $0.by == nil } }
 
+    /// Words written back can end it: a secret, a plugin's letter or a list of things takes only its own keys.
+    private var endsByWords: Bool { credentialAsk == nil && sender?.pluginId == nil && items?.isEmpty ?? true }
+    /// Its question can be closed without choosing (`OrgDecisionAck`), which goes as his words do.
+    func takesAck(replyEnds: Bool) -> Bool { replyEnds && endsByWords && !openActions(replyEnds: replyEnds).isEmpty }
+
     private func wordsBack(_ counts: (LetterThreadEntry) -> Bool) -> Bool {
-        guard credentialAsk == nil, sender?.pluginId == nil, items?.isEmpty ?? true else { return false }
+        guard endsByWords else { return false }
         return threadEntries.contains { $0.from == "human" && $0.delivery?.status != "failed" && counts($0) }
     }
 

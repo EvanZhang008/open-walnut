@@ -353,8 +353,9 @@ struct LetterReaderView: View {
 
     /// The decision's buttons, gone once he wrote back while `threads_answer_before_ask` is on.
     private func choices(_ letter: Letter) -> [LetterAction] {
-        letter.openActions(replyEnds: ServerClientSettings.shared.isOn("threads_answer_before_ask"))
+        letter.openActions(replyEnds: replyEnds)
     }
+    private var replyEnds: Bool { ServerClientSettings.shared.isOn("threads_answer_before_ask") }
 
     private func hasThread(_ letter: Letter) -> Bool {
         !letter.threadEntries.isEmpty || !replies.pendingReplies(for: letterId).isEmpty
@@ -458,7 +459,8 @@ struct LetterReaderView: View {
     /// One tap and the human is done. The optional note rides WITH the choice so
     /// "option B, but only after the tests pass" doesn't need a second message.
     private func decisionCard(_ letter: Letter) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let ack = letter.takesAck(replyEnds: replyEnds) ? OrgDecisionAckKeys.of(OrgDecisionAck.letterKey(letterId)) { await sendAck() } : nil
+        let choice = VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 6) {
                 Label("Ask AI decision", systemImage: "hand.raised")
                     .font(.subheadline.weight(.semibold))
@@ -524,11 +526,29 @@ struct LetterReaderView: View {
                 images: $decisionPictures, notice: $decisionPictureNotice, idPrefix: "inbox.letter.decision"
             )
         }
+        return VStack(alignment: .leading, spacing: 10) {
+            choice.modifier(OrgAckStayInert()).environment(\.orgAckStayed, ack?.stage != nil)
+            if let ack { OrgDecisionAckKey(keys: ack, disabled: busyActionId != nil) }
+        }
         .padding(12)
         .background(Theme.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(Theme.warning.opacity(0.35), lineWidth: 1)
+        }
+    }
+
+    /// His Acknowledge of the decision goes as a reply goes, and leaves the reply he was writing in its box.
+    private func sendAck() async {
+        let key = "letter-ack:\(letterId)", id = SendAttemptIds.id(key, fingerprint: "", mint: { UUID().uuidString })
+        deliveryNote = nil
+        do {
+            let result = try await WalnutAPI().replyToLetter(id: letterId, text: OrgDecisionAck.text, clientId: id, images: [])
+            SendAttemptIds.taken(key, id: id)
+            adopt(result)
+        } catch {
+            SendAttemptIds.settle(key, id: id, after: error)
+            deliveryNote = OrgDecisionAck.notSent
         }
     }
 

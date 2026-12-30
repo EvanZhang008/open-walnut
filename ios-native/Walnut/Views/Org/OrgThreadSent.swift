@@ -27,7 +27,7 @@ struct OrgThreadSent: Equatable {
         /// The box it stands in, and which reply that box drew then: a box can come to draw another.
         let box: String
         let reply: String
-        /// His words as that reply says them.
+        /// His words as that reply says them. With no option either, he acknowledged its question.
         var said: String? = nil
         var option: OrgThread.Option? = nil
         /// The look at the page he did it in (`OrgLightCard.Visit.id`): the next one goes by what the server says.

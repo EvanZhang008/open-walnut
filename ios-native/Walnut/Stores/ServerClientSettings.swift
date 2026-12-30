@@ -129,6 +129,8 @@ final class ServerClientSettings {
     /// The server takes a Follow up's box (`threadRe`, `threadReAt`: server box-ref.ts THREAD_BOX_CAP).
     var takesBox: Bool { sendCapabilities.contains(Self.threadBoxCap) }
     nonisolated static let threadBoxCap = "thread-box-v1"
+    /// The server closes a decision he acknowledges, with nothing chosen (`OrgDecisionAck`).
+    var takesDecisionAck: Bool { sendCapabilities.contains(OrgDecisionAck.capability) }
 
     init(
         defaults: UserDefaults = .standard,

@@ -562,7 +562,7 @@ enum OrgThreadModel {
         // Tags off first, so a code inside one (`<b>482913</b>`) is still a bare line.
         let words = x.messages.map { m in
             m.text.isEmpty ? "A picture"
-                : CredentialText.credentialFreeHead(m.text.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression))
+                : CredentialText.credentialFreeHead(OrgDecisionAck.said(m.text).replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression))
         }
         return "\u{201C}" + oneLine(words.joined(separator: " / "), max: max) + "\u{201D}"
     }

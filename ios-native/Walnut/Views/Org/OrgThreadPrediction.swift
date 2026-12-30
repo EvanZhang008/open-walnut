@@ -10,6 +10,8 @@ enum OrgThreadChange: Equatable {
     /// Acknowledge reads it (`seen`; nil: it drew none, nothing is read), nothing else on the card.
     /// `reach`: what else of that Request it reads.
     case boxFollowUp(OrgThreadAckSeen?, reach: OrgThreadItems.Reach? = nil)
+    /// His Acknowledge of the question `ask`: over, with nothing chosen (`OrgDecisionAck`).
+    case decisionAck(ask: String?)
 
     /// What it stands in place of (`OrgThreadEdit.kind`); nil: it stands beside every other.
     var kind: String? { if case .edit(let e) = self { e.kind } else { nil } }
@@ -50,6 +52,9 @@ extension OrgThreadModel {
         switch change {
         case .answered(let ask, let reach):
             return afterHisFollowUp(OrgThreadItems.reading(t, ids: OrgThreadItems.besides(ask, reach, on: thread), now: at, how: "reply"))
+        case .decisionAck(let ask):
+            // One that stands beside the card's own moves nothing.
+            return OrgThreadItems.afterDecisionAck(ask == thread.askId ? t : thread, ask: ask, now: at)
         case .boxFollowUp(let seen, let reach):
             // Server boxFollowUpOn: the box reads as its Acknowledge would; with nothing left to read
             // the card is the node's turn (his question now waits), never closed by his words.

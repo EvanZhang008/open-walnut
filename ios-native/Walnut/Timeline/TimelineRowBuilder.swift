@@ -229,6 +229,8 @@ final class TimelineRowBuilder {
             return injectedRows(message, namespace: namespace, expandedRowIDs: expandedRowIDs, width: width)
         case nil:
             if message.isUser {
+                // His Acknowledge of a question is a press, never words of his: the question says it.
+                if OrgDecisionAck.reads(message.text) { return [] }
                 return userRows(message, namespace: namespace, width: width, queued: queued, scope: scope)
             }
             // The agent acknowledgement line never prints (TimelineTurnMarker).

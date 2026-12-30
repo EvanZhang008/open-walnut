@@ -900,7 +900,8 @@ final class OrgThreadsStore {
         // His reply makes it the node's move: out of his view at once, the node's count with it. A
         // box's reads that box alone (`boxFollowUp`), once the server took it: the box keeps its
         // place while it sends, as on the web.
-        let change = box == nil ? begin(threadId, .answered(ask: press?.ask, reach: reach)) : nil
+        let acks = OrgDecisionAck.reads(words)
+        let change = box == nil ? begin(threadId, acks ? .decisionAck(ask: press?.ask) : .answered(ask: press?.ask, reach: reach)) : nil
         if refusedThreadId == threadId { refusedThreadId = nil; refusedWhy = nil }
         let unpredict = box == nil ? predictNode() : {}
         let draftKey = typedIn ?? OrgThreadFollowUpDraft.key(nodeId: taskId, threadId: threadId)
@@ -942,7 +943,7 @@ final class OrgThreadsStore {
             refused(unpredict, threadId: threadId)
         } else if let box {
             heard?()
-            settle(begin(threadId, .boxFollowUp(box.seen(upTo: drew, on: was), reach: reach)), saved: true)
+            settle(begin(threadId, acks ? .decisionAck(ask: question ?? "") : .boxFollowUp(box.seen(upTo: drew, on: was), reach: reach)), saved: true)
             _ = predictNode()
         } else if let change {
             settle(change, saved: true)
@@ -952,7 +953,7 @@ final class OrgThreadsStore {
         Task {
             await load()
             // After the read, which brings his words onto the card: a line for the moment before would come and go.
-            if followUpSentAt[threadId].map({ $0 < sentAt }) ?? true {
+            if !acks, followUpSentAt[threadId].map({ $0 < sentAt }) ?? true {
                 hadBefore[threadId] = had
                 followUpSentAt[threadId] = sentAt
             }

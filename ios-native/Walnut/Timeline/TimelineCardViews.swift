@@ -156,7 +156,7 @@ struct TimelineCardFootWords: View {
     }
 }
 
-/// The key beside the box: Acknowledge, its Undo, or the way to the thread. None beside an answer in his own words.
+/// The key beside the box: Acknowledge (of a reply, or of the question it asks), its Undo, or the way to the thread.
 struct TimelineCardKey: View {
     let foot: TimelineCardFoot
     /// On the line over the field while he writes: small words, the same press.
@@ -168,6 +168,9 @@ struct TimelineCardKey: View {
         case .none: EmptyView()
         case .acknowledge(let at):
             key("Acknowledge", "chat.card.ack") { OrgThreadsPerf.tapped(); act(.acknowledge(foot, at: at)) }
+        case .acknowledgeDecision:
+            key("Acknowledge", "chat.card.decision.ack") { OrgThreadsPerf.tapped(); act(.ackDecision(foot)) }
+                .accessibilityHint(OrgDecisionAckKey.hint)
         case .openThread:
             key("Open thread", "chat.card.open") { act(.open(threadId: foot.threadId, title: foot.title)) }
         case .undo:

@@ -214,7 +214,7 @@ struct OrgThreadBoxStack: View {
         // A decision box greyed alone: its choices take no touch either.
         return AnyView(choices.modifier(OrgAckStayHidden())
             .environment(\.orgAckStayed, stayed || stayedBoxes.contains(OrgAckStay.stayKey(b)))
-            .overlay(alignment: .topLeading) { if let choseWord { OrgAckStayPill(word: choseWord) } })
+            .overlay(alignment: .topLeading) { if let choseWord { OrgChoseHere(word: choseWord) } })
     }
 
     /// A conversation he has read, behind Earlier.
@@ -396,6 +396,7 @@ struct OrgThreadBoxRow: View {
     @Environment(\.orgAckFollowedBox) private var boxFollowed
     @Environment(\.orgAckUndoBoxes) private var undoBoxes
     @Environment(\.orgAckUndo) private var undo
+    @Environment(\.orgDecisionAck) private var decisionAck
     @Environment(\.orgFeedHold) private var list
     @Environment(\.orgFeedRow) private var row
     @Environment(\.colorScheme) private var colorScheme
@@ -807,7 +808,9 @@ struct OrgThreadBoxRow: View {
     /// slides to where he just pressed, also when the thread's own copy has nothing left to read.
     @ViewBuilder
     private var ackKey: some View {
-        if live == nil, let ack = ackRoom.keep(earlier ? carried : box.ack) {
+        if box.kind == .decision {
+            if !earlier, let decisionAck { OrgDecisionAckKey(keys: decisionAck, word: false, answered: choseWord != nil, disabled: busy) }
+        } else if live == nil, let ack = ackRoom.keep(earlier ? carried : box.ack) {
             Button { OrgThreadsPerf.tapped(); onEdit(.ackAnswers([ack])) } label: { Text("Acknowledge").lineLimit(1) }
                 .buttonStyle(.walnut(.secondary, size: .small))
                 .disabled(busy)

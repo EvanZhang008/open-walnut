@@ -907,6 +907,8 @@ enum TimelineCardAct {
     case acknowledge(TimelineCardFoot, at: String)
     /// He takes that Acknowledge back.
     case undo(TimelineCardFoot)
+    /// Acknowledge on the question the foot asks: nothing is chosen (`OrgDecisionAck`).
+    case ackDecision(TimelineCardFoot)
     /// He pressed an option of its decision.
     case choose(TimelineCardOptions, OrgThread.Option)
     /// He touched the box: the real field takes its place (the timeline's own, never the page's).

@@ -413,6 +413,8 @@ enum OrgThreadItems {
     /// it still needs; an option he pressed (`pick`), or its name alone, with no words beside it, answers its one question, and the others wait on (2026-12-29).
     /// Nil: a plain "ok, thanks", for the one reply. `drew`: how far the card before him went (`drawn_to`).
     static func reach(_ words: String, pick: String?, on t: OrgThread, drew: String? = nil) -> Reach? {
+        // His Acknowledge of one question is for that one.
+        if OrgDecisionAck.reads(words) { return nil }
         let said = words.trimmingCharacters(in: .whitespacesAndNewlines)
         let named = said == pick || t.options?.contains { $0.label == said } == true || of(t)?.contains { $0.reply?.options?.contains(said) == true } == true
         return !named && OrgPlainReaction.reads(words) ? nil : .init(upTo: drew ?? OrgThreadModel.stamp(Date()), decisions: !named)
@@ -445,6 +447,22 @@ enum OrgThreadItems {
         t.updatedAt = now
         t.shown = false
         t.counted = false
+        return t
+    }
+
+    /// The thread once he acknowledged its question `ask` and chose nothing (server thread-picked.ts ackedOn): that question is
+    /// over, and the card asks no more unless another waits.
+    static func afterDecisionAck(_ t: OrgThread, ask: String?, now: String) -> OrgThread {
+        var t = reading(t, ids: Set((of(t) ?? []).filter { ask != nil && $0.reply?.askId == ask }.compactMap(\.name)), now: now, how: "close")
+        guard ask == t.askId else { return t }
+        if t.status5?.messages?[OrgAckStay.decisionBox] != nil { t.status5?.messages?[OrgAckStay.decisionBox] = "acknowledged" }
+        let left = Self.left(t)
+        guard left != "decide" else { return t }
+        t.state = "answered"
+        t.status5?.thread = left ?? "wait"
+        t.updatedAt = now
+        t.shown = left == "read" ? nil : false
+        t.counted = t.shown
         return t
     }
 
@@ -493,11 +511,12 @@ extension OrgThreadBoxes.Box {
         var asksToo = false
     }
 
-    /// As it is drawn: without the option he picked, which its decision says.
+    /// As it is drawn: without the option he picked, which its decision says, nor his Acknowledge of one (`OrgDecisionAck`).
     var drawn: Self {
-        guard !picked.isEmpty else { return self }
+        func said(_ m: OrgThreadMessage) -> Bool { picked.contains(m.id) || OrgDecisionAck.reads(m.text) }
+        guard messages.contains(where: said) else { return self }
         var b = self
-        b.messages.removeAll { picked.contains($0.id) }
+        b.messages.removeAll(where: said)
         if b.messages.isEmpty { b.asked = nil }
         return b
     }

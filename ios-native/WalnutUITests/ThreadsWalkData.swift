@@ -96,8 +96,10 @@ final class WalkData: @unchecked Sendable {
 
     /// `snoozed`: one card is all there is, its reply put aside for three hours.
     /// `held`: the kitchen counter's question is a decision letter's, and the boat's name a choice on a Board.
-    init(light: Bool = false, only: Bool = true, snoozed: Bool = false, held: Bool = false) {
+    /// `acks`: the server closes a question he acknowledges, and says so.
+    init(light: Bool = false, only: Bool = true, snoozed: Bool = false, held: Bool = false, acks: Bool = false) {
         self.held = held
+        self.acks = acks
         self.light = light
         self.only = only
         threadsOn = only
@@ -117,6 +119,10 @@ final class WalkData: @unchecked Sendable {
     }
 
     private let held: Bool
+    private let acks: Bool
+    private var written: [[String: Any]] = []
+    /// What he sent from the cards, as it came.
+    var sends: [[String: Any]] { locked { written } }
     private var decided: [[String: String]] = []
     /// His answers to the letter and to the Board, each with where it came.
     var answers: [[String: String]] { locked { decided } }
@@ -332,6 +338,7 @@ final class WalkData: @unchecked Sendable {
         ]
         if let ask = c.asked.flatMap(\.replies).first(where: { $0.kind == "ask" && $0.acted == nil }) {
             t.merge(["one_card": true, "options": c.options, "ask": ask.text, "reply": ask.text, "replyAt": ask.at]) { $1 }
+            if acks { t["askId"] = "ask-\(ask.id)" }
             if let holds = holds(c.id) {
                 t["options"] = nil
                 t.merge(holds.merging(["askId": "ask-\(c.id)"]) { $1 }) { $1 }
@@ -365,8 +372,9 @@ final class WalkData: @unchecked Sendable {
             var one: [String: Any] = ["id": r.id, "name": r.name, "at": r.at, "filedAt": r.at, "text": r.text, "kind": r.kind,
                                       "from": r.kind == "update" ? "summary" : r.kind]
             if !r.options.isEmpty { one["options"] = r.options }
+            if acks, r.kind == "ask" { one["askId"] = "ask-\(r.id)" }
             if let until = r.snoozed { one["snoozed"] = ["until": until, "at": r.at] }
-            if let acted = r.acted { one["acted"] = ["at": acted.at, "how": acted.how] }
+            if let acted = r.acted { one["acted"] = ["at": acted.at, "how": acted.how, "ended": acted.how == "close"] as [String: Any] }
             return one
         }
         return out
@@ -420,11 +428,12 @@ final class WalkData: @unchecked Sendable {
     func send(_ json: [String: Any]) {
         locked {
             guard let c = cards.firstIndex(where: { $0.id == json["threadId"] as? String }), let text = json["text"] as? String else { return }
-            let now = Self.iso(0), re = json["threadRe"] as? String
+            written.append(json)
+            let now = Self.iso(0), re = json["threadRe"] as? String, closes = acks && text.hasPrefix("I acknowledged this question")
             var his = Asked(id: newID("tm"), at: now, text: text)
             his.key = json["messageId"] as? String
             if re == nil, cards[c].asked.contains(where: { $0.replies.contains(where: \.decides) }) {
-                each(c, { _, r in r.decides }) { $0.acted = (at: now, how: "choice") }
+                each(c, { _, r in r.decides }) { $0.acted = (at: now, how: closes ? "close" : "choice") }
             } else {
                 his.req = (cards[c].asked.compactMap(\.req).max() ?? 0) + 1
                 his.re = re
@@ -435,7 +444,7 @@ final class WalkData: @unchecked Sendable {
                     }
                 }
             }
-            cards[c].state = "working"
+            cards[c].state = closes ? "answered" : "working"
             cards[c].asked.append(his)
         }
     }
@@ -507,7 +516,7 @@ final class WalkData: @unchecked Sendable {
                     "threads_card_boxes": true, "threads_ack_stays": true,
                     "threads_box_input": true, "threads_keys_below": true, "threads_feed_stable": true,
                     "threads_conversation_status": true, "threads_ack_clear": true, "threads_phone_light": data.light,
-                ]], "sendCapabilities": ["thread-box-v1"]] as [String: Any])
+                ]], "sendCapabilities": ["thread-box-v1"] + (data.acks ? ["decision-ack-v1"] : [])] as [String: Any])
             case ("GET", "/api/v1/tasks"):
                 return (200, ["tasks": [data.taskRow()] + (data.only ? [] : [data.workerRow()]), "syncedAt": Self.iso(0)] as [String: Any])
             case ("GET", task):

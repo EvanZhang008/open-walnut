@@ -92,6 +92,50 @@ extension ThreadsLightUITests {
         shot("89-the-board-answered")
     }
 
+    // MARK: - Acknowledged, with nothing chosen
+
+    /// Acknowledge on a question greys it where it stands and can be taken back; left alone it goes, naming the question and no option.
+    func testADecisionIsAcknowledgedTakenBackAndAcknowledgedAgain() throws {
+        let data = WalkData(light: true, acks: true)
+        try launch(data, push: D.counter)
+        rest(2)
+        goes(to: "Which top should I order for the kitchen counter?")
+        let key = el(D.counter, "org.thread.decision.ack"), undo = el(D.counter, "org.thread.ackUndo")
+        XCTAssertTrue(key.waitForExistence(timeout: 10) && key.isHittable, "the question has no Acknowledge")
+        shot("90-a-question-to-acknowledge")
+        let before = reads()
+        key.tap()
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "nothing takes it back")
+        XCTAssertTrue(acknowledged(D.counter), "it does not say what he did")
+        same(before, reads(), "acknowledged")
+        shot("91-acknowledged-with-undo")
+        undo.tap()
+        XCTAssertTrue(key.waitForExistence(timeout: 5), "the question does not wait again")
+        same(before, reads(), "taken back")
+        rest(12)
+        XCTAssertTrue(data.sends.isEmpty, "taken back, it went: \(data.sends)")
+        XCTAssertFalse(acknowledged(D.counter, within: 1))
+
+        key.tap()
+        XCTAssertTrue(pollUntil(timeout: 20) { data.sends.count == 1 }, "it did not go")
+        let sent = data.sends[0]
+        XCTAssertTrue((sent["text"] as? String)?.hasPrefix("I acknowledged this question and closed it without choosing.") == true, "\(sent)")
+        XCTAssertNotNil(sent["threadAsk"], "it names no question")
+        XCTAssertNil(sent["threadPick"])
+        XCTAssertNil(sent["threadRe"])
+        XCTAssertTrue(pollUntil(timeout: 10) { !undo.exists }, "Undo stands after it went")
+        rest(2)
+        XCTAssertTrue(acknowledged(D.counter), "the card does not say it is acknowledged")
+        XCTAssertFalse(key.exists, "it asks again")
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'closed it without choosing' OR label BEGINSWITH 'Chose '")).firstMatch.exists, "its words are drawn, or an option reads as chosen")
+        same(before, reads(), "sent")
+        shot("92-acknowledged")
+    }
+
+    private func acknowledged(_ card: String, within: TimeInterval = 5) -> Bool {
+        element(card).descendants(matching: .any).matching(NSPredicate(format: "identifier == 'org.thread.box.status' AND label CONTAINS 'Acknowledged'")).firstMatch.waitForExistence(timeout: within)
+    }
+
     // MARK: - Nothing waits
 
     /// All there is was put aside: the top of the page says that nothing is for him, never that someone is at work on it.

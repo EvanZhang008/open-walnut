@@ -593,6 +593,8 @@ struct OrgThreadsView: View {
         let sent = OrgKeysBelow.inForce(ServerClientSettings.shared.isOn) ? store.sent(on: t) : []
         // The card asks one question: with its own put aside, the one that waits beside it. The lighter page draws each by itself.
         let (asks, asked) = light == nil ? OrgThreadItems.asking(t) : (t, OrgThreadAsked(id: t.askId))
+        let ackKey = self.ackKey(t, asked, asks.ask)
+        let ack = light == nil && sessionId != nil ? OrgDecisionAckKeys.of(ackKey) { await ackDecision(t, asked: asked) } : nil, acked = ack?.stage != nil
         let drawnCard = OrgThreadCard(
             thread: OrgThreadSent.drawn(asks, sent), all: store.threads ?? [], shared: shared, name: name, now: now, snoozed: snoozed,
             busy: store.busyThreadId == t.id, canFollowUp: sessionId != nil,
@@ -611,11 +613,12 @@ struct OrgThreadsView: View {
             onUndoChange: { undoChange(t, $0) },
             undoneChange: changesUndone[t.id],
             ackStayed: stayed,
-            ackStayedBoxes: ackStaysOn ? ackStays.greyedBoxes(t.id) : [],
+            ackStayedBoxes: (ackStaysOn ? ackStays.greyedBoxes(t.id) : []).union(acked ? [OrgAckStay.decisionBox] : []),
             ackFadingBoxes: ackStaysOn ? boxIDs(ackFadingBoxes) : [],
             ackFollowedBoxes: ackStaysOn && !stayed ? ackStays.followedBoxes(t.id) : [],
             ackChoseWord: ackStaysOn ? ackStays.choseWord(t.id) : nil,
-            ackChoseBoxWord: ackStaysOn ? ackStays.choseWord(t.id, box: true) : nil,
+            ackChoseBoxWord: acked ? OrgStatusWords.acknowledged : ackStaysOn ? ackStays.choseWord(t.id, box: true) : nil,
+            decisionAck: ack,
             ackSnoozedWord: ackStaysOn ? ackStays.stays[t.id]?.snoozed?.word : nil,
             ackUndoCard: ackStaysOn && stayed && (ackStays.undoOf(t.id) != nil || ackStays.stays[t.id].map { $0.snoozed != nil && !$0.pending } == true),
             ackUndoBoxes: ackStaysOn && !stayed ? ackStays.undoBoxes(t.id) : [],
@@ -1530,6 +1533,8 @@ struct OrgThreadCard: View {
     var ackChoseWord: String? = nil
     /// His choice greyed only its decision box (another box still waits for him): what that box says.
     var ackChoseBoxWord: String? = nil
+    /// The Acknowledge of the question it asks (`OrgDecisionAck`); nil: the server knows none.
+    var decisionAck: OrgDecisionAckKeys? = nil
     /// Greyed whole by his Snooze: what it says ("Snoozed until ...").
     var ackSnoozedWord: String? = nil
     /// His Undo can take back the press that greyed it whole (`OrgAckStayUndo`), and the boxes whose
@@ -1662,6 +1667,8 @@ struct OrgThreadCard: View {
     private var choseWhereChoices: String? { drawsChoices || (keysBelow && boxes?.decision != nil) ? ackChoseWord ?? ackChoseBoxWord : nil }
     /// His choice stands on the card with the choices still drawn, the one he took marked.
     private var choicesStay: Bool { keysBelow && choiceHeld }
+    /// The Acknowledge of its question where no box of it draws one: under the choices, else among its keys.
+    private var ownDecisionAck: OrgDecisionAckKeys? { waitsOnHim && canFollowUp && !(keysBelow && boxes?.decision != nil) ? decisionAck : nil }
 
     /// Boxed: the words its session writes for it now, until the stored card holds them (nil with threads_card_stream off).
     var live: OrgCardStreamLive.BoxLive? { boxed && !closed ? cardStream?.liveFor(t) : nil }
@@ -1902,7 +1909,7 @@ struct OrgThreadCard: View {
                 optionButtons.modifier(OrgAckStayHidden())
                     .environment(\.orgAckStayed, !choicesStay && (ackStayed || ackChoseBoxWord != nil))
                     // His choice held: what he chose where the choices were, their room kept.
-                    .overlay(alignment: .topLeading) { if !choicesStay, let w = choseWhereChoices { OrgAckStayPill(word: w) } }
+                    .overlay(alignment: .topLeading) { if !choicesStay, let w = choseWhereChoices { OrgChoseHere(word: w) } }
             }
             if refused {
                 Label(refusedWords, systemImage: "exclamationmark.circle")
@@ -1927,6 +1934,7 @@ struct OrgThreadCard: View {
         // A greyed box's Undo key (OrgAckStayKeyRoom reads these).
         .environment(\.orgAckUndoBoxes, ackUndoBoxes)
         .environment(\.orgAckUndo, onAckUndo)
+        .environment(\.orgDecisionAck, decisionAck)
         // Greyed: every word at 68 % over the grey ground, the quieter ones in the card's darker
         // secondary (4.5:1 on it), no colour.
         .modifier(OrgAckStayInk(on: ackStayed, onGrey: keysBelow))
@@ -2377,8 +2385,11 @@ struct OrgThreadCard: View {
     @ViewBuilder
     private var optionButtons: some View {
         if waitsOnHim, canFollowUp, !choices.isEmpty {
-            OrgOptionButtons(choices: choices, answered: choicesStay ? choseWhereChoices : nil, picked: pickedId,
-                             disabled: busy || pickedKey == choicesKey, onPick: pick)
+            VStack(alignment: .leading, spacing: OrgOptionButtons.gap) {
+                OrgOptionButtons(choices: choices, answered: choicesStay ? choseWhereChoices : nil, picked: pickedId,
+                                 disabled: busy || pickedKey == choicesKey, onPick: pick)
+                if let ownDecisionAck { OrgDecisionAckKey(keys: ownDecisionAck, answered: choiceHeld, disabled: busy) }
+            }
         }
     }
 
@@ -2409,6 +2420,8 @@ struct OrgThreadCard: View {
                     .disabled(busy)
                     .accessibilityIdentifier("org.thread.reopen")
             }
+        } else if let ownDecisionAck, !drawsChoices {
+            OrgDecisionAckKey(keys: ownDecisionAck, word: false, answered: choiceHeld, disabled: busy)
         } else if let cardAck {
             // Acknowledged already: the AI places it (server thread-known.ts), no second button; a card on
             // its way has Follow up alone. Several answers read at once ("Acknowledge all · N"), a held
@@ -2811,7 +2824,7 @@ struct OrgThreadConversation: View {
                                     Text("Answering \u{201C}\(m.about ?? "a letter")\u{201D}").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                                 }
                                 if !m.text.isEmpty {
-                                    Text(m.text)
+                                    Text(OrgDecisionAck.said(m.text))
                                         .font(.subheadline)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
@@ -2879,6 +2892,8 @@ final class OrgThreadFollowUpSends {
         return true
     }
     func end(_ key: String) { inFlight.remove(key); fields[key] = nil }
+    /// Waits till nothing is on its way for `key`, then takes it, for a send that comes from no field.
+    func turn(_ key: String) async { while !begin(key, from: nil) { try? await Task.sleep(for: .milliseconds(200)) } }
     /// The words of `field` are on their way, not only an answer from elsewhere on its card `key`.
     func takes(_ field: String, of key: String) -> Bool { inFlight.contains(key) && fields[key] == field }
 }

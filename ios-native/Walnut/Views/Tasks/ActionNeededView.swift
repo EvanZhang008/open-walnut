@@ -88,6 +88,21 @@ enum ActionNeededModel {
         }
     }
 
+    /// A decision he can close without choosing (`OrgDecisionAck`): never an approval, a tool's permission or its question.
+    static func takesAck(_ item: WalnutActionItem, hasSession: Bool) -> Bool {
+        switch item.kind {
+        case "letter": return true
+        case "ask": return hasSession
+        case "choice": return hasSession || item.board != nil
+        default: return false
+        }
+    }
+
+    /// What his Acknowledge of it waits under: a letter's on its own page too.
+    static func ackKey(_ item: WalnutActionItem, taskId: String) -> String {
+        item.kind == "letter" ? OrgDecisionAck.letterKey(item.id) : OrgDecisionAck.key(taskId, "ask", item.id)
+    }
+
     /// The why's width before Expand (`OrgThreadModel.width`: a CJK character counts two): about
     /// four lines on a phone's row, where the web's wider card shows two.
     static let detailBudget = 140
@@ -431,7 +446,9 @@ struct ActionNeededView: View {
                     Image(systemName: "checkmark").font(.caption.weight(.semibold))
                     // On the words: on the row it would take the arrows' own names.
                     Group {
-                        if let said = done.said {
+                        if OrgDecisionAck.reads(done.said) {
+                            Text(OrgStatusWords.acknowledged)
+                        } else if let said = done.said {
                             Text("Answered: ").foregroundStyle(.secondary) + Text(said).foregroundStyle(.primary)
                         } else {
                             Text("Answered")
@@ -464,9 +481,16 @@ struct ActionNeededView: View {
             } else {
                 // Its options or key first, the words box under them, then the pager and Snooze at
                 // the right of the last line.
-                answer(item)
-                wordsBox(item)
-                HStack(spacing: 8) { Spacer(minLength: 0); tools(item, index: index, count: count) }
+                let ack = ackKeys(item)
+                Group { answer(item); wordsBox(item) }
+                    .modifier(OrgAckStayInert()).environment(\.orgAckStayed, ack?.stage != nil)
+                let last = HStack(spacing: 8) { Spacer(minLength: 0); tools(item, index: index, count: count) }
+                if let ack {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { OrgDecisionAckKey(keys: ack); last.fixedSize() }
+                        VStack(alignment: .trailing, spacing: 8) { OrgDecisionAckKey(keys: ack); last }
+                    }
+                } else { last }
                 if let note = notes[item.id] {
                     Text(note).font(.caption2).foregroundStyle(.secondary)
                         .accessibilityIdentifier("action.note.\(item.id)")
@@ -592,6 +616,16 @@ struct ActionNeededView: View {
         }
     }
 
+    /// Its Acknowledge, which goes as words typed in its box go, with nothing he typed or picked there. Nil: it has none.
+    private func ackKeys(_ item: WalnutActionItem) -> OrgDecisionAckKeys? {
+        let sid = sessionID(item)
+        guard ActionNeededModel.takesAck(item, hasSession: sid != nil) else { return nil }
+        return .of(ActionNeededModel.ackKey(item, taskId: task.id)) {
+            let went = await sendWords(item, words: ActionNeededModel.words(item, hasSession: sid != nil), sessionID: sid, text: OrgDecisionAck.text, images: [])
+            if !went { error = OrgDecisionAck.notSent }
+        }
+    }
+
     /// Answer an item in words. True once the server took them; false keeps them in the box.
     private func sendWords(_ item: WalnutActionItem, words: ActionNeededModel.Words, sessionID sid: String?,
                            text: String, images: [SelectedImage]) async -> Bool {
@@ -604,6 +638,12 @@ struct ActionNeededView: View {
         let api = WalnutAPI()
         error = nil
         do {
+            // A Board's own question is closed on that Board: a message to the session would leave it open there.
+            if item.kind == "choice", let board = item.board, OrgDecisionAck.reads(text) {
+                _ = try await OrgThreadHeld.send(.board(owner: board, id: item.id, option: nil, text: text), images: [], messageId: "")
+                markAnswered(item, said: text)
+                return true
+            }
             switch words {
             case .none:
                 return false

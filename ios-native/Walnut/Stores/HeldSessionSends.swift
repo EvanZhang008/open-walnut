@@ -218,6 +218,8 @@ enum HeldSessionSends {
 
     @MainActor
     private static func putBack(_ record: Record, reason: String, talkOutbox: TalkOutbox, drafts: ComposerDrafts, now: Date) {
+        // His Acknowledge of a question is no words to have back: the question itself waits again.
+        let acks = OrgDecisionAck.reads(record.text)
         switch record.origin {
         case .talk?:
             talkOutbox.begin(TalkOutbox.Entry(
@@ -230,10 +232,12 @@ enum HeldSessionSends {
             // "not sent" for good), so the same words sent again go under a new one, even when Walnut
             // ended before the held answer let go of it (`SendAttemptIds`).
             SendAttemptIds.taken(key, id: record.messageId)
+            if acks { return }
             let draft = drafts.draft(key)
             drafts.setDraft(draft.isEmpty ? record.text : draft + "\n\n" + record.text, key: key)
             drafts.setReturnNote(reason, key: key)
         case nil:
+            if acks { return }
             let stamp = ISO8601DateFormatter()
             stamp.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
             PendingFileSends.save(PendingFileSends.Entry(

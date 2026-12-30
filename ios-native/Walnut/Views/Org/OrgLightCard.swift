@@ -22,6 +22,8 @@ struct OrgLightCard: Equatable {
         case press(String)
         /// His Snooze of this reply.
         case snooze
+        /// His Acknowledge of this question, not sent yet (`OrgDecisionAcks`).
+        case decision
         /// What he did to the card.
         case card
     }
@@ -145,6 +147,8 @@ struct OrgLightCard: Equatable {
         var undo: Set<String> = []
         /// What he answered the card's decision with.
         var chose: String? = nil
+        /// The questions he acknowledged that the server has not answered for yet, by name (`OrgDecisionAcks.of`).
+        var acks: [String: OrgDecisionAcks.Stage] = [:]
     }
 
     /// What the page itself remembers of one card for as long as he looks at it, by reply.
@@ -310,7 +314,11 @@ struct OrgLightCard: Equatable {
             let one = all.first { $0.id == took?.id } ?? all.first { OrgAckStay.choseWord($0.label) == word }
             return .ended(Ended(word: took.map { OrgAckStay.choseWord($0.label) } ?? word, chosen: one?.id ?? took?.id, refused: x.visit.refused.contains(drawn(b, x.thread))))
         }
+        if !x.stay.acks.isEmpty, let d = b.kind == .decision ? cards(x.thread) : older(b, x), let stage = x.stay.acks[OrgDecisionAck.name(d.asked, d.question)] {
+            return .ended(Ended(word: OrgStatusWords.acknowledged, undo: stage == .undoable ? .decision : nil))
+        }
         if b.kind == .decision, !again, let word = x.stay.chose {
+            if word == OrgStatusWords.acknowledged { return .ended(Ended(word: word)) }
             return word == OrgStatusWords.replied ? .ended(Ended(word: word, said: said)) : chose(word)
         }
         if b.ack != nil, x.stay.boxes.contains(key) {
@@ -326,7 +334,7 @@ struct OrgLightCard: Equatable {
             if x.stay.whole, let word = x.stay.snoozed { return .ended(Ended(word: word, undo: x.stay.undoCard ? .card : nil, snoozed: true)) }
             // He answered it from here, and the server has not said so.
             if asks, let did, did.visit == x.visit.id {
-                return did.option.map { chose(OrgAckStay.choseWord($0.label)) } ?? .ended(Ended(word: OrgStatusWords.replied, said: said))
+                return did.option.map { chose(OrgAckStay.choseWord($0.label)) } ?? .ended(Ended(word: said == nil ? OrgStatusWords.acknowledged : OrgStatusWords.replied, said: said))
             }
             if asks { return .decides }
             return b.ack.map(State.reads) ?? .plain

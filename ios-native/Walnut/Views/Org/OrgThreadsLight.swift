@@ -12,7 +12,8 @@ extension OrgThreadsView {
         let stay = OrgLightCard.Stay(whole: s?.whole == true, snoozed: s?.snoozed?.word,
                                      undoCard: ackStays.undoOf(t.id) != nil || (s?.snoozed != nil && s?.pending == false) || ackStays.cardOut(t.id),
                                      boxes: ackStays.greyedBoxes(t.id), followed: ackStays.followedBoxes(t.id), undo: ackStays.undoBoxes(t.id).union(ackStays.boxesOut(t.id)),
-                                     chose: ackStays.choseWord(t.id, box: true) ?? ackStays.choseWord(t.id))
+                                     chose: ackStays.choseWord(t.id, box: true) ?? ackStays.choseWord(t.id),
+                                     acks: OrgDecisionAcks.shared.of(store.taskId, t.id))
         let sent = store.sent(on: t), t = OrgThreadSent.drawn(t, sent)
         let asks = t.closed == nil ? (drawn.approvals[t.id] ?? []).map { OrgLightCard.Approval(id: $0.id, name: $0.lead.text) } : []
         let live = s == nil ? nil : store.threads?.first { $0.id == t.id }
@@ -211,6 +212,7 @@ extension OrgThreadsView {
             case .press(let id): undoPress(t, box: id)
             case .card: undoPress(t, box: nil)
             case .snooze: lightSnooze(t, box, until: nil)
+            case .decision: if let d = lightPage.row(box, on: t.id)?.decision { OrgDecisionAcks.shared.undo(ackKey(t, d.asked, d.question)) }
             }
         case .snooze(let row, let until):
             at(row.box.key)
@@ -218,6 +220,11 @@ extension OrgThreadsView {
         case .pick(let row, let option):
             at(row.box.key)
             lightPick(t, row, option)
+        case .ackDecision(let row):
+            guard let d = row.decision else { return }
+            at(row.box.key)
+            let on = OrgLightCard.on(row.box, of: t, visit: lightPage.visit(t.id).id)
+            OrgDecisionAcks.shared.press(ackKey(t, d.asked, d.question)) { await ackDecision(t, asked: d.asked, on: on) }
         case .write(let row): lightWrite(t, row)
         case .edit(let edit): sendEdit(t, edit, card: false, stayed: false)
         case .clear:

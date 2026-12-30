@@ -173,7 +173,7 @@ struct LetterThreadView: View {
             } else if let text = entry.text, !text.isEmpty {
                 if entry.isPersonWritten {
                     // The human's own words, shown as they typed them.
-                    Text(text)
+                    Text(OrgDecisionAck.said(text))
                         .font(.callout)
                         .textSelection(.enabled)
                         .accessibilityIdentifier("inbox.letter.humanTurn")
@@ -216,7 +216,7 @@ struct LetterThreadView: View {
         VStack(alignment: .leading, spacing: 5) {
             header(isHuman: true, date: reply.createdAt)
             if !reply.text.isEmpty {
-                Text(reply.text)
+                Text(OrgDecisionAck.said(reply.text))
                     .font(.callout)
                     .textSelection(.enabled)
                     .accessibilityIdentifier("inbox.letter.pendingReply")
