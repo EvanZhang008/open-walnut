@@ -45,7 +45,11 @@
  *   5. $HOME/.cache/open-walnut.
  *   6. /tmp/open-walnut when the home dir cannot hold the daemon (its socket paths would be too
  *      long, or it cannot be written) and /tmp/open-walnut is ours or free.
- * Root, and a process with no uid (Windows) or no $HOME, always get /tmp/open-walnut, as before.
+ * A process with no uid (Windows) or no $HOME always gets /tmp/open-walnut, and so does root under
+ * another account's HOME (`sudo` on macOS): what root made there that account could not write. Root in a
+ * home of its own (a container, a server kept by root) is like any account: it kept everything in /tmp
+ * until 2026-12-30, and where /tmp took no write its server ran and no session ever answered.
+ * An entry gives a process without a $HOME the account's own (lib/entry-home.ts).
  *
  * The LOG dir: WALNUT_DAEMON_DIR when it names a dir of its own (not one of the two above, which a
  * daemon hands to its sessions); /tmp/open-walnut when it is ours, or does not exist yet
@@ -139,13 +143,24 @@ export const realDaemonDirDeps: DaemonDirDeps = {
       if (st) {
         if (!st.isDirectory()) return `${at} is not a directory`
         try { fs.accessSync(at, fs.constants.W_OK | fs.constants.X_OK) } catch { return `${at} cannot be written` }
-        return null
+        return diskFull(at) ? `the disk of ${at} is full` : null
       }
       const up = path.dirname(at)
       if (up === at) return `${dir} cannot be created`
       at = up
     }
   },
+}
+
+/** Less than this is a full disk: the daemon could not write the few files it starts with. */
+const FULL_BYTES = 1024 * 1024
+
+/** The disk under `dir` takes no more files. False when it cannot be asked. */
+function diskFull(dir: string): boolean {
+  try {
+    const st = fs.statfsSync(dir)
+    return st.blocks > 0 && st.bavail * st.bsize < FULL_BYTES
+  } catch { return false }
 }
 
 type Env = Record<string, string | undefined>
@@ -256,11 +271,12 @@ function isDefaultProductionDir(dir: string, env: Env): boolean {
   return resolved === SHARED_DAEMON_DIR || (!!user && resolved === path.resolve(user))
 }
 
-/** No uid (Windows), root, or no home: /tmp/open-walnut for everything, as always. */
+/** The home dir this account may use; null (no uid on Windows, no home, root under another account's HOME): /tmp/open-walnut for everything. */
 function homeDirOf(env: Env, deps: DaemonDirDeps): string | null {
   const user = userDaemonDir(env)
   const uid = deps.uid()
-  return !user || uid === null || uid === 0 ? null : user
+  if (!user || uid === null) return null
+  return uid !== 0 || deps.lstat(env.HOME!)?.uid === 0 ? user : null
 }
 
 /** The local session daemon's dir (the order is in the file header). */

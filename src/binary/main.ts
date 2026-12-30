@@ -24,6 +24,8 @@
  */
 // First, always: unpacks the embedded files and points import.meta.url at them.
 import { runtimeRoot } from './runtime-root.js'
+// Then, before any module reads HOME: a process without one gets the account's.
+import '../lib/entry-home.js'
 import { bundledModule } from '../lib/single-file.js'
 import fs from 'node:fs'
 import path from 'node:path'

@@ -54,7 +54,12 @@ the same cases):
   home dir from then on, so an older release put back finds it there; a system unit's config stays
   as it is); until 2026-12-30 it kept the temp dir across reboots and updates for good. `/tmp/open-walnut` is still the daemon's
   dir when the home dir
-  cannot hold it (its socket paths would be too long, or it cannot be written). The daemon ages
+  cannot hold it (its socket paths would be too long, it cannot be written, or its disk is full), and
+  for root under another account's `HOME` (`sudo` on macOS). Root in a home of its own, a process with
+  no `HOME` (it gets the account's: `src/lib/entry-home.ts`) and a daemon started by hand with no
+  `WALNUT_DAEMON_DIR` used the temp dir until 2026-12-30: where it took no write, the server served
+  and no session answered. When the dir is emptied while the daemon runs, the socket and
+  `bin/walnut` its sessions go through are made again within 15 s (`daemon-door-keeper.ts`). The daemon ages
   its own scratch there (old daemons' logs after 14 days, pictures nobody read for 10 days:
   `pruneDaemonScratch` in `src/providers/daemon-core.ts`). A release from before the move starts
   its daemon in `/tmp/open-walnut` whenever it sees none running (after a downgrade, or beside a

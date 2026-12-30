@@ -11,7 +11,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { ACCOUNT_ENV_SH, fillAccountEnv } from '../../src/lib/account-env.js'
+import { ACCOUNT_ENV_SH, fillAccountEnv, fillHome } from '../../src/lib/account-env.js'
 import { accountInfo } from '../../src/lib/account.js'
 import { createHostRuntime } from '../../src/providers/host-runtime-core.js'
 import { renderDaemonBootScript } from '../../src/providers/daemon-service-boot-script.js'
@@ -61,6 +61,19 @@ describe('fillAccountEnv', () => {
   })
   it('sets neither for an account with no passwd entry', () => {
     expect(fillAccountEnv({ HOME: '/h' } as Record<string, string>, () => { throw new Error('no entry') })).toEqual({ HOME: '/h' })
+  })
+})
+
+describe('fillHome', () => {
+  const never = () => { throw new Error('looked up') }
+  it('takes the account\'s own home when none is set, or one that is no absolute path', () => {
+    expect(fillHome({} as Record<string, string>, () => '/home/marina')).toEqual({ HOME: '/home/marina' })
+    expect(fillHome({ HOME: '' }, () => '/home/marina')).toEqual({ HOME: '/home/marina' })
+    expect(fillHome({ HOME: 'here' }, () => '/home/marina')).toEqual({ HOME: '/home/marina' })
+  })
+  it('keeps a HOME that is set without looking the account up, and sets none for an account with no entry', () => {
+    expect(fillHome({ HOME: '/tmp/demo' }, never)).toEqual({ HOME: '/tmp/demo' })
+    expect(fillHome({} as Record<string, string>, never)).toEqual({})
   })
 })
 

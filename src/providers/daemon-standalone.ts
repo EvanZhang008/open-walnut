@@ -121,10 +121,11 @@ import { ACP_HOST_FILES, ACP_HOST_WORKER } from './acp-host-artifacts.js'
 import { singleFile } from '../lib/single-file.js'
 import { handedOverHomeAt, readHandOverStrict } from '../lib/leader-home-gate.js'
 import { accountInfo, knownAccount, primeAccount } from '../lib/account.js'
-import { fillAccountEnv } from '../lib/account-env.js'
+import { fillAccountEnv, fillHome } from '../lib/account-env.js'
 import { dirStartRefusal, recordOwnerHome, startedInSession, type DirStart } from './daemon-dir-owner.js'
-import { isProductionDaemonDir } from '../lib/daemon-dir.js'
+import { chooseLocalDaemonDir, isProductionDaemonDir } from '../lib/daemon-dir.js'
 import { applyServiceStartDir } from './daemon-service-dir-move.js'
+import { DOOR_LOOK_MS, createDoorKeeper } from './daemon-door-keeper.js'
 import { SHARED_PLACES_LEFT_ALONE, defaultDaemonDir, sharedPlacesAreOurs } from './daemon-shared-places.js'
 import { resolveAgentCommand } from './agent-command-map.js'
 import { createDaemonGit } from './daemon-git.js'
@@ -283,6 +284,7 @@ export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promis
 // their history stay as they were. Everything it holds lives in this closure, one per runtime.
 // However this runtime was started, its children get the account's USER and LOGNAME (lib/account-env.ts).
 const daemonEnv = fillAccountEnv(options.env)
+fillHome(daemonEnv)
 /** The WebSocket door (its port, daemon.port): closed for a runtime its server calls directly (in-process-daemon.ts). */
 /** A daemon program of its own (exits, signals, its own error handlers); false: a runtime inside a server's process. */
 const LISTEN = options.listen !== false
@@ -369,10 +371,10 @@ const PROD_DAEMON_DIR = '/tmp/open-walnut'
 // A login service pinned to the shared dir leaves it at its first start after a boot (the walnut file's
 // entry did it already; a plain daemon binary run as the service does it here).
 if (options.mode === 'service') applyServiceStartDir(daemonEnv)
-// With no WALNUT_DAEMON_DIR, the shared dir only for the account's own daemon (daemon-shared-places.ts).
+// With no WALNUT_DAEMON_DIR, the account's own daemon goes where its server looks for it (daemon-shared-places.ts).
 // Every in-process caller names its dir, so the lookup (a spawnSync at worst) never runs in a server.
 const DEFAULT_DAEMON_DIR = daemonEnv.WALNUT_DAEMON_DIR ? null : defaultDaemonDir({
-  home: daemonEnv.HOME, otherHome: daemonEnv.WALNUT_HOME_OVERRIDE, uid: process.getuid?.() ?? null, sharedDir: PROD_DAEMON_DIR,
+  home: daemonEnv.HOME, otherHome: daemonEnv.WALNUT_HOME_OVERRIDE, uid: process.getuid?.() ?? null, accountDir: () => chooseLocalDaemonDir(daemonEnv).dir,
   accountHome: () => {
     try { return accountInfo().homedir || null } catch (e) { return (e as NodeJS.ErrnoException).code === 'ENOENT' ? null : undefined }
   },
@@ -7029,6 +7031,7 @@ const triggerCommands = createDaemonTriggerCommands({ judge: hostTriggerJudge, t
 const { runTriggerTest } = triggerCommands
 // keepRuntimeFiles clock; cleanup() stops it, so a dying daemon never writes its files back.
 let runtimeKeepTimer: ReturnType<typeof setInterval> | null = null
+let doorLookTimer: ReturnType<typeof setInterval> | null = null
 let hostStarvedProbe: HostStarvedProbe | null = null
 
 // ── skills.sync (daemon-skills.ts): Walnut's skills in this host's engine stores ──
@@ -7571,6 +7574,7 @@ function cleanup(opts: { registrySaved?: boolean } = {}) {
   triggerRuns.stopTriggers()
   hostStarvedProbe?.stop()
   if (runtimeKeepTimer) { try { clearInterval(runtimeKeepTimer) } catch {} runtimeKeepTimer = null }
+  if (doorLookTimer) { try { clearInterval(doorLookTimer) } catch {} doorLookTimer = null }
   // Close the cloud bridge first — a half-dead daemon must not keep looking
   // reachable from the phone. bridge.json survives for the successor.
   try { stopBridges() } catch {}
@@ -8418,7 +8422,7 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
   // (keepRuntimeFiles, daemon-core.ts). The owner-only sweep's mark is among them: only ever checked
   // with existsSync (no touch), it went at the cleanup's age, and the next start swept the whole dir
   // on its thread again (ensureOwnerOnlyStorage: 3.4 s on the Mac, 2026-11-23).
-  runtimeKeepTimer = setInterval(() => {
+  const keepOwnFiles = (): void => {
     const files = [
       ...(DOOR ? [{ file: PORT_FILE, text: String(port) }] : []),
       ...(WRITES_PID_FILE ? [{ file: PID_FILE, text: String(process.pid) }] : []),
@@ -8427,14 +8431,46 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
     ]
     const restored = keepRuntimeFiles({ fs, pid: process.pid, pidFile: PID_FILE, files, touch: [path.join(DAEMON_DIR, 'daemon.owner'), path.join(DAEMON_DIR, OWNER_ONLY_SWEPT), STAMP_FILE, SERVES_FILE, BRIDGE_FILE, ...[...bridgeLinks.keys()].filter(Boolean).map(bridgeFileFor)], touchDirs: [{ dir: GATEWAY_SHIM_DIR, match: /^walnut/ }, { dir: LAUNCH_SHIM_DIR, match: /^[a-z-]+$/ }, { dir: DAEMON_DIR, match: /\.(cjs|mjs|js)$|^daemon-(darwin|linux)-[a-z0-9-]+$|^dtach-/ }], registryFile: REGISTRY_FILE, persistRegistry: () => persistRegistry(), now: new Date() })
     if (restored.length > 0) logMsg('warn', 'runtime files written back', { restored })
+  }
+  const keepMs = Number(daemonEnv.WALNUT_RUNTIME_KEEP_MS) > 0 ? Number(daemonEnv.WALNUT_RUNTIME_KEEP_MS) : RUNTIME_KEEP_MS
+  runtimeKeepTimer = setInterval(() => {
+    keepOwnFiles()
     void keepOlderReleaseLink()
     // The same clock ages this dir's own scratch: no temp cleanup does it in the home dir. Async, off the
     // loop (daemon-core.ts pruneDaemonScratch); a tick while a pass runs joins it, and cleanup() ends it.
     void pruneDaemonScratch({ fs: fs.promises, dir: DAEMON_DIR, ownLogs: [LOG_FILE, EXIT_BREADCRUMB_FILE], now: Date.now(), aborted: () => daemonStopping })
       .then((pruned) => { if (pruned.length > 0) logMsg('info', 'old daemon logs and pictures removed', { count: pruned.length }) },
         (err) => logMsg('warn', 'daemon scratch prune failed', { error: (err as Error).message }))
-  }, Number(daemonEnv.WALNUT_RUNTIME_KEEP_MS) > 0 ? Number(daemonEnv.WALNUT_RUNTIME_KEEP_MS) : RUNTIME_KEEP_MS)
+  }, keepMs)
   runtimeKeepTimer.unref?.()
+  // The whole dir emptied under it: what its sessions reach it through is made again (daemon-door-keeper.ts).
+  let doorLost = false
+  const lookAtDoor = createDoorKeeper({
+    door: [GATEWAY_SOCK_PATH, GATEWAY_SHIM_PATH], access: (p) => fs.promises.access(p),
+    ours: () => !daemonStopping && ownsDaemonDir(),
+    restore: (missing) => {
+      // Said once while a dir that takes no write keeps every look failing.
+      if (!doorLost) logMsg('warn', 'the dir was emptied under this daemon: its files are made again', { missing })
+      const first = !doorLost
+      doorLost = true
+      try { fs.mkdirSync(path.dirname(GATEWAY_SOCK_PATH), { recursive: true, mode: 0o700 }) } catch (err) {
+        if (first) logMsg('warn', 'the dir could not be made again', { error: (err as Error).message })
+        return
+      }
+      if (missing.includes(GATEWAY_SOCK_PATH)) {
+        // The old one first: a listener's stop removes the file at its path, the new one's too. Its open calls go on.
+        try { gatewayListener?.stop() } catch { /* its socket is gone already */ }
+        gatewayListener = null
+        startGatewayListener()
+      }
+      writeWalnutShim()
+      servedWalnuts.write()
+      keepOwnFiles()
+      doorLost = gatewayListener === null
+    },
+  })
+  doorLookTimer = setInterval(() => { void lookAtDoor() }, Math.min(DOOR_LOOK_MS, keepMs))
+  doorLookTimer.unref?.()
 
   // Cloud bridge self-heal: a persisted bridge.json re-dials without waiting
   // for the Mac to push bridge.configure again.

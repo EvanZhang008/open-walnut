@@ -91,7 +91,7 @@ describe('keepRuntimeFiles', () => {
   it('the daemon runs it, every RUNTIME_KEEP_MS, well inside the shortest cleanup age', () => {
     expect(RUNTIME_KEEP_MS).toBeLessThanOrEqual(6 * 3600_000)
     const standalone = fs.readFileSync(path.join(__dirname, '../../src/providers/daemon-standalone.ts'), 'utf8')
-    expect(standalone).toContain(': RUNTIME_KEEP_MS)\n  runtimeKeepTimer.unref?.()')
+    expect(standalone).toContain(': RUNTIME_KEEP_MS\n  runtimeKeepTimer = setInterval(() => {\n    keepOwnFiles()')
     expect(standalone).toContain('if (runtimeKeepTimer) { try { clearInterval(runtimeKeepTimer) } catch {} runtimeKeepTimer = null }')
     expect(standalone).toContain('const restored = keepRuntimeFiles({')
   })

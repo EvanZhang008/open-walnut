@@ -32,6 +32,12 @@ breaking changes).
   logs now go to `~/.cache/open-walnut` in that case
 - A machine whose Walnut boot service was set up before 0.6.38 no longer keeps its files in the temp
   folder for good: the service moves to `~/.cache/open-walnut` by itself at the machine's next reboot
+- Walnut run by root (in a container, say), or started with no `HOME`, keeps its files in the account's
+  home, not in the temp folder. Where the temp folder could not be written, its page opened and no
+  session ever answered. A process manager started by hand looks for its folder the same way now
+- Emptying Walnut's own folder (`~/.cache/open-walnut`, or `/tmp/open-walnut` on an older install)
+  while it runs no longer cuts running sessions off from the `walnut` command: it is back within 15
+  seconds
 
 
 ## [0.6.53] - 2026-12-23

@@ -54,7 +54,7 @@ export function renderDataLocationsBlock(): string {
     '',
     '`<daemon dir>` is the local Walnut server\'s own dir: `~/.cache/open-walnut`, or `/tmp/open-walnut`',
     'on an install whose Walnut server still runs from there (until its next reboot) and on a machine whose',
-    'home dir cannot hold it. `<log dir>` is the server\'s scratch dir: `/tmp/open-walnut`, or',
+    'home dir cannot hold it (or for root under another account\'s HOME). `<log dir>` is the server\'s scratch dir: `/tmp/open-walnut`, or',
     '`~/.cache/open-walnut` for a second user of one machine and where the temp dir cannot be written. A test or isolated server names one dir',
     'for both (`WALNUT_DAEMON_DIR`). The rule is in `src/lib/daemon-dir.ts`.',
     '',

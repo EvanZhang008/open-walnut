@@ -64,6 +64,19 @@ export function fillAccountEnv<T extends Record<string, string | undefined>>(env
 }
 
 /**
+ * Sets a missing HOME (or one that is no absolute path) in `env` to the account's own, from its passwd
+ * entry (lib/entry-home.ts says why). An account with no entry keeps none. Returns `env`.
+ */
+export function fillHome<T extends Record<string, string | undefined>>(env: T = process.env as unknown as T, home: () => string = () => accountInfo().homedir): T {
+  if (process.platform === 'win32' || env.HOME?.startsWith('/')) return env
+  try {
+    const own = home()
+    if (own.startsWith('/')) (env as Record<string, string | undefined>).HOME = own
+  } catch { /* no passwd entry, or the lookup could not run: as it was */ }
+  return env
+}
+
+/**
  * bun's os.userInfo() reads the environment the process was started with, not process.env: code
  * loaded into this process (a plugin's backend) would still read "unknown" after the fill.
  */

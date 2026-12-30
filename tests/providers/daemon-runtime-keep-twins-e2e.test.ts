@@ -10,6 +10,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
+import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { testBun } from '../helpers/bun-runtime.js'
@@ -90,6 +91,41 @@ describe.skipIf(!BUN)('standalone daemon (bun)', () => {
     await new Promise((r) => setTimeout(r, 1200))
     expect(fs.readFileSync(file('daemon.pid'), 'utf8')).toBe('999999')
     expect(fs.existsSync(file('daemon.port'))).toBe(false)
+  }, 60_000)
+
+  // What every running session's `walnut` goes through. Both were made at the daemon's start alone, so a
+  // person clearing ~/.cache (or /tmp, for a daemon still there) cut every session off (2026-12-30).
+  it('makes its socket and its walnut command again when its whole dir is emptied, and they answer', async () => {
+    root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'wrk-')))
+    const daemonDir = path.join(root, 'daemon')
+    const home = path.join(root, 'home')
+    fs.mkdirSync(home, { recursive: true })
+    const port = await boot({ HOME: home, WALNUT_DAEMON_DIR: daemonDir, WALNUT_LEGACY_STREAMS_DIR: path.join(root, 'no-legacy'), WALNUT_RUNTIME_KEEP_MS: '300' })
+    const sock = path.join(daemonDir, 'agent-gateway.sock')
+    const walnut = path.join(daemonDir, 'bin', 'walnut')
+    const answers = () => new Promise<string>((resolve) => {
+      const c = net.connect(sock)
+      let got = ''
+      c.on('data', (d) => { got += d.toString() })
+      c.on('error', (e) => resolve((e as NodeJS.ErrnoException).code ?? 'error'))
+      c.on('close', () => resolve(got))
+      c.write('{"op":"no-such-op"}\n')
+    })
+    expect(await waitFor(() => fs.existsSync(sock) && fs.existsSync(walnut))).toBe(true)
+    expect(await answers()).toContain('"ok":false')
+    // Twice: the listener made again is itself made again.
+    for (let round = 0; round < 2; round++) {
+      fs.rmSync(daemonDir, { recursive: true, force: true })
+      expect(await waitFor(() => fs.existsSync(sock) && fs.existsSync(walnut) && fs.existsSync(path.join(daemonDir, 'daemon.pid')), 20_000), `round ${round}`).toBe(true)
+      expect(await answers()).toContain('"ok":false')
+      expect(fs.statSync(sock).mode & 0o777).toBe(0o600)
+      expect(fs.readFileSync(path.join(daemonDir, 'daemon.port'), 'utf8').trim()).toBe(String(port))
+    }
+    // Another daemon's dir is left as it is.
+    fs.writeFileSync(path.join(daemonDir, 'daemon.pid'), '999999')
+    fs.rmSync(walnut)
+    await new Promise((r) => setTimeout(r, 1200))
+    expect(fs.existsSync(walnut)).toBe(false)
   }, 60_000)
 
   // An older daemon has no keeper: `walnut net join` finds it through its instance lock and

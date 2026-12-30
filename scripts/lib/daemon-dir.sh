@@ -18,7 +18,7 @@
 #                      one when both); else $HOME/.cache/open-walnut, which no temp cleanup empties;
 #                      /tmp/open-walnut only when the home dir cannot hold the daemon.
 #
-# Root, and a shell with no $HOME, get /tmp/open-walnut for both.
+# A shell with no $HOME, and root under another account's HOME, get /tmp/open-walnut for both.
 # Usage: dir="$(walnut_log_dir)"; ddir="$(walnut_daemon_dir)"
 # Test seams, never set otherwise: _WD_SHARED (the shared dir), _WD_BOOT (boot time, seconds),
 # _WD_ETC (where /etc/systemd/system is).
@@ -33,10 +33,10 @@ _wd_boot_time() {
   printf '%s\n' "$_wd_b"
 }
 
-# $HOME/.cache/open-walnut, or nothing for root and a shell with no absolute $HOME.
+# $HOME/.cache/open-walnut, or nothing for a shell with no absolute $HOME and for root under another account's.
 _wd_home_dir() {
   case "${HOME:-}" in /*) ;; *) return ;; esac
-  [ "$(id -u 2>/dev/null)" != 0 ] || return
+  [ "$(id -u 2>/dev/null)" != 0 ] || [ -O "$HOME" ] || return
   printf '%s\n' "${HOME%/}/.cache/open-walnut"
 }
 
@@ -102,13 +102,16 @@ _wd_used() {
 }
 
 # $1 can hold the daemon: its longest socket path fits, and it (or its nearest parent that exists)
-# is a directory this user can write.
+# is a directory this user can write, on a disk with 1 MB left.
 _wd_usable() {
   _wd_sock="$1/host-call/0123456789abcdef.sock"
   [ "$(printf '%s' "$_wd_sock" | LC_ALL=C wc -c | tr -d ' ')" -le 100 ] || return 1
   _wd_at=$1
   while [ ! -e "$_wd_at" ] && [ "$_wd_at" != / ] && [ -n "$_wd_at" ]; do _wd_at=$(dirname "$_wd_at"); done
-  [ -d "$_wd_at" ] && [ -w "$_wd_at" ] && [ -x "$_wd_at" ]
+  [ -d "$_wd_at" ] && [ -w "$_wd_at" ] && [ -x "$_wd_at" ] || return 1
+  _wd_kb=$(df -Pk "$_wd_at" 2>/dev/null | awk 'NR == 2 { print $4 }')
+  case "$_wd_kb" in ''|*[!0-9]*) return 0 ;; esac
+  [ "$_wd_kb" -ge 1024 ]
 }
 
 walnut_log_dir() {

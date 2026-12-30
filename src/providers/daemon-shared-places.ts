@@ -34,13 +34,15 @@ export function sharedPlacesAreOurs(io: {
 export const DAEMON_DIR_IN_HOME = 'the session files stay in this HOME: it is not the account\'s, so the shared dir is not this process\'s'
 
 /**
- * The daemon's dir when WALNUT_DAEMON_DIR names none. The shared dir is the account's own daemon's:
- * one under a faked HOME (a test's, a demo's, started by hand) keeps its files in that HOME's
- * ~/.cache/open-walnut, a production dir every Walnut looks in (lib/daemon-dir.ts), and never
- * becomes the daemon of the shared dir (2026-12-16: one wrote 13 entries there and took its lock).
- * Root and a process with no HOME keep the shared dir, as before, and so does one whose lookup
- * could not run (a slow NSS moment): moving a real install's daemon on that would leave its server
- * waiting in the shared dir, while its shared places stay gated anyway (sharedPlacesAreOurs).
+ * The daemon's dir when WALNUT_DAEMON_DIR names none (a daemon started by hand: Walnut's own starts
+ * always name it). The account's own daemon goes where its server looks for it (`accountDir`:
+ * lib/daemon-dir.ts chooseLocalDaemonDir, the home dir unless one of ours runs or ran in the shared
+ * dir), so a temp dir that takes no write never ends its start (2026-12-30: it always took the shared
+ * dir). One under a faked HOME (a test's, a demo's) keeps its files in that HOME's ~/.cache/open-walnut,
+ * a production dir every Walnut looks in, and never becomes the daemon of the shared dir (2026-12-16:
+ * one wrote 13 entries there and took its lock). A process with no HOME, and one whose lookup could not
+ * run (a slow NSS moment), count as the account's: their shared places stay gated anyway
+ * (sharedPlacesAreOurs).
  * `otherHome`: the home override the daemon expands `~` with; it must be the account's too, and the
  * dir is made in whichever of the two is not (never in the account's own home for a faked one).
  */
@@ -48,18 +50,19 @@ export function defaultDaemonDir(io: {
   home: string | undefined
   otherHome?: string
   uid: number | null
-  sharedDir: string
+  accountDir: () => string
   /** The passwd entry's home; null: the system says there is none; undefined: the lookup could not run. Asked only when it decides. */
   accountHome: () => string | null | undefined
   real: (p: string) => string
 }): { dir: string; why: string | null } {
+  const own = () => ({ dir: io.accountDir(), why: null })
   const home = io.home
-  if (!home || !home.startsWith('/') || io.uid === null || io.uid === 0) return { dir: io.sharedDir, why: null }
+  if (!home || !home.startsWith('/') || io.uid === null || io.uid === 0) return own()
   const accountHome = io.accountHome()
-  if (accountHome === undefined) return { dir: io.sharedDir, why: null }
+  if (accountHome === undefined) return own()
   const ours = (h: string) => sharedPlacesAreOurs({ home: h, accountHome, real: io.real })
   const homeOurs = ours(home)
-  if (homeOurs && (!io.otherHome || ours(io.otherHome))) return { dir: io.sharedDir, why: null }
+  if (homeOurs && (!io.otherHome || ours(io.otherHome))) return own()
   const faked = homeOurs ? io.otherHome! : home
   return { dir: `${faked.replace(/\/+$/, '')}/.cache/open-walnut`, why: DAEMON_DIR_IN_HOME }
 }

@@ -1,5 +1,7 @@
 // First: refuses Node before any other module loads (src/lib/entry-runtime.ts).
 import './lib/entry-runtime.js';
+// Then: a process with no HOME gets the account's (src/lib/entry-home.ts), before any module reads it.
+import './lib/entry-home.js';
 import { Command } from 'commander';
 import { registerCommands } from './commands/index.js';
 import { outputJson } from './utils/json-output.js';

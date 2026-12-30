@@ -51,6 +51,13 @@ describe('the CLI entries run only on bun', () => {
     expect(imports).toEqual(["import fs from 'node:fs'"])
   })
 
+  // A server started with no HOME served and no session of it ever answered (2026-12-30): the modules that
+  // read $HOME at their load must find the account's, so an entry fills it before it imports them.
+  it.each(['src/cli.ts', 'src/cli-fast.ts', 'src/binary/main.ts'])('%s gives a process with no HOME the account\'s before any other module but the first', (entry) => {
+    const imports = fs.readFileSync(path.join(ROOT, entry), 'utf8').match(/^import .*$/gm) ?? []
+    expect(imports[1]).toMatch(/^import '\.\.?\/lib\/entry-home\.js';?$/)
+  })
+
   it('has a real Node to run on where one is required', () => {
     if (process.env.WALNUT_REQUIRE_NODE === '1') expect(NODE, 'WALNUT_REQUIRE_NODE=1, and there is no Node on PATH').not.toBeNull()
   })

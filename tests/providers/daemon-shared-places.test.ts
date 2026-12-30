@@ -7,7 +7,8 @@ import { describe, expect, it } from 'vitest'
 import { DAEMON_DIR_IN_HOME, defaultDaemonDir, sharedPlacesAreOurs } from '../../src/providers/daemon-shared-places.js'
 
 const same = (p: string): string => p
-const SHARED = '/tmp/open-walnut'
+/** Where the account's server looks for its daemon (lib/daemon-dir.ts chooseLocalDaemonDir). */
+const ACCOUNT_DIR = '/home/marina/.cache/open-walnut'
 
 describe('sharedPlacesAreOurs', () => {
   it('only a HOME that is the passwd home, links resolved', () => {
@@ -22,11 +23,11 @@ describe('sharedPlacesAreOurs', () => {
 describe('defaultDaemonDir: the dir of a daemon no env names one for', () => {
   const io = (home: string | undefined, accountHome: string | null | undefined, uid: number | null = 1234) => {
     const asked: number[] = []
-    return { asked, io: { home, uid, sharedDir: SHARED, real: same, accountHome: () => { asked.push(1); return accountHome } } }
+    return { asked, io: { home, uid, accountDir: () => ACCOUNT_DIR, real: same, accountHome: () => { asked.push(1); return accountHome } } }
   }
 
-  it('the account own daemon keeps the shared dir', () => {
-    expect(defaultDaemonDir(io('/home/marina', '/home/marina').io)).toEqual({ dir: SHARED, why: null })
+  it('the account own daemon goes where its server looks for it', () => {
+    expect(defaultDaemonDir(io('/home/marina', '/home/marina').io)).toEqual({ dir: ACCOUNT_DIR, why: null })
   })
 
   it('a faked HOME keeps its files in that HOME, and says why', () => {
@@ -38,19 +39,19 @@ describe('defaultDaemonDir: the dir of a daemon no env names one for', () => {
     expect(defaultDaemonDir(io('/home/marina', null).io)).toEqual({ dir: '/home/marina/.cache/open-walnut', why: DAEMON_DIR_IN_HOME })
   })
 
-  it('a lookup that could not run keeps the shared dir, where a real install server waits', () => {
-    expect(defaultDaemonDir(io('/home/marina', undefined).io)).toEqual({ dir: SHARED, why: null })
+  it('a lookup that could not run counts as the account\'s, whose server waits there', () => {
+    expect(defaultDaemonDir(io('/home/marina', undefined).io)).toEqual({ dir: ACCOUNT_DIR, why: null })
   })
 
   it('a home override must be the account home too; the dir goes in the faked one', () => {
     expect(defaultDaemonDir({ ...io('/home/marina', '/home/marina').io, otherHome: '/tmp/x/home' })).toEqual({ dir: '/tmp/x/home/.cache/open-walnut', why: DAEMON_DIR_IN_HOME })
     expect(defaultDaemonDir({ ...io('/tmp/x/home', '/home/marina').io, otherHome: '/home/marina' }).dir).toBe('/tmp/x/home/.cache/open-walnut')
-    expect(defaultDaemonDir({ ...io('/home/marina', '/home/marina').io, otherHome: '/home/marina' }).dir).toBe(SHARED)
+    expect(defaultDaemonDir({ ...io('/home/marina', '/home/marina').io, otherHome: '/home/marina' }).dir).toBe(ACCOUNT_DIR)
   })
 
-  it('root, no uid and no HOME keep the shared dir as before, without a lookup', () => {
+  it('root, no uid and no HOME go where the server looks too, without a lookup', () => {
     for (const c of [io('/root', '/home/marina', 0), io('/home/marina', '/x', null), io(undefined, '/x'), io('relative/home', '/x')]) {
-      expect(defaultDaemonDir(c.io)).toEqual({ dir: SHARED, why: null })
+      expect(defaultDaemonDir(c.io)).toEqual({ dir: ACCOUNT_DIR, why: null })
       expect(c.asked).toEqual([])
     }
   })

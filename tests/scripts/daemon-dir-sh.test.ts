@@ -112,6 +112,25 @@ describe.skipIf(process.platform === 'win32' || asRoot)('scripts/lib/daemon-dir.
     try { both({ daemon: 'home', log: 'home' }) } finally { fs.chmodSync(shared, 0o700) }
   })
 
+  /** The shell with a stand-in for one system command in front of its PATH. */
+  const shellWith = (name: string, says: string) => {
+    const bin = path.join(root, 'bin')
+    fs.mkdirSync(bin, { recursive: true })
+    fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${says}\n`, { mode: 0o755 })
+    return shell({ PATH: guardedPath([bin], '/usr/bin:/bin') })
+  }
+
+  it('a full disk holds neither (the server: tests/lib/daemon-dir.test.ts)', () => {
+    // Only the shared dir's disk is full: the logs go to the home dir.
+    expect(shellWith('df', `case "$2" in "${home}"*) k=9000000;; *) k=12;; esac; echo head; echo "disk 1 1 $k 1% /"`)).toEqual({ daemon: 'home', log: 'home' })
+    // The home dir's is full: the daemon goes to the shared dir.
+    expect(shellWith('df', `case "$2" in "${home}"*) k=12;; *) k=9000000;; esac; echo head; echo "disk 1 1 $k 1% /"`)).toEqual({ daemon: 'shared', log: 'shared' })
+  })
+
+  it('root in a home of its own is like any account', () => {
+    expect(shellWith('id', 'case "$1" in -u) echo 0;; *) echo root;; esac')).toEqual({ daemon: 'home', log: 'shared' })
+  })
+
   it('WALNUT_DAEMON_DIR names both', () => {
     both({ daemon: '/somewhere/else', log: '/somewhere/else' }, { WALNUT_DAEMON_DIR: '/somewhere/else' })
   })

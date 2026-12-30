@@ -8,7 +8,7 @@
  * (tests/e2e/replica-boot-e2e.test.ts says why). Only file calls and unix sockets of the process
  * itself are covered: a child that is not bun, and a write inside sqlite, are not.
  *
- * /etc/passwd reads as one account whose home is $HOME (Linux): Walnut refuses to run its process
+ * /etc/passwd reads as one account whose home is $HOME, or $NO_TEMP_HOME for a start without one (Linux): Walnut refuses to run its process
  * manager for a HOME that is not the account's own (src/lib/account.ts), and here the test's is.
  */
 export const NO_TEMP_PRELOAD = `
@@ -74,7 +74,7 @@ net.Server.prototype.listen = function (...a) {
   process.nextTick(() => this.emit('error', fail('EACCES', 'listen', p)))
   return this
 }
-const PASSWD = ['me', 'x', process.getuid(), process.getgid(), '', process.env.HOME, '/bin/sh'].join(':') + '\\n'
+const PASSWD = ['me', 'x', process.getuid(), process.getgid(), '', process.env.NO_TEMP_HOME || process.env.HOME, '/bin/sh'].join(':') + '\\n'
 const readFileSync = fs.readFileSync, readFile = fs.promises.readFile
 fs.readFileSync = keep((p, ...a) => p === '/etc/passwd' ? PASSWD : readFileSync(p, ...a), readFileSync)
 fs.promises.readFile = keep((p, ...a) => p === '/etc/passwd' ? Promise.resolve(PASSWD) : readFile(p, ...a), readFile)

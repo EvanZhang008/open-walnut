@@ -9,9 +9,13 @@
  * files in the home dir, start a session and get its answer. A new start step that needs the temp
  * dir fails here, with the refused path in the message.
  *
+ * The process manager has starts of its own (by hand, as the login service, with no HOME), and each
+ * chose the temp dir by another line than the server's: every one of them is run the same way. Root,
+ * whom no refused write stops here, is in tests/lib/daemon-dir.test.ts.
+ *
  * MACHINE SAFETY: the preload (tests/helpers/no-temp-preload.ts) hides /tmp/open-walnut* and refuses
- * every write there. HOME and all the data are in one temp root of the test's. The one process
- * signalled is the server this test spawned.
+ * every write there. HOME and all the data are in one temp root of the test's. The only
+ * processes signalled are the ones this test spawned.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { spawn, type ChildProcess } from 'node:child_process'
@@ -25,6 +29,35 @@ const REPO = path.resolve(__dirname, '../..')
 const MOCK_CLI = path.join(REPO, 'tests/providers/mock-claude.mjs')
 const BUN = process.versions.bun ? process.execPath : null
 const asRoot = typeof process.getuid === 'function' && process.getuid() === 0
+
+const DAEMON = path.join(REPO, 'src/providers/daemon-standalone.ts')
+
+/** A root of the test's own: a home with the mock CLI, a project, and the preload. */
+function makeRoot(): string {
+  // Under /tmp itself, short: the home dir's socket paths must fit, as on a real machine.
+  const dir = fs.mkdtempSync('/tmp/wnt-')
+  const bin = path.join(dir, 'home', '.local', 'bin')
+  fs.mkdirSync(bin, { recursive: true })
+  fs.mkdirSync(path.join(dir, 'project'))
+  fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\nexec "${BUN}" "${MOCK_CLI}" "$@"\n`, { mode: 0o755 })
+  fs.writeFileSync(path.join(dir, 'no-temp.cjs'), NO_TEMP_PRELOAD)
+  return dir
+}
+
+const envOf = (dir: string): Record<string, string> => ({
+  PATH: guardedPath([path.join(dir, 'home', '.local', 'bin')], '/usr/local/bin:/usr/bin:/bin'), HOME: path.join(dir, 'home'),
+  USER: 'me', LANG: 'en_US.UTF-8', SHELL: '/bin/sh', TMPDIR: '/tmp',
+  WALNUT_NO_AUTO_UPDATE: '1', WALNUT_NET_NO_DOWNLOAD: '1', AWS_EC2_METADATA_DISABLED: 'true',
+  NO_TEMP_KEEP: dir, NO_TEMP_DENIED: path.join(dir, 'denied'),
+})
+
+async function stop(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return
+  const gone = new Promise<void>((r) => { child.once('exit', () => r()) })
+  child.kill('SIGTERM')
+  await Promise.race([gone, new Promise((r) => setTimeout(r, 15_000))])
+  if (child.exitCode === null && child.signalCode === null) { child.kill('SIGKILL'); await gone }
+}
 
 let root = ''
 let home = ''
@@ -62,37 +95,18 @@ async function until(what: string, ms: number, ok: () => Promise<boolean>): Prom
 
 describe.skipIf(!BUN || asRoot || process.platform !== 'linux')('a machine whose temp dir takes no write', () => {
   beforeAll(async () => {
-    // Under /tmp itself, short: the home dir's socket paths must fit, as on a real machine.
-    root = fs.mkdtempSync('/tmp/wnt-')
+    root = makeRoot()
     home = path.join(root, 'home')
-    const bin = path.join(home, '.local', 'bin')
-    fs.mkdirSync(bin, { recursive: true })
-    fs.mkdirSync(path.join(root, 'project'))
-    fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\nexec "${BUN}" "${MOCK_CLI}" "$@"\n`, { mode: 0o755 })
-    const preload = path.join(root, 'no-temp.cjs')
-    fs.writeFileSync(preload, NO_TEMP_PRELOAD)
     port = await freePort()
-    server = spawn(BUN!, ['--preload', preload, path.join(REPO, 'src/cli.ts'), 'web', '--port', String(port)], {
-      cwd: root,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: {
-        PATH: guardedPath([bin], '/usr/local/bin:/usr/bin:/bin'), HOME: home, OPEN_WALNUT_HOME: path.join(home, '.open-walnut'),
-        USER: 'me', LANG: 'en_US.UTF-8', SHELL: '/bin/sh', TMPDIR: '/tmp',
-        WALNUT_NO_AUTO_UPDATE: '1', WALNUT_NET_NO_DOWNLOAD: '1', AWS_EC2_METADATA_DISABLED: 'true',
-        NO_TEMP_KEEP: root, NO_TEMP_DENIED: path.join(root, 'denied'),
-      },
+    server = spawn(BUN!, ['--preload', path.join(root, 'no-temp.cjs'), path.join(REPO, 'src/cli.ts'), 'web', '--port', String(port)], {
+      cwd: root, stdio: ['ignore', 'pipe', 'pipe'], env: { ...envOf(root), OPEN_WALNUT_HOME: path.join(home, '.open-walnut') },
     })
     for (const s of [server.stdout!, server.stderr!]) s.on('data', (d: Buffer) => { output = (output + d.toString()).slice(-200_000) })
     await until('the server answers', 150_000, async () => (await call('GET', '/api/system/health')).status === 200)
   }, 160_000)
 
   afterAll(async () => {
-    if (server && !ended()) {
-      const gone = new Promise<void>((r) => { server!.once('exit', () => r()) })
-      server.kill('SIGTERM')
-      await Promise.race([gone, new Promise((r) => setTimeout(r, 15_000))])
-      if (!ended()) { server.kill('SIGKILL'); await gone }
-    }
+    if (server) await stop(server)
     if (root) fs.rmSync(root, { recursive: true, force: true })
   }, 30_000)
 
@@ -116,4 +130,33 @@ describe.skipIf(!BUN || asRoot || process.platform !== 'linux')('a machine whose
     await until('the session answers', 60_000, async () => fs.readFileSync(printed, 'utf8').split('\n')
       .some((l) => l.includes('"type":"result"') && l.includes('answered without a temp dir')))
   }, 70_000)
+})
+
+describe.skipIf(!BUN || asRoot || process.platform !== 'linux')('the process manager started on its own there', () => {
+  it.each([
+    ['by hand', ['--start'], {}],
+    ['by hand, with no HOME', ['--start'], { HOME: undefined }],
+    ['as a login service that names no dir', ['--service'], { WALNUT_DAEMON_STATE_DIR: 'state' }],
+    ['as a login service set up when its files were in /tmp', ['--service'], { WALNUT_DAEMON_STATE_DIR: 'state', WALNUT_DAEMON_DIR: '/tmp/open-walnut' }],
+  ] as Array<[string, string[], Record<string, string | undefined>]>)('%s, it runs from the home dir', async (_how, args, extra) => {
+    const dir = makeRoot()
+    let said = ''
+    const own = envOf(dir)
+    const child = spawn(BUN!, ['--preload', path.join(dir, 'no-temp.cjs'), DAEMON, ...args], {
+      cwd: dir, stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...own, NO_TEMP_HOME: own.HOME, ...extra, ...(extra.WALNUT_DAEMON_STATE_DIR ? { WALNUT_DAEMON_STATE_DIR: path.join(dir, 'state') } : {}) },
+    })
+    for (const s of [child.stdout!, child.stderr!]) s.on('data', (d: Buffer) => { said = (said + d.toString()).slice(-20_000) })
+    try {
+      const files = path.join(dir, 'home', '.cache', 'open-walnut')
+      const up = (): boolean => ['daemon.port', 'agent-gateway.sock', 'bin/walnut'].every((n) => fs.existsSync(path.join(files, n)))
+      const end = Date.now() + 60_000
+      while (!up() && child.exitCode === null && Date.now() < end) await new Promise((r) => setTimeout(r, 200))
+      expect(up(), said).toBe(true)
+      expect(fs.readFileSync(path.join(files, 'daemon.pid'), 'utf8').trim()).toBe(String(child.pid))
+    } finally {
+      await stop(child)
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  }, 90_000)
 })

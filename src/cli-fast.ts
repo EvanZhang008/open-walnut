@@ -26,6 +26,7 @@
 
 // First: refuses Node before any other module loads (src/lib/entry-runtime.ts).
 import './lib/entry-runtime.js';
+import './lib/entry-home.js';
 import { formatBuildVersion, getBuildInfo } from './lib/build-info.js';
 import { DATA_COMMANDS, parseCommandArgs, usageLine } from './lib/command-flags.js';
 import { unknownOption } from './ops/arg-hints.js';

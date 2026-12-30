@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   DAEMON_STATE_MARKERS,
   SHARED_DAEMON_DIR,
@@ -160,9 +160,20 @@ describe('chooseLocalDaemonDir: the session daemon\'s own dir', () => {
     expect(taken).toEqual({ dir: CACHE, explicit: false, why: '/tmp/open-walnut belongs to another user' })
   })
 
-  it('without a uid (Windows), as root, or without a home there is only /tmp/open-walnut', () => {
+  // A container, a server kept by root: until 2026-12-30 root kept everything in /tmp, and where /tmp
+  // took no write no session ever answered.
+  it('root in a home of its own is like any account; under another account\'s HOME it keeps /tmp/open-walnut', () => {
+    const own = { [HOME]: { kind: 'dir' as const, uid: 0 } }
+    expect(chooseLocalDaemonDir(env, deps(own, [], 0))).toEqual({ dir: CACHE, explicit: false, why: 'no temp cleanup empties it' })
+    expect(serviceStartDir({ HOME, WALNUT_DAEMON_DIR: SHARED_DAEMON_DIR }, deps(own, [], 0))).toBe(CACHE)
+    // One that ran in /tmp since the boot stays there, as any account's.
+    expect(chooseLocalDaemonDir(env, deps({ ...own, ...daemonIn(SHARED_DAEMON_DIR, 77, 0) }, [77], 0)).dir).toBe(SHARED_DAEMON_DIR)
+    // `sudo` on macOS: root's files in that home would lock its own account out of the dir.
+    expect(chooseLocalDaemonDir(env, deps({ [HOME]: { kind: 'dir', uid: ME } }, [], 0)).dir).toBe(SHARED_DAEMON_DIR)
+  })
+
+  it('without a uid (Windows) or without a home there is only /tmp/open-walnut', () => {
     expect(chooseLocalDaemonDir(env, deps({}, [], null)).dir).toBe(SHARED_DAEMON_DIR)
-    expect(chooseLocalDaemonDir(env, deps({}, [], 0)).dir).toBe(SHARED_DAEMON_DIR)
     expect(chooseLocalDaemonDir({ HOME: 'relative' }, deps({})).dir).toBe(SHARED_DAEMON_DIR)
     expect(chooseLocalDaemonDir({}, deps({})).dir).toBe(SHARED_DAEMON_DIR)
     expect(userDaemonDir({})).toBeNull()
@@ -224,7 +235,7 @@ describe('chooseLocalDaemonDir: the session daemon\'s own dir', () => {
       expect(serviceStartDir(pinnedShared, deps({ ...moved, ...stateIn(SHARED_DAEMON_DIR) }))).toBe(CACHE)
     })
 
-    it('stays as its config says when the home dir cannot hold it, for root, and for any other dir', () => {
+    it('stays as its config says when the home dir cannot hold it, for root under another HOME, and for any other dir', () => {
       expect(serviceStartDir(pinnedShared, deps({}, [], ME, 'linux', 'it cannot be written'))).toBeNull()
       expect(serviceStartDir(pinnedShared, deps({}, [], 0))).toBeNull()
       expect(serviceStartDir({ HOME, WALNUT_DAEMON_DIR: '/srv/walnut' }, deps({}))).toBeNull()
@@ -232,7 +243,16 @@ describe('chooseLocalDaemonDir: the session daemon\'s own dir', () => {
     })
   })
 
-  // Root always keeps /tmp/open-walnut, so this one needs an ordinary account.
+  it('a full disk holds no daemon', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dd-'))
+    try {
+      expect(realDaemonDirDeps.dirProblem(dir)).toBeNull()
+      const full = vi.spyOn(fs, 'statfsSync').mockReturnValue({ blocks: 1000, bavail: 3, bsize: 4096 } as fs.StatsFs)
+      try { expect(realDaemonDirDeps.dirProblem(dir)).toContain('is full') } finally { full.mockRestore() }
+    } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  // Root can write anywhere, so a dir it cannot write needs an ordinary account.
   it.skipIf(process.getuid?.() === 0)('reads real files, a real live process and a real home dir', () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'daemon-dir-'))
     try {
@@ -315,7 +335,7 @@ describe('chooseLocalLogDir: the server\'s scratch stays in /tmp/open-walnut', (
     expect(chooseLocalLogDir(env, deps({ [SYSTEM_UNIT]: { kind: 'file', uid: 0, text: unitPinning('/home/someone/.cache/open-walnut', 'someone') } })).dir).toBe(SHARED_DAEMON_DIR)
   })
 
-  it('without a uid (Windows), as root, or without a home there is nothing to fall back to', () => {
+  it('without a uid (Windows), as root under another HOME, or without a home there is nothing to fall back to', () => {
     const takenByOther = { [SHARED_DAEMON_DIR]: { kind: 'dir' as const, uid: OTHER } }
     expect(chooseLocalLogDir(env, deps(takenByOther, [], null)).dir).toBe(SHARED_DAEMON_DIR)
     expect(chooseLocalLogDir(env, deps(takenByOther, [], 0)).dir).toBe(SHARED_DAEMON_DIR)
