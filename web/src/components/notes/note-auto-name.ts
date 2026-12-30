@@ -50,7 +50,15 @@ function freePath(folder: string, base: string, existing: Iterable<string>, self
   return joinNotePath(folder, `${base} ${Date.now().toString(36)}`);
 }
 
-/** Where New note puts its file: the first free `Untitled` name in `folder` ('' = vault root). */
+const LIKE_UNTITLED = new RegExp(`(?:^|/)${UNTITLED_BASE}[^/]*$`, 'i');
+/** The files of the vault whose name can be one New note tries: read when the list comes, so a click reads only these. */
+export function likeUntitled(files: Iterable<string>): string[] {
+  const alike: string[] = [];
+  for (const p of files) if (LIKE_UNTITLED.test(p)) alike.push(p);
+  return alike;
+}
+
+/** Where New note puts its file: the first free `Untitled` name in `folder` ('' = vault root). `existing`: `likeUntitled` of the vault at least. */
 export function pickUntitledPath(folder: string, existing: Iterable<string>): string {
   return freePath(folder, UNTITLED_BASE, existing);
 }

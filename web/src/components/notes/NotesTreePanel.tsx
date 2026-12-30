@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, memo } from 'react';
 import { searchNotesHybrid, revealNote, treeFilePaths } from '@/api/notes-v2';
 import type { NoteTreeNode, SearchResult, SearchFolderGroup, NotesSearchPayload } from '@/api/notes-v2';
+import { afterPaintOrSoon } from '@/utils/after-paint';
 import { askUntilAnswered, type NotesNoAnswer } from '@/api/notes-index-state';
 import { NotesNoAnswerRow } from './NotesNoAnswerRow';
 import { noteHitLabel } from '../../../../src/core/note-hit-label';
@@ -83,6 +84,8 @@ function collectFileNodes(nodes: NoteTreeNode[], acc: Map<string, NoteTreeNode> 
 
 interface NotesTreePanelProps {
   tree: NoteTreeNode[];
+  /** Every file of `tree`, attachments too. */
+  filePaths: Set<string>;
   selectedPath: string | null;
   /**
    * Open a note. `opts.newTab` (⌘-click / context-menu) opens it in a new tab;
@@ -159,8 +162,23 @@ let keptSearch = '';
  * ticks, so memoization keeps the whole left pane out of that render loop —
  * part of the "page flashes while typing" fix.
  */
-export const NotesTreePanel = memo(function NotesTreePanel({
+export const NotesTreePanel = memo(function NotesTreePanel(props: NotesTreePanelProps) {
+  const { selectedPath, filePaths } = props;
+  // A note just made has no row yet, so all the list can show of it is that no row is picked. That draws
+  // every row again: in the frame of the press it held the new note back, longer the more folders there are.
+  const [settledPath, setSettledPath] = useState(selectedPath);
+  const shown = selectedPath === null || filePaths.has(selectedPath) ? selectedPath : settledPath;
+  useEffect(() => {
+    let left = false;
+    if (settledPath !== selectedPath) afterPaintOrSoon(() => { if (!left) setSettledPath(selectedPath); });
+    return () => { left = true; };
+  }, [selectedPath, settledPath]);
+  return <NotesTree {...props} selectedPath={shown} />;
+});
+
+const NotesTree = memo(function NotesTree({
   tree,
+  filePaths,
   selectedPath,
   onSelect,
   onPreviewAttachment,
@@ -231,18 +249,14 @@ export const NotesTreePanel = memo(function NotesTreePanel({
   useEffect(() => {
     if (!revealPath) return;
     setExpandedFolders((prev) => {
-      const next = new Set(prev);
       // Expand all prefixes EXCEPT the leaf itself when it's a FILE (its parent
       // folders must open, but a .md/attachment leaf isn't a folder — adding it
       // would persist junk paths in the expanded set). For a folder target we
       // expand it too so its children show.
       const prefixes = ancestorFolderPaths(revealPath);
       const isFile = /\.[A-Za-z0-9]+$/.test(revealPath);
-      for (const p of prefixes) {
-        if (isFile && p === revealPath) continue;
-        next.add(p);
-      }
-      return next;
+      const folded = prefixes.filter((p) => !(isFile && p === revealPath) && !prev.has(p));
+      return folded.length ? new Set([...prev, ...folded]) : prev; // all open: no draw of every row for it
     });
     // Defer scroll until the newly-expanded rows have rendered.
     const t = setTimeout(() => {
@@ -263,8 +277,6 @@ export const NotesTreePanel = memo(function NotesTreePanel({
 
   // Feature 4: note paths present in the current tree (skip stale recents).
   const existingNotePaths = useMemo(() => collectNotePaths(tree), [tree]);
-  // All files (incl. attachments) — the drag-move collision guard must see both.
-  const existingFilePaths = useMemo(() => treeFilePaths(tree), [tree]);
   // path → node, so a path-only row (Bookmarks / Recent / search hit) can open
   // the SAME context menu the tree rows do.
   const fileNodeByPath = useMemo(() => collectFileNodes(tree), [tree]);
@@ -828,7 +840,7 @@ export const NotesTreePanel = memo(function NotesTreePanel({
     // Guard a name collision before hitting the backend (move endpoint 4xx's on
     // an existing destination, which would otherwise fail silently). Attachments
     // collide too, so check ALL files, not just notes.
-    if (existingFilePaths.has(to)) {
+    if (filePaths.has(to)) {
       await alert({ title: 'Already exists', message: `A file named “${base}” already exists in that folder.` });
       return;
     }
@@ -840,7 +852,7 @@ export const NotesTreePanel = memo(function NotesTreePanel({
       // look like the drop just didn't register (user-reported confusion).
       await alert({ title: 'Move failed', message: e instanceof Error ? e.message : 'Could not move the file.' });
     }
-  }, [onRenameNote, existingFilePaths, alert]);
+  }, [onRenameNote, filePaths, alert]);
 
   // Single drop handler for the whole tree (delegated). Resolves the target
   // folder from the DOM so it's correct regardless of which row/area received

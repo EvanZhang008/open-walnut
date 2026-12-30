@@ -38,7 +38,7 @@ import { LockedNotePanel } from '@/components/notes/LockedNotePanel';
 import { dropUnsavedEdits, moveUnsavedEdits } from '@/components/notes/locked-note-saves';
 import { isLockablePath, useLockNote } from '@/components/notes/useLockNote';
 import { useNoteAutoName } from '@/hooks/useNoteAutoName';
-import { fileBaseFromTitle, followAutoName, forgetAutoName, markAutoNamed, pickUntitledPath } from '@/components/notes/note-auto-name';
+import { fileBaseFromTitle, followAutoName, forgetAutoName, likeUntitled, markAutoNamed, pickUntitledPath } from '@/components/notes/note-auto-name';
 import { keptChatKey, useKeptChatScrollers } from '@/components/common/KeptBox';
 
 const LS_WIDTH_KEY = 'open-walnut-notes-tree-width';
@@ -605,8 +605,9 @@ export function NotesPage() {
 
   // ── Auto-locate (#2): whenever the active tab changes, reveal it in the tree
   //    (expand its folders + scroll into view). Only for note/attachment paths. ──
+  //    Not a note being made: the tree has no row for it yet, and handleNewNote reveals it once it does.
   useEffect(() => {
-    if (activePath) revealInTree(activePath);
+    if (activePath && !newNotesRef.current.has(activePath)) revealInTree(activePath);
   }, [activePath, revealInTree]);
 
   // ── URL sync: mirror the active tab into ?path= / ?attachment= (replace, never push) ──
@@ -987,13 +988,14 @@ export function NotesPage() {
    * words typed meanwhile go along to the next number, and nothing is saved until then.
    * The tree's New note, the empty state and the palette's blank capture all land here.
    */
-  const filePathsRef = useRef(filePaths);
-  filePathsRef.current = filePaths;
+  const untitled = useMemo(() => likeUntitled(filePaths), [filePaths]);
+  const untitledRef = useRef(untitled);
+  untitledRef.current = untitled;
   /** New notes on their way into the tree: their names are taken. */
   const newNotesRef = useRef(new Set<string>());
   const handleNewNote = useLeanCallback((folder: string) => {
     const freePath = () => {
-      const free = pickUntitledPath(folder, [...filePathsRef.current, ...newNotesRef.current]);
+      const free = pickUntitledPath(folder, [...untitledRef.current, ...newNotesRef.current]);
       newNotesRef.current.add(free);
       return free;
     };
@@ -1214,6 +1216,7 @@ export function NotesPage() {
         {treeError && <div className="notes-tree-error" role="alert">{treeError} <button type="button" className="btn btn-link btn-link-inline" onClick={() => void refreshTree()}>Retry</button></div>}
         <NotesTreePanel
           tree={tree}
+          filePaths={filePaths}
           selectedPath={activePath}
           onSelect={handleSelect}
           onPreviewAttachment={handlePreviewAttachment}
