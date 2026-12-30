@@ -3,16 +3,17 @@
  * machine, or saving an answer of Walnut to a file on a machine that does not hold their data. The
  * rules, and why: user-data-export-rules.ts; this is their awk twin, function for function with the
  * TypeScript judge there. host_exec is judged by the TypeScript twin on the server (host-exec.ts),
- * which knows the machine a line runs on. This hook asks only "does this machine hold the data": its
- * user's own Walnut home (`~/.open-walnut`, never a home a variable names: a dev host's server keeps
- * its own data elsewhere, and an inherited OPEN_WALNUT_HOME must not turn the rule off) holds
- * `sessions.sqlite` or `config.yaml`.
+ * which knows the machine a line runs on. This hook asks only "does this machine hold the data": the
+ * Walnut service installed here leads (one that follows never holds it, whatever lies beside it), or,
+ * with no service, the user's own Walnut home (`~/.open-walnut`, never a home a variable names: an
+ * inherited OPEN_WALNUT_HOME must not turn the rule off) holds `sessions.sqlite` or `config.yaml`.
  *
  * POSIX sh + awk like the other guards (shell-dollar-guard-hook.ts): a remote host may have no node.
  * The cheap `case` lets through a call that names no copy tool, no Walnut home and no walnut or web
  * client. A deny decision on stdout is the refusal; it holds in every permission mode. It fails open,
  * like every guard: no awk, or an awk that breaks, allows the call.
  */
+import { SERVICE_MODE_PATHS } from './cli-export-brake.js'
 import { JSON_AWK, shQuoteAwk } from './tmp-path-awk.js'
 import {
   COPY_ADVICE, CURL_OUT_RE, EXPORT_ADVICE, FAR_CALL_RE, HOME_RE, NET_SENDERS, NOT_HOME_RE, REMOTE_OPERAND_RE, REMOTE_READ_RE, SHELL_C_RE,
@@ -253,6 +254,14 @@ BEGIN { RS = "\001"; OPS = ";&|<>()\n` + '`' + String.raw`$"; VOPTS = " ${VALUE_
   else if (v == "export") printf "%s", jesc("Walnut refused this command: " ${s(EXPORT_ADVICE)})
 }`
 
+/** Sets dm=1 on a machine that holds the data: holdsUserData (cli-export-brake.ts) in sh. */
+const DATA_HERE_SH = [
+  'm=',
+  ...SERVICE_MODE_PATHS.map((p) => `[ -n "$m" ] || [ ! -e "$HOME/${p}" ] || m="$HOME/${p}"`),
+  'if [ -n "$m" ]; then tr "\\r\\n\\t" "   " < "$m" 2>/dev/null | grep -q \'"role" *: *"leader"\' && dm=1',
+  'elif [ -e "$HOME/.open-walnut/sessions.sqlite" ] || [ -e "$HOME/.open-walnut/config.yaml" ]; then dm=1; fi',
+].join('\n')
+
 /** The hook command: a fast `case` bail-out, whether this machine holds the data, then the awk check. */
 export const EXPORT_GUARD_COMMAND = [
   // Its words differ from the shell-dollar guard's opening ones (WALNUT first in the case): tests/unit/peers/wn-shell-dollar.test.ts finds that guard by them.
@@ -260,7 +269,7 @@ export const EXPORT_GUARD_COMMAND = [
   'in=$(cat 2>/dev/null)',
   "case $in in *WALNUT*|*walnut*|*scp*|*rsync*|*sftp*|*rclone*|*ssh*|*croc*|*wormhole*|*s3*|*gsutil*|*curl*|*wget*|*xh*|*http*|*data-copy*|*datacopy*|*data_copy*) ;; *) exit 0 ;; esac",
   '[ ${#in} -le 402000 ] || exit 0',
-  '[ -e "$HOME/.open-walnut/sessions.sqlite" ] || [ -e "$HOME/.open-walnut/config.yaml" ] && dm=1',
+  DATA_HERE_SH,
   `msg=$(printf '%s' "$in" | LC_ALL=C awk -v DM="$dm" ${shQuoteAwk(EXPORT_AWK)} 2>/dev/null)`,
   'case $msg in "Walnut refused"*) ;; *) exit 0 ;; esac',
   'printf \'{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\\n\' "$msg"',

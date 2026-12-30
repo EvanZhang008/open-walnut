@@ -39,8 +39,24 @@ export function workPlaces(env: NodeJS.ProcessEnv = process.env): WorkPlaces {
   return { keep, temp: real(os.tmpdir()) }
 }
 
-/** Whether this machine holds the user's Walnut data: its user's own Walnut home has a sessions store or settings. */
+/** What the Walnut service installed on a machine runs as (src/binary/service-mode.ts), under the user's home: Linux, macOS. */
+export const SERVICE_MODE_PATHS = [
+  '.local/share/open-walnut/daemon/service-mode.json',
+  'Library/Application Support/Open Walnut/Daemon/service-mode.json',
+]
+
+/**
+ * Whether this machine holds the user's Walnut data. The service installed here says so first: one
+ * that follows a Walnut led on another machine has the data there, whatever lies in `~/.open-walnut`
+ * here (an old copy, the empty files of a trial run), and a mode that does not say leader follows.
+ * With no service, the user's own Walnut home answers: it has a sessions store or settings.
+ * The hook asks the same in sh (DATA_HERE_SH, user-data-export-guard-hook.ts).
+ */
 export function holdsUserData(home: string = os.homedir()): boolean {
+  const mode = SERVICE_MODE_PATHS.map((p) => path.join(home, p)).find((p) => fs.existsSync(p))
+  if (mode) {
+    try { return /"role"[ \t\r\n]*:[ \t\r\n]*"leader"/.test(fs.readFileSync(mode, 'utf8')) } catch { return false }
+  }
   return ['sessions.sqlite', 'config.yaml'].some((f) => fs.existsSync(path.join(home, '.open-walnut', f)))
 }
 

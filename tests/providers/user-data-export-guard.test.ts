@@ -17,7 +17,9 @@ import { HOOK_SHELLS, asSh } from '../helpers/hook-shells.js'
 import { EXPORT_GUARD_COMMAND, userDataExportGuardHooks } from '../../src/providers/user-data-export-guard-hook.js'
 import { COPY_ADVICE, EXPORT_ADVICE, judgeExport, skeleton, writesFile } from '../../src/providers/user-data-export-rules.js'
 import { refuseUserDataExport } from '../../src/core/hosts/user-data-copy.js'
-import { cliExportRefusal, holdsUserData } from '../../src/providers/cli-export-brake.js'
+import { cliExportRefusal, holdsUserData, SERVICE_MODE_PATHS } from '../../src/providers/cli-export-brake.js'
+import { defaultInstallRootUnder } from '../../src/providers/service-set.js'
+import { SERVICE_MODE_FILE } from '../../src/binary/service-mode.js'
 import { EXPORT_CASES } from './user-data-export-guard-cases.js'
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-export-guard-')))
@@ -165,6 +167,41 @@ describe('the CLI\'s own brake (cli-export-brake.ts)', () => {
     fs.mkdirSync(path.join(storeOnly, '.open-walnut'), { recursive: true })
     fs.writeFileSync(path.join(storeOnly, '.open-walnut', 'sessions.sqlite'), '')
     expect(holdsUserData(storeOnly)).toBe(true)
+  })
+})
+
+describe('a machine with a Walnut service', () => {
+  const [LINUX, MAC] = SERVICE_MODE_PATHS as [string, string]
+  const FOLLOWS = { v: 1, home: '/Users/someone/.open-walnut', exe: '/opt/walnut/daemon', handover: true }
+  /** A home with data files in `~/.open-walnut` (an old copy, a trial run's), and the service's mode file, or none. */
+  function homeWith(name: string, files: string[], mode?: { at: string; text: string }): string {
+    const home = path.join(root, name)
+    fs.mkdirSync(path.join(home, '.open-walnut'), { recursive: true })
+    for (const f of files) fs.writeFileSync(path.join(home, '.open-walnut', f), '')
+    if (mode) {
+      fs.mkdirSync(path.dirname(path.join(home, mode.at)), { recursive: true })
+      fs.writeFileSync(path.join(home, mode.at), mode.text)
+    }
+    return home
+  }
+  const BOTH = ['config.yaml', 'sessions.sqlite']
+
+  it('looks for the mode file where the service keeps it', () => {
+    expect(SERVICE_MODE_PATHS).toEqual((['linux', 'darwin'] as const).map((p) => path.relative('/u', path.join(defaultInstallRootUnder(p, '/u'), SERVICE_MODE_FILE))))
+  })
+
+  it.each([
+    ['that follows another machine, with stray data beside it', homeWith('follows', BOTH, { at: LINUX, text: JSON.stringify(FOLLOWS) }), false],
+    ['that follows and says so, on a Mac', homeWith('follows-mac', BOTH, { at: MAC, text: JSON.stringify({ ...FOLLOWS, role: 'replica' }) }), false],
+    ['whose mode nobody can read', homeWith('torn', BOTH, { at: LINUX, text: '{"v":1,"ho' }), false],
+    ['that leads', homeWith('leads', BOTH, { at: LINUX, text: JSON.stringify({ ...FOLLOWS, role: 'leader' }, null, 2) }), true],
+    ['missing, with the data here', homeWith('no-service', BOTH), true],
+    ['missing, with no data', homeWith('nothing', []), false],
+  ])('a service %s: both twins agree', async (_what, home, holds) => {
+    expect(holdsUserData(home)).toBe(holds)
+    for (const shell of HOOK_SHELLS) {
+      expect(reasonOf(await run(shell, SAVE_CASE, home)), shell).toBe(holds ? '' : `Walnut refused this command: ${EXPORT_ADVICE}`)
+    }
   })
 })
 
