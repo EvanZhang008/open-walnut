@@ -25,7 +25,7 @@ import { sayOnPlace } from '../../../src/core/org/report-said.js'
 import { splitBack } from '../../../src/core/org/thread-merge-back.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting, useThreadsDb } from '../../../src/core/org/threads-backend.js'
-import { fileThreadMessage, mergeThread, openNodeThread, patchThread, readThreads, storedThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
+import { fileThreadMessage, mergeThread, openNodeThread, patchThread, readThreads, setThreadAnswers, storedThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { orgThreadsV1Router } from '../../../src/web/routes/org-threads-v1.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
@@ -104,6 +104,27 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     await say(id, TWO)
     const after = replies(await one(id))
     expect([after.some((r) => r.text === ONE), after.some((r) => r.wordings)]).toEqual([true, false])
+  })
+
+  // The turn's end files the same words as the answer to his message: they stand in the message that asks, and have to go on standing somewhere.
+  it.each([['the agent', false], ['the report', true]] as const)('a question that is the answer to a message of his, explained anew by %s: that answer stays a message, handled, and only the asking after it changes in place', async (_who, byReport) => {
+    const id = (await fileThreadMessage(N, { text: 'Which bed first?', via: 'chat', at: new Date().toISOString() } as never)).thread.id; await later()
+    if (byReport) await writeThreadsFor(N, ((c: Raw) => ({ file: { ...c, threads: c.threads.map((t: Raw) => ({ ...t, reportAsk: { id: 'ask-bed1', at: new Date().toISOString(), ask: ASK, options: ['North', 'South'], explained: ONE },
+      messages: t.messages.map((m: Raw) => ({ ...m, replies: [{ name: 'A1', id: 'rp-000000000001', n: 1, at: m.at, filedAt: m.at, kind: 'ask', from: 'ask', text: ONE, ask: ASK, askId: 'ask-bed1', options: ['North', 'South'], placed: true }] })) })) }, out: undefined })) as never)
+    else await say(id, ONE)
+    await setThreadAnswers(N, new Map([[(await one(id)).messages[0].id, { text: ONE, at: new Date().toISOString() }]]) as never)
+    const reworded = async (words: string, tub: string) => {
+      await later(); const now = new Date().toISOString()
+      if (!byReport) return say(id, words)
+      return writeThreadsFor(N, ((c: Raw) => ({ file: { ...c, threads: c.threads.map((t: Raw) => sayOnPlace(t as never, { id: 'ask-bed1', ask: ASK, explained: words, choices: ['North', tub] }, now, now)) }, out: undefined })) as never)
+    }
+    const stand = async () => { const t = await one(id), s = status5Of((await readThreads(N)).threads.find((x) => x.id === id) as never, Date.now()).messages as Raw; return [Object.values(s).filter((w) => w === 'read').length, replies(t).map((r) => [r.text, r.acted?.how, r.wordings?.map((w: Raw) => w.text)]).sort()] }
+    await reworded(TWO, 'The tub'); expect(await stand()).toEqual([0, [[ONE, 'legacy', undefined], [TWO, undefined, undefined]].sort()])
+    await reworded(THREE, 'The pots'); expect(await stand()).toEqual([0, [[ONE, 'legacy', undefined], [THREE, undefined, [TWO]]].sort()])
+    // His next message reads nothing new into the card: no answer comes back, and the question is still asked.
+    await fileThreadMessage(N, { text: 'Is the spade back?', at: new Date(Date.now() - 1).toISOString(), via: 'chat', threadId: id } as never)
+    expect(replies(await one(id)).map((r) => [r.kind, r.text, r.acted?.how]).sort()).toEqual([[byReport ? 'update' : 'ask', ONE, 'legacy'], ['ask', THREE, undefined]].sort())
+    if (!byReport) expect(await word(id, asks(await one(id)).find((r) => !r.acted)!.id)).toBe('decide')
   })
 
   it('he types in the Request before his page drew the new words: they are not read, and the question asks on', async () => {

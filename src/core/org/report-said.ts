@@ -36,7 +36,7 @@ import { personsReply } from './thread-answer-facts.js';
 import { openedForAsk } from './held-marks.js';
 import { plainLabels } from '../../lib/card-question.js';
 import { withoutOpeningTags } from '../../lib/card-open-inline.js';
-import { askingOf, keepWording, lastWordsOf, withWordings, wordingOf } from './ask-wordings.js';
+import { answersHis, askingOf, keepWording, lastWordsOf, withWordings, wordingOf } from './ask-wordings.js';
 import type { AskWording, ReportSaid } from './thread-reply-fields.js';
 import type { OrgThread } from './threads-model.js';
 
@@ -82,12 +82,12 @@ export function worded(t: OrgThread, askId: string | undefined, over = false): b
 
 /**
  * What was said under the question `askId`, which other words took the place of: an earlier wording of the message that asks it
- * (ask-wordings.ts). Where none does, the first such words are a message themselves, read, for they have nowhere else to stand, and the
+ * (ask-wordings.ts), but for an answer to a message of his (answersHis). Where none does, the first such words are a message themselves, read, for they have nowhere else to stand, and the
  * later ones an earlier wording of that one. Nothing where a message says them still.
  */
 function reworded(e: Edit, askId: string | undefined, was: AskWording, at: string): void {
   if (e.keys().some((k) => e.head(k)!.replies().some((r) => norm(r.text) === norm(was.text)))) return;
-  const id = askId ?? e.t.id, on = askingOf(e, askId, isAsk(askId)) ?? lastWordsOf(e, id), to = on ? null : e.latestRead();
+  const id = askId ?? e.t.id, on = answersHis(e, was.text) ? null : askingOf(e, askId, isAsk(askId)) ?? lastWordsOf(e, id), to = on ? null : e.latestRead();
   if (on) keepWording(e, on, was);
   else if (to) fileCarried(e.head(to)!, e.round(to, FIRST_ROUND), { ...was, filedAt: at, kind: 'update', from: 'summary', noAnswer: true, placed: true, acted: { at, how: 'legacy' }, stoodUnder: id });
 }
@@ -228,7 +228,7 @@ function endExplaining(e: Edit, askId: string | undefined, at: string): void {
     const head = e.head(k)!;
     for (const r of head.replies().filter(its)) {
       const id = r.explains!, on = askingOf(e, id), one = (x: ThreadReply): boolean => x.name === r.name;
-      if (on && !r.acted && !r.unread && !(r.id && named.has(r.id))) {
+      if (on && !answersHis(e, r.text) && !r.acted && !r.unread && !(r.id && named.has(r.id))) {
         head.drop(one);
         for (const w of [...(r.wordings ?? []), wordingOf(r, {})]) keepWording(e, on, w);
       } else replaceIn(head, one, ({ explains, ...x }) => (x.acted ? x : { ...x, stoodUnder: id, acted: { at, how: 'legacy' } }));

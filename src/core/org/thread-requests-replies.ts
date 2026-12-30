@@ -63,7 +63,7 @@ import { TELLS, type SaidLine, type StoredAt } from './reply-said.js';
 import type { SaidPlace } from './thread-requests-said.js';
 import { exchangesOf, summaryUnread, type ViewThread } from './thread-view.js';
 import type { TurnWrite } from './turn-write-mark.js';
-import { withWordings, wordingOf } from './ask-wordings.js';
+import { answersHis, withWordings, wordingOf } from './ask-wordings.js';
 import { oneMessage } from './thread-one-body.js';
 import { plainLabels, unmarked } from '../../lib/card-question.js';
 import { CUT_MIN, norm, sameQuestionText, says, standsIn, withoutAsk } from './thread-text-stands.js';
@@ -337,7 +337,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     if (head) for (const ev of coalesce(evs)) {
       const beside = ev.kind === 'ask' ? besideAsked(e, ev, before) : undefined, waited = !!beside && ownWaitsOn(e, ev, before);
       const asked = post && head.replies().find((r) => r.kind === 'ask' && oneMessage(post, r));
-      const name = fileOne(e.head(key)!, e.round(key, FIRST_ROUND), ev, at, saidOn, hisNow, post, beside);
+      const name = fileOne(e.head(key)!, e.round(key, FIRST_ROUND), ev, at, saidOn, hisNow, post, beside, (text) => answersHis(e, text));
       // The first post and the question it asks are one message: put otherwise, both say so.
       const now = asked?.name === name ? e.head(key)!.replies().find((r) => r.name === name) : undefined;
       if (now?.wordedAt === at) e.replaceOpener({ ...e.opener!, text: now.text });
@@ -1107,11 +1107,11 @@ const asksMore = (r: ThreadReply, ev: ReplyEvent): boolean => !r.acted && stands
 /**
  * The same question (its id, its line to decide, its choices) with another explanation, while it waits: an edit of that one message,
  * which keeps its id, since when it waits and what he did with it; what it said before is an earlier wording of it, for
- * only the newest says what is to be decided. Words it came with as an answer of his are no explanation alone, so unless
- * the new ones hold them that message stays (wasAsked). So does one he wrote after: the new words may answer only what he wrote, and
+ * only the newest says what is to be decided. Words it came with that answer him (`answers`: a message of his holds them as its answer) are
+ * no explanation alone, so unless the new ones hold them that message stays (wasAsked), and the asking after it is explained anew in place. So does one he wrote after: the new words may answer only what he wrote, and
  * the decision's box opens the ones before (ask-earlier.ts).
  */
-const explainedAnew = (r: ThreadReply, ev: ReplyEvent): boolean => !r.acted && !!r.askId && r.askId === ev.askId && asksSame({ ...r, text: ev.text }, ev) && (!carriesWords(r) || standsIn(r.text, ev.text));
+const explainedAnew = (r: ThreadReply, ev: ReplyEvent, answers: (text: string) => boolean): boolean => !r.acted && !!r.askId && r.askId === ev.askId && asksSame({ ...r, text: ev.text }, ev) && ((!(carriesWords(r) && !r.replaces) && !answers(r.text)) || standsIn(r.text, ev.text));
 /** Its question and each of its choices stand in the new asking: taking the new ones over them loses no word. */
 function keepsAsk(r: ThreadReply, ev: ReplyEvent): boolean {
   return (!r.ask || standsIn(r.ask, ev.ask ?? '')) && plainLabels(r.options ?? []).every((o) => plainLabels(ev.options ?? []).includes(o));
@@ -1167,7 +1167,7 @@ function findLast<T>(xs: readonly T[], f: (x: T) => boolean): number { for (let 
  * only then; with it off the mark is kept and ignored, so every kind follows today's rule. `post`: the
  * thread's first post, when this is its request. Answers the name of the message that says these words now.
  */
-export function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidOn: boolean, his: () => readonly string[], post?: { text: string; at: string }, other: (r: ThreadReply) => boolean = () => false): string {
+export function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidOn: boolean, his: () => readonly string[], post?: { text: string; at: string }, other: (r: ThreadReply) => boolean = () => false, answers: (text: string) => boolean = () => false): string {
   // The same write read again (a turn's end, after a restart) says what its line said when it was stored: words that only told stay so.
   const saidThen = (r: ThreadReply): boolean => saidOn && !!r.said && isTold(r) && !!ev.said && ev.kind === 'update' && sameWrite(r, ev);
   const merged = (r: ThreadReply): ReplySays => (saidThen(r) ? r : mergedSays(saidOn ? r : { kind: r.kind, told: r.told }, ev));
@@ -1240,7 +1240,7 @@ export function fileOne(head: HeadRef, round: string, filing: Filing, at: string
     else if (was && onlyAsks(was, ev)) { merge(open); replies[open] = { ...replies[open]!, text: ev.text }; }
     else if (was && (asksSame(was, ev) || (!rewordsPost(was) && sameDoor(was, ev) && keepsAsk(was, ev) && fits(was, ev)))) merge(open);
     else if (was && !rewordsPost(was) && asksMore(was, ev)) { merge(open); replies[open] = { ...replies[open]!, at: ev.at }; }
-    else if (was && !asksSame(was, ev) && explainedAnew(was, ev) && !his().some((x) => x > (was.wordedAt ?? was.filedAt))) { merge(open); replies[open] = withWordings({ ...replies[open]!, text: ev.text, at: was.at, wordedAt: at }, [wordingOf(was, ev)]); }
+    else if (was && !asksSame(was, ev) && explainedAnew(was, ev, answers) && !his().some((x) => x > (was.wordedAt ?? was.filedAt))) { merge(open); replies[open] = withWordings({ ...replies[open]!, text: ev.text, at: was.at, wordedAt: at, ...(carriesWords(was) ? { from: 'answer' as const } : {}) }, [wordingOf(was, ev)]); }
     else if (again >= 0 && !replies.slice(again + 1).some((r) => r.kind === 'answer')) {
       if (was && open !== again) replies[open] = wasAsked(was, at, ev);
       const before = replies[again]!;

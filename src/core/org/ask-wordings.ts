@@ -53,6 +53,15 @@ export function lastWordsOf(e: Edit, id: string): { key: string; name: string } 
   return e.keys().flatMap((key) => e.head(key)!.replies().filter((r) => r.stoodUnder === id).map((r) => ({ key, name: r.name }))).pop() ?? null;
 }
 
+/**
+ * `text` answers a message of his, and no other message holds that answer. It stays a message then: an answer in none is put back as a new
+ * one (thread-unrecorded.ts), after the question, which reads as over with it.
+ */
+export function answersHis(e: Edit, text: string): boolean {
+  const others = e.keys().flatMap((key) => e.head(key)!.replies()).filter((r) => norm(r.text) !== norm(text));
+  return e.msgs.some(({ answer }) => !!answer?.text.trim() && standsIn(answer.text, text) && !others.some((r) => standsIn(answer.text, r.text)));
+}
+
 /** The message `on` says `was` no more: kept in its list. */
 export function keepWording(e: Edit, on: { key: string; name: string }, was: AskWording): void {
   const head = e.head(on.key)!;
