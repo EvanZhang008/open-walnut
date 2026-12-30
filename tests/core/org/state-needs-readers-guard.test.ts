@@ -138,6 +138,7 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/sessions/pick-follow.ts': [1, 'own'],
   'src/core/sessions/report-set.ts': [10, 'task'],
   'src/core/sessions/settled-asks.ts': [1, 'judge'],
+  'src/core/sessions/status-question.ts': [1, 'task'],
   'src/core/sessions/standing-asks.ts': [1, 'judge'],
   'src/core/sessions/status-push.ts': [9, 'task'],
   'src/core/sessions/status-riding.ts': [1, 'line'],

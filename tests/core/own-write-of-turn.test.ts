@@ -13,11 +13,16 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import fss from 'node:fs'
 import path from 'node:path'
+import { LIVE_THREADS_FLAGS } from '../helpers/live-threads-flags.js'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-own-write-of-turn'))
 
 import { WALNUT_HOME } from '../../src/constants.js'
+import { updateConfig } from '../../src/core/config-manager.js'
+import { keepAskOnThread } from '../../src/core/org/thread-report-ask.js'
+import { fileThreadMessage, readThreads } from '../../src/core/org/threads-store.js'
+import { refreshPromptInputs } from '../../src/core/sessions/prompt-inputs.js'
 import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
 import { reportOfChange, setTaskReport } from '../../src/core/sessions/report-set.js'
 import { OWN_WRITE_STANDS_MS, ownWriteOfTurn } from '../../src/core/sessions/own-ask-write.js'
@@ -142,6 +147,37 @@ describe('the status answer of the turn that wrote its own report keeps that rep
   })
 })
 
+describe('a question it wrote itself, answered on its card before that turn ended', () => {
+  beforeAll(async () => {
+    await fs.rm(WALNUT_HOME, { recursive: true, force: true })
+    await fs.mkdir(WALNUT_HOME, { recursive: true })
+    await updateConfig({ experimental: LIVE_THREADS_FLAGS } as never); await refreshPromptInputs()
+  })
+  afterAll(async () => { await fs.rm(WALNUT_HOME, { recursive: true, force: true }); await refreshPromptInputs() })
+
+  // Pressed or in words, a question back too: an act on the question. Words in the chat are none, and with no words it waits as before.
+  it.each([
+    ['an option', 'follow-up', 'Larch', 'working'], ['a question back', 'follow-up', 'Which of them is cheaper?', 'working'],
+    ['words in the chat', 'chat', 'Which of them is cheaper?', 'needs'], ['nothing', null, '', 'needs'],
+  ] as const)('%s: the turn is then where its own words say (%#)', async (what, via, text, state) => {
+    const sid = `3b4c5d6e-7f80-4912-a3b4-${what.length.toString().padStart(12, '0')}`, end = Date.now() + 1_000, at = (s: number) => iso(end - s * 1_000)
+    const id = (await addTask({ title: `Build the gate, ${what}`, project: 'Garden' })).task.id
+    await createSessionRecord(sid, id, 'Garden', WALNUT_HOME)
+    resetTurnEnds(); noteTurnEnd(sid, end - 60_000)
+    await updateTaskRaw(id, { phase: 'IN_PROGRESS', session_id: sid, threads_on: true }, { source: 'test' })
+    const card = (await fileThreadMessage(id, { text: 'How is the gate?', via: 'chat', at: at(50), sid } as never)).thread.id
+    await setTaskReport(id, { state: 'needs', ask: 'Larch or oak for the gate?', ask_kind: 'single', ask_options: ['Larch', 'Oak'], next: 'I build it.', user_kind: 'user_own', user_kind_why: 'The gate is theirs' }, { taskId: id, sessionId: sid, title: 'Build the gate' } as never, end - 20_000)
+    const asked = (await getTask(id))!
+    await keepAskOnThread({ ...asked, user_status: { state: 'needs', source: 'session', at: at(20), ask: asked.status_report!.ask, actions: [{ id: asked.status_report!.ask_id, kind: 'ask', summary: asked.status_report!.ask, options: [{ id: 'o1', label: 'Larch' }, { id: 'o2', label: 'Oak' }] }] } } as never)
+    const on = (await readThreads(id)).threads.find((t) => t.reportAsk?.id === asked.status_report!.ask_id)
+    expect(on?.id).toBe(card)
+    if (via) await fileThreadMessage(id, { text, via, at: at(10), key: 'k-1', ...(via === 'follow-up' ? { threadId: card, answers: { ask_id: asked.status_report!.ask_id } } : { sid }) } as never)
+    noteTurnEnd(sid, end)
+    expect(await applyStatusAnswer(id, sid, { state: 'working', now: 'Sawing the posts', at: iso(end + 3_000) }, end)).toBe(true)
+    expect((await getTask(id)).status_report!.state).toBe(state)
+  })
+})
+
 describe('ownWriteOfTurn', () => {
   const own = reportOfChange(WAIT, 'self', undefined, Date.parse('2026-01-05T10:00:00Z'))
   const mine: StatusReport = { ...own, session_id: SID }
@@ -203,7 +239,7 @@ describe('every turn-end report keeps the turn\'s own write (ratchet)', () => {
     const text = code(fss.readFileSync(path.join(ROOT, TURN_END_WRITER), 'utf8'))
     const save = text.indexOf('async function saveStatusAnswer(')
     const body = text.slice(save)
-    const check = body.indexOf('if (ownWriteOfTurn(prev, sessionId, bound, turnEndedMs))')
+    const check = body.indexOf('if (ownWriteOfTurn(prev, sessionId, bound, turnEndedMs)')
     const derive = body.indexOf('await turnEndReport(')
     const write = body.search(/updateTaskRaw\(\s*taskId,\s*(?:\(cur\) => \(\s*)?\{\s*status_report/)
     expect(save).toBeGreaterThan(0)

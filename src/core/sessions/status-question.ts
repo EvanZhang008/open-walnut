@@ -267,7 +267,8 @@ async function saveStatusAnswer(
   // What the session wrote itself in this turn (task_report_set) is this turn's report, as written (own-ask-write.ts).
   const { ownWriteOfTurn, keepOwnTurnWrite, cardForOwnAsk } = await import('./own-ask-write.js');
   const { askSnoozeCarried } = await import('../action-needed.js');
-  if (ownWriteOfTurn(prev, sessionId, bound, turnEndedMs)) {
+  // But one that asks him what he answered on its card since says where the turn stood before his answer: the turn's own words say it now.
+  if (ownWriteOfTurn(prev, sessionId, bound, turnEndedMs) && !(prev.state === 'needs' && await (await import('../org/thread-report-ask.js')).reportAskAnswered(taskId, prev))) {
     log.session.info('status answer kept the session\'s own write of this turn', { taskId, sessionId, state: prev.state, answerState: settled.state });
     report = stamp(keepOwnTurnWrite(prev, settled));
     // But for the card it says asks that very ask already: it waits there.

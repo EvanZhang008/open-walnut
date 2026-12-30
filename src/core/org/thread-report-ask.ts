@@ -250,6 +250,12 @@ const askedAtBy = (r: StatusReport): string => r.own_write_at ?? r.at;
 const overByHisAct = (threads: readonly OrgThread[], ask: TaskAsk): OrgThread | undefined => (!ask.reported ? undefined : threads.find((t) => t.reportAsk?.id === ask.id && !t.closed && !t.movedTo
   && repliesOn(t).some((r) => r.kind === 'ask' && r.askId === ask.id && decisionSettled(r) && hisOwnAct(r.acted?.how) && r.acted!.at > ask.reported!)));
 
+/** Whether the question report `r` of `taskId` asks him is over by his act on its card (overByHisAct), so nothing of it is his to decide. */
+export async function reportAskAnswered(taskId: string, r: StatusReport): Promise<boolean> {
+  const ask = reportAskOf(r);
+  return !!ask && !!overByHisAct((await (await import('./threads-store.js')).readThreads(taskId)).threads, { ...ask, reported: askedAtBy(r) });
+}
+
 /**
  * The file with `ask` placed on its thread: once per decision (a thread that already holds it keeps
  * it, unless the task now names another, asks it again after his answer: answeredPlace; what it says under it now takes the place of what it said: report-said.ts sayOnPlace), and one decision per task (an
