@@ -63,22 +63,22 @@ export function answersHis(e: Edit, text: string): boolean {
   return e.msgs.some(({ answer }) => !!answer?.text.trim() && standsIn(answer.text, text) && !others.some((r) => standsIn(answer.text, r.text)));
 }
 
-/** `r` is all he was told, of it and those `beside` it under one message: a piece of the same words, whole or cut short, is no other telling. */
-export const toldAlone = (r: Pick<ThreadReply, 'text'>, beside: ReadonlyArray<Pick<ThreadReply, 'text' | 'told' | 'mergeOf'>>): boolean =>
-  beside.every((x) => isTold(x) || !!x.mergeOf || norm(r.text).includes(norm(x.text).replace(/\u2026$/, '').trimEnd()));
+/** `r` is the first he was told, of it and those `beside` it under one message. What was filed after it says nothing of that, and a piece of the same words, whole or cut short, is no other telling. */
+export const toldFirst = (r: Pick<ThreadReply, 'text' | 'filedAt'>, beside: ReadonlyArray<Pick<ThreadReply, 'text' | 'filedAt' | 'told' | 'mergeOf'>>): boolean =>
+  beside.every((x) => x.filedAt >= r.filedAt || isTold(x) || !!x.mergeOf || norm(r.text).includes(norm(x.text).replace(/\u2026$/, '').trimEnd()));
 
 /** He acted on something that came on the card at `at` or later: he had the words of then before him. */
 export const actedSince = (e: Edit, at: string): boolean => e.keys().some((key) => e.head(key)!.replies().some((r) => r.at >= at && hisOwnAct(r.acted?.how) && !r.acted!.there));
 
 /**
- * The question `r` answers a message of his: its words are all he was told under that message, or the answer stored there. They may hold more
+ * The question `r` answers a message of his: its words are the first he was told under that message, or the answer stored there. They may hold more
  * than their question's explanation, so where the question is explained anew they stay a message, his to read till he acts on it or on what
  * came after it. Once such a message stands there the asking after it is no answer: one for a question, however often it is put otherwise.
  */
 export function answersWithAsk(e: Edit, key: string, r: ThreadReply): boolean {
   if (answersHis(e, r.text)) return true;
   const head = e.head(key)!, i = head.home(r);
-  return i >= 0 && personsReply(e.msgs[i]!) && toldAlone(r, head.replies().filter((x) => x.name !== r.name && head.home(x) === i));
+  return i >= 0 && personsReply(e.msgs[i]!) && toldFirst(r, head.replies().filter((x) => x.name !== r.name && head.home(x) === i));
 }
 
 /** The message `on` says `was` no more: kept in its list. */

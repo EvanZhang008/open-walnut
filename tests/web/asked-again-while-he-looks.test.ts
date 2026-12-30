@@ -130,6 +130,21 @@ it('replaced words have no line; those an older version left as a message have o
   expect(lines()).toEqual(['Acknowledged (1)'])
 })
 
+it('the first words he was told under his message, whose question is put otherwise since: one message beside the decision, his to read, and folded once he acted', async () => {
+  const row = (n: number, more: Loose): Loose => ({ name: `A${n}`, id: `rp-0c1b2c3d4e9${n}`, n, at: at(50 - n), filedAt: at(50 - n), from: 'answer', placed: true, askId: ID, ask: ASK, options: ['Larch', 'Oak'], ...more })
+  const t = (acted?: Loose): Loose => {
+    const x: Loose = { id: CARD, title: 'Fence', titled: true, state: 'needs', ask: ASK, askId: ID, options: OPTIONS, needsAt: at(20), reply: NEW, replyAt: at(20), by: 'agent', createdAt: at(60), updatedAt: at(20), last: 'rp-0c1b2c3d4e92',
+      messages: [{ id: 'tm-0c1b2c3d4e99', at: at(60), text: 'Which wood is it?', via: 'chat', by: 'human', delivery: { state: 'delivered' }, seen: at(59), req: 1, round: 'A', n: 9, replies: [row(1, { kind: 'answer', text: FIRST, ...(acted ? { acted } : {}) }), row(2, { kind: 'ask', from: 'summary', text: NEW, at: at(20), filedAt: at(20) })] }] }
+    return { ...x, status5: status5Of(x as never, NOW) }
+  }
+  const card = SURFACES[0]![2]
+  await draw(card(t()))
+  expect([times('Oak lasts twice'), times('no oak before Monday')]).toEqual([1, 1])
+  await anewPage()
+  await draw(card(t({ at: at(5), how: 'reply' })))
+  expect([times('Oak lasts twice'), times('no oak before Monday')]).toEqual([0, 1])
+})
+
 it('words that stand again, reported A, B, A, B: the ones he reads now stand, once', async () => {
   let t = made()
   for (const [k, w] of [NEW, FIRST, NEW].entries()) t = anew(t, w, 9 - k)

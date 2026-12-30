@@ -7,8 +7,9 @@
  * another's: one message, with every word of both. In a later turn the same choices alone are no sign: a new asking takes
  * its place, as before; one he only wrote on is asked again whole by a line that says it is that one (ask= or decision="same";
  * 2026-12-27: the line's words are never read for it). Through the turn end's own write, on both stores.
- * 2026-12-28: a line of a later turn that asks the same decision with words of its own replaces the words that stand, which
- * stay behind it as the earlier asking (two drafts of one letter stood in one message: he read the old and approved the new).
+ * A line of a later turn that asks the same decision with words of its own replaces the words that stand: two drafts of one
+ * letter never stand in one message. The first ones stay a message where they are all he was told under his message, for they
+ * may hold an answer, and no rule judges what kind of text they are; it is his to read till he acts. Those between are in the list.
  * Garden data.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -26,6 +27,7 @@ import { applyReplyCards, resetHeldCards, turnEndedWith } from '../../../src/cor
 import { queueCardWrite } from '../../../src/core/sessions/status-thread-carded.js'
 import { resetTurnEnds } from '../../../src/core/sessions/turn-ends.js'
 import { createSessionRecord, getSessionByClaudeId } from '../../../src/core/session-tracker.js'
+import { setRequestResponse } from '../../../src/core/org/request-response-switch.js'
 import { resetLineWrote } from '../../../src/core/org/reply-card-op.js'
 import { _setTranscriptReadForTesting } from '../../../src/core/org/turn-lines-durable.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
@@ -78,11 +80,13 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   /** The decision as he reads it: up, whole, its choices with what each leads to. */
   /** What the one message that asks said before, kept in its list (ask-wordings.ts), oldest first. */
   const before = async () => (await all(id)).filter((r) => r.kind === 'ask').flatMap((r) => (r as { wordings?: Array<{ text: string }> }).wordings ?? []).map((w) => w.text)
-  const whole = async (text: string, was: Array<{ text: string; acted: string }> = [], kept: string[] = []) => {
+  /** What he was told first under his message, in a question's own words that are put otherwise since: a message, his to read till he acts (ask-wordings.ts answersWithAsk). */
+  const first = async () => (await all(id)).filter((r) => r.kind === 'answer' && r.acted?.how !== 'done').map((r) => [r.text, r.acted?.how ?? null])
+  const whole = async (text: string, was: Array<{ text: string; acted: string }> = [], told: string[] = []) => {
     const t = await read(id)
     expect({ state: t.state, ask: t.ask, reply: t.reply, details: t.options?.map((o) => o.detail) }).toEqual({ state: 'needs', ask: ASK, reply: text, details: ['Two evenings, no cost.', 'One day, all at once.'] })
-    expect([await asks(id), await before()]).toEqual([[...was, { text, acted: null }], kept])
-    expect(await waits(id)).toEqual([text])
+    expect([await asks(id), await before(), await first()]).toEqual([[...was, { text, acted: null }], [], told.map((x) => [x, null])])
+    expect(await waits(id)).toEqual([...told, text])
   }
   beforeEach(async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: NOW })
@@ -156,22 +160,22 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const SHORTER = OLD.split('\n\n').slice(0, 2).join('\n\n'), LONG = letter(Array.from({ length: 120 }, (_x, i) => `Row ${i} stands in water.`).join(' '))
     const same = (more = ` ask="${ASK}"`) => line(id, more)
     const idOf = async () => (await read(id)).askId
-    /** Only `now` is the message he decides on, whole; each earlier draft is kept with it, no message of its own. */
-    const replaced = async (now: string, ...drafts: string[]) => {
+    /** Only `now` is the message he decides on, whole; the draft he was `told` first is a message of its own, not read, and each between is kept in the list. */
+    const replaced = async (now: string, told: string[] = [], ...drafts: string[]) => {
       const t = await read(id), rows = (await all(id)).filter((r) => r.kind === 'ask')
       expect(t.replyWhole ?? t.reply).toBe(now)
-      expect([rows.map((r) => [r.text, r.acted?.how ?? null]), await before()]).toEqual([[[now, null]], drafts])
+      expect([rows.map((r) => [r.text, r.acted?.how ?? null]), await before(), await first()]).toEqual([[[now, null]], drafts, told.map((x) => [x, null])])
       expect([t.state, t.ask, t.options?.map((o) => o.detail)]).toEqual(['needs', ASK, ['Two evenings, no cost.', 'One day, all at once.']])
     }
-    it.each([['other words', NEW], ['the first draft with its end cut off', SHORTER], ['a draft longer than the card\'s head', LONG]])('put by a thread_update, then a line with %s: the new one alone, the old one kept with it', async (_n, draft) => {
+    it.each([['other words', NEW], ['the first draft with its end cut off', SHORTER], ['a draft longer than the card\'s head', LONG]])('put by a thread_update, then a line with %s: the new one alone asks, the old one is a message', async (_n, draft) => {
       await put({ reply: OLD })
       const was = await idOf()
       await ends(`${draft}\n\n${same()}`, { prev: 3 })
-      await replaced(draft, OLD)
+      await replaced(draft, [OLD])
       expect(await idOf()).toBe(was)
-      expect(await waits(id)).toEqual([draft])
+      expect(await waits(id)).toEqual([OLD, draft])
     })
-    it.each([['', false], [', the server restarted between them', true]])('put by a line, written just after its turn\'s recorded end, then a line of the next turn%s: the new one alone', async (_n, restart) => {
+    it.each([['', false], [', the server restarted between them', true]])('put by a line, written just after its turn\'s recorded end, then a line of the next turn%s: the new one alone asks', async (_n, restart) => {
       // The turn's own chat message names its write (no transcript here: the streamed one is taken).
       _setTranscriptReadForTesting({ read: async () => null })
       try {
@@ -180,24 +184,24 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
         await ends(`${NEW}\n\n${same()}`, { prev: 4, row: 'msg-2' })
       } finally { _setTranscriptReadForTesting(null) }
       const rows = (await all(id)).filter((r) => r.kind === 'ask')
-      expect([rows.map((r) => [r.text, r.acted?.how ?? null]), await before()]).toEqual([[[NEW, null]], [OLD]])
+      expect([rows.map((r) => [r.text, r.acted?.how ?? null]), await before(), await first()]).toEqual([[[NEW, null]], [], [[OLD, null]]])
       expect((await read(id)).reply).toBe(NEW)
     })
     it('by its decision="same" alone, with no question and no words of the first', async () => {
       await put({ reply: OLD })
       await ends(`${NEW}\n\n${same(' decision="same"')}`, { prev: 3 })
-      expect([(await asks(id)).map((r) => [r.text, r.acted]), await before()]).toEqual([[[NEW, null]], [OLD]])
+      expect([(await asks(id)).map((r) => [r.text, r.acted]), await before(), await first()]).toEqual([[[NEW, null]], [], [[OLD, null]]])
     })
     /** The versions before it that the decision's box opens, newest first. */
     const earlier = async () => earlierAsksOf(await read(id)).map((v) => [v.text, !!v.unread])
-    it('a draft its agent wrote anew by itself is replaced whole, by a line and by a thread_update: no line for it', async () => {
+    it('the draft he was told first and has not read is one press away too, and the one between, which its agent wrote anew by itself, is not', async () => {
       await put({ reply: OLD }, 9)
       expect(await earlier()).toEqual([])
       await ends(`${NEW}\n\n${same()}`, { prev: 8, min: 6 })
-      expect(await earlier()).toEqual([])
+      expect(await earlier()).toEqual([[OLD, true]])
       await ends('Nothing new here.', { prev: 6, min: 5 })
       await put({ reply: LONG }, 3)
-      expect(await earlier()).toEqual([])
+      expect(await earlier()).toEqual([[OLD, true]])
     })
     it.each([[' ask="' + ASK + '"'], [' decision="same"']])('he asks "Is the ladder back?" under it and the line (%s) says only that: the letter is one press away', async (more) => {
       await put({ reply: OLD })
@@ -226,7 +230,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       await put({ reply: OLD }, 9)
       await ends(`${NEW}\n\n${same()}`, { prev: 8, min: 6 })
       await ends(`${OLD}\n\n${same()}`, { prev: 6, min: 3 })
-      await replaced(OLD, NEW)
+      await replaced(OLD, [], NEW)
     })
     it('a line with no words of its own, or its question alone, changes no words', async () => {
       await put({ reply: OLD })
@@ -234,18 +238,18 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       await ends(`**${ASK}**\n\n${line(id)}`, { prev: 2 })
       await replaced(OLD)
     })
-    it('by a thread_update of a later turn: the new one alone', async () => {
+    it('by a thread_update of a later turn: the new one alone asks', async () => {
       await put({ reply: OLD })
       await ends('Nothing new here.', { prev: 6, min: 4 })
       await put({ reply: NEW }, 2)
-      await replaced(NEW, OLD)
+      await replaced(NEW, [OLD])
     })
     it('a line, then a thread_update and a line of the next turn: the words of that turn join, the old draft is behind them', async () => {
       await ends(`${OLD}\n\n${same()}`, { min: 6, late: 40 })
       await put({ reply: NEW }, 3)
       await ends(`${NEWS}\n\n${same()}`, { prev: 6 })
       const rows = (await all(id)).filter((r) => r.kind === 'ask')
-      expect(rows.map((r) => [r.text, r.acted?.how ?? null])).toEqual([[OLD, 'legacy'], [`${NEW}\n\n${NEWS}`, null]])
+      expect([rows.map((r) => [r.text, r.acted?.how ?? null]), await first()]).toEqual([[[`${NEW}\n\n${NEWS}`, null]], [[OLD, null]]])
     })
     describe('in turns that end with background work still open, whose end is no recorded end of the session', () => {
       /** The end of a turn with work still open (session-hooks/builtins.ts), its write waited for. `ids`: the turn's own chat messages. */
@@ -262,23 +266,23 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       beforeEach(async () => { resetTurnEnds(); await createSessionRecord(SID, NODE, 'Garden', WALNUT_HOME, {}); _setTranscriptReadForTesting({ read: async () => null }) })
       afterEach(() => { _setTranscriptReadForTesting(null) })
 
-      it.each([['', false], [', the server restarted between them', true]])('a draft on one such end, another on the next%s: the new one alone', async (_n, again) => {
+      it.each([['', false], [', the server restarted between them', true]])('a draft on one such end, another on the next%s: the new one alone asks', async (_n, again) => {
         await held(`${OLD}\n\n${same()}`, 6, ['msg-1'])
         if (again) restart()
         await held(`${NEW}\n\n${same()}`, 3, ['msg-2'])
-        expect([await drafts(), await before()]).toEqual([[[NEW, null]], [OLD]])
+        expect([await drafts(), await before(), await first()]).toEqual([[[NEW, null]], [], [[OLD, null]]])
       })
-      it.each([['', false], [', the server restarted between them', true]])('a draft by a thread_update in one such turn, another on the end of the next%s: the new one alone', async (_n, again) => {
+      it.each([['', false], [', the server restarted between them', true]])('a draft by a thread_update in one such turn, another on the end of the next%s: the new one alone asks', async (_n, again) => {
         await put({ reply: OLD }, 8)
         await held('The bed is measured.\n\n' + `<walnut-card thread="th-ffffffffffff" state="working"/>`, 6, ['msg-1'])
         if (again) restart()
         await held(`${NEW}\n\n${same()}`, 3, ['msg-2'])
-        expect([await drafts(), await before()]).toEqual([[[NEW, null]], [OLD]])
+        expect([await drafts(), await before(), await first()]).toEqual([[[NEW, null]], [], [[OLD, null]]])
       })
-      it('a draft on such an end, another at the end of the last turn: the new one alone', async () => {
+      it('a draft on such an end, another at the end of the last turn: the new one alone asks', async () => {
         await held(`${OLD}\n\n${same()}`, 6, ['msg-1'])
         await held(`${NEW}\n\n${same()}`, 3, ['msg-2'], {})
-        expect([await drafts(), await before()]).toEqual([[[NEW, null]], [OLD]])
+        expect([await drafts(), await before(), await first()]).toEqual([[[NEW, null]], [], [[OLD, null]]])
       })
       it('a thread_update and the line of one such turn join, and that end read again changes nothing, a restart between or not', async () => {
         await held('The bed is measured.\n\n' + `<walnut-card thread="th-ffffffffffff" state="working"/>`, 9, ['msg-0'])
@@ -297,7 +301,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
         await held(`${NEW}\n\n${same()}`, 3, ['msg-2'])
         restart()
         await held(`${OLD}\n\n${same()}`, 2, ['msg-1'])
-        expect([await drafts(), await before()]).toEqual([[[NEW, null]], [OLD]])
+        expect([await drafts(), await before(), await first()]).toEqual([[[NEW, null]], [], [[OLD, null]]])
       })
       it('the question of another such turn under the same two choices is never read as the one that waits', async () => {
         const YES = ['Yes', 'No'], SHED = 'Shall I paint the shed green?', COMPOST = 'Shall I also order the compost? It costs 90 euros and cannot go back.'
@@ -311,6 +315,41 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
         const first = `${OLD}\n\n${same()}`, then = `${NEWS}\n\n${same()}`
         await held(then, 3, ['msg-1', 'msg-2'], { withheld: true, replies: [first, then] })
         expect(await drafts()).toEqual([[`${OLD}\n\n${NEWS}`, null]])
+      })
+    })
+    // The usual way: he reads the draft, asks for a change, the next draft comes. Whole turn ends, as on a live server; his chat message joins the card by the line.
+    describe.each([['a thread_update', true], ['the turn\'s line', false]] as const)('he read the draft, put by %s, and asks for a change', (_n, byUpdate) => {
+      // A session of its own for each: what a turn read is kept by session.
+      let sid = ''
+      const turnEnd = async (reply: string, min: number, prev?: number) => {
+        vi.setSystemTime(NOW - min * 60_000)
+        const record = await getSessionByClaudeId(sid)
+        void turnEndedWith({ task: { id: NODE, title: 'Garden', threads_on: true } as never, sessionId: sid, reply, replies: [reply], replyIds: [`msg-${min}`], endedAt: ago(min), ...(prev ? { prevEndedAt: ago(prev) } : {}), ...(record ? { record } : {}) })
+        for (let i = 0; i < 3; i++) await queueCardWrite(sid, async () => {})
+      }
+      const words = async () => { const s = status5Of(await read(id) as never, Date.now()).messages; return (await all(id)).map((r) => [r.text, s[r.id!], r.acted?.how ?? null]) }
+      const CHANGE = 'Make it shorter, please.'
+      beforeEach(async () => {
+        sid = `5e55104a-0000-4000-8000-${String(n).padStart(12, '0')}`
+        // As on his server: each message is read by itself, so his chat words join a card that asks.
+        setRequestResponse(true)
+        resetTurnEnds(); _setTranscriptReadForTesting({ read: async () => null }); await createSessionRecord(sid, NODE, 'Garden', WALNUT_HOME, {})
+        vi.setSystemTime(NOW - 60 * 60_000)
+        id = (await store.fileThreadMessage(NODE, { text: 'Write to Rosa about the drain.', via: 'chat', at: ago(60), sid })).thread.id
+        if (byUpdate) { await put({ reply: OLD }, 50, sid); await turnEnd('It is up.', 49) } else await turnEnd(`${OLD}\n\n${same()}`, 49)
+        vi.setSystemTime(NOW - 20 * 60_000)
+      })
+      afterEach(() => { _setTranscriptReadForTesting(null); setRequestResponse(false) })
+      it('typed on the card: the first draft is handled, and only the second asks', async () => {
+        await store.fileThreadMessage(NODE, { text: CHANGE, via: 'follow-up', at: ago(20), threadId: id, re: (await read(id)).messages.at(-1)!.id, drewTo: ago(21), sid } as never)
+        await turnEnd(`${NEW}\n\n${same()}`, 10, 49)
+        expect(await words()).toEqual([[OLD, 'acknowledged', 'reply'], [NEW, 'decide', null]])
+      })
+      it.each([['with seen="yes": the first draft is handled', ' seen="yes"', ['acknowledged', 'reply']], ['with no word that he read it: the first draft is still his to read', '', ['read', null]]] as const)('in the chat, and the line comes %s, and only the second asks', async (_w, seen, was) => {
+        await store.fileThreadMessage(NODE, { text: CHANGE, via: 'chat', at: ago(20), sid, asksLines: true } as never)
+        await turnEnd(`${NEW}\n\n${same()}`.replace('/>', `${seen}/>`), 10, 49)
+        expect((await read(id)).messages.map((m) => m.text)).toEqual(['Write to Rosa about the drain.', CHANGE])
+        expect(await words()).toEqual([[OLD, ...was], [NEW, 'decide', null]])
       })
     })
     it.each([' ask="' + ASK + '"', ' decision="same"'])('he asks for a shorter one, and the line names the decision (%s): the new draft alone', async (more) => {

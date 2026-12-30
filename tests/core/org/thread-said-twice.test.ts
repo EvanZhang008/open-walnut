@@ -43,16 +43,17 @@ describe('a question put again before he acted on it or wrote', () => {
     expect([r!.name, r!.kind, r!.acted, r!.options ?? [], r!.askId]).toEqual(['A1', 'ask', undefined, labels, then.askId ?? 'ak-1111111111'])
     expect([r!.text, r!.at, t.needsAt]).toEqual([nodes(before)[0]!.text, nodes(before)[0]!.at, before.needsAt])
   })
-  it.each<[string, Loose, Loose]>([
+  // `kept`: its words were the first he was told under his message and the new asking does not say them, so they are his to read still.
+  it.each<[string, Loose, Loose, 'kept'?]>([
     ['with other choices', {}, { options: opts('Move them now', 'Leave them') }],
     ['with another id and fewer choices', {}, { askId: 'ask-22222222', options: opts('Leave them') }],
     ['with no choices any more', {}, { options: undefined }],
     ['with why, and other choices', {}, { reply: `${WHY}\n\n${Q}`, options: opts('Yes', 'No') }],
-    ['without the why it came with', { reply: `${WHY}\n\n${Q}` }, { options: opts('Yes', 'No') }],
-  ])('%s: a new message with its own time, the one before it over; the thread waits on him since the first', (_name, first, then) => {
+    ['without the why it came with', { reply: `${WHY}\n\n${Q}` }, { options: opts('Yes', 'No') }, 'kept'],
+  ])('%s: a new message with its own time, the one before it over; the thread waits on him since the first', (_name, first, then, kept) => {
     const before = put(first), t = write(before, ask(then), 200, 'r-2'), [old, now] = nodes(t)
     expect(nodes(t)).toHaveLength(2)
-    expect([old!.at, old!.acted?.how, old!.options, old!.text]).toEqual([nodes(before)[0]!.at, 'legacy', nodes(before)[0]!.options, nodes(before)[0]!.text])
+    expect([old!.kind, old!.at, old!.acted?.how, old!.options, old!.text]).toEqual([kept ? 'answer' : 'ask', nodes(before)[0]!.at, kept ? undefined : 'legacy', nodes(before)[0]!.options, nodes(before)[0]!.text])
     expect([now!.at, now!.filedAt, now!.acted, now!.kind, now!.options]).toEqual([at(200), at(200), undefined, 'ask', then.options === undefined && 'options' in then ? undefined : then.options.map((o: Loose) => o.label)])
     expect(t.needsAt).toBe(before.needsAt)
   })

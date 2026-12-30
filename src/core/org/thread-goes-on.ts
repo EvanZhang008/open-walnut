@@ -32,6 +32,7 @@ import { readsOneBox } from './reads-nothing.js';
 import { isTold, type ThreadReply } from './thread-requests.js';
 import { Edit } from './thread-requests-edit.js';
 import { waitingDecisions, type WaitingDecisions } from './thread-decision-waits.js';
+import { status5Of, type Status5Thread } from './thread-status5.js';
 import { pressOlder } from './thread-sweep-batch.js';
 import { sweepUnseen } from './thread-sweep.js';
 import { exchangesOf, nodeShared, seenFrom } from './thread-view.js';
@@ -75,6 +76,19 @@ function byHisReply(t: OrgThread, next: OrgThread): OrgThread {
   return e.changed ? e.t : next;
 }
 
+/** The page's own word for the message `r`. */
+const statusOfReply = (t: OrgThread, r: ThreadReply, now: number): string | undefined => (r.id ? status5Of(t as unknown as Status5Thread, now).messages[r.id] : undefined);
+
+/** `t` with the message `r` read by his words of `at`. */
+function replyRead(t: OrgThread, r: ThreadReply, at: string): OrgThread {
+  const e = new Edit(t);
+  for (const key of e.keys()) {
+    const head = e.head(key)!;
+    if (head.replies().some((x) => x.id === r.id)) head.set({ replies: head.replies().map((x) => (x.id === r.id ? { ...x, acted: { at, how: 'reply' as const } } : x)) });
+  }
+  return e.t;
+}
+
 /** What the node said on `t` by `at` other than the decisions `d`, each with its time: its replies ("on it" is none), and the answers under his messages. A question these very words answered goes with the decisions. Pure. */
 function saidBy(t: OrgThread, all: readonly ThreadReply[], d: WaitingDecisions, at: string): Array<{ at: string; text: string }> {
   return [
@@ -95,6 +109,11 @@ export function goesOnFrom(t: OrgThread, his: string | undefined, by: ThreadWrit
     const byThis = t.messages.some((m) => m.readAt === h.at) || all.some((r) => r.acted?.at === h.at);
     return !byThis && waits.asked.some((a) => a <= h.at && said.every((r) => r.at <= a)) ? { why: 'decides' } : t;
   };
+  // The last thing said before it may be a message alone, in no box of the card: an answer whose question is put otherwise since (ask-wordings.ts).
+  const spoke = all.filter((r) => !isTold(r) && r.at <= h.at && !waits.is(r)).sort((a, b) => a.at.localeCompare(b.at)).at(-1);
+  if (spoke && spoke.kind !== 'ask' && !said.some((r) => r.at > spoke.at) && !unread.some((x) => x.at <= h.at && sameWords(spoke.text, wordsOf(t, x))) && statusOfReply(t, spoke, now) === 'read') {
+    return seenFrom(spoke) > h.at ? { why: 'filed_after' } : replyRead(t, spoke, h.at);
+  }
   const before = unread.filter((x) => x.at <= h.at).sort((a, b) => a.at.localeCompare(b.at)), u = before.at(-1);
   if (!u) return none();
   // He read the last thing said before it: the unread one is an earlier one, still his to read.

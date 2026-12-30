@@ -143,9 +143,10 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(page.says, 'the decision says the new words').toContain(NEW)
     expect(page.open.filter((x) => x.includes(NEW) || x.includes(FIRST)), 'no other box says either').toEqual([])
     expect(page.open.length, 'no box more over the decision').toBeLessThanOrEqual(old.open.length)
-    expect(unreadOf(now[0]), 'nothing more to read').toBeLessThanOrEqual(unreadOf(was))
-    expect(questionAt(now[0]), 'asked since it was asked: other words for it are an edit').toBe(questionAt(was))
-    expect([behind(now[0]), replies(now[0]).filter((r) => r.kind === 'ask').length], 'one message, which keeps what it said').toEqual([[FIRST], 1])
+    // His message had no other answer than the first words, so those stay his to read (ask-wordings.ts answersWithAsk).
+    expect(replies(now[0]).filter((r) => !r.acted && r.kind !== 'ask').map((r) => r.text), 'nothing more to read than the words he was told first').toEqual([expect.stringContaining(FIRST)])
+    expect([questionAt(now[0]) > questionAt(was), now[0].askId], 'the first words stay a message of their own, so the new asking is one with its own time; the question is the same').toEqual([true, was.askId])
+    expect([behind(now[0]), replies(now[0]).filter((r) => r.kind === 'ask').length], 'one message asks').toEqual([[], 1])
     // One question: the same words and buttons, asked by one message.
     expect([now[0].ask, now[0].options.map((o: Any) => o.label)]).toEqual([ASK, OPTIONS])
     expect(replies(now[0]).filter((r) => r.kind === 'ask' && !r.acted).length).toBeLessThanOrEqual(1)

@@ -140,6 +140,14 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect(replies(await one(id)).map((r) => [r.kind, r.text, r.acted?.how, r.wordings?.map((w: Raw) => w.text)])).toEqual([['answer', `${ONE.slice(0, 14)}\u2026`, undefined, undefined], ['answer', ONE, undefined, undefined], ['ask', THREE, undefined, [TWO]]])
   })
 
+  it('the turn that answered him in its question ends on other words: the answer stays a message all the same', async () => {
+    const id = (await fileThreadMessage(N, { text: 'Which bed first?', via: 'chat', at: new Date().toISOString() } as never)).thread.id; await later()
+    await say(id, ONE); await later()
+    await setThreadAnswers(N, new Map([[(await one(id)).messages[0].id, { text: 'I put it on the card.', at: new Date().toISOString() }]]) as never)
+    for (const words of [TWO, THREE]) { await later(); await say(id, words) }
+    expect(replies(await one(id)).map((r) => [r.kind, r.text, r.acted?.how, r.wordings?.map((w: Raw) => w.text)]).sort()).toEqual([['answer', ONE, undefined, undefined], ['answer', 'I put it on the card.', undefined, undefined], ['ask', THREE, undefined, [TWO]]].sort())
+  })
+
   it('he types in the Request before his page drew the new words: they are not read, and the question asks on', async () => {
     const id = await open(), drewTo = new Date().toISOString(); await later(); await say(id, TWO); await later()
     await fileThreadMessage(N, { text: 'North', at: new Date().toISOString(), via: 'follow-up', threadId: id, re: 'opener', drewTo } as never)

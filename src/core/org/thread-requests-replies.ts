@@ -343,7 +343,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
       if (now?.wordedAt === at) e.replaceOpener({ ...e.opener!, text: now.text });
       if (ev.card) marksCard(e, { key, name });
       if (ev.now && !isTold(ev) && ev.acted?.how !== 'reply') filed.push({ key, name });
-      if (beside) askedHere(e, key, ev, at, beside, waited, before);
+      if (beside) { saidAgain(e, key, name); askedHere(e, key, ev, at, beside, waited, before); }
     }
   }
   if (place && !place.replaces && said?.kind === 'ask') askToItsPlace(e, place, at, filed);
@@ -1038,6 +1038,13 @@ function askedHere(e: Edit, key: string, ev: ReplyEvent, at: string, other: (r: 
  * newer one takes them (`now`: takesWords): they are his to read there, once, and that one carries them from then on.
  */
 export function wasAsked({ keptOpen: _open, undecided: _left, ...r }: ThreadReply, at: string, now?: Asking): ThreadReply { return carriesWords(r) && !takesWords(r, now) ? { ...r, kind: 'answer' } : { ...r, acted: { at, how: 'legacy' } }; }
+
+/** The question `name` says again, whole, words of it that stood as his answer (staysHis): they stand in it once, not beside it too. What he acted on, marked unread or replied to stays. */
+function saidAgain(e: Edit, key: string, name: string): void {
+  const head = e.head(key)!, now = head.replies().find((r) => r.name === name), named = repliedTo([e.t]);
+  const again = (r: ThreadReply): boolean => r.name !== name && r.kind === 'answer' && !!r.askId && r.askId === now!.askId && !r.acted && !r.unread && !(r.id && named.has(r.id)) && standsIn(r.text, now!.text);
+  if (now && head.replies().some(again)) head.drop(again);
+}
 
 /** The write puts the question `r` asks again. */
 const putAgain = (r: ThreadReply, ev: ReplyEvent): boolean => !!r.askId && r.askId === ev.askId;

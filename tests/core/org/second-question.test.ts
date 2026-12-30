@@ -199,8 +199,10 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       id = (await store.fileThreadMessage(NODE, { text: `How is the raised bed? ${n += 1}`, via: 'chat', at: ago(60) })).thread.id
       await op(Q1, W1, [], 5)
       const was = await idOf(), out = await ends(`${words}\n\n${line(id, P1, more)}`, prev)
-      expect(await card(), more + words).toEqual({ state: 'needs', ask: Q1, options: P1, waits: 'decide', said: later && words === MORE ? [{ kind: 'ask', text: MORE, options: P1, over: null }] : [{ kind: 'ask', text, options: P1, over: null }] })
-      expect([await idOf(), out.refused, TOLD()], more + words).toEqual([was, [], undefined])
+      expect(await card(), more + words).toEqual({ state: 'needs', ask: Q1, options: P1, waits: 'decide', said: later && words === MORE ? [{ kind: 'answer', text: W1, over: null }, { kind: 'ask', text: MORE, options: P1, over: null }] : [{ kind: 'ask', text, options: P1, over: null }] })
+      const now = await idOf()
+      // The words he was told first stay the message they were; the question keeps its id.
+      expect([later && words === MORE ? now.askId : now, out.refused, TOLD()], more + words).toEqual([later && words === MORE ? was.askId : was, [], undefined])
     }
     expect((await others()).every((t) => !t.ask || t.ask === Q1)).toBe(true)
   })
