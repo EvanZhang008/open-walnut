@@ -16,6 +16,7 @@
  */
 import { topLineIn } from '@/components/sessions/line-anchor';
 import { READER_SCROLL_EVENT } from '@/components/sessions/phone-session-layer';
+import { SCROLL_JUMP_EVENT } from '@/hooks/scroll-anchor';
 import { log } from './log';
 import { whenPressServed } from './press-served';
 
@@ -31,6 +32,8 @@ const QUIET_MS = 180;
 const MOVED_PX = 2;
 /** A press that moved a line by less than this (px) is not said. */
 const PRESS_PX = 40;
+/** A line this far (px) from its place in a painted frame, and back within the press's time, flashed. */
+const FLASH_PX = 120;
 /** At most one line a box in this long; the moves between are counted. */
 const EVERY_MS = 1000;
 /** The parts of the row he reads that are looked at. */
@@ -250,6 +253,7 @@ export function watchStill(box: HTMLElement, { name, of, rows, follows, far, on 
     const now = performance.now();
     if (box.scrollTop !== wrote && (down || now - touchAt < COAST_MS)) { inputAt = actAt = now; if (!down) touchAt = now; }
     seenTop = box.scrollTop;
+    lookSoon();
     stir();
   };
   // A part of the page takes him somewhere on purpose, however late (a find, a jump whose rows came slowly): his doing.
@@ -259,25 +263,51 @@ export function watchStill(box: HTMLElement, { name, of, rows, follows, far, on 
 
   // What his press moved besides what he pressed: said too (2026-12-28, the user: "I was clicking one thread, all of a sudden it
   // jumped to this"). A fold he opens moves what is under it, so this only says; a scroll or a key of his ends it.
+  // A press anywhere on the page: one on the mic, on another chat or in the list beside it moves nothing here (2026-12-30: this chat
+  // went thousands of px off and back as he pressed elsewhere, and no line said so).
   let pressed: ReturnType<typeof setTimeout> | undefined, pressWrites: string[] = [];
+  /** The line at the middle as he pressed, and the farthest off its place it was painted since. */
+  let pressLine: { el: Element; top: number } | null = null, flash = 0, looks = 0;
+  /** After the paint: what a frame callback reads may be put right before anything is painted. */
+  const lookSoon = () => {
+    if (!pressed || !pressLine || looks) return;
+    looks = requestAnimationFrame(() => setTimeout(() => {
+      looks = 0;
+      const l = pressLine;
+      if (!l || !pressed || !l.el.isConnected) return;
+      const by = l.el.getBoundingClientRect().top - l.top;
+      if (Math.abs(by) > Math.abs(flash)) flash = by;
+    }, 0));
+  };
   const onPress = (e: PointerEvent) => {
     clearTimeout(pressed);
     pressed = undefined;
     pressWrites = [];
-    if (!(e.target instanceof Element)) return;
-    const r = box.getBoundingClientRect(), at = performance.now(), from = box.scrollTop, tall = box.scrollHeight, wheel = wheeled, finger = dragged;
+    pressLine = null;
+    flash = 0;
+    if (!(e.target instanceof Element) || !box.isConnected || box.clientHeight === 0) return;
+    const inside = box.contains(e.target), r = box.getBoundingClientRect(), at = performance.now(), from = box.scrollTop, tall = box.scrollHeight, wheel = wheeled, finger = dragged;
     const key = e.target.closest('[data-testid]')?.getAttribute('data-testid') ?? nameOf(e.target);
-    const lines = [e.clientY, r.top + r.height * 0.2, r.top + r.height * 0.5, r.top + r.height * 0.8].map((y) => document.elementFromPoint(r.left + r.width * 0.4, y)).filter((el): el is Element => !!el && el !== box && box.contains(el))
+    const lines = [inside ? e.clientY : r.top + r.height * 0.35, r.top + r.height * 0.2, r.top + r.height * 0.5, r.top + r.height * 0.8].map((y) => document.elementFromPoint(r.left + r.width * 0.4, y)).filter((el): el is Element => !!el && el !== box && box.contains(el))
       .map((el) => ({ el, row: el.closest(ROW), top: el.getBoundingClientRect().top }));
+    pressLine = lines.at(-2) ?? null;
     const had = key.endsWith('send') ? { row: lines.at(-2)?.row ?? null, parts: partsOf(lines.at(-2)?.row ?? null) } : null;
     pressed = setTimeout(() => whenPressServed('still watch', onPress, () => {
       pressed = undefined;
       if (stopped || inputAt > at + PRESS_MS / 3 || follows?.()) return;
       const by = lines.map(({ el, row, top }) => ({ row: idOf(row), y: Math.round(top - r.top), by: el.isConnected ? Math.round(el.getBoundingClientRect().top - top) : null }));
-      if (by.some((l) => l.by === null || Math.abs(l.by) > PRESS_PX)) log.info('still', `${name}: what his press moved`, { of, key, by, scroll: [Math.round(from), Math.round(box.scrollTop)], his: [Math.round(wheeled - wheel), dragged - finger], height: [tall, box.scrollHeight], ...(had ? { inside: changedParts(had.parts, partsOf(had.row)) } : {}), writes: pressWrites });
+      const left = pressLine?.el.isConnected ? pressLine.el.getBoundingClientRect().top - pressLine.top : 0, flashed = Math.abs(flash - left) > FLASH_PX && Math.abs(left) < Math.abs(flash) ? Math.round(flash) : 0;
+      if (flashed || by.some((l) => l.by === null || Math.abs(l.by) > PRESS_PX)) log.info('still', `${name}: what his press moved`, { of, key, ...(inside ? {} : { outside: true }), ...(flashed ? { flashed } : {}), by, scroll: [Math.round(from), Math.round(box.scrollTop)], his: [Math.round(wheeled - wheel), dragged - finger], height: [tall, box.scrollHeight], ...(had ? { inside: changedParts(had.parts, partsOf(had.row)) } : {}), writes: pressWrites });
     }), PRESS_MS);
   };
-  box.addEventListener('pointerdown', onPress, { capture: true, passive: true });
+  window.addEventListener('pointerdown', onPress, { capture: true, passive: true });
+  // A part of the page is brought into view (scroll-jump.ts jumpTo): it writes no scrollTop, so it is named here.
+  const onJump = (e: Event) => {
+    const who = `to ${e.target instanceof Element ? nameOf(e.target) : '?'} by ${writersOf(new Error().stack)}`;
+    if (pressed && pressWrites.length < 6) pressWrites.push(who);
+    if (line && writes.length < 6) writes.push(who);
+  };
+  box.addEventListener(SCROLL_JUMP_EVENT, onJump);
 
   // Which code writes the box's scroll position: the property on this one element, the browser's own behind it.
   const native = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop');
@@ -319,7 +349,9 @@ export function watchStill(box: HTMLElement, { name, of, rows, follows, far, on 
     clearTimeout(quiet);
     clearTimeout(pressed);
     cancelAnimationFrame(raf);
-    box.removeEventListener('pointerdown', onPress, { capture: true });
+    cancelAnimationFrame(looks);
+    window.removeEventListener('pointerdown', onPress, { capture: true });
+    box.removeEventListener(SCROLL_JUMP_EVENT, onJump);
     ro.disconnect();
     mo.disconnect();
     box.removeEventListener('scroll', onScroll);

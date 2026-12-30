@@ -184,6 +184,22 @@ test('he reads mid chat: a row above him that grows, shrinks or goes, and a scro
   await hist.evaluate((b) => { b.scrollTop -= 1700 }); await stood(page, 'a writer while he types')
 })
 
+test('a press beside the chat that sends it off and back is said in the page log, with what wrote it', async ({ page }) => {
+  const { hist } = await reading(page)
+  const said: string[] = []
+  page.on('console', (m) => { if (m.text().includes('what his press moved')) void m.args().at(-1)!.jsonValue().then((v) => said.push(JSON.stringify(v))) })
+  await page.locator('.main-page-session-column textarea').first().click()
+  await hist.evaluate(async (b) => {
+    const frame = () => new Promise((r) => requestAnimationFrame(r)), was = b.scrollTop
+    b.scrollTop = was - 900; await frame(); await frame(); await frame(); b.scrollTop = was
+    // Brought into view by its element, as a jump of the page does: no scrollTop is written.
+    b.querySelector('p')!.dispatchEvent(new Event('walnut-scroll-jump', { bubbles: true }))
+  })
+  await expect.poll(() => said.join('\n'), { timeout: 20_000 }).toMatch(/"outside":true/)
+  expect(said.join('\n')).toMatch(/"flashed":[89]\d\d/)
+  expect(said.join('\n')).toMatch(/to p\./)
+})
+
 test('what must move still moves: his wheel, and the newest message once he is back at the end', async ({ page }) => {
   const { hist, rows, fromEnd } = await reading(page)
   // A find or a jump whose rows came slowly says so first, and lands however late.
