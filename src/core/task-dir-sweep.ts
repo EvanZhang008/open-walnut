@@ -43,7 +43,7 @@
  * lasts) sweeps this machine alone and never waits for a round over the other hosts (2026-12-22: the
  * alarm's fix ran 24 minutes, 49 seconds of them here and the rest on hosts whose disks were not low).
  *
- * Every round also compresses the data home's old ad-hoc copies (data-copy-compact.ts):
+ * Every round also packs the older copies of threads (org/thread-copies-file.ts), and compresses the data home's old ad-hoc copies (data-copy-compact.ts):
  * kept losslessly, never deleted.
  *
  * One sweep command at a time per host, each within a time budget (task-dir-sweep-gate.ts): the
@@ -467,7 +467,7 @@ export function sweepTaskDirsNow(opts: { lowDisk?: boolean } = {}): Promise<Swee
   // Transfer packs ride the same rounds: their own prune ran only when a new transfer started.
   // So do the data home's ad-hoc copies, compressed (data-copy-compact.ts).
   // And kept workspaces' build output (workspaces/build-prune.ts): task directories are not the only place it piles up.
-  const rows: Promise<SweepRow[]> = Promise.all([sweepTaskDirsOnce(), pruneTransfersQuietly(), sweepLeftSubagentRuns(), compactDataCopiesQuietly(), pruneKeptWorkspaceBuildsQuietly()]).then(([r]) => r)
+  const rows: Promise<SweepRow[]> = Promise.all([sweepTaskDirsOnce(), pruneTransfersQuietly(), sweepLeftSubagentRuns(), compactDataCopiesQuietly(), pruneKeptWorkspaceBuildsQuietly(), packThreadCopiesQuietly()]).then(([r]) => r)
     .finally(() => { if (sweepInFlight === rows) sweepInFlight = null })
   sweepInFlight = rows
   return rows
@@ -509,6 +509,21 @@ async function compactDataCopiesQuietly(): Promise<void> {
   try {
     const { compactDataCopies } = await import('./data-copy-compact.js')
     await compactDataCopies()
+  } catch { /* next round */ }
+}
+
+/** How much text of the older copies of threads one round packs: about two seconds of work on a zlib thread. */
+const THREAD_COPIES_A_ROUND = 128 * 1024 * 1024
+
+/** The copies a change of the threads' shape kept, packed with nothing lost: core/org/thread-copies-file.ts. */
+async function packThreadCopiesQuietly(): Promise<void> {
+  try {
+    const { isFollower } = await import('./server-role.js')
+    if (isFollower()) return
+    const { packShapeCopies } = await import('./org/thread-one-shape-run.js')
+    const did = await packShapeCopies(THREAD_COPIES_A_ROUND)
+    if (did?.failed.length) log.session.warn('copies of threads left unpacked', { failed: did.failed.length, left: did.left })
+    if (did?.packed) log.session.info('packed older copies of threads', { packed: did.packed, fromBytes: did.from_bytes, toBytes: did.to_bytes, left: did.left })
   } catch { /* next round */ }
 }
 

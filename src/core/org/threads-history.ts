@@ -6,6 +6,7 @@
 import fs from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { execFile } from '../../lib/spawn-off-thread.js';
+import { readCopy } from './thread-copies-file.js';
 import { isRaw, type Raw } from './thread-one-shape.js';
 
 const run = promisify(execFile);
@@ -67,7 +68,7 @@ export async function threadsHistory(folder: string): Promise<ThreadsHistory> {
       return list;
     },
     threadsAt: (node, sha) => read(`${node}@${sha}`, () => { counts.versions++; return git(folder, ['show', `${sha}:org/threads/${node}.json`], SHOW_MAX); }),
-    threadsIn: (file) => read(file, () => fs.readFile(file, 'utf-8').catch(() => null)),
+    threadsIn: (file) => read(file, () => readCopy(file).then((b) => b?.toString('utf8') ?? null, () => null)),
     forget: () => { logs.clear(); },
   };
 }

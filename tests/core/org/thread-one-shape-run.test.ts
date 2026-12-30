@@ -36,7 +36,8 @@ import { _dropThreadsCacheForTesting, _forgetThreadsSyncForTesting, _setThreadsE
 import * as store from '../../../src/core/org/threads-store.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { diskWritesSince, diskWritesTotals } from '../../../src/core/observability/disk-writes.js'
-import { _atNodeWriteForTesting, BEFORE_DIR, runOneShape, takeOneShapeBack, type BackReport, type ShapeReport } from '../../../src/core/org/thread-one-shape-run.js'
+import { _atNodeWriteForTesting, BEFORE_DIR, packShapeCopies, runOneShape, takeOneShapeBack, type BackReport, type ShapeReport } from '../../../src/core/org/thread-one-shape-run.js'
+import { readCopy } from '../../../src/core/org/thread-copies-file.js'
 import type { ShapeStep } from '../../../src/core/org/thread-one-shape-steps.js'
 import { MADE_UP_WORDS, madeUpThread, seeded } from '../../helpers/made-up-threads.js'
 
@@ -57,6 +58,9 @@ const made = (seed: number): Record<string, Raw> => {
 }
 const file = (n: string) => path.join(WALNUT_HOME, 'org', 'threads', `${n}.json`)
 const copy = (n: string) => path.join(WALNUT_HOME, BEFORE_DIR, n)
+/** The text of a copy, packed or not, and the copies in a folder by the names the notes give them. */
+const textOf = async (n: string): Promise<string> => (await readCopy(copy(n)))!.toString('utf8')
+const copiesIn = async (dir: string): Promise<string[]> => (await fsp.readdir(dir)).map((x) => x.replace(/\.gz$/, ''))
 const working = (x: unknown): number => (JSON.stringify(x).match(/"kind":"working"/g) ?? []).length
 
 afterAll(async () => {
@@ -123,7 +127,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect(wrote).toMatchObject({ dry_run: false, nodes: { all: 4, to_write: 4, written: 4, done_before: 0, refused: 0 }, before: dry.before, after: dry.after, not_adding_up: { count: 0 } })
     const now = await stored()
     expect(working(now)).toBe(0)
-    for (const n of NODES) expect(JSON.parse(await fsp.readFile(copy(`${n}.json`), 'utf8'))).toEqual(old[n])
+    for (const n of NODES) expect(JSON.parse(await textOf(`${n}.json`))).toEqual(old[n])
 
     const again = await both()
     expect(again.wrote).toMatchObject({ nodes: { to_write: 0, written: 0, done_before: 4 }, before: dry.after, after: dry.after })
@@ -144,7 +148,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     const { wrote } = await both()
     expect(wrote).toMatchObject({ nodes: { done_before: 1, refused: 0 }, after: dry.after, not_adding_up: { count: 0 } })
     expect(working(await stored())).toBe(0)
-    expect(JSON.parse(await fsp.readFile(copy('bed-b.json'), 'utf8'))).toEqual(old['bed-b'])
+    expect(JSON.parse(await textOf('bed-b.json'))).toEqual(old['bed-b'])
     expect((await undo()).after).toEqual(dry.before)
     expect(await stored()).toEqual(old)
   })
@@ -279,7 +283,40 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect(wrote).toMatchObject({ nodes: { written: 4, refused: 0 } })
     for (const [name, body] of Object.entries(before)) expect(await fsp.readFile(copy(name), 'utf8')).toBe(body)
     expect((await fsp.readdir(copy(''))).filter((x) => /^bed-b(\.\d+)?\.json$/.test(x)).sort()).toEqual(Object.keys(before).sort())
-    expect(JSON.parse(await fsp.readFile(copy('bed-a.json'), 'utf8'))).toEqual(old['bed-a'])
+    expect(JSON.parse(await textOf('bed-a.json'))).toEqual(old['bed-a'])
+    await undo()
+    expect(await stored()).toEqual(old)
+  })
+
+  it('only a node the run changes is copied: the other is written down as done, and taking both back leaves both as they were', async () => {
+    const nodes = made(10), { 'bed-a': a, 'bed-b': b } = nodes
+    await lay({ 'bed-a': a, 'bed-b': b })
+    await both()
+    const same = await stored()
+    await fsp.rm(copy(''), { recursive: true })
+    // One node back in an older shape, the other as the run would leave it.
+    await store.rewriteThreads('bed-a', () => ({ file: a, ids: new Set(a.threads.map((t: Raw) => t.id)) }))
+    const old = await stored()
+    expect(old['bed-b']).toEqual(same['bed-b'])
+    expect((await both()).wrote).toMatchObject({ nodes: { all: 2, written: 1, done_before: 0, refused: 0 } })
+    expect((await copiesIn(copy(''))).filter((x) => x.startsWith('bed-'))).toEqual(['bed-a.json'])
+    expect((await both()).wrote).toMatchObject({ nodes: { written: 0, done_before: 2 } })
+    const dry = await takeOneShapeBack(['bed-a', 'bed-b'], { dryRun: true, step: 'told' })
+    expect(dry).toMatchObject({ nodes: { all: 1 }, written_down: { nodes: 1, copies: 1, failed: [] } })
+    await takeOneShapeBack(['bed-a', 'bed-b'], { dryRunAt: dry.at, step: 'told' })
+    expect(await stored()).toEqual(old)
+  })
+
+  it('copies a run before kept unpacked are packed, and the store goes back by them to what it was', async () => {
+    await lay(made(11))
+    const old = await stored()
+    await both()
+    const all = [...(await copiesIn(copy(''))).filter((x) => x.startsWith('bed-')), ...(await copiesIn(copy('made'))).map((x) => `made/${x}`)]
+    expect(all).toHaveLength(8)
+    for (const n of all) { await fsp.writeFile(copy(n), await textOf(n)); await fsp.rm(copy(`${n}.gz`)) }
+    expect(await packShapeCopies(1)).toMatchObject({ packed: 1, left: 7, failed: [] })
+    expect(await packShapeCopies(1e9)).toMatchObject({ packed: 7, left: 0, failed: [] })
+    for (const n of all) await expect(fsp.stat(copy(n))).rejects.toMatchObject({ code: 'ENOENT' })
     await undo()
     expect(await stored()).toEqual(old)
   })
@@ -319,7 +356,9 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect((await both(TWO)).wrote).toMatchObject({ nodes: { done_before: 4, written: 0 } })
     // The last step alone goes back: what stood before it, the first step's work with it, and it can be made again.
     const back = await undo(null)
-    expect(back).toMatchObject({ step: 'words_and_decision', messages: { back: 2, kept_as_now: 0 }, before: wrote.after, after: wrote.before })
+    expect(back).toMatchObject({ step: 'words_and_decision', messages: { back: 2, kept_as_now: 0 }, nodes: { all: 1, taken_back: 1 } })
+    // Of the one node it changed: what the write took away of its messages is there again.
+    for (const k of ['messages', 'unread', 'characters'] as const) expect(back.after[k] - back.before[k]).toBe(wrote.before[k] - wrote.after[k])
     expect(await stored()).toEqual(first)
     expect((await both(TWO)).wrote).toMatchObject({ nodes: { written: 1, refused: 0 }, joined: { count: 1 } })
     expect(await stored()).toEqual(now)
@@ -566,7 +605,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
       for (const step of NAMES) await both({ step })
       const texts = new Map<string, string>()
       let copies = 0
-      for (const name of (await fsp.readdir(copy(''))).filter((x) => /^bed-\w(\.\d+)?\.json$/.test(x))) { texts.set(await fsp.readFile(copy(name), 'utf8'), name); copies++ }
+      for (const name of (await copiesIn(copy(''))).filter((x) => /^bed-\w(\.\d+)?\.json$/.test(x))) { texts.set(await textOf(name), name); copies++ }
       expect([...texts.values()].filter((x) => x.startsWith('bed-a')).length).toBeGreaterThanOrEqual(2)
       let turn = 0, on = true
       const parsed: Array<[string, number]> = [], real = JSON.parse, next = (): void => { turn++; if (on) setImmediate(next) }
@@ -581,12 +620,12 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
       await lay(three())
       await both()
       const all = await stored()
-      await fsp.rm(path.join(written, 'bed-b.json'))
+      await fsp.rm(path.join(written, 'bed-b.json.gz'))
       const dry = await takeOneShapeBack(['bed-a'], { dryRun: true })
       expect(dry.written_down).toMatchObject({ failed: ['bed-b'] })
       await expect(takeOneShapeBack(['bed-b'], { dryRun: true })).rejects.toMatchObject({ status: 409, code: 'not_written_down' })
       expect(await stored()).toEqual(all)
-      expect(await fsp.readdir(written)).not.toContain('bed-b.json')
+      expect(await copiesIn(written)).not.toContain('bed-b.json')
     })
     it('what is written down, held against the threads of today: each message that is otherwise, with its node and why', async () => {
       steps.before = true
@@ -613,13 +652,14 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
       steps.before = true
       await lay(three())
       await both({ step: 'words_and_decision' })
-      const joined = (await stored() as Raw), was = await fsp.readdir(written)
+      const joined = (await stored() as Raw), was = await copiesIn(written)
       await both()
       expect(joined).not.toEqual(await stored())
       // As if the steps' code of today had not made the join again: the file of the first copy says nothing of it.
-      const file = path.join(written, was.find((x) => x.startsWith('bed-a'))!), kept = JSON.parse(await fsp.readFile(file, 'utf8')), stage = kept.stages.find((x: Raw) => x.step === 'words_and_decision')
+      const file = path.join(written, was.find((x) => x.startsWith('bed-a'))!), kept = JSON.parse((await readCopy(file))!.toString('utf8')), stage = kept.stages.find((x: Raw) => x.step === 'words_and_decision')
       expect(Object.keys(stage.threads)).toEqual(['th-00000000d000'])
       stage.threads = {}
+      await fsp.rm(`${file}.gz`)
       await fsp.writeFile(file, JSON.stringify(kept))
       const u = (await takeOneShapeBack('all', { dryRun: true, step: 'words_and_decision' })).unlike
       expect([u.nodes, u.first.map((x) => [x.thread, x.reply, x.what])]).toEqual([['bed-a'], [['th-00000000d000', 'rp-00000000d002', 'gone before the next copy, and not written down']]])
@@ -637,7 +677,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     it('a node that cannot be read is named, and stops only its own way back', async () => {
       await lay(three())
       await both()
-      await fsp.writeFile(copy('bed-b.json'), 'pear {')
+      await fsp.writeFile(copy('bed-b.json.gz'), 'pear {')
       const dry = await takeOneShapeBack(['bed-a'], { dryRun: true })
       expect([dry.written_down.failed, dry.nodes.taken_back]).toEqual([['bed-b'], 1])
       await takeOneShapeBack(['bed-a'], { dryRunAt: dry.at })

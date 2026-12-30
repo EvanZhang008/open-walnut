@@ -18,7 +18,7 @@ import { keepUnnamed, log } from '../../logging/index.js';
 import { readJsonFile, writeJsonFile } from '../../utils/fs.js';
 import { yieldLoopTurn } from '../task-store-load.js';
 import { headsOf, isRaw, same, storedReplies, type Raw } from './thread-one-shape.js';
-import { DRY_RUN_MS, onItsOwn, ShapeRefused, SKIP_MIN, type Holds, type ShapeReport } from './thread-one-shape-run.js';
+import { COUNTED_DIR, DRY_RUN_MS, onItsOwn, ShapeRefused, SKIP_MIN, type Holds, type ShapeReport } from './thread-one-shape-run.js';
 import { served } from './thread-copies-joined.js';
 import { messageStatus, statusItemsOf, type Status5Thread } from './thread-status5.js';
 import { notesIn, splitEarlier } from './thread-reply-view.js';
@@ -29,7 +29,7 @@ import { settledByWords } from './thread-answered-list.js';
 import { untitledCounts, untitledOn, type Untitled, type UntitledCounts } from './thread-requests-untitled.js';
 import { storedThreads, threadTaskIds } from './threads-store.js';
 
-export const HERE = 'cache/threads-before-wip-here';
+export const HERE = COUNTED_DIR;
 const STEPS = ['old_texts', 'copies_joined', 'asks_filed', 'merges_said', 'message_ids', 'older_wordings'] as const;
 /**
  * `his_words`: his messages, in their order, to the letter. `words`: the lines of all else a card says, each once, as a step may keep a text in

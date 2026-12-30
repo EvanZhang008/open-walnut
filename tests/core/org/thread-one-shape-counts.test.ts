@@ -124,12 +124,12 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect([came.length, came.every((r: Raw) => !!r.acted), came.reduce((n: number, r: Raw) => n + r.text.length, 0)]).toEqual([dry.body.counts.merges_said.made, true, dry.body.counts.merges_said.characters])
     // Its copies are on this machine alone, as open as the threads files are, and stay.
     const kept = await fsp.readdir(path.join(WALNUT_HOME, HERE))
-    expect(kept).toEqual(expect.arrayContaining([`${A}.json`, `${B}.json`, 'run.json']))
+    expect(kept).toEqual(expect.arrayContaining([`${A}.json.gz`, `${B}.json.gz`, 'run.json']))
     expect(kept).not.toContain('under-way.json')
     await expect(fsp.stat(path.join(WALNUT_HOME, BEFORE_DIR))).rejects.toMatchObject({ code: 'ENOENT' })
     const mode = async (f: string) => (await fsp.stat(path.join(WALNUT_HOME, f))).mode & 0o777
-    expect(await mode(`${HERE}/${A}.json`)).toBe(await mode(`org/threads/${A}.json`))
-    expect([backupTakes(`${HERE}/${A}.json`), classifyHomePath(`${HERE}/${A}.json`)?.class]).toEqual([null, 'machine'])
+    expect(await mode(`${HERE}/${A}.json.gz`)).toBe(await mode(`org/threads/${A}.json`))
+    expect([backupTakes(`${HERE}/${A}.json.gz`), classifyHomePath(`${HERE}/${A}.json.gz`)?.class]).toEqual([null, 'machine'])
     // Once more, there is nothing left to change; and all of it can be taken back.
     expect((await counts({ dry_run: true })).body.counts).toMatchObject({ old_texts: { made: 0 }, copies_joined: { made: 0 }, asks_filed: { made: 0 }, merges_said: { made: 0 }, message_ids: { made: 0 } })
     expect((await run({ counts_only: true, restore: 'all' })).body).toEqual({ counts_only: true, ok: true, restored: true })

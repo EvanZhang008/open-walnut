@@ -4,9 +4,8 @@
  * made again by the step's code, so a step's code may change or go and what it did can still be undone. Any step: it is
  * known by its name alone. The files hold what the copies hold and stay on this machine; every answer is ids and numbers.
  */
-import fs from 'node:fs/promises';
 import path from 'node:path';
-import { readJsonFile, writeTextFile } from '../../utils/fs.js';
+import { readCopy, writeCopy } from './thread-copies-file.js';
 import { asLeft, isRaw, refOf, repliesIn, same, withHeads, type Joined, type Raw } from './thread-one-shape.js';
 
 /** A step on one copy: the threads it changed, by their key in the node. None: it changed nothing. */
@@ -19,7 +18,7 @@ const fileOf = (dir: string, name: string): string => path.join(dir, 'made', nam
 
 /** What was written down for the copy `name`, whose text is `hash`; null when it was not, or of another text. */
 export async function readStages(dir: string, name: string, hash: string): Promise<Stage[] | null> {
-  const w = await readJsonFile<Written | null>(fileOf(dir, name), null, { readErrors: 'throw' });
+  const text = await readCopy(fileOf(dir, name)), w = text && JSON.parse(text.toString('utf8')) as Written | null;
   return w?.copy === hash && Array.isArray(w.stages) ? w.stages : null;
 }
 
@@ -27,8 +26,7 @@ export async function readStages(dir: string, name: string, hash: string): Promi
 export async function writeStages(dir: string, name: string, hash: string, stages: readonly Stage[], order: readonly string[]): Promise<void> {
   const had = await readStages(dir, name, hash) ?? [], made = new Set(stages.map((s) => s.step));
   const all = [...had.filter((s) => !made.has(s.step)), ...stages].sort((a, b) => order.indexOf(a.step) - order.indexOf(b.step));
-  await fs.mkdir(path.join(dir, 'made'), { recursive: true });
-  await writeTextFile(fileOf(dir, name), JSON.stringify({ version: 1, copy: hash, stages: all } satisfies Written), { durable: true });
+  await writeCopy(fileOf(dir, name), JSON.stringify({ version: 1, copy: hash, stages: all } satisfies Written));
   if (!same(await readStages(dir, name, hash), JSON.parse(JSON.stringify(all)))) throw new Error(`The way back of ${name} does not read back as it was written.`);
 }
 

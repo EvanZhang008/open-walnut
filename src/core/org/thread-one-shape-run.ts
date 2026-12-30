@@ -58,7 +58,6 @@
  *   a message no reader takes stays as it is, and is named.
  */
 import crypto from 'node:crypto';
-import { createReadStream } from 'node:fs';
 import path from 'node:path';
 import { WALNUT_HOME } from '../../constants.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
@@ -67,6 +66,7 @@ import { readJsonFile, writeTextFile } from '../../utils/fs.js';
 import fs from 'node:fs/promises';
 import { yieldLoopTurn } from '../task-store-load.js';
 import { added, countThread, COUNTED, isRaw, NO_COUNTS, same, storedReplies, takenBack, type Raw, type ShapeCounts, type ShapeFault } from './thread-one-shape.js';
+import { copyHash, packCopies, readCopy, writeCopy, type Packed } from './thread-copies-file.js';
 import { messagesIn, NOT_HERE, readStages, undosOf, UNLIKE, unlikeNow, writeStages, type Stage, type Undo, type Unlike } from './thread-one-shape-back.js';
 import { foldRunNotes, readRunNotes, writeNodeNote, writeRunNotes } from './thread-one-shape-notes.js';
 import { fromList, inShape, isByName, namedOn, SHAPE_STEPS as STEPS, stillMade, type InShape, type OnNode, type ShapeStep } from './thread-one-shape-steps.js';
@@ -108,6 +108,8 @@ export class ShapeRefused extends Error {
 }
 
 export const BEFORE_DIR = 'org/threads-before-wip';
+/** Where the runs told in counts alone keep theirs (thread-one-shape-counts.ts). */
+export const COUNTED_DIR = 'cache/threads-before-wip-here';
 export const DRY_RUN_MS = 30 * 60_000;
 const follows = (named: string | undefined, dryAt: string, now: number): boolean => named === dryAt && now - Date.parse(dryAt) <= DRY_RUN_MS;
 const dryRunFirst = (): ShapeRefused => new ShapeRefused(409, 'dry_run_first', 'Read the numbers first: send dry_run true, then its `at` as dry_run_at within 30 minutes.');
@@ -348,17 +350,6 @@ const stagesOf = (w: Pick<Worked, 'stored' | 'made'>, steps: readonly string[]):
   return steps.map((step) => ({ step, threads: Object.fromEntries(w.made.flatMap(({ is }, i) => is.stages.filter((s) => s.step === step).map(({ made, joined }) => [keys[i]!, { made, joined }]))) }));
 };
 
-/** The hash of a copy's bytes, hashOf's of what it holds, for `copied` writes JSON.stringify's own: null at another length (`bytes`, when told), undefined for no such file. Read in pieces, never parsed. */
-async function copyFileHash(file: string, bytes?: number): Promise<string | null | undefined> {
-  const is = await fs.stat(file).catch((err: NodeJS.ErrnoException) => { if (err.code === 'ENOENT') return undefined; throw err; });
-  if (!is) return undefined;
-  if (!is.isFile()) throw new Error(`${file} is no file.`);
-  if (bytes !== undefined && is.size !== bytes) return null;
-  const h = crypto.createHash('sha256');
-  for await (const piece of createReadStream(file)) h.update(piece as Buffer);
-  return h.digest('hex');
-}
-
 /**
  * The node as stored, kept beside the store: the name of the copy, one that was there with the same text or a new one.
  * Its copies before are told by their length first. 2026-12-29: each was read, parsed and hashed whole on the event loop at
@@ -369,12 +360,12 @@ async function copied(node: string, stored: unknown, hash: string): Promise<stri
   for (let n = 1; ; n++) {
     const name = n === 1 ? `${node}.json` : `${node}.${n}.json`, file = path.join(dir(), name);
     // Any error but "no such file" stops the run: a copy that cannot be read just now is a copy, never written over.
-    const there = await copyFileHash(file, bytes);
+    // Known by its text (thread-copies-file.ts), hashOf's of what it holds, for JSON.stringify's own is what is written.
+    const there = await copyHash(file, bytes);
     if (there !== undefined && there !== hash) continue;
     if (there === undefined) {
-      await fs.mkdir(dir(), { recursive: true });
-      await writeTextFile(file, text, { durable: true });
-      if (await copyFileHash(file, bytes) !== hash) throw new Error(`The copy of ${node} does not read back as it was.`);
+      await writeCopy(file, text);
+      if (await copyHash(file, bytes) !== hash) throw new Error(`The copy of ${node} does not read back as it was.`);
     }
     return name;
   }
@@ -389,12 +380,12 @@ async function writeOne(node: string, now: number, todo: readonly string[], give
   for (let i = 0; i < TRIES; i++) {
     const w = await work(node, now, todo, given, skip, holds);
     if (!w) return UNREADABLE;
-    if (threadsIn(w.stored).length) {
-      const name = await copied(node, w.stored, w.hash);
-      if (!w.faults.length) await writeStages(dir(), name, w.hash, stagesOf(w, todo), STEPS);
-      await noted(name);
-    }
+    // Only a node that will be written is copied: one this changes nothing on is its own way back. Until 2026-12-30
+    // every node was, each run, and most copies were of nodes no step had touched.
     if (w.faults.length || !w.next.ids.size) return w;
+    const name = await copied(node, w.stored, w.hash);
+    await writeStages(dir(), name, w.hash, stagesOf(w, todo), STEPS);
+    await noted(name);
     let moved = false;
     await atWrite?.('before', node);
     await rewriteThreads(node, (stored) => { moved = hashOf(stored) !== w.hash; return moved ? null : w.next; });
@@ -425,6 +416,20 @@ let last: object | null = null;
 function alone<T extends object>(run: () => Promise<T>): Promise<T> {
   if (running) throw new ShapeRefused(409, 'running', 'A run is under way: GET /api/v1/org/threads-one-shape says when it is done.');
   const p = run().then((r) => { last = r; return r; }, (err: unknown) => { last = { failed: err instanceof Error ? err.message : String(err) }; throw err; }).finally(async () => { await foldRunNotes(dir()); running = null; });
+  running = p.catch(() => undefined);
+  return p;
+}
+/** Older copies packed, about `maxBytes` of them at a time, in both folders runs keep them in, never beside a run; null when one is under way. */
+export async function packShapeCopies(maxBytes: number): Promise<Packed | null> {
+  if (running) return null;
+  const p = (async () => {
+    const all: Packed = { packed: 0, from_bytes: 0, to_bytes: 0, left: 0, failed: [] };
+    for (const folder of [BEFORE_DIR, COUNTED_DIR]) {
+      const x = await packCopies(path.join(WALNUT_HOME, folder), maxBytes - all.from_bytes);
+      all.packed += x.packed; all.from_bytes += x.from_bytes; all.to_bytes += x.to_bytes; all.left += x.left; all.failed.push(...x.failed);
+    }
+    return all;
+  })().finally(() => { running = null; });
   running = p.catch(() => undefined);
   return p;
 }
@@ -829,7 +834,7 @@ async function writtenDown(kept: Kept): Promise<{ counts: BackReport['written_do
   const counts: BackReport['written_down'] = { nodes: 0, copies: 0, failed: [] }, nodes: string[] = [];
   // Known by its bytes, never parsed for it: a text that is another one, or cut short, is not the one written down.
   const stagesAt = async (node: string, name: string, hash?: string | null): Promise<Stage[]> => {
-    hash ??= await copyFileHash(path.join(dir(), name));
+    hash ??= await copyHash(path.join(dir(), name));
     if (!hash) throw new Error(`The copy ${name} cannot be read: ${node} is as it was.`);
     const stages = await readStages(dir(), name, hash), not = madeOn(kept.nodes[node]!, name).steps.filter((s) => !stages?.some((x) => x.step === s));
     if (!stages || not.length) throw new ShapeRefused(409, 'not_written_down', `What ${not.join(', ')} made of the copy ${name} is not written down: ${node} is as it was.`);
@@ -845,7 +850,9 @@ async function writtenDown(kept: Kept): Promise<{ counts: BackReport['written_do
     // A step taken back is in the file still: the next step on the same copy was made on the copy, not on what that one left.
     // So was a step made by its name: when an earlier one stands on the same copy, its change was gone from the text again.
     // The bytes the way back is known by are the ones that are parsed.
-    const bytes = await fs.readFile(path.join(dir(), name)), stages = await stagesAt(node, name, crypto.createHash('sha256').update(bytes).digest('hex')), { steps } = madeOn(kept.nodes[node]!, name);
+    const bytes = await readCopy(path.join(dir(), name));
+    if (!bytes) throw new Error(`The copy ${name} cannot be read: ${node} is as it was.`);
+    const stages = await stagesAt(node, name, crypto.createHash('sha256').update(bytes).digest('hex')), { steps } = madeOn(kept.nodes[node]!, name);
     await yieldLoopTurn();
     const stored = JSON.parse(bytes.toString('utf8')) as unknown;
     if (!threadsIn(stored).length) throw new Error(`The copy ${name} cannot be read: ${node} is as it was.`);
@@ -879,6 +886,9 @@ async function shapeBack(which: readonly string[] | 'all', o: ShapeBack): Promis
     throw new ShapeRefused(404, 'unknown_write', `No write of ${step} at ${written} stands: never made, or taken back already. Those that stand: ${all.slice(-LISTED).join(', ') || 'none'}.`);
   }
   let nodes = which === 'all' ? done : [...new Set(which)];
+  // A node the step was made on that has no copy was not changed by it: nothing to take back, and no error.
+  const unchanged = (n: string): boolean => { const d = kept.nodes[n]; return written === undefined && !!d && !d.undone && !d.copies.length && d.steps.includes(step); };
+  nodes = nodes.filter((n) => !unchanged(n));
   const never = nodes.filter((n) => !done.includes(n));
   if (never.length) throw new ShapeRefused(404, 'nothing_to_take_back', `Never written, or taken back already: ${never.slice(0, LISTED).join(', ')}`);
   if (!o.dryRun) {
