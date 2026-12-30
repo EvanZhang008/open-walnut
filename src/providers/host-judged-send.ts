@@ -280,7 +280,11 @@ async function deliver(sid: string, host: string, o: DeliverOpts): Promise<void>
     const hand = await linesForHost(sid, host, taken.lines, typeof payload.message === 'string' ? payload.message : '', quietRow)
     payload.queued = hand.queued
     if (typeof payload.message === 'string') payload.message = hand.words
-    a = await side.sendToHost(host, payload)
+    // After a switch or a move the host's own row may still call this session replaced: the leader's word goes along.
+    const { withSwitchedRows } = await import('../core/session-channel/start-task-rows.js')
+    const switched = await withSwitchedRows(payload, sid, host)
+    a = await side.sendToHost(host, switched.payload)
+    if (a.ok === true) switched.took()
   } catch (err) {
     await taken.putBack()
     // Back in this queue, which fences them again: no longer the host's (core/org/host-held-lines.ts).

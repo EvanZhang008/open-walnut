@@ -74,6 +74,12 @@ export const SESSION_COMPLETE_STOP_CAP = 'session-complete-stop-v1'
 export const SESSION_TASK_ROWS_CAP = 'session-task-rows-v1'
 
 /**
+ * Capability a host's service names when its send route takes them too, before it queues the send's
+ * lines (start-task-rows.ts withSwitchedRows). A host from before it would pass them on to its runner.
+ */
+export const SESSION_SEND_ROWS_CAP = 'session-send-rows-v1'
+
+/**
  * Capability a host's service names when every line its CLI starts is said with the queue rows it
  * carries (`session:user-line` rowIds, the CLI's command lifecycle), and a row that leaves its queue
  * another way is said too (`session:queue-left`, `session:queued-cancelled`): the leader then knows

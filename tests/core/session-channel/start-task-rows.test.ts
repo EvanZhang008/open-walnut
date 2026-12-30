@@ -6,7 +6,7 @@
  * The whole path against a host whose sessions copy lags: tests/e2e/host-judged-engine-switch-e2e.test.ts.
  */
 import { describe, expect, it } from 'vitest'
-import { TASK_ROWS_MAX, hostNamesOf, rowsForHost, taskRowsOf, withTaskRows } from '../../../src/core/session-channel/start-task-rows.js'
+import { TASK_ROWS_MAX, _resetTaskRowTakersForTesting, hostNamesOf, rowsForHost, taskRowsOf, withSwitchedRows, withTaskRows } from '../../../src/core/session-channel/start-task-rows.js'
 import { setRevokedHostResolver } from '../../../src/core/session-channel/revoked-hosts.js'
 import { startOnHostCatchingUp, type SwitchCatchUpSide } from '../../../src/core/session-channel/switch-catch-up.js'
 import { hostPrivacyOf } from '../../../src/core/replication/host-private.js'
@@ -17,6 +17,32 @@ const row = (sid: string, extra: Partial<SessionRecord> = {}): SessionRecord =>
   ({ claudeSessionId: sid, taskId: 't1', process_status: 'stopped', ...extra }) as SessionRecord
 const OLD = row('old-1', { archived: true, archive_reason: 'engine_switched:antigravity' })
 const takes = () => true
+
+describe('withSwitchedRows (leader)', () => {
+  const BACK = row('back-1', { archived: false })
+  const send = { sessionId: 'back-1', queued: [] }
+  const ask = (mark: string | null, over: { takes?: () => boolean } = {}) =>
+    withSwitchedRows(send, 'back-1', 'devbox', { takes, rowsOf: async () => [BACK, OLD], switchOf: async () => (mark ? { taskId: 't1', mark } : null), ...over })
+
+  it('a send after a switch names every session of the task, its own too, until the host took it, and again once the switch moves on', async () => {
+    _resetTaskRowTakersForTesting()
+    const first = await ask('es-1:switching')
+    expect(first.payload).toMatchObject({ sessionId: 'back-1', taskId: 't1', taskRows: [BACK, OLD] })
+    expect(taskRowsOf(first.payload).rows).toEqual([BACK, OLD])
+    // Not taken (a lost link, a refusal): the next try carries them too.
+    const again = await ask('es-1:switching')
+    expect(again.payload).toHaveProperty('taskRows')
+    again.took()
+    expect((await ask('es-1:switching')).payload).toBe(send)
+    expect((await ask('es-1:failed')).payload).toHaveProperty('taskRows')
+  })
+
+  it('a task that never switched, or a host that does not take them with a send: the send as it was', async () => {
+    _resetTaskRowTakersForTesting()
+    expect((await ask(null)).payload).toBe(send)
+    expect((await ask('es-1:done', { takes: () => false })).payload).toBe(send)
+  })
+})
 
 describe('withTaskRows (leader)', () => {
   it('a start of a task carries its rows and when they were read; the start\'s own id is left out of the ask', async () => {

@@ -11,8 +11,8 @@
  */
 import { log } from '../../logging/index.js'
 import { bus, EventNames } from '../event-bus.js'
-import { createLeaderSide, reportCarriesQuietNotes, reportHostChecks, reportJudges, reportBindsSessions, reportReadsHistory, reportResumes, reportRecoversRestarts, reportResumesAcp, reportSaysLineRows, reportTakesCompleteStop, reportTakesTaskRows, type LeaderSide } from './leader-side.js'
-import { noteHostTakesTaskRows } from './start-task-rows.js'
+import { createLeaderSide, reportCarriesQuietNotes, reportHostChecks, reportJudges, reportBindsSessions, reportReadsHistory, reportResumes, reportRecoversRestarts, reportResumesAcp, reportSaysLineRows, reportTakesCompleteStop, reportTakesTaskRows, reportTakesSendRows, type LeaderSide } from './leader-side.js'
+import { noteHostTakesSendRows, noteHostTakesTaskRows } from './start-task-rows.js'
 import { noteHostReadsHistory, setHostHistoryCaller } from '../sessions/host-history-reads.js'
 import { noteHostSessionSide } from './host-side-health.js'
 import { noteLinkWait } from './link-wait-health.js'
@@ -326,6 +326,7 @@ export async function startLeaderSessionChannels(): Promise<() => void> {
     noteHostResumes(view.hostKey, view.phase === 'running' && reportResumes(view.server), view.phase === 'running' && reportResumesAcp(view.server))
     noteHostTakesChecks(view.hostKey, view.phase === 'running' && reportHostChecks(view.server))
     noteHostTakesTaskRows(view.hostKey, view.phase === 'running' && reportTakesTaskRows(view.server))
+    noteHostTakesSendRows(view.hostKey, view.phase === 'running' && reportTakesSendRows(view.server))
     // Read only from a report made while it runs: a view that flickers (a failed probe, a daemon
     // epoch change) says nothing of its service's build (org/host-held-lines.ts; review M2 round 1, F2).
     if (view.phase === 'running') held.noteHostReportsLines(view.hostKey, reportSaysLineRows(view.server))

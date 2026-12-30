@@ -15,6 +15,7 @@
  *   S2 codex   that session to Codex (its direct app-server path, the scripted app-server), the same way
  *   S3 back    Codex back to Claude, the copy still held: the earlier Claude session is resumed with
  *              the turns it missed and answers on the host
+ *   S4 again   Claude back to the ACP engine, the copy still held: its earlier session answers the same way
  *
  * The cluster's host daemon runs from source and so names no acp-host-v1 (daemon-standalone.ts
  * says it only inside the compiled file), and a switch asks the host's engines first
@@ -115,5 +116,17 @@ describe.skipIf(!RUN)('an engine switch on a host that judges its sessions, its 
     expect(h.c.logs().replica).not.toContain('already has its active session')
     // The Mac's look at cut switches (15 s after its boot, about when these run) left the live ones alone.
     expect(h.c.logs().mac).not.toContain('resuming the earlier session failed')
+    // The leader's word on the row came with the send, not from a copy round.
+    expect(await hostRow(claudeSid)).toMatchObject({ taskId, archived: false })
+    expect(await hostRow(codexSid)).toMatchObject({ taskId, archived: true, archive_reason: 'engine_switched:claude' })
+  }, 400_000)
+
+  it('S4: Claude back to the ACP engine resumes that earlier session on the host, the copy still held', async () => {
+    expect(claudeSid, 'S1 ran').not.toBe('')
+    const answers = async () => (await channelEvents(acpSid)).filter((e) => e.name === 'session:result').length
+    const before = await answers()
+    expect(await switchTo('opencode', 'SWITCH back to acp')).toBe(acpSid)
+    await waitFor(async () => (await answers()) > before, 120_000, 'the resumed ACP answer on the Mac').catch(fail)
+    expect(await hostRow(acpSid)).toMatchObject({ taskId, archived: false })
   }, 400_000)
 })

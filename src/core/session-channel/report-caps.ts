@@ -3,7 +3,7 @@
  * read by the leader to judge what a host's own service takes. Split from leader-side.ts, which
  * re-exports them.
  */
-import { SESSION_COMPLETE_STOP_CAP, SESSION_HOST_CHECKS_CAP, SESSION_HISTORY_CAP, SESSION_JUDGE_CAP, SESSION_RESUME_ACP_CAP, SESSION_RESUME_CAP, SESSION_TASK_ROWS_CAP, SESSION_LINE_ROWS_CAP, SESSION_RESTART_RECOVERY_CAP, SESSION_QUIET_NOTES_CAP, SESSION_BIND_CAP } from './switch.js'
+import { SESSION_COMPLETE_STOP_CAP, SESSION_HOST_CHECKS_CAP, SESSION_HISTORY_CAP, SESSION_JUDGE_CAP, SESSION_RESUME_ACP_CAP, SESSION_RESUME_CAP, SESSION_TASK_ROWS_CAP, SESSION_SEND_ROWS_CAP, SESSION_LINE_ROWS_CAP, SESSION_RESTART_RECOVERY_CAP, SESSION_QUIET_NOTES_CAP, SESSION_BIND_CAP } from './switch.js'
 
 /** Does a host's last report say its service runs and judges sessions? */
 export function reportJudges(report: { capabilities?: unknown } | null | undefined): boolean {
@@ -38,6 +38,11 @@ export function reportTakesCompleteStop(report: { capabilities?: unknown } | nul
 /** Does its start route take the leader's rows of the start's task (start-task-rows.ts, SESSION_TASK_ROWS_CAP)? */
 export function reportTakesTaskRows(report: { capabilities?: unknown } | null | undefined): boolean {
   return reportJudges(report) && reportNames(report, SESSION_TASK_ROWS_CAP)
+}
+
+/** Does its send route take them too (start-task-rows.ts withSwitchedRows, SESSION_SEND_ROWS_CAP)? */
+export function reportTakesSendRows(report: { capabilities?: unknown } | null | undefined): boolean {
+  return reportJudges(report) && reportNames(report, SESSION_SEND_ROWS_CAP)
 }
 
 /** Does it say the rows of every line its CLI starts (org/host-held-lines.ts, SESSION_LINE_ROWS_CAP)? */

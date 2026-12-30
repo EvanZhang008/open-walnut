@@ -167,7 +167,7 @@ export interface QueuedLine {
  * without it (one made on the host itself) queues its `message`. `holdOnly`: the lines are held
  * rows only, handed over with their hold; the host queues them and starts no delivery.
  */
-export type SendBody = SessionSendEvent & { busSource?: string; queued?: QueuedLine[]; holdOnly?: true }
+export type SendBody = SessionSendEvent & { busSource?: string; queued?: QueuedLine[]; holdOnly?: true; /** The leader's rows of the task after a switch or a move (start-task-rows.ts withSwitchedRows). */ taskRows?: SessionRecord[]; taskRowsAt?: number }
 export type InterruptBody = SessionInterruptEvent & { busSource?: string }
 
 export interface CallBody {

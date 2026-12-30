@@ -225,9 +225,9 @@ export function createHostSessionRoutes(o: HostRoutesOptions): HostSessionRoutes
    * claimed or judged: this host judges it against them, not against a copy that may not have heard
    * of a switch's archive yet (start-task-rows.ts).
    */
-  async function takeLeaderRows(body: StartBody): Promise<void> {
+  async function takeLeaderRows(body: Parameters<typeof taskRowsOf>[0], what = 'a start'): Promise<boolean> {
     const { rows, at } = taskRowsOf(body)
-    if (rows.length === 0 || !o.leaderRows) return
+    if (rows.length === 0 || !o.leaderRows) return true
     // Bounded: behind a big copy round on the same chain the start would wait past the leader's
     // own start timeout. Past the deadline it is judged against this host's copy; the rows still
     // land when the chain reaches them.
@@ -235,9 +235,11 @@ export function createHostSessionRoutes(o: HostRoutesOptions): HostSessionRoutes
     const late = new Promise<'late'>((resolve) => { timer = setTimeout(() => resolve('late'), o.leaderRowsMs ?? LEADER_ROWS_MS) })
     try {
       const took = await Promise.race([o.leaderRows(rows, at).then(() => 'took' as const), late])
-      if (took === 'late') o.log?.('warn', 'host sessions: the leader\'s rows of a start\'s task are still waiting to be taken; it is judged against this host\'s copy', { taskId: body.taskId, rows: rows.length, ms: o.leaderRowsMs ?? LEADER_ROWS_MS })
+      if (took === 'late') o.log?.('warn', `host sessions: the leader's rows of the task of ${what} are still waiting to be taken`, { taskId: body.taskId, rows: rows.length, ms: o.leaderRowsMs ?? LEADER_ROWS_MS })
+      return took === 'took'
     } catch (err) {
-      o.log?.('warn', 'host sessions: the leader\'s rows of a start\'s task were not taken; it is judged against this host\'s copy', { taskId: body.taskId, rows: rows.length, error: errText(err) })
+      o.log?.('warn', `host sessions: the leader's rows of the task of ${what} were not taken`, { taskId: body.taskId, rows: rows.length, error: errText(err) })
+      return false
     } finally { clearTimeout(timer) }
   }
 
@@ -445,7 +447,7 @@ export function createHostSessionRoutes(o: HostRoutesOptions): HostSessionRoutes
       if (o.owns && !(await o.owns(b.sessionId)) && !(op === 'send' && o.bundles.startingSid(b.sessionId))) {
         return { status: 403, body: { ok: false, error: NOT_OWN_SESSION } }
       }
-      const { busSource, queued, holdOnly, ...payload } = b as Record<string, unknown>
+      const { busSource, queued, holdOnly, taskRows, taskRowsAt, ...payload } = b as Record<string, unknown>
       const source = typeof busSource === 'string' && busSource ? busSource : 'host-api'
       let quiet: boolean | undefined
       // A send's lines are queued here first, as the leader's send route queues them for its own
@@ -459,6 +461,11 @@ export function createHostSessionRoutes(o: HostRoutesOptions): HostSessionRoutes
           : typeof payload.message === 'string' && payload.message ? [{ message: frameForSource(payload.message, source) }] : []
         // Lines an earlier send already brought leave this one its own rows.
         if (Array.isArray(queued)) payload.rows = lines.length > 0 ? personRows(lines) : payload.rows ?? []
+        // First what the leader says of the task's sessions: a row here that still calls this one replaced
+        // would move its lines on to a stopped session. Not taken: none is queued, and the leader sends again.
+        if (taskRows !== undefined && !(await takeLeaderRows({ taskId: payload.taskId, taskRows, taskRowsAt } as Parameters<typeof taskRowsOf>[0], 'a send'))) {
+          return { status: 200, body: { ok: false, error: 'the task\'s sessions could not be brought up to date on this host' } }
+        }
         const q = lines.length > 0 ? await o.enqueue(b.sessionId, lines, source) : undefined
         // Held rows handed over with their hold (sessions/handed-holds.ts): queued, nothing delivered.
         if (holdOnly === true) return { status: 200, body: { ok: true } }

@@ -20,6 +20,12 @@
  *           the leader's clock when it read them
  *           (`taskRowsAt`), on the body; the start's own row is not one of them
  *   host    taskRowsOf: the rows a body carried that name its task, at most TASK_ROWS_MAX
+ *
+ * A send carries them too, once per state of the task's switch or move (withSwitchedRows): a switch
+ * back resumes an earlier session by a plain send, and a failed one gives the old session back, while
+ * the host's own row still says that session was replaced. Its queue then moved the words on to the
+ * session it took for the task's (session-message-queue.ts carryOnIfReplaced), one already stopped,
+ * and nobody answered them. The host takes the rows before it queues the lines, or queues none.
  */
 import type { SessionRecord } from '../types.js'
 import type { HostPrivacy } from '../replication/host-private.js'
@@ -58,8 +64,20 @@ export function hostTakesTaskRows(hostKey: string): boolean {
   return takers.has(hostKey)
 }
 
+const sendTakers = new Set<string>()
+
+/** A host's last report named SESSION_SEND_ROWS_CAP, or not (leader-boot.ts look). */
+export function noteHostTakesSendRows(hostKey: string, takes: boolean): void {
+  if (takes) sendTakers.add(hostKey)
+  else sendTakers.delete(hostKey)
+}
+
+/** The switch state each session's host was last told the rows under (withSwitchedRows). */
+const toldUnder = new Map<string, string>()
+const TOLD_MAX = 2_000
+
 /** Tests only. */
-export function _resetTaskRowTakersForTesting(): void { takers.clear() }
+export function _resetTaskRowTakersForTesting(): void { takers.clear(); sendTakers.clear(); toldUnder.clear() }
 
 // --- leader ---
 
@@ -123,6 +141,40 @@ export async function withTaskRows<T>(payload: T, hostKey: string, o: { rowsOf?:
   const at = Date.now()
   const rows = await (o.rowsOf ?? leaderTaskRows)(body.taskId, hostKey, ownIdsOf(body)).catch(() => [] as SessionRecord[])
   return rows.length > 0 ? { ...(bare as object), taskRows: rows, taskRowsAt: at } as T : bare
+}
+
+/** The task of a session and its switch or move as it stands, or null when it never had one. */
+async function switchOf(sid: string): Promise<{ taskId: string; mark: string } | null> {
+  const [{ getSessionByClaudeId }, { getTask }] = await Promise.all([import('../session-tracker.js'), import('../task-manager.js')])
+  const taskId = (await getSessionByClaudeId(sid))?.taskId
+  const sw = taskId ? (await getTask(taskId)).engine_switch : undefined
+  return taskId && sw ? { taskId, mark: `${sw.id}:${sw.state}` } : null
+}
+
+/**
+ * A send's `payload` with the leader's rows of the session's task, when a switch or a move of that task
+ * stands as `hostKey` was not told yet. `took`: the host took the send, so the next one goes without them.
+ */
+export async function withSwitchedRows<T extends Record<string, unknown>>(
+  payload: T, sid: string, hostKey: string,
+  o: { rowsOf?: TaskRowsReader; takes?: (hostKey: string) => boolean; switchOf?: typeof switchOf } = {},
+): Promise<{ payload: T; took: () => void }> {
+  const as = { payload, took: () => {} }
+  const takes = o.takes ?? ((h: string) => sendTakers.has(h))
+  if (!takes(hostKey)) return as
+  const sw = await (o.switchOf ?? switchOf)(sid).catch(() => null)
+  const mark = sw ? `${hostKey}:${sw.mark}` : ''
+  if (!sw || toldUnder.get(sid) === mark) return as
+  const out = await withTaskRows({ ...payload, taskId: sw.taskId }, hostKey, { ...(o.rowsOf ? { rowsOf: o.rowsOf } : {}), takes })
+  if (!('taskRows' in out)) return as
+  return {
+    payload: out,
+    took: () => {
+      toldUnder.delete(sid)
+      toldUnder.set(sid, mark)
+      if (toldUnder.size > TOLD_MAX) toldUnder.delete(toldUnder.keys().next().value!)
+    },
+  }
 }
 
 // --- host ---

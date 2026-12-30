@@ -42,6 +42,8 @@ const claimRows: unknown[] = []
 /** The leader's rows of a start's task the routes handed the store (start-task-rows.ts), in order with the claims. */
 const leaderRowsTaken: unknown[][] = []
 let leaderRowsFail = false
+const OWN_SID = 'sid-back-here'
+let leaderRowsSeen: (() => void) | undefined
 /** The store's chain never reaches the rows (a big copy round ahead of them). */
 let leaderRowsHang = false
 /** What the host's at-rest check answers a resume (undefined: the routes take no resume). */
@@ -97,7 +99,7 @@ async function startDoor(withRoutes: boolean): Promise<void> {
     claim: { take: (sid, row) => { claims.push(`take:${sid}:${runnerCalls.includes('started') ? 'after' : 'before'}`); if (row) claimRows.push(row) }, release: (sid) => { claims.push(`release:${sid}`) } },
     leaderRows: async (rows, at) => {
       if (leaderRowsHang) return new Promise<void>(() => {})
-      if (leaderRowsFail) throw new Error('store busy'); claims.push(`rows:${rows.length}@${at}`); leaderRowsTaken.push(rows)
+      if (leaderRowsFail) throw new Error('store busy'); leaderRowsSeen?.(); claims.push(`rows:${rows.length}@${at}`); leaderRowsTaken.push(rows)
     },
     leaderRowsMs: 150,
     ...(notAtRest === undefined ? {} : { notAtRest: async () => notAtRest ?? null }),
@@ -123,6 +125,7 @@ beforeEach(async () => {
   claimRows.length = 0
   leaderRowsTaken.length = 0
   leaderRowsFail = false
+  leaderRowsSeen = undefined
   leaderRowsHang = false
   notAtRest = null
   bundles = new StartBundles()
@@ -415,6 +418,24 @@ describe('start, send, interrupt', () => {
     expect((await post('/host-api/sessions/start', { taskId: 'task-1', message: 'hi', preassignedSessionId: 'not-a-uuid', taskRows })).status).toBe(400)
     expect((await post('/host-api/sessions/start', { taskId: 'task-1', message: 'hi', runtimeId: '../x', taskRows })).status).toBe(400)
     expect(leaderRowsTaken).toEqual([])
+  })
+
+  it('a send takes the leader\'s rows of its task before its lines are queued; the runner never sees them', async () => {
+    const rows = [{ claudeSessionId: OWN_SID, taskId: 'task-1', archived: false }, { claudeSessionId: 'old-1', taskId: 'task-1', archived: true }]
+    const body = { sessionId: OWN_SID, taskId: 'task-1', message: '', queued: [{ id: 'qm-back', message: 'go on' }], taskRows: rows, taskRowsAt: 78 }
+    let queuedWhenTaken = -1
+    leaderRowsSeen = () => { queuedWhenTaken = emitted.length }
+    expect((await post('/host-api/sessions/send', body)).body).toEqual({ ok: true })
+    expect(queuedWhenTaken).toBe(0)
+    expect(leaderRowsTaken).toEqual([rows])
+    expect(emitted.map((e) => e.name)).toEqual(['enqueue', 'session:send'])
+    expect(emitted[1]!.data).not.toHaveProperty('taskRows')
+    expect(emitted[1]!.data).not.toHaveProperty('taskRowsAt')
+    // Rows the store could not take: no line is queued under a row that may call the session replaced.
+    emitted.length = 0
+    leaderRowsFail = true
+    expect((await post('/host-api/sessions/send', body)).body).toMatchObject({ ok: false })
+    expect(emitted).toEqual([])
   })
 
   it('a start with no rows takes none; one whose rows the store could not take is still judged here', async () => {
