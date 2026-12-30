@@ -133,7 +133,8 @@ export function withRecords(t: OrgThread, w: RecordsWrite): OrgThread {
   const closes = !w.moves && !!t.closed && t.closed.by !== 'human' && t.closed.at !== w.was?.closed?.at;
   const named = (q: RequestRead): boolean => q.his.some((id) => w.line?.reqs?.includes(byId.get(id)!.req ?? 0));
   const about = w.moves ? [] : closes ? [...requests] : requests.filter((q) => named(q) || q.replies.some((id) => words.has(id)) || q.his.some((id) => answers.has(id)));
-  if (!w.moves && !about.length && t.by !== 'human' && (w.line || (w.was ? w.was.state !== t.state : t.by !== undefined))) {
+  // A decision that ended by its own item (a letter withdrawn, a choice made on a Board) is no word of the agent's.
+  if (!w.moves && !about.length && t.by !== 'human' && (w.line || (w.was ? w.was.state !== t.state && w.was.state !== 'needs' : t.by !== undefined))) {
     const last = msgs.filter((m) => !unreadByNode(m)).at(-1)?.id, going = requests.find((q) => last !== undefined && q.his.includes(last)) ?? requests.at(-1);
     if (going) about.push(going);
   }
