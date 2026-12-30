@@ -17,6 +17,7 @@ import { optionNamedBy } from '../../../../src/core/ask-options';
 import { sameEnd } from '../../../../src/core/org/one-reply';
 import { choicesOf, type AskChoice } from '../../../../src/core/org/thread-ask-choices';
 import { changedPicks, repickAt, type Chose, type RepickThread } from '../../../../src/core/org/thread-repick';
+import { isDecisionAck } from '../../../../src/core/org/decision-ack';
 import { answeredAsk } from '../../../../src/core/org/same-question';
 import type { OnQuestion } from '../../../../src/core/org/thread-message-types';
 import { answeredByHim, type ThreadReply } from '../../../../src/core/org/thread-requests';
@@ -134,8 +135,15 @@ export function withDecidedQuestions<B extends CardBoxes<OrgThreadMessage>>(boxe
   };
   const asked = [t.opener as Keeps | undefined, ...(t.messages as Keeps[])].flatMap((m) => (m?.replies ?? []).flatMap((r): Asked[] => (
     (r.kind === 'ask' || r.voidWhy) && (r.ask?.trim() || r.voidWhy || choicesOf(r).length) && !asksNow(r, m?.replies ?? [], t) ? [{ ask: (r.ask ?? '').replace(/\s+/g, ' ').trim(), text: r.text, ...(m === t.opener ? { first: true as const } : {}), ...(standsIn(bare(r.text), bare(otherwise(r, m?.replies ?? [])?.text ?? '')) ? { within: true as const } : {}), words: flat(ownPart(r.text)), at: r.at, ...(m?.id ? { under: m.id } : {}), ...(r.voidWhy ? { over: `${r.kind === 'ask' ? REASON : NO_LONGER_ASKED}: ${r.voidWhy}` } : {}), ...(r.kind !== 'ask' || otherwise(r, m?.replies ?? []) ? {} : ((how) => ({ chose: choseOn(r, m?.replies ?? [], t, m === t.opener ? 'opener' : m!.id!, how), ...answers(r, m?.replies ?? [], how) }))(endedOf(t, r.id ?? (r.from === 'opener' ? m?.id : undefined), r)?.how)) }] : [])));
-  if (!asked.length) return boxes;
   type Box = B['open'][number];
+  // A pick he changed is no message beside the one that took its place: the options say which stands. Nor are the fixed words of an Acknowledge, which its question says (decision-ack.ts).
+  const over = new Set([...changedPicks(t as RepickThread), ...t.messages.flatMap((m) => (isDecisionAck(m.text) ? [m.id] : []))]);
+  const stands = (b: Box): Box[] => {
+    const messages = b.messages.filter((m) => !over.has(m.id));
+    return messages.length === b.messages.length ? [b] : messages.length || b.text || b.more?.length || b.live || b.kind === 'decision' ? [{ ...b, messages, asked: messages[0]?.at ?? b.asked }] : [];
+  };
+  if (over.size) boxes = { ...boxes, open: boxes.open.flatMap(stands), earlier: boxes.earlier.flatMap(stands) };
+  if (!asked.length) return boxes;
   // Its words, and where they stand: under the message they answer; on a box of the node's words alone, by when they were said.
   const of = <X extends { text?: string; at: string; decided?: string; chose?: Asked['chose']; answered?: Asked['answered']; over?: string }>(x: X, b: Box): X => {
     const words = flat(ownPart(x.text ?? ''));
@@ -151,13 +159,6 @@ export function withDecidedQuestions<B extends CardBoxes<OrgThreadMessage>>(boxe
     const more = b.more?.filter((r) => !asked.some((a) => a.within && a.words === flat(ownPart(r.text)))).map((r) => of(r, b));
     return more && (more.length !== b.more!.length || more.some((r, i) => r !== b.more![i])) ? { ...own, more } : own;
   };
-  // A pick he changed is no message beside the one that took its place: the options say which stands.
-  const over = changedPicks(t as RepickThread);
-  const stands = (b: Box): Box[] => {
-    const messages = b.messages.filter((m) => !over.has(m.id));
-    return messages.length === b.messages.length ? [b] : messages.length || b.text || b.more?.length || b.kind === 'decision' ? [{ ...b, messages, asked: messages[0]?.at ?? b.asked }] : [];
-  };
-  if (over.size) boxes = { ...boxes, open: boxes.open.flatMap(stands), earlier: boxes.earlier.flatMap(stands) };
   const [open, earlier] = [boxes.open.map(one), boxes.earlier.map(one)];
   const decision = boxes.decision && one(boxes.decision as Box);
   const said = decision === boxes.decision && open.every((b, i) => b === boxes.open[i]) && earlier.every((b, i) => b === boxes.earlier[i]) ? boxes : { ...boxes, open, earlier, ...(decision ? { decision } : {}) };

@@ -7,6 +7,7 @@
  * it, in the card of its question, where it is drawn once, under the options (RequestCard.tsx). His words are never compared. Pure.
  */
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
+import { isDecisionAck } from '../../../../src/core/org/decision-ack';
 import { answeredAsk } from '../../../../src/core/org/same-question';
 import { waysRead } from '../../../../src/core/org/thread-repick';
 import { answeredByHim, isTold, type ThreadReply } from '../../../../src/core/org/thread-requests';
@@ -22,7 +23,7 @@ type Said = OrgThreadMessage & { answers?: { ask_id: string }; took?: { askId?: 
 
 const READ = new WeakMap<object, ReadonlyMap<ThreadReply, OrgThreadMessage[]>>();
 
-/** His messages that answered each question put to him on `t`, the one that ended it first. One he took back is none. */
+/** His messages that answered each question put to him on `t`, the one that ended it first. One he took back is none, and an Acknowledge answers nothing (decision-ack.ts). */
 export function answersIn(t: Pick<OrgThread, 'opener' | 'messages'>): ReadonlyMap<ThreadReply, OrgThreadMessage[]> {
   const had = READ.get(t);
   if (had) return had;
@@ -30,7 +31,7 @@ export function answersIn(t: Pick<OrgThread, 'opener' | 'messages'>): ReadonlyMa
   const out = new Map<ThreadReply, OrgThreadMessage[]>();
   const newest = (of: ThreadReply[]): ThreadReply | undefined => of.reduce<ThreadReply | undefined>((a, b) => (!a || b.at >= a.at ? b : a), undefined);
   if (asks.length) for (const m of t.messages as readonly Said[]) {
-    if (m.delivery?.withdrawn) continue;
+    if (m.delivery?.withdrawn || isDecisionAck(m.text)) continue;
     const id = answeredAsk(m), ended = newest(asks.filter((r) => answeredByHim(r) && r.acted!.at === m.at));
     // One id may be asked again later: his words are for the asking he had before him.
     const r = ended ?? (id ? newest(asks.filter((x) => x.askId === id && x.at <= m.at)) : undefined);

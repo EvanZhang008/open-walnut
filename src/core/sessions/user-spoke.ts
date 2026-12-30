@@ -16,6 +16,7 @@ import { cutQuote } from './user-words-readback.js';
 import type { Task } from '../types.js';
 import type { StatusReport } from '../user-status.js';
 import { foldOf } from '../same-ask.js';
+import { isDecisionAck } from '../org/decision-ack.js';
 
 /** One message the user wrote in the task. */
 export interface SpokenWord { at: string; text: string }
@@ -215,17 +216,20 @@ export function userSaidLine(said: UserSaid | undefined): string {
     : `The user's last words there (before it asked): ${quoteWords(said.words)}.`;
 }
 
+/** Of `words`, those he said: his Acknowledge of a decision (org/decision-ack.ts) approves nothing, so it is never his word for a step. Pure. */
+const saidWords = (words: SpokenWord[]): SpokenWord[] => words.filter((w) => !isDecisionAck(w.text));
+
 /** Every message the user wrote in `task`: its chat (user-asks.ts), or an Org node's Threads. Never throws. */
 export async function userWordsIn(task: Pick<Task, 'id' | 'org_role' | 'plugin_only'>): Promise<SpokenWord[]> {
   try {
     if (task.org_role === 'main' || task.org_role === 'lead') {
       const { readThreads } = await import('../org/threads-store.js');
       const file = await readThreads(task.id);
-      return file.threads.flatMap((t) => t.messages.map((m) => ({ at: m.at, text: m.text })));
+      return saidWords(file.threads.flatMap((t) => t.messages.map((m) => ({ at: m.at, text: m.text }))));
     }
     const { readUserAsks, filesUserAsks } = await import('./user-asks.js');
     if (!filesUserAsks(task)) return [];
-    return (await readUserAsks(task.id)).asks.map((a) => ({ at: a.at, text: a.text }));
+    return saidWords((await readUserAsks(task.id)).asks.map((a) => ({ at: a.at, text: a.text })));
   } catch {
     return [];
   }
@@ -431,7 +435,7 @@ async function userOwnWordsIn(task: Pick<Task, 'id' | 'org_role' | 'plugin_only'
   if (!isOrgNode(task)) return userWordsIn(task);
   try {
     const { readThreads } = await import('../org/threads-store.js');
-    return (await readThreads(task.id)).threads.flatMap((t) => t.messages.filter((m) => m.via !== 'import').map((m) => ({ at: m.at, text: m.text })));
+    return saidWords((await readThreads(task.id)).threads.flatMap((t) => t.messages.filter((m) => m.via !== 'import').map((m) => ({ at: m.at, text: m.text }))));
   } catch {
     return [];
   }
@@ -441,8 +445,8 @@ async function userOwnWordsIn(task: Pick<Task, 'id' | 'org_role' | 'plugin_only'
 async function linkedThreadWords(nodeId: string, taskId: string): Promise<SpokenWord[]> {
   try {
     const { readThreads } = await import('../org/threads-store.js');
-    return (await readThreads(nodeId)).threads.filter((t) => (t.tasks ?? []).includes(taskId))
-      .flatMap((t) => t.messages.filter((m) => m.via !== 'import').map((m) => ({ at: m.at, text: m.text })));
+    return saidWords((await readThreads(nodeId)).threads.filter((t) => (t.tasks ?? []).includes(taskId))
+      .flatMap((t) => t.messages.filter((m) => m.via !== 'import').map((m) => ({ at: m.at, text: m.text }))));
   } catch {
     return [];
   }

@@ -14,6 +14,7 @@
  */
 import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
 import { clipTo as clip } from './thread-answer-max.js';
+import { DECISION_ACK_OUTCOME, isDecisionAck } from './decision-ack.js';
 import type { HisHeldWords } from './held-his-words.js';
 import { heldThreadId, holdsHeld, openHeldThread, type HeldOutcome } from './held-thread-model.js';
 import { BOARD_CHOICE_REF } from './held-marks.js';
@@ -97,12 +98,13 @@ export function choiceOutcome(answer: { over?: true; drewTo?: string; option: st
   const agent = answer.option ? answer.by : answer.text_by;
   const name = answer.option ? answer.by_name : answer.text_by_name;
   if (agent && agent !== 'human') return { kind: 'for_him', words: `Answered for you by ${name || 'another task'}: ${said || 'an answer'}`, ...asks };
+  if (!answer.option && isDecisionAck(answer.text)) return { kind: 'his', ack: true, words: DECISION_ACK_OUTCOME, ...asks };
   return { kind: 'his', words: `You answered: ${said || 'an answer'}`, ...(answer.option ? { pick: { id: answer.option, label: answer.label || answer.option } } : {}), ...(answer.option && answer.drewTo ? { drewTo: answer.drewTo } : {}), ...asks };
 }
 
 /** The user's own words as the whole answer of a choice (no option picked), or undefined: his message on its thread (held-his-words.ts). Pure. */
 export function choiceHisWords(board: string, id: string, answer: { option: string; at: string; text?: string; text_at?: string; text_by?: string; images?: string[] }, picturePath: (name: string) => string): HisHeldWords | undefined {
-  if (answer.option || (!answer.text?.trim() && !answer.images?.length) || (answer.text_by && answer.text_by !== 'human')) return undefined;
+  if (answer.option || (!answer.text?.trim() && !answer.images?.length) || (answer.text_by && answer.text_by !== 'human') || isDecisionAck(answer.text)) return undefined;
   const at = answer.text_at ?? answer.at;
   return { text: answer.text ?? '', at, key: choiceWordsKey(board, id, at), ...(answer.images?.length ? { images: answer.images.map(picturePath) } : {}) };
 }

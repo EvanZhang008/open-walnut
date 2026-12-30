@@ -47,6 +47,10 @@ import { usePickChange } from './pick-change';
 import { decidesHere } from '@open-walnut/thread-view';
 import { forgetBegun, hadTo, noteBegun } from './words-begun';
 import { AskOptions } from './ask-options';
+import { UNDONE, afterGrace, undoAck } from './ack-grace';
+import { useAckUndoToast } from './ack-undo-toast';
+import { DecisionAckKey } from './decision-ack-key';
+import { DECISION_ACK_TEXT, isDecisionAck } from '../../../../src/core/org/decision-ack';
 import { answerMessage, formOptions, inlineShape, type AskOption } from './org-ask-form';
 import type { OrgAlertView } from './org-channels-model';
 import '@/styles/inline-answer.css';
@@ -55,7 +59,7 @@ import { shownOptionLabel } from '@/components/common/option-label';
 import { LoadingState } from '@/components/common/EmptyState';
 
 /** Where an answer failed: the reason (the words and pictures stay in the box's own draft). */
-export interface AnswerFailure { message: string; /** What failed: an answer (default), or the row's snooze, which the row says itself. */ of?: 'answer' | 'snooze' }
+export interface AnswerFailure { message: string; /** What failed: an answer (default), or the row's snooze, which the row says itself. */ of?: 'answer' | 'snooze'; /** He took his Acknowledge back before it went (ack-grace.ts): the ask is back, and nothing failed. */ undone?: true }
 /** Settles an answer sent from a row: no argument once it was taken, a failure to bring the row back. */
 export type AnswerSettle = (failure?: AnswerFailure) => void;
 
@@ -150,20 +154,39 @@ function settled(run: (settle: AnswerSettle) => void, settle: AnswerSettle): Pro
   return new Promise((resolve) => run((failure) => { settle(failure); resolve(!failure); }));
 }
 
+/** How an answer of the ask goes, his Acknowledge (`acks`) once its Undo is over. `told` tells the place he answered, at his press: the card greys (`greys`) with the Undo on it, or it leaves and the Undo is a toast's. `waits` names it till it went. */
+function useAskAck({ alert, greys, threadId }: { alert: OrgAlertView; greys?: boolean; threadId?: string }): { waits: string; send: (acks: boolean, go: (settle: AnswerSettle) => void, told: () => AnswerSettle) => Promise<boolean> } {
+  const card = useContext(AnswerCard)?.id ?? threadId, names = [card, alert.itemId].filter((x): x is string => !!x), keys = names.length ? names : [alert.taskId];
+  // Greyed here by his press, the card's own label has the Undo; the same ask drawn anywhere else says it itself.
+  const held = useChoiceHeld(card ?? ''), offer = useAckUndoToast();
+  return { waits: held ? '' : keys[0]!, send: (acks, go, told) => {
+    // Another answer of his takes the place of an Acknowledge that has not gone yet.
+    if (!acks) { for (const k of keys) undoAck(k); return settled(go, told()); }
+    const sent = settled((settle) => void afterGrace(keys, async () => go(settle)).then((r) => { if (r === UNDONE) settle({ message: '', undone: true }); }), told());
+    if (!greys) offer(keys[0]!);
+    return sent;
+  } };
+}
+/** It can be acknowledged while it waits on him: not one he answered, greyed or kept as he left it. */
+const useAskWaits = (): boolean => { const held = useContext(AnswerHoldHeight), decided = useContext(DecidedPick); return !held && !decided; };
+
 const Failed = ({ failure }: { failure: AnswerFailure | undefined }) =>
-  failure ? <div className="org-answer-error" role="alert" data-testid="org-answer-error">{failure.message}</div> : null;
+  failure && !failure.undone ? <div className="org-answer-error" role="alert" data-testid="org-answer-error">{failure.message}</div> : null;
 
 interface FormProps {
   alert: OrgAlertView;
   /** The last try at this ask failed: its reason and the words to put back. */
   failure: AnswerFailure | undefined;
+  /** The card around it greys at his answer and has the Undo (CardLeave.greys). */
+  greys: boolean;
   /** The answer goes now: the row goes with it (the page answers the click before the server
    *  does); settle it with the server's answer. `said` is what the answer says (a pick's label, the
    *  words), for a card that keeps it in sight once answered (actions/ask-pages.ts). */
   onSend: (said?: string, drewTo?: string) => AnswerSettle;
 }
 
-function LetterAnswer({ alert, failure, onSend, onWords }: FormProps & { onWords: () => void }) {
+function LetterAnswer({ alert, failure, greys, onSend, onWords }: FormProps & { onWords: () => void }) {
+  const ack = useAskAck({ alert, greys }), waitsOnHim = useAskWaits();
   const drewTo = useDrewTo();
   const onCard = useContext(AnswerCard)?.id;
   const snap = useSyncExternalStore(subscribeLetters, getLetterSnapshot, getLetterSnapshot);
@@ -190,18 +213,21 @@ function LetterAnswer({ alert, failure, onSend, onWords }: FormProps & { onWords
   // Words written back answer the letter as a pick does (the server's one rule, awaitsUserDecision).
   const replyWords: WordsSend = (text, images) => {
     if (!text.trim()) return kept;
-    const draft = `draft:letter-reply:${letter.id}`, had = drewTo(draft);
-    return settled((settle) => humanReplyToLetter(letter.id, text, images, { drewTo: had, thread: onCard }).then((result) => {
-      forgetBegun(draft);
+    const acks = isDecisionAck(text), draft = `draft:letter-reply:${letter.id}`, had = drewTo(acks ? undefined : draft);
+    const go = (settle: AnswerSettle) => void humanReplyToLetter(letter.id, text, images, { drewTo: had, thread: onCard }).then((result) => {
+      if (!acks) forgetBegun(draft);
       if (result.letter) patchLetter(letter.id, { answered: result.letter.answered, read: true });
       log.info('org-page', 'org alert answered', { taskId: alert.taskId, shape: 'letter-reply', letterId: letter.id, images: images?.length ?? 0 });
       settle();
     }, (err: unknown) => {
       log.warn('org-page', 'org alert reply failed', { taskId: alert.taskId, letterId: letter.id, error: String(err) });
-      settle({ message: 'Not sent. Try again.' });
-    }), onSend(text, had));
+      // Answered somewhere else before it went: that answer stands, and nothing is left to close.
+      if (acks && (err as { status?: number }).status === 409) settle();
+      else settle({ message: 'Not sent. Try again.' });
+    });
+    return ack.send(acks, go, () => onSend(text, had));
   };
-  const pick = (actionId: string, words: string, images?: ImageAttachment[]) => settled((settle) => { answerLetter(letter.id, actionId, words.trim() || undefined, images, { drewTo: drewTo(), thread: onCard }).then((result) => {
+  const pick = (actionId: string, words: string, images?: ImageAttachment[]) => ack.send(false, (settle) => { answerLetter(letter.id, actionId, words.trim() || undefined, images, { drewTo: drewTo(), thread: onCard }).then((result) => {
       if (result.letter) patchLetter(letter.id, { answered: result.letter.answered, read: true });
       log.info('org-page', 'org alert answered', { taskId: alert.taskId, shape: 'letter', letterId: letter.id, actionId, delivery: result.delivery });
       settle();
@@ -211,7 +237,7 @@ function LetterAnswer({ alert, failure, onSend, onWords }: FormProps & { onWords
       // Answered somewhere else: nothing is left to answer here, but what he wrote with it went nowhere.
       if (status === 409) settle(words.trim() || images?.length ? { message: 'Already answered elsewhere. Your words are still here.' } : undefined);
       else settle({ message: 'Not sent. Try again.' });
-    }); }, onSend(letter.actions?.find((a) => a.id === actionId)?.label, drewTo()));
+    }); }, () => onSend(letter.actions?.find((a) => a.id === actionId)?.label, drewTo()));
   return (
     <>
       <AskOptions
@@ -221,6 +247,7 @@ function LetterAnswer({ alert, failure, onSend, onWords }: FormProps & { onWords
         onPick={pick}
       />
       <ReplyField placeholder="Reply…" onSend={replyWords} taskId={alert.taskId} draftKey={`draft:letter-reply:${letter.id}`} />
+      <DecisionAckKey waits={ack.waits} onAck={waitsOnHim ? () => void replyWords(DECISION_ACK_TEXT) : null} />
       <Failed failure={failure} />
     </>
   );
@@ -267,8 +294,8 @@ export function ApprovalReply({ sessionId, summary, onSent }: { sessionId: strin
 
 export interface ChoiceFound { owner: string; id: string; title: string; options: Array<{ value: string; label: string }>; recommended?: string }
 
-function ChoiceAnswer({ alert, failure, onSend, onWords, known }: FormProps & { onWords: () => void; known?: ChoiceFound }) {
-  const drewTo = useDrewTo();
+function ChoiceAnswer({ alert, failure, greys, onSend, onWords, known }: FormProps & { onWords: () => void; known?: ChoiceFound }) {
+  const drewTo = useDrewTo(), ack = useAskAck({ alert, greys }), waitsOnHim = useAskWaits();
   const onCard = useContext(AnswerCard)?.id;
   const [found, setFound] = useState<ChoiceFound | null | undefined>(known);
   useEffect(() => {
@@ -291,18 +318,21 @@ function ChoiceAnswer({ alert, failure, onSend, onWords, known }: FormProps & { 
     // A choice's words are its answer: a picture goes with words, never alone ('' clears the words).
     if (images?.length && !body.option && !body.text) { onSend()({ message: 'Add a few words to go with the picture.' }); return kept; }
     // Words of his own read what stood before him as he began them, a press what stands now (words-begun.ts).
-    const draft = `draft:choice-reply:${found.owner}:${found.id}`, had = drewTo(body.option ? undefined : draft);
+    const acks = isDecisionAck(body.text), draft = `draft:choice-reply:${found.owner}:${found.id}`, had = drewTo(body.option || acks ? undefined : draft);
     // Pictures go up over HTTP first; the answer carries their names (api/kept-writes.ts).
-    return settled((settle) => keepWrite({ method: 'PUT', path: `/api/v1/tasks/${encodeURIComponent(found.owner)}/board/choices/${encodeURIComponent(found.id)}`, body: { ...body, ...(had ? { threadDrewTo: had } : {}) }, judged: true, ...(images?.length ? { pictures: images } : {}), drafts: [draft], ...(onCard ? { thread: onCard } : {}) }).then(() => {
-      if (!body.option) forgetBegun(draft);
+    const go = (settle: AnswerSettle) => void keepWrite({ method: 'PUT', path: `/api/v1/tasks/${encodeURIComponent(found.owner)}/board/choices/${encodeURIComponent(found.id)}`, body: { ...body, ...(had ? { threadDrewTo: had } : {}) }, judged: true, ...(images?.length ? { pictures: images } : {}), ...(acks ? {} : { drafts: [draft] }), ...(onCard ? { thread: onCard } : {}) }).then(() => {
+      if (!body.option && !acks) forgetBegun(draft);
       log.info('org-page', 'org alert answered', { taskId: alert.taskId, shape: 'choice', owner: found.owner, choiceId: found.id, option: body.option ?? '' });
       settle();
     }, (err: unknown) => {
       log.warn('org-page', 'org alert answer failed', { taskId: alert.taskId, shape: 'choice', error: String(err) });
+      // Answered somewhere else before it went: that answer stands.
+      if (acks && (err as { status?: number }).status === 409) { settle(); return; }
       // A replica answers 501 to every Board write.
       const message = (err as { status?: number }).status === 501 ? 'Boards are read only here. Answer it from the main Walnut.' : 'Not saved. Try again.';
       settle({ message });
-    }), onSend(found.options.find((o) => o.value === body.option)?.label ?? body.text, had));
+    });
+    return ack.send(acks, go, () => onSend(found.options.find((o) => o.value === body.option)?.label ?? body.text, had));
   };
   const words = (
     <WordsField placeholder="Reply…" draftKey={`draft:choice-reply:${found.owner}:${found.id}`} onSend={(t, images) => answer({ text: t }, images)} taskId={alert.taskId} />
@@ -314,29 +344,32 @@ function ChoiceAnswer({ alert, failure, onSend, onWords, known }: FormProps & { 
       )}
       {/* A choice with no options is answered in words, on its Board all the same. */}
       {words}
+      <DecisionAckKey waits={ack.waits} onAck={waitsOnHim ? () => void answer({ text: DECISION_ACK_TEXT }) : null} />
       <Failed failure={failure} />
     </>
   );
 }
 
 /** The ask's own form (user_status.askForm), or its words: one message into the task's session. */
-function SessionAnswer({ alert, failure, onSend, sessionId, summary, shape, threadId }: FormProps & {
+function SessionAnswer({ alert, failure, greys, onSend, sessionId, summary, shape, threadId }: FormProps & {
   sessionId: string | null; summary: string; shape: 'yes_no' | 'single' | 'multi' | 'text';
   /** Answered on the thread that holds the ask: the answer is filed under it. */
   threadId?: string;
 }) {
   const { send } = useSessionSend(sessionId);
+  const ack = useAskAck({ alert, greys, ...(threadId ? { threadId } : {}) }), waitsOnHim = useAskWaits();
   const fields = useContext(AnswerFieldsContext);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   // A failed session: its probe says so, or the task's status names the failure as its ask.
   const failed = alert.kind === 'error' || alert.source === 'error';
   if (!sessionId) return <div className="org-answer-note">It has no session to answer. Open it to start one.</div>;
-  const reply = (text: string, images?: ImageAttachment[], said?: string, pick?: string): Promise<boolean> => settled((settle) => {
-    void send(sessionId, text, images, threadId ? { threadId, ...(alert.itemId ? { threadPress: { ask: alert.itemId, ...(pick === undefined ? {} : { pick }) } } : {}) } : alert.hold ? { threadPress: { ask: alert.hold } } : undefined).catch(() => false).then((ok) => {
+  const reply = (text: string, images?: ImageAttachment[], said?: string, pick?: string): Promise<boolean> => {
+    const go = (settle: AnswerSettle) => void send(sessionId, text, images, threadId ? { threadId, ...(alert.itemId ? { threadPress: { ask: alert.itemId, ...(pick === undefined ? {} : { pick }) } } : {}) } : alert.hold ? { threadPress: { ask: alert.hold } } : undefined).catch(() => false).then((ok) => {
       log.info('org-page', 'org alert answered', { taskId: alert.taskId, shape, sessionId, ok, images: images?.length ?? 0 });
       settle(ok ? undefined : { message: 'Not sent. Try again.' });
     });
-  }, onSend(said));
+    return ack.send(isDecisionAck(text), go, () => onSend(said));
+  };
   const retry = () => {
     const settle = onSend('Retry');
     retrySession(sessionId).then((result) => {
@@ -391,6 +424,7 @@ function SessionAnswer({ alert, failure, onSend, sessionId, summary, shape, thre
       )}
       {/* What he chose here is told from his own words by the thread's options alone, and these name none of theirs: nothing is said as typed. */}
       {failed || shape === 'yes_no' || shape === 'multi' ? <AnswerThread.Provider value={null}>{words}</AnswerThread.Provider> : words}
+      {!failed && <DecisionAckKey waits={ack.waits} onAck={waitsOnHim ? () => void reply(answerMessage(alert.form, summary, { words: DECISION_ACK_TEXT }), undefined, DECISION_ACK_TEXT) : null} />}
       <Failed failure={failure} />
     </>
   );
@@ -398,7 +432,7 @@ function SessionAnswer({ alert, failure, onSend, sessionId, summary, shape, thre
 
 /** The ask's answer, in its row. `onAnswer` hides the row the moment an answer goes and returns how
  *  to settle it; `failure` (the last try failed) shows the reason with the form. */
-export function OrgInlineAnswer({ alert, task, summary, onAnswer, failure, sessionId: askingSession, threadId, choice }: {
+export function OrgInlineAnswer({ alert, task, summary, onAnswer, failure, sessionId: askingSession, threadId, choice, greys = false }: {
   alert: OrgAlertView;
   task: Task | undefined;
   summary: string;
@@ -410,6 +444,8 @@ export function OrgInlineAnswer({ alert, task, summary, onAnswer, failure, sessi
   threadId?: string;
   /** The Board choice a thread holds (core/org/choice-thread-model.ts): answered by its own ids. */
   choice?: ChoiceFound;
+  /** The card around it greys at his answer and has the Undo of his Acknowledge (CardLeave.greys). */
+  greys?: boolean;
 }) {
   // A letter or a choice this browser cannot find takes the words form instead.
   const [wordsOnly, setWordsOnly] = useState(false);
@@ -439,11 +475,11 @@ export function OrgInlineAnswer({ alert, task, summary, onAnswer, failure, sessi
           }} />
         )}
       </>) : shape === 'letter' ? (
-        <LetterAnswer alert={alert} failure={failure} onSend={send} onWords={toWords} />
+        <LetterAnswer alert={alert} failure={failure} greys={greys} onSend={send} onWords={toWords} />
       ) : shape === 'choice' ? (
-        <ChoiceAnswer alert={alert} failure={failure} onSend={send} onWords={toWords} {...(choice ? { known: choice } : {})} />
+        <ChoiceAnswer alert={alert} failure={failure} greys={greys} onSend={send} onWords={toWords} {...(choice ? { known: choice } : {})} />
       ) : (
-        <SessionAnswer alert={alert} failure={failure} onSend={send} sessionId={sessionId} summary={summary} shape={shape === 'prompt' ? 'text' : shape} {...(threadId ? { threadId } : {})} />
+        <SessionAnswer alert={alert} failure={failure} greys={greys} onSend={send} sessionId={sessionId} summary={summary} shape={shape === 'prompt' ? 'text' : shape} {...(threadId ? { threadId } : {})} />
       )}
     </div>
     </AnswerFieldsContext.Provider>

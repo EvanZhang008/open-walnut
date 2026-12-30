@@ -4,9 +4,10 @@
  * "You answered: ..."), or that he answered in words of his own (`how: 'reply'`, `ended`). THE one writer of both (tests/core/org/thread-picked-guard.test.ts): his press and his
  * words on a decision (thread-requests-write.ts), a letter or Board choice he answered (held-thread-model.ts), another
  * pick after it, and one he took back before it went (thread-take-back.ts). No pick is kept where he answered in words of
- * his own, or another task answered for him. Pure.
+ * his own, or another task answered for him. One he acknowledged is closed (`how: 'close'`, `ended`), with neither (decision-ack.ts). Pure.
  */
 import { choicesIn, choicesOf, type Picked } from './thread-ask-choices.js';
+import { isDecisionAck } from './decision-ack.js';
 import { BOARD_CHOICE_REF, holdsHeld, liveHeld, markOf, type HeldKind } from './held-marks.js';
 import { decisionNamedIn, decisionReply, hisOwnMessage, mayAnswer, personsReply } from './thread-answer-facts.js';
 import { optionOf, pickOf, type RepickThread } from './thread-repick.js';
@@ -23,6 +24,14 @@ export function choseOn(r: ThreadReply, at: string, pick: Picked | undefined, hi
   return { ...r, acted: pick || !his ? { at, how: 'choice', ...(pick ? { pick: { ...(pick.id ? { id: pick.id } : {}), label: pick.label } } : {}) } : { at, how: 'reply', ended: true } };
 }
 
+/**
+ * The asking message `r`, closed by his Acknowledge at `at`: he picked nothing and said nothing. `close` is an act every release
+ * knows and ends the question by; `ended` with it says he did it on that very question, which a close of its card never writes.
+ */
+export const ackedOn = (r: ThreadReply, at: string): ThreadReply => ({ ...r, acted: { at, how: 'close', ended: true } });
+/** `r` ended by his Acknowledge of it. Pure. */
+export const ackedWithoutPick = (r: { acted?: { how?: string; ended?: true } }): boolean => r.acted?.how === 'close' && !!r.acted.ended;
+
 /** The choice of `r` with this label. */
 const labelled = (r: ThreadReply, label: string | undefined): Picked | undefined => (label === undefined ? undefined : choicesOf(r).find((c) => c.label === label));
 
@@ -34,7 +43,7 @@ export const pickedIn = (r: ThreadReply, m: Pick<ThreadMessage, 'text' | 'delive
   (personsReply(m) ? labelled(r, optionOf(m, choicesOf(r).map((c) => c.label), r.ask)) : undefined);
 
 /** The asking message `r` settled by his message `m`: the choice it names is his pick. */
-export const settledBy = (r: ThreadReply, m: Pick<ThreadMessage, 'at' | 'text' | 'delivery' | 'onQuestion' | 'beside'>): ThreadReply => choseOn(r, m.at, pickedIn(r, m), personsReply(m));
+export const settledBy = (r: ThreadReply, m: Pick<ThreadMessage, 'at' | 'text' | 'delivery' | 'onQuestion' | 'beside'>): ThreadReply => (isDecisionAck(m.text) && personsReply(m) ? ackedOn(r, m.at) : choseOn(r, m.at, pickedIn(r, m), personsReply(m)));
 
 /** `t` with each reply as `f` gives it; `t` itself when none changed. Pure. */
 export const withReplies = (t: OrgThread, f: (r: ThreadReply) => ThreadReply): OrgThread => {
@@ -69,7 +78,7 @@ export function itemBox(t: OrgThread, kind: HeldKind): { re: string; replies: st
 export const itemAsked = (t: OrgThread, r: ThreadReply): HeldKind | undefined => (['letter', 'choice'] as const).find((kind) => liveHeld(t, kind) && itemQuestion(t, kind) === r);
 
 /** How a letter or Board choice ended, as far as its question keeps it: his pick, and what a Board asks there now (`asks`; with no title of its own, its options too, `offers`). A letter has neither. */
-export interface ItemEnd { kind: string; pick?: Picked; asks?: string; offers?: ReadonlyArray<{ value: string; label: string }> }
+export interface ItemEnd { kind: string; pick?: Picked; /** He acknowledged it and picked nothing. */ ack?: true; asks?: string; offers?: ReadonlyArray<{ value: string; label: string }> }
 type Question = Pick<ThreadReply, 'ask' | 'text' | 'choices' | 'options'>;
 
 const plain = (words: string): string => words.replace(/\s+/g, ' ').trim();
@@ -100,7 +109,7 @@ export function pickOn(q: Question, kind: HeldKind, end: Omit<ItemEnd, 'kind'>, 
 export function itemPicked(was: OrgThread, kind: HeldKind, end: ItemEnd, at: string, said?: string): OrgThread {
   const q = itemQuestion(was, kind), post = end.kind === 'his' && bringsItem(was, kind, was.opener) ? was.opener : undefined;
   const t = post ? { ...was, entriesRead: { ...was.entriesRead, opener: post.at } } : was;
-  return q ? withReplies(t, (r) => (r === q ? choseOn(r, at, pickOn(r, kind, { ...end, pick: pickIn(end) }, said), end.kind === 'his') : r)) : t;
+  return q ? withReplies(t, (r) => (r !== q ? r : end.kind === 'his' && end.ack ? ackedOn(r, at) : choseOn(r, at, pickOn(r, kind, { ...end, pick: pickIn(end) }, said), end.kind === 'his'))) : t;
 }
 
 /** The letter or Board choice of `t` ended with no answer of his: its question, left open while the thread stood elsewhere, ends with it as `over` gives it (2026-12-27). Pure. */

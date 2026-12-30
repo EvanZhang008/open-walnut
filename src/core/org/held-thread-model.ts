@@ -65,7 +65,7 @@ type BoardAsks = Pick<ItemEnd, 'asks' | 'offers'>;
 /** How the item ended, as its thread says it. */
 export type HeldOutcome =
   /** He answered it himself: nothing new for him, so the thread closes as known, once no other message on it is his to read and no question of his waits. `pick`: the choice he pressed; none when he wrote back. `asks`, `offers`: what its Board asks there now (choice-thread-model.ts choiceAsks). */
-  | { kind: 'his'; words: string; pick?: Picked; /** Pressed on the thread's card, which went that far (ThreadMessage.drewTo); none: in the inbox or on the Board. */ drewTo?: string } & BoardAsks
+  | { kind: 'his'; words: string; pick?: Picked; /** He acknowledged it and picked nothing (decision-ack.ts). */ ack?: true; /** Pressed on the thread's card, which went that far (ThreadMessage.drewTo); none: in the inbox or on the Board. */ drewTo?: string } & BoardAsks
   /** Someone answered it for him (a lead, a VP, Main, another task): news for him, so it stays as answered. */
   | { kind: 'for_him'; words: string } & BoardAsks
   /** Nobody needs to answer it any more (settled, withdrawn, archived, gone): the thread closes as dropped, on the same terms. `why`: the asker's own reason; none when the item is only gone. */

@@ -267,6 +267,13 @@ walnut-check[data-read]:hover { opacity: 1; }
 .wn-choice-own .wn-reply[disabled] { cursor: default; opacity: .5; }
 .wn-choice-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; font-size: .85em; }
 .wn-choice-status { opacity: .75; }
+.wn-choice-ack {
+  margin-left: auto; padding: 2px 10px; border: 0; border-radius: 999px; background: rgba(128,128,128,.14);
+  color: inherit; font: inherit; line-height: 1.6; cursor: pointer;
+}
+.wn-remind:not([hidden]) ~ .wn-choice-ack { margin-left: 0; }
+.wn-choice-ack:hover, .wn-choice-ack:focus-visible { background: rgba(128,128,128,.24); outline: none; }
+.wn-choice-ack[hidden] { display: none; }
 .wn-choice-status.wn-failed { opacity: 1; }
 walnut-choice[data-answered] { border-color: rgba(128,128,128,.18); }
 
@@ -294,6 +301,8 @@ walnut-choice[data-folded] > :not(.wn-fold-row) { display: none !important; }
   padding: 0 8px; border-radius: 999px; font-size: .85em; font-weight: 600; line-height: 1.6;
   background: rgba(21,128,61,.12); color: var(--wn-done, #15803d);
 }
+/* Closed with nothing chosen: grey, never the green of a pick, and its one word whole. */
+.wn-fold-acked { flex: none; max-width: none; background: rgba(128,128,128,.14); color: inherit; }
 /* Leave room for WebKit's overlay scrollbar so it cannot cover the links. */
 .wn-fold-sum { flex: 1 1 0; min-width: 4em; padding-bottom: 12px; overflow-x: auto; overscroll-behavior-x: contain; opacity: .8; }
 .wn-fold-words { font-style: italic; }

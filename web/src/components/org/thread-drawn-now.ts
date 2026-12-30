@@ -18,6 +18,7 @@ import { hadBefore, handledBy, type HisAct } from '../../../../src/core/org/requ
 import { settledBy, withReplies } from '../../../../src/core/org/thread-picked';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import { choiceReadsRead } from '../../../../src/core/org/reads-nothing';
+import { isDecisionAck } from '../../../../src/core/org/decision-ack';
 
 /**
  * The box of the card his words were typed in (threads_box_input): its ack id, what its Acknowledge
@@ -89,19 +90,22 @@ export function heardOn(t: OrgThread, saved?: OrgThread, words?: string, at: str
   // the whole card, an older answer he had not read was greyed and its thread off the top of the chat until the
   // server answered, and both came back (2026-12-24, QA: the card he chose on jumped 29 to 79 px).
   const pick = !box && t.state === 'needs' && choiceReadsRead();
-  const local = { id: localId(at), at, text: words ?? '', via: 'follow-up' as const, ...(box ? { readsNothing: true as const, ...inRequest(rest, box) } : pick ? { chose: true as const, notLive: true as const, readsNothing: true as const, ...(drewTo ? { drewTo } : {}), ...(t.askId ? { onQuestion: { askId: t.askId, named: true as const } } : {}) } : {}) };
+  // His Acknowledge of it is an act: the question is over and nothing is the node's to answer (threads-model.ts fileMessage).
+  const acks = isDecisionAck(words);
+  const local = { id: localId(at), at, text: words ?? '', via: 'follow-up' as const, ...(acks ? { act: true as const } : {}), ...(box ? { readsNothing: true as const, ...inRequest(rest, box) } : pick ? { chose: true as const, notLive: true as const, readsNothing: true as const, ...(drewTo ? { drewTo } : {}), ...(t.askId ? { onQuestion: { askId: t.askId, named: true as const } } : {}) } : {}) };
   // The record the server answered with is the owner's own: what the list adds (its owner, can_answer_now) stays (thread-row-merge.ts).
   const merged = saved ? withRecord(rest, saved)
-    : !box?.answers && (words?.trim() || box?.pictures) && !filed(rest.messages, words ?? '', at) ? { ...rest, messages: [...rest.messages, local] } : rest;
+    // The fixed words of an Acknowledge are drawn nowhere, and with no number yet they made the message over the question one that waits: the head said WIP.
+    : !box?.answers && !(acks && !box) && (words?.trim() || box?.pictures) && !filed(rest.messages, words ?? '', at) ? { ...rest, messages: [...rest.messages, local] } : rest;
   if (box) { const read = boxFollowUpOn(merged, box.seen, at, shared); return saved ? merged : requestRead(answeredOn(read, box, local), t, local, at); }
-  const heard: OrgThread = merged.state === 'needs' || merged.state === 'answered' || merged.state === 'pending' || merged.state === 'new' ? { ...merged, state: 'working' } : merged;
+  const heard: OrgThread = merged.state === 'needs' || merged.state === 'answered' || merged.state === 'pending' || merged.state === 'new' ? { ...merged, state: !acks ? 'working' : merged.state === 'needs' ? 'answered' : merged.state } : merged;
   // His press on an option, or his words in the decision's own field: every message of its Request is read with it.
-  return pick && !saved && local.text.trim() ? requestRead(heard, t, local, at) : heard;
+  return pick && !acks && !saved && local.text.trim() ? requestRead(heard, t, local, at) : heard;
 }
 
 /** `t` as his words `said` from a message's Reply read it, from his press on: the words stand in that Reply's place, the messages they reply to are read here (foot-sent.ts). */
 export const repliedOn = (t: OrgThread, words: string, at: string, box: HeardBox): OrgThread =>
-  requestRead(answeredOn(t, box, { at, text: words }), t, { at, text: words, via: 'follow-up', ...(box.pictures ? { images: [''] } : {}), ...inRequest(t, box) }, at);
+  requestRead(answeredOn(t, box, { at, text: words }), t, { at, text: words, via: 'follow-up', ...(isDecisionAck(words) ? { act: true } : {}), ...(box.pictures ? { images: [''] } : {}), ...inRequest(t, box) }, at);
 
 /** `t` with the question his answer `said` was given in the field of (HeardBox.answers) over, with that pick or his words, as the server ends it. */
 function answeredOn(t: OrgThread, { re, replies = [], answers }: HeardBox, said: Pick<OrgThreadMessage, 'at' | 'text'>): OrgThread {

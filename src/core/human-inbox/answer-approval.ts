@@ -19,6 +19,7 @@
  * the option is not enough: "all as recommended" does not name the deletes the recommendation
  * holds, and one vague line is exactly how 10-29 went.
  */
+import { isDecisionAck } from '../org/decision-ack.js';
 import type { LetterAction } from './types.js';
 
 export interface RiskyStep { id: string; label: string; re: RegExp }
@@ -120,6 +121,8 @@ export type GuardOption = Pick<LetterAction, 'label'> & { recommended?: boolean 
  * characters, and they never pick by themselves. Pure.
  */
 export function wordsAnswer(words: string, action?: GuardOption, verified = false): { ok: boolean; picks: boolean } {
+  // His Acknowledge of a decision (org/decision-ack.ts) says yes to nothing, so nothing is answered with it as his words.
+  if (isDecisionAck(words)) return { ok: false, picks: false };
   if (!verified) return { ok: words.length >= USER_WORDS_MIN, picks: false };
   if (!words || !bare(words)) return { ok: false, picks: false };
   if (isBareYes(words)) return action ? { ok: !!action.recommended, picks: !!action.recommended } : { ok: true, picks: false };

@@ -88,7 +88,7 @@ import { marksAskId } from './ask-id-words.js';
 import { BRANCH_OUT, type PressRef } from './box-ref.js';
 import { isLateFor, withLateMessage } from './thread-late.js';
 import { readsAsPlainReaction, readsAsThanks } from './plain-reaction.js';
-import { ackAnswersOn, ackAsMarks, ackOwedState, ackSeenOf, ownBoxPress, type AckSeen } from './thread-answer-ack.js';
+import { ackAnswersOn, ackAsMarks, ackOwedState, ackSeenOf, ownBoxPress, owesHim, type AckSeen } from './thread-answer-ack.js';
 import { hisLastAt, reachedAt } from './thread-reply-standing.js';
 import { sameDecisionWords } from '../ask-decision.js';
 import crypto from 'node:crypto';
@@ -107,7 +107,7 @@ import { isTold, normalizeRequestFields, numberedHolds, stillHis, validTno, type
 import { asideNow } from './thread-message-fields.js';
 import { unnamedAnswer } from './unnamed-answer.js';
 import { HANDED_TO_MAX } from './thread-handed-on.js';
-import { actMarked, deliveryOpen, heldForHisAct, heldOpen, mayFillHeld, personsReply, resultOfHandOff, rowsOf, waitsForAnswer } from './thread-answer-facts.js';
+import { actMarked, deliveryOpen, heldForHisAct, heldOpen, hisOwnMessage, mayFillHeld, personsReply, resultOfHandOff, rowsOf, waitsForAnswer } from './thread-answer-facts.js';
 import { askMarkId } from './ask-thread-mark.js';
 import { spokeOf } from './same-question.js';
 import { fullAnswer } from './thread-answer-earlier.js';
@@ -165,6 +165,8 @@ export {
   type MatterHome,
 } from './thread-message-types.js';
 import type { ThreadPatch } from './thread-patch-types.js';
+import { isDecisionAck } from './decision-ack.js';
+import { stillAsks } from './ask-alike.js';
 export type { ThreadPatch } from './thread-patch-types.js';
 
 export const THREAD_ASK_MAX = 400;
@@ -1049,7 +1051,10 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   if (inBox && input.fromCard) message.fromCard = input.fromCard;
   // Filed late on a thread closed since (thread-late.ts): kept in its place there, never opening it or a new one.
   const late = (t: OrgThread): boolean => !!input.filedLate && isLateFor(t, input.at, input.filedLate.nodeTurnEnd);
-  if (named?.closed && !named.movedTo && !named.mergedInto && late(named)) {
+  // His Acknowledge of a decision (decision-ack.ts): an act on that question alone. It asks nothing of the node, reads nothing beside it, and opens no closed card.
+  const acks = isDecisionAck(text) && personsReply(input);
+  if (acks) { message.act = true; message.readsNothing = true; }
+  if (named?.closed && !named.movedTo && !named.mergedInto && (acks || late(named))) {
     const next = withLateMessage(named, message);
     return { file: replace(file, next, next.updatedAt), thread: next, message, created: false, duplicate: false };
   }
@@ -1201,7 +1206,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
       const thanks = said.pick === undefined && !images.length && readsAsThanks(text);
       message.onQuestion = { ...(said.waits ? message.onQuestion : {}), ...(said.id ? { askId: said.id } : {}), ...(thanks ? { thanks: true as const } : {}), named: true, ...(said.pick !== undefined ? { pick: said.pick } : {}) };
       // The option alone, on a question no message of the card is asking now, is an act on the one that asked it, as a pick made on any other card is (thread-reply.ts).
-      if (said.id && said.alone && !images.length && !message.answers && (other || taskAsks)) message.answers = { ask_id: said.id };
+      if (said.id && said.alone && !images.length && !message.answers && (acks ? said.waits || stillAsks(target, said.id) : other || taskAsks)) message.answers = { ask_id: said.id };
       const changed = repickedBy(target as RepickThread, said);
       if (changed && !message.repick && (input.writer ?? 'human') === 'human') { message.repick = changed; message.picked = true; }
     }
@@ -1228,6 +1233,8 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
       : keepsDecision ? added
       // He spoke again in it: a thread answered, waiting on him or pending is the node's turn again.
       : { ...added, ...(reopened || target.state === 'answered' || target.state === 'needs' || target.state === 'pending' ? { state: 'working' as ThreadState } : {}) };
+    // Nothing is asked of the node by his Acknowledge: the question is over, and a card with nothing else owed him reads as done.
+    if (acks) next.state = target.state !== 'needs' || keepsDecision ? target.state : owesHim(target, (m) => hisOwnMessage(m as ThreadMessage)) ? 'working' : 'answered';
     // He named this thread himself: that places it, no turn end judges it again.
     if (named) { delete next.forNow; delete next.chatOnly; }
     const filed = next.messages[next.messages.length - 1];
@@ -1455,6 +1462,8 @@ export const mustBeWhole = (words: string): boolean => wordsKey(words).length < 
 
 /** Whether `text` (a message of his) holds his words `words` as a close or merge quotes them. Pure. */
 export const quotesHim = (text: string, words: string | undefined): boolean => {
+  // His Acknowledge of a decision is a press: nothing he said, so nothing to quote as his word.
+  if (isDecisionAck(text)) return false;
   const quote = wordsKey(words ?? '');
   return !!quote && quotes(text, quote);
 };

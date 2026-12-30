@@ -7,7 +7,7 @@ import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { firstWords } from './card-field-target';
 import { besidePick } from './decision-answer';
 import type { Each } from './request-each';
-import { choseWord, REPLIED_WORD } from './stay-words';
+import { ACK_WORD, choseWord, REPLIED_WORD } from './stay-words';
 import { picturesWord } from './stay-words-sent';
 import type { CardBox } from './thread-card-boxes-model';
 import { hisWords } from './thread-card-text';
@@ -28,7 +28,7 @@ export const answeredShort = ({ p, each: { ended } }: Answered): string => { con
 /** What he answered: "Chose On Monday", with the words he sent with it, "Replied: <his words>", or how many pictures where he sent those alone. An answer that did not reach the agent says that in its place. */
 export function answeredLine(t: OrgThread, { p, each: { ended } }: Answered): string {
   if (ended?.lost) return ended.lost;
-  const m = p.answered?.[0], pick = p.chose?.pick ?? ended?.pick, did = pick ? choseWord(pick) : REPLIED_WORD;
+  const m = p.answered?.[0], pick = p.chose?.pick ?? ended?.pick, did = pick ? choseWord(pick) : ended?.acked ? ACK_WORD : REPLIED_WORD;
   const words = m && (firstWords(besidePick(hisWords(m, t), pick), WORDS) || (m.images?.length ? picturesWord(m.images.length) : ''));
   return words ? `${did}: ${words}` : did;
 }

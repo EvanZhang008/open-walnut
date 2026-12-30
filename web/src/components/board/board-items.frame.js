@@ -563,6 +563,13 @@
         this.wnFoot.appendChild(this.wnRemind.trigger);
         this.appendChild(this.wnRemind.panel);
       }
+      // Closes the question with nothing chosen (src/core/org/decision-ack.ts); its Undo stands in its place till it goes.
+      this.wnAckBtn = document.createElement('button');
+      this.wnAckBtn.type = 'button';
+      this.wnAckBtn.className = 'wn-choice-ack';
+      this.wnAckBtn.hidden = true;
+      this.wnFoot.appendChild(this.wnAckBtn);
+      this.wnAckBtn.addEventListener('click', function (e) { e.preventDefault(); if (trusted(e)) self.wnAck(); });
       this.wnOpts.addEventListener('click', function (e) {
         var b = e.target.closest ? e.target.closest('.wn-choice-opt') : null;
         if (!b || !self.wnOpts.contains(b)) return;
@@ -583,10 +590,34 @@
     wnCompose() {
       var now = Date.now();
       if (!this.wnId || (this.wnComposeAt && now - this.wnComposeAt < 400)) return;
+      if (now - this.wnAcking < 600) return; // the second press of a fast double one on Acknowledge
       this.wnComposeAt = now;
       kit.send({
         t: 'wn-board:compose', choice: this.wnId,
         title: this.getAttribute('data-title') || this.wnId, task: this.getAttribute('task') || '',
+      });
+    }
+    /** Acknowledge, or its Undo while the host still holds it (TaskBoardPane.tsx). The second click of a fast double press is no Undo: that key took this one's place. */
+    wnAck() {
+      var self = this;
+      var id = this.wnId;
+      if (!id || !kit.flags.hasData || this.wnSending) return;
+      if (this.wnAcking) {
+        if (Date.now() - this.wnAcking > 600) kit.send({ t: 'wn-board:choice-ack', id: id, undo: true });
+        return;
+      }
+      this.wnAcking = Date.now();
+      this.wnStatus = 'Acknowledged';
+      this.wnFailed = false;
+      this.wnRender();
+      kit.request({ t: 'wn-board:choice-ack', id: id }, function (ack) {
+        self.wnAcking = 0;
+        // Closed under the user's eyes: it stays open until the board is rewritten.
+        self.wnKeepOpen = !!ack.ok && !ack.undone;
+        self.wnStatus = ack.ok ? (ack.undone ? '' : 'Acknowledged') : ack.error || 'Not sent';
+        self.wnFailed = !ack.ok;
+        if (ack.ok && !ack.undone && ack.choice) state.choices[id] = ack.choice;
+        kit.renderAll();
       });
     }
     wnPick(value) {
@@ -654,10 +685,17 @@
       }
 
       // The words, beside the pick or instead of it (the user's, or an agent's that says so).
-      var words = answer && answer.text ? String(answer.text) : '';
+      var acking = !!this.wnAcking && !answer;
+      var words = acking ? kit.flags.ackSays : answer && answer.text ? String(answer.text) : '';
       var pickBy = answer ? agentName(answer.by, answer.by_name) : '';
       var wordsBy = answer ? agentName(answer.text_by, answer.text_by_name) : '';
-      kit.setHtml(this.wnWords, words
+      // Acknowledged with nothing chosen (src/core/org/decision-ack.ts): the pane says so in a sentence of its own, none of his words.
+      var acked = acking || (!!answer && !!answer.acked);
+      var mayAck = !!id && kit.flags.hasData && !!kit.flags.ackSays && !chosen && (acking || !words) && !this.wnSending;
+      if (this.wnAckBtn.hidden !== !mayAck) this.wnAckBtn.hidden = !mayAck;
+      var ackText = acking ? 'Undo' : 'Acknowledge';
+      if (this.wnAckBtn.textContent !== ackText) this.wnAckBtn.textContent = ackText;
+      kit.setHtml(this.wnWords, words && acked ? '<div class="wn-text">' + esc(words) + '</div>' : words
         ? '<div class="wn-msg-meta"><span class="wn-who">' + (wordsBy ? esc(cap(wordsBy)) + ' wrote' : 'You wrote') + '</span>'
           + (answer.text_at ? '<span class="wn-when">' + esc(kit.when(answer.text_at)) + '</span>' : '')
           + '</div><div class="wn-text">' + kit.richText(words) + '</div>'
@@ -665,7 +703,7 @@
       if (this.wnWords.hidden !== !words) this.wnWords.hidden = !words;
       // Answering here: the field gives its place to the slot Walnut's composer sits on.
       var composing = !!id && kit.flags.composingChoice === id;
-      var ownText = words ? 'Change your words…' : 'Answer in your own words…';
+      var ownText = words && !acked ? 'Change your words…' : 'Answer in your own words…';
       if (this.wnOwnBtn.textContent !== ownText) this.wnOwnBtn.textContent = ownText;
       if (this.wnOwnBtn.hidden !== composing) this.wnOwnBtn.hidden = composing;
       this.wnOwnBtn.setAttribute('aria-pressed', composing ? 'true' : 'false');
@@ -679,13 +717,13 @@
       var status = this.wnStatus || (chosen
         ? (listed ? 'Answered' + (pickBy ? ' by ' + pickBy : '') : (pickBy ? cap(pickBy) : 'You') + ' chose "' + (answer.label || chosen) + '"')
           + (answer.at ? ' ' + kit.when(answer.at) : '')
-        : words ? (wordsBy ? 'Answered by ' + wordsBy : 'Answered in your own words') : '');
+        : acked ? 'Acknowledged' : words ? (wordsBy ? 'Answered by ' + wordsBy : 'Answered in your own words') : '');
       if (this.wnStatusEl.textContent !== status) this.wnStatusEl.textContent = status;
       this.wnStatusEl.classList.toggle('wn-failed', this.wnFailed);
 
       // Answered (a pick or the user's words): here, and on every element the author
       // linked to it (an overview row drops out by CSS).
-      var answered = !!chosen || !!words;
+      var answered = !!chosen || (!!words && !acking);
       if (this.hasAttribute('data-answered') !== answered) this.toggleAttribute('data-answered', answered);
       var folded = answered && !this.wnKeepOpen && !this.wnSending && !composing && !kit.folds()['choice:' + id];
       if (this.hasAttribute('data-folded') !== folded) this.toggleAttribute('data-folded', folded);
@@ -699,9 +737,9 @@
         kit.setHtml(this.wnFoldRow, '<button type="button" class="wn-fold-toggle" aria-expanded="false" title="Answered. Click to open the whole choice.">'
           + '<span class="wn-fold-caret" aria-hidden="true">' + kit.CHEVRON + '</span>'
           + '<span class="wn-fold-title">' + esc(title || id) + '</span></button>'
-          + (pick ? '<span class="wn-fold-pick">' + esc(pick) + '</span>' : '')
+          + (pick || acked ? '<span class="wn-fold-pick' + (pick ? '' : ' wn-fold-acked') + '">' + esc(pick || 'Acknowledged') + '</span>' : '')
           + (summary.trim() ? '<span class="wn-fold-sum">' + kit.richText(summary) + '</span>'
-            : words ? '<span class="wn-fold-sum wn-fold-words">' + kit.richText(words) + '</span>' : '')
+            : words && !acked ? '<span class="wn-fold-sum wn-fold-words">' + kit.richText(words) + '</span>' : '')
           + (foldBy ? '<span class="wn-fold-by">by ' + esc(foldBy) + '</span>' : '')
           + (at ? '<span class="wn-fold-when">' + esc(kit.when(at)) + '</span>' : ''));
       }

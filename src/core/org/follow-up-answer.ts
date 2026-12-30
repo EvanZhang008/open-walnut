@@ -23,6 +23,7 @@
  * the letter it answers (card-answer-thread.ts); then the letter (letter-follow-up.ts), then the
  * Board choice (boards/choice-follow-up.ts), each with its own rules. Never throws.
  */
+import { DECISION_ACK_NEXT, isDecisionAck } from './decision-ack.js';
 import path from 'node:path';
 import { log } from '../../logging/index.js';
 import type { BoxRef } from './box-ref.js';
@@ -156,7 +157,8 @@ export async function tellSettledInSession(sessionId: string, messageId: string,
     // The letter's own buttons decide the reading rule, as on the leader's route (letter-ops.ts wordsAnswerLine);
     // a letter that cannot be read gets the rule that assumes no button of it (2026-12-04 review, N2).
     let wordsLine = '';
-    if (answer.kind === 'letter') {
+    if (answer.kind === 'letter' && isDecisionAck(words)) wordsLine = DECISION_ACK_NEXT;
+    else if (answer.kind === 'letter') {
       const letter = await (await import('../human-inbox/store.js')).getLetter(answer.letterId, { deferBodies: true }).catch(() => null);
       wordsLine = letter ? (await import('../human-inbox/letter-ops.js')).wordsAnswerLine(letter.actions) : LETTER_UNREAD_LINE;
     }

@@ -1,3 +1,4 @@
+import { DECISION_ACK_OUTCOME, isDecisionAck } from '../../../../src/core/org/decision-ack';
 import { formatRelative } from '@/contexts/notifications';
 import { LinkifiedText } from '@/components/common/LinkifiedText';
 import { AgentText } from '@/components/common/AgentText';
@@ -48,7 +49,7 @@ function TurnBody({ entry, sender, subject, onBodyClick, onRefOpen, onNavigate }
   const onClick = own ? onBodyClick : peerClick;
   return <>
     {entry.text && (person
-      ? <div className="hib-turn-text"><LinkifiedText text={entry.text} /></div>
+      ? <div className="hib-turn-text"><LinkifiedText text={isDecisionAck(entry.text) ? DECISION_ACK_OUTCOME : entry.text} /></div>
       : <AgentText text={entry.text} className="hib-turn-text" host={source?.host} sessionId={source?.sessionId} unknownSource={source?.unknownSource} onClick={onClick} />)}
     {(entry.body || (entry.bodyDeferred && entry.bodyUrl)) && entry.bodyFormat && (
       <div className="hib-turn-body">

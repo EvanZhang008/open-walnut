@@ -310,6 +310,9 @@ describe('a message his press greys keeps its own status word', () => {
     expect(says()).toBe('decide')
     expect(says((a) => a.id === key.id), 'another box greyed: the decision still stands').toBe('decide')
     expect(says((a) => a.id === 'decision'), 'his answer greyed it').toBe('acknowledged')
+    const how = (acked: boolean) => cardBoxStatus(conversationsOf(of)!, boxes, boxes.decision!, { earlier: false, below: true, greyed: (a) => a.id === 'decision', acked })
+    expect(how(false)?.ended).toEqual({ how: 'replied' })
+    expect(how(true), 'acknowledged without choosing: nothing was replied').toEqual({ status: 'acknowledged' })
   })
 })
 

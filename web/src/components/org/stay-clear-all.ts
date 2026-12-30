@@ -18,6 +18,7 @@ import { backCount, clearPast, greyedCount, putBack } from './ack-stay-draw';
 import { focusPastClear } from './ack-stay-focus';
 import { DONE_IN, DONE_OPEN, foldAll, noteBack, noteCleared, type StayClear } from './ack-stay-release';
 import { drawnAtClear, keepAtClear } from './drawn-open';
+import { sendAcksNow } from './ack-grace';
 import { greysTillHeLeaves, type GreysStay } from './fold-as-he-leaves';
 import { CLEAR_ROWS, holdPastClear } from './keep-past-clear';
 import { MIC_AT_WORK, cardsWithWords, writesUnder } from './stay-writing';
@@ -95,6 +96,8 @@ export function useClearAll({ on, listKey, m, drawn, setModel }: { on: boolean; 
     setModel((now) => clearPast(now, new Set([...now.stays].filter(([id, s]) => seen.stays.get(id) !== s || c.next.stays.has(id)).map(([id]) => id))).next);
   }, [listKey]);
   const run = useLeanCallback((from?: HTMLElement): void => {
+    // He puts them away: no Undo of his is left to wait for.
+    sendAcksNow();
     const seen = drawn.current;
     const writes = cardsWithWords(seen.stays.keys());
     const later = [...seen.stays].filter(([id, s]) => !writes.has(id) && (out.current.has(id) || s.pending)).map(([id]) => id);

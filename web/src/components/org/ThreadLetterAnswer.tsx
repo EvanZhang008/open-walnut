@@ -80,6 +80,7 @@ export function ThreadLetterAnswer({ t, leave }: { t: OrgThread; leave?: CardLea
     <div className="org-thread-letter" data-testid="org-thread-letter" data-letter-id={letter.id}>
       <AnswerCard.Provider value={t}><AnswerHoldHeight.Provider value={held || greyed || past}><DecidedPick.Provider value={decided}>
       <OrgInlineAnswer
+        greys={!!leave?.greys}
         alert={alert}
         task={undefined}
         summary={ask}
@@ -89,7 +90,7 @@ export function ThreadLetterAnswer({ t, leave }: { t: OrgThread; leave?: CardLea
           const gone = leave?.answer(said, drewTo);
           setSent(true);
           setFailure(undefined);
-          return (f) => { gone?.(f); if (f) { setSent(false); setFailure(f); } };
+          return (f) => { gone?.(f); if (f) { setSent(false); setFailure(f.undone ? undefined : f); } };
         }}
       />
       </DecidedPick.Provider></AnswerHoldHeight.Provider></AnswerCard.Provider>

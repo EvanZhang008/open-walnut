@@ -16,6 +16,7 @@
 import { log } from '../../logging/index.js';
 import { answerBeforeAskNow } from '../org/answer-before-ask-switch.js';
 import { pressedButtonLine } from '../pressed-button.js';
+import { DECISION_ACK_BOARD, isDecisionAck } from '../org/decision-ack.js';
 import { choiceSpecs, own, threadMeta } from './board-html.js';
 import { BOARD_PROJECT_STATUS_LABELS } from './board-items.js';
 import type { BoardChoice, BoardProject, BoardProjectStatus, BoardReminder, BoardWriter } from './board-store.js';
@@ -106,9 +107,10 @@ export async function buildChoicePrompt(html: string, choiceId: string, choice: 
       + (words ? `and ${writer === picker ? '' : `${writer} `}wrote in their own words:\n\n${quote(words)}\n\n` : '')
       + (options.length ? `${pressedButtonLine({ on: 'Board choice', options, ...(typed ? { picked: [label], typed } : {}) }, picker)}\n\n` : '');
   } else {
-    head = `On your Board ${writer} answered${what} ${where} in their own words, picking no option:\n\n${quote(words)}\n\n`;
+    head = `On your Board ${writer} ${isDecisionAck(words) ? `acknowledged the question${what} ${where} and closed it` : `answered${what} ${where} in their own words`}, picking no option:\n\n${quote(words)}\n\n`;
+    if (isDecisionAck(words)) then = DECISION_ACK_BOARD;
     // The choice has gone from him with his words: the same one back, or acting on a question as on a yes, reads as his words ignored.
-    if (answerBeforeAskNow() && !choice.text_by) {
+    else if (answerBeforeAskNow() && !choice.text_by) {
       // On their Threads page the words are their message on the choice's own thread (choice-threads.ts): answered there, never by a second card of one matter.
       then = `Those words end that choice, and only what they say yes to is a yes. ${threadId
         ? `Answer each thing they say first, on your thread ${threadId}, where their words are; when the matter still waits on them after that, the same reply there asks it again with choices fitted to their words (not a new choice on the Board, which would ask it twice)`

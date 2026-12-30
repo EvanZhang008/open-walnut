@@ -231,6 +231,8 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/thread-requests-write.ts#askNamedBy': { how: 'own', why: 'an open ask of the same card, which his message may say it does not answer' },
   'web/src/components/org/thread-card-answer.tsx#useThreadChoice': { how: 'carries', why: 'the id of the question his card draws, sent with his press' },
   'src/core/org/thread-requests-write.ts#placeReactions': { how: 'other', why: 'his answer finds the request of the same card that asked it' },
+  'src/core/org/thread-capture.ts#closesNothing': { how: 'own', why: 'whether the question his Acknowledge names was over on the same card before it came' },
+  'src/core/org/ask-alike.ts#stillAsks': { how: 'own', why: 'whether the card asks this very decision still, by the id his press on it carried' },
   'src/core/org/thread-requests-write.ts#actOnAsk': { how: 'other', why: 'a reply record of the same card' },
   'src/core/org/thread-requests-write.ts#askingOf': { how: 'own', why: 'which message of the card asks the decision the card holds, to keep its choices on and to read with his answer' },
   'src/core/org/thread-requests-write.ts#askedAgain': { how: 'own', why: 'whether the card asked the question of his message again after he answered it' },

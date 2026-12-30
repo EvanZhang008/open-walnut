@@ -10,11 +10,12 @@
  */
 import { withoutCredentials } from '../credential-text.js';
 import { replyAsksDecision } from './ask-id-words.js';
+import { isDecisionAck } from './decision-ack.js';
 import { answeredAsksOn, hisChoice, type AnsweredAsk } from './his-answers.js';
 import { owesHim as owes } from './thread-answer-ack.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
 import { choicesOf } from './thread-ask-choices.js';
-import { choseOn } from './thread-picked.js';
+import { ackedOn, choseOn } from './thread-picked.js';
 import type { ThreadReply } from './thread-requests.js';
 import type { Edit } from './thread-requests-edit.js';
 import type { OrgThread } from './threads-model.js';
@@ -34,14 +35,20 @@ const cut = (s: string, max: number): string => cutLines(withoutCredentials(s).r
 
 /** Why a question asks him no more, in one sentence he reads under it. */
 export function whyThere(a: AnswerThere): string {
-  if (a.byIds) return `You answered this on the card ${a.thread}${a.task ? ` of the task ${a.task.id}` : ''}.`;
-  const said = `You answered this on "${cut(a.title, TITLE_MAX)}"${a.task ? ` of "${cut(a.task.title, TITLE_MAX)}"` : ''}: ${cut(hisChoice(a.said), CHOICE_MAX)}`;
+  const did = a.said.acked ? 'acknowledged' : 'answered';
+  if (a.byIds) return `You ${did} this on the card ${a.thread}${a.task ? ` of the task ${a.task.id}` : ''}.`;
+  const place = `"${cut(a.title, TITLE_MAX)}"${a.task ? ` of "${cut(a.task.title, TITLE_MAX)}"` : ''}`;
+  if (a.said.acked) return `You acknowledged this on ${place} without choosing.`;
+  const said = `You answered this on ${place}: ${cut(hisChoice(a.said), CHOICE_MAX)}`;
   return /[.!?\u3002\uff01\uff1f\u2026]$/.test(said) ? said : `${said}.`;
 }
 
 /** His answer `said` on the card `on`, as another card of the same task is told of it. */
-export const answerOn = (on: Pick<OrgThread, 'id' | 'title'>, ask: string | undefined, said: Pick<AnsweredAsk, 'pick' | 'chose' | 'at'>): AnswerThere =>
-  ({ thread: on.id, title: on.title, said: { ask: ask ?? '', decision: '', certain: false, chose: said.chose, at: said.at, ...(said.pick === undefined ? {} : { pick: said.pick }) } });
+export const answerOn = (on: Pick<OrgThread, 'id' | 'title'>, ask: string | undefined, said: Pick<AnsweredAsk, 'pick' | 'acked' | 'chose' | 'at'>): AnswerThere => {
+  // His press is known by its own text here too, whichever record it was read from.
+  const acked = said.pick === undefined && (said.acked || isDecisionAck(said.chose));
+  return { thread: on.id, title: on.title, said: { ask: ask ?? '', decision: '', certain: false, chose: said.chose, at: said.at, ...(said.pick === undefined ? {} : { pick: said.pick }), ...(acked ? { acked: true as const } : {}) } };
+};
 
 /** Two answers on one card to one question of it, given at two times: the later took the place of the earlier. */
 const sameQuestion = (a: AnsweredAsk, b: AnsweredAsk): boolean => a.at !== b.at && a.decision === b.decision && a.ask === b.ask;
@@ -52,12 +59,12 @@ const sameQuestion = (a: AnsweredAsk, b: AnsweredAsk): boolean => a.at !== b.at 
  * took back. None for an answer of his that ended it from another card.
  */
 export function givenOn(was: OrgThread | undefined, t: OrgThread): Array<Pick<AnswerThere, 'said' | 'was'>> {
-  // Only a choice of his ends another place, or words of his the agent said answer the decision (`quoted`, asked-answer.ts):
+  // Only a choice of his ends another place, his Acknowledge of that question, or words of his the agent said answer the decision (`quoted`, asked-answer.ts):
   // what else he writes there ("wait, let me think") is for the card he wrote it on, and Walnut reads nothing into it.
-  const now = t === was ? [] : answeredAsksOn(t).flatMap((said) => { const m = t.messages.find((x) => x.at === said.at && hisOwnMessage(x)); return m && (said.pick !== undefined || said.marked) ? [{ said, m }] : []; });
+  const now = t === was ? [] : answeredAsksOn(t).flatMap((said) => { const m = t.messages.find((x) => x.at === said.at && hisOwnMessage(x)); return m && (said.pick !== undefined || said.marked || said.acked) ? [{ said, m }] : []; });
   if (!now.length) return [];
   // Before this write, only what ended other places then: words nobody had said answer it took no place a newer answer could take.
-  const had = new Set(was?.messages.map((m) => m.id)), before = (was ? answeredAsksOn(was) : []).filter((b) => b.pick !== undefined || !!b.marked);
+  const had = new Set(was?.messages.map((m) => m.id)), before = (was ? answeredAsksOn(was) : []).filter((b) => b.pick !== undefined || !!b.marked || !!b.acked);
   // New in this write: his message, or the agent's word that words of his which stood there already answer this question
   // (his chat words are put on the card first; one sentence may be said to answer a second question of the card later).
   const stood = (a: AnsweredAsk): boolean => before.some((b) => b.at === a.at && b.decision === a.decision && b.ask === a.ask);
@@ -80,9 +87,9 @@ const same = (a: string, b: string): boolean => a.replace(/\s+/g, ' ').trim().to
 
 /** The question `r` as his answer at another place leaves it: his pick as `r` itself offers it, wherever it stands among its choices. */
 export function endedBy(r: ThreadReply, a: AnswerThere): ThreadReply {
-  const { pick } = a.said, words = a.byIds ? undefined : hisChoice(a.said);
+  const { pick, acked } = a.said, words = a.byIds || acked ? undefined : hisChoice(a.said);
   const own = pick === undefined || a.byIds ? undefined : choicesOf(r).find((c) => same(c.label, pick)) ?? { label: pick };
-  const { keptOpen: _open, undecided: _left, ...asked } = choseOn(r, a.said.at, own);
+  const { keptOpen: _open, undecided: _left, ...asked } = acked ? ackedOn(r, a.said.at) : choseOn(r, a.said.at, own);
   return { ...asked, acted: { ...asked.acted!, there: { thread: a.thread, ...(a.task ? { task: a.task.id } : {}), ...(words && words !== pick ? { words: cutLines(words, WORDS_MAX) } : {}) } }, voidWhy: whyThere(a) };
 }
 

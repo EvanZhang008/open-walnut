@@ -33,6 +33,7 @@ import { threadsWorkBegin } from './threads-work';
 import type { UndoableChange } from '../../../../src/core/org/thread-undoable';
 import { CHANGED_WORDS, ELSEWHERE_WORDS, failureOfPatch, failureWords, KEPT_WORDS, takeBackWords, UNDO_LINE, wroteElsewhere } from './thread-write-failure';
 import { actedOn, onRefusedLate, refusedLate } from './kept-press';
+import { UNDONE } from './ack-grace';
 import { minuteNow, subscribeMinute } from '@/utils/minute-clock';
 import { inServedOrder, sameRows, takeRows, withRecord } from './thread-row-merge';
 import { readNothing, type LeaveSettle, type LeftFailure, type OrgThreadsState, type WriteOpts } from './org-threads-state';
@@ -690,7 +691,8 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
       if (!ok) {
         // A newer action of his on the card keeps it away: only this action's mark goes, and its reason shows only with it.
         if (node.left.get(threadId) !== mark) { log.info('org-threads', 'an earlier action on the card failed; a newer one keeps it away', { taskId, threadId, how }); return; }
-        node.failures.set(threadId, { how, why: why ?? 'Not sent. Your words are still here.' });
+        // Taken back by himself before it went (ack-grace.ts): nothing failed.
+        if (why !== UNDONE) node.failures.set(threadId, { how, why: why ?? 'Not sent. Your words are still here.' });
         dropLeft(node, threadId, mark);
         log.info('org-threads', 'card he took away is back: the write failed', { taskId, threadId, how });
         redraw(taskId);

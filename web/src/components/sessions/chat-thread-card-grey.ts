@@ -22,7 +22,7 @@
 import type { PartFoot } from './chat-thread-card-model';
 import { READ_WORD } from './chat-thread-card-model';
 import type { SentReply } from './chat-card-reply-model';
-import { CHOSE_WORD, REPLIED_WORD, choseWord } from '@/components/org/stay-words';
+import { ACK_WORD, CHOSE_WORD, REPLIED_WORD, choseWord } from '@/components/org/stay-words';
 import { STATUS_LOOK } from '@/components/org/conversation-status';
 import { leftOnPress, type Press } from '@/components/org/thread-pressed';
 import type { OrgThread } from '@/api/org-threads';
@@ -175,8 +175,8 @@ export function chosenOn(options: readonly string[] | undefined, messages: reado
   return m && choseWord(m.text);
 }
 
-/** What he answered, in the words his answer has on this page's cards at his press: "Chose ..." or, in words of his own, "Replied". Pure. */
-export const answeredWord = (ended: { pick?: string }): string => (ended.pick ? choseWord(ended.pick) : REPLIED_WORD);
+/** What he answered, in the words his answer has on this page's cards at his press: "Chose ..." "Acknowledged" with nothing chosen, or, in words of his own, "Replied". Pure. */
+export const answeredWord = (ended: { pick?: string; acked?: true }): string => (ended.pick ? choseWord(ended.pick) : ended.acked ? ACK_WORD : REPLIED_WORD);
 
 /**
  * The head of the greyed card of thread `t`, which says the thread's status as the Threads page does: it no longer asks

@@ -7,13 +7,15 @@
  * thread (2026-11-18: a letter asking to unblock a rollout got a written reply that did so;
  * nothing set `answered`, so the task still read Needs you with that ask after it had been
  * answered). A written answer goes to the task's session, whose
- * own turn-end report says whether it still asks anything. Not for a letter only a pick settles:
+ * own turn-end report says whether it still asks anything. Not for a letter only a pick (or his Acknowledge) settles:
  * a plugin's approval of a step outside Walnut, a sign-in ask (it needs the credential itself) and
  * a letter carrying inbox items. A reply whose delivery to the session failed answers nothing: the task never read it.
  * Guard: tests/core/own-park-survives-turn-end.test.ts.
  *
  * Pure, with structural types only: the web imports it too.
  */
+
+import { isDecisionAck } from '../org/decision-ack.js';
 
 export interface DecisionLetterShape {
   type: string;
@@ -23,11 +25,16 @@ export interface DecisionLetterShape {
   sender?: { pluginId?: string } | null;
   credentialAsk?: unknown;
   items?: readonly unknown[];
-  thread?: readonly { from: string; by?: unknown; delivery?: { status?: string } }[];
+  thread?: readonly { from: string; text?: string; by?: unknown; delivery?: { status?: string } }[];
 }
+
+/** He acknowledged the letter himself and chose nothing (org/decision-ack.ts): that closes any letter, and approves nothing. */
+export const letterAcknowledged = (l: Pick<DecisionLetterShape, 'thread'>): boolean =>
+  !!l.thread?.some((t) => t.from === 'human' && !t.by && t.delivery?.status !== 'failed' && isDecisionAck(t.text));
 
 /** The user wrote back in the letter's thread, and a written answer can settle this letter. */
 export function userAnsweredInThread(l: DecisionLetterShape): boolean {
+  if (letterAcknowledged(l)) return true;
   if (l.sender?.pluginId || l.credentialAsk || l.items?.length) return false;
   return !!l.thread?.some((t) => t.from === 'human' && t.delivery?.status !== 'failed');
 }

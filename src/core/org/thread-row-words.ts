@@ -10,6 +10,7 @@ import { splitComposedFraming } from '../../lib/composed-framing.js';
 import { walnutAddedOf } from '../../lib/walnut-added.js';
 import { personTextOf } from '../sessions/transcript-sent-by.js';
 import { projectUserText, stripReferenceCards } from '../sessions/user-text-projection.js';
+import { isDecisionAck } from './decision-ack.js';
 
 /** Where a thread message came from (threads-model.ts re-exports it). */
 export type ThreadVia = 'chat' | 'follow-up' | 'letter' | 'import' | 'split';
@@ -82,7 +83,8 @@ function letterWords(raw: string, images: string[]): UserWords | null {
   if (!fence) return null;
   const body = fence[2];
   const note = /(?:^|\n)note: ([\s\S]*)$/.exec(body)?.[1]?.replace(/\nuser's words: [\s\S]*$/, '').trim() ?? '';
-  if (!note && !images.length) return null;
+  // His Acknowledge of the letter is a press, as a button is: it ends the letter's question and is no message of his (decision-ack.ts).
+  if ((!note && !images.length) || isDecisionAck(note)) return null;
   const about = /(?:^|\n)subject: ([^\n]*)/.exec(body)?.[1]?.trim();
   const letter = /(?:^|\n)letter: (lt-[A-Za-z0-9-]+)/.exec(body)?.[1];
   return { text: note, images, via: 'letter', ...(about ? { about } : {}), ...(letter ? { letter } : {}) };

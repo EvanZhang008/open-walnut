@@ -252,7 +252,8 @@ describe('every Acknowledge key presses through the one stay path', () => {
         n++
         if (!/leave\.patch\(/.test(m[1]!) && m[1]!.trim() !== 'onAck') loose.push(`${f}: ${m[0].slice(0, 120)}`)
       }
-      for (const m of src.matchAll(/onAck=\{([^}]*\})?[^}]*\}/g)) if (!/leave\.patch\(|\backEachBox\(leave,/.test(m[0])) loose.push(`${f}: onAck not through leave.patch: ${m[0].slice(0, 120)}`)
+      // The Acknowledge of a decision answers it, as his words do: it goes where an answer goes (decision-ack-every-kind-guard.test.ts).
+      for (const m of src.replace(/<DecisionAckKey .*/g, '').matchAll(/onAck=\{([^}]*\})?[^}]*\}/g)) if (!/leave\.patch\(|\backEachBox\(leave,/.test(m[0])) loose.push(`${f}: onAck not through leave.patch: ${m[0].slice(0, 120)}`)
     }
     expect(fs.readFileSync(`${dir}/CardAckAll.tsx`, 'utf8')).toMatch(/function ackEachBox\(leave: [^)]*\): void \{\s*void leave\.patch\(p, /)
     expect(n).toBeGreaterThanOrEqual(6)

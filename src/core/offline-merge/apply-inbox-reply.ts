@@ -43,6 +43,7 @@
  * confirmed is when his Retry delivers it.
  */
 
+import { isDecisionAck } from '../org/decision-ack.js';
 import { log } from '../../logging/index.js';
 import { RefusedWrite } from './patch-check.js';
 import type { V2Context, V2Record } from './apply-v2.js';
@@ -165,6 +166,8 @@ async function replayInboxReply(ctx: V2Context, record: V2Record): Promise<void>
     });
     ctx.result.replayed++;
   } catch (err) {
+    // He acknowledged a letter that was answered meanwhile: that answer stands, and nothing of his was lost.
+    if (err instanceof LetterError && err.code === 'already_answered' && op === 'reply' && isDecisionAck(text as string)) { ctx.result.skipped++; return; }
     if (err instanceof LetterError && err.status < 500) throw new RefusedWrite(`${what}: ${err.message}`);
     throw err;
   }

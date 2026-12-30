@@ -112,7 +112,7 @@ export function CardDecisionBoxes({ kind: put, t: given, owner, boxes, heldItem,
   // field, his focus and his words in it (2026-12-17: the held kind drew them inside AskCard, the
   // others beside it, and each flip mounted every box field anew).
   const ask = useAskCardParts(kind === 'held' && heldItem && owner && held ? {
-    task: owner, item: heldItem, threadId: t.id, background: null,
+    task: owner, item: heldItem, threadId: t.id, background: null, greys: leave.greys,
     onAnswer: (id, said) => { const gone = leave.answer(said); const settle = askSlot?.onAnswer?.(id, said); return (f) => { gone(f); settle?.(f); }; },
     ...(heldAbove ? { questionAbove: true } : {}), ...(askSlot?.tools ? { tools: askSlot.tools } : {}),
   } : null);

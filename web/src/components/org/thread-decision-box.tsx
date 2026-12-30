@@ -11,6 +11,8 @@
  * Guard: tests/web/thread-decision-body-guard.test.ts.
  */
 import { useContext, useMemo, type ReactNode, type Ref } from 'react';
+import { DecisionAckPlace, DecisionSeat, useAckSeat } from './decision-ack-key';
+import { ACK_WORD } from './stay-words';
 import { AnswerPlaceholder } from './OrgInlineAnswer';
 import { DecidedPick, DecidedTyped, type DecidedWith } from './card-field-slot';
 import type { StaySent } from './stay-sent';
@@ -64,7 +66,9 @@ export const THIS_DECISION = "This thread's decision";
 const PAST: Record<`data-${string}`, string> = { 'data-kind': 'decided', 'data-entry': 'decided' };
 /** `decided`: one he answered, and what with (thread-decided.ts); the thread `past` it, no decision to answer, to him or to what looks for one. */
 export function DecisionBox({ root, saidAt, askedAgain = null, parts, description: given, lead, label, stay, status: given5, reply, menu: own, when, decided }: { root?: Ref<HTMLLIElement>; /** When it was put to him (land-on-decision.ts newsIn). */ saidAt?: string; /** It asks him no more, for something that waits behind "1 new" (news-later.ts): what it says then. It stands as it stood, and nothing in it answers. */ askedAgain?: string | null; decided?: DecidedWith & { typed?: StaySent }; parts: DecisionParts; description?: ReactNode; lead?: ReactNode; label?: string | null; stay?: DecisionStay; status?: ReactNode; when?: ReactNode; reply?: { key: ReactNode; field: ReactNode }; menu?: ReactNode }) {
-  const { controls } = parts, status = askedAgain ? <span className="thread-light-word">{askedAgain}</span> : given5;
+  const [ack, placeAck] = useAckSeat();
+  // Its own Acknowledge (decision-ack-key.tsx): what answers in it says what the key does, and takes it away once he answered.
+  const { controls } = parts, status = askedAgain ? <span className="thread-light-word">{askedAgain}</span> : ack?.acked ? <span className="org-answer-acked" role="status">{ACK_WORD}</span> : given5;
   const past = !!decided?.past, pick = decided?.pick, change = decided?.change, goesOut = decided?.goesOut;
   const has = !!decided;
   const answered = useMemo(() => (has ? { past, ...(pick ? { pick } : {}), ...(change ? { change } : {}), ...(goesOut ? { goesOut } : {}) } : undefined), [has, past, pick, change, goesOut]);
@@ -75,7 +79,7 @@ export function DecisionBox({ root, saidAt, askedAgain = null, parts, descriptio
   const rows = useContext(CardMenuRows), menu = own || (rows && <CardBoxMenu label="More for this decision" onShow={null} />);
   // On a chat card whose head says the status, its time still stands there: the row his choice is said in is the card's from the start.
   const headSays = useContext(CardHeadStatus) !== undefined;
-  const lastRow = !!reply?.key || !!menu || !!cardKey || (below && (!!status || past || (headSays && !!when)));
+  const lastRow = !!ack || !!reply?.key || !!menu || !!cardKey || (below && (!!status || past || (headSays && !!when)));
   const inRow = below && lastRow;
   const lost = useContext(LostChoiceContext);
   // On the lighter card they stand whole, whatever line the head has: he reads here what he is asked (2026-12-28).
@@ -96,12 +100,12 @@ export function DecisionBox({ root, saidAt, askedAgain = null, parts, descriptio
           {light && words}
           {question && <div className="org-thread-decision-question" data-testid="org-thread-decision-question">{question}</div>}
           {!light && words}
-          {controls && <div className={`ask-card-answer org-thread-box-choices${light ? ` ${LIGHT_CHOICES}` : ''}`} data-testid="org-thread-decision-answer" inert={!!askedAgain}>{!inRow && !parts.stayInField && (lost ? <LostChoice lost={lost} /> : stay?.label)}<StayInRow.Provider value={inRow}><DecidedPick.Provider value={answered}><DecidedTyped.Provider value={decided?.typed}>{controls}</DecidedTyped.Provider></DecidedPick.Provider></StayInRow.Provider></div>}
+          {controls && <div className={`ask-card-answer org-thread-box-choices${light ? ` ${LIGHT_CHOICES}` : ''}`} data-testid="org-thread-decision-answer" inert={!!askedAgain}>{!inRow && !parts.stayInField && (lost ? <LostChoice lost={lost} /> : stay?.label)}<DecisionAckPlace.Provider value={placeAck}><StayInRow.Provider value={inRow}><DecidedPick.Provider value={answered}><DecidedTyped.Provider value={decided?.typed}>{controls}</DecidedTyped.Provider></DecidedPick.Provider></StayInRow.Provider></DecisionAckPlace.Provider></div>}
           {parts.status}
         </LightOptionsPlace></AnswerPlaceholder.Provider>
       {/* threads_keys_below: its status and time in its last row, beside its Reply, as every message's. */}
       {below && <BoxLast />}
-      {lastRow && <div className="org-thread-entry-meta" data-replies={reply?.key ? '' : undefined}>{below && !light && status}{below && when && <span className="org-thread-entry-by">{when}</span>}{light && <>{status}{menu}</>}{cardKey && <span className="org-thread-box-card-key">{cardKey}</span>}<span className="org-thread-box-end">{reply?.key}{inRow && (lost ? <LostChoice lost={lost} /> : stay?.label)}{!light && menu}</span></div>}
+      {lastRow && <div className="org-thread-entry-meta" data-replies={reply?.key ? '' : undefined}>{below && !light && status}{below && when && <span className="org-thread-entry-by">{when}</span>}{light && <>{status}{menu}</>}{cardKey && <span className="org-thread-box-card-key">{cardKey}</span>}<span className="org-thread-box-end">{reply?.key}{ack && !askedAgain && <DecisionSeat seat={ack} />}{inRow && (lost ? <LostChoice lost={lost} /> : stay?.label)}{!light && menu}</span></div>}
       {reply?.field}
       </AtPressRoot>
     </li>

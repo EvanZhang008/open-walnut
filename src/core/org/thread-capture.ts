@@ -36,6 +36,11 @@ import { boxQuestionOf, type BoxRef } from './thread-box-follow-up.js';
 import { NO_REPLY, type PressRef } from './box-ref.js';
 import { handledBy } from './request-replied.js';
 import { answeredAll, pickedIn } from './thread-picked.js';
+import { isDecisionAck } from './decision-ack.js';
+import { decisionSettled, validReplies } from './thread-requests.js';
+import { newestOfChain } from './thread-requests-said.js';
+import { stillAsks } from './ask-alike.js';
+import { answeredAsk } from './same-question.js';
 import { boxInputOn } from './box-input-switch.js';
 import { requestResponseNow } from './request-response-switch.js';
 import { saidNoteOf, type SaidNote } from './thread-capture-said.js';
@@ -79,6 +84,10 @@ export interface ThreadHintState {
   switched?: ThreadsWordSwitch;
   /** His words ended the decision that waited on him there (threads_answer_before_ask, thread-return.ts). */
   endedAsk?: true;
+  /** He acknowledged the question instead, and chose nothing (decision-ack.ts): `endedQuestion` says which. */
+  acked?: true;
+  /** That question was over before the press came (he answered it on another screen meanwhile): it closed nothing. */
+  ackedLate?: true;
   /** The question they ended, on one line (endedQuestionOf). Absent: it is not known which. */
   endedQuestion?: string;
   /** Only that is told: the task keeps no Threads, so where his words were filed means nothing to it (askThreadCapture). */
@@ -148,7 +157,7 @@ async function askThreadCapture(taskId: string, input: CaptureInput, words: NonN
   const ended = answerBeforeAskNow() && endsAskThread(target, words.text, !!input.box, input.press);
   const pressed = ended || input.box ? undefined : pressedOnThread(target, words.text);
   return {
-    hint: { threadId: target.id, title: target.title, created: false, duplicate: false, followUp: !!input.threadId, open: [], closed: [], ...(ended ? { endedAsk: true as const, endedOnly: true as const, ...endedQuestionOf(target) } : {}), ...(pressed ? { pressed } : {}) },
+    hint: { threadId: target.id, title: target.title, created: false, duplicate: false, followUp: !!input.threadId, open: [], closed: [], ...(ended ? { ...(isDecisionAck(words.text) ? { acked: true as const } : { endedAsk: true as const, endedOnly: true as const }), ...endedQuestionOf(target) } : {}), ...(pressed ? { pressed } : {}) },
     ...(ended ? {} : { silent: true as const }),
     async commit() {
       await store.fileThreadMessage(taskId, draft).catch((err) => log.session.warn('org threads: reply on an ask thread not filed', { taskId, threadId: target.id, error: err instanceof Error ? err.message : String(err) }));
@@ -372,7 +381,7 @@ export async function prepareThreadCapture(input: {
     ...(planned.created && planned.thread.chatOnly ? { chatNote: true } : {}),
     ...(waits ? { waits: waits.id } : {}),
     ...(about ? { box: about } : {}),
-    ...(itsAsks.length ? { endedAsk: true as const, ...endedQuestions(itsAsks.map((r) => r.ask ?? r.text)) } : answerBeforeAskNow() && planned.thread.state !== 'needs' && (planned.message.chose || asksThere(boxThread) || endsUndecided(boxThread, planned.message) || endsAskThread(boxThread, words.text, !!input.box, input.press)) && !answersAnother && !planned.message.picked ? { endedAsk: true as const, ...endedQuestionOf(boxThread, planned.message) } : {}),
+    ...(isDecisionAck(m.text) ? { acked: true as const, ...(closesNothing(boxThread, m, planned.duplicate) ? { ackedLate: true as const } : {}), ...ackedQuestionOf(boxThread, m) } : itsAsks.length ? { endedAsk: true as const, ...endedQuestions(itsAsks.map((r) => r.ask ?? r.text)) } : answerBeforeAskNow() && planned.thread.state !== 'needs' && (planned.message.chose || asksThere(boxThread) || endsUndecided(boxThread, planned.message) || endsAskThread(boxThread, words.text, !!input.box, input.press)) && !answersAnother && !planned.message.picked ? { endedAsk: true as const, ...endedQuestionOf(boxThread, planned.message) } : {}),
     ...(pressed ? { pressed } : {}),
     ...(branched ? { branchedOut: { id: branched.id, title: branched.title } } : {}),
   };
@@ -469,9 +478,28 @@ function endedQuestions(asks: readonly string[]): Pick<ThreadHintState, 'endedQu
   return each.length ? { endedQuestion: each.join('" and "') } : {};
 }
 
+/** The question his Acknowledge `m` closed on `t`: the one his press named, the one of the box it stood in, else the card's own. */
+function ackedQuestionOf(t: OrgThread, m: ThreadMessage): Pick<ThreadHintState, 'endedQuestion'> {
+  const id = answeredAsk(m), at = id ? pressedQuestion(t, m.text, { ask: id }) : undefined;
+  return at?.ask ? endedQuestions([at.ask]) : endedQuestionOf(t, m);
+}
+/** His Acknowledge `m` named a question of `t` that was over before it came. `filed`: `t` holds it already, so what it ended says. A letter answered before takes none (letter-ops.ts). */
+function closesNothing(t: OrgThread, m: ThreadMessage, filed: boolean): boolean {
+  if (m.via === 'letter') return false;
+  const asksOf = (h: { replies?: unknown } | undefined) => validReplies(h?.replies).filter((r) => r.kind === 'ask');
+  if (filed) return !m.took && ![t.opener, ...t.messages].some((h) => asksOf(h).some((r) => r.acted?.at === m.at));
+  // One asked again since the card was drawn: the asking that stands is the one it closes (thread-requests-write.ts boxAsk).
+  if (m.re) { const all = validReplies((m.re === 'opener' ? t.opener : t.messages.find((x) => x.id === m.re))?.replies), named = all.filter((r) => r.kind === 'ask' && m.reReplies?.includes(r.name)).map((r) => newestOfChain(all, r)); return named.length > 0 && named.every(decisionSettled); }
+  const id = m.onQuestion?.askId;
+  return !!id && !stillAsks(t, id) && pressedQuestion(t, m.text, { ask: id })?.waits === false;
+}
+/** What the node reads beside his Acknowledge, whose own words say that it approves nothing: which question it closed, and that no reply is due. */
+const ackedWords = (question?: string, late?: boolean): string => late ? `It closed nothing: ${question ? `"${question}"` : 'that question'} was over before it came, and what he answered there stands. It needs no reply.` : `It closed ${question ? `"${question}"` : 'the question that waited there'} without a choice. It needs no reply: go on with what does not need that answer.`;
+
 /** What his words `m` ended on the card `t`, for a message told beside the first one (thread-reply.ts), whose note says its own; '' when they ended none or picked an option. */
 export function endedByWords(t: OrgThread, m: ThreadMessage): string {
   const asks = answeredAll(t, m).filter((r) => !pickedIn(r, m));
+  if (isDecisionAck(m.text)) return ackedWords(endedQuestions(asks.map((r) => r.ask ?? r.text)).endedQuestion ?? ackedQuestionOf(t, m).endedQuestion, closesNothing(t, m, true));
   return asks.length ? endedAskWords(endedQuestions(asks.map((r) => r.ask ?? r.text)).endedQuestion) : '';
 }
 
@@ -515,12 +543,13 @@ export function threadHintText(s: ThreadHintState): string {
     // Its title and a merge are said once, with the line below, never as a thread_update beside it (2026-11-25).
     if (s.open.length) text += ` Open: ${s.open.map((t) => `${t.id} ${q(t.title)}`).join('; ')}.`;
   } else text = `filed under thread ${s.threadId} ${q(s.title)}${n}.`;
+  if (s.acked) text += ` ${ackedWords(s.endedQuestion, s.ackedLate)}`;
   if (s.pressed) text += ` ${pressedButtonLine(s.pressed)}`;
   // The line of a button he pressed names the question over it already.
   if (s.endedAsk) text += ` ${endedAskWords(s.pressed?.ask?.trim() ? undefined : s.endedQuestion)}`;
   if (s.closed.length) text += ` Closed since: ${s.closed.map((t) => `${t.id}${t.by === 'human' ? ' (by him)' : ''}`).join(', ')}.`;
-  // The line his reply ends with, its thread filled in (the rule is in the prompt); none for a chat-only note.
-  if (!(s.created && s.chatNote)) text += cardLineWords(s);
+  // The line his reply ends with, its thread filled in (the rule is in the prompt); none for a chat-only note, nor for his Acknowledge, which is owed no reply.
+  if (!(s.created && s.chatNote) && !s.acked) text += cardLineWords(s);
   return text;
 }
 

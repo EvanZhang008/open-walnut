@@ -14,6 +14,7 @@ import { isOpenerCopy } from '../../../../src/core/org/thread-message-fields';
 import { standsIn as saidWhole } from '../../../../src/core/org/thread-text-stands';
 import { unrecordedOf } from '../../../../src/core/org/thread-unrecorded';
 import { replyOfSummary } from '../../../../src/core/org/thread-one-wording';
+import { ackedWithoutPick } from '../../../../src/core/org/thread-picked';
 import { saysSummary, STATUS5_WORDS, type MessageStatus5, type Status5, type Status5Thread } from '../../../../src/core/org/thread-status5';
 import { replyStatusOf } from './conversation-status';
 import { asksNow, endedOf, endedWord, type Ended } from './decision-ended';
@@ -103,7 +104,7 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   const stands = standsIn(b, p, t, holders);
   // One he answered on another card while he looks at this one (kept-question.ts withGave): it waits no more, and says what he picked.
   const gave = stands && gaveTo(t, stands.r), pick = gave?.acted?.pick?.label;
-  if (gave) return { status: 'acknowledged', ended: { how: 'replied', ...(pick ? { pick } : {}) }, acks: [] };
+  if (gave) return { status: 'acknowledged', ...(ackedWithoutPick(gave) ? {} : { ended: { how: 'replied', ...(pick ? { pick } : {}) } }), acks: [] };
   if (stands) return { status: replyStatusOf(t as Parameters<typeof replyStatusOf>[0], stands.r, true), acks: [] };
   // Every message has a status (2026-12-25, the user: "should every message not have a status?"). Not the question that
   // stands, which its own box asks.

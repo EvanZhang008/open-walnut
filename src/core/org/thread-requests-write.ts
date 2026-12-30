@@ -36,6 +36,7 @@ import { heldAskSeen } from './held-marks.js';
 import { choicesAsked, withChoices } from './thread-ask-choices.js';
 import { pickedIn, settledBy } from './thread-picked.js';
 import { readTo } from './reads-nothing.js';
+import { isDecisionAck } from './decision-ack.js';
 import { hadBefore, handledBy } from './request-replied.js';
 import { mayAnswer, personsReply } from './thread-answer-facts.js';
 import { judged } from './asked-answer.js';
@@ -683,6 +684,8 @@ function nextRound(g: NewGroup, roundsOf: Map<Edit, { used: Set<string>; count: 
  * actMarked): a reaction, answered or not (review r31 r1, M1).
  */
 function reactionOf(m: Msg, spoke: boolean): Reaction['how'] | null {
+  // His Acknowledge of a decision settles that decision, as a choice does.
+  if (isDecisionAck(m.text)) return 'choice';
   if (actMarked(m)) return 'reaction';
   if (m.answer) return null;
   if (m.answers?.ask_id) return 'choice';
@@ -872,12 +875,13 @@ function readsReplies(e: Edit, key: string, names: ReadonlySet<string>, at: stri
 /**
  * His choice in words picked this stored decision reply: it is answered. `again`: his words sent to
  * the decision's own box answer it even when answered before (Change answer): his newest answer is
- * the one it holds (`acted.at`, the time of his message); the earlier one stays in the thread.
+ * the one it holds (`acted.at`, the time of his message); the earlier one stays in the thread. His Acknowledge never: it closes
+ * what waits, and changes nothing he answered (decision-ack.ts).
  */
 function actOnAskReply(e: Edit, key: string, name: string, m: Msg, again = false): void {
   const head = e.head(key);
   const replies = head?.replies() ?? [];
-  const hit = replies.findIndex((r) => r.name === name && r.kind === 'ask' && (again ? !(r.acted && r.acted.at >= m.at) : !decisionSettled(r)));
+  const hit = replies.findIndex((r) => r.name === name && r.kind === 'ask' && (again && !isDecisionAck(m.text) ? !(r.acted && r.acted.at >= m.at) : !decisionSettled(r)));
   if (head && hit >= 0) { replies[hit] = settledBy(replies[hit]!, m); head.set({ replies }); }
 }
 
@@ -899,6 +903,8 @@ function actOnAsk(e: Edit, askId: string | undefined, m: Msg, again: AskedAgain)
     done = true;
   }
   if (done) return;
+  // It named a question that is over: no other one is closed by it.
+  if (isDecisionAck(m.text) && (askId || m.onQuestion?.askId)) return;
   if (askId && personsReply(m) && (!m.answers?.stale || m.onQuestion?.named)) {
     const was = newestAsk(e, askId);
     if (was && was.r.acted!.at < m.at && (pickedIn(was.r, m) || again(e, askId, was.r.acted!.at))) actOnAskReply(e, was.key, was.r.name, m, true);

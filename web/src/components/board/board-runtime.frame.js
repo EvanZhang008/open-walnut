@@ -41,7 +41,7 @@
   // composingChoice: the choice it answers in the user's own words;
   // composingMark: the <walnut-mark> whose note it writes ("Dictate…");
   // dockHeight: how tall that composer is, so its slot here makes room for it.
-  var flags = { hasData: false, filter: '', composing: '', composingChoice: '', composingMark: '', dockHeight: 0 };
+  var flags = { hasData: false, filter: '', composing: '', composingChoice: '', ackSays: '', composingMark: '', dockHeight: 0 };
   // Other host messages (the docked composer's sending / sent / send-failed), by type.
   var onHost = {};
   var live = new Set();
@@ -588,6 +588,8 @@
       state.note_drafts = obj(d.note_drafts);
       flags.composing = typeof d.composing === 'string' ? d.composing : '';
       flags.composingChoice = typeof d.composing_choice === 'string' ? d.composing_choice : '';
+      // What an acknowledged choice says; none: no such key here.
+      flags.ackSays = typeof d.ack_says === 'string' ? d.ack_says : '';
       flags.composingMark = typeof d.composing_mark === 'string' ? d.composing_mark : '';
       flags.hasData = true;
       applyProjects();

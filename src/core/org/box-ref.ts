@@ -32,12 +32,18 @@ export const THREAD_BOX_BELOW_CAP = 'thread-box-below-v1';
 export const THREAD_BRANCH_CAP = 'thread-branch-v1';
 
 /**
+ * His Acknowledge of a decision (core/org/decision-ack.ts) closes it with nothing chosen. A server that does not say it files
+ * the press as words he typed: the question is over there too, but reads "Replied". The phone draws the key where this is said.
+ */
+export const DECISION_ACK_CAP = 'decision-ack-v1';
+
+/**
  * What this server understands in a send beyond the oldest client's, said on both config reads
  * (`GET /api/config`, and `GET /api/v1/config` for the phone) so a client built for a newer or
  * older server asks before it sends one: THREAD_BOX_CAP, the box of a thread card a Follow up was
  * typed in (web/src/utils/server-sends.ts; ios-native ServerClientSettings.sendCapabilities).
  */
-export const SEND_CAPABILITIES: readonly string[] = [THREAD_BOX_CAP];
+export const SEND_CAPABILITIES: readonly string[] = [THREAD_BOX_CAP, DECISION_ACK_CAP];
 
 /** What the console's config read says (`GET /api/config`): those, and THREAD_BRANCH_CAP (the phone has no Branch out). */
 export const WEB_SEND_CAPABILITIES: readonly string[] = [...SEND_CAPABILITIES, THREAD_BRANCH_CAP, THREAD_BOX_BELOW_CAP];

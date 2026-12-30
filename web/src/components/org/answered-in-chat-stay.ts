@@ -6,7 +6,7 @@
  */
 import type { OrgThread } from '@/api/org-threads';
 import { rowOf, stayChose, type AckStays } from './ack-stay';
-import { REPLIED_WORD, choseWord } from './stay-words';
+import { ACK_WORD, REPLIED_WORD, choseWord } from './stay-words';
 import { decidedOn } from './request-decided';
 
 /**
@@ -20,7 +20,7 @@ export function stayAnsweredInChat(m: AckStays, was: readonly OrgThread[] | null
     const t = row.ask && !row.closed && !held.stays.has(row.id) ? rowOf(now, row) : undefined;
     const done = t && t !== row ? decidedOn(t, row.ask, { from: 0 }) : undefined;
     if (!done) return held;
-    const pick = done.ended.pick, next = stayChose(held, row, at, pick ? choseWord(pick) : REPLIED_WORD, false), stay = next.stays.get(row.id)!;
+    const pick = done.ended.pick, next = stayChose(held, row, at, pick ? choseWord(pick) : done.ended.acked ? ACK_WORD : REPLIED_WORD, false), stay = next.stays.get(row.id)!;
     // No press of his on this card: nothing is counted, and the chat goes on following its end.
     return { ...next, presses: held.presses, deadline: held.deadline, stays: new Map(next.stays).set(row.id, { ...stay, there: true as const }) };
   }, m);

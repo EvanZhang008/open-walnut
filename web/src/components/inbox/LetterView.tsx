@@ -25,6 +25,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useEntityClickHandler } from '@/hooks/useEntityClickHandler';
 import { useAgentFileOpener } from '@/hooks/useAgentFileOpener';
 import { useTaskLabel } from '@/hooks/useEntityLabels';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { formatRelative } from '@/contexts/notifications';
 import { log } from '@/utils/log';
 import {
@@ -34,6 +35,11 @@ import {
 } from '@/api/human-inbox';
 import { LetterBody } from './LetterBody';
 import { LetterThread } from './LetterThread';
+import { afterGrace, undoAck } from '@/components/org/ack-grace';
+import { DecisionAckKey } from '@/components/org/decision-ack-key';
+import { ACK_WORD } from '@/components/org/stay-words';
+import { awaitsUserDecision } from '../../../../src/core/human-inbox/open-decision';
+import { DECISION_ACK_TEXT, isDecisionAck } from '../../../../src/core/org/decision-ack';
 import { EmailItems } from './EmailItems';
 import { askAILabel } from './item-receipt-model';
 import { refreshWatchedItems } from './item-store';
@@ -125,6 +131,8 @@ export function LetterView({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [delivery, setDelivery] = useState<string | null>(null);
+  /** The letter he acknowledged in this view, once it went. */
+  const [ackedId, setAckedId] = useState<string | null>(null), acked = ackedId === letterId;
   // Both boxes keep their words per letter until they are sent (utils/drafts.ts). The reply box is
   // the chat's own composer (ReplyComposer), which keeps its words and pictures under this key.
   const replyKey = draftKey('letter-reply', letterId);
@@ -239,6 +247,8 @@ export function LetterView({
   }, [onLetterUpdated]);
 
   const onAnswer = useCallback(async (actionId: string) => {
+    // It takes the place of an Acknowledge that has not gone yet.
+    undoAck(letterId);
     if (busy) return;
     setBusy(true);
     const sentKey = noteDraft.key;
@@ -265,7 +275,9 @@ export function LetterView({
     }
   }, [busy, letterId, freeText, applyResult, noteDraft, notePictures]);
 
-  const turns = letter?.thread.length ?? 0;
+  // The letter keeps its size as his Acknowledge goes: its line under the letter comes when he opens it again.
+  const entries = useMemo(() => (acked ? letter?.thread.filter((e) => !isDecisionAck(e.text)) : letter?.thread) ?? [], [acked, letter]);
+  const turns = entries.length;
   const thread = useThreadPane({ letterId, turns, enabled: turns > 0 });
   const followSend = thread.followSend;
   const sendKeepsPlaceOn = useExperimental('chat_send_keeps_place');
@@ -273,6 +285,7 @@ export function LetterView({
   // Resolves true once the reply is recorded; false keeps its words and pictures in the box
   // (the composer waits for a live dictation's words and the uploads before it calls this).
   const onReply = useCallback(async (text: string, images?: ImageAttachment[]): Promise<boolean> => {
+    if (!isDecisionAck(text)) undoAck(letterId);
     // A decision on its way: the reply waits in the box for it.
     if (busy) return false;
     setBusy(true);
@@ -280,17 +293,26 @@ export function LetterView({
     followSend(sendKeepsPlaceOn);
     try {
       const result = await humanReplyToLetter(letterId, text.trim(), images, { onWaiting: () => setDelivery(KEPT_WORDS) });
-      applyResult(result.letter, deliveryText(result.delivery, result.reason));
+      // His Acknowledge goes seconds after his press: the open letter keeps its size, its choices off, and nothing moves under his eyes.
+      if (isDecisionAck(text)) { setAckedId(letterId); if (result.letter) onLetterUpdated({ ...result.letter, read: true }); }
+      else applyResult(result.letter, deliveryText(result.delivery, result.reason));
       log.info('inbox', 'letter human reply sent', { letterId, delivery: result.delivery, images: images?.length ?? 0 });
       return true;
     } catch (err) {
-      setDelivery('Could not send that reply — try again');
+      // An Acknowledge of a letter answered somewhere else meanwhile: that answer stands, and is shown.
+      if (isDecisionAck(text) && (err as { status?: number }).status === 409) {
+        setDelivery('Already answered somewhere else');
+        getLetter(letterId).then(setLetter).catch(() => {});
+      } else setDelivery('Could not send that reply — try again');
       log.warn('inbox', 'letter human reply failed', { letterId, error: String(err) });
       return false;
     } finally {
       setBusy(false);
     }
-  }, [busy, letterId, applyResult, followSend, sendKeepsPlaceOn]);
+  }, [busy, letterId, applyResult, onLetterUpdated, followSend, sendKeepsPlaceOn]);
+
+  // Closed without choosing (src/core/org/decision-ack.ts), once his Undo is over; what he typed beside it stays in its box.
+  const onAck = useLeanCallback(() => { void afterGrace(letterId, () => onReply(DECISION_ACK_TEXT)); }, [letterId, onReply]);
 
   // A decision's note waits for a live dictation's words, then goes.
   const pendingAction = useRef<string | null>(null);
@@ -301,9 +323,9 @@ export function LetterView({
 
   const replyEnds = useExperimental('threads_answer_before_ask');
   const answered = shown?.answered;
-  const badge = shown && letterBadge(shown);
+  const badge = shown && (acked ? { label: ACK_WORD, type: 'info' as const } : letterBadge(shown));
   const actions = shown?.actions ?? [];
-  const canDecide = !!shown && takesDecision(shown, replyEnds);
+  const canDecide = !!shown && (acked || takesDecision(shown, replyEnds));
   // Why nobody needs to answer it any more, as the one who settled it said.
   const settledNote = shown?.archived && shown.archivedReason === 'settled' ? shown.settled : undefined;
   // A letter that says it needs a decision but carries no options. The store now
@@ -391,7 +413,7 @@ export function LetterView({
               <button
                 key={action.id}
                 className="btn btn-block hib-action-btn"
-                disabled={busy}
+                disabled={busy || acked}
                 onClick={() => {
                   if (!answerGate.waiting) pendingAction.current = action.id;
                   answerGate.send();
@@ -418,6 +440,7 @@ export function LetterView({
               pictures={notePictures}
               testId="letter-note-input"
             />
+            {replyEnds && !!shown && (acked || awaitsUserDecision(shown)) && <DecisionAckKey waits={letterId} acked={acked} onAck={busy ? null : onAck} />}
           </div>
         )}
         {decisionWithoutOptions && (
@@ -494,7 +517,7 @@ export function LetterView({
           >
             <div ref={thread.innerRef}>
               <LetterThread
-                entries={letter.thread}
+                entries={entries}
                 letterId={letterId}
                 onNavigate={onNavigate}
                 subject={letter.subject}

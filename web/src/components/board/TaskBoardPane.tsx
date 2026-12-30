@@ -19,10 +19,13 @@
  * (`board_task_id`), and the owner, never the session's own task, is where every
  * write goes, whose events reload, and whose seen record and drafts are kept.
  */
+import type { BoardChoice } from './board-model';
+import { DECISION_ACK_OUTCOME, isDecisionAck } from '../../../../src/core/org/decision-ack';
 import { withRecentHumanInput, recordTaskOpened } from '@/utils/recent-opened';
 import { matchIdRef } from '../../../../src/lib/id-ref';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useStableNavigate } from '@/hooks/useStableNavigate';
+import { useExperimental } from '@/hooks/useExperimental';
 import { ApiError, apiDelete, apiPut } from '@/api/client';
 import { keepWrite } from '@/api/kept-writes';
 import type { ImageAttachment } from '@/api/chat';
@@ -89,6 +92,10 @@ export interface TaskBoardPaneProps {
 export { ASK_FOR_BOARD_TEXT };
 /** The frame runtime: the core first (it defines the kit), the message renderer, the elements, the items, then the sections (it hides the kit). */
 const RUNTIME_SRC = `${runtimeCore}\n${runtimeMarkdown}\n${runtimeElements}\n${runtimeItems}\n${runtimeSections}`;
+
+/** The answers as the Board's page draws them: one he acknowledged without choosing says that, in no words of his. */
+const shownChoices = (choices: Record<string, BoardChoice> | undefined): Record<string, BoardChoice & { acked?: true }> =>
+  Object.fromEntries(Object.entries(choices ?? {}).map(([id, c]) => [id, !c.option && isDecisionAck(c.text) ? { ...c, text: DECISION_ACK_OUTCOME, acked: true as const } : c]));
 
 function readSeen(taskId: string): BoardSeen {
   try { return parseSeen(window.localStorage.getItem(BOARD_SEEN_PREFIX + taskId)); } catch { return {}; }
@@ -229,7 +236,7 @@ export function TaskBoardPane({ taskId, barRightSlot, onSendToSession, renderSes
     frameRef.current?.contentWindow?.postMessage(msg, '*');
   }, []);
   const {
-    saveMark, saveMarkNote, saveProject, saveCheck, saveChoice, saveChoiceText, saveReminder,
+    saveMark, saveMarkNote, saveProject, saveCheck, saveChoice, saveChoiceText, ackChoice, saveReminder,
     keepNoteDraft, noteDrafts,
   } = useBoardItemSaves(
     ownerId, ownerRef, toFrame, { mergeMark, mergeProject, mergeCheck, mergeChoice, mergeReminder },
@@ -242,14 +249,17 @@ export function TaskBoardPane({ taskId, barRightSlot, onSendToSession, renderSes
     for (const summary of summaryTexts) add(summary.text);
     return out;
   }), [payload?.threads, payload?.choices, summaryTexts, labels]);
+  // A decision anywhere closes with Acknowledge where the cards of his decisions do (decision-ack-key.tsx, LetterView.tsx).
+  const mayAck = useExperimental('threads_request_response');
   const frameData = () => ({
     refs, seen, renderedText,
     threads: payload?.threads ?? {}, marks: payload?.marks ?? {}, projects: payload?.projects ?? {},
-    checks: payload?.checks ?? {}, choices: payload?.choices ?? {}, reminders: payload?.reminders ?? {},
+    checks: payload?.checks ?? {}, choices: shownChoices(payload?.choices), reminders: payload?.reminders ?? {},
     section_seen: { ...(payload?.section_seen ?? {}), ...pendingSeen.current },
     composing: reply?.target.thread ?? '',
     composing_choice: reply?.target.choice ?? '',
     composing_mark: reply?.target.mark ?? '',
+    ack_says: mayAck ? DECISION_ACK_OUTCOME : '',
   });
   const latest = useRef(frameData());
   latest.current = frameData();
@@ -259,7 +269,7 @@ export function TaskBoardPane({ taskId, barRightSlot, onSendToSession, renderSes
   }, [toFrame, noteDrafts]);
   useEffect(() => { postData(); }, [
     refs, payload?.threads, payload?.marks, payload?.projects, payload?.checks, payload?.choices, payload?.reminders,
-    payload?.section_seen, seen, renderedText, ownerId, reply?.target.thread, reply?.target.choice, reply?.target.mark, postData,
+    payload?.section_seen, seen, renderedText, ownerId, reply?.target.thread, reply?.target.choice, reply?.target.mark, postData, mayAck,
   ]);
 
   /** A task chip in the Page: its short ref read to the full id, then the task on Home. */
@@ -348,7 +358,7 @@ export function TaskBoardPane({ taskId, barRightSlot, onSendToSession, renderSes
     const target: BoardReplyTarget = mark
       ? { thread: '', mark: mark.id, text: mark.text, title, aboutTitle: about || undefined }
       : choice
-        ? { thread: '', choice, text: latest.current.choices[choice]?.text, title, aboutTitle: about || undefined }
+        ? { thread: '', choice, text: isDecisionAck(latest.current.choices[choice]?.text) ? undefined : latest.current.choices[choice]?.text, title, aboutTitle: about || undefined }
         : { thread, title, aboutTitle: about || undefined };
     setReply((cur) => ({ target, nonce: (cur?.nonce ?? 0) + 1 }));
   }, [refs, storeById]);
@@ -500,6 +510,9 @@ export function TaskBoardPane({ taskId, barRightSlot, onSendToSession, renderSes
         return;
       case 'wn-board:choice':
         if (str('reqId') && str('id') && str('option')) saveChoice(str('reqId'), str('id'), str('option'));
+        return;
+      case 'wn-board:choice-ack':
+        if (str('id') && (d.undo === true || str('reqId'))) ackChoice(str('reqId'), str('id'), d.undo === true);
         return;
       case 'wn-board:remind':
         if (str('reqId') && str('target') && (d.at === null || str('at'))) {

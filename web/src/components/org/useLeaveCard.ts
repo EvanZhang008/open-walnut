@@ -24,6 +24,7 @@ import { patchLeaves, type LeaveHow } from './thread-left';
 import { ackAnswersPatch } from './thread-card-ack';
 import { entryAcksAnswered, noteOwnEntryAcks, noteOwnLeave } from './leave-motion-parts';
 import { FollowUpRefused } from './thread-follow-up-send';
+import { UNDONE } from './ack-grace';
 import type { ApprovalPress } from '@/components/approvals/ApprovalPrompts';
 
 /** What a send of his words came back with: taken or not, and the thread's record when the server answered with it. */
@@ -52,6 +53,8 @@ export interface CardLeave {
    * (ApprovalPrompts pressApproval). Returns what to tell once the answer was written, whether it was taken.
    */
   approval: (how: ApprovalPress, approvalId: string, others: boolean) => ((taken: boolean) => void) | undefined;
+  /** The list this card is in greys it at his press and draws its Undo (useAckStay.tsx hold). */
+  greys: boolean;
   /** His last action here failed, while the card is back: which control, and why. */
   failure: LeftFailure | null;
 }
@@ -94,7 +97,7 @@ function leaveCardOf({ state, threadId, owner, on, motion, card, failure }: Leav
       const saved = typeof r === 'boolean' ? undefined : r.saved;
       // Not sent: no leave of the card is his (noteOwnLeave).
       if (!ok) undo();
-      held?.(ok);
+      held?.(ok, typeof r === 'boolean' ? undefined : r.why);
       if (settle) settle(ok, saved, typeof r === 'boolean' ? undefined : r.why);
       // Off: a reply on a card waiting on him was drawn once it went; a plain Follow up waited for the server.
       else if (ok && how !== 'follow-up') state.heard(threadId, saved, words, undefined, drewTo);
@@ -124,16 +127,16 @@ function leaveCardOf({ state, threadId, owner, on, motion, card, failure }: Leav
       noteOwnLeave(threadId, motion);
       if (!on) {
         const held = state.hold?.(threadId, 'answer', said, 0, drewTo);
-        return held ? (f) => held(!f) : noSettle;
+        return held ? (f) => held(!f, f?.undone ? UNDONE : undefined) : noSettle;
       }
       const settle = state.leave!(threadId, 'answer', said ?? '', card, 0, drewTo);
-      return (f) => settle(!f, undefined, f?.message);
+      return (f) => settle(!f, undefined, f?.undone ? UNDONE : f?.message);
     },
     approval: (how, approvalId, others) => {
       return state.approved?.(threadId, how, approvalId, others);
     },
     // Every write of his that did not go, said on its card (thread-write-failure.tsx), whatever the switches.
-    failure,
+    failure, greys: !!state.hold,
   };
 }
 

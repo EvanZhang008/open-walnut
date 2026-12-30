@@ -17,6 +17,7 @@ import type { OnQuestion, ThreadMessage, TookDecision } from './thread-message-t
 import { wentAs } from './thread-answer-facts.js';
 import { pickBefore } from './thread-picked.js';
 import { answerTakenBack } from './undecided-write.js';
+import { isDecisionAck } from './decision-ack.js';
 import type { ThreadReply } from './thread-requests.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
 
@@ -63,7 +64,8 @@ export function decisionBack(t: OrgThread): OrgThread | null {
   const m = t.messages[i]!;
   if (!m.took) return null;
   const took = m.took;
-  if (t.state !== 'working' || t.closed || t.movedTo || t.mergedInto) return null;
+  // His Acknowledge leaves the card answered, not the node's turn (threads-model.ts fileMessage).
+  if ((t.state !== 'working' && !(t.state === 'answered' && isDecisionAck(m.text))) || t.closed || t.movedTo || t.mergedInto) return null;
   if (!sameAsking(t, took) || (t.replyAt && t.replyAt > m.at)) return null;
   // The decision's own reply is marked answered at his message's time, or as the write that filed it closed it.
   const open = (r: ThreadReply): ThreadReply => {

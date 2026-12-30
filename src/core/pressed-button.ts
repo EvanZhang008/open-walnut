@@ -20,6 +20,7 @@
  * (tests/core/pressed-button-guard.test.ts). Pure.
  */
 import { cutEnd } from './text-cut.js';
+import { isDecisionAck } from './org/decision-ack.js';
 
 export interface PressedOption { label: string; detail?: string }
 
@@ -82,6 +83,7 @@ export function openingLabel(text: string, labels: readonly string[], ends: read
  * be ticked, sent joined with ", ". Labels are compared letter for letter: "no" typed for "No" is no button.
  */
 export function buttonsIn(text: string, labels: readonly string[], how: { card?: boolean; several?: boolean } = {}): ButtonsSaid | null {
+  if (isDecisionAck(text)) return null;
   const ends = how.card ? ['\n', '. ', ', '] : ['\n'];
   const picked: string[] = [];
   let rest = text.trim().replace(/[^\S\n]+\n/g, '\n');

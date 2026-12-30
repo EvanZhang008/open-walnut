@@ -29,6 +29,8 @@ it('an answer in his own words is kept on the asking message in one place', () =
 /** Ends with his answer and no option, with why. */
 const NO_PICK: ReadonlyArray<{ f: string; has: string; why: string }> = [
   { f: 'src/core/human-inbox/letter-threads.ts', has: 'You wrote back:', why: 'he pressed no button: his own words are the answer' },
+  { f: 'src/core/human-inbox/letter-threads.ts', has: 'ack: true', why: 'he acknowledged it and chose nothing' },
+  { f: 'src/core/org/choice-thread-model.ts', has: 'ack: true', why: 'he acknowledged it and chose nothing' },
 ]
 
 it('a letter or a Board choice he answered says which option', () => {

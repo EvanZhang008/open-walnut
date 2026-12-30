@@ -43,7 +43,7 @@
   "web/src/components/org/thread-focus.ts": 1,
   "web/src/components/org/threads-found.tsx": 1,
   "web/src/components/org/top-onward.tsx": 3,
-  "web/src/components/org/useAckStay.tsx": 2,
+  "web/src/components/org/useAckStay.tsx": 1,
   "web/src/components/org/useFeedHold.ts": 1,
   "web/src/components/org/useThreadListFolds.ts": 2,
   "web/src/components/org/useThreadSweep.ts": 2,

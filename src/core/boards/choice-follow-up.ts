@@ -32,6 +32,7 @@
  */
 import { log } from '../../logging/index.js';
 import { answerBeforeAskNow } from '../org/answer-before-ask-switch.js';
+import { isDecisionAck } from '../org/decision-ack.js';
 import { keepsItem } from '../org/kept-served.js';
 import { isBareYes, wordsAnswer } from '../human-inbox/answer-approval.js';
 import type { ThreadChoice } from '../org/choice-thread-model.js';
@@ -47,6 +48,8 @@ export const PICTURE_ALONE = '(picture)';
 export function choiceWordsPick(text: string, choice: Pick<ThreadChoice, 'options' | 'recommended'>, replyEnds = false): { option: string } | { text: string } | null {
   const words = text.trim();
   if (!words) return null;
+  // His Acknowledge ends the choice and picks nothing, whatever its options are called.
+  if (isDecisionAck(words)) return { text: words };
   const picks = choice.options.filter((o) => wordsAnswer(words, { label: o.label || o.value, recommended: o.value === choice.recommended }, true).picks
     || (!isBareYes(words) && words.toLowerCase() === o.value.toLowerCase()));
   if (picks.length === 1) return { option: picks[0]!.value };

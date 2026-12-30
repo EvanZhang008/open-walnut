@@ -23,6 +23,8 @@ import { decisionsAsked, sameDecisionExactly, threadWords } from './ask-alike.js
 import { certainAskId, holdsDecisionId, holdsDecisionIdCertainly, marksAskId, replyAsksDecision, wordsOnlyAskId } from './ask-id-words.js';
 import { decisionNamedIn, decisionReply, hisOwnMessage } from './thread-answer-facts.js';
 import { choicesOf } from './thread-ask-choices.js';
+import { DECISION_ACK_TEXT, isDecisionAck } from './decision-ack.js';
+import { ackedWithoutPick } from './thread-picked.js';
 import { optionOf, pickLabelOf, waysRead } from './thread-repick.js';
 import { answeredByHim, decisionSettled, validReplies, type ThreadReply } from './thread-requests.js';
 import type { OrgThread, ThreadMessage } from './threads-model.js';
@@ -43,6 +45,8 @@ export interface AnsweredAsk {
   pick?: string;
   /** Words of his own that the agent said answer the question (his message's `quoted`, asked-answer.ts): his answer, as a pick is. */
   marked?: true;
+  /** He acknowledged it and picked nothing (decision-ack.ts): it is over everywhere it is asked, and may be asked again. */
+  acked?: true;
   /** His words as filed: the choice, or what he typed. */
   chose: string;
   at: string;
@@ -53,7 +57,8 @@ export interface AnsweredAsk {
  * "<question>": <words>`), or the choice alone where he wrote no more than that. A choice with words of his under it is told with
  * them (2026-12-27: "Yes", and under it "but only after the hedge is cut", was told as "Yes. Act on it"). Pure.
  */
-export function hisChoice({ ask, pick, chose }: Pick<AnsweredAsk, 'ask' | 'pick' | 'chose'>): string {
+export function hisChoice({ ask, pick, chose, acked }: Pick<AnsweredAsk, 'ask' | 'pick' | 'chose' | 'acked'>): string {
+  if (acked) return DECISION_ACK_TEXT;
   if (pick === undefined) return cardAnswerWordsOn(chose, [ask]);
   // The frame may quote the question in other words than the record keeps: what stands after it names the choice.
   const flat = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase(), said = waysRead(chose).find((w) => flat(w).startsWith(flat(pick)));
@@ -90,7 +95,7 @@ export const asksAnew = (x: Asking, a: AnsweredAsk): boolean => later(x.at, a.at
  * question). Words under a question with no choices are his answer to it, and so are words the agent said answer it
  * (`marked`). Pure.
  */
-export const picksNone = (a: Pick<AnsweredAsk, 'pick' | 'options' | 'marked'>): boolean => a.pick === undefined && !a.marked && !!a.options?.length;
+export const picksNone = (a: Pick<AnsweredAsk, 'pick' | 'options' | 'marked' | 'acked'>): boolean => !!a.acked || (a.pick === undefined && !a.marked && !!a.options?.length);
 
 /** The answer the asking message `r` of `t` keeps, or null. */
 function kept(t: OrgThread, r: ThreadReply, asks: readonly ThreadReply[]): AnsweredAsk | null {
@@ -115,7 +120,7 @@ function kept(t: OrgThread, r: ThreadReply, asks: readonly ThreadReply[]): Answe
   if (asks.some((x) => x !== r && later(x.at, at) && ((!!id && idOf(x).toLowerCase() === id.toLowerCase()) || sameDecisionExactly(words(x), its)))) return null;
   if (later(t.needsAt, at) && ((!!id && (holdsDecisionId(t, id) || wordsOnlyAskId(t) === id)) || sameDecisionExactly({ ask: t.ask, options: t.options?.map((o) => o.label) }, its))) return null;
   const certain = !!id && !r.askIdAlike && !marksAskId(t.askIdByWords, id) && !marksAskId(said?.took?.askIdByWords, id);
-  return { ask, options: its.options, decision: id, certain, ...(pick ? { pick } : marked ? { marked: true as const } : {}), chose, at };
+  return { ask, options: its.options, decision: id, certain, ...(pick ? { pick } : ackedWithoutPick(r) ? { acked: true as const } : marked ? { marked: true as const } : {}), chose, at };
 }
 
 /** The newest answer of `t` that its asking message does not keep (from before 2026-12-25), read from his message `m`; undefined: not this one. */
@@ -133,7 +138,7 @@ function marked(t: OrgThread, m: ThreadMessage, asks: readonly ThreadReply[]): A
   const ask = its ? took.ask : onCard ? t.ask : t.reportAsk?.id === id ? t.reportAsk.ask : undefined;
   // An older answer is to words the card no longer holds: nothing certain to read.
   if (!ask?.trim()) return null;
-  return { ask, ...(its && options ? { options } : {}), decision: id, certain: its ? !marksAskId(took.askIdByWords, id) : onCard ? holdsDecisionIdCertainly(t, id) : true, ...(pick ? { pick } : {}), chose: m.text, at: m.at };
+  return { ask, ...(its && options ? { options } : {}), decision: id, certain: its ? !marksAskId(took.askIdByWords, id) : onCard ? holdsDecisionIdCertainly(t, id) : true, ...(pick ? { pick } : isDecisionAck(m.text) ? { acked: true as const } : {}), chose: m.text, at: m.at };
 }
 
 /**

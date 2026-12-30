@@ -80,7 +80,7 @@ import { AckStayDrawnContext, useChoiceHeld, useStayClear } from './useAckStay';
 import { useAckStaysList, useAckStaysOf } from './ack-stay-store';
 import { AtPressRoot, BoxAloneContext, DecisionStayLabel, StayLabel, useBoxStay } from './stay-label'; import { RingSeat } from './stay-ring';
 import { ENTRY_ROWS } from './leave-motion-names';
-import { DECISION_BOX, placeOnly, pressTook, type Stay } from './ack-stay';
+import { DECISION_BOX, ackedStay, placeOnly, pressTook, type Stay } from './ack-stay';
 import { boxElements, elementOf, withStayPictures } from './thread-box-pictures';
 import { heldAboveOf, holdAbove } from './thread-box-held-above';
 import { boxReplyDraftKey, moveReply, repliesIn, replyStands } from './thread-box-draft';
@@ -120,7 +120,7 @@ import { STATUS_LOOK, boxSnoozeOf, boxSnoozeSoon, cardBoxStatus, doneBox, greyBo
 import { besideDecided } from './beside-decided';
 import { asksOf, isPast, besidePictures, placeDecided, replyKeyOf, type Decided, type LastDrawn, type Placed } from './thread-decided';
 import { STAY_GREYED } from '@/utils/stay-live';
-import { REPLIED_WORD } from './stay-words';
+import { ACK_WORD, REPLIED_WORD } from './stay-words';
 import { keepsTitle } from './thread-message-rows';
 import { ownDescriptionOf, withDescription, type ThreadDescription } from './thread-description';
 import { ThreadDescriptionRow } from './thread-description-row';
@@ -548,7 +548,9 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     const past = b.kind === 'decision' ? placed?.find((x) => x.b === b)?.decided : undefined;
     const did = !!past && asksOf(past).every((id) => (conv?.of?.status5.messages?.[id] ?? 'acknowledged') === 'acknowledged');
     const greys = did ? (k: { id: string; at: string }) => k.id === DECISION_BOX || !!stayGreys?.(k) : stayGreys;
-    const own = onMessage(conv && cardBoxStatus(conv, boxes, b, { earlier, below, ...(greys ? { greyed: greys } : {}) }));
+    // Acknowledged, nothing chosen: no "Replied", at his press nor once more came beside it (decision-ack.ts).
+    const acked = (!!stay && ackedStay(stay)) || past?.word === ACK_WORD;
+    const own = onMessage(conv && cardBoxStatus(conv, boxes, b, { earlier, below, ...(greys ? { greyed: greys } : {}), ...(acked ? { acked } : {}) }));
     const s = aside && own && needsHimBy(own.status) ? { status: 'wait' as const } : own;
     const said = s && (s.until || STATUS_LOOK[s.status].word !== headSays) ? s : null;
     if (below && (said || (conv && kept))) return <ConversationWordKept id={t.id} s={said} now={now} brief={lighter} {...(lighter && b.kind === 'decision' ? { after: REPLIED_WORD, choice: true } : {})} />;

@@ -5,7 +5,7 @@
  * Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { ACK_STAY_MS, DECISION_BOX, NO_STAYS, answersDecision, elseWaits, stayChose, type AckStays } from '../../web/src/components/org/ack-stay'
+import { ACK_STAY_MS, DECISION_BOX, NO_STAYS, answersDecision, elseWaits, stayAcked, stayChose, type AckStays } from '../../web/src/components/org/ack-stay'
 import { endOf } from '../../web/src/components/org/ack-stay-ends'
 import { drawStays, settleStays } from '../../web/src/components/org/ack-stay-draw'
 import { doneOn } from '../../web/src/components/org/ConversationStatus'
@@ -59,6 +59,23 @@ describe('a decision he answered on another card', () => {
     const other = JSON.parse(JSON.stringify(now).replace('"pick":{"id":"bed-1","label":"South bed"}', '"pick":{"id":"bed-2","label":"North bed"}')) as OrgThread
     expect(picksFollowed(m, [other]).stays.get(was.id)).toMatchObject({ word: 'Chose North bed', sent: { text: 'North bed', pick: true } })
     expect(repickHeld(now as never, { askId: 'ask-b' })).toBeNull()
+  })
+
+  it('acknowledged there without choosing, says Acknowledged here, and its head no work that goes on', () => {
+    const was = asking(), now = JSON.parse(JSON.stringify(ended(was)).replace('"how":"choice","pick":{"id":"bed-1","label":"South bed"}', '"how":"close","ended":true').replace('"state":"working"', '"state":"answered"')) as OrgThread
+    const m = stayThere(NO_STAYS, answeredThereBetween([was], [now]), T0), done = doneOn(m, was.id)
+    expect(m.stays.get(was.id)).toMatchObject({ whole: true, word: 'Acknowledged' })
+    expect(done).toBe('whole acked')
+    expect(headLeft(was, 'acked')).toBe('done')
+    expect(headLeft(was, 'card'), 'words of his own there').toBe('wip')
+    // Asked under a message of his: that message waits for nothing more either.
+    const his = { ...asking(), opener: undefined, messages: [{ id: 'tm-0000000000b1', at: iso(-60), text: 'how are the bulbs', via: 'chat', req: 1, round: 'A', readsNothing: true, replies: (asking().opener as unknown as { replies: object[] }).replies.slice(1) }] } as unknown as OrgThread
+    expect([headLeft(his, 'acked'), headLeft(his, [{ id: DECISION_BOX, there: true, ack: true }]), headLeft(his, 'card')]).toEqual(['done', 'done', 'wip'])
+    // The words it stands with, shown by a mark alone, are read with it.
+    expect(headLeft(asking(true), 'acked')).toBe('done')
+    // His Acknowledge of all else on the card says the same word, so the decision keeps it.
+    const all = stayAcked(stayChose(NO_STAYS, asking(true), T0, 'Acknowledged', true), asking(true), T0 + 1000)
+    expect(doneOn(all, was.id)).toBe('whole acked')
   })
 
   it('has a minute, over no later than his press\'s, and leaves the list its last press: the card he pressed keeps the Hide all key', () => {

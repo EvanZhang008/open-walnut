@@ -38,6 +38,7 @@ export function ThreadChoiceAnswer({ t, leave }: { t: OrgThread; leave?: CardLea
     <div className="org-thread-choice" data-testid="org-thread-choice" data-choice-id={c.id} data-board={c.board}>
       <AnswerCard.Provider value={t}><AnswerHoldHeight.Provider value={held || greyed || past}><DecidedPick.Provider value={decided}>
       <OrgInlineAnswer
+        greys={!!leave?.greys}
         alert={alert}
         task={undefined}
         summary={ask}
@@ -48,7 +49,7 @@ export function ThreadChoiceAnswer({ t, leave }: { t: OrgThread; leave?: CardLea
           const gone = leave?.answer(said, drewTo);
           setSent(true);
           setFailure(undefined);
-          return (f) => { gone?.(f); if (f) { setSent(false); setFailure(f); } };
+          return (f) => { gone?.(f); if (f) { setSent(false); setFailure(f.undone ? undefined : f); } };
         }}
       />
       </DecidedPick.Provider></AnswerHoldHeight.Provider></AnswerCard.Provider>

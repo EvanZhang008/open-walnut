@@ -29,6 +29,7 @@ import { experimentCache } from '../experimental-cache.js';
 import type { Task } from '../types.js';
 import { holdsLetter, letterThreadId, liveLetter, openLetterThread, settleLetterThread, type LetterOutcome } from '../org/letter-thread-model.js';
 import { heldAside } from '../org/held-thread-model.js';
+import { DECISION_ACK_OUTCOME, isDecisionAck } from '../org/decision-ack.js';
 import { forgetHeld, heldHolders, heldSeen, noteHeld, noteHolder, startHeldThreads, writeHeldThread } from '../org/held-threads.js';
 import { awaitsUserDecision, userAnsweredInThread } from './open-decision.js';
 import { LETTER_TYPE_ROUTES, filesUpdatesAsThreads } from './letter-to-thread.js';
@@ -68,7 +69,7 @@ const clip = (s: string, max: number) => { const t = credentialFreeText(s).repla
 /** The words he wrote back with, pressing no button: his message on the letter's thread (org/held-his-words.ts). Pure. */
 export function letterHisWords(l: Pick<LetterRecord, 'id' | 'subject' | 'answered' | 'thread'>): HisHeldWords | undefined {
   const last = l.answered ? undefined : [...l.thread].reverse().find((t) => t.from === 'human');
-  if (!last || last.by?.sessionId || (!last.text.trim() && !last.images?.length)) return undefined;
+  if (!last || last.by?.sessionId || (!last.text.trim() && !last.images?.length) || isDecisionAck(last.text)) return undefined;
   return { text: last.text, at: new Date(last.at).toISOString(), letter: l.id, about: l.subject, ...(last.images?.length ? { images: last.images.map((n) => path.join(IMAGES_DIR, n)) } : {}), ...(last.box ? { box: last.box } : {}), ...(last.drewTo ? { drewTo: last.drewTo } : {}) };
 }
 
@@ -85,6 +86,7 @@ export function letterOutcome(l: LetterRecord, withdrawnId: string): LetterOutco
   if (userAnsweredInThread(l)) {
     const last = [...l.thread].reverse().find((t) => t.from === 'human');
     const words = `“${clip(last?.text || 'a picture', 300)}”`;
+    if (!last?.by?.sessionId && isDecisionAck(last?.text)) return { kind: 'his', ack: true, words: DECISION_ACK_OUTCOME };
     return last?.by?.sessionId
       ? { kind: 'for_him', words: `Answered for you by ${last.by.name || 'another task'}: ${words}` }
       : { kind: 'his', words: `You wrote back: ${words}`, ...(last?.drewTo ? { drewTo: last.drewTo } : {}) };

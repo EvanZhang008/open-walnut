@@ -30,6 +30,10 @@ import { flat, type CardBox } from './thread-card-boxes-model';
 import { LIGHT_CHOICES, LightOptionsPlace, useOwnAnswerField } from './light-options';
 import { useLightCard } from './light-card';
 import { forgetBegun, hadTo, noteBegun } from './words-begun';
+import { UNDONE, afterGrace, undoAck } from './ack-grace';
+import { FollowUpRefused } from './thread-follow-up-send';
+import { DecisionAckKey } from './decision-ack-key';
+import { DECISION_ACK_TEXT, isDecisionAck } from '../../../../src/core/org/decision-ack';
 
 const ALWAYS = () => true;
 
@@ -55,23 +59,28 @@ export function AskedHere({ t, b, p, to, gave, onGave }: { t: OrgThread; b: Box;
 /** `t`: the thread as it asks this one question (askedAs); `live`: as the card draws it now. `onGave`: his answer went from here, or did not go after all. */
 function KeptAnswer({ t, live, to, onGave }: { t: OrgThread; live: OrgThread; to: BoxReplyTo; onGave: (on: boolean) => void }) {
   const fields = useAnswerFields(true), light = useLightCard(), ownField = useOwnAnswerField();
-  const [here, hereNow, setGave] = useHeldState<(DecidedWith & { typed?: StaySent | undefined; /** On its way: the server has it not yet. */ out?: true }) | undefined>(undefined), there = gaveHere(t), picked = there?.acted?.pick?.label;
+  const [here, hereNow, setGave] = useHeldState<(DecidedWith & { typed?: StaySent | undefined; /** He acknowledged it and picked nothing. */ acked?: true; /** On its way: the server has it not yet. */ out?: true }) | undefined>(undefined), there = gaveHere(t), picked = there?.acted?.pick?.label;
   // Answered on another card while he looks: greyed the same way, with that pick (answered-there-stay.ts).
   const gave = useMemo(() => here ?? (there ? { past: false, ...(picked ? { pick: picked } : {}) } : undefined), [here, there, picked]);
   const root = useRef<HTMLDivElement>(null), standReady = useContext(StandReadyContext);
   useLayoutEffect(() => { const from = here && sentFromIn(root.current); if (from) standReady?.(from); }, [here, standReady]);
   const draft = decisionDraftKey(t.id, decisionOf(t)), { box } = keptQuestionOf(t)!, options = t.options ?? [], recommended = options.find((o) => o.recommended)?.id;
+  const [why, setWhy] = useState('');
   const send = async (text: string, images?: ImageAttachment[], pick?: string, words = text): Promise<boolean> => {
-    const typed = typedIn({ text: words, pictures: images?.length ?? 0 });
-    const now = { past: false, typed, ...(pick ? { pick } : {}) };
+    // Another answer takes the place of an Acknowledge that has not gone yet.
+    if (!isDecisionAck(text)) undoAck(ackKey);
+    const acks = isDecisionAck(text), typed = acks ? undefined : typedIn({ text: words, pictures: images?.length ?? 0 });
+    const now = { past: false, typed, ...(pick ? { pick } : {}), ...(acks ? { acked: true as const } : {}) };
     setGave({ ...now, out: true });
     onGave(true);
     let ok = false;
     // Words of his own read what stood before him as he began them, a press what stands now (words-begun.ts).
-    const drewTo = hadTo(t, pick ? undefined : draft);
-    try { ok = await to.answer({ ...box, ...(drewTo ? { drewTo } : {}) }, text, images); if (ok) forgetBegun(draft); return ok; } finally { if (ok) setGave({ ...now, typed: typed && { ...typed, accepted: true } }); else { setGave(undefined); onGave(false); standReady?.(null); } }
+    const drewTo = hadTo(t, pick || acks ? undefined : draft), go = () => to.answer({ ...box, ...(drewTo ? { drewTo } : {}) }, text, images);
+    try { const r = acks ? await afterGrace(ackKey, go) : await go(); ok = r === true; if (acks && !ok && r !== UNDONE) setWhy('Not sent. Try again.'); if (ok && !acks) forgetBegun(draft); return ok; } finally { if (ok) setGave({ ...now, typed: typed && { ...typed, accepted: true } }); else { setGave(undefined); onGave(false); standReady?.(null); } }
   };
   const typed = withOption(fields, (text, images) => send(text, images));
+  // Its own Acknowledge stands in the row of the message that asks it (EachResponse.tsx, thread-light-answer.tsx).
+  const ackKey = `${t.id}:${box.re}:${box.replies?.join() ?? ''}`;
   // Once his answer is there, another option is his pick while the agent has written nothing since, as in the decision's own box: marked from his press, the one before it again when it did not go.
   const was = gave?.pick, place = was && !here?.out ? pickPlaceOn(live, t) : null;
   const mark = (from: string, label: string) => { const now = hereNow.current ?? gave; if (now?.pick === from) setGave({ ...now, pick: label }); };
@@ -90,6 +99,8 @@ function KeptAnswer({ t, live, to, onGave }: { t: OrgThread; live: OrgThread; to
         <StayInRow.Provider value><div className="org-thread-box-field"><HeldField t={t} draft={draft} kept={{ held: !!gave, words: gave?.typed }} field={
           <FollowUp threadId={t.id} title={t.title} owner={to.owner} cardOwner={t.owner} placeholder={ownField} draft={draft} held={!!gave} answers={ALWAYS} onWords={(v) => { if (!gave) noteBegun(draft, v, null, undefined, hadTo(t)); }} onSend={typed} />
         } /></div></StayInRow.Provider>
+        <DecisionAckKey waits={ackKey} acked={!!gave?.acked} onAck={gave ? null : () => { setWhy(''); send(DECISION_ACK_TEXT).catch((e: unknown) => setWhy(e instanceof FollowUpRefused ? e.message : 'Not sent. Try again.')); }} />
+        {why && <div className="org-answer-error" role="alert">{why}</div>}
       </div>
     </AnswerFieldsContext.Provider>
   );

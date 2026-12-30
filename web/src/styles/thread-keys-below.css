@@ -149,6 +149,8 @@
    label say what happened. */
 .thread-decision-only .org-thread-entry-meta:not(.org-thread-box:not(.is-decision) > .org-thread-entry-meta):has(> .org-thread-box-end > .thread-ack-stay-label) > .org-conversation-status { display: none; }
 :is(.org-thread.is-keys-below, .thread-decision-only, .thread-time-item) :is([data-ack-stay-box], [data-ack-stay]:not([data-ack-gone]) .org-thread-box):not(.is-decision) > .org-thread-entry-meta > .org-conversation-status { visibility: visible; }
+/* Acknowledged and nothing chosen: no choice says what he did, so the decision's own status does, as any message's. */
+.org-thread.is-keys-below.is-keys-below .org-thread-box.is-decision > .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label[data-stay-ack]) > .org-conversation-status { visibility: visible; }
 /* One word, once: beside a status that reads "Acknowledged" the key's place keeps the Undo alone, the label only read
    aloud: its check mark stood alone on the label's round ground beside the row's keys and read as one more key, which
    pressed did nothing (2026-12-25). The slot keeps the label's height, so the row is as tall as it was. With no key
@@ -379,11 +381,11 @@
      Only a decision he answered: on a card put aside whole its status gives its room back (above), so the time stands first in the row and the
      keys lay on it (2026-12-29). And never a label with an Undo of its own, which that room does not hold. Those stand in the keys' line, beside
      the Reply it has already. */
-  .org-thread.is-keys-below:not([data-ack-gone]) .org-thread-box.is-decision:is([data-ack-stay-box], [data-ack-stay] .is-answered .is-decision) > .org-thread-entry-meta > .org-thread-box-end:has(> .thread-ack-stay-label:not(.is-keyed)) { position: static; }
-  .org-thread.is-keys-below:not([data-ack-gone]) .org-thread-box.is-decision:is([data-ack-stay-box], [data-ack-stay] .is-answered .is-decision) > .org-thread-entry-meta > .org-thread-box-end > .thread-ack-stay-label:not(.is-keyed) { position: absolute; inset: 9px auto auto 14px; transform: none; margin: 0; }
-  .org-thread.is-keys-below:not([data-ack-gone]) .org-thread-box.is-decision:is([data-ack-stay-box], [data-ack-stay] .is-answered .is-decision) > .org-thread-entry-meta > .org-thread-box-end:has(> .org-thread-box-menu) > .thread-ack-stay-label:not(.is-keyed) { top: 5px; }
+  .org-thread.is-keys-below:not([data-ack-gone]) .org-thread-box.is-decision:is([data-ack-stay-box], [data-ack-stay] .is-answered .is-decision) > .org-thread-entry-meta > .org-thread-box-end:has(> .thread-ack-stay-label:not(.is-keyed, [data-stay-ack])) { position: static; }
+  .org-thread.is-keys-below:not([data-ack-gone]) .org-thread-box.is-decision:is([data-ack-stay-box], [data-ack-stay] .is-answered .is-decision) > .org-thread-entry-meta > .org-thread-box-end > .thread-ack-stay-label:not(.is-keyed, [data-stay-ack]) { position: absolute; inset: 9px auto auto 14px; transform: none; margin: 0; }
+  .org-thread.is-keys-below:not([data-ack-gone]) .org-thread-box.is-decision:is([data-ack-stay-box], [data-ack-stay] .is-answered .is-decision) > .org-thread-entry-meta > .org-thread-box-end:has(> .org-thread-box-menu) > .thread-ack-stay-label:not(.is-keyed, [data-stay-ack]) { top: 5px; }
   /* In a Request where other words of his wait the greyed status stays in sight (thread-ack-stay.css), and what he chose lay on it (2026-12-29): said once. */
-  .org-thread.is-keys-below:not([data-ack-gone], .thread-light) .org-thread-box.is-decision:is([data-ack-stay-box], [data-ack-stay] .is-decision) > .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label) > .org-conversation-status { visibility: hidden; }
+  .org-thread.is-keys-below:not([data-ack-gone], .thread-light) .org-thread-box.is-decision:is([data-ack-stay-box], [data-ack-stay] .is-decision) > .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label:not([data-stay-ack])) > .org-conversation-status { visibility: hidden; }
   /* The hidden status's room holds "Clear all" and no more: with what it clears said too, at 388 px and over, it lay on the row's time (2026-12-26). */
   .org-thread.is-keys-below:not([data-ack-gone]) .org-thread-box.is-decision:is([data-ack-stay-box], [data-ack-stay] .is-decision) > .org-thread-entry-meta .thread-ack-stay-label .thread-ack-stay-more { display: none; }
   /* He reads what he chose there ("Chose <option>", as on a wide card): the words have the row's first line, cut with an ellipsis at its

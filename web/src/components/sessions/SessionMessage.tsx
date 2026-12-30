@@ -94,6 +94,8 @@ import { computeLineDiff, editDiffIsLarge, toolCardKind, toolDescription, toolIn
 import { DisclosureButton, DisclosureChevron } from '@/components/controls';
 import { EngineSignInErrorLine, parseNotSignedIn } from './EngineSignInNote';
 import { clockTime, fullTime } from '@/utils/time';
+import { isDecisionAck } from '../../../../src/core/org/decision-ack';
+import { ACK_NOTHING_CHOSEN } from '@/components/org/stay-words';
 
 // ── Edit Diff View ──
 
@@ -1536,6 +1538,8 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
   );
   const bodyText = useMemo(() => {
     const body = framing ? framing.words : bannerSplit ? bannerSplit.body : ownText;
+    // His Acknowledge of a decision goes to the session as one fixed text: his row says what he did.
+    if (isUser && isDecisionAck(body)) return ACK_NOTHING_CHOSEN;
     return isUser && body ? shortenFileAboutLine(body, sessionCwd) : body;
   }, [framing, bannerSplit, ownText, isUser, sessionCwd]);
   // The attachments a person sent ride in front of their words as headers

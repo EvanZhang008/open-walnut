@@ -5,6 +5,7 @@
  */
 import type { OrgThread } from '@/api/org-threads';
 import type { LeaveHow } from './thread-left';
+import { isDecisionAck } from '../../../../src/core/org/decision-ack';
 
 /** The one message of an option and his words. */
 export const optionWithWords = (label: string, words: string): string => (words.trim() ? `${label}\n\n${words.trim()}` : label);
@@ -18,6 +19,8 @@ export function optionAndWords(said: string): { label: string; words: string } {
 /** What his answer was, whichever way the decision was asked (the task's own options, a decision letter's, a Board choice's): the option he picked (`pick`, its label in `text`; a click, or an answer whose words are one of the card's options) with the words of his own that went with it, or his words alone. Pure. */
 export function pressSaid(row: Pick<OrgThread, 'options' | 'letter' | 'choice'>, how: LeaveHow, said?: string): { text: string; pick?: true; words?: string } {
   const text = said?.trim() ?? '';
+  // His Acknowledge of the question picks nothing and says nothing of his own.
+  if (isDecisionAck(text)) return { text: '' };
   const { label, words } = optionAndWords(text);
   const labels = [...(row.options ?? []), ...(row.letter?.options ?? []), ...(row.choice?.options ?? [])].map((o) => o.label);
   if (how !== 'choice' && !(how === 'answer' && labels.includes(label))) return { text };

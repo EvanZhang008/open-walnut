@@ -34,6 +34,8 @@ const NOTICES_OUT_OF_SIGHT = [
   "components/tasks/useHomeFilters.ts :: 'Filters cleared' :: undo-of-hidden",
   // A task just created that the filters hide: it leaves the list once the person moves on.
   'components/tasks/useHomeFilters.ts :: `Saved to ${projectLabel(projectGroupKey(task.project))}. ${hiddenByText(reasons… :: out-of-sight',
+  // A question acknowledged where nothing greys (a row on Home) leaves at the press.
+  "components/org/ack-undo-toast.ts :: ACK_NOTHING_CHOSEN :: undo-of-hidden",
   // A card a Sort decision took leaves the queue.
   'components/tasks/QuickSortView.tsx :: decision.label :: undo-of-hidden',
   // A workspace set up or cleaned up in the background.

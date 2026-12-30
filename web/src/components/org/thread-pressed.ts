@@ -5,6 +5,7 @@
  * them, his answer moves the thread as thread-drawn-now.ts heardOn draws his words, and the status is the
  * one list's (src/core/org/thread-status5.ts status5Of, statusItemsOf).
  */
+import { DECISION_ACK_TEXT } from '../../../../src/core/org/decision-ack';
 import type { OrgThread } from '@/api/org-threads';
 import { exchangesOf, summaryAt, waitsForAnswer } from '@open-walnut/thread-view';
 import { decisionBoxSeen } from '../../../../src/core/org/choice-reads';
@@ -17,9 +18,10 @@ import { heardOn } from './thread-drawn-now';
 import { answersReadOn, type AckSeen } from './thread-left';
 import { replyBox } from '../../../../src/core/org/thread-requests';
 
-/** His presses on a card: the boxes pressed, each by its id as the card gives it and the time it showed; `card`: the whole card, by his words on it; `acks`: every message of it to read, by the card's own Acknowledge. */
-export type Pressed = readonly Press[] | 'card' | 'acks';
-export interface Press { id: string; at?: string; /** Not pressed on this card: his answer on another one ended the decision here (src/core/org/answered-there.ts), and reads no other message of it. */ there?: true; /** On a decision: how far the card went for him then (box-ref.ts BoxRef.drewTo); none: as it is drawn. */ drewTo?: string }
+/** His presses on a card: the boxes pressed, each by its id as the card gives it and the time it showed; `card`: the whole card, by his words on it; `acks`: every message of it to read, by the card's own Acknowledge; `acked`: its decision acknowledged without choosing, with nothing else left on the card. */
+export type Pressed = readonly Press[] | 'card' | 'acks' | 'acked';
+const ACKED: Press = { id: DECISION_KEY, there: true, ack: true };
+export interface Press { id: string; at?: string; /** It reads no other message of the card: his answer on another card ended the decision here (src/core/org/answered-there.ts), or he acknowledged it without choosing (decision-ack.ts: `ack`). */ there?: true; ack?: true; /** On a decision: how far the card went for him then (box-ref.ts BoxRef.drewTo); none: as it is drawn. */ drewTo?: string }
 /** A stored reply as this file reads it. */
 type Reply = { id?: string; from?: string; kind?: string; acted?: unknown };
 
@@ -115,14 +117,14 @@ export function answersReadWith(t: OrgThread, drewTo?: string, at: string = new 
  * a message the list cannot name (a reply written before ids, unread by the old marks too): not known. Pure.
  */
 export function pressedOn(t: OrgThread, pressed: Pressed, at: string): OrgThread | null {
-  const card = pressed === 'card';
+  const card = pressed === 'card', acked = pressed === 'acked';
   const items = statusItemsOf(t as unknown as Status5Thread);
   // His Acknowledge of the whole card reads every box that has words to read (one put aside is not one: the server leaves its snooze); with none the list names, what it leaves is not known.
   const now = Date.parse(at);
-  const toRead = pressed === 'acks' ? new Set(items.flatMap((x) => (messageStatus(x.item, now) === 'read' ? x.boxes ?? [] : []))) : null;
-  if (toRead && !toRead.size) return null;
+  const toRead = pressed === 'acks' || acked ? new Set(items.flatMap((x) => (messageStatus(x.item, now) === 'read' ? x.boxes ?? [] : []))) : null;
+  if (toRead && !acked && !toRead.size) return null;
   // His words on the whole card answer its decision, so they read the words it stands with too.
-  const on = card ? saidWithDecision(t) : toRead ? [...toRead].map((id): Press => ({ id })) : standing(t, pressed as readonly Press[]);
+  const on = card ? saidWithDecision(t) : toRead ? [...[...toRead].filter((id) => id !== DECISION_KEY).map((id): Press => ({ id })), ...(acked ? [ACKED] : [])] : standing(t, pressed as readonly Press[]);
   const ids = new Set(on.map((p) => p.id)), beside = drawnBeside(t), reads1 = readBy(t, on, beside);
   const hit = items.filter((x) => x.item.author === 'node' && !x.item.acted && (card ? !(x.item.kind === 'ask' && x.reply && beside(x.reply.r)) : reads1(x)));
   const answered = card || ids.has(DECISION_KEY);
@@ -141,16 +143,17 @@ export function pressedOn(t: OrgThread, pressed: Pressed, at: string): OrgThread
   const read = closes && !t.closed ? { ...openStill, state: t.state } as OrgThread : marked ?? t;
   if (read.closed) return read;
   const openerId = (read.opener as { id?: string } | undefined)?.id;
+  const ackOnly = on.some((p) => p.ack);
   const act = <M extends object>(m: M): M => {
     const replies = (m as { replies?: Reply[] }).replies;
     if (!replies?.some((r) => keys.has(r.id ?? (r.from === 'opener' ? openerId ?? '' : '')))) return m;
-    return { ...m, replies: replies.map((r) => (!r.acted && keys.has(r.id ?? (r.from === 'opener' ? openerId ?? '' : '')) ? { ...r, acted: { at, how: r.kind === 'ask' ? 'choice' : withIt.includes(r.id ?? openerId ?? '') ? 'reply' : 'ack' } } : r)) };
+    return { ...m, replies: replies.map((r) => (!r.acted && keys.has(r.id ?? (r.from === 'opener' ? openerId ?? '' : '')) ? { ...r, acted: r.kind === 'ask' && ackOnly ? { at, how: 'close', ended: true } : { at, how: r.kind === 'ask' ? 'choice' : withIt.includes(r.id ?? openerId ?? '') ? 'reply' : 'ack' } } : r)) };
   };
   const opener = read.opener ? act(read.opener) : undefined;
   const acted = { ...read, messages: read.messages.map(act), ...(opener ? { opener } : {}) } as OrgThread;
   if (closes && !statusItemsOf(acted as unknown as Status5Thread).some((x) => ['read', 'decide'].includes(messageStatus(x.item, now)))) return marked!;
   // His answer makes it the node's move, as the store draws his words at once (thread-drawn-now.ts heardOn).
-  return answered ? heardOn(acted, undefined, undefined, at) : acted;
+  return answered ? heardOn(acted, undefined, ackOnly ? DECISION_ACK_TEXT : undefined, at) : acted;
 }
 
 /**

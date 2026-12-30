@@ -44,6 +44,8 @@ import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { AskCardFrame, LeftToo } from './AskCard';
 import { AskFoldLine, FOLD_WORDS, asksNothingNew, foldIds, useAskFold } from './AskFold';
 import { AskPager, usePageGestures } from './AskPager';
+import { AckedWord } from '@/components/org/decision-ack-key';
+import { isDecisionAck } from '../../../../src/core/org/decision-ack';
 import { anyOpen, useAskPages, type AnsweredAsk } from './ask-pages';
 import './action-needed.css';
 import { MenuCaret } from '@/components/controls';
@@ -154,6 +156,8 @@ export interface AskCardProps {
   below?: boolean;
   /** Drawn on the thread that holds this ask (core/org/thread-report-ask.ts): the answer is filed under it. */
   threadId?: string;
+  /** The card around it greys at his answer and has the Undo of his Acknowledge (CardLeave.greys). */
+  greys?: boolean;
   /** The card around it says the question already (its thread's title): only its detail here. */
   questionAbove?: boolean;
   /**
@@ -198,7 +202,7 @@ export function useAskCardParts(props: AskCardProps | null): AskCardParts | null
   const itemId = props?.item.id;
   useEffect(() => { if (live && itemId) setSeen((s) => (s?.a === live ? s : { id: itemId, a: live })); }, [live, itemId]);
   if (!props) return null;
-  const { task, item, onAnswer = () => settled, failure, below, threadId, questionAbove, background, answered, pager, tools } = props;
+  const { task, item, onAnswer = () => settled, failure, below, threadId, greys, questionAbove, background, answered, pager, tools } = props;
   const label = ACTION_KIND_LABELS[item.kind];
   const words = item.kind === 'approval'
     ? approvalAskWords(live ?? (seen?.id === item.id ? seen.a : undefined), item)
@@ -223,7 +227,7 @@ export function useAskCardParts(props: AskCardProps | null): AskCardParts | null
     answer = (
       <div className="ask-card-answered" role="status" tabIndex={-1} data-testid="action-answered">
         <span className="ask-card-answered-mark wn-text-icon" aria-hidden="true">{ICON_CHECK}</span>
-        {answered.said ? <>Answered: <span className="ask-card-answered-said">{answered.said}</span></> : 'Answered'}
+        {isDecisionAck(answered.said) ? <AckedWord id={item.id} /> : answered.said ? <>Answered: <span className="ask-card-answered-said">{answered.said}</span></> : 'Answered'}
       </div>
     );
   } else if (!until && below && !answerHere) {
@@ -233,7 +237,7 @@ export function useAskCardParts(props: AskCardProps | null): AskCardParts | null
     );
   } else if (!until) {
     answer = ANSWERS[item.kind] === 'approval' ? <ApprovalAnswer item={item} task={task} onDone={(said) => { onAnswer(item.id, said); }} /> : (
-      <OrgInlineAnswer alert={alertOfItem(task, item)} task={task} summary={item.summary} onAnswer={(_task, said) => onAnswer(item.id, said)} failure={failure} {...(item.sessionId ? { sessionId: item.sessionId } : {})} {...(threadId ? { threadId } : {})} />
+      <OrgInlineAnswer alert={alertOfItem(task, item)} task={task} summary={item.summary} onAnswer={(_task, said) => onAnswer(item.id, said)} failure={failure} {...(item.sessionId ? { sessionId: item.sessionId } : {})} {...(threadId ? { threadId } : {})} {...(greys ? { greys } : {})} />
     );
   }
   // A live prompt's own card says its question: the card would say it twice.
@@ -306,7 +310,7 @@ export const ActionNeeded = memo(function ActionNeeded({ task, variant = 'row', 
     return (failure) => {
       if (!failure) return;
       book.reopen(id);
-      setFailures((f) => ({ ...f, [id]: failure }));
+      if (!failure.undone) setFailures((f) => ({ ...f, [id]: failure }));
     };
   }, []);
   const { pages, index } = book;

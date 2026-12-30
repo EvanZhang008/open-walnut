@@ -11,10 +11,11 @@
  */
 import type { OrgThread } from '@/api/org-threads';
 import { snoozedNow } from '@open-walnut/thread-view';
+import { ackedWithoutPick } from '../../../../src/core/org/thread-picked';
 import { answeredByHim, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import { ACK_STAY_MS, DECISION_BOX, answersDecision, elseWaits, placeOnly, pressKey, rowOf, stayAside, stayChose, type AckStays, type Stay } from './ack-stay';
 import { asAsked, asksHim, besideBox, heldAsAsked, withQuestion, type Gave } from './kept-question';
-import { REPLIED_WORD, choseWord } from './stay-words';
+import { ACK_WORD, REPLIED_WORD, choseWord } from './stay-words';
 import { withSent, type StaySent } from './stay-sent';
 
 const repliesOf = (t: OrgThread): ThreadReply[] => [t.opener, ...t.messages].flatMap((h) => (h as { replies?: ThreadReply[] } | undefined)?.replies ?? []);
@@ -49,11 +50,11 @@ export function answeredThereBetween(was: readonly OrgThread[] | null, now: read
 /** `m` with each of `cards` held as his pick on it would hold it; one a press of his holds already keeps that. `acks`: the boxes a card draws with their own Acknowledge. */
 export function stayThere(m: AckStays, cards: readonly AnsweredThere[], now: number, acks: (id: string) => ReadonlyArray<{ id: string; at: string }> | undefined = () => undefined): AckStays {
   return cards.reduce((held, { row, asked, beside }) => {
-    const s = held.stays.get(row.id), pick = asked.acted?.pick?.label;
+    const s = held.stays.get(row.id), pick = asked.acted?.pick?.label, acked = ackedWithoutPick(asked);
     if (beside) return besideThere(held, row, beside, asked, now);
     if (s && (s.whole || s.pending || s.undoOut || s.undoing || (answersDecision(s) && !placeOnly(s)))) return held;
-    const as = heldAsAsked(row), owed = elseWaits(held, row.id, acks(row.id), as, [{ id: DECISION_BOX, there: true }]);
-    const next = stayChose(held, as, now, pick ? choseWord(pick) : REPLIED_WORD, owed), stay = next.stays.get(row.id)!;
+    const as = heldAsAsked(row), owed = elseWaits(held, row.id, acks(row.id), as, [{ id: DECISION_BOX, there: true, ...(acked ? { ack: true as const } : {}) }]);
+    const next = stayChose(held, as, now, pick ? choseWord(pick) : acked ? ACK_WORD : REPLIED_WORD, owed), stay = next.stays.get(row.id)!;
     // His press is the one he made: the list's Clear all stays with that card (stay-label.tsx, ack-stay.ts lastPress), so this one's minute is
     // the first of the presses and ends no later than that one, or is a whole one when that is over (he still reads the card: stay-minute.ts).
     const key = pressKey(row.id, owed ? [DECISION_BOX] : undefined), last = held.deadline ?? 0, end = last > now ? Math.min(now + ACK_STAY_MS, last) : now + ACK_STAY_MS;

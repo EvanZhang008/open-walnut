@@ -19,3 +19,6 @@
 .org-answer-error { color: var(--error); }
 .org-answer-inline .kanban-prompt { margin: 0; }
 
+/* Acknowledge of an ask drawn with no decision box (decision-ack-key.tsx): at the row's end, where a message's own stands. */
+.org-answer-ack { display: flex; justify-content: flex-end; min-height: 28px; align-items: center; }
+.org-answer-acked { display: inline-flex; align-items: center; gap: 8px; color: var(--fg-muted); font-size: var(--font-size-sm); }

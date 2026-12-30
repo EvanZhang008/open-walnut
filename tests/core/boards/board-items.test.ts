@@ -25,6 +25,7 @@ import {
 } from '../../../src/core/boards/board-store.js'
 import { checkContentHash, checkHashes, choiceSpecs, parsePairs } from '../../../src/core/boards/board-html.js'
 import { threadHeading } from '../../../src/core/boards/board-delivery.js'
+import { DECISION_ACK_TEXT } from '../../../src/core/org/decision-ack.js'
 import {
   BOARD_MAX_CHECKS,
   BOARD_MAX_PROJECTS,
@@ -398,6 +399,15 @@ describe('choices', () => {
     expect(await setBoardChoice(T, 'when', { option: 'now' }, { whileOpen: true })).toMatchObject({ changed: false })
     expect(await boardError(() => setBoardChoice(T, 'when', { option: 'wait' }, { whileOpen: true }))).toMatchObject({ code: 'choice_answered', statusCode: 409 })
     expect(await boardError(() => setBoardChoice(T, 'when', { text: 'Only after the backup.' }, { whileOpen: true }))).toMatchObject({ code: 'choice_answered' })
+    expect((await getBoard(T))!.choices?.when).toMatchObject({ option: 'now' })
+  })
+
+  it('his Acknowledge closes an open choice, never an answered one; a pick after it takes its place whole', async () => {
+    expect(await setBoardChoice(T, 'when', { text: DECISION_ACK_TEXT })).toMatchObject({ choice: { option: '', text: DECISION_ACK_TEXT } })
+    const picked = (await setBoardChoice(T, 'when', { option: 'now' })).choice
+    expect(picked).toMatchObject({ option: 'now' })
+    expect(picked?.text ?? '').toBe('')
+    expect(await boardError(() => setBoardChoice(T, 'when', { text: DECISION_ACK_TEXT }))).toMatchObject({ code: 'choice_answered', statusCode: 409 })
     expect((await getBoard(T))!.choices?.when).toMatchObject({ option: 'now' })
   })
 

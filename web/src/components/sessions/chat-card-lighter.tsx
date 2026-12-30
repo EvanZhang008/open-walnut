@@ -84,7 +84,7 @@ type Said = NonNullable<ReturnType<typeof boxStatusOf>>;
 const HIS: ReadonlySet<Said['status']> = new Set(['read', 'decide']);
 
 /** The word of a card he is through with: what he picked on its question (`kept`, "Chose ..."), as every other card says it, else `word`. */
-export const lighterGreyOf = (kept: string | undefined, word: ReactNode): ReactNode => (!kept || kept === REPLIED_WORD ? word : <RepliedChose kept={kept} />);
+export const lighterGreyOf = (kept: string | undefined, word: ReactNode): ReactNode => (kept === ACK_WORD ? kept : !kept || kept === REPLIED_WORD ? word : <RepliedChose kept={kept} />);
 
 /**
  * What the row says of the card, one thing: what he did on it, else that it is his to act on, else its quiet line (newer

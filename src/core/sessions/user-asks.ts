@@ -6,6 +6,7 @@
  * Main and the VPs keep them too: a message of his no card line takes stays chat, on no thread
  * (org/thread-chat-first.ts). A plugin's own task never does.
  */
+import { isDecisionAck } from '../org/decision-ack.js';
 import { watchLoop, type WatchLoop } from '../watch-guard/loops.js';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -121,7 +122,8 @@ export async function prepareUserAskCapture(input: {
   if (!task || !filesUserAsks(task)) return null;
   const { userWordsOf } = await import('../org/thread-capture.js');
   const words = userWordsOf(input.message, { inChat: input.inChat });
-  if (!words || (!words.text && !words.images.length)) return null;
+  // His Acknowledge of a decision asks nothing: no answer is owed for it (org/decision-ack.ts).
+  if (!words || isDecisionAck(words.text) || (!words.text && !words.images.length)) return null;
   const at = new Date(input.now ?? Date.now()).toISOString();
   return {
     async commit() {

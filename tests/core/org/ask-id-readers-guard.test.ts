@@ -75,7 +75,7 @@ const READS: Readonly<Record<string, number>> = {
   'src/core/org/thread-take-back.ts#decisionBack': 2,
   'src/core/org/thread-repick.ts#pickOf': 2,
   'src/core/org/thread-repick.ts#pickNow': 3,
-  'src/core/org/thread-requests-write.ts#actOnAsk': 2,
+  'src/core/org/thread-requests-write.ts#actOnAsk': 3,
   'src/core/org/thread-requests-write.ts#openAsks': 3,
   'src/core/org/thread-requests-write.ts#placeReactions': 2,
 }

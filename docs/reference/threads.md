@@ -41,7 +41,8 @@ Two more rules the user set and every part below serves:
   is kept: a question of his is filed like any other message.
 - **A decision he has not made never leaves by itself** (2026-12-26, `threads_request_response`): a plain
   reply of the agent, whatever state it gives the card, leaves the question and its choices waiting. It ends
-  in three ways: he picks or writes an answer (on the card, or in the chat as the next rule says; or he closes the card); the agent says it is void and why
+  in four ways: he picks or writes an answer (on the card, or in the chat as the next rule says; or he closes the card); he presses
+  Acknowledge on that decision (the next rule but one); the agent says it is void and why
   (`close` with `close_why`, or `outdated` on a card that stays open: that reason is kept with the question,
   `voidWhy`, and stands beside it); the agent asks another in its place
   (on the card, or by `supersedes`). What the write stores says so (`undecided` beside `keptOpen` on the
@@ -77,6 +78,18 @@ Two more rules the user set and every part below serves:
   else it closes. A letter and a Board choice end by their own item alone. What he types on the card is his
   answer, as ever. One judge: `src/core/org/asked-answer.ts`; one write: `src/core/org/answer-said.ts`;
   `tests/core/org/question-enders-guard.test.ts`, `tests/e2e/thread-answered-in-chat.test.ts`.
+- **Acknowledge on a decision closes it without choosing** (2026-12-30, `threads_request_response`): he dealt with it
+  elsewhere, or wants none of its choices. It is never consent: not to an option, not to the recommended one. The key stands at
+  the end of the decision's last row for every kind of decision (a thread's, a question kept open, a letter, a Board
+  choice, a task's own question), and is one fixed text (`DECISION_ACK_TEXT`) sent the way words typed in that decision's own field
+  are, so a page, a phone and an older server need no new door. A phone reads `decision-ack-v1` in `sendCapabilities`.
+  The question is stored as `acted: { how: 'close', ended: true }` with no pick; his message is an act (`act`), no Request, and reads
+  nothing beside it. The same decision on another card ends with it. The asker is told that nothing is approved and to ask again
+  only with something new. Every reader that looks for an option, for his words or for his yes leaves the text out first
+  (`isDecisionAck`). The page waits 10 seconds before it sends, and Undo in that time sends nothing.
+  Where the card greys the Undo is on the card; where it leaves at the press (a row on Home) the Undo is a toast (`ack-undo-toast.ts`).
+  `src/core/org/decision-ack.ts`, `web/src/components/org/decision-ack-key.tsx`, `ack-grace.ts`;
+  `tests/core/org/decision-ack.test.ts`, `tests/web/decision-ack-every-kind-guard.test.ts`, `tests/e2e/browser/decision-acknowledge.spec.ts`.
 - **What a card asks him has one answer** (2026-12-27): stored, a card that keeps a decision says its agent's
   newest words (`reply`), so a task that waited on the same decision, and the card's own Needs you, said that
   later answer as the question. Every place that says what waits on him (a task's status and its counts, a

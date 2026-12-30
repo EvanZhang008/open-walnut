@@ -1,6 +1,7 @@
 import type { Config } from '../types.js'
 import type { LetterRecord, NewLetter } from './types.js'
 import { inSignInRound } from './sign-in-round.js'
+import { letterAcknowledged } from './open-decision.js'
 import { CREDENTIAL_KINDS, type CredentialKind, type CredentialPart, type CredentialScope, type CredentialAsk } from './letter-types.js'
 export { CREDENTIAL_KINDS, type CredentialKind, type CredentialScope, type CredentialAsk } from './letter-types.js'
 
@@ -222,9 +223,9 @@ export async function storedCredentialAskOf(letter: LetterRecord, context: Crede
   return undefined
 }
 
-/** A sign-in ask still before the user: words written back do not end one (open-decision.ts). */
-export const signInAskOpen = (letter: Pick<LetterRecord, 'credentialAsk' | 'archived' | 'answered'>): boolean =>
-  !!letter.credentialAsk && !letter.archived && !letter.answered
+/** A sign-in ask still before the user: words written back do not end one, his Acknowledge does, so the next ask is a letter of its own (open-decision.ts). */
+export const signInAskOpen = (letter: Pick<LetterRecord, 'credentialAsk' | 'archived' | 'answered'> & Partial<Pick<LetterRecord, 'thread'>>): boolean =>
+  !!letter.credentialAsk && !letter.archived && !letter.answered && !letterAcknowledged(letter)
 
 /**
  * The open letter asks the sign-in of `host`, as it spells it, in the round that goes on

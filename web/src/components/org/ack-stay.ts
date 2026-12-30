@@ -50,7 +50,7 @@
 import { changedForHimAt, typedInBox, snoozedNow } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 import type { AckSeen, LeaveHow } from './thread-left';
-import { REPLIED_WORD, choseWord } from './stay-words';
+import { ACK_WORD, REPLIED_WORD, choseWord } from './stay-words';
 import type { StaySent } from './stay-sent';
 import { pressSaid } from './option-words';
 import { cameForHim, leftOnPress, type Press } from './thread-pressed';
@@ -58,6 +58,7 @@ import { asksHim, gaveSince, type Gave } from './kept-question';
 import { boxesOver } from './stay-reply-names';
 import { replyOfBox } from '../../../../src/core/org/thread-requests';
 import { lastEnd } from './ack-stay-ends';
+import { isDecisionAck } from '../../../../src/core/org/decision-ack';
 
 // The stays that hold a press without a grey of their own, or the card's place alone: ack-stay-place.ts.
 export { answersDecision, approvalNews, approvalRow, foldHeld, greyedAgain, greysSome, pressWordsOn, keepHeldFolds, placeAfterUndo, placeOf, placeOnly, placeWithReads, stayUnread, pressFinal, pressTook, readHeld, snoozeHeld, snoozeUndoOf, stayAside, stayFolded, staySnoozed, undoAnswered, undoAtOnce, undoRefused } from './ack-stay-place';
@@ -251,8 +252,8 @@ export function gaveOf(s: Stay | undefined, now?: OrgThread): { gave?: Gave } {
 }
 
 const withoutWord = (s: Stay): Stay => { const { word: _w, said: _s, ...rest } = s; return rest; };
-/** `s` after his Acknowledge on a card his choice greyed: his last press says the card ("Acknowledged", counted so: ThreadGroupHead), his filed choice still no news (`said`; 2026-12-10 review m5). */
-const withoutChoseWord = (s: Stay): Stay => { const { word: _w, ...rest } = s; return rest; };
+/** `s` after his Acknowledge on a card his choice greyed: his last press says the card ("Acknowledged", counted so: ThreadGroupHead), his filed choice still no news (`said`; 2026-12-10 review m5). An acknowledged decision says that word already. */
+const withoutChoseWord = (s: Stay): Stay => { if (ackedStay(s)) return s; const { word: _w, ...rest } = s; return rest; };
 
 /**
  * His choice on the decision of `row` (as the list drew it): `word` says what he chose. The card
@@ -332,14 +333,17 @@ export function othersWait(m: AckStays, id: string, acks: readonly { id: string;
   return acks.some((a) => !boxGreyed(m, id, a.id, a.at));
 }
 
+/** His press on the decision was its Acknowledge: closed, nothing chosen (decision-ack.ts). */
+export const ackedStay = (s: Pick<Stay, 'said' | 'word'>): boolean => !!s.said && s.word === ACK_WORD;
+
 /**
  * What his presses greyed on the stay `s`, each box with the time it showed, his choice on the decision among them. Not the
  * boxes he only wrote from (`followed`): his Reply reads the message it answers and no other of that box, and the row says
  * which as soon as it is sent. Counted as the whole box read, his next press found nothing left and greyed the card whole,
  * "Snoozed" at its head, with a message in it still unread (2026-12-25). Pure.
  */
-export const greyedOn = (s: Pick<Stay, 'boxes' | 'said' | 'seen' | 'followed' | 'there' | 'drewTo'> | undefined): Press[] =>
-  s ? [...new Set([...[...s.boxes].filter((id) => !s.followed?.has(id)), ...(s.said ? [DECISION_BOX] : [])])].map((id) => { const at = s.seen?.get(id); return { id, ...(at ? { at } : {}), ...(s.there && id === DECISION_BOX ? { there: true as const } : {}), ...(id === DECISION_BOX && s.drewTo !== undefined ? { drewTo: s.drewTo } : {}) }; }) : [];
+export const greyedOn = (s: Pick<Stay, 'word' | 'boxes' | 'said' | 'seen' | 'followed' | 'there' | 'drewTo'> | undefined): Press[] =>
+  s ? [...new Set([...[...s.boxes].filter((id) => !s.followed?.has(id)), ...(s.said ? [DECISION_BOX] : [])])].map((id) => { const at = s.seen?.get(id); return { id, ...(at ? { at } : {}), ...(id !== DECISION_BOX ? {} : ackedStay(s) ? { there: true as const, ack: true as const } : s.there ? { there: true as const } : {}), ...(id === DECISION_BOX && s.drewTo !== undefined ? { drewTo: s.drewTo } : {}) }; }) : [];
 
 /**
  * Something on the card `id` besides what he presses now (`pressing`) is still his to read or to decide. The one
@@ -358,6 +362,7 @@ export function elseWaits(m: AckStays, id: string, acks: readonly { id: string; 
  * words are one of the card's options too), else "Replied" for words he typed. Pure.
  */
 export function choiceWord(row: OrgThread, how: LeaveHow, words?: string): string {
+  if (isDecisionAck(words)) return ACK_WORD;
   // A pick says its option, whatever words of his own went with it.
   const said = pressSaid(row, how, words);
   return said.pick ? choseWord(said.text) : REPLIED_WORD;

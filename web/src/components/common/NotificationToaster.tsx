@@ -386,6 +386,33 @@ function MessageToast({ toast, phone, more, onDismiss, onPin, onRead, navigate, 
   // On a phone a closed toast shows only its head, so a tap on one with buttons opens the
   // notification center, where its whole text and those buttons are (Done, Snooze, Retry).
   const tapOpensCenter = phone && !open && !!(toast.action || toast.actions?.length) && opensCenter;
+  const actionKey = toast.action && shownActions.length > 0 && (
+    <button
+      type="button"
+      className="btn btn-sm notification-toast-action"
+      onClick={(e) => {
+        e.stopPropagation();  // action has its own target — don't also open the center
+        const a = toast.action;
+        if (a?.kind === 'navigate' && a.to) {
+          // Session deep links open on the home page's session columns
+          // (primary surface) instead of the /sessions page.
+          navigateToTarget(a.to, navigate);
+        } else if (a?.kind === 'callback') {
+          toast.onAction?.();
+        } else {
+          // Malformed action (e.g. navigate without `to`) — do nothing and
+          // leave the toast up rather than silently dismissing on a no-op.
+          return;
+        }
+        onDismiss();
+      }}
+    >
+      {toast.action.label}
+      {toast.actionKeyHint && keyed && <kbd className="notification-toast-kbd wn-keyboard-only">{toast.actionKeyHint}</kbd>}
+    </button>
+  );
+  // A toast that goes by itself with its Undo is the only way back: on the phone's one row the key stands at its end.
+  const undoInHeader = titleOnly && !open && !!toast.durationMs && !!actionKey && !toast.actions?.length;
   const status = noticeStatus(toast);
   return (
     <NoticeCard
@@ -424,6 +451,7 @@ function MessageToast({ toast, phone, more, onDismiss, onPin, onRead, navigate, 
           )}
           {/* The phone keeps a closed toast to one row: its Details sits in the title row. */}
           {toolsInHeader && toggle}
+          {undoInHeader && actionKey}
           <NoticeClose onClose={onDismiss} className="notification-toast-close" />
         </>
       )}
@@ -455,31 +483,7 @@ function MessageToast({ toast, phone, more, onDismiss, onPin, onRead, navigate, 
           onInteract={onPin}
           onDone={() => { onDismiss(); onRead(); }}
         />
-      ) : toast.action && shownActions.length > 0 && (
-        <button
-          type="button"
-          className="btn btn-sm notification-toast-action"
-          onClick={(e) => {
-            e.stopPropagation();  // action has its own target — don't also open the center
-            const a = toast.action;
-            if (a?.kind === 'navigate' && a.to) {
-              // Session deep links open on the home page's session columns
-              // (primary surface) instead of the /sessions page.
-              navigateToTarget(a.to, navigate);
-            } else if (a?.kind === 'callback') {
-              toast.onAction?.();
-            } else {
-              // Malformed action (e.g. navigate without `to`) — do nothing and
-              // leave the toast up rather than silently dismissing on a no-op.
-              return;
-            }
-            onDismiss();
-          }}
-        >
-          {toast.action.label}
-          {toast.actionKeyHint && keyed && <kbd className="notification-toast-kbd wn-keyboard-only">{toast.actionKeyHint}</kbd>}
-        </button>
-      )}
+      ) : !undoInHeader && actionKey}
       {/* A toast with its own clock (an Undo) shows how long it has left. */}
       {toast.durationMs && <ToastTimer total={toast.durationMs} timeLeft={toast.timeLeftMs} />}
     </NoticeCard>

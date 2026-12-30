@@ -51,6 +51,9 @@ export function decisionsAsked(t: OrgThread): OrgThread[] {
   return t.state === 'needs' ? [t, ...kept] : kept;
 }
 
+/** The decision `id` of `t` still waits on him: the card's own, or one left open on it. Pure. */
+export const stillAsks = (t: OrgThread, id: string): boolean => decisionsAsked(t).some((d) => d.askId?.toLowerCase() === id.toLowerCase());
+
 /** The decision a thread waits on him for, as a line or the task's own ask is compared with it. */
 export const threadWords = (t: OrgThread): DecisionWords => ({ ask: threadAskText(t), ...(t.options?.length ? { options: t.options.map((o) => o.label) } : {}) });
 

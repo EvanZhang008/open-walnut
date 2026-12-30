@@ -8,13 +8,14 @@
 import { optionNamedBy } from '../ask-options.js';
 import { cardAnswerReadings } from '../user-status.js';
 import type { PressRef } from './box-ref.js';
+import { isDecisionAck } from './decision-ack.js';
 import { taskAskWaits } from './thread-decision-waits.js';
 import { optionWithin, pickOf, type RepickThread } from './thread-repick.js';
 import { validReplies, type ThreadReply } from './thread-requests.js';
 import type { OrgThread, ThreadReportAsk } from './thread-types.js';
 
 /** The question he answers: whether it waits on him now, the option he pressed, and, for one the card holds as asked before, that asking. */
-export interface PressedQuestion { id?: string; waits: boolean; pick?: string; /** The option and no word more. */ alone: boolean; asked?: ThreadReply; /** Its words. */ ask?: string; options: readonly string[] }
+export interface PressedQuestion { id?: string; waits: boolean; pick?: string; /** The option and no word more, or his Acknowledge of it (decision-ack.ts). */ alone: boolean; asked?: ThreadReply; /** Its words. */ ask?: string; options: readonly string[] }
 
 interface Question { id?: string; ask?: string; options: readonly string[]; waits: boolean; asked?: ThreadReply }
 
@@ -43,6 +44,7 @@ export function pressedQuestion(t: OrgThread, text: string, press?: PressRef): P
   const q = byId ?? quoted?.x;
   // An id and quoted words that are both none of the card's: another question, whatever waits here now.
   if (!q) return press && frames.length ? { id: press.ask, waits: false, alone: false, options: [] } : undefined;
+  if (isDecisionAck(text)) return { ...(q.id ? { id: q.id } : {}), waits: q.waits, alone: true, ...(q.asked ? { asked: q.asked } : {}), ...(q.ask ? { ask: q.ask } : {}), options: q.options };
   const said = [text, ...frames.filter((f) => sameWords(q.ask, f.ask)).map((f) => f.words)];
   const pressed = press?.pick === undefined ? undefined : optionNamedBy(press.pick, q.options.map((label) => ({ value: label, label })));
   const hit = said.map((words) => ({ words, pick: optionWithin(words, q.options) })).find((x) => x.pick !== undefined);

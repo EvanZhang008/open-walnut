@@ -10,6 +10,7 @@ import { boxGreyed, cardGreyed, readBefore } from './ack-stay';
 import { useAckStaysOf } from './ack-stay-store';
 import { EACH_ROWS } from './leave-motion-names';
 import { CardAside, MESSAGE_KEYS } from './message-keys';
+import { DecisionAckPlace, DecisionSeat, useAckSeat } from './decision-ack-key';
 import { needsHimBy } from './conversation-status';
 import { eachWord, type Each } from './request-each';
 import { BoxAloneContext, useBoxStay } from './stay-label';
@@ -54,7 +55,9 @@ export function useEach(t: OrgThread, each: Each, read: boolean) {
 }
 
 export function EachResponse({ t, each, leave, read, menu, only, apart, when, children }: EachProps) {
-  const { own, names, stay, done, status, needs } = useEach(t, each, read);
+  const { own, names, stay, done, status: said, needs: waits } = useEach(t, each, read);
+  // The question it asks, closed without choosing: in the seat every message has its Acknowledge in (decision-ack-key.tsx).
+  const [seat, placeSeat] = useAckSeat(), status = seat?.acked ? 'acknowledged' : said, needs = waits && !seat?.acked;
   // Its own press, his last one: Undo and Clear all stand here. Read by an earlier one, or with others by one key, it says its word in its row.
   const ends = apart && !!stay.end && (stay.end === own?.id || names.some((a) => a.id === stay.end));
   const label = stay.on && stay.last > 0 && (ends || stay.last <= Math.max(1, names.length)) ? stay.label : null;
@@ -66,12 +69,12 @@ export function EachResponse({ t, each, leave, read, menu, only, apart, when, ch
   const says = !!status && !each.untouched && !label && !(only && done);
   return (
     <div className="org-request-response" data-testid="org-request-response" data-each={status} data-needs-him={needs ? '' : undefined} data-reply={own?.id} data-said-at={each.own ? seenFrom(each.own) : undefined} {...(status === 'acknowledged' ? { 'data-read': '' } : {})}>
-      {children}
+      <DecisionAckPlace.Provider value={placeSeat}>{children}</DecisionAckPlace.Provider>
       <div className="org-request-foot">
         <span className="org-request-when">{when}{says && <> {'\u00b7'} <span className="org-request-says" data-needs={needs ? '' : undefined}>{eachWord(status, each.ended, stay.followed || each.replied, each.later)}</span></>}</span>
         {says && done && <StayRing threadId={t.id} names={names.map((a) => a.id)} mark="data-ring-row" />}
         {own && !only && <CardWriteFailure failure={leave.failure} box={own.id} />}
-        <span className="org-request-foot-end">{end ?? more}</span>
+        <span className="org-request-foot-end">{seat && <DecisionSeat seat={seat} />}{end ?? more}</span>
       </div>
     </div>
   );

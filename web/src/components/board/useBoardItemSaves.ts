@@ -16,6 +16,7 @@
  * hands them to the frame, which saves them as typed text.
  */
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { ApiError, apiPut } from '@/api/client';
 import { KEPT_WORDS, keepWrite } from '@/api/kept-writes';
 import type { ImageAttachment } from '@/api/chat';
@@ -24,7 +25,12 @@ import { log } from '@/utils/log';
 import type { BoardCheck, BoardChoice, BoardMark, BoardProject, BoardReminder } from './board-model';
 import { changedCheckHash, checkFromRoute } from './board-items-model';
 import { boardChoiceDraftKey } from './BoardReplyDock';
+import { UNDONE, afterGrace, undoAck } from '@/components/org/ack-grace';
+import { DECISION_ACK_TEXT, isDecisionAck } from '../../../../src/core/org/decision-ack';
 import { boardErrorMessage, boardPath, type TaskBoardData } from './useTaskBoard';
+
+/** The name his Acknowledge of a choice waits under. */
+const choiceAckKey = (task: string, choiceId: string): string => `board:${task}:${choiceId}`;
 
 /** The words the frame shows for a check whose point changed under the click (409 check_changed). */
 export const CHECK_CHANGED_TEXT = 'This point changed since you opened it. Read it again.';
@@ -191,6 +197,8 @@ export function useBoardItemSaves(
   /** The page's pick: the frame hears how it went. */
   const saveChoice = useCallback((reqId: string, choiceId: string, option: string) => {
     const boardTask = ownerRef.current;
+    // Another answer takes the place of an Acknowledge that has not gone yet.
+    undoAck(choiceAckKey(boardTask, choiceId));
     putChoice(choiceId, option, 'page', () => {
       if (ownerRef.current === boardTask) toFrame({ t: 'wn-board:ack', reqId, kept: true, words: KEPT_WORDS });
     }).then(({ res, current }) => {
@@ -217,7 +225,7 @@ export function useBoardItemSaves(
     // Kept as a pick is; his pictures go up with the try that sends it.
     const path = `${boardPath(boardTask)}/choices/${encodeURIComponent(choiceId)}`;
     const res = await keepWrite<{ choice: BoardChoice | null; delivery?: Delivery }>({
-      method: 'PUT', path, body: { text }, judged: true, order: path, drafts: [boardChoiceDraftKey(boardTask, choiceId)], ...(images?.length ? { pictures: images } : {}),
+      method: 'PUT', path, body: { text }, judged: true, order: path, ...(isDecisionAck(text) ? {} : { drafts: [boardChoiceDraftKey(boardTask, choiceId)] }), ...(images?.length ? { pictures: images } : {}),
     }, { onWaiting });
     log.info('board', 'choice words saved', {
       taskId: boardTask, choiceId, option: res.choice?.option ?? '', chars: res.choice?.text?.length ?? 0, from,
@@ -230,6 +238,20 @@ export function useBoardItemSaves(
     return res;
   }, [ownerRef, toFrame, mergeChoice]);
 
+  /** His Acknowledge of a choice, held for its Undo (org/ack-grace.ts), or that Undo: the frame hears it once it went or was taken back. */
+  const ackChoice = useLeanCallback((reqId: string, choiceId: string, undo: boolean) => {
+    const boardTask = ownerRef.current, key = choiceAckKey(boardTask, choiceId);
+    if (undo) { undoAck(key); return; }
+    const said = (more: object) => { if (ownerRef.current === boardTask) toFrame({ t: 'wn-board:ack', reqId, ok: true, ...more }); };
+    afterGrace(key, () => putChoiceWords(choiceId, DECISION_ACK_TEXT, 'page')).then((res) => {
+      if (res === UNDONE) said({ undone: true }); else said({});
+    }).catch((err: unknown) => {
+      // Answered somewhere else before it went: that answer stands, and the board shows it.
+      if (err instanceof ApiError && err.status === 409) said({ undone: true });
+      else fail(boardTask, reqId, 'choice acknowledge', { choiceId }, err);
+    });
+  }, [ownerRef, putChoiceWords, toFrame, fail]);
+
   /**
    * The docked composer's Send on a choice. Resolves to null when saved, else the
    * reason (the composer keeps the text). The frame hears how far it went.
@@ -237,6 +259,7 @@ export function useBoardItemSaves(
   const saveChoiceText = useCallback((choiceId: string, text: string, images?: ImageAttachment[]): Promise<string | null> => new Promise((resolve) => {
     const boardTask = ownerRef.current;
     let waited = false;
+    undoAck(choiceAckKey(boardTask, choiceId));
     const say = (words: string, failed: boolean) => { if (ownerRef.current === boardTask) toFrame({ t: 'wn-board:choice-words', id: choiceId, words, failed }); };
     // Kept while Walnut is away: the box is done with it, and the choice says so.
     putChoiceWords(choiceId, text, 'page', images, () => { waited = true; say(KEPT_WORDS, false); resolve(null); }).then(() => resolve(null), (err: unknown) => {
@@ -279,7 +302,7 @@ export function useBoardItemSaves(
   }, [ownerRef, toFrame, mergeReminder, fail]);
 
   return {
-    saveMark, saveMarkNote, saveProject, setProjectStatus, saveCheck, saveChoice, pickChoice, saveChoiceText, answerChoiceWords, saveReminder,
+    saveMark, saveMarkNote, saveProject, setProjectStatus, saveCheck, saveChoice, pickChoice, saveChoiceText, answerChoiceWords, ackChoice, saveReminder,
     keepNoteDraft, noteDrafts,
   };
 }

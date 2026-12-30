@@ -7,6 +7,8 @@ import { STATUS5_WORDS } from '../../../../src/core/org/thread-status5';
 
 /** His Acknowledge of the card or the box. */
 export const ACK_WORD = STATUS5_WORDS.acknowledged;
+/** His Acknowledge of a decision (src/core/org/decision-ack.ts), where only a line says it: a toast, his own row in the chat. */
+export const ACK_NOTHING_CHOSEN = `${ACK_WORD}, nothing chosen`;
 /** The node moved the card to another group: "Moved to <group>". */
 export const MOVED_WORD = 'Moved to';
 /** The node merged the thread into another: "Merged into <title>". */

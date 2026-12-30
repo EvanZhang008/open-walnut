@@ -17,7 +17,7 @@ import { leftOnPress, type Press, type Pressed } from './thread-pressed';
  */
 export const pressesIn = (done: string): Press[] => done.split('\n').flatMap((line) => { const i = line.indexOf('{'); return i < 0 ? [] : [JSON.parse(line.slice(i)) as Press]; });
 
-/** The status the head of card `t` says for what his presses left on it: `pressed`: his presses on its boxes, `card` for the whole card by his words, `acks` by its own Acknowledge; null with none, or not known. Pure but for the clock. */
+/** The status the head of card `t` says for what his presses left on it: `pressed`: his presses on its boxes, `card` for the whole card by his words, `acks` by its own Acknowledge, `acked` by its decision's; null with none, or not known. Pure but for the clock. */
 export function headLeft(t: OrgThread, pressed: Pressed | null): HeadStatus | null {
   return pressed && leftOnPress(t, pressed).status;
 }

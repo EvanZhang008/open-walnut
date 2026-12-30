@@ -22,6 +22,7 @@
  * concurrent board_edit can never let a stale tick or a removed option through.
  */
 
+import { isDecisionAck } from '../org/decision-ack.js';
 import {
   BOARD_PROJECT_STATUSES,
   BOARD_CHOICE_TEXT_MAX_BYTES,
@@ -362,8 +363,10 @@ export async function setBoardChoice(
     // His own later one, kept in the same outage, must not read as older than this.
     const made = opts.pressedAt ?? now;
     const nextOption = option ?? prev?.option ?? '';
-    const nextText = text ?? prev?.text ?? '';
-    if (opts.whileOpen && prev && (prev.option || prev.text) && (nextOption !== (prev.option ?? '') || nextText !== (prev.text ?? ''))) {
+    // A pick after his Acknowledge takes its place: that text beside it would say nothing was approved.
+    const nextText = text ?? (option && isDecisionAck(prev?.text) ? '' : prev?.text ?? '');
+    // His Acknowledge closes an open choice; one answered meanwhile keeps that answer.
+    if ((opts.whileOpen || isDecisionAck(text)) && prev && (prev.option || prev.text) && (nextOption !== (prev.option ?? '') || nextText !== (prev.text ?? ''))) {
       throw new BoardError('choice_answered', 409, { choice: id }, 'This choice was answered a moment ago');
     }
     // Kept by his page while Walnut was away: never over an answer given after he made it (org/held-press.ts).

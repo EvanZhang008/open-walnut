@@ -16,7 +16,7 @@ import { apiGet, apiPost } from './client';
 import { keepWrite, type KeptOpts } from './kept-writes';
 import type { InboxLetterItem } from './human-inbox-items';
 import type { ImageAttachment } from './chat';
-import { awaitsUserDecision, decisionAnswered, userWroteBack } from '../../../src/core/human-inbox/open-decision';
+import { awaitsUserDecision, decisionAnswered, letterAcknowledged, userWroteBack } from '../../../src/core/human-inbox/open-decision';
 
 export type LetterType = 'completion' | 'action_required' | 'review' | 'info';
 export type LetterBodyFormat = 'html' | 'markdown';
@@ -465,6 +465,6 @@ export const takesDecision = (l: LetterEnvelope, replyEnds: boolean): boolean =>
  * The phone's copy: Letter.endedWord (ModelsInbox.swift).
  */
 export function letterBadge(l: LetterEnvelope): { label: string; type: LetterType } {
-  const over = l.type === 'action_required' && (l.answered ? 'Answered' : l.settled ? 'Settled' : decisionAnswered(l) && 'Replied');
+  const over = l.type === 'action_required' && (l.answered ? 'Answered' : l.settled ? 'Settled' : decisionAnswered(l) && (letterAcknowledged(l) ? 'Acknowledged' : 'Replied'));
   return over ? { label: over, type: 'info' } : { label: LETTER_TYPE_LABEL[l.type] ?? l.type, type: l.type };
 }
