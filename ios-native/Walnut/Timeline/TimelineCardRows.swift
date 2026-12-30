@@ -41,7 +41,8 @@ extension TimelineRowBuilder {
                 rows.append(headRow(place, fact: fact, answer: answer, folds: folds, width: width))
                 let inner = TimelineCardLook.width(width)
                 var body = wordRows(words, width: inner, namespace: namespace, from: next)
-                if answer?.decides == true, let question = answer?.question {
+                // It stands while his answer does, though the thread asks it no more: the options under it keep their place.
+                if let question = answer?.choice?.question ?? (answer?.decides == true ? answer?.question : nil) {
                     body += wordRows(question, width: inner, namespace: namespace, from: next + body.count)
                 }
                 next += body.count
@@ -165,7 +166,8 @@ extension TimelineRowBuilder {
             let detail = o.detail.map { $0.isEmpty ? 0 : Theme.Space.xxs + tall($0, small) } ?? 0
             return max(Theme.Control.height, tall(shown.label, label) + detail + Theme.Space.s * 2)
         }
-        let row = TimelineCardOptions(threadId: fact.threadId, foldKey: foldKey, rowAt: ChatCardPieces.isSaved(message) ? message.createdAt : nil, choice: choice)
+        let row = TimelineCardOptions(threadId: fact.threadId, foldKey: foldKey, cardKey: (cards ?? TimelineCards()).draftKey(fact.threadId, nil),
+                                      rowAt: ChatCardPieces.isSaved(message) ? message.createdAt : nil, choice: choice)
         return TimelineRow(id: "\(place.id)options", revision: 0,
                            content: .threadCard(TimelineCardRow(part: .options(row), threadId: fact.threadId, title: fact.title, word: "")),
                            height: heights.reduce(0, +) + OrgOptionButtons.gap * CGFloat(max(0, heights.count - 1)) + 2,

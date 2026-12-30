@@ -36,12 +36,37 @@ final class TimelineCardAimTests: XCTestCase {
         ]), 0, "its words")
     }
 
-    func testARowThatIsGoneIsTheThreadsOnlyCardAndNeverOneOfTwo() {
+    func testARowThatIsGoneIsTheThreadsOnlyCardUnlessItIsAnotherAnswers() {
         let target = foot("tm-aaaaaa", said: "The tiles come on Friday.")
         let other = foot("tm-dddddd", said: "The hinge is oiled.", thread: "th-bb0000000002")
-        XCTAssertEqual(TimelineCardAim.place(of: target, rowID: "gone", in: [("m0", other), ("m1", foot("tm-bbbbbb", said: "Newer."))]), 1)
-        XCTAssertNil(TimelineCardAim.place(of: target, rowID: "gone", in: [("m1", foot("tm-bbbbbb", said: "Newer.")), ("m2", foot("tm-cccccc", said: "Newest."))]))
+        XCTAssertEqual(TimelineCardAim.place(of: target, rowID: "gone", in: [("m0", other), ("m1", foot(nil, said: "Newer."))]), 1)
+        XCTAssertEqual(TimelineCardAim.place(of: foot(nil, said: "Mine."), rowID: "gone", in: [("m1", foot("tm-bbbbbb", said: "Newer."))]), 0)
+        XCTAssertNil(TimelineCardAim.place(of: target, rowID: "gone", in: [("m0", other), ("m1", foot("tm-bbbbbb", said: "Newer."))]), "another answer's")
+        XCTAssertNil(TimelineCardAim.place(of: target, rowID: "gone", in: [("m1", foot(nil, said: "Newer.")), ("m2", foot(nil, said: "Newest."))]))
         XCTAssertNil(TimelineCardAim.place(of: target, rowID: "gone", in: [("m0", other)]))
+        // Where the box may stand is not always where his words may go.
+        XCTAssertNil(TimelineCardAim.card(of: target, rowID: "gone", in: [("m1", foot(nil, said: "Newer."))]))
+    }
+
+    func testWordsLeftUnderAnAnswerThatIsNoLongerDrawnGoIntoNoOther() {
+        let from = foot("tm-aaaaaa", said: "The tiles come on Friday."), drafts = ComposerDrafts.shared
+        for other in [foot("tm-bbbbbb", said: "Newer."), foot(nil, said: "Newer.")] {
+            defer { drafts.clear(from.draftKey); drafts.clear(other.draftKey) }
+            drafts.setDraft("And the grout?", key: from.draftKey)
+            let list = TimelineCollectionController()
+            list.openClockSession = "s-aim-gone"
+            list.loadViewIfNeeded()
+            func shows(_ id: String, _ f: TimelineCardFoot, _ generation: Int) {
+                let row = TimelineRow(id: id, revision: 0, content: .threadCard(.init(part: .foot(f), threadId: tiles, title: "Kitchen tiles", word: "")), height: 60)
+                list.apply(TimelineSnapshot(rows: [row], width: 390, generation: generation))
+            }
+            list.leftFields = [(from, "gone")]
+            shows("m9", other, 1)
+            list.carryLeftWords()
+            XCTAssertEqual(drafts.draft(from.draftKey), "And the grout?")
+            XCTAssertEqual(drafts.draft(other.draftKey), "", "answer A's words stand under B")
+            XCTAssertEqual(list.leftFields.count, 1, "they wait for their card")
+        }
     }
 
     func testAPlaceUsedAgainForAnotherReplyIsNotIts() {

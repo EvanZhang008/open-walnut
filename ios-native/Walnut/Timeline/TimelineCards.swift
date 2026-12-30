@@ -37,10 +37,12 @@ struct ChatCardFact: Hashable, Sendable {
 
     /// A decision to answer on its card: by an option (`OrgOptionButtons`; it may offer none) or in his own words.
     struct Choice: Hashable, Sendable {
-        /// The question: its id, else its words. Another question is another choice.
+        /// The question, by its id and its words. Another question is another choice.
         let ask: String
         /// The words of the answer that asks (`Answer.words`): what its card is known by once he answered.
         let words: String
+        /// `Answer.question`: it stays on the card under his answer.
+        var question: String? = nil
         let options: [OrgThread.Option]
         /// The option he pressed here, and what the card says of his answer ("Chose ...", "Replied").
         var picked: String?
@@ -160,6 +162,8 @@ struct TimelineCardRow: Hashable {
 struct TimelineCardOptions: Hashable {
     let threadId: String
     let foldKey: String
+    /// `TimelineCardFoot.cardKey`: no option is pressed while a send of its thread is on its way.
+    let cardKey: String
     /// `TimelineCardFoot.rowAt`.
     let rowAt: String?
     let choice: ChatCardFact.Choice

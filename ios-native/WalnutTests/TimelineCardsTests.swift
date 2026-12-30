@@ -225,6 +225,24 @@ final class TimelineCardsTests: XCTestCase {
         XCTAssertEqual(ChatCardsModel.picked(took, on: next).answers.first?.choice?.ask, "q2")
     }
 
+    func testTheQuestionStaysOverItsOptionsOnceHeChose() async throws {
+        let asks = "Which colour do you want?"
+        let choice = ChatCardFact.Choice(ask: "q1", words: tilesWords, question: asks, options: colours)
+        var waiting = asking(choice)
+        waiting.question = asks
+        let before = await rows(input([both], cards: TimelineCards(taskId: "t1", facts: [tiles: fact(tiles, "Kitchen tiles", [waiting])])))
+        XCTAssertEqual(before.compactMap(words).filter { $0.contains(asks) }.count, 1)
+        // The thread went on: the answer that asked is an ordinary one now.
+        var took = choice
+        took.picked = "b"
+        took.word = OrgAckStay.choseWord(colours[1].label)
+        let moved = ChatCardsModel.picked(took, on: fact(tiles, "Kitchen tiles", [answer("tm-aaaaaa", tilesWords, done: true)]))
+        let after = await rows(input([both], cards: TimelineCards(taskId: "t1", facts: [tiles: moved])))
+        XCTAssertEqual(after.compactMap(words).filter { $0.contains(asks) }.count, 1, "the question he answered is gone from over his choice")
+        let end = try XCTUnwrap(before.firstIndex { row in part(row).map { if case .options = $0.part { true } else { false } } ?? false })
+        XCTAssertEqual(after.prefix(end + 1).map(\.height), before.prefix(end + 1).map(\.height), "the options moved under his finger")
+    }
+
     func testAQuestionWithNoOptionsHasItsBoxAndSaysReplied() async throws {
         var choice = ChatCardFact.Choice(ask: "q1", words: tilesWords, options: [])
         let waits = await rows(input([both], cards: TimelineCards(taskId: "t1", facts: [tiles: fact(tiles, "Kitchen tiles", [asking(choice)])])))

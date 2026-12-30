@@ -35,7 +35,8 @@ struct TimelineCardRowView: View {
         case .line: line
         case .foot(let foot): TimelineCardFootView(foot: foot, act: act)
         case .options(let row):
-            OrgOptionButtons(choices: row.choice.options, answered: row.choice.word, picked: row.choice.picked, idPrefix: "chat.card.option.\(row.threadId)") {
+            OrgOptionButtons(choices: row.choice.options, answered: row.choice.word, picked: row.choice.picked,
+                             disabled: OrgThreadFollowUpSends.shared.inFlight.contains(row.cardKey), idPrefix: "chat.card.option.\(row.threadId)") {
                 act(.choose(row, $0))
             }
             .padding(.horizontal, TimelineMetrics.hMargin)

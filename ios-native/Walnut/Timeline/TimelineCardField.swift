@@ -191,7 +191,8 @@ extension TimelineCollectionController: UIGestureRecognizerDelegate {
     }
 
     /// Words left in a box go under the draft its card has now, or its line would not say them: at once, or when the
-    /// send that is on its way is over and its rows are here (`TimelineCardAim.carries`).
+    /// send that is on its way is over and its rows are here (`TimelineCardAim.card`, `.carries`). Its card gone, they stay
+    /// where they are kept, and are there when it comes back.
     func carryLeftWords() {
         guard !leftFields.isEmpty else { return }
         let feet = self.feet, inFlight = OrgThreadFollowUpSends.shared.inFlight
@@ -203,7 +204,7 @@ extension TimelineCollectionController: UIGestureRecognizerDelegate {
                 if !writing.contains(target.draftKey) { OrgThreadFollowUpDraft.setLock(nil, card: target.draftKey) }
                 return true
             }
-            guard let i = TimelineCardAim.place(of: target, rowID: rowID, in: feet),
+            guard let i = TimelineCardAim.card(of: target, rowID: rowID, in: feet),
                   TimelineCardAim.carries(from: target, to: feet[i].foot, inFlight: inFlight, writing: writing) else { return false }
             // With what they were begun for, so they answer no question that came since.
             let begun = OrgThreadFollowUpDraft.lock(card: target.draftKey) ?? target.answer ?? "card", into = feet[i].foot.draftKey
