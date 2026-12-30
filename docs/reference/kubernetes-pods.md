@@ -155,14 +155,15 @@ its own controller, caps and price, and `{ id: substrate, host: k8s-pods-substra
 
 What `src/pods/substrate-driver.ts` adds to Substrate, which never saves an actor by itself:
 
-- every awake pod is saved each `saveEveryMinutes`, a new one after 5. A save is a suspend and a
+- every awake pod is saved each `saveEveryMinutes`, a new one after 10 (its setup is over by then). A save is a suspend and a
   resume: the pod stands still while its snapshot is written to the machine's disk, and its
   connections drop, so its host reconnects after each one. The upload goes on behind it
   (`--snapshot-upload-delay` in `eks.patch`). A sleep is a save too, so `idle_sleep_minutes` is short.
   Measured with one checkout of this repository and its packages, on a 125 MB/s disk: 72 seconds
   still for a save, 68 to 98 to fall asleep, 7 to wake, 35 to come back after a lost worker;
 - a pod on a worker that is shutting down is moved to another before that worker ends;
-- `recover` takes a crashed pod back to its last stored snapshot (the leader asks for it by itself).
+- `recover` takes a crashed pod back to its last stored snapshot (the leader asks for it by itself),
+  after up to 5 minutes for one still uploading.
   One lost before its first save is `failed`: its template's snapshot would bring back an empty pod;
 - a change cut short is finished on the next pass: Substrate leaves an actor half way when the
   program that asked for it ends.

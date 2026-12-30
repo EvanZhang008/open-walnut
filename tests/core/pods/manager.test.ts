@@ -185,6 +185,11 @@ describe('waking', () => {
     await sweepPods(); await driveWake('t1')
     expect(podOf().state).toBe('awake')
   })
+  it('a pod that failed to open and could not be dropped then is dropped later', async () => {
+    w.tasks.get('t1')!.pod = { ...podOf(), state: 'failed', ready_at: undefined }
+    await sweepPods()
+    expect(w.dropped).toEqual(['pod-t1'])
+  })
   it('a pod lost with nothing kept says so once, and no wake is tried again and again', async () => {
     cluster.capabilities = ['recover']
     Object.assign(cluster.pods.get('pod-t1')!, { state: 'failed', lost: true, message: 'It was lost before its first save.' })
@@ -241,6 +246,13 @@ describe('sleeping', () => {
     w.rows.set('pod-t2', { on: true }); w.rows.set('pod-t3', { on: true })
     await sweepPods()
     expect([w.rows.has('pod-t2'), w.rows.has('pod-t3'), w.rows.has('pod-t1')]).toEqual([false, true, true])
+  })
+  it('sleeps on request with its session open and resting only where a snapshot keeps it', async () => {
+    w.sessions = [{ claudeSessionId: 's1', host: 'pod-t1', process_status: 'idle' }]
+    w.work = { alive: true, working: false, inTurn: false, outliving: [] }
+    await expect(sleepPod('pod-t1')).rejects.toMatchObject({ statusCode: 409 })
+    cluster.capabilities = ['live-sleep']
+    expect(await sleepPod('pod-t1')).toEqual({ state: 'sleeping' })
   })
   it('one that vanished from the cluster is said to be gone', async () => {
     cluster.pods.clear(); await sweepPods()

@@ -388,7 +388,10 @@ export async function sleepPod(name: string): Promise<{ state: string }> {
   const task = await taskOfPod(name)
   if (!task) throw Object.assign(new Error(`No pod ${name}`), { statusCode: 404 })
   if (task.pod!.state === 'asleep' || task.pod!.state === 'sleeping') return { state: task.pod!.state }
-  const why = task.pod!.wants ? 'it is on its way' : await busyReason(name, false)
+  // Where a snapshot keeps its programs, an open session that rests is no reason to stay awake.
+  const b = podBackend(await configNow(), task.pod!.backend)
+  const live = !!b && (await podsClient(b).status()).capabilities.includes('live-sleep')
+  const why = task.pod!.wants ? 'it is on its way' : await busyReason(name, live)
   if (why) throw Object.assign(new Error(`It stays awake: ${clause(why)}.`), { statusCode: 409 })
   await sleepPodQuiet(name)
   return { state: 'sleeping' }
@@ -473,6 +476,8 @@ async function sweepOne(b: PodBackendConfig, task: Task, status: PodsStatus, liv
     return
   }
   if (pod.wants === 'wake') { void driveWake(task.id); return }
+  // It failed to open and could not be dropped then: nothing ran in it, and it holds a place.
+  if (pod.state === 'failed' && !pod.ready_at) { await (await import('./closing.js')).dropUnusedPod(b, pod.name); return }
   if (view.state === 'crashed') { await say(task.id, { wants: 'wake', state: 'crashed', message: 'Its pod was lost; Walnut brings back its last saved state.' }); void driveWake(task.id); return }
   if (view.state === 'asleep' || view.state === 'sleeping') {
     await setPodRowOn(pod.name, false)

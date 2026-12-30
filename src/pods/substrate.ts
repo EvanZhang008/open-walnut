@@ -42,7 +42,7 @@ export function substrateDriver(c: Partial<SubstrateConfig>, kube: Kube, log: (l
       },
       save: async (key, text) => { await kube.patch(`${path}/${NOTE}`, { data: { [key]: text } }) },
     },
-    atespace, template, egressRules: c.egressRules, snapshotGb: Number(c.snapshotGb), firstSaveMs: Math.min(5, Number(c.saveEveryMinutes)) * 60_000, saveEveryMs: Number(c.saveEveryMinutes) * 60_000, log,
+    atespace, template, egressRules: c.egressRules, snapshotGb: Number(c.snapshotGb), firstSaveMs: Math.min(10, Number(c.saveEveryMinutes)) * 60_000, saveEveryMs: Number(c.saveEveryMinutes) * 60_000, log,
   })
   driver.watch()
   return driver

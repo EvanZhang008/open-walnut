@@ -32,13 +32,14 @@ export interface SubstrateOptions {
   firstSaveMs: number
   log(line: string): void
   now?(): number
+  pause?(ms: number): Promise<void>
 }
 
 export type NoteKey = 'note' | 'saving'
 
 interface AteActor {
   metadata?: { name?: string; createTime?: string }
-  status?: { state?: string; snapshots?: Array<{ owner?: string; durableSnapshot?: { state?: string } }>; workerAssignment?: { worker?: { name?: string } }; crash?: { message?: string; crashTime?: string } }
+  status?: { state?: string; snapshots?: Array<{ owner?: string; locality?: string; durableSnapshot?: { state?: string } }>; workerAssignment?: { worker?: { name?: string } }; crash?: { message?: string; crashTime?: string } }
 }
 interface AteWorker { metadata?: { name?: string }; status?: { state?: string } }
 interface Job { state: PodState; since: number; run: Promise<void> }
@@ -53,6 +54,7 @@ const STATES: Record<string, PodState> = {
   ACTOR_STATE_DELETING: 'closing',
 }
 
+const UPLOAD_WAIT_MS = 5 * 60_000
 const NEVER_SAVED = 'It was lost before its first save, so nothing of it was kept.'
 
 export class SubstrateDriver implements PodDriver {
@@ -80,7 +82,7 @@ export class SubstrateDriver implements PodDriver {
       const crash = actor.status?.crash
       let state = job?.state ?? STATES[actor.status?.state ?? ''] ?? 'failed'
       let said = failure?.message ?? crash?.message
-      const lost = state === 'crashed' && !savedOnce(actor)
+      const lost = state === 'crashed' && !savedOnce(actor) && !this.uploading(actor)
       if (lost) {
         state = 'failed'
         said = NEVER_SAVED
@@ -124,9 +126,9 @@ export class SubstrateDriver implements PodDriver {
 
   async recover(name: string): Promise<void> {
     const actor = (await this.actors()).find((a) => a.metadata?.name === name)
-    if (actor?.status?.state === 'ACTOR_STATE_CRASHED' && !savedOnce(actor)) throw new Error(NEVER_SAVED)
+    if (actor?.status?.state === 'ACTOR_STATE_CRASHED' && !savedOnce(actor) && !this.uploading(actor)) throw new Error(NEVER_SAVED)
     this.start(name, 'waking', async () => {
-      const state = await this.stateOf(name)
+      const state = await this.uploaded(name)
       if (state === 'ACTOR_STATE_CRASHED' || state === 'ACTOR_STATE_REVERTING') await this.revert(name)
       else await this.resume(name)
     })
@@ -182,8 +184,7 @@ export class SubstrateDriver implements PodDriver {
       // To the caller it stays awake: this is over in seconds and its programs go on.
       this.start(name, 'awake', async () => {
         await this.saving(name, true)
-        // A worker that leaves may take its machine along: that snapshot must be stored before it goes.
-        await this.suspend(name, moving)
+        await this.suspend(name)
         await this.resume(name)
         await this.saving(name, false)
       })
@@ -243,10 +244,27 @@ export class SubstrateDriver implements PodDriver {
 
   /**
    * Its snapshot is on the machine when this returns, and goes to object storage in the background,
-   * tried again until it is there. `stored` waits for that instead: then a failed upload loses the actor.
+   * tried again until it is there (a resume elsewhere waits for it). Never `--mode=sync`: there a failed
+   * upload loses the actor.
    */
-  private async suspend(name: string, stored = false): Promise<void> {
-    await this.o.ate(['suspend', 'actor', name, '-a', this.o.atespace, `--mode=${stored ? 'sync' : 'async'}`])
+  private async suspend(name: string): Promise<void> {
+    await this.o.ate(['suspend', 'actor', name, '-a', this.o.atespace, '--mode=async'])
+  }
+
+  /** Is its newest snapshot still on its way to object storage? Not believed for ever: its machine may be gone. */
+  private uploading(a: AteActor): boolean {
+    const crashed = Date.parse(a.status?.crash?.crashTime ?? '')
+    return (a.status?.snapshots ?? []).some((s) => s.owner === 'SNAPSHOT_OWNER_ACTOR' && !!s.locality && s.durableSnapshot?.state === 'SNAPSHOT_STORAGE_STATE_PENDING')
+      && this.now() - crashed < UPLOAD_WAIT_MS
+  }
+
+  /** The actor's state once no upload is under way: a revert would delete that snapshot, the newest there is. */
+  private async uploaded(name: string): Promise<string | undefined> {
+    for (;;) {
+      const actor = (await this.actors()).find((a) => a.metadata?.name === name)
+      if (actor?.status?.state !== 'ACTOR_STATE_CRASHED' || !this.uploading(actor)) return actor?.status?.state
+      await (this.o.pause ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))))(5_000)
+    }
   }
 
   private async resume(name: string): Promise<void> {
@@ -271,9 +289,6 @@ export class SubstrateDriver implements PodDriver {
   }
   private async workers(): Promise<AteWorker[]> {
     return items<AteWorker>(await this.o.ate(['get', 'workers', '-o', 'json']), 'workers')
-  }
-  private async stateOf(name: string): Promise<string | undefined> {
-    return (await this.actors()).find((a) => a.metadata?.name === name)?.status?.state
   }
 }
 

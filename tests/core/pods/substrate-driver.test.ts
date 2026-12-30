@@ -4,8 +4,8 @@ import { SubstrateDriver } from '../../../src/pods/substrate-driver.js'
 const MIN = 60_000
 
 /** A Substrate that keeps actors in memory and records what it was asked. */
-function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: boolean } = {}) {
-  const actors = new Map<string, { state: string; worker?: string; crash?: string; stored?: boolean }>()
+function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: boolean; paused?: (t: number) => void } = {}) {
+  const actors = new Map<string, { state: string; worker?: string; crash?: string; stored?: boolean; uploading?: boolean }>()
   const workers = new Map<string, string>([['w1', 'WORKER_STATE_ACTIVE']])
   const calls: string[] = []
   const invites: string[] = []
@@ -16,7 +16,7 @@ function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: bool
   const clock = { t: Date.parse('2030-01-01T00:00:00Z') }
   const ate = async (args: string[], input?: string): Promise<string> => {
     const [verb, kind, name] = args as [string, string, string]
-    if (kind === 'actors') return JSON.stringify({ actors: [...actors].map(([n, a]) => ({ metadata: { name: n, createTime: '2030-01-01T00:00:00Z' }, status: { state: a.state, snapshots: [{ owner: a.stored ? 'SNAPSHOT_OWNER_ACTOR' : 'SNAPSHOT_OWNER_TAG', durableSnapshot: { state: 'SNAPSHOT_STORAGE_STATE_COMPLETED' } }], ...(a.worker ? { workerAssignment: { worker: { name: a.worker } } } : {}), ...(a.crash ? { crash: { message: a.crash } } : {}) } })) })
+    if (kind === 'actors') return JSON.stringify({ actors: [...actors].map(([n, a]) => ({ metadata: { name: n, createTime: '2030-01-01T00:00:00Z' }, status: { state: a.state, snapshots: [{ owner: a.stored ? 'SNAPSHOT_OWNER_ACTOR' : 'SNAPSHOT_OWNER_TAG', durableSnapshot: { state: 'SNAPSHOT_STORAGE_STATE_COMPLETED' } }, ...(a.uploading ? [{ owner: 'SNAPSHOT_OWNER_ACTOR', locality: 'node-1', durableSnapshot: { state: 'SNAPSHOT_STORAGE_STATE_PENDING' } }] : [])], ...(a.worker ? { workerAssignment: { worker: { name: a.worker } } } : {}), ...(a.crash ? { crash: { message: a.crash, crashTime: '2030-01-01T00:00:00Z' } } : {}) } })) })
     if (kind === 'workers') return JSON.stringify({ workers: [...workers].map(([n, state]) => ({ metadata: { name: n }, status: { state } })) })
     calls.push(`${verb} ${kind} ${name}${args.includes('--mode=sync') ? ' sync' : ''}`)
     if (hold) await new Promise<void>((r) => held.push(r))
@@ -34,7 +34,7 @@ function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: bool
   }
   const start = () => new SubstrateDriver({
     ate, atespace: 'tasks', template: 'task-1', egressRules: [{ any: 1 }], snapshotGb: 2, saveEveryMs: opts.saveEveryMs ?? 15 * MIN, firstSaveMs: opts.firstSaveMs ?? 5 * MIN,
-    notes: { load: async (k) => notes.get(k) ?? null, save: async (k, t) => { notes.set(k, t) } }, log: () => {}, now: () => clock.t,
+    notes: { load: async (k) => notes.get(k) ?? null, save: async (k, t) => { notes.set(k, t) } }, log: () => {}, now: () => clock.t, pause: async (ms) => { clock.t += ms; opts.paused?.(clock.t) },
     sendInvite: async (_actor, invite) => { invites.push(invite); return opts.invited !== true },
   })
   const driver = start()
@@ -94,6 +94,40 @@ describe('the Substrate backend', () => {
     await f.driver.recover(NAME); await f.settle()
     expect(f.calls).toEqual([`revert actor ${NAME}`, `resume actor ${NAME}`])
     expect((await f.one())?.state).toBe('awake')
+  })
+
+  it('waits for the newest snapshot to be stored before it goes back to one', async () => {
+    const f = fake({ paused: (t) => { if (t >= Date.parse('2030-01-01T00:01:00Z')) f.actors.get(NAME)!.uploading = false } })
+    f.actors.set(NAME, { state: 'ACTOR_STATE_CRASHED', crash: 'out of memory', stored: true, uploading: true })
+    await f.driver.recover(NAME); await f.settle()
+    expect(f.clock.t).toBe(Date.parse('2030-01-01T00:01:00Z'))
+    expect((await f.one())?.state).toBe('awake')
+  })
+
+  it('goes back to the older one when that upload never ends', async () => {
+    const f = fake()
+    f.actors.set(NAME, { state: 'ACTOR_STATE_CRASHED', crash: 'machine gone', stored: true, uploading: true })
+    await f.driver.recover(NAME)
+    for (let i = 0; i < 10; i++) await f.settle()
+    expect(f.clock.t).toBe(Date.parse('2030-01-01T00:05:00Z'))
+    expect(f.calls).toEqual([`revert actor ${NAME}`, `resume actor ${NAME}`])
+  })
+
+  it('does not call a pod lost while its first snapshot is on its way', async () => {
+    const f = fake()
+    f.actors.set(NAME, { state: 'ACTOR_STATE_CRASHED', crash: 'out of memory', uploading: true })
+    expect(await f.one()).toMatchObject({ state: 'crashed' })
+    f.clock.t += 6 * MIN
+    expect(await f.one()).toMatchObject({ state: 'failed', lost: true })
+  })
+
+  it('never suspends in the mode whose failed upload loses the actor', async () => {
+    const f = fake()
+    f.actors.set(NAME, { state: 'ACTOR_STATE_RUNNING', worker: 'w1' })
+    f.workers.set('w1', 'WORKER_STATE_DRAINING'); f.workers.set('w2', 'WORKER_STATE_ACTIVE')
+    await f.driver.tick(); await f.settle()
+    await f.driver.sleep(NAME); await f.settle()
+    expect(f.calls.filter((c) => c.startsWith('suspend'))).toEqual([`suspend actor ${NAME}`, `suspend actor ${NAME}`])
   })
 
   it('says why a wake failed, and forgets it once one worked', async () => {
@@ -212,8 +246,6 @@ describe('the Substrate backend', () => {
     f.workers.set('w1', 'WORKER_STATE_DRAINING'); f.workers.set('w2', 'WORKER_STATE_ACTIVE')
     await f.driver.tick(); await f.settle()
     expect(f.actors.get(NAME)).toEqual({ state: 'ACTOR_STATE_RUNNING', worker: 'w2' })
-    // The machine may go with the worker: this snapshot is stored before the move.
-    expect(f.calls[0]).toBe(`suspend actor ${NAME} sync`)
   })
 
   it('never lists what is not a task\'s pod', async () => {
