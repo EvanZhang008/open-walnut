@@ -240,6 +240,7 @@ const COUNTS = JSON.parse(fs.readFileSync(path.join(REPO, COUNTS_FILE), 'utf8'))
 const STEPS = [
   'acknowledge a card\'s last box',
   'acknowledge a card\'s last box, five cards greyed',
+  'acknowledge a card\'s last box, five cards greyed whole',
   'acknowledge all of a card',
   'the node\'s task is replaced, its thread counts alone changed',
   'the rows arrive again, equal',
@@ -482,6 +483,22 @@ describe('a press in the Threads pane beside a chat, 80 threads', () => {
     const sent = api.patches.length
     const drawn = await step(() => click(keyOf(PRESSED, BOX_KEY)))
     expect(api.patches.length, 'his Acknowledge was sent').toBeGreaterThan(sent)
+    return { drawn, about: PRESSED }
+  })
+
+  // A press on one card draws no card greyed before it, but the one pressed last: its Undo and Hide all go to this press.
+  stepIt('acknowledge a card\'s last box, five cards greyed whole', 'the same with five cards greyed whole by Acknowledge all', async () => {
+    await open()
+    const five = MADE.three.slice(0, 5)
+    // The test moves the clock a second a press, so the five are inside their minute (ACK_STAY_MS) and none has hidden itself.
+    const greyed = () => five.filter((id) => cardOf(id)?.hasAttribute('data-ack-stay'))
+    for (const id of five) await step(() => click(keyOf(id, ALL_KEY)))
+    expect(greyed(), 'the five stand greyed whole').toEqual(five)
+    const sent = api.patches.length
+    const drawn = await step(() => click(keyOf(PRESSED, BOX_KEY)))
+    expect(api.patches.length, 'his Acknowledge was sent').toBeGreaterThan(sent)
+    expect(greyed(), 'and stand greyed after the press').toEqual(five)
+    expect(Object.keys(drawn.within).filter((id) => id !== PRESSED), 'the one other card drawn is the one pressed last before').toEqual(five.slice(-1))
     return { drawn, about: PRESSED }
   })
 
