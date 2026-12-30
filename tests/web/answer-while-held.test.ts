@@ -78,6 +78,7 @@ const { WALNUT_HOME } = await import('../../src/constants.js')
 const { updateConfig } = await import('../../src/core/config-manager.js')
 const { refreshPromptInputs } = await import('../../src/core/sessions/prompt-inputs.js')
 const store = await import('../../src/core/org/threads-store.js')
+const { setAnswerBeforeAsk } = await import('../../src/core/org/answer-before-ask-switch.js')
 type Thread = import('../../web/src/api/org-threads').OrgThread
 type Served = Thread & { status5: { thread: string; messages: Record<string, string> } }
 
@@ -109,8 +110,9 @@ const VIEWS: readonly View[] = ['list', 'by conversation', 'above a chat']
 /** A letter or a Board choice the thread stands for: the server puts it on the row it serves, till it is answered. */
 let stands: object | null = null
 const clear = async () => { if (root) { await act(async () => { root!.unmount() }); root = null } document.body.innerHTML = '' }
-beforeAll(() => setReadsNothingRead(() => true))
-afterAll(() => setReadsNothingRead(() => false))
+// The store reads the switch the page's flags have on: his answer ends the question it stands after.
+beforeAll(() => { setReadsNothingRead(() => true); setAnswerBeforeAsk(true) })
+afterAll(() => { setReadsNothingRead(() => false); setAnswerBeforeAsk(false) })
 beforeEach(async () => {
   localStorage.clear()
   stands = null
@@ -219,8 +221,7 @@ describe.each(VIEWS)('%s: an answer that comes while his press holds the card', 
     expect(unreadOf(after), 'the server has it unread').toContain(RESULT)
     await draw(after)
     const drawn = where === 'above a chat' ? [unreadOf(after).at(-1)!] : unreadOf(after)
-    // His own words settle no question: it still waits on him, and its keys are its options, no Acknowledge.
-    expect(Object.fromEntries(drawn.map((x) => [x, sees(x)])), words(host)).toEqual(Object.fromEntries(drawn.map((x) => [x, x === DAY ? { ...SEEN, key: expect.any(Boolean) } : SEEN])))
+    expect(Object.fromEntries(drawn.map((x) => [x, sees(x)])), words(host)).toEqual(Object.fromEntries(drawn.map((x) => [x, SEEN])))
     if (where !== 'above a chat') expect(words(host), 'his press still says itself').toMatch(word)
     expect(unreadOf(await served()), 'and nothing was read by it').toEqual(unreadOf(after))
   })
