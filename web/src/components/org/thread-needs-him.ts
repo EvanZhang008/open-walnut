@@ -94,7 +94,7 @@ export function useNeedsHim(list: NeedsHimList): ReadonlySet<string> | null {
     [on, rows, groups, stays, listed, triage, shared, now],
   );
   // One set while it holds the same cards: what it is counted from is often new with nothing changed in it, and a set said
-  // anew draws the node that reads the tab's number, which draws this list, which counts again (2026-12-30: after each send).
+  // anew draws the node that reads the tab's number (2026-12-30: about two draws of the node after each send, the number unmoved).
   const ids = useSameByKey(counted, counted ? `=${[...counted].join(' ')}` : '');
   useEffect(() => {
     if (!node || !ids || place !== 'org-rail') return undefined;

@@ -1,8 +1,7 @@
 /**
  * The Threads tab's number is said for the node by the list drawn under it (thread-needs-him.ts
- * useNeedsHim), and the node draws that list: a count said again with the same cards in it draws the
- * node, which draws the list, which counts again. One send on a card drew the node several times
- * over for a number that never moved (2026-12-30).
+ * useNeedsHim): a count said again with the same cards in it draws the node that reads it. One send
+ * on a card drew the node about two times more for a number that never moved (2026-12-30).
  *
  * Held here, with real React on a DOM, for every input the count reads (the names are read from
  * `NeedsHimList` in the source, so a new one is held from the day it is added):
@@ -121,6 +120,16 @@ describe('the cards that need him changed', () => {
 })
 
 describe('the list counts no more', () => {
+  it('no cards and no count are not the same: a list with none hands on an empty set, one drawn in no groups hands on none', () => {
+    const none = inputs([])
+    draw(none)
+    expect(sets.at(-1)).toEqual(new Set())
+    draw({ ...none, groups: null })
+    expect(sets.at(-1)).toBeNull()
+    draw(inputs([]))
+    expect(sets.at(-1)).toEqual(new Set())
+  })
+
   it.each([
     ['it is gone', null],
     ['it is drawn in no groups', { ...inputs([asks(1)]), groups: null }],
