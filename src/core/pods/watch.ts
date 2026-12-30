@@ -23,6 +23,7 @@ export function startPodWatch(): void {
     await sweepPods()
   })
   first = setTimeout(() => sweep?.kick(), 20_000)
+  void import('./bucket-watch.js').then((m) => m.startCopyWatch())
   first.unref?.()
   log.session.debug('pods: watch started')
 }
@@ -30,6 +31,7 @@ export function startPodWatch(): void {
 export function stopPodWatch(): void {
   sweep?.stop()
   sweep = null
+  void import('./bucket-watch.js').then((m) => m.stopCopyWatch())
   if (first) clearTimeout(first)
   first = null
 }

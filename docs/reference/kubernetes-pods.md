@@ -78,7 +78,29 @@ One borrower at a time. The run itself goes over Walnut's link to the pod like t
 `host_copy`), so with the leader's computer away none can be asked for. One in which nothing ran for half
 an hour is taken back. A test pod keeps nothing of anybody's: it may be deleted at any time it is free.
 
-## What is deleted, and when
+## The copy outside the cluster
+
+A pod's disk is in one zone of one cluster. So that a pod can be made again when its disk is lost, after
+each turn of its session (when it was quiet 45 seconds) and before each sleep the leader has the pod pack:
+
+- `talk`: its conversations (`~/.claude/projects`, `~/.codex/sessions`);
+- `work`: for each repository in the task directories, its commits on no remote (a bundle), what is not
+  committed (a patch), and the files git neither tracks nor ignores; and the task directories' files
+  outside any repository. Never packages, caches, ignored files, or Walnut's own data (notes, memory).
+
+A part whose file is the same as last time is not sent again. Each goes up with an address the
+controller signs for that one file and fifteen minutes; the pod holds no credential, and the leader no
+cloud account. A task whose pod is gone with nothing kept on the leader (its disk was lost, not deleted)
+is opened again from this copy on the next message, over a new checkout of the newest main. Lines with
+the leader's computer away are not copied: the next turn after it is back is.
+
+The controller's `config.json` takes `save: { bucket, region, prefix?, endpoint? }`; its identity needs
+`s3:PutObject` and `s3:GetObject` on `<bucket>/<prefix>*` (prefix `pods/`), on EKS with Pod Identity for
+the service account `pod-controller` of `walnut-pods`. `endpoint` is an S3-compatible store that is not
+AWS (https), with `{bucket}` in its host or not; its keys then go in the controller's environment
+(`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`). Keep the bucket private, encrypted, and expire what is
+in it (the cluster here: 180 days after its last write). A controller without `save` keeps no copy.
+
 
 `closing.ts` is the only code that deletes a pod. `pods.delete_after_days` (default 2) after its task
 completed, and only when all of these hold:

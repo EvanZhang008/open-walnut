@@ -4,7 +4,7 @@
  */
 import http from 'node:http'
 import crypto from 'node:crypto'
-import { PodsError, type CloseRequest, type OpenRequest } from './protocol.js'
+import { PodsError, type CloseRequest, type OpenRequest, type SaveUrlRequest } from './protocol.js'
 import type { PodController } from './controller.js'
 
 const MAX_BODY = 16 * 1024
@@ -39,7 +39,7 @@ export function podServer(controller: PodController, tokenSha256: string): http.
       if (!tokenMatches(req.headers.authorization, tokenSha256)) throw new PodsError(401, 'unauthorized', 'A token is needed')
       const url = new URL(req.url ?? '/', 'http://localhost')
       if (req.method === 'GET' && url.pathname === '/v1/pods') { const s = await controller.status(); controller.heard(); return s }
-      const m = /^\/v1\/pods\/([^/]+)\/(open|sleep|wake|recover|close)$/.exec(url.pathname)
+      const m = /^\/v1\/pods\/([^/]+)\/(open|sleep|wake|recover|close|save-url)$/.exec(url.pathname)
       if (req.method !== 'POST' || !m) throw new PodsError(404, 'not_found', 'No such call')
       const body = await bodyOf(req)
       controller.heard()
@@ -49,6 +49,7 @@ export function podServer(controller: PodController, tokenSha256: string): http.
         case 'sleep': return controller.sleep(name)
         case 'wake': return controller.wake(name)
         case 'recover': return controller.recover(name)
+        case 'save-url': return controller.saveUrl(name, body as unknown as SaveUrlRequest)
         default: return controller.close(name, (body as unknown as CloseRequest).confirm)
       }
     })().then(

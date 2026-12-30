@@ -38,6 +38,8 @@ export interface TaskPod {
   next_check?: string
   /** Opened again for a session whose pod was deleted: what was kept of it is put back first. */
   again?: true
+  /** The copy outside the cluster (bucket.ts): when it was last made, and what each part's file was then. */
+  bucket?: { at: string; talk?: string; work?: string; failed?: string }
   /** What was copied to this machine before it went. */
   saved?: { at: string; sessions: number; files: number; bytes: number }
 }

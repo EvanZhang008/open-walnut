@@ -13,6 +13,7 @@
  *   POST /v1/pods/<name>/wake      {}           -> PodView
  *   POST /v1/pods/<name>/recover   {}           -> PodView   (only when capabilities has 'recover')
  *   POST /v1/pods/<name>/close     CloseRequest -> { closed: true }
+ *   POST /v1/pods/<name>/save-url  SaveUrlRequest -> SaveUrl (only when capabilities has 'save'; of a pod that is gone too)
  *
  * Every call answers at once with the state it began (`opening`, `waking`, ...): the caller reads
  * GET /v1/pods until it holds. Every call is idempotent: open of a pod that exists, sleep of one
@@ -65,7 +66,14 @@ export interface PodsStatus {
   rates: { awakeUsdPerHour: number; keptUsdPerGbMonth: number }
   pods: PodView[]
 }
-export type PodCapability = 'recover' | 'live-sleep'
+/** 'save': its controller signs addresses for a copy of a pod's conversations and unlanded work outside the cluster. */
+export type PodCapability = 'recover' | 'live-sleep' | 'save'
+
+/** talk: the conversations. work: commits that landed nowhere and what is not committed. One file each, the newest only. */
+export const SAVE_PARTS = ['talk', 'work'] as const
+export interface SaveUrlRequest { op: 'put' | 'get'; part: (typeof SAVE_PARTS)[number] }
+/** For one request of that one file, until then. It is a secret until then: never logged. */
+export interface SaveUrl { url: string; expiresAt: string }
 
 export interface OpenRequest {
   taskId: string

@@ -8,10 +8,11 @@ import { PodController, type ControllerOptions } from './controller.js'
 import type { PodDriver } from './driver.js'
 import { podServer } from './http.js'
 import { inClusterKube } from './kube.js'
+import { SaveSigner, type SaveConfig } from './save-sign.js'
 import { substrateDriver, type SubstrateConfig } from './substrate.js'
 import { DEFAULT_CONTROLLER_PORT } from './protocol.js'
 
-type Config = ControllerOptions & { backend: string; port?: number } & Partial<AgentSandboxConfig> & Partial<SubstrateConfig>
+type Config = ControllerOptions & { backend: string; port?: number; save?: SaveConfig } & Partial<AgentSandboxConfig> & Partial<SubstrateConfig>
 
 const log = (line: string) => console.log(`${new Date().toISOString()} ${line}`)
 
@@ -29,7 +30,7 @@ for (const k of ['maxAwake', 'monthUsd'] as const) if (!(Number(config[k]) > 0))
 for (const k of ['awakeUsdPerHour', 'keptUsdPerGbMonth', 'fixedUsdPerMonth'] as const) if (!(Number(config[k] ?? 0) >= 0)) throw new Error(`${k} must be a number, 0 or more`)
 const make = DRIVERS[config.backend]
 if (!make) throw new Error(`Unknown backend ${config.backend}`)
-const controller = new PodController(make(config), { ...config, log })
+const controller = new PodController(make(config), { ...config, log }, config.save ? new SaveSigner(config.save) : null)
 const port = config.port ?? DEFAULT_CONTROLLER_PORT
 podServer(controller, (process.env.WALNUT_PODS_TOKEN_SHA256 ?? '').trim()).listen(port, '127.0.0.1', () => log(`pod controller (${config.backend}) on 127.0.0.1:${port}: at most ${config.maxAwake} awake, $${config.monthUsd} a month`))
 setInterval(() => { controller.tick().catch((err: unknown) => log(`tick: ${(err as Error).message}`)) }, 60_000)

@@ -62,7 +62,28 @@ export async function taskOfPod(name: string): Promise<Task | null> {
 /** The task whose pod of that name was deleted after what was on it was kept here. */
 async function taskOfKeptPod(name: string): Promise<Task | null> {
   const { taskStoreSnapshot } = await import('../task-manager.js')
-  return ((await taskStoreSnapshot()).find((t) => t.pod?.name === name && t.pod.state === 'closed' && t.pod.saved) as Task | undefined) ?? null
+  return ((await taskStoreSnapshot()).find((t) => t.pod?.name === name && t.pod.state === 'closed' && (t.pod.saved || t.pod.bucket)) as Task | undefined) ?? null
+}
+
+// ── Its copy outside the cluster (bucket.ts) ──
+
+/** Make it now, and say on the task when it could not be made. */
+export async function savePodCopy(name: string): Promise<void> {
+  const task = await taskOfPod(name)
+  const b = task && podBackend(await configNow(), task.pod!.backend)
+  if (!task || !b || !await isDaemonLinked(name)) return
+  const { saveCopy } = await import('./bucket.js')
+  try {
+    const next = await saveCopy(b, name, task.pod!.bucket)
+    if (next) await say(task.id, { bucket: next })
+  } catch (err) {
+    await say(task.id, { bucket: { ...(task.pod!.bucket ?? { at: '' }), failed: errClause(err).slice(0, 300) } })
+    throw err
+  }
+}
+async function isDaemonLinked(name: string): Promise<boolean> {
+  const { isDaemonConnected } = await import('../../providers/daemon-connection.js')
+  return isDaemonConnected(name)
 }
 
 // ── Room ──
@@ -249,7 +270,9 @@ async function openNow(taskId: string): Promise<void> {
     const { restoreSaved } = await import('./saved.js')
     const { relayFile } = await import('../transfer/daemon-transfer-client.js')
     const files = await restoreSaved(pod.name, copy.cwd, (from, to) => relayFile('__local__', from, pod.name, to, {}))
-    log.session.info('pods: what was kept is back', { taskId, pod: pod.name, files })
+    // Nothing kept here (its disk was lost, not deleted): the copy outside the cluster.
+    const fromBucket = files ? null : await (await import('./bucket.js')).restoreCopy(b, pod.name, copy.cwd, `walnut/${taskId}`)
+    log.session.info('pods: what was kept is back', { taskId, pod: pod.name, files, ...(fromBucket ? { fromBucket } : {}) })
   }
   const brought = ask.from && ask.paths?.length ? await bringFiles({ pod: pod.name, taskId, from: ask.pathsHost ?? (ask.from.host || '__local__'), paths: ask.paths }) : []
   await say(taskId, {
@@ -432,6 +455,8 @@ export async function sleepPodQuiet(name: string): Promise<void> {
   if (!task) return
   const b = podBackend(await configNow(), task.pod!.backend)
   if (!b) return
+  // Its last turn's copy, before the machine goes. One that fails still lets it sleep: its disk keeps all.
+  await savePodCopy(name).catch((err: unknown) => log.session.warn('pods: no copy before its sleep', { pod: name, error: String(err) }))
   await setPodRowOn(name, false)
   try {
     const view = await podsClient(b).sleep(name)

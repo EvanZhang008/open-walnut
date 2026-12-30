@@ -8,7 +8,8 @@
  * pod (the node goes minutes later): each sleep and close adds that tail. A gap (the controller
  * was down) is counted at the pods seen when it is back, so an outage never reads as free time.
  */
-import { AWAKE_STATES, POD_NAME_RE, PODS_PROTOCOL, PodsError, type OpenRequest, type PodsStatus, type PodView } from './protocol.js'
+import { AWAKE_STATES, POD_NAME_RE, PODS_PROTOCOL, PodsError, type OpenRequest, type PodsStatus, type PodView, type SaveUrl, type SaveUrlRequest } from './protocol.js'
+import type { SaveSigner } from './save-sign.js'
 import type { DriverPod, PodDriver } from './driver.js'
 
 export interface ControllerOptions {
@@ -39,7 +40,7 @@ export class PodController {
   private line: Promise<unknown> = Promise.resolve()
   private readonly now: () => number
 
-  constructor(private readonly driver: PodDriver, private readonly o: ControllerOptions) {
+  constructor(private readonly driver: PodDriver, private readonly o: ControllerOptions, private readonly signer: SaveSigner | null = null) {
     this.now = o.now ?? Date.now
     this.heardAt = this.now()
   }
@@ -111,6 +112,13 @@ export class PodController {
     return { ...p, monthUsd: round(e.perPod[p.name] ?? 0) }
   }
 
+  /** Not in line with the changes: it touches no pod, and many ask at once. */
+  async saveUrl(name: string, req: SaveUrlRequest): Promise<SaveUrl> {
+    if (!POD_NAME_RE.test(name)) throw new PodsError(400, 'bad_request', 'Not a pod name')
+    if (!this.signer) throw new PodsError(404, 'not_found', 'This controller has no bucket for copies')
+    return this.signer.url(name, req)
+  }
+
   /** The leader asked something: it is there. */
   heard(): void { this.heardAt = this.now() }
 
@@ -119,7 +127,7 @@ export class PodController {
       const pods = await this.pods()
       const e = await this.count(pods)
       return {
-        protocol: PODS_PROTOCOL, backend: this.driver.backend, capabilities: this.driver.capabilities,
+        protocol: PODS_PROTOCOL, backend: this.driver.backend, capabilities: [...this.driver.capabilities, ...(this.signer ? ['save' as const] : [])],
         limits: { maxAwake: this.o.maxAwake, monthUsd: this.o.monthUsd },
         awake: pods.filter((p) => AWAKE_STATES.has(p.state)).length,
         month: { month: e.month, usd: round(e.usd) },
