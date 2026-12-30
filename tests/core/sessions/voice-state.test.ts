@@ -31,7 +31,7 @@ const task = (id: string, title: string, s: Record<string, unknown>): Task => ({
   status: 'in_progress', project: 'Orchard', parent_task_id: 'vp', user_status: s,
 }) as unknown as Task
 const needs = (n: number, title = `Pick the paint for gate ${n}`, ask = `Is green fine for gate ${n}?`) => task(`n${n}`, title, { state: 'needs', source: 'session', ask })
-const working = (n: number, now = `sanding gate ${n}`) => task(`w${n}`, `Sand gate ${n}`, { state: 'working', now })
+const working = (n: number, now = `sanding gate ${n}`) => task(`w${n}`, `Sand gate ${n}`, { state: 'working', now, reportBy: 'self' })
 const waiting = (n: number) => task(`q${n}`, `Hang gate ${n}`, { state: 'waiting', kind: 'task', waitingOn: `the hinges of gate ${n}` })
 const many = <T>(count: number, one: (n: number) => T): T[] => Array.from({ length: count }, (_, i) => one(i + 1))
 const textOf = (tasks: Task[]) => voiceStateText(voiceStateOf(main, [main, vp, ...tasks]))
@@ -40,8 +40,23 @@ describe('the lists', () => {
   it('say what needs the user, what is worked on and what waits, each task with its id', () => {
     const text = textOf([needs(1), working(1), waiting(1)])
     expect(text).toContain('Needs the user (1):\n- Pick the paint for gate 1 [n1]: Is green fine for gate 1?')
-    expect(text).toMatch(/Working \(\d\):[\s\S]*- Sand gate 1 \[w1\]: sanding gate 1/)
-    expect(text).toMatch(/Waiting \(\d\):[\s\S]*- Hang gate 1 \[q1\]: on the hinges of gate 1/)
+    expect(text).toMatch(/Working \(\d\):[\s\S]*- Sand gate 1 \[w1\]: last said: sanding gate 1/)
+    expect(text).toMatch(/Waiting \(\d\):[\s\S]*- Hang gate 1 \[q1\]: the hinges of gate 1/)
+  })
+
+  it('words that are no thing waited for read as they stand', () => {
+    const text = textOf([task('q1', 'Sort the photos', { state: 'waiting', kind: 'not-started', waitingOn: 'Marked in progress; no session runs it' })])
+    expect(text).toContain('[q1]: Marked in progress; no session runs it')
+  })
+
+  it('what a session said is not told as what it does now; what Walnut or someone else wrote is as it is', () => {
+    const own = task('w1', 'Count the bowls', { state: 'working', now: 'Stopped, nothing counted yet', reportBy: 'self' })
+    const walnut = task('w2', 'Fire the kiln', { state: 'working', now: 'Its build runs' })
+    const lead = task('w3', 'Glaze the cups', { state: 'working', now: 'glazing, says its lead', reportBy: 'task:vp' })
+    const text = textOf([own, walnut, lead])
+    expect(text).toContain('[w1]: last said: Stopped, nothing counted yet')
+    expect(text).toContain('[w2]: Its build runs')
+    expect(text).toContain('[w3]: glazing, says its lead')
   })
 
   it('an empty list says so', () => {
@@ -63,6 +78,25 @@ describe('the lists', () => {
     const shown = state[0]!.text.match(/\[n\d+\]/g)!.length
     expect(shown).toBeGreaterThan(0)
     expect(state[0]!.text).toContain(`- and ${20 - shown} more`)
+  })
+
+  it('hold 15 tasks each with titles of 20 letters and words in a script of three bytes a letter', () => {
+    const cjk = (letters: number, n: number) => `${'\u67f1\u5b50'.repeat(letters / 2 - 1)}${String(n).padStart(2, '0')}`
+    const id = (n: number) => `gatetask-${1000 + n}`
+    const row = (n: number, s: Record<string, unknown>) => ({ ...task(id(n), cjk(20, n), s), id: id(n) }) as Task
+    for (const said of [20, 60]) {
+      const words = '\u7a91\u7089'.repeat(said / 2)
+      const state = voiceStateOf(main, [main,
+        ...many(15, (n) => ({ ...row(n, { state: 'needs', source: 'session', ask: words }), parent_task_id: 'main' }) as Task),
+        ...many(15, (n) => ({ ...row(100 + n, { state: 'working', now: words, reportBy: 'self' }), parent_task_id: 'main' }) as Task),
+        ...many(15, (n) => ({ ...row(200 + n, { state: 'waiting', kind: 'outside', waitingOn: words }), parent_task_id: 'main' }) as Task)])
+      console.log(`voice-state bytes, 15 titles of 20 letters, words of ${said}: ${state.map((l) => `${l.key} ${Buffer.byteLength(l.text)}`).join(', ')}`)
+      for (const l of state) {
+        expect(l.count).toBe(15)
+        expect(l.text.match(/\[gatetask-\d+\]: /g), l.key).toHaveLength(15)
+        expect(l.text).not.toContain('more')
+      }
+    }
   })
 
   it('a made-up team of ordinary size: its bytes, first time and after one task moved', () => {
@@ -99,11 +133,16 @@ describe('sent once', () => {
     expect(say(rec, null)).toBeUndefined()
     expect(say(rec, team)).toBeUndefined()
     const moved = say(rec, team.slice(1))!
-    expect(moved).toContain('Needs the user (1):')
+    expect(moved).toContain('Needs the user (1, was 2):')
     expect(moved).toContain('[n2]')
     expect(moved).not.toContain('Working')
     expect(moved).not.toContain('Waiting')
     expect(say(rec, team.slice(1))).toBeUndefined()
+    // The last one of a list goes, and comes back.
+    expect(say(rec, team.slice(2))).toContain('Needs the user: nothing (was 1).')
+    expect(say(rec, team.slice(1))).toContain('Needs the user (1, was 0):')
+    // Another task in place of one: as many as before.
+    expect(say(rec, [needs(3), ...team.slice(2)])).toContain('Needs the user (1):')
   })
 
   it('whole again after a compaction', () => {

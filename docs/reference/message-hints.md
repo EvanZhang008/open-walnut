@@ -220,10 +220,14 @@ sentence, with no lookup. So each voice message to Main carries the team's three
 in `src/core/sessions/brief.ts`; the text is `src/core/sessions/voice-state.ts`), at most 15 tasks a
 list and "and N more". Whole the first time and after a compaction (`session_start`,
 `after_compaction`); on a later voice message only the lists that moved (`on_change`: its identity is
-a digest of each list), and nothing when none did, so a line holds nothing that moves by itself, such
-as an age. Its bytes are bounded a list: 3,600 for the three in all, plus one sentence. Measured on a
-made-up team of 12 open tasks: 822 bytes the first time, 220 when one list moved; with 20 tasks
-on each list, 2,434. A typed message,
+a digest and the count of each list), and nothing when none did, so a line holds nothing that moves by
+itself, such as an age. A list that moved says the count it had ("Waiting (10, was 11)"), so what changed
+is not guessed. The words of a working task are what its session said last, often before the turn that runs
+now, so they are told as that ("last said: ..."). Its bytes are bounded a list: 3,000 for what needs the
+user, 2,200 each for the other two, plus one sentence; in a long list the words after the titles get
+shorter first, so 15 tasks fit. Measured on a made-up team of 12 open tasks: 865 bytes the first time,
+227 when one list moved; with 15 tasks on each list, titles of 20 letters and words of 60 in a script of
+three bytes a letter: 2,975, 2,023 and 2,083. A typed message,
 another session, and a message an agent sent carry none. Guard: `tests/core/sessions/voice-state.test.ts`.
 
 `voice-interrupted` (every session; since 2026-12-20, so that the session knows where its spoken

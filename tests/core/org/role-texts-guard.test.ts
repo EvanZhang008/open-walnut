@@ -131,7 +131,7 @@ const HINT_SAMPLES: Record<string, Record<string, unknown>> = {
   question: { request: { arg: '3' }, message: 'why is the bill higher?' },
   'rich-output': { record: { output_mode: 'rich' } },
   'sent-from': { request: { arg: 'web' } },
-  'voice-state': { voiceState: [{ key: 'needs', text: 'Needs the user (1):\n- Paint the gate [gate-1]: green or blue?', digest: 'd1' }] },
+  'voice-state': { voiceState: [{ key: 'needs', text: 'Needs the user (1):\n- Paint the gate [gate-1]: green or blue?', digest: 'd1', count: 1 }] },
   'voice-reply': { request: {} },
   'voice-interrupted': { voiceCut: { id: 'c1', heard: 'The bill' } },
   'object-context': {},
