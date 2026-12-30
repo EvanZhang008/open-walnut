@@ -147,6 +147,13 @@ function placementNote(started: Record<string, unknown>): string {
   return ` Placed on ${p.host || thisMachine(answerPlatform())}: ${p.reason}${p.cwd ? `; it works in ${p.cwd}` : ''}.`
 }
 
+/** It named no place and ran where an earlier start of the task was to run (core/sessions/kept-start.ts). */
+function keptPlaceNote(started: Record<string, unknown>): string {
+  const p = started.keptPlace as { host?: string; cwd?: string } | undefined
+  if (!p?.host) return ''
+  return ` It runs on ${p.host === '__local__' ? thisMachine(answerPlatform()) : p.host}${p.cwd ? ` in ${p.cwd}` : ''}, the place chosen for it before it had started.`
+}
+
 /** The engine split's pick (core/agents/engine-split.ts), with how to override it. */
 function enginePickNote(started: Record<string, unknown>): string {
   const p = started.enginePick as { key?: string; shares?: Record<string, number>; skipped?: { key: string; reason: string }[]; reused?: boolean } | undefined
@@ -222,7 +229,7 @@ export async function startTask(id: string, body: Record<string, unknown>, call:
       : started.preparing === true ? `Task ${started.taskId}'s isolated workspace is being made; its session starts in it once the workspace is ready.${isolationNote(started)}`
       : state === 'running' ? `Task ${started.taskId} started.`
       : started.starting === true ? `Task ${started.taskId}'s session is still starting (its engine takes longer than this answer waits); it has not failed so far, and task_get shows it running once it is up.`
-      : `Start accepted for task ${started.taskId}; execution is not yet confirmed.`) + launchSettingsNote(body, started) + placementNote(started) + fallbackNote(started) + enginePickNote(started)
+      : `Start accepted for task ${started.taskId}; execution is not yet confirmed.`) + launchSettingsNote(body, started) + placementNote(started) + keptPlaceNote(started) + fallbackNote(started) + enginePickNote(started)
       + (started.thread_handoff ? ` ${handOffLine(started.thread_handoff as HandOffResult)}` : ''),
     typeof started.requestId === 'string'
       ? `Reply request: ${started.requestId}. ${REPLY_ARRIVES_HINT} ${SUBTASK_WATCH_HINT}`

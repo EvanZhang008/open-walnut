@@ -50,7 +50,7 @@ const label = (h: string): string => (h === LOCAL_HOST ? thisMachine() : h);
 export async function placeNow(task: Task): Promise<{ host: string; cwd?: string }> {
   const { resolveTaskLaunchReadOnly } = await import('../sessions/task-launch-plan.js');
   try {
-    const plan = await resolveTaskLaunchReadOnly({ ...task, start_host: undefined }, { taskIdPrefix: task.id, source: 'task-move' }, { preview: true });
+    const plan = await resolveTaskLaunchReadOnly({ ...task, start_host: task.start_host?.cwd ? task.start_host : undefined }, { taskIdPrefix: task.id, source: 'task-move' }, { preview: true });
     return { host: normalizeHost(plan.host), ...(plan.cwd ? { cwd: plan.cwd } : {}) };
   } catch (err) {
     if (interruptedByShutdown(err)) throw err;
@@ -183,12 +183,14 @@ async function run(taskId: string): Promise<UnstartedMove> {
       const again = !result.moved.length && cur.start_host?.host === host ? cur.start_host : undefined;
       const note = result.moved.length ? result.moved.join('\n').slice(0, 6000) : again?.note;
       const copyOf = result.copyOf ?? again?.copy_of;
+      // Asked to the host its own start named already: the folder that start named there still holds.
+      const keptCwd = !result.cwd && cur.start_host?.host === host ? cur.start_host.cwd : undefined;
       return {
         ...(result.cwd ? { ...folderRecord(result.cwd, host), cwd_missing: null } : {}),
         ...(own ? nodeRecord(host) : {}),
         ...(workspace ? { workspace } : {}),
         start_move: null,
-        start_host: { host, at: new Date().toISOString(), ...(asked.by ? { by: asked.by } : {}), ...(note ? { note } : {}), ...(copyOf ? { copy_of: copyOf } : {}) },
+        start_host: { host, at: new Date().toISOString(), ...(keptCwd ? { cwd: keptCwd } : {}), ...(asked.by ? { by: asked.by } : {}), ...(note ? { note } : {}), ...(copyOf ? { copy_of: copyOf } : {}) },
         ...(q ? { start_queue: { ...q, host, reason: 'moved there; it starts when that host has room', wait_for_slot: true as const, wait_for_host: undefined, wait_for_pod: undefined, mac_why: undefined, params, ...(routine ? { routine } : {}) } } : {}),
       };
     }, { source: 'task-move', emitEvent: true });

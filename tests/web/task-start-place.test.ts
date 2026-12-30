@@ -45,6 +45,11 @@ describe('taskStartPlace', () => {
     expect(taskStartPlace({ cwd: '/w/marina', workspace: { ...ws, state: 'creating' } })).toEqual({ cwd: '/w/marina', host: null })
   })
 
+  it('the place an earlier start named and did not get wins over the recorded folder', () => {
+    expect(taskStartPlace({ cwd: '/w/marina', cwd_place: { host: '__local__', cwd: '/w/marina' }, start_host: { host: 'cloud', cwd: '/srv/pier' } })).toEqual({ cwd: '/srv/pier', host: 'cloud' })
+    expect(taskStartPlace({ start_host: { host: 'cloud' } })).toEqual({ host: null })
+  })
+
   it('no folder: nothing to start in', () => {
     expect(taskStartPlace({})).toEqual({ host: null })
   })

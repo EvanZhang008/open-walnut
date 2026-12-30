@@ -67,7 +67,7 @@ import { TriagePanel } from '@/components/triage/TriagePanel';
 import { fetchAskWalnutLaunch, fetchSession, fetchSessionsForTask, fetchWorkingDirs, forkSessionInWalnut, quickStartSession, QuickStartGateError } from '@/api/sessions';
 import { fetchProjectDetail, saveProjectMetadata } from '@/api/projects';
 import { adoptAgentSearchSession } from '@/api/agentSearch';
-import { fetchTask, recordSuggestFeedback, updateTask, SUGGEST_RULES_VERSION } from '@/api/tasks';
+import { fetchTask, recordSuggestFeedback, startTaskAsPerson, updateTask, SUGGEST_RULES_VERSION } from '@/api/tasks';
 import { resolveOrgContact } from '@/api/org';
 import { isBuiltinTier } from '@/api/focus';
 import { useHeldState } from '@/hooks/held-state';
@@ -3758,6 +3758,13 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     startingTaskIdsRef.current.add(task.id);
     let unlatchDeferred = false;
     try {
+      // A host was chosen for it before it started, with no folder (core/sessions/kept-start.ts): the
+      // server knows its folder there; the last folder used here is on another machine.
+      if (!taskCwd && task.start_host) {
+        const started = await startTaskAsPerson(task.id).catch((err) => { showOperationError(err); return null; });
+        if (started?.sessionId) openSessionOrToast(started.sessionId);
+        return;
+      }
       const last = readLastLaunchPath();
       const cwd = taskCwd || last?.cwd;
       if (!cwd) {

@@ -29,7 +29,7 @@ import { createSessionRecord } from '../../../src/core/session-tracker.js'
 import { startSessionForTask } from '../../../src/core/sessions/task-start.js'
 import { clearStartQueue, drainStartQueue, startQueuedNow } from '../../../src/core/sessions/start-queue.js'
 import * as startPlacement from '../../../src/core/sessions/start-placement.js'
-import { __resetHostAdmissionForTesting, slotHoldersOn, startsAdmittedOn } from '../../../src/core/sessions/host-admission.js'
+import { __resetHostAdmissionForTesting, __setHostViewForTesting, slotHoldersOn, startsAdmittedOn } from '../../../src/core/sessions/host-admission.js'
 import { __setHostLoadProberForTesting } from '../../../src/core/hosts/host-loads.js'
 import { sessionRunner } from '../../../src/providers/claude-code-session.js'
 import { taskExecution } from '../../../src/ops/task-execution.js'
@@ -44,6 +44,8 @@ const failFor = new Set<string>()
 /** Spawns whose answer is lost (the daemon's reply timed out): the outcome is unknown. */
 const lostFor = new Set<string>()
 const spawned: string[] = []
+/** What each spawn was given, by task. */
+const launchedAs = new Map<string, { host?: string; cwd: string; mode?: string; model?: string }>()
 
 /**
  * This Mac's numbers: 14 CPUs and 36 GB (7 slots). Full: load 100, past twice the cap of 3 per
@@ -102,6 +104,7 @@ beforeAll(async () => {
     if (failFor.has(data.taskId)) throw new Error('spawn refused for the test')
     if (lostFor.has(data.taskId)) throw new Error('daemon command timeout: spawn answer lost for the test')
     spawned.push(data.taskId)
+    launchedAs.set(data.taskId, data)
     await updateTaskRaw(data.taskId, { phase: 'IN_PROGRESS' as never })
     return { claudeSessionId: sid, title: 'x' } as never
   })
@@ -258,6 +261,82 @@ describe('a worker\'s start on each host\'s slots', () => {
     const refused = await startAs(sid, token, { message: 'go', user_request: 'now' })
     expect(refused.status).toBe(400)
     expect((await getTask(token)).last_start).toBeUndefined()
+  })
+})
+
+describe('a retry by id of a start that did not run', () => {
+  const PLACE = { host: 'lagoon', cwd: '/srv/pier' }
+  /** This Mac has room; lagoon is as said. */
+  const lagoon = (full: boolean) => __setHostViewForTesting(async (host) => {
+    const isFull = host === 'lagoon' && full
+    return { host, label: host === 'lagoon' ? 'Lagoon' : 'this Mac', known: true, running: isFull ? 2 : 0, runningLimit: 2, full: isFull,
+      fullReasons: isFull ? ['all 2 slots taken'] : [], busy: isFull, reasons: [], score: isFull ? 0 : 1 } as never
+  })
+  beforeAll(async () => {
+    const { updateConfig } = await import('../../../src/core/config-manager.js')
+    await updateConfig({ hosts: { lagoon: { hostname: 'lagoon.example.test', enabled: true, label: 'Lagoon' } } } as never)
+  })
+  afterEach(() => { __setHostViewForTesting(null); failFor.clear() })
+  afterAll(async () => {
+    const { updateConfig } = await import('../../../src/core/config-manager.js')
+    await updateConfig({ hosts: {} } as never)
+  })
+  const refusedOnLagoon = async (title: string, extra: Record<string, unknown> = {}) => {
+    lagoon(true)
+    const { parent, sid } = await worker(title)
+    const [next] = await children(parent.id, ['TODO'])
+    const res = await startAs(sid, next, { ...PLACE, message: 'Survey the pier', mode: 'plan', workspace: false, ...extra })
+    expect(res.json.error, JSON.stringify(res.json)).toMatchObject({ code: 'hosts_full' })
+    return { sid, next }
+  }
+  const bare = { cwd: undefined, message: undefined }
+
+  it('runs on the host, in the folder and in the mode the refused start named, never on the default host', async () => {
+    const { sid, next } = await refusedOnLagoon('Pier lead')
+    lagoon(false)
+    const res = await startAs(sid, next, bare)
+    expect(res.json, JSON.stringify(res.json)).toMatchObject({ started: true, keptPlace: PLACE })
+    expect(launchedAs.get(next)).toMatchObject({ ...PLACE, mode: 'plan' })
+    const after = await getTask(next)
+    expect([after.start_host ?? null, after.start_choices ?? null]).toEqual([null, null])
+  })
+
+  it('with that host still full, waits for it, and starts there once it has room', async () => {
+    const { sid, next } = await refusedOnLagoon('Pier lead who waits')
+    const res = await startAs(sid, next, bare)
+    expect(res.json, JSON.stringify(res.json)).toMatchObject({ started: false, queued: { host: 'lagoon' } })
+    expect(spawned).not.toContain(next)
+    lagoon(false)
+    expect((await drainStartQueue()).started).toContain(next)
+    expect(launchedAs.get(next)).toMatchObject({ ...PLACE, mode: 'plan' })
+  })
+
+  it('a host named with no folder is kept too: not the host its folder is on', async () => {
+    // This Mac is full; the task's own folder is recorded on lagoon, which has room.
+    __setHostViewForTesting(async (host) => ({ host, label: host, known: true, running: 0, runningLimit: 2, full: host !== 'lagoon',
+      fullReasons: host !== 'lagoon' ? ['all 2 slots taken'] : [], busy: false, reasons: [], score: 1 } as never))
+    const { parent, sid } = await worker('Pier lead, host only')
+    const [next] = await children(parent.id, ['TODO'])
+    await updateTaskRaw(next, { cwd: '/srv/pier', cwd_place: { host: 'lagoon', cwd: '/srv/pier' } })
+    expect((await startAs(sid, next, { host: '__local__', cwd: undefined, workspace: false })).json.error).toMatchObject({ code: 'hosts_full' })
+    expect((await startAs(sid, next, bare)).json).toMatchObject({ started: false, queued: { host: '__local__' } })
+    expect(spawned).not.toContain(next)
+  })
+
+  it('a start whose spawn failed is retried in its place too; one that names another place goes there', async () => {
+    lagoon(false)
+    const { parent, sid } = await worker('Pier lead whose spawn fails')
+    const [again, elsewhere] = await children(parent.id, ['TODO', 'TODO'])
+    for (const id of [again, elsewhere]) {
+      failFor.add(id)
+      expect((await startAs(sid, id, { ...PLACE, message: 'Survey', workspace: false })).status).toBe(502)
+      failFor.delete(id)
+    }
+    expect((await startAs(sid, again, bare)).json).toMatchObject({ started: true })
+    expect(launchedAs.get(again)).toMatchObject(PLACE)
+    expect((await startAs(sid, elsewhere, { host: '__local__', workspace: false })).json).toMatchObject({ started: true })
+    expect(launchedAs.get(elsewhere)).toMatchObject({ cwd: os.tmpdir() })
+    expect(launchedAs.get(elsewhere)!.host || '__local__').toBe('__local__')
   })
 })
 

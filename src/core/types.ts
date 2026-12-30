@@ -958,11 +958,15 @@ export interface Task {
   /** This task's session started on the fallback engine because the default engine was out of
    *  usage (core/agents/fallback-engine.ts); cleared by a switch of its engine or the user. */
   engine_fallback?: EngineFallbackNote | null;
-  /** Where the task's first session starts, chosen by a move of a task with no conversation yet
-   *  (core/transfer/move-unstarted.ts): its start that names no host goes there whatever its load, and
+  /** Where the task's first session starts: chosen by a move of a task with no conversation yet
+   *  (core/transfer/move-unstarted.ts), or named by a start that did not run (core/sessions/kept-start.ts; `cwd`:
+   *  the folder it named there). Its start that names no place goes there whatever its load, and
    *  `note` (what went along, what did not) leads its first message. `copy_of`: its folder there is empty until
    *  its first session sets the repository up; this is the folder it is to be a copy of. Gone once it started. */
-  start_host?: { host: string; at: string; by?: string; note?: string; copy_of?: { host: string; cwd: string } } | null;
+  start_host?: { host: string; at: string; cwd?: string; by?: string; note?: string; copy_of?: { host: string; cwd: string } } | null;
+  /** What else that start named (engine, model, effort, permission mode, workspace choice), for the next one that
+   *  names none of it (core/sessions/kept-start.ts). Gone once the task has its session. */
+  start_choices?: import('./sessions/kept-start.js').StartChoices | null;
   /** Such a move asked for and not over: its files are being copied, or it waits its turn in a team move.
    *  A restart runs it again (engine-switch-watch.ts); no start of the task begins while they are copied. */
   start_move?: {

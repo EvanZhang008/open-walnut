@@ -30,6 +30,7 @@ import { clause } from '../../utils/format.js';
 import { folderHostNow } from './folder-host.js';
 import { nodeRecord } from './folder-record.js';
 import { namedModeFields } from './imported-mode.js';
+import { keptStartFields, usedUpStart, withKeptStart } from './kept-start.js';
 
 export interface SessionStartParams {
   taskIdPrefix: string;
@@ -146,6 +147,8 @@ export interface SessionStartResult {
    * is how a newer op tells the caller what an older Walnut ignored.
    */
   applied?: string[];
+  /** This start named no place and took the one kept for the task (kept-start.ts). */
+  keptPlace?: { host: string; cwd?: string };
   /** Where placement by load put this first start, and why (start-placement.ts). */
   placement?: import('./start-placement.js').StartPlacement;
   /**
@@ -384,12 +387,13 @@ export async function startSessionForTask(params: SessionStartParams): Promise<S
 }
 
 async function startOrWait(params: SessionStartParams): Promise<SessionStartResult> {
+  const modeNamed = params.mode !== undefined;
   if (params.callerSid || params.callerUnproven) {
     const { capStartMode } = await import('./delegated-mode.js');
     params = { ...params, mode: await capStartMode(params.callerSid, params.mode, { job: params.callerJob, unproven: params.callerUnproven }) };
   }
   let result: SessionStartResult;
-  const picked: { split?: { key: string; engine: SessionEngine; model?: string } } = {};
+  const picked: StartFacts = { modeNamed };
   // The person's action time, kept through a workspace's replay of this start.
   params = { ...params, requestedAt: params.requestedAt ?? new Date().toISOString() };
   try {
@@ -406,11 +410,14 @@ async function startOrWait(params: SessionStartParams): Promise<SessionStartResu
         const { isAutomaticStart } = await import('./host-admission.js');
         if (await isAutomaticStart(params)) {
           const { waitForHostSlot } = await import('./start-queue.js');
+          // A mode kept from an earlier start waits with it, not the caller's own.
+          if (picked.asked?.mode) params = { ...params, mode: picked.asked.mode };
           return waitForHostSlot(params, d);
         }
       }
       if (params.queuedAt && waitingTask.start_queue?.wait_for_slot) throw err;
       if (params.queuedAt && waitingTask.start_queue?.wait_for_host) throw err;
+      await keepWhatItNamed(picked, d.host, err);
       if (d.reason === SERVER_STOPPING_REASON) {
         const { ServerStoppingError } = await import('../server-stopping.js');
         throw new ServerStoppingError(`Walnut is restarting, so task ${d.taskId} did not start. Retry task_start with this id in a minute.`);
@@ -421,7 +428,7 @@ async function startOrWait(params: SessionStartParams): Promise<SessionStartResu
       await recordStartRefused(d.taskId, `Did not start: ${clause(why)}.`, d.host);
       const where = d.placement ? ` ${d.placement.charAt(0).toUpperCase()}${d.placement.slice(1)}.` : '';
       throw new HostsFullError(`Task ${d.taskId} did not start: ${clause(why)}.${where} Retry task_start with this id once one of your running `
-        + `tasks ends; when the user asked for it now, pass user_request with their words, which starts it at once.`, d);
+        + `tasks ends (it keeps the host, folder and settings this start named); when the user asked for it now, pass user_request with their words, which starts it at once.`, d);
     }
     // Work that needs a Mac's tools, with every Mac that could take it out of reach
     // (start-placement.ts): an automatic first start waits for one (capable-host-wait.ts).
@@ -434,6 +441,7 @@ async function startOrWait(params: SessionStartParams): Promise<SessionStartResu
         return waiting;
       }
     }
+    await keepWhatItNamed(picked, undefined, err);
     if (picked.split) await nameSplitPickInFailure(err, picked.split);
     throw err;
   }
@@ -468,7 +476,37 @@ async function recordStartRefused(taskId: string, error: string, host: string): 
   }), { source: 'task-start' }).catch(() => null);
 }
 
-async function startSessionForTaskNow(params: SessionStartParams, picked: { split?: { key: string; engine: SessionEngine; model?: string } } = {}): Promise<SessionStartResult> {
+/** What a start learned on its way, read by startOrWait when it fails. */
+interface StartFacts {
+  /** The engine split's pick it ran on. */
+  split?: { key: string; engine: SessionEngine; model?: string };
+  /** The start named its permission mode (the caller's ceiling may have lowered it); false: any mode it has is only the ceiling's. */
+  modeNamed: boolean;
+  /** The start as asked, once it is a task's own first start whose values are valid (kept-start.ts). */
+  asked?: SessionStartParams;
+  taskId?: string;
+}
+
+/**
+ * A start that did not run leaves what it named on the task, so a retry by the task's id runs where
+ * this one was to run, as it was to run (kept-start.ts). `host`: the host that refused it, for a
+ * start that named only its folder. Never over another start under way.
+ */
+async function keepWhatItNamed(facts: StartFacts, host: string | undefined, err: unknown): Promise<void> {
+  const { asked, taskId } = facts;
+  if (!asked || !taskId || err instanceof SessionExistsError || err instanceof QueuedStartGoneError) return;
+  try {
+    if (host === undefined && asked.host === undefined && asked.cwd !== undefined) {
+      host = await resolveTaskLaunchReadOnly(await getTask(taskId), asked, { preview: true }).then((l) => l.host, () => undefined);
+    }
+    await updateTaskRaw(taskId, (cur) => (cur.last_start?.state === 'starting' || pendingStarts.has(taskId) ? null
+      : keptStartFields(cur, asked, host, facts.modeNamed)), { source: 'task-start', emitEvent: true });
+  } catch (error) {
+    log.session.warn('task start: what the start named was not kept', { taskId, error: String(error) });
+  }
+}
+
+async function startSessionForTaskNow(params: SessionStartParams, picked: StartFacts = { modeNamed: params.mode !== undefined }): Promise<SessionStartResult> {
   const answerBy = params.answerWithinMs !== undefined ? Date.now() + params.answerWithinMs : undefined;
   // `host: "@ios"` asks for what a host has (host-select.ts): resolved to one host before anything else reads it.
   // One that may wait for a machine that is away keeps its selector through the checks below.
@@ -488,6 +526,19 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
   // A router area task runs only in its isolated profile, on this machine, in its own directory.
   const area = await routerAreaStart(task, params);
   if (area) params = area.params;
+  // It names no place: it waits in line as such, whatever place is kept for the task.
+  const unnamedPlace = params.host === undefined && params.cwd === undefined;
+  // A move, a transfer and a confirmed plan bring their own settings; a task that has its conversation continues it.
+  const ownStart = !area && !params.ownMove && !params.startAttemptId && params.source !== 'engine-switch' && params.source !== 'transfer'
+    && !((task.session_id || task.exec_session_id || task.session_ids?.length) && await taskConversation(task.id));
+  if (ownStart) {
+    // A mode it did not name is only the caller's own (startOrWait), which a kept one comes before;
+    // the caller's ceiling still holds it (prepareLaunch).
+    const kept = await withKeptStart(task, picked.modeNamed ? params : { ...params, mode: undefined });
+    if (kept.mode !== undefined) picked.modeNamed = true;
+    params = { ...kept, mode: kept.mode ?? params.mode };
+  }
+  const keptPlace = unnamedPlace && params.host !== undefined ? { host: params.host, ...(params.cwd !== undefined ? { cwd: params.cwd } : {}) } : undefined;
   if (params.callerSid) {
     const { resolveCaller } = await import('./session-send-core.js');
     const caller = await resolveCaller(params.callerSid);
@@ -573,7 +624,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
   if (usedProject && task.project) launchSource.project = task.project;
   const pending = pendingStarts.get(task.id);
   if (pending !== undefined) throw alreadyStarted(task, pending);
-  if (task.start_queue?.wait_for_slot && !params.queuedAt && params.host === undefined && params.cwd === undefined) {
+  if (task.start_queue?.wait_for_slot && !params.queuedAt && unnamedPlace) {
     const { isAutomaticStart } = await import('./host-admission.js');
     if (await isAutomaticStart(params, task)) {
       const { queuedStartResult } = await import('./start-queue.js');
@@ -584,6 +635,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
   if (params.startAttemptId) requireFrozenWorkspaceReady(task, params);
   // A start that waits for a workspace replays these later; a bad one fails now.
   validateLaunchChoices(params);
+  if (ownStart) { picked.asked = asked; picked.taskId = task.id; }
   // A pod of its own (core/pods/start.ts), before a workspace or placement by load is thought of.
   let podNote: string | undefined;
   if (!area) {
@@ -662,7 +714,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
       if (!LIVE_STATUSES.has(conversation.process_status)) {
         const { admitHostStart, isAutomaticStart } = await import('./host-admission.js');
         if (await isAutomaticStart(params, task)) resumeSlot = await admitHostStart(task.id, conversation.host, { automatic: true,
-          respectWaiting: !params.queuedAt && params.host === undefined && params.cwd === undefined });
+          respectWaiting: !params.queuedAt && unnamedPlace });
       }
       const sent = await continueTaskConversation(conversation, {
         text: params.message?.trim() || task.description || `Working on task: ${task.title}`,
@@ -722,7 +774,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
     // nothing holds the task while a person's own start goes at once (review round 5).
     const { admitHostStart, isAutomaticStart, HostsFullError } = await import('./host-admission.js');
     const automatic = await isAutomaticStart(params, task);
-    const slotOpts = { automatic, respectWaiting: automatic && !params.queuedAt && params.host === undefined && params.cwd === undefined && !params.workspace && !(task.workspace && !task.workspace.left) && !params.startAttemptId };
+    const slotOpts = { automatic, respectWaiting: automatic && !params.queuedAt && unnamedPlace && !params.workspace && !(task.workspace && !task.workspace.left) && !params.startAttemptId };
     let moveSlot: ((holdMs?: number) => void) | undefined;
     const { placeStartByLoad } = await import('./start-placement.js');
     // Placement keeps its own deadline (a start never hangs), inside a move's link wait too.
@@ -764,8 +816,9 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
     // Main or an ask records it once it runs, or ran, on another host than the data folder's.
     const { hasFolderRule, runsInOwnFolder } = await import('./org-own-folder.js');
     const nodePlace = runsInOwnFolder(task) || (hasFolderRule(task) && (launch.host || task.node_place)) ? nodeRecord(launch.host || '__local__') : {};
+    // What it named goes with the claim: a spawn that fails, or a server that dies under it, leaves it for the retry.
     const claimed = await withInboxStartAuthorization(task.id, params.startAttemptId, () => updateTaskRaw(task.id, {
-      last_start: attempt, launch_source: launchSource, ...nodePlace, ...(params.queuedAt ? { start_queue: null as never } : {}), }, {
+      ...(ownStart ? keptStartFields(task, asked, launch.host || '__local__', picked.modeNamed) : {}), last_start: attempt, launch_source: launchSource, ...nodePlace, ...(params.queuedAt ? { start_queue: null as never } : {}), }, {
       source: 'task-start', shouldUpdate: (current) => current.last_start?.id === task.last_start?.id
         && (!params.queuedAt || current.start_queue?.at === params.queuedAt)
         && (!params.startAttemptId || stableJson(current.last_start) === stableJson(task.last_start)
@@ -777,13 +830,14 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
       }
       throw new QuickStartError(`Task ${task.id} changed before its start could be recorded. Read task_get before retrying.`, 409);
     }
+    picked.asked = undefined; // the claim holds it
     const settle = async (updates: Partial<NonNullable<Task['last_start']>>) => {
       try {
         // A failed start is counted for good: a later start replaces last_start, and the comparison
         // (engine-compare.ts) must still see that this task's engine once failed to start.
         await updateTaskRaw(task.id, (current) => ({ last_start: { ...attempt, ...updates },
-          // It has its session now: the host chosen before it started is done.
-          ...(updates.state === 'started' && current.start_host ? { start_host: null } : {}),
+          // It has its session now: what was kept for its start is done.
+          ...(updates.state === 'started' ? usedUpStart(current) : {}),
           // Once per attempt: a failure is settled both where the launch rejects and in the outer catch.
           ...(updates.state === 'failed' && current.last_start?.state !== 'failed' ? { start_failures: (current.start_failures ?? 0) + 1 } : {}) }),
           { source: 'task-start', shouldUpdate: (current) => current.last_start?.id === attempt.id });
@@ -827,7 +881,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
       })().catch(() => {});
     };
     const result: SessionStartResult = { taskId: task.id, title: task.title, sessionId: sid, requestId, started: false,
-      applied: appliedLaunchFields(task, params, launch), ...(placement ? { placement } : {}),
+      applied: appliedLaunchFields(task, params, launch), ...(placement ? { placement } : {}), ...(keptPlace ? { keptPlace } : {}),
       ...(fallback ? { fallback: fallback.note } : {}),
     ...(split ? { enginePick: split } : {}) };
     // From here the start is the engine's to make: a failure from now on may be the engine's own.

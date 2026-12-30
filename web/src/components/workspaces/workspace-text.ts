@@ -25,7 +25,8 @@ export function isWorkspaceStartPlace(ws: TaskWorkspace | undefined): boolean {
 
 /**
  * Where the console starts a new session of a task that names no other place (its ▶, a draft bound
- * to it): its workspace, on that workspace's host, while it can start in it; else its recorded
+ * to it): the place an earlier start named and did not get (Task.start_host with its folder,
+ * core/sessions/kept-start.ts); else its workspace, on that workspace's host, while it can start in it; else its recorded
  * folder, on the host the folder was recorded with (Task.cwd_place, bound to that folder:
  * folder-record.ts recordedFolderHost). The recorded host is sent even when this page's list of
  * hosts lacks it (that list can be stale or narrower than the server's): the server's host gate
@@ -35,8 +36,9 @@ export function isWorkspaceStartPlace(ws: TaskWorkspace | undefined): boolean {
  * the task records no folder.
  */
 export function taskStartPlace(
-  task: { cwd?: string; cwd_place?: FolderPlace; workspace?: TaskWorkspace; org_role?: string; walnut_agent?: boolean; node_place?: NodePlace },
+  task: { cwd?: string; cwd_place?: FolderPlace; workspace?: TaskWorkspace; org_role?: string; walnut_agent?: boolean; node_place?: NodePlace; start_host?: { host: string; cwd?: string } | null },
 ): { cwd?: string; host: string | null } {
+  if (task.start_host?.cwd) return { cwd: task.start_host.cwd, host: remoteHost(task.start_host.host) };
   const ws = workspaceOf(task);
   if (isWorkspaceStartPlace(ws)) return { cwd: ws!.cwd, host: remoteHost(ws!.host) };
   // A VP, lead or router runs in its own task directory on the host it last ran on (Task.node_place),

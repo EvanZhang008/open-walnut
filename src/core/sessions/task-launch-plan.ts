@@ -9,6 +9,7 @@ import { isAcpEngine, normalizeEngine } from '../agents/engine-registry.js';
 import { startHostOf } from '../hosts/this-machine-row.js';
 import { workspaceStartPlace } from '../workspaces/launch.js';
 import { belongsToWorkspace, isLaunchReady } from '../workspaces/decisions.js';
+import { atKeptPlace } from './kept-start.js';
 
 export function requireFrozenWorkspaceReady(task: Task, params: Pick<SessionStartParams, 'cwd'>) {
   if (task.workspace && (params.cwd === undefined || belongsToWorkspace(task.workspace, params.cwd)) && !isLaunchReady(task.workspace)) {
@@ -50,14 +51,6 @@ export function launchModel(model: string, engine: SessionStartParams['engine'])
   return id && id.length <= 256 && !/[\u0000-\u001f\u007f]/.test(id) ? id : undefined;
 }
 
-/** A host chosen before the start that was removed or turned off since is no choice any more. */
-async function startHostUsable(host: string): Promise<boolean> {
-  if (host === '__local__') return true;
-  const { getConfig } = await import('../config-manager.js');
-  const entry = (await getConfig()).hosts?.[host];
-  return !!entry && entry.enabled !== false;
-}
-
 /**
  * Same resolution as task_start, but without mkdir, claiming or writing anything. `preview`: a
  * plan shown before anything starts (the Org page's draft, an inbox action's plan), which never
@@ -72,11 +65,10 @@ export async function resolveTaskLaunchReadOnly(task: Task, params: SessionStart
   }
   const model = params.model && params.model !== 'default' ? launchModel(params.model, params.engine) : undefined;
   const metadata = await getProjectMetadata(task.project || '');
+  // A move of the task before it had a session chose its place (transfer/move-unstarted.ts), or a start
+  // that did not run named it (kept-start.ts); a start that names a place wins.
+  params = await atKeptPlace(task, params);
   const wsPlace = workspaceStartPlace(task, params);
-  // A move of the task before it had a session chose its host (transfer/move-unstarted.ts); a start that names a place wins.
-  if (!wsPlace && params.host === undefined && params.cwd === undefined && task.start_host && await startHostUsable(task.start_host.host)) {
-    params = { ...params, host: task.start_host.host };
-  }
   // A start that names a host takes only a recorded folder that lives on it (launch-place.ts).
   const named = !wsPlace && params.host !== undefined;
   // An unnamed start takes its recorded folder only where it lives (launch-place.ts unnamedStartPlace).

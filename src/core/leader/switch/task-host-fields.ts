@@ -30,7 +30,7 @@ export const TASK_HOST_FIELDS: readonly TaskHostField[] = [
   { at: 'workspace.pending_start.caller_program', key: 'host' },
   // Its starts: the last one, a queued one (its host, the host it asked for, its routine's, its asker's).
   { at: 'last_start', key: 'host' },
-  { at: 'start_host', key: 'host' },
+  { at: 'start_host', key: 'host', folder: (o) => o.cwd },
   { at: 'start_host.copy_of', key: 'host', folder: (o) => o.cwd },
   { at: 'start_move', key: 'host' },
   { at: 'start_queue', key: 'host' },

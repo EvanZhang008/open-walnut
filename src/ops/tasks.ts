@@ -836,7 +836,7 @@ defineOp({
             ...extra, execution, start_error: error,
           }),
           `${where}Task ${id} was created but did not start: no host that can run it has room.${await cardLine(false)}`,
-          `This start is not queued. Check host_load and retry walnut tools call task_start '{"id":"${id}"}' when a suitable host has room, or arm a trigger on host_load (full=false) to retry (walnut-trigger). When the user asked for it now, `
+          `This start is not queued. Check host_load and retry walnut tools call task_start '{"id":"${id}"}' when a suitable host has room (it keeps the host, folder and settings you named), or arm a trigger on host_load (full=false) to retry (walnut-trigger). When the user asked for it now, `
             + 'pass their words as user_request, which starts it at once. Do not create another task, and do not do its work yourself.',
         )
       }
