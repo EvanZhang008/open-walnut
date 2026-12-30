@@ -161,7 +161,8 @@ interface CancellationScope {
 import { interruptedByShutdown } from '../core/server-stopping.js'
 import { offerStartDeath, setUnreadFirstLineProbe, startRecoveryOwns, withdrawStartDeath } from '../core/sessions/start-recovery.js'
 import { classifySessionError } from '../core/session-error-kind.js'
-import { lineUuidFor, noteTurnUserUuid, pickBatchUuid, rowsCarriedBy, turnUserUuid } from './batch-uuid.js'
+import { lineSaysOf } from '../core/sessions/line-taken.js'
+import { lineUuidFor, lineCarriedAs, noteTurnUserUuid, pickBatchUuid, rowsCarriedBy, turnUserUuid } from './batch-uuid.js'
 import {
   announceReclaimed, answeredLines, awaitAnswer, awaitLine, orderAnswer, awaitedLines, dropLine, forgetLineState, forgetReleasing, hasAnsweringLines, noteReleasing, heldRows, isLineAwaited, lineRows, markUnconfirmed, noteHeld, noteLineState, noteResumeLine, onLinesReclaimed, releaseHeld, PROMPT_HOLD_REASON,
   takeAnswering, takeLine, takeUntold, unansweredLines, untakenLines, type LineState, type ReclaimReason, type UntakenLine,
@@ -11542,6 +11543,7 @@ export class ClaudeCodeSession {
           bus.emit(EventNames.SESSION_USER_LINE, {
             sessionId: this.claudeSessionId, taskId: this.taskId, uuid: lc.command_uuid,
             ...(rowIds.length > 0 ? { rowIds } : {}),
+            ...lineSaysOf(lineCarriedAs(this.claudeSessionId, lc.command_uuid)),
           }, ['main-ai'], { source: 'session-runner', urgency: 'urgent' })
         }
         if (lc.state === 'started' || lc.state === 'completed') {

@@ -1006,7 +1006,7 @@ export async function markProcessing(
   if (heldNow && await spokeMeanwhile(sessionId)) return markProcessing(sessionId, stopFence, opts);
   if (pending.length === 0) return [];
   // The take marker names these rows whichever way the line goes out.
-  noteLineCarries(sessionId, pending[0].lineUuid, pending.map((m) => m.id));
+  noteLineCarries(sessionId, pending[0].lineUuid, pending);
   // A CLI that never says when it takes a line: the write is the take (org/reply-queued.ts queuedLines).
   if (!opts?.tracked) noteLinesTaken(sessionId, pending);
   // The quiet turn's (kept) row going into a turn that runs, or in line with others: that turn is a

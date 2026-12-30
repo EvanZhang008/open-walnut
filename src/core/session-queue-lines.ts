@@ -172,9 +172,9 @@ export async function repairCancelledTaken(sessionId: string, rows: QueuedMessag
     else delete s.queues[sessionId];
     if (lines && !Object.keys(lines).length) delete s.cancelled![sessionId];
     if (s.cancelled && !Object.keys(s.cancelled).length) delete s.cancelled;
-    return [...taken].map((uuid) => ({ uuid, ids: queue.filter((r) => r.status === 'processing' && r.lineUuid === uuid).map((r) => r.id) }));
+    return [...taken].map((uuid) => ({ uuid, rows: queue.filter((r) => r.status === 'processing' && r.lineUuid === uuid) }));
   }, true, true);
-  for (const line of restored) noteLineCarries(sessionId, line.uuid, line.ids);
+  for (const line of restored) noteLineCarries(sessionId, line.uuid, line.rows);
 }
 
 /**

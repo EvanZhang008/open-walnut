@@ -58,6 +58,7 @@ import { cliErrorRowText } from './cli-error-reply.js'
 import { queuedCommandText, transformInjectedUserText } from '../history-parse.js'
 import { sentBackReply, stopHookNote, asksWholeAgain } from '../../lib/hidden-from-chat.js'
 import { sentFromOfHints, type SentFrom } from './sent-from.js'
+import { isTaskReport } from './line-taken.js'
 import { drainedSendIsAgent, joinedRun, mergedSendUuidsOf } from '../drained-sends.js'
 import { replyAsRead } from './reply-as-read.js'
 import { replyCardPlaces, type ReplyCardPlace } from '../../lib/reply-card-places.js'
@@ -73,7 +74,7 @@ export const TRANSCRIPT_TAIL_BYTES = 512 * 1024
 
 export type TranscriptRow = InjectedCarrier & {
   role: string; text: string; timestamp: string; kind?: 'tool' | 'thinking'; detail?: string; resultPreview?: string
-  agent?: string; isError?: true; sentBy?: TranscriptSentBy; personText?: string; sentFrom?: SentFrom; added?: WalnutAddedItem[]; textWithoutContext?: string
+  agent?: string; isError?: true; sentBy?: TranscriptSentBy; personText?: string; sentFrom?: SentFrom; taskReport?: true; added?: WalnutAddedItem[]; textWithoutContext?: string
   cliError?: true
   /** The queue row id (`qm-…`) a walnut-injected line delivered (the primary's projection says the same). */
   walnutMessageId?: string
@@ -475,6 +476,7 @@ function userRow(text: string, timestamp: string, agentOrigin = false): Transcri
     role: 'user', text: clipTranscriptText(shown, 'live'), timestamp, sentBy,
     ...(personText !== undefined ? { personText: clipTranscriptText(personText, 'live') } : {}),
     ...(sentFrom ? { sentFrom } : {}),
+    ...(isTaskReport(shown) ? { taskReport: true as const } : {}),
     ...(items.length ? { added: items.map((i) => ({ ...i, text: clipTranscriptText(i.text, 'live') })) } : {}),
     ...(textWithoutContext !== undefined ? { textWithoutContext: clipTranscriptText(textWithoutContext.trim(), 'live') } : {}),
   }

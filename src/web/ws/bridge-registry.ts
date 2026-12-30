@@ -31,6 +31,7 @@ import { getSelfApiRoot } from '../../lib/self-api-root.js'
 import { emitSse, sseConnCount } from '../sse-channels.js'
 import { toolDetail, toolInputPreview, toolResultPreview, toolResultText } from '../../core/tool-summary.js'
 import { cliErrorRowText } from '../../core/sessions/cli-error-reply.js'
+import { bridgeLineTaken } from './bridge-line-taken.js'
 import { LiveReplyHold } from '../../lib/reply-language-live.js'
 import { liveHoldScript } from '../../core/reply-language-gate-setting.js'
 import { log } from '../../logging/index.js'
@@ -311,6 +312,8 @@ export function forwardJsonlLine(sessionId: string, line: string): void {
   // Any other line is new transcript content: a cached fresh read of this
   // session no longer answers "what does it say now" (bridge-read-history.ts).
   noteSessionContentChanged(sessionId)
+  const taken = bridgeLineTaken(sessionId, parsed)
+  if (taken) emitSse(key, 'line-taken', taken)
 
   if (type === 'assistant') {
     // Tool starts only — text already streamed via stream_event deltas, and

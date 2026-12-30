@@ -131,6 +131,16 @@ export async function emitSessionEventSse(sid: string, name: string, d: Record<s
       emitSse(key, 'thinking', { delta: d.delta ?? '' })
       return
     }
+    case 'session:user-line': {
+      // The model has this line from here on: what it writes next answers it. Voice mode reads aloud only the
+      // answers to the person's spoken words and to a task's report (core/sessions/line-taken.ts). Additive: an
+      // app that does not know the frame ignores it.
+      emitSse(key, 'line-taken', {
+        messageIds: Array.isArray(d.rowIds) ? d.rowIds : [],
+        ...(d.voice === true ? { voice: true } : {}), ...(d.taskReport === true ? { taskReport: true } : {}),
+      })
+      return
+    }
     case 'session:tool-starting': {
       releaseStep(key, sid)
       return

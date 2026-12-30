@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { lineTaken, type LineTaken } from '../core/sessions/line-taken.js';
 
 /**
  * pickBatchUuid — which pre-assigned user-message uuid a DRAINED BATCH carries.
@@ -86,26 +87,32 @@ export function turnUserUuid(sessionId: string): string | undefined {
  * In memory: a line an earlier server process sent is named once this one sends
  * it again (its rows keep their uuid across a restart, QueuedMessage.lineUuid).
  */
-const carried = new Map<string, Map<string, string[]>>();
+const carried = new Map<string, Map<string, LineTaken>>();
 /** Bounds: a line's marker comes within its turn; old lines must not pin memory. */
 const MAX_CARRIED_LINES = 64;
 const MAX_CARRIED_SESSIONS = 256;
 
-export function noteLineCarries(sessionId: string, uuid: string | undefined, rowIds: readonly string[]): void {
-  if (!sessionId || !uuid || rowIds.length === 0) return;
+/** `rows`: the line's rows as they go out, their words read for what the line is (core/sessions/line-taken.ts). */
+export function noteLineCarries(sessionId: string, uuid: string | undefined, rows: ReadonlyArray<{ id: string; message: string }>): void {
+  if (!sessionId || !uuid || rows.length === 0) return;
   let lines = carried.get(sessionId);
   if (lines) carried.delete(sessionId);
   else lines = new Map();
   carried.set(sessionId, lines);
   if (carried.size > MAX_CARRIED_SESSIONS) carried.delete(carried.keys().next().value!);
   lines.delete(uuid);
-  lines.set(uuid, [...rowIds]);
+  lines.set(uuid, lineTaken(rows.map((r) => r.id), rows.map((r) => r.message)));
   if (lines.size > MAX_CARRIED_LINES) lines.delete(lines.keys().next().value!);
 }
 
 /** The rows a line carries (empty when this server never sent it). */
 export function rowsCarriedBy(sessionId: string | null | undefined, uuid: string): readonly string[] {
-  return (sessionId ? carried.get(sessionId)?.get(uuid) : undefined) ?? [];
+  return lineCarriedAs(sessionId, uuid)?.messageIds ?? [];
+}
+
+/** What a line carries, for a client that reads its answer aloud (undefined when this server never sent it). */
+export function lineCarriedAs(sessionId: string | null | undefined, uuid: string): LineTaken | undefined {
+  return sessionId ? carried.get(sessionId)?.get(uuid) : undefined;
 }
 
 export function resetLineCarriesForTesting(): void {

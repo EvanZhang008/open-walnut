@@ -3650,7 +3650,11 @@ directory on that host.
   ignores it. The history route's rows carry it too. `afterStop: true` (additive, 2026-12-23)
   rides the first row written after a Stop hook's note sent the turn on past the reply it had
   ended on; on this route it comes with `opensTurn: true`, so an older client too draws that
-  reply as an answer and the added words below it. `thread` (additive, 2026-11-20, experiment
+  reply as an answer and the added words below it. `taskReport: true` (additive, 2026-12-29) rides
+  a user row that brought the report of a task the session handed work to (its reply, or Walnut's
+  notice that it completed or failed), read from the message's envelope and never from its words
+  (`src/core/sessions/line-taken.ts`): the phone's voice mode in Main's session reads the answer to
+  it aloud. `thread` (additive, 2026-11-20, experiment
   `reply_thread_line`) rides a user text row the person sent into a chat that keeps Threads, and
   the assistant text row that answers it: `{ id, title?, node?, closed?, gone? }`, the thread
   Walnut filed his message under (the one its `threads` hint named, followed through a merge, a
@@ -4358,6 +4362,12 @@ primary box the same endpoints serve directly — no bridge involved.
     turn's own start sends it: a status write the snapshot gate held back, or
     one replayed after a reconnect, never does, so a turn-end is not wiped by
     a stale `running` echo (2026-10).
+  - `line-taken { messageIds, voice?, taskReport? }` (additive, 2026-12-29): the session took
+    these messages (their send ids), so what it writes from here on answers them. `voice: true`:
+    one was sent in voice mode; `taskReport: true`: one is a task's report, as on the
+    transcript's row. It may come before the turn's `turn-start` or in the middle of a turn. The
+    snapshot says the same in its `user_line` blocks (`rowIds`, `voice`, `taskReport`). A client
+    that reads answers aloud tells by it whose answer a turn is; an older one ignores it.
   - `text-delta { delta }` / `thinking { delta }` — main-lane streaming text.
   - `tool { name, toolUseId, detail?, inputPreview? }` /
     `tool-result { toolUseId, resultPreview? }` — `detail` (additive) is the
