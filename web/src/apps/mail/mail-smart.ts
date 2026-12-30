@@ -142,9 +142,9 @@ export function roleRowsInServerOrder(rows: MailboxDto[]): MailboxDto[] {
 /**
  * What the collapse row is standing over: how many folders hold unread, and how much unread mail.
  *
- * The row's clause prints the FOLDERS and says so in words (`6 with unread`). `6 unread` was worse than
- * the ambiguity it was trying to avoid: on this machine the row stood over 202 unread messages and
- * printed 6, one thirty-third of it, with no unit. The mail count is still returned: it names its unit in
+ * The row's clause prints the FOLDERS and says so in words (`3 with unread`). A bare `3 unread` would be
+ * worse than the ambiguity it tries to avoid: it reads as a message count, and a few folders can hold
+ * far more unread messages than that. The mail count is still returned: it names its unit in
  * the hover text, and it is what the property test checks the row can never hide.
  */
 export function hiddenTail(
@@ -291,10 +291,9 @@ export interface ImportantFoldersOpts {
  * Which of one account's folders stay in view, and which the collapse row stands for.
  *
  * Three reasons lift an ordinary label out of the tail, and the FIRST of them is the load-bearing one:
- * mail that arrived during this session (`added > 0` from a sync event). Not `unread > 0`: on this
- * machine six of one account's 58 labels hold stale unread from archived lists, so an unread rule
- * collapses to nothing useful and answers "keep only the important ones" with six rows of months-old
- * noise. The other two reasons are the row the person is looking at (a selection must never be hidden
+ * mail that arrived during this session (`added > 0` from a sync event). Not `unread > 0`:
+ * rarely opened labels can hold stale unread indefinitely, so an unread rule would keep rows in view
+ * that have nothing new in them and defeat the purpose of the collapse. The other two reasons are the row the person is looking at (a selection must never be hidden
  * by its own collapse row) and the last few labels they opened.
  *
  * Promoted rows sit together directly above the collapse row rather than in their alphabetical places:

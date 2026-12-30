@@ -6,8 +6,8 @@
  * `auth-required` also says what fixes it, because polling has stopped for that account until a human
  * acts and no amount of waiting or clicking refresh will change that.
  *
- * The collapse is the reason this file exists. One account here has 64 folders, 58 of them ordinary
- * labels, so the roles a person actually navigates by (Sent, Archive) were buried below the fold. What
+ * The collapse is the reason this file exists. An account can have dozens of folders, most of them
+ * ordinary labels, which would bury the roles used for navigation (Sent, Archive) below the fold. What
  * stays out is decided by `importantFolders`: the roles always, in the SERVER's order (this list is the
  * account's own), plus at most three labels that received mail this session, are selected, or were opened
  * lately. The rest stand behind one row that says how many they are AND how many of them hold unread mail,

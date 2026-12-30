@@ -1,5 +1,5 @@
 /**
- * The reader head's one line about sorting: `In Ticket updates · Automated ticket status change ·
+ * The reader head's one line about sorting: `In Seed lists · Weekly garden seed list ·
  * Change group`. Only for a mail opened from the grouped inbox (only those rows carry `sort`); the
  * group rows themselves say nothing per mail, so a column of rows is not a column of reasons.
  *

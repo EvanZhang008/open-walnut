@@ -1038,7 +1038,7 @@ export function ModelPicker({
         </div>
       );
 
-  // ── Fold bar (design v2, thread th-17fc2b89c52c): under the choices, "Cost $X", "Speed N tok/s"
+  // ── Fold bar (design v2): under the choices, "Cost $X", "Speed N tok/s"
   // and "Details", each opening only its own part. Everything the picker used to stack above the
   // choices lives in one of them, each fact once: cost and budget in Cost, the turn's speed rows
   // and the subscription limits in Speed, the live strip, context, CLI facts and where the launch

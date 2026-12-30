@@ -28,11 +28,9 @@ export function coveredBy(snapshot: MailSnapshot, role: SmartRole): MailAccountD
 /**
  * A folder with nothing on screen, told apart from the other two things that look exactly like it.
  *
- * "No mail in this folder yet" used to be the answer to all three, and for a real Gmail account it
- * was the wrong one twice: the header said `SENT MAIL · 1,962 · 2 unread` (the mailbox list knows the
- * folder's true size) directly above a message list claiming the folder was empty. Nothing on screen
- * hinted that Walnut simply had not fetched it yet, so the only reading available was "Walnut lost my
- * sent mail".
+ * "No mail in this folder yet" is wrong for two of the three: the header shows the folder's true size
+ * (the mailbox list knows it), so a message list claiming the folder is empty contradicts it. Unless
+ * the screen says that Walnut has not fetched the folder yet, the mail looks lost.
  *
  * The three cases, and what makes them different:
  *
@@ -41,7 +39,7 @@ export function coveredBy(snapshot: MailSnapshot, role: SmartRole): MailAccountD
  * - FETCHED AND KEPT NOTHING. The folder has messages on the server and none of them are inside the
  *   cache's window. The number is on screen, so the sentence has to account for it or it reads as a
  *   contradiction.
- * - ACTUALLY EMPTY. The only case the old sentence was right about.
+ * - ACTUALLY EMPTY. The only case where "No mail in this folder yet" is right.
  */
 export function EmptyFolder({ snapshot, section, smart }: {
   snapshot: MailSnapshot;
@@ -63,9 +61,9 @@ export function EmptyFolder({ snapshot, section, smart }: {
   }
   if (fetch?.state === 'failed') {
     // The provider's own sentence is the hint, on its OWN line rather than run on after Walnut's: a
-    // plugin writes this text and nothing here can promise it starts with a capital. Joined inline it
-    // read as "could not fetch this folder. this server will not open Aged", which looks like the
-    // console broke its own sentence in half.
+    // plugin writes this text and nothing here can promise it starts with a capital. Joined inline, a
+    // lowercase provider sentence after Walnut's full stop looks like the console broke its own
+    // sentence in half.
     return (
       <UnavailableState
         title="Walnut could not fetch this folder"

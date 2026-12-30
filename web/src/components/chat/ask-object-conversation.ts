@@ -85,7 +85,7 @@ function writeStamped(storage: AskObjectStorage | undefined, key: string, value:
 /**
  * `<prefix>: <subject>`, clipped to 60 chars — the same shape the Slack drawer titles with, so a
  * console listing ask conversations from two surfaces reads as one list. `prefix` already names the
- * surface and the author (`Mail: Bo Marina`).
+ * surface and the author (`Mail: Alice`).
  */
 export function askObjectTitle(prefix: string, subject: string): string {
   const head = (prefix.replace(/\s+/g, ' ').trim() || 'Quick question').slice(0, TITLE_MAX);

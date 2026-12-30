@@ -940,8 +940,8 @@ export function FileContentView({
 
   // ── Keep the reading place across width changes (utils/reading-place.ts) ──
   // The window, a panel divider or the sheet changing width rewraps every line above
-  // the reader; the same scrollTop then shows another part of the file (2026-11-10:
-  // Section 62 became Section 74). CodeMirror keeps its own place, and a frame is its page's.
+  // the reader; the same scrollTop then shows another part of the file, often
+  // several sections away. CodeMirror keeps its own place, and a frame is its page's.
   useEffect(() => {
     const view = contentRef.current;
     if (!view) return;

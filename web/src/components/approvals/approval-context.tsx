@@ -76,7 +76,7 @@ export function gitOperation(a: Approval): GitOperation | null {
   } catch { return null; }
 }
 
-/** A path with its home folder said as `~` (`/Users/u`, `/home/u`, `/local/home/u`): the rest is what tells folders apart. */
+/** A path with its home folder said as `~` (such as `/Users/u` or `/home/u`): the rest is what tells folders apart. */
 export function shortPath(p: string): string {
   // Not a person's home: macOS's shared and guest folders, Homebrew's Linux prefix.
   return p.replace(/^(?:\/local)?\/home\/(?!linuxbrew(?:\/|$))[^/]+(?=\/|$)|^\/Users\/(?!(?:Shared|Guest)(?:\/|$))[^/]+(?=\/|$)|^\/root(?=\/|$)/, '~');
@@ -173,7 +173,7 @@ export function ApprovalContextRows({ a, hostName }: { a: Approval; hostName: st
   const detail = technicalDetail(a);
   const summary = summaryOf(a);
   // Under Walnut's summary, the request's own line when it says more: the Git gate's push sentence
-  // ("Push commit … to origin mainline in meta-fresh") says again what the Repo line says, so it is left out.
+  // ("Push commit … to origin main in seed-list") says again what the Repo line says, so it is left out.
   const asks = summary.by === 'walnut' && a.what !== summary.text
     && !(git && git.operation === 'push' && git.branch && a.what === gatePushSentence(git)) ? a.what : '';
   // What Walnut read from the process table, when it differs from the command the asker named: a sign

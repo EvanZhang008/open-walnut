@@ -7,15 +7,15 @@
  * sentence. Each member is a declaration that does it:
  *
  *   - a table's `width` (`fitFixedTable` in mail-html.ts: `min(<width>, 100%)`);
- *   - any element's `min-width` (2026-11-24, a cloud provider's pricing notice: its 600px wrapper
- *     said `width:600px; min-width:600px`, the fitted width yielded and the minimum did not, and at
- *     a 520px paper the text was laid out at 624px);
- *   - a box's own `width`: a 400px block in a sign-in notice, and its 280px inline-block button
- *     with 60px of padding on each side, which kept its table cell 34px past a 520px paper;
+ *   - any element's `min-width`: with a 600px wrapper that says `width:600px; min-width:600px`, a
+ *     fitted width yields and the minimum does not, so on a 520px paper the text is still laid out
+ *     wider than the paper;
+ *   - a box's own `width`: a fixed-width block, or an inline-block button with wide side padding,
+ *     which keeps its table cell wider than a narrow paper;
  *   - a width in viewport units, inline or in a `<style>` block (`fitViewportWidths`).
  *
- * Where the paper is wider than the sender's width nothing changes: on fifteen real bodies at a
- * 900px paper every one drew pixel-identical before and after (`tests/e2e/browser/mail-body-fits.spec.ts`
+ * Where the paper is wider than the sender's width nothing changes: the body must draw
+ * pixel-identical with and without the fit (`tests/e2e/browser/mail-body-fits.spec.ts`
  * holds one shape per member). Table cells, rows and columns keep their widths (a cell's width
  * re-spreads every column of a card), and so do images and media, which the frame reset's
  * `max-width: 100%` already holds.
@@ -53,8 +53,8 @@ function borderWidth(value: string): number {
 
 /**
  * A width in viewport units (`100vw`) means the frame's whole width, which includes the paper's own
- * side padding, so it held the body 48px wider than the paper (2026-11-26, a newsletter
- * template's `min-width: 100vw`). In a width property it becomes the same share of the paper.
+ * side padding, so a `min-width: 100vw` holds the body wider than the paper by that padding.
+ * In a width property it becomes the same share of the paper.
  */
 // Not a media feature: `( max-width: 100vw)` stays, or a block that always applied would stop.
 const VW_WIDTH = /(?<!\(\s*)((?:^|[\s;{])(?:min-|max-)?width\s*:\s*)(\d+(?:\.\d+)?)vw\b/gi;
@@ -144,11 +144,10 @@ function round(n: number): string {
  * for any line.
  *
  * The frame's text wraps with `overflow-wrap: break-word`, which breaks a word only when it would
- * overflow its line but never lets a table shrink below its longest word. `anywhere`, which it
- * replaced, did shrink tables, and so cut every short word in a narrow cell: a sender's 32px icon
- * cells, holding the alt text of images not loaded, read "Faceb / ook", "Insta / gram" (2026-11-26,
- * a hotel's footer at 1512). The runs that must still let their table narrow are long ones (a
- * tracking link, a token in a CI notice): each run of LONG_RUN or more visible characters gets a
+ * overflow its line but never lets a table shrink below its longest word. `anywhere` does shrink
+ * tables, and so cuts every short word in a narrow cell: 32px icon cells, holding the alt text of
+ * images not loaded, would read "Lante / rn", "Seedl / ing". The runs that must still let their
+ * table narrow are long ones (a long link, a generated token): each run of LONG_RUN or more visible characters gets a
  * `<wbr>` after its URL punctuation and after every BREAK_EVERY characters with none.
  *
  * Text only: tags, comments and `<style>` blocks pass untouched, and an entity (`&amp;`) counts as

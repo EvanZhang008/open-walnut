@@ -884,7 +884,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   readingRef.current = !!readTimeline;
   // One read for the signals of one moment: a turn's end sends several (the stream stops, the
   // batch completes, the result lands, 30 to 300 ms apart) and each bump was a history read of
-  // its own, the effect aborting the one before (2026-11-16, task 9bceb9f2: three reads a send;
+  // its own, the effect aborting the one before (2026-11-16: three reads a send;
   // /history p50 358 ms on the Mac). The read goes when the moment ends, so it sees all of them.
   // A session replaced while the bump waited is read under its new id once the view moves.
   const bumpSidRef = useCommittedRef(sessionId);

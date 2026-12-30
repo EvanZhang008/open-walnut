@@ -1,11 +1,10 @@
 /**
- * The Time view of a Threads list (experiment threads_time_view; 2026-12-23, the user: "a time based
- * view, I think more like tweeter, like just time based", then both ways of it: "time by thread, time
- * by conversation"). No groups, newest first, in one of two ways:
+ * The Time view of a Threads list (experiment threads_time_view): a feed ordered only by time, by
+ * thread or by conversation. No groups, newest first, in one of two ways:
  *
  *   thread        one card per thread, in the order of its newest words (wordsAt)
- *   conversation  one item per conversation: a Request with every message in it (2026-12-26, the user: "each
- *                 message is in one Request and shows once"), or words an agent wrote on its own. A
+ *   conversation  one item per conversation: a Request with every message in it (each message is in one
+ *                 Request and shows once), or words an agent wrote on its own. A
  *                 thread shows as often as it has conversations, each at the time of its newest words
  *
  * A conversation is the boxes of one Request of the thread's card (thread-card-boxes.ts boxesOfCard,
@@ -205,7 +204,7 @@ type Apart = CardBox<OrgThreadMessage> & { /** Its item's name, where another it
 
 /**
  * `boxes` with what the decision's box holds in a box each: his words with the answers they had, and the question it asks him now, which
- * is no answer to them (2026-12-25: with the answers left out, "put them together if you can" was met with "Does the order go today?").
+ * is no answer to them (with the answers left out, a request would seem to be met with an unrelated question).
  * Whichever of the two came first keeps the key, so the item he has in front of him stays that one and the other comes in above. An answer
  * he has not read gets its Acknowledge as any box does (request-unread-in-view.ts), on his words. Pure.
  */

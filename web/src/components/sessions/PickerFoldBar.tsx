@@ -1,10 +1,9 @@
 /**
  * The model picker's fold bar: under the Model | Effort columns, one small toggle per fold
- * ("Cost $102", "Speed 239 tok/s", "Details"), and the open fold's content under them. One fold
+ * ("Cost $10", "Speed 100 tok/s", "Details"), and the open fold's content under them. One fold
  * open at a time; every fold starts closed, so an open picker shows only the choices and the two
  * numbers. The detailed figures, such as cost and token speed, sit inside a collapsed fold and
- * appear only when it is opened, so that less information shows at once (decided 2026-11-21;
- * design v2, thread th-17fc2b89c52c).
+ * appear only when it is opened, so that less information shows at once.
  *
  * The toggles are the button family's Tool role (standard.md: `.ask-card-tools .btn`, the quiet
  * "Snooze ▾" key): a muted word, its number in bold, a small caret; the open one takes the
@@ -25,7 +24,7 @@ export interface PickerFold {
   id: PickerFoldId;
   /** The toggle's word: "Cost", "Speed", "Details". */
   label: string;
-  /** The number beside it ("$102", "239 tok/s"); omitted for Details. */
+  /** The number beside it ("$10", "100 tok/s"); omitted for Details. */
   value?: React.ReactNode;
   /** What opens under the bar. */
   content: React.ReactNode;

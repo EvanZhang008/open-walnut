@@ -84,7 +84,7 @@ export interface BoardProject {
   /** When `latest` last changed (the server stamps it). */
   latest_at?: string;
   next?: string;
-  /** A short "waiting on" tag ("3 CRs to deploy"). */
+  /** A short "waiting on" tag ("3 labels to print"). */
   waiting?: string;
   /** A short count line ("6 tickets"). */
   meta?: string;

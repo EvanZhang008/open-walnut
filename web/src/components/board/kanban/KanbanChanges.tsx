@@ -1,7 +1,7 @@
 /**
  * The What changed popover (spec 7.2, G28): every change since the user's
- * baseline, oldest first (`15:02 the leader moved V1000000104 from New to
- * Mitigating`). A portalled flyout placed by useMenuPlacement, at most 60% of
+ * baseline, oldest first (`10:00 the leader moved T-100001 from New to
+ * Doing`). A portalled flyout placed by useMenuPlacement, at most 60% of
  * the viewport tall and scrolling inside; a row closes it and reveals its card
  * (scrolled into view, flashing). Escape closes and gives focus back to the
  * button that opened it.

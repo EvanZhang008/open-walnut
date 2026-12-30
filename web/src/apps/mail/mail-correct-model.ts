@@ -40,7 +40,7 @@ export const BOLD_MOVES_OVER = 50;
 export const COPY = {
   step2Title: 'Save this as a rule?',
   whyLabel: 'Why? (optional, helps Walnut learn)',
-  whyPlaceholder: 'For example: these are pages I read in the pager',
+  whyPlaceholder: 'For example: these are newsletters about garden seeds',
   newGroupLabel: 'New group…',
   newGroupAria: 'New group name',
   groupExists: 'That group already exists.',

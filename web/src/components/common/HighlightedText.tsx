@@ -40,7 +40,7 @@ function escapeRe(s: string): string {
 /**
  * Occurrence regex for one query token — mirror of the server's snippet rule
  * (notes-v2 tokenOccurrenceRe): Latin tokens start at a word boundary and the
- * mark extends to the word's end ("resident" marks "Non-Resident"'s whole
+ * mark extends to the word's end ("water" marks "Self-Watering"'s whole
  * word); CJK substrings match anywhere. Capture-group form, NOT lookbehind —
  * older WebKit throws on lookbehind at regex parse time.
  */
@@ -55,7 +55,7 @@ function tokenOccurrenceRe(tok: string): RegExp {
  * A contiguous whole-query hit marks the phrase; otherwise each matched query
  * TOKEN (server-tokenized `queryTokens`, so stopwords never light up) gets its
  * own mark — a multi-word query almost never appears verbatim in a title, but
- * its words do ("canada non resident tax" → "2025 US **Tax** — **Non-Resident**").
+ * its words do ("shed self watering bed" → "Garden **Bed**: **Self**-**Watering**").
  * Skipped for very short queries (< 2 chars) — single-letter marks read as noise.
  */
 export function HighlightedTitle({ text, query, tokens }: { text: string; query: string; tokens?: string[] }) {

@@ -3,9 +3,9 @@
  * (experiment held_notes_visible): notes sent with no reply wanted, a script's no-reply note,
  * Walnut's own notices. A note rides the next message or goes on its own once the oldest held for
  * the session waited 15 minutes or 10 wait (core/sessions/hold-limits.ts QUIET_NOTE_BATCH); each
- * says when, once under the list (heldNotesGoesWords, from held-notices.ts heldPartGoesAt). Before, no chat showed them
- * (2026-12-10: eight Slack digest notes for a task that waited on
- * the user sat 11 to 22 hours, unseen, one of them a meeting the next morning).
+ * says when, once under the list (heldNotesGoesWords, from held-notices.ts heldPartGoesAt). The chat
+ * shows them because a held note may be time-sensitive, and a session that waits on the user may
+ * get no next message for a long time.
  *
  * Folded it is one line, "3 held messages"; open, each note's title in full, its sender and when it
  * came, and under them when the first goes on its own. Open or folded is kept per
@@ -41,9 +41,9 @@ export function heldNotesWords(n: number): string {
 
 /**
  * When the first of them goes on its own, said once under the list ("They go on their own today
- * 7:14 PM, unless this session's next message carries them first."), never the server's sentence
- * for agents (`why`, with its ISO time: 2026-12-12, the proof video on the user's data showed it
- * under every note). Null when none has a time.
+ * 6:00 PM, unless this session's next message carries them first."), never the server's sentence
+ * for agents (`why`, with its ISO time), which is not written for people and would repeat under
+ * every note. Null when none has a time.
  */
 export function heldNotesGoesWords(notes: readonly HeldNote[], now = Date.now()): string | null {
   const times = notes.map((n) => (n.goesAt ? Date.parse(n.goesAt) : NaN)).filter((t) => Number.isFinite(t));

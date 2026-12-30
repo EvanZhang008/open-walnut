@@ -477,7 +477,7 @@ export function mailRowLabel(
   const subject = (message.subject || '(no subject)').replace(/\s+/g, ' ').trim();
   const short = subject.length > 48 ? `${subject.slice(0, 47)}…` : subject;
   // `paren` is for a sentence that already spends a "from" on its own verb: `Task made from "X" from
-  // Keeper Reports.` put two of them in nine words.
+  // Village Library.` would read as two in one short sentence.
   return style === 'paren'
     ? `"${short}" (${senderLabel(message.from)})`
     : `"${short}" from ${senderLabel(message.from)}`;

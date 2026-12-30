@@ -1,8 +1,9 @@
 /**
- * His last press on a decision counts (2026-12-27: he changed gravel to bark, then to slate before the server had
- * answered; the agent got bark). One pick of a decision is on its way at a time, so they are filed in the order he
- * pressed them; one pressed meanwhile waits for it, and a newer one takes the place of one that waits. One the server
- * has already is not sent again. Kept by the decision, not by the card that draws it: a card drawn anew goes on with it.
+ * The last press on a decision counts, also when the pick changes again before the server has answered: requests that
+ * overlap could leave the agent with an earlier pick. One pick of a decision is on its way at a time, so they are filed
+ * in the order they were pressed; one pressed meanwhile waits for it, and a newer one takes the place of one that waits.
+ * One the server has already is not sent again. Kept by the decision, not by the card that draws it: a card drawn anew
+ * goes on with it.
  */
 interface Waiting { label: string; send: () => Promise<boolean>; done: (ok: boolean | Promise<boolean>) => void }
 /** `behind`: the first press that waited for the one on its way. */
@@ -11,8 +12,8 @@ interface Going { waits: Waiting | null; behind?: Promise<boolean> }
 const going = new Map<string, Going>();
 
 /**
- * Sends his pick `label` on the decision `key`, after the one on its way. `stands`: the pick the server has as he presses.
- * True: his pick stands, by this press or by a later one that took its place; false: this one and the later ones did not go,
+ * Sends the pick `label` on the decision `key`, after the one on its way. `stands`: the pick the server has at the press.
+ * True: the pick stands, by this press or by a later one that took its place; false: this one and the later ones did not go,
  * said of the newest first and of each before it in turn, so what each put on the card comes off in that order.
  */
 export function sendPick(key: string, label: string, stands: string | undefined, send: () => Promise<boolean>): Promise<boolean> {

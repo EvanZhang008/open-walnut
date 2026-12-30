@@ -5,12 +5,12 @@
  *   [Recent | Most used]                                               Browse folders ›
  *   [⑂] Walnut                                                 [This Mac]  1d ago
  *       Auto · New worktree
- *   [▭] workdir                                                [Build box]  4h ago
- *       ~/teammate/state
+ *   [▭] seed-list                                              [box-one]    4h ago
+ *       ~/garden/seed-list
  *   …five rows, always five rows high; Most used says the starts instead of the time
  *
  * The list must show five or more entries without looking cluttered, and cover the most used
- * ones as well as the recent ones, as an earlier version did.
+ * ones as well as the recent ones.
  * A row is the Where picker's own row (DraftPlaceRow), so the two lists read as one. A project's
  * row names the place its pick restores (where.placeOf, the same answer pickProject uses), a
  * folder's row that folder; one row at most reads picked. Recent / Most used is the Where picker's
@@ -29,7 +29,7 @@ import type { DraftColumn } from './draft-column';
 import type { DraftWhere } from './useDraftWhere';
 import { autoWhat, draftHostFor, mostUsedPlaces, placeKey, whereHostKey, type RecentPlace } from './draft-work-in';
 
-/** Rows shown: the user asked for at least five. */
+/** Rows shown: at least five, so the list covers enough places to be useful. */
 export const RECENT_ROWS = 5;
 
 export function RecentKindSwitch({ value, onChange }: { value: PlaceOrder; onChange: (v: PlaceOrder) => void }) {
@@ -65,7 +65,7 @@ export function DraftRecentList({ draft, where, places, byName, onBrowse }: {
   };
   // One row reads picked: the folder in use when it is a row of its own, else the project's row
   // only when the place it names is the draft's place now (a "+" draft on its source, then a row
-  // naming another folder of that project, is not "in use": review round 3).
+  // naming another folder of that project, is not "in use").
   const keyOf = (p: RecentPlace) => (p.kind === 'project' ? `p:${p.project.toLowerCase()}` : `f:${p.host}:${p.cwd}`);
   const hostNow = whereHostKey(draft.host);
   const folderKey = !where.autoCurrent && draft.cwd ? `f:${hostNow}:${draft.cwd}` : '';

@@ -1996,10 +1996,10 @@ export function SessionDiffView({ sessionId, sessionCwd, sessionHost, onSelectCo
     const light = isLazy;
     const swrOk = isSessionBase;
     // Converge by POLLING the SWR endpoint (cheap: cache/stat only) until the
-    // background recompute lands (stale flag clears). The previous approach — a
-    // blocking light fetch queued behind the recompute — sat on one HTTP
-    // request for the whale's full 50-80s cold parse and DIED at the client's
-    // 60s timeout, leaving the tab stuck on a stale list.
+    // background recompute lands (stale flag clears). A blocking light fetch
+    // queued behind the recompute would hold one HTTP request for the full cold
+    // parse, which in a very large repository can exceed the client's 60s
+    // timeout and leave the tab stuck on a stale list.
     // The first polls come quickly (a small session's recompute takes well under a second,
     // and the git strip above already moved), then every 3 s.
     const pollDelay = (attempt: number): number => [500, 1000, 2000][attempt] ?? 3000;

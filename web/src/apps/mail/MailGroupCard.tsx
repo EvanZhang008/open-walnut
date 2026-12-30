@@ -203,7 +203,7 @@ export function MailGroupCard({ request }: { request: MailGroupCardRequest }) {
               testId="mail-group-card-why"
               minRows={2}
               maxLength={MAX_NOTE}
-              placeholder="For example: tickets that name me need me"
+              placeholder="For example: notes about the seed list need a reply"
               value={text}
               onChange={(next) => setText(next.slice(0, MAX_NOTE))}
               sending={saving}

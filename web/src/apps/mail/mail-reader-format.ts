@@ -32,7 +32,7 @@ export function senderMark(from: MailAddress | undefined): SenderMark {
  * The first LETTER, not the first character.
  *
  * A display name often opens with a quote, a bracket or a zero-width mark that carries no meaning
- * at 36px, and `[...name][0]` on `"Keeper Reports"` would put a quotation mark in the circle.
+ * at 36px, and `[...name][0]` on `"Village Library"` would put a quotation mark in the circle.
  */
 function firstLetter(name: string): string {
   for (const char of name) {
@@ -133,7 +133,7 @@ export function looksLikeCode(text: string): boolean {
  *
  * An html part counts only when something in it would paint: text outside `<head>`, `<style>`
  * and `<script>`, or an image. A provider can hand over a complete document whose every cell was
- * stripped on its way here (seen live: a 1 KB newsletter shell of nested empty tables), and a
+ * stripped on its way here (a shell of nested empty tables, for example), and a
  * frame showing that is a white card with nothing on it, which reads as a broken reader.
  */
 export function hasBodyContent(body: { html?: string; text?: string }): boolean {

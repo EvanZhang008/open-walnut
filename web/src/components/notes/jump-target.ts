@@ -2,9 +2,9 @@
  * Turn a search hit into ORDERED candidate needles for jumping the editor to
  * the matched region (most specific first).
  *
- * Why not just the first <mark>'s text (the old behavior): that is often a
- * short common word ("tax"), whose FIRST occurrence in the document is the
- * title — the jump landed at the top and read as "nothing happened". The
+ * Why not just the first <mark>'s text: that is often a short common word
+ * ("seed"), whose FIRST occurrence in the document can be the title, so the
+ * jump would land at the top and look as if nothing happened. The
  * snippet already IS the matched region, so a context window starting at the
  * first mark is a near-unique needle that lands on the right paragraph; the
  * shorter candidates below it are fallbacks, not the primary target.

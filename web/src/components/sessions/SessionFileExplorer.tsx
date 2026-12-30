@@ -199,8 +199,7 @@ function loadTreeWidth(): number | null {
 }
 
 /** Until the user drags it, the tree takes a share of the explorer: a fixed
- *  200 px left a 2,000 px wide explorer (his 2560-wide window) with names cut to
- *  one letter (2026-11-07). */
+ *  width would leave names cut short in a wide explorer that has room for them. */
 function autoTreeWidth(explorerWidth: number): number {
   if (!(explorerWidth > 0)) return TREE_WIDTH_DEFAULT;
   return Math.round(Math.min(TREE_AUTO_MAX, Math.max(TREE_WIDTH_DEFAULT, explorerWidth * TREE_AUTO_SHARE)));
@@ -895,9 +894,9 @@ export function SessionFileExplorer({ cwd, host, sessionId, initialLine, initial
 
   // REVEAL the selected file in the tree: expand every ancestor between the root
   // and the file and load their listings. Without this, "remembered the file" only
-  // filled the preview pane — the tree still sat collapsed at the root, so the
-  // selected row was invisible and the file looked un-found ("it should go there
-  // automatically"). Also what makes Back/Forward land on a visible row.
+  // fills the preview pane: the tree stays collapsed at the root, so the selected
+  // row is invisible and the file looks un-found. Also what makes Back/Forward
+  // land on a visible row.
   useEffect(() => {
     if (!selectedFile) return;
     const ancestors = revealAncestors(root, selectedFile);
@@ -1524,9 +1523,9 @@ export function SessionFileExplorer({ cwd, host, sessionId, initialLine, initial
     return () => window.removeEventListener('keydown', onKey);
   }, [navigateHistory]);
 
-  // The path, the folder's tools and the ‹ › used to be one full-width bar over
-  // both columns. "Document first" (2026-11-06) splits it by what each part acts
-  // on: the tree gets a head with its folder, ↑, Refresh and hidden files; the
+  // The path, the folder's tools and the ‹ › are split by what each part acts
+  // on, so no full-width bar sits over both columns and the document comes first:
+  // the tree gets a head with its folder, ↑, Refresh and hidden files; the
   // file side gets the document bar (FileContentView), which starts with the
   // tree toggle, ‹ › and the path of what is open.
   const shownPath = selectedFile ?? focusedDir ?? root;
@@ -1582,7 +1581,7 @@ export function SessionFileExplorer({ cwd, host, sessionId, initialLine, initial
             defaultValue={hostHome ? tildePath(focusedDir ?? root, hostHome) : focusedDir ?? root}
             autoFocus
             // Opens on the folder shown, selected, so a path typed in replaces it
-            // instead of landing after it (2026-11-08: ".../Project-002~/Documents/...").
+            // instead of landing after it (which would join two paths into one invalid path).
             onFocus={(e) => e.currentTarget.select()}
             spellCheck={false}
             placeholder="Absolute path, or type to fuzzy-match recent folders"

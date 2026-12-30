@@ -42,11 +42,11 @@ export const threadNo = (t: OrgThread): string | null => {
 };
 
 /**
- * The thread as its requests are read: on a numbered thread, his words drawn before the server files
- * them (thread-drawn-now.ts heardOn) are left out. They carry no number yet, so the old reading would
- * make them, with his earlier words, a request of their own that leaves again when the server answers
- * (2026-12-09: his choice "180 litres" drew a request for a moment and moved what is below it); the
- * card he pressed says what he did meanwhile, and the server's answer brings the filed request.
+ * The thread as its requests are read: on a numbered thread, the user's words drawn before the server
+ * files them (thread-drawn-now.ts heardOn) are left out. They carry no number yet, so reading them
+ * would make them, with the user's earlier words, a request of their own that leaves again when the
+ * server answers and moves what is below it for a moment. The pressed card says what was done
+ * meanwhile, and the server's answer brings the filed request.
  */
 export function asFiled(t: OrgThread): OrgThread {
   const r = t as unknown as RequestThread;

@@ -56,7 +56,7 @@
 }
 .mail-route-mark[data-route-status='routed'] { background: var(--success); opacity: 1; }
 /* The blue states are a ring, never a filled blue dot: on a mail row that dot means unread and
-   nothing else (2026-12-09: "Delivery not confirmed" read as a second unread dot). */
+   nothing else (a filled dot beside "Delivery not confirmed" would read as a second unread dot). */
 .mail-route-mark[data-route-status='routing'],
 .mail-route-mark[data-route-status='queued'],
 .mail-route-mark[data-route-status='not_routed'][data-route-letter] { background: none; box-shadow: inset 0 0 0 1.5px var(--accent); opacity: 1; }
@@ -77,8 +77,8 @@
 .mail-route-sep { display: none; }
 .mail-route-detail { grid-column: 2 / -1; }
 /* A row (MailRouteLine): the mark and the lead, then one column holding the target's name, a title
-   that wraps and is never cut (it is what the person clicks; "CIS depre..." was the 2026-11-22
-   review's example), and the router's reason after a dot. The reason stays beside the name while
+   that wraps and is never cut (it is what the person clicks, and a cut title such as
+   "Repaint th..." does not name it), and the router's reason after a dot. The reason stays beside the name while
    64px are left there and drops to the next line when not, always one line, cut first (.wn-meta);
    wrapped lines hang under the name, never under the mark. */
 .mail-route-row { align-items: start; }
@@ -87,7 +87,7 @@
 /* The dot stands between the name and the reason, so it belongs to the gap, not to the reason: the
    reason carries it in a 12px lead-in, and the column starts 12px early and is cut 8px in. Beside
    the name the dot shows; a reason that dropped to the next line has its dot outside the cut and
-   its words on the name's edge (2026-12-09: a wrapped line opened with a dot). The 4px left of the
+   its words on the name's edge, so a wrapped line never opens with a dot. The 4px left of the
    edge stay visible for a link's focus ring, as do 4px on the other sides. */
 .mail-route-rest {
   display: flex;

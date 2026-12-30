@@ -23,7 +23,7 @@ export interface KanbanChangeItem {
   short: string;
   /** `15:02`, '' when unknown. */
   clock: string;
-  /** The What changed log's words, without the time: `the leader moved V1000000104 from New to Mitigating`. */
+  /** The What changed log's words, without the time: `the leader moved T-100001 from New to Doing`. */
   sentence: string;
   at: string;
   actor: string;
@@ -43,7 +43,7 @@ export interface KanbanChange {
   at: string;
   taskId: string;
   kind: KanbanChangeKind;
-  /** `15:02 the leader moved V1000000104 from New to Mitigating`. */
+  /** `15:02 the leader moved T-100001 from New to Doing`. */
   text: string;
 }
 

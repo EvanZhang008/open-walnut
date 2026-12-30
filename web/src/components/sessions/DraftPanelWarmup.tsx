@@ -1,7 +1,7 @@
 /**
  * The first Cmd+N after a page load ran the new-task panel's code for the first time: the
  * engine compiled it then, so that one press cost several times the next (2026-11-16, task
- * 9bceb9f2: 76 to 85 ms against about 20 on Chromium, 370 to 460 ms at a 4x slower CPU).
+ * ab0143cd: 76 to 85 ms against about 20 on Chromium, 370 to 460 ms at a 4x slower CPU).
  * The page reloads after every deploy, so the user met that cold press many times a day.
  *
  * Once the page is idle after load, this renders one empty draft panel inside a hidden

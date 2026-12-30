@@ -129,7 +129,7 @@ export function setHistoryCache(sid: string, data: CachedHistory): void {
   historyCacheSet(sid, data);
   // The open chat's read stands in for this cache's own at a turn's end (readsTurnEnds): the
   // stream blocks it proves absorbed go here, as the background delta's would. Without this the
-  // stream state of a chat kept open only grew (2026-12-13, task 9bceb9f2, review of d7ddd88323).
+  // stream state of a chat kept open only grew (2026-12-13, review of d7ddd88323).
   if (!turnEndReaders.has(sid) || !streamStates.get(sid)?.blocks.length) return;
   // The rows past the cursor the cache held are this write's new ones (the background delta's
   // rows): an earlier page loaded in front moves no cursor and brings none. A first write has no
@@ -377,7 +377,7 @@ const inflightBgFetches = new Set<string>();
  * Sessions an open chat on a shown page reads at each turn's end itself (SessionChatHistory's
  * coalesced read, which writes this cache through setHistoryCache, where the stream blocks it
  * proves absorbed are reclaimed): the
- * background delta below would be the same read again. 2026-12-12 (task 9bceb9f2): on a loaded
+ * background delta below would be the same read again. 2026-12-12: on a loaded
  * runner a send read its open chat's history three times, this cache's delta at the batch's end
  * beside the chat's own two.
  */

@@ -70,18 +70,18 @@ export function mailFrameCsp(allowRemoteImages: boolean): string {
  * A collapsing-border table has no padding (CSS 2.1, 17.6.2): both engines lay its cells out
  * edge to edge, but WebKit still adds the sender's side padding to the scrollable width, so a
  * `width: 100%` table with 16px side padding from a class rule scrolled 32px past a 520px paper in
- * the Mac app only (2026-11-25, a calendar notice). The padding goes, which changes nothing drawn;
+ * the Mac app only. The padding goes, which changes nothing drawn;
  * a table the sender made `separate` keeps it.
  *
  * Tables get no margin of their own. HTML mail is LAID OUT in tables: a card is a stack of
  * one-row tables whose cells carry the card's side borders, and a bottom margin on `table` opened a
- * gap between every two rows, so the borders read as a column of separate boxes (a real account
- * notice, 143 nested tables). Fixed pixel widths on those tables are handled by `fitFixedTables`,
+ * gap between every two rows, so the borders read as a column of separate boxes (worse the
+ * deeper the tables nest). Fixed pixel widths on those tables are handled by `fitFixedTables`,
  * in the string pass, not here: see that function for the WebKit reason.
  *
  * The body is a border box: a sender's own `body { width: 100%; min-width: 100% }` (a mobile rule
  * many templates carry) otherwise lands on the frame's body and adds its 24px side padding on top,
- * 48px past the paper at every width (2026-11-26, a newsletter template).
+ * 48px past the paper at every width.
  *
  * An image not shown leaves its label (`holdRemoteImages`, `replaceCidImages`) in a box the sender
  * sized for the picture: a 35px cell, a 40px div, a 260px row of five 32px social icons. A box that
@@ -89,16 +89,16 @@ export function mailFrameCsp(allowRemoteImages: boolean): string {
  * size instead; a row of two or more cells that are all such boxes becomes inline content that
  * wraps between them (cells that are inline blocks share one anonymous cell), with a gap, since the
  * sender's 40px cells had no padding and their labels ran together ("XFacebookInstagram"). So
- * "Facebook" never stands in a 32px cell (2026-11-26, a hotel footer, an EV charging notice). A
+ * "Facebook" never stands in a 32px cell, as in a footer's row of social icons. A
  * cell with words of its own beside the label, or a row's only cell, keeps its layout.
  *
  * A table also grows to its widest unbreakable line, and both engines then cut it at the paper's
- * edge behind an overlay scrollbar nobody sees (2026-11-08: a CI mail whose result cells say
- * `white-space: nowrap` laid its 544px card out at 996px, its button and title cut in half). So a
+ * edge behind an overlay scrollbar nobody sees (cells that say `white-space: nowrap` can lay a
+ * fixed-width card out far wider than the paper, its button and title cut in half). So a
  * cell's text always wraps (`pre` keeps its lines). A word breaks only when it is too long for its
  * line (`overflow-wrap: break-word`); the long runs that must still let a table narrow (a tracking
  * link, a token) carry break points from `breakLongWords`. `anywhere` did both at once but also
- * let a narrow cell cut every short word in it (2026-11-26: "Faceb / ook" in a footer's icon cells).
+ * let a narrow cell cut every short word in it ("Faceb / ook" in a footer's icon cells).
  */
 const FRAME_RESET = `<style>
   :root { color-scheme: light; }

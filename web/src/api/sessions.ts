@@ -468,14 +468,14 @@ async function fetchSessionHistoryRaw(
   signal: AbortSignal,
   lane?: FetchLane,
 ): Promise<SessionHistoryResult> {
-  // Remote sessions + fork chains can take 20-30s on first load (SSH pulls 3+ MB JSONL
-  // serially through a corporate proxy). Streams path is local-only and fast; full path may be
-  // slow — and a WHALE session (>10MB JSONL, chunked fs.readRange server-side, 120s
-  // server ceiling) legitimately exceeds the old 60s; aborting client-side just wasted
-  // the transfer and re-requested from zero (inc-1783532915925). Tail-sliced requests
-  // get a tighter ceiling: the response is bounded, and one unbounded fetch pinning a
-  // browser lane for 150s starves everything else on the shared 6-connection pool
-  // (that is how STT "timed out" while the server was idle — 2026-08-11).
+  // Remote sessions + fork chains can be slow on first load (SSH pulls multi-MB JSONL
+  // serially over a slow or proxied link). Streams path is local-only and fast; full path
+  // may be slow, and a very large session (>10MB JSONL, chunked fs.readRange server-side,
+  // 120s server ceiling) can legitimately exceed 60s; aborting client-side wastes the
+  // transfer and re-requests from zero. Tail-sliced requests get a tighter ceiling: the
+  // response is bounded, and one unbounded fetch pinning a browser lane for 150s starves
+  // everything else on the shared 6-connection pool (other requests, such as STT, can
+  // then time out while the server is idle).
   // A tail read on a slow link that answers is cut by the server at 60s plus at
   // most a probe ("Still loading", remote-read-bound.ts): the client waits
   // longer than that, or it would cut the answer it waits for.

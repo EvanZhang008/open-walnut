@@ -3,7 +3,7 @@
  *
  * One SLOT per target (`<viewKey>|<group>`). While a job runs, the group row shows its
  * progress in place of its buttons. The RESULT always goes to the list's status strip
- * (`Marked 6 read in Ticket updates · Undo`), because a group whose unread all got read leaves the
+ * (`Marked 6 read in Seed list notices · Undo`), because a group whose unread all got read leaves the
  * list: a result drawn in the row would vanish with it, Undo and all. A slot belongs to the view it
  * was started in, so a job running while the person moved to another folder never paints there.
  *
@@ -36,7 +36,7 @@ const POLL_MS = 2_000;
 export interface BulkTarget {
   scope: MailGroupsScope;
   groupId: string;
-  /** Named in the result sentence (`Marked 6 read in Ticket updates.`). */
+  /** Named in the result sentence (`Marked 6 read in Seed list notices.`). */
   groupLabel?: string;
 }
 

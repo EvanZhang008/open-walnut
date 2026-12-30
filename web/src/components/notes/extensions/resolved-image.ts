@@ -84,7 +84,7 @@ export interface ResolveImageSrcContext {
   /** Remote exec host the file came from; rides along as `&host=`. */
   host?: string;
   /**
-   * Vault path of the note being edited (`Areas/Trips/Plan.md`). Set (and no
+   * Vault path of the note being edited (`Areas/Garden/Plan.md`). Set (and no
    * `baseDir`) ⇒ a relative src resolves in the vault beside this note.
    */
   notePath?: string;
@@ -275,9 +275,9 @@ export function rebaseImageSrc(src: string, fromNote: string, toNote: string): s
 /**
  * Every URL the picture may be at, best first; `resolveImageSrc` is the first.
  * In a vault note a relative src is beside the note, else the same path from the
- * vault's root (`Travel/shared/map.png`, how Obsidian's "absolute path" setting
+ * vault's root (`Garden/shared/beds.png`, how Obsidian's "absolute path" setting
  * writes one). A src starting with `/` is either a path from the vault's root
- * (`/Travel/shared/map.png`) or a file on this machine: both are asked, the
+ * (`/Garden/shared/beds.png`) or a file on this machine: both are asked, the
  * vault first.
  */
 export function resolveImageCandidates(src: string, ctx: ResolveImageSrcContext = {}): string[] {

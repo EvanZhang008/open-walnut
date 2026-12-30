@@ -192,10 +192,10 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
     setSearching(true);
     // ALWAYS string mode: this is a jump-to-note palette (like Notion's Cmd+K),
     // where instant feedback matters more than semantic recall. The semantic leg
-    // computes a query embedding (~2s warm, can hang on cold start), which made
-    // the palette feel broken — "Searching…" that never settled. String search
+    // computes a query embedding (~2s warm, can hang on cold start), which can
+    // leave the palette on "Searching…" without settling. String search
     // is sub-30ms over the FTS index and, with prefix-matched tokens, already
-    // finds the note ("work datapoint" → "Work … Datapoints"). Full hybrid still
+    // finds the note ("garden seed" → "Garden … Seeds"). Full hybrid still
     // backs the /notes full-text search page where recall beats latency.
     const mode = 'string' as const;
     const t = setTimeout(() => {

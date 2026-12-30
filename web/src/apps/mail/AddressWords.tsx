@@ -1,8 +1,8 @@
 /**
  * A sender or recipient as a person reads it, where an address breaks as a unit: after its "@"
  * and nowhere else unless one half is longer than the line. The text is unchanged (a <wbr> adds
- * no character). 2026-11-22 review: "noreply@longmeadowgardensupply.org" in a list row wrapped
- * its lone ".org" to the next line under the subject, so the row read out of order.
+ * no character). Without this, a long address such as "noreply@seed-list.example.com" in a list
+ * row can wrap its lone ".com" to the next line under the subject, so the row reads out of order.
  */
 import { Fragment } from 'react';
 

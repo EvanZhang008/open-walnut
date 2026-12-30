@@ -1,7 +1,7 @@
 /**
  * What a chat of a session last read of its replies as written (components/sessions/written-replies.tsx),
  * kept for the next chat of the same session: the person goes back and forth between a few chats,
- * and each open read them all anew (2026-12-19, task 9bceb9f2).
+ * and each open read them all anew (2026-12-19).
  *
  * Bounded twice: by sessions (KEPT_SESSIONS, the oldest kept goes first) and by the characters it
  * holds (KEPT_CHARS: a session's replies as written may be long, and ten of them are not bounded

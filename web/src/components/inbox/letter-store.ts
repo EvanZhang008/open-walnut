@@ -66,7 +66,7 @@ function emit(): void {
 /**
  * Take a re-read's answer, telling the readers only when it changed: every focus, show and
  * letter event re-reads the list, and an answer equal to the last one handed every session
- * panel a new snapshot to draw again for (2026-11-25, task 9bceb9f2).
+ * panel a new snapshot to draw again for (2026-11-25).
  */
 function commit(next: LetterStoreSnapshot): void {
   const kept = keepEqual(snapshot, next);

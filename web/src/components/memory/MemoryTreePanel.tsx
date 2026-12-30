@@ -32,7 +32,7 @@ interface ProjectNode {
 function buildProjectTree(items: BrowseItem[]): ProjectNode[] {
   const root: ProjectNode[] = [];
   for (const item of items) {
-    // path: "projects/work/homelab/MEMORY.md" → segments: ["work", "homelab", "MEMORY.md"]
+    // path: "projects/garden/seed-list/MEMORY.md" → segments: ["garden", "seed-list", "MEMORY.md"]
     const rel = item.path.replace(/^projects\//, '');
     const parts = rel.split('/');
     let level = root;
