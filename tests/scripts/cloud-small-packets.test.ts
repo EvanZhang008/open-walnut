@@ -1,11 +1,11 @@
 /**
  * A companion asks every sender for small TCP packets (scripts/cloud/small-packets.sh).
  *
- * 2026-12-25: a home router damaged some of the big packets the user's Mac sent, TLS ended the
- * connection each time, and the Mac's link to the companion broke 12 times in ten minutes while a
- * phone was reading through it. The damage itself needs that router; what is held here is that a new
- * box is set up with the setting, that it stays at a size measured clean, and that the real script
- * takes it back when it did not work (every command that touches the network is a stub on PATH).
+ * A network device on the path can damage large packets. TLS then ends the connection, so a sender's
+ * link to the companion keeps breaking while another client reads through it. The damage itself needs
+ * such a device; what is held here is that a new box is set up with the setting, that it stays at a
+ * size known to pass clean, and that the real script takes it back when it did not work (every
+ * command that touches the network is a stub on PATH).
  */
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -68,7 +68,7 @@ describe('small packets to a companion', () => {
     expect(at).toBeLessThan(setup.indexOf('[10/10] Enable services'))
   })
 
-  it('asks for segments no larger than the size measured clean (1220 was not), the undo armed first; a second run changes nothing', () => {
+  it('asks for segments no larger than 1000 bytes (1220 can still be damaged), the undo armed first; a second run changes nothing', () => {
     const b = box()
     expect(b.run()).toMatchObject({ code: 0 })
     expect(Number(/^TCPAdvertisedMaximumSegmentSize=(\d+)$/m.exec(b.conf()!)![1])).toBeLessThanOrEqual(1000)

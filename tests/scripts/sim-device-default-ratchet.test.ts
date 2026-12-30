@@ -3,9 +3,9 @@
  *
  * A test run installs its own build on the simulator it drives. Scripts used to
  * default to a device by model name (`SIM_NAME="iPhone 16 Pro"`, then the first
- * simctl row of that name) or to "whichever one is booted", and on a machine where
- * that simulator was the one its owner uses every day, an agent's run replaced the
- * owner's build. Every script now resolves its simulator through
+ * simctl row of that name) or to "whichever one is booted". Such a default can select
+ * a simulator that is already in use for something else, and the test run would then
+ * replace the build installed there. Every script resolves its simulator through
  * scripts/lib/sim-device.sh: an explicit UDID (an argument, the script's own
  * variable, or WALNUT_SIM_UDID), else a lease from WALNUT_SIM_QUEUE_SCRIPT on a test
  * lane, else it refuses.
@@ -356,7 +356,7 @@ describe('findSimDefaultViolations', () => {
     ['booted in a message', 'die "simulator $DEVICE did not reach Booted state"'],
     ['booted in prose', 'echo "it never takes the one that is booted."'],
     ['a name match that is not about devices', "const gate = jobs.find((j) => j.name === GATE_JOB)", 'js'],
-    ['a session id in a JS tool', "const SESSION = '7b370f7c-c1bd-4961-b7cf-2a69d34d5854'", 'js'],
+    ['a session id in a JS tool', "const SESSION = '00000000-0000-4000-8000-00000000000a'", 'js'],
   ])('passes %s', (_label, body, kind = 'shell') => {
     expect(findSimDefaultViolations(`#!/usr/bin/env bash\n${body}\n`, kind)).toEqual([])
   })

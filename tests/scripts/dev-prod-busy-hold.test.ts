@@ -1,9 +1,8 @@
 /**
- * A busy Mac holds a deploy's stop of production, not only its build (2026-12-18 17:00Z to 12-19
- * 07:36Z: 9 of 21 server starts logged "machine heavily overloaded at server start", at a load of
- * 34 to 112 on 14 cores; after the one at 19:33:11Z, load 86, 110 of the user's 143 keys in Chrome
- * took over 50 ms for four minutes). The queue's busy wait ends when the build starts, and the
- * restart came minutes later at whatever load the Mac then had. scripts/dev-prod.sh calls
+ * A busy Mac holds a deploy's stop of production, not only its build: a server start on an
+ * overloaded machine is slow and makes typing in the browser lag. The queue's busy wait ends when
+ * the build starts, and the restart comes minutes later, at whatever load the Mac then has.
+ * scripts/dev-prod.sh calls
  * dq_hold_busy (scripts/lib/deploy-queue.sh) right before the stop: it waits while the load is over
  * the busy line, at most WALNUT_DEPLOY_STOP_BUSY_SECS, and goes once it eases. A Deploy-Urgent
  * commit and a forced deploy do not wait. The waiting runs in the Mac's own bash 3.2 where there is one.
@@ -45,7 +44,7 @@ function bash(cmd: string, env: Record<string, string>): Promise<{ code: number;
 }
 
 describe('dev-prod.sh holds the stop while the Mac is busy', () => {
-  it('a busy Mac holds the stop until its load eases (2026-12-18 19:33Z: load 86 on 14 cores)', async () => {
+  it('a busy Mac holds the stop until its load eases', async () => {
     const f = loadFile('9999')
     // A hold of ten minutes, longer than the test may run: only the load easing lets the stop go.
     const held = bash('dq_hold_busy; echo "STOPS held=$DQ_BUSY_HELD"', { WALNUT_DEPLOY_LOAD_TEST: f, WALNUT_DEPLOY_STOP_BUSY_SECS: '600' })
@@ -96,7 +95,7 @@ describe('dev-prod.sh holds the stop while the Mac is busy', () => {
     expect(script.slice(at, at + 300)).toMatch(/if \[\[ "\$\{DQ_BUSY_HELD:-0\}" == "1" \]\]; then\n    dq_hold_moves\n    if declare -F dq_hold_freeze >\/dev\/null; then dq_hold_freeze; fi\n  fi/)
   })
 
-  // macOS counts a booted simulator's threads as load: 405 with 40% of the CPU idle held builds for nothing.
+  // macOS counts a booted simulator's threads as load, so a high load with much of the CPU idle must not hold a build.
   it('a high load with enough of the CPU idle is not a busy Mac', async () => {
     const read = (idle: string) => bash('echo "[$(dq_busy_load 3)]"', { WALNUT_DEPLOY_LOAD_TEST: '9999', WALNUT_DEPLOY_IDLE_TEST: idle })
     expect((await read('40')).out).toContain('[]')

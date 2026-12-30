@@ -14,7 +14,7 @@ import { gateText } from '../helpers/mac-fixtures.js'
 import { judgeHostExecAnswer, parseGate } from '../../scripts/leader-switch/mac-judge.js'
 
 const MAC = path.resolve(import.meta.dirname, '../../scripts/leader-switch/real/mac')
-const input: StageInput = { run: 'ab12cd', root: '/private/tmp/wrb-ab12cd', sd: '/home/u/.local/state/open-walnut/tasks/t/s', cd: 'clouddev', home: '/Users/sam', commit: 'c0ffee', control: 24680, range: [30000, 65535], fixed: [30000, 32767], decoyPort: 31000, bunVersion: '1.4.4', evidence: '/home/u/.local/state/open-walnut/tasks/t/evidence/mac-rehearsal/r1', freezeRepo: '/Users/sam/src/walnut', task: 'b6fd2d93-10e7-5e05-a3cc-cdb59ec92da2' }
+const input: StageInput = { run: 'ab12cd', root: '/private/tmp/wrb-ab12cd', sd: '/home/u/.local/state/open-walnut/tasks/t/s', cd: 'clouddev', home: '/Users/sam', commit: 'c0ffee', control: 24680, range: [30000, 65535], fixed: [30000, 32767], decoyPort: 31000, bunVersion: '1.4.4', evidence: '/home/u/.local/state/open-walnut/tasks/t/evidence/mac-rehearsal/r1', freezeRepo: '/Users/sam/src/walnut', task: 'ab0066cd-1111-5111-a111-000000000066' }
 
 describe('buildPlan', () => {
   it('makes the plan for a good input, with its fixed part and the decoy (the driver picks A\'s and B\'s ports from the one, never the other)', () => { expect(buildPlan(input)).toMatchObject({ run: 'ab12cd', control: 24680, never: [3456, 3457, 3491], fixed: [30000, 32767], decoy: 31000 }) })
@@ -30,7 +30,7 @@ describe('buildPlan', () => {
 })
 
 describe('the rehearsal\'s task id (the quiet window\'s opener)', () => {
-  const UUID = 'b6fd2d93-10e7-5e05-a3cc-cdb59ec92da2'
+  const UUID = 'ab0066cd-1111-5111-a111-000000000066'
   it('the plan carries it, and the sheet\'s judge line and its make-the-stage line pass it', () => {
     const plan = buildPlan(input)
     expect(plan.task).toBe(input.task)
@@ -114,7 +114,7 @@ describe('the sheet', () => {
     // That name is a check the gate's facts carry (mac-judge.ts), not a text that stays on the Mac.
     expect(gateFactsOf(gateText({ root: '/private/tmp/wrb-none' })).checks.map((c) => c.name)).toContain('no-deploy-under-way')
     expect(sheet).toMatch(/the same 30 minutes from the first F1 start apply[^;]*; when it is still not go by then,\s+or says refuse, run F2, do not run this time, and report to\s+the lead/)
-    // A deploy that never ends must not drag the run past Evan's window: the wait has a cap, then F2 and no run.
+    // A deploy that never ends must not hold the run open without limit: the wait has a cap, then F2 and no run.
     expect(sheet).toMatch(/Wait 30 minutes at most: when it\s+is still neither by then, run F2, do not run this time, and report to\s+the lead/)
     expect(sheet).toMatch(/missing or empty \(no runner line\), or a step-report error: stop, run F2/)
     // The sheet's three lines are what scripts/lib/deploy-queue.sh writes: a reworded dq_log there fails here, not on the Mac.

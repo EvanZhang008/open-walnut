@@ -52,7 +52,7 @@ describe('B minted H\'s token only after its own commit stood', () => {
     expect(mintAfterOwnCommit({ machine: 'machine-b', host: 'machine-h', handover: 8, mayAct: [may(100, 9)], log: [] })).toMatchObject({ ok: false, why: 'no mint for machine-h' })
   })
 
-  it('a host pushed after the gate opened is minted under it, though the release named only the host it held (6afe819e\'s run)', () => {
+  it('a host pushed after the gate opened is minted under it, though the release named only the host it held (ab0039cd\'s run)', () => {
     // B's log of 2026-11-30 06:31:21-22, shape as it was: machine-a held and released; machine-h's push came after.
     const mayAct = [may(-100, 9)]
     const log = [

@@ -291,10 +291,10 @@ describe('a message to a task the Mac keeps local (kept-local-calls.ts)', () => 
   it('is held for the Mac by id, the whole call, even when its session runs here or the copy lacks it', async () => {
     for (const to of ['kept-task-0001', 'tc', C]) {
       const h = harness({ keptLocal })
-      const r = await h.post({ to, text: 'the appraisal', expect_reply: false })
+      const r = await h.post({ to, text: 'the seed list', expect_reply: false })
       expect(r.status, JSON.stringify(r.body)).toBe(202)
       expect(r.body).toMatchObject({ delivery: 'queued', targetSessionId: null })
-      expect(h.calls).toEqual([expect.objectContaining({ kind: 'hold', fromSessionId: B, callId: 'oc-feedfacefeedface', args: { to, text: 'the appraisal', expect_reply: false, messageId: 'qm-host-feedfacefeedface' } })])
+      expect(h.calls).toEqual([expect.objectContaining({ kind: 'hold', fromSessionId: B, callId: 'oc-feedfacefeedface', args: { to, text: 'the seed list', expect_reply: false, messageId: 'qm-host-feedfacefeedface' } })])
     }
   })
 
@@ -468,7 +468,7 @@ describe('an answer to an asker on another host goes through the cloud companion
 describe('a message to a kept-local task while the cloud companion leads', () => {
   it('names task_kept_local when the daemon will not hold it, so it is never relayed to the companion', async () => {
     const h = harness({ keptLocal: async (to) => to === 'tc' }, { peer: () => ({ kind: 'refused', code: 'needs_leader', message: 'the cloud companion leads', detail: { why: 'companion_leads' } }) })
-    const r = await h.post({ to: 'tc', text: 'the appraisal' })
+    const r = await h.post({ to: 'tc', text: 'the seed list' })
     expect(r.body.error).toMatchObject({ code: 'task_kept_local', why: 'task_kept_local' })
     // Any other target the daemon will not hold goes on as before (the companion routes it).
     const other = harness({}, { peer: () => ({ kind: 'refused', code: 'needs_leader', message: 'the cloud companion leads', detail: { why: 'companion_leads' } }) })

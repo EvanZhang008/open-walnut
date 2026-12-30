@@ -1,7 +1,7 @@
 /**
  * While a person uses Walnut, production restarts at most once per in-use gap
- * (scripts/lib/deploy-in-use.sh). 2026-12-10: 34 restarts on 12-09, one about every 20 minutes,
- * each costing every open window a reconnect and a full reload while the new server warmed up.
+ * (scripts/lib/deploy-in-use.sh). Each restart costs every open window a reconnect and a full
+ * reload while the new server warms up, so frequent deploys must not each cause one.
  * The runner's waits are walked in tests/scripts/deploy-queue.test.ts; this file reads the
  * reading itself (time tracking on disk), the urgent trailer, the defaults and dev-prod.sh's order.
  */
@@ -442,7 +442,7 @@ describe('Walnut in use holds restarts apart', () => {
       expect(r.secs).toBeLessThan(3)
     })
 
-    describe('right before the switch the input is read once more (dq_quiet_recheck, 2026-12-17 20:28Z: he typed 6 s before a switch)', () => {
+    describe('right before the switch the input is read once more (dq_quiet_recheck: typing can resume after the quiet wait ends)', () => {
       it('nobody came back: it goes at once and says nothing', async () => {
         const r = await waitQuiet({ WALNUT_DEPLOY_QUIET_SETTLE_SECS: '30' }, reading('300 web'), undefined, 'dq_quiet_recheck')
         expect(r.code).toBe(0)

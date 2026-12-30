@@ -37,9 +37,9 @@ import type { CallerTaskRow } from '../../src/core/sessions/caller-placement.js'
 
 const HOST = 'devbox'
 const T0 = Date.parse('2026-11-22T12:00:00Z')
-const CALLER_SID = '9b57ab65-1111-4111-8111-000000000001'
-const LOOSE_SID = '9b57ab65-1111-4111-8111-000000000002'
-const UNPINNED_SID = '9b57ab65-1111-4111-8111-000000000003'
+const CALLER_SID = 'ab0306cd-1111-4111-8111-000000000001'
+const LOOSE_SID = 'ab0306cd-1111-4111-8111-000000000002'
+const UNPINNED_SID = 'ab0306cd-1111-4111-8111-000000000003'
 /** The caller's task as this host's copy holds it: in a project, a folder and a tier. */
 const CALLER: TaskRow = { id: 'mcaller-0001', title: 'Host service work', phase: 'IN_PROGRESS', project: 'Marina', group_id: 'g_marina0070', pinned: true, focus_tier: 'focus' }
 const UNPINNED: TaskRow = { id: 'mcaller-0002', title: 'Quiet work', phase: 'IN_PROGRESS', project: 'Marina', pinned: false }
@@ -147,7 +147,7 @@ describe('an away create is placed by the leader\'s caller rule', () => {
     await r.port.taskCreate(r.write(), JOB, { title: 'Imported row' })
     await r.port.taskCreate(r.write(), PHONE, { title: 'From the phone', project: 'Acme', parent_task_id: CALLER.id })
     await r.port.taskCreate(r.write(), session(LOOSE_SID), { title: 'Loose work' })
-    await r.port.taskCreate(r.write(), session('9b57ab65-ffff-4fff-8fff-00000000000f'), { title: 'Unknown caller', project: 'Elsewhere' })
+    await r.port.taskCreate(r.write(), session('ab0306cd-ffff-4fff-8fff-00000000000f'), { title: 'Unknown caller', project: 'Elsewhere' })
     const recs = r.records()
     expect(recs.map((x) => x.placement)).toEqual([{}, { parentTaskId: CALLER.id, project: 'Acme' }, {}, { project: 'Elsewhere' }])
     expect(recs.map((x) => x.fields.pinned)).toEqual([undefined, undefined, undefined, undefined])

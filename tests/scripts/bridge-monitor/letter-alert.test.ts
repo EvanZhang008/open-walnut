@@ -215,8 +215,8 @@ describe('daily letter', () => {
     expect(letter.markdown).toContain('no drift data).\n\nMac network changes in the last 15 minutes: 1.\n\nThe daily summary')
   })
 
-  it('regression: title, first line and table cover the same drops (live: "4 drops in 10 minutes" over a table of 5 from 30 minutes)', () => {
-    // lt-mumbh21k: sent at 23:50:07 local with no kernel lines in yet, so every drop was M? with no evidence.
+  it('regression: title, first line and table cover the same drops (the count in the title must match the rows in the table)', () => {
+    // An alert can be sent before any kernel lines are in, so every drop is M? with no evidence.
     const drop = (s: number, up: number) => ({ downMs: T0 + s * 1000, upS: up, cause: 'closed', mech: 'M?', basis: 'no corroborating evidence' })
     const counted = [drop(0, 1080), drop(73, 71), drop(341, 240), drop(462, 120)]
     const live = buildAlertLetter({ reason: 'storm', count: 4 }, { drops: counted, tz: 'UTC' })

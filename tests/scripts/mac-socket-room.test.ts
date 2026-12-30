@@ -126,7 +126,7 @@ describe('the real run\'s gate is read after S0 ended (s0-record.ts gateBeforeS0
   })
 })
 
-describe('the production watch: relaxed for the fake Mac only, never for a real run (review mxbe2q6k-cc78 finding 6)', () => {
+describe('the production watch: relaxed for the fake Mac only, never for a real run (review mab130cd-a130 finding 6)', () => {
   it('the real Mac, an ssh host and --real-fake keep it (an ABORT during the run, a FAIL before and after); the fake Mac and S0 log it', () => {
     expect(productionIsThisComputer({ realDial: 'mac', s0: false })).toBe(false)
     expect(productionIsThisComputer({ realDial: 'mac', s0: false, dialFake: '/tmp/f' })).toBe(false)

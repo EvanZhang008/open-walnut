@@ -1,19 +1,16 @@
 /**
  * Every machine gate waits for free CPU, never for the load average alone.
  *
- * 2026-11-07: the Mac's 1-minute load sat at 27 to 53 on 14 cores for a whole day with 30 to
- * 48% of its CPU idle (endpoint agents keep threads runnable at little CPU). Three gates judged
- * the load alone and so never opened: lane B's simulator queue (1.2 per CPU, fixed in its own
- * repo), the iOS fleet (0.75 per CPU: a unit run waited 110 minutes) and vitest's admission
- * (load 20); Playwright's overload wait and the large run had the same rule at a higher bar.
- * They now judge idle CPU too. 2026-11-08, the Operations VP: free CPU is only an extra condition,
- * never a replacement for the load line (at a backstop of 4 per core a lease booted at load 48 and
- * the load went to 377), so every gate also keeps the line of 2 per core (28 on 14 cores) and
- * waits while memory is tight, the rule of lane B's machine-gate.sh (tests/setup/cpu-idle.ts).
+ * The 1-minute load can stay high while much of the CPU is idle, because background processes
+ * can keep threads runnable at little CPU. A gate that judges the load alone may then never open,
+ * so the iOS fleet, vitest's admission, Playwright's overload wait and the large run judge idle
+ * CPU too. Free CPU is only an extra condition, never a replacement for the load line: a looser
+ * line lets new work start on a machine that is already overloaded. So every gate also keeps the
+ * line of 2 per core and waits while memory is tight (tests/setup/cpu-idle.ts).
  *
- * The load line is the load of our own work (2026-11-08: a call app and security agents held the
- * Mac's load at 40 to 80 for hours with a third of the CPU idle, and lane B and the fleet stayed
- * shut): every gate judges the share our processes hold (scripts/lib/own-load.sh, ownLoadPerCore).
+ * The load line is the load of our own work, since unrelated processes can hold the total load
+ * high while CPU is free and would keep the gates shut: every gate judges the share our processes
+ * hold (scripts/lib/own-load.sh, ownLoadPerCore).
  *
  * This lists every file that reads the load average and what it does with it. A new reader
  * fails here until it is listed: as a gate that also reads idle CPU, or as a report with why.
@@ -59,9 +56,9 @@ const OWN_SHARE: Record<string, RegExp> = {
 }
 
 /**
- * Each gate's share stops at the ceiling, where the whole load counts again (2026-11-09: a load
- * of 371 on 14 cores passed as our small share, because other processes' threads grow with
- * our own builds). The shell gates get it from own_load, the TypeScript ones from ownLoadPerCore.
+ * Each gate's share stops at the ceiling, where the whole load counts again: other processes'
+ * threads can grow with our own builds, so an extreme load could otherwise pass as our small
+ * share. The shell gates get it from own_load, the TypeScript ones from ownLoadPerCore.
  */
 const OWN_SHARE_CEILING: Record<string, RegExp> = {
   'tests/setup/cpu-idle.ts': /if \(perCore <= line \|\| perCore > ceiling\) return \{ perCore \}/,
@@ -73,9 +70,8 @@ const OWN_SHARE_CEILING: Record<string, RegExp> = {
 }
 
 /**
- * Walnut's own start gates (2026-11-08: no session started on the Mac for an hour at a load near
- * 98, mostly a music app and a security agent): each judges the load by our own share of it
- * (hosts/own-load.ts), and where it refuses a start, also by CPU busy and memory (the patterns).
+ * Walnut's own start gates: load held by unrelated processes must not keep sessions from
+ * starting, so each judges the load by our own share of it (hosts/own-load.ts), and where it refuses a start, also by CPU busy and memory (the patterns).
  */
 const START_GATES: Record<string, RegExp[]> = {
   'src/core/hosts/own-load.ts': [/t\.ours \+ t\.others/],
@@ -88,14 +84,12 @@ const START_GATES: Record<string, RegExp[]> = {
  * Waits on the whole load alone, allowed only while both hold (the test below checks them):
  *   - the line is over the ceiling, where every gate counts the whole load whoever holds it
  *     (OWN_LOAD_CEILING, scripts/lib/own-load.sh), so our own share would change nothing;
- *   - the wait ends by itself and the start goes on, so a load that never falls shuts nobody out,
- *     which is what the gates of 2026-11-07 did.
+ *   - the wait ends by itself and the start goes on, so a load that never falls shuts nobody out.
  * Free CPU is no way past such a line: a Mac short of memory shows idle CPU while everything on it
- * waits for pages. Of the 12 samples at a load of 205 to 315 on 2026-12-22 and 23, 11 had 20 to
- * 48% of the CPU idle (the other 6%), with 1,600 to 22,000 pages read back a second.
+ * waits for pages.
  */
 const BOUNDED_WAITS: Record<string, string> = {
-  'src/commands/ephemeral-load.ts': 'a test server on a copy of the data (2 to 3 GB of memory) waits over 8 per CPU on a Mac, 15 minutes at most, then starts anyway. From 12-16 to 12-23 the load was over that line in 87 stretches, 2 minutes in the median, 7 of them longer than 15 minutes',
+  'src/commands/ephemeral-load.ts': 'a test server on a copy of the data (2 to 3 GB of memory) waits over 8 per CPU on a Mac, 15 minutes at most, then starts anyway',
 }
 
 /** Readers that never hold a run on the load, with what they do. */
@@ -206,8 +200,8 @@ describe('machine gates judge free CPU', () => {
 
   it("every reader of host_load's load per CPU also reads our own share of it", () => {
     // A gate or a picker reading host_load's view (loadPerCpu), in the server, a script or the
-    // web app, would judge the whole load again (2026-11-08 review: the fleet's pick and the Move
-    // to host menu read only loadPerCpu).
+    // web app, would judge the whole load again. This includes the fleet's pick and the Move
+    // to host menu.
     const r = spawnSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', 'scripts', 'src', 'web/src', 'packages'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
     const files = r.stdout.split('\n').filter((f) => /\.(ts|tsx|mjs|cjs|js|sh|py)$/.test(f) && fs.existsSync(path.join(ROOT, f)))
     const blind = files.filter((f) => {

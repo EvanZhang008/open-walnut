@@ -276,7 +276,7 @@ describe('the runner', () => {
     await r.stop()
   })
 
-  it('the same list by value, in any order or repeated, view after view, loads nothing again (eefc72b2: follower.status brings it every poll)', async () => {
+  it('the same list by value, in any order or repeated, view after view, loads nothing again (ab0154cd: follower.status brings it every poll)', async () => {
     standingHome()
     const r = runner()
     for (const list of [['jira', 'calendar'], ['calendar', 'jira'], ['jira', 'calendar', 'jira'], [' jira', 'calendar'].map((x) => x.trim())]) {

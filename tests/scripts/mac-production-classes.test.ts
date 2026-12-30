@@ -1,9 +1,9 @@
 /**
  * What the Mac rehearsal calls a change of the production's processes (production-watch.ts classifyProcs, mac-judge.ts gateJobPids,
- * mac-evidence.ts): the first real run (082512) failed "the production processes are the same" on 42 rows that were not the
- * production: the Mac's own land and deploy tool (`walnut-cloud`) and what it runs, git, an agent session's MCP server, and each gate's
- * own host_exec job. Their names hold "walnut", so the snapshot listed them as services. All rows below are made up (the shapes
- * are the ones the run's post.txt showed); the red controls are the production's own processes changing, which must stay a FAIL,
+ * mac-evidence.ts): "the production processes are the same" must not fail on rows that are not the production: the Mac's own
+ * land and deploy tool (`walnut-cloud`) and what it runs, git, an agent session's MCP server, and each gate's own host_exec job.
+ * Their names hold "walnut", so a match by name alone would list them as services. All rows below are made up (in the shape of
+ * a gate's post.txt); the red controls are the production's own processes changing, which must stay a FAIL,
  * also when a deploy's pipeline started them.
  */
 import { createHash } from 'node:crypto'
@@ -20,7 +20,7 @@ import { judgeMacEvidence } from '../../scripts/leader-switch/mac-evidence.js'
 import { gateText, PS_PROD } from '../helpers/mac-fixtures.js'
 
 const row = (pid: number, ppid: number, cmd: string, start = 'Thu Dec  4 10:00:00 2026') => `  ${pid}  ${ppid} ${start}   501 ??       ${cmd}`
-/** The production as the real Mac shows it: the server binary, Walnut.app, the launcher, plus PS_PROD's daemon and walnut-net. */
+/** The production as a Mac's process list shows it: the server binary, Walnut.app, the launcher, plus PS_PROD's daemon and walnut-net. */
 const PROD = [
   PS_PROD,
   row(90, 1, '/var/folders/xx/T/stage/dist-bin/walnut-darwin-arm64 web --port 3456', 'Thu Dec  3 08:02:00 2026'),
@@ -156,7 +156,7 @@ describe('classifyProcs: each log-only class by its shape', () => {
 describe('a deploy of the Mac\'s production seen during the run is never logged only (review r1 finding 3)', () => {
   const before = gateOf(`${PROD}\n${GATE_JOB(800)}`, 801)
   const DEPLOY = [
-    row(780, 1, 'bash /Users/sam/.local/share/walnut-clouddev/walnut-cloud deploy-landed 916452676a', 'Thu Dec  5 21:00:00 2026'),
+    row(780, 1, 'bash /Users/sam/.local/share/walnut-clouddev/walnut-cloud deploy-landed 0a1b2c3d4e', 'Thu Dec  5 21:00:00 2026'),
     row(781, 780, 'bun /Users/sam/.cache/walnut-cloud/deploy/x/scripts/build-binary.ts --target darwin-arm64', 'Thu Dec  5 21:00:01 2026'),
     row(782, 780, 'git -C /Users/sam/.cache/walnut-cloud/deploy/x fetch', 'Thu Dec  5 21:00:02 2026'),
   ].join('\n')
@@ -195,7 +195,7 @@ describe('a deploy of the Mac\'s production seen during the run is never logged 
 
 describe('the gate waits while a deploy of the Mac\'s production is under way (review r2 finding 2)', () => {
   const DEPLOY_ROWS = [
-    row(780, 1, 'bash /Users/sam/.local/share/walnut-clouddev/walnut-cloud deploy-landed 916452676a', 'Thu Dec  5 21:00:00 2026'),
+    row(780, 1, 'bash /Users/sam/.local/share/walnut-clouddev/walnut-cloud deploy-landed 0a1b2c3d4e', 'Thu Dec  5 21:00:00 2026'),
     row(781, 780, 'bun /Users/sam/.cache/walnut-cloud/deploy/x/scripts/build-binary.ts --target darwin-arm64', 'Thu Dec  5 21:00:01 2026'),
   ].join('\n')
   const LAND_ROWS = [
@@ -208,7 +208,7 @@ describe('the gate waits while a deploy of the Mac\'s production is under way (r
     const v = gate(DEPLOY_ROWS)
     expect(v.verdict).toBe('wait')
     expect(v.wait).toHaveLength(2)
-    expect(v.wait[0]).toMatch(/^a deploy of the Mac's production is under way: pid 780 bash \/Users\/sam\/\.local\/share\/walnut-clouddev\/walnut-cloud deploy-landed 916452676a; read S1 again when it ends$/)
+    expect(v.wait[0]).toMatch(/^a deploy of the Mac's production is under way: pid 780 bash \/Users\/sam\/\.local\/share\/walnut-clouddev\/walnut-cloud deploy-landed 0a1b2c3d4e; read S1 again when it ends$/)
     expect(v.wait[1]).toMatch(/pid 781 bun .*build-binary\.ts.*read S1 again/)
   })
   it('a land and a push-landed row only (the pipeline, never the production) is go', () => {
@@ -230,7 +230,7 @@ describe('the gate waits while a deploy of the Mac\'s production is under way (r
 describe('a deploy that waits in the Mac\'s deploy queue under this run\'s own freeze is no wait and no change (12-06 gate never said go)', () => {
   // Other tasks land on the Mac every ~20 minutes; each land leaves a `walnut-cloud deploy-landed` alive while it waits in the queue.
   // Under the run's freeze (F1: deploy-freeze.sh start 45 "leader-switch drill <run>") the runner's last line says it waits: production untouched.
-  const DEPLOY_ROWS = row(780, 1, 'bash /Users/sam/.local/share/walnut-clouddev/walnut-cloud deploy-landed 916452676a trunk', 'Thu Dec  5 21:00:00 2026')
+  const DEPLOY_ROWS = row(780, 1, 'bash /Users/sam/.local/share/walnut-clouddev/walnut-cloud deploy-landed 0a1b2c3d4e trunk', 'Thu Dec  5 21:00:00 2026')
   const OURS = '2026-12-06T01:40:00Z deploys are frozen (leader-switch drill abc123): the deploy waits until 02:00Z'
   const BUILT = '2026-12-06T01:41:00Z the deploy\'s build is ready; it waits for a freeze (leader-switch drill abc123) to end at 2026-12-06T02:00:00Z'
   const ROOT = '/private/tmp/wrb-abc123'
@@ -253,7 +253,7 @@ describe('a deploy that waits in the Mac\'s deploy queue under this run\'s own f
     expect(judgeMacGate(parseGate(gateFor(`${PROD}\n${DEPLOY_ROWS}\n${GATE_JOB(800)}`, 801, OURS, '/private/tmp/wrb-none')), { run: 'abc123' }).verdict).toBe('go')
   })
   it('red: another run\'s freeze, a deploy under way, an ended freeze, no runner part, or no run root is still a wait', () => {
-    for (const line of [OURS.replace('abc123', 'ffff00'), BUILT.replace('abc123', 'abc1234'), '2026-12-06T01:42:00Z deploying 916452676a', '2026-12-06T01:43:00Z deployed 916452676a (production serves 916452676a)', '2026-12-06T01:44:00Z the freeze ended: production stops now', '', undefined]) {
+    for (const line of [OURS.replace('abc123', 'ffff00'), BUILT.replace('abc123', 'abc1234'), '2026-12-06T01:42:00Z deploying 0a1b2c3d4e', '2026-12-06T01:43:00Z deployed 0a1b2c3d4e (production serves 0a1b2c3d4e)', '2026-12-06T01:44:00Z the freeze ended: production stops now', '', undefined]) {
       expect(judge(line).verdict, String(line)).toBe('wait')
       expect(judge(line).wait.join('\n')).toMatch(/a deploy of the Mac's production is under way: pid 780/)
     }
@@ -274,9 +274,9 @@ describe('a deploy that waits in the Mac\'s deploy queue under this run\'s own f
     expect(production(before(OURS), after(OURS, NEW_LAND)).ok).toBe(true)
   })
   it('red: a "deploying" or "deployed" runner line in either snapshot, another run\'s freeze, or no runner line keeps it a change', () => {
-    expect(production(before(OURS), after('2026-12-06T01:50:00Z deploying 916452676a')).ok).toBe(false)
-    expect(production(before('2026-12-06T01:30:00Z deploying 916452676a'), after(OURS)).ok).toBe(false)
-    expect(production(before(OURS), after('2026-12-06T01:50:00Z deployed 916452676a (production serves 916452676a)')).ok).toBe(false)
+    expect(production(before(OURS), after('2026-12-06T01:50:00Z deploying 0a1b2c3d4e')).ok).toBe(false)
+    expect(production(before('2026-12-06T01:30:00Z deploying 0a1b2c3d4e'), after(OURS)).ok).toBe(false)
+    expect(production(before(OURS), after('2026-12-06T01:50:00Z deployed 0a1b2c3d4e (production serves 0a1b2c3d4e)')).ok).toBe(false)
     expect(production(before(OURS.replace('abc123', 'ffff00')), after(OURS.replace('abc123', 'ffff00'))).ok).toBe(false)
     expect(production(before(), after()).ok).toBe(false)
     // A new land in post when only the before held: post's own line did not say it waits.
@@ -296,14 +296,14 @@ describe('a deploy that waits in the Mac\'s deploy queue under this run\'s own f
   })
 })
 
-describe('only a deploy whose whole tree waits, judged with each snapshot\'s own runner line (review mxb7dpcu-6847: P1, P2, P3)', () => {
+describe('only a deploy whose whole tree waits, judged with each snapshot\'s own runner line (review mab129cd-a129: P1, P2, P3)', () => {
   // The real Mac at 00:24Z with a queued land: the tool's call (ppid 1), its deploy-committed.sh and tee, and a `sleep 3` (a new pid every 3 s).
   const ctx = { home: '/Users/sam', uid: '501' }
   const OURS = '2026-12-06T01:40:00Z deploys are frozen (leader-switch drill abc123): the deploy waits until 02:00Z'
   const ROOT = '/private/tmp/wrb-abc123'
   const QUEUED = [
-    row(780, 1, 'bash /Users/sam/.local/share/walnut-clouddev/walnut-cloud deploy-landed 916452676a trunk', 'Thu Dec  5 21:00:00 2026'),
-    row(781, 780, 'bash scripts/deploy-committed.sh 916452676a', 'Thu Dec  5 21:00:01 2026'),
+    row(780, 1, 'bash /Users/sam/.local/share/walnut-clouddev/walnut-cloud deploy-landed 0a1b2c3d4e trunk', 'Thu Dec  5 21:00:00 2026'),
+    row(781, 780, 'bash scripts/deploy-committed.sh 0a1b2c3d4e', 'Thu Dec  5 21:00:01 2026'),
     row(782, 780, 'tee /Users/sam/.cache/walnut-cloud/tmp/wc.deploy.Ab12', 'Thu Dec  5 21:00:01 2026'),
   ].join('\n')
   /** The queue's runner (setsid, ppid 1) in its frozen loop. */
@@ -318,46 +318,46 @@ describe('only a deploy whose whole tree waits, judged with each snapshot\'s own
     expect(v.notes.filter((n) => /waits in the Mac's deploy queue/.test(n))).toHaveLength(6)
   })
   it('red P3: another deploy of the tool (not deploy-landed) beside a waiting one is a wait, freeze line or not', () => {
-    const v = judgeMacGate(parseGate(g(ps(`\n${row(785, 1, 'bash /Users/sam/.local/share/walnut-clouddev/walnut-cloud deploy 916452676a', 'Thu Dec  5 21:10:00 2026')}`), 801, OURS)))
+    const v = judgeMacGate(parseGate(g(ps(`\n${row(785, 1, 'bash /Users/sam/.local/share/walnut-clouddev/walnut-cloud deploy 0a1b2c3d4e', 'Thu Dec  5 21:10:00 2026')}`), 801, OURS)))
     expect(v.verdict).toBe('wait')
     expect(v.wait.join('\n')).toMatch(/pid 785 /)
     expect(v.wait.join('\n')).not.toMatch(/pid 780 /)
   })
   it('red: a deploy tree with any process outside the waiting shape is a wait at the gate (a build, a git that writes, a web swap under the runner)', () => {
-    for (const child of ['node /Users/sam/src/q/node_modules/.bin/vite build', 'git -C /Users/sam/src/q checkout -q abc1234', 'bun /Users/sam/src/q/scripts/build-binary.ts --target darwin-arm64', 'git -C /Users/sam/src/q fetch', 'bash scripts/deploy-web.sh 916452676a']) {
+    for (const child of ['node /Users/sam/src/q/node_modules/.bin/vite build', 'git -C /Users/sam/src/q checkout -q abc1234', 'bun /Users/sam/src/q/scripts/build-binary.ts --target darwin-arm64', 'git -C /Users/sam/src/q fetch', 'bash scripts/deploy-web.sh 0a1b2c3d4e']) {
       const v = judgeMacGate(parseGate(g(ps(`\n${row(795, 770, child, 'Thu Dec  5 21:31:00 2026')}`), 801, OURS)))
       expect(v.verdict, child).toBe('wait')
       expect(v.wait.join('\n')).toMatch(/pid 770 /)
     }
   })
-  // 2026-12-24, run 8cbf00, as read on the Mac: the build was ready and dev-prod.sh itself held for the freeze.
-  const HELD_IN_DEVPROD = [row(700, 1, 'bash /Users/sam/src/q/scripts/deploy-committed.sh', 'Thu Dec  5 20:50:00 2026'), row(701, 700, 'bash /Users/sam/src/q/scripts/deploy-committed.sh 916452676ab0', 'Thu Dec  5 21:10:00 2026'),
+  // The waiting shape when the build is ready and scripts/dev-prod.sh itself holds for the freeze: its only child is a sleep.
+  const HELD_AT_FREEZE = [row(700, 1, 'bash /Users/sam/src/q/scripts/deploy-committed.sh', 'Thu Dec  5 20:50:00 2026'), row(701, 700, 'bash /Users/sam/src/q/scripts/deploy-committed.sh 0a1b2c3d4eb0', 'Thu Dec  5 21:10:00 2026'),
     row(702, 701, 'bash /private/var/folders/x/T/build/scripts/dev-prod.sh', 'Thu Dec  5 21:12:00 2026'), row(703, 702, 'sleep 5', 'Thu Dec  5 21:30:00 2026')].join('\n')
   const only = (body: string, runner: string, self = 801) => gateText({ ps: `${PROD}\n${body}\n${GATE_JOB(self - 1)}`, self, root: ROOT, runner })
   const HOLDS = '2026-12-05T21:32:42Z the deploy\'s build is ready; it waits for a freeze (leader-switch drill abc123) to end at 22:17Z'
   it('go for a deploy whose build is ready and whose dev-prod.sh holds for this run\'s freeze; a wait once it builds, or with no queue above it', () => {
-    expect(judgeMacGate(parseGate(only(HELD_IN_DEVPROD, HOLDS)))).toMatchObject({ verdict: 'go', wait: [] })
-    expect(judgeMacGate(parseGate(only(`${HELD_IN_DEVPROD}\n${row(704, 702, 'bun /private/var/folders/x/T/build/scripts/build-binary.ts', 'Thu Dec  5 21:31:00 2026')}`, HOLDS))).verdict).toBe('wait')
-    expect(judgeMacGate(parseGate(only(HELD_IN_DEVPROD, '2026-12-05T21:32:42Z the deploy goes on'))).verdict).toBe('wait')
+    expect(judgeMacGate(parseGate(only(HELD_AT_FREEZE, HOLDS)))).toMatchObject({ verdict: 'go', wait: [] })
+    expect(judgeMacGate(parseGate(only(`${HELD_AT_FREEZE}\n${row(704, 702, 'bun /private/var/folders/x/T/build/scripts/build-binary.ts', 'Thu Dec  5 21:31:00 2026')}`, HOLDS))).verdict).toBe('wait')
+    expect(judgeMacGate(parseGate(only(HELD_AT_FREEZE, '2026-12-05T21:32:42Z the deploy goes on'))).verdict).toBe('wait')
   })
   it('red: a deploy forced by hand (WALNUT_DEVPROD_FORCE) passes the freeze and writes no line, so it is a wait while the queue holds another; its forks too', () => {
     const at = 'Thu Dec  5 21:31:00 2026'
     const call = 'bash /Users/sam/src/q/scripts/deploy-committed.sh'
-    for (const top of [call, `${call} 916452676ab0`]) for (const child of [null, 'rm -rf /private/var/folders/x/T/open-walnut-stage.123', 'lsof -nP -tiTCP:3456 -sTCP:LISTEN', 'sleep 1']) {
+    for (const top of [call, `${call} 0a1b2c3d4eb0`]) for (const child of [null, 'rm -rf /private/var/folders/x/T/open-walnut-stage.123', 'lsof -nP -tiTCP:3456 -sTCP:LISTEN', 'sleep 1']) {
       const forced = [row(710, 1, top, at), row(711, 710, top, at), row(712, 711, 'bash /private/var/folders/x/T/b/scripts/dev-prod.sh', at), ...(child ? [row(713, 712, child, at)] : [])].join('\n')
-      expect(judgeMacGate(parseGate(only(`${HELD_IN_DEVPROD}\n${forced}`, HOLDS))).verdict, `${top} ${child}`).toBe('wait')
+      expect(judgeMacGate(parseGate(only(`${HELD_AT_FREEZE}\n${forced}`, HOLDS))).verdict, `${top} ${child}`).toBe('wait')
     }
   })
   it('red: the queue said during the run that it replaced production (a web app swapped between two samples): not the same, though no process is left', () => {
-    for (const said of ['deploying 916452676a', 'deployed 916452676a (production serves 916452676a)', 'runner 777 done: nothing waits']) {
+    for (const said of ['deploying 0a1b2c3d4e', 'deployed 0a1b2c3d4e (production serves 0a1b2c3d4e)', 'runner 777 done: nothing waits']) {
       expect(evidence(only('', IDLE), only('', `2026-12-05T21:35:00Z ${said}`, 901)), said).toMatchObject({ ok: false })
       expect(evidence(only('', `2026-12-05T20:35:00Z ${said}`), only('', `2026-12-05T20:35:00Z ${said}`, 901)), `${said}, from before the run`).toMatchObject({ ok: true })
     }
   })
   it('the queue\'s own looks while it waits are waiting, below its own code only', () => {
-    for (const look of ['git -C /Users/sam/src/q merge-base --is-ancestor a b', 'git -C /Users/sam/src/q cherry a b', 'curl -H x-walnut-caller: script:deploy -s -m 3 http://localhost:3456/api/config', 'lsof -tiTCP:3456 -sTCP:LISTEN', 'cksum /Users/sam/a', '/Users/sam/.bun/bin/bun run - {"build":{"commit":"916452676ab0"}}', '(bash)', '(git)', 'bash -n /Users/sam/src/q/scripts/lib/deploy-queue.sh', 'rmdir /Users/sam/q/runner.lock', 'bash -c set -euo pipefail; . "$1" _ /Users/sam/src/q/scripts/lib/deploy-queue.sh',
+    for (const look of ['git -C /Users/sam/src/q merge-base --is-ancestor a b', 'git -C /Users/sam/src/q cherry a b', 'curl -H x-walnut-caller: script:deploy -s -m 3 http://localhost:3456/api/config', 'lsof -tiTCP:3456 -sTCP:LISTEN', 'cksum /Users/sam/a', '/Users/sam/.bun/bin/bun run - {"build":{"commit":"0a1b2c3d4eb0"}}', '(bash)', '(git)', 'bash -n /Users/sam/src/q/scripts/lib/deploy-queue.sh', 'rmdir /Users/sam/q/runner.lock', 'bash -c set -euo pipefail; . "$1" _ /Users/sam/src/q/scripts/lib/deploy-queue.sh',
       'env -u TASK_ID WALNUT_DEPLOY_RUNNER_LOOP=1 nohup perl -e use POSIX qw(setsid); my $p = fork; bash /Users/sam/src/q/scripts/deploy-committed.sh', 'perl -e use POSIX qw(setsid); my $p = fork; bash x']) {
-      expect(judgeMacGate(parseGate(only(`${HELD_IN_DEVPROD}\n${row(704, 700, look, 'Thu Dec  5 21:31:00 2026')}`, HOLDS))).verdict, look).toBe('go')
+      expect(judgeMacGate(parseGate(only(`${HELD_AT_FREEZE}\n${row(704, 700, look, 'Thu Dec  5 21:31:00 2026')}`, HOLDS))).verdict, look).toBe('go')
     }
   })
   const IDLE = '2026-12-05T20:40:00Z runner 700 done: nothing waits'
@@ -367,7 +367,7 @@ describe('only a deploy whose whole tree waits, judged with each snapshot\'s own
     const builds = `${QUEUED}\n${row(704, 781, 'bun /Users/sam/src/q/scripts/build-binary.ts', 'Thu Dec  5 21:31:00 2026')}`
     expect(evidence(only('', IDLE), only(builds, OURS, 901))).toMatchObject({ ok: false })
     expect(evidence(only('', IDLE), only(QUEUED, '2026-12-05T21:35:00Z runner 777 done: nothing waits', 901)), 'a deploy went through').toMatchObject({ ok: false })
-    expect(evidence(only('', IDLE), only(QUEUED, '2026-12-05T21:31:00Z deploying 916452676a', 901))).toMatchObject({ ok: false })
+    expect(evidence(only('', IDLE), only(QUEUED, '2026-12-05T21:31:00Z deploying 0a1b2c3d4e', 901))).toMatchObject({ ok: false })
     const watch = (now: string, runner = IDLE) => {
       const raw = only('', runner); const later = parsePs(`${PROD}\n${now}`)
       const w = macWatch({ root: ROOT, uid: 501, snapshot: () => snapshotFromRows(later, { uid: 501, selfPid: -1 }), rows: () => later, listening: () => null, gate: () => raw, keep: () => {} })
@@ -377,7 +377,7 @@ describe('only a deploy whose whole tree waits, judged with each snapshot\'s own
     expect(watch('')).toBe('same')
     expect(watch(QUEUED)).toBe('same')
     expect(watch(builds)).not.toBe('same')
-    expect(watch(QUEUED, '2026-12-05T21:31:00Z deployed 916452676a (production serves 916452676a)'), 'a queue that had not stood still').not.toBe('same')
+    expect(watch(QUEUED, '2026-12-05T21:31:00Z deployed 0a1b2c3d4e (production serves 0a1b2c3d4e)'), 'a queue that had not stood still').not.toBe('same')
   })
   it('sleep churn: new sleep pids under the waiting deploy and runner between snapshots stay the same (watcher and final judge)', () => {
     const b = snapOf(ps('', '0:00'))
@@ -399,20 +399,20 @@ describe('only a deploy whose whole tree waits, judged with each snapshot\'s own
       expect(v(`\n${row(799, ppid, cmd, at)}`), cmd).toBe('abort')
     }
     // A utility under deploy-web.sh: the tree holds deploy-web.sh, so it is no wait.
-    expect(v(`\n${row(798, 781, 'bash scripts/deploy-web.sh 916452676a', at)}\n${row(799, 798, 'date +%s', at)}`)).toBe('abort')
+    expect(v(`\n${row(798, 781, 'bash scripts/deploy-web.sh 0a1b2c3d4e', at)}\n${row(799, 798, 'date +%s', at)}`)).toBe('abort')
     // A utility at a tree's root is never a deploy (no deploy verb, no queue script): not listed as one.
     expect(waitingDeployKeys(snapOf(`${PROD}\n${row(799, 1, 'date +%s', at)}`)).size).toBe(0)
   })
   it('red P2: a deploy-web.sh (or any non-waiting process) appearing under the held deploy stops the watcher', () => {
     const b = snapOf(ps())
-    for (const child of ['bash /Users/sam/workplace/open-walnut/scripts/deploy-web.sh 916452676a', 'bash scripts/deploy-web.sh 916452676a', 'tar -xzf x.tgz']) {
+    for (const child of ['bash /Users/alice/code/open-walnut/scripts/deploy-web.sh 0a1b2c3d4e', 'bash scripts/deploy-web.sh 0a1b2c3d4e', 'tar -xzf x.tgz']) {
       const l = [snapOf(ps(`\n${row(799, 781, child, 'Thu Dec  5 21:30:00 2026')}`))]
       expect(productionVerdict(b, l, null, ctx, false, { before: true, later: [true] }).kind, child).toBe('abort')
     }
   })
   it('red P1: a freeze that ended mid-run, then a web-only deploy (the server pid unchanged), is not the same at the final judge', () => {
     const post = (runner: string) => g(`${PROD}`, 901, runner)
-    for (const line of ['2026-12-06T02:05:00Z runner 4242 done: nothing waits', '2026-12-06T02:01:00Z the freeze ended: the deploy goes on', '2026-12-06T02:02:00Z deploy of 916452676a failed', '2026-12-06T02:02:00Z the web app of 916452676a could not be swapped']) {
+    for (const line of ['2026-12-06T02:05:00Z runner 4242 done: nothing waits', '2026-12-06T02:01:00Z the freeze ended: the deploy goes on', '2026-12-06T02:02:00Z deploy of 0a1b2c3d4e failed', '2026-12-06T02:02:00Z the web app of 0a1b2c3d4e could not be swapped']) {
       const c = judgeMacEvidence(files(g(ps(), 801, OURS), post(line))).find((x) => /production processes/.test(x.name))!
       expect(c.ok, line).toBe(false)
     }

@@ -1,11 +1,10 @@
 /**
  * desktop/notarize.sh against a stand-in `xcrun` that answers each call from a
- * script. 2026-10-23: the x64 app of 0.6.17 was uploaded, then one poll of its
- * submission timed out on the network ("NSURLErrorDomain -1001") and the build
- * failed as "not accepted". A request that never reached Apple is not Apple's
+ * script. After an upload, a poll of the submission can time out on the network
+ * ("NSURLErrorDomain -1001"). A request that never reached Apple is not Apple's
  * answer: the same submission is waited on again, and nothing is submitted twice.
- * Its `staple` is tried again the same way: 2026-12-04, the arm64 DMG of 0.6.42 was
- * accepted and its staple failed once on DNS (Error 68), failing the release's Mac app.
+ * Its `staple` is tried again the same way: an accepted DMG can still fail to
+ * staple on a DNS error (Error 68), which must not fail the release's Mac app.
  */
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -16,7 +15,7 @@ import { guardedPath } from '../setup/exec-guard.js'
 
 const ROOT = path.resolve(__dirname, '../..')
 const SCRIPT = path.join(ROOT, 'desktop/notarize.sh')
-const ID = '3763f34f-df88-45ec-aa87-4d387e80ec35'
+const ID = '00000000-0000-4000-8000-000000000001'
 const LOST = `Error: HTTPError(statusCode: nil, error: Error Domain=NSURLErrorDomain Code=-1001 "The request timed out." UserInfo={NSErrorFailingURLStringKey=https://appstoreconnect.apple.com/notary/v2/submissions/${ID}?})`
 const answer = (status: string) => `{"id":"${ID}","status":"${status}","message":"Processing complete"}`
 

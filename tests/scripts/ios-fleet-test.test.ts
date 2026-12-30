@@ -1,9 +1,8 @@
 /**
  * scripts/ios-fleet-test.sh, run for real (bash) against a fake `walnut` that answers
  * the fleet ops it calls: which Mac it picks, what it sends, how it follows the run,
- * what it brings back. 2026-11-03, the user: "so both of the mac now can u a place to
- * run the ios test": a task on a Linux devbox builds and tests the iOS app on a Mac of
- * the fleet, and one of those Macs is someone else's computer in use.
+ * what it brings back. A task on a Linux host has to build and test the iOS app on a Mac of
+ * the fleet, and a Mac of the fleet can be a computer that someone else is using.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -313,7 +312,7 @@ describe('ios-fleet-test.sh', () => {
     }
   })
 
-  // 2026-11-04, the user: iOS tests go to the other Macs; this Walnut's own Mac only when none can.
+  // iOS tests go to the other Macs first, so this Walnut's own Mac stays free; it runs them only when none can.
   it('this Walnut\'s own Mac comes after every other Mac, however idle, and the run says when it falls back to it', () => {
     const bin = fakeWalnut([
       { host: '__local__', loadPerCpu: 0.01 },
@@ -437,12 +436,11 @@ describe('ios-fleet-test.sh', () => {
     expect(r2.stderr).toContain('never this computer (mac-self)')
   })
 
-  // 2026-11-07: a unit run (3a2e35ef) waited 110 minutes for this Mac's load to fall under 0.75 per
-  // CPU while 30 to 48% of its CPU was idle. 2026-11-08, the Operations VP: free CPU is only an extra
-  // condition; at a backstop of 4 a lease booted at load 48 and the load went to 377, so the line is 2.
-  // 2026-11-08: a call app and security agents held a Mac's load at 40 to 80 for hours with a third of
-  // its CPU idle. host_load reads the whole load, so a Mac over the line with free CPU is tried after
-  // the others, and its own check (remote-run.sh) counts only our share of its load.
+  // A line as low as 0.75 per CPU makes runs wait while much of the CPU is idle, and one as high as 4
+  // lets a simulator boot on an overloaded Mac, so the line is 2 and free CPU is only an extra condition.
+  // Background processes can hold the load high with CPU still idle. host_load reads the whole load,
+  // so a Mac over the line with free CPU is tried after the others, and its own check (remote-run.sh)
+  // counts only our share of its load.
   it('free CPU picks among the Macs under the load line of 2 per CPU first; one over it with free CPU comes after', () => {
     const macs = [
       { host: 'mac-a', loadPerCpu: 0.2, cpuBusy: 0.7, cpus: 8 },
@@ -905,10 +903,9 @@ describe('remote-run.sh (the Mac half)', () => {
 })
 
 describe('mac-share.sh (what the Mac half asks of the Mac before it takes anything)', () => {
-  // 2026-11-04: a run that fell back to this Walnut's own Mac made a third simulator there
-  // ("Walnut Fleet Test", beside the owner's own and their gate lane), and runs went on while the
-  // owner was on a call at a load of 736. A call now makes a Mac busy, and an owner's queue can
-  // lend fleet runs a lane so they make no simulator of their own.
+  // A run on a Mac in use must not add load or another simulator ("Walnut Fleet Test") beside the
+  // ones already there. A call makes a Mac busy, and an owner's queue can lend fleet runs a lane
+  // so they make no simulator of their own.
   const SHARE = path.resolve(__dirname, '../../ios-native/tests/fleet/mac-share.sh')
   const SIMLIB = path.resolve(__dirname, '../../scripts/lib/sim-device.sh')
   const WATCHDOG = path.resolve(__dirname, '../../ios-native/tests/fleet/watchdog.py')
@@ -931,7 +928,7 @@ describe('mac-share.sh (what the Mac half asks of the Mac before it takes anythi
       '     wait) echo "WAIT a call is on (zoom.us pid 7) (no lease taken; queued at position 1 on lane b)"; exit 1 ;;',
       '     broken) echo "sim-queue: something broke"; exit 3 ;;',
       '   esac',
-      '   echo "ACQUIRED lane $SIM_LANE for $2 (holder pid $4)"; echo "BOOTED lane $SIM_LANE simulator a4dd19a8-bf72-4a5a-870a-6c8208c7dd0e (3s)" ;;',
+      '   echo "ACQUIRED lane $SIM_LANE for $2 (holder pid $4)"; echo "BOOTED lane $SIM_LANE simulator 00000000-0000-4000-8000-000000000002 (3s)" ;;',
       ' release) echo "RELEASED lane $SIM_LANE" ;;',
       ' join) [ "${FAKE_QUEUE:-}" = nojoin ] && { echo "BAD name $2"; exit 2; }; echo "QUEUED position 2 of 2 on lane $SIM_LANE" ;;',
       ' leave) echo "LEFT $2" ;;',
@@ -1004,7 +1001,7 @@ describe('mac-share.sh (what the Mac half asks of the Mac before it takes anythi
       echo "pid=$$ rc=$rc device=$WALNUT_SIM_DEVICE lease=$(tr '\\n' ' ' < "${lock}/lease")"; exit 75`)
     expect(r.status).toBe(75)
     const pid = /pid=(\d+)/.exec(r.stdout)?.[1]
-    expect(r.stdout).toContain(`rc=0 device=A4DD19A8-BF72-4A5A-870A-6C8208C7DD0E lease=${pid} ${q} b `)
+    expect(r.stdout).toContain(`rc=0 device=00000000-0000-4000-8000-000000000002 lease=${pid} ${q} b `)
     expect(queueCalls()).toEqual([`b acquire fleet-20261104T1200-ui --pid ${pid}`, `b release --pid ${pid}`])
     expect(fs.existsSync(path.join(lock, 'lease'))).toBe(false)
   })
@@ -1144,7 +1141,7 @@ describe('mac-share.sh (what the Mac half asks of the Mac before it takes anythi
     const ui = (held: string) => spawnSync('bash', [UITESTS], {
       encoding: 'utf8', timeout: 30000,
       env: { PATH: guardedPath([], `${bin}:/usr/bin:/bin`), HOME: dir, TMPDIR: dir,
-        WALNUT_SIM_UDID: 'A4DD19A8-BF72-4A5A-870A-6C8208C7DD0E', WALNUT_SIM_LOCK_DIR: locks,
+        WALNUT_SIM_UDID: '00000000-0000-4000-8000-000000000002', WALNUT_SIM_LOCK_DIR: locks,
         ...(held ? { WALNUT_UITEST_LEASE_HELD: held } : {}) },
     })
     let r = ui('1')
@@ -1157,8 +1154,8 @@ describe('mac-share.sh (what the Mac half asks of the Mac before it takes anythi
     expect(r.stdout).not.toContain('held by the caller')
   })
 
-  // 2026-11-08: an iPhone voice recording run went to another person's Mac.
-  // 2026-11-11: a board test was refused there because its task quoted the user's "voice" message.
+  // An audio run must not go to a Mac someone else may be using. A task's text can mention voice
+  // while its run is a plain board test, so the text must not decide.
   it('a run is an audio run by the tests it runs, never by the words of its task', () => {
     const macs = [{ host: 'mac-mini', loadPerCpu: 0.3 }]
     // The command line the whole script sends to the Mac, without its shell quoting.
@@ -1199,7 +1196,7 @@ describe('mac-share.sh (what the Mac half asks of the Mac before it takes anythi
     const src = fs.readFileSync(SCRIPT, 'utf8')
     expect(src).not.toMatch(/task_get/)
     expect(src).toContain('lib/ios-run-audio.py" "$ROOT/ios-native" "$MODE"')
-    const voiceWords = 'Evan, his words exactly (voice, 11-11): microphone, dictation, speech, STT, Siri, audio, \u8bed\u97f3, \u9ea6\u514b\u98ce, \u5f55\u97f3, \u58f0\u97f3'
+    const voiceWords = 'Sample task text with voice words: microphone, dictation, speech, STT, Siri, audio, \u8bed\u97f3, \u9ea6\u514b\u98ce, \u5f55\u97f3, \u58f0\u97f3'
     expect(sent(['unit', '--', '-only-testing:WalnutTests/RepoTests'], voiceWords)).not.toContain('--audio')
 
     // What the run does decides. A build never is one; a board test is not.
@@ -1217,8 +1214,8 @@ describe('mac-share.sh (what the Mac half asks of the Mac before it takes anythi
     fs.writeFileSync(path.join(unit, 'RecorderTests.swift'), 'final class RecorderTests: XCTestCase {\n  func testIt() { _ = try? AVAudioRecorder(url: u, settings: [:]) }\n}\n')
     expect(why('unit')).toBe('RecorderTests starts audio hardware (AVAudioRecorder)')
     expect(why('unit', '-only-testing:WalnutTests/RepoTests')).toBe('')
-    // 2026-11-26: a reply test recorded through the letter's mic on a Mac where a person sat; its
-    // class and test names said nothing of voice. A UI test that TAPS a mic control counts, through
+    // A test can record through a mic control while its class and test names say nothing of voice,
+    // so names alone are not enough. A UI test that TAPS a mic control counts, through
     // a helper of any file (a nested function inside it too), at the mic's frame as well; one that
     // only reads where the mic sits does not, and skipping the tapping tests leaves none.
     fs.writeFileSync(path.join(ui, 'ReplyUITests.swift'), [
@@ -1273,14 +1270,14 @@ describe('mac-share.sh (what the Mac half asks of the Mac before it takes anythi
     expect(src).not.toMatch(/AUDIO_WHY[^\n]*no-audio|refuse 75 "BUSY: this run touches voice/)
     // A run judged no audio run says so to the lent queue, which must not guess from the task's words.
     expect(src).toContain('[ -n "$AUDIO_WHY" ] || export SIM_TEST_NOT_AUDIO=')
-    // A Mac on hold, or in its quiet nights (2026-11-08, the user: a computer at home made sound at night).
+    // A Mac on hold, or in its quiet nights (a Mac must make no sound at night).
     expect(share).toContain('for hf in "$HOME/.config/walnut/hold" ${1:+"$1/HOLD"}; do')
     expect(share).toContain('22|23|00|01|02|03|04|05|06|07) echo "this Mac runs nothing from 22:00 to 08:00 Pacific')
   })
 
   it('the Mac half keeps the load line, then memory, then free CPU (fleet_cpu_busy)', () => {
     const busy = (...a: string[]) => sh(`fleet_cpu_busy ${a.map((x) => `'${x}'`).join(' ')}`).stdout.trim()
-    // 2026-11-08: load 48 on 14 CPUs with 45% idle waits; free CPU never replaces the load.
+    // Load 48 on 14 CPUs with 45% idle waits; free CPU never replaces the load.
     expect(busy('45', '48', '14', '25', '2')).toBe('load 48 on 14 CPUs is over 2 per CPU')
     expect(busy('45', '28', '14', '25', '2', '1 0 0 2000')).toBe('')
     expect(busy('20', '1', '14', '25', '2')).toBe('only 20% of the CPU is idle (2.8 of 14 cores), under 25%')
@@ -1580,7 +1577,7 @@ describe('a GitHub macOS runner', () => {
     expect(r.stderr).toMatch(/results: .*task-own\/ios-fleet\/[^ ]+ \(video: /)
   })
 
-  // 2026-12-20 (0be899a2, through the Walnut VP): from a session on this Walnut's own Mac, Walnut runs
+  // 2026-12-20 (ab0004cd, through the Walnut VP): from a session on this Walnut's own Mac, Walnut runs
   // no host_exec there (same_host), and --github died at the gh check with exit 76. Every command the
   // script sends to the computer it runs on runs here instead: the gh check, the start, its reads and
   // the clean-up, for a GitHub run and for a run on this Mac alike.

@@ -124,7 +124,7 @@ describe('kernel tcp_connection_summary', () => {
     expect(rows.map((r) => r.soGen)).toEqual(['1001', '1002', '1003', '1004', '1005'])
     const a = rows[0]
     expect(a).toMatchObject({
-      t: '2026-03-10T10:05:00.500Z', closefn: 'tcp_close', state: 'ESTABLISHED', proc: 'daemon-darwin-ar', pid: 4242,
+      t: '2001-01-01T03:05:00.000Z', closefn: 'tcp_close', state: 'ESTABLISHED', proc: 'daemon-darwin-ar', pid: 4242,
       durS: 300.2, bytesIn: 5120, bytesOut: 2400000, rxmit: 429, rttMs: 130.062, baseRttMs: 33, soError: 54,
       synIn: 1, synOut: 1, finIn: 0, rstIn: 1, localPort: 60945, remotePort: 443, iface: 'en0',
     })
@@ -141,7 +141,7 @@ describe('kernel tcp_connection_summary', () => {
   it('compact style (no zone) uses the given offset, same fields as ndjson', () => {
     const rows = parseTcpSummaries(fixture('tcp-compact.txt'), { offsetMin: -420 })
     expect(rows).toHaveLength(2)
-    expect(rows[0]).toMatchObject({ soGen: '1001', t: '2026-03-10T10:05:00.500Z', rstIn: 1, soError: 54, closefn: 'tcp_close' })
+    expect(rows[0]).toMatchObject({ soGen: '1001', t: '2026-01-01T10:05:00.500Z', rstIn: 1, soError: 54, closefn: 'tcp_close' })
     expect(rows[1]).toMatchObject({ soGen: '1002', state: 'LAST_ACK', closefn: 'tcp_usrclosed', durS: 33.463 })
   })
 
@@ -199,16 +199,16 @@ describe('bridge log lines', () => {
   })
 
   it('daemon: an allowlist, so a field a newer daemon adds (sid, cwd, host alias) is never recorded', () => {
-    // The live case: "bridgeResume: respawning dead session" lines carried a session id and a working directory.
+    // "bridgeResume: respawning dead session" lines can carry a session id and a working directory.
     const line = JSON.stringify({
-      ts: '2026-09-25T01:11:02.975Z', level: 'info', msg: 'bridgeResume: respawning dead session', instanceId: 'd-1-abc',
-      sid: 'f6e22820-ded5-4341-b0e4-1b3839fec85f', cwd: '/Users/someone/workplace/project', hostAlias: 'devbox', recordLost: false,
+      ts: '2026-01-01T00:00:00.000Z', level: 'info', msg: 'bridgeResume: respawning dead session', instanceId: 'd-1-abc',
+      sid: '00000000-0000-4000-8000-000000000001', cwd: '/Users/alice/garden/seed-list', hostAlias: 'box-one', recordLost: false,
       url: 'wss://bridge.example.test/bridge', token: 'must-never-be-copied', futureField: 'anything', nested: { a: 1 },
     })
-    expect(parseDaemonLine(line)).toEqual({ t: '2026-09-25T01:11:02.975Z', ev: 'other', msg: 'bridgeResume', level: 'info' })
+    expect(parseDaemonLine(line)).toEqual({ t: '2026-01-01T00:00:00.000Z', ev: 'other', msg: 'bridgeResume', level: 'info' })
     const close = parseDaemonLine(JSON.stringify({
       ts: '2026-09-25T01:12:00Z', level: 'info', msg: 'bridge-conn-close', connId: 'c-9', code: 1006, loopDriftMax60sMs: 71000,
-      sid: 'x', cwd: '/Users/someone', hostAlias: 'devbox', wsId: 7, nextBackoffMs: 500,
+      sid: 'x', cwd: '/Users/alice', hostAlias: 'box-one', wsId: 7, nextBackoffMs: 500,
     }))
     expect(close).toEqual({ connId: 'c-9', code: 1006, loopDriftMax60sMs: 71000, t: '2026-09-25T01:12:00Z', ev: 'conn-close', msg: 'bridge-conn-close', level: 'info' })
     for (const rec of [...daemon, close]) for (const k of Object.keys(rec!)) expect(DAEMON_RECORD_KEYS).toContain(k)

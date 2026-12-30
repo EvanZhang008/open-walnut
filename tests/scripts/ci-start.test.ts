@@ -498,7 +498,7 @@ else { process.stderr.write('unexpected ' + args.join(' ')); process.exit(1) }
   })
 
   it('asks for a release check again once no Release run goes, when the newest green commit is not the last nightly', () => {
-    // 9efe7928's review, 2026-12-02: with no gap between nightlies, a green run's check that stood
+    // ab0145cd's review, 2026-12-02: with no gap between nightlies, a green run's check that stood
     // down for an older Release run still building waited for the next run of main to end.
     const green = run(1, HEAD, 'completed', bot)
     const checked = { display_title: 'Release check after CI run 1', status: 'completed', created_at: '2026-11-26T02:00:00Z' }

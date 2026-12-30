@@ -1,7 +1,7 @@
 /**
  * The iOS job waits until xcodebuild lists the booted simulator before any test step
- * (ios-native/tests/wait-sim-visible.sh). 2026-11-06, CI run 42205675031: simctl booted the
- * iPhone, xcodebuild then listed no simulator at all, and the unit leg failed before one test.
+ * (ios-native/tests/wait-sim-visible.sh). simctl can report the iPhone as booted while
+ * xcodebuild still lists no simulator at all, and a leg started then fails before one test.
  */
 import fs from 'node:fs'
 import os from 'node:os'
@@ -14,7 +14,7 @@ const ROOT = path.resolve(__dirname, '../..')
 const SCRIPT = path.join(ROOT, 'ios-native/tests/wait-sim-visible.sh')
 type Step = { name?: string; run?: string; if?: string }
 const doc = parseYaml(fs.readFileSync(path.join(ROOT, '.github/workflows/ios-app.yml'), 'utf8')) as { jobs: Record<string, { steps: Step[] }> }
-const UDID = 'F0C70C77-E423-4478-B648-3D25045B311B'
+const UDID = '00000000-0000-4000-8000-000000000001'
 
 /**
  * Runs the script with a fake xcodebuild that lists the simulator from its `seenFrom`-th call
@@ -71,7 +71,7 @@ describe('the iOS job waits until xcodebuild sees its simulator', () => {
     expect(r.out).toMatch(/xcodebuild listed these destinations:\n.*name:Any iOS Simulator Device/)
   })
 
-  // 2026-12-08, CI run 48101157015 (ui 9/9): never listed, and nothing said why.
+  // When the simulator is never listed, the log has to say why.
   it('a failure prints what xcodebuild said, the runtimes simctl has and the SDKs xcodebuild knows', () => {
     const r = run(99, 3)
     expect(r.code).toBe(1)
@@ -82,7 +82,7 @@ describe('the iOS job waits until xcodebuild sees its simulator', () => {
     expect(r.calls).toBe(3)
   })
 
-  // 2026-11-07, CI run 42339693777: Booted to simctl, absent from xcodebuild for two minutes.
+  // The iPhone can be Booted to simctl and stay absent from xcodebuild, so waiting alone is not enough.
   it('restarts the simulator service and boots the iPhone again once, halfway, when xcodebuild still does not list it', () => {
     const r = run(0, 6, { afterRecover: true })
     expect(r).toMatchObject({ code: 0, calls: 4 })
@@ -95,8 +95,8 @@ describe('the iOS job waits until xcodebuild sees its simulator', () => {
     expect(run(2, 6).steps).toEqual([])
   })
 
-  // 2026-11-10, CI run 42796192784: one leg saw the iPhone at try 3 of a slow first boot, the
-  // other restarted the service at try 3, which started the wait over, and failed.
+  // A slow first boot can take a few tries to be listed. A restart that early starts the wait
+  // over and can make the leg fail.
   it('by default waits past a slow listing without restarting anything, and restarts only well into the wait', () => {
     const late = run(6, null, { recoverAt: null })
     expect(late).toMatchObject({ code: 0, calls: 6 })

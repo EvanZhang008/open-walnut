@@ -3,8 +3,8 @@
  * whose B is reached through an agent (rehearsal (b): over ssh) see two clocks, whatever the measured offset, and
  * widen by a bound measured to sub-millisecond and rounded up (scripts/leader-switch/clocks.ts).
  *
- * 2026-11-30, olddev run 3: B on another machine, an agent round trip under 1 ms, so the millisecond clock read 0 ms
- * offset and 0 ms round trip; every check said "one clock" and widened by 0.
+ * The reason: when B is on another machine and the agent round trip is under 1 ms, a millisecond clock reads 0 ms
+ * offset and 0 ms round trip, so a check that relies on it would say "one clock" and widen by 0.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'

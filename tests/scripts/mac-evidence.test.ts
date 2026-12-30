@@ -151,32 +151,32 @@ describe('judgeMacEvidence: what the first real run (082512) judged wrongly, and
       const c = wrote([`f ${H}/.cache/walnut-cloud/deep/run.log`, `f ${H}/.cache/walnut-cloud/follow/round`, `f ${H}/.cache/walnut-cloud/gate/main-red.stamp`,
         `f ${H}/.cache/walnut-cloud/gate/slots/17/pid`, `f ${H}/.cache/walnut-cloud/link-relay/alive`, `f ${H}/.cache/walnut-cloud/link-relay/calls.log`,
         `f ${H}/.cache/walnut-cloud/link-relay/lock/pid`, `f ${H}/.cache/walnut-cloud/link/clouddev.relay`, `f ${H}/.cache/walnut-cloud/queue/take.Nj9Mh7`,
-        `f ${H}/.cache/walnut-cloud/tmp/wc.2wHKJ0`, `o ${H}/.cache/walnut-cloud/link-relay/out/r-1796527282-6342-21934815.json`, `f ${H}/.cache/walnut-cloud/land/pick.log`].join('\n'))
+        `f ${H}/.cache/walnut-cloud/tmp/wc.2wHKJ0`, `o ${H}/.cache/walnut-cloud/link-relay/out/r-1700000000-1000-10000000.json`, `f ${H}/.cache/walnut-cloud/land/pick.log`].join('\n'))
       expect(c).toMatchObject({ ok: true, detail: '12 known file(s)' })
     })
     it('a link relay call file gone before its type was read (o) is the pipeline\'s; any other o, and one outside the relay\'s call folders, is not', () => {
-      expect(wrote(`o ${H}/.cache/walnut-cloud/link-relay/out/r-1796527282-6342-21934815.json\nf ${H}/.cache/walnut-cloud/land/pick.log`).ok).toBe(true)
+      expect(wrote(`o ${H}/.cache/walnut-cloud/link-relay/out/r-1700000000-1000-10000000.json\nf ${H}/.cache/walnut-cloud/land/pick.log`).ok).toBe(true)
       expect(wrote(`o ${H}/.cache/walnut-cloud/link-relay/sock\nf ${H}/.cache/walnut-cloud/land/pick.log`).ok).toBe(false)
       expect(wrote(`o ${H}/.cache/walnut-cloud/gate/r-1-2-3.json\nf ${H}/.cache/walnut-cloud/land/pick.log`).ok).toBe(false)
       expect(wrote(`o /Users/other/.cache/walnut-cloud/link-relay/out/r-1-2-3.json\nf ${H}/.cache/walnut-cloud/land/pick.log`).ok).toBe(false)
     })
     it('a file in a per-user temp folder is neither known nor a failure: each is named in a NOTE for a person (in-temp.txt)', () => {
-      const t = ['f /var/folders/ph/qft0000gq/T/tmp.x3M4088jsE', 'f /var/folders/ph/qft0000gq/T/open-walnut-stage.1/runtime/0.6.42-6b/.walnut-runtime', `f ${H}/.cache/walnut-cloud/land/pick.log`].join('\n')
+      const t = ['f /var/folders/zz/abc0000gq/T/tmp.AbCdEf0123', 'f /var/folders/zz/abc0000gq/T/open-walnut-stage.1/runtime/0.6.42-6b/.walnut-runtime', `f ${H}/.cache/walnut-cloud/land/pick.log`].join('\n')
       const checks = judgeMacEvidence(files({ 'written-since.txt': t }))
       expect(get(checks, /wrote nothing/)).toMatchObject({ ok: true, detail: '1 known file(s)' })
       const note = checks.find((c) => c.note && /per-user temp folder/.test(c.name))!
       expect(note.files).toHaveLength(2)
       expect(note.filesFile).toBe('in-temp.txt')
       expect(note.name).toContain("1 named like the Mac's own deploy (open-walnut-build, -stage, -dev-prod)")
-      // A link there is the same case (run 6aeaf8: 437 links of the deploy's build clone read as of unknown source).
-      const T = '/var/folders/ph/qft0000gq/T'
+      // A link there is the same case: links of the deploy's build clone must not read as of unknown source.
+      const T = '/var/folders/zz/abc0000gq/T'
       const links = judgeMacEvidence(files({ 'written-since.txt': [`l ${T}/open-walnut-build.reuse/node_modules/a`, `l ${T}/open-walnut-build.reuse/node_modules/b`, `f ${H}/.cache/walnut-cloud/land/pick.log`].join('\n') }))
       expect(get(links, /wrote nothing/)).toMatchObject({ ok: true })
       expect(links.find((c) => c.note && /per-user temp folder/.test(c.name))!.name).toMatch(/in-temp\.txt: 2 named like the Mac's own deploy/)
       // Red: whatever carries a run's name there may be the run's own leftover, a file or a link: a FAIL that names it.
       for (const kind of ['f', 'l']) expect(wrote(`${kind} ${T}/wrb-ab12cd-x\nf ${H}/.cache/walnut-cloud/land/pick.log`), kind).toMatchObject({ ok: false, detail: expect.stringContaining('wrb-ab12cd-x') })
       // Not a temp folder: /var/folders/<a>/<b>/C (the cache) and a file of another shape stay of unknown source.
-      expect(wrote(`f /var/folders/ph/qft0000gq/C/x\nf ${H}/.cache/walnut-cloud/land/pick.log`).ok).toBe(false)
+      expect(wrote(`f /var/folders/zz/abc0000gq/C/x\nf ${H}/.cache/walnut-cloud/land/pick.log`).ok).toBe(false)
     })
     it('every file only the operator\'s known-written list took as known is named in a NOTE (never the pipeline\'s own)', () => {
       const checks = judgeMacEvidence(files({ 'written-since.txt': `f /private/tmp/other-tool.log\nf ${H}/.cache/walnut-cloud/land/pick.log` }), { known: [/^\/private\/tmp\/other-tool\.log$/] })

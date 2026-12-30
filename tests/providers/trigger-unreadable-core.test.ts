@@ -2,8 +2,8 @@
  * A check run that could not read its source reads as "could not read", never as a quiet run
  * (trigger-unreadable-core.ts, trigger-check-core.ts unreadableOfRun).
  *
- * 2026-12-20: a sign-in on a dev host expired at 04:00 UTC; for twelve hours the checks that read
- * code reviews and a prod dashboard there printed `{"fire": false}` and each read as "no change".
+ * When a sign-in on a host expires, a check that reads a source through it can still print
+ * `{"fire": false}`, which would read as "no change" for as long as the sign-in stays expired.
  * The script says it (`unreadable`); what it prints beside that is never read for it.
  */
 import { describe, it, expect } from 'vitest'

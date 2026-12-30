@@ -1,12 +1,12 @@
 /**
  * An SSH upload yields this Mac's uplink to the host links (src/providers/upload-yield.ts).
  *
- * The guard is a model of the 2026-12-09 night: one uplink of a fixed capacity, which the
+ * The guard is a model of a saturated uplink: one uplink of a fixed capacity, which the
  * controller does not know, carries the upload's bytes and the link's frames in one queue. A link
  * frame waits behind every byte queued before it. With the controller in charge, the frames' wait
- * stays near the allowance at every capacity, from a weak hotel uplink to a fast one, and the
- * upload still uses most of the capacity; the same model with the bytes sent unpaced (what the
- * single stream did) holds the frames for minutes.
+ * stays near the allowance at every capacity, from a slow uplink to a fast one, and the
+ * upload still uses most of the capacity; the same model with the bytes sent unpaced (as a
+ * single stream does) holds the frames for minutes.
  *
  * The clock is vitest's fake one: nothing real is timed, and each bound is the controller's own
  * rule (its allowance and its look interval) or the unpaced run of the same model.

@@ -23,14 +23,14 @@ let publicPort = 0
 let doorPort = 0
 let doorServer: net.Server | null = null
 let stopServer: (() => Promise<void>) | null = null
-const PHONE_TOKEN = 'marina-phone-token'
+const PHONE_TOKEN = 'fake-phone-token-for-test'
 
 const KINDS: Array<Record<string, unknown>> = [
-  { op: 'put', kind: 'devices', devices: [{ id: 'd00112233445566', name: 'marina-phone', tokenHash: sha256(PHONE_TOKEN) }], hash: 'x' },
+  { op: 'put', kind: 'devices', devices: [{ id: 'd00112233445566', name: 'alice-phone', tokenHash: sha256(PHONE_TOKEN) }], hash: 'x' },
   { op: 'status', kind: 'search', mode: 'auto' },
   { op: 'sync', kind: 'search', entries: [], asOf: 1 },
   { op: 'sync', kind: 'tasks', entries: [], asOf: 1 },
-  { op: 'put', kind: 'tasks', rows: [{ id: 't-acme-1', title: 'acme', phase: 'TODO' }] },
+  { op: 'put', kind: 'tasks', rows: [{ id: 't-seed-1', title: 'seed list', phase: 'TODO' }] },
   { op: 'put', kind: 'registry', registry: { projects: {}, task_groups: {}, custom_tiers: [] } },
   { op: 'put', kind: 'sessions', rows: [] },
   { op: 'status', kind: 'sessions', digest: '0.0' },
@@ -54,7 +54,7 @@ async function post(port: number, p: string, body: unknown, headers: Record<stri
 
 // CI's umask (022), not the Mac shell's 077: under 077 every dir is born 0700, so
 // the modes check below could not see a data dir the boot left as it found it
-// (CI run 39381410474: written into at import, never claimed, left 0755).
+// (written into at import, never claimed, left 0755).
 let savedUmask = 0
 beforeAll(async () => {
   savedUmask = process.umask(0o022)
@@ -180,7 +180,7 @@ describe('the leader door (a primary stream)', () => {
     }
     expect(answers.filter(([k]) => /:(sessions|requests|boards|inbox|inbox-bodies)$/.test(k))).toHaveLength(6)
     const { listTasks } = await import('../../src/core/task-manager.js')
-    expect((await listTasks()).map((t) => t.id)).toContain('t-acme-1')
+    expect((await listTasks()).map((t) => t.id)).toContain('t-seed-1')
     // Every file of the replica's data dir is 0600 and every dir 0700, after the
     // copy steps: the task copy's state, the store with its -wal and -shm, any
     // backup a store step made, the device and search copies.

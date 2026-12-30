@@ -3,9 +3,9 @@
  * at most one production restart per gap, each deploy ships the newest commit of
  * then, and every caller hears whether the deploy that carried its commit went out.
  *
- * 2026-11-03: 27 restarts in a day; a deploy inside the old cooldown exited 0
- * saying the server was current while the caller's commit was not live, and two
- * deploys at once failed outright.
+ * A deploy that has to wait must not exit 0 saying the server is current while the
+ * caller's commit is not live, and two deploys at once must not fail outright:
+ * they share one queue, which also keeps the number of restarts low.
  *
  * Run against a throwaway repo whose dev-prod.sh is a stub: it logs each deploy,
  * takes a moment, then "serves" its commit (writes the config the queue reads, and
@@ -425,13 +425,13 @@ describe.concurrent('the deploy queue', () => {
     expect(r.code, r.stderr).toBe(0)
     const at = deploys(f).filter((d) => d.kind === 'start')[0].at
     expect(at).toBeGreaterThanOrEqual(t0 + 9)
-    // The floor, not the gap: each commit waiting a whole gap from itself restarted production twice an hour while he worked.
+    // The floor, not the gap: a commit must not wait a whole in-use gap counted from itself when the last restart is long past.
     expect(at).toBeLessThan(t0 + 60)
     expect(fs.readFileSync(path.join(f.queue, 'runner.log'), 'utf8')).toMatch(/Walnut is in use \(input in the web console or the Mac app, 0 min ago\): the deploy waits/)
     await runnerGone(f)
   }, 90_000)
 
-  it('while someone uses Walnut a restart waits for the in-use gap; nobody for the idle time, or an urgent commit, goes on the base gap (2026-12-10)', async () => {
+  it('while someone uses Walnut a restart waits for the in-use gap; nobody for the idle time, or an urgent commit, goes on the base gap', async () => {
     const f = fixture()
     stampNow(f) // production just restarted
     const t0 = Math.floor(Date.now() / 1000)

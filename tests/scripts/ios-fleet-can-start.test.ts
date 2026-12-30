@@ -2,13 +2,11 @@
  * remote-run.sh --can-start and mac-free-check.sh: a trigger that waits for a Mac fires only
  * when a run would start there now.
  *
- * 2026-12-17, the Walnut VP's overnight reflection: a task's trigger said "A Mac can take the iOS
- * tests now" 23 times in 12 hours while the Mac stayed busy. Its check read the load and memory
- * only; the run it woke the session for was refused busy each time by something the check never
- * asked (a deploy building, the lent lane's queue, memory by the run's own reading), and each fire
- * woke a session that could do nothing. The refusals now live in one place (mac-share.sh
- * fleet_held_why and fleet_busy_why) that the run and --can-start both ask, and the guard below
- * fails when a run gains a busy refusal --can-start does not meet.
+ * A check that reads only the load and memory can say a Mac is free while a run is still refused
+ * busy for something the check never asks (a deploy building, the lent lane's queue, memory by the
+ * run's own reading), and each such fire wakes a session that can do nothing. So the refusals live
+ * in one place (mac-share.sh fleet_held_why and fleet_busy_why) that the run and --can-start both
+ * ask, and the guard below fails when a run gains a busy refusal --can-start does not meet.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -94,7 +92,7 @@ describe('the reasons a Mac sends a run away busy, asked in one place', () => {
       'esac',
     ].join('\n') + '\n')
     fs.mkdirSync(path.join(dir, '.config/walnut'), { recursive: true })
-    fs.writeFileSync(path.join(dir, '.config/walnut/machine-gate.env'), `WALNUT_MACHINE_GATE=${gate}\nWALNUT_MACHINE_GATE_UDID=A4DD19A8-0000\n`)
+    fs.writeFileSync(path.join(dir, '.config/walnut/machine-gate.env'), `WALNUT_MACHINE_GATE=${gate}\nWALNUT_MACHINE_GATE_UDID=00000000-0000\n`)
     const why = (mode: string, fake: string, lane = 'b') => sh(`FLEET_LENT_LANE=${lane}; FLEET_LENT_QUEUE=/nowhere/sim-queue.sh; fleet_gate_why ${mode}`, { FAKE_GATE: fake }).stdout.trim()
     expect(why('budget', 'calm')).toBe('')
     expect(why('all', 'calm')).toBe('')
@@ -104,7 +102,7 @@ describe('the reasons a Mac sends a run away busy, asked in one place', () => {
       expect(why(mode, 'spent'), mode).toBe("lane b's daily test budget on this Mac is spent (lane b ran tests 4h 01m today, its whole 4 h a day on this Mac; it opens again at 00:00 Pacific); try another Mac or later")
     }
     // Asked as a run asks it: on the lane, with the lane's simulator (only then does it count the budget).
-    expect(fs.readFileSync(path.join(dir, 'gate.calls'), 'utf8').trim().split('\n')[0]).toBe('b --exclude A4DD19A8-0000')
+    expect(fs.readFileSync(path.join(dir, 'gate.calls'), 'utf8').trim().split('\n')[0]).toBe('b --exclude 00000000-0000')
     // No lent lane: no gate to ask.
     expect(why('all', 'spent', '')).toBe('')
   })

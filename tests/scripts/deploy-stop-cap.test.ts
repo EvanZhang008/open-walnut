@@ -1,7 +1,7 @@
 /**
  * One cap over every wait between a ready build and production's stop (scripts/lib/deploy-queue.sh
- * dq_stop_clock, dq_stop_left). 2026-12-23: a pause in the input (18 min), the Mac's load (15 min) and a
- * dictation (up to 30 min) each waited within a bound of its own, one after another.
+ * dq_stop_clock, dq_stop_left). Without it, the waits for a pause in the input, for the Mac's load and for a
+ * dictation each run to a bound of their own, one after another, and add up.
  */
 import { describe, it, expect } from 'vitest'
 import { execFileSync } from 'node:child_process'
@@ -68,7 +68,7 @@ describe('one cap over every wait before the stop', () => {
     expect(Number(/PAUSE=(\d+)/.exec(out)?.[1])).toBeGreaterThanOrEqual(4)
   })
 
-  // 2026-12-23: a restart cut a dictation of over 3 minutes, though typing held it for up to 30 after the last one.
+  // A dictation is input too: the cap alone must not cut it while typing would still hold the restart.
   it('a dictation still running at the cap holds the restart as typing does: until it ends, or the gap since the last restart is over', () => {
     const restarted = 'mkdir -p "$(dq_dir)"; date +%s > "$(dq_dir)/last-restart"'
     const env = { WALNUT_DEPLOY_IN_USE_TEST: 'idle', WALNUT_DEPLOY_STOP_MAX_SECS: '1', WALNUT_DEPLOY_QUIET_SETTLE_SECS: '1' }
@@ -92,7 +92,7 @@ describe('one cap over every wait before the stop', () => {
     expect(run(`${restarted}; dq_stop_clock; WALNUT_DEPLOY_URGENT=leak; dq_wait_quiet; echo STOPS`, [DICTATION], { ...env, WALNUT_DEPLOY_QUIET_GAP_SECS: '600' }).secs).toBeLessThan(5)
   })
 
-  // 2026-12-24: 4 of 5 restarts that hit his input cut a dictation, one that had run past the 15 minutes typing gets.
+  // A dictation can run longer than the gap typing gets, and a cut loses it, so it has a longer bound of its own.
   it('a dictation holds the restart past what typing may: until it ends, or half an hour after the last restart', () => {
     const ago = (s: number) => `mkdir -p "$(dq_dir)"; echo $(( $(date +%s) - ${s} )) > "$(dq_dir)/last-restart"`
     const end = (s: number) => `{ sleep ${s}; rm "$WALNUT_DEPLOY_MOVES_DIR_TEST/stt-take-1"; } & `
@@ -159,7 +159,7 @@ describe('one cap over every wait before the stop', () => {
     const holds = [...lib.matchAll(/^(dq_hold_\w+|dq_wait_\w+)\(\) \{([\s\S]*?)^\}/gm)].filter((m) => !free.has(m[1]) && m[1] !== 'dq_wait_quiet_for')
     expect(holds.map((m) => m[1]).sort()).toEqual(expect.arrayContaining(['dq_hold_busy', 'dq_hold_moves', 'dq_wait_quiet']))
     for (const [, name, body] of holds) expect(body, name).toContain(name === 'dq_wait_quiet' ? 'dq_quiet_left' : 'dq_stop_left')
-    // His pause alone may outlast the cap, within a bound of its own (deploy-in-use.test.ts).
+    // The wait for a pause in the input alone may outlast the cap, within a bound of its own (deploy-in-use.test.ts).
     expect(lib).toMatch(/dq_quiet_left\(\) \{[^}]*dq_stop_left "\$1"/)
   })
 })

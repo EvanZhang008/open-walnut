@@ -10,7 +10,7 @@ Wi-Fi:
             <redacted>:
               PHY Mode: 802.11ax
               Channel: 36 (5GHz, 80MHz)
-              Country Code: US
+              Country Code: ZZ
               Network Type: Infrastructure
               Security: WPA3 Personal
               Signal / Noise: -66 dBm / -94 dBm

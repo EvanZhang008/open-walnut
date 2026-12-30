@@ -1,7 +1,7 @@
 /**
  * A kept-local task's session stops, restarts and changes its OWN trigger while the leader is away,
- * end to end in one process (2026-12-12: such a session was refused every one of these, final, and its
- * trigger went on firing into it until the leader was back).
+ * end to end in one process. The host must accept these calls itself: a final refusal would leave the
+ * trigger firing into the session until the leader is back.
  *
  * Real on the host: the gate local-calls.ts asks (kept-local-calls.ts keptLocalRefusal with
  * away-triggers.ts keptTrigger), the trigger routes (away-triggers.ts, away-trigger-update.ts) and
@@ -71,8 +71,8 @@ let seq = 0
 function world() {
   // The leader: its routines, and the op executor the drain replays through.
   const leader = new Map<string, Routine>([
-    [WATCH, { id: WATCH, name: 'Appraisal watch', enabled: true, everyMs: 300_000, run: 'bash k.sh', target: KEPT_TASK, prompt: 'private words', cap: 12 }],
-    [OPEN, { id: OPEN, name: 'Pipeline watch', enabled: true, everyMs: 300_000, run: 'bash p.sh', target: TASK_A, prompt: 'Look at the pipeline.' }],
+    [WATCH, { id: WATCH, name: 'Seed list watch', enabled: true, everyMs: 300_000, run: 'bash k.sh', target: KEPT_TASK, prompt: 'private words', cap: 12 }],
+    [OPEN, { id: OPEN, name: 'Oven timer watch', enabled: true, everyMs: 300_000, run: 'bash p.sh', target: TASK_A, prompt: 'Look at the oven timer.' }],
   ])
   const replayed: Array<[string, Record<string, unknown>, string, string]> = []
   /** Any other op the leader's drain ran: none is expected. */
@@ -192,7 +192,7 @@ describe('a kept-local task\'s session and its own trigger while the leader is a
     expect(w.armedIds()).toEqual([WATCH, OPEN])
     const r = done(await w.call(KEPT_SID, 'trigger_delete', { id: WATCH }))
     expect(r).toMatchObject({ status: 200, body: { id: WATCH, state: 'deleted', changed: true, queued: true, offline: true } })
-    expect(String(r.body.outcome)).toMatch(/^Deleted "Appraisal watch" on this host: nothing checks it any more/)
+    expect(String(r.body.outcome)).toMatch(/^Deleted "Seed list watch" on this host: nothing checks it any more/)
     expect(w.armedIds()).toEqual([OPEN])
     // Asked again: answered as done, nothing more written.
     expect(done(await w.call(KEPT_SID, 'trigger_delete', { id: WATCH }))).toMatchObject({ status: 200, body: { state: 'deleted', changed: false } })

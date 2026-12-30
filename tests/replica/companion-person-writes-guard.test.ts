@@ -2,10 +2,10 @@
  * Ratchet: every write route a person reaches on the cloud companion says what happens
  * to it while the Mac is away.
  *
- * 2026-11-05: the user answered an inbox letter on the phone while the Mac was away; the
- * companion's reply route only relayed to the Mac and answered 503, though the read, pin
- * and archive flags beside it went into the companion's journal. Nothing listed which
- * routes keep a person's write and which do not, so the gap was found by the user.
+ * A route that only relays to the Mac answers 503 while the Mac is away, and the person's
+ * write is lost, even when the routes beside it (read, pin, archive) go into the companion's
+ * journal. The table below lists which routes keep a person's write and which do not, so
+ * such a gap fails here first.
  *
  * The route files below are read for their write routes, and each must have a row here:
  *   journal   kept in the companion's journal under `kind`, which the Mac applies; a route

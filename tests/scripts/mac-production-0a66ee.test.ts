@@ -1,12 +1,12 @@
 /**
- * A real Mac run (0a66ee, 2026-12-09) ABORTed at boot on one process: a /usr/bin/find the person's own LaunchAgent (a temp
- * janitor's bash script, parent launchd) ran over ~/.local/state/open-walnut/tasks. Its arguments named an open-walnut path, so the
- * snapshot listed it; outside the port holders' trees and of no kind of other work, it fell to `service`, and its exit was taken for a
- * change of the production. The production itself (the holder of 3456, its chain, Walnut.app) was the same throughout.
+ * A read-only system tool that an unrelated script runs over ~/.local/state/open-walnut/tasks must not ABORT a run. Its arguments
+ * name an open-walnut path, so the snapshot lists it; outside the port holders' trees and of no kind of other work, it would fall to
+ * `service`, and its exit would be taken for a change of the production, while the production itself (the holder of 3456, its chain,
+ * Walnut.app) stays the same.
  *
  * The rule: a macOS tool with no write or run option (production-watch.ts systemToolOf: a sealed system folder and a tool's name) outside the
  * production's trees is other work, logged only; the process only, never what runs below it. Shells, runners and any other program
- * stay a change. The rows are the c7a0ba fixture (made up, personal paths replaced) plus the janitor's rows, with made-up pids.
+ * stay a change. The rows are the made-up mac-c7a0ba fixture plus rows for a script and its find, with made-up pids.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -24,15 +24,15 @@ const CTX = { home: '/Users/sam', uid: '503' }
 const TASK = '11111111-2222-5333-8444-555555555555'
 const verdict = (before: string, later: string) => productionVerdict(before, [later], null, CTX, false, HELD, PRODUCTION, TASK)
 
-const JANITOR = '85111 1796843247 - /bin/bash turn /bin/bash /Users/sam/.claude/skills/ops/scripts/tmp-janitor.sh'
-const FIND = '86123 1796843256 85111 /usr/bin/find service find /Users/sam/.local/state/open-walnut/tasks -mindepth 2 ( -name .git -o -path *.xcarchive ) -prune -o -type d ( -name DerivedData* -o -name node_modules ) -print'
+const PARENT_SCRIPT = '85111 1796843247 - /bin/bash turn /bin/bash /Users/sam/.claude/skills/garden/scripts/seed-list.sh'
+const FIND = '86123 1796843256 85111 /usr/bin/find service find /Users/sam/.local/state/open-walnut/tasks -mindepth 2 ( -name .git -o -path *.seeds ) -prune -o -type d ( -name shelf-labels* -o -name node_modules ) -print'
 /** A process outside the production's trees whose arguments name a Walnut path, run by `program` (its first word the same). */
 const outside = (pid: number, program: string, kind = 'service') => `${pid} 1796843300 85111 ${program} ${kind} ${path.basename(program)} /Users/sam/.local/state/open-walnut/tasks`
-const withRows = (...rows: string[]) => [base, JANITOR, ...rows].join('\n')
+const withRows = (...rows: string[]) => [base, PARENT_SCRIPT, ...rows].join('\n')
 const changedPids = (v: ReturnType<typeof verdict>) => (v.changed ?? []).map((c) => `${c.sign}${c.pid}`).sort()
 
-describe('the production of run 0a66ee: a read-only macOS tool outside the production is other work', () => {
-  it('red: the janitor\'s find gone (the run\'s ABORT) is logged only, as other work', () => {
+describe('the production: a read-only macOS tool outside the production is other work', () => {
+  it('red: a script\'s find that is gone is logged only, as other work', () => {
     const v = verdict(withRows(FIND), withRows())
     expect(changedPids(v)).toEqual([])
     expect(v.kind).toBe('same')
@@ -81,10 +81,10 @@ describe('the production of run 0a66ee: a read-only macOS tool outside the produ
     }
     expect(systemToolOf({ program: '/usr/bin/find', cmd: 'find /Users/sam/.local/state/open-walnut -name x-delete -print' })).toBe('find')
   })
-  it('the snapshot keeps a long command whole (the janitor\'s own find runs to about 500 letters), so an acting primary at its end is seen', () => {
+  it('the snapshot keeps a long command whole (a find with many patterns), so an acting primary at its end is seen', () => {
     const tail = Array.from({ length: 30 }, (_, i) => `-o -name pattern${i}*`).join(' ')
     const lsof = new Map([[86123, { exe: '/usr/bin/find' }]])
-    const rows = (act: string) => parsePs(`  86123  85111 Wed Dec  9 11:07:36 2026   503 ??       find /Users/sam/.local/state/open-walnut/tasks -mindepth 2 ( -name .git ${tail} ) ${act}`)
+    const rows = (act: string) => parsePs(`  86123  85111 Thu Dec 10 10:00:00 2026   503 ??       find /Users/sam/.local/state/open-walnut/tasks -mindepth 2 ( -name .git ${tail} ) ${act}`)
     const lineOf = (act: string) => snapshotFromRows(rows(act), { uid: 503, selfPid: -1, paths: lsof }).split('\n').find((l) => l.startsWith('86123 '))!
     expect(lineOf('-print').length).toBeGreaterThan(300)
     const v = (act: string) => verdict(withRows(lineOf(act)), withRows())
@@ -94,7 +94,7 @@ describe('the production of run 0a66ee: a read-only macOS tool outside the produ
   })
   it('a command the snapshot cut (longer than SNAPSHOT_CMD_MAX) is no tool: its end is not known', () => {
     const long = `find /Users/sam/.local/state/open-walnut ${'-o -name x '.repeat(Math.ceil(SNAPSHOT_CMD_MAX / 11))}-print`
-    const line = snapshotFromRows(parsePs(`  90004  85111 Wed Dec  9 11:07:36 2026   503 ??       ${long}`), { uid: 503, selfPid: -1, paths: new Map([[90004, { exe: '/usr/bin/find' }]]) }).split('\n').find((l) => l.startsWith('90004 '))!
+    const line = snapshotFromRows(parsePs(`  90004  85111 Thu Dec 10 10:00:00 2026   503 ??       ${long}`), { uid: 503, selfPid: -1, paths: new Map([[90004, { exe: '/usr/bin/find' }]]) }).split('\n').find((l) => l.startsWith('90004 '))!
     expect(line.endsWith(SNAPSHOT_CUT)).toBe(true)
     expect(verdict(withRows(line), withRows()).kind).toBe('abort')
     // The mark production-watch.ts reads is the one the snapshot writes.

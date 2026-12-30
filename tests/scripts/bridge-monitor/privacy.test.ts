@@ -84,30 +84,30 @@ describe('scrub', () => {
     expect(scrubState(state, key)).toEqual([])
   })
 
-  it('scrub v3: daemon records down to the allowlist (the 4 live sid/cwd records), SSH host aliases down to local or remote', async () => {
+  it('scrub v3: daemon records down to the allowlist (no sid or cwd is kept), SSH host aliases down to local or remote', async () => {
     const live = [
       // As older versions stored them: every field the daemon logged.
-      { instanceId: 'd-2846-e2fd8ef6', sid: 'f6e22820-ded5-4341-b0e4-1b3839fec85f', cwd: '/Users/someone/workplace/project', recordLost: false, t: '2026-09-25T01:11:02.975Z', ev: 'other', msg: 'bridgeResume: respawning dead session', level: 'info', kind: 'daemon', file: 'daemon-d-2846-e2fd8ef6.log' },
-      { instanceId: 'd-1', hostAlias: '__local__', wsId: 18, t: '2026-09-25T01:12:00Z', ev: 'connected', msg: 'bridge: connected', level: 'info', kind: 'daemon', file: 'daemon-d-1.log' },
-      { instanceId: 'd-1', connId: 'c-1', code: 1006, nextBackoffMs: 500, chunkedFrames: 0, t: '2026-09-25T01:13:00Z', ev: 'closed', msg: 'bridge: disconnected \u2014 redialing', level: 'info', kind: 'daemon', file: 'daemon-d-1.log' },
-      { t: '2026-09-25T01:14:00Z', ev: 'ssh-died', host: 'devbox', kind: 'server' },
-      { t: '2026-09-25T01:14:01Z', ev: 'ssh-lost', host: '__local__', kind: 'server' },
+      { instanceId: 'd-1000-00000001', sid: '00000000-0000-4000-8000-000000000001', cwd: '/Users/alice/garden/seed-list', recordLost: false, t: '2026-03-11T01:11:00.000Z', ev: 'other', msg: 'bridgeResume: respawning dead session', level: 'info', kind: 'daemon', file: 'daemon-d-1000-00000001.log' },
+      { instanceId: 'd-1', hostAlias: '__local__', wsId: 18, t: '2026-03-11T01:12:00Z', ev: 'connected', msg: 'bridge: connected', level: 'info', kind: 'daemon', file: 'daemon-d-1.log' },
+      { instanceId: 'd-1', connId: 'c-1', code: 1006, nextBackoffMs: 500, chunkedFrames: 0, t: '2026-03-11T01:13:00Z', ev: 'closed', msg: 'bridge: disconnected \u2014 redialing', level: 'info', kind: 'daemon', file: 'daemon-d-1.log' },
+      { t: '2026-03-11T01:14:00Z', ev: 'ssh-died', host: 'box-one', kind: 'server' },
+      { t: '2026-03-11T01:14:01Z', ev: 'ssh-lost', host: '__local__', kind: 'server' },
     ]
-    fs.writeFileSync(path.join(dir, '2026-09-25.ndjson'), `${live.map((r) => JSON.stringify(r)).join('\n')}\n`, { mode: 0o600 })
+    fs.writeFileSync(path.join(dir, '2026-03-11.ndjson'), `${live.map((r) => JSON.stringify(r)).join('\n')}\n`, { mode: 0o600 })
     const totals = await scrubStoreDir(dir, key)
     expect(totals).toMatchObject({ files: 1, records: 4 })
     expect(totals.fields).toMatchObject({ 'daemon.sid': 1, 'daemon.cwd': 1, 'daemon.instanceId': 3, 'daemon.hostAlias': 1, 'daemon.msg text': 2, 'server.host alias': 1 })
-    const text = fs.readFileSync(path.join(dir, '2026-09-25.ndjson'), 'utf-8')
-    expect(text).not.toMatch(/sid|cwd|\/Users\/|devbox|hostAlias|instanceId|wsId|\u2014/)
+    const text = fs.readFileSync(path.join(dir, '2026-03-11.ndjson'), 'utf-8')
+    expect(text).not.toMatch(/sid|cwd|\/Users\/|box-one|hostAlias|instanceId|wsId|\u2014/)
     const recs = text.trim().split('\n').map((l) => JSON.parse(l))
-    expect(recs[0]).toEqual({ t: '2026-09-25T01:11:02.975Z', ev: 'other', msg: 'bridgeResume', level: 'info', kind: 'daemon', file: 'daemon-d-2846-e2fd8ef6.log' })
-    expect(recs[2]).toEqual({ connId: 'c-1', code: 1006, t: '2026-09-25T01:13:00Z', ev: 'closed', msg: 'bridge: disconnected', level: 'info', kind: 'daemon', file: 'daemon-d-1.log' })
+    expect(recs[0]).toEqual({ t: '2026-03-11T01:11:00.000Z', ev: 'other', msg: 'bridgeResume', level: 'info', kind: 'daemon', file: 'daemon-d-1000-00000001.log' })
+    expect(recs[2]).toEqual({ connId: 'c-1', code: 1006, t: '2026-03-11T01:13:00Z', ev: 'closed', msg: 'bridge: disconnected', level: 'info', kind: 'daemon', file: 'daemon-d-1.log' })
     expect(recs.slice(3).map((r) => r.host)).toEqual(['remote', '__local__'])
     expect(await scrubStoreDir(dir, key)).toEqual({ files: 0, records: 0, fields: {} })
     // The state's live-alert buffers get the same treatment.
     const state: AnyRec = { recent: [live[0], live[2]], recentServer: [live[3], live[4]] }
     expect(scrubState(state, key).sort()).toEqual(['recent (2)', 'recentServer (1)'])
-    expect(JSON.stringify(state)).not.toMatch(/sid|cwd|\/Users\/|devbox|instanceId/)
+    expect(JSON.stringify(state)).not.toMatch(/sid|cwd|\/Users\/|box-one|instanceId/)
     expect(state.recentServer.map((r: AnyRec) => r.host)).toEqual(['remote', '__local__'])
     expect(scrubState(state, key)).toEqual([])
   })

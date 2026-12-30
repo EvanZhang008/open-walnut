@@ -324,7 +324,7 @@ describe('triggers here', () => {
     const OWN: HereTrigger[] = [
       ...HERE,
       // Delivers to the kept task (one of its sessions runs here), and one the routines copy withheld.
-      { id: 'mkept-deliv-1', state: 'armed', def: { id: 'mkept-deliv-1', name: 'Appraisal watch', everyMs: 60_000, check: { run: 'bash k.sh' }, deliver: { taskId: 'mkept-task-01', prompt: 'private words' } } },
+      { id: 'mkept-deliv-1', state: 'armed', def: { id: 'mkept-deliv-1', name: 'Seed list watch', everyMs: 60_000, check: { run: 'bash k.sh' }, deliver: { taskId: 'mkept-task-01', prompt: 'private words' } } },
       { id: 'mkept-held-01', state: 'armed', def: { id: 'mkept-held-01', name: 'Withheld', everyMs: 60_000, check: { run: 'bash w.sh' } } },
     ]
     const kept = (over: Partial<AwayTriggersDeps> = {}) => {
@@ -403,7 +403,7 @@ describe('triggers here', () => {
       // The read before a pause: the trigger as this host runs it (no copy holds its row).
       const read = await run(h, { method: 'GET', path: '/v1/routines/mkept-deliv-1' }, away)
       expect(read).toMatchObject({ status: 200, body: { job: {
-        id: 'mkept-deliv-1', name: 'Appraisal watch', enabled: true, schedule: { kind: 'every', everyMs: 60_000 },
+        id: 'mkept-deliv-1', name: 'Seed list watch', enabled: true, schedule: { kind: 'every', everyMs: 60_000 },
         check: { run: 'bash k.sh', host: 'devbox', maxFiresPerDay: 12 }, executor: { type: 'session', config: { target: 'mkept-task-01' } },
       } } })
       expect(await run(h, { method: 'PATCH', path: '/v1/routines/mkept-deliv-1', body: { enabled: false }, replicaWrite: write('op-kp', sent) })).toMatchObject({ status: 200 })

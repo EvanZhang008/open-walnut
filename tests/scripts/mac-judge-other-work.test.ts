@@ -1,8 +1,8 @@
 /**
- * What the Mac judge took for a production change or a write of unknown source in run c509f8, and was not: the processes of other
+ * What the Mac judge must not take for a production change or a write of unknown source: the processes of other
  * work on the Mac (another task's host_exec job, the trunk follower, a terminal's ssh control master, a session's Walnut CLI call)
- * coming and going, ps's local start times printed as UTC, and files other work wrote while the run ran. Synthetic data only
- * (an account `sam`, made-up pids, paths and ids): the shapes are the ones the run's gate printed.
+ * coming and going, ps's local start times printed as UTC, and files other work writes while the run runs. Synthetic data only
+ * (an account `sam`, made-up pids, paths and ids): the shapes are the ones the gate prints.
  */
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
@@ -102,7 +102,7 @@ describe('the production verdict judges the production server and its daemons, n
     const late = gate([...PROD, ...young], { tz: TZ_LA, nowMs: Date.parse('2026-12-08T04:30:00Z') })
     expect(prodCheck(judge(at(TZ_LA, PROD), late)).ok).toBe(true)
     // A young one that listened at the first gate is a tunnel the production may use: its going counts.
-    const tunnel = row(764, 1, 'Mon Dec  7 19:49:00 2026', 'ssh -o BatchMode=yes -N -L 23411:x:1 dev-walnut')
+    const tunnel = row(764, 1, 'Mon Dec  7 19:49:00 2026', 'ssh -o BatchMode=yes -N -L 23411:x:1 box-one')
     const heard = (ps: string[], l: string) => gate(ps, { tz: TZ_LA, nowMs: Date.parse('2026-12-08T03:50:30Z'), listeners: LISTEN + l })
     expect(prodCheck(judge(heard([...PROD, tunnel], '\np764\nn127.0.0.1:23411'), heard(PROD, ''))).ok, 'a tunnel that listened').toBe(false)
     expect(prodCheck(judge(heard([...PROD, tunnel], ''), heard(PROD, ''))).ok, 'an ssh that did not').toBe(true)

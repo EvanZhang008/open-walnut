@@ -58,7 +58,7 @@ describe('the held writes over the copy', () => {
     ['a close', 'thread_update', { id: ONE, close: 'dropped', close_why: 'No longer wanted' }, { thread: ONE, words: 'No longer wanted', fields: ['close', 'close_why'] }],
     ['a snooze', 'thread_update', { id: ONE, snooze: '2026-12-30T08:00:00.000Z' }, { thread: ONE, fields: ['snooze'] }],
     ['a merge', 'thread_update', { id: ONE, merge_into: TWO }, { thread: ONE, to: TWO, fields: ['merge_into'] }],
-    ['a split', 'thread_split', { id: ONE, title: 'The deposit' }, { thread: ONE, words: 'The deposit' }],
+    ['a split', 'thread_split', { id: ONE, title: 'The seed list' }, { thread: ONE, words: 'The seed list' }],
     ['a filing', 'thread_file', { text: 'Please book it' }, { words: 'Please book it' }],
     ['a move', 'thread_move', { id: ONE, to: 'task-acme-2' }, { thread: ONE, to: 'task-acme-2' }],
     ['a thread the host gave no id', 'thread_create', { title: 'Parking', text: 'Where they park', from: 'node' }, { words: 'Where they park' }],
@@ -142,10 +142,10 @@ describe('the held writes over the copy', () => {
   it('a write of another task whose id starts the same is not this one\'s; one whose task no record says is listed', () => {
     const r = withHeldThreadWrites(copy(), [
       write('thread_create', { title: 'Parking', text: 'Where they park', from: 'node', state: 'wip' }, { forTask: 'task-acme', newThread: MADE }),
-      write('thread_split', { id: 'th-999999999999', title: 'The deposit' }, { forTask: undefined }),
+      write('thread_split', { id: 'th-999999999999', title: 'The seed list' }, { forTask: undefined }),
     ])
     expect(thread(r.file, MADE)).toBeUndefined()
-    expect(r.unshown).toMatchObject([{ op: 'thread_split', words: 'The deposit' }])
+    expect(r.unshown).toMatchObject([{ op: 'thread_split', words: 'The seed list' }])
   })
 
   it('answers the same object while neither the copy nor its writes changed', () => {

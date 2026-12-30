@@ -1,7 +1,7 @@
 /**
  * Ratchet for what a deploy restarts production for (scripts/lib/deploy-queue.sh dq_change_kind).
- * Every restart drops every open window's socket and every host's link for seconds (2026-11-26:
- * 104 restarts in a day, each one also a newdev disconnect). A change to tests or docs restarts
+ * Every restart drops every open window's socket and every remote host's link for seconds, so
+ * needless restarts add up to repeated disconnects. A change to tests or docs restarts
  * nothing, a change to the web app alone is swapped under the running server, and anything else
  * restarts. Each top-level entry of the repo is classified here on purpose: a new one fails until
  * someone says which it is, so it never restarts production for nothing, nor skips a restart it needs.
