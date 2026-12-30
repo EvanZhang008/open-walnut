@@ -1,7 +1,7 @@
 /**
- * Where a task's first session runs, by load. Seen 2026-10-31: the Mac
- * ran 14 task sessions at load 400 to 800 while clouddev sat idle, because every start
- * took its project's default host (or its lead's) whatever that host was doing.
+ * Where a task's first session runs, by load. A start that always took its project's
+ * default host (or its lead's), whatever that host was doing, would overload one host
+ * while another sits idle.
  *
  * The rule, decided on the leader (one answer for every surface, never a different one
  * per client):
@@ -12,7 +12,7 @@
  *     every cap; when none is, the start stays where it was (no worse place to go).
  * Caps, weights and slots: hosts/host-loads.ts (hostLoads, the reading every decision here uses).
  *
- * Files first (2026-11-05, hosts/named-paths.ts): a move for load never goes to a host
+ * Files first (hosts/named-paths.ts): a move for load never goes to a host
  * with fewer of the files the task names than the host it leaves, and a file written in
  * a task's own directory (a brief) takes the work to the host that has it, from a host
  * with room too.
@@ -153,8 +153,8 @@ export async function choosePlacement(input: {
     // with room, to a host that has every one of them and keeps every file this one has,
     // room first. A busy host with them still beats one without (the work cannot run
     // there); weight 0 never. The host it goes to has every named file this one lacks, not only
-    // those (review round 5, Sol: a brief on B and data only on C never goes to B). No such
-    // host: it stays (review round 4: a host with only some of them, or none, is never chosen,
+    // those (with a brief on B and data only on C, the work never goes to B). No such
+    // host: it stays (a host with only some of them, or none, is never chosen,
     // for its files or for load).
     const lacks = strongLacks;
     const required = files.lacks(from, files.needed);
@@ -188,8 +188,8 @@ export async function choosePlacement(input: {
   // Weight 0 ("never") is no place to go; the Mac stays a candidate only above it.
   // A host without the files the task names (that the start's own host has) never is.
   const others = hosts.filter((h) => h.host !== from && !h.busy && (h.weight ?? DEFAULT_WEIGHT) > 0 && h.score > 0 && enoughFiles(h)).sort((a, b) => b.score - a.score);
-  // Hosts with room that cannot take it, said in the reason (review round 6: "no other host has
-  // room" read as every host full when one had room but no checkout).
+  // Hosts with room that cannot take it, said in the reason ("no other host has room" alone
+  // would read as every host full when one has room but no checkout).
   const cannot: string[] = [];
   for (const best of others) {
     const why = await eligible(best, false);

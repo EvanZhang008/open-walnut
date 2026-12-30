@@ -1,5 +1,5 @@
 /**
- * "SSH certificate runs out tonight at 9:33 PM: sign in again on your Mac": this machine's SSH certificate for
+ * "SSH certificate runs out tonight at 8:00 PM: sign in again on your Mac": this machine's SSH certificate for
  * remote hosts runs out soon (hosts/ssh-cert-expiry-alert.ts). Renewing it needs the user's own hand, so
  * the letter goes out ahead (cert-warning-time.ts); when it has run out and a fresh sign-in fails, the same
  * letter gets one more turn (sshCertExpiredTurn), so the whole story stays in one thread; a letter
@@ -121,10 +121,10 @@ export const SSH_CERT_EXPIRY = letterKind<SshCertExpiryParams>({
     return { subject: signInTitle(lang, [machine], clock), markdown: `${signInSteps(lang, [machine], clock)}${STEPS_END}${details.join('\n\n')}` };
   },
   samples: [
-    { hosts: ['Dev box'], expiresAt: Date.UTC(2026, 10, 4, 15, 52), now: Date.UTC(2026, 10, 4, 12, 50), hint: 'run your login command' },
-    { hosts: ['Dev box', 'Build host', 'GPU box'], expiresAt: Date.UTC(2026, 10, 4, 15, 52), now: Date.UTC(2026, 10, 4, 15, 20) },
-    { hosts: ['Dev box', 'Build host'], expiresAt: Date.UTC(2026, 10, 10, 16, 4), now: Date.UTC(2026, 10, 10, 16, 5), expired: true, error: 'Permission denied (publickey).' },
-    { hosts: ['Dev box'], expiresAt: Date.UTC(2026, 10, 4, 15, 52), now: Date.UTC(2026, 10, 4, 12, 50), hint: 'run your login command', together: { run: 'login-all', on: 'your Mac', names: ['your Mac', 'Dev box'], steps: ['Touch your key.'] } },
+    { hosts: ['Dev box'], expiresAt: Date.UTC(2026, 10, 4, 16, 0), now: Date.UTC(2026, 10, 4, 12, 50), hint: 'run your login command' },
+    { hosts: ['Dev box', 'Build host', 'GPU box'], expiresAt: Date.UTC(2026, 10, 4, 16, 0), now: Date.UTC(2026, 10, 4, 15, 20) },
+    { hosts: ['Dev box', 'Build host'], expiresAt: Date.UTC(2026, 10, 10, 16, 0), now: Date.UTC(2026, 10, 10, 16, 5), expired: true, error: 'Permission denied (publickey).' },
+    { hosts: ['Dev box'], expiresAt: Date.UTC(2026, 10, 4, 16, 0), now: Date.UTC(2026, 10, 4, 12, 50), hint: 'run your login command', together: { run: 'login-all', on: 'your Mac', names: ['your Mac', 'Dev box'], steps: ['Touch your key.'] } },
   ],
   // ssh-cert-expiry-alert.ts archives it once a renewed certificate is in place, or its hosts left
   // Settings; a letter open again after that (an agent's turn on it) is settled here.

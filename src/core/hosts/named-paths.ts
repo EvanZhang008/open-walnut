@@ -1,8 +1,8 @@
 /**
- * The files a task names, and which host has them (2026-11-05: a review task whose brief
- * was a file on clouddev, `/home/me/.local/state/open-walnut/tasks/<id>/review-brief-codex.md`,
- * was placed by load on another Mac that had none of it, and its agent spent the start
- * looking for the brief). Placement (hosts/placement.ts) reads a task's text for absolute
+ * The files a task names, and which host has them. A task's brief can be a file on one host
+ * only (`/home/me/.local/state/open-walnut/tasks/<id>/brief.md`); placed by load alone, the
+ * work could land on a host without it, and its agent would spend the start looking for
+ * the brief. Placement (hosts/placement.ts) reads a task's text for absolute
  * paths, asks each host it weighs which of them exist there, and never sends the work to
  * a host that has fewer of them than another.
  *
@@ -35,7 +35,7 @@ const HOME_ONLY = /^(?:\/local)?\/(?:Users|home)\/[^/]+$/;
 /**
  * The absolute paths `text` names, in order, each once (trailing punctuation dropped),
  * at most `max` (12) of those `keep` takes. With `cwd`, a path relative to it (`./brief.md`,
- * `../notes/plan.md`) counts too, as the absolute path it names (review round 4, Sol).
+ * `../notes/plan.md`) counts too, as the absolute path it names.
  */
 export function namedPaths(text: string, keep: (p: string) => boolean = () => true, opts: { cwd?: string; max?: number } = {}): string[] {
   const max = opts.max ?? MAX_PATHS;
@@ -50,7 +50,7 @@ export function namedPaths(text: string, keep: (p: string) => boolean = () => tr
   // rest of the text is read with the quotes blanked out.
   const base = opts.cwd?.replace(/\/+$/, '');
   const rest = text.replace(QUOTED_RE, (q: string, _quote: string, inner: string) => {
-    // A relative one is whole too, as the absolute path it names with `cwd` (review round 6, Sol).
+    // A relative one is whole too, as the absolute path it names with `cwd`.
     if (inner.startsWith('.')) {
       const rel = parsePathRef(inner.replace(/[.,=!]+$/, '')).path;
       if (base && !/^\.\.?\/?$/.test(rel)) add(path.posix.normalize(`${base}/${rel}`));
@@ -96,9 +96,9 @@ export function isTaskDirPath(p: string): boolean {
  * A file the work reads (a brief, a plan, notes, data, a picture) rather than a place or a
  * program: a task directory's file, or a document's or data file's name outside the system's own
  * folders. The host a start would use must have these, so one it lacks takes the work to a host
- * that has them (hosts/placement.ts; review round 5: "/srv/projects/<repo>/docs/plan.md" only on
- * clouddev). An app ("/Applications/Walnut.app"), a folder or source code never does (review
- * round 1): the repository's own check covers code.
+ * that has them (hosts/placement.ts), as when "/srv/projects/<repo>/docs/plan.md" is only on
+ * box-one. An app ("/Applications/Walnut.app"), a folder or source code never does:
+ * the repository's own check covers code.
  */
 export function isWorkFile(p: string): boolean {
   if (isTaskDirPath(p)) return true;

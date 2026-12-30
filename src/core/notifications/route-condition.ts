@@ -36,8 +36,8 @@
  * `mark-read` all fail every branch (letters outside hex, too short, no `%`).
  *
  * The short-id shapes were left out at first (a mixed slug "carries route
- * meaning"), and the live feed showed the cost: `PATCH /api/tasks/mu0s3x7c-cbd8
- * → 507` and `GET /api/v1/human-inbox/lt-mumtlrw4-9c39f4 → 503` were one card
+ * meaning"), and the live feed showed the cost: `PATCH /api/tasks/mab106cd-a106
+ * → 507` and `GET /api/v1/human-inbox/lt-aaaaaaaaaaa0088 → 503` were one card
  * PER ENTITY, each keyed to a URL nobody requests twice, so none ever retired.
  */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -86,7 +86,7 @@ export function routeRecoveryKey(method: string, url: string): string {
  * A stored recovery key in TODAY's normalization. The id rules above grow (a
  * Walnut task id, an inbox id, a percent-encoded mail id each joined later), and
  * a card written under the older rules carries a key no current response can
- * produce (`route:PATCH /api/tasks/mu0s3x7c-cbd8` vs `route:PATCH /api/tasks/:id`),
+ * produce (`route:PATCH /api/tasks/mab106cd-a106` vs `route:PATCH /api/tasks/:id`),
  * so it could never retire. Matching through this function lets the current
  * signal reach it. Non-route keys and malformed ones come back unchanged;
  * `:id` is not an id segment, so a canonical key is a fixed point.

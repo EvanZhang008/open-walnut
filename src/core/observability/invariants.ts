@@ -18,7 +18,7 @@ import type { InvariantRule, InvariantViolation, TurnEvent } from './types.js';
  */
 export const INVARIANT_RULES: InvariantRule[] = [
   {
-    // The exact bug from 2026-06-04 session 1fc886da: CLI emitted result/success
+    // The exact bug from 2026-06-04: the CLI emitted result/success
     // but the last assistant message had stop_reason=null → the stream was cut
     // mid-message yet reported as a clean success. Team turns legitimately emit
     // intermediate results, so they're excluded.

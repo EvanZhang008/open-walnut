@@ -2,10 +2,9 @@
  * Rotate one host's cloud bridge machine token (`host_bridge_token_rotate`, POST
  * /api/v1/hosts/:host/bridge-token/rotate): the companion forgets the old `bridge-<alias>` token
  * and this Walnut mints a new one, which it pushes only to its own links to that host's daemon.
- * A daemon that is not ours but holds a copy of the old token (2026-11-29: another person's
- * Walnut service on a shared machine kept our bridge config, and the two daemons took the bridge
- * from each other every 1.5 s) is then refused (401) at its next dial and backs off; nothing runs
- * on that machine.
+ * A daemon that is not ours but holds a copy of the old token (two daemons that dial with one
+ * token keep taking the bridge from each other) is then refused (401) at its next dial and backs
+ * off; nothing runs on that machine.
  *
  * Not a ban: the host stays allowed (revoked-hosts.ts), its door key and every other name's token
  * are untouched. The credential step itself is integrations/cloud-bridge-config.ts

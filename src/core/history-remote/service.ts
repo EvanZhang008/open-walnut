@@ -2,8 +2,8 @@
  * The remote history tier on the primary (src/providers/transcript-offload.ts holds the file
  * work and its rules). Only this server holds the bucket's credentials, so it runs the tier
  * for its OWN machine's Claude Code history, next to the files: a remote host's history
- * never leaves it (a work machine's transcripts are not the user's to send to his own
- * bucket). It also fetches back: in this process directly (setRemoteFetcher), and for its
+ * never leaves it (each host's transcripts stay under that host's control, so they are not
+ * copied to this bucket). It also fetches back: in this process directly (setRemoteFetcher), and for its
  * local daemon through the `history.fetch` capability (capability-router.ts). A read of a
  * file only the bucket holds restores nothing: its bytes come into memory (setRemoteReader,
  * capability `history.read`).
@@ -136,7 +136,7 @@ const STATUS_FRESH_MS = 60_000
 const tierCount: { last?: TierCounts & { at: number }; running?: Promise<TierCounts> } = {}
 
 /**
- * The tier's counts read every manifest of this machine's history (tens of thousands), which
+ * The tier's counts read every manifest of this machine's history (there can be many), which
  * takes longer than a route may hang. One scan runs at a time; the route waits STATUS_WAIT_MS
  * for it, else answers the last count (or none yet) with `counting`, and the scan goes on.
  */

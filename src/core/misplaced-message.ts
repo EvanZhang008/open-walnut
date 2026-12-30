@@ -1,16 +1,11 @@
 /**
  * A message of the user's that belongs to another task is forwarded by the task that got it.
  *
- * 2026-11-09 (the org reflection): a complaint reached the wrong task and was then flagged as
- * misdirected, and that task told the user to send it to the voice task himself; the charter then said to
- * forward a message the user SAYS reached the wrong chat. 2026-12-01 (the org reflection): a task asked
- * the user to save a utility account's password in Walnut Passwords; five minutes later the address, the
- * password and the utility's name arrived in the main-CI task instead, with no mention of a wrong chat.
- * That task asked whether to ignore it or which task it was for, its VP told it to ignore it and told the
- * user there was no need to paste it again, and the asking task was still asking for the same four hours
- * later. A message that names
- * another task or its subject, or answers a question another task has open, is that task's even when he
- * says nothing about it; only a message no task fits is asked about. A secret is never copied into another
+ * The user should never have to resend a message, and a message that is ignored where it landed leaves the
+ * task that needs it waiting. Forwarding only what the user SAYS reached the wrong chat is not enough: an
+ * answer to one task can arrive in another with no mention of a wrong chat. A message that names another
+ * task or its subject, or answers a question another task has open, is that task's even when the user says
+ * nothing about it; only a message no task fits is asked about. A secret is never copied into another
  * chat: the owner is told where it is and reads it there (task_history), then saves it itself.
  *
  * Every reader, one rule: the charter bullet every task, lead and Main gets (team-charter.ts), and so the

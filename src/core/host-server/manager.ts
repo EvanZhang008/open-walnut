@@ -1479,8 +1479,9 @@ export function createHostServerManager(deps: ManagerDeps) {
   function followerFact(hostKey: string): FollowerFact {
     // Another name of a daemon reaches the same machine, whose follower its keeper sets up: the
     // machine's mode is one decision, read from the keeper's follower, never from this row's own
-    // "another name" view (2026-11-24: newdev, a name of clouddev, read "none" and asked the machine
-    // clouddev runs as one service to go back to two programs, and Walnut Health counted it).
+    // "another name" view: with box-two a second name of box-one, that view reads "none", which would
+    // ask a machine box-one runs as one service to go back to two programs, and Walnut Health would
+    // count it.
     const keeper = keeperOf.get(hostKey)
     return ownFollowerFact(keeper && keeper !== hostKey ? keeper : hostKey)
   }

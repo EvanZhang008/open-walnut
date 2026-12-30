@@ -3,7 +3,7 @@
  * (`ssh -G <alias>`: the config as ssh resolves it, Include and Match included), never from a
  * parse of our own. First-run setup's walkthrough names it in its commands (ssh-copy-id -i,
  * ssh-add, cat ...pub), so a host whose Host block names its own IdentityFile gets that key, not
- * the default one (2026-11-11 review: `ssh-copy-id lab-mac` copied a key the host never offers).
+ * the default one (a plain `ssh-copy-id box-one` can copy a key ssh never offers to that host).
  *
  * Async with a deadline (a route calls it); any failure answers null and the walkthrough keeps
  * its default commands.

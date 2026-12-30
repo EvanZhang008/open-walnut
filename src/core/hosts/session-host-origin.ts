@@ -1,8 +1,8 @@
 /**
  * Whether a call that came in from `origin` comes from host `host`: the same alias, or another
  * alias of the same daemon process (daemon-connection.ts oneDaemon), whose link the daemon may relay
- * a session's call over (2026-11-16: clouddev and newdev are one box and one daemon; a clouddev
- * session's calls came in over newdev's link and lost their task). Every check of a host against a
+ * a session's call over (when box-one and box-two name one machine with one daemon, a box-one
+ * session's call can come in over box-two's link and must keep its task). Every check of a host against a
  * call's origin goes through here (tests/core/session-host-origin-ratchet.test.ts): the session's
  * identity (approvals-v1.ts requesterOf), where a session may arm a check (check-host-policy.ts),
  * and whose check a relayed trigger call is (trigger-caller.ts, through oneHost).

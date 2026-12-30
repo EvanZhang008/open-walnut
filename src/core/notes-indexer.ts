@@ -123,16 +123,16 @@ function firstH1(body: string): string | null {
 /**
  * All section headings (## and deeper — the H1 is already the title), newline-
  * joined for the heading search leg. Author-written section labels are the only
- * findable handle for grab-bag notes ("Gov document" holding an `## SIN` section)
+ * findable handle for grab-bag notes ("Garden notes" holding a `## Seeds` section)
  * whose title/body would otherwise never surface them. Fenced code is stripped
  * so a `# comment` inside a code block isn't a heading.
  */
 function sectionHeadings(body: string): string {
   const noCode = body.replace(/```[\s\S]*?```/g, '')
   const out: string[] = []
-  // Each line = the heading's ancestor path, " > "-joined ("Eye > prescription"
-  // for an `### prescription` under `## Eye`): a query naming the section the
-  // way a human remembers it ("eye prescription") spans levels, and the leaf
+  // Each line = the heading's ancestor path, " > "-joined ("Shed > paint"
+  // for a `### paint` under `## Shed`): a query naming the section the
+  // way a human remembers it ("shed paint") spans levels, and the leaf
   // alone is often a one-word label that matches nothing.
   const stack: Array<{ level: number; text: string }> = []
   for (const m of noCode.matchAll(/^(#{2,6})\s+(.+)$/gm)) {

@@ -6,7 +6,7 @@
  * category above the project. With Project as the only grouping layer every
  * reader now passes a single segment, so the on-disk tree has to be flattened
  * once — otherwise every `getProjectMemory('walnut')` misses the real content
- * that still lives under `passion/walnut/`.
+ * that still lives under `<category>/walnut/`.
  *
  * Deliberately narrow scope:
  *  - Only TWO-level dirs that DIRECTLY contain a MEMORY.md are moved. A
@@ -148,7 +148,7 @@ async function drainDir(from: string, to: string): Promise<void> {
 export async function migrateProjectMemoryDirs(): Promise<MemoryDirMigrationResult> {
   const result: MemoryDirMigrationResult = { ran: false, moved: 0, merged: 0 };
   try {
-    // A missing tree is the common case post-2026-07 (init.ts stopped creating
+    // A missing tree is the common case (init.ts does not create
     // it). Don't materialize the dir just to drop a marker in it.
     if (!fs.existsSync(PROJECTS_MEMORY_DIR)) return result;
     if (fs.existsSync(MEMORY_DIR_MIGRATION_MARKER)) return result;

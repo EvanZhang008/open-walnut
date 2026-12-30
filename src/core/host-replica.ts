@@ -392,11 +392,11 @@ const lastManifest = new Map<string, string>()
 const sentManifest = new Map<string, { id: string; entries: Map<string, ReplicaEntry> }>()
 
 // ── The manifests the hosts took, across this server's restarts ──
-// A deploy restarts the server about every quarter hour on a busy day, and each restart
-// sent every host its whole notes list again (2026-11-17: 6,646 entries to nine hosts at
-// 09:27, 09:41 and 09:54, 97 s a round to newdev). The hosts' daemons keep the manifest they
-// took while they run, so the leader keeps it too: one file per manifest id (hosts with the
-// same list share it) and an index of which id each host and kind took.
+// Without this, each server restart (every deploy is one) sends every host its whole notes
+// list again, which is slow for a long list, many hosts or a slow link. The hosts' daemons
+// keep the manifest they took while they run, so the leader keeps it too: one file per
+// manifest id (hosts with the same list share it) and an index of which id each host and
+// kind took.
 const takenDir = (): string => path.join(WALNUT_HOME, 'cache', 'host-replica')
 const TAKEN_INDEX = 'taken.json'
 const takenOnDisk = new Map<string, string>()

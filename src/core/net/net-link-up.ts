@@ -5,9 +5,9 @@
  *
  * Up means a path (direct or through a relay) and, from walnut-net 0.3.3 (protocol 4), `live`:
  * the connection heard its peer within its quiet bound (native/walnut-net/src/liveness.rs). A
- * connection QUIC still holds open reads as up for its whole 30 s idle timeout otherwise; on
- * 2026-12-11 a dead one read as linked for about 30 s three times on a shuttle's Wi-Fi. An older
- * walnut-net says no `live`: its links are judged by their path alone, as before.
+ * connection QUIC still holds open reads as up for its whole 30 s idle timeout otherwise, so on an
+ * unstable network a dead one would read as linked until that timeout ends. An older walnut-net
+ * says no `live`: its links are judged by their path alone.
  */
 export function netLinkUp(link: unknown): boolean {
   return netLinkHasPath(link) && (link as { live?: unknown }).live !== false

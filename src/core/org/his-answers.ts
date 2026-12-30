@@ -9,8 +9,8 @@
  *  - one the card asked again after it, in the same words or under the same id (a reworded question keeps its id): he never
  *    saw that one, and a stale answer must not stand for it;
  *  - one its task asks him anew somewhere else and still waits for (asksAnew, over the task's other cards and its report):
- *    what he chose is void until he answers that one (2026-12-26: he picked a hose, it burst, the task asked again with a
- *    reason on a second card, and another task was told to act on the burst one);
+ *    what he chose is void until he answers that one (a choice can stop being valid, and the task then asks again with a
+ *    reason on a second card: no other task may be told to act on the void choice);
  *  - words of his that end as a question: he asked back;
  *  - what another task answered for him, a session filed as his words, or he took back or never sent (hisOwnMessage).
  *
@@ -55,7 +55,7 @@ export interface AnsweredAsk {
 /**
  * What he answered, and nothing else: his words as he wrote them, without the frame a card's answer is sent in (`Answer to
  * "<question>": <words>`), or the choice alone where he wrote no more than that. A choice with words of his under it is told with
- * them (2026-12-27: "Yes", and under it "but only after the hedge is cut", was told as "Yes. Act on it"). Pure.
+ * them, since they may limit it ("Yes", and under it "but only once the shelf labels are printed", is no plain "Yes"). Pure.
  */
 export function hisChoice({ ask, pick, chose, acked }: Pick<AnsweredAsk, 'ask' | 'pick' | 'chose' | 'acked'>): string {
   if (acked) return DECISION_ACK_TEXT;

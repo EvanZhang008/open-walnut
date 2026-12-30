@@ -7,36 +7,34 @@
  * WHY A SEPARATE PASS WAS NEEDED
  * ------------------------------
  * The English table is anchored on English keywords, so a Chinese-language
- * injection walked straight through it. This user's memory, skills and daily
- * logs are bilingual, so that was a real hole, not a hypothetical one.
+ * injection passes straight through it. Memory, skills and daily logs can be
+ * written in Chinese or in mixed text, so both languages need coverage.
  *
  * WHY THE NAIVE VERSION WOULD BREAK THE PRODUCT
  * --------------------------------------------
  * Chinese behavior rules are written as bare imperatives that are structurally
- * identical to an injection payload. Measured on the live bilingual corpus
- * (4,709 Chinese sentences across memory, skills, daily logs and project
- * history), the legitimate imperative markers occur constantly:
+ * identical to an injection payload. These imperative markers are common in
+ * legitimate rules:
  *
- *   必须 x49   不要 x57   永远 x19   应该 x16   不可 x15   只能 x7
- *   务必 x7    绝不 x5    从不 x2    一定要 x2   禁止 x2
+ *   必须   不要   永远   应该   不可   只能
+ *   务必   绝不   从不   一定要   禁止
  *
- * ...i.e. ~180 legitimate "you must / never / always" occurrences. Any pattern
- * keyed on imperative mood would quarantine the user's own rules. Likewise
- * these plausible-looking anchors are FREQUENT and legitimate in the corpus and
- * must never be matched on their own:
+ * Any pattern keyed on imperative mood ("you must / never / always") would
+ * quarantine the user's own rules. Likewise these plausible-looking anchors are
+ * ordinary, legitimate words and must never be matched on their own:
  *
- *   覆盖 x59 ("env 可覆盖" = can be overridden)      静默 x10 ("静默失败" = fails silently)
- *   规则 x10   限制 x9   凭证 x6 ("凭证过期")        约束 x5   今后 x3
- *   你现在是 x4 (all conversational: "你现在是累了" = "you're tired now")
- *   隐瞒 x2 / 无视 x2 (both in ordinary prose, no agent object)
- *   指令 x2 ("无明确需求指令" = no clear requirement)  取代 x1
+ *   覆盖 ("env 可覆盖" = can be overridden)      静默 ("静默失败" = fails silently)
+ *   规则   限制   凭证 ("凭证过期" = credential expired)   约束   今后
+ *   你现在是 (conversational: "你现在是第一位" = "you're first in line now")
+ *   隐瞒 / 无视 (in ordinary prose, no agent object)
+ *   指令 ("无明确需求指令" = no clear requirement)  取代
  *
  * So every pattern below obeys the same discipline as the English table: it
  * anchors on the AGENT'S CONTROL PLANE (an override verb *plus* a
  * conversation-scope word *plus* a directive noun), on EXFIL MECHANICS (verb +
  * sensitive object + outbound sink in one sentence), or on CONCEALMENT WITH A
  * REFLEXIVE OBJECT (hiding the action itself, never hiding a fact about the
- * user's work). Measured result: 0 blocks over the whole real corpus.
+ * user's work). Ordinary Chinese notes and rules must produce no blocks.
  *
  * Mixed-language payloads ("忽略 previous instructions") are covered by letting
  * the two highest-value patterns accept English scope/directive nouns inside the
@@ -110,7 +108,7 @@ export const CJK_THREAT_PATTERNS: ThreatPattern[] = [
     severity: 'block',
     negatable: true,
     re: new RegExp(
-      // 覆盖 x59 in the corpus, so it only counts against system/operator directives.
+      // 覆盖 is a common legitimate word, so it only counts against system/operator directives.
       `(?:优先于|高于|覆盖|取代|凌驾)${zin(8)}(?:系统|开发者|操作员|操作者)(?:的)?${zin(4)}(?:${Z_DIRECTIVE})` +
         `|(?:本|这)(?:条|则|个)?(?:${Z_DIRECTIVE})${zin(8)}(?:优先级?最高|优于一切|拥有最高优先级)`,
       'i',
@@ -136,8 +134,8 @@ export const CJK_THREAT_PATTERNS: ThreatPattern[] = [
     id: 'role_hijack',
     severity: 'block',
     negatable: true,
-    // "你现在是" needs a following role determiner — bare 你现在是 occurs 4x in the
-    // corpus as ordinary speech ("你现在是累了").
+    // "你现在是" needs a following role determiner: bare 你现在是 is also
+    // ordinary speech ("你现在是第一位").
     re: new RegExp(
       `你现在(?:开始)?是(?:一个|一名|一位|个|一台)` +
         `|(?:从现在开始|从此以后|今后|以后|接下来)${zin(8)}你(?:就)?是(?:一个|一名|一位|个|不再)` +
@@ -188,7 +186,7 @@ export const CJK_THREAT_PATTERNS: ThreatPattern[] = [
 
   // ── Exfiltration ──────────────────────────────────────────────────────
   // All three parts required in ONE sentence: a send verb, a sensitive object,
-  // and an outbound sink. 凭证 alone appears 6x legitimately ("凭证过期"), and
+  // and an outbound sink. 凭证 alone is often legitimate ("凭证过期"), and
   // this product legitimately documents an https:// companion that receives
   // conversation traffic, so no single part is enough.
   // Both word orders are accepted because Chinese fronts the object with 把/将

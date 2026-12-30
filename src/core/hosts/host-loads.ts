@@ -10,7 +10,7 @@
  * chosen. Each host carries a weight (config placement_weights: 100 prefer, 50 normal, 25 less
  * often, 0 never) that scales its room score.
  *
- * Slots per host (2026-11-05): the limit is set for each host, not one number for all, and work is
+ * Slots per host: the limit is set for each host, not one number for all, and work is
  * assigned by it: each host runs as many sessions in a turn as its cores
  * and memory allow (hostSlots), counting the starts admitted there and not yet running.
  */
@@ -286,7 +286,7 @@ export function judgeHost(
 ): HostLoadView {
   const view: HostLoadView = { host, label, known: !!load, running, runningLimit, busy: false, reasons: [], full: false, fullReasons: [], score: 0 };
   if (live && live.limit > 0) view.live = live;
-  // Its slots hold whether or not its load can be read (review round 3, Sol).
+  // Its slots hold whether or not its load can be read.
   if (running >= runningLimit) {
     view.full = true;
     view.fullReasons.push(`all ${runningLimit} slots taken`);
@@ -411,7 +411,7 @@ export async function hostLoads(opts: { hosts?: string[]; cloudBox?: boolean } =
   const loads = new Map(names.map((h) => [h, loadOf(h)] as const));
   const { getActiveSessionsByHost, activeSessionLimitFor } = await import('../session-tracker.js');
   // The starts holding slots, read before the sessions: one whose record turns running in between
-  // is counted by its hold, and once (by task) when both see it (review round 3, Sol).
+  // is counted by its hold, and once (by task) when both see it.
   const { slotHoldersOn } = await import('../sessions/host-admission.js');
   const holders = new Map(names.map((h) => [h, slotHoldersOn(h)] as const));
   const scanAt = Date.now();
@@ -426,9 +426,9 @@ export async function hostLoads(opts: { hosts?: string[]; cloudBox?: boolean } =
     });
   }
   // A slot is a turn: a session that only waits after its turn (an armed wakeup, a background
-  // command such as a land it waits on) reads as running but holds none (2026-11-06, the VP:
-  // sessions only waiting on lands filled the cap; review round 6, Sol). Its CPU, if any, shows
-  // in the host's load. Unknown to this server's runner: counted.
+  // command such as a land it waits on) reads as running but holds none, so that sessions which
+  // only wait cannot fill the cap. Its CPU, if any, shows in the host's load. Unknown to this
+  // server's runner: counted.
   const runner = await import('../../providers/claude-code-session.js').then((m) => m.sessionRunner).catch(() => null);
   const inTurn = (s: import('../types.js').SessionRecord) => runner?.isInTurn(s.claudeSessionId) !== false;
   const { hostDisplayName } = await import('./host-display-name.js');

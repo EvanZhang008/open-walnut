@@ -3,10 +3,9 @@
  * script) that meets the host's link on its way back waits for it within its own time, instead of
  * answering 503 host_offline on the first failed reconnect.
  *
- * 2026-12-14/15: after each of six wakes the Mac's link to a host network machine took 11 to 35 s to
- * come back, and host_exec calls from Mac sessions failed the moment one reconnect attempt failed
- * (17:34:15, 03:19:30, 03:19:52, 03:19:59, 06:29:25Z), well inside their own 15 s dial time; the link
- * was up a second or a few later.
+ * After this machine wakes, the link to a host can take tens of seconds to come back, and one reconnect
+ * attempt can fail shortly before the next succeeds. A call that failed with that one attempt would give
+ * up well inside its own 15 s dial time, although the link may be up moments later.
  *
  * The wait never dials: it joins the reconnect loop's attempt in flight, or waits for the one the loop
  * scheduled, and only a link that is up again is tried (the pool's fast path, no dial). So any number

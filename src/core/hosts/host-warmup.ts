@@ -29,9 +29,9 @@
  *     consecutive failure doubles its wait, capped at an hour; a success, a
  *     config edit or a human retry resets it. A host-network machine (`cheapDial`)
  *     costs no login to try, so it is tried every CHEAP_RESWEEP_MS, its wait capped
- *     at CHEAP_MAX_BACKOFF_MS: one that comes back on is linked within minutes
- *     (2026-11-16: home-pc came on at 08:05Z, and nothing dialled it again for
- *     minutes; offline since the night before, its wait had grown toward the hour).
+ *     at CHEAP_MAX_BACKOFF_MS: one that comes back on is linked within minutes,
+ *     even after a long time offline, when an uncapped wait would have grown
+ *     toward the hour.
  *   - WAITS FOR CREDENTIALS. An expired SSH certificate, a missing agent or an
  *     SSH proxy's expired login (CREDENTIAL_WAIT_KINDS) is fixed OUTSIDE Walnut,
  *     by a login command, so nobody comes back to click Retry. Those hosts are
@@ -84,9 +84,9 @@ export interface HostWarmupCandidate {
    * An SSH host whose ControlMaster a server process before this one left running
    * (ssh-control-master.ts): after a restart it is dialled first, with no startup delay
    * (sweep 'resume'), still one SSH host at a time (a deploy on connect uploads over fresh
-   * SSH connections). 2026-11-25: 129 restarts in 39 h each cut every host for 9 to 17 s,
-   * 7.5 s of it the server's own start and the rest each host waiting its turn behind the
-   * startup delay and the pace (newdev, last, 9 s after the server listened).
+   * SSH connections). A restart cuts every host for the server's own start; without this, each
+   * host would also wait its turn behind the startup delay and the pace, the last one
+   * longest.
    */
   masterReusable?: boolean
 }

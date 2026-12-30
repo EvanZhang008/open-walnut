@@ -1,19 +1,19 @@
 /**
  * The sign-ins the user owes now, as one card on the main agent's Threads (experiment
- * `letters_as_threads`; 2026-12-24: a warning letter lay unread for two nights in a row while he
- * worked in Walnut all evening, in his chats and his Threads, and both certificates ran out).
+ * `letters_as_threads`). A warning letter in the inbox is easy to miss for a user who works only in
+ * chats and Threads, and a certificate that is not renewed in time runs out.
  *
  * The card and the letters are one thing. The open sign-in letters say what is owed, whoever sent
  * them, and one function (syncSignInCard) makes the card match: opened with the first letter, one
  * line per machine for all of them, written again as machines join or leave and as the time passes,
- * and gone once no letter asks any more (every machine signed in again, or he closed the letter in
- * the inbox). A card he closes or acknowledges closes the letters it showed, once: a letter that
- * says something new after that, or that he brings back, asks again on the same card.
+ * and gone once no letter asks any more (every machine signed in again, or the user closed the letter
+ * in the inbox). A card the user closes or acknowledges closes the letters it showed, once: a letter
+ * that says something new after that, or that the user brings back, asks again on the same card.
  *
  * Everything is judged per letter (signInCardPlan): a letter's card has one id, so it is never
  * opened twice, and a card left from an earlier expiry never stands in the way of the next one. A
- * card he wrote on, or the main agent closed, is their talk: Walnut leaves it and its letter alone.
- * Until then its title, words, line and description are Walnut's, written over at each change (a description he wrote stays).
+ * card the user wrote on, or the main agent closed, is their talk: Walnut leaves it and its letter alone.
+ * Until then its title, words, line and description are Walnut's, written over at each change (a description the user wrote stays).
  * It buzzes nothing (org/threads-store.ts): the letter's own push did. Leader only.
  */
 import crypto from 'node:crypto';

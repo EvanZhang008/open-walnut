@@ -3,10 +3,9 @@
  * written from what the letter asks NOW. They say the time on the user's clock ("tonight at 9:33 PM"),
  * one step per machine, and that a sign-in ran out once it has.
  *
- * 2026-12-23: a letter about two machines was titled "(first runs out 2026-12-23 10:25 UTC)"; the
- * user's clock said 2:25 at night, the title still read as ahead after that, the second machine's
- * step was only in a later message, and the step was the config's English inside a Chinese sentence.
- * Nobody signed in, and four tasks could not push the next morning.
+ * A title with a UTC time is easy to misread on the user's clock, and it still reads as ahead once the
+ * time has passed. A step that is only in a later message is missed, and a step in the config's English
+ * does not fit inside a Chinese sentence. A missed sign-in leaves tasks unable to push.
  *
  * Relative words go stale, so sign-in-refresh.ts writes both again: when a machine joins or
  * leaves the letter, and on every certificate check (hosts/ssh-cert-expiry-alert.ts).
@@ -153,8 +152,7 @@ function standing(machines: readonly SignInMachine[], clock: LetterClock): { out
 
 /**
  * Only SSH certificates are asked. One often lasts shorter than the sign-in that made it, so the user is
- * asked again the next morning and may think last night's sign-in failed (2026-12-24: signed in at
- * 22:11, asked again at 7:11 for the 12 hour certificate).
+ * asked again while that sign-in is still good and may think it failed. The letter has to say why.
  */
 const certOnly = (machines: readonly SignInMachine[]): boolean => machines.every((m) => m.runsOut.length > 0 && m.runsOut.every((k) => k.kind === 'ssh-certificate'));
 

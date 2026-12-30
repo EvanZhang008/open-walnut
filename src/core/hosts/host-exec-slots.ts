@@ -3,26 +3,25 @@
  *
  * A run its caller marked `resumable` (it only waits or reads: a poll for a result elsewhere) takes
  * one of its caller's places for waits (MAX_WAITING_PER_TASK) and one of its host's
- * (MAX_WAITING_PER_HOST), never one for work: it uses next to nothing there while it waits. 2026-12-09:
- * clouddev's 8 places were held for an hour by lands and test runs from the Mac, two of them only
- * waiting for a land's result each, and 47 other calls were refused busy (they went over ssh
- * instead, so the cap shed no load at all) until the log-spike alarm rang.
+ * (MAX_WAITING_PER_HOST), never one for work: it uses next to nothing there while it waits. If waits
+ * took places for work, long runs and runs that only wait for a result could fill a host together,
+ * and every other call would be refused busy (and go over ssh instead, so the cap would shed no
+ * load at all).
  */
 
 /**
  * The places one caller may hold at once, on all hosts together. The caller is its task's sessions,
- * or one trigger's check acting for that task (placeOwner): 2026-12-12, the land link relay (a
- * trigger check of task mvovtlra-95b9 that carries the Mac's whole land queue to clouddev) and that
- * task's own session shared these 4, so its session's long scans and the queue's lands refused the
- * queue's short polls about 1,100 times in 13 hours (host.busy{cap=task,host=clouddev}).
+ * or one trigger's check acting for that task (placeOwner). The two are counted apart: a trigger
+ * check can carry a whole queue of work to a host, and if it shared these 4 with its task's own
+ * session, the session's long runs and the queue's own would refuse the queue's short polls
+ * (host.busy{cap=task}).
  */
 export const MAX_RUNNING_PER_TASK = 4
 /**
  * One caller's waits at once, on all hosts together, apart from its 4 for work: a wait never holds
- * nor waits for a place of a run that works. 2026-12-22: both shared the 4, and 65 of the 73 calls
- * refused at a caller's own cap in a day were that alone: the land relay's one-minute polls behind
- * its own four lands of 20 to 120 minutes, and tasks following four test runs refused a fifth
- * follower. No caller wanted more than 6 waits at once; 8 still bounds a loop that starts them.
+ * nor waits for a place of a run that works. If both shared the 4, a caller's short polls would be
+ * refused behind its own four long runs, and a task following four test runs would be refused a
+ * fifth follower. 8 leaves room for normal use and still bounds a loop that starts them.
  */
 export const MAX_WAITING_PER_TASK = 8
 export const MAX_RUNNING_PER_HOST = 8

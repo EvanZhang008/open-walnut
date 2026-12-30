@@ -17,8 +17,8 @@ export type LetterType = 'completion' | 'action_required' | 'review' | 'info';
 export type LetterArchiveReason = 'task_completed' | 'settled';
 
 /**
- * A decision letter closed without an answer, and why (2026-10-29: a "TestFlight upload blocked,
- * accept the agreement" letter still asked the user hours after its task had shipped three builds).
+ * A decision letter closed without an answer, and why. Without this record a letter would keep asking
+ * the user for a decision after its task has completed and the answer no longer matters.
  */
 export interface LetterSettled {
   /** One line the user reads: why nobody needs to answer it. */
@@ -292,10 +292,10 @@ export interface CredentialScope extends CredentialPart {
 
 /**
  * A sign-in ask: its own machine (the scope itself) and the other machines the same letter asks
- * the user to renew in one sign-in round (`also`). 2026-12-20: one letter asked for clouddev's
- * sign-in and, in its next line, for the Mac's certificate, while the Mac certificate letter came
- * beside it; every night the user read two letters for one sign-in. An open letter takes every
- * later ask about any machine it names (findCredentialLetter).
+ * the user to renew in one sign-in round (`also`). Without `also`, a letter that names a second
+ * machine in its text would not stop a separate letter for that machine, and one sign-in round
+ * would produce two letters. An open letter takes every later ask about any machine it names
+ * (findCredentialLetter).
  */
 export interface CredentialAsk extends CredentialScope {
   also?: CredentialScope[]

@@ -1,20 +1,20 @@
 /**
  * A remote host that stays down gets a fix task that investigates it, not a repeated request to
- * the person (until 2026-11-17 a Mac that was not connected kept asking for `walnut net status`
- * to be run by hand). Every minute each configured host whose problem is Walnut's to
+ * the person (who should not have to run `walnut net status` by hand for a host that is not
+ * connected). Every minute each configured host whose problem is Walnut's to
  * clear (audience.ts hostProblemNeedsYou: not a login of the person's) and that is not connected
  * reports 1 on the gauge `host.down{host=<alias>}`, else 0. The health monitor's built-in alarm
  * `host.down` reads it: after 30 minutes it dials the host again (auto-fix `host-reconnect`),
  * and when that does not hold it opens one fix task for that host (the engine's own rules,
  * `health_monitor.fix_tasks`). The brief carries the host's own words (`hostDownEvidence`).
  *
- * A laptop that cannot be reached at all is asleep or off, not a fault (2026-11-18 and 11-23: two
- * fix tasks each found the same remote MacBook asleep overnight, its Power Nap linking for a minute
- * every 20). So a remote host whose profile says laptop, that is not known always on (declared or
+ * A laptop that cannot be reached at all is asleep or off, not a fault: a fix task would find
+ * nothing to repair, and macOS Power Nap can link a sleeping machine briefly now and then.
+ * So a remote host whose profile says laptop, that is not known always on (declared or
  * measured), and whose failure is "no answer" (`MAY_SLEEP_KINDS`) never counts (`mayBeAsleep`).
- * A personal computer kept always on sleeps too (2026-12-05 and 12-13: a MacBook kept on, lid
- * closed on AC, woke every 15 min and linked by Power Nap for 2 to 10 min every 25 to 60 min;
- * each time a fix task found it asleep). Its own ledger tells a sleep from a lost link: the gap
+ * A personal computer declared or measured always on can sleep too: with the lid closed on AC,
+ * Power Nap wakes it periodically and links it for a few minutes, with longer silences between.
+ * Its own ledger tells a sleep from a lost link: the gap
  * before its last link reads `down` (the machine was not running), not `unlinked`. Such a machine
  * counts once silent for `SLEEP_CYCLE_MS` after a link that followed a sleep, or `FIRST_NAP_MS`
  * after one that did not (the lid just closed, or its link is what failed), counted from when this
@@ -45,9 +45,9 @@ type DownFields = Pick<HostStatus, 'connected' | 'phase' | 'kind' | 'lastKind' |
 /**
  * Is this host down for a reason Walnut, not the person, has to clear? `prev` is its status at
  * the last count when that count found it down: a dial that is still running (any phase but
- * connected or off) keeps it down, with that count's kind when the dial carries none. 2026-12-04:
- * home-pc, off its network for a day, was dialled every 3 minutes, each dial 30 s in `tunnel`;
- * a count that fell inside one read 0, and the alarm cleared while the PC was still away.
+ * connected or off) keeps it down, with that count's kind when the dial carries none.
+ * An unreachable host is dialled again and again, and each dial spends time in `tunnel`; without
+ * this, a count that falls inside a dial reads 0 and clears the alarm while the host is still down.
  */
 export function walnutHostDown(s: DownFields, prev?: DownFields | null): boolean {
   if (s.connected || s.discovered) return false

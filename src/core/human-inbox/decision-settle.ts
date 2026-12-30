@@ -1,9 +1,9 @@
 /**
  * A decision letter whose task no longer waits on the answer is settled, not left asking.
  *
- * 2026-10-29: "TestFlight upload blocked: accept the Apple agreement" (action_required) was still
- * unread and open hours after its task had completed and three more builds had shipped. The
- * "needs you" re-check covered the task's status, never its letters. Two rules, both here:
+ * An action_required letter ("Shed repaint blocked: pick a colour") must not stay unread and open
+ * after its task has completed. The "needs you" re-check of a task's status does not cover its
+ * letters by itself, so two rules do, both here:
  *
  *   - A task that COMPLETES settles its open decision letters (archived, reason `settled`, with a
  *     one-line reason the user reads), whoever completed it: a completed task waits on nothing.

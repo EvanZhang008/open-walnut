@@ -1,9 +1,9 @@
 /**
  * One machine is one host, by its daemon. Two aliases in Settings can reach ONE daemon process:
- * a row found in ~/.ssh/config (`newdev`, ssh) and the row the same machine joined the host
- * network as (`clouddev`, "New big clouddev"). 2026-11-20: the user saw that machine twice in the
- * host picker, and Usage & Costs counted it two and three times (every alias read the same
- * transcripts and stored each response under its own name: about 40% of one week was copies).
+ * a row found in ~/.ssh/config (`box-one`, ssh) and the row the same machine joined the host
+ * network as (`box-two`, "Workshop box"). Listed separately, that machine would show twice in the
+ * host picker, and Usage & Costs would count it once per alias (every alias reads the same
+ * transcripts and would store each response under its own name).
  *
  * Which aliases are one machine comes only from the daemon's own word, and only while each row
  * still connects where it did then, never a hostname or an address: the machine id each alias's

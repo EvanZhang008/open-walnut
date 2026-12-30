@@ -6,8 +6,7 @@
  * the whole pipeline by the ACP-dialect work) must exist in the persisted
  * canonical history shortly after the turn ends. A streamed-but-never-persisted
  * id is the "reply visible while streaming, gone when done" class
- * (inc-1783357192826) caught at the moment it happens instead of via a user
- * report hours later.
+ * caught at the moment it happens instead of via a later user report.
  *
  * Direction matters: we only check streamed ⊆ persisted. The reverse
  * (persisted id never streamed) is normal — replayed turns, mid-turn
@@ -106,10 +105,10 @@ export interface StreamedBlockLike {
  * Which streamed text ids, in stream order, persisted history can be asked about: every
  * main-lane text id except a reply the parser draws no row for by design.
  *
- * - A subagent's text: its transcript is a file of its own (0b253ffe).
+ * - A subagent's text: its transcript is a file of its own.
  * - A reply of only thread card lines (lib/card-only-reply.ts, the parser's own rule): its id is
  *   in the transcript but never a row, so checking it raised "lost" on every turn that ended on
- *   its card (2026-12-12: 65 warnings and 2 user alarms in two days, all in the transcript). A
+ *   its card, a false alarm because the reply is in the transcript. A
  *   reply that also called a tool is a row and stays checked (the buffer stamps a tool call with
  *   its message's msgId; one without would be skipped here, a missed check, never a false alarm).
  *   One with thinking is skipped even though the parser keeps a row for it when the thinking

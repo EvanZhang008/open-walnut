@@ -108,8 +108,8 @@ const memoryRows = new Map<string, LedgerEntry>();
  *
  * Each step runs in a background turn (core/background-turns.ts): a timer that came due while the
  * Mac slept fires at the wake with every other one, so after a wake the step waits for its turn,
- * and then reads ahead again (what it read before the sleep may be cold). 7 to 17 s after the wake
- * of 2026-12-15T06:29Z three batches held the loop 277, 251 and 22 ms, 1 to 2 ms of each on the CPU.
+ * and then reads ahead again (what it read before the sleep may be cold). Without this, a batch
+ * soon after a wake can hold the loop for hundreds of ms, nearly all of it waiting for the disk.
  */
 const PRUNE_EVERY_MS = 60 * 60 * 1000;
 /** How far past the TTL the oldest row is when a sweep begins. */

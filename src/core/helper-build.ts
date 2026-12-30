@@ -72,9 +72,9 @@
  * how every Mac app ships its helpers: Chrome carries five helper .apps plus
  * three bare binaries inside its bundle and the user only ever sees one icon).
  * Then no user needs Xcode Command Line Tools, there is no first-run compile, and
- * everyone gets an update-stable TCC identity. That is blocked on one thing: the
- * account currently holds only `DEVELOPMENT` certificates, and Developer ID is a
- * separate certificate the Account Holder must create. Local compile + sign stays
+ * everyone gets an update-stable TCC identity. It requires a Developer ID
+ * certificate: a `DEVELOPMENT` certificate is not enough for distribution, and
+ * Apple lets only an Account Holder create the former. Local compile + sign stays
  * as the fallback regardless, because a contributor without any certificate must
  * still be able to build and run everything.
  */

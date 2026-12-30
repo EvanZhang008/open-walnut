@@ -1,7 +1,7 @@
 /**
  * Letters Walnut once wrote and writes no more. An open one asks about something Walnut no longer
  * raises with the user, so the sweep (sweep.ts) settles it with the line below, without the user
- * having to close it (since 2026-11-02).
+ * having to close it.
  *
  * When a kind stops being sent, move it here: its old subject shape and the line the user reads.
  */
@@ -28,13 +28,13 @@ export function walnutSent(letter: LetterRecord): boolean {
 
 export const TRIGGER_STOPPED: RetiredLetterKind = {
   id: 'trigger-stopped',
-  retired: '2026-11-02: a failing trigger is told to the task it watches for, or that task\'s lead, never the user',
+  retired: 'A failing trigger is told to the task it watches for, or that task\'s lead, never the user',
   matches: (l) => walnutSent(l) && /^Trigger ".*" stopped after \d+ failed checks$/s.test(l.subject),
   settleReason: {
     en: 'Walnut no longer writes letters about triggers: a failing trigger is told to the task it watches for, or that task\'s lead.',
     zh: 'Walnut 不再为触发器给你写信：触发器出问题时，会告诉它负责的任务，或那个任务的 lead。',
   },
-  samples: ['Trigger "New replies arrived in the ask threads..." stopped after 5 failed checks'],
+  samples: ['Trigger "New seed lists arrived on the garden shelf..." stopped after 5 failed checks'],
 };
 
 const privateDataHoldReason = {

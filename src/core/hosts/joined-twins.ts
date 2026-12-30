@@ -1,9 +1,8 @@
 /**
  * A machine found in ~/.ssh/config that has joined the host network since: one machine, so
- * Remote Hosts lists it once. 2026-11-03: after studio-mac joined (row Studio-MacBook,
- * Connected), Remote Hosts still listed `studio-mac 10.20.30.40 · Not connected` from
- * ~/.ssh/config above it, and the user read the same machine twice, one of them not
- * connected, as a join that failed.
+ * Remote Hosts lists it once. Listing both the joined row (Connected) and the found row from
+ * ~/.ssh/config (`box-one 192.0.2.10 · Not connected`) shows the same machine twice, and the
+ * one that is not connected reads as a join that failed.
  *
  * Only the list leaves the found row out (GET /api/hosts/net names it, the Remote Hosts
  * editor skips it and still saves it): its sessions, its server and its settings are the
@@ -15,7 +14,7 @@
  *    IPv4 (the machines behind one home router share it), loopback or link-local, and never
  *    an address two machines reported;
  *  - or a name that is one joined machine's name, bare or with a local-network suffix
- *    (`studio-mac`, `studio-mac.local`, `.lan`, `.home`, `.localdomain`, `.home.arpa`),
+ *    (`box-one`, `box-one.local`, `.lan`, `.home`, `.localdomain`, `.home.arpa`),
  *    never a name under someone's domain: `dev.corp.example.com` is not the joined "dev".
  * Only a joined row that can be used counts: enabled, while the host network is on
  * (`net.enabled`). A user who turns it off, or disables the joined row, gets the found row
@@ -54,8 +53,8 @@ function namesOneMachine(ip: string): boolean {
 /**
  * Each alias that is another name of a machine the person uses, with that machine's alias: a
  * found row of a joined machine (below), and an alias whose daemon confirmed it is the same
- * process as another one's (daemon-twins.ts: `newdev` found in ~/.ssh/config and `clouddev` on
- * the host network are one daemon, so `newdev` reads as `clouddev`). One machine, one host.
+ * process as another one's (daemon-twins.ts: `box-two` found in ~/.ssh/config and `box-one` on
+ * the host network are one daemon, so `box-two` reads as `box-one`). One machine, one host.
  */
 export function joinedTwins(hosts: HostRows, net: unknown): Array<{ alias: string; joined: string }> {
   const to = new Map(foundJoinedTwins(hosts, net).map((t) => [t.alias, t.joined]))
@@ -73,8 +72,8 @@ export function joinedTwins(hosts: HostRows, net: unknown): Array<{ alias: strin
 /**
  * Only a found row of a joined machine read as that machine: for a call that names one host's
  * link (host_exec, host_copy). Another alias of one daemon reaches the same daemon over its own
- * link, so the name a call gives is kept (2026-11-20 review: with the host network off, newdev's
- * SSH link works and the host-network row does not).
+ * link, so the name a call gives is kept (with the host network off, the SSH link of `box-two`
+ * works and the host-network row does not).
  */
 export function foundTwinAliasOf(hosts: HostRows, net: unknown): <A extends string | null | undefined>(alias: A) => A | string {
   const to = new Map(foundJoinedTwins(hosts, net).map((t) => [t.alias, t.joined]))

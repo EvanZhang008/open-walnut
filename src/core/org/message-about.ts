@@ -169,7 +169,7 @@ export function envelopeFromTask(text: string): string | null {
 
 const SENDS = /\b(task_send|org_send)\b/;
 const CREATES = /\btask_create\b/;
-/** A task id's shape (`mvm0n3bu-6910`, or a synced task's UUID): org_send's `to` is usually a project or VP name. */
+/** A task id's shape (`mab116cd-a116`, or a synced task's UUID): org_send's `to` is usually a project or VP name. */
 const TASK_ID_SHAPE = /^(?:[0-9a-z]{6,12}-[0-9a-z]{3,8}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 
 /** The tasks a tool call sent to: a `walnut tools call task_send '{"task":"…"}'`, or org_send's `to` when it is a task id;

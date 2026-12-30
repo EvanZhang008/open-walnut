@@ -1,8 +1,8 @@
 /**
  * The load a start gate judges by: over its line, only the share our own processes hold
- * (2026-11-08: Walnut started no session on the Mac for an hour at a load near 98 on 14 cores,
- * mostly a music app and a security agent, with a third of the CPU idle; lane B and the test
- * gates had the same fault, tests/setup/cpu-idle.ts). Ours: a process that is, or descends from,
+ * (threads of unrelated programs can push the load far over the line while much of the CPU is
+ * idle, and a gate on the whole load would then start no session; lane B and the test gates
+ * follow the same rule, tests/setup/cpu-idle.ts). Ours: a process that is, or descends from,
  * Walnut, an agent CLI, bun, node, a test browser, Xcode's tools or a simulator
  * (HostLoad.ownThreads, read by the host's daemon). What other processes take of the CPU and of
  * memory still counts through each gate's CPU-busy and memory caps. With no share (Linux, a daemon

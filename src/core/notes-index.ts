@@ -36,7 +36,7 @@ export const NOTES_INDEX_PATH = path.join(WALNUT_HOME, 'notes-index.sqlite')
  * The attachment_text tables need no bump — SCHEMA_SQL's IF NOT EXISTS adds
  * them on open, and a rebuild clears notes/links/tags only (attachment_text
  * SURVIVES: OCR is expensive and its rows are keyed by content hash). */
-export const NOTES_INDEX_SCHEMA_VERSION = 3 // v3: headings lines carry ancestor paths ("Eye > prescription")
+export const NOTES_INDEX_SCHEMA_VERSION = 3 // v3: headings lines carry ancestor paths ("Shed > paint")
 
 export type LinkStatus = 'resolved' | 'unresolved' | 'ambiguous'
 
@@ -1158,21 +1158,21 @@ export interface StringHit {
    *   FOLDER-name match .88–.89 · section HEADING word match .87 · tag .86
    *   body FTS .50–.85 (by bm25) · title mid-token substr .30
    *   LIKE body fallback: CJK .50 · word .25 · mid-token .10
-   * Title mid-token substrings ("sin" in "Business") were 0.90 — above every
+   * Title mid-token substrings ("art" in "Starter") were 0.90 — above every
    * body band — so 3-letter queries drowned true hits under coincidences.
    */
   stringScore: number
   /**
    * Set when the hit was matched by its FOLDER path rather than by title/body
-   * (query "dairy" → every note under `Areas/Journal/Dairy/`). The route surfaces
+   * (query "seeds" → every note under `Areas/Garden/Seeds/`). The route surfaces
    * these grouped under the folder so the answer reads as "this folder" instead
    * of an undifferentiated list of date-named notes.
    */
   folderMatch?: string
-  /** Set when the hit matched a SECTION HEADING (`## SIN`) — shown in the UI row. */
+  /** Set when the hit matched a SECTION HEADING (`## RYE`) — shown in the UI row. */
   headingMatch?: string
   /** Set when the hit came from the fuzzy-corrected retry: the spelling that
-   *  actually appears in the note ("marina" for typed "marnia"). The snippet
+   *  actually appears in the note ("garden" for typed "gadren"). The snippet
    *  highlighter needs it — the TYPED tokens don't occur in this body. */
   correctedQuery?: string
   /** Note's last-modified ISO timestamp — feeds the recency tiebreak. */
@@ -1247,8 +1247,8 @@ const QUERY_STOPWORDS = new Set([
   'there', 'here', 'our', 'but', 'all', 'any', 'some', 'more', 'most', 'out',
   'off', 'per', 'via', 'does', 'did', 'done', 'get', 'got', 'its', 'his',
   'her', 'him', 'she', 'were', 'notes', 'note',
-  // Authoring chrome in agent/sentence phrasing ("full evaluation of tesla
-  // stock WRITTEN in august") — never note content, only breaks coverage.
+  // Authoring chrome in agent/sentence phrasing ("full evaluation of garden
+  // layout WRITTEN in august") — never note content, only breaks coverage.
   'written', 'wrote', 'created', 'updated', 'edited', 'saved',
 ])
 
@@ -1307,7 +1307,7 @@ function titleScore(title: string, q: string): number | null {
     return 0.3
   }
   // Multi-word query whose words are all in the title but not adjacent
-  // ("work datapoint" → title "Work Achievement Datapoints"). Each token must
+  // ("seed packet" → title "Seed Storage Packets"). Each token must
   // appear as a word-prefix; score just below a contiguous substring (.90) so a
   // title that holds every query word still outranks any body-only match.
   const tokens = ql.split(/\s+/).filter(Boolean)
@@ -1316,15 +1316,15 @@ function titleScore(title: string, q: string): number | null {
       new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(tok)}`, 'u').test(t),
     )
     if (allInTitle) return 0.88
-    // The QUERY covers the whole TITLE ("dna test results" ⊇ title "DNA
-    // Test"; "masters application resume" ⊇ "Resume-Application"): the user
+    // The QUERY covers the whole TITLE ("oven timer settings" ⊇ title "Oven
+    // Timer"; "library shelf labels" ⊇ "Labels-Shelf"): the user
     // typed the note's full name plus extra words. Stronger than any folder
     // membership (0.875-0.89), weaker than a word-boundary phrase hit (0.93).
     // ≥2 content words so a one-word title can't claim every query naming it.
     const titleWords = t.split(/[^\p{L}\p{N}]+/u)
       .filter((w) => w.length >= 3 && !QUERY_STOPWORDS.has(w))
     // Title-side abbreviation: an authored short label covered by a longer
-    // query token ("Gov document" found by "goverment document", "eval" by
+    // query token ("Lib document" found by "libary document", "eval" by
     // "evaluation"). Only valid HERE, where every other title word must also
     // be covered — as a general matcher it would let "app" claim "apple".
     const coversWord = (tok: string, w: string): boolean =>
@@ -1340,9 +1340,9 @@ function titleScore(title: string, q: string): number | null {
 
 /**
  * Title-band score across BOTH the display title and the filename basename,
- * whichever is stronger. A note whose FILE is literally `SIN number.md` must
- * rank as a title hit for "sin" even when its display title (first H1, e.g.
- * "Social Insurance Number Application Completed") never says "SIN" — users
+ * whichever is stronger. A note whose FILE is literally `RYE order.md` must
+ * rank as a title hit for "rye" even when its display title (first H1, e.g.
+ * "Bakery Flour Delivery Checklist") never says "RYE" — users
  * name files by what they'll search for; ignoring the basename threw that
  * signal away.
  */
@@ -1391,7 +1391,7 @@ export function fileNameWords(base: string): string {
 /**
  * Word-boundary match against the note's SECTION HEADINGS (newline-joined
  * `##`+ lines captured at reconcile time). Sits between the folder bands
- * (.88–.89) and the best body-FTS band (.85): `## SIN` is a deliberate,
+ * (.88–.89) and the best body-FTS band (.85): `## RYE` is a deliberate,
  * author-written label — stronger evidence than any body mention, weaker than
  * the note being titled/named that. Returns the matched heading for the UI.
  */
@@ -1400,7 +1400,7 @@ function headingScore(headings: string, q: string, title = ''): { band: number; 
   const ql = q.toLowerCase().trim()
   if (!ql) return null
   const cjk = hasCjk(ql)
-  // Lines are ancestor paths ("Eye > prescription"); headingMatch must be the
+  // Lines are ancestor paths ("Shed > paint"); headingMatch must be the
   // LEAF — it anchors the snippet to the section's own text in the body.
   const leaf = (h: string): string => h.split(' > ').pop() ?? h
   for (const h of headings.split('\n')) {
@@ -1410,9 +1410,9 @@ function headingScore(headings: string, q: string, title = ''): { band: number; 
     }
   }
   // Token-wise across one path line, with the note TITLE as the virtual root
-  // (the title IS the H1): "goals review log" names the `## Review log`
-  // section of GOALS.md; "eye prescription" a `### prescription` under
-  // `## Eye`. No single heading holds the phrase, the composed path does.
+  // (the title IS the H1): "garden watering log" names the `## Watering log`
+  // section of GARDEN.md; "shed paint" a `### paint` under
+  // `## Shed`. No single heading holds the phrase, the composed path does.
   // Slightly under the whole-phrase band so an exact heading still wins.
   const toks = contentTokens(ql)
   if (toks.length >= 2) {
@@ -1883,14 +1883,14 @@ function stringLegs(q: string, limit: number, options: StringSearchOptions, all:
   // Name-first leg: pull notes whose TITLE or FILENAME matches, scored by
   // nameScore, BEFORE the FTS body leg. The FTS leg is `ORDER BY bm25 LIMIT n` —
   // ranked purely by body relevance — so a note with a perfect title but a
-  // short/sparse body (e.g. a 300-byte "Achievement.md") would get a weak bm25
+  // short/sparse body (e.g. a tiny "Planting.md") would get a weak bm25
   // and be truncated out of the window entirely, never reaching the JS re-rank.
   // Capturing name matches up front guarantees they're in the result set and
   // rank at their title band. Matching `path` catches basename-only hits
-  // (file `SIN number.md` whose display title never says "SIN").
+  // (file `RYE order.md` whose display title never says "RYE").
   const titleLike = `%${q.replace(/[\\%_]/g, (m) => '\\' + m)}%`
-  // Prefetch on EVERY content token, not just the first — "my daily rhythm"
-  // must pull the note titled "RHYTHM" into the candidate set even though the
+  // Prefetch on EVERY content token, not just the first — "my garden planner"
+  // must pull the note titled "PLANNER" into the candidate set even though the
   // full phrase and the first word both miss it. Function words are skipped
   // ('%my%' would pull 60 arbitrary rows); ≤4 tokens keeps the OR bounded.
   const prefetchToks = contentTokens(q).slice(0, 4)
@@ -1900,10 +1900,10 @@ function stringLegs(q: string, limit: number, options: StringSearchOptions, all:
   }
   const tokLikes = prefetchToks.map((t) => `%${t.replace(/[\\%_]/g, (m) => '\\' + m)}%`)
   // limit*6 window: the OR over tokens returns rows in table order, and a
-  // common title word ("resume") can fill a small window with one folder's
+  // common title word ("seeds") can fill a small window with one folder's
   // files before the note the query actually names is even scanned. Each
-  // token probes the PATH too — a note whose display title is unrelated (a
-  // resume's H1 is the person's name) is still named by its FILENAME.
+  // token probes the PATH too: a note whose display title is unrelated (a
+  // seed list whose H1 is just "Spring") is still named by its FILENAME.
   const titleRows = all(`SELECT id, path, title, body, modified FROM notes
        WHERE (title LIKE ? ESCAPE '\\' OR path LIKE ? ESCAPE '\\'${" OR title LIKE ? ESCAPE '\\' OR path LIKE ? ESCAPE '\\'".repeat(tokLikes.length)})${excl.sql}
        LIMIT ?`, [titleLike, titleLike, ...tokLikes.flatMap((t) => [t, t]), ...excl.params, limit * 6]) as RawHit[]
@@ -1917,7 +1917,7 @@ function stringLegs(q: string, limit: number, options: StringSearchOptions, all:
   for (const r of titleRows) {
     let band = nameScore(r.title, r.path, q)
     // Partial-title band: a multi-word query where SOME content token is a
-    // real title/filename word ("my daily rhythm" → note titled "RHYTHM")
+    // real title/filename word ("my garden planner" → note titled "PLANNER")
     // still names the note — full-phrase and all-words-in-title failed, but
     // one deliberate title word beats any body-only match. Graded so a title
     // that IS the token (0.858) outranks one merely containing it (0.855);
@@ -1934,11 +1934,11 @@ function stringLegs(q: string, limit: number, options: StringSearchOptions, all:
         // Supported = every OTHER content token also appears somewhere in the
         // note. One title word + the rest of the query present is a real name
         // hit; one title word alone ("gap" naming an unrelated note for query
-        // "insurence gap") is a coincidence and must rank under the corrected/
+        // "watring gap") is a coincidence and must rank under the corrected/
         // relaxed full-evidence bands.
         const hay = `${r.title}\n${r.path}\n${r.body}`.toLowerCase()
         // A month NAME in the query supports against the month NUMBER in a
-        // dated filename ("written in august" / "四月 日记" ⇒ …-2026-08.md).
+        // dated filename ("written in august" / "四月 种子" ⇒ …-2026-08.md).
         const monthNum = (tok: string): string | undefined => ({
           january: '1', february: '2', march: '3', april: '4', june: '6', july: '7',
           august: '8', september: '9', october: '10', november: '11', december: '12',
@@ -1951,14 +1951,14 @@ function stringLegs(q: string, limit: number, options: StringSearchOptions, all:
           return m !== undefined && new RegExp(`[-_./ ]0?${m}(?=\\D|$)`).test(hay)
         }
         // Long sentence queries tolerate ONE unsupported word: "full
-        // evaluation of tesla stock written in august" names a note that
-        // never says "stock". Short queries keep the strict rule — with two
-        // tokens, one miss IS the "insurence gap" coincidence.
+        // evaluation of garden layout written in august" names a note that
+        // never says "layout". Short queries keep the strict rule — with two
+        // tokens, one miss IS the "watring gap" coincidence.
         const misses = qContentTokens
           .filter((tok) => tok !== bestTokWord && !tokSupported(tok)).length
         const supported = misses === 0 || (qContentTokens.length >= 5 && misses === 1)
         // Separate caps: unsupported 0.75s are the flood risk, and counting
-        // them against the shared cap let 8 table-order-earlier "stock" rows
+        // them against the shared cap let 8 table-order-earlier "layout" rows
         // starve the one real supported name hit scanned after them.
         if (supported) {
           band = bestTok >= 0.96 ? 0.858 : bestTok >= 0.93 ? 0.856 : 0.855
@@ -1981,10 +1981,10 @@ function stringLegs(q: string, limit: number, options: StringSearchOptions, all:
   }
 
   // Heading leg: notes whose SECTION HEADINGS contain the query as a word
-  // ("## SIN" in a grab-bag "Gov document" note). An author-written label —
+  // ("## RYE" in a grab-bag "Lib document" note). An author-written label —
   // outranks any body mention (band .87), sits below name/folder bands.
   // Whole-phrase prefetch, plus a per-token AND prefetch for the cross-level
-  // case ("eye prescription" = `### prescription` under `## Eye`): the phrase
+  // case ("shed paint" = `### paint` under `## Shed`): the phrase
   // never appears contiguously, but every token does — headingScore then
   // verifies the tokens land in ONE ancestor-path line.
   const headingToks = contentTokens(q)
@@ -2024,12 +2024,12 @@ function stringLegs(q: string, limit: number, options: StringSearchOptions, all:
   }
 
   // Folder leg: a query matching a FOLDER NAME in the path must return that
-  // folder's notes. Without this, searching "dairy" returned only notes whose
-  // title/body says "dairy" — never the 100+ journal entries that literally LIVE
-  // in `Areas/Journal/Dairy/` (their titles are dates). Users read that as
-  // "search can't find my notes". Matching is on path SEGMENTS only, so the
+  // folder's notes. Without this, searching "seeds" returned only notes whose
+  // title/body says "seeds" — never the dated entries that LIVE
+  // in `Areas/Garden/Seeds/` (their titles are dates). That looks like
+  // a failed search. Matching is on path SEGMENTS only, so the
   // query can't accidentally match a mid-path substring of the filename.
-  // Multi-word queries also match folders TOKEN-wise: "walnut promo" must
+  // Multi-word queries also match folders TOKEN-wise: "walnut recipe" must
   // surface the walnut/ folder's notes even though no path contains the whole
   // phrase — the folder name + a topic word is how people actually scope a
   // vault search, and requiring the full phrase made this leg silently dead
@@ -2064,8 +2064,8 @@ function stringLegs(q: string, limit: number, options: StringSearchOptions, all:
         // Exact-segment token match: base band sits below every whole-query
         // folder band (0.88–0.89) and above headings (0.87). A residual token
         // found in the note upgrades it toward the folder band — in the TITLE
-        // slightly above in the body, so "health doctor" ranks the note NAMED
-        // doctor above the folder siblings that merely mention one.
+        // slightly above in the body, so "garden shed" ranks the note NAMED
+        // shed above the folder siblings that merely mention one.
         const residuals = folderTokens.filter((t) => t !== tok)
         const titleHay = r.title.toLowerCase()
         const residualInTitle = residuals.some((t) => titleHay.includes(t))
@@ -2148,7 +2148,7 @@ function stringLegs(q: string, limit: number, options: StringSearchOptions, all:
   // returns nothing for exactly the phrasings humans type. Re-run with the
   // content tokens only, banded strictly BELOW the full-query FTS best (0.85)
   // so a full-phrase match always outranks its relaxation. A row whose TITLE
-  // or FILENAME is one of the content tokens ("my daily rhythm" → RHYTHM.md)
+  // or FILENAME is one of the content tokens ("my garden planner" → PLANNER.md)
   // gets a fixed 0.855 — combined title+body evidence, still under every
   // tag/heading/folder/title band.
   const relaxedTokens = contentTokens(q)

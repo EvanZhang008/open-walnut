@@ -4,10 +4,10 @@
  * duplicate-letter check, a lead's settle, the web inbox and the Org page's answer cards).
  *
  * A letter is answered when the user picked one of its options (`answered`) or wrote back in its
- * thread (2026-11-18: a letter asking to unblock a rollout got a written reply that did so;
- * nothing set `answered`, so the task still read Needs you with that ask after it had been
- * answered). A written answer goes to the task's session, whose
- * own turn-end report says whether it still asks anything. Not for a letter only a pick (or his Acknowledge) settles:
+ * thread (a written reply does not set `answered`, so reading that field alone would leave the
+ * task at Needs you with an ask that is already answered). A written answer goes to the task's
+ * session, whose own turn-end report says whether it still asks anything. Not for a letter only a
+ * pick (or the user's Acknowledge) settles:
  * a plugin's approval of a step outside Walnut, a sign-in ask (it needs the credential itself) and
  * a letter carrying inbox items. A reply whose delivery to the session failed answers nothing: the task never read it.
  * Guard: tests/core/own-park-survives-turn-end.test.ts.
@@ -28,7 +28,7 @@ export interface DecisionLetterShape {
   thread?: readonly { from: string; text?: string; by?: unknown; delivery?: { status?: string } }[];
 }
 
-/** He acknowledged the letter himself and chose nothing (org/decision-ack.ts): that closes any letter, and approves nothing. */
+/** The user acknowledged the letter in person and chose nothing (org/decision-ack.ts): that closes any letter, and approves nothing. */
 export const letterAcknowledged = (l: Pick<DecisionLetterShape, 'thread'>): boolean =>
   !!l.thread?.some((t) => t.from === 'human' && !t.by && t.delivery?.status !== 'failed' && isDecisionAck(t.text));
 
@@ -39,7 +39,7 @@ export function userAnsweredInThread(l: DecisionLetterShape): boolean {
   return !!l.thread?.some((t) => t.from === 'human' && t.delivery?.status !== 'failed');
 }
 
-/** He wrote back himself, not a task in his place. */
+/** The user wrote back in person, not a task in the user's place. */
 export function userWroteBack(l: DecisionLetterShape): boolean {
   return userAnsweredInThread({ ...l, thread: l.thread?.filter((t) => !t.by) });
 }
@@ -56,10 +56,11 @@ export function awaitsUserDecision(l: DecisionLetterShape): boolean {
 
 /**
  * A decision letter whose buttons still show: no option picked, not settled or archived. With
- * `replyEnds` (threads_answer_before_ask) his own words written back take them off, as on a thread's
- * card: his reply ended that decision, and what is still open is asked anew. Words a task wrote in his
- * place (`by`) leave them: that answer is his to change. Without it they stay. Either way a task
- * that asks him anew names the letter (org/thread-supersede.ts). Whether it still waits on him is awaitsUserDecision.
+ * `replyEnds` (threads_answer_before_ask) the user's own words written back take them off, as on a
+ * thread's card: the reply ended that decision, and what is still open is asked anew. Words a task
+ * wrote in the user's place (`by`) leave them: that answer is the user's to change. Without it they
+ * stay. Either way a task that asks the user anew names the letter (org/thread-supersede.ts).
+ * Whether it still waits on the user is awaitsUserDecision.
  */
 export function showsDecisionButtons(l: DecisionLetterShape, replyEnds = false): boolean {
   return l.type === 'action_required' && !l.answered && !l.settled && !l.archived && !(replyEnds && userWroteBack(l));

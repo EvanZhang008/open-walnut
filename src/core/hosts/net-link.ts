@@ -56,8 +56,7 @@ export interface NetSignalLook { sent: boolean; restarted: boolean; ready: boole
 /**
  * This machine's network changed (host-wake-signal.ts): its walnut-net is told, so it looks at
  * the network again and dials every member fresh at once (`net.recheck`, capability
- * net-recheck-v1). Before this the cue never reached walnut-net (2026-12-11: no walnut-net line at
- * a network change on a shuttle's Wi-Fi), and a link whose path had died read as linked until
+ * net-recheck-v1). Without this cue a link whose path has died reads as linked until
  * QUIC's 30 s idle timeout. False when this machine's server or walnut-net cannot take it.
  * `onRestarted`: the cue found walnut-net hung, so it was started again (net-wake-check-v1).
  */
@@ -70,8 +69,8 @@ export async function netNetworkChanged(opts: { onRestarted?: () => void } = {})
  * This machine woke (host-wake-signal.ts): its walnut-net is looked at once (`net.recheck {wake:
  * true}`, capability net-wake-check-v1), not told of a network change (it sees its own sleep). One
  * that does not answer two looks is ended and started again by this machine's process manager, and
- * `onRestarted` runs once the next is up. 2026-12-16 18:22Z: walnut-net hung through a sleep's dark
- * wakes; after the wake the hold's two missed looks, 5 s apart, ended it only 16 s on.
+ * `onRestarted` runs once the next is up. walnut-net can hang through a sleep's dark wakes, and
+ * without this look only the hold's two missed looks, 5 s apart, would end it, well after the wake.
  */
 export function netWakeLook(opts: { onRestarted?: () => void; confirmed?: boolean } = {}): Promise<NetSignalLook | null> {
   return netSignalLook('wake', 'net-wake-check-v1', { wake: true }, opts.onRestarted, opts.confirmed === true)
@@ -79,8 +78,8 @@ export function netWakeLook(opts: { onRestarted?: () => void; confirmed?: boolea
 
 /**
  * `confirmed`: a wake the clocks or macOS confirm (host-wake-signal.ts HostSignalDetail), never a loop
- * stall: NET_SIGNAL_LOOK_MIN_MS does not hold it back (2026-12-17 23:52:40Z: the lid opened 8 s after a
- * dark wake's look, and walnut-net, which stopped answering seconds later, was not looked at again until a network change 22 s on).
+ * stall: NET_SIGNAL_LOOK_MIN_MS does not hold it back (a lid can open within that time of a dark
+ * wake's look, and a walnut-net that stopped answering in between must be looked at again at once).
  */
 async function netSignalLook(signal: 'wake' | 'network', cap: string, params: Record<string, unknown>, onRestarted?: () => void, confirmed = false): Promise<NetSignalLook | null> {
   try {
@@ -162,8 +161,8 @@ async function netHasNoRelay(): Promise<boolean> {
 
 /**
  * The words for a socket through the forward port that failed before the daemon's hello. All
- * the socket says is a reset on a 127.0.0.1 port (2026-11-04: an offline PC read "WebSocket
- * connection failed: ECONNRESET (url=ws://127.0.0.1:59788)", filed as "the session daemon did
+ * the socket says is a reset on a 127.0.0.1 port (for an offline machine too: "WebSocket
+ * connection failed: ECONNRESET", which must not read as "the session daemon did
  * not start"), so walnut-net is asked whether it reached the machine at all, and which connection
  * it holds now. `before`: that connection's id read before the dial (netPeerConnection; undefined
  * when not read). Only what is shown is said: never whether Walnut runs there.
@@ -179,8 +178,8 @@ export async function explainNetDialFailure(
   if (up === false) return new Error(`${host} is not online on the host network: this machine could not reach it${await (o.noRelay ?? netHasNoRelay)() ? `, and ${NO_RELAY_WORDS}` : ''}`)
   if (up !== true) return raw
   // A socket that ran out of time says only that nothing came back in time, never that no server
-  // runs there (2026-12-11 17:47Z: a dial over a walnut-net connection that had died out of sight
-  // waited its 30 s, and a server running all along read "did not start").
+  // runs there (a dial over a walnut-net connection that died out of sight waits its full 30 s
+  // while the server runs all along, so "did not start" would be wrong).
   if (isTimeoutWords(raw.message)) return new Error(netNoAnswerInTime(host))
   // Refused on 127.0.0.1: this machine's own forward port was gone, nothing about that machine.
   if (/ECONNREFUSED|connection refused/i.test(raw.message)) return new Error(`Host network: ${host} is reachable, but this machine's port to it was closed before the dial`)

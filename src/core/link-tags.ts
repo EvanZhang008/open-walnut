@@ -284,7 +284,7 @@ function decode(segment: string): string {
 }
 
 /** The few characters a link's pill reads after its key: `app#12` for a forge issue or pull
- *  request, `ABC-123` for a tracker id, a short id, the head of an opaque id (`e6f56131` of a
+ *  request, `ABC-123` for a tracker id, a short id, the head of an opaque id (`0a1b2c3d` of a
  *  UUID), else the last meaningful path segment, else the host. At most 16 characters. */
 export function linkLabel(rawUrl: string): string {
   let url: URL
