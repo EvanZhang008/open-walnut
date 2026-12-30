@@ -22,7 +22,11 @@ export interface SaidAloudRow {
   saidFor?: string
   /** The messages whose words were never said, for these answer them too: a client shows these alone. */
   saidInstead?: string[]
+  /** A line that holds the words of several, each with the message it answers: a client draws them as rows of their own. */
+  saidParts?: SaidPart[]
 }
+
+export interface SaidPart { saidFor?: string; text: string }
 
 /** That row for a transcript; null for any other line. */
 export function saidAloudRow(row: Pick<HistoryTurnRow, 'role' | 'text'>): SaidAloudRow | null {
@@ -35,5 +39,6 @@ export function saidAloudRow(row: Pick<HistoryTurnRow, 'role' | 'text'>): SaidAl
     role: ASIDE_ROLE, text: replyAsRead(words).text,
     ...(kept.length === 1 && kept[0].saidFor ? { saidFor: kept[0].saidFor } : {}),
     ...(instead.length ? { saidInstead: instead } : {}),
+    ...(kept.length > 1 ? { saidParts: kept.map((e) => ({ ...(e.saidFor ? { saidFor: e.saidFor } : {}), text: replyAsRead(e.saidAloud ?? '').text })) } : {}),
   }
 }

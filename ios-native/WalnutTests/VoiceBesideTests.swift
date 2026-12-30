@@ -361,6 +361,25 @@ final class VoiceBesideTests: XCTestCase {
         XCTAssertFalse(shown[0].text.contains("walnut-message"), shown[0].text)
     }
 
+    /// One row holds the words said for two messages: each stands for its own, so none is drawn again, and the one
+    /// whose words a later answer says is left out.
+    func testARowWithTheWordsOfSeveralIsDrawnAsTheirRows() {
+        let his = [row("u1", "user", "qm-1"), row("u2", "user", "qm-2"), row("u3", "user", "qm-3")]
+        var several = row("s1", "aside"), later = row("s2", "aside")
+        several.text = "one\n\ntwo"
+        several.saidParts = [.init(saidFor: "qm-1", text: "one"), .init(saidFor: "qm-2", text: "two")]
+        let said = ["one", "two"].enumerated().map { n, words in
+            SaidBeside(words: words, bubbleID: "u\(n + 1)", messageID: "qm-\(n + 1)", createdAt: "2026-12-29T10:00:01Z")
+        }
+        let shown = SaidBeside.placed(said, in: his + [several])
+        XCTAssertEqual(shown.filter { $0.role == "aside" }.map(\.text), ["one", "two"])
+        XCTAssertEqual(SaidBeside.notIn(his + [several], said), [])
+        later.saidFor = "qm-3"
+        later.saidInstead = ["qm-2"]
+        later.text = "two and three"
+        XCTAssertEqual(SaidBeside.placed(said, in: his + [several, later]).filter { $0.role == "aside" }.map(\.text), ["one", "two and three"])
+    }
+
     /// The bar says so while the session makes room in its context, and no longer than that.
     func testCompactingIsSaidUntilItEndsOrWordsCome() async {
         let store = SessionConversationStore(session: ScriptedSSE.session(id: "compacting"), transport: MockSessionSendTransport())

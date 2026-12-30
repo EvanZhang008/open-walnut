@@ -3572,7 +3572,8 @@ directory on that host.
   waiting bubble by id. An `aside` row (what the session said aloud beside its running step) carries `saidFor`
   (additive, 2026-12-29), the id of the message it answers, and `saidInstead`, the ids of the messages whose own
   such words were never said, for this row answers them too: a client leaves out the `aside` rows whose `saidFor`
-  another row's `saidInstead` names. The guards are
+  another row's `saidInstead` names. One row can hold the words said for several messages; it then has no `saidFor`
+  but `saidParts` (additive, 2026-12-29), each `{saidFor?, text}`, to be drawn as rows of their own. The guards are
   `tests/core/sessions/send-sender-guard.test.ts` and `tests/core/sessions/sent-by-peer-origin.test.ts`. `sentTo`
   (additive, 2026-10-30) rides a send's tool row (`task_send` by MCP or the CLI):
   `[ { ref, taskId?, title? } ]`, its targets in order, `ref` as the call or its answer

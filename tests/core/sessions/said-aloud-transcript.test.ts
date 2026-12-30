@@ -71,6 +71,7 @@ it('a row says which message its words answer, and whose words they stand for', 
     ...own('q1', 'how long?', 1), ...own('q2', saidAloudNote('Two minutes.', 'how long?', 'qm-q1'), 2),
     ...own('q3', 'and then?', 3), ...own('q4', saidAloudNote('Two minutes, then the tests.', 'and then?', 'qm-q3', 'qm-q1'), 4),
     ...own('q5', `${saidAloudNote('One.', 'a', 'qm-a')}\n\n${saidAloudNote('Both.', 'b', 'qm-b', 'qm-a')}`, 5),
+    ...own('q6', `${saidAloudNote('Three.', 'c', 'qm-c')}\n\n${saidAloudNote('Four.', 'd', 'qm-d')}`, 6),
   ].map((l) => JSON.stringify(l)).join('\n');
   const dir = path.join(CLAUDE_HOME, 'projects', encodeProjectPath(CWD));
   await fsp.mkdir(dir, { recursive: true });
@@ -79,12 +80,14 @@ it('a row says which message its words answer, and whose words they stand for', 
     { text: 'Two minutes.', saidFor: 'qm-q1' },
     { text: 'Two minutes, then the tests.', saidFor: 'qm-q3', saidInstead: ['qm-q1'] },
     { text: 'Both.', saidFor: 'qm-b', saidInstead: ['qm-a'] },
+    { text: 'Three.\n\nFour.', saidParts: [{ saidFor: 'qm-c', text: 'Three.' }, { saidFor: 'qm-d', text: 'Four.' }] },
   ];
   for (const rows of [(await buildSessionTranscript(sid, { rich: true })).messages, (await buildSessionTranscript(sid)).messages, transcriptRowsFromJsonl(lines)]) {
     const asides = rows.filter((r) => r.role === 'aside');
-    expect(asides).toHaveLength(3);
+    expect(asides).toHaveLength(4);
     asides.forEach((r, i) => expect(r).toMatchObject(expected[i]));
     expect(asides[0]).not.toHaveProperty('saidInstead');
+    for (const one of asides.slice(0, 3)) expect(one).not.toHaveProperty('saidParts');
   }
 });
 

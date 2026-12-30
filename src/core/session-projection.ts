@@ -90,7 +90,7 @@ import { engineCaps, normalizeEngine } from './agents/engine-registry.js'
 // the cut is made where it cannot leave half a tag behind.
 import { clipTranscriptText } from './sessions/transcript-clip.js'
 import { transcriptSentBy, personTextOf, type TranscriptSentBy } from './sessions/transcript-sent-by.js'
-import { saidAloudRow } from './sessions/said-aloud-row.js'
+import { saidAloudRow, type SaidPart } from './sessions/said-aloud-row.js'
 import { cliAddedOf, walnutAddedOf, type CliAddedItem, type WalnutAddedItem } from '../lib/walnut-added.js'
 import { InjectedLines } from './sessions/transcript-injected.js'
 import { sendTargetRefs } from '../lib/send-targets.js'
@@ -571,6 +571,7 @@ export interface ProjectedTranscriptMessage {
   /** `aside` rows only (additive, 2026-12-29): said-aloud-row.ts. */
   saidFor?: string
   saidInstead?: string[]
+  saidParts?: SaidPart[]
   /** User text rows only (additive, 2026-10-29): what Walnut added to the row besides
    *  its notes in front (which a client splits from `text` itself): the context blocks
    *  Walnut put first. A client shows them on every message (`ui.show_walnut_additions`,

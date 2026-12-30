@@ -61,7 +61,7 @@ import { sentFromOfHints, type SentFrom } from './sent-from.js'
 import { drainedSendIsAgent, joinedRun, mergedSendUuidsOf } from '../drained-sends.js'
 import { replyAsRead } from './reply-as-read.js'
 import { replyCardPlaces, type ReplyCardPlace } from '../../lib/reply-card-places.js'
-import { saidAloudRow } from './said-aloud-row.js'
+import { saidAloudRow, type SaidPart } from './said-aloud-row.js'
 import { endsInWords } from '../../lib/turn-end-marker.js'
 import { replyMessagesOf, writtenTextOf, type ReplyBlock, type ReplyMessage } from './reply-messages.js'
 
@@ -78,7 +78,7 @@ export type TranscriptRow = InjectedCarrier & {
   /** The queue row id (`qm-…`) a walnut-injected line delivered (the primary's projection says the same). */
   walnutMessageId?: string
   /** An `aside` row's: said-aloud-row.ts. */
-  saidFor?: string; saidInstead?: string[]
+  saidFor?: string; saidInstead?: string[]; saidParts?: SaidPart[]
   /** The first row of a turn the CLI began on a hidden line (the primary's projection says the same). */
   opensTurn?: true
   /** With `opensTurn`: a Stop hook's note sent the turn on past the reply above (session-projection.ts). */

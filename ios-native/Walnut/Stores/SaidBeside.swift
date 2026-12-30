@@ -1,5 +1,11 @@
 import Foundation
 
+/// One message's words in a row that holds those of several.
+struct SaidPart: Codable, Equatable, Hashable, Sendable {
+    var saidFor: String?
+    let text: String
+}
+
 /// Words a session said aloud beside its running step (`WalnutAPI.voiceAnswerBeside`), drawn from the moment
 /// they are read until the transcript has their row (role `aside`), which it writes once the step ends.
 struct SaidBeside: Equatable {
@@ -52,9 +58,19 @@ struct SaidBeside: Equatable {
 
     /// The server hands a session his messages and the words said beside its step as one line when they all still
     /// waited to go in: his words stay his bubble, the session's get their own row, as when they went in apart.
+    /// So are the words of several, where the line holds no words of his (`saidParts`).
     static func apart(_ rows: [ChatMessage]) -> [ChatMessage] {
-        guard rows.contains(where: holdsBoth) else { return rows }
+        guard rows.contains(where: { holdsBoth($0) || $0.saidParts != nil }) else { return rows }
         return rows.flatMap { row -> [ChatMessage] in
+            if let parts = row.saidParts, !parts.isEmpty {
+                return parts.enumerated().map { n, part in
+                    var one = ChatMessage(id: n == 0 ? row.id : "\(row.id)-\(n)", role: role, text: part.text,
+                                          createdAt: row.createdAt, kind: nil)
+                    one.saidFor = part.saidFor
+                    if n == 0 { (one.saidInstead, one.walnutMessageId) = (row.saidInstead, row.walnutMessageId) }
+                    return one
+                }
+            }
             guard holdsBoth(row) else { return [row] }
             var own = "", asides: [ChatMessage] = [], from = row.text.startIndex
             while let note = row.text.range(of: noteOpens, options: .regularExpression, range: from..<row.text.endIndex),

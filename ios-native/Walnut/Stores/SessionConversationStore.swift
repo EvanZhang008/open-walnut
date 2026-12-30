@@ -1644,6 +1644,7 @@ final class SessionConversationStore {
             row.walnutMessageId = m.walnutMessageId
             row.saidFor = m.saidFor
             row.saidInstead = m.saidInstead
+            row.saidParts = m.saidParts
             row.added = m.added
             row.textWithoutContext = m.textWithoutContext
             row.injectedAfter = m.injectedAfter
@@ -1808,6 +1809,7 @@ final class SessionConversationStore {
         row.walnutMessageId = m.walnutMessageId
         row.saidFor = m.saidFor
         row.saidInstead = m.saidInstead
+        row.saidParts = m.saidParts
         row.added = m.added
         row.textWithoutContext = m.textWithoutContext
         row.injectedAfter = m.injectedAfter

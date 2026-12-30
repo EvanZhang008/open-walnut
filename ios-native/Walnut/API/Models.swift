@@ -223,6 +223,8 @@ struct ChatMessage: Codable, Identifiable, Equatable {
     /// this is, and the ones it answers too, whose own words were never said (`SaidBeside`).
     var saidFor: String? = nil
     var saidInstead: [String]? = nil
+    /// The words of several messages in one row, each to be drawn as its own (`SaidBeside.apart`).
+    var saidParts: [SaidPart]? = nil
     /// Session transcript user rows only: what Walnut added to the row besides its
     /// notes in front (additive 2026-10-29, server `src/lib/walnut-added.ts`): the
     /// context blocks it put first (its message hints too until 2026-11-01; a current
@@ -307,7 +309,7 @@ struct ChatMessage: Codable, Identifiable, Equatable {
         case id, role, text, createdAt, kind, source, detail, resultPreview, agent
         case thinkingText, inputPreview, detailRef, inFlight, answeredBy, isError
         case messageId, sentBy, added, textWithoutContext, injectedAfter, injectedBefore, sentTo
-        case about, aboutTagged, walnutMessageId, saidFor, saidInstead, opensTurn, thread, hidden, cards
+        case about, aboutTagged, walnutMessageId, saidFor, saidInstead, saidParts, opensTurn, thread, hidden, cards
     }
 
     init(id: String, role: String, text: String, createdAt: String, kind: Kind?, source: String? = nil,
@@ -1403,6 +1405,7 @@ struct SessionTranscript: Codable {
         var walnutMessageId: String? = nil
         var saidFor: String? = nil
         var saidInstead: [String]? = nil
+        var saidParts: [SaidPart]? = nil
         /// User rows only: what Walnut added besides its notes in front (additive
         /// 2026-10-29). See `ChatMessage.added`.
         var added: [WalnutAddedItem]? = nil
@@ -1450,6 +1453,7 @@ struct SessionTranscript: Codable {
              sentTo: [SentTarget]? = nil, detailRef: String? = nil,
              about: [String]? = nil, aboutTagged: Bool? = nil, cliError: Bool? = nil,
              walnutMessageId: String? = nil, saidFor: String? = nil, saidInstead: [String]? = nil,
+             saidParts: [SaidPart]? = nil,
              opensTurn: Bool? = nil, thread: ReplyThread? = nil,
              hidden: String? = nil, cards: [ReplyCardPlace]? = nil) {
             self.role = role
@@ -1475,6 +1479,7 @@ struct SessionTranscript: Codable {
             self.walnutMessageId = walnutMessageId
             self.saidFor = saidFor
             self.saidInstead = saidInstead
+            self.saidParts = saidParts
             self.opensTurn = opensTurn
             self.thread = thread
             self.hidden = hidden
