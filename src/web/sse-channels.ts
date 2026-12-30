@@ -17,7 +17,11 @@ interface SseConn {
 }
 /** Who an event goes to: everyone, people only (not a test run's connection), or test runs only. */
 export type SseAudience = 'all' | 'people' | 'test-viewers'
-interface Channel { events: SseEvent[]; conns: Set<SseConn>; lastActiveAt: number }
+interface Channel {
+  events: SseEvent[]; conns: Set<SseConn>; lastActiveAt: number
+  /** The newest seq the ring no longer holds: a client that has less than this missed something for good. */
+  lostThrough: number
+}
 
 /** Ring cap per channel — a turn rarely exceeds a few hundred events. */
 const RING_MAX = 512
@@ -54,7 +58,7 @@ function ensureSweeper(): void {
 function getChannel(key: string): Channel {
   let ch = channels.get(key)
   if (!ch) {
-    ch = { events: [], conns: new Set(), lastActiveAt: Date.now() }
+    ch = { events: [], conns: new Set(), lastActiveAt: Date.now(), lostThrough: nextSeq - 1 }
     channels.set(key, ch)
     ensureSweeper()
   } else {
@@ -89,13 +93,13 @@ export function emitSse(
     throw new TypeError('emitSse: once and clears need buffer: false')
   }
   const ch = getChannel(key)
-  if (opts?.reset) ch.events = []
+  if (opts?.reset) dropFromRing(ch, ch.events.length)
   const ev: SseEvent = { seq: nextSeq++, event, data }
   const audience = opts?.audience ?? 'all'
   // The ring replays to every later subscriber, so only an event for everyone goes in it.
   if (opts?.buffer !== false && audience === 'all') {
     ch.events.push(ev)
-    if (ch.events.length > RING_MAX) ch.events.splice(0, ch.events.length - RING_MAX)
+    dropFromRing(ch, ch.events.length - RING_MAX)
   }
   for (const conn of ch.conns) {
     if (audience === 'people' && conn.testViewer) continue
@@ -108,6 +112,24 @@ export function emitSse(
     if (opts?.clears !== undefined) conn.marks.delete(opts.clears)
     try { writeSseEvent(conn.res, ev) } catch { /* dead conn — close handler cleans up */ }
   }
+}
+
+function dropFromRing(ch: Channel, count: number): void {
+  if (count <= 0) return
+  const gone = ch.events.splice(0, count)
+  ch.lostThrough = Math.max(ch.lostThrough, gone[gone.length - 1]!.seq)
+}
+
+/**
+ * Events of this channel were lost before they reached it (its source was away for a moment): said to every
+ * connection as `replay {gap: true}`, and to one that comes back later with an id from before.
+ */
+export function noteSseGap(key: string): void {
+  const ch = channels.get(key)
+  if (!ch) return
+  // The seq of the frame itself: who got it knows, and anyone else is behind it.
+  ch.lostThrough = nextSeq
+  emitSse(key, 'replay', { gap: true }, { buffer: false })
 }
 
 /** Number of live SSE connections on a channel (interest-set bookkeeping). */
@@ -124,6 +146,9 @@ export function sseConnCount(key: string): number {
  * per-connection events (e.g. a snapshot). Events written this way carry no
  * SSE id, so they never disturb Last-Event-ID replay bookkeeping.
  *
+ * `saysReplay` writes one id-less `replay {through, gap?}` in front of the replay: events up to the id
+ * `through` happened before this connection, and with `gap` some after the client's last one are gone.
+ *
  * `replay: false` skips the ring replay entirely — pair it with
  * `emitSse(..., { buffer: false })` on channels whose attach snapshot already
  * carries the full state (replaying pre-snapshot history would regress it).
@@ -136,6 +161,7 @@ export function attachSse(
     onClose?: () => void
     onAttach?: (write: (event: string, data: unknown) => void) => void
     replay?: boolean
+    saysReplay?: boolean
     /** A test run's own connection: it gets the events for test viewers, not those for people. */
     testViewer?: boolean
   },
@@ -164,6 +190,11 @@ export function attachSse(
     const lastIdRaw = req.header('Last-Event-ID')
       ?? (typeof req.query.lastEventId === 'string' ? req.query.lastEventId : undefined)
     const lastSeq = lastIdRaw != null && lastIdRaw !== '' ? Number(lastIdRaw) : null
+    if (opts?.saysReplay) {
+      // An id this process never gave is from before its start: what came between is unknown.
+      const gap = lastSeq != null && Number.isFinite(lastSeq) && (lastSeq < ch.lostThrough || lastSeq >= nextSeq)
+      res.write(`event: replay\ndata: ${JSON.stringify({ through: nextSeq - 1, ...(gap ? { gap: true } : {}) })}\n\n`)
+    }
     for (const ev of ch.events) {
       if (lastSeq != null && Number.isFinite(lastSeq) && ev.seq <= lastSeq) continue
       writeSseEvent(res, ev)

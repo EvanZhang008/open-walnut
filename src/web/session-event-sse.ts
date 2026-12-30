@@ -107,8 +107,15 @@ function releaseStep(key: string, sid: string): void {
   if (out) emitSse(key, 'text-delta', { delta: out })
 }
 
-/** Emit the frames of one event of `sid` on its stream channel (nothing for an event the phone does not draw). */
-export async function emitSessionEventSse(sid: string, name: string, d: Record<string, unknown>, source: string | undefined): Promise<void> {
+/** Is this status the start of a turn? A reconnect or a reconcile says 'running' of one that ran all along. */
+export const startsTurn = (processStatus: string, source: string | undefined): boolean =>
+  processStatus === 'running' && source !== 'daemon-reconnect' && source !== 'session-tracker'
+
+/**
+ * Emit the frames of one event of `sid` on its stream channel (nothing for an event the phone does not draw).
+ * `midTurn`: the turn already began on this stream, so a 'running' is no start.
+ */
+export async function emitSessionEventSse(sid: string, name: string, d: Record<string, unknown>, source: string | undefined, midTurn = false): Promise<void> {
   const key = sessionChannelKey(sid)
   switch (name) {
     case 'session:text-delta': {
@@ -133,11 +140,11 @@ export async function emitSessionEventSse(sid: string, name: string, d: Record<s
     }
     case 'session:user-line': {
       // The model has this line from here on: what it writes next answers it. Voice mode reads aloud only the
-      // answers to the person's spoken words and to a task's report (core/sessions/line-taken.ts). Additive: an
+      // answers to what was said on that phone and to a task's report (core/sessions/line-taken.ts). Additive: an
       // app that does not know the frame ignores it.
       emitSse(key, 'line-taken', {
         messageIds: Array.isArray(d.rowIds) ? d.rowIds : [],
-        ...(d.voice === true ? { voice: true } : {}), ...(d.taskReport === true ? { taskReport: true } : {}),
+        ...(d.taskReport === true ? { taskReport: true } : {}),
       })
       return
     }
@@ -184,9 +191,11 @@ export async function emitSessionEventSse(sid: string, name: string, d: Record<s
       // replay window. daemon-reconnect's 'running' is a reconciliation
       // artifact (SSH flap), NOT a turn — treating it as one gave phones
       // phantom turn boundaries (same guard as server.ts markStreaming).
-      if (ps === 'running' && source !== 'daemon-reconnect' && source !== 'session-tracker') {
-        release(key, sid, true)
-        emitSse(key, 'turn-start', {}, { reset: true })
+      if (startsTurn(ps, source)) {
+        if (!midTurn) {
+          release(key, sid, true)
+          emitSse(key, 'turn-start', {}, { reset: true })
+        }
       } else if (ps !== 'running') {
         // The turn is over however it ended: what is still held is its reply.
         release(key, sid, true)

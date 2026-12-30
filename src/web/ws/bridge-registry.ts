@@ -28,7 +28,7 @@ import type { Duplex } from 'node:stream'
 import type { WebSocket } from '#ws'
 import { createStreamEndpoint, spliceStream, type StreamEndpoint } from '../../lib/link-stream.js'
 import { getSelfApiRoot } from '../../lib/self-api-root.js'
-import { emitSse, sseConnCount } from '../sse-channels.js'
+import { emitSse, noteSseGap, sseConnCount } from '../sse-channels.js'
 import { toolDetail, toolInputPreview, toolResultPreview, toolResultText } from '../../core/tool-summary.js'
 import { cliErrorRowText } from '../../core/sessions/cli-error-reply.js'
 import { bridgeLineTaken } from './bridge-line-taken.js'
@@ -901,6 +901,8 @@ async function reattachInterestedSessions(conn: BridgeConn): Promise<void> {
     if (sseConnCount(channelKey(sid)) === 0) { interested.delete(sid); continue }
     try {
       await bridgeAttachSession(conn.hostAlias, sid)
+      // It reads on from the end: what the host wrote while the bridge was away never came here.
+      noteSseGap(channelKey(sid))
       announceOnline(conn.hostAlias, sid)
     } catch (err) {
       // Attach failed but the socket is still up (per-session refusal — ACP

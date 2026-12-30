@@ -3652,7 +3652,8 @@ directory on that host.
   ended on; on this route it comes with `opensTurn: true`, so an older client too draws that
   reply as an answer and the added words below it. `taskReport: true` (additive, 2026-12-29) rides
   a user row that brought the report of a task the session handed work to (its reply, or Walnut's
-  notice that it completed or failed), read from the message's envelope and never from its words
+  notice that it completed or failed), read from the message's envelope and never from its words, and
+  never on a person's own row
   (`src/core/sessions/line-taken.ts`): the phone's voice mode in Main's session reads the answer to
   it aloud. `thread` (additive, 2026-11-20, experiment
   `reply_thread_line`) rides a user text row the person sent into a chat that keeps Threads, and
@@ -4361,13 +4362,22 @@ primary box the same endpoints serve directly — no bridge involved.
   - `turn-start {}` — a new turn began (resets the replay window). Only a
     turn's own start sends it: a status write the snapshot gate held back, or
     one replayed after a reconnect, never does, so a turn-end is not wiped by
-    a stale `running` echo (2026-10).
-  - `line-taken { messageIds, voice?, taskReport? }` (additive, 2026-12-29): the session took
-    these messages (their send ids), so what it writes from here on answers them. `voice: true`:
-    one was sent in voice mode; `taskReport: true`: one is a task's report, as on the
-    transcript's row. It may come before the turn's `turn-start` or in the middle of a turn. The
-    snapshot says the same in its `user_line` blocks (`rowIds`, `voice`, `taskReport`). A client
-    that reads answers aloud tells by it whose answer a turn is; an older one ignores it.
+    a stale `running` echo (2026-10). Once a turn: a message queued during it sends no other
+    (2026-12-30; an older server did, in the middle of the turn's words).
+  - `line-taken { messageIds, taskReport? }` (additive, 2026-12-29): the session took these
+    messages (their send ids), so what it writes from here on answers them. No ids: a line that
+    is none of a client's. `taskReport: true`: one is a task's report, as on the transcript's row.
+    It may come before the turn's `turn-start` or in the middle of a turn. The snapshot says the
+    same in its `user_line` blocks (`rowIds`, `taskReport`). A client that reads answers aloud
+    tells by it whose answer a turn is; an older one ignores it. A turn may have no such frame:
+    another task's message often reaches the session without an id to tell it by, and the
+    companion sends none for a line it can not name for sure. Take such a turn as one for
+    someone else: show it, do not read it aloud, and to a message sent during it the session is
+    busy. A line taken later in it counts from there on.
+  - `replay { through?, gap? }` (additive, 2026-12-30, no id): on attach, after the first frame:
+    frames up to the id `through` happened before this connection. `gap: true`, then or later on
+    a live connection: frames in between are lost, so what the turn running now answers is not
+    known until a new line or the transcript says it.
   - `text-delta { delta }` / `thinking { delta }` — main-lane streaming text.
   - `tool { name, toolUseId, detail?, inputPreview? }` /
     `tool-result { toolUseId, resultPreview? }` — `detail` (additive) is the

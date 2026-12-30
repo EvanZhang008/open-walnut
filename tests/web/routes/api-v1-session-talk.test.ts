@@ -453,6 +453,30 @@ describe('GET /api/v1/sessions/:id/stream', () => {
     }
   })
 
+  it('says a turn\'s start once, whatever is queued during it, and again after each way a turn ends', async () => {
+    const sid3 = 'talk-test-session-one-start'
+    await createSessionRecord(sid3, 'task-talk-one-start', 'test-project', '/tmp', { title: 'talk test 3' })
+    const say = (name: string, d: Record<string, unknown> = {}) => bus.emit(name, { sessionId: sid3, ...d }, ['*'], { source: 'session-runner' })
+    const running = () => say(EventNames.SESSION_STATUS_CHANGED, { process_status: 'running' })
+    const text = (delta: string) => say(EventNames.SESSION_TEXT_DELTA, { delta, msgId: 'm1' })
+    const sse = await connectSse(apiUrl(`/api/v1/sessions/${sid3}/stream`))
+    try {
+      await sse.waitFor((e) => e.event === 'snapshot')
+      running(); running(); text('The gate is'); running(); text(' green.')
+      const ends = [
+        () => say(EventNames.SESSION_RESULT, { result: 'done' }),
+        () => say(EventNames.SESSION_ERROR, { error: 'It failed.' }),
+        () => say(EventNames.SESSION_STATUS_CHANGED, { process_status: 'stopped' }),
+      ]
+      for (const [n, end] of ends.entries()) { end(); running(); text(`turn ${n + 2}`) }
+      await sse.waitFor((e) => e.event === 'text-delta' && e.data.delta === 'turn 4')
+      const seen = sse.events.filter((e) => e.event === 'turn-start' || e.event === 'text-delta').map((e) => e.data.delta ?? 'start')
+      expect(seen).toEqual(['start', 'The gate is', ' green.', 'start', 'turn 2', 'start', 'turn 3', 'start', 'turn 4'])
+    } finally {
+      sse.close()
+    }
+  })
+
   it('turn-start resets the replay window; Last-Event-ID replays only later events', async () => {
     // Seed a turn: turn-start + two deltas.
     bus.emit(EventNames.SESSION_STATUS_CHANGED, {

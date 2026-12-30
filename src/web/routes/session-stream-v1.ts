@@ -37,7 +37,7 @@ import { CLOUD_MODE } from '../../constants.js'
 import { role } from '../../core/server-role.js'
 import { bus } from '../../core/event-bus.js'
 import { attachSse, sseConnCount } from '../sse-channels.js'
-import { emitSessionEventSse, sessionChannelKey as channelKey, withoutHeldWords } from '../session-event-sse.js'
+import { emitSessionEventSse, sessionChannelKey as channelKey, startsTurn, withoutHeldWords } from '../session-event-sse.js'
 import { liveHoldScript } from '../../core/reply-language-gate-setting.js'
 import { sessionStreamBuffer, budgetSnapshotBlocks } from '../session-stream-buffer.js'
 import { resolveCloudSessionHost, PrimaryUnreachableError } from '../../core/sessions/cloud-session-host.js'
@@ -72,6 +72,8 @@ const interested = new Map<string, {
   linger?: NodeJS.Timeout
   /** Highest statusRevision relayed for this session (see the status case). */
   statusRevision?: number
+  /** Its turn began on the stream and has not ended. */
+  inTurn?: boolean
 }>()
 let busSubscribed = false
 /** Latched by the first cloud-OWNED stream attach — see ensureBusSubscriber. */
@@ -125,7 +127,9 @@ function ensureBusSubscriber(): void {
     if (drawnBefore(event, { keepsReplays: true })) return
     const d = event.data as Record<string, unknown>
     const sid = typeof d.sessionId === 'string' ? d.sessionId : undefined
-    if (!sid || !interested.has(sid)) return
+    const entry = sid ? interested.get(sid) : undefined
+    if (!sid || !entry) return
+    const wasInTurn = entry.inTurn
     if (event.name === 'session:status-changed') {
       if (typeof d.process_status !== 'string' || !d.process_status) return
       // Every status event is a whole record stamped with its statusRevision,
@@ -133,14 +137,17 @@ function ensureBusSubscriber(): void {
       // echo of an older record landing after the snapshot's newer one). The
       // web console drops the older one by revision; the phone's frame has no
       // revision to sort by, so the older one is dropped here.
-      const entry = interested.get(sid)
       const rev = typeof d.statusRevision === 'number' ? d.statusRevision : undefined
-      if (entry && rev !== undefined) {
+      if (rev !== undefined) {
         if (entry.statusRevision !== undefined && rev < entry.statusRevision) return
         entry.statusRevision = rev
       }
+      // A session says 'running' again in the middle of a turn (a message queued during it), and a phone that is
+      // told of a start drops the words it shows and what it knows of the turn.
+      entry.inTurn = startsTurn(d.process_status, event.source) || (entry.inTurn && d.process_status === 'running')
     }
-    await emitSessionEventSse(sid, event.name, d, event.source)
+    if (event.name === 'session:result' || event.name === 'session:error') entry.inTurn = false
+    await emitSessionEventSse(sid, event.name, d, event.source, wasInTurn)
   }, { global: true, interest: ['session:'] })
 }
 
@@ -397,6 +404,7 @@ sessionStreamV1Router.get('/sessions/:id/stream', async (req: Request, res: Resp
       if (listened) {
         const processStatus = listened.processStatus
         attachSse(channelKey(sessionId), req, res, {
+          saysReplay: true,
           onAttach: (write) => { write('bridge-online', {}); if (processStatus) write('status', { processStatus }) },
         })
         return
@@ -446,6 +454,7 @@ sessionStreamV1Router.get('/sessions/:id/stream', async (req: Request, res: Resp
       }
       const isOnline = online
       attachSse(channelKey(sessionId), req, res, {
+        saysReplay: true,
         onAttach: (write) => write(isOnline ? 'bridge-online' : 'bridge-offline', {}),
         onClose: () => {
           if (sseConnCount(channelKey(sessionId)) === 0) bridgeDetachSession(host, sessionId)
@@ -471,6 +480,7 @@ sessionStreamV1Router.get('/sessions/:id/stream', async (req: Request, res: Resp
     // cloud box: we have already proved this session's CLI is here.
     addInterest(sessionId, ownedLocally)
     attachSse(channelKey(sessionId), req, res, {
+      saysReplay: true,
       onAttach: (write) => {
         write('snapshot', {
           blocks: snapshot.blocks,
