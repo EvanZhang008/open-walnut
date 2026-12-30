@@ -60,7 +60,7 @@ const READERS: Record<string, string> = {
   'src/core/org/thread-settle-run.ts touchedSince': 'a card whose act was replied to settles at that turn end',
   'src/core/org/thread-settle-run.ts actsWaitedOut': 'a card holding only his act with no reply, an hour on, settles on the recheck pass',
   'src/core/org/reply-part-answers.ts actsOn': 'the words under his act hold nothing for him (forAct, no holding words)',
-  'src/core/org/thread-requests-write.ts reactionOf': 'his act is a reaction, never a numbered request',
+  'src/core/org/thread-requests-write.ts reactionOf': 'his act is a reaction, never a numbered request; his Acknowledge of a decision, known by its one fixed text, settles that decision',
   'src/core/org/request-replied.ts repliedTo': 'his act reads the one box it is in, never its whole Request',
   'src/core/org/thread-ended.ts hisOpenWords': 'his act is no word of his left open (the sweeps and the settled rule hold no card for it)',
   'src/core/org/thread-missed.ts missedOn': 'his act answers no decision in words, so it is no typed answer to count',
@@ -70,7 +70,7 @@ const READERS: Record<string, string> = {
 const TEXT_READS = /\b(readsAsPlainReaction|readsAsThanks|isPlainReaction|readsAsReaction)\(/
 /** The readers that keep an older text rule for messages with no mark (read after the mark). */
 const MARK_FIRST: Record<string, RegExp> = {
-  'src/core/org/thread-requests-write.ts reactionOf': /\{\s*if \(actMarked\(m\)\) return 'reaction';/,
+  'src/core/org/thread-requests-write.ts reactionOf': /\{\s*if \(isDecisionAck\(m\.text\)\) return 'choice';\s*if \(actMarked\(m\)\) return 'reaction';/,
   'src/core/org/request-replied.ts repliedTo': /actMarked\(m\)[\s\S]*!press && [\s\S]*readsAsPlainReaction\(m\.text\)/,
   'src/core/org/thread-ended.ts hisOpenWords': /!actMarked\(m\) && !isPlainReaction\(m\.text\)/,
   'src/core/org/thread-answer-facts.ts asksAnswer': /m\.via !== 'letter' && !actMarked\(m\) && !\(m\.text !== undefined && readsAsPlainReaction\(m\.text\)\)/,
@@ -161,7 +161,7 @@ describe('his act is read by its mark, decided once when filed', () => {
       'web/src/popout/ext-home-model.ts': 'a started ask (may act on the page)',
       'web/src/popout/ext-panel-model.ts': 'an inbound ask (may act on the page)',
     }
-    const MAY = ['src/core/org/thread-answer-facts.ts actMarked', 'src/core/org/threads-model.ts normalizeMessage']
+    const MAY = ['src/core/org/thread-answer-facts.ts actMarked', /* writes it on his Acknowledge of a decision */ 'src/core/org/threads-model.ts fileMessage', 'src/core/org/threads-model.ts normalizeMessage']
     const reads: string[] = []
     for (const rel of [...sources('src'), ...sources('web/src')]) {
       if (OTHER[rel]) continue
