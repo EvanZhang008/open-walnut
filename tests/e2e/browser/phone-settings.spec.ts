@@ -198,6 +198,44 @@ test.describe('on the computer Walnut runs on, phone sized', () => {
     await shot(page, 'fold-rows')
   })
 
+  test("the line under a pane's title keeps a width to read: actions too wide to stand beside it go under it", async ({ page }) => {
+    // Beside a two-way pick and a key, 244 px in all, the Real Use pane's line was 94 px wide and
+    // 8 lines tall. One key (Walnut Health's Refresh) still stands beside its line.
+    const head = () => page.locator('.settings-pane .settings-pane-header').first().evaluate((el) => {
+      const line = el.querySelector('.settings-pane-desc')!.getBoundingClientRect()
+      const keys = [...el.querySelectorAll<HTMLElement>('.settings-pane-header-trailing :is(.btn, .wn-seg)')]
+        .filter((k) => k.offsetParent !== null)
+        .map((k) => k.getBoundingClientRect())
+      return {
+        line: Math.round(line.width),
+        keys: keys.length,
+        under: keys.every((k) => k.top >= line.bottom),
+        beside: keys.every((k) => k.top < line.bottom && k.left >= line.right),
+        clear: Math.round(Math.min(...keys.map((k) => k.top)) - line.bottom),
+        pastEdge: keys.some((k) => k.right > innerWidth),
+      }
+    })
+    await page.goto('/')
+    await openSettings(page)
+    await openPane(page, 'settings-nav-real-use', 'Real Use')
+    await expect(page.locator('.settings-pane .settings-pane-header .btn').first()).toBeVisible({ timeout: 20_000 })
+    const wide = await head()
+    expect(wide.keys).toBeGreaterThanOrEqual(2)
+    expect(wide.line).toBeGreaterThanOrEqual(180)
+    expect(wide.under).toBe(true)
+    expect(wide.clear).toBeGreaterThanOrEqual(6)
+    expect(wide.pastEdge).toBe(false)
+    await shot(page, 'pane-head-wide')
+    await topbar(page).getByRole('button', { name: 'Back' }).click()
+    await expect(page.locator('.settings-layout[data-phone-settings="list"]')).toBeVisible()
+    await openPane(page, 'settings-nav-walnut-health', 'Walnut Health')
+    await expect(page.locator('.settings-pane .settings-pane-header .btn').first()).toBeVisible({ timeout: 20_000 })
+    const one = await head()
+    expect(one.keys).toBe(1)
+    expect(one.line).toBeGreaterThanOrEqual(180)
+    expect(one.beside).toBe(true)
+  })
+
   for (const size of [{ width: 375, height: 667 }, { width: 320, height: 568 }]) {
     test(`C18 C19: list and Phones & Cloud fit and take a finger at ${size.width}x${size.height}`, async ({ page }) => {
       await page.setViewportSize(size)
