@@ -222,9 +222,9 @@ or note the rows its line carries (noteLineCarries in src/providers/batch-uuid.t
 take marker of that line names no rows and the chat draws its message after the whole answer.`).toEqual(Object.keys(OUT).sort())
     const queue = readFileSync(join(ROOT, 'src/core/session-message-queue.ts'), 'utf8')
     const body = queue.slice(queue.indexOf('export async function markProcessing('), queue.indexOf('export async function markNextProcessing('))
-    expect(body).toMatch(/noteLineCarries\(sessionId, pending\[0\]\.lineUuid, pending\.map\(\(m\) => m\.id\)\)/)
+    expect(body).toMatch(/noteLineCarries\(sessionId, pending\[0\]\.lineUuid, pending\)/)
     const repair = readFileSync(join(ROOT, 'src/core/session-queue-lines.ts'), 'utf8')
-    expect(repair).toMatch(/const restored = await mutateStore\([\s\S]*?\}, true, true\);\s*for \(const line of restored\) noteLineCarries\(sessionId, line\.uuid, line\.ids\)/)
+    expect(repair).toMatch(/const restored = await mutateStore\([\s\S]*?\}, true, true\);\s*for \(const line of restored\) noteLineCarries\(sessionId, line\.uuid, line\.rows\)/)
     // And the marker reads them.
     const session = readFileSync(join(ROOT, 'src/providers/claude-code-session.ts'), 'utf8')
     expect(session).toMatch(/rowsCarriedBy\(this\.claudeSessionId, lc\.command_uuid\)[\s\S]{0,400}bus\.emit\(EventNames\.SESSION_USER_LINE/)
