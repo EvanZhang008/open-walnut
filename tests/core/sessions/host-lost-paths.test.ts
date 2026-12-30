@@ -106,6 +106,8 @@ const MARKERS: Record<string, { re: RegExp; files: Record<string, { count: numbe
     files: {
       'src/core/sessions/engine-switch.ts': { count: 1, way: 'only when the move is not from a lost host (from_host_lost copies nothing)' },
       'src/core/transfer/task-work.ts': { count: 1, way: 'its definition' },
+      'src/core/transfer/move-unstarted.ts': { count: 1, way: 'a task with no session: asked after probeHost; from a lost host nothing is packed, and what may be there is said' },
+      'src/core/transfer/fetch-left-work.ts': { count: 1, way: 'runs at that host\'s connect; it goes away again: tried again, then at its next connect' },
     },
   },
 }

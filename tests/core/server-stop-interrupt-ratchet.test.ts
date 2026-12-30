@@ -177,6 +177,7 @@ describe('a move a server stop cuts short is paused for the next boot', () => {
     const allowed: Record<string, { count: number; why: string }> = {
       'src/core/sessions/engine-switch.ts': { count: 4, why: 'fail() (it pauses first), a refused waiting pick, a pick a newer one replaced, a cancel' },
       'src/core/sessions/engine-switch-watch.ts': { count: 2, why: 'a pending wait that ran out; at boot, a cut start that may still run (two CLIs otherwise)' },
+      'src/core/sessions/team-move.ts': { count: 3, why: 'the team\'s own record of a member (Task.team_move), read from the switches or of one refused before its switch was recorded; no engine_switch is written' },
     }
     const found: Record<string, number> = {}
     for (const f of SOURCES) {
@@ -219,6 +220,8 @@ describe('a long transfer waits out a dropped link', () => {
     'src/core/transfer/task-work.ts': { count: 2, way: 'inside moveWork, which moveTaskWork runs under withLinkWait' },
     'src/core/transfer/work-plan.ts': { count: 4, way: 'planWork: called from moveWork (under withLinkWait), and from the look before a move (work-look.ts), whose route has a deadline and says the host is away' },
     'src/core/transfer/held-folder.ts': { count: 3, way: 'lookAtFolder and ownOf: called from moveWork and from work-copy\'s place, each under withLinkWait' },
+    'src/core/transfer/move-unstarted.ts': { count: 2, way: 'moveTaskWork waits itself; the look at a shared checkout, and its clone, run under withLinkWait (2 min)' },
+    'src/core/transfer/fetch-left-work.ts': { count: 1, way: 'moveTaskWork waits itself; one that fails is tried again, and at the host\'s next connect' },
     'src/core/transfer/move-resume.ts': { count: 1, way: 'copyNow, the probe pack, called from moveWork only' },
     'src/core/transfer/target-base.ts': { count: 3, way: 'packAgainstTarget: called from moveWork (under withLinkWait) and from start-placement\'s setUpOn (its own deadline)' },
     'src/core/transfer/workspace.ts': { count: 2, way: 'copyPack\'s direct copy and relay: called from waits only (task-work under withLinkWait, work-copy) and start-placement (its own deadline)' },

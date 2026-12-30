@@ -31,12 +31,31 @@ export function validateLaunchChoices(params: SessionStartParams): void {
   if (params.effort !== undefined && isAcpEngine(normalizeEngine(params.engine))) {
     throw new QuickStartError(`effort applies to the claude engine; ${params.engine} sets its reasoning level inside its running session`, 400);
   }
-  if (params.model && params.model !== 'default' && !resolveModelSwitchValue(params.model)) {
+  if (params.model && params.model !== 'default' && !launchModel(params.model, params.engine)) {
     throw new QuickStartError(`Invalid model: ${params.model}. Use one of: ${[...VALID_SESSION_MODEL_IDS].join('/')}`, 400);
   }
   if (params.workspace && params.createCwd) {
     throw new QuickStartError('create_cwd and workspace do not combine: a workspace copies a folder that already exists', 400);
   }
+}
+
+/**
+ * The model id a start hands its engine. Claude's goes on a command line, so its charset is checked;
+ * an ACP engine's goes in a message to it, and its ids are its own (`vendor@model`, a JSON list).
+ */
+export function launchModel(model: string, engine: SessionStartParams['engine']): string | undefined {
+  if (!isAcpEngine(normalizeEngine(engine))) return resolveModelSwitchValue(model) ?? undefined;
+  const id = model.trim();
+  // eslint-disable-next-line no-control-regex
+  return id && id.length <= 256 && !/[\u0000-\u001f\u007f]/.test(id) ? id : undefined;
+}
+
+/** A host chosen before the start that was removed or turned off since is no choice any more. */
+async function startHostUsable(host: string): Promise<boolean> {
+  if (host === '__local__') return true;
+  const { getConfig } = await import('../config-manager.js');
+  const entry = (await getConfig()).hosts?.[host];
+  return !!entry && entry.enabled !== false;
 }
 
 /**
@@ -51,9 +70,13 @@ export async function resolveTaskLaunchReadOnly(task: Task, params: SessionStart
     const { capStartMode } = await import('./delegated-mode.js');
     params = { ...params, mode: await capStartMode(params.callerSid, params.mode, { job: params.callerJob, unproven: params.callerUnproven }) };
   }
-  const model = params.model && params.model !== 'default' ? resolveModelSwitchValue(params.model) ?? undefined : undefined;
+  const model = params.model && params.model !== 'default' ? launchModel(params.model, params.engine) : undefined;
   const metadata = await getProjectMetadata(task.project || '');
   const wsPlace = workspaceStartPlace(task, params);
+  // A move of the task before it had a session chose its host (transfer/move-unstarted.ts); a start that names a place wins.
+  if (!wsPlace && params.host === undefined && params.cwd === undefined && task.start_host && await startHostUsable(task.start_host.host)) {
+    params = { ...params, host: task.start_host.host };
+  }
   // A start that names a host takes only a recorded folder that lives on it (launch-place.ts).
   const named = !wsPlace && params.host !== undefined;
   // An unnamed start takes its recorded folder only where it lives (launch-place.ts unnamedStartPlace).

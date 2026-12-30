@@ -17,6 +17,7 @@
  */
 import { log } from '../../logging/index.js'
 import { bus, EventNames, type BusEvent } from '../event-bus.js'
+import { sessionStartPhase } from '../phase.js'
 import { judgingHostOf } from '../sessions/judge-of.js'
 import { hostTookModeOf } from '../sessions/host-took-mode.js'
 
@@ -57,9 +58,10 @@ const linking = new Map<string, Promise<void>>()
  * Link a host-judged session to its task and move the task to IN_PROGRESS, once per session: a
  * second ask while the first still writes gets that same work, so whoever must come after the link
  * (a mode told to its host, which moves the task's slots) waits for it whoever asked first.
+ * `idle`: the start carried no message, as its caller knows (a row whose id the engine named says nothing of it).
  * `phase: false` (a rename): only the slot and the link follow; the task's phase is the turn's.
  */
-export function noteHostSessionStarted(sid: string, taskId: string | undefined, mode?: string, o: { phase?: boolean } = {}): Promise<void> {
+export function noteHostSessionStarted(sid: string, taskId: string | undefined, mode?: string, o: { phase?: boolean; idle?: boolean } = {}): Promise<void> {
   if (!sid || !taskId) return Promise.resolve()
   if (linked.has(sid)) return hostSessionLinking(sid)
   if (linked.size >= LINKED_MAX) linked.clear()
@@ -70,7 +72,7 @@ export function noteHostSessionStarted(sid: string, taskId: string | undefined, 
 }
 
 /** The link itself (noteHostSessionStarted). Never throws: a link that failed is asked again by the next fact. */
-async function linkToTask(sid: string, taskId: string, mode: string | undefined, o: { phase?: boolean }): Promise<void> {
+async function linkToTask(sid: string, taskId: string, mode: string | undefined, o: { phase?: boolean; idle?: boolean }): Promise<void> {
   try {
     const { getSessionByClaudeId } = await import('../session-tracker.js')
     const { addSessionToHistory, linkSession, linkSessionSlot, updateTask } = await import('../task-manager.js')
@@ -83,7 +85,8 @@ async function linkToTask(sid: string, taskId: string, mode: string | undefined,
     await linkSessionSlot(taskId, sid, (hostTookModeOf(sid) ?? mode ?? record?.mode) === 'plan' ? 'plan' : 'exec')
     const { task } = await linkSession(taskId, sid)
     bus.emit(EventNames.TASK_UPDATED, { task }, ['web-ui'], { source: 'session-link' })
-    if (o.phase !== false) await updateTask(taskId, { phase: 'IN_PROGRESS' }, { source: 'session-start' })
+    const phase = o.phase === false ? null : sessionStartPhase(task.phase, o.idle ?? record?.startedIdle === true)
+    if (phase) await updateTask(taskId, { phase }, { source: 'session-start' })
   } catch (err) {
     linked.delete(sid)
     log.session.warn('host-run session: linking it to its task failed', { sessionId: sid, taskId, error: err instanceof Error ? err.message : String(err) })

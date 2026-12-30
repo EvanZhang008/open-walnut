@@ -255,10 +255,15 @@ export async function setupLine(from: string, to: string, engine: SessionEngine,
 }
 
 /** The host the task leaves, when it does not answer: the same verdict the move takes (engine-switch.ts switchFrom). */
-async function oldHostFindings(fromHost: string, host: string, engine: SessionEngine): Promise<Findings> {
+async function oldHostFindings(fromHost: string, host: string, engine: SessionEngine, unstarted?: boolean): Promise<Findings> {
   const out: Findings = { blockers: [], warnings: [], unknown: [] };
   const { hostGone, probeHost } = await import('../sessions/host-lost.js');
   if ((await probeHost(fromHost)).reachable) return out;
+  // No session runs there, so nothing can run twice: the task goes at once (move-unstarted.ts).
+  if (unstarted) {
+    out.warnings.push({ code: 'old_host_lost', words: `${await nameOf(fromHost)} cannot be reached: the task starts on the new host, and the files it has there stay there.` });
+    return out;
+  }
   const { acpLostWords, notYetOffWords } = await import('../sessions/engine-switch.js');
   const from = await hostGone(fromHost, { target: host });
   if (!from.gone) {
@@ -266,15 +271,15 @@ async function oldHostFindings(fromHost: string, host: string, engine: SessionEn
   } else if (isAcpEngine(engine)) {
     out.blockers.push({ code: 'host_lost_acp', words: acpLostWords(fromHost, engine) });
   } else {
-    out.warnings.push({ code: 'old_host_lost', words: `${await nameOf(fromHost)} cannot be reached: the task goes on from Walnut's copy of its conversation, and its files there do not come.` });
+    out.warnings.push({ code: 'old_host_lost', words: `${await nameOf(fromHost)} cannot be reached: the task goes on from Walnut's copy of its conversation, and its files there come once it answers again.` });
   }
   return out;
 }
 
-/** Everything known before the move, for whoever is about to ask for it. `fromEngine`: what the task runs on now. */
-export async function checkMove(req: { host: string; fromHost: string; engine: SessionEngine; fromEngine?: SessionEngine; cwd?: string }): Promise<MoveCheck> {
+/** Everything known before the move, for whoever is about to ask for it. `fromEngine`: what the task runs on now; `unstarted`: it has no session yet. */
+export async function checkMove(req: { host: string; fromHost: string; engine: SessionEngine; fromEngine?: SessionEngine; unstarted?: boolean; cwd?: string }): Promise<MoveCheck> {
   const [to, from, fromHostName, gaps] = await Promise.all([
-    targetFindings(req.host, req.engine), oldHostFindings(req.fromHost, req.host, req.fromEngine ?? req.engine),
+    targetFindings(req.host, req.engine), oldHostFindings(req.fromHost, req.host, req.fromEngine ?? req.engine, req.unstarted),
     nameOf(req.fromHost), readSetupGaps(req.fromHost, req.host, req.engine, req.cwd),
   ]);
   const target = { ...to, blockers: [...from.blockers, ...to.blockers] };

@@ -126,6 +126,8 @@ export async function carryForMove(o: {
   copy?: { host: string; engineDir: string };
   /** The old folder as the move of the work found it (task-work.ts MovedWork.held). */
   held?: import('../transfer/task-work.js').MovedWork['held'];
+  /** The old folder is not the task's own: its scheduled tasks stay (engine-records.ts). */
+  sharedCwd?: boolean;
 }) {
   const { carryEngineRecords } = await import('../transfer/engine-records.js');
   const { normalizeHost } = await import('../transfer/planner.js');
@@ -141,6 +143,6 @@ export async function carryForMove(o: {
   return carryEngineRecords({
     sessionId: o.old.claudeSessionId, sourceHost: normalizeHost(o.old.host), targetHost: o.host,
     sourceCwd: o.old.cwd ?? o.state.from_cwd ?? '', targetCwd: o.cwd, ...(o.sourceTaskDir ? { sourceTaskDir: o.sourceTaskDir } : {}),
-    moveId: `xf-${o.state.id.replace(/^es-/, '')}`, messages: o.messages, ...(resume.ok ? { resume: true } : {}), ...(o.copy ? { copy: o.copy } : {}), ...(o.held !== undefined ? { held: o.held } : {}),
+    moveId: `xf-${o.state.id.replace(/^es-/, '')}`, messages: o.messages, ...(resume.ok ? { resume: true } : {}), ...(o.copy ? { copy: o.copy } : {}), ...(o.held !== undefined ? { held: o.held } : {}), ...(o.sharedCwd ? { sharedCwd: true } : {}),
   });
 }

@@ -357,6 +357,7 @@ export const STARTERS: Record<string, [StarterKind, string, string?]> = {
  * name), one entry a timer in source order, kinds as CLOCKS. Read from the source on 2026-11-25 (review round 2).
  */
 export const REARMING: Record<string, Clock[]> = {
+  'src/core/transfer/fetch-left-work.ts': [['gated', 'The next try, 2 minutes later and at most five times a connect, to bring what a move left on a host that came back: it writes the session\'s mark and the task\'s owed files; asks homeWritesStopped() first.']],
   'src/core/sessions/cut-acp-turns.ts': [['stopped', 'Five looks in the first 3 minutes for ACP turns a restart cut; stopCutAcpTurns ends the timer and the look under way.', 'stopCutAcpTurns?.()']],
   'src/core/org/thread-recheck.ts': [['stopped', 'stopped by stopServer before the final batch', 'threadAnswersHandle.stop(']],
   'src/core/push/quiet-hold.ts': [['none', 'The moment a quiet hold that follows a macOS Focus stops holding phone pushes (12 hours from the Focus\'s start, armLapse): it sends the one catch-up push, which the outward doors guard, and rewrites local/quiet-held-push.json (machine-local); no leader data.']],

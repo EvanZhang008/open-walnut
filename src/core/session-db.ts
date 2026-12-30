@@ -2826,6 +2826,7 @@ const TEXT_SIZE_COLUMNS = [
 export const PAYLOAD_LANE = "json_extract(payload, '$.lane')";
 export const PAYLOAD_STOP_REQUEST_STATE = "json_extract(payload, '$.stopRequest.state')";
 export const PAYLOAD_TASK_COMPLETE_STOP_STATE = "json_extract(payload, '$.taskCompleteStop.state')";
+export const PAYLOAD_WORK_LEFT_AT = "json_extract(payload, '$.workLeft.at')";
 
 /**
  * The index of each payload field above, built after the open (sqlite-late-index.ts): only the rows
@@ -2840,12 +2841,13 @@ const PAYLOAD_LATE_INDEXES: LateIndex[] = ([
   ['sessions_payload_lane_set', PAYLOAD_LANE, 'sessions_payload_lane'],
   ['sessions_payload_stop_request_set', PAYLOAD_STOP_REQUEST_STATE, 'sessions_payload_stop_request'],
   ['sessions_payload_task_complete_stop_set', PAYLOAD_TASK_COMPLETE_STOP_STATE, 'sessions_payload_task_complete_stop'],
+  ['sessions_payload_work_left_set', PAYLOAD_WORK_LEFT_AT, null],
 ] as const).map(([name, expr, old]) => ({
   name,
   table: 'sessions',
   sql: `CREATE INDEX IF NOT EXISTS ${name} ON sessions(${expr}) WHERE json_valid(payload) AND ${expr} IS NOT NULL`,
   warm: 'SELECT max(length(payload)) FROM sessions NOT INDEXED',
-  replaces: [old],
+  ...(old ? { replaces: [old] } : {}),
 }));
 
 /**

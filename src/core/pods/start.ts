@@ -104,6 +104,8 @@ async function here(): Promise<boolean> {
 
 export async function podStart(task: Task, params: SessionStartParams, engine: SessionEngine | undefined): Promise<PodStart> {
   const asked = params.host !== undefined ? POD_HOST.exec(params.host) : null
+  // Moved to a host before it started (transfer/move-unstarted.ts): its files are there, so it is named as by a start.
+  if (task.start_host && !asked) return { how: 'none' }
   const { getConfig } = await import('../config-manager.js')
   const config = await getConfig()
   const on = await podsOn(config) && await here()

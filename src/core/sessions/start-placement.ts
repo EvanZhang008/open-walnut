@@ -117,7 +117,7 @@ async function skipOf(
   // A task with an isolated workspace (ready or still being made) runs in it, wherever it is.
   if (params.workspace || (task.workspace && !task.workspace.left)) return 'workspace';
   if (need?.stays) return 'tagged-here'; // a `host:local` tag on a server that is no Mac (mac-tools-place.ts)
-  if (params.host !== undefined) return 'names-host';
+  if (params.host !== undefined || task.start_host) return 'names-host'; // a move chose it before it started (move-unstarted.ts)
   if (params.cwd !== undefined) return 'names-folder';
   if (params.startAttemptId) return 'inbox-attempt';
   // A VP or lead is not placed by load: it runs in its own task directory (org-own-folder.ts) on the
@@ -444,7 +444,8 @@ async function checkoutOn(host: string, p: PackReply): Promise<string | null> {
   return (await pathsOnHost(host, [`${known.replace(/\/+$/, '')}/.git`]))?.present.length ? known : null;
 }
 
-async function setUpOn(task: Task, probe: PackReply, sourceHost: string, target: string, moveId: string, again: { cwd: string; rel: string[] }): Promise<{ cwd: string; dest: string; setUp: boolean; steps?: string }> {
+/** The probed repository's committed state as a working copy of this task's own, in its directory on `target` (transfer/move-unstarted.ts asks too). */
+export async function setUpOn(task: Task, probe: PackReply, sourceHost: string, target: string, moveId: string, again: { cwd: string; rel: string[]; taken?: readonly string[] }): Promise<{ cwd: string; dest: string; setUp: boolean; steps?: string }> {
   // The commits HEAD needs there ride now, from a commit the target's checkout holds (target-base.ts).
   const p = await packedFor(probe, sourceHost, target, moveId, again);
   const { ensureTaskDirOnHost } = await import('./task-dir-place.js');
@@ -453,7 +454,7 @@ async function setUpOn(task: Task, probe: PackReply, sourceHost: string, target:
   const { DaemonFileReader } = await import('../daemon-file-reader.js');
   const reader = new DaemonFileReader(target);
   const { targetNamer } = await import('../transfer/task-work.js');
-  const name = targetNamer(await reader.listDirStrict(made.path))(path.posix.basename(p.meta.root) || 'workspace');
+  const name = targetNamer([...await reader.listDirStrict(made.path), ...(again.taken ?? [])])(path.posix.basename(p.meta.root) || 'workspace');
   const dest = `${made.path}/${name}`;
   const relCwd = p.meta.relCwd ?? '';
   const { copyPack, transfersDir, workspaceInstructions } = await import('../transfer/workspace.js');

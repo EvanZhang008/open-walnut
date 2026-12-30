@@ -26,7 +26,7 @@ import type {
 import {
   PROMPT_TEXT_REFS_COLUMN, PROMPT_TEXT_CACHE_CHARS, promptTextCacheStats, type StoredPromptState, getDb, readRepeatedSessionRowsOffLoop, readSessionRowsOffLoop, rowToSession, rowToSessionIn, decodeSessionRow, putSessionRow, readSessionPrompts, deleteSessionPrompts, sessionCacheRows, sessionScanStats, sessionWriteHandle, statusSnapshotRows, type StatusSnapshotField,
   ownRowHostKey, SESSION_DB_PATH, sessionSnapshotHandle, sessionSnapshotVersion, transactionWhenFree, readChannelCursor, writeChannelCursor, takeChangedSessionRows, sessionRowWriteStats, ownSessionIdsInStore,
-  PAYLOAD_LANE, PAYLOAD_STOP_REQUEST_STATE, PAYLOAD_TASK_COMPLETE_STOP_STATE,
+  PAYLOAD_LANE, PAYLOAD_STOP_REQUEST_STATE, PAYLOAD_TASK_COMPLETE_STOP_STATE, PAYLOAD_WORK_LEFT_AT,
   sessionStoreEpoch, storeClosedError, runInSessionStoreEpoch,
 } from './session-db.js';
 import { assignToTail } from './session-payload-layout.js';
@@ -1328,6 +1328,16 @@ export async function listPendingSessionStops(host?: string): Promise<SessionRec
   const rows = (host === undefined
     ? db.prepare(`SELECT * FROM sessions WHERE ${where}`).all()
     : db.prepare(`SELECT * FROM sessions WHERE ${where} AND COALESCE(host, '__local__') = ?`).all(host)) as Record<string, any>[];
+  return rows.map(rowToSession);
+}
+
+/** The sessions on `host` whose task moved off it while it could not be reached (transfer/fetch-left-work.ts), oldest first. */
+export async function listSessionsWithWorkLeft(host: string): Promise<SessionRecord[]> {
+  await ensureSessionInit();
+  const db = getDb();
+  if (!db) throw new Error('Session database is unavailable');
+  const rows = db.prepare(`SELECT * FROM sessions WHERE json_valid(payload) AND ${PAYLOAD_WORK_LEFT_AT} > '' AND COALESCE(NULLIF(host, ''), '__local__') = ? ORDER BY ${PAYLOAD_WORK_LEFT_AT}`)
+    .all(host) as Record<string, any>[];
   return rows.map(rowToSession);
 }
 

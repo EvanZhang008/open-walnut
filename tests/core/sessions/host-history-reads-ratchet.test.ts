@@ -158,6 +158,7 @@ type AcpNameCls =
 
 /** Every file of src/ that names the journal, how many times (comments taken out), and why that is no unrouted read. */
 const ACP_NAME_FILES: Record<string, { cls: AcpNameCls; count: number; why: string }> = {
+  'src/core/sessions/takeover-settings.ts': { cls: 'field', count: 1, why: 'the list of a row\'s fields a new session takes over: the journal\'s path stays with the old one; reads nothing' },
   'src/providers/acp-session-history.ts': { cls: 'routed', count: 3, why: 'readAcpSessionHistoryState, a member' },
   'src/providers/acp-daemon.ts': { cls: 'worker', count: 3, why: 'the worker\'s journal path and its tail repair at a daemon restart, on the host' },
   'src/providers/follower-reads-core.ts': { cls: 'gate', count: 1, why: 'a session\'s own journal passes the owner check' },

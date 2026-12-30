@@ -356,7 +356,33 @@ async function projectDefaultsLaunch(params: QuickStartParams, model: string | u
   };
 }
 
+/** The existing tasks a quick start is starting now: a move of one waits for its session instead (transfer/move-unstarted.ts). */
+const quickStarting = new Map<string, number>();
+export const isQuickStarting = (taskId: string): boolean => [...quickStarting.keys()].some((k) => taskId.startsWith(k));
+
 export async function quickStartSession(params: QuickStartParams): Promise<Task> {
+  // As it was given (a prefix may do): the task itself is read only behind the host gate.
+  const id = params.existingTaskId;
+  if (!id) return startQuickly(params);
+  const { isPlacing } = await import('./switch-flight.js');
+  // Its files are on the way to another host: a start now would run where it was. (One with a session keeps the words on it.)
+  if (isPlacing(id)) {
+    const error = 'This task is moving right now. Try again in a moment.';
+    throw new QuickStartError(error, 409, { error, code: 'switch_in_progress' });
+  }
+  quickStarting.set(id, (quickStarting.get(id) ?? 0) + 1);
+  try {
+    const task = await startQuickly(params);
+    // One put off (its workspace is made first) starts later, with the note and on the host it was moved to.
+    if (!params.deferStart) await (await import('../transfer/start-host.js')).useUpStartHost(task.id).catch(() => {});
+    return task;
+  } finally {
+    const left = quickStarting.get(id)! - 1;
+    if (left > 0) quickStarting.set(id, left); else quickStarting.delete(id);
+  }
+}
+
+async function startQuickly(params: QuickStartParams): Promise<Task> {
   // A person's start from a browser under automation goes on as an agent's (automated-client.ts).
   if (params.source && sendSourceOf(params.source) !== params.source) params = { ...params, source: sendSourceOf(params.source) };
   const {
@@ -611,6 +637,10 @@ export async function quickStartSession(params: QuickStartParams): Promise<Task>
     else if (suffix) sessionMessage = `${sessionMessage}\n\n${suffix}`;
   } else {
     sessionMessage = (await import('../hints/hint-format.js')).escapeHintTags(sessionMessage);
+  }
+  if (existingTask?.start_host && sessionMessage.trim()) {
+    const { movedHereNote } = await import('../transfer/start-host.js');
+    sessionMessage = movedHereNote(existingTask, host) + sessionMessage;
   }
   if (messagePrefix) {
     sessionMessage = messagePrefix + sessionMessage;

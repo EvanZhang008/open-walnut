@@ -370,7 +370,7 @@ export async function startOnJudgingHost<T extends StartData>(
   }
   // The task is the leader's: its slot, link and phase are set here (leader-tasks.ts), once. Begun before the
   // hand-over's window ends: a mode change that waited for it moves the slots after this link (host-judged-mode.ts).
-  const linked = noteHostSessionStarted(a.sessionId, data.taskId, data.mode)
+  const linked = noteHostSessionStarted(a.sessionId, data.taskId, data.mode, data.message?.trim() ? {} : { idle: true })
   if (typeof seeded === 'string' && seeded) handOverAnswered(seeded)
   kinds.set(a.sessionId, isAcpEngine(data.engine) ? 'acp' : 'native')
   detach(commit(a.sessionId, a.unconfirmed !== true))

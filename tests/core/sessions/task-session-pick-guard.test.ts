@@ -40,6 +40,7 @@ const CONVERSATION_ALONE: Record<string, string> = {
   'core/sessions/engine-switch-watch.ts': 'the resume of a cut switch, and a notice to the asking task',
   'core/sessions/task-start.ts': 'a start is refused while its task moves (isSwitching), and says to message the task',
   'core/sessions/app-state.ts': 'skipped mid-move: it stays pending and goes with the next message',
+  'core/transfer/fetch-left-work.ts': 'mid-move it brings and tells nothing (isSwitching): a later try goes to where the task runs then',
   'core/transfer/in-task.ts': 'asks for the move itself, then reads where it landed',
 };
 

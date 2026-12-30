@@ -73,7 +73,7 @@ describe('every session start decides a VP\'s or lead\'s folder through the one 
   })
 
   it('a launch on an existing task applies the rule', () => {
-    expect(body(read('src/core/sessions/quick-start.ts'), /export async function quickStartSession/)).toMatch(/ownFolderStartCwd\(/)
+    expect(body(read('src/core/sessions/quick-start.ts'), /async function startQuickly/)).toMatch(/ownFolderStartCwd\(/)
   })
 
   it('the spawn itself moves a resumed VP or lead first, so Restart, a cold resume and the prompt respawn all do', () => {

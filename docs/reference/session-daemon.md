@@ -913,7 +913,11 @@ and the failure is not its own network); short of that the move or start answers
 from the old host and starts on the new one with Walnut's own copy of the conversation (the
 history cache from the last compaction on) or, with none, the task's summary; a start on another
 host (`task_start`, quick start) becomes that move. ACP engines keep the refusal (their thread lives
-on the host). What the lost session wrote on its host after the stop is refused at the journal
+on the host). What it left there comes later: the move marks the old session (`SessionRecord.workLeft`), and
+once that host connects and the old CLI ended, `core/transfer/fetch-left-work.ts` copies the task's work into
+`from-<host>` under its task directory where it runs now, beside what is there, and tells its session once,
+naming what it could not copy too (a shared checkout's changed files, a folder over the size cap).
+What the lost session wrote on its host after the stop is refused at the journal
 replay (`lostSessionWindow` in `offline-handover.ts`). A send to a task, or to its old session,
 while any move runs is held and goes with the task, never `target_archived` (2026-11-08).
 Ratchet: `tests/core/sessions/host-lost-paths.test.ts` (every refusal on an unreachable host, per

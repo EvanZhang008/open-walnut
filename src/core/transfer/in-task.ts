@@ -22,7 +22,7 @@ import { expandHome, hostLabel, type TransferResult } from './transfer.js';
 import { readHostProfile } from '../hosts/host-profile.js';
 import { sameFailure } from '../sessions/switch-asker.js';
 
-/** What a host move starts with when the asker typed nothing: task_move's own words. */
+/** What a host move starts with when the asker typed nothing. A finished task gets none: it moves without a turn. */
 const MOVE_TEXT = 'Continue the work from where it stood.';
 
 export async function transferInTask(req: TransferRequest, transferId = `xf-${randomUUID()}`): Promise<TransferResult> {
@@ -36,7 +36,7 @@ export async function transferInTask(req: TransferRequest, transferId = `xf-${ra
   }
   const { taskConversation } = await import('../sessions/task-session-claim.js');
   const session = await taskConversation(task.id);
-  if (!session) throw new TransferError('This task has no conversation to transfer; start it instead', 409, 'no_conversation');
+  if (!session) throw new TransferError('This task has no conversation to transfer: task_move sets the host it will start on, task_start starts it', 409, 'no_conversation');
   const { getConfig } = await import('../config-manager.js');
   const hosts = (await getConfig()).hosts ?? {};
   const known = new Set(Object.entries(hosts).filter(([, h]) => (h as { enabled?: boolean }).enabled !== false).map(([k]) => k));
@@ -49,6 +49,11 @@ export async function transferInTask(req: TransferRequest, transferId = `xf-${ra
     const { capStartMode } = await import('../sessions/delegated-mode.js');
     try { await capStartMode(req.callerSid, req.permissionMode, { unproven: req.callerUnproven }); }
     catch (err) { throw new TransferError(err instanceof Error ? err.message : String(err), 403, 'mode_above_caller'); }
+  }
+  // A private task's first time on a host needs the user's word (private-consent.ts): task_move takes it.
+  if ((req.callerSid || req.callerUnproven) && plan.changesHost) {
+    const { PRIVATE_NEEDS_OK, privateFirstTime } = await import('./private-consent.js');
+    if (await privateFirstTime(task, plan.target.host)) throw new TransferError('This task is private and never ran on that host: move it with task_move and the user\'s words for it in user_request', 403, PRIVATE_NEEDS_OK);
   }
   const cwd = plan.target.cwd === 'auto' ? undefined : plan.target.cwd;
   const newFolder = !!cwd && cwd !== plan.source.cwd;
@@ -74,7 +79,7 @@ export async function transferInTask(req: TransferRequest, transferId = `xf-${ra
     }
   }
   const { requestEngineSwitch, EngineSwitchError } = await import('../sessions/engine-switch.js');
-  const message = req.message?.trim() ? req.message : plan.changesHost ? MOVE_TEXT : undefined;
+  const message = req.message?.trim() ? req.message : plan.changesHost && task.phase !== 'COMPLETE' ? MOVE_TEXT : undefined;
   try {
     const r = await requestEngineSwitch({
       taskId: task.id, engine: plan.target.engine,

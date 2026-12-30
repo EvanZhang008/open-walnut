@@ -45,6 +45,41 @@ export interface TeamStopMember {
   wait_until?: string;
 }
 
+/** One task of a team move, as a page shows it: `words` can be shown as they are. */
+export interface TeamMoveMember {
+  taskId: string;
+  title: string;
+  state: 'next' | 'waiting' | 'moving' | 'there' | 'failed' | 'skipped';
+  /** Why it failed or was left out, or what it waits for. */
+  words?: string;
+  /** `finished`: it stays by design, and `total` leaves it out. */
+  code?: string;
+}
+
+/** Where a team move stands (sessions/team-move.ts). `total` and `there` count the lead too. */
+export interface TeamMoveRecord {
+  id: string;
+  host: string;
+  at: string;
+  by?: string;
+  total: number;
+  there: number;
+  members: TeamMoveMember[];
+}
+
+/** Files a move could not take off a host that did not answer (transfer/fetch-left-work.ts). */
+export interface OwedFiles {
+  /** The host they are on. */
+  from_host: string;
+  since: string;
+  /** `failed`: tried again by itself, and at that host's next connect. */
+  state: 'waiting' | 'copying' | 'arrived' | 'failed';
+  arrived_at?: string;
+  /** Where they are now, on the host the task ran on when they came. */
+  dir?: string;
+  words: string;
+}
+
 export interface TeamStopRecord {
   at: string;
   /** "human" or "task:<id>". */

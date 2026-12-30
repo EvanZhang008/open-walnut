@@ -41,7 +41,7 @@ describe('experimental choices', () => {
     // by default on 2026-11-24 (docs/plan/one-service-every-host.md), per-role tool listing on 2026-11-26
     // (checked against 5 days of real sessions: docs/reference/walnut-tools.md), the Antigravity engine on
     // 2026-11-29 (the maintainer judged its account risk acceptable).
-    expect(EXPERIMENTAL_FEATURES.filter((f) => f.default).map((f) => f.id).sort()).toEqual(['antigravity_engine', 'host_call_entry', 'host_runs_sessions', 'in_process_daemon', 'mcp_tools_by_role', 'service_launcher', 'work_survives_restart']);
+    expect(EXPERIMENTAL_FEATURES.filter((f) => f.default).map((f) => f.id).sort()).toEqual(['antigravity_engine', 'host_call_entry', 'host_runs_sessions', 'in_process_daemon', 'mcp_tools_by_role', 'move_carries_engine_data', 'service_launcher', 'work_survives_restart']);
     for (const feature of EXPERIMENTAL_FEATURES) {
       expect(experimentalEnabled(undefined, feature.id)).toBe(feature.default);
       expect(experimentalEnabled({}, feature.id)).toBe(feature.default);

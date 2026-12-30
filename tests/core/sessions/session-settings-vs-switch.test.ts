@@ -42,7 +42,8 @@ import { addTask, getTask, _resetForTesting } from '../../../src/core/task-manag
 import { closeDb as closeTaskDb } from '../../../src/core/task-db.js';
 import { closeDb as closeSessionDb } from '../../../src/core/session-db.js';
 import { createSessionRecord, getSessionByClaudeId, updateSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js';
-import { requestEngineSwitch, keptSettings } from '../../../src/core/sessions/engine-switch.js';
+import { requestEngineSwitch } from '../../../src/core/sessions/engine-switch.js';
+import { keptSettings } from '../../../src/core/sessions/takeover-settings.js';
 import { __setOwnerViewForTesting } from '../../../src/core/sessions/replaced-session.js';
 import { __setTransferConnectionResolverForTesting } from '../../../src/core/transfer/daemon-transfer-client.js';
 import { mutateStore } from '../../../src/core/session-queue-store.js';
@@ -175,8 +176,8 @@ describe('a session-setting change never touches a pending switch', () => {
       if (/\bcancelPendingSwitch\b/.test(text) && rel !== 'core/sessions/engine-switch.ts') cancellers.push(rel);
     }
     expect(writers).toEqual([]);
-    // The one way to cancel: the switch line's own Cancel (DELETE /tasks/:id/switch-engine).
-    expect(cancellers).toEqual(['web/routes/engine-switch-v1.ts']);
+    // The ways to cancel: the switch line's own Cancel (DELETE /tasks/:id/switch-engine), and the one of a whole team's move.
+    expect(cancellers.sort()).toEqual(['core/sessions/team-move.ts', 'web/routes/engine-switch-v1.ts']);
   });
 
   it('the web calls the cancel only from the switch line\'s own buttons', () => {
@@ -220,9 +221,9 @@ describe('a switch keeps the settings picked in the session while it waited', ()
     expect(await keptSettings({ cliModel: 'global.anthropic.claude-opus-5-5', effort: 'xhigh' }, pendingMove, 'claude', 'cloud'))
       .toEqual({ model: 'global.anthropic.claude-opus-5-5', effort: 'xhigh' });
   });
-  it('a model of no known family, the default, or one the launch would refuse stays behind', async () => {
-    expect(await keptSettings({ cliModel: 'converse/global.openai.gpt-6.1-sol', effort: 'high' }, pendingMove, 'claude', 'cloud')).toEqual({});
+  it('a model of no known family, the default, or one the launch would refuse stays behind, and a picked one is said', async () => {
+    expect(await keptSettings({ cliModel: 'converse/global.openai.gpt-6.1-sol', effort: 'high' }, pendingMove, 'claude', 'cloud')).toEqual({ left: expect.stringContaining('gpt-6.1-sol is not offered') });
     expect(await keptSettings({ cliModel: 'default' }, pendingMove, 'claude', 'cloud')).toEqual({});
-    expect(await keptSettings({ cliModel: 'not a model at all' }, pendingMove, 'claude', 'cloud')).toEqual({});
+    expect(await keptSettings({ cliModel: 'not a model at all' }, pendingMove, 'claude', 'cloud')).toEqual({ left: expect.stringContaining('not a model at all') });
   });
 });

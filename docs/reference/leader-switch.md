@@ -679,7 +679,7 @@ experiment on). The server runs from `promoted` on and the commit may land after
 - **The second tier:** with the `move_resumes_transcript` experiment on, the new session continues the old
   conversation itself. It and `move_carries_engine_data` kept their own switches until a real Claude Code session had
   moved on a deployed build over a copy of the person's data (Walnut VP, 2026-11-29); that run passed, and "Every
-  experiment on" now turns both on. The archived transcript is also placed under the new folder's engine name
+  experiment on" now turns both on. Carrying the records is on by default since 2026-12-30. The archived transcript is also placed under the new folder's engine name
   (`projects/<F(new)>/<old id>.jsonl` on the target: never over a file there unless it holds the same bytes, which only
   an earlier try of the move leaves) and checked by sha256, and the new session starts as
   `--resume <old id> --fork-session --session-id <new id>` (`startSessionForTask` `forkedFromSessionId`). Its context

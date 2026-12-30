@@ -33,10 +33,12 @@ export const inFlight = new Map<string, SwitchFlight>();
 const cutMoves = new Map<string, string>();
 
 /** The moves a restart cut (their tasks still say `switching`). Called at boot, before anything is delivered. */
-export function noteCutMoves(tasks: readonly { id: string; engine_switch?: { state?: string; move?: boolean; from_session_id?: string } | null }[]): number {
+export function noteCutMoves(tasks: readonly { id: string; engine_switch?: { state?: string; move?: boolean; from_session_id?: string } | null; start_move?: object | null }[]): number {
   for (const t of tasks) {
     const sw = t.engine_switch;
     if (sw?.state === 'switching' && sw.move && sw.from_session_id && !inFlight.has(t.id)) cutMoves.set(t.id, sw.from_session_id);
+    // One with no session yet (transfer/move-unstarted.ts): no start of it begins before its files are there.
+    else if (t.start_move && !inFlight.has(t.id)) cutMoves.set(t.id, '');
   }
   return cutMoves.size;
 }
@@ -45,16 +47,25 @@ export function noteCutMoves(tasks: readonly { id: string; engine_switch?: { sta
 export function cutMoveDecided(taskId: string): void { cutMoves.delete(taskId); }
 
 /** A mark whose task is gone, or whose move ended some other way, holds nothing. */
-export function dropSettledCutMoves(tasks: readonly { id: string; engine_switch?: { state?: string } | null }[]): void {
-  const cut = new Set(tasks.filter((t) => t.engine_switch?.state === 'switching').map((t) => t.id));
+export function dropSettledCutMoves(tasks: readonly { id: string; engine_switch?: { state?: string } | null; start_move?: object | null }[]): void {
+  const cut = new Set(tasks.filter((t) => t.engine_switch?.state === 'switching' || t.start_move).map((t) => t.id));
   for (const id of cutMoves.keys()) if (!cut.has(id)) cutMoves.delete(id);
 }
 
 /** The switches this server holds in a line (engine-switch.ts runLine): a resume pass leaves them to it. */
 export const inLine = new Set<string>();
+/** The tasks with no session yet this server is to place (transfer/move-unstarted.ts), the copying one and those after it. */
+export const placing = new Set<string>();
 
 export function isSwitching(taskId: string): boolean {
   return inFlight.has(taskId) || cutMoves.has(taskId);
+}
+
+/** A move of a task with no session is copying its files (transfer/move-unstarted.ts): it has no session to hold words for it. */
+export function isPlacing(idOrPrefix: string): boolean {
+  for (const [id, sw] of inFlight) if (sw.from === '' && id.startsWith(idOrPrefix)) return true;
+  for (const [id, from] of cutMoves) if (from === '' && id.startsWith(idOrPrefix)) return true;
+  return false;
 }
 
 /** The task whose running switch replaces `sessionId`, if any: that session takes no new turn meanwhile. */

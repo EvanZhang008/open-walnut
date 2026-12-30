@@ -17,7 +17,8 @@
  *                                          named in the carried context: the new session has another id)
  *   plans the conversation names        -> CD/plans/<name> on the target (beside, never over, one there)
  *   pictures it names outside the task  -> <move dir>/claude/images/
- *   <cwd>/.claude/scheduled_tasks.json  -> the same place under the new cwd (when the task's work did not
+ *   <cwd>/.claude/scheduled_tasks.json  (a folder of the task's own; a shared one's stay: `sharedCwd`)
+ *                                       -> the same place under the new cwd (when the task's work did not
  *                                          bring it), then set aside on the old host once the new session
  *                                          holds the task (finishEngineRecords), so its crons run on one host
  *   session crons (CronCreate, not durable) the conversation made: named for the new session to recreate
@@ -76,6 +77,9 @@ export interface CarryRecordsInput {
   targetCwd: string;
   /** The task directory on the source host: pictures inside it came with the task's work. */
   sourceTaskDir?: string;
+  /** Other sessions may work in the source folder (a shared checkout, not the task's own): its scheduled tasks are
+   *  theirs too, so they stay there and go on running there, and the new session is told. */
+  sharedCwd?: boolean;
   moveId: string;
   /** The old session's context as read for the move (plans, pictures and crons it names). */
   messages: readonly SessionHistoryMessage[];
@@ -313,9 +317,9 @@ async function carryDurableCrons(io: RecordsIo, i: CarryRecordsInput, out: Engin
   if (!i.sourceCwd || !i.targetCwd) return;
   const from = join(i.sourceCwd, CRON_FILE);
   if (!await io.exists(i.sourceHost, from).catch((e: unknown) => { if (interruptedByShutdown(e)) throw e; return false; })) return;
-  // Every session that ran in a home, a temp folder or Walnut's data folder keeps its scheduled tasks in this one file.
-  if (heldOf(i)) {
-    miss(out, `The scheduled tasks of ${i.sourceCwd} (${from}) stay on the old host and run there: other sessions share them.`, { kind: 'scheduled' });
+  // So does every session that ran in a home, a temp folder or Walnut's data folder.
+  if (i.sharedCwd || heldOf(i)) {
+    miss(out, `The scheduled tasks of ${i.sourceCwd} (${from}) stay on the old host and run there: other sessions share them. Recreate here (CronCreate) only one this task made for itself.`, { kind: 'scheduled' });
     return;
   }
   const to = join(i.targetCwd, CRON_FILE);

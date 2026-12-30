@@ -30,6 +30,8 @@ export const TASK_HOST_FIELDS: readonly TaskHostField[] = [
   { at: 'workspace.pending_start.caller_program', key: 'host' },
   // Its starts: the last one, a queued one (its host, the host it asked for, its routine's, its asker's).
   { at: 'last_start', key: 'host' },
+  { at: 'start_host', key: 'host' },
+  { at: 'start_move', key: 'host' },
   { at: 'start_queue', key: 'host' },
   { at: 'start_queue.params', key: 'host' },
   { at: 'start_queue.routine', key: 'host' },
@@ -38,6 +40,9 @@ export const TASK_HOST_FIELDS: readonly TaskHostField[] = [
   // Its engine switch or move, and the fallback engine's note ("absent = this machine").
   { at: 'engine_switch', key: 'from_host' },
   { at: 'engine_switch.to', key: 'host' },
+  // A team move's target, and the lost host that still holds files of it.
+  { at: 'team_move', key: 'host' },
+  { at: 'owed_files', key: 'from_host' },
   { at: 'engine_fallback', key: 'host', absentIsLocal: true },
   // The outside program that created it, and a transfer's transcript stage.
   { at: 'program_owner', key: 'host' },
@@ -46,6 +51,7 @@ export const TASK_HOST_FIELDS: readonly TaskHostField[] = [
 
 /** Properties named like a host that name no machine: never swapped, with why. */
 export const TASK_HOST_NAMES_NOT_MACHINES: Readonly<Record<string, string>> = {
+  'start_host': 'the object that holds the host (start_host.host above)',
   'engine_switch.from_host_lost': 'when and why the old host could not be reached: no host in it',
   'start_queue.wait_for_host': 'a flag: the start waits for a machine with a `@tag` (its host fields hold the selector)',
   'result_report.host': "'local' marks a report a person made on the leader, whichever machine leads",

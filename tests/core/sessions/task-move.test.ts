@@ -345,7 +345,8 @@ beforeEach(async () => {
   W.owner.clear(); W.stopRefused.clear(); W.stopsAtStart.length = 0;
   __setOwnerViewForTesting(async (rec) => W.owner.get(rec.claudeSessionId) ?? null);
   W.starts.length = 0; W.stops.length = 0; W.failStart = false; W.failWith = null; W.stopAtStart = false; W.history = {}; W.changes = []; W.changesFail = false; W.packs = []; W.lacks = []; W.gate = null; W.failList = false; W.failApply = false; W.failTranscript = false;
-  W.claudeVersion = null; W.experimental = {}; W.wentBack = {}; W.stopAnswer = null;
+  // Claude Code's own records are a describe of their own: elsewhere a move carries the work and the conversation as text.
+  W.claudeVersion = null; W.experimental = { move_carries_engine_data: false }; W.wentBack = {}; W.stopAnswer = null;
   await mutateStore((st) => { st.queues = {}; }, false, true);
   _resetSwitchFlightForTesting();
   __setTransferConnectionResolverForTesting(async (host) => (W.homes[host] ? [daemonFor(host)] : []));
@@ -1583,7 +1584,7 @@ describe('task_move looks at the target before it touches the task (transfer/mov
     await expect(move(taskId)).resolves.toMatchObject({ state: 'done' });
   }, 120_000);
 
-  it('the check says what the move will answer about an old host that is away: not yet, never for an ACP engine, or without its files', async () => {
+  it('the check says what the move will answer about an old host that is away: not yet, never for an ACP engine, or with its files later', async () => {
     const look = (fromEngine: 'claude' | 'codex' = 'claude') => checkMove({ host: '__local__', fromHost: 'cloud', engine: 'claude', fromEngine });
     const away = async () => ({ reachable: false, error: 'ssh: connect to host cloud: Operation timed out' });
     try {
@@ -1593,7 +1594,11 @@ describe('task_move looks at the target before it touches the task (transfer/mov
       expect(await look('codex')).toMatchObject({ canMove: false, blockers: [{ code: 'host_lost_acp' }] });
       const gone = await look();
       expect(gone.canMove).toBe(true);
-      expect(gone.warnings).toContainEqual({ code: 'old_host_lost', words: expect.stringContaining('its files there do not come') });
+      expect(gone.warnings).toContainEqual({ code: 'old_host_lost', words: expect.stringContaining('its files there come once it answers again') });
+      // Nothing runs there for a task with no session, so it can go at once, and nothing fetches its files later.
+      const placed = await checkMove({ host: '__local__', fromHost: 'cloud', engine: 'codex', unstarted: true });
+      expect(placed).toMatchObject({ canMove: true, blockers: [] });
+      expect(placed.warnings).toContainEqual({ code: 'old_host_lost', words: expect.stringContaining('the files it has there stay there') });
     } finally {
       __setHostProbeForTesting(null);
     }
@@ -2466,7 +2471,7 @@ describe('task_move carrying Claude Code\'s own records (an org node following a
     expect((await getSessionByClaudeId(r.sessionId!))?.switchContext?.text ?? '').toContain('Noted: LARCH.');
   }, 120_000);
 
-  it('neither asked nor the experiment on: the move carries none of it, as before', async () => {
+  it('turned off and not asked: the move carries none of it', async () => {
     const { taskId } = await vpInTaskDir();
     const r = await requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', source: 'test' });
     expect(r.state).toBe('done');
@@ -2860,6 +2865,18 @@ describe('task_move takes along what was running', () => {
     }, { timeout: 10_000, interval: 100 });
   }, 120_000);
 
+  it('a finished task whose move fails is not woken for what was cut: it stays finished', async () => {
+    const { taskId, sid } = await taskInSharedCheckout();
+    await updateTaskRaw(taskId, { phase: 'COMPLETE', status: 'done' } as never, { source: 'test' });
+    W.owner.set(sid, { alive: true, hold: 'background' });
+    await withDevServer(sid);
+    W.failStart = true;
+    await expect(requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: '', source: 'ui', when: 'now' })).rejects.toBeTruthy();
+    await new Promise((r) => { setTimeout(r, 1_500); });
+    expect((await getStore()).queues[sid] ?? []).toEqual([]);
+    expect((await getTask(taskId)).phase).toBe('COMPLETE');
+  }, 120_000);
+
   it('a failed start that may still run: the old session is not woken beside it', async () => {
     const { taskId, sid } = await taskInSharedCheckout();
     W.owner.set(sid, { alive: true, hold: 'background' });
@@ -3005,4 +3022,525 @@ describe('task_transfer keeps the task', () => {
     await expect(requestEngineSwitch({ taskId, engine: 'claude', cwd: `${shared}/`, source: 'test' })).rejects.toMatchObject({ code: 'same_engine' });
     expect(W.starts).toEqual([]);
   }, 60_000);
+});
+
+/** POST /api/v1/tasks/:id/move on the real router. */
+async function postMove(taskId: string, body: Record<string, unknown>, headers: Record<string, string> = {}): Promise<{ status: number; body: Record<string, any> }> {
+  const { default: express } = await import('express');
+  const { taskMoveV1Router } = await import('../../../src/web/routes/task-move-v1.js');
+  const app = express().use(express.json()).use('/api/v1', taskMoveV1Router);
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((r) => { server.once('listening', () => r()); });
+  try {
+    const { port } = server.address() as import('node:net').AddressInfo;
+    const res = await fetch(`http://127.0.0.1:${port}/api/v1/tasks/${taskId}/move`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ wait_ms: 170_000, ...body }) });
+    return { status: res.status, body: await res.json() as Record<string, any> };
+  } finally { await new Promise<void>((r) => { server.close(() => r()); }); }
+}
+
+describe('task_move of every kind of task', () => {
+  it('what a person left on the session and the settings picked for it go along', async () => {
+    const { taskId, sid } = await taskInSharedCheckout();
+    await updateSessionRecord(sid, {
+      subagentModel: 'opus', output_mode: 'rich', human_note: 'ask about the cache',
+      pinnedMessages: [{ msgId: 'm1', label: 'The plan', role: 'assistant', pinnedAt: '2026-12-01T00:00:00Z' }],
+      passageComments: [{ id: 'c1', msgId: 'm1', role: 'assistant', quote: { exact: 'x' }, text: 'x', comment: 'why?', createdAt: '2026-12-01T00:00:00Z' }],
+    } as never);
+    const res = await requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test' });
+    expect(W.starts[0]).toMatchObject({ subagentModel: 'opus' });
+    const now = await getSessionByClaudeId(res.sessionId!);
+    expect(now).toMatchObject({ output_mode: 'rich', human_note: 'ask about the cache', engineSwitch: { marks: true } });
+    expect(now?.pinnedMessages?.map((p) => p.msgId)).toEqual(['m1']);
+    expect(now?.passageComments?.map((c) => c.id)).toEqual(['c1']);
+  }, 120_000);
+
+  it('a finished task moves without a turn: no message, and it stays finished', async () => {
+    const { taskId } = await taskInSharedCheckout();
+    await updateTaskRaw(taskId, { phase: 'COMPLETE', status: 'done' } as never, { source: 'test' });
+    const r = await postMove(taskId, { host: 'cloud' });
+    expect(r, JSON.stringify(r.body)).toMatchObject({ status: 200, body: { state: 'done', host: 'cloud' } });
+    expect(W.starts).toHaveLength(1);
+    expect(String(W.starts[0].message ?? '')).toBe('');
+    expect(W.starts[0]).toMatchObject({ idle: true });
+    expect((await getTask(taskId)).phase).toBe('COMPLETE');
+    // Words typed for it are work again.
+    expect((await getSessionByClaudeId(r.body.sessionId))?.switchContext?.text).toContain('the word is HERON');
+  }, 120_000);
+
+  it('a task that never started: its files go along, its start goes to that host, and nothing runs', async () => {
+    const { task } = await addTask({ title: 'Speed up the parser', project: 'Marina' } as never);
+    const { clone } = world(task.id);
+    const head = git(clone, ['rev-parse', 'HEAD']);
+    await recordRepoPath('cloud', repoKey(URL, 'marina'), targetBase);
+    const r = await postMove(task.id, { host: 'cloud' });
+    expect(r, JSON.stringify(r.body)).toMatchObject({ status: 200, body: { state: 'placed', taskId: task.id, host: 'cloud', fromHost: '__local__' } });
+    expect(W.starts).toHaveLength(0);
+    const dest = `${W.homes.cloud}/tasks/${task.id}`;
+    expect(fs.readFileSync(`${dest}/plan.md`, 'utf8')).toContain('plan');
+    expect(git(`${dest}/marina`, ['rev-parse', 'HEAD'])).toBe(head);
+    const now = await getTask(task.id);
+    expect(now.start_host).toMatchObject({ host: 'cloud', note: expect.stringContaining('marina') });
+    expect(now.phase).toBe(task.phase);
+    const { resolveTaskLaunchReadOnly } = await import('../../../src/core/sessions/task-launch-plan.js');
+    expect(await resolveTaskLaunchReadOnly(now, { taskIdPrefix: task.id, source: 'fixture' })).toMatchObject({ host: 'cloud' });
+    // Words have no session to go to: refused, nothing changed.
+    expect(await postMove(task.id, { host: 'local', text: 'Go' })).toMatchObject({ status: 409, body: { code: 'no_conversation' } });
+    expect((await getTask(task.id)).start_host?.host).toBe('cloud');
+  }, 120_000);
+
+  it('a preview of a task with no session says where it would start now, and changes nothing', async () => {
+    const { task } = await addTask({ title: 'Speed up the parser', project: 'Marina' } as never);
+    expect(await postMove(task.id, { host: 'cloud', preview: true })).toMatchObject({ status: 200, body: { state: 'preview', fromHost: '__local__', host: 'cloud', running: [] } });
+    const now = await getTask(task.id);
+    expect(now.start_host).toBeUndefined();
+    expect(now.start_move).toBeUndefined();
+  }, 60_000);
+
+  it('what would go is told before the move for a task with no session too, and nothing is written', async () => {
+    const { task } = await addTask({ title: 'Speed up the parser', project: 'Marina' } as never);
+    world(task.id);
+    const { lookAtMoveFiles } = await import('../../../src/core/transfer/work-look.js');
+    const look = await lookAtMoveFiles(task.id, 'cloud');
+    expect(look, JSON.stringify(look)).toMatchObject({ known: true, from: '__local__', to: 'cloud' });
+    expect(look.known && look.goes.map((g) => g.words).join('\n')).toContain('marina');
+    expect((await getTask(task.id)).start_host).toBeUndefined();
+    expect(fs.existsSync(`${W.homes.cloud}/tasks/${task.id}`)).toBe(false);
+  }, 60_000);
+
+  it('a start waiting for a slot waits for the host it was moved to, with its words', async () => {
+    const { task } = await addTask({ title: 'Queued work', project: 'Marina' } as never);
+    await updateTaskRaw(task.id, { start_queue: { host: '__local__', reason: 'full', at: new Date().toISOString(), params: { message: 'Fix the parser', host: '__local__' } } } as never, { source: 'test' });
+    const r = await postMove(task.id, { host: 'cloud' });
+    expect(r.body, JSON.stringify(r.body)).toMatchObject({ state: 'placed', queued: true });
+    const q = (await getTask(task.id)).start_queue!;
+    expect(q).toMatchObject({ host: 'cloud', params: { message: 'Fix the parser' } });
+    expect((q.params as Record<string, unknown>).host).toBeUndefined();
+  }, 120_000);
+
+  it('a routine\'s start waiting for a slot takes the new host and folder in what it launches from', async () => {
+    const { task } = await addTask({ title: 'Nightly check', project: 'Marina' } as never);
+    const routine = { message: 'Check it', cwd: '/old/place', host: 'elsewhere', placement: { hosts: ['elsewhere'] }, source: 'routine', jobId: 'j1' };
+    await updateTaskRaw(task.id, { start_queue: { host: '__local__', reason: 'full', at: new Date().toISOString(), params: { message: 'Check it' }, routine } } as never, { source: 'test' });
+    expect((await postMove(task.id, { host: 'cloud' })).body).toMatchObject({ state: 'placed', queued: true });
+    const now = await getTask(task.id);
+    expect(now.start_queue?.routine).toMatchObject({ message: 'Check it', host: 'cloud', cwd: now.cwd, jobId: 'j1' });
+    expect(now.start_queue?.routine?.placement).toBeUndefined();
+    expect(now.cwd).toContain(W.homes.cloud);
+  }, 120_000);
+
+  it('the look before a move answers for a task with no session too, and changes nothing', async () => {
+    const { task } = await addTask({ title: 'Looked at first', project: 'Marina' } as never);
+    const r = await postMove(task.id, { host: 'cloud', check_only: true });
+    expect(r, JSON.stringify(r.body)).toMatchObject({ status: 200, body: { taskId: task.id, blockers: expect.any(Array) } });
+    const now = await getTask(task.id);
+    expect(now.start_move).toBeFalsy();
+    expect(now.start_host).toBeFalsy();
+    expect(await postMove(task.id, { host: 'local', check_only: true })).toMatchObject({ status: 400, body: { code: 'same_host' } });
+  }, 60_000);
+
+  it('its shared checkout becomes a clone of this task\'s own there, never the copy another task works in', async () => {
+    const { task } = await addTask({ title: 'Second task of the repository', project: 'Marina' } as never);
+    const { clone } = world(task.id);
+    fs.rmSync(path.dirname(clone), { recursive: true, force: true });
+    await updateTaskRaw(task.id, { cwd: shared } as never, { source: 'test' });
+    const others = `${W.homes.cloud}/tasks/another-task/marina`;
+    fs.mkdirSync(path.dirname(others), { recursive: true });
+    git(W.homes.cloud, ['clone', '-q', targetBase, others]);
+    git(others, ['remote', 'set-url', 'origin', URL]);
+    await recordRepoPath('cloud', repoKey(URL, 'marina'), others);
+    const r = await postMove(task.id, { host: 'cloud' });
+    expect(r.body, JSON.stringify(r.body)).toMatchObject({ state: 'placed', cwd: `${W.homes.cloud}/tasks/${task.id}/marina` });
+    expect(fs.readFileSync(`${W.homes.cloud}/tasks/${task.id}/marina/a.txt`, 'utf8')).toBe('a1\n');
+  }, 120_000);
+
+  it('its own work and the clone of its shared checkout never mix, and steps left to the session keep the commits they read', async () => {
+    const { task } = await addTask({ title: 'Work and a shared folder', project: 'Marina' } as never);
+    const { clone } = world(task.id);
+    write(path.join(clone, 'only-mine.txt'), 'mine\n');
+    await updateTaskRaw(task.id, { cwd: shared } as never, { source: 'test' });
+    // The new host knows no checkout of it, and its HEAD is on no remote: the session sets it up from the commits sent.
+    write(path.join(shared, 'unpushed.txt'), 'x\n');
+    git(shared, ['add', 'unpushed.txt']);
+    git(shared, ['commit', '-q', '-m', 'not pushed']);
+    const r = await postMove(task.id, { host: 'cloud' });
+    expect(r.body, JSON.stringify(r.body)).toMatchObject({ state: 'placed' });
+    const note = (await getTask(task.id)).start_host!.note!;
+    const steps = note.slice(note.indexOf('Set the repository up first'));
+    const pack = /~\/\S+\/(xf-[0-9a-f-]+)\/0\/pack/.exec(steps);
+    expect(pack, note).toBeTruthy();
+    // Not where the session is to set up the task's own work, which has that name.
+    expect(r.body.cwd).toBe(`${W.homes.cloud}/tasks/${task.id}/marina-2`);
+    // Every pack that is over leaves in the background: this one is still read.
+    await new Promise((done) => setTimeout(done, 1_000));
+    expect(fs.existsSync(path.join(pack![0].replace(/^~/, W.homes.cloud), 'repo.bundle'))).toBe(true);
+
+    await recordRepoPath('cloud', repoKey(URL, 'marina'), targetBase);
+    const { task: known } = await addTask({ title: 'The same with a checkout there', project: 'Marina' } as never);
+    const own = world(known.id).clone;
+    write(path.join(own, 'only-mine.txt'), 'mine\n');
+    await updateTaskRaw(known.id, { cwd: shared } as never, { source: 'test' });
+    const second = await postMove(known.id, { host: 'cloud' });
+    expect(second.body, JSON.stringify(second.body)).toMatchObject({ state: 'placed' });
+    expect(fs.existsSync(path.join(second.body.cwd, 'a.txt'))).toBe(true);
+    expect(fs.existsSync(path.join(second.body.cwd, 'only-mine.txt'))).toBe(false);
+    expect(fs.readFileSync(`${W.homes.cloud}/tasks/${known.id}/marina/only-mine.txt`, 'utf8')).toBe('mine\n');
+  }, 120_000);
+
+  it('an old host that does not say where the files are refuses the move, never "nothing was there"', async () => {
+    const place = await import('../../../src/core/sessions/task-dir-place.js');
+    const { task } = await addTask({ title: 'Its link just dropped', project: 'Marina' } as never);
+    write(`${W.homes.__local__}/tasks/${task.id}/brief.md`, 'brief\n');
+    const spy = vi.spyOn(place, 'taskDirForHost').mockResolvedValue(null);
+    try {
+      expect(await postMove(task.id, { host: 'cloud' })).toMatchObject({ status: 502, body: { code: 'source_task_dir' } });
+    } finally { spy.mockRestore(); }
+    const now = await getTask(task.id);
+    expect(now.start_host).toBeFalsy();
+    expect(now.start_move).toBeFalsy();
+  }, 60_000);
+
+  it('a start that waited for a pod waits for the host it was moved to, and gets no pod', async () => {
+    const { podStart } = await import('../../../src/core/pods/start.js');
+    const { task } = await addTask({ title: 'Pod work', project: 'Marina' } as never);
+    await updateTaskRaw(task.id, {
+      pod: { backend: 'b', name: 'eks-walnut-9', state: 'awake', at: 'x', ready_at: 'x', cwd: '/w' },
+      start_queue: { host: 'eks-walnut-9', reason: 'its pod is opening', at: new Date().toISOString(), wait_for_pod: true, params: { message: 'Go' } },
+    } as never, { source: 'test' });
+    expect((await postMove(task.id, { host: 'cloud' })).body).toMatchObject({ state: 'placed', queued: true });
+    const now = await getTask(task.id);
+    expect(now.start_queue).toMatchObject({ host: 'cloud', wait_for_slot: true });
+    expect(now.start_queue?.wait_for_pod).toBeUndefined();
+    expect(await podStart(now, { taskIdPrefix: task.id, source: 'start-queue', message: 'Go' } as never, undefined)).toEqual({ how: 'none' });
+  }, 120_000);
+
+  it('a web start put off while its workspace is made keeps the host it was moved to and the note', async () => {
+    const { quickStartSession } = await import('../../../src/core/sessions/quick-start.js');
+    const { task } = await addTask({ title: 'Put off', project: 'Marina' } as never);
+    await updateTaskRaw(task.id, { start_host: { host: '__local__', at: 'x', note: 'NOTE' } } as never, { source: 'test' });
+    const dir = `${W.homes.__local__}/tasks/${task.id}`;
+    fs.mkdirSync(dir, { recursive: true });
+    await quickStartSession({ message: 'Go', cwd: dir, existingTaskId: task.id, source: 'web', deferStart: true } as never);
+    expect((await getTask(task.id)).start_host?.note).toBe('NOTE');
+    await quickStartSession({ message: 'Go', cwd: dir, existingTaskId: task.id, source: 'web' } as never);
+    expect((await getTask(task.id)).start_host).toBeFalsy();
+  }, 120_000);
+
+  it('while its files are copied no way to start it begins, and one that got a session first is not moved as not started', async () => {
+    const { quickStartSession } = await import('../../../src/core/sessions/quick-start.js');
+    const { askUnstarted, moveUnstarted } = await import('../../../src/core/transfer/move-unstarted.js');
+    const { isSwitching } = await import('../../../src/core/sessions/switch-flight.js');
+    const { task } = await addTask({ title: 'Not started', project: 'Marina' } as never);
+    write(`${W.homes.__local__}/tasks/${task.id}/plan.md`, 'plan\n');
+    let copying!: () => void;
+    let go!: () => void;
+    const reached = new Promise<void>((r) => { copying = r; });
+    const gate = new Promise<void>((r) => { go = r; });
+    __setTransferConnectionResolverForTesting(async (host) => {
+      if (!W.homes[host]) return [];
+      const d = daemonFor(host);
+      return [{ ...d, send: async (cmd: string, p: Record<string, unknown>) => { if (cmd === 'transfer.pack') { copying(); await gate; } return d.send(cmd, p as never); } } as TransferConn];
+    });
+    const moving = postMove(task.id, { host: 'cloud' });
+    await reached;
+    // task_start asks isSwitching itself; the web's Start and every routine come through quickStartSession.
+    expect(isSwitching(task.id)).toBe(true);
+    await expect(quickStartSession({ message: 'Go', cwd: shared, existingTaskId: task.id, source: 'web' } as never)).rejects.toMatchObject({ statusCode: 409, body: { code: 'switch_in_progress' } });
+    expect(await postMove(task.id, { host: 'cloud' })).toMatchObject({ status: 409, body: { code: 'switch_in_progress' } });
+    go();
+    expect((await moving).body).toMatchObject({ state: 'placed' });
+    expect(await getTask(task.id)).toMatchObject({ start_host: { host: 'cloud' } });
+    expect((await getTask(task.id)).start_move).toBeFalsy();
+    expect(isSwitching(task.id)).toBe(false);
+
+    const { task: other } = await addTask({ title: 'Started meanwhile', project: 'Marina' } as never);
+    await askUnstarted(other.id, { host: 'cloud' });
+    await createSessionRecord('meanwhile-sid', other.id, 'Marina', `${W.homes.__local__}/tasks/${other.id}`);
+    await updateSessionRecord('meanwhile-sid', { process_status: 'idle', messageCount: 2 } as never);
+    await expect(moveUnstarted(other.id)).rejects.toMatchObject({ code: 'task_started' });
+    const now = await getTask(other.id);
+    expect(now.start_host).toBeFalsy();
+    expect(now.start_move).toBeFalsy();
+  }, 120_000);
+
+  it('a restart runs again the move of one with no session, and no start of it begins before that', async () => {
+    const { resumeEngineSwitches } = await import('../../../src/core/sessions/engine-switch-watch.js');
+    const { isSwitching, noteCutMoves } = await import('../../../src/core/sessions/switch-flight.js');
+    const { task } = await addTask({ title: 'Cut', project: 'Marina' } as never);
+    write(`${W.homes.__local__}/tasks/${task.id}/plan.md`, 'plan\n');
+    await updateTaskRaw(task.id, { start_move: { host: 'cloud', at: new Date().toISOString() } } as never, { source: 'test' });
+    noteCutMoves([await getTask(task.id)]);
+    expect(isSwitching(task.id)).toBe(true);
+    await resumeEngineSwitches();
+    await vi.waitFor(async () => expect((await getTask(task.id)).start_host?.host).toBe('cloud'), { timeout: loadScaled(30_000) });
+    await vi.waitFor(() => expect(isSwitching(task.id)).toBe(false), { timeout: loadScaled(10_000) });
+    expect((await getTask(task.id)).start_move).toBeFalsy();
+    expect(fs.readFileSync(`${W.homes.cloud}/tasks/${task.id}/plan.md`, 'utf8')).toBe('plan\n');
+  }, 120_000);
+
+  it('a finished task stays finished when its new session\'s host reports a start with no message, whatever the engine', async () => {
+    const { noteHostSessionStarted } = await import('../../../src/core/session-channel/leader-tasks.js');
+    const { task } = await addTask({ title: 'Over', project: 'Marina' } as never);
+    await updateTaskRaw(task.id, { phase: 'COMPLETE', status: 'done' } as never, { source: 'test' });
+    await createSessionRecord('acp-named-sid', task.id, 'Marina', `${W.homes.cloud}/tasks/${task.id}`);
+    await noteHostSessionStarted('acp-named-sid', task.id, undefined, { idle: true });
+    expect((await getTask(task.id)).phase).toBe('COMPLETE');
+  }, 60_000);
+
+  it('a team move takes the ones not started too, and names the finished ones it leaves', async () => {
+    const { taskId } = await taskInSharedCheckout();
+    const { task: fresh } = await addTask({ title: 'Not started', project: 'Marina', parent_task_id: taskId } as never);
+    const { task: over } = await addTask({ title: 'Finished', project: 'Marina', parent_task_id: taskId } as never);
+    await createSessionRecord('over-sid', over.id, 'Marina', `${W.homes.__local__}/tasks/${over.id}`);
+    await updateSessionRecord('over-sid', { process_status: 'stopped', messageCount: 2 } as never);
+    await updateTaskRaw(over.id, { phase: 'COMPLETE', status: 'done' } as never, { source: 'test' });
+    const r = await postMove(taskId, { host: 'cloud', team: true });
+    expect(r.body, JSON.stringify(r.body)).toMatchObject({
+      state: 'done', team: [{ taskId: fresh.id, starts_there: true }], team_left: [{ taskId: over.id, title: 'Finished', why: expect.stringContaining('finished') }],
+    });
+    await vi.waitFor(async () => expect((await getTask(fresh.id)).start_host?.host).toBe('cloud'), { timeout: loadScaled(20_000) });
+    expect((await getSessionByClaudeId('over-sid'))?.archived).toBeFalsy();
+  }, 120_000);
+});
+
+describe('the work left on a host that could not be reached', () => {
+  afterEach(() => { __setHostProbeForTesting(null); });
+
+  async function movedOffLostCloud(): Promise<{ taskId: string; sid: string; now: string; left: string }> {
+    const { task } = await addTask({ title: 'Speed up the parser', project: 'Marina' } as never);
+    const left = `${W.homes.cloud}/tasks/${task.id}`;
+    write(`${left}/plan.md`, 'the plan as it was on cloud\n');
+    git(W.homes.cloud, ['init', '-q', `${left}/parser`]);
+    write(`${left}/parser/fast.txt`, 'fast path\n');
+    git(`${left}/parser`, ['add', '-A']);
+    git(`${left}/parser`, ['commit', '-q', '-m', 'the fast path']);
+    write(`${left}/parser/open.txt`, 'not committed\n');
+    const sid = `lost-${task.id.slice(0, 8)}`;
+    await createSessionRecord(sid, task.id, 'Marina', left);
+    await updateSessionRecord(sid, { host: 'cloud', process_status: 'idle', messageCount: 4 } as never);
+    __setTransferConnectionResolverForTesting(async (host) => (host === 'cloud' ? [] : W.homes[host] ? [daemonFor(host)] : []));
+    __setHostProbeForTesting(async (host) => (host === 'cloud' ? { reachable: false, error: 'ssh: Operation timed out' } : { reachable: true }));
+    const res = await requestEngineSwitch({ taskId: task.id, engine: 'claude', host: 'local', message: 'Carry on.', source: 'test' });
+    expect(res.state).toBe('done');
+    return { taskId: task.id, sid, now: res.sessionId!, left };
+  }
+  /** Cloud answers again. */
+  const back = () => {
+    __setHostProbeForTesting(async () => ({ reachable: true }));
+    __setTransferConnectionResolverForTesting(async (host) => (W.homes[host] ? [daemonFor(host)] : []));
+  };
+
+  it('comes when that host answers: beside what is here, once, the session told, the originals as they were', async () => {
+    const { fetchLeftWork } = await import('../../../src/core/transfer/fetch-left-work.js');
+    const { taskId, sid, now, left } = await movedOffLostCloud();
+    expect((await getSessionByClaudeId(sid))?.workLeft?.at).toBeTruthy();
+    const here = `${W.homes.__local__}/tasks/${taskId}`;
+    write(`${here}/plan.md`, 'the plan as rewritten here\n');
+    expect((await getTask(taskId)).owed_files).toMatchObject({ from_host: 'cloud', state: 'waiting' });
+    back();
+    expect(await fetchLeftWork('cloud')).toEqual({ [sid]: 'brought' });
+    expect((await getTask(taskId)).owed_files).toMatchObject({ from_host: 'cloud', state: 'arrived', dir: `${here}/from-cloud`, arrived_at: expect.any(String) });
+    expect(fs.readFileSync(`${here}/plan.md`, 'utf8')).toBe('the plan as rewritten here\n');
+    expect(fs.readFileSync(`${here}/from-cloud/plan.md`, 'utf8')).toBe('the plan as it was on cloud\n');
+    expect(fs.readFileSync(`${here}/from-cloud/parser/open.txt`, 'utf8')).toBe('not committed\n');
+    expect(git(`${here}/from-cloud/parser`, ['log', '--format=%s'])).toBe('the fast path');
+    expect(fs.readFileSync(`${left}/plan.md`, 'utf8')).toBe('the plan as it was on cloud\n');
+    expect(fs.existsSync(`${left}/parser/open.txt`)).toBe(true);
+    const told = (await getStore()).queues[now]?.map((r) => r.message).join('\n') ?? '';
+    expect(told).toContain('answers again');
+    expect(told).toContain('from-cloud');
+    // Once: the next connect finds nothing to bring.
+    expect((await getSessionByClaudeId(sid))?.workLeft).toBeUndefined();
+    expect(await fetchLeftWork('cloud')).toEqual({});
+  }, 120_000);
+
+  it('a folder a failed try had begun is never removed, and the session is told of it; a copy whose word did not go out is not made again', async () => {
+    const { fetchLeftWork } = await import('../../../src/core/transfer/fetch-left-work.js');
+    const { taskId, sid, now } = await movedOffLostCloud();
+    const here = `${W.homes.__local__}/tasks/${taskId}`;
+    back();
+    // Begun by a try that failed; somebody worked in it since.
+    write(`${here}/from-cloud/mine.md`, 'made here\n');
+    await updateSessionRecord(sid, { workLeft: { at: 'x', unfinished: [{ host: '__local__', dir: `${here}/from-cloud` }] } } as never);
+    expect(await fetchLeftWork('cloud')).toEqual({ [sid]: 'brought' });
+    expect(fs.readFileSync(`${here}/from-cloud/mine.md`, 'utf8')).toBe('made here\n');
+    expect(fs.existsSync(`${here}/from-cloud-2/plan.md`)).toBe(true);
+    const told = async () => (await getStore()).queues[now]?.map((r) => r.message).join('\n') ?? '';
+    expect(await told()).toContain(`unfinished copy in ${here}/from-cloud`);
+    await updateSessionRecord(sid, { workLeft: { at: 'y', copied: { host: '__local__', dir: `${here}/from-cloud-2`, words: 'w', text: 'THE-WORD', message_id: 'qm-left-1' } } } as never);
+    expect(await fetchLeftWork('cloud')).toEqual({ [sid]: 'brought' });
+    expect(await told()).toContain('THE-WORD');
+    expect(fs.existsSync(`${here}/from-cloud-3`)).toBe(false);
+    expect((await getSessionByClaudeId(sid))?.workLeft).toBeUndefined();
+  }, 120_000);
+
+  it('what cannot be copied is named to the session, never "nothing was left"', async () => {
+    const { fetchLeftWork } = await import('../../../src/core/transfer/fetch-left-work.js');
+    const { taskId, sid, now, left } = await movedOffLostCloud();
+    back();
+    fs.rmSync(left, { recursive: true, force: true });
+    // It ran in a checkout others share, where a file it may have changed with a command is not told apart.
+    const checkout = path.join(W.root, 'world-cloud', 'marina');
+    git(W.homes.cloud, ['init', '-q', checkout]);
+    write(`${checkout}/a.txt`, 'a\n');
+    git(checkout, ['add', '-A']);
+    git(checkout, ['commit', '-q', '-m', 'base']);
+    write(`${checkout}/made-by-a-command.txt`, 'x\n');
+    await updateSessionRecord(sid, { cwd: checkout } as never);
+    expect(await fetchLeftWork('cloud')).toEqual({ [sid]: 'brought' });
+    const told = (await getStore()).queues[now]?.map((r) => r.message).join('\n') ?? '';
+    expect(told).toContain('some of it may be yours');
+    expect(told).toContain(checkout);
+    expect((await getTask(taskId)).owed_files?.words).toContain(checkout);
+    expect((await getTask(taskId)).owed_files?.dir).toBeUndefined();
+    expect((await getSessionByClaudeId(sid))?.workLeft).toBeUndefined();
+  }, 120_000);
+
+  it('a host that answered again before the mark was written is looked at once more', async () => {
+    const connection = await import('../../../src/providers/daemon-connection.js');
+    const { fetchLeftWorkIfBack } = await import('../../../src/core/transfer/fetch-left-work.js');
+    const { sid } = await movedOffLostCloud();
+    await fetchLeftWorkIfBack('cloud');
+    expect((await getSessionByClaudeId(sid))?.workLeft).toBeTruthy();
+    back();
+    const spy = vi.spyOn(connection, 'getConnectedDaemonConnection').mockReturnValue({} as never);
+    try { await fetchLeftWorkIfBack('cloud'); } finally { spy.mockRestore(); }
+    expect((await getSessionByClaudeId(sid))?.workLeft).toBeUndefined();
+  }, 120_000);
+
+  it('waits while the old session still ends there, keeps the mark when a copy fails, and leaves a finished task alone', async () => {
+    const { fetchLeftWork } = await import('../../../src/core/transfer/fetch-left-work.js');
+    const { taskId, sid } = await movedOffLostCloud();
+    back();
+    await updateSessionRecord(sid, { hostLost: { at: 'x', host: 'cloud', why: 'x' } } as never);
+    expect(await fetchLeftWork('cloud')).toEqual({ [sid]: 'later' });
+    await updateSessionRecord(sid, { hostLost: { at: 'x', host: 'cloud', why: 'x', endedAt: 'y' } } as never);
+    W.failList = true;
+    expect(await fetchLeftWork('cloud')).toEqual({ [sid]: 'later' });
+    W.failList = false;
+    expect((await getTask(taskId)).owed_files).toMatchObject({ state: 'failed', words: expect.stringContaining('could not be read') });
+    await updateTaskRaw(taskId, { phase: 'COMPLETE', status: 'done' } as never, { source: 'test' });
+    expect(await fetchLeftWork('cloud')).toEqual({ [sid]: 'kept' });
+    expect((await getSessionByClaudeId(sid))?.workLeft?.at).toBeTruthy();
+    expect(fs.existsSync(`${W.homes.__local__}/tasks/${taskId}/from-cloud`)).toBe(false);
+  }, 120_000);
+
+  it('a task that went back to that host works on the originals: nothing is copied', async () => {
+    const { fetchLeftWork } = await import('../../../src/core/transfer/fetch-left-work.js');
+    const { taskId, sid } = await movedOffLostCloud();
+    back();
+    await requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Back.', source: 'test' });
+    expect(await fetchLeftWork('cloud')).toEqual({ [sid]: 'dropped' });
+    expect((await getSessionByClaudeId(sid))?.workLeft).toBeUndefined();
+  }, 120_000);
+});
+
+describe('a team move shows where each task stands (Task.team_move)', () => {
+  let teamN = 0;
+  /** A lead with work on this Mac, a member with a session, one not started, one finished, one private. */
+  async function team() {
+    const { followTeamMoves } = await import('../../../src/core/sessions/team-move.js');
+    await followTeamMoves({ boot: false });
+    const { taskId } = await taskInSharedCheckout();
+    const make = async (title: string, o: { session?: boolean; raw?: Record<string, unknown> } = {}) => {
+      const { task } = await addTask({ title, project: 'Marina', parent_task_id: taskId } as never);
+      if (o.session) {
+        const sid = `team-sid-${++teamN}`;
+        const dir = `${W.homes.__local__}/tasks/${task.id}`;
+        write(`${dir}/note.md`, `${title}\n`);
+        await createSessionRecord(sid, task.id, 'Marina', dir);
+        await updateSessionRecord(sid, { process_status: 'idle', messageCount: 2 } as never);
+      }
+      if (o.raw) await updateTaskRaw(task.id, o.raw as never, { source: 'test' });
+      return task.id;
+    };
+    return {
+      lead: taskId, running: await make('Running', { session: true }), fresh: await make('Fresh'),
+      over: await make('Over', { session: true, raw: { phase: 'COMPLETE', status: 'done' } }),
+      priv: await make('Private', { session: true, raw: { sync_hold: { target: 'x', state: 'private', at: '2026-12-01T00:00:00Z' } } }),
+    };
+  }
+  const recordOf = async (lead: string) => (await getTask(lead)).team_move!;
+  const statesOf = async (lead: string) => Object.fromEntries((await recordOf(lead)).members.map((m) => [m.title, m.state]));
+
+  it('counts who arrived, names who did not and why, and a member moved again alone updates it', async () => {
+    const t = await team();
+    const r = await postMove(t.lead, { host: 'cloud', team: true });
+    expect(r.body, JSON.stringify(r.body)).toMatchObject({ state: 'done' });
+    await vi.waitFor(async () => expect(await statesOf(t.lead)).toEqual({ Running: 'there', Fresh: 'there', Over: 'skipped', Private: 'skipped' }), { timeout: loadScaled(30_000) });
+    const tm = await recordOf(t.lead);
+    // The finished one is no part of what has to arrive; the private one is.
+    expect(tm).toMatchObject({ host: 'cloud', total: 4, there: 3 });
+    expect(tm.members.find((m) => m.taskId === t.priv)).toMatchObject({ code: 'private_needs_ok', words: expect.stringContaining('confirm') });
+    expect(tm.members.find((m) => m.taskId === t.fresh)?.words).toContain('Not started');
+    expect((await taskConversation(t.priv))?.host).toBeUndefined();
+    // Asked again with only that one left: it is named, never "this task already runs there".
+    expect(await postMove(t.lead, { host: 'cloud', team: true })).toMatchObject({ status: 200, body: { state: 'there', team_left: expect.arrayContaining([expect.objectContaining({ taskId: t.priv, code: 'private_needs_ok' })]) } });
+    // The person moves it alone: that is their word for it.
+    expect((await postMove(t.priv, { host: 'cloud' })).body).toMatchObject({ state: 'done' });
+    await vi.waitFor(async () => expect(await recordOf(t.lead)).toMatchObject({ total: 4, there: 4 }), { timeout: loadScaled(30_000) });
+  }, 180_000);
+
+  it('a private member goes when the person listed it; an agent can neither list it nor move it without their words', async () => {
+    const t = await team();
+    const agent = { 'x-walnut-caller-sid': 'mac-sid' };
+    expect(await postMove(t.lead, { host: 'cloud', team: true, private_ok: [t.priv] }, agent)).toMatchObject({ status: 403, body: { code: 'private_ok_person_only' } });
+    expect(await postMove(t.priv, { host: 'cloud' }, agent)).toMatchObject({ status: 403, body: { code: 'private_needs_ok' } });
+    expect((await getTask(t.lead)).team_move).toBeFalsy();
+    await postMove(t.lead, { host: 'cloud', team: true, private_ok: [t.priv] });
+    await vi.waitFor(async () => expect((await statesOf(t.lead)).Private).toBe('there'), { timeout: loadScaled(60_000) });
+  }, 180_000);
+
+  it('a member that fails stays where it is with its reason, and holds up no other', async () => {
+    const t = await team();
+    // Only this member's set up fails: its files meet a target that cannot take them.
+    __setTransferConnectionResolverForTesting(async (host) => {
+      if (!W.homes[host]) return [];
+      const d = daemonFor(host);
+      return [{ ...d, send: async (cmd: string, p: Record<string, unknown>) => (cmd === 'transfer.pack' && String(p.cwd).includes(t.running) ? { ok: false, error: 'the disk is gone', code: 'pack_failed' } : d.send(cmd, p as never)) } as TransferConn];
+    });
+    await postMove(t.lead, { host: 'cloud', team: true });
+    await vi.waitFor(async () => expect(await statesOf(t.lead)).toMatchObject({ Running: 'failed', Fresh: 'there' }), { timeout: loadScaled(60_000) });
+    expect((await recordOf(t.lead)).members.find((m) => m.taskId === t.running)?.words).toContain('the disk is gone');
+    expect((await taskConversation(t.running))?.host).toBeUndefined();
+  }, 180_000);
+
+  it('a cancel stops the ones not under way, and leaves the one that arrived', async () => {
+    const t = await team();
+    const { startTeamMove, cancelTeamMove, stillNext } = await import('../../../src/core/sessions/team-move.js');
+    const id = await startTeamMove(t.lead, 'cloud', [{ taskId: t.running, title: 'Running', state: 'next' }, { taskId: t.fresh, title: 'Fresh', state: 'next' }]);
+    await postMove(t.fresh, { host: 'cloud' });
+    await vi.waitFor(async () => expect((await statesOf(t.lead)).Fresh).toBe('there'), { timeout: loadScaled(20_000) });
+    expect(await cancelTeamMove(t.lead)).toEqual([t.running]);
+    expect(await statesOf(t.lead)).toEqual({ Running: 'skipped', Fresh: 'there' });
+    expect(await stillNext(t.lead, id, t.running)).toBe(false);
+  }, 120_000);
+
+  it('a member not started that waits its turn says so, a cancel takes it out, and a boot that cannot move it says why', async () => {
+    const t = await team();
+    const { startTeamMove, cancelTeamMove } = await import('../../../src/core/sessions/team-move.js');
+    const { askUnstarted, moveUnstarted, resumeUnstarted } = await import('../../../src/core/transfer/move-unstarted.js');
+    await startTeamMove(t.lead, 'cloud', [{ taskId: t.fresh, title: 'Fresh', state: 'next' }]);
+    await askUnstarted(t.fresh, { host: 'cloud' });
+    await vi.waitFor(async () => expect((await statesOf(t.lead)).Fresh).toBe('next'), { timeout: loadScaled(10_000) });
+    expect(await cancelTeamMove(t.lead)).toEqual([t.fresh]);
+    await expect(moveUnstarted(t.fresh)).rejects.toMatchObject({ code: 'switch_cancelled' });
+    expect((await getTask(t.fresh)).start_host).toBeFalsy();
+
+    await startTeamMove(t.lead, 'cloud', [{ taskId: t.fresh, title: 'Fresh', state: 'next' }]);
+    await askUnstarted(t.fresh, { host: 'cloud' });
+    write(`${W.homes.__local__}/tasks/${t.fresh}/plan.md`, 'plan\n');
+    W.failList = true;
+    await resumeUnstarted([t.fresh]);
+    W.failList = false;
+    await vi.waitFor(async () => expect((await recordOf(t.lead)).members[0]).toMatchObject({ state: 'failed', words: expect.stringContaining('could not be read') }), { timeout: loadScaled(10_000) });
+    expect((await getTask(t.fresh)).start_move).toBeFalsy();
+  }, 120_000);
+
+  it('a step only the server that stopped would have made is over at the next boot, and says so', async () => {
+    const t = await team();
+    const { startTeamMove, followTeamMoves } = await import('../../../src/core/sessions/team-move.js');
+    await startTeamMove(t.lead, 'cloud', [{ taskId: t.running, title: 'Running', state: 'next' }]);
+    await followTeamMoves({ boot: true });
+    expect((await recordOf(t.lead)).members[0]).toMatchObject({ state: 'failed', code: 'interrupted' });
+  }, 120_000);
 });

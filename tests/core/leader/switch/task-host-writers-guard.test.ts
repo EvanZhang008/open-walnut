@@ -22,11 +22,13 @@ const KNOWN: Record<string, string[]> = {
     'src/core/sessions/engine-switch.ts updateTaskRaw',
     'src/core/sessions/quick-start.ts updateTaskRaw',
     'src/core/sessions/task-start.ts updateTaskRaw via nodePlace',
+    'src/core/transfer/move-unstarted.ts updateTaskRaw',
   ],
   workspace: [
     'src/core/sessions/engine-switch-resume.ts updateTaskRaw',
     'src/core/sessions/engine-switch-watch.ts updateTaskRaw',
     'src/core/sessions/engine-switch.ts updateTaskRaw',
+    'src/core/transfer/move-unstarted.ts updateTaskRaw',
     'src/core/workspaces/manager.ts updateTaskRaw',
     'src/core/workspaces/manager.ts updateTaskRaw',
   ],
@@ -38,7 +40,31 @@ const KNOWN: Record<string, string[]> = {
     'src/core/sessions/task-start.ts updateTaskRaw',
     'src/core/sessions/task-start.ts updateTaskRaw',
   ],
+  team_move: [
+    'src/core/sessions/team-move.ts updateTaskRaw',
+    'src/core/sessions/team-move.ts updateTaskRaw',
+    'src/core/sessions/team-move.ts updateTaskRaw',
+    'src/core/sessions/team-move.ts updateTaskRaw',
+  ],
+  owed_files: [
+    'src/core/sessions/engine-switch-watch.ts updateTaskRaw',
+    'src/core/sessions/engine-switch.ts updateTaskRaw',
+    'src/core/transfer/fetch-left-work.ts updateTaskRaw',
+  ],
+  start_move: [
+    'src/core/sessions/team-move.ts updateTaskRaw',
+    'src/core/transfer/move-unstarted.ts updateTaskRaw',
+    'src/core/transfer/move-unstarted.ts updateTaskRaw',
+    'src/core/transfer/move-unstarted.ts updateTaskRaw',
+  ],
+  start_host: [
+    'src/core/sessions/task-start.ts updateTaskRaw',
+    'src/core/transfer/move-unstarted.ts updateTaskRaw',
+    'src/core/transfer/start-host.ts updateTaskRaw',
+  ],
   start_queue: [
+    // Its third puts back the entry it had taken, as it was, when this server stops before the start; start-queue.ts's sixth changes the reason alone.
+    'src/core/routines/run-start-deps.ts updateTaskRaw',
     'src/core/routines/run-start-deps.ts updateTaskRaw',
     'src/core/routines/run-start-deps.ts updateTaskRaw',
     // A run this server's stop cut goes back in line: the entry this process took from the same store, as it stood.
@@ -52,7 +78,9 @@ const KNOWN: Record<string, string[]> = {
     'src/core/sessions/start-queue.ts updateTaskRaw',
     'src/core/sessions/start-queue.ts updateTaskRaw',
     'src/core/sessions/start-queue.ts updateTaskRaw',
+    'src/core/sessions/start-queue.ts updateTaskRaw',
     'src/core/sessions/task-start.ts updateTaskRaw',
+    'src/core/transfer/move-unstarted.ts updateTaskRaw',
   ],
   engine_switch: [
     'src/core/sessions/engine-switch-records.ts updateTaskRaw',

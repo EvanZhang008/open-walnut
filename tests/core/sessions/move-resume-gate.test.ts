@@ -30,13 +30,16 @@ describe('resumeTranscriptOn', () => {
 // Walnut VP, 2026-11-29: both move experiments kept their own switch until a real Claude Code session had moved on a
 // deployed build over a copy of the person's data (forked there, two rounds answered, a fork that exited before its first
 // line forked again). That run passed, so "Every experiment on" turns them on like any other experiment.
+// Since 2026-12-30 carrying the records is on by default (a new install's moves lost the folder's memory and to-dos);
+// continuing the transcript itself stays off until more Claude Code versions are checked.
 describe('the two move experiments are ordinary experiments', () => {
   it('"Every experiment on" turns each on; its own switch still wins', async () => {
     const { experimentalEnabled } = await import('../../../src/core/experimental.js');
     for (const id of ['move_carries_engine_data', 'move_resumes_transcript'] as const) {
       expect(experimentalEnabled({ every_experiment: true }, id), id).toBe(true);
       expect(experimentalEnabled({ every_experiment: true, [id]: false }, id), id).toBe(false);
-      expect(experimentalEnabled({}, id), id).toBe(false);
+      expect(experimentalEnabled({}, id), id).toBe(id === 'move_carries_engine_data');
+      expect(experimentalEnabled({ [id]: false }, id), id).toBe(false);
     }
   });
 });

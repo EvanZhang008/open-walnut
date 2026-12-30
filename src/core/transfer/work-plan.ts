@@ -84,6 +84,9 @@ export interface PlanWorkOptions {
   ownRoots?: readonly string[];
   /** Decide only: nothing is packed and nothing is written on either host. */
   look?: boolean;
+  /** The task runs on already and its work comes beside it (fetch-left-work.ts): only what is the task's own is
+   *  packed, and nothing is set up just for a session to go on in. */
+  apart?: boolean;
 }
 
 export const trimDir = (p: string): string => p.replace(/\/+$/, '');
@@ -117,7 +120,7 @@ export function targetNamer(existing: Iterable<string>): (want: string, layout?:
 }
 
 export async function planWork(o: PlanWorkOptions): Promise<WorkPlan> {
-  const { client, session, sourceHost, targetHost, moveId, sourceTaskDir, targetTaskDir, targetMoves, canInto, look } = o;
+  const { client, session, sourceHost, targetHost, moveId, sourceTaskDir, targetTaskDir, targetMoves, canInto, look, apart } = o;
   const cwd = trimDir(session.cwd ?? '');
   const nameFor = targetNamer(o.existing);
   const plan: WorkPlan = { packed: [], relCwd: '', cleanRepos: [], notes: [], stays: [], held: null, clearable: [], ownRootsMoved: [], nameFor };
@@ -191,8 +194,8 @@ export async function planWork(o: PlanWorkOptions): Promise<WorkPlan> {
     const url = cloneUrlOf(m);
     const nothingOwn = m.kind === 'git' && !m.dirty && !!m.head && !!m.headOnRemote && !!url && !m.refs && !m.inner?.length;
     // The session's own folder always goes: it is where the work continues.
-    const isClean = nothingOwn && !(cwd && inside(cwd, root));
-    if (isClean && (!targetMoves || !whole || ++clean > MAX_CLEAN)) { plan.cleanRepos.push({ source: root, url, ...(m.stays?.length ? { stays: m.stays } : {}) }); return null; }
+    const isClean = nothingOwn && (apart || !(cwd && inside(cwd, root)));
+    if (isClean && (apart || !targetMoves || !whole || ++clean > MAX_CLEAN)) { plan.cleanRepos.push({ source: root, url, ...(m.stays?.length ? { stays: m.stays } : {}) }); return null; }
     const p: Packed = { piece: { kind: 'repo', source: root, rel: nameFor(want, layout) }, pack, ...(m.kind === 'git' && !m.noCommits ? back : {}), ...(isClean ? { clean: true as const } : {}) };
     packed.push(p);
     await takeInner(p, takeInside(p));
@@ -315,6 +318,7 @@ export async function planWork(o: PlanWorkOptions): Promise<WorkPlan> {
     const left = others ? `; the ${count(others, 'file')} changed there${sample} stayed: the session's record does not name ${others === 1 ? 'it' : 'them'}, so another may have written ${others === 1 ? 'it' : 'them'}; if a command of this task did, copy ${others === 1 ? 'it' : 'what it made'} from there` : '';
     const said = `${root}: a shared checkout; ${mine ? 'the session\'s record names no file it changed there' : 'which files the session changed there could not be read, and none changed there'}${left}. Nothing of it was copied (its commits are shared, never the task's).`;
     nameOthers();
+    if (apart) { notes.push(said); return undefined; }
     // Without an address only its folder's name would say so, and any other repository may have that.
     const known = url ? setUpFrom({ root, url }, profile)[0] : undefined;
     const there = known ? await checkoutThere(known, url) : null;
@@ -375,7 +379,8 @@ export async function planWork(o: PlanWorkOptions): Promise<WorkPlan> {
     }
   }
   // What the session wrote in none of these: another checkout, a script in a temp folder.
-  if (whole) await takeOwnOf('/', '/', true);
+  // One with no session yet (move-unstarted.ts) wrote nothing.
+  if (whole && session.claudeSessionId) await takeOwnOf('/', '/', true);
   plan.cwdPiece = cwdPiece;
   return plan;
 }

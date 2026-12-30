@@ -177,7 +177,7 @@ async function resumeSwitches(): Promise<number> {
   // A switch this server runs now is no restart's: the look comes 15 s after the boot, when a switch
   // asked since may still be under way (2026-11-25: its old session was made the task's again
   // under the live run, and the run's resume then met a second active session).
-  const { dropSettledCutMoves, inFlight, inLine } = await import('./switch-flight.js');
+  const { dropSettledCutMoves, inFlight, inLine, placing } = await import('./switch-flight.js');
   const tasks = await listTasks();
   dropSettledCutMoves(tasks);
   let n = 0;
@@ -196,6 +196,13 @@ async function resumeSwitches(): Promise<number> {
       again = true;
       log.session.warn('engine switch: resuming it after a restart failed; trying again', { taskId: task.id, switchId: sw.id, error: err instanceof Error ? err.message : String(err) });
     }
+  }
+  // The ones with no session yet whose files were on the way (transfer/move-unstarted.ts), one after another.
+  const unplaced = tasks.filter((t) => t.start_move && !placing.has(t.id));
+  if (unplaced.length) {
+    n += unplaced.length;
+    const { resumeUnstarted } = await import('../transfer/move-unstarted.js');
+    void resumeUnstarted(unplaced.map((t) => t.id));
   }
   if (line.length) {
     const { runLine } = await import('./engine-switch.js');
@@ -252,7 +259,14 @@ async function resumeOne(task: Pick<Task, 'id'>, sw: EngineSwitchState): Promise
           taskId: task.id, sessionId: to, error: err instanceof Error ? err.message : String(err),
         }));
       }
-      await updateSessionRecord(sw.from_session_id, { supersededBy: to }).catch(() => {});
+      // What a person left on the old row, when the restart came before it was given over (takeover-settings.ts).
+      const [leftRow, toRow] = await Promise.all([sw.from_session_id, to].map((id) => getSessionByClaudeId(id).catch(() => null)));
+      if (leftRow && toRow && !(sw.resume_session_id === to ? toRow.resumedBySwitch : toRow.engineSwitch)?.marks) {
+        const { carriedRow, continuesTranscript } = await import('./takeover-settings.js');
+        await updateSessionRecord(to, carriedRow(leftRow, { sameTranscript: continuesTranscript(toRow, leftRow) })).catch(() => {});
+      }
+      const lostFrom = sw.move && sw.from_host_lost ? new Date().toISOString() : undefined;
+      await updateSessionRecord(sw.from_session_id, { supersededBy: to, ...(lostFrom && !leftRow?.workLeft ? { workLeft: { at: lostFrom } } : {}) }).catch(() => {});
       // The restart may have come between the start and the old session's stop: it ends now,
       // through its owner, so the task never keeps two live sessions (replaced-session.ts).
       const replaced = await getSessionByClaudeId(sw.from_session_id).catch(() => null);
@@ -265,11 +279,12 @@ async function resumeOne(task: Pick<Task, 'id'>, sw: EngineSwitchState): Promise
       const { retargetRequestsToSession } = await import('../session-requests.js');
       await retargetRequestsToSession(sw.from_session_id, to).catch(() => 0);
       await landHeldRows(to, [], sw.id, { release: true });
-      const [{ takeoverPlace }, { normalizeHost }] = await Promise.all([import('./engine-switch-place.js'), import('../transfer/planner.js')]);
+      const [{ owedFrom, stillOwed, takeoverPlace }, { normalizeHost }] = await Promise.all([import('./engine-switch-place.js'), import('../transfer/planner.js')]);
       const holder = await getSessionByClaudeId(to).catch(() => null);
       await updateTaskRaw(task.id, (cur) => ({
         // The task is on the engine its user picked now: a fallback start's note is done.
         engine_fallback: null,
+        ...(lostFrom && !stillOwed(cur.owed_files, normalizeHost(replaced?.host ?? sw.from_host)) ? { owed_files: owedFrom(normalizeHost(replaced?.host ?? sw.from_host), lostFrom) } : {}),
         // Its folder, and the isolated workspace it leaves, as the cut run would have written them (engine-switch-place.ts).
         ...takeoverPlace(cur, sw, replaced?.host ?? sw.from_host, normalizeHost(holder?.host ?? sw.to.host), holder?.cwd),
         engine_switch: {
@@ -278,6 +293,7 @@ async function resumeOne(task: Pick<Task, 'id'>, sw: EngineSwitchState): Promise
         },
       }), { source: 'engine-switch', emitEvent: true });
       cutMoveDecided(task.id);
+      if (lostFrom) void import('../transfer/fetch-left-work.js').then((m) => m.fetchLeftWorkIfBack(normalizeHost(replaced?.host ?? sw.from_host))).catch(() => { /* said there */ });
       // Messages held on the old session, in the cut run or since the restart (switch-flight.ts noteCutMoves), go too.
       await (await import('./engine-switch.js')).carryLateRows(task.id, sw.from_session_id, to);
       return;

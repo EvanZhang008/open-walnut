@@ -249,6 +249,7 @@ describe('everything Walnut puts in a transfers folder has someone who takes it 
     'core/transfer/pack-cleanup.ts': 'removes only',
     'core/transfer/task-work.ts': 'releaseMove once the move is done (engine-switch.ts), else pruneTransfers',
     'core/transfer/work-plan.ts': 'the same move\'s packs on the old host: releaseMove once it is done, else pruneTransfers; a look writes none',
+    'core/transfer/move-unstarted.ts': 'releaseMove: the work\'s packs once the task says where it starts, the clone\'s at once unless its session still reads them',
     'core/transfer/engine-records.ts': 'this machine: pruneLocalTransfers after a week, once another place holds the records; another host: nobody',
     'core/subagents/work-copy.ts': 'dropPack once set up; the folder with the run (removeWorkCopy, left-runs.ts)',
     'core/sessions/start-placement.ts': 'dropDir on both hosts; this machine\'s week for a miss',

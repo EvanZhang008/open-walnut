@@ -58,8 +58,8 @@ export function stoppedByTeam(taskId: string, now = Date.now()): boolean {
   return false;
 }
 
-/** The open tasks under root, root first, every level up to DEPTH_CAP. */
-export function teamOf(root: Task, all: readonly Task[], includeRoot = true): Task[] {
+/** The open tasks under root (with `finished`, the finished ones too), root first, every level up to DEPTH_CAP. */
+export function teamOf(root: Task, all: readonly Task[], includeRoot = true, o: { finished?: boolean } = {}): Task[] {
   const children = new Map<string, Task[]>();
   for (const t of all) {
     if (t.parent_task_id && t.parent_task_id !== t.id) children.set(t.parent_task_id, [...(children.get(t.parent_task_id) ?? []), t]);
@@ -76,7 +76,7 @@ export function teamOf(root: Task, all: readonly Task[], includeRoot = true): Ta
     }
   };
   walk(root.id, 1);
-  return out.filter((t) => t.phase !== 'COMPLETE' && t.status !== 'done');
+  return o.finished ? out : out.filter((t) => t.phase !== 'COMPLETE' && t.status !== 'done');
 }
 
 const LIVE = new Set(['running', 'idle']);

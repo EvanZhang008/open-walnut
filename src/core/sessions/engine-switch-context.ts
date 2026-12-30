@@ -363,7 +363,7 @@ export async function renderCarriedContext(
       + (lost.cached
         ? 'The conversation below is Walnut\'s own copy, as it last read it: the newest turns may be missing. '
         : `Walnut holds no copy of the earlier conversation.${lost.recorded ? ` What it recorded of the task: ${lost.recorded}` : ''} `)
-      + `Work in ${meta.move.cwd}. Check what the task needs from the old host before redoing it, and tell the user what stayed there.`);
+      + `Work in ${meta.move.cwd}. When the old host answers again, Walnut brings what stayed there into a folder of its own in the task directory here and tells you. Until then, check what the task needs from it before redoing it, and tell the user what stayed there.`);
     // An org node's records from this machine's standby copy of them (engine-switch.ts lostCopy).
     if (meta.move.records?.length) lines.push(...meta.move.records);
   } else if (meta.move) {
@@ -401,7 +401,7 @@ export function renderResumedMoveContext(messages: readonly SessionHistoryMessag
     ...(move.lost
       ? [`${move.fromHost} could not be reached (${move.lost.error}), so nothing of its work was copied: its task directory, commits and uncommitted changes stay on it. `
         + `The conversation above is the standby's copy of the earlier session's transcript, as of ${o.copyAsOf ? `its newest entry at ${o.copyAsOf}` : 'its last batch'}: it holds every turn Walnut had, but a turn after that may be missing. `
-        + `Work in ${move.cwd}. Check what the task needs from the old host before redoing it, and tell the user what stayed there.`]
+        + `Work in ${move.cwd}. When the old host answers again, Walnut brings what stayed there into a folder of its own in the task directory here and tells you. Until then, check what the task needs from it before redoing it, and tell the user what stayed there.`]
       : [move.work.length
         ? `Its own work came along and is set up here: ${move.work.join(' ')}`
         : 'It had no work of its own to carry (no repository in its task directory with anything a remote lacks).',

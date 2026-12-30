@@ -344,6 +344,13 @@ export function sessionInputPhase(current: TaskPhase): TaskPhase | null {
   return 'IN_PROGRESS'
 }
 
+/** The phase a session's start puts its task in, or null when it changes nothing. A start with no message
+ *  (`idle`: a move or an engine switch with nothing to say) works on nothing, so it never reopens a finished
+ *  task: until 2026-12-30 moving a completed task to another host put it back to work. */
+export function sessionStartPhase(current: TaskPhase | undefined, idle: boolean): TaskPhase | null {
+  return idle && current === 'COMPLETE' ? null : 'IN_PROGRESS'
+}
+
 /** Send provenance (the SESSION_SEND bus `source`) that means a human or a peer
  *  task deliberately addressed this task, so the send may reopen a COMPLETE one.
  *  An allowlist on purpose: a new deliberate path that is missing here merely
@@ -352,7 +359,7 @@ export function sessionInputPhase(current: TaskPhase): TaskPhase | null {
  *  nudge fires ~3 min after the human clicked done; a routine bound to a finished
  *  task would reopen it on every trigger). Not listed, deliberately: the retry /
  *  restart drain kicks (they re-deliver a message whose own send already ran
- *  this check), 'session-start' (a task being started is never COMPLETE),
+ *  this check), 'session-start' (sessionStartPhase above decides),
  *  'auto-continue', 'auto-recover', 'routine-*', 'hook:*', 'side-thread*'. */
 export const REOPENING_SEND_SOURCES: ReadonlySet<string> = new Set([
   'ui',          // console composer (web/routes/session-chat.ts)

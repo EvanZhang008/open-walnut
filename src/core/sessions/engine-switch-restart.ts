@@ -47,7 +47,7 @@ export function restartPauseText(sw: Pick<EngineSwitchState, 'move' | 'to'>): st
 }
 
 /** What the next run starts from: the earlier cut runs' record with this run's on top. */
-function merged(prior: EngineSwitchInterrupted | undefined, progress: SwitchProgress | undefined): Pick<EngineSwitchInterrupted, 'applied' | 'in_doubt' | 'unconfirmed_start'> {
+export function mergedProgress(prior: Pick<EngineSwitchInterrupted, 'applied' | 'in_doubt'> & Partial<EngineSwitchInterrupted> | undefined, progress: SwitchProgress | undefined): Pick<EngineSwitchInterrupted, 'applied' | 'in_doubt' | 'unconfirmed_start'> {
   const applied = new Map<string, MovedPiece>();
   for (const p of [...(prior?.applied ?? []), ...(progress?.applied ?? [])]) if (p.applied) applied.set(p.dest, p);
   const doubt = new Map<string, { kind: string; source: string; dest: string }>();
@@ -81,7 +81,7 @@ export async function pauseForRestart(taskId: string, state: EngineSwitchState, 
           ...sw, error: text,
           // The run had stopped the old session and put it back: kept for whoever reads how the move ended (old_stopped).
           ...(oldStopped ? { old_stopped: true } : {}),
-          interrupted: { at: new Date().toISOString(), by: serverStopWords(), cause: cause.slice(0, 500), ...merged(sw.interrupted, progress) },
+          interrupted: { at: new Date().toISOString(), by: serverStopWords(), cause: cause.slice(0, 500), ...mergedProgress(sw.interrupted, progress) },
         },
       };
     }, { source: 'engine-switch', emitEvent: true });

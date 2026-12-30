@@ -93,6 +93,8 @@ export interface SessionStartParams {
   forkedFromSessionId?: string;
   /** A switch's or a move's own start (source 'engine-switch' only): the preset the Codex session starts in (carried-permission.ts). */
   codexPreset?: import('../../providers/codex-launch-mode.js').CodexPreset;
+  /** A switch's or a move's own start: the default model of the old session's subagents (takeover-settings.ts). */
+  subagentModel?: string;
   /** With forkedFromSessionId: the point that session went back to with no line written since; the fork starts there. */
   forkCut?: import('../../providers/untouched-fork.js').RewindCut;
   /** A person's click through an automatic path (the Org page's Retry, Start now on a queued start): never waits. */
@@ -556,7 +558,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
   const fallback = inherited?.fallback;
   // The split's subagent model rides only the split's own Claude Code launch: a fallback (a usage limit changed the
   // leader's model or engine) and another engine leave it behind.
-  const subagentModel = split?.subagent_model && !fallback && !isAcpEngine(resolveEngine(engine)) ? split.subagent_model : undefined;
+  const subagentModel = params.source === 'engine-switch' ? params.subagentModel : split?.subagent_model && !fallback && !isAcpEngine(resolveEngine(engine)) ? split.subagent_model : undefined;
   const inheritedModel = fallback?.model ?? inherited?.model;
   const projectMode = params.mode === undefined ? defaults.mode : undefined;
   const launchSource: LaunchSourceRecord = {
@@ -701,6 +703,11 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
     const launch = await prepareLaunch(task, {
       ...params, engine, ...(inheritedModel ? { model: inheritedModel } : {}), ...(projectMode ? { mode: projectMode } : {}),
     }, area);
+    // Moved here before it started (transfer/move-unstarted.ts): what went along and what did not leads its first message.
+    if (params.source !== 'engine-switch' && launch.message.trim()) {
+      const { movedHereNote } = await import('../transfer/start-host.js');
+      launch.message = movedHereNote(task, launch.host) + launch.message;
+    }
     launchSource.started = {
       engine: resolveEngine(engine), ...(launch.model ? { model: launch.model } : {}), ...(launch.mode ? { mode: launch.mode as SessionMode } : {}),
     };
@@ -774,6 +781,8 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
         // A failed start is counted for good: a later start replaces last_start, and the comparison
         // (engine-compare.ts) must still see that this task's engine once failed to start.
         await updateTaskRaw(task.id, (current) => ({ last_start: { ...attempt, ...updates },
+          // It has its session now: the host chosen before it started is done.
+          ...(updates.state === 'started' && current.start_host ? { start_host: null } : {}),
           // Once per attempt: a failure is settled both where the launch rejects and in the outer catch.
           ...(updates.state === 'failed' && current.last_start?.state !== 'failed' ? { start_failures: (current.start_failures ?? 0) + 1 } : {}) }),
           { source: 'task-start', shouldUpdate: (current) => current.last_start?.id === attempt.id });

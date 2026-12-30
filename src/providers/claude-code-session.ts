@@ -32,6 +32,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { bus, EventNames, eventData, setEmitStamp } from '../core/event-bus.js'
 import { experimentCache } from '../core/experimental-cache.js'
 import { projectOrInbox } from '../core/inbox-project.js'
+import { sessionStartPhase } from '../core/phase.js'
 import { bashCommandParts, bashRuleCovers, claudeChoiceResponse, cliDenyMessage, MESSAGE_DENIES_PROMPT, pendingPermissionRecordFields, ruleAllowedLine, scopeOfDestination, settingsBashRules, settingsFilesOf, PermissionSaveError, type BashRuleScope, permissionDecisionLine, withPermissionDecision, UnknownPermissionOptionError, permissionEventFields, requestFromPendingRecord, type ClaudeCanUseToolRequest, type ClaudePermissionUpdate } from './claude-permission-options.js'
 import { unwritableSettingsFile } from './settings-file-access.js'
 import { heldByHomeMarker, heldBySwitch } from '../core/sessions/switch-hold.js'
@@ -17052,8 +17053,9 @@ export class SessionRunner {
 
     if (data.taskId) {
       try {
-        const { updateTask } = await sessionPort().tasks.loadTaskManager()
-        await updateTask(data.taskId, { phase: 'IN_PROGRESS' }, { source: 'session-start' })
+        const { updateTask, getTask } = await sessionPort().tasks.loadTaskManager()
+        const phase = sessionStartPhase((await getTask(data.taskId))?.phase, !data.message.trim())
+        if (phase) await updateTask(data.taskId, { phase }, { source: 'session-start' })
       } catch { /* task update is best-effort */ }
     }
 
@@ -17569,7 +17571,8 @@ export class SessionRunner {
     if (taskId) {
       try {
         const { updateTask, getTask } = await sessionPort().tasks.loadTaskManager()
-        await updateTask(taskId, { phase: 'IN_PROGRESS' }, { source: 'session-start' })
+        const phase = sessionStartPhase((await getTask(taskId))?.phase, !data.message.trim())
+        if (phase) await updateTask(taskId, { phase }, { source: 'session-start' })
         const task = await getTask(taskId)
         taskTitle = task?.title
         taskProject = task?.project || undefined
@@ -17913,7 +17916,8 @@ export class SessionRunner {
     if (taskId) {
       try {
         const { updateTask, getTask } = await sessionPort().tasks.loadTaskManager()
-        await updateTask(taskId, { phase: 'IN_PROGRESS' }, { source: 'session-start' })
+        const phase = sessionStartPhase((await getTask(taskId))?.phase, !data.message.trim())
+        if (phase) await updateTask(taskId, { phase }, { source: 'session-start' })
         const task = await getTask(taskId)
         taskTitle = task?.title
         sdkTaskProject = task?.project || undefined
@@ -19667,6 +19671,8 @@ export class SessionRunner {
     void import('../core/sessions/task-complete-stop.js').then((m) => m.flushTaskCompleteStops(hostKey)).catch((err: unknown) => {
       log.session.warn('task complete stop: the flush for a host that came back threw', { host: hostKey, error: err instanceof Error ? err.message : String(err) })
     })
+    // What tasks left on this host when they moved off it while it was away. Not awaited: it copies files.
+    void import('../core/transfer/fetch-left-work.js').then((m) => m.fetchLeftWork(hostKey)).catch(() => { /* said there */ })
     // A session its host judges is the session channel's (recoverCancelledJudgedBy): this daemon link
     // comes up before the host's server link, so its call would not leave.
     const { getSessionByClaudeId: cancelledRecord } = await sessionPort().records.loadTracker()

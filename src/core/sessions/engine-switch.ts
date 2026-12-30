@@ -44,13 +44,13 @@ import { isPersonSource } from './send-sent-by.js';
 import { randomUUID } from 'node:crypto';
 import { log } from '../../logging/index.js';
 import type { EngineSwitchState, SessionEffort, SessionEngine, SessionMode, SessionRecord, Task } from '../types.js';
-import { matchSessionModelCatalogEntry, resolveModelSwitchValue, SESSION_MODEL_FAMILIES, SESSION_MODELS, VALID_SESSION_EFFORT_IDS } from '../types.js';
 import { engineCaps, isAcpEngine, resolveEngine } from '../agents/engine-registry.js';
 import { engineHostBlocker, LOCAL_HOST, normalizeHost } from '../transfer/planner.js';
 import { engineSwitchedReason, isSupersededSession } from './engine-switch-marker.js';
 import { contextFingerprint, planResume, resumeEarlier } from './engine-switch-resume.js';
-import { takeoverPlace } from './engine-switch-place.js';
+import { owedFrom, takeoverPlace } from './engine-switch-place.js';
 import { carriedPermission } from './carried-permission.js';
+import { acpModelChanged, carriedRow, keptSettings } from './takeover-settings.js';
 import { hostGone } from './host-lost.js';
 import { revokedWhy } from '../session-channel/revoked-hosts.js';
 import { describeRunning, liveNow, tellCutShort, watchesOn } from './left-running.js';
@@ -1020,6 +1020,7 @@ async function handOver(
     const started = await startSessionForTask({
       taskIdPrefix: taskId, message: prepared.message, cwd: prepared.cwd, host: host === LOCAL_HOST ? '__local__' : host,
       engine, ...(prepared.model ? { model: prepared.model } : {}), ...(prepared.effort ? { effort: prepared.effort } : {}),
+      ...(prepared.subagentModel ? { subagentModel: prepared.subagentModel } : {}),
       ...(prepared.mode ? { mode: prepared.mode } : {}), ...(prepared.codexPreset ? { codexPreset: prepared.codexPreset } : {}), expectReply: false, source: 'engine-switch', ownMove: true, awaitStart: true,
       ...(prepared.message ? {} : { idle: true }),
       ...(prepared.fork ? { forkedFromSessionId: prepared.fork, ...(prepared.forkCut ? { forkCut: prepared.forkCut } : {}) } : {}),
@@ -1078,9 +1079,13 @@ async function handOver(
     await noteTransitTarget(state.id, sessionId);
   }
   const at = new Date().toISOString();
+  // What a person left on the old row, as it is now: they may have pinned or noted something while the work moved.
+  const left = await tracker.getSessionByClaudeId(old.claudeSessionId).catch(() => null) ?? old;
   // Held, persisted, when the row is still away: a later switch back reads it to resume.
   await writeMarksWhenHere(sessionId, {
+    ...carriedRow(left, { sameTranscript: !!prepared.fork }),
     engineSwitch: {
+      marks: true,
       fromSessionId: old.claudeSessionId, ...(old.engine ? { fromEngine: old.engine } : {}),
       ...((old.cliModel || old.model || old.acpModel) ? { fromModel: old.cliModel || old.model || old.acpModel } : {}),
       at, carriedTurns: prepared.carried.carriedTurns, trimmedTurns: prepared.carried.trimmedTurns,
@@ -1092,7 +1097,9 @@ async function handOver(
   });
   // A task the person stopped stays stopped wherever something other than them moves it (person-stop.ts).
   if (state.by !== 'human') await carryPersonStop(old, sessionId).catch((err: unknown) => log.session.warn('engine switch: the person\'s stop was not carried over', { taskId, sessionId, error: errClause(err) }));
-  await tracker.updateSessionRecord(old.claudeSessionId, { supersededBy: sessionId }).catch(() => {});
+  await tracker.updateSessionRecord(old.claudeSessionId, { supersededBy: sessionId, ...(state.move && state.from_host_lost ? { workLeft: { at } } : {}) }).catch(() => {});
+  // It may have answered again while the new session started: its connect found no mark then.
+  if (state.move && state.from_host_lost) void import('../transfer/fetch-left-work.js').then((m) => m.fetchLeftWorkIfBack(normalizeHost(old.host))).catch(() => { /* said there */ });
   const { retargetRequestsToSession } = await import('../session-requests.js');
   const movedRequests = await retargetRequestsToSession(old.claudeSessionId, sessionId).catch(() => 0);
   // Messages that came during a move (or before a restart cut an earlier try of it) are on the old session: they go too.
@@ -1135,10 +1142,15 @@ async function handOver(
     if (done) prepared.moved = [...(prepared.moved ?? []), `Scheduled tasks: ${done}.`];
   }
   // The folder the new session runs in: its row's, else the one it was started in.
-  const ranIn = (await tracker.getSessionByClaudeId(sessionId).catch(() => null))?.cwd ?? prepared.cwd;
+  const now = await tracker.getSessionByClaudeId(sessionId).catch(() => null);
+  const ranIn = now?.cwd ?? prepared.cwd;
+  // A move with no model of its own keeps the task's: one that could not be kept is said with what moved.
+  const changed = state.move && !state.to.model && resolveEngine(old.engine) === engine && isAcpEngine(engine) ? await acpModelChanged(old, now).catch(() => undefined) : undefined;
+  if (changed) prepared.moved = [...(prepared.moved ?? []), changed];
   await tm.updateTaskRaw(taskId, (cur) => ({
     // The task is on the engine its user picked now: a fallback start's note is done.
     engine_fallback: null,
+    ...(state.move && state.from_host_lost ? { owed_files: owedFrom(normalizeHost(old.host), at) } : {}),
     // Its folder, and the isolated workspace it leaves (engine-switch-place.ts).
     ...takeoverPlace(cur, { ...state, ...(prepared.returnedInto ? { returned_into: prepared.returnedInto } : {}) }, old.host, host, ranIn),
     engine_switch: {
@@ -1211,7 +1223,7 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
     const made = await firstStepOn(host, () => ensureTaskDirOnHost(task.id, host));
     if ('error' in made) throw new EngineSwitchError(`The task directory could not be made on ${label(host)}: ${made.error}`, made.status, 'target_task_dir');
     cwd = made.path;
-    moved = [`Nothing was copied: ${label(oldHost)} could not be reached (${state.from_host_lost.error}). Its task directory, commits and uncommitted changes stay there.`];
+    moved = [`Nothing was copied: ${label(oldHost)} could not be reached (${state.from_host_lost.error}). Its task directory, commits and uncommitted changes stay there until it answers again; then they are brought here, beside the work here.`];
     // Its isolated workspace stays there too: the task runs here now, so it no longer steers the task's starts.
     if (wsRoot) {
       moved.push(`${wsRoot}: the task's isolated workspace stayed on ${label(oldHost)} with its work; the task no longer runs in it.`);
@@ -1305,7 +1317,11 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
     if (transcriptError !== undefined) throw new EngineSwitchError(`The task's transcript could not be written on ${label(host)} (${errClause(transcriptError)}), so the move did not happen. The task stays where it was.`, 502, 'transcript_not_written');
     const { taskDirForHost } = await import('./task-dir-place.js');
     const sourceTaskDir = await taskDirForHost(task.id, oldHost).catch(() => null);
-    const carried = await carryForMove({ old, state, host, cwd, messages: ctx.messages, ...(sourceTaskDir ? { sourceTaskDir } : {}), ...(held !== undefined ? { held } : {}) });
+    // Its task directory, its isolated workspace, or a VP's or lead's own folder: nobody else's scheduled tasks are in it.
+    const { runsInOwnFolder } = await import('./org-own-folder.js');
+    const under = (dir: string | null | undefined) => !!dir && !!old.cwd && (old.cwd === dir || old.cwd.startsWith(`${dir.replace(/\/+$/, '')}/`));
+    const ownCwd = runsInOwnFolder(task) || under(sourceTaskDir) || under(wsRoot);
+    const carried = await carryForMove({ old, state, host, cwd, messages: ctx.messages, ...(sourceTaskDir ? { sourceTaskDir } : {}), ...(held !== undefined ? { held } : {}), ...(ownCwd ? {} : { sharedCwd: true }) });
     records = carried.carry;
     moveMeta.records = carried.lines;
   }
@@ -1317,7 +1333,9 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
     ...(state.move ? { toHost: host === LOCAL_HOST ? 'local' : host, watches: await watchesOn(task.id, oldHost, pieces) } : {}),
   });
   if (state.move) moved = [...(moved ?? []), ...running.lines];
-  const kept = await keptSettings(old, state, engine, host);
+  // The row now, not the one read when the move began: a pick made meanwhile goes along.
+  const kept = await keptSettings((await (await import('../session-tracker.js')).getSessionByClaudeId(old.claudeSessionId).catch(() => null)) ?? old, state, engine, host);
+  if (kept.left && moved) moved = [...moved, kept.left];
   const window = await targetWindowTokens(engine, kept.model, host, rows);
   // Back to an engine the task used before: resume that session when its history is still a
   // prefix. Never on a move: the work was set up anew in another place.
@@ -1348,7 +1366,8 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   const { composeHinted, renderHintBlock } = await import('../hints/hint-format.js');
   // No message: no turn now. The context waits for the session's next message (stashSwitchContext),
   // unless the user's last message there got no answer: the new session answers it at once.
-  const owed = state.message?.trim() ? undefined : await unansweredPersonWords(ctx.messages, { turnCut });
+  // A finished task moves as it is: nothing in it is asked again (task-move-v1.ts sends it no words either).
+  const owed = state.message?.trim() || (state.move && task.phase === 'COMPLETE') ? undefined : await unansweredPersonWords(ctx.messages, { turnCut });
   // Off a lost host, a turn still under way there (as Walnut last saw it) has an unknown outcome: said once, in the
   // owed line when there is one (it answers at once), else in the context the next message reads.
   const lostMidTurn = !!state.from_host_lost && !turnCut && !owed && await lostInTurn(old, ctx.messages);
@@ -1395,47 +1414,12 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   const message = words ? composeHinted(words, { before: blocks, after: [] }) : '';
   // The switch's own, else what the old session ran in, never wider (carried-permission.ts).
   const { mode, codexPreset } = state.to.permission_mode ? { mode: state.to.permission_mode, codexPreset: undefined } : await carriedPermission(old, engine, host);
-  const { model, effort } = kept;
+  const { model, effort, subagentModel } = kept;
   return {
-    message, context: words ? undefined : blocks.join('\n'), cwd, carried, transcriptPath, compacted: ctx.compacted, source: ctx.source, mode, codexPreset, model, effort, left, moved, files, returnedInto, clearable, leftCopies, records, running: running.items,
+    message, context: words ? undefined : blocks.join('\n'), cwd, carried, transcriptPath, compacted: ctx.compacted, source: ctx.source, mode, codexPreset, model, effort, subagentModel, left, moved, files, returnedInto, clearable, leftCopies, records, running: running.items,
     ...(fork ? { fork, ...(forkCut ? { forkCut } : {}) } : {}),
     ...(resume && resumeBlock ? { resume: { ...resume, message: words ? composeHinted(words, { before: [resumeBlock], after: [] }) : '', context: words ? undefined : resumeBlock } } : {}),
   };
-}
-
-/**
- * The model and effort the new session starts with: the switch's own, else, on the same engine (a
- * move), the ones the old session runs at the moment it hands over, so a pick made in its picker
- * while the move waited goes with the work (2026-11-15: a move started its new session on the
- * default model, dropping the Opus the user had just picked). Another engine has models of its own.
- * A model id the target host does not list goes as its family's alias ("opus"), which every host's
- * CLI resolves to its own newest of that family; one with no family stays behind, and so does its
- * effort (an effort fits a model, not a host).
- */
-export async function keptSettings(
-  old: Pick<SessionRecord, 'engine' | 'cliModel' | 'effort'>, state: Pick<EngineSwitchState, 'to'>, engine: SessionEngine, host: string,
-): Promise<{ model?: string; effort?: SessionEffort }> {
-  const named = { ...(state.to.model ? { model: state.to.model } : {}), ...(state.to.effort ? { effort: state.to.effort } : {}) };
-  if (state.to.model || resolveEngine(old.engine) !== resolveEngine(engine) || isAcpEngine(engine)) return named;
-  const own = old.cliModel && old.cliModel !== 'default' ? old.cliModel : undefined;
-  const model = own ? await modelOnHost(own, host) : undefined;
-  // Its effort goes with the model it was picked for: the same one, or the host's default for both.
-  const effort = state.to.effort ?? (old.effort && VALID_SESSION_EFFORT_IDS.has(old.effort) && (model === own) ? old.effort : undefined);
-  return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
-}
-
-/** `model` as the CLI on `host` takes it: as it is when that host lists it (or it is an alias), else its family's alias. */
-async function modelOnHost(model: string, host: string): Promise<string | undefined> {
-  if (!resolveModelSwitchValue(model)) return undefined;
-  if (SESSION_MODELS.some((m) => m.cliModel === model)) return model;
-  const { getHostModelCatalog } = await import('../host-model-catalog.js');
-  const catalog = await getHostModelCatalog(host === LOCAL_HOST ? null : host).catch(() => null);
-  if (catalog && matchSessionModelCatalogEntry(catalog.models, model)) return model;
-  const lower = model.toLowerCase();
-  const family = SESSION_MODEL_FAMILIES.find((f) => lower.includes(f));
-  const is1m = /\[1m\]$/.test(lower);
-  return family ? SESSION_MODELS.find((m) => m.family === family && m.is1m === is1m)?.cliModel
-    ?? SESSION_MODELS.find((m) => m.family === family)?.cliModel : undefined;
 }
 
 /**

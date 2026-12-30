@@ -4878,6 +4878,10 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       error: err instanceof Error ? err.message : String(err),
     })
   }
+  // Each team move's record follows its members (core/sessions/team-move.ts).
+  void import('../core/sessions/team-move.js').then((m) => m.followTeamMoves({ boot: !IS_EPHEMERAL })).catch((err) => {
+    log.session.warn('team move: its records could not be followed', { error: err instanceof Error ? err.message : String(err) })
+  })
   // An engine switch a restart interrupted, or one waiting for a turn's end, goes on
   // once the hosts had a moment to come back (core/sessions/engine-switch-watch.ts).
   // Never on an ephemeral server: its copied switches are the real Walnut's work.

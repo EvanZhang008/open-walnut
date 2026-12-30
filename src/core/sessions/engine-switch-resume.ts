@@ -209,9 +209,12 @@ export async function resumeEarlier(
   await tm.updateTaskRaw(taskId, (cur) => (cur.engine_switch?.id === state.id
     ? { engine_switch: { ...cur.engine_switch, resume_session_id: prev.claudeSessionId, resume_message: plan.message } } : null), { source: 'engine-switch', emitEvent: true });
   const mode = state.to.permission_mode ?? old.mode;
+  const { carriedRowInto } = await import('./takeover-settings.js');
+  const [left, into] = await Promise.all([old, prev].map(async (r) => (await tracker.getSessionByClaudeId(r.claudeSessionId).catch(() => null)) ?? r));
   await tracker.updateSessionRecord(prev.claudeSessionId, {
     archived: false, archive_reason: undefined, supersededBy: undefined,
-    resumedBySwitch: { fromSessionId: old.claudeSessionId, ...(old.engine ? { fromEngine: old.engine } : {}), at, carriedTurns: plan.missedTurns },
+    ...carriedRowInto(left!, into!, !!(left!.resumedBySwitch ?? left!.engineSwitch)?.marks),
+    resumedBySwitch: { fromSessionId: old.claudeSessionId, ...(old.engine ? { fromEngine: old.engine } : {}), at, carriedTurns: plan.missedTurns, marks: true },
     ...(state.to.effort ? { effort: state.to.effort } : {}),
   });
   // No message: nothing runs now; the missed turns wait for the session's next message.

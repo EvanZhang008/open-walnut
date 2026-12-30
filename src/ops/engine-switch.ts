@@ -88,7 +88,8 @@ defineOp({
     + 'already has, else a clone of the remote, then the commits, the changes and the untracked files); anything it could not set up becomes the new session\'s first steps. '
     + 'The old host\'s copies stay as they are. While the session is in a turn (an agent moving itself), the move waits for that turn to end (state pending), two hours at most, then runs over it; `when: "now"` stops the turn and moves at once, and the new session goes on from there. '
     + 'What ran in the background there (a dev server, a test run, an armed wakeup) stops, and a trigger\'s check script stays on the old host: the new session is given each one to start or move; `preview: true` names them first and moves nothing. '
-    + '`team: true` moves every open task under it too, one after another. Starts need no subtask budget: a move replaces a session, it adds none. '
+    + 'A task with no session yet moves too: its files go along and it will start on that host, but nothing starts now (state placed; leave out text, engine and model). A finished task moves without a turn: it stays finished. '
+    + '`team: true` moves every open task under it too, one after another, and names the finished ones it leaves where they ran (team_left). Starts need no subtask budget: a move replaces a session, it adds none. '
     + 'Use it when the user asks to move work to another machine, or when a host is overloaded (host_load says which). A task in an isolated workspace moves too: the workspace rides whole and the task no longer runs in it (it stays on the old host as it was). '
     + 'NEVER move a task to run ONE step elsewhere (UI tests on clouddev, an iOS build on a Mac): call subagent_run with `host` instead, which runs that step there in a copy of the work and brings its answer and files back into this turn.',
   input: {
@@ -123,11 +124,21 @@ function moveOutcome(body: unknown): unknown {
       b.canMove ? 'task_move without check_only moves it.' : 'Put the blocker right on that host, or pick another host (host_load).');
   }
   const where = String(b.host ?? 'the new host') === '__local__' ? thisMachine(answerPlatform()) : String(b.host ?? 'the new host');
-  const team = Array.isArray(b.team) && b.team.length ? ` ${b.team.length} task(s) under it follow, one after another.` : '';
   if (b.state === 'preview') {
     const lines = Array.isArray(b.running) ? (b.running as Array<{ words?: unknown }>).map((r) => `${String(r.words)}.`) : [];
     return withOutcome(b, `Nothing moved. A move of task ${id} to ${where} ${b.waitsFor ? `would wait first (${String(b.waitsFor)})` : 'would run at once'}. ${lines.length ? lines.join(' ') : 'Nothing of it runs in the background, and no trigger of it is checked there.'}`,
       `task_move with the same id and host, without preview, moves it.`);
+  }
+  const team = (Array.isArray(b.team) && b.team.length ? ` ${b.team.length} task(s) under it follow, one after another.` : '')
+    + (Array.isArray(b.team_left) && b.team_left.length ? ` Left where they are: ${(b.team_left as Array<Record<string, unknown>>).map((t) => `${String(t.title)} (${String(t.taskId)}: ${String(t.why)})`).join('; ')}.` : '');
+  if (b.state === 'placed') {
+    const lines = Array.isArray(b.moved) ? (b.moved as unknown[]).map(String) : [];
+    return withOutcome(b,
+      `Task ${id} has no session yet: it will start on ${where}${b.cwd ? ` in ${String(b.cwd)}` : ''}.${b.queued ? ' Its waiting start now waits for that host.' : ' Nothing was started.'}${lines.length ? ` ${lines.join(' ')}` : ''}${team}`,
+      b.queued ? 'Nothing to do: it starts when that host has room.' : `Start it when the user wants it to run: task_start {"id":"${id}"}.`);
+  }
+  if (b.state === 'there') {
+    return withOutcome(b, `Task ${id} is on ${where} already, and nothing under it moved.${team}`, 'Nothing to do, unless the user wants one of those moved too: move it by its own id.');
   }
   if (b.state === 'pending') {
     return withOutcome(b, `The move of task ${id} to ${where} waits for ${b.waitsFor === 'background' ? 'the background work its last turn left (10 minutes at most)' : b.waitsFor === 'person' ? 'an answer to its open prompt (10 minutes at most; half a minute when a person asked for the move), then asks it again there' : 'its running turn to end'}; then it runs by itself.${team}`,

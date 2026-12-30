@@ -23,6 +23,8 @@ const KNOWN = [
   'src/core/sessions/engine-switch-resume.ts updateTaskRaw',
   'src/core/sessions/engine-switch-watch.ts updateTaskRaw',
   'src/core/sessions/engine-switch.ts updateTaskRaw',
+  // A task with no session yet: its folder on the host it was moved to (folderRecord).
+  'src/core/transfer/move-unstarted.ts updateTaskRaw',
   'src/core/sessions/external-session-import.ts addTask',
   'src/core/sessions/folder-gone.ts updateTask',
   'src/core/sessions/lane-ask-link.ts addTask',

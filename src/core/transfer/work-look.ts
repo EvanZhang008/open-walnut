@@ -3,6 +3,7 @@
  * (GET /tasks/:id/move-files). The same decision as the move's own (work-plan.ts), with nothing packed
  * and nothing written on either host. The conversation and the target's own state are not in it.
  */
+import type { SessionRecord } from '../types.js';
 import type { MoveFiles } from './move-files.js';
 import { normalizeHost } from './planner.js';
 import { hostLabel, planFiles, planWork, trimDir } from './work-plan.js';
@@ -10,7 +11,7 @@ import { hostLabel, planFiles, planWork, trimDir } from './work-plan.js';
 export type MoveFilesLook =
   | ({ known: true; from: string; to: string; notes: string[] } & MoveFiles)
   /** The old host cannot say: it is away, or its Walnut server is too old to look without packing. */
-  | { known: false; from: string; to: string; code: 'host_offline' | 'host_too_old' | 'no_session' | 'same_host'; error: string };
+  | { known: false; from: string; to: string; code: 'host_offline' | 'host_too_old' | 'same_host'; error: string };
 
 export async function lookAtMoveFiles(taskId: string, toHost: string): Promise<MoveFilesLook> {
   const { getTask } = await import('../task-manager.js');
@@ -18,10 +19,10 @@ export async function lookAtMoveFiles(taskId: string, toHost: string): Promise<M
   const task = await getTask(taskId);
   const to = normalizeHost(toHost);
   const session = await taskConversation(task.id);
-  const from = normalizeHost(session?.host);
+  // One with no session yet moves from where it would start now, with what its directory and workspace hold (move-unstarted.ts).
+  const from = session ? normalizeHost(session.host) : (await (await import('./move-unstarted.js')).placeNow(task)).host;
   const no = (code: Extract<MoveFilesLook, { known: false }>['code'], error: string): MoveFilesLook => ({ known: false, from, to, code, error });
-  if (!session) return no('no_session', 'The task has not started, so it has no files to move');
-  if (from === to) return no('same_host', `The task already runs on ${hostLabel(to)}`);
+  if (from === to) return no('same_host', `The task ${session ? 'already runs' : 'starts already'} on ${hostLabel(to)}`);
   const client = await import('./daemon-transfer-client.js');
   try {
     if (!(await client.hostPacksWhole(from))) return no('host_too_old', `The Walnut server on ${hostLabel(from)} is too old to say; it updates by itself`);
@@ -30,7 +31,7 @@ export async function lookAtMoveFiles(taskId: string, toHost: string): Promise<M
     const ws = task.workspace;
     const root = isLaunchReady(ws) && !ws.left && normalizeHost(ws.host) === from ? ws.root ?? ws.cwd : undefined;
     const plan = await planWork({
-      client, session, sourceHost: from, targetHost: to, moveId: 'look', sourceTaskDir: await taskDirForHost(task.id, from), targetTaskDir: 'the task directory',
+      client, session: session ?? { claudeSessionId: '', cwd: root ?? '' } as SessionRecord, sourceHost: from, targetHost: to, moveId: 'look', sourceTaskDir: await taskDirForHost(task.id, from), targetTaskDir: 'the task directory',
       existing: [], targetMoves: true, canInto: false, look: true, ...(root ? { ownRoots: [trimDir(root)] } : {}),
     });
     return { known: true, from, to, ...planFiles(plan), notes: plan.notes };

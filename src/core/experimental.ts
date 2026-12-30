@@ -729,7 +729,7 @@ export const EXPERIMENTAL_FEATURES = [
     name: 'Moves carry Claude Code\'s own data',
     description: 'When a task moves to another machine, Claude Code\'s own data of its folder goes along: the memory it keeps for the folder (placed under the new folder, never over a file already there), the old conversation\'s raw transcript, its subagents\' transcripts and its task list (kept beside the moved work), and the pictures, plans and scheduled tasks the conversation names. The new session is told what came and what did not, and the move checks the memory arrived. Off: a move carries the task\'s work and the conversation as text, as before.',
     summary: 'A task that moves to another machine takes Claude Code\'s memory, task list, plans, pictures and scheduled tasks along.',
-    default: false,
+    default: true,
   },
   {
     id: 'machine_descriptions',

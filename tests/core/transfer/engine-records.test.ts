@@ -164,6 +164,17 @@ describe('carryEngineRecords', () => {
     expect(fs.existsSync(`${crons}.moved-xf-1`)).toBe(true);
   });
 
+  it('the cron file of a folder other work shares stays and runs there, and that is said', async () => {
+    seedSource();
+    const crons = path.join(srcCwd, '.claude', 'scheduled_tasks.json');
+    put(crons, '[{"cron":"*/5 * * * *"}]');
+    const { carry } = await carryEngineRecords({ ...input(), sharedCwd: true });
+    expect(fs.existsSync(path.join(dstCwd, '.claude', 'scheduled_tasks.json'))).toBe(false);
+    expect(carry.missed.join(' ')).toContain('other sessions share them');
+    await finishEngineRecords(carry, '__local__', 'xf-1', folderRecordsIo(hosts));
+    expect(fs.existsSync(crons)).toBe(true);
+  });
+
   it('a cron file the new folder has of its own is never set aside for: the old host\'s stays and runs there; one the work brought is', async () => {
     seedSource();
     const crons = path.join(srcCwd, '.claude', 'scheduled_tasks.json');

@@ -955,6 +955,19 @@ export interface Task {
   /** This task's session started on the fallback engine because the default engine was out of
    *  usage (core/agents/fallback-engine.ts); cleared by a switch of its engine or the user. */
   engine_fallback?: EngineFallbackNote | null;
+  /** Where the task's first session starts, chosen by a move of a task with no conversation yet
+   *  (core/transfer/move-unstarted.ts): its start that names no host goes there whatever its load, and
+   *  `note` (what went along, what did not) leads its first message. Gone once it started. */
+  start_host?: { host: string; at: string; by?: string; note?: string } | null;
+  /** Such a move asked for and not over: its files are being copied, or it waits its turn in a team move.
+   *  A restart runs it again (engine-switch-watch.ts); no start of the task begins while they are copied. */
+  start_move?: {
+    host: string; at: string; by?: string;
+    /** Asked for over what the look at the new host warned of (transfer/move-check.ts). */
+    override_readiness?: true;
+    /** What a run a server stop cut short had set up there, or was setting up (transfer/move-resume.ts). */
+    applied?: import('./transfer/task-work.js').MovedPiece[]; in_doubt?: Array<{ kind: string; source: string; dest: string }>;
+  } | null;
   /** The engine split's pick for this task's first start (core/agents/engine-split.ts). */
   engine_pick?: { key: string; engine: SessionEngine; model?: string; subagent_model?: string; at: string };
   /** Starts of this task that failed (last_start keeps only the latest attempt). */
@@ -1319,6 +1332,11 @@ export interface Task {
   review_score?: TaskReviewScore;
   /** What a team stop turned off under this task (sessions/team-stop.ts); team_resume turns it back on. */
   team_stop?: import('./sessions/task-record-types.js').TeamStopRecord | null;
+  /** The last team move asked of this task: each member's step (sessions/team-move.ts). */
+  team_move?: import('./sessions/task-record-types.js').TeamMoveRecord | null;
+  /** What it left on a host that could not be reached, and whether it came (transfer/fetch-left-work.ts).
+   *  Its own field: a later move or switch replaces engine_switch while the files are still owed. */
+  owed_files?: import('./sessions/task-record-types.js').OwedFiles | null;
   /** The last re-check Walnut asked of a "needs you" nobody checks by script
    *  (sessions/needs-recheck.ts); null clears it. */
   needs_recheck?: import('./sessions/task-record-types.js').NeedsRecheck | null;
@@ -4364,6 +4382,8 @@ export interface SessionRecord {
     /** A move: the task directory's repositories as they left `fromHost`, so a move back returns
      *  each into its copy there while it is unchanged (transfer/task-work.ts). */
     leftCopies?: Array<{ path: string; head: string; print?: string; to?: string; stayed?: string[] }>;
+    /** Its row was given what a person left on the old one (pins, notes, reply style: sessions/takeover-settings.ts). */
+    marks?: true;
   };
   /** Set on the session an engine switch replaced: the session that took over. */
   supersededBy?: string;
@@ -4373,7 +4393,7 @@ export interface SessionRecord {
   leftContext?: { fingerprint: string; messages: number; at: string };
   /** Set when a switch back to this session's engine resumed it (the latest such resume):
    *  the session it took over from, and how many turns it was given that it had missed. */
-  resumedBySwitch?: { fromSessionId: string; fromEngine?: SessionEngine; at: string; carriedTurns: number };
+  resumedBySwitch?: { fromSessionId: string; fromEngine?: SessionEngine; at: string; carriedTurns: number; /** As engineSwitch.marks. */ marks?: true };
   /** Started with no message (an org router, an idle engine switch): its CLI writes no transcript
    *  until the first message reaches it, so a missing transcript reads as no conversation yet,
    *  never "History unavailable" (src/core/sessions/history-not-written.ts). */
@@ -4783,6 +4803,14 @@ export interface SessionRecord {
    *  `at`, its stop request kept pending until the host reconnects and ends the process
    *  (`endedAt`). `by`: 'human' or 'task:<id>'; `why`: what the connect answered. */
   hostLost?: { at: string; host: string; why: string; by?: string; endedAt?: string };
+  /** Its task moved off this session's host while that could not be reached, so its files stayed there: they are
+   *  brought when the host answers (core/transfer/fetch-left-work.ts), then this goes. `copied`: it is
+   *  there and only the word of it is still to go out. `unfinished`: folders a try that failed had begun. */
+  workLeft?: {
+    at: string;
+    copied?: { host: string; dir?: string; words: string; text: string; message_id: string };
+    unfinished?: Array<{ host: string; dir: string }>;
+  };
   /** Why the last process_status change happened (K8s condition style). */
   status_reason?: StatusReason;
   /** Who triggered the last process_status change. */

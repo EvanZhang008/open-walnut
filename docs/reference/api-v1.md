@@ -3409,7 +3409,8 @@ directory on that host.
   Each entry is `{ code, words, commands?, overridable?, gaps?, signIn? }`. `blockers`
   (the move is refused): `host_unreachable` (the new host, or the old one away for only a
   moment), `host_lost_acp`, `engine_not_on_host`, `engine_signed_out`,
-  `disk_full`. `warnings` (it goes ahead): `old_host_lost` (its files there do not come),
+  `disk_full`. `warnings` (it goes ahead): `old_host_lost` (its files there come
+  once it answers again; those of a task with no session stay there),
   `host_busy`, `disk_low`, `engine_outdated`,
   `setup` with `gaps: [{ kind, names, state?, words }]`, what the task has now and that
   host lacks (`kind`: `mcp`, `mcp_folder`, `instructions`, `rules`, `hooks`, `plugins`,
@@ -3423,12 +3424,32 @@ directory on that host.
   (its turn ends first) or `202 { state: "moving" }` (still copying after
   `wait_ms`, default 25000; `wait_ms: 0` answers `202 { state: "switching" }`
   once the move is checked and under way, so a refusal still answers as one).
+  A task with no session yet answers `200 { state: "placed", taskId, host,
+  fromHost, cwd?, moved, queued? }` (additive, 2026-12-30): its own files are copied,
+  `Task.start_host` keeps the host for its start, a start waiting for a slot now waits
+  for that host, and nothing starts. While its files are copied `Task.start_move` (`{ host, at, by? }`)
+  says so, a start of it is refused with `409 switch_in_progress`, and a restart of Walnut runs the move again. A finished task (`COMPLETE`) moves with no turn
+  unless `text` was sent, and stays finished.
   `team: true` moves every open task under it too,
-  one after another (`team: [{ taskId, title }]`). Refusals: `400 host_required`,
-  `400 unknown_host`, `400 same_host`, `409 no_conversation` (start it with a host
-  instead), a blocker of the check above (`409` with its code and `blockers`, asked before the old
-  session stops and again when a waiting move runs; `override_readiness: true` passes the
-  `overridable` ones), `409 engine_not_on_host`, `409
+  one after another (a lead on that host already, with only members that stay, answers
+  `200 { state: "there", team_left }`; `team: [{ taskId, title, starts_there? }]`, `starts_there` for one
+  with no session yet); `team_left: [{ taskId, title, why }]` names those it
+  leaves where they are (`code` `finished`, or `private_needs_ok`: a private task that never
+  ran on that host, moved only when a person's request lists it in `private_ok: [taskId]`;
+  an agent's request with `private_ok` is `403 private_ok_person_only`, and an agent moves such
+  a task by its own id only with `user_request`, else `403 private_needs_ok`). `Task.team_move`
+  (`{ id, host, at, total, there, members: [{ taskId, title, state, words?, code? }] }`,
+  state `next`, `waiting`, `moving`, `there`, `failed` or `skipped`; the counts include the lead
+  and leave out finished members) shows each one's step, a member moved again alone too;
+  `POST /tasks/:id/move/cancel` → `{ taskId, cancelled: [taskId] }` stops those not under way.
+  `Task.owed_files` (`{ from_host, since, state, arrived_at?, dir?, words }`, state `waiting`,
+  `copying`, `arrived` or `failed`) is what a move off an unreachable host left there; it comes
+  when that host answers, into a folder of its own (`dir`) where the task then runs. Refusals: `400 host_required`,
+  `400 unknown_host`, `400 same_host`, `409 task_started` (it got a session while it was moved as not
+  started: move it again), `409 no_conversation` (no session yet, and
+  `text`, `engine` or `model` was sent), `409 task_starting`, a blocker of the check above (`409` with its code and
+  `blockers`, asked before the old session stops and again when a waiting move runs; `override_readiness: true`
+  passes the `overridable` ones), `409 engine_not_on_host`, `409
   switch_in_progress`, `409 daemon_upgrade_required`, `502 target_task_dir`,
   `502 start_failed` (the task stays where it was), `409 sign_in_required` (as for
   switch-engine, its `error` then says where the copied work stays). `Task.engine_switch` carries
@@ -3443,7 +3464,7 @@ directory on that host.
 - `GET /api/v1/tasks/:id/move-files?host=` (additive, 2026-12) → `200 { known:
   true, from, to, goes, stays, notes }`: the same records before a move, with
   nothing packed and nothing written on either host. `known: false` with `code`
-  (`host_offline`, `host_too_old`, `no_session`, `same_host`, `slow`) and `error`
+  (`host_offline`, `host_too_old`, `same_host`, `slow`) and `error`
   when it cannot say.
 - `GET /api/v1/hosts/load` → `200 { hosts: [{ host, label, known, cpus, load1,
   loadPerCpu, cpuBusy, memAvailShare, diskFreeBytes, running, runningLimit,

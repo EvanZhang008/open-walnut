@@ -227,6 +227,9 @@ export async function tellCutShort(taskId: string, sw: EngineSwitchState, why: s
     const turn = sw.asked_person ? 'You were waiting for the user\'s answer to a question or a permission prompt, and that prompt is gone: ask it again if the work still needs it.'
       : sw.turn_cut ? 'Your running turn was stopped for it, so its last step may not have finished: check it, then go on with what you were doing.' : '';
     if (!brief && !turn) return;
+    // A finished task with no turn to go on with stays finished: a notice here would make it work.
+    const { getTask } = await import('../task-manager.js');
+    if (!turn && (await getTask(taskId).catch(() => null))?.phase === 'COMPLETE') return;
     const { buildWalnutMessage } = await import('../peers/walnut-message-tag.js');
     const { clause } = await import('../../utils/format.js');
     const text = buildWalnutMessage({

@@ -29,7 +29,7 @@ import { readHostProfile, repoKey } from '../hosts/host-profile.js';
 import { interruptedByShutdown } from '../server-stopping.js';
 import { MOVE_MIN_FREE_BYTES } from './move-room.js';
 import { copyNow, earlierPiece } from './move-resume.js';
-import { planFiles, planWork, type CleanRepo, type Packed } from './work-plan.js';
+import { planFiles, planWork, targetNamer, type CleanRepo, type Packed } from './work-plan.js';
 import { describeStays, FETCH_OWN, type MoveFiles } from './move-files.js';
 import { cloneUrlOf, TaskWorkError } from './work-words.js';
 import type { Held } from './held-folder.js';
@@ -43,6 +43,8 @@ export interface MovedWork {
   /** The session's folder on the target. */
   cwd: string;
   targetTaskDir: string;
+  /** The folder every piece went under: the task directory, or `under`'s new one in it. */
+  base: string;
   pieces: MovedPiece[];
   /** Repositories not set up there; they hold nothing a remote lacks. */
   cleanRepos: CleanRepo[];
@@ -90,6 +92,11 @@ export interface MoveTaskWorkOptions {
   /** The target's free disk is not asked: the asker went ahead over it, or an earlier run of this move passed it
    *  and has used some of it since. */
   anyRoom?: boolean;
+  /** A new folder of the target's task directory that holds every piece, so none meets what is there now
+   *  (fetch-left-work.ts); its name gets a number when it is taken. Unset: the task directory itself. */
+  under?: string;
+  /** Told the folder the pieces go under before anything is made there. */
+  onBase?: (dir: string) => void;
 }
 
 /**
@@ -149,13 +156,16 @@ async function moveWork(opts: MoveTaskWorkOptions): Promise<MovedWork> {
   const existing = await new DaemonFileReader(targetHost).listDirStrict(targetTaskDir).catch((err: unknown) => {
     throw new TaskWorkError(`The task directory on ${targetHost} could not be read: ${err instanceof Error ? err.message : String(err)}`, 502, 'target_task_dir');
   });
+  // Everything in one folder of its own: names in it are free, and no piece returns into a copy outside it.
+  const destBase = opts.under ? `${targetTaskDir}/${targetNamer(existing)(opts.under)}` : targetTaskDir;
+  opts.onBase?.(destBase);
   // A move back finds the copies the work left there: a repository returns into its own copy
   // when nothing changed in it since ('task-move-into-v1'), not into a second folder beside it.
   const present = new Set(existing);
-  const canInto = targetMoves && await client.hostCanMoveInto(targetHost).catch(() => false);
+  const canInto = targetMoves && !opts.under && await client.hostCanMoveInto(targetHost).catch(() => false);
   const plan = await planWork({
-    client, session, sourceHost, targetHost, moveId, sourceTaskDir, targetTaskDir, existing, targetMoves, canInto,
-    ...(opts.leftOnTarget ? { leftOnTarget: opts.leftOnTarget } : {}), ...(opts.ownRoots ? { ownRoots: opts.ownRoots } : {}),
+    client, session, sourceHost, targetHost, moveId, sourceTaskDir, targetTaskDir, existing: opts.under ? [] : existing, targetMoves, canInto,
+    ...(opts.leftOnTarget ? { leftOnTarget: opts.leftOnTarget } : {}), ...(opts.ownRoots ? { ownRoots: opts.ownRoots } : {}), ...(opts.under ? { apart: true } : {}),
   });
   const { packed, cwdPiece, relCwd, notes, cleanRepos } = plan;
   const profile = await readHostProfile(targetHost).catch(() => null);
@@ -188,7 +198,7 @@ async function moveWork(opts: MoveTaskWorkOptions): Promise<MovedWork> {
       continue;
     }
     // One inside another goes where that one was set up, whatever its folder is called there.
-    let dest = earlier?.kind === 'unpack' ? earlier.dest : inner?.in ? `${inner.in.dest}/${inner.at}` : p.piece.rel ? `${targetTaskDir}/${p.piece.rel}` : targetTaskDir;
+    let dest = earlier?.kind === 'unpack' ? earlier.dest : inner?.in ? `${inner.in.dest}/${inner.at}` : p.piece.rel ? `${destBase}/${p.piece.rel}` : destBase;
     const bundleDir = `${transfersDir(targetHost)}/${moveId}/${i}/pack`;
     const moved: MovedWorkspace = await copyPack(p.pack, { sourceHost, targetHost, bundleDir });
     const m = p.pack.meta;
@@ -286,7 +296,7 @@ async function moveWork(opts: MoveTaskWorkOptions): Promise<MovedWork> {
   })();
   const index = (piece: Packed) => String(packed.indexOf(piece));
   return {
-    cwd: cwdOnTarget, targetTaskDir, pieces, cleanRepos, held: plan.held, summary: [...describeMovedWork(pieces, cleanRepos), ...notes],
+    cwd: cwdOnTarget, targetTaskDir, base: destBase, pieces, cleanRepos, held: plan.held, summary: [...describeMovedWork(pieces, cleanRepos), ...notes],
     files: planFiles({ packed: packed.filter((p) => results.get(p)), cleanRepos, stays: plan.stays }),
     ownRootsMoved: plan.ownRootsMoved,
     // Only a whole move clears anything: every piece set up on the target.

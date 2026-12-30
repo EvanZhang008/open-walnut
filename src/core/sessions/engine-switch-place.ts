@@ -70,3 +70,13 @@ export function takeoverPlace(cur: Pick<Task, 'workspace' | 'org_role'>, state: 
     ...(returned ? { workspace: again as NonNullable<Task['workspace']> } : {}),
   };
 }
+
+/** What a move off a host that did not answer writes of the files that stayed there (Task.owed_files). */
+export function owedFrom(host: string, since: string): NonNullable<Task['owed_files']> {
+  return { from_host: host, since, state: 'waiting', words: 'Its files are still on that computer. They come here by themselves once it answers.' };
+}
+
+/** Whether the task's record says already that it waits for files on `host` (one that arrived is about an earlier move). */
+export function stillOwed(owed: Task['owed_files'], host: string): boolean {
+  return owed?.from_host === host && (owed.state === 'waiting' || owed.state === 'copying');
+}
