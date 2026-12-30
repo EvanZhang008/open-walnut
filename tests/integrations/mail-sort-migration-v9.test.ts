@@ -3,7 +3,7 @@
  * already holds v9's fixed buckets. v11 only adds two tables (group lines, the archive move ledger).
  *
  * v9 adds four columns, two indexes and the hints table; v10 adds the model's columns and the
- * renames table. Neither backfills (a 25k-row JSON parse does not belong in the call that opens the
+ * renames table. Neither backfills (a JSON parse of every row does not belong in the call that opens the
  * database). The background recompute then has to reach EVERY row: the bug this guards against is
  * `sort_rev <> ?`, which is NULL for every migrated row, selects nothing, and leaves all mail
  * "Sorting\u2026" forever. v9's bucket names are not group ids any more: v10 puts them back to NULL
@@ -31,7 +31,7 @@ const ACCOUNT = 'imap:marina'
 const ROWS = 1_200
 const T0 = Date.UTC(2026, 8, 1)
 
-/** Real shapes, invented names: people, name-only rows, marketing, notices, lists, no recipients. */
+/** Invented senders, one per shape: people, name-only rows, marketing, notices, lists, no recipients. */
 function envelopeFor(i: number): MailEnvelope {
   const me = { address: 'robin@marina.example.invalid', name: 'Harbour, Robin' }
   const shapes: Array<Partial<MailEnvelope>> = [

@@ -42,7 +42,7 @@ groups:
   - On-call & tickets
 rules:
   - id: r-7f3a2c
-    when: { from: ["noreply-oncall-notifications@*", "issues@*"] }
+    when: { from: ["noreply-library-notifications@*", "issues@*"] }
     then: On-call & tickets
     source: learned
     note: "Pages and tickets"

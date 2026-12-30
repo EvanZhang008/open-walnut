@@ -20,7 +20,7 @@ describe('the snippet a mail row stores', () => {
   it('finds the words behind a sheet tens of KB long, and stays inside its byte budget', () => {
     const rules = 'td.cell-a{padding:0 4px;border-collapse:collapse} '.repeat(800);
     expect(rules.length).toBeGreaterThan(32 * 1024);
-    expect(snippetOf(`${rules}Mooring fees are due on Friday.`)).toBe('Mooring fees are due on Friday.');
+    expect(snippetOf(`${rules}The paper boats race on Friday.`)).toBe('The paper boats race on Friday.');
     const long = snippetOf(`${sheet} ${'The ferry leaves at nine. '.repeat(400)}`);
     expect(long.startsWith('The ferry leaves at nine.')).toBe(true);
     expect(Buffer.byteLength(long)).toBeLessThanOrEqual(SNIPPET_MAX_BYTES);
@@ -37,17 +37,17 @@ describe('the snippet a mail row stores', () => {
   // A row with no body carries its snippet in the delivery version the router keys on: a snippet
   // that differs only by having been cleaned must not make an old mail a new delivery.
   describe('from an envelope, over what the row already holds', () => {
-    const dirty = `${sheet} The gate code changed.`;
+    const dirty = `${sheet} The seed list changed.`;
     /** What the version before the cleaning stored: one line, cut at the byte budget. */
     const asStoredBefore = (text: string) => Buffer.from(text.replace(/\s+/g, ' ').trim()).subarray(0, SNIPPET_MAX_BYTES).toString();
     const row = (snippet: string) => ({
       sent_at: 1, received_at: 2, body_ref: null, rfc_message_id: '<a@example.invalid>', from_addr: 'alice@example.invalid',
-      subject: 'Gate code', snippet, thread_id: null, attachments_json: '[]', payload: null,
+      subject: 'Seed list', snippet, thread_id: null, attachments_json: '[]', payload: null,
     }) as unknown as MessageRow;
 
     it('keeps a snippet an older version stored uncleaned while the envelope says the same text', () => {
       expect(snippetOverStored(dirty, dirty)).toBe(dirty);
-      expect(snippetOverStored(`${sheet}\n  The gate code   changed.`, dirty)).toBe(dirty);
+      expect(snippetOverStored(`${sheet}\n  The seed list   changed.`, dirty)).toBe(dirty);
     });
 
     it('keeps it too when the text is longer than the snippet, so the stored one was cut', () => {
@@ -66,10 +66,10 @@ describe('the snippet a mail row stores', () => {
     });
 
     it('takes the clean words for a new row, a row already clean, and a row whose words changed', () => {
-      expect(snippetOverStored(dirty, undefined)).toBe('The gate code changed.');
-      expect(snippetOverStored(dirty, '')).toBe('The gate code changed.');
-      expect(snippetOverStored(dirty, 'The gate code changed.')).toBe('The gate code changed.');
-      expect(snippetOverStored(`${sheet} The gate code is 4417 now.`, dirty)).toBe('The gate code is 4417 now.');
+      expect(snippetOverStored(dirty, undefined)).toBe('The seed list changed.');
+      expect(snippetOverStored(dirty, '')).toBe('The seed list changed.');
+      expect(snippetOverStored(dirty, 'The seed list changed.')).toBe('The seed list changed.');
+      expect(snippetOverStored(`${sheet} The seed list is longer now.`, dirty)).toBe('The seed list is longer now.');
     });
   });
 });

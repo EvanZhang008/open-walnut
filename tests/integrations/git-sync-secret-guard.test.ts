@@ -34,13 +34,13 @@ const fake = {
   jwt: () => ['ey', 'J', randFrom(B64URL, 30), '.ey', 'J', randFrom(B64URL, 60), '.', randFrom(B64URL, 43)].join(''),
 };
 
-/** The shape of the file that leaked: the MSAL cache is JSON stored as a string inside JSON. */
+/** A nested token cache: the MSAL cache is JSON stored as a string inside JSON, so its quotes are escaped. */
 function msalCacheFile(): string {
   const inner = JSON.stringify({
     AccessToken: { k: { credential_type: 'AccessToken', secret: fake.opaque(1400) } },
     RefreshToken: { k: { credential_type: 'RefreshToken', secret: fake.opaque(390) } },
   });
-  return JSON.stringify({ accessToken: fake.opaque(1400), expiresAt: '2026-07-25T17:55:18.000Z', msalCache: inner }, null, 2);
+  return JSON.stringify({ accessToken: fake.opaque(1400), expiresAt: '2030-01-01T00:00:00.000Z', msalCache: inner }, null, 2);
 }
 
 // ── Rules ────────────────────────────────────────────────────────────────────
@@ -64,7 +64,7 @@ describe('findSecretsInText', () => {
     }
   });
 
-  it('finds the leaked MSAL cache shape, escaped quotes and all', () => {
+  it('finds credentials in a nested MSAL cache with escaped quotes', () => {
     const kinds = findSecretsInText(msalCacheFile()).map((f) => f.kind);
     expect(kinds).toContain('msal-credential');
     expect(kinds).toContain('oauth-token-field');

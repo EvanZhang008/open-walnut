@@ -2,9 +2,9 @@
  * Reading one PART of an IMAP message: the body of a message too big to download whole, and one
  * attachment someone clicked (provider-parts.ts).
  *
- * 2026-11-13: a Gmail message carrying a 2.2 MB PDF opened as "This message body is too big to cache",
- * its few KB of text never fetched, and its attachment chip did nothing. Each case below is one way
- * the fix could be wrong:
+ * A message with a large attachment must still open with its own small text, not as "This message body
+ * is too big to cache", and its attachment chip must download the file. Each case below is one way
+ * this could go wrong:
  *
  * - The attachment's bytes must never move for a body read: only the message's own text and html
  *   parts are downloaded, picked from BODYSTRUCTURE the way a mail client reads one.
@@ -171,11 +171,11 @@ async function provider(): Promise<{ spec: MailProviderSpec; accountId: string }
 
 const PDF = Buffer.concat([Buffer.from('%PDF-1.4\n', 'latin1'), Buffer.alloc(1_700_000, 0x42), Buffer.from('\n%%EOF\n', 'latin1')])
 // Test data with non-ASCII on purpose (the charset path is the subject), written as escapes.
-const TEXT = 'The survey is done. Gr\u00fc\u00dfe from the north basin, \u2014 Priya'
+const TEXT = 'The survey is done. Gr\u00fc\u00dfe from the north basin, \u2014 Alice'
 const HTML = '<p>The caf\u00e9 on the pier = open.</p>'
 
 /**
- * The shape of the reported mail: mixed > [alternative > [text, related > [html, image]], pdf]. The
+ * The shape of a mail with a large PDF: mixed > [alternative > [text, related > [html, image]], pdf]. The
  * text is base64 UTF-8, the html quoted-printable latin1, the PDF 2.3 MB of base64.
  */
 function bigMessage(): NonNullable<Wire['message']> {

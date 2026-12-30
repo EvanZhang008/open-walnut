@@ -47,8 +47,8 @@ const deps = (): SignInDeps => ({
 
 beforeEach(async () => {
   savedEnv = { ...process.env };
-  google = await startFakeGoogleCalendar({ calendars: [{ path: WORK, name: 'Pat (Google)' }] });
-  google.caldav.put(`${WORK}g1.ics`, ics(['UID:g1', 'DTSTART:20260804T160000Z', 'DTEND:20260804T170000Z', 'SUMMARY:Google dentist']));
+  google = await startFakeGoogleCalendar({ calendars: [{ path: WORK, name: 'Alice (Google)' }] });
+  google.caldav.put(`${WORK}g1.ics`, ics(['UID:g1', 'DTSTART:20260804T160000Z', 'DTEND:20260804T170000Z', 'SUMMARY:Google seed list']));
   graph = await startFakeMicrosoftGraph({ calendars: [{ id: 'cal-1', name: 'Calendar', hexColor: '#3366ff', canEdit: true }] });
   Object.assign(process.env, google.env, graph.env);
   dataDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'walnut-cal-sign-in-'));
@@ -147,12 +147,12 @@ describe('a Google calendar read with its sign-in', () => {
   it('reads over CalDAV with the token, renews it once on a 401, and says sign in again when revoked', async () => {
     const source = await signedIn(GMAIL_ACCOUNT, GMAIL, 'Google');
     expect(source.describe?.()).toMatchObject({ kind: 'caldav', account: GMAIL_ACCOUNT });
-    expect((await source.listEvents('2026-08-03', '2026-08-09')).map((e) => e.title)).toEqual(['Google dentist']);
+    expect((await source.listEvents('2026-08-03', '2026-08-09')).map((e) => e.title)).toEqual(['Google seed list']);
     expect(google.caldav.requests.every((r) => /^Bearer /.test(String(r.headers.authorization)))).toBe(true);
 
     const refreshes = () => google.oauth.tokenRequests.filter((f) => f.get('grant_type') === 'refresh_token').length;
     google.oauth.expireAccessTokens();
-    expect((await source.listEvents('2026-08-03', '2026-08-09')).map((e) => e.title)).toEqual(['Google dentist']);
+    expect((await source.listEvents('2026-08-03', '2026-08-09')).map((e) => e.title)).toEqual(['Google seed list']);
     expect(refreshes()).toBe(1);
 
     google.oauth.revokeAll();
@@ -318,7 +318,7 @@ describe('a Google grant Drive backups share (one grant per account and client)'
     expect(revokes()).toBe(0);
     expect(await readDriveTokens(dataDir)).toBeNull();
     google.oauth.expireAccessTokens(); // the next read needs a refresh, which the grant still allows
-    expect((await source.listEvents('2026-08-03', '2026-08-09')).map((e) => e.title)).toEqual(['Google dentist']);
+    expect((await source.listEvents('2026-08-03', '2026-08-09')).map((e) => e.title)).toEqual(['Google seed list']);
   });
 
   it('the grant is revoked when nothing else holds it, and the fake drops the whole grant (as Google does)', async () => {

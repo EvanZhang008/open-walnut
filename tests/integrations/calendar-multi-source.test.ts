@@ -186,11 +186,11 @@ describe('experiment on', () => {
   });
 
   it('asks the person before changing a mail event Walnut did not make, as for the Mac', async () => {
-    server.put(`${WORK}m3.ics`, ics(['UID:m3', 'DTSTART:20260805T100000Z', 'DTEND:20260805T110000Z', 'SUMMARY:Dentist']));
+    server.put(`${WORK}m3.ics`, ics(['UID:m3', 'DTSTART:20260805T100000Z', 'DTEND:20260805T110000Z', 'SUMMARY:Water the beds']));
     await build({ flag: true, accounts: [ACCOUNT] });
-    const dentist = (await service.getEvents('2026-08-05', '2026-08-05')).find((e) => e.title === 'Dentist')!;
-    await expect(service.updateEvent(dentist.id, { start: '2026-08-05T12:00:00', end: '2026-08-05T13:00:00' })).rejects.toMatchObject({ code: 'human-approval-required' });
-    await service.updateEvent(dentist.id, { start: '2026-08-05T12:00:00', end: '2026-08-05T13:00:00' }, { humanConfirm: true });
+    const watering = (await service.getEvents('2026-08-05', '2026-08-05')).find((e) => e.title === 'Water the beds')!;
+    await expect(service.updateEvent(watering.id, { start: '2026-08-05T12:00:00', end: '2026-08-05T13:00:00' })).rejects.toMatchObject({ code: 'human-approval-required' });
+    await service.updateEvent(watering.id, { start: '2026-08-05T12:00:00', end: '2026-08-05T13:00:00' }, { humanConfirm: true });
     expect(server.resources.get(`${WORK}m3.ics`)!.ics).toContain('DTSTART:20260805T120000Z');
   });
 

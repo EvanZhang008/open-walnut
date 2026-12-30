@@ -1038,10 +1038,10 @@ describe('a poll', () => {
   });
 
   it('jumps to the newest page when the cursor is far below the mailbox top', async () => {
-    // Found in production: the real Gmail INBOX carried a ceiling of 2,717 under a UIDNEXT in the
-    // tens of thousands, so it CLIMBED, 1,000 UIDs a tick, ingesting 2012 mail that the retention
-    // sweep deleted again, while the human's recent mail stayed invisible. A ceiling that far back
-    // is not "catch up on new mail" whatever wrote it, and the newest page is the answer either way.
+    // A ceiling far below UIDNEXT must not be climbed one UID window per tick: that ingests old mail
+    // the retention sweep deletes again, while the newest mail stays invisible until the climb ends.
+    // A ceiling that far back is not "catch up on new mail" whatever wrote it, and the newest page
+    // is the answer either way.
     wire.boxes.INBOX!.messages = Array.from({ length: 500 }, (_, index) => message(index + 1, `Note ${index + 1}`));
 
     const page = await live.provider.poll(ACCOUNT_ID, { mailbox: 'INBOX', limit: 50, cursor: '9001:50:0' });

@@ -1,6 +1,6 @@
 /**
  * External plugin tests — verifies register() works correctly when loaded
- * as an external plugin from ~/.open-walnut/plugins/ext-sync/.
+ * as an external plugin from ~/.open-walnut/plugins/sample-sync/.
  *
  * Uses esbuild to bundle the plugin on-the-fly (same approach as the
  * production integration-loader), then dynamically imports the bundle.
@@ -16,7 +16,7 @@ import type { IntegrationSync } from '../../src/core/integration-types.js';
 
 // ── Plugin location ──
 
-const PLUGIN_DIR = path.join(os.homedir(), '.open-walnut', 'plugins', 'ext-sync');
+const PLUGIN_DIR = path.join(os.homedir(), '.open-walnut', 'plugins', 'sample-sync');
 const PLUGIN_ENTRY = path.join(PLUGIN_DIR, 'plugin.ts');
 
 // The built-in integrations dir inside the walnut repo (used for rebasing imports)
@@ -30,11 +30,11 @@ let register: (api: any) => void;
 
 /**
  * This suite exercises a plugin that lives OUTSIDE the repo
- * (~/.open-walnut/plugins/ext-sync/) — external plugins are never committed. On
+ * (~/.open-walnut/plugins/sample-sync/) — external plugins are never committed. On
  * any machine that hasn't installed it, the plugin simply isn't there, so the
  * suite skips instead of failing: an absent optional plugin is not a regression,
- * and a hard throw here made every one of these tests a permanent red in CI and
- * on other contributors' machines.
+ * and a hard throw here would fail every one of these tests in CI and on any
+ * machine without the plugin.
  */
 const PLUGIN_INSTALLED = fs.existsSync(PLUGIN_ENTRY);
 
@@ -44,7 +44,7 @@ beforeAll(async () => {
   if (!PLUGIN_INSTALLED) return;
 
   const { build } = await import('esbuild');
-  const pluginName = 'ext-sync';
+  const pluginName = 'sample-sync';
   const outfile = path.join(os.tmpdir(), `open-walnut-test-plugin-${pluginName}-${Date.now()}.mjs`);
 
   await build({
@@ -103,13 +103,13 @@ afterAll(async () => {
 
 function extPluginApi(configOverrides?: Record<string, unknown>) {
   return createTestPluginApi(
-    { id: 'ext-sync', name: 'ExtSync' },
+    { id: 'sample-sync', name: 'SampleSync' },
     { room_id: 'R-123456', project: 'Work', ...configOverrides },
   );
 }
 
 function extPluginTask(overrides?: Partial<ReturnType<typeof createMockTask>>) {
-  return createMockTask({ project: 'Work', source: 'ext-sync', ...overrides });
+  return createMockTask({ project: 'Work', source: 'sample-sync', ...overrides });
 }
 
 // ── Tests ──
@@ -170,17 +170,17 @@ describe.skipIf(!PLUGIN_INSTALLED)('External plugin registration', () => {
     expect(collected.display).not.toBeNull();
     expect(collected.display!.badge).toBe('T');
     expect(collected.display!.badgeColor).toBe('#00A86B');
-    expect(collected.display!.externalLinkLabel).toBe('ExtSync');
+    expect(collected.display!.externalLinkLabel).toBe('SampleSync');
   });
 
-  it('display isSynced checks ext.ext-sync.id', () => {
+  it('display isSynced checks ext.sample-sync.id', () => {
     const { api, collected } = extPluginApi();
     register(api);
 
-    // Quoted: `ext-sync` contains a hyphen, so a bare key is a syntax error.
+    // Quoted: `sample-sync` contains a hyphen, so a bare key is a syntax error.
     // Unquoted, esbuild fails to transform this file — which broke whole-suite
     // collection (`vitest related`, coverage runs) for every other test too.
-    const syncedTask = extPluginTask({ ext: { 'ext-sync': { id: 'EXT-123' } } });
+    const syncedTask = extPluginTask({ ext: { 'sample-sync': { id: 'EXT-123' } } });
     expect(collected.display!.isSynced(syncedTask)).toBe(true);
 
     const unsyncedTask = extPluginTask();
@@ -194,8 +194,8 @@ describe.skipIf(!PLUGIN_INSTALLED)('External plugin registration', () => {
     const { api, collected } = extPluginApi();
     register(api);
 
-    const taskWithUrl = extPluginTask({ external_url: 'https://ext-sync.example.com/EXT-123' } as any);
-    expect(collected.display!.getExternalUrl(taskWithUrl)).toBe('https://ext-sync.example.com/EXT-123');
+    const taskWithUrl = extPluginTask({ external_url: 'https://sample-sync.example.com/EXT-123' } as any);
+    expect(collected.display!.getExternalUrl(taskWithUrl)).toBe('https://sample-sync.example.com/EXT-123');
 
     const taskWithoutUrl = extPluginTask();
     expect(collected.display!.getExternalUrl(taskWithoutUrl)).toBeNull();
@@ -209,16 +209,16 @@ describe.skipIf(!PLUGIN_INSTALLED)('External plugin registration', () => {
     expect(collected.display!.syncTooltip!(errorTask)).toContain('GraphQL timeout');
 
     const okTask = extPluginTask();
-    expect(collected.display!.syncTooltip!(okTask)).toBe('Synced to ExtSync');
+    expect(collected.display!.syncTooltip!(okTask)).toBe('Synced to SampleSync');
   });
 
-  it('registers agent context mentioning ExtSync', () => {
+  it('registers agent context mentioning SampleSync', () => {
     const { api, collected } = extPluginApi();
     register(api);
 
     expect(collected.agentContext).not.toBeNull();
-    expect(collected.agentContext).toContain('ExtSync');
-    expect(collected.agentContext).toContain('ext-sync');
+    expect(collected.agentContext).toContain('SampleSync');
+    expect(collected.agentContext).toContain('sample-sync');
   });
 
   it('registers at least one migration function', () => {
@@ -230,47 +230,47 @@ describe.skipIf(!PLUGIN_INSTALLED)('External plugin registration', () => {
 });
 
 describe.skipIf(!PLUGIN_INSTALLED)('External plugin migration', () => {
-  it('migrates ext-sync_id to ext.ext-sync.id', () => {
+  it('migrates sample-sync_id to ext.sample-sync.id', () => {
     const { api, collected } = extPluginApi();
     register(api);
 
     const task = extPluginTask() as any;
-    task['ext-sync_id'] = 'EXT-456';
-    task['ext-sync_short_id'] = 'S456';
-    task['ext-sync_comment_id'] = 'comment-789';
-    task['ext-sync_tags'] = ['bug', 'p1'];
+    task['sample-sync_id'] = 'EXT-456';
+    task['sample-sync_short_id'] = 'S456';
+    task['sample-sync_comment_id'] = 'comment-789';
+    task['sample-sync_tags'] = ['bug', 'p1'];
 
     const migrated = collected.migrations[0]([task]);
 
-    expect(migrated[0].ext?.['ext-sync']).toEqual({
+    expect(migrated[0].ext?.['sample-sync']).toEqual({
       id: 'EXT-456',
       short_id: 'S456',
       comment_id: 'comment-789',
       tags: ['bug', 'p1'],
     });
     // Old fields should be removed
-    expect(task['ext-sync_id']).toBeUndefined();
-    expect(task['ext-sync_short_id']).toBeUndefined();
-    expect(task['ext-sync_comment_id']).toBeUndefined();
-    expect(task['ext-sync_tags']).toBeUndefined();
+    expect(task['sample-sync_id']).toBeUndefined();
+    expect(task['sample-sync_short_id']).toBeUndefined();
+    expect(task['sample-sync_comment_id']).toBeUndefined();
+    expect(task['sample-sync_tags']).toBeUndefined();
   });
 
-  it('skips tasks already migrated (ext.ext-sync exists)', () => {
+  it('skips tasks already migrated (ext.sample-sync exists)', () => {
     const { api, collected } = extPluginApi();
     register(api);
 
     const task = extPluginTask({
-      ext: { 'ext-sync': { id: 'existing-id', short_id: 'E1' } },
+      ext: { 'sample-sync': { id: 'existing-id', short_id: 'E1' } },
     }) as any;
-    // Even if old field exists, migration should skip because ext.ext-sync is set
-    task['ext-sync_id'] = 'old-id';
+    // Even if old field exists, migration should skip because ext.sample-sync is set
+    task['sample-sync_id'] = 'old-id';
 
     const migrated = collected.migrations[0]([task]);
-    // ext.ext-sync should remain unchanged
-    expect(migrated[0].ext?.['ext-sync']).toEqual({ id: 'existing-id', short_id: 'E1' });
+    // ext.sample-sync should remain unchanged
+    expect(migrated[0].ext?.['sample-sync']).toEqual({ id: 'existing-id', short_id: 'E1' });
   });
 
-  it('handles tasks without ext-sync_id (no-op)', () => {
+  it('handles tasks without sample-sync_id (no-op)', () => {
     const { api, collected } = extPluginApi();
     register(api);
 
@@ -284,8 +284,8 @@ describe.skipIf(!PLUGIN_INSTALLED)('External plugin migration', () => {
     register(api);
 
     const task = extPluginTask() as any;
-    task['ext-sync_id'] = 'EXT-100';
-    task['ext-sync_short_id'] = 'S100';
+    task['sample-sync_id'] = 'EXT-100';
+    task['sample-sync_short_id'] = 'S100';
 
     const first = collected.migrations[0]([task]);
     const second = collected.migrations[0](first);

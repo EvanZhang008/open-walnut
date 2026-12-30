@@ -1,18 +1,18 @@
 /**
- * The user's own git attributes never reach the data repo (2026-11-24).
+ * The user's own git attributes never reach the data repo.
  *
- * A personal ~/.config/git/attributes mapped `*.json` and `*.md` to a
- * syntax-aware merge driver. Git-sync's pull computes a divergence with
- * `merge-tree --write-tree`, which ran that driver on every file both sides
- * changed: over 30 s, so the merge timed out on every tick for six hours,
- * nothing synced, and every push was rejected as diverged. Where the driver
- * did finish, its merged text replaced git-sync's own per-file LWW.
+ * A global git attributes file can map any path to a custom merge driver.
+ * Git-sync's pull computes a divergence with `merge-tree --write-tree`, which
+ * runs such a driver on every file both sides changed. A slow driver makes the
+ * merge time out on every tick, so nothing syncs and every push is rejected as
+ * diverged. A driver that does finish replaces git-sync's own per-file LWW
+ * with its merged text.
  *
  * Real git, a real bare hub and a second clone, with a hostile global config
  * (GIT_CONFIG_GLOBAL) whose attributes file maps EVERY path to a merge driver
  * and a filter that leave a trace when they run, and that signs every commit
  * with a signer that always fails (a global commit.gpgsign the server cannot
- * sign with made every auto-commit fail silently).
+ * sign with would make every auto-commit fail silently).
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'node:fs';
@@ -55,7 +55,7 @@ const store = (v: string, lastUpdated: string): string =>
 /** Paths of every kind the data repo holds: stores, notes, memory, attachments, dotfiles. */
 const SAMPLE_PATHS = [
   'tasks.json', 'host-exec-grants.json', 'boards/b.json', 'notes/n.md', 'memory/MEMORY.md',
-  'artifacts/projects/P/memory/t-1/reflections/2026-11-24.json', 'config.yaml', 'attachments/a.png', '.gitignore',
+  'artifacts/projects/P/memory/t-1/reflections/2026-01-15.json', 'config.yaml', 'attachments/a.png', '.gitignore',
 ];
 
 beforeEach(async () => {
@@ -108,7 +108,7 @@ describe("the user's global git attributes never apply in the data repo", () => 
     expect(sh('git config --local --get core.attributesFile', home)).toBe('');
   });
 
-  it('a data repo made before the fix gets the settings back at the next boot, and a later boot writes nothing', async () => {
+  it('a data repo without the settings gets them back at the next boot, and a later boot writes nothing', async () => {
     sh('git config --local --unset core.attributesFile', home);
     sh('git config --local --unset commit.gpgsign', home);
     expect(attributesOf('tasks.json')).not.toEqual([]);
@@ -133,19 +133,19 @@ describe("the user's global git attributes never apply in the data repo", () => 
   });
 
   it('a diverged pull merges with git-sync\'s own LWW, never the user\'s merge driver, and the push goes through', async () => {
-    await write(home, 'tasks.json', store('base', '2026-11-24T08:00:00.000Z'));
+    await write(home, 'tasks.json', store('base', '2026-01-15T08:00:00.000Z'));
     await write(home, 'notes/n.md', 'base\n');
     commit(home, 'base', 600);
     sh('git push -q -u origin main', home);
     sh(`git clone -q "${hub}" "${cloud}"`, home);
     // The cloud box clones through the same hostile global config; it is the data repo under test only on this box.
     sh('git config --local core.attributesFile "" && git config --local commit.gpgsign false', cloud);
-    await write(cloud, 'tasks.json', store('remote', '2026-11-24T08:10:00.000Z'));
+    await write(cloud, 'tasks.json', store('remote', '2026-01-15T08:10:00.000Z'));
     await write(cloud, 'notes/n.md', 'remote\n');
     commit(cloud, 'cloud saves', 60);
     sh('git push -q origin main', cloud);
     const remoteHead = sh('git rev-parse HEAD', cloud);
-    await write(home, 'tasks.json', store('local', '2026-11-24T08:20:00.000Z'));
+    await write(home, 'tasks.json', store('local', '2026-01-15T08:20:00.000Z'));
     await write(home, 'notes/n.md', 'local\n');
     commit(home, 'mac saves', 30);
     const localHead = sh('git rev-parse HEAD', home);

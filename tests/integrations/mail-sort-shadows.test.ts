@@ -2,8 +2,8 @@
  * Rule preview (spec 6.4, C68 C69): matches, moves, samples, shadows and the recipients coverage,
  * computed over a real worker-thread database classified by the real engine.
  *
- * The shadow case is the one from the spec: a day-one rule "Change Desk with Action Required goes to
- * Important", then a day-five correction "everything from Change Desk goes to Notifications". Inserted
+ * The shadow case: an earlier rule "Library Desk with Reply Needed goes to
+ * Important", then a later correction "everything from Library Desk goes to Notifications". Inserted
  * above the old rule it takes those mails over (a shadow of 20); inserted below it, it does not.
  */
 import fs from 'node:fs'
@@ -27,7 +27,7 @@ let db: MailDatabase
 let store: MailStore
 let engine: MailSortEngine
 
-/** Ferry-shaped rows: 20 Change Desk "Action Required" (2 with recipients), 3 other Change Desk, fillers. */
+/** Ferry-shaped rows: 20 Library Desk "Reply Needed" (2 with recipients), 3 other Library Desk, fillers. */
 function rows(): unknown[][] {
   const out: unknown[][] = []
   const me = { name: 'Harbour, Robin' }
@@ -37,10 +37,10 @@ function rows(): unknown[][] {
   }
   for (let i = 0; i < 20; i += 1) {
     const to = i === 0 ? { to: [me] } : i === 1 ? { to: [{ name: 'crew-leads' }, { address: 'dock-team@' }] } : {}
-    push(FERRY, 100 + i, '', 'Change Desk', `[Action Required] Change ${5500 + i} needs your approval`, to)
+    push(FERRY, 100 + i, '', 'Library Desk', `[Reply Needed] Shelf label ${100 + i} needs a new print`, to)
   }
-  for (let i = 0; i < 3; i += 1) push(FERRY, 200 + i, '', 'Change Desk', `Change window ${i} closed`)
-  for (let i = 0; i < 400; i += 1) push(FERRY, 1_000 + i, '', i % 2 ? 'Pier, Dana' : 'Brand Tide to Shore', `Note ${i}`)
+  for (let i = 0; i < 3; i += 1) push(FERRY, 200 + i, '', 'Library Desk', `Returns box ${i} emptied`)
+  for (let i = 0; i < 400; i += 1) push(FERRY, 1_000 + i, '', i % 2 ? 'Pier, Dana' : 'Paper Boat Race News', `Note ${i}`)
   for (let i = 0; i < 400; i += 1) push(MARINA, 5_000 + i, 'noreply@builds.example.invalid', 'Build Robot', `Build ${i} passed`, { to: [{ address: 'robin@marina.example.invalid' }] })
   return out
 }
@@ -66,7 +66,7 @@ beforeAll(async () => {
   await engine.idle()
   const saved = await engine.saveRules({
     groups: [],
-    rules: [{ id: 'r-00aa11', when: { from: 'Change Desk', subject: 'Action Required', account: FERRY }, then: 'Important', source: 'learned' }],
+    rules: [{ id: 'r-00aa11', when: { from: 'Library Desk', subject: 'Reply Needed', account: FERRY }, then: 'Important', source: 'learned' }],
   }, engine.fileRev)
   expect(saved.ok).toBe(true)
   await engine.idle()
@@ -78,13 +78,13 @@ afterAll(async () => {
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
-const everything = { when: { from: 'Change Desk', account: FERRY }, then: 'Notifications' }
+const everything = { when: { from: 'Library Desk', account: FERRY }, then: 'Notifications' }
 
 describe('previewMany: shadows (C68)', () => {
   it('reports the earlier rule it overrides, with the number of mails it takes over', async () => {
     const [answer] = await previewMany({ sort: engine, store }, PAIRS, [everything])
     expect(answer!.matches).toBe(23)
-    expect(answer!.shadows).toEqual([{ ruleId: 'r-00aa11', mails: 20, summary: expect.stringContaining('Change Desk') }])
+    expect(answer!.shadows).toEqual([{ ruleId: 'r-00aa11', mails: 20, summary: expect.stringContaining('Library Desk') }])
   })
 
   it('reports no shadow when the new rule goes BELOW the earlier one ("Keep my earlier rule first")', async () => {
@@ -103,13 +103,13 @@ describe('previewMany: shadows (C68)', () => {
 describe('previewMany: matches, moves, samples, recipients (C69)', () => {
   it('counts moves against the stored group and lists movers first, newest first, at most five', async () => {
     const [answer] = await previewMany({ sort: engine, store }, PAIRS, [everything])
-    // The three plain Change Desk mails are in the sender's own group, the twenty Action Required ones
+    // The three plain Library Desk mails are in the sender's own group, the twenty Reply Needed ones
     // in Important: all move.
     expect(answer!.moves).toBe(23)
     expect(answer!.samples).toHaveLength(5)
     const at = answer!.samples.map((one) => one.at)
     expect([...at].sort((a, b) => b - a)).toEqual(at)
-    expect(answer!.samples[0]).toMatchObject({ accountId: FERRY, sender: 'Change Desk', currentGroup: 'important' })
+    expect(answer!.samples[0]).toMatchObject({ accountId: FERRY, sender: 'Library Desk', currentGroup: 'important' })
   })
 
   it('Not important moves nothing that is already out of Important', async () => {
@@ -119,9 +119,9 @@ describe('previewMany: matches, moves, samples, recipients (C69)', () => {
   })
 
   it('Not important moves only the mail in Important, and still shadows the rule that put it there', async () => {
-    const [answer] = await previewMany({ sort: engine, store }, PAIRS, [{ when: { from: 'Change Desk', account: FERRY }, then: 'Not important' }])
+    const [answer] = await previewMany({ sort: engine, store }, PAIRS, [{ when: { from: 'Library Desk', account: FERRY }, then: 'Not important' }])
     expect(answer).toMatchObject({ matches: 23, moves: 20 })
-    expect(answer!.shadows).toEqual([{ ruleId: 'r-00aa11', mails: 20, summary: expect.stringContaining('Change Desk') }])
+    expect(answer!.shadows).toEqual([{ ruleId: 'r-00aa11', mails: 20, summary: expect.stringContaining('Library Desk') }])
   })
 
   it('a rule naming a renamed group resolves to that group, so mail already there does not move', async () => {
@@ -134,7 +134,7 @@ describe('previewMany: matches, moves, samples, recipients (C69)', () => {
   })
 
   it('says how many of the sender\'s mails carry recipients when the rule uses addressedToMe', async () => {
-    const [answer] = await previewMany({ sort: engine, store }, PAIRS, [{ when: { from: 'Change Desk', account: FERRY, addressedToMe: false }, then: 'Notifications' }])
+    const [answer] = await previewMany({ sort: engine, store }, PAIRS, [{ when: { from: 'Library Desk', account: FERRY, addressedToMe: false }, then: 'Notifications' }])
     expect(answer!.recipientsKnown).toEqual({ known: 2, of: 23 })
     expect(answer!.matches).toBe(1)
   })

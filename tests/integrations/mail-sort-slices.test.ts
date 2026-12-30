@@ -1,7 +1,7 @@
 /**
  * One subject pattern costs microseconds on most subjects and about 16 ms at worst, near the
  * matcher's state cap (src/lib/linear-regex), so rules times rows add up: the labeler's 30 rows
- * against 20 rules, 5 of them near the cap, took 320 ms (2026-11-04), and a 500-row batch of a
+ * against 20 rules, 5 of them near the cap, take hundreds of ms, and a 500-row batch of a
  * rules file of slow ones is seconds. The scans that classify whole mailboxes (the background
  * re-sort, the rule preview), the labeler's batch and the engine's other many-row re-sorts give the
  * event loop back every SLICE_MS inside a batch, not only between batches (`mapSliced`). Here a row
@@ -21,7 +21,7 @@ import { basisOf, type ScanRow } from '../../src/integrations/mail/sort-store.js
 import type { MailStore } from '../../src/integrations/mail/store.js'
 
 const ROWS: ScanRow[] = Array.from({ length: 150 }, (_, k) => ({
-  rowid: k + 1, account_id: 'imap:marina', mailbox_id: 'INBOX', message_id: `INBOX:${k}`, subject: `Subject ${k}`, sent_at: 1_700_000_000_000 + k,
+  rowid: k + 1, account_id: 'imap:alice', mailbox_id: 'INBOX', message_id: `INBOX:${k}`, subject: `Subject ${k}`, sent_at: 1_700_000_000_000 + k,
 }) as unknown as ScanRow)
 const ROW_MS = 2
 /**
@@ -87,11 +87,11 @@ describe('mail sort scans yield inside a batch', () => {
     const sort = {
       compiledRules: () => [],
       idForLabel: () => 'notifications',
-      features: (row: ScanRow) => { busy(ROW_MS); return { subject: row.subject, fromAddr: '', fromName: 'Dana Pier', listId: '', addressedToMe: 'unknown' } },
+      features: (row: ScanRow) => { busy(ROW_MS); return { subject: row.subject, fromAddr: '', fromName: 'Alice', listId: '', addressedToMe: 'unknown' } },
       classifyWith: () => ({ group: 'important', reason: 'default' }),
     } as unknown as MailSortEngine
     const store = { sort: { scanScope: async (_pairs: unknown, after: number, limit: number) => ROWS.filter((row) => row.rowid > after).slice(0, limit) } } as unknown as MailStore
-    const pairs = [{ accountId: 'imap:marina', mailboxId: 'INBOX' }]
+    const pairs = [{ accountId: 'imap:alice', mailboxId: 'INBOX' }]
     let answer: Awaited<ReturnType<typeof previewMany>> = []
     const mostRows = await longestStretch(async () => { answer = await previewMany({ sort, store }, pairs, [{ when: { subject: 'subject' }, then: 'Updates' }]) })
     expect(answer[0]).toMatchObject({ matches: ROWS.length })

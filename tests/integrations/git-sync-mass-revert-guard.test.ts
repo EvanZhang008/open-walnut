@@ -1,13 +1,13 @@
 /**
- * Regression tests for the 2026-08-03 data-repo mass-revert incident.
+ * Regression tests for the data-repo mass-revert guards.
  *
- * Mechanism: the hub box's fetch/pull failed for ~8h (network timeouts, process
- * group killed), so its worktree froze on a pre-reorg tree while the primary
- * pushed an 11-commit notes reorg. When the network recovered, the sync tick
- * ran `add -A` + commit BEFORE pulling — snapshotting the entire stale tree
- * (2233 renames reverted + deleted files resurrected) on top of the new tip,
- * silently undoing 8h of the user's work. The commit message claimed
- * "(1 files)" because the count was computed before the add.
+ * Failure mode: while a hub box's fetch/pull keeps failing (network timeouts,
+ * process group killed), its worktree stays frozen on an old tree and the
+ * primary can push a large restructure. If the sync tick then runs `add -A` +
+ * commit BEFORE pulling once the network recovers, it snapshots the entire
+ * stale tree (renames reverted, deleted files resurrected) on top of the new
+ * tip and silently undoes the newer work. A file count computed before the add
+ * also makes the commit message understate the change.
  *
  * Guards under test (each maps to one link of that chain):
  *  1. Mass-revert circuit breaker: huge dirty set + revert signal → refuse
@@ -464,14 +464,14 @@ describe('assessCommitSafety', () => {
   });
 });
 
-// ── Guard 1 wired into commitIfDirty (the function that committed the incident) ──
+// ── Guard 1 wired into commitIfDirty (the function that creates sync commits) ──
 
 describe('commitIfDirty circuit breaker', () => {
   it('refuses to commit a mass resurrection and leaves the worktree/history untouched', async () => {
     initSync();
     run('git config user.email t@t && git config user.name t', tmpDir);
 
-    // History: old layout existed, then was deleted (the user's reorg).
+    // History: the old layout is committed, then deleted by a restructure.
     const oldDir = path.join(tmpDir, 'notes', 'Areas');
     await fsp.mkdir(oldDir, { recursive: true });
     const resurrectCount = RESURRECTION_TRIP_COUNT + 10;
@@ -651,14 +651,14 @@ describe('sync() after an outage (real two-clone setup)', () => {
     run('git add -A && git commit -q -m "old layout" && git push -q origin main', tmpDir);
     run('git pull -q origin main', cloneDir);
 
-    // 2. Primary box deletes the old layout (the user's reorg) and pushes.
+    // 2. Primary box deletes the old layout (a restructure) and pushes.
     run('git rm -rq notes/OldLayout && git commit -q -m "restructure: PARA reorg" && git push -q origin main', cloneDir);
     const reorgTip = run('git rev-parse HEAD', cloneDir);
 
-    // 3. Hub is cut off for hours (failure streak), worktree frozen pre-reorg…
+    // 3. Hub is cut off (failure streak), worktree frozen on the old layout.
     for (let i = 0; i < FAILURE_STREAK_FOR_PULL_FIRST; i++) noteNetworkFailure();
-    // …and to model the torn/stale disk state the incident produced, the old
-    // files are ALSO present as untracked noise beyond the mass threshold.
+    // To model a torn/stale disk state, the old files are ALSO present as
+    // untracked noise beyond the mass threshold.
     // (Simulate: hub's checkout died — HEAD will move on pull, but stale extra
     // files linger on disk as untracked resurrections.)
     await mkFiles(path.join(tmpDir, 'notes', 'stale-extra'), MASS_DIRTY_THRESHOLD);

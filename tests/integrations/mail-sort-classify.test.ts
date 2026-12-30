@@ -5,10 +5,10 @@
  * There are no built-in groups (design v2): a built-in only answers Important or Not important, the
  * fallback for mail the model has not labeled. A rule naming any other group sends mail to `u:<slug>`.
  *
- * Every fixture name and address is invented (`example.invalid`). The shapes, though, are the
- * real ones measured on a real cache: Outlook-shaped rows with no sender address and only display
- * names, recipients that are names without addresses, group aliases ending in `@`, and rows with
- * no recipients at all (which must never count as "not addressed to me").
+ * Every fixture name and address is invented (`example.invalid`). The shapes cover what a mail
+ * cache can hold: Outlook-shaped rows with no sender address and only display names, recipients
+ * that are names without addresses, group aliases ending in `@`, and rows with no recipients at
+ * all (which must never count as "not addressed to me").
  */
 import { describe, expect, it } from 'vitest'
 import {
@@ -218,11 +218,11 @@ describe('user and learned rules (spec 5.5)', () => {
 
   it('run before every built-in, first match wins', () => {
     const rules = [
-      rule({ from: ['noreply-oncall-notifications@*', 'issues@*'] }, 'On-call & tickets', { id: 'r-111111' }),
+      rule({ from: ['noreply-workshop-notifications@*', 'issues@*'] }, 'Workshop & tickets', { id: 'r-111111' }),
       rule({ from: '@page.example.invalid' }, 'Notifications', { id: 'r-222222' }),
     ]
-    expect(groupOf({ from: 'noreply-oncall-notifications@page.example.invalid' }, rules)).toEqual({ group: 'u:on-call-tickets', reason: 'rule:r-111111' })
-    expect(groupOf({ from: 'issues@tickets.example.invalid' }, rules).group).toBe('u:on-call-tickets')
+    expect(groupOf({ from: 'noreply-workshop-notifications@page.example.invalid' }, rules)).toEqual({ group: 'u:workshop-tickets', reason: 'rule:r-111111' })
+    expect(groupOf({ from: 'issues@tickets.example.invalid' }, rules).group).toBe('u:workshop-tickets')
   })
   it('from: an @domain pattern matches the domain; a name pattern matches the display name', () => {
     expect(groupOf({ from: 'x@page.example.invalid' }, [rule({ from: '@page.example.invalid' }, 'Important')]).group).toBe('important')
@@ -288,7 +288,7 @@ describe('names, globs, keys and labels', () => {
     expect(groupIdForName('notifications')).toBe('u:notifications')
     expect(groupIdForName('Newsletters & Promotions')).toBe('u:newsletters-promotions')
     expect(groupIdForName('group mail')).toBe('u:group-mail')
-    expect(groupIdForName('On-call & tickets')).toBe('u:on-call-tickets')
+    expect(groupIdForName('Workshop & tickets')).toBe('u:workshop-tickets')
     expect(slugOf('A&B')).toBe(slugOf('A B'))
     expect(slugOf('F\u00f6re & Efter')).toBe('f\u00f6re-efter')
   })
@@ -327,8 +327,8 @@ describe('names, globs, keys and labels', () => {
 describe('rule summaries (Settings, GET /rules, the propose drafts)', () => {
   const ctx = { accountLabel: (id: string) => (id === FERRY ? 'Ferry work' : id) }
   it('a sender list reads as one "or" sentence with its target', () => {
-    expect(summarizeRule({ when: { from: ['noreply-oncall-notifications@*', 'issues@*'] }, then: 'On-call & tickets' }, ctx))
-      .toBe('From noreply-oncall-notifications@* or issues@* \u2192 On-call & tickets')
+    expect(summarizeRule({ when: { from: ['noreply-workshop-notifications@*', 'issues@*'] }, then: 'Workshop & tickets' }, ctx))
+      .toBe('From noreply-workshop-notifications@* or issues@* \u2192 Workshop & tickets')
   })
   it('an account condition shows the display name, never the id', () => {
     const text = summarizeRule({ when: { from: 'printshop', account: FERRY }, then: 'Notifications' }, ctx)
@@ -352,8 +352,8 @@ describe('rule summaries (Settings, GET /rules, the propose drafts)', () => {
       .toBe('Mail Walnut groups as Newsletters with a subject matching /weekly/ \u2192 Not important')
   })
   it('a message rule shows its label, or a short id when it has none', () => {
-    expect(summarizeRule({ when: { message: '<m1@example.invalid>' }, then: 'Important', label: 'Only the mail "Lease" from Pier, Dana, Sep 28' }))
-      .toBe('Only the mail "Lease" from Pier, Dana, Sep 28 \u2192 Important')
+    expect(summarizeRule({ when: { message: '<m1@example.invalid>' }, then: 'Important', label: 'Only the mail "Seed list" from Pier, Dana, Jan 1' }))
+      .toBe('Only the mail "Seed list" from Pier, Dana, Jan 1 \u2192 Important')
     expect(summarizeRule({ when: { message: '<0123456789abcdef@example.invalid>' }, then: 'Important' }))
       .toBe('Only one mail (id <0123456789a) \u2192 Important')
   })

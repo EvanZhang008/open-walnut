@@ -3,7 +3,7 @@
  *
  * A conversation transport lists one row per thread, so a reply comes back as the SAME message id
  * with later delivery instants: an `updated` cache row, never an `added` one. `messages-received`
- * used to count `added`, so every reply on a known thread was silent. Driven through `MailSync` with
+ * must not count only `added`, or every reply on a known thread is silent. Driven through `MailSync` with
  * the real service, store and body store on a temp directory, and a fixture provider whose listing
  * the test controls; only the plugin host and the event sink are stand-ins.
  */
@@ -25,9 +25,9 @@ import type { MailEnvelope, MailProviderSpec } from '../../src/integrations/mail
 
 const ACCOUNT = 'thready:acct-1';
 const THREAD = 'inbox:conv-quartz';
-const FIRST_AT = Date.UTC(2026, 7, 31, 16, 47, 45);
-const REPLY_AT = Date.UTC(2026, 8, 18, 0, 25, 41);
-const SECOND_REPLY_AT = Date.UTC(2026, 8, 19, 7, 2, 9);
+const FIRST_AT = Date.UTC(2026, 8, 1, 9, 0, 0);
+const REPLY_AT = Date.UTC(2026, 8, 15, 9, 0, 0);
+const SECOND_REPLY_AT = Date.UTC(2026, 8, 16, 9, 0, 0);
 
 const open: Array<{ db: MailDatabase; sync: MailSync }> = [];
 const roots: string[] = [];
@@ -45,9 +45,9 @@ function threadRow(over: Partial<MailEnvelope> = {}): MailEnvelope {
     messageId: THREAD,
     rfcMessageId: 'conv-quartz',
     mailboxId: 'inbox',
-    from: { name: 'Stone, Alex', address: 'alex@example.invalid' },
-    subject: 'RE: the runbook',
-    snippet: 'Thank you very much!',
+    from: { name: 'Example, Alice', address: 'alice@example.invalid' },
+    subject: 'RE: the seed list',
+    snippet: 'The seed list is ready.',
     sentAt: FIRST_AT,
     receivedAt: FIRST_AT,
     flags: [],
@@ -65,7 +65,7 @@ async function harness() {
   const bodies = new MailBodyStore(root);
   const providers = new MailProviderRegistry(() => undefined);
   const listing: { current: MailEnvelope[] } = { current: [threadRow()] };
-  const bodyText = { current: 'Thank you very much! Alex (the August message)' };
+  const bodyText = { current: 'The seed list is ready. Alice (the first message)' };
   const spec: MailProviderSpec = {
     id: 'thready',
     label: 'A conversation-shaped fixture',
@@ -132,8 +132,8 @@ async function harness() {
 /** A reply's headline; its version is checked against the row as it stood when the event went out. */
 function headline() {
   return {
-    from: 'alex@example.invalid',
-    subject: 'RE: the runbook',
+    from: 'alice@example.invalid',
+    subject: 'RE: the seed list',
     messageId: THREAD,
     version: expect.stringMatching(/^[0-9a-f]{64}$/),
     // The RFC scope, unversioned: the delivery rides `version`.
@@ -153,12 +153,12 @@ describe('a reply on a known thread handle reaches messages-received', () => {
     expect(firstRef).toBeTruthy();
 
     // The reply lands on the same handle.
-    mail.listing.current = [threadRow({ sentAt: REPLY_AT, receivedAt: REPLY_AT, snippet: 'Yes, correct' })];
-    mail.bodyText.current = 'Yes, that is generally correct. Cameron (the reply)';
+    mail.listing.current = [threadRow({ sentAt: REPLY_AT, receivedAt: REPLY_AT, snippet: 'The beds are watered' })];
+    mail.bodyText.current = 'The beds are watered. Bob (the reply)';
     await mail.sync.runTick({ force: true });
     expect(mail.completed.at(-1)).toEqual({ added: 0, updated: 1 });
     expect(mail.received).toEqual([{ count: 1, headlines: [headline()], importantAdded: 1 }]);
-    // The August body went from disk; the prefetch read the reply's.
+    // The first body is gone from disk; the prefetch read the reply's.
     expect(await fsp.stat(path.join(mail.root, `${firstRef}.txt`)).then(() => true, () => false)).toBe(false);
 
     // The same reply polled again: nothing new.
@@ -167,7 +167,7 @@ describe('a reply on a known thread handle reaches messages-received', () => {
     expect(mail.received).toHaveLength(1);
 
     // A flag change with the same instants: the row is rewritten, and it is still no new mail.
-    mail.listing.current = [threadRow({ sentAt: REPLY_AT, receivedAt: REPLY_AT, snippet: 'Yes, correct', flags: ['\\Seen'] })];
+    mail.listing.current = [threadRow({ sentAt: REPLY_AT, receivedAt: REPLY_AT, snippet: 'The beds are watered', flags: ['\\Seen'] })];
     await mail.sync.runTick({ force: true });
     expect(mail.completed.at(-1)).toEqual({ added: 0, updated: 1 });
     expect(mail.received).toHaveLength(1);

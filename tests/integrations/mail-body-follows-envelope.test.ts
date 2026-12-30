@@ -6,9 +6,9 @@
  * THREAD: `messageId` is `<folder>:<conversation id>`, and the body it hands over is the newest
  * message of the thread at the time of the read. When a reply lands, the poll returns the same id
  * with a later delivery time. Before this rule the base rewrote the envelope and kept the body, so
- * the reader showed the new sender and time over a message from weeks earlier. Measured on a real
- * mailbox: a row received on 17 September carrying a 42,749-byte body whose `body_ref` still sat in
- * the August bucket, and the screen showing a reply from 31 August under a 17 September header.
+ * the reader showed the new sender and time over an older message. When the two deliveries fall in
+ * different months, the stale row is also visible on disk: its `body_ref` still points into the
+ * bucket of the earlier month while the envelope carries the later one.
  *
  * Graded against the REAL plugin database (worker-thread SQLite with the real migrations) and the
  * real body store on a temp directory, because half of what is asserted here is what is on disk

@@ -3,9 +3,9 @@
  *
  * What is graded here is the BASE, not a transport: a fake provider with an in-memory mailbox the
  * test controls is what lets these properties be stated exactly, and the IMAP half is pinned
- * separately (mail-imap.test.ts) plus once against a real account (mail-imap.live.test.ts).
+ * separately (mail-imap.test.ts) plus once against a live server (mail-imap.live.test.ts).
  *
- * Each block below is a rule that has cost somebody a bug report:
+ * Each block below pins one rule of the read path:
  *
  * - Account setup is a PASS-THROUGH. The submitted values never land in the base's config, its
  *   database or its secret store; the provider owns them.
@@ -914,12 +914,12 @@ describe('a watch hint', () => {
 });
 
 /**
- * A folder the rotation has not come around to yet, which on a real account is most of them.
+ * A folder the rotation has not come around to yet, which is most of them on an account with many.
  *
- * The state below (a row with a size and no cursor, no stamp and no rows) is what 55 of one Gmail
- * account's 67 folders were in for a whole day. The console read the size from the mailbox list and
- * the rows from the cache, so it drew `SENT MAIL · 1,962 · 2 unread` over "No mail in this folder
- * yet". Nothing was broken about either number; there was simply no way to ask for the folder.
+ * The state below is a row with a size and no cursor, no stamp and no rows. The console reads the
+ * size from the mailbox list and the rows from the cache, so without a way to ask for the folder it
+ * would draw a nonzero message count over "No mail in this folder yet". Both values are correct for
+ * their source, so the folder has to be fetchable on demand.
  */
 describe('a folder the sweep has not reached', () => {
   const FILED = encodeURIComponent('Projects/2026');

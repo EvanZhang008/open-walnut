@@ -1,7 +1,7 @@
 /**
  * A read across folders draws each mail once. Gmail keeps one message in INBOX, `[Gmail]/All Mail`
  * and `[Gmail]/Important`, and the cache stores a row per folder, so a search or a thread listed one
- * mail two or three times (review 2026-11-08, "duplicate search rows"). Graded against the real
+ * mail two or three times without a rule that picks one copy. Graded against the real
  * plugin database (worker-thread SQLite with the real migrations and the real FTS table).
  *
  * The second half is the class guard: every store method that answers cached rows is listed with how
@@ -18,7 +18,7 @@ import { MailDatabase } from '../../src/integrations/mail/db.js';
 import { MailStore, type MessageWrite } from '../../src/integrations/mail/store.js';
 
 const ACCOUNT = 'imap:acct-copies';
-const AT = Date.UTC(2026, 10, 7, 22, 12, 24);
+const AT = Date.UTC(2026, 0, 5, 12, 0, 0);
 const open: MailDatabase[] = [];
 const roots: string[] = [];
 
@@ -38,9 +38,9 @@ async function openStore(): Promise<MailStore> {
 }
 
 const write = (mailboxId: string, uid: number, over: Partial<MessageWrite> = {}): MessageWrite => ({
-  accountId: ACCOUNT, messageId: `${mailboxId}:7:${uid}`, rfcMessageId: '<bill-quartz@utility.example.invalid>',
-  mailboxId, threadId: 'thr-quartz', fromAddr: 'billing@utility.example.invalid', subject: 'Your quartz bill is ready',
-  snippet: 'Quartz bill', sentAt: AT, receivedAt: AT, flagsJson: '[]', attachmentsJson: '[]', payload: '{}',
+  accountId: ACCOUNT, messageId: `${mailboxId}:7:${uid}`, rfcMessageId: '<seeds-quartz@garden.example.invalid>',
+  mailboxId, threadId: 'thr-quartz', fromAddr: 'seeds@garden.example.invalid', subject: 'Your quartz seed list is ready',
+  snippet: 'Quartz seed list', sentAt: AT, receivedAt: AT, flagsJson: '[]', attachmentsJson: '[]', payload: '{}',
   envelopeHash: `hash-${mailboxId}-${uid}`, ...over,
 });
 
@@ -53,14 +53,14 @@ async function seed(store: MailStore, one: MessageWrite): Promise<number> {
 describe('one row per mail across folders', () => {
   it('search and a thread draw a Gmail mail held in three folders once, the inbox copy', async () => {
     const store = await openStore();
-    await seed(store, write('[Gmail]/All Mail', 81343));
-    await seed(store, write('INBOX', 61425));
-    await seed(store, write('[Gmail]/Important', 33516));
+    await seed(store, write('[Gmail]/All Mail', 10003));
+    await seed(store, write('INBOX', 10002));
+    await seed(store, write('[Gmail]/Important', 10001));
     const found = await store.searchMessages('quartz', '', 50);
     expect(found.map((row) => row.mailbox_id)).toEqual(['INBOX']);
-    expect((await store.searchMessages('quartz', ACCOUNT, 50)).map((row) => row.message_id)).toEqual(['INBOX:7:61425']);
+    expect((await store.searchMessages('quartz', ACCOUNT, 50)).map((row) => row.message_id)).toEqual(['INBOX:7:10002']);
     const thread = await store.threadMessages(ACCOUNT, 'thr-quartz', 50);
-    expect(thread.map((row) => row.message_id)).toEqual(['INBOX:7:61425']);
+    expect(thread.map((row) => row.message_id)).toEqual(['INBOX:7:10002']);
     // A caller that picks the copy itself (the router read guard) still reads every folder's row.
     expect((await store.searchMessages('quartz', '', 50, 'all')).length).toBe(3);
     expect((await store.threadMessages(ACCOUNT, 'thr-quartz', 50, 'all')).length).toBe(3);
@@ -83,10 +83,10 @@ describe('one row per mail across folders', () => {
   it('without an inbox copy keeps the one with its body, then a folder of the person before a Gmail one', async () => {
     const store = await openStore();
     await seed(store, write('[Gmail]/Important', 10));
-    await seed(store, write('Receipts', 11));
-    expect((await store.searchMessages('quartz', '', 50)).map((row) => row.mailbox_id)).toEqual(['Receipts']);
+    await seed(store, write('Garden', 11));
+    expect((await store.searchMessages('quartz', '', 50)).map((row) => row.mailbox_id)).toEqual(['Garden']);
     const withBody = await seed(store, write('[Gmail]/All Mail', 12));
-    await store.setMessageBody(withBody, { bodyRef: 'bucket/quartz.json', bodyBytes: 10, snippet: 'Quartz bill', payload: '{}' });
+    await store.setMessageBody(withBody, { bodyRef: 'bucket/quartz.json', bodyBytes: 10, snippet: 'Quartz seed list', payload: '{}' });
     expect((await store.searchMessages('quartz', '', 50)).map((row) => row.mailbox_id)).toEqual(['[Gmail]/All Mail']);
   });
 });

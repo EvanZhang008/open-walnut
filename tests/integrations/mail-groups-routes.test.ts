@@ -1,6 +1,6 @@
 /**
  * The inbox sorting routes against a real server (`startServer({ port: 0, dev: true })`), a real
- * mail plugin and an in-test provider plugin whose two accounts have the REAL shapes: one IMAP-like
+ * mail plugin and an in-test provider plugin whose two accounts have different shapes: one IMAP-like
  * (addresses everywhere, marketing subdomains, list headers), one Outlook-like (no sender
  * addresses, display-name recipients, group aliases, and mostly no recipients at all). Every name
  * and address is invented.
@@ -83,7 +83,7 @@ export function activate(walnut) {
     listAccounts: async () => accounts,
     health: async () => ({ state: 'ok', checkedAt: Date.now() }),
     listMailboxes: async (accountId) => [
-      { mailboxId: 'INBOX', name: 'Inbox', role: 'inbox', unread: accountId === '${FERRY}' ? 19 : 3, total: accountId === '${FERRY}' ? 25204 : 37901 },
+      { mailboxId: 'INBOX', name: 'Inbox', role: 'inbox', unread: accountId === '${FERRY}' ? 19 : 3, total: accountId === '${FERRY}' ? 20000 : 30000 },
       { mailboxId: 'Sent', name: 'Sent', role: 'sent', unread: 0, total: 0 },
     ],
     poll: async () => ({ messages: [], cursor: 'c0', more: false }),
@@ -107,19 +107,19 @@ const oneClick = { oneClick: true, https: ['https://em.shop.example.invalid/u'] 
 /** IMAP-shaped: every row has an address. */
 const MARINA_SHAPES: Array<Partial<MailEnvelope>> = [
   { from: { address: 'no-reply@review.example.invalid' }, to: [meMarina], subject: '[Action Required] Review' },
-  { from: { address: 'noreply-oncall-notifications@page.example.invalid' }, to: [meMarina] },
+  { from: { address: 'noreply-paper-boats@page.example.invalid' }, to: [meMarina] },
   { from: { address: 'issues@tickets.example.invalid' }, to: [meMarina] },
   { from: { address: 'notifications@code.example.invalid' }, to: [meMarina] },
   { from: { address: 'hello@em.shop.example.invalid' }, to: [meMarina], listUnsubscribe: oneClick },
   { from: { address: 'tidings@lists.example.invalid' }, to: [meMarina], listUnsubscribe: { oneClick: false, mailto: ['leave@lists.example.invalid'], listId: 'tidings.lists.example.invalid' } },
   { from: { address: 'news@shop.example.invalid' }, to: [meMarina] },
   { from: { address: 'offers@e.shop.example.invalid' }, to: [meMarina] },
-  { from: { address: 'statements@bank.example.invalid' }, to: [meMarina], listUnsubscribe: oneClick },
+  { from: { address: 'shelves@library.example.invalid' }, to: [meMarina], listUnsubscribe: oneClick },
   { from: { address: 'harbourclub@club.example.invalid' }, to: [meMarina] },
-  { from: { address: 'carol@friend.example.invalid' }, to: [meMarina] },
-  { from: { address: 'carol.pier@friend.example.invalid', name: 'Carol Pier' }, to: [meMarina] },
-  { from: { address: 'carol.pier@friend.example.invalid', name: 'Carol Pier' }, to: [{ address: 'crew@marina.example.invalid' }] },
-  { from: { address: 'dana.pier@friend.example.invalid', name: 'Dana Pier' }, to: [{ address: 'crew@marina.example.invalid' }], cc: [meMarina] },
+  { from: { address: 'carol@garden.example.invalid' }, to: [meMarina] },
+  { from: { address: 'carol.example@garden.example.invalid', name: 'Carol Example' }, to: [meMarina] },
+  { from: { address: 'carol.example@garden.example.invalid', name: 'Carol Example' }, to: [{ address: 'crew@marina.example.invalid' }] },
+  { from: { address: 'bob.example@garden.example.invalid', name: 'Bob Example' }, to: [{ address: 'crew@marina.example.invalid' }], cc: [meMarina] },
   { from: { address: 'tidewear@shop.example.invalid', name: 'Tidewear' }, to: [meMarina] },
 ]
 
@@ -130,8 +130,8 @@ function ferryShape(i: number): Partial<MailEnvelope> {
   if (i % 10 === 4) return { from: { address: '', name: 'printshop' }, bulkHeaders: { autoSubmitted: 'auto-generated' } }
   if (i % 10 === 5) return { from: { address: '', name: 'Survey Desk' } }
   if (i % 10 === 6) return { from: { address: '', name: 'Change Desk' }, subject: `Action Required: window ${i}`, ...(i < 30 ? { to: [meByName] } : {}) }
-  if (i % 10 === 7) return { from: { address: '', name: '\u00d8st, \u00c5se' }, to: [{ name: 'crew-leads', address: '' }, { address: 'dock-team@' }] }
-  return { from: { address: '', name: 'Pier, Dana' }, ...(recent ? { to: [meByName] } : {}) }
+  if (i % 10 === 7) return { from: { address: '', name: '\u00d8xample, \u00c5lice' }, to: [{ name: 'crew-leads', address: '' }, { address: 'dock-team@' }] }
+  return { from: { address: '', name: 'Example, Bob' }, ...(recent ? { to: [meByName] } : {}) }
 }
 
 function envelopesFor(account: string): MailEnvelope[] {
@@ -259,7 +259,7 @@ describe('GET /groups: the counts invariants (C7)', () => {
   it('cached and provider numbers are both reported, and they differ (real shape d)', async () => {
     const ferry = (await get<GroupsResponse>(`/groups?${inbox(FERRY)}`)).body
     expect(ferry.providerUnread).toBe(19)
-    expect(ferry.providerTotal).toBe(25204)
+    expect(ferry.providerTotal).toBe(20000)
     expect(ferry.cachedUnread).toBe(unreadOf(await pageAll(`${inbox(FERRY)}&unread=1`)))
     expect(ferry.cachedUnread).not.toBe(ferry.providerUnread)
   })
@@ -484,31 +484,31 @@ describe('the rules routes', () => {
     const before = (await get<RulesResponse>('/rules')).body
     const saved = await send<{ rulesRev: string; fileRev: string }>('PUT', '/rules', {
       baseRev: before.fileRev,
-      groups: ['On-call & tickets'],
-      rules: [{ when: { from: ['noreply-oncall-notifications@*', 'issues@*'] }, then: 'On-call & tickets', source: 'learned', note: 'Pages and tickets' }],
+      groups: ['Shelf-labels & returns'],
+      rules: [{ when: { from: ['noreply-paper-boats@*', 'issues@*'] }, then: 'Shelf-labels & returns', source: 'learned', note: 'Labels and returns' }],
     })
     expect(saved.status).toBe(200)
     expect(saved.body.rulesRev).not.toBe(before.rulesRev)
     await engine.idle()
     const groups = (await get<GroupsResponse>(`/groups?${ALL}`)).body
-    const oncall = groups.groups.find((group) => group.id === 'u:on-call-tickets')!
-    const rows = await pageAll(`${ALL}&group=${encodeURIComponent('u:on-call-tickets')}`)
+    const shelfLabels = groups.groups.find((group) => group.id === 'u:shelf-labels-returns')!
+    const rows = await pageAll(`${ALL}&group=${encodeURIComponent('u:shelf-labels-returns')}`)
     expect(rows).toHaveLength(200)
-    expect(oncall).toMatchObject({ label: 'On-call & tickets', unread: unreadOf(rows) })
+    expect(shelfLabels).toMatchObject({ label: 'Shelf-labels & returns', unread: unreadOf(rows) })
     expect(groups.important.unread + groupedUnread(groups)).toBe(groups.cachedUnread)
-    expect(rows[0]!.sort).toMatchObject({ reason: expect.stringMatching(/^rule:r-[0-9a-f]{6}$/), why: 'You taught Walnut: Pages and tickets' })
+    expect(rows[0]!.sort).toMatchObject({ reason: expect.stringMatching(/^rule:r-[0-9a-f]{6}$/), why: 'You taught Walnut: Labels and returns' })
     const rules = (await get<RulesResponse>('/rules')).body
     expect(rules.exists).toBe(true)
     expect(rules.rules[0]!.id).toMatch(/^r-[0-9a-f]{6}$/)
-    expect(rules.rules[0]!.summary).toBe('From noreply-oncall-notifications@* or issues@* \u2192 On-call & tickets')
+    expect(rules.rules[0]!.summary).toBe('From noreply-paper-boats@* or issues@* \u2192 Shelf-labels & returns')
   })
 
   it('a group rule sends everything the model files under that name to Important', async () => {
     const current = (await get<RulesResponse>('/rules')).body
     const groups = (await get<GroupsResponse>(`/groups?${ALL}`)).body
     const pager = groups.groups.find((group) => group.label === 'Pager alerts')
-    // The on-call rule above took the pager mail; the model's other groups are the ones left to test.
-    const target = pager ?? groups.groups.find((group) => group.id.startsWith('u:') && group.id !== 'u:on-call-tickets')!
+    // The shelf-labels rule above took the pager mail; the model's other groups are the ones left to test.
+    const target = pager ?? groups.groups.find((group) => group.id.startsWith('u:') && group.id !== 'u:shelf-labels-returns')!
     const saved = await send<{ rulesRev: string }>('PUT', '/rules', {
       baseRev: current.fileRev,
       groups: current.groups,
@@ -533,7 +533,7 @@ describe('the rules routes', () => {
     const current = (await get<RulesResponse>('/rules')).body
     const reordered = await send<{ rulesRev: string; fileRev: string }>('PUT', '/rules', {
       baseRev: current.fileRev,
-      groups: ['Notices', 'On-call & tickets'],
+      groups: ['Notices', 'Shelf-labels & returns'],
       rules: current.rules.map(({ summary: _summary, ...rule }) => ({ ...rule, note: 'A different note' })),
     })
     expect(reordered.status).toBe(200)
@@ -545,7 +545,7 @@ describe('the rules routes', () => {
     const current = (await get<RulesResponse>('/rules')).body
     // An unread mail the model filed in one of its groups (not Important).
     const groups = (await get<GroupsResponse>(`/groups?${inbox(MARINA)}`)).body
-    const model = groups.groups.find((group) => group.id.startsWith('u:') && group.id !== 'u:on-call-tickets')!
+    const model = groups.groups.find((group) => group.id.startsWith('u:') && group.id !== 'u:shelf-labels-returns')!
     const target = (await pageAll(`${inbox(MARINA)}&group=${encodeURIComponent(model.id)}&unread=1`))[0]!
     // The fixture's durable ids are deterministic (see `envelopesFor`), so no body fetch is needed.
     const rfc = `<${MARINA.replace(':', '-')}-${Number(target.messageId.split(':')[2]) - 1}@example.invalid>`

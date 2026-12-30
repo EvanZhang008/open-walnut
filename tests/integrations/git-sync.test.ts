@@ -413,13 +413,13 @@ describe('auth.json is never synced (data-repo gitignore)', () => {
       triage: path.join(tmpDir, 'triage-state.json'),
       requests: path.join(tmpDir, 'session-requests.json'),
       journal: path.join(tmpDir, 'local', 'spawn-journal.jsonl'),
-      note: path.join(tmpDir, 'notes', 'local', 'cafes.md'),
+      note: path.join(tmpDir, 'notes', 'local', 'seeds.md'),
     };
     for (const f of Object.values(files)) await fsp.mkdir(path.dirname(f), { recursive: true });
     await fsp.writeFile(files.triage, '{"pending":[]}\n');
     await fsp.writeFile(files.requests, '{"requests":[]}\n');
     await fsp.writeFile(files.journal, '{"sid":"s1"}\n');
-    await fsp.writeFile(files.note, '# Cafes near me\n');
+    await fsp.writeFile(files.note, '# Garden seed list\n');
     execSync('git add -A && git commit -q -m "legacy: runtime stores tracked"', { cwd: tmpDir });
 
     ensureCriticalIgnores();
@@ -434,7 +434,7 @@ describe('auth.json is never synced (data-repo gitignore)', () => {
     expect(tracked).not.toContain('session-requests.json');
     expect(tracked).not.toContain('local/spawn-journal.jsonl');
     // A notes folder named local is the user's own notes.
-    expect(tracked).toContain('notes/local/cafes.md');
+    expect(tracked).toContain('notes/local/seeds.md');
     await expect(fsp.readFile(files.journal, 'utf-8')).resolves.toBe('{"sid":"s1"}\n');
     await expect(fsp.readFile(files.requests, 'utf-8')).resolves.toBe('{"requests":[]}\n');
     await expect(fsp.readFile(files.triage, 'utf-8')).resolves.toBe('{"pending":[]}\n');

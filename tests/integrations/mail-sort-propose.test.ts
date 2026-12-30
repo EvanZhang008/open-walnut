@@ -2,8 +2,8 @@
  * Rule propose (spec 6.4, 6.5, C27 C28 C58 C69): local drafts for one correction, their numbers, and
  * the model step through an injected `RuleModel` (canned, invalid, down), over a real database.
  *
- * The complaint the direct / not-direct drafts exist for: Change Desk sends "Action Required" to a
- * group alias most days and to Robin himself now and then; only the second one matters. Outlook rows
+ * Why the direct / not-direct drafts exist: a sender such as Seed Desk sends "Seed List" to a
+ * group alias and also to the account owner directly, and the two can need different folders. Outlook rows
  * mostly carry no recipients at all, so the draft is offered only where this mail's recipients are
  * known, and the card says how many of the sender's mails Walnut can judge.
  */
@@ -44,11 +44,11 @@ beforeAll(async () => {
   const rows: unknown[][] = []
   for (let i = 0; i < 20; i += 1) {
     const to = i === 0 ? { to: [{ name: 'Harbour, Robin' }] } : i === 1 ? { to: [{ name: 'crew-leads' }, { address: 'dock-team@' }] } : {}
-    rows.push([FERRY, `INBOX:31:${100 + i}`, `<change-${5500 + i}@fixture.example.invalid>`, 'INBOX', '',
-      `[Action Required] Change ${5500 + i} needs your approval`, NOW - i * 3_600_000, JSON.stringify({ from: { address: '', name: 'Change Desk' }, ...to }), 0])
+    rows.push([FERRY, `INBOX:31:${100 + i}`, `<packet-${5500 + i}@fixture.example.invalid>`, 'INBOX', '',
+      `[Seed List] Packet ${5500 + i} needs your label`, NOW - i * 3_600_000, JSON.stringify({ from: { address: '', name: 'Seed Desk' }, ...to }), 0])
   }
-  rows.push([MARINA, 'INBOX:21:1', '<same-name@fixture.example.invalid>', 'INBOX', 'desk@change.example.invalid', 'A mail from a namesake', NOW,
-    JSON.stringify({ from: { address: 'desk@change.example.invalid', name: 'Change Desk' }, to: [{ address: 'robin@marina.example.invalid' }] }), 0])
+  rows.push([MARINA, 'INBOX:21:1', '<same-name@fixture.example.invalid>', 'INBOX', 'desk@seeds.example.invalid', 'A mail from a namesake', NOW,
+    JSON.stringify({ from: { address: 'desk@seeds.example.invalid', name: 'Seed Desk' }, to: [{ address: 'robin@marina.example.invalid' }] }), 0])
   await client.run(
     'INSERT INTO messages (account_id, message_id, rfc_message_id, mailbox_id, from_addr, subject, sent_at, payload, seen, flags_json, updated_at)'
     + " SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]'), json_extract(value, '$[3]'),"
@@ -80,8 +80,8 @@ describe('local drafts', () => {
     const answer = await run(NEWEST)
     if ('notFound' in answer) throw new Error('missing row')
     expect(answer.drafts.map((one) => one.kind)).toEqual(['sender-direct', 'sender-not-direct', 'sender-subject', 'sender', 'message'])
-    expect(answer.drafts[0]!.when).toEqual({ from: 'Change Desk', account: FERRY, addressedToMe: true })
-    expect(answer.drafts[2]!.when).toEqual({ from: 'Change Desk', account: FERRY, subject: 'Action Required' })
+    expect(answer.drafts[0]!.when).toEqual({ from: 'Seed Desk', account: FERRY, addressedToMe: true })
+    expect(answer.drafts[2]!.when).toEqual({ from: 'Seed Desk', account: FERRY, subject: 'Seed List' })
     expect(answer.recipients).toEqual({ thisMail: 'known', known: 2, of: 20 })
     const aliased = await run(ALIASED)
     if ('notFound' in aliased) throw new Error('missing row')
@@ -99,18 +99,18 @@ describe('local drafts', () => {
     const answer = await run(NEWEST)
     if ('notFound' in answer) throw new Error('missing row')
     const sender = answer.drafts.find((one) => one.kind === 'sender')!
-    expect(sender.when).toEqual({ from: 'Change Desk', account: FERRY })
+    expect(sender.when).toEqual({ from: 'Seed Desk', account: FERRY })
     expect(sender.matches).toBe(20)
-    expect(senderWhen({ fromAddr: 'desk@change.example.invalid', fromName: 'Change Desk', accountId: MARINA })).toEqual({ from: 'desk@change.example.invalid' })
+    expect(senderWhen({ fromAddr: 'desk@seeds.example.invalid', fromName: 'Seed Desk', accountId: MARINA })).toEqual({ from: 'desk@seeds.example.invalid' })
   })
 
   it('the message draft carries a readable label and "Only this mail"', async () => {
     const answer = await run(NEWEST)
     if ('notFound' in answer) throw new Error('missing row')
     const message = answer.drafts.find((one) => one.kind === 'message')!
-    expect(message.when).toEqual({ message: '<change-5500@fixture.example.invalid>' })
+    expect(message.when).toEqual({ message: '<packet-5500@fixture.example.invalid>' })
     expect(message.summary).toBe('Only this mail')
-    expect(message.label).toMatch(/^Only the mail "\[Action Required\] Change 5500 needs your approval" from Change Desk, [A-Z][a-z]{2} \d{1,2}$/)
+    expect(message.label).toMatch(/^Only the mail "\[Seed List\] Packet 5500 needs your label" from Seed Desk, [A-Z][a-z]{2} \d{1,2}$/)
     expect(messageLabel('x'.repeat(80), 'Pier, Dana', NOW)).toContain(`"${'x'.repeat(60)}..."`)
   })
 
@@ -130,8 +130,8 @@ describe('local drafts', () => {
   })
 
   it('the subject fragment: tag text, or the longest run of words without numbers', () => {
-    expect(subjectFragment('[Action Required] Change 5512 needs your approval')).toBe('Action Required')
-    expect(subjectFragment('Re: Fwd: Ticket 8812 was assigned to you')).toBe('was assigned to you')
+    expect(subjectFragment('[Seed List] Packet 5512 needs your label')).toBe('Seed List')
+    expect(subjectFragment('Re: Fwd: Shelf 8812 was assigned to you')).toBe('was assigned to you')
     expect(subjectFragment('Tidings Bulletin, issue 41')).toBe('Tidings Bulletin')
     expect(subjectFragment('Build 301 passed')).toBeUndefined()
     expect(localDrafts({ accountId: FERRY, rfcMessageId: '', fromAddr: '', fromName: '', subject: 'x', hasListUnsubscribe: false,
@@ -144,9 +144,9 @@ describe('the model step', () => {
     const answer = await run(ALIASED, { note: 'sent to a group alias' }, canned)
     if ('notFound' in answer) throw new Error('missing row')
     expect(answer.model.status).toBe('ok')
-    expect(answer.model.draft!.when).toEqual({ from: 'Change Desk', addressedToMe: false })
+    expect(answer.model.draft!.when).toEqual({ from: 'Seed Desk', addressedToMe: false })
     const [preview] = await previewMany({ sort: engine, store }, [{ accountId: FERRY, mailboxId: 'INBOX' }, { accountId: MARINA, mailboxId: 'INBOX' }],
-      [{ when: { from: 'Change Desk', addressedToMe: false }, then: 'Notifications' }])
+      [{ when: { from: 'Seed Desk', addressedToMe: false }, then: 'Notifications' }])
     expect(answer.model.draft!.matches).toBe(preview!.matches)
   })
 
@@ -181,7 +181,7 @@ describe('account labels', () => {
     // Both accounts are "Harbour, Robin": "Mail in Harbour, Robin can't be moved" would name both.
     expect(engine.accountLabel(MARINA)).toBe('robin@marina.example.invalid')
     expect(engine.accountLabel(FERRY)).toBe('Harbour, Robin')
-    expect(engine.summarize({ when: { account: MARINA, from: 'desk@change.example.invalid' }, then: 'Notifications' }))
+    expect(engine.summarize({ when: { account: MARINA, from: 'desk@seeds.example.invalid' }, then: 'Notifications' }))
       .toContain('robin@marina.example.invalid')
   })
 })

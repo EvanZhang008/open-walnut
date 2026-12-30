@@ -116,16 +116,16 @@ describe('mail trigger template', () => {
 
   it('filters by sender, subject and account', async () => {
     const rows = [
-      row({ message_id: 'x1', at: T0 + 1, from_addr: 'receipts@shop.example', subject: 'Your Invoice 42' }),
-      row({ message_id: 'x2', at: T0 + 2, from_addr: 'news@shop.example', subject: 'Sale' }),
-      row({ message_id: 'x3', at: T0 + 3, account_id: 'imap:work', from_addr: 'receipts@shop.example', subject: 'invoice' }),
+      row({ message_id: 'x1', at: T0 + 1, from_addr: 'shelves@library.example', subject: 'Shelf Label 42' }),
+      row({ message_id: 'x2', at: T0 + 2, from_addr: 'news@library.example', subject: 'Seed list' }),
+      row({ message_id: 'x3', at: T0 + 3, account_id: 'imap:work', from_addr: 'shelves@library.example', subject: 'label' }),
     ]
     const { template } = setup(rows)
     const state = { armedAt: T0, since: {} }
     const now = new Date(T0 + 10).toISOString()
-    const bySender = await template.check({ from: 'RECEIPTS@' }, { state, now })
+    const bySender = await template.check({ from: 'SHELVES@' }, { state, now })
     expect(bySender.items?.map((i) => i.id)).toEqual(['imap:me/x1', 'imap:work/x3'])
-    const bySubject = await template.check({ subject: 'invoice' }, { state, now })
+    const bySubject = await template.check({ subject: 'label' }, { state, now })
     expect(bySubject.items?.map((i) => i.id)).toEqual(['imap:me/x1', 'imap:work/x3'])
     const oneAccount = await template.check({ account: 'imap:work' }, { state, now })
     expect(oneAccount.items?.map((i) => i.id)).toEqual(['imap:work/x3'])
@@ -136,9 +136,9 @@ describe('mail trigger template', () => {
 
   it('prepare resolves an account by address and refuses one that does not exist', async () => {
     const { template } = setup([])
-    const ok = await template.prepare({ account: 'work@example.org', from: 'boss@' })
-    expect(ok.params).toEqual({ account: 'imap:work', from: 'boss@' })
-    expect(ok.label).toBe('New mail from "boss@" in the work@example.org inbox')
+    const ok = await template.prepare({ account: 'work@example.org', from: 'carol@' })
+    expect(ok.params).toEqual({ account: 'imap:work', from: 'carol@' })
+    expect(ok.label).toBe('New mail from "carol@" in the work@example.org inbox')
     expect(ok.description).toContain('with its sender, subject and preview')
     expect(ok.description).not.toMatch(/every \d/)
     await expect(template.prepare({ account: 'nobody@example.com' })).rejects.toThrow(/No mail account "nobody@example.com"/)
@@ -154,69 +154,69 @@ describe('mail trigger template', () => {
 
   it('delivers mail of a router mailbox like any other: no area filter hides it from the watcher', async () => {
     const { template } = setup([
-      row({ message_id: 'm-plain', at: T0 + 60_000, subject: 'Lunch' }),
-      row({ message_id: 'm-routed', at: T0 + 120_000, from_addr: 'payroll@corp.example', subject: 'Salary letter' }),
+      row({ message_id: 'm-plain', at: T0 + 60_000, subject: 'Oven timer' }),
+      row({ message_id: 'm-routed', at: T0 + 120_000, from_addr: 'library@example.org', subject: 'Shelf labels' }),
     ])
     const r = await template.check({}, { state: { armedAt: T0, since: {} }, now: new Date(T0 + 300_000).toISOString() })
     expect(r.items?.map((i) => i.id)).toEqual(['imap:me/m-plain', 'imap:me/m-routed'])
   })
 
-  describe("the user's own replies (2026-11-20: a task kept asking what he had answered in the same thread)", () => {
+  describe("the user's own replies (a watcher needs them, so it does not ask what the thread already answers)", () => {
     const H = 3_600_000
-    const mine = (id: string, at: number, to: string, subject = 'Re: Move the meeting') => row({
+    const mine = (id: string, at: number, to: string, subject = 'Re: Water the beds') => row({
       message_id: id, at, mailbox_id: 'Sent', from_addr: 'me@example.com', subject,
-      payload: JSON.stringify({ from: { address: 'me@example.com' }, to: [{ name: 'Alex Mist', address: to }] }),
+      payload: JSON.stringify({ from: { address: 'me@example.com' }, to: [{ name: 'Bob', address: to }] }),
     })
 
-    it('a watch on one correspondent fires on his reply alone, marked from_user', async () => {
+    it('a watch on one correspondent fires on the user reply alone, marked from_user', async () => {
       const { template } = setup([
-        row({ message_id: 'ask', at: T0 + 60_000, from_addr: 'alex@example.com', subject: 'Move the meeting' }),
-        mine('reply', T0 + 2 * 60_000, 'alex@example.com'),
-        mine('other', T0 + 3 * 60_000, 'someone@else.example', 'Lunch'),
+        row({ message_id: 'ask', at: T0 + 60_000, from_addr: 'bob@example.com', subject: 'Water the beds' }),
+        mine('reply', T0 + 2 * 60_000, 'bob@example.com'),
+        mine('other', T0 + 3 * 60_000, 'someone@else.example', 'Oven timer'),
       ])
       const state = { armedAt: T0, since: { 'imap:me': T0 + 60_000 }, sentSince: {}, sentArmedAt: T0 }
-      const r = await template.check({ from: 'alex@' }, { state, now: new Date(T0 + 5 * 60_000).toISOString() })
+      const r = await template.check({ from: 'bob@' }, { state, now: new Date(T0 + 5 * 60_000).toISOString() })
       expect(r.fire).toBe(true)
       const own = r.items?.filter((i) => i.from_user)
       expect(own?.map((i) => i.id)).toEqual(['imap:me/reply'])
-      expect(own?.[0]).toMatchObject({ to: ['alex@example.com'], subject: 'Re: Move the meeting', title: "The user's own reply to Alex Mist: Re: Move the meeting" })
+      expect(own?.[0]).toMatchObject({ to: ['bob@example.com'], subject: 'Re: Water the beds', title: "The user's own reply to Bob: Re: Water the beds" })
       expect(r.state).toMatchObject({ sentSince: { 'imap:me': T0 + 2 * 60_000 } })
     })
 
     it('rides along with new mail in a whole-inbox watch, and never fires alone there', async () => {
-      const { template } = setup([mine('reply', T0 + 60_000, 'alex@example.com')])
+      const { template } = setup([mine('reply', T0 + 60_000, 'bob@example.com')])
       const quiet = await template.check({}, { state: { armedAt: T0, since: {}, sentSince: {}, sentArmedAt: T0 }, now: new Date(T0 + 2 * 60_000).toISOString() })
       expect(quiet.fire).toBe(false)
       expect(quiet.state).toMatchObject({ sentSince: {}, sentArmedAt: expect.any(Number) })
-      const { template: busy } = setup([mine('reply', T0 + 60_000, 'alex@example.com'), row({ message_id: 'new', at: T0 + 3 * 60_000 })])
+      const { template: busy } = setup([mine('reply', T0 + 60_000, 'bob@example.com'), row({ message_id: 'new', at: T0 + 3 * 60_000 })])
       const r = await busy.check({}, { state: quiet.state, now: new Date(T0 + 4 * 60_000).toISOString() })
       expect(r.items?.map((i) => [i.id, i.from_user ?? false])).toEqual([['imap:me/new', false], ['imap:me/reply', true]])
     })
 
     it('a reply from before the trigger was armed never comes', async () => {
-      const { template } = setup([mine('old', T0 - H, 'alex@example.com')])
-      const r = await template.check({ from: 'alex@' }, { state: { armedAt: T0, since: {}, sentSince: {}, sentArmedAt: T0 }, now: new Date(T0 + 60_000).toISOString() })
+      const { template } = setup([mine('old', T0 - H, 'bob@example.com')])
+      const r = await template.check({ from: 'bob@' }, { state: { armedAt: T0, since: {}, sentSince: {}, sentArmedAt: T0 }, now: new Date(T0 + 60_000).toISOString() })
       expect(r.fire).toBe(false)
     })
 
-    it('a whole-inbox watch never fires on his reply beside mail it already delivered (the lookback repeats)', async () => {
-      const { template } = setup([row({ message_id: 'in1', at: T0 + 60_000 }), mine('reply', T0 + 5 * 60_000, 'alex@example.com')])
+    it('a whole-inbox watch never fires on the user reply beside mail it already delivered (the lookback repeats)', async () => {
+      const { template } = setup([row({ message_id: 'in1', at: T0 + 60_000 }), mine('reply', T0 + 5 * 60_000, 'bob@example.com')])
       const state = { armedAt: T0, since: { 'imap:me': T0 + 60_000 }, sentSince: {}, sentArmedAt: T0 }
       const r = await template.check({}, { state, now: new Date(T0 + 6 * 60_000).toISOString() })
       expect(r.items?.some((i) => i.from_user)).toBe(false)
       expect(r.state).toMatchObject({ sentSince: {} })
     })
 
-    it('an older trigger (no sentArmedAt) never replays his old mail after the upgrade', async () => {
-      const { template } = setup([mine('weeks-ago', T0 + H, 'alex@example.com')])
-      const r = await template.check({ from: 'alex@' }, { state: { armedAt: T0, since: {} }, now: new Date(T0 + 30 * 24 * H).toISOString() })
+    it('an older trigger (no sentArmedAt) never replays old sent mail after the upgrade', async () => {
+      const { template } = setup([mine('weeks-ago', T0 + H, 'bob@example.com')])
+      const r = await template.check({ from: 'bob@' }, { state: { armedAt: T0, since: {} }, now: new Date(T0 + 30 * 24 * H).toISOString() })
       expect(r.fire).toBe(false)
       expect(r.state).toMatchObject({ sentArmedAt: T0 + 30 * 24 * H })
     })
 
-    it('tells the session his reply is not new work', async () => {
+    it('tells the session the user reply is not new work', async () => {
       const { template } = setup([])
-      const p = await template.prepare({ from: 'alex@' })
+      const p = await template.prepare({ from: 'bob@' })
       expect(p.prompt).toMatch(/from_user: true is the user's own reply, not new work/)
     })
   })

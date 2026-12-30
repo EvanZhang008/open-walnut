@@ -21,8 +21,8 @@
  *
  * Requires:
  *   - WALNUT_LIVE_TEST=1 (or LIVE=1) environment variable
- *   - ~/.open-walnut/config.yaml with plugins.ext-sync.room_id configured
- *   - Valid ExtSync credentials (cookie-based auth)
+ *   - ~/.open-walnut/config.yaml with the ext-sync plugin configured
+ *   - Valid credentials for the ext-sync plugin
  *
  * Run with:
  *   WALNUT_LIVE_TEST=1 bun --bun vitest run tests/integrations/ext-sync-roundtrip.live.test.ts --config vitest.live.config.ts
@@ -49,9 +49,9 @@ function readExtSyncProject(): string {
     const config = yaml.load(content) as Record<string, unknown>;
     const plugins = config?.plugins as Record<string, unknown> | undefined;
     const extSync = plugins?.['ext-sync'] as Record<string, unknown> | undefined;
-    return (extSync?.project as string) || 'Work - ExtSync';
+    return (extSync?.project as string) || 'Garden - ExtSync';
   } catch {
-    return 'Work - ExtSync';
+    return 'Garden - ExtSync';
   }
 }
 

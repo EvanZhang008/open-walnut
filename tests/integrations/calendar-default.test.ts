@@ -1,11 +1,10 @@
 /**
  * The default calendar: where a create with no calendar id goes.
  *
- * Why it exists: `calendar_event_create` required a calendar id, so every agent had to pick
- * one, and after a context reset an agent picked the calendar it had seen most in its own
- * reads, which on a Mac with a work account is the work calendar. Now a create with no id
- * goes to `plugins.calendar.default_calendar_id`, and a configured id that is gone or
- * read-only is refused with a warning rather than replaced by a guess.
+ * Why it exists: an agent that must pick a calendar id itself can only guess, and a guess
+ * can land on a calendar the user did not intend. So a create with no id goes to
+ * `plugins.calendar.default_calendar_id`, and a configured id that is gone or read-only is
+ * refused with a warning rather than replaced by a guess.
  *
  * Real CalendarService + real config writer over an isolated home; only the EventKit
  * source is a mock (tests/helpers/mock-calendar-source.ts).
@@ -29,7 +28,7 @@ import { createMockCalendarSource, fixtureCalendars, type MockCalendarState } fr
 import { createCalendarTools } from '../../src/integrations/calendar/tools.js';
 import type { CalendarInfo, CalendarEventPatch } from '../../src/integrations/calendar/types.js';
 
-/** Placeholder ids only: real calendar ids never go into this public repo. */
+/** Placeholder ids that match the fixture calendars in the mock source. */
 const PERSONAL = 'cal-home';
 const WORK = 'cal-work';
 const READ_ONLY = 'cal-holidays';

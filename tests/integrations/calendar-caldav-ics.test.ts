@@ -87,7 +87,7 @@ describe('recurring events', () => {
   });
 
   it('stops at UNTIL, with several weekdays in a week', () => {
-    const text = ics(['UID:w2', 'DTSTART:20260302T080000Z', 'RRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20260318T235959Z', 'SUMMARY:Gym']);
+    const text = ics(['UID:w2', 'DTSTART:20260302T080000Z', 'RRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20260318T235959Z', 'SUMMARY:Water the beds']);
     expect(eventsOfResource(root(text), ctx('UTC'), ALL).map((e) => e.start.slice(0, 10))).toEqual([
       '2026-03-02', '2026-03-04', '2026-03-09', '2026-03-11', '2026-03-16', '2026-03-18',
     ]);
@@ -102,7 +102,7 @@ describe('recurring events', () => {
 
 describe('times', () => {
   it('ends an all-day event on its last day, inclusive, as EventKit does', () => {
-    const text = ics(['UID:a', 'DTSTART;VALUE=DATE:20260805', 'DTEND;VALUE=DATE:20260807', 'SUMMARY:Trip']);
+    const text = ics(['UID:a', 'DTSTART;VALUE=DATE:20260805', 'DTEND;VALUE=DATE:20260807', 'SUMMARY:Paper-boat race']);
     expect(eventsOfResource(root(text), ctx('Asia/Tokyo'), ALL)).toMatchObject([{ start: '2026-08-05', end: '2026-08-06', allDay: true }]);
     const oneDay = ics(['UID:b', 'DTSTART;VALUE=DATE:20260805', 'SUMMARY:Holiday']);
     expect(eventsOfResource(root(oneDay), ctx('UTC'), ALL)).toMatchObject([{ start: '2026-08-05', end: '2026-08-05', allDay: true }]);
@@ -149,7 +149,7 @@ describe('write safety, the same rule as EventKit', () => {
   });
 
   it('asks for any event Walnut did not make, even a private one', () => {
-    const text = ics(['UID:p', 'DTSTART:20260805T090000Z', 'SUMMARY:Dentist']);
+    const text = ics(['UID:p', 'DTSTART:20260805T090000Z', 'SUMMARY:Repaint the shed']);
     expect(calendarEventNeedsApproval(eventsOfResource(root(text), ctx('UTC'), ALL)[0])).toBe(true);
   });
 

@@ -1003,17 +1003,17 @@ describe('pushTask — stale (list, id) pair recovery', () => {
     expect(getMsExt(task).list_id).toBe(result.listId);
   });
 
-  // Real ids from the live account, trimmed: the middle segment after `GAAI` is
-  // the parent list. `…1uimvg…` and `…1uimvw…` are two different lists, which is
+  // Invented ids in the Graph id shape: the middle segment after `GAAI` is
+  // the parent list. `…0demog…` and `…0demow…` are two different lists, which is
   // what makes the first pair below self-contradictory.
-  const ID_IN_OLD = 'AQMkGAAI1uimvgAAAPQ05ueahVdDACPN3OgUAAAA=';
-  const LIST_OLD = 'AQMkGAAI1uimvgAAAA==';
-  const LIST_NEW = 'AQMkGAAI1uimvwAAAA==';
+  const ID_IN_OLD = 'AQMkGAAI0demogAAAPQ00exampleItem00gUAAAA=';
+  const LIST_OLD = 'AQMkGAAI0demogAAAA==';
+  const LIST_NEW = 'AQMkGAAI0demowAAAA==';
 
   it('re-anchors a self-contradictory identity BEFORE deciding migrate-vs-patch', async () => {
-    // The exact live shape: item id from the old list, list_id already rewritten
+    // The contradictory shape: item id from the old list, list_id already rewritten
     // to the new one. Graph would ACCEPT a PATCH to the wrong list, so nothing
-    // ever errors — the contradiction has to be noticed up front, from the ids
+    // ever errors: the contradiction has to be noticed up front, from the ids
     // alone, or the row pushes "fine" forever and its next migration deletes
     // from a list the item is not in.
     setupGraphResponses([
@@ -1186,22 +1186,22 @@ describe('reconcilePulledTasks — project registry + remote_list alias', () => 
     const addLocal = addOk();
     await reconcilePulledTasks(
       [makeMsTask({ id: 'ms-a', title: 'From Work' })],
-      { id: 'list-a', displayName: 'Work / VPA' },
+      { id: 'list-a', displayName: 'Work / Lighthouse' },
       vi.fn(),
       addLocal,
     );
     await reconcilePulledTasks(
       [makeMsTask({ id: 'ms-b', title: 'From Personal' })],
-      { id: 'list-b', displayName: 'Personal / VPA' },
+      { id: 'list-b', displayName: 'Personal / Lighthouse' },
       vi.fn(),
       addLocal,
     );
 
-    // Both tasks land in project "VPA"; the alias stays pinned to the first list
+    // Both tasks land in project "Lighthouse"; the alias stays pinned to the first list
     // so pushes don't shuffle between remote lists on every tick.
-    expect(registryGet('VPA')!.metadata.remote_list).toBe('Work / VPA');
+    expect(registryGet('Lighthouse')!.metadata.remote_list).toBe('Work / Lighthouse');
     expect(addLocal).toHaveBeenCalledTimes(2);
-    for (const call of addLocal.mock.calls) expect(call[0].project).toBe('VPA');
+    for (const call of addLocal.mock.calls) expect(call[0].project).toBe('Lighthouse');
   });
 
   it('skips a whole list whose project is claimed by another source', async () => {
@@ -1273,7 +1273,7 @@ describe('reconcilePulledTasks — retired grouping names route to Inbox', () =>
   const addOk = () => vi.fn().mockResolvedValue(makeTask({ id: 'created' }));
 
   const retiredLists = [
-    'Passion / Quick Start',
+    'Garden / Quick Start',
     'Inbox / Quick Start',
     'Work / quick start',
     'Quick Start',
@@ -1333,14 +1333,14 @@ describe('reconcilePulledTasks — retired grouping names route to Inbox', () =>
   it('mapToLocal itself routes a retired list name to Inbox', async () => {
     // The field mapper is the second write path (it feeds the UPDATE branch and
     // fullPullAllTasks), so the rule has to live below reconcile too.
-    expect(mapToLocal(makeMsTask({ id: 'x' }), 'Passion / Quick Start').project).toBe('');
+    expect(mapToLocal(makeMsTask({ id: 'x' }), 'Garden / Quick Start').project).toBe('');
     expect(mapToLocal(makeMsTask({ id: 'x' }), 'Inbox').project).toBe('');
-    expect(mapToLocal(makeMsTask({ id: 'x' }), 'Work / VPA').project).toBe('VPA');
+    expect(mapToLocal(makeMsTask({ id: 'x' }), 'Work / Shed').project).toBe('Shed');
   });
 
   it('an UPDATE from a retired list does not rewrite the task back to Quick Start', async () => {
     // The regression shape: a migrated task (project '') whose remote twin still
-    // lives in "Passion / Quick Start". The whole list is skipped, so no update.
+    // lives in "Garden / Quick Start". The whole list is skipped, so no update.
     const localTask = makeTask({
       id: 'local-migrated',
       ms_todo_id: 'ms-qs-1',
@@ -1352,7 +1352,7 @@ describe('reconcilePulledTasks — retired grouping names route to Inbox', () =>
 
     const count = await reconcilePulledTasks(
       [makeMsTask({ id: 'ms-qs-1', title: 'Renamed remotely', lastModifiedDateTime: '2026-01-01T00:00:00Z' })],
-      { id: 'list-qs', displayName: 'Passion / Quick Start' },
+      { id: 'list-qs', displayName: 'Garden / Quick Start' },
       updateLocal,
       addOk(),
     );
@@ -1384,9 +1384,9 @@ describe('deltaPull catch-up — retired list names', () => {
   }
 
   it('leaves a migrated Inbox task alone when its list is still named "… / Quick Start"', async () => {
-    seedDeltaState({ 'list-qs': 'Passion / Quick Start' });
+    seedDeltaState({ 'list-qs': 'Garden / Quick Start' });
     setupGraphResponses([
-      { body: { value: [{ id: 'list-qs', displayName: 'Passion / Quick Start' }] } },
+      { body: { value: [{ id: 'list-qs', displayName: 'Garden / Quick Start' }] } },
       { body: { value: [], '@odata.deltaLink': 'https://graph.microsoft.com/delta?t=qs' } },
     ]);
 
@@ -2650,7 +2650,7 @@ describe('graphRequest retry policy', () => {
     fakeRegistry.set('mine', { name: 'Mine', source: 'local', metadata: {} });
     setupGraphTransport([
       { kind: 'response', body: { value: [
-        { id: 'list-qs', displayName: 'Passion / Quick Start' },
+        { id: 'list-qs', displayName: 'Garden / Quick Start' },
         { id: 'list-local', displayName: 'Mine' },
       ] } },
       { kind: 'response', body: { value: [makeMsTask({ id: 'qs-1', title: 'Retired list item' })] } },

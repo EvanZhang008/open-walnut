@@ -1,7 +1,7 @@
 /**
  * The background re-sort (spec 5.8): 500-row batches in rowid order, the event loop yielded between
  * batches, resumable after an interruption (`sort_rev IS NOT ?`), one runner that restarts under a
- * newer revision, and progress events. 3,000 real-shaped rows in a real worker-thread database.
+ * newer revision, and progress events. 3,000 generated rows in a real worker-thread database.
  */
 import fs from 'node:fs'
 import os from 'node:os'
@@ -28,7 +28,7 @@ function payloadFor(i: number): { from: string; payload: Record<string, unknown>
   switch (i % 6) {
     case 0: return { from: '', payload: { from: { address: '', name: 'Brand Tide to Shore' } } }
     case 1: return { from: '', payload: { from: { address: '', name: 'Pier, Dana' }, ...(i % 12 === 1 ? { to: [me] } : {}) } }
-    case 2: return { from: 'noreply-oncall-notifications@page.example.invalid', payload: { from: { address: 'noreply-oncall-notifications@page.example.invalid' } } }
+    case 2: return { from: 'noreply-shelf-notifications@library.example.invalid', payload: { from: { address: 'noreply-shelf-notifications@library.example.invalid' } } }
     case 3: return { from: 'hello@em.shop.example.invalid', payload: { from: { address: 'hello@em.shop.example.invalid' }, to: [{ address: 'robin@marina.example.invalid' }] } }
     case 4: return { from: 'carol.pier@friend.example.invalid', payload: { from: { address: 'carol.pier@friend.example.invalid', name: 'Carol Pier' }, to: [{ address: 'crew@marina.example.invalid' }] } }
     default: return { from: '', payload: { from: { address: '', name: 'printshop' } } }
@@ -135,7 +135,7 @@ describe('the engine backfill', () => {
       's:name:brand tide to shore': 500,
       's:name:pier, dana': 250,
       's:hello@em.shop.example.invalid': 500,
-      's:noreply-oncall-notifications@page.example.invalid': 500,
+      's:noreply-shelf-notifications@library.example.invalid': 500,
       's:carol.pier@friend.example.invalid': 500,
       's:name:printshop': 500,
     })

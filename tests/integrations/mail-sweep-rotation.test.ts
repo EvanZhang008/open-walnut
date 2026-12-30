@@ -10,7 +10,7 @@
  * The bug being pinned: breaking out of the container loop on the deadline is correct, but every
  * wide sweep used to restart at index 0 of the same list, so an account with more folders than fit
  * in one tick abandoned the SAME trailing folders on every wide tick, permanently, with no log line.
- * A real mailbox measured 63 folders at up to a second each.
+ * An account with many folders, each taking up to a second, outgrows one tick easily.
  */
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { MailSync, type MailSyncHost } from '../../src/integrations/mail/sync.js';
@@ -282,18 +282,15 @@ describe('the rotation cursor', () => {
   });
 
   it('moves past a container that always fails, instead of pinning itself to it', async () => {
-    // The shipped bug, in the shape it was found in. A real Gmail account listed 67 folders and the
-    // twelfth in sweep order was a label the server would not SELECT. That refusal ended the whole
-    // sweep, and because the cursor only advanced on the deadline path, every wide sweep for the
-    // rest of the day repeated the same eleven folders and died on the same twelfth. The other 55,
-    // Sent Mail among them, were never polled once: the folder list knew Sent Mail held 1,962
-    // messages and the message list said the folder was empty.
+    // A server can list a folder that it will not SELECT. If that refusal ends the whole sweep, and
+    // the cursor only advances on the deadline path, every wide sweep repeats the same folders and
+    // dies on the same one. Every folder after it is then never polled: the folder list reports
+    // messages in it while the message list says the folder is empty.
     const mail = harness();
     try {
       mail.setPollMs(0);
-      // `unreachable` is what the real refusal arrived as, and it is the code that ESCAPED: a
-      // `not-found` was already contained inside the container's own loop, which is why the bug
-      // needed a folder whose refusal did not map to it.
+      // `unreachable` is the code that can ESCAPE: a `not-found` is already contained inside the
+      // container's own loop, so this case needs a folder whose refusal does not map to it.
       mail.failOn('C', 'unreachable');
       // The sweep reaches every container, C included (it is reached, it just fails).
       expect(await mail.tick()).toEqual(['INBOX', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']);

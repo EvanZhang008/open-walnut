@@ -28,7 +28,7 @@ function digestWith(grouped: boolean) {
       row(MARINA, 3, null, 'Fixture Sender B', 'Re: slip 14 paperwork'),
       row(MARINA, 4, 'u:shopping', 'Shop Deals', 'Your weekend picks are here'),
     ]],
-    [FERRY, [row(FERRY, 5, 'important', 'Fixture Sender C', 'Can you cover the late crossing?'), row(FERRY, 6, 's:name:change desk', 'Change Desk', '[Action Required] Change 5500')]],
+    [FERRY, [row(FERRY, 5, 'important', 'Fixture Sender C', 'Can you cover the late crossing?'), row(FERRY, 6, 's:name:change desk', 'Change Desk', '[Reminder] Shelf labels 0000')]],
   ])
   const counts = [
     { account_id: MARINA, grp: 'important', total: 9, unread: 2 },
@@ -103,7 +103,7 @@ describe('MailDigest with grouping on and off (C93)', () => {
     // Mail in a group is counted on its group's line, never listed one by one.
     expect(letter.markdown).not.toContain('Build 301 passed')
     expect(letter.markdown).not.toContain('Your weekend picks')
-    expect(letter.markdown).not.toContain('Change 5500')
+    expect(letter.markdown).not.toContain('Shelf labels 0000')
     const lines = letter.markdown!.split('\n').filter((line) => /^- [^*]/.test(line))
     expect(lines).toEqual(['- Build results: 11 unread', '- Deals &amp; shops: 6 unread', '- Change Desk: 2 unread'])
   })

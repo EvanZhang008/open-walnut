@@ -1,6 +1,6 @@
 /**
  * A git command that writes a repo's packs anew starts only with room for both copies on the disk
- * (2026-12-23: the weekly gc of a 4.9 GiB data repo started with 12 GiB free), it is not forgotten
+ * (a gc of a large repo can otherwise fill a nearly full disk), it is not forgotten
  * while it waits, and what frees space without rewriting the packs never waits.
  *
  * Real git on made-up repos in a temp WALNUT_HOME; only the disk's numbers are made up.
@@ -449,11 +449,11 @@ describe('the big pack is written anew only when that frees something', () => {
   })
 
   it('that pass keeps to the line the machine sets for its tests and builds, for a week; the others do not', async () => {
-    // 60 GiB of 926 free would do for the usual 13; this machine keeps 100.
+    // 60 GiB of 900 free would do for the default floor; the setting below asks for 100.
     fs.writeFileSync(process.env.WALNUT_DISK_FLOOR_ENV!, 'DISK_FLOOR_START_GB=100\n')
     try {
       const need = 5 * GiB
-      const ask = (yields: boolean, lastResort = false) => reserveForRepack({ gitDir, needBytes: need, label: 'x', yields, lastResort, readDisk: disk(60 * GiB, 926 * GiB) })
+      const ask = (yields: boolean, lastResort = false) => reserveForRepack({ gitDir, needBytes: need, label: 'x', yields, lastResort, readDisk: disk(60 * GiB, 900 * GiB) })
       expect(await ask(true)).toMatchObject({ ok: false })
       for (const got of [await ask(false), await ask(true, true)]) {
         expect(got.ok).toBe(true)

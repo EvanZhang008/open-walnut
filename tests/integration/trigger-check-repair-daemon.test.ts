@@ -1,10 +1,9 @@
 /**
  * One bad item never fails a check run, on a REAL standalone daemon.
  *
- * The incident (2026-10-09): a check printed one item id of 490 chars; the daemon
- * rejected the whole run as a check error five times in a row, the server stopped
- * the trigger, and the other items and the script's cursor were lost with it.
- * Now the daemon shortens the id to a stable one (head + hash), drops what it
+ * Rejecting a whole run for one overlong item id would lose the other items and the
+ * script's cursor, and repeated check errors make the server stop the trigger.
+ * So the daemon shortens the id to a stable one (head + hash), drops what it
  * cannot use, and reports the repairs as warnings on the fire and the checked event.
  *
  * What's real: the daemon process (the standalone, under bun), /bin/sh checks, the
@@ -96,8 +95,8 @@ class FakeServer {
   }
 }
 
-// The real shape: a pipeline approval path that grew past the limit, plus Unicode.
-const LONG_ID = `${'acme/deploy-pipeline/stage-approval/'.repeat(13)}run-42-é中`
+// A path-like id longer than the limit, plus Unicode.
+const LONG_ID = `${'village-library/shelf-labels/box-01/'.repeat(13)}run-42-é中`
 
 describe.skipIf(!BUN)('a check with one bad item on the real standalone daemon', () => {
   let d: Daemon
@@ -116,7 +115,7 @@ describe.skipIf(!BUN)('a check with one bad item on the real standalone daemon',
     expect((await server.cmd({ cmd: 'hello' })).ok).toBe(true)
     const r = await server.cmd({
       cmd: 'triggers.configure',
-      config: { version: 1, triggers: [{ id: TRIGGER, name: 'Pipeline watch', everyMs: 3_600_000, check: { run: `cat ${outFile}`, timeoutSeconds: 10 } }] },
+      config: { version: 1, triggers: [{ id: TRIGGER, name: 'Shelf label watch', everyMs: 3_600_000, check: { run: `cat ${outFile}`, timeoutSeconds: 10 } }] },
     })
     expect(r.ok, JSON.stringify(r)).toBe(true)
   }, 90_000)
@@ -142,12 +141,12 @@ describe.skipIf(!BUN)('a check with one bad item on the real standalone daemon',
   })
 
   it('fires with the good items, the shortened one, the state and the warnings, and is not an error', async () => {
-    print({ fire: true, items: [{ id: 'run-41' }, { id: LONG_ID, title: 'approve' }, { title: 'no id' }], state: { cursor: 42 } })
+    print({ fire: true, items: [{ id: 'run-41' }, { id: LONG_ID, title: 'print label' }, { title: 'no id' }], state: { cursor: 42 } })
     expect((await server.cmd({ cmd: 'triggers.run', triggerId: TRIGGER })).ok).toBe(true)
     await waitFor(() => server.of('trigger.fired').length > 0, 20_000, 'the fire')
     const fire = server.of('trigger.fired')[0]
     expect((fire.items as Array<{ id: string }>).map((i) => i.id)).toEqual(['run-41', shortItemId(LONG_ID)])
-    expect((fire.items as Array<Record<string, unknown>>)[1]).toMatchObject({ fullId: LONG_ID, title: 'approve' })
+    expect((fire.items as Array<Record<string, unknown>>)[1]).toMatchObject({ fullId: LONG_ID, title: 'print label' })
     expect(fire.warnings).toEqual([
       `items[1].id was ${LONG_ID.length} chars (over ${CHECK_ITEM_ID_MAX}); Walnut shortened it to a stable id and kept the original in "fullId"`,
       '1 item dropped, the first because items[2].id must be a non-empty string',

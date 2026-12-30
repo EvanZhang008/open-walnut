@@ -1,5 +1,5 @@
 // Every new mail of a bound mailbox is handed to its router with no triage step before it, because
-// the router does the triage (2026-11-14). Real sync, service and store; the area
+// the router does the triage. Real sync, service and store; the area
 // file and the confirm are stand-ins, except in the bound-router blocks at the end, which use the
 // real areas file and confirmAccountArrivals.
 import fs from 'node:fs';
@@ -1070,8 +1070,8 @@ describe('a mailbox bound to its router: every new mail reaches that router', ()
   });
 
   it('an arrival a filter moves out of the inbox before the router wakes still reaches the router, at its new copy', async () => {
-    // 2026-11-12, prod: a CI notice arrived in the inbox, the person's keep-out-of-inbox rule moved it
-    // seconds later, and the router's next wake found no current copy: no wake, no receipt.
+    // A mail filter can move a new message to another folder before the router's next wake. The wake
+    // must follow it to its new copy, or the message gets no wake and no receipt.
     const router = await boundRouter();
     const { mail, unregister } = await arrive(router, [envelope(2, { subject: 'Run failed: CI' }), envelope(3)]);
     try {

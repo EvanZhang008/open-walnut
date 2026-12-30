@@ -62,8 +62,8 @@ async function sourcesNow(): Promise<Array<{ id: string; kind?: string; account?
 
 beforeAll(async () => {
   caldav = await startFakeCalDav({ username: ADDRESS, password: 'app-pass', calendars: [{ path: WORK, name: 'Mail calendar', color: '#aa3300' }] });
-  caldav.put(`${WORK}e1.ics`, ics(['UID:e1', 'DTSTART:20260804T160000Z', 'DTEND:20260804T170000Z', 'SUMMARY:Dentist from mail', 'X-WALNUT-CREATED:TRUE']));
-  caldav.put(`${WORK}e2.ics`, ics(['UID:e2', 'DTSTART:20260805T160000Z', 'DTEND:20260805T170000Z', 'SUMMARY:Review with Sam', 'X-WALNUT-CREATED:TRUE', 'ATTENDEE:mailto:sam@example.com']));
+  caldav.put(`${WORK}e1.ics`, ics(['UID:e1', 'DTSTART:20260804T160000Z', 'DTEND:20260804T170000Z', 'SUMMARY:Seed list from mail', 'X-WALNUT-CREATED:TRUE']));
+  caldav.put(`${WORK}e2.ics`, ics(['UID:e2', 'DTSTART:20260805T160000Z', 'DTEND:20260805T170000Z', 'SUMMARY:Shelf labels with Sam', 'X-WALNUT-CREATED:TRUE', 'ATTENDEE:mailto:sam@example.com']));
   leeCaldav = await startFakeCalDav({ username: LEE, password: 'lee-pass', calendars: [{ path: WORK, name: 'Lee calendar' }] });
   // Lee's calendar setting names "localhost", which sends Walnut to 127.0.0.1: another host.
   const onRequest: http.RequestListener = (_req, res) => { res.writeHead(301, { Location: `${leeCaldav.origin}/.well-known/caldav` }); res.end(); };
@@ -127,13 +127,13 @@ describe('a mail account brings its calendar', () => {
       await fetch(api('/api/calendar/events?from=2026-08-03&to=2026-08-09')),
     );
     expect(events.sources.map((s) => s.id)).toEqual(['eventkit', `caldav:${ACCOUNT}`]);
-    expect(events.events.find((e) => e.title === 'Dentist from mail')?.source).toBe(`caldav:${ACCOUNT}`);
+    expect(events.events.find((e) => e.title === 'Seed list from mail')?.source).toBe(`caldav:${ACCOUNT}`);
     expect(events.events.some((e) => e.source === 'eventkit')).toBe(true);
   });
 
   it('moves a Walnut-made mail event on its server through the same route as the Mac', async () => {
     const events = await json<{ events: Array<{ id: string; title: string }> }>(await fetch(api('/api/calendar/events?from=2026-08-04&to=2026-08-04')));
-    const ev = events.events.find((e) => e.title === 'Dentist from mail')!;
+    const ev = events.events.find((e) => e.title === 'Seed list from mail')!;
     const res = await fetch(api(`/api/calendar/events/${encodeURIComponent(ev.id)}`), {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ start: '2026-08-04T10:00:00', end: '2026-08-04T11:00:00' }),
     });
@@ -144,7 +144,7 @@ describe('a mail account brings its calendar', () => {
 
   it('refuses to change or delete a mail event with other people on it, even confirmed', async () => {
     const events = await json<{ events: Array<{ id: string; title: string; readonly?: boolean; readonlyReason?: string }> }>(await fetch(api('/api/calendar/events?from=2026-08-05&to=2026-08-05')));
-    const ev = events.events.find((e) => e.title === 'Review with Sam')!;
+    const ev = events.events.find((e) => e.title === 'Shelf labels with Sam')!;
     expect(ev).toMatchObject({ readonly: true, readonlyReason: expect.stringContaining('other people on it') });
     const writes = () => caldav.requests.filter((r) => r.method === 'PUT' || r.method === 'DELETE').length;
     const before = writes();

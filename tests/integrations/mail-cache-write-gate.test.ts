@@ -19,7 +19,7 @@ import { MailStore } from '../../src/integrations/mail/store.js';
 import type { MailBody, MailEnvelope, MailProviderSpec } from '../../src/integrations/mail/types.js';
 
 const ACCOUNT = 'gated:acct-1';
-const HANDLE = 'inbox:conv-ledger';
+const HANDLE = 'inbox:conv-seedlist';
 const NOW = Date.UTC(2026, 9, 1, 12, 0, 0);
 const OLD_AT = Date.UTC(2026, 0, 5, 9, 0, 0);
 const RECENT_AT = NOW - 2 * 60 * 60 * 1_000;
@@ -83,8 +83,8 @@ afterEach(async () => {
 
 function envelope(at: number): MailEnvelope {
   return {
-    messageId: HANDLE, rfcMessageId: 'conv-ledger', mailboxId: 'inbox',
-    from: { name: 'Stone, Alex', address: 'alex@example.invalid' }, subject: 'RE: the ledger',
+    messageId: HANDLE, rfcMessageId: 'conv-seedlist', mailboxId: 'inbox',
+    from: { name: 'Example, Alice', address: 'alice@example.invalid' }, subject: 'RE: the seed list',
     sentAt: at, receivedAt: at, flags: [],
   };
 }
@@ -294,7 +294,7 @@ describe('retention keeps mail the router registry holds', () => {
     const sweeping = rig.retention.retain(DROP_ALL, Date.now() + 60_000);
     await vi.waitFor(() => expect(asked).toBe(true));
     await rig.store.write.insertDraft({
-      draftId: 'draft-late', accountId: ACCOUNT, inReplyTo: 'conv-ledger', toJson: '[]', subject: 'RE: the ledger',
+      draftId: 'draft-late', accountId: ACCOUNT, inReplyTo: 'conv-seedlist', toJson: '[]', subject: 'RE: the seed list',
       bodyMd: 'Thanks', origin: 'console', createdBySession: null, payload: '{}', now: NOW,
     });
     held.open();

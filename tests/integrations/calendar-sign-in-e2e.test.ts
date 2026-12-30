@@ -86,9 +86,9 @@ async function titles(): Promise<string[]> {
 
 beforeAll(async () => {
   google = await startFakeGoogleCalendar({ calendars: [{ path: WORK, name: 'Pat (Google)' }] });
-  google.caldav.put(`${WORK}g1.ics`, ics(['UID:g1', 'DTSTART:20260804T160000Z', 'DTEND:20260804T170000Z', 'SUMMARY:Google dentist']));
+  google.caldav.put(`${WORK}g1.ics`, ics(['UID:g1', 'DTSTART:20260804T160000Z', 'DTEND:20260804T170000Z', 'SUMMARY:Google seed list']));
   graph = await startFakeMicrosoftGraph({ calendars: [{ id: 'cal-1', name: 'Calendar', canEdit: true }] });
-  graph.put('cal-1', graphEvent('Outlook standup', '2026-08-05T16:00:00', '2026-08-05T16:15:00'));
+  graph.put('cal-1', graphEvent('Outlook boat race', '2026-08-05T16:00:00', '2026-08-05T16:15:00'));
   // Drive backups' Google client (the environment's) serves the calendar too.
   Object.assign(process.env, google.env, graph.env, { WALNUT_GDRIVE_CLIENT_ID: GOOGLE_CLIENT.id, WALNUT_GDRIVE_CLIENT_SECRET: GOOGLE_CLIENT.secret });
   // The IMAP plugin's own two stores, as its setup form writes them: settings in config, the
@@ -162,7 +162,7 @@ describe('Gmail and Outlook calendars by sign-in', () => {
     expect(await (await fetch(started.authUrl)).text()).toContain('Walnut is connected to your Google calendar');
     expect(await settled(GMAIL_ACCOUNT)).toMatchObject({ signedIn: true, email: GMAIL, outcome: { ok: true } });
     expect((await sources()).find((s) => s.id === `caldav:${GMAIL_ACCOUNT}`)).toMatchObject({ kind: 'caldav', available: true });
-    expect(await titles()).toContain('Google dentist');
+    expect(await titles()).toContain('Google seed list');
     const raw = yaml.load(await fsp.readFile(CONFIG_FILE, 'utf-8')) as Record<string, any>;
     expect(raw.plugins.calendar.mail_calendar_accounts).toEqual([GMAIL_ACCOUNT]);
     // Tokens are never in config.
@@ -187,19 +187,19 @@ describe('Gmail and Outlook calendars by sign-in', () => {
     const back = (await fetch(started.authUrl, { redirect: 'manual' })).headers.get('location')!;
     expect(await json(await post(`${signInPath(OUTLOOK_ACCOUNT)}/complete`, { url: back }))).toEqual({ ok: true });
     expect((await sources()).find((s) => s.id === `caldav:${OUTLOOK_ACCOUNT}`)).toMatchObject({ kind: 'graph', available: true });
-    expect(await titles()).toEqual(expect.arrayContaining(['Google dentist', 'Outlook standup']));
+    expect(await titles()).toEqual(expect.arrayContaining(['Google seed list', 'Outlook boat race']));
   });
 
   it('a revoked sign-in says to sign in again and keeps the events it read; signing in again reads it again', async () => {
     google.oauth.revokeAll();
-    expect(await titles()).toContain('Google dentist');
+    expect(await titles()).toContain('Google seed list');
     const gone = (await sources()).find((s) => s.id === `caldav:${GMAIL_ACCOUNT}`)!;
     expect(gone).toMatchObject({ available: false, reason: 'needs-sign-in', message: expect.stringMatching(/Sign in again/) });
     const started = await json<{ authUrl: string }>(await post(signInPath(GMAIL_ACCOUNT), {}));
     await fetch(started.authUrl);
     expect(await settled(GMAIL_ACCOUNT)).toMatchObject({ outcome: { ok: true } });
     expect((await sources()).find((s) => s.id === `caldav:${GMAIL_ACCOUNT}`)).toMatchObject({ available: true });
-    expect(await titles()).toContain('Google dentist');
+    expect(await titles()).toContain('Google seed list');
   });
 
   it('Remove its calendar forgets the sign-in, and leaves the grant Drive\'s client shares at Google', async () => {
@@ -214,7 +214,7 @@ describe('Gmail and Outlook calendars by sign-in', () => {
     expect(google.requests).not.toContain('POST /revoke');
     expect(await state(GMAIL_ACCOUNT)).toMatchObject({ signedIn: false });
     expect((await sources()).map((s) => s.id)).toEqual(['eventkit', `caldav:${OUTLOOK_ACCOUNT}`]);
-    expect(await titles()).not.toContain('Google dentist');
+    expect(await titles()).not.toContain('Google seed list');
   });
 
   it('with the experiment off, nothing signs in and no mail calendar is read', async () => {
