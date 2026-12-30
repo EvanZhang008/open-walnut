@@ -51,7 +51,8 @@ source checkout. Files the task names outside the repository are copied to `brou
 Once a minute the leader looks at each awake pod. It sleeps after `idle_sleep_minutes` with no
 session open, no message waiting and no program of the task running (an idle session ends itself
 first, `session.local_idle_exit_minutes`). Not knowing keeps it awake. Asleep, there is no machine:
-the home stays on its disk, `/tmp` and running programs do not.
+the home stays on its disk; `/tmp`, running programs and what was installed outside the home (apt
+packages, `/etc`) do not.
 
 A message to its session, from anyone, wakes it: the message stays in the session's queue and goes
 once the pod is linked. At the cap a wake waits for a free place, and the task says so. History reads
