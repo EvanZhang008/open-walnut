@@ -18,6 +18,7 @@
 import type { Response } from 'express'
 import { inHostTerms } from '../../core/hosts/host-display-name.js'
 import type { BankOptions } from '../../core/send-queue.js'
+import type { MacSigns } from '../../core/leader/mac-heard.js'
 import type { DirectSendOutcome } from '../../core/sessions/direct-host-send.js'
 import { log } from '../../logging/index.js'
 import { followUpWire, holdWire } from '../../core/org/box-ref.js'
@@ -39,6 +40,12 @@ export interface DirectContext {
   answerBy: number
   cwd?: string
   model?: string
+  /** What this send showed of the Mac (mac-heard.ts macCannotTake). */
+  mac: MacSigns
+  /** It came here past a Mac that could not take it: a host that refuses it leaves it held, never failed. */
+  passedMac: boolean
+  /** A relay of it may have reached the Mac: whatever holds it here says so (set by sendDirectOrHold). */
+  mayBeOnMac?: boolean
   /** The thread a Follow up names: journaled with a delivery here, for the leader's Threads. */
   threadId?: string
   /** With it, the box of its card it was typed in (core/org/box-ref.ts): journaled too. */
@@ -60,6 +67,9 @@ export interface DirectContext {
 /** Room left for the questions before the deadline, so the answer still makes it. */
 const ANSWER_MARGIN_MS = 500
 
+/** A held send went nowhere, unless a relay of it may have reached the Mac. */
+const unsentOf = (ctx: DirectContext): BankOptions => (ctx.mayBeOnMac ? {} : { provablyUnsent: true })
+
 async function answerHeld(ctx: DirectContext, why: string, opts: BankOptions): Promise<void> {
   if (await ctx.holdIt(why, opts)) {
     ctx.res.status(202).json(await ctx.held())
@@ -75,14 +85,19 @@ export async function sendDirectOrHold(ctx: DirectContext): Promise<void> {
   // A relay of an earlier try may sit in the Mac's queue: only the Mac may
   // free it, so it is held and the sweep asks the Mac (text and images alike;
   // an image send's pictures are already on the host and its text names them).
-  if ((await queue.readSendOutcome(sessionId, messageId))?.state === 'maybe-relayed') {
+  // With no way for the Mac to answer, the session's own host does (directDeliveryGate).
+  const mayBeOnMac = (await queue.readSendOutcome(sessionId, messageId))?.state === 'maybe-relayed'
+  const { macCannotTake } = await import('../../core/leader/mac-heard.js')
+  if (mayBeOnMac && !(await macCannotTake(ctx.mac))) {
     await answerHeld(ctx, 'a relay of it may still sit with the Mac', { macLinkDown: true })
     return
   }
+  ctx.mayBeOnMac = mayBeOnMac
+  const unsent = unsentOf(ctx)
   const { directDeliveryGate } = await import('../../core/send-direct-gate.js')
   const gate = await directDeliveryGate(
     { opId: 'route', host, sessionId, messageId },
-    { mayBeOnMac: false, budgetMs: Math.max(0, ctx.answerBy - Date.now() - ANSWER_MARGIN_MS) },
+    { mayBeOnMac, ...ctx.mac, budgetMs: Math.max(0, ctx.answerBy - Date.now() - ANSWER_MARGIN_MS) },
   )
   if (gate === 'removed') {
     const { REMOVED_ON_MAC } = await import('../../core/send-queue-sweep.js')
@@ -103,17 +118,17 @@ export async function sendDirectOrHold(ctx: DirectContext): Promise<void> {
     return
   }
   if (gate === 'hold') {
-    await answerHeld(ctx, 'an earlier message of the session may still wait on the Mac', { provablyUnsent: true, macLinkDown: true })
+    await answerHeld(ctx, 'an earlier message of the session may still wait on the Mac', { ...unsent, macLinkDown: true })
     return
   }
   if (gate === 'closed') {
     // The host takes this session only through the Mac: held, and the Mac's relay delivers it once its link is back.
-    await answerHeld(ctx, 'the host takes it only through the Mac', { provablyUnsent: true, macLinkDown: true })
+    await answerHeld(ctx, 'the host takes it only through the Mac', { ...unsent, macLinkDown: true })
     return
   }
   if (gate === 'host-silent') {
-    // The host answered the relay that no Mac is behind it, then not the direct path's question: nothing went out.
-    await answerHeld(ctx, 'the host did not answer the direct path', { provablyUnsent: true, macLinkDown: true })
+    // Nothing went out here, and the wait is for the host, not the Mac.
+    await answerHeld(ctx, 'the host did not answer the direct path', { ...unsent, hostSilent: true })
     return
   }
   // Every other gate answer was handled above: only 'go' delivers (a new one fails to compile here).
@@ -135,7 +150,7 @@ export async function sendDirectOrHold(ctx: DirectContext): Promise<void> {
     // Still out (a slow host, a spawn still starting): hold it and answer now.
     // The delivery keeps running; the sweep leaves the row alone meanwhile, and
     // its end settles the row (directSendRunning, settleDirect below).
-    if (await ctx.holdIt('its direct delivery is still out at the answer deadline', { provablyUnsent: true })) {
+    if (await ctx.holdIt('its direct delivery is still out at the answer deadline', unsent)) {
       ctx.res.status(202).json(await ctx.held())
       void direct.then((late) => settleDirect(ctx, late, false)).catch(() => {}).finally(() => { void drainBankedSends() })
       return
@@ -168,6 +183,11 @@ async function settleDirect(ctx: DirectContext, outcome: DirectSendOutcome, answ
       // A stop overtook it: it never runs, so a retry of this id is told the same.
       await queue.markSendOutcome(sessionId, messageId, 'not-sent', { code: outcome.code, message: outcome.message })
       if (!answer) await unbankSend(messageId)
+    } else if (answer && (ctx.passedMac || ctx.mayBeOnMac)) {
+      // The host could not run it now. The Mac may hold a copy, or can start the session when it is
+      // back: a failure told here would have the person send the words a second time.
+      await answerHeld(ctx, `the host could not take it (${outcome.message})`, { ...unsentOf(ctx), macLinkDown: true })
+      return
     }
     if (answer) sendError(res, outcome.status, outcome.code, inHostTerms(outcome.message, host, ctx.hostLabel))
     return
@@ -188,7 +208,7 @@ async function settleDirect(ctx: DirectContext, outcome: DirectSendOutcome, answ
     // host once it takes it, delivers it (send-queue-sweep.ts).
     // The host answered here, after saying no Mac is behind it: the Mac is the hop it waits on.
     const why = outcome.offline ? 'no bridge to the host' : `the host did not take it (${outcome.message})`
-    if (await ctx.holdIt(why, outcome.offline ? { provablyUnsent: true } : { provablyUnsent: true, macLinkDown: true })) {
+    if (await ctx.holdIt(why, outcome.offline ? unsentOf(ctx) : { ...unsentOf(ctx), macLinkDown: true })) {
       res.status(202).json(await ctx.held())
       return
     }

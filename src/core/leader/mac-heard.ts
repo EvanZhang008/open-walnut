@@ -46,6 +46,66 @@ export async function macNow(): Promise<'answers' | 'silent' | 'unlinked'> {
   }
 }
 
+/** A restart it announced brings the Mac back within this; past it, a host that has no Mac behind it is believed. */
+export const MAC_RESTART_TAKES_MS = 60_000
+
+/** The Mac's last inbound byte when a relay went unanswered with its bridge gone: true for every send until the Mac is heard again. */
+let relayDiedAt: number | null = null
+
+/** When the Mac was last heard over its bridge, up or gone (0: never since this server started). */
+async function macLastHeard(): Promise<number> {
+  try { return (await import('../../web/ws/bridge-registry.js')).bridgeHeardAt(MAC_ALIAS) ?? 0 } catch { return 0 }
+}
+
+/** What a send itself showed of the Mac, beside its heartbeat and its bridge. */
+export interface MacSigns {
+  /** The session's host said no Mac is linked to it. */
+  hostHasNoMac?: boolean
+  /** The host handed a relay to a link it still holds for the Mac, and nothing came back in MAC_PROBE_AFTER_MS or longer. */
+  relayUnanswered?: boolean
+}
+
+/**
+ * Is there no way for the Mac to take a send for a session on another host now? `silent`, or its
+ * bridge gone and it reads as away. A link that still looks up on the host is no sign of a Mac: one
+ * that leaves a relay unanswered, the Mac's bridge gone too, is dead (`relayUnanswered`). With
+ * `hostHasNoMac`, a Mac that announced it goes (a restart, or a shut down that looks the same) is not
+ * waited for past MAC_RESTART_TAKES_MS. What a session on another host is sent then goes to that host, and the Mac
+ * is neither asked nor waited for: the host is the witness of what it took (send-direct-gate.ts).
+ */
+export async function macCannotTake(o: MacSigns = {}): Promise<boolean> {
+  const now = await macNow()
+  if (now !== 'unlinked') return now === 'silent'
+  const heard = await macLastHeard()
+  if (o.relayUnanswered) relayDiedAt = heard
+  if (relayDiedAt === heard) return true
+  try {
+    const { macAway } = await import('../session-channel/companion-host-ops.js')
+    if (await macAway()) return true
+    if (!o.hostHasNoMac) return false
+    const { getBackupLeader } = await import('./backup-leader.js')
+    const seen = (await getBackupLeader())?.status().primaryLastSeenAt
+    return typeof seen === 'number' && Date.now() - seen >= MAC_RESTART_TAKES_MS
+  } catch (err) {
+    // Not known: the words take the road they took before, never held on a question that failed.
+    log.web.warn('companion: could not tell whether the Mac is away', { error: err instanceof Error ? err.message : String(err) })
+    return false
+  }
+}
+
+/**
+ * Settles once a relay has waited MAC_PROBE_AFTER_MS or longer and the Mac has no way to take it any
+ * more, whatever link to it the host still thinks it has; never once `over`.
+ */
+export async function macGoneMeanwhile(over: () => boolean): Promise<'mac-gone'> {
+  while (!over()) {
+    await new Promise((r) => { setTimeout(r, MAC_PROBE_AFTER_MS).unref?.() })
+    if (over()) break
+    if (await macCannotTake({ relayUnanswered: true }).catch(() => false) && !over()) return 'mac-gone'
+  }
+  return new Promise<never>(() => {})
+}
+
 /** How long something handed to the Mac waits for its answer before a ping asks whether the Mac sleeps. */
 export const MAC_PROBE_AFTER_MS = 1_500
 
@@ -97,6 +157,7 @@ async function probe(heard: number): Promise<boolean> {
 }
 
 export function _resetMacHeardForTesting(ms: number | null = null): void {
+  relayDiedAt = null
   silentSince = null
   probing = null
   probeMs = ms ?? MAC_PROBE_MS

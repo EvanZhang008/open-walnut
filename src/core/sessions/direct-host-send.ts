@@ -35,6 +35,7 @@
  */
 
 import { log } from '../../logging/index.js';
+import { lineUuidFor } from '../../providers/batch-uuid.js';
 import { withCardNote, type CardSent } from '../org/card-note.js';
 import { sentWordsOut } from './upstream-blocks.js';
 import { cutRiding, cutToldHere, withVoiceCut } from './voice-cut.js';
@@ -86,6 +87,8 @@ export interface DirectSendInput {
 
 const SPAWN_POLL_MS = 1_000;
 const SPAWN_WAIT_MAX_MS = 20_000;
+const MARKER_TRIES = 3;
+const MARKER_RETRY_MS = 1_000;
 
 /** Direct deliveries running in this process, by messageId. */
 const running = new Set<string>();
@@ -201,7 +204,11 @@ async function deliverOnce(input: DirectSendInput, text: string): Promise<Direct
       const ordered = status.sendMarkers === true;
       await startDelivering(ordered);
       const sent = await bridgeRequest(host, 'send', {
-        sid: sessionId, message: text, stopFence, ...(ordered ? { markers: [{ message: text, messageId }] } : {}),
+        sid: sessionId, message: text, stopFence,
+        // The line's uuid is the one the Mac gives a line of this message (providers/batch-uuid.ts), so the host and
+        // the CLI both know a second copy. `dedupe`: the running CLI may have it from the Mac already; nothing is written then.
+        uuid: lineUuidFor([{ id: messageId }]),
+        ...(ordered ? { markers: [{ message: text, messageId }], dedupe: true } : {}),
       });
       if (sent.ok !== true) {
         const reason = String(sent.reason ?? sent.error ?? 'unknown');
@@ -247,7 +254,12 @@ async function deliverOnce(input: DirectSendInput, text: string): Promise<Direct
     if (!resumed.pid) {
       return notStarted({ ok: false, kind: 'refused', status: 409, code: 'session_dead', message: String(resumed.error ?? 'resume failed') });
     }
-    await bridgeRequest(host, 'appendUserMarker', { sid: sessionId, message: text, messageId }).catch(() => {});
+    // The Mac reads this marker when it is back and still holds a copy (providers/taken-on-host.ts): a lost one is tried again.
+    for (let tries = 1; tries <= MARKER_TRIES; tries++) {
+      if (await bridgeRequest(host, 'appendUserMarker', { sid: sessionId, message: text, messageId }).then((r) => r.ok !== false, () => false)) break;
+      if (tries < MARKER_TRIES) await new Promise((r) => setTimeout(r, MARKER_RETRY_MS));
+      else log.web.warn('a resumed session has the message, its marker could not be written', { sessionId, host, messageId });
+    }
     log.web.info('mobile session send via bridge (direct)', { sessionId, host, messageId, path: 'resumed', pid: resumed.pid });
     return { ok: true, path: 'resumed', pid: typeof resumed.pid === 'number' ? resumed.pid : undefined };
   } catch (err) {

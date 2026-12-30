@@ -36,6 +36,7 @@ import { noteLinesTaken } from '../providers/lines-taken-since.js';
 import {
   givenUpByPerson, fateOf, isPhoneMessageId, isTriggerFireMessageId, heldForNextSession, noteDelivered, setFate, withdrawIn, MOVE_HELD_REASON, PERSON_STOP_REASON, STOP_PARKED_REASON,
   type RelayFate, type WithdrawState,
+  noteRelayedHandOut,
 } from './relay-fates.js';
 import { parkRow } from './queue-held-spans.js';
 import {
@@ -147,7 +148,7 @@ export function setQueuedRowLedger(fn: ((sessionId: string, id: string) => void)
 export async function enqueueMessage(
   sessionId: string,
   message: string,
-  opts?: { id?: string; userUuid?: string; stopFence?: string | null; relayTaken?: boolean; lineUuid?: string;
+  opts?: { id?: string; userUuid?: string; stopFence?: string | null; relayTaken?: boolean; sentAt?: number; lineUuid?: string;
     /** With stopFence: the session its sender sent to, when the task has another by now (a switch or a move). */
     sentTo?: string;
     /** With lineUuid: the row's place in that line (QueuedMessage.lineAt), as the leader sent it. */
@@ -204,6 +205,7 @@ export async function enqueueMessage(
     // Additive: absent ⇒ the key never lands on the row, so an old-shaped row and
     // a new-shaped one are byte-identical on disk.
     ...(opts?.userUuid ? { userUuid: opts.userUuid } : {}),
+    ...(opts?.relayTaken ? { relayedAt: opts.sentAt ?? 0 } : {}),
     ...(inherited ? { lineUuid: inherited, lineTries: 1 } : {}),
     ...(inherited && typeof opts?.lineAt === 'number' ? { lineAt: opts.lineAt } : {}),
     ...(opts?.closesPrompt ? { closesPrompt: true as const } : {}),
@@ -688,7 +690,7 @@ export async function sendMessageToSession(
         recentText: message,
         ...(opts?.stopFence !== undefined ? { stopFence: opts.stopFence, sentTo } : {}),
         ...(opts?.userUuid ? { userUuid: opts.userUuid } : {}),
-        ...(opts?.relayTaken ? { relayTaken: true } : {}),
+        ...(opts?.relayTaken ? { relayTaken: true, ...(opts.sentAt !== undefined ? { sentAt: opts.sentAt } : {}) } : {}),
         ...(opts?.onceById && opts.messageId ? { onceById: true } : {}),
         ...(opts?.lineUuid ? { lineUuid: opts.lineUuid } : {}),
         ...(opts?.closesPrompt || isPersonSendSource(opts?.source) ? { closesPrompt: true } : {}),
@@ -998,6 +1000,7 @@ export async function markProcessing(
       if (opts?.tracked) m.lineTracked = true;
       m.message = staleTriggerText(m.message, m.enqueuedAt, now) ?? m.message;
     }
+    noteRelayedHandOut(batch);
     return batch;
   }, stopFence !== undefined || dropped.length > 0);
   if (dropped.length) log.session.info('quiet turn row dropped: something else holds the session', { sessionId, rows: dropped });
@@ -1070,6 +1073,7 @@ export async function markNextProcessing(sessionId: string): Promise<QueuedMessa
     if (!next) return null;
 
     next.status = 'processing';
+    delete next.relayedAt; // never asked about: no companion hands such an engine a message (send-direct-gate.ts mayPassMac)
     next.message = staleTriggerText(next.message, next.enqueuedAt, Date.now()) ?? next.message;
     if (routing && isFreshRow(next)) next.message = routing.apply(next.message, queue, undefined, next.sentBy === 'person');
     return { next, queueDepth: queue.length };

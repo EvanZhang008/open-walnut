@@ -141,7 +141,7 @@ import type { QueuedMessage } from '../core/session-message-queue.js'
 import { RedeliveryGuard, REDELIVERY_LOOP_REASON } from '../core/sessions/redelivery-guard.js'
 import { settleStrandedAcpRows } from './acp-stranded-rows.js'
 import { cancelledRows, cancelledSessionIds, repairCancelledTaken } from '../core/session-queue-lines.js'
-import { CANCELLED_UNRUN_REASON, STOP_PARKED_REASON, isPhoneMessageId } from '../core/relay-fates.js'
+import { CANCELLED_UNRUN_REASON, STOP_PARKED_REASON, forgetRelayedHandOut, isPhoneMessageId } from '../core/relay-fates.js'
 
 interface CancellationScope {
   uuid: string
@@ -17220,6 +17220,40 @@ export class SessionRunner {
     return true
   }
 
+  /** Sessions with a second question to their host already on its way (settledOnHost). */
+  private readonly hostAskedAgain = new Set<string>()
+
+  /**
+   * Did this take end here: some of its rows are on the session's host already (they are settled as
+   * delivered), or the host did not say (taken-on-host.ts)? The other rows are pending again, untouched,
+   * and go out on their own next. `asked`: none is there yet; the write still asks (dedupe), for one
+   * that lands between the answer and the write.
+   */
+  private async settledOnHost(sessionId: string, msgs: QueuedMessage[]): Promise<'ended' | 'asked' | 'not-asked'> {
+    const ids = msgs.map((m) => m.id)
+    const { takenOnHost, mayBeOnHost, ASK_AGAIN_MS } = await import('./taken-on-host.js')
+    if (mayBeOnHost(msgs).length === 0) { forgetRelayedHandOut(ids); return 'not-asked' }
+    const { getSessionByClaudeId } = await sessionPort().records.loadTracker()
+    const record = await getSessionByClaudeId(sessionId).catch(() => null)
+    const there = await takenOnHost(sessionId, record?.host, msgs)
+    if (there !== null) forgetRelayedHandOut(ids)
+    if (there?.length === 0) return 'asked'
+    const gone = new Set(there ?? [])
+    await unmarkUnwritten(msgs.filter((m) => !gone.has(m.id)).map((m) => ({ ...m, sessionId })))
+    if (there === null) {
+      if (!this.hostAskedAgain.has(sessionId)) {
+        this.hostAskedAgain.add(sessionId)
+        setTimeout(() => { this.hostAskedAgain.delete(sessionId); this.deliverRest(sessionId) }, ASK_AGAIN_MS).unref?.()
+      }
+      return 'ended'
+    }
+    await removeProcessed(sessionId, there)
+    reportDelivered(sessionId, there, undefined)
+    // After this take has ended (a mid-turn one holds the write gate until then).
+    setTimeout(() => this.deliverRest(sessionId), 0).unref?.()
+    return 'ended'
+  }
+
   private async drainAcpPrompt(session: AcpSession, sessionId: string): Promise<void> {
     const msgs = await markNextProcessing(sessionId)
     if (msgs.length === 0) return
@@ -18500,6 +18534,8 @@ export class SessionRunner {
       const newMsgs = await markProcessing(sessionId, stopFence, { tracked: targetSession.reportsLineLifecycle, midTurn: true })
       if (newMsgs.length === 0) return
       // The rest go back to pending and ride the turn's end (its processNext).
+      const onHost = await this.settledOnHost(sessionId, newMsgs)
+      if (onHost === 'ended') return
       if (await this.parkIfRedeliveryLoop(sessionId, newMsgs)) return
       releaseHeld(sessionId, newMsgs.map((m) => m.id))
       // Into the running CLI, which runs on the stored prompt: a notice only when it needs it (stale-notice.ts).
@@ -18530,7 +18566,7 @@ export class SessionRunner {
       try {
         delivered = await targetSession.writeMessage(combined, {
           uuid, stopFence, markers: newMsgs.map((msg) => ({ message: msg.message, messageId: msg.id })),
-          rows: newMsgs, dedupe: (newMsgs[0].lineTries ?? 1) > 1,
+          rows: newMsgs, dedupe: (newMsgs[0].lineTries ?? 1) > 1 || onHost === 'asked',
           onFate: (f) => { known = f },
           onHeld: () => this.announceHeld(sessionId, newMsgs),
           isStopped: () => targetSession!.stopEpoch !== stops,
@@ -20383,13 +20419,15 @@ export class SessionRunner {
       await unmarkUnwritten(msgs)
       return this.processNextNow(sessionId, mode)
     }
+    const onHost = await this.settledOnHost(sessionId, msgs)
+    if (onHost === 'ended') return
     if (await this.parkIfRedeliveryLoop(sessionId, msgs)) {
       // What went back to pending goes out as the next line, without the parked row.
       this.deliverRest(sessionId)
       return
     }
     releaseHeld(sessionId, msgs.map((m) => m.id))
-    const dedupe = (msgs[0].lineTries ?? 1) > 1
+    const dedupe = (msgs[0].lineTries ?? 1) > 1 || onHost === 'asked'
 
     // A batch held back after this point (promptDecision on a session attached
     // below) undoes only what this delivery set up, not a turn already running.

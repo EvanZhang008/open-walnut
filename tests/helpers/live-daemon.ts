@@ -18,7 +18,9 @@ import type { LiveProcs, Owned } from './live-procs.js'
 /**
  * The Claude CLI a daemon runs for a session: stream-json in and out. A user line gets the reply
  * "The message reached the CLI." (as a live text delta, the assistant line and the result); a line
- * with "ASK:" asks to run a tool instead (a can_use_tool control request). It keeps what it got:
+ * with "ASK:" asks to run a tool instead (a can_use_tool control request), and one with "HOLD:<file>"
+ * keeps its turn running until that file exists (lines that come meanwhile wait, as in Claude Code's
+ * own queue). It keeps what it got:
  * `<sid>.inbox.jsonl` (user lines), `<sid>.ctrl.jsonl` (control requests), `<sid>.resp.jsonl`
  * (answers to its own prompts), `<sid>.exit` (a line with its pid on every way it ends).
  * argv: <sid> <inbox file>.
@@ -57,17 +59,34 @@ process.stdin.on('data', (chunk) => {
     // "ASK:" in a message: the CLI asks to run a tool, as Claude Code does in default mode.
     if (JSON.stringify(msg.message && msg.message.content).includes('ASK:')) {
       out({ type: 'control_request', request_id: 'perm-' + (++asked), request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'ls docs/' } } })
-    } else {
-      const text = 'The message reached the CLI.'
-      // The live delta first, as Claude Code streams it (--include-partial-messages).
-      out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } }, session_id: sid })
-      out({ type: 'assistant', message: { content: [{ type: 'text', text }] } })
-      out({ type: 'result', subtype: 'success', is_error: false, result: text, session_id: sid })
-      // Claude Code says idle after every turn: without it the dev box reads the session as running for good.
-      out({ type: 'system', subtype: 'session_state_changed', state: 'idle' })
+      continue
     }
+    const hold = /HOLD:([^\\s"\\\\]+)/.exec(JSON.stringify(msg.message && msg.message.content))
+    waiting.push(hold ? hold[1] : '')
+    next()
   }
 })
+const waiting = []
+let turn = false
+function next() {
+  if (turn || waiting.length === 0) return
+  const gate = waiting.shift()
+  turn = true
+  out({ type: 'system', subtype: 'session_state_changed', state: 'running' })
+  const end = () => {
+    if (gate && !fs.existsSync(gate)) { setTimeout(end, 50); return }
+    turn = false
+    const text = 'The message reached the CLI.'
+    // The live delta first, as Claude Code streams it (--include-partial-messages).
+    out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } }, session_id: sid })
+    out({ type: 'assistant', message: { content: [{ type: 'text', text }] } })
+    out({ type: 'result', subtype: 'success', is_error: false, result: text, session_id: sid })
+    // Claude Code says idle after every turn: without it the dev box reads the session as running for good.
+    out({ type: 'system', subtype: 'session_state_changed', state: 'idle' })
+    next()
+  }
+  end()
+}
 // Every way it ends leaves a line with its pid: the cleanup fails on a mock that ended without
 // one (a KILL). It ends on the daemon's stop (INT, then TERM) and with its daemon, which holds this
 // stdin open while it runs and is its parent.

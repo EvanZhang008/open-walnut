@@ -31,7 +31,8 @@ import {
   markSendOutcome, readSendOutcome, pruneSendOutcomes, unknownFateMessage, isFinalOutcome, SEND_HORIZON_MS,
   markRelayIntent, clearRelayIntent,
 } from './send-outcomes.js';
-import { directDeliveryGate, macSaysOfSend, resolveDirectIntent, type GatePass } from './send-direct-gate.js';
+import { macCannotTake, macGoneMeanwhile } from './leader/mac-heard.js';
+import { directDeliveryGate, macSaysOfSend, mayPassMac, resolveDirectIntent, type GatePass } from './send-direct-gate.js';
 
 /** Delivery attempts per pass (rows that only wait behind a held one do not count). */
 const FLUSH_ATTEMPTS_MAX = 50;
@@ -180,11 +181,14 @@ export async function flushOnce(onlyHost?: string): Promise<{ sent: number; wait
     // The session's own host takes it now (it runs the session, and the Mac does not answer).
     const { hostForSend } = await import('./session-channel/companion-host-ops.js');
     const viaHost = await hostForSend(op.sessionId);
+    // The Mac has no way to take it: the machine its session runs on does, and nothing waits for the
+    // Mac (send-direct-gate.ts asks that machine whether it has the message already).
+    const passMac = !viaHost && await passesMac(op, pass);
     // What holds the host's other rows (a relay the Mac never answers) is not in this one's way.
     if (!viaHost && heldHosts.has(op.host)) { heldSessions.add(op.sessionId); continue; }
     // The route's own relay of it is still out: never a second one beside it. The host's queue is
     // none: it takes the id once, and the relay went to a Mac asleep.
-    if (!viaHost && relayStillOut(op.messageId)) {
+    if (!viaHost && !passMac && relayStillOut(op.messageId)) {
       heldSessions.add(op.sessionId);
       waitingSoon = true;
       continue;
@@ -263,8 +267,8 @@ export async function flushOnce(onlyHost?: string): Promise<{ sent: number; wait
     }
     // The Mac gave it back and fenced it: only the direct path may deliver it,
     // and a relay of it would be refused there (mobile-relay-ledger.ts).
-    if (prior?.state === 'withdrawn') {
-      const outcome = await deliverBankedDirect(op, file, { freed: true, pass });
+    if (prior?.state === 'withdrawn' || passMac) {
+      const outcome = await deliverBankedDirect(op, file, { freed: prior?.state === 'withdrawn', pass });
       if (outcome === 'delivered') sent++;
       else if (outcome === 'hold-session') { heldSessions.add(op.sessionId); waitingSoon = true; }
       else if (outcome === 'hold-host') { holdHost(op); waitingSoon = true; }
@@ -281,9 +285,11 @@ export async function flushOnce(onlyHost?: string): Promise<{ sent: number; wait
     // dies with this relay out must not deliver the row directly after it restarts.
     try { await markRelayIntent(op.sessionId, op.messageId); }
     catch { holdHost(op); waitingSoon = true; continue; }
+    // Asked before the relay starts: its failure must find a hand waiting for it.
+    const mayPass = await mayPassMac(op.sessionId, op.host);
     let reply: Record<string, unknown>;
     try {
-      reply = await bridgeRequest(op.host, 'session.message', {
+      const relay = bridgeRequest(op.host, 'session.message', {
         sessionId: op.sessionId, message: op.message, messageId: op.messageId, stopFence: op.stopFence ?? null,
         // The thread a Follow up named rides the frame (core/org/thread-follow-up-intent.ts), and the person's mark.
         ...(typeof op.threadId === 'string' ? { threadId: op.threadId, ...followUpWire(op) } : holdWire(op)), ...(op.person === true ? { person: true } : {}),
@@ -293,6 +299,22 @@ export async function flushOnce(onlyHost?: string): Promise<{ sent: number; wait
         ...(op.person === true && rowAcceptedAt(op) ? { sentAt: rowAcceptedAt(op) } : {}),
         ...voiceCutWire(op.sessionId, op.messageId),
       }, RELAY_RPC_TIMEOUT_MS);
+      let settled = false;
+      const raced = mayPass
+        ? await Promise.race([relay.finally(() => { settled = true; }), macGoneMeanwhile(() => settled)]) : await relay;
+      settled = true;
+      if (raced === 'mac-gone') {
+        // The host handed it to a dead link: on to the session's machine, not a wait for the Mac (the route does the same).
+        void relay.catch(() => {});
+        await markRowMaybeRelayed(op);
+        pass.macGone = true;
+        const outcome = await deliverBankedDirect({ ...op, provablyUnsent: undefined }, file, { pass });
+        if (outcome === 'delivered') sent++;
+        else if (outcome === 'hold-session') { heldSessions.add(op.sessionId); waitingSoon = true; }
+        else if (outcome === 'hold-host') { holdHost(op); waitingSoon = true; }
+        continue;
+      }
+      reply = raced;
     } catch (err) {
       holdHost(op);
       if (err instanceof BridgeOfflineError) {
@@ -357,7 +379,7 @@ export async function flushOnce(onlyHost?: string): Promise<{ sent: number; wait
         op = { ...op, macLinkDown: true, hostSilent: undefined };
         await rewriteRow(op);
       }
-      const outcome = await deliverBankedDirect(op, file, { pass });
+      const outcome = await deliverBankedDirect(op, file, { pass, hostHasNoMac: reason.includes('no primary server connected') });
       if (outcome === 'delivered') sent++;
       else if (outcome === 'hold-session') { heldSessions.add(op.sessionId); waitingSoon = true; }
       else if (outcome === 'hold-host') { holdHost(op); waitingSoon = true; }
@@ -391,6 +413,12 @@ export async function flushOnce(onlyHost?: string): Promise<{ sent: number; wait
     sent++;
   }
   return { sent, waitingSoon };
+}
+
+/** The row's session is not the Mac's to deliver to (send-direct-gate.ts mayPassMac), and the Mac has no way to take it. */
+async function passesMac(op: QueuedSessionSend, pass: GatePass): Promise<boolean> {
+  pass.macGone ||= await macCannotTake();
+  return pass.macGone && await mayPassMac(op.sessionId, op.host);
 }
 
 /** A row delivered without the leader, which never saw it: saved for its Threads. */
@@ -489,7 +517,7 @@ async function deliverBankedThroughHost(
  * caller does with the rest of the queue.
  */
 async function deliverBankedDirect(
-  op: QueuedSessionSend, file: string, opts: { freed?: boolean; pass?: GatePass } = {},
+  op: QueuedSessionSend, file: string, opts: { freed?: boolean; pass?: GatePass; hostHasNoMac?: boolean } = {},
 ): Promise<'delivered' | 'dropped' | 'hold-session' | 'hold-host'> {
   const prior = await readSendOutcome(op.sessionId, op.messageId);
   if (prior && isFinalOutcome(prior.state)) {
@@ -509,7 +537,7 @@ async function deliverBankedDirect(
     // A relay of it went out once: the Mac's queue may hold it, and only that
     // queue may deliver it, unless the Mac says it does not hold it. And never
     // ahead of an earlier message of the session still waiting anywhere.
-    const gate = await directDeliveryGate(op, { mayBeOnMac: op.provablyUnsent !== true || prior?.state === 'maybe-relayed', pass: opts.pass });
+    const gate = await directDeliveryGate(op, { mayBeOnMac: op.provablyUnsent !== true || prior?.state === 'maybe-relayed', pass: opts.pass, hostHasNoMac: opts.hostHasNoMac });
     if (gate === 'delivered' || gate === 'removed' || gate === 'stopped') return settleByMac(op, file, gate);
     // 'closed': the host takes the session only through the Mac, so the row stays the relay's.
     if (gate === 'hold' || gate === 'closed') return 'hold-session';

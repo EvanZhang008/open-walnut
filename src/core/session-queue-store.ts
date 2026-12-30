@@ -26,6 +26,11 @@ export interface QueuedMessage {
   message: string;
   status: MessageStatus;
   enqueuedAt: string;
+  /**
+   * A phone message the companion relayed: when it was sent, epoch ms (0: not told). One that waited
+   * may be on the session's host already (providers/taken-on-host.ts).
+   */
+  relayedAt?: number;
   /** When the row was parked (dead-lettered). Set only for status 'parked'. */
   parkedAt?: string;
   /** Why it was parked, shown to the human, e.g. the cwd pre-flight error. */

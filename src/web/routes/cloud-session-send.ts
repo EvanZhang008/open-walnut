@@ -20,7 +20,7 @@ import {
 } from '../../core/sessions/cloud-session-host.js'
 import { inHostTerms } from '../../core/hosts/host-display-name.js'
 import { CloudImageError, type SessionImage } from '../../core/sessions/cloud-images.js'
-import { MAC_PROBE_AFTER_MS } from '../../core/leader/mac-heard.js'
+import { MAC_PROBE_AFTER_MS, macCannotTake, macGoneMeanwhile, type MacSigns } from '../../core/leader/mac-heard.js'
 import { cutToldByLeader, voiceCutWire } from '../../core/sessions/voice-cut.js'
 import type { HostAnswer, OperatedSession } from '../../core/session-channel/companion-host-ops.js'
 import { log } from '../../logging/index.js'
@@ -340,6 +340,22 @@ async function cloudSendOnce(
       pendingImages = []
     }
 
+    const { sendDirectOrHold } = await import('./cloud-send-direct.js')
+    /** To the session's own machine, or held with what it waits on. */
+    const direct = (mac: MacSigns, passedMac = false): Promise<void> => sendDirectOrHold({
+      res, sessionId, host, hostName, hostLabel: projected.hostLabel, text, messageId, stopFence, acceptedAt,
+      answerBy: order.answerBy, cwd: hints.cwd, model: hints.model, holdIt, held, mac, passedMac,
+      ...(threadId ? { threadId } : {}), ...box, ...(person ? { person: true } : {}),
+    })
+    // ── The Mac has no way to take it: straight to the machine the session runs on ──
+    // Where the session runs decides, never which host it is; the Mac is not asked and not waited for.
+    const { mayPassMac } = await import('../../core/send-direct-gate.js')
+    const passesMac = await mayPassMac(sessionId, host)
+    if (passesMac && await macCannotTake()) {
+      await direct({}, true)
+      return
+    }
+
     // ── Durable path (default): session.message relay → the primary's queue ──
     // The primary enqueues into the SAME persistent store web sends use;
     // session-runner owns delivery (FIFO / mid-turn / --resume) and the
@@ -387,9 +403,17 @@ async function cloudSendOnce(
       relayPromise,
       new Promise<'deadline'>((r) => setTimeout(() => r('deadline'), relayWindowMs).unref?.()),
       hostWhileMacSleeps(sessionId, () => settled),
+      ...(passesMac ? [macGoneMeanwhile(() => settled)] : []),
     ])
     settled = true
     if (probeTimer) clearTimeout(probeTimer)
+    if (raced === 'mac-gone') {
+      // It fell asleep, or its link died, with the relay out: the session's machine takes the words now,
+      // and is asked first whether it has them (the outcome on disk says a relay went out).
+      void relayPromise.catch(() => {})
+      await direct({ relayUnanswered: true }, true)
+      return
+    }
     if (raced !== 'deadline' && 'takenBy' in raced) {
       // Out to a Mac asleep: whatever it does with it later, the host's queue holds the id already.
       void relayPromise.catch(() => {})
@@ -544,11 +568,7 @@ async function cloudSendOnce(
       res.status(a.status).json(a.body)
       return
     }
-    const { sendDirectOrHold } = await import('./cloud-send-direct.js')
-    await sendDirectOrHold({
-      res, sessionId, host, hostName, hostLabel: projected.hostLabel, text, messageId, stopFence, acceptedAt,
-      answerBy: order.answerBy, cwd: hints.cwd, model: hints.model, holdIt, held, ...(threadId ? { threadId } : {}), ...box, ...(person ? { person: true } : {}),
-    })
+    await direct({ hostHasNoMac: relayErr.includes('no primary server connected') })
   } catch (err) {
     if (err instanceof CloudImageError) {
       sendError(res, 400, err.code, inHostTerms(err.message, host, projected.hostLabel))

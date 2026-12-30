@@ -24,6 +24,7 @@
 
 import { log } from '../logging/index.js';
 import { markSendOutcome, readSendOutcome } from './send-outcomes.js';
+import type { MacSigns } from './leader/mac-heard.js';
 import { confirmSessionRelays, unconfirmedSessionRelays } from './send-relay-index.js';
 
 /** Asking the Mac whether its queue holds a message (one control relay over the Mac's own bridge). */
@@ -210,8 +211,22 @@ export async function directPathShut(host: string, sessionId: string, timeoutMs 
  */
 export type DirectGate = 'go' | 'hold' | 'closed' | 'host-silent' | 'delivered' | 'removed' | 'stopped';
 
+/**
+ * May a send of this session pass the Mac by (leader/mac-heard.ts macCannotTake)? Where the session
+ * runs decides: on another machine than the Mac. Two kinds keep their own road: a session under its
+ * host's own Walnut server (its words go into that server's queue), and one of an engine other than
+ * Claude Code, which only the Mac can start or write to on such a host.
+ */
+export async function mayPassMac(sessionId: string, host: string): Promise<boolean> {
+  if (host === '__local__') return false;
+  const { hostJudgedAlias } = await import('./session-channel/host-judged-direct.js');
+  if (await hostJudgedAlias(sessionId)) return false;
+  const { readSessionProjection } = await import('./session-projection.js');
+  return !(await readSessionProjection())?.sessions.find((s) => s.id === sessionId)?.engine;
+}
+
 /** What one sweep pass learned about the Mac, shared by its rows. */
-export interface GatePass { macUnreachable: boolean }
+export interface GatePass { macUnreachable: boolean; macGone?: boolean }
 
 /**
  * May this message start a direct delivery now? `mayBeOnMac`: a relay carried
@@ -221,10 +236,12 @@ export interface GatePass { macUnreachable: boolean }
  * may deliver it, and it is never relayed again (the Mac fenced it). So a
  * session whose host refuses the direct path is 'closed' before the Mac is
  * asked: it stays the relay's (directPathShut).
+ * A Mac with no way to take the message (leader/mac-heard.ts macCannotTake) is never asked and never
+ * waited for: only the session's own host decides. `MacSigns`: what this very send showed of the Mac.
  */
 export async function directDeliveryGate(
   op: { opId?: string; host: string; sessionId: string; messageId: string },
-  opts: { mayBeOnMac: boolean; budgetMs?: number; pass?: GatePass },
+  opts: { mayBeOnMac: boolean; budgetMs?: number; pass?: GatePass } & MacSigns,
 ): Promise<DirectGate> {
   const end = Date.now() + (opts.budgetMs ?? WITHDRAW_TIMEOUT_MS + MARKER_READ_TIMEOUT_MS);
   // Before the Mac is asked to give the message back: a message it fenced can
@@ -253,8 +270,23 @@ export async function directDeliveryGate(
     });
     return path.shut ? 'closed' : 'host-silent';
   }
+  // No way for the Mac to take it: the session's own host says whether it has this message already
+  // (the Mac may have delivered it before it went), and nothing waits for the Mac. The Mac asks the
+  // same host before it hands on a copy it still holds (sessions/taken-on-host.ts), so it runs once.
+  const { macCannotTake } = await import('./leader/mac-heard.js');
+  if (await macCannotTake(opts)) {
+    if (!opts.mayBeOnMac) return 'go';
+    const lookup = await deliveryMarkersOnHost(op.host, op.sessionId, [op.messageId], Math.max(500, end - Date.now()));
+    if (!lookup) return 'host-silent';
+    if (!lookup.found.has(op.messageId)) return 'go';
+    log.session.info('send-queue: the host has this message already; not sent again', { opId: op.opId, sessionId: op.sessionId, host: op.host, messageId: op.messageId });
+    return 'delivered';
+  }
   // A Mac that did not answer once this pass is not asked again for every row.
-  const verdict = opts.pass?.macUnreachable ? 'unreachable' : await askMacToWithdraw(op, Math.min(WITHDRAW_TIMEOUT_MS, end - Date.now()));
+  // Nor is one with no link to this companion while the host says it has none to it either: no answer can come.
+  const { macNow } = await import('./leader/mac-heard.js');
+  const noRoad = opts.hostHasNoMac === true && await macNow() === 'unlinked';
+  const verdict = opts.pass?.macUnreachable || noRoad ? 'unreachable' : await askMacToWithdraw(op, Math.min(WITHDRAW_TIMEOUT_MS, end - Date.now()));
   if (verdict === 'unreachable' && opts.pass) opts.pass.macUnreachable = true;
   if (verdict === 'delivered' || verdict === 'removed' || verdict === 'stopped' || verdict === 'hold') return verdict;
   if (verdict === 'free') {

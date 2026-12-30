@@ -39,14 +39,30 @@ let primaryPort = 0
 let sid = ''
 let cliPid = 0
 /** The companion's env, read at each of its boots: '0' is the shape of before (a program of its own). */
-const boxEnv: Record<string, string> = { WALNUT_IN_PROCESS_DAEMON: '0' }
+const boxEnv: Record<string, string> = {
+  WALNUT_IN_PROCESS_DAEMON: '0',
+  // A line that lands mid-turn waits and runs next, as in the real CLI (the stand-in drops it otherwise).
+  MOCK_CLAUDE_QUEUE_MIDTURN: '1',
+}
 
-// The companion's fixed address. While the Mac is away nothing gets through.
+// The companion's fixed address. While the Mac is away nothing of the Mac's gets through; the box's own
+// session runtime dials the same address, and its link stays up, as on a real companion. What a
+// connection opens with says whose it is: the Mac's carry one of its two credentials.
 const sockets = new Set<net.Socket>()
 let proxy: net.Server | null = null
 let macAway = false
 function macLeaves(): void { macAway = true; for (const s of sockets) s.destroy(); sockets.clear() }
-function macReturns(): void { macAway = false }
+function macReturns(): void { macAway = false; for (const s of sockets) s.resume() }
+/** Its links still look up, and nothing gets through them: how a Mac that lost its network is seen from here. */
+function macFallsSilent(): void { macAway = true; for (const s of sockets) s.pause() }
+
+/** The phone on the companion. */
+const phone = (p: string, init: RequestInit = {}) => fetch(`http://127.0.0.1:${replica.port}${p}`, {
+  ...init, headers: { authorization: `Bearer ${replica.tokens.phone}`, 'content-type': 'application/json' },
+})
+const phoneSends = (id: string, text: string) => phone(`/api/v1/sessions/${sid}/messages`, { method: 'POST', body: JSON.stringify({ messageId: id, text: `snapshot-clean-turn:${text}` }) })
+/** Where each answer stands in the session's stream, every time it is there. */
+const answersOf = (text: string): number[] => [...stream().matchAll(new RegExp(`"result":"${text}"`, 'g'))].map((m) => m.index)
 
 const api = (p: string, init?: RequestInit) => fetch(`http://127.0.0.1:${primaryPort}${p}`, init)
 const post = (p: string, body: unknown) => api(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
@@ -105,12 +121,18 @@ beforeAll(async () => {
   base = await fsp.mkdtemp(path.join(os.tmpdir(), 'walnut-cloudbox-one-'))
   replica = await startCloudBoxReplica(base, undefined, { env: boxEnv })
   proxy = net.createServer((client) => {
-    if (macAway) { client.destroy(); return }
-    const up = net.connect(replica.port, '127.0.0.1')
-    sockets.add(client); sockets.add(up)
-    client.pipe(up); up.pipe(client)
-    const end = () => { client.destroy(); up.destroy(); sockets.delete(client); sockets.delete(up) }
-    for (const s of [client, up]) { s.on('error', end); s.on('close', end) }
+    client.on('error', () => client.destroy())
+    client.once('data', (opening) => {
+      client.pause()
+      const ofMac = [replica.tokens.mac, replica.tokens.primaryMachine].some((t) => opening.includes(t))
+      if (ofMac && macAway) { client.destroy(); return }
+      const up = net.connect(replica.port, '127.0.0.1')
+      if (ofMac) { sockets.add(client); sockets.add(up) }
+      up.write(opening)
+      client.pipe(up); up.pipe(client)
+      const end = () => { client.destroy(); up.destroy(); sockets.delete(client); sockets.delete(up) }
+      for (const s of [client, up]) { s.on('error', end); s.on('close', end) }
+    })
   })
   await new Promise<void>((r) => proxy!.listen(0, '127.0.0.1', r))
   await fsp.mkdir(path.dirname(TASKS_FILE), { recursive: true })
@@ -124,7 +146,8 @@ beforeAll(async () => {
 afterAll(async () => {
   try { await stopServer() } catch { /* already down */ }
   macLeaves()
-  await new Promise<void>((r) => (proxy ? proxy.close(() => r()) : r()))
+  proxy?.close()
+  // The box's own link is still up: it ends with the box, so nothing waits for the proxy before that.
   await replica?.stop()
   isolation?.restore()
 }, 60_000)
@@ -171,6 +194,30 @@ describe('the companion runs one Walnut server', () => {
     macReturns()
     await turnOnSameCli('after-a-restart')
   }, 300_000)
+
+  for (const [how, goes] of [['gone', macLeaves], ['silent on links that still look up', macFallsSilent]] as const) {
+    it(`the Mac ${how}: the phone's words reach the session in the server itself, once, in order, and the Mac adds no copy`, async () => {
+      await waitFor(async () => (await phone(`/api/v1/sessions/${sid}`)).status === 200, 120_000, 'the phone to see the session')
+      const tag = how.slice(0, 4)
+      await waitFor(async () => {
+        const { bridgeHosts } = await (await phone('/api/v1/status')).json() as { bridgeHosts?: Array<{ hostAlias: string }> }
+        return bridgeHosts?.some((b) => b.hostAlias === CLOUD_BOX_HOST_ALIAS)
+      }, 60_000, 'the box\'s own link to its server')
+      goes()
+      for (const n of [1, 2]) {
+        const r = await phoneSends(`qm-mobile-one-${tag}-${n}`, `phone-${tag}-${n}`)
+        expect(r.status, await r.text()).toBe(202)
+      }
+      await waitFor(() => answersOf(`phone-${tag}-2`).length > 0, 45_000, 'both answers with the Mac away')
+      await expectOneService()
+      macReturns()
+      await turnOnSameCli(`after-${tag}`)
+      await new Promise((done) => setTimeout(done, 15_000))
+      const [first, second] = [answersOf(`phone-${tag}-1`), answersOf(`phone-${tag}-2`)]
+      expect([first.length, second.length]).toEqual([1, 1])
+      expect(first[0]).toBeLessThan(second[0]!)
+    }, 400_000)
+  }
 
   it('put back to the build before: the program takes the dir again, on the same CLI', async () => {
     boxEnv.WALNUT_IN_PROCESS_DAEMON = '0'

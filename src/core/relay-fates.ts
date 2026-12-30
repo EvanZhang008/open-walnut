@@ -213,3 +213,28 @@ export function withdrawIn(s: FateStore, sessionId: string, id: string, now = Da
   setFate(s, id, 'fenced', now);
   return 'not-received';
 }
+
+/**
+ * When a relayed row now being handed out was sent (QueuedMessage.relayedAt), until its session's host
+ * was asked about it (providers/taken-on-host.ts). The row itself loses the field in the write that
+ * hands it out: once this server may have written the line, a delivery marker on the host can be its
+ * own, which proves nothing (providers/line-fate-core.ts), so a redelivery never asks. A row given back
+ * unwritten and unasked gets it back (session-queue-lines.ts unmarkUnwritten).
+ */
+const handedOut = new Map<string, number>();
+
+export function noteRelayedHandOut(rows: ReadonlyArray<{ id: string; relayedAt?: number }>): void {
+  for (const row of rows) {
+    if (row.relayedAt === undefined) continue;
+    handedOut.set(row.id, row.relayedAt);
+    delete (row as { relayedAt?: number }).relayedAt;
+  }
+}
+
+export function relayedAtOf(id: string): number | undefined {
+  return handedOut.get(id);
+}
+
+export function forgetRelayedHandOut(ids: readonly string[]): void {
+  for (const id of ids) handedOut.delete(id);
+}
