@@ -134,13 +134,14 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       await got!.commit({ told: true })
       return threadHintText(got!.hint)
     }
-    expect(await told('What does larch cost?', 'key-1')).toContain(` ${endedAskWords(Q)}`)
+    const named = `"${Q}" (${(await asks())[0]!.askId})`
+    expect(await told('What does larch cost?', 'key-1')).toContain(` ${endedAskWords(named)}`)
     const next = await told('and oak?', 'key-2')
     expect(next).not.toContain('It ended the decision')
     expect(next).not.toContain(Q)
-    // Beside the words his reply to a waiting decision always brought, only the question, on that one message.
+    // Beside the words his reply to a waiting decision always brought, only the question with its id and that he chose none, on that one message.
     expect(Buffer.byteLength(` ${ENDED_ASK_WORDS}`)).toBeLessThanOrEqual(444)
-    expect(Buffer.byteLength(` ${endedAskWords(Q)}`)).toBeLessThanOrEqual(444 + 3 + Buffer.byteLength(Q))
+    expect(Buffer.byteLength(` ${endedAskWords(named)}`)).toBeLessThanOrEqual(444 + 20 + Buffer.byteLength(named))
   })
 
   describe('that note names the question his words ended', () => {
@@ -150,31 +151,35 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       const got = await prepareThreadCapture({ task, message: text, inChat: true, threadId: ID, key: `named-${++k}`, sid: SID, ...more }) as Raw
       return { said: threadHintText(got.hint) as string, q: got.hint.endedQuestion as string | undefined }
     }
+    /** An id in brackets, a space and the full stop after it. */
+    const ID_BYTES = 40
     const LONG = 'Shall I plant the larch hedge along the north wall this week, before the frost comes, or wait for the spring rain?'
     const ZH = '\u82b1\u56ed\u5317\u9762\u7684\u7bf1\u7b06\u662f\u73b0\u5728\u5c31\u79cd\u843d\u53f6\u677e\uff0c\u8fd8\u662f\u7b49\u5230\u6625\u5929\u4e0b\u8fc7\u96e8\u4ee5\u540e\u518d\u79cd\u6a61\u6811\uff1f\u6211\u5efa\u8bae\u73b0\u5728\u79cd\uff0c\u571f\u8fd8\u6ca1\u6709\u51bb\u4e0a\u3002'
 
     it('cut at a word, in English and in Chinese, within its bytes', async () => {
       await ask(LONG)
       const en = await note('What does it cost?')
-      expect(en.said).toContain('It ended the decision that waited there: "Shall I plant the larch hedge along the north wall this week, before the frost\u2026" Answer each thing he says first.')
-      expect(Buffer.byteLength(endedAskWords(en.q)) - Buffer.byteLength(ENDED_ASK_WORDS)).toBeLessThanOrEqual(3 + 82)
+      expect(en.said).toContain('It ended the decision that waited there, no option chosen: "Shall I plant the larch hedge along the north wall this week, before the frost\u2026" (')
+      expect(en.said).toContain(`(${(await asks())[0]!.askId}). Answer each thing he says first.`)
+      expect(Buffer.byteLength(endedAskWords(en.q)) - Buffer.byteLength(ENDED_ASK_WORDS)).toBeLessThanOrEqual(20 + 2 + 82 + ID_BYTES)
       await put([card(ID, 1, 'Raised bed')]); await ask(ZH)
       const zh = await note('What does it cost?')
-      expect([ZH.startsWith(zh.q!.slice(0, -1)), [...zh.q!].length > 35]).toEqual([true, true])
-      expect(Buffer.byteLength(endedAskWords(zh.q)) - Buffer.byteLength(ENDED_ASK_WORDS)).toBeLessThanOrEqual(3 + 122)
+      const said = /^"(.*)\u2026" \(/.exec(zh.q!)![1]!
+      expect([ZH.startsWith(said), [...said].length > 35]).toEqual([true, true])
+      expect(Buffer.byteLength(endedAskWords(zh.q)) - Buffer.byteLength(ENDED_ASK_WORDS)).toBeLessThanOrEqual(20 + 2 + 122 + ID_BYTES)
     })
 
     it('one left open by a plain reply, and of two the one whose field he wrote in', async () => {
       await ask(); await node({ state: 'answered', done: true, reply: 'The soil came today.' })
-      expect((await note('What does larch cost?')).q).toBe(Q)
+      expect((await note('What does larch cost?')).q).toBe(`"${Q}" (${(await asks())[0]!.askId})`)
       await put([card(ID, 1, 'Raised bed'), card(TWO, 2, 'Compost bin')])
       const BIN = 'Where does the compost bin go?'
       await ask(); await ask(BIN, TWO, ['By the shed', 'Behind the hedge'])
       await mergeThread(N, TWO, ID, 'human', { sameDecision: true } as never)
       await node({ state: 'answered', done: true, reply: 'The path is swept.' })
-      const on = heads(await thread()).flatMap((m) => (validReplies(m.replies) as Raw[]).filter((r) => r.kind === 'ask' && !r.acted).map((r) => ({ q: r.ask, box: { re: m.id, replies: [r.name] } })))
+      const on = heads(await thread()).flatMap((m) => (validReplies(m.replies) as Raw[]).filter((r) => r.kind === 'ask' && !r.acted).map((r) => ({ q: r.ask, id: r.askId, box: { re: m.id, replies: [r.name] } })))
       expect(on.map((x) => x.q).sort()).toEqual([Q, BIN].sort())
-      for (const { q, box } of on) expect((await note('What does it cost?', { box })).q).toBe(q)
+      for (const { q, id, box } of on) expect((await note('What does it cost?', { box })).q).toBe(`"${q}" (${id})`)
     })
 
     it('a code in the question is masked, as in the title beside it; a question of nothing else is not named', async () => {
@@ -193,8 +198,9 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
 
     it('a task that keeps no Threads is told the same, and with no question known the words are as before', () => {
       const base = { threadId: ID, title: 'Raised bed', created: false, followUp: true, duplicate: false, open: [], closed: [], endedAsk: true as const, endedOnly: true as const }
-      expect(threadHintText({ ...base, endedQuestion: Q })).toBe(endedQuestionWords(Q))
-      expect(endedQuestionWords(Q)).toMatch(/^His words ended the question you had waiting on him: "Larch or oak for the raised bed\?" Answer each thing he says first\./)
+      const named = `"${Q}" (ask-larch1)`
+      expect(threadHintText({ ...base, endedQuestion: named })).toBe(endedQuestionWords(named))
+      expect(endedQuestionWords(named)).toMatch(/^His words ended the question you had waiting on him, no option chosen: "Larch or oak for the raised bed\?" \(ask-larch1\)\. Answer each thing he says first\./)
       expect(threadHintText(base)).toBe(ENDED_QUESTION_WORDS)
       expect(ENDED_ASK_WORDS).toMatch(/^It ended the decision that waited there\. Answer each thing/)
     })

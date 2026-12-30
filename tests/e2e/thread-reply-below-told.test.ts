@@ -20,6 +20,7 @@ import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+import { recordTold } from '../helpers/session-told.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-reply-below-told'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
@@ -47,6 +48,8 @@ const CHILD_SID = '55555555-5555-6666-7777-0000000be002'
 const CARD = 'th-be0e0001'
 const DECISION = 'th-be0e0002'
 const OLDER = 'tm-be0e0002'
+const TWO_WAIT = 'th-be0e0004'
+const TWO_ASKED = 'tm-be0e0004'
 const WORDS = 'Use the long ladder from the shed for the tall trees, and ask someone to hold it.'
 let base = ''
 let leadId = ''
@@ -63,6 +66,12 @@ const childThreads = (): OrgThread[] => [
       { id: OLDER, at: ago(50), text: 'Do the pears need it too?', via: 'chat', readsNothing: true, answer: { text: 'Only the old one.', at: OLDER_AT, part: true } },
       { id: 'tm-be0e0003', at: ago(40), text: 'Which shears?', via: 'chat', readsNothing: true, answer: { text: 'The long ones.', at: ago(35), part: true } },
     ] },
+  // Two decisions of one Request wait: one kept open, and the one the card asks now.
+  { id: TWO_WAIT, title: 'The new bed', titled: true, tno: 3, nextN: 4, state: 'needs', needsAt: ago(8), ask: 'Lime or no lime?', askId: 'ask-be0e0004', options: [{ id: 'o1', label: 'Lime' }, { id: 'o2', label: 'No lime' }], reply: 'The soil is sour.', replyAt: ago(8), createdAt: ago(30), updatedAt: ago(8), by: 'task:child',
+    messages: [{ id: TWO_ASKED, at: ago(30), text: 'What does the new bed need?', asks: 'The new bed', via: 'chat', req: 7, round: 'A', n: 1, replies: [
+      { id: 'rp-0000be0e0041', name: 'A1', n: 2, at: ago(12), filedAt: ago(12), kind: 'ask', from: 'ask', text: 'It can be deep or flat.', ask: 'Deep or flat?', askId: 'ask-be0e0003', options: ['Deep', 'Flat'], undecided: true, keptOpen: ago(8), placed: true },
+      { id: 'rp-0000be0e0042', name: 'A2', n: 3, at: ago(8), filedAt: ago(8), kind: 'ask', from: 'ask', text: 'The soil is sour.', ask: 'Lime or no lime?', askId: 'ask-be0e0004', options: ['Lime', 'No lime'], placed: true },
+    ] }] },
 ] as OrgThread[]
 
 beforeAll(async () => {
@@ -149,6 +158,21 @@ describe('his reply under a child\'s card, typed in the lead\'s Threads', () => 
     expect(card.messages.find((m) => m.text === words)).toMatchObject({ re: OLDER, replyTo: { thread: DECISION, id: shears.id } })
     // The decision that waited in that Request is behind him by his words (2026-12-28), and its task hears so: it answers him, and asks again if it still must.
     expect([card.state, !!card.messages[1]!.readAt]).toEqual(['working', true])
-    await expect.poll(async () => (await getQueue(CHILD_SID)).map((m) => m.message).find((m) => m.includes(words)) ?? '', { timeout: 15_000 }).toContain('It ended the decision that waited there: "Saturday or Sunday?"')
+    await expect.poll(async () => (await getQueue(CHILD_SID)).map((m) => m.message).find((m) => m.includes(words)) ?? '', { timeout: 15_000 }).toContain('It ended the decision that waited there, no option chosen: "Saturday or Sunday?" (')
+  })
+
+  it('one line of his where two decisions of the Request wait ends both, picks neither, and the task is told both by question and id', async () => {
+    const words = 'Tell me first what grew there last year.', log = recordTold()
+    const res = await fetch(`${base}/api/v1/tasks/${leadId}/threads`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: words, thread: TWO_WAIT, owner: childId, key: 'pr-be0e0004', threadRe: TWO_ASKED }),
+    })
+    expect(res.status, await res.clone().text()).toBeLessThan(300)
+    const card = (await readThreads(childId)).threads.find((t) => t.id === TWO_WAIT)!, asked = card.messages[0]!.replies!.filter((r) => r.kind === 'ask')
+    expect(asked.map((r) => [r.askId, r.acted?.how, r.acted?.pick])).toEqual([['ask-be0e0003', 'reply', undefined], ['ask-be0e0004', 'reply', undefined]])
+    const note = async () => (await log.told(CHILD_SID, (m) => m.includes(words)))[0] ?? ''
+    await expect.poll(note, { timeout: 15_000 }).toContain('no option chosen: ')
+    for (const one of ['"Deep or flat?" (ask-be0e0003)', '"Lime or no lime?" (ask-be0e0004)']) expect(await note()).toContain(one)
+    log.stop()
   })
 })

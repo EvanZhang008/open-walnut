@@ -293,6 +293,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/thread-status5.ts#askEnd': { how: 'own', why: 'whether a message of his on the card names that question of it: he answered it' },
   'src/core/org/thread-requests-write.ts#keepDecisions': { how: 'own', why: 'the message of the card that keeps the task\'s question its place names, which his words answer' },
   'src/core/org/thread-requests-replies.ts#lastSaysAll': { how: 'own', why: 'words kept behind the card\'s own decision name it as what they stood under' },
+  'src/core/org/thread-capture.ts#namedAsk': { how: 'own', why: 'the agent is told which decisions of the card his words ended, by their own ids' },
   'src/core/org/thread-requests-replies.ts#onlyAsks': { how: 'own', why: 'the card puts the very question it asks again, with words under it' },
   'src/core/org/held-marks.ts#openedForAsk': { how: 'own', why: 'the first reply under the card\'s own first post is the question the card was opened for' },
   'src/core/org/thread-message-numbers.ts#carryFirstPosts': { how: 'own', why: 'a merged card\'s first post keeps the id of the question it put' },

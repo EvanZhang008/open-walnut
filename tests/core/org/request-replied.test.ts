@@ -331,7 +331,7 @@ describe.each([['files', false], ['the database', true]] as const)('his words in
       const plan = (await prepareThreadCapture({ task: { id: N, threads_on: true }, message: 'Take the smaller one', inChat: true, threadId: T, press: NAMED.press } as never))!
       await plan.commit({ told: true })
       const t = await card()
-      expect(plan.hint).toMatchObject({ endedQuestion: ASK.ask })
+      expect(plan.hint).toMatchObject({ endedQuestion: `"${ASK.ask}" (${ASK.askId})` })
       expect(acts(t)).toEqual({ 11: 'reply', 12: 'unread', 33: 'reply' })
     })
     // A result under the two questions, which his card had drawn or had not.

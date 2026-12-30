@@ -202,10 +202,10 @@ describe.each([['files', false], ['the database', true]] as const)('a decision o
   })
 
   it('its session reads which question closed and that no reply is due, and nothing that says to answer it', async () => {
-    const id = await ask(), task = (await getTask(N))!
+    const id = await ask(), task = (await getTask(N))!, { askId } = (await read(id)) as { askId?: string }
     const c = await prepareThreadCapture({ task, message: DECISION_ACK_TEXT, inChat: true, threadId: id, ...(await names(id)) } as never)
     const hint = threadHintText(c!.hint)
-    expect(hint).toContain(`It closed "${Q}" without a choice. It needs no reply`)
+    expect(hint).toContain(`It closed "${Q}" (${askId}) without a choice. It needs no reply`)
     expect(hint).not.toMatch(/Answer each thing|pressed|<walnut-card/)
     // Nor is it kept as a message of his that waits for an answer.
     expect(await prepareUserAskCapture({ task, message: DECISION_ACK_TEXT, inChat: true })).toBeNull()

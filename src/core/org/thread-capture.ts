@@ -10,6 +10,7 @@
  * not a slash command, not a letter answered by a choice alone (that answers the node's own
  * question).
  */
+import type { ThreadReply } from './thread-requests.js';
 import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
 import { walnutLetterLanguage } from '../human-inbox/walnut-letters/languages.js';
@@ -85,7 +86,7 @@ export interface ThreadHintState {
   acked?: true;
   /** That question was over before the press came (he answered it on another screen meanwhile): it closed nothing. */
   ackedLate?: true;
-  /** The question they ended, on one line (endedQuestionOf). Absent: it is not known which. */
+  /** Each question they ended, in quotes and with its id, on one line (endedQuestionOf). Absent: it is not known which. */
   endedQuestion?: string;
   /** Only that is told: the task keeps no Threads, so where his words were filed means nothing to it (askThreadCapture). */
   endedOnly?: true;
@@ -373,7 +374,7 @@ export async function prepareThreadCapture(input: {
     ...(planned.created && planned.thread.chatOnly ? { chatNote: true } : {}),
     ...(waits ? { waits: waits.id } : {}),
     ...(about ? { box: about } : {}),
-    ...(isDecisionAck(m.text) ? { acked: true as const, ...(closesNothing(boxThread, m, planned.duplicate) ? { ackedLate: true as const } : {}), ...ackedQuestionOf(boxThread, m) } : itsAsks.length ? { endedAsk: true as const, ...endedQuestions(itsAsks.map((r) => r.ask ?? r.text)) } : answerBeforeAskNow() && planned.thread.state !== 'needs' && (planned.message.chose || asksThere(boxThread) || endsUndecided(boxThread, planned.message) || endsAskThread(boxThread, words.text, !!input.box, input.press)) && !answersAnother && !planned.message.picked ? { endedAsk: true as const, ...endedQuestionOf(boxThread, planned.message) } : {}),
+    ...(isDecisionAck(m.text) ? { acked: true as const, ...(closesNothing(boxThread, m, planned.duplicate) ? { ackedLate: true as const } : {}), ...ackedQuestionOf(boxThread, m) } : itsAsks.length ? { endedAsk: true as const, ...endedQuestions(itsAsks.map(namedAsk)) } : answerBeforeAskNow() && planned.thread.state !== 'needs' && (planned.message.chose || asksThere(boxThread) || endsUndecided(boxThread, planned.message) || endsAskThread(boxThread, words.text, !!input.box, input.press)) && !answersAnother && !planned.message.picked ? { endedAsk: true as const, ...endedQuestionOf(boxThread, planned.message) } : {}),
     ...(pressed ? { pressed } : {}),
     ...(branched ? { branchedOut: { id: branched.id, title: branched.title } } : {}),
   };
@@ -425,8 +426,8 @@ function windowMs(name: string, fallback: number): number {
  * (2026-12-24). Told only "ask again only if one is still needed", the models answered and stopped.
  */
 const ENDED_ASK_RULE = 'Answer each thing he says first. If the matter still waits on him then (a question, "let me understand first", "not yet"), end that same reply with the decision asked again, fitted to his words: else the card reads finished and nobody raises it again. If his words settled or dropped it, ask nothing. The question back with no answer reads as his words being ignored. Only what he said yes to is a yes.';
-/** `question`: the one they ended, so the agent asks that one again and no other (2026-12-27: it was told only that one had ended). */
-const endedWords = (what: string, question?: string): string => `${what}${question ? `: "${question}"` : '.'} ${ENDED_ASK_RULE}`;
+/** `question`: each one they ended, in quotes with its id, so the agent asks that one again and no other, and never takes his words for a choice. */
+const endedWords = (what: string, question?: string): string => `${what}${question ? `, no option chosen: ${question}.` : '.'} ${ENDED_ASK_RULE}`;
 export const endedAskWords = (question?: string): string => endedWords('It ended the decision that waited there', question);
 export const ENDED_ASK_WORDS = endedAskWords();
 /** The same to a task that keeps no Threads: his words are on the question it asked him. */
@@ -438,18 +439,21 @@ export const ENDED_QUESTION_MAX = 80;
 /** The question his message ended on `t`, for the note: a code or password in it is masked as in the title beside it, and one of nothing else, or a card with only a title, names none. Pure. */
 function endedQuestionOf(t: OrgThread, m: Pick<ThreadMessage, 're' | 'reReplies'> = {}): Pick<ThreadHintState, 'endedQuestion'> {
   const w = endedWait(t, m);
-  return w && (w.r || w.kind === 'report' || t.ask?.trim()) ? endedQuestions([w.ask]) : {};
+  return w && (w.r || w.kind === 'report' || t.ask?.trim()) ? endedQuestions([w]) : {};
 }
 /** The same for each of `asks`, one after the other. */
-function endedQuestions(asks: readonly string[]): Pick<ThreadHintState, 'endedQuestion'> {
-  const each = asks.map((x) => withoutCredentials(x)).filter((x) => !nothingLeft(x)).map((x) => cutToWidth(x.replace(/"/g, "'"), ENDED_QUESTION_MAX));
-  return each.length ? { endedQuestion: each.join('" and "') } : {};
+function endedQuestions(asks: ReadonlyArray<{ ask: string; id?: string }>): Pick<ThreadHintState, 'endedQuestion'> {
+  const each = asks.map((x) => ({ ...x, ask: withoutCredentials(x.ask) })).filter((x) => !nothingLeft(x.ask))
+    .map((x) => `"${cutToWidth(x.ask.replace(/"/g, "'"), ENDED_QUESTION_MAX)}"${x.id ? ` (${x.id})` : ''}`);
+  return each.length ? { endedQuestion: each.join(' and ') } : {};
 }
+/** A decision of a card as that names it. */
+const namedAsk = (r: ThreadReply): { ask: string; id?: string } => ({ ask: r.ask ?? r.text, ...(r.askId ? { id: r.askId } : {}) });
 
 /** The question his Acknowledge `m` closed on `t`: the one his press named, the one of the box it stood in, else the card's own. */
 function ackedQuestionOf(t: OrgThread, m: ThreadMessage): Pick<ThreadHintState, 'endedQuestion'> {
   const id = answeredAsk(m), at = id ? pressedQuestion(t, m.text, { ask: id }) : undefined;
-  return at?.ask ? endedQuestions([at.ask]) : endedQuestionOf(t, m);
+  return at?.ask ? endedQuestions([{ ask: at.ask, ...(at.id ? { id: at.id } : {}) }]) : endedQuestionOf(t, m);
 }
 /** His Acknowledge `m` named a question of `t` that was over before it came. `filed`: `t` holds it already, so what it ended says. A letter answered before takes none (letter-ops.ts). */
 function closesNothing(t: OrgThread, m: ThreadMessage, filed: boolean): boolean {
@@ -462,13 +466,13 @@ function closesNothing(t: OrgThread, m: ThreadMessage, filed: boolean): boolean 
   return !!id && !stillAsks(t, id) && pressedQuestion(t, m.text, { ask: id })?.waits === false;
 }
 /** What the node reads beside his Acknowledge, whose own words say that it approves nothing: which question it closed, and that no reply is due. */
-const ackedWords = (question?: string, late?: boolean): string => late ? `It closed nothing: ${question ? `"${question}"` : 'that question'} was over before it came, and what he answered there stands. It needs no reply.` : `It closed ${question ? `"${question}"` : 'the question that waited there'} without a choice. It needs no reply: go on with what does not need that answer.`;
+const ackedWords = (question?: string, late?: boolean): string => late ? `It closed nothing: ${question ? question : 'that question'} was over before it came, and what he answered there stands. It needs no reply.` : `It closed ${question ? question : 'the question that waited there'} without a choice. It needs no reply: go on with what does not need that answer.`;
 
 /** What his words `m` ended on the card `t`, for a message told beside the first one (thread-reply.ts), whose note says its own; '' when they ended none or picked an option. */
 export function endedByWords(t: OrgThread, m: ThreadMessage): string {
   const asks = answeredAll(t, m).filter((r) => !pickedIn(r, m));
-  if (isDecisionAck(m.text)) return ackedWords(endedQuestions(asks.map((r) => r.ask ?? r.text)).endedQuestion ?? ackedQuestionOf(t, m).endedQuestion, closesNothing(t, m, true));
-  return asks.length ? endedAskWords(endedQuestions(asks.map((r) => r.ask ?? r.text)).endedQuestion) : '';
+  if (isDecisionAck(m.text)) return ackedWords(endedQuestions(asks.map(namedAsk)).endedQuestion ?? ackedQuestionOf(t, m).endedQuestion, closesNothing(t, m, true));
+  return asks.length ? endedAskWords(endedQuestions(asks.map(namedAsk)).endedQuestion) : '';
 }
 
 /**
