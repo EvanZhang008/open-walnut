@@ -2101,9 +2101,10 @@ export interface Config {
   hosts_found?: {
     /** When Walnut started asking (ISO time). */
     asking_since?: string;
-    /** Every host there when `new_hosts_keep_no_notes` was turned on: they keep the copies they had. A row
-     *  of another name that says nothing keeps none (core/hosts/new-host-keep.ts). Gone with the experiment. */
-    kept_as_before?: string[];
+    /** Where every host connected when `new_hosts_keep_no_notes` was turned on: those machines keep the copies
+     *  they had, and what a row of any other machine leaves unsaid is off (core/hosts/new-host-keep.ts).
+     *  Gone with the experiment. */
+    kept_as_before?: Array<{ hostname?: string; port?: number; user?: string; endpoint?: string }>;
   };
   /** First-run setup (core/first-run.ts): written once, into the config.yaml a fresh
    *  install creates. A config without it (every install from before) is never asked. */

@@ -37,6 +37,7 @@ import path from 'node:path'
 import YAML from 'yaml'
 import { writeAtomic } from './home-paths.js'
 import { normalizeTag } from '../../hosts/capabilities.js'
+import { addressOf } from '../../hosts/new-host-keep.js'
 import { netHostname } from '../../net/net-rows.js'
 import { oldMachineRow } from './old-machine-rows.js'
 import { DOOR_TRANSPORT, doorHostname, reachedOnlyThroughDoor } from '../../hosts/link.js'
@@ -203,7 +204,7 @@ function moveConfig(home: string, o: MachineFactsInput, kept: { localCaps: strin
       changed = true
       // It led until now, so it holds everything already: no new machine that keeps no copy (hosts/new-host-keep.ts).
       const kept = doc.getIn(['hosts_found', 'kept_as_before'], true)
-      if (YAML.isSeq(kept)) kept.add(doc.createNode(o.oldMachine))
+      if (YAML.isSeq(kept)) kept.add(doc.createNode(addressOf(hostsJs()[o.oldMachine])))
     }
   }
   let homeless: string[] = []

@@ -171,10 +171,10 @@ replica and every copy kind: docs/plan/walnut-companion-unified-replica.md, 4f.
 
 A machine added while the experiment `new_hosts_keep_no_notes` is on keeps no notes and runs no
 Walnut of its own (which would copy the tasks, conversations, inbox and search index) until the person
-turns either on: the row says so from its first write, a row that says nothing (written by hand, or no
-row at all) counts as off, and the hosts there when the experiment came on
-(`hosts_found.kept_as_before`) keep what they had (`core/hosts/new-host-keep.ts`). Pods and their
-controllers keep no memory either (`core/pods/host.ts` POD_ROW).
+turns either on. What its row leaves unsaid is off, however the row was made, and so is a machine with no
+row. Which machines are not new is a list of addresses, taken when the experiment came on
+(`hosts_found.kept_as_before`, `core/hosts/new-host-keep.ts`): they keep what they had. A task's pod
+keeps no memory either (`core/pods/host.ts` POD_ROW).
 
 **Which machines hold notes is read from what each took, never from a list of hosts**: the lists leave
 out pods, machines asleep and rows that are gone, whose disks may still hold a copy.

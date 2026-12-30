@@ -100,6 +100,8 @@ describe('the section 13 status fields', () => {
     await fs.mkdir(dir, { recursive: true })
     await fs.writeFile(CONFIG_FILE, 'version: 1\nhosts:\n  devbox:\n    hostname: dev.example.test\n')
     await fs.writeFile(`${dir}/taken.json`, JSON.stringify({ 'devbox\u0000notes': 'aaaaaaaaaaaa', 'devbox\u0000memory': 'cccccccccccc', 'pod-gone\u0000notes': 'bbbbbbbbbbbb', '#note-reads': { bbbbbbbbbbbb: { rule: 1, walkedAt: NOW } } }))
+    const { _resetHostReplicaForTesting } = await import('../../../src/core/host-replica.js')
+    _resetHostReplicaForTesting()
     const body = await (await fetch(`http://127.0.0.1:${port}/api/replicas/status`)).json() as { noteCopies: unknown }
     expect(body.noteCopies).toEqual([{ host: 'devbox', asOf: null, known: true }, { host: 'pod-gone', asOf: NOW, known: false }])
   })

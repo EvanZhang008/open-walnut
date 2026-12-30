@@ -21,7 +21,7 @@ import { daemonTwinsReadyWithin, onDaemonTwinsChange } from '../hosts/daemon-twi
 import { hostsWithoutOwn } from '../hosts/this-machine-row.js'
 import { COMMAND_PROVIDER_ID, type ExposeProviderDefinition } from '../expose/types.js'
 import { followerOnByDefault } from './follower-default.js'
-import { unsaidKeepsNothing } from '../hosts/new-host-keep.js'
+import { newHostUnsaid } from '../hosts/new-host-keep.js'
 import type { Config } from '../types.js'
 import { onPluginsKeepingTasksChanged } from '../plugins/plugin-task-visibility.js'
 
@@ -195,7 +195,7 @@ export function hostServerSettingsOf(
 ): HostServerSettings | null {
   const host = config.hosts && Object.hasOwn(config.hosts, hostKey) ? config.hosts[hostKey] : undefined
   if (!host) return null
-  return withThisWalnutTunnel(hostKey, hostServerSettingsFrom(host.server, host.server_program, followerOnByDefault(host, unsaidKeepsNothing(config, hostKey))), config, lookup)
+  return withThisWalnutTunnel(hostKey, hostServerSettingsFrom(host.server, host.server_program, followerOnByDefault(host, newHostUnsaid(config, hostKey, 'server') === false)), config, lookup)
 }
 
 /**

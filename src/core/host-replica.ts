@@ -34,7 +34,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { WALNUT_HOME } from '../constants.js'
 import { notesRoot } from './notes/note-paths.js'
-import { unsaidKeepsNothing } from './hosts/new-host-keep.js'
+import { newHostUnsaid } from './hosts/new-host-keep.js'
 import { log } from '../logging/index.js'
 import type { Config } from './types.js'
 import { _resetAttachmentReplicaForTesting, forgetAttachments, syncAttachments } from './attachment-replica.js'
@@ -98,8 +98,10 @@ export function keepSettingsOf(config: Config, hostKey: string, opts: { companio
   // (2026-12: such an alias, its row saying nothing, put back the notes the person's row turned off).
   const name = daemonKeeperAlias(rowsOfOneMachine(hostKey, rows), rows, (config.net ?? null) as NetSwitch)
   const keep = config.hosts?.[name]?.keep
-  // A machine added since new machines keep no notes, whose row does not say: none (hosts/new-host-keep.ts).
-  return keep?.notes === undefined && unsaidKeepsNothing(config, name) ? { ...keep, notes: false } : keep
+  if (typeof keep?.notes === 'boolean') return keep
+  // The row does not say: another row of the machine does, or it is a new machine, which keeps none (hosts/new-host-keep.ts).
+  const notes = newHostUnsaid(config, name, 'notes')
+  return notes === undefined ? keep : { ...keep, notes }
 }
 
 /**
@@ -406,7 +408,12 @@ const takenOnDisk = new Map<string, string>()
 /** Kept in the index beside the hosts' keys (an older build skips it, it is no manifest id): of each notes manifest, the NOTE_META_RULE it was read by and when its walk began. */
 const TAKEN_NOTE_READS = '#note-reads'
 const noteReadOf = new Map<string, { rule: number; walkedAt: number }>()
+/** Beside them: each host that was sent the notes, with when the ones it took were listed (null: it took no whole
+ *  list yet). Only its answer to a drop takes it off, so a copy sent in part, or whose manifest was forgotten, still counts. */
+const TAKEN_NOTE_HOLDERS = '#note-holders'
+const noteHolders = new Map<string, number | null>()
 const isNotesKey = (memoKey: string): boolean => memoKey.endsWith('\u0000notes')
+const hostOf = (memoKey: string): string => memoKey.slice(0, memoKey.indexOf('\u0000'))
 const takenFile = (id: string): string => path.join(takenDir(), `${id}.json`)
 let takenLoaded: Promise<void> | null = null
 let takenSaving: Promise<void> = Promise.resolve()
@@ -419,6 +426,9 @@ function loadTaken(): Promise<void> {
       for (const [id, r] of Object.entries((raw[TAKEN_NOTE_READS] ?? {}) as Record<string, { rule?: unknown; walkedAt?: unknown } | null>)) {
         if (typeof r?.rule === 'number' && typeof r.walkedAt === 'number') noteReadOf.set(id, { rule: r.rule, walkedAt: r.walkedAt })
       }
+      for (const [host, at] of Object.entries((raw[TAKEN_NOTE_HOLDERS] ?? {}) as Record<string, unknown>)) noteHolders.set(host, typeof at === 'number' ? at : null)
+      // A record from before the holders were kept: who took a manifest of the notes holds them.
+      for (const [k, id] of takenOnDisk) if (isNotesKey(k) && !noteHolders.has(hostOf(k))) noteHolders.set(hostOf(k), noteReadOf.get(id)?.walkedAt ?? null)
     } catch { /* none kept yet */ }
   })()
   return takenLoaded
@@ -470,7 +480,7 @@ async function writeAtomic(file: string, data: string): Promise<void> {
 function saveTaken(manifest?: { id: string; entries: Map<string, ReplicaEntry> }): void {
   const ids = new Set(takenOnDisk.values())
   for (const id of noteReadOf.keys()) if (!ids.has(id)) noteReadOf.delete(id)
-  const index = JSON.stringify({ ...Object.fromEntries(takenOnDisk), [TAKEN_NOTE_READS]: Object.fromEntries(noteReadOf) })
+  const index = JSON.stringify({ ...Object.fromEntries(takenOnDisk), [TAKEN_NOTE_READS]: Object.fromEntries(noteReadOf), [TAKEN_NOTE_HOLDERS]: Object.fromEntries(noteHolders) })
   const keep = new Set([...ids].map((id) => `${id}.json`))
   takenSaving = takenSaving.then(async () => {
     const dir = takenDir()
@@ -492,6 +502,7 @@ function saveTaken(manifest?: { id: string; entries: Map<string, ReplicaEntry> }
 /** `walkedAt`: a notes manifest's own, when its walk began. */
 function rememberTaken(memoKey: string, manifest: { id: string; entries: Map<string, ReplicaEntry> }, walkedAt?: number): void {
   sentManifest.set(memoKey, manifest)
+  if (walkedAt !== undefined) noteHolders.set(hostOf(memoKey), walkedAt)
   // The same list again keeps its first time: a later one would only spare a read of the notes edited just before it.
   const readAnew = walkedAt !== undefined && noteReadOf.get(manifest.id)?.rule !== NOTE_META_RULE
   if (takenOnDisk.get(memoKey) === manifest.id && !readAnew) return
@@ -506,15 +517,14 @@ function forgetTaken(memoKey: string): void {
 }
 
 /**
- * Every machine that took a copy of the notes and was never told to drop it, by what it answered: one
- * asleep, away, hidden from the lists of machines (a pod) or whose row is gone is still here, since its
- * disk may hold them. `asOf`: when the notes it took were listed (null: an older record). This, never the
- * host list, says where the notes are (GET /api/replicas/status `noteCopies`).
+ * Every machine that was sent the notes and never answered that it dropped them: one asleep, away,
+ * hidden from the lists of machines (a pod) or whose row is gone is still here, since its disk may hold
+ * them. `asOf`: when the notes it took last were listed (null: not known). This, never the host list,
+ * says where the notes are (GET /api/replicas/status `noteCopies`).
  */
 export async function noteCopies(): Promise<Array<{ host: string; asOf: number | null }>> {
   await loadTaken()
-  return [...takenOnDisk].filter(([memoKey]) => isNotesKey(memoKey))
-    .map(([memoKey, id]) => ({ host: memoKey.slice(0, memoKey.indexOf('\u0000')), asOf: noteReadOf.get(id)?.walkedAt ?? null }))
+  return [...noteHolders].map(([host, asOf]) => ({ host, asOf }))
 }
 
 /** Tests: what this server kept on disk is written. */
@@ -610,6 +620,7 @@ export function _resetHostReplicaForTesting(): void {
   // As a restart leaves it: what is on disk stays (a test removes the dir for a clean slate).
   takenOnDisk.clear()
   noteReadOf.clear()
+  noteHolders.clear()
   noteCache.clear()
   walkedOnce.clear()
   takenLoaded = null
@@ -668,7 +679,10 @@ async function syncKind(target: ReplicaTarget, kind: ReplicaKind, keep: HostKeep
     const r = await target.send('replica.drop', { home, kind })
     if (r.ok !== true) throw new Error(typeof r.error === 'string' ? r.error : 'replica.drop refused')
     lastManifest.set(memoKey, 'dropped')
+    await loadTaken()
+    const held = kind === 'notes' && noteHolders.delete(target.hostKey)
     forgetTaken(memoKey)
+    if (held) saveTaken()
     return { kind, action: 'dropped' }
   }
   const askedBefore = asks.get(memoKey) ?? 0
@@ -709,6 +723,7 @@ async function syncKind(target: ReplicaTarget, kind: ReplicaKind, keep: HostKeep
   const taken = await lastTaken(memoKey)
   const last = wholeOnly.has(memoKey) ? undefined : taken
   // The moves are worked out only for a manifest that goes with them (the changes remove keys, or the list goes whole).
+  if (kind === 'notes' && !noteHolders.has(target.hostKey)) { noteHolders.set(target.hostKey, null); saveTaken() }
   let pairs: MovePair[] | undefined
   const changeMoves = (): MovePair[] => (pairs ??= taken ? pairMoves(taken.entries, entries, kind === 'notes' ? vaultMoveLookups() : {}) : [])
   let reply: Record<string, unknown> | null = null

@@ -13,8 +13,9 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-new-host-
 import { CONFIG_FILE, WALNUT_HOME } from '../../../src/constants.js'
 import { getConfig, updateConfig } from '../../../src/core/config-manager.js'
 import { hostKeepFor } from '../../../src/core/host-replica.js'
-import { newHostsKeepNoNotes, settleNewHosts, settleNewHostRows, unsaidKeepsNothing } from '../../../src/core/hosts/new-host-keep.js'
+import { newHostUnsaid, newHostsKeepNoNotes, settleNewHosts, settleNewHostRows } from '../../../src/core/hosts/new-host-keep.js'
 import { answerFoundHost } from '../../../src/core/hosts/found-hosts-store.js'
+import { __setDaemonTwinsForTest } from '../../../src/core/hosts/daemon-twins.js'
 import { hostServerSettingsOf } from '../../../src/core/host-server/index.js'
 import { netHostname, reconcileHosts } from '../../../src/core/net/net-rows.js'
 import type { NetMember } from '../../../src/core/net/net-mac.js'
@@ -82,36 +83,45 @@ describe('a new host keeps no copy of the notes (the experiment on)', () => {
     expect(await answerFoundHost('lab-mac', 'yes')).toMatchObject({ ok: true })
     expect(await answerFoundHost('used-pc', 'yes')).toMatchObject({ ok: true })
     const h = await rows()
-    expect(h['lab-mac']).toMatchObject({ connect: 'yes', enabled: true, keep: { notes: false }, server: { enabled: false } })
+    expect(h['lab-mac']).toMatchObject({ connect: 'yes', enabled: true, keep: { notes: false } })
     expect(h['used-pc']!.keep).toBeUndefined()
   })
 })
 
 describe('a row that says nothing', () => {
   const runs = (c: Config, name: string) => hostServerSettingsOf(name, c, () => null)?.enabled
-  const write = (yaml: string) => fsp.writeFile(CONFIG_FILE, yaml)
+  /** [the notes go there, a Walnut that copies the rest runs there] */
+  const gets = (c: Config, name: string) => [hostKeepFor(c, name).notes, runs(c, name)]
+  const OLD = 'version: 1\n' + SWITCH + 'hosts:\n  oldbox:\n    hostname: old.example.test\n'
+  const edit = async (from: string, to: string) => fsp.writeFile(CONFIG_FILE, (await fsp.readFile(CONFIG_FILE, 'utf-8')).replace(from, to))
+  const settled = async (yaml: string) => { await start(yaml); await settleNewHosts() }
 
-  it('written by hand after the experiment came on: keeps nothing at once, then the settle writes it; the hosts from before keep what they had', async () => {
-    const old = 'version: 1\n' + SWITCH + 'hosts:\n  oldbox:\n    hostname: old.example.test\n'
-    await start(old)
-    expect(await settleNewHosts()).toBe(true)
+  it('written by hand after the experiment came on: gets nothing at once, then the settle writes the notes choice; the host from before keeps what it had', async () => {
+    await settled(OLD)
     let config = await getConfig()
-    expect(config.hosts_found?.kept_as_before).toEqual(['oldbox'])
-    expect([hostKeepFor(config, 'oldbox').notes, runs(config, 'oldbox')]).toEqual([true, true])
-    await write(await fsp.readFile(CONFIG_FILE, 'utf-8').then((t) => t.replace('hosts:\n', 'hosts:\n  handmade:\n    hostname: hand.example.test\n')))
+    expect(config.hosts_found?.kept_as_before).toEqual([{ hostname: 'old.example.test' }])
+    expect(gets(config, 'oldbox')).toEqual([true, true])
+    await edit('hosts:\n', 'hosts:\n  handmade:\n    hostname: hand.example.test\n')
     config = await getConfig()
     expect(config.hosts!.handmade!.keep).toBeUndefined()
     expect(hostKeepFor(config, 'handmade')).toEqual({ notes: false, notesExclude: [], memory: true, skills: true, attachments: false })
-    expect(runs(config, 'handmade')).toBe(false)
+    expect(gets(config, 'handmade')).toEqual([false, false])
     expect(await settleNewHosts()).toBe(true)
     config = await getConfig()
-    expect(config.hosts!.handmade).toMatchObject({ keep: { notes: false }, server: { enabled: false } })
-    expect([config.hosts!.oldbox!.keep, config.hosts!.oldbox!.server]).toEqual([undefined, undefined])
+    expect(config.hosts!.handmade!.keep).toEqual({ notes: false })
+    // The Walnut switch stays the person's own word: read as off, never written.
+    expect([config.hosts!.handmade!.server, config.hosts!.oldbox!.keep, config.hosts!.oldbox!.server]).toEqual([undefined, undefined, undefined])
+    expect(gets(config, 'oldbox')).toEqual([true, true])
     // Settled: nothing more to write.
     expect(await settleNewHosts()).toBe(false)
   })
 
-  it('a daemon that answers with no row at all is given nothing; this machine is no host', async () => {
+  it('notes written as no, or left empty, are off on a new machine', () => {
+    const c = { experimental: ON, hosts_found: { kept_as_before: [] }, hosts: { a: { hostname: 'a', keep: { notes: 'no' } }, b: { hostname: 'b', keep: { notes: null } } } } as unknown as Config
+    expect([hostKeepFor(c, 'a').notes, hostKeepFor(c, 'b').notes]).toEqual([false, false])
+  })
+
+  it('a daemon that answers with no row at all is given nothing; this machine and the companion are no hosts', () => {
     const c = { experimental: ON, hosts: {}, hosts_found: { kept_as_before: [] } } as unknown as Config
     expect(hostKeepFor(c, 'pod-gone')).toMatchObject({ notes: false, attachments: false })
     expect(hostKeepFor(c, '__local__').notes).toBe(true)
@@ -120,41 +130,64 @@ describe('a row that says nothing', () => {
   })
 
   it('a machine that joins with a link: no notes, no Walnut of its own', async () => {
-    await start('version: 1\n' + SWITCH)
-    await settleNewHosts()
+    await settled('version: 1\n' + SWITCH)
     await reconcileHosts([{ id: 'ab'.repeat(32), name: 'newbox', role: 'host' } as NetMember])
     const config = await getConfig()
-    expect(config.hosts!.newbox).toMatchObject({ hostname: netHostname('newbox'), keep: { notes: false }, server: { enabled: false } })
-    expect([hostKeepFor(config, 'newbox').notes, runs(config, 'newbox')]).toEqual([false, false])
+    expect(config.hosts!.newbox).toMatchObject({ hostname: netHostname('newbox'), keep: { notes: false } })
+    expect(gets(config, 'newbox')).toEqual([false, false])
   })
 
-  it('the person turns a new host on: both stay on through a save and a settle', async () => {
-    await start('version: 1\n' + SWITCH)
-    await settleNewHosts()
+  it('another machine under a known name is new: the name of a removed host, a row pointed elsewhere, a found host that never had its yes', async () => {
+    await settled(OLD)
+    await edit('old.example.test', 'replacement.example.test')
+    expect(gets(await getConfig(), 'oldbox')).toEqual([false, false])
+    const doc: Record<string, unknown> = { experimental: ON }
+    settleNewHostRows(doc, { gpu: { hostname: 'gpu.example.test', discovered: true, connect: 'ask' }, used: { hostname: 'used.example.test', discovered: true, connect: 'yes', connect_by: 'walnut' } })
+    expect(doc.hosts_found).toEqual({ kept_as_before: [{ hostname: 'used.example.test' }] })
+  })
+
+  it('the person turns a new host on: both stay on through a save, a settle and a rename', async () => {
+    await settled('version: 1\n' + SWITCH)
     await updateConfig({ hosts: { devbox: { hostname: 'dev.example.test', keep: { notes: true }, server: { enabled: true } } } as Hosts })
     await settleNewHosts()
+    expect(gets(await getConfig(), 'devbox')).toEqual([true, true])
+    await updateConfig({ hosts: { lab: { hostname: 'dev.example.test', keep: { notes: true } } } as Hosts })
+    await settleNewHosts()
+    expect(gets(await getConfig(), 'lab')).toEqual([true, true])
+    // A second name by hand, first by the alphabet, does not stand against it.
+    await edit('hosts:\n', 'hosts:\n  abox:\n    hostname: dev.example.test\n')
     const config = await getConfig()
-    expect([hostKeepFor(config, 'devbox').notes, runs(config, 'devbox')]).toEqual([true, true])
+    expect([gets(config, 'abox'), gets(config, 'lab')]).toEqual([[true, true], [true, true]])
   })
 
-  it('a host from before under a new name keeps what it had; a new one renamed still keeps nothing', async () => {
-    await start('version: 1\n' + SWITCH + 'hosts:\n  oldbox:\n    hostname: old.example.test\n')
-    await settleNewHosts()
+  it('a host from before keeps what it had under a new name or a second one, in Settings or by hand; a new one renamed still gets nothing', async () => {
+    await settled(OLD)
     await updateConfig({ hosts: { workstation: { hostname: 'old.example.test' }, devbox: { hostname: 'dev.example.test' } } as Hosts })
     await settleNewHosts()
-    let config = await getConfig()
-    expect([hostKeepFor(config, 'workstation').notes, runs(config, 'workstation')]).toEqual([true, true])
-    await updateConfig({ hosts: { workstation: config.hosts!.workstation, labbox: { hostname: 'dev.example.test' } } as Hosts })
-    config = await getConfig()
-    expect(config.hosts!.labbox).toMatchObject({ keep: { notes: false }, server: { enabled: false } })
+    expect(gets(await getConfig(), 'workstation')).toEqual([true, true])
+    await updateConfig({ hosts: { workstation: { hostname: 'old.example.test' }, labbox: { hostname: 'dev.example.test' } } as Hosts })
+    expect(gets(await getConfig(), 'labbox')).toEqual([false, false])
+    await edit('workstation:', 'renamed:')
+    await edit('hosts:\n', 'hosts:\n  abox:\n    hostname: old.example.test\n')
+    await settleNewHosts()
+    const config = await getConfig()
+    expect([gets(config, 'renamed'), gets(config, 'abox')]).toEqual([[true, true], [true, true]])
   })
 
-  it('the experiment off: the list goes, and a row that says nothing copies as before', async () => {
-    const doc: Record<string, unknown> = { experimental: { new_hosts_keep_no_notes: false }, hosts_found: { asking_since: 'x', kept_as_before: ['a'] }, hosts: { b: { hostname: 'b' } } }
-    expect(settleNewHostRows(doc, ['b'])).toBe(true)
-    expect(doc).toMatchObject({ hosts_found: { asking_since: 'x' }, hosts: { b: { hostname: 'b' } } })
-    expect(Object.keys(doc.hosts_found as object)).toEqual(['asking_since'])
-    expect(settleNewHostRows(doc, ['b'])).toBe(false)
-    expect(unsaidKeepsNothing(doc as unknown as Config, 'b')).toBe(false)
+  it('a host from before that also joins with a link keeps its Walnut under the joined name', () => {
+    const hosts = { box: { hostname: 'dev.example.test', discovered: true, connect: 'yes' }, joined: { hostname: 'joined.walnut-net.invalid', transport: 'net', endpoint: 'ee', label: 'Joined', enabled: true } }
+    __setDaemonTwinsForTest([{ aliases: ['box', 'joined'], rows: hosts }])
+    try {
+      const c = { experimental: ON, hosts, hosts_found: { kept_as_before: [{ hostname: 'dev.example.test' }] } } as unknown as Config
+      expect([runs(c, 'joined'), runs(c, 'box')]).toEqual([true, true])
+    } finally { __setDaemonTwinsForTest(null) }
+  })
+
+  it('the experiment off: the list goes, and a row that says nothing copies as before', () => {
+    const doc: Record<string, unknown> = { experimental: { new_hosts_keep_no_notes: false }, hosts_found: { asking_since: 'x', kept_as_before: [{ hostname: 'a' }] }, hosts: { b: { hostname: 'b' } } }
+    expect(settleNewHostRows(doc, {})).toBe(true)
+    expect(doc).toEqual({ experimental: { new_hosts_keep_no_notes: false }, hosts_found: { asking_since: 'x' }, hosts: { b: { hostname: 'b' } } })
+    expect(settleNewHostRows(doc, {})).toBe(false)
+    expect(newHostUnsaid(doc as unknown as Config, 'b', 'notes')).toBeUndefined()
   })
 })

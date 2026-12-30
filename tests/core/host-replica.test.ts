@@ -131,7 +131,7 @@ describe('what a host keeps', () => {
 
 describe('a round', () => {
   it('a machine added while new machines keep no notes: its notes copy is empty, whatever its row left out', async () => {
-    const rule = { experimental: { new_hosts_keep_no_notes: true }, hosts_found: { kept_as_before: ['oldbox'] } }
+    const rule = { experimental: { new_hosts_keep_no_notes: true }, hosts_found: { kept_as_before: [{ hostname: 'old.example.test' }] } }
     for (const hosts of [{ devbox: { hostname: 'h' } }, {}]) {
       config = { ...rule, hosts } as unknown as Config
       await syncHostReplica(target)
@@ -140,7 +140,7 @@ describe('a round', () => {
       expect(read('note_read', { path: 'Projects/Retro' })?.ok ?? false).toBe(false)
     }
     // One that was there before the rule keeps its copy.
-    config = { ...rule, hosts_found: { kept_as_before: ['devbox'] }, hosts: { devbox: { hostname: 'h' } } } as unknown as Config
+    config = { ...rule, hosts_found: { kept_as_before: [{ hostname: 'h' }] }, hosts: { devbox: { hostname: 'h' } } } as unknown as Config
     await syncHostReplica(target)
     expect(daemon.status(WALNUT_HOME).notes.entries).toBeGreaterThan(0)
   })
@@ -151,6 +151,13 @@ describe('a round', () => {
     expect(await noteCopies()).toEqual([])
     config = { hosts: {} } as unknown as Config
     await syncHostReplica(target)
+    expect(await noteCopies()).toEqual([{ host: 'devbox', asOf: expect.any(Number) }])
+    // Its Walnut restarts, no longer holds the manifest the changes go on, and the link closes before the whole
+    // list is taken: the notes are still on its disk.
+    write('Projects/Retro.md', '# Retro\nTwice again.')
+    const send = target.send
+    target.send = async (cmd, params) => (cmd === 'replica.sync' && params.kind === 'notes' ? { ok: false, error: 'link closed' } : send(cmd, params))
+    try { await syncHostReplica(target) } finally { target.send = send }
     expect(await noteCopies()).toEqual([{ host: 'devbox', asOf: expect.any(Number) }])
     // After a restart it is read back from disk.
     await _hostReplicaSavedForTesting()

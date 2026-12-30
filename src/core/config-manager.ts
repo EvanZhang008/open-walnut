@@ -17,7 +17,7 @@ import { COMPANION_ALIAS, migrateLegacyCompanionKeep } from './replication/compa
 import { applyFoundHostAnswers, askingAboutFoundHosts, mergeFoundHosts } from './hosts/found-hosts.js';
 import { keepNotOfferedRows } from './hosts/found-host-offer.js';
 import { withoutAddresslessNewHosts } from './net/net-hosts.js';
-import { keptAsBefore, newHostsKeepNoNotes } from './hosts/new-host-keep.js';
+import { newHostsKeepNoNotes } from './hosts/new-host-keep.js';
 import { noteRequestTagConfig } from './sessions/request-tag.js';
 import { firstRunStampAllowed, homeHoldsWork, stampFirstRun } from './first-run.js';
 import { writeConfigSection, type ConfigWriteOptions } from './config-section-write.js';
@@ -474,12 +474,8 @@ export async function updateConfig(partial: Partial<Config>, opts: ConfigWriteOp
       if (partial.hosts !== undefined) existing.hosts = keepNotOfferedRows(existing.hosts as Record<string, unknown>, hostsBefore);
       // A merged write patches hosts; it never makes one with no address (net-hosts.ts).
       if (partial.hosts !== undefined && opts.mergeEntries) existing.hosts = withoutAddresslessNewHosts(existing.hosts as Record<string, unknown>, hostsBefore);
-      // A host this write adds keeps no copy of the notes or of the rest unless its row says so (new-host-keep.ts).
-      if (partial.hosts !== undefined) {
-        existing.hosts = newHostsKeepNoNotes(existing.hosts as Record<string, unknown>, hostsBefore, existing.experimental);
-        existing.hosts_found = keptAsBefore(existing.hosts_found, existing.hosts as Record<string, unknown>, hostsBefore);
-        if (existing.hosts_found === undefined) delete existing.hosts_found;
-      }
+      // A host this write adds keeps no copy of the notes unless its row says so (new-host-keep.ts).
+      if (partial.hosts !== undefined) existing.hosts = newHostsKeepNoNotes(existing.hosts as Record<string, unknown>, hostsBefore, existing.experimental);
     }
     return { write: true, result: undefined };
   });
