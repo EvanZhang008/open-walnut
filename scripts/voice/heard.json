@@ -75,7 +75,7 @@
       "FOLLOW_USUAL_OVER": "3ccab92257d1",
       "FOLLOW_GAP_MOST": "763781d1a219",
       "FOLLOW_AFTER": "25bc21f9ac5f",
-      "EchoSubtractor": "29a6cdbc2520",
+      "EchoSubtractor": "2969ae599883",
       "echo-delay:SUBTRACT_RATE": "7e3ff5d7c7e6",
       "echo-delay:LAG_WINDOW": "54724907173f",
       "echo-delay:LAG_FIRST_EVERY": "ea6e40086554",
@@ -106,14 +106,16 @@
       "echo-before:SINC_HALF": "ab86763b474c",
       "echo-before:SINC_PLACES": "85bddb18ef94",
       "echo-before:SINC": "4b1d33fdf53a",
-      "echo-before:KEEP_EVERY": "b026a34a9e12",
-      "echo-before:KEPT_FILTERS": "dcc4e57f59a1",
+      "echo-before:KEEP_EVERY": "e603ab26cdae",
+      "echo-before:KEPT_FILTERS": "2e16741f3473",
       "echo-before:KEPT_SOUND": "0ef5ee67d039",
       "echo-before:BEFORE_SOUND": "33a52c87928a",
       "echo-before:RUN_IN": "5edd6afaccbe",
       "echo-before:PICK_BLOCK": "3e60d7374f93",
       "echo-before:PICK_OVER": "15a1f5bc8959",
-      "echo-before:FiltersBefore": "39f9a591e874"
+      "echo-before:SEAM": "3a44e161d766",
+      "echo-before:SOUND_OVER": "d903410358fb",
+      "echo-before:FiltersBefore": "965cd5e3d6b5"
     },
     "stop-word": {
       "BLOCK": "ef31eccbdf6a",
@@ -135,9 +137,9 @@
       "PAUSE_UNDER": "787de20e697e",
       "RING": "7421f9892b41",
       "rms": "b74dc02c7e5e",
-      "ShortSoundFinder": "2d5753865e9d",
+      "ShortSoundFinder": "2ce3563ad496",
       "Downsampler": "b91cef1c5289",
-      "ClipCutter": "e49fc858177c",
+      "ClipCutter": "cacbe6cd705f",
       "SOUND_VIEWS": "cbc3f9bc5e02",
       "VIEW_FADE": "3887826d17fa",
       "VIEW_SILENCE": "de6e094e9ffb",
@@ -1724,6 +1726,209 @@
       "heard": 0,
       "date": "2026-12-29",
       "commit": "154c604423"
+    },
+    {
+      "what": "the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says stop, wait and start read aloud (\"halt\"), the waiting cue a second before the answer)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "voice-activity",
+        "answer-duck",
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 27,
+      "heard": 0,
+      "date": "2026-12-30",
+      "commit": "72dce9cec4"
+    },
+    {
+      "what": "the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says still, stop, wait and start read aloud (\"still\"), the waiting cue a second before the answer)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "voice-activity",
+        "answer-duck",
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 21,
+      "heard": 0,
+      "date": "2026-12-30",
+      "commit": "72dce9cec4"
+    },
+    {
+      "what": "the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer of short sentences of stop, wait, start and still read aloud (\"words\"), the waiting cue a second before the answer)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "voice-activity",
+        "answer-duck",
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 23,
+      "heard": 0,
+      "date": "2026-12-30",
+      "commit": "72dce9cec4"
+    },
+    {
+      "what": "the answer with nobody talking (voice_answer_dip on, voice_stop_word on, a Chinese answer that says its words for stop and wait read aloud (\"zh\"), the waiting cue a second before the answer)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "voice-activity",
+        "answer-duck",
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 29,
+      "heard": 0,
+      "date": "2026-12-30",
+      "commit": "72dce9cec4"
+    },
+    {
+      "what": "a quick lone \"Stop.\" said close by in a made-up room, 1 s into the first answer (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 8,
+      "heard": 8,
+      "date": "2026-12-30",
+      "commit": "72dce9cec4"
+    },
+    {
+      "what": "a quick lone \"Stop.\" said 1 m away in a made-up room, 1 s into the first answer (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 12,
+      "heard": 8,
+      "date": "2026-12-30",
+      "commit": "72dce9cec4"
+    },
+    {
+      "what": "a quick lone \"Stop.\" said 1 m away in a made-up room, 3 s into the first answer (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 6,
+      "heard": 2,
+      "date": "2026-12-30",
+      "commit": "72dce9cec4"
+    },
+    {
+      "what": "a lone \"Stop.\" 0.33 times as loud as the answer, already as a room gives it, over it",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 16,
+      "heard": 13,
+      "date": "2026-12-30",
+      "commit": "72dce9cec4"
+    },
+    {
+      "what": "the answer with nobody talking (29 clips read in all)",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 16,
+      "heard": 0,
+      "date": "2026-12-30",
+      "commit": "72dce9cec4"
+    },
+    {
+      "what": "a lone \"Stop.\" as loud as the answer, over it",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 6,
+      "heard": 6,
+      "date": "2026-12-30",
+      "commit": "72dce9cec4"
+    },
+    {
+      "what": "the answer with nobody talking (18 clips read in all)",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 6,
+      "heard": 0,
+      "date": "2026-12-30",
+      "commit": "72dce9cec4"
+    },
+    {
+      "what": "a lone \"Stop.\" 0.33 times as loud as the answer, already as a room gives it, over it, the delay growing 0.1 ms a second",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 16,
+      "heard": 12,
+      "date": "2026-12-30",
+      "commit": "72dce9cec4"
+    },
+    {
+      "what": "the answer with nobody talking, the delay growing 0.1 ms a second (24 clips read in all)",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 16,
+      "heard": 0,
+      "date": "2026-12-30",
+      "commit": "72dce9cec4"
+    },
+    {
+      "what": "a lone \"Stop.\" as loud as the answer, over it, the delay growing 0.1 ms a second",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 6,
+      "heard": 6,
+      "date": "2026-12-30",
+      "commit": "72dce9cec4"
+    },
+    {
+      "what": "the answer with nobody talking, the delay growing 0.1 ms a second (15 clips read in all)",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 6,
+      "heard": 0,
+      "date": "2026-12-30",
+      "commit": "72dce9cec4"
     }
   ],
   "notTested": [
@@ -1774,6 +1979,87 @@
     "2 takes left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, headphones, room noise under it, the waiting cue a second before the answer)\": the audio fell behind the clock by 23 ms",
     "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, headphones, room noise under it, the waiting cue a second before the answer)\": the audio fell behind the clock by 94 ms",
     "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, headphones, room noise under it, the waiting cue a second before the answer)\": the audio fell behind the clock by 24 ms",
-    "1 take left out of \"a quick lone \"Stop.\", 1 s into the answer (voice_answer_dip on, voice_stop_word on, headphones, room noise under it, the waiting cue a second before the answer)\": the audio fell behind the clock by 23 ms (the answer stopped in 1)"
+    "1 take left out of \"a quick lone \"Stop.\", 1 s into the answer (voice_answer_dip on, voice_stop_word on, headphones, room noise under it, the waiting cue a second before the answer)\": the audio fell behind the clock by 23 ms (the answer stopped in 1)",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says stop, wait and start read aloud (\"halt\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 232 ms",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says stop, wait and start read aloud (\"halt\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 116 ms",
+    "5 takes left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says stop, wait and start read aloud (\"halt\"), the waiting cue a second before the answer)\": the page was not ready or the take broke off",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says stop, wait and start read aloud (\"halt\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 126 ms",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says stop, wait and start read aloud (\"halt\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 132 ms",
+    "2 takes left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says stop, wait and start read aloud (\"halt\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 26 ms",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says stop, wait and start read aloud (\"halt\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 127 ms",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says stop, wait and start read aloud (\"halt\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 489 ms",
+    "5 takes left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says stop, wait and start read aloud (\"halt\"), the waiting cue a second before the answer)\": the host was busy with other work (a load of 40 or more on its 16 CPUs)",
+    "2 takes left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says stop, wait and start read aloud (\"halt\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 80 ms",
+    "2 takes left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says stop, wait and start read aloud (\"halt\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 23 ms",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says stop, wait and start read aloud (\"halt\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 152 ms",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says stop, wait and start read aloud (\"halt\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 43 ms",
+    "3 takes left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says stop, wait and start read aloud (\"halt\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 33 ms",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says stop, wait and start read aloud (\"halt\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 100 ms",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says stop, wait and start read aloud (\"halt\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 48 ms",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says stop, wait and start read aloud (\"halt\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 44 ms",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says stop, wait and start read aloud (\"halt\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 29 ms",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says stop, wait and start read aloud (\"halt\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 21 ms",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says stop, wait and start read aloud (\"halt\"), the waiting cue a second before the answer)\": the speech engine took 10 s over one clip",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says stop, wait and start read aloud (\"halt\"), the waiting cue a second before the answer)\": the speech engine took 10.6 s over one clip",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says stop, wait and start read aloud (\"halt\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 220 ms",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says stop, wait and start read aloud (\"halt\"), the waiting cue a second before the answer)\": the speech engine took 8.8 s over one clip",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says stop, wait and start read aloud (\"halt\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 37 ms",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says stop, wait and start read aloud (\"halt\"), the waiting cue a second before the answer)\": the speech engine took 6.4 s over one clip",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says stop, wait and start read aloud (\"halt\"), the waiting cue a second before the answer)\": the speech engine took 11.6 s over one clip",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says stop, wait and start read aloud (\"halt\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 117 ms",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says stop, wait and start read aloud (\"halt\"), the waiting cue a second before the answer)\": the speech engine took 10.9 s over one clip",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says stop, wait and start read aloud (\"halt\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 30 ms",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says still, stop, wait and start read aloud (\"still\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 31 ms",
+    "9 takes left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says still, stop, wait and start read aloud (\"still\"), the waiting cue a second before the answer)\": the host was busy with other work (a load of 40 or more on its 16 CPUs)",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says still, stop, wait and start read aloud (\"still\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 115 ms",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says still, stop, wait and start read aloud (\"still\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 34 ms",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says still, stop, wait and start read aloud (\"still\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 114 ms",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says still, stop, wait and start read aloud (\"still\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 216 ms",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says still, stop, wait and start read aloud (\"still\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 364 ms",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says still, stop, wait and start read aloud (\"still\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 306 ms",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says still, stop, wait and start read aloud (\"still\"), the waiting cue a second before the answer)\": the speech engine took 12.3 s over one clip",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says still, stop, wait and start read aloud (\"still\"), the waiting cue a second before the answer)\": the speech engine took 6.2 s over one clip",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer that says still, stop, wait and start read aloud (\"still\"), the waiting cue a second before the answer)\": the speech engine took 6.3 s over one clip",
+    "3 takes left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer of short sentences of stop, wait, start and still read aloud (\"words\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 40 ms",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer of short sentences of stop, wait, start and still read aloud (\"words\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 102 ms",
+    "4 takes left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer of short sentences of stop, wait, start and still read aloud (\"words\"), the waiting cue a second before the answer)\": the page was not ready or the take broke off",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer of short sentences of stop, wait, start and still read aloud (\"words\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 30 ms",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer of short sentences of stop, wait, start and still read aloud (\"words\"), the waiting cue a second before the answer)\": the speech engine took 9.6 s over one clip",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, an answer of short sentences of stop, wait, start and still read aloud (\"words\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 109 ms",
+    "7 takes left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, a Chinese answer that says its words for stop and wait read aloud (\"zh\"), the waiting cue a second before the answer)\": the host was busy with other work (a load of 40 or more on its 16 CPUs)",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, a Chinese answer that says its words for stop and wait read aloud (\"zh\"), the waiting cue a second before the answer)\": the speech engine took 10.5 s over one clip",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, a Chinese answer that says its words for stop and wait read aloud (\"zh\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 27 ms",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, a Chinese answer that says its words for stop and wait read aloud (\"zh\"), the waiting cue a second before the answer)\": the speech engine took 7.1 s over one clip",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, a Chinese answer that says its words for stop and wait read aloud (\"zh\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 165 ms",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, a Chinese answer that says its words for stop and wait read aloud (\"zh\"), the waiting cue a second before the answer)\": the speech engine took 7.5 s over one clip",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, a Chinese answer that says its words for stop and wait read aloud (\"zh\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 29 ms",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, a Chinese answer that says its words for stop and wait read aloud (\"zh\"), the waiting cue a second before the answer)\": the speech engine took 6.6 s over one clip",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, a Chinese answer that says its words for stop and wait read aloud (\"zh\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 23 ms",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, a Chinese answer that says its words for stop and wait read aloud (\"zh\"), the waiting cue a second before the answer)\": the speech engine took 7 s over one clip",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, a Chinese answer that says its words for stop and wait read aloud (\"zh\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 47 ms",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, a Chinese answer that says its words for stop and wait read aloud (\"zh\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 75 ms",
+    "1 take left out of \"the answer with nobody talking (voice_answer_dip on, voice_stop_word on, a Chinese answer that says its words for stop and wait read aloud (\"zh\"), the waiting cue a second before the answer)\": the audio fell behind the clock by 25 ms",
+    "6 takes left out of \"a quick lone \"Stop.\" said close by in a made-up room, 1 s into the first answer (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)\": the host was busy with other work (a load of 40 or more on its 16 CPUs) (the answer stopped in 1)",
+    "1 take left out of \"a quick lone \"Stop.\" said close by in a made-up room, 1 s into the first answer (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)\": the speech engine took 7.4 s over one clip (the answer stopped in 0)",
+    "1 take left out of \"a quick lone \"Stop.\" said close by in a made-up room, 1 s into the first answer (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)\": the audio fell behind the clock by 390 ms (the answer stopped in 0)",
+    "1 take left out of \"a quick lone \"Stop.\" said close by in a made-up room, 1 s into the first answer (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)\": the speech engine took 8.5 s over one clip (the answer stopped in 1)",
+    "1 take left out of \"a quick lone \"Stop.\" said close by in a made-up room, 1 s into the first answer (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)\": the speech engine took 17.9 s over one clip (the answer stopped in 0)",
+    "1 take left out of \"a quick lone \"Stop.\" said close by in a made-up room, 1 s into the first answer (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)\": the speech engine took 7.1 s over one clip (the answer stopped in 1)",
+    "1 take left out of \"a quick lone \"Stop.\" said close by in a made-up room, 1 s into the first answer (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)\": the speech engine took 8.7 s over one clip (the answer stopped in 1)",
+    "8 takes left out of \"a quick lone \"Stop.\" said 1 m away in a made-up room, 1 s into the first answer (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)\": the host was busy with other work (a load of 40 or more on its 16 CPUs) (the answer stopped in 2)",
+    "1 take left out of \"a quick lone \"Stop.\" said 1 m away in a made-up room, 1 s into the first answer (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)\": the speech engine took 13 s over one clip (the answer stopped in 0)",
+    "1 take left out of \"a quick lone \"Stop.\" said 1 m away in a made-up room, 1 s into the first answer (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)\": the page was not ready or the take broke off (the answer stopped in 0)",
+    "1 take left out of \"a quick lone \"Stop.\" said 1 m away in a made-up room, 1 s into the first answer (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)\": the audio fell behind the clock by 21 ms (the answer stopped in 0)",
+    "1 take left out of \"a quick lone \"Stop.\" said 1 m away in a made-up room, 1 s into the first answer (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)\": the speech engine took 9.3 s over one clip (the answer stopped in 1)",
+    "1 take left out of \"a quick lone \"Stop.\" said 1 m away in a made-up room, 1 s into the first answer (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)\": the speech engine took 13.8 s over one clip (the answer stopped in 0)",
+    "1 take left out of \"a quick lone \"Stop.\" said 1 m away in a made-up room, 1 s into the first answer (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)\": the speech engine took 7 s over one clip (the answer stopped in 1)",
+    "1 take left out of \"a quick lone \"Stop.\" said 1 m away in a made-up room, 1 s into the first answer (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)\": the speech engine took 7.3 s over one clip (the answer stopped in 1)",
+    "1 take left out of \"a quick lone \"Stop.\" said 1 m away in a made-up room, 1 s into the first answer (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)\": the speech engine took 7.9 s over one clip (the answer stopped in 1)",
+    "1 take left out of \"a quick lone \"Stop.\" said 1 m away in a made-up room, 1 s into the first answer (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)\": the speech engine took 18 s over one clip (the answer stopped in 0)",
+    "1 take left out of \"a quick lone \"Stop.\" said 1 m away in a made-up room, 3 s into the first answer (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)\": the audio fell behind the clock by 21 ms (the answer stopped in 0)",
+    "1 take left out of \"a quick lone \"Stop.\" said 1 m away in a made-up room, 3 s into the first answer (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)\": the audio fell behind the clock by 334 ms (the answer stopped in 0)",
+    "1 take left out of \"a quick lone \"Stop.\" said 1 m away in a made-up room, 3 s into the first answer (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)\": the audio fell behind the clock by 79 ms (the answer stopped in 0)",
+    "1 take left out of \"a quick lone \"Stop.\" said 1 m away in a made-up room, 3 s into the first answer (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)\": the audio fell behind the clock by 175 ms (the answer stopped in 0)",
+    "1 take left out of \"a quick lone \"Stop.\" said 1 m away in a made-up room, 3 s into the first answer (voice_answer_dip on, voice_stop_word on, the waiting cue a second before the answer)\": the speech engine took 12.3 s over one clip (the answer stopped in 0)"
   ]
 }
