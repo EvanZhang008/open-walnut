@@ -62,16 +62,17 @@ final class OrgDecisionAckTests: XCTestCase {
 
     func testLeavingWalnutSendsItAtOnceAndItCanBeTakenBackNoMore() async {
         let one = OrgDecisionAcks(wait: 600)
-        var went = 0, comesBack: CheckedContinuation<Void, Never>?
-        press(one, "a") { went += 1; await withCheckedContinuation { comesBack = $0 } }
+        let comesBack = TestGate()
+        var went = 0
+        press(one, "a") { went += 1; await comesBack.wait() }
         one.suspendForBackground()
         XCTAssertEqual(one.stages["a"], .sending)
-        await until { comesBack != nil }
+        await until { comesBack.arrived == 1 }
         XCTAssertEqual(went, 1)
         one.undo("a")
         XCTAssertEqual(one.stages["a"], .sending, "it is on its way: nothing takes it back here")
         one.suspendForBackground()
-        comesBack?.resume()
+        comesBack.open()
         await until { one.stages["a"] == nil }
         XCTAssertEqual(went, 1)
         XCTAssertNil(one.stages["a"])

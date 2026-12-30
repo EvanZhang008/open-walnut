@@ -91,7 +91,10 @@ describe('every iOS box that writes to an AI takes pictures', () => {
   it('the boxes made for this take pictures: the letter reply and note, the question card, Talk to CEO', () => {
     const reader = read('Views/Inbox/LetterReaderView.swift')
     expect(reader).toMatch(/ReplyPictureButton\(\s*images: replyPictures/)
-    expect(reader).toMatch(/ReplyPictureButton\(\s*images: \$decisionPictures/)
+    // The note's pictures live with its words in the draft store, so leaving the letter keeps both.
+    expect(reader).toMatch(/ReplyPictureButton\(\s*images: notePictures/)
+    expect(reader).toMatch(/var notePictures: Binding<\[SelectedImage\]> \{ Binding\(get: \{ decisionPictures \}, set: \{ decisionPictures = \$0 \}\) \}/)
+    expect(reader).toMatch(/var decisionPictures: \[SelectedImage\] \{\s*get \{ replies\.images\(for: LetterReplyStore\.noteKey\(letterId\)\) \}\s*nonmutating set \{ replies\.setImages\(newValue, for: LetterReplyStore\.noteKey\(letterId\)\) \}/)
     expect(reader).toMatch(/onPasteImages:/)
     expect(reader).toMatch(/inbox\.answer\([\s\S]{0,120}images: pictures/)
     expect(reader).toMatch(/replies\.beginSend\([\s\S]{0,120}images: pictures/)

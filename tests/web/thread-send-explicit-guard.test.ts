@@ -41,7 +41,8 @@ const ANSWER_TEXT: Record<string, { n: number; why: string }> = {
   'src/core/user-status.ts': { n: 2, why: 'the one writer (askAnswerText) and its reader\'s head' },
   'web/src/components/org/org-ask-form.ts': { n: 1, why: 'answerMessage: an ask\'s answer, its form\'s wording' },
   'web/src/components/org/OrgInlineAnswer.tsx': { n: 3, why: 'an ask\'s own controls: its box, an option, a multi-choice Send' },
-  'ios-native/Walnut/Views/Tasks/ActionNeededView.swift': { n: 5, why: 'the phone\'s ask row: the writer, its wrapper, its box, its option buttons' },
+  'ios-native/Walnut/Views/Tasks/ActionNeededView.swift': { n: 6, why: 'the phone\'s ask row: the writer, its wrapper, its box, its option buttons, its Acknowledge' },
+  'ios-native/Walnut/Views/Org/OrgDecisionAck.swift': { n: 2, why: 'reads that text back, to know his Acknowledge of an ask; it writes none' },
 }
 
 const ROOTS: Array<[string, RegExp]> = [['src', /\.ts$/], ['web/src', /\.tsx?$/], ['ios-native/Walnut', /\.swift$/]]
