@@ -59,6 +59,9 @@ export function requestsApart(t: Status5Thread): DrawnRequest[] {
   return drawnRequests(t as never).flatMap((r) => byCard(r, byId));
 }
 
+/** A card its agent put aside with no time: it has what he asked there, and is not at work on it. */
+const putAside = (t: Status5Thread): boolean => t.state === 'pending' && nodeStands(t, {}) === 'wait';
+
 export function recordsNow(t: Status5Thread, now: number): Records {
   const msgs = t.messages as unknown as readonly His[], post = t.opener as { id?: string; replies?: unknown } | undefined;
   const byId = new Map(msgs.map((m) => [m.id, m])), drawn = requestsApart(t), home = new Map<string, number>(), at = new Map<string, number>();
@@ -78,8 +81,7 @@ export function recordsNow(t: Status5Thread, now: number): Records {
   for (const m of msgs) for (const r of validReplies(m.replies)) put(r, home.get(m.id));
   // A pick on a card that is over was taken up. What waits in no Request a card draws wakes none now.
   const waits = new Set(t.closed ? [] : [...unansweredOf(t), ...(t.state === 'answered' || nodeStands(t, {}) === 'done' ? [] : pickedOf(t))]), out = new Set(withOthers(t));
-  // A card its agent put aside, with what he asked there: the agent has it, and it is put aside, not at work.
-  const aside = t.state === 'pending' && nodeStands(t, {}) === 'wait';
+  const aside = putAside(t);
   requests.forEach((q, i) => {
     const since = (at: string): boolean => words[i]!.some((r) => !isTold(r) && r.by !== 'human' && r.at > at);
     const after = (id: string): boolean => { const m = byId.get(id)!; return since(m.arrivedAt && m.arrivedAt > m.at ? m.arrivedAt : m.at); };
@@ -91,6 +93,8 @@ export function recordsNow(t: Status5Thread, now: number): Records {
     if (open >= 0 || held.length) q.said = aside ? 'snoozed' : 'wip';
     if (to.length) q.with = to;
   });
+  // Put aside with nothing of his waiting there: that is said of the Request that went on last.
+  if (aside && requests.length && !requests.some((q) => q.said !== 'done')) requests.at(-1)!.said = 'snoozed';
   if (!t.closed && snoozedNow(t as never, now)) for (const q of requests) q.said = 'snoozed';
   return { requests, in: new Map([...at].map(([id, i]) => [id, requests[i]!.id])), none };
 }
@@ -122,7 +126,7 @@ export function withRecords(t: OrgThread, w: RecordsWrite): OrgThread {
     const last = msgs.filter((m) => !unreadByNode(m)).at(-1)?.id, going = requests.find((q) => last !== undefined && q.his.includes(last)) ?? requests.at(-1);
     if (going) about.push(going);
   }
-  const stands: RequestRecord['said'] = snoozedNow(t as never, nowMs) ? 'snoozed' : t.state === 'answered' || t.state === 'needs' ? 'done' : 'wip';
+  const stands: RequestRecord['said'] = snoozedNow(t as never, nowMs) || putAside(t as unknown as Status5Thread) ? 'snoozed' : t.state === 'answered' || t.state === 'needs' ? 'done' : 'wip';
   // Handed on or held in this write, and no line of the agent said done of it.
   // Words the agent wrote through an older release, which keeps no records: its Request stands as the older fields say.
   const unkept = new Set([t.opener, ...msgs].flatMap(repliesOf).flatMap((r) => (r.id && r.by !== 'human' && r.in === undefined && !isNew(r.id) ? [r.id] : [])));

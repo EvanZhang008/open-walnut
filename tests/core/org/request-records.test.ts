@@ -106,6 +106,20 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect(new Set([t.opener, ...t.messages].flatMap((h: Any) => h?.replies ?? []).filter((r: Any) => r.kind === 'ask').map((r: Any) => r.in))).toEqual(new Set([had.find((r) => r.id !== mine.message.id)!.id]))
   })
 
+  it('a card its agent put aside says so of its Request, with a time and without, also where nothing of his waits', async () => {
+    const node = `garden-req-${++n}`, id = (await his(node, 'Is the frost over?')).thread.id
+    await agent(node, id, { state: 'pending', reply: 'The forecast comes on Friday.' })
+    let t = await read(node, id); holds(t)
+    expect([t.state, t.reqs.map((r: Any) => r.said)]).toEqual(['pending', ['snoozed']])
+    await agent(node, id, { state: 'working' })
+    expect((await read(node, id)).reqs.map((r: Any) => r.said)).toEqual(['wip'])
+    const own = (await store.openNodeThread(node, { from: 'node', title: 'Tulips', text: 'They flower in April.', state: 'pending' } as Any, `task:${node}`) as Any).id
+    t = await read(node, own); holds(t)
+    expect(t.reqs.map((r: Any) => r.said)).toEqual(['snoozed'])
+    const { reqs: _r, ...older } = t
+    expect(recordsNow(older, Date.now()).requests.map((q) => q.said)).toEqual(['snoozed'])
+  })
+
   it('what an older release answered counts, on the next write and on the step alike', async () => {
     const node = `garden-req-${++n}`, id = (await his(node, 'Is the pump on?')).thread.id
     await agent(node, id, { state: 'answered', reply: 'It is on.' })
