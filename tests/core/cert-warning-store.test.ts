@@ -14,7 +14,7 @@ afterAll(async () => { await fs.rm(WALNUT_HOME, { recursive: true, force: true }
 describe('certificate warning through the real inbox store', () => {
   it('the reported owner-without-letter state delivers one visible letter, including across a restart and expiry', async () => {
     const expiresAt = Date.parse('2026-11-14T07:20:29Z')
-    let now = Date.parse('2026-11-14T02:10:00Z')
+    let now = Date.parse('2026-11-14T04:10:00Z')
     const dir = path.join(WALNUT_HOME, 'local')
     await fs.mkdir(dir, { recursive: true })
     await fs.writeFile(path.join(dir, 'sign-in-state.json'), JSON.stringify({ ok: true, owns: true, checkedAt: new Date(now).toISOString(), by: 'the sign-in plugin' }))
@@ -31,7 +31,7 @@ describe('certificate warning through the real inbox store', () => {
       loginHint: async () => undefined,
       handedOff: (phase: 'ahead' | 'expired') => certLetterHandedOff(undefined, now, dir, phase),
       warningLetter: (expiry: number) => readCertificateWarning(expiry, now, dir),
-      timeZone: () => 'America/Los_Angeles', online: () => true, now: () => now,
+      timeZone: () => 'America/Los_Angeles', now: () => now,
       statePath: path.join(dir, 'cert.json'), setTimer: () => ({ unref: () => {} }), clearTimer: () => {},
     }
     const alert = createCertExpiryAlert(deps)

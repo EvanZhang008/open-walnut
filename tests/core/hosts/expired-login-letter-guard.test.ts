@@ -122,8 +122,8 @@ describe('a certificate past its expiry reaches the one letter, even while Walnu
       const arms: number[] = []
       const turns: string[] = []
       const alert = cert(sent, { ok: false, error: 'Permission denied (publickey).' }, arms, turns)
-      // Two hours ahead: without proof of a warning for this expiry, Walnut sends its letter.
-      clock = EXPIRES - 2 * HOUR
+      // An hour ahead: without proof of a warning for this expiry, Walnut sends its letter.
+      clock = EXPIRES - HOUR
       writeOwner(shape.file)
       await alert.check()
       expect(sent).toHaveLength(1)
@@ -278,7 +278,7 @@ describe('a plain key refusal is the same expiry once the certificate is past it
     const certSent: unknown[] = []
     const turns: string[] = []
     const c = certAlert(certSent, turns)
-    clock = EXPIRES - 3 * HOUR
+    clock = EXPIRES - HOUR
     await c.check()
     clock = EXPIRES + 10 * HOUR
     await c.check()
@@ -297,7 +297,7 @@ describe('a plain key refusal is the same expiry once the certificate is past it
   it('a key refusal BEFORE the expiry is another key\'s trouble: its own letter', async () => {
     const certSent: unknown[] = []
     const c = certAlert(certSent, [])
-    clock = EXPIRES - 3 * HOUR
+    clock = EXPIRES - HOUR
     await c.check()
     const authSent: string[] = []
     const auth = authAlert(authSent, { joinLetter: (h, e, o) => c.joinLetter(h, e, o) })
@@ -368,7 +368,7 @@ describe('a plain key refusal is the same expiry once the certificate is past it
       certExpiry: async () => { if (slow) { reading = true; await slow } return expiry },
       onLetterClosed: async (id, o) => { await auth?.unjoin(id, o) },
     })
-    clock = EXPIRES - 3 * HOUR
+    clock = EXPIRES - HOUR
     await c.check()
     clock = EXPIRES + HOUR
     await c.check()
@@ -434,7 +434,7 @@ describe('a plain key refusal is the same expiry once the certificate is past it
     const closed: string[] = []
     let auth: ReturnType<typeof createHostAuthAlert> | null = null
     const c = certAlert(certSent, [], { certExpiry: async () => expiry, onLetterClosed: async (id, o) => { closed.push(id); await auth?.unjoin(id, o) } })
-    clock = EXPIRES - 3 * HOUR
+    clock = EXPIRES - HOUR
     await c.check()
     clock = EXPIRES + HOUR
     await c.check()

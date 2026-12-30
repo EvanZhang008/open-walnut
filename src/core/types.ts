@@ -2101,7 +2101,7 @@ export interface Config {
   /** false: another reminder owns this machine's SSH certificate expiry (a plugin that warns and
    *  signs in itself), so Walnut sends no certificate letter of its own and archives an open one
    *  (core/hosts/ssh-cert-expiry-alert.ts). The sign-in letter for a refused login still goes out.
-   *  Unset or true: Walnut warns a few hours ahead. */
+   *  Unset or true: Walnut warns ahead of it (core/hosts/cert-warning-time.ts). */
   ssh_cert_letter?: boolean;
   /** Sign-ins the trigger checks read through (core/routines/trigger-sign-ins.ts): while one is out,
    *  a check whose run line or script files name one of its `uses` words and that does not fire is

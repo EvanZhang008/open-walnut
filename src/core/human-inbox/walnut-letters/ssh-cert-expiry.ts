@@ -1,7 +1,7 @@
 /**
  * "SSH certificate runs out tonight at 9:33 PM: sign in again on your Mac": this machine's SSH certificate for
  * remote hosts runs out soon (hosts/ssh-cert-expiry-alert.ts). Renewing it needs the user's own hand, so
- * the letter goes out a few hours ahead; when it has run out and a fresh sign-in fails, the same
+ * the letter goes out ahead (cert-warning-time.ts); when it has run out and a fresh sign-in fails, the same
  * letter gets one more turn (sshCertExpiredTurn), so the whole story stays in one thread; a letter
  * first written past the expiry (`expired`) says it ran out from the start. The title
  * and the steps are the shared ones of every sign-in letter (sign-in-words.ts), kept current by the

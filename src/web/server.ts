@@ -6309,7 +6309,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     const offFoundHostAlert = await startFoundHostAlert({ enabled: !hostFixtureMode() })
     const offBeforeFoundHost = unsubscribeHostPhase
     unsubscribeHostPhase = () => { offBeforeFoundHost?.(); offFoundHostAlert() }
-    // This machine's SSH certificate running out: ONE letter a few hours ahead, the same thread at expiry.
+    // This machine's SSH certificate running out: ONE letter ahead of it, the same thread at expiry.
     const { startCertExpiryAlert } = await import('../core/hosts/ssh-cert-expiry-alert.js')
     const offCertExpiryAlert = await startCertExpiryAlert({ enabled: !hostFixtureMode() && (!IS_EPHEMERAL || process.env.WALNUT_SSH_CERT_LETTER === '1') })
     const offBeforeCertExpiry = unsubscribeHostPhase

@@ -64,6 +64,7 @@ vi.mock('../../../src/core/config-manager.js', () => ({
 
 import express from 'express';
 import request from 'supertest';
+import { signInReminderAt } from '../../../src/core/hosts/cert-warning-time.js';
 import { hostsRouter } from '../../../src/web/routes/hosts.js';
 import { errorHandler } from '../../../src/web/middleware/error-handler.js';
 import { setHostWarmup } from '../../../src/core/hosts/host-warmup-registry.js';
@@ -550,6 +551,10 @@ describe('cloud replica', () => {
     expect(res.body.hosts.every((h: HostStatus) => h.warmup === undefined)).toBe(true);
   });
 
+  it('answers no reminder time: its clock is not in the user\'s zone', async () => {
+    expect((await request(createApp()).get('/api/hosts/sign-in-reminder-time?expires_at=1800000000000')).status).toBe(204);
+  });
+
   it('refuses to connect a host — that is the primary\'s job', async () => {
     installWarmup();
     const res = await request(createApp()).post('/api/hosts/devbox/connect');
@@ -557,5 +562,19 @@ describe('cloud replica', () => {
     expect(res.body.error).toMatch(/primary/);
     expect(clearFailureCache).not.toHaveBeenCalled();
     expect(kick).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /api/hosts/sign-in-reminder-time', () => {
+  it('says when to ask by the rule of Walnut\'s own letter, and whether that is now', async () => {
+    const get = (q: string) => request(createApp()).get(`/api/hosts/sign-in-reminder-time?${q}`);
+    const expiresAt = Date.UTC(2027, 0, 12, 20, 0);
+    const res = await get(`expires_at=${expiresAt}&signed_at=${expiresAt - 12 * 3_600_000}`);
+    const at = signInReminderAt({ expiresAt, signedAt: expiresAt - 12 * 3_600_000 });
+    expect(res.body).toEqual({ remind_at: at, remind_at_iso: new Date(at).toISOString(), due: Date.now() >= at });
+    expect((await get('expires_at=1700000000000')).body.due).toBe(true);
+    for (const bad of ['', 'expires_at=soon', 'expires_at=0', 'expires_at=1800000000', 'expires_at=99999999999999999', `expires_at=${expiresAt}&signed_at=x`]) {
+      expect((await get(bad)).status, bad).toBe(400);
+    }
   });
 });

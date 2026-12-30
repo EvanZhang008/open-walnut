@@ -1,16 +1,16 @@
 /**
- * ONE inbox letter a few hours before this machine's SSH certificate for remote hosts expires,
+ * ONE inbox letter before this machine's SSH certificate for remote hosts expires,
  * and one more turn in it when it has run out and a fresh sign-in fails; archived by itself once
  * a renewed certificate is in place. 2026-11-04: the Mac's certificate expired at 15:52 UTC with
  * nobody told before a task hit "Permission denied (publickey)", and the sign-in letter
  * (host-auth-alert.ts) stayed quiet, because Walnut's own long-lived connection to the host still
  * worked: no dial of Walnut's failed, so no frame said so. Renewing needs the user's own hand (a
- * PIN, a key), which is what the inbox is for, and a few hours ahead is when it still helps.
+ * PIN, a key), which is what the inbox is for, and ahead of the expiry is when it still helps.
  *
  * The certificate carries its expiry: every CHECK_EVERY_MS this reads it for each enabled remote
  * host (sshCertificateExpiry: `ssh -G`'s certificatefile, else the agent's certificates, read
- * with `ssh-keygen -L`; config and local files only). An episode opens when the soonest expiry is
- * WARN_AHEAD_MS away or less; its letter names the hosts that share that certificate. Past the
+ * with `ssh-keygen -L`; config and local files only). An episode opens at the
+ * reminder's time for the soonest expiry (cert-warning-time.ts signInReminderAt); its letter names the hosts that share that certificate. Past the
  * expiry the check dials one of them with a FRESH ssh (no shared connection, so a long-lived one
  * cannot hide it); a refused sign-in adds the expired turn to the same letter, once. The episode
  * closes (archiving the letter) when the certificate those hosts use is valid past the episode's
@@ -35,7 +35,7 @@ import { letterOpKey } from '../human-inbox/walnut-letters/kind.js'
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js'
 import type { SignInTogether } from '../human-inbox/walnut-letters/sign-in-words.js'
 import { sshAliasOptions, sshDestination, type SshTarget } from '../../providers/session-io.js'
-import { certificateWarningDue, certificateWarningCheckMs, watchCertificatePresence } from './cert-warning-time.js'
+import { signInReminderAt, signInReminderCheckMs, watchCertificatePresence } from './cert-warning-time.js'
 import { trialDialRefusal } from '../../providers/daemon-dial-gate.js'
 import { reachedOnlyThroughDoor } from './host-transports.js'
 
@@ -45,8 +45,6 @@ export const FIRST_CHECK_MS = 2 * 60_000
 export const CHECK_EVERY_MS = 10 * 60_000
 /** Between checks from the warning until the expired turn (or renewal). */
 export const NEAR_EVERY_MS = 2 * 60_000
-/** How long before the expiry the letter goes out. */
-export const WARN_AHEAD_MS = 3 * 60 * 60_000
 /** Two hosts whose certificates expire this close together share one. */
 const SAME_CERT_MS = 60_000
 
@@ -138,7 +136,8 @@ export interface CertExpiryAlertDeps {
   /** An already delivered warning for this exact expiry: adopt its letter, never send a second one. */
   warningLetter?: (expiresAt: number) => Promise<{ by: string; letterId: string } | null>
   timeZone?: () => string
-  online?: () => boolean
+  /** When the certificate that runs out then was signed, when known. */
+  signedAt?: (expiresAt: number) => number | undefined
   /**
    * The sign-in failure letter (host-auth-alert.ts loginLetterFor) already open about these hosts
    * since `sinceMs` (its id): a certificate first seen past its expiry sends no second letter, it adds
@@ -147,7 +146,6 @@ export interface CertExpiryAlertDeps {
   loginLetterOf?: (hosts: string[], sinceMs: number) => Promise<string | null>
   language?: () => Promise<LetterLang>
   statePath?: string
-  warnAheadMs?: number
   now?: () => number
   setTimer?: (fn: () => void, ms: number) => { unref?: () => void }
   clearTimer?: (t: unknown) => void
@@ -182,7 +180,6 @@ export interface CertExpiryAlert {
 
 export function createCertExpiryAlert(deps: CertExpiryAlertDeps): CertExpiryAlert {
   const statePath = deps.statePath ?? path.join(WALNUT_HOME, 'local', 'ssh-cert-expiry-alert.json')
-  const warnAhead = deps.warnAheadMs ?? WARN_AHEAD_MS
   const now = deps.now ?? Date.now
   const setTimer = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms))
   const clearTimer = deps.clearTimer ?? ((t) => clearTimeout(t as ReturnType<typeof setTimeout>))
@@ -253,11 +250,7 @@ export function createCertExpiryAlert(deps: CertExpiryAlertDeps): CertExpiryAler
     lastHandoff.set(phase, key)
     return off
   }
-  const warningTime = (expiresAt: number) => ({
-    expiresAt, now: now(), warnAheadMs: warnAhead,
-    timeZone: deps.timeZone?.() ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
-    online: deps.online?.() ?? false,
-  })
+  const reminderAt = (expiresAt: number) => signInReminderAt({ expiresAt, signedAt: deps.signedAt?.(expiresAt), timeZone: deps.timeZone?.() })
 
   async function close(why: string, renewed = false): Promise<void> {
     const ep = episode!
@@ -382,8 +375,8 @@ export function createCertExpiryAlert(deps: CertExpiryAlertDeps): CertExpiryAler
           log.session.warn('ssh certificate renewed, but the open sign-in letters could not be cleared', { error: err instanceof Error ? err.message : String(err) })
         })
       }
-      const time = warningTime(soonest)
-      if (!certificateWarningDue(time)) { arm(certificateWarningCheckMs(time, CHECK_EVERY_MS)); return }
+      const at = reminderAt(soonest)
+      if (now() < at) { arm(signInReminderCheckMs(at, now(), CHECK_EVERY_MS)); return }
       if (now() >= soonest && await handedOff('expired')) { arm(CHECK_EVERY_MS); return }
       const same = hosts.filter((h) => expiry.has(h.host) && Math.abs(expiry.get(h.host)! - soonest) <= SAME_CERT_MS)
       const opKey = letterOpKey(SSH_CERT_EXPIRY.id, String(soonest))
@@ -546,7 +539,7 @@ export async function startCertExpiryAlert(opts: { enabled?: boolean }): Promise
   const { readCertificateWarning } = await import('../sign-in-ask.js')
   const { credentialHost } = await import('./credential-host.js')
   let alert: CertExpiryAlert
-  const presence = watchCertificatePresence(Date.now, () => { void alert?.check() })
+  const presence = watchCertificatePresence(() => { void alert?.check() })
   const watchedHosts = async () => {
     const config = await getConfig()
     // Not the leading machine's own row: this machine signs in to no ssh door of its own (hosts/this-machine-row.ts).
@@ -574,7 +567,7 @@ export async function startCertExpiryAlert(opts: { enabled?: boolean }): Promise
   }
   alert = createCertExpiryAlert({
     warningLetter: (expiresAt) => readCertificateWarning(expiresAt),
-    online: presence.online,
+    signedAt: certSignedAt,
     ownerLabel: async () => (await credentialHost('__local__', await getConfig())).label,
     hosts: watchedHosts,
     certExpiry,

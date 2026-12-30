@@ -49,7 +49,7 @@ function certAlert(state: { expiresAt: number; now: number; signInWorks?: boolea
     archive: async ({ letterId }) => { if (letterId) await setArchived(letterId, true) },
     loginHint: async () => undefined,
     handedOff: async () => false,
-    timeZone: () => 'UTC', online: () => true, now: () => state.now,
+    timeZone: () => 'UTC', now: () => state.now,
     statePath, setTimer: () => ({ unref: () => {} }), clearTimer: () => {},
   })
 }

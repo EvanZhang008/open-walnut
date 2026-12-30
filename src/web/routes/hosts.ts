@@ -9,6 +9,7 @@
  *                                   the same function as /api/sessions/host-retry)
  *   - POST /api/hosts/:host/check   Check again: re-run the readiness probe now
  *   - GET  /api/hosts/ssh-resolve   what `ssh -G` resolves for a name (Add host's empty fields)
+ *   - GET  /api/hosts/sign-in-reminder-time   when to ask for a sign-in that runs out at a given time
  *
  * On a cloud replica there is no ssh and no daemon of our own: reachability is
  * whether that host's bridge is dialled in, and connecting is the primary's job.
@@ -20,7 +21,7 @@ import { CLOUD_MODE } from '../../constants.js'
 import { hasCapability } from '../../core/capabilities.js'
 import { getConfig } from '../../core/config-manager.js'
 import { getConfigKept } from '../../core/config-kept.js'
-import { role } from '../../core/server-role.js'
+import { isFollower, role } from '../../core/server-role.js'
 import { buildHostStatus, listStatusHosts, podStatusHosts, type HostStatus } from '../../core/hosts/host-status.js'
 import { checkHostNow, configHostDef, connectHostNow, hostStatusFrame } from '../../core/hosts/host-connect-action.js'
 import type { DaemonConnectState } from '../../providers/daemon-connection.js'
@@ -84,6 +85,27 @@ hostsRouter.get('/ssh-resolve', async (req, res, next) => {
     const r = await resolveSshName(name)
     if (!r) { res.status(204).end(); return }
     res.json(r)
+  } catch (err) {
+    next(err)
+  }
+})
+
+// GET /api/hosts/sign-in-reminder-time?expires_at=<epoch ms>[&signed_at=<epoch ms>]: when to ask the user
+// to renew what runs out then, by the rule of Walnut's own letter (core/hosts/cert-warning-time.ts), so a
+// script's letter and Walnut's go out together. 204 on a replica: its clock is not in the user's time zone.
+hostsRouter.get('/sign-in-reminder-time', async (req, res, next) => {
+  try {
+    if (isFollower()) { res.status(204).end(); return }
+    // Above 1e11 (1973): a time in seconds is refused, never read as long past.
+    const ms = (v: unknown) => (typeof v === 'string' && /^\d{1,16}$/.test(v) && Number(v) > 1e11 && Number(v) <= 8.64e15 - 864e5 ? Number(v) : undefined)
+    const expiresAt = ms(req.query.expires_at)
+    const signedAt = ms(req.query.signed_at)
+    if (expiresAt === undefined || (req.query.signed_at !== undefined && signedAt === undefined)) {
+      res.status(400).json({ error: 'expires_at (and signed_at, when known) must be a time in epoch milliseconds', code: 'bad_time' }); return
+    }
+    const { signInReminderAt } = await import('../../core/hosts/cert-warning-time.js')
+    const at = signInReminderAt({ expiresAt, signedAt })
+    res.json({ remind_at: at, remind_at_iso: new Date(at).toISOString(), due: Date.now() >= at })
   } catch (err) {
     next(err)
   }

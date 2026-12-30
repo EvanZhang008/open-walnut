@@ -2,9 +2,9 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createCertExpiryAlert, certLetterHandedOff, WARN_AHEAD_MS } from '../../src/core/hosts/ssh-cert-expiry-alert.js'
+import { createCertExpiryAlert, certLetterHandedOff } from '../../src/core/hosts/ssh-cert-expiry-alert.js'
 import { readCertificateWarning, SIGN_IN_OK_FRESH_MS } from '../../src/core/sign-in-ask.js'
-import { certificateWarningDue, certificateWarningCheckMs, watchCertificatePresence } from '../../src/core/hosts/cert-warning-time.js'
+import { signInReminderAt, signInReminderCheckMs, watchCertificatePresence } from '../../src/core/hosts/cert-warning-time.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 
 const HOUR = 3_600_000
@@ -120,61 +120,79 @@ describe('a delivered letter, not an owner claim, covers the certificate warning
   })
 })
 
-describe('night warning timing in the primary machine time zone', () => {
-  const due = (expires: string, now: string, online = true) => certificateWarningDue({
-    expiresAt: Date.parse(expires), now: Date.parse(now), warnAheadMs: WARN_AHEAD_MS,
-    timeZone: 'America/Los_Angeles', online,
+describe('when the user is asked: one rule, in the primary machine time zone', () => {
+  const timeZone = 'America/Los_Angeles'
+  const at = (expires: string, signed?: string) => new Date(signInReminderAt({
+    expiresAt: Date.parse(expires), ...(signed ? { signedAt: Date.parse(signed) } : {}), timeZone,
+  })).toISOString().replace('.000Z', 'Z')
+  // Pacific standard time is UTC-8. Columns: what runs out, when it is asked.
+  it.each([
+    ['by day, 14:00: 90 minutes ahead', '2027-01-12T22:00:00Z', '2027-01-12T20:30:00Z'],
+    ['08:00 is day', '2027-01-12T16:00:00Z', '2027-01-12T14:30:00Z'],
+    ['21:59 is day', '2027-01-13T05:59:00Z', '2027-01-13T04:29:00Z'],
+    ['22:00 is night: 20:00 the same evening', '2027-01-13T06:00:00Z', '2027-01-13T04:00:00Z'],
+    ['01:40, signed in at 13:40: 20:00', '2027-01-13T09:40:00Z', '2027-01-13T04:00:00Z'],
+    ['05:30, signed in at 17:30: 20:00', '2027-01-13T13:30:00Z', '2027-01-13T04:00:00Z'],
+    ['06:15, signed in at 18:15: 20:45', '2027-01-13T14:15:00Z', '2027-01-13T04:45:00Z'],
+    ['07:50, signed in at 19:50: 22:00 at the latest, not 22:20', '2027-01-13T15:50:00Z', '2027-01-13T06:00:00Z'],
+  ])('%s', (_name, expires, asked) => { expect(at(expires)).toBe(asked) })
+  it('a sign-in time that is known counts, and nothing is asked closer than 90 minutes', () => {
+    // An 8 hour certificate signed at 19:00, out at 03:00: 21:30, not 20:00.
+    expect(at('2027-01-13T11:00:00Z', '2027-01-13T03:00:00Z')).toBe('2027-01-13T05:30:00Z')
+    // One signed the day before: 20:00.
+    expect(at('2027-01-13T11:00:00Z', '2027-01-12T03:00:00Z')).toBe('2027-01-13T04:00:00Z')
+    // A 3 hour one signed at 19:30, out at 22:30: 21:00.
+    expect(at('2027-01-13T06:30:00Z', '2027-01-13T03:30:00Z')).toBe('2027-01-13T05:00:00Z')
   })
-  it('the reported expiry warns in the online evening, never waits for its 23:20 expiry', () => {
-    expect(due('2026-11-14T07:20:29Z', '2026-11-14T02:05:00Z')).toBe(true)
-    expect(due('2026-11-14T07:20:29Z', '2026-11-14T01:59:00Z')).toBe(false)
-  })
-  it('a morning expiry warns the previous evening online, or at 21:00 even offline', () => {
-    expect(due('2026-11-14T15:59:00Z', '2026-11-14T02:00:00Z')).toBe(true)
-    expect(due('2026-11-14T15:59:00Z', '2026-11-14T02:00:00Z', false)).toBe(false)
-    expect(due('2026-11-14T15:59:00Z', '2026-11-14T05:00:00Z', false)).toBe(true)
-  })
-  it('22:00 is night; 08:00 and 21:59 use the normal three-hour window', () => {
-    expect(due('2026-11-14T06:00:00Z', '2026-11-14T02:00:00Z')).toBe(true)
-    expect(due('2026-11-14T05:59:00Z', '2026-11-14T02:00:00Z')).toBe(false)
-    expect(due('2026-11-14T16:00:00Z', '2026-11-14T02:00:00Z')).toBe(false)
-    expect(due('2026-11-14T16:00:00Z', '2026-11-14T13:00:00Z', false)).toBe(true)
+  it('a short certificate is never asked for the moment it is renewed', () => {
+    // 8 hours, signed at 23:00, out at 07:00: that evening is over, so 05:30.
+    expect(at('2027-01-13T15:00:00Z', '2027-01-13T07:00:00Z')).toBe('2027-01-13T13:30:00Z')
+    // 1 hour, by day: halfway.
+    expect(at('2027-01-12T21:00:00Z', '2027-01-12T20:00:00Z')).toBe('2027-01-12T20:30:00Z')
+    // A signing time past the expiry says nothing.
+    expect(at('2027-01-12T22:00:00Z', '2027-01-13T22:00:00Z')).toBe('2027-01-12T20:30:00Z')
   })
   it.each([
-    ['2026-03-08T14:30:00Z', '2026-03-08T02:00:00Z'],
-    ['2026-11-01T15:30:00Z', '2026-11-01T01:00:00Z'],
-  ])('DST night %s uses the actual previous evening %s', (expiry, evening) => {
-    expect(due(expiry, evening)).toBe(true)
-    expect(due(expiry, new Date(Date.parse(evening) - 60_000).toISOString())).toBe(false)
+    ['2027-03-14T12:00:00Z', '2027-03-13T22:00:00Z', '2027-03-14T04:00:00Z'],
+    ['2027-11-07T13:00:00Z', '2027-11-06T22:00:00Z', '2027-11-07T03:00:00Z'],
+  ])('the night the clock changes, %s (signed %s) is asked at the evening\'s own 20:00, %s', (expires, signed, asked) => { expect(at(expires, signed)).toBe(asked) })
+  it('the next check falls on that time exactly', () => {
+    expect(signInReminderCheckMs(1_000_000, 970_000, 600_000)).toBe(30_000)
+    expect(signInReminderCheckMs(9_000_000, 970_000, 600_000)).toBe(600_000)
+    expect(signInReminderCheckMs(900_000, 970_000, 600_000)).toBe(600_000)
   })
-  it('aligns polling exactly to the evening, bedtime and normal warning boundary', () => {
-    const expiry = Date.parse('2026-11-14T15:59:00Z')
-    for (const [now, seconds] of [['2026-11-14T01:59:30Z', 30], ['2026-11-14T04:59:45Z', 15]] as const) {
-      expect(certificateWarningCheckMs({ expiresAt: expiry, now: Date.parse(now), warnAheadMs: WARN_AHEAD_MS,
-        timeZone: 'America/Los_Angeles', online: false }, 10 * 60_000)).toBe(seconds * 1000)
+  it('a sign-in just done opens no letter for the next one until its time', async () => {
+    const k = kit({ ok: true, owns: false })
+    // Signed in at 19:40, out at 07:40.
+    const expiresAt = Date.parse('2027-01-13T15:40:00Z')
+    const signed = expiresAt - 12 * HOUR
+    const alert = createCertExpiryAlert({ ...k.deps, certExpiry: async () => expiresAt, signedAt: () => signed, timeZone: () => timeZone })
+    for (const [now, letters] of [[signed + 60_000, 0], [signed + 2 * HOUR, 0], [Date.parse('2027-01-13T06:00:00Z'), 1]] as const) {
+      k.clock(now)
+      await alert.check()
+      expect(k.sends()).toBe(letters)
     }
-    expect(certificateWarningCheckMs({ expiresAt: Date.parse('2026-11-14T16:00:00Z'), now: Date.parse('2026-11-14T12:59:40Z'),
-      warnAheadMs: WARN_AHEAD_MS, timeZone: 'America/Los_Angeles', online: false }, 10 * 60_000)).toBe(20_000)
   })
 
-  it('uses existing attention signals, expires them and unsubscribes cleanly', () => {
-    let now = EXPIRES - 5 * HOUR
+  it('existing attention events wake the check at most once a minute, an idle or old one never', () => {
+    let now = EXPIRES
     let wakes = 0
-    const presence = watchCertificatePresence(() => now, () => { wakes++ })
+    const outside = (at: number, idleSecs?: number) => bus.emit(EventNames.TIME_OUTSIDE, { ts: new Date(at).toISOString(), durationMs: 1000, ...(idleSecs !== undefined ? { idleSecs } : {}) }, [])
+    const presence = watchCertificatePresence(() => { wakes++ }, () => now)
     try {
-      expect(presence.online()).toBe(false)
-      bus.emit(EventNames.TIME_OUTSIDE, { ts: new Date(now).toISOString(), durationMs: 1000, idleSecs: 90 }, [])
-      expect(presence.online()).toBe(false)
+      outside(now, 90)
+      outside(now - 6 * 60_000)
+      expect(wakes).toBe(0)
       bus.emit(EventNames.TIME_BANKED, { records: [{ ts: new Date(now).toISOString(), durationMs: 1000, kind: 'active' }] }, [])
-      expect(presence.online()).toBe(true)
+      outside(now)
       expect(wakes).toBe(1)
-      bus.emit(EventNames.TIME_BANKED, { records: [{ ts: new Date(now).toISOString(), durationMs: 1000, kind: 'active' }] }, [])
-      expect(wakes).toBe(1)
-      now += 5 * 60_000
-      expect(presence.online()).toBe(false)
+      now += 60_000
+      outside(now)
+      expect(wakes).toBe(2)
       presence.stop()
-      bus.emit(EventNames.TIME_OUTSIDE, { ts: new Date(now).toISOString(), durationMs: 1000 }, [])
-      expect(presence.online()).toBe(false)
+      now += 60_000
+      outside(now)
+      expect(wakes).toBe(2)
     } finally { presence.stop() }
   })
 })
