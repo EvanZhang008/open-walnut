@@ -124,6 +124,8 @@ root through `sudo`.
              instructions: Hand your commits back with ...
 
    and turn the experiment on.
+   Through `PUT /api/config` (an agent, the CLI) send only the entry you add or change: `backends` go
+   by `id` and `repos` by `name`, the others stay, and `remove: true` with the name takes one out.
 
 `config.json` of the controller:
 

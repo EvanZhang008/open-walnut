@@ -33,6 +33,10 @@
  * 2026-11-18: an agent's script sent `{ plugins: { wechat: { send_host, send_enabled } } }`
  * and the replace dropped every other plugin's settings (both mail accounts, Slack,
  * the calendar choice): mail stopped polling until the file was restored.
+ *
+ * A list whose entries have a name of their own (LIST_ENTRIES) is such a map too: the same writers
+ * change or add the entries they send, and remove one by its name with `remove: true`. Replaced
+ * whole, a list written from an older copy dropped what another writer had added meanwhile.
  */
 import type { Config } from './types.js';
 
@@ -141,6 +145,11 @@ export const CONFIG_SECTION_WRITE: { readonly [K in keyof Required<Config>]: Con
   sync: 'merge',
 };
 
+/** Lists of named entries inside a section, and the field that names an entry. */
+const LIST_ENTRIES: Partial<Record<keyof Config, Record<string, string>>> = {
+  pods: { backends: 'id', repos: 'name' },
+};
+
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
@@ -175,7 +184,28 @@ export function writeConfigSection(key: string, stored: unknown, sent: unknown, 
     }
     return out;
   }
+  if (mode === 'merge' && opts.mergeEntries && isPlainObject(stored)) {
+    const lists = Object.hasOwn(LIST_ENTRIES, key) ? LIST_ENTRIES[key as keyof Config]! : {};
+    const whole = { ...sent };
+    for (const [field, name] of Object.entries(lists)) {
+      if (Array.isArray(sent[field])) whole[field] = mergeList(Array.isArray(stored[field]) ? stored[field] : [], sent[field], name);
+    }
+    return mergeKeys(stored, whole);
+  }
   return mergeKeys(mode === 'merge' && isPlainObject(stored) ? stored : {}, sent);
+}
+
+/** Each entry sent goes into the stored one of its name, or to the end; `remove: true` takes it out. */
+function mergeList(stored: unknown[], sent: unknown[], name: string): unknown[] {
+  const out = [...stored];
+  for (const entry of sent) {
+    const at = isPlainObject(entry) ? out.findIndex((e) => isPlainObject(e) && e[name] !== undefined && e[name] === entry[name]) : -1;
+    if (isPlainObject(entry) && entry.remove === true) {
+      if (at >= 0) out.splice(at, 1);
+    } else if (at < 0) out.push(entry);
+    else out[at] = mergeKeys(out[at] as Record<string, unknown>, entry as Record<string, unknown>);
+  }
+  return out;
 }
 
 /** `base` with `sent` on top: a key sent as `null`/`undefined` is removed, objects below are replaced whole. */

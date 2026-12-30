@@ -187,3 +187,24 @@ describe('writeConfigSection for a writer that does not hold whole maps (mergeEn
     expect(Object.hasOwn(out, '__proto__')).toBe(true)
   })
 })
+
+describe('a list of named entries written by a writer that does not hold it whole', () => {
+  const stored = { backends: [{ id: 'one', host: 'a', open: true }, { id: 'two', host: 'b' }], repos: [{ name: 'marina', url: 'u' }], delete_after_days: 2 }
+  const write = (sent: object) => writeConfigSection('pods', stored, sent, { mergeEntries: true })
+
+  it('keeps an entry the writer did not know of, and what it left out of the one it sent', () => {
+    expect(write({ backends: [{ id: 'one', open: false }] })).toEqual({ ...stored, backends: [{ id: 'one', host: 'a', open: false }, { id: 'two', host: 'b' }] })
+  })
+  it('adds a new entry at the end, and removes one by name only when told', () => {
+    expect(write({ backends: [{ id: 'three', host: 'c' }] })).toMatchObject({ backends: [{ id: 'one' }, { id: 'two' }, { id: 'three', host: 'c' }] })
+    expect(write({ backends: [{ id: 'two', remove: true }, { id: 'nobody', remove: true }] })).toMatchObject({ backends: [{ id: 'one', host: 'a', open: true }] })
+    expect(write({ backends: [] })).toEqual(stored)
+  })
+  it('starts the list where there was none, and a page still sends it whole', () => {
+    expect(writeConfigSection('pods', {}, { repos: [{ name: 'marina' }] }, { mergeEntries: true })).toEqual({ repos: [{ name: 'marina' }] })
+    expect(writeConfigSection('pods', stored, { backends: [{ id: 'one' }] })).toMatchObject({ backends: [{ id: 'one' }] })
+  })
+  it('leaves every other section\'s lists as sent', () => {
+    expect(writeConfigSection('session', { a: [{ id: 'x' }] }, { a: [{ id: 'y' }] }, { mergeEntries: true })).toEqual({ a: [{ id: 'y' }] })
+  })
+})
