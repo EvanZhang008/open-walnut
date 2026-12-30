@@ -1090,7 +1090,9 @@ test('with Hide all on, greyed cards hide by themselves once their minutes are o
     await pins.get(page)!.set({ threads_ack_clear: true })
     for (const id of [a, b]) await acknowledge(page, id)
     await expect(rail.locator('[data-ack-stay]')).toHaveCount(2)
-    await expect(rail.getByTestId('thread-ack-stay-clear')).toHaveCount(1)
+    // On these cards (threads_request_response off) the key stands on every greyed card, beside its Undo: one each, none elsewhere.
+    for (const id of [a, b]) await expect(page.locator(cardSel(id)).getByTestId('thread-ack-stay-clear')).toHaveCount(1)
+    await expect(rail.getByTestId('thread-ack-stay-clear')).toHaveCount(2)
     await watchCopies(page, 'body')
     expect(await endTimer(page), 'an end each').toBe(2)
     for (const id of [a, b]) await expect(page.locator(cardSel(id))).toHaveCount(0)
