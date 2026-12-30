@@ -5,7 +5,7 @@
 > removed in favour of Walnut's own index (`src/lib/hybrid-search/`). The findings themselves still
 > hold; only the store they were written against changed.
 
-> **Status:** Design-phase audit trail. This document records the two adversarial Bar-Raiser rounds and the
+> **Status:** Design-phase audit trail. This document records the two adversarial design-review rounds and the
 > three-persona customer walkthrough that hardened the design, with **how each finding was resolved or why it
 > was rejected**. It is the provenance record for `02-technical-design.md` (the integration authority),
 > `01-product-design.md` (PRD), and `ux-decision.md` (frozen UX).
@@ -33,7 +33,7 @@ Every Round-2 / customer item below is tagged **[Resolved]**, **[Resolved — ho
 
 ---
 
-## Round 1 (Bar Raiser) — summary of what hardened
+## Round 1 (design review) — summary of what hardened
 
 | # | Finding | Resolution |
 |---|---|---|
@@ -41,19 +41,19 @@ Every Round-2 / customer item below is tagged **[Resolved]**, **[Resolved — ho
 | R1-2 | External/AI writes mid-edit did a full-document `setContent` + absolute-offset caret restore → caret teleport, possible lost input. | **Defer-while-dirty + position-MAPPING (not offset restore)** contract. (§6.2 — *further reconciled in Round 2, see R2-2*) |
 | R1-3 | No undo/redo contract; today's Tab is already 2+ transactions. | **One user action = one `Cmd+Z`**; fold Tab logic into a single transaction. (§6.3) |
 | R1-4 | Semantic leg returns **absolute** paths while the structural index stores **vault-relative** → every both-leg hit duplicated + mislabeled. | `idFromQmdPath` normalization owns the conversion; test asserts a both-leg note merges to one `◐ both` row. (§9.2) |
-| R1-5 | Widening QMD via `store.update()` runs a **synchronous whole-vault `readFileSync`+hash** on the save hot path (~456 ms @1.5k files) → event-loop starvation (a class this project was burned by twice). | Drive the semantic store **per changed file** (the `qmd-task-sync.ts` pattern); reserve `store.update()` for cold rebuild only. (§5.1, §8.2) |
+| R1-5 | Widening QMD via `store.update()` runs a **synchronous whole-vault `readFileSync`+hash** on the save hot path (hundreds of ms on a vault with thousands of files) → event-loop starvation. | Drive the semantic store **per changed file** (the `qmd-task-sync.ts` pattern); reserve `store.update()` for cold rebuild only. (§5.1, §8.2) |
 | R1-scope | Cmd+K, the structural sidecar, and tag browse/rename were drifting toward silent P0. | Reconciled to **P1** (early-pull candidates); v1 inline `#tag` precisely scoped; relations dock explicitly out of v1. (§9.3, §15, §18) — *Round 2 found this was applied to only one doc; see R2-4.* |
 | R1-nb | Doc-numbering collision (two `02-` files); large-note benchmark undefined; IME guard only at nav layer; slash papercut; ambiguous-edge UX; per-path coalescing; tree virtualization; sanitize ordering. | Each addressed inline in `02-technical-design.md` (§3.2, §3.3, §4.3, §7, §8.1, §13.2). Doc-numbering carried to Round 2 (R2-nb). |
 
 ---
 
-## Round 2 (Bar Raiser) — verification + fresh holes
+## Round 2 (design review) — verification + fresh holes
 
 ### Blocking findings
 
 **R2-1 — Tag P0 contradiction was only half-fixed (PRD not updated). [Resolved]**
 Round 1 reconciled the tag scope split in the tech + UX docs, but `01-product-design.md` line 136 still
-listed browse/rename/index as first-class P0, so the PRD (the doc the user signs off on) still promised them.
+listed browse/rename/index as first-class P0, so the PRD (the sign-off document) still promised them.
 **Fix:** PRD P0 #4 split into "chip + frequency autocomplete (P0)" with browse/rename/index moved into the §6
 P1 list; Scenario A/E annotated with the v1 cut. All three docs now state the split identically. (PRD §6;
 tech §15; ux table.)
@@ -147,7 +147,7 @@ Round 2 re-grounded all five Round-1 contracts against shipped source and confir
 defect: the table serializer (`table.js` `isMarkdownSerializable` + hardcoded `---`), the `setContent`+offset
 caret code (`NotesEditor.tsx:494-532`), one-Tab-multiple-transactions (`tryJoinPreviousListAndSink` +
 `sinkListItem`), the absolute-vs-relative semantic path (`memory-search.ts:132,142`), and the synchronous
-`readFileSync`-per-file in `reindexCollection` (`store.js`) with the real vault at 1,566 `.md` files. Also
+`readFileSync`-per-file in `reindexCollection` (`store.js`), whose cost grows with the number of `.md` files. Also
 verified the §0 inventory (bubble-menu present at 3.20.1; table + drag-handle absent), the missing IME guard,
 the slash papercut, and the migration tolerance of `[[name|id]]`. **The highest remaining implementation risk
 is §6.2's ProseMirror step/diff position-mapping** (no off-the-shelf TipTap primitive) — flagged for an early
@@ -211,5 +211,5 @@ Personas: **Riya** (Obsidian power-user, ~2k-note vault, keyboard-first, portabi
 All Round-2 **blocking** findings are resolved or converted to an explicit, surfaced bound; the three
 genuine product/scope ties are escalated to the human owner (`02-technical-design.md` §19). The three docs
 (PRD / UX / tech) now agree on every contested P-level and contract. The design is approved-with-changes by
-both Bar-Raiser rounds; the changes are applied. Remaining customer gaps (databases-lite, Obsidian-parity
+both design-review rounds; the changes are applied. Remaining customer gaps (databases-lite, Obsidian-parity
 recall) are explicit, deferred scope — not defects.

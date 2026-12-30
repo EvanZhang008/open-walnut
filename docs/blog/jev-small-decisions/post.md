@@ -1,10 +1,10 @@
-# Picking a New Task's Project in 200 ms: Jev vs Claude on 53 of My Tasks
+# Picking a New Task's Project in 200 ms: Jev vs Claude on 53 Labelled Tasks
 
 ## Introduction
 
 [Open Walnut](https://github.com/EvanZhang008/open-walnut) is a self-hosted web app for running Claude Code sessions. Every session sits on a task, and the task board shows which sessions are running and which are waiting for you. When you type a new task, Walnut tries to fill in its project, priority and pinned tier while you are still typing.
 
-Since September 2026 those guesses can come from Jev, a decision-only model from TypeSafe AI, instead of a Claude model. On 53 of my own tasks with a known project, Jev picked the wrong project 9 times and Claude Opus 5 picked it wrong 12 times. Jev answered in a median 209 ms against 4,689 ms, and a call cost about $0.00019 against $0.025. Opus got 3 more tasks right, because Jev leaves a field blank when it is not sure.
+Since September 2026 those guesses can come from Jev, a decision-only model from TypeSafe AI, instead of a Claude model. On 53 tasks with a known project, Jev picked the wrong project 9 times and Claude Opus 5 picked it wrong 12 times. Jev answered in a median 209 ms against 4,689 ms, and a call cost about $0.00019 against $0.025. Opus got 3 more tasks right, because Jev leaves a field blank when it is not sure.
 
 ![Figure 1: four new tasks typed in a row in Walnut, each showing the fields Jev filled in](../../assets/blog/jev-small-decisions/fig1-jev-smart-task.gif)
 
@@ -23,7 +23,7 @@ Both run on every new task, so they need to be fast and cheap. They also need a 
 
 The first version asked the configured fast model for a JSON object: a cleaned title, a tier, a priority and a project name picked from a digest of your projects. With an API provider this worked in about a second on Haiku 4.5.
 
-Walnut can also run with no API key at all, using the Claude Code CLI as its only engine. There, every guess spawned a whole `claude -p` process. On 17 September 2026 I measured all 144 quick-parse calls on such a machine: every one hit its 10-second abort and returned nothing. Each pending call also held one of the browser's six connections to the server, and the rest of the page slowed down while it waited.
+Walnut can also run with no API key at all, using the Claude Code CLI as its only engine. There, every guess spawned a whole `claude -p` process. On such a machine, quick-parse calls hit their 10-second abort and returned nothing. Each pending call also held one of the browser's six connections to the server, and the rest of the page slowed down while it waited.
 
 The LLM also put tasks in the `focus` and `wait` tiers more often than their text supported.
 
@@ -47,7 +47,7 @@ The digest only lists the 20 projects with the most open tasks, but the project 
 
 ### A confidence floor for each field
 
-A Jev answer below its floor counts as "leave it blank". Tier and priority use 0.5. The project question uses 0.4, because about 50 options spread the probability thinner: 12 blanks on the 53-task set had the correct project as Jev's top pick, at confidence between 0.29 and 0.48. In an A/B run of the project question alone, moving the floor from 0.5 to 0.4 added 9 correct picks and 1 wrong one. It changed nothing on 92 to-dos from my to-do app, whose confidence sat either well above or well below that band.
+A Jev answer below its floor counts as "leave it blank". Tier and priority use 0.5. The project question uses 0.4, because about 50 options spread the probability thinner: 12 blanks on the 53-task set had the correct project as Jev's top pick, at confidence between 0.29 and 0.48. In an A/B run of the project question alone, moving the floor from 0.5 to 0.4 added 9 correct picks and 1 wrong one. It changed nothing on a separate set of unlabelled notes, whose confidence sat either well above or well below that band.
 
 Moving a quick-start session into a project uses 0.6.
 
@@ -65,13 +65,13 @@ On a machine whose only engine is the Claude Code CLI, the LLM half is skipped. 
 
 ### The wording of the question
 
-The first version of the project question opened with the case for "none": "One-off items (an errand, a call, a single reminder) belong to none." Generic bug notes such as "Panel scroll blocked at wide width" came back blank. The current wording says that bug reports, feature ideas and investigations almost always belong to the product project whose scope covers them, and saves "none" for personal errands and reminders.
+The first version of the project question opened with the case for "none": "One-off items (an errand, a call, a single reminder) belong to none." Short, generic bug notes came back blank. The current wording says that bug reports, feature ideas and investigations almost always belong to the product project whose scope covers them, and saves "none" for personal errands and reminders.
 
 With the new wording and the 0.4 floor together, the production path went from 22 right, 8 wrong and 23 blank to 30 right, 9 wrong and 14 blank.
 
 ## Results
 
-The comparison ran on 53 tasks whose project I already knew. Jev went through the production `parseQuickTask` code on OpenRouter. The Claude models got the production quick-parse system prompt and the same digest on Bedrock. Only the project field is scored. A blank counts as neither right nor wrong. Three notes fit two projects equally well, and those count as wrong for every engine.
+The comparison ran on 53 tasks whose correct project was known in advance. Jev went through the production `parseQuickTask` code on OpenRouter. The Claude models got the production quick-parse system prompt and the same digest on Bedrock. Only the project field is scored. A blank counts as neither right nor wrong. Three notes fit two projects equally well, and those count as wrong for every engine.
 
 ![Figure 3: right, wrong and blank answers for each engine](../../assets/blog/jev-small-decisions/fig3-results.png)
 
@@ -86,9 +86,9 @@ The comparison ran on 53 tasks whose project I already knew. Jev went through th
 
 Jev's cost is the `usage.cost` OpenRouter returned, as a median over the 53 calls. The Opus cost comes from five calls measured with the same prompt: about 4,290 input and 130 output tokens at the list price of $5 and $25 per million, with no prompt caching, which is how the quick-add call runs.
 
-A separate run on 21 September sent the 92 to-dos from my to-do app, which have no known answers, through that day's production path to check reliability. All 92 calls returned, with a median of 162 ms and a 95th percentile of 489 ms.
+A separate reliability run sent a set of unlabelled notes, which have no known answers, through the production path. Every call returned, with a median of 162 ms and a 95th percentile of 489 ms.
 
-These numbers come from one person's projects and one set of 53 tasks. Jev made fewer wrong picks (9 against 12) and answered in a median 209 ms, fast enough to fill the fields while the note is still being typed.
+These numbers come from a single project list and one set of 53 tasks. Jev made fewer wrong picks (9 against 12) and answered in a median 209 ms, fast enough to fill the fields while the note is still being typed.
 
 ## Lessons learned
 
@@ -98,7 +98,7 @@ These numbers come from one person's projects and one set of 53 tasks. Jev made 
 
 **Give every option its own evidence.** Projects outside the digest's top 20 were bare names until their summaries moved into the question, and notes about them stayed in the Inbox.
 
-**Keep the old path intact.** Without a `jev:` section in the config, every call site runs its old code unchanged, and any Jev error falls back to it. So Jev shipped behind one setting, and the two paths could be compared on my own tasks.
+**Keep the old path intact.** Without a `jev:` section in the config, every call site runs its old code unchanged, and any Jev error falls back to it. So Jev shipped behind one setting, and the two paths could be compared on the same tasks.
 
 ## Where to start
 

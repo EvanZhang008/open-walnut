@@ -1434,7 +1434,7 @@ link and keeps on disk with the spec (a daemon restart says them again):
   move finds that same server (one spec file, one process). The leader side writes the home strings as
   they are (the switch's target home; a manager's `WALNUT_HOME`), never resolved again: the switch
   starts the new leader on that very string (`side.ts`), and resolving `~` through a link (`/home` to
-  `/local/home`) on a running leader would rename every host's follower. A daemon older than the
+  `/data/home`) on a running leader would rename every host's follower. A daemon older than the
   capability keeps the spec under the old home, as before; the service role then answers
   `no_follower_spec` with words saying the daemon is too old (`service-mode.ts noFollowerSpecWhy`).
   Tests: `tests/core/leader/switch/old-machine-serve.test.ts` (the guard: the real spec and the real
@@ -2456,7 +2456,7 @@ it. The service then serves no relay, logs why once and writes it beside the soc
 is N bytes, more than a unix socket takes (103): the daemon dir is too deep"), and the command on that machine reports
 that instead of "no relay socket". When it is hit, give that machine's daemon a shorter dir (`WALNUT_DAEMON_DIR`; in a
 rehearsal, a shorter work dir or root): rehearsal (b)'s daemon dir is `<root>/machine/daemon`, with
-a root of 29 bytes (`/local/home/<user>/b2b-real` for an 8-letter user) a socket path of 79 bytes. The ssh control socket of rehearsal (b) has its own limit:
+a root of 29 bytes (such as `/srv/walnut/rehearsal-b/stage`) a socket path of 79 bytes. The ssh control socket of rehearsal (b) has its own limit:
 `real/ssh-master.sh` takes one of at most 90 bytes (ssh adds 17 while it makes it, and Linux takes 107).
 
 #### The Mac itself: the Mac dials out
@@ -2464,8 +2464,8 @@ a root of 29 bytes (`/local/home/<user>/b2b-real` for an 8-letter user) a socket
 A real Mac is behind a NAT, so this computer cannot dial it: `--real-dial mac` runs the same `mac-shaped` scenario with B on
 the Mac, and the Mac opens every connection. `--real-dial-fake <dir>` runs the identical code with B on this computer (a
 local agent that dials a loopback port), which is what the tests and the fake run in `tests/scripts/mac-dial.test.ts` use.
-Everything of it is in `scripts/leader-switch/mac-*.ts` and `scripts/leader-switch/real/mac/`; the person's steps and the
-exact commands are in the task's `design/mac-step-commands.md`, and `make-mac-stage.ts` writes the same list as `sheet.md`.
+Everything of it is in `scripts/leader-switch/mac-*.ts` and `scripts/leader-switch/real/mac/`; `make-mac-stage.ts`
+writes the steps to do by hand and the exact commands as `sheet.md`.
 
 - **One ssh connection, opened by the Mac** (`mac-dial.ts`). Its master starts with one tunnel, `-L 127.0.0.1:<control>` to a
   unix socket this computer listens on. The agent on the Mac (`machine-agent.ts --dial 127.0.0.1:<control> --token-file`)
@@ -3436,7 +3436,7 @@ Tests: `tests/core/leader/switch/takeover.test.ts`, `takeover-tail.test.ts`,
 - **An old leader behind NAT (a Mac) does not dial the new leader's host door after the switch.** The host service the
   switch sets up there (`oldMachineHostServiceSpec`, `host-follow.ts`) runs no session end, so it never dials the door,
   and the door credential is issued only to a host the manager sees running. The new leader reaches the old machine only
-  through its daemon link or walnut-net. The dial is being built (task 1ce43862, D3).
+  through its daemon link or walnut-net. The dial is being built (task ab0014cd, D3).
 - **The service role, as tested**: the two call sites and the start hook run against the real mode writer on a scratch install
   root (`tests/core/leader/switch/service-role.test.ts`). Not tested: a compiled leader run of a switched service, the boot
   time at real size, and the Mac half.

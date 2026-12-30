@@ -265,8 +265,8 @@ session daemon, load a test plugin, download and use one component, run
 ## Open questions
 
 - Plugins run as full code in the file's runtime. A plugin that needs a Node
-  native module must ship one built for bun's N-API; the internal tunnel plugin
-  is the first to try.
+  native module must ship one built for bun's N-API; a plugin with
+  a native module is tested first.
 - The session daemon and the server could become one file (`walnut daemon`).
   It saves a separate deploy but makes every daemon update ship the whole
   server; decided after step 6.

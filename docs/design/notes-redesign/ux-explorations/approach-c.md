@@ -140,7 +140,7 @@ on hover, exactly like Notion.
 
   ┌────────────────────────────────────┐    ┌────────────────────────────────────┐
   │                                    │    │                                    │
-  │  Weekly Sync — Q3 planning         │    │  Weekly Sync — Q3 planning         │
+  │  Garden notes: spring beds         │    │  Garden notes: spring beds         │
   │                                    │    │                                    │
   │  Notes from today's call about     │    │ ⠿ ＋  Notes from today's call abou… │ ← grip + "+"
   │  splitting the data workstream.    │    │  splitting the data workstream.    │   fade in on the
@@ -283,9 +283,9 @@ use for `/` and `[[`). Existing tags rank first; a new tag can be created inline
 ### Selecting text → floating toolbar (BubbleMenu)
 
 ```
-   You drag-select "split the data workstream":
+   You drag-select "sort the seed list by bed":
 
-   …decided to ▒split the data workstream▒ across two pods.
+   …decided to ▒sort the seed list by bed▒ across two pods.
                  ┌───────────────────────────────────────┐
                  │  B  𝑖  S̶  <>  H1 H2  ❝  🔗  •  💡       │ ◄ floats just above the selection
                  └───────────────────────────────────────┘
@@ -333,16 +333,16 @@ that **already indexes the notes vault** — we only surface it.
 
 ```
   ┌───────────────────────────────────────────────────────────────┐
-  │  🔎  split the data workstream                          ⌫  ✕   │
+  │  🔎  sort the seed list by bed                          ⌫  ✕   │
   │ ─────────────────────────────────────────────────────────────│
   │  EXACT MATCHES                                                 │ ◄ string hits FIRST,
-  │   📄 Weekly Sync — Q3 planning          · folder: /work        │   never out-ranked by
-  │      …decided to ▒split the data workstream▒ across two pods…  │   semantic ("matched text")
+  │   📄 Garden notes: spring beds          · folder: /work        │   never out-ranked by
+  │      …decided to ▒sort the seed list by bed▒ before planting…  │   semantic ("matched text")
   │ ─────────────────────────────────────────────────────────────│
   │  RELATED BY MEANING                                            │ ◄ semantic hits, labeled
-  │   📄 Data platform RFC               ~ related   · /work/rfcs  │   so the user trusts ranking
-  │      …proposes dividing ingestion vs. analytics ownership…     │
-  │   📄 Pod restructure 1:1 notes       ~ related   · /1on1s      │
+  │   📄 Seed shelf labels               ~ related   · /work/seed  │   so the user trusts ranking
+  │      …proposes grouping packets by bed and by sowing week…     │
+  │   📄 Raised bed layout options       ~ related   · /plans      │
   │ ─────────────────────────────────────────────────────────────│
   │  #q3-planning  #standup        ◄ tag filters (click to scope)  │
   └───────────────────────────────────────────────────────────────┘
@@ -367,7 +367,7 @@ falling back to **create**. Keyboard-only, sub-second (Scenario F).
   │  ⌘K   weekly sy█                                          ✕    │
   │ ─────────────────────────────────────────────────────────────│
   │  JUMP TO NOTE                                                  │
-  │   📄 Weekly Sync — Q3 planning            /work                │ ◄ fuzzy title match,
+  │   📄 Garden notes: spring beds            /work                │ ◄ fuzzy title match,
   │   📄 Weekly review template               /templates           │   recents first
   │ ─────────────────────────────────────────────────────────────│
   │   ＋ Create note "weekly sy"               ⏎                   │ ◄ no match → inline create,

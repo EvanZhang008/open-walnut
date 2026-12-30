@@ -247,10 +247,9 @@ extension's Settings, reached from the key's popover in the side panel or the to
   `navigator.credentials` (`CREDENTIAL_KINDS` lists each with why). With "Save and use passkeys"
   on, a passkey Walnut keeps is asked for in Walnut's own window once you have the tab.
 - **Once your passkey is given, the tab goes back by itself** (experiment
-  `passkey_given_hands_back`, off by default). 2026-12-21, real use: twice the user signed in with
-  a passkey Walnut keeps within 8 seconds of getting the tab and never pressed Done; the first cost
-  5 minutes until the reminder, the second left the agent waiting for hours. For a passkey Walnut
-  keeps, Walnut knows the moment it is given: the extension's own window hands the answer to the
+  `passkey_given_hands_back`, off by default). A person who has just signed in with a passkey
+  can easily forget to press Done, and the agent then waits until the reminder or longer. For a
+  passkey Walnut keeps, Walnut knows the moment it is given: the extension's own window hands the answer to the
   page (`packages/browser-extension/src/bg-passkey.ts`) and tells Walnut when that tab is an
   agent's tab you have (`POST /api/v1/browser/passkey-given`,
   `src/core/browser-control/sign-in-given.ts`). For a sign-in on the tab's open passkey ask, with
@@ -269,9 +268,9 @@ extension's Settings, reached from the key's popover in the side panel or the to
   to you again); and what you do outside the page (the address bar, Back, a frame with no address
   of its own) or in a page that swallows its events is not seen as use.
 - **A hand-off that outlives its page.** A page waits only so long: its passkey request is held 4
-  minutes, and the agent's own wait ends at 10 (2026-12-05: the notification was held by the
-  user's Focus, the page expired, and their Approve an hour later, on their phone, brought a dead
-  page up and woke nobody). So (`src/core/browser-control/sign-in-late.ts`, `sign-in-ring.ts`):
+  minutes, and the agent's own wait ends at 10. A notification can be seen
+  late, after the page has expired, and an Approve given then must not bring up a dead page and
+  wake nobody. So (`src/core/browser-control/sign-in-late.ts`, `sign-in-ring.ts`):
   once a passkey's held request ran out with the tab not taken, the ask is `lapsed`: the agent's
   answers and the Browser view say so, and the card is replaced, once, by "Ready to use your
   passkey on <site>?". **Approve** on it is "ready": no tab comes up yet; the ask ends as `ready`,
@@ -767,9 +766,9 @@ agent never loses a page's work without deciding to and never hangs on a dialog 
    asked (cancelled it, set `returnValue`, or returned a value), as Chrome would after a page was
    touched. Chrome itself is never asked, because Chrome brings the window of a tab whose
    beforeunload asks to the front and gives it the focus (out of the Dock when minimized; measured in
-   Chromium for close and navigate, not for an alert or a confirm in a window behind): the agent's
-   window came up over the person's work every time an agent left a forum post with a video still
-   uploading. With `discard: true` what would make Chrome ask does nothing for that leave (cancelling
+   Chromium for close and navigate, not for an alert or a confirm in a window behind): without
+   this, the agent's window would come up over the person's work whenever an agent leaves a page with
+   unfinished work, such as a file still uploading. With `discard: true` what would make Chrome ask does nothing for that leave (cancelling
    the event, setting `returnValue`, an `onbeforeunload` return; a capturing listener that stops the
    page's own was measured not to), so it leaves without a dialog.
 2. The leave runs with the debugger watching, so a "Leave site?" the first ask missed (a page that

@@ -13,36 +13,36 @@ not hints. They are part of the system prompt and reach a running session throug
 the instruction notice (`src/core/sessions/instruction-notice.ts`). The user's Reply
 language setting is one of them: a versioned block of every session's prompt
 (`src/core/sessions/reply-language-context.ts`), so a running session hears a new language, one
-set back to an earlier one, and a cleared setting. It was a hint until 2026-11-06. The setting
+set back to an earlier one, and a cleared setting. It is not a hint. The setting
 alone decides: empty says nothing.
 
 Walnut never judges a session's words for their language and sends no correction when a line,
-a letter or a message to another task is in another one (2026-11-20, the user asked to remove
-that reminder). The `reply-language` hint, its `on_drift` trigger and the notes in op
-answers that did so (2026-11-14 to 2026-11-20) are gone; `tests/core/hints/no-reply-language-reminder.test.ts`
+a letter or a message to another task is in another one, since a correction after the fact comes too late for
+the reader. The `reply-language` hint, its `on_drift` trigger and the notes in op
+answers that did so are gone; `tests/core/hints/no-reply-language-reminder.test.ts`
 keeps them out. An older config's override for that kind, or a session record's old
 `hintState.drift`, is ignored.
 
-Since 2026-11-23 (Main for the user: a reply to him with no Chinese must not go out, held by the
-product; option A, never the chat reply) one check runs BEFORE words reach him, never after: while
+One check runs BEFORE words reach the user, never after, so that text in the wrong language is held
+by the product and does not go out: while
 the `reply_language_gate` experiment is on and the setting names a language, a session's op whose
 words the user reads (`src/lib/user-text-ops.ts`: a thread, a letter, the Board, the Brief, a report; never a message
 another agent reads) is refused when its prose is not in that language
 (`src/ops/reply-language-gate.ts`, judged by `src/lib/reply-language.ts`), and an AskUserQuestion
 prompt is denied the same way (`src/providers/reply-language-hook.ts`). The session writes it again;
-nothing is noted on a send that went out. Since 2026-11-30 (Walnut VP for the user, after
-all-English chat replies kept reaching him) a chat reply of 8 or more words (15 until 12-02) with under the send gate's share
-(20%) in his language (paths, links, file names, code, tags, quotes and card lines left out; since
-12-01, when a task title quoted in a tag let an English reply through) goes back at the turn end to be translated, and a rewrite that still misses goes back once more, never a third time (`STOP_MAX_HOLDS`; 12-01, two held sessions wrote the same English reply again word for word, whoever started the turn: a trigger, a notice, another task). A hook count that only just passes (under half his language) is read again from the transcript, as is a call with no counts (a CLI started before the hook counted): the Stop hook sends only
+nothing is noted on a send that went out. A chat reply
+of 8 or more words with under the send gate's share
+(20%) in the reply language (paths, links, file names, code, tags, quotes and card lines left out, so
+that a title quoted in a tag cannot let a reply through) goes back at the turn end to be translated, whoever started the turn (a trigger, a notice, another task). A rewrite that still misses goes back once more, never a third time (`STOP_MAX_HOLDS`), since a session can repeat the same reply word for word. A hook count that only just passes (under half in the reply language) is read again from the transcript, as is a call with no counts (a CLI started before the hook counted): the Stop hook sends only
 its two counts (`reply_lang`, `src/providers/stop-unanswered-hook.ts`), and its note carries the mark
 of `src/lib/hidden-from-chat.ts`, which every chat reader drops (web, Mac app, phone; ratchet
 `tests/core/hidden-from-chat-readers.test.ts`). Its one trace is the server log line "reply language:
 turn sent back to be written again". Another Stop note of the same turn rides that line and is hidden
-with it. The English reply itself stays in the chat (it streamed before the turn ended). Nothing visible ever corrects a reply; the same guard test pins
+with it. The first reply itself stays in the chat (it streamed before the turn ended). Nothing visible ever corrects a reply; the same guard test pins
 that boundary.
 
-Its other direction since 2026-11-25 (Main for the user, after a code review guide, a ticket's
-closing note and a text he was to approve came out in his language): `session.outward_language`
+Its other direction, so that text meant for other people does not come out in the user's reply
+language: `session.outward_language`
 names the language words for other people are in (`language`, e.g. "English") and, as the user's
 own list, the steps whose words they read (`tools`: Claude Code tool names; `commands`: patterns on
 a Bash command). The language alone adds a block to every session's prompt; a listed step whose
@@ -168,14 +168,14 @@ user's words), and the session's own compaction a minute later kept that message
 of it (`tests/core/sessions/fork-hook-statement.test.ts`).
 
 Defaults: `question`, `voice-reply` and `object-context` on request (`object-context`: what a client says about the thing the person asks about, a web page in the browser side panel, a mail, a tab they let the ask act in; the client stores it with `POST /api/v1/hints/context` and names its id on the send, the first one of a quick start included, so Walnut's note rides beside the person's words, never inside them: `src/core/hints/hint-context.ts`, guard `tests/web/walnut-words-are-hints.test.ts`); `rich-output` at session
-start, after a compaction and on a change (its reminder every 5 messages is gone, 2026-11-06).
+start, after a compaction and on a change (it has no periodic reminder).
 A merged message (several queue rows sent as one line) carries each hint once, the last copy
 kept, since it is the newest state (`dropRepeatedHintBlocks` in `hint-format.ts`); a note about
 its own row (its thread, its question) stays unless it is word for word the same. A message
 carries one threads note: a cleanup due beside a filing note joins that block, in one row
 (`planHints`) and across merged rows (`foldTidyIntoThreads`).
-`sent-from` (every message a person sends; since 2026-12-20, after an agent handed the user's
-voice-mode questions to the web's work while he had used the iPhone app): which app the words came
+`sent-from` (every message a person sends, so that an agent does not attribute words from one
+app to another): which app the words came
 from (`iphone`, `web`, `mac`) and how they were entered (`voice` in voice mode, `dictated` through
 Walnut's voice input, `typed`; left out when the app does not say), as
 `Walnut (sent-from iphone.voice): the user sent this from the iPhone app, in voice mode.` after the
@@ -202,16 +202,15 @@ Settings lists it with its switch). Guard: `tests/core/sessions/sent-from-every-
 
 `voice-reply` (on request, every voice send): tells the session that its words are read aloud and
 asks for the answer itself first, as one to three plain sentences, with everything else below a
-line that holds only `---` (`src/core/sessions/voice-reply.ts`). Since 2026-12-21 it also says the
-person hears only that part, so the answer has to be in it: a reply read aloud had said only that
-the answer was in a page. When nothing above the
+line that holds only `---` (`src/core/sessions/voice-reply.ts`). It also says the
+person hears only that part, so the answer has to be in it, not just a pointer to a page. When nothing above the
 line can be said (only a table, a picture, a widget or code), the reader reads from below it
-instead of staying silent (`spokenPart` in `src/core/tts/spoken-text.ts`). Measured 2026-12-28:
+instead of staying silent (`spokenPart` in `src/core/tts/spoken-text.ts`). Size:
 964 bytes, 1023 as a block (its cap is 1024), on voice sends only. Guard: `tests/core/sessions/voice-reply-hint.test.ts`.
 It also asks for the first words at once, before any tool call: they are what the person hears while the
-session works. From 2026-12-22 to 2026-12-28 a small model wrote that first sentence and the session was told
-not to (`arg: 'acked'`); it was fast and often wrong, since only the session knows what it will do (the user,
-2026-12-28). It is gone; older blocks are still recognized (`voiceReplyBlocks`).
+session works. The session writes that first sentence itself, not a small model, since only the session
+knows what it will do. Older blocks that told the session not to write it (`arg: 'acked'`)
+are still recognized (`voiceReplyBlocks`).
 
 `voice-state` (Main, on a voice message only; experiment `voice_central`, 2026-12-29): the phone's Chat
 voice key opens voice mode in Main's session, and "what needs me" must be answered in the first
@@ -230,7 +229,7 @@ shorter first, so 15 tasks fit. Measured on a made-up team of 12 open tasks: 865
 three bytes a letter: 2,975, 2,023 and 2,083. A typed message,
 another session, and a message an agent sent carry none. Guard: `tests/core/sessions/voice-state.test.ts`.
 
-`voice-interrupted` (every session; since 2026-12-20, so that the session knows where its spoken
+`voice-interrupted` (every session, so that the session knows where its spoken
 answer was interrupted): voice mode reads an answer aloud, and the person
 can cut the reading short by talking over it or by a tap. The client then says what was read before
 the cut (`POST /api/v1/sessions/:id/voice/cut { heard }`, `src/web/routes/voice-v1.ts`), the server

@@ -232,18 +232,18 @@ Behavior:
 ```
 Notes search — one box, one ranked list, every hit says why it matched:
 ┌───────────────────────────────────────────────────────────────┐
-│  🔎  planning sync where we split the data work          [⌫]    │
+│  🔎  garden plan where we split the seed orders          [⌫]    │
 ├───────────────────────────────────────────────────────────────┤
-│  Q3 Planning Sync                              folder: /work    │
-│     …we [split the data work] across two pods…                  │
+│  Garden Plan 2026                              folder: /beds    │
+│     …we [split the seed orders] across two beds…                │
 │     ⟐ exact text  ·  ≈ related meaning            ← both badges │
 │ ─────────────────────────────────────────────────────────────  │
-│  Data Platform Roadmap                         folder: /work    │
-│     …rebalancing ingest ownership between pods…                 │
+│  Greenhouse Shelf List                         folder: /beds    │
+│     …sharing out seed packets between two beds…                 │
 │     ≈ related meaning  (0.81)                                   │
 │ ─────────────────────────────────────────────────────────────  │
-│  Standup 2026-03-04                            folder: /daily   │
-│     …action: migrate the [ingest] job first…                    │
+│  Journal 2026-01-01                            folder: /daily   │
+│     …action: label the [seed] packets first…                    │
 │     ⟐ exact text                                                │
 └───────────────────────────────────────────────────────────────┘
    Rules that build trust:

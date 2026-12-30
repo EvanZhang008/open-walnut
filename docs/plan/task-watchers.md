@@ -2,7 +2,7 @@
 
 ## Executive Summary
 
-给任务加一个「等什么」：任务停在 Wait 层不占注意力，Walnut 在后台按节奏轮询一个条件（CR 是否被 approve / merge、变更是否部署到某一环、对方是否回了邮件），条件成立就把任务变红并按预设动作唤醒它。
+给任务加一个「等什么」：任务停在 Wait 层不占注意力，Walnut 在后台按节奏轮询一个条件（CR 是否被 approve / merge、变更是否已发布、对方是否回了邮件），条件成立就把任务变红并按预设动作唤醒它。
 
 四个结论先说：
 
@@ -86,7 +86,7 @@ CronJob {
 
 WatcherConfig {
   taskId: string                     // 绑定的任务（红底打给它）
-  label: string                      // "CR 1234 merged"，UI 上一眼能看懂
+  label: string                      // "CR-100001 merged"，UI 上一眼能看懂
 
   probe:
     | { kind: 'command', host, cwd, argv: string[], timeoutMs }
@@ -158,7 +158,7 @@ Task {
 
 三条硬规矩：
 
-- **每条路径都有结局**。met、timeout、broken 都会给人一个可见信号。没有「悄悄不响了」这个状态（此前多起事故的共同教训）。
+- **每条路径都有结局**。met、timeout、broken 都会给人一个可见信号。没有「悄悄不响了」这个状态，否则人会以为它还在等。
 - **命中即 disarm**，不留着继续跑。需要重复观察的东西是 Routine，不是 Watcher。
 - **每次 tick 都写运行态**（`lastCheckAtMs`、`lastVerdict`、`consecutiveErrors`、`checksUsed`），UI 上能看到「上次 3 分钟前检查过，还没成立」。看不到心跳的等待等于没有等待。
 
@@ -166,13 +166,13 @@ Task {
 
 ### 场景 A：CR 合了就来叫我
 
-1. 任务 `修登录重定向` 的 session 刚把 CR 发出去，人在任务详情点 **Add watcher**。
+1. 任务 `更新书架标签页` 的 session 刚把 CR 发出去，人在任务详情点 **Add watcher**。
 2. Walnut fork 这个任务的执行 session（fork 的意义就在这：它已经知道 CR 号、仓库路径、分支名，不用人再复述一遍），首条消息由 `walnut-watcher-design` skill 注入，AI 直接问：「等这个 CR 被 merge 是吧？我打算这样查：……」
-3. 人聊两句确认（比如「不是 merge，是部署到第一环之后」）。
+3. 人确认或改正要等的条件，例如把条件从代码合并改成页面已发布。
 4. AI 调 `watch_create`，参数里带上具体 argv、判定方式、5 分钟起步逐步放慢、7 天 deadline、命中后变红 + 手机推送。
 5. UI 上任务详情出现一张灰卡：**Watcher (draft)** + 完整命令 + 主机 + 节奏 + deadline，一个 **Arm** 按钮。
-6. 人点 Arm。任务自动落到 **Wait** 层，卡片上一行小字 `⏳ 等 CR 1234 部署到 stage-1 · 4 分钟前查过`。
-7. 三小时后条件成立。任务变红底 + 红点 + 从 Wait 升到 Focus，手机收到推送，任务 note 的 Work Log 追加一行「stage-1 部署完成，观察于 14:32」。
+6. 人点 Arm。任务自动落到 **Wait** 层，卡片上一行小字 `⏳ 等书架标签页发布到 example.com · 4 分钟前查过`。
+7. 条件成立。任务变红底 + 红点 + 从 Wait 升到 Focus，手机收到推送，任务 note 的 Work Log 追加一行「书架标签页已发布，附观察时间」。
 8. 人打开任务，红点清掉（红底要等人真的处理完才走，因为红底是 phase 驱动的）。
 
 ### 场景 B：等别人回邮件

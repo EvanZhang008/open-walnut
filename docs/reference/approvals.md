@@ -147,9 +147,9 @@ make refuses too.
 Settings › General › **Ask me before agents act** (`config.approvals.ask_me`, `src/core/approvals/ask-me.ts`)
 decides whether an agent's step waits for the person. It is off unless the person turns it on.
 
-The switch changes only what Walnut stops, never whose decision a step is (2026-11-17, after an
-agent signed the user up for a team event and replied in his name with the switch
-off). Anything that involves other people or takes their time, speaks or publishes in the user's
+The switch changes only what Walnut stops, never whose decision a step is: an
+agent must not make a commitment for the user or send a reply in the user's name because the switch is
+off. Anything that involves other people or takes their time, speaks or publishes in the user's
 name, or cannot be undone waits for the user's own explicit yes either way: the charter says so in
 every session's prompt (`USERS_OWN_YES_RULE`, `src/core/approval-kinds.ts`), and `answers_ask` on
 an ask of any approval kind needs `user_words` with the switch on or off (`SWITCH_OFF_SETTLES` is
@@ -248,7 +248,7 @@ Walnut wrote with `mode: "biometric"` or pinned keys is answered with a tap like
   sessions' hook (`providers/approvals-guard-hook.ts`), and by the server too: a request from this
   computer counts as the person only with what his own clients send, a browser's fetch metadata
   (`Sec-Fetch-Site`, `Origin`) or the person's `walnut` CLI mark (`routes/local-person-proof.ts`;
-  `WALNUT_LOCAL_PERSON_PROOF=enforce|observe|off`, his own install `enforce` since 2026-11-30, after observe showed none of his clients without proof). Plugins get
+  `WALNUT_LOCAL_PERSON_PROOF=enforce|observe|off`, `enforce` suits an install where `observe` shows no client without proof). Plugins get
   the same verdict as `x-walnut-caller-kind: unproven-local` from the dispatcher. The decisions
   that used to read a missing session id as the person (a route's sender source, the caller handed
   to a core rule, an action card's run, a socket send) follow it only in `enforce`
@@ -285,8 +285,8 @@ Walnut wrote with `mode: "biometric"` or pinned keys is answered with a tap like
   waiting at once; past that a new one is refused, never given a clock. A single-use ask holds
   another task's single-use ask off your devices only for its first 5 minutes (`RING_MS`); after
   that both wait there. Only an ask from no task and no session (a bare script, a CI
-  step) keeps its own `--timeout`. 2026-11-26: a $30 payment's ask expired twice in 10 minutes while
-  the person was away; 2026-11-29: a Git gate's single-use ask expired in 5 minutes while Walnut
+  step) keeps its own `--timeout`. With a short clock, a task's ask could expire while
+  the person is away, and a Git gate's single-use ask could expire before Walnut has
   restarted. Guard:
   `tests/core/approvals/until-back.test.ts`.
 - **Answer it in its thread too.** A thread whose work waits on an approval shows it on its card,

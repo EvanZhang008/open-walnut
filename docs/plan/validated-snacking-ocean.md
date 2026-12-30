@@ -158,7 +158,7 @@ Interaction rules:
 
 **Gains**:
 - Re-ranking (Qwen3 cross-encoder, understands semantics beyond cosine)
-- Query expansion (custom-trained 1.7B, search "tax filing" → ["tax filing", "CPA", "W2"])
+- Query expansion (custom-trained 1.7B, search "bread baking" → ["bread baking", "sourdough", "flour"])
 - HyDE (hypothetical document search, good for fuzzy queries)
 - Delete ~800 lines of self-built search code
 - Remove Ollama dependency (QMD has its own runtime)
@@ -419,10 +419,10 @@ Retrieval (agent runtime)
 
 ```
 Test data preparation (before implementation):
-  1. Record known content snippets from current memory/ as ground truth
-     - From daily/2026-04-03.md take "session empty reply" → search should find it
-     - From projects/passion/walnut/MEMORY.md take key paragraphs → search should find them
-     - From notes/Areas/Finance/ take "savings" → notes search should find it
+  1. Create a fixture memory/ with invented content snippets as ground truth
+     - A fixture daily log contains "oven timer" → search should find it
+     - A fixture project MEMORY.md contains key paragraphs → search should find them
+     - A fixture note in notes/Areas/Garden/ contains "seed list" → notes search should find it
   2. Record current search() results for these queries as baseline
 
 Unit tests:
@@ -433,7 +433,7 @@ Unit tests:
 Integration tests:
   - Start Walnut → QMD index auto-builds
   - memory_search("session empty reply") → returns daily log results
-  - memory_search("savings", sources: ["note"]) → returns notes results
+  - memory_search("seed list", sources: ["note"]) → returns notes results
   - memory_search("walnut architecture", sources: ["topic"]) → returns topic (create a test topic file)
   - Write new daily log → 2s later search can find it (watcher trigger)
   - Ollama not running → search still works (QMD has its own models, no Ollama dependency)
@@ -653,16 +653,16 @@ Manual testing:
 
    ## Topics
    - [walnut-architecture](topics/walnut-architecture.md) — technical architecture, modules, key decisions
-   - [side-project](topics/side-project.md) — Chrome Extension, API integration, accuracy
-   - [user-preferences](topics/user-preferences.md) — work habits, preferences, feedback patterns
+   - [example-topic](topics/example-topic.md): one-line summary of the example topic
+   - [user-preferences](topics/user-preferences.md): preferences, feedback patterns
 
    ## Active Projects
-   - [passion/walnut](projects/passion/walnut/MEMORY.md) — Walnut dev log
-   - [work/project-x](projects/work/project-x/MEMORY.md) — Work project notes
+   - [garden/seed-list](projects/garden/seed-list/MEMORY.md): seed list notes
+   - [library/shelf-labels](projects/library/shelf-labels/MEMORY.md): shelf label notes
 
    ## Recent Daily Logs
-   - [2026-04-12](daily/2026-04-12.md) — Memory v2 design
-   - [2026-04-11](daily/2026-04-11.md) — Claude Code analysis
+   - [2026-01-02](daily/2026-01-02.md): repaint the shed
+   - [2026-01-01](daily/2026-01-01.md): water the beds
    ```
 
 3. **Dream Process — Periodic knowledge consolidation**
@@ -747,10 +747,10 @@ Before changing any code, record current state as baseline:
 
 ```typescript
 // test/memory-v2/baseline.test.ts
-// 1. Pick ground truth snippets from real memory files
+// 1. Pick ground truth snippets from sample memory files
 const GROUND_TRUTH = [
-  { query: "session empty reply",    expectedFile: "daily/2026-04-03.md",     expectedSnippet: "session empty reply" },
-  { query: "walnut architecture",    expectedFile: "projects/passion/walnut/", expectedSnippet: "..." },
+  { query: "session empty reply",    expectedFile: "daily/2026-01-01.md",     expectedSnippet: "session empty reply" },
+  { query: "walnut architecture",    expectedFile: "projects/example/walnut/", expectedSnippet: "..." },
   { query: "API design decision",    expectedFile: "daily/...",                expectedSnippet: "..." },
   { query: "garden plan",            expectedFile: "notes/Areas/Garden/",      expectedSnippet: "garden" },
   { query: "recipe notes",           expectedFile: "notes/Areas/Recipes/",     expectedSnippet: "recipe" },
@@ -766,7 +766,7 @@ test: QMD store init + collections correctly configured
 test: memoryStore.update() indexes all memory/*.md files
 test: notesStore.update() indexes all notes/*.md files
 test: memory_notes_search("session empty reply") → returns daily log results
-test: memory_notes_search("savings", sources: ["note_areas"]) → returns notes results
+test: memory_notes_search("seed list", sources: ["note_areas"]) → returns notes results
 test: memory_notes_search defaults to memory-only (noisy neighbor protection)
 test: per-source weight: topic result adjustedScore > daily result with same raw score
 test: per-source guaranteed: topic minSlots=2, reserved even if daily scores higher

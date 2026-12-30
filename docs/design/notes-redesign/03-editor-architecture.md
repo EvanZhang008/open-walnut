@@ -453,7 +453,7 @@ author links in the id form while *displaying* the friendly title.
 - **Large docs.** ProseMirror handles large docs well; the risks are our overlays and `getMarkdown()`
   cost. Keep overlays pure-DOM (§7). `getMarkdown()` runs on the debounced save, not per keystroke.
   Tables are bounded by the inline-only cell constraint (no deep nesting to serialize).
-- **IME / CJK input (critical — the user is bilingual).** All suggestion plugins (`/`, `[[`, `#`) **must
+- **IME / CJK input (critical: text entered through an input method must work everywhere).** All suggestion plugins (`/`, `[[`, `#`) **must
   ignore composition events**: the existing menus already check `e.isComposing || e.keyCode === 229`
   (`SlashCommandMenu.tsx:41`) — the new `#tag` menu must do the same. The trigger detection runs in the
   plugin `view().update`, which fires *after* composition commits, so a half-composed CJK string won't

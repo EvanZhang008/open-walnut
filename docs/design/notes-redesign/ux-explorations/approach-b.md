@@ -42,7 +42,7 @@
 
 ## 1. Why an IA-first lens serves the editing experience (not a distraction from it)
 
-The user is explicit: the *editing experience* is the core of the core. So why lead with information architecture?
+The *editing experience* is the core of the core. So why lead with information architecture?
 
 **Because the editor's quality is only *experienced* through the IA around it.** A writer's real loop is not "type
 in one open document forever." It is: *capture a thought → keep writing → jump to a related note → drop a link →
@@ -93,8 +93,8 @@ Cmd+K bar (for jumping) — both get out of the way the instant you're writing.
 │ N │                             │                                             │   Linked tasks(2) │
 │ o │  ── TAGS ──────────         │   | Name   | Role   | Action        |       │   ☐ Wire flag ›   │
 │ t │  #q3-planning  12           │   |--------|--------|---------------|       │   Mentions        │
-│ e │  #standup       8           │   | Riya   | Eng    | data pipeline |       │   • (memory) PARA │
-│ s │  #retro         5           │   | Marco  | PM     | comms         |       │                   │
+│ e │  #standup       8           │   | Alice  | Eng    | data pipeline |       │   • (memory) PARA │
+│ s │  #retro         5           │   | Carol  | PM     | comms         |       │                   │
 │ • │  + more…                    │                                             │ ▸ Properties      │
 │   │                             │   ☐ Wire the feature flag                   │   status: active  │
 │ ⌘ │                             │   ☐ Send recap by EOD                       │   updated: 2d ago │
@@ -254,22 +254,22 @@ files into a **system you query** rather than a hierarchy you crawl.
 
 ## 5. Search results — hybrid, labeled by *why* (the trust surface)
 
-Search is where IA either earns or loses trust. The user wants **both** string and semantic, working together. The
+Search is where IA either earns or loses trust. Search needs **both** string and semantic matching, working together. The
 IA decision: **one ranked list, every result labeled with *why* it matched**, exact matches never buried under
 fuzzy ones. The semantic side reuses the engine that already indexes the notes vault (`memoryNotesSearch` over
 `getNotesStore`); the string side is served from a derived index, not the current O(n) scan.
 
 ```
-   ⌘K  noisy neighbor lease|
+   ⌘K  shelf labels returns|
    ┌──────────────────────────────────────────────────────────────────────────┐
    │  SEARCH                                          12 results · 38 ms        │
    ├──────────────────────────────────────────────────────────────────────────┤
-   │  ● text   “…the **noisy neighbor** and the **lease** renewal…”             │
-   │           Apartment Notes        Resources ·  #home          ↵            │
-   │  ◐ both   “…landlord dispute over quiet hours…”               (text+idea)  │
-   │           House Log              Resources                                 │
-   │  ○ idea   “…downstairs construction keeps waking the baby…”   (related)    │
-   │           Daily Journal 04-12    Areas                                     │
+   │  ● text   “…the **shelf labels** and the **returns** box lid…”             │
+   │           Library Notes          Resources ·  #books         ↵            │
+   │  ◐ both   “…labels for books readers bring in…”               (text+idea)  │
+   │           Shelf Log              Resources                                 │
+   │  ○ idea   “…where borrowed books go when the desk is shut…”   (related)    │
+   │           Reading Room Guide     Areas                                     │
    ├──────────────────────────────────────────────────────────────────────────┤
    │   Filter: [ all ] tag▾  folder▾  edited▾          Sort: relevance ▾        │
    └──────────────────────────────────────────────────────────────────────────┘
@@ -342,7 +342,7 @@ the stage clean.
    │                                                                          │
    │  ⠿ ⊕   ┌──────────────────────────────────┐                             │
    │        ┊ 💡 Callout                        ┊  ← /callout or block menu   │
-   │        ┊ Decision owner: Marco.            ┊                             │
+   │        ┊ Decision owner: Carol.            ┊                             │
    │        └──────────────────────────────────┘                             │
    └────────────────────────────────────────────────────────────────────────┘
 
@@ -369,8 +369,8 @@ the stage clean.
    ┌─────────┬─────────┬─────────┐       • Tab → next cell (creates a row past the last cell)
    │ Name ▾  │ Role ▾  │ Action ▾│ ← hdr • Shift+Tab → previous cell
    ├─────────┼─────────┼─────────┤       • Hover a column edge → ⊕ to insert col; ⠿ handle to drag/del
-   │ Riya    │ Eng     │ pipeline│       • Hover a row edge   → ⊕ to insert row; ⠿ handle to drag/del
-   │ Marco   │ PM      │ comms   │       • Enter in last row + Tab → appends a row (never lose data)
+   │ Alice   │ Eng     │ pipeline│       • Hover a row edge   → ⊕ to insert row; ⠿ handle to drag/del
+   │ Carol   │ PM      │ comms   │       • Enter in last row + Tab → appends a row (never lose data)
    ├─────────┼─────────┼─────────┤
    │  ⊕ add row                  │       Round-trips to a GitHub-flavored Markdown table on disk.
    └─────────────────────────────┘
@@ -451,7 +451,7 @@ basename-collision class of bugs — *one systemic fix, not three patches.*
 - **A — Meeting note w/ table + tags (⭐):** `Cmd+K` → `+` → "Q3 Planning Sync" `↵` (in editor, <1s). `/table` →
   fill by Tab. `/callout` for the decision. Type `#standup #q3-planning` (autocompleted from the tag index, become
   chips). Three weeks later: `Cmd+K` → "that planning sync where we split the data work" → `◐/○` hits surface it;
-  also `Cmd+K` → "Riya" → `●` exact hit. The result legend shows *why* each matched.
+  also `Cmd+K` → "Alice" → `●` exact hit. The result legend shows *why* each matched.
 - **B — Reorganize w/o breaking links (⭐):** drag `Apollo Launch` to another folder in the tree → **move** updates
   the link index *by identity*; every `[[…]]` still resolves; the dock's **Backlinks** are instant (reverse index,
   not scan).

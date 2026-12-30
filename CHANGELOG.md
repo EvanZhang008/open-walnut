@@ -70,7 +70,7 @@ breaking changes).
 - The voice reader reads quoted attributes, typed tags and dividers as the server does
 - The voice reader never cuts inside a tag and costs each part its own length
 - Voice mode reads a reply by the shared spoken-markup rules
-- Gate 23, review asks that reach a colleague about the CR
+- Gate 23 covers review requests sent to another person about a code change
 - Mail's column bars stand on the shell's header row
 - A step's set-up never takes the step's time
 - Plugged into power that does not keep up, the Mac is told to use a stronger charger
@@ -1771,7 +1771,7 @@ breaking changes).
 - An ask asked again never ends the command's wait on the earlier ask, and a step denied on the leader is not left open as the new ask
 - The restart resend hook is registered by the entry, so tests that mock the api client load again
 - The plus key of a tier's heading and of a Tasks page group is the family's icon key
-- A rule about the node's own project settles a text that does not name it, and "his CR queue" is no CR of his
+- A rule about the node's own project settles a text that does not name it, and a phrase that only mentions a queue of changes is not read as one change
 - The stream-convergence sentinel never calls a reply of only card lines lost
 - A stop for being quiet counts the time this machine was awake, never the time it slept
 - A guidance line the node moved into its own ORG rules is kept, never asked back as lost
@@ -3253,7 +3253,7 @@ breaking changes).
 - The reap, keys, slots and stop of a terminal read a record on the own host row as this machine; the pool lookups by a record's host are listed
 - A check on the leading machine's own host row is armed on this machine's daemon
 - The leading machine's own host row is never dialled, warmed up, managed or counted unreachable
-- A shared document or his questionnaire is in his name, colloquial sends are sends, his dev-account rule frees that account only
+- A shared document or a form filled in for the user counts as sent in the user's name, colloquial wordings for sending count as sends, and a rule that allows one account frees that account only
 - A host whose state is not known yet gives host.down no sample, not a 0
 - On a card that asks him, a name places a person and a link a side fact
 - The Threads page UI tests bring a control a full touch target above the chat box, and the conversation test checks its tap opened it
@@ -7011,7 +7011,7 @@ breaking changes).
 - **The terminal's fix command matches the host's OS**: `xcode-select --install` on a Mac, the
   yum/apt pair on Linux, all three when the OS is unknown.
 - **The folder picker sees a host added in Settings without a page reload**, and a bare word such
-  as `work` on a remote host lists matching home folders (`~/workplace`, `~/workspace`) even on a
+  as `work` on a remote host lists matching home folders (`~/workshop`, `~/workspace`) even on a
   fresh install with no session history. Previously a bare word searched history only, so a new
   user typing a folder name on a new host saw "No matches" although the folder existed.
 
@@ -7041,7 +7041,7 @@ breaking changes).
   diagnostics** link on the Settings build line, **Copy host diagnostics** on Remote Hosts, and
   part of the bug report.
 - **A clean-room remote-host test in CI.** A container that looks like a bare dev box (no compiler,
-  no Node.js, an npm-style `claude`, `~/workplace` a symlink) is added as an SSH host, and the real
+  no Node.js, an npm-style `claude`, a symlinked folder in the home directory) is added as an SSH host, and the real
   daemon connect, folder listing, terminal probe, preflight and session spawn run against it.
   `scripts/onboarding-test/remote-host/run.sh` runs the same thing locally with Docker.
 - **Getting Started documents what a remote host needs** (SSH, curl or Bun or Node.js for the
@@ -7057,9 +7057,9 @@ breaking changes).
 - **Search reaches the whole document, and a body match can outrank a bare title.** Every indexed
   kind (task, session, note, memory, skill) is now split into passages that each fit the embedding
   model's token limit, instead of a single passage that took only the first 1,400 characters of the
-  body. Before this the body was truncated out of the vector entirely for 26% of tasks, 64% of
-  sessions, 31% of notes, 74% of memory files and 84% of skills, so a three-month task whose note
-  says "iOS" 23 times could not be found by searching for iOS. Passage 0 carries a lead from the
+  body. Before this the body was often truncated out of the vector entirely, for every
+  indexed kind, so a long task whose note
+  repeats a word many times could not be found by searching for that word. Passage 0 carries a lead from the
   body whenever there is one, so a document is discoverable by what is in it and not only by its
   title.
 - **Ranking gained a body-coverage component**: 0.20 of the keyword score, taken from BM25, applied

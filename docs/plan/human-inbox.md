@@ -1,6 +1,6 @@
 # Human Inbox: letters from agents to the human
 
-> **Status**: P1 (web loop) shipped 2026-08-22, commit f3ac873e — store, ops, routes, notification bridge, web reader with one-click actions, 57 unit/route tests + 3 real-UI Playwright scenarios. P3 (wn env-less fallback) landed 2026-08-23 (see "The reach story" below); P2 (phone) in progress. Implementation tracker: [human-inbox-todo.md](./human-inbox-todo.md).
+> **Status**: P1 (web loop) shipped: store, ops, routes, notification bridge, web reader with one-click actions, 57 unit/route tests + 3 real-UI Playwright scenarios. P3 (wn env-less fallback) landed (see "The reach story" below); P2 (phone) in progress. Implementation tracker: [human-inbox-todo.md](./human-inbox-todo.md).
 
 ## The experience in one paragraph
 
@@ -14,10 +14,10 @@ Every letter declares WHY it was sent, and the type drives how the UI treats it:
 |---|---|---|
 | `completion` | work finished, here is the result | "migration done, 42 files, all tests green" |
 | `action_required` | the agent is blocked on a human decision | "option A or B?" with buttons IN the letter |
-| `review` | a report/artifact needs human eyes | overnight investigation report, weekly digest |
+| `review` | a report/artifact needs human eyes | investigation report, weekly digest |
 | `info` | communication worth keeping, no action | "heads up: the EC2 disk is at 70%" |
 
-A letter of any type, `action_required` included, lives in the Inbox and never in the notification center's Needs Action section, which holds only what a session is asking live (a permission prompt, an AskUserQuestion). Until 2026-11-01 decision letters also counted and were listed in Needs Action. The Inbox shows a decision letter with its Action needed badge and its buttons. The Inbox toolbar has an "Unread" filter (remembered per browser); a read letter, decision or not, is reachable by turning it off.
+A letter of any type, `action_required` included, lives in the Inbox and never in the notification center's Needs Action section, which holds only what a session is asking live (a permission prompt, an AskUserQuestion). The Inbox shows a decision letter with its Action needed badge and its buttons. The Inbox toolbar has an "Unread" filter (remembered per browser); a read letter, decision or not, is reachable by turning it off.
 
 ## The writing standard: extremely simple, short, self-contained
 
@@ -41,17 +41,17 @@ The server fills the envelope from the caller's session id: agent/session name, 
 
 ## End-user scenarios (the alignment target)
 
-### 1. Overnight investigation
+### 1. Long-running investigation
 
-Evening: the user asks a session on a remote dev box to investigate a gnarly bug, then goes to bed. 3am: the agent finishes and sends a letter: an executive summary, the root cause with code links, and a recommended fix. The phone gets a push ("New letter: root cause of the sync freeze"). Morning: the user opens Walnut on the phone, the inbox badge shows 1, and they read a properly formatted report over coffee, not a transcript. They tap reply: "does this also explain the Tuesday incident?" The origin session (still alive on the daemon, or revived by the normal resume path) answers into the thread minutes later, and the letter flips back to unread with a push.
+A session on a remote host is asked to investigate a bug, and the work takes longer than anyone would watch. When the agent finishes, it sends a letter: an executive summary, the root cause with code links, and a recommended fix. The phone gets a push ("New letter: root cause of the oven timer drift"). When the user next opens Walnut on the phone, the inbox badge shows 1, and they read a properly formatted report, not a transcript. They tap reply: "does this also affect the second timer?" The origin session (still alive on the daemon, or revived by the normal resume path) answers into the thread minutes later, and the letter flips back to unread with a push.
 
 ### 2. Daily digest
 
-A morning routine ends its run with one letter instead of a wall of chat text: yesterday's sessions, tasks that moved, errors that recovered, one thing that needs a decision. The user reads it, replies to the decision point, archives it. The digest letter is pinned by the routine until the next one replaces it.
+A scheduled routine ends its run with one letter instead of a wall of chat text: yesterday's sessions, tasks that moved, errors that recovered, one thing that needs a decision. The user reads it, replies to the decision point, archives it. The digest letter is pinned by the routine until the next one replaces it.
 
 ### 3. Decision fork mid-project
 
-An agent three hours into a refactor hits a real product fork. Instead of stalling on a permission prompt or guessing, it sends a short `action_required` letter: two sentences of background, options A and B as BUTTONS with one-line trade-offs, a recommendation marked on one of them. The user, on their phone days later if need be, taps one button and is done; the choice lands in the agent's session and it proceeds. The letter now shows "answered: B, Aug 22 09:14" and the decision is a readable record, not a buried chat exchange.
+An agent three hours into a refactor hits a real product fork. Instead of stalling on a permission prompt or guessing, it sends a short `action_required` letter: two sentences of background, options A and B as BUTTONS with one-line trade-offs, a recommendation marked on one of them. The user, on their phone days later if need be, taps one button and is done; the choice lands in the agent's session and it proceeds. The letter now shows "answered: B, Jan 1 10:00" and the decision is a readable record, not a buried chat exchange.
 
 ### 4. Any provider, any host
 
@@ -168,7 +168,7 @@ agent (any provider, any host)
 
 Mostly already true, verified in source: the shared ops registry (26 ops) renders into the `walnut` CLI, the MCP server, and the `wn` shim the daemon injects into every managed session's PATH on every host; remote agents need zero installation, and the gateway socket truncation bug that used to break large replies is fixed (buffered writes with drain).
 
-The last gap is closed (2026-08-23). `wn` used to require WALNUT_AGENT_SOCKET and WALNUT_SESSION_ID in the environment, which only Walnut-spawned sessions have, so an agent the user started by hand on a daemon host (a bare `claude` in a terminal) could not call Walnut at all. Now, with either variable absent, `wn` falls back to the host daemon's well-known socket and identifies as caller `external`: verified live from a shell with both variables unset, `wn tools list`, `wn peers list` (no self row) and `wn tools call` all work, and a letter from such a caller is stamped sender `external`. The env was only half the gap: the daemon's `wn` shim lives in its own dir, which is on the PATH of sessions the daemon spawns and nowhere else, so a plain terminal answered `wn: command not found` and never reached the fallback at all. The daemon now also installs a `wn` in the user's own bin dir (`~/.local/bin`, plus `~/bin` when that already exists). That copy resolves the daemon's shim at call time, so a daemon upgrade can never strand it; it is written only by a production daemon (never a test or sandbox one), it never overwrites a `wn` it did not write, and with no daemon on the host it exits 6 with the same meaning `wn` itself gives that case.
+The last gap is closed. `wn` used to require WALNUT_AGENT_SOCKET and WALNUT_SESSION_ID in the environment, which only Walnut-spawned sessions have, so an agent the user started by hand on a daemon host (a bare `claude` in a terminal) could not call Walnut at all. Now, with either variable absent, `wn` falls back to the host daemon's well-known socket and identifies as caller `external`: verified live from a shell with both variables unset, `wn tools list`, `wn peers list` (no self row) and `wn tools call` all work, and a letter from such a caller is stamped sender `external`. The env was only half the gap: the daemon's `wn` shim lives in its own dir, which is on the PATH of sessions the daemon spawns and nowhere else, so a plain terminal answered `wn: command not found` and never reached the fallback at all. The daemon now also installs a `wn` in the user's own bin dir (`~/.local/bin`, plus `~/bin` when that already exists). That copy resolves the daemon's shim at call time, so a daemon upgrade can never strand it; it is written only by a production daemon (never a test or sandbox one), it never overwrites a `wn` it did not write, and with no daemon on the host it exits 6 with the same meaning `wn` itself gives that case.
 
 Two rules keep that from being a new door. First, the socket's owner-only 0600 mode IS the credential, so the fallback adds no socket and changes no mode, and it refuses a well-known path that is not a socket owned by this user with no group or other bits (the daemon dir lives under a world-writable /tmp, where anyone could otherwise plant one). Second, `external` is ANONYMOUS provenance, never authorization or identity. Any program the user's account can run on the host can send it, a managed session that clears its own WALNUT_* env included (the well-known socket is the same socket it was handed), so nothing may be granted on the strength of the label. The hub gives it no capability a tracked session lacks: same op catalog, same local-only refusals, the same refusal to disturb a session parked on a permission prompt or to write to an archived one, and a per-HOST rate bucket instead of one global bucket (so a runaway caller on one machine cannot throttle the user's own terminal on another). The two places a caller's identity would have been used degrade honestly instead of guessing: `peers list` marks no row as self, and a peer note from an anonymous caller says an unidentified process on that host sent it, never a session title and never the user. The one guard that genuinely cannot apply is `self_send`, which needs an identity to compare against; that is not a privilege boundary in Walnut anyway (the `session_send` op has no self guard either, so any caller can already queue a message into its own session), and an anonymous caller cannot make the mistake the guard catches because it never learns its own sid.
 
@@ -185,5 +185,5 @@ Two rules keep that from being a new door. First, the socket's owner-only 0600 m
 | Phase | Contents | Done means |
 |---|---|---|
 | P1 web loop | letter store + `human_inbox_send`/`human_inbox_reply` ops (type + html/markdown + actions) + `/api/v1/human-inbox` routes + Inbox rail section + reader with action buttons + read/pin/archive + reply/action-to-origin-session + push on new letter | an agent on a remote host sends an `action_required` letter via `wn`, the user reads it in the web reader, clicks an action button, the choice lands in the origin session and its answer threads back, all verified in a real-UI Playwright run |
-| P2 phone | iOS inbox list + WKWebView reader + reply + push deep-link | the overnight-investigation scenario works end to end from the phone |
-| P3 reach | `wn` env-less fallback (external caller identity) + skill/routine guidance for when to write a letter | a hand-started `claude` in a plain terminal on a daemon host sends a letter with zero setup — DONE 2026-08-23: `wn` with no env reaches the host daemon's well-known socket as caller `external` |
+| P2 phone | iOS inbox list + WKWebView reader + reply + push deep-link | the long-running investigation scenario works end to end from the phone |
+| P3 reach | `wn` env-less fallback (external caller identity) + skill/routine guidance for when to write a letter | a hand-started `claude` in a plain terminal on a daemon host sends a letter with zero setup; done: `wn` with no env reaches the host daemon's well-known socket as caller `external` |

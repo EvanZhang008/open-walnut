@@ -510,14 +510,14 @@ when it is removed is not told, but it can no longer reach anything.
   connection id (`link.conn` in `walnut net status`) is read right after its handshake; a probe
   that would close the link tells its callers "no answer" at once and looks at walnut-net every
   2 s, closing the link once walnut-net holds another connection (it dialled fresh after a
-  sleep), none, or cannot say, or after 45 s of silence. 2026-12-11 on a shuttle's Wi-Fi: two
-  19 to 20 s outages that walnut-net's connection rode out on both machines each cost a reconnect,
-  back 11 s and 9 s after the network was. `scripts/net-sim` profile `shuttle-outage` drills it.
+  sleep), none, or cannot say, or after 45 s of silence. Without this, a short
+  outage that walnut-net's connection rides out on both machines still costs a reconnect, and the
+  link comes back seconds after the network does. `scripts/net-sim` profile `satellite-outage` drills it.
 - After this Mac wakes, a link whose main socket answers no ping is closed within 8 s
   (`NET_WAKE_SILENT_MAX_MS`): bytes on its other sockets, a relay that answers nothing either, or
   this Mac's own sending keep it no longer, and no hold outlasts it, as walnut-net dials every member
-  fresh after a sleep. 2026-12-15 03:19Z: five checks kept a link
-  silent for 30 s because a lane on the fresh connection heard bytes; the redial took 0.6 s.
+  fresh after a sleep. Otherwise a lane that hears bytes on the
+  fresh connection could keep a silent link open far longer than a redial takes.
   A host op's check meanwhile answers `judging`, not `silent`, and the op waits for the redial.
 - A reconnect dial begun before a wake or network change is cut at the signal and made again at
   once inside the same attempt, at most twice per attempt; only the reconnect loop's own dial is cut
@@ -543,8 +543,8 @@ when it is removed is not told, but it can no longer reach anything.
 - A daemon connection says whether it still hears its peer (0.3.3, control protocol 4,
   `liveness.rs`). The machine that dials sends a keep-alive after 1 s of silence (iroh's default
   is 5 s; a phone's connection keeps it), so a healthy path hears something every second plus a
-  round trip. One that has heard nothing for `max(4 s, 1 s + 4 round trips)` (6.8 s at the 1.45 s
-  round trips of a shuttle's Wi-Fi, room for a lost keep-alive and its retransmission on a jittery
+  round trip. One that has heard nothing for `max(4 s, 1 s + 4 round trips)` (7 s at the 1.5 s
+  round trips of a slow wireless network, room for a lost keep-alive and its retransmission on a jittery
   path) is quiet; the side that accepted it counts on 6 s instead of 1 s, since an older machine
   that dialled it keeps iroh's 5 s keep-alive. Only what arrives is measured: a path whose uplink
   alone died while the peer still sends reads as live a while longer. A quiet one's link in `net.status` says `live: false` (with
@@ -552,8 +552,8 @@ when it is removed is not told, but it can no longer reach anything.
   new stream is not put on it (`node.rs` `connection`): a fresh connection is dialled, and the
   quiet one is retired as after a sleep. Nothing is closed for being quiet, so a slow path that is
   only late loses no stream; the bound leaves room for a lost keep-alive and its retransmission.
-  Before this QUIC's 30 s idle timeout was the only judge: on 2026-12-11, in upstream outages of
-  7 to 28 s, the Mac's walnut-net reported a dead link as linked for about 30 s three times, and a
+  Before this QUIC's 30 s idle timeout was the only judge: in a short upstream outage
+  the Mac's walnut-net reported a dead link as linked for up to 30 s, and a
   Walnut dial put on it hung its full 30 s.
 - A network change the Walnut server sees (its addresses changed, `host-wake-signal.ts`) reaches
   walnut-net: `net.recheck` (capability `net-recheck-v1`) sends the control op `network-change`,

@@ -4,9 +4,9 @@ Digest of three deep-research passes (2026-08-18): a dependency/requirements inv
 
 ## The failure that started this
 
-Query `kind event operator reconciler` could not find task "Calendar reconciler drops the second event of a kind" (its note is full of `XYZEventOperator`, a camelCase component name). Three confirmed root causes, all in the QMD layer:
+Query `tray seed planter scheduler` could not find task "Garden scheduler skips the second seed of a tray" (its note is full of `XYZSeedPlanter`, a camelCase component name). Three confirmed root causes, all in the QMD layer:
 
-1. Tokenizer: FTS5 `tokenize='porter unicode61'` (node_modules/@tobilu/qmd/dist/store.js:659). `XYZEventOperator` indexes as the single porter-stemmed token `xyzeventoper`; a contiguous CJK run indexes as one token. Query token `operator` compiles to prefix match `"operator"*` and can never hit either.
+1. Tokenizer: FTS5 `tokenize='porter unicode61'` (node_modules/@tobilu/qmd/dist/store.js:659). `XYZSeedPlanter` indexes as the single porter-stemmed token `xyzseedplant`; a contiguous CJK run indexes as one token. Query token `planter` compiles to prefix match `"planter"*` and can never hit either.
 2. AND annihilation: query terms are AND-joined prefix matches (store.js:2201-2216). One missing term returns 0 rows for the whole keyword lane, and ranking silently degrades to vector-only.
 3. Meaningless scores: every interactive caller passes `rerank:false`, so QMD returns score = 1/rank (store.js:3501-3520), multiplied by source weight in src/core/memory-search.ts:387. Scores carry no term coverage, no field info, and are not comparable across stores.
 
@@ -24,7 +24,7 @@ Full inventory (every call site, all 33 workarounds, all 15 patches) is in the r
 
 ## Market scan conclusion
 
-No engine solves `operator` matching `XYZEventOperator` out of the box. Verified by live test or source reading on: Meilisearch (has latin-camelcase in charabia, deliberately compiled out, PR 3921), Typesense (GPL, infix search linear-scans and only uses first query word), LanceDB (Rust core has WordDelimiterFilter with split_identifiers, Node binding silently drops the parameter), Orama (creator left, project effectively dead, hybrid p50 4.4 s at 50k), FlexSearch (no usable scores at all), every prebuilt FTS5 tokenizer extension (wangfenjin/simple does CJK+pinyin but not camelCase; Signal's is AGPL; ICU does not exist for FTS5), tantivy Node bindings (real but ~27 downloads/week). Registering a custom FTS5 tokenizer from Node is impossible (needs sqlite3_bind_pointer; better-sqlite3 PR #944 dead since 2023).
+No engine solves `planter` matching `XYZSeedPlanter` out of the box. Verified by live test or source reading on: Meilisearch (has latin-camelcase in charabia, deliberately compiled out, PR 3921), Typesense (GPL, infix search linear-scans and only uses first query word), LanceDB (Rust core has WordDelimiterFilter with split_identifiers, Node binding silently drops the parameter), Orama (creator left, project effectively dead, hybrid p50 4.4 s at 50k), FlexSearch (no usable scores at all), every prebuilt FTS5 tokenizer extension (wangfenjin/simple does CJK+pinyin but not camelCase; Signal's is AGPL; ICU does not exist for FTS5), tantivy Node bindings (real but ~27 downloads/week). Registering a custom FTS5 tokenizer from Node is impossible (needs sqlite3_bind_pointer; better-sqlite3 PR #944 dead since 2023).
 
 Therefore: tokenization must be done in our own app code, symmetrically at index time and query time. Once you accept that, the engine choice collapses to "cheapest thing that stores our tokens and gives BM25", which is SQLite FTS5 already in the stack.
 
@@ -32,7 +32,7 @@ Ranked shortlist from the scan: (1) DIY SQLite FTS5 + our tokenizer + vectors, (
 
 Embedding model recommendation: intfloat/multilingual-e5-small int8 ONNX via @huggingface/transformers, device cpu. Measured on this Mac: 1.88 ms query embed, 1.3 s load, 384 dims, 118 MB. Roughly 4x faster query, 3x smaller index, 12x faster startup than the current GGUF path. Costs: mandatory `query: `/`passage: ` prefixes, mean pooling, 512-token cap, weakest published Chinese retrieval scores of the serious options. Fallback if Chinese recall on the golden set disappoints: Qwen/Qwen3-Embedding-0.6B ONNX (best published Chinese numbers, 14 ms, MRL-truncatable to 256 dims). fastembed is archived; bge-m3 too slow (2.2 docs/s); jina models are CC-BY-NC.
 
-Hybrid is a correctness requirement, not an optimization: measured cosine between `CR-291543784` and `CR-291543785` is 0.92-0.97 in every embedding model tested (digits tokenize to a bag of pieces, mean pooling erases the difference). The dense lane cannot distinguish identifiers; the keyword lane must be strong and exact identifiers must win via exact-match boost.
+Hybrid is a correctness requirement, not an optimization: measured cosine between adjacent ids such as `CR-100001` and `CR-100002` is 0.92-0.97 in every embedding model tested (digits tokenize to a bag of pieces, mean pooling erases the difference). The dense lane cannot distinguish identifiers; the keyword lane must be strong and exact identifiers must win via exact-match boost.
 
 ## Recommended architecture (Option B, prototype-validated)
 
@@ -46,14 +46,14 @@ Critical: never full-corpus KNN. The corpus is ~275k chunk vectors at 50k-doc sc
 
 ### Tokenizer spec (implemented and tested, /tmp/walnut-search-bench/fast.mjs, 3.1 Mchar/s)
 
-Single char-code scan. Emit two sets: `orig` (whole lowercased tokens, including compounds with internal `- _ . '`) and `sub` (split parts). Rules: camel/acronym/digit boundaries split on lower-to-Upper, letter-digit, and UPPER-to-Upperlower (so `XYZEventOperator` splits after XYZ, not XYZEvent); CJK runs emit whole run to orig plus all bigrams to sub; no stemmer; skip tokens over 64 chars; dedupe.
+Single char-code scan. Emit two sets: `orig` (whole lowercased tokens, including compounds with internal `- _ . '`) and `sub` (split parts). Rules: camel/acronym/digit boundaries split on lower-to-Upper, letter-digit, and UPPER-to-Upperlower (so `XYZSeedPlanter` splits after XYZ, not XYZSeed); CJK runs emit whole run to orig plus all bigrams to sub; no stemmer; skip tokens over 64 chars; dedupe.
 
 | input | orig | sub |
 |---|---|---|
-| XYZEventOperator | xyzeventoperator | xyz, event, operator |
+| XYZSeedPlanter | xyzseedplanter | xyz, seed, planter |
 | acme-gateway-dev | acme-gateway-dev | acme, gateway, dev |
-| 修复EventOperator的bug | 修复, eventoperator, 的, bug | 修复, event, operator, 的 |
-| CR-291543784 | cr-291543784 | cr, 291543784 |
+| 修复SeedPlanter的bug | 修复, seedplanter, 的, bug | 修复, seed, planter, 的 |
+| CR-100001 | cr-100001 | cr, 100001 |
 | getHTTPResponseCode | gethttpresponsecode | get, http, response, code |
 | 要重试3次 timeout | 要重试, 3, 次, timeout | 要重, 重试, 次 |
 
@@ -78,7 +78,7 @@ Known tuning item: a few long transcripts still scored high with cov=0 in the pr
 
 - Build: ~15 s full, 52 MB total (vs QMD 663 MB). Single-doc upsert 0.05-0.27 ms (vs seconds + forked child today).
 - Query: 0.9-3.3 ms keyword; hybrid total 34-101 ms including worker embed with the current GGUF model, drops to ~5-20 ms with e5-small ONNX.
-- The original failure query ranks the right task #1. `XYZEventOperator` top-4 all real docs, cov=1.0. Mixed CJK queries hit.
+- The original failure query ranks the right task #1. `XYZSeedPlanter` top-4 all real docs, cov=1.0. Mixed CJK queries hit.
 - Deletable once shipped: buildLexQueries/buildLatinLexQueries + stopwords, CJK coverage tiebreak, per-type floors, SOURCE_WEIGHTS x decay on 1/rank, MIN_RERANKED_BLEND_SCORE, sanitizeForVec, overfetch plumbing, 4 stores to 1, all 15 dist/store.js patches, roughly 450 lines of workarounds plus the patch script.
 
 ## What we lose vs QMD (honest)
@@ -89,7 +89,7 @@ Known tuning item: a few long transcripts still scored high with cov=0 in the pr
 
 ## Eval harness (build FIRST, week 1)
 
-tests/search-golden.yaml, ~30 real queries with assertions: must_include (recall), top1_any/top1_kind (precision), must_rank_above (relative order), must_exclude (junk regression), min_coverage, max_latency_ms. Seed from real history: this calendar reconciler case, the star-system case (search.ts:349-357 comments), timeout 自动重试 case (memory-search.ts:98-123), identifier/CJK/mixed/paraphrase families. Runner `npm run search:eval`: build index from live DBs into temp (~15 s), run queries, report recall@10 / MRR / top1 / latency, write baseline JSON, fail CI on regression, `--explain <query>` prints term expansion and every score component.
+tests/search-golden.yaml, ~30 queries with assertions: must_include (recall), top1_any/top1_kind (precision), must_rank_above (relative order), must_exclude (junk regression), min_coverage, max_latency_ms. Seed with known hard cases: the garden scheduler case above, the case described in the search.ts:349-357 comments, timeout 自动重试 case (memory-search.ts:98-123), identifier/CJK/mixed/paraphrase families. Runner `npm run search:eval`: build index from live DBs into temp (~15 s), run queries, report recall@10 / MRR / top1 / latency, write baseline JSON, fail CI on regression, `--explain <query>` prints term expansion and every score component.
 
 ## Open design questions for the plan session
 

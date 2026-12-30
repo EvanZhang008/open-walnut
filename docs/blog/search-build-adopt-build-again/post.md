@@ -18,7 +18,7 @@ Search in a personal AI tool runs on three paths, and only one of them starts wi
 - The agent calls `task_search` and `memory_notes_search` as tools while answering a question. If retrieval misses, the model answers from the rows it was handed and gets the answer wrong.
 - Before every agent turn, a skill prefetch has a hard budget of 300 ms to find the relevant instructions. Miss the budget and the turn runs without them.
 
-Our data is also messy. Today the index holds about 12,000 documents: 6,242 tasks, 3,593 session transcripts, 1,897 notes, 167 memory pages, and 93 skills. Task notes carry code identifiers like `AcmeEventOperator` and `CR-291543784`. About 31% of task titles mix Chinese and English. Queries from the logs are one to seven words, median two.
+Our data is also messy. Today the index holds about 12,000 documents: 6,242 tasks, 3,593 session transcripts, 1,897 notes, 167 memory pages, and 93 skills. Task notes carry code identifiers like `AcmeShelfPrinter` and `CR-100001`. About 31% of task titles mix Chinese and English. Queries from the logs are one to seven words, median two.
 
 ## Version 1: homegrown, first pass (February to April 2026)
 
@@ -58,9 +58,9 @@ None of that was a bug in the library. It was built for markdown knowledge bases
 
 ### The query we could not fix
 
-In August a user searched `kind event operator reconciler` and could not find a task whose note was full of `AcmeEventOperator`, a camelCase component name. We traced it to three causes, all in the engine core, none reachable by a patch:
+A search for `village shelf printer labels` could not find a task whose note was full of `AcmeShelfPrinter`, a camelCase component name. We traced it to three causes, all in the engine core, none reachable by a patch:
 
-1. **The tokenizer.** FTS5 was configured with `porter unicode61`. `AcmeEventOperator` was indexed as one stemmed token, `acmeeventoper`. A run of Chinese text was indexed as one token. The query term `operator` compiled to a prefix match and could never hit either.
+1. **The tokenizer.** FTS5 was configured with `porter unicode61`. `AcmeShelfPrinter` was indexed as one stemmed token, `acmeshelfprint`. A run of Chinese text was indexed as one token. The query term `printer` compiled to a prefix match and could never hit either.
 2. **AND annihilation.** Query terms were AND-joined. One missing term returned zero rows for the whole keyword lane, and ranking silently fell back to vectors only.
 3. **Meaningless scores.** With the reranker off, the engine returned `score = 1/rank`. The number carried no term coverage and no field information, and it was not comparable across our four stores, so every merge rule on top of it was a guess.
 
@@ -68,7 +68,7 @@ Of the three causes, the tokenizer was the blocker: it decides which strings eve
 
 ## Looking for another engine
 
-Before writing anything, we ran a market scan with one test: does the query `operator` match a document containing `AcmeEventOperator`, without a server sidecar? We checked by live test or by reading source, at the versions available in August 2026.
+Before writing anything, we ran a market scan with one test: does the query `printer` match a document containing `AcmeShelfPrinter`, without a server sidecar? We checked by live test or by reading source, at the versions available in August 2026.
 
 - Meilisearch has a camelCase splitter in its tokenizer library, but it is not enabled in the shipped build.
 - Typesense's infix search scans linearly and only uses the first query word.
@@ -94,14 +94,14 @@ We used the harness to decide the rest. Two of its results contradicted what we 
 
 *Figure 3. The same function runs on documents at index time and on the query at search time.*
 
-The tokenizer is a single pass over character codes that emits two ordered streams. `orig` keeps whole lowercased tokens, including compounds with internal `-`, `_`, `.`. `sub` holds the splits: lower-to-upper, letter-to-digit, and acronym boundaries, so `AcmeEventOperator` splits after `Acme`, not after `AcmeEvent`. Chinese runs go whole into `orig` and as ordered bigrams into `sub`. No stemming.
+The tokenizer is a single pass over character codes that emits two ordered streams. `orig` keeps whole lowercased tokens, including compounds with internal `-`, `_`, `.`. `sub` holds the splits: lower-to-upper, letter-to-digit, and acronym boundaries, so `AcmeShelfPrinter` splits after `Acme`, not after `AcmeShelf`. Chinese runs go whole into `orig` and as ordered bigrams into `sub`. No stemming.
 
 | Input | orig | sub |
 |---|---|---|
-| `AcmeEventOperator` | acmeeventoperator | acme, event, operator |
+| `AcmeShelfPrinter` | acmeshelfprinter | acme, shelf, printer |
 | `acme-gateway-dev` | acme-gateway-dev | acme, gateway, dev |
-| `修复EventOperator的bug` | 修复, eventoperator, 的, bug | 修复, event, operator, 的 |
-| `CR-291543784` | cr-291543784 | cr, 291543784 |
+| `修复ShelfPrinter的bug` | 修复, shelfprinter, 的, bug | 修复, shelf, printer, 的 |
+| `CR-100001` | cr-100001 | cr, 100001 |
 | `getHTTPResponseCode` | gethttpresponsecode | get, http, response, code |
 | `要重试3次 timeout` | 要重试, 3, 次, timeout | 要重, 重试, 次 |
 
@@ -119,7 +119,7 @@ The keyword side is FTS5 in contentless mode (`content=''`, `contentless_delete=
 
 Scores are a weighted sum, every component normalised to [0, 1] and exposed on the hit: 0.45 strict BM25, 0.25 relaxed BM25, 0.20 term coverage over all fields, 0.07 exact identifier, 0.03 recency, plus 0.20 cosine when the semantic lane arrives. We tried multiplicative tiers first and they broke on the real data: a long transcript matching zero query terms outranked the correct short task. Additive scores are readable off the hit, so we could tune each weight against the golden set.
 
-Vectors never retrieve. They only reorder the roughly 250 candidates the keyword lanes found. Two measurements forced this. A full nearest-neighbour scan over every chunk vector took about 7 seconds in JavaScript, and 132 ms at p50 through a SQLite vector extension over the session store alone; cosine over 250 candidates takes 0.1 ms. And every embedding model we tried put `CR-291543784` and `CR-291543785` at cosine 0.92 to 0.97, because digits tokenize into pieces and mean pooling erases the difference. Exact identifiers therefore get their own lookup before either lane runs, and the keyword lanes stay in charge of what gets found.
+Vectors never retrieve. They only reorder the roughly 250 candidates the keyword lanes found. Two measurements forced this. A full nearest-neighbour scan over every chunk vector took about 7 seconds in JavaScript, and 132 ms at p50 through a SQLite vector extension over the session store alone; cosine over 250 candidates takes 0.1 ms. And every embedding model we tried put `CR-100001` and `CR-100002` at cosine 0.92 to 0.97, because digits tokenize into pieces and mean pooling erases the difference. Exact identifiers therefore get their own lookup before either lane runs, and the keyword lanes stay in charge of what gets found.
 
 The query embedding runs in a `worker_thread` on ONNX, int8, and races a deadline. Past the deadline, the keyword order ships with a `semantic: 'timeout'` marker. Leave the embedder out entirely and the same code is a pure keyword engine with no native dependency beyond SQLite. The degraded mode is a supported way to run it, and it is what our cloud replica does.
 
@@ -149,14 +149,14 @@ Both incidents had the same shape: a deadline fallback fired on nearly every que
 
 ## Where the LLM fits
 
-Keyword and vector lanes do not cover everything. For hard questions ("which task was about the side question feature, I think I misspelled it"), we added a third lane: a small Claude subprocess that runs several searches through the same API, reads the compact rows, and judges them by meaning rather than by string similarity. It returns up to five candidates with a reason for each. It takes four to nine seconds for simple questions, so it sits behind its own panel, not on the keystroke path. It depends on the keyword lanes, because it can only rank the rows those searches return.
+Keyword and vector lanes do not cover everything. For hard questions ("which task covers the oven timer", where the title may be misspelled), we added a third lane: a small Claude subprocess that runs several searches through the same API, reads the compact rows, and judges them by meaning rather than by string similarity. It returns up to five candidates with a reason for each. It takes four to nine seconds for simple questions, so it sits behind its own panel, not on the keystroke path. It depends on the keyword lanes, because it can only rank the rows those searches return.
 
 ## Lessons learned
 
 - **If a feature is core to your product, own the part that decides its behaviour.** For search that part is tokenization. After fifteen patches we still could not change it.
 - **Check a library's core assumptions against your data before its feature list.** Ours was built for one-language markdown. We fed it code identifiers, three languages, and chat transcripts.
 - **Build the eval harness before the engine.** The model choice, the lane design, the score weights, and two rollbacks were all decided by numbers from a 72-query golden set. We expected the smaller model and multiplicative scores to win, and both lost.
-- **Vectors alone get identifiers wrong.** Every model we tried scored `CR-291543784` and `CR-291543785` at cosine 0.92 to 0.97, so exact identifiers need a keyword path.
+- **Vectors alone get identifiers wrong.** Every model we tried scored `CR-100001` and `CR-100002` at cosine 0.92 to 0.97, so exact identifiers need a keyword path.
 - **Use vectors to rescore keyword candidates, not to retrieve.** At tens of thousands of documents, cosine over about 250 candidates is thousands of times cheaper than a full scan and recall@10 stayed at 90%.
 - **Count every deadline fallback.** Two silent degradations lasted days because the fallback looked like slightly worse ranking.
 - **Keep the keyword path free of native dependencies so it can be the degraded mode.** The same code runs on machines without an embedding model.

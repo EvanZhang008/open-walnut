@@ -235,32 +235,31 @@ the companion's own logs and the TLS terminator in front of it:
 
 - Of 84 closes the far side sent (a reset or a close the Mac did not start),
   81 had at least 100KB written and not yet confirmed. Across the whole
-  connection lifetime that much is in flight about 1% of the time. The value at
-  close was usually about 1.2MB: the task list.
-- On 09-29, each of 46 such closes matched a `socket closed` on the companion
-  within 0.2s, with no silence close, replacement or hello timeout there. The
-  companion's app did not close them; the connection under it ended.
-- In the same days, the TLS terminator logged `bad record MAC` on uploads from
-  the Mac only, git pushes over `/git/data` included, and 9 of 13 failed git
-  pushes fell within 5 minutes of a bridge reset (10% would by chance). A
-  record that fails its MAC check ends the whole TLS connection. The data was
-  damaged on the way, after the Mac encrypted it: later traced to the home
-  router, which damages a few of the big TCP packets a home sends out.
+  connection lifetime that much is in flight about 1% of the time. A large value at
+  close usually means the task list was being sent.
+- A close that matches a `socket closed` on the companion at the same moment,
+  with no silence close, replacement or hello timeout there, was not made by
+  the companion's app: the connection under it ended.
+- `bad record MAC` in the TLS terminator's log means an upload was damaged on
+  the way, after the sender encrypted it. A record that fails its MAC check
+  ends the whole TLS connection, and git pushes over `/git/data` can fail the
+  same way. Network equipment that damages some large TCP packets is one
+  possible cause.
 
 Pacing and chunking cannot fix damage in transit. What helps is fewer bytes on
 the one connection whose loss costs everything at once, so uploads moved to
 their own short requests: a damaged one costs one retry. The bridge keeps
 RPCs, stream relays and presence, which are small.
 
-Stream relays did not stay small. On 2026-12-25 a phone read one long list about
-530 times in ten minutes through its companion, 250MB up the home line, and the
-bridge broke 12 times. Two things hold that now:
+Stream relays can still grow large: a phone that reads one long list again and
+again through its companion sends many megabytes over the bridge, and each large
+packet is a chance for damage. Two things limit that:
 
 - **Small packets.** `scripts/cloud/small-packets.sh` (run by `setup.sh`) has the
   companion ask every sender over IPv4 for TCP segments of 1000 bytes (IPv6 is
-  not covered: give a companion no AAAA record). 4MB uploads from
-  that home: 12 of 168 broke at the usual size, 5 of 96 at 1220, none of 252 at
-  1000. The script says how to undo it.
+  not covered: give a companion no AAAA record). The size is
+  well below the usual one because a path that damages large packets can still
+  damage them at 1220. The script says how to undo it.
 - **Packed answers.** What the phone says it takes packed (`accept-encoding`)
   crosses on a relayed stream, the Mac packs the answer
   (`src/web/middleware/response-compression.ts`), and the companion passes the

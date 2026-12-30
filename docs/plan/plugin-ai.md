@@ -4,7 +4,7 @@
 
 A plugin (server code) or an App (its web entry in the console) calls AI the way it calls any other host API: `walnut.ai.run({ prompt })`. It names no provider, no key, no engine. Walnut runs the request on what the user already set up and decides HOW to run it from what the request says it needs:
 
-- **Direct**: everything the model needs is in the request (a ticket already loaded, an answer to grade). One model call on the user's main provider: on a Claude Code login the existing slim, pre-booted "minimum Claude Code" child (`micro-claude.ts`, about 2 s warm), on a Bedrock or API key the same `sendMessage` call every background helper in Walnut makes.
+- **Direct**: everything the model needs is in the request (a ticket already loaded, a list to check). One model call on the user's main provider: on a Claude Code login the existing slim, pre-booted "minimum Claude Code" child (`micro-claude.ts`, about 2 s warm), on a Bedrock or API key the same `sendMessage` call every background helper in Walnut makes.
 - **Agent**: the model has to go look or do something (read the ticket's comments, run the tests). A hidden Claude Code session with only the tools the request names, one turn, then it stops.
 - **Conversation**: the caller passes a `conversation` key; the next call with the same key continues the same conversation (direct: Walnut replays the history; agent: the same session keeps going, cold-resumed after an idle reap).
 
@@ -84,7 +84,7 @@ Plugins are trusted code (see the plugin trust model), so there is no per-call a
 
 ## Where the work shows
 
-Hidden: an `ai.run` session is a lane (no task, kept out of the default session lists and the host's session limit, no board row). The plugin's row shows its spend. A plugin that wants the user to see and steer a session keeps using `task_create` + `task_send` (what Interview Practice's AI partner does today); a `show` option that files such a task from `ai.run` is the planned next step, not part of v1.
+Hidden: an `ai.run` session is a lane (no task, kept out of the default session lists and the host's session limit, no board row). The plugin's row shows its spend. A plugin that wants the user to see and steer a session keeps using `task_create` + `task_send` (what an App with an AI partner panel does today); a `show` option that files such a task from `ai.run` is the planned next step, not part of v1.
 
 ## Engines
 
@@ -100,15 +100,15 @@ Walnut already has three ways to make a quick model call. Two of them are the "m
 | Existing piece | What it is | Used by | Speed and cost |
 | --- | --- | --- | --- |
 | `src/providers/micro-claude.ts` (`runMicroClaude`) | One slim `claude -p` turn: the system prompt REPLACED, `--bare`, `--setting-sources ''`, a neutral tmp cwd, no tools unless named, auth from the CLI's own login plus the env in the user's `settings.json` | the ✦ AI task search | prefix about 133 tokens with no tools, against about 32.5k for a stock child |
-| `src/providers/micro-claude-warm.ts` | A pool of ONE pre-booted stream-json child per spec (model, system, tools, effort), single use, replaced right after takeout, reaped after 15 min idle | same, `warm: true` | 4.6 s cold to 2.0 s warm, send to result (2026-08-30 measurement) |
+| `src/providers/micro-claude-warm.ts` | A pool of ONE pre-booted stream-json child per spec (model, system, tools, effort), single use, replaced right after takeout, reaped after 15 min idle | same, `warm: true` | 4.6 s cold to 2.0 s warm, send to result (measured) |
 | `src/providers/inline-subagent.ts` | The runner under micro-Claude, also the Personal AI's `create_subagent` tool; at most 3 at once | as named | cold path only |
 | `src/model/providers/adapter-claude-cli.ts` | The `claude_cli` provider behind `sendMessage`: `--tools ''`; it reads the caller's prompt only (no CLAUDE.md, MCP server or hook), while the user's other settings and sign-in apply, conversations via `--resume`, 3 slots, 120 s per turn | every background helper, `model.fastText` | cold boot every call |
 
 What this changes in the design:
 
-- **Direct route on a Claude Code login runs on micro-Claude, warm.** The plugin's system prompt is the slim child's whole prompt, there are no tools, and one warm child per plugin spec is kept ready, so a repeat call (Grade, then Grade again) answers in about 2 s instead of about 5 s. Other providers (Bedrock, an API key) keep `sendMessage`, which is already the right call there.
+- **Direct route on a Claude Code login runs on micro-Claude, warm.** The plugin's system prompt is the slim child's whole prompt, there are no tools, and one warm child per plugin spec is kept ready, so a repeat call (Check, then Check again) answers in about 2 s instead of about 5 s. Other providers (Bedrock, an API key) keep `sendMessage`, which is already the right call there.
 - **The agent route stays a real session**, not micro-Claude with tools. micro-Claude runs in bypass mode with only its tool list as the fence: no permission mode, no transcript the user can open, no resume. A lane session has those, and it starts slim (see Permissions), so it does not carry the user's whole coding setup.
-- **Every Claude Code process goes through the daemon** (the user's rule, 2026-10-26). Agent sessions are daemon sessions, and a direct call's micro-Claude child is the daemon's too: the daemon's one-shot commands (capability `oneshot-v1`, `src/providers/oneshot-core.ts`) run it and keep its warm pool, where AI search's children outlast an app's. A daemon older than that runs it in the server as before. `ai.run` only calls `runMicroClaude`, so it needed no change.
+- **Every Claude Code process goes through the daemon**, so one place owns its lifetime. Agent sessions are daemon sessions, and a direct call's micro-Claude child is the daemon's too: the daemon's one-shot commands (capability `oneshot-v1`, `src/providers/oneshot-core.ts`) run it and keep its warm pool, where AI search's children outlast an app's. A daemon older than that runs it in the server as before. `ai.run` only calls `runMicroClaude`, so it needed no change.
 - **A direct conversation replays its history** in the prompt (bounded) rather than resuming a CLI session, so it works the same on every provider and a warm child can take it.
 
 ## Whose credentials: Walnut has no key of its own
@@ -127,16 +127,16 @@ Every row also lands in Walnut's usage ledger as source `plugin` with the plugin
 
 `ai_unconfigured` and `ai_no_engine` carry a plain message for the App to show ("No AI is set up in Walnut yet. Open Settings, AI Provider.") and the console already shows its own setup banner in that state. A plugin never sees a credential, only the answer.
 
-## First user: Interview Practice
+## Example App: Garden Planner
 
-- **Grade**: direct, `format` with a rubric schema (correctness, complexity, code quality, testing), context = the problem statement, the code and the last test run.
-- **Hint**: direct with `conversation: <attempt id>`, so the second hint knows the first.
-- **Review with tests**: agent, `needs: { files: 'read', commands: ['python3 -m pytest'], cwd: workspace }`.
+- **Check**: direct, `format` with a checklist schema (completeness, spacing, timing, clarity), context = the garden's description, the seed list and the last check's result.
+- **Hint**: direct with `conversation: <plan id>`, so the second hint knows the first.
+- **Review with tests**: agent, `needs: { files: 'read', commands: ['python3 -m pytest'], cwd: workspace }`, for a plan kept as files with a layout script.
 
 ## Plan
 
 1. `src/core/ai/`: gate, router, direct route (with history), agent route on a hidden lane via `runLaneTurn`, spend, caps. Server api `ai`; web api `ai` over the plugin runtime's NDJSON route.
 2. The plugin's AI row in Settings, Plugins (spend, budget, switch).
 3. Tests: router and caps (unit), a real server with a mocked CLI for the agent route, the web route.
-4. Interview Practice: Grade, Hint, Review; demo on the live console.
+4. Example App (Garden Planner): Check, Hint, Review; demo on the console.
 5. Later: a Codex route (direct and agent), a per-turn dollar cap.

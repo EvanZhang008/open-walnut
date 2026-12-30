@@ -2,7 +2,7 @@
 
 Why host-local work belongs to the daemon, the remote session daemon's resilience model, how a CLI is owned and ended, how the daemon is updated, and why CLI crons are directory-scoped.
 
-_Moved from the root `AGENTS.md` on 2026-11-11; the root file keeps a one-line summary of each rule._
+_The root `AGENTS.md` keeps a one-line summary of each rule._
 
 ## Design principle: host-local work belongs to the daemon, not the server
 
@@ -72,8 +72,8 @@ the fallback path instead of erroring.
 
 **Corollary: a search over host data is host work too, and a per-item RPC loop is the
 anti-pattern.** The old path resolver lived on the SERVER and probed the daemon with ~2
-`fs.stat` calls per ancestor level (~18 round trips on a deep path). It routinely spent its
-whole 10s budget on latency, then returned a path that didn't exist, which surfaced as a raw
+`fs.stat` calls per ancestor level (many round trips on a deep path). That can spend the
+whole 10s budget on latency, then return a path that doesn't exist, which surfaces as a raw
 `ENOENT: scandir` in the Files tree. `fs.resolvePath` (`src/providers/path-resolve-core.ts`) is
 the same logic moved next to the data: one RPC, and it can use signals the server never had
 (the session transcript, `git ls-files --recurse-submodules`). Two rules it encodes: bound the
@@ -81,12 +81,12 @@ CANDIDATE SET, not just the clock (an unbounded suffix list burns the budget on 
 can't match), and batch: every needle rides ONE `ls-files` call per repo root.
 
 **Order search scopes by cost, not by completeness.** `git ls-files --recurse-submodules` is
-the complete answer, and on a monorepo of 2,606 initialized submodules it costs **1.24s
-regardless of outcome**: while the same pathspec against the superproject index alone costs
-**45ms**, and a parallel fan-out over just the submodules under cwd costs **20ms**. Since a
+the complete answer, but in a repo with thousands of initialized submodules it takes **over a
+second regardless of outcome**, while the same pathspec against the superproject index alone, or
+a parallel fan-out over just the submodules under cwd, takes **tens of milliseconds**. Since a
 path the model mentioned is almost always inside the subtree the session is working in, the
 resolver tries superproject → submodules-under-cwd → submodules-under-cwd's-parent →
-everything, returning at the first hit: 2.3s became **~85ms** on the real repo. Two things make
+everything, returning at the first hit, which keeps a typical lookup **around 100ms**. Two things make
 this safe to generalize: read `.gitmodules` as TEXT (~2ms; `git submodule status` stats every
 submodule and takes seconds at that scale), and skip the whole submodule question outright when
 `.gitmodules` is absent: an ordinary repo spawns exactly ONE `git ls-files` and never touches

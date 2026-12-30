@@ -118,7 +118,7 @@ PRD (editor blocks are P0; the identity/index durability backbone is P1, pulled 
 rename breakage blocks power-users in testing).
 
 > **Reconciled (post-Round-2):** this doc originally argued Cmd+K Jump+Capture should be pulled to P0
-> ("reachability is an editing-experience property"). A Bar Raiser ruled that inverts the PRD's explicit
+> ("reachability is an editing-experience property"). That is withdrawn: it inverts the PRD's explicit
 > ordering and grows the v1 no-bug surface. **Cmd+K is P1 (early-pull candidate, pending user sign-off)**
 > — tech §9.3 holds the line. The table below is corrected to match.
 
@@ -291,8 +291,8 @@ proprietary storage — see §7.
 **From B — Find-First Workspace (the IA/durability backbone):**
 
 8. **Cmd+K as a *global* front door** reachable from any page (not just `/notes`) — Jump+Capture.
-   **Reconciled to P1 (early-pull candidate, tech §9.3)**; this doc's original "pull to P0" argument was
-   overruled by a Bar Raiser as inverting the PRD's ordering.
+   **Reconciled to P1 (early-pull candidate, tech §9.3)**; this doc's original "pull to P0" argument is
+   withdrawn because it inverts the PRD's ordering.
 9. **First-character mode routing** for Cmd+K (plain = jump+search, `#` = tag, `>` = actions,
    `+` = capture) — one reflex instead of three separate palettes.
 10. **The "why it matched" trust legend** (`● ◐ ○`) + the frozen *exact-wins-ties* ranking policy as

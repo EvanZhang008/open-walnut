@@ -462,7 +462,7 @@ unchanged. Unknown/non-console agent ids → `404 not_found`.
 Array, most-recent first:
 
 ```json
-[ { "id": "conv-…", "title": "Weekend Travel", "updatedAt": "…", "messageCount": 12,
+[ { "id": "conv-…", "title": "Garden Seed List", "updatedAt": "…", "messageCount": 12,
     "askTaskId": "<task id>" } ]
 ```
 
@@ -5356,7 +5356,7 @@ passthrough). The natural-language draft endpoint is deliberately NOT in v1
 
 - `GET /api/v1/tasks/meta/tags` → `200 { "tags": [ { tag, count } ] }` —
   autocomplete catalog. Class A.
-- Tag form (2026-10): every tag is a key:value pair (`ticket:V1234567890`, `sev:2`,
+- Tag form (2026-10): every tag is a key:value pair (`ticket:T-100001`, `sev:2`,
   `team:marina`); the key is lowercase letters, digits, `.`, `_`, `-`. Every write stores
   tags in that form, so a plain word sent by an older client is stored as the label
   `label:<word>`, and a filter (`tag`, `tags_any`, `tags_all`, `add_tags`, `remove_tags`)
@@ -6064,7 +6064,7 @@ through the cloud companion.
 Mobile apps push their structured log buffer for server-side debugging
 (TestFlight builds can't be attached to with a debugger). Additive endpoint.
 
-Body: `{ "device": "Evan's iPhone", "appVersion": "1.0.0", "os": "iOS 26",
+Body: `{ "device": "Example iPhone", "appVersion": "1.0.0", "os": "iOS 26",
 "lines": [ { "ts", "level", "subsystem", "message", …meta } ] }`
 
 - `200 { "ok": true, "received": N }` — lines appended as JSON-lines to
@@ -6123,12 +6123,12 @@ What the rule does not cover: a session on a host you connect to Walnut can stil
 `POST /api/v1/health/sync`, one type (raw) or one metric (buckets) per call. Catalog names below; every other HealthKit type uses a generic name (next list):
 
 ```json
-{ "storeId": "hs-…", "device": { "installId": "…", "model": "iPhone", "os": "iOS 26" }, "tz": "America/New_York",
+{ "storeId": "hs-…", "device": { "installId": "…", "model": "iPhone", "os": "iOS 26" }, "tz": "UTC",
   "kind": "raw", "type": "sleep",
-  "samples": [ { "uuid": "…", "start": "2026-09-20T23:10:00-04:00", "end": "2026-09-21T03:00:00-04:00", "code": 3,
-                 "source": { "bundleId": "com.apple.health.…", "name": "Watch" }, "device": "Watch", "tz": "…", "meta": { "userEntered": true } } ],
+  "samples": [ { "uuid": "…", "start": "<ISO-8601 with offset>", "end": "<ISO-8601 with offset>", "code": 0,
+                 "source": { "bundleId": "com.example.…", "name": "<source name>" }, "device": "<device name>", "tz": "…", "meta": { "userEntered": true } } ],
   "deleted": [ "uuid", "…" ],
-  "resync": { "phase": "begin", "windowStart": "2026-06-23T00:00:00Z", "generation": 7 },
+  "resync": { "phase": "begin", "windowStart": "<ISO-8601 with offset>", "generation": 1 },
   "preferredUnits": { "temperature": "degF", "distance": "mi", "energy": "kcal" } }
 ```
 

@@ -1,6 +1,6 @@
 # Notes: Multi-Tab Editing (#6) + Note Favorites (#5) — BUILD CONTRACT
 
-> **Role:** Cross-pod contract for the two Obsidian-parity features the owner asked for. Backend (BE) owns the
+> **Role:** Cross-pod contract for two Obsidian-parity features. Backend (BE) owns the
 > favorites `notes` dimension; Frontend (FE) owns the tab strip, tab state, and the bookmarks-in-tree UX. This
 > doc is the single source of truth so neither side guesses the other's interface.
 >
@@ -375,7 +375,7 @@ existing event; it does not modify the event definitions.
    tree/editor so nothing else changes.
 4. **FE-3:** bookmark toggle in `NotesEditorPanel` + Bookmarks group in `NotesTreePanel`, wired to the hook
    from FE-1.
-5. **Verify on 3456** against the real vault (~2200 notes, PARA): open several tabs, switch (confirm no lost
+5. **Verify on 3456** against a large vault with nested folders: open several tabs, switch (confirm no lost
    edits — type in tab A, switch to B, switch back, edit persisted), close (neighbor activation), reload
    (workspace restores), ⌘-click + Cmd+K open-in-new-tab, deep-link `?path=`, bookmark toggle reflects in
    title bar + tree group, un-bookmark, cross-reload bookmark persistence. Deploy via `npm run dev:prod`

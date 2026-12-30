@@ -651,7 +651,7 @@ the copy. A semantic hit from the box's search copy joins the copy's row by path
 global notes (`/api/notes/global`, `/api/v1/notes/global`) read the copy's
 `global-notes.md`, and a save there is a `note` save of that path, shown at once, a stale
 lock a 409 with the hash the box shows. The diary context source (`journal_recent` in
-`core/context-sources.ts`) reads the newest dated entries of the copy's `journal/Dairy`;
+`core/context-sources.ts`) reads the newest dated entries of the copy's diary folder;
 without a copy it says the diary is on the Mac.
 
 **4d, the rest of the memory dir.** The Mac's memory round carries the whole memory dir,

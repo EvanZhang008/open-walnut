@@ -66,7 +66,7 @@
   bounded loss of at most one debounce window (§6.2). Delete any sidecar and it rebuilds from the files.
   The feature set must be complete and free of bugs, and the result must be
   very easy to use.
-- **What changed in Round 1 (Bar Raiser).** Five things hardened from "assumed solved" to **owned,
+- **What changed in Round 1 (design review).** Five things hardened from "assumed solved" to **owned,
   tested contracts**, after first-hand re-verification of the shipped sources: (1) the shipped
   tiptap-markdown table serializer provably emits no alignment markers, escapes no pipes, and falls back
   to raw HTML for header-less tables — so v1 **owns a custom GFM table serializer** and **constrains the
@@ -784,7 +784,7 @@ a non-portable, non-greppable HTML island, and a literal `|` in a cell breaks re
 
 **The problem (re-verified Round 2 in the REAL state owner `web/src/hooks/useNoteContent.ts`, not just
 `NotesEditor.tsx:494-532`).** Two distinct paths apply external content, and they behave **inconsistently**
-today — a Round-2 Bar Raiser caught that a prior draft of this section promised a contract the shipped code
+today — a Round-2 design review caught that a prior draft of this section promised a contract the shipped code
 contradicts:
 
 1. **The WS/AI path** — `useEvent('notes:updated', …)` on a genuine external/AI write **cancels the pending
@@ -1137,11 +1137,11 @@ async function notesSearch(q, limit):
 
 **Scope honesty (addresses Round 1).** The PRD ranks "Quick switcher / quick capture" as **P1**
 (`01-product-design.md:144`); the UX decision *proposed* pulling Cmd+K to P0 ("reachability is itself an
-editing-experience property"). A Bar Raiser flagged this as scope-rationalization that inverts the user's
+editing-experience property"). A design review flagged this as scope-rationalization that inverts the PRD's
 explicit ordering and grows the v1 "no-bug" surface (a new app-level key surface, discard-guards, mode
 routing, focus-restore). **This doc holds the PRD's line: Cmd+K is labeled P1 (candidate for early pull-in,
-pending explicit user confirmation), NOT baked-in P0.** The day-one wins the user actually asked for (E0
-slash-block menu, B0 expose-existing semantic search) require none of it. If the user confirms the pull-in,
+pending an explicit scope decision), NOT baked-in P0.** The day-one requirements (E0
+slash-block menu, B0 expose-existing semantic search) require none of it. If the pull-in is confirmed,
 the design below is ready; until then it sequences after the P0 editor.
 
 When built, the **search overlay and Cmd+K are the same component** in two default modes — one thing to
@@ -1273,7 +1273,7 @@ feature is not blocked on the index.
   raw-offset restore for the external-sync path in favor of a **diff/step apply** — that also bounds the
   cost on a large note (a small external change applies a small set of steps, not a whole-doc re-parse). The
   large-note benchmark includes "external PUT lands while editing" to assert this stays smooth.
-- **IME / CJK (critical — bilingual user) — guard at the TRIGGER/OPEN path, refilter after commit
+- **IME / CJK (critical: composed input must work): guard at the TRIGGER/OPEN path, refilter after commit
   (refined Round 2).** Re-verified: the `e.isComposing || keyCode === 229` guard exists **only in the React
   keydown nav handler** of `SlashCommandMenu.tsx` (arrow/enter), **not** in trigger detection
   (`SlashCommandExtension`/`WikiLinkExtension` `view().update`), and ProseMirror's plugin `update` **can
@@ -1553,10 +1553,10 @@ silently makes. Each has a recommended default the doc already builds against, b
 
 ---
 
-## Revision log — Round 2 (Bar Raiser) + customer walkthrough
+## Revision log — Round 2 (design review) + customer walkthrough
 
 This pass closed the residual gaps Round 2 verification and three customer personas (Obsidian power-user,
-Notion power-user, newcomer "Sam") surfaced. Each item below is a **material** change; cosmetic edits omitted.
+Notion power-user, newcomer) surfaced. Each item below is a **material** change; cosmetic edits omitted.
 
 **Blocking fixes applied:**
 

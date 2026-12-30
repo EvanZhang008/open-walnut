@@ -241,21 +241,21 @@ GET /api/sessions/:id/changes?base=    ▼
 
 ### Verification (live on prod :3456, real clicks)
 
-Built SPA (`vite build`) + server (`tsup`), gracefully restarted prod, then via Playwright on a real walnut-repo session:
+Build the SPA (`vite build`) + server (`tsup`), gracefully restart prod, then check via Playwright on a session in the `walnut` repo:
 
 - [x] **Compare:** selector renders in the toolbar with all 4 options, "Session changes" default.
-- [x] Switching **Session changes → Uncommitted** refetched and changed the header **"No file changes" → "53 files changed"** (real `git diff HEAD`), tree populated under the `walnut` repo root, a real red/green diff rendered in the center pane.
-- [x] Switching **Uncommitted → vs remote (unpushed)** refetched to **70 files changed** (includes unpushed commits on top of the working tree — distinct count proves a real, different backend query, not a cached/no-op).
+- [x] Switching **Session changes → Uncommitted** refetched and changes the header from **"No file changes"** to the changed-file count (real `git diff HEAD`), tree populated under the `walnut` repo root, a real red/green diff rendered in the center pane.
+- [x] Switching **Uncommitted → vs remote (unpushed)** refetches and shows a different count (includes unpushed commits on top of the working tree; a distinct count proves a different backend query, not a cached/no-op).
 - [x] Git-mode empty state shows base-aware copy ("No changes for this comparison." + the mode's git-command hint) instead of the session-specific "hasn't edited" copy.
-- [x] Backend curl smoke on the same session: session=0, uncommitted=53, previous=54, remote=70 — all four bases distinct and matching working `git status`.
-- [x] **Remote (SSH) session verified live** on a real monorepo (cwd on the remote host). Switching to Uncommitted in the browser changed the header to **"50 files changed"** and rendered a real split diff (deep submodule tree, line-level +/− with correct line numbers, SSH-host badge). Backend curl on the same remote session: uncommitted=50, previous=54, remote=227 — distinct, matching remote `git status`. Content verified byte-exact (the repo's 914 KB `.gitmodules` with 2,510 submodules came back at exactly 914082 bytes, no separator leakage).
+- [x] Backend curl smoke on the same session: the session, uncommitted, previous and remote bases return distinct results that match the working `git status`.
+- [x] **Remote (SSH) session:** with the cwd on a remote host, switching to Uncommitted updates the header count and renders a split diff (nested submodule tree, line-level +/− with correct line numbers, SSH-host badge). The uncommitted, previous and remote bases return distinct results that match the remote `git status`. File content is byte-exact, including a large `.gitmodules` (no separator leakage).
 
 ### Rearchitected to run through the daemon (NOT raw SSH) — the correct design
 
-**The journey (recorded so we don't regress to it):**
+**Rejected approaches (recorded to prevent a regression):**
 
-1. *First remote attempt* used a raw-SSH `execCommand` doing **2 sequential SSH hops per file** (`git show` + `cat`). 50 files = ~100 hops; the unbounded `Promise.all` also blew past the remote `sshd MaxSessions` (default 10). Result: **hung past the 60s timeout** (48s/68s).
-2. *Stopgap* batched the reads into 2 `sh -c` programs over SSH -> 11-18s. Better, but **still raw SSH** — architecturally wrong.
+1. *Per-file raw SSH*: an `execCommand` doing **2 sequential SSH hops per file** (`git show` + `cat`). Hops grow as twice the file count, and an unbounded `Promise.all` exceeds the remote `sshd MaxSessions` (default 10). Result: large diffs can **hang past the 60s timeout**.
+2. *Batched raw SSH*: the reads grouped into 2 `sh -c` programs over SSH. Faster, but **still raw SSH**, which is architecturally wrong.
 
 **Root cause of the wrongness:** every OTHER remote operation in Walnut (file reads, ls, find, stat, session lifecycle) goes through the **daemon's WebSocket RPC**. Git-diff was the one operation reaching over raw SSH. The daemon runs *on the host where the repo lives*, so it should do the git work locally and return one payload — no reason to involve SSH.
 

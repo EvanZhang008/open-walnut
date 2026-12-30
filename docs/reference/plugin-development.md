@@ -338,9 +338,9 @@ A session a program started (`claude -p`, an Agent SDK app) is that program's wo
 
 #### Tag display
 
-Every tag is a key:value pair (`ticket:V1234567890`, `sev:2`): Walnut stores whatever a plugin writes in that form, so a plain word becomes the label `label:<word>`, and a plugin that syncs tags with an outside service must send them back the way the service spells them (match `label:<word>` to the remote `<word>`). `created:` and `updated:` are the task's own dates, worked out by Walnut and never stored.
+Every tag is a key:value pair (`ticket:T-100001`, `shelf:2`): Walnut stores whatever a plugin writes in that form, so a plain word becomes the label `label:<word>`, and a plugin that syncs tags with an outside service must send them back the way the service spells them (match `label:<word>` to the remote `<word>`). `created:` and `updated:` are the task's own dates, worked out by Walnut and never stored.
 
-Every tag is an ordinary tag (searched, filtered, edited), and how it shows as a pill on a task is a separate, display-only rule. `walnut.tags.setDefaultDisplay(pattern, display)` sets your plugin's default for an exact tag or a whole key (`ticket-id:*`): `'shown'` draws the whole tag, `'value'` only the text after the key (a ticket pill reading `V1234567890`), `'hidden'` no pill, so a tag that exists to be searched for (a ticket's UUID) or to mark what your plugin did (a pin marker) never clutters the board. The user's own rule for a pattern (Settings, Tasks, Tags) wins over yours, yours wins over Walnut's defaults (labels read as their value, the two date keys hidden), Walnut's machine tags (`walnut:*`) never show, and two plugins disagreeing on one pattern take the quieter display (hidden, then value). An older Walnut throws on `'value'`: catch it and fall back to `'shown'`. The default lives while your plugin does; `displayRules()` lists every rule in force.
+Every tag is an ordinary tag (searched, filtered, edited), and how it shows as a pill on a task is a separate, display-only rule. `walnut.tags.setDefaultDisplay(pattern, display)` sets your plugin's default for an exact tag or a whole key (`ticket-id:*`): `'shown'` draws the whole tag, `'value'` only the text after the key (a ticket pill reading `T-100001`), `'hidden'` no pill, so a tag that exists to be searched for (a ticket's UUID) or to mark what your plugin did (a pin marker) never clutters the board. The user's own rule for a pattern (Settings, Tasks, Tags) wins over yours, yours wins over Walnut's defaults (labels read as their value, the two date keys hidden), Walnut's machine tags (`walnut:*`) never show, and two plugins disagreeing on one pattern take the quieter display (hidden, then value). An older Walnut throws on `'value'`: catch it and fall back to `'shown'`. The default lives while your plugin does; `displayRules()` lists every rule in force.
 
 A tag can also open something: `walnut.tags.setDefaultLink(pattern, link)` makes the pill of every matching tag a link, with `{value}` standing for the tag's value (URL-encoded), so `setDefaultLink('ticket:*', 'https://tracker.example.com/{value}')` opens a ticket from its pill. Only an http(s) URL that names `{value}` is accepted. The user's link for the same pattern wins (their empty link removes yours), and the link lives while your plugin does; `linkRules()` lists every link in force. Both methods are absent on a Walnut older than 2026-10, so check `typeof walnut.tags.setDefaultLink === 'function'` first.
 
@@ -986,7 +986,7 @@ Plugin files live under `~/.open-walnut/plugin-data/<id>/`. That directory is ma
 | Area | Folder | In git sync | For |
 |---|---|---|---|
 | `walnut.storage` | `~/.open-walnut/plugin-data/<id>/` | No | Your working data on this machine: caches, the database, anything large or binary. |
-| `walnut.storage.files` | `~/.open-walnut/plugin-files/<id>/` | Yes | Small text a person wants on every machine and in the backup: a review your plugin wrote, a rules file, an export. Declare `"files"`. |
+| `walnut.storage.files` | `~/.open-walnut/plugin-files/<id>/` | Yes | Small text a person wants on every machine and in the backup: a note your plugin wrote, a rules file, an export. Declare `"files"`. |
 | `walnut.storage.tmp` | `~/.open-walnut/tmp/plugins/<id>/` | No | Scratch and intermediate results. Every file older than the TTL is removed. Declare `"tmp"`. |
 
 ```ts compile=storage-areas
@@ -994,12 +994,12 @@ import type { WalnutServerApi } from '@open-walnut/plugin-api/server'
 
 export async function activate(walnut: WalnutServerApi) {
   // Synced: read back at once, reaches the folder and git within five minutes.
-  await walnut.storage.files.writeText('reviews/two-sum.md', '# Two Sum\n\nMissed the empty input.\n')
-  const reviews = await walnut.storage.files.list('reviews')
+  await walnut.storage.files.writeText('notes/seed-list.md', '# Seed list\n\nWater the beds first.\n')
+  const notes = await walnut.storage.files.list('notes')
 
   // Scratch: gone after the TTL, never synced.
   await walnut.storage.tmp.writeJson('last-run.json', { at: new Date().toISOString() })
-  walnut.log.info('reviews kept', { count: reviews.length, folder: walnut.storage.files.dir })
+  walnut.log.info('notes kept', { count: notes.length, folder: walnut.storage.files.dir })
 }
 ```
 

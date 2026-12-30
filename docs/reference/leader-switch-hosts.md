@@ -34,7 +34,7 @@ The page reads `GET /api/leader-hosts` every 15 s while it is in view, and every
 ## After a switch, at the old leader's window
 
 `here.atCaller` says whether the caller sits at this server's machine, and `here.host` names its own host row (the new
-leader is a host of the old one's config: cloud-box). Where the caller is not at it (the old leader's window, a phone),
+leader is a host of the old one's config, such as box-one). Where the caller is not at it (the old leader's window, a phone),
 the page names the main Walnut's machine by that row ("Alpha box", else its host name; `elsewhereName`), its own row
 too (`useLeaderLocalName`, FleetHostRow), never "This computer". The old leader's row, now the standby's, promises no
 copy while it is not connected and holds nothing: no Standby tag, its line adds "no copy goes there until it connects",

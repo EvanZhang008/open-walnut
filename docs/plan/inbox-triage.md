@@ -20,7 +20,7 @@ So the persistence layer is the feature, not a side effect of it:
 
 | Layer | Where | What it holds | How a run gets it | How a run updates it |
 |---|---|---|---|---|
-| Standing memory | `~/.open-walnut/memory/agents/triage/MEMORY.md` | Durable rules the runs learned: "this newsletter is FYI only", "#cis-dev belongs to project CIS", preferences the user gave in a letter reply | Injected by `buildLaneProfile` on a `claude` engine; carried in `messagePrefix` on an ACP engine | `memory_write` at the end of a run, only for something new |
+| Standing memory | `~/.open-walnut/memory/agents/triage/MEMORY.md` | Durable rules the runs learned: "this newsletter is FYI only", "#seed-list belongs to project Garden", preferences the user gave in a letter reply | Injected by `buildLaneProfile` on a `claude` engine; carried in `messagePrefix` on an ACP engine | `memory_write` at the end of a run, only for something new |
 | Working state | `notes/Walnut/Triage/State.md` (vault) | `## Awaiting` (the `rq-`/`lt-` ids a run is waiting on), `## Watching`, `## Recently handled` (message ids and permalinks, for dedup), `## Notes for next run` | The envelope carries the note's body verbatim | Rewritten at the end of a run, under the hash it read |
 | Project tracking | `notes/Projects/<Project>/Tracking.md` | One level above the task board: status, workstreams, open questions, a log. See [the tracking note section](#the-tracking-note) | `project_tracking_get` on demand | `note_edit` per entry, under the hash it read |
 | Run journal | `notes/Walnut/Triage/Runs/YYYY-MM.md` | One line per run: when, how many items, what it did, which letters it sent, which tasks it asked | The previous line rides the envelope | Appended at the end of a run, by heading anchor |
@@ -151,17 +151,17 @@ grouping layer; the tracking note is its living document, the same way a task ha
 ---
 project: <exact project name>
 kind: project-tracking
-updated: 2026-09-21T14:10Z
+updated: 2030-01-02T10:00Z
 ---
 ## Status
 One sentence on where this stands, then the next milestone.
 ## Workstreams
 | Item | State | Owner task | Last update | Source |
-| Design review | in progress | [[task:ab12cd34]] | Sep 21 | mail: RFC v3 from the platform list |
+| Shelf labels | in progress | [[task:00000001]] | Jan 2 | mail: label sheet v3 from Alice |
 ## Open questions
-- Who owns the migration window? (raised in mail, Sep 20, unclaimed)
+- Who repaints the returns box? (raised in mail, Jan 1, unclaimed)
 ## Log
-- 2026-09-21 14:10 triage: RFC v3 arrived (mail); asked task ab12cd34, reply: "aware, reviewing"
+- 2030-01-02 10:00 triage: label sheet v3 arrived (mail); asked task 00000001, reply: "labels are being printed"
 ```
 
 The directory name folds through the same `projectSafeName` rules the rest of the project
@@ -240,9 +240,9 @@ still wins. On an ACP engine, a Walnut-agent session gets its persona and memory
 
 ## Deliberately not done
 
-- Reusing one session for X minutes. The user asked for a separate session per run first,
-  precisely so the persistence layer has to exist; session reuse is an optimisation to
-  make later, on top of notes that already work.
+- Reusing one session for X minutes. A separate session per run comes first, because it
+  forces the persistence layer to exist; session reuse is an optimisation to make later,
+  on top of notes that already work.
 - Archiving a run's task automatically after 14 days.
 - `[[task:…]]` inside the vault shows as an unresolved link. Accepted.
 - Slack is never auto-marked read, in either mode.
