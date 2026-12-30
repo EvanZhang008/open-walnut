@@ -109,8 +109,8 @@ export async function lookAtFolder(client: Client, host: string, cwd: string, ou
 }
 
 export interface OwnOf {
-  /** The session's record could not be read: what it wrote is unknown. */
-  unread?: true;
+  /** What it wrote is unknown: `again`, its record could not be read now; `never`, there is none. */
+  unread?: 'again' | 'never';
   /** The loose files' pack. */
   loose?: { pack: PackReply; own: { count: number; sample: string[] } };
   /** No loose file rides: why each stayed (a key, too large). */
@@ -121,6 +121,8 @@ export interface OwnOf {
   checkouts: Array<{ root: string; at: string; pack: PackReply; clear: boolean }>;
   /** Plain words: what of the task's own stayed, and why. */
   stayed: string[];
+  /** Plain words on what rode. */
+  notes: string[];
 }
 
 export interface OwnOfOptions {
@@ -150,19 +152,27 @@ const some = (names: readonly string[]) => `${names.slice(0, 5).join(', ')}${nam
 const files = (n: number) => `${n} file${n === 1 ? '' : 's'}`;
 
 export async function ownOf(o: OwnOfOptions): Promise<OwnOf> {
-  const out: OwnOf = { named: [], checkouts: [], stayed: [] };
-  const groups = await ownGroups(o.session, o.host);
-  if (!groups) {
-    out.unread = true;
-    out.stayed.push(`Which files this task wrote in ${o.root} could not be read: any it wrote there stayed on the old host.`);
+  const out: OwnOf = { named: [], checkouts: [], stayed: [], notes: [] };
+  const known = await ownGroups(o.session, o.host);
+  if (!known || known.noRecord) {
+    const where = o.root === '/' ? 'in other folders of the old host' : `in ${o.root}`;
+    out.unread = known ? 'never' : 'again';
+    out.stayed.push(known ? `No record says which files this task wrote ${where}: any it wrote there stayed on the old host. Copy from there what it needs.`
+      : `Which files this task wrote ${where} could not be read: any it wrote there stayed on the old host.`);
     return out;
   }
+  const { groups } = known;
   const taskDirs = o.taskDir ? [o.taskDir, await realOn(o.client, o.host, o.taskDir)] : [];
   const inTaskDir = (p: string) => taskDirs.some((d) => under(p, d) !== null);
   const within = (p: string) => under(p, o.root) ?? under(p, o.cwd);
   const home = bare(await realOn(o.client, o.host, o.home));
   /** Under a dot folder or file of a home (or of the root): that machine's own settings. */
   const machines = (p: string): boolean => {
+    // A session that worked in one (a skill in `~/.claude/skills/x`) wrote its work there.
+    if (o.root !== '/' && settingsOf(o.root) && within(p) !== null) return false;
+    return settingsOf(p);
+  };
+  const settingsOf = (p: string): boolean => {
     const parts = p.split('/');
     // An older server on the source packs a key like any file, so nothing with a dot in its way is asked of
     // it; nor is it where the home is unknown.
@@ -206,6 +216,8 @@ export async function ownOf(o: OwnOfOptions): Promise<OwnOf> {
         out.stayed.push(`${meta.root}: nothing this task changed there is uncommitted, and it is on its default branch (${meta.branch ?? 'detached'}); the checkout stayed on the old host.${others}`);
         continue;
       }
+      const theirs = mine?.unpushed?.own ? mine.unpushed.all - mine.unpushed.own : 0;
+      if (theirs) out.notes.push(`${meta.root}: ${theirs} of its commits no remote has ${theirs === 1 ? 'is' : 'are'} to files this task's record does not name; ${theirs === 1 ? 'it' : 'they'} came too, as one history.`);
       out.checkouts.push({ root: meta.root, at: rel, clear: !dotted, pack: await o.packCheckout(meta, { cwd: g.root, paths, ownBefore: await g.before() }) });
     } catch (err) { if (interruptedByShutdown(err)) throw err; failed(`${files(g.paths.length)} this task changed in ${g.root}`, err); }
   }
@@ -222,7 +234,7 @@ export async function ownOf(o: OwnOfOptions): Promise<OwnOf> {
         const pack = await o.client.packWorkspace(o.host, { cwd: o.root, outDir: o.outDir(), asDir: true, paths: take.slice(0, MAX_FILES), maxTarBytes: o.maxBytes, ...o.packWith });
         const own = pack.meta.own ?? [];
         // A key and one past the cap are named by the pack itself; an older server names neither.
-        const not = pack.meta.gone ? [...pack.meta.gone, ...take.slice(MAX_FILES)] : take.filter((p) => !own.includes(p));
+        const not = pack.meta.gone ? [...pack.meta.gone, ...take.slice(MAX_FILES)] : take.filter((p) => !own.includes(p) && !pack.meta.stays?.some((s) => s.sample.includes(p)));
         if (pack.meta.tooLarge) out.stayed.push(`${what} stayed on the old host: together they are over ${o.maxBytes / 1024 ** 2} MB.`);
         else {
           if (own.length) out.loose = { pack, own: { count: own.length, sample: own.slice(0, 5) } };

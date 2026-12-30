@@ -29,7 +29,7 @@ import { readHostProfile } from '../hosts/host-profile.js';
 import { interruptedByShutdown } from '../server-stopping.js';
 import { packAgainstTarget, setUpFrom } from './target-base.js';
 import { ownFiles } from './own-files.js';
-import { lookAtFolder, ownOf, realOn, type Held } from './held-folder.js';
+import { lookAtFolder, ownOf, realOn, type Held, type OwnOf } from './held-folder.js';
 import { count, describeStays, FETCH_OWN, OTHERS_WHY, packFiles, type FileStays, type MoveFiles } from './move-files.js';
 import type { LeftCopy, WorkPiece } from './carry-types.js';
 import { cloneUrlOf, sameRepoUrl, TaskWorkError } from './work-words.js';
@@ -237,7 +237,7 @@ export async function planWork(o: PlanWorkOptions): Promise<WorkPlan> {
    * Of a folder others may work in, what the session's record says it wrote. `rel`: the name its loose files' folder gets.
    * `beside`: the session goes on in that folder, so the repositories in it keep their places there. `named`: what of it is dealt with, relative.
    */
-  const takeOwnOf = async (root: string, from: string, elsewhere: boolean, rel: string, beside = false): Promise<{ some: boolean; loose?: Packed; named: string[]; unread?: true }> => {
+  const takeOwnOf = async (root: string, from: string, elsewhere: boolean, rel: string, beside = false): Promise<{ some: boolean; loose?: Packed; named: string[]; unread?: OwnOf['unread'] }> => {
     const own = await ownOf({
       client, host: sourceHost, session, root, cwd: from, home: path.posix.dirname(transfersDir(sourceHost)), taskDir: sourceTaskDir, maxBytes: MAX_PIECE_BYTES, outDir: () => outDir(n++),
       covered: elsewhere ? (p) => coveredItself.has(p) || packed.some((x) => x.piece.kind === 'checkout' && x.piece.source === p)
@@ -246,14 +246,19 @@ export async function planWork(o: PlanWorkOptions): Promise<WorkPlan> {
       packCheckout: (meta, opts) => packAgainstTarget(against(rootsOf(meta)), { ...opts, outDir: outDir(n++), ...wholly }),
     });
     // Of a home nobody expects a copy; a folder of its own is the work, and would arrive empty.
-    if (own.unread && beside) {
+    if (own.unread === 'again' && beside) {
       throw new TaskWorkError(`Which files the session wrote in ${root} could not be read in time, and only those move from a folder others may work in: nothing moved, so none of them is lost. Try the move again`, 503, 'changes_unread');
     }
     const loose: Packed | undefined = own.loose && { piece: { kind: 'files', source: root, rel: nameFor(rel), own: own.loose.own }, pack: own.loose.pack };
     if (loose) packed.push(loose);
-    for (const c of own.checkouts) {
-      const at = beside && loose && c.at ? { parent: loose, at: c.at } : {};
-      packed.push({ piece: { kind: 'checkout', source: c.root, rel: at.at ? `${loose!.piece.rel}/${at.at}` : nameFor(path.posix.basename(c.root)) }, pack: c.pack, ...at });
+    // The outer of two goes first and holds the other: set up after it, it would find its folder taken.
+    const placed: Array<{ at: string; p: Packed }> = beside && loose ? [{ at: '', p: loose }] : [];
+    for (const c of placed.length ? [...own.checkouts].sort((a, b) => a.at.length - b.at.length) : own.checkouts) {
+      const around = placed.filter((x) => c.at && inside(c.at, x.at)).at(-1);
+      const at = around ? { parent: around.p, at: path.posix.relative(around.at, c.at) } : {};
+      const p: Packed = { piece: { kind: 'checkout', source: c.root, rel: around ? `${around.p.piece.rel}/${at.at}` : nameFor(path.posix.basename(c.root)) }, pack: c.pack, ...at };
+      packed.push(p);
+      if (around) placed.push({ at: c.at, p });
       // A checkout the session only reached into keeps its files: the copy is the task's.
       if (!elsewhere && c.clear) noteClearable(c.root, c.pack);
     }
@@ -261,8 +266,9 @@ export async function planWork(o: PlanWorkOptions): Promise<WorkPlan> {
       plan.stays.push(...packFiles(root, staysOnly(root, own.looseStays)).stays);
       notes.push([`${root}: of the files this task wrote there, none could ride.`, ...describeStays({ stays: own.looseStays })].join('\n'));
     }
+    notes.push(...own.notes);
     for (const s of own.stayed) stayed(s, 'folder', s, 'not carried');
-    return { some: !!loose || own.checkouts.length > 0, named: [...own.named, ...own.checkouts.map((c) => c.at)], ...(own.unread ? { unread: true as const } : {}), ...(loose ? { loose } : {}) };
+    return { some: !!loose || own.checkouts.length > 0, named: [...own.named, ...own.checkouts.map((c) => c.at)], ...(own.unread ? { unread: own.unread } : {}), ...(loose ? { loose } : {}) };
   };
 
   if (!cwdPiece && cwd && !inTaskDir) {
@@ -338,7 +344,7 @@ export async function planWork(o: PlanWorkOptions): Promise<WorkPlan> {
     // A shared checkout's commits and branch are shared state, never this task's: with no file of its own
     // there, nothing rides, and the session goes on in a checkout of the same repository on the new host.
     const left = others ? `; the ${count(others, 'file')} changed there${sample} stayed: the session's record does not name ${others === 1 ? 'it' : 'them'}, so another may have written ${others === 1 ? 'it' : 'them'}; if a command of this task did, copy ${others === 1 ? 'it' : 'what it made'} from there` : '';
-    const said = `${root}: a shared checkout; ${mine ? 'the session\'s record names no file it changed there' : 'which files the session changed there could not be read, and none changed there'}${left}. Nothing of it was copied (its commits are shared, never the task's).`;
+    const said = `${root}: a shared checkout; ${mine?.noRecord ? 'no record says which files the session changed there' : mine ? 'the session\'s record names no file it changed there' : 'which files the session changed there could not be read, and none changed there'}${left}. Nothing of it was copied (its commits are shared, never the task's).`;
     nameOthers();
     if (apart) { notes.push(said); return undefined; }
     // Without an address only its folder's name would say so, and any other repository may have that.

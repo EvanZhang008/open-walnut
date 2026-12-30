@@ -680,6 +680,9 @@ export function peekSessionFileChange(
 
 // ── Main entry ──
 
+/** `noRecord`: no transcript of the session was found, so the empty list says nothing about what it changed. */
+export type ComputedChanges = SessionChangesResult & { noRecord?: boolean };
+
 /**
  * Compute the set of files a session changed, with reconstructed before/after.
  *
@@ -694,7 +697,7 @@ export async function computeSessionChanges(
   host?: string,
   outputFile?: string,
   opts?: { noCache?: boolean; noRetain?: boolean },
-): Promise<SessionChangesResult> {
+): Promise<ComputedChanges> {
   // Serialize per session key. The Changed tab and the Files panel's
   // quick-access fetch fire CONCURRENTLY for the same session; two overlapping
   // computes would both consume the same incremental state and double-merge
@@ -714,7 +717,7 @@ export async function computeSessionChanges(
   return run;
 }
 
-const inflightByKey = new Map<string, Promise<SessionChangesResult>>();
+const inflightByKey = new Map<string, Promise<ComputedChanges>>();
 
 /** True while a compute for this session is running/queued (SWR kick + the
  *  background pre-warmer use this to avoid queuing duplicate work). */
@@ -786,7 +789,7 @@ async function computeSessionChangesInner(
   host?: string,
   outputFile?: string,
   opts?: { noCache?: boolean; noRetain?: boolean },
-): Promise<SessionChangesResult> {
+): Promise<ComputedChanges> {
   const t0 = Date.now();
 
   // Daemon-side compute first (both hosts and __local__ run a daemon). The
@@ -1010,10 +1013,12 @@ async function computeSessionChangesInner(
 
   // Legacy path: cwd unknown/unsafe, stat failed, or the direct read failed —
   // full read through readSessionJsonlContent (glob/find/stream fallbacks).
+  let noRecord = false;
   if (fileMap === null) {
     fileMap = new Map<string, FileAccum>();
     const main = await readSessionJsonlContent(sessionId, cwd, host, outputFile);
     if (main) collectOpsFromJsonl(main.content, fileMap);
+    else noRecord = true;
     // foundCwd from JSONL beats a possibly-stale param cwd.
     effectiveCwd = main?.foundCwd ?? cwd;
     parseMode = 'legacy';
@@ -1057,7 +1062,7 @@ async function computeSessionChangesInner(
   const gitRootByDir = cached?.gitRootByDir ?? new Map<string, string | null>();
 
   if (fileMap.size === 0) {
-    const empty: SessionChangesResult = { sessionId, groups: [], fileCount: 0, anyPartial: false };
+    const empty: ComputedChanges = { sessionId, groups: [], fileCount: 0, anyPartial: false, ...(noRecord ? { noRecord: true } : {}) };
     if (mtimeMs !== undefined) cacheSet(key, { mtimeMs, ...(statSize !== undefined ? { size: statSize } : {}), result: empty, inc, subCache, subDir, gitRootByDir, resolvedPath });
     return empty;
   }

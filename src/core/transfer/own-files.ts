@@ -29,8 +29,12 @@ export interface OwnGroup {
 
 const trim = (p: string) => p.replace(/\/+$/, '') || '/';
 
-/** Every group of files the session changed on `host`; null when the list is unknown. */
-export async function ownGroups(session: SessionRecord, host: string): Promise<OwnGroup[] | null> {
+/**
+ * Every group of files the session changed on `host`; null when the list could not be read (it may be the
+ * next time). `noRecord`: nothing says what it changed and nothing will: its transcript is gone, or it is
+ * another engine's, whose edits Walnut does not read.
+ */
+export async function ownGroups(session: SessionRecord, host: string): Promise<{ groups: OwnGroup[]; noRecord?: true } | null> {
   try {
     const { computeSessionChanges } = await import('../session-changes.js');
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -40,7 +44,8 @@ export async function ownGroups(session: SessionRecord, host: string): Promise<O
     ]);
     if (timer) clearTimeout(timer);
     if (!res) return null;
-    return res.groups.map((g) => ({
+    const noRecord = !res.groups.length && (!!res.noRecord || (!!session.engine && session.engine !== 'claude'));
+    return { ...(noRecord ? { noRecord: true as const } : {}), groups: res.groups.map((g) => ({
       root: trim(g.repoRoot),
       paths: [...new Set(g.files.map((f) => f.relPath).filter(Boolean))],
       renamedFrom: [...new Set(g.files.flatMap((f) => (f.oldRelPath ? [f.oldRelPath] : [])))],
@@ -61,7 +66,7 @@ export async function ownGroups(session: SessionRecord, host: string): Promise<O
         }
         return before;
       },
-    }));
+    })) };
   } catch (err) {
     // This server is stopping: the move pauses (an unknown list would carry only the committed state).
     if (interruptedByShutdown(err)) throw err;
@@ -72,9 +77,9 @@ export async function ownGroups(session: SessionRecord, host: string): Promise<O
 
 /** Files the session changed under `repoRoot`, repo-relative, with their `before` (OwnGroup). null when the list is unknown.
  *  `alias`: the session's own name for that folder, when a link leads there. */
-export async function ownFiles(session: SessionRecord, repoRoot: string, host: string, alias = repoRoot): Promise<{ paths: string[]; before: Record<string, string> } | null> {
-  const groups = await ownGroups(session, host);
-  if (!groups) return null;
-  const mine = groups.filter((g) => g.root === trim(repoRoot) || g.root === trim(alias));
-  return { paths: [...new Set(mine.flatMap((g) => [...g.paths, ...g.renamedFrom]))], before: Object.assign({}, ...await Promise.all(mine.map((g) => g.before()))) as Record<string, string> };
+export async function ownFiles(session: SessionRecord, repoRoot: string, host: string, alias = repoRoot): Promise<{ paths: string[]; before: Record<string, string>; noRecord?: true } | null> {
+  const known = await ownGroups(session, host);
+  if (!known) return null;
+  const mine = known.groups.filter((g) => g.root === trim(repoRoot) || g.root === trim(alias));
+  return { ...(known.noRecord ? { noRecord: true as const } : {}), paths: [...new Set(mine.flatMap((g) => [...g.paths, ...g.renamedFrom]))], before: Object.assign({}, ...await Promise.all(mine.map((g) => g.before()))) as Record<string, string> };
 }

@@ -102,7 +102,7 @@ export interface PackMeta {
   /** A whole repository's pack: what its uncommitted and untracked files were (workPrint), so a
    *  move back can tell the copy left here is unchanged since ('task-move-into-v1'). */
   print?: string
-  /** A look (`noBundle`) with `paths`: the commits of HEAD no remote has, and how many of them touch those files. */
+  /** A look (`noBundle`) with `paths`: the commits of HEAD no remote has, and how many of them touch those files; unset when they could not be counted. */
   unpushed?: { all: number; own: number }
   /** Packed with `paths`: only those files' changes rode; the rest of the checkout's
    *  dirty files belong to someone else and were left (counts, and the first names). */
@@ -580,8 +580,8 @@ export function createTransferPack(deps: TransferPackDeps) {
         var past = ['rev-list', '--count', 'HEAD'].concat(!portable ? [] : deep ? deep.tips.map(function (x) { return '^' + x }) : ['--not', '--remotes'])
         var allN = await git(root, past)
         var ownN = await git(root, past.concat(['--'], only), { env: { GIT_LITERAL_PATHSPECS: '1' } })
-        if (allN.code !== 0 || ownN.code !== 0) throw fail('git_failed', 'git rev-list: ' + (allN.timedOut || ownN.timedOut ? 'timed out' : lastLine(allN.stderr || ownN.stderr)))
-        meta.unpushed = { all: Number(text(allN)) || 0, own: Number(text(ownN)) || 0 }
+        // Uncounted, its uncommitted files still ride.
+        if (allN.code === 0 && ownN.code === 0) meta.unpushed = { all: Number(text(allN)) || 0, own: Number(text(ownN)) || 0 }
       }
     }
     var stays = stayList()

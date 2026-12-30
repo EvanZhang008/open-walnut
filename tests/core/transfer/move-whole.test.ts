@@ -24,6 +24,7 @@ const W = vi.hoisted(() => {
     root, home: (h: string) => p.join(root, h), taskDir: (h: string) => p.join(root, h, 'tasks', 'T1'),
     changes: [] as Array<{ repoRoot: string; files: Array<{ relPath: string; filePath: string; status: string; before: string; after: string; partial: boolean }> }>,
     known: {} as Record<string, string>,
+    noRecord: false,
   };
 });
 vi.mock('../../../src/constants.js', () => createMockConstants('move-whole'));
@@ -35,7 +36,7 @@ vi.mock('../../../src/core/daemon-file-reader.js', () => ({
   DaemonNeedsUpgradeError: class extends Error {},
   DaemonFileReader: class { async listDirStrict(p: string) { return (await import('node:fs')).readdirSync(p); } },
 }));
-vi.mock('../../../src/core/session-changes.js', () => ({ computeSessionChanges: async () => ({ sessionId: 's', groups: W.changes, fileCount: W.changes.length }) }));
+vi.mock('../../../src/core/session-changes.js', () => ({ computeSessionChanges: async () => ({ sessionId: 's', groups: W.changes, fileCount: W.changes.length, ...(W.noRecord ? { noRecord: true } : {}) }) }));
 vi.mock('../../../src/core/hosts/host-profile.js', async (orig) => ({
   ...(await orig<typeof import('../../../src/core/hosts/host-profile.js')>()),
   readHostProfile: async (h: string) => ({ observed: { reaches: {}, repoPaths: W.known[h] ? new Proxy({}, { get: (_t, k) => (String(k).includes('marina') ? { path: W.known[h] } : undefined) }) : {} } }),
@@ -103,7 +104,7 @@ let moves = 0;
 beforeEach(() => {
   for (const d of [...HOSTS, 'remote.git', 'code']) fs.rmSync(path.join(W.root, d), { recursive: true, force: true });
   for (const h of HOSTS) fs.mkdirSync(W.home(h), { recursive: true });
-  W.changes = []; W.known = {}; sent.length = 0;
+  W.changes = []; W.noRecord = false; W.known = {}; sent.length = 0;
   execFileSync('git', ['init', '-q', '--bare', bare], { env: gitChildEnv(env) });
   shared = path.join(W.root, 'code', 'one', 'marina');
   fs.mkdirSync(path.dirname(shared), { recursive: true });
@@ -213,6 +214,44 @@ describe('the task\'s own files come from wherever they are', () => {
     W.changes = null as never;
     await expect(move(session(path.join(W.root, 'code/one/notes')), 'two')).rejects.toMatchObject({ code: 'changes_unread', status: 503 });
     expect(fs.existsSync(W.taskDir('two')) ? files(W.taskDir('two')) : []).toEqual([]);
+  }, 60_000);
+
+  it.each([['its transcript is gone', {}, true], ['another engine ran it', { engine: 'codex' }, false]] as const)('with no record of what the task wrote (%s), it moves and says that nothing says it', async (_why, extra, gone) => {
+    const notes = path.join(W.root, 'code/one/notes');
+    write(path.join(notes, 'mine.md'), 'mine\n');
+    W.noRecord = gone;
+    const s = session(notes, 'one', extra as Partial<SessionRecord>);
+    const looked = planFiles(await planWork({ client, session: s, sourceHost: 'one', targetHost: 'two', moveId: 'look', sourceTaskDir: W.taskDir('one'), targetTaskDir: 'the task directory', existing: [], targetMoves: true, canInto: false, look: true }));
+    const work = await move(s, 'two');
+    expect(files(W.taskDir('two'))).toEqual([]);
+    expect(looked).toEqual(work.files);
+    expect(looked.stays).toContainEqual(expect.objectContaining({ words: expect.stringContaining(`No record says which files this task wrote in ${notes}`) }));
+    expect(work.summary.join('\n')).not.toMatch(/its record names no file/);
+  }, 60_000);
+
+  it('a session that worked in a folder of the home\'s own dot folder (a skill) takes what it wrote there, and still leaves the other settings', async () => {
+    const skill = path.join(W.home('one'), '.tools/skills/tides');
+    write(path.join(skill, 'SKILL.md'), 's\n'); write(path.join(skill, '.config/run.toml'), 'r\n');
+    write(path.join(W.home('one'), '.tools/settings.json'), '{}\n');
+    W.changes = [wrote(skill, 'SKILL.md', '.config/run.toml'), wrote(path.join(W.home('one'), '.tools'), 'settings.json')];
+    const work = await move(session(skill), 'two');
+    expect(files(W.taskDir('two'))).toEqual(['tides/.config/run.toml', 'tides/SKILL.md']);
+    expect(work.cwd).toBe(path.join(W.taskDir('two'), 'tides'));
+    expect(work.summary.join('\n')).toMatch(/1 file this task changed under dot folders .*settings\.json/);
+  }, 60_000);
+
+  it('a repository inside another, both in such a folder, are set up the outer one first, whatever order the record names them in', async () => {
+    const dir = path.join(W.root, 'code/one/projects');
+    const [tool, lib] = [path.join(dir, 'tool'), path.join(dir, 'tool/lib')];
+    write(path.join(tool, 't.txt'), 't\n'); git(tool, 'init', '-q'); commit(tool, 'theirs'); write(path.join(tool, 'ours.txt'), 'o\n'); git(tool, 'add', 'ours.txt'); git(tool, 'commit', '-q', '-m', 'ours'); write(path.join(tool, 't2.txt'), 't2\n');
+    write(path.join(lib, 'l.txt'), 'l\n'); git(lib, 'init', '-q'); commit(lib, 'lib'); write(path.join(lib, 'l2.txt'), 'l2\n');
+    write(path.join(dir, 'n.md'), 'n\n');
+    W.changes = [wrote(lib, 'l2.txt'), wrote(tool, 't2.txt', 'ours.txt'), wrote(dir, 'n.md')];
+    const work = await move(session(dir), 'two');
+    expect(work.pieces.map((p) => [p.source, p.applied])).toEqual([[dir, true], [tool, true], [lib, true]]);
+    expect(files(W.taskDir('two'))).toEqual(['projects/n.md', 'projects/tool/lib/l.txt', 'projects/tool/lib/l2.txt', 'projects/tool/ours.txt', 'projects/tool/t.txt', 'projects/tool/t2.txt']);
+    // One history: what others committed under the task's own commit came along, and it is said.
+    expect(work.summary.join('\n')).toMatch(/tool: 1 of its commits no remote has is to files this task's record does not name; it came too/);
   }, 60_000);
 
   it('an edit in a submodule of the shared checkout is no part of it, and still comes', async () => {
