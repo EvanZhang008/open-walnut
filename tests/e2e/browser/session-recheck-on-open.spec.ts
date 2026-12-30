@@ -2,11 +2,10 @@
  * Playwright browser test: opening a session that sits in `error` must RE-CHECK
  * the host, and the banner must stop asserting something the recheck disproved.
  *
- * Reported bug (2026-09-03): a remote session's record froze in
- * process_status 'error' with a stale "Connection lost — unable to reach remote
- * host" for over two hours AFTER the SSH tunnel reconnected. The user could open
- * that same session's Files tab and read remote files fine, while the banner kept
- * insisting the host was gone. Two requirements follow:
+ * A remote session's record can stay in process_status 'error' with a stale
+ * "unable to reach remote host" message after the SSH tunnel has reconnected.
+ * The Files tab of that session can then read remote files while the banner
+ * still claims the host is gone. Two requirements follow:
  *   1. Opening a session in `error` must check whether its host is connected.
  *   2. Retrying the connection must only reconnect. It must not send a
  *      `continue` message to the session.
@@ -262,9 +261,8 @@ test('Reconnect keeps the same session and adds nothing to the conversation', as
   await panel.screenshot({ path: `${SCREENSHOT_DIR}/reconnect-no-message.png` })
 })
 
-// 2026-09-29: the user renewed their SSH certificate, pressed Reconnect twice, and
-// the button spun "Reconnecting…" forever: the retry answered, nothing changed,
-// and nothing ever put the button back. A retry now dials the host first, so its
+// Reconnect must never stay on "Reconnecting…" after the retry has answered, even
+// when the session state did not change. A retry dials the host first, so its
 // answer is either a recovered session or the host's own reason, and the button
 // must show both outcomes and stay pressable.
 test('a Reconnect the host cannot answer says why and can be pressed again', async ({ page }) => {

@@ -38,7 +38,7 @@ import { call, kanbanApi, startSession, type KanbanApi } from './board-kanban-fi
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const SHOTS = process.env.WATCH_SHOT_DIR ?? '/tmp/session-header-watch'
 /** The fixture's session with no task (test-server.ts), found by its title in the session finder. */
-const TASKLESS = { id: '2532066a-e210-4702-be34-ed01008adbde', query: 'Deep link primary session' }
+const TASKLESS = { id: '00000000-0000-4000-8000-000000000001', query: 'Deep link primary session' }
 const litter: string[] = []
 let api: KanbanApi
 let project = ''

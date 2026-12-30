@@ -200,7 +200,7 @@ test('N05 N06: a plugin\'s parts are plain rows on its page that say their state
 
 test('N08 N26: accuracy chips stay on one line, the list is capped, Refresh sits in the pane header', async ({ page }) => {
   await recordWrites(page)
-  const long = '/Users/example/workplace/a-very-long-project-folder-name/with/many/nested/levels/src/app'
+  const long = '/Users/example/documents/a-very-long-project-folder-name/with/many/nested/levels/src/app'
   await page.route('**/api/tasks/suggest-accuracy**', (route) => route.fulfill({ json: {
     commits: 25, since: '2026-08-01T10:00:00Z',
     fields: { project: { kept: 1, changed: 1, dropped: 0, total: 2 }, cwd: { kept: 0, changed: 2, dropped: 0, total: 2 } },

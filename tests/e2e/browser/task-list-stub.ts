@@ -40,7 +40,7 @@ import { deletedTaskId } from '../../../src/core/task-deleted-id'
  * again on its own: a `task:groups-changed` from the fixture server asks for it 2 s later
  * (web/src/hooks/useTasks.ts scheduleBulkRefetch). Answered with the rows as the spec first
  * made them, older than its own frames, the store took that as a write of each row the frames
- * had moved, and drew it inside whatever the spec was counting (2026-12-13, task 9bceb9f2:
+ * had moved, and drew it inside whatever the spec was counting (2026-12-13:
  * org-send-redraw-budget.spec.ts, the threads step's SessionPanelBody 1 with the draws of the
  * Main task's write). A server answers with the row its last frame carried, which the store
  * keeps as the same object (task-list-merge.ts mergeFetchedTasks). A task created by a frame

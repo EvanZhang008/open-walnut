@@ -1,11 +1,10 @@
 /**
  * A take has no time limit, and never stops silently.
  *
- * 2026-11-20, the user's mock interview in the Mac app: the live text froze at 5
- * minutes (the draft stopped decoding a recorder that long, saying so only in the
- * log), and at 11 minutes the app recycled the page under the recording, so the
- * take was gone. These scenarios hold the whole path on a synthetic mic (a steady
- * tone, never played):
+ * Two things can break a long take: a draft recorder grows too long to decode, which
+ * freezes the live text with a note only in the log, and the Mac app recycles the page
+ * under the recording, which loses the take. These scenarios hold the whole path on a
+ * synthetic mic (a steady tone, never played):
  *  - the live text keeps growing through several draft-recorder lanes, and the
  *    stop sends the whole clip as raw bytes, whatever its length;
  *  - while a take records, the page reports unsaved work, so no reload or page

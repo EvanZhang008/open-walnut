@@ -63,7 +63,7 @@ test.beforeAll(async ({ request }) => {
   const body = await res.json() as { config?: Record<string, unknown> } & Record<string, unknown>
   saved = (body.config ?? body).hosts as Record<string, unknown> | undefined
   // A write from outside a page merges the hosts map entry by entry and removes only what it sends
-  // as null (config-section-write.ts, 2026-11-18), so the fixture's own hosts are removed by name:
+  // as null (config-section-write.ts), so the fixture's own hosts are removed by name:
   // the editor's fields are numbered by the host's place in the list, and keepbox is the only one.
   const others = Object.fromEntries(Object.keys(saved ?? {}).filter((k) => k !== ALIAS).map((k) => [k, null]))
   const put = await request.put('/api/config', { data: { hosts: { ...others, [ALIAS]: { hostname: 'keepbox.example.com', enabled: false } } } })
@@ -98,44 +98,44 @@ test('the host keeps its own work always, and the user picks the rest', async ({
   const leaveOut = section.locator('.settings-row', { hasText: 'Leave out folders or notes' })
   await expect(leaveOut).toContainText('Folders or single notes that stay only on this Mac, separated by commas.')
   const folders = section.locator('#rh-keep-exclude-0')
-  await expect(folders).toHaveAttribute('placeholder', 'health, finance/taxes.md')
+  await expect(folders).toHaveAttribute('placeholder', 'garden, library/shelf-labels.md')
   // A list in config, the typed comma stays in the field.
   await folders.click()
-  await page.keyboard.type('health,')
-  await expect.poll(() => keepOf(page), { timeout: 15_000 }).toEqual({ notes_exclude: ['health'] })
+  await page.keyboard.type('garden,')
+  await expect.poll(() => keepOf(page), { timeout: 15_000 }).toEqual({ notes_exclude: ['garden'] })
   await page.waitForTimeout(1_500)
-  await expect(folders).toHaveValue('health,')
-  await page.keyboard.type(' finance')
-  await expect.poll(() => keepOf(page), { timeout: 15_000 }).toEqual({ notes_exclude: ['health', 'finance'] })
-  await expect(folders).toHaveValue('health, finance')
+  await expect(folders).toHaveValue('garden,')
+  await page.keyboard.type(' bakery')
+  await expect.poll(() => keepOf(page), { timeout: 15_000 }).toEqual({ notes_exclude: ['garden', 'bakery'] })
+  await expect(folders).toHaveValue('garden, bakery')
   // A single note, with its .md, beside the folders.
-  await page.keyboard.type(', work/review.md')
-  await expect.poll(() => keepOf(page), { timeout: 15_000 }).toEqual({ notes_exclude: ['health', 'finance', 'work/review.md'] })
+  await page.keyboard.type(', library/shelf-labels.md')
+  await expect.poll(() => keepOf(page), { timeout: 15_000 }).toEqual({ notes_exclude: ['garden', 'bakery', 'library/shelf-labels.md'] })
   await leaveOut.screenshot({ path: `${SHOTS}/host-keep-left-out-${test.info().project.name}.png`, scale: 'css' })
   // Back to the two folders for the rest of the run.
-  await folders.fill('health, finance')
-  await expect.poll(() => keepOf(page), { timeout: 15_000 }).toEqual({ notes_exclude: ['health', 'finance'] })
+  await folders.fill('garden, bakery')
+  await expect.poll(() => keepOf(page), { timeout: 15_000 }).toEqual({ notes_exclude: ['garden', 'bakery'] })
 
   // Off: written as false.
   await section.getByRole('switch', { name: `Keep memory on ${ALIAS}` }).click()
-  await expect.poll(() => keepOf(page), { timeout: 15_000 }).toEqual({ notes_exclude: ['health', 'finance'], memory: false })
+  await expect.poll(() => keepOf(page), { timeout: 15_000 }).toEqual({ notes_exclude: ['garden', 'bakery'], memory: false })
   const pictures = section.getByRole('switch', { name: `Keep attachments on ${ALIAS}` })
   await pictures.click()
   await expect(pictures).not.toBeChecked()
-  await expect.poll(() => keepOf(page), { timeout: 15_000 }).toEqual({ notes_exclude: ['health', 'finance'], memory: false, attachments: false })
+  await expect.poll(() => keepOf(page), { timeout: 15_000 }).toEqual({ notes_exclude: ['garden', 'bakery'], memory: false, attachments: false })
   await section.getByRole('switch', { name: `Keep notes on ${ALIAS}` }).click()
   await expect(section.locator('#rh-keep-exclude-0')).toHaveCount(0)
   await expect(section.locator('#rh-keep-attachments-0')).toHaveCount(0)
-  await expect.poll(() => keepOf(page), { timeout: 15_000 }).toEqual({ notes: false, notes_exclude: ['health', 'finance'], memory: false, attachments: false })
+  await expect.poll(() => keepOf(page), { timeout: 15_000 }).toEqual({ notes: false, notes_exclude: ['garden', 'bakery'], memory: false, attachments: false })
   // Notes back on: the folders and the pictures choice are still there.
   await section.getByRole('switch', { name: `Keep notes on ${ALIAS}` }).click()
-  await expect(section.locator('#rh-keep-exclude-0')).toHaveValue('health, finance')
+  await expect(section.locator('#rh-keep-exclude-0')).toHaveValue('garden, bakery')
   await expect(pictures).not.toBeChecked()
-  await expect.poll(() => keepOf(page), { timeout: 15_000 }).toEqual({ notes_exclude: ['health', 'finance'], memory: false, attachments: false })
+  await expect.poll(() => keepOf(page), { timeout: 15_000 }).toEqual({ notes_exclude: ['garden', 'bakery'], memory: false, attachments: false })
   // Pictures back on: nothing written for them again.
   await pictures.click()
   await expect(pictures).toBeChecked()
-  await expect.poll(() => keepOf(page), { timeout: 15_000 }).toEqual({ notes_exclude: ['health', 'finance'], memory: false })
+  await expect.poll(() => keepOf(page), { timeout: 15_000 }).toEqual({ notes_exclude: ['garden', 'bakery'], memory: false })
 
   // The rest of the host survived every keep write.
   const host = (await readHosts(page))[ALIAS]
@@ -148,13 +148,13 @@ test('the host keeps its own work always, and the user picks the rest', async ({
 })
 
 test('a reload opens with the saved choice', async ({ page }) => {
-  expect(await keepOf(page)).toEqual({ notes_exclude: ['health', 'finance'], memory: false })
+  expect(await keepOf(page)).toEqual({ notes_exclude: ['garden', 'bakery'], memory: false })
   const section = await openEditor(page)
   await expect(section.getByRole('switch', { name: `Keep notes on ${ALIAS}` })).toBeChecked()
   await expect(section.getByRole('switch', { name: `Keep memory on ${ALIAS}` })).not.toBeChecked()
   await expect(section.getByRole('switch', { name: `Keep skills on ${ALIAS}` })).toBeChecked()
   await expect(section.getByRole('switch', { name: `Keep attachments on ${ALIAS}` })).toBeChecked()
-  await expect(section.locator('#rh-keep-exclude-0')).toHaveValue('health, finance')
+  await expect(section.locator('#rh-keep-exclude-0')).toHaveValue('garden, bakery')
   // Clearing the folders and turning memory back on writes no keep at all.
   await section.locator('#rh-keep-exclude-0').fill('')
   await section.getByRole('switch', { name: `Keep memory on ${ALIAS}` }).click()

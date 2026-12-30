@@ -3,17 +3,13 @@
  *
  * The panel loads the newest HISTORY_TAIL_LIMIT (400) rows; the fixture here has 460.
  * A pin on one of the first rows is therefore a pin whose message is NOT loaded, and
- * two things were wrong about it (seen 2026-09-18):
+ * two things must hold for it:
  *
- *  · it sorted LAST. The outline claims transcript order, and a two-day-old pin sat
- *    under a pin made an hour ago;
- *  · its row was dead: the jump found no such message in the loaded array and
- *    silently returned.
- *
- * Now it is placed by its message's timestamp (before the whole loaded window, in
- * this case), its time label carries the DATE because a bare "3:08 PM" on another
- * day's row is what made the order look impossible, and clicking it loads the full
- * history and lands on the row.
+ *  · it keeps transcript order. It is placed by its message's timestamp (before the
+ *    whole loaded window, in this case), not last, and its time label carries the DATE,
+ *    because a bare time on another day's row makes the order look impossible;
+ *  · its row works. The message is not in the loaded array, so clicking the row loads
+ *    the full history and lands on it instead of silently returning.
  */
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import fs from 'node:fs/promises'
@@ -624,7 +620,7 @@ test.describe('On a screen of two pixels to one', () => {
 
   // A slow frame holds the page up while the browser scrolls on without it: the page hears of no scroll, the jump took that
   // for the end of its way, and what it then wrote came on top of the scroll still under way. The chat stood past its place.
-  // Seen on a screen of two pixels to one only (his): at one to one the same steps never showed it.
+  // It needs a screen of two pixels to one: at one to one the same steps do not show it.
   test('slow frames on the way: a jump and its Back stand where they go, not past it', async ({ page, request }) => {
     const res = await request.patch(`/api/sessions/${SESSION_ID}`, {
       data: { pinned_messages: [120, 200].map((n) => ({ msgId: replyUuid(n), role: 'assistant', label: `outline filler reply ${n}`, pinnedAt: new Date().toISOString() })) },

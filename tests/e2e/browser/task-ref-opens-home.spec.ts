@@ -1,9 +1,9 @@
 /**
  * A click on a task reference goes to Home with that task's session open, and nothing else: no
- * second details popup, no peek. Until 2026-11-13 the click opened the task's details instead of
- * its session. A click on a session inside a task's details also closes the details and goes
+ * second details popup, no peek. The click must open the task's session, not its details.
+ * A click on a session inside a task's details also closes the details and goes
  * straight to that task. The one exception is the Org page: a task clicked there opens there,
- * beside the node's chat (decided 2026-11-15); every other page goes to Home.
+ * beside the node's chat; every other page goes to Home.
  *
  * Every task-ref click goes through one action, `openTaskHere` (web/src/utils/open-session.ts);
  * tests/web/task-ref-click-guard.test.ts fails on a click handler that goes around it. This spec
@@ -85,12 +85,12 @@ test('a task\'s details: its answered-for chip, its session row and its parent e
   const leadSid = await withSession(request, lead)
   const askerSid = await withSession(request, asker)
   const targetSid = await withSession(request, target)
-  await api('PUT', `/api/v1/tasks/${asker}/report`, { state: 'needs', ask: 'Did you sign in to the portal recently?' })
+  await api('PUT', `/api/v1/tasks/${asker}/report`, { state: 'needs', ask: 'Did you water the beds in the garden today?' })
   await expect.poll(async () => (await api<{ task?: { user_status?: { state?: string } } }>('GET', `/api/tasks/${asker}`)).task?.user_status?.state, { timeout: 30_000 }).toBe('needs')
   // The lead answers for the user and names the other task by id: the chip in the answer.
   const sent = await fetch(`${API}/api/v1/messages`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'x-walnut-caller-sid': leadSid },
-    body: JSON.stringify({ to: asker, title: 'Answered', text: `Those were our own sign-ins: the profile task (${target}) signed in.`, answers_ask: true, expect_reply: false }),
+    body: JSON.stringify({ to: asker, title: 'Answered', text: `The beds are already watered: the seed list task (${target}) did it.`, answers_ask: true, expect_reply: false }),
   })
   expect(sent.status, await sent.clone().text()).toBe(202)
   await expect.poll(async () => (await api<{ task?: { user_status?: { answeredFor?: unknown } } }>('GET', `/api/tasks/${asker}`)).task?.user_status?.answeredFor, { timeout: 30_000 }).toBeTruthy()
@@ -106,7 +106,7 @@ test('a task\'s details: its answered-for chip, its session row and its parent e
   await expectOnHome(page, targetSid)
 
   // 1b. The same chip, its words redrawn between the press and the release (a label or a message
-  // landing): the browser sends the click to their common parent, and it used to open nothing.
+  // landing): the browser sends the click to their common parent, and it must still open the session.
   await openDetails(page, asker, `Ref asker ${stamp}`)
   await expect(chip).toBeVisible({ timeout: 20_000 })
   await chip.evaluate((a) => {
@@ -153,9 +153,9 @@ test('the Org page: a thread reply chip, a thread task row, a Tasks row and a Br
   const leadSid = await withSession(request, lead)
   const targetSid = await withSession(request, target)
   const otherSid = await withSession(request, other)
-  const { thread } = await api<{ thread: { id: string } }>('POST', `/api/v1/tasks/${lead}/threads`, { text: `Where is the export work ${stamp}` })
+  const { thread } = await api<{ thread: { id: string } }>('POST', `/api/v1/tasks/${lead}/threads`, { text: `Where is the seed list work ${stamp}` })
   await api('PATCH', `/api/v1/tasks/${lead}/threads/${thread.id}`, { state: 'working', reply: `Handed to <task-ref id="${target}" label="Org target"/>.`, add_tasks: [other] }, { 'x-walnut-caller-sid': leadSid })
-  await api('PUT', `/api/v1/tasks/${lead}/brief`, { content: `- <task-ref id="${target}" label="Org target"/>: the export is half done.` })
+  await api('PUT', `/api/v1/tasks/${lead}/brief`, { content: `- <task-ref id="${target}" label="Org target"/>: the seed list is half done.` })
 
   await isolateUiPrefs(page)
   await page.addInitScript(() => { localStorage.setItem('open-walnut-view:org.threads.showInProgress', 'true') })
@@ -180,7 +180,7 @@ test('the Org page: a thread reply chip, a thread task row, a Tasks row and a Br
   await openOrgNode(page, project)
   await page.getByTestId('org-detail').getByTestId('org-top-brief').click()
   const brief = page.getByTestId('org-brief-body')
-  await expect(brief).toContainText('the export is half done', { timeout: 30_000 })
+  await expect(brief).toContainText('the seed list is half done', { timeout: 30_000 })
   await brief.locator(`a.task-link[data-task-id="${target}"]`).click()
   await expectBesideOnOrg(page, targetSid)
 

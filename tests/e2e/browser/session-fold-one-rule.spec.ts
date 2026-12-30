@@ -2,14 +2,14 @@
  * Consecutive fold rows with no words between them are ONE row, whatever steps,
  * row kinds or turn boundaries sit between them (web/src/components/sessions/fold-rows.ts).
  *
- * 2026-10-30, the user, the fourth report of this split: between two answers of a
- * coordinating session three fold rows sat back to back, "Received 1 message",
- * "Ran 4 commands · 1 failed", "Received 1 message · Ran 1 tool · 20 failed" (now "1 failed · 20 errors": failed counts calls only).
- * The first fixture copies that session's structure with neutral words: a trigger
+ * Back-to-back fold rows between two answers read as separate pieces of work, so
+ * they must combine. In the combined line "failed" counts calls only; error lines
+ * are counted as "errors".
+ * The first fixture mixes notices, commands and errors: a trigger
  * notice, four commands with one failed, the no-action line (a turn with a failure
  * is "open"), a re-check notice, twenty API error lines, one more command, the
  * answer. The second puts every step kind the timeline draws between two answers,
- * across a turn boundary, so a kind the rule misses splits the row again.
+ * across a turn boundary, so a kind the rule misses splits the row.
  *
  * History and the WS are mocked (mock-session-harness.ts).
  */
@@ -31,24 +31,24 @@ const trigger = (from: string, body: string) => `<walnut-message kind="trigger" 
 const peer = (from: string, body: string) => `<walnut-message kind="peer-note" from="${from}">\n${body}\n</walnut-message>`;
 const sys = (variant: 'error' | 'info' | 'compact', text: string, n: number) => ({ role: 'system', systemVariant: variant, text, timestamp: at(n) });
 
-/** The rows that split on the real session, in its order. */
+/** Notices, commands and error lines between two answers, across a turn boundary. */
 const reported = (() => {
   let n = 0;
   const rows: Record<string, unknown>[] = [
-    { role: 'user', text: 'OR_ASK please keep checking the letter', timestamp: at(n++) },
-    { role: 'assistant', text: 'OR_ANSWER_A still waiting for the reply; a check runs every 15 minutes.', timestamp: at(n++) },
-    { role: 'user', text: notice('Trigger: sample-letter-reply', 'The check found no new reply'), timestamp: at(n++) },
+    { role: 'user', text: 'OR_ASK please keep checking the oven timer', timestamp: at(n++) },
+    { role: 'assistant', text: 'OR_ANSWER_A the oven timer is still running; a check runs every 10 minutes.', timestamp: at(n++) },
+    { role: 'user', text: notice('Trigger: sample-oven-timer', 'The check found the timer still running'), timestamp: at(n++) },
     { role: 'assistant', text: '', tools: [bash('r1', 'sample-check --status')], timestamp: at(n++) },
-    { role: 'assistant', text: '', tools: [bash('r2', 'sample-check --letter', true)], timestamp: at(n++) },
-    { role: 'assistant', text: '', tools: [bash('r3', 'sample-check --letter --fixed')], timestamp: at(n++) },
+    { role: 'assistant', text: '', tools: [bash('r2', 'sample-check --timer', true)], timestamp: at(n++) },
+    { role: 'assistant', text: '', tools: [bash('r3', 'sample-check --timer --fixed')], timestamp: at(n++) },
     { role: 'assistant', text: '', tools: [bash('r4', 'sample-check --trigger')], timestamp: at(n++) },
     { role: 'assistant', text: TAG, timestamp: at(n++) },
     { role: 'user', text: trigger('Walnut: re-check', 'Is what you asked still open?'), timestamp: at(n++) },
   ];
   for (let k = 0; k < 20; k++) rows.push(sys('error', k % 3 === 2 ? 'API error: Request timed out.' : 'API error: 502 upstream unavailable', n++));
   rows.push(
-    { role: 'assistant', text: '', tools: [bash('r5', 'sample-check --letter --fixed')], timestamp: at(n++) },
-    { role: 'assistant', text: 'OR_ANSWER_B still waiting; the check was wrong at first and runs now.', timestamp: at(n++) },
+    { role: 'assistant', text: '', tools: [bash('r5', 'sample-check --timer --fixed')], timestamp: at(n++) },
+    { role: 'assistant', text: 'OR_ANSWER_B the oven timer is still running; the sample check works.', timestamp: at(n++) },
   );
   return rows;
 })();
@@ -97,7 +97,7 @@ async function rowsBetween(hist: Locator, from: string, to: string): Promise<str
 }
 
 for (const [name, history, a, b, phrase] of [
-  ['the reported session', reported, 'OR_ANSWER_A', 'OR_ANSWER_B', /^Received 2 messages · Ran 5 tools\s*1 failed · 20 errors/],
+  ['notices, commands and errors', reported, 'OR_ANSWER_A', 'OR_ANSWER_B', /^Received 2 messages · Ran 5 tools\s*1 failed · 20 errors/],
   ['every step kind', everyKind, 'OR_ANSWER_C', 'OR_ANSWER_D', /^Context compacted · Received 2 messages · Sent 1 · Ran 4 tools · 1 notice\s*2 failed · 2 errors/],
 ] as const) {
   test(`${name}: the steps between two answers are one fold row`, async ({ page }) => {
@@ -115,12 +115,12 @@ for (const [name, history, a, b, phrase] of [
     const fold = hist.locator('[data-testid="turn-fold"]', { has: page.locator('.tool-run-toggle .tool-run-label', { hasText: phrase.source.match(/^\^([^\\]+?)\\s/)![1] }) });
     await fold.locator(':scope > .tool-run-toggle').click();
     await expect(fold).toHaveAttribute('data-open', 'true');
-    // The commands are rows of the one list (design 1, 2026-11-11), the failed one red.
+    // The commands are rows of the one list, the failed one red.
     await expect(fold.locator('.process-fold-body .chat-tool-block-bash')).toHaveCount(name === 'every step kind' ? 3 : 5);
     await expect(fold.locator('.process-fold-body .chat-tool-block-bash.chat-tool-block-error')).toHaveCount(name === 'every step kind' ? 2 : 1);
-    // A run of runtime rows with a compaction in it was named by it ("Context compacted · 2
-    // more", fold-steps.ts systemRunLabel); inside the open fold its lines are rows of the one
-    // list like every other step (2026-11-12), so the compaction reads as its own line.
+    // Inside the open fold, the lines of a run of runtime rows are rows of the one list like
+    // every other step, so a compaction reads as its own line, not as a run label
+    // ("Context compacted · 2 more", fold-steps.ts systemRunLabel).
     if (name === 'every step kind') {
       await expect(fold.locator('.process-fold-body .session-system-line', { hasText: 'Context compacted' })).toHaveCount(1);
       await expect(fold.locator('.process-fold-body')).not.toContainText('2 more');
@@ -149,9 +149,8 @@ async function foldHeadersAround(hist: Locator, from: string, to: string): Promi
   }, [from, to] as const);
 }
 
-// 2026-10-31, Main's chat on the live server: "Received 13 messages · Sent 2 · Ran
-// 9 tools" and right under it "Received 2 messages", the notes Walnut put in front
-// of the person's next message. They are messages received too: one row.
+// The notes Walnut puts in front of a person's next message are messages received
+// too, so they join the fold of the steps before them: one row.
 test('the notes in front of a person\'s message join the fold of the steps before it', async ({ page }) => {
   let n = 400;
   const moved = '<walnut-message kind="notification" from="Walnut" outcome="moved">\nThis task moved to Sample project.\n</walnut-message>';
@@ -226,7 +225,7 @@ test('a fold of sends names the tasks they went to, also when only the answer sa
   await expect(cards).toHaveCount(2);
   await expect(cards.nth(0)).toContainText('Turn fold fixture task');
   // A loop's send says how many tasks it went to; opened, it names each one, a pill each
-  // (2026-11-11: four pills made the closed card two lines tall).
+  // (a pill per task in the closed card could make it two lines tall).
   await expect(cards.nth(1).locator('.op-card-to')).toContainText(/To\s*2 tasks/);
   await cards.nth(1).locator('.op-card-main').click();
   await expect(cards.nth(1).locator('.op-card-recipients a.task-link')).toHaveText(['Turn fold fixture task', 'Rider fixture task']);

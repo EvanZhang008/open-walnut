@@ -58,14 +58,14 @@ test.afterEach(async () => {
 test('crowded rows wrap metadata without squeezing titles or moving actions', async ({ page, browserName }) => {
   test.setTimeout(120_000)
   const stamp = Date.now().toString(36)
-  const title = `Review scheduled report delivery and its recovery ${stamp}`
-  const dense = await create(title, { tags: ['report:https://example.com/reports/delivery', 'sev:2', 'label:scheduled'], due_date: '2030-12-31' })
+  const title = `Repaint the garden shed and water the raised beds ${stamp}`
+  const dense = await create(title, { tags: ['report:https://example.com/reports/delivery', 'sev:2', 'label:gardening'], due_date: '2030-12-31' })
   const plain = await create(`Plain task ${stamp}`)
   const short = await create(`Check ${stamp}`, { tags: ['sev:2'] })
   const unicode = await create(`Mixed ${String.fromCodePoint(0x4efb, 0x52a1)} title ${stamp}`, { tags: [`label:${'a'.repeat(160)}`, 'sev:2'] })
   let scrollTarget = ''
   for (let i = 0; i < 36; i++) {
-    const id = await create(`Scheduled delivery check ${i} ${stamp}`, { tags: ['ticket:V2000000001', 'sev:2'], due_date: '2030-12-31' })
+    const id = await create(`Library returns box check ${i} ${stamp}`, { tags: ['ticket:T-100000001', 'sev:2'], due_date: '2030-12-31' })
     if (i === 4) scrollTarget = id
   }
   const errors: string[] = []
@@ -120,7 +120,7 @@ test('crowded rows wrap metadata without squeezing titles or moving actions', as
   await page.keyboard.press('Escape')
   await fetch(`${API}/api/tasks/${plain}`, {
     method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ add_tags: ['ticket:V2000000001', 'sev:2'] }),
+    body: JSON.stringify({ add_tags: ['ticket:T-100000001', 'sev:2'] }),
   })
   await expect(row(page, plain).getByTestId('task-tag-pills')).toBeVisible()
   await expect.poll(async () => (await layout(row(page, plain))).overflow).toBe(false)

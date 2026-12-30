@@ -9,9 +9,9 @@
  *  1. Empty note → pill visible, bar absent; typing auto-saves; reload persists.
  *  2. Saved note → bar visible on load; clearing swaps back to the pill.
  *  3.–5. Links inside a note are CLICKABLE and SHORT: a long URL is shown
- *     shortened, and clicking it opens the link (bug seen 2026-07-29).
- *     The bar rendered raw text, so a pasted deploy URL
- *     was dead text AND long enough to consume the whole one-line row.
+ *     shortened, and clicking it opens the link.
+ *     Rendered as raw text, a pasted long URL would be dead text
+ *     AND long enough to consume the whole one-line row.
  */
 import { test, expect, type Page } from '@playwright/test'
 import { addButton, addRow, directControl } from './composer-controls-overflow-helpers'
@@ -24,9 +24,9 @@ import { addButton, addRow, directControl } from './composer-controls-overflow-h
 test.describe.configure({ mode: 'serial', timeout: 60_000 })
 test.use({ viewport: { width: 1280, height: 800 } })
 
-// The real link from the report (a deploy pipeline change_history URL).
+// A long link with percent-encoded characters (a recent_changes URL).
 const LONG_URL =
-  'https://deploy.example.com/pipelines/MarinaServiceCDK/change_history_v2?changes=Commit%3AMarinaServiceCDK%2Fmainline%3A52fbf32b7ea96e00d3f2af08d823ec1d21dacdef'
+  'https://garden.example.com/notebooks/GardenSeedsListA/recent_changes_v2?changes=Commit%3AGardenSeedsListA%2Fmainline%3A0000000000000000000000000000000000000001'
 
 // Seed the home column queue (sessionStorage) so the SessionPanel for the
 // seeded 'Normal: fix the bug' session mounts on load.
@@ -85,11 +85,11 @@ test('empty note opens from the Note button; saving swaps to the always-visible 
   await expect(bar).toBeVisible()
   const textarea = bar.locator('.session-notes-textarea')
   await expect(textarea).toBeVisible()
-  await textarea.fill('remember: deploy after AREX confirms')
+  await textarea.fill('remember: water after Alice confirms')
   await expect.poll(async () => {
     const response = await page.request.get('/api/sessions/pw-normal-session')
     return (await response.json()).session?.human_note
-  }).toBe('remember: deploy after AREX confirms')
+  }).toBe('remember: water after Alice confirms')
 
   // (3) note exists → card carries the has-note state; pill disappears
   await expect(bar).toHaveClass(/session-notes--has-note/)
@@ -98,7 +98,7 @@ test('empty note opens from the Note button; saving swaps to the always-visible 
   // Blur the editor (click the chat area) → collapses to the one-line preview row
   await panel.locator('.session-panel-body').click()
   await expect(bar).toBeVisible()
-  await expect(bar.locator('.session-notes-preview')).toHaveText(/remember: deploy after AREX confirms/)
+  await expect(bar.locator('.session-notes-preview')).toHaveText(/remember: water after Alice confirms/)
 
   // Bar is docked at the bottom: inside the composer block, above the input.
   // Asserted against the composer's own box rather than against
@@ -113,7 +113,7 @@ test('empty note opens from the Note button; saving swaps to the always-visible 
   const bar2 = panel2.locator('.session-notes')
   await expect(bar2).toBeVisible({ timeout: 5000 })
   await expect(bar2).toHaveClass(/session-notes--has-note/)
-  await expect(bar2.locator('.session-notes-preview')).toHaveText(/remember: deploy after AREX confirms/)
+  await expect(bar2.locator('.session-notes-preview')).toHaveText(/remember: water after Alice confirms/)
   await expect(panel2.locator('.session-notes-pill')).toHaveCount(0)
 
   // Clearing the note swaps back: open editor, clear, blur → row unmounts, the Note button returns
@@ -133,7 +133,7 @@ test('empty note opens from the Note button; saving swaps to the always-visible 
 })
 
 test('note is labeled and edits in place without a second input outline', async ({ page }) => {
-  const note = 'Morgan\nPlease include the minimum limit increase as well.'
+  const note = 'Carol\nPlease include the smallest tomato packet as well.'
   await page.request.patch('/api/sessions/pw-normal-session', { data: { human_note: note } })
   const panel = await openSeededSessionOnHome(page)
   const bar = panel.getByRole('region', { name: 'Notes', exact: true })
@@ -179,17 +179,17 @@ test('note is labeled and edits in place without a second input outline', async 
 })
 
 test('a long note wraps, scrolls only vertically, and is tidied when the editor closes', async ({ page }) => {
-  // The shape of the 2026-11-12 report: a leading blank line, a line ending in a space,
+  // Covers untidy whitespace: a leading blank line, a line ending in a space,
   // paragraphs, a run of blank lines, a numbered list and trailing blank lines.
   const long = 'x'.repeat(30)
-  const note = `\nnext ideally we can provide traffic shift, but how to do it, ${'like this '.repeat(12)}not the async, \n\nasync can only be controlled through gradual rollout, ${long}${long}${long}\n\nor sync can also have a single service, many pods\n\n\n\n2. Update design, review\n3. update plan, and break down the implementor\n\n\n`
+  const note = `\nnext weekend we can repaint the shed, but which color to use, ${'like this '.repeat(12)}not the green, \n\ngreen can only be matched through careful mixing, ${long}${long}${long}\n\nor blue can also have a single coat, many brushes\n\n\n\n2. Update seed list, review\n3. water the beds, and put away the brushes\n\n\n`
   await page.request.patch('/api/sessions/pw-normal-session', { data: { human_note: note } })
   const panel = await openSeededSessionOnHome(page)
   const bar = panel.getByRole('region', { name: 'Notes', exact: true })
   // Read view: the leading blank line is not drawn, the view stays within 3 lines.
   const preview = bar.locator('.session-notes-preview')
-  await expect(preview).toContainText('next ideally')
-  expect(await preview.locator('.session-notes-line').first().textContent()).toMatch(/^next ideally/)
+  await expect(preview).toContainText('next weekend')
+  expect(await preview.locator('.session-notes-line').first().textContent()).toMatch(/^next weekend/)
   expect((await preview.boundingBox())!.height).toBeLessThanOrEqual(13 * 1.55 * 3 + 7)
 
   await bar.getByRole('button', { name: 'Edit', exact: true }).click()
@@ -282,9 +282,9 @@ test('collapsed note row: URL is a short real anchor; clicking TEXT edits, click
   // (2) the LABEL is short — the actual regression the user saw
   const label = (await link.innerText()).trim()
   expect(label.length).toBeLessThan(LONG_URL.length / 2)
-  expect(label).toContain('deploy.example.com')
-  expect(label).toContain('change_history_v2')          // still recognizable
-  expect(label).not.toContain('52fbf32b7ea96e00d3f2af')  // opaque sha elided
+  expect(label).toContain('garden.example.com')
+  expect(label).toContain('recent_changes_v2')          // still recognizable
+  expect(label).not.toContain('0000000000000000000001')  // opaque sha elided
 
   // (3) the surrounding prose survives — linkifying must not eat the note text
   await expect(bar.locator('.session-notes-preview')).toContainText('deploy')
@@ -307,7 +307,7 @@ test('collapsed note row: URL is a short real anchor; clicking TEXT edits, click
   const panelAgain = await openSeededSessionOnHome(page)
   const barAgain = panelAgain.locator('.session-notes')
   await expect(barAgain.locator('.session-notes-preview')).toBeVisible({ timeout: 5000 })
-  await page.route('**/deploy.example.com/**', route => route.abort())
+  await page.route('**/garden.example.com/**', route => route.abort())
   const popupPromise = page.context().waitForEvent('page', { timeout: 5000 }).catch(() => null)
   await barAgain.locator('.session-notes-preview a').click()
   const popup = await popupPromise
@@ -363,12 +363,12 @@ test('editor does NOT flash shut after opening (blur-unmount race regression)', 
 })
 
 test('a multi-line note KEEPS its line structure in the collapsed row', async ({ page }) => {
-  // A note is typically a checklist. An earlier attempt folded every newline to
-  // a space, which destroyed the shape the user typed.
+  // A note is typically a checklist. Folding every newline to a space would
+  // destroy the shape the user typed.
   // Each typed line must render as its own line — bounded, so the
   // bar can't push the composer around, but not flattened.
   await page.request.patch('/api/sessions/pw-normal-session', {
-    data: { human_note: '1. confirm by AREX\n2. deploy the CDK change\n3. verify the rollout' },
+    data: { human_note: '1. confirm by Alice\n2. water the seed beds\n3. verify the labels' },
   })
 
   const panel = await openSeededSessionOnHome(page)
@@ -378,9 +378,9 @@ test('a multi-line note KEEPS its line structure in the collapsed row', async ({
   // One typed line → one rendered line, in order, each on its own row.
   const lines = bar.locator('.session-notes-line')
   await expect(lines).toHaveCount(3)
-  await expect(lines.nth(0)).toHaveText('1. confirm by AREX')
-  await expect(lines.nth(1)).toHaveText('2. deploy the CDK change')
-  await expect(lines.nth(2)).toHaveText('3. verify the rollout')
+  await expect(lines.nth(0)).toHaveText('1. confirm by Alice')
+  await expect(lines.nth(1)).toHaveText('2. water the seed beds')
+  await expect(lines.nth(2)).toHaveText('3. verify the labels')
 
   // Each line is vertically BELOW the previous one (not folded side by side).
   const boxes = await lines.evaluateAll(els => els.map(e => e.getBoundingClientRect().y))
@@ -419,9 +419,9 @@ test('a long note is clamped, and clicking it still opens the full text', async 
 })
 
 test('a URL on line 2+ is clickable INLINE in the note text — no separate chip row', async ({ page }) => {
-  // The reported note shape: numbered steps, link NOT on the first line.
+  // Numbered steps, with the link NOT on the first line.
   await page.request.patch('/api/sessions/pw-normal-session', {
-    data: { human_note: `1. confirm by AREX\n2. Deploy to pipeline ${LONG_URL}\n3. verify` },
+    data: { human_note: `1. confirm by Alice\n2. Update the seed list ${LONG_URL}\n3. verify` },
   })
 
   const panel = await openSeededSessionOnHome(page)
@@ -431,7 +431,7 @@ test('a URL on line 2+ is clickable INLINE in the note text — no separate chip
   // The row shows the WHOLE note folded to one line, so a line-2 link is right
   // there in the text — reachable without lifting it out into its own widget.
   const preview = bar.locator('.session-notes-preview')
-  await expect(preview).toContainText('1. confirm by AREX')
+  await expect(preview).toContainText('1. confirm by Alice')
   await expect(preview).toContainText('3. verify')
 
   // The anchor is INSIDE the note text, and there is NO duplicate chip surface.
@@ -443,7 +443,7 @@ test('a URL on line 2+ is clickable INLINE in the note text — no separate chip
   await expect(bar.locator('.session-notes-links-row')).toHaveCount(0)
 
   // Inline click opens the link, NOT the editor
-  await page.route('**/deploy.example.com/**', route => route.abort())
+  await page.route('**/garden.example.com/**', route => route.abort())
   await link.click({ modifiers: ['Shift'] })
   await expect(bar.locator('.session-notes-textarea')).toHaveCount(0)
 
@@ -513,7 +513,7 @@ test('EDIT VIEW: URL renders collapsed; caret inside expands it; caret out re-co
     const dt = new DataTransfer()
     dt.setData('text/plain', url)
     el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
-  }, 'https://deploy.example.com/pipelines/OtherService/change_history_v2?changes=deadbeef')
+  }, 'https://garden.example.com/notebooks/OtherService/recent_changes_v2?changes=deadbeef')
   await expect(editor.locator('.cue-url')).toHaveCount(2)
   const secondPill = editor.locator('.cue-url').nth(1)
   await expect(secondPill).not.toHaveClass(/cue-active/)

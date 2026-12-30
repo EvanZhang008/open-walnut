@@ -1,10 +1,10 @@
 /**
  * A tight task column draws every pill after a title as one letter, so titles keep room.
  *
- * User reports 2026-10-05: on a narrow column a row with a ticket tag, WORKER and
- * `TRIGGER ×2 · 1 PAUSED` squeezed the title down to "O…" or nothing; then, once crowded
- * rows folded, a row whose only pill kept "WORKER" or "TRIGGER" still cut its title and
- * the column read as a mix of words and letters. Rules pinned here:
+ * On a narrow column, full-word pills (a ticket tag, WORKER, a TRIGGER with counts) can
+ * squeeze the title down to one letter or nothing. Folding only the crowded rows is not
+ * enough: a lone "WORKER" or "TRIGGER" still cuts its title, and the column reads as a
+ * mix of words and letters. Rules pinned here:
  *   - the TRIGGER pill reads TRIGGER, never a count or PAUSED; it is dashed only when
  *     every trigger on the task is off, a plain label while any still polls;
  *   - in a tight column (< 420px) EVERY pill draws W / T / L / C and no Leader count,
@@ -13,8 +13,8 @@
  *   - a pill that arrives after the row drew (the triggers load late) is a letter at once;
  *   - folding gives the title real room, and a card's pills never squeeze its title: they go under it;
  *   - widening or narrowing the column flips the rows live, no reload;
- *   - the Worker pill is the word or letter alone, never its leader's title (2026-11-23, the
- *     user: the title made it too long; the hover and the click's team list name the leader),
+ *   - the Worker pill is the word or letter alone, never its leader's title (the
+ *     title makes it too long; the hover and the click's team list name the leader),
  *     in both column widths.
  * Both surfaces: the Focus/pinned card and the list row.
  */
@@ -26,7 +26,7 @@ import { openHome } from './home-navigation-helpers'
 const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 // PILL_FIT_SHOTS keeps the pictures past the run (a container's /tmp ends with it).
 const SHOT_DIR = process.env.PILL_FIT_SHOTS ?? '/tmp/task-row-pill-fit'
-const TAGS = ['ticket:V2393257840', 'sev:2']
+const TAGS = ['ticket:T0000100001', 'sev:2']
 const litter: { tasks: string[]; routines: string[] } = { tasks: [], routines: [] }
 
 async function createTask(title: string, opts: Record<string, unknown>): Promise<string> {

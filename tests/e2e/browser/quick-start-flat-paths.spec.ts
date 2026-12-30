@@ -2,7 +2,7 @@ import { test, expect, type Locator, type Page, type Route } from '@playwright/t
 import { openDraft } from './draft-helpers'
 
 const localCwd = '/Users/playwright/flat-fixture/a/very/long/parent/tree/that/forces/the/path/to/truncate/walnut'
-const secondLocalCwd = '/Users/playwright/flat-fixture/projects/wallets'
+const secondLocalCwd = '/Users/playwright/flat-fixture/projects/lantern'
 const remoteCwd = '/home/playwright/flat-fixture/remote/repository'
 const remoteLabel = 'Big remote host'
 const now = new Date().toISOString()
@@ -13,12 +13,12 @@ async function fulfillWorkingDirs(route: Route): Promise<void> {
     contentType: 'application/json',
     body: JSON.stringify({
       dirs: [
-        { cwd: localCwd, host: null, project: 'Passion', count: 25, lastUsed: now },
+        { cwd: localCwd, host: null, project: 'Garden', count: 25, lastUsed: now },
         { cwd: secondLocalCwd, host: null, project: 'Work', count: 10, lastUsed: now },
         { cwd: remoteCwd, host: 'remote-fixture', hostLabel: remoteLabel, project: 'Personal', count: 4, lastUsed: now },
       ],
       // The remote row's host is one in Settings: a host that is not is a removed host, whose
-      // rows show only under the Removed hosts tab, never in All (4d47df0633, host-tabs.ts).
+      // rows show only under the Removed hosts tab, never in All (host-tabs.ts).
       hosts: [{ alias: 'remote-fixture', label: remoteLabel }],
     }),
   })
@@ -140,13 +140,13 @@ test('history paths render as flat single-line rows with only remote host metada
   await expect(rows.nth(2)).toHaveClass(/sps-expanded/)
 
   const rowText = (await rows.allTextContents()).join(' ')
-  expect(rowText).not.toMatch(/sessions?|ago|Passion|Work|Personal/i)
+  expect(rowText).not.toMatch(/sessions?|ago|Garden|Work|Personal/i)
 
   // Local rows are labeled too — an unlabeled row is ambiguous about which machine it runs on.
   await expect(rows.nth(0).locator('.sps-path-host-tag')).toHaveText('local')
   await expect(rows.nth(1).locator('.sps-path-host-tag')).toHaveText('local')
   // The tag holds the host's whole name, cut only by CSS (an ellipsis past 16em) and named in full
-  // by its tooltip; it is never cut in code (3b4b4403ab, host-tag.ts). This name fits uncut.
+  // by its tooltip; it is never cut in code (host-tag.ts). This name fits uncut.
   const remoteBadge = rows.nth(2).locator('.sps-path-host-tag')
   await expect(remoteBadge).toHaveText(remoteLabel)
   await expect(remoteBadge).toHaveAttribute('title', remoteLabel)
@@ -167,11 +167,11 @@ test('history paths render as flat single-line rows with only remote host metada
   // The confirmed path now lands on the DRAFT column's cwd pill (the chat
   // quick-start bar is no longer in this route). The title carries the FULL path
   // — the exact equivalent of the old `.qsb-path` assertion — while the pill text
-  // is the folder basename, optionally suffixed with the host label ("wallets ·
+  // is the folder basename, optionally suffixed with the host label ("lantern ·
   // Local"), hence containText there and an exact match on the title.
   const cwdPill = panel.locator('.draft-composer-bar .session-action-chip').first()
   await expect(cwdPill).toHaveAttribute('title', new RegExp(`^Folder: ${secondLocalCwd.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\n`))
-  await expect(cwdPill).toContainText('wallets')
+  await expect(cwdPill).toContainText('lantern')
 })
 
 test('live rows: relative segments when idle, full path when highlighted, icon-only history marker', async ({ page }) => {

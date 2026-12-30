@@ -4,7 +4,7 @@ import { keepTaskFramesTo } from './task-list-stub';
 
 const sid = 'pw-idref-session';
 const targetId = 'mpwidref-7c2e';
-const targetTitle = 'Quarterly invoice reconciliation src/billing/check.ts';
+const targetTitle = 'Quarterly seed list arrangement src/garden/check.ts';
 const shots = '/tmp/walnut-tools-links';
 const ref = `<task-ref id="${targetId}" label="Old task name"/>`;
 const anchor = `<a href="/tasks/${targetId}" class="task-link" data-task-id="${targetId}">Old task name</a>`;
@@ -171,9 +171,9 @@ test('task references stay readable, clickable and stable after reopening', asyn
   expect(errors).toEqual([]);
 });
 
-// The helper above clicked only a link fully inside the window, so a list taller than the window (its lower part below the fold) or a
-// timeline still settling after a reload left it with "No visible hit region" on a slow runner.
-const tallLink = '<a id="t" href="#" onclick="this.dataset.n=String((Number(this.dataset.n) || 0) + 1);return false">Quarterly invoice reconciliation src/billing/check.ts</a>';
+// The helper above must also reach a link that is not fully inside the window: in a list taller than the window (its lower part below
+// the fold), or in a timeline still settling after a reload, which takes longer on a slow runner.
+const tallLink = '<a id="t" href="#" onclick="this.dataset.n=String((Number(this.dataset.n) || 0) + 1);return false">Quarterly seed list arrangement src/garden/check.ts</a>';
 const tallList = (pad: number) => `<!doctype html><body style="margin:0"><div style="height:60px">top</div>
 <div style="height:1400px;overflow:auto;border:1px solid"><div style="height:${pad}px">pad</div><p>Model-written anchor: ${tallLink}.</p><div style="height:900px">tail</div></div></body>`;
 const settlingList = `<!doctype html><body style="margin:0"><div style="height:200px">top</div>

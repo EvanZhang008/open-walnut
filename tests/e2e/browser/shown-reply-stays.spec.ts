@@ -1,12 +1,11 @@
 /**
  * An answer the reader was shown stays where he read it while the session goes on.
  *
- * On 2026-12-23 an answer showed for about 10s, disappeared while work in progress and tool calls were
- * drawn, and returned only about 10s later. The readback check (a Stop hook) held
- * the answer the turn had ended on, the server took it out of the chat, and nearly the same answer came
- * back after a read. Now the answer stays, and what the session writes next comes below it.
+ * The readback check (a Stop hook) can hold the answer a turn ended on and send the turn on. Taking the
+ * held answer out of the chat would make it disappear while tool calls are drawn, and nearly the same
+ * answer would come back later. So the answer stays, and what the session writes next comes below it.
  *
- * Replayed as that turn's events came: the answer streams, the check's note sends the turn on
+ * The events of such a turn, in order: the answer streams, the check's note sends the turn on
  * (`session:reply-held`), a command runs, the added lines stream, the turn ends and history takes over,
  * then a reload. A sampler in the page looks at every frame: once drawn, the answer is never missing.
  */
@@ -22,12 +21,12 @@ const calls = (id: string, m: number, names: string[], extra: Record<string, unk
 });
 
 const BASE = [
-  { role: 'user', text: 'SHOWN_ASK is it version two?', timestamp: at(0) },
+  { role: 'user', text: 'SHOWN_ASK is the seed list sorted?', timestamp: at(0) },
   said('m-first', 'SHOWN_FIRST the plan is ready.', 1),
-  { role: 'user', text: 'SHOWN_NEXT and in production?', timestamp: at(5) },
+  { role: 'user', text: 'SHOWN_NEXT and the shelf labels?', timestamp: at(5) },
 ];
-const HELD = 'SHOWN_HELD yes, version two. It writes only its own table in production, and customers still read the old one.';
-const ADDED = 'SHOWN_ADDED Checked: read the three reviews just now, none is merged.';
+const HELD = 'SHOWN_HELD yes, sorted by name. The new labels are only on the garden shelf, and the other shelves still have the old one.';
+const ADDED = 'SHOWN_ADDED Checked: read the three shelf lists just now, none is missing.';
 /** History once the turn is over, as the server marks it (`afterStop`: a Stop hook sent the turn on). */
 const settled = () => [
   ...BASE,

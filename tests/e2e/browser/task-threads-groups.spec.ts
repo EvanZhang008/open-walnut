@@ -1,14 +1,14 @@
 /**
  * A task's own Threads group by state as the Org page does (web/src/components/org/thread-list-place.ts),
  * in both its views: the pane beside its chat (SessionThreadsPane) and Threads only (ThreadsOnlyView).
- * A task's Threads had drawn one flat list, so a Waiting card stood right above the cards he had to read
- * with no head between them.
+ * One flat list would put a Waiting card right above the cards the user has to read, with no head
+ * between them, so each state group has its own head.
  *
  * The task keeps Threads in every state (Needs you; two answered and unread; working; waiting; snoozed;
  * closed; one in Pending triage; one watched) and has one team task below it whose decision pops up to
  * it. Production's switches are set, on the server and pinned on the page (threads_fold_by_state on).
  * In BOTH views:
- *  1. the group heads come in the Org page's order with their counts, what he decides and what he reads under
+ *  1. the group heads come in the Org page's order with their counts, what the user decides and reads under
  *     one head, Needs you, newest first (thread-groups.ts headOf); no card of one state stands
  *     between cards of another; Needs you open, the rest folded;
  *  2. a fold and an unfold are kept over a reload;
@@ -91,13 +91,13 @@ test.beforeAll(async ({ request }) => {
     id, title: `${title} ${STAMP}`, titled: true, state, createdAt: at(min + 10), updatedAt: at(min), reply: words, replyAt: at(min),
     opener: { text: words, at: at(min + 10), from: 'node', by: 'agent' }, messages: [], ...extra,
   })
-  /** His Acknowledge of all the words of a thread `posted` this many minutes ago: its first post's and its summary's. */
+  /** The user's Acknowledge of all the words of a thread `posted` this many minutes ago: its first post's and its summary's. */
   const readAt = (min: number) => ({ entriesRead: { opener: at(min + 10), description: at(min) } })
   const own = [
     posted(T.needs, 'Mulch the roses now or after the frost', 'needs', 'The bark mulch came today. Mulching now keeps the roots warm, after the frost keeps slugs off. Which one?', 20, { user_kind: 'user_own', user_kind_why: 'It is his own garden.' }),
     asked(T.read1, 'Seed potatoes', 'Did the seed potatoes come?', 'They came this morning: two bags of first earlies, now chitting on the shed shelf.', 30),
-    asked(T.read2, 'Shed key', 'Where is the shed key?', 'Under the blue pot by the gate, as before.', 35),
-    // He has read both: words he has not read would put them under Needs you, whatever their state.
+    asked(T.read2, 'Seed list', 'Is the seed list ready?', 'Yes, it is sorted by sowing month, as before.', 35),
+    // Both are read: unread words would put them under Needs you, whatever their state.
     posted(T.working, 'Mend the fence by the compost', 'working', 'Cutting the new posts now.', 40, readAt(40)),
     posted(T.waiting, 'Manure delivery', 'pending', 'The farm delivers on Friday.', 45, readAt(45)),
     posted(T.snoozed, 'Prune the apple tree', 'answered', 'Best done in late winter.', 50, { snoozed: { until: new Date(now + 3 * 86_400_000).toISOString(), at: at(5) } }),

@@ -1,18 +1,18 @@
 /**
- * Session panel header layout (2026-07-27).
+ * Session panel header layout.
  *
  * The header is two rows and the split is load-bearing:
  *   row 1 (.session-meta-row-2)       = tool chips + time + EVERY icon button
  *                                       (locate / lock / popout / expand / close)
  *   row 2 (.session-panel-header-top)  = the TITLE on its own full-width line,
  *                                       with only the folded labels control and
- *                                       the ⋮ kebab (2026-11-02: no status badge,
+ *                                       the ⋮ kebab (no status badge,
  *                                       no pill beside the title)
  *
- * Regression guarded: the title used to share one row with five icon buttons and
- * the status pill, so a long title collapsed to ~105px ("Fork of ek…") in a
- * normal 3-column layout, and hovering it showed only "Click to rename task"
- * instead of the full text.
+ * Regression guarded: a title that shares one row with the icon buttons and a
+ * status pill collapses to a few characters in a normal 3-column layout, so it
+ * needs its own line, and hovering it must show the full text, not only the
+ * rename hint.
  */
 import { expect, test, type Page } from '@playwright/test'
 import { openAskWalnutDrawer, openChatOnLoad } from './draft-helpers'
@@ -24,7 +24,7 @@ import { taskRowFromSearch } from './home-search-open'
 
 const SESSION_ID = 'pw-vscode-session'
 const TASK_ID = 'pw-task-vscode'
-const LONG_TITLE = 'Fork of eks investigation ticket skill deep dive with a deliberately long title'
+const LONG_TITLE = 'Fork of village library shelf label sorting guide with a deliberately long title'
 /** The shared fixture's own title for TASK_ID: other spec files read it (session-taskbar.spec.ts). */
 const FIXTURE_TITLE = 'Editor fixture task'
 
@@ -173,7 +173,7 @@ test('the embedded Ask Walnut panel keeps compact activity time across task upda
 })
 
 test('the session title owns the second header row and reveals its full text on hover', async ({ page, request }) => {
-  // Long title so truncation pressure is real — the fixture title is short.
+  // Long title so truncation pressure is real: the fixture title is short.
   renamedFixture = true
   const renamed = await request.patch(`/api/tasks/${TASK_ID}`, { data: { title: LONG_TITLE } })
   expect(renamed.ok()).toBe(true)
@@ -191,11 +191,11 @@ test('the session title owns the second header row and reveals its full text on 
   const titleBox = (await titleRow.boundingBox())!
   expect(titleBox.y).toBeGreaterThan(toolsBox.y)
   const controls = toolsRow.locator('.session-panel-window-controls')
-  // Watch and Locate lead the window buttons (2026-11-19); Lock, Expand and Close end them.
+  // Watch and Locate lead the window buttons; Lock, Expand and Close end them.
   for (const cls of ['watch', 'locate', 'lock', 'expand', 'close']) {
     await expect(controls.locator(`.session-panel-${cls}`)).toHaveCount(1)
   }
-  // Open in new tab is the ⋮ menu's Window row only (2026-11-19): no header button.
+  // Open in new tab is the ⋮ menu's Window row only: no header button.
   await expect(panel.locator('.session-panel-popout')).toHaveCount(0)
   await expect(toolsRow.getByRole('button', { name: 'Changed' })).toHaveCount(1)
 
@@ -213,8 +213,8 @@ test('the session title owns the second header row and reveals its full text on 
     await expect(titleRow.locator(`.session-panel-${cls}`)).toHaveCount(0)
   }
 
-  // 3. The title actually gets the line: >60% of the header width. Before the fix
-  //    it was ~30% of a 3-column panel.
+  // 3. The title actually gets the line: >60% of the header width,
+  //    which a row shared with the icon buttons cannot give it.
   const headerBox = (await panel.locator('.session-panel-header').boundingBox())!
   const titleTextBox = (await title.boundingBox())!
   expect(titleTextBox.width / headerBox.width).toBeGreaterThan(0.6)

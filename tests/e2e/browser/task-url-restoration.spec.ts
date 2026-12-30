@@ -4,14 +4,13 @@ import { isolateUiPrefs, selectProject } from './todo-panel-helpers';
 import { closeFilterMenu, filterChip, filterValue, openFilterMenu } from './filter-bar-helpers';
 
 const SCREENSHOT_DIR = '/tmp/test-and-verify';
-const TARGET_S1 = '2532066a-e210-4702-be34-ed01008adbde';
-const TARGET_S2 = 'c520a153-6fb8-489d-b18f-c9e0d7ab9f48';
+const TARGET_S1 = '00000000-0000-4000-8000-000000000001';
+const TARGET_S2 = '11111111-0000-4000-8000-000000000002';
 // `_inbox` is the url token for the Inbox tab (tasks with no project). Sentinel
 // tab tokens are namespaced with '_' so a project legitimately NAMED "inbox"
 // stays deep-linkable: the mapping is injective in both directions. See the
-// `?proj=` section of web/src/components/tasks/task-tabs.ts (the pre-2026-08 bare
-// `inbox` token is intentionally no longer decoded as the sentinel). This used to
-// deep-link the ★ tab, which was retired with the starred system.
+// `?proj=` section of web/src/components/tasks/task-tabs.ts (the bare
+// `inbox` token is intentionally not decoded as the sentinel).
 const TARGET_PATH = `/?s1=${TARGET_S1}&s2=${TARGET_S2}&proj=_inbox`;
 const TARGET_TITLES = [
   'Deep link primary session',

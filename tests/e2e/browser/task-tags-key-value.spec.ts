@@ -1,6 +1,6 @@
 /**
  * Tags are key:value, one system on every surface (src/core/tag-model.ts):
- *   - a key whose rule says `value` reads as its id alone on EVERY row (V, P and D ids
+ *   - a key whose rule says `value` reads as its id alone on EVERY row (ids of every prefix
  *     alike, never "ticket:" on some and not others), the whole tag in its tooltip, and a
  *     hidden key never shows;
  *   - the session header shows the task's tags beside its title, by the same rules;
@@ -97,18 +97,18 @@ test('a value key reads as its id on every row, and the session header shows the
   const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
   const project = `Tag values ${stamp}`
   litter.projects.push(project)
-  // Three id shapes (11, 10 and 9 characters): the old CSS let the prefix go only when a
-  // chip was squeezed, so a short id kept "ticket:" and a long one lost it.
+  // Three id lengths (11, 10 and 9 characters): the prefix must not depend on whether a
+  // chip is squeezed, or a short id would keep it and a long one would lose it.
   const ids = {
-    v: await createTask(`V ticket run ${stamp}`, { project, tags: ['tkt:V2391099522', 'tkt-id:11111111-2222-3333-4444-555555555555', 'sev:2'] }),
-    p: await createTask(`P ticket run ${stamp}`, { project, tags: ['tkt:P523407866', 'sev:3'] }),
-    d: await createTask(`D ticket run ${stamp}`, { project, tags: ['tkt:D12345678', 'sev:2'] }),
+    v: await createTask(`V ticket run ${stamp}`, { project, tags: ['tkt:garden-0001', 'tkt-id:11111111-2222-3333-4444-555555555555', 'sev:2'] }),
+    p: await createTask(`P ticket run ${stamp}`, { project, tags: ['tkt:shelf-0001', 'sev:3'] }),
+    d: await createTask(`D ticket run ${stamp}`, { project, tags: ['tkt:boat-0001', 'sev:2'] }),
   }
 
   await openHome(page)
-  // A row shows at most one pill, the rest folded into "+N" inside it (since 2026-10-23); the
+  // A row shows at most one pill, the rest folded into "+N" inside it; the
   // count's tooltip names them.
-  for (const [id, text] of [[ids.v, 'V2391099522'], [ids.p, 'P523407866'], [ids.d, 'D12345678']] as const) {
+  for (const [id, text] of [[ids.v, 'garden-0001'], [ids.p, 'shelf-0001'], [ids.d, 'boat-0001']] as const) {
     const chips = row(page, id).locator('[data-testid="task-tag-pills"] .tag-chip')
     await expect(row(page, id)).toBeVisible({ timeout: 15_000 })
     expect(await chipTexts(chips)).toEqual([text, '+1'])
@@ -123,7 +123,7 @@ test('a value key reads as its id on every row, and the session header shows the
 
   // The seeded run's session: its header's labels control holds the tags, by the same rules
   // (the hidden id stays off; the plain word an older build stored bare reads as its word),
-  // every one of them whole in its flyout (2026-11-02, SessionHeaderLabels.tsx).
+  // every one of them whole in its flyout (SessionHeaderLabels.tsx).
   await page.locator('.todo-search-input').fill(SEEDED_SESSION)
   const seeded = row(page, SEEDED_TASK)
   await expect(seeded).toBeVisible({ timeout: 15_000 })
@@ -132,11 +132,11 @@ test('a value key reads as its id on every row, and the session header shows the
   await expect(panel).toBeVisible()
   const button = headerLabelsButton(panel)
   // The ticket id seeded above (a V and ten digits), read by its shape.
-  await expect(button).toHaveAttribute('title', /\bV\d{10}\b/, { timeout: 15_000 })
+  await expect(button).toHaveAttribute('title', /\bgarden-0001\b/, { timeout: 15_000 })
   await expect(button.locator('.session-header-labels-count')).toHaveText('3')
   // The row (one pill and "+N") agrees with its header's labels.
-  expect(await chipTexts(seeded.locator('[data-testid="task-tag-pills"] .tag-chip'))).toEqual(['V2391099522', '+2'])
-  // The labels control sits on the right after the title (2026-10-26), the title keeps the
+  expect(await chipTexts(seeded.locator('[data-testid="task-tag-pills"] .tag-chip'))).toEqual(['garden-0001', '+2'])
+  // The labels control sits on the right after the title, the title keeps the
   // larger share of the row, and nothing leaves the header.
   const layout = await panel.locator('.session-panel-header-top').evaluate((row) => {
     const box = row.getBoundingClientRect()
@@ -151,11 +151,11 @@ test('a value key reads as its id on every row, and the session header shows the
   await openHeaderLabels(panel)
   const labels = openLabelsFlyout(panel)
   const headerPills = labels.locator('[data-testid="task-tag-pills"] .tag-chip')
-  expect(await chipTexts(headerPills)).toEqual([expect.stringMatching(/^V\d{10}$/), 'sev:2', 'oncall'])
-  await expect(headerPills.first()).toHaveAttribute('title', /^tkt:V\d{10} \(opens tickets\.example\.test\)$/)
+  expect(await chipTexts(headerPills)).toEqual(['garden-0001', 'sev:2', 'garden'])
+  await expect(headerPills.first()).toHaveAttribute('title', /^tkt:garden-0001 \(opens tickets\.example\.test\)$/)
   await labels.screenshot({ path: `${SHOT_DIR}/${browserName}-session-labels.png` })
   await closeHeaderLabels(panel)
-  expect(await storedTags(SEEDED_TASK)).toContain('label:oncall')
+  expect(await storedTags(SEEDED_TASK)).toContain('label:garden')
   expect(errors).toEqual([])
 })
 
@@ -180,10 +180,10 @@ test('the detail pane edits key:value tags and lists the task\'s own dates as hi
   await expect(toggle).toHaveText('3 hidden')
 
   // A plain word is not a tag yet: refused with a hint naming the fix, nothing stored.
-  await input.fill('oncall')
+  await input.fill('garden')
   await input.press('Enter')
-  await expect(editor.getByTestId('tag-editor-problem')).toContainText('label:oncall')
-  await expect(input).toHaveValue('oncall')
+  await expect(editor.getByTestId('tag-editor-problem')).toContainText('label:garden')
+  await expect(input).toHaveValue('garden')
   expect(await storedTags(id)).toEqual(['sev:2', 'tkt-id:99999999-8888-7777-6666-555555555555'])
   // Typing again clears the hint; a key:value tag is added (its key lowercased).
   await input.fill('Team:marina')
@@ -192,22 +192,22 @@ test('the detail pane edits key:value tags and lists the task\'s own dates as hi
   await expect.poll(() => storedTags(id)).toContain('team:marina')
   await expect(input).toHaveValue('')
   // The label form a hint suggested works, and reads as its word.
-  await input.fill('label:oncall')
+  await input.fill('label:garden')
   await input.press('Enter')
-  await expect.poll(() => storedTags(id)).toContain('label:oncall')
-  await expect.poll(() => chipTexts(chips)).toEqual(['sev:2', 'team:marina', 'oncall'])
+  await expect.poll(() => storedTags(id)).toContain('label:garden')
+  await expect.poll(() => chipTexts(chips)).toEqual(['sev:2', 'team:marina', 'garden'])
 
   // A suggestion from the board's tags, clicked: added, and the detail stays open (the list is
   // portalled above the modal, and a click on it is not a click on the backdrop).
-  await input.fill('tkt:V239')
-  const suggestion = page.locator('.tag-autocomplete-portal .tag-autocomplete-item', { hasText: 'tkt:V2391099522' })
+  await input.fill('tkt:g')
+  const suggestion = page.locator('.tag-autocomplete-portal .tag-autocomplete-item', { hasText: 'tkt:garden-0001' })
   await expect(suggestion).toBeVisible()
   await suggestion.click()
-  await expect.poll(() => storedTags(id)).toContain('tkt:V2391099522')
+  await expect.poll(() => storedTags(id)).toContain('tkt:garden-0001')
   await expect(detail).toBeVisible()
   await expect(input).toHaveValue('')
-  await editor.locator('.tag-chip[data-tag="tkt:V2391099522"] .tag-chip-remove').click()
-  await expect.poll(() => storedTags(id)).not.toContain('tkt:V2391099522')
+  await editor.locator('.tag-chip[data-tag="tkt:garden-0001"] .tag-chip-remove').click()
+  await expect.poll(() => storedTags(id)).not.toContain('tkt:garden-0001')
 
   // The hidden ones and the dates, read-only dates (no remove button).
   await toggle.click()
@@ -261,22 +261,22 @@ test('a linked tag opens its URL in a new tab, never the row or the detail under
   const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
   const project = `Tag links ${stamp}`
   litter.projects.push(project)
-  const id = await createTask(`Linked ticket run ${stamp}`, { project, tags: ['tkt:V2391099522', 'sev:2'] })
+  const id = await createTask(`Linked ticket run ${stamp}`, { project, tags: ['tkt:garden-0001', 'sev:2'] })
 
   await openHome(page)
-  const chip = row(page, id).locator('a.tag-chip[data-tag="tkt:V2391099522"]')
+  const chip = row(page, id).locator('a.tag-chip[data-tag="tkt:garden-0001"]')
   await expect(chip).toBeVisible({ timeout: 15_000 })
-  await expect(chip).toHaveAttribute('href', `${LINK_ORIGIN}/V2391099522`)
+  await expect(chip).toHaveAttribute('href', `${LINK_ORIGIN}/garden-0001`)
   await expect(chip).toHaveAttribute('target', '_blank')
   await expect(chip).toHaveAttribute('rel', /noopener/)
-  expect(await chipTexts(chip)).toEqual(['V2391099522'])
+  expect(await chipTexts(chip)).toEqual(['garden-0001'])
   // sev has no link rule and folds into the link pill's "+1".
   await expect(row(page, id).locator('.tag-chip-overflow')).toHaveAttribute('title', 'sev:2')
 
   const columnsBefore = await page.locator('.main-page-session-column').count()
   const [tab] = await Promise.all([page.waitForEvent('popup'), chip.click()])
   await tab.waitForLoadState()
-  expect(tab.url()).toBe(`${LINK_ORIGIN}/V2391099522`)
+  expect(tab.url()).toBe(`${LINK_ORIGIN}/garden-0001`)
   await tab.close()
   // The click was the link's: no detail opened, no session column added, still on Home.
   await expect(page.locator('.todo-detail-pane')).toHaveCount(0)
@@ -288,16 +288,16 @@ test('a linked tag opens its URL in a new tab, never the row or the detail under
   await page.locator('.task-kebab-menu').getByText('Task details', { exact: true }).click()
   const detail = page.locator('.todo-detail-pane').filter({ hasText: `Linked ticket run ${stamp}` })
   await expect(detail).toBeVisible()
-  const editorChip = detail.locator('[data-testid="tag-editor"] .tag-chip[data-tag="tkt:V2391099522"]')
+  const editorChip = detail.locator('[data-testid="tag-editor"] .tag-chip[data-tag="tkt:garden-0001"]')
   await expect(editorChip.locator('.tag-chip-remove')).toHaveCount(1)
   const editorLink = editorChip.locator('a.tag-chip-link')
-  await expect(editorLink).toHaveAttribute('href', `${LINK_ORIGIN}/V2391099522`)
+  await expect(editorLink).toHaveAttribute('href', `${LINK_ORIGIN}/garden-0001`)
   const [tab2] = await Promise.all([page.waitForEvent('popup'), editorLink.click()])
   await tab2.waitForLoadState()
-  expect(tab2.url()).toBe(`${LINK_ORIGIN}/V2391099522`)
+  expect(tab2.url()).toBe(`${LINK_ORIGIN}/garden-0001`)
   await tab2.close()
   await expect(detail).toBeVisible()
-  expect(await storedTags(id)).toEqual(['tkt:V2391099522', 'sev:2'])
+  expect(await storedTags(id)).toEqual(['tkt:garden-0001', 'sev:2'])
   await fs.mkdir(SHOT_DIR, { recursive: true })
   await detail.locator('.todo-detail-meta').screenshot({ path: `${SHOT_DIR}/${test.info().project.name}-linked-detail.png` })
   expect(errors).toEqual([])

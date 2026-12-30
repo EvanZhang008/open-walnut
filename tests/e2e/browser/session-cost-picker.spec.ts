@@ -4,7 +4,7 @@
  * then the "Cost $X" toggle under the Model | Effort columns.
  *
  * The first two tests answer GET /api/sessions/:id/cost with a payload shaped
- * like a real long-running session (three models, a tiered one, one model
+ * like a long-running session (three models, a tiered one, one model
  * without a price, five days of runtime); the third runs the real route against
  * the fixture server, whose seeded session has no transcript, and checks the
  * line settles on its reason instead of spinning.
@@ -16,7 +16,7 @@ import { REAL_PANEL, openPickerFold } from './draft-helpers'
 import { openHome } from './home-navigation-helpers'
 
 const SHOTS = '/tmp/walnut-session-cost'
-// openHome alone may take 90 s on a loaded machine; the default 30 s test budget was spent before the picker opened.
+// openHome alone may take 90 s on a loaded machine, so the default 30 s test budget is too short to reach the picker.
 test.describe.configure({ timeout: 120_000 })
 const SESSION_ID = 'pw-model-switch-session'
 
@@ -27,7 +27,7 @@ const COST = {
   apiDurationMs: 3_948_316,
   prices: { source: 'litellm', asOf: '2026-10-20T18:12:13.696Z' },
   models: [
-    // A real session's numbers (1,804 requests, 746 over 272K), recomputed by hand from its transcript.
+    // A tiered model: some requests exceed the 272K threshold. Each line's count times its rate must equal its cost.
     { model: 'gpt-6-1-sol', speed: 'standard', responses: 1804, costUsd: 117.2019, unpricedResponses: 0, longResponses: 746,
       webSearches: 0, usRegionResponses: 0,
       tokens: { input: 199_762, output: 828_792, cacheRead: 435_194_347, cacheWrite5m: 0, cacheWrite1h: 0, cacheWrite: 10_939_373 },

@@ -1,7 +1,7 @@
 /**
- * Minimize stays reachable in a narrow window with several panels open. On 2026-12-16, in a window
- * 1312 px wide with the task list hidden, a panel count of 5 and three panels on the strip (one
- * locked), Minimize had folded into "..." on two of the three.
+ * Minimize stays reachable in a narrow window with several panels open. With the task list hidden,
+ * a panel count of 5 and three panels on the strip (one locked), each header is narrow enough that
+ * Minimize could fold into "...", so it must be kept on the header row.
  * Here: every panel header shows Minimize at that size, and a minimized session opened again keeps
  * its mark on a five-panel strip: pushed out by later opens it goes back to the chips, while a
  * session that was never minimized goes to Recent.
@@ -16,8 +16,8 @@ import { taskRowFromSearch } from './home-search-open'
 
 holdPanelCountLock('test')
 test.describe.configure({ timeout: 300_000 })
-// His Chrome window's page area (1312 x 822 window, less the tab and address bars).
-test.use({ viewport: { width: 1312, height: 740 } })
+// A narrow desktop viewport, so that several open panels leave little room in each header.
+test.use({ viewport: { width: 1320, height: 750 } })
 
 const beat = (page: Page) => (process.env.PW_VIDEO ? page.waitForTimeout(1500) : Promise.resolve())
 const column = (page: Page, sid: string) => page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
@@ -64,12 +64,12 @@ async function expectMinimizeOnEveryPanel(page: Page) {
   }
 }
 
-test('his layout: Minimize on every panel; a minimized session opened again goes back to the chips when five panels push it out', async ({ page }) => {
+test('narrow layout: Minimize on every panel; a minimized session opened again goes back to the chips when five panels push it out', async ({ page }) => {
   await isolateUiPrefs(page)
   await pinTaskbarConfig(page, { taskbar_hide_recent_only: false })
   await page.addInitScript(() => {
-    if (sessionStorage.getItem('pw-his-layout-seeded')) return
-    sessionStorage.setItem('pw-his-layout-seeded', '1')
+    if (sessionStorage.getItem('pw-narrow-layout-seeded')) return
+    sessionStorage.setItem('pw-narrow-layout-seeded', '1')
     for (const k of ['home-minimized', 'home-columns']) localStorage.setItem(`open-walnut-layout:${k}`, JSON.stringify({ v: 1, value: [] }))
     for (const k of ['home-recent', 'home-minimized-open']) localStorage.setItem(`open-walnut-layout:${k}`, JSON.stringify({ v: 1, value: null }))
   })
@@ -77,7 +77,7 @@ test('his layout: Minimize on every panel; a minimized session opened again goes
   await page.getByRole('link', { name: 'Home', exact: true }).click()
   await waitForBoardList(page)
   const [pinned, a, t1, c, d, e, f] = await tasksWithSession(page, 7)
-  // His strip: three panels, the rightmost locked.
+  // The starting strip: three panels, the rightmost locked.
   await openFromList(page, pinned!)
   await column(page, pinned!.sid).getByRole('button', { name: 'Lock session panel to the right' }).click()
   await openFromList(page, t1!)

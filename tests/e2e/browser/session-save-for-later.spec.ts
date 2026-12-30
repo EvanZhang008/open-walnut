@@ -1,7 +1,7 @@
 /**
  * Save for later: the Send menu can queue a message that is not sent until the person sends it, and
- * several can be queued at once. They show as a one-line stack above the box (design chosen
- * 2026-12-02). On a real session column, with real clicks and keys:
+ * several can be queued at once. They show as a one-line stack above the box.
+ * On a real session column, with real clicks and keys:
  *  · off by default: no Save for later in the Send menu;
  *  · the Send menu's Save for later puts the words aside: the box empties, nothing is sent, the line
  *    above the box counts them and shows the first; they are on the server and survive a reload;
@@ -54,7 +54,7 @@ async function saveForLater(page: Page, panel: Locator, text: string): Promise<v
   await panel.getByRole('button', { name: 'More send options' }).click()
   await page.getByTestId('save-for-later').click()
   await expect(box(panel)).toHaveValue('')
-  // What he types on goes in the box, as after Enter.
+  // Whatever is typed next goes in the box, as after Enter.
   await expect(box(panel)).toBeFocused()
 }
 
@@ -96,19 +96,19 @@ test.describe('Save for later', () => {
     const before = await history(panel).locator('[data-message-id]').count()
 
     // 1. Save three: the box empties each time, nothing is sent, one line counts them.
-    const first = "let's recap for the interview,"
-    const long = 'then quiz me on idempotency keys and what happens when the retry hits a timeout after the charge went through but before we wrote the record'
+    const first = "let's recap the garden plan,"
+    const long = 'then quiz me on seed list labels and what happens when the beds get watered twice after the timer went off but before we wrote it on the shed door'
     await saveForLater(page, panel, first)
     await saveForLater(page, panel, long)
-    await saveForLater(page, panel, 'and the payments part too')
+    await saveForLater(page, panel, 'and the watering part too')
     const strip = panel.getByTestId('saved-strip')
     await expect(strip.getByTestId('saved-count')).toHaveText('3')
     await expect(strip.getByTestId('saved-first')).toHaveText(first)
     await expect(strip.locator('.saved-strip-edges')).toHaveAttribute('data-n', '2')
-    expect(await serverTexts(page)).toEqual([first, long, 'and the payments part too'])
+    expect(await serverTexts(page)).toEqual([first, long, 'and the watering part too'])
     await page.waitForTimeout(800)
     expect(await history(panel).locator('[data-message-id]').count(), 'saving sends nothing').toBe(before)
-    await expect(history(panel)).not.toContainText('and the payments part too')
+    await expect(history(panel)).not.toContainText('and the watering part too')
     const rowBox = await strip.getByTestId('saved-strip-row').boundingBox()
     expect(rowBox!.height, 'collapsed it is one line').toBeLessThanOrEqual(40)
     // It is its own line ABOVE the box, as wide as the box (never squeezed in beside it).
@@ -131,11 +131,11 @@ test.describe('Save for later', () => {
     await rows.nth(1).getByRole('button', { name: 'Edit' }).click()
     const edit = again.getByRole('textbox', { name: 'Edit saved message' })
     await expect(edit).toBeFocused()
-    await edit.fill('then quiz me on idempotency keys')
+    await edit.fill('then quiz me on seed list labels')
     await expect(again.getByTestId('saved-send-all')).toBeDisabled()
     await again.getByRole('button', { name: 'Save changes' }).click()
-    await expect(rows.nth(1)).toContainText('then quiz me on idempotency keys')
-    expect((await serverTexts(page))[1]).toBe('then quiz me on idempotency keys')
+    await expect(rows.nth(1)).toContainText('then quiz me on seed list labels')
+    expect((await serverTexts(page))[1]).toBe('then quiz me on seed list labels')
 
     // 4. Delete the first, Undo: back in its place.
     await rows.nth(0).getByRole('button', { name: 'Delete' }).click()
@@ -155,7 +155,7 @@ test.describe('Save for later', () => {
     await rows.nth(0).getByRole('button', { name: 'Send this one' }).click()
     await expect(history(again)).toContainText(first, { timeout: 15_000 })
     await expect(again.getByTestId('saved-count')).toHaveText('2')
-    await expect.poll(() => serverTexts(page)).toEqual(['then quiz me on idempotency keys', 'and the payments part too'])
+    await expect.poll(() => serverTexts(page)).toEqual(['then quiz me on seed list labels', 'and the watering part too'])
 
     // 7. A save on another device shows up here without a reload.
     await request.post(SAVED_API, { data: { text: 'saved on the phone' } })
@@ -164,15 +164,15 @@ test.describe('Save for later', () => {
     // 8. Send all asks first with the exact list, then sends it in order.
     await again.getByTestId('saved-send-all').click()
     const dialog = page.getByRole('dialog', { name: 'Send these 3?' })
-    await expect(dialog.getByTestId('saved-confirm-list').locator('li')).toHaveText(['then quiz me on idempotency keys', 'and the payments part too', 'saved on the phone'])
+    await expect(dialog.getByTestId('saved-confirm-list').locator('li')).toHaveText(['then quiz me on seed list labels', 'and the watering part too', 'saved on the phone'])
     await shot(page, '3-confirm')
     await dialog.getByRole('button', { name: 'Send all 3' }).click()
     await expect(history(again)).toContainText('saved on the phone', { timeout: 20_000 })
     await expect(again.getByTestId('saved-strip')).toHaveCount(0)
     await expect.poll(() => serverTexts(page)).toEqual([])
     const text = await history(again).innerText()
-    expect(text.indexOf('then quiz me on idempotency keys')).toBeLessThan(text.indexOf('and the payments part too'))
-    expect(text.indexOf('and the payments part too')).toBeLessThan(text.indexOf('saved on the phone'))
+    expect(text.indexOf('then quiz me on seed list labels')).toBeLessThan(text.indexOf('and the watering part too'))
+    expect(text.indexOf('and the watering part too')).toBeLessThan(text.indexOf('saved on the phone'))
     await shot(page, '4-sent')
   })
 
@@ -195,7 +195,7 @@ test.describe('Save for later', () => {
     await page.goto('/')
     await page.addStyleTag({ content: '.notification-toaster { display: none !important; }' })
     const panel = await openSession(page)
-    await request.post(SAVED_API, { data: { text: 'ask about the refund window' } })
+    await request.post(SAVED_API, { data: { text: 'ask about the returns box' } })
     const strip = panel.getByTestId('saved-strip')
     await expect(strip.getByTestId('saved-count')).toHaveText('1', { timeout: 10_000 })
     // Open or closed is remembered per session (the last test may have left it open).
@@ -206,15 +206,15 @@ test.describe('Save for later', () => {
     await expect(strip.getByRole('status')).toContainText('still saved')
     await expect(strip.getByTestId('saved-count')).toHaveText('1')
     await page.waitForTimeout(1500)
-    await expect(history(panel)).not.toContainText('ask about the refund window')
-    expect(await serverTexts(page)).toEqual(['ask about the refund window'])
+    await expect(history(panel)).not.toContainText('ask about the returns box')
+    expect(await serverTexts(page)).toEqual(['ask about the returns box'])
     expect(((await (await page.request.get(SAVED_API)).json()).items[0] as { sending?: boolean }).sending, 'the claim was released').toBeUndefined()
 
     // 2. The send goes, and the client's own removal is lost: the server removed it with the send.
     failNext = false
     await page.route(/\/saved\/[^/?]+\?token=/, (r) => r.abort())
     await strip.getByTestId('saved-row').first().getByRole('button', { name: 'Send this one' }).click()
-    await expect(history(panel)).toContainText('ask about the refund window', { timeout: 15_000 })
+    await expect(history(panel)).toContainText('ask about the returns box', { timeout: 15_000 })
     await expect.poll(() => serverTexts(page)).toEqual([])
     await expect(panel.getByTestId('saved-strip')).toHaveCount(0)
   })

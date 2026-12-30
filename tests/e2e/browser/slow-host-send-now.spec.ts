@@ -2,10 +2,10 @@
  * Playwright: a message the host did not take in time reads as a wait, never as
  * "Send failed", and Send now sends it at once.
  *
- * 2026-10-29: every `ps` on the Mac hung for 17 minutes, each session start waited
- * on one, and a message to a stopped task read "Send failed: daemon command
- * timeout: start (30000ms)" plus a "Session error" row while it sat in the queue.
- * The server now holds such rows on a clock (claude-code-session.ts
+ * A session start can wait on a slow host command (such as `ps`) until the daemon
+ * start command times out. The message is still in the queue then, so a "Send failed"
+ * note or a "Session error" row would be wrong.
+ * The server holds such rows on a clock (claude-code-session.ts
  * armSlowHostRetry) and says so with session:delivery-held { reason, retryAt }.
  * Same harness as bubble-late-delivered.spec.ts: the real SPA and composer, the WS
  * send RPC answered in the page, server events injected on the socket.
@@ -123,14 +123,14 @@ const payloads = (page: Page) => page.evaluate(() => ((window as any).__sendPayl
 
 test('a start the host did not answer in time: a plain wait with the next try, and Send now', async ({ page }) => {
   await open(page)
-  await sendViaUi(page, 'why is Slack empty')
+  await sendViaUi(page, 'when is the rye order due')
   await expect.poll(() => sentIds(page)).toHaveLength(1)
   const [id] = await sentIds(page)
   const retryAt = new Date(Date.now() + 15_000).toISOString()
   await injectEvent(page, 'session:delivery-held', { sessionId: SESSION_ID, messageIds: [id], reason: REASON, retryAt })
   await injectEvent(page, 'session:error', { sessionId: SESSION_ID, taskId: TASK_ID, error: REASON, errorKind: 'delivery_failed', retryAt })
 
-  const bubble = page.locator('.session-msg-received').filter({ hasText: 'why is Slack empty' })
+  const bubble = page.locator('.session-msg-received').filter({ hasText: 'when is the rye order due' })
   await expect(bubble).toHaveCount(1)
   const note = bubble.locator('.session-msg-held-note')
   await expect(note).toContainText('Not sent yet:')
@@ -149,11 +149,11 @@ test('a start the host did not answer in time: a plain wait with the next try, a
   const again = (await payloads(page))[1]
   // The same row is drained again: no second copy of the words.
   expect(again.retryOf).toBe(id)
-  expect(again.message).toBe('why is Slack empty')
-  await expect(page.locator('.session-msg-received').filter({ hasText: 'why is Slack empty' })).toHaveCount(1)
+  expect(again.message).toBe('when is the rye order due')
+  await expect(page.locator('.session-msg-received').filter({ hasText: 'when is the rye order due' })).toHaveCount(1)
 
   await injectEvent(page, 'session:messages-delivered', { sessionId: SESSION_ID, count: 1, messageIds: [id], turnGen: 1 })
-  await expect(page.locator('.session-msg-delivered').filter({ hasText: 'why is Slack empty' })).toHaveCount(1)
+  await expect(page.locator('.session-msg-delivered').filter({ hasText: 'when is the rye order due' })).toHaveCount(1)
   await expect(page.locator('.session-msg-held-note')).toHaveCount(0)
   await page.screenshot({ path: '/tmp/slow-host-send-now/02-delivered.png' })
 })

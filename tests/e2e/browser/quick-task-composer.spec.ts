@@ -79,8 +79,8 @@ function tomorrowAtTwoIso(): string {
 }
 
 test('sentence auto-fills the form and Create persists the parsed fields', async ({ page, request }) => {
-  const project = unique('Taxes')
-  const title = unique('File annual return')
+  const project = unique('Garden')
+  const title = unique('Sort seed list')
   const dueDate = tomorrowAtTwoIso()
   await createProject(request, project)
   await page.route('**/api/tasks/quick-parse', (route) => route.fulfill({
@@ -92,10 +92,10 @@ test('sentence auto-fills the form and Create persists the parsed fields', async
 
   await openComposer(page)
   const parseRequestPromise = page.waitForRequest('**/api/tasks/quick-parse')
-  await page.locator('.qtc-input').fill('file the annual return tomorrow at 2am')
+  await page.locator('.qtc-input').fill('water the garden beds tomorrow at 2am')
   const parseRequest = await parseRequestPromise
   const parseBody = parseRequest.postDataJSON() as { text?: string; timeZone?: string }
-  expect(parseBody.text).toBe('file the annual return tomorrow at 2am')
+  expect(parseBody.text).toBe('water the garden beds tomorrow at 2am')
   expect(typeof parseBody.timeZone).toBe('string')
   expect(() => new Intl.DateTimeFormat('en-US', { timeZone: parseBody.timeZone })).not.toThrow()
 
@@ -211,16 +211,16 @@ test('editing the sentence reverts stale AI suggestions', async ({ page }) => {
   await page.route('**/api/tasks/quick-parse', async (route) => {
     const text = (route.request().postDataJSON() as { text?: string }).text ?? ''
     // Only the FIRST sentence yields suggestions; the edited one echoes back.
-    const body = text.includes('dentist')
-      ? { title: 'Book dentist appointment', due_date: dueDate, priority: 'important' }
+    const body = text.includes('shed')
+      ? { title: 'Repaint garden shed', due_date: dueDate, priority: 'important' }
       : { title: text }
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
   })
 
   await openComposer(page)
   const panel = page.locator('.qtc-confirm-panel')
-  await page.locator('.qtc-input').fill('book the dentist tomorrow 2am')
-  await expect(panel.locator('.qtc-confirm-title')).toHaveValue('Book dentist appointment')
+  await page.locator('.qtc-input').fill('repaint the shed tomorrow 2am')
+  await expect(panel.locator('.qtc-confirm-title')).toHaveValue('Repaint garden shed')
   await expect(panel.locator('.qtc-field').nth(2)).toContainText('tomorrow 2:00 AM')
 
   // New sentence → the old parse's suggestions no longer apply.

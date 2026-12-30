@@ -183,7 +183,7 @@ function itemsBoard(engine: string, stamp: string, worker: string): string {
   <walnut-check id="cause-timeout">The probe times out after <b>30 s</b> on the cold path.</walnut-check>
   <walnut-check id="fix-retry">Raise the retry budget to 3 tries.</walnut-check>
   <walnut-choice id="deploy-when" title="When to ship the fix" options="wait:Wait for the deploy window,now:Run it now,skip:Skip this week" recommended="wait" task="${worker}">
-    <p class="choice-context">The window opens at 16:00; running now risks a page.</p>
+    <p class="choice-context">Waiting keeps the paper-boat race on one version; running now changes it mid-race.</p>
   </walnut-choice>
   <walnut-thread id="probe-talk" title="Probe" task="${worker}"></walnut-thread>
 </section>

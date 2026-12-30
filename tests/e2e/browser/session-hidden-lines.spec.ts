@@ -22,7 +22,7 @@ const SAVED = [
   // The server's parse took the status lines out and keeps them beside the text (history-parse.ts).
   {
     role: 'assistant', timestamp: at(1), msgId: 'hl-1', text: 'HL_ANSWER_A the fix is live.',
-    hidden: 'FOR_USER_STATE: answered\nth-5eb5fa81b1fd: answered · the fix is live',
+    hidden: 'FOR_USER_STATE: answered\nth-000000000302: answered · the fix is live',
   },
   { role: 'user', text: 'HL_ASK2 anything else?', timestamp: at(2) },
   // A reply the view itself hides a line of: the turn-end marker.
@@ -56,7 +56,7 @@ test('on: each reply with hidden lines has one closed fold that opens to them an
 
   await fold.getByRole('button', { name: 'Hidden by Walnut' }).click();
   await expect(fold).toHaveAttribute('data-open', 'true');
-  await expect(fold.getByTestId('hidden-lines-text')).toHaveText('FOR_USER_STATE: answered\nth-5eb5fa81b1fd: answered · the fix is live');
+  await expect(fold.getByTestId('hidden-lines-text')).toHaveText('FOR_USER_STATE: answered\nth-000000000302: answered · the fix is live');
   await page.screenshot({ path: `${SHOTS}/hidden-lines-open.png`, clip: (await hist.boundingBox())! }).catch(() => {});
   await fold.getByRole('button', { name: 'Hidden by Walnut' }).click();
   await expect(fold).toHaveAttribute('data-open', 'false');

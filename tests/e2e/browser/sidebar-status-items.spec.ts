@@ -199,7 +199,7 @@ test('the popover opens beside the rail, and a button runs the op again and agai
   await expect(page.locator('.sidebar')).toBeVisible({ timeout: 60_000 })
   await setCollapsed(page, true)
   await show(page, {
-    title: 'Time to stand up', detail: '1h 02m at the keyboard. Walk for a couple of minutes.',
+    title: 'Time to stand up', detail: '1h 00m at the keyboard. Walk for a couple of minutes.',
     tone: 'warning', glyph: 'stand',
     actions: [{ label: 'Snooze 10 min', op: 'hide' }, { label: 'Got it', op: 'ack', primary: true }],
   })
@@ -210,7 +210,7 @@ test('the popover opens beside the rail, and a button runs the op again and agai
   await item(page).click()
   await expect(popover(page)).toBeVisible()
   await expect(popover(page).locator('.status-item-popover-title')).toHaveText('Time to stand up')
-  await expect(popover(page).locator('.status-item-popover-detail')).toHaveText('1h 02m at the keyboard. Walk for a couple of minutes.')
+  await expect(popover(page).locator('.status-item-popover-detail')).toHaveText('1h 00m at the keyboard. Walk for a couple of minutes.')
   await expect(popover(page).locator('.status-item-btn')).toHaveText(['Got it', 'Snooze 10 min'])
   await expect(popover(page).locator('.status-item-btn.btn-primary')).toHaveText('Got it')
   // A plugin with no panel of its own (status-item.panel) keeps exactly the buttons it published.

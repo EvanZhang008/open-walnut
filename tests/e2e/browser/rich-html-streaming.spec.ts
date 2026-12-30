@@ -855,8 +855,8 @@ test.describe('Rich HTML streaming', () => {
    * `**加粗句。**下一句` reaches the SCREEN as bold (reported 2026-09-01: four
    * literal asterisks mid-paragraph). The rule and its scope are pinned in
    * tests/web/markdown/cjk-strong.test.ts against the real renderer; this one
-   * exists because that tier asserts a STRING, and the claim the user made is
-   * about what they see.
+   * exists because that tier asserts a STRING, and the requirement is
+   * about what is visible on screen.
    */
   test('12. a bold Chinese clause followed immediately by more text renders bold', async ({ page }) => {
     await mockFrozenHistory(page);
@@ -864,21 +864,21 @@ test.describe('Rich HTML streaming', () => {
     await openSession(page);
     const history = page.locator('.session-history');
 
-    await streamDeltas(page, '**结论先说,便签 15 秒被重写一次。**之前那句是我编的。\n\nBOLD-TAIL-OK');
+    await streamDeltas(page, '**先看烤箱,面包 15 分钟要翻面一次。**旁边那炉是黑麦的。\n\nBOLD-TAIL-OK');
     // 15s, not the 5s default: deltas coalesce on a 150ms timer and this box runs
     // several agent sessions, so a loaded run needs the headroom (see test 1).
     await expect(history).toContainText('BOLD-TAIL-OK', { timeout: 15_000 });
 
-    const strong = history.locator('strong', { hasText: '便签 15 秒被重写一次' });
+    const strong = history.locator('strong', { hasText: '面包 15 分钟要翻面一次' });
     await expect(strong).toHaveCount(1, { timeout: 15_000 });
     expect(await strong.evaluate((el) => getComputedStyle(el).fontWeight)).toMatch(/^(bold|[6-9]\d\d)$/);
-    // The literal asterisks the user photographed are gone from the message.
+    // No literal asterisks may remain in the message.
     await expect(history).not.toContainText('**');
-    await expect(history).toContainText('之前那句是我编的');
+    await expect(history).toContainText('旁边那炉是黑麦的');
   });
 
   /**
-   * A reply the model wrapped ENTIRELY in one bare `<div>` (reported 2026-09-03).
+   * A reply the model wrapped ENTIRELY in one bare `<div>`.
    * Left in, that single tag made the whole 7KB answer ONE html chunk: nothing
    * froze, every delta re-rendered all of it, the first heading was swallowed into
    * the raw-HTML block, and the result was a 4,092px `contain: layout style paint`

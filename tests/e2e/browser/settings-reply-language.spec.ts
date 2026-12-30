@@ -4,12 +4,12 @@
  * survives a reload, other session settings are kept, and clearing it removes
  * the key (no line is added for an empty setting). The setting is a line of every
  * session's instructions, never a message hint: the row's help says so and Message
- * hints has no Reply language row (the correction after a drift was removed
- * 2026-11-20). page.goto is only the first load; the pane switch is a real nav click.
+ * hints has no Reply language row (no correction is sent after a drift).
+ * page.goto is only the first load; the pane switch is a real nav click.
  */
 import { test, expect, type Page } from '@playwright/test'
 
-const RULE = 'Talk to the user in Chinese; code, commits, UI strings and repo docs stay English.'
+const RULE = 'Reply in Esperanto; seed lists, shelf labels and file names stay English.'
 
 async function readSession(page: Page): Promise<Record<string, unknown>> {
   const res = await page.request.get('/api/config')

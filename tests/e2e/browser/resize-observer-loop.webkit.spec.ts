@@ -1,16 +1,15 @@
 /**
- * No ResizeObserver callback resizes a box outside the ones it was told about, on the pages the
- * user keeps open, in WebKit (the Mac app's engine).
+ * No ResizeObserver callback resizes a box outside the ones it was told about, on the pages that
+ * stay open for long, in WebKit (the Mac app's engine).
  *
- * 2026-11-23: the Mac app logged "ResizeObserver loop completed with undelivered notifications"
- * 43 times in a day, nearly every time a message was sent from a session column on Home or a
- * node's chat on Org (Walnut Health: "Other in the unknown chunk"). The glass composer's height
- * observer (useHeightVar, experiment chat_glass_edges) wrote the panel's padding variable inside
- * its callback, so the transcript beside the composer changed size in the observer's own
+ * Sending a message from a session column on Home or a node's chat on Org must not raise
+ * "ResizeObserver loop completed with undelivered notifications". If the glass composer's height
+ * observer (useHeightVar, experiment chat_glass_edges) writes the panel's padding variable inside
+ * its callback, the transcript beside the composer changes size in the observer's own
  * delivery. Whether the browser then raises the error depends on how deep each box sits, which
- * differs between this fixture and the user's window, so this spec checks the cause
- * (resize-observer-culprits.ts) on every observer the pages make, not only the one reported:
- * with every experiment the user runs on, three columns (one streaming), a window resized from
+ * differs between this fixture and a real window, so this spec checks the cause
+ * (resize-observer-culprits.ts) on every observer the pages make, not only the composer's:
+ * with every experiment on, three columns (one streaming), a window resized from
  * wide to narrow, a long dictated message filled and sent in each column twice, and Org's nodes.
  */
 import { devices, expect, test, type APIRequestContext } from '@playwright/test'
@@ -44,7 +43,7 @@ test('sending from Home\'s columns and opening Org\'s nodes resizes no box outsi
   test.setTimeout(420_000)
   const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
   const cwd = `${fixtureRoot}/projects/walnut`
-  // The user's own setting: every experiment on, the glass chat among them.
+  // Every experiment on, the glass chat among them, so all their observers run together.
   await flags.set(request, { every_experiment: true, chat_glass_edges: true })
 
   const sids: string[] = []
@@ -55,8 +54,8 @@ test('sending from Home\'s columns and opening Org\'s nodes resizes no box outsi
     sids.push(sessionId)
   }
 
-  // A list as long as the user's (1,200 open tasks on 2026-11-24): the two loops left after the
-  // composer fix came as Home and Org loaded and their task list arrived.
+  // A long task list: its arrival while Home and Org load resizes boxes, which can start a loop
+  // that has nothing to do with the composer.
   for (let i = 0; i < 150; i++) {
     const { task } = await post<{ task: { id: string } }>(request, '/api/tasks', { title: `Resize observer list row ${i + 1}`, project: 'Work', source: 'local' })
     made.push(task.id)
@@ -122,15 +121,15 @@ test('sending from Home\'s columns and opening Org\'s nodes resizes no box outsi
   }
 
   await collect('Home')
-  // 2026-12-01: three loops came 0.35 s after leaving Home (its columns open) for an app page
-  // with tabs. Home stays mounted, folded to no height, so every observer on it runs as it
+  // Leaving Home with its columns open for an app page must not start a loop either.
+  // Home stays mounted, folded to no height, so every observer on it runs as it
   // folds and again as it opens. Out to each app on the sidebar and back, by its own link.
   const apps = page.locator('.sidebar-nav > a[data-testid^="sidebar-core-app-"]:not([data-testid="sidebar-core-app-home"]), .sidebar-nav > a[data-testid^="sidebar-app-"]')
   const appIds = (await apps.evaluateAll((links) => links.map((l) => l.getAttribute('data-testid') ?? ''))).filter(Boolean)
   expect(appIds.length, 'the sidebar lists apps to leave Home for').toBeGreaterThan(2)
   console.log('[resize-loop] apps left Home for:', appIds.join(', '))
-  // The user's window (1568 x 850) with a column locked to the right, as on 2026-12-01.
-  await page.setViewportSize({ width: 1568, height: 850 })
+  // A wide, short window with a column locked to the right.
+  await page.setViewportSize({ width: 1600, height: 850 })
   const lock = page.locator('.main-page-session-column .session-panel-lock').last()
   if (await lock.isVisible()) await lock.click()
   await page.waitForTimeout(800)

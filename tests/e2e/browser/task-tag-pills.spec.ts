@@ -1,6 +1,6 @@
 /**
  * A task's own tags on the Homepage: pills on the row and on a pinned card (one, its
- * "+N" inside it) and in the detail pane (its tag editor). An id tag like `ticket:V1234567890` reads whole when
+ * "+N" inside it) and in the detail pane (its tag editor). An id tag like `ticket:T-100000001` reads whole when
  * the row has room, machine tags ("walnut:…") and hidden namespaces never show as a
  * tag, the pills never starve the title or push the row's controls out, and a tag
  * added elsewhere appears live.
@@ -82,7 +82,7 @@ test('tags show as pills on the row and in the detail pane, and follow live edit
   const project = `Tag pills ${stamp}`
   litter.projects.push(project)
 
-  const ticket = await createTask(`[ALARM] canary health check SEV3 ${stamp}`, { project, tags: [IMPORT_TAG, 'ticket:V1234567890'] })
+  const ticket = await createTask(`[OVEN] second timer check BATCH3 ${stamp}`, { project, tags: [IMPORT_TAG, 'ticket:T-100000001'] })
   // A ticket run as a plugin files it: its ticket, the ticket's full id (hidden by a
   // namespace rule), its severity; pinned into Focus.
   // A namespace of this run's own: the chromium and webkit projects share one fixture
@@ -90,17 +90,17 @@ test('tags show as pills on the row and in the detail pane, and follow live edit
   const idNs = `ticket-id-${stamp}`
   litter.patterns.push(`${idNs}:*`)
   await api('/api/v1/tasks/meta/tag-display', 'PUT', { pattern: `${idNs}:*`, display: 'hidden' })
-  const sev = await createTask(`[ALARM] event operator aggregate HighSev ${stamp}`, {
-    project, tags: [IMPORT_TAG, 'ticket:P523407866', `${idNs}:c186a5a9-03f2-41d9-bc75-123159a012c4`, 'sev:2'],
+  const sev = await createTask(`[GARDEN] water raised beds before midday ${stamp}`, {
+    project, tags: [IMPORT_TAG, 'ticket:T-10000002', `${idNs}:00000000-0000-4000-8000-000000000001`, 'sev:2'],
   })
   const pinnedSev = await createTask(`Pinned ticket run ${stamp}`, {
-    project, pinned: true, focus_tier: 'focus', tags: [IMPORT_TAG, 'ticket:P523407867', `${idNs}:d186a5a9-03f2-41d9-bc75-123159a012c4`, 'sev:2'],
+    project, pinned: true, focus_tier: 'focus', tags: [IMPORT_TAG, 'ticket:T-10000003', `${idNs}:00000000-0000-4000-8000-000000000002`, 'sev:2'],
   })
-  const many = await createTask(`Three tags ${stamp}`, { project, tags: ['oncall', 'ticket:P100000001', 'marina'] })
+  const many = await createTask(`Three tags ${stamp}`, { project, tags: ['garden', 'ticket:T-10000004', 'bakery'] })
   const plain = await createTask(`No tags ${stamp}`, { project })
-  // As dense as a real imported ticket run: a long title, a date pill, the ticket.
-  const longTitle = await createTask(`A long investigation title that needs most of the row to stay readable ${stamp}`, {
-    project, tags: ['ticket:V2000000001'], due_date: '2030-01-15',
+  // As dense as an imported ticket run gets: a long title, a date pill, the ticket.
+  const longTitle = await createTask(`A long shelf labelling title that needs most of the row to stay readable ${stamp}`, {
+    project, tags: ['ticket:T-200000001'], due_date: '2030-01-15',
   })
 
   await presetPanelView(page, { section: 'all', project: '' })
@@ -112,29 +112,29 @@ test('tags show as pills on the row and in the detail pane, and follow live edit
   // The ticket reads whole when the row has room: prefix and id.
   const ticketPills = row(page, ticket).locator('[data-testid="task-tag-pills"] .tag-chip')
   await expect(ticketPills).toHaveCount(1)
-  await expect(ticketPills.first()).toHaveText('ticket:V1234567890')
-  await expect(ticketPills.first()).toHaveAttribute('title', 'ticket:V1234567890')
+  await expect(ticketPills.first()).toHaveText('ticket:T-100000001')
+  await expect(ticketPills.first()).toHaveAttribute('title', 'ticket:T-100000001')
   // The importer's marker is a type (the Imported pill), never a tag chip.
   await expect(row(page, ticket).locator('[data-testid="imported-pill"]')).toBeVisible()
   await expect(row(page, ticket).locator('.tag-chip', { hasText: 'walnut' })).toHaveCount(0)
 
   // A row shows at most one tag chip, and the "+N" naming the rest is part of that chip,
-  // inside it rather than beside it (since 2026-10-23).
+  // inside it rather than beside it.
   const manyPills = row(page, many).locator('[data-testid="task-tag-pills"] .tag-pill-group > .tag-chip')
   await expect(manyPills).toHaveCount(2)
-  await expect(manyPills.nth(0)).toHaveText('oncall')
+  await expect(manyPills.nth(0)).toHaveText('garden')
   await expect(manyPills.nth(1)).toHaveText('+2')
-  await expect(manyPills.nth(1)).toHaveAttribute('title', 'ticket:P100000001, marina')
+  await expect(manyPills.nth(1)).toHaveAttribute('title', 'ticket:T-10000004, bakery')
   await expect(row(page, plain).locator('[data-testid="task-tag-pills"]')).toHaveCount(0)
 
   // The ticket and its severity both read; the hidden full id never shows, not even in "+N".
   const sevPills = row(page, sev).locator('[data-testid="task-tag-pills"] .tag-chip')
-  await expect(sevPills).toHaveText(['ticket:P523407866', '+1'])
+  await expect(sevPills).toHaveText(['ticket:T-10000002', '+1'])
   await expect(sevPills.nth(1)).toHaveAttribute('title', 'sev:2')
   // The same on a pinned card in Focus.
   const card = page.locator(`.todo-focus-card[data-task-id="${pinnedSev}"]`)
   await expect(card).toBeVisible({ timeout: 15_000 })
-  await expect(card.locator('[data-testid="task-tag-pills"] .tag-chip')).toHaveText(['ticket:P523407867', '+1'])
+  await expect(card.locator('[data-testid="task-tag-pills"] .tag-chip')).toHaveText(['ticket:T-10000003', '+1'])
   const cardBox = await card.evaluate((el) => {
     const r = el.getBoundingClientRect()
     const title = el.querySelector('.todo-pinned-title')!.getBoundingClientRect()
@@ -184,7 +184,7 @@ test('tags show as pills on the row and in the detail pane, and follow live edit
   await card.screenshot({ path: `${SHOT_DIR}/${browserName}-pinned-card-300.png` })
 
   // Very narrow (220px): everything gives way, nothing is pushed out of the row, and
-  // the chip stays a readable "V…" instead of a sliver.
+  // the chip stays a readable "T…" instead of a sliver.
   await setColumnWidth(page, 220)
   await expect.poll(async () => (await rowLayout(page, longTitle)).row).toBeLessThan(200)
   await expectTitleFirst(page, tagged, { titleLeads: false })
@@ -196,8 +196,8 @@ test('tags show as pills on the row and in the detail pane, and follow live edit
   await setColumnWidth(page, null)
 
   // A tag added elsewhere (a plugin, the agent) arrives over the socket, no reload.
-  await api(`/api/tasks/${plain}`, 'PATCH', { add_tags: ['ticket:D100000002'] })
-  await expect(row(page, plain).locator('[data-testid="task-tag-pills"] .tag-chip')).toHaveText('ticket:D100000002', { timeout: 10_000 })
+  await api(`/api/tasks/${plain}`, 'PATCH', { add_tags: ['ticket:T-10000005'] })
+  await expect(row(page, plain).locator('[data-testid="task-tag-pills"] .tag-chip')).toHaveText('ticket:T-10000005', { timeout: 10_000 })
 
   // The detail pane lists every tag, not only the row's first (a plain word is stored as
   // a label and reads as its word).
@@ -208,9 +208,9 @@ test('tags show as pills on the row and in the detail pane, and follow live edit
   const detailChips = detail.locator('.todo-detail-badges [data-testid="tag-editor"] .tag-chip')
   await expect(detailChips).toHaveCount(3)
   expect(await detailChips.evaluateAll((els) => els.map((el) => el.getAttribute('data-tag'))))
-    .toEqual(['label:oncall', 'ticket:P100000001', 'label:marina'])
+    .toEqual(['label:garden', 'ticket:T-10000004', 'label:bakery'])
   expect(await detailChips.evaluateAll((els) => els.map((el) =>
     [...el.querySelectorAll('.tag-chip-prefix, .tag-chip-value')].map((part) => part.textContent).join(''))))
-    .toEqual(['oncall', 'ticket:P100000001', 'marina'])
+    .toEqual(['garden', 'ticket:T-10000004', 'bakery'])
   await detail.locator('.todo-detail-meta').screenshot({ path: `${SHOT_DIR}/${browserName}-detail.png` })
 })

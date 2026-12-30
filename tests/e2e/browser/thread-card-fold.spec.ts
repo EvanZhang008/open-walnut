@@ -22,8 +22,8 @@ const made: string[] = []
 let oneCardWas: OneCardWas | null = null
 const SHOTS = `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/shots`
 
-const DESIGNS = '/Users/someone/.local/state/open-walnut/tasks/b89f10f0-bdd0-5134-aafc-8fecb73668ed/design-t3/index.html'
-const VIDEO = '/Users/someone/.local/state/open-walnut/tasks/b89f10f0-bdd0-5134-aafc-8fecb73668ed/design-t3/video/d1.mp4'
+const DESIGNS = '/Users/someone/.local/state/open-walnut/tasks/ab0067cd-1111-5111-a111-000000000067/design-t3/index.html'
+const VIDEO = '/Users/someone/.local/state/open-walnut/tasks/ab0067cd-1111-5111-a111-000000000067/design-t3/video/d1.mp4'
 const PARA = 'The composer under the chat keeps its height when the picker opens, and the project and folder choices move to the line above it so nothing jumps while you type. '
 const NEEDS_BODY = [
   `**Pick one.** The designs are at ${DESIGNS}, ten of them on one page; the recording is ${VIDEO}.`,

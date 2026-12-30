@@ -1,20 +1,20 @@
 /**
  * No title is cut on the main screens (standard.md, "Text that does not fit"; text-fit.css).
  *
- * 2026-11-21, the UI audit on the user's own data: task titles in the task panel and search
- * results lost the part that tells tasks apart while the small icons and the time beside them kept
- * their room; Org names were cut at every tree level while right-edge counts stayed; notification
- * titles were cut above a smaller cut source line. This scan walks those screens (and Mail, on its
+ * A title must not lose the part that tells items apart while less important metadata keeps its
+ * room: small icons and the time beside task titles in the task panel and search results,
+ * right-edge counts beside Org names at every tree level, the smaller source line under a
+ * notification title. This scan walks those screens (and Mail, on its
  * own fixture server with a long subject and a long sender) with long titles
- * at the user's window (1512), a laptop (1280), a small window (1024) and the Org list dragged to
+ * at a wide window (1512), a laptop (1280), a small window (1024) and the Org list dragged to
  * its narrowest, and fails when a title, name, subject or summary is cut while metadata in its row
  * kept its room, or when any part of one is hidden (by its own ellipsis or clamp, or by an
  * ancestor that clips it). A new view that cuts its title fails here
  * (and its CSS fails cutTitle in tests/web/ui-standard-ratchet.test.ts).
  *
- * 2026-12-13: a wrapped title must also stay inside its row. Home's Recent tab in a narrow panel
- * drew each title's second and third line over the rows under it: the list is a column flex box
- * that scrolls, and its cards (a 27 px floor, free to shrink) all went back to 27 px. Every screen
+ * A wrapped title must also stay inside its row. Home's Recent list is a column flex box that
+ * scrolls, so cards with a 27 px floor that are free to shrink go back to 27 px in a narrow panel
+ * and draw each title's second and third line over the rows under it. Every screen
  * here is also checked for a title drawn outside its row, and Recent at the panel's narrowest has
  * its own test (the CSS that makes it is tests/web/title-row-grows-guard.test.ts).
  */
@@ -31,10 +31,10 @@ const PROJECT = `Textfit ${STAMP}`
 // Long enough to wrap in every column; the end of each is what tells the tasks apart.
 const LATIN = [
   `Garden watering watch leader (shed box): the pumps, the timers and the hose workers, north bed ${STAMP}`,
-  `Resolver group ticket triage with the weekly report, the escalation list and the handover notes ${STAMP}`,
+  `Village library shelf labels with the returns box, the reading corner list and the paper boat notes ${STAMP}`,
 ]
-// Test data only (language rule): a long CJK title, as the user's own task titles are.
-const CJK = `新任务按 project 开：选 project 不选文件夹，自动开新工作区、做完自己收尾并报告结果 ${STAMP}`
+// Test data only (language rule): a long CJK title with Latin words mixed in.
+const CJK = `种子清单按 garden 分：选 garden 不选花盆架，自动排好浇水表、浇完自己收起水管并写下结果 ${STAMP}`
 // A VP's name is at most 60 characters.
 const VP = `Garden operations planning office ${STAMP}`
 const LETTER = `A letter with a full-length subject: review the garden schedule, the tool inventory and the next steps ${STAMP}`
@@ -75,7 +75,7 @@ test.afterAll(async ({ request }) => {
 })
 
 /**
- * An Org list row is one line since 91214a493b (the user: the watch rows should be slim): its name
+ * An Org list row is one line, so that watch rows stay slim: its name
  * is metadata (.wn-meta) that cuts and shows whole in place on hover (truncation-peek-surfaces).
  * The list's own title and every other name there still never cut.
  */

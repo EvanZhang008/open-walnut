@@ -1,26 +1,25 @@
 /**
- * A thread card reads as a formal thread (experiment threads_conversation_status; 2026-12-18, the
- * user: a thread is a formal thing like a task, a title, a TLDR and a description hidden by default,
- * and under them the conversations, older at the top, newer at the bottom, earlier ones loaded on
- * request). Looking at a card with a bold title, one small grey line and three old boxes, he asked
- * what the difference was from what he asked for.
+ * A thread card reads as a formal thread (experiment threads_conversation_status): like a task, it
+ * has a title, a TLDR and a description hidden by default, and under them the conversations, older at
+ * the top, newer at the bottom, earlier ones loaded on request. A bold title, one small grey line and
+ * a few old boxes are not enough to show that structure.
  *
  * On the Threads page (a lead's own cards and a thread of its task below) and on a task's own Threads
- * tab beside its chat, for his opened FYI with several old boxes (the summary he read), a task-opened
- * card waiting on his decision (a long opener and summary, its own description field) and a closed
+ * tab beside its chat, for an opened FYI with several old boxes (its summary read), a task-opened
+ * card waiting on the user's decision (a long opener and summary, its own description field) and a closed
  * copy, every folded row first and then every card opened:
  *  1. a folded row draws the title and a line under it;
  *  2. an open card's head draws the title and ONE TLDR (never a second, grey latest line);
  *  3. its Description row is folded by default, above the conversations, and its words, opened, are
- *     no box's words (nothing read twice); it is the thread's own description field alone: his FYI,
- *     with none, has no row, the summary he read drawn once, as its box (2026-12-19);
+ *     no box's words (nothing read twice); it is the thread's own description field alone: the FYI,
+ *     with none, has no row, its read summary drawn once, as its box;
  *  4. its conversations are ONE time line, oldest first, read or not, with Load earlier above them
  *     holding only boxes older than every box shown; pressing it shows them above, the boxes shown
- *     where they were on screen, the same control turned to "Hide earlier" with his focus on it (review
- *     r1: a card with a read reply newer than an unread one, `mixed`); pressed again it folds them, the
- *     boxes shown still where they were, his focus still on it (2026-12-21: he could not fold them back);
- *  5. in the lean room above a chat the TLDR is one line cut short (review r1, P4);
- *  6. the head's TLDR is never read again as a box's opening (2026-12-19, QA on his data): a newest
+ *     where they were on screen, the same control turned to "Hide earlier" with the focus on it
+ *     (`mixed`: a card with a read reply newer than an unread one); pressed again it folds them, the
+ *     boxes shown still where they were, the focus still on it, so opening them can be undone;
+ *  5. in the lean room above a chat the TLDR is one line cut short;
+ *  6. the head's TLDR is never read again as a box's opening: a newest
  *     answer that opens with the stored latest draws from its next sentence on; one that is only that
  *     line keeps its words while the head takes another line; its folded row keeps the latest.
  * The chat card is covered by tests/web/thread-formal-guard.test.ts. Invented garden data.
@@ -113,13 +112,13 @@ test.beforeAll(async ({ request }) => {
       m(`tm-0000000${n}a5`, 59, 'And the watering?', { text: 'A can every second morning, more once they flower.', minAgo: 40 }, false),
     ],
   })
-  // A task opened it, it waits on his decision: its title its ask, a long opener and summary, its own description field.
+  // A task opened it, it waits on the user's decision: its title its ask, a long opener and summary, its own description field.
   const decide = (id: string, title: string, min: number) => ({
     id, title, titled: true, state: 'needs', ask: title, createdAt: at(min + 10), updatedAt: at(min), needsAt: at(min), reply: SUMMARY, replyAt: at(min),
-    description: OWN_DESCRIPTION, opener: { text: OPENER, at: at(min + 10), from: 'node', by: 'agent' }, messages: [], user_kind: 'user_own', user_kind_why: 'It spends his own money.',
+    description: OWN_DESCRIPTION, opener: { text: OPENER, at: at(min + 10), from: 'node', by: 'agent' }, messages: [], user_kind: 'user_own', user_kind_why: 'Only the user can pick the shed colour.',
   })
   // Read and unread across times: the oldest read (hidden behind Load earlier), then an unread one, then the
-  // newest, read (he acknowledged it alone): drawn after the unread one, in its place, never above it.
+  // newest, read (acknowledged alone): drawn after the unread one, in its place, never above it.
   const mixed = (id: string, n: string) => ({
     id, title: MIXED.title, titled: true, state: 'answered', createdAt: at(130), updatedAt: at(70), reply: MIXED.summary, replyAt: at(70), entriesRead: { description: at(70) },
     latest: MIXED.latest, latest_at: at(70),

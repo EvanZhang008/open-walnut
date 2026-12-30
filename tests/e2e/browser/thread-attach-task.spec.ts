@@ -65,7 +65,7 @@ test.beforeAll(async ({ request }) => {
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   writeLeadThreads(walnutHome, ids.lead, [thread(T.own, LONG), thread(T.newer, `Oil the garden gate ${STAMP}`, { updatedAt: at(10) })])
   writeLeadThreads(walnutHome, ids.chat, [thread(T.chat, LONG)])
-  writeLeadThreads(walnutHome, ids.below, [thread(T.below, `Net the blueberries ${STAMP}`, { state: 'needs', ask: 'Fine net or coarse net?', needsAt: at(20), user_kind: 'user_own', user_kind_why: 'It spends his own money.' })])
+  writeLeadThreads(walnutHome, ids.below, [thread(T.below, `Net the blueberries ${STAMP}`, { state: 'needs', ask: 'Fine net or coarse net?', needsAt: at(20), user_kind: 'user_own', user_kind_why: 'Only the gardener can pick the net.' })])
   // The lead reads as its Threads alone, on Home: the whole width of the page is the list's.
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: ids.lead })
   await expect.poll(async () => (ids.sid = (await (await request.get(`/api/tasks/${ids.lead}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
@@ -141,8 +141,8 @@ async function inPlace(card: Locator): Promise<void> {
   const gaps = () => card.evaluate((el) => {
     const r = (s: string) => el.querySelector(s)!.getBoundingClientRect()
     const ground = el.querySelector('.org-thread-boxes-ground')
-    // What is below the row: the card's field, or on a card that waits on his decision its keys, his own answer being the decision's last
-    // option, among the words (bee29425ec, card-foot-field.ts).
+    // What is below the row: the card's field, or on a card that waits on a decision its keys, the typed answer being the decision's last
+    // option, among the words (card-foot-field.ts).
     const after = (s: string) => Array.from(el.querySelectorAll(s)).find((x) => !ground?.contains(x))
     const row = r('.org-thread-tasks'), words = r('.org-thread-boxes-ground, .chat-thread-card-words')
     const foot = (after('.org-thread-follow.is-card-field textarea, .ask-card-answer textarea, .chat-thread-card-foot') ?? after('.ask-card-answer')!).getBoundingClientRect()

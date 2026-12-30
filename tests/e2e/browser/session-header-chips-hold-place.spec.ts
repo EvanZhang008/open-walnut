@@ -69,7 +69,7 @@ const TASK_ID = 'pw-task-vscode'
 const SESSION_TITLE = 'Editor fixture session'
 const PLAN_SESSION = { id: 'pw-plan-session-completed', query: 'Plan: investigate auth module' }
 /** A real fixture record with no task. */
-const TASKLESS = { id: '2532066a-e210-4702-be34-ed01008adbde', query: 'Deep link primary session' }
+const TASKLESS = { id: '00000000-0000-4000-8000-000000000001', query: 'Deep link primary session' }
 /** The header controls that need the session's task, drawn as controls: Fork and Board among the
  *  chips, Watch and Locate among the window buttons (since 2026-11-19: session-kebab-helpers.ts). */
 const TASK_CONTROLS = ['[data-header-id="fork"] button', 'button[data-header-id="board"]', 'button[data-header-id="watch"]', 'button[data-header-id="locate"]']

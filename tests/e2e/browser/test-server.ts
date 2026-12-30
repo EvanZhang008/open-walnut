@@ -19,7 +19,7 @@ import {
   allThreadsFixtures, fixtureJsonl, fixtureParkedQueues, fixtureRecord, fixtureTask, MIDTURN_SESSION, STRICT_SESSION, SPLIT_SESSION, RELOAD_SESSION, TAGGED_SESSION, THREAD_AI_STUB_PREFIX,
 } from './threads-fixture'
 import { REVIEW_MIXED_SESSION } from './threads-review-fixture'
-// Long working chats at the user's page weight (heavy-page-fixture.ts, the budget specs).
+// Long working chats with a heavy page weight (heavy-page-fixture.ts, the budget specs).
 import { allHeavySessions, HEAVY_JSONL_LEAD_MS } from './heavy-page-fixture'
 // Kanban specs: old completions and a 3 day stall no route can backdate (board-kanban-fixture.ts).
 import { kanbanSeedTasks } from './board-kanban-seed'
@@ -293,24 +293,24 @@ await fs.writeFile(
 )
 
 // The change watcher's snapshots for `pw-task-changes` (change-status.spec.ts, the shape of
-// src/core/changes/model.ts): a merged code review whose prod-w1 bakes with eight production
-// stages still ahead (folded on the card), and a pull request waiting for its one approval.
+// src/core/changes/model.ts): a merged change in an invented paper-boat race, with one stage
+// on a timer and enough later stages to fold on the card, and a pull request with no approval yet.
 function changeStatusFixture(): Record<string, unknown> {
   const read = new Date(Date.now() - 2 * 60_000).toISOString()
   const at = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString()
   return {
     'https://review.acme.dev/CR-1001': {
       provider: 'acme:reviews', url: 'https://review.acme.dev/CR-1001', label: 'CR-1001',
-      title: 'Move the controller onto the new instance type',
-      review: { state: 'merged', revision: 1, approvals: { got: 1, need: 1 }, approvedBy: ['rivera'], checks: { passed: 4, failed: 0, pending: 0 } },
+      title: 'Fold the paper boats from thicker paper',
+      review: { state: 'merged', revision: 1, approvals: { got: 1, need: 1 }, approvedBy: ['alice'], checks: { passed: 4, failed: 0, pending: 0 } },
       deploy: {
-        pipeline: 'acme-deployer', url: 'https://pipelines.acme.dev/acme-deployer', commit: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678', done: false, last: 'prod-w1', next: 'prod-w2',
+        pipeline: 'paper-boat-race', url: 'https://boats.example.com/paper-boat-race', commit: '0000000000000000000000000000000000000001', done: false, last: 'race-1', next: 'race-2',
         stages: [
-          { name: 'beta-w1', target: 'beta-c01', status: 'done', at: at(20) },
-          { name: 'gamma-w1', target: 'gamma-c01', status: 'done', at: at(16) },
-          { name: 'prod-w1', target: 'prod-c01', status: 'waiting', at: at(5), prod: true, note: 'approval running', blocker: { kind: 'bake', text: 'Bake Time: 6 hours 59 minutes left' } },
-          { name: 'prod-w2', status: 'pending', prod: true, note: 'waits for prod-w1, then the working hours window' },
-          ...Array.from({ length: 8 }, (_, i) => ({ name: `prod-w${i + 3}`, status: 'pending', prod: true })),
+          { name: 'trial-1', target: 'pond-three', status: 'done', at: at(20) },
+          { name: 'trial-2', target: 'pond-two', status: 'done', at: at(16) },
+          { name: 'race-1', target: 'pond-one', status: 'waiting', at: at(5), prod: true, note: 'drying', blocker: { kind: 'bake', text: 'Drying: 6 hours 59 minutes left' } },
+          { name: 'race-2', status: 'pending', prod: true, note: 'waits for race-1, then for a dry afternoon' },
+          ...Array.from({ length: 8 }, (_, i) => ({ name: `race-${i + 3}`, status: 'pending', prod: true })),
         ],
       },
       checkedAt: read,
@@ -577,9 +577,9 @@ await fs.writeFile(
         subtasks: [],
       },
       {
-        // Tags in the session header (task-tags-key-value.spec.ts): a ticket run's
-        // tags, one of them a plain word an older build stored bare (`oncall`), which
-        // the database open rewrites as `label:oncall`.
+        // Tags in the session header (task-tags-key-value.spec.ts): a garden task's
+        // tags, one of them a plain word an older build stored bare (`garden`), which
+        // the database open rewrites as `label:garden`.
         id: 'pw-task-tags',
         title: 'Tagged ticket run fixture task',
         status: 'in_progress',
@@ -587,7 +587,7 @@ await fs.writeFile(
         priority: 'none',
         project: 'Walnut',
         source: 'local',
-        tags: ['tkt:V2391099522', 'tkt-id:4a1b6c2e-90d3-4f1e-8a77-5c3d2b1a0f99', 'sev:2', 'oncall'],
+        tags: ['tkt:garden-0001', 'tkt-id:00000000-0000-4000-8000-000000000001', 'sev:2', 'garden'],
         session_ids: ['pw-tags-session'],
         active_session_ids: [],
         session_id: 'pw-tags-session',
@@ -757,7 +757,7 @@ await fs.writeFile(
         // Real id shape (`<base36>-<hex4>`), which only a real task id has: the
         // pill pass links an id only when the task store knows it.
         id: 'mpwidref-7c2e',
-        title: 'Quarterly invoice reconciliation',
+        title: 'Quarterly orchard watering',
         status: 'in_progress',
         phase: 'IN_PROGRESS',
         priority: 'none',
@@ -2483,18 +2483,18 @@ await fs.copyFile(
 )
 // Files-panel resume fixture (file-view-resume.spec.ts). Two jobs in one file:
 //  1. `~N` approximations in prose — marked's default del tokenizer paired the
-//     lone tildes and struck out everything between them (the 2026-07-28 report).
+//     lone tildes and struck out everything between them.
 //  2. long enough to scroll, so the spec can verify the reading position and the
 //     selected file are restored when the panel is reopened.
 await fs.writeFile(
   path.join(vscodeFixtureRoot, 'incident-report.md'),
   [
-    '# Controller restart loop',
+    '# Lighthouse model lamp log',
     '',
-    'The controller (watching ~550K objects, largest in the fleet) has been',
-    '**silently losing its lease and restarting** — recently ~694 times per two',
-    'weeks, roughly every 30 minutes. Each restart wipes the cache (~20 min cold',
-    'rebuild) and loses DELETE events during the window.',
+    'The lighthouse model (built from ~400 paper bricks, tallest on the shelf) is',
+    '**slowly turning its lamp and pausing**, about ~12 times per demo',
+    'evening, always at the same spot. Each pause resets the lamp (~5 min warm',
+    'up) and skips the next flash of the pattern.',
     '',
     'A genuine ~~retracted claim~~ still renders struck through.',
     '',
@@ -2513,10 +2513,10 @@ await fs.writeFile(
   [
     '# Design options',
     '',
-    '| What | Cluster (recommended) | Functions |',
+    '| What | Raised beds (recommended) | Pots |',
     '| --- | --- | --- |',
-    '| Summary | Each plugin runs as a set of pods in its own namespace. Isolation between plugins is ours to build and prove. | One function per plugin. |',
-    '| Price | Memory headroom is paid once per node. | Paid per run. |',
+    '| Summary | Each herb grows as a row of plants in its own raised bed. Spacing between herbs is ours to measure and mark. | One pot per herb. |',
+    '| Water | The watering can is filled once per bed. | Filled per pot. |',
     '',
   ].join('\n'),
 )
@@ -2849,14 +2849,14 @@ await fs.mkdir(chatContentFixtureRoot, { recursive: true })
   ].join('\n'))
 }
 
-// Paths in code blocks fixture (code-block-paths.spec.ts), the 2026-10-27
-// report with neutral names: a Go block whose first line is a path comment with
-// a line range, the user's own message quoting it (``` opened mid-line, closed
+// Paths in code blocks fixture (code-block-paths.spec.ts):
+// a Go block whose first line is a path comment with
+// a line range, a user message quoting it (``` opened mid-line, closed
 // on the last line), and a prose path with a range. Every target line carries a
 // marker, so the spec can tell which lines the viewer landed on.
 const codepathFixtureRoot = path.join(tmpBase, 'projects', 'codepath-fixture')
-const codepathObjectGo = path.join(codepathFixtureRoot, 'remotessh', 'acme', 'src', 'marina', 'pkg', 'remote', 'object.go')
-const codepathValidationGo = path.join(codepathFixtureRoot, 'k8s-src', 'objectmeta_validation.go')
+const codepathObjectGo = path.join(codepathFixtureRoot, 'workshop', 'acme', 'src', 'marina', 'pkg', 'remote', 'object.go')
+const codepathValidationGo = path.join(codepathFixtureRoot, 'go-src', 'sample_validation.go')
 {
   const numbered = (n: number, pkg: string) =>
     [`package ${pkg}`, ...Array.from({ length: n - 1 }, (_, i) => `// line ${i + 2} LINE_${i + 2}_MARKER`)].join('\n') + '\n'
@@ -2941,7 +2941,7 @@ if (process.env.PW_AGENT_TEXT_ENTRIES === '1') {
         type: 'user',
         sessionId: 'pw-vscode-session',
         timestamp: new Date(sessionFixtureNow - 40_000).toISOString(),
-        message: { role: 'user', content: 'Where did you put the notes? Ticket: https://example.com/tickets/326fd366-3c61-4fe0-a167-377fbc8783cd Use the `release-notes` skill.' },
+        message: { role: 'user', content: 'Where did you put the notes? Ticket: https://example.com/tickets/ab0022cd-1111-4111-a111-000000000022 Use the `release-notes` skill.' },
       }),
       JSON.stringify({
         type: 'assistant',
@@ -3172,7 +3172,7 @@ if (process.env.PW_AGENT_TEXT_ENTRIES === '1') {
   await fs.writeFile(path.join(jsonlDir, 'pw-outline-window-session.jsonl'), longTranscript('pw-outline-window-session', '0199bd', 230))
   // Long, dense replies (session-reader-line-anchor.spec.ts): CJK runs (built from code
   // points) mixed with ASCII words, headings, lists and inline code, so every width
-  // change rewraps every row, as the user's interview reviews do.
+  // change rewraps every row.
   const denseTranscript = (sessionId: string, u: string, pairs: number): string => {
     const cjk = (seed: number, n: number) => Array.from({ length: n }, (_, k) => String.fromCodePoint(0x4e00 + ((seed * 131 + k * 197) % 2400))).join('')
     const para = (i: number, j: number) => `${cjk(i * 7 + j, 36)} \`review_votes(review_id, voter_id)\` ${cjk(i * 11 + j, 28)}, dense line ${j} of reply ${i + 1}. ${cjk(i * 13 + j, 42)}`
@@ -4416,7 +4416,7 @@ await fs.writeFile(
         lastActiveAt: new Date(sessionFixtureNow - 20_000).toISOString(),
         messageCount: 2,
         cwd: idrefFixtureRoot,
-        title: sid === 'pw-idref-session' ? 'Task id refs fixture session' : 'Invoice reconciliation session',
+        title: sid === 'pw-idref-session' ? 'Task id refs fixture session' : 'Seed list sorting session',
       })),
       {
         // The adopted ✦ search (search-ask-transcript.spec.ts). cwd is its own
@@ -4836,7 +4836,7 @@ await fs.writeFile(
         pendingPermission: { ...STALE_QUESTION_PERMISSION },
       },
       {
-        claudeSessionId: '2532066a-e210-4702-be34-ed01008adbde',
+        claudeSessionId: '00000000-0000-4000-8000-000000000001',
         project: 'URL Restoration',
         process_status: 'stopped',
 
@@ -4849,7 +4849,7 @@ await fs.writeFile(
         title: 'Deep link primary session',
       },
       {
-        claudeSessionId: 'c520a153-6fb8-489d-b18f-c9e0d7ab9f48',
+        claudeSessionId: '11111111-0000-4000-8000-000000000002',
         project: 'URL Restoration',
         process_status: 'stopped',
 

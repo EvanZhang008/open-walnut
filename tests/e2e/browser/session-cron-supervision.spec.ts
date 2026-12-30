@@ -24,18 +24,18 @@ const HOUR = 3_600_000
 // The shape a real CronCreate leaves behind (id, humanSchedule, recurring,
 // durable from the result; cron and prompt from the input). The prompt is
 // multi-line, long, and carries non-ASCII as escapes.
-const PROMPT_BODY = 'Daily disk inspection (5-day watch after the disk-full incident; stop after the 20th). '
-  + 'Do the full check, not a summary: du on the stream dir, the biggest ten files, growth since yesterday.\n\n'
-  + 'Report in the task, never as a chat message. \u78C1\u76D8\u5DE1\u68C0 \u6BCF\u5929\u4E00\u6B21.\n'
+const PROMPT_BODY = 'Daily garden inspection (5-day watch over the new seed beds; stop after the last bed). '
+  + 'Do the full check, not a summary: water every bed, the tallest ten plants, growth since yesterday.\n\n'
+  + 'Report in the task, never as a chat message. \u82B1\u56ED\u5DE1\u68C0 \u6BCF\u5929\u4E00\u6B21.\n'
   + 'Line four keeps going with enough text that the collapsed preview has to trim it somewhere sensible. '.repeat(6)
 // Every time in the fixture counts from the test's own start, NOW, never from when this module
-// loaded: a worker loads the file once and runs its tests minutes apart (2026-12-17, clouddev: the
-// card read "in 12h 38m" and the pill "in 12h 37m" for a job put 12h 40m ahead at load). A test that
-// reads a countdown pins the page's Date at NOW (pinPageDate), so its words are exact at any speed.
+// loaded: a worker loads the file once and runs its tests minutes apart, so a load-time base makes
+// countdowns drift, and the card and the pill can disagree by a minute. A test that reads a
+// countdown pins the page's Date at NOW (pinPageDate), so its words are exact at any speed.
 let NOW = Date.now()
 test.beforeEach(() => { NOW = Date.now() })
 const job = (): SessionCronJob => ({
-  id: '41935620', cron: '23 9 * * *', schedule: 'Every day at 9:23 AM', prompt: PROMPT_BODY, promptTruncated: false,
+  id: '41000020', cron: '23 9 * * *', schedule: 'Every day at 9:23 AM', prompt: PROMPT_BODY, promptTruncated: false,
   recurring: true, durable: false, createdAt: NOW - HOUR, nextRunAt: NOW + 12 * HOUR + 40 * 60_000, expiresAt: NOW + 6 * 24 * HOUR,
 })
 
@@ -311,7 +311,7 @@ test('shared recovery toggle keeps both home surfaces and a dense transcript usa
       await expect(bar.locator('.session-cron-job-heading strong')).toHaveText('Every day at 9:23 AM')
       await expect(bar.locator('.session-cron-job-heading code')).toHaveText('23 9 * * *')
       await expect(bar.locator('.session-cron-job-next')).toContainText(/Next run .*\(in 12h 40m\)/)
-      await expect(bar.locator('.session-cron-job-facts')).toHaveText(/^Recurring · Session-only · Expires .* · Created .* · Job 41935620$/)
+      await expect(bar.locator('.session-cron-job-facts')).toHaveText(/^Recurring · Session-only · Expires .* · Created .* · Job 41000020$/)
       await expect(bar).not.toContainText('not available on this host')
       await expect(bar).not.toContainText('readiness is not confirmed')
       await expect(bar.locator('.session-cron-recovery')).toContainText('Auto-recover after host restart')
@@ -785,9 +785,9 @@ test('the cron card shows each job as the CLI reported it and follows every chan
     await expect(surface).not.toContainText(/recovery/i)
   }
   // The prompt is collapsed to one trimmed line, and expands to the full text.
-  const daily = card.locator('.session-cron-job[data-job-id="41935620"]')
+  const daily = card.locator('.session-cron-job[data-job-id="41000020"]')
   const preview = daily.locator('.session-cron-prompt-preview')
-  await expect(preview).toHaveText(/^Daily disk inspection/)
+  await expect(preview).toHaveText(/^Daily garden inspection/)
   // One line of metadata: where the column is narrower than the line (one column beside the
   // Quick question slot takes half the row), it is cut with an ellipsis inside its own box and
   // never runs past the toggle or widens the card.
@@ -804,7 +804,7 @@ test('the cron card shows each job as the CLI reported it and follows every chan
   expect(await card.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true)
   await daily.locator('.session-cron-prompt-toggle').click()
   const text = daily.locator('.session-cron-prompt-text')
-  await expect(text).toContainText('\u78C1\u76D8\u5DE1\u68C0 \u6BCF\u5929\u4E00\u6B21')
+  await expect(text).toContainText('\u82B1\u56ED\u5DE1\u68C0 \u6BCF\u5929\u4E00\u6B21')
   await expect(text).toContainText('Line four keeps going')
   expect(await text.evaluate((node) => getComputedStyle(node).whiteSpace)).toBe('pre-wrap')
   expect(await card.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true)

@@ -2,15 +2,13 @@
  * Playwright browser test: subagents live in the Background ledger, not in the
  * main conversation (the Claude Code model).
  *
- * History of this spec: inc-1783547185298 (output rendered wrongly throughout): new
- * CLI builds write the subagent's whole conversation into the MAIN session's
- * stream with parent_tool_use_id set, and each interleaved line used to cut
- * the main text accumulator mid-token. The lane-isolation fix boxed the lane
- * under the Agent card; then the 2026-09-08 report showed the box itself was
- * the problem: once history absorbed the Agent tool_call the still-running
- * lane re-boxed at the TAIL, so the user saw the same agent twice (a ✓ card
- * where it was spawned and a live "60 tools" box at the bottom) and could not
- * tell which was current.
+ * Why: CLI builds can write the subagent's whole conversation into the MAIN
+ * session's stream with parent_tool_use_id set, so an interleaved line must
+ * never cut the main text accumulator mid-token. Boxing the lane under the
+ * Agent card is not enough: once history absorbs the Agent tool_call, a
+ * still-running lane would re-box at the TAIL and the same agent would show
+ * twice (a ✓ card where it was spawned and a live box at the bottom), with no
+ * way to tell which is current.
  *
  * The shape now (Claude Code desktop parity): the chat shows ONE chip per spawn
  * burst (`● Agent  explore  opus  <title>  Running  16 tools`; a burst of several
@@ -268,7 +266,7 @@ test('a long agent transcript: the reader waits out the host building its view, 
 test.describe('Inline-subagent interleave (main text integrity)', () => {
   test('subagent text + tool lines mid-turn do not split main text; the chat shows one chip and the panel holds the narration', async ({ page }) => {
     const base = [
-      { role: 'user', text: 'Analyze Outpost pricing', timestamp: '2026-01-01T00:00:00.000Z' },
+      { role: 'user', text: 'Review garden seed list', timestamp: '2026-01-01T00:00:00.000Z' },
       { role: 'assistant', text: 'Starting.', timestamp: '2026-01-01T00:00:01.000Z' },
     ];
     await mockHistory(page, base);
@@ -285,12 +283,12 @@ test.describe('Inline-subagent interleave (main text integrity)', () => {
     // ── Main turn starts; an Agent subagent is spawned (main-lane tool_use) ──
     await injectEvent(page, 'session:tool-use', {
       sessionId: SESSION_ID, toolName: 'Agent', toolUseId: PARENT,
-      input: { description: 'explore pricing', subagent_type: 'explore', prompt: 'dig into it' },
+      input: { description: 'explore seed list', subagent_type: 'explore', prompt: 'dig into it' },
     });
     await page.waitForTimeout(50);
 
     // ── Main text streams (same msgId) ──
-    await injectEvent(page, 'session:text-delta', { sessionId: SESSION_ID, delta: '机架价格 **$0.10/c', msgId: 'msg_main' });
+    await injectEvent(page, 'session:text-delta', { sessionId: SESSION_ID, delta: '种子清单 **$0.10/c', msgId: 'msg_main' });
     await page.waitForTimeout(80);
 
     // ── Interleaved subagent lines arrive MID main-message ──
@@ -317,7 +315,7 @@ test.describe('Inline-subagent interleave (main text integrity)', () => {
     // The chip carries what the old per-agent card carried: type, title, state.
     await expect(chip.locator('.bg-tasks-chip-label')).toHaveText('Agent');
     await expect(chip.locator('.task-group-agent-type')).toHaveText('explore');
-    await expect(chip.locator('.bg-tasks-chip-desc')).toHaveText('explore pricing');
+    await expect(chip.locator('.bg-tasks-chip-desc')).toHaveText('explore seed list');
     await expect(chip.locator('.bg-tasks-chip-status')).toHaveText('Running');
     await expect(chip.locator('.task-group-streaming-dot')).toHaveCount(1);
     await expect(history.locator('.task-group')).toHaveCount(0);
@@ -334,9 +332,9 @@ test.describe('Inline-subagent interleave (main text integrity)', () => {
     const rows = panel.locator('.bg-task-row');
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toHaveClass(/bg-task-row--selected/);
-    await expect(rows.first().locator('.bg-task-row-name')).toHaveText('explore pricing');
+    await expect(rows.first().locator('.bg-task-row-name')).toHaveText('explore seed list');
     await expect(panel.locator('.bg-tasks-section-title')).toHaveText(['Running']);
-    await expect(panel.locator('.bg-tasks-detail-title')).toHaveText('explore pricing');
+    await expect(panel.locator('.bg-tasks-detail-title')).toHaveText('explore seed list');
     const detail = panel.locator('.bg-tasks-detail');
     await expect(detail).toContainText('Now I have the two distinct enums.');
     // The reader uses the main chat's rows: the still-running Bash folds into a
