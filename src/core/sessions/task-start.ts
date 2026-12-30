@@ -9,7 +9,7 @@ import { QuickStartError } from './quick-start.js';
 import { continueTaskConversation, detachTaskSession, taskConversation } from './task-session-claim.js';
 import { sessionExistsWords } from './one-session-per-task.js';
 import { stableJson } from '../task-create-idempotency.js';
-import type { HostsFullError } from './host-admission.js';
+import type { HostsFullError, ReleaseSlot } from './host-admission.js';
 import type { Task, EngineFallbackNote, SessionEffort, SessionEngine, SessionMode, SessionProfile, SessionRecord } from '../types.js';
 import type { FallbackDecision } from '../agents/fallback-engine.js';
 import type { RouterArea } from '../router/areas.js';
@@ -1287,7 +1287,7 @@ async function startInDefaultWorkspace(task: Task, params: SessionStartParams, n
   if (notACodeTaskStart(task, params)) return undefined;
   if (pendingStarts.has(task.id)) return undefined;
   pendingStarts.set(task.id, '');
-  let slot: ((holdMs?: number) => void) | undefined;
+  let slot: ReleaseSlot | undefined;
   let making = false;
   try {
     const auto = await defaultWorkspaceFor(task, params, () => resolveTaskLaunchReadOnly(task, params));
@@ -1315,7 +1315,7 @@ async function startInDefaultWorkspace(task: Task, params: SessionStartParams, n
     making = !!made;
     return made ? { ...made, isolation: { provider: auto.provider, displayName: auto.displayName, byDefault: true } } : null;
   } finally {
-    slot?.(making ? WORKSPACE_SLOT_HOLD_MS : 0);
+    slot?.(making ? WORKSPACE_SLOT_HOLD_MS : 0, true);
     if (pendingStarts.get(task.id) === '') pendingStarts.delete(task.id);
   }
 }

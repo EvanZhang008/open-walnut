@@ -41,8 +41,12 @@ const KNOWN: Record<string, string[]> = {
   start_queue: [
     'src/core/routines/run-start-deps.ts updateTaskRaw',
     'src/core/routines/run-start-deps.ts updateTaskRaw',
+    // A run this server's stop cut goes back in line: the entry this process took from the same store, as it stood.
+    'src/core/routines/run-start-deps.ts updateTaskRaw',
     'src/core/sessions/mac-resume-hold.ts updateTaskRaw',
     // endOvertaken: a queued start whose words went to the session the task has now is cleared; no host is written.
+    'src/core/sessions/start-queue.ts updateTaskRaw',
+    // drainNow: a wait asked during a restart gets its real reason; its hosts are the current row's own.
     'src/core/sessions/start-queue.ts updateTaskRaw',
     'src/core/sessions/start-queue.ts updateTaskRaw',
     'src/core/sessions/start-queue.ts updateTaskRaw',

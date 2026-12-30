@@ -50,6 +50,8 @@ const OWN_MOVES = new Set(['engine-switch', 'transfer', 'auto-recover', 'recover
 const admitted = new Map<string, Set<string>>();
 /** Starts that settled and are still counted until then (ms): their record may not say running yet. */
 const held = new Map<string, Map<string, number>>();
+/** Slots kept for a task's own next start (its workspace is being made): that start takes its slot over. */
+const keptForNext = new Map<string, Map<string, number>>();
 let locks = new Map<string, Promise<void>>();
 
 function hostKey(host: string | undefined | null): string {
@@ -64,10 +66,11 @@ export function slotHoldersOn(host: string | undefined | null): string[] {
   const key = hostKey(host);
   const now = Date.now();
   const out = new Set(admitted.get(key) ?? []);
-  const h = held.get(key);
-  for (const [id, until] of h ?? []) {
-    if (until > now) out.add(id);
-    else h!.delete(id);
+  for (const h of [held.get(key), keptForNext.get(key)]) {
+    for (const [id, until] of h ?? []) {
+      if (until > now) out.add(id);
+      else h!.delete(id);
+    }
   }
   return [...out];
 }
@@ -134,7 +137,7 @@ export async function isAutomaticStart(p: { callerSid?: string; source?: string;
 type HostView = (host: string) => Promise<HostLoadView | undefined>;
 let viewOf: HostView | null = null;
 export function __setHostViewForTesting(v: HostView | null): void { viewOf = v; }
-export function __resetHostAdmissionForTesting(): void { admitted.clear(); held.clear(); locks = new Map(); }
+export function __resetHostAdmissionForTesting(): void { admitted.clear(); held.clear(); keptForNext.clear(); locks = new Map(); }
 
 async function view(host: string): Promise<HostLoadView | undefined> {
   if (viewOf) return viewOf(host);
@@ -173,7 +176,7 @@ export const WAIT_MAX_MS = 30 * 60_000;
  */
 export async function admitHostStart(
   taskId: string, host: string | undefined | null, opts: AdmitOpts & { waitMs?: number },
-): Promise<(holdMs?: number) => void> {
+): Promise<ReleaseSlot> {
   const waitMs = opts.waitMs ?? 0;
   const until = Date.now() + waitMs;
   for (;;) {
@@ -197,12 +200,15 @@ export function waitWords(ms: number): string {
   return `${n} ${unit}${n === 1 ? '' : 's'}`;
 }
 
+/** Give an admitted slot back, or keep it `holdMs` longer: for the session it started, or `forNext`, until this task's next start takes it. */
+export type ReleaseSlot = (holdMs?: number, forNext?: boolean) => void;
+
 /** `automatic`: held to the host's room. */
 interface AdmitOpts { automatic: boolean; respectWaiting?: boolean; routine?: boolean }
 let waitStepMs = WAIT_STEP_MS;
 export function __setWaitStepForTesting(ms: number | null): void { waitStepMs = ms ?? WAIT_STEP_MS; }
 
-async function admitOnce(taskId: string, host: string | undefined | null, opts: AdmitOpts): Promise<(holdMs?: number) => void> {
+async function admitOnce(taskId: string, host: string | undefined | null, opts: AdmitOpts): Promise<ReleaseSlot> {
   const key = hostKey(host);
   let unlock!: () => void;
   const mine = new Promise<void>((resolve) => { unlock = resolve; });
@@ -211,8 +217,9 @@ async function admitOnce(taskId: string, host: string | undefined | null, opts: 
   locks.set(key, tail);
   await previous;
   try {
-    // A slot kept for this task (its workspace was being made) is the one it takes now, never counted against it.
-    held.get(key)?.delete(taskId);
+    // The slot kept while its workspace was made is the one it takes now. A settled start's hold stays:
+    // that session runs, whatever this start comes to.
+    keptForNext.get(key)?.delete(taskId);
     if (opts.automatic) {
       if (isServerStopping()) {
         throw new HostsFullError(`Not started: ${SERVER_STOPPING_REASON}.`, { taskId, host: key, reason: SERVER_STOPPING_REASON });
@@ -252,13 +259,14 @@ async function admitOnce(taskId: string, host: string | undefined | null, opts: 
     set.add(taskId);
     admitted.set(key, set);
     let released = false;
-    return (holdMs = 0) => {
+    return (holdMs = 0, forNext = false) => {
       if (released) return;
       released = true;
       if (holdMs > 0) {
-        const h = held.get(key) ?? new Map<string, number>();
+        const holds = forNext ? keptForNext : held;
+        const h = holds.get(key) ?? new Map<string, number>();
         h.set(taskId, Math.max(h.get(taskId) ?? 0, Date.now() + holdMs));
-        held.set(key, h);
+        holds.set(key, h);
       }
       set.delete(taskId);
       if (set.size === 0 && admitted.get(key) === set) admitted.delete(key);

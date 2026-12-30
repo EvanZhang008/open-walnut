@@ -255,7 +255,7 @@ describe('a start that waits for a slot', () => {
         fullReasons: taken >= 1 ? ['all 1 slots taken'] : [], busy: false, reasons: [], score: 1 } as never
     })
     const opts = { automatic: true, routine: true }
-    ;(await admitHostStart('making-a-workspace', undefined, opts))(60_000)
+    ;(await admitHostStart('making-a-workspace', undefined, opts))(60_000, true)
     await expect(admitHostStart('next-in-line', undefined, opts)).rejects.toBeInstanceOf(HostsFullError)
     // The kept slot is its own: its real start takes it.
     ;(await admitHostStart('making-a-workspace', undefined, opts))(0)
