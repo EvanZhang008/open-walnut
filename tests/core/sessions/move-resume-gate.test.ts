@@ -14,6 +14,7 @@ describe('resumeTranscriptOn', () => {
     const r = await resumeTranscriptOn('cloud', { enabled: on, forkPath: forks, version: async () => '2.1.322 (Claude Code)' });
     expect(r).toEqual({ ok: true, why: 'Claude Code 2.1.322 is checked' });
     expect(MOVE_RESUME_VERSIONS).toContain('2.1.322');
+    expect((await resumeTranscriptOn('cloud', { enabled: on, forkPath: forks, version: async () => '2.1.356 (Claude Code)' })).ok).toBe(true);
   });
 
   it('the experiment off, another version, no version known, or a start path that does not fork: the first tier, with why', async () => {
