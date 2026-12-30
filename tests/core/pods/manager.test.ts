@@ -304,6 +304,31 @@ describe('a pod lost with its disk', () => {
   })
 })
 
+describe('a pod whose disk alone is gone', () => {
+  const lose = () => vi.spyOn(cluster, 'wake').mockImplementation(async (n: string) => { Object.assign(cluster.pods.get(n)!, { state: 'waking', lost: true, message: 'Its disk no longer exists in the cloud.' }) })
+  beforeEach(() => {
+    w.config = { ...w.config, pods: { ...(w.config.pods as object), repos: [{ name: 'marina', url: 'u' }] } }
+    cluster.pods.set('pod-t1', { name: 'pod-t1', taskId: 't1', state: 'asleep' }); w.rows.set('pod-t1', { on: false })
+    w.sessions = [{ claudeSessionId: 's', host: 'pod-t1', process_status: 'stopped' }]; w.pending = ['s']; w.copied = []; w.keptFiles = 0
+  })
+  it('is made again at once by the message that woke it, never waited for to the deadline', async () => {
+    const bucket = { at: '2030-01-01T00:00:00Z', talk: 'a', work: 'b' }
+    put({ state: 'asleep', ready_at: 'T', cwd: '/home/w/t/marina', bucket }); lose()
+    expect(await wakeForHost('pod-t1', 'm')).toBe(true)
+    await driveWake('t1')
+    await vi.waitFor(() => expect(podOf()).toMatchObject({ state: 'awake' }), 5_000)
+    expect(w.dropped).toEqual(['pod-t1'])
+    expect(w.copied).toEqual([bucket])
+    expect(w.sent).toEqual(['s'])
+  })
+  it('with no copy it says so, and nothing is deleted', async () => {
+    put({ state: 'asleep', ready_at: 'T', cwd: '/home/w/t/marina' }); lose()
+    await wakeForHost('pod-t1', 'm'); await driveWake('t1')
+    expect(w.dropped).toEqual([])
+    expect(podOf()).toMatchObject({ state: 'failed', message: expect.stringContaining('nothing of it was kept') })
+  })
+})
+
 describe('the month over every cluster', () => {
   beforeEach(() => { resetMonthForTest(); w.config = { ...w.config, pods: { ...(w.config.pods as object), month_stop_usd: 5, month_tell_usd: 2 } } })
   it('stops new pods everywhere at its line, counting a cluster that is away with what it last said', async () => {

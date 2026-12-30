@@ -26,8 +26,33 @@ interface Meta { name: string; creationTimestamp?: string; deletionTimestamp?: s
 interface Condition { type: string; status: string; reason?: string; message?: string; lastTransitionTime?: string }
 interface Sandbox { metadata: Meta; spec?: { operatingMode?: string }; status?: { conditions?: Condition[] } }
 interface ContainerState { waiting?: { reason?: string; message?: string }; terminated?: { reason?: string } }
-interface Pod { metadata: Meta & { ownerReferences?: Array<{ name: string }> }; status?: { phase?: string; conditions?: Condition[]; containerStatuses?: Array<{ state?: ContainerState }> } }
-interface Claim { metadata: Meta; spec?: { resources?: { requests?: { storage?: string } } }; status?: { capacity?: { storage?: string } } }
+interface Pod { metadata: Meta & { uid?: string; ownerReferences?: Array<{ name: string }> }; status?: { phase?: string; conditions?: Condition[]; containerStatuses?: Array<{ state?: ContainerState }> } }
+interface Claim { metadata: Meta; spec?: { resources?: { requests?: { storage?: string } } }; status?: { phase?: string; capacity?: { storage?: string } } }
+interface KubeEvent { involvedObject?: { uid?: string }; message?: string; firstTimestamp?: string; lastTimestamp?: string; eventTime?: string }
+
+/** The cloud's own word that the disk no longer exists, never that it cannot be attached now. */
+const DISK_GONE = /\bInvalidVolume\.NotFound\b/
+/** A disk just made can read as missing for a moment: only one missing this long is gone. */
+const DISK_GONE_MS = 60_000
+/** The cluster tries the attach again every two minutes at most: an older answer is of a disk since put right. */
+const ANSWER_OLD_MS = 5 * 60_000
+const STUCK = 'Its disk no longer exists in the cloud.'
+
+/** Waiting for its disk this long: whether the disk still exists is worth asking. */
+function waitsForDisk(pod: Pod | undefined, now: number): boolean {
+  if (!pod || pod.metadata.deletionTimestamp || pod.status?.phase !== 'Pending') return false
+  const placed = pod.status.conditions?.find((c) => c.type === 'PodScheduled')
+  return placed?.status === 'True' && now - Date.parse(placed.lastTransitionTime ?? '') >= DISK_GONE_MS
+}
+
+/** Every attach of this pod's disk was answered "no such disk", for a minute or more and still. */
+export function diskGone(pod: Pod, events: KubeEvent[], now: number): boolean {
+  const mine = events.filter((e) => !!pod.metadata.uid && e.involvedObject?.uid === pod.metadata.uid)
+  if (!mine.length || !mine.every((e) => DISK_GONE.test(e.message ?? ''))) return false
+  const first = Math.min(...mine.map((e) => Date.parse(e.firstTimestamp ?? e.eventTime ?? '')))
+  const last = Math.max(...mine.map((e) => Date.parse(e.lastTimestamp ?? e.eventTime ?? '')))
+  return last - first >= DISK_GONE_MS && now - last < ANSWER_OLD_MS
+}
 
 export function gb(q: string | undefined): number | undefined {
   const m = /^(\d+(?:\.\d+)?)(Gi|G|Ti|T|Mi|M)?$/.exec(q ?? '')
@@ -73,15 +98,23 @@ export class AgentSandboxDriver implements PodDriver {
       this.kube.get<{ items: Pod[] }>(`/api/v1${this.ns}/pods`),
       this.kube.get<{ items: Claim[] }>(`/api/v1${this.ns}/persistentvolumeclaims`),
     ])
+    const now = Date.now()
+    // An install whose role may not read events yet says nothing of a lost disk, as before.
+    const events = pods.items.some((p) => waitsForDisk(p, now))
+      ? await this.kube.get<{ items: KubeEvent[] }>(`/api/v1${this.ns}/events?fieldSelector=${encodeURIComponent('reason=FailedAttachVolume')}`).then((r) => r.items, () => [])
+      : []
     const mine = sbs.items.filter((s) => s.metadata.labels?.[TASK] || s.metadata.annotations?.[TASK])
     return mine.map((s) => {
       const name = s.metadata.name
       const pod = pods.items.find((p) => p.metadata.name === name || p.metadata.ownerReferences?.some((o) => o.name === name))
-      const kept = claims.items.filter((c) => this.claimOf(c, name))
+      const disks = claims.items.filter((c) => this.claimOf(c, name))
+      const kept = disks
         .reduce((n, c) => n + (gb(c.status?.capacity?.storage ?? c.spec?.resources?.requests?.storage) ?? 0), 0)
       const st = stateOf(s, pod)
       if (st.state === 'awake') void this.dropInvite(name)
-      return { name, taskId: s.metadata.annotations?.[TASK] ?? s.metadata.labels?.[TASK] ?? '', createdAt: s.metadata.creationTimestamp, keptGb: kept, ...st }
+      // `Lost`: the cluster's own record of the disk is gone.
+      const lost = st.state !== 'awake' && st.state !== 'closing' && (disks.some((c) => c.status?.phase === 'Lost') || (waitsForDisk(pod, now) && diskGone(pod!, events, now)))
+      return { name, taskId: s.metadata.annotations?.[TASK] ?? s.metadata.labels?.[TASK] ?? '', createdAt: s.metadata.creationTimestamp, keptGb: kept, ...st, ...(lost ? { lost, message: STUCK } : {}) }
     })
   }
 

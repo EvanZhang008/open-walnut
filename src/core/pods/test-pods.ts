@@ -160,7 +160,8 @@ export async function drive(name: string): Promise<void> {
       void unlistPodInPlugins(name).catch(() => false)
     } else {
       const up = await wakeUp(b, name, Date.now() + OPEN_DEADLINE_MS, by)
-      if (up === 'gone') { await forget(name); return }
+      if (up === 'lost') await dropTestPod(b, name, name.slice('pod-'.length))
+      if (up === 'gone' || up === 'lost') { await forget(name); return }
       // No place: whoever asked runs its test elsewhere, and this one stays asleep.
       if (up === 'full') { await set(name, { state: 'asleep', lent: undefined, message: undefined }); return }
     }

@@ -84,8 +84,8 @@ A pod's disk is in one zone of one cluster. So that a pod can be made again when
 each turn of its session (when it was quiet 45 seconds) and before each sleep the leader has the pod pack:
 
 - `talk`: its conversations (`~/.claude/projects`, `~/.codex/sessions`);
-- `work`: for each repository in the task directories, its commits on no remote (a bundle), what is not
-  committed (a patch), and the files git neither tracks nor ignores; and the task directories' files
+- `work`: for each repository in the task directories, its commits on no remote (a bundle), its stashes,
+  what is not committed (a patch, and which of it is staged), and the files git neither tracks nor ignores; and the task directories' files
   outside any repository. Never packages, caches, ignored files, or Walnut's own data (notes, memory).
 
 A file named `.env` that git does not ignore is among them, as it is in the leader's own copy before a
@@ -93,7 +93,10 @@ delete. A part whose file is the same as last time is not sent again; one that c
 leaves the copy before as it is, and the task's record says what is missing. Each goes up with an address the
 controller signs for that one file and fifteen minutes; the pod holds no credential, and the leader no
 cloud account. A task whose pod is gone with nothing kept on the leader (its disk was lost, not deleted)
-is opened again from this copy on the next message, over a new checkout of the newest main. Lines with
+is opened again from this copy on the next message, over a new checkout of the newest main. The disk counts
+as lost when the pod's Sandbox is gone, when its claim reads `Lost`, or when every attach was answered
+`InvalidVolume.NotFound` for a minute (AWS; the controller's role reads events for this): then what is
+left of the pod is deleted first. A disk that is only slow, or in a zone that is down, is waited for. Lines with
 the leader's computer away are not copied: the next turn after it is back is.
 
 The controller's `config.json` takes `save: { bucket, region, prefix?, endpoint? }`; its identity needs

@@ -2,7 +2,7 @@
 import crypto from 'node:crypto'
 import type { AddressInfo } from 'node:net'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { AgentSandboxDriver, stateOf } from '../../src/pods/agent-sandbox.js'
+import { AgentSandboxDriver, diskGone, stateOf } from '../../src/pods/agent-sandbox.js'
 import { PodController } from '../../src/pods/controller.js'
 import type { DriverPod, PodDriver } from '../../src/pods/driver.js'
 import { podServer } from '../../src/pods/http.js'
@@ -142,6 +142,41 @@ describe('agent-sandbox', () => {
     expect(stateOf(sb('Suspended'), undefined).state).toBe('asleep')
     expect(stateOf(sb('Running'), pod({ status: { phase: 'Pending', conditions: [{ type: 'PodScheduled', status: 'False' }] } }))).toMatchObject({ state: 'opening', message: 'Waiting for a machine.' })
     expect(stateOf(sb('Running'), pod({ status: { phase: 'Pending', conditions: [{ type: 'PodScheduled', status: 'True' }], containerStatuses: [{ state: { waiting: { reason: 'ErrImagePull', message: 'no such image' } } }] } }))).toMatchObject({ state: 'failed' })
+  })
+
+  it('calls a disk gone only when the cloud says so for a minute, of this very pod, and nothing else', () => {
+    const p = { metadata: { name: 'pod-a', uid: 'u1' } }
+    const at = (s: number) => new Date(Date.UTC(2030, 0, 1, 0, 0, s)).toISOString()
+    const ev = (s: number, message = "api error InvalidVolume.NotFound: The volume 'vol-1' does not exist.", uid = 'u1') => ({ involvedObject: { uid }, message, firstTimestamp: at(s), lastTimestamp: at(s) })
+    const now = Date.parse(at(80))
+    expect(diskGone(p, [ev(0), ev(5), ev(70)], now)).toBe(true)
+    expect(diskGone(p, [ev(0), ev(5), ev(70)], now + 10 * 60_000)).toBe(false)
+    expect(diskGone(p, [ev(0), ev(30)], now)).toBe(false)
+    expect(diskGone(p, [ev(0), ev(70, 'the volume is attached to another machine')], now)).toBe(false)
+    expect(diskGone(p, [ev(0, undefined, 'u0'), ev(70, undefined, 'u0')], now)).toBe(false)
+    expect(diskGone(p, [], now)).toBe(false)
+  })
+
+  it.each([
+    ['its events say the disk is gone', { events: true }, true],
+    ['its claim is Lost', { claim: 'Lost' }, true],
+    ['events may not be read', { denied: true }, undefined],
+    ['the disk is only slow', {}, undefined],
+    ['it runs', { events: true, ready: true }, undefined],
+  ])('a woken pod reads as lost or not: %s', async (_n, o: { events?: boolean; claim?: string; denied?: boolean; ready?: boolean }, lost) => {
+    const ago = (s: number) => new Date(Date.now() - s * 1000).toISOString()
+    const events = [120, 10].map((s) => ({ involvedObject: { uid: 'u1' }, message: 'api error InvalidVolume.NotFound: gone', firstTimestamp: ago(s), lastTimestamp: ago(s) }))
+    const conditions = [{ type: 'PodScheduled', status: 'True', lastTransitionTime: ago(130) }, ...(o.ready ? [{ type: 'Ready', status: 'True', lastTransitionTime: ago(5) }] : [])]
+    const answer = (p: string): unknown => {
+      if (p.endsWith('/sandboxes')) return { items: [sb('Running', { 'openwalnut.dev/woken': 'T' })] }
+      if (p.endsWith('/pods')) return { items: [{ metadata: { name: 'pod-a', uid: 'u1' }, status: { phase: o.ready ? 'Running' : 'Pending', conditions } }] }
+      if (p.endsWith('/persistentvolumeclaims')) return { items: [{ metadata: { name: 'home-pod-a' }, status: { phase: o.claim ?? 'Bound' } }] }
+      if (o.denied) throw new PodsError(403, 'bad_request', 'no')
+      return { items: o.events ? events : [] }
+    }
+    const kube = { get: async (p: string) => answer(p), post: async () => ({}), patch: async () => ({}), del: async () => {} } as unknown as Kube
+    const [view] = await new AgentSandboxDriver(kube, { namespace: 'tasks', spec: { volumeClaimTemplates: [{ metadata: { name: 'home' } }] } }).list()
+    expect(view.lost).toBe(lost)
   })
 
   it('opens with the invite in a secret only the pod mounts, sleeps and wakes by the mode, and closes with its disk', async () => {

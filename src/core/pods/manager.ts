@@ -208,10 +208,11 @@ export async function bringUp(b: PodBackendConfig, name: string, id: string, unt
   return true
 }
 
-/** One asleep or crashed, until Walnut is linked to it again; 'full' while no place is free, 'gone' when the cluster has none. */
-export async function wakeUp(b: PodBackendConfig, name: string, until: number, by: Asker): Promise<'up' | 'full' | 'gone'> {
+/** One asleep or crashed, until Walnut is linked to it again; 'full' while no place is free, 'gone' when the cluster has none, 'lost' when what it lists of it is of no use. */
+export async function wakeUp(b: PodBackendConfig, name: string, until: number, by: Asker): Promise<'up' | 'full' | 'gone' | 'lost'> {
   let view = await viewOf(b, name)
   if (!view) return 'gone'
+  if (view.lost) return 'lost'
   try {
     view = view.state === 'crashed' ? await podsClient(b).recover(name) : await podsClient(b).wake(name)
     forgetPolled(b.id)
@@ -221,6 +222,7 @@ export async function wakeUp(b: PodBackendConfig, name: string, until: number, b
     return 'full'
   }
   while (view?.state !== 'awake') {
+    if (view?.lost) return 'lost'
     await by.say({ state: 'waking', message: view?.message ?? 'It is starting.' })
     if (view?.state === 'failed') throw new Error(view.message ?? 'Its pod could not start')
     if (Date.now() > until) throw new Error('Its pod did not wake in time')
@@ -377,6 +379,8 @@ export function driveWake(taskId: string): Promise<void> {
     log.session.warn('pods: a pod did not wake; it is tried again', { taskId, error: message })
     await say(taskId, { state: 'wanted', message: message.slice(0, 400) })
   }).finally(() => { driving.delete(taskId) })
+    // Lost with a message waiting: made again now, not at the next pass.
+    .then(async () => { if ((await taskOf(taskId))?.pod?.wants === 'open') void driveOpen(taskId) })
   driving.set(taskId, job)
   return job
 }
@@ -389,6 +393,7 @@ async function wakeNow(taskId: string): Promise<void> {
   if (!b) throw new Error(`The ${pod.backend} pods are no longer set up`)
   const up = await wakeUp(b, pod.name, Date.now() + OPEN_DEADLINE_MS, { say: (p) => say(taskId, p), wanted: async () => true })
   if (up === 'gone') await lostPod(taskId, pod.name)
+  if (up === 'lost') await lostForGood(b, taskId, pod)
   if (up !== 'up') return
   // The model proxy's own service may need a moment after a new start.
   await waitForClaude(taskId, pod.name, Date.now() + 90_000).catch((err: unknown) => log.session.info('pods: woken, and Claude Code did not check out yet', { pod: pod.name, error: String(err) }))
@@ -560,6 +565,14 @@ async function lostPod(taskId: string, name: string): Promise<void> {
   if (copy && await hasPending(name)) await wakeForHost(name, 'a message waits, and its pod was lost')
 }
 
+/** Its cluster still lists it and says it is lost. With a copy outside, the remains go and a message makes it again; without one it says so, and nothing is deleted. */
+async function lostForGood(b: PodBackendConfig, taskId: string, pod: TaskPod, message?: string): Promise<void> {
+  if (pod.bucket) {
+    await (await import('./closing.js')).dropLostPod(b, pod.name)
+    await lostPod(taskId, pod.name)
+  } else if (pod.state !== 'failed') await say(taskId, { state: 'failed', wants: undefined, message: message ?? 'Its pod was lost, and nothing of it was kept.' })
+}
+
 /** An awake pod whose last turn is in no copy (the save failed, or this Walnut was restarted): made now, at most every 10 minutes. */
 const savedTry = new Map<string, number>()
 async function catchUpCopy(b: PodBackendConfig, pod: TaskPod): Promise<void> {
@@ -592,16 +605,7 @@ async function sweepOne(b: PodBackendConfig, was: Task, status: PodsStatus, live
     return
   }
   if (view.monthUsd !== undefined && view.monthUsd !== pod.month_usd) await say(task.id, { month_usd: view.monthUsd })
-  // Lost for good in its cluster, with a copy outside it: the remains go, and a message makes it again.
-  if (view.lost && pod.bucket) {
-    await (await import('./closing.js')).dropLostPod(b, pod.name)
-    await lostPod(task.id, pod.name)
-    return
-  }
-  if (view.lost) {
-    if (pod.state !== 'failed') await say(task.id, { state: 'failed', wants: undefined, message: view.message ?? 'Its pod was lost, and nothing of it was kept.' })
-    return
-  }
+  if (view.lost) { await lostForGood(b, task.id, pod, view.message); return }
   if (pod.wants === 'wake') { void driveWake(task.id); return }
   // It failed to open and could not be dropped then: nothing ran in it, and it holds a place.
   if (pod.state === 'failed' && !pod.ready_at) { await (await import('./closing.js')).dropUnusedPod(b, pod.name); return }

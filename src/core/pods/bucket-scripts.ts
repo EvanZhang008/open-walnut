@@ -1,8 +1,8 @@
 /**
  * The scripts on a pod for its copy outside the cluster (bucket.ts): POSIX sh, run over the pod's link.
  * The copy is two files: `talk` (the conversations) and `work` (for each repository in the task
- * directories: the commits on no remote, what is not committed, and the files git neither tracks nor
- * ignores; and the task directories' files outside any repository). Never the packages, the caches, or
+ * directories: the commits on no remote, the stashes, what is not committed, and the files git neither
+ * tracks nor ignores; and the task directories' files outside any repository). Never the packages, the caches, or
  * anything of Walnut's own data.
  *
  * A part is named only when it was packed whole and reads back whole: a full disk or a tar that failed
@@ -66,8 +66,18 @@ while IFS= read -r g; do
     if [ -n "$(git -C "$r" rev-list -n 1 HEAD --branches --not "$@" 2>/dev/null)" ]; then
       git -C "$r" bundle create -q "$o/commits.bundle" HEAD --branches --not "$@" 2>/dev/null || bad=1
     fi
+    # Newest first, as its log keeps them. A pack of their own: a bundle holds only what a branch names.
+    # One that cannot be packed is said when it is missed: it must not keep every later commit out of the copy.
+    git -C "$r" log -g --format='%H %gs' refs/stash > "$o/stashes" 2>/dev/null || true
+    if [ -s "$o/stashes" ]; then
+      { cut -d' ' -f1 "$o/stashes"; echo --not; git -C "$r" rev-parse "$@"; } \
+        | git -C "$r" -c pack.threads=1 pack-objects --revs --stdout -q > "$o/stashes.pack" 2>/dev/null || rm -f "$o/stashes.pack"
+    else rm -f "$o/stashes"; fi
     git -C "$r" diff --binary HEAD > "$o/changes.patch" 2>/dev/null || bad=1
     [ -s "$o/changes.patch" ] || rm -f "$o/changes.patch"
+    # What of it is staged, so the new checkout's index says the same.
+    [ -n "$(git -C "$r" ls-files -u)" ] || git -C "$r" diff --cached --binary HEAD > "$o/staged.patch" 2>/dev/null || bad=1
+    [ -s "$o/staged.patch" ] || rm -f "$o/staged.patch"
   else rm -f "$o/head"; fi
   git -C "$r" ls-files -o --exclude-standard -z > "$D/new" 2>/dev/null || bad=1
   if [ -s "$D/new" ]; then tar -C "$r" --null -T "$D/new" -cf "$o/new.tar" 2>/dev/null || bad=1; fi
@@ -135,7 +145,15 @@ for s in "$D/w/repos"/*/; do
     done
     git -C "$r" update-ref -d refs/walnut-saved/HEAD 2>/dev/null || true
   fi
+  if [ -f "$s/stashes" ]; then
+    tac "$s/stashes" > "$D/stashes"
+    { [ -f "$s/stashes.pack" ] && git -C "$r" index-pack --stdin < "$s/stashes.pack" >/dev/null 2>&1; } || { no 'the stashes'; : > "$D/stashes"; }
+    while read -r id m; do
+      { git -C "$r" rev-list --quiet --objects "$id" --not --all && git -C "$r" stash store -q -m "$m" "$id"; } 2>/dev/null || no "the stash \"$m\""
+    done < "$D/stashes"
+  fi
   [ ! -f "$s/changes.patch" ] || git -C "$r" apply --whitespace=nowarn "$s/changes.patch" 2>/dev/null || { cp "$s/changes.patch" "$r.uncommitted.patch"; no 'the uncommitted changes (kept beside it as a .uncommitted.patch)'; }
+  [ ! -f "$s/staged.patch" ] || git -C "$r" apply --cached --whitespace=nowarn "$s/staged.patch" 2>/dev/null || no 'which changes were staged'
   [ ! -f "$s/new.tar" ] || tar -C "$r" --skip-old-files -xf "$s/new.tar" || no 'the new files'
   n=$((n + 1))
 done
