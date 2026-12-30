@@ -90,13 +90,14 @@ describe('buttonsIn: which button a message is, or opens with', () => {
     ['exactly a label', I_DO, {}, { picked: [I_DO] }],
     ['the longest label that fits, never a shorter one with the rest as his words', I_DO, { card: true }, { picked: [I_DO] }],
     ['a label with words under it', 'Leave it\n\nBefore noon', {}, { picked: ['Leave it'], more: true }],
-    ['a label, a comma and more words, in a card answer', 'Leave it, I do it on Monday', { card: true }, { picked: ['Leave it'], more: true }],
+    ['a label and his words, as a card sends them', 'Leave it. On Monday', { card: true }, { picked: ['Leave it'], more: true }],
+    ['a typed sentence that opens with a label', 'Leave it, I do it on Monday', { card: true }, null],
     ['the same in a plain message', 'Leave it, I do it on Monday', {}, null],
     ['the label in other case, typed', 'leave it', { card: true }, null],
     ['a piece of a label', 'I do it', { card: true }, null],
     ['two labels, where several can be picked', `Leave it, ${I_DO}`, { card: true, several: true }, { picked: ['Leave it', I_DO] }],
     ['two labels and his words, where several can be picked', `Leave it, ${I_DO}. At noon`, { card: true, several: true }, { picked: ['Leave it', I_DO], more: true }],
-    ['two labels where one can be picked', `Leave it, ${I_DO}`, { card: true }, { picked: ['Leave it'], more: true }],
+    ['two labels where one can be picked', `Leave it, ${I_DO}`, { card: true }, null],
     ['nothing', '  ', {}, null],
   ])('%s', (_n, text, how, want) => {
     expect(buttonsIn(text, labels, how)).toEqual(want)
@@ -175,10 +176,9 @@ describe('a press on the task\'s own question', () => {
     }
   })
 
-  it('words he typed that start with a label are not called a press (2026-12-24)', () => {
+  it('words he typed that start with a label name no button', () => {
     const yesNo = askFormFrom('Water the south bed on Sunday?', 'yes_no')
-    const line = told(yesNo, askAnswerText(yesNo, { words: 'No, I do it myself on Monday' }))
-    expect(line).toBe('The user\'s message opens with the button "No" of the question you wrote; the words after it are their own. Its buttons: "Yes"; "No".')
+    expect(told(yesNo, askAnswerText(yesNo, { words: 'No, I do it myself on Monday' }))).toBeUndefined()
   })
 
   it('several options ticked at once are all named as buttons, none as his own words', () => {

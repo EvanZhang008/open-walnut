@@ -48,9 +48,10 @@ describe('appendTopicToTitle', () => {
       .toBe('Fork of UI cleanup · Load Test');
   });
 
-  it('returns null when the title already covers the topic (paraphrase damping)', () => {
-    expect(appendTopicToTitle('Star System Removal - fork of UI polish', 'Remove Star System')).toBeNull();
+  it('returns null when the title would stay as it is; a topic near it is the session\'s word, taken as said', () => {
+    expect(appendTopicToTitle('Shed plan \u00b7 Paint', 'Paint')).toBeNull();
     expect(appendTopicToTitle('anything', '')).toBeNull();
+    expect(appendTopicToTitle('\u82b1\u56ed\u8ba1\u5212', 'Paint')).toBe('\u82b1\u56ed\u8ba1\u5212 \u00b7 Paint');
   });
 
   it('a newer topic replaces the previous one; the title never grows past two segments', () => {
@@ -62,12 +63,6 @@ describe('appendTopicToTitle', () => {
     expect(t3).toBe('My precious title · Benchmarks');
     expect(t3.split(' · ')).toHaveLength(2);
     expect(t3.startsWith('My precious title')).toBe(true);
-  });
-
-  it('keeps the head when the previous topic already covers the new one', () => {
-    // "Audit Trail Review" shares two of three words with the sitting topic:
-    // damped, so the title does not flip-flop between paraphrases.
-    expect(appendTopicToTitle('Flexible trigger system design · Audit Trail', 'Audit Trail Review')).toBeNull();
   });
 
   it('collapses a stacking-era title (3+ segments, original LAST) to original · topic', () => {
@@ -180,10 +175,10 @@ describe('applyTitleDirective', () => {
     );
   });
 
-  it('topic: no-op when the title already covers the topic', async () => {
-    getTaskMock.mockResolvedValue({ id: 't1', title: 'Star Rating Polish - fork of UI cleanup' });
+  it('topic: no-op when it is the topic the title has', async () => {
+    getTaskMock.mockResolvedValue({ id: 't1', title: 'UI cleanup \u00b7 Star Rating' });
 
-    await applyTitleDirective('t1', 'topic: Star Rating', 'Star Rating Polish - fork of UI cleanup');
+    await applyTitleDirective('t1', 'topic: Star Rating', 'UI cleanup \u00b7 Star Rating');
 
     expect(updateTaskMock).not.toHaveBeenCalled();
   });

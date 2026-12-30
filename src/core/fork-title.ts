@@ -195,20 +195,6 @@ export function parseForkTitle(title: string): { label: string | null; sourceTit
   return { label: m[1]?.trim() || null, sourceTitle: m[2].trim() };
 }
 
-/**
- * Does `title` already cover `label`'s topic? True when at least half the
- * label's words appear in the title. Damps paraphrase flip-flops ("Star System
- * Removal" vs "Remove Star System") so a drift refresh only fires on a REAL
- * topic change, not on the model re-wording the same one.
- */
-export function titleCoversLabel(title: string, label: string): boolean {
-  const titleWords = new Set(title.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
-  const labelWords = label.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-  if (labelWords.length === 0) return true;
-  const hits = labelWords.filter((w) => titleWords.has(w)).length;
-  return hits >= Math.ceil(labelWords.length / 2);
-}
-
 /** Separator between a title's stable head and the drifted topic appended after it. */
 const TOPIC_SEP = ' · ';
 /** The legacy stacking format wrote `Newer · New · original`:
@@ -235,15 +221,16 @@ const LEGACY_STACKED_MIN_SEGMENTS = 3;
  * nothing recorded which half was auto-added, so it settles into the new shape
  * on its next drift and no sooner.
  *
- * Returns null when the topic is already covered (no change needed) — the
- * default posture is "don't touch the title".
+ * Whether the topic changed is the session's word (its report's TITLE line says `unchanged` when it
+ * did not): null only when the title would stay as it is.
  */
 export function appendTopicToTitle(title: string, label: string): string | null {
   const trimmed = (title ?? '').trim();
-  if (!label || titleCoversLabel(trimmed, label)) return null;
+  if (!label) return null;
   // Split on a middle dot bounded by whitespace or the string edge: `a·b` inside a
   // name stays whole, while a dangling `Head ·` or `· Head` yields no empty part.
   const parts = trimmed.split(/(?:^|\s)·(?:\s|$)/).map((p) => p.trim()).filter(Boolean);
   const head = parts.length >= LEGACY_STACKED_MIN_SEGMENTS ? parts[parts.length - 1] : parts[0];
-  return head ? `${head}${TOPIC_SEP}${label}` : label;
+  const next = head ? `${head}${TOPIC_SEP}${label}` : label;
+  return next === trimmed ? null : next;
 }

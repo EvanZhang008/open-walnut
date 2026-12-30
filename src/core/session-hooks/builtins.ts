@@ -961,7 +961,7 @@ export async function applyTitleDirective(taskId: string, directive: string, exp
       const { appendTopicToTitle } = await import('../fork-title.js');
       // Belt-and-braces word cap: the prompt says 1-3 words, enforce it here too.
       const label = value.split(' ').slice(0, 3).join(' ');
-      next = appendTopicToTitle(fresh.title, label); // null when already covered
+      next = appendTopicToTitle(fresh.title, label); // null when the title says it already
     } else {
       const rewritten = value.slice(0, TITLE_REWRITE_MAX_LEN).trim();
       if (rewritten && rewritten !== fresh.title) next = rewritten;
