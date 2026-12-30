@@ -1560,5 +1560,5 @@ function sentByOf(row: { role: string; text: string; injected?: boolean; agentOr
   const personText = sentBy === 'person' ? personTextOf(row.text) : undefined
   // Which app his words came from, as the hint they carried says (core/sessions/sent-from.ts).
   const sentFrom = sentBy === 'person' ? sentFromOfHints(row.hints) : undefined
-  return { sentBy, ...(personText !== undefined ? { personText } : {}), ...(sentFrom ? { sentFrom } : {}), ...(isTaskReport(row.text) ? { taskReport: true as const } : {}) }
+  return { sentBy, ...(personText !== undefined ? { personText } : {}), ...(sentFrom ? { sentFrom } : {}), ...(sentBy !== 'person' && isTaskReport(row.text) ? { taskReport: true as const } : {}) }
 }

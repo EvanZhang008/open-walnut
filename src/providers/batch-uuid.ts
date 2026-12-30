@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { lineTaken, type LineTaken } from '../core/sessions/line-taken.js';
+import { bringsReport, lineTaken, type LineTaken } from '../core/sessions/line-taken.js';
 
 /**
  * pickBatchUuid — which pre-assigned user-message uuid a DRAINED BATCH carries.
@@ -93,7 +93,7 @@ const MAX_CARRIED_LINES = 64;
 const MAX_CARRIED_SESSIONS = 256;
 
 /** `rows`: the line's rows as they go out, their words read for what the line is (core/sessions/line-taken.ts). */
-export function noteLineCarries(sessionId: string, uuid: string | undefined, rows: ReadonlyArray<{ id: string; message: string }>): void {
+export function noteLineCarries(sessionId: string, uuid: string | undefined, rows: ReadonlyArray<{ id: string; message: string; sentBy?: 'person' | 'agent' }>): void {
   if (!sessionId || !uuid || rows.length === 0) return;
   let lines = carried.get(sessionId);
   if (lines) carried.delete(sessionId);
@@ -101,7 +101,7 @@ export function noteLineCarries(sessionId: string, uuid: string | undefined, row
   carried.set(sessionId, lines);
   if (carried.size > MAX_CARRIED_SESSIONS) carried.delete(carried.keys().next().value!);
   lines.delete(uuid);
-  lines.set(uuid, lineTaken(rows.map((r) => r.id), rows.map((r) => r.message)));
+  lines.set(uuid, lineTaken(rows.map((r) => ({ id: r.id, report: bringsReport(r) }))));
   if (lines.size > MAX_CARRIED_LINES) lines.delete(lines.keys().next().value!);
 }
 

@@ -699,9 +699,8 @@ export interface SessionUserLinePayload {
   /** The queue rows the line carries (their ids are the bubbles' `queueId`): a
    *  send without a uuid of its own goes out under one derived from these. */
   rowIds?: string[];
-  /** The line holds words said in voice mode, or the report of a task whose work ended
-   *  (core/sessions/line-taken.ts): the phone's voice mode reads the answers to those. */
-  voice?: true;
+  /** The line brought the report of a task whose work ended (core/sessions/line-taken.ts): the
+   *  phone's voice mode reads the answer to it. */
   taskReport?: true;
 }
 

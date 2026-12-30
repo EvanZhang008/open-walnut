@@ -6716,9 +6716,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         if (heldFor !== undefined) log.session.info('readback: a reply was held at its turn end', { sessionId, msgId, heldFor, kept: true })
       }
     } else if (event.name === 'session:user-line') {
-      const { sessionId, uuid, rowIds, voice, taskReport } = eventData<'session:user-line'>(event)
+      const { sessionId, uuid, rowIds, taskReport } = eventData<'session:user-line'>(event)
       if (sessionId && uuid) {
-        sessionStreamBuffer.appendUserLine(sessionId, uuid, rowIds, { ...(voice ? { voice } : {}), ...(taskReport ? { taskReport } : {}) })
+        sessionStreamBuffer.appendUserLine(sessionId, uuid, rowIds, taskReport)
         sendStreamEvent(sessionId, event.name, event.data)
       }
     } else if (event.name === 'session:background-tasks') {

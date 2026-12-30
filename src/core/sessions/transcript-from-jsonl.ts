@@ -476,7 +476,7 @@ function userRow(text: string, timestamp: string, agentOrigin = false): Transcri
     role: 'user', text: clipTranscriptText(shown, 'live'), timestamp, sentBy,
     ...(personText !== undefined ? { personText: clipTranscriptText(personText, 'live') } : {}),
     ...(sentFrom ? { sentFrom } : {}),
-    ...(isTaskReport(shown) ? { taskReport: true as const } : {}),
+    ...(sentBy !== 'person' && isTaskReport(shown) ? { taskReport: true as const } : {}),
     ...(items.length ? { added: items.map((i) => ({ ...i, text: clipTranscriptText(i.text, 'live') })) } : {}),
     ...(textWithoutContext !== undefined ? { textWithoutContext: clipTranscriptText(textWithoutContext.trim(), 'live') } : {}),
   }

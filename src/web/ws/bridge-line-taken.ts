@@ -2,50 +2,56 @@
  * `line-taken` on the companion, for a session it streams from its host's raw output (bridge-registry.ts
  * forwardJsonlLine): which message the model has from here on (core/sessions/line-taken.ts).
  *
- *   marker of a delivery (`walnut-injected`: the row's id and its words) ──▶ waits
- *   the CLI's word on a line's uuid (`command_lifecycle` queued)          ──▶ the markers that wait are that line's
- *   `started`                                                             ──▶ the frame, and they are forgotten
+ *   marker of a delivery (`walnut-injected`: one message, its id) ──▶ waits, as its id and one flag
+ *   the CLI's word on a line's uuid (`command_lifecycle`)         ──▶ the markers in a row whose ids make that uuid
+ *   `started`                                                     ──▶ the frame, and they are forgotten
  *
- * The markers come from the host's delivery, in front of the CLI's word on the line they went out in, and hold no
- * uuid. A CLI that names no line says nothing here: the phone then reads whose turn it was from the transcript.
+ * A marker holds no uuid, and one can wait for a line the CLI never names. But a line's uuid is made from the ids
+ * of the messages in it (providers/batch-uuid.ts lineUuidFor), so which markers are whose is computed, never told
+ * from their order. A line that matches none (a question's own uuid, a line of the CLI's own, a message sent again
+ * in another batch) says nothing here: the phone then goes by the transcript's rows.
  */
-import { lineTaken, type LineTaken } from '../../core/sessions/line-taken.js';
+import { bringsReport, lineTaken, type LineTaken } from '../../core/sessions/line-taken.js';
+import { lineUuidFor } from '../../providers/batch-uuid.js';
 
-interface Marker { id: string; text: string }
-interface Waiting { markers: Marker[]; lines: Map<string, Marker[]> }
+interface Marker { id: string; report: boolean }
 
-/** Bounds: a host's output is long, and a line whose start never comes must not pin memory. */
+/** Bounds: a host's output is long, and a marker whose line never comes must not pin memory. */
 const MAX_SESSIONS = 500;
-const MAX_LINES = 32;
-const waiting = new Map<string, Waiting>();
+const MAX_MARKERS = 16;
+const waiting = new Map<string, Marker[]>();
 
-function of(sessionId: string): Waiting {
-  const w = waiting.get(sessionId) ?? { markers: [], lines: new Map<string, Marker[]>() };
+function keep(sessionId: string, markers: Marker[]): void {
   waiting.delete(sessionId);
-  waiting.set(sessionId, w);
+  if (markers.length) waiting.set(sessionId, markers.slice(-MAX_MARKERS));
   if (waiting.size > MAX_SESSIONS) waiting.delete(waiting.keys().next().value as string);
-  return w;
 }
 
 /** Reads one parsed line of the output; the frame to send when a line of the person's or Walnut's was taken. */
 export function bridgeLineTaken(sessionId: string, line: Record<string, unknown>): LineTaken | null {
   if (line.type === 'user' && line.subtype === 'walnut-injected') {
-    const text = (line.message as { content?: unknown } | undefined)?.content;
-    if (typeof line.walnutMessageId !== 'string' || typeof text !== 'string') return null;
-    const w = of(sessionId);
-    w.markers = [...w.markers, { id: line.walnutMessageId, text }].slice(-MAX_LINES);
+    const id = line.walnutMessageId;
+    const message = (line.message as { content?: unknown } | undefined)?.content;
+    if (typeof id !== 'string' || typeof message !== 'string') return null;
+    // Delivered again: its last marker is the one that ran.
+    const before = (waiting.get(sessionId) ?? []).filter((m) => m.id !== id);
+    keep(sessionId, [...before, { id, report: bringsReport({ message }) }]);
     return null;
   }
-  const uuid = line.type === 'command_lifecycle' ? line.command_uuid : undefined;
-  if (typeof uuid !== 'string') return null;
-  const w = of(sessionId);
-  if (w.markers.length && !w.lines.has(uuid) && (line.state === 'queued' || line.state === 'started')) {
-    w.lines.set(uuid, w.markers);
-    w.markers = [];
-    if (w.lines.size > MAX_LINES) w.lines.delete(w.lines.keys().next().value as string);
+  if (line.type !== 'command_lifecycle' || line.state !== 'started' || typeof line.command_uuid !== 'string') return null;
+  const markers = waiting.get(sessionId) ?? [];
+  for (let from = 0; from < markers.length; from++) {
+    for (let to = from + 1; to <= markers.length; to++) {
+      const its = markers.slice(from, to);
+      if (lineUuidFor(its) !== line.command_uuid) continue;
+      keep(sessionId, [...markers.slice(0, from), ...markers.slice(to)]);
+      return lineTaken(its);
+    }
   }
-  if (line.state === 'queued') return null;
-  const taken = w.lines.get(uuid);
-  w.lines.delete(uuid);
-  return line.state === 'started' && taken ? lineTaken(taken.map((m) => m.id), taken.map((m) => m.text)) : null;
+  return null;
+}
+
+/** Tests: what is held for a session, so its size and content can be read. */
+export function waitingMarkersForTesting(sessionId: string): readonly Marker[] {
+  return waiting.get(sessionId) ?? [];
 }

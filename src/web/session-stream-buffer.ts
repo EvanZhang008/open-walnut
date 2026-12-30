@@ -100,8 +100,7 @@ export interface StreamingUserLineBlock {
   uuid: string
   /** The queue rows the line carries (a bubble's `queueId`). */
   rowIds?: string[]
-  /** What the line is, for a phone that attaches in the middle of its turn (core/sessions/line-taken.ts). */
-  voice?: true
+  /** The line brought a task's report, for a phone that attaches in the middle of its turn (core/sessions/line-taken.ts). */
   taskReport?: true
 }
 
@@ -381,13 +380,13 @@ class SessionStreamBuffer {
   /** Claude Code took a user line here. Main-lane data: a line taken as a NEW turn
    *  opens that turn (lifecycle `started` lands before its init), so a finished
    *  turn's blocks go first. Once per uuid in the held blocks. */
-  appendUserLine(sessionId: string, uuid: string, rowIds?: string[], says: { voice?: true; taskReport?: true } = {}): void {
+  appendUserLine(sessionId: string, uuid: string, rowIds?: string[], taskReport?: true): void {
     const entry = this.getOrCreate(sessionId)
     this.resetIfTurnEnded(entry, sessionId)
     if (entry.blocks.some((b) => b.type === 'user_line' && b.uuid === uuid)) return
     this.carryPendingMarkup(entry)
     this.touch(entry)
-    entry.blocks.push(born({ type: 'user_line', uuid, ...(rowIds?.length ? { rowIds } : {}), ...says }))
+    entry.blocks.push(born({ type: 'user_line', uuid, ...(rowIds?.length ? { rowIds } : {}), ...(taskReport ? { taskReport } : {}) }))
   }
 
   appendToolResult(sessionId: string, toolUseId: string, result: string): void {
