@@ -1,13 +1,14 @@
 /**
- * One sender, one letter per question: a sender that repeats a decision letter or a reply within
- * a short window must not make the reader handle the same thing twice.
+ * One send, one letter: a letter or a reply sent twice within seconds must not make the reader handle
+ * the same thing twice; the same subject or the same short words later are a new letter, a new answer.
  * The pure rules of core/human-inbox/duplicate-letter.ts. Non-ASCII subjects are test data
  * (escaped): a CJK question with Latin names in it.
  */
 import { describe, expect, it } from 'vitest';
 import {
-  DUPLICATE_WINDOW_MS, findDuplicateLetter, findDuplicateReply, findOpenAsks, normalizeText, openAskHint, resendReasonOf, senderKey,
+  findDuplicateLetter, findDuplicateReply, findOpenAsks, normalizeText, openAskHint, resendReasonOf, senderKey,
 } from '../../src/core/human-inbox/duplicate-letter.js';
+import { RETRY_WINDOW_MS } from '../../src/core/send-retry.js';
 import type { LetterRecord, LetterSender } from '../../src/core/human-inbox/types.js';
 
 // "Library CSV: delete 6 idle label groups?" and a rewording; "Alice cannot open Bob's seed list, grant access?".
@@ -36,18 +37,21 @@ describe('duplicate letters: the pure rules', () => {
     expect(senderKey({ sessionId: 'external', host: 'local', pluginId: 'mail', taskId: 't-x' })).toBeNull();
   });
 
-  it('the same subject from the same sender inside the window is a duplicate; outside it, or from another sender, is not', () => {
-    const first = letter({ createdAt: NOW - 40_000 });
+  it('the very letter again within seconds is one send; other words, later, or another sender are another letter', () => {
+    const first = letter({ createdAt: NOW - 4_000 });
     const second = letter({ createdAt: NOW - 1_000 });
-    expect(findDuplicateLetter({ subject: `${DELETE} `, sender: LEAD }, [first, second], NOW)?.id).toBe(second.id);
-    // Answered or archived, it is still the same letter a minute ago.
-    expect(findDuplicateLetter({ subject: DELETE, sender: LEAD }, [letter({ archived: true })], NOW)).not.toBeNull();
-    expect(findDuplicateLetter({ subject: DELETE, sender: LEAD }, [letter({ createdAt: NOW - DUPLICATE_WINDOW_MS - 1 })], NOW)).toBeNull();
-    expect(findDuplicateLetter({ subject: DELETE, sender: { ...LEAD, taskId: 't-main', sessionId: 's-main' } }, [first], NOW)).toBeNull();
-    expect(findDuplicateLetter({ subject: ACCESS, sender: LEAD }, [first], NOW)).toBeNull();
-    // Only an exact repeat is refused: whether a rewording asks the same is its sender's to say.
-    expect(findDuplicateLetter({ subject: DELETE_REWORDED, sender: LEAD }, [first], NOW)).toBeNull();
-    expect(findDuplicateLetter({ subject: DELETE, sender: { sessionId: 'external', host: 'local' } }, [letter({ sender: { sessionId: 'external', host: 'local' } })], NOW)).toBeNull();
+    const again = (over: Partial<LetterRecord> = {}) => letter({ createdAt: NOW, ...over });
+    expect(findDuplicateLetter(again(), [first, second], NOW)?.id).toBe(second.id);
+    // Answered or archived, it is still the same letter seconds ago.
+    expect(findDuplicateLetter(again(), [letter({ createdAt: NOW - 1_000, archived: true })], NOW)).not.toBeNull();
+    expect(findDuplicateLetter(again(), [letter({ createdAt: NOW - RETRY_WINDOW_MS - 1 })], NOW)).toBeNull();
+    expect(findDuplicateLetter(again({ sender: { ...LEAD, taskId: 't-main', sessionId: 's-main' } }), [first], NOW)).toBeNull();
+    // Two machines that ask the same thing under one subject are two letters.
+    expect(findDuplicateLetter(again({ textPreview: 'On the laptop.' }), [letter({ createdAt: NOW - 1_000, textPreview: 'On home-pc.' })], NOW)).toBeNull();
+    expect(findDuplicateLetter(again({ bodyBytes: 900 }), [letter({ createdAt: NOW - 1_000, bodyBytes: 901 })], NOW)).toBeNull();
+    for (const subject of [ACCESS, DELETE_REWORDED, `${DELETE}.`]) expect(findDuplicateLetter(again({ subject }), [first], NOW)).toBeNull();
+    const outside = { sender: { sessionId: 'external', host: 'local' } };
+    expect(findDuplicateLetter(again(outside), [letter({ createdAt: NOW - 1_000, ...outside })], NOW)).toBeNull();
   });
 
   it('the sender\'s unanswered decision letters are found, whatever they ask, newest first; an answered, settled or archived one is not', () => {
@@ -64,14 +68,15 @@ describe('duplicate letters: the pure rules', () => {
     }
   });
 
-  it('a reply repeating the latest agent turn inside the window is a duplicate', () => {
-    const l = letter({ thread: [{ from: 'agent', text: 'Deleted 6 groups. Nothing else changed.', at: NOW - 20_000 }] });
-    expect(findDuplicateReply(l, 'Deleted 6 groups. Nothing else changed', NOW)).not.toBeNull();
-    // Nearly the same words may carry other news: only the very words are one reply.
-    expect(findDuplicateReply(l, 'Deleted 7 groups. Nothing else changed.', NOW)).toBeNull();
-    expect(findDuplicateReply({ thread: [...l.thread, { from: 'human', text: 'ok', at: NOW - 5_000 }] }, 'Deleted 6 groups. Nothing else changed.', NOW)).not.toBeNull();
-    expect(findDuplicateReply(l, 'Deleted 6 groups. Nothing else changed.', NOW + DUPLICATE_WINDOW_MS)).toBeNull();
-    expect(findDuplicateReply(letter(), 'anything', NOW)).toBeNull();
+  it('a reply sent twice within seconds is one; the same words later, or after his own, are a new answer', () => {
+    const said = { from: 'agent' as const, text: 'Done.', at: NOW - 2_000 };
+    const l = letter({ thread: [said] });
+    expect(findDuplicateReply(l, { text: 'Done.' }, NOW)).toEqual({ at: said.at, text: 'Done.' });
+    expect(findDuplicateReply(l, { text: 'Done' }, NOW)).toBeNull();
+    expect(findDuplicateReply(l, { text: 'Done.', bodyBytes: 40 }, NOW)).toBeNull();
+    expect(findDuplicateReply({ thread: [said, { from: 'human', text: 'And the shed?', at: NOW - 1_000 }] }, { text: 'Done.' }, NOW)).toBeNull();
+    expect(findDuplicateReply(l, { text: 'Done.' }, NOW + RETRY_WINDOW_MS)).toBeNull();
+    expect(findDuplicateReply(letter(), { text: 'anything' }, NOW)).toBeNull();
   });
 
   it('a resend reason counts from ten characters, either spelling', () => {

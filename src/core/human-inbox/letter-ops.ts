@@ -26,7 +26,7 @@ import { admitSnoozedLetter } from './snooze-letter.js';
 import type { BoxRef } from '../org/box-ref.js';
 import { DECISION_ACK_NEXT, isDecisionAck } from '../org/decision-ack.js';
 import {
-  duplicateLetterMessage, findDuplicateLetter, findOpenAsks, openAskHint, resendReasonOf, senderKey, type OpenAskHint,
+  findOpenAsks, openAskHint, resendReasonOf, senderKey, type OpenAskHint,
 } from './duplicate-letter.js';
 import { truncatePreview } from './preview.js';
 import { joinedInstruction } from './joined-letter.js';
@@ -223,18 +223,11 @@ export async function sendLetterAsCallerOnce(
   // it was written while the server was away and the host holds no snooze check.
   if (!opts.opKey && input.userAsked !== true && input.user_asked !== true) input = await admitSnoozedLetter(input, sender);
   else { const { snoozeReason: _a, snooze_reason: _b, ...rest } = input; input = rest; }
-  // One sender, one letter per question (duplicate-letter.ts): the same subject again inside the
-  // window is refused, here and again under the store's lock; a decision letter of the sender still
-  // unanswered is named in the answer to the next one. A host's journal op is never refused on the way in.
+  // One send, one letter (duplicate-letter.ts): the very letter again within seconds is refused under
+  // the store's lock; a decision letter of the sender still unanswered is named in the answer to the
+  // next one. A host's journal op is never refused on the way in.
   const guarded = !opts.opKey && !resendReason && senderKey(sender) !== null;
   const subject = truncatePreview(String(input.subject ?? '').trim(), 200);
-  const refuseIfDuplicate = async (): Promise<void> => {
-    const now = Date.now();
-    const dup = findDuplicateLetter({ subject, sender }, await lettersOfSender(sender), now);
-    if (!dup) return;
-    log.notif.info('human-inbox: duplicate letter refused', { taskId: sender.taskId, senderSessionId: sender.sessionId, firstLetterId: dup.id });
-    throw new LetterError(duplicateLetterMessage(dup, now), 'duplicate_letter', 409);
-  };
   // A decision a task above, below or in its team already asks the user is not asked twice
   // (same-ask.ts): refused with that ask named, unless same_ask_reason says it is another decision.
   const sameAskInput = { same_ask_reason: input.same_ask_reason ?? input.sameAskReason };
@@ -261,9 +254,8 @@ export async function sendLetterAsCallerOnce(
     const open = findOpenAsks(sender, await lettersOfSender(sender));
     if (open.length) openAsk = openAskHint(open);
   }
-  // The duplicate itself is refused where the letter would be written: in the away thread a
-  // same-subject update folds into the thread instead (away-thread.ts), and the store checks
-  // again under its lock (refuseDuplicate) so concurrent sends make one letter.
+  // Refused where the letter would be written (refuseDuplicate, under the store's lock), so concurrent
+  // sends make one letter; in the away thread an update folds in instead (away-thread.ts).
   if (guarded) opts = { ...opts, refuseDuplicate: true };
   else if (resendReason && !opts.opKey) log.notif.info('human-inbox: letter resent on purpose', { taskId: sender.taskId, senderSessionId: sender.sessionId, reason: resendReason });
   const hinted = <T extends object>(out: T): T & { openAsk?: OpenAskHint } => ({ ...out, ...(openAsk ? { openAsk } : {}) });
@@ -278,7 +270,7 @@ export async function sendLetterAsCallerOnce(
   if (!opts.opKey && !credentialAsk) {
     const { sendAway } = await import('./away-thread.js');
     const sent = await sendAway(input, sender, async (away) => (await sendLetterOnce({ ...input, sender }, { ...opts, ...away })).letter,
-      Date.now(), guarded ? { refuseDuplicate: refuseIfDuplicate } : {});
+      Date.now(), guarded);
     if (sent) return hinted({ letter: sent.letter, duplicate: false, ...(sent.addedToThread ? { addedToThread: true } : {}) });
   }
   const { guardTriageLetter } = await import('./triage-quota.js');

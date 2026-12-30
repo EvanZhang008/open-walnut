@@ -1,25 +1,24 @@
 /**
- * One sender, one letter per question.
+ * One send, one letter.
  *
  * A session can send the same letter, or post the same thread reply, more than once in quick
  * succession, and every copy notifies the phone. So, for a session's letter (a sender task or
- * session, never an external or a plugin sender):
- *  - a second letter with the same subject inside DUPLICATE_WINDOW_MS is refused (409
- *    `duplicate_letter`) with the first one named, unless `resend_reason` says why it goes again.
- *    The store checks again under its write lock, so two sends at once cannot both pass;
+ * session, never an external or a plugin sender) that carries no id of its own (a host's journal op
+ * has one, `createdByOp`):
+ *  - the very letter again within seconds is one send tried twice (core/send-retry.ts) and is refused (409
+ *    `duplicate_letter`) with the first one named, unless `resend_reason` says why it goes again. The
+ *    store checks under its write lock, so two sends at once cannot both pass. The same subject with
+ *    other words, or later, is another letter: each host's "Sign in needed" reaches him;
  *  - a decision letter sent while another of the sender's is unanswered goes out with a hint naming
- *    that one. Whether both ask one thing is the sender's to say: a likeness of the two subjects
- *    cannot decide it, since it misreads both ways (the same holds for two replies);
- *  - a thread reply word for word the sender's latest one there, inside the window, is refused (409
+ *    that one: whether both ask one thing is the sender's to say;
+ *  - a thread reply with the bytes of the sender's latest one there, seconds later, is refused (409
  *    `duplicate_reply`). Only the route and the relay ask for that check: Walnut's own folds into a
  *    thread (away-thread.ts) are not a session repeating itself.
  * Pure functions; the callers read the store.
  */
 import type { LetterRecord, LetterSender } from './letter-types.js';
+import { isRetryOf } from '../send-retry.js';
 import { awaitsUserDecision } from './open-decision.js';
-
-/** A repeat inside this window is a duplicate, not a new question. */
-export const DUPLICATE_WINDOW_MS = 10 * 60_000;
 
 /** Who sent it, for this check: its task, else its session; null for external and plugin senders. */
 export function senderKey(sender: Pick<LetterSender, 'sessionId' | 'taskId' | 'pluginId'> | undefined): string | null {
@@ -34,22 +33,20 @@ export function normalizeText(value: unknown): string {
   return String(value ?? '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim().replace(/[\s\p{P}\p{S}]+$/u, '');
 }
 
-/** The sender's letter with the same subject sent inside the window, newest first, or null. */
-export function findDuplicateLetter(
-  input: { subject: string; sender: LetterSender },
-  letters: readonly LetterRecord[],
-  nowMs: number,
-): LetterRecord | null {
+/** What tells one letter from another here: its subject, its kind, its first words and its body's size. */
+type LetterWords = Pick<LetterRecord, 'subject' | 'type' | 'textPreview' | 'bodyBytes' | 'sender'>;
+const bytesOf = (l: LetterWords): string => JSON.stringify([l.subject, l.type, l.textPreview, l.bodyBytes]);
+
+/** The letter of the same sender that `input` is a second try of, newest first, or null. */
+export function findDuplicateLetter(input: LetterWords, letters: readonly LetterRecord[], nowMs: number): LetterRecord | null {
   const key = senderKey(input.sender);
   if (!key) return null;
-  const subject = normalizeText(input.subject);
-  if (!subject) return null;
+  const again = { text: bytesOf(input), at: nowMs };
   let hit: LetterRecord | null = null;
   for (const l of letters) {
-    if (senderKey(l.sender) !== key || nowMs - l.createdAt > DUPLICATE_WINDOW_MS) continue;
+    if (senderKey(l.sender) !== key || !isRetryOf(again, { text: bytesOf(l), at: l.createdAt })) continue;
     // A letter its sender withdrew, or one settled as needed no more, may be sent again.
     if (l.settled || l.answered?.actionId === 'withdrawn') continue;
-    if (normalizeText(l.subject) !== subject) continue;
     if (!hit || l.createdAt > hit.createdAt) hit = l;
   }
   return hit;
@@ -61,15 +58,16 @@ export function findOpenAsks(sender: LetterSender, letters: readonly LetterRecor
   return key ? letters.filter((l) => senderKey(l.sender) === key && awaitsUserDecision(l)).sort((a, b) => b.createdAt - a.createdAt) : [];
 }
 
-/** The letter's latest agent turn when `text` repeats it inside the window, or null. */
+/** The thread's last turn when it is an agent's and this one is a second try of it, or null. */
 export function findDuplicateReply(
   letter: Pick<LetterRecord, 'thread'>,
-  text: string,
+  reply: { text: string; bodyBytes?: number },
   nowMs: number,
 ): { at: number; text: string } | null {
-  const last = [...letter.thread].reverse().find((t) => t.from === 'agent');
-  if (!last || nowMs - last.at > DUPLICATE_WINDOW_MS || !normalizeText(text)) return null;
-  return normalizeText(text) === normalizeText(last.text) ? { at: last.at, text: last.text } : null;
+  // His words came in between: whatever the reply says, it answers them.
+  const last = letter.thread.at(-1);
+  if (last?.from !== 'agent' || last.bodyBytes !== reply.bodyBytes) return null;
+  return isRetryOf({ text: reply.text, at: nowMs }, last) ? { at: last.at, text: last.text } : null;
 }
 
 /** The resend reason as given (one line), or '' when absent. */
@@ -83,7 +81,7 @@ const ago = (ms: number) => (ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))
 /** The refusal's words: which letter, and what to do instead. */
 export function duplicateLetterMessage(first: Pick<LetterRecord, 'id' | 'subject' | 'createdAt' | 'answered'>, nowMs: number): string {
   return `Not sent: this task sent the user the letter "${first.subject}" (${first.id}) ${ago(nowMs - first.createdAt)} ago, `
-    + 'with the same subject, and every letter buzzes their phone. '
+    + 'with the same words, and every letter buzzes their phone. '
     + (first.answered
       ? 'The user already answered it: read the answer (human_inbox_get) and go on. '
       : `To add to it, reply in its thread (human_inbox_reply with letter "${first.id}"); otherwise wait for the answer. `)

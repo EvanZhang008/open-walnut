@@ -1,11 +1,10 @@
 /**
- * One sender, one letter per question, against a real server: a session that retries or sends in
- * parallel must not make the user answer the same question, or read the same thread reply, more
- * than once. human_inbox_send refuses a session's repeat of a subject
- * inside the window (409 duplicate_letter), sends at once included; a letter asking what the
- * sender's open decision letter asks goes out with that letter named; human_inbox_reply refuses
- * the sender's latest reply posted again (409 duplicate_reply). External senders, plugins and
- * Walnut's own folds into a thread are never refused.
+ * One send, one letter, against a real server: a session that retries or sends in parallel must not make
+ * the user answer the same letter, or read the same thread reply, twice. human_inbox_send refuses the very
+ * letter again within seconds (409 duplicate_letter), sends at once included; other words under its subject,
+ * or the same letter later, go, a decision letter with the sender's open one named; human_inbox_reply
+ * refuses a reply posted twice (409 duplicate_reply). External senders, plugins and Walnut's own folds into
+ * a thread are never refused.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import fs from 'node:fs/promises';
@@ -19,7 +18,7 @@ import { addTask } from '../../src/core/task-manager.js';
 import { createSessionRecord } from '../../src/core/session-tracker.js';
 import { executeOp } from '../../src/ops/index.js';
 import { handleHumanInboxRelayAction } from '../../src/core/human-inbox/relay.js';
-import { DUPLICATE_WINDOW_MS } from '../../src/core/human-inbox/duplicate-letter.js';
+import { RETRY_WINDOW_MS } from '../../src/core/send-retry.js';
 
 // Two different questions in mixed script: "Shelf labels: delete 6 idle label groups?" and
 // "Bob cannot open Alice's seed list, grant access?".
@@ -60,13 +59,12 @@ beforeAll(async () => {
 afterAll(async () => { await stopServer(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }); });
 
 describe('duplicate letters from one sender', () => {
-  it('the same subject again is refused with the first letter named; another subject goes', async () => {
+  it('the very letter again is refused with the first one named; other words under its subject go', async () => {
     const { taskId, sid } = await sessionTask('Shelf label cleanup');
     const first = await run('human_inbox_send', decision(DELETE), sid);
     expect(first.letterId).toMatch(/^lt-/);
     expect(first.openAsk).toBeUndefined();
-    // Trailing punctuation and case do not make it a new question.
-    await expect(run('human_inbox_send', decision(`${DELETE.slice(0, -1)} `), sid)).rejects.toThrow(new RegExp(`duplicate_letter[\\s\\S]*${first.letterId}[\\s\\S]*human_inbox_reply`));
+    await expect(run('human_inbox_send', decision(DELETE), sid)).rejects.toThrow(new RegExp(`duplicate_letter[\\s\\S]*${first.letterId}[\\s\\S]*human_inbox_reply`));
     const res = await post('/human-inbox', decision(DELETE), sid);
     expect(res.status).toBe(409);
     const body = await res.json() as { error?: { code?: string; message?: string } };
@@ -75,7 +73,8 @@ describe('duplicate letters from one sender', () => {
     // The cloud relay meets the same rule.
     await expect(handleHumanInboxRelayAction('send', { ...decision(DELETE), callerSid: sid })).rejects.toMatchObject({ status: 409, code: 'duplicate_letter' });
     expect(await run('human_inbox_send', decision(ACCESS), sid)).toMatchObject({ letterId: expect.stringMatching(/^lt-/) });
-    expect((await fromTask(taskId)).map((l) => l.subject).sort()).toEqual([ACCESS, DELETE].sort());
+    expect(await run('human_inbox_send', decision(DELETE, { markdown: 'The same question for the other shelf.' }), sid)).toMatchObject({ letterId: expect.stringMatching(/^lt-/) });
+    expect((await fromTask(taskId)).map((l) => l.subject).sort()).toEqual([ACCESS, DELETE, DELETE].sort());
   });
 
   it('a letter its sender withdrew may be sent again at once', async () => {
@@ -109,7 +108,7 @@ describe('duplicate letters from one sender', () => {
   it('a decision letter sent while another waits goes, naming that one; an info or review letter names none', async () => {
     const { taskId, sid } = await sessionTask('Old ask');
     const sender = { sessionId: sid, taskId, host: 'local' };
-    const old = await sendLetter({ ...decision(DELETE), sender } as never, { createdAt: Date.now() - DUPLICATE_WINDOW_MS - 60_000 });
+    const old = await sendLetter({ ...decision(DELETE), sender } as never, { createdAt: Date.now() - RETRY_WINDOW_MS - 60_000 });
     const again = await run('human_inbox_send', decision(DELETE), sid);
     expect(again.letterId).not.toBe(old.id);
     expect(again.openAsk).toMatchObject({ letterId: old.id, subject: DELETE });
@@ -123,7 +122,7 @@ describe('duplicate letters from one sender', () => {
     expect((relayed as { openAsk?: unknown }).openAsk).toBeUndefined();
     // Once the user answered it, nothing is named.
     const done = await sessionTask('Answered ask');
-    const answered = await sendLetter({ ...decision('Water the beds tonight?'), sender: { sessionId: done.sid, taskId: done.taskId, host: 'local' } } as never, { createdAt: Date.now() - DUPLICATE_WINDOW_MS - 60_000 });
+    const answered = await sendLetter({ ...decision('Water the beds tonight?'), sender: { sessionId: done.sid, taskId: done.taskId, host: 'local' } } as never, { createdAt: Date.now() - RETRY_WINDOW_MS - 60_000 });
     expect((await post(`/human-inbox/${answered.id}/answer`, { actionId: 'yes' })).status).toBeLessThan(300);
     expect((await run('human_inbox_send', decision('Water the beds tonight?'), done.sid)).openAsk).toBeUndefined();
   });
@@ -145,7 +144,7 @@ describe('duplicate letters from one sender', () => {
     const { letterId } = await run('human_inbox_send', decision('Empty the returns box?'), sid);
     const text = 'Emptied the box. It fills again on the next round.';
     await run('human_inbox_reply', { letter: letterId, text }, sid);
-    await expect(run('human_inbox_reply', { letter: letterId, text: `${text} ` }, sid)).rejects.toThrow(/duplicate_reply/);
+    await expect(run('human_inbox_reply', { letter: letterId, text }, sid)).rejects.toThrow(/duplicate_reply/);
     const res = await post(`/human-inbox/${letterId}/reply`, { text }, sid);
     expect(res.status).toBe(409);
     expect((await res.json() as { error?: { code?: string } }).error?.code).toBe('duplicate_reply');

@@ -606,9 +606,8 @@ export interface SendLetterOptions {
   /** No phone push for it (away-thread.ts: the absence already buzzed, still unread; battery-alert.ts: it notifies itself). */
   quiet?: boolean;
   /**
-   * A session's send (letter-ops.ts): the sender's letter with the same subject inside the window
-   * is refused, checked under the write lock so two sends at once cannot both pass
-   * (duplicate-letter.ts). Never with `opKey`: a journal replay is never refused.
+   * A session's send (letter-ops.ts): a second try of the letter it just sent is refused, checked
+   * under the write lock so two sends at once cannot both pass (duplicate-letter.ts). Never with `opKey`: a journal replay is never refused.
    */
   refuseDuplicate?: boolean;
 }
@@ -1026,7 +1025,10 @@ export async function sendLetterOnce(
       if (opts.refuseDuplicate && !opKey) {
         const now = Date.now();
         const dup = findDuplicateLetter(record, store.letters, now);
-        if (dup) throw new LetterError(duplicateLetterMessage(dup, now), 'duplicate_letter', 409);
+        if (dup) {
+          log.notif.info('human-inbox: duplicate letter refused', { taskId: record.sender.taskId, senderSessionId: record.sender.sessionId, firstLetterId: dup.id });
+          throw new LetterError(duplicateLetterMessage(dup, now), 'duplicate_letter', 409);
+        }
       }
       store.letters.push(record);
     }));
@@ -1276,8 +1278,8 @@ function setArchivedFlag(letter: LetterRecord, archived: boolean, reason?: Lette
  * out of the archive, the way a new mail in a thread returns it to an inbox.
  */
 /**
- * `refuseDuplicate`: a session's reply through the route or the relay; the same words as its
- * latest turn there, inside the window, are refused under the lock (duplicate-letter.ts).
+ * `refuseDuplicate`: a session's reply through the route or the relay; a second try of its
+ * latest turn there is refused under the lock (duplicate-letter.ts).
  */
 /**
  * `sender`: who wrote the turn, as the CALLER stamped it from a trusted source (the request's
@@ -1336,7 +1338,7 @@ export async function agentReply(id: string, input: AgentReplyInput, opts: { qui
     catch (error) { throw invalid(errMsg(error)); }
     if (opts.refuseDuplicate) {
       const now = Date.now();
-      const dup = findDuplicateReply(letter, boundThreadText(text), now);
+      const dup = findDuplicateReply(letter, { text: boundThreadText(text), ...(richSource !== null ? { bodyBytes: richSource.bytes } : {}) }, now);
       if (dup) throw new LetterError(duplicateReplyMessage(letter.id, dup.at, now), 'duplicate_reply', 409);
     }
     const entry: ThreadEntry = {

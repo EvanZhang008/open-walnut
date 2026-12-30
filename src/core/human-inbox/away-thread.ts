@@ -91,15 +91,15 @@ export function oneSendPerNode<T>(key: string, fn: () => Promise<T>): Promise<T>
 /**
  * Send `input` the away way when its sender is Main or a lead the user is away from; null = send it
  * as usual. `sendNew` sends a new letter with the given options (the store's sendLetterOnce).
- * `guard.refuseDuplicate` (a session's send, duplicate-letter.ts) runs again inside the node's
- * queue, and a folded update repeating the thread's latest turn is refused, never sent as a letter.
+ * `refuseDuplicate`: a session's send (duplicate-letter.ts). A folded update that is a second try of the
+ * thread's latest turn is refused, never sent as a letter; a new letter is checked by the store.
  */
 export async function sendAway(
   input: SendInput,
   sender: LetterSender,
   sendNew: (opts: { awayThread: AwayThreadMark; quiet: boolean }) => Promise<LetterRecord>,
   now = Date.now(),
-  guard: { refuseDuplicate?: () => Promise<void> } = {},
+  refuseDuplicate = false,
 ): Promise<AwaySendResult | null> {
   const taskId = sender.taskId;
   if (!taskId) return null;
@@ -118,9 +118,6 @@ export async function sendAway(
     const threadBuzzAt = lastThreadBuzz((await readThreads(taskId).catch(() => ({ threads: [] }))).threads, state.lastSeenAt);
     const plan = planAwaySend(input, { taskId, since: state.lastSeenAt }, sender.sessionId, await store.awayLettersOf(taskId), now, threadBuzzAt);
     if (!plan) return null;
-    // A new letter repeating one just sent is refused; an update folds into the thread (a turn
-    // repeating the thread's latest is refused below).
-    if (plan.kind !== 'fold') await guard.refuseDuplicate?.();
     const { log } = await import('../../logging/index.js');
     if (plan.kind === 'fold') {
       const ref = input.htmlRef ?? input.html_ref;
@@ -129,7 +126,7 @@ export async function sendAway(
           text: foldedTurnText(input),
           ...(typeof input.markdown === 'string' && input.markdown ? { markdown: input.markdown }
             : typeof input.html === 'string' && input.html ? { html: input.html } : ref ? { htmlRef: ref } : {}),
-        }, { quiet: !plan.into.read, taskRefs: input.taskRefs ?? input.task_refs, refuseDuplicate: !!guard.refuseDuplicate, sender });
+        }, { quiet: !plan.into.read, taskRefs: input.taskRefs ?? input.task_refs, refuseDuplicate, sender });
         log.notif.info('human-inbox: an away update joined its thread', { letterId: letter.id, taskId, quiet: !plan.into.read });
         return { letter, addedToThread: true };
       } catch (err) {

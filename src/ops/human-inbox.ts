@@ -101,7 +101,7 @@ defineOp({
     + 'From a task that keeps Threads, Walnut files an info or completion letter as an update of its thread (the one `thread` names, else the open one titled with that very subject, else a new one), with no letter and no buzz, unless user_asked or pin. '
     + 'A letter from or about a snoozed task (start date still to come) is refused (409 task_snoozed) unless '
     + 'snooze_reason says why it cannot wait for that date. '
-    + 'One letter per question: the same subject again within 10 minutes is refused (409 duplicate_letter, '
+    + 'One send, one letter: the very same letter again within seconds is refused (409 duplicate_letter, '
     + 'the first letter named; reply in its thread instead, or pass resend_reason), and a decision letter '
     + 'sent while others of yours are unanswered comes back with openAsk naming them: settle one the new letter repeats. '
     + 'The user sees one decision once: leave one that another task already asks to that task. An action_required letter is refused '
@@ -167,7 +167,7 @@ defineOp({
     user_kind_words: z.string().max(500).optional().describe(USER_KIND_WORDS_PARAM),
     user_kind_about: z.string().max(200).optional().describe(USER_KIND_ABOUT_PARAM),
     resend_reason: z.string().optional().describe(
-      'Only to send again a letter with the same subject as one you sent in the last 10 minutes: one line '
+      'Only to send the very same letter again within seconds: one line '
       + 'saying why it must be a new letter. Never stored'),
     same_ask_reason: z.string().optional().describe(
       'Only after a 409 same_ask, when this really is a different decision from the one that task (or your own status) asks: one line '
@@ -231,7 +231,7 @@ defineOp({
     + 'option. Same standard as the letter itself: answer the question first, keep it to a few '
     + 'sentences, link anything long. This flips the letter back to unread and notifies them, so '
     + 'reply here rather than only in the session, otherwise your answer never leaves this host. '
-    + 'Post each reply once: the same text as your latest reply there, within 10 minutes, is refused (409 duplicate_reply).',
+    + 'Post each reply once: the same text again within seconds is refused (409 duplicate_reply).',
   input: {
     letter: z.string().min(1).describe('Letter id from human_inbox_send (lt-...)'),
     text: z.string().min(1).describe('Your reply as plain text (always required: it is the thread line)'),
