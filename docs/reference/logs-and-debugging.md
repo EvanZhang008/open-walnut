@@ -38,7 +38,9 @@ the same cases):
   links to the kept logs): `/tmp/open-walnut`, where the system's temp cleanup removing what nobody touched for
   days is wanted. It belongs to the first Unix user who starts Walnut on a machine; anyone else's
   Walnut uses `~/.cache/open-walnut` (its old exit trace place is `exit.log` inside it, now a link
-  to the kept one).
+  to the kept one), and so does everyone's where `/tmp` cannot be written. No start may need the temp
+  dir (2026-12-30: a released 0.6.53 ended at its start when it could not make `/tmp/open-walnut`;
+  `tests/e2e/boot-without-temp-e2e.test.ts` starts a real server with every write there refused).
 - **The daemon's dir**, the local session daemon's own files (`daemon.port`, `daemon.pid`,
   `daemon.instance`, `sessions.json`, its sockets, programs, trigger state and logs):
   `~/.cache/open-walnut`, which no temp cleanup empties. It was `/tmp/open-walnut` until

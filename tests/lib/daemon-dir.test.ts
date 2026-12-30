@@ -140,6 +140,11 @@ describe('chooseLocalDaemonDir: the session daemon\'s own dir', () => {
       expect(chooseLocalDaemonDir(env, deps(sharedLater)).dir).toBe(SHARED_DAEMON_DIR)
     })
 
+    it('a dir that was used and can no longer be written holds nothing worth going back to', () => {
+      const d = deps(stateIn(SHARED_DAEMON_DIR))
+      expect(chooseLocalDaemonDir(env, { ...d, dirProblem: (p) => (p === SHARED_DAEMON_DIR ? 'it cannot be written' : null) }).dir).toBe(CACHE)
+    })
+
     it('a running daemon still wins over a dir that was only used', () => {
       expect(chooseLocalDaemonDir(env, deps({ ...stateIn(SHARED_DAEMON_DIR, undefined, BOOT + 999_000), ...daemonIn(CACHE, 22) }, [22])).dir).toBe(CACHE)
     })
@@ -253,6 +258,12 @@ describe('chooseLocalLogDir: the server\'s scratch stays in /tmp/open-walnut', (
   it('moves a second user to $HOME/.cache/open-walnut', () => {
     const c = chooseLocalLogDir(env, deps({ [SHARED_DAEMON_DIR]: { kind: 'dir', uid: OTHER } }))
     expect(c).toEqual({ dir: CACHE, explicit: false, fallback: true, reason: '/tmp/open-walnut belongs to another user' })
+  })
+
+  it('a temp dir nothing can be written to: $HOME/.cache/open-walnut, unless that cannot be written either', () => {
+    const only = (bad: string[]): DaemonDirDeps => ({ ...deps({}), dirProblem: (d) => (bad.includes(d) ? '/tmp cannot be written' : null) })
+    expect(chooseLocalLogDir(env, only([SHARED_DAEMON_DIR]))).toEqual({ dir: CACHE, explicit: false, fallback: true, reason: '/tmp cannot be written' })
+    expect(chooseLocalLogDir(env, only([SHARED_DAEMON_DIR, CACHE]))).toEqual({ dir: SHARED_DAEMON_DIR, explicit: false, fallback: false })
   })
 
   it('never uses a symlink or a file at /tmp/open-walnut', () => {

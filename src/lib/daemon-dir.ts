@@ -44,9 +44,11 @@
  *
  * The LOG dir: WALNUT_DAEMON_DIR when it names a dir of its own (not one of the two above, which a
  * daemon hands to its sessions); /tmp/open-walnut when it is ours, or does not exist yet
- * and no other account's system unit runs its daemon there; $HOME/.cache/open-walnut otherwise
- * (another user owns /tmp/open-walnut, or will at its service's start, or it is a symlink or a
- * file: two accounts on one Linux box, 2026-10-30).
+ * and no other account's system unit runs its daemon there, and it can be written;
+ * $HOME/.cache/open-walnut otherwise (another user owns /tmp/open-walnut, or will at its service's
+ * start, or it is a symlink or a file: two accounts on one Linux box, 2026-10-30; or /tmp takes no
+ * write: a released 0.6.53 ended at its start on that, 2026-12-30). No start may need the temp dir
+ * (tests/e2e/boot-without-temp-e2e.test.ts).
  *
  * Read once per process, with a few synchronous stats: it decides module-level
  * constants (src/constants.ts), before any server work runs. scripts/lib/daemon-dir.sh is the
@@ -272,7 +274,8 @@ export function chooseLocalDaemonDir(env: Env = process.env, deps: DaemonDirDeps
   const usedShared = daemonStateSinceBoot(SHARED_DAEMON_DIR, deps)
   const usedHome = daemonStateSinceBoot(user, deps)
   const since = 'a Walnut server ran there since this machine started, and its sessions may still run'
-  if (usedShared > usedHome) return shared(since)
+  // Sessions in a dir nothing can be written to are out of reach whichever dir is chosen.
+  if (usedShared > usedHome && !deps.dirProblem(SHARED_DAEMON_DIR)) return shared(since)
   if (usedHome > 0) return home(since)
 
   const homeProblem = deps.dirProblem(user)
@@ -293,8 +296,10 @@ export function chooseLocalLogDir(env: Env = process.env, deps: DaemonDirDeps = 
   const shared: LogDirLocalChoice = { dir: SHARED_DAEMON_DIR, explicit: false, fallback: false }
   const user = homeDirOf(env, deps)
   if (!user) return shared
-  const problem = sharedDirProblem(deps)
-  return problem ? { dir: user, explicit: false, fallback: true, reason: problem } : shared
+  const taken = sharedDirProblem(deps)
+  if (taken) return { dir: user, explicit: false, fallback: true, reason: taken }
+  const unusable = deps.dirProblem(SHARED_DAEMON_DIR)
+  return unusable && !deps.dirProblem(user) ? { dir: user, explicit: false, fallback: true, reason: unusable } : shared
 }
 
 let cached: DaemonDirLocalChoice | null = null

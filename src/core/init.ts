@@ -13,7 +13,6 @@ import {
   CONFIG_SHARE_DIR,
   COMMANDS_DIR,
   GLOBAL_SKILLS_DIR,
-  SESSION_STREAMS_DIR,
   MEMORY_FILE,
   LEGACY_MEMORY_FILE,
 } from '../constants.js';
@@ -77,7 +76,8 @@ export async function initDirectories(): Promise<void> {
   await ensureDir(CONFIG_SHARE_DIR);
   await ensureDir(COMMANDS_DIR);
   await ensureDir(GLOBAL_SKILLS_DIR);
-  await ensureDir(SESSION_STREAMS_DIR);
+  // SESSION_STREAMS_DIR is not made here: it is in the temp dir, which no start may need, and its one
+  // writer (session-io.ts) makes it.
   // The picture and paste dirs are not made here: each is a link to a kept dir, and a link whose
   // target is gone makes `mkdir <link>/remote` fail with ENOENT, which would stop the boot before the
   // start's keepSentFolders (core/kept-sent-files.ts) can repair it. That step makes each folder and

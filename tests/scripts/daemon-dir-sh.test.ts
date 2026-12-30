@@ -66,6 +66,7 @@ function server(env: Record<string, string> = {}, platform = 'linux'): { daemon:
   }
   const deps: DaemonDirDeps = {
     ...realDaemonDirDeps,
+    dirProblem: (p) => realDaemonDirDeps.dirProblem(map(p)),
     lstat: (p) => realDaemonDirDeps.lstat(map(p)),
     readFile: (p) => realDaemonDirDeps.readFile(map(p)),
     bootTimeMs: () => BOOT_S * 1000,
@@ -99,6 +100,15 @@ describe.skipIf(process.platform === 'win32' || asRoot)('scripts/lib/daemon-dir.
   it('a shared dir that holds only logs does not hold the daemon', () => {
     write(shared, 'open-walnut-2026-11-26.log')
     both({ daemon: 'home', log: 'shared' })
+  })
+
+  it('a shared dir nothing can be written to holds neither, also when a daemon used it since the boot', () => {
+    fs.mkdirSync(shared)
+    fs.chmodSync(shared, 0o500)
+    try { both({ daemon: 'home', log: 'home' }) } finally { fs.chmodSync(shared, 0o700) }
+    write(shared, 'daemon.instance')
+    fs.chmodSync(shared, 0o500)
+    try { both({ daemon: 'home', log: 'home' }) } finally { fs.chmodSync(shared, 0o700) }
   })
 
   it('WALNUT_DAEMON_DIR names both', () => {

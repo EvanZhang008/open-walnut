@@ -28,6 +28,8 @@ breaking changes).
   start it again a few minutes later. What other tasks and triggers send it meanwhile waits in its
   queue, shown there with the reason, and goes in with your next message
 - A Codex turn that a restart of the machine cut goes on by itself, as a Claude Code one does
+- Walnut starts on a machine whose temp folder cannot be written. It used to end at its start there; its
+  logs now go to `~/.cache/open-walnut` in that case
 
 
 ## [0.6.53] - 2026-12-23

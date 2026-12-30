@@ -5,8 +5,8 @@
 #   walnut_log_dir     the server's logs and scratch: WALNUT_DAEMON_DIR when it names a dir of its
 #                      own (not one of the two below, which a daemon hands to its sessions); else
 #                      /tmp/open-walnut, unless another user owns it (or it is a symlink or a file,
-#                      or it is free and another account's system unit runs its daemon there), then
-#                      $HOME/.cache/open-walnut.
+#                      or it is free and another account's system unit runs its daemon there) or it
+#                      cannot be written, then $HOME/.cache/open-walnut.
 #   walnut_daemon_dir  the local session daemon's own files (daemon.port, daemon.pid, its logs, and a
 #                      daemon program's sessions.json; a host's one service keeps that in its state
 #                      dir, src/providers/session-registry-path.ts): WALNUT_DAEMON_DIR when set; else the dir a daemon of ours runs in
@@ -98,9 +98,9 @@ _wd_used() {
   printf '%s\n' "$_wd_new"
 }
 
-# The home dir can hold the daemon: its longest socket path fits, and it (or its nearest parent
-# that exists) is a directory this user can write.
-_wd_home_usable() {
+# $1 can hold the daemon: its longest socket path fits, and it (or its nearest parent that exists)
+# is a directory this user can write.
+_wd_usable() {
   _wd_sock="$1/host-call/0123456789abcdef.sock"
   [ "$(printf '%s' "$_wd_sock" | LC_ALL=C wc -c | tr -d ' ')" -le 100 ] || return 1
   _wd_at=$1
@@ -117,7 +117,8 @@ walnut_log_dir() {
     printf '%s\n' "$WALNUT_DAEMON_DIR"; return
   fi
   [ -n "$_wd_cache" ] || { printf '%s\n' "$_wd_shared"; return; }
-  if [ -n "$(_wd_shared_problem "$_wd_shared")" ]; then printf '%s\n' "$_wd_cache"; else printf '%s\n' "$_wd_shared"; fi
+  if [ -n "$(_wd_shared_problem "$_wd_shared")" ]; then printf '%s\n' "$_wd_cache"; return; fi
+  if ! _wd_usable "$_wd_shared" && _wd_usable "$_wd_cache"; then printf '%s\n' "$_wd_cache"; else printf '%s\n' "$_wd_shared"; fi
 }
 
 walnut_daemon_dir() {
@@ -134,8 +135,8 @@ walnut_daemon_dir() {
   if [ -z "$_wd_problem" ] && _wd_service_pins "$_wd_shared"; then printf '%s\n' "$_wd_shared"; return; fi
   _wd_us=$(_wd_used "$_wd_shared" "$_wd_boot")
   _wd_uh=$(_wd_used "$_wd_cache" "$_wd_boot")
-  if [ "$_wd_us" -gt "$_wd_uh" ] 2>/dev/null; then printf '%s\n' "$_wd_shared"; return; fi
+  if [ "$_wd_us" -gt "$_wd_uh" ] 2>/dev/null && _wd_usable "$_wd_shared"; then printf '%s\n' "$_wd_shared"; return; fi
   if [ "$_wd_uh" -gt 0 ] 2>/dev/null; then printf '%s\n' "$_wd_cache"; return; fi
-  if _wd_home_usable "$_wd_cache"; then printf '%s\n' "$_wd_cache"; return; fi
+  if _wd_usable "$_wd_cache"; then printf '%s\n' "$_wd_cache"; return; fi
   if [ -z "$_wd_problem" ]; then printf '%s\n' "$_wd_shared"; else printf '%s\n' "$_wd_cache"; fi
 }

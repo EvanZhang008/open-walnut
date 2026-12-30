@@ -290,10 +290,9 @@ process.on('exit', flushLogBufferSync);
  * Safe to call multiple times (mkdir is idempotent with recursive).
  */
 export function initFileLogger(): void {
-  // Always mkdir (callers expect the directory to exist after this call),
-  // then mark dirEnsured so the first flush skips redundant mkdir.
-  makeLogDir();
-  dirEnsured = true;
+  // Best-effort: a temp dir that takes no folder (read-only, full) costs the log file, never the
+  // start (2026-12-30: a released server ended here). A flush tries again.
+  ensureLogDir();
   pruneOldLogs(LOG_KEEP_DAYS);
   // A replica (the companion, a host server or replica) runs for weeks: it prunes
   // daily too. The Mac keeps its prune at start only, as before.
