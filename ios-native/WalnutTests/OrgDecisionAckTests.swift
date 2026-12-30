@@ -448,7 +448,7 @@ final class OrgDecisionAckTests: XCTestCase {
     /// The chat's page as it is drawn now: the question of the card, whether Undo stands there, and the card's foot.
     private func drawn(_ m: ChatCardsModel) throws -> (choice: ChatCardFact.Choice, undo: Bool, foot: TimelineCardFoot) {
         var said = ChatMessage(id: "m", role: "assistant", text: words, createdAt: "2026-12-29T09:00:00.000Z", kind: nil)
-        said.thread = ReplyThread(id: shop, title: "Northwind workshop")
+        said.cards = [ReplyCardPlace(thread: shop, from: 0, to: words.utf16.count)]
         let cards = m.cards(messages: [said], liveText: ""), answer = try XCTUnwrap(cards.facts[shop]?.answers.first { $0.choice != nil })
         let key = TimelineCards.foldKey(shop, answer.key), choice = try XCTUnwrap(answer.choice)
         XCTAssertTrue(cards.acksDecisions)
