@@ -33,7 +33,7 @@ import { withAnswerBy } from '../../../src/lib/answer-by.js'
 import { asksDecision } from '../../../src/core/org/undecided.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
-import { fileThreadMessage, mergeThread, noteWordsTakenBack, openNodeThread, patchThread, readThreads, splitThread, writeOwnThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
+import { fileThreadMessage, mergeThread, noteWordsTakenBack, openNodeThread, patchThread, readThreads, setThreadAnswers, splitThread, writeOwnThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 
@@ -859,5 +859,26 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect((await waits()).decide).toBe(0)
     await node({ state: 'answered', done: true, reply: 'The path is swept.' })
     expect((await waits()).decide).toBe(0)
+  })
+
+  // Two messages each hold a question. The reply to the answer on one, filed at the turn's end, leaves the other one open.
+  const STRAW = 'Straw or bark for the path?', PATHS = ['Straw', 'Bark']
+  it.each([['merged', 'older'], ['merged', 'newer'], ['asked in turn', 'older']].flatMap(([made, which]) => (made === 'merged' && which === 'older' ? ['by its id', 'by a press'] : ['by a press']).flatMap((how) => ['filed at the turn\'s end', 'a plain answer', 'a word on the work'].map((reply) => [made!, which!, how, reply] as const))))('two questions under two messages of his (%s): he answers the %s one %s, then the task replies (%s), and the other waits on', async (made, which, how, reply) => {
+    await ask()
+    if (made === 'merged') { await ask(STRAW, TWO, PATHS); await mergeThread(N, TWO, ID, BY, { sameDecision: true } as never) } else {
+      await node({ state: 'working', reply: 'I go on with the bed.' })
+      await fileThreadMessage(N, { text: 'And the path?', via: 'chat', at: new Date().toISOString(), sid: SID, threadId: ID } as never)
+      await node({ state: 'answered', reply: 'The path is dry.' }); await ask(STRAW, ID, PATHS)
+    }
+    const both = await asks(), [mine, other] = which === 'older' ? [both.find((r) => r.ask === Q)!, STRAW] : [both.find((r) => r.ask === STRAW)!, Q]
+    const decide = async () => { const t = await thread(), s = status5Of(t as never, Date.now()).messages; return (await asks()).filter((r) => s[r.id] === 'decide').map((r) => r.ask) }
+    // Asked in turn, the second took the place of the first, which he may still answer.
+    expect((await decide()).sort()).toEqual(made === 'merged' ? [Q, STRAW].sort() : [STRAW])
+    const pick = mine.ask === Q ? 'Oak' : 'Bark', at = new Date(Date.now() + 5).toISOString()
+    const his = await fileThreadMessage(N, { text: pick, via: 'follow-up', at, sid: SID, threadId: ID, ...(how === 'by a press' ? { press: { ask: mine.askId, pick, drewTo: at } } : { answers: { ask_id: mine.askId } }) } as never)
+    expect(await decide(), 'his answer ends that one alone').toEqual([other])
+    if (reply === 'filed at the turn\'s end') await setThreadAnswers(N, new Map([[his.message.id, { text: `${pick} it is.`, at: new Date(Date.now() + 10).toISOString(), sid: SID, part: true, msgId: 'msg-1' }]]) as never)
+    else await node({ state: reply === 'a plain answer' ? 'answered' : 'working', reply: `${pick} it is.` })
+    expect(await decide(), 'nobody answered it').toEqual([other])
   })
 })

@@ -56,6 +56,8 @@ import { fileAsks, releaseHeld } from './ask-unfiled.js';
 import { placeWords, settlePlace, settleReport, standAgain } from './report-said.js';
 import { plainLabels } from '../../lib/card-question.js';
 import { endDecided, askSameOnce, keepMoved, keepUndecided, type PointsThere } from './undecided-write.js';
+import { eachMessageRead } from './reads-nothing.js';
+import { leftOpen } from './undecided.js';
 import { wasAnsweredThere, type TwinsEnd } from './answered-there.js';
 import { wroteSinceNeeds } from './thread-return.js';
 import { bareAskNote } from './ask-words.js';
@@ -363,6 +365,8 @@ function keepDecisions(e: Edit, before: OrgThread | undefined, at: string): void
         if (history && !r.acted && !r.keptOpen && askStands(r, before)) { changed = true; return wasAsked(r, at); }
         if (!r.keptOpen) return r;
         changed = true;
+        // His words were for another question or message, and nothing here answered this one: it waits on by its own mark (undecided.ts).
+        if (eachMessageRead() && askStands(r, before)) return leftOpen(r, at);
         const { keptOpen: _taken, ...rest } = r;
         return rest;
       }
