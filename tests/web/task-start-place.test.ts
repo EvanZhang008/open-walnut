@@ -48,6 +48,9 @@ describe('taskStartPlace', () => {
   it('the place an earlier start named and did not get wins over the recorded folder', () => {
     expect(taskStartPlace({ cwd: '/w/marina', cwd_place: { host: '__local__', cwd: '/w/marina' }, start_host: { host: 'cloud', cwd: '/srv/pier' } })).toEqual({ cwd: '/srv/pier', host: 'cloud' })
     expect(taskStartPlace({ start_host: { host: 'cloud' } })).toEqual({ host: null })
+    // A host named with no folder never takes a folder of another machine.
+    expect(taskStartPlace({ cwd: '/w/marina', cwd_place: { host: '__local__', cwd: '/w/marina' }, start_host: { host: 'cloud' } })).toEqual({ host: 'cloud' })
+    expect(taskStartPlace({ cwd: '/srv/marina', cwd_place: { host: 'cloud', cwd: '/srv/marina' }, start_host: { host: 'cloud' } })).toEqual({ cwd: '/srv/marina', host: 'cloud' })
   })
 
   it('no folder: nothing to start in', () => {

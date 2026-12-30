@@ -3758,9 +3758,10 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     startingTaskIdsRef.current.add(task.id);
     let unlatchDeferred = false;
     try {
-      // A host was chosen for it before it started, with no folder (core/sessions/kept-start.ts): the
-      // server knows its folder there; the last folder used here is on another machine.
-      if (!taskCwd && task.start_host) {
+      // An earlier start of it did not run and named settings, or a host with no folder
+      // (core/sessions/kept-start.ts): the server starts it with them. The last folder used here
+      // is on another machine, and this page's launch would name none of those settings.
+      if (task.start_choices || (!taskCwd && task.start_host)) {
         const started = await startTaskAsPerson(task.id).catch((err) => { showOperationError(err); return null; });
         if (started?.sessionId) openSessionOrToast(started.sessionId);
         return;

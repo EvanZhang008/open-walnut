@@ -338,6 +338,18 @@ describe('a retry by id of a start that did not run', () => {
     expect(launchedAs.get(elsewhere)).toMatchObject({ cwd: os.tmpdir() })
     expect(launchedAs.get(elsewhere)!.host || '__local__').toBe('__local__')
   })
+
+  it('a kept mode looser than the retrying session may start comes down to its own, never a refusal', async () => {
+    lagoon(false)
+    const { parent, sid } = await worker('Pier lead in default mode')
+    const [next] = await children(parent.id, ['TODO'])
+    failFor.add(next)
+    expect((await startAs(undefined, next, { ...PLACE, message: 'Survey', mode: 'bypass', workspace: false })).status).toBe(502)
+    failFor.delete(next)
+    const res = await startAs(sid, next, bare)
+    expect(res.json, JSON.stringify(res.json)).toMatchObject({ started: true })
+    expect(launchedAs.get(next)).toMatchObject({ ...PLACE, mode: 'default' })
+  })
 })
 
 describe('an unpinned automatic start waits for capacity', () => {

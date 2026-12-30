@@ -25,6 +25,7 @@ import { errClause } from '../../utils/format.js';
 import { interruptedByShutdown } from '../server-stopping.js';
 import { thisMachine } from '../own-machine.js';
 import { folderRecord, nodeRecord } from '../sessions/folder-record.js';
+import { choicesElsewhere } from '../sessions/kept-start.js';
 import { LOCAL_HOST, normalizeHost } from './planner.js';
 import { FIRST_STEP_LINK_WAIT_MS, withLinkWait } from './link-wait.js';
 import { releaseMoveLater } from './release-later.js';
@@ -190,6 +191,7 @@ async function run(taskId: string): Promise<UnstartedMove> {
         ...(own ? nodeRecord(host) : {}),
         ...(workspace ? { workspace } : {}),
         start_move: null,
+        ...(cur.start_choices && !keptCwd ? { start_choices: choicesElsewhere(cur.start_choices) } : {}),
         start_host: { host, at: new Date().toISOString(), ...(keptCwd ? { cwd: keptCwd } : {}), ...(asked.by ? { by: asked.by } : {}), ...(note ? { note } : {}), ...(copyOf ? { copy_of: copyOf } : {}) },
         ...(q ? { start_queue: { ...q, host, reason: 'moved there; it starts when that host has room', wait_for_slot: true as const, wait_for_host: undefined, wait_for_pod: undefined, mac_why: undefined, params, ...(routine ? { routine } : {}) } } : {}),
       };

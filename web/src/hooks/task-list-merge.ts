@@ -32,7 +32,7 @@ export const UNCOMPARED_TASK_FIELDS: Readonly<Record<string, string>> = {
   created_by_op: 'not drawn', applied_ops: 'not drawn', ledger_desc: 'not drawn', walnut_agent: 'set at create',
   agent_id: 'set at create', status_report: 'drawn through user_status', work_words: 'drawn through user_status',
   needs_recheck: 'not drawn', matter_news: 'not drawn', standing_asks: 'not drawn', answers_listed_at: 'not drawn', recheck_watch: 'not drawn', card_follows: 'not drawn', pick_follows: 'not drawn', letter_follows: 'not drawn',
-  start_choices: 'not drawn (the task\'s first start reads it on the server)', start_move: 'not drawn (a restart reads it on the server)',
+  start_move: 'not drawn (a restart reads it on the server)',
   team_move: 'not drawn (a restart reads it on the server)', owed_files: 'not drawn (the fetch of left files reads it on the server)',
   cwd_missing: 'not drawn', watch: 'not drawn (the server keeps who hears a task)',
   // The engine comparison's facts: the server reads them for Usage & Costs; no task row draws them.
@@ -114,7 +114,7 @@ export function tasksShallowEqual(a: Task, b: Task): boolean {
   // The pull request watcher's snapshots and the task's two switches (pull-requests/pr-watch.ts),
   // and the change watcher's snapshots (changes/watch.ts), written raw: the PR pill, the change
   // link pills and their cards draw them.
-  for (const k of ['cwd_place', 'node_place', 'start_host', 'transferred_to', 'transferred_from', 'transfer', 'watched_at', 'background_at', 'link_names', 'legacy_session_ids', 'engine_fallback', 'pr_status', 'change_status', 'pr_auto_complete', 'pr_wake', 'threads_on', 'threads_only', 'pure_leader', 'director', 'launch_source', 'self_router'] as const) {
+  for (const k of ['cwd_place', 'node_place', 'start_host', 'start_choices', 'transferred_to', 'transferred_from', 'transfer', 'watched_at', 'background_at', 'link_names', 'legacy_session_ids', 'engine_fallback', 'pr_status', 'change_status', 'pr_auto_complete', 'pr_wake', 'threads_on', 'threads_only', 'pure_leader', 'director', 'launch_source', 'self_router'] as const) {
     if (JSON.stringify(a[k] ?? null) !== JSON.stringify(b[k] ?? null)) return false;
   }
   if (a.router_area_id !== b.router_area_id || a.router_paused !== b.router_paused) return false;

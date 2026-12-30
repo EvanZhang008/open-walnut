@@ -533,9 +533,13 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: StartF
     && !((task.session_id || task.exec_session_id || task.session_ids?.length) && await taskConversation(task.id));
   if (ownStart) {
     // A mode it did not name is only the caller's own (startOrWait), which a kept one comes before;
-    // the caller's ceiling still holds it (prepareLaunch).
+    // one looser than the caller's ceiling comes down to it, never a refusal of a mode it did not name.
     const kept = await withKeptStart(task, picked.modeNamed ? params : { ...params, mode: undefined });
-    if (kept.mode !== undefined) picked.modeNamed = true;
+    if (kept.mode !== undefined && !picked.modeNamed) {
+      const { capStartMode } = await import('./delegated-mode.js');
+      kept.mode = await capStartMode(params.callerSid, kept.mode, { implied: true, job: params.callerJob, unproven: params.callerUnproven });
+      picked.modeNamed = true;
+    }
     params = { ...kept, mode: kept.mode ?? params.mode };
   }
   const keptPlace = unnamedPlace && params.host !== undefined ? { host: params.host, ...(params.cwd !== undefined ? { cwd: params.cwd } : {}) } : undefined;

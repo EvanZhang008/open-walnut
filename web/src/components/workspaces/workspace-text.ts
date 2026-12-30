@@ -38,7 +38,9 @@ export function isWorkspaceStartPlace(ws: TaskWorkspace | undefined): boolean {
 export function taskStartPlace(
   task: { cwd?: string; cwd_place?: FolderPlace; workspace?: TaskWorkspace; org_role?: string; walnut_agent?: boolean; node_place?: NodePlace; start_host?: { host: string; cwd?: string } | null },
 ): { cwd?: string; host: string | null } {
-  if (task.start_host?.cwd) return { cwd: task.start_host.cwd, host: remoteHost(task.start_host.host) };
+  // A VP, lead or router keeps its own directory's rule below.
+  const kept = task.org_role === 'lead' || task.org_role === 'router' ? undefined : task.start_host;
+  if (kept?.cwd) return { cwd: kept.cwd, host: remoteHost(kept.host) };
   const ws = workspaceOf(task);
   if (isWorkspaceStartPlace(ws)) return { cwd: ws!.cwd, host: remoteHost(ws!.host) };
   // A VP, lead or router runs in its own task directory on the host it last ran on (Task.node_place),
@@ -46,6 +48,8 @@ export function taskStartPlace(
   const node = recordedNodeHost(task);
   if (node) return { ...(task.cwd ? { cwd: task.cwd } : {}), host: remoteHost(node) };
   if (!task.cwd) return { host: null };
+  // A host was named with no folder, and this folder is on another: the server finds the one there.
+  if (kept && remoteHost(kept.host) !== remoteHost(recordedFolderHost(task))) return { host: remoteHost(kept.host) };
   return { cwd: task.cwd, host: remoteHost(recordedFolderHost(task)) };
 }
 

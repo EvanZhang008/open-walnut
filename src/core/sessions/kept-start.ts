@@ -14,6 +14,7 @@
 import type { SessionEffort, SessionEngine, SessionMode, Task } from '../types.js';
 import type { SessionStartParams } from './task-start.js';
 import { normalizeHost } from '../transfer/planner.js';
+import { startHostOf } from '../hosts/this-machine-row.js';
 
 export interface StartChoices {
   engine?: SessionEngine;
@@ -29,19 +30,24 @@ export interface StartChoices {
 
 type Kept = Pick<Task, 'start_host' | 'start_choices' | 'workspace'>;
 
-/** A host chosen before the start that was removed or turned off since is no choice any more. */
-async function hostUsable(host: string): Promise<boolean> {
-  if (host === '__local__') return true;
+/** The kept host as a start names it, or undefined: one removed or turned off since is no choice any more. */
+async function hostToName(task: Kept, host: string): Promise<string | undefined> {
+  if (host === '__local__') return host;
   const { getConfig } = await import('../config-manager.js');
-  const entry = (await getConfig()).hosts?.[host];
-  return !!entry && entry.enabled !== false;
+  const config = await getConfig();
+  const entry = config.hosts?.[host];
+  if (!entry || entry.enabled === false) return undefined;
+  // This machine's own row: a workspace names this machine `__local__`, and its start must match it.
+  return task.workspace && startHostOf(config, host) === undefined ? '__local__' : host;
 }
 
 /** The start at the place kept for the task, when it names none itself. */
 export async function atKeptPlace<P extends Pick<SessionStartParams, 'host' | 'cwd' | 'cwdChosen'>>(task: Kept, params: P): Promise<P> {
   const at = task.start_host;
-  if (!at || params.host !== undefined || params.cwd !== undefined || !await hostUsable(at.host)) return params;
-  return { ...params, host: at.host, ...(at.cwd ? { cwd: at.cwd, ...(task.start_choices?.cwd_chosen ? { cwdChosen: true } : {}) } : {}) };
+  if (!at || params.host !== undefined || params.cwd !== undefined ) return params;
+  const host = await hostToName(task, at.host);
+  if (host === undefined) return params;
+  return { ...params, host, ...(at.cwd ? { cwd: at.cwd, ...(task.start_choices?.cwd_chosen ? { cwdChosen: true } : {}) } : {}) };
 }
 
 /** The start with everything kept for the task that it does not name itself. */
@@ -96,6 +102,13 @@ export function keptStartFields(cur: Kept, asked: SessionStartParams, host: stri
   const changed = JSON.stringify(next) !== JSON.stringify(cur.start_choices ?? null);
   if (!place && !changed) return null;
   return { ...(place ? { start_host: place } : {}), ...(changed ? { start_choices: next } : {}) };
+}
+
+/** What stays of the choices when the task's place changes: those about the old folder go. */
+export function choicesElsewhere(c: StartChoices | null | undefined): StartChoices | null {
+  if (!c) return null;
+  const { create_cwd: _c, cwd_chosen: _p, workspace: _w, no_workspace: _n, ...rest } = c;
+  return Object.keys(rest).length ? rest : null;
 }
 
 /** The task has its session: nothing is kept for a next start. */

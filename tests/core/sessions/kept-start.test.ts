@@ -12,7 +12,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('kept-start'))
 
 import { updateConfig } from '../../../src/core/config-manager.js'
-import { keptStartFields, usedUpStart, withKeptStart } from '../../../src/core/sessions/kept-start.js'
+import { choicesElsewhere, keptStartFields, usedUpStart, withKeptStart } from '../../../src/core/sessions/kept-start.js'
 import type { SessionStartParams } from '../../../src/core/sessions/task-start.js'
 
 const base = { taskIdPrefix: 't1', source: 'api-v1' }
@@ -56,6 +56,8 @@ describe('a retry of a start that did not run', () => {
     expect(keptStartFields(moved, start({ host: 'lagoon' }), undefined, false)).toBeNull()
     expect(keptStartFields(moved, start({ host: 'lagoon', cwd: '/srv/pier' }), undefined, false)?.start_host).toMatchObject({ host: 'lagoon', cwd: '/srv/pier', note: 'What went along.' })
     expect(keptStartFields(moved, start({ host: 'local' }), undefined, false)?.start_host).toEqual({ host: '__local__', at: expect.any(String) })
+    // A move to another folder leaves the choices about the old one behind.
+    expect(choicesElsewhere({ mode: 'plan', no_workspace: true, create_cwd: true, cwd_chosen: true, workspace: { provider: 'x' } })).toEqual({ mode: 'plan' })
     expect(usedUpStart({ ...moved, start_choices: { mode: 'plan' } })).toEqual({ start_host: null, start_choices: null })
   })
 })
