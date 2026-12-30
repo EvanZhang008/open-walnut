@@ -82,7 +82,7 @@ describe('one way to find an owner, for every router', () => {
       routers: [{ taskId: 'router', areaId: 'cafe-one-process', paused: false }],
       items: [], openItems: [{ source, areaId: 'cafe-one-process' }],
     }
-    const context = await routerContext({ source, key: routerKey(source), sender: 'robin@maple-cafe.example.invalid', subject: 'Round 1 interview' }, areas, true)
+    const context = await routerContext({ source, key: routerKey(source), sender: 'robin@maple-cafe.example.invalid', subject: 'Round 1 tasting' }, areas, true)
     expect(context).not.toHaveProperty('owners')
     expect(String(context.instructions)).toContain(ROUTER_DECISION_RULES)
   })

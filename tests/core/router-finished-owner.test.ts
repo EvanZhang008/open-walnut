@@ -29,7 +29,7 @@ afterEach(async () => {
 
 describe('a finished owner of a routed item', () => {
   it('is reopened, and counts the reopen', async () => {
-    const { task } = await addTask({ title: 'Maple Delivery recruiter screen' })
+    const { task } = await addTask({ title: 'Maple Cafe first order' })
     await completeTask(task.id)
     expect((await getTask(task.id)).phase).toBe('COMPLETE')
     expect(await reopenFinishedOwner(task.id)).toBe(true)
@@ -39,7 +39,7 @@ describe('a finished owner of a routed item', () => {
   })
 
   it('an open owner is left as it is', async () => {
-    const { task } = await addTask({ title: 'Interview loop: Maple Delivery onsite' })
+    const { task } = await addTask({ title: 'Order round: Maple Cafe tasting' })
     const before = (await getTask(task.id)).phase
     expect(await reopenFinishedOwner(task.id)).toBe(false)
     expect((await getTask(task.id)).phase).toBe(before)

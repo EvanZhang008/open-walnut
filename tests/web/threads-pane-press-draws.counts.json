@@ -463,235 +463,235 @@
       "at": "acknowledge a card's last box > card > AgentText",
       "from": 0,
       "to": 4,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box > card > Bubble",
       "from": 0,
       "to": 2,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box > card > CardWords",
       "from": 0,
       "to": 2,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box > card > CardWriteFailure",
       "from": 3,
       "to": 4,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box > card > Fold",
       "from": 0,
       "to": 2,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box > card > HisOwnWords",
       "from": 0,
       "to": 2,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box > card > LiveWhen",
       "from": 0,
       "to": 2,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box > card > RowWords",
       "from": 0,
       "to": 2,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box > card > ThreadReplyDescription",
       "from": 0,
       "to": 2,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box > card > Words",
       "from": 0,
       "to": 2,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > card > AgentText",
       "from": 0,
       "to": 4,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > card > Bubble",
       "from": 0,
       "to": 2,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > card > CardWords",
       "from": 0,
       "to": 2,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > card > CardWriteFailure",
       "from": 3,
       "to": 4,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > card > Fold",
       "from": 0,
       "to": 2,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > card > HisOwnWords",
       "from": 0,
       "to": 2,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > card > LiveWhen",
       "from": 0,
       "to": 2,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > card > RowWords",
       "from": 0,
       "to": 2,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > card > ThreadReplyDescription",
       "from": 0,
       "to": 2,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > card > Words",
       "from": 0,
       "to": 2,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > AgentText",
       "from": 0,
       "to": 10,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > Bubble",
       "from": 0,
       "to": 5,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > CardWords",
       "from": 0,
       "to": 5,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > Fold",
       "from": 0,
       "to": 5,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > HisOwnWords",
       "from": 0,
       "to": 5,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > LiveWhen",
       "from": 0,
       "to": 5,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > RowWords",
       "from": 0,
       "to": 5,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > ThreadReplyDescription",
       "from": 0,
       "to": 5,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > Words",
       "from": 0,
       "to": 5,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge all of a card > card > BoxesGround",
       "from": 0,
       "to": 1,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge all of a card > card > CardDecisionBoxes",
       "from": 0,
       "to": 1,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge all of a card > card > CardWriteFailure",
       "from": 0,
       "to": 1,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge all of a card > card > NoticeClose",
       "from": 0,
       "to": 1,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge all of a card > card > ThreadApprovals",
       "from": 0,
       "to": 1,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge all of a card > card > ThreadCardBoxes",
       "from": 0,
       "to": 1,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge all of a card > card > ThreadOutdated",
       "from": 0,
       "to": 1,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge all of a card > card > ThreadSweepFoot",
       "from": 0,
       "to": 1,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge all of a card > card > ThreadTitle",
       "from": 0,
       "to": 1,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge all of a card > card > TopicThreadBadge",
       "from": 0,
       "to": 1,
-      "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
     },
     {
       "at": "acknowledge a card's last box > card > KeepReading",
