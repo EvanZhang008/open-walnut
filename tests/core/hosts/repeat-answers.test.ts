@@ -398,7 +398,8 @@ describe('request log: a host that is away, polled through the outage', () => {
       }
     }
     walk(path.join(ROOT, 'src'))
-    const makers = hits.filter((h) => /Error\(/.test(h))
+    // A line that only compares a code with it makes no answer.
+    const makers = hits.filter((h) => /Error\(/.test(h) && !/[!=]==\s*'server_restarting'/.test(h))
     expect(makers.length).toBeGreaterThanOrEqual(3)
     for (const h of makers) expect(h, h).toMatch(/\b503\s*,\s*'server_restarting'/)
     expect(read('src/core/server-stopping.ts')).toMatch(/readonly code = 'server_restarting'\s*\n\s*readonly status = 503/)
