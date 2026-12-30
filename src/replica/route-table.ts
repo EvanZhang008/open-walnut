@@ -105,6 +105,9 @@ export const ROUTE_TABLE: readonly RouteRow[] = [
   { method: 'GET', pattern: '/api/v1/pods/choice', away: 'needs-leader', why: 'fleet_needs_mac' },
   { method: 'POST', pattern: '/api/v1/pods/:name/wake', away: 'needs-leader', why: 'fleet_needs_mac' },
   { method: 'POST', pattern: '/api/v1/pods/:name/sleep', away: 'needs-leader', why: 'fleet_needs_mac' },
+  { method: 'GET', pattern: '/api/v1/pods/tests', away: 'needs-leader', why: 'fleet_needs_mac' },
+  { method: 'POST', pattern: '/api/v1/pods/tests/get', away: 'needs-leader', why: 'fleet_needs_mac' },
+  { method: 'POST', pattern: '/api/v1/pods/tests/return', away: 'needs-leader', why: 'fleet_needs_mac' },
   // A command on another host runs through the Mac's links, under grants the Mac keeps.
   { method: 'POST', pattern: '/api/v1/hosts/:host/exec', away: 'needs-leader', why: 'host_exec_needs_mac' },
   { method: 'GET', pattern: '/api/v1/hosts/:host/exec', away: 'needs-leader', why: 'host_exec_needs_mac' },

@@ -128,3 +128,20 @@ describe('the minute\'s pass', () => {
     expect(await listed()).toEqual([])
   })
 })
+
+describe('the pool', () => {
+  it('opens as many as pods.test_pods names, by fixed names, once; pod_wake wakes one asleep', async () => {
+    w.config = { ...w.config, pods: { backends: [B], test_pods: 2 } }
+    await sweepTestPods(B, { pods: [] } as never, later)
+    await settled()
+    expect((await listed()).map((p) => p.name).sort()).toEqual(['pod-test-1', 'pod-test-2'])
+    await sweepTestPods(B, await status(), later)
+    expect(w.opened.sort()).toEqual(['pod-test-1', 'pod-test-2'])
+    await sweepTestPods(B, await status('asleep'), later)
+    const { wakeTestPod } = await import('../../../src/core/pods/test-pods.js')
+    expect(await wakeTestPod('pod-test-1')).toMatchObject({ state: 'waking' })
+    await settled()
+    expect(w.woken).toEqual(['pod-test-1'])
+    await expect(wakeTestPod('pod-test-9')).rejects.toThrow(/No pod/)
+  })
+})

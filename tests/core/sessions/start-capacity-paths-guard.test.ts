@@ -92,7 +92,7 @@ describe('automatic start entry points keep accepted work through a full host', 
     expect(routine).toContain('return { task: waiting, queued: true }')
     expect(routine).not.toMatch(/waitMs:\s*ROUTINE_WAIT_MS/)
     expect(queue).toContain('entry.wait_for_slot && err instanceof HostsFullError')
-    expect(queue).toContain("out.held.push(t.id); continue;")
+    expect(queue).toContain("out.held.push(t.id); return;")
     for (const executor of ['session', 'watcher']) {
       const text = fs.readFileSync(`src/core/routines/executors/${executor}.ts`, 'utf8')
       expect(text).toContain('defaultRunStartDeps().launch(')

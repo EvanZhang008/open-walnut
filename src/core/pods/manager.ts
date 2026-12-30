@@ -458,6 +458,7 @@ export async function sleepPod(name: string): Promise<{ state: string }> {
 }
 
 export async function wakePod(name: string, why: string): Promise<{ state: string; message?: string }> {
+  if (isTestPod(name)) return (await import('./test-pods.js')).wakeTestPod(name)
   const task = await taskOfPod(name)
   if (!task) throw Object.assign(new Error(`No pod ${name}`), { statusCode: 404 })
   await wakeForHost(name, why)

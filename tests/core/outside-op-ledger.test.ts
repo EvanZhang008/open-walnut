@@ -87,6 +87,7 @@ const LEDGER: Readonly<Record<string, Entry>> = {
   host_mcp_list: plain('the MCP servers the user configured on another host'),
   host_mcp_tools: plain('the tools of an MCP server the user configured, as Claude Code itself lists them to the model'),
   host_profile_get: plain(USERS),
+  test_pods: plain('the pods Walnut runs tests in for the user\'s own build hosts, who has each, and their estimated cost'),
   pods_list: plain('the pods Walnut opened for the user\'s own tasks, their states and their estimated cost'),
   link_check: plain('Walnut\'s check of the links in the caller\'s own text: whether each exists'),
   mcp_servers: plain('the MCP servers the user configured'),

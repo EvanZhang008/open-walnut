@@ -76,6 +76,8 @@ export interface PodsConfig {
   prefer?: string
   /** Days after its task is done that a pod and its disk go (default 2). */
   delete_after_days?: number
+  /** How many test pods to keep by fixed names, pod-test-1 on (test-pods.ts). */
+  test_pods?: number
   /** No new pod opens in any cluster once this month's estimates together reach it, US dollars (default 5000). */
   month_stop_usd?: number
   /** The user is told once when they pass this (default 1500; 0: never). */

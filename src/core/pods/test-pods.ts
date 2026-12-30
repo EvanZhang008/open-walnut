@@ -7,6 +7,9 @@
  * Asking never waits: `ready`, `starting` (it is this borrower's; ask again with the same name), or `none`
  * with why, so the asker can run the test elsewhere at once. A pod given back stays awake for the next
  * one and sleeps after the backend's idle minutes, with its checkouts and packages on its disk.
+ *
+ * `pods.test_pods: N` keeps N of them by fixed names (pod-test-1 ...) for a build host that picks one
+ * itself: opened once, asleep when idle, woken with pod_wake, never deleted. Lent ones take any other.
  */
 import path from 'node:path'
 import fs from 'node:fs/promises'
@@ -171,6 +174,7 @@ export async function drive(name: string): Promise<void> {
     if (p?.state === 'waking') { await set(name, { state: 'asleep', lent: undefined, message: undefined }); return }
     if (!p) return
     await set(name, { state: 'failed', message: message.slice(0, 300) })
+    // One of the pool is opened again by the next pass.
     const { getConfig } = await import('../config-manager.js')
     const b = podBackend(await getConfig(), p.backend)
     if (b) await dropTestPod(b, name, name.slice('pod-'.length)).then(() => forget(name)).catch((e: unknown) => log.session.warn('pods: a test pod that failed could not be dropped', { pod: name, error: String(e) }))
@@ -189,8 +193,32 @@ async function forget(name: string): Promise<void> {
   quiet.delete(name)
 }
 
-/** Once a minute with the cluster's own list: idle ones sleep, a borrower that is gone gives its pod back. */
+/** The names of the pool `pods.test_pods` asks for. */
+export function poolNames(n: unknown): string[] {
+  const count = typeof n === 'number' && Number.isInteger(n) && n > 0 ? Math.min(n, 100) : 0
+  return Array.from({ length: count }, (_, i) => `${TEST_POD_PREFIX}${i + 1}`)
+}
+/** Wake one of the pool (pod_wake), or say how it stands. */
+export async function wakeTestPod(name: string): Promise<{ state: string; message?: string }> {
+  const p = (await read()).find((x) => x.name === name)
+  if (!p) throw Object.assign(new Error(`No pod ${name}`), { statusCode: 404 })
+  if (p.state === 'asleep') { await set(name, { state: 'waking', message: 'Waking its pod.' }); void drive(name); return { state: 'waking', message: 'Waking its pod.' } }
+  return { state: p.state, ...(p.message ? { message: p.message } : {}) }
+}
+
+/** Once a minute with the cluster's own list: the pool is filled, idle ones sleep, a borrower that is gone gives its pod back. */
 export async function sweepTestPods(b: PodBackendConfig, status: PodsStatus, readAt: number): Promise<void> {
+  const { getConfig } = await import('../config-manager.js')
+  const config = await getConfig()
+  const { openingBackends } = await import('./config.js')
+  if (openingBackends(config)[0]?.id === b.id && await podsOn(config)) {
+    const have = new Set((await read()).map((p) => p.name))
+    const missing = poolNames(config.pods?.test_pods).filter((n) => !have.has(n))
+    if (missing.length) {
+      await edit((pods) => { for (const name of missing) pods.push({ name, backend: b.id, state: 'opening', at: now() }) })
+      log.session.info('pods: test pods of the pool opened', { pods: missing })
+    }
+  }
   const mine = (await read()).filter((p) => p.backend === b.id)
   for (const p of mine) {
     // Changed since the cluster was read: the next pass's.
