@@ -251,7 +251,7 @@
   .corner-stack .notification-toast:not(.nfc-perm-toast):not(.is-open) .wn-notice-head { padding-bottom: 7px; }
   .corner-stack .notification-toast:not(.nfc-perm-toast):not(.is-open) .wn-notice-line { -webkit-line-clamp: 1; }
   .corner-stack .notification-toast:not(.nfc-perm-toast) .notice-tools > button { min-height: 32px; }
-  .corner-stack .wn-notice-end > .notification-toast-action { flex: none; margin: -6px 0; min-height: 44px; }
+  .corner-stack .wn-notice-end > .notification-toast-action { flex: none; margin: 0; min-height: 36px; }
   .corner-stack .wn-notice-end > .notice-details-toggle { flex: none; margin-top: -6px; margin-bottom: -6px; min-height: 32px; }
   .corner-stack .notification-toast.is-open:not(.nfc-perm-toast) .notification-toast-detail { max-height: min(25vh, 160px); }
   /* Opened on a phone, the words and their Copy come first; the log is under them. */
