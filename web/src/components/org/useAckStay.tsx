@@ -43,7 +43,7 @@ import { noteReleased, type StayClear } from './ack-stay-release';
 import { ListClearContext, useClearAll } from './stay-clear-all';
 import { sentAccepted, withSent } from './stay-sent';
 import { pressSaid } from './option-words';
-import { UNDONE, ackWaits, undoAck } from './ack-grace';
+import { UNDONE, decisionWaits, undoAck } from './ack-grace';
 import { isDecisionAck } from '../../../../src/core/org/decision-ack';
 import { missingStays, useStayRows } from './stay-row-read';
 import { AckStaysStoreContext, stayAttrsOf, staysModel, useAckStaysOf, type StayAttrs } from './ack-stay-store';
@@ -521,7 +521,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   useLayoutEffect(() => keepHeldFolds(unfolds.current, m), [m]);
   const undo = useLeanCallback(async (threadId: string, ackId?: string): Promise<void> => {
     // His Acknowledge of a decision has not gone yet (ack-grace.ts): taken back here, the card is as it was before it (hold).
-    if ((ackId === undefined || ackId === DECISION_BOX) && ackWaits(threadId)) {
+    if (decisionWaits(threadId, ackId)) {
       const settled = focusThroughUndo(threadId, onward);
       undoAck(threadId);
       requestAnimationFrame(settled);

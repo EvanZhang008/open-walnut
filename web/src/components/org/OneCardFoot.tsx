@@ -7,6 +7,7 @@ import { useEffect, useReducer, useRef, useState, useSyncExternalStore, type CSS
 import { useSecondNow } from '@/utils/working-clock';
 import { approvalBox, choseWordOf, DECISION_BOX, undoOf, type AckStays } from './ack-stay';
 import { useAckStaysOf } from './ack-stay-store';
+import { useDecisionWaits } from './ack-grace';
 import type { Shown } from './one-card-things';
 import { ACK_WORD, SNOOZED_WORD } from './stay-words';
 import { dropUnheard, heldUntil, keptWrites, onKeptChange, retryUnheard, unheardWrites, type KeptWrite } from '@/api/kept-writes';
@@ -34,13 +35,13 @@ export function OneCardDid({ did, at, onBack }: { did: readonly Did[]; /** The o
 function DidOne({ d, here, onBack }: { d: Did; /** A part of the one on show: nothing to go back to but its Undo. */ here: boolean; onBack: (d: Did) => void }) {
   const [, again] = useReducer((n: number) => n + 1, 0), until = d.hold ? heldUntil(d.hold) : null, now = useSecondNow(until !== null, undefined, until ?? undefined);
   useEffect(() => onKeptChange(again), []);
-  const word = useAckStaysOf((m) => didWord(m, d) || d.word), undo = useAckStaysOf((m) => !!undoOf(m, d.thread, d.ack, true) || (d.word === ACK_WORD && m.stays.has(d.thread))), voice = useVoiceSent(d.thread);
+  const word = useAckStaysOf((m) => didWord(m, d) || d.word), undo = useAckStaysOf((m) => !!undoOf(m, d.thread, d.ack, true) || (d.word === ACK_WORD && m.stays.has(d.thread))), waits = useDecisionWaits(d.thread, d.ack), voice = useVoiceSent(d.thread);
   const said = voice === 'way' ? 'Sending your voice' : voice === 'unheard' ? 'Voice not sent' : d.failed ? 'Not sent' : word;
   return (
     <div className="one-card-did-one" data-thing={d.id}>
       <span className="one-card-did-words" title={said ? `${d.name}: ${said}` : d.name}><b>{d.name}</b>{said && ` \u00b7 ${said}`}</span>
       {until !== null && <span className="one-card-did-goes" data-testid="one-card-goes">{`goes out in ${Math.max(1, Math.ceil((until - now) / 1000))} s`}</span>}
-      {(!here || undo || until !== null) && <button type="button" className="btn btn-sm btn-link" data-testid="one-card-back" onClick={() => onBack(d)}>{undo || until !== null ? 'Undo' : 'Back'}</button>}
+      {(!here || undo || until !== null) && <button type="button" className="btn btn-sm btn-link" data-testid="one-card-back" onClick={() => onBack(d)}>{undo || waits || until !== null ? 'Undo' : 'Back'}</button>}
     </div>
   );
 }

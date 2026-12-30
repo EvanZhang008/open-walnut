@@ -90,6 +90,23 @@ async function open(page: Page, w: Width, first = tid(w, 1)): Promise<void> {
 const inPane = async (page: Page, el: Locator) => { const a = (await el.boundingBox())!, b = (await at(page, 'one-card-body').boundingBox())!; return a.y >= b.y - 1 && a.y + a.height <= b.y + b.height + 1 }
 
 for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
+  test('his Acknowledge of a decision brings the next, and Undo brings the decision back with nothing sent', async ({ page, request }) => {
+    await open(page, w)
+    if (await thing(page).getByText(FAIR).count()) { await at(page, 'one-card-next').click(); await framesDrawn(page, 4) }
+    await expect(thing(page)).toContainText('green one')
+    const was = await thing(page).getAttribute('data-thing'), before = JSON.stringify((await threadsOf(request, w)).find((t) => t.title === BENCH))
+    await thing(page).getByTestId('org-thread-decision-ack').click()
+    await expect(thing(page)).not.toHaveAttribute('data-thing', was!)
+    await expect(at(page, 'one-card-did')).toContainText(`${BENCH} \u00b7 Acknowledged`)
+    await framesDrawn(page, 8)
+    await still(page, '0-acknowledged', w)
+    await at(page, 'one-card-did').getByRole('button', { name: 'Undo' }).click()
+    await expect(thing(page)).toHaveAttribute('data-thing', was!)
+    await expect(options(page).first()).toBeEnabled()
+    await expect(thing(page).getByTestId('org-thread-decision-ack')).toBeVisible()
+    expect(JSON.stringify((await threadsOf(request, w)).find((t) => t.title === BENCH)), 'nothing went').toBe(before)
+  })
+
   test('one Request at a time: the decisions first, his press brings the next at once, Undo the one before', async ({ page, request }) => {
     await open(page, w)
     await still(page, '1-first', w)

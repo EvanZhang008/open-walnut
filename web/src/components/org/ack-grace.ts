@@ -6,6 +6,7 @@
  * goes sooner when he puts the greyed cards away or leaves the page; a page that dies in between leaves the question waiting.
  */
 import { useSyncExternalStore } from 'react';
+import { DECISION_BOX } from './ack-stay';
 
 export const ACK_GRACE_MS = 10_000;
 
@@ -62,8 +63,11 @@ export function sendAcksNow(): void { for (const w of new Set(waits.values())) w
 
 export const ackWaits = (key: string): boolean => waits.has(key);
 const listen = (f: () => void): (() => void) => { heard.add(f); return () => { heard.delete(f); }; };
+/** Whether his press `ack` on card `id`, none for the card whole, is an Acknowledge of its decision that waits still. */
+export const decisionWaits = (id: string, ack: string | undefined): boolean => (ack === undefined || ack === DECISION_BOX) && waits.has(id);
 /** Calls `then` once the press that waits under `key` went or was taken back. */
 export function ackOver(key: string, then: () => void): void { const off = listen(() => { if (!waits.has(key)) { off(); then(); } }); }
+export const useDecisionWaits = (id: string, ack: string | undefined): boolean => useSyncExternalStore(listen, () => decisionWaits(id, ack), () => false);
 /** Whether his Acknowledge of `key` can still be taken back. */
 export const useAckWaits = (key: string): boolean => useSyncExternalStore(listen, () => waits.has(key), () => false);
 

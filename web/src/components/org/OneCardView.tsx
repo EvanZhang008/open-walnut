@@ -26,6 +26,7 @@ import { scrollBoxOf } from '@/utils/open-at-newest';
 import { answersDecision, choseWordOf, undoOf, DECISION_BOX, NO_BOXES, type AckStays, type Stay } from './ack-stay';
 import { ACK_WORD } from './stay-words';
 import { useAckStaysNow, useAckStaysOf } from './ack-stay-store';
+import { decisionWaits } from './ack-grace';
 import { didWord, LeftWords, OneCardDid, UnheardVoices, type Did } from './OneCardFoot';
 import { PressTwiceContext } from './press-twice';
 import { comesBack, dealtWith, goOn, openQueue, placeOf, rest, stepTo, takeIn, takenBack, type CardQueue, type QueuedThread } from './card-queue';
@@ -243,7 +244,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, opened, root,
       landed.current = drawn.current = null;
       setBackTo(d);
     }
-    if (d.hold && takeBackHeld(d.hold)) { /* nothing of it went */ } else if (undoOf(staysNow(), d.thread, d.ack, true)) undo?.(d.thread, d.ack);
+    if (d.hold && takeBackHeld(d.hold)) { /* nothing of it went */ } else if (decisionWaits(d.thread, d.ack) || undoOf(staysNow(), d.thread, d.ack, true)) undo?.(d.thread, d.ack);
     else if (d.word === ACK_WORD && staysNow().stays.has(d.thread) && !undoOf(staysNow(), d.thread, d.ack, true)) setOwed(d);
     if (!here) setQueue((q) => takenBack(q, d.id));
   }, [undo, staysNow, at]);
