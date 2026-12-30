@@ -125,7 +125,12 @@ test('a thread of a task below is watched from here, and its key stays when noth
   // The task answers it: no longer his to decide, so his list lets it go; the bar does not.
   await nodeSays(request, look!.child, T.netting, { state: 'working', latest: 'The 19 mm one is ordered' })
   await expect(key(page, T.netting)).toHaveAttribute('data-news', '', { timeout: 30_000 })
-  await key(page, T.netting).click()
+  // The newest watched is the last in the bar: under "+2" where the column of places leaves no room for its name.
+  if (await key(page, T.netting).isVisible()) await key(page, T.netting).click()
+  else {
+    await at(page, 'thread-watch-more').click()
+    await page.getByTestId('thread-watch-menu').getByRole('menuitem').filter({ hasText: 'Which netting for the fruit cage' }).click()
+  }
   await expect(page.getByTestId('thread-watch-card')).toContainText('The 19 mm one is ordered')
   const its = page.getByTestId('thread-watch-card').getByTestId('org-thread')
   await expect(its.getByTestId('org-thread-watch')).toHaveAttribute('aria-pressed', 'true')

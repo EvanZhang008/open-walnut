@@ -32,6 +32,11 @@
 @container thread-list-bar (min-width: 640.02px) {
   .thread-light-bar.is-watching > .thread-sweep > .thread-light-keys-line > .thread-light-where { contain: inline-size; min-width: 120px; }
 }
+/* With the Filter key of the places too (thread-places.css), a row this wide has no room for the counts' arrows beside the eye: they go, as in a
+   narrower row, never under it. */
+@container thread-list-bar (min-width: 640.02px) and (max-width: 760px) {
+  .thread-list-bar.thread-light-bar.is-watching.has-filter > .thread-sweep > .thread-light-keys-line > .thread-light-key > .thread-sweep-go { display: none; }
+}
 @container thread-list-bar (min-width: 1200px) {
   .thread-light-bar.is-watching > .thread-sweep > .thread-light-keys-line > .thread-light-where { min-width: 240px; }
 }
