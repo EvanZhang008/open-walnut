@@ -90,6 +90,8 @@ spec:
         app: pod-controller
       annotations:
         karpenter.sh/do-not-disrupt: "true"
+        # The bucket's credentials (EKS Pod Identity) go to the controller only: the link is a host agents reach.
+        eks.amazonaws.com/skip-containers: link
     spec:
       # The name it joins with, and so its host alias in Walnut.
       hostname: LINK_NAME
